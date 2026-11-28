@@ -5,6 +5,7 @@
 // whose standard text this script holds; otherwise the build fails.
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { RUST_LICENSE_TEXTS } from './rust-license-texts.mjs';
 
 /** The file name in the app's resources directory. */
 export const NOTICES_FILE = 'THIRD_PARTY_NOTICES.txt';
@@ -54,7 +55,8 @@ function reviewedWorkspaceNotice(crate) {
   const vcs = JSON.parse(readFileSync(path.join(crate.where, '.cargo_vcs_info.json'), 'utf8'));
   if (!revisions.includes(vcs.git?.sha1)) return [];
   const rule = `--- ${file} (${crate.repository}, ${vcs.git.sha1}) ---`;
-  const text = readFileSync(new URL(`./rust-licenses/${file}`, import.meta.url), 'utf8').trimEnd();
+  const text = RUST_LICENSE_TEXTS[file];
+  if (!text) throw new Error(`Third-party notices: missing reviewed Rust license text ${file}`);
   if (file === 'objc2.md') return [rule, text, `--- MIT standard text ---\nAuthor (workspace): Mads Marquart\n\n${HELD_TEXTS.MIT}`];
   return [rule, text];
 }
