@@ -2863,7 +2863,7 @@ If a selected server occupies the hub name, admission declines the search
 Attempt before claim. The name remains available in direct-only tasks.
 
 - `tool_search({ query })` freezes the selected search catalog on first use.
-  It searches names and descriptions lexically and returns up to five
+  It searches server names, tool names, and descriptions lexically and returns up to five
   `{ server, tool, description, inputSchema }` entries within a 256 KiB budget.
 - `call_tool({ server, tool, arguments })` requires the exact server and tool
   from that frozen catalog. It validates the inner arguments and routes the
