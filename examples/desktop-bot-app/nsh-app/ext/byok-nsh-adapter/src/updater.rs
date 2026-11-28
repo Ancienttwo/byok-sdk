@@ -8,6 +8,7 @@ mod tests;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
+use byok_shell::process_gate::HostProcessGate;
 use byok_shell::update::{HandoverOutcome, UpdateFailure, handover};
 use nsh_core::JsonValue;
 use nsh_core::element::{JsError, System, blocking, desktop};
@@ -23,8 +24,8 @@ use install::{
 };
 use nsh_updater::install::Installation;
 use storage::{
-    ArchiveCache, FileLock, VerifiedArchive, cleanup_downloads, cleanup_install, lock_install,
-    lock_install_root, refuse_pending_swap,
+    ArchiveCache, FileLock, VerifiedArchive, cleanup_downloads, cleanup_install, host_process_gate,
+    lock_install, lock_install_root, prepare_updates_dir, refuse_pending_swap,
 };
 
 const APP_ID: &str = "io.byok-sdk.byok-desktop-bots";
@@ -329,6 +330,13 @@ fn handover_sync(
         return Err(stage_failed("Download and stage an update first"));
     };
     refuse_pending_swap(&staged.updates)?;
+    if shell.supervisor.command_spec().process_gate()
+        != Some(&host_process_gate(&staged.updates, staged.installer.root()))
+    {
+        return Err(verify_failed(
+            "Running Host and staged update need the same installation lock".into(),
+        ));
+    }
     if shell.app_version != staged.current
         || !staged
             .installer
@@ -399,46 +407,91 @@ pub(crate) async fn install() -> Result<(), JsError> {
     Ok(())
 }
 
-fn check_host_journal(updates: &Path) -> Result<(), UpdateFailure> {
+fn check_local_handover(updates: &Path) -> Result<(), UpdateFailure> {
     let active = ACTIVE_SWAP.lock().expect("active swap lock poisoned");
-    let result = refuse_pending_swap(updates);
-    if matches!(&result, Err(err) if err.code == "update_install_corrupted")
-        && active.as_ref().is_some_and(|dir| {
-            dir == updates || updates.canonicalize().is_ok_and(|path| path == *dir)
-        })
+    if active
+        .as_ref()
+        .is_some_and(|dir| dir == updates || updates.canonicalize().is_ok_and(|path| path == *dir))
     {
         return Err(in_progress());
-    }
-    result
-}
-
-pub(crate) fn check_host_execution(data_dir: Option<&Path>) -> Result<(), JsError> {
-    if let Some(data_dir) = data_dir {
-        check_host_journal(&data_dir.join("updates")).map_err(js_error)?;
     }
     Ok(())
 }
 
-pub(crate) fn check_host_start(data_dir: Option<&Path>, version: &str) -> Result<(), JsError> {
+pub(crate) fn check_host_execution(data_dir: Option<&Path>) -> Result<(), JsError> {
+    if let Some(data_dir) = data_dir {
+        let updates = data_dir.join("updates");
+        check_local_handover(&updates)
+            .and_then(|()| refuse_pending_swap(&updates))
+            .map_err(js_error)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn check_running_host(
+    shell: &RuntimeShell,
+    data_dir: Option<&Path>,
+) -> Result<(), JsError> {
+    if shell.supervisor.command_spec().process_gate().is_none() {
+        check_host_execution(data_dir)?;
+    } else if let Some(data_dir) = data_dir {
+        check_local_handover(&data_dir.join("updates")).map_err(js_error)?;
+    }
+    shell.supervisor.check_install().map_err(js_error)
+}
+
+pub(crate) fn check_host_start(
+    data_dir: Option<&Path>,
+    version: &str,
+) -> Result<Option<HostProcessGate>, JsError> {
     let Some(data_dir) = data_dir else {
-        return Ok(());
+        return Ok(None);
     };
     let updates = data_dir.join("updates");
-    match check_host_journal(&updates) {
-        Ok(()) => return Ok(()),
-        Err(err) if err.code == "update_install_corrupted" => (),
-        Err(err) => return Err(js_error(err)),
+    check_local_handover(&updates).map_err(js_error)?;
+    let program = program_path().map_err(|err| js_error(check_failed(err.to_string())))?;
+    if cfg!(any(target_os = "linux", target_os = "macos"))
+        && let Some(root) = install_root(&program)
+    {
+        // Use the same key as check/stage, including while the bundle is moved aside.
+        let root = root
+            .canonicalize()
+            .or_else(|err| {
+                if err.kind() != std::io::ErrorKind::NotFound {
+                    return Err(err);
+                }
+                Ok(root
+                    .parent()
+                    .ok_or(err)?
+                    .canonicalize()?
+                    .join(root.file_name().expect("installation name")))
+            })
+            .map_err(|err| js_error(check_failed(err.to_string())))?;
+        prepare_updates_dir(&updates).map_err(js_error)?;
+        let updates = updates
+            .canonicalize()
+            .map_err(|err| js_error(check_failed(err.to_string())))?;
+        let gate = host_process_gate(&updates, &root);
+        match gate.try_shared() {
+            Ok(_) => return Ok(Some(gate)),
+            Err(err) if err.code == "update_install_corrupted" => (),
+            Err(err) => return Err(js_error(err)),
+        }
+        let program = program
+            .canonicalize()
+            .map_err(|err| js_error(install_corrupted(err.to_string())))?;
+        repair_pending_swap(&updates, &program, version).map_err(js_error)?;
+        return Ok(Some(gate));
     }
-    let program = program_path()
-        .and_then(|path| path.canonicalize())
-        .map_err(|err| js_error(install_corrupted(err.to_string())))?;
-    repair_pending_swap(&updates, &program, version).map_err(js_error)
+    refuse_pending_swap(&updates).map_err(js_error)?;
+    Ok(None)
 }
 
 fn repair_pending_swap(updates: &Path, program: &Path, version: &str) -> Result<(), UpdateFailure> {
     let root = install_root(program)
         .ok_or_else(|| install_corrupted("Cannot locate the installation for repair"))?;
     let _lock = lock_install_root(updates, root)?;
+    let _exclusive = host_process_gate(updates, root).try_exclusive()?;
     match refuse_pending_swap(updates) {
         Ok(()) => Ok(()),
         Err(err) if err.code == "update_install_corrupted" => {

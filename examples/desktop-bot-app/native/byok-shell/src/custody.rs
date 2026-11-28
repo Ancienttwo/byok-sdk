@@ -307,10 +307,12 @@ pub fn submit_to_custody(
         Some(deadline),
         false,
         custody_guard,
+        None,
     );
 
     let outcome = match outcome {
         Ok(ok) => ok,
+        Err(CommandError::Admission(err)) => return Err(CustodyError::new(err.code, err.message)),
         Err(CommandError::Timeout { .. }) => {
             return Err(CustodyError::new(
                 "custody_timeout",
@@ -375,8 +377,10 @@ pub fn list_from_custody(
         Some(deadline),
         true,
         custody_guard,
+        None,
     )
     .map_err(|err| match err {
+        CommandError::Admission(err) => CustodyError::new(err.code, err.message),
         CommandError::Timeout { .. } => CustodyError::new(
             "custody_timeout",
             format!(

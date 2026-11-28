@@ -161,8 +161,11 @@ impl<F: FnOnce() -> SwapOutcome> UpdateInstaller for FakeUpdate<F> {
     }
 }
 
-fn update_host(dir: &TempDir, lock: &MaintenanceLock, mode: &str) -> HostSupervisor {
-    let spec = write_node_script(dir.path(), "update-host.cjs", r#"
+fn update_host_spec(dir: &Path, mode: &str) -> HostCommandSpec {
+    let spec = write_node_script(
+        dir,
+        "update-host.cjs",
+        r#"
 const fs = require('node:fs');
 const rl = require('node:readline');
 const { MODE, LAUNCHES, SNAPSHOT, RECOVERING, ALLOW_HELLO } = process.env;
@@ -172,6 +175,15 @@ if (process.argv[2] === 'byok-desktop-snapshot') {
     ? { ok: false, code: 'snapshot_denied', message: 'Injected S1 refusal' }
     : { ok: true, target: SNAPSHOT };
   process.stdout.write(JSON.stringify(result) + '\n', () => process.exit(result.ok ? 0 : 1));
+} else if (process.argv[2] === 'byok-desktop-snapshot-status') {
+  fs.writeFileSync(SNAPSHOT, 'status');
+  const reply = () => process.stdout.write(JSON.stringify({ ok: true, snapshot: null }) + '\n', () => process.exit(0));
+  if (MODE === 'hold-helper') {
+    const timer = setInterval(() => {
+      if (fs.existsSync(ALLOW_HELLO)) { clearInterval(timer); reply(); }
+    }, 10);
+    setTimeout(() => process.exit(1), 15000).unref();
+  } else reply();
 } else {
   const recovery = fs.existsSync(LAUNCHES);
   fs.appendFileSync(LAUNCHES, process.pid + '\n');
@@ -200,17 +212,188 @@ if (process.argv[2] === 'byok-desktop-snapshot') {
 }
 "#);
     let spec = spec.with_env("MODE", mode);
-    let spec = [("LAUNCHES", "launches"), ("SNAPSHOT", "snapshot"), ("RECOVERING", "recovering"), ("ALLOW_HELLO", "allow-hello")]
-        .into_iter().fold(spec, |spec, (env, file)| {
-            spec.with_env(env, dir.path().join(file).to_string_lossy())
-        });
+    [
+        ("LAUNCHES", "launches"),
+        ("SNAPSHOT", "snapshot"),
+        ("RECOVERING", "recovering"),
+        ("ALLOW_HELLO", "allow-hello"),
+    ]
+    .into_iter()
+    .fold(spec, |spec, (env, file)| {
+        spec.with_env(env, dir.join(file).to_string_lossy())
+    })
+}
+
+fn update_supervisor(spec: HostCommandSpec, lock: &MaintenanceLock) -> HostSupervisor {
     let mut config = HostSupervisorConfig::new(spec, BridgeContract::load().unwrap())
         .with_maintenance_lock(lock.clone());
     config.shutdown_grace = Duration::from_secs(2);
-    let host = HostSupervisor::new(config, |_| {}, || {});
+    HostSupervisor::new(config, |_| {}, || {})
+}
+
+fn update_host(dir: &TempDir, lock: &MaintenanceLock, mode: &str) -> HostSupervisor {
+    let host = update_supervisor(update_host_spec(dir.path(), mode), lock);
     host.start();
     assert!(wait_until(Duration::from_secs(5), || matches!(host.last_state(), Some(SupervisedHostState::Running { .. }))));
     host
+}
+
+#[cfg(unix)]
+#[test]
+fn updater_handover_excludes_competing_host_processes_and_helpers() {
+    use byok_shell::process_gate::HostProcessGate;
+    use byok_shell::run_snapshot_status;
+
+    const PEER_MODE: &str = "BYOK_TEST_HANDOVER_PEER_MODE";
+    const PEER_ROOT: &str = "BYOK_TEST_HANDOVER_PEER_ROOT";
+    let process_gate = |root: &Path| {
+        HostProcessGate::new(
+            root.join("handover-test.lock"),
+            root.join("pending-swap.json"),
+        )
+    };
+    let ready = |host: &HostSupervisor| {
+        assert!(wait_until(Duration::from_secs(5), || {
+            matches!(host.last_state(), Some(SupervisedHostState::Running { .. }))
+        }));
+    };
+    if let Some(mode) = std::env::var_os(PEER_MODE) {
+        let root = PathBuf::from(std::env::var_os(PEER_ROOT).unwrap());
+        let peer = root.join("peer");
+        let mode = mode.to_str().unwrap();
+        let lock = MaintenanceLock::new();
+        let spec = update_host_spec(&peer, mode).with_process_gate(process_gate(&root));
+        let host = update_supervisor(spec, &lock);
+        let status = || {
+            run_snapshot_status(
+                host.command_spec(),
+                &host.contract().host_commands,
+                "1.0.0",
+                None,
+            )
+        };
+        match mode {
+            "hold-host" => {
+                host.start();
+                ready(&host);
+                fs::write(peer.join("ready"), b"").unwrap();
+                assert!(wait_until(Duration::from_secs(10), || peer
+                    .join("allow-hello")
+                    .exists()));
+                host.stop().unwrap();
+            }
+            "hold-helper" => assert!(status().unwrap().is_none()),
+            code => {
+                assert_eq!(host.check_install().unwrap_err().code, code);
+                assert_eq!(status().unwrap_err().code, code);
+                host.start();
+                assert!(wait_until(Duration::from_secs(5), || {
+                    matches!(
+                        host.last_state(),
+                        Some(SupervisedHostState::Restarting { .. })
+                    )
+                }));
+                assert!(!peer.join("launches").exists());
+                assert!(!peer.join("snapshot").exists());
+            }
+        }
+        return;
+    }
+
+    let launch_peer = |root: &Path, mode: &str| {
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "updater_handover_excludes_competing_host_processes_and_helpers",
+            ])
+            .env(PEER_ROOT, root)
+            .env(PEER_MODE, mode)
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let check_peer = |child: std::process::Child| {
+        let output = child.wait_with_output().unwrap();
+        let log = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success() && log.contains("1 passed"), "{log}");
+    };
+
+    for mode in ["hold-host", "hold-helper"] {
+        let dir = TempDir::new("byok-update-live-peer");
+        let root = dir.path();
+        let peer = root.join("peer");
+        fs::create_dir(&peer).unwrap();
+        let child = launch_peer(root, mode);
+        let lock = MaintenanceLock::new();
+        let spec = update_host_spec(root, "normal").with_process_gate(process_gate(root));
+        let host = update_supervisor(spec, &lock);
+        host.start();
+        ready(&host);
+        let marker = if mode == "hold-host" {
+            "ready"
+        } else {
+            "snapshot"
+        };
+        assert!(wait_until(Duration::from_secs(5), || peer
+            .join(marker)
+            .exists()));
+        let err = handover(
+            &lock,
+            &host,
+            "1.0.0",
+            FakeUpdate(|| panic!("peer blocks the swap")),
+        )
+        .unwrap_err();
+        fs::write(peer.join("allow-hello"), b"").unwrap();
+        check_peer(child);
+        assert_eq!(err.code, "maintenance_busy");
+        assert!(err.host_recovered);
+        assert!(!root.join("snapshot").exists());
+        assert_eq!(
+            fs::read_to_string(root.join("launches"))
+                .unwrap()
+                .lines()
+                .count(),
+            2
+        );
+        let err = handover(
+            &lock,
+            &host,
+            "1.0.0",
+            FakeUpdate(|| SwapOutcome::RolledBackVerified("verified rollback".into())),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "update_install_failed");
+        assert!(err.host_recovered);
+    }
+
+    let dir = TempDir::new("byok-update-exclusive-peer");
+    let root = dir.path();
+    fs::create_dir(root.join("peer")).unwrap();
+    let lock = MaintenanceLock::new();
+    let gate = process_gate(root);
+    let spec = update_host_spec(root, "normal").with_process_gate(gate.clone());
+    let host = update_supervisor(spec, &lock);
+    host.start();
+    ready(&host);
+    let result = handover(
+        &lock,
+        &host,
+        "1.0.0",
+        FakeUpdate(|| {
+            assert!(root.join("snapshot").is_file());
+            check_peer(launch_peer(root, "maintenance_busy"));
+            fs::write(root.join("pending-swap.json"), b"{}").unwrap();
+            SwapOutcome::InstallCorrupted("incomplete swap".into())
+        }),
+    )
+    .unwrap_err();
+    assert_eq!(result.code, "update_install_corrupted");
+    drop(
+        gate.try_exclusive()
+            .expect("handover released the file lock"),
+    );
+    check_peer(launch_peer(root, "update_install_corrupted"));
 }
 
 #[test]

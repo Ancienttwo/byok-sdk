@@ -3,11 +3,14 @@ use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use byok_shell::process_gate::{
+    HostProcessGate, has_one_link, open_nofollow_regular, open_regular,
+};
 use byok_shell::update::UpdateFailure;
 use nsh_core::runtime::UpdaterHost;
 use nsh_updater::{Download, sha256};
 
-use super::{check_failed, download_failed, install_corrupted, verify_failed};
+use super::{check_failed, download_failed, verify_failed};
 
 const CACHE_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 pub(super) const OLD: &str = ".nsh-updater-old-";
@@ -18,13 +21,15 @@ pub(super) fn pending_swap(updates: &Path) -> PathBuf {
 }
 
 pub(super) fn refuse_pending_swap(updates: &Path) -> Result<(), UpdateFailure> {
-    match fs::symlink_metadata(pending_swap(updates)) {
-        Ok(_) => Err(install_corrupted(
-            "An earlier update left an unresolved install journal",
-        )),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(check_failed(err.to_string())),
-    }
+    byok_shell::process_gate::refuse_pending_swap(&pending_swap(updates))
+}
+
+pub(super) fn host_process_gate(updates: &Path, root: &Path) -> HostProcessGate {
+    let hash = sha256(root.as_os_str().as_encoded_bytes());
+    HostProcessGate::new(
+        updates.join(format!("handover-{hash}.lock")),
+        pending_swap(updates),
+    )
 }
 
 #[derive(Debug)]
@@ -100,7 +105,7 @@ fn cleanup_journal_temps(updates: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn lock_install_root(updates: &Path, root: &Path) -> Result<FileLock, UpdateFailure> {
+pub(super) fn prepare_updates_dir(updates: &Path) -> Result<(), UpdateFailure> {
     fs::create_dir_all(updates).map_err(|err| check_failed(err.to_string()))?;
     if !fs::symlink_metadata(updates)
         .map_err(|err| check_failed(err.to_string()))?
@@ -110,6 +115,11 @@ pub(super) fn lock_install_root(updates: &Path, root: &Path) -> Result<FileLock,
             "Updates path must be an application data directory".into(),
         ));
     }
+    Ok(())
+}
+
+pub(super) fn lock_install_root(updates: &Path, root: &Path) -> Result<FileLock, UpdateFailure> {
+    prepare_updates_dir(updates)?;
     let hash = sha256(root.as_os_str().as_encoded_bytes());
     try_lock(&updates.join(format!("install-{hash}.lock")))
         .map_err(|err| lock_failure(err, check_failed))
@@ -120,14 +130,6 @@ fn lock_failure(err: TryLockError, failed: fn(String) -> UpdateFailure) -> Updat
         TryLockError::WouldBlock => super::in_progress(),
         TryLockError::Error(err) => failed(err.to_string()),
     }
-}
-
-pub(super) fn open_regular(path: &Path, options: &mut OpenOptions) -> io::Result<File> {
-    let file = open_nofollow_regular(path, options)?;
-    if !has_one_link(&file)? {
-        return Err(io::Error::other("Updater entry must have one link"));
-    }
-    Ok(file)
 }
 
 pub(super) fn open_swap_journal(path: &Path) -> io::Result<File> {
@@ -154,48 +156,6 @@ pub(super) fn open_swap_journal(path: &Path) -> io::Result<File> {
         }
     }
     Err(io::Error::other("Swap journal has unexpected links"))
-}
-
-fn open_nofollow_regular(path: &Path, options: &mut OpenOptions) -> io::Result<File> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
-        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-    }
-    let file = options.open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::other("Updater entry must be a regular file"));
-    }
-    Ok(file)
-}
-
-#[cfg(unix)]
-fn has_one_link(file: &File) -> io::Result<bool> {
-    use std::os::unix::fs::MetadataExt;
-    Ok(file.metadata()?.nlink() == 1)
-}
-
-#[cfg(windows)]
-fn has_one_link(file: &File) -> io::Result<bool> {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
-    };
-
-    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
-    // SAFETY: this open file owns the handle, and the API initializes info on success.
-    unsafe {
-        if GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(info.assume_init().nNumberOfLinks == 1)
-    }
 }
 
 pub(super) struct ArchiveCache {

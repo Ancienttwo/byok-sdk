@@ -368,10 +368,13 @@ pub(crate) async fn dispatch_call(
         _ => {}
     }
 
-    crate::updater::check_host_execution(data_dir)?;
-    let shell = active_shell().ok_or_else(|| {
-        JsError::Error("Host supervisor is not started".to_owned()).with_code("host_exited")
-    })?;
+    let Some(shell) = active_shell() else {
+        crate::updater::check_host_execution(data_dir)?;
+        return Err(
+            JsError::Error("Host supervisor is not started".to_owned()).with_code("host_exited")
+        );
+    };
+    crate::updater::check_running_host(&shell, data_dir)?;
     let router = shell.router;
     let maintenance = shell.maintenance;
 

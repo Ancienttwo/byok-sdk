@@ -411,13 +411,6 @@ pub(crate) fn build_runtime_shell(
     })
 }
 
-fn create_shell_with_spec(
-    command: HostCommandSpec,
-    app_version: &str,
-) -> Result<RuntimeShell, JsError> {
-    build_runtime_shell(command, app_version, true)
-}
-
 pub(crate) fn ensure_started(
     app_version: Option<String>,
     data_dir: Option<&Path>,
@@ -429,8 +422,7 @@ pub(crate) fn ensure_started(
         .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned());
     let mut slot = shell_slot().lock().expect("runtime shell lock poisoned");
     if let Some(existing) = slot.as_ref() {
-        crate::updater::check_host_execution(data_dir)?;
-        existing.supervisor.check_install().map_err(crate::updater::js_error)?;
+        crate::updater::check_running_host(existing, data_dir)?;
         let current = existing
             .supervisor
             .last_state()
@@ -441,9 +433,17 @@ pub(crate) fn ensure_started(
         );
     }
 
-    crate::updater::check_host_start(data_dir, &version)?;
-    let command = resolve_host_command_spec()?;
-    let shell = create_shell_with_spec(command, &version)?;
+    let gate = crate::updater::check_host_start(data_dir, &version)?;
+    let _startup = gate
+        .as_ref()
+        .map(|gate| gate.try_shared())
+        .transpose()
+        .map_err(crate::updater::js_error)?;
+    let mut command = resolve_host_command_spec()?;
+    if let Some(gate) = gate {
+        command = command.with_process_gate(gate);
+    }
+    let shell = build_runtime_shell(command, &version, true)?;
     let current = shell
         .supervisor
         .last_state()
@@ -462,10 +462,13 @@ pub(crate) fn restart_shell_sync(shell: &RuntimeShell) -> Result<(), JsError> {
 }
 
 pub(crate) async fn restart_supervisor(data_dir: Option<&Path>) -> Result<(), JsError> {
-    crate::updater::check_host_execution(data_dir)?;
-    let shell = active_shell().ok_or_else(|| {
-        JsError::Error("Host supervisor is not started".to_owned()).with_code("host_exited")
-    })?;
+    let Some(shell) = active_shell() else {
+        crate::updater::check_host_execution(data_dir)?;
+        return Err(
+            JsError::Error("Host supervisor is not started".to_owned()).with_code("host_exited")
+        );
+    };
+    crate::updater::check_running_host(&shell, data_dir)?;
     blocking(move || restart_shell_sync(&shell))
         .await
         .map_err(|err| JsError::Error(err.to_string()).with_code("method_failed"))?

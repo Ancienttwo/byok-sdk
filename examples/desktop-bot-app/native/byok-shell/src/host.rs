@@ -12,13 +12,16 @@ use serde_json::Value;
 use crate::bridge::{
     BridgeClient, BridgeError, BridgeErrorCode, HostState, StopError, SupervisedHostState,
 };
-use crate::command::{HostCommandSpec, spawn_host_child};
+#[cfg(test)]
+use crate::command::spawn_host_child;
+use crate::command::{CommandError, HostCommandSpec, spawn_gated_host_child};
 use crate::contract::BridgeContract;
 use crate::maintenance::{HandoverState, MaintenanceBusyError, MaintenanceGuard, MaintenanceLock};
 use crate::power::{
     DEFAULT_KEEP_AWAKE_REASON, DEFAULT_KEEP_AWAKE_WHO, KeepAwakeBackend, KeepAwakeGuard,
     PowerError, SystemKeepAwakeBackend,
 };
+use crate::process_gate::HostProcessPermit;
 
 type HintCallback = Box<dyn Fn() + Send + Sync>;
 type StateCallback = Arc<dyn Fn(SupervisedHostState) + Send + Sync>;
@@ -585,7 +588,8 @@ impl HostSupervisor {
         })
     }
 
-    /// Refuses Host-backed work after an unverified app swap for this process lifetime.
+    /// Checks install state and admission for Host-backed work. The spawn path
+    /// retains its own permit until the child has exited.
     pub fn check_install(&self) -> Result<(), crate::update::UpdateFailure> {
         let state = self.inner.state.lock().expect("supervisor lock poisoned");
         if state.install_corrupted {
@@ -593,6 +597,10 @@ impl HostSupervisor {
                 "update_install_corrupted",
                 "The application directory needs repair",
             ));
+        }
+        drop(state);
+        if let Some(gate) = self.command_spec().process_gate() {
+            gate.try_shared()?;
         }
         Ok(())
     }
@@ -880,7 +888,7 @@ struct SpawnedLaunch {
     run_id: u64,
     expected_version: u32,
     hello_timeout: Duration,
-    spawn_result: std::io::Result<Child>,
+    spawn_result: Result<(Child, Option<Arc<HostProcessPermit>>), CommandError>,
 }
 
 enum LaunchDecision {
@@ -889,7 +897,9 @@ enum LaunchDecision {
     WaitBusy,
 }
 
-fn spawn_host(inner: &SupervisorInner) -> std::io::Result<Child> {
+fn spawn_host(
+    inner: &SupervisorInner,
+) -> Result<(Child, Option<Arc<HostProcessPermit>>), CommandError> {
     #[cfg(test)]
     {
         let hook = inner
@@ -898,10 +908,19 @@ fn spawn_host(inner: &SupervisorInner) -> std::io::Result<Child> {
             .expect("test hook lock poisoned")
             .clone();
         if let Some(hook) = hook {
-            return hook(&inner.config.command);
+            let permit = inner
+                .config
+                .command
+                .process_gate()
+                .map(|gate| gate.try_shared())
+                .transpose()
+                .map_err(CommandError::Admission)?;
+            return hook(&inner.config.command)
+                .map(|child| (child, permit))
+                .map_err(|err| CommandError::Spawn(err.to_string()));
         }
     }
-    spawn_host_child(&inner.config.command, &[])
+    spawn_gated_host_child(&inner.config.command, &[], None)
 }
 
 #[cfg(test)]
@@ -1021,10 +1040,11 @@ fn supervisor_loop(inner: Arc<SupervisorInner>) {
                     format!("Failed to spawn Host: {err}"),
                 )
             })
-            .and_then(|child| {
+            .and_then(|(child, permit)| {
                 run_before_connect_hello(&inner);
-                BridgeClient::connect_with_hello_timeout(
+                BridgeClient::connect_gated(
                     child,
+                    permit,
                     launch.expected_version,
                     Some(launch.hello_timeout),
                     move |host_state| {

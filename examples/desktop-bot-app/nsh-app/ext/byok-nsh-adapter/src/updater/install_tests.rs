@@ -438,14 +438,18 @@ fn both_swap_and_rollback_keep_the_journal_when_install_durability_fails() {
             .unwrap();
         let journal = pending_swap(&swap.updates);
         let staged = swapped.then(|| stage_target(&swap, dir.path()));
+        let swap_attempted = std::cell::Cell::new(false);
         let result = swap.finish(
             Ok(program),
-            || match staged {
-                Some(staged) => staged.finish().map_err(io::Error::other),
-                None => Err(io::Error::other("injected verified rollback")),
+            || {
+                swap_attempted.set(true);
+                match staged {
+                    Some(staged) => staged.finish().map_err(io::Error::other),
+                    None => Err(io::Error::other("injected verified rollback")),
+                }
             },
             |path| {
-                if path == swap.layout.root.parent().unwrap() {
+                if swap_attempted.get() && path == swap.layout.root.parent().unwrap() {
                     assert!(journal.is_file());
                     return Err(io::Error::other("installation filesystem sync failed"));
                 }
@@ -512,7 +516,7 @@ fn failed_journal_publication_removes_only_its_own_preparation_file() {
         Ok(program.clone()),
         || panic!("preparation failed before swap"),
         |path| {
-            if !failed.replace(true) {
+            if path == swap.updates && !failed.replace(true) {
                 assert!(journal.is_file());
                 return Err(io::Error::other("injected journal sync failure"));
             }
@@ -532,6 +536,59 @@ fn failed_journal_publication_removes_only_its_own_preparation_file() {
     );
     assert!(matches!(out, SwapOutcome::InstallCorrupted(_)));
     assert_eq!(fs::read(&journal).unwrap(), b"existing unresolved repair");
+}
+
+#[cfg(unix)]
+#[test]
+fn first_swap_syncs_new_ancestors_before_publication_and_refuses_a_sync_failure() {
+    use std::cell::{Cell, RefCell};
+
+    let dir = TestDir::new();
+    let mut swap = swap_fixture(&dir);
+    let parent = swap.updates.parent().unwrap().to_owned();
+    let new_ancestor = parent.join("new-state");
+    let data_dir = new_ancestor.join("data");
+    swap.updates = data_dir.join("updates");
+    assert!(!new_ancestor.exists());
+    let _lock = super::super::storage::lock_install(&swap.updates, &swap.layout.root).unwrap();
+    let program = swap.layout.root.join(&swap.layout.program);
+    let journal = pending_swap(&swap.updates);
+
+    for fail in [true, false] {
+        let synced = RefCell::new(Vec::new());
+        let attempted_swap = Cell::new(false);
+        let sync = |path: &Path| {
+            if !journal.exists() {
+                synced.borrow_mut().push(path.to_owned());
+                if fail && path == new_ancestor {
+                    return Err(io::Error::other("injected updates ancestor sync failure"));
+                }
+            }
+            sync_directory(path)
+        };
+        let outcome = swap.finish(
+            Ok(program.clone()),
+            || {
+                attempted_swap.set(true);
+                assert!(journal.exists());
+                assert!(
+                    synced.borrow().starts_with(&[data_dir.clone(), new_ancestor.clone(), parent.clone()]),
+                    "journal parents must be synced before swapping"
+                );
+                Err(io::Error::other("verified rollback"))
+            },
+            sync,
+        );
+        assert!(!journal.exists());
+        assert_eq!(attempted_swap.get(), !fail);
+        let reason = if fail {
+            assert_eq!(*synced.borrow(), [data_dir.clone(), new_ancestor.clone()]);
+            "injected updates ancestor sync failure"
+        } else {
+            "verified rollback"
+        };
+        assert_eq!(outcome, SwapOutcome::RolledBackVerified(reason.into()));
+    }
 }
 
 #[cfg(unix)]
@@ -557,7 +614,13 @@ fn journal_sync_failure_before_publication_leaves_startup_unblocked() {
     assert_eq!(err.to_string(), "injected file sync failure");
     assert!(!owned);
     assert!(!path.exists());
-    assert_eq!(fs::read_dir(&swap.updates).unwrap().count(), 1);
+    assert!(fs::read_dir(&swap.updates).unwrap().all(|entry| {
+        !entry
+            .unwrap()
+            .file_name()
+            .as_encoded_bytes()
+            .ends_with(b".tmp")
+    }));
     super::super::check_host_start(swap.updates.parent(), OLD_VERSION).unwrap();
 }
 

@@ -306,6 +306,10 @@ pub(super) struct NativeInstaller {
 }
 
 impl NativeInstaller {
+    pub fn root(&self) -> &Path {
+        &self.swap.layout.root
+    }
+
     pub fn matches_host(&self, program: &Path) -> bool {
         program.canonicalize().is_ok_and(|actual| {
             self.swap

@@ -68,6 +68,7 @@ impl InstallSwap {
                 return Err(io::Error::other("Restart program changed since staging"));
             }
             verify_backups_absent(&journal.backups)?;
+            sync_journal_parents(&self.updates, &sync_dir)?;
             write_journal(
                 &path,
                 &journal,
@@ -211,6 +212,22 @@ fn verify_backups_absent(backups: &[PathBuf]) -> io::Result<()> {
                 )));
             }
         }
+    }
+    Ok(())
+}
+
+fn sync_journal_parents(
+    updates: &Path,
+    sync_dir: &impl Fn(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    // A previous attempt or another process may have created an ancestor
+    // without syncing its directory entry. Recheck the chain before swapping.
+    for parent in updates
+        .ancestors()
+        .skip(1)
+        .filter(|path| !path.as_os_str().is_empty())
+    {
+        sync_dir(parent)?;
     }
     Ok(())
 }

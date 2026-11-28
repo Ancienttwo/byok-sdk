@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 
 use crate::host::HandoverRecovery;
-use crate::{HostSupervisor, MaintenanceGuard, MaintenanceLock, run_snapshot};
+use crate::recovery::run_snapshot_with_permit;
+use crate::{HostSupervisor, MaintenanceGuard, MaintenanceLock};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SwapOutcome {
@@ -23,7 +24,7 @@ pub enum HandoverOutcome {
     QuitRequested,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateFailure {
     pub code: &'static str,
     pub message: String,
@@ -63,12 +64,26 @@ pub fn handover<I: UpdateInstaller>(
             UpdateFailure::new("update_host_stop_failed", err.to_string()),
         ));
     }
-    if let Err(err) = run_snapshot(
+    let exclusive = match supervisor
+        .command_spec()
+        .process_gate()
+        .map(|gate| gate.begin_handover())
+        .transpose()
+    {
+        Ok(permit) => permit,
+        Err(err) => {
+            drop(installer);
+            return Err(recover_host(maintenance, supervisor, guard, err));
+        }
+    };
+    if let Err(err) = run_snapshot_with_permit(
         supervisor.command_spec(),
         &supervisor.contract().host_commands,
         current_version,
+        exclusive.clone(),
     ) {
         drop(installer);
+        drop(exclusive);
         return Err(recover_host(
             maintenance,
             supervisor,
@@ -82,7 +97,9 @@ pub fn handover<I: UpdateInstaller>(
         return Ok(HandoverOutcome::QuitRequested);
     }
 
-    match installer.swap() {
+    let outcome = installer.swap();
+    drop(exclusive);
+    match outcome {
         SwapOutcome::Swapped { executable } => {
             guard.confirm();
             drop(guard);

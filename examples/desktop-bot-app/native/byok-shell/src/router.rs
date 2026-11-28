@@ -191,11 +191,8 @@ impl ShellRouter {
         let guard = self.maintenance.try_begin_custody();
         self.supervisor.check_install().map_err(|err| ShellRouteError::new(err.code, err.message))?;
         let _guard = guard.map_err(|err| ShellRouteError::new(err.code(), err.to_string()))?;
-        Ok(shell_state(
-            &self.supervisor,
-            app_version,
-            self.recovery_deadline,
-        ))
+        shell_state(&self.supervisor, app_version, self.recovery_deadline)
+            .map_err(|err| ShellRouteError::new(err.code, err.message))
     }
 
     /// Executes `shell.restore` under `MaintenanceLock` and `supervisor.stop()`.

@@ -12,6 +12,8 @@ pub mod env;
 pub mod host;
 pub mod maintenance;
 pub mod power;
+#[doc(hidden)]
+pub mod process_gate;
 pub mod recovery;
 pub mod router;
 pub mod update;

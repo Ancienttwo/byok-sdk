@@ -256,7 +256,26 @@ impl BridgeClient {
 
     /// Connects to a Host child with an optional `hello` handshake deadline.
     pub fn connect_with_hello_timeout<F>(
+        child: Child,
+        expected_bridge_version: u32,
+        hello_timeout: Option<Duration>,
+        on_state: F,
+    ) -> Result<Self, BridgeError>
+    where
+        F: Fn(HostState) + Send + Sync + 'static,
+    {
+        Self::connect_gated(
+            child,
+            None,
+            expected_bridge_version,
+            hello_timeout,
+            on_state,
+        )
+    }
+
+    pub(crate) fn connect_gated<F>(
         mut child: Child,
+        permit: Option<Arc<crate::process_gate::HostProcessPermit>>,
         expected_bridge_version: u32,
         hello_timeout: Option<Duration>,
         on_state: F,
@@ -266,7 +285,7 @@ impl BridgeClient {
     {
         let stdin = child.stdin.take().expect("Host child stdin is piped");
         let stdout = child.stdout.take().expect("Host child stdout is piped");
-        let latch = ProcessExitLatch::spawn(child);
+        let latch = ProcessExitLatch::spawn(child, permit);
 
         let shared = Arc::new(ClientState {
             stdin: Mutex::new(Some(stdin)),
