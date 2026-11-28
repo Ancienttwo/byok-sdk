@@ -10,17 +10,16 @@
 // Before electron-builder runs, the license gate (license-gate.mjs) checks what the
 // app ships and prints the inventory, also into $GITHUB_STEP_SUMMARY when set; the
 // third-party notices file (notices.mjs) is written from the same inventory.
-import { appendFileSync, cpSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PI_PACKAGE_NAME, sdkNativeAssetTargets, sdkPackagingAssetLayout } from '@byok-sdk/client';
 import { build as bundle } from 'esbuild';
 import { build } from 'electron-builder';
 import config from '../../electron-builder.config.mjs';
 import manifest from '../../package.json' with { type: 'json' };
-import { bundleHost, hostFile, seaNodeLicense } from './bundle-host.mjs';
-import { licenseInventory, licenseReport } from './license-gate.mjs';
+import { bundleHost, hostLicenseInventory, seaNodeLicense } from './bundle-host.mjs';
+import { licenseReport } from './license-gate.mjs';
 import { NOTICES_FILE, noticesText } from './notices.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -46,26 +45,8 @@ const host = await bundleHost({ format: 'sea', outDir: path.join(stage, 'host') 
 // The renderer's metafile comes from `bun run build` (package.json).
 const renderer = JSON.parse(readFileSync(at('dist', 'renderer.meta.json'), 'utf8'));
 const hostDir = path.relative(root, path.join(stage, 'host')).split(path.sep).join('/');
-const { native, pi } = sdkPackagingAssetLayout;
-const win32 = sdkNativeAssetTargets['win32-x64'];
-// The packages the third-party reviewed files come from, resolved as the SDK resolves them when it copies them:
-// photon-node through the Pi package (copyPiRuntimeAssets), koffi through @byok-sdk/client (copySdkNativeAssets).
-// Node's node_modules lookup from `from`, without an exports map, which may not export package.json.
-function manifestOf(from, name) {
-  const found = createRequire(from).resolve.paths(name).map(dir => path.join(dir, name, 'package.json')).find(file => existsSync(file));
-  if (!found) throw new Error(`License gate: ${name} is not resolvable from ${from}`);
-  return realpathSync(found);
-}
-const client = manifestOf(import.meta.url, '@byok-sdk/client');
-const piManifest = manifestOf(client, PI_PACKAGE_NAME);
-const unpackaged = Object.fromEntries([
-  [hostFile('sea'), { provenance: "the app's Host: the bundled inputs above inside the official Node binary" }],
-  [`${pi}/photon_rs_bg.wasm`, { provenance: "photon-node's wasm, which copyPiRuntimeAssets adds to the Pi root", source: manifestOf(piManifest, '@silvia-odwyer/photon-node') }],
-  ...win32.files.map(file => [`${native}/${file}`, { provenance: `${win32.package} ${win32.version}, the official koffi addon @byok-sdk/client pins`, source: manifestOf(client, 'koffi') }]),
-  ...[...sdkNativeAssetTargets.darwin.files, ...win32.agentMemoryHelper.files].map(file => [`${native}/${file}`, { provenance: 'the Agent memory helper of @byok-sdk/client (this repository, MIT)' }]),
-].map(([file, entry]) => [`${hostDir}/${file}`, entry]));
-const inventory = licenseInventory({ root, metafiles: [main.metafile, renderer, host],
-  manifests: [createRequire(import.meta.url).resolve('electron/package.json')], copiedRoots: [path.join(stage, 'host')], unpackaged });
+const inventory = hostLicenseInventory({ root, host: path.join(stage, 'host'), metafiles: [main.metafile, renderer, host],
+  manifests: [createRequire(import.meta.url).resolve('electron/package.json')] });
 const { table, refused } = licenseReport(inventory);
 console.log(table);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Desktop package licenses ${process.platform}-${process.arch}\n\n${table}\n\n`);

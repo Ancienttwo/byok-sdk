@@ -12,12 +12,15 @@
 // package-manager builds omit the SEA fuse.
 import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import postject from 'postject';
+import { PI_PACKAGE_NAME, sdkNativeAssetTargets, sdkPackagingAssetLayout } from '@byok-sdk/client';
 import { byokSdkPackaging, copySdkPackagingAssets, sdkBundleImportMetaExemptions } from '@byok-sdk/client/packaging';
+import { licenseInventory } from './license-gate.mjs';
 
 const SEA_FUSE = 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2';
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -33,6 +36,29 @@ export async function bundleHost({ format, outDir }) {
     throw new Error('The Agent memory helper is not built: run `bun run --filter @byok-sdk/client build:agent-memory-helper` (needs Go) once, then build:host again', { cause: error });
   });
   return buildHostExecutable({ entry: path.join(root, 'src', 'host', 'supervise.ts'), format, executable: path.join(outDir, hostFile(format)) });
+}
+
+// Resolve the source packages as the SDK does, including packages that do not export package.json.
+function manifestOf(from, name) {
+  const found = createRequire(from).resolve.paths(name).map(dir => path.join(dir, name, 'package.json')).find(file => existsSync(file));
+  if (!found) throw new Error(`License gate: ${name} is not resolvable from ${from}`);
+  return realpathSync(found);
+}
+
+/** Inventory the Host and any additional npm code shipped by its shell. */
+export function hostLicenseInventory({ root, host, metafiles, manifests = [] }) {
+  const hostDir = path.relative(root, host).split(path.sep).join('/');
+  const { native, pi } = sdkPackagingAssetLayout;
+  const win32 = sdkNativeAssetTargets['win32-x64'];
+  const client = manifestOf(import.meta.url, '@byok-sdk/client');
+  const piManifest = manifestOf(client, PI_PACKAGE_NAME);
+  const unpackaged = Object.fromEntries([
+    [hostFile('sea'), { provenance: "the app's Host: the bundled inputs above inside the official Node binary" }],
+    [`${pi}/photon_rs_bg.wasm`, { provenance: "photon-node's wasm, which copyPiRuntimeAssets adds to the Pi root", source: manifestOf(piManifest, '@silvia-odwyer/photon-node') }],
+    ...win32.files.map(file => [`${native}/${file}`, { provenance: `${win32.package} ${win32.version}, the official koffi addon @byok-sdk/client pins`, source: manifestOf(client, 'koffi') }]),
+    ...[...sdkNativeAssetTargets.darwin.files, ...win32.agentMemoryHelper.files].map(file => [`${native}/${file}`, { provenance: 'the Agent memory helper of @byok-sdk/client (this repository, MIT)' }]),
+  ].map(([file, entry]) => [`${hostDir}/${file}`, entry]));
+  return licenseInventory({ root, metafiles, manifests, copiedRoots: [host], unpackaged });
 }
 
 /**

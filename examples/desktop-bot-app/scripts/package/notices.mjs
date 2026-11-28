@@ -34,6 +34,65 @@ export const noticeHeading = entry => `${entry.name}@${entry.version}`;
 /** The heading line of the Host SEA's Node runtime section; package-smoke.mjs looks for it. */
 export const nodeHeading = version => `Node.js ${version}`;
 
+const RUST_MIT_TEXT = new Set(['taffy', 'wuff', 'rust-i18n-macro', 'rust-i18n-support']);
+// These Cargo archives omit the workspace license. Bind the reviewed upstream text to the
+// checkout revision recorded in each crates.io archive's .cargo_vcs_info.json.
+const WORKSPACE_NOTICES = new Map([
+  ['https://github.com/Nugine/simd', ['nugine-simd.txt', ['d74c030d9dc4f3cae02146d1f497ff62726ef09a']]],
+  ['https://github.com/madsmtm/objc2', ['objc2.md', ['b4167b582b2f75f9a1be75495c41b765344fd03c',
+    '8852b424193ca41602281b3d7540d7c8ed51e49a', 'd7d2fa23ceaa5e6096c923b081040e5d81b3b9df',
+    '7b1abfd750a2cacaea71d6a56ecfb83cb7de560b', '8d214f5477365ffcbcbb7de058c86ed9a518efb7']]],
+  ['https://github.com/longbridge/rquickjs.git', ['quickjs-jit.txt', ['c4d75b659ee2ef3e510e222203607b988fba494a']]],
+  ['https://github.com/erweixin/RaTeX', ['ratex.txt', ['9085bdd60c67d5fa1efeb1f46e9b3dcebebf7e54']]],
+]);
+
+function reviewedWorkspaceNotice(crate) {
+  if (crate.source !== 'registry+https://github.com/rust-lang/crates.io-index') return [];
+  const reviewed = WORKSPACE_NOTICES.get(crate.repository);
+  if (!reviewed) return [];
+  const [file, revisions] = reviewed;
+  const vcs = JSON.parse(readFileSync(path.join(crate.where, '.cargo_vcs_info.json'), 'utf8'));
+  if (!revisions.includes(vcs.git?.sha1)) return [];
+  const rule = `--- ${file} (${crate.repository}, ${vcs.git.sha1}) ---`;
+  const text = readFileSync(new URL(`./rust-licenses/${file}`, import.meta.url), 'utf8').trimEnd();
+  if (file === 'objc2.md') return [rule, text, `--- MIT standard text ---\nAuthor (workspace): Mads Marquart\n\n${HELD_TEXTS.MIT}`];
+  return [rule, text];
+}
+
+function heldRustText(crate) {
+  const oldMacCrate = crate.name === 'mac' && crate.version === '0.1.1' && crate.license === 'MIT/Apache-2.0'
+    && crate.source === 'registry+https://github.com/rust-lang/crates.io-index';
+  if ((oldMacCrate || (crate.license === 'MIT' && RUST_MIT_TEXT.has(crate.name))) && crate.authors.length > 0) {
+    return [`--- MIT (standard text) ---\nAuthors (Cargo.toml): ${crate.authors.join(', ')}\n\n${HELD_TEXTS.MIT}`];
+  }
+  return reviewedWorkspaceNotice(crate);
+}
+
+function licenseText(file) {
+  const text = readFileSync(file, 'utf8').trim();
+  if (!text) throw new Error(`Third-party notices: empty license file ${file}`);
+  return `--- ${path.basename(file)} ---\n${text}`;
+}
+
+function rustNotices(crate) {
+  const dir = crate.where;
+  const names = readdirSync(dir).sort();
+  const files = new Set(names.filter(name => LICENSE_FILE.test(name)).map(name => path.join(dir, name)));
+  if (crate.licenseFile) files.add(path.resolve(dir, crate.licenseFile));
+  // The pinned NSH git workspace gives these crates its Apache license.
+  if (files.size === 0 && crate.source?.startsWith('git+https://github.com/longbridge/nsh?')
+    && path.basename(path.dirname(dir)) === 'crates' && crate.license === 'Apache-2.0') {
+    files.add(path.resolve(dir, '../..', 'LICENSE-APACHE'));
+  }
+  const licenses = files.size > 0 ? [...files].map(licenseText) : heldRustText(crate);
+  if (licenses.length === 0) {
+    throw new Error(`Third-party notices: no source license text for Rust crate ${noticeHeading(crate)} (${crate.where})`);
+  }
+  if (crate.name === 'quickjs-jit-sys') licenses.push(licenseText(path.join(dir, 'quickjs', 'LICENSE')));
+  return [RULE, `Rust crate ${noticeHeading(crate)}`, `License: ${crate.license}`, RULE, ...licenses,
+    ...names.filter(name => NOTICE_FILE.test(name)).map(name => licenseText(path.join(dir, name))), ''].join('\n');
+}
+
 function authorOf(pkg) {
   const author = typeof pkg.author === 'string' ? pkg.author : pkg.author?.name;
   return typeof author === 'string' ? author : undefined;
@@ -44,7 +103,7 @@ function authorOf(pkg) {
  * Node runtime (`node`: `seaNodeLicense()`), then the first-party files of resources/host/ that need none; throws
  * naming each package that has no license text.
  */
-export function noticesText({ root, packages, node, firstParty }) {
+export function noticesText({ root, packages, node, firstParty, nsh }) {
   const missing = [];
   const sections = packages.map(entry => {
     const dir = path.join(root, entry.where);
@@ -66,5 +125,11 @@ export function noticesText({ root, packages, node, firstParty }) {
   const runtime = [RULE, nodeHeading(node.version), 'The runtime inside the Host executable (resources/host/). Its LICENSE includes the licenses of the code Node bundles.', RULE,
     `--- LICENSE ---\n${readFileSync(node.licenseFile, 'utf8').trimEnd()}`, ''].join('\n');
   const own = [RULE, 'First-party files in resources/host/ (this repository, no third-party notice):', RULE, ...[...firstParty].sort(), ''].join('\n');
-  return `Third-party notices for the npm packages and the Node.js runtime this app ships. Electron and Chromium are covered by ${ELECTRON_NOTICES.join(' and ')}, which electron-builder ships beside the app executable (macOS: in Contents/Resources).\n\n${sections.join('\n')}\n${runtime}\n${own}`;
+  const npmAndHost = `${sections.join('\n')}\n${runtime}\n${own}`;
+  if (!nsh) {
+    return `Third-party notices for the npm packages and the Node.js runtime this app ships. Electron and Chromium are covered by ${ELECTRON_NOTICES.join(' and ')}, which electron-builder ships beside the app executable (macOS: in Contents/Resources).\n\n${npmAndHost}`;
+  }
+  const system = nsh.systemLibraries.length ? [RULE, 'Linux system libraries and runtime dependencies (provided by the OS)', RULE,
+    ...nsh.systemLibraries.map(({ name, license }) => `${name}: ${license}`), ''].join('\n') : '';
+  return `Third-party notices for the NSH Mixed desktop app and its Host.\n\n${npmAndHost}\n${nsh.crates.map(rustNotices).join('\n')}\n${system}`;
 }

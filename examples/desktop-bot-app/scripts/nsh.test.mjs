@@ -209,6 +209,32 @@ test('runCargoGuard fails closed naming nsh-core before cargo compiles when a ge
   assert.equal(metadataVerified, false);
 });
 
+test('the packaging guard locks the release runner build and records compiled crate IDs', () => {
+  const root = mkdtempSync(join(tmpdir(), 'byok-nsh-package-cargo-'));
+  try {
+    const receipt = join(root, 'cargo-artifacts.json');
+    const manifests = ['build', '--manifest-path', join(root, '.nsh', 'rust', 'Cargo.toml'), '-p',
+      'nsh-app-byok-nsh-adapter-linux-app', '--release', '--no-default-features', '--features', 'js'];
+    const options = {
+      pin,
+      realCargo: 'cargo',
+      env: { BYOK_NSH_PACKAGE_CARGO_RECEIPT: receipt },
+      verifyManifest: () => {},
+      spawn(_cargo, args) {
+        assert.deepEqual(args, [...manifests, '--locked', '--message-format=json-render-diagnostics']);
+        return { status: 0, stdout: [
+          { reason: 'compiler-artifact', package_id: 'built' },
+          { reason: 'build-finished', success: true },
+        ].map(item => JSON.stringify(item)).join('\n') };
+      },
+    };
+    assert.equal(runCargoGuard(manifests, options), 0);
+    assert.deepEqual(JSON.parse(readFileSync(receipt, 'utf8')), ['built']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('verifyCapabilitiesAgainstGolden validates D2 golden equality and rejects widened permissions', () => {
   const golden = {
     network: { hosts: [], http: [] },
