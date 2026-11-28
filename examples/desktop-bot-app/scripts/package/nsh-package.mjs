@@ -1,4 +1,5 @@
-// Invoke through ../nsh.mjs package [--out <new-directory>] [--sign] [--runtime-file <Type 2 runtime>].
+// Invoke through ../nsh.mjs package [--out <new-directory>] [--sign].
+// Linux builders supply --runtime-file <Type 2 runtime> and --runtime-notice <license and notices>.
 // Build on the target OS with the SDK built, Node's official SEA_NODE, and the Agent memory helper on macOS/Windows.
 // Windows also needs ISCC.exe on PATH. Linux needs binutils, desktop-file-utils, dpkg-deb and appimagetool,
 // plus a reviewed x86-64 AppImage Type 2 runtime built with dynamic libfuse, supplied via --runtime-file.
@@ -15,6 +16,7 @@ import { checkRustLicenses, licenseReport } from './license-gate.mjs';
 import { auditLinuxLinks, buildAppImage, buildDeb, stageLinuxInstall } from './nsh-linux.mjs';
 import { finishMac, finishWindows, injectHost, verifyKoffi } from './nsh-sign.mjs';
 import { noticesText } from './notices.mjs';
+import { embeddedRustNotices } from './rust-embedded-notices.mjs';
 
 const TARGETS = { darwin: 'macos', win32: 'windows', linux: 'linux' };
 
@@ -65,17 +67,20 @@ function verifyShellMetadata(nsh, { id, name, version }) {
 }
 
 export async function runDesktopPackage(args, { root, readConfig, packageShell, verifyPackagedNsh }) {
-  const { values } = parseArgs({ args, options: { out: { type: 'string' }, sign: { type: 'boolean' }, 'runtime-file': { type: 'string' } } });
+  const { values } = parseArgs({ args, options: {
+    out: { type: 'string' }, sign: { type: 'boolean' }, 'runtime-file': { type: 'string' }, 'runtime-notice': { type: 'string' },
+  } });
   const { platform, arch, env } = process;
   const target = TARGETS[platform];
   if (!target || (arch !== 'x64' && !(platform === 'darwin' && arch === 'arm64'))) {
     throw new Error(`Unsupported native desktop packaging target: ${platform}-${arch}`);
   }
   const runtime = values['runtime-file'];
+  const runtimeNotice = values['runtime-notice'];
   if (platform === 'linux') {
-    assert.ok(runtime?.trim(), 'Linux packaging requires --runtime-file <AppImage Type 2 runtime>');
+    assert.ok(runtime?.trim() && runtimeNotice?.trim(), 'Linux packaging requires --runtime-file and --runtime-notice');
   } else {
-    assert.equal(runtime, undefined, '--runtime-file applies to Linux packaging');
+    assert.ok(runtime === undefined && runtimeNotice === undefined, '--runtime-file and --runtime-notice apply to Linux packaging');
   }
   const signing = signingOptions(platform, values.sign, env);
   const config = readConfig();
@@ -84,14 +89,14 @@ export async function runDesktopPackage(args, { root, readConfig, packageShell, 
   mkdirSync(path.dirname(output), { recursive: true });
   const work = mkdtempSync(path.join(path.dirname(output), '.nsh-package-'));
   try {
-    await assemble({ root, config, target, platform, signing, runtime, work, output, packageShell, verifyPackagedNsh });
+    await assemble({ root, config, target, platform, signing, runtime, runtimeNotice, work, output, packageShell, verifyPackagedNsh });
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
   console.log(`NSH Mixed ${target}-${arch} package: ${output}`);
 }
 
-async function assemble({ root, config, target, platform, signing, runtime, work, output, packageShell, verifyPackagedNsh }) {
+async function assemble({ root, config, target, platform, signing, runtime, runtimeNotice, work, output, packageShell, verifyPackagedNsh }) {
   const shellDir = path.join(work, 'shell');
   const deliverables = path.join(work, 'out');
   const stage = path.join(work, 'host');
@@ -104,6 +109,7 @@ async function assemble({ root, config, target, platform, signing, runtime, work
   verifyShellMetadata(nsh, config);
   verifyPackagedNsh(nsh);
   checkRustLicenses(crates);
+  const embedded = embeddedRustNotices(crates);
 
   const metafile = await bundleHost({ format: 'sea', outDir: stage });
   const inventory = hostLicenseInventory({ root, host: stage, metafiles: [metafile] });
@@ -117,10 +123,11 @@ async function assemble({ root, config, target, platform, signing, runtime, work
   const hostDir = path.relative(root, stage).split(path.sep).join('/');
   const notices = noticesText({ root, packages: inventory.packages, node: seaNodeLicense(),
     firstParty: inventory.reviewed.filter(entry => !entry.package).map(entry => path.posix.relative(hostDir, entry.file)),
-    nsh: { crates, systemLibraries } });
+    nsh: { crates, systemLibraries, embedded } });
   const host = injectHost({ stage, resources, notices, verify: platform === 'win32' ? verifyKoffi : undefined });
 
   mkdirSync(deliverables);
+  let appImageRuntime;
   if (platform === 'darwin') {
     const plist = path.join(shellDir, `${stem}.entitlements`);
     await finishMac({ app, host, dmg: path.join(deliverables, `${config.name}.dmg`), dmgRoot: path.join(work, 'dmg'),
@@ -132,14 +139,17 @@ async function assemble({ root, config, target, platform, signing, runtime, work
   } else {
     const linuxStage = path.join(work, 'linux');
     stageLinuxInstall({ app, stage: linuxStage, id: config.id, executable: stem, run });
-    buildAppImage({ stage: linuxStage, appDir: path.join(work, `${config.name}.AppDir`), runtime: path.resolve(runtime),
-      output: path.join(deliverables, `${config.name}-x86_64.AppImage`), app: config, executable: stem, systemLibraries, run });
+    appImageRuntime = buildAppImage({ stage: linuxStage, appDir: path.join(work, `${config.name}.AppDir`), runtime: path.resolve(runtime),
+      runtimeNotice: path.resolve(runtimeNotice), output: path.join(deliverables, `${config.name}-x86_64.AppImage`),
+      app: config, executable: stem, systemLibraries, run });
     buildDeb({ stage: linuxStage, output: path.join(deliverables, `${brand.productId}_${config.version}_amd64.deb`),
       app: config, packageName: brand.productId, systemLibraries, run });
   }
   renameSync(app, path.join(deliverables, path.basename(app)));
   writeFileSync(path.join(deliverables, 'license-inventory.json'), `${JSON.stringify({
     packages: inventory.packages, crates: crates.map(({ name, version, license, source }) => ({ name, version, license, source })), systemLibraries,
+    embeddedComponents: embedded.map(({ owner, component, files }) => ({ owner, component, notices: files.map(({ file }) => file) })),
+    appImageRuntime,
   }, null, 2)}\n`, { flag: 'wx' });
   renameSync(deliverables, output);
 }

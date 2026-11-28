@@ -16,6 +16,8 @@ export const ELECTRON_NOTICES = Object.freeze(['LICENSE.electron.txt', 'LICENSES
 const RULE = '='.repeat(80);
 const LICENSE_FILE = /^(?:licen[cs]e|copying)(?:[.-].*)?$/i;
 const NOTICE_FILE = /^notice(?:\..*)?$/i;
+const RUST_LICENSE_FILE = /^(?:licen[cs]e|copying)(?:[._-].*)?$/i;
+const RUST_ATTRIBUTION_FILE = /^(?:notices?(?:[._-].*)?|copyright.*)$/i;
 
 // Standard texts (opensource.org) for the declared licenses of packages that publish no license file.
 const HELD_TEXTS = {
@@ -76,10 +78,10 @@ function licenseText(file) {
   return `--- ${path.basename(file)} ---\n${text}`;
 }
 
-function rustNotices(crate) {
+function rustNotices(crate, embeddedPaths) {
   const dir = crate.where;
-  const names = readdirSync(dir).sort();
-  const files = new Set(names.filter(name => LICENSE_FILE.test(name)).map(name => path.join(dir, name)));
+  const names = readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isFile()).map(entry => entry.name).sort();
+  const files = new Set(names.filter(name => RUST_LICENSE_FILE.test(name)).map(name => path.join(dir, name)));
   if (crate.licenseFile) files.add(path.resolve(dir, crate.licenseFile));
   // The pinned NSH git workspace gives these crates its Apache license.
   if (files.size === 0 && crate.source?.startsWith('git+https://github.com/longbridge/nsh?')
@@ -90,9 +92,10 @@ function rustNotices(crate) {
   if (licenses.length === 0) {
     throw new Error(`Third-party notices: no source license text for Rust crate ${noticeHeading(crate)} (${crate.where})`);
   }
-  if (crate.name === 'quickjs-jit-sys') licenses.push(licenseText(path.join(dir, 'quickjs', 'LICENSE')));
-  return [RULE, `Rust crate ${noticeHeading(crate)}`, `License: ${crate.license}`, RULE, ...licenses,
-    ...names.filter(name => NOTICE_FILE.test(name)).map(name => licenseText(path.join(dir, name))), ''].join('\n');
+  const heading = noticeHeading(crate);
+  const attributions = names.filter(name => RUST_ATTRIBUTION_FILE.test(name) && !embeddedPaths.has(`${heading}/${name}`));
+  return [RULE, `Rust crate ${heading}`, `License: ${crate.license}`, RULE, ...licenses,
+    ...attributions.map(name => licenseText(path.join(dir, name))), ''].join('\n');
 }
 
 function authorOf(pkg) {
@@ -133,5 +136,9 @@ export function noticesText({ root, packages, node, firstParty, nsh }) {
   }
   const system = nsh.systemLibraries.length ? [RULE, 'Linux system libraries and runtime dependencies (provided by the OS)', RULE,
     ...nsh.systemLibraries.map(({ name, license }) => `${name}: ${license}`), ''].join('\n') : '';
-  return `Third-party notices for the NSH Mixed desktop app and its Host.\n\n${npmAndHost}\n${nsh.crates.map(rustNotices).join('\n')}\n${system}`;
+  const embedded = nsh.embedded.map(({ owner, component, files }) => [RULE, `Embedded ${component} (${owner})`, RULE,
+    ...files.map(({ file, text }) => `--- ${file} ---\n${text}`), ''].join('\n')).join('\n');
+  const embeddedPaths = new Set(nsh.embedded.flatMap(({ owner, files }) => files.map(({ file }) => `${owner}/${file}`)));
+  const cargo = nsh.crates.map(crate => rustNotices(crate, embeddedPaths)).join('\n');
+  return `Third-party notices for the NSH Mixed desktop app and its Host.\n\n${npmAndHost}\n${cargo}\n${embedded}\n${system}`;
 }

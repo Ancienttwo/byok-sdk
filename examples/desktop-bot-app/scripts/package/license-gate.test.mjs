@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { deflateSync } from 'node:zlib';
 import { checkRustLicenses, licenseInventory, licenseReport, permissive, rustLicenseInventory, rustPermissive } from './license-gate.mjs';
 import { nodeLicenseFile } from './bundle-host.mjs';
 import { noticesText } from './notices.mjs';
+import { embeddedRustNotices } from './rust-embedded-notices.mjs';
 
 const { afterEach, describe, it } = await (process.env.VITEST ? import('vitest') : import('node:test'));
 const roots = [];
@@ -13,7 +15,7 @@ afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: 
 function write(root, file, content) {
   const dest = path.join(root, file);
   mkdirSync(path.dirname(dest), { recursive: true });
-  writeFileSync(dest, typeof content === 'string' ? content : JSON.stringify(content));
+  writeFileSync(dest, typeof content === 'string' || Buffer.isBuffer(content) ? content : JSON.stringify(content));
   return dest;
 }
 
@@ -135,10 +137,67 @@ describe('license gate', () => {
     const crates = inventory(allowed);
     checkRustLicenses(crates);
     const node = { version: 'v24.0.0', licenseFile: write(root, 'node/LICENSE', 'Node license') };
-    const notices = crates => noticesText({ root, packages: [], node, firstParty: [], nsh: { crates, systemLibraries: [] } });
+    const notices = crates => noticesText({ root, packages: [], node, firstParty: [], nsh: { crates, systemLibraries: [], embedded: [] } });
     assert.match(notices(crates), /NSH license text[\s\S]*Taffy Author[\s\S]*Unicode license text/);
     assert.throws(() => checkRustLicenses(inventory([...allowed, 'denied'])), /denied@1.0.0 "GPL-3.0-only"/);
     assert.throws(() => inventory([...allowed, 'foreign']), /absent from locked metadata: foreign/);
     assert.throws(() => notices(inventory([...allowed, 'missing'])), /no source license text for Rust crate missing/);
+  });
+
+  it('ships embedded crate notices, Cargo attribution variants, and fails closed if required text disappears', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'byok-embedded-notices-'));
+    roots.push(root);
+    const sources = {
+      cfg_aliases: ['NOTICES.md'],
+      'nsh-base': ['fonts/katex.LICENSE.txt'],
+      onig_sys: ['oniguruma/COPYING'],
+      'quickjs-jit-sys': ['quickjs/LICENSE'],
+      'regex-syntax': ['src/unicode_tables/LICENSE-UNICODE'],
+      ring: ['src/polyfill/once_cell/LICENSE-MIT', 'src/polyfill/once_cell/LICENSE-APACHE', 'third_party/fiat/LICENSE'],
+      'tracing-core': ['src/spin/LICENSE'],
+      'zstd-sys': ['zstd/LICENSE', 'zstd/COPYING'],
+    };
+    const crates = Object.entries(sources).map(([name, files]) => {
+      write(root, `${name}/LICENSE-MIT`, 'Crate license');
+      for (const file of files) write(root, `${name}/${file}`, `Required source text for ${file}`);
+      return { name, version: '1.0.0', license: 'MIT', where: path.join(root, name), authors: [] };
+    });
+    write(root, 'nsh-base/NOTICES.md', 'Plural notice');
+    write(root, 'nsh-base/COPYRIGHTS.txt', 'Copyright attribution');
+    const node = { version: 'v24.0.0', licenseFile: write(root, 'node/LICENSE', 'Node license') };
+    const embedded = embeddedRustNotices(crates);
+    assert.deepEqual(embedded.flatMap(({ files }) => files.map(({ file }) => file)), Object.values(sources).flat());
+    const text = noticesText({ root, packages: [], node, firstParty: [], nsh: { crates, systemLibraries: [], embedded } });
+    for (const source of Object.values(sources).flat()) assert.ok(text.includes(`Required source text for ${source}`));
+    assert.equal(text.split('Required source text for NOTICES.md').length, 2);
+    assert.match(text, /Plural notice/);
+    assert.match(text, /Copyright attribution/);
+    write(root, 'ring/third_party/fiat/LICENSE', ' ');
+    assert.throws(() => embeddedRustNotices(crates), /empty required text.*fiat/);
+    rmSync(path.join(root, 'ring/third_party/fiat/LICENSE'));
+    assert.throws(() => embeddedRustNotices(crates), /ENOENT.*fiat/);
+  });
+
+  it('extracts the syntax and theme acknowledgements from the published two-face format and requires both groups', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'byok-two-face-notices-'));
+    roots.push(root);
+    const integer = value => {
+      const bytes = Buffer.alloc(8);
+      bytes.writeBigUInt64LE(BigInt(value));
+      return bytes;
+    };
+    const string = value => Buffer.concat([integer(Buffer.byteLength(value)), Buffer.from(value)]);
+    const group = (text, file) => [integer(1), Buffer.from([1, 0, 0, 0]), string(text), string(file)];
+    const syntax = group('Syntax copyright and license', 'syntaxes/Example/LICENSE');
+    const theme = group('Theme copyright and license', 'themes/Example/LICENSE');
+    const name = 'generated/acknowledgements_full.bin';
+    write(root, name, deflateSync(Buffer.concat([...syntax, ...theme])));
+    const crate = { name: 'two-face', version: '0.4.5', where: root };
+    const [{ files }] = embeddedRustNotices([crate]);
+    assert.match(files[0].text, /syntaxes\/Example\/LICENSE.*\nSyntax copyright and license/);
+    assert.match(files[0].text, /themes\/Example\/LICENSE.*\nTheme copyright and license/);
+    assert.match(files[1].text, /2018-2021 bat-developers/);
+    write(root, name, deflateSync(Buffer.concat([...syntax, integer(0)])));
+    assert.throws(() => embeddedRustNotices([crate]), /Invalid two-face acknowledgement count/);
   });
 });
