@@ -150,7 +150,11 @@ it('#1357: setModels re-projects the templates, a later freeze uses them, a froz
   await host.setModels({ default: NEW });
   const later = await host.input('k3', 'Later');
   const agentRef = { agentId: 'main', profileRevision: '5' };
-  for (const turnId of [first, queued]) expect(frozen(host, turnId)).toMatchObject({ deviceId: 'device', payload: { agentRef, requiredToolsets: [] } });
+  for (const turnId of [first, queued]) {
+    const execution = frozen(host, turnId);
+    expect(execution).toMatchObject({ deviceId: 'device', payload: { agentRef } });
+    expect(execution?.payload).not.toHaveProperty('requiredToolsets');
+  }
   expect(frozen(host, later)).toMatchObject({ deviceId: 'device', payload: { agentRef, requiredToolsets: ['docs'] } });
   expect(profile(host, 'main')).toEqual(before);
   expect(before).toMatchObject({ revision: '5', readyRevision: '5' });
@@ -167,7 +171,9 @@ it('#1357: refuses setModels with a template outside the read-only toolsets, and
   expect(host.snapshot()).toEqual(before);
   // The models still name `spare`, so the helper freezes with its old template.
   const turnId = await host.input('k1', 'Hello', 'helper');
-  expect(frozen(host, turnId)).toMatchObject({ deviceId: 'device', payload: { requiredToolsets: [] } });
+  const execution = frozen(host, turnId);
+  expect(execution).toMatchObject({ deviceId: 'device', payload: { agentRef: { agentId: 'helper', profileRevision: '1' } } });
+  expect(execution?.payload).not.toHaveProperty('requiredToolsets');
 });
 
 it('#1357: a missing template holds only that Bot, a suspended one too, across setModels and a restart, until a call returns it', async () => {
@@ -177,9 +183,11 @@ it('#1357: a missing template holds only that Bot, a suspended one too, across s
   // #1319: a suspended Bot with no template is no reason to refuse setModels or the construction.
   await host.applyTeam(snapshot(2, HOST_MAIN, { ...HELPER, participation: 'suspended' }));
   await host.setModels({ default: OLD });
+  const previous = host.snapshot().team.bots.helper!.execution;
   host = await restart({ default: NEW });
-  expect(host.snapshot().team.bots).toMatchObject({ main: { execution: { deviceId: 'device', payload: { requiredToolsets: ['docs'] } } },
-    helper: { execution: { deviceId: 'device', payload: { requiredToolsets: [] } } } });
+  expect(host.snapshot().team.bots.main?.execution).toMatchObject({ deviceId: 'device', payload: { requiredToolsets: ['docs'] } });
+  expect(host.snapshot().team.bots.helper?.execution).toEqual(previous);
+  expect(previous.payload).not.toHaveProperty('requiredToolsets');
   await host.applyTeam(snapshot(3, HOST_MAIN, HELPER));
   const held = await host.input('k1', 'Hello', 'helper'), other = await host.input('k2', 'Hello');
   expect(host.snapshot().turns[held]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable model: spare' });

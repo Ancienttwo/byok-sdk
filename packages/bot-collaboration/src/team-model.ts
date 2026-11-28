@@ -1,4 +1,4 @@
-import type { SkillId } from '@byok-sdk/protocol';
+import type { SkillId, ToolsetId } from '@byok-sdk/protocol';
 import type { AgentHomeProjectionRequest } from '@byok-sdk/server';
 import type { ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import type { Room, Round, Seat } from './rules/rooms.js';
@@ -18,6 +18,8 @@ export interface BotProfile {
   participation?: 'suspended';
   /** #2578: Host-owned logical skill ids merged into this Bot's execution template as `requiredSkills` (omitted when empty). */
   skills?: readonly SkillId[];
+  /** Host-owned read-only toolset IDs merged into this Bot's execution as `requiredToolsets`. */
+  toolsets?: readonly ToolsetId[];
   execution: ExecutionTemplate;
 }
 export interface HomeOperation {

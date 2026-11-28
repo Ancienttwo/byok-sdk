@@ -86,6 +86,9 @@ it('refuses recovery of outstanding frozen toolsets after the Bot changes models
   });
   expect(() => new BotCollaboration(fixture!.server, fixture!.ledger, options)).toThrow('not declared read-only');
   expect(submit).not.toHaveBeenCalled();
+  bot = new BotCollaboration(fixture.server, fixture.ledger, { ...options, readOnlyToolsets: ['market.read'] });
+  await expect(bot.setReadOnlyToolsets([])).rejects.toThrow('market.read');
+  await bot.close(); bot = undefined;
   fixture.ledger.transaction(s => { Object.values(s.intents).find(i => i.key === id)!.conclusion = 'cancelled'; });
   bot = new BotCollaboration(fixture.server, fixture.ledger, options);
   expect(bot.snapshot().team.bots.main!.execution.payload.requiredToolsets).toBeUndefined();
@@ -123,4 +126,75 @@ it('re-projects only non-archived Bot templates on reopen', async () => {
   bot = new BotCollaboration(fixture.server, fixture.ledger, options);
   expect(bot.snapshot().team.bots.retired!.execution).toEqual({ ...options.execution,
     payload: { ...options.execution.payload, agentRef: { agentId: 'retired', profileRevision: retired.revision } } });
+});
+
+it('keeps both Host execution and unused model toolsets admitted during updates', async () => {
+  fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions });
+  const execution = template(fixture.deviceId);
+  execution.payload.requiredToolsets = ['host.read'];
+  const unused = template(fixture.deviceId);
+  unused.payload.requiredToolsets = ['unused.read'];
+  bot = new BotCollaboration(fixture.server, fixture.ledger, { botId: 'main', execution,
+    models: { default: template(fixture.deviceId), unused }, readOnlyToolsets: ['host.read', 'unused.read'], connector: async () => null });
+  await expect(bot.setReadOnlyToolsets(['unused.read'])).rejects.toThrow('host.read');
+  await expect(bot.setReadOnlyToolsets(['host.read'])).rejects.toThrow('unused.read');
+});
+
+it('owns runtime policy updates and refuses removal until the Bot clears its toolsets and the frozen Turn settles', async () => {
+  fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions });
+  await fixture.offline();
+  const options = { botId: 'main', execution: template(fixture.deviceId), connector: async () => null,
+    team: 'external', persona: 'external', dreaming: false } as const;
+  const main = { id: 'main', name: 'Main', role: 'Owner', persona: '', model: 'default', mainBot: true };
+  bot = new BotCollaboration(fixture.server, fixture.ledger, options);
+  const next = ['market.read'];
+  await bot.setReadOnlyToolsets(next);
+  next.push('market.trade');
+  await expect(bot.setReadOnlyToolsets(['market.read', 'market.read'])).rejects.toThrow('Invalid read-only toolset policy');
+  await expect(bot.applyTeam({ revision: 1, bots: [{ ...main, profileRevision: '1', toolsets: ['market.trade'] }] })).rejects.toThrow('market.trade');
+  await bot.applyTeam({ revision: 1, bots: [{ ...main, profileRevision: '1', toolsets: ['market.read'] }] });
+  await bot.personaReady('main', '1');
+  await expect(bot.setReadOnlyToolsets([])).rejects.toThrow('market.read');
+  const id = await bot.input('frozen', 'Read quotes');
+  expect(bot.core.intent(id)?.execution.payload.requiredToolsets).toEqual(['market.read']);
+  expect(bot.core.intent(id)?.conclusion).toBeUndefined();
+
+  await bot.applyTeam({ revision: 2, bots: [{ ...main, profileRevision: '2' }] });
+  expect(bot.snapshot().team.bots.main?.execution.payload).not.toHaveProperty('requiredToolsets');
+  await expect(bot.setReadOnlyToolsets([])).rejects.toThrow('market.read');
+  await bot.cancelTurn(id);
+  await vi.waitFor(async () => { await bot!.drain(); expect(bot!.core.intent(id)?.conclusion).toBe('cancelled'); });
+  const settled = bot.ledger.snapshot();
+  await bot.setReadOnlyToolsets([]);
+  expect(bot.ledger.snapshot()).toEqual(settled);
+  await bot.close(); bot = undefined;
+  bot = new BotCollaboration(fixture.server, fixture.ledger, { ...options, readOnlyToolsets: [] });
+  expect(bot.core.intent(id)?.execution.payload.requiredToolsets).toEqual(['market.read']);
+});
+
+it('checks missing-model Bot selections and stored executions independently, and ignores them after archival', async () => {
+  fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions });
+  const execution = template(fixture.deviceId);
+  const spare = template(fixture.deviceId);
+  spare.payload.requiredToolsets = ['base.read'];
+  const options = { botId: 'main', execution, connector: async () => null, team: 'external', persona: 'external', dreaming: false,
+    models: { default: execution }, readOnlyToolsets: ['base.read', 'market.read'] } as const;
+  const main = { id: 'main', name: 'Main', role: 'Owner', persona: '', model: 'default', mainBot: true, profileRevision: '1' };
+  const peer = { ...main, id: 'peer', model: 'spare', mainBot: false };
+  bot = new BotCollaboration(fixture.server, fixture.ledger, { ...options, models: { ...options.models, spare } });
+  await bot.applyTeam({ revision: 1, bots: [main, peer] });
+  await bot.setModels(options.models);
+  await bot.applyTeam({ revision: 2, bots: [main, { ...peer, profileRevision: '2', toolsets: ['market.read'] }] });
+  expect(bot.snapshot().team.bots.peer?.execution.payload.requiredToolsets).toEqual(['base.read']);
+  await expect(bot.setReadOnlyToolsets(['base.read'])).rejects.toThrow('market.read');
+  await expect(bot.setReadOnlyToolsets(['market.read'])).rejects.toThrow('base.read');
+  await bot.close(); bot = undefined;
+  expect(() => new BotCollaboration(fixture!.server, fixture!.ledger, { ...options, readOnlyToolsets: ['base.read'] })).toThrow('market.read');
+
+  bot = new BotCollaboration(fixture.server, fixture.ledger, options);
+  await bot.applyTeam({ revision: 3, bots: [main] });
+  await bot.setReadOnlyToolsets([]);
+  await bot.close(); bot = undefined;
+  bot = new BotCollaboration(fixture.server, fixture.ledger, { ...options, readOnlyToolsets: [] });
+  expect(bot.snapshot().team.bots.peer).toMatchObject({ archived: true, toolsets: ['market.read'] });
 });

@@ -46,16 +46,21 @@ it('promotes a valid harness-only Bot template without a native session request'
   expect(payload.nativeSessions).toBeUndefined();
   expect(HostOfferPlainPayloadSchema.safeParse(payload).success).toBe(true);
 });
-it('strips requiredSkills from both Bot-fallback and dedicated dream model templates (#2578)', () => {
+it('strips requiredSkills and requiredToolsets from both Bot-fallback and dedicated dream model templates', () => {
   for (const dedicated of [false, true]) {
     const ledger = new HostLedger(':memory:', TENANT_A);
-    const cheap: ExecutionTemplate = { ...template('device'), payload: { ...template('device').payload, requiredSkills: ['dream.only'] } };
+    const cheap = template('device');
+    cheap.payload.requiredSkills = ['dream.only'];
+    cheap.payload.requiredToolsets = ['dream.read'];
     const models: Record<string, ExecutionTemplate> = dedicated ? { default: template('device'), cheap } : { default: template('device') };
     const policy = dreamPolicy({ timeZone: ZONE, ...(dedicated ? { models: ['cheap'] } : {}) })!;
     ledger.transaction(s => {
       const state = stateOf(s.application); seedCollaboration(state); state.turns.t1!.status = 'succeeded';
-      state.team.bots.main!.skills = ['review'];
-      state.team.bots.main!.execution.payload = { ...state.team.bots.main!.execution.payload, requiredSkills: ['base', 'review'] };
+      const bot = state.team.bots.main!;
+      bot.skills = ['review'];
+      bot.toolsets = ['quotes.read'];
+      bot.execution.payload.requiredSkills = ['base', 'review'];
+      bot.execution.payload.requiredToolsets = ['base.read', 'quotes.read'];
       reconcileDreamRoutines(s, policy, models, WINDOW_START);
       const routine = Object.values(s.routines)[0]!, key = 'dream-key';
       s.occurrences[key] = { key, routineId: routine.definition.id, definitionVersion: 1, trigger: { kind: 'scheduled', plannedAt: WINDOW_END },
@@ -66,6 +71,7 @@ it('strips requiredSkills from both Bot-fallback and dedicated dream model templ
     const { payload } = ledger.snapshot().intents[hash(occurrenceIntentKey('dream-key'))]!.execution as AgentExecutionInput;
     ledger.close();
     expect(payload).not.toHaveProperty('requiredSkills');
+    expect(payload).not.toHaveProperty('requiredToolsets');
     expect(HostOfferPlainPayloadSchema.safeParse(payload).success).toBe(true);
   }
 });
