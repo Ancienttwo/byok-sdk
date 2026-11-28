@@ -5,7 +5,6 @@ mod storage;
 #[cfg(test)]
 mod tests;
 
-use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
@@ -24,7 +23,7 @@ use install::{
 };
 use nsh_updater::install::Installation;
 use storage::{
-    ArchiveCache, VerifiedArchive, cleanup_downloads, cleanup_install, lock_install,
+    ArchiveCache, FileLock, VerifiedArchive, cleanup_downloads, cleanup_install, lock_install,
     lock_install_root, refuse_pending_swap,
 };
 
@@ -46,7 +45,7 @@ struct CheckedUpdate {
 struct StagedUpdate {
     // Field order keeps the installation lock held through Staged::drop().
     installer: NativeInstaller,
-    install_lock: File,
+    install_lock: FileLock,
     cache: ArchiveCache,
     current: String,
     updates: PathBuf,

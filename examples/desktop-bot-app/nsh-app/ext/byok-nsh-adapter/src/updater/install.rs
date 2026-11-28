@@ -9,7 +9,7 @@ use nsh_updater::install::{Installation, Staged};
 use serde_json::Value;
 
 use super::APP_ID;
-use super::storage::{STAGED, VerifiedArchive};
+use super::storage::{FileLock, STAGED, VerifiedArchive};
 
 #[path = "journal.rs"]
 mod journal;
@@ -20,7 +20,7 @@ pub(super) fn supports_durable_swap(
     root: &Path,
     program: &Path,
     updates: &Path,
-    lock: &File,
+    lock: &FileLock,
 ) -> bool {
     let Some(parent) = root.parent() else {
         return false;

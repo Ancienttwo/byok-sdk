@@ -27,7 +27,26 @@ pub(super) fn refuse_pending_swap(updates: &Path) -> Result<(), UpdateFailure> {
     }
 }
 
-pub(super) fn try_lock(path: &Path) -> Result<File, TryLockError> {
+#[derive(Debug)]
+pub(super) struct FileLock(File);
+
+impl FileLock {
+    pub fn sync_all(&self) -> io::Result<()> {
+        self.0.sync_all()
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        // On Unix a concurrent fork can hold a copy until exec. Release the
+        // lock now even if this is not the last descriptor to close.
+        if let Err(err) = self.0.unlock() {
+            log::warn!("Could not release the updater file lock: {err}");
+        }
+    }
+}
+
+pub(super) fn try_lock(path: &Path) -> Result<FileLock, TryLockError> {
     // The file name stays reserved across operations. Unlinking a lock file could
     // let another process open and lock a different inode at the same path.
     let file = open_regular(
@@ -40,16 +59,16 @@ pub(super) fn try_lock(path: &Path) -> Result<File, TryLockError> {
     )
     .map_err(TryLockError::Error)?;
     file.try_lock()?;
-    Ok(file)
+    Ok(FileLock(file))
 }
 
-pub(super) fn lock_install(updates: &Path, root: &Path) -> Result<File, UpdateFailure> {
+pub(super) fn lock_install(updates: &Path, root: &Path) -> Result<FileLock, UpdateFailure> {
     let lock = lock_install_root(updates, root)?;
     refuse_pending_swap(updates)?;
     Ok(lock)
 }
 
-pub(super) fn lock_install_root(updates: &Path, root: &Path) -> Result<File, UpdateFailure> {
+pub(super) fn lock_install_root(updates: &Path, root: &Path) -> Result<FileLock, UpdateFailure> {
     fs::create_dir_all(updates).map_err(|err| check_failed(err.to_string()))?;
     if !fs::symlink_metadata(updates)
         .map_err(|err| check_failed(err.to_string()))?
@@ -131,7 +150,7 @@ impl ArchiveCache {
         }
     }
 
-    pub fn lock(&self) -> Result<File, UpdateFailure> {
+    pub fn lock(&self) -> Result<FileLock, UpdateFailure> {
         try_lock(&self.lock).map_err(|err| lock_failure(err, download_failed))
     }
 
@@ -406,6 +425,21 @@ fn process_is_gone(pid: u32) -> bool {
     pid > 0
         && unsafe { libc::kill(pid, 0) } == -1
         && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn dropping_file_lock_releases_it_with_a_retained_descriptor() {
+    let dir = super::tests::TestDir::new();
+    let path = dir.path().join("install.lock");
+    let lock = try_lock(&path).unwrap();
+    // A duplicate shares the open file description, as a forked child does
+    // before exec closes its copy of a close-on-exec descriptor.
+    let inherited = lock.0.try_clone().unwrap();
+    assert!(matches!(try_lock(&path), Err(TryLockError::WouldBlock)));
+    drop(lock);
+    let _next = try_lock(&path).expect("reacquire while the duplicate remains open");
+    drop(inherited);
 }
 
 #[cfg(windows)]
