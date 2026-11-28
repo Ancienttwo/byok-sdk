@@ -98,6 +98,8 @@ fn unresolved_pending_swap_refuses_check_without_touching_journal() {
     let failure =
         check_sync(&mut UpdateState::Idle, None, Some(dir.path().to_owned())).unwrap_err();
     assert_eq!(failure.code, "update_install_corrupted");
+    let startup = check_host_start(Some(dir.path()), "1.0.0").unwrap_err();
+    assert_eq!(startup.code(), Some("update_install_corrupted"));
     assert_eq!(fs::read(&pending).unwrap(), b"{");
 }
 

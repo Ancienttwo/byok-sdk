@@ -417,7 +417,9 @@ pub fn shell_restore<R>(
 where
     R: FnOnce(Option<&RecoveryError>),
 {
-    let guard = maintenance.try_begin()?;
+    let guard = maintenance.try_begin();
+    supervisor.check_install().map_err(|err| RecoveryError::new(err.code, err.message))?;
+    let guard = guard?;
     if is_stopped(supervisor.last_state().as_ref()).is_none() {
         return Err(RecoveryError::new(
             "precondition_failed",
@@ -454,7 +456,9 @@ pub fn shell_start_fresh<R>(
 where
     R: FnOnce(Option<&RecoveryError>),
 {
-    let guard = maintenance.try_begin()?;
+    let guard = maintenance.try_begin();
+    supervisor.check_install().map_err(|err| RecoveryError::new(err.code, err.message))?;
+    let guard = guard?;
     if is_stopped(supervisor.last_state().as_ref()) != Some(true) {
         return Err(RecoveryError::new(
             "precondition_failed",

@@ -26,13 +26,13 @@ impl ByokShell {
     }
 
     /// Starts or confirms the process-wide `HostSupervisor` singleton cleanly.
-    pub fn start(app_version: Option<String>) -> Result<JsonValue, JsError> {
-        supervisor::ensure_started(app_version)
+    pub fn start(app_version: Option<String>, sys: System) -> Result<JsonValue, JsError> {
+        supervisor::ensure_started(app_version, sys.data_dir.as_deref())
     }
 
     /// Restarts the active `HostSupervisor` off the engine thread after a stop or crash.
-    pub async fn restart() -> Result<(), JsError> {
-        supervisor::restart_supervisor().await
+    pub async fn restart(sys: System) -> Result<(), JsError> {
+        supervisor::restart_supervisor(sys.data_dir.as_deref()).await
     }
 
     /// Checks the packaged update feed for a signed whole-app update.
@@ -71,8 +71,8 @@ impl ByokShell {
     }
 
     /// Executes one contract-allowlisted bridge RPC (`bridge-contract.json`); unallowlisted methods reject with `code: "unknown_method"`.
-    pub async fn call(method: String, params: Option<JsonValue>) -> Result<JsonValue, JsError> {
-        bridge::dispatch_call(method, params).await
+    pub async fn call(method: String, params: Option<JsonValue>, sys: System) -> Result<JsonValue, JsError> {
+        bridge::dispatch_call(method, params, sys.data_dir.as_deref()).await
     }
 
     /// Subscribes to `SupervisedHostState` transitions on the engine thread and returns an unsubscribe `Stop` callback.

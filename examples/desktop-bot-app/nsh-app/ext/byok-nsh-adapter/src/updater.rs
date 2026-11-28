@@ -6,7 +6,7 @@ mod storage;
 mod tests;
 
 use std::fs::File;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
 use byok_shell::update::{HandoverOutcome, UpdateFailure, handover};
@@ -18,10 +18,14 @@ use nsh_updater::{Available, Config, platform, verify};
 use serde_json::json;
 
 use crate::supervisor::{RuntimeShell, active_shell};
-use install::{InstallLayout, NativeInstaller, eligible_install_root, install_root};
+use install::{
+    InstallLayout, NativeInstaller, eligible_install_root, install_root, supports_durable_swap,
+    verify_repair,
+};
 use nsh_updater::install::Installation;
 use storage::{
-    ArchiveCache, cleanup_downloads, cleanup_install, lock_install, refuse_pending_swap,
+    ArchiveCache, VerifiedArchive, cleanup_downloads, cleanup_install, lock_install,
+    lock_install_root, refuse_pending_swap,
 };
 
 const APP_ID: &str = "io.byok-sdk.byok-desktop-bots";
@@ -99,7 +103,7 @@ fn install_corrupted(message: impl Into<String>) -> UpdateFailure {
     UpdateFailure::new("update_install_corrupted", message)
 }
 
-fn js_error(mut failure: UpdateFailure) -> JsError {
+pub(crate) fn js_error(mut failure: UpdateFailure) -> JsError {
     if failure.code == "update_install_corrupted" {
         failure.message.push_str(". Reinstall the application to repair the installation. User data and snapshots are separate from the installation.");
     }
@@ -194,15 +198,21 @@ fn check_sync(
     let signature_url = config
         .signature_url()
         .ok_or_else(|| verify_failed("Update public key is required".into()))?;
-    let eligible = root.zip(updates.as_deref()).and_then(|(root, updates)| {
-        let updates = updates.canonicalize().ok()?;
-        if updates.starts_with(root) || !eligible_install_root(root, &program) {
-            return None;
-        }
-        let installation =
-            Installation::of(&program, APP_ID, &bytes).filter(Installation::can_install)?;
-        Some((root, updates, installation))
-    });
+    let eligible =
+        root.zip(updates.as_deref())
+            .zip(_lock.as_ref())
+            .and_then(|((root, updates), lock)| {
+                let updates = updates.canonicalize().ok()?;
+                if updates.starts_with(root)
+                    || !eligible_install_root(root, &program)
+                    || !supports_durable_swap(root, &program, &updates, lock)
+                {
+                    return None;
+                }
+                let installation =
+                    Installation::of(&program, APP_ID, &bytes).filter(Installation::can_install)?;
+                Some((root, updates, installation))
+            });
     if let Some((root, _, _)) = &eligible {
         cleanup_install(root).map_err(|err| check_failed(err.to_string()))?;
     }
@@ -261,12 +271,14 @@ fn stage_sync(state: &mut UpdateState) -> Result<(), UpdateFailure> {
     let lock = lock_install(&checked.updates, &checked.layout.root)?;
     let cache = ArchiveCache::new(&checked.updates, &checked.hash);
     let download_lock = cache.lock()?;
-    cache.download(
+    let downloaded = cache.download(
         &*checked.host,
         &checked.available.url,
         &checked.hash,
         checked.size,
     )?;
+    let mut archive =
+        VerifiedArchive::copy_from(downloaded, &checked.updates, &checked.hash, checked.size)?;
     let UpdateState::Checked(checked) = std::mem::take(state) else {
         unreachable!()
     };
@@ -274,7 +286,7 @@ fn stage_sync(state: &mut UpdateState) -> Result<(), UpdateFailure> {
         .layout
         .stage(
             checked.installation,
-            &cache.archive,
+            &mut archive,
             &checked.updates,
             checked.current.clone(),
             checked.available.version,
@@ -368,11 +380,39 @@ pub(crate) async fn install() -> Result<(), JsError> {
     Ok(())
 }
 
-pub(crate) fn check_host_restart() -> Result<(), JsError> {
-    if matches!(UPDATE.try_lock().as_deref(), Ok(UpdateState::Corrupted)) {
-        return Err(js_error(install_corrupted(
-            "The application directory needs repair",
-        )));
+pub(crate) fn check_host_execution(data_dir: Option<&Path>) -> Result<(), JsError> {
+    if let Some(data_dir) = data_dir {
+        refuse_pending_swap(&data_dir.join("updates")).map_err(js_error)?;
     }
     Ok(())
+}
+
+pub(crate) fn check_host_start(data_dir: Option<&Path>, version: &str) -> Result<(), JsError> {
+    let Some(data_dir) = data_dir else {
+        return Ok(());
+    };
+    let updates = data_dir.join("updates");
+    match refuse_pending_swap(&updates) {
+        Ok(()) => return Ok(()),
+        Err(err) if err.code == "update_install_corrupted" => (),
+        Err(err) => return Err(js_error(err)),
+    }
+    let program = program_path()
+        .and_then(|path| path.canonicalize())
+        .map_err(|err| js_error(install_corrupted(err.to_string())))?;
+    repair_pending_swap(&updates, &program, version).map_err(js_error)
+}
+
+fn repair_pending_swap(updates: &Path, program: &Path, version: &str) -> Result<(), UpdateFailure> {
+    let root = install_root(program)
+        .ok_or_else(|| install_corrupted("Cannot locate the installation for repair"))?;
+    let _lock = lock_install_root(updates, root)?;
+    match refuse_pending_swap(updates) {
+        Ok(()) => Ok(()),
+        Err(err) if err.code == "update_install_corrupted" => {
+            verify_repair(updates, root, program, version)
+                .map_err(|err| install_corrupted(err.to_string()))
+        }
+        Err(err) => Err(err),
+    }
 }

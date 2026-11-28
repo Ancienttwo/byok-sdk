@@ -275,7 +275,7 @@ fn update_only_seals_maintenance_after_verified_swap() {
     for corrupted in [false, true] {
         let dir = TempDir::new("byok-update-swap");
         let lock = MaintenanceLock::new();
-        let host = update_host(&dir, &lock, "swap");
+        let host = Arc::new(update_host(&dir, &lock, "swap"));
         let executable = dir.path().join("updated-exe");
         let result = handover(&lock, &host, "1.0.0", FakeUpdate(|| {
             assert_eq!(fs::read_to_string(dir.path().join("snapshot")).unwrap(), "1.0.0");
@@ -290,6 +290,14 @@ fn update_only_seals_maintenance_after_verified_swap() {
             assert_eq!(error.code, "update_install_corrupted");
             assert!(!error.host_recovered);
             assert!(host.restart(&lock).is_err());
+            let router = ShellRouter::new(Arc::clone(&host), lock.clone(), "1.0.0");
+            for method in ["keys.list", "shell.state"] {
+                assert_eq!(router.dispatch_renderer(method, Value::Null).unwrap_err().code, error.code);
+            }
+            assert_eq!(router.dispatch_keys_submit(SecretBytes::new(b"{}".to_vec())).unwrap_err().code, error.code);
+            let stamp = "2026-11-25T00-00-00.000Z";
+            assert_eq!(router.restore("1.0.0", stamp, |_| panic!("unexpected relaunch")).unwrap_err().code, error.code);
+            assert_eq!(router.start_fresh(stamp, |_| panic!("unexpected relaunch")).unwrap_err().code, error.code);
             assert_eq!(lock.begin_quit(), QuitOutcome::Quit);
         } else {
             assert_eq!(result.unwrap(), HandoverOutcome::Swapped { executable });

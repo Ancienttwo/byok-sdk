@@ -1,16 +1,36 @@
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Seek, Write};
+use std::fs::{self, File};
+use std::io::{self, Read, Seek};
 use std::path::{Component, Path, PathBuf};
 
 use byok_shell::update::{SwapOutcome, UpdateInstaller};
 use flate2::read::GzDecoder;
 use nsh_core::restart::{program_path, remember_program};
 use nsh_updater::install::{Installation, Staged};
-use serde::Serialize;
 use serde_json::Value;
 
 use super::APP_ID;
-use super::storage::{OLD, STAGED, pending_swap};
+use super::storage::{STAGED, VerifiedArchive};
+
+#[path = "journal.rs"]
+mod journal;
+pub(super) use journal::verify_repair;
+use journal::{InstallSwap, sync_directory};
+
+pub(super) fn supports_durable_swap(
+    root: &Path,
+    program: &Path,
+    updates: &Path,
+    lock: &File,
+) -> bool {
+    let Some(parent) = root.parent() else {
+        return false;
+    };
+    sync_directory(root).is_ok()
+        && sync_directory(parent).is_ok()
+        && sync_directory(updates).is_ok()
+        && File::open(program).and_then(|file| file.sync_all()).is_ok()
+        && lock.sync_all().is_ok()
+}
 
 #[cfg(test)]
 #[path = "install_tests.rs"]
@@ -55,8 +75,8 @@ impl InstallLayout {
         })
     }
 
-    pub fn verify_archive(&self, archive: &Path) -> io::Result<()> {
-        let mut file = File::open(archive)?;
+    pub fn verify_archive(&self, file: &mut File) -> io::Result<()> {
+        file.rewind()?;
         let mut magic = [0; 2];
         file.read_exact(&mut magic)?;
         file.rewind()?;
@@ -93,12 +113,12 @@ impl InstallLayout {
         Ok(())
     }
 
-    fn old_install_digest(&self, version: &str) -> io::Result<String> {
-        self.verify_programs(&self.root)?;
+    fn install_digest(&self, root: &Path, version: &str) -> io::Result<String> {
+        self.verify_programs(root)?;
         let app_json = if cfg!(target_os = "macos") {
-            self.root.join("Contents/Resources/nsh/app.json")
+            root.join("Contents/Resources/nsh/app.json")
         } else {
-            self.root.join("nsh/app.json")
+            root.join("nsh/app.json")
         };
         let app: Value =
             serde_json::from_reader(File::open(app_json)?).map_err(io::Error::other)?;
@@ -106,21 +126,39 @@ impl InstallLayout {
             || app.get("version").and_then(Value::as_str) != Some(version)
         {
             return Err(io::Error::other(
-                "The running id and version do not match the old installation",
+                "Packaged app id or version differs from the expected release",
             ));
         }
-        if cfg!(target_os = "macos")
-            && !std::process::Command::new("/usr/bin/codesign")
+        #[cfg(target_os = "macos")]
+        {
+            let plist: plist::Dictionary =
+                plist::from_file(root.join("Contents/Info.plist")).map_err(io::Error::other)?;
+            let executable = self.program.file_name().and_then(|name| name.to_str());
+            if plist
+                .get("CFBundleExecutable")
+                .and_then(plist::Value::as_string)
+                != executable
+                || plist
+                    .get("CFBundleIdentifier")
+                    .and_then(plist::Value::as_string)
+                    != Some(APP_ID)
+            {
+                return Err(io::Error::other(
+                    "Bundle launch executable or id differs from the expected application",
+                ));
+            }
+            if !std::process::Command::new("/usr/bin/codesign")
                 .args(["--verify", "--deep", "--strict"])
-                .arg(&self.root)
+                .arg(root)
                 .status()?
                 .success()
-        {
-            return Err(io::Error::other(
-                "The old bundle did not pass strict code signature verification",
-            ));
+            {
+                return Err(io::Error::other(
+                    "Bundle failed strict code signature verification",
+                ));
+            }
         }
-        nsh_updater::delta::tree(&self.root, io::sink()).map_err(io::Error::other)
+        nsh_updater::delta::tree(root, io::sink()).map_err(io::Error::other)
     }
 
     fn verify_programs(&self, root: &Path) -> io::Result<()> {
@@ -140,13 +178,13 @@ impl InstallLayout {
     pub fn stage(
         self,
         installation: Installation,
-        archive: &Path,
+        archive: &mut VerifiedArchive,
         updates: &Path,
         current: String,
         target: String,
     ) -> io::Result<NativeInstaller> {
-        self.verify_archive(archive)?;
-        let old_digest = self.old_install_digest(&current)?;
+        self.verify_archive(archive.reader())?;
+        let old_digest = self.install_digest(&self.root, &current)?;
         let name = self.root.file_name().expect("installation root has a name");
         let mut scratch_name = std::ffi::OsString::from(format!("{STAGED}{}-", std::process::id()));
         scratch_name.push(name);
@@ -162,15 +200,22 @@ impl InstallLayout {
             Err(err) if err.kind() == io::ErrorKind::NotFound => (),
             Err(err) => return Err(err),
         }
-        let staged = installation.stage(archive).map_err(io::Error::other)?;
-        self.verify_programs(&scratch.join(name))?;
+        let staged = installation
+            .stage(&archive.descriptor_path()?)
+            .map_err(io::Error::other)?;
+        let staged_root = scratch.join(name);
+        let target_digest = self.install_digest(&staged_root, &target)?;
         Ok(NativeInstaller {
             staged,
-            layout: self,
-            old_digest,
-            updates: updates.to_owned(),
-            current,
-            target,
+            staged_root,
+            swap: InstallSwap {
+                layout: self,
+                old_digest,
+                target_digest,
+                updates: updates.to_owned(),
+                current,
+                target,
+            },
         })
     }
 }
@@ -256,19 +301,17 @@ impl ArchiveLayout<'_> {
 
 pub(super) struct NativeInstaller {
     staged: Staged,
-    layout: InstallLayout,
-    old_digest: String,
-    updates: PathBuf,
-    current: String,
-    target: String,
+    staged_root: PathBuf,
+    swap: InstallSwap,
 }
 
 impl NativeInstaller {
     pub fn matches_host(&self, program: &Path) -> bool {
         program.canonicalize().is_ok_and(|actual| {
-            self.layout
+            self.swap
+                .layout
                 .root
-                .join(&self.layout.host)
+                .join(&self.swap.layout.host)
                 .canonicalize()
                 .is_ok_and(|expected| actual == expected)
         })
@@ -280,202 +323,20 @@ impl UpdateInstaller for NativeInstaller {
         remember_program();
         let Self {
             staged,
-            layout,
-            old_digest,
-            updates,
-            current,
-            target,
+            staged_root,
+            swap,
         } = self;
         let expected = program_path().and_then(|program| program.canonicalize());
-        let swap = InstallSwap {
-            layout,
-            old_digest,
-            updates,
-            current,
-            target,
-        };
-        swap.finish(expected, || staged.finish().map_err(io::Error::other))
+        let expected = expected.and_then(|expected| {
+            swap.verify_target(&staged_root)?;
+            Ok(expected)
+        });
+        swap.finish(
+            expected,
+            || staged.finish().map_err(io::Error::other),
+            sync_directory,
+        )
     }
-}
-
-struct InstallSwap {
-    layout: InstallLayout,
-    old_digest: String,
-    updates: PathBuf,
-    current: String,
-    target: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PendingSwap<'a> {
-    root: &'a Path,
-    backups: Vec<PathBuf>,
-    current_version: &'a str,
-    target_version: &'a str,
-    error: Option<&'a str>,
-}
-
-impl InstallSwap {
-    fn verify_old(&self) -> io::Result<()> {
-        let actual = self.layout.old_install_digest(&self.current)?;
-        if actual != self.old_digest {
-            return Err(io::Error::other(
-                "Old installation files differ from the pre-swap inventory",
-            ));
-        }
-        Ok(())
-    }
-
-    fn finish(
-        &self,
-        expected: io::Result<PathBuf>,
-        finish: impl FnOnce() -> io::Result<PathBuf>,
-    ) -> SwapOutcome {
-        let prepared = (|| {
-            let expected = expected?;
-            if expected != self.layout.root.join(&self.layout.program).canonicalize()? {
-                return Err(io::Error::other("Restart program changed since staging"));
-            }
-            let backups = self.backups()?;
-            for backup in &backups {
-                match fs::symlink_metadata(backup) {
-                    Ok(_) => {
-                        return Err(io::Error::other(format!(
-                            "Backup path already exists: {}",
-                            backup.display()
-                        )));
-                    }
-                    Err(err) if err.kind() == io::ErrorKind::NotFound => (),
-                    Err(err) => return Err(err),
-                }
-            }
-            let journal = PendingSwap {
-                root: &self.layout.root,
-                backups,
-                current_version: &self.current,
-                target_version: &self.target,
-                error: None,
-            };
-            self.write_journal(&pending_swap(&self.updates), &journal)?;
-            Ok((expected, journal))
-        })();
-        let (expected, mut journal) = match prepared {
-            Ok(prepared) => prepared,
-            Err(err) => {
-                return match self.verify_old() {
-                    Ok(()) => SwapOutcome::RolledBackVerified(err.to_string()),
-                    Err(verify) => SwapOutcome::InstallCorrupted(format!(
-                        "{err}; old installation verification failed: {verify}"
-                    )),
-                };
-            }
-        };
-
-        let error = match finish() {
-            Ok(executable) => {
-                let verified = executable.canonicalize().and_then(|actual| {
-                    if actual != expected {
-                        return Err(io::Error::other(
-                            "Installed executable differs from the restart program",
-                        ));
-                    }
-                    self.layout.verify_programs(&self.layout.root)?;
-                    self.clear_journal()?;
-                    Ok(actual)
-                });
-                match verified {
-                    Ok(executable) => return SwapOutcome::Swapped { executable },
-                    Err(err) => err.to_string(),
-                }
-            }
-            Err(err) => {
-                let verified = self.verify_old().and_then(|()| {
-                    for backup in &journal.backups {
-                        match fs::symlink_metadata(backup) {
-                            Err(err) if err.kind() == io::ErrorKind::NotFound => (),
-                            Err(err) => return Err(err),
-                            Ok(_) => {
-                                return Err(io::Error::other("Unrestored updater backup remains"));
-                            }
-                        }
-                    }
-                    self.clear_journal()
-                });
-                match verified {
-                    Ok(()) => return SwapOutcome::RolledBackVerified(err.to_string()),
-                    Err(verify) => format!("{err}; old installation verification failed: {verify}"),
-                }
-            }
-        };
-        journal.error = Some(&error);
-        let temp = self
-            .updates
-            .join(format!("pending-swap-{}.tmp", std::process::id()));
-        if let Err(err) = self
-            .write_journal(&temp, &journal)
-            .and_then(|()| fs::rename(&temp, pending_swap(&self.updates)))
-            .and_then(|()| sync_directory(&self.updates))
-        {
-            log::error!("Could not persist the swap failure in the install journal: {err}");
-        }
-        SwapOutcome::InstallCorrupted(error)
-    }
-
-    fn backups(&self) -> io::Result<Vec<PathBuf>> {
-        if cfg!(windows) {
-            fs::read_dir(&self.layout.root)?
-                .filter_map(|entry| match entry {
-                    Ok(entry) if entry.file_name().to_string_lossy().contains(OLD) => None,
-                    Ok(entry) => Some(Ok(entry
-                        .path()
-                        .with_file_name(backup_name(&entry.file_name())))),
-                    Err(err) => Some(Err(err)),
-                })
-                .collect()
-        } else {
-            let name = self
-                .layout
-                .root
-                .file_name()
-                .expect("installation root has a name");
-            Ok(vec![self.layout.root.with_file_name(backup_name(name))])
-        }
-    }
-
-    fn write_journal(&self, path: &Path, journal: &PendingSwap<'_>) -> io::Result<()> {
-        let json = serde_json::to_vec(journal).map_err(io::Error::other)?;
-        let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
-        file.write_all(&json)?;
-        file.sync_all()?;
-        sync_directory(&self.updates)
-    }
-
-    fn clear_journal(&self) -> io::Result<()> {
-        fs::remove_file(pending_swap(&self.updates))?;
-        if let Err(err) = sync_directory(&self.updates) {
-            log::warn!("Could not sync removal of the completed swap journal: {err}");
-        }
-        Ok(())
-    }
-}
-
-fn backup_name(name: &std::ffi::OsStr) -> std::ffi::OsString {
-    let mut backup = std::ffi::OsString::from(format!("{OLD}{}-", std::process::id()));
-    backup.push(name);
-    backup
-}
-
-#[cfg(unix)]
-fn sync_directory(dir: &Path) -> io::Result<()> {
-    File::open(dir)?.sync_all()
-}
-
-#[cfg(windows)]
-fn sync_directory(_dir: &Path) -> io::Result<()> {
-    // Windows cannot FlushFileBuffers on a directory handle. The journal's
-    // own FlushFileBuffers is completed before the directory swap begins.
-    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -499,20 +360,10 @@ pub(super) fn eligible_install_root(root: &Path, _program: &Path) -> bool {
 }
 
 #[cfg(windows)]
-pub(super) fn eligible_install_root(root: &Path, _program: &Path) -> bool {
-    use std::os::windows::fs::OpenOptionsExt;
-    use windows_sys::Win32::Storage::FileSystem::{
-        FILE_ADD_FILE, FILE_ADD_SUBDIRECTORY, FILE_DELETE_CHILD, FILE_FLAG_BACKUP_SEMANTICS,
-    };
-
-    std::env::var_os("LOCALAPPDATA")
-        .and_then(|path| PathBuf::from(path).canonicalize().ok())
-        .is_some_and(|local| root != local && root.starts_with(local))
-        && OpenOptions::new()
-            .access_mode(FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_DELETE_CHILD)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
-            .open(root)
-            .is_ok()
+pub(super) fn eligible_install_root(_root: &Path, _program: &Path) -> bool {
+    // NSH's Windows entry swap can remove Inno's registered uninstaller,
+    // and this process cannot durably flush that directory swap.
+    false
 }
 
 #[cfg(target_os = "linux")]

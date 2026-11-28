@@ -1,9 +1,17 @@
+use std::io::Write;
+
+use super::super::storage::pending_swap;
 use super::super::tests::TestDir;
 use super::*;
 
 const OLD_VERSION: &str = "1.0.0";
+const TARGET_VERSION: &str = "2.0.0";
 
 fn fixture(dir: &Path) -> InstallLayout {
+    release(dir, APP_ID, OLD_VERSION, "byok")
+}
+
+fn release(dir: &Path, id: &str, version: &str, launch_name: &str) -> InstallLayout {
     let (name, program, host, app) = if cfg!(target_os = "macos") {
         (
             "BYOK.app",
@@ -45,17 +53,24 @@ fn fixture(dir: &Path) -> InstallLayout {
     fs::create_dir_all(manifest.parent().unwrap()).unwrap();
     fs::write(
         manifest,
-        serde_json::json!({ "id": APP_ID, "version": OLD_VERSION }).to_string(),
+        serde_json::json!({ "id": id, "version": version }).to_string(),
     )
     .unwrap();
     if cfg!(target_os = "macos") {
+        if launch_name != "byok" {
+            fs::copy(
+                root.join(&layout.program),
+                root.join("Contents/MacOS").join(launch_name),
+            )
+            .unwrap();
+        }
         fs::write(
             root.join("Contents/Info.plist"),
             format!(
                 r#"<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>{APP_ID}</string>
-<key>CFBundleExecutable</key><string>byok</string>
+<key>CFBundleExecutable</key><string>{launch_name}</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>"#
             ),
@@ -114,13 +129,16 @@ fn archive_layout_requires_one_matching_top_directory_with_exact_program_and_hos
         }
         builder.finish().unwrap();
         assert_eq!(
-            layout.verify_archive(&archive).is_ok(),
+            layout
+                .verify_archive(&mut File::open(&archive).unwrap())
+                .is_ok(),
             defect.is_none(),
             "{defect:?}"
         );
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn staged_handle_prevents_new_checks_and_staging_until_discarded() {
     use super::super::{StagedUpdate, UpdateState, check_sync, stage_sync, storage::ArchiveCache};
@@ -130,21 +148,19 @@ fn staged_handle_prevents_new_checks_and_staging_until_discarded() {
     let updates = dir.path().join("updates");
     let install_lock = super::super::storage::lock_install(&updates, &layout.root).unwrap();
     let cache = ArchiveCache::new(&updates, &"0".repeat(64));
-    let mut archive = tar::Builder::new(File::create(&cache.archive).unwrap());
-    archive
-        .append_dir_all(layout.root.file_name().unwrap(), &layout.root)
-        .unwrap();
-    drop(archive.into_inner().unwrap());
+    let target_dir = TestDir::new();
+    let target = release(target_dir.path(), APP_ID, TARGET_VERSION, "byok");
+    let mut archive = verified_tar(&target, &cache.archive);
     let installation =
         Installation::directory(&layout.root, &layout.root.join(&layout.program)).unwrap();
     let root = layout.root.clone();
     let installer = layout
         .stage(
             installation,
-            &cache.archive,
+            &mut archive,
             &updates,
             OLD_VERSION.to_owned(),
-            "2.0.0".into(),
+            TARGET_VERSION.into(),
         )
         .unwrap();
     let mut state = UpdateState::Staged(Box::new(StagedUpdate {
@@ -184,7 +200,7 @@ fn interrupted_or_incomplete_swap_preserves_durable_journal_and_refuses_retry() 
         let layout = fixture(dir.path());
         let updates = dir.path().join("updates");
         let _lock = super::super::storage::lock_install(&updates, &layout.root).unwrap();
-        let old_digest = layout.old_install_digest(OLD_VERSION).unwrap();
+        let old_digest = layout.install_digest(&layout.root, OLD_VERSION).unwrap();
         let old_program = layout.root.join(&layout.program).canonicalize().unwrap();
         let outside_backup = layout
             .root
@@ -192,45 +208,50 @@ fn interrupted_or_incomplete_swap_preserves_durable_journal_and_refuses_retry() 
         let swap = InstallSwap {
             layout,
             old_digest,
+            target_digest: "0".repeat(64),
             updates,
             current: OLD_VERSION.to_owned(),
-            target: "2.0.0".into(),
+            target: TARGET_VERSION.into(),
         };
         let journal = pending_swap(&swap.updates);
-        let result = swap.finish(Ok(old_program.clone()), || {
-            assert!(
-                journal.is_file(),
-                "journal persisted before touching the installation"
-            );
-            let root = &swap.layout.root;
-            match failure {
-                "interrupted" => fs::rename(root, &outside_backup).unwrap(),
-                "directory-rollback-failed" => {
-                    fs::rename(root, &outside_backup).unwrap();
-                    fs::create_dir(root).unwrap();
-                    fs::write(root.join("blocker"), b"directory is occupied").unwrap();
-                    assert!(fs::rename(&outside_backup, root).is_err());
-                }
-                "entries-rollback-failed" => {
-                    let host = root.join(&swap.layout.host);
-                    fs::rename(
-                        &host,
-                        host.with_file_name(backup_name(host.file_name().unwrap())),
-                    )
-                    .unwrap();
-                    fs::copy(&old_program, &host).unwrap();
-                    fs::OpenOptions::new()
-                        .append(true)
-                        .open(host)
-                        .unwrap()
-                        .write_all(b"mixed update")
+        let result = swap.finish(
+            Ok(old_program.clone()),
+            || {
+                assert!(
+                    journal.is_file(),
+                    "journal persisted before touching the installation"
+                );
+                let root = &swap.layout.root;
+                match failure {
+                    "interrupted" => fs::rename(root, &outside_backup).unwrap(),
+                    "directory-rollback-failed" => {
+                        fs::rename(root, &outside_backup).unwrap();
+                        fs::create_dir(root).unwrap();
+                        fs::write(root.join("blocker"), b"directory is occupied").unwrap();
+                        assert!(fs::rename(&outside_backup, root).is_err());
+                    }
+                    "entries-rollback-failed" => {
+                        let host = root.join(&swap.layout.host);
+                        fs::rename(
+                            &host,
+                            host.with_file_name(backup_name(host.file_name().unwrap())),
+                        )
                         .unwrap();
+                        fs::copy(&old_program, &host).unwrap();
+                        fs::OpenOptions::new()
+                            .append(true)
+                            .open(host)
+                            .unwrap()
+                            .write_all(b"mixed update")
+                            .unwrap();
+                    }
+                    "path-mismatch" => return Ok(root.join(&swap.layout.host)),
+                    _ => unreachable!(),
                 }
-                "path-mismatch" => return Ok(root.join(&swap.layout.host)),
-                _ => unreachable!(),
-            }
-            Err(io::Error::other(failure))
-        });
+                Err(io::Error::other(failure))
+            },
+            |_| Ok(()),
+        );
         assert!(
             matches!(result, SwapOutcome::InstallCorrupted(_)),
             "{result:?}"
@@ -248,43 +269,326 @@ fn interrupted_or_incomplete_swap_preserves_durable_journal_and_refuses_retry() 
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn only_a_verified_swap_or_verified_rollback_clears_the_journal() {
     let dir = TestDir::new();
-    let layout = fixture(dir.path());
-    let updates = dir.path().join("updates");
-    let _lock = super::super::storage::lock_install(&updates, &layout.root).unwrap();
-    let old_digest = layout.old_install_digest(OLD_VERSION).unwrap();
-    let program = layout.root.join(&layout.program).canonicalize().unwrap();
-    let swap = InstallSwap {
-        layout,
-        old_digest,
-        updates,
-        current: OLD_VERSION.to_owned(),
-        target: "2.0.0".into(),
-    };
+    let swap = swap_fixture(&dir);
+    let _lock = super::super::storage::lock_install(&swap.updates, &swap.layout.root).unwrap();
+    let program = swap
+        .layout
+        .root
+        .join(&swap.layout.program)
+        .canonicalize()
+        .unwrap();
     let journal = pending_swap(&swap.updates);
     assert_eq!(
-        swap.finish(Ok(program.clone()), || Err(io::Error::other("no takeover"))),
+        swap.finish(
+            Ok(program.clone()),
+            || Err(io::Error::other("no takeover")),
+            sync_directory
+        ),
         SwapOutcome::RolledBackVerified("no takeover".into())
     );
     assert!(!journal.exists());
-    let archive = swap.updates.join("update.tar");
-    let mut tar = tar::Builder::new(File::create(&archive).unwrap());
-    tar.append_dir_all(swap.layout.root.file_name().unwrap(), &swap.layout.root)
-        .unwrap();
-    drop(tar.into_inner().unwrap());
-    let staged = Installation::directory(&swap.layout.root, &swap.layout.root.join(&swap.layout.program))
-        .unwrap()
-        .stage(&archive)
-        .unwrap();
+    let staged = stage_target(&swap, dir.path());
     assert_eq!(
-        swap.finish(Ok(program.clone()), || staged
-            .finish()
-            .map_err(io::Error::other)),
+        swap.finish(
+            Ok(program.clone()),
+            || staged.finish().map_err(io::Error::other),
+            sync_directory
+        ),
         SwapOutcome::Swapped {
             executable: program
         }
     );
     assert!(!journal.exists());
+}
+
+fn backup_name(name: &std::ffi::OsStr) -> std::ffi::OsString {
+    let mut backup = std::ffi::OsString::from(format!(
+        "{}{}-",
+        super::super::storage::OLD,
+        std::process::id()
+    ));
+    backup.push(name);
+    backup
+}
+
+#[cfg(unix)]
+fn swap_fixture(dir: &TestDir) -> InstallSwap {
+    let root = dir.path().canonicalize().unwrap();
+    let layout = fixture(&root);
+    let target = release(&root.join("target"), APP_ID, TARGET_VERSION, "byok");
+    let old_digest = layout.install_digest(&layout.root, OLD_VERSION).unwrap();
+    let target_digest = target.install_digest(&target.root, TARGET_VERSION).unwrap();
+    InstallSwap {
+        layout,
+        old_digest,
+        target_digest,
+        updates: root.join("updates"),
+        current: OLD_VERSION.into(),
+        target: TARGET_VERSION.into(),
+    }
+}
+
+#[cfg(unix)]
+fn stage_target(swap: &InstallSwap, dir: &Path) -> Staged {
+    let archive = dir.join("target.tar");
+    let target = dir
+        .join("target")
+        .join(swap.layout.root.file_name().unwrap());
+    let mut tar = tar::Builder::new(File::create(&archive).unwrap());
+    tar.append_dir_all(target.file_name().unwrap(), &target)
+        .unwrap();
+    drop(tar.into_inner().unwrap());
+    Installation::directory(
+        &swap.layout.root,
+        &swap.layout.root.join(&swap.layout.program),
+    )
+    .unwrap()
+    .stage(&archive)
+    .unwrap()
+}
+
+#[cfg(unix)]
+fn verified_tar(layout: &InstallLayout, path: &Path) -> VerifiedArchive {
+    let mut tar = tar::Builder::new(File::create(path).unwrap());
+    tar.append_dir_all(layout.root.file_name().unwrap(), &layout.root)
+        .unwrap();
+    drop(tar.into_inner().unwrap());
+    let bytes = fs::read(path).unwrap();
+    VerifiedArchive::copy_from(
+        File::open(path).unwrap(),
+        path.parent().unwrap(),
+        &nsh_updater::sha256(&bytes),
+        bytes.len() as u64,
+    )
+    .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn stage_reads_the_verified_descriptor_after_cache_replacement() {
+    let dir = TestDir::new();
+    let layout = fixture(dir.path());
+    let target = release(&dir.path().join("target"), APP_ID, TARGET_VERSION, "byok");
+    let path = dir.path().join("download");
+    let mut archive = verified_tar(&target, &path);
+    fs::rename(&path, dir.path().join("renamed-cache")).unwrap();
+    std::os::unix::fs::symlink(layout.root.join(&layout.program), &path).unwrap();
+    fs::write(dir.path().join("renamed-cache"), b"edited cache").unwrap();
+    let installation =
+        Installation::directory(&layout.root, &layout.root.join(&layout.program)).unwrap();
+    layout
+        .stage(
+            installation,
+            &mut archive,
+            dir.path(),
+            OLD_VERSION.into(),
+            TARGET_VERSION.into(),
+        )
+        .unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn stage_refuses_a_valid_archive_for_the_wrong_release_or_effective_launcher() {
+    let mut cases = vec![
+        (APP_ID, OLD_VERSION, "byok", "id or version"),
+        ("other.app", TARGET_VERSION, "byok", "id or version"),
+    ];
+    if cfg!(target_os = "macos") {
+        cases.push((APP_ID, TARGET_VERSION, "alternate", "launch executable"));
+    }
+    for (id, version, launch_name, expected) in cases {
+        let dir = TestDir::new();
+        let layout = fixture(dir.path());
+        let target = release(&dir.path().join("target"), id, version, launch_name);
+        let mut archive = verified_tar(&target, &dir.path().join("download"));
+        let installation =
+            Installation::directory(&layout.root, &layout.root.join(&layout.program)).unwrap();
+        let failure = layout
+            .stage(
+                installation,
+                &mut archive,
+                dir.path(),
+                OLD_VERSION.into(),
+                TARGET_VERSION.into(),
+            )
+            .err()
+            .unwrap();
+        assert!(failure.to_string().contains(expected), "{failure}");
+        assert!(!pending_swap(dir.path()).exists());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn both_swap_and_rollback_keep_the_journal_when_install_durability_fails() {
+    for swapped in [false, true] {
+        let dir = TestDir::new();
+        let swap = swap_fixture(&dir);
+        let _lock = super::super::storage::lock_install(&swap.updates, &swap.layout.root).unwrap();
+        let program = swap
+            .layout
+            .root
+            .join(&swap.layout.program)
+            .canonicalize()
+            .unwrap();
+        let journal = pending_swap(&swap.updates);
+        let staged = swapped.then(|| stage_target(&swap, dir.path()));
+        let result = swap.finish(
+            Ok(program),
+            || match staged {
+                Some(staged) => staged.finish().map_err(io::Error::other),
+                None => Err(io::Error::other("injected verified rollback")),
+            },
+            |path| {
+                if path == swap.layout.root.parent().unwrap() {
+                    assert!(journal.is_file());
+                    return Err(io::Error::other("installation filesystem sync failed"));
+                }
+                sync_directory(path)
+            },
+        );
+        assert!(
+            matches!(result, SwapOutcome::InstallCorrupted(error) if error.contains("installation filesystem sync failed"))
+        );
+        assert!(journal.is_file());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_journal_removal_sync_does_not_confirm_the_swap() {
+    use std::cell::Cell;
+
+    let dir = TestDir::new();
+    let swap = swap_fixture(&dir);
+    let _lock = super::super::storage::lock_install(&swap.updates, &swap.layout.root).unwrap();
+    let program = swap
+        .layout
+        .root
+        .join(&swap.layout.program)
+        .canonicalize()
+        .unwrap();
+    let journal = pending_swap(&swap.updates);
+    let failed = Cell::new(false);
+    let staged = stage_target(&swap, dir.path());
+    let result = swap.finish(
+        Ok(program),
+        || staged.finish().map_err(io::Error::other),
+        |path| {
+            if path == swap.updates && !journal.exists() && !failed.replace(true) {
+                return Err(io::Error::other("journal removal sync failed"));
+            }
+            sync_directory(path)
+        },
+    );
+    assert!(
+        matches!(result, SwapOutcome::InstallCorrupted(error) if error.contains("journal removal sync failed"))
+    );
+    assert!(journal.is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_journal_publication_removes_only_its_own_preparation_file() {
+    use std::cell::Cell;
+
+    let dir = TestDir::new();
+    let swap = swap_fixture(&dir);
+    let _lock = super::super::storage::lock_install(&swap.updates, &swap.layout.root).unwrap();
+    let journal = pending_swap(&swap.updates);
+    let program = swap
+        .layout
+        .root
+        .join(&swap.layout.program)
+        .canonicalize()
+        .unwrap();
+    let failed = Cell::new(false);
+    let out = swap.finish(
+        Ok(program.clone()),
+        || panic!("preparation failed before swap"),
+        |path| {
+            if !failed.replace(true) {
+                assert!(journal.is_file());
+                return Err(io::Error::other("injected journal sync failure"));
+            }
+            sync_directory(path)
+        },
+    );
+    assert_eq!(
+        out,
+        SwapOutcome::RolledBackVerified("injected journal sync failure".into())
+    );
+    assert!(!journal.exists());
+    fs::write(&journal, b"existing unresolved repair").unwrap();
+    let out = swap.finish(
+        Ok(program),
+        || panic!("existing journal blocks swap"),
+        sync_directory,
+    );
+    assert!(matches!(out, SwapOutcome::InstallCorrupted(_)));
+    assert_eq!(fs::read(&journal).unwrap(), b"existing unresolved repair");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_relaunch_refuses_a_mixed_install_and_admits_a_verified_repair() {
+    let dir = TestDir::new();
+    let swap = swap_fixture(&dir);
+    let lock = super::super::storage::lock_install(&swap.updates, &swap.layout.root).unwrap();
+    let program = swap
+        .layout
+        .root
+        .join(&swap.layout.program)
+        .canonicalize()
+        .unwrap();
+    let extra = swap.layout.root.join("mixed-entry");
+    let out = swap.finish(
+        Ok(program.clone()),
+        || {
+            fs::write(&extra, b"partial update").unwrap();
+            Err(io::Error::other("injected interruption"))
+        },
+        sync_directory,
+    );
+    assert!(matches!(out, SwapOutcome::InstallCorrupted(_)));
+    drop(lock);
+    assert_eq!(
+        super::super::check_host_execution(swap.updates.parent())
+            .unwrap_err()
+            .code(),
+        Some("update_install_corrupted")
+    );
+    let refused =
+        super::super::repair_pending_swap(&swap.updates, &program, OLD_VERSION).unwrap_err();
+    assert_eq!(refused.code, "update_install_corrupted");
+    assert!(pending_swap(&swap.updates).exists());
+    fs::remove_file(extra).unwrap();
+    super::super::repair_pending_swap(&swap.updates, &program, OLD_VERSION).unwrap();
+    assert!(!pending_swap(&swap.updates).exists());
+    super::super::check_host_execution(swap.updates.parent()).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_uses_manual_installation_and_preserves_inno_uninstaller() {
+    let dir = TestDir::new();
+    let layout = fixture(dir.path());
+    for file in ["unins000.exe", "unins000.dat"] {
+        fs::write(layout.root.join(file), b"installer state").unwrap();
+    }
+    assert!(!eligible_install_root(
+        &layout.root,
+        &layout.root.join(&layout.program)
+    ));
+    for file in ["unins000.exe", "unins000.dat"] {
+        assert_eq!(
+            fs::read(layout.root.join(file)).unwrap(),
+            b"installer state"
+        );
+    }
 }

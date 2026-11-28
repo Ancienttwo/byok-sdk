@@ -585,6 +585,18 @@ impl HostSupervisor {
         })
     }
 
+    /// Refuses Host-backed work after an unverified app swap for this process lifetime.
+    pub fn check_install(&self) -> Result<(), crate::update::UpdateFailure> {
+        let state = self.inner.state.lock().expect("supervisor lock poisoned");
+        if state.install_corrupted {
+            return Err(crate::update::UpdateFailure::new(
+                "update_install_corrupted",
+                "The application directory needs repair",
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn mark_install_corrupted(&self) {
         let mut state = self.inner.state.lock().expect("supervisor lock poisoned");
         state.install_corrupted = true;

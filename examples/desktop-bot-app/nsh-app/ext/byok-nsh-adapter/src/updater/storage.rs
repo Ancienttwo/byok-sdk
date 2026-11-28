@@ -44,6 +44,12 @@ pub(super) fn try_lock(path: &Path) -> Result<File, TryLockError> {
 }
 
 pub(super) fn lock_install(updates: &Path, root: &Path) -> Result<File, UpdateFailure> {
+    let lock = lock_install_root(updates, root)?;
+    refuse_pending_swap(updates)?;
+    Ok(lock)
+}
+
+pub(super) fn lock_install_root(updates: &Path, root: &Path) -> Result<File, UpdateFailure> {
     fs::create_dir_all(updates).map_err(|err| check_failed(err.to_string()))?;
     if !fs::symlink_metadata(updates)
         .map_err(|err| check_failed(err.to_string()))?
@@ -54,10 +60,8 @@ pub(super) fn lock_install(updates: &Path, root: &Path) -> Result<File, UpdateFa
         ));
     }
     let hash = sha256(root.as_os_str().as_encoded_bytes());
-    let lock = try_lock(&updates.join(format!("install-{hash}.lock")))
-        .map_err(|err| lock_failure(err, check_failed))?;
-    refuse_pending_swap(updates)?;
-    Ok(lock)
+    try_lock(&updates.join(format!("install-{hash}.lock")))
+        .map_err(|err| lock_failure(err, check_failed))
 }
 
 fn lock_failure(err: TryLockError, failed: fn(String) -> UpdateFailure) -> UpdateFailure {
@@ -67,7 +71,7 @@ fn lock_failure(err: TryLockError, failed: fn(String) -> UpdateFailure) -> Updat
     }
 }
 
-fn open_regular(path: &Path, options: &mut OpenOptions) -> io::Result<File> {
+pub(super) fn open_regular(path: &Path, options: &mut OpenOptions) -> io::Result<File> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -146,14 +150,14 @@ impl ArchiveCache {
         url: &str,
         sha256: &str,
         size: u64,
-    ) -> Result<(), UpdateFailure> {
+    ) -> Result<File, UpdateFailure> {
         let download_error = |err: io::Error| download_failed(err.to_string());
         match open_regular(&self.archive, OpenOptions::new().read(true)) {
             Ok(mut archive) => {
                 if verify_prefix(&mut archive, sha256, size)
                     .is_ok_and(|(_, verified)| verified.finish().is_ok())
                 {
-                    return Ok(());
+                    return Ok(archive);
                 }
                 drop(archive);
                 fs::remove_file(&self.archive).map_err(download_error)?;
@@ -213,8 +217,86 @@ impl ArchiveCache {
             return Err(verify_failed(err.to_string()));
         }
         file.sync_all().map_err(download_error)?;
-        drop(file);
-        fs::rename(&self.part, &self.archive).map_err(download_error)
+        fs::rename(&self.part, &self.archive).map_err(download_error)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let held = file.metadata().map_err(download_error)?;
+            let published = fs::symlink_metadata(&self.archive).map_err(download_error)?;
+            if !published.is_file()
+                || (held.dev(), held.ino()) != (published.dev(), published.ino())
+            {
+                return Err(verify_failed(
+                    "Download changed during cache publication".into(),
+                ));
+            }
+        }
+        Ok(file)
+    }
+}
+
+pub(super) struct VerifiedArchive(File);
+
+impl VerifiedArchive {
+    #[cfg(windows)]
+    pub fn copy_from(_: File, _: &Path, _: &str, _: u64) -> Result<Self, UpdateFailure> {
+        Err(download_failed(
+            "This platform requires a manual install".into(),
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn copy_from(
+        mut source: File,
+        dir: &Path,
+        hash: &str,
+        size: u64,
+    ) -> Result<Self, UpdateFailure> {
+        let download_error = |err: io::Error| download_failed(err.to_string());
+        // The cache can be replaced or rewritten. Stage only an unlinked copy whose
+        // exact bytes pass verification, and expose it to NSH through its live fd.
+        let mut private = tempfile::tempfile_in(dir).map_err(download_error)?;
+        source.rewind().map_err(download_error)?;
+        let mut verifier = Download::new(hash, Some(size));
+        let mut bytes = [0; 64 * 1024];
+        loop {
+            let count = source.read(&mut bytes).map_err(download_error)?;
+            if count == 0 {
+                break;
+            }
+            verifier
+                .update(&bytes[..count])
+                .map_err(|err| verify_failed(err.to_string()))?;
+            private.write_all(&bytes[..count]).map_err(download_error)?;
+        }
+        verifier
+            .finish()
+            .map_err(|err| verify_failed(err.to_string()))?;
+        private.rewind().map_err(download_error)?;
+        Ok(Self(private))
+    }
+
+    pub fn reader(&mut self) -> &mut File {
+        &mut self.0
+    }
+
+    #[cfg(windows)]
+    pub fn descriptor_path(&mut self) -> io::Result<PathBuf> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "This platform requires a manual install",
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn descriptor_path(&mut self) -> io::Result<PathBuf> {
+        use std::os::fd::AsRawFd;
+        self.0.rewind()?;
+        #[cfg(target_os = "linux")]
+        let directory = "/proc/self/fd";
+        #[cfg(target_os = "macos")]
+        let directory = "/dev/fd";
+        Ok(Path::new(directory).join(self.0.as_raw_fd().to_string()))
     }
 }
 
