@@ -93,7 +93,7 @@ fn unresolved_pending_swap_refuses_check_without_touching_journal() {
     let updates = dir.path().join("updates");
     fs::create_dir(&updates).unwrap();
     let pending = storage::pending_swap(&updates);
-    // Even a torn write from an interrupted process is unresolved.
+    // Malformed data at the published journal path still requires repair.
     fs::write(&pending, b"{").unwrap();
     let failure =
         check_sync(&mut UpdateState::Idle, None, Some(dir.path().to_owned())).unwrap_err();
@@ -101,6 +101,33 @@ fn unresolved_pending_swap_refuses_check_without_touching_journal() {
     let startup = check_host_start(Some(dir.path()), "1.0.0").unwrap_err();
     assert_eq!(startup.code(), Some("update_install_corrupted"));
     assert_eq!(fs::read(&pending).unwrap(), b"{");
+}
+
+#[cfg(unix)]
+#[test]
+fn abandoned_journal_preparation_is_ignored_until_install_lock_cleanup() {
+    let dir = TestDir::new();
+    let updates = dir.path().join("updates");
+    let root = dir.path().join("app");
+    let lock = lock_install(&updates, &root).unwrap();
+    let temp = updates.join(storage::journal_temp_name(i32::MAX as u32, 0));
+    fs::write(&temp, b"{").unwrap();
+    assert!(!storage::pending_swap(&updates).exists());
+    check_host_start(Some(dir.path()), "1.0.0").unwrap();
+    check_host_execution(Some(dir.path())).unwrap();
+    assert!(
+        check_sync(&mut UpdateState::Idle, None, Some(dir.path().to_owned()))
+            .unwrap()
+            .is_null()
+    );
+    assert_eq!(
+        lock_install(&updates, &root).unwrap_err().code,
+        "update_in_progress"
+    );
+    assert!(temp.is_file());
+    drop(lock);
+    let _lock = lock_install(&updates, &root).unwrap();
+    assert!(!temp.exists());
 }
 
 #[test]

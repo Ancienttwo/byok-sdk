@@ -63,6 +63,25 @@ enum UpdateState {
 
 static UPDATE: Mutex<UpdateState> = Mutex::new(UpdateState::Idle);
 
+// Status checks can run while UPDATE is held, including while the executable
+// is temporarily absent from disk. Record which journal this handover owns.
+static ACTIVE_SWAP: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+struct ActiveSwap;
+
+impl ActiveSwap {
+    fn begin(updates: PathBuf) -> Self {
+        *ACTIVE_SWAP.lock().expect("active swap lock poisoned") = Some(updates);
+        Self
+    }
+}
+
+impl Drop for ActiveSwap {
+    fn drop(&mut self) {
+        *ACTIVE_SWAP.lock().expect("active swap lock poisoned") = None;
+    }
+}
+
 fn begin(state: &Mutex<UpdateState>) -> Result<MutexGuard<'_, UpdateState>, UpdateFailure> {
     match state.try_lock() {
         Ok(guard) if matches!(*guard, UpdateState::HandedOver) => Err(in_progress()),
@@ -327,8 +346,9 @@ fn handover_sync(
         install_lock,
         cache,
         current,
-        ..
+        updates,
     } = *staged;
+    let _active = ActiveSwap::begin(updates);
     let result = handover(&shell.maintenance, &shell.supervisor, &current, installer);
     match &result {
         Ok(HandoverOutcome::Swapped { .. }) => {
@@ -379,9 +399,22 @@ pub(crate) async fn install() -> Result<(), JsError> {
     Ok(())
 }
 
+fn check_host_journal(updates: &Path) -> Result<(), UpdateFailure> {
+    let active = ACTIVE_SWAP.lock().expect("active swap lock poisoned");
+    let result = refuse_pending_swap(updates);
+    if matches!(&result, Err(err) if err.code == "update_install_corrupted")
+        && active.as_ref().is_some_and(|dir| {
+            dir == updates || updates.canonicalize().is_ok_and(|path| path == *dir)
+        })
+    {
+        return Err(in_progress());
+    }
+    result
+}
+
 pub(crate) fn check_host_execution(data_dir: Option<&Path>) -> Result<(), JsError> {
     if let Some(data_dir) = data_dir {
-        refuse_pending_swap(&data_dir.join("updates")).map_err(js_error)?;
+        check_host_journal(&data_dir.join("updates")).map_err(js_error)?;
     }
     Ok(())
 }
@@ -391,7 +424,7 @@ pub(crate) fn check_host_start(data_dir: Option<&Path>, version: &str) -> Result
         return Ok(());
     };
     let updates = data_dir.join("updates");
-    match refuse_pending_swap(&updates) {
+    match check_host_journal(&updates) {
         Ok(()) => return Ok(()),
         Err(err) if err.code == "update_install_corrupted" => (),
         Err(err) => return Err(js_error(err)),

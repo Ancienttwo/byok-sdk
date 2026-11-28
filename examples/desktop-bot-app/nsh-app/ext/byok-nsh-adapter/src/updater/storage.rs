@@ -65,7 +65,39 @@ pub(super) fn try_lock(path: &Path) -> Result<FileLock, TryLockError> {
 pub(super) fn lock_install(updates: &Path, root: &Path) -> Result<FileLock, UpdateFailure> {
     let lock = lock_install_root(updates, root)?;
     refuse_pending_swap(updates)?;
+    cleanup_journal_temps(updates).map_err(|err| check_failed(err.to_string()))?;
     Ok(lock)
+}
+
+pub(super) fn journal_temp_name(pid: u32, sequence: u64) -> String {
+    format!("pending-swap.{pid}.{sequence}.tmp")
+}
+
+fn journal_temp_pid(name: &std::ffi::OsStr) -> Option<u32> {
+    let (pid, sequence) = name
+        .to_str()?
+        .strip_prefix("pending-swap.")?
+        .strip_suffix(".tmp")?
+        .split_once('.')?;
+    sequence.parse::<u64>().ok()?;
+    pid.parse().ok()
+}
+
+fn cleanup_journal_temps(updates: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(updates)? {
+        let entry = entry?;
+        // A different installation can own a different install lock in this directory.
+        if journal_temp_pid(&entry.file_name()).is_some_and(process_is_gone)
+            && entry.file_type()?.is_file()
+        {
+            match fs::remove_file(entry.path()) {
+                Ok(()) => (),
+                Err(err) if err.kind() == io::ErrorKind::NotFound => (),
+                Err(err) => return Err(err),
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn lock_install_root(updates: &Path, root: &Path) -> Result<FileLock, UpdateFailure> {
@@ -91,6 +123,40 @@ fn lock_failure(err: TryLockError, failed: fn(String) -> UpdateFailure) -> Updat
 }
 
 pub(super) fn open_regular(path: &Path, options: &mut OpenOptions) -> io::Result<File> {
+    let file = open_nofollow_regular(path, options)?;
+    if !has_one_link(&file)? {
+        return Err(io::Error::other("Updater entry must have one link"));
+    }
+    Ok(file)
+}
+
+pub(super) fn open_swap_journal(path: &Path) -> io::Result<File> {
+    let file = open_nofollow_regular(path, OpenOptions::new().read(true))?;
+    if has_one_link(&file)? {
+        return Ok(file);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+
+        // A crash after publication can leave the synced file at both names.
+        let journal = file.metadata()?;
+        if journal.nlink() == 2 {
+            for entry in fs::read_dir(path.parent().expect("journal directory"))? {
+                let entry = entry?;
+                if journal_temp_pid(&entry.file_name()).is_some() {
+                    let temp = entry.metadata()?;
+                    if (temp.dev(), temp.ino()) == (journal.dev(), journal.ino()) {
+                        return Ok(file);
+                    }
+                }
+            }
+        }
+    }
+    Err(io::Error::other("Swap journal has unexpected links"))
+}
+
+fn open_nofollow_regular(path: &Path, options: &mut OpenOptions) -> io::Result<File> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -103,10 +169,8 @@ pub(super) fn open_regular(path: &Path, options: &mut OpenOptions) -> io::Result
         options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
     }
     let file = options.open(path)?;
-    if !file.metadata()?.is_file() || !has_one_link(&file)? {
-        return Err(io::Error::other(
-            "Updater cache entry must be a private regular file",
-        ));
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("Updater entry must be a regular file"));
     }
     Ok(file)
 }
@@ -299,7 +363,7 @@ impl VerifiedArchive {
         &mut self.0
     }
 
-    #[cfg(windows)]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     pub fn descriptor_path(&mut self) -> io::Result<PathBuf> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
@@ -307,7 +371,7 @@ impl VerifiedArchive {
         ))
     }
 
-    #[cfg(unix)]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub fn descriptor_path(&mut self) -> io::Result<PathBuf> {
         use std::os::fd::AsRawFd;
         self.0.rewind()?;

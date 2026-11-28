@@ -536,6 +536,157 @@ fn failed_journal_publication_removes_only_its_own_preparation_file() {
 
 #[cfg(unix)]
 #[test]
+fn journal_sync_failure_before_publication_leaves_startup_unblocked() {
+    let dir = TestDir::new();
+    let swap = swap_fixture(&dir);
+    let _lock = super::super::storage::lock_install(&swap.updates, &swap.layout.root).unwrap();
+    let path = pending_swap(&swap.updates);
+    let mut owned = false;
+    let err = journal::write_journal(
+        &path,
+        &swap.journal(),
+        &mut owned,
+        |_| {
+            assert!(!path.exists(), "startup must not see an unsynced journal");
+            super::super::check_host_start(swap.updates.parent(), OLD_VERSION).unwrap();
+            Err(io::Error::other("injected file sync failure"))
+        },
+        &|_| panic!("must not sync directory after file sync failure"),
+    )
+    .unwrap_err();
+    assert_eq!(err.to_string(), "injected file sync failure");
+    assert!(!owned);
+    assert!(!path.exists());
+    assert_eq!(fs::read_dir(&swap.updates).unwrap().count(), 1);
+    super::super::check_host_start(swap.updates.parent(), OLD_VERSION).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn journal_publication_syncs_data_before_linking_and_keeps_existing_evidence() {
+    use std::cell::Cell;
+
+    let dir = TestDir::new();
+    let swap = swap_fixture(&dir);
+    let _lock = super::super::storage::lock_install(&swap.updates, &swap.layout.root).unwrap();
+    let path = pending_swap(&swap.updates);
+    let mut owned = false;
+    let synced = Cell::new(false);
+    let evidence = swap.journal();
+    journal::write_journal(
+        &path,
+        &evidence,
+        &mut owned,
+        |file| {
+            assert!(!path.exists());
+            file.sync_all()?;
+            synced.set(true);
+            Ok(())
+        },
+        &|parent| {
+            assert!(synced.get());
+            assert_eq!(parent, swap.updates);
+            assert_eq!(fs::read(&path)?, serde_json::to_vec(&evidence).unwrap());
+            sync_directory(parent)
+        },
+    )
+    .unwrap();
+    assert!(owned);
+    let original = fs::read(&path).unwrap();
+    let mut contender_owned = false;
+    let mut contender = swap;
+    contender.target = "3.0.0".into();
+    let error = journal::write_journal(
+        &path,
+        &contender.journal(),
+        &mut contender_owned,
+        File::sync_all,
+        &|_| panic!("must not sync directory after failed publication"),
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert!(!contender_owned);
+    assert_eq!(fs::read(path).unwrap(), original);
+    assert_eq!(fs::read_dir(&contender.updates).unwrap().count(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn repair_accepts_a_complete_journal_linked_before_interruption() {
+    use super::super::storage::{journal_temp_name, lock_install};
+
+    let dir = TestDir::new();
+    let swap = swap_fixture(&dir);
+    let lock = lock_install(&swap.updates, &swap.layout.root).unwrap();
+    let temp = swap.updates.join(journal_temp_name(i32::MAX as u32, 0));
+    let mut file = File::create(&temp).unwrap();
+    file.write_all(&serde_json::to_vec(&swap.journal()).unwrap())
+        .unwrap();
+    file.sync_all().unwrap();
+    let path = pending_swap(&swap.updates);
+    fs::hard_link(&temp, &path).unwrap();
+    drop(lock);
+    assert_eq!(
+        lock_install(&swap.updates, &swap.layout.root)
+            .unwrap_err()
+            .code,
+        "update_install_corrupted"
+    );
+    assert!(temp.is_file());
+    let program = swap.layout.root.join(&swap.layout.program);
+    super::super::repair_pending_swap(&swap.updates, &program, OLD_VERSION).unwrap();
+    assert!(!path.exists());
+    let _lock = lock_install(&swap.updates, &swap.layout.root).unwrap();
+    assert!(!temp.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn active_swap_returns_busy_from_startup_status_and_restart() {
+    use super::super::{ActiveSwap, UPDATE, begin, check_host_execution, check_host_start};
+    use std::future::Future;
+    use std::task::{Context, Poll, Waker};
+
+    let dir = TestDir::new();
+    let swap = swap_fixture(&dir);
+    let _install = super::super::storage::lock_install(&swap.updates, &swap.layout.root).unwrap();
+    let _operation = begin(&UPDATE).unwrap();
+    let active = ActiveSwap::begin(swap.updates.clone());
+    let data_dir = swap.updates.parent();
+    let program = swap.layout.root.join(&swap.layout.program);
+    let result = swap.finish(
+        Ok(program),
+        || {
+            assert!(pending_swap(&swap.updates).is_file());
+            fs::write(swap.layout.root.join("mixed-entry"), b"partial update")?;
+            let mut cx = Context::from_waker(Waker::noop());
+            let startup = check_host_start(data_dir, OLD_VERSION);
+            let status = crate::bridge::dispatch_call("shell.state".into(), None, data_dir);
+            let restart = crate::supervisor::restart_supervisor(data_dir);
+            assert_eq!(startup.unwrap_err().code(), Some("update_in_progress"));
+            let Poll::Ready(Err(status)) = std::pin::pin!(status).poll(&mut cx) else {
+                panic!("status must return before dispatching to the Host");
+            };
+            assert_eq!(status.code(), Some("update_in_progress"));
+            let Poll::Ready(Err(restart)) = std::pin::pin!(restart).poll(&mut cx) else {
+                panic!("restart must return before touching the Host");
+            };
+            assert_eq!(restart.code(), Some("update_in_progress"));
+            Err(io::Error::other("injected swap failure"))
+        },
+        sync_directory,
+    );
+    assert!(matches!(result, SwapOutcome::InstallCorrupted(_)));
+    drop(active);
+    // An updater operation alone does not own an abandoned journal.
+    assert_eq!(
+        check_host_execution(data_dir).unwrap_err().code(),
+        Some("update_install_corrupted")
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn a_relaunch_refuses_a_mixed_install_and_admits_a_verified_repair() {
     let dir = TestDir::new();
     let swap = swap_fixture(&dir);

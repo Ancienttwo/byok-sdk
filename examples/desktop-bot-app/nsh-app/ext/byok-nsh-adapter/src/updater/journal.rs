@@ -3,11 +3,14 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use byok_shell::update::SwapOutcome;
 use serde::{Deserialize, Serialize};
 
-use super::super::storage::{OLD, open_regular, pending_swap, refuse_pending_swap};
+use super::super::storage::{
+    OLD, journal_temp_name, open_swap_journal, pending_swap, refuse_pending_swap,
+};
 use super::InstallLayout;
 
 pub(super) struct InstallSwap {
@@ -21,7 +24,7 @@ pub(super) struct InstallSwap {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct PendingSwap {
+pub(super) struct PendingSwap {
     root: PathBuf,
     backups: Vec<PathBuf>,
     program: PathBuf,
@@ -65,7 +68,13 @@ impl InstallSwap {
                 return Err(io::Error::other("Restart program changed since staging"));
             }
             verify_backups_absent(&journal.backups)?;
-            write_journal(&path, &journal, &mut owns_journal, &sync_dir)?;
+            write_journal(
+                &path,
+                &journal,
+                &mut owns_journal,
+                File::sync_all,
+                &sync_dir,
+            )?;
             Ok(expected)
         })();
         let expected = match prepared {
@@ -124,7 +133,7 @@ impl InstallSwap {
         }
     }
 
-    fn journal(&self) -> PendingSwap {
+    pub(super) fn journal(&self) -> PendingSwap {
         let name = self
             .layout
             .root
@@ -153,7 +162,7 @@ pub(in crate::updater) fn verify_repair(
     version: &str,
 ) -> io::Result<()> {
     let path = pending_swap(updates);
-    let file = open_regular(&path, OpenOptions::new().read(true))?;
+    let file = open_swap_journal(&path)?;
     let journal: PendingSwap = serde_json::from_reader(file).map_err(io::Error::other)?;
     let layout = InstallLayout::new(root, program)?;
     if root != journal.root || layout.program != journal.program || layout.host != journal.host {
@@ -206,18 +215,48 @@ fn verify_backups_absent(backups: &[PathBuf]) -> io::Result<()> {
     Ok(())
 }
 
-fn write_journal(
+pub(super) fn write_journal(
     path: &Path,
     journal: &PendingSwap,
-    created: &mut bool,
+    owns_journal: &mut bool,
+    sync_file: impl FnOnce(&File) -> io::Result<()>,
     sync_dir: &impl Fn(&Path) -> io::Result<()>,
 ) -> io::Result<()> {
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
     let json = serde_json::to_vec(journal).map_err(io::Error::other)?;
-    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
-    *created = true;
-    file.write_all(&json)?;
-    sync_dir(path.parent().expect("journal directory"))?;
-    file.sync_all()
+    let parent = path.parent().expect("journal directory");
+    let (mut file, temp) = loop {
+        let temp = parent.join(journal_temp_name(
+            std::process::id(),
+            NEXT_TEMP.fetch_add(1, Ordering::Relaxed),
+        ));
+        match OpenOptions::new().write(true).create_new(true).open(&temp) {
+            Ok(file) => break (file, temp),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err),
+        }
+    };
+    let published = (|| {
+        file.write_all(&json)?;
+        sync_file(&file)?;
+        if *owns_journal {
+            fs::rename(&temp, path)
+        } else {
+            fs::hard_link(&temp, path)?;
+            *owns_journal = true;
+            fs::remove_file(&temp)
+        }
+    })();
+    if let Err(err) = published {
+        let _ = fs::remove_file(&temp);
+        return Err(err);
+    }
+    sync_dir(parent)?;
+    // A macOS directory fsync submits the metadata. Flush the device too.
+    #[cfg(target_os = "macos")]
+    file.sync_all()?;
+    Ok(())
 }
 
 fn clear_journal(
@@ -225,7 +264,7 @@ fn clear_journal(
     sync_dir: &impl Fn(&Path) -> io::Result<()>,
     owns_journal: &mut bool,
 ) -> io::Result<()> {
-    let file = open_regular(path, OpenOptions::new().read(true))?;
+    let file = open_swap_journal(path)?;
     fs::remove_file(path)?;
     *owns_journal = false;
     sync_dir(path.parent().expect("journal directory"))?;
@@ -243,23 +282,8 @@ fn preserve_failure(
     // atomically so a failed error write cannot discard the repair evidence.
     if owned || fs::symlink_metadata(&path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
         journal.error = Some(error.clone());
-        let temp = path.with_extension(format!("{}.tmp", std::process::id()));
-        let mut created = false;
-        let saved = write_journal(&temp, &journal, &mut created, sync_dir).and_then(|()| {
-            let file = File::open(&temp)?;
-            if owned {
-                fs::rename(&temp, &path)?;
-            } else {
-                fs::hard_link(&temp, &path)?;
-                fs::remove_file(&temp)?;
-            }
-            sync_dir(path.parent().expect("journal directory"))?;
-            file.sync_all()
-        });
-        if let Err(err) = saved {
-            if created {
-                let _ = fs::remove_file(&temp);
-            }
+        let mut owned = owned;
+        if let Err(err) = write_journal(&path, &journal, &mut owned, File::sync_all, sync_dir) {
             log::error!("Could not persist swap failure details: {err}");
         }
     }
