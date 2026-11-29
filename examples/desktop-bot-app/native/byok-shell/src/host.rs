@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::process::Child;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -11,13 +12,16 @@ use serde_json::Value;
 use crate::bridge::{
     BridgeClient, BridgeError, BridgeErrorCode, HostState, StopError, SupervisedHostState,
 };
-use crate::command::{HostCommandSpec, spawn_host_child};
+#[cfg(test)]
+use crate::command::spawn_host_child;
+use crate::command::{CommandError, HostCommandSpec, spawn_gated_host_child};
 use crate::contract::BridgeContract;
-use crate::maintenance::{HandoverState, MaintenanceBusyError, MaintenanceLock};
+use crate::maintenance::{HandoverState, MaintenanceBusyError, MaintenanceGuard, MaintenanceLock};
 use crate::power::{
     DEFAULT_KEEP_AWAKE_REASON, DEFAULT_KEEP_AWAKE_WHO, KeepAwakeBackend, KeepAwakeGuard,
     PowerError, SystemKeepAwakeBackend,
 };
+use crate::process_gate::HostProcessPermit;
 
 type HintCallback = Box<dyn Fn() + Send + Sync>;
 type StateCallback = Arc<dyn Fn(SupervisedHostState) + Send + Sync>;
@@ -345,6 +349,15 @@ struct SupervisorState {
     stop_authority: StopAuthority,
     attempt: u32,
     maintenance: Option<MaintenanceLock>,
+    recover_while_busy: bool,
+    install_corrupted: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum HandoverRecovery {
+    Running,
+    Quitting,
+    Failed,
 }
 
 struct SupervisorInner {
@@ -385,6 +398,7 @@ impl SupervisorInner {
                 return;
             }
             guard.last_state = Some(next.clone());
+            self.cv.notify_all();
         }
         (self.on_state)(next);
         self.coalescer.trigger();
@@ -435,6 +449,8 @@ impl HostSupervisor {
                 stop_authority: StopAuthority::NeverStarted,
                 attempt: 0,
                 maintenance,
+                recover_while_busy: false,
+                install_corrupted: false,
             }),
             cv: Condvar::new(),
             on_state: Arc::new(on_state),
@@ -476,6 +492,9 @@ impl HostSupervisor {
     pub fn start(&self) {
         let maintenance = {
             let mut guard = self.inner.state.lock().expect("supervisor lock poisoned");
+            if guard.install_corrupted {
+                return;
+            }
             if let Some(lock) = guard.maintenance.clone() {
                 lock
             } else {
@@ -487,7 +506,7 @@ impl HostSupervisor {
         };
         maintenance.with_launch_state(|gate| {
             let mut guard = self.inner.state.lock().expect("supervisor lock poisoned");
-            if guard.destroyed {
+            if guard.destroyed || guard.install_corrupted {
                 return;
             }
             if gate.quitting || gate.handover != HandoverState::None {
@@ -508,6 +527,9 @@ impl HostSupervisor {
         let maintenance_guard = maintenance.try_begin()?;
         let (existing_client, mut release_epoch) = {
             let mut guard = self.inner.state.lock().expect("supervisor lock poisoned");
+            if guard.install_corrupted {
+                return Err(MaintenanceBusyError);
+            }
             guard.stopping = true;
             guard.paused = true;
             self.inner.cv.notify_all();
@@ -564,6 +586,99 @@ impl HostSupervisor {
             guard.paused = false;
             self.inner.cv.notify_all();
         })
+    }
+
+    /// Checks install state and admission for Host-backed work. The spawn path
+    /// retains its own permit until the child has exited.
+    pub fn check_install(&self) -> Result<(), crate::update::UpdateFailure> {
+        let state = self.inner.state.lock().expect("supervisor lock poisoned");
+        if state.install_corrupted {
+            return Err(crate::update::UpdateFailure::new(
+                "update_install_corrupted",
+                "The application directory needs repair",
+            ));
+        }
+        drop(state);
+        if let Some(gate) = self.command_spec().process_gate() {
+            gate.try_shared()?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn mark_install_corrupted(&self) {
+        let mut state = self.inner.state.lock().expect("supervisor lock poisoned");
+        state.install_corrupted = true;
+    }
+
+    // The handover owns `guard` until the replacement child has completed both hello and
+    // its Running push. A failed stop may still be draining the prior child.
+    pub(crate) fn recover_during_handover(&self, guard: &MaintenanceGuard) -> HandoverRecovery {
+        let maintenance = guard.lock();
+        let quitting = Arc::new(AtomicBool::new(false));
+        let quit_signal = Arc::clone(&quitting);
+        let inner = Arc::downgrade(&self.inner);
+        let _subscription = maintenance.listen_for_quit(move || {
+            if let Some(inner) = inner.upgrade() {
+                let _state = inner.state.lock().expect("supervisor lock poisoned");
+                quit_signal.store(true, Ordering::Release);
+                inner.cv.notify_all();
+            }
+        });
+        let mut state = self.inner.state.lock().expect("supervisor lock poisoned");
+        let grace = self.inner.config.shutdown_grace;
+        state = self
+            .inner
+            .cv
+            .wait_timeout_while(state, grace, |state| {
+                state.active_run && !quitting.load(Ordering::Acquire)
+            })
+            .expect("supervisor lock poisoned")
+            .0;
+        if quitting.load(Ordering::Acquire) {
+            return HandoverRecovery::Quitting;
+        }
+        if state.active_run || state.destroyed {
+            return HandoverRecovery::Failed;
+        }
+        let previous_run = state.run_seq;
+        state.maintenance = Some(maintenance);
+        state.last_state = None;
+        state.attempt = 0;
+        state.stopping = false;
+        state.paused = false;
+        state.recover_while_busy = true;
+        self.inner.cv.notify_all();
+        let running = |state: &SupervisorState| {
+            state.run_seq > previous_run
+                && state.client.is_some()
+                && matches!(state.last_state, Some(SupervisedHostState::Running { .. }))
+        };
+        state = self
+            .inner
+            .cv
+            .wait_timeout_while(state, grace, |state| {
+                let replacement_exited = state.run_seq > previous_run && !state.active_run;
+                !quitting.load(Ordering::Acquire)
+                    && !state.destroyed
+                    && !replacement_exited
+                    && !running(state)
+            })
+            .expect("supervisor lock poisoned")
+            .0;
+        let result = if quitting.load(Ordering::Acquire) {
+            HandoverRecovery::Quitting
+        } else if running(&state) {
+            HandoverRecovery::Running
+        } else {
+            HandoverRecovery::Failed
+        };
+        state.recover_while_busy = false;
+        if result != HandoverRecovery::Running {
+            state.stopping = true;
+            state.paused = true;
+            self.inner.cv.notify_all();
+        }
+        result
     }
 
     /// Returns the most recently observed Host state.
@@ -773,7 +888,7 @@ struct SpawnedLaunch {
     run_id: u64,
     expected_version: u32,
     hello_timeout: Duration,
-    spawn_result: std::io::Result<Child>,
+    spawn_result: Result<(Child, Option<Arc<HostProcessPermit>>), CommandError>,
 }
 
 enum LaunchDecision {
@@ -782,7 +897,9 @@ enum LaunchDecision {
     WaitBusy,
 }
 
-fn spawn_host(inner: &SupervisorInner) -> std::io::Result<Child> {
+fn spawn_host(
+    inner: &SupervisorInner,
+) -> Result<(Child, Option<Arc<HostProcessPermit>>), CommandError> {
     #[cfg(test)]
     {
         let hook = inner
@@ -791,10 +908,19 @@ fn spawn_host(inner: &SupervisorInner) -> std::io::Result<Child> {
             .expect("test hook lock poisoned")
             .clone();
         if let Some(hook) = hook {
-            return hook(&inner.config.command);
+            let permit = inner
+                .config
+                .command
+                .process_gate()
+                .map(|gate| gate.try_shared())
+                .transpose()
+                .map_err(CommandError::Admission)?;
+            return hook(&inner.config.command)
+                .map(|child| (child, permit))
+                .map_err(|err| CommandError::Spawn(err.to_string()));
         }
     }
-    spawn_host_child(&inner.config.command, &[])
+    spawn_gated_host_child(&inner.config.command, &[], None)
 }
 
 #[cfg(test)]
@@ -816,6 +942,7 @@ fn reserve_and_spawn(guard: &mut SupervisorState, inner: &SupervisorInner) -> La
     if guard.destroyed || guard.paused || guard.stopping || guard.client.is_some() {
         return LaunchDecision::RetryWait;
     }
+    guard.recover_while_busy = false;
     let spawn_result = spawn_host(inner);
     guard.run_seq = guard.run_seq.saturating_add(1);
     let run_id = guard.run_seq;
@@ -843,7 +970,7 @@ fn decide_launch(inner: &SupervisorInner, maintenance: Option<&MaintenanceLock>)
                 inner.cv.notify_all();
                 return LaunchDecision::RetryWait;
             }
-            if gate.busy {
+            if gate.busy && !guard.recover_while_busy {
                 return LaunchDecision::WaitBusy;
             }
             reserve_and_spawn(&mut guard, inner)
@@ -913,10 +1040,11 @@ fn supervisor_loop(inner: Arc<SupervisorInner>) {
                     format!("Failed to spawn Host: {err}"),
                 )
             })
-            .and_then(|child| {
+            .and_then(|(child, permit)| {
                 run_before_connect_hello(&inner);
-                BridgeClient::connect_with_hello_timeout(
+                BridgeClient::connect_gated(
                     child,
+                    permit,
                     launch.expected_version,
                     Some(launch.hello_timeout),
                     move |host_state| {

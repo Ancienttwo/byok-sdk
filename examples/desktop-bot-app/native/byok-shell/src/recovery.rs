@@ -1,16 +1,18 @@
 //! S1 recovery orchestration and strict receipt parsing (`snapshot`, `snapshot-status`, `restore`, `start-fresh`).
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::bridge::{HostState, SupervisedHostState};
-use crate::command::{CommandError, HostCommandSpec, run_host_command};
+use crate::command::{CommandError, HostCommandSpec, run_host_command_with_permit};
 use crate::contract::HostCommands;
 use crate::host::HostSupervisor;
 use crate::maintenance::{MaintenanceBusyError, MaintenanceLock};
+use crate::process_gate::HostProcessPermit;
 
 /// A single moved directory record emitted by `byok-desktop-start-fresh`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -165,13 +167,18 @@ fn run_receipt(
     deadline: Option<Duration>,
     kill_on_timeout: bool,
     what: &str,
+    permit: Option<Arc<HostProcessPermit>>,
 ) -> Result<(Value, Option<i32>), RecoveryError> {
-    let outcome = run_host_command(command, args, b"", deadline, kill_on_timeout).map_err(|err| match err {
-        CommandError::InvalidReceipt(detail) => {
-            RecoveryError::new("invalid_receipt", format!("{what} did not report: {detail}"))
-        }
-        other => RecoveryError::new("command_failed", format!("{what} failed: {other}")),
-    })?;
+    let outcome =
+        run_host_command_with_permit(command, args, b"", deadline, kill_on_timeout, permit)
+            .map_err(|err| match err {
+                CommandError::Admission(err) => RecoveryError::new(err.code, err.message),
+                CommandError::InvalidReceipt(detail) => RecoveryError::new(
+                    "invalid_receipt",
+                    format!("{what} did not report: {detail}"),
+                ),
+                other => RecoveryError::new("command_failed", format!("{what} failed: {other}")),
+            })?;
     Ok((outcome.receipt, outcome.exit_code))
 }
 
@@ -182,12 +189,22 @@ pub fn run_snapshot(
     commands: &HostCommands,
     version: &str,
 ) -> Result<String, RecoveryError> {
+    run_snapshot_with_permit(command, commands, version, None)
+}
+
+pub(crate) fn run_snapshot_with_permit(
+    command: &HostCommandSpec,
+    commands: &HostCommands,
+    version: &str,
+    permit: Option<Arc<HostProcessPermit>>,
+) -> Result<String, RecoveryError> {
     let (receipt, exit_code) = run_receipt(
         command,
         &[commands.snapshot.as_str(), version],
         None,
         false,
         "Snapshot",
+        permit,
     )?;
     let parsed: SnapshotWireReceipt = serde_json::from_value(receipt).map_err(|err| {
         RecoveryError::new("invalid_receipt", format!("Snapshot receipt malformed: {err}"))
@@ -227,6 +244,7 @@ pub fn run_snapshot_status(
         deadline,
         true,
         "Snapshot status",
+        None,
     )?;
     let parsed: SnapshotStatusWireReceipt = serde_json::from_value(receipt).map_err(|err| {
         RecoveryError::new(
@@ -270,6 +288,7 @@ pub fn run_restore(
         None,
         false,
         "Restore",
+        None,
     )?;
     let parsed: RestoreWireReceipt = serde_json::from_value(receipt).map_err(|err| {
         RecoveryError::new("invalid_receipt", format!("Restore receipt malformed: {err}"))
@@ -323,6 +342,7 @@ pub fn run_start_fresh(
         None,
         false,
         "Start fresh",
+        None,
     )?;
     let parsed: StartFreshWireReceipt = serde_json::from_value(receipt).map_err(|err| {
         RecoveryError::new(
@@ -376,9 +396,9 @@ pub fn shell_state(
     supervisor: &HostSupervisor,
     version: &str,
     deadline: Option<Duration>,
-) -> ShellView {
+) -> Result<ShellView, RecoveryError> {
     let host = supervisor.last_state();
-    match run_snapshot_status(
+    let view = match run_snapshot_status(
         supervisor.command_spec(),
         &supervisor.contract().host_commands,
         version,
@@ -389,12 +409,21 @@ pub fn shell_state(
             restore: snapshot.map(|s| SnapshotVersionView { version: s.version }),
             restore_error: None,
         },
+        Err(err)
+            if matches!(
+                err.code.as_str(),
+                "maintenance_busy" | "update_install_corrupted" | "update_check_failed"
+            ) =>
+        {
+            return Err(err);
+        }
         Err(err) => ShellView {
             host,
             restore: None,
             restore_error: Some(err.message),
         },
-    }
+    };
+    Ok(view)
 }
 
 fn is_stopped(state: Option<&SupervisedHostState>) -> Option<bool> {
@@ -417,7 +446,9 @@ pub fn shell_restore<R>(
 where
     R: FnOnce(Option<&RecoveryError>),
 {
-    let guard = maintenance.try_begin()?;
+    let guard = maintenance.try_begin();
+    supervisor.check_install().map_err(|err| RecoveryError::new(err.code, err.message))?;
+    let guard = guard?;
     if is_stopped(supervisor.last_state().as_ref()).is_none() {
         return Err(RecoveryError::new(
             "precondition_failed",
@@ -454,7 +485,9 @@ pub fn shell_start_fresh<R>(
 where
     R: FnOnce(Option<&RecoveryError>),
 {
-    let guard = maintenance.try_begin()?;
+    let guard = maintenance.try_begin();
+    supervisor.check_install().map_err(|err| RecoveryError::new(err.code, err.message))?;
+    let guard = guard?;
     if is_stopped(supervisor.last_state().as_ref()) != Some(true) {
         return Err(RecoveryError::new(
             "precondition_failed",

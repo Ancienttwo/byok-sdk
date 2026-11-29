@@ -12,6 +12,8 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use crate::env::filtered_host_env;
+use crate::process_gate::{HostProcessGate, HostProcessPermit};
+use crate::update::UpdateFailure;
 
 /// Specification describing how to invoke the Host executable (dev `node host.cjs` or packaged SEA binary).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +21,7 @@ pub struct HostCommandSpec {
     pub program: PathBuf,
     pub prefix_args: Vec<String>,
     pub extra_env: Vec<(String, String)>,
+    gate: Option<HostProcessGate>,
 }
 
 impl HostCommandSpec {
@@ -28,6 +31,7 @@ impl HostCommandSpec {
             program: PathBuf::from("node"),
             prefix_args: vec![bundle_path.into().to_string_lossy().into_owned()],
             extra_env: Vec::new(),
+            gate: None,
         }
     }
 
@@ -37,7 +41,17 @@ impl HostCommandSpec {
             program: executable.into(),
             prefix_args: Vec::new(),
             extra_env: Vec::new(),
+            gate: None,
         }
+    }
+
+    pub fn with_process_gate(mut self, gate: HostProcessGate) -> Self {
+        self.gate = Some(gate);
+        self
+    }
+
+    pub fn process_gate(&self) -> Option<&HostProcessGate> {
+        self.gate.as_ref()
     }
 
     /// Appends or overrides one environment variable for child invocations.
@@ -76,9 +90,37 @@ impl HostCommandSpec {
     }
 }
 
-/// Spawns a sanitized Host child process with piped stdin/stdout.
+/// Spawns an unguarded Host child for callers that manage their own lifecycle.
 pub fn spawn_host_child(spec: &HostCommandSpec, args: &[&str]) -> std::io::Result<Child> {
+    if spec.process_gate().is_some() {
+        return Err(std::io::Error::other(
+            "Use the supervisor or command runner for a gated Host",
+        ));
+    }
     spec.build_command(args).spawn()
+}
+
+pub(crate) fn spawn_gated_host_child(
+    spec: &HostCommandSpec,
+    args: &[&str],
+    permit: Option<Arc<HostProcessPermit>>,
+) -> Result<(Child, Option<Arc<HostProcessPermit>>), CommandError> {
+    let permit = match permit {
+        Some(exclusive) => Some(exclusive),
+        None => spec
+            .process_gate()
+            .map(HostProcessGate::try_shared)
+            .transpose()
+            .map_err(CommandError::Admission)?,
+    };
+    let mut command = spec.build_command(args);
+    if let Some(permit) = &permit {
+        permit.bind_child(&mut command);
+    }
+    let child = command
+        .spawn()
+        .map_err(|err| CommandError::Spawn(err.to_string()))?;
+    Ok((child, permit))
 }
 
 /// Cross-platform handle allowing safe out-of-band termination while a reaper thread owns `Child::wait()`.
@@ -171,7 +213,7 @@ pub(crate) struct ProcessExitLatch {
 }
 
 impl ProcessExitLatch {
-    pub fn spawn(mut child: Child) -> Arc<Self> {
+    pub fn spawn(mut child: Child, permit: Option<Arc<HostProcessPermit>>) -> Arc<Self> {
         let kill = ProcessKillHandle::from_child(&child);
         let latch = Arc::new(Self {
             state: Mutex::new(None),
@@ -183,6 +225,7 @@ impl ProcessExitLatch {
             .name("byok-child-reaper".to_owned())
             .spawn(move || {
                 let status = child.wait().ok();
+                drop(permit);
                 let mut guard = waiter.state.lock().expect("reaper lock poisoned");
                 if let Some(code) = status {
                     *guard = Some(code);
@@ -266,6 +309,7 @@ pub struct CommandOutcome {
 /// Failure modes returned by [`run_host_command`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandError {
+    Admission(UpdateFailure),
     Spawn(String),
     WriteStdin(String),
     Timeout { killed: bool },
@@ -276,6 +320,7 @@ pub enum CommandError {
 impl fmt::Display for CommandError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Admission(err) => f.write_str(&err.message),
             Self::Spawn(err) => write!(f, "failed to spawn Host command: {err}"),
             Self::WriteStdin(err) => write!(f, "failed to write Host command stdin: {err}"),
             Self::Timeout { killed } => write!(
@@ -323,6 +368,17 @@ pub fn run_host_command(
     deadline: Option<Duration>,
     kill_on_timeout: bool,
 ) -> Result<CommandOutcome, CommandError> {
+    run_host_command_with_permit(spec, args, stdin_bytes, deadline, kill_on_timeout, None)
+}
+
+pub(crate) fn run_host_command_with_permit(
+    spec: &HostCommandSpec,
+    args: &[&str],
+    stdin_bytes: &[u8],
+    deadline: Option<Duration>,
+    kill_on_timeout: bool,
+    permit: Option<Arc<HostProcessPermit>>,
+) -> Result<CommandOutcome, CommandError> {
     let owned = Zeroizing::new(stdin_bytes.to_vec());
     run_host_command_with_stdin::<_, ()>(
         spec,
@@ -337,6 +393,7 @@ pub fn run_host_command(
         deadline,
         kill_on_timeout,
         None,
+        permit,
     )
 }
 
@@ -364,17 +421,18 @@ pub(crate) fn run_host_command_with_stdin<F, G>(
     deadline: Option<Duration>,
     kill_on_timeout: bool,
     on_exit: Option<G>,
+    permit: Option<Arc<HostProcessPermit>>,
 ) -> Result<CommandOutcome, CommandError>
 where
     F: FnOnce(&mut std::process::ChildStdin) -> std::io::Result<()> + Send + 'static,
     G: Send + 'static,
 {
     let deadline_at = deadline.map(|d| Instant::now() + d);
-    let mut child = spawn_host_child(spec, args).map_err(|err| CommandError::Spawn(err.to_string()))?;
+    let (mut child, permit) = spawn_gated_host_child(spec, args, permit)?;
     let mut stdin = child.stdin.take().expect("stdin is piped");
     let mut stdout = child.stdout.take().expect("stdout is piped");
 
-    let latch = ProcessExitLatch::spawn(child);
+    let latch = ProcessExitLatch::spawn(child, permit);
     let latch_waiter = Arc::clone(&latch);
     let (tx, rx) = mpsc::channel::<Result<(Vec<u8>, Option<i32>), String>>();
 

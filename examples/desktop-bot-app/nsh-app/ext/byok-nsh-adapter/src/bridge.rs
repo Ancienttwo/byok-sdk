@@ -1,6 +1,7 @@
 //! Single generic contract-enforced transport (`ByokShell.call`) bridging TSX and `byok-shell`.
 
 use std::future::{Future, poll_fn};
+use std::path::Path;
 use std::pin::{Pin, pin};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -356,6 +357,7 @@ where
 pub(crate) async fn dispatch_call(
     method: String,
     params: Option<JsonValue>,
+    data_dir: Option<&Path>,
 ) -> Result<JsonValue, JsError> {
     validate_renderer_method(&method)?;
     let params = params.unwrap_or(JsonValue::Null);
@@ -366,9 +368,13 @@ pub(crate) async fn dispatch_call(
         _ => {}
     }
 
-    let shell = active_shell().ok_or_else(|| {
-        JsError::Error("Host supervisor is not started".to_owned()).with_code("host_exited")
-    })?;
+    let Some(shell) = active_shell() else {
+        crate::updater::check_host_execution(data_dir)?;
+        return Err(
+            JsError::Error("Host supervisor is not started".to_owned()).with_code("host_exited")
+        );
+    };
+    crate::updater::check_running_host(&shell, data_dir)?;
     let router = shell.router;
     let maintenance = shell.maintenance;
 

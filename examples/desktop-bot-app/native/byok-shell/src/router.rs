@@ -135,8 +135,7 @@ impl ShellRouter {
                             "shell.state takes no params",
                         ));
                     }
-                    let view =
-                        shell_state(&self.supervisor, &self.app_version, self.recovery_deadline);
+                    let view = self.state(&self.app_version)?;
                     serde_json::to_value(view).map_err(|err| {
                         ShellRouteError::new(
                             BridgeErrorCode::MethodFailed.as_str(),
@@ -189,11 +188,11 @@ impl ShellRouter {
     /// Executes `shell.state` with explicit app version (contract-checked).
     pub fn state(&self, app_version: &str) -> Result<crate::recovery::ShellView, ShellRouteError> {
         self.ensure_main_method("shell.state")?;
-        Ok(shell_state(
-            &self.supervisor,
-            app_version,
-            self.recovery_deadline,
-        ))
+        let guard = self.maintenance.try_begin_custody();
+        self.supervisor.check_install().map_err(|err| ShellRouteError::new(err.code, err.message))?;
+        let _guard = guard.map_err(|err| ShellRouteError::new(err.code(), err.to_string()))?;
+        shell_state(&self.supervisor, app_version, self.recovery_deadline)
+            .map_err(|err| ShellRouteError::new(err.code, err.message))
     }
 
     /// Executes `shell.restore` under `MaintenanceLock` and `supervisor.stop()`.

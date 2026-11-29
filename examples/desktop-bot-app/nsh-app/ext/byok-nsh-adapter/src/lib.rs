@@ -3,6 +3,7 @@
 mod bridge;
 mod quit;
 mod supervisor;
+mod updater;
 
 use byok_shell::EXPECTED_BRIDGE_VERSION;
 use nsh_core::JsonValue;
@@ -25,13 +26,33 @@ impl ByokShell {
     }
 
     /// Starts or confirms the process-wide `HostSupervisor` singleton cleanly.
-    pub fn start(app_version: Option<String>) -> Result<JsonValue, JsError> {
-        supervisor::ensure_started(app_version)
+    pub fn start(app_version: Option<String>, sys: System) -> Result<JsonValue, JsError> {
+        supervisor::ensure_started(app_version, sys.data_dir.as_deref())
     }
 
     /// Restarts the active `HostSupervisor` off the engine thread after a stop or crash.
-    pub async fn restart() -> Result<(), JsError> {
-        supervisor::restart_supervisor().await
+    pub async fn restart(sys: System) -> Result<(), JsError> {
+        supervisor::restart_supervisor(sys.data_dir.as_deref()).await
+    }
+
+    /// Checks the packaged update feed for a signed whole-app update.
+    pub async fn check_update(sys: System) -> Result<JsonValue, JsError> {
+        updater::check(sys).await
+    }
+
+    /// Downloads and stages the checked update while the Host continues to run.
+    pub async fn stage_update() -> Result<(), JsError> {
+        updater::stage().await
+    }
+
+    /// Discards a checked or staged update and releases the installation lock.
+    pub fn discard_update() -> Result<(), JsError> {
+        updater::discard()
+    }
+
+    /// Hands over to a staged update on an explicit user action.
+    pub async fn install_update() -> Result<(), JsError> {
+        updater::install().await
     }
 
     /// Returns whether the process-wide `HostSupervisor` singleton has been started.
@@ -50,8 +71,8 @@ impl ByokShell {
     }
 
     /// Executes one contract-allowlisted bridge RPC (`bridge-contract.json`); unallowlisted methods reject with `code: "unknown_method"`.
-    pub async fn call(method: String, params: Option<JsonValue>) -> Result<JsonValue, JsError> {
-        bridge::dispatch_call(method, params).await
+    pub async fn call(method: String, params: Option<JsonValue>, sys: System) -> Result<JsonValue, JsError> {
+        bridge::dispatch_call(method, params, sys.data_dir.as_deref()).await
     }
 
     /// Subscribes to `SupervisedHostState` transitions on the engine thread and returns an unsubscribe `Stop` callback.

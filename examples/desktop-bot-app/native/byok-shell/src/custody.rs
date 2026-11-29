@@ -264,6 +264,13 @@ fn parse_refusal_or_invalid(receipt: Value, code: Option<i32>, label: &str) -> R
     }
 }
 
+fn check_install_before_custody(supervisor: Option<&HostSupervisor>) -> Result<(), CustodyError> {
+    if let Some(supervisor) = supervisor {
+        supervisor.check_install().map_err(|err| CustodyError::new(err.code, err.message))?;
+    }
+    Ok(())
+}
+
 /// Executes `keys.submit` through a disposable custody child, zeroizing `payload` on drop/return
 /// and NEVER killing the child on timeout so in-flight OS keychain / SQLite configuration locks stay intact.
 pub fn submit_to_custody(
@@ -287,6 +294,7 @@ pub fn submit_to_custody(
         None => None,
     };
 
+    check_install_before_custody(supervisor)?;
     let outcome = run_host_command_with_stdin(
         command,
         &[custody_subcommand],
@@ -299,10 +307,12 @@ pub fn submit_to_custody(
         Some(deadline),
         false,
         custody_guard,
+        None,
     );
 
     let outcome = match outcome {
         Ok(ok) => ok,
+        Err(CommandError::Admission(err)) => return Err(CustodyError::new(err.code, err.message)),
         Err(CommandError::Timeout { .. }) => {
             return Err(CustodyError::new(
                 "custody_timeout",
@@ -359,6 +369,7 @@ pub fn list_from_custody(
         None => None,
     };
 
+    check_install_before_custody(supervisor)?;
     let outcome = run_host_command_with_stdin(
         command,
         &[custody_subcommand],
@@ -366,8 +377,10 @@ pub fn list_from_custody(
         Some(deadline),
         true,
         custody_guard,
+        None,
     )
     .map_err(|err| match err {
+        CommandError::Admission(err) => CustodyError::new(err.code, err.message),
         CommandError::Timeout { .. } => CustodyError::new(
             "custody_timeout",
             format!(
