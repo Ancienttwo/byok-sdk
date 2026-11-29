@@ -454,6 +454,14 @@ test('a platform family is selected only by a path it owns', () => {
   }
 });
 
+test('versioned HostStore fixtures select the desktop suite and WAL sidecars fail closed', () => {
+  const path = 'examples/desktop-bot-app/src/host/store/fixtures/store-v1.sqlite';
+  assert.deepEqual(selectImpact([path]), {
+    dirs: ['examples/desktop-bot-app'], files: [path], families: ['desktop'], reason: 'impacted',
+  });
+  assert.throws(() => selectImpact([`${path}-wal`]), /Reviewed CI mapping required/);
+});
+
 test('shared Windows filesystem helpers select their real Windows consumers', () => {
   assert.deepEqual(selectImpact(['packages/client/src/util/secure-dir.ts']).families, ['dataplane', 'linux-systemd-smoke', 'windows-client', 'windows-service-smoke']);
   assert.deepEqual(selectImpact(['packages/client/src/util/atomic-write.ts']).families, ['dataplane', 'ipc-smoke', 'windows-client']);

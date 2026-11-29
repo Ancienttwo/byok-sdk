@@ -1008,6 +1008,9 @@ export function selectImpact(paths, context = {}) {
     if (path === 'packages/client/src/__tests__/fixtures/native-sessions/pi-1.5.0.jsonl') {
       dirs.add('packages/client'); continue;
     }
+    if (dir === 'examples/desktop-bot-app' && /^src\/host\/store\/fixtures\/store-v\d+\.sqlite$/.test(relative)) {
+      dirs.add(dir); continue;
+    }
     if (!/^(?:src|test|tests|migrations)\//.test(relative)
       || !/\.(?:[cm]?[jt]sx?|json|ndjson|sql|sh|go|txt|md)$/.test(relative)) requireMapping(path);
     dirs.add(dir);
