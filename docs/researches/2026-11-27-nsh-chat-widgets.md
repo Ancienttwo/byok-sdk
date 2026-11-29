@@ -221,7 +221,7 @@ The precedent is `submit_result`. A rejection is a tool *result* with `isError: 
 
 ### 6.1 The export and how it was read
 
-`_ops/widget-mock/artifact/` (ignored) holds three files: `chat-widget-spec-v1-bundle.html`, `spec-v1-page.html` and `widget-renderer-page.html`. Each is a self-unpacking page: a `__bundler/manifest` script carries base64, optionally gzipped, resources, and a `__bundler/template` script carries the page. The decoder used here, `decode_bundle.py`, is not part of the export; it came from the orchestrator's working directory next to a copy of the same three files. Decoding shows:
+`_ops/widget-mock/artifact/` (ignored) holds three files: `chat-widget-spec-v1-bundle.html`, `spec-v1-page.html` and `widget-renderer-page.html`. Each is a self-unpacking page: a `__bundler/manifest` script carries base64, optionally gzipped, resources, and a `__bundler/template` script carries the page. The decoder used here, `decode_bundle.py`, is not part of the export; it came from the orchestrator's working directory, which also holds a copy of the three files. All three copies are byte-identical to the export (`cmp`). Decoding shows:
 
 - The bundle contains exactly the two other pages, byte-identical to them (`cmp`).
 - In each page, the app code is the template's `<script type="text/x-dc">`. The other resources are React, ReactDOM and the page runtime.
