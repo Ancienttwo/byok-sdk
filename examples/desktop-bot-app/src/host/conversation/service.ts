@@ -1,6 +1,8 @@
 import path from 'node:path';
 import type { TurnCancelResult } from '@byok-sdk/bot-collaboration/host-kit';
+import { RequiredToolsetsSchema } from '@byok-sdk/protocol';
 import type { ByokServer } from '@byok-sdk/server';
+import type { BotToolsetRefusal } from '../../bridge/domains/k8.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { Conversation } from '../k8/conversation.ts';
 import { StoreConflictError, type HostStore } from '../store/store.ts';
@@ -22,6 +24,15 @@ const record = (params: unknown, method: string): Record<string, unknown> => {
   return params as Record<string, unknown>;
 };
 
+function selectedToolsets(input: unknown): readonly string[] {
+  if (Array.isArray(input) && input.length === 0) return [];
+  const result = RequiredToolsetsSchema.safeParse(input);
+  if (!result.success) throw new BridgeError('invalid_params', result.error.issues[0]!.message);
+  return result.data;
+}
+
+type CheckToolsets = (ids: readonly string[], revision: string) => BotToolsetRefusal | undefined;
+
 /**
  * The Host side of the conversation UI: validates the renderer's params once, runs the store-first commands of
  * {@link Conversation} and K8's owner commands, and projects the view model. Every change the view reads (commands,
@@ -37,6 +48,7 @@ export class ConversationService {
   readonly #taskReasons = new Map<string, string>();
   readonly #changed: () => void;
   readonly #agentHomes: string;
+  readonly #checkToolsets: CheckToolsets;
 
   constructor(options: {
     conversation: Conversation; store: HostStore; server: Pick<ByokServer, 'tasks'>; brand: Pick<ConversationBrand, 'roles'>;
@@ -44,6 +56,7 @@ export class ConversationService {
     models: () => readonly ModelChoice[]; changed: () => void;
     /** The directory of the Agent homes, one per Bot id. */
     agentHomes: string;
+    checkToolsets: CheckToolsets;
   }) {
     this.#changed = options.changed;
     this.#agentHomes = options.agentHomes;
@@ -51,6 +64,7 @@ export class ConversationService {
     this.#store = options.store;
     this.#server = options.server;
     this.#roles = options.brand.roles;
+    this.#checkToolsets = options.checkToolsets;
     this.#models = options.models;
     this.#drafts = new DraftFollowers(options.server, () => this.changed());
   }
@@ -96,12 +110,19 @@ export class ConversationService {
   }
 
   /** Creates a Bot under the renderer's id (reused on retry) or edits one. K8's snapshot rules and the catalog judge it. */
-  async saveBot(params: unknown): Promise<null> {
+  async saveBot(params: unknown): Promise<null | BotToolsetRefusal> {
     const value = record(params, 'k8.saveBot');
     const profile: BotProfile = {
       id: text(value.id, 'id'), name: text(value.name, 'name'), role: text(value.role, 'role'), persona: text(value.persona, 'persona'), model: text(value.model, 'model'),
     };
-    await this.#conversation.saveBot(profile);
+    if (value.toolsets === undefined) {
+      await this.#conversation.saveBot(profile);
+    } else {
+      const toolsets = selectedToolsets(value.toolsets);
+      const refusal = this.#checkToolsets(toolsets, text(value.toolsetsRevision, 'toolsetsRevision'));
+      if (refusal) return refusal;
+      await this.#conversation.saveBot({ ...profile, toolsets });
+    }
     this.changed();
     return null;
   }

@@ -10,7 +10,7 @@ import type {
 
 export type {
   DesktopMcpToolsetRefusalCode, DeviceParams, RemoveToolsetParams, SaveToolsetParams,
-  ToolsetMutationResult, ToolsetRegistryView, ToolsetView,
+  ToolsetMutationRefusal, ToolsetMutationResult, ToolsetRegistryView, ToolsetView,
 } from '../../host/settings/types.ts';
 
 /** Whether the app opens at login, as the OS reports it. Linux has no login item: `supported` is false there. */
@@ -36,6 +36,18 @@ export interface SettingsMethods {
   'settings.loginItem': { params: undefined; result: LoginItemView };
   /** Main only: applies the switch through the OS and returns what the OS then reports; refused on Linux. */
   'settings.setLoginItem': { params: { enabled: boolean }; result: LoginItemView };
+}
+
+/** The first ambiguous stdio server name across the chosen toolsets. */
+export function collidingMcpServerName(serverNamesByToolset: Iterable<readonly string[]>): string | undefined {
+  const seen = new Set<string>();
+  for (const names of serverNamesByToolset) {
+    for (const name of names) {
+      if (seen.has(name)) return name;
+      seen.add(name);
+    }
+  }
+  return undefined;
 }
 
 export const SETTINGS_DOMAIN = {

@@ -1,13 +1,15 @@
 import { t } from "../../i18n.ts";
 import { computed, resource, signal, Text, View } from "nsh";
 import type { ModelChoice } from "../../../../src/host/conversation/catalog.ts";
+import { collidingMcpServerName } from "../../../../src/bridge/domains/settings.ts";
 import type { BotProfile } from "../../../../src/host/store/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
-import { archiveBot, hostReady, readDevice, saveBot, setActiveSection } from "../../store.ts";
+import { archiveBot, hostReady, openMcpSettings, readDevice, readToolsets, saveBot, setActiveSection } from "../../store.ts";
 import { Badge, Button, Card, Dialog, Field, Input, Select, Spinner, Tab, Tabs, Textarea } from "../../ui/index.ts";
 import { runtimeSignInGuidance } from "../settings/runtimeStatus.ts";
 import { choiceAvailability } from "./availability.ts";
 import { BotMemoryPanel } from "./BotMemoryPanel.tsx";
+import { BotToolsPanel } from "./BotToolsPanel.tsx";
 import { createCommand } from "./command.ts";
 
 export interface ProfileEditorProps {
@@ -30,7 +32,27 @@ export interface ProfileEditorProps {
  */
 export function ProfileEditor(props: ProfileEditorProps) {
   const profile = signal<BotProfile>(props.initial);
-  const tab = signal<"profile" | "memory">("profile");
+  const tab = signal<"profile" | "tools" | "memory">("profile");
+  const savedToolsets = props.initial.toolsets ?? [];
+  const toolsetDraft = signal<{ ids: readonly string[]; revision: string } | null>(null);
+  const toolsetReads = signal(0);
+  const toolsets = resource(() => hostReady() && toolsetReads() > 0 ? toolsetReads() : false, readToolsets);
+  const selectedToolsets = () => toolsetDraft()?.ids ?? savedToolsets;
+  const collision = computed(() => collidingMcpServerName((toolsets()?.toolsets ?? [])
+    .filter(({ id }) => selectedToolsets().includes(id)).map(({ servers }) => servers.map(({ name }) => name))));
+  const refreshToolsets = () => {
+    toolsetDraft.set(null);
+    toolsetReads.update(count => count + 1);
+  };
+  const toggleToolset = (id: string, checked: boolean) => {
+    const registry = toolsets();
+    if (!registry) return;
+    const selection = new Set(selectedToolsets());
+    if (checked) selection.add(id);
+    else selection.delete(id);
+    const unchanged = selection.size === savedToolsets.length && savedToolsets.every(saved => selection.has(saved));
+    toolsetDraft.set(unchanged ? null : { ids: [...selection].sort(), revision: toolsetDraft()?.revision ?? registry.revision });
+  };
   const confirmArchive = signal(false);
   const command = createCommand();
   const edit = (patch: Partial<BotProfile>) => profile.update((current) => ({ ...current, ...patch }));
@@ -78,7 +100,8 @@ export function ProfileEditor(props: ProfileEditorProps) {
   };
   const complete = () => {
     const current = profile();
-    if (current.name === "" || current.role === "" || current.persona === "" || current.model === "") {
+    if (current.name === "" || current.role === "" || current.persona === "" || current.model === ""
+      || (toolsetDraft() !== null && collision() !== undefined)) {
       return false;
     }
     // An existing Bot keeps its model whatever its runtime's state; a new or changed one needs a selectable model.
@@ -86,8 +109,10 @@ export function ProfileEditor(props: ProfileEditorProps) {
     return (!props.creating && current.model === props.initial.model) || (model !== undefined && availability(model).selectable);
   };
   const save = async () => {
-    const current = profile();
-    if (await command.run(() => saveBot(current))) {
+    const { toolsets: _toolsets, skills: _skills, ...current } = profile();
+    const selection = toolsetDraft();
+    const params = selection ? { ...current, toolsets: selection.ids, toolsetsRevision: selection.revision } : current;
+    if (await command.run(() => saveBot(params))) {
       props.onDone(current.id);
     }
   };
@@ -109,24 +134,34 @@ export function ProfileEditor(props: ProfileEditorProps) {
             <Tab testID="conv-profile-tab-profile" selected={tab() === "profile"} onPress={() => tab.set("profile")}>
               {t("profile.profile")}
             </Tab>
+            <Tab testID="conv-profile-tab-tools" selected={tab() === "tools"} onPress={() => {
+              tab.set("tools");
+              if (toolsetReads() === 0) refreshToolsets();
+            }}>
+              {t("profile.tools")}
+            </Tab>
             <Tab testID="conv-profile-tab-memory" selected={tab() === "memory"} onPress={() => tab.set("memory")}>
               {t("profile.memory")}
             </Tab>
           </Tabs>
         </If>
-        <If
-          when={tab() === "profile"}
-          else={
-            <View class="gap-4">
-              <BotMemoryPanel botId={props.initial.id} />
-              <View class="flex-row flex-wrap items-center gap-2">
-                <Button testID="conv-profile-close" variant="outline" onPress={() => props.onDone(undefined)}>
-                  {t("common.close")}
-                </Button>
-              </View>
-            </View>
-          }
-        >
+        <If when={tab() === "memory"}>
+          <BotMemoryPanel botId={props.initial.id} />
+        </If>
+        <If when={tab() === "tools"}>
+          <BotToolsPanel
+            registry={toolsets()}
+            selected={selectedToolsets()}
+            collision={collision()}
+            error={toolsets.error() === undefined ? null : bridgeErrorText(toolsets.error())}
+            loading={toolsets.loading()}
+            disabled={command.busy()}
+            onToggle={toggleToolset}
+            onRefresh={refreshToolsets}
+            onConfigure={openMcpSettings}
+          />
+        </If>
+        <If when={tab() === "profile"}>
           <View class="gap-4">
             <Field label={t("profile.name")} required>
               <Input
@@ -229,41 +264,43 @@ export function ProfileEditor(props: ProfileEditorProps) {
                 </If>
               </View>
             </Field>
-            <If when={command.error() !== null && !confirmArchive()}>
-              <View role="alert" testID="conv-profile-error">
-                <Text class="text-xs text-destructive">{command.error()}</Text>
-              </View>
-            </If>
-            <View class="flex-row flex-wrap items-center gap-2">
-              <Button
-                testID="conv-profile-save"
-                loading={command.busy() && !confirmArchive()}
-                disabled={command.busy() || !complete()}
-                onPress={() => void save()}
-              >
-                {t("common.save")}
-              </Button>
-              <Button
-                testID="conv-profile-close"
-                variant="outline"
-                disabled={command.busy()}
-                onPress={() => props.onDone(undefined)}
-              >
-                {t("common.close")}
-              </Button>
-              <If when={!props.creating}>
-                <Button
-                  testID="conv-profile-archive"
-                  variant="danger"
-                  disabled={command.busy()}
-                  onPress={() => confirmArchive.set(true)}
-                >
-                  {t("profile.archiveAction")}
-                </Button>
-              </If>
-            </View>
           </View>
         </If>
+        <If when={command.error() !== null && !confirmArchive()}>
+          <View role="alert" testID="conv-profile-error">
+            <Text class="text-xs text-destructive">{command.error()}</Text>
+          </View>
+        </If>
+        <View class="flex-row flex-wrap items-center gap-2">
+          <If when={tab() !== "memory"}>
+            <Button
+              testID="conv-profile-save"
+              loading={command.busy() && !confirmArchive()}
+              disabled={command.busy() || !complete()}
+              onPress={() => void save()}
+            >
+              {t("common.save")}
+            </Button>
+          </If>
+          <Button
+            testID="conv-profile-close"
+            variant="outline"
+            disabled={command.busy()}
+            onPress={() => props.onDone(undefined)}
+          >
+            {t("common.close")}
+          </Button>
+          <If when={!props.creating && tab() === "profile"}>
+            <Button
+              testID="conv-profile-archive"
+              variant="danger"
+              disabled={command.busy()}
+              onPress={() => confirmArchive.set(true)}
+            >
+              {t("profile.archiveAction")}
+            </Button>
+          </If>
+        </View>
       </View>
       <Dialog
         testID="conv-archive-dialog"

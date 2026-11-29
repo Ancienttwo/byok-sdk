@@ -77,8 +77,10 @@ export interface ToolsetView {
   readonly version?: string;
   readonly reasonCode?: string;
   readonly observedTools: null;
-  readonly usedByBots: readonly { readonly id: string; readonly name: string }[];
+  readonly usedByBots: readonly ToolsetBot[];
 }
+
+export interface ToolsetBot { readonly id: string; readonly name: string }
 
 export interface ToolsetRegistryView {
   /** Host revision covering SDK definitions and explicit Bot admission. */
@@ -88,9 +90,14 @@ export interface ToolsetRegistryView {
 
 export type DesktopMcpToolsetRefusalCode = McpToolsetRefusalCode | 'mcp_toolset_server_name_collision' | 'mcp_toolset_in_use';
 
+export type ToolsetMutationRefusal = { readonly ok: false; readonly message: string } & (
+  | { readonly code: 'mcp_toolset_in_use'; readonly bots: readonly ToolsetBot[] }
+  | { readonly code: Exclude<DesktopMcpToolsetRefusalCode, 'mcp_toolset_in_use'> }
+);
+
 export type ToolsetMutationResult =
   | { readonly ok: true; readonly registry: ToolsetRegistryView }
-  | { readonly ok: false; readonly code: DesktopMcpToolsetRefusalCode; readonly message: string };
+  | ToolsetMutationRefusal;
 
 export interface RemoveToolsetParams {
   readonly id: string;

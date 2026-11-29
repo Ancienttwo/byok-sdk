@@ -1,12 +1,14 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readSqliteFileUnchanged, SQLITE_USER_OBJECT, sqliteOpenPath } from '@byok-sdk/core/sqlite-node';
+import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
 import type { BotProfile, BotRow, Roster, TranscriptEntry, TurnProjection, TurnRecord } from './types.ts';
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT;
 CREATE TABLE bots (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, persona TEXT NOT NULL, model TEXT NOT NULL,
-  archived INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL) STRICT;
+  archived INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
+  toolsets TEXT NOT NULL DEFAULT '[]', skills TEXT NOT NULL DEFAULT '[]') STRICT;
 CREATE TABLE entries (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL CHECK (kind IN ('input', 'reply', 'clear')),
   bot_id TEXT NOT NULL, action_id TEXT UNIQUE, text TEXT, turn_id TEXT, task_id TEXT UNIQUE, at INTEGER NOT NULL) STRICT;
 CREATE TABLE turns (turn_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, root TEXT NOT NULL, seq INTEGER NOT NULL, projection TEXT NOT NULL,
@@ -14,6 +16,13 @@ CREATE TABLE turns (turn_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, root TEXT NO
 CREATE INDEX turns_bot ON turns (bot_id, seq);
 INSERT INTO meta (key, value) VALUES ('schema', ${SCHEMA_VERSION}), ('team_revision', 0);
 `;
+const MIGRATIONS = {
+  1: `
+    ALTER TABLE bots ADD COLUMN toolsets TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE bots ADD COLUMN skills TEXT NOT NULL DEFAULT '[]';
+    UPDATE meta SET value = 2 WHERE key = 'schema';
+  `,
+} as const;
 
 /** A keyed command that was already committed with other arguments. Nothing changes. */
 export class StoreConflictError extends Error {
@@ -31,15 +40,48 @@ export class StoreFormatError extends Error {
   }
 }
 
-/** The store's one format check: `'empty'` for a new file, otherwise the current schema version or a {@link StoreFormatError}. */
-function assertCurrentStore(db: DatabaseSync, file: string): 'empty' | 'current' {
+/** Only an empty file, v1 or the current format can be opened. */
+function assertSupportedStore(db: DatabaseSync, file: string): 'empty' | keyof typeof MIGRATIONS | typeof SCHEMA_VERSION {
   const objects = db.prepare(`SELECT count(*) AS n FROM sqlite_master WHERE ${SQLITE_USER_OBJECT}`).get() as { n: number };
   if (objects.n === 0) return 'empty';
   const meta = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).get();
-  if (meta === undefined) throw new StoreFormatError(`Host store ${file} holds tables but no schema version; this Host reads ${SCHEMA_VERSION}`);
+  if (meta === undefined) throw new StoreFormatError(`Host store ${file} holds tables but no schema version`);
   const version = db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value: number } | undefined;
-  if (version?.value !== SCHEMA_VERSION) throw new StoreFormatError(`Host store ${file} has schema ${String(version?.value)}; this Host reads ${SCHEMA_VERSION}`);
-  return 'current';
+  if (version?.value !== 1 && version?.value !== SCHEMA_VERSION) {
+    throw new StoreFormatError(`Host store ${file} has schema ${String(version?.value)}; this Host reads 1 or ${SCHEMA_VERSION}`);
+  }
+  return version.value;
+}
+
+type BotRecord = Omit<BotProfile, 'toolsets' | 'skills'> & { archived: number; toolsets: string; skills: string };
+
+function decodeIds(row: BotRecord, column: 'toolsets' | 'skills'): string[] | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(row[column]);
+  } catch {
+    throw new StoreFormatError(`Invalid ${column} JSON for Bot ${row.id}`);
+  }
+  if (Array.isArray(value) && value.length === 0) return undefined;
+  const schema = column === 'toolsets' ? RequiredToolsetsSchema : RequiredSkillsSchema;
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new StoreFormatError(`Invalid ${column} for Bot ${row.id}: ${parsed.error.issues[0]?.message}`);
+  return canonicalIds(parsed.data);
+}
+
+function canonicalIds(ids: readonly string[] | undefined): string[] | undefined {
+  return ids?.length ? [...ids].sort() : undefined;
+}
+
+function profileOf(row: BotRecord): BotProfile {
+  const { id, name, role, persona, model } = row;
+  const toolsets = decodeIds(row, 'toolsets');
+  const skills = decodeIds(row, 'skills');
+  return { id, name, role, persona, model, ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}) };
+}
+
+function sameList(left: readonly string[] = [], right: readonly string[] = []): boolean {
+  return left.length === right.length && left.every((id, index) => id === right[index]);
 }
 
 interface EntryRow { seq: number; kind: string; bot_id: string; action_id: string | null; text: string | null; turn_id: string | null; task_id: string | null; at: number }
@@ -68,22 +110,20 @@ export class HostStore {
     this.now = now;
   }
 
-  /**
-   * Opens or creates the store. A store with another schema version, or tables without one, is refused before
-   * anything writes to the file; there is no automatic repair.
-   */
+  /** Opens the store and upgrades v1 in one transaction. Unsupported versions are refused before a writable open. */
   static open(file: string, now: () => number = Date.now): HostStore {
-    readSqliteFileUnchanged(file, (db) => assertCurrentStore(db, file));
+    readSqliteFileUnchanged(file, db => assertSupportedStore(db, file));
     const db = new DatabaseSync(sqliteOpenPath(file));
+    const store = new HostStore(db, now);
     try {
       // The writable connection also sees a WAL the main file does not hold yet.
-      const created = assertCurrentStore(db, file) === 'empty';
+      const version = assertSupportedStore(db, file);
       db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-      if (created) {
-        db.exec(`BEGIN IMMEDIATE; ${SCHEMA} COMMIT;`);
+      if (version !== SCHEMA_VERSION) {
+        store.transaction(() => db.exec(version === 'empty' ? SCHEMA : MIGRATIONS[version]));
         db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
       }
-      return new HostStore(db, now);
+      return store;
     } catch (error) {
       db.close();
       throw error;
@@ -112,14 +152,14 @@ export class HostStore {
   /** The current roster: what `applyTeam` sends. */
   roster(): Roster {
     const { value } = this.db.prepare(`SELECT value FROM meta WHERE key = 'team_revision'`).get() as { value: number };
-    const bots = this.db.prepare(`SELECT id, name, role, persona, model FROM bots WHERE archived = 0 ORDER BY created, id`).all() as unknown as BotProfile[];
-    return { revision: value, bots: bots.map(bot => ({ ...bot })) };
+    const rows = this.db.prepare(`SELECT * FROM bots WHERE archived = 0 ORDER BY created, id`).all() as BotRecord[];
+    return { revision: value, bots: rows.map(profileOf) };
   }
 
   /** Every Bot, archived ones included, for the UI. */
   bots(): BotRow[] {
-    return (this.db.prepare(`SELECT id, name, role, persona, model, archived FROM bots ORDER BY created, id`).all() as unknown as Array<BotProfile & { archived: number }>)
-      .map(row => ({ ...row, archived: row.archived === 1 }));
+    const rows = this.db.prepare(`SELECT * FROM bots ORDER BY created, id`).all() as BotRecord[];
+    return rows.map(row => ({ ...profileOf(row), archived: row.archived === 1 }));
   }
 
   /**
@@ -128,15 +168,23 @@ export class HostStore {
    */
   saveBot(profile: BotProfile, admit: (candidate: Roster, prior: BotProfile | undefined) => void): Roster {
     return this.transaction(() => {
-      const prior = this.db.prepare(`SELECT id, name, role, persona, model, archived FROM bots WHERE id = ?`).get(profile.id) as (BotProfile & { archived: number }) | undefined;
-      if (prior?.archived === 1) throw new StoreConflictError(`Bot ${profile.id} is archived`);
-      if (prior && prior.name === profile.name && prior.role === profile.role && prior.persona === profile.persona && prior.model === profile.model) return this.roster();
+      const row = this.db.prepare(`SELECT * FROM bots WHERE id = ?`).get(profile.id) as BotRecord | undefined;
+      if (row?.archived === 1) throw new StoreConflictError(`Bot ${profile.id} is archived`);
+      const prior = row && profileOf(row);
+      const { toolsets: selectedToolsets, skills: selectedSkills, ...base } = profile;
+      // Omitted fields leave selections alone on a profile-only edit. An explicit [] clears them.
+      const toolsets = canonicalIds(selectedToolsets ?? prior?.toolsets);
+      const skills = canonicalIds(selectedSkills ?? prior?.skills);
+      if (prior && prior.name === profile.name && prior.role === profile.role && prior.persona === profile.persona && prior.model === profile.model
+        && sameList(prior.toolsets, toolsets) && sameList(prior.skills, skills)) return this.roster();
+      const next = { ...base, ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}) };
       const current = this.roster();
-      const bots = prior ? current.bots.map(bot => bot.id === profile.id ? { ...profile } : bot) : [...current.bots, { ...profile }];
-      admit({ revision: current.revision + 1, bots }, prior && { id: prior.id, name: prior.name, role: prior.role, persona: prior.persona, model: prior.model });
-      this.db.prepare(`INSERT INTO bots (id, name, role, persona, model, created) VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT (id) DO UPDATE SET name = excluded.name, role = excluded.role, persona = excluded.persona, model = excluded.model`)
-        .run(profile.id, profile.name, profile.role, profile.persona, profile.model, this.now());
+      const bots = prior ? current.bots.map(bot => bot.id === next.id ? next : bot) : [...current.bots, next];
+      admit({ revision: current.revision + 1, bots }, prior);
+      this.db.prepare(`INSERT INTO bots (id, name, role, persona, model, created, toolsets, skills) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (id) DO UPDATE SET name = excluded.name, role = excluded.role, persona = excluded.persona, model = excluded.model,
+          toolsets = excluded.toolsets, skills = excluded.skills`)
+        .run(next.id, next.name, next.role, next.persona, next.model, this.now(), JSON.stringify(toolsets ?? []), JSON.stringify(skills ?? []));
       this.bumpRevision();
       return this.roster();
     });

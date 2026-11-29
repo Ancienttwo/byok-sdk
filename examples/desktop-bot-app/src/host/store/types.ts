@@ -8,6 +8,9 @@ export interface BotProfile {
   readonly persona: string;
   /** A model catalog entry id from the brand config, never a runtime model name. */
   readonly model: string;
+  readonly toolsets?: readonly string[];
+  /** Reserved for per-Bot skill selection. */
+  readonly skills?: readonly string[];
 }
 
 /** A roster row. Archive is irreversible: K8 refuses an archived Bot in any later snapshot. */

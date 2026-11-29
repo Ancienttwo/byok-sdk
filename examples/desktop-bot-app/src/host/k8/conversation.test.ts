@@ -24,6 +24,7 @@ const policy: AgentEgressPolicy = {
   reliable: { maxPendingEventsPerAgent: 16, maxPendingBytesPerAgent: 4096, maxPendingBytesPerTenant: 16384 },
   transfers: { workspace: 'disabled', transcript: 'disabled', artifact: 'disabled' },
 };
+const checkToolsets = () => { throw new Error('Unexpected toolset selection'); };
 const WRITER = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'default' };
 
 interface Fixture {
@@ -48,7 +49,7 @@ function newDaemon(fx: Pick<Fixture, 'root' | 'listener' | 'adapter' | 'deviceCr
 }
 const openConversation = (fx: Pick<Fixture, 'root' | 'server' | 'store' | 'execution'>, dreaming: { models: string[] } | false = false) =>
   Conversation.open({ server: fx.server, productId, ledgerFile: path.join(fx.root, 'host', 'k8.sqlite'), store: fx.store, execution: fx.execution,
-    models: { default: fx.execution }, dreaming });
+    models: { default: fx.execution }, dreaming, readOnlyToolsets: [] });
 const openDreams = (fx: Fixture) => Object.values(fx.conversation.bot.ledger.snapshot().routines)
   .filter(row => row.definition.id.startsWith('dream:') && row.lifecycle !== 'completed');
 
@@ -162,7 +163,7 @@ it('keeps a reply out of the transcript when the daemon stops between its accept
 it('shows a failed Turn with the server\'s task reason, and marks a Pi background refusal (R2)', async () => {
   const fx = await open();
   const changed = vi.fn();
-  const service = new ConversationService({ conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, keyProfile: false }], changed });
   await service.saveBot(WRITER);
   // A command the view reads signals the Host's view change.
@@ -195,7 +196,7 @@ it.each([
   const result = { turnId: 'cancelled-turn', result: 'cancelled' as const, conclusion: 'cancelled', wakePending: true as const, drainError };
   const cancel = vi.spyOn(fx.conversation.bot, 'cancelTurn').mockResolvedValueOnce(result);
   const report = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const service = new ConversationService({ conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed });
   try {
     const reply = await service.cancel({ turnId: result.turnId });
@@ -214,7 +215,7 @@ it('returns the cancellation outcome without a warning when the drain succeeds',
   const result = { turnId: 'cancelled-turn', result: 'cancelled' as const };
   const cancel = vi.spyOn(fx.conversation.bot, 'cancelTurn').mockResolvedValueOnce(result);
   const report = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const service = new ConversationService({ conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed });
   try {
     expect(await service.cancel({ turnId: result.turnId })).toEqual(result);
@@ -225,7 +226,7 @@ it('returns the cancellation outcome without a warning when the drain succeeds',
 
 it('reads a Bot\'s memory files and last dream, and marks a MEMORY.md over the SDK limit', async () => {
   const fx = await open(), homes = path.join(fx.root, 'homes'), home = path.join(homes, WRITER.id);
-  const service = new ConversationService({ conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: homes, models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, keyProfile: false }], changed: vi.fn() });
   await service.saveBot(WRITER);
   await mkdir(path.join(home, 'notes', 'people'), { recursive: true });
@@ -250,7 +251,7 @@ it('reads a Bot\'s memory files and last dream, and marks a MEMORY.md over the S
 
 it('answers a Bot without a home or a dream as unavailable, and refuses an unknown Bot', async () => {
   const fx = await open();
-  const service = new ConversationService({ conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: path.join(fx.root, 'homes'), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, keyProfile: false }], changed: vi.fn() });
   try {
     await service.saveBot(WRITER);
@@ -350,6 +351,12 @@ it.each([
     const old = new DatabaseSync(file);
     old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 0 WHERE key = 'schema';`);
     old.close();
+  }],
+  ['a future Host store', (file: string) => {
+    HostStore.open(file).close();
+    const next = new DatabaseSync(file);
+    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 3 WHERE key = 'schema';`);
+    next.close();
   }],
   // `_` is a LIKE wildcard: NOT LIKE 'sqlite_%' would count this file as new (#2318).
   ['a file whose only table is named like an SQLite one', (file: string) => {

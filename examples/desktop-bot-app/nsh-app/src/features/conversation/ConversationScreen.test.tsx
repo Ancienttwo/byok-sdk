@@ -1,4 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
+import type { ToolsetView } from "../../../../src/bridge/domains/settings.ts";
 import type { BotMemory, ConversationSnapshot } from "../../../../src/host/conversation/types.ts";
 import type { BotView, ConversationItem } from "../../../../src/host/conversation/view.ts";
 import type { DeviceView, RuntimeView } from "../../../../src/host/settings/types.ts";
@@ -600,6 +601,45 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.type("id:conv-composer-input", "你好，机器人");
     expect(app.value("id:conv-composer-input")).toBe("你好，机器人");
   });
+  test("Tools: offers admitted toolsets, flags collisions, and saves the selection with its registry revision", async () => {
+    const calls: Call[] = [];
+    const toolsets: ToolsetView[] = ["docs", "copy", "private"].map((id) => ({
+      id, botAdmitted: id !== "private", lifecycle: "unobserved", exposure: "direct",
+      definitionRevision: id, observedTools: null, usedByBots: id === "docs" ? [{ id: "a", name: "Bot a" }] : [],
+      servers: [{ name: "shared", command: "/opt/mcp", args: [], approveTools: [] }],
+    }));
+    const app = await openConversation(conversationShell(calls,
+      (params) => snapshot([bot("a", { toolsets: ["docs"] })], params.botId === null ? undefined : { botId: "a", items: [] }),
+      (method) => {
+        if (method === "settings.toolsets") return { revision: "host-revision", toolsets };
+        if (method === "settings.get") return { dreaming: { enabled: true, models: [] } };
+        if (method === "settings.loginItem") return { supported: true, enabled: false };
+        return null;
+      },
+    ));
+    await app.press("id:conv-bot-a");
+    await app.press("id:conv-edit-profile");
+    expect(calls.filter(({ method }) => method === "settings.toolsets")).toHaveLength(0);
+    await app.press("id:conv-profile-tab-tools");
+    await app.waitFor("id:conv-toolset-docs");
+    expect(app.accessibility("id:conv-toolset-docs")?.checked).toBe("true");
+    expect(app.accessibility("id:conv-toolset-private")?.disabled).toBe(true);
+    await app.press("id:conv-toolset-copy");
+    await app.waitFor("id:conv-tools-collision");
+    expect(app.accessibility("id:conv-profile-save")?.disabled).toBe(true);
+    await app.press("id:conv-toolset-docs");
+    await app.press("id:conv-profile-save");
+    await app.waitUntil(() => !app.shows("id:conv-profile"));
+    expect(calls.find(({ method }) => method === "k8.saveBot")?.params).toMatchObject({
+      id: "a", toolsets: ["copy"], toolsetsRevision: "host-revision",
+    });
+    await app.press("id:conv-edit-profile");
+    await app.press("id:conv-profile-tab-tools");
+    await app.press("id:conv-tools-settings");
+    await app.waitFor("id:settings-mcp-card");
+    await app.waitFor("text:Selected by Bot a");
+  });
+
   test("Memory: the selected Bot's summary and Memory tab read k8.memory only once that Bot shows", async () => {
     const calls: Call[] = [];
     const app = await openConversation(conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] })));
