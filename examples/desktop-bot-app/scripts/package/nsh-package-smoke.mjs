@@ -1,9 +1,10 @@
 // Verify deliverables from nsh.mjs package. On Linux, pass the staged AppImage runtime as well.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { accessSync, constants, existsSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { sdkNativeAssetTargets } from '@byok-sdk/client';
 import { hostFile } from './bundle-host.mjs';
 import { verifyLinuxMetadata } from './nsh-linux.mjs';
@@ -23,6 +24,28 @@ const run = (tool, args, options) => execFileSync(tool, args, { stdio: 'inherit'
 accessSync(runner, constants.X_OK);
 accessSync(path.join(host, hostFile('sea')), constants.X_OK);
 
+function attachedDmgEntities() {
+  const plist = run('hdiutil', ['info', '-plist'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const json = run('plutil', ['-convert', 'json', '-o', '-', '--', '-'], {
+    input: plist, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  return JSON.parse(json).images.flatMap(image => image['system-entities']);
+}
+
+async function detachDmg(device) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      run('hdiutil', ['detach', device], { encoding: 'utf8', stdio: ['ignore', 'inherit', 'pipe'] });
+      return;
+    } catch (error) {
+      if (!/\bResource busy\b/i.test(error.stderr ?? '')) throw error;
+      console.warn(error.stderr.trim());
+      await delay(250);
+    }
+  }
+  run('hdiutil', ['detach', '-force', device]);
+}
+
 function verifyLinuxInstall(root) {
   const usr = path.join(root, 'usr');
   const desktop = path.join(usr, 'share', 'applications', `${id}.desktop`);
@@ -40,15 +63,21 @@ if (platform === 'darwin') {
   run('codesign', ['--verify', '--strict', dmg]);
   run('hdiutil', ['verify', dmg]);
 
-  const mount = mkdtempSync(path.join(tmpdir(), 'byok-nsh-dmg-'));
+  const mount = realpathSync(mkdtempSync(path.join(tmpdir(), 'byok-nsh-dmg-')));
+  const mountedDevice = () => attachedDmgEntities().find(entity => entity['mount-point'] === mount)?.['dev-entry'];
+  let device;
   try {
     run('hdiutil', ['attach', '-readonly', '-nobrowse', '-mountpoint', mount, dmg]);
-    try {
-      run('codesign', ['--verify', '--deep', '--strict', path.join(mount, `${name}.app`)]);
-    } finally {
-      run('hdiutil', ['detach', mount]);
-    }
+    device = mountedDevice();
+    assert.ok(device, `Could not identify the DMG device mounted at ${mount}`);
+    run('codesign', ['--verify', '--deep', '--strict', path.join(mount, `${name}.app`)]);
   } finally {
+    device ??= mountedDevice();
+    if (device) {
+      await detachDmg(device);
+      assert.ok(!attachedDmgEntities().some(entity => entity['dev-entry'] === device || entity['mount-point'] === mount),
+        `DMG device ${device} was not detached from ${mount}`);
+    }
     rmdirSync(mount);
   }
 } else if (platform === 'win32') {
