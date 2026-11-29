@@ -1,5 +1,5 @@
-import { AgentHomeProjectionAgentRefSchema, AgentHomeProjectionProfileRevisionSchema, AgentHomeProjectionValueSchema, RequiredSkillsSchema } from '@byok-sdk/protocol';
-import type { RoomFields, SkillId } from '@byok-sdk/protocol';
+import { AgentHomeProjectionAgentRefSchema, AgentHomeProjectionProfileRevisionSchema, AgentHomeProjectionValueSchema, RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
+import type { RoomFields, SkillId, ToolsetId } from '@byok-sdk/protocol';
 import { roomFields, type MemberMentions, type Room } from './rooms.js';
 /** Team role checks as pure rules (#739 D1). They read only the Bot rows that the caller gives. */
 export function activeBot<B extends { readonly archived: boolean }>(team: { readonly bots: Readonly<Record<string, B>> }, id: string): B {
@@ -28,6 +28,8 @@ export interface TeamSnapshotBot {
   participation?: 'suspended';
   /** #2578: Host-owned logical skill ids merged into the Bot's execution template as `requiredSkills` (empty normalizes to omitted). */
   skills?: readonly SkillId[];
+  /** Host-owned read-only toolset IDs merged into the Bot's execution as `requiredToolsets` (empty normalizes to omitted). */
+  toolsets?: readonly ToolsetId[];
 }
 /** One room of an external team snapshot in the external rooms mode (#1321). Its members are Bots of the same snapshot. */
 export type TeamSnapshotRoom = RoomFields & { id: string; memberMentions?: MemberMentions };
@@ -117,6 +119,26 @@ export function withBotSkills<E extends { readonly payload: { readonly requiredS
   if (!parsed.success) throw new Error(`Bot execution requiredSkills invalid: ${parsed.error.issues[0]?.message ?? parsed.error.message}`);
   return { ...execution, payload: { ...rest, requiredSkills: parsed.data } } as E;
 }
+function botToolsets(value: unknown): ToolsetId[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error('Invalid team snapshot Bot toolsets: must be an array');
+  if (value.length === 0) return undefined;
+  const parsed = RequiredToolsetsSchema.safeParse(value);
+  if (!parsed.success) throw new Error(`Invalid team snapshot Bot toolsets: ${parsed.error.issues[0]?.message ?? parsed.error.message}`);
+  return parsed.data;
+}
+/** Merges the template and Bot toolsets in that order, keeping each ID once. */
+export function withBotToolsets<E extends { readonly payload: { readonly requiredToolsets?: readonly ToolsetId[] } }>(
+  execution: E,
+  toolsets: readonly ToolsetId[] | undefined,
+): E {
+  const { requiredToolsets, ...rest } = execution.payload;
+  const merged = [...new Set([...(requiredToolsets ?? []), ...(toolsets ?? [])])];
+  if (merged.length === 0) return { ...execution, payload: rest } as E;
+  const parsed = RequiredToolsetsSchema.safeParse(merged);
+  if (!parsed.success) throw new Error(`Bot execution requiredToolsets invalid: ${parsed.error.issues[0]?.message ?? parsed.error.message}`);
+  return { ...execution, payload: { ...rest, requiredToolsets: parsed.data } } as E;
+}
 /** A validated copy, with the Bots sorted by id: the Bot order is not content. */
 export function teamSnapshot(value: unknown): TeamSnapshot {
   const row = value as Partial<TeamSnapshot> | null;
@@ -133,12 +155,12 @@ export function teamSnapshot(value: unknown): TeamSnapshot {
     if (bot.id in Object.prototype || !AgentHomeProjectionAgentRefSchema.safeParse({ agentId: bot.id, profileRevision: '1' }).success) {
       throw new Error('Invalid team snapshot Bot id');
     }
-    const skills = botSkills(bot.skills);
+    const skills = botSkills(bot.skills), toolsets = botToolsets(bot.toolsets);
     const row: TeamSnapshotBot = { id: bot.id, name: bot.name, role: bot.role, persona: bot.persona, model: bot.model, mainBot: bot.mainBot,
       ...(bot.profileRevision === undefined ? {} : { profileRevision: profileRevision(bot.profileRevision) }),
       // Only a suspended row carries the field, so a snapshot without it keeps its evidence.
       ...(bot.participation ? { participation: bot.participation } : {}),
-      ...(skills === undefined ? {} : { skills }) };
+      ...(skills === undefined ? {} : { skills }), ...(toolsets === undefined ? {} : { toolsets }) };
     // A projection that the server refuses would leave the Bot never ready, so the snapshot is refused first.
     if (!AgentHomeProjectionValueSchema.safeParse(profileProjection(row)).success) throw new Error('Team snapshot Bot projection is too large');
     return row;

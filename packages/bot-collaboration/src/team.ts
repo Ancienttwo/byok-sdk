@@ -1,4 +1,4 @@
-import type { AgentHomeProjectionReadback, BotTurnOutcome, CreateBotAction, RoomFields, SkillId, UpdateBotAction } from '@byok-sdk/protocol';
+import type { AgentHomeProjectionReadback, BotTurnOutcome, CreateBotAction, RoomFields, UpdateBotAction } from '@byok-sdk/protocol';
 import { hash, canonical, type ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { json, type CollaborationState } from './model.js';
 import type { BotProfile, HomeOperation, Room, TeamState } from './team-model.js';
@@ -7,7 +7,7 @@ import { roomFields, roomVisibility } from './rules/rooms.js';
 
 import { NEW_BOTS, NEW_ROOMS } from './rules/schema.js';
 import { DEFAULT_AUTONOMY } from './rules/autonomy.js';
-import { activeBot, admitBotToolsets, archiveBot, inactive, profileProjection, refuseExternalRooms, refuseExternalTeam, requireMain, TEAM_BOT_LIMIT, withBotSkills, type TeamSnapshotBot } from './rules/team.js';
+import { activeBot, admitBotToolsets, archiveBot, inactive, profileProjection, refuseExternalRooms, refuseExternalTeam, requireMain, TEAM_BOT_LIMIT, withBotSkills, withBotToolsets, type TeamSnapshotBot } from './rules/team.js';
 
 export { activeBot, admitBotToolsets, inactive, NEW_BOTS, NEW_ROOMS, requireMain, roomFields };
 export const TEAM_NOTE_LIMIT = 20;
@@ -99,25 +99,36 @@ export function createBot(state: CollaborationState, taskId: string, action: Cre
   projection(state, bot);
   return bot;
 }
+type BotSelections = Pick<BotProfile, 'skills' | 'toolsets'>;
+function composeBotExecution(base: ExecutionTemplate | undefined, { skills, toolsets }: BotSelections,
+  readOnlyToolsets: readonly string[], previous?: ExecutionTemplate): ExecutionTemplate {
+  if (!base) {
+    if (!previous) throw new Error('Unavailable model');
+    // #1357: Turns stay blocked until the raw template returns. The stored execution still carries the old selections.
+    admitBotToolsets({ payload: { requiredToolsets: toolsets } }, readOnlyToolsets);
+    return structuredClone(previous);
+  }
+  const execution = withBotToolsets(withBotSkills(structuredClone(base), skills), toolsets);
+  admitBotToolsets(execution, readOnlyToolsets);
+  return execution;
+}
 function applyBotUpdate(state: CollaborationState, action: UpdateBotAction, models: Record<string, ExecutionTemplate>,
-  readOnlyToolsets: readonly string[], overrideSkills?: { readonly value: readonly SkillId[] | undefined }): void {
+  readOnlyToolsets: readonly string[], selections?: BotSelections): void {
   const bot = activeBot(state.team, action.botId);
-  const model = action.model ?? bot.model, base = models[model];
-  if (base) admitBotToolsets(base, readOnlyToolsets);
+  const model = action.model ?? bot.model;
   const revision = (BigInt(bot.revision) + 1n).toString();
   if (BigInt(revision) > 9223372036854775807n) throw new Error('Profile revision limit');
-  const rawSkills = overrideSkills ? overrideSkills.value : bot.skills;
-  const nextSkills = rawSkills?.length ? [...rawSkills] : undefined;
-  // #1357: without a template the Bot keeps its stored one, and the freeze holds its Turns until the Host provides one.
-  // Do not merge onto `bot.execution` when `base` is absent: it already carries prior Bot skills, and `applyModels` rebuilds from the raw template once restored.
-  const execution = base ? withBotSkills(structuredClone(base), nextSkills) : structuredClone(bot.execution);
+  const { skills, toolsets } = selections ?? bot;
+  const execution = composeBotExecution(models[model], { skills, toolsets }, readOnlyToolsets, bot.execution);
   // Model selection cannot move the Bot home to another device.
   execution.deviceId = bot.execution.deviceId;
   execution.payload.agentRef = { agentId: bot.id, profileRevision: revision };
   Object.assign(bot, { name: action.name ?? bot.name, role: action.role ?? bot.role, persona: action.persona ?? bot.persona,
     model, revision, readyRevision: null, execution });
-  if (nextSkills) bot.skills = nextSkills;
+  if (skills?.length) bot.skills = [...skills];
   else delete bot.skills;
+  if (toolsets?.length) bot.toolsets = [...toolsets];
+  else delete bot.toolsets;
   projection(state, bot);
 }
 export function updateBot(state: CollaborationState, action: UpdateBotAction, models: Record<string, ExecutionTemplate>, readOnlyToolsets: readonly string[] = []): void {
@@ -131,22 +142,19 @@ export function updateBot(state: CollaborationState, action: UpdateBotAction, mo
 export function writeSnapshotBot(state: CollaborationState, row: TeamSnapshotBot, models: Record<string, ExecutionTemplate>, readOnlyToolsets: readonly string[] = []): void {
   const bot = state.team.bots[row.id];
   if (state.team.external?.persona) { writeHostProfile(state, bot, row, models, readOnlyToolsets); return; }
-  const skills = row.skills?.length ? [...row.skills] : undefined;
+  const { skills, toolsets } = row;
   if (bot) {
     if (bot.name !== row.name || bot.role !== row.role || bot.persona !== row.persona || bot.model !== row.model
-      || !same(bot.skills ?? [], skills ?? [])) {
-      applyBotUpdate(state, { botId: row.id, name: row.name, role: row.role, persona: row.persona, model: row.model }, models, readOnlyToolsets, { value: skills });
+      || !same(bot.skills ?? [], skills ?? []) || !same(bot.toolsets ?? [], toolsets ?? [])) {
+      applyBotUpdate(state, { botId: row.id, name: row.name, role: row.role, persona: row.persona, model: row.model }, models, readOnlyToolsets, row);
     }
     return;
   }
-  const base = models[row.model];
-  if (!base) throw new Error('Unavailable model');
-  admitBotToolsets(base, readOnlyToolsets);
-  const execution = withBotSkills(structuredClone(base), skills);
+  const execution = composeBotExecution(models[row.model], row, readOnlyToolsets);
   execution.payload.agentRef = { agentId: row.id, profileRevision: '1' };
   const created: BotProfile = { id: row.id, name: row.name, role: row.role, persona: row.persona, model: row.model,
     mainBot: false, archived: false, revision: '1', readyRevision: null, autonomy: DEFAULT_AUTONOMY,
-    ...(skills ? { skills } : {}), execution };
+    ...(skills?.length ? { skills: [...skills] } : {}), ...(toolsets?.length ? { toolsets: [...toolsets] } : {}), execution };
   state.team.bots[row.id] = created;
   projection(state, created);
 }
@@ -162,7 +170,7 @@ export function applyModels(state: CollaborationState, models: Readonly<Record<s
   for (const bot of Object.values(state.team.bots)) {
     const base = models[bot.model];
     if (bot.archived || !base) continue;
-    const execution = withBotSkills(structuredClone(base), bot.skills);
+    const execution = composeBotExecution(base, bot, readOnlyToolsets);
     execution.deviceId = bot.execution.deviceId;
     execution.payload.agentRef = { agentId: bot.id, profileRevision: bot.revision };
     updates.push([bot, execution]);
@@ -177,32 +185,30 @@ export function applyModels(state: CollaborationState, models: Readonly<Record<s
 function writeHostProfile(state: CollaborationState, bot: BotProfile | undefined, row: TeamSnapshotBot, models: Record<string, ExecutionTemplate>,
   readOnlyToolsets: readonly string[]): void {
   const revision = row.profileRevision!;
-  const nextSkills = row.skills?.length ? [...row.skills] : undefined;
+  const { skills, toolsets } = row;
   if (bot) {
     const changed = bot.name !== row.name || bot.role !== row.role || bot.persona !== row.persona || bot.model !== row.model
-      || !same(bot.skills ?? [], nextSkills ?? []);
+      || !same(bot.skills ?? [], skills ?? []) || !same(bot.toolsets ?? [], toolsets ?? []);
     if (BigInt(revision) < BigInt(bot.revision)) throw new Error(`Profile revision ${revision} of ${row.id} is older than ${bot.revision}`);
     if (revision === bot.revision) {
       if (changed) throw new Error(`A profile change of ${row.id} needs a newer profile revision`);
       return;
     }
   }
-  // A new Bot needs a template: its device comes from it. An existing Bot keeps its stored one, as in `updateBot` (#1357).
-  const base = models[row.model];
-  if (base) admitBotToolsets(base, readOnlyToolsets);
-  else if (!bot) throw new Error('Unavailable model');
-  const execution = base ? withBotSkills(structuredClone(base), nextSkills) : structuredClone(bot!.execution);
+  const execution = composeBotExecution(models[row.model], row, readOnlyToolsets, bot?.execution);
   // Model selection cannot move the Bot home to another device.
   if (bot) execution.deviceId = bot.execution.deviceId;
   execution.payload.agentRef = { agentId: row.id, profileRevision: revision };
   const fields = { name: row.name, role: row.role, persona: row.persona, model: row.model, revision, execution };
   if (bot) {
     Object.assign(bot, fields);
-    if (nextSkills) bot.skills = nextSkills;
+    if (skills?.length) bot.skills = [...skills];
     else delete bot.skills;
+    if (toolsets?.length) bot.toolsets = [...toolsets];
+    else delete bot.toolsets;
   } else {
     state.team.bots[row.id] = { id: row.id, ...fields, mainBot: false, archived: false, readyRevision: null, autonomy: DEFAULT_AUTONOMY,
-      ...(nextSkills ? { skills: nextSkills } : {}) };
+      ...(skills?.length ? { skills: [...skills] } : {}), ...(toolsets?.length ? { toolsets: [...toolsets] } : {}) };
   }
 }
 export function applyManagement(state: CollaborationState, actor: string, taskId: string, outcome: BotTurnOutcome,

@@ -263,8 +263,6 @@ export class BotCollaboration {
     options = this.options = { ...options, execution: structuredClone(options.execution),
       ...(options.models === undefined ? {} : { models: structuredClone(options.models) }),
       readOnlyToolsets: ownReadOnlyToolsets(options.readOnlyToolsets) };
-    admitBotToolsets(options.execution, options.readOnlyToolsets);
-    for (const model of Object.values(this.models())) admitBotToolsets(model, options.readOnlyToolsets);
     const persisted = ledger.snapshot(), state = stateOf(persisted.application), team = state.team;
     checkLedgerWouldDo(ledger, state);
     // #957: the owner records are read before any pass. Each refusal reads them again in the transaction that would write.
@@ -287,14 +285,7 @@ export class BotCollaboration {
     if (team.external && !!team.external.rooms !== (options.rooms === 'external')) {
       throw new Error(`This ledger has ${team.external.rooms ? 'external' : 'local'} rooms`);
     }
-    // Recovery can resubmit a frozen older generation after the Bot changes models.
-    // Historical settled executions remain readable; only outstanding work must be admitted.
-    for (const intent of Object.values(persisted.intents)) {
-      if (intent.conclusion) continue;
-      admitBotToolsets(intent.execution, options.readOnlyToolsets);
-      const execution = persisted.executions[intent.taskId];
-      if (execution) admitBotToolsets(execution.input, options.readOnlyToolsets);
-    }
+    this.admitReadOnlyToolsets(persisted, options.readOnlyToolsets ?? [], state.switchExport ? undefined : this.models());
     this.hostIntentHandlers = new Map(Object.entries(options.hostIntents ?? {}));
     this.hostIntentMessageHandlers = new Map(Object.entries(options.hostIntentMessages ?? {}));
     for (const name of this.hostIntentMessageHandlers.keys()) {
@@ -393,6 +384,32 @@ export class BotCollaboration {
     }
   }
   private models(): Record<string, ExecutionTemplate> { return this.options.models ?? { default: this.options.execution }; }
+  private admitReadOnlyToolsets(persisted: LedgerState, readOnlyToolsets: readonly string[], rebuilding?: Readonly<Record<string, ExecutionTemplate>>): void {
+    admitBotToolsets(this.options.execution, readOnlyToolsets);
+    for (const model of Object.values(this.models())) admitBotToolsets(model, readOnlyToolsets);
+    for (const bot of Object.values(stateOf(persisted.application).team.bots)) {
+      if (bot.archived) continue;
+      admitBotToolsets({ payload: { requiredToolsets: bot.toolsets } }, readOnlyToolsets);
+      // On reopen, applyModels admits the replacement execution for Bots with a current template.
+      if (!rebuilding?.[bot.model]) admitBotToolsets(bot.execution, readOnlyToolsets);
+    }
+    // Recovery can resubmit a frozen older generation after the Bot changes models.
+    // Historical settled executions remain readable, and outstanding work must still be admitted.
+    for (const intent of Object.values(persisted.intents)) {
+      if (intent.conclusion) continue;
+      admitBotToolsets(intent.execution, readOnlyToolsets);
+      const execution = persisted.executions[intent.taskId];
+      if (execution) admitBotToolsets(execution.input, readOnlyToolsets);
+    }
+  }
+  /** Replaces the Host's read-only toolset policy if it still admits all active references. */
+  setReadOnlyToolsets(ids: readonly string[]): Promise<void> {
+    return this.exclusive(async () => {
+      const next = ownReadOnlyToolsets(ids);
+      this.admitReadOnlyToolsets(this.ledger.snapshot(), next);
+      this.options.readOnlyToolsets = next;
+    });
+  }
   /**
    * Replaces the Host's model templates at run time (#1357), for example after a device key changed. Each unarchived Bot takes
    * the template of its model; a Turn frozen before keeps its execution. No profile revision, readiness or persona projection

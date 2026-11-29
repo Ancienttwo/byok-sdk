@@ -862,6 +862,8 @@ export declare class BotCollaboration {
     private readonly auditedFailures;
     constructor(server: ExecutionServer & HomeServer & MessageServer & Partial<Pick<ByokServer, 'machines'>>, ledger: HostLedger, options: BotOptions);
     private models;
+    private admitReadOnlyToolsets;
+    setReadOnlyToolsets(ids: readonly string[]): Promise<void>;
     setModels(models: Readonly<Record<string, ExecutionTemplate>>): Promise<void>;
     snapshot(): CollaborationState;
     private write;
@@ -2401,7 +2403,7 @@ export type SyncStep<E> = {
 };
 export declare function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(state: SyncState<E>, turn: Turn, facts: SyncFacts, options: SyncOptions<R>, publish: Publish): SyncStep<E> | undefined;
 // ==== @byok-sdk/bot-collaboration dist/rules/team.d.ts ====
-import type { RoomFields, SkillId } from '@byok-sdk/protocol';
+import type { RoomFields, SkillId, ToolsetId } from '@byok-sdk/protocol';
 import { type MemberMentions } from './rooms.js';
 export declare function requireMain(team: {
     readonly bots: Readonly<Record<string, {
@@ -2424,6 +2426,7 @@ export interface TeamSnapshotBot {
     profileRevision?: string;
     participation?: 'suspended';
     skills?: readonly SkillId[];
+    toolsets?: readonly ToolsetId[];
 }
 export type TeamSnapshotRoom = RoomFields & {
     id: string;
@@ -2606,7 +2609,7 @@ export interface SwitchImport {
 }
 export declare function sealLedger(ledger: HostLedger, header: SwitchHeader): SwitchExport;
 // ==== @byok-sdk/bot-collaboration dist/team-model.d.ts ====
-import type { SkillId } from '@byok-sdk/protocol';
+import type { SkillId, ToolsetId } from '@byok-sdk/protocol';
 import type { AgentHomeProjectionRequest } from '@byok-sdk/server';
 import type { ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import type { Room, Round, Seat } from './rules/rooms.js';
@@ -2626,6 +2629,7 @@ export interface BotProfile {
     autonomy?: Autonomy;
     participation?: 'suspended';
     skills?: readonly SkillId[];
+    toolsets?: readonly ToolsetId[];
     execution: ExecutionTemplate;
 }
 // support
