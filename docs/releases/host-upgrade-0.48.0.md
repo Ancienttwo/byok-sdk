@@ -1,11 +1,12 @@
 # Host upgrade to 0.48.0
 
-This checklist covers the 0.47.1 → 0.48.0 upgrade. Hosts on an earlier release
-first follow the [0.47.0 checklist](host-upgrade-0.47.0.md) and its predecessors.
+This checklist covers the upgrade from 0.47.1 to the published 0.48.0 release.
+Hosts on an earlier release first follow the [0.47.0 checklist](host-upgrade-0.47.0.md)
+and its predecessors.
 
 0.48.0 keeps wire v8. Existing 0.47.1 server databases, daemon journals,
 provider stores, and device pairings carry forward in place. The
-[upgrade manifest](../../packages/client/upgrade-manifest.json) records three
+[archived upgrade manifest](../../packages/client/upgrade-history/0.47.1-0.48.0.json) records three
 breaking and seven additive entries.
 
 ## Node.js 24.22.3 minimum

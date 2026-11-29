@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-## 0.48.0 (prepared, 2026-11-28)
+## 0.48.0 — 2026-11-29 (published)
 
-[Candidate notes](docs/releases/v0.48.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.48.0.md)
+[Release notes](docs/releases/v0.48.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.48.0.md)
 
 0.48.0 keeps wire v8. Existing 0.47.1 server databases, daemon journals, provider stores, and device pairings carry forward in place. The manifest has three breaking and seven additive entries.
 
