@@ -180,8 +180,9 @@ type HostItem = BaseItem | FinanceItem;
 
 | artifact 结果 | artifact 构造 | v1 | 依据 |
 |---|---|---|---|
-| `invalid_args` | `validateArgs` 返回非空 | `widget_invalid` | D3、D6 |
-| `item_too_large` | `finish` | `widget_too_large` | D6 |
+| `invalid_args`，原因含 `args … > 32 KiB` | `validateArgs` 中 `bytes(args) > LIMITS.argsBytes`；artifact 把它与其他问题收进同一个数组，`resolve` 一律返回 `invalid_args` | `widget_too_large`。Host 先量序列化参数的字节数，超过 32 KiB 就报 `widget_too_large`，不再做 schema 校验，同一参数的其他问题不改变这个错误码 | D6（「超出任一字节上限」） |
+| `invalid_args`，其他原因 | `validateArgs` 的深度、`checkStrings`、`checkCounts`、snapshotRef 有无、finance props 含数字 | `widget_invalid` | D3、D6 |
+| `item_too_large` | `finish` 中 `bytes(item) > LIMITS.itemBytes` | `widget_too_large`：解析后的条目（含快照）超过 64 KiB。快照通过了自身 schema 与数组上限，只是条目总字节超限，也报这个码，不报 `snapshot_invalid` | D6 |
 | `unknown_snapshot_ref` | `resolve` 中 `called[keyOf(ref)]` 不存在 | 等待最长 5 s 仍无匹配的一对，报 `snapshot_ref_unresolved` | D5 解析规则 1 与「等待」 |
 | `replaces_target_missing` | `resolve` 的 replaces 分支 | `widget_not_found`，仅在 O5 采纳后 | D6、O5 |
 | `rev_limit` | 同上 | `widget_turn_limit` | D6 |
@@ -320,7 +321,7 @@ interface FinanceSnapshotMap {
 | `change_list` | — | `changePercent` 可为 null，显示 `—` | `changePercent` 为百分数；`series` 为价格水平 | `items` 0..50，空为 `empty`；每条 `series` 2..250 |
 
 - **每条序列 250 点**（D6）：`price_chart.points`、`price_trend.bars` 及与其对齐的均线、`relative_trend.dates` 及与其对齐的每条 `values`、`financial_trend.periods`、每个 `change_list.items[].series`。artifact 的常量与 D6 一致，执行是选择性的：`validateSnapshot` 只对 `price_chart.points` 与 `price_trend.bars` 查 250，`relative_trend` 只查条数与对齐，均线、`change_list.series`、`financial_trend` 都不查。
-- **每张图最多 5 条序列**（D6）：`price_trend` 的收盘线加均线、`relative_trend.series`、`peer_comparison.companies`。`change_list` 每行一条 sparkline，总量受 `items` 50 与条目 64 KiB 约束。
+- **每张图最多 5 条序列**（D6）：`price_trend` 的收盘线加均线、`relative_trend.series`、`peer_comparison.companies`。`change_list` 每行一条 sparkline，总量受 `items` 50 与条目 64 KiB 约束，条目超限报 `widget_too_large`。
 - **`relative_trend` 的基准**：artifact 的 `FIN.relative_trend` 取每条 series 的第一个数值作基准，开头为 null 的 series 会以更晚的日期为零点，各条线不再可比。v1 要求每条 `values[0]` 为正数，所有 series 共用 `dates[0]` 为零点。
 - **字符串**：`name`、`title`、`code` ≤120；`terms`、`note` ≤200；`LinkValue` 同 D7.3。
 - **`asOf`**：每个快照带数据工具给出的 `asOf`，Host 复制到 `source.asOf`。`metric_table` 单元格另带自己的 `asOf`，与该公司列中最新的 `asOf` 不同时才显示（Q14）。
@@ -349,9 +350,10 @@ artifact 的动作是 `WidgetAction { widgetId, actionId, actionKey, values }`�
 
 #### D7.6 上限核对
 
-artifact 的 `LIMITS` 与 D6 的数值逐项一致，差别在执行范围。v1 把上限分成两类，都在 Host 执行（D3）：
+artifact 的 `LIMITS` 与 D6 的数值逐项一致，差别在执行范围。v1 把上限分成三类，都在 Host 执行（D3）：
 
-- **schema 检查**：字节、深度、块数、各数组长度、字符串长度与快照的对齐，只看一次调用的参数与解析出的快照。
+- **字节上限**：参数 32 KiB 在 schema 校验之前检查，条目 64 KiB 在快照复制之后检查，超出都报 `widget_too_large`（D6）。
+- **schema 检查**：深度、块数、各数组长度、字符串长度与快照的对齐，只看一次调用的参数与解析出的快照。参数不符报 `widget_invalid`，快照不符报 `snapshot_invalid`（D5、D6）。
 - **Host 状态配额**：每 Turn 8 个 widget 与每个 widget 100 个 rev，要读 D2 widget 记录，在写入记录的同一事务里检查，超出报 `widget_turn_limit`。
 - **表格上限的范围**：D6 的「表格 50 行、8 列」约束模型写的 `table` 组件（以及 tabs 中的 table 块）。Expand 的 Data 标签页是渲染器从快照派生的视图，不受这条约束，行列数由快照上限决定：`price_trend` 至多 250 行、10 列（日期、开高低收、成交量与至多 4 条均线），`relative_trend` 至多 250 行、6 列，`price_chart` 至多 250 行、2 列，`financial_trend` 至多 250 行、3 列，`metric_table` 至多 50 行、8 列，`peer_comparison` 至多 5 行、4 列，`statement_chart` 至多 30 行、3 列，`metric_compare` 至多 3 行、4 列，`shareholding` 至多 50 行、3 列，`event_timeline` 与 `change_list` 至多 50 行、4 列。
 
