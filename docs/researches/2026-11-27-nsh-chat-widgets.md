@@ -5,7 +5,7 @@
 - **NSH pin**: `2964346c285f57004f2531fb768cc9840b8d7ff5` (`examples/desktop-bot-app/scripts/nsh-pin.json`), read from the cargo git checkout of that rev. NSH paths below are written `nsh:<path>:<line>`.
 - **Tracking**: research slice [#2553](https://github.com/Ancienttwo/byok-sdk/issues/2553) of parent [#2552](https://github.com/Ancienttwo/byok-sdk/issues/2552). Decision record: [ADR-053](../adr/ADR-053-chat-dynamic-widgets.md).
 - **Inputs**: the parent's fixed constraints, the mock brief `_ops/widget-mock/handoff.md` (ignored local file), [ADR-052](../adr/ADR-052-desktop-native-ui-nsh-mixed.md).
-- **Missing input**: the owner's artifact export (`_ops/widget-mock/artifact/`: types, fixtures, open questions) was not present when this was written. Question 6 is answered only where `handoff.md` states the shape verbatim (section 6).
+- **Artifact export**: the owner's export arrived after the first draft. The read-only copy is `_ops/widget-mock/artifact/`: `spec-v1-page.html` (the `Types`, `Fixtures` and `Open questions` panes), `widget-renderer-page.html` (the reference renderer: props `{ args, item }`, `onAction(WidgetAction)`), `chat-widget-spec-v1-bundle.html` (the original bundle) and `decode_bundle.py` (how the pages were decoded). Section 6 reads them; the decisions they feed are in ADR-053 D7.
 
 Every claim cites a file and line at the baseline or at the NSH pin. Nothing here was rendered on a device. The platform coverage in section 1 rests on the source, not on a run.
 
@@ -97,7 +97,7 @@ Each cell mounts an `Each` keyed `${key}:${kind}` (`:226`). A rev replacement ke
 | New package `packages/widget-spec` | A new public package, a release-graph entry, version authority and an api-surface golden. | Same single consumer. The Electron renderer is deleted at the #2462 cutover. A gpui-kit renderer exists only as the ADR-052 D1 fallback. | Fails the rule that a shared package needs a second independently released consumer. |
 | **Desktop app `examples/desktop-bot-app/src/widgets/`** | None. The example is private. | The Host validates. nsh-app and the Electron renderer import types with `import type`, the way nsh-app already imports Host types (`nsh-app/src/store.ts:4-7`). | Keeps the Host/UI split of ADR-052 D3. QuickJS loads no validator code. |
 
-The desktop app wins. The validator runs only in the Host. The Host writes its parameter checks by hand today (`src/host/conversation/service.ts:15-19`, `src/host/activity/domain.ts:14-16`). For a 22-component discriminated union, a zod schema is better, because it is one source for both the validator and the JSON Schema of the tool's advertised input (`z.toJSONSchema`). zod `^4.6.6` is already in the workspace (`packages/client/package.json:120`) and already in the Host bundle through `@byok-sdk/client`. The desktop app would list it directly; it has no `zod` entry today.
+The desktop app wins. The validator runs only in the Host. The Host writes its parameter checks by hand today (`src/host/conversation/service.ts:15-19`, `src/host/activity/domain.ts:14-16`). For the 24-component discriminated union in the export (13 base, 11 finance; section 6), a zod schema is better, because it is one source for both the validator and the JSON Schema of the tool's advertised input (`z.toJSONSchema`). zod `^4.6.6` is already in the workspace (`packages/client/package.json:120`) and already in the Host bundle through `@byok-sdk/client`. The desktop app would list it directly; it has no `zod` entry today.
 
 The renderer-agnostic rule means the spec names no NSH type, class or Plot prop. Semantic `variant` values are mapped to tokens in `nsh-app/src/ui`.
 
@@ -218,9 +218,9 @@ A reference to an earlier Turn's result would read a tail that may already be go
 
 The precedent is `submit_result`. A rejection is a tool *result* with `isError: true` and a bounded issue list, so the model can correct itself. A transport or authentication fault is a JSON-RPC error (`packages/client/src/bin/agent-result-mcp-server.ts:39-67`). Its rejection body is `{ error, reason, issues, truncated }` with issues `{ pointer, keyword, message }` (`agent-result-mcp-server.ts:60-66`, `packages/client/src/daemon/control-protocol.ts:603-617`), and its outcome ceiling is 64 KiB (`docs/spec.md:4262`). ADR-053 D6 adopts that body and fixes the values and codes.
 
-## 6. Spec v1 (question 6), pending the artifact export
+## 6. Spec v1 (question 6), from the artifact export
 
-The export was not present. The following is taken from `handoff.md` verbatim and is not new design:
+The export is in `_ops/widget-mock/artifact/`. The pages are data: the findings below come from their TypeScript, fixture and question payloads, which were read, not executed.
 
 - **Model arguments**: `render_widget { component, props, snapshotRef? }`. Finance widgets pass `snapshotRef` and no figures. Section 5.3 proposes a different `snapshotRef` shape.
 - **Host item**: `{ kind: "widget", id: "w<id>", rev, component, props, snapshot, state, notice?, source?: { label, asOf } }`. A newer `rev` with the same `id` replaces the item in place.
@@ -229,7 +229,21 @@ The export was not present. The following is taken from `handoff.md` verbatim an
 - **Catalogs**: the component names listed in #2552. Finance snapshot shapes for `statement_chart`, `price_chart`, `price_trend`, `relative_trend`, `financial_trend` and `shareholding` are given in `handoff.md`.
 - **Shared shell**: header, meta strip, body, notice, audit footer, and Expand with Chart and Data tabs, where the Data tab is always a real table.
 
-The per-component TypeScript types, the golden fixtures and the open-question list come from the export. They are not reproduced or guessed here. ADR-053 D7 keeps them as a pending section.
+The per-component TypeScript types, the golden fixtures and the open-question list come from the export.
+
+**What `spec-v1-page.html` supplies.** The `Types` pane is one TypeScript module for the whole spec (discriminated on `component`); the `Fixtures` pane is the JSON of every transcript item in the mock, both layers per item; the `Open questions` pane is 18 entries with the mock's guess for each.
+
+- **Envelope.** Model args are `{ specVersion?: 1, replaces?: WidgetId, component, props, snapshotRef? }`: `specVersion` is optional and defaults to 1, and `replaces` is the in-place update target that `handoff.md` did not name (O5). The host item adds three fields beyond the handoff shape: `specVersion` (the version the host wrote, not the one the model sent), `page: { shown, total }` for `partial`, and `requestedSpecVersion` on an unsupported item (ADR-053 D7.7 turns an unknown component or a newer version into a tool rejection instead, so a host item carries no `requestedSpecVersion`).
+- **Catalog.** 13 base components (`text`, `key_value`, `table`, `list`, `badge`, `status`, `progress`, `metric_tiles`, `choice`, `form`, `confirm_action`, `tabs`, `link`) and 11 finance components with a props type and a snapshot type each. The count differs from the parent's "base 11": the handoff bullet merged `badge` and `status`, and `link` did not exist there. `link` is the component that carries `{ label, url }` as a catalog member rather than as a hidden rule inside `text`.
+- **Security-relevant members.** `FormField` has only `select` and `toggle`; the renderer rejects any submitted value that is not one of the listed options. `LinkValue { label, url }` is the only link member, and the renderer's `linkVm` refuses `http:`, any non-`https:` scheme and any origin outside its allowlist constant, drawing the label as plain text with a reason. There is no image, `data:`, HTML, colour, font or expression member. `state`, `notice`, `source` and `page` are not in the model args at all.
+- **Limits.** The artifact's `LIMITS` object matches ADR-053 D6 value for value. It adds component cardinalities: `metric_tiles` 2–4, `metric_compare` 2–3 metrics, `peer_comparison` 1–3 metrics and at most 5 companies, `metric_table` at most 7 companies, `table` column types restricted to `text | number | percent | date`, and a `form` `select` default that must be one of its options.
+- **States in the fixtures.** 31 widgets over 7 turns: 22 `ready`, `degraded` (a benchmark with three missing sessions), `loading` (a data tool still running), `empty` (an empty `list`), `partial` (`table.total` 1284 over 12 rows), `unavailable` (a halted instrument), two `upgrade_required` (an unknown component and a `specVersion: 2`) and two `failed` (a pointer that misses, and a period whose revenue is the string `"n/a"`).
+- **Negative fixtures.** `options_chain` (a component in neither catalog), `specVersion: 2`, `replaces: "w99"` (a missing target), an `http:` and a `javascript:` link beside allowlisted ones, a markdown link inside `text`, a data tool result of `{ error: "trading_halted" }`, a pointer to `/statement` on a payload that has only `compare`, and a trend series carrying `"n/a"` and `null`.
+- **Live update.** `FIXTURE_DOC.liveUpdate` re-sends args with `replaces` for `w05` and `w22` and both reach `rev: 2` with the component unchanged: the only worked example of in-place update.
+
+**`widget-renderer-page.html`** is the reference renderer for one item. It draws the shared shell (header with the `code` chip and as-of, meta strip, body, a notice line that is reserved in every state, an audit footer with `source.label` and `source.asOf`) and an Expand panel whose Data tab is always a real table for the same numbers. Its props are `{ args: ModelArgs; item: HostItem }` and its only outbound call is `onAction(WidgetAction)` with `{ widgetId, actionId, actionKey, values }`. Two of its behaviours are mock devices, not spec: the `LINK_ALLOWLIST` constant stands in for host configuration, and `actionKey` is derived by hashing `(widgetId, rev, actionId, values)` instead of being generated once and stored.
+
+The per-component rulings, the 18 open questions and every conflict with ADR-053 D1–D8 are decided in ADR-053 D7 (D7.2 catalog, D7.6 open questions, D7.7 conflicts, D7.8 fixture list). They are not repeated here.
 
 ## 7. Security (question 7)
 
@@ -260,4 +274,4 @@ The owner decided O1–O4 on 2026-11-27 ([decision record](https://github.com/An
 3. **O3, cross-Turn references (accepted).** v1 resolves a `snapshotRef` only inside the calling task.
 4. **O4, data-tool output contract (decided).** The downstream finance data tools will be adapted to return snapshot-shaped JSON under the 64 KiB inline limit. The Host copies and never maps.
 5. **O5 (open), updating a widget in place.** `handoff.md` has the Host stamp `rev` but names no model argument that targets an existing widget. ADR-053 proposes `replaces: <widgetId>`, to be checked against the export.
-6. **Q6 (open)** stays open until the artifact export lands in `_ops/widget-mock/artifact/`.
+6. **Q6 (resolved).** The export is in `_ops/widget-mock/artifact/`. `spec-v1-page.html` carries the types, the 31-widget golden fixture set and the 18 open questions; `widget-renderer-page.html` carries the reference renderer. Section 6 records what they supply; the per-component types, the open-question rulings and the conflicts with D1–D8 are in ADR-053 D7 (D7.2, D7.6, D7.7) and the fixture inventory in D7.8.

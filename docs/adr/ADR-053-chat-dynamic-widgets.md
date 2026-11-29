@@ -11,12 +11,12 @@ appliesTo:
 
 > **来源与追踪**：总 issue [#2552](https://github.com/Ancienttwo/byok-sdk/issues/2552)，本 ADR 由调研子 issue [#2553](https://github.com/Ancienttwo/byok-sdk/issues/2553) 产出，约束后续子 issue [#2554](https://github.com/Ancienttwo/byok-sdk/issues/2554)（Host 工具、校验、解析、条目投影）、[#2555](https://github.com/Ancienttwo/byok-sdk/issues/2555)（base 目录渲染）、[#2556](https://github.com/Ancienttwo/byok-sdk/issues/2556)（finance 目录渲染）、[#2557](https://github.com/Ancienttwo/byok-sdk/issues/2557)（交互方法），以及 O1 裁定后拆出的 [#2559](https://github.com/Ancienttwo/byok-sdk/issues/2559)（`@byok-sdk/server` 的 task-context 声明与断言验证，阻塞 #2554）。承接 [ADR-052](./ADR-052-desktop-native-ui-nsh-mixed.md)（NSH Mixed、D2 能力集、D3 Host/UI 边界、D6 UI 层规范）。
 > **依据文档**：[NSH 对话 widget 调研](../researches/2026-11-27-nsh-chat-widgets.md)（下称「调研」），基线 `main@18b963e8a`，NSH pin `2964346`。
-> **状态说明**：`proposed`。Owner 已于 2026-11-27 裁定 §5 的 O1–O4（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2553#issuecomment-7219557886)）。晋升 `accepted` 的前提：owner 的 artifact 导出落盘后，补齐 D7 的 spec v1 组件类型与开放问题裁定，并裁定 O5。
+> **状态说明**：`proposed`。Owner 已于 2026-11-27 裁定 §5 的 O1–O4（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2553#issuecomment-7219557886)）。晋升 `accepted` 的前提：裁定 O5（§5）。D7 已按 Owner 的 artifact 导出补齐。
 > **#2552 已定、本 ADR 不再讨论的事项**：widget 是纯数据，由 `nsh-app/src/ui` 的固定目录渲染，不新增 D2 能力；只有一个保留工具 `render_widget`；finance 数值走 snapshotRef，不由模型传数；Host 在所属边界校验一次，非法规格 fail closed；未知组件或版本渲染显式的不支持卡片；条目 kind 为 `widget`，key `w<id>`，带 `rev`；草稿按 widgetId 存在 store；一个交互方法推广 `k8.answer`，带幂等 actionKey；不允许掩码或秘密输入；链接只经 `links.ts`；规格与渲染器无关。
 
 ## 1. 背景
 
-#2552 要在 NSH 桌面对话里渲染两套目录（base 11 个组件、finance 11 个组件）的动态 widget。约束已定，未定的是七件事：NSH 用什么原语画图、widget 怎样进入 `k8.view` 的 List、规格与校验器归哪个包、bridge 契约怎么改、Host 怎样给每个引擎声明工具并解析 snapshotRef、spec v1 的具体类型、规格的安全边界。另有一件排序问题：#2462 的 cutover 会删除 Electron 应用，widget 子 issue 与它的先后关系需要写定。
+#2552 要在 NSH 桌面对话里渲染两套目录（base 13 个、finance 11 个组件，见 D7.2）的动态 widget。约束已定，未定的是七件事：NSH 用什么原语画图、widget 怎样进入 `k8.view` 的 List、规格与校验器归哪个包、bridge 契约怎么改、Host 怎样给每个引擎声明工具并解析 snapshotRef、spec v1 的具体类型、规格的安全边界。另有一件排序问题：#2462 的 cutover 会删除 Electron 应用，widget 子 issue 与它的先后关系需要写定。
 
 ## 2. 决定
 
@@ -137,11 +137,207 @@ appliesTo:
 
 模型传入的未知组件由 Host 拒绝并返回错误，模型可以改正。UI 侧的 `upgrade_required` 卡片处理另一种情况：Host 目录认识、当前渲染器还没实现的组件。按合并顺序，#2554 先让 Host 接受两套目录，#2555/#2556 之前 finance 组件就会以这张卡片显示。
 
-### D7. Spec v1（待 artifact 导出）
+### D7. Spec v1：信封、组件目录、开放问题裁定
 
-- 已确定且只取 `handoff.md` 原文的部分：模型参数 `{ component, props, snapshotRef? }`（snapshotRef 形状按 D5 修改）；Host 条目 `{ kind: "widget", id: "w<id>", rev, component, props, snapshot, state, notice?, source?: { label, asOf } }`；状态 `loading | ready | partial | empty | unavailable | degraded | failed | upgrade_required`；规格带 `specVersion: 1`；两套目录的组件名见 #2552；共享卡片外壳（header、meta、body、notice、audit footer，以及 Chart/Data 标签页的 Expand 面板）。
-- **待定（建议）**：原位更新的模型参数。`handoff.md` 只说 Host 盖章 `rev`，没有给出指向已有 widget 的参数。建议增加 `replaces: <widgetId>`：Host 校验该 widget 属于同一 Bot、未被 clear 折叠，然后写入新 rev（§5 O5）。
-- **待定**：逐组件的 props/snapshot 类型、golden fixtures、mock 开放问题的逐条裁定（接受、修改或否决，各附理由）。三者以 `_ops/widget-mock/artifact/` 的导出为准，本 ADR 不猜测。导出落盘后在本节补齐，补齐前本 ADR 不晋升。
+> **依据**：Owner 导出的 artifact，只读副本在 `_ops/widget-mock/artifact/`（git-ignored 本地操作状态）。
+> - `spec-v1-page.html`：`Types`、`Fixtures`、`Open questions` 三个页签的原文，即模型参数与 Host 条目类型、31 个 widget 的 golden fixture、18 条开放问题及其猜测答案。
+> - `widget-renderer-page.html`：参考渲染器。入口 props 为 `{ args: ModelArgs; item: HostItem }`，交互为 `onAction(WidgetAction)`，外壳为 header、meta、body、notice、audit footer，加 Expand 的 Chart、Data 页签。
+> - `chat-widget-spec-v1-bundle.html` 是原始导出，`decode_bundle.py` 是解码方式（`python3 -I decode_bundle.py <bundle.html> <outdir>`）。
+>
+> 两个页面只当数据读：本节重建自页面里的 JS 数据与模板，不执行页面。
+> **裁定原则**：D1–D8 已定的字段与不变量优先；artifact 补上 D1–D8 未覆盖的内容（每个组件的 props 与 snapshot、状态来源、fixture）。两者冲突时逐条写明谁赢、为什么（D7.7）。
+
+#### D7.1 两层信封
+
+**模型参数**（`render_widget` 的 arguments，Host 只接受这一形状）：
+
+| 字段 | 类型 | 约束 |
+|---|---|---|
+| `specVersion` | `1` | 可省略，缺省 1；只接受 1（更高版本按 D7.7 第 2 条拒绝） |
+| `replaces` | `WidgetId` | 可省略；原位更新的目标（O5，立场与建议见 §5） |
+| `component` | 目录名 | base 13 或 finance 11 之一，否则 `widget_unknown_component`（D6） |
+| `props` | 该组件的 props | 见 D7.2；finance 的 props 深层不含任何数值 |
+| `snapshotRef` | `{ server, tool, input, pointer? }` | finance 必填、base 禁止（D6 `widget_invalid`）；按 D5 在发起调用的 task 内解析 |
+
+**Host 条目**（`ConversationItem` 的 `widget` 成员，UI 只读）：
+
+| 字段 | 类型 | 写入方 | 说明 |
+|---|---|---|---|
+| `kind` | `"widget"` | Host | 联合成员的判别键 |
+| `specVersion` | `1` | Host | Host 写出这一条目用的规格版本，不是模型传入的值 |
+| `id` | `WidgetId` | Host | 条目键本身，形如 `w05`（`w` 加十进制计数）。`k8.act.itemKey` 与 `replaces` 直接用它，不再二次加前缀（D7.7 第 8 条） |
+| `rev` | `number` | Host | 1..100，同一 `id` 单调递增；新 rev 以新对象、同一 key 下发，List 原位替换（D2） |
+| `component` | 目录名 | Host | 已校验 |
+| `props` | 该组件的 props | Host | 已校验，原样取自模型参数 |
+| `snapshot` | 该组件的 snapshot 或 `null` | Host | base 恒 `null`；finance 为 D5 从工具结果复制的那一段，不做映射 |
+| `state` | 六种 Host 状态 | Host | `loading`、`ready`、`partial`、`empty`、`unavailable`、`degraded`；来源见 D7.5 |
+| `notice` | `string?` | Host | muted 提示行，永不用错误色；文案由 Host 写，模型没有这个成员 |
+| `source` | `{ label, asOf }?` | Host | 审计页脚，解析 snapshotRef 时由工具身份与数据 as-of 得到 |
+| `page` | `{ shown, total }?` | Host | 仅 `state: "partial"` 时出现 |
+
+`failed` 与 `upgrade_required` 都不在上表：它们是渲染器绘制时的投影（画不出来、或版本与组件超出自己的实现集），不写回条目（D7.5、D7.7 第 2 条）。
+
+**工具回答**：成功为 `{ id, rev }`，拒绝为 `isError: true` 与 D6 的 `{ error, reason, issues, truncated }`，两侧都不带 `ok`，与 `submit_result` 一致（D7.7 第 4 条）。最终状态写在条目里，工具回答不带 `state`：渲染结果不是模型能改正的输入。
+
+#### D7.2 组件目录：base 13 个、finance 11 个
+
+每个组件都可带 `CommonProps`：`title?`（≤ 120）、`code?`（header 芯片，例如 ticker，≤ 120）、`asOf?`、`variant?`（`default | muted | positive | negative | warning`）、`size?`（`sm | md | lg`）、`layout?`（`compact | full`）。除这些之外没有样式成员（D8）。
+
+**base（不携带 `snapshotRef`，`snapshot` 恒 `null`）**
+
+| `component` | props（`CommonProps` 之外） | 约束 |
+|---|---|---|
+| `text` | `markdown` | ≤ 4000 字符；只画段落、列表、粗体、行内代码；链接语法保持纯文本 |
+| `key_value` | `rows[]{ label, value: string \| number, variant? }` | ≤ 30 行 |
+| `table` | `columns[]{ key, label, type }`、`rows[]`、`total?` | 列 ≤ 8、行 ≤ 50、单元格 ≤ 200 字符；`type` ∈ `text \| number \| percent \| date`；`total > rows.length` 时 Host 置 `partial` |
+| `list` | `items[]{ title, detail?, status?{ label, variant } }` | ≤ 50 项；空数组时 Host 置 `empty` |
+| `badge` | `items[]{ label, variant }` | 符号 + 文本 + variant，不只靠颜色 |
+| `status` | `label`、`detail?`、`variant` | 同上 |
+| `progress` | `label`、`value?`（0..100）、`detail?` | 无 `value` 为不确定态 |
+| `metric_tiles` | `tiles[]{ label, value: string, delta?, vs? }` | 2..4 块；`Delta{ value, unit: percent \| abs \| pp, direction: up \| down \| flat, sentiment?: positive \| negative \| neutral }`；base 从不使用涨跌色（D1） |
+| `choice` | `prompt`、`mode: single \| multi`、`options[]{ id, label }`、`min?`、`max?`、`submit: ActionSpec` | 选项 ≤ 12；`min`/`max` 只用于 `multi`；提交值是所列选项 |
+| `form` | `fields[]`、`submit: ActionSpec` | ≤ 12 个字段；字段只有 `{ type: "select", options[], required?, default? }` 与 `{ type: "toggle", default? }`；`select` 的 `default` 必须是某个选项（D8） |
+| `confirm_action` | `description`、`action: ActionSpec` | 总是先经 `role=alertdialog` 确认（D4、D8） |
+| `tabs` | `tabs[]{ label, blocks[] }` | ≤ 6 个页签、合计 ≤ 16 块；块只能是 `tabs` 以外的 base 组件，禁止嵌套 |
+| `link` | `links[]{ label, url }` | 渲染前过 D8 的 URL 判定，被拒的显示为纯文本 |
+
+`ActionSpec` 为 `{ actionId, label（≤ 40）, destructive?, confirm?{ title, body, confirmLabel, cancelLabel? } }`。
+
+**finance（`snapshotRef` 必填；props 深层不含数值）**
+
+| `component` | props（`CommonProps` 之外） | snapshot | 约束 |
+|---|---|---|---|
+| `metric_compare` | `period`、`against?`、`metrics[2..3]` | `{ currency, unit, values: Record<MetricId, { current, previous }> }` | 2..3 个指标 |
+| `statement_chart` | — | `{ currency, unit, metricIds[], periods[1..2]{ periodEnd, metrics } }` | 1..2 期 |
+| `price_chart` | — | `{ currency, points[2..250] }`，点为 `[date, close]` | 点 ≤ 250 |
+| `price_trend` | — | `{ currency, bars[≤250]{ date, open, high, low, close, volume }, movingAverages[]{ window, values } }` | 收盘加均线 ≤ 5 条序列 |
+| `relative_trend` | — | `{ dates[], series[≤5]{ name, role: subject \| benchmark, values } }` | 传入等级值，百分比由渲染器从首日算；基准虚线、可含 `null` 洞 |
+| `financial_trend` | — | `{ currency, periods[]{ periodEnd, revenue, parentNetIncome } }` | 原始货币单位（D7.6 第 10 条） |
+| `shareholding` | — | `{ holders[]{ name, heldPercent, heldShares }, totalHolders, freeFloatPercent? }` | 原始股数 |
+| `peer_comparison` | — | `{ currency, unit, subject, metrics[1..3], companies[≤5], values }` | 1..3 个指标、≤ 5 家公司 |
+| `metric_table` | — | `{ currency, unit, metrics[], companies[], cells: Record<MetricId, Record<code, { value, asOf } \| null>> }` | 公司 ≤ 7（列 ≤ 8）、指标 ≤ 50（行） |
+| `event_timeline` | — | `{ events[]{ date, type: dividend \| buyback \| split \| bonus \| rights \| placing, title, terms, link? } }` | 卡内显示 3 条，其余是「+N more」，在 Expand 的 Data 页签给全 |
+| `change_list` | — | `{ items[]{ code, name, changePercent, series: number[], note } }` | sparkline 定尺寸（D1 的 `Canvas`）；`changePercent: null` 显示 `—` |
+
+两套目录的组件名与 props 由此固定。#2555 的范围因此是 13 个 base 组件、#2556 是 11 个 finance 组件（计数订正见 D7.7 第 1 条）。
+
+#### D7.3 与 D6 上限逐项对照
+
+D6 的数值是权威，集中定义在 `src/widgets/` 的一个模块里；artifact 的 `LIMITS` 与之一致，另有若干组件级基数由本节补入。
+
+| D6 项 | D6 值 | artifact 常量 | 结论 |
+|---|---|---|---|
+| 模型参数 | 32 KiB | `argsBytes: 32768` | 一致 |
+| 解析后的条目 | 64 KiB | `itemBytes: 65536` | 一致 |
+| 每个 Turn 的 widget 数 | 8 | `widgetsPerTurn: 8` | 一致 |
+| 每个 widget 的 rev | 100 | `revsPerWidget: 100` | 一致 |
+| 块 / 页签 / JSON 深度 | 16 / 6 / 8 | `blocksPerWidget`、`tabs`、`jsonDepth` | 一致 |
+| 表格 | 50 行、8 列 | `tableRows`、`tableColumns` | 一致 |
+| list / key_value / 选项 / 表单字段 | 50 / 30 / 12 / 12 | `listItems`、`keyValueRows`、`choiceOptions`、`formFields` | 一致 |
+| 序列 | 250 点、5 条 | `seriesPoints`、`seriesCount` | 一致（`price_trend` 收盘加均线、`relative_trend` 序列、`peer_comparison` 公司） |
+| 字符串 | 120 / 200 / 4000 / 40 | `titleChars`、`cellChars`、`markdownChars`、`actionLabelChars` | 一致 |
+| — | — | `metric_tiles` 2..4 块 | 补入 |
+| — | — | `metric_compare` 2..3 指标、`peer_comparison` 1..3 指标与 ≤ 5 家公司、`metric_table` 公司 ≤ 7 | 补入 |
+| — | — | `table` 列类型四选一、`form` select 的 `default` 必须是选项 | 补入 |
+| — | — | `event_timeline` 卡内 3 条 | 补入（配合 D2 的固定高度） |
+
+artifact 的运行时校验是 zod schema 的子集：它不校验 `metric_compare.metrics` 的 2..3 与 `event_timeline` 的 3 条，这些基数由 #2554 的 schema 承担。超过上限的组件不得靠「渲染时截断」兜底。
+
+#### D7.4 与 D8 安全边界对照
+
+| D8 条目 | artifact 的成员与行为 | 结论 |
+|---|---|---|
+| 秘密输入（I1） | `FormField` 联合只有 `select` 与 `toggle`，没有 `text`、`number`、`date`、`masked`、`password`；渲染器提交前要求每个值都在 `options` 内（「That value isn't one of the options.」） | 一致，比 `handoff.md` 的字段表更严 |
+| 自由输入 | 自由文本只有 `text.markdown` 与各 `label`/`detail`/`notice` 字符串，都按文本绘制 | 一致 |
+| 链接 | `LinkValue { label, url }` 是唯一的链接成员；参考渲染器先判协议（`http:` 与其它非 `https:` 一律拒）再判 origin 白名单，被拒的渲染为纯文本加原因，不产生可聚焦控件 | 一致；白名单归属按 D8（`brand.externalOrigins` 与 `parseAllowedExternalUrl`），artifact 里的 `LINK_ALLOWLIST` 常量只是替身（D7.7 第 6 条） |
+| 标记与图片 | 没有图片、`data:`、HTML 成员；`text` 的链接语法保持纯文本 | 一致 |
+| 脚本 | 没有表达式、模板或代码成员；渲染器按 `component` 分派，未知名字不猜测 | 一致 |
+| 样式 | `CommonProps` 只有 `title`、`code`、`asOf`、`variant`、`size`、`layout`，没有颜色、字体、尺寸字面值 | 一致 |
+| 数值来源 | finance props 做深层数字检查（`hasNumber`）；base 的数字是模型自填的展示值（例如 tool-call 计数），不来自 finance 数据 | 一致，与 D1 的「finance 数值走 snapshotRef」相当 |
+| 状态与文案 | `state`、`notice`、`source`、`page` 都不在模型参数里 | 一致 |
+
+#### D7.5 状态的来源
+
+`state` 的八个值全部保留（`handoff.md` 要求每个组件都支持），但只有六种由 Host 判定，另外两种是渲染器投影，不写回条目。
+
+| `state` | 产生者 | 条件 |
+|---|---|---|
+| `loading` | Host | 同一 task 的规范观测中已有唯一匹配的 `tool_use`，但它的 `tool_result` 还没到：Host 先写入 `loading` 条目并回答 `{ id, rev }`，结果到达后写新 rev。D5 的 5 s 等待针对的是「这一对还没出现」，不是「结果还在算」（D7.7 第 9 条） |
+| `ready` | Host | base 组件，或 snapshot 通过形状与 `pointer` 校验 |
+| `partial` | Host | `table.total > rows.length`，同时写入 `page { shown, total }`；v1 只有 `table` 有这一条（D7.6 第 5 条） |
+| `empty` | Host | 通过校验的 `list.items`、`table.rows`、`change_list.items`、`shareholding.holders` 为空 |
+| `unavailable` | Host | 一个已写入的 `loading` 条目最终没有可用快照：`tool_result` 为 `isError: true`、被 spill 成预览、task 尾部发生过清除，或 task 在结果到达前结束（D5）。`notice` 用 Host 的固定文案，不解析数据工具的错误正文（D7.7 第 10 条）。写条目时就解不出的引用不进这个状态，它是一次工具错误 |
+| `degraded` | Host | snapshot 通过校验，但序列内部有 `null` 洞（例如基准缺 3 个交易日）：`null` 保持空白，不插值、不当 0，`notice` 写明缺口数量 |
+| `failed` | 渲染器 | 数据可用但这一份画不出来：退回 Data 表（D1），没有表可退时给固定文案 |
+| `upgrade_required` | 渲染器 | 条目的 `specVersion` 高于渲染器，或 `component` 不在渲染器的实现集（合并顺序造成的 Host/渲染器版本差，D6 末段） |
+
+`loading` 与 `ready` 的主体等高、提示行在每种状态都占位，是 D2 的固定高度要求；上表的六种 Host 状态因此不改变卡片总高度。
+
+#### D7.6 artifact 开放问题逐条裁定
+
+| # | 开放问题 | 裁定 | 理由 |
+|---|---|---|---|
+| 1 | `replaces` 是不是原位更新的正确机制 | 接受机制本身，Host 侧自动刷新在 v1 否决（`replaces` 最终以 O5 为准） | 与 D2 的「Host 盖章 rev、同 key 原位替换」和 D4 的 actionKey 去重相容。自动刷新会造出第二个 rev 写入者（Host 定时器），且 D5 的解析是 task 作用域，task 结束后活动尾部会过期（D7.7 第 11 条） |
+| 2 | `replaces` 指向已不存在的 widget | 接受拒绝：映射为 D6 的 `widget_not_found`；可跨 Turn，但必须是同一 Bot、未被折叠 | 追加为新条目会产生重复，tombstone 会成为第二份权威。不新增条目，因此不计入「每个 Turn 8 个」，rev 上限 100 已是界 |
+| 3 | `replaces` 能否改 `component` | 接受「不能」，返回 `widget_invalid` | 组件变了就是新 widget；D2 的固定高度与按 `component` 分派都依赖行实例不变 |
+| 4 | `specVersion` 放在哪 | 修改：接受「参数可选、条目必填」；否决「更高版本写成 `upgrade_required` 条目」，按 D6 返回 `widget_invalid` | 状态是渲染器对自己实现集的判断，Host 用模型传来的版本号无法判定（D7.7 第 2 条） |
+| 5 | `partial` 怎么表示 | 接受 `table.total` → `page { shown, total }`；否决给 `list` 与 `change_list` 加 `total` | finance 的数值不能由模型提供（D1），`change_list` 的总数只能来自 snapshot；`list` 的 50 项已是硬上限 |
+| 6 | 动作要不要带 `rev` | 修改：否决把 `rev` 算进 `actionKey` | 键由 UI 生成一次（`crypto.randomUUID`，与现有 `k8.send` 的 `actionId` 同源）并按 widgetId 存 store 复用；Host 的绑定键是 `(widgetId, actionId)`，与 rev 无关，所以 rev 进键会让同一意图在 rev 变化后绕过 D4 的「只接受一次」。哈希派生的键还能被任何人重算 |
+| 7 | 提交如何确认，表单是否锁定 | 接受「Host 写的新 rev 就是确认」；补充：提交后控件进入 pending 并保持同一个 `actionKey`，桥接失败就解锁用同一键重试，成功后保持到新 rev 到达 | D4 对已绑定的 `(widgetId, action)` 拒绝不同 key，用户重试若换键会得到 `method_failed` |
+| 8 | `select` 怎么画 | 接受「规格定值、不定控件」 | 控件由 nsh-app 选；高度只依赖本 rev 的选项数，不依赖状态（D2） |
+| 9 | `metric` 标签归谁 | 接受渲染器拥有的本地化字典 | artifact 的 `METRICS` 是种子，落在 `nsh-app/src/ui`，en / zh-CN / zh-HK 三份；未知 id 显示原样 id，只影响标签，不影响数值 |
+| 10 | 金额单位 | 接受 `financial_trend` 用原始货币单位、`shareholding` 用原始股数 | `currency` 与 `unit` 只出现在四个金额快照上；这条钉进 O4 的数据工具契约，工具返回快照形状时按该单位给数 |
+| 11 | 百分比是百分数还是分数 | 接受百分数（`1.23` 表示 1.23 %） | 与现有 web 实现的 `heldPercent`、`freeFloatPercent` 同名同义；#2556 以那份实现核对 |
+| 12 | base 的 delta 用 direction 还是 sentiment | 接受两者分离 | `direction` 决定箭头，`sentiment` 决定颜色；base 组件从不使用 `price-up` / `price-down`（D1 只把这两个 token 给价格涨跌） |
+| 13 | `tabs` 能否放 finance 组件 | 接受不能 | 每块都要自己的 `snapshotRef` 与 `snapshot`，D6 的块上限与 D2 的高度也会失效 |
+| 14 | 哪个 as-of 赢 | 接受 `source.asOf` 赢 | `props.asOf` 只作 base 组件的展示兜底，不是权威；`metric_table` 的单元格只在 as-of 与同列最新不同时显示 |
+| 15 | 链接白名单在哪、模型是否被告知 | 部分接受：白名单是 Host 配置；否决「告知模型」 | 白名单归 D8 的 `brand.externalOrigins` 与 `parseAllowedExternalUrl`。被拒的 URL 是 Host 配置问题，条目其余内容仍然有效，整条拒绝会丢掉有效数据；用户在卡片上看到「非链接」与原因 |
+| 16 | 渲染器本地化哪些字符串 | 接受 | 只本地化 chrome、metric 标签、单位与数字格式；标题与标签由模型用用户语言写 |
+| 17 | 序列空洞是 `degraded` 还是 `partial` | 接受 `degraded` 加 `notice` | 空白保持空白，不插值、不当 0；判定由 Host 从 snapshot 的 `null` 洞计算，确定性，不新增契约 |
+| 18 | 「+N more」放哪 | 接受放 Expand 的 Data 页签；否决卡内展开 | 卡内切换会改变行高，违反 D2 的固定高度不变量 |
+
+#### D7.7 与 D1–D8 的冲突及裁定
+
+| # | 冲突 | 裁定 | 理由 |
+|---|---|---|---|
+| 1 | base 组件计数：§1 与 #2552 写 11，artifact 列 13 | artifact 赢，订正为 13 | 11 来自 `handoff.md` 的条目（`badge`/`status` 合写一条）且当时没有 `link`；`link` 是 D8 的 `{label, url}` 规则在目录里的载体，没有它链接规则只能藏在 `text` 与 `event_timeline` 内部，无法作为一个组件验收 |
+| 2 | 未知组件与更高 `specVersion`：D6 由 Host 拒绝，artifact 写 `upgrade_required` 条目 | D6 赢 | 未知组件的 props 无法校验，条目会带未经校验的模型数据（D1、D8 的 fail closed）；`upgrade_required` 描述的是渲染器的实现集与版本，Host 拿自己的目录判定永远为假；模型收到 `issues` 指针才能改正。因此条目 `state` 只承载 D7.5 的六种，`UnsupportedItem` 只作为渲染器投影的形状，`requestedSpecVersion` 由条目自己的 `specVersion` 取代。这不动摇 #2552 的「不得静默丢弃」：模型收到带 `issues` 的结构化错误，可以在回复里说明或改正；不支持卡片仍在版本差与已实现集差时出现 |
+| 3 | 错误码命名：D6 的 `widget_*` 与 `snapshot_ref_*`，artifact 的 `invalid_args`、`item_too_large`、`unknown_snapshot_ref`、`replaces_target_missing`、`rev_limit`、`turn_widget_limit` | D6 赢，附映射 | 映射：`invalid_args` → `widget_invalid`；`item_too_large` → `widget_too_large`；`unknown_snapshot_ref` → `snapshot_ref_unresolved`（歧义另报 `snapshot_ref_ambiguous`）；`replaces_target_missing` → `widget_not_found`；`rev_limit` 与 `turn_widget_limit` → `widget_turn_limit`。错误码越少，模型能做的补救越明确 |
+| 4 | 拒绝正文：D6 的 `{ error, reason, issues, truncated }`，artifact 的 `{ ok: false, error, detail }`；成功 `{ ok: true, id, rev }` | D6 赢，成功体去掉 `ok` 取 `{ id, rev }` | `submit_result` 的拒绝体就是这个形状，且带 JSON Pointer 的 `issues` 才能让模型定位到 `props` 里的具体字段；`detail` 只有一个字符串，无法结构化。`ok` 是 artifact 自己的信封，两侧都去掉以免出现两种成功/失败判别 |
+| 5 | `actionKey` 派生（`ak_` 加对 widgetId、rev、actionId 与规范化 values 的哈希）与 D4 的「UI 生成、按 widgetId 存、重试复用」 | D4 赢 | 见 D7.6 第 6 条 |
+| 6 | 链接白名单：artifact 的 `LINK_ALLOWLIST` 常量，D8 的 `brand.externalOrigins` 与 `parseAllowedExternalUrl` | D8 赢 | 白名单是 Host 配置，不是规格数据；判定必须在构造链接控件之前跑，mock 的常量只是替身 |
+| 7 | 颜色 token：artifact 的 `ColorToken` 用 CSS 变量（`--price-up`、`--price-down`），D1 把两个涨跌 token 放进 `nsh.json` 的 `theme` | D1 赢 | `ColorToken` 是 mock 的样式面，规格只携带 `variant`、`size`、布局提示；nsh-app 做 token 映射 |
+| 8 | 条目 id 与前缀：D2 的 `w<widgetId>` 与 artifact 的 `id` 已经是 `w05` | 澄清 | `widgetId` 就是带 `w` 前缀的条目键本身；`k8.act.itemKey` 与 `replaces` 直接用 `item.id`，再加一次前缀会得到 `ww05` |
+| 9 | `loading` 与 D5 的 5 s 等待 | 澄清，两者不重叠 | D5 的等待覆盖「这一对规范观测还没出现」（进度每 250 ms 批量上送）；唯一匹配的 `tool_use` 已存在、只是 `tool_result` 还在算时，按 `loading` 记录，不把慢数据当成错误 |
+| 10 | `unavailable`：artifact 从数据工具的 `{ error: 'trading_halted' }` 正文推出状态与文案 | D5、D6 赢 | 成功载荷里缺 `pointer` 是 `snapshot_invalid`，`isError: true` 是 `snapshot_ref_unavailable`；O4 没有定义数据工具的错误正文，Host 解析它就是第二个契约权威。`unavailable` 的文案用 Host 的固定文案，原因由模型写进回复正文或一个 base `status` 组件 |
+| 11 | Host 侧自动刷新（开放问题 1 的后半：Host 重跑同一数据工具并写新 rev） | v1 否决 | 第二个 rev 写入者需要自己的节奏、生命周期与成本模型；D5 的解析以 task 为界，task 结束后活动尾部过期，Host 手里没有可重跑的依据（不新建工具结果表）。留给后续 spec 版本 |
+| 12 | `snapshot_invalid` 的落地：artifact 的注释是「指针落空或形状不符写 `failed` 条目加 notice」 | D6 赢 | 模型收到 `snapshot_invalid` 才能改正 pointer；条目 `failed` 留给渲染器画不出来时退 Data 表 |
+
+#### D7.8 golden fixture 清单
+
+fixture 的权威是 artifact 的 `Fixtures` 页签（`FIXTURE_DOC`）：7 个 Turn、31 个 widget、`w01`–`w31`，每个都有 args 与 item 两层。#2554、#2555、#2556 从 `_ops/widget-mock/artifact/spec-v1-page.html` 复制，不另造。
+
+**正向 fixture**：`ready` 22 个；`degraded` `w06`（基准缺 3 个交易日）；`loading` `w10`（`get_ttm_metrics` 无结果）；`empty` `w15`（`list` 空数组）；`partial` `w26`（`table.total` 1284、12 行）；`unavailable` `w29`（停牌）；`upgrade_required` `w27`、`w28`；`failed` `w30`、`w31`（见负例）。`w19`–`w23` 覆盖 `form`、`choice` 单选与多选、`progress`、`tabs`、`metric_tiles`。`w07`–`w09`、`w11`、`w14` 覆盖其余 finance 组件。
+
+**`replaces` fixture**：`FIXTURE_DOC.liveUpdate` 两条，`w05`（`price_chart`）与 `w22`（`progress`）各带 `replaces`，各得 `rev: 2`，组件不变、snapshot 与 props 更新。
+
+**负例**（每一个都必须在 v1 得到显式结果，不得静默丢弃）：
+
+| fixture | 负例种类 | v1 的期望结果 | 依据 |
+|---|---|---|---|
+| `w27` `options_chain` | 组件不在任何目录 | Host 拒绝 `widget_unknown_component`，不写条目 | D7.7 第 2 条 |
+| `w28` `specVersion: 2` | 高于 Host 的规格版本 | Host 拒绝 `widget_invalid`；`upgrade_required` 只由渲染器投影 | D7.6 第 4 条 |
+| `FIXTURE_DOC.rejected[0]` `replaces: "w99"` | 目标不存在 | `widget_not_found`，不渲染，模型可去掉 `replaces` 重发 | D7.6 第 2 条 |
+| `w12` 的 `http://` 与 `javascript:` 链接 | 非 https、非白名单 origin | 条目正常写入，这两个链接显示为纯文本加原因，不产生可聚焦控件 | D8、D7.6 第 15 条 |
+| `w13` 的 markdown 链接 | `text` 里的链接语法 | 显示为文本，不构造链接控件 | D8 |
+| `w29` 与 `C_TMSQ` 的 `{ error: "trading_halted" }` | 数据工具的错误正文 | 写条目时就已经解不出来，所以是工具错误（`snapshot_invalid`）；数据工具应改用 `isError: true`，则报 `snapshot_ref_unavailable`。同一个失败若发生在条目已经以 `loading` 写入之后，条目就落到 `unavailable`。不解析错误正文（D7.5、D7.7 第 10 条） | D5、O4 |
+| `C_TTM` 无结果 + `w10` | 结果仍在计算 | 条目 `loading`，结果到达后写新 rev；task 结束仍无结果则为 Host 的 `unavailable` | D7.5、D7.7 第 9 条 |
+| `C_PRLR` 的空 `compare.values` | 空 snapshot（artifact 里 `w31` 取的是 `/statement`，所以这份空 `values` 没有被渲染） | `metric_compare` 的 `values` 为空对象仍通过形状校验，渲染出 `—`；它不是 `empty`。`empty` 只在 D7.5 列的四类行列表上出现，#2556 如果要这个用例，须自己加 fixture | D7.5 |
+| `C_KWNE` 的 `"n/a"` 与 `null`（`w30`） | 非数字与 `null` | `"n/a"` 使该条 snapshot 校验失败，v1 报 `snapshot_invalid`（artifact 写 `failed` 条目）；`null` 允许，显示 `—` | D7.4、D7.5、D7.7 第 12 条 |
+| `w31` `snapshotRef.pointer` 为 `/statement` 而结果里只有 `compare` | 指针落空 | v1 报 `snapshot_invalid`（artifact 写 `failed` 条目）；模型改 pointer 后重发 | D7.7 第 12 条 |
+
+`failed` 作为**条目状态**在 artifact 里没有 fixture：`w30`、`w31` 是 Host 校验失败的例子，而 v1 把这两类失败放在工具错误上，`failed` 只留给渲染器画不出来。参考渲染器的绘制异常分支在 mock 里也没有被触发，#2555 补一个「数据可用但画不出来」的平铺表回退用例。
+
 
 ### D8. 安全边界
 
@@ -186,5 +382,5 @@ O1–O4 已由 Owner 于 2026-11-27 裁定（[决议记录](https://github.com/A
 - **O2（已裁定：接受）**：snapshotRef 为 `{ server, tool, input, pointer? }`，取代 mock 的 `{ turnId, toolCallId }`。
 - **O3（已裁定：接受）**：v1 只在发起调用的 task 内解析 snapshotRef。
 - **O4（已裁定）**：下游 finance 数据工具将改为返回 snapshot 形状的 JSON，单个结果小于 64 KiB inline 上限；Host 只复制、不映射字段。
-- **O5（待定）**：原位更新是否采用 `replaces: <widgetId>`（D7），需与 artifact 导出核对。
-- **D7（待定）**：spec v1 的组件类型与开放问题，等 artifact 导出。
+- **O5（待定）**：原位更新是否采用 `replaces: <widgetId>`。artifact 的立场已核（D7.6 第 1–3、6–7 条，D7.7 第 11 条）：`replaces` 是模型发起的 rev 递增，目标必须存在、同 Bot、未折叠、组件不变、rev < 100；替换不新增条目，因此不计入「每个 Turn 8 个」，也不改变锚点基数（D2）。推荐采纳，并把 Host 侧自动刷新排除在 v1 之外。O5 仍需 Owner 裁定，本 ADR 不据此改状态。
+- **D7（已补齐）**：spec v1 的信封、组件目录、状态来源、18 条开放问题裁定、与 D1–D8 的冲突裁定和 fixture 清单，见 D7。
