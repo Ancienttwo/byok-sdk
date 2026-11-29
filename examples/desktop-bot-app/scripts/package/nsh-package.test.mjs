@@ -86,11 +86,25 @@ it('rejects a changed Koffi before injection and before compiling the signed ins
     ['signtool.exe', 'sign'], ['signtool.exe', 'verify'], ['ISCC.exe', '/Q'], ['signtool.exe', 'sign'], ['signtool.exe', 'verify'],
   ]);
   assert.ok(calls.filter(call => call[1] === 'verify').every(call => call[2] === '/pa'));
+  assert.ok(calls.filter(call => call[1] === 'sign').every(call => call.includes(signing.timestamp)));
   assert.ok(calls.every(call => !call.some(arg => arg.endsWith('.node'))));
   assert.throws(() => finishWindows({ runner, host, installer, recipe, signing, verify, run(tool, args) {
     assert.equal(tool, 'signtool.exe', 'Koffi drift should stop before invoking ISCC');
     if (args[0] === 'sign') writeFileSync(path.join(host, file), 'mutated while signing');
   } }), /koffi\.node SHA-256 mismatch/);
+});
+
+it('verifies Windows smoke signatures and preserves the SDK pin without a timestamp service', () => {
+  const root = scratch();
+  const { stage, verify } = koffiFixture(root);
+  const { resources, runner } = packageLayout('win32', appConfig, root);
+  const host = injectHost({ stage, resources, notices: '', verify });
+  const installer = path.join(root, 'BYOK Bots-setup.exe');
+  const calls = [];
+  finishWindows({ runner, host, recipe: path.join(root, 'BYOK Bots.iss'), installer,
+    signing: { thumbprint: 'smoke' }, run: (tool, args) => calls.push([tool, ...args]), verify });
+  assert.deepEqual(calls.at(-2), ['signtool.exe', 'sign', '/sha1', 'smoke', '/fd', 'SHA256', installer]);
+  assert.deepEqual(calls.at(-1), ['signtool.exe', 'verify', '/pa', installer]);
 });
 
 const neededEntries = sonames => sonames.map(name => ` 0x01 (NEEDED) Shared library: [${name}]`).join('\n');
@@ -114,11 +128,11 @@ it('checks Linux desktop/icon metadata and projects reviewed system dependencies
   assert.throws(() => verifyLinuxMetadata({ desktop, icon, id, executable }), /256 x 256 PNG/);
 
   const runAudit = names => () => neededEntries(names);
-  const sonames = ['libgtk-4.so.1', 'libc.so.6', 'libglib-2.0.so.0'];
+  const sonames = ['libgtk-4.so.1', 'libc.so.6', 'libglib-2.0.so.0', 'libgstreamer-1.0.so.0', 'libgstapp-1.0.so.0'];
   const systemLibraries = auditLinuxLinks(['runner', 'host'], runAudit(sonames));
   assert.throws(() => auditLinuxLinks(['runner'], runAudit([...sonames, 'libunreviewed.so.1'])), /unreviewed ELF dependencies: libunreviewed/);
   const output = path.join(root, 'out.deb');
-  const depField = 'libgtk-4-1 (>= 4.14), libc6 (>= 2.39), libglib2.0-0t64, libsecret-tools';
+  const depField = 'libgtk-4-1 (>= 4.14), libc6 (>= 2.39), libglib2.0-0t64, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0, libsecret-tools';
   buildDeb({ stage: root, output, app: appConfig, packageName: 'byok-desktop-bots', systemLibraries, run(tool, args) {
     assert.equal(tool, 'dpkg-deb');
     if (args[0] === '--build') {

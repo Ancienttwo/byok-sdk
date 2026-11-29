@@ -75,8 +75,9 @@ export async function finishMac({ app, host, dmg, dmgRoot, appEntitlements, sign
 
 /** Compile the installer from the final bundle. Its three executable inputs are the only signing targets. */
 export function finishWindows({ runner, host, recipe, installer, signing, run, verify = verifyKoffi }) {
+  const timestampArgs = signing?.timestamp ? ['/tr', signing.timestamp, '/td', 'SHA256'] : [];
   const signAndVerify = file => {
-    run('signtool.exe', ['sign', '/sha1', signing.thumbprint, '/fd', 'SHA256', '/tr', signing.timestamp, '/td', 'SHA256', file]);
+    run('signtool.exe', ['sign', '/sha1', signing.thumbprint, '/fd', 'SHA256', ...timestampArgs, file]);
     run('signtool.exe', ['verify', '/pa', file]);
   };
   if (signing) {

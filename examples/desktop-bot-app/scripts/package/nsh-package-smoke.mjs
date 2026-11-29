@@ -1,0 +1,136 @@
+// Verify deliverables from nsh.mjs package. On Linux, pass the staged AppImage runtime as well.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { accessSync, constants, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { sdkNativeAssetTargets } from '@byok-sdk/client';
+import { hostFile } from './bundle-host.mjs';
+import { verifyLinuxMetadata } from './nsh-linux.mjs';
+import { packageLayout } from './nsh-package.mjs';
+import { verifyKoffi } from './nsh-sign.mjs';
+
+const [output, runtime] = process.argv.slice(2);
+assert.ok(output, 'Usage: node nsh-package-smoke.mjs <package output> [Linux AppImage runtime]');
+const out = path.resolve(output);
+const platform = process.platform;
+const config = JSON.parse(readFileSync(new URL('../../nsh-app/nsh.json', import.meta.url), 'utf8'));
+const { name, id } = config;
+const { app, resources, runner, stem } = packageLayout(platform, config, out);
+const host = path.join(resources, 'host');
+const run = (tool, args, options) => execFileSync(tool, args, { stdio: 'inherit', ...options });
+
+accessSync(runner, constants.X_OK);
+accessSync(path.join(host, hostFile('sea')), constants.X_OK);
+
+function attachedDmgEntities() {
+  const plist = run('hdiutil', ['info', '-plist'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const json = run('plutil', ['-convert', 'json', '-o', '-', '--', '-'], {
+    input: plist, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  return JSON.parse(json).images.flatMap(image => image['system-entities']);
+}
+
+async function detachDmg(device) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      run('hdiutil', ['detach', device], { encoding: 'utf8', stdio: ['ignore', 'inherit', 'pipe'] });
+      return;
+    } catch (error) {
+      if (!/\bResource busy\b/i.test(error.stderr ?? '')) throw error;
+      console.warn(error.stderr.trim());
+      await delay(250);
+    }
+  }
+  run('hdiutil', ['detach', '-force', device]);
+}
+
+function verifyLinuxInstall(root) {
+  const usr = path.join(root, 'usr');
+  const desktop = path.join(usr, 'share', 'applications', `${id}.desktop`);
+  const icon = path.join(usr, 'share', 'icons', 'hicolor', '256x256', 'apps', `${id}.png`);
+  accessSync(path.join(usr, 'bin', stem), constants.X_OK);
+  accessSync(path.join(usr, 'lib', id, 'resources', 'host', hostFile('sea')), constants.X_OK);
+  verifyLinuxMetadata({ desktop, icon, id, executable: stem });
+  run('desktop-file-validate', [desktop]);
+}
+
+if (platform === 'darwin') {
+  const dmg = path.join(out, `${name}.dmg`);
+  run('codesign', ['--verify', '--deep', '--strict', app]);
+  run('codesign', ['--sign', '-', dmg]);
+  run('codesign', ['--verify', '--strict', dmg]);
+  run('hdiutil', ['verify', dmg]);
+
+  const mount = realpathSync(mkdtempSync(path.join(tmpdir(), 'byok-nsh-dmg-')));
+  const mountedDevice = () => attachedDmgEntities().find(entity => entity['mount-point'] === mount)?.['dev-entry'];
+  let device;
+  try {
+    run('hdiutil', ['attach', '-readonly', '-nobrowse', '-mountpoint', mount, dmg]);
+    device = mountedDevice();
+    assert.ok(device, `Could not identify the DMG device mounted at ${mount}`);
+    run('codesign', ['--verify', '--deep', '--strict', path.join(mount, `${name}.app`)]);
+  } finally {
+    device ??= mountedDevice();
+    if (device) {
+      await detachDmg(device);
+      assert.ok(!attachedDmgEntities().some(entity => entity['dev-entry'] === device || entity['mount-point'] === mount),
+        `DMG device ${device} was not detached from ${mount}`);
+    }
+    rmdirSync(mount);
+  }
+} else if (platform === 'win32') {
+  const installer = path.join(out, `${name}-setup.exe`);
+  run('signtool.exe', ['verify', '/pa', installer]);
+  verifyKoffi(host);
+
+  const install = mkdtempSync(path.join(tmpdir(), 'byok-nsh-installer-'));
+  const uninstaller = path.join(install, 'unins000.exe');
+  const silent = ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'];
+  try {
+    run(installer, [...silent, '/NOCLOSEAPPLICATIONS', '/NOICONS', `/DIR=${install}`]);
+    accessSync(uninstaller, constants.X_OK);
+    verifyKoffi(path.join(install, 'resources', 'host'));
+  } finally {
+    try {
+      if (existsSync(uninstaller)) {
+        // Inno's uninstaller copies itself to a temp directory. Wait for its process tree.
+        run('pwsh', ['-NoProfile', '-NonInteractive', '-Command',
+          '$p = Start-Process -FilePath $env:BYOK_NSH_SMOKE_UNINSTALLER -ArgumentList /VERYSILENT,/SUPPRESSMSGBOXES,/NORESTART -Wait -PassThru; exit $p.ExitCode'],
+        { env: { ...process.env, BYOK_NSH_SMOKE_UNINSTALLER: uninstaller } });
+      }
+    } finally {
+      rmSync(install, { recursive: true, force: true });
+    }
+  }
+  console.log(`Installer koffi.node SHA-256 matches the SDK pin (${sdkNativeAssetTargets['win32-x64'].sha256})`);
+} else if (platform === 'linux') {
+  assert.ok(runtime, 'Linux package smoke requires the AppImage runtime passed to nsh.mjs package');
+  const debs = readdirSync(out).filter(file => file.endsWith('.deb'));
+  assert.equal(debs.length, 1, `Expected one .deb in ${out}`);
+  const work = mkdtempSync(path.join(tmpdir(), 'byok-nsh-package-smoke-'));
+  try {
+    const deb = path.join(work, 'deb');
+    run('dpkg-deb', ['--extract', path.join(out, debs[0]), deb]);
+    verifyLinuxInstall(deb);
+
+    // The packager verifies the embedded runtime prefix. Read the payload at its end
+    // without loading the minimum supported distro's FUSE ABI on a newer runner.
+    const appDir = path.join(work, 'appimage');
+    run('unsquashfs', ['-no-progress', '-dest', appDir, '-offset', String(statSync(runtime).size),
+      path.join(out, `${name}-x86_64.AppImage`)]);
+    accessSync(path.join(appDir, 'AppRun'), constants.X_OK);
+    accessSync(path.join(appDir, '.DirIcon'), constants.R_OK);
+    verifyLinuxInstall(appDir);
+    const desktop = path.join(appDir, `${id}.desktop`);
+    verifyLinuxMetadata({ desktop, icon: path.join(appDir, `${id}.png`), id, executable: stem });
+    run('desktop-file-validate', [desktop]);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+} else {
+  throw new Error(`Unsupported NSH smoke platform: ${platform}`);
+}
+
+console.log(`NSH Mixed package smoke passed on ${platform}-${process.arch}`);

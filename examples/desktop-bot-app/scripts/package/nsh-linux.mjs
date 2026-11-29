@@ -23,6 +23,9 @@ const SYSTEM = [
   ['libgraphene-1.0-0', 'MIT', ['libgraphene-1.0.so.0']],
   ['libharfbuzz0b', 'MIT', ['libharfbuzz.so.0']],
   ['libfontconfig1', 'MIT', ['libfontconfig.so.1']],
+  // The pinned NSH Linux runner keeps its GStreamer sound feature in release packages.
+  ['libgstreamer1.0-0', 'LGPL-2.0-or-later', ['libgstreamer-1.0.so.0', 'libgstbase-1.0.so.0']],
+  ['libgstreamer-plugins-base1.0-0', 'LGPL-2.0-or-later', ['libgstapp-1.0.so.0', 'libgstaudio-1.0.so.0']],
   ['libgcc-s1', 'GPL-3.0-or-later WITH GCC-exception-3.1', ['libgcc_s.so.1']],
   ['libstdc++6', 'GPL-3.0-or-later WITH GCC-exception-3.1', ['libstdc++.so.6']],
 ];
