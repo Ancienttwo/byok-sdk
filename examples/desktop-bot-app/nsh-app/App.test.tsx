@@ -1,5 +1,6 @@
 import { ByokShell } from "byok-nsh-adapter";
 import { describe, expect, open, test } from "nsh/test";
+import config from "./nsh.json";
 import { createBridge, submitSecret } from "./src/bridge.ts";
 import { parseAllowedExternalUrl } from "./src/links.ts";
 
@@ -154,15 +155,17 @@ describe("BYOK NSH Foundations Gallery", () => {
     expect(app.texts().join("\n").includes(testSecret)).toBe(false);
   });
 
-  test("app startup starts the Host supervisor once before the first Keys bridge call", async () => {
+  test("app startup passes the build version before the first Keys bridge call", async () => {
     const calls: string[] = [];
+    const versions: unknown[] = [];
     const app = await open("./App.tsx", {
       platform: "macos",
       width: 1200,
       height: 820,
       modules: {
         "byok-nsh-adapter": {
-          "ByokShell.start": () => {
+          "ByokShell.start": (version: unknown) => {
+            versions.push(version);
             calls.push("start");
             return { started: true, alreadyStarted: false, state: RUNNING_HOST };
           },
@@ -182,7 +185,7 @@ describe("BYOK NSH Foundations Gallery", () => {
 
     await app.waitUntil(() => calls.includes("keys.list") && calls.includes("k8.view"));
     expect(calls[0]).toBe("start");
-    expect(calls.filter((method) => method === "start")).toHaveLength(1);
+    expect(versions).toEqual([config.version]);
     await app.waitFor("text:No provider profiles stored");
   });
 

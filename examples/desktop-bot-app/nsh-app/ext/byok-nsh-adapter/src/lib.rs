@@ -25,8 +25,12 @@ impl ByokShell {
         EXPECTED_BRIDGE_VERSION
     }
 
-    /// Starts or confirms the process-wide `HostSupervisor` singleton cleanly.
+    /// Starts or confirms the process-wide `HostSupervisor` using the NSH build version.
     pub fn start(app_version: Option<String>, sys: System) -> Result<JsonValue, JsError> {
+        let app_version = app_version.as_deref().ok_or_else(|| {
+            JsError::Error("NSH build version is required to start the Host".to_owned())
+                .with_code("invalid_params")
+        })?;
         supervisor::ensure_started(app_version, sys.data_dir.as_deref())
     }
 
@@ -223,6 +227,13 @@ mod tests {
         ] {
             assert!(dts.contains(expected), "missing `{expected}` in:\n{dts}");
         }
+    }
+
+    #[test]
+    fn start_rejects_missing_build_version() {
+        let error = crate::ByokShell::start(None, System::default())
+            .expect_err("starting the Host requires a build version");
+        assert_eq!(error.code(), Some("invalid_params"));
     }
 
     #[test]

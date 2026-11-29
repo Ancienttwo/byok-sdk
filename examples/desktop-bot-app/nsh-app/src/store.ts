@@ -1,7 +1,7 @@
 import { formatNumber, t } from "./i18n.ts";
 import { errorText, restartSeconds } from "./statusCopy.ts";
 import { ByokShell } from "byok-nsh-adapter";
-import { resource, setColorScheme, signal, untracked, type ViewRef } from "nsh";
+import { appInfo, resource, setColorScheme, signal, untracked, type ViewRef } from "nsh";
 import type { WindowRef } from "nsh/desktop";
 import type { SaveBotParams } from "../../src/bridge/domains/k8.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
@@ -475,7 +475,7 @@ export function connectShell(): () => void {
 export async function startShell(): Promise<void> {
   shellStartSignal.set({ status: "pending" });
   try {
-    const result = (await ByokShell.start()) as { readonly state: SupervisedHostState | null };
+    const result = (await ByokShell.start(appInfo().version)) as { readonly state: SupervisedHostState | null };
     if (result.state !== null) {
       liveHostStateSignal.set(result.state);
     }

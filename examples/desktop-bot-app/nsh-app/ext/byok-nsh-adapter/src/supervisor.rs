@@ -412,14 +412,9 @@ pub(crate) fn build_runtime_shell(
 }
 
 pub(crate) fn ensure_started(
-    app_version: Option<String>,
+    app_version: &str,
     data_dir: Option<&Path>,
 ) -> Result<JsonValue, JsError> {
-    let version = nsh_core::element::app_info()
-        .filter(|info| !info.development)
-        .and_then(|info| info.version)
-        .or(app_version)
-        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned());
     let mut slot = shell_slot().lock().expect("runtime shell lock poisoned");
     if let Some(existing) = slot.as_ref() {
         crate::updater::check_running_host(existing, data_dir)?;
@@ -433,7 +428,7 @@ pub(crate) fn ensure_started(
         );
     }
 
-    let gate = crate::updater::check_host_start(data_dir, &version)?;
+    let gate = crate::updater::check_host_start(data_dir, app_version)?;
     let _startup = gate
         .as_ref()
         .map(|gate| gate.try_shared())
@@ -443,7 +438,7 @@ pub(crate) fn ensure_started(
     if let Some(gate) = gate {
         command = command.with_process_gate(gate);
     }
-    let shell = build_runtime_shell(command, &version, true)?;
+    let shell = build_runtime_shell(command, app_version, true)?;
     let current = shell
         .supervisor
         .last_state()
