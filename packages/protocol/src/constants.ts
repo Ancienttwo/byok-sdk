@@ -75,3 +75,32 @@ export type RuntimeUnavailableCause = (typeof RUNTIME_UNAVAILABLE_CAUSES)[number
 
 /** Maximum length of a served model name. */
 export const TERMINAL_INFERENCE_USAGE_MODEL_MAX_LENGTH = 160;
+
+/**
+ * The ONE implementation of "no two selected MCP toolsets may declare the same
+ * stdio server name".
+ *
+ * A server name identifies one local MCP server in the projected manifest, so
+ * two selected toolsets that both declare `docs` make the projection ambiguous:
+ * no consumer can tell which definition, argv or tool approvals the name means.
+ * The selection is refused rather than resolved by toolset order.
+ *
+ * It lives in this schema-free entry because every admission of a selection
+ * must be able to reach it, including the Desktop renderer: the NSH bundle
+ * forbids `@byok-sdk/client` and its source, so a client-owned export cannot
+ * serve all of them.
+ *
+ * Returns the first name a second toolset declares, in selection and declaration
+ * order, or `undefined` when the selection is unambiguous. Names only: two
+ * toolsets that agree on `{command, args}` are still two definitions.
+ */
+export function collidingMcpToolsetServerName(serverNamesByToolset: Iterable<readonly string[]>): string | undefined {
+  const declared = new Set<string>();
+  for (const serverNames of serverNamesByToolset) {
+    for (const serverName of serverNames) {
+      if (declared.has(serverName)) return serverName;
+      declared.add(serverName);
+    }
+  }
+  return undefined;
+}

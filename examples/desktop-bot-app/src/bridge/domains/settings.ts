@@ -38,18 +38,6 @@ export interface SettingsMethods {
   'settings.setLoginItem': { params: { enabled: boolean }; result: LoginItemView };
 }
 
-/** The first ambiguous stdio server name across the chosen toolsets. */
-export function collidingMcpServerName(serverNamesByToolset: Iterable<readonly string[]>): string | undefined {
-  const seen = new Set<string>();
-  for (const names of serverNamesByToolset) {
-    for (const name of names) {
-      if (seen.has(name)) return name;
-      seen.add(name);
-    }
-  }
-  return undefined;
-}
-
 export const SETTINGS_DOMAIN = {
   renderer: [
     'settings.device', 'settings.get', 'settings.setDreaming', 'settings.exportDiagnostics',
