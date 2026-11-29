@@ -118,7 +118,7 @@ appliesTo:
 | 每个 Turn 的 widget 数 | 8 | `k8.view` 每次返回整份快照（`service.ts:61-90`），条目数直接决定刷新成本 |
 | 每个 widget 的 rev | 100 | 防止模型循环刷新 |
 | 块节点 / 嵌套 | 每个 widget 16 个块；`tabs` 只嵌一层，`tabs` 内不允许再有 `tabs`；JSON 深度 8 | 渲染树有界，高度可预知（D2） |
-| 表格 | 50 行、8 列；超出时由模型给出总数 M，状态为 `partial` | 对应「showing N of M」，不翻页 |
+| 表格（模型写的 `table`；快照派生的 Data 视图见 D7.6） | 50 行、8 列；超出时由模型给出总数 M，状态为 `partial` | 对应「showing N of M」，不翻页 |
 | list / key_value / 选项 / 表单字段 / tabs | 50 / 30 / 12 / 12 / 6 | 固定高度可控 |
 | 序列 | 每条 250 点（`price_chart` 上限），最多 5 条（`peer_comparison` 5 家公司） | 取自 `handoff.md` |
 | 字符串 | 标题、标签 120 字符；单元格 200；`text` markdown 4000；动作标签 40 | 卡片排版有界 |
@@ -199,8 +199,8 @@ type HostItem = BaseItem | FinanceItem;
 | 状态 | artifact 中的产生者 | v1 产生者 |
 |---|---|---|
 | `ready` | `resolve` 取 `host.state \|\| 'ready'` | Host，缺省 |
-| `partial` | `resolve`：`table` 的 `total > rows.length`，同时写 `page` | Host，同一规则；`total < rows.length` 报 `widget_invalid` |
-| `empty` | `resolve`：`list` 无 item 或 `table` 无 row | Host，同一规则；另加 finance 的 `shareholding.holders`、`event_timeline.events`、`change_list.items` 为空数组 |
+| `partial` | `resolve`：`if (args.component === 'table' && isNum(p.total) && p.total > (p.rows \|\| []).length) { item.state = 'partial'; item.page = {…} }` | Host：`table` 的 `total > rows.length` 时为 `partial` 并写 `page`，`rows` 为空也一样（例如 0 行、`total` 51 得到 `page { shown: 0, total: 51 }`），这对应 D6 的「超出时由模型给出总数 M，状态为 partial」；`total < rows.length` 报 `widget_invalid` |
+| `empty` | `resolve` 在上一句之后执行 `if ((list 无 item) \|\| (table 无 row)) item.state = 'empty'`，所以 0 行且 `total` 为正的表格先成为 `partial`、再被改成 `empty`，`page` 却留在条目上 | Host：`list` 无 item；`table` 无 row 且没有 `total` 或 `total` 为 0（`partial` 优先，见上一行）；另加 finance 的 `shareholding.holders`、`event_timeline.events`、`change_list.items` 为空数组 |
 | `degraded` | 只有 w06，由 `TURNS` 写死；`resolve` 不推导 | Host 从已校验的快照推导：`relative_trend` 任一 series 含 `null`，或 `financial_trend` 任一期的 `revenue`、`parentNetIncome` 为 `null`。其他快照中的 `null` 表示「不适用」，显示 `—`，状态仍为 `ready`（artifact 的 w08、w09 正是这样） |
 | `loading` | 只有 w10，由 `TURNS` 写死；`resolve` 对它跳过 pointer 与形状检查 | v1 无产生者。D5 让 `render_widget` 等待后同步作答，作答前没有条目 |
 | `unavailable` | 只有 w29，由 `TURNS` 写死；同样跳过检查 | v1 无产生者。数据工具失败是给模型的 `snapshot_ref_unavailable`（D5、D6），不写条目；模型可以用文字或 base `status` 告诉用户 |
@@ -303,7 +303,7 @@ interface FinanceSnapshotMap {
 }
 ```
 
-快照中固定成员的对象是封闭的，多余的键报 `snapshot_invalid`：D5 规定字段原样复制，不允许带进未声明的成员。以 `MetricId` 或公司代码为键的 `Record` 不按固定成员计：键必须是合法的 `MetricId` 或该快照中的 company code，数量按下表；`metric_compare.values` 可以比 props 的 `metrics` 多（artifact 的 w01 有 4 项、显示 3 项）。下表的对齐、引用与上限由 Host 在 D5 解析规则 3 中检查，失败报 `snapshot_invalid`。参考渲染器对 `s.values[id][c.code]`、`s.cells[id][c.code]` 直接取值，键缺失就抛错，所以这些交叉引用必须是 schema 不变量，不能留给渲染器兜底。
+快照中固定成员的对象是封闭的，多余的键报 `snapshot_invalid`：D5 规定字段原样复制，不允许带进未声明的成员。以 `MetricId` 或公司代码为键的 `Record` 不按固定成员计：键必须是合法的 `MetricId` 或该快照中的 company code，数量按下表；`metric_compare.values` 可以比 props 的 `metrics` 多（artifact 的 w01 有 4 项、显示 3 项）。下表的对齐、引用与上限由 Host 在 D5 解析规则 3 中检查，失败报 `snapshot_invalid`。参考渲染器的 `FIN.peer_comparison` 取 `s.values[id][c.code]`，`FIN.metric_table` 取 `s.cells[id][c.code]`：外层缺少某个指标的映射时，读取 `undefined[c.code]` 抛错，卡片走 `failed`；内层缺少某个公司键时得到 `undefined`，按缺值显示 `—`，与数据工具给出的 `null` 无法区分。v1 把键的完全覆盖定为 schema 不变量：前一种情况不再落到渲染器，后一种情况里 `null` 成为表示「无值」的唯一写法。
 
 | 组件 | 对齐与引用 | 可空 | 单位 | 数量上限 |
 |---|---|---|---|---|
@@ -327,18 +327,21 @@ interface FinanceSnapshotMap {
 
 #### D7.5 交互
 
-artifact 的动作是 `WidgetAction { widgetId, actionId, actionKey, values }`，参考渲染器的 `emitAction` 用 `actionKey(item.id, item.rev, actionId, values)` 生成 key，即 `'ak_'` 加 `widgetId|rev|actionId|canon(values)` 的 FNV 散列。v1 落到 D4 的 `k8.act`：
+artifact 的动作是 `WidgetAction { widgetId, actionId, actionKey, values }`，参考渲染器的 `emitAction` 用 `actionKey(item.id, item.rev, actionId, values)` 生成 key：`s = widgetId + '|' + rev + '|' + actionId + '|' + canon(values)`，key 为 `'ak_' + fnv(s) + fnv('#' + s).slice(0, 4)`，即 `s` 的 FNV 散列加上 `'#' + s` 的第二个 FNV 散列的前 4 个十六进制字符。v1 落到 D4 的 `k8.act`：
 
 - `itemKey` 为条目 `id`，`action` 为 `ActionSpec.actionId`，`values` 见下，`actionKey` 由 UI 随机生成，存进 D2 中该 widgetId 的草稿，重试时复用。key 不从 `rev` 或 `values` 推导：D4 把 `(widgetId, action)` 一次性绑定到第一个 key，散列 key 在 rev 变化后重试，或在用户改了值之后重试，会得到另一个 key，Host 已有绑定，于是以 `method_failed` 拒绝同一次提交；保存的 key 重放得到相同结果。
 - `values`：
   - `choice` single 为 `{ choice: string }`，取自 `options[].id`；multi 为 `{ choices: string[] }`，不重复，按 `options` 顺序排列，长度在 `min..max` 之间。参考渲染器的 `BASEB.choice` 就是按选项顺序输出的。
   - `form` 为 `Record<fieldId, string | boolean>`：每个 toggle 都以 boolean 出现；select 只在已选时出现，值必须是它的某个 option；`required` 的 select 必须出现；没有其他键。参考渲染器的 `BASEB.form` 的 `onSubmit` 就这样组装。
   - `confirm_action` 为 `{}`。
-- Host 按当前 rev 的规格校验 action 与 values（D4）。当前 rev 已没有该 actionId，或值不在选项中，报 `invalid_params`。
+- Host 处理 `k8.act` 的顺序：
+  1. 先查 D2 记录中 `(widgetId, action)` 的绑定。已绑定且 actionKey 相同，是重放：Host 不按当前 rev 重新校验，直接走原提交的 send。D4 事务中写下的 input 条目保存了原提交的消息正文，Host 取这段已存正文，不按当前 rev 重新投影：`recordInput` 遇到同一 actionId 而正文不同会抛 `StoreConflictError`（`src/host/store/store.ts:233-238`）。`send` 以同一 actionId 与已存正文调用 `recordInput`，条目已有 turnId 就返回它，还没有就再调 `bot.input`，K8 按 actionId 去重（`src/host/k8/conversation.ts:112-118`）。重放结果与原提交相同，即使其间 O5 的修订删掉了该 actionId 或选项。
+  2. 已绑定而 actionKey 不同，报 `method_failed`（D4）。
+  3. 没有绑定，是新提交：按当前 rev 的规格校验 action 与 values（D4），当前 rev 没有该 actionId 或值不在选项中报 `invalid_params`；通过后在一个事务里写绑定与 input 条目，再调 `bot.input`。
 - 待确认与确认都只看 `k8.act` 的结果，不等新 rev：
   - 调用进行中：该操作的控件禁用，草稿保留值与 actionKey。
-  - 返回 `{ turnId }`：UI 清掉 actionKey（D4）。下一次 `k8.view` 的条目在 `acceptedActions` 中带上该 actionId，渲染器锁定控件并显示「已提交」。`acceptedActions` 是 D2 widget 记录中绑定的投影，重启与单元格回收后仍然成立，不另建状态。它的变化以新对象、同一 key、同一 `rev` 下发：`rev` 只计模型写入的修订（D6 的 100 次上限）。
-  - `invalid_params`：D4 只在校验通过后写绑定，所以此时没有绑定；显示错误，清掉 actionKey。
+  - 返回 `{ turnId }`：UI 清掉 actionKey（D4）。下一次 `k8.view` 的条目在 `acceptedActions` 中带上该 actionId，渲染器锁定控件并显示「已提交」。`acceptedActions` 只列出已确认的绑定：绑定对应的 input 条目已由 `bindInput` 记下 turnId，也就是 `bot.input` 已经返回。事务已提交、`bot.input` 尚未返回或失败时，绑定存在但不进入 `acceptedActions`，此时的 `k8.view` 不锁控件，UI 仍显示调用进行中或按错误处理。它来自 D2 记录与 input 条目，重启与单元格回收后仍然成立，不另建状态。它的变化以新对象、同一 key、同一 `rev` 下发：`rev` 只计模型写入的修订（D6 的 100 次上限）。
+  - `invalid_params`：只有新提交会走到校验（第 3 步），D4 只在校验通过后写绑定，所以此时没有绑定；显示错误，清掉 actionKey。
   - `method_failed`：该操作已用另一个 key 绑定，或 K8 拒绝；显示拒绝。已绑定的情况在下一次 `k8.view` 中由 `acceptedActions` 锁定。
   - 传输失败或超时：保留 actionKey，用同一个 key 重试。
 - artifact 的 Q7 设想用 Host 写的新 rev 作为确认。v1 不采用：Bot 没有义务写新 rev，`replaces` 也待 O5。
@@ -346,13 +349,17 @@ artifact 的动作是 `WidgetAction { widgetId, actionId, actionKey, values }`�
 
 #### D7.6 上限核对
 
-artifact 的 `LIMITS` 与 D6 的数值逐项一致。差别在执行范围，v1 在 Host schema 中对参数与快照执行全部上限（D3）。
+artifact 的 `LIMITS` 与 D6 的数值逐项一致，差别在执行范围。v1 把上限分成两类，都在 Host 执行（D3）：
+
+- **schema 检查**：字节、深度、块数、各数组长度、字符串长度与快照的对齐，只看一次调用的参数与解析出的快照。
+- **Host 状态配额**：每 Turn 8 个 widget 与每个 widget 100 个 rev，要读 D2 widget 记录，在写入记录的同一事务里检查，超出报 `widget_turn_limit`。
+- **表格上限的范围**：D6 的「表格 50 行、8 列」约束模型写的 `table` 组件（以及 tabs 中的 table 块）。Expand 的 Data 标签页是渲染器从快照派生的视图，不受这条约束，行列数由快照上限决定：`price_trend` 至多 250 行、10 列（日期、开高低收、成交量与至多 4 条均线），`relative_trend` 至多 250 行、6 列，`price_chart` 至多 250 行、2 列，`financial_trend` 至多 250 行、3 列，`metric_table` 至多 50 行、8 列，`peer_comparison` 至多 5 行、4 列，`statement_chart` 至多 30 行、3 列，`metric_compare` 至多 3 行、4 列，`shareholding` 至多 50 行、3 列，`event_timeline` 与 `change_list` 至多 50 行、4 列。
 
 | D6 项 | `LIMITS` | artifact 实际检查 |
 |---|---|---|
 | 参数 32 KiB、条目 64 KiB | `argsBytes` 32768、`itemBytes` 65536 | `validateArgs`、`finish` |
-| 每 Turn 8 个 widget | `widgetsPerTurn` 8 | `buildInitial` 只写进 report，`resolve` 不拒绝 |
-| 每个 widget 100 个 rev | `revsPerWidget` 100 | 只在 replaces 分支 |
+| 每 Turn 8 个 widget（Host 状态配额） | `widgetsPerTurn` 8 | `buildInitial` 只写进 report，`resolve` 不拒绝 |
+| 每个 widget 100 个 rev（Host 状态配额） | `revsPerWidget` 100 | 只在 replaces 分支 |
 | 16 个块、tabs 一层、深度 8 | `blocksPerWidget` 16、`jsonDepth` 8 | `checkCounts` 只数 tabs 内的块；`depth()` |
 | 表格 50 行 8 列 | `tableRows` 50、`tableColumns` 8 | `checkCounts` 的 table 分支；`metric_table` 快照的公司 ≤7、指标 ≤50 |
 | list / key_value / 选项 / 表单字段 / tabs 为 50 / 30 / 12 / 12 / 6 | 同 | 选项只查 `choice`，不查 select 的 `options` |
@@ -369,7 +376,7 @@ artifact 的 `LIMITS` 与 D6 的数值逐项一致。差别在执行范围，v1 
 | 4 | `specVersion` 放在哪里 | 修改 | 参数中可缺省、只接受 1，其余报 `widget_invalid`；条目上必带。不写 `upgrade_required` 条目，理由见 D7.1 表 |
 | 5 | `partial` 怎样表示 | 接受，只用于 `table`；否决给 `list` 与 `change_list` 加 `total` | D6 只给表格定义「showing N of M」；`list` 的 50 项上限由 schema 执行；`change_list` 是数据工具输出，行数受快照上限约束 |
 | 6 | 动作是否带 rev | 修改：不带 rev，actionKey 由 UI 随机生成并保存 | D7.5 |
-| 7 | 提交怎样确认 | 修改：以 `k8.act` 的结果确认，条目投影 `acceptedActions` | D7.5 |
+| 7 | 提交怎样确认 | 修改：以 `k8.act` 的结果确认，条目只投影已确认的绑定（`acceptedActions`） | D7.5 |
 | 8 | select 怎样画 | 接受 | 规格只定值，不定控件 |
 | 9 | 指标标签归谁 | 修改：`MetricId` 是规格中的封闭枚举，本地化标签与 kind 归渲染器 | artifact 对未知 id 显示原 id，并按 amount 乘 `unit` 格式化（渲染器 `f.kind` 缺省为 `amount`），百分比或倍数指标会显示错误的量级。Host 拒绝未知 id：props 中报 `widget_invalid`，快照中报 `snapshot_invalid`。渲染器的标签表写成 `Record<MetricId, …>`，由类型检查保证覆盖每个 id |
 | 10 | 金额单位 | 接受 | `AmountUnit` 只在 `metric_compare`、`statement_chart`、`peer_comparison`、`metric_table` 四个快照上，且只作用于 amount 类指标；`financial_trend` 为货币原值，`shareholding` 为股数原值 |
@@ -399,7 +406,7 @@ artifact 在 `TURNS` 中声明 31 个 widget（7 个 Turn）。`buildInitial` �
 | w09 | `metric_table` | `ready`，`/table`，4 家公司 6 项指标，TMSQ 两格为 null | `ready` |
 | w10 | `metric_table` | `loading`：`TURNS` 写死；`C_TTM` 已调用、无结果，条目无快照、无 `source` | 等待 5 s 后 `snapshot_ref_unresolved`，不写条目 |
 | w11 | `event_timeline` | `ready`，5 条事件；卡片 3 条加 "+2 more"，Data 表 5 条 | `ready` |
-| w12 | `link` | `ready`；`linkVm` 让 hkexnews 与 sec.gov 成为链接，`https://ir.harbourline.example` 因 origin 不在 `LINK_ALLOWLIST`、`http:` 因不是 https、`javascript:` 因 scheme 不允许，三条都是纯文本并附原因 | `ready`；默认 `brand.externalOrigins` 为空，五条都是纯文本；测试配置取 artifact 的 `LINK_ALLOWLIST` 时前两条为链接，后三条为纯文本，不区分原因 |
+| w12 | `link` | `ready`；`linkVm` 让 hkexnews 与 sec.gov 成为链接，`https://ir.harbourline.example` 因 origin 不在 `LINK_ALLOWLIST`、`http:` 因不是 https、`javascript:` 因 scheme 不允许，三条都是纯文本并附原因。`linkVm` 还有第四个拒绝分支：`new URL` 抛错时为 invalid URL，w12 没有覆盖它 | `ready`；默认 `brand.externalOrigins` 为空，五条都是纯文本；测试配置取 artifact 的 `LINK_ALLOWLIST` 时前两条为链接，后三条为纯文本，不区分原因 |
 | w13 | `text` | `ready`；artifact 自带的 markdown 子集把 `[HKEXnews](…)` 原样显示为源码 | `ready`；按 D8 关闭 html、images、links，链接显示为文字 |
 | w14 | `change_list` | `ready`，5 行，每行 24 点 | `ready` |
 | w15 | `list` | `empty` | `empty` |
@@ -410,12 +417,12 @@ artifact 在 `TURNS` 中声明 31 个 widget（7 个 Turn）。`buildInitial` �
 | w20 | `choice` | `ready`，single | `ready` |
 | w21 | `choice` | `ready`，multi，min 1、max 3 | `ready` |
 | w22 | `progress` | `ready`，value 35 | `ready` |
-| w23 | `tabs` | 拒绝：`validateArgs` 报 JSON depth 9 > 8，路径 `/props/tabs/0/blocks/0/props/rows/0`。即使通过，参考渲染器也画不出来：`renderVals` 的 `known` 只查 `FIN` 与 `BASEB`，`BASEB` 没有 `tabs`，于是显示不支持卡片，`build` 中的 tabs 分支走不到 | `widget_invalid`（深度），保留为深度负例 |
+| w23 | `tabs` | 拒绝：`validateArgs` 报 `JSON depth 9 > 8`，消息不带位置；按 `depth()` 静态追踪，第一条到达第 9 层的路径是 `/props/tabs/0/blocks/0/props/rows/0`。即使通过，参考渲染器也画不出来：`renderVals` 的 `known` 只查 `FIN` 与 `BASEB`，`BASEB` 没有 `tabs`，于是显示不支持卡片，`build` 中的 tabs 分支走不到 | `widget_invalid`（深度），保留为深度负例 |
 | w24 | `metric_tiles` | `ready`，4 块 | `ready` |
 | w25 | `key_value` | `ready` | `ready` |
 | w26 | `table` | `partial`，12 行，`total` 1284，`page { shown: 12, total: 1284 }` | `partial` |
 | w27 | `options_chain` | `upgrade_required` 条目，未知组件，`requestedSpecVersion` 1 | `widget_unknown_component` |
-| w28 | `price_chart` | `upgrade_required` 条目，`specVersion` 2。它引用第 2 个 Turn 的 `C_BARS`：artifact 的 `called` 跨 Turn 累积，只因 `specVersion` 检查在前才没有解析 | `widget_invalid`（`specVersion`）；版本合法时，跨 task 的引用按 O3 报 `snapshot_ref_unresolved` |
+| w28 | `price_chart` | `upgrade_required` 条目，`specVersion` 2。它引用第 2 个 Turn 的 `C_BARS`：artifact 的 `called` 跨 Turn 累积，只因 `specVersion` 检查在前才没有解析 | `widget_invalid`，保留为更高版本的负例。它另有一个原因：`props.markers` 不是 v1 `price_chart` props 的成员，封闭 schema 同样拒绝，所以只把 `specVersion` 改为 1 仍是 `widget_invalid`。跨 task 引用另立一个 fixture（见下） |
 | w29 | `price_chart` | `unavailable`：`state` 与 notice 由 `TURNS` 写死，`resolve` 跳过 pointer；`C_TMSQ` 的结果是成功载荷 `{ error: 'trading_halted', since }`，没有 `/series` | `snapshot_invalid`（pointer 未命中）；结果带 `isError` 时为 `snapshot_ref_unavailable`；都不写条目 |
 | w30 | `financial_trend` | `failed`：`validateSnapshot` 报 `periods[2].revenue` 为 `"n/a"`，快照保留。参考渲染器构建成功（`val()` 把非数值当 null），显示 `failedTable` 与退回的 Data 表 | `snapshot_invalid` |
 | w31 | `statement_chart` | `failed`：`C_PRLR` 的结果没有 `/statement`，pointer 未命中，快照为 null。参考渲染器的 `FIN.statement_chart` 读取 null 快照时抛错，`renderVals` 捕获后显示 `failedMsg`，没有退回表。`C_PRLR` 的 `compare.values` 是空对象，没有 widget 引用 | `snapshot_invalid` |
@@ -428,10 +435,31 @@ artifact 在 `TURNS` 中声明 31 个 widget（7 个 Turn）。`buildInitial` �
 
 #2554 把 artifact 转成 golden fixture 时：
 
-- 在 pointer 选中的对象里加上 `asOf`，取该 fixture 的 `host.source.asOf`：`C_FIN` 的 `/compare` 与 `/statement`、`C_BARS` 的 `/trend` 与 `/series` 各加一次，pointer 为根的结果加在根上。
+- 在 pointer 选中的对象里加上 `asOf`，取值来自该 fixture 在 `TURNS` 中的 `src(call, date)`。需要迁移的是每个能选中对象的结果：
+
+  | 调用与 pointer | fixture | `asOf` |
+  |---|---|---|
+  | `C_FIN` `/compare` | w01 | 2026-03-27 |
+  | `C_FIN` `/statement` | w02 | 2026-03-27 |
+  | `C_TREND` `/trend` | w03 | 2026-03-27 |
+  | `C_BARS` `/trend` | w04 | 2026-11-27 |
+  | `C_BARS` `/series` | w05 | 2026-11-27 |
+  | `C_REL` 根 | w06 | 2026-11-27 |
+  | `C_HOLD` 根 | w07 | 2026-09-30 |
+  | `C_PEER` `/peer` | w08 | 2026-11-27 |
+  | `C_TABLE` `/table` | w09 | 2026-11-27 |
+  | `C_ACT` 根 | w11 | 2026-11-27 |
+  | `C_WATCH` 根 | w14 | 2026-11-27 |
+  | `C_KWNE` `/trend` | w30 | 2026-03-30 |
+  | `liveStep` 新调用的 `/series` | w05 rev 2 | 2026-11-30 |
+
+  w30 保留 `periods[2].revenue` 的 `"n/a"`，加上 `asOf` 后它仍只因这一处报 `snapshot_invalid`。不迁移的：`C_TMSQ`（w29）与 `C_PRLR`（w31）没有被选中的对象，保持 pointer 未命中；`C_TTM`（w10）没有结果；`C_OPT`（w27）只被未知组件引用；w28 引用的 `C_BARS` `/series` 已在上表。
 - fixture 名称保留 artifact 的 w01–w31；条目 `id` 由 Host 计数器分配，不要求等于 fixture 名称。
 - 加一个符合 D6 的 tabs 正例：只含 `text`、`status`、`progress` 块，例如把 w23 改成 Summary 标签页放 `status` 与 `progress`、Notes 标签页放 `text`。
+- 加一个跨 task 引用负例：取 w28 去掉 `specVersion` 与 `props.markers` 后的形状合法版本 `{ component: 'price_chart', props: { title: 'Close with event markers', code: 'HBLH' }, snapshotRef: <C_BARS 的 /series> }`，放在第 7 个 Turn 的 task 中，`C_BARS` 在第 2 个 Turn 的 task 中调用，结果为等待 5 s 后 `snapshot_ref_unresolved`（O3、D5）。
 - 补 artifact 没有的负例：同参数两次调用（`snapshot_ref_ambiguous`，D5 已要求）、尾部清除、`widget_task_inactive`、第 9 个 widget 与第 101 个 rev、`widget_too_large`、finance props 含数字、base 带 snapshotRef、finance 缺 snapshotRef、form 含 `text` 字段、select 的 default 不在选项中、表格单元格类型与列不符、未知 `MetricId`、均线或 `relative_trend` 不对齐、序列超过 250 点、finance 空数组得到 `empty`。
+
+表格的 `partial` 优先级另加一例：0 行、`total` 51 的 `table` 得到 `partial` 与 `page { shown: 0, total: 51 }`。
 
 渲染器侧（#2555、#2556）另测两种投影：`failed`，即已校验条目绘制失败时仍显示 Data 表，因此 Data 表要与图表分开构建；`upgrade_required`，即在没有 finance 渲染器的构建上显示 finance 条目，以及 `specVersion` 为 2 的条目。
 
