@@ -1,17 +1,17 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: NSH 桌面对话的动态 widget：纯数据规格、Host 校验与解析、nsh/base/plot 渲染、k8.act 交互
-status: proposed
+status: accepted
 decidedAt: 2026-11-27
 appliesTo:
   - sdk-root
 ---
 
-# ADR-053：对话动态 widget（Proposed）
+# ADR-053：对话动态 widget
 
 > **来源与追踪**：总 issue [#2552](https://github.com/Ancienttwo/byok-sdk/issues/2552)，本 ADR 由调研子 issue [#2553](https://github.com/Ancienttwo/byok-sdk/issues/2553) 产出，约束后续子 issue [#2554](https://github.com/Ancienttwo/byok-sdk/issues/2554)（Host 工具、校验、解析、条目投影）、[#2555](https://github.com/Ancienttwo/byok-sdk/issues/2555)（base 目录渲染）、[#2556](https://github.com/Ancienttwo/byok-sdk/issues/2556)（finance 目录渲染）、[#2557](https://github.com/Ancienttwo/byok-sdk/issues/2557)（交互方法），以及 O1 裁定后拆出的 [#2559](https://github.com/Ancienttwo/byok-sdk/issues/2559)（`@byok-sdk/server` 的 task-context 声明与断言验证，阻塞 #2554）。承接 [ADR-052](./ADR-052-desktop-native-ui-nsh-mixed.md)（NSH Mixed、D2 能力集、D3 Host/UI 边界、D6 UI 层规范）。
 > **依据文档**：[NSH 对话 widget 调研](../researches/2026-11-27-nsh-chat-widgets.md)（下称「调研」），基线 `main@18b963e8a`，NSH pin `2964346`。
-> **状态说明**：`proposed`。Owner 已于 2026-11-27 裁定 §5 的 O1–O4（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2553#issuecomment-7219557886)）。D7 已按 owner 的 artifact 导出补齐。晋升 `accepted` 的前提：Owner 裁定 O5。
+> **状态说明**：`accepted`。Owner 已于 2026-11-27 裁定 §5 的 O1–O4（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2553#issuecomment-7219557886)），并已裁定 O5（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2553#issuecomment-7259410190)）。D7 的 spec v1 已在 [#2613](https://github.com/Ancienttwo/byok-sdk/pull/2613) 落地。
 > **#2552 已定、本 ADR 不再讨论的事项**：widget 是纯数据，由 `nsh-app/src/ui` 的固定目录渲染，不新增 D2 能力；只有一个保留工具 `render_widget`；finance 数值走 snapshotRef，不由模型传数；Host 在所属边界校验一次，非法规格 fail closed；未知组件或版本渲染显式的不支持卡片；条目 kind 为 `widget`，key `w<id>`，带 `rev`；草稿按 widgetId 存在 store；一个交互方法推广 `k8.answer`，带幂等 actionKey；不允许掩码或秘密输入；链接只经 `links.ts`；规格与渲染器无关。
 
 ## 1. 背景
@@ -131,7 +131,7 @@ appliesTo:
 | `widget_too_large` | 超出任一字节上限 |
 | `widget_unknown_component` | 组件不在 Host 目录中 |
 | `widget_turn_limit` | 本 Turn 已有 8 个 widget，或该 widget 已到 100 个 rev |
-| `widget_not_found` | 仅在 O5 采纳 `replaces` 后启用：指向不存在、属于其他 Bot 或已被折叠的 widget |
+| `widget_not_found` | `replaces` 指向不存在、属于其他 Bot 或已被 clear 折叠的 widget（O5） |
 | `widget_task_inactive` | 断言有效，但 Host 已提交该 task 的 cancel 或 End，或其 Execution 不再允许该 toolset |
 | `snapshot_ref_unresolved` / `snapshot_ref_ambiguous` / `snapshot_ref_unavailable` / `snapshot_invalid` | 见 D5 解析规则 |
 
@@ -147,10 +147,10 @@ appliesTo:
 type WidgetItemId = `w${number}`;   // "w" 加 Host 计数器的十进制值，不补零，例如 "w5"；同一个字符串是 ConversationItem 的 key（D2）、k8.act 的 itemKey（D4）和 replaces 的取值（O5），不再加前缀
 type ISODate = string;              // "YYYY-MM-DD"
 
-// render_widget 的 arguments。schema 是封闭的：未声明的成员报 widget_invalid（O5 采纳前 replaces 也是未声明成员）
+// render_widget 的 arguments。schema 是封闭的：未声明的成员报 widget_invalid
 type BaseModelArgs = { [K in BaseComponent]: { specVersion?: 1; component: K; props: BasePropsMap[K] } }[BaseComponent];
 type FinanceModelArgs = { [K in FinanceComponent]: { specVersion?: 1; component: K; props: FinancePropsMap[K]; snapshotRef: SnapshotRef } }[FinanceComponent];
-type ModelArgs = BaseModelArgs | FinanceModelArgs;
+type ModelArgs = (BaseModelArgs | FinanceModelArgs) & { replaces?: WidgetItemId };   // O5
 type SnapshotRef = { server: string; tool: string; input: Record<string, unknown>; pointer?: string };   // D5，O2
 
 // Host 写入 D2 widget 记录、经 k8.view 投影的条目
@@ -184,7 +184,7 @@ type HostItem = BaseItem | FinanceItem;
 | `invalid_args`，其他原因 | `validateArgs` 的深度、`checkStrings`、`checkCounts`、snapshotRef 有无、finance props 含数字 | `widget_invalid` | D3、D6 |
 | `item_too_large` | `finish` 中 `bytes(item) > LIMITS.itemBytes` | `widget_too_large`：解析后的条目（含快照）超过 64 KiB。快照通过了自身 schema 与数组上限，只是条目总字节超限，也报这个码，不报 `snapshot_invalid` | D6 |
 | `unknown_snapshot_ref` | `resolve` 中 `called[keyOf(ref)]` 不存在 | 等待最长 5 s 仍无匹配的一对，报 `snapshot_ref_unresolved` | D5 解析规则 1 与「等待」 |
-| `replaces_target_missing` | `resolve` 的 replaces 分支 | `widget_not_found`，仅在 O5 采纳后 | D6、O5 |
+| `replaces_target_missing` | `resolve` 的 replaces 分支 | `widget_not_found` | D6、O5 |
 | `rev_limit` | 同上 | `widget_turn_limit` | D6 |
 | `turn_widget_limit` | 只出现在 `RenderWidgetResult` 类型里；`resolve` 从不返回，`buildInitial` 只记进 report | `widget_turn_limit` | D6 |
 | 未知组件写成 `upgrade_required` 条目 | `resolve` 中 `!known` | `widget_unknown_component` | D6 |
@@ -345,7 +345,7 @@ artifact 的动作是 `WidgetAction { widgetId, actionId, actionKey, values }`�
   - `invalid_params`：只有新提交会走到校验（第 3 步），D4 只在校验通过后写绑定，所以此时没有绑定；显示错误，清掉 actionKey。
   - `method_failed`：该操作已用另一个 key 绑定，或 K8 拒绝；显示拒绝。控件是否锁定只看 `acceptedActions`：另一个 key 的绑定已记下 turnId 时，下一次 `k8.view` 由它锁定；只有绑定、尚无 turnId 时不锁定。
   - 传输失败或超时：保留 actionKey，用同一个 key 重试。
-- artifact 的 Q7 设想用 Host 写的新 rev 作为确认。v1 不采用：Bot 没有义务写新 rev，`replaces` 也待 O5。
+- artifact 的 Q7 设想用 Host 写的新 rev 作为确认。v1 按上面的 `k8.act` 结果确认，Bot 没有义务写新 rev。
 - 不可逆动作：`confirm_action` 总是先确认，带 `destructive` 或 `confirm` 的 `ActionSpec` 也先确认，都用 `role=alertdialog`（D4）。artifact 的 `requestAction` 在 `destructive || confirm` 时弹确认，`BASEB.confirm_action` 强制 `destructive: true`，与此一致。
 
 #### D7.6 上限核对
@@ -372,9 +372,9 @@ artifact 的 `LIMITS` 与 D6 的数值逐项一致，差别在执行范围。v1 
 
 | # | artifact 问题（`QUESTIONS`） | 裁定 | 理由 |
 |---|---|---|---|
-| 1 | `replaces` 是否是合适的原位更新机制 | 交 Owner（O5） | artifact 的行为与建议见 §5 O5 |
-| 2 | `replaces` 指向不存在的 widget | 交 Owner（O5）；采纳时报 `widget_not_found`、不写条目，可指向同一 Bot 任一未折叠的 widget，不计入每 Turn 8 个 | D6 已给出条件；锚点在第一个 rev 时固定（D2），跨 Turn 更新不移动位置；rev 上限 100 已防循环 |
-| 3 | `replaces` 能否改变组件 | 交 Owner（O5）；采纳时接受 artifact 的做法：不能，报 `widget_invalid` | 换组件就是新 widget；D2 的固定高度按组件成立 |
+| 1 | `replaces` 是否是合适的原位更新机制 | 采用 `replaces: <widgetId>` | Owner 裁定见 §5 O5 |
+| 2 | `replaces` 指向不存在的 widget | 报 `widget_not_found`、不写条目。替换可指向同一 Bot 任一未折叠的 widget，不计入每 Turn 8 个 | 其余拒绝情形见 D6。锚点在第一个 rev 时固定（D2），跨 Turn 更新不移动位置。rev 上限 100 已防循环 |
+| 3 | `replaces` 能否改变组件 | 组件必须相同，否则报 `widget_invalid` | 换组件就是新 widget，D2 的固定高度按组件成立 |
 | 4 | `specVersion` 放在哪里 | 修改 | 参数中可缺省、只接受 1，其余报 `widget_invalid`；条目上必带。不写 `upgrade_required` 条目，理由见 D7.1 表 |
 | 5 | `partial` 怎样表示 | 接受，只用于 `table`；否决给 `list` 与 `change_list` 加 `total` | D6 只给表格定义「showing N of M」；`list` 的 50 项上限由 schema 执行；`change_list` 是数据工具输出，行数受快照上限约束 |
 | 6 | 动作是否带 rev | 修改：不带 rev，actionKey 由 UI 随机生成并保存 | D7.5 |
@@ -429,11 +429,11 @@ artifact 在 `TURNS` 中声明 31 个 widget（7 个 Turn）。`buildInitial` �
 | w30 | `financial_trend` | `failed`：`validateSnapshot` 报 `periods[2].revenue` 为 `"n/a"`，快照保留。参考渲染器构建成功（`val()` 把非数值当 null），显示 `failedTable` 与退回的 Data 表 | `snapshot_invalid` |
 | w31 | `statement_chart` | `failed`：`C_PRLR` 的结果没有 `/statement`，pointer 未命中，快照为 null。参考渲染器的 `FIN.statement_chart` 读取 null 快照时抛错，`renderVals` 捕获后显示 `failedMsg`，没有退回表。`C_PRLR` 的 `compare.values` 是空对象，没有 widget 引用 | `snapshot_invalid` |
 
-依赖 O5 的条目：
+O5 原位更新的 fixture：
 
 - `liveUpdate` w05 rev 2：`liveStep` 以 `end` 为 2026-11-30 再调一次 `get_daily_bars`，snapshotRef 指向新调用，快照 181 点，`source.asOf` 为 2026-11-30，props 不变。
 - `liveUpdate` w22 rev 2：props 的 `value` 从 35 变为 60，其余 props 不变，快照仍为 null。
-- `rejected`：`replaces: 'w99'` 得到 `replaces_target_missing`。O5 采纳时为 `widget_not_found`；未采纳时 `replaces` 是未声明成员，报 `widget_invalid`。
+- `rejected`：`replaces: 'w99'` 在 artifact 中得到 `replaces_target_missing`，v1 报 `widget_not_found`（D6、O5）。
 
 #2554 把 artifact 转成 golden fixture 时：
 
@@ -519,8 +519,7 @@ O1–O4 已由 Owner 于 2026-11-27 裁定（[决议记录](https://github.com/A
 - **O2（已裁定：接受）**：snapshotRef 为 `{ server, tool, input, pointer? }`，取代 mock 的 `{ turnId, toolCallId }`。
 - **O3（已裁定：接受）**：v1 只在发起调用的 task 内解析 snapshotRef。
 - **O4（已裁定）**：下游 finance 数据工具将改为返回 snapshot 形状的 JSON，单个结果小于 64 KiB inline 上限；Host 只复制、不映射字段。
-- **O5（待 Owner 裁定）**：原位更新是否采用 `replaces`。
-  - artifact 的做法：`TYPES` 的 `ArgsCommon` 带 `replaces?: WidgetId`。`resolve` 检查目标在整个对话中存在（`existing` 跨 Turn 累积）、组件不变、`rev` 未到 100，然后以同一 id 写入 `rev + 1`；条目在 transcript 中的位置不变。它不检查目标是否属于同一 Bot、是否已被 clear 折叠（mock 只有一个对话），替换也不计入每 Turn 8 个（`resolve` 不计数）。`liveStep` 产出两条修订：w05 换了 snapshotRef 与快照、props 不变；w22 改了 props、快照仍为 null。`FIXTURE_DOC.rejected` 中指向 w99 的替换得到 `replaces_target_missing`。`QUESTIONS` 第 1 条另提出 Host 侧刷新：Host 按 snapshotRef 重跑数据工具，以不变的参数写新 rev。
-  - 建议：采纳 `replaces`，只用于模型发起的修订。Host 检查目标属于同一 Bot、未被 clear 折叠、组件不变、rev 未到 100；替换不计入每 Turn 8 个；锚点沿用第一个 rev 时确定的值（D2）；finance 替换的新 snapshotRef 在当前 task 内解析（O3）；`widget_not_found` 随之启用（D6）。D4 的 `(widgetId, action)` 绑定跨 rev 保留，修订后需要用户重新作答时，新 rev 使用新的 actionId。不采纳 Host 侧刷新：数据工具由引擎调用，Host 不调用；D5 只解析某个 task 中已观测到的结果，刷新没有 task 可以溯源，还会在模型之外多出一个 rev 写入者。
-  - 未采纳时：schema 不含 `replaces`，带它的参数报 `widget_invalid`；每次修订是一个新 widget；`liveUpdate` 两条与 w99 不进入 v1 fixture。
-- **D7（已补齐）**：spec v1 的类型、状态产生者、交互、上限核对、18 个开放问题的裁定与 fixture 清单见 D7，依据 owner 的 artifact 导出。
+- **O5（已裁定）**：模型用 `replaces: <widgetId>` 原位更新（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2553#issuecomment-7259410190)）。
+  - Host 检查目标 widget 存在、属于同一 Bot、未被 clear 折叠、组件不变且 `rev` 未达上限，通过后以同一 id 写入 `rev + 1`。目标不存在、属于其他 Bot 或已被 clear 折叠时报 `widget_not_found`（D6）。
+  - 参数与工具结果见 D7.1，跨 rev 交互见 D7.5，配额与替换规则见 D7.6–D7.7，fixture 见 D7.8。
+- **D7（已裁定）**：spec v1 依据 Owner 的 artifact 导出，在 [#2613](https://github.com/Ancienttwo/byok-sdk/pull/2613) 落地，见 D7。
