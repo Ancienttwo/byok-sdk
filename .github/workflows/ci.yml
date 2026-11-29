@@ -2611,6 +2611,106 @@ jobs:
           node examples/desktop-bot-app/scripts/nsh.mjs verify-bundle
           node examples/desktop-bot-app/scripts/nsh.mjs build --release --split
           node examples/desktop-bot-app/scripts/nsh.mjs verify-bundle
+      # #2462 Lane 3a: assemble and verify NSH Mixed packages in runner-local storage.
+      - name: Install Linux NSH packaging dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            desktop-file-utils autoconf automake libtool libfuse3-dev libzstd-dev zlib1g-dev
+      - name: Prepare the dynamically linked AppImage runtime and packager
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          tools="$RUNNER_TEMP/nsh-appimage-tools"
+          mkdir -p "$tools"
+          cd "$tools"
+          runtime_rev=fedfad51acc2860b2916a1eef32ba4a500ff31ef
+          curl -fsSLo runtime.tar.gz "https://codeload.github.com/AppImage/type2-runtime/tar.gz/$runtime_rev"
+          curl -fsSLo squashfuse.tar.gz https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz
+          curl -fsSLo appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          sha256sum -c <<'EOF'
+          e27ea3c837e9c660e1a9a2993b673ae93bbb53077330efba8654031e302d4e8e  runtime.tar.gz
+          db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3  squashfuse.tar.gz
+          ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool
+          EOF
+          chmod +x appimagetool
+          mkdir type2-runtime squashfuse
+          tar -xzf runtime.tar.gz -C type2-runtime --strip-components=1
+          tar -xzf squashfuse.tar.gz -C squashfuse --strip-components=1
+          (
+            cd squashfuse
+            ./autogen.sh
+            ./configure --disable-shared --without-xz --without-lzo --without-lz4
+            make -j"$(nproc)" libsquashfuse.la libsquashfuse_ll.la
+          )
+          # Embed BSD-licensed Squashfuse and use system FUSE and decompressors.
+          gcc -std=gnu99 -Os -D_FILE_OFFSET_BITS=64 "-DGIT_COMMIT=\"$runtime_rev\"" \
+            -I"$PWD" -T type2-runtime/src/runtime/data_sections.ld \
+            $(pkg-config --cflags fuse3) type2-runtime/src/runtime/runtime.c \
+            squashfuse/.libs/libsquashfuse_ll.a squashfuse/.libs/libsquashfuse.a \
+            $(pkg-config --libs fuse3 libzstd zlib) -o runtime-x86_64
+          # Write the Type 2 identification bytes after the ELF tools finish.
+          strip --strip-unneeded runtime-x86_64
+          printf 'AI\002' | dd of=runtime-x86_64 bs=1 count=3 seek=8 conv=notrunc status=none
+          {
+            printf 'AppImage Type 2 runtime (%s)\n\n' "$runtime_rev"
+            cat type2-runtime/LICENSE
+            printf '\nSquashfuse 0.5.2\n\n'
+            cat squashfuse/LICENSE
+          } > runtime-notice.txt
+      - name: Smoke the NSH Mixed deb and AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          CARGO_INCREMENTAL: '0'
+        run: |
+          tools="$RUNNER_TEMP/nsh-appimage-tools"
+          out="$RUNNER_TEMP/nsh-package"
+          PATH="$tools:$PATH" node examples/desktop-bot-app/scripts/nsh.mjs package --out "$out" \
+            --runtime-file "$tools/runtime-x86_64" --runtime-notice "$tools/runtime-notice.txt"
+          node examples/desktop-bot-app/scripts/package/nsh-package-smoke.mjs "$out"
+      - name: Smoke the ad-hoc signed NSH Mixed app and DMG
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          CARGO_INCREMENTAL: '0'
+        run: |
+          out="$RUNNER_TEMP/nsh-package"
+          node examples/desktop-bot-app/scripts/nsh.mjs package --out "$out"
+          node examples/desktop-bot-app/scripts/package/nsh-package-smoke.mjs "$out"
+      - name: Smoke the NSH Mixed installer with throwaway Windows signing
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CARGO_INCREMENTAL: '0'
+        run: |
+          $inno = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6'
+          $null = Get-Item (Join-Path $inno 'ISCC.exe')
+          $sdkBin = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $signTool = Get-ChildItem "$sdkBin\10.*\x64\signtool.exe" -File |
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
+          if (!$signTool) { throw 'Windows SDK SignTool not found' }
+          $env:Path = "$inno;$($signTool.DirectoryName);$env:Path"
+
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=BYOK NSH CI Smoke' `
+            -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(1)
+          $thumbprint = $cert.Thumbprint
+          $publicCert = Join-Path $env:RUNNER_TEMP 'nsh-smoke.cer'
+          try {
+            $null = Export-Certificate -Cert $cert -FilePath $publicCert
+            $null = Import-Certificate -FilePath $publicCert -CertStoreLocation Cert:\LocalMachine\Root
+            $env:BYOK_WINDOWS_CERT_SHA1 = $thumbprint
+            $out = Join-Path $env:RUNNER_TEMP 'nsh-package'
+            node examples/desktop-bot-app/scripts/nsh.mjs package --out $out --smoke-sign
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            node examples/desktop-bot-app/scripts/package/nsh-package-smoke.mjs $out
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item "Cert:\LocalMachine\Root\$thumbprint" -ErrorAction SilentlyContinue
+            Remove-Item "Cert:\CurrentUser\My\$thumbprint" -DeleteKey
+          }
       - name: NSH headless tests (QuickJS + Keys + 30-vector model-route parity)
         shell: bash
         env:

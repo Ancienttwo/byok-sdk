@@ -1,10 +1,11 @@
-// Invoke through ../nsh.mjs package [--out <new-directory>] [--sign].
+// Invoke through ../nsh.mjs package [--out <new-directory>] [--sign | --smoke-sign].
 // Linux builders supply --runtime-file <Type 2 runtime> and --runtime-notice <license and notices>.
 // Build on the target OS with the SDK built, Node's official SEA_NODE, and the Agent memory helper on macOS/Windows.
 // Windows also needs ISCC.exe on PATH. Linux needs binutils, desktop-file-utils, dpkg-deb and appimagetool,
 // plus a reviewed x86-64 AppImage Type 2 runtime built with dynamic libfuse, supplied via --runtime-file.
 // Signed macOS builds use a Developer ID identity in CSC_NAME and an existing BYOK_NOTARY_PROFILE.
 // Signed Windows builds use a certificate already in the user store, selected by BYOK_WINDOWS_CERT_SHA1.
+// --smoke-sign uses a throwaway Windows certificate without a timestamp.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -29,8 +30,10 @@ function run(tool, args, { capture = false, env } = {}) {
   });
 }
 
-function signingOptions(platform, enabled, env) {
-  if (!enabled) return undefined;
+function signingOptions(platform, { sign, 'smoke-sign': smokeSign }, env) {
+  assert.ok(!(sign && smokeSign), 'Use either --sign or --smoke-sign');
+  assert.ok(!smokeSign || platform === 'win32', '--smoke-sign applies only to Windows packaging');
+  if (!sign && !smokeSign) return undefined;
   if (platform === 'darwin') {
     assert.ok(env.CSC_NAME?.startsWith('Developer ID Application: ') && env.BYOK_NOTARY_PROFILE,
       'Set CSC_NAME to a Developer ID Application identity and BYOK_NOTARY_PROFILE to a notarytool keychain profile');
@@ -38,7 +41,7 @@ function signingOptions(platform, enabled, env) {
   }
   if (platform === 'win32') {
     assert.match(env.BYOK_WINDOWS_CERT_SHA1 ?? '', /^[a-f0-9]{40}$/i, 'Set BYOK_WINDOWS_CERT_SHA1 to a certificate thumbprint in the user store');
-    return { thumbprint: env.BYOK_WINDOWS_CERT_SHA1, timestamp: 'https://timestamp.digicert.com' };
+    return { thumbprint: env.BYOK_WINDOWS_CERT_SHA1, timestamp: sign ? 'https://timestamp.digicert.com' : undefined };
   }
   throw new Error('OS signing is supported for macOS and Windows');
 }
@@ -68,7 +71,8 @@ function verifyShellMetadata(nsh, { id, name, version }) {
 
 export async function runDesktopPackage(args, { root, readConfig, packageShell, verifyPackagedNsh }) {
   const { values } = parseArgs({ args, options: {
-    out: { type: 'string' }, sign: { type: 'boolean' }, 'runtime-file': { type: 'string' }, 'runtime-notice': { type: 'string' },
+    out: { type: 'string' }, sign: { type: 'boolean' }, 'smoke-sign': { type: 'boolean' },
+    'runtime-file': { type: 'string' }, 'runtime-notice': { type: 'string' },
   } });
   const { platform, arch, env } = process;
   const target = TARGETS[platform];
@@ -82,7 +86,7 @@ export async function runDesktopPackage(args, { root, readConfig, packageShell, 
   } else {
     assert.ok(runtime === undefined && runtimeNotice === undefined, '--runtime-file and --runtime-notice apply to Linux packaging');
   }
-  const signing = signingOptions(platform, values.sign, env);
+  const signing = signingOptions(platform, values, env);
   const config = readConfig();
   const output = values.out ? path.resolve(values.out) : path.join(root, 'dist', 'nsh-package');
   if (existsSync(output)) throw new Error(`NSH package output already exists: ${output}`);

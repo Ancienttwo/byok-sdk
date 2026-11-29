@@ -1,0 +1,67 @@
+// Verify the deliverables written by nsh.mjs package --out <directory>.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { accessSync, constants, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { sdkNativeAssetTargets } from '@byok-sdk/client';
+import { hostFile } from './bundle-host.mjs';
+import { verifyLinuxMetadata } from './nsh-linux.mjs';
+import { packageLayout } from './nsh-package.mjs';
+import { verifyKoffi } from './nsh-sign.mjs';
+
+const [output] = process.argv.slice(2);
+assert.ok(output, 'Usage: node nsh-package-smoke.mjs <package output>');
+const out = path.resolve(output);
+const platform = process.platform;
+const config = JSON.parse(readFileSync(new URL('../../nsh-app/nsh.json', import.meta.url), 'utf8'));
+const { name, id } = config;
+const { app, resources, runner, stem } = packageLayout(platform, config, out);
+const host = path.join(resources, 'host');
+const run = (tool, args, options) => execFileSync(tool, args, { stdio: 'inherit', ...options });
+
+accessSync(runner, constants.X_OK);
+accessSync(path.join(host, hostFile('sea')), constants.X_OK);
+
+function verifyLinuxInstall(root) {
+  const usr = path.join(root, 'usr');
+  const desktop = path.join(usr, 'share', 'applications', `${id}.desktop`);
+  const icon = path.join(usr, 'share', 'icons', 'hicolor', '256x256', 'apps', `${id}.png`);
+  accessSync(path.join(usr, 'bin', stem), constants.X_OK);
+  accessSync(path.join(usr, 'lib', id, 'resources', 'host', hostFile('sea')), constants.X_OK);
+  verifyLinuxMetadata({ desktop, icon, id, executable: stem });
+  run('desktop-file-validate', [desktop]);
+}
+
+if (platform === 'darwin') {
+  run('codesign', ['--verify', '--deep', '--strict', app]);
+  run('hdiutil', ['verify', path.join(out, `${name}.dmg`)]);
+} else if (platform === 'win32') {
+  run('signtool.exe', ['verify', '/pa', path.join(out, `${name}-setup.exe`)]);
+  verifyKoffi(host);
+  console.log(`Packaged koffi.node SHA-256 matches the SDK pin (${sdkNativeAssetTargets['win32-x64'].sha256})`);
+} else if (platform === 'linux') {
+  const debs = readdirSync(out).filter(file => file.endsWith('.deb'));
+  assert.equal(debs.length, 1, `Expected one .deb in ${out}`);
+  const work = mkdtempSync(path.join(tmpdir(), 'byok-nsh-package-smoke-'));
+  try {
+    const deb = path.join(work, 'deb');
+    run('dpkg-deb', ['--extract', path.join(out, debs[0]), deb]);
+    verifyLinuxInstall(deb);
+
+    run(path.join(out, `${name}-x86_64.AppImage`), ['--appimage-extract'], { cwd: work, stdio: ['ignore', 'ignore', 'inherit'] });
+    const appDir = path.join(work, 'squashfs-root');
+    accessSync(path.join(appDir, 'AppRun'), constants.X_OK);
+    accessSync(path.join(appDir, '.DirIcon'), constants.R_OK);
+    verifyLinuxInstall(appDir);
+    const desktop = path.join(appDir, `${id}.desktop`);
+    verifyLinuxMetadata({ desktop, icon: path.join(appDir, `${id}.png`), id, executable: stem });
+    run('desktop-file-validate', [desktop]);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+} else {
+  throw new Error(`Unsupported NSH smoke platform: ${platform}`);
+}
+
+console.log(`NSH Mixed package smoke passed on ${platform}-${process.arch}`);
