@@ -133,13 +133,20 @@ export class Conversation {
     }));
   }
 
-  /** Open K8 work keeps its frozen toolsets even after the owning Bot changes its selection. */
+  /** K8 can retain a Bot execution when its model disappears, and open work keeps its frozen toolsets. */
   activeToolsetUses(): { botId: string; toolsets: readonly string[] }[] {
     const { intents, executions } = this.bot.ledger.snapshot();
-    return Object.values(intents).filter(intent => intent.conclusion === undefined).map(({ execution, taskId }) => ({
-      botId: execution.payload.agentRef.agentId,
-      toolsets: [...(execution.payload.requiredToolsets ?? []), ...(executions[taskId]?.input.payload.requiredToolsets ?? [])],
-    }));
+    const { bots } = this.bot.snapshot().team;
+    return [
+      ...Object.values(bots).filter(bot => !bot.archived).map(bot => ({
+        botId: bot.id,
+        toolsets: [...(bot.toolsets ?? []), ...(bot.execution.payload.requiredToolsets ?? [])],
+      })),
+      ...Object.values(intents).filter(intent => intent.conclusion === undefined).map(({ execution, taskId }) => ({
+        botId: execution.payload.agentRef.agentId,
+        toolsets: [...(execution.payload.requiredToolsets ?? []), ...(executions[taskId]?.input.payload.requiredToolsets ?? [])],
+      })),
+    ];
   }
 
   /** Replaces K8's catalog. K8 refuses a catalog it cannot take and changes nothing; a Bot whose model left keeps its Turns blocked. */

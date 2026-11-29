@@ -26,6 +26,7 @@ const BRIDGE_ERROR_KEYS = {
   invalid_params: "error.invalid_params",
   mcp_toolset_revision_conflict: "mcp.refusal.mcp_toolset_revision_conflict",
   mcp_toolset_server_name_collision: "mcp.refusal.mcp_toolset_server_name_collision",
+  mcp_toolset_model_unsupported: "mcp.refusal.mcp_toolset_model_unsupported",
   unauthorized_method: "error.unauthorized_method",
   call_timeout: "error.call_timeout",
   contract_error: "error.contract_error",

@@ -13,7 +13,7 @@ import { collidingMcpServerName, type DeviceParams, type RemoveToolsetParams, ty
 import type { HostDomain, HostContext } from '../domains.ts';
 import { deviceSettings, exportDiagnostics } from './device.ts';
 import { daemonToolsets, isRecord, McpToolsetsDamagedError, mcpToolsetsStore } from './mcp-store.ts';
-import type { McpToolsetsFile, ToolsetBot } from './types.ts';
+import type { McpToolsetsFile, ToolsetBot, ToolsetReferenceRefusal } from './types.ts';
 import { settingsFile, settingsStore, type DreamingSetting } from './store.ts';
 
 /** Validates optional `settings.device` params once at the Host boundary (`null` arrives from FFI when omitted). */
@@ -61,17 +61,27 @@ function saveToolsetParams(params: unknown): SaveToolsetParams {
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error);
 const methodFailed = (error: unknown): BridgeError => new BridgeError('method_failed', errorMessage(error));
 
+type PolicyBot = ToolsetBot & { readonly archived: boolean; readonly toolsets?: readonly string[] };
+
 interface ToolsetUsePolicy {
-  bots(): readonly (ToolsetBot & { readonly archived: boolean; readonly toolsets?: readonly string[] })[];
+  bots(): readonly PolicyBot[];
   active(): readonly { readonly botId: string; readonly toolsets: readonly string[] }[];
   setReadOnlyToolsets(ids: readonly string[]): Promise<void>;
 }
 
-class ToolsetInUseError extends Error {
-  constructor(readonly bots: readonly ToolsetBot[]) {
-    super(`MCP toolsets are in use by ${bots.map(({ name }) => name).join(', ')}`);
-    this.name = 'ToolsetInUseError';
+class ToolsetReferenceError extends Error {
+  constructor(readonly code: ToolsetReferenceRefusal['code'], readonly bots: readonly ToolsetBot[], reason: string) {
+    super(`${reason}: ${bots.map(({ name }) => name).join(', ')}`);
+    this.name = 'ToolsetReferenceError';
   }
+}
+
+function registryCollision(registry: McpToolsetsFile, ids: readonly string[]): string | undefined {
+  return collidingMcpServerName(ids.map(id => {
+    const servers = registry.toolsets[id]?.config?.mcpServers;
+    // Inspect server names only. The SDK validates each definition before it enters the daemon.
+    return isRecord(servers) ? Object.keys(servers) : [];
+  }));
 }
 
 const admittedIds = ({ toolsets }: McpToolsetsFile): string[] => Object.keys(toolsets).filter(id => toolsets[id]!.botAdmitted).sort();
@@ -119,42 +129,48 @@ export class McpToolsetsController {
     return `sha256:${createHash('sha256').update(snapshot).digest('hex')}`;
   }
 
-  private revisionConflict(expectedRevision: string, sdkRevision: string): BotToolsetRefusal | undefined {
-    if (expectedRevision === this.registryRevision() && sdkRevision === this.committedStatus.revision) return undefined;
+  private revisionConflict(expectedRevision: string | undefined, sdkRevision: string):
+    (BotToolsetRefusal & { readonly code: 'mcp_toolset_revision_conflict' }) | undefined {
+    if ((expectedRevision === undefined || expectedRevision === this.registryRevision()) && sdkRevision === this.committedStatus.revision) return undefined;
     return { ok: false, code: 'mcp_toolset_revision_conflict', message: 'The MCP toolset registry changed. Reload it and try again.' };
   }
 
-  /** Called under the registry mutex before a changed Bot selection can reach the store and K8. */
-  checkBotToolsets(ids: readonly string[], expectedRevision: string): BotToolsetRefusal | undefined {
+  /** Validate the effective selection while holding the registry mutex. */
+  checkBotToolsets(ids: readonly string[], expectedRevision?: string): BotToolsetRefusal | undefined {
     const conflict = this.revisionConflict(expectedRevision, this.daemon.status().toolsets.revision);
     if (conflict) return conflict;
-    const serverNames = ids.map(id => {
-      const entry = this.current.toolsets[id];
-      if (!entry?.botAdmitted) throw new Error(`MCP toolset ${id} is not admitted for Bots`);
-      return Object.keys(entry.config.mcpServers);
-    });
-    const collision = collidingMcpServerName(serverNames);
+    for (const id of ids) {
+      if (!this.current.toolsets[id]?.botAdmitted) throw new Error(`MCP toolset ${id} is not admitted for Bots`);
+    }
+    const collision = registryCollision(this.current, ids);
     if (collision !== undefined) {
       return { ok: false, code: 'mcp_toolset_server_name_collision', message: `Selected toolsets share server name ${JSON.stringify(collision)}` };
     }
     return undefined;
   }
 
-  private assertUnused(next: McpToolsetsFile): void {
+  private assertUnused(next: McpToolsetsFile, bots: readonly PolicyBot[]): void {
     const withdrawn = new Set(Object.entries(this.current.toolsets)
       .filter(([id, entry]) => !Object.hasOwn(next.toolsets, id) || (entry.botAdmitted && !next.toolsets[id]!.botAdmitted))
       .map(([id]) => id));
     if (withdrawn.size === 0) return;
-    const policy = this.usePolicy();
-    const bots = policy.bots();
     const usesWithdrawn = (ids: readonly string[]) => ids.some(id => withdrawn.has(id));
     const users = new Set(bots.filter(bot => !bot.archived && usesWithdrawn(bot.toolsets ?? [])).map(bot => bot.id));
-    for (const { botId, toolsets } of policy.active()) {
+    for (const { botId, toolsets } of this.usePolicy().active()) {
       if (usesWithdrawn(toolsets)) users.add(botId);
     }
     if (users.size > 0) {
       const names = new Map(bots.map(({ id, name }) => [id, name]));
-      throw new ToolsetInUseError([...users].map(id => ({ id, name: names.get(id) ?? id })));
+      const referenced = [...users].map(id => ({ id, name: names.get(id) ?? id }));
+      throw new ToolsetReferenceError('mcp_toolset_in_use', referenced, 'MCP toolsets are in use by these Bots');
+    }
+  }
+
+  private assertSavedSelections(next: McpToolsetsFile, bots: readonly PolicyBot[]): void {
+    const affected = bots.filter(bot => !bot.archived && registryCollision(next, bot.toolsets ?? []) !== undefined)
+      .map(({ id, name }) => ({ id, name }));
+    if (affected.length > 0) {
+      throw new ToolsetReferenceError('mcp_toolset_server_name_collision', affected, 'MCP toolset server names collide for these Bots');
     }
   }
 
@@ -215,8 +231,8 @@ export class McpToolsetsController {
     try {
       return { ok: true, registry: await this.install(next, sdkRevision, true) };
     } catch (error) {
-      if (error instanceof ToolsetInUseError) {
-        return { ok: false, code: 'mcp_toolset_in_use', message: error.message, bots: error.bots };
+      if (error instanceof ToolsetReferenceError) {
+        return { ok: false, code: error.code, message: error.message, bots: error.bots };
       }
       if (error instanceof McpToolsetValidationError || error instanceof McpToolsetRevisionConflictError
         || error instanceof McpToolsetDefinitionRevisionConflictError) {
@@ -227,8 +243,10 @@ export class McpToolsetsController {
   }
 
   private async install(next: McpToolsetsFile, sdkRevision: string, persist: boolean): Promise<ToolsetRegistryView> {
-    this.assertUnused(next);
     const policy = this.usePolicy();
+    const bots = policy.bots();
+    this.assertUnused(next, bots);
+    this.assertSavedSelections(next, bots);
     const previous = this.admittedToolsets();
     const admitted = admittedIds(next);
     const receipt = this.daemon.reloadMcpToolsets(daemonToolsets(next), sdkRevision);

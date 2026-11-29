@@ -31,7 +31,7 @@ function selectedToolsets(input: unknown): readonly string[] {
   return result.data;
 }
 
-type CheckToolsets = (ids: readonly string[], revision: string) => BotToolsetRefusal | undefined;
+type CheckToolsets = (ids: readonly string[], revision?: string) => BotToolsetRefusal | undefined;
 
 /**
  * The Host side of the conversation UI: validates the renderer's params once, runs the store-first commands of
@@ -115,14 +115,17 @@ export class ConversationService {
     const profile: BotProfile = {
       id: text(value.id, 'id'), name: text(value.name, 'name'), role: text(value.role, 'role'), persona: text(value.persona, 'persona'), model: text(value.model, 'model'),
     };
-    if (value.toolsets === undefined) {
-      await this.#conversation.saveBot(profile);
-    } else {
-      const toolsets = selectedToolsets(value.toolsets);
-      const refusal = this.#checkToolsets(toolsets, text(value.toolsetsRevision, 'toolsetsRevision'));
-      if (refusal) return refusal;
-      await this.#conversation.saveBot({ ...profile, toolsets });
+    const selection = value.toolsets === undefined ? undefined : selectedToolsets(value.toolsets);
+    const revision = selection === undefined ? undefined : text(value.toolsetsRevision, 'toolsetsRevision');
+    const effective = selection ?? this.#store.roster().bots.find(bot => bot.id === profile.id)?.toolsets ?? [];
+    if (effective.length > 0 && !this.#models().some(model => model.id === profile.model && model.mcpToolsets === true)) {
+      return { ok: false, code: 'mcp_toolset_model_unsupported', message: `Model ${profile.model} does not support MCP toolsets` };
     }
+    if (effective.length > 0 || revision !== undefined) {
+      const refusal = this.#checkToolsets(effective, revision);
+      if (refusal) return refusal;
+    }
+    await this.#conversation.saveBot(selection === undefined ? profile : { ...profile, toolsets: selection });
     this.changed();
     return null;
   }

@@ -90,9 +90,14 @@ export interface ToolsetRegistryView {
 
 export type DesktopMcpToolsetRefusalCode = McpToolsetRefusalCode | 'mcp_toolset_server_name_collision' | 'mcp_toolset_in_use';
 
+export type ToolsetReferenceRefusal = {
+  readonly code: 'mcp_toolset_in_use' | 'mcp_toolset_server_name_collision';
+  readonly bots: readonly ToolsetBot[];
+};
+
 export type ToolsetMutationRefusal = { readonly ok: false; readonly message: string } & (
-  | { readonly code: 'mcp_toolset_in_use'; readonly bots: readonly ToolsetBot[] }
-  | { readonly code: Exclude<DesktopMcpToolsetRefusalCode, 'mcp_toolset_in_use'> }
+  | ToolsetReferenceRefusal
+  | { readonly code: McpToolsetRefusalCode }
 );
 
 export type ToolsetMutationResult =

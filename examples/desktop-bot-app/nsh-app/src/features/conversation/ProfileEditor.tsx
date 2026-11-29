@@ -82,6 +82,8 @@ export function ProfileEditor(props: ProfileEditorProps) {
   };
   const availability = (model: ModelChoice) => choiceAvailability(model, device()?.runtimes);
   const selected = () => props.models.find((model) => model.id === profile().model);
+  const supportsToolsets = () => selected()?.mcpToolsets === true;
+  const activeTab = () => tab() === "tools" && !supportsToolsets() ? "profile" : tab();
   const noneSelectable = computed(
     () => device() !== undefined && !props.models.some((model) => availability(model).selectable),
   );
@@ -101,6 +103,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
   const complete = () => {
     const current = profile();
     if (current.name === "" || current.role === "" || current.persona === "" || current.model === ""
+      || (selectedToolsets().length > 0 && !supportsToolsets())
       || (toolsetDraft() !== null && collision() !== undefined)) {
       return false;
     }
@@ -131,10 +134,10 @@ export function ProfileEditor(props: ProfileEditorProps) {
         </Text>
         <If when={!props.creating}>
           <Tabs testID="conv-profile-tabs" accessibilityLabel={t("profile.sheet")} class="self-start">
-            <Tab testID="conv-profile-tab-profile" selected={tab() === "profile"} onPress={() => tab.set("profile")}>
+            <Tab testID="conv-profile-tab-profile" selected={activeTab() === "profile"} onPress={() => tab.set("profile")}>
               {t("profile.profile")}
             </Tab>
-            <Tab testID="conv-profile-tab-tools" selected={tab() === "tools"} onPress={() => {
+            <Tab testID="conv-profile-tab-tools" selected={activeTab() === "tools"} disabled={!supportsToolsets()} onPress={() => {
               tab.set("tools");
               if (toolsetReads() === 0) refreshToolsets();
             }}>
@@ -148,7 +151,10 @@ export function ProfileEditor(props: ProfileEditorProps) {
         <If when={tab() === "memory"}>
           <BotMemoryPanel botId={props.initial.id} />
         </If>
-        <If when={tab() === "tools"}>
+        <If when={!props.creating && !supportsToolsets()}>
+          <Text class="text-xs text-muted-foreground">{t("mcp.refusal.mcp_toolset_model_unsupported")}</Text>
+        </If>
+        <If when={activeTab() === "tools"}>
           <BotToolsPanel
             registry={toolsets()}
             selected={selectedToolsets()}
@@ -161,7 +167,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
             onConfigure={openMcpSettings}
           />
         </If>
-        <If when={tab() === "profile"}>
+        <If when={activeTab() === "profile"}>
           <View class="gap-4">
             <Field label={t("profile.name")} required>
               <Input
@@ -290,7 +296,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
           >
             {t("common.close")}
           </Button>
-          <If when={!props.creating && tab() === "profile"}>
+          <If when={!props.creating && activeTab() === "profile"}>
             <Button
               testID="conv-profile-archive"
               variant="danger"

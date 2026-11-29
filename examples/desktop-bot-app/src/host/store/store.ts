@@ -1,5 +1,6 @@
+import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { readSqliteFileUnchanged, SQLITE_USER_OBJECT, sqliteOpenPath } from '@byok-sdk/core/sqlite-node';
+import { SQLITE_USER_OBJECT, sqliteOpenPath } from '@byok-sdk/core/sqlite-node';
 import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
 import type { BotProfile, BotRow, Roster, TranscriptEntry, TurnProjection, TurnRecord } from './types.ts';
 
@@ -112,11 +113,20 @@ export class HostStore {
 
   /** Opens the store and upgrades v1 in one transaction. Unsupported versions are refused before a writable open. */
   static open(file: string, now: () => number = Date.now): HostStore {
-    readSqliteFileUnchanged(file, db => assertSupportedStore(db, file));
-    const db = new DatabaseSync(sqliteOpenPath(file));
+    const dbPath = sqliteOpenPath(file);
+    if (file !== ':memory:' && statSync(dbPath, { throwIfNoEntry: false })) {
+      // A read-only SQLite connection sees committed WAL frames without checkpointing on close.
+      const reader = new DatabaseSync(dbPath, { readOnly: true });
+      try {
+        assertSupportedStore(reader, file);
+      } finally {
+        reader.close();
+      }
+    }
+    const db = new DatabaseSync(dbPath);
     const store = new HostStore(db, now);
     try {
-      // The writable connection also sees a WAL the main file does not hold yet.
+      // Recheck in case the existing file changed between the two opens.
       const version = assertSupportedStore(db, file);
       db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
       if (version !== SCHEMA_VERSION) {

@@ -183,8 +183,9 @@ function McpRegistry() {
     if (result.ok) {
       registry.mutate(result.registry);
       draft.set(null);
-    } else if (result.code === "mcp_toolset_in_use") {
-      failure.set(() => t("mcp.inUseByBots", { bots: result.bots.map(({ name }) => name).join(", ") }));
+    } else if ("bots" in result) {
+      const key = result.code === "mcp_toolset_in_use" ? "mcp.inUseByBots" : "mcp.collisionForBots";
+      failure.set(() => t(key, { bots: result.bots.map(({ name }) => name).join(", ") }));
     } else {
       failure.set(result.code);
     }

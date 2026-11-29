@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,6 +11,7 @@ import { createByokServer, listenLoopback, type ByokServer, type LoopbackListene
 import type { ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { createBotPersonaProjection, type AgentMessageInput } from '@byok-sdk/bot-collaboration';
 import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
+import { readSqliteFileUnchanged } from '@byok-sdk/core/sqlite-node';
 import { RESIDENT_MEMORY_MAX_BYTES } from '@byok-sdk/protocol/constants';
 import { agentHomesDir } from '../../recovery/stores.ts';
 import { executionCatalog } from '../conversation/catalog.ts';
@@ -343,6 +345,31 @@ it.each([
 it('catalog: refuses a Host whose composed adapters take no device-default selection', () => {
   expect(() => executionCatalog(BRAND, 'device', [composed('agy', ['byok'])], []))
     .toThrow('The Host composed no runtime adapter that takes a device-default selection');
+});
+
+it('refuses a newer committed WAL schema without checkpointing it', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-wal-'));
+  try {
+    const file = path.join(root, 'store.sqlite');
+    HostStore.open(file).close();
+    // Exit without closing the writer so its commit remains in the WAL.
+    execFileSync(process.execPath, ['-e', `
+      const { DatabaseSync } = require('node:sqlite');
+      const db = new DatabaseSync(process.argv[1]);
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 3 WHERE key = 'schema'; COMMIT;");
+      process.exit(0);
+    `, file]);
+    const version = (db: DatabaseSync) => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
+    expect(readSqliteFileUnchanged(file, version)).toBe(2);
+    const wal = `${file}-wal`;
+    const mainBefore = await readFile(file);
+    const walBefore = await readFile(wal);
+    expect(() => HostStore.open(file)).toThrow(/schema 3/);
+    expect(await readFile(file)).toEqual(mainBefore);
+    expect(await readFile(wal)).toEqual(walBefore);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 it.each([

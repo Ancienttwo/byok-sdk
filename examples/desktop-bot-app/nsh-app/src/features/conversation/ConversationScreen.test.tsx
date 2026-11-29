@@ -640,6 +640,18 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.waitFor("text:Selected by Bot a");
   });
 
+  test("Tools: a model without MCP support has a disabled tab and an explanation", async () => {
+    const calls: Call[] = [];
+    const app = await openConversation(conversationShell(calls, (params) => ({
+      ...snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [] }),
+      models: [{ ...MODELS[0], mcpToolsets: false }],
+    })));
+    await app.press("id:conv-bot-a");
+    await app.press("id:conv-edit-profile");
+    expect(app.accessibility("id:conv-profile-tab-tools")?.disabled).toBe(true);
+    expect(app.shows("text:This model does not support MCP toolsets.")).toBe(true);
+  });
+
   test("Memory: the selected Bot's summary and Memory tab read k8.memory only once that Bot shows", async () => {
     const calls: Call[] = [];
     const app = await openConversation(conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] })));

@@ -14,7 +14,7 @@ export interface SaveBotParams extends BotProfile {
 
 export type BotToolsetRefusal = {
   readonly ok: false;
-  readonly code: 'mcp_toolset_server_name_collision' | 'mcp_toolset_revision_conflict';
+  readonly code: 'mcp_toolset_server_name_collision' | 'mcp_toolset_revision_conflict' | 'mcp_toolset_model_unsupported';
   readonly message: string;
 };
 
