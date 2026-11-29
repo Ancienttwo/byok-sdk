@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import type { McpToolsetConfig } from '@byok-sdk/client';
@@ -54,8 +55,8 @@ export function mcpToolsetsStore(file: string) {
     },
     async write(next: McpToolsetsFile): Promise<void> {
       await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-      const temp = `${file}.tmp`;
-      // Claim the temporary path so an existing file or symlink cannot be overwritten.
+      // A crashed writer may leave a temp file. Each write claims its own path without following links.
+      const temp = `${file}.${randomUUID()}.tmp`;
       const handle = await open(temp, 'wx', 0o600);
       try {
         try {

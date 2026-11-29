@@ -81,6 +81,7 @@ export interface ToolsetView {
 }
 
 export interface ToolsetRegistryView {
+  /** Host revision covering SDK definitions and explicit Bot admission. */
   readonly revision: string;
   readonly toolsets: readonly ToolsetView[];
 }

@@ -1,4 +1,5 @@
 /** The Host side of the settings bridge domain (`src/bridge/domains/settings.ts`). Owned by A5 #1809. */
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   McpToolsetDefinitionRevisionConflictError, McpToolsetRevisionConflictError, McpToolsetValidationError,
@@ -79,15 +80,20 @@ export class McpToolsetsController {
     return result;
   }
 
+  private registryRevision(): string {
+    const { toolsets } = this.current;
+    const admission = Object.keys(toolsets).sort().map(id => [id, toolsets[id]!.botAdmitted]);
+    const snapshot = JSON.stringify([this.committedStatus.revision, admission]);
+    return `sha256:${createHash('sha256').update(snapshot).digest('hex')}`;
+  }
+
   private view(): ToolsetRegistryView {
     const live = this.daemon.status().toolsets;
-    // A same-user CLI reload can change the daemon alone. Keep the Host file paired with its
-    // last committed revision so an edit from this view gets the daemon's revision conflict.
+    // Mirror live observations only while the daemon is on the committed definitions.
     if (live.revision === this.committedStatus.revision) this.committedStatus = live;
-    const { revision, toolsets } = this.committedStatus;
     return {
-      revision,
-      toolsets: toolsets.map(({ id, definitionRevision, observation }) => {
+      revision: this.registryRevision(),
+      toolsets: this.committedStatus.toolsets.map(({ id, definitionRevision, observation }) => {
         const { config, botAdmitted } = this.current.toolsets[id]!;
         const { state, ...details } = observation ?? { state: 'unobserved' as const };
         return {
@@ -131,9 +137,17 @@ export class McpToolsetsController {
   }
 
   private async commit(next: McpToolsetsFile, expectedRevision: string): Promise<ToolsetMutationResult> {
+    const sdkRevision = this.daemon.status().toolsets.revision;
+    if (expectedRevision !== this.registryRevision() || sdkRevision !== this.committedStatus.revision) {
+      return {
+        ok: false,
+        code: 'mcp_toolset_revision_conflict',
+        message: 'The MCP toolset registry changed. Reload it before saving or removing a toolset.',
+      };
+    }
     let receipt: McpToolsetReloadReceipt;
     try {
-      receipt = this.daemon.reloadMcpToolsets(daemonToolsets(next), expectedRevision);
+      receipt = this.daemon.reloadMcpToolsets(daemonToolsets(next), sdkRevision);
     } catch (error) {
       if (error instanceof McpToolsetValidationError || error instanceof McpToolsetRevisionConflictError
         || error instanceof McpToolsetDefinitionRevisionConflictError) {

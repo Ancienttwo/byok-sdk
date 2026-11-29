@@ -188,7 +188,8 @@ function McpRegistry() {
     const current = draft();
     if (!current) return;
     await run("save", async () => {
-      if (!current.editing && registry()?.toolsets.some(({ id }) => id === current.id)) {
+      const saved = registry()?.toolsets.find(({ id }) => id === current.id);
+      if (!current.editing && saved) {
         failure.set(() => t("mcp.idExists"));
         return;
       }
@@ -200,8 +201,10 @@ function McpRegistry() {
         command: server.command, args: lines(server.args), approveTools: lines(server.approveTools),
       }]));
       apply(await saveToolset({
-        id: current.id, expectedRevision: current.expectedRevision, botAdmitted: current.botAdmitted,
+        id: current.id,
+        expectedRevision: current.expectedRevision,
         config: { exposure: current.exposure, mcpServers },
+        ...(current.botAdmitted === (saved?.botAdmitted ?? false) ? {} : { botAdmitted: current.botAdmitted }),
       }));
     });
   };

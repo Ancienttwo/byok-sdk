@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
@@ -118,6 +118,7 @@ describe('desktop Host composition', () => {
       const saved = await handlers['settings.saveToolset']({ id: 'first', config: toolset, expectedRevision: empty.revision });
       if (!saved.ok) throw new Error(saved.message);
       const { revision, toolsets: [row] } = saved.registry;
+      const sdkRevision = host.daemon.status().toolsets.revision;
       expect(revision).not.toBe(empty.revision);
       expect(row).toMatchObject({
         id: 'first', exposure: 'search', botAdmitted: false, lifecycle: 'unobserved',
@@ -133,18 +134,27 @@ describe('desktop Host composition', () => {
       await expect(handlers['settings.saveToolset']({ id: 'bad', config: { mcpServers: { local: { command: 'server' } } }, expectedRevision: revision }))
         .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_command_not_absolute' });
       expect(await readFile(file, 'utf8')).toBe(bytes);
-      expect(host.daemon.status().toolsets.revision).toBe(revision);
+      expect(host.daemon.status().toolsets.revision).toBe(sdkRevision);
 
-      // A temporary path the store did not create must survive a failed commit.
-      const tempFile = `${file}.tmp`;
-      await writeFile(tempFile, 'other writer', { flag: 'wx' });
-      await expect(handlers['settings.removeToolset']({ id: 'first', expectedRevision: revision }))
-        .rejects.toMatchObject({ code: 'method_failed' });
-      expect(await readFile(tempFile, 'utf8')).toBe('other writer');
-      await rm(tempFile);
+      // Block rename at the target and leave a stale temp beside it. Only the current write's temp may be removed.
+      const abandonedTemp = `${file}.tmp`;
+      const savedFile = `${file}.saved`;
+      await writeFile(abandonedTemp, 'abandoned write', { flag: 'wx' });
+      await rename(file, savedFile);
+      await mkdir(file);
+      try {
+        await expect(handlers['settings.removeToolset']({ id: 'first', expectedRevision: revision }))
+          .rejects.toMatchObject({ code: 'method_failed' });
+        expect(await readFile(abandonedTemp, 'utf8')).toBe('abandoned write');
+        expect((await readdir(path.dirname(file))).filter(name => name.startsWith(path.basename(file)) && name.endsWith('.tmp')))
+          .toEqual([path.basename(abandonedTemp)]);
+      } finally {
+        await rmdir(file);
+        await rename(savedFile, file);
+      }
       expect(await readFile(file, 'utf8')).toBe(bytes);
       expect(await handlers['settings.toolsets'](undefined)).toEqual(saved.registry);
-      expect(host.daemon.status().toolsets.revision).toBe(revision);
+      expect(host.daemon.status().toolsets.revision).toBe(sdkRevision);
       expect(onChanged).toHaveBeenCalledTimes(1);
 
       const [edited, stale] = await Promise.all([
@@ -154,14 +164,16 @@ describe('desktop Host composition', () => {
       if (!edited.ok) throw new Error(edited.message);
       expect(stale).toMatchObject({ ok: false, code: 'mcp_toolset_revision_conflict' });
       const editedBytes = await readFile(file, 'utf8');
+      expect(await readFile(abandonedTemp, 'utf8')).toBe('abandoned write');
 
       // A completed SDK admin reload changes the daemon independently of the Host file.
-      host.daemon.reloadMcpToolsets({}, edited.registry.revision);
+      const editedSdkRevision = host.daemon.status().toolsets.revision;
+      host.daemon.reloadMcpToolsets({}, editedSdkRevision);
       expect(await handlers['settings.toolsets'](undefined)).toEqual(edited.registry);
       await expect(handlers['settings.removeToolset']({ id: 'first', expectedRevision: edited.registry.revision }))
         .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_revision_conflict' });
       expect(await handlers['settings.reloadToolsets'](undefined)).toEqual(edited.registry);
-      expect(host.daemon.status().toolsets.revision).toBe(edited.registry.revision);
+      expect(host.daemon.status().toolsets.revision).toBe(editedSdkRevision);
       expect(await readFile(file, 'utf8')).toBe(editedBytes);
 
       await writeFile(file, '{');
@@ -173,14 +185,45 @@ describe('desktop Host composition', () => {
     }
     const reopened = await composeHost(config);
     try {
-      expect((await reopened.domains.handlers['settings.toolsets'](undefined)).toolsets)
-        .toMatchObject([{ id: 'first', botAdmitted: true, exposure: 'direct' }]);
-      const { revision } = reopened.daemon.status().toolsets;
+      const { revision, toolsets } = await reopened.domains.handlers['settings.toolsets'](undefined);
+      expect(toolsets).toMatchObject([{ id: 'first', botAdmitted: true, exposure: 'direct' }]);
       await expect(reopened.domains.handlers['settings.removeToolset']({ id: 'first', expectedRevision: revision }))
         .resolves.toMatchObject({ ok: true, registry: { toolsets: [] } });
       expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ schemaVersion: 1, toolsets: {} });
     } finally {
       await reopened.close();
+    }
+  });
+
+  it('refuses a stale config edit that would restore revoked Bot admission', { timeout: 120_000 }, async () => {
+    await makeRoot();
+    const optionsForHost = options();
+    const host = await composeHost(optionsForHost);
+    try {
+      const { handlers } = host.domains;
+      const config = { mcpServers: { docs: { command: path.join(root, 'docs-server') } } };
+      const empty = await handlers['settings.toolsets'](undefined);
+      const admitted = await handlers['settings.saveToolset']({ id: 'docs', config, botAdmitted: true, expectedRevision: empty.revision });
+      if (!admitted.ok) throw new Error(admitted.message);
+      const expectedRevision = admitted.registry.revision;
+      const sdkRevision = host.daemon.status().toolsets.revision;
+      const [revoked, stale] = await Promise.all([
+        handlers['settings.saveToolset']({ id: 'docs', config, botAdmitted: false, expectedRevision }),
+        handlers['settings.saveToolset']({
+          id: 'docs', config: { mcpServers: { docs: { command: path.join(root, 'other-server') } } },
+          botAdmitted: true, expectedRevision,
+        }),
+      ]);
+      expect(stale).toMatchObject({ ok: false, code: 'mcp_toolset_revision_conflict' });
+      if (!revoked.ok) throw new Error(revoked.message);
+      expect(revoked.registry.revision).not.toBe(expectedRevision);
+      expect(host.daemon.status().toolsets.revision).toBe(sdkRevision);
+      expect(JSON.parse(await readFile(mcpToolsetsFile(optionsForHost.hostStorageRoot), 'utf8'))).toEqual({
+        schemaVersion: 1,
+        toolsets: { docs: { config, botAdmitted: false } },
+      });
+    } finally {
+      await host.close();
     }
   });
 

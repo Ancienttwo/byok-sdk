@@ -240,7 +240,9 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.press("text:Edit");
     await app.press("id:mcp-save");
     await app.waitFor("text:Registry revision revision-3");
-    expect(calls.filter((call) => call.method === "settings.saveToolset").at(-1)?.params.expectedRevision).toBe("revision-2");
+    const savedParams = calls.filter((call) => call.method === "settings.saveToolset").at(-1)?.params;
+    expect(savedParams?.expectedRevision).toBe("revision-2");
+    expect(Object.hasOwn(savedParams, "botAdmitted")).toBe(false);
   });
 
   test("Refresh reads again and resets the draft; the models come from the shared k8.view", async () => {
