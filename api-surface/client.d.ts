@@ -290,16 +290,20 @@
 //   LocalTerminalRecord -> dist/daemon/journal/journal.d.ts
 //   LocalToolApprovalPolicy -> dist/daemon/approvals.d.ts
 //   LocalTransitionRecord -> dist/daemon/journal/journal.d.ts
+//   MCP_TOOLSET_VALIDATION_ERROR_CODES -> dist/daemon/toolset-registry.d.ts
 //   ManagedRuntimeId -> dist/adapters/managed-runtime-path.d.ts
 //   McpStdioServerConfig -> dist/types.d.ts
 //   McpToolsetConfig -> dist/types.d.ts
 //   McpToolsetDefinitionRevisionConflictError -> dist/daemon/toolset-registry.d.ts
 //   McpToolsetLifecycleState -> dist/types.d.ts
 //   McpToolsetObservation -> dist/types.d.ts
+//   McpToolsetRefusalCode -> dist/daemon/toolset-registry.d.ts
 //   McpToolsetRegistryStatus -> dist/types.d.ts
 //   McpToolsetReloadReceipt -> dist/types.d.ts
 //   McpToolsetRevisionConflictError -> dist/daemon/toolset-registry.d.ts
 //   McpToolsetStatus -> dist/types.d.ts
+//   McpToolsetValidationError -> dist/daemon/toolset-registry.d.ts
+//   McpToolsetValidationErrorCode -> dist/daemon/toolset-registry.d.ts
 //   MessageDraftDelta -> dist/types.d.ts
 //   NativeApprovalDecision -> dist/native-interactions.d.ts
 //   NativeInteractionCapabilities -> dist/native-interactions.d.ts
@@ -4016,17 +4020,26 @@ export declare class LocalTeamWorkspace {
 }
 export { LocalTeamWorkspace as LocalTeamWorkspaceService };
 // ==== @byok-sdk/client dist/daemon/toolset-registry.d.ts ====
+export declare const MCP_TOOLSET_VALIDATION_ERROR_CODES: readonly ['mcp_toolset_invalid_config', 'mcp_toolset_limit_exceeded', 'mcp_toolset_invalid_id', 'mcp_toolset_forbidden_field', 'mcp_toolset_invalid_exposure', 'mcp_toolset_invalid_server_name', 'mcp_toolset_reserved_server', 'mcp_toolset_invalid_command', 'mcp_toolset_command_option_like', 'mcp_toolset_command_not_absolute', 'mcp_toolset_invalid_args', 'mcp_toolset_invalid_approve_tools', 'mcp_toolset_invalid_expected_revision', 'mcp_toolset_unknown_toolset', 'mcp_toolset_invalid_observation'];
+export type McpToolsetValidationErrorCode = (typeof MCP_TOOLSET_VALIDATION_ERROR_CODES)[number];
+export declare class McpToolsetValidationError extends Error {
+    readonly code: McpToolsetValidationErrorCode;
+    constructor(code: McpToolsetValidationErrorCode, message: string);
+}
 export declare class McpToolsetRevisionConflictError extends Error {
     readonly expectedRevision: string;
     readonly actualRevision: string;
+    readonly code: 'mcp_toolset_revision_conflict';
     constructor(expectedRevision: string, actualRevision: string);
 }
 export declare class McpToolsetDefinitionRevisionConflictError extends Error {
     readonly toolsetId: string;
     readonly expectedRevision: string;
     readonly actualRevision: string;
+    readonly code: 'mcp_toolset_definition_revision_conflict';
     constructor(toolsetId: string, expectedRevision: string, actualRevision: string);
 }
+export type McpToolsetRefusalCode = McpToolsetValidationErrorCode | McpToolsetRevisionConflictError['code'] | McpToolsetDefinitionRevisionConflictError['code'];
 // ==== @byok-sdk/client dist/diagnostics/device-doctor.d.ts ====
 import type { DaemonConfig } from '../daemon/create-daemon.js';
 import type { RuntimeAdapter } from '../types.js';
@@ -4394,7 +4407,7 @@ export type { AgentMemoryRedactor, AgentMemoryProjectionGrant, AgentMemoryHosted
 export type { AgentEgressLaneStatus, AgentEgressStatus, } from './daemon/agent-egress-policy.js';
 export { AGENT_CONTENT_READ_CAPABILITIES, } from './daemon/agent-content-read.js';
 export type { AgentContentReadSurface, AgentContentReadDecision, AgentContentReadReason, AgentContentReadRoot, AgentContentReadPolicy, AgentContentReadPolicySelection, AgentContentReadRequest, AgentContentReadResult, AgentContentReadAllowed, AgentContentReadDenied, AgentContentSessionIdentity, AgentContentAuditReceipt, } from './daemon/agent-content-read.js';
-export { McpToolsetRevisionConflictError, McpToolsetDefinitionRevisionConflictError, } from './daemon/toolset-registry.js';
+export { MCP_TOOLSET_VALIDATION_ERROR_CODES, McpToolsetValidationError, McpToolsetRevisionConflictError, McpToolsetDefinitionRevisionConflictError, type McpToolsetValidationErrorCode, type McpToolsetRefusalCode, } from './daemon/toolset-registry.js';
 export type { ProgressBatcherOptions } from './daemon/progress-batcher.js';
 export { requestDeviceAssertion, requestTaskAssertion } from './daemon/assertion-client.js';
 export type { RequestDeviceAssertionOptions, RequestDeviceAssertionResult, RequestDeviceAssertionErrorCode, RequestTaskAssertionOptions, RequestTaskAssertionResult, RequestTaskAssertionErrorCode, } from './daemon/assertion-client.js';

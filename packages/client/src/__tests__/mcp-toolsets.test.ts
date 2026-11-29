@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { createEnvelope, type Envelope } from '@byok-sdk/protocol';
+import { createEnvelope, CONFIGURED_TOOLSETS_MAX_ITEMS, type Envelope } from '@byok-sdk/protocol';
 import { AgentHomeManager } from '../agent-home';
 import { isAgentMemorySecureFilesystemAvailable } from '../daemon/agent-memory';
 import { AgentSessionHandoffStore } from '../daemon/agent-session-handoff-store';
@@ -18,8 +18,14 @@ import {
   MCP_TOOLSET_PROBE_ADMISSION_TIMEOUT_MS,
   probeMcpServer,
 } from '../daemon/mcp-tools-probe';
-import { McpToolsetRegistry, McpToolsetRevisionConflictError } from '../daemon/toolset-registry';
-import { freezeRuntimeAdapterDescriptor, type McpToolsetConfig, type RuntimeCapabilities, type RuntimeAdapterPrepareInput, type RuntimeAdapterPrepareResult, type RuntimeOperationStartInput } from '../types';
+import { McpToolsetRegistry, type McpToolsetConfigInput } from '../daemon/toolset-registry';
+import {
+  McpToolsetDefinitionRevisionConflictError,
+  McpToolsetRevisionConflictError,
+  McpToolsetValidationError,
+  type McpToolsetValidationErrorCode,
+} from '../index';
+import { freezeRuntimeAdapterDescriptor, type McpToolsetConfig, type McpToolsetObservation, type RuntimeCapabilities, type RuntimeAdapterPrepareInput, type RuntimeAdapterPrepareResult, type RuntimeOperationStartInput } from '../types';
 import { StubRuntimeAdapter } from './fixtures/stub-adapter';
 import { observationOf } from './fixtures/mcp-observation';
 import { testHarnesses, testIngressBudget, acceptClaimSettlement } from './fixtures/activity-ingress';
@@ -547,7 +553,9 @@ describe('McpToolsetRegistry atomic reload and explicit observation authority', 
     registry.report('crm', crmRevision, { state: 'ready', observedAt: '2026-08-21T15:00:01.000Z' });
     const before = registry.status();
 
-    expect(() => registry.reload({}, `sha256:${'f'.repeat(64)}`)).toThrow(McpToolsetRevisionConflictError);
+    const staleReload = () => registry.reload({}, `sha256:${'f'.repeat(64)}`);
+    expect(staleReload).toThrow(McpToolsetRevisionConflictError);
+    expect(staleReload).toThrow(expect.objectContaining({ code: 'mcp_toolset_revision_conflict' }));
     expect(registry.status()).toEqual(before);
     expect(() =>
       registry.reload(
@@ -567,12 +575,15 @@ describe('McpToolsetRegistry atomic reload and explicit observation authority', 
     expect(receipt.changed).toBe(true);
     expect(receipt.toolsets.find((row) => row.id === 'mail')?.observation).toBeUndefined();
     expect(receipt.toolsets.find((row) => row.id === 'crm')?.observation?.state).toBe('ready');
-    expect(() =>
-      registry.report('mail', mailRevision, {
-        state: 'ready',
-        observedAt: '2026-08-21T15:00:02.000Z',
-      }),
-    ).toThrow(/definition revision conflict/);
+    const staleReport = () => registry.report('mail', mailRevision, {
+      state: 'ready',
+      observedAt: '2026-08-21T15:00:02.000Z',
+    });
+    expect(staleReport).toThrow(/definition revision conflict/);
+    expect(staleReport).toThrow(expect.toSatisfy((error: unknown) =>
+      error instanceof McpToolsetDefinitionRevisionConflictError
+      && error.code === 'mcp_toolset_definition_revision_conflict',
+    ));
     expect(JSON.stringify(receipt)).not.toMatch(/gmail-mcp|salesko-mcp|--stdio|TOKEN|secret/);
   });
 
@@ -594,6 +605,66 @@ describe('McpToolsetRegistry atomic reload and explicit observation authority', 
         reasonCode: 'raw message with spaces',
       }),
     ).toThrow(/reasonCode/);
+  });
+});
+
+describe('McpToolsetRegistry validation refusal codes', () => {
+  const server = { command: path.resolve('fixture-mcp') };
+  const definition = (configuredServer: unknown) => ({ crm: { mcpServers: { crm: configuredServer } } });
+  const observation = { state: 'ready', observedAt: '2026-08-21T15:00:00.000Z' } as const;
+  const validationError = (code: McpToolsetValidationErrorCode) => expect.toSatisfy(
+    (error: unknown) => error instanceof McpToolsetValidationError && error.code === code,
+  );
+
+  it.each<[string, unknown, McpToolsetValidationErrorCode]>([
+    ['registry shape', [], 'mcp_toolset_invalid_config'],
+    ['toolset count', Object.fromEntries(Array.from(
+      { length: CONFIGURED_TOOLSETS_MAX_ITEMS + 1 }, (_, i) => [`crm-${i}`, definition(server).crm],
+    )), 'mcp_toolset_limit_exceeded'],
+    ['toolset id', { CRM: definition(server).crm }, 'mcp_toolset_invalid_id'],
+    ['toolset shape', { crm: null }, 'mcp_toolset_invalid_config'],
+    ['unknown toolset field', { crm: { ...definition(server).crm, readOnly: true } }, 'mcp_toolset_forbidden_field'],
+    ['exposure', { crm: { ...definition(server).crm, exposure: 'public' } }, 'mcp_toolset_invalid_exposure'],
+    ['server map shape', { crm: { mcpServers: [] } }, 'mcp_toolset_invalid_config'],
+    ['server count', { crm: { mcpServers: {} } }, 'mcp_toolset_limit_exceeded'],
+    ['server id', { crm: { mcpServers: { CRM: server } } }, 'mcp_toolset_invalid_server_name'],
+    ['runtime server name', { crm: { mcpServers: { 'crm.probe': server } } }, 'mcp_toolset_invalid_server_name'],
+    ['reserved server name', { crm: { mcpServers: { byokagentmessage: server } } }, 'mcp_toolset_reserved_server'],
+    ['server shape', definition(null), 'mcp_toolset_invalid_config'],
+    ['unknown server field', definition({ ...server, env: {} }), 'mcp_toolset_forbidden_field'],
+    ['command shape', definition({ command: '' }), 'mcp_toolset_invalid_command'],
+    ['option-like command', definition({ command: '-n' }), 'mcp_toolset_command_option_like'],
+    ['relative command', definition({ command: './fixture-mcp' }), 'mcp_toolset_command_not_absolute'],
+    ['args shape', definition({ ...server, args: '--stdio' }), 'mcp_toolset_invalid_args'],
+    ['arg value', definition({ ...server, args: [''] }), 'mcp_toolset_invalid_args'],
+    ['approveTools', definition({ ...server, approveTools: ['*'] }), 'mcp_toolset_invalid_approve_tools'],
+  ])('reports a typed refusal for invalid %s', (_label, configured, code) => {
+    const registry = new McpToolsetRegistry();
+    expect(() => registry.reload(configured as McpToolsetConfigInput, registry.status().revision))
+      .toThrow(validationError(code));
+  });
+
+  it('reports an invalid expected revision or an unknown toolset', () => {
+    const registry = new McpToolsetRegistry();
+    expect(() => registry.reload({}, 'invalid-revision'))
+      .toThrow(validationError('mcp_toolset_invalid_expected_revision'));
+    expect(() => registry.report('crm', registry.status().revision, observation))
+      .toThrow(validationError('mcp_toolset_unknown_toolset'));
+  });
+
+  it.each<[string, unknown]>([
+    ['shape', null],
+    ['field', { ...observation, unexpected: true }],
+    ['state', { ...observation, state: 'running' }],
+    ['timestamp', { ...observation, observedAt: 'invalid' }],
+    ['timestamp format', { ...observation, observedAt: '2026-08-21T15:00:00Z' }],
+    ['version', { ...observation, version: '' }],
+    ['reason code', { ...observation, reasonCode: 'invalid reason' }],
+  ])('reports a typed refusal for an invalid observation %s', (_label, input) => {
+    const registry = new McpToolsetRegistry({ crm: { mcpServers: { crm: server } } });
+    const { definitionRevision } = registry.status().toolsets[0]!;
+    expect(() => registry.report('crm', definitionRevision, input as McpToolsetObservation))
+      .toThrow(validationError('mcp_toolset_invalid_observation'));
   });
 });
 

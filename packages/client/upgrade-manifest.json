@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "da65cb2a96d70c7a44c7a90fcd98efd15e5bce53b1cba60a0088712da1e65712"
+    "snapshotSha256": "a89fb106891bd1415155fba2cad552d3e561cbc6e44416e5f0685bb11be9d3f0"
   },
   "configFields": {
     "status": "tracked",
@@ -183,6 +183,20 @@
       "items": [
         "export:@byok-sdk/bot-collaboration#BotCollaboration"
       ]
+    },
+    {
+      "id": "mcp-toolset-refusal-codes",
+      "impact": "additive",
+      "summary": "Hosts can read typed codes from McpToolsetValidationError and the two MCP toolset revision conflict errors to handle registry refusals.",
+      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2598",
+      "items": [
+        "export:@byok-sdk/client#MCP_TOOLSET_VALIDATION_ERROR_CODES",
+        "export:@byok-sdk/client#McpToolsetDefinitionRevisionConflictError",
+        "export:@byok-sdk/client#McpToolsetRefusalCode",
+        "export:@byok-sdk/client#McpToolsetRevisionConflictError",
+        "export:@byok-sdk/client#McpToolsetValidationError",
+        "export:@byok-sdk/client#McpToolsetValidationErrorCode"
+      ]
     }
   ],
   "changes": [
@@ -222,6 +236,36 @@
       "item": "export:@byok-sdk/client#CursorAdapterOptions",
       "change": "added",
       "entry": "cursor-agent-cli"
+    },
+    {
+      "item": "export:@byok-sdk/client#MCP_TOOLSET_VALIDATION_ERROR_CODES",
+      "change": "added",
+      "entry": "mcp-toolset-refusal-codes"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpToolsetDefinitionRevisionConflictError",
+      "change": "changed",
+      "entry": "mcp-toolset-refusal-codes"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpToolsetRefusalCode",
+      "change": "added",
+      "entry": "mcp-toolset-refusal-codes"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpToolsetRevisionConflictError",
+      "change": "changed",
+      "entry": "mcp-toolset-refusal-codes"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpToolsetValidationError",
+      "change": "added",
+      "entry": "mcp-toolset-refusal-codes"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpToolsetValidationErrorCode",
+      "change": "added",
+      "entry": "mcp-toolset-refusal-codes"
     },
     {
       "item": "export:@byok-sdk/client#RuntimeAdapter",

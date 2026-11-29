@@ -258,8 +258,12 @@ export type {
   AgentContentAuditReceipt,
 } from './daemon/agent-content-read.js';
 export {
+  MCP_TOOLSET_VALIDATION_ERROR_CODES,
+  McpToolsetValidationError,
   McpToolsetRevisionConflictError,
   McpToolsetDefinitionRevisionConflictError,
+  type McpToolsetValidationErrorCode,
+  type McpToolsetRefusalCode,
 } from './daemon/toolset-registry.js';
 export type { ProgressBatcherOptions } from './daemon/progress-batcher.js';
 
