@@ -1,6 +1,7 @@
 import { RuntimeEnvironmentUnavailableError } from '../runtime/environment.js';
 import { preparedResultProjection } from '../agent-memory/prepared-agent-result.js';
 import type { PreparedAgentMemoryMode } from '@byok-sdk/protocol';
+import { collidingMcpToolsetServerName } from '@byok-sdk/protocol/constants';
 import { observePreparedMemory, preparedMemoryProjection, type PreparedAgentMemoryHelper, type PreparedAgentMemoryState } from '../agent-memory/prepared-agent-memory.js';
 import { projectPiMcpEnvironment } from '../adapters/pi/mcp-environment.js';
 import {
@@ -182,6 +183,9 @@ export async function resolvePreparedToolBinding(
     toolsetId: string;
     server: Readonly<McpStdioServerConfig>;
   }>();
+  // Each toolset's declared names, checked as a prefix: the shared rule then
+  // refuses at the same toolset this loop used to reach the duplicate at.
+  const declaredServerNames: string[][] = [];
   for (const toolsetId of input.requiredToolsets) {
     const toolset = snapshot.toolsets.get(toolsetId);
     const definitionRevision = snapshot.definitionRevisions.get(toolsetId);
@@ -200,14 +204,16 @@ export async function resolvePreparedToolBinding(
       );
     }
     toolsetDefinitionRevisions[toolsetId] = definitionRevision;
+    declaredServerNames.push(Object.keys(toolset.mcpServers));
+    const collidingServerName = collidingMcpToolsetServerName(declaredServerNames);
+    if (collidingServerName !== undefined) {
+      return refuse(
+        'unsupported_input',
+        'required_toolset_server_name_collision',
+        `required MCP toolsets collide on server name ${JSON.stringify(collidingServerName)}`,
+      );
+    }
     for (const [serverName, server] of Object.entries(toolset.mcpServers)) {
-      if (servers.has(serverName)) {
-        return refuse(
-          'unsupported_input',
-          'required_toolset_server_name_collision',
-          `required MCP toolsets collide on server name ${JSON.stringify(serverName)}`,
-        );
-      }
       servers.set(serverName, {
         toolsetId,
         // Reduced to `{command, args}`, exactly as `TaskRunner` projects it:

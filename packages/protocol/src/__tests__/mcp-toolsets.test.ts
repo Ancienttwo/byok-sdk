@@ -4,6 +4,7 @@ import {
   ConfiguredToolsetsSchema,
   MESSAGE_PAYLOAD_SCHEMAS,
   ToolsetIdSchema,
+  collidingMcpToolsetServerName,
   createEnvelope,
 } from '../index';
 import { ConnHelloPayloadSchema } from '../messages';
@@ -87,5 +88,11 @@ describe('requiredToolsets on an Agent offer', () => {
     });
     expect(parsed.configuredToolsets).toEqual(['salesko.connectors']);
     expect(JSON.stringify(parsed)).not.toMatch(/command|args|env|header|secret/i);
+  });
+
+  it('names the first server a second toolset declares and passes an unambiguous selection', () => {
+    expect(collidingMcpToolsetServerName([])).toBeUndefined();
+    expect(collidingMcpToolsetServerName([['docs'], ['mail']])).toBeUndefined();
+    expect(collidingMcpToolsetServerName([['docs'], ['mail', 'docs']])).toBe('docs');
   });
 });

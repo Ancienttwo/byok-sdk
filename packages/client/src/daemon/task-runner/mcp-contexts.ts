@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { AgentMessageEgressRequirement, TerminalProjectionSelection } from '@byok-sdk/protocol';
+import { collidingMcpToolsetServerName } from '@byok-sdk/protocol/constants';
 import type { McpStdioServerConfig } from '../../types.js';
 import type { AgentRef } from '../../agent-home.js';
 import { AGENT_MEMORY_MCP_SERVER_NAME, AGENT_MESSAGE_MCP_SERVER_NAME, AGENT_RESULT_MCP_SERVER_NAME } from '../../sdk-reserved-mcp.js';
@@ -256,6 +257,9 @@ export function resolveMcpServers(
   const toolsetIdByServer = new Map<string, string>();
   const definitions: Record<string, string> = Object.create(null);
   const approvals: Record<string, readonly string[]> = Object.create(null);
+  // Each toolset's declared names, checked as a prefix: the shared rule then
+  // refuses at the same toolset this loop used to reach the duplicate at.
+  const declaredServerNames: string[][] = [];
   for (const toolsetId of requiredToolsets) {
     const toolset = snapshot.toolsets.get(toolsetId);
     if (!toolset) {
@@ -265,13 +269,15 @@ export function resolveMcpServers(
     if (revision !== undefined) definitions[toolsetId] = revision;
     const search = toolset.exposure === 'search';
     const destination = search ? searchServers : servers;
+    declaredServerNames.push(Object.keys(toolset.mcpServers));
+    const collidingServerName = collidingMcpToolsetServerName(declaredServerNames);
+    if (collidingServerName !== undefined) {
+      return {
+        ok: false,
+        reason: `required MCP toolsets collide on server name "${collidingServerName}"; refusing ambiguous projection`,
+      };
+    }
     for (const [serverName, server] of Object.entries(toolset.mcpServers)) {
-      if (toolsetIdByServer.has(serverName)) {
-        return {
-          ok: false,
-          reason: `required MCP toolsets collide on server name "${serverName}"; refusing ambiguous projection`,
-        };
-      }
       destination[serverName] = Object.freeze({
         command: server.command,
         ...(server.args ? { args: Object.freeze([...server.args]) } : {}),

@@ -474,6 +474,7 @@
 //   checkResultDocument -> dist/messages.d.ts
 //   checkResultSchema -> dist/result-schema.d.ts
 //   checkRoutineSchedule -> dist/routine-schedule.d.ts
+//   collidingMcpToolsetServerName -> dist/constants.d.ts
 //   composeBotTurnOutcomeSchema -> dist/bot-turn-outcome.d.ts
 //   createEnvelope -> dist/codec.d.ts
 //   decodeEnvelope -> dist/codec.d.ts
@@ -570,6 +571,7 @@
 //   TaskState -> dist/task-state.d.ts
 //   TruncateOptions -> dist/failure-reason.d.ts
 //   boundFailureReason -> dist/failure-reason.d.ts
+//   collidingMcpToolsetServerName -> dist/constants.d.ts
 //   isPreparedAgentMemoryMode -> dist/capability-constants.d.ts
 //   redactSecrets -> dist/failure-reason.d.ts
 //   truncateUtf8 -> dist/failure-reason.d.ts
@@ -2228,6 +2230,7 @@ export declare const RUNTIME_IDS: readonly ["pi", "claude", "codex"];
 export declare const RUNTIME_UNAVAILABLE_CAUSES: readonly ["not_installed", "not_executable", "probe_timeout", "probe_failed", "app_server_unavailable", "acp_unavailable", "platform_unsupported", "environment_unavailable", "version_blocked", "runtime_not_configured", "runtime_not_allowed", "none_available", "agent_user_context_unavailable"];
 export type RuntimeUnavailableCause = (typeof RUNTIME_UNAVAILABLE_CAUSES)[number];
 export declare const TERMINAL_INFERENCE_USAGE_MODEL_MAX_LENGTH = 160;
+export declare function collidingMcpToolsetServerName(serverNamesByToolset: Iterable<readonly string[]>): string | undefined;
 // ==== @byok-sdk/protocol dist/dream.d.ts ====
 import type { HandoffPack } from './handoff-pack.js';
 export interface DreamWindow {

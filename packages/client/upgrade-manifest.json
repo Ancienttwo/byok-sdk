@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "a89fb106891bd1415155fba2cad552d3e561cbc6e44416e5f0685bb11be9d3f0"
+    "snapshotSha256": "983de63f74dedb7b1f7779faa4507886464c6cc2427a4023eda3b1b40f092ed5"
   },
   "configFields": {
     "status": "tracked",
@@ -196,6 +196,16 @@
         "export:@byok-sdk/client#McpToolsetRevisionConflictError",
         "export:@byok-sdk/client#McpToolsetValidationError",
         "export:@byok-sdk/client#McpToolsetValidationErrorCode"
+      ]
+    },
+    {
+      "id": "mcp-toolset-server-name-collision",
+      "impact": "additive",
+      "summary": "@byok-sdk/protocol/constants adds collidingMcpToolsetServerName, the one predicate every consumer uses to refuse a toolset selection in which two toolsets declare the same stdio MCP server name. Hosts and renderers call it instead of keeping a local copy.",
+      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2603",
+      "items": [
+        "export:@byok-sdk/protocol#collidingMcpToolsetServerName",
+        "export:@byok-sdk/protocol/constants#collidingMcpToolsetServerName"
       ]
     }
   ],
@@ -533,6 +543,11 @@
       "entry": "harness-service-tier"
     },
     {
+      "item": "export:@byok-sdk/protocol#collidingMcpToolsetServerName",
+      "change": "added",
+      "entry": "mcp-toolset-server-name-collision"
+    },
+    {
       "item": "export:@byok-sdk/protocol#harnessSupportsTarget",
       "change": "changed",
       "entry": "harness-service-tier"
@@ -566,6 +581,11 @@
       "item": "export:@byok-sdk/protocol/constants#SKILL_SELECTION_CAPABILITY",
       "change": "added",
       "entry": "task-scoped-skills-wire"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#collidingMcpToolsetServerName",
+      "change": "added",
+      "entry": "mcp-toolset-server-name-collision"
     },
     {
       "item": "export:@byok-sdk/server#AgentResumeDispatchInput",

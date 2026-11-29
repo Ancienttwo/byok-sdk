@@ -5,9 +5,10 @@ import {
   McpToolsetDefinitionRevisionConflictError, McpToolsetRevisionConflictError, McpToolsetValidationError,
   type Daemon, type McpToolsetRegistryStatus, type McpToolsetReloadReceipt,
 } from '@byok-sdk/client';
+import { collidingMcpToolsetServerName } from '@byok-sdk/protocol/constants';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { BotToolsetRefusal } from '../../bridge/domains/k8.ts';
-import { collidingMcpServerName, type DeviceParams, type RemoveToolsetParams, type SaveToolsetParams,
+import { type DeviceParams, type RemoveToolsetParams, type SaveToolsetParams,
   type SettingsMethods, type ToolsetMutationResult, type ToolsetRegistryView,
 } from '../../bridge/domains/settings.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
@@ -77,7 +78,7 @@ class ToolsetReferenceError extends Error {
 }
 
 function registryCollision(registry: McpToolsetsFile, ids: readonly string[]): string | undefined {
-  return collidingMcpServerName(ids.map(id => {
+  return collidingMcpToolsetServerName(ids.map(id => {
     const servers = registry.toolsets[id]?.config?.mcpServers;
     // Inspect server names only. The SDK validates each definition before it enters the daemon.
     return isRecord(servers) ? Object.keys(servers) : [];

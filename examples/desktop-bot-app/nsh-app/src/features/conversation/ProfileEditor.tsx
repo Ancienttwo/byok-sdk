@@ -1,7 +1,7 @@
 import { t } from "../../i18n.ts";
 import { computed, resource, signal, Text, View } from "nsh";
+import { collidingMcpToolsetServerName } from "@byok-sdk/protocol/constants";
 import type { ModelChoice } from "../../../../src/host/conversation/catalog.ts";
-import { collidingMcpServerName } from "../../../../src/bridge/domains/settings.ts";
 import type { BotProfile } from "../../../../src/host/store/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { archiveBot, hostReady, openMcpSettings, readDevice, readToolsets, saveBot, setActiveSection } from "../../store.ts";
@@ -38,7 +38,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
   const toolsetReads = signal(0);
   const toolsets = resource(() => hostReady() && toolsetReads() > 0 ? toolsetReads() : false, readToolsets);
   const selectedToolsets = () => toolsetDraft()?.ids ?? savedToolsets;
-  const collision = computed(() => collidingMcpServerName((toolsets()?.toolsets ?? [])
+  const collision = computed(() => collidingMcpToolsetServerName((toolsets()?.toolsets ?? [])
     .filter(({ id }) => selectedToolsets().includes(id)).map(({ servers }) => servers.map(({ name }) => name))));
   const refreshToolsets = () => {
     toolsetDraft.set(null);
