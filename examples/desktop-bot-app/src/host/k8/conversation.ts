@@ -23,6 +23,7 @@ export interface ConversationOptions {
   readonly execution: ExecutionTemplate;
   /** The brand catalog as K8 `models`: a Bot's `model` is one of these keys. */
   readonly models: Readonly<Record<string, ExecutionTemplate>>;
+  readonly readOnlyToolsets: readonly string[];
   /** K8's `dreaming` from the user's settings (`dreamingOption`): `false` turns dreaming off and ends open dream routines. */
   readonly dreaming: { readonly models: readonly string[] } | false;
   readonly now?: () => number;
@@ -39,7 +40,7 @@ export class ReplyReadbackError extends Error {
 }
 
 function teamSnapshot(roster: Roster): TeamSnapshot {
-  return { revision: roster.revision, bots: roster.bots.map(bot => ({ ...bot, mainBot: false })) };
+  return { revision: roster.revision, bots: roster.bots.map(({ skills: _skills, ...bot }) => ({ ...bot, mainBot: false })) };
 }
 function sha256(text: string): string {
   return `sha256:${createHash('sha256').update(text).digest('hex')}`;
@@ -72,7 +73,7 @@ export class Conversation {
     try {
       bot = new BotCollaboration(options.server, ledger, {
         botId: options.execution.payload.agentRef.agentId, execution: options.execution, models: { ...options.models },
-        team: 'external', dreaming: options.dreaming,
+        team: 'external', dreaming: options.dreaming, readOnlyToolsets: options.readOnlyToolsets,
         // The template has no connectors, so no Turn is offered `confirmable_action` and no routine actions (#1499 s1.4).
         outcome: { actions: { turn: ['delegate', 'ask_user'] } },
         connector: async () => { throw new Error('This Host has no connectors'); },
@@ -130,6 +131,22 @@ export class Conversation {
       checkTeamSnapshot(teamSnapshot(candidate));
       if (prior?.model !== profile.model && !Object.hasOwn(this.models, profile.model)) throw new Error(`Unavailable model: ${profile.model}`);
     }));
+  }
+
+  /** K8 can retain a Bot execution when its model disappears, and open work keeps its frozen toolsets. */
+  activeToolsetUses(): { botId: string; toolsets: readonly string[] }[] {
+    const { intents, executions } = this.bot.ledger.snapshot();
+    const { bots } = this.bot.snapshot().team;
+    return [
+      ...Object.values(bots).filter(bot => !bot.archived).map(bot => ({
+        botId: bot.id,
+        toolsets: [...(bot.toolsets ?? []), ...(bot.execution.payload.requiredToolsets ?? [])],
+      })),
+      ...Object.values(intents).filter(intent => intent.conclusion === undefined).map(({ execution, taskId }) => ({
+        botId: execution.payload.agentRef.agentId,
+        toolsets: [...(execution.payload.requiredToolsets ?? []), ...(executions[taskId]?.input.payload.requiredToolsets ?? [])],
+      })),
+    ];
   }
 
   /** Replaces K8's catalog. K8 refuses a catalog it cannot take and changes nothing; a Bot whose model left keeps its Turns blocked. */

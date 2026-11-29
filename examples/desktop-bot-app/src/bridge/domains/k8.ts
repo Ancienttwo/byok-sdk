@@ -7,11 +7,22 @@ import type { BotMemory, ConversationSnapshot } from '../../host/conversation/ty
 import type { BotProfile } from '../../host/store/types.ts';
 import type { BridgeDomain } from '../domain.ts';
 
+export interface SaveBotParams extends BotProfile {
+  /** Required when submitting a toolset selection, including an explicit empty selection. */
+  readonly toolsetsRevision?: string;
+}
+
+export type BotToolsetRefusal = {
+  readonly ok: false;
+  readonly code: 'mcp_toolset_server_name_collision' | 'mcp_toolset_revision_conflict' | 'mcp_toolset_model_unsupported';
+  readonly message: string;
+};
+
 export interface K8Methods {
   /** The rail, the brand's roles, the model choices with each one's runtime, and the selected Bot's conversation. */
   'k8.view': { params: { botId: string | null }; result: ConversationSnapshot };
   /** Creates (under a renderer-made id, reused on retry) or edits a Bot. */
-  'k8.saveBot': { params: BotProfile; result: null };
+  'k8.saveBot': { params: SaveBotParams; result: null | BotToolsetRefusal };
   /** Archives a Bot for good. */
   'k8.archiveBot': { params: { id: string }; result: null };
   /** One send keyed by the renderer's action id, reused on retry. */

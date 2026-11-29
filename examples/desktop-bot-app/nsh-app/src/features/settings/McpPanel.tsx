@@ -4,7 +4,7 @@ import type {
 } from "../../../../src/bridge/domains/settings.ts";
 import { t } from "../../i18n.ts";
 import { bridgeErrorText, toolsetRefusalText } from "../../statusCopy.ts";
-import { hostReady, isQuitting, pickExecutable, readToolsets, reloadToolsets, removeToolset, saveToolset } from "../../store.ts";
+import { hostReady, isQuitting, pickExecutable, readToolsets, reloadToolsets, removeToolset, revealMcpSettings, saveToolset } from "../../store.ts";
 import {
   Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Input, Select,
   Separator, Spinner, Switch, Textarea, type BadgeVariant,
@@ -91,6 +91,9 @@ function ToolsetRow(props: { toolset: ToolsetView; disabled: boolean; onEdit: ()
         <Badge label={t(`mcp.exposure.${props.toolset.exposure}`)} />
         <Badge label={t(props.toolset.botAdmitted ? "mcp.admitted" : "mcp.notAdmitted")} />
       </View>
+      <If when={props.toolset.usedByBots.length > 0}>
+        <Text class="text-xs text-muted-foreground">{t("mcp.usedByBots", { bots: props.toolset.usedByBots.map(({ name }) => name).join(", ") })}</Text>
+      </If>
       <Each of={props.toolset.servers} key={(server) => server.name}>
         {(server) => (
           <View class="gap-1 pl-3 border-l border-border">
@@ -180,6 +183,9 @@ function McpRegistry() {
     if (result.ok) {
       registry.mutate(result.registry);
       draft.set(null);
+    } else if ("bots" in result) {
+      const key = result.code === "mcp_toolset_in_use" ? "mcp.inUseByBots" : "mcp.collisionForBots";
+      failure.set(() => t(key, { bots: result.bots.map(({ name }) => name).join(", ") }));
     } else {
       failure.set(result.code);
     }
@@ -305,17 +311,19 @@ function McpRegistry() {
 
 export function McpPanel() {
   return (
-    <Card testID="settings-mcp-card">
-      <CardHeader>
-        <CardTitle>{t("mcp.title")}</CardTitle>
-        <CardDescription>{t("mcp.nativeSettingsNote")}</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <Text class="text-xs text-muted-foreground">{t("mcp.admissionNote")}</Text>
-        <If when={hostReady()} else={<Text class="text-xs text-muted-foreground">{t("settings.wait")}</Text>}>
-          <McpRegistry />
-        </If>
-      </CardContent>
-    </Card>
+    <View ref={revealMcpSettings}>
+      <Card testID="settings-mcp-card">
+        <CardHeader>
+          <CardTitle>{t("mcp.title")}</CardTitle>
+          <CardDescription>{t("mcp.nativeSettingsNote")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Text class="text-xs text-muted-foreground">{t("mcp.admissionNote")}</Text>
+          <If when={hostReady()} else={<Text class="text-xs text-muted-foreground">{t("settings.wait")}</Text>}>
+            <McpRegistry />
+          </If>
+        </CardContent>
+      </Card>
+    </View>
   );
 }

@@ -120,18 +120,13 @@ export function ConversationScreen() {
                             testID="conv-edit-profile"
                             variant="outline"
                             size="sm"
-                            onPress={() =>
+                            onPress={() => {
+                              const { id, name, role, persona, model, toolsets } = selected();
                               editing.set({
                                 creating: false,
-                                profile: {
-                                  id: selected().id,
-                                  name: selected().name,
-                                  role: selected().role,
-                                  persona: selected().persona,
-                                  model: selected().model,
-                                },
-                              })
-                            }
+                                profile: { id, name, role, persona, model, ...(toolsets ? { toolsets } : {}) },
+                              });
+                            }}
                           >
                             {t("conversation.edit")}
                           </Button>

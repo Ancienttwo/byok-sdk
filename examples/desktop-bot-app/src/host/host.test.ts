@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,9 +6,13 @@ import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BotCollaboration } from '@byok-sdk/bot-collaboration';
+import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
+import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { requestDeviceAssertion } from '@byok-sdk/client/assertion-client';
 import type { DeviceCredentialBackend } from '@byok-sdk/client';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
+import { readSqliteFileUnchanged } from '@byok-sdk/core/sqlite-node';
 import { inspectProviderProfileStore, parseModelProviderProfile, SqliteProviderProfileStore } from '@byok-sdk/keys';
 import { createByokServer } from '@byok-sdk/server';
 import { BRIDGE_VERSION, encodeMessage, type HostState } from '../bridge/protocol.ts';
@@ -240,6 +244,126 @@ describe('desktop Host composition', () => {
     await expect(composeHost(config)).rejects.toMatchObject({ name: 'HostStoppedError', cause: { name: 'McpToolsetsDamagedError' } });
     expect(await readFile(file, 'utf8')).toBe(text);
     await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('migrates a v1 transcript and carries only the selected Bot toolsets into frozen executions', { timeout: 60_000 }, async () => {
+    await makeRoot();
+    const config = options();
+    const file = path.join(config.hostStorageRoot, 'host', 'store.sqlite');
+    await mkdir(path.dirname(file), { recursive: true });
+    await copyFile(new URL('./store/fixtures/store-v1.sqlite', import.meta.url), file);
+    const runtime = new ResultStubAdapter(), withoutMcp = new ResultStubAdapter();
+    Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
+    Object.defineProperty(withoutMcp, 'descriptor', { value: {
+      ...withoutMcp.descriptor, id: 'codex', requiresMcpToolsetToolObservation: false,
+      capabilities: { ...withoutMcp.descriptor.capabilities, mcpToolsets: false },
+    } });
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime, withoutMcp]);
+    const setModels = vi.spyOn(BotCollaboration.prototype, 'setModels');
+    const input = vi.spyOn(BotCollaboration.prototype, 'input');
+    let host: Awaited<ReturnType<typeof composeHost>> | undefined;
+    try {
+      host = await composeHost(config);
+      const first = host.domains.handlers;
+      const writer = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
+      const migrated = await first['k8.view']({ botId: writer.id });
+      const transcript = migrated.conversation!.items;
+      expect(migrated.bots).toMatchObject([{ id: 'reader', model: 'pi' }, writer]);
+      expect(transcript).toMatchObject([{ kind: 'input', text: 'A question from the v1 transcript.' }, { kind: 'reply', text: 'An answer from the v1 transcript.' }]);
+      expect(readSqliteFileUnchanged(file, db => ({
+        schema: db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value,
+        bots: db.prepare(`SELECT toolsets, skills FROM bots ORDER BY id`).all(),
+      }))).toEqual({ schema: 2, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
+
+      const toolset = { mcpServers: { docs: { command: process.execPath } } };
+      const empty = await first['settings.toolsets'](undefined);
+      const saved = await first['settings.saveToolset']({ id: 'docs', config: toolset, botAdmitted: true, expectedRevision: empty.revision });
+      if (!saved.ok) throw new Error(saved.message);
+      const duplicate = await first['settings.saveToolset']({ id: 'copy', config: toolset, botAdmitted: true, expectedRevision: saved.registry.revision });
+      if (!duplicate.ok) throw new Error(duplicate.message);
+      await expect(first['k8.saveBot']({ ...writer, toolsets: ['docs'], toolsetsRevision: saved.registry.revision }))
+        .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_revision_conflict' });
+      await expect(first['k8.saveBot']({ ...writer, toolsets: ['copy', 'docs'], toolsetsRevision: duplicate.registry.revision }))
+        .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_server_name_collision' });
+      const copy = { mcpServers: { backup: { command: process.execPath } } };
+      const separated = await first['settings.saveToolset']({ id: 'copy', config: copy, expectedRevision: duplicate.registry.revision });
+      if (!separated.ok) throw new Error(separated.message);
+      const toolsetsRevision = separated.registry.revision;
+      await expect(first['k8.saveBot']({ ...writer, toolsets: ['absent'], toolsetsRevision })).rejects.toThrow('is not admitted for Bots');
+      const selection = ['copy', 'docs'];
+      const unsupported = { ok: false, code: 'mcp_toolset_model_unsupported' };
+      await expect(first['k8.saveBot']({ ...writer, model: 'codex', toolsets: selection, toolsetsRevision })).resolves.toMatchObject(unsupported);
+      await expect(first['k8.saveBot']({ ...writer, toolsets: selection, toolsetsRevision })).resolves.toBeNull();
+      await expect(first['k8.saveBot']({ ...writer, model: 'codex' })).resolves.toMatchObject(unsupported);
+      const use = { id: 'writer', name: 'Writer' };
+      const fileBefore = await readFile(mcpToolsetsFile(config.hostStorageRoot));
+      const sdkBefore = host.daemon.status().toolsets;
+      await expect(first['settings.saveToolset']({ id: 'copy', config: toolset, expectedRevision: toolsetsRevision }))
+        .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_server_name_collision', bots: [use] });
+      expect(await readFile(mcpToolsetsFile(config.hostStorageRoot))).toEqual(fileBefore);
+      expect(host.daemon.status().toolsets).toEqual(sdkBefore);
+      const toolsetInUse = { ok: false, code: 'mcp_toolset_in_use', bots: [use] };
+      expect((await first['settings.toolsets'](undefined)).toolsets.find(({ id }) => id === 'docs')?.usedByBots).toEqual([use]);
+      await expect(first['settings.removeToolset']({ id: 'docs', expectedRevision: toolsetsRevision })).resolves.toMatchObject(toolsetInUse);
+      await host.close();
+      host = undefined;
+
+      host = await composeHost(config);
+      await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
+      const handlers = host.domains.handlers;
+      const reopened = await handlers['k8.view']({ botId: writer.id });
+      expect(reopened.bots.find(({ id }) => id === writer.id)?.toolsets).toEqual(selection);
+      expect(reopened.conversation?.items).toEqual(transcript);
+      const send = async (actionId: string, botId = writer.id) => (await handlers['k8.send']({ actionId, botId, text: actionId })).turnId;
+      const firstTurn = await send('with-tools');
+      const k8 = input.mock.contexts.at(-1);
+      if (!(k8 instanceof BotCollaboration)) throw new Error('The user send did not reach K8');
+      const intent = (turnId: string) => vi.waitFor(() => {
+        const found = k8.core.intent(turnId);
+        if (!found) throw new Error(`Turn ${turnId} has not frozen an execution`);
+        return found;
+      }, { timeout: 10_000 });
+      const cancel = async (turnId: string) => {
+        await handlers['k8.cancel']({ turnId });
+        await vi.waitFor(() => expect(k8.core.intent(turnId)?.conclusion).toBeDefined());
+      };
+      const frozen = (await intent(firstTurn)).execution;
+      expect(frozen.payload.requiredToolsets).toEqual(selection);
+      await handlers['keys.profilesChanged'](undefined);
+      expect(setModels).toHaveBeenCalledOnce();
+      const edited = { ...writer, persona: 'Detailed answers.' };
+      await expect(handlers['k8.saveBot'](edited)).resolves.toBeNull();
+      expect((await intent(firstTurn)).execution).toEqual(frozen);
+      await cancel(firstTurn);
+
+      const nextTurn = await send('writer-next');
+      expect((await intent(nextTurn)).execution.payload.requiredToolsets).toEqual(selection);
+      expect((await intent(await send('reader-next', 'reader'))).execution.payload.requiredToolsets).toBeUndefined();
+      await handlers['k8.saveBot']({ ...edited, toolsets: [], toolsetsRevision });
+      expect((await handlers['settings.toolsets'](undefined)).toolsets.find(({ id }) => id === 'docs')?.usedByBots).toEqual([]);
+      await expect(handlers['settings.saveToolset']({ id: 'docs', config: toolset, botAdmitted: false, expectedRevision: toolsetsRevision }))
+        .resolves.toMatchObject(toolsetInUse);
+      await cancel(nextTurn);
+      expect((await intent(await send('without-tools'))).execution.payload.requiredToolsets).toBeUndefined();
+      const removed = await handlers['settings.removeToolset']({ id: 'docs', expectedRevision: toolsetsRevision });
+      if (!removed.ok) throw new Error(removed.message);
+      expect(removed.registry.toolsets.map(({ id }) => id)).toEqual(['copy']);
+      expect((await handlers['k8.view']({ botId: writer.id })).conversation?.items.slice(0, transcript.length)).toEqual(transcript);
+
+      // When Pi disappears, K8 still admits the last composed Bot execution even after clearing the saved selection.
+      const afterRemoval = removed.registry.revision;
+      await expect(handlers['k8.saveBot']({ ...edited, toolsets: ['copy'], toolsetsRevision: afterRemoval })).resolves.toBeNull();
+      const codex = setModels.mock.calls[0]![0].codex!;
+      await k8.setModels({ codex });
+      await expect(handlers['k8.saveBot']({ ...edited, toolsets: [], toolsetsRevision: afterRemoval })).resolves.toBeNull();
+      expect((await handlers['settings.toolsets'](undefined)).toolsets[0]?.usedByBots).toEqual([]);
+      await expect(handlers['settings.removeToolset']({ id: 'copy', expectedRevision: afterRemoval })).resolves.toMatchObject(toolsetInUse);
+    } finally {
+      adapters.mockRestore();
+      setModels.mockRestore();
+      input.mockRestore();
+      await host?.close();
+    }
   });
 
   it('stops with the missing paths when the SDK asset root lacks its files', async () => {

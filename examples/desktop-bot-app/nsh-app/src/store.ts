@@ -1,9 +1,9 @@
 import { formatNumber, t } from "./i18n.ts";
 import { errorText, restartSeconds } from "./statusCopy.ts";
 import { ByokShell } from "byok-nsh-adapter";
-import { resource, setColorScheme, signal, untracked } from "nsh";
+import { resource, setColorScheme, signal, untracked, type ViewRef } from "nsh";
 import type { WindowRef } from "nsh/desktop";
-import type { BotProfile } from "../../src/host/store/types.ts";
+import type { SaveBotParams } from "../../src/bridge/domains/k8.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { DeviceParams, DeviceView, DreamingSetting, HostSettings } from "../../src/host/settings/types.ts";
 import type {
@@ -282,8 +282,10 @@ export async function dreamingSaveSettled(): Promise<void> {
 }
 
 /** Creates (under a UI-made id, reused on retry) or edits a Bot (`k8.saveBot`). */
-export async function saveBot(profile: BotProfile): Promise<null> {
-  return await bridge.call("k8.saveBot", profile);
+export async function saveBot(profile: SaveBotParams): Promise<null> {
+  const refusal = await bridge.call("k8.saveBot", profile);
+  if (refusal !== null) throw new BridgeCallError(refusal.code, refusal.message);
+  return null;
 }
 
 /** Archives a Bot for good (`k8.archiveBot`). */
@@ -357,6 +359,19 @@ export function setPreviewHostState(next: SupervisedHostState | null): void {
 }
 
 /** Switches the active workspace section cleanly through the single store authority. */
+let mcpSettingsRevealPending = false;
+
+export function openMcpSettings(): void {
+  mcpSettingsRevealPending = true;
+  setActiveSection("settings");
+}
+
+export function revealMcpSettings(view: ViewRef): void {
+  if (!mcpSettingsRevealPending) return;
+  mcpSettingsRevealPending = false;
+  view.reveal({ animated: false });
+}
+
 export function setActiveSection(section: WorkspaceSection): void {
   onboardingDismissedSignal.set(true);
   activeSectionSignal.set(section);

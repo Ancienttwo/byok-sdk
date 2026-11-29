@@ -30,14 +30,21 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<K
     conversation = await Conversation.open({
       server: context.server, productId: context.daemonConfig.productId, ledgerFile: path.join(hostDir, 'k8.sqlite'), store,
       execution: catalog.execution, models: catalog.models, dreaming: dreamingOption(settings.dreaming),
+      readOnlyToolsets: context.mcpToolsets.admittedToolsets(),
     });
   } catch (error) {
     store.close();
     throw error;
   }
+  const toolsets = context.mcpToolsets;
+  toolsets.bindPolicy({
+    bots: () => store.bots(),
+    active: () => conversation.activeToolsetUses(),
+    setReadOnlyToolsets: ids => conversation.bot.setReadOnlyToolsets(ids),
+  });
   const service = new ConversationService({
     conversation, store, server: context.server, brand, models: () => catalog.choices, changed: context.changed,
-    agentHomes: agentHomesDir(context),
+    agentHomes: agentHomesDir(context), checkToolsets: (ids, revision) => toolsets.checkBotToolsets(ids, revision),
   });
   const unsubscribe = context.profiles.subscribe(async profiles => {
     const next = executionCatalog(brand, deviceId, context.adapters, profiles);
@@ -59,8 +66,8 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<K
   return {
     handlers: {
       'k8.view': params => service.view(params),
-      'k8.saveBot': params => service.saveBot(params),
-      'k8.archiveBot': params => service.archiveBot(params),
+      'k8.saveBot': params => toolsets.exclusive(() => service.saveBot(params)),
+      'k8.archiveBot': params => toolsets.exclusive(() => service.archiveBot(params)),
       'k8.send': params => service.send(params),
       'k8.clear': params => service.clear(params),
       'k8.cancel': params => service.cancel(params),
