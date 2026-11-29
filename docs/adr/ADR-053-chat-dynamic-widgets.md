@@ -144,7 +144,7 @@ appliesTo:
 #### D7.1 模型参数、Host 条目与工具结果
 
 ```ts
-type WidgetItemId = `w${number}`;   // "w" 加 Host 计数器的十进制值，例如 "w5"；同一个字符串是 ConversationItem 的 key（D2）、k8.act 的 itemKey（D4）和 replaces 的取值（O5），不再加前缀
+type WidgetItemId = `w${number}`;   // "w" 加 Host 计数器的十进制值，不补零，例如 "w5"；同一个字符串是 ConversationItem 的 key（D2）、k8.act 的 itemKey（D4）和 replaces 的取值（O5），不再加前缀
 type ISODate = string;              // "YYYY-MM-DD"
 
 // render_widget 的 arguments。schema 是封闭的：未声明的成员报 widget_invalid（O5 采纳前 replaces 也是未声明成员）
@@ -258,6 +258,12 @@ interface LinkProps extends BaseCommon { links: LinkValue[] }   // 1..12
 type BlockComponent = 'text' | 'key_value' | 'table' | 'list' | 'badge' | 'status' | 'progress' | 'metric_tiles' | 'link';
 type Block = { [K in BlockComponent]: { component: K; props: BasePropsMap[K] } }[BlockComponent];
 interface TabsProps extends BaseCommon { tabs: { label: string; blocks: Block[] }[] }   // tabs 1..6，label ≤120；各 tab 的 blocks 合计 1..16
+
+interface BasePropsMap {
+  text: TextProps; key_value: KeyValueProps; table: TableProps; list: ListProps; badge: BadgeProps; status: StatusProps; progress: ProgressProps;
+  metric_tiles: MetricTilesProps; choice: ChoiceProps; form: FormProps; confirm_action: ConfirmActionProps; link: LinkProps; tabs: TabsProps;
+}
+type BaseComponent = keyof BasePropsMap;
 ```
 
 - **字符串上限**：120、200、4000、40 四档取自 D6，归属写在上面每个字段旁。D7 补两档：标识符（`actionId`、选项 `id`、字段 `id`、select 的 `value`、列 `key`）≤64，`url` ≤2048。artifact 的 `checkStrings` 按键名检查，`description`、`detail`、`body`、`key_value` 的字符串 `value` 与 `url` 都不在检查之列；v1 的 schema 逐字段给上限。
@@ -275,6 +281,7 @@ type MetricId =
   | 'gross_margin' | 'roe' | 'dividend_yield'                                                                      // percent：百分数，不乘 unit
   | 'pe_ttm' | 'pb';                                                                                               // ratio：倍数，不乘 unit
 interface Company { code: string; name: string }   // code、name ≤120；code 在一个快照内唯一
+type FinanceComponent = keyof FinanceSnapshotMap;   // 11 个：metric_compare … change_list
 
 // props 中不得出现任何 number（D5、§3），也没有 asOf（Q14）
 interface FinanceCommon { title?: string; code?: string; size?: Size; layout?: Layout }
@@ -296,7 +303,7 @@ interface FinanceSnapshotMap {
 }
 ```
 
-快照对象是封闭的，多余的键报 `snapshot_invalid`：D5 规定字段原样复制，不允许带进未声明的成员。下表的对齐、引用与上限由 Host 在 D5 解析规则 3 中检查，失败报 `snapshot_invalid`。参考渲染器对 `s.values[id][c.code]`、`s.cells[id][c.code]` 直接取值，键缺失就抛错，所以这些交叉引用必须是 schema 不变量，不能留给渲染器兜底。
+快照中固定成员的对象是封闭的，多余的键报 `snapshot_invalid`：D5 规定字段原样复制，不允许带进未声明的成员。以 `MetricId` 或公司代码为键的 `Record` 不按固定成员计：键必须是合法的 `MetricId` 或该快照中的 company code，数量按下表；`metric_compare.values` 可以比 props 的 `metrics` 多（artifact 的 w01 有 4 项、显示 3 项）。下表的对齐、引用与上限由 Host 在 D5 解析规则 3 中检查，失败报 `snapshot_invalid`。参考渲染器对 `s.values[id][c.code]`、`s.cells[id][c.code]` 直接取值，键缺失就抛错，所以这些交叉引用必须是 schema 不变量，不能留给渲染器兜底。
 
 | 组件 | 对齐与引用 | 可空 | 单位 | 数量上限 |
 |---|---|---|---|---|
@@ -330,7 +337,7 @@ artifact 的动作是 `WidgetAction { widgetId, actionId, actionKey, values }`�
 - Host 按当前 rev 的规格校验 action 与 values（D4）。当前 rev 已没有该 actionId，或值不在选项中，报 `invalid_params`。
 - 待确认与确认都只看 `k8.act` 的结果，不等新 rev：
   - 调用进行中：该操作的控件禁用，草稿保留值与 actionKey。
-  - 返回 `{ turnId }`：UI 清掉 actionKey（D4）。下一次 `k8.view` 的条目在 `acceptedActions` 中带上该 actionId，渲染器锁定控件并显示「已提交」。`acceptedActions` 是 D2 widget 记录中绑定的投影，重启与单元格回收后仍然成立，不另建状态。
+  - 返回 `{ turnId }`：UI 清掉 actionKey（D4）。下一次 `k8.view` 的条目在 `acceptedActions` 中带上该 actionId，渲染器锁定控件并显示「已提交」。`acceptedActions` 是 D2 widget 记录中绑定的投影，重启与单元格回收后仍然成立，不另建状态。它的变化以新对象、同一 key、同一 `rev` 下发：`rev` 只计模型写入的修订（D6 的 100 次上限）。
   - `invalid_params`：D4 只在校验通过后写绑定，所以此时没有绑定；显示错误，清掉 actionKey。
   - `method_failed`：该操作已用另一个 key 绑定，或 K8 拒绝；显示拒绝。已绑定的情况在下一次 `k8.view` 中由 `acceptedActions` 锁定。
   - 传输失败或超时：保留 actionKey，用同一个 key 重试。
@@ -421,7 +428,8 @@ artifact 在 `TURNS` 中声明 31 个 widget（7 个 Turn）。`buildInitial` �
 
 #2554 把 artifact 转成 golden fixture 时：
 
-- 每个数据工具结果加上 `asOf`，取该 fixture 的 `host.source.asOf`。
+- 在 pointer 选中的对象里加上 `asOf`，取该 fixture 的 `host.source.asOf`：`C_FIN` 的 `/compare` 与 `/statement`、`C_BARS` 的 `/trend` 与 `/series` 各加一次，pointer 为根的结果加在根上。
+- fixture 名称保留 artifact 的 w01–w31；条目 `id` 由 Host 计数器分配，不要求等于 fixture 名称。
 - 加一个符合 D6 的 tabs 正例：只含 `text`、`status`、`progress` 块，例如把 w23 改成 Summary 标签页放 `status` 与 `progress`、Notes 标签页放 `text`。
 - 补 artifact 没有的负例：同参数两次调用（`snapshot_ref_ambiguous`，D5 已要求）、尾部清除、`widget_task_inactive`、第 9 个 widget 与第 101 个 rev、`widget_too_large`、finance props 含数字、base 带 snapshotRef、finance 缺 snapshotRef、form 含 `text` 字段、select 的 default 不在选项中、表格单元格类型与列不符、未知 `MetricId`、均线或 `relative_trend` 不对齐、序列超过 250 点、finance 空数组得到 `empty`。
 
@@ -462,6 +470,7 @@ artifact 在 `TURNS` 中声明 31 个 widget（7 个 Turn）。`buildInitial` �
 | finance 数值只来自同一 task 中 Host 声明的 MCP 数据工具结果，经 snapshotRef 在规范观测上精确匹配；模型参数中的 finance props 不含数值；Host 不按 adapter 解码事件；尾部发生过清除时拒绝 | 每个数字都能追溯到一次数据工具输出；投影规则只有 adapter 一个权威；匹配不到或无法证明唯一时 fail closed，不猜测 | 数据工具返回与组件 snapshot schema 一致的 JSON（可配 `pointer`），整个事件小于 64 KiB；模型在 `render_widget` 中用同样的 `{server, tool, input}` 引用它；引擎缺规范投影时由 adapter 子 issue 补齐 |
 | widget 条目的唯一权威是 Host 的 widget 记录；工具结果不另存表；UI 草稿只在 `store.ts`，按 widgetId 存放 | 单一事实来源；List 回收单元格时草稿不丢失 | 需要旧 snapshot 时读 widget 记录；需要表单状态时读 store 中按 widgetId 存放的草稿 |
 | 每个组件在所有状态下总高度相同：提示行在每种状态都占位，`loading` 与 `ready` 的主体等高；锚点基数在第一个 rev 写入时确定 | 视口内的状态切换与 rev 替换不移动阅读位置（NSH List 只补偿视口上方的行）；没有 input 条目的 Turn 也有稳定位置 | 状态差异放在固定高度的提示行与主体内部，不改变卡片高度；验收在真 NSH List 中比较切换前后卡片与下一行的 Y 坐标 |
+| spec v1 的封闭词表（D7）：`MetricId` 是封闭枚举；finance 快照必带 `asOf`，固定成员对象不接受多余的键；finance props 没有 `asOf`；tabs 子块不含 `choice`、`form`、`confirm_action` | 未知指标不会按错误的 kind 格式化；finance 数字的日期只来自数据工具；快照原样复制，不带未声明成员；每个 widget 只有一个操作面，草稿按 widgetId 存放（D2） | 新指标在同一个 PR 中加进枚举、写明 kind、补齐渲染器标签；数据工具在快照中返回 `asOf`，并按快照形状返回，或用 `pointer` 指向形状正确的子对象；需要交互时把操作放进单独的 widget |
 | 交互只经 `k8.act`，带 UI 生成并复用的 actionKey；`k8.answer` 删除并把 `bridgeVersion` 升到 3；同一 `(widgetId, action)` 只接受一次，由 Host 在同一事务中绑定；不可逆动作先在 UI 确认；审批仍走 `activity.*` | 一条交互路径，重试幂等；新旧 shell 与 Host 互相拒绝；审批保留独立的安全路径 | 回答 question 用 `k8.act`（`itemKey: q<id>`、`action: 'answer'`）；widget 动作用 `k8.act`（`itemKey: w<id>`），不可逆的先弹 `alertdialog`；Turn 进行中提交的动作排队成为下一个 Turn |
 | `render_widget` 只经 task-scoped host toolset 声明，不写逐 adapter 代码，不为不支持 `mcpToolsets` 的引擎回退；每次调用与重试都用新断言，经 #2559 的单一验证入口核对冻结的 offer | 一种工具声明机制；每次调用都绑定到仍被授权的 task；cancel 或 End 之后不再接纳调用 | 新引擎声明 `mcpToolsets` 即可获得该工具；audience 固定为 `byok-desktop-widgets`；task 绑定经 [#2559](https://github.com/Ancienttwo/byok-sdk/issues/2559) 的 `host-mcp-task-context` 通道落地 |
 
@@ -482,6 +491,6 @@ O1–O4 已由 Owner 于 2026-11-27 裁定（[决议记录](https://github.com/A
 - **O4（已裁定）**：下游 finance 数据工具将改为返回 snapshot 形状的 JSON，单个结果小于 64 KiB inline 上限；Host 只复制、不映射字段。
 - **O5（待 Owner 裁定）**：原位更新是否采用 `replaces`。
   - artifact 的做法：`TYPES` 的 `ArgsCommon` 带 `replaces?: WidgetId`。`resolve` 检查目标在整个对话中存在（`existing` 跨 Turn 累积）、组件不变、`rev` 未到 100，然后以同一 id 写入 `rev + 1`；条目在 transcript 中的位置不变。它不检查目标是否属于同一 Bot、是否已被 clear 折叠（mock 只有一个对话），替换也不计入每 Turn 8 个（`resolve` 不计数）。`liveStep` 产出两条修订：w05 换了 snapshotRef 与快照、props 不变；w22 改了 props、快照仍为 null。`FIXTURE_DOC.rejected` 中指向 w99 的替换得到 `replaces_target_missing`。`QUESTIONS` 第 1 条另提出 Host 侧刷新：Host 按 snapshotRef 重跑数据工具，以不变的参数写新 rev。
-  - 建议：采纳 `replaces`，只用于模型发起的修订。Host 检查目标属于同一 Bot、未被 clear 折叠、组件不变、rev 未到 100；替换不计入每 Turn 8 个；锚点沿用第一个 rev 时确定的值（D2）；finance 替换的新 snapshotRef 在当前 task 内解析（O3）；`widget_not_found` 随之启用（D6）。不采纳 Host 侧刷新：数据工具由引擎调用，Host 不调用；D5 只解析某个 task 中已观测到的结果，刷新没有 task 可以溯源，还会在模型之外多出一个 rev 写入者。
+  - 建议：采纳 `replaces`，只用于模型发起的修订。Host 检查目标属于同一 Bot、未被 clear 折叠、组件不变、rev 未到 100；替换不计入每 Turn 8 个；锚点沿用第一个 rev 时确定的值（D2）；finance 替换的新 snapshotRef 在当前 task 内解析（O3）；`widget_not_found` 随之启用（D6）。D4 的 `(widgetId, action)` 绑定跨 rev 保留，修订后需要用户重新作答时，新 rev 使用新的 actionId。不采纳 Host 侧刷新：数据工具由引擎调用，Host 不调用；D5 只解析某个 task 中已观测到的结果，刷新没有 task 可以溯源，还会在模型之外多出一个 rev 写入者。
   - 未采纳时：schema 不含 `replaces`，带它的参数报 `widget_invalid`；每次修订是一个新 widget；`liveUpdate` 两条与 w99 不进入 v1 fixture。
 - **D7（已补齐）**：spec v1 的类型、状态产生者、交互、上限核对、18 个开放问题的裁定与 fixture 清单见 D7，依据 owner 的 artifact 导出。
