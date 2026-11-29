@@ -198,6 +198,15 @@ test('.gitignore alone selects nothing', () => {
   assert.deepEqual(selectImpact(['.gitignore']), { dirs: [], files: ['.gitignore'], families: [], reason: 'docs-only' });
 });
 
+test('#2596: the exact harness policy file selects nothing and adjacent .ai paths fail closed', () => {
+  // reason 'docs-only' is only reachable with the script checks unselected, so this
+  // asserts the empty dirs, the empty families and no CI script run in one record.
+  assert.deepEqual(selectImpact(['.ai/harness/policy.json']), {
+    dirs: [], files: ['.ai/harness/policy.json'], families: [], reason: 'docs-only',
+  });
+  assert.throws(() => selectImpact(['.ai/harness/other.json']), /Reviewed CI mapping required/i);
+});
+
 test('ci.yml selects every routine family and the client suites that read it (W7)', () => {
   for (const reader of [
     'packages/cloud-dataplane/src/__tests__/constraints.test.ts',

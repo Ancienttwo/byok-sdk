@@ -917,6 +917,10 @@ export function selectImpact(paths, context = {}) {
       || /^\.archcontext\/model\/(?:nodes\/(?:capability|component|module)|relations\/relation|flows\/flow)\.sdk\.[a-z0-9-]+\.yaml$/.test(path)) continue;
     if (dshWakeEvidenceFiles.has(path)) continue;
     if (path === '.gitignore' || rootDocs.has(path) || /^(docs|tasks|deploy\/runbooks)\/.+\.md$/.test(path)) continue;
+    // #2596: the harness publication policy is read by `rh` and by no build or
+    // test input, so an exact-path change needs no job. The exact file only: any
+    // other .ai/ path stays fail-closed here.
+    if (path === '.ai/harness/policy.json') continue;
     // W7: a ci.yml change can change any family job, so it selects every
     // routine family. The client suite also runs: two of its tests read this
     // workflow. The complete test suite stays nightly/release-validation only.
