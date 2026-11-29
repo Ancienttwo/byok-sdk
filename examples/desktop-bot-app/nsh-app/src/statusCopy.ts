@@ -1,3 +1,4 @@
+import type { DesktopMcpToolsetRefusalCode } from "../../src/bridge/domains/settings.ts";
 import type { SupervisedHostState } from "../../src/bridge/protocol.ts";
 import { toBridgeCallError } from "./bridge.ts";
 import { formatNumber, t } from "./i18n.ts";
@@ -39,6 +40,10 @@ export function errorText(code: string | undefined): string {
 
 export function bridgeErrorText(error: unknown): string {
   return errorText(toBridgeCallError(error).code);
+}
+
+export function toolsetRefusalText(code: DesktopMcpToolsetRefusalCode): string {
+  return t(`mcp.refusal.${code}`);
 }
 
 export function restartSeconds(host: Extract<SupervisedHostState, { state: "restarting" }>): string {

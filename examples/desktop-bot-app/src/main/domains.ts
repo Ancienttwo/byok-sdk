@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { dialog } from 'electron';
 import type { MethodHandlers } from '../bridge/domain.ts';
 import type { SettingsMethods } from '../bridge/domains/settings.ts';
 import { BridgeError, type BridgeMethods, type MainMethod } from '../bridge/protocol.ts';
@@ -16,6 +18,13 @@ export function createMainHandlers(deps: MainDependencies): MethodHandlers<Pick<
   return {
     ...keysMainHandlers({ ...deps, tryBeginCustody: () => deps.maintenanceLock.tryBeginCustody() }),
     ...loginItemHandlers(),
+    'settings.pickExecutable': async params => {
+      if (params != null) throw new BridgeError('invalid_params', 'settings.pickExecutable takes no params');
+      const { canceled, filePaths: [selected] } = await dialog.showOpenDialog({ properties: ['openFile'] });
+      if (canceled || !selected) return null;
+      if (!path.isAbsolute(selected)) throw new BridgeError('method_failed', 'Executable picker returned a non-absolute path');
+      return { path: selected };
+    },
     ...shellHandlers(deps),
   };
 }

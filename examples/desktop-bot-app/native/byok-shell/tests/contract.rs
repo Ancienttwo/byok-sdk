@@ -14,7 +14,12 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
     assert_eq!(contract.bridge_version, EXPECTED_BRIDGE_VERSION);
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.loginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.setLoginItem"));
-    let mut expected_main_methods: Vec<&str> = vec!["settings.loginItem", "settings.setLoginItem"];
+    assert!(!HANDLED_MAIN_METHODS.contains(&"settings.pickExecutable"));
+    let mut expected_main_methods: Vec<&str> = vec![
+        "settings.loginItem",
+        "settings.setLoginItem",
+        "settings.pickExecutable",
+    ];
     expected_main_methods.extend_from_slice(HANDLED_MAIN_METHODS);
     assert_eq!(
         expected_main_methods.as_slice(),

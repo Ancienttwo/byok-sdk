@@ -1,7 +1,7 @@
 //! Single generic contract-enforced transport (`ByokShell.call`) bridging TSX and `byok-shell`.
 
 use std::future::{Future, poll_fn};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::{Pin, pin};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -16,7 +16,9 @@ use nsh_core::JsonValue;
 use nsh_core::element::desktop::{launch_at_login, quit, restart, set_launch_at_login};
 use nsh_core::element::{
     Dialog, DialogAnswer, DialogButton, DialogButtonStyle, DialogReply, Os, blocking, dialog, os,
+    pick_paths,
 };
+use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 use zeroize::Zeroizing;
 
@@ -147,6 +149,50 @@ async fn handle_login_item_get(params: &JsonValue) -> Result<JsonValue, JsError>
 
 async fn handle_login_item_set(params: &JsonValue) -> Result<JsonValue, JsError> {
     handle_login_item_set_with(os(), params, set_launch_at_login, launch_at_login).await
+}
+
+fn selected_executable(paths: Option<Vec<PathBuf>>) -> Result<JsonValue, JsError> {
+    let Some(path) = paths.and_then(|paths| paths.into_iter().next()) else {
+        return Ok(JsonValue::Null);
+    };
+    if !path.is_absolute() {
+        return Err(
+            JsError::Error("Executable picker returned a non-absolute path".to_owned())
+                .with_code("method_failed"),
+        );
+    }
+    let path = path.to_str().ok_or_else(|| {
+        JsError::Error("Executable picker returned a path that is not valid UTF-8".to_owned())
+            .with_code("method_failed")
+    })?;
+    Ok(serde_json::json!({ "path": path }))
+}
+
+#[cfg(test)]
+#[test]
+fn executable_selection_requires_an_absolute_file_path() {
+    assert_eq!(selected_executable(None).unwrap(), JsonValue::Null);
+    assert_eq!(selected_executable(Some(vec![])).unwrap(), JsonValue::Null);
+    let relative = selected_executable(Some(vec![PathBuf::from("server")])).unwrap_err();
+    assert_eq!(relative.code(), Some("method_failed"));
+    let absolute = std::env::current_dir().unwrap().join("server");
+    assert_eq!(
+        selected_executable(Some(vec![absolute.clone()])).unwrap(),
+        serde_json::json!({ "path": absolute })
+    );
+}
+
+async fn handle_pick_executable(params: &JsonValue) -> Result<JsonValue, JsError> {
+    if !params.is_null() {
+        return Err(
+            JsError::Error("settings.pickExecutable takes no params".to_owned())
+                .with_code("invalid_params"),
+        );
+    }
+    let paths = pick_paths(OpenDialog::files())
+        .await
+        .map_err(|err| JsError::Error(err).with_code("method_failed"))?;
+    selected_executable(paths)
 }
 
 pub(crate) fn execute_restore_sync(
@@ -365,6 +411,7 @@ pub(crate) async fn dispatch_call(
     match method.as_str() {
         "settings.loginItem" => return handle_login_item_get(&params).await,
         "settings.setLoginItem" => return handle_login_item_set(&params).await,
+        "settings.pickExecutable" => return handle_pick_executable(&params).await,
         _ => {}
     }
 
