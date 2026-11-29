@@ -1,4 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
+import type { ToolsetRegistryView } from "../../../../src/bridge/domains/settings.ts";
 import type { DeviceView, DreamingSetting, RuntimeView } from "../../../../src/host/settings/types.ts";
 import {
   runtimeSignInGuidance,
@@ -72,6 +73,7 @@ function settingsShell(
         if (method === "settings.get") return { dreaming: (options.dreaming ?? (() => ({ enabled: true, models: ["m1"] })))() };
         if (method === "settings.setDreaming") return options.save?.(params) ?? { dreaming: params };
         if (method === "settings.loginItem") return { supported: true, enabled: false };
+        if (method === "settings.toolsets") return { revision: "revision-1", toolsets: [] };
         return null;
       },
     },
@@ -174,6 +176,71 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.press("id:nav-settings");
     await app.waitUntil(() => count(calls, "settings.device") === 2);
     expect(count(calls, "settings.get")).toBe(2);
+  });
+
+  test("edits MCP toolsets with a picked executable and reloads after a structured revision conflict", async () => {
+    const calls: Call[] = [];
+    const base = settingsShell(calls)["byok-nsh-adapter"];
+    const toolsets: ToolsetRegistryView["toolsets"] = [{
+      id: "docs", exposure: "direct", lifecycle: "ready", botAdmitted: false,
+      servers: [{ name: "docs-server", command: "/opt/mcp/docs", args: ["a b"], approveTools: ["read"] }],
+      definitionRevision: "definition-1", observedTools: null, usedByBots: [],
+    }];
+    let revision = "revision-1";
+    let saves = 0;
+    let picks = 0;
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1280, height: 1200, locale: "en-US",
+      modules: {
+        "byok-nsh-adapter": {
+          ...base,
+          "ByokShell.call": (method: string, params: any) => {
+            switch (method) {
+              case "settings.toolsets": return { revision, toolsets };
+              case "settings.pickExecutable": return ++picks === 1 ? null : { path: "/opt/mcp/new docs" };
+              case "settings.saveToolset":
+                calls.push({ method, params });
+                if (++saves === 1) return { ok: false, code: "mcp_toolset_revision_conflict", message: "SDK detail" };
+                return { ok: true, registry: { revision: "revision-3", toolsets: [] } };
+              case "settings.reloadToolsets":
+                calls.push({ method, params });
+                revision = "revision-2";
+                return { revision, toolsets };
+              default: return base["ByokShell.call"](method, params);
+            }
+          },
+        },
+      },
+    });
+    await app.press("id:nav-settings");
+    await app.waitFor("text:Registry revision revision-1");
+    expect(app.shows("text:Claude Code and Codex also load your own MCP settings.")).toBe(true);
+    expect(app.shows("text:Ready")).toBe(true);
+
+    await app.press("text:Edit");
+    expect(app.value("id:mcp-server-command-0")).toBe("/opt/mcp/docs");
+    await app.press("id:mcp-pick-executable-0");
+    expect(app.value("id:mcp-server-command-0")).toBe("/opt/mcp/docs");
+    await app.press("id:mcp-pick-executable-0");
+    await app.waitUntil(() => app.value("id:mcp-server-command-0") === "/opt/mcp/new docs");
+    await app.press("id:mcp-bot-admitted");
+    await app.press("id:mcp-save");
+    await app.waitFor("id:mcp-error");
+    expect(app.texts().join(" ")).toContain("The registry changed.");
+    expect(app.texts().join(" ")).not.toContain("SDK detail");
+    expect(calls.find((call) => call.method === "settings.saveToolset")?.params).toEqual({
+      id: "docs", botAdmitted: true, expectedRevision: "revision-1",
+      config: { exposure: "direct", mcpServers: { "docs-server": { command: "/opt/mcp/new docs", args: ["a b"], approveTools: ["read"] } } },
+    });
+
+    await app.press("id:mcp-reload");
+    await app.waitFor("text:Registry revision revision-2");
+    expect(count(calls, "settings.reloadToolsets")).toBe(1);
+    expect(app.shows("id:mcp-error")).toBe(false);
+    await app.press("text:Edit");
+    await app.press("id:mcp-save");
+    await app.waitFor("text:Registry revision revision-3");
+    expect(calls.filter((call) => call.method === "settings.saveToolset").at(-1)?.params.expectedRevision).toBe("revision-2");
   });
 
   test("Refresh reads again and resets the draft; the models come from the shared k8.view", async () => {

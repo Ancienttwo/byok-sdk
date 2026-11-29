@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "bridgeVersion": 5,
+  "bridgeVersion": 6,
   "ipcChannel": "byok:bridge",
   "stateHintChannel": "byok:state-changed",
   "coreMethods": [
@@ -26,8 +26,13 @@
     "settings.get",
     "settings.setDreaming",
     "settings.exportDiagnostics",
+    "settings.toolsets",
+    "settings.saveToolset",
+    "settings.removeToolset",
+    "settings.reloadToolsets",
     "settings.loginItem",
     "settings.setLoginItem",
+    "settings.pickExecutable",
     "keys.submit",
     "keys.list",
     "shell.state",
@@ -37,6 +42,7 @@
   "mainMethods": [
     "settings.loginItem",
     "settings.setLoginItem",
+    "settings.pickExecutable",
     "keys.submit",
     "keys.list",
     "shell.state",
@@ -60,6 +66,10 @@
     "settings.get",
     "settings.setDreaming",
     "settings.exportDiagnostics",
+    "settings.toolsets",
+    "settings.saveToolset",
+    "settings.removeToolset",
+    "settings.reloadToolsets",
     "keys.profilesChanged"
   ],
   "shellToHostMethods": [

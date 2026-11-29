@@ -6,7 +6,9 @@ import type { WindowRef } from "nsh/desktop";
 import type { BotProfile } from "../../src/host/store/types.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { DeviceParams, DeviceView, DreamingSetting, HostSettings } from "../../src/host/settings/types.ts";
-import type { LoginItemView } from "../../src/bridge/domains/settings.ts";
+import type {
+  LoginItemView, RemoveToolsetParams, SaveToolsetParams, ToolsetMutationResult, ToolsetRegistryView,
+} from "../../src/bridge/domains/settings.ts";
 import type { ShellView } from "../../src/bridge/domains/shell.ts";
 import type { BridgeMethods, SupervisedHostState } from "../../src/bridge/protocol.ts";
 import { BridgeCallError, bridge, toBridgeCallError } from "./bridge.ts";
@@ -521,6 +523,26 @@ export async function runShellStartFresh(): Promise<{ moved: readonly unknown[] 
 /** Exports diagnostics bundle under the Host's diagnostics directory (`settings.exportDiagnostics`). */
 export async function exportDiagnostics(): Promise<{ path: string }> {
   return await bridge.call("settings.exportDiagnostics", undefined);
+}
+
+export function readToolsets(): Promise<ToolsetRegistryView> {
+  return bridge.call("settings.toolsets", undefined);
+}
+
+export function reloadToolsets(): Promise<ToolsetRegistryView> {
+  return bridge.call("settings.reloadToolsets", undefined);
+}
+
+export function saveToolset(params: SaveToolsetParams): Promise<ToolsetMutationResult> {
+  return bridge.call("settings.saveToolset", params);
+}
+
+export function removeToolset(params: RemoveToolsetParams): Promise<ToolsetMutationResult> {
+  return bridge.call("settings.removeToolset", params);
+}
+
+export function pickExecutable(): Promise<{ path: string } | null> {
+  return bridge.call("settings.pickExecutable", undefined);
 }
 
 /** Reads the OS login-item setting (`settings.loginItem`). */

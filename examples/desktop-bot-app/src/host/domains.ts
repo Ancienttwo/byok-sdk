@@ -14,7 +14,7 @@ import { createK8Domain } from './k8/domain.ts';
 import { ProviderProfiles } from './keys/catalog.ts';
 import { createKeysDomain } from './keys/domain.ts';
 import { keysDbPath } from './keys/launcher.ts';
-import { createSettingsDomain } from './settings/domain.ts';
+import { createSettingsDomain, type McpToolsetsController } from './settings/domain.ts';
 
 /** The embedded server's wake and Agent message consumers. */
 export interface ServerConsumers {
@@ -39,6 +39,7 @@ export interface HostContext {
   changed(): void;
   /** The keys store's profiles: the keys domain reports custody receipts, the k8 domain builds its catalog from them. */
   readonly profiles: ProviderProfiles;
+  readonly mcpToolsets: McpToolsetsController;
 }
 
 /** One domain on the Host: a handler for each of its methods that main does not answer, and what it closes before the daemon stops. */

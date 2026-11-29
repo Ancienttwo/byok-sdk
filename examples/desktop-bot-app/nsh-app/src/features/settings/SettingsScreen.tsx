@@ -18,6 +18,7 @@ import { AgentsPanel } from "./AgentsPanel.tsx";
 import { DevicePanel } from "./DevicePanel.tsx";
 import { DreamingForm } from "./DreamingForm.tsx";
 import { LanguageSetting } from "./LanguageSetting.tsx";
+import { McpPanel } from "./McpPanel.tsx";
 
 const failureText = (error: unknown) => (error === undefined ? null : bridgeErrorText(error));
 
@@ -187,6 +188,8 @@ export function SettingsScreen(props: { languageLoadFailed?: boolean }) {
           </If>
         </CardContent>
       </Card>
+
+      <McpPanel />
 
       <Card>
         <CardHeader>

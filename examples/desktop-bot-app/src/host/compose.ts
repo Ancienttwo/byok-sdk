@@ -1,7 +1,8 @@
 import { mkdir, open, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
-  createDaemonWithAdapters, DaemonHaltError, EmbeddedPairingError, resolveSdkHosting, SdkHostingAssetsMissingError,
+  createDaemonWithAdapters, DaemonConfigInvalidError, DaemonHaltError, EmbeddedPairingError, McpToolsetValidationError,
+  resolveSdkHosting, SdkHostingAssetsMissingError,
   type Daemon, type DaemonConfig, type DeviceCredentialBackend, type RuntimeEnvironmentPolicy, type SdkHosting, type SdkHostingOptions,
 } from '@byok-sdk/client';
 import { createRuntimeAdapters } from '@byok-sdk/client/adapters';
@@ -11,6 +12,8 @@ import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
+import { McpToolsetsController } from './settings/domain.ts';
+import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore } from './settings/mcp-store.ts';
 
 export interface HostCompositionOptions {
   readonly productId: string;
@@ -155,7 +158,7 @@ export const WIDGET_TOOLSET_AUDIENCE = 'byok-desktop-widgets' as const;
 
 /** The DaemonConfig the Host runs its daemon with; `serverUrl` is the embedded server's loopback URL. */
 function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'productName' | 'storeDir' | 'hostStorageRoot' | 'releaseVersion'>,
-  hosting: SdkHosting | undefined, serverUrl: string): DaemonConfig {
+  hosting: SdkHosting | undefined, serverUrl: string, mcpToolsets?: DaemonConfig['mcpToolsets']): DaemonConfig {
   return {
     productId: options.productId,
     productName: options.productName,
@@ -171,6 +174,7 @@ function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'p
     localAgentRelease: { version: options.releaseVersion },
     ...hosting?.daemon,
     ...launcherOf(hosting, options.hostStorageRoot),
+    ...(mcpToolsets === undefined ? {} : { mcpToolsets }),
   };
 }
 
@@ -197,6 +201,11 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
   const hostDir = path.join(options.hostStorageRoot, 'host');
   const serverDb = path.join(hostDir, 'server.sqlite');
   await precheckHostStores({ storeDir: options.storeDir, serverDb, keysDb: keysDbPath(options.hostStorageRoot) });
+  const toolsetStore = mcpToolsetsStore(mcpToolsetsFile(options.hostStorageRoot));
+  const toolsets = await toolsetStore.read().catch((error: unknown) => {
+    if (error instanceof McpToolsetsDamagedError) throw new HostStoppedError(error.message, { cause: error });
+    throw error;
+  });
   await mkdir(hostDir, { recursive: true, mode: 0o700 });
 
   const late = lateServerConsumers();
@@ -250,14 +259,27 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         codex: { runtimeEnvironment: LOGIN_SHELL },
       },
     });
-    const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl);
-    daemon = createDaemonWithAdapters(daemonConfig, adapters, options.deviceCredentials ? { deviceCredentials: options.deviceCredentials } : {});
+    const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, daemonToolsets(toolsets));
+    try {
+      daemon = createDaemonWithAdapters(daemonConfig, adapters, options.deviceCredentials ? { deviceCredentials: options.deviceCredentials } : {});
+    } catch (error) {
+      const toolsetsInvalid = error instanceof McpToolsetValidationError
+        || (error instanceof DaemonConfigInvalidError
+          && error.issues.every(({ path }) => path === 'mcpToolsets' || path.startsWith('mcpToolsets.')));
+      if (toolsetsInvalid) {
+        const damaged = new McpToolsetsDamagedError(toolsetStore.file, error.message, error);
+        throw new HostStoppedError(damaged.message, { cause: damaged });
+      }
+      throw error;
+    }
     const started = daemon;
+    const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, options.onChanged);
     await started.pairEmbedded(server);
     await started.start();
     domains = await composeDomains({
       daemon: started, daemonConfig, adapters, shutdownSignal: shutdown.signal, server, storeDir: options.storeDir, hostStorageRoot: options.hostStorageRoot,
       consumers: { bind: late.bind },
+      mcpToolsets,
       changed: options.onChanged,
     });
     return { daemon: started, domains, close };

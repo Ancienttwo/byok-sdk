@@ -1,4 +1,7 @@
-import type { DaemonLifecycle, DiagnosticCheck, DiagnosticStatus, DiagnosticsSnapshot, RuntimeObservation } from '@byok-sdk/client';
+import type {
+  DaemonLifecycle, DiagnosticCheck, DiagnosticStatus, DiagnosticsSnapshot,
+  McpToolsetConfig, McpToolsetLifecycleState, McpToolsetRefusalCode, RuntimeObservation,
+} from '@byok-sdk/client';
 
 /** Optional params for `settings.device`; `checkAuth: true` runs one fresh detection with the login probe. */
 export interface DeviceParams {
@@ -46,3 +49,54 @@ export interface DreamingSetting {
 }
 
 export interface HostSettings { readonly dreaming: DreamingSetting }
+
+export interface DesktopMcpToolsetEntry {
+  readonly config: McpToolsetConfig;
+  /** Explicit Host admission as a read-only toolset for Bots. Presence alone grants nothing. */
+  readonly botAdmitted: boolean;
+}
+
+export interface McpToolsetsFile {
+  readonly schemaVersion: 1;
+  readonly toolsets: Readonly<Record<string, DesktopMcpToolsetEntry>>;
+}
+
+export interface ToolsetView {
+  readonly id: string;
+  readonly exposure: NonNullable<McpToolsetConfig['exposure']>;
+  readonly botAdmitted: boolean;
+  readonly servers: readonly {
+    readonly name: string;
+    readonly command: string;
+    readonly args: readonly string[];
+    readonly approveTools: readonly string[];
+  }[];
+  readonly definitionRevision: string;
+  readonly lifecycle: McpToolsetLifecycleState | 'unobserved';
+  readonly observedAt?: string;
+  readonly version?: string;
+  readonly reasonCode?: string;
+  readonly observedTools: null;
+  readonly usedByBots: readonly { readonly id: string; readonly name: string }[];
+}
+
+export interface ToolsetRegistryView {
+  readonly revision: string;
+  readonly toolsets: readonly ToolsetView[];
+}
+
+export type DesktopMcpToolsetRefusalCode = McpToolsetRefusalCode | 'mcp_toolset_server_name_collision' | 'mcp_toolset_in_use';
+
+export type ToolsetMutationResult =
+  | { readonly ok: true; readonly registry: ToolsetRegistryView }
+  | { readonly ok: false; readonly code: DesktopMcpToolsetRefusalCode; readonly message: string };
+
+export interface RemoveToolsetParams {
+  readonly id: string;
+  readonly expectedRevision: string;
+}
+
+export interface SaveToolsetParams extends RemoveToolsetParams {
+  readonly config: McpToolsetConfig;
+  readonly botAdmitted?: boolean;
+}

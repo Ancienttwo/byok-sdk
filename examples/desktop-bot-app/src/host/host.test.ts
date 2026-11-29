@@ -17,6 +17,7 @@ import { precheckHostStores } from './precheck.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand, startFresh } from './recovery.ts';
 import { superviseHost } from './supervise.ts';
+import { mcpToolsetsFile } from './settings/mcp-store.ts';
 
 let root: string;
 const options = (): HostCompositionOptions => ({
@@ -98,6 +99,104 @@ describe('desktop Host composition', () => {
     // A server that no longer lists this device refuses the pairing; nothing re-pairs.
     await rm(path.join(root, 'home', 'host', 'server.sqlite'));
     await expect(composeHost(config)).rejects.toMatchObject({ name: 'HostStoppedError', message: 'Pairing with the embedded server refused: device_unknown' });
+  });
+
+  it('persists MCP changes after SDK validation, rolls back failed writes, and reloads the Host file', { timeout: 120_000 }, async () => {
+    await makeRoot();
+    const onChanged = vi.fn();
+    const config = { ...options(), onChanged };
+    const file = mcpToolsetsFile(config.hostStorageRoot);
+    const command = path.join(root, 'mcp-server');
+    const toolset = { exposure: 'search' as const, mcpServers: { local: { command, args: ['a b'], approveTools: ['read'] } } };
+    const host = await composeHost(config);
+    try {
+      const { handlers } = host.domains;
+      const empty = await handlers['settings.toolsets'](undefined);
+      expect(empty.toolsets).toEqual([]);
+      await expect(handlers['settings.saveToolset']({ id: 'first', config: toolset } as never))
+        .rejects.toMatchObject({ code: 'invalid_params' });
+      const saved = await handlers['settings.saveToolset']({ id: 'first', config: toolset, expectedRevision: empty.revision });
+      if (!saved.ok) throw new Error(saved.message);
+      const { revision, toolsets: [row] } = saved.registry;
+      expect(revision).not.toBe(empty.revision);
+      expect(row).toMatchObject({
+        id: 'first', exposure: 'search', botAdmitted: false, lifecycle: 'unobserved',
+        definitionRevision: expect.any(String), observedTools: null, usedByBots: [],
+        servers: [{ name: 'local', command, args: ['a b'], approveTools: ['read'] }],
+      });
+      const bytes = await readFile(file, 'utf8');
+      expect(JSON.parse(bytes)).toEqual({ schemaVersion: 1, toolsets: { first: { config: toolset, botAdmitted: false } } });
+      if (process.platform !== 'win32') {
+        expect((await stat(file)).mode & 0o777).toBe(0o600);
+        expect((await stat(path.dirname(file))).mode & 0o777).toBe(0o700);
+      }
+      await expect(handlers['settings.saveToolset']({ id: 'bad', config: { mcpServers: { local: { command: 'server' } } }, expectedRevision: revision }))
+        .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_command_not_absolute' });
+      expect(await readFile(file, 'utf8')).toBe(bytes);
+      expect(host.daemon.status().toolsets.revision).toBe(revision);
+
+      // A temporary path the store did not create must survive a failed commit.
+      const tempFile = `${file}.tmp`;
+      await writeFile(tempFile, 'other writer', { flag: 'wx' });
+      await expect(handlers['settings.removeToolset']({ id: 'first', expectedRevision: revision }))
+        .rejects.toMatchObject({ code: 'method_failed' });
+      expect(await readFile(tempFile, 'utf8')).toBe('other writer');
+      await rm(tempFile);
+      expect(await readFile(file, 'utf8')).toBe(bytes);
+      expect(await handlers['settings.toolsets'](undefined)).toEqual(saved.registry);
+      expect(host.daemon.status().toolsets.revision).toBe(revision);
+      expect(onChanged).toHaveBeenCalledTimes(1);
+
+      const [edited, stale] = await Promise.all([
+        handlers['settings.saveToolset']({ id: 'first', config: { ...toolset, exposure: 'direct' }, botAdmitted: true, expectedRevision: revision }),
+        handlers['settings.removeToolset']({ id: 'first', expectedRevision: revision }),
+      ]);
+      if (!edited.ok) throw new Error(edited.message);
+      expect(stale).toMatchObject({ ok: false, code: 'mcp_toolset_revision_conflict' });
+      const editedBytes = await readFile(file, 'utf8');
+
+      // A completed SDK admin reload changes the daemon independently of the Host file.
+      host.daemon.reloadMcpToolsets({}, edited.registry.revision);
+      expect(await handlers['settings.toolsets'](undefined)).toEqual(edited.registry);
+      await expect(handlers['settings.removeToolset']({ id: 'first', expectedRevision: edited.registry.revision }))
+        .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_revision_conflict' });
+      expect(await handlers['settings.reloadToolsets'](undefined)).toEqual(edited.registry);
+      expect(host.daemon.status().toolsets.revision).toBe(edited.registry.revision);
+      expect(await readFile(file, 'utf8')).toBe(editedBytes);
+
+      await writeFile(file, '{');
+      await expect(handlers['settings.reloadToolsets'](undefined)).rejects.toMatchObject({ code: 'method_failed' });
+      expect(await handlers['settings.toolsets'](undefined)).toEqual(edited.registry);
+      await writeFile(file, editedBytes);
+    } finally {
+      await host.close();
+    }
+    const reopened = await composeHost(config);
+    try {
+      expect((await reopened.domains.handlers['settings.toolsets'](undefined)).toolsets)
+        .toMatchObject([{ id: 'first', botAdmitted: true, exposure: 'direct' }]);
+      const { revision } = reopened.daemon.status().toolsets;
+      await expect(reopened.domains.handlers['settings.removeToolset']({ id: 'first', expectedRevision: revision }))
+        .resolves.toMatchObject({ ok: true, registry: { toolsets: [] } });
+      expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ schemaVersion: 1, toolsets: {} });
+    } finally {
+      await reopened.close();
+    }
+  });
+
+  it.each([
+    ['malformed JSON', '{'],
+    ['invalid Host schema', JSON.stringify({ schemaVersion: 2, toolsets: {} })],
+    ['invalid SDK config', JSON.stringify({ schemaVersion: 1, toolsets: { bad: { config: {}, botAdmitted: false } } })],
+  ])('stops instead of starting with %s in the MCP registry', async (_case, text) => {
+    await makeRoot();
+    const config = options();
+    const file = mcpToolsetsFile(config.hostStorageRoot);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, text);
+    await expect(composeHost(config)).rejects.toMatchObject({ name: 'HostStoppedError', cause: { name: 'McpToolsetsDamagedError' } });
+    expect(await readFile(file, 'utf8')).toBe(text);
+    await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('stops with the missing paths when the SDK asset root lacks its files', async () => {

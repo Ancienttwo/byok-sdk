@@ -3,9 +3,15 @@
  * Methods are named `settings.<verb>`; the Host handlers live in `src/host/settings/domain.ts`.
  */
 import type { BridgeDomain } from '../domain.ts';
-import type { DeviceParams, DeviceView, DreamingSetting, HostSettings } from '../../host/settings/types.ts';
+import type {
+  DeviceParams, DeviceView, DreamingSetting, HostSettings, RemoveToolsetParams,
+  SaveToolsetParams, ToolsetMutationResult, ToolsetRegistryView,
+} from '../../host/settings/types.ts';
 
-export type { DeviceParams };
+export type {
+  DesktopMcpToolsetRefusalCode, DeviceParams, RemoveToolsetParams, SaveToolsetParams,
+  ToolsetMutationResult, ToolsetRegistryView, ToolsetView,
+} from '../../host/settings/types.ts';
 
 /** Whether the app opens at login, as the OS reports it. Linux has no login item: `supported` is false there. */
 export interface LoginItemView {
@@ -20,6 +26,12 @@ export interface SettingsMethods {
   'settings.setDreaming': { params: DreamingSetting; result: HostSettings };
   /** Writes the SDK support bundle to a new file under the Host's diagnostics directory and returns its path; the renderer never names the path. */
   'settings.exportDiagnostics': { params: undefined; result: { path: string } };
+  'settings.toolsets': { params: undefined; result: ToolsetRegistryView };
+  'settings.saveToolset': { params: SaveToolsetParams; result: ToolsetMutationResult };
+  'settings.removeToolset': { params: RemoveToolsetParams; result: ToolsetMutationResult };
+  'settings.reloadToolsets': { params: undefined; result: ToolsetRegistryView };
+  /** Main only: opens a native single-file picker. */
+  'settings.pickExecutable': { params: undefined; result: { path: string } | null };
   /** Main only: the OS's login item setting is the authority, read on every call. */
   'settings.loginItem': { params: undefined; result: LoginItemView };
   /** Main only: applies the switch through the OS and returns what the OS then reports; refused on Linux. */
@@ -27,7 +39,10 @@ export interface SettingsMethods {
 }
 
 export const SETTINGS_DOMAIN = {
-  renderer: ['settings.device', 'settings.get', 'settings.setDreaming', 'settings.exportDiagnostics'],
-  main: ['settings.loginItem', 'settings.setLoginItem'],
+  renderer: [
+    'settings.device', 'settings.get', 'settings.setDreaming', 'settings.exportDiagnostics',
+    'settings.toolsets', 'settings.saveToolset', 'settings.removeToolset', 'settings.reloadToolsets',
+  ],
+  main: ['settings.loginItem', 'settings.setLoginItem', 'settings.pickExecutable'],
   shellToHost: [],
 } as const satisfies BridgeDomain<SettingsMethods>;
