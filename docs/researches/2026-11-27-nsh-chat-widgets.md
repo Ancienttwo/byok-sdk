@@ -4,8 +4,7 @@
 - **Baseline**: `main@18b963e8a`
 - **NSH pin**: `2964346c285f57004f2531fb768cc9840b8d7ff5` (`examples/desktop-bot-app/scripts/nsh-pin.json`), read from the cargo git checkout of that rev. NSH paths below are written `nsh:<path>:<line>`.
 - **Tracking**: research slice [#2553](https://github.com/Ancienttwo/byok-sdk/issues/2553) of parent [#2552](https://github.com/Ancienttwo/byok-sdk/issues/2552). Decision record: [ADR-053](../adr/ADR-053-chat-dynamic-widgets.md).
-- **Inputs**: the parent's fixed constraints, the mock brief `_ops/widget-mock/handoff.md` (ignored local file), [ADR-052](../adr/ADR-052-desktop-native-ui-nsh-mixed.md).
-- **Missing input**: the owner's artifact export (`_ops/widget-mock/artifact/`: types, fixtures, open questions) was not present when this was written. Question 6 is answered only where `handoff.md` states the shape verbatim (section 6).
+- **Inputs**: the parent's fixed constraints, the mock brief `_ops/widget-mock/handoff.md` (ignored local file), [ADR-052](../adr/ADR-052-desktop-native-ui-nsh-mixed.md), and the owner's artifact export in `_ops/widget-mock/artifact/` (ignored; section 6). The export arrived after the first version of this note. Section 6 and section 9 were updated for it.
 
 Every claim cites a file and line at the baseline or at the NSH pin. Nothing here was rendered on a device. The platform coverage in section 1 rests on the source, not on a run.
 
@@ -49,7 +48,7 @@ Marks draw on canvases: a line, area or bar mark is a canvas filling the plot, w
 
 **What else exists.** NSH has no standalone `Svg`, `Polyline` or `Shape` element. `Image` and canvas `drawImage` accept `data:image/svg+xml` and rasterize it with resvg (`nsh:website/docs/canvas.md:320`). `data:` URIs are not capability-gated (`nsh:crates/nsh-core/src/access.rs:2233-2238`).
 
-**Conclusion.** Line, area, bars, a dashed line and text labels all render natively on the three desktop platforms through `nsh/base/plot`. A Canvas `draw` function can draw whatever Plot does not cover, such as a fixed-size sparkline. Box-only Views (bars as Views, lines dropped) are not needed. The last fallback is the Data table that every widget has (section 6).
+**Conclusion.** Line, area, bars, a dashed line and text labels all render natively on the three desktop platforms through `nsh/base/plot`. A Canvas `draw` function can draw whatever Plot does not cover, such as a fixed-size sparkline. Box-only Views (bars as Views, lines dropped) are not needed. The last fallback is the Data table of the Expand panel (ADR-053 D1).
 
 ## 2. Transcript integration (question 2)
 
@@ -97,7 +96,7 @@ Each cell mounts an `Each` keyed `${key}:${kind}` (`:226`). A rev replacement ke
 | New package `packages/widget-spec` | A new public package, a release-graph entry, version authority and an api-surface golden. | Same single consumer. The Electron renderer is deleted at the #2462 cutover. A gpui-kit renderer exists only as the ADR-052 D1 fallback. | Fails the rule that a shared package needs a second independently released consumer. |
 | **Desktop app `examples/desktop-bot-app/src/widgets/`** | None. The example is private. | The Host validates. nsh-app and the Electron renderer import types with `import type`, the way nsh-app already imports Host types (`nsh-app/src/store.ts:4-7`). | Keeps the Host/UI split of ADR-052 D3. QuickJS loads no validator code. |
 
-The desktop app wins. The validator runs only in the Host. The Host writes its parameter checks by hand today (`src/host/conversation/service.ts:15-19`, `src/host/activity/domain.ts:14-16`). For a 22-component discriminated union, a zod schema is better, because it is one source for both the validator and the JSON Schema of the tool's advertised input (`z.toJSONSchema`). zod `^4.6.6` is already in the workspace (`packages/client/package.json:120`) and already in the Host bundle through `@byok-sdk/client`. The desktop app would list it directly; it has no `zod` entry today.
+The desktop app wins. The validator runs only in the Host. The Host writes its parameter checks by hand today (`src/host/conversation/service.ts:15-19`, `src/host/activity/domain.ts:14-16`). For a 24-component discriminated union (13 base, 11 finance; section 6), a zod schema is better, because it is one source for both the validator and the JSON Schema of the tool's advertised input (`z.toJSONSchema`). zod `^4.6.6` is already in the workspace (`packages/client/package.json:120`) and already in the Host bundle through `@byok-sdk/client`. The desktop app would list it directly; it has no `zod` entry today.
 
 The renderer-agnostic rule means the spec names no NSH type, class or Plot prop. Semantic `variant` values are mapped to tokens in `nsh-app/src/ui`.
 
@@ -218,18 +217,45 @@ A reference to an earlier Turn's result would read a tail that may already be go
 
 The precedent is `submit_result`. A rejection is a tool *result* with `isError: true` and a bounded issue list, so the model can correct itself. A transport or authentication fault is a JSON-RPC error (`packages/client/src/bin/agent-result-mcp-server.ts:39-67`). Its rejection body is `{ error, reason, issues, truncated }` with issues `{ pointer, keyword, message }` (`agent-result-mcp-server.ts:60-66`, `packages/client/src/daemon/control-protocol.ts:603-617`), and its outcome ceiling is 64 KiB (`docs/spec.md:4262`). ADR-053 D6 adopts that body and fixes the values and codes.
 
-## 6. Spec v1 (question 6), pending the artifact export
+## 6. Spec v1 (question 6)
 
-The export was not present. The following is taken from `handoff.md` verbatim and is not new design:
+### 6.1 The export and how it was read
 
-- **Model arguments**: `render_widget { component, props, snapshotRef? }`. Finance widgets pass `snapshotRef` and no figures. Section 5.3 proposes a different `snapshotRef` shape.
-- **Host item**: `{ kind: "widget", id: "w<id>", rev, component, props, snapshot, state, notice?, source?: { label, asOf } }`. A newer `rev` with the same `id` replaces the item in place.
-- **States**: `loading`, `ready`, `partial` ("showing N of M"), `empty`, `unavailable`, `degraded`, `failed` (falls back to a plain data table when possible), `upgrade_required` (unknown component or newer spec version).
-- **`specVersion: 1`** on the spec.
-- **Catalogs**: the component names listed in #2552. Finance snapshot shapes for `statement_chart`, `price_chart`, `price_trend`, `relative_trend`, `financial_trend` and `shareholding` are given in `handoff.md`.
-- **Shared shell**: header, meta strip, body, notice, audit footer, and Expand with Chart and Data tabs, where the Data tab is always a real table.
+`_ops/widget-mock/artifact/` (ignored) holds three files: `chat-widget-spec-v1-bundle.html`, `spec-v1-page.html` and `widget-renderer-page.html`. Each is a self-unpacking page: a `__bundler/manifest` script carries base64, optionally gzipped, resources, and a `__bundler/template` script carries the page. The decoder used here, `decode_bundle.py`, is not part of the export; it came from the orchestrator's working directory, which also holds a copy of the three files. All three copies are byte-identical to the export (`cmp`). Decoding shows:
 
-The per-component TypeScript types, the golden fixtures and the open-question list come from the export. They are not reproduced or guessed here. ADR-053 D7 keeps them as a pending section.
+- The bundle contains exactly the two other pages, byte-identical to them (`cmp`).
+- In each page, the app code is the template's `<script type="text/x-dc">`. The other resources are React, ReactDOM and the page runtime.
+- The spec page embeds the renderer page. The template logic and the `<script type="text/x-dc">` code are the same in both copies; the differences are serialization. The standalone page writes camelCase attributes in the runtime's `sc-camel-*` form (`sc-camel-on-click` for `onClick`, `sc-camel-view-box` for the SVG `viewBox`, `sc-camel-tab-index` for `tabIndex`). It loads the runtime from its bundled resource id instead of `./support.js`. It serializes the doctype, the `<html>`/`<head>`/`<body>` wrapper and the `data-props` quoting differently.
+
+The pages were read as data. Nothing was executed or opened in a browser, so every outcome below is a static trace of the page code.
+
+**Spec page constructs.** `LIMITS`; `BASE` (13 names) and `FINANCE` (11); mock data tools on server `findata`, registered with `setResult` into `TOOL_RESULTS` and keyed by `keyOf` (server, tool and canonical JSON of the input); `TURNS`, 7 turns declaring w01–w31, each widget as `{ args, host }`; `validateArgs`, `checkStrings`, `checkCounts`, `validateSnapshot`, `resolve`, `finish`; `buildInitial`, which produces the transcript and the fixture report; `liveStep`, the `replaces` demo; `FIXTURE_DOC`; `TYPES`, the TypeScript of the spec as a string; and `QUESTIONS`, 18 open questions.
+
+**Renderer page constructs.** `FIN` (11 finance builders) and `BASEB` (12 base builders, no `tabs`); `Component.build`, which has a `tabs` branch; `renderVals`; `linkVm` with `LINK_ALLOWLIST`; `actionKey`; the `METRICS` dictionary (11 ids, each with a kind); `UNIT_MULT`.
+
+### 6.2 What the trace shows
+
+- **Envelope.** `TYPES.SnapshotRef` is `{ server, tool, input, pointer? }`, the shape the owner accepted as O2. `ArgsCommon` adds optional `specVersion` and `replaces`. The host item adds `specVersion`, `page` and, on `UnsupportedItem`, `requestedSpecVersion`. `RenderWidgetResult` is `{ ok, id, rev }` or `{ ok: false, error, detail }`.
+- **Scripted and derived states.** w06 `degraded`, w10 `loading` and w29 `unavailable` are literal `TURNS[].host.state` values, and their notices are literal `host.notice` strings. `resolve` copies them, and for `loading` and `unavailable` it skips the pointer and the shape check. `source` is scripted the same way through `src(call, date)`. `resolve` derives `partial` (a `table` with `total > rows.length`, which also writes `page`), `empty` (an empty `list` or `table`; this check runs after the `partial` one, so an empty table with a positive `total` ends up `empty` with `page` still set), `failed` (a pointer miss or a failed `validateSnapshot`) and `upgrade_required` (an unknown component or `specVersion > 1`). Nulls in w08 and w09 leave them `ready`.
+- **Counts.** 31 declared widgets. `validateArgs` rejects w23 with `JSON depth 9 > 8`. The message carries no location; a static trace of `depth()` puts the first level-9 node at `/props/tabs/0/blocks/0/props/rows/0`, and `buildInitial` leaves rejected entries out of `FIXTURE_DOC.widgets`. So 30 `{ args, item }` pairs are exported: 21 `ready`, one each of `degraded`, `loading`, `empty`, `partial` and `unavailable`, and two each of `upgrade_required` and `failed`. `FIXTURE_DOC` adds two `liveUpdate` revisions (w05 and w22) and one `rejected` case (`replaces: 'w99'`).
+- **Cross-turn references.** `buildInitial` accumulates `called` over the whole conversation. w28 points at turn 2's `get_daily_bars` call. It is never resolved only because the `specVersion` check comes first.
+- **Limits.** Every `LIMITS` value equals ADR-053 D6. Enforcement is selective. The 8-per-turn limit is only reported. The 250-point cap is checked on `price_chart.points` and `price_trend.bars` only. The option cap applies to `choice` but not to select options. `checkStrings` caps strings by key name, so `description`, `detail`, `body`, string values in `key_value` and `url` are unchecked.
+- **Failed items in the renderer.** `renderVals` tries to build `failed` items. w30 keeps its snapshot; `FIN.financial_trend` maps the `"n/a"` revenue to null and builds, so the card shows the fallback table. w31 has a null snapshot; `FIN.statement_chart` throws, `renderVals` catches it, and the card shows the no-data message with no table. The chart and its table come from one builder, so a drawing error loses both.
+- **Tabs.** `renderVals` computes `known` from `FIN` and `BASEB`. `BASEB` has no `tabs`, so a tabs item would show the unsupported card, and the `tabs` branch in `build` is never reached.
+- **Card shell.** The template mounts the notice line only when `hasNotice` is true, the Expand button only when `canExpand` (a table exists, the component is known and the state is not `loading`), the Chart tab only for chart blocks, and the source footer only when `source` exists. ADR-053 D2's reserved notice line and D1's Data tab are requirements on the product renderer. The mock does not implement them.
+- **Formatting.** `FIN.relative_trend` uses each series' first numeric value as its base. The `price_trend` Data table lists only the first two moving averages (`mas.slice(0, 2)`). `f.kind` treats an unknown metric id as an amount: it scales the value by `unit` and shows the raw id as the label.
+- **Links.** `linkVm` has four refusal branches: invalid URL (`new URL` throws), not https, scheme not allowed, origin not on the allowlist. w12 exercises the last three; no fixture has an invalid URL. The product predicate `parseAllowedExternalUrl` returns only allowed or refused (`nsh-app/src/links.ts:10-22`), and `brand.externalOrigins` is empty by default (`examples/desktop-bot-app/brand.config.ts:35`).
+- **Actions.** `emitAction` sends `{ widgetId, actionId, actionKey, values }`. `actionKey` builds `s = widgetId|rev|actionId|canon(values)` and returns `'ak_' + fnv(s) + fnv('#' + s).slice(0, 4)`: an FNV hash of `s` plus the first four hex characters of a second FNV hash of `'#' + s`. `BASEB.choice` sends `{ choice }` or `{ choices }` in option order. `BASEB.form` sends every toggle as a boolean and a select only once it has a value. `BASEB.confirm_action` always asks first and sends `{}`.
+
+### 6.3 Where it lands
+
+ADR-053 D7 is the spec v1. It holds the full types (envelope, all 24 components, form fields, table rows, action values, snapshots with alignment, nullability, units and caps), the producer of each state, the interaction rules, the limit check, the rulings on all 18 questions and the fixture inventory with each fixture's artifact and v1 outcome. Where the mock disagrees with D3, D5 and D6, the ADR keeps its own rules:
+
+- An unknown component, a newer `specVersion`, a pointer miss, a failed shape check and a missing or failed data-tool result are tool rejections. None of them is written as an item.
+- `failed` and `upgrade_required` are renderer projections.
+- `loading` and `unavailable` have no producer in v1.
+
+Under those rules the 31 inputs give 24 items and 7 rejections. `replaces` is recorded with a recommendation and stays an owner decision (O5).
 
 ## 7. Security (question 7)
 
@@ -259,5 +285,5 @@ The owner decided O1–O4 on 2026-11-27 ([decision record](https://github.com/An
 2. **O2, `snapshotRef` shape (accepted).** `{server, tool, input, pointer?}` replaces the mock's `{turnId, toolCallId}` (section 5.3).
 3. **O3, cross-Turn references (accepted).** v1 resolves a `snapshotRef` only inside the calling task.
 4. **O4, data-tool output contract (decided).** The downstream finance data tools will be adapted to return snapshot-shaped JSON under the 64 KiB inline limit. The Host copies and never maps.
-5. **O5 (open), updating a widget in place.** `handoff.md` has the Host stamp `rev` but names no model argument that targets an existing widget. ADR-053 proposes `replaces: <widgetId>`, to be checked against the export.
-6. **Q6 (open)** stays open until the artifact export lands in `_ops/widget-mock/artifact/`.
+5. **O5 (open, owner decision only), updating a widget in place.** The artifact has been compared. It defines `replaces` and shows it in `resolve`, `liveStep` and `FIXTURE_DOC.rejected` (section 6.2). ADR-053 §5 records that behavior and recommends adopting `replaces` for model-initiated revisions, without a Host-side refresh. Only the owner's decision is pending.
+6. **Q6 (answered).** Section 6 traces the artifact. ADR-053 D7 holds the spec v1.
