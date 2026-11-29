@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -308,7 +308,7 @@ describe('vendored OAR ACP session over SDK-owned processes', () => {
           native: {
             command: process.execPath,
             args: [expect.any(String), expect.any(String), outFile],
-            cwd: dir,
+            cwd: realpathSync(dir),
             env: [{ name: 'CANARY_ENV', value: '[redacted]' }],
           },
         });
