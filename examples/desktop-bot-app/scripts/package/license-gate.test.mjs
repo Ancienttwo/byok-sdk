@@ -1,24 +1,30 @@
+import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { licenseInventory, licenseReport, permissive } from './license-gate.mjs';
+import { deflateSync } from 'node:zlib';
+import { checkRustLicenses, licenseInventory, licenseReport, permissive, rustLicenseInventory, rustPermissive } from './license-gate.mjs';
 import { nodeLicenseFile } from './bundle-host.mjs';
 import { noticesText } from './notices.mjs';
+import { embeddedRustNotices } from './rust-embedded-notices.mjs';
 
+const { afterEach, describe, it } = await (process.env.VITEST ? import('vitest') : import('node:test'));
 const roots = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
 function write(root, file, content) {
-  mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-  writeFileSync(path.join(root, file), typeof content === 'string' ? content : JSON.stringify(content));
+  const dest = path.join(root, file);
+  mkdirSync(path.dirname(dest), { recursive: true });
+  writeFileSync(dest, typeof content === 'string' || Buffer.isBuffer(content) ? content : JSON.stringify(content));
+  return dest;
 }
 
 describe('license gate', () => {
   it('accepts an SPDX expression only when it grants a listed permissive license', () => {
-    expect(['MIT', '(MIT OR GPL-3.0-only)', 'Apache-2.0 AND (BSD-3-Clause OR LGPL-2.1)', '0BSD', 'ISC', 'BlueOak-1.0.0', 'Unlicense'].map(permissive)).toEqual([true, true, true, true, true, true, true]);
-    expect(['MIT AND GPL-3.0-only', 'LGPL-2.1', 'Apache-2.0 WITH LLVM-exception', '(MIT', 'MIT OR )', 'SEE LICENSE IN LICENSE', undefined, { type: 'MIT' }].map(permissive))
-      .toEqual([false, false, false, false, false, false, false, false]);
+    assert.deepEqual(['MIT', '(MIT OR GPL-3.0-only)', 'Apache-2.0 AND (BSD-3-Clause OR LGPL-2.1)', '0BSD', 'ISC', 'BlueOak-1.0.0', 'Unlicense'].map(permissive),
+      [true, true, true, true, true, true, true]);
+    assert.deepEqual(['MIT AND GPL-3.0-only', 'LGPL-2.1', 'Apache-2.0 WITH LLVM-exception', '(MIT', 'MIT OR )', 'SEE LICENSE IN LICENSE', undefined, { type: 'MIT' }].map(permissive),
+      [false, false, false, false, false, false, false, false]);
   });
 
   it('inventories bundled owners, manifests and copied packages, refuses what is not permissive, and fails on an unreviewed copied file', () => {
@@ -41,17 +47,17 @@ describe('license gate', () => {
       unpackaged: { 'stage/host/host': { provenance: 'the Host' }, 'stage/host/pi/image.wasm': { provenance: 'from img', source: path.join(root, 'node_modules/img/package.json') } } };
 
     const inventory = licenseInventory(options);
-    expect(inventory.packages.map(entry => `${entry.name}@${entry.version} ${entry.license} ${entry.where}`)).toEqual([
+    assert.deepEqual(inventory.packages.map(entry => `${entry.name}@${entry.version} ${entry.license} ${entry.where}`), [
       'app@1.0.0 MIT .', 'copyleft@4.0.0 GPL-3.0-only stage/host/pi/node_modules/copyleft', 'img@6.0.0 Apache-2.0 node_modules/img',
       'lib@2.0.0 ISC node_modules/lib', 'pi@3.0.0 MIT stage/host/pi', 'shell@5.0.0 MIT node_modules/shell',
     ]);
-    expect(inventory.reviewed.map(entry => `${entry.file} ${entry.package}`).sort()).toEqual(['stage/host/host undefined', 'stage/host/pi/image.wasm img@6.0.0']);
-    expect(licenseReport(inventory).refused.map(entry => entry.name)).toEqual(['copyleft']);
+    assert.deepEqual(inventory.reviewed.map(entry => `${entry.file} ${entry.package}`).sort(), ['stage/host/host undefined', 'stage/host/pi/image.wasm img@6.0.0']);
+    assert.deepEqual(licenseReport(inventory).refused.map(entry => entry.name), ['copyleft']);
     write(root, 'stage/host/native/addon.node', '');
-    expect(() => licenseInventory(options)).toThrow('stage/host/native/addon.node ships in no package');
+    assert.throws(() => licenseInventory(options), /stage\/host\/native\/addon.node ships in no package/);
   });
 
-  it('writes each package\'s license files and NOTICE, holds the MIT text for a package without one, lists first-party files, and fails for any other license without one', () => {
+  it('writes package license files and NOTICE, holds MIT text, lists first-party files, and refuses missing license texts', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'byok-notices-'));
     roots.push(root);
     write(root, 'a/package.json', { name: 'a', version: '1.0.0', license: 'Apache-2.0' });
@@ -59,33 +65,139 @@ describe('license gate', () => {
     write(root, 'a/NOTICE', 'a notice');
     write(root, 'b/package.json', { name: 'b', version: '2.0.0', license: 'MIT', author: 'B Author' });
     write(root, 'c/package.json', { name: 'c', version: '3.0.0', license: 'BlueOak-1.0.0' });
-    write(root, 'node/LICENSE', 'Node.js license and bundled licenses');
-    const node = { version: 'v24.0.0', licenseFile: path.join(root, 'node/LICENSE') };
+    const node = { version: 'v24.0.0', licenseFile: write(root, 'node/LICENSE', 'Node.js license and bundled licenses') };
     const packages = [{ name: 'a', version: '1.0.0', license: 'Apache-2.0', where: 'a' }, { name: 'b', version: '2.0.0', license: 'MIT', where: 'b' }];
 
     const text = noticesText({ root, packages, node, firstParty: ['host'] });
-    expect(text).toContain('\na@1.0.0\n');
-    expect(text).toContain('--- LICENSE ---\nApache text');
-    expect(text).toContain('--- NOTICE ---\na notice');
-    expect(text).toContain('\nb@2.0.0\n');
-    expect(text).toContain('Author (package.json): B Author');
-    expect(text).toContain('Permission is hereby granted, free of charge');
-    expect(text).toContain('\nNode.js v24.0.0\n');
-    expect(text).toContain('Node.js license and bundled licenses');
-    expect(text).toMatch(/First-party files in resources\/host\/.*\n=+\nhost\n/);
-    expect(() => noticesText({ root, node, firstParty: [], packages: [...packages, { name: 'c', version: '3.0.0', license: 'BlueOak-1.0.0', where: 'c' }] }))
-      .toThrow('c@3.0.0 "BlueOak-1.0.0"');
+    for (const fragment of ['\na@1.0.0\n', '--- LICENSE ---\nApache text', '--- NOTICE ---\na notice', '\nb@2.0.0\n',
+      'Author (package.json): B Author', 'Permission is hereby granted, free of charge', '\nNode.js v24.0.0\n', 'Node.js license and bundled licenses']) {
+      assert.ok(text.includes(fragment), fragment);
+    }
+    assert.match(text, /First-party files in resources\/host\/.*\n=+\nhost\n/);
+    assert.throws(() => noticesText({ root, node, firstParty: [], packages: [...packages, { name: 'c', version: '3.0.0', license: 'BlueOak-1.0.0', where: 'c' }] }),
+      /c@3.0.0 "BlueOak-1.0.0"/);
   });
 
-  it('takes Node\'s LICENSE from the release layout of the real binary and refuses a missing or foreign one', () => {
+  it('takes Node’s LICENSE from the release layout of the real binary and refuses a missing or foreign one', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'byok-node-license-'));
     roots.push(root);
     write(root, 'node-v24/bin/node', '');
-    expect(() => nodeLicenseFile(path.join(root, 'node-v24/bin/node'))).toThrow('No LICENSE beside');
+    assert.throws(() => nodeLicenseFile(path.join(root, 'node-v24/bin/node')), /No LICENSE beside/);
     write(root, 'node-v24/LICENSE', 'MIT License');
-    expect(() => nodeLicenseFile(path.join(root, 'node-v24/bin/node'))).toThrow("is not Node's LICENSE");
+    assert.throws(() => nodeLicenseFile(path.join(root, 'node-v24/bin/node')), /is not Node's LICENSE/);
     write(root, 'node-v24/LICENSE', 'Node.js is licensed for use as follows:\n...');
     symlinkSync(path.join(root, 'node-v24/bin/node'), path.join(root, 'node'));
-    expect(nodeLicenseFile(path.join(root, 'node'))).toBe(realpathSync(path.join(root, 'node-v24/LICENSE')));
+    assert.equal(nodeLicenseFile(path.join(root, 'node')), realpathSync(path.join(root, 'node-v24/LICENSE')));
+  });
+
+  it('admits the joint Rust expressions while rejecting unsupported WITH, mixed slash syntax, and copyleft', () => {
+    for (const license of ['Unicode-3.0', 'Zlib', '(MIT OR Apache-2.0) AND Unicode-3.0', 'MIT/Apache-2.0',
+      'Apache-2.0 / MIT', 'MIT / Apache-2.0', 'Apache-2.0 WITH LLVM-exception', 'Apache-2.0 WITH LLVM-exception OR GPL-3.0-only']) {
+      assert.ok(rustPermissive(license), license);
+      assert.equal(permissive(license), false, license);
+    }
+    for (const license of ['MIT OR Apache-2.0 WITH invalid', 'MIT WITH LLVM-exception', 'MIT OR Apache-2.0 WITH',
+      '(Apache-2.0) WITH LLVM-exception', 'MIT/Apache-2.0 OR MIT', '(MIT/Apache-2.0)', 'MIT//Apache-2.0',
+      'MIT /\tApache-2.0', 'MIT\n/Apache-2.0', 'MIT  / Apache-2.0', 'CDLA-Permissive-2.0', 'CC0-1.0',
+      'MIT AND GPL-3.0-only', 'LGPL-2.1-or-later', 'MIT OR', null]) {
+      assert.equal(rustPermissive(license), false, String(license));
+    }
+  });
+
+  it('requires the exact crates.io trust-anchor tuple and verified license bytes', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'byok-trust-license-'));
+    roots.push(root);
+    write(root, 'LICENSE', 'Unverified CDLA-Permissive-2.0 text');
+    const crate = { name: 'webpki-roots', version: '1.0.12', source: 'registry+https://github.com/rust-lang/crates.io-index',
+      license: 'CDLA-Permissive-2.0', where: root };
+    assert.throws(() => checkRustLicenses([crate]), /unverified CDLA-Permissive-2.0 text/);
+    for (const different of [{ name: 'webpki-root-certs' }, { version: '1.0.13' }, { source: 'registry+https://example.test' }]) {
+      assert.throws(() => checkRustLicenses([{ ...crate, ...different }]), /refused Rust crates/);
+    }
+  });
+
+  it('joins only built IDs to locked crate metadata and publishes source notices for accepted crates', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'byok-rust-license-'));
+    roots.push(root);
+    const runnerManifest = write(root, 'runner/Cargo.toml', '');
+    const pkg = (name, license, dir, extra = {}) => ({ id: name, name, license, version: '1.0.0', source: 'registry+test', authors: [],
+      manifest_path: write(root, `${dir}/Cargo.toml`, ''), ...extra });
+    const metadata = { packages: [
+      pkg('runner', null, 'runner', { source: null }),
+      pkg('nsh-core', 'Apache-2.0', 'nsh/crates/nsh-core', { source: 'git+https://github.com/longbridge/nsh?rev=test#test' }),
+      pkg('unicode', 'Unicode-3.0', 'unicode'),
+      pkg('taffy', 'MIT', 'taffy', { authors: ['Taffy Author'] }),
+      pkg('denied', 'GPL-3.0-only', 'denied'),
+      pkg('missing', 'Zlib', 'missing'),
+    ] };
+    write(root, 'nsh/LICENSE-APACHE', 'NSH license text');
+    write(root, 'unicode/COPYING', 'Unicode license text');
+    const allowed = ['runner', 'nsh-core', 'unicode', 'taffy'];
+    const inventory = ids => rustLicenseInventory({ metadata, artifactIds: ids, runnerManifest });
+    const crates = inventory(allowed);
+    checkRustLicenses(crates);
+    const node = { version: 'v24.0.0', licenseFile: write(root, 'node/LICENSE', 'Node license') };
+    const notices = crates => noticesText({ root, packages: [], node, firstParty: [], nsh: { crates, systemLibraries: [], embedded: [] } });
+    assert.match(notices(crates), /NSH license text[\s\S]*Taffy Author[\s\S]*Unicode license text/);
+    assert.throws(() => checkRustLicenses(inventory([...allowed, 'denied'])), /denied@1.0.0 "GPL-3.0-only"/);
+    assert.throws(() => inventory([...allowed, 'foreign']), /absent from locked metadata: foreign/);
+    assert.throws(() => notices(inventory([...allowed, 'missing'])), /no source license text for Rust crate missing/);
+  });
+
+  it('ships embedded crate notices, Cargo attribution variants, and fails closed if required text disappears', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'byok-embedded-notices-'));
+    roots.push(root);
+    const sources = {
+      cfg_aliases: ['NOTICES.md'],
+      'nsh-base': ['fonts/katex.LICENSE.txt'],
+      onig_sys: ['oniguruma/COPYING'],
+      'quickjs-jit-sys': ['quickjs/LICENSE'],
+      'regex-syntax': ['src/unicode_tables/LICENSE-UNICODE'],
+      ring: ['src/polyfill/once_cell/LICENSE-MIT', 'src/polyfill/once_cell/LICENSE-APACHE', 'third_party/fiat/LICENSE'],
+      'tracing-core': ['src/spin/LICENSE'],
+      'zstd-sys': ['zstd/LICENSE', 'zstd/COPYING'],
+    };
+    const crates = Object.entries(sources).map(([name, files]) => {
+      write(root, `${name}/LICENSE-MIT`, 'Crate license');
+      for (const file of files) write(root, `${name}/${file}`, `Required source text for ${file}`);
+      return { name, version: '1.0.0', license: 'MIT', where: path.join(root, name), authors: [] };
+    });
+    write(root, 'nsh-base/NOTICES.md', 'Plural notice');
+    write(root, 'nsh-base/COPYRIGHTS.txt', 'Copyright attribution');
+    const node = { version: 'v24.0.0', licenseFile: write(root, 'node/LICENSE', 'Node license') };
+    const embedded = embeddedRustNotices(crates);
+    assert.deepEqual(embedded.flatMap(({ files }) => files.map(({ file }) => file)), Object.values(sources).flat());
+    const text = noticesText({ root, packages: [], node, firstParty: [], nsh: { crates, systemLibraries: [], embedded } });
+    for (const source of Object.values(sources).flat()) assert.ok(text.includes(`Required source text for ${source}`));
+    assert.equal(text.split('Required source text for NOTICES.md').length, 2);
+    assert.match(text, /Plural notice/);
+    assert.match(text, /Copyright attribution/);
+    write(root, 'ring/third_party/fiat/LICENSE', ' ');
+    assert.throws(() => embeddedRustNotices(crates), /empty required text.*fiat/);
+    rmSync(path.join(root, 'ring/third_party/fiat/LICENSE'));
+    assert.throws(() => embeddedRustNotices(crates), /ENOENT.*fiat/);
+  });
+
+  it('extracts the syntax and theme acknowledgements from the published two-face format and requires both groups', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'byok-two-face-notices-'));
+    roots.push(root);
+    const integer = value => {
+      const bytes = Buffer.alloc(8);
+      bytes.writeBigUInt64LE(BigInt(value));
+      return bytes;
+    };
+    const string = value => Buffer.concat([integer(Buffer.byteLength(value)), Buffer.from(value)]);
+    const group = (text, file) => [integer(1), Buffer.from([1, 0, 0, 0]), string(text), string(file)];
+    const syntax = group('Syntax copyright and license', 'syntaxes/Example/LICENSE');
+    const theme = group('Theme copyright and license', 'themes/Example/LICENSE');
+    const name = 'generated/acknowledgements_full.bin';
+    write(root, name, deflateSync(Buffer.concat([...syntax, ...theme])));
+    const crate = { name: 'two-face', version: '0.4.5', where: root };
+    const [{ files }] = embeddedRustNotices([crate]);
+    assert.match(files[0].text, /syntaxes\/Example\/LICENSE.*\nSyntax copyright and license/);
+    assert.match(files[0].text, /themes\/Example\/LICENSE.*\nTheme copyright and license/);
+    assert.match(files[1].text, /2018-2021 bat-developers/);
+    write(root, name, deflateSync(Buffer.concat([...syntax, integer(0)])));
+    assert.throws(() => embeddedRustNotices([crate]), /Invalid two-face acknowledgement count/);
   });
 });

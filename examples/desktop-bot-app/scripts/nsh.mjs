@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -21,6 +22,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { SyntaxKind as K } from 'typescript/unstable/ast';
 import { API as TsApi } from 'typescript/unstable/sync';
+import { readCargoMetadata, rustLicenseInventory } from './package/license-gate.mjs';
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const SCRIPT_DIR = dirname(SCRIPT_PATH);
@@ -383,17 +385,8 @@ export function verifyManifestNshProvenance(
   pin = loadPin(),
   { cargoBin = 'cargo', env = rustToolEnv(), locked = false } = {},
 ) {
-  const args = ['metadata', '--format-version', '1'];
-  if (locked) {
-    args.push('--locked');
-  }
-  args.push('--manifest-path', manifestPath);
-  const raw = execFileSync(cargoBin, args, {
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-    env,
-  });
-  return verifyCargoMetadataNshProvenance(JSON.parse(raw), pin);
+  const metadata = readCargoMetadata(manifestPath, { cargoBin, env, locked });
+  return verifyCargoMetadataNshProvenance(metadata, pin);
 }
 
 const CARGO_COMPILE_SUBCOMMANDS = new Set(['build', 'check', 'test', 'run', 'rustc']);
@@ -427,6 +420,21 @@ export function isGeneratedRunnerManifest(manifestPath) {
   return /(?:^|[/\\])\.nsh[/\\]rust[/\\](?:[^/\\]+[/\\])?Cargo\.toml$/.test(manifestPath);
 }
 
+function buildPackageRunner({ realCargo, args, cwd, env, spawn, receipt }) {
+  const result = spawn(realCargo, [...args, '--locked', '--message-format=json-render-diagnostics'], {
+    cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 32 * 1024 * 1024,
+  });
+  if (result.error) throw result.error;
+  const ids = new Set();
+  for (const line of result.stdout.trim().split('\n').filter(Boolean)) {
+    const event = JSON.parse(line);
+    if (event.reason === 'compiler-message' && event.message.rendered) process.stderr.write(event.message.rendered);
+    if (event.reason === 'compiler-artifact') ids.add(event.package_id);
+  }
+  if (result.status === 0) writeFileSync(receipt, JSON.stringify([...ids]), { flag: 'wx' });
+  return result.status ?? 1;
+}
+
 /**
  * Guards `cargo` invocations made by `nsh` so a generated `.nsh/rust` workspace whose dependency
  * graph resolves any `nsh-*` crate from more than one source (or a non-pinned source) fails closed
@@ -454,8 +462,17 @@ export function runCargoGuard(
   }
 
   const { subcommand, manifestPath } = parseCargoInvocation(args, cwd);
-  if (subcommand && CARGO_COMPILE_SUBCOMMANDS.has(subcommand) && isGeneratedRunnerManifest(manifestPath)) {
+  const generated = isGeneratedRunnerManifest(manifestPath);
+  if (subcommand && CARGO_COMPILE_SUBCOMMANDS.has(subcommand) && generated) {
     verifyManifest(manifestPath, pin, { cargoBin: realCargo, env: cleanEnv, locked: false });
+  }
+
+  const receipt = cleanEnv.BYOK_NSH_PACKAGE_CARGO_RECEIPT;
+  delete cleanEnv.BYOK_NSH_PACKAGE_CARGO_RECEIPT;
+  const runnerIndex = args.indexOf('-p');
+  const runner = runnerIndex < 0 ? '' : args[runnerIndex + 1];
+  if (receipt && generated && subcommand === 'build' && args.includes('--release') && /^nsh-app-.+-(macos|windows|linux)-app$/.test(runner)) {
+    return buildPackageRunner({ realCargo, args, cwd, env: cleanEnv, spawn, receipt });
   }
 
   const result = spawn(realCargo, args, {
@@ -1086,6 +1103,39 @@ function runVerifyBundle(args) {
   );
 }
 
+async function runPackage(args, pin) {
+  const { runDesktopPackage } = await import('./package/nsh-package.mjs');
+  await runDesktopPackage(args, {
+    root: DESKTOP_APP_DIR,
+    readConfig: () => {
+      const config = JSON.parse(readFileSync(DEFAULT_APP_CONFIG, 'utf8'));
+      verifyAppConfig(config);
+      return config;
+    },
+    async packageShell({ target, out, receipt, icon }) {
+      const bin = await ensurePinnedNsh(pin);
+      const env = rustToolEnv();
+      withCargoGuardEnv({ ...env, BYOK_NSH_PACKAGE_CARGO_RECEIPT: receipt }, guardedEnv => {
+        execFileSync(bin, ['package', '--target', target, '--out', out, '--icon', icon], {
+          cwd: NSH_APP_DIR, env: guardedEnv, stdio: 'inherit',
+        });
+      });
+      const metadata = readCargoMetadata(GENERATED_RUNNER_MANIFEST, { cargoBin: env.CARGO?.trim() || 'cargo', env, locked: true });
+      verifyCargoMetadataNshProvenance(metadata, pin);
+      const ownLicense = join(REPO_ROOT, 'LICENSE');
+      const localLicenses = new Map([ADAPTER_MANIFEST, join(DESKTOP_APP_DIR, 'native/byok-shell/Cargo.toml')]
+        .map(manifest => [realpathSync(manifest), ownLicense]));
+      return rustLicenseInventory({ metadata, artifactIds: JSON.parse(readFileSync(receipt, 'utf8')), localLicenses,
+        runnerManifest: join(DEFAULT_RUST_WORKSPACE, `${target}-app`, 'Cargo.toml') });
+    },
+    verifyPackagedNsh(dir) {
+      const capabilities = JSON.parse(readFileSync(join(dir, 'capabilities.json'), 'utf8'));
+      verifyCapabilitiesAgainstGolden(capabilities, JSON.parse(readFileSync(DEFAULT_EXPECTED_CAPABILITIES, 'utf8')));
+      verifyNoUpdaterPackages(dir);
+    },
+  });
+}
+
 async function runCli(argv) {
   const [command, ...rest] = argv;
   const pin = loadPin();
@@ -1116,6 +1166,10 @@ async function runCli(argv) {
     runVerifyBundle(rest);
     return;
   }
+  if (command === 'package') {
+    await runPackage(rest, pin);
+    return;
+  }
   if (command === 'check' || command === 'build' || command === 'test' || command === 'run') {
     const bin = await ensurePinnedNsh(pin);
     const result = withCargoGuardEnv(rustToolEnv(), (env) =>
@@ -1130,7 +1184,7 @@ async function runCli(argv) {
   }
 
   throw new Error(
-    `Usage: node examples/desktop-bot-app/scripts/nsh.mjs <ensure|build-cli-from-source|verify-lock|verify-capabilities|verify-bundle|check|build|test|run> [args...]`,
+    `Usage: node examples/desktop-bot-app/scripts/nsh.mjs <ensure|build-cli-from-source|verify-lock|verify-capabilities|verify-bundle|check|build|test|run|package> [args...]`,
   );
 }
 
