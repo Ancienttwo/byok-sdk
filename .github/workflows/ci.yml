@@ -2719,8 +2719,21 @@ jobs:
             node examples/desktop-bot-app/scripts/package/nsh-package-smoke.mjs $out
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally {
-            Remove-Item "Cert:\LocalMachine\Root\$thumbprint" -ErrorAction SilentlyContinue
-            Remove-Item "Cert:\CurrentUser\My\$thumbprint" -DeleteKey
+            $trustEntry = "Cert:\LocalMachine\Root\$thumbprint"
+            try {
+              if (Test-Path -LiteralPath $trustEntry) {
+                Remove-Item -LiteralPath $trustEntry -ErrorAction Stop
+              }
+            } finally {
+              try {
+                $keyEntry = "Cert:\CurrentUser\My\$thumbprint"
+                Remove-Item -LiteralPath $keyEntry -DeleteKey -ErrorAction Stop
+              } finally {
+                if (Test-Path -LiteralPath $publicCert) {
+                  Remove-Item -LiteralPath $publicCert -ErrorAction Stop
+                }
+              }
+            }
           }
       - name: NSH headless tests (QuickJS + Keys + 30-vector model-route parity)
         shell: bash

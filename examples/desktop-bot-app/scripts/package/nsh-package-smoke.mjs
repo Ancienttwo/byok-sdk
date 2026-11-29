@@ -1,7 +1,7 @@
 // Verify deliverables from nsh.mjs package. On Linux, pass the staged AppImage runtime as well.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { accessSync, constants, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { sdkNativeAssetTargets } from '@byok-sdk/client';
@@ -18,7 +18,7 @@ const config = JSON.parse(readFileSync(new URL('../../nsh-app/nsh.json', import.
 const { name, id } = config;
 const { app, resources, runner, stem } = packageLayout(platform, config, out);
 const host = path.join(resources, 'host');
-const run = (tool, args) => execFileSync(tool, args, { stdio: 'inherit' });
+const run = (tool, args, options) => execFileSync(tool, args, { stdio: 'inherit', ...options });
 
 accessSync(runner, constants.X_OK);
 accessSync(path.join(host, hostFile('sea')), constants.X_OK);
@@ -34,12 +34,48 @@ function verifyLinuxInstall(root) {
 }
 
 if (platform === 'darwin') {
+  const dmg = path.join(out, `${name}.dmg`);
   run('codesign', ['--verify', '--deep', '--strict', app]);
-  run('hdiutil', ['verify', path.join(out, `${name}.dmg`)]);
+  run('codesign', ['--sign', '-', dmg]);
+  run('codesign', ['--verify', '--strict', dmg]);
+  run('hdiutil', ['verify', dmg]);
+
+  const mount = mkdtempSync(path.join(tmpdir(), 'byok-nsh-dmg-'));
+  try {
+    run('hdiutil', ['attach', '-readonly', '-nobrowse', '-mountpoint', mount, dmg]);
+    try {
+      run('codesign', ['--verify', '--deep', '--strict', path.join(mount, `${name}.app`)]);
+    } finally {
+      run('hdiutil', ['detach', mount]);
+    }
+  } finally {
+    rmdirSync(mount);
+  }
 } else if (platform === 'win32') {
-  run('signtool.exe', ['verify', '/pa', path.join(out, `${name}-setup.exe`)]);
+  const installer = path.join(out, `${name}-setup.exe`);
+  run('signtool.exe', ['verify', '/pa', installer]);
   verifyKoffi(host);
-  console.log(`Packaged koffi.node SHA-256 matches the SDK pin (${sdkNativeAssetTargets['win32-x64'].sha256})`);
+
+  const install = mkdtempSync(path.join(tmpdir(), 'byok-nsh-installer-'));
+  const uninstaller = path.join(install, 'unins000.exe');
+  const silent = ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'];
+  try {
+    run(installer, [...silent, '/NOCLOSEAPPLICATIONS', '/NOICONS', `/DIR=${install}`]);
+    accessSync(uninstaller, constants.X_OK);
+    verifyKoffi(path.join(install, 'resources', 'host'));
+  } finally {
+    try {
+      if (existsSync(uninstaller)) {
+        // Inno's uninstaller copies itself to a temp directory. Wait for its process tree.
+        run('pwsh', ['-NoProfile', '-NonInteractive', '-Command',
+          '$p = Start-Process -FilePath $env:BYOK_NSH_SMOKE_UNINSTALLER -ArgumentList /VERYSILENT,/SUPPRESSMSGBOXES,/NORESTART -Wait -PassThru; exit $p.ExitCode'],
+        { env: { ...process.env, BYOK_NSH_SMOKE_UNINSTALLER: uninstaller } });
+      }
+    } finally {
+      rmSync(install, { recursive: true, force: true });
+    }
+  }
+  console.log(`Installer koffi.node SHA-256 matches the SDK pin (${sdkNativeAssetTargets['win32-x64'].sha256})`);
 } else if (platform === 'linux') {
   assert.ok(runtime, 'Linux package smoke requires the AppImage runtime passed to nsh.mjs package');
   const debs = readdirSync(out).filter(file => file.endsWith('.deb'));
