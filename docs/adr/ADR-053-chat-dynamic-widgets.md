@@ -159,7 +159,7 @@ interface ItemCommon {
   specVersion: 1;
   id: WidgetItemId;
   rev: number;                      // 1..100（D2、D6）
-  acceptedActions?: string[];       // D2 记录中已绑定 actionKey 的 actionId，非空时出现（D7.5）
+  acceptedActions?: string[];       // 已确认的 actionId：D2 记录中有绑定，且其 input 条目已由 bindInput 记下 turnId；只有绑定、尚无 turnId 的不列入；非空时出现（D7.5）
 }
 type BaseItem = { [K in BaseComponent]: ItemCommon & {
   component: K; props: BasePropsMap[K]; snapshot: null;
@@ -342,7 +342,7 @@ artifact 的动作是 `WidgetAction { widgetId, actionId, actionKey, values }`�
   - 调用进行中：该操作的控件禁用，草稿保留值与 actionKey。
   - 返回 `{ turnId }`：UI 清掉 actionKey（D4）。下一次 `k8.view` 的条目在 `acceptedActions` 中带上该 actionId，渲染器锁定控件并显示「已提交」。`acceptedActions` 只列出已确认的绑定：绑定对应的 input 条目已由 `bindInput` 记下 turnId，也就是 `bot.input` 已经返回。事务已提交、`bot.input` 尚未返回或失败时，绑定存在但不进入 `acceptedActions`，此时的 `k8.view` 不锁控件，UI 仍显示调用进行中或按错误处理。它来自 D2 记录与 input 条目，重启与单元格回收后仍然成立，不另建状态。它的变化以新对象、同一 key、同一 `rev` 下发：`rev` 只计模型写入的修订（D6 的 100 次上限）。
   - `invalid_params`：只有新提交会走到校验（第 3 步），D4 只在校验通过后写绑定，所以此时没有绑定；显示错误，清掉 actionKey。
-  - `method_failed`：该操作已用另一个 key 绑定，或 K8 拒绝；显示拒绝。已绑定的情况在下一次 `k8.view` 中由 `acceptedActions` 锁定。
+  - `method_failed`：该操作已用另一个 key 绑定，或 K8 拒绝；显示拒绝。控件是否锁定只看 `acceptedActions`：另一个 key 的绑定已记下 turnId 时，下一次 `k8.view` 由它锁定；只有绑定、尚无 turnId 时不锁定。
   - 传输失败或超时：保留 actionKey，用同一个 key 重试。
 - artifact 的 Q7 设想用 Host 写的新 rev 作为确认。v1 不采用：Bot 没有义务写新 rev，`replaces` 也待 O5。
 - 不可逆动作：`confirm_action` 总是先确认，带 `destructive` 或 `confirm` 的 `ActionSpec` 也先确认，都用 `role=alertdialog`（D4）。artifact 的 `requestAction` 在 `destructive || confirm` 时弹确认，`BASEB.confirm_action` 强制 `destructive: true`，与此一致。
@@ -384,7 +384,7 @@ artifact 的 `LIMITS` 与 D6 的数值逐项一致，差别在执行范围。v1 
 | 12 | base delta 用方向还是情绪 | 接受 | 方向决定符号，情绪决定颜色；base 组件不用 `price-up`、`price-down`，涨跌色只用于 finance 的价格语义（D1） |
 | 13 | tabs 能否放 finance | 接受「不能」，并修改：tabs 也不放 `choice`、`form`、`confirm_action` | finance 块需要各自的 snapshotRef 与快照；交互块的理由见 D7.3 |
 | 14 | 哪个 as-of 优先 | 修改 | base 显示 `props.asOf`。finance 只显示 `source.asOf`，取自快照（D7.1、D7.4），finance props 不接受 `asOf`：数字的日期属于数据工具（D5、O4），不能让模型断言。`metric_table` 单元格的规则接受 |
-| 15 | 链接白名单放在哪里，模型是否知道被拒的链接 | 修改位置，其余接受 | 白名单是 `brand.externalOrigins`，由 `parseAllowedExternalUrl` 判定（D8），默认为空。被拒的链接是不可聚焦的纯文本。`parseAllowedExternalUrl` 只给通过与否，渲染器不显示 artifact 的三种拒绝原因。不告诉模型：Host 再判定一次链接就成了第二个权威 |
+| 15 | 链接白名单放在哪里，模型是否知道被拒的链接 | 修改位置，其余接受 | 白名单是 `brand.externalOrigins`，由 `parseAllowedExternalUrl` 判定（D8），默认为空。被拒的链接是不可聚焦的纯文本。`parseAllowedExternalUrl` 只给通过与否，渲染器不显示 artifact `linkVm` 四个拒绝分支的原因。不告诉模型：Host 再判定一次链接就成了第二个权威 |
 | 16 | 渲染器本地化哪些字符串 | 接受，并加上状态提示行 | chrome、指标标签、单位、数字格式与提示行由渲染器本地化（D7.2）；标题与标签由模型用用户的语言写 |
 | 17 | 序列缺口算 degraded 还是 partial | 接受 `degraded`，缺口留空、不插值、不补 0；修改：由 Host 推导 | artifact 的 w06 是写死的状态，推导规则见 D7.2 |
 | 18 | "+N more" 放在哪里 | 接受 | 卡片显示 3 条，"+N more" 打开 Expand 的 Data 标签页，列出全部事件。3 是卡片预览条数，不是快照上限，快照上限为 50 |
@@ -470,7 +470,7 @@ artifact 在 `TURNS` 中声明 31 个 widget（7 个 Turn）。`buildInitial` �
 - `price_trend` 的 Data 表只列前两条均线（`mas.slice(0, 2)`）。v1 的 Data 表列出全部均线，与图表是同一组数字（D1）。
 - 图表与 Data 表在同一个构建函数里生成，抛错时两者一起丢失（w31）。v1 分开构建，`failed` 才能退回表格（D1）。
 - 提示行、Expand 与来源页脚按条件挂载（`hasNotice`、`canExpand`、`hasSource`）。v1 的提示行在所有状态都占位（D2），Expand 与 Data 标签页按 D1。
-- 被拒链接附三种原因。v1 只有 `parseAllowedExternalUrl` 的通过与否（D8）。
+- `linkVm` 有四个拒绝分支，各附原因：invalid URL（`new URL` 抛错）、not https、scheme not allowed、origin not on the allowlist；w12 覆盖后三个。v1 只有 `parseAllowedExternalUrl` 的通过与否（D8）。
 - actionKey 由散列得出。v1 见 D7.5。
 
 ### D8. 安全边界
