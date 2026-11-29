@@ -1,7 +1,7 @@
-// Verify the deliverables written by nsh.mjs package --out <directory>.
+// Verify deliverables from nsh.mjs package. On Linux, pass the staged AppImage runtime as well.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { accessSync, constants, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { accessSync, constants, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { sdkNativeAssetTargets } from '@byok-sdk/client';
@@ -10,15 +10,15 @@ import { verifyLinuxMetadata } from './nsh-linux.mjs';
 import { packageLayout } from './nsh-package.mjs';
 import { verifyKoffi } from './nsh-sign.mjs';
 
-const [output] = process.argv.slice(2);
-assert.ok(output, 'Usage: node nsh-package-smoke.mjs <package output>');
+const [output, runtime] = process.argv.slice(2);
+assert.ok(output, 'Usage: node nsh-package-smoke.mjs <package output> [Linux AppImage runtime]');
 const out = path.resolve(output);
 const platform = process.platform;
 const config = JSON.parse(readFileSync(new URL('../../nsh-app/nsh.json', import.meta.url), 'utf8'));
 const { name, id } = config;
 const { app, resources, runner, stem } = packageLayout(platform, config, out);
 const host = path.join(resources, 'host');
-const run = (tool, args, options) => execFileSync(tool, args, { stdio: 'inherit', ...options });
+const run = (tool, args) => execFileSync(tool, args, { stdio: 'inherit' });
 
 accessSync(runner, constants.X_OK);
 accessSync(path.join(host, hostFile('sea')), constants.X_OK);
@@ -41,6 +41,7 @@ if (platform === 'darwin') {
   verifyKoffi(host);
   console.log(`Packaged koffi.node SHA-256 matches the SDK pin (${sdkNativeAssetTargets['win32-x64'].sha256})`);
 } else if (platform === 'linux') {
+  assert.ok(runtime, 'Linux package smoke requires the AppImage runtime passed to nsh.mjs package');
   const debs = readdirSync(out).filter(file => file.endsWith('.deb'));
   assert.equal(debs.length, 1, `Expected one .deb in ${out}`);
   const work = mkdtempSync(path.join(tmpdir(), 'byok-nsh-package-smoke-'));
@@ -49,8 +50,11 @@ if (platform === 'darwin') {
     run('dpkg-deb', ['--extract', path.join(out, debs[0]), deb]);
     verifyLinuxInstall(deb);
 
-    run(path.join(out, `${name}-x86_64.AppImage`), ['--appimage-extract'], { cwd: work, stdio: ['ignore', 'ignore', 'inherit'] });
-    const appDir = path.join(work, 'squashfs-root');
+    // The packager verifies the embedded runtime prefix. Read the payload at its end
+    // without loading the minimum supported distro's FUSE ABI on a newer runner.
+    const appDir = path.join(work, 'appimage');
+    run('unsquashfs', ['-no-progress', '-dest', appDir, '-offset', String(statSync(runtime).size),
+      path.join(out, `${name}-x86_64.AppImage`)]);
     accessSync(path.join(appDir, 'AppRun'), constants.X_OK);
     accessSync(path.join(appDir, '.DirIcon'), constants.R_OK);
     verifyLinuxInstall(appDir);

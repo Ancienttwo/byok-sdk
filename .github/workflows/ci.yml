@@ -2618,7 +2618,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            desktop-file-utils autoconf automake libtool libfuse3-dev libzstd-dev zlib1g-dev
+            desktop-file-utils file squashfs-tools
       - name: Prepare the dynamically linked AppImage runtime and packager
         if: runner.os == 'Linux'
         shell: bash
@@ -2630,7 +2630,7 @@ jobs:
           curl -fsSLo runtime.tar.gz "https://codeload.github.com/AppImage/type2-runtime/tar.gz/$runtime_rev"
           curl -fsSLo squashfuse.tar.gz https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz
           curl -fsSLo appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
-          sha256sum -c <<'EOF'
+          sha256sum -c - <<'EOF'
           e27ea3c837e9c660e1a9a2993b673ae93bbb53077330efba8654031e302d4e8e  runtime.tar.gz
           db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3  squashfuse.tar.gz
           ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool
@@ -2639,6 +2639,15 @@ jobs:
           mkdir type2-runtime squashfuse
           tar -xzf runtime.tar.gz -C type2-runtime --strip-components=1
           tar -xzf squashfuse.tar.gz -C squashfuse --strip-components=1
+          # Ubuntu 24.04 supplies libfuse3.so.3, the runtime ABI this package audits.
+          docker run --rm -i --platform linux/amd64 --volume "$tools:/work" --workdir /work \
+            --env "RUNTIME_REV=$runtime_rev" \
+            ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b \
+            bash -euo pipefail <<'BUILD_RUNTIME'
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            gcc libc6-dev make autoconf automake libtool pkg-config binutils \
+            libfuse3-dev libzstd-dev zlib1g-dev
           (
             cd squashfuse
             ./autogen.sh
@@ -2646,7 +2655,7 @@ jobs:
             make -j"$(nproc)" libsquashfuse.la libsquashfuse_ll.la
           )
           # Embed BSD-licensed Squashfuse and use system FUSE and decompressors.
-          gcc -std=gnu99 -Os -D_FILE_OFFSET_BITS=64 "-DGIT_COMMIT=\"$runtime_rev\"" \
+          gcc -std=gnu99 -Os -D_FILE_OFFSET_BITS=64 "-DGIT_COMMIT=\"$RUNTIME_REV\"" \
             -I"$PWD" -T type2-runtime/src/runtime/data_sections.ld \
             $(pkg-config --cflags fuse3) type2-runtime/src/runtime/runtime.c \
             squashfuse/.libs/libsquashfuse_ll.a squashfuse/.libs/libsquashfuse.a \
@@ -2654,6 +2663,7 @@ jobs:
           # Write the Type 2 identification bytes after the ELF tools finish.
           strip --strip-unneeded runtime-x86_64
           printf 'AI\002' | dd of=runtime-x86_64 bs=1 count=3 seek=8 conv=notrunc status=none
+          BUILD_RUNTIME
           {
             printf 'AppImage Type 2 runtime (%s)\n\n' "$runtime_rev"
             cat type2-runtime/LICENSE
@@ -2668,9 +2678,10 @@ jobs:
         run: |
           tools="$RUNNER_TEMP/nsh-appimage-tools"
           out="$RUNNER_TEMP/nsh-package"
+          runtime="$tools/runtime-x86_64"
           PATH="$tools:$PATH" node examples/desktop-bot-app/scripts/nsh.mjs package --out "$out" \
-            --runtime-file "$tools/runtime-x86_64" --runtime-notice "$tools/runtime-notice.txt"
-          node examples/desktop-bot-app/scripts/package/nsh-package-smoke.mjs "$out"
+            --runtime-file "$runtime" --runtime-notice "$tools/runtime-notice.txt"
+          node examples/desktop-bot-app/scripts/package/nsh-package-smoke.mjs "$out" "$runtime"
       - name: Smoke the ad-hoc signed NSH Mixed app and DMG
         if: runner.os == 'macOS'
         shell: bash
