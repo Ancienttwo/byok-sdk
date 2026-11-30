@@ -79,6 +79,11 @@ shown by that Host. Use the same config and store for pairing and startup.
 CLI JSON must not contain `localAgentRelease`: the installed distribution
 supplies it. `BYOK_CONFIG` can select the config for `start` and `config check`.
 
+In `mcpToolsets.<toolsetId>.mcpServers.<serverName>`, set `taskContext: true`
+for each server that calls `requestTaskAssertion`. That server must accept a
+trailing context path in task runs. Servers without the declaration use their
+configured arguments, as do all admission probes.
+
 In another terminal, run `byok-agent status --config device.json` and wait for
 `phase=running connection=open`. Local startup alone does not prove server
 acceptance. In the basic example browser, select the connected machine/runtime,

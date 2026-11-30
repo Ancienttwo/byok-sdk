@@ -44,11 +44,13 @@ const BYOK_PI_CONTROL_ENV_PREFIX = /^BYOK_PI_/u;
  */
 export type McpConfigFailure = (message: string) => never;
 
+type TaskScopedMcpServerSpec = McpStdioServerSpec & { readonly taskContext?: true };
+
 /** What the adapter writes for exactly one task. Strict: an unknown shape is refused, never repaired. */
 export interface TaskScopedMcpConfig {
   /** Credential-free environment measured by daemon admission, never Pi process.env. */
   readonly mcpEnv: Readonly<Record<string, string>>;
-  readonly mcpServers: Readonly<Record<string, McpStdioServerSpec>>;
+  readonly mcpServers: Readonly<Record<string, TaskScopedMcpServerSpec>>;
   /**
    * Everything the daemon observed. A server that grew a tool since admission
    * has drifted.
@@ -132,8 +134,15 @@ export function parseTaskScopedMcpConfig(parsed: unknown, fail: McpConfigFailure
   catch (error) { fail(error instanceof Error ? error.message : String(error)); }
   if (!isPlainObject(parsed.mcpServers)) fail('the task-scoped configuration must contain an mcpServers object');
   if (!isPlainObject(parsed.observation)) fail('the task-scoped configuration must contain an observation object');
-  const mcpServers: Record<string, McpStdioServerSpec> = {};
-  for (const [name, raw] of Object.entries(parsed.mcpServers)) mcpServers[name] = parseMcpServerSpec(name, raw, fail);
+  const mcpServers: Record<string, TaskScopedMcpServerSpec> = {};
+  for (const [name, raw] of Object.entries(parsed.mcpServers)) {
+    const server = parseMcpServerSpec(name, raw, fail);
+    const taskContext = (raw as Record<string, unknown>).taskContext;
+    if (taskContext !== undefined && (taskContext !== true || !server.args?.length || isReservedMcpServerName(name))) {
+      fail(`mcpServers.${name}.taskContext requires a Host server with a context argument`);
+    }
+    mcpServers[name] = taskContext === true ? Object.freeze({ ...server, taskContext }) : server;
+  }
   const observation: Record<string, McpToolsetServerObservation> = {};
   for (const [name, raw] of Object.entries(parsed.observation)) {
     if (mcpServers[name] === undefined) fail(`observation.${name} names a server this task does not project`);

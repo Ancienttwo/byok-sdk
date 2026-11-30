@@ -349,7 +349,7 @@ describe('requestTaskAssertion', () => {
       agentHome: { hostStorageRoot },
       agentEgress: FRESH_DAEMON_EGRESS,
       deviceAssertion: { audiences: [ALLOWED_AUDIENCE] },
-      mcpToolsets: { [TOOLSET]: { mcpServers: { [SERVER_NAME]: { command: '/opt/salesko/read' } } } },
+      mcpToolsets: { [TOOLSET]: { mcpServers: { [SERVER_NAME]: { command: '/opt/salesko/read', taskContext: true } } } },
     };
     const built = createDaemonWithAdapters({agentHome: testAgentHomeConfig(),  storage: { scratchRoot: testScratchRoot() }, ...(config) }, [adapter]);
     daemons.push(built);

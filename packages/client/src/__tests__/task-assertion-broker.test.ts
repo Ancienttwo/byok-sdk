@@ -134,8 +134,8 @@ describe('task assertion broker: task_assertion.issue', () => {
       agentEgress: { policy: DEFAULT_AGENT_EGRESS_POLICY },
       deviceAssertion: { audiences: [ALLOWED_AUDIENCE] },
       mcpToolsets: {
-        [READ_TOOLSET]: { mcpServers: { [READ_SERVER]: { command: '/opt/salesko/read', args: ['--stdio'] } } },
-        [PROPOSE_TOOLSET]: { mcpServers: { [PROPOSE_SERVER]: { command: '/opt/salesko/propose' } } },
+        [READ_TOOLSET]: { mcpServers: { [READ_SERVER]: { command: '/opt/salesko/read', args: ['--stdio'], taskContext: true } } },
+        [PROPOSE_TOOLSET]: { mcpServers: { [PROPOSE_SERVER]: { command: '/opt/salesko/propose', taskContext: true } } },
       },
       ...config,
     };
@@ -207,8 +207,8 @@ describe('task assertion broker: task_assertion.issue', () => {
       agentEgress: { policy: DEFAULT_AGENT_EGRESS_POLICY },
       deviceAssertion: { audiences: [ALLOWED_AUDIENCE] },
       mcpToolsets: {
-        [READ_TOOLSET]: { mcpServers: { [READ_SERVER]: { command: '/opt/salesko/read', args: ['--stdio'] } } },
-        [PROPOSE_TOOLSET]: { mcpServers: { [PROPOSE_SERVER]: { command: '/opt/salesko/propose' } } },
+        [READ_TOOLSET]: { mcpServers: { [READ_SERVER]: { command: '/opt/salesko/read', args: ['--stdio'], taskContext: true } } },
+        [PROPOSE_TOOLSET]: { mcpServers: { [PROPOSE_SERVER]: { command: '/opt/salesko/propose', taskContext: true } } },
       },
       ...config,
     };
@@ -324,7 +324,7 @@ describe('task assertion broker: task_assertion.issue', () => {
         },
       } as Partial<DaemonConfig>),
     ).rejects.toThrow(
-      `DaemonConfig.mcpToolsets.${READ_TOOLSET}.mcpServers.${READ_SERVER} accepts only command, args and approveTools; env, headers, and remote task data are not supported`,
+      `DaemonConfig.mcpToolsets.${READ_TOOLSET}.mcpServers.${READ_SERVER} accepts only command, args, approveTools and taskContext; env, headers, and remote task data are not supported`,
     );
   });
 

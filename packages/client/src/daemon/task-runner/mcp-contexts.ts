@@ -116,39 +116,30 @@ export async function withAgentMemoryMcp(
 
 export async function withHostToolsetContext(
   this: TaskRunner,
-  servers: Readonly<Record<string, McpStdioServerConfig>>,
+  resolved: Extract<ResolvedMcpServers, { ok: true }>,
   taskId: string,
   agentRef: AgentRef,
-  toolsetIdByServer: ReadonlyMap<string, string>,
   scratch: ExecutionScratch,
+  prepared: boolean,
   search?: { readonly names: ReadonlySet<string>; readonly nonces: string[] },
 ): Promise<Readonly<Record<string, McpStdioServerConfig>>> {
   // A re-offer of the same taskId must not leave the previous attempt's
   // nonces mintable: the old child is gone, so its tokens are authority
   // nobody holds any more.
   this['deleteHostToolsetContexts'](taskId);
-  // §8.1's capability gate, asked before anything is minted. An undeclared
-  // lane gets no nonce at all — not a weaker one, and not a device
-  // assertion's identity wearing a task's name. Its server still gets the
-  // argument, which names no file, so every task run has one argv shape, the
-  // prepared host can recover the configured argv by position, and the child
-  // fails explicitly for want of a token (§8.2(1)), which is the visible
-  // outcome §8.3 asks for when a device or a deployment cannot serve this lane.
+  const { servers, searchServers, toolsetIdByServer, taskContextServers } = resolved;
+  // A declared server still gets a path when the device cannot serve the
+  // lane. It names no file so requestTaskAssertion refuses explicitly.
   const available = this['deps'].hostTaskContextAvailable?.() === true;
   const frozenAgentRef = Object.freeze({ ...agentRef });
   const tokens = new Set<string>();
   const tokenByServer = new Map<string, string>();
-  for (const serverName of available ? Object.keys(servers) : []) {
-    const toolsetId = toolsetIdByServer.get(serverName);
-    // A server with no owning toolset would mean the resolution above lost
-    // the binding; minting a nonce for it would produce a claim no frozen
-    // offer can confirm, so it simply gets no task lane.
-    if (toolsetId === undefined) continue;
+  for (const serverName of available ? taskContextServers : []) {
     const contextToken = freshHostToolsetContextToken();
     this['hostToolsetContextByToken'].set(contextToken, {
       taskId,
       agentRef: frozenAgentRef,
-      toolsetId,
+      toolsetId: toolsetIdByServer.get(serverName)!,
       serverName,
       state: 'active',
     });
@@ -160,8 +151,8 @@ export async function withHostToolsetContext(
   // during one revokes them all.
   if (tokens.size > 0) this['hostToolsetContextTokensByTask'].set(taskId, tokens);
   const injected: Record<string, McpStdioServerConfig> = {};
-  for (const [serverName, server] of Object.entries(servers)) {
-    if (!toolsetIdByServer.has(serverName)) {
+  for (const [serverName, server] of Object.entries({ ...servers, ...searchServers })) {
+    if (!taskContextServers.has(serverName)) {
       injected[serverName] = server;
       continue;
     }
@@ -177,6 +168,8 @@ export async function withHostToolsetContext(
     injected[serverName] = Object.freeze({
       ...server,
       args: Object.freeze([...(server.args ?? []), contextFile]),
+      // The prepared host recovers configured argv from the sealed launch entry.
+      ...(prepared ? { taskContext: true as const } : {}),
     });
   }
   return Object.freeze(injected);
@@ -240,6 +233,7 @@ export type ResolvedMcpServers =
       servers: Readonly<Record<string, McpStdioServerConfig>>;
       searchServers: Readonly<Record<string, McpStdioServerConfig>>;
       toolsetIdByServer: ReadonlyMap<string, string>;
+      taskContextServers: ReadonlySet<string>;
       definitionRevisions: Readonly<Record<string, string>>;
       mcpToolApprovals?: Readonly<Record<string, readonly string[]>>;
     }
@@ -255,6 +249,7 @@ export function resolveMcpServers(
   const servers = Object.create(null) as Record<string, McpStdioServerConfig>;
   const searchServers: Record<string, McpStdioServerConfig> = Object.create(null);
   const toolsetIdByServer = new Map<string, string>();
+  const taskContextServers = new Set<string>();
   const definitions: Record<string, string> = Object.create(null);
   const approvals: Record<string, readonly string[]> = Object.create(null);
   // Each toolset's declared names, checked as a prefix: the shared rule then
@@ -284,12 +279,13 @@ export function resolveMcpServers(
       });
       if (!search && server.approveTools?.length) approvals[serverName] = Object.freeze([...server.approveTools]);
       toolsetIdByServer.set(serverName, toolsetId);
+      if (server.taskContext === true) taskContextServers.add(serverName);
     }
   }
   if (toolsetIdByServer.size === 0) {
     return { ok: false, reason: 'required MCP toolsets resolved to no servers; refusing to run without tools' };
   }
-  return { ok: true, servers: Object.freeze(servers), searchServers: Object.freeze(searchServers), toolsetIdByServer,
+  return { ok: true, servers: Object.freeze(servers), searchServers: Object.freeze(searchServers), toolsetIdByServer, taskContextServers,
     definitionRevisions: Object.freeze(definitions),
     ...(Object.keys(approvals).length > 0 ? { mcpToolApprovals: Object.freeze(approvals) } : {}),
   };

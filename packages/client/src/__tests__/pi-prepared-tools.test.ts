@@ -6,6 +6,7 @@ import {
   preparedToolSurfaceObservationDigest,
 } from '../input-preparation';
 import { projectedServerBindings } from '../bin/pi-prepared-host';
+import { parseTaskScopedMcpConfig } from '../adapters/pi/mcp-server-pool';
 import { bindMcpToolsetServerObservation } from '../mcp/observation';
 import type { McpToolsetServerObservation } from '../mcp/observation';
 import { probeMcpServer } from '../daemon/mcp-tools-probe';
@@ -54,10 +55,10 @@ function fixtureServer(): { command: string; args: string[] } {
   return { command: process.execPath, args: [FIXTURE, '{}'] };
 }
 
-function registry(): McpToolsetRegistry {
+function registry(taskContext?: true): McpToolsetRegistry {
   return new McpToolsetRegistry({
     team: {
-      mcpServers: { teamserver: fixtureServer() },
+      mcpServers: { teamserver: { ...fixtureServer(), ...(taskContext === true ? { taskContext } : {}) } },
     },
   });
 }
@@ -75,8 +76,8 @@ interface DeviceFacts {
  * task runner separately observes the same servers for the adapter to carry
  * down. Two observations of one deterministic server, as in production.
  */
-async function deviceFacts(): Promise<DeviceFacts> {
-  const toolsets = registry();
+async function deviceFacts(taskContext?: true): Promise<DeviceFacts> {
+  const toolsets = registry(taskContext);
   const assembler = createPreparedToolSurfaceAssembler({
     toolsetRegistry: toolsets,
     runtimeEnv: async () => ({ PATH: process.env.PATH ?? '' }),
@@ -179,15 +180,21 @@ describe('the prepared pi tool surface', () => {
     expect(surface.code).toBe('tool_binding_drift');
   }, 30_000);
 
-  it('matches the configured argv the preparation froze after the daemon appended a context path', async () => {
-    const facts = await deviceFacts();
-    const servers = projectedServerBindings({
+  it.each([
+    { label: 'declared', taskContext: true as const },
+    { label: 'undeclared', taskContext: undefined },
+  ])('recovers the configured argv the preparation froze for a $label server', async ({ taskContext }) => {
+    const facts = await deviceFacts(taskContext);
+    const servers = projectedServerBindings(parseTaskScopedMcpConfig({
       mcpEnv: {},
+      launchCwd: process.cwd(),
       observation: facts.observation,
       mcpServers: Object.fromEntries(facts.servers.map((server) => [server.serverName, {
-        command: server.command, args: [...server.args, '/scratch/exec/sdk/context.json'],
+        command: server.command,
+        ...(taskContext === true ? { taskContext, args: [...server.args, '/scratch/exec/sdk/context.json'] } : { args: server.args }),
       }])),
-    });
+    }, (message) => { throw new Error(message); }));
+    expect(servers).toEqual(facts.servers);
     expect(await assemblePreparedPiToolSurface(launchInput(facts, { servers }))).toMatchObject({ ok: true });
   }, 30_000);
 

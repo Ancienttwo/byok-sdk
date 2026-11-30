@@ -73,8 +73,8 @@ function setup(adapters: RuntimeAdapter[] = [new FixtureAdapter()], extra: Parti
   const configFile = path.join(storeDir, 'inner.json');
   const receiptFile = path.join(storeDir, 'inner.jsonl');
   const registry = new McpToolsetRegistry({
-    host: { exposure: 'search', mcpServers: { inner: { command: process.execPath, args: [inner, configFile, receiptFile], approveTools: ['echo'] } } },
-    direct: { mcpServers: { native: { command: process.execPath, approveTools: ['other'] } } },
+    host: { exposure: 'search', mcpServers: { inner: { command: process.execPath, args: [inner, configFile, receiptFile], approveTools: ['echo'], taskContext: true } } },
+    direct: { mcpServers: { native: { command: process.execPath, approveTools: ['other'], taskContext: true } } },
     collision: { mcpServers: { byoktools: { command: process.execPath } } },
   });
   const mixed = registry.snapshot().toolsets;
@@ -504,7 +504,7 @@ it('skips version mismatches and the durable lane in auto, and admits a direct-o
   expect(detectDurable).not.toHaveBeenCalled();
   await cancel();
   await offer('direct', ['collision'], { lane: 'harness', harnessId: 'claude', selection: { mode: 'device-default' } });
-  expect(old.input?.mcpServers?.byoktools?.args).toEqual([expect.stringContaining('host-toolset-')]);
+  expect(old.input?.mcpServers?.byoktools).toEqual({ command: process.execPath });
 });
 
 it('searches and enforces D while starting, then denies calls after cancellation', async () => {

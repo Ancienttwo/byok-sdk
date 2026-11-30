@@ -403,10 +403,11 @@ createDaemon({
 });
 ```
 
-The map accepts `command`, `args`, and optional `approveTools`; put OAuth tokens, cookies, and other
-secrets behind the local MCP process's own credential broker. In a task run the daemon adds one more
-last argument, so the server's argument parser must accept it, even in a server that never asks for
-an assertion. See [Daemon-free assertion requests](#daemon-free-assertion-requests).
+The map accepts `command`, `args`, optional `approveTools`, and optional
+`taskContext: true`. Set `taskContext: true` for each server that calls
+`requestTaskAssertion` and accept the trailing context path in task runs.
+Keep OAuth tokens, cookies, and other secrets in the MCP process's own
+credential broker. See [Daemon-free assertion requests](#daemon-free-assertion-requests).
 
 For Codex, the local Host can explicitly preapprove exact tools on one server:
 
@@ -801,7 +802,8 @@ if (!result.ok) return refuse(result.code, result.reason);
 presentToCloud(result.assertion, result.expiresAt);
 ```
 
-In a task run the last argument is always this path. Pass it to
+For a server declared with `taskContext: true`, the last argument in a task
+run is this path. Pass it to
 `requestTaskAssertion` only when you make that call, and do not read the file at
 startup: its format is internal, and where the deployment has not declared the
 lane it does not exist. The admission `tools/list` probe starts the server

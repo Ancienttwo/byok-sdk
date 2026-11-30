@@ -153,7 +153,7 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   }
   const env = { ...runtimeEnv, ...scratch.env };
   const mcpEnv = pick.adapter.projectMcpEnvironment?.(env) ?? env;
-  if (resolvedMcp?.ok && this['deps'].prepareHostTaskContext) {
+  if (resolvedMcp?.ok && resolvedMcp.taskContextServers.size > 0 && this['deps'].prepareHostTaskContext) {
     await this['deps'].prepareHostTaskContext(taskId, blobAbort.signal);
     if (admissionWithdrawn()) return undefined;
   }
@@ -161,14 +161,11 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   let searchServers: Readonly<Record<string, McpStdioServerConfig>> | undefined;
   const innerNonces: string[] = [];
   try {
-    // Contract §8.1: the host toolset servers this task will actually run
-    // get their per-`(task, server)` nonce here, on the copy handed to the
-    // adapter. The admission probe below keeps reading `resolvedMcp.servers`,
-    // which stays clean — a `tools/list` handshake is not this task's
-    // execution and has no business holding its tool authority.
+    // §8.1: only declared servers can receive a nonce. The tools/list probe
+    // below uses the same snapshot's configured argv for every server.
     if (resolvedMcp?.ok) {
       const projected = await this['withHostToolsetContext'](
-        { ...resolvedMcp.servers, ...resolvedMcp.searchServers }, taskId, agentRef, resolvedMcp.toolsetIdByServer, scratch,
+        resolvedMcp, taskId, agentRef, scratch, preparation !== undefined,
         searchExposure ? { names: new Set(searchNames), nonces: innerNonces } : undefined,
       );
       if (searchExposure) {

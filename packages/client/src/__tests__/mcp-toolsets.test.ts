@@ -34,9 +34,6 @@ import { advertiseEveryDeviceFlag } from './support/advertised-capabilities';
 import { AgentEgressController } from '../daemon/agent-egress-controller';
 import { hostToolsetToken, reservedMcpContext, reservedMcpToken } from './fixtures/execution-scratch';
 
-/** The path the daemon appends to every Host toolset server of a task run. */
-const CONTEXT_PATH = expect.stringContaining('host-toolset-');
-
 // A sessionless v3 Agent offer is a fresh one in v4, and a fresh offer carries the egress policy.
 const FRESH_OFFER = { session: { mode: 'fresh' as const }, egressPolicy: DEFAULT_AGENT_EGRESS_POLICY };
 
@@ -145,7 +142,7 @@ describe('TaskRunner logical MCP toolset resolution', () => {
       expect(adapter.approvals).toEqual([{ host: ['read'] }, { host: ['read', 'write'] }]);
       expect(Object.isFrozen(adapter.approvals[0])).toBe(true);
       expect(Object.isFrozen(adapter.approvals[0]!.host)).toBe(true);
-      expect(adapter.startCalls[0]!.ctx.mcpServers).toEqual({ host: { command: '/opt/host-mcp', args: [CONTEXT_PATH] } });
+      expect(adapter.startCalls[0]!.ctx.mcpServers).toEqual({ host: { command: '/opt/host-mcp' } });
       expect(probe).not.toHaveBeenCalled();
       expect(sent.filter(e => e.type === 'task.claim')).toHaveLength(2);
     } finally {
@@ -166,7 +163,7 @@ describe('TaskRunner logical MCP toolset resolution', () => {
       expect(sent.some(e => e.type === 'task.decline')).toBe(false);
       expect(sent.filter(e => e.type === 'task.claim')).toHaveLength(1);
       expect(adapter.startCalls).toHaveLength(1);
-      expect(adapter.startCalls[0]!.ctx.mcpServers).toEqual({ host: { command: '/opt/host-mcp', args: [CONTEXT_PATH] } });
+      expect(adapter.startCalls[0]!.ctx.mcpServers).toEqual({ host: { command: '/opt/host-mcp' } });
       expect(adapter.startCalls[0]!.ctx.mcpToolApprovals).toBeUndefined();
     } finally {
       await runner.handleEnvelope(createEnvelope('task.cancel', {}, { taskId: 'unsupported-approvals', seq: 2 }));
@@ -208,7 +205,7 @@ describe('TaskRunner logical MCP toolset resolution', () => {
       expect(sent.filter(e => e.type === 'task.claim')).toHaveLength(2);
       expect(codex.approvals).toEqual([{ host: ['read'] }]);
       expect(claude.startCalls).toHaveLength(1);
-      expect(claude.startCalls[0]!.ctx.mcpServers).toEqual({ host: { command: '/opt/host-mcp', args: [CONTEXT_PATH] } });
+      expect(claude.startCalls[0]!.ctx.mcpServers).toEqual({ host: { command: '/opt/host-mcp' } });
       expect(claude.startCalls[0]!.ctx.mcpToolApprovals).toBeUndefined();
     } finally {
       await runner.handleEnvelope(createEnvelope('task.cancel', {}, { taskId: 'shared-codex', seq: 3 }));
@@ -249,7 +246,7 @@ describe('TaskRunner logical MCP toolset resolution', () => {
     expect(sent.some((envelope) => envelope.type === 'task.claim')).toBe(true);
     expect(adapter.startCalls).toHaveLength(1);
     expect(adapter.startCalls[0]?.ctx.mcpServers).toEqual({
-      salesko: { command: '/opt/salesko/bin/mcp', args: ['--stdio', CONTEXT_PATH] },
+      salesko: { command: '/opt/salesko/bin/mcp', args: ['--stdio'] },
     });
     // The observed tool names travel beside the server definition; they are
     // the only names an adapter may pre-grant to a runtime.
@@ -393,8 +390,8 @@ describe('TaskRunner logical MCP toolset resolution', () => {
       ),
     );
 
-    expect(adapter.startCalls[0]?.ctx.mcpServers).toEqual({ salesko: { command: '/opt/salesko/mcp-v1', args: [CONTEXT_PATH] } });
-    expect(adapter.startCalls[1]?.ctx.mcpServers).toEqual({ salesko: { command: '/opt/salesko/mcp-v2', args: [CONTEXT_PATH] } });
+    expect(adapter.startCalls[0]?.ctx.mcpServers).toEqual({ salesko: { command: '/opt/salesko/mcp-v1' } });
+    expect(adapter.startCalls[1]?.ctx.mcpServers).toEqual({ salesko: { command: '/opt/salesko/mcp-v2' } });
     expect(adapter.startCalls[1]?.ctx.mcpToolsetTools)
       .toEqual(observationOf({ salesko: ['find_leads'] }, { toolsetId: 'salesko' }));
 
@@ -433,7 +430,7 @@ describe('TaskRunner toolset tools/list probe — who pays for it, and for how l
     expect(sent.some((envelope) => envelope.type === 'task.claim')).toBe(true);
     expect(adapter.startCalls).toHaveLength(1);
     // The server is still projected; only the observation nothing consumes is absent.
-    expect(adapter.startCalls[0]?.ctx.mcpServers).toEqual({ salesko: { command: '/opt/salesko/bin/mcp', args: [CONTEXT_PATH] } });
+    expect(adapter.startCalls[0]?.ctx.mcpServers).toEqual({ salesko: { command: '/opt/salesko/bin/mcp' } });
     expect(adapter.startCalls[0]?.ctx.mcpToolsetTools).toBeUndefined();
 
     await runner.handleEnvelope(createEnvelope('task.cancel', {}, { taskId: 'task-pi-no-probe', seq: 2 }));
@@ -562,7 +559,7 @@ describe('McpToolsetRegistry atomic reload and explicit observation authority', 
         { mail: { mcpServers: { gmail: { command: '/opt/gmail-mcp', env: { TOKEN: 'secret' } } } } } as never,
         before.revision,
       ),
-    ).toThrow(/accepts only command, args and approveTools/);
+    ).toThrow(/accepts only command, args, approveTools and taskContext/);
     expect(registry.status()).toEqual(before);
 
     const receipt = registry.reload(
@@ -638,6 +635,7 @@ describe('McpToolsetRegistry validation refusal codes', () => {
     ['args shape', definition({ ...server, args: '--stdio' }), 'mcp_toolset_invalid_args'],
     ['arg value', definition({ ...server, args: [''] }), 'mcp_toolset_invalid_args'],
     ['approveTools', definition({ ...server, approveTools: ['*'] }), 'mcp_toolset_invalid_approve_tools'],
+    ['taskContext', definition({ ...server, taskContext: false }), 'mcp_toolset_invalid_config'],
   ])('reports a typed refusal for invalid %s', (_label, configured, code) => {
     const registry = new McpToolsetRegistry();
     expect(() => registry.reload(configured as McpToolsetConfigInput, registry.status().revision))
@@ -732,7 +730,7 @@ describe('DaemonConfig.mcpToolsets local authority validation', () => {
         },
         [adapter],
       ),
-    ).toThrow(/accepts only command, args and approveTools/);
+    ).toThrow(/accepts only command, args, approveTools and taskContext/);
   });
 
   /**
@@ -869,6 +867,7 @@ describe('TaskRunner host toolset context nonce injection', () => {
     extra: Partial<TaskRunnerDeps> = {},
   ): Promise<TaskRunner> {
     const storeDir = await tmpDir('byok-host-toolset-store-');
+    const registry = new McpToolsetRegistry(Object.fromEntries(mcpToolsets));
     const deps: TaskRunnerDeps = { advertisedHarnesses() { return testHarnesses(this.adapters); }, getIngressBudget: testIngressBudget, awaitClaimSettlement: acceptClaimSettlement, advertisedCapabilities: advertiseEveryDeviceFlag, agentEgressPolicy: DEFAULT_AGENT_EGRESS_POLICY, agentEgress: new AgentEgressController({ policy: DEFAULT_AGENT_EGRESS_POLICY }), scratchRoot: testScratchOwner(),
       mcpToolsetToolsProbe: stubToolsProbe,
       adapters: [adapter],
@@ -881,7 +880,7 @@ describe('TaskRunner host toolset context nonce injection', () => {
       storeDir,
       productId: 'host-toolset-product',
       tenantId: 'tenant-host-toolset',
-      getMcpToolsetSnapshot: () => ({ toolsets: mcpToolsets, definitionRevisions: new Map() }),
+      getMcpToolsetSnapshot: () => registry.snapshot(),
       // Contract §8.1's capability gate, open unless a case closes it via
       // `extra`. These cases are about WHAT is injected once the lane is open;
       // the gate itself gets its own case at the end of this block.
@@ -892,8 +891,8 @@ describe('TaskRunner host toolset context nonce injection', () => {
   }
 
   const twoToolsets = new Map<string, McpToolsetConfig>([
-    ['salesko.read.v1', { mcpServers: { saleskoread: { command: '/opt/salesko/read', args: ['--stdio'] } } }],
-    ['salesko.propose.v1', { mcpServers: { saleskopropose: { command: '/opt/salesko/propose' } } }],
+    ['salesko.read.v1', { mcpServers: { saleskoread: { command: '/opt/salesko/read', args: ['--stdio'], taskContext: true } } }],
+    ['salesko.propose.v1', { mcpServers: { saleskopropose: { command: '/opt/salesko/propose', taskContext: true } } }],
   ]);
 
   async function offerAgentTask(runner: TaskRunner, taskId: string, requiredToolsets: string[]): Promise<void> {
@@ -913,13 +912,15 @@ describe('TaskRunner host toolset context nonce injection', () => {
     );
   }
 
-  it('gives every host toolset server its own nonce, resolving to that server\'s frozen toolset id', async () => {
-    const adapter = new StubRuntimeAdapter('pi', { kind: 'available' }, MCP_CAPABLE, false);
+  it('gives each declared server its own nonce, bound to that server\'s frozen toolset id', async () => {
+    const adapter = new StubRuntimeAdapter('pi', { kind: 'available' }, MCP_CAPABLE);
     const sent: Envelope[] = [];
-    const runner = await agentRunner(adapter, sent, twoToolsets);
+    const probe = vi.fn(stubToolsProbe);
+    const runner = await agentRunner(adapter, sent, twoToolsets, { mcpToolsetToolsProbe: probe });
 
     await offerAgentTask(runner, 'task-host-toolset', ['salesko.read.v1', 'salesko.propose.v1']);
 
+    expect(probe).toHaveBeenCalledWith('saleskoread', { command: '/opt/salesko/read', args: ['--stdio'] }, expect.anything());
     const servers = adapter.startCalls[0]?.ctx.mcpServers ?? {};
     const readToken = hostToolsetToken(servers.saleskoread);
     const proposeToken = hostToolsetToken(servers.saleskopropose);
@@ -947,6 +948,26 @@ describe('TaskRunner host toolset context nonce injection', () => {
     // The nonce never leaves this device: nothing sent to the server carries it.
     expect(JSON.stringify(sent)).not.toContain(readToken);
     expect(JSON.stringify(sent)).not.toContain(proposeToken);
+
+    adapter.sessions[0]?.emit({ type: 'turn_end' });
+    await vi.waitFor(() => expect(runner.activeTaskCount).toBe(0));
+  });
+
+  it('launches an undeclared server with configured argv and creates no context', async () => {
+    const adapter = new StubRuntimeAdapter('pi', { kind: 'available' }, MCP_CAPABLE);
+    const server = { command: '/opt/salesko/read', args: ['--stdio', '--read-only'] };
+    const probe = vi.fn(stubToolsProbe);
+    const scratchRoot = testScratchOwner();
+    const runner = await agentRunner(adapter, [], new Map([
+      ['salesko.read.v1', { mcpServers: { saleskoread: server } }],
+    ]), { mcpToolsetToolsProbe: probe, scratchRoot });
+
+    await offerAgentTask(runner, 'task-no-context', ['salesko.read.v1']);
+
+    expect(probe).toHaveBeenCalledExactlyOnceWith('saleskoread', server, expect.anything());
+    expect(adapter.startCalls[0]?.ctx.mcpServers?.saleskoread).toEqual(server);
+    expect((await fs.readdir(scratchRoot.root, { recursive: true })).some(file => file.includes('host-toolset-'))).toBe(false);
+    expect(runner['hostToolsetContextTokensByTask'].has('task-no-context')).toBe(false);
 
     adapter.sessions[0]?.emit({ type: 'turn_end' });
     await vi.waitFor(() => expect(runner.activeTaskCount).toBe(0));
@@ -987,7 +1008,7 @@ describe('TaskRunner host toolset context nonce injection', () => {
     expect(Object.keys(servers).sort()).toEqual(['saleskopropose', 'saleskoread']);
     expect(hostToolsetToken(servers.saleskoread)).toBeUndefined();
     expect(hostToolsetToken(servers.saleskopropose)).toBeUndefined();
-    // Every task run has one argv shape: the path is there and names no file.
+    // Declared servers still receive a path that names no file.
     expect(servers.saleskoread?.args).toEqual(['--stdio', expect.stringContaining('host-toolset-')]);
   });
 
@@ -1014,6 +1035,6 @@ describe('TaskRunner host toolset context nonce injection', () => {
             },
           },
         } as never),
-    ).toThrow(/accepts only command, args and approveTools/);
+    ).toThrow(/accepts only command, args, approveTools and taskContext/);
   });
 });

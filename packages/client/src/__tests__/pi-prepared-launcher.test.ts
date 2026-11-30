@@ -316,8 +316,7 @@ async function prepareOnThisDevice(
     artifactPath,
     requestBody: compiled.requestBody,
     recordPath,
-    // As the daemon hands them to the adapter: configured argv, then the context path.
-    mcpServers: toolless ? {} : { teamserver: { ...server, args: [...server.args, '/scratch/exec/sdk/context.json'] } },
+    mcpServers: toolless ? {} : { teamserver: server },
     observation,
     requiredToolsets,
     childEnv: {

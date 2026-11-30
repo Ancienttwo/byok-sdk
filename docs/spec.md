@@ -2579,22 +2579,27 @@ in either direction: a device envelope presented on this lane authenticates as
 nothing, and this lane never falls back to a device assertion. The device
 assertion exchange above is untouched and keeps serving its own consumers.
 
-In a task run the daemon appends one path as the last argument of every host
-toolset server, after the configured `args`, and the MCP entry carries no
-environment block. The path names a mode `0600` file in the Execution's scratch
-directory holding one opaque nonce per `(task, server)`, and the store directory
-and product id that reach this daemon. Only the daemon writes that file, which is
-what makes the nonce unforgeable from configuration: a host's toolset registry can
-name a file but cannot put a nonce in one. The nonce is the child's evidence that
-it is the process the daemon started for that task; it never reaches a prompt, a
-log line, an audit record or the server. The file is private to the OS user, not
-to the child, so another process of that user can read it while the task runs.
+A Host toolset server that calls `requestTaskAssertion` must declare
+`taskContext: true` on its server entry in `DaemonConfig.mcpToolsets`. During
+task execution the daemon appends the context path after the declared server's
+configured `args`. Servers with no declaration start with exactly their
+configured `command` and `args` and receive no nonce or context file.
+Host toolset MCP entries carry no environment block.
 
-A host toolset server must accept that extra last argument. It passes the path to
-`requestTaskAssertion` as `contextFile` only when it makes that call, and it must
-not read the file at startup: the format is internal and the file may not exist.
-The admission `tools/list` probe starts the server without that argument, so a
-server tells the two starts apart by counting its own configured arguments.
+When the task assertion lane is available, the path names a mode `0600`
+file in the Execution's scratch directory. It holds one opaque nonce per
+`(task, server)`, with the store directory and product id needed to reach
+this daemon. The daemon alone mints the nonce and writes the file. The nonce
+proves the child's task binding to the daemon and stays out of prompts, logs,
+audit records, and messages to the server. Other processes of the same OS
+user can read the file while the task runs.
+
+A declared server accepts the extra last argument and passes it as
+`contextFile` when it calls `requestTaskAssertion`. It must leave reading the
+file to that API because the format is internal. When the lane is unavailable
+the path names no file and the call returns `context_token_invalid`. The
+admission `tools/list` probe always uses the configured argv. A declared
+server can distinguish the probe from a task launch by counting its arguments.
 
 A child exchanges its context file for one short-lived assertion per invocation
 through the daemon's `task_assertion.issue` control method, which resolves the task,
@@ -2833,8 +2838,9 @@ so a daemon that would strip the field never executes the instruction without
 its required tools.
 
 The device operator configures each id in `DaemonConfig.mcpToolsets` as one or
-more stdio MCP servers. Each definition accepts `command`, `args`, and optional
-`approveTools` (exact local Host-approved tool names);
+more stdio MCP servers. Each definition accepts `command`, `args`, optional
+`approveTools` (exact local Host-approved tool names), and optional
+`taskContext: true` (required to request task assertions);
 environment variables, headers, remote URLs, tokens, and cookies are not part
 of the selectable shape. This does not sanitize arbitrary instruction text;
 the host must not put connector secrets there. The daemon validates the registry
@@ -3145,7 +3151,7 @@ an SDK-reserved name (`packages/client/src/daemon/toolset-registry.ts:164`).
 `mcp_toolset_command_option_like` are raised when the registry is built or
 reloaded (`packages/client/src/daemon/toolset-registry.ts:99`), so a relative
 command name never reaches admission or a runtime `start()`. A server accepts
-only `command`, `args` and `approveTools` (`toolset-registry.ts:180`).
+only `command`, `args`, `approveTools` and `taskContext` (`toolset-registry.ts`).
 `readOnlyToolsets` is the Host's list and is enforced where the Host composes
 offers: `ownReadOnlyToolsets` validates the ids
 (`packages/bot-collaboration/src/toolset-policy.ts:4`) and `admitBotToolsets`
@@ -3162,8 +3168,8 @@ nothing else, and the daemon starts a toolset server as one stdio child with
 `command` and `args`. A CLI tool therefore reaches a task exactly as an SDK
 connector does: a Host-written stdio MCP server whose `command` is that CLI.
 There is no second shape and no per-runtime CLI option to add. The daemon
-appends one path as the last argument of every host toolset server, so the
-server must accept that argument (see [Task-scoped tool
+appends a context path as the last argument only for host toolset servers
+that declare `taskContext: true` (see [Task-scoped tool
 authority](#task-scoped-tool-authority-byok-task-assertion-v1)).
 
 **Task category is a Host-side rule.** An offer carries `requiredToolsets` and
