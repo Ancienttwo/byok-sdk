@@ -50,14 +50,15 @@ function newDaemon(fx: Pick<Fixture, 'root' | 'listener' | 'adapter' | 'deviceCr
     agentHome: { hostStorageRoot: fx.root, projection: createBotPersonaProjection() }, agentEgress: { policy },
   }, [fx.adapter], { deviceCredentials: fx.deviceCredentials });
 }
-const openConversation = (fx: Pick<Fixture, 'root' | 'server' | 'store' | 'execution'>, dreaming: { models: string[] } | false = false) =>
+const openConversation = (fx: Pick<Fixture, 'root' | 'server' | 'store' | 'execution'>, dreaming: { models: string[] } | false = false,
+  readOnlyToolsets: readonly string[] = []) =>
   Conversation.open({ server: fx.server, productId, ledgerFile: path.join(fx.root, 'host', 'k8.sqlite'), store: fx.store, execution: fx.execution,
-    models: { default: fx.execution }, dreaming, readOnlyToolsets: [] });
+    models: { default: fx.execution }, dreaming, readOnlyToolsets });
 const openDreams = (fx: Fixture) => Object.values(fx.conversation.bot.ledger.snapshot().routines)
   .filter(row => row.definition.id.startsWith('dream:') && row.lifecycle !== 'completed');
 
 /** K8's synthetic adapter on a real embedded server, loopback listener and daemon; the store and K8 ledger are files. */
-async function open(dreaming: { models: string[] } | false = false): Promise<Fixture> {
+async function open(dreaming: { models: string[] } | false = false, readOnlyToolsets: readonly string[] = []): Promise<Fixture> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-k8-'));
   await mkdir(path.join(root, 'host'));
   let conversation: Conversation | undefined;
@@ -77,7 +78,7 @@ async function open(dreaming: { models: string[] } | false = false): Promise<Fix
     terminalProjection: { mode: 'result-document', contract: 'desktop-test-v1', schema: { type: 'object' } },
   } };
   const store = HostStore.open(path.join(root, 'host', 'store.sqlite'));
-  conversation = await openConversation({ root, server, store, execution }, dreaming);
+  conversation = await openConversation({ root, server, store, execution }, dreaming, readOnlyToolsets);
   f = { root, server, listener, daemon, adapter, store, conversation, execution, deviceCredentials };
   return f;
 }
@@ -409,16 +410,18 @@ it.each([
 
 /** The user's selection of one Bot's MCP toolsets is limited to 16, whatever the Host reserves for itself. */
 it('accepts 16 user toolsets for a Bot and refuses 17', async () => {
-  const fx = await open();
+  // All 17 candidates are read-only for this Host, so K8 admits either selection and only the desktop limit can refuse 17.
+  const candidates = Array.from({ length: 17 }, (_, index) => `toolset-${index}`);
+  const fx = await open(false, candidates);
   const service = new ConversationService({ checkToolsets: () => undefined, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }),
     models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: true, keyProfile: false }], changed: vi.fn() });
   try {
-    const toolsets = Array.from({ length: 16 }, (_, index) => `toolset-${index}`);
+    const toolsets = candidates.slice(0, 16);
     await service.saveBot({ ...WRITER, toolsets, toolsetsRevision: '1' });
     expect(fx.store.roster().bots.map(bot => bot.toolsets)).toEqual([[...toolsets].sort()]);
     const before = fx.store.roster();
-    await expect(service.saveBot({ ...WRITER, toolsets: [...toolsets, 'toolset-16'], toolsetsRevision: '1' })).rejects.toThrow(BridgeError);
+    await expect(service.saveBot({ ...WRITER, toolsets: candidates, toolsetsRevision: '1' })).rejects.toThrow(BridgeError);
     expect(fx.store.roster()).toEqual(before);
   } finally { service.close(); }
 }, 30_000);
@@ -432,9 +435,10 @@ it('reads 16 saved user toolsets for a Bot and refuses 17', async () => {
     // A row written past this Host's own writers. The store's reader still judges it.
     const write = (ids: readonly string[]) => {
       const db = new DatabaseSync(file);
-      db.prepare(`INSERT OR REPLACE INTO bots (id, name, role, persona, model, created, toolsets, skills) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(WRITER.id, WRITER.name, WRITER.role, WRITER.persona, WRITER.model, 0, JSON.stringify(ids), '[]');
-      db.close();
+      try {
+        db.prepare(`INSERT OR REPLACE INTO bots (id, name, role, persona, model, created, toolsets, skills) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+          .run(WRITER.id, WRITER.name, WRITER.role, WRITER.persona, WRITER.model, 0, JSON.stringify(ids), '[]');
+      } finally { db.close(); }
     };
     write(toolsets);
     const store = HostStore.open(file);
