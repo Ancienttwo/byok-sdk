@@ -128,7 +128,7 @@ async function runPair({ root, command, arm, annotations, interactive, cases }) 
       if (prepared.kind !== 'prepared') throw new Error(`Codex refused preparation: ${prepared.reason}`);
       scratch = await createExecutionScratch({ root: join(dir, 'scratch') });
       const manifest = sealRuntimeOperationManifest({ taskId: turnId, runtimeId: adapter.descriptor.id, descriptor: adapter.descriptor,
-        sessionRef, requiredToolsetIds: [], agentRef: { agentId: id, profileRevision: 'r1' }, cwd: workspace,
+        sessionRef, requiredToolsetIds: [], requiredSkillIds: [], agentRef: { agentId: id, profileRevision: 'r1' }, cwd: workspace,
         lease: { leaseId: turnId, canonicalHome: workspace }, workspace: { workspaceDir: workspace }, forwardedEnvironmentNames: Object.keys(env).sort(),
       });
       session = await prepared.operation.start({ scratch, kind: 'instruction', instruction, env, manifest, mcpServers, mcpToolApprovals });
