@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
@@ -347,6 +347,57 @@ it('catalog: refuses a Host whose composed adapters take no device-default selec
     .toThrow('The Host composed no runtime adapter that takes a device-default selection');
 });
 
+const storeFixture = (version: 1 | 2) => new URL(`../store/fixtures/store-v${version}.sqlite`, import.meta.url);
+
+/** Every row of the tables that v2 has, without the two `meta` rows that the v3 migration writes. */
+const v2Rows = (db: DatabaseSync) => ({
+  meta: db.prepare("SELECT * FROM meta WHERE key NOT IN ('schema', 'widget_seq') ORDER BY key").all(),
+  bots: db.prepare('SELECT * FROM bots ORDER BY id').all(),
+  entries: db.prepare('SELECT * FROM entries ORDER BY seq').all(),
+  turns: db.prepare('SELECT * FROM turns ORDER BY turn_id').all(),
+});
+
+it('migrates a real v2 store to v3 and keeps every row', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-v2-'));
+  try {
+    const file = path.join(root, 'store.sqlite');
+    await copyFile(storeFixture(2), file);
+    const before = readSqliteFileUnchanged(file, v2Rows)!;
+    expect(before.entries).toHaveLength(5);
+    HostStore.open(file).close();
+    expect(readSqliteFileUnchanged(file, v2Rows)).toEqual(before);
+    expect(readSqliteFileUnchanged(file, db => [
+      db.prepare("SELECT value FROM meta WHERE key IN ('schema', 'widget_seq') ORDER BY key").all(), db.prepare('SELECT * FROM widgets').all(),
+    ])).toEqual([[{ value: 3 }, { value: 0 }], []]);
+    const store = HostStore.open(file);
+    expect(store.widgets('writer')).toEqual([]);
+    store.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it.each([1, 2] as const)('leaves a v%i store at its version when a migration step fails', async version => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-v2-'));
+  try {
+    const file = path.join(root, 'store.sqlite');
+    await copyFile(storeFixture(version), file);
+    const db = new DatabaseSync(file);
+    // The last step fails at this index name, after it wrote the counter and the widgets table.
+    db.exec('CREATE INDEX widgets_turn ON turns (root)');
+    const state = (from: DatabaseSync) => [v2Rows(from), from.prepare("SELECT value FROM meta WHERE key = 'schema'").get(),
+      from.prepare('SELECT name, sql FROM sqlite_master ORDER BY name').all()];
+    const before = state(db);
+    db.close();
+    expect(() => HostStore.open(file)).toThrow(/widgets_turn/);
+    const after = new DatabaseSync(file, { readOnly: true });
+    expect(state(after)).toEqual(before);
+    after.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it('refuses a newer committed WAL schema without checkpointing it', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-wal-'));
   try {
@@ -356,15 +407,15 @@ it('refuses a newer committed WAL schema without checkpointing it', async () => 
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 3 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 4 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, file]);
     const version = (db: DatabaseSync) => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-    expect(readSqliteFileUnchanged(file, version)).toBe(2);
+    expect(readSqliteFileUnchanged(file, version)).toBe(3);
     const wal = `${file}-wal`;
     const mainBefore = await readFile(file);
     const walBefore = await readFile(wal);
-    expect(() => HostStore.open(file)).toThrow(/schema 3/);
+    expect(() => HostStore.open(file)).toThrow(/schema 4/);
     expect(await readFile(file)).toEqual(mainBefore);
     expect(await readFile(wal)).toEqual(walBefore);
   } finally {
@@ -382,7 +433,7 @@ it.each([
   ['a future Host store', (file: string) => {
     HostStore.open(file).close();
     const next = new DatabaseSync(file);
-    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 3 WHERE key = 'schema';`);
+    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 4 WHERE key = 'schema';`);
     next.close();
   }],
   // `_` is a LIKE wildcard: NOT LIKE 'sqlite_%' would count this file as new (#2318).
