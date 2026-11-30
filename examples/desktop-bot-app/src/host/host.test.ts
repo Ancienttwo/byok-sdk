@@ -5,13 +5,13 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import { PassThrough } from 'node:stream';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { BotCollaboration } from '@byok-sdk/bot-collaboration';
 import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
 import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { requestDeviceAssertion } from '@byok-sdk/client/assertion-client';
 import type { DeviceCredentialBackend } from '@byok-sdk/client';
-import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
+import { fakeRuntimeAdapter, InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import { readSqliteFileUnchanged } from '@byok-sdk/core/sqlite-node';
 import { inspectProviderProfileStore, parseModelProviderProfile, SqliteProviderProfileStore } from '@byok-sdk/keys';
 import { createByokServer } from '@byok-sdk/server';
@@ -30,6 +30,15 @@ const options = (): HostCompositionOptions => ({
   onChanged: () => {},
 });
 const keysDb = () => path.join(root, 'home', 'host', 'keys.db');
+/**
+ * Composes the Host with fake runtime adapters: these cases need a composed runtime, not its real
+ * detection. `onTestFinished` restores only this spy when the case ends, also when it fails.
+ */
+function useFakeRuntimeAdapters(): void {
+  const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters')
+    .mockReturnValue([fakeRuntimeAdapter('pi'), fakeRuntimeAdapter('claude'), fakeRuntimeAdapter('codex')]);
+  onTestFinished(() => adapters.mockRestore());
+}
 
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 const makeRoot = async () => {
@@ -63,6 +72,7 @@ async function createKeysStore041(file: string): Promise<void> {
 describe('desktop Host composition', () => {
   it('pairs in process on the first start only', { timeout: 120_000 }, async () => {
     await makeRoot();
+    useFakeRuntimeAdapters();
     const config = options();
     const first = await composeHost(config);
     const deviceId = first.daemon.status().deviceId;
@@ -107,6 +117,7 @@ describe('desktop Host composition', () => {
 
   it('persists MCP changes after SDK validation, rolls back failed writes, and reloads the Host file', { timeout: 120_000 }, async () => {
     await makeRoot();
+    useFakeRuntimeAdapters();
     const onChanged = vi.fn();
     const config = { ...options(), onChanged };
     const file = mcpToolsetsFile(config.hostStorageRoot);
@@ -201,6 +212,7 @@ describe('desktop Host composition', () => {
 
   it('refuses a stale config edit that would restore revoked Bot admission', { timeout: 120_000 }, async () => {
     await makeRoot();
+    useFakeRuntimeAdapters();
     const optionsForHost = options();
     const host = await composeHost(optionsForHost);
     try {
@@ -435,6 +447,7 @@ describe('desktop Host composition', () => {
 
   it('starts fresh: moves the stores aside, clears the enrollment last, and moves everything back when the clear is refused', { timeout: 120_000 }, async () => {
     await makeRoot();
+    useFakeRuntimeAdapters();
     const config = options();
     const backend = config.deviceCredentials as InMemoryDeviceCredentialBackend;
     const first = await composeHost(config);
