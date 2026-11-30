@@ -10,7 +10,7 @@ const MAX_QUERY_LENGTH = 256;
 export const MCP_HUB_TOOLS: readonly McpServerToolDefinition[] = [
   {
     name: HUB_SEARCH_TOOL,
-    description: 'Find tools by name or description. Include English keywords for the action and object. Returns exact server and tool names and their input schemas.',
+    description: 'Find tools by server, name, or description. Include English keywords for the server, action, and object. Returns exact server and tool names and their input schemas.',
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object', properties: { query: { type: 'string', maxLength: MAX_QUERY_LENGTH } },

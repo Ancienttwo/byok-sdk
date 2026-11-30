@@ -172,6 +172,24 @@ it('ranks exact names, name words and description words and drops a whole oversi
   expect(searchHits(await hub.search('毫无匹配'))).toEqual([]);
 });
 
+it('matches server names and disambiguates identical tool names across servers beyond TOP_K', async () => {
+  const servers = ['s00', 's01', 's02', 's03', 's04', 'githubRepo', 'docs'];
+  const f = await fixtureContext(servers);
+  await Promise.all(servers.map((name) => f.configure(name, {
+    pages: [[
+      name === 'docs'
+        ? { ...echo, name: 'read_page', description: 'Read github documentation' }
+        : { ...echo, name: 'create_issue', description: name === 'githubRepo' ? 'Open a webhook ticket' : 'Open a ticket' },
+    ]],
+  })));
+  const hub = await f.connect();
+  expect(searchHits(await hub.search('githubRepo create_issue'))[0]).toMatchObject({ server: 'githubRepo', tool: 'create_issue' });
+  expect(searchHits(await hub.search('github create'))[0]).toMatchObject({ server: 'githubRepo', tool: 'create_issue' });
+  expect(searchHits(await hub.search('github')).map(({ server, tool }) => `${server}/${tool}`)).toEqual([
+    'githubRepo/create_issue', 'docs/read_page',
+  ]);
+});
+
 it('publishes no partial catalog after discovery fails and retries on the next search', async () => {
   const f = await fixtureContext(['alpha', 'zeta']);
   await f.configure('zeta', { badList: [echo, echo] });

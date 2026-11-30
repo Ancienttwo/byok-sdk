@@ -23,15 +23,27 @@ export function searchMcpHubCatalog(catalog: McpHubCatalog, query: string): Reco
   if (queryWords.length === 0) return hubText('[]');
   const queryName = queryWords.join(' ');
   const distinct = [...new Set(queryWords)];
-  const matches = [...catalog.values()].flatMap(({ serverName, tools }) => tools.flatMap((tool) => {
-    const name = words(tool.name);
-    const nameMatches = coverage(distinct, name);
-    const descriptionMatches = coverage(distinct, words(tool.description));
-    const rank = name.join(' ') === queryName ? 3 : nameMatches > 0 ? 2 : descriptionMatches > 0 ? 1 : 0;
-    if (rank === 0) return [];
-    return [{ server: serverName, tool, rank, coverage: rank === 1 ? descriptionMatches : nameMatches }];
-  }));
-  matches.sort((a, b) => b.rank - a.rank || b.coverage - a.coverage
+  const matches = [...catalog.values()].flatMap(({ serverName, tools }) => {
+    const serverWords = words(serverName);
+    const serverPhrase = serverWords.join(' ');
+    return tools.flatMap((tool) => {
+      const name = words(tool.name);
+      const namePhrase = name.join(' ');
+      const qualifiedPhrase = serverPhrase.length > 0 && namePhrase.length > 0
+        ? `${serverPhrase} ${namePhrase}`
+        : namePhrase;
+      const nameMatches = coverage(distinct, name);
+      const qualifiedMatches = coverage(distinct, [...serverWords, ...name]);
+      const totalMatches = coverage(distinct, [...serverWords, ...name, ...words(tool.description)]);
+      const exactName = namePhrase === queryName;
+      const rank = exactName || qualifiedPhrase === queryName ? 3
+        : nameMatches > 0 ? 2
+        : totalMatches > 0 ? 1 : 0;
+      if (rank === 0) return [];
+      return [{ server: serverName, tool, rank, exactName: exactName ? 1 : 0, primary: qualifiedMatches, total: totalMatches }];
+    });
+  });
+  matches.sort((a, b) => b.rank - a.rank || b.exactName - a.exactName || b.primary - a.primary || b.total - a.total
     || compareCodeUnits(a.server, b.server) || compareCodeUnits(a.tool.name, b.tool.name));
 
   const rows: string[] = [];
