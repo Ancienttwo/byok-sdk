@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { RuntimeEnvironmentUnavailableError } from '../runtime/environment.js';
+import { RuntimeEnvironmentUnavailableError } from '../login-shell-environment.js';
 import type { RuntimeDetectResult } from '../types.js';
 
 type ProbeFailure = Exclude<RuntimeDetectResult, { kind: 'available' }>;

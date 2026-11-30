@@ -5,7 +5,8 @@ import type { RuntimeUpgradeAdvice } from '../runtime/runtime-releases.js';
 import type { ControlStatusResult } from '../daemon/control-protocol.js';
 import type { OperationalHealthFileInspection } from '../daemon/operational-health.js';
 import type { DaemonLifecycle } from '../daemon/daemon-lifecycle.js';
-import type { ServiceEnvironmentRecord, ServiceEnvironmentUnavailableCode } from '../login-shell-environment.js';
+import type { ServiceEnvironmentRecord } from '../login-shell-environment.js';
+import type { ServiceEnvironmentUnavailableCode } from '../service-environment-unavailable.js';
 
 export type DiagnosticStatus = 'pass' | 'warn' | 'fail';
 

@@ -1,4 +1,4 @@
-import { RuntimeEnvironmentUnavailableError } from '../runtime/environment.js';
+import { RuntimeEnvironmentUnavailableError } from '../login-shell-environment.js';
 import { preparedResultProjection } from '../agent-memory/prepared-agent-result.js';
 import type { PreparedAgentMemoryMode } from '@byok-sdk/protocol';
 import { collidingMcpToolsetServerName } from '@byok-sdk/protocol/constants';

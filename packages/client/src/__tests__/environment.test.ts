@@ -3,13 +3,13 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   assertRuntimeEnvironmentPolicy, buildAllowlistedEnv, buildRuntimeEnvironment, composeRuntimeEnvironment,
-  RuntimeEnvironmentUnavailableError, type RuntimeEnvironmentPolicy,
+  type RuntimeEnvironmentPolicy,
 } from '../runtime/environment';
 import {
   parseWindowsRegistryExport, readWindowsLogonRegistry, readWindowsRegistryKey, WINDOWS_MACHINE_ENVIRONMENT_KEY,
   WINDOWS_USER_ENVIRONMENT_KEY, type WindowsLogonRegistry, type WindowsRegistryString,
 } from '../runtime/windows-logon-registry';
-import { setWindowsLogonRegistrySource, type LoginShellSnapshot } from '../login-shell-environment';
+import { RuntimeEnvironmentUnavailableError, setWindowsLogonRegistrySource, type LoginShellSnapshot } from '../login-shell-environment';
 
 /** A minimal ambient env with no incidental host cruft — every test builds exactly the vars it cares about, rather than depending on whatever happens to be set on the machine running the suite. */
 function ambient(vars: Record<string, string>): NodeJS.ProcessEnv {

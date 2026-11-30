@@ -18,7 +18,7 @@ import type { DaemonScope } from './scope.js';
 import { RUNTIMES_ENVIRONMENT_METHOD, type ControlRuntimeEnvironment, type ControlRuntimesEnvironmentResult } from '../control-protocol.js';
 import { RUNTIMES_MODELS_METHOD, RUNTIMES_USAGE_METHOD, parseRuntimeReadParams } from '../control-protocol.js';
 import { boundRuntimeRead } from '../../runtime/runtime-readers.js';
-import { RuntimeEnvironmentUnavailableError } from '../../runtime/environment.js';
+import { RuntimeEnvironmentUnavailableError } from '../../login-shell-environment.js';
 import type { RuntimeAdapter } from '../../types.js';
 import { MCP_HUB_CONTEXT_ACTIVE_METHOD } from '../../sdk-reserved-helper-context.js';
 

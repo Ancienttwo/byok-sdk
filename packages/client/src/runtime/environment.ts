@@ -3,8 +3,6 @@ import { isChildEnvironmentName, isCursorAuthEnvironmentName } from '../adapters
 import { PI_PROVIDER_ENV_KEY_NAMES } from '../adapters/pi/pi-provider-env.generated.js';
 import type { WindowsLogonRegistry, WindowsRegistryString } from './windows-logon-registry.js';
 
-export { RuntimeEnvironmentUnavailableError };
-
 /**
  * The environment of every child process of a task: the runtime CLI and the
  * MCP servers the daemon probes for it (#1095).

@@ -23,8 +23,6 @@ export type WindowsRegistryReader = (key: string) => Promise<ReadonlyMap<string,
 /**
  * The machine and user Environment keys of this process's logon, read once
  * per process like the login-shell snapshot, or the failed read.
- *
- * @internal
  */
 export type WindowsLogonRegistry =
   | { readonly source: 'registry'; readonly machine: ReadonlyMap<string, WindowsRegistryString>; readonly user: ReadonlyMap<string, WindowsRegistryString> }

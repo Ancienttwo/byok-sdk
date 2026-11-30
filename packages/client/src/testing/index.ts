@@ -64,4 +64,5 @@ export function fakeRuntimeAdapter(id: FakeRuntimeAdapterId, behavior: FakeRunti
 }
 
 export { InMemoryDeviceCredentialBackend } from './device-credentials.js';
-export { setLoginShellSnapshotSource, setWindowsLogonRegistrySource } from '../login-shell-environment.js';
+export { setLoginShellSnapshotSource, setWindowsLogonRegistrySource, type LoginShellSnapshot } from '../login-shell-environment.js';
+export type { WindowsLogonRegistry } from '../runtime/windows-logon-registry.js';

@@ -4,8 +4,6 @@ import path from 'node:path';
 import { readWindowsLogonRegistry, readWindowsRegistryKey, type WindowsLogonRegistry } from './runtime/windows-logon-registry.js';
 import type { ServiceEnvironmentUnavailableCode } from './service-environment-unavailable.js';
 
-export type { ServiceEnvironmentUnavailableCode };
-
 /**
  * Issue #392 (parent #384 item 2): a daemon started by launchd or systemd
  * gets the service manager's minimal environment (launchd's default PATH is
@@ -144,10 +142,8 @@ export function loginShellSnapshot(): Promise<LoginShellSnapshot> {
 }
 
 /**
- * Test seam: replaces how {@link loginShellSnapshot} obtains the snapshot and
- * forgets an earlier one; `undefined` restores the real capture.
- *
- * @internal
+ * Installs a login-shell snapshot source for in-process tests and clears the
+ * cached snapshot. Pass `undefined` to restore the real capture.
  */
 export function setLoginShellSnapshotSource(source: (() => Promise<LoginShellSnapshot>) | undefined): void {
   snapshotSource = source ?? (() => captureLoginShellSnapshot({}));
@@ -166,11 +162,8 @@ export function windowsLogonRegistry(): Promise<WindowsLogonRegistry> {
 }
 
 /**
- * Test seam: replaces how the runtime environment reads the logon
- * registry on win32 and forgets an earlier read; `undefined` restores the
- * real read.
- *
- * @internal
+ * Installs a Windows logon registry source for in-process tests and clears
+ * the cached read. Pass `undefined` to restore the real registry read.
  */
 export function setWindowsLogonRegistrySource(source: (() => Promise<WindowsLogonRegistry>) | undefined): void {
   windowsLogonSource = source ?? defaultWindowsLogonSource;
@@ -183,9 +176,11 @@ export function setWindowsLogonRegistrySource(source: (() => Promise<WindowsLogo
  * environment exists in this process.
  */
 export class RuntimeEnvironmentUnavailableError extends Error {
+  readonly reason: ServiceEnvironmentUnavailableCode;
   readonly code = 'runtime_environment_unavailable' as const;
-  constructor(readonly reason: ServiceEnvironmentUnavailableCode) {
+  constructor(reason: ServiceEnvironmentUnavailableCode) {
     super(`runtime environment unavailable: the base capture failed (${reason}); set runtimeEnvironment.base to 'allowlist' to build runtime environments without the login-shell snapshot or the Windows logon registry`);
+    this.reason = reason;
     this.name = 'RuntimeEnvironmentUnavailableError';
   }
 }

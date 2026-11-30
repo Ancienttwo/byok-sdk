@@ -591,11 +591,12 @@ export { DAEMON_LOG_LIMITS, inspectServiceLogs, SERVICE_REDIRECT_LIMITS } from '
 export type { DaemonLogOptions, ServiceLogReport } from './lifecycle/service-log.js';
 // Issue #392: one-time login-shell environment capture for service-launched (or Dock-launched) hosts.
 export { applyLoginShellEnvironment } from './lifecycle/service-environment.js';
-export { serviceEnvironmentStatus } from './login-shell-environment.js';
-export { buildRuntimeEnvironment, RuntimeEnvironmentUnavailableError } from './runtime/environment.js';
+export { serviceEnvironmentStatus, RuntimeEnvironmentUnavailableError } from './login-shell-environment.js';
+export { buildRuntimeEnvironment } from './runtime/environment.js';
 export type { RuntimeEnvironment, RuntimeEnvironmentConflictRule, RuntimeEnvironmentPolicy, RuntimeEnvironmentRemovalRule, RuntimeEnvironmentReport, RuntimeEnvironmentSource } from './runtime/environment.js';
 export type { RuntimeObservation, RuntimeVersionChange, RuntimeVersionChangeDirection } from './runtime-detection.js';
-export type { ServiceEnvironmentRecord, ServiceEnvironmentStatus, ServiceEnvironmentUnavailableCode } from './login-shell-environment.js';
+export type { ServiceEnvironmentRecord, ServiceEnvironmentStatus } from './login-shell-environment.js';
+export type { ServiceEnvironmentUnavailableCode } from './service-environment-unavailable.js';
 
 // Finding F7: the storeDir-hardening chokepoint (`DeviceStore.save()`/
 // `control-server.ts`'s `startControlServer` both funnel through this) —
