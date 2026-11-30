@@ -37,6 +37,7 @@ export interface PathMutationGateAcquireOptions {
   readonly waitMs?: number;
   /** Absolute budget when the caller already holds a deadline. */
   readonly deadlineMs?: number;
+  readonly signal?: AbortSignal;
   /**
    * darwin only: the directory that holds the lock files instead of
    * {@link POSIX_GATE_ROOT}. It is checked like the default root. Holders
@@ -241,7 +242,7 @@ export async function acquirePathMutationGates(
     .sort((left, right) => left.identity.localeCompare(right.identity));
   const acquired: PathMutationGate[] = [];
   try {
-    for (const item of unique) acquired.push(await acquireBefore(item.input, deadline, options.gateRoot));
+    for (const item of unique) acquired.push(await acquireBefore(item.input, deadline, options));
     return Object.freeze(acquired.slice());
   } catch (error) {
     const released = await Promise.allSettled(acquired.reverse().map((gate) => gate.release()));
@@ -253,7 +254,7 @@ export async function acquirePathMutationGate(
   input: PathMutationGateInput,
   options: PathMutationGateAcquireOptions = {},
 ): Promise<PathMutationGate> {
-  return acquireBefore(input, waitDeadline(options), options.gateRoot);
+  return acquireBefore(input, waitDeadline(options), options);
 }
 
 function waitDeadline(options: PathMutationGateAcquireOptions): number {
@@ -265,15 +266,17 @@ function waitDeadline(options: PathMutationGateAcquireOptions): number {
   return Date.now() + waitMs;
 }
 
-async function acquireBefore(input: PathMutationGateInput, deadline: number, gateRoot: string | undefined): Promise<PathMutationGate> {
+async function acquireBefore(input: PathMutationGateInput, deadline: number, options: PathMutationGateAcquireOptions): Promise<PathMutationGate> {
   for (;;) {
+    options.signal?.throwIfAborted();
     try {
-      return await acquireOne(input, gateRoot);
+      return await acquireOne(input, options.gateRoot);
     } catch (error) {
       if (!(error instanceof PathMutationGateBusyError) || Date.now() >= deadline) throw error;
       await new Promise<void>((resolve) => {
         setTimeout(resolve, Math.min(10, Math.max(1, deadline - Date.now())));
       });
+      if (options.deadlineMs !== undefined && Date.now() >= deadline) throw error;
     }
   }
 }

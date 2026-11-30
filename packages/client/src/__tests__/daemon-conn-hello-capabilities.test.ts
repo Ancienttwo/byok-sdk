@@ -235,6 +235,24 @@ describe('conn.hello.capabilities', () => {
     expect(hello.payload.capabilities).toEqual(['toolset-selection', 'input-images']);
   });
 
+  it.each([
+    ['durable Pi', () => [new PiAdapter({ durableLane: true })]],
+    ['Claude and Codex', () => [new ClaudeAdapter(), new CodexAdapter()]],
+  ] as const)('withholds skill-selection with %s only', async (_label, makeAdapters) => {
+    const adapters = makeAdapters();
+    for (const adapter of adapters) vi.spyOn(adapter as RuntimeAdapter, 'detect').mockResolvedValue({ kind: 'available' });
+    daemon = createDaemonWithAdapters({
+      storage: { scratchRoot: testScratchRoot() }, localAgentRelease: { version: '0.0.0-test' },
+      productName: 'Test Product', productId: 'test-product', serverUrl: server.url,
+      storeDir: await tmpDir('byok-conn-hello-no-skills-'),
+    }, adapters);
+    await daemon.pair('pairing-code');
+    await daemon.start();
+    const hello = await server.waitFor((e) => e.type === 'conn.hello');
+    if (hello.type !== 'conn.hello') throw new Error('unreachable');
+    expect(hello.payload.capabilities).not.toContain('skill-selection');
+  });
+
   it('withholds dispatch-selection when a custom built-in-id adapter has not opted into exact target semantics', async () => {
     const opaquePi: RuntimeAdapter = {
       runtimeEnvironment: async () => testRuntimeEnvironment(),

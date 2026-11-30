@@ -686,7 +686,11 @@ export class PiAdapter implements RuntimeAdapter {
               || relative.startsWith(`..${path.sep}`) || isAbsolute(relative)) {
               throw authorityFailure('Pi skill path must be inside execution scratch');
             }
-            await fs.access(skillPath, fsConstants.R_OK).catch((cause: unknown) => {
+            const canonical = await fs.realpath(skillPath).catch((cause: unknown) => {
+              throw authorityFailure('Pi skill path is missing or unreadable', cause);
+            });
+            if (canonical !== skillPath) throw authorityFailure('Pi skill path must be canonical inside execution scratch');
+            await fs.access(canonical, fsConstants.R_OK).catch((cause: unknown) => {
               throw authorityFailure('Pi skill path is missing or unreadable', cause);
             });
           }

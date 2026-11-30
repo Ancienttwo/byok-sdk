@@ -310,7 +310,7 @@ export interface OfferDecline {
 export interface OfferPhaseContext {
   readonly taskId: string;
   readonly decline: (decline: OfferDecline) => void;
-  readonly admissionWithdrawn: (deadlineReason?: string) => boolean;
+  readonly admissionWithdrawn: (deadlineDecline?: OfferDecline) => boolean;
   /** Aborted exactly when `admissionWithdrawn()` would decline: cancel, shutdown, or the startup deadline. */
   readonly admissionSignal: AbortSignal;
   readonly startupDeadline: number;

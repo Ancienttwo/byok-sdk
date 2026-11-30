@@ -198,7 +198,7 @@ export async function handleOffer(
   const startupTimer = setTimeout(() => blobAbort.abort(new Error('runtime startup deadline exceeded during admission/start')),
     this['deps'].startupTimeoutMs ?? 30_000);
   startupTimer.unref?.();
-  const admissionWithdrawn = (deadlineReason = 'runtime startup deadline exceeded'): boolean => {
+  const admissionWithdrawn = (deadlineDecline: OfferDecline = { reason: 'runtime startup deadline exceeded', retryable: true }): boolean => {
     if (!blobAbort.signal.aborted && Date.now() < startupDeadline) return false;
     const current = host.current(taskId);
     if (current?.phase === 'declined' || current?.terminal !== undefined) return true;
@@ -207,7 +207,7 @@ export async function handleOffer(
       decline({ reason: 'cancelled before claim', retryable: false });
       return true;
     }
-    decline({ reason: this['stoppingOffers'] ? 'daemon is shutting down' : deadlineReason, retryable: true });
+    decline(this['stoppingOffers'] ? { reason: 'daemon is shutting down', retryable: true } : deadlineDecline);
     return true;
   };
   this['inFlightBlobAborts'].set(taskId, blobAbort);

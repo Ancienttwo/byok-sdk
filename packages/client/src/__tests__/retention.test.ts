@@ -323,7 +323,7 @@ it('old skill revisions expire while the authoritative current lock and unknown 
 it('projection and maintenance honor the same skill publication gate',async()=>{
  const f=await fixture(),root=path.join(f.store,'skill-packs');await fs.mkdir(root);
  const gate=await acquirePathMutationGate({scope:'skill-pack-store',targetPath:root});
- try { await expect(projectResolvedSkills([{sourceKind:'pack',packStoreRoot:root} as ResolvedSkillSnapshot],testScratchRoot(),Date.now())).rejects.toBeInstanceOf(PathMutationGateBusyError);expect((await f.sweeper.runPass('periodic')).failures).toBe(0); }
+ try { await expect(projectResolvedSkills([{sourceKind:'pack',packStoreRoot:root} as ResolvedSkillSnapshot],testScratchRoot(),{deadlineMs:Date.now()})).rejects.toBeInstanceOf(PathMutationGateBusyError);expect((await f.sweeper.runPass('periodic')).failures).toBe(0); }
  finally { await gate.release(); }
 });
 it('default scratch root leaves an application-data storeDir that is too long for runtime sockets',async()=>{

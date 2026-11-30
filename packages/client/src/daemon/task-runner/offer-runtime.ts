@@ -135,14 +135,18 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   let projectedSkills: readonly ProjectedSkill[] | undefined;
   if (resolvedSkills !== undefined) {
     try {
-      projectedSkills = await projectResolvedSkills(resolvedSkills, projectedSkillsRoot!, phase.startupDeadline);
+      projectedSkills = await projectResolvedSkills(resolvedSkills, projectedSkillsRoot!, {
+        deadlineMs: phase.startupDeadline, signal: phase.admissionSignal,
+      });
     } catch (error) {
-      if (error instanceof PathMutationGateBusyError) {
-        const reason = 'skill pack store is busy';
-        if (!admissionWithdrawn(reason)) decline({ reason, retryable: true });
-      } else if (!admissionWithdrawn()) {
-        decline({ reason: `required skill projection failed: ${outboundErrorMessage(error)}`, retryable: false });
+      if (phase.admissionSignal.aborted && error === phase.admissionSignal.reason) {
+        admissionWithdrawn();
+        return undefined;
       }
+      const refusal = error instanceof PathMutationGateBusyError
+        ? { reason: 'skill pack store is busy', retryable: true }
+        : { reason: `required skill projection failed: ${outboundErrorMessage(error)}`, retryable: false };
+      if (!admissionWithdrawn(refusal)) decline(refusal);
       return undefined;
     }
     if (admissionWithdrawn()) return undefined;

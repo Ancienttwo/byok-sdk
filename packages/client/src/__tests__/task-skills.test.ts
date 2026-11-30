@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type SpawnOptions } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promises as fs, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -90,7 +90,7 @@ function capturingPi(launches: Array<{ config: PiRpcHostConfig; skillText: strin
   const pi = new PiAdapter({
     resolveBin: () => ({ command: FAKE_PI, source: 'env' }),
     runtimeEnvironment: { base: 'allowlist', allow: ['PATH', 'HOME'] },
-    spawnFn: ((_, args, options) => {
+    spawnFn: ((_command: string, args: readonly string[], options: SpawnOptions = {}) => {
       const configPath = args[args.indexOf('--config') + 1]!;
       const config = JSON.parse(readFileSync(configPath, 'utf8')) as PiRpcHostConfig;
       launches.push({ config, skillText: readFileSync(path.join(config.skillPaths[0]!, 'SKILL.md'), 'utf8') });
@@ -112,7 +112,16 @@ describe('TaskRunner task-scoped skills', () => {
 
   it.each([
     ['Claude', () => new StubRuntimeAdapter('claude'), { lane: 'harness', harnessId: 'claude', selection: { mode: 'device-default' } }],
-    ['durable Pi', () => new PiAdapter({ durableLane: true }), { lane: 'auto' }],
+    ['durable Pi', () => new PiAdapter({
+      durableLane: true,
+      byokLauncher: { command: FAKE_PI, profileDbPath: path.resolve('unused-profiles.db'), sessionDir: testScratchRoot() },
+    }), {
+      lane: 'harness', harnessId: 'pi', selection: {
+        mode: 'byok-profile', providerProfile: {
+          profileRef: 'openai', profileRevision: '1', profileHash: `sha256:${'a'.repeat(64)}`, requiredCapabilities: [],
+        },
+      },
+    }],
   ] as const)('declines a %s offer before claim', async (_label, makeAdapter, target) => {
     const { registry } = await fileSkill();
     const adapter = makeAdapter();

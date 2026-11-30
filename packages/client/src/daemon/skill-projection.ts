@@ -16,6 +16,7 @@ import {
   acquirePathMutationGates,
   withGateReleaseFailures,
   type PathMutationGate,
+  type PathMutationGateAcquireOptions,
 } from '../util/path-mutation-gate.js';
 import type { PinnedSkillFile, ResolvedSkillSnapshot } from './skill-registry.js';
 
@@ -566,7 +567,7 @@ async function readVerifiedPinnedFile(
 export async function projectResolvedSkills(
   skills: readonly ResolvedSkillSnapshot[],
   targetRootDir: string,
-  deadlineMs?: number,
+  gateWait: Pick<PathMutationGateAcquireOptions, 'deadlineMs' | 'signal'> = {},
 ): Promise<readonly ProjectedSkill[]> {
   if (typeof targetRootDir !== 'string' || targetRootDir.trim().length === 0 || !path.isAbsolute(targetRootDir) || /[\u0000\r\n]/u.test(targetRootDir)) {
     throw new SkillProjectionIntegrityError(
@@ -589,7 +590,7 @@ export async function projectResolvedSkills(
     ? []
     : await acquirePathMutationGates(
         packStoreRoots.map((targetPath) => ({ scope: 'skill-pack-store' as const, targetPath })),
-        deadlineMs === undefined ? { waitMs: PACK_STORE_GATE_WAIT_MS } : { deadlineMs },
+        { waitMs: PACK_STORE_GATE_WAIT_MS, ...gateWait },
       );
 
   const createdSkillDirs: string[] = [];
