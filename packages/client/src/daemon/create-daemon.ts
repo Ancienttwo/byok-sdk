@@ -123,7 +123,7 @@ export interface DaemonConfig {
    * The optional `fileScope` (#1061) is an explicit file boundary for the
    * SDK-owned file tools: absent means inherit (unchanged behavior);
    * `home` authorizes the canonical Agent home; `workspaces` adds explicit
-   * read/write roots (ids `home` and `run` are reserved). A writer task gets
+   * read/write roots (ids `home`, `run` and `skills` are reserved). A writer task gets
    * the home read+write; a memory-reader task gets it read-only plus its own
    * run directory (`<home>/.byok/runs/<name>`, its cwd) read+write. It
    * applies only to `auto` tasks, requires `agentHome`, and is never selected

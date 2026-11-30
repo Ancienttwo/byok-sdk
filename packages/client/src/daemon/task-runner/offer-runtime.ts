@@ -386,8 +386,10 @@ export async function pickAdapter(
       };
     }
     const descriptor = freezeRuntimeAdapterDescriptor(adapter.descriptor);
-    const rows = searchExposure ? searchCandidates(descriptor) : [];
-    if (searchExposure && rows.length === 0) return searchUnavailable;
+    const unmet = unmetRequirements(descriptor, requirements);
+    const missingSkills = unmet.includes('skills');
+    const rows = searchExposure && !missingSkills ? searchCandidates(descriptor) : [];
+    if (searchExposure && !missingSkills && rows.length === 0) return searchUnavailable;
 
     const harness = advertised.find(harness => harness.id === requestedRuntime);
     if (harness?.capabilities.selectionModes.includes(target.selection.mode)
@@ -399,7 +401,6 @@ export async function pickAdapter(
       const requested = target.serviceTier === undefined ? 'selection or effort' : 'selection or service tier';
       return { ok: false, reason: `runtime "${requestedRuntime}" has no advertised support for the requested ${requested}`, retryable: false };
     }
-    const unmet = unmetRequirements(descriptor, requirements);
     if (unmet.length > 0) {
       return {
         ok: false,
@@ -446,11 +447,12 @@ export async function pickAdapter(
   const eligible = this['deps'].adapters.filter(({ descriptor }) =>
     (allowlist === undefined || allowlist.includes(descriptor.id)) && descriptorSupportsTarget(descriptor, target)
     && advertised.some(harness => harness.id === descriptor.id && harnessSupportsTarget(harness, target)));
+  const skillCapable = requirements.skills ? eligible.filter(({ descriptor }) => descriptor.capabilities.skills === true) : eligible;
   // M5 batch-3: product decision — pi is the FALLBACK runtime, not the
   // default. Ordered independently of `deps.adapters`'s own construction
   // order (which stays whatever `buildRuntimeAdapters`/the embedder built
   // it as — see `ALL_RUNTIME_IDS`'s doc comment, `create-daemon.ts`).
-  const candidates = orderByPreference(eligible, this['deps'].runtimePreference ?? DEFAULT_RUNTIME_PREFERENCE);
+  const candidates = orderByPreference(skillCapable, this['deps'].runtimePreference ?? DEFAULT_RUNTIME_PREFERENCE);
   // Count candidates that pass the capability filters. A requirement no
   // candidate can meet is a capability mismatch, not runtime unavailability
   // (#1103 §3.2), so it keeps the free-text decline without a typed cause.
@@ -469,7 +471,8 @@ export async function pickAdapter(
       return { ok: true, adapter, detected, searchEvidence, descriptor: freezeRuntimeAdapterDescriptor({ ...descriptor, capabilities: detectedRuntimeCapabilities(descriptor, detected) }) };
     }
   }
-  if (searchExposure) return searchUnavailable;
+  const missingSkills = eligible.length > 0 && skillCapable.length === 0;
+  if (searchExposure && !missingSkills) return searchUnavailable;
   const phrases = (Object.keys(requirementPhrases) as (keyof RuntimeRequirements)[]).filter((key) => requirements[key]).map((key) => requirementPhrases[key]);
   const capabilityMismatch = phrases.length > 0 && eligible.length > 0 && capabilityEligible === 0;
   return {

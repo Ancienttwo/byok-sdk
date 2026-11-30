@@ -86,6 +86,31 @@ describe('Pi Agent resources', () => {
     } finally { await scratch.release(); }
   });
 
+  it('serializes a canonical skill path when the scratch directory is an alias', async () => {
+    const workspaceDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'byok-pi-scratch-alias-')));
+    roots.push(workspaceDir);
+    const scratch = await testExecutionScratch();
+    try {
+      const sdkDir = path.join(workspaceDir, 'sdk-alias');
+      await fs.symlink(scratch.sdkDir, sdkDir, process.platform === 'win32' ? 'junction' : 'dir');
+      const skillDir = path.join(await fs.realpath(scratch.sdkDir), '0-review');
+      await fs.mkdir(skillDir);
+      let launchSkills: string[] | undefined;
+      const adapter = new PiAdapter({ resolveBin: () => ({ command: FAKE_PI, source: 'env' }),
+        spawnFn: (_command, args) => {
+          if (!Array.isArray(args)) throw new Error('missing Pi launch arguments');
+          const config = JSON.parse(readFileSync(args[args.indexOf('--config') + 1]!, 'utf8'));
+          launchSkills = config.skillPaths;
+          throw new Error('capture launch before spawn');
+        } });
+      await expect(startPreparedOperation(adapter, { target: PI_TARGET, instruction: 'Review.' }, {
+        workspaceDir, env: process.env, scratch: { ...scratch, sdkDir },
+        skills: [{ id: 'review', name: 'review', description: 'Review the task.', dir: skillDir }],
+      })).rejects.toThrow('pi runtime process could not be spawned');
+      expect(launchSkills).toEqual([skillDir]);
+    } finally { await scratch.release(); }
+  });
+
   it('refuses a missing explicit skill on the RPC lane before spawning, without a retry', async () => {
     const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'byok-pi-missing-skill-')));
     roots.push(root);

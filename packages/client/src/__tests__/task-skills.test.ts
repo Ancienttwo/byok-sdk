@@ -12,6 +12,7 @@ import { ApprovalRegistry } from '../daemon/approvals';
 import { SKILL_PACK_LOCK_FILENAME, SKILL_PACK_LOCK_SCHEMA, skillPacksRoot } from '../daemon/skill-pack-installer';
 import { SkillRegistry } from '../daemon/skill-registry';
 import { TaskRunner, type TaskRunnerDeps } from '../daemon/task-runner';
+import { McpToolsetRegistry } from '../daemon/toolset-registry';
 import type { RuntimeAdapter } from '../types';
 import { acquirePathMutationGate } from '../util/path-mutation-gate';
 import { acceptClaimSettlement, testHarnesses, testIngressBudget } from './fixtures/activity-ingress';
@@ -47,8 +48,9 @@ function runnerFor(adapters: RuntimeAdapter[], registry: SkillRegistry, extra: P
   });
   const claims = () => sent.filter(e => e.type === 'task.claim');
   const decline = () => sent.find(e => e.type === 'task.decline')?.payload;
-  const offer = (target: ExecutionTarget = { lane: 'auto' }) => runner.handleEnvelope(createEnvelope('task.offer', {
+  const offer = (target: ExecutionTarget = { lane: 'auto' }, requiredToolsets?: string[]) => runner.handleEnvelope(createEnvelope('task.offer', {
     target, ...FRESH_OFFER, agentRef: freshTestAgentRef(), instruction: 'Review.', requiredSkills: [SKILL_ID],
+    ...(requiredToolsets === undefined ? {} : { requiredToolsets }),
   }, { taskId: TASK_ID, seq: 1 }));
   const cancel = () => runner.handleEnvelope(createEnvelope('task.cancel', {}, { taskId: TASK_ID, seq: 2 }));
   return { snapshots, scratchRoot, claims, decline, offer, cancel };
@@ -133,6 +135,25 @@ describe('TaskRunner task-scoped skills', () => {
     expect(detect).not.toHaveBeenCalled();
   });
 
+  it('declines missing skills support before retryable search availability', async () => {
+    const { registry } = await fileSkill();
+    const toolsets = new McpToolsetRegistry({ host: { exposure: 'search', mcpServers: { host: { command: process.execPath } } } });
+    const adapter = new StubRuntimeAdapter('claude', { kind: 'available' }, {
+      steer: false, resume: true, approvalInteractive: false, mcpToolsets: true, skills: false,
+    });
+    const detect = vi.spyOn(adapter, 'detect');
+    for (const target of [
+      { lane: 'auto' },
+      { lane: 'harness', harnessId: 'claude', selection: { mode: 'device-default' } },
+    ] satisfies ExecutionTarget[]) {
+      const fixture = runnerFor([adapter], registry, { getMcpToolsetSnapshot: () => toolsets.snapshot() });
+      await fixture.offer(target, ['host']);
+      expect(fixture.decline()).toMatchObject({ reason: expect.stringContaining('project required skills'), retryable: false });
+      expect(fixture.claims()).toHaveLength(0);
+    }
+    expect(detect).not.toHaveBeenCalled();
+  });
+
   it('rejects prepared offers at wire admission before the runner can claim them', () => {
     const envelope = createEnvelope('task.offer', {
       target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } },
@@ -198,11 +219,28 @@ describe('TaskRunner task-scoped skills', () => {
     const { registry, lock } = await packSkill();
     const fixture = runnerFor([capturingPi([])], registry, { startupTimeoutMs: 500 });
     const gate = await lock();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const wallClock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    const polling = Promise.withResolvers<void>();
+    const schedule = setTimeout;
+    const timers = vi.spyOn(globalThis, 'setTimeout').mockImplementation((callback, delay, ...args) => {
+      const timer = schedule(callback, delay, ...args);
+      if (delay === 10) polling.resolve();
+      return timer;
+    });
     try {
-      await fixture.offer();
+      const offer = fixture.offer();
+      await Promise.race([polling.promise, offer.then(() => { throw new Error('offer settled before polling the held gate'); })]);
+      expect(fixture.claims()).toHaveLength(0);
+      // Fire the startup timer before the polling continuation, while Date.now() still reads before the deadline.
+      vi.advanceTimersByTime(500);
+      await offer;
       expect(fixture.decline()).toMatchObject({ reason: 'skill pack store is busy', retryable: true });
       expect(fixture.claims()).toHaveLength(0);
     } finally {
+      timers.mockRestore();
+      wallClock.mockRestore();
+      vi.useRealTimers();
       await gate.release();
     }
   });

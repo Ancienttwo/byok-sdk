@@ -1930,7 +1930,7 @@ SaaS 侧策划的声明式内容（agentskills.io 兼容的 `SKILL.md` + 静态�
 
 任一失败拒装整包，无部分安装，无降级路径。
 
-**device 侧存储。** `<dataDir>/skill-packs/<name>/<content-hash>/` content-addressed 落盘，`lock.json` 最后写（记 `content_hash`/`source`/`installed_at`/`files`），所以未完成的安装不会覆盖上一个可用版本，内容未变的重装是 no-op。审计走该目录下独立的 `audit.jsonl`（install/rejected/projected 各一行，0600），刻意不复用 `daemon/audit-log.ts` 的 `DaemonEvent` 流——那是 task 生命周期的读模型，技能安装不属于任何 task。
+**device 侧存储。** `<dataDir>/skill-packs/<name>/<content-hash>/` content-addressed 落盘，`lock.json` 最后写（记 `content_hash`/`source`/`installed_at`/`files`），所以未完成的安装不会覆盖上一个可用版本，内容未变的重装是 no-op。审计走该目录下独立的 `audit.jsonl`（install/rejected 各一行，0600），刻意不复用 `daemon/audit-log.ts` 的 `DaemonEvent` 流——那是 task 生命周期的读模型，技能安装不属于任何 task。
 
 **K4 判例。** vendor CLI 技能目录布局是 host policy。SDK 用 `installSkillPacks()` 填充自有 store，Host 用 `DaemonConfig.skills` 注册内容，再用 `requiredSkills` 为任务选择。Daemon 在 claim 前按 snapshot 中的长度和 SHA-256 重新验证，并复制到任务的 scratch 目录。Pi RPC 在该次启动中加载这些目录。
 

@@ -2811,6 +2811,8 @@ There is no compatibility path for the older skill seams:
 removed (a Host wanting a skill in every task lists it in its templates), and
 `projectSkillPack` folds into pre-claim projection while `installSkillPacks`
 continues to populate the store referenced by `{ pack }` sources.
+Rename any configured `toolAuthorization.fileScope.roots` entry with id
+`skills` before upgrading. The SDK reserves that id for the task projection.
 
 ### K8 Bot skills
 
@@ -5324,8 +5326,8 @@ run directory its session handoff recorded), is a read+write `run` root. That
 run root is the one path under `.byok` that is not internal; it is resolved and
 identity-checked like every other root, and a missing or replaced run directory
 fails as `root_missing` / `root_identity_changed`. A reader write to the home
-is `read_only`. A configured root may not use the reserved ids `home` or
-`run`; the policy refuses one at construction with `invalid_file_scope`.
+is `read_only`. The policy reserves the ids `home`, `run` and `skills` and
+refuses configured roots that use them with `invalid_file_scope`.
 Inside that session the `auto` gate asks on every call
 for any tool outside the six SDK file tools — `bash`, MCP tools, and SDK or
 user extension tools — regardless of the built-in risk level, so no risk

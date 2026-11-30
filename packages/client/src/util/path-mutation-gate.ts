@@ -272,11 +272,13 @@ async function acquireBefore(input: PathMutationGateInput, deadline: number, opt
     try {
       return await acquireOne(input, options.gateRoot);
     } catch (error) {
-      if (!(error instanceof PathMutationGateBusyError) || Date.now() >= deadline) throw error;
+      if (!(error instanceof PathMutationGateBusyError) || options.signal?.aborted || Date.now() >= deadline) throw error;
       await new Promise<void>((resolve) => {
         setTimeout(resolve, Math.min(10, Math.max(1, deadline - Date.now())));
       });
-      if (options.deadlineMs !== undefined && Date.now() >= deadline) throw error;
+      // The caller already observed contention. Preserve it if the startup
+      // timer aborts while the polling delay is in flight.
+      if (options.signal?.aborted || (options.deadlineMs !== undefined && Date.now() >= deadline)) throw error;
     }
   }
 }

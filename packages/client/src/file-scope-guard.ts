@@ -517,8 +517,8 @@ export async function resolveFileScopeTarget(input: ResolveFileScopeTargetInput)
     throw fail('path_syntax');
   }
   if (input.cwd.length === 0 || /[\u0000\r\n]/u.test(input.cwd)) throw fail('path_syntax');
-  const run = input.grant.run;
-  const allRoots = Object.freeze([input.grant.home, ...(run === undefined ? [] : [run]), ...(input.grant.skills === undefined ? [] : [input.grant.skills]), ...input.grant.roots]);
+  const { run, skills } = input.grant;
+  const allRoots = Object.freeze([input.grant.home, ...(run === undefined ? [] : [run]), ...(skills === undefined ? [] : [skills]), ...input.grant.roots]);
   let absolute: string;
   let lexical: string | undefined;
   let runOwnsCanonical = true;
@@ -639,6 +639,9 @@ export async function resolveFileScopeTarget(input: ResolveFileScopeTargetInput)
   assertMemoryTarget(canonicalTarget);
   // Aliases that only canonicalization reveals (case variants, short names) land here.
   if (internalPath(allRoots, canonicalTarget, root === run ? run : undefined)) throw fail('internal_path');
+  if (input.access === 'write' && skills !== undefined && insideRoot(skills, canonicalTarget)) {
+    throw fail('read_only', skills.id, input.access);
+  }
   const existingStat = targetStat ?? lastStat;
   if (existingStat !== undefined && existingStat.dev !== root.identity.dev) throw fail('cross_device', root.id, input.access);
   if (targetStat !== undefined) {

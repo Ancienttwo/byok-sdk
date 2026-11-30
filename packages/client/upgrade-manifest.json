@@ -90,7 +90,7 @@
     {
       "id": "task-scoped-skills-pi-cutover",
       "impact": "breaking",
-      "summary": "Register Host skills in DaemonConfig.skills and select them in each offer or template with requiredSkills. Remove agentSkillPaths from Pi adapter and runtime config and remove projectSkillPack and ProjectedSkillPack. Keep installSkillPacks for pack sources. Upgrade the Pi adapter and RPC host together for launch format v12.",
+      "summary": "Register Host skills in DaemonConfig.skills and select them in each offer or template with requiredSkills. Remove agentSkillPaths from Pi adapter and runtime config and remove projectSkillPack and ProjectedSkillPack. Keep installSkillPacks for pack sources. Rename any toolAuthorization.fileScope.roots entry with id 'skills', which the SDK now reserves for projected skills. Upgrade the Pi adapter and RPC host together for launch format v12.",
       "migration": "docs/spec.md#task-scoped-skills",
       "items": [
         "config:runtimes",

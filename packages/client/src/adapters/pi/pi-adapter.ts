@@ -676,23 +676,29 @@ export class PiAdapter implements RuntimeAdapter {
           const memoryLane = startInput.memoryLane !== undefined;
           if (memoryLane && (startInput.memoryLane!.mode !== 'memory' || startInput.manifest.sessionRef !== undefined
             || startInput.memoryLane!.home.path !== startInput.manifest.lease?.canonicalHome
-            || Object.keys(startInput.mcpServers ?? {}).length > 0 || startInput.toolAuthorization !== undefined)) {
+            || Object.keys(startInput.mcpServers ?? {}).length > 0 || startInput.toolAuthorization !== undefined
+            || (startInput.skills?.length ?? 0) > 0)) {
             throw authorityFailure('invalid Pi memory-only launch');
           }
-          const skillPaths = memoryLane ? [] : parsePiResourcePaths((startInput.skills ?? []).map(skill => skill.dir), 'skillPaths');
-          for (const skillPath of skillPaths) {
-            const relative = path.relative(startInput.scratch.sdkDir, skillPath);
-            if (path.normalize(skillPath) !== skillPath || relative === '' || relative === '..'
-              || relative.startsWith(`..${path.sep}`) || isAbsolute(relative)) {
-              throw authorityFailure('Pi skill path must be inside execution scratch');
+          const skillPaths = parsePiResourcePaths((startInput.skills ?? []).map(skill => skill.dir), 'skillPaths');
+          if (skillPaths.length > 0) {
+            const canonicalSdkDir = await fs.realpath(startInput.scratch.sdkDir).catch((cause: unknown) => {
+              throw authorityFailure('Pi execution scratch path is unavailable', cause);
+            });
+            for (const skillPath of skillPaths) {
+              const relative = path.relative(canonicalSdkDir, skillPath);
+              if (path.normalize(skillPath) !== skillPath || relative === '' || relative === '..'
+                || relative.startsWith(`..${path.sep}`) || isAbsolute(relative)) {
+                throw authorityFailure('Pi skill path must be inside execution scratch');
+              }
+              const canonical = await fs.realpath(skillPath).catch((cause: unknown) => {
+                throw authorityFailure('Pi skill path is missing or unreadable', cause);
+              });
+              if (canonical !== skillPath) throw authorityFailure('Pi skill path must be canonical inside execution scratch');
+              await fs.access(canonical, fsConstants.R_OK).catch((cause: unknown) => {
+                throw authorityFailure('Pi skill path is missing or unreadable', cause);
+              });
             }
-            const canonical = await fs.realpath(skillPath).catch((cause: unknown) => {
-              throw authorityFailure('Pi skill path is missing or unreadable', cause);
-            });
-            if (canonical !== skillPath) throw authorityFailure('Pi skill path must be canonical inside execution scratch');
-            await fs.access(canonical, fsConstants.R_OK).catch((cause: unknown) => {
-              throw authorityFailure('Pi skill path is missing or unreadable', cause);
-            });
           }
           const resumeSessionId = startInput.manifest.sessionRef;
           if (startInput.sessionLease !== undefined && (startInput.sessionLease !== sessionLease || sessionLease?.sessionRef !== resumeSessionId)) {

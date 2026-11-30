@@ -199,7 +199,7 @@ export async function handleOffer(
     this['deps'].startupTimeoutMs ?? 30_000);
   startupTimer.unref?.();
   const admissionWithdrawn = (deadlineDecline: OfferDecline = { reason: 'runtime startup deadline exceeded', retryable: true }): boolean => {
-    if (!blobAbort.signal.aborted && Date.now() < startupDeadline) return false;
+    if (!blobAbort.signal.aborted) return false;
     const current = host.current(taskId);
     if (current?.phase === 'declined' || current?.terminal !== undefined) return true;
     if (current?.cancel.requested === true) {
