@@ -214,7 +214,7 @@ export async function activateOffer(this: TaskRunner, phase: OfferPhaseContext, 
   this['inFlightBlobAborts'].delete(taskId);
   this['startupOwnership'].transferToActive(taskId);
   if (this['deps'].sealedTasks?.isSealed(taskId) !== true) {
-    active.mcpObservations = new TaskMcpObservationIndex(resolvedMcp, this['maxInlineEventBytes']);
+    active.mcpObservations = new TaskMcpObservationIndex(resolvedMcp);
   }
   this['tasks'].set(taskId, active);
   endMemoryStartWait.call(this, taskId);

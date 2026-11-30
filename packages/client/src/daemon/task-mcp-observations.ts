@@ -41,12 +41,11 @@ const MAX_BYTES = 4 * 1024 * 1024;
 export class TaskMcpObservationIndex {
   private status: DaemonTaskMcpObservations['status'] = 'active';
   private readonly toolsetServers: Readonly<Record<string, DaemonTaskMcpServerBinding>>;
-  private readonly maxEventBytes: number;
   private readonly entries: DaemonTaskMcpObservation[] = [];
   private bytes = 0;
   private readonly waiters = new Set<() => void>();
 
-  constructor(resolvedMcp: ResolvedMcpServers | undefined, maxInlineEventBytes: number) {
+  constructor(resolvedMcp: ResolvedMcpServers | undefined) {
     const bindings = Object.create(null) as Record<string, DaemonTaskMcpServerBinding>;
     if (resolvedMcp?.ok) {
       for (const [server, toolsetId] of resolvedMcp.toolsetIdByServer) {
@@ -57,7 +56,6 @@ export class TaskMcpObservationIndex {
       }
     }
     this.toolsetServers = Object.freeze(bindings);
-    this.maxEventBytes = Math.min(maxInlineEventBytes, DEFAULT_MAX_INLINE_EVENT_BYTES);
   }
 
   read(): DaemonTaskMcpObservations {
@@ -84,7 +82,7 @@ export class TaskMcpObservationIndex {
     });
   }
 
-  record(event: AgentEvent): void {
+  record(event: AgentEvent, maxInlineEventBytes: number): void {
     if (this.status !== 'active' || (event.type !== 'tool_use' && event.type !== 'tool_result')
       || event.agentPath !== undefined || event.mcp === undefined
       || this.toolsetServers[event.mcp.server]?.exposure !== 'direct') return;
@@ -92,10 +90,11 @@ export class TaskMcpObservationIndex {
     const { server, tool } = event.mcp;
     const identity = { mcp: { server, tool }, ...(event.toolCallId === undefined ? {} : { toolCallId: event.toolCallId }) };
     const serialized = safeStringify(event);
+    const maxEventBytes = Math.min(maxInlineEventBytes, DEFAULT_MAX_INLINE_EVENT_BYTES);
     // Use the same encoding as spill sizing, and retain only the payload from
     // the JSON copy so adapter mutations cannot change a recorded entry.
     const payload = serialized !== undefined && event.spill === undefined
-      && Buffer.byteLength(serialized, 'utf8') <= this.maxEventBytes
+      && Buffer.byteLength(serialized, 'utf8') <= maxEventBytes
       ? JSON.parse(serialized) as { input?: unknown; output?: unknown } | null
       : null;
     const omitted = payload === null ? { payloadOmitted: true as const } : {};

@@ -2963,11 +2963,12 @@ The task pump records adapter-projected `tool_use` and `tool_result` events
 with MCP identity from the root agent and a selected direct Host toolset
 server. It records them before hub attribution and `spillOversizedEvent`.
 An earlier event's pending spill can still hold up the sequential pump. The
-index uses the event's UTF-8 JSON size and a ceiling of
-`min(maxInlineEventBytes, 64 KiB)`, including when the Host configures a higher
-inline limit. An already spilled, unserializable, or oversized event contributes
-metadata with `payloadOmitted: true`. Otherwise the index stores a detached
-JSON copy of the input or output.
+index uses the event's UTF-8 JSON size and the current effective
+`min(maxInlineEventBytes, 64 KiB)` ceiling. An already spilled, unserializable,
+or oversized event contributes metadata with `payloadOmitted: true`.
+Otherwise the index stores a detached JSON copy of the input or output.
+A `tool_use` with `payloadOmitted: true` still counts as an observed call.
+Hosts include it when checking whether a matching call is unique.
 
 Each recorded entry advances the revision by one. An append that would exceed
 1,000 entries or 4 MiB of UTF-8 entry JSON clears the buffer and latches

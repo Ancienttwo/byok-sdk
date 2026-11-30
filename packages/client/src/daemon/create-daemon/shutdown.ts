@@ -1,4 +1,5 @@
 import { SHUTDOWN_TASK_TEARDOWN_DEADLINE_MS, delay, DEFAULT_SHUTDOWN_OUTBOX_DRAIN_TIMEOUT_MS } from './support.js';
+import { armDaemonShutdown } from './lifecycle.js';
 import type { ShutdownReason } from '../control-protocol.js';
 import type { DaemonScope } from './scope.js';
 
@@ -11,8 +12,7 @@ export async function runShutdownSequence(daemonScope: DaemonScope, reason: stri
   } = daemonScope;
   // All teardown paths close assertion issuance before their first await.
   // A later start can reopen it once its own lifecycle slot and lease are held.
-  daemonState.shuttingDown = true;
-  daemonState.runner?.closeTaskMcpObservations();
+  armDaemonShutdown(daemonScope);
   // Release status waits before service/connection drain. Their mailbox rows
   // remain unacknowledged for a fresh lifecycle to recover authoritatively.
   daemonState.inputPreparationStatusAbort?.abort();
@@ -230,7 +230,7 @@ export async function performControlShutdown(
 ): Promise<void> {
   const { daemonState, observer, requestShutdown } = daemonScope;
   const effectiveReason = reason ?? 'operator';
-  daemonState.shuttingDown = true;
+  armDaemonShutdown(daemonScope);
   const teardown = requestShutdown(`control socket shutdown (${effectiveReason})`, {
     beforeTeardown: opts.deferTeardown ? () => new Promise<void>((resolve) => setImmediate(resolve)) : undefined,
   });

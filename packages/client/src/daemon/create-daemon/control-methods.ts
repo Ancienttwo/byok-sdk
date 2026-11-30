@@ -4,7 +4,7 @@ import { checkVerificationSecret } from '../device-member.js';
 import { type DeviceRecord, DeviceRecordRePairRequiredError } from '../store.js';
 import { PairedWithoutMemberError } from './support.js';
 import { AuthRequestAbortedError } from '../auth-manager.js';
-import { cancelAuthOperations, runAuthOperation } from './lifecycle.js';
+import { armDaemonShutdown, cancelAuthOperations, runAuthOperation } from './lifecycle.js';
 import { INPUT_PREPARATION_PREPARE_METHOD, parseInputPreparationRequestParams, INPUT_PREPARATION_LOOKUP_METHOD, parseInputPreparationLookupParams, INPUT_PREPARATION_CANCEL_METHOD, parseInputPreparationCancelParams } from '../control-protocol.js';
 import { McpToolsetRevisionConflictError } from '../toolset-registry.js';
 import { SkillRegistryError, SkillRevisionConflictError } from '../skill-registry.js';
@@ -25,7 +25,7 @@ import { MCP_HUB_CONTEXT_ACTIVE_METHOD } from '../../sdk-reserved-helper-context
 /** The control-socket methods of one daemon (#926). */
 
 export function createControlMethods(daemonScope: DaemonScope): ControlMethods {
-  const { daemonState, performControlShutdown, observer } = daemonScope;
+  const { performControlShutdown, observer } = daemonScope;
   return {
     unary: {
       ...operationControlMethods(daemonScope),
@@ -36,7 +36,7 @@ export function createControlMethods(daemonScope: DaemonScope): ControlMethods {
       shutdown: (params) => {
         // Close assertion issuance and cancel older auth requests before
         // the server dispatches another RPC from the same batch.
-        daemonState.shuttingDown = true;
+        armDaemonShutdown(daemonScope);
         cancelAuthOperations(daemonScope);
         const { reason } = parseShutdownParams(params);
         // Reserve the lifecycle slot now and give the dispatcher a turn to

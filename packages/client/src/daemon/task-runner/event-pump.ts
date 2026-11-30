@@ -48,7 +48,7 @@ export async function pump(this: TaskRunner, active: ActiveTask): Promise<void> 
         active.messageDraft?.pushDelta(event.text, event.startsMessage);
         continue;
       }
-      active.mcpObservations?.record(event);
+      active.mcpObservations?.record(event, this['maxInlineEventBytes']);
       if (event.type === 'tool_use') {
         const hubAttempt = active.mcpHub === undefined ? undefined : await attributeHubAttempt(event, active.mcpHub);
         if (this['tasks'].get(active.taskId) !== active || taskFinalizing(this, active.taskId)) return;

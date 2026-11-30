@@ -92,12 +92,16 @@ describe('TaskRunner: MCP observation limits', () => {
   const mcp = { server: 'connector', tool: 'read' };
   const toolsets = new McpToolsetRegistry({ local: { mcpServers: { connector: { command: process.execPath } } } });
 
-  async function openIndexedTask(blobClient: BlobResolver, signal: AbortSignal) {
+  async function openIndexedTask(
+    blobClient: BlobResolver,
+    signal: AbortSignal,
+    getIngressBudget: TaskRunnerDeps['getIngressBudget'] = () => ({ ...testIngressBudget(), activityMaxBytes: 256 * 1024 }),
+  ) {
     const adapter = new StubRuntimeAdapter('pi', undefined, undefined, false);
     const runner = await makeRunner(adapter, [], blobClient, {
       getMcpToolsetSnapshot: () => toolsets.snapshot(),
       maxInlineEventBytes: 128 * 1024,
-      getIngressBudget: () => ({ ...testIngressBudget(), activityMaxBytes: 256 * 1024 }),
+      getIngressBudget,
     });
     await runner.handleEnvelope(createEnvelope('task.offer', {
       target: { lane: 'auto' }, agentRef: freshTestAgentRef(), ...FRESH_OFFER, instruction: 'read', requiredToolsets: ['local'],
@@ -109,7 +113,7 @@ describe('TaskRunner: MCP observation limits', () => {
     };
   }
 
-  it('omits payloads at 64 KiB, including before an oversized event finishes spilling and when JSON encoding throws', async ({ signal }) => {
+  it('omits payloads at 64 KiB or the current ingress limit, before spill completes and when JSON encoding throws', async ({ signal }) => {
     const { client, uploads } = fakeBlobClient();
     const upload = client.uploadArtifact.bind(client);
     const entered = vi.fn();
@@ -119,7 +123,8 @@ describe('TaskRunner: MCP observation limits', () => {
       await releaseUpload.promise;
       return upload(...args);
     };
-    const { runner, session, read, wait } = await openIndexedTask(client, signal);
+    let activityMaxBytes = 256 * 1024;
+    const { runner, session, read, wait } = await openIndexedTask(client, signal, () => ({ ...testIngressBudget(), activityMaxBytes }));
     const emit = (toolCallId: string, output: unknown) => session.emit({ type: 'tool_result', tool: 'read', toolCallId, mcp, output });
     try {
       emit('small', { value: 1 });
@@ -133,8 +138,9 @@ describe('TaskRunner: MCP observation limits', () => {
       emit('unserializable', { toJSON });
       await wait(2);
 
+      activityMaxBytes = 32 * 1024;
       const observed = wait(3);
-      emit('spilling', 'x'.repeat(150 * 1024));
+      emit('spilling', 'x'.repeat(48 * 1024));
       await vi.waitFor(() => expect(entered).toHaveBeenCalledOnce());
       await observed;
       expect(uploads).toHaveLength(0);
@@ -155,11 +161,11 @@ describe('TaskRunner: MCP observation limits', () => {
 
   const byteBoundOutput = 'é'.repeat(30_000);
   const entryBytes = Buffer.byteLength(JSON.stringify({ type: 'tool_result', mcp, output: byteBoundOutput }));
-  it.each([
+  it.for([
     { limit: '1,000 entries', output: 1, fits: 1000 },
     { limit: '4 MiB', output: byteBoundOutput, fits: Math.floor(4 * 1024 * 1024 / entryBytes) },
-  ])('latches incomplete at $limit, wakes waiters, and becomes unavailable on cancel', async ({ output, fits }) => {
-    const { runner, session, read, wait } = await openIndexedTask(fakeBlobClient().client, AbortSignal.timeout(3000));
+  ])('latches incomplete at $limit, wakes waiters, and becomes unavailable on cancel', async ({ output, fits }, { signal }) => {
+    const { runner, session, read, wait } = await openIndexedTask(fakeBlobClient().client, signal);
     const event = { type: 'tool_result', tool: 'read', mcp, output } as const;
     try {
       for (let i = 0; i < fits; i++) {

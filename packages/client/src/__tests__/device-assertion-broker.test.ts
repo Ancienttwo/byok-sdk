@@ -617,12 +617,16 @@ describe('device assertion broker: assertion.issue', () => {
     const observer = new DaemonObserver();
     const settling = Promise.withResolvers<void>();
     const requestShutdown = vi.fn(() => settling.promise);
-    const scope = { daemonState: { shuttingDown: true }, observer, requestShutdown } as unknown as DaemonScope;
+    const closeTaskMcpObservations = vi.fn();
+    const scope = {
+      daemonState: { shuttingDown: true, runner: { closeTaskMcpObservations } }, observer, requestShutdown,
+    } as unknown as DaemonScope;
     const events: DaemonEvent['kind'][] = [];
     observer.subscribe((event) => { events.push(event.kind); });
 
     const controlShutdown = performControlShutdown(scope, 'operator', { deferTeardown: true });
     settling.resolve();
+    expect(closeTaskMcpObservations).toHaveBeenCalledOnce();
     await controlShutdown;
     await new Promise<void>((resolve) => setImmediate(resolve));
 

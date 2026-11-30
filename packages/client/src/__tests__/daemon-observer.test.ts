@@ -199,17 +199,20 @@ describe('daemon local observability (DaemonObserver)', () => {
       expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
     });
 
-    it('closes the index as soon as daemon.stop is called', async () => {
+    it.each(['stop', 'unpair'] as const)('closes the index as soon as daemon.%s is called', async (operation) => {
       const { d, startTask, wait, read } = await prepare();
       const session = await startTask(['local']);
       const next = wait(0);
       session.emit({ type: 'tool_use', tool: 'read', input: 42, mcp });
       await next;
       const pending = wait(1);
-      const stopping = d.stop();
-      expect(read()).toEqual(unavailable);
-      await pending;
-      await stopping;
+      const stopping = d[operation]();
+      try {
+        expect(read()).toEqual(unavailable);
+        await expect(Promise.race([pending, Promise.resolve('still pending')])).resolves.toBeUndefined();
+      } finally {
+        await stopping;
+      }
       expect(read()).toEqual(unavailable);
     });
   });
