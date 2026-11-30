@@ -85,7 +85,7 @@ it('refuses bad or ungranted submits before admission, and hides foreign tasks',
   expect(await refused(client, 'byok_task_submit', { runtime: 'pi', instruction: 'x', workspace: 'repo-a' })).toBe('invalid_input');
   expect(await refused(client, 'byok_task_submit', { runtime: 'pi', instruction: 'x', toolsets: ['Not A Toolset'] })).toBe('invalid_input');
   expect(await refused(client, 'byok_task_submit', { runtime: 'pi', instruction: 'x', toolsets: [] })).toBe('invalid_input');
-  expect(await refused(client, 'byok_task_submit', { runtime: 'pi', instruction: 'x', toolsets: Array.from({ length: 17 }, (_, n) => `t${n}`) })).toBe('invalid_input');
+  expect(await refused(client, 'byok_task_submit', { runtime: 'pi', instruction: 'x', toolsets: Array.from({ length: 18 }, (_, n) => `t${n}`) })).toBe('invalid_input');
   expect(await refused(client, 'byok_task_submit', { runtime: 'pi', instruction: 'x', toolsets: ['docs', 'docs'] })).toBe('invalid_input');
   expect(await refused(client, 'byok_task_submit', { runtime: 'codex', instruction: 'x' })).toBe('forbidden');
   expect(await refused(client, 'byok_task_submit', { runtime: 'pi', instruction: 'x', extra: true })).toBe('invalid_input');

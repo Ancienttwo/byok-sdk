@@ -2840,11 +2840,29 @@ refused.
 
 A SaaS task may require one or more host-integrated tools without making the
 SaaS an execution or credential authority. The Agent offer names them in its
-optional `requiredToolsets` field, 1–16 bounded logical ids. The field is a
+optional `requiredToolsets` field, 1–17 bounded logical ids. The field is a
 gated wire addition: the server and hosted cloud send it only to a device that
-advertises `toolset-selection` and refuse the task before it exists otherwise,
+advertises `toolset-selection`, and 17 ids also require
+`extended-toolset-selection`. They refuse the task before it exists otherwise,
 so a daemon that would strip the field never executes the instruction without
 its required tools.
+
+### Embedded Host-reserved toolsets
+
+An embedded Host can pass `DaemonConfig.hostReservedToolsets` with the same
+definition shape as `mcpToolsets`. The daemon validates and freezes these
+definitions at construction. Their ids and server names must be disjoint
+from the user registry at construction and on every reload. A conflicting
+reload leaves the current registry and its revision intact.
+
+The 64-toolset configuration cap, `configuredToolsets` discovery, daemon
+toolset status and reload results cover only `mcpToolsets`. CLI config files
+refuse `hostReservedToolsets`. An embedded Host that owns the server names
+reserved ids explicitly in `requiredToolsets`. Admission resolves them from
+the same registry snapshot as user toolsets, and their selected servers
+appear in the live task's MCP observation index.
+
+### Toolset definitions
 
 The device operator configures each id in `DaemonConfig.mcpToolsets` as one or
 more stdio MCP servers. Each definition accepts `command`, `args`, optional
@@ -3171,6 +3189,8 @@ The capability set a device advertises is derived from those, never authored.
 `computeCapabilities` (`packages/client/src/daemon/create-daemon/support.ts:169`)
 advertises `toolset-selection` only when some adapter's
 `descriptor.capabilities.mcpToolsets` is `true`.
+It advertises `extended-toolset-selection` when toolset projection or remote
+input preparation is available.
 `conn.hello.configuredToolsets` and the presence `configuredToolsets` read
 `toolsetRegistry.snapshot().configuredToolsets` when the message is sent
 (`create-daemon/start-connection.ts:40`, `create-daemon/presence.ts:159`), and

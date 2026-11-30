@@ -12,6 +12,7 @@ import { TerminalResidentMemoryOverLimitSchema, pairDeviceDigest } from '../inde
 import {
   AGENT_MEMORY_START_REFUSALS,
   CAPABILITY_FLAGS,
+  EXTENDED_TOOLSET_SELECTION_CAPABILITY,
   HARNESS_SERVICE_TIER_CAPABILITY,
   SKILL_SELECTION_CAPABILITY,
   EnvelopeSchema,
@@ -586,6 +587,9 @@ function carries(line: Pick<CorpusLine, 'type' | 'payload'>, entry: WireAddition
   if (entry.field === undefined) return true;
   const value = fieldValues(line.payload, entry.field).find(value => value !== undefined);
   if (value === undefined) return false;
+  if (entry.arrayLengthGreaterThan !== undefined) {
+    return Array.isArray(value) && value.length > entry.arrayLengthGreaterThan;
+  }
   return entry.value === undefined || (Array.isArray(value) ? value.includes(entry.value) : value === entry.value);
 }
 
@@ -657,6 +661,19 @@ describe('compat v8: corpus coverage and WIRE_ADDITIONS', () => {
       (entry) => `${entry.surface}${entry.field === undefined ? '' : `.${entry.field}`}${entry.value === undefined ? '' : `=${entry.value}`}`,
     );
     expect(unused, 'append a v8 corpus line that carries each of these (golden/v8.envelopes.ndjson is append-only)').toEqual([]);
+  });
+
+  it.each(['task.offer', 'agent.input.preparation'] as const)('gates 17 toolsets on %s while keeping 16 compatible', (type) => {
+    const extended = v8Corpus.find((line) => line.type === type
+      && requiredReceiverCapabilities(type, line.payload).includes(EXTENDED_TOOLSET_SELECTION_CAPABILITY))!;
+    const requiredToolsets = (extended.payload.requiredToolsets as string[]).slice(0, 16);
+    const legacy = { ...JSON.parse(extended.raw), payload: { ...extended.payload, requiredToolsets } };
+
+    expect(requiredReceiverCapabilities(type, extended.payload)).toContain(EXTENDED_TOOLSET_SELECTION_CAPABILITY);
+    expect(requiredReceiverCapabilities(type, legacy.payload)).not.toContain(EXTENDED_TOOLSET_SELECTION_CAPABILITY);
+    expect(requiredReceiverCapabilities(type, { requiredToolsets: { length: 17 } })).not.toContain(EXTENDED_TOOLSET_SELECTION_CAPABILITY);
+    expect(v8Release.parseMessage(legacy)).toEqual(legacy);
+    expect(() => v8Release.decodeEnvelope(extended.raw)).toThrow(v8Release.EnvelopeValidationError);
   });
 
   it('gates the per-task agentMemory selection on every offer that carries it (#614)', () => {

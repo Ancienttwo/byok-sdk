@@ -6,7 +6,7 @@ import { getEventListeners } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createEnvelope, type AgentEvent } from '@byok-sdk/protocol';
+import { CONFIGURED_TOOLSETS_MAX_ITEMS, createEnvelope, type AgentEvent } from '@byok-sdk/protocol';
 import { createDaemonWithAdapters, type Daemon, type DaemonConfig } from '../daemon/create-daemon';
 import { DaemonObserver, MAX_TRACKED_TASKS, type DaemonEvent } from '../daemon/observer';
 import { StubRuntimeAdapter, type StubSession } from './fixtures/stub-adapter';
@@ -83,12 +83,12 @@ describe('daemon local observability (DaemonObserver)', () => {
     const mcpToolsets = { local: { mcpServers: { connector: { command: process.execPath } } } };
     const unavailable = { status: 'unavailable' };
 
-    async function prepare() {
+    async function prepare(config: Partial<DaemonConfig> = {}) {
       const adapter = new StubRuntimeAdapter('pi', undefined, undefined, false);
       const storeDir = await tmpDir('byok-observer-mcp-');
       // Keep the marker within the index limit but outside the activity policy.
       const policy = { ...FRESH_OFFER.egressPolicy, activity: { ...FRESH_OFFER.egressPolicy.activity, maxEventBytes: 1024 } };
-      const d = buildDaemon(adapter, storeDir, { mcpToolsets, agentEgress: { policy } });
+      const d = buildDaemon(adapter, storeDir, { mcpToolsets, agentEgress: { policy }, ...config });
       const startTask = async (requiredToolsets?: string[]) => {
         await d.pair('pairing-code');
         await d.start();
@@ -104,6 +104,25 @@ describe('daemon local observability (DaemonObserver)', () => {
       const cancel = () => server.send(createEnvelope('task.cancel', {}, { taskId, seq: server.nextSeq() }));
       return { d, storeDir, startTask, wait, read, cancel };
     }
+
+    it('admits a reserved toolset after user reload and exposes its server binding in the live index', async () => {
+      const userToolsets = Object.fromEntries(Array.from({ length: CONFIGURED_TOOLSETS_MAX_ITEMS }, (_, i) =>
+        [`user-${i}`, mcpToolsets.local]));
+      const { d, startTask, read } = await prepare({
+        mcpToolsets: userToolsets,
+        hostReservedToolsets: { widgets: { mcpServers: { widget: { command: process.execPath } } } },
+      });
+      const { revision, toolsets } = d.status().toolsets;
+      expect(toolsets.map(({ id }) => id)).toEqual(Object.keys(userToolsets).sort());
+      expect(d.reloadMcpToolsets({}, revision)).toMatchObject({ changed: true, toolsets: [] });
+      await startTask(['widgets']);
+      expect(read()).toMatchObject({
+        status: 'active',
+        toolsetServers: { widget: { toolsetId: 'widgets', exposure: 'direct' } },
+      });
+      const hello = await server.waitFor((event) => event.type === 'conn.hello');
+      expect(hello).toMatchObject({ payload: { configuredToolsets: [] } });
+    });
 
     it('distinguishes an empty active index from tasks unavailable before start, after completion and after restart', async () => {
       const { d, storeDir, startTask, read, wait } = await prepare();

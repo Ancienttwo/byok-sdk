@@ -2279,6 +2279,11 @@
       },
       "description": "Device-local registry behind wire-level `requiredToolsets` ids. Only\nlogical ids cross the SaaS wire; MCP executable definitions stay here.\nToolsets define local stdio servers and default to direct exposure.\nSearch exposure requires a qualified runtime and an ordinary offer."
     },
+    "hostReservedToolsets": {
+      "x-byok-surface": "embedded-only",
+      "not": {},
+      "description": "Toolsets fixed at embedded daemon construction. Offers can require them\nby id. They are excluded from discovery, status, reload and the configured\ntoolset limit. Their ids and server names must be disjoint from mcpToolsets."
+    },
     "skills": {
       "type": "object",
       "additionalProperties": {

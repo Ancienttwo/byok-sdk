@@ -70,6 +70,19 @@ describe('bin/config: loadConfig', () => {
     } as never)).toThrow(/localAgentRelease.*distribution/i);
   });
 
+  it('refuses Host-reserved toolsets in a CLI config file', async () => {
+    const dir = await tmpDir('byok-bin-config-reserved-');
+    const configPath = path.join(dir, 'config.json');
+    await fs.writeFile(configPath, JSON.stringify({
+      productName: 'Acme', productId: 'acme', serverUrl: 'http://example',
+      hostReservedToolsets: { widgets: { mcpServers: { widgets: { command: process.execPath } } } },
+    }));
+
+    expect(() => loadConfig(configPath)).toThrow(expect.objectContaining({
+      name: 'ConfigError', message: expect.stringContaining('DaemonConfig.hostReservedToolsets'),
+    }));
+  });
+
   it('throws ConfigError (never calls process.exit) when a required field is missing', () => {
     expect(() => loadConfig(undefined, { productName: 'Acme' })).toThrow(ConfigError);
     expect(() => loadConfig(undefined, { productName: 'Acme' })).toThrow(/productId/);

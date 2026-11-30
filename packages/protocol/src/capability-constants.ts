@@ -139,3 +139,6 @@ export const INPUT_IMAGES_CAPABILITY = 'input-images' as const;
 
 /** Admits task-scoped logical skill selections on Agent offers. */
 export const SKILL_SELECTION_CAPABILITY = 'skill-selection' as const;
+
+/** Admits offers and input-preparation requests with an extended toolset selection. */
+export const EXTENDED_TOOLSET_SELECTION_CAPABILITY = 'extended-toolset-selection' as const;

@@ -84,12 +84,12 @@ it('omits empty toolsets from the Bot, execution, and snapshot identity, and req
 });
 
 it('validates snapshot toolsets and composes a template-first union within the protocol limit', () => {
-  const fifteen = Array.from({ length: 15 }, (_, i) => `tool-${i}`);
-  for (const invalid of ['quotes.read', ['../unsafe'], ['quotes.read', 'quotes.read'], [...fifteen, 'extra', 'overflow']]) {
+  const sixteen = Array.from({ length: 16 }, (_, i) => `tool-${i}`);
+  for (const invalid of ['quotes.read', ['../unsafe'], ['quotes.read', 'quotes.read'], [...sixteen, 'extra', 'overflow']]) {
     expect(() => teamSnapshot({ revision: 1, bots: [{ ...row('main'), toolsets: invalid }] })).toThrow('Invalid team snapshot Bot toolsets');
   }
-  const base = withTemplateToolsets(...fifteen);
-  expect(withBotToolsets(base, ['extra', 'tool-0']).payload.requiredToolsets).toEqual([...fifteen, 'extra']);
+  const base = withTemplateToolsets(...sixteen);
+  expect(withBotToolsets(base, ['extra', 'tool-0']).payload.requiredToolsets).toEqual([...sixteen, 'extra']);
   expect(withBotToolsets(withTemplateToolsets(), undefined).payload).not.toHaveProperty('requiredToolsets');
 });
 
@@ -118,11 +118,11 @@ it.each(['K8', 'Host'] as const)('refuses unadmitted selections atomically in %s
 });
 
 it('stages every Bot execution before applying a model refresh', async () => {
-  const sixteen = Array.from({ length: 16 }, (_, i) => `tool-${i}`);
-  const bot = open({ readOnlyToolsets: [...sixteen, 'quotes.read'] });
+  const seventeen = Array.from({ length: 17 }, (_, i) => `tool-${i}`);
+  const bot = open({ readOnlyToolsets: [...seventeen, 'quotes.read'] });
   await bot.applyTeam({ revision: 1, bots: [row('a', { profileRevision: '1' }), row('b', { profileRevision: '1', toolsets: ['quotes.read'] })] });
   const state = bot.snapshot();
-  const next = { default: withTemplateToolsets(...sixteen) };
+  const next = { default: withTemplateToolsets(...seventeen) };
   await expect(bot.setModels(next)).rejects.toThrow('Bot execution requiredToolsets invalid');
   expect(bot.snapshot()).toEqual(state);
   await expect(bot.setModels({ default: withTemplateToolsets('quotes.trade') })).rejects.toThrow('not declared read-only');

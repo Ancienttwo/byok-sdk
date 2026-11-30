@@ -1,4 +1,5 @@
 import type { Envelope, CapabilityFlag, AgentEgressPolicy, ContentReadPolicy, RuntimeUnavailableEntry } from '@byok-sdk/protocol';
+import { EXTENDED_TOOLSET_SELECTION_CAPABILITY } from '@byok-sdk/protocol/constants';
 import { type JournalIdentity, type ReceivedEnvelopeRecord, journalHash } from '../journal/journal.js';
 import { encodeEnvelope, SKILL_SELECTION_CAPABILITY, AGENT_HOME_READERS_CAPABILITY, AGENT_MEMORY_SELECTION_CAPABILITY, AGENT_MEMORY_READ_IF_ADMITTED_CAPABILITY, AGENT_MEMORY_READ_WRITE_IF_ADMITTED_CAPABILITY, AGENT_HOME_PROJECTION_CAPABILITY, AGENT_HOME_PROJECTION_HOST_REVISION_CAPABILITY, AGENT_INPUT_PREPARATION_CAPABILITY, PROVIDER_PROVISIONING_CAPABILITY, AGENT_MEMORY_INTENT_CAPABILITY, AGENT_MEMORY_COMMIT_ON_SUCCESS_CAPABILITY, AGENT_EGRESS_POLICY_CAPABILITY, AGENT_EGRESS_RELIABLE_ACK_CAPABILITY, AGENT_EGRESS_FRESH_SESSION_CAPABILITY, AGENT_MESSAGE_EGRESS_CAPABILITY } from '@byok-sdk/protocol';
 import type { RuntimeAdapter } from '../../types.js';
@@ -188,9 +189,11 @@ export function computeCapabilities(
     && ['darwin', 'linux'].includes(nativeSessions.platform ?? process.platform)
     && nativeSessions.sessionDir !== undefined
     && adapters.some(adapter => adapter.descriptor.id === 'pi' && adapter.descriptor.memoryLane !== undefined)) flags.push('native-sessions');
-  if (adapters.some((adapter) => adapter.descriptor.capabilities.mcpToolsets === true)) {
+  const supportsMcpToolsets = adapters.some((adapter) => adapter.descriptor.capabilities.mcpToolsets === true);
+  if (supportsMcpToolsets) {
     flags.push('toolset-selection');
   }
+  if (supportsMcpToolsets || inputPreparationConfigured) flags.push(EXTENDED_TOOLSET_SELECTION_CAPABILITY);
   if (adapters.some((adapter) => adapter.descriptor.capabilities.skills === true)) {
     flags.push(SKILL_SELECTION_CAPABILITY);
   }
@@ -225,7 +228,7 @@ export function computeCapabilities(
       AGENT_EGRESS_RELIABLE_ACK_CAPABILITY,
       AGENT_EGRESS_FRESH_SESSION_CAPABILITY,
     );
-    if (agentHomeConfigured && adapters.some((adapter) => adapter.descriptor.capabilities.mcpToolsets === true)) {
+    if (agentHomeConfigured && supportsMcpToolsets) {
       flags.push(AGENT_MESSAGE_EGRESS_CAPABILITY);
     }
   }

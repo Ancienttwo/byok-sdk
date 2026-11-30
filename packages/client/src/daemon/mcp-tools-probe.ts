@@ -21,9 +21,8 @@ export const MCP_TOOLS_PROBE_TIMEOUT_MS = 10_000;
  * `handleOffer` runs inside its connection's FIFO, so anything it awaits also
  * delays the `task.cancel` / `task.approve` / next-offer envelopes queued
  * behind it. Observing a toolset's servers one after another would multiply
- * the per-server timeout by the server count — a device configured to the
- * current ceiling (16 toolsets × 16 servers) could hold the control channel
- * for minutes on a single unresponsive command. The runner therefore starts
+ * the per-server timeout by the server count. A maximum-size selection could
+ * hold the control channel for minutes. The runner therefore starts
  * every observation at once and gives each one this same deadline, so total
  * admission latency is bounded by one timeout regardless of server count, and
  * each one still kills its own child when the deadline expires.

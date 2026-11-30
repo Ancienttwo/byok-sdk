@@ -13,6 +13,7 @@ import { ApprovalRegistry } from '../daemon/approvals';
 import type { BlobResolver } from '../daemon/blob-client';
 import { createDaemonWithAdapters, type DaemonConfig } from '../daemon/create-daemon';
 import { TaskRunner, type TaskRunnerDeps } from '../daemon/task-runner';
+import { resolveMcpServers } from '../daemon/task-runner/mcp-contexts';
 import {
   McpAuthorityError,
   MCP_TOOLSET_PROBE_ADMISSION_TIMEOUT_MS,
@@ -521,6 +522,21 @@ describe('McpToolsetRegistry atomic reload and explicit observation authority', 
     mail: { mcpServers: { gmail: { command: '/opt/gmail-mcp', args: ['--stdio'] } } },
     crm: { mcpServers: { salesko: { command: '/opt/salesko-mcp' } } },
   };
+
+  it.each([
+    ['toolset id', { widgets: original.mail }, 'mcp_toolset_invalid_config'],
+    ['server name', { replacement: { mcpServers: { widget: { command: process.execPath } } } }, 'mcp_toolset_reserved_server'],
+  ] as const)('refuses reserved %s overlaps at construction and atomically on reload', (_label, conflicting, code) => {
+    const reserved = { widgets: { mcpServers: { widget: { command: process.execPath } } } };
+    expect(() => new McpToolsetRegistry(conflicting, reserved)).toThrow(expect.objectContaining({ code }));
+    const registry = new McpToolsetRegistry(original, reserved);
+    const before = registry.status();
+    expect(() => registry.reload(conflicting, before.revision)).toThrow(expect.objectContaining({ code }));
+    expect(registry.status()).toEqual(before);
+    expect(resolveMcpServers(['widgets'], registry.snapshot())).toMatchObject({
+      ok: true, servers: reserved.widgets.mcpServers,
+    });
+  });
 
   it('uses a restart-stable content revision and keeps same-content reload idempotent', () => {
     const first = new McpToolsetRegistry(original);

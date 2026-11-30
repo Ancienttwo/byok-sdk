@@ -2163,6 +2163,10 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
         "additionalProperties": false
       }
     },
+    "hostReservedToolsets": {
+      "x-byok-surface": "embedded-only",
+      "not": {}
+    },
     "skills": {
       "type": "object",
       "additionalProperties": {
