@@ -164,7 +164,7 @@ A7 列取自 [2026-11-11-desktop-packaging-probe.md](./2026-11-11-desktop-packag
 读法：
 
 1. **体积目标达成**：把 `resources/host/` 计入后 macOS 整包仍从 432.6 MiB 降到 238.07 MiB，DMG 从 166.7 MiB 降到 83.58 MiB；降幅几乎全部来自替换 Electron 壳层（−204.7 MiB，−78.8%），PoC 的壳层数字（53 MiB）与真实产物壳层（55.20 MiB）相差约 2 MiB，PoC 结论在真实包上成立。
-2. **瓶颈已从壳层转移到 Host**：Host 现在占整包 76.8%，且比 A7 的 Host 目录还大 10.2 MiB（Pi runtime 资产 29.81 MiB 是主要新增项）；后续体积收敛应从这里入手，而不是继续压壳层。
+2. **Host 占原 macOS 基线的 76.8%**，比 A7 的 Host 目录大 10.2 MiB。
 3. **内存对照仍是空白**：仓库里没有任何 A7 Electron 打包产物的冷启/内存基线（#605 的 runbook 只覆盖 VM 内内存实验），所以内存只能给 NSH 单边数字，不能宣称"比 Electron 省/费"。
 4. **Host 内存显著高于壳层**：Host 稳态 ~283.7 MiB vs UI 111.3 MiB；若要给 P4 一个产品侧内存预算，Host 是唯一有意义的对象。
 
