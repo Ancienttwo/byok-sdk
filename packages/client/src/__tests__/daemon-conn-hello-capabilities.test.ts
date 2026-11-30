@@ -109,6 +109,7 @@ describe('conn.hello harnesses', () => {
     expect(hello.payload.clientVersion).toBe('0.0.0-test');
     const runtimes = hello.payload.harnesses ?? [];
     expect(hello.payload.capabilities).toContain('toolset-selection');
+    expect(hello.payload.capabilities).toContain('skill-selection');
     expect(hello.payload.capabilities).toContain('input-images');
     expect(hello.payload.capabilities).toContain(HARNESS_SERVICE_TIER_CAPABILITY);
     expect(hello.payload.configuredToolsets).toEqual(['crm.readonly', 'salesko.connectors']);
@@ -121,6 +122,7 @@ describe('conn.hello harnesses', () => {
     // pi: the only bundled runtime that can express mid-turn steering; its
     // task-scoped pi-mcp-adapter bridge also consumes selected MCP toolsets.
     expect(byId.get('pi')).toMatchObject({
+      skills: true,
       selectionModes: ['device-default', 'adapter-model', 'byok-profile'],
       defaultModelModes: ['byok-profile'],
       images: true,
@@ -137,6 +139,7 @@ describe('conn.hello harnesses', () => {
 
     // Claude still supports plan; its private confirm/approval MCP path has been removed.
     expect(byId.get('claude')).toMatchObject({
+      skills: false,
       selectionModes: ['device-default', 'subscription'],
       images: true,
       steer: false,
@@ -151,6 +154,7 @@ describe('conn.hello harnesses', () => {
 
     // codex: persistent app-server steering with YOLO-only auto permission mode.
     expect(byId.get('codex')).toMatchObject({
+      skills: false,
       selectionModes: ['device-default', 'subscription'],
       images: true,
       steer: true,
@@ -229,6 +233,24 @@ describe('conn.hello.capabilities', () => {
     if (hello.type !== 'conn.hello') throw new Error('unreachable');
 
     expect(hello.payload.capabilities).toEqual(['toolset-selection', 'input-images']);
+  });
+
+  it.each([
+    ['durable Pi', () => [new PiAdapter({ durableLane: true })]],
+    ['Claude and Codex', () => [new ClaudeAdapter(), new CodexAdapter()]],
+  ] as const)('withholds skill-selection with %s only', async (_label, makeAdapters) => {
+    const adapters = makeAdapters();
+    for (const adapter of adapters) vi.spyOn(adapter as RuntimeAdapter, 'detect').mockResolvedValue({ kind: 'available' });
+    daemon = createDaemonWithAdapters({
+      storage: { scratchRoot: testScratchRoot() }, localAgentRelease: { version: '0.0.0-test' },
+      productName: 'Test Product', productId: 'test-product', serverUrl: server.url,
+      agentHome: testAgentHomeConfig(), storeDir: await tmpDir('byok-conn-hello-no-skills-'),
+    }, adapters);
+    await daemon.pair('pairing-code');
+    await daemon.start();
+    const hello = await server.waitFor((e) => e.type === 'conn.hello');
+    if (hello.type !== 'conn.hello') throw new Error('unreachable');
+    expect(hello.payload.capabilities).not.toContain('skill-selection');
   });
 
   it('withholds dispatch-selection when a custom built-in-id adapter has not opted into exact target semantics', async () => {

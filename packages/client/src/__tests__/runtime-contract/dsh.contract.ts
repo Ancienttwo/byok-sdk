@@ -541,6 +541,7 @@ defineRuntimeContract(`dsh runtime contract (${target.mode} ${target.expectedVer
     expect(result).not.toHaveProperty('authPresent');
   }),
   'detect.auth.login': skip('dsh uses an SDK-owned DSH_HOME and gets the API key from the Host resolver'),
+  skills: skip('runtime declares capabilities.skills: false'),
   'mcp.submitResult': check(async () => {
     const { calls, events, provider, mcpEnv, shellEnv, credentialFiles: persisted } = await contractTurn();
     expect(new Set(provider.requests.filter(request => request.model).map(request => request.authorization))).toEqual(new Set([`Bearer ${PROVIDER_KEY}`]));

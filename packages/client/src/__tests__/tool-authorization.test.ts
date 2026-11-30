@@ -2,7 +2,6 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { pathToFileURL } from 'node:url';
 import { join, resolve } from 'node:path';
 import {
   classifyToolCall, createAutoToolAuthorizationGate, parseToolAuthorizationMode, parseToolAuthorizationPolicy,
@@ -93,7 +92,8 @@ describe('tool authorization policy admission', () => {
   });
 
   it.each(['brace-expansion', 'repeated-stars'] as const)('F3: %s pathological patterns settle in milliseconds in an isolated process', mode => {
-    const moduleUrl = pathToFileURL(resolve(import.meta.dirname, '../tool-authorization.ts')).href;
+    // The isolated Node process uses the SDK's built ESM and does not run Vitest's TS resolver.
+    const moduleUrl = new URL('../../dist/index.js', import.meta.url).href;
     const probe = `
       import { classifyToolCall, parseToolAuthorizationPolicy } from ${JSON.stringify(moduleUrl)};
       const started = performance.now();
@@ -111,7 +111,7 @@ describe('tool authorization policy admission', () => {
       console.log(JSON.stringify({ elapsedMs: performance.now() - started, rejected, level }));
     `;
     // A timeout kills the old pathological matcher without blocking Vitest's own event loop.
-    const child = spawnSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', probe], { encoding: 'utf8', timeout: 2_000 });
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', probe], { encoding: 'utf8', timeout: 2_000 });
     expect(child.error).toBeUndefined();
     expect(child.status, child.stderr).toBe(0);
     const result = JSON.parse(child.stdout) as { elapsedMs: number; rejected: boolean; level?: string };

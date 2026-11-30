@@ -27,6 +27,7 @@ export function toRuntimeInfoCapabilities(caps: RuntimeCapabilities): ProtocolRu
     ...(caps.images === undefined ? {} : { images: caps.images }),
     approvalInteractive: caps.approvalInteractive,
     ...(caps.mcpToolsets === undefined ? {} : { mcpToolsets: caps.mcpToolsets }),
+    ...(caps.skills === undefined ? {} : { skills: caps.skills }),
     ...(caps.messageDraft === undefined ? {} : { messageDraft: caps.messageDraft }),
     ...(caps.toolAuthorizationAuto === undefined ? {} : { toolAuthorizationAuto: caps.toolAuthorizationAuto }),
     ...(caps.durableLane === undefined ? {} : { durableLane: caps.durableLane }),

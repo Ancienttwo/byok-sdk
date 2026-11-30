@@ -5,6 +5,7 @@ export const CURSOR_RUNTIME_CAPABILITIES: RuntimeCapabilities = Object.freeze({
   resume: true,
   approvalInteractive: false,
   mcpToolsets: true,
+  skills: false,
   messageDraft: true,
   preparedLane: false,
   isolation: Object.freeze({

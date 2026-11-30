@@ -55,7 +55,7 @@ export async function startFixtureHost(options: FixtureHostOptions): Promise<{
     host.assertOutputAvailable();
     options.signal?.throwIfAborted();
     const manifest = sealRuntimeOperationManifest({ taskId: host.taskId, runtimeId: 'codex',
-      descriptor: adapter.descriptor, requiredToolsetIds: [],
+      descriptor: adapter.descriptor, requiredToolsetIds: [], requiredSkillIds: [],
       workspace: { workspaceDir: workspace }, forwardedEnvironmentNames: Object.keys(env).sort() });
     started = await prepared.operation.start({ scratch, kind: 'instruction', manifest, instruction, env, signal: options.signal });
     const session = started;

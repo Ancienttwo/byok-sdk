@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
+import { RESERVED_FILE_SCOPE_ROOT_IDS } from './file-scope-types.js';
 import type { AgentRef } from './agent-home.js';
 import type { McpHubGateAuthority } from './mcp/hub-authorization.js';
 
@@ -23,7 +24,7 @@ export type ToolFileAccess = 'read' | 'write';
  * Host configures, never a model or wire value.
  */
 export interface ToolFileScopeRoot {
-  /** Unique, nonempty local label; never emitted on the wire. `home` and `run` are reserved. */
+  /** Unique, nonempty local label; never emitted on the wire. `home`, `run` and `skills` are reserved. */
   readonly id: string;
   /**
    * Absolute local path; canonicalized and identity-checked at admission, not
@@ -256,8 +257,6 @@ function parseByRuntime(value: unknown): Readonly<Record<string, ToolAuthorizati
 const MAX_FILE_SCOPE_ROOTS = 32;
 const MAX_FILE_SCOPE_ID_CHARS = 128;
 const MAX_FILE_SCOPE_PATH_CHARS = 4_096;
-/** Root ids the resolved grant owns: the Agent home and a memory reader's run directory. */
-const RESERVED_FILE_SCOPE_ROOT_IDS: readonly string[] = Object.freeze(['home', 'run']);
 
 /**
  * A syntactically invalid file-scope policy. It is a `TypeError` like the

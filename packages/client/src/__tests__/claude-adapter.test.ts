@@ -331,6 +331,7 @@ describe('ClaudeAdapter against the fake-claude fixture', () => {
       resume: true,
       approvalInteractive: false,
       mcpToolsets: true,
+      skills: false,
       messageDraft: true,
       toolAuthorizationAuto: true,
       preparedLane: false,

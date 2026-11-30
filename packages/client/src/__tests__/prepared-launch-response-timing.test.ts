@@ -154,7 +154,7 @@ const __executionScratch = await testExecutionScratch();
     taskId: 'prepared-timing-task',
     runtimeId: 'pi',
     descriptor: adapter.descriptor,
-    requiredToolsetIds: [],
+    requiredToolsetIds: [], requiredSkillIds: [],
     workspace: { workspaceDir: workspace },
     forwardedEnvironmentNames: Object.keys(env).sort(),
   });

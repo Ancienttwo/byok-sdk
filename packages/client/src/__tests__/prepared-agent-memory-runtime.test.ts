@@ -187,7 +187,7 @@ const __executionScratch = await testExecutionScratch();
       taskId: 'prepared-memory-runtime-task',
       runtimeId: 'pi',
       descriptor: adapter.descriptor,
-      requiredToolsetIds: [],
+      requiredToolsetIds: [], requiredSkillIds: [],
       workspace: { workspaceDir: workspace },
       forwardedEnvironmentNames: [],
     });

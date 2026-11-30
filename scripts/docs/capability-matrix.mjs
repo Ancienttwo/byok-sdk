@@ -43,6 +43,7 @@ export const ROWS = [
   ['Image input declared by descriptor', 'images', (c) => c.images],
   ['Display-only message draft', 'messageDraft', (c) => c.messageDraft],
   ['Task-scoped MCP toolsets', 'mcpToolsets', (c) => c.mcpToolsets],
+  ['Task-scoped Host skills', 'skills', (c) => c.skills],
   ['Interactive approval channel', 'approvalInteractive', (c) => c.approvalInteractive],
   ['Tool authorization `auto`', 'toolAuthorizationAuto', (c) => c.toolAuthorizationAuto],
   ['Prepared lane', 'preparedLane', (c) => c.preparedLane],

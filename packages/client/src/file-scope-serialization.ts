@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { RESERVED_FILE_SCOPE_ROOT_IDS } from './file-scope-types.js';
 import type { ToolFileAccess } from './tool-authorization.js';
 import type { FileScopeGrant, FileScopeIdentity, FileScopeRootGrant } from './file-scope-guard.js';
 
@@ -28,6 +29,7 @@ export interface SerializedFileScopeGrant {
   readonly home: SerializedFileScopeRoot;
   /** A memory reader's run directory under `<home>/.byok/runs/`, always `write`. */
   readonly run?: SerializedFileScopeRoot;
+  readonly skills?: SerializedFileScopeRoot;
   readonly roots: readonly SerializedFileScopeRoot[];
   readonly digest: string;
 }
@@ -58,6 +60,7 @@ export function serializeFileScopeGrant(grant: FileScopeGrant): SerializedFileSc
     mode: grant.mode,
     home: serializeRoot(grant.home),
     ...(grant.run === undefined ? {} : { run: serializeRoot(grant.run) }),
+    ...(grant.skills === undefined ? {} : { skills: serializeRoot(grant.skills) }),
     roots: Object.freeze(grant.roots.map(serializeRoot)),
     digest: grant.digest,
   });
@@ -104,21 +107,22 @@ function parseRoot(value: unknown, label: string, fail: (message: string) => nev
   });
 }
 
-/** Root ids the grant itself owns; a workspace root may use neither. */
-const RESERVED_ROOT_IDS: readonly string[] = Object.freeze(['home', 'run']);
-
 /** Validate the serialized grant shape without touching the filesystem. */
 export function parseSerializedFileScopeGrant(
   value: unknown,
   fail: (message: string) => never,
 ): SerializedFileScopeGrant {
-  if (!record(value) || Object.keys(value).some((key) => !['mode', 'home', 'run', 'roots', 'digest'].includes(key))) {
-    fail('file scope grant must contain exactly mode, home, roots and digest, and run only for a memory reader');
+  if (!record(value) || Object.keys(value).some((key) => !['mode', 'home', 'run', 'skills', 'roots', 'digest'].includes(key))) {
+    fail('file scope grant must contain exactly mode, home, roots and digest, with optional reader run and projected skills roots');
   }
   if (value.mode !== 'home' && value.mode !== 'workspaces' && value.mode !== 'memory') fail('file scope grant mode must be home, workspaces or memory');
   if (typeof value.digest !== 'string' || !SHA256.test(value.digest)) fail('file scope grant digest must be a sha256 hex string');
   const home = parseRoot(value.home, 'home', fail);
   const run = Object.hasOwn(value, 'run') ? parseRoot(value.run, 'run', fail) : undefined;
+  const skills = Object.hasOwn(value, 'skills') ? parseRoot(value.skills, 'skills', fail) : undefined;
+  if (skills !== undefined && (value.mode === 'memory' || skills.id !== 'skills' || skills.access !== 'read')) {
+    fail('only home and workspace grants can carry the read-only skills root');
+  }
   if (value.mode === 'memory' && run !== undefined) fail('memory grant must not carry a reader run root');
   if (home.id !== 'home') fail('file scope home root must be id "home"');
   if (home.access !== (run === undefined ? 'write' : 'read')) {
@@ -139,7 +143,7 @@ export function parseSerializedFileScopeGrant(
   const roots: SerializedFileScopeRoot[] = [];
   for (const entry of value.roots) {
     const root = parseRoot(entry, 'root', fail);
-    if (RESERVED_ROOT_IDS.includes(root.id)) fail('file scope workspace root must not reuse the reserved ' + root.id + ' id');
+    if (RESERVED_FILE_SCOPE_ROOT_IDS.includes(root.id)) fail('file scope workspace root must not reuse the reserved ' + root.id + ' id');
     if (ids.has(root.id)) fail('duplicate file scope root id: ' + root.id);
     if (paths.has(root.path)) fail('duplicate file scope root path: ' + root.id);
     ids.add(root.id);
@@ -150,6 +154,7 @@ export function parseSerializedFileScopeGrant(
     mode: value.mode,
     home,
     ...(run === undefined ? {} : { run }),
+    ...(skills === undefined ? {} : { skills }),
     roots: Object.freeze(roots),
     digest: value.digest,
   });

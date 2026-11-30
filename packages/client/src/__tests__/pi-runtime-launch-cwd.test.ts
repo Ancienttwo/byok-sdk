@@ -175,7 +175,7 @@ const __executionScratch = await testExecutionScratch();
   const manifest = sealRuntimeOperationManifest({
     agentMemory: 'none',
     taskId: 'cwd-marker-task', runtimeId: 'pi', descriptor: adapter.descriptor,
-    requiredToolsetIds: [], workspace: { workspaceDir: home }, forwardedEnvironmentNames: Object.keys(env).sort(),
+    requiredToolsetIds: [], requiredSkillIds: [], workspace: { workspaceDir: home }, forwardedEnvironmentNames: Object.keys(env).sort(),
   });
   const preparation = lane === 'prepared'
     ? await prepareArtifact(home, path.join(recordDir, 'artifact.json')) : undefined;

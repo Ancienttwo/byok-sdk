@@ -190,7 +190,7 @@ describe('GrokAdapter sessions', () => {
       id: 'grok', selectionModes: ['device-default', 'adapter-model'], supportsEffort: true, requiresMcpToolsetToolObservation: false, platforms: ['darwin', 'linux'],
       versionPolicy: { qualifiedVersion: '1.0.77', unqualified: 'warn' },
       capabilities: {
-        steer: false, resume: true, approvalInteractive: false, mcpToolsets: true, messageDraft: true, preparedLane: false,
+        steer: false, resume: true, approvalInteractive: false, mcpToolsets: true, skills: false, messageDraft: true, preparedLane: false,
         isolation: { userInstructions: false, userOutputStyle: false, userMemory: false, userSkills: false, userHookContext: false, userMcpServers: false, sessionPersistence: false },
       },
     });

@@ -44,6 +44,7 @@ function offerFactsFor(taskId: string, payload: AcceptedOfferPayload): OfferFact
     homeAccess: homeAccess === 'memory-reader' ? 'memory-reader' : 'writer',
     egressEnabled: payload.egressPolicy !== undefined,
     requiredToolsets: [...(payload.requiredToolsets ?? [])],
+    ...(payload.requiredSkills === undefined ? {} : { requiredSkills: [...payload.requiredSkills] }),
     strict: false,
     sealed: payload.sealing !== undefined,
     ...(sessionRef === undefined ? {} : { sessionRef }),
@@ -197,7 +198,7 @@ export async function handleOffer(
   const startupTimer = setTimeout(() => blobAbort.abort(new Error('runtime startup deadline exceeded during admission/start')),
     this['deps'].startupTimeoutMs ?? 30_000);
   startupTimer.unref?.();
-  const admissionWithdrawn = (): boolean => {
+  const admissionWithdrawn = (deadlineDecline: OfferDecline = { reason: 'runtime startup deadline exceeded', retryable: true }): boolean => {
     if (!blobAbort.signal.aborted) return false;
     const current = host.current(taskId);
     if (current?.phase === 'declined' || current?.terminal !== undefined) return true;
@@ -206,7 +207,7 @@ export async function handleOffer(
       decline({ reason: 'cancelled before claim', retryable: false });
       return true;
     }
-    decline({ reason: this['stoppingOffers'] ? 'daemon is shutting down' : 'runtime startup deadline exceeded', retryable: true });
+    decline(this['stoppingOffers'] ? { reason: 'daemon is shutting down', retryable: true } : deadlineDecline);
     return true;
   };
   this['inFlightBlobAborts'].set(taskId, blobAbort);
@@ -228,7 +229,7 @@ export async function handleOffer(
     reservedHome = reservationKey;
   };
   const phase: OfferPhaseContext = {
-    taskId, decline, admissionWithdrawn, admissionSignal: blobAbort.signal, releaseReservation, reserveHome, admission,
+    taskId, decline, admissionWithdrawn, admissionSignal: blobAbort.signal, startupDeadline, releaseReservation, reserveHome, admission,
   };
   const stage = (name: string): void => {
     host.setStage(taskId, name);
@@ -257,7 +258,7 @@ export async function handleOffer(
     const offerLimits = this['admitOfferLimits'](phase, payload);
     if (offerLimits === undefined) return;
     stageSucceeded('limits');
-    const { requiredToolsets, resolvedMcp } = offerLimits;
+    const { requiredToolsets, resolvedMcp, requiredSkills, resolvedSkills } = offerLimits;
 
     stage('runtime');
     const runtime = await this['prepareOfferRuntime'](phase, {
@@ -267,11 +268,11 @@ export async function handleOffer(
         return scratch;
       },
       payload, agentRef, preparation, preparedMemorySelected, ordinaryMemoryMode, ordinaryMemoryMcp, messageRequirement, terminalProjection,
-      readerAttempt, requiredToolsets, resolvedMcp, blobAbort,
+      readerAttempt, requiredToolsets, resolvedMcp, resolvedSkills, blobAbort,
     });
     if (runtime === undefined) return;
     stageSucceeded('runtime');
-    const { scratch, offered, pick, env, mcpEnv, mcpToolsetTools, mcpToolApprovals, prepared, searchServers, innerNonces } = runtime;
+    const { scratch, offered, pick, env, mcpEnv, mcpToolsetTools, mcpToolApprovals, prepared, searchServers, innerNonces, projectedSkills, projectedSkillsRoot } = runtime;
     let taskMcpServers = runtime.taskMcpServers;
 
     stage('workspace');
@@ -285,7 +286,7 @@ export async function handleOffer(
     stage('manifest');
     const sealed = await sealOfferManifest.call(this, phase, {
       agentBinding, agentRef, agentMemory, preparation, preparedMemorySelected, readerAttempt, sessionRef, env, mcpEnv,
-      mcpToolsetTools, offered, pick, prepared, scratch, requiredToolsets, resolvedMcp, workspaceDir, blobAbort,
+      mcpToolsetTools, offered, pick, prepared, scratch, requiredToolsets, resolvedMcp, requiredSkills, projectedSkills, projectedSkillsRoot, workspaceDir, blobAbort,
       preparationLane, terminalProjection, searchServers, innerNonces,
     });
     if (sealed === undefined) return;
@@ -310,6 +311,7 @@ export async function handleOffer(
     await startOfferRuntime.call(this, phase, held, {
       agentBinding, sessionLease, ordinaryMemoryMode, ordinaryMemoryMcp, readerAttempt, sessionRef, env, mcpEnv, mcpToolsetTools, mcpToolApprovals, pick, prepared, scratch, manifest,
       preparedLaunch, runtimeLaunch, resolvedInstruction, images, taskMcpServers, blobAbort, startupDeadline, toolAuthorization,
+      projectedSkills: sealed.projectedSkills, projectedSkillsRoot: sealed.projectedSkillsRoot,
     }, {
       agentBinding, readerAttempt, pick, scratch, appliedAgentHomeProjection, readerMemoryBaseline, preparedObservation, toolAuthorization,
       workspaceDir, blobAbort, payload, messageRequirement, terminalProjection, mcpHub,

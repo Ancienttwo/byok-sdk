@@ -20,6 +20,7 @@ const MATRIX_FIELDS = [
   'resume',
   'approvalInteractive',
   'mcpToolsets',
+  'skills',
   'messageDraft',
   'toolAuthorizationAuto',
   'durableLane',
@@ -85,7 +86,7 @@ describe('runtime capability matrix projection to conn.hello / presence', () => 
   it('omits every field the adapter does not declare instead of inventing false', () => {
     const wire = toRuntimeInfoCapabilities({ steer: false, resume: true, approvalInteractive: false });
     expect(wire).toEqual({ steer: false, resume: true, approvalInteractive: false });
-    for (const field of ['images', 'mcpToolsets', 'messageDraft', 'toolAuthorizationAuto', 'durableLane', 'preparedLane', 'isolation'] as const) {
+    for (const field of ['images', 'mcpToolsets', 'skills', 'messageDraft', 'toolAuthorizationAuto', 'durableLane', 'preparedLane', 'isolation'] as const) {
       expect(field in wire, field).toBe(false);
     }
   });

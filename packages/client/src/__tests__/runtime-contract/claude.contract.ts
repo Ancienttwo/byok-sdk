@@ -175,6 +175,7 @@ defineRuntimeContract(`claude runtime contract (${target.mode} ${target.expected
     const credentials = { claudeAiOauth: { accessToken: 'sk-ant-oat01-contract', refreshToken: 'sk-ant-ort01-contract', expiresAt: 4_102_444_800_000, scopes: ['user:inference'], subscriptionType: 'pro' } };
     expectAuth(await detectWith(adapter(), await detectEnv('claude-auth-login', { '.credentials.json': JSON.stringify(credentials) })), true);
   }),
+  skills: skip('runtime declares capabilities.skills: false'),
   'mcp.submitResult': check(async () => {
     const { calls, events } = await excluded();
     expect(events.at(-1)?.type).toBe('turn_end');

@@ -53,7 +53,7 @@ const __executionScratch = withMcp ? inertScratch('/inert-config') : inertScratc
   const input: RuntimeOperationStartInput = { scratch: __executionScratch,
     kind: 'instruction', instruction: 'hello', env, ...(signal ? { signal } : {}), ...mcp,
     manifest: sealRuntimeOperationManifest({ taskId: 'abort-fixture', runtimeId: 'claude', descriptor: adapter.descriptor,
-      requiredToolsetIds: [], workspace: { workspaceDir: '/inert-workspace' }, forwardedEnvironmentNames: [] }),
+      requiredToolsetIds: [], requiredSkillIds: [], workspace: { workspaceDir: '/inert-workspace' }, forwardedEnvironmentNames: [] }),
   };
   return { start: () => prepared.operation.start(input), prepared: prepared.operation, input };
 }

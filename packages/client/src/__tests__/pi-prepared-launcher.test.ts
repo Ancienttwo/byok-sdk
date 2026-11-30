@@ -399,7 +399,7 @@ const __executionScratch = await testExecutionScratch();
     taskId: 'prepared-launch-test',
     runtimeId: 'pi',
     descriptor: adapter.descriptor,
-    requiredToolsetIds: [...prepared.requiredToolsets],
+    requiredToolsetIds: [...prepared.requiredToolsets], requiredSkillIds: [],
     ...(target.lane === 'auto' ? {} : { selection: target.selection }),
     ...(overrides.sessionRef === undefined ? {} : { sessionRef: overrides.sessionRef }),
     workspace: { workspaceDir: prepared.workspaceDir },

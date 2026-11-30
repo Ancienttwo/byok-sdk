@@ -351,7 +351,6 @@
 //   PreparedRuntimeOperation -> dist/types.d.ts
 //   ProgressBatcherOptions -> dist/daemon/progress-batcher.d.ts
 //   ProjectedSkill -> dist/types.d.ts
-//   ProjectedSkillPack -> dist/daemon/skill-pack-installer.d.ts
 //   ProtectedClassId -> dist/daemon/retention/registry.d.ts
 //   ProviderProvisioningHandler -> dist/daemon/provider-provisioning.d.ts
 //   ProviderProvisioningNotice -> dist/daemon/provider-provisioning.d.ts
@@ -609,7 +608,6 @@
 //   parseToolAuthorizationPolicy -> dist/tool-authorization.d.ts
 //   projectRuntimeBoundaryFailure -> dist/runtime-failure.d.ts
 //   projectRuntimeExecutionFailure -> dist/runtime-failure.d.ts
-//   projectSkillPack -> dist/daemon/skill-pack-installer.d.ts
 //   quarantineDeviceOperationalHealth -> dist/diagnostics/operator-actions.d.ts
 //   readDeviceEnrollmentIdentity -> dist/daemon/store.d.ts
 //   readDeviceEnrollmentStatus -> dist/daemon/store.d.ts
@@ -1219,7 +1217,6 @@ import { type ResolvedBin } from './resolve-bin.js';
 import { type SpawnFn } from './rpc-client.js';
 export interface PiAdapterOptions {
     agentUserContext?: 'inherit' | 'excluded';
-    agentSkillPaths?: readonly string[];
     agentExtensionPaths?: readonly string[];
     nativeAssetRoot?: string;
     runtimeEnvironment?: RuntimeEnvironmentPolicy;
@@ -1286,7 +1283,6 @@ import { type DshAdapterOptions } from './dsh/dsh-adapter.js';
 import { type AgyAdapterOptions } from './antigravity/agy-adapter.js';
 export interface PiRuntimeConfig {
     agentUserContext?: PiAdapterOptions['agentUserContext'];
-    agentSkillPaths?: PiAdapterOptions['agentSkillPaths'];
     versionPolicy?: RuntimeVersionPolicy;
     runtimeEnvironment?: RuntimeEnvironmentPolicy;
     packageDir?: string;
@@ -3822,13 +3818,6 @@ export interface SkillPackInstallResult {
 }
 export declare function skillPacksRoot(dataDir: string): string;
 export declare function installSkillPacks(options: InstallSkillPacksOptions): Promise<SkillPackInstallResult>;
-export interface ProjectedSkillPack {
-    readonly name: string;
-    readonly contentHash: string;
-    readonly targetDir: string;
-    readonly files: readonly string[];
-}
-export declare function projectSkillPack(dataDir: string, name: string, targetDir: string): Promise<ProjectedSkillPack>;
 // ==== @byok-sdk/client dist/daemon/skill-projection.d.ts ====
 export declare const SKILL_PROJECTION_INTEGRITY_REASONS: readonly ['target_unsafe', 'root_missing', 'root_unsafe', 'symlink_detected', 'hardlink_detected', 'unexpected_entry', 'unexpected_file', 'file_missing', 'file_size_mismatch', 'file_hash_mismatch', 'file_changed_during_read', 'path_unsafe'];
 export type SkillProjectionIntegrityReason = (typeof SKILL_PROJECTION_INTEGRITY_REASONS)[number];
@@ -4469,6 +4458,7 @@ export interface FileScopeGrant {
     readonly mode: 'home' | 'workspaces' | 'memory';
     readonly home: FileScopeRootGrant;
     readonly run?: FileScopeRootGrant;
+    readonly skills?: FileScopeRootGrant;
     readonly roots: readonly FileScopeRootGrant[];
     readonly digest: string;
 }
@@ -4551,8 +4541,8 @@ export type { DeviceCredentialBackend, DeviceCredentialConfig } from './daemon/d
 export type { DeviceEnrollment, DeviceEnrollmentIdentity, DeviceEnrollmentIdentityStatus, DeviceEnrollmentStatus, DeviceEnrollmentStatusOptions, } from './daemon/store.js';
 export { createStoredDeviceProofSigner, DeviceProofSignerError } from './daemon/device-proof-signer.js';
 export type { CreateStoredDeviceProofSignerOptions, DeviceProofRequest, DeviceProofSigner, DeviceProofSignerErrorCode, HostDeviceProofSigner, } from './daemon/device-proof-signer.js';
-export { SKILL_PACKS_CAPABILITY, SKILL_PACKS_DIRNAME, SKILL_PACK_AUDIT_FILENAME, SKILL_PACK_INSTALL_ERROR_CODES, SKILL_PACK_LOCK_FILENAME, SKILL_PACK_LOCK_SCHEMA, SKILL_PACK_RESPONSE_MAX_BYTES, SkillPackInstallError, installSkillPacks, projectSkillPack, skillPacksRoot, } from './daemon/skill-pack-installer.js';
-export type { InstallSkillPacksOptions, InstalledSkillPack, ProjectedSkillPack, SkillPackInstallErrorCode, SkillPackInstallResult, SkillPackLock, } from './daemon/skill-pack-installer.js';
+export { SKILL_PACKS_CAPABILITY, SKILL_PACKS_DIRNAME, SKILL_PACK_AUDIT_FILENAME, SKILL_PACK_INSTALL_ERROR_CODES, SKILL_PACK_LOCK_FILENAME, SKILL_PACK_LOCK_SCHEMA, SKILL_PACK_RESPONSE_MAX_BYTES, SkillPackInstallError, installSkillPacks, skillPacksRoot, } from './daemon/skill-pack-installer.js';
+export type { InstallSkillPacksOptions, InstalledSkillPack, SkillPackInstallErrorCode, SkillPackInstallResult, SkillPackLock, } from './daemon/skill-pack-installer.js';
 export type { ConnectionState } from './daemon/connection-manager.js';
 export { DaemonTaskUnknownError, type DaemonTaskSettlement, type DaemonTaskTerminal } from './daemon/task-settlement.js';
 export { DAEMON_HALT_REASONS, DaemonHaltError, DaemonNotOpenError, isDaemonHaltReason } from './daemon/daemon-lifecycle.js';
@@ -6381,6 +6371,7 @@ export interface RuntimeCapabilities {
     readonly steer: boolean;
     readonly resume: boolean;
     readonly mcpToolsets?: boolean;
+    readonly skills?: boolean;
     readonly approvalInteractive: boolean;
 }
 export interface McpStdioServerConfig {
@@ -6554,6 +6545,7 @@ export interface RuntimeOperationManifest {
     readonly runtimeId: string;
     readonly descriptor: RuntimeAdapterDescriptor;
     readonly requiredToolsetIds: readonly string[];
+    readonly requiredSkillIds: readonly string[];
     readonly selection?: HarnessSelection;
     readonly effort?: string;
     readonly serviceTier?: string;
@@ -6627,6 +6619,7 @@ interface RuntimeOperationStartBase {
     readonly manifest: RuntimeOperationManifest;
     readonly env: NodeJS.ProcessEnv;
     readonly mcpServers?: Readonly<Record<string, McpStdioServerConfig>>;
+    readonly skills?: readonly ProjectedSkill[];
     readonly mcpToolApprovals?: Readonly<Record<string, readonly string[]>>;
     readonly mcpToolsetTools?: McpToolsetToolObservation;
     readonly approvalChannel?: ApprovalChannel;

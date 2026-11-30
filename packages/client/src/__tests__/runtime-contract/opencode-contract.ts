@@ -128,6 +128,7 @@ export function openCodeContract(
     'detect.auth.absent': skip('the OpenCode adapter does not report authPresent; credentials live in OpenCode\'s own store, which the SDK never reads'),
     'detect.auth.apiKey': skip('the OpenCode adapter does not report authPresent; credentials live in OpenCode\'s own store, which the SDK never reads'),
     'detect.auth.login': skip('the OpenCode adapter does not report authPresent; credentials live in OpenCode\'s own store, which the SDK never reads'),
+    skills: skip('runtime declares capabilities.skills: false'),
     'mcp.submitResult': check(mcp),
     'instructions.project': check(async () => {
       expect((await turn()).provider.saw(PROJECT_MARKER)).toBe(true);

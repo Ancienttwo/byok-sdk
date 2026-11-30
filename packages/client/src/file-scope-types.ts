@@ -17,6 +17,9 @@
 export const SCOPED_FILE_TOOL_NAMES = Object.freeze(['read', 'write', 'edit', 'find', 'grep', 'ls'] as const);
 export type ScopedFileToolName = (typeof SCOPED_FILE_TOOL_NAMES)[number];
 
+/** Root IDs owned by the SDK rather than by Host workspace configuration. */
+export const RESERVED_FILE_SCOPE_ROOT_IDS: readonly string[] = Object.freeze(['home', 'run', 'skills']);
+
 /** Internal grant for the dreaming lane; not a Host-configurable file policy. */
 export interface MemoryFileScope {
   readonly mode: 'memory';

@@ -4,7 +4,7 @@ import { PI_MEMORY_LANE } from './memory-lane-contract.js';
 import { parsePiHostReadyEvent, warnPiHostDiagnostic } from './host-ready.js';
 import { assertRuntimeEnvironmentPolicy, buildRuntimeEnvironment, sdkLaneReport, type RuntimeEnvironment, type RuntimeEnvironmentLaneReport, type RuntimeEnvironmentPolicy } from '../../runtime/environment.js';
 import { PI_DURABLE_RUNTIME_CAPABILITIES, PI_RUNTIME_CAPABILITIES } from './pi-capabilities.js';
-import { parsePiAgentResources, INHERITED_PI_AGENT_RESOURCES, type PiAgentResources } from './agent-resources.js';
+import { parsePiAgentResources, parsePiResourcePaths, INHERITED_PI_AGENT_RESOURCES, type PiAgentResources } from './agent-resources.js';
 import { mcpEventIdentities, type McpEventIdentities } from '../../mcp/event-identity.js';
 import type { HarnessSelection } from '@byok-sdk/protocol';
 import type { RuntimeListModelsOptions, RuntimeModelCatalog } from '../../runtime/runtime-reader-types.js';
@@ -101,8 +101,6 @@ function errorMessage(err: unknown): string {
 export interface PiAdapterOptions {
   /** Agent tasks only: exclude user resources/settings while retaining Pi model/auth stores and the global default model selection. Default inherit. Not a tool permission. */
   agentUserContext?: 'inherit' | 'excluded';
-  /** Agent RPC tasks only: explicit absolute local skill files/directories, including with excluded context. Default []. */
-  agentSkillPaths?: readonly string[];
   /** Agent RPC tasks only: trusted executable local extensions, including with excluded context. Default []. */
   agentExtensionPaths?: readonly string[];
   /** Absolute product native asset directory; scoped to this adapter. */
@@ -290,7 +288,6 @@ export class PiAdapter implements RuntimeAdapter {
     this.effectiveVersionPolicy = resolveRuntimeVersionPolicy(PI_VERSION_POLICY, options.versionPolicy);
     this.agentResources = parsePiAgentResources({
       agentUserContext: options.agentUserContext === undefined ? 'inherit' : options.agentUserContext,
-      skillPaths: options.agentSkillPaths === undefined ? [] : options.agentSkillPaths,
       extensionPaths: options.agentExtensionPaths === undefined ? [] : options.agentExtensionPaths,
     });
     if (options.packageDir !== undefined && !isAbsolute(options.packageDir)) throw new TypeError('PiAdapterOptions.packageDir must be an absolute path');
@@ -580,7 +577,7 @@ export class PiAdapter implements RuntimeAdapter {
           if (runtimeLaunch.kind !== (this.options.durableLane === true ? 'pi-durable' : startInput.kind === 'prepared' ? 'pi-prepared' : 'pi-rpc')) throw authorityFailure('Pi start lane differs from runtime launch');
           if (runtimeLaunch.sessionCwd !== startInput.manifest.cwd) throw authorityFailure('Pi runtime session cwd differs from manifest');
           const resources = startInput.manifest.agentRef === undefined ? INHERITED_PI_AGENT_RESOURCES : this.agentResources;
-          if ((resources.agentUserContext === 'excluded' || resources.skillPaths.length > 0 || resources.extensionPaths.length > 0) && runtimeLaunch.kind !== 'pi-rpc') {
+          if ((resources.agentUserContext === 'excluded' || resources.extensionPaths.length > 0 || startInput.skills?.length) && runtimeLaunch.kind !== 'pi-rpc') {
             throw authorityFailure('Pi Agent resources are supported only by the ordinary RPC lane');
           }
           parsePiMcpEnvironment(startInput.mcpEnv);
@@ -679,16 +676,27 @@ export class PiAdapter implements RuntimeAdapter {
           const memoryLane = startInput.memoryLane !== undefined;
           if (memoryLane && (startInput.memoryLane!.mode !== 'memory' || startInput.manifest.sessionRef !== undefined
             || startInput.memoryLane!.home.path !== startInput.manifest.lease?.canonicalHome
-            || Object.keys(startInput.mcpServers ?? {}).length > 0 || startInput.toolAuthorization !== undefined)) {
+            || Object.keys(startInput.mcpServers ?? {}).length > 0 || startInput.toolAuthorization !== undefined
+            || (startInput.skills?.length ?? 0) > 0)) {
             throw authorityFailure('invalid Pi memory-only launch');
           }
-          // The host refuses a missing skill by exiting, which reads as a
-          // retryable runtime exit; a configuration fault must not be retried.
-          // The host keeps its own check at the digest-bound boundary.
-          if (!memoryLane) {
-            for (const skillPath of resources.skillPaths) {
-              await fs.access(skillPath, fsConstants.R_OK).catch((cause: unknown) => {
-                throw authorityFailure('Pi Agent skill path is missing or unreadable', cause);
+          const skillPaths = parsePiResourcePaths((startInput.skills ?? []).map(skill => skill.dir), 'skillPaths');
+          if (skillPaths.length > 0) {
+            const canonicalSdkDir = await fs.realpath(startInput.scratch.sdkDir).catch((cause: unknown) => {
+              throw authorityFailure('Pi execution scratch path is unavailable', cause);
+            });
+            for (const skillPath of skillPaths) {
+              const relative = path.relative(canonicalSdkDir, skillPath);
+              if (path.normalize(skillPath) !== skillPath || relative === '' || relative === '..'
+                || relative.startsWith(`..${path.sep}`) || isAbsolute(relative)) {
+                throw authorityFailure('Pi skill path must be inside execution scratch');
+              }
+              const canonical = await fs.realpath(skillPath).catch((cause: unknown) => {
+                throw authorityFailure('Pi skill path is missing or unreadable', cause);
+              });
+              if (canonical !== skillPath) throw authorityFailure('Pi skill path must be canonical inside execution scratch');
+              await fs.access(canonical, fsConstants.R_OK).catch((cause: unknown) => {
+                throw authorityFailure('Pi skill path is missing or unreadable', cause);
               });
             }
           }
@@ -761,7 +769,7 @@ export class PiAdapter implements RuntimeAdapter {
             // What is written is the START observation, already compared
             // above with the one this operation was admitted with.
             const serialized = serializePiHostConfig({
-              format: 'byok.pi.rpc-launch', version: 11,
+              format: 'byok.pi.rpc-launch', version: 12,
               // Digest-bound, as in the prepared lane: under `keys-profile`
               // the host takes the provider key over the launcher's private
               // IPC channel and refuses to start without it.
@@ -769,7 +777,7 @@ export class PiAdapter implements RuntimeAdapter {
               cwd: runtimeLaunch.sessionCwd,
               agentUserContext: memoryLane ? 'excluded' : resources.agentUserContext,
               agentHome: memoryLane ? startInput.manifest.lease!.canonicalHome : agentHome,
-              agentSkillPaths: memoryLane ? [] : resources.skillPaths,
+              skillPaths,
               agentExtensionPaths: memoryLane ? [] : resources.extensionPaths,
               toolAuthorization: gate?.config ?? null,
               fileScope: memoryLane ? serializeFileScopeGrant(startInput.memoryLane!)

@@ -148,6 +148,7 @@ defineRuntimeContract(`codex runtime contract (${target.mode} ${target.expectedV
     const env = await detectEnv('codex-auth-login', { 'auth.json': JSON.stringify({ OPENAI_API_KEY: placeholderKey, tokens: null, last_refresh: null }), 'config.toml': 'cli_auth_credentials_store = "file"\n' });
     expectAuth(await detectWith(adapter(), env), true);
   }),
+  skills: skip('runtime declares capabilities.skills: false'),
   'mcp.submitResult': check(async () => {
     const { calls, events } = await excluded();
     expect(events.at(-1)?.type).toBe('turn_end');

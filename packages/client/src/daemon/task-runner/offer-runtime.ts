@@ -1,10 +1,13 @@
 // `TaskRunner` members that select the runtime adapter and prepare its
 // operation for an offer (see ./support.ts for how a member module runs).
+import path from 'node:path';
+import { projectResolvedSkills } from '../skill-projection.js';
+import { PathMutationGateBusyError } from '../../util/path-mutation-gate.js';
 import { awaitAdmission } from '../admission-wait.js';
 import { detectedRuntimeCapabilities, observeAdmissionDetection } from '../../runtime-detection.js';
 import { AGENT_USER_CONTEXT_WINDOWS_REMEDY, runtimeUnavailableForDetection, runtimeUnavailableRetryable } from '../../runtime-unavailable.js';
 import { harnessSelectionNeedsModel, harnessSupportsTarget, type ExecutionTarget } from '@byok-sdk/protocol';
-import { freezeRuntimeAdapterDescriptor, type RuntimeAdapter, type RuntimeAdapterDescriptor } from '../../types.js';
+import { freezeRuntimeAdapterDescriptor, type ProjectedSkill, type RuntimeAdapter, type RuntimeAdapterDescriptor } from '../../types.js';
 import { RuntimeEnvironmentUnavailableError } from '../../runtime/environment.js';
 import type { McpStdioServerConfig } from '../../types.js';
 import type { ExecutionScratch } from '../retention/scratch.js';
@@ -26,7 +29,7 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   const { taskId, decline, admissionWithdrawn } = phase;
   const {
     payload, agentRef, preparation, preparedMemorySelected, ordinaryMemoryMode, ordinaryMemoryMcp, messageRequirement, terminalProjection,
-    readerAttempt, requiredToolsets, resolvedMcp, blobAbort,
+    readerAttempt, requiredToolsets, resolvedMcp, resolvedSkills, blobAbort,
   } = input;
   const offered = runtimeTaskInput(payload);
   // `auto` leaves the pick to device preference. A native-sessions offer
@@ -44,6 +47,7 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
         mcpToolsets: requiredToolsets !== undefined
           || (preparation === undefined && (messageRequirement !== undefined || terminalProjection?.mode === 'result-document'))
           || requiresAgentMemoryMcp || preparedMemorySelected,
+        skills: resolvedSkills !== undefined,
         resume: offered.sessionRef !== undefined,
         preparedInput: preparation !== undefined,
       },
@@ -127,6 +131,26 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
     return undefined;
   }
   if (admissionWithdrawn()) return undefined;
+  const projectedSkillsRoot = resolvedSkills === undefined ? undefined : path.join(scratch.sdkDir, 'skills');
+  let projectedSkills: readonly ProjectedSkill[] | undefined;
+  if (resolvedSkills !== undefined) {
+    try {
+      projectedSkills = await projectResolvedSkills(resolvedSkills, projectedSkillsRoot!, {
+        deadlineMs: phase.startupDeadline, signal: phase.admissionSignal,
+      });
+    } catch (error) {
+      if (phase.admissionSignal.aborted && error === phase.admissionSignal.reason) {
+        admissionWithdrawn();
+        return undefined;
+      }
+      const refusal = error instanceof PathMutationGateBusyError
+        ? { reason: 'skill pack store is busy', retryable: true }
+        : { reason: `required skill projection failed: ${outboundErrorMessage(error)}`, retryable: false };
+      if (!admissionWithdrawn(refusal)) decline(refusal);
+      return undefined;
+    }
+    if (admissionWithdrawn()) return undefined;
+  }
   const env = { ...runtimeEnv, ...scratch.env };
   const mcpEnv = pick.adapter.projectMcpEnvironment?.(env) ?? env;
   if (resolvedMcp?.ok && this['deps'].prepareHostTaskContext) {
@@ -309,7 +333,7 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   // `approveTools` is a grant, projected only to a runtime that declares
   // `mcpToolApprovals`; it never takes part in admission or runtime selection.
   return {
-    scratch, offered, pick, env, mcpEnv, taskMcpServers, mcpToolsetTools, searchServers, innerNonces,
+    scratch, offered, pick, env, mcpEnv, taskMcpServers, mcpToolsetTools, searchServers, innerNonces, projectedSkills, projectedSkillsRoot,
     mcpToolApprovals: pick.descriptor.mcpToolApprovals === true ? mcpToolApprovals : undefined,
     prepared,
   };
@@ -362,8 +386,10 @@ export async function pickAdapter(
       };
     }
     const descriptor = freezeRuntimeAdapterDescriptor(adapter.descriptor);
-    const rows = searchExposure ? searchCandidates(descriptor) : [];
-    if (searchExposure && rows.length === 0) return searchUnavailable;
+    const unmet = unmetRequirements(descriptor, requirements);
+    const missingSkills = unmet.includes('skills');
+    const rows = searchExposure && !missingSkills ? searchCandidates(descriptor) : [];
+    if (searchExposure && !missingSkills && rows.length === 0) return searchUnavailable;
 
     const harness = advertised.find(harness => harness.id === requestedRuntime);
     if (harness?.capabilities.selectionModes.includes(target.selection.mode)
@@ -375,7 +401,6 @@ export async function pickAdapter(
       const requested = target.serviceTier === undefined ? 'selection or effort' : 'selection or service tier';
       return { ok: false, reason: `runtime "${requestedRuntime}" has no advertised support for the requested ${requested}`, retryable: false };
     }
-    const unmet = unmetRequirements(descriptor, requirements);
     if (unmet.length > 0) {
       return {
         ok: false,
@@ -422,11 +447,12 @@ export async function pickAdapter(
   const eligible = this['deps'].adapters.filter(({ descriptor }) =>
     (allowlist === undefined || allowlist.includes(descriptor.id)) && descriptorSupportsTarget(descriptor, target)
     && advertised.some(harness => harness.id === descriptor.id && harnessSupportsTarget(harness, target)));
+  const skillCapable = requirements.skills ? eligible.filter(({ descriptor }) => descriptor.capabilities.skills === true) : eligible;
   // M5 batch-3: product decision — pi is the FALLBACK runtime, not the
   // default. Ordered independently of `deps.adapters`'s own construction
   // order (which stays whatever `buildRuntimeAdapters`/the embedder built
   // it as — see `ALL_RUNTIME_IDS`'s doc comment, `create-daemon.ts`).
-  const candidates = orderByPreference(eligible, this['deps'].runtimePreference ?? DEFAULT_RUNTIME_PREFERENCE);
+  const candidates = orderByPreference(skillCapable, this['deps'].runtimePreference ?? DEFAULT_RUNTIME_PREFERENCE);
   // Count candidates that pass the capability filters. A requirement no
   // candidate can meet is a capability mismatch, not runtime unavailability
   // (#1103 §3.2), so it keeps the free-text decline without a typed cause.
@@ -445,7 +471,8 @@ export async function pickAdapter(
       return { ok: true, adapter, detected, searchEvidence, descriptor: freezeRuntimeAdapterDescriptor({ ...descriptor, capabilities: detectedRuntimeCapabilities(descriptor, detected) }) };
     }
   }
-  if (searchExposure) return searchUnavailable;
+  const missingSkills = eligible.length > 0 && skillCapable.length === 0;
+  if (searchExposure && !missingSkills) return searchUnavailable;
   const phrases = (Object.keys(requirementPhrases) as (keyof RuntimeRequirements)[]).filter((key) => requirements[key]).map((key) => requirementPhrases[key]);
   const capabilityMismatch = phrases.length > 0 && eligible.length > 0 && capabilityEligible === 0;
   return {
@@ -453,7 +480,7 @@ export async function pickAdapter(
     reason: phrases.length > 0
       ? `no available runtime on this device can ${phrases.join(' and ')}`
       : 'no available runtime on this device',
-    retryable: runtimeUnavailableRetryable('none_available'),
+    retryable: requirements.skills && capabilityMismatch ? false : runtimeUnavailableRetryable('none_available'),
     ...(capabilityMismatch ? {} : { runtimeUnavailable: { cause: 'none_available' as const } }),
   };
 }

@@ -18,7 +18,7 @@ import { searchMcpEnvironmentFor, searchRuntimeCandidates } from '../search-runt
 export function composeStartRunnerDeps(daemonScope: DaemonScope, run: Pick<StartRun & StartLanes & StartTerminals, 'record' | 'sendEnvelope' | 'awaitClaimSettlement' | 'withReplyTransition' | 'activeJournal' | 'journalIdentity' | 'recordReplyState' | 'blobClient' | 'opened' | 'activePressureEngine' | 'capabilities'>) {
   const {
     adapters, config, agentHomeManager, agentHomeReaderLimit, scratchRoot, agentSessionHandoffs,
-    toolsetRegistry, daemonState, inputPreparationLimits, egressBatcherOptions, egressPolicy,
+    toolsetRegistry, skillRegistry, daemonState, inputPreparationLimits, egressBatcherOptions, egressPolicy,
     observer, approvalRegistry, storeDir,
     localAgentRelease, overrides, terminalCommits, agentMemoryMcpBin, agentMemoryDescribeBin,
     resolveAgentMemoryFilesystemHelperBin, taskContextCapabilityAvailable, waitForHostTaskContext,
@@ -46,6 +46,7 @@ export function composeStartRunnerDeps(daemonScope: DaemonScope, run: Pick<Start
     ...(agentSessionHandoffs === undefined ? {} : { agentSessionHandoffs }),
     deviceId: record.deviceId,
     getMcpToolsetSnapshot: () => toolsetRegistry.snapshot(),
+    getSkillSnapshot: () => skillRegistry.snapshot(),
     // The prepared-Execution lane, present only on a daemon whose input
     // preparation service actually constructed — which is also the only
     // daemon that advertises `agent-input-preparation-v9` and can hold a record

@@ -977,6 +977,10 @@ const __executionScratch = await testExecutionScratch();
           start: input => prepared.operation.start({ ...input, memoryLane }) } };
       } };
     try {
+      await expect(startPreparedOperation(wrapped, baseTask, {
+        ...ctx, skills: [{ id: 'review', name: 'review', description: 'Review the task.', dir: ctx.workspaceDir }],
+      })).rejects.toThrow('invalid Pi memory-only launch');
+      expect(mcpEnvNames).toBeUndefined();
       const session = await startPreparedOperation(wrapped, baseTask, ctx);
       openSessions.push(session);
       expect(mcpEnvNames).toEqual([]);
@@ -1128,6 +1132,7 @@ const __executionScratch = await testExecutionScratch();
       images: true,
       resume: true,
       mcpToolsets: true,
+      skills: true,
       messageDraft: true,
       // pi never requests approval, so it is never handed the approval channel.
       approvalInteractive: false,

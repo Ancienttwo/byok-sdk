@@ -3,6 +3,7 @@
 import { offerSelectionViolation, requiredReceiverCapabilities, type Envelope, type SealedDeclineCode, type TaskDeclineCode } from '@byok-sdk/protocol';
 import { AgentHomeBusyError, AgentHomeResolutionError, type AgentRef } from '../../agent-home.js';
 import { isReaderRunName, type AgentHomeAccessMode } from '../../agent-home-readers.js';
+import type { ResolvedSkillSnapshot } from '../skill-registry.js';
 import type { OfferPhaseContext } from './support.js';
 import { outboundErrorMessage } from '../outbound-error.js';
 import { hostDeclineSender, offeredPreparation, settledOrWithdrawn } from './support.js';
@@ -165,6 +166,20 @@ export function admitOfferLimits(this: TaskRunner, phase: OfferPhaseContext, pay
   }
   this['deviceTaskReservations'].add(taskId);
 
+  const requiredSkills = payload.requiredSkills;
+  let resolvedSkills: ResolvedSkillSnapshot[] | undefined;
+  if (requiredSkills !== undefined) {
+    const snapshot = this['deps'].getSkillSnapshot?.();
+    resolvedSkills = [];
+    for (const id of requiredSkills) {
+      const skill = snapshot?.skills.get(id);
+      if (skill === undefined) {
+        decline({ reason: `required skill ${JSON.stringify(id)} is not configured on this daemon`, retryable: false });
+        return undefined;
+      }
+      resolvedSkills.push(skill);
+    }
+  }
   const requiredToolsets = payload.requiredToolsets;
   const snapshot = requiredToolsets === undefined ? undefined : this['deps'].getMcpToolsetSnapshot?.();
   const resolvedMcp = requiredToolsets ? this['resolveMcpServers'](requiredToolsets, snapshot) : undefined;
@@ -189,7 +204,7 @@ export function admitOfferLimits(this: TaskRunner, phase: OfferPhaseContext, pay
       return undefined;
     }
   }
-  return { requiredToolsets, resolvedMcp };
+  return { requiredToolsets, resolvedMcp, requiredSkills, resolvedSkills };
 }
 
 /**

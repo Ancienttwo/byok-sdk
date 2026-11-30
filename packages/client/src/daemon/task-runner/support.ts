@@ -310,9 +310,10 @@ export interface OfferDecline {
 export interface OfferPhaseContext {
   readonly taskId: string;
   readonly decline: (decline: OfferDecline) => void;
-  readonly admissionWithdrawn: () => boolean;
+  readonly admissionWithdrawn: (deadlineDecline?: OfferDecline) => boolean;
   /** Aborted exactly when `admissionWithdrawn()` would decline: cancel, shutdown, or the startup deadline. */
   readonly admissionSignal: AbortSignal;
+  readonly startupDeadline: number;
   readonly releaseReservation: () => void;
   readonly reserveHome: (reservationKey: string) => void;
   readonly admission: OfferAdmissionTiming;
@@ -334,6 +335,7 @@ export interface OfferRuntimeInput {
   readonly readerAttempt: boolean;
   readonly requiredToolsets: readonly string[] | undefined;
   readonly resolvedMcp: ReturnType<TaskRunner['resolveMcpServers']> | undefined;
+  readonly resolvedSkills: NonNullable<ReturnType<TaskRunner['admitOfferLimits']>>['resolvedSkills'];
   readonly blobAbort: AbortController;
 }
 
@@ -422,10 +424,11 @@ export function orderByPreference(candidates: readonly RuntimeAdapter[], prefere
   return [...candidates].sort((a, b) => (rank.get(a.descriptor.id) ?? preference.length) - (rank.get(b.descriptor.id) ?? preference.length));
 }
 
-export type RuntimeRequirements = { readonly mcpToolsets: boolean; readonly resume: boolean; readonly preparedInput: boolean };
+export type RuntimeRequirements = { readonly mcpToolsets: boolean; readonly skills: boolean; readonly resume: boolean; readonly preparedInput: boolean };
 
 export const requirementPhrases: Record<keyof RuntimeRequirements, string> = {
   mcpToolsets: 'project required MCP toolsets',
+  skills: 'project required skills',
   resume: 'resume a session',
   preparedInput: 'run a prepared input',
 };
@@ -433,6 +436,7 @@ export const requirementPhrases: Record<keyof RuntimeRequirements, string> = {
 export function unmetRequirements(descriptor: RuntimeAdapterDescriptor, requirements: RuntimeRequirements): (keyof RuntimeRequirements)[] {
   const supported: RuntimeRequirements = {
     mcpToolsets: descriptor.capabilities.mcpToolsets === true,
+    skills: descriptor.capabilities.skills === true,
     resume: descriptor.capabilities.resume === true,
     preparedInput: descriptor.capabilities.preparedLane === true,
   };
@@ -446,8 +450,9 @@ export function unmetRequirements(descriptor: RuntimeAdapterDescriptor, requirem
  * input: the prepared lane carries it to `start()` as its own start variant.
  */
 export function runtimeTaskInput(payload: AcceptedOfferPayload): RuntimeTaskInput {
-  const { requiredToolsets, egressPolicy, messageEgress, preparation, session, ...offer } = payload;
+  const { requiredToolsets, requiredSkills, egressPolicy, messageEgress, preparation, session, ...offer } = payload;
   void requiredToolsets;
+  void requiredSkills;
   void egressPolicy;
   void messageEgress;
   void preparation;

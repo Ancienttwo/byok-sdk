@@ -10,11 +10,12 @@ import {
   SKILL_PACK_MANIFEST_SCHEMA_ID,
   type CapabilityDeclaration,
 } from '@byok-sdk/core';
+import { SkillRegistry, type ResolvedSkillSnapshot } from '../daemon/skill-registry';
+import { projectResolvedSkills } from '../daemon/skill-projection';
 import type { AuthManager } from '../daemon/auth-manager';
 import { authedFetch } from '../daemon/http-client';
 import {
   installSkillPacks,
-  projectSkillPack,
   readInstalledSkillPack,
   SKILL_PACK_AUDIT_FILENAME,
   SKILL_PACK_LOCK_FILENAME,
@@ -49,7 +50,10 @@ let target: string;
 let outside: string;
 const revision = () => path.join(skillPacksRoot(dataDir), name, manifest.contentHash.slice('sha256:'.length));
 const install = () => installSkillPacks({ dataDir, serverUrl: 'https://fixture.invalid', auth: {} as AuthManager, declaration });
-const project = () => projectSkillPack(dataDir, name, target);
+const snapshot = () => new SkillRegistry({ [name]: { pack: name } }, { dataDir }).snapshot().skills.get(name)!;
+const project = (pinned: ResolvedSkillSnapshot = snapshot()) => projectResolvedSkills([pinned], target);
+const projectedDir = () => path.join(target, `0-${name}`);
+const unsafeProjection = expect.objectContaining({ name: 'SkillProjectionIntegrityError' });
 const unsafe = expect.objectContaining({ name: 'SkillPackInstallError', code: 'store_unsafe' });
 
 async function audit(): Promise<string> {
@@ -78,9 +82,9 @@ describe('14-1 skill-pack filesystem boundaries', () => {
   it('installs, reads, projects nested files, and preserves unchanged installation', async () => {
     expect((await install()).installed).toHaveLength(1);
     expect(await readInstalledSkillPack(dataDir, name)).toBeDefined();
-    expect((await project()).files).toEqual([...contents.keys()]);
+    expect((await project())[0]?.dir).toBe(projectedDir());
     for (const [relative, content] of contents) {
-      expect(await fs.readFile(path.join(target, relative), 'utf8')).toBe(content);
+      expect(await fs.readFile(path.join(projectedDir(), relative), 'utf8')).toBe(content);
     }
     expect(await install()).toEqual({ installed: [], unchanged: [name] });
   });
@@ -111,8 +115,8 @@ describe('14-1 skill-pack filesystem boundaries', () => {
     const installed = await install();
     expect(installed.installed).toHaveLength(1);
     expect(await fs.readFile(path.join(installed.installed[0]!.directory, relative), 'utf8')).toBe(files.get(relative));
-    expect((await project()).files).toContain(relative);
-    expect(await fs.readFile(path.join(target, relative), 'utf8')).toBe(files.get(relative));
+    const [skill] = await project();
+    expect(await fs.readFile(path.join(skill!.dir, relative), 'utf8')).toBe(files.get(relative));
     expect(await readInstalledSkillPack(dataDir, name)).toBeDefined();
     expect(await install()).toEqual({ installed: [], unchanged: [name] });
   });
@@ -123,38 +127,25 @@ describe('14-1 skill-pack filesystem boundaries', () => {
     const lock = JSON.parse(await fs.readFile(lockPath, 'utf8'));
     lock.files[0].path = 'a'.repeat(201);
     await fs.writeFile(lockPath, JSON.stringify(lock));
-    await expect(project()).rejects.toThrowError(unsafe);
+    expect(snapshot).toThrowError(expect.objectContaining({ name: 'SkillRegistryError' }));
     await expect(fs.lstat(target)).rejects.toMatchObject({ code: 'ENOENT' });
-  });
-
-  it.each([true, false])('refuses a destination parent link with existing outside leaf=%s', async (existing) => {
-    await install();
-    await fs.mkdir(target);
-    await fs.symlink(outside, path.join(target, 'references'), 'dir');
-    const sentinel = path.join(outside, 'ledger.md');
-    if (existing) await fs.writeFile(sentinel, 'outside sentinel');
-    const before = await audit();
-    await expect(project()).rejects.toThrowError(unsafe);
-    if (existing) expect(await fs.readFile(sentinel, 'utf8')).toBe('outside sentinel');
-    else await expect(fs.lstat(sentinel)).rejects.toMatchObject({ code: 'ENOENT' });
-    expect(await audit()).toBe(before);
-    await expect(fs.lstat(path.join(target, 'SKILL.md'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('refuses a source intermediate link even when the outside bytes match the lock', async () => {
     await install();
+    const pinned = snapshot();
     await fs.rename(path.join(revision(), 'references'), path.join(outside, 'references'));
     await fs.symlink(path.join(outside, 'references'), path.join(revision(), 'references'), 'dir');
     const before = await audit();
-    await expect(project()).rejects.toThrowError(unsafe);
+    await expect(project(pinned)).rejects.toThrowError(unsafeProjection);
     expect(await audit()).toBe(before);
-    await expect(fs.lstat(path.join(target, 'SKILL.md'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(fs.lstat(path.join(projectedDir(), 'SKILL.md'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('refuses a symlinked projection root', async () => {
     await install();
     await fs.symlink(outside, target, 'dir');
-    await expect(project()).rejects.toThrowError(unsafe);
+    await expect(project()).rejects.toThrowError(unsafeProjection);
     expect(await fs.readdir(outside)).toEqual([]);
   });
 
@@ -174,12 +165,13 @@ describe('14-1 skill-pack filesystem boundaries', () => {
 
   it.each(['revision', 'store'])('refuses a linked %s when projecting an installed pack', async (component) => {
     await install();
+    const pinned = snapshot();
     const original = component === 'revision' ? revision() : skillPacksRoot(dataDir);
     const moved = path.join(outside, 'moved');
     await fs.rename(original, moved);
     await fs.symlink(moved, original, 'dir');
-    await expect(project()).rejects.toThrowError(unsafe);
-    await expect(fs.lstat(target)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(project(pinned)).rejects.toThrowError(unsafeProjection);
+    await expect(fs.lstat(projectedDir())).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('refuses a symlinked lock instead of reading it outside the store', async () => {
@@ -188,19 +180,7 @@ describe('14-1 skill-pack filesystem boundaries', () => {
     const moved = path.join(outside, 'lock.json');
     await fs.rename(lock, moved);
     await fs.symlink(moved, lock);
-    await expect(project()).rejects.toThrowError(unsafe);
     await expect(readInstalledSkillPack(dataDir, name)).rejects.toThrowError(unsafe);
-  });
-
-  it('refuses a symlinked audit file without appending outside the store', async () => {
-    await install();
-    const auditPath = path.join(skillPacksRoot(dataDir), SKILL_PACK_AUDIT_FILENAME);
-    const moved = path.join(outside, 'audit.jsonl');
-    await fs.rename(auditPath, moved);
-    const before = await fs.readFile(moved, 'utf8');
-    await fs.symlink(moved, auditPath);
-    await expect(project()).rejects.toThrowError(unsafe);
-    expect(await fs.readFile(moved, 'utf8')).toBe(before);
   });
 
   it('allows platform aliases above a real host-selected root', async () => {
@@ -208,14 +188,14 @@ describe('14-1 skill-pack filesystem boundaries', () => {
     const alias = path.join(temporary, 'parent-alias');
     await fs.symlink(outside, alias, 'dir');
     target = path.join(alias, 'real-root', 'new-target');
-    expect((await project()).files).toEqual([...contents.keys()]);
-    expect(await fs.readFile(path.join(outside, 'real-root', 'new-target', 'references/ledger.md'), 'utf8')).toBe(contents.get('references/ledger.md'));
+    const [skill] = await project();
+    expect(await fs.readFile(path.join(skill!.dir, 'references/ledger.md'), 'utf8')).toBe(contents.get('references/ledger.md'));
   });
 
   it('refuses a non-directory destination ancestor with a typed error', async () => {
     await install();
     await fs.mkdir(target);
-    await fs.writeFile(path.join(target, 'references'), 'ordinary file');
-    await expect(project()).rejects.toThrowError(unsafe);
+    await fs.writeFile(projectedDir(), 'ordinary file');
+    await expect(project()).rejects.toThrowError(unsafeProjection);
   });
 });

@@ -83,6 +83,7 @@ it('declines native-sessions in search admission before runtime selection', () =
   const result = admitOfferLimits.call(runner, {
     taskId, decline, admissionWithdrawn: () => false,
     admissionSignal: new AbortController().signal,
+  startupDeadline: Date.now() + 30_000,
     releaseReservation() {}, reserveHome() {}, admission: new OfferAdmissionTiming(),
   }, {
     ...payload, target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } },

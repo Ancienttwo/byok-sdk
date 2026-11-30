@@ -45,12 +45,18 @@ export async function verifySerializedFileScopeGrant(
       attempt: serialized.run === undefined
         ? { homeAccess: 'writer' }
         : { homeAccess: 'memory-reader', cwd: serialized.run.lexicalPath },
+      ...(serialized.skills === undefined ? {} : { skillsRoot: serialized.skills.lexicalPath }),
       ...(options.platform === undefined ? {} : { platform: options.platform }),
       ...(options.io === undefined ? {} : { io: options.io }),
     });
   } catch (error) {
     if (error instanceof FileScopeGuardError) throw error;
     throw new FileScopeGuardError('file_scope_unavailable', 'io_error', { cause: error });
+  }
+  if (serialized.skills !== undefined
+    && (grant.skills?.path !== serialized.skills.path || grant.skills.lexicalPath !== serialized.skills.lexicalPath
+      || grant.skills.identity.dev.toString() !== serialized.skills.dev || grant.skills.identity.ino.toString() !== serialized.skills.ino)) {
+    throw new FileScopeGuardError('file_scope_unavailable', 'root_identity_changed', { rootId: 'skills' });
   }
   if (grant.digest !== serialized.digest
     || grant.home.path !== serialized.home.path

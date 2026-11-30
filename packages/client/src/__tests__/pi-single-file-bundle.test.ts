@@ -64,7 +64,7 @@ if (process.argv[2] !== 'capture') {
       scratch});
     stage='start';
     const manifest=sdk.sealRuntimeOperationManifest({...(input.kind==='prepared'?{agentMemory:'none'}:{}),taskId:'s2-'+input.kind,runtimeId:'pi',descriptor:adapter.descriptor,
-      requiredToolsetIds:[],workspace:{workspaceDir:input.cwd},forwardedEnvironmentNames:Object.keys(runtime.env).sort()});
+      requiredToolsetIds:[],requiredSkillIds:[],workspace:{workspaceDir:input.cwd},forwardedEnvironmentNames:Object.keys(runtime.env).sort()});
     await prepared.operation.start({scratch,kind:input.kind,...(input.kind==='prepared'?{preparation:input.preparation}:{instruction:'Never sent'}),
       manifest,runtimeLaunch:runtime,env:runtime.env,mcpEnv:input.mcpEnv,mcpServers:input.mcpServers,
       mcpToolsetTools:input.observation});
@@ -532,8 +532,8 @@ describe('Pi host — single-pass CommonJS product bundle (#701)', () => {
       await fs.writeFile(slotPreload, SLOT_OWNER_PRELOAD);
       const cwd = path.join(release, 'workspace');
       await fs.mkdir(cwd);
-      const launch = serializePiHostConfig({ format: 'byok.pi.rpc-launch', version: 11, credentialSource: 'pi-auth-store', cwd,
-        agentUserContext: 'inherit', agentHome: null, agentSkillPaths: [], agentExtensionPaths: [], toolAuthorization: null,
+      const launch = serializePiHostConfig({ format: 'byok.pi.rpc-launch', version: 12, credentialSource: 'pi-auth-store', cwd,
+        agentUserContext: 'inherit', agentHome: null, skillPaths: [], agentExtensionPaths: [], toolAuthorization: null,
         fileScope: null, mcp: { mcpEnv: {}, mcpServers: {}, observation: {} } });
       const configPath = path.join(release, 'launch.json');
       await fs.writeFile(configPath, launch.bytes);

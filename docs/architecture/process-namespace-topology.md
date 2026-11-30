@@ -246,7 +246,7 @@ flowchart LR
 - **环境变量**：`buildRuntimeEnv` 继承 daemon 的完整环境，只去掉 `CLAUDECODE` 与 `BYOK_*`（`packages/client/src/daemon/environment.ts:1-11,102-103,154`），再叠加 scratch 的 `TMPDIR`、`TEMP`、`TMP`（`packages/client/src/daemon/retention/scratch.ts:187`）。环境里的 provider key 等秘密会传到 agent 子进程（R-T1）。窄 allowlist `buildAllowlistedEnv` 用在 durable Pi 工具 shell 和 Pi 受控目录 lane（`adapters/pi-durable/environment.ts:7`；`adapters/pi/runtime-launch.ts:93`）。
 - **目录变量**：`PI_CODING_AGENT_DIR` 只在经 keys launcher 时指向 launcher 的投影目录（`packages/keys/src/pi-provider-launcher-core.ts:396`）。
 - **Claude 的 `agentUserContext: 'excluded'`**：只对 Agent 任务生效，加 `--strict-mcp-config` 与 `--settings <sdk>/claude-settings.json`，排除 Agent home 之外的 `CLAUDE.md` 和 auto memory（`packages/client/src/adapters/claude/claude-adapter.ts:105-106,297-314`；`adapters/claude/agent-user-context.ts:17`）。
-- **skill packs** 只装到 `<dataDir>/skill-packs/<name>/<hash>/`，由 Host 调 `projectSkillPack` 复制到它选的目录；SDK 不替 runtime 决定技能目录（`packages/client/src/daemon/skill-pack-installer.ts:20-32,72`）。
+- **skill packs** 只装到 `<dataDir>/skill-packs/<name>/<hash>/`，由 `DaemonConfig.skills` 引用。Daemon 在 claim 前验证并复制选定版本到任务的 scratch 目录，Pi RPC 用 `additionalSkillPaths` 加载。
 
 ### 4.2 Host 侧：按能力声明挂载 HTTP 路由
 

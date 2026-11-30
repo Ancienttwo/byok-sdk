@@ -311,7 +311,8 @@ and a static tool-authorization policy in `toolAuthorization`:
   dot or space are refused with `invalid_file_scope`. A
   memory-reader task gets the Agent home read-only and its own run directory
   (`<home>/.byok/runs/<name>`, its cwd) read+write; the rest of `.byok` stays
-  internal. Root ids `home` and `run` are reserved and refused with
+  internal. The SDK reserves the root ids `home`, `run` and `skills`.
+  Rename a configured workspace root with one of those ids to avoid
   `invalid_file_scope`. After admission each root is revalidated once
   before the runtime starts, and a root that no longer resolves fails the task
   with `file_scope_unavailable`. The SDK `read`/`write`/`edit`/`find`/`grep`/
@@ -1283,7 +1284,6 @@ linked JSON schema for full array/union shapes and descriptions.
 | `runtimes.pi` | advanced | object |
 | `runtimes.pi.durableLane` | advanced | boolean |
 | `runtimes.pi.agentUserContext` | advanced | "excluded" / "inherit" |
-| `runtimes.pi.agentSkillPaths` | advanced | array |
 | `runtimes.pi.versionPolicy` | advanced | object |
 | `runtimes.pi.versionPolicy.qualifiedVersion` | required when parent is set | string |
 | `runtimes.pi.versionPolicy.unqualified` | required when parent is set | "allow" / "block" / "warn" |
@@ -1467,6 +1467,7 @@ Manifest transition: **0.48.0 → 0.48.0**. Versions and entries below come from
 | Entry | Impact | Change and migration |
 |-------|--------|----------------------|
 | task-scoped-skills-registry | additive | @byok-sdk/client adds DaemonConfig.skills, the synchronous bytes-locked SkillRegistry (with SkillRegistryError, SkillRevisionConflictError, and SkillProjectionIntegrityError), Daemon.status().skills, Daemon.reloadSkills, control-socket skills.reload, and redacted effective-config skill reporting. Retention protects pinned skill-pack revisions referenced by the live snapshot. [Migration](../docs/spec.md#local-skill-registry-and-bytes-locked-snapshot) |
+| task-scoped-skills-pi-cutover | breaking | Register Host skills in DaemonConfig.skills and select them in each offer or template with requiredSkills. Remove agentSkillPaths from Pi adapter and runtime config and remove projectSkillPack and ProjectedSkillPack. Keep installSkillPacks for pack sources. Rename any toolAuthorization.fileScope.roots entry with id 'skills', which the SDK now reserves for projected skills. Upgrade the Pi adapter and RPC host together for launch format v12. [Migration](../docs/spec.md#task-scoped-skills) |
 <!-- generated:migrations:end -->
 
 ## Maintaining this guide

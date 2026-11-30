@@ -65,6 +65,22 @@ describe('Pi file-scope launch serialization (#1061 slice 3)', () => {
     expect(verified.roots[0]?.path).toBe(grant.roots[0]?.path);
   });
 
+  it('round-trips the read-only skills root and binds it to its directory identity', async () => {
+    const home = await tmpDir('byok-launch-home-');
+    const skillsRoot = await tmpDir('byok-launch-skills-');
+    const grant = await resolveFileScopeGrant({
+      fileScope: { mode: 'home' }, home: { path: home, identity: await identityOf(home) },
+      attempt: { homeAccess: 'writer' }, skillsRoot,
+    });
+    const serialized = serializeFileScopeGrant(grant);
+    expect(await verifySerializedFileScopeGrant(parseOrThrow(serialized))).toEqual(grant);
+    const replacement = await tmpDir('byok-launch-skills-replacement-');
+    expect(await verifyFailure({ ...serialized, skills: { ...serialized.skills!, path: replacement, lexicalPath: replacement } }))
+      .toMatchObject({ reason: 'root_identity_changed', rootId: 'skills' });
+    expect(() => parseOrThrow({ ...serialized, mode: 'memory' })).toThrow();
+    expect(() => parseOrThrow({ ...serialized, skills: { ...serialized.skills, access: 'write' } })).toThrow();
+  });
+
   it('refuses a grant whose admitted root no longer matches its digest', async () => {
     const grant = await grantFixture();
     // Replace the workspace root with a real, different directory while

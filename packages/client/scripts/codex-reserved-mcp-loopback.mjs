@@ -173,7 +173,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
       const prepared = await adapter.prepare({ offer, descriptor: adapter.descriptor, requiredToolsetIds: [], mcpServers });
       if (prepared.kind !== 'prepared') throw new Error(`Codex refused preparation: ${prepared.reason}`);
       scratch = await createExecutionScratch({ root: join(caseRoot, 's') });
-      const manifest = sealRuntimeOperationManifest({ taskId: `loopback-${id}`, runtimeId: adapter.descriptor.id, descriptor: adapter.descriptor, requiredToolsetIds: [], agentRef: { agentId: `loopback-agent-${id}`, profileRevision: 'r1' }, cwd: workspace, lease: { leaseId: `loopback-${id}`, canonicalHome: workspace }, workspace: { workspaceDir: workspace }, forwardedEnvironmentNames: Object.keys(env).sort() });
+      const manifest = sealRuntimeOperationManifest({ taskId: `loopback-${id}`, runtimeId: adapter.descriptor.id, descriptor: adapter.descriptor, requiredToolsetIds: [], requiredSkillIds: [], agentRef: { agentId: `loopback-agent-${id}`, profileRevision: 'r1' }, cwd: workspace, lease: { leaseId: `loopback-${id}`, canonicalHome: workspace }, workspace: { workspaceDir: workspace }, forwardedEnvironmentNames: Object.keys(env).sort() });
       const start = prepared.operation.start({ scratch, kind: 'instruction', instruction: offer.instruction, env, manifest, mcpServers,
         ...(mcpToolApprovals === undefined ? {} : { mcpToolApprovals }),
       });

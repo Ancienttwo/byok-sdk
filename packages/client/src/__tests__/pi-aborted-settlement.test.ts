@@ -137,7 +137,7 @@ const __executionScratch = inertScratch();
   const runtimeLaunch = await admitted.operation.resolveRuntimeLaunch!({ scratch: __executionScratch,  kind: 'instruction', cwd, env: {},  });
   const manifest = sealRuntimeOperationManifest({
     taskId: 'p2-synthetic', runtimeId: adapter.descriptor.id, descriptor: adapter.descriptor,
-    requiredToolsetIds: [], workspace: { workspaceDir: cwd }, forwardedEnvironmentNames: [],
+    requiredToolsetIds: [], requiredSkillIds: [], workspace: { workspaceDir: cwd }, forwardedEnvironmentNames: [],
   });
   session = await admitted.operation.start({ scratch: (runtimeLaunch).scratch,  kind: 'instruction', runtimeLaunch, manifest, instruction: offer.instruction, env: {}, mcpEnv: {} });
   return session.events[Symbol.asyncIterator]();

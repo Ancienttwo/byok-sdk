@@ -53,6 +53,7 @@ checks the running model's image support before delivery.
 | Image input declared by descriptor | `images` | no | no | no | no | no | no | no | yes | no |
 | Display-only message draft | `messageDraft` | no | yes | yes | no | yes | yes | no | yes | yes |
 | Task-scoped MCP toolsets | `mcpToolsets` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| Task-scoped Host skills | `skills` | no | no | no | no | no | no | no | yes | no |
 | Interactive approval channel | `approvalInteractive` | no | no | no | no | no | no | no | no | no |
 | Tool authorization `auto` | `toolAuthorizationAuto` | no | yes | no | no | no | no | no | yes | yes |
 | Prepared lane | `preparedLane` | no | no | no | no | no | no | no | yes | no |
@@ -934,7 +935,7 @@ that appear when inherited and are absent under `excluded`:
 `userOutputStyle` and `userMemory` read `yes (no source)`: Pi 1.7.0 has a fixed
 system-prompt preamble with no style setting (themes only color the UI and the
 HTML export), and no native memory. The same cases show that Host-authorized
-`agentSkillPaths` and `agentExtensionPaths` still reach the model under
+task skills and `agentExtensionPaths` still reach the model under
 `excluded`. Pi
 has no user MCP configuration and no transcript switch, so `userMcpServers`
 and `sessionPersistence` are `no`. The durable lane declares no isolation bit,
@@ -1768,85 +1769,29 @@ built-in runtime name does not inherit them.
 
 ## Host-provided skills by runtime (#1846)
 
-A Host can load a skill it authored into a task only where the adapter has an
-explicit option for it. That is one runtime and one lane today. The rows below
-were read from each adapter's constructor options and launch arguments on
-`main`, not from documentation.
+Register local `SKILL.md` files or directories and installed pack names in
+`DaemonConfig.skills`. Select them for each Agent offer with `requiredSkills`.
+The daemon resolves the requested IDs from one snapshot and copies the
+verified files into the task's scratch directory before claim. Pi receives
+the selected directories as per-operation `additionalSkillPaths`. When the
+offer has a file scope, the scoped file tools allow reads through the
+read-only `skills` root.
 
-| Runtime | Host-provided skills today | Where it comes from |
-| --- | --- | --- |
-| Pi, ordinary RPC lane | yes | `DaemonConfig.runtimes.pi.agentSkillPaths` or `PiAdapterOptions.agentSkillPaths`, absolute files or directories, passed to Pi as `additionalSkillPaths` by the RPC host |
-| Pi, prepared and durable lanes | no | The lanes reject explicit resource paths before spawning |
-| Claude | no | `ClaudeAdapterOptions` has no skill option and the launch adds no skill flag; the user's own skills still load |
-| Codex | no | `CodexAdapterOptions` has no skill option; `features.plugins=false` removes plugin skills only, and `$HOME/.agents/skills` still loads |
-| dsh | no option | The adapter sets `DSH_HOME` to the Host-named `runtimes.dsh.home` and `DSH_AGENTS_HOME` to an empty `byok-agents-home` directory in it; the SDK projects no skill into either |
-| agy | no option | agy reads skills from `<home>/.gemini/config/skills/` below the Host-named `runtimes.agy.home`, and `ensureAgyHome` writes only its own `.gemini/antigravity-cli/settings.json` there |
-| Grok | no | `GrokAdapterOptions` has no skill option |
-| OpenCode | no | `OpenCodeAdapterOptions` has no skill option, and the adapter provides no home |
+| Runtime lane | `capabilities.skills` |
+| --- | --- |
+| Pi ordinary RPC | yes |
+| Pi prepared, durable and memory-only | no |
+| Claude, Codex, dsh, agy, Grok, Cursor and OpenCode | no |
 
-Each `no` is a missing adapter option, not a runtime limitation. The positive
-controls of the [runtime contract suite](runtime-contract.md) show that a skill
-placed in the directory the SDK already uses does reach the model: one in
-`DSH_AGENTS_HOME` for dsh (`dsh.contract.ts`) and
-`<home>/.gemini/config/skills/` for agy (`agy.contract.ts`).
+The adapter declares `skills: true` after the
+[runtime contract suite](runtime-contract.md) proves that a selected Host skill
+reaches the model and an unselected one stays out. The daemon advertises
+`skill-selection` when a configured adapter declares support. User skills
+follow the runtime's existing `isolation.userSkills` behavior.
 
-A Host may still write files itself into a directory it names, such as
-`runtimes.dsh.home` or `runtimes.agy.home`. That is the Host's own file, not an
-SDK seam. The positive controls show that those runtimes read that layout at
-the qualified version; they are a test writing the SDK's own root, not a
-contract that a task receives a Host's file, and the layout can change with
-the runtime's version. The rows above state what an adapter option declares
-and the SDK guarantees. The one Host-skill seam is the Pi one (#2169); another
-runtime joins it under the same key only with a contract-suite positive
-control that shows the model received the skill.
-
-`DaemonConfig.runtimes.pi.agentSkillPaths` (`PiRuntimeConfig` for
-`createRuntimeAdapters`) projects to `PiAdapterOptions.agentSkillPaths`.
-`agentExtensionPaths` stays an `embedded-only` adapter option. The rules:
-
-- **Paths.** Absolute, unique and without NUL; config check reports any other
-  value as `DaemonConfigInvalidError` at `runtimes.pi.agentSkillPaths`. The
-  list is frozen at adapter construction and applies to Agent RPC operations,
-  including resume. A path may name a `SKILL.md` file or a directory Pi
-  scans for skills. Pi owns skill parsing and its advisory diagnostics (see
-  [Pi explicitly authorized resources](#pi-explicitly-authorized-resources)).
-- **Existence.** Checked when an Agent task starts, not at config check: the
-  adapter refuses a missing or unreadable path before Pi spawns, as a
-  non-retryable `RuntimeExecutionFailure`, and the RPC host checks again at
-  its digest-bound boundary.
-- **Symlinks and owner.** Symlinks are followed and the owner and mode are not
-  checked. The Host names the path; it is trusted as `agentExtensionPaths`,
-  which runs Host-chosen code, already is.
-- **Lanes.** The prepared lane refuses Agent resources before spawning. A
-  non-empty list with `runtimes.pi.durableLane` is a config error, because the
-  durable lane runs no Agent resources. A memory-reader operation passes none.
-  Under a `keys-profile` launch the paths travel in the digest-bound host
-  config, which the keys launcher forwards without reading.
-- **File scope.** Skill paths are Host inputs the RPC host loads; they are not
-  part of the offer's file-scope grant and do not widen what the Agent's tools
-  reach. Pi lists each skill's name, description and path in the system
-  prompt and tells the model to load it with `read`. Under a file-scoped offer
-  the SDK's scoped `read` refuses a path outside the granted roots
-  (`file_scope_denied`, `outside_scope`), so the model cannot load the skill on
-  its own; a `/skill:<name>` instruction still expands it, because the host
-  reads the file. A skill the model must load itself under a file scope has to
-  sit under a granted root.
-
-For Claude and Codex the absence is narrower than for the rest: the user's own
-skills keep loading even under `agentUserContext: 'excluded'`, because Claude
-reads them from its config directory ([`agentUserContext`](#agentusercontext))
-and Codex reads `$HOME/.agents/skills` outside `CODEX_HOME`
-([Codex `agentUserContext`](#agentusercontext-codex)). A Host-provided skill
-would sit beside the user's rather than replace it.
-
-The one SDK-owned skill store is not a runtime option. `installSkillPacks`
-and `projectSkillPack`
-(`packages/client/src/daemon/skill-pack-installer.ts`, exported from
-`@byok-sdk/client`) install verified packs into a content-addressed store and
-copy one pack into a directory the Host names. The Host then points the
-runtime's own configuration at that directory, because the SDK never writes
-into a vendor CLI's skill directory (see
-[Skill pack delivery](spec.md#skill-pack-delivery)).
+Use `installSkillPacks` to fill the content-addressed store for registry
+`{ pack }` sources. See [Task-scoped skills](spec.md#task-scoped-skills) for
+admission, lane restrictions and migration.
 
 ## References and ownership
 
@@ -1865,25 +1810,9 @@ into a vendor CLI's skill directory (see
 
 ### Pi explicitly authorized resources
 
-Pi ordinary RPC Agent operations accept `agentSkillPaths` and `agentExtensionPaths`
-(default `[]`), independently of `agentUserContext` and `auto | all` tool
-authorization. Supply absolute local paths; no package download selectors or implicit user-directory discovery are added by these options.
-For example, a Host can exclude personal context while loading one task skill:
-
-```ts
-new PiAdapter({
-  agentUserContext: 'excluded',
-  agentSkillPaths: ['/approved/skills/research/SKILL.md'],
-  agentExtensionPaths: ['/approved/extensions/research.ts'],
-});
-```
-
-The Host authorizes the extension as executable code, including resources it
-registers. This is not a sandbox. Default/inherit behavior and non-Agent operations
-are unchanged. Explicit resource loading requires the ordinary RPC lane; prepared
-and durable lanes reject it. Resource selection remains adapter scoped, so
-different task resources require separately configured adapters.
-
-Explicit skill paths must exist and be readable. Pi remains the authority for
-skill parsing and its advisory diagnostics: a readable path that yields no valid
-skill is not promoted to a fatal error by the SDK.
+Embedded Hosts can give Pi ordinary RPC Agent operations trusted executable
+extensions using `PiAdapterOptions.agentExtensionPaths`, a list of absolute
+local paths. This adapter option applies independently of `agentUserContext`
+and `auto | all` tool authorization. The Host authorizes the extension code
+and resources it registers. To select Host skills for each operation, use
+the [task-scoped registry and selection](#host-provided-skills-by-runtime-1846).

@@ -7,8 +7,7 @@
  * lock file → append an audit line. Any failure at any step refuses the whole
  * pack; there is no partial install and no degraded mode.
  *
- * Three properties worth stating outright, because each is a thing that could
- * have been done more conveniently and wrong:
+ * The installer verifies capability and stores each revision by content hash.
  *
  * 1. **Capability first, fetch second.** {@link installSkillPacks} asserts
  *    `skills.pack` against the declaration BEFORE issuing any request, and
@@ -20,16 +19,7 @@
  *    `<dataDir>/skill-packs/<name>/<hash>/`, which is written fresh and only
  *    then pointed at by `lock.json`. A device therefore never has a half-
  *    overwritten pack: the previous version stays intact and addressable until
- *    the new one is complete.
- * 3. **Copy, never symlink.** {@link projectSkillPack} copies bytes into the
- *    host's target directory. A symlink would make the projected skill mutate
- *    under a runtime whenever the store changed, and would export the store's
- *    own layout into a directory the host owns.
- *
- * What this module does NOT do: decide where a vendor CLI keeps its skills.
- * That layout is host policy (K4). The SDK owns its own store and hands the
- * host a projection call; it never writes to `~/.claude/skills` or its
- * equivalents.
+ *    the new one is complete. The daemon copies verified bytes from pinned revisions into task scratch.
  */
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -251,22 +241,6 @@ async function getJson(
 /** The store root this module owns. */
 export function skillPacksRoot(dataDir: string): string {
   return path.join(dataDir, SKILL_PACKS_DIRNAME);
-}
-
-/**
- * Joins a pack-relative path onto a base directory, refusing anything that does
- * not stay inside it.
- *
- * Core's path rule already makes traversal unexpressible, and this is checked
- * again anyway: the two checks fail for different reasons (a grammar violation
- * versus a resolved path that escaped), and the one that runs immediately
- * before the write is the one that has the final say about where bytes land.
- */
-function resolveInside(baseDir: string, relative: string): string {
-  if (!isSkillPackPathSafe(relative)) {
-    throw new SkillPackInstallError('store_unsafe', `${JSON.stringify(relative)} is not a safe pack-relative path.`);
-  }
-  return resolveRootedPath(baseDir, relative);
 }
 
 /** Internal store prefixes are not part of the public pack-relative length cap. */
@@ -581,8 +555,7 @@ async function installOne(
  * remainder onto the pack root to name the revision directory, so anything
  * other than a 64-character hex digest there is a path component chosen by
  * whoever wrote the file. A prefix-only check would let `sha256:../../..`
- * relocate the store root, and every later containment check — including
- * {@link projectSkillPack}'s — measures against that already-escaped base.
+ * relocate the store root, and every later containment check measures against that already-escaped base.
  */
 function isLockShaped(value: unknown): value is SkillPackLock {
   const lock = value as Partial<SkillPackLock> | null;
@@ -621,97 +594,5 @@ export async function readInstalledSkillPack(dataDir: string, name: string): Pro
     name,
     lock: parsed,
     directory: path.join(packRoot, parsed.content_hash.slice('sha256:'.length)),
-  };
-}
-
-export interface ProjectedSkillPack {
-  readonly name: string;
-  readonly contentHash: string;
-  readonly targetDir: string;
-  readonly files: readonly string[];
-}
-
-/**
- * Copies an installed pack's files into a host-chosen directory.
- *
- * Copy, not symlink, and re-verified on the way out: the store is on the same
- * machine as whatever else runs there, so the bytes are hashed again and
- * compared against the lock before they are handed to a runtime. An install
- * that was verified last week is not evidence about the file on disk today.
- *
- * @throws {SkillPackInstallError} `store_unsafe` for a missing pack, a symlink
- * anywhere in the pack, or a file whose bytes no longer match the lock.
- */
-export async function projectSkillPack(
-  dataDir: string,
-  name: string,
-  targetDir: string,
-): Promise<ProjectedSkillPack> {
-  const gate = await acquirePathMutationGate({ scope: 'skill-pack-store', targetPath: skillPacksRoot(dataDir) }, { waitMs: 1_000 });
-  try { return await projectSkillPackUnderGate(dataDir, name, targetDir); }
-  finally { await gate.release(); }
-}
-
-async function projectSkillPackUnderGate(dataDir: string, name: string, targetDir: string): Promise<ProjectedSkillPack> {
-  const installed = await readInstalledSkillPack(dataDir, name);
-  if (installed === undefined) {
-    throw new SkillPackInstallError('store_unsafe', `no installed skill pack named ${JSON.stringify(name)}.`, {
-      packName: name,
-    });
-  }
-  await secureSkillPacksDir(dataDir);
-
-  const copied: string[] = [];
-  const paths: { source: string; destination: string }[] = [];
-  // Check the complete layout before copying any bytes. Keep reads per-file,
-  // rather than retaining a second in-memory copy of the whole installed pack.
-  for (const file of installed.lock.files) {
-    resolveInside(installed.directory, file.path);
-    let source: string;
-    try {
-      source = await checkedFile(dataDir, `${SKILL_PACKS_DIRNAME}/${name}/${installed.lock.content_hash.slice('sha256:'.length)}/${file.path}`, false);
-    } catch (cause) {
-      throw new SkillPackInstallError('store_unsafe', `installed skill pack ${JSON.stringify(name)} has an unsafe path at ${JSON.stringify(file.path)}.`, { cause, packName: name });
-    }
-    const destination = await checkedFile(targetDir, file.path, true);
-    paths.push({ source, destination });
-  }
-  for (const [index, file] of installed.lock.files.entries()) {
-    const { source, destination } = paths[index]!;
-    let bytes: Buffer;
-    try {
-      bytes = await fs.readFile(source);
-    } catch (cause) {
-      throw new SkillPackInstallError(
-        'store_unsafe',
-        `installed skill pack ${JSON.stringify(name)} is missing ${JSON.stringify(file.path)}.`,
-        { cause, packName: name },
-      );
-    }
-    if ((hashBytes(bytes) as string) !== file.sha256 || bytes.byteLength !== file.bytes) {
-      throw new SkillPackInstallError(
-        'store_unsafe',
-        `installed skill pack ${JSON.stringify(name)} no longer matches its lock at ${JSON.stringify(file.path)}.`,
-        { packName: name },
-      );
-    }
-
-    await atomicWriteFile(destination, bytes, { mode: FILE_MODE });
-    copied.push(file.path);
-  }
-
-  await appendAuditLine(dataDir, {
-    ts: new Date().toISOString(),
-    event: 'skill-pack-projected',
-    name: installed.name,
-    contentHash: installed.lock.content_hash,
-    files: copied.length,
-  });
-
-  return {
-    name: installed.name,
-    contentHash: installed.lock.content_hash,
-    targetDir: path.resolve(targetDir),
-    files: copied,
   };
 }
