@@ -287,6 +287,26 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
   expect(view.items.filter(item => item.kind === 'ended').map(item => item.end.conclusion)).toEqual(['no_reply', 'cancelled']);
   expect(view.items.at(-1)).toMatchObject({ turnId: 't5', draft: { text: 'typing' } });
 
+  // Widgets keep their anchor and key: after its input or status row, in numeric order, and folded by the anchor alone.
+  const widget = (id: `w${number}`, anchor: number, rev = 1) => ({ anchor, item: {
+    kind: 'widget' as const, specVersion: 1 as const, id, rev, state: 'ready' as const, component: 'progress' as const, props: { label: id }, snapshot: null,
+  } });
+  const withWidgets = (rev: number) => conversationItems('b', {
+    entries: [
+      { seq: 1, kind: 'input', botId: 'b', actionId: 'a1', text: 'one', turnId: 't1', at: 0 },
+      { seq: 3, kind: 'clear', botId: 'b', actionId: 'c1', at: 0 },
+      { seq: 4, kind: 'input', botId: 'b', actionId: 'a2', text: 'two', turnId: 't2', at: 0 },
+      { seq: 5, kind: 'reply', botId: 'b', turnId: 't2', taskId: 'k2', text: 'reply two', at: 0 },
+    ],
+    ended: [], open: [], questions: [], drafts: new Map(), taskReasons: new Map(),
+    widgets: [widget('w1', 0), widget('w2', 1), widget('w9', 4, rev), widget('w10', 4)],
+  }).items.map(item => [item.key, 'folded' in item ? item.folded : undefined, 'rev' in item ? item.rev : undefined]);
+  expect(withWidgets(1)).toEqual([
+    ['w1', true, 1], ['e1', true, undefined], ['w2', true, 1], ['e3', undefined, undefined],
+    ['e4', false, undefined], ['w9', false, 1], ['w10', false, 1], ['e5', false, undefined],
+  ]);
+  expect(withWidgets(2)).toEqual(withWidgets(1).map(([key, folded, rev]) => [key, folded, key === 'w9' ? 2 : rev]));
+
   const row = (id: string, archived = false) => ({ ...WRITER, id, archived });
   const ready = { revision: '1', readyRevision: '1' }, bots = { a: ready, b: { revision: '2', readyRevision: '1' }, c: ready, d: ready, e: ready, f: ready };
   const states = botViews([row('z', true), row('a'), row('b'), row('c'), row('d'), row('e')], { team: { bots: bots as never }, questions: {

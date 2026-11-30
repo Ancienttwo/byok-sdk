@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import os from 'node:os';
@@ -22,7 +24,7 @@ import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand, startFresh } from './recovery.ts';
 import { superviseHost } from './supervise.ts';
 import { mcpToolsetsFile } from './settings/mcp-store.ts';
-import { WIDGET_TOOLSET_AUDIENCE } from './widgets/protocol.ts';
+import { WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID } from './widgets/protocol.ts';
 
 let root: string;
 const options = (): HostCompositionOptions => ({
@@ -37,6 +39,33 @@ const makeRoot = async () => {
   // Short and real: the daemon's mutex socket path must fit the platform limit.
   root = await realpath(await mkdtemp(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'byok-desk-')));
 };
+
+const widgetServer = { command: process.execPath, args: ['-e', '0'] };
+const toolsetsFile = (toolsets: Record<string, string>) => JSON.stringify({ schemaVersion: 1, toolsets: Object.fromEntries(
+  Object.entries(toolsets).map(([id, server]) => [id, { config: { mcpServers: { [server]: { command: process.execPath } } }, botAdmitted: true }])) });
+const toolsetIds = (count: number) => Array.from({ length: count }, (_, index) => `t${String(index + 1).padStart(2, '0')}`);
+
+/** Every file in `host/` with its size, mtime and hash. */
+const hostFiles = async (dir: string) => Promise.all((await readdir(dir)).sort().map(async name => {
+  const file = path.join(dir, name);
+  const { size, mtimeMs } = await stat(file);
+  return { name, size, mtimeMs, sha256: createHash('sha256').update(await readFile(file)).digest('hex') };
+}));
+
+/** Starts a supervised Host and returns the first `stopped` state, after its shutdown. */
+async function stoppedState(config: HostCompositionOptions): Promise<HostState> {
+  const input = new PassThrough(), output = new PassThrough();
+  const stopped = new Promise<HostState>(resolve => createInterface({ input: output }).on('line', line => {
+    const message = JSON.parse(line) as { event?: string; state: HostState };
+    if (message.event === 'state' && message.state.state === 'stopped') resolve(message.state);
+  }));
+  const host = superviseHost(config, { input, output });
+  input.write(encodeMessage({ id: 1, method: 'hello', params: { bridgeVersion: BRIDGE_VERSION } }));
+  const state = await Promise.race([stopped, host.then(() => { throw new Error('The Host ended before it stopped'); })]);
+  input.write(encodeMessage({ id: 2, method: 'shutdown' }));
+  await host;
+  return state;
+}
 
 /** A keys store as 0.41.0 wrote it: the current table rebuilt with the CHECK set before `opencode-go`. */
 async function createKeysStore041(file: string): Promise<void> {
@@ -245,6 +274,125 @@ describe('desktop Host composition', () => {
     await expect(composeHost(config)).rejects.toMatchObject({ name: 'HostStoppedError', cause: { name: 'McpToolsetsDamagedError' } });
     expect(await readFile(file, 'utf8')).toBe(text);
     await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('keeps the reserved toolset through a refused edit and a rollback, and leaves it one place in each Bot selection', { timeout: 120_000 }, async () => {
+    await makeRoot();
+    const config = { ...options(), widgetServer };
+    const file = mcpToolsetsFile(config.hostStorageRoot);
+    const ids = toolsetIds(16);
+    await mkdir(path.dirname(file), { recursive: true });
+    // `t16` and `spare` share a server name, which is allowed while no Bot selects both.
+    const bytes = toolsetsFile({ ...Object.fromEntries(ids.map(id => [id, id])), spare: 't16' });
+    await writeFile(file, bytes);
+    const runtime = new ResultStubAdapter();
+    Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
+    const policy = vi.spyOn(BotCollaboration.prototype, 'setReadOnlyToolsets');
+    const host = await composeHost(config);
+    try {
+      const { handlers } = host.domains;
+      const admitted = [WIDGET_TOOLSET_ID, 'spare', ...ids];
+      const live = () => host.daemon.status().toolsets.toolsets.map(({ id }) => id).sort();
+      const before = await handlers['settings.toolsets'](undefined);
+      expect(before.toolsets.map(({ id }) => id).sort()).toEqual(['spare', ...ids]);
+      expect(live()).toEqual(admitted);
+
+      const server = (name: string) => ({ mcpServers: { [name]: { command: process.execPath } } });
+      const refused = { ok: false, code: 'mcp_toolset_reserved_server' };
+      for (const [id, name] of [[WIDGET_TOOLSET_ID, 'free'], ['free', WIDGET_TOOLSET_ID]] as const) {
+        await expect(handlers['settings.saveToolset']({ id, config: server(name), botAdmitted: true, expectedRevision: before.revision })).resolves.toMatchObject(refused);
+        await writeFile(file, toolsetsFile({ [id]: name }));
+        await expect(handlers['settings.reloadToolsets'](undefined)).rejects.toThrow('reserves');
+        await writeFile(file, bytes);
+      }
+      expect(policy).not.toHaveBeenCalled();
+
+      // The write fails after the daemon and K8 took the edit, so both go back.
+      await rename(file, `${file}.saved`);
+      await mkdir(file);
+      await expect(handlers['settings.removeToolset']({ id: 'spare', expectedRevision: before.revision })).rejects.toMatchObject({ code: 'method_failed' });
+      await rmdir(file);
+      await rename(`${file}.saved`, file);
+      expect(policy.mock.calls.map(([next]) => [...next].sort())).toEqual([[WIDGET_TOOLSET_ID, ...ids], admitted]);
+      expect(live()).toEqual(admitted);
+      expect(await handlers['settings.toolsets'](undefined)).toEqual(before);
+
+      const writer = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
+      const save = (toolsets: string[]) => handlers['k8.saveBot']({ ...writer, toolsets, toolsetsRevision: before.revision });
+      await expect(save(ids.slice(0, 15))).resolves.toBeNull();
+      const roster = () => readSqliteFileUnchanged(path.join(path.dirname(file), 'store.sqlite'), db => [
+        db.prepare(`SELECT value FROM meta WHERE key = 'team_revision'`).get(), db.prepare('SELECT * FROM bots').all(),
+      ]);
+      const saved = roster();
+      await expect(save(ids)).rejects.toThrow('Too many MCP toolsets for Bot Writer');
+      expect(roster()).toEqual(saved);
+    } finally {
+      await host.close();
+      adapters.mockRestore();
+      policy.mockRestore();
+    }
+  });
+
+  it.each([
+    ['id', { [WIDGET_TOOLSET_ID]: 'free' }],
+    ['server name', { free: WIDGET_TOOLSET_ID }],
+  ])('stops before any write when the MCP registry uses the reserved %s', async (_case, toolsets) => {
+    await makeRoot();
+    const config = { ...options(), widgetServer };
+    const file = mcpToolsetsFile(config.hostStorageRoot);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, toolsetsFile(toolsets));
+    const before = await hostFiles(path.dirname(file));
+    expect(await stoppedState(config)).toMatchObject({ state: 'stopped', storeRefused: false, reason: expect.stringContaining('reserves') });
+    expect(await hostFiles(path.dirname(file))).toEqual(before);
+  });
+
+  it.each([
+    ['closed cleanly', 16], ['with -wal and -shm', 16], ['with only -wal', 16], ['with -wal and -shm', 15],
+  ] as const)('checks a v2 store %s whose Bot has %i toolsets before any write', { timeout: 60_000 }, async (wal, count) => {
+    await makeRoot();
+    const config = { ...options(), widgetServer };
+    const file = mcpToolsetsFile(config.hostStorageRoot);
+    const hostDir = path.dirname(file), store = path.join(hostDir, 'store.sqlite');
+    await mkdir(hostDir, { recursive: true });
+    await copyFile(new URL('./store/fixtures/store-v2.sqlite', import.meta.url), store);
+    const ids = toolsetIds(count);
+    await writeFile(file, toolsetsFile(Object.fromEntries(ids.map(id => [id, id]))));
+    // Without a clean close, only the WAL holds this selection. There is no K8 ledger here, so no Turns either.
+    execFileSync(process.execPath, ['--no-warnings', '-e', `
+      const { DatabaseSync } = require('node:sqlite');
+      const db = new DatabaseSync(process.argv[1]);
+      db.exec('PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0');
+      db.prepare("UPDATE bots SET toolsets = ? WHERE id = 'writer'").run(process.argv[2]);
+      db.exec('DELETE FROM entries; DELETE FROM turns');
+      if (process.argv[3] === 'closed cleanly') db.close();
+      process.exit(0);
+    `, store, JSON.stringify(ids), wal]);
+    if (wal === 'with only -wal') await rm(`${store}-shm`);
+    const before = await hostFiles(hostDir);
+    expect(before.map(({ name }) => name)).toEqual(['mcp-toolsets.json', 'store.sqlite',
+      ...wal === 'with -wal and -shm' ? ['store.sqlite-shm'] : [], ...wal === 'closed cleanly' ? [] : ['store.sqlite-wal']]);
+
+    if (count === 16) {
+      expect(await stoppedState(config)).toMatchObject({ state: 'stopped', storeRefused: false, reason: expect.stringMatching(/^Bot Writer has too many MCP toolsets/) });
+      expect(await hostFiles(hostDir)).toEqual(before);
+      return;
+    }
+    const runtime = new ResultStubAdapter();
+    Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
+    try {
+      const host = await composeHost(config);
+      try {
+        expect((await host.domains.handlers['k8.view']({ botId: 'writer' })).bots.find(({ id }) => id === 'writer')?.toolsets).toEqual(ids);
+      } finally {
+        await host.close();
+      }
+    } finally {
+      adapters.mockRestore();
+    }
+    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(3);
   });
 
   it('migrates a v1 transcript and carries only the selected Bot toolsets into frozen executions', { timeout: 60_000 }, async () => {
