@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { ADDED, GOLDEN, HOST_REFUSED, LIVE_UPDATES, peers, priceTrend, REFUSED, relativeTrend } from './fixtures.ts';
 import { WIDGET_LIMITS } from './limits.ts';
 import {
-  ARGS_SCHEMAS, FINANCE_SNAPSHOTS, renderWidgetInputSchema, type FinanceComponent, type FinanceModelArgs,
+  ARGS_SCHEMAS, FINANCE_SNAPSHOTS, renderWidgetInputSchema, type FinanceComponent, type FinanceModelArgs, type ModelArgs,
 } from './spec.ts';
 import type { WidgetFailure, WidgetOutcome } from './types.ts';
 import { buildWidgetItem, validateWidgetArgs } from './validate.ts';
@@ -52,6 +52,10 @@ describe('golden fixtures', () => {
     expect({ error: refused.error, pointers: refused.issues.map(({ pointer }) => pointer) }).toEqual({ error, pointers });
   });
 
+  it.each(REFUSED.filter(({ name }) => name === 'w27' || name === 'w28'))('$name is refused by the advertised schema too', ({ args }) => {
+    expect(advertised.safeParse(args).success).toBe(false);
+  });
+
   it.each(HOST_REFUSED)('$name has valid arguments', ({ args }) => {
     expect(validateWidgetArgs({ ...args }).ok).toBe(true);
   });
@@ -78,6 +82,46 @@ describe('arguments', () => {
     args.pad = 'x'.repeat(WIDGET_LIMITS.argsBytes - Buffer.byteLength(JSON.stringify(args)));
     expect(failure(validateWidgetArgs(args)).error).toBe('widget_unknown_component');
     expect(failure(validateWidgetArgs({ ...args, pad: `${args.pad}x` })).error).toBe('widget_too_large');
+    expect(failure(validateWidgetArgs({ ...args, pad: `${args.pad}xx` })).error).toBe('widget_too_large');
+  });
+
+  it('counts an infinite number as the null that JSON.stringify writes, then refuses it', () => {
+    const input = JSON.parse('{"numbers":[1e999,-1e999],"pad":""}');
+    const args = { component: 'price_chart', props: {}, snapshotRef: { ...ref, input } };
+    input.pad = 'x'.repeat(WIDGET_LIMITS.argsBytes - Buffer.byteLength(JSON.stringify(args)));
+    expect(Buffer.byteLength(JSON.stringify(args))).toBe(32_768);
+    expect(summary(validateWidgetArgs(args))).toEqual(['widget_invalid', '/snapshotRef/input/numbers/0 not-plain-json']);
+    input.pad += 'x';
+    expect(summary(validateWidgetArgs(args))).toEqual(['widget_too_large', ' over-cap']);
+  });
+
+  it.each<[string, unknown]>([
+    ['array', Array.from({ length: 200_000 }, () => 0)],
+    ['object', Object.fromEntries(Array.from({ length: 200_000 }, (_, index) => [index, 0]))],
+    ['string', 'x'.repeat(200_000)],
+  ])('refuses a very large %s as too large', (_name, props) => {
+    expect(summary(validateWidgetArgs({ component: 'text', props }))).toEqual(['widget_too_large', ' over-cap']);
+  });
+
+  it.each<[string, Record<string, unknown>, string]>([
+    ['Date props', { props: new Date(0), snapshotRef: ref }, '/props'],
+    ['a Date as snapshotRef.input', { props: {}, snapshotRef: { ...ref, input: new Date(0) } }, '/snapshotRef/input'],
+    ['a class instance inside snapshotRef.input', { props: {}, snapshotRef: { ...ref, input: { a: [new URL('https://example.com')] } } }, '/snapshotRef/input/a/0'],
+  ])('refuses %s', (_name, args, pointer) => {
+    expect(summary(validateWidgetArgs({ component: 'price_chart', ...args }))).toEqual(['widget_invalid', `${pointer} not-plain-json`]);
+  });
+
+  it('refuses a Date in the record schema itself', () => {
+    const args = { component: 'price_chart', props: {}, snapshotRef: { ...ref, input: new Date(0) } };
+    expect(ARGS_SCHEMAS.get('price_chart')?.safeParse(args).error?.issues[0]?.path).toEqual(['snapshotRef', 'input']);
+  });
+
+  it('returns a copy of the arguments', () => {
+    const rows = [{ a: 'x' }];
+    const parsed = validateWidgetArgs({ component: 'table', props: { columns: [{ key: 'a', label: '', type: 'text' }], rows } });
+    const before = JSON.stringify(parsed);
+    rows[0]!.a = 'changed';
+    expect(JSON.stringify(parsed)).toBe(before);
   });
 
   it('returns snapshotRef.input with every own key and value', () => {
@@ -204,6 +248,41 @@ describe('snapshots', () => {
     expect(snapshotIssues('change_list', { asOf, items })).toEqual(['widget_too_large', ' over-cap']);
   });
 
+  it('copies the tool result and the props into the item', () => {
+    const payload = structuredClone(peers);
+    const args: FinanceModelArgs = { component: 'peer_comparison', props: { title: 'Peers' }, snapshotRef: ref };
+    const finance = buildWidgetItem(args, first, payload);
+    const table: ModelArgs = { component: 'table', props: { columns: [{ key: 'a', label: '', type: 'text' }], rows: [{ a: 'x' }] } };
+    const base = buildWidgetItem(table, first);
+    const before = JSON.stringify([finance, base]);
+    expect(finance.ok && base.ok).toBe(true);
+    payload.values.roe.HBLH = 999;
+    payload.metrics.push('roe');
+    payload.companies[0]!.name = 'changed';
+    args.props.title = 'changed';
+    table.props.rows[0]!.a = 'changed';
+    expect(JSON.stringify([finance, base])).toBe(before);
+  });
+
+  it('copies an own __proto__ company key as a key, not as a prototype', () => {
+    const roe = JSON.parse('{"__proto__":{"value":1,"asOf":"2026-11-27"}}');
+    const built = render({ component: 'metric_table', props: {}, snapshotRef: ref }, {
+      ...scaled, metrics: ['roe'], companies: [{ code: '__proto__', name: '' }], cells: { roe },
+    });
+    if (!built.ok) throw new Error('Expected an item');
+    const copied = (built.value as { snapshot: { cells: { roe: object } } }).snapshot.cells.roe;
+    expect(JSON.stringify(copied)).toBe('{"__proto__":{"value":1,"asOf":"2026-11-27"}}');
+    expect(copied).not.toBe(roe);
+    expect(Object.getPrototypeOf(copied)).toBe(Object.prototype);
+  });
+
+  it('states the metric keys of a record in its JSON Schema', () => {
+    const schema = z.fromJSONSchema(JSON.parse(JSON.stringify(z.toJSONSchema(FINANCE_SNAPSHOTS.metric_compare))));
+    const accepts = (values: string) => schema.safeParse({ ...scaled, values: JSON.parse(values) }).success;
+    const figures = '{"current":1,"previous":null}';
+    expect([`{"roe":${figures}}`, `{"ebitda":${figures}}`, `{"__proto__":${figures}}`].map(accepts)).toEqual([true, false, false]);
+  });
+
   it('reports an invalid snapshot as invalid even when it is over the byte cap', () => {
     const holders = [{ name: 'x'.repeat(WIDGET_LIMITS.itemBytes), heldPercent: 1, heldShares: 1 }];
     expect(snapshotIssues('shareholding', { asOf, holders, totalHolders: 1 })).toEqual(['snapshot_invalid', '/holders/0/name maxLength']);
@@ -262,7 +341,7 @@ it('advertises only keywords that the import in this test enforces', () => {
   const annotations = ['$schema', 'title', 'description'];
   const enforced = [
     'type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'const', 'anyOf', 'oneOf', 'pattern', 'format',
-    'minLength', 'maxLength', 'minItems', 'maxItems', 'minimum', 'maximum',
+    'minLength', 'maxLength', 'minItems', 'maxItems', 'minimum', 'maximum', 'propertyNames',
   ];
   const unsupported = new Set<string>();
   const visit = (schema: unknown): void => {
@@ -271,7 +350,7 @@ it('advertises only keywords that the import in this test enforces', () => {
     for (const [keyword, value] of Object.entries(schema)) {
       if (![...annotations, ...enforced].includes(keyword) || (keyword === 'format' && value !== 'date')) unsupported.add(keyword);
       if (keyword === 'properties') Object.values(value as object).forEach(visit);
-      else if (['items', 'additionalProperties', 'anyOf', 'oneOf'].includes(keyword)) visit(value);
+      else if (['items', 'additionalProperties', 'anyOf', 'oneOf', 'propertyNames'].includes(keyword)) visit(value);
     }
   };
   visit(renderWidgetInputSchema);

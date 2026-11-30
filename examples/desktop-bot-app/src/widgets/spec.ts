@@ -50,35 +50,44 @@ const jsonSchemaOf = (schema: z.ZodType) => z.toJSONSchema(schema, {
   },
 });
 
+/** Not an array, and not a `Date`, `Map` or other class instance: those do not serialize as their own members. */
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
 /**
  * An object with data-defined keys, and the only record schema in this module. `z.record` skips an own `__proto__`
  * key: it neither checks that member nor returns it. This checks every own member and returns the input object itself,
- * so the cross-member rules see every key too. `value` must not transform. It stops at one issue more than a failure
- * reports: zod merges issues with a spread, which overflows the call stack on very many.
+ * so the cross-member rules see every key too; `validate.ts` copies what it returns. `value` must not transform. It
+ * stops at one issue more than a failure reports: zod merges issues with a spread, which overflows the call stack on
+ * very many.
  */
 function record<V extends z.ZodType>(value: V): z.ZodType<Record<string, z.output<V>>>;
 function record<V extends z.ZodType, K extends string>(value: V, key: z.ZodType<K>): z.ZodType<Partial<Record<K, z.output<V>>>>;
 function record(value: z.ZodType, key?: z.ZodType): z.ZodType {
   const { $schema: _, ...additionalProperties } = jsonSchemaOf(value);
+  const { $schema: __, ...propertyNames } = key ? jsonSchemaOf(key) : {};
   return z.unknown().superRefine((input, ctx) => {
     // `continue: false` keeps the cross-member rules from running on a value that is not a valid record.
-    if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    if (!isPlainObject(input)) {
       ctx.addIssue({ code: 'invalid_type', expected: 'record', input: input as never, continue: false });
       return;
     }
     let found = 0;
-    for (const [name, member] of Object.entries(input)) {
+    for (const name of Object.keys(input)) {
       if (key && !key.safeParse(name).success) {
         found += 1;
-        ctx.addIssue({ code: 'unrecognized_keys', keys: [name], input: input as Record<string, unknown>, continue: false });
+        ctx.addIssue({ code: 'unrecognized_keys', keys: [name], input, continue: false });
       }
-      for (const issue of value.safeParse(member).error?.issues ?? []) {
+      for (const issue of value.safeParse(input[name]).error?.issues ?? []) {
         found += 1;
         ctx.addIssue({ ...issue, path: [name, ...issue.path], continue: false } as Parameters<Ctx['addIssue']>[0]);
       }
       if (found > L.issues) return;
     }
-  }).meta({ type: 'object', additionalProperties });
+  }).meta({ type: 'object', ...(key ? { propertyNames } : {}), additionalProperties });
 }
 
 const label = z.string().max(L.labelChars);

@@ -1,7 +1,7 @@
 import type { ResultIssue } from '@byok-sdk/protocol';
 import type { z } from 'zod';
 import { WIDGET_LIMITS } from './limits.ts';
-import { ARGS_SCHEMAS, FINANCE_SNAPSHOTS, type FinanceModelArgs, type FinanceSnapshotMap, type ModelArgs, type WidgetItemId } from './spec.ts';
+import { ARGS_SCHEMAS, FINANCE_SNAPSHOTS, isPlainObject, type FinanceModelArgs, type FinanceSnapshotMap, type ModelArgs, type WidgetItemId } from './spec.ts';
 import type { HostItem, WidgetErrorCode, WidgetFailure, WidgetOutcome } from './types.ts';
 
 /**
@@ -38,23 +38,39 @@ function issuesOf(error: z.ZodError, base = ''): ResultIssue[] {
 }
 
 /**
- * Whether the value takes more than `cap` UTF-8 bytes as JSON. `JSON.stringify` overflows the call stack on nesting
- * that fits in the arguments cap, so this keeps its own stack. It stops at the cap.
+ * Whether `Buffer.byteLength(JSON.stringify(value)) > cap`, for any value that `JSON.parse` can produce.
+ * `JSON.stringify` overflows the call stack on nesting that fits in the arguments cap, so this keeps its own stack.
+ * Each lower bound is checked before any work that grows with the value. The exception is listing one object's own
+ * keys, which JavaScript cannot do in part.
  */
 function exceeds(value: unknown, cap: number): boolean {
-  let bytes = 0;
+  let remaining = cap;
   const pending = [value];
   while (pending.length > 0) {
     const node = pending.pop();
-    if (typeof node === 'string') bytes += Buffer.byteLength(JSON.stringify(node));
-    else if (typeof node !== 'object' || node === null) bytes += String(node).length;
-    else {
-      const members = Object.values(node);
-      bytes += 2 + Math.max(0, members.length - 1);
-      if (!Array.isArray(node)) for (const key of Object.keys(node)) bytes += Buffer.byteLength(JSON.stringify(key)) + 1;
-      if (bytes <= cap) for (const member of members) pending.push(member);
+    if (typeof node === 'string') {
+      // Two quotes, and at least one byte for each UTF-16 unit.
+      if (node.length + 2 > remaining) return true;
+      remaining -= Buffer.byteLength(JSON.stringify(node));
+    } else if (Array.isArray(node)) {
+      // Two brackets, the commas, and at least one byte for each member.
+      if (node.length > 0 && 2 * node.length + 1 > remaining) return true;
+      remaining -= Math.max(2, node.length + 1);
+      for (const member of node) pending.push(member);
+    } else if (typeof node === 'object' && node !== null) {
+      const keys = Object.keys(node);
+      remaining -= Math.max(2, keys.length + 1);
+      for (const key of keys) {
+        // Two quotes, a colon, and at least one byte for the member.
+        if (key.length + 4 > remaining) return true;
+        remaining -= Buffer.byteLength(JSON.stringify(key)) + 1;
+        pending.push((node as Record<string, unknown>)[key]);
+      }
+    } else {
+      // `null` is 4 bytes. A non-finite number becomes `null`, and `jsonFault` then refuses it.
+      remaining -= typeof node === 'boolean' || Number.isFinite(node) ? String(node).length : 4;
     }
-    if (bytes > cap) return true;
+    if (remaining < 0) return true;
   }
   return false;
 }
@@ -64,13 +80,14 @@ function tooLarge(what: string, cap: number) {
 }
 
 /**
- * The first place where a value is not JSON data, such as the `Infinity` that `JSON.parse` makes of `1e999`, or nests
- * too deep. It descends no further than the limit. Every value passes this check before zod, which recurses, sees it.
+ * The first place where a value is not JSON data, such as a `Date` or the `Infinity` that `JSON.parse` makes of
+ * `1e999`, or nests too deep. It descends no further than the limit. Every value passes this check before zod, which
+ * recurses, sees it.
  */
 function jsonFault(value: unknown, base = '', path: readonly string[] = []): ResultIssue | undefined {
   if (value === null || typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value)) return undefined;
   const pointer = base + pointerOf(path);
-  if (typeof value !== 'object') return { pointer, keyword: 'not-plain-json', message: 'Not a JSON value' };
+  if (!Array.isArray(value) && !isPlainObject(value)) return { pointer, keyword: 'not-plain-json', message: 'Not a JSON value' };
   if (path.length === WIDGET_LIMITS.jsonDepth) {
     return { pointer, keyword: 'too-deep', message: `Nests JSON deeper than ${WIDGET_LIMITS.jsonDepth} levels` };
   }
@@ -99,7 +116,8 @@ export function validateWidgetArgs(args: unknown): WidgetOutcome<ModelArgs> {
   const fault = jsonFault(args);
   if (fault) return refuse('widget_invalid', fault.keyword, [fault]);
   const parsed = schema.safeParse(args);
-  return parsed.success ? { ok: true, value: parsed.data as ModelArgs } : refuse('widget_invalid', 'schema-mismatch', issuesOf(parsed.error));
+  // A copy, because a record schema returns its input object. `structuredClone` keeps an own `__proto__` key as a key.
+  return parsed.success ? { ok: true, value: structuredClone(parsed.data) as ModelArgs } : refuse('widget_invalid', 'schema-mismatch', issuesOf(parsed.error));
 }
 
 const isPointer = (pointer: string): boolean => (pointer === '' || pointer.startsWith('/')) && !/~(?![01])/.test(pointer);
@@ -169,20 +187,18 @@ function present({ component, props, snapshot }: HostItem): Presentation {
  * result of the call that `snapshotRef` names; a base widget has none.
  */
 export function buildWidgetItem(args: ModelArgs, identity: { id: WidgetItemId; rev: number }, payload?: unknown): WidgetOutcome<HostItem> {
-  const common = { kind: 'widget', specVersion: 1, id: identity.id, rev: identity.rev, component: args.component, props: args.props };
-  let item: HostItem;
+  let snapshot: FinanceSnapshotMap[FinanceModelArgs['component']] | null = null;
+  let source: { label: string; asOf: string } | undefined;
   if ('snapshotRef' in args) {
-    const snapshot = validateSnapshot(args, payload);
-    if (!snapshot.ok) return snapshot;
-    const content = { ...common, snapshot: snapshot.value } as HostItem;
-    item = {
-      ...content,
-      ...present(content),
-      source: { label: `${args.snapshotRef.server} · ${args.snapshotRef.tool}`, asOf: snapshot.value.asOf },
-    } as HostItem;
-  } else {
-    const content = { ...common, snapshot: null } as HostItem;
-    item = { ...content, ...present(content) } as HostItem;
+    const validated = validateSnapshot(args, payload);
+    if (!validated.ok) return validated;
+    snapshot = validated.value;
+    source = { label: `${args.snapshotRef.server} · ${args.snapshotRef.tool}`, asOf: snapshot.asOf };
   }
+  // The copy shares no object with the tool result or the arguments. It is what the cap measures and the caller gets.
+  const content = structuredClone({
+    kind: 'widget', specVersion: 1, id: identity.id, rev: identity.rev, component: args.component, props: args.props, snapshot,
+  }) as HostItem;
+  const item = { ...content, ...present(content), ...(source ? { source } : {}) } as HostItem;
   return exceeds(item, WIDGET_LIMITS.itemBytes) ? tooLarge('resolved item', WIDGET_LIMITS.itemBytes) : { ok: true, value: item };
 }
