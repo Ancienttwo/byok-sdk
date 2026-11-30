@@ -19,9 +19,9 @@
 | 结论 | 数值 |
 | --- | --- |
 | 本机 macOS arm64 unpacked `.app` / Host / DMG | **238.12 / 182.92 / 83.60 MiB**（DMG 已经 smoke ad-hoc 签名，见 §2.1） |
-| macOS 冷启至首窗（n=7） | **277.2 ms**（中位数，范围 206.1–410.5 ms） |
-| macOS 首窗后 30 s 整树 RSS | **231.58 MiB**（`237,136` KiB，含运行中的 Host） |
-| macOS 长会话整树 RSS | 未测。两轮布局重排中断，最后一次未通过计时前的窗口检查（§6）。 |
+| macOS 冷启至首窗（两组各 n=7） | **270.9 ms / 277.2 ms**（各组中位数，见 §3.1） |
+| macOS 首窗后 30 s 整树 RSS | **231.58 MiB**（已确认，n=1）。另有 **316.19 MiB**（n=1，采样时的窗口与 Host 状态待证），四次读数均列于 §3.2。 |
+| macOS 长会话整树 RSS | 未测。两轮中断，第三次止于计时前检查（§6）。 |
 | A7 Electron macOS → 本机 NSH Mixed | unpacked **−45.0%**，DMG **−49.8%**（§5） |
 | CI 三端包体积（unpacked / Host / 安装器） | Linux **248.34 / 182.31 / 55.50（deb）、69.32（AppImage） MiB**，macOS **239.65 / 184.45 / 84.10 MiB**，Windows **209.41 / 155.70 / 47.00 MiB**（精确字节见 §2.2） |
 | Windows / Linux 运行指标 | 未测（§6） |
@@ -50,8 +50,8 @@ homebrew 的 `node@24`（24.22.1）**没有 SEA fuse**，`bundle-host` 会直接
 ### 1.2 测量方法（每个指标一句可复现的口径）
 
 - **体积** `.app` 用 `find -type f -exec stat -f%z` 求常规文件的表观字节总和，同时用 `du -sk` 记录磁盘分配量。CI smoke 对 unpacked app 与 Host 递归累加常规文件字节，跳过符号链接和目录元数据。安装器取 smoke 验证结束时的文件字节数。MiB = `2^20` 字节。
-- **冷启** LaunchServices 每次创建新实例（`NSWorkspace.openApplication`，`createsNewApplicationInstance=true`，`activates=false`）。从调用起以 5 ms 间隔查询 `CGWindowListCopyWindowInfo`，以该 PID 出现首个 layer-0、至少 200×200 pt 的窗口为终点。每次等待该实例退出后再启动下一次。文件缓存已预热，测试状态已初始化。取 7 次的中位数。
-- **常驻内存** 首窗出现后静置 30 s，用 `ps -axo pid=,ppid=,rss=,comm=` 读取 app 与全部后代的 RSS 合计。核对包内 Host 路径与侧栏运行状态。
+- **冷启** LaunchServices 每次创建新实例（`NSWorkspace.openApplication`，`createsNewApplicationInstance=true`，`activates=false`）。从调用起以 5 ms 间隔查询 `CGWindowListCopyWindowInfo`，以该 PID 出现首个 layer-0、至少 200×200 pt 的屏幕窗口为终点。每次等待该实例退出后再启动下一次。文件缓存已预热，测试状态已初始化。两组各取 7 次的中位数。
+- **常驻内存** 首窗出现后静置 30 s，用 `ps -axo pid=,ppid=,rss=,comm=` 读取 app 与全部后代的 RSS 合计。样本纳入已确认基线的条件是采样期间无睡眠、采样时窗口在屏幕上且包内 Host 处于运行状态。
 - **长会话内存** 同一实例完成首窗后 30 s 的空闲采样后，每隔约 20 s 由 System Events 交替把窗口设为 `1000×700` 和 `1200×832`，共 60 次。结束时用同一口径采样，期间无 Bot 任务或模型调用。
 - **历史独立 Host 探针** 原基线直接启动 `Contents/Resources/host/host`（无参数，管道 stdio），发送 `hello{bridgeVersion:6}`，计时到 stdout 出现 `"state":"running"`。在 running 后 10 s / 60 s 采样 RSS。
 
@@ -100,21 +100,34 @@ homebrew 的 `node@24`（24.22.1）**没有 SEA fuse**，`bundle-host` 会直接
 
 ## 3. macOS arm64 运行指标
 
-### 3.1 冷启（n=7，LaunchServices 新实例 → 首个窗口）
+### 3.1 冷启（LaunchServices 新实例 → 首个窗口）
 
-| # | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| ms | 331.3 | 240.1 | 206.1 | 410.5 | 255.3 | 277.2 | 282.7 |
+| 组别 | 7 次首窗耗时（ms，按采集顺序） | 中位数（ms） | 范围（ms） |
+| --- | --- | ---: | ---: |
+| `cold.log`，息屏前完成于 `12:09:12 +08:00` | 299.5 / 270.9 / 251.6 / 294.8 / 281.2 / 246.0 / 267.9 | **270.9** | 246.0–299.5 |
+| `cold-rerun.log`，唤醒后完成于 `13:27:18 +08:00` | 331.3 / 240.1 / 206.1 / 410.5 / 255.3 / 277.2 / 282.7 | **277.2** | 206.1–410.5 |
 
-**中位数 277.2 ms**，范围 206.1–410.5 ms。此组在 `13:27 +08:00` 唤醒后采集，7 次均记录到首窗（Keys 屏）。
+两组各记录了 7 个首窗。另外四次启动用于采集 §3.2 的 RSS，首窗耗时单列如下。
 
-### 3.2 Host 运行时的常驻内存
+| 会话日志 | 首窗耗时（ms） |
+| --- | ---: |
+| `session.log` | 319.0 |
+| `session-rerun.log` | 252.0 |
+| `idle-verified.log` | 679.7 |
+| `idle-active.log` | 642.4 |
 
-| 采样点 | UI RSS（KiB） | Host RSS（KiB） | 整树 RSS |
-| --- | ---: | ---: | ---: |
-| 首窗后 30 s（静置） | `96,304` | `140,832` | `237,136` KiB（**231.58 MiB**） |
+### 3.2 首窗后 30 s 的常驻内存
 
-此样本采于本地时间 `12:09:45 +08:00`，早于 `12:27:22` 的息屏。采样时首窗可见且侧栏显示 `Host running`。长会话未取得满足口径的整树样本，见 §6。
+四个样本均在进程树中记录到包内 Host，进程树各含 UI 和 Host 两个进程。下表时间均为 `+08:00`。
+
+| 日志 / 采样时间 | UI RSS（KiB） | Host RSS（KiB） | 整树 RSS（KiB / MiB） | 采样时窗口与 Host 状态 | 样本判定 |
+| --- | ---: | ---: | ---: | --- | --- |
+| `session.log` / `12:09:45` | `96,304` | `140,832` | `237,136` / **231.58** | 同时刻的窗口记录确认窗口在屏幕上，侧栏显示 `Host running`。采样在 `12:27:22` 息屏前完成。 | 纳入已确认基线 |
+| `session-rerun.log` / `13:27:51` | `117,040` | `206,736` | `323,776` / **316.19** | 已从睡眠唤醒，随后 6 次窗口重排成功。30 s 时的窗口可见性与侧栏状态未记录。 | 保留读数，未纳入已确认基线 |
+| `idle-verified.log` / `13:41:07` | `114,560` | `209,680` | `324,240` / **316.64** | WindowServer 未找到匹配的屏幕窗口，侧栏状态未记录。 | 不纳入，未通过窗口检查 |
+| `idle-active.log` / `13:42:42` | `119,248` | `270,336` | `389,584` / **380.45** | WindowServer 未找到匹配的屏幕窗口，侧栏状态未记录。 | 不纳入，未通过窗口检查 |
+
+`13:27:51` 的探针在找到屏幕窗口时会向同一路径写入窗口截图。该文件的修改时间仍为 `12:09:45`，该次日志的 `Host status` 也为空。后续调整只能确认调整时窗口可用。长会话结果见 §6。
 
 ### 3.3 原基线的独立 Host 探针（`Contents/Resources/host/host`）
 
@@ -147,9 +160,9 @@ A7 列取自 [2026-11-11-desktop-packaging-probe.md](./2026-11-11-desktop-packag
 | macOS `resources/host` | 172.7 MiB | 无 | **182.92 MiB** | +10.2 MiB vs A7 |
 | macOS 壳层（unpacked − Host） | 259.9 MiB | 53 MiB | **55.20 MiB** | −204.7 MiB（−78.8%） |
 | macOS 安装器 | DMG 166.7 MiB / ZIP 161.9 MiB | 无 | **DMG 83.60 MiB** | −83.1 MiB（−49.8%） |
-| macOS 冷启至首窗 | 未记录 | 未记录 | **277.2 ms**（n=7） | 仅 NSH 有值 |
-| macOS 常驻 RSS | 未记录 | 未记录 | **231.58 MiB**（UI + Host） | 对照缺口见 §6 |
-| macOS 长会话 RSS | 未记录 | 未记录 | **未测** | 本机两次布局负载均中断（§6） |
+| macOS 冷启至首窗 | 未记录 | 未记录 | **270.9 / 277.2 ms**（两组中位数，各 n=7） | 仅 NSH 有值 |
+| macOS 常驻 RSS | 未记录 | 未记录 | **231.58 MiB**（已确认，n=1），**316.19 MiB**（n=1，采样时的窗口与 Host 状态待证） | 样本明细见 §3.2，对照缺口见 §6 |
+| macOS 长会话 RSS | 未记录 | 未记录 | **未测** | 两轮中断，第三次止于计时前检查（§6） |
 | Windows x64 unpacked / Host / installer | 502.9 / 144.0 / NSIS 150.4 MiB | 64.85 MiB 目录 + 24.91 MiB zip（壳层-only） | **209.41 / 155.70 / Inno 47.00 MiB** | CI（§2.2），A7 与 NSH 使用不同安装器格式 |
 | Linux x64 unpacked / Host / installer | 447.5 / 171.4 / AppImage 173.8、deb 137.3 MiB | 无 | **248.34 / 182.31 / AppImage 69.32、deb 55.50 MiB** | CI（§2.2） |
 
@@ -163,10 +176,12 @@ macOS unpacked 降幅主要来自替换 Electron 壳层（−204.7 MiB），本�
 | --- | --- | --- |
 | Windows x64：冷启 / 常驻 RSS / 长会话 RSS | 未测 | `desktop app (windows-latest)` 的 NSH smoke 校验签名并静默安装、卸载，未启动 NSH GUI。该 CI 采样没有可供计时和采样的交互式桌面会话。 |
 | Linux x64：冷启 / 常驻 RSS / 长会话 RSS | 未测 | `desktop app (ubuntu-latest)` 的 NSH smoke 解包 `.deb` 和 AppImage，检查 launcher、Host 和桌面元数据。该无头步骤未启动 NSH 窗口。 |
-| macOS：长会话整树 RSS（Host 运行中） | 未测 | 首轮在 `12:27:22 +08:00` 息屏后于第 53 次调整中断。第二轮在 `13:31:49 +08:00` 于第 7 次调整收到 System Events `Can't get window 1 … Invalid index (-1719)`。App 与 Host 持续存活，`caffeinate` 随探针退出，窗口为何不可用尚未确认。两轮部分读数均弃用。最后一次在 `13:48:08 +08:00` 的计时前检查已确认 `Host running`，但 `CGWindowList` 将 app 的 `1200×832` 窗口标记为离屏。此时 `IOConsoleLocked=No`，计时与 60 次布局重排均未开始，查找失败及重试各 0 次。 |
+| macOS：长会话整树 RSS（Host 运行中） | 未测 | 首轮在 `12:27:22 +08:00` 息屏后于第 53 次调整中断。第二轮在 `13:31:49 +08:00` 于第 7 次调整收到 System Events `Can't get window 1 … Invalid index (-1719)`。App 与 Host 持续存活，`caffeinate` 随探针退出。查找失败的原因未知。两轮部分读数均弃用。第三次止于计时前检查，计时与 60 次布局重排均未开始，计时阶段的查找失败及重试各 0 次。窗口记录见下。 |
 | macOS：app 启动至侧栏 `Host running` 的耗时 | 未测 | 冷启探针以首窗为计时终点，侧栏状态在 RSS 采样时核对。 |
 | A7 Electron 冷启 / 常驻 / 长会话内存 | 上游无记录 | `2026-11-11-desktop-packaging-probe.md` 与 `2026-11-10-605-a7-harness.md` 都没有打包产物的启动时间或 RSS 数字；不做估算，故内存对照为 gap。 |
 | Developer ID 签名 / 公证 / 交互式安装体验 | 越界未测 | 本机 macOS 采用 ad-hoc 签名。CI 验证包结构，Windows 使用临时证书做静默安装。 |
+
+第三次检查先确认 `Host running`。`13:48:08 +08:00` 的 `CGWindowList` 将 app 的 `1200×832` 窗口 `11983` 标为离屏，同时报告位于 `(9,187)` 的 `127×156` 窗口 `11988` 在屏幕上。此时 `IOConsoleLocked=No`，前台 app 为 Claude。约 `13:50` 读取到 `com.apple.WindowManager` 的 `GloballyEnabled=1`。该窗口记录与 Stage Manager 把窗口移入侧条的行为一致，具体归因尚未验证。
 
 ---
 
