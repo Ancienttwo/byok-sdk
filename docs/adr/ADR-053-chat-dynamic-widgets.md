@@ -88,38 +88,39 @@ appliesTo:
 - **解析器消费的规范观测**：解析器只读取一种规范形状的 MCP 工具观测，四项内容如下。
   1. **身份与范围**：`tool_use` 与 `tool_result` 仅限该 task 的根 agent（`agentPath` 缺省），均带 adapter 投影的 `mcp: {server, tool}`（非模型看到的工具名），且 `server` 属于该 task 准入时冻结的 `requiredToolsets` 中某个 `exposure: 'direct'` toolset 的 server（不受后续 `toolsets.reload` 影响）。`exposure: 'search'`（经 `byoktools` hub 代理，hub 的 `tool_result` 保留外层身份，`docs/spec.md:2875-2879`）不产生规范观测，直接报 `snapshot_ref_unavailable`；子 agent（带 `agentPath`）与 SDK 保留 helper 的调用不入索引。
   2. **参数**：`tool_use.input` 就是原始 MCP arguments 对象，不带外层包装。
-  3. **成功**：`tool_result.isError !== true`，且协议层状态为成功。
-  4. **载荷**：`tool_result.output` 是 MCP `CallToolResult`（`{ content, structuredContent? }`）。有 `structuredContent` 时取它；否则必须恰好有一个 `text` 内容项，其文本按 JSON 解析。都不满足时报 `snapshot_invalid`。
-- **adapter 现状**：投影规则归 `packages/client` 的 adapter 所有，Host 不按 adapter 逐一解码，否则会形成第二个投影权威。现状如下：
-  - claude 符合：身份、原始参数，`output` 为 `{ content }`（`adapters/claude/projection.ts:207-215`、`:294-302`）。
-  - antigravity 带身份（`adapters/antigravity/projection.ts:58-59`），`output` 为 `{ content, exitCode? }`（`acp-turn-buffer.ts:63`），内容项形状待适配 issue 核对。
-  - pi 带身份，但 `output` 包成 `{ result }`（`adapters/pi/events.ts:150-162`），且把 `structuredContent` 序列化成额外的 text 块（`adapters/pi/mcp-tools.ts:96-97`）。
-  - codex 带身份，但参数嵌在 `input.arguments` 里，`output` 为 `{ result, error, status }`（`adapters/codex/projection.ts:271-297`）。
-  - grok（`adapters/grok/projection.ts:78-80` 未传 `mcp`）、dsh（`adapters/dsh/projection.ts:92-110`）、opencode（`adapters/opencode/projection.ts:51-68`）不带 MCP 身份。
-  - 让 pi、codex、grok、dsh、opencode 输出规范形状，并核对 antigravity，是一个新的 SDK adapter 子 issue（由 orchestrator 开立，不属于 #2554 或 #2559），它还须检查这些字段的其他使用者。在它落地之前，解析器只接受规范形状的 MCP 观测：带 `mcp` 身份但非规范的事件报 `snapshot_ref_unavailable`，未投影 `mcp` 身份的引擎事件不入索引、等待超时后报 `snapshot_ref_unresolved`，相应引擎上的 finance widget 均 fail closed（换新 Turn 重试不会恢复）；base widget 不用 snapshotRef，不受影响。
+  3. **成功**：`tool_result.isError === false`。`docs/spec.md:2430-2433` 将 `tool_result.isError` 定为唯一的运行时无关工具结果权威：`false` 表示成功（`output-available`），`true` 表示失败（`output-error`），缺省表示结果未知（`output-unknown`），消费者不得靠载荷内容反推。`isError` 为 `true` 或缺省均拒绝并报 `snapshot_ref_unavailable`。
+  4. **载荷**：`tool_result.output` 须先满足规范 MCP `CallToolResult` 信封（普通 JSON 对象，必含数组 `content`，可选 `structuredContent`）；信封缺失或格式畸形按规则 3 报 `snapshot_ref_unavailable`。通过信封检查后，按规则 4 提取载荷：有 `structuredContent` 时取它，否则 `content` 须恰好有一个 `text` 内容项且其文本按 JSON 解析；提取失败、pointer 未命中或快照 schema 不符均报 `snapshot_invalid`。
+- **adapter 现状**（基线 `8362a3928`，含 `#2564`/`#2569` 的 `5b14a2b41`）：投影规则归 `packages/client` 的 adapter 所有，Host 不按 adapter 逐一解码，否则会形成第二个投影权威。现状如下：
+  - pi（含 ordinary/prepared 与 durable）：已在 `#2564`/`#2569` 落地规范投影——`mcp` 身份、原始参数、`CallToolResult` 载荷（`{ content, structuredContent? }`）与显式布尔 `isError`（`adapters/pi/events.ts:10-29,165-195`、`adapters/pi/mcp-tools.ts:154-174`、`adapters/pi-durable/events.ts:123-148`、`bin/pi-durable-host.ts:156,161-163`、`packages/client/src/__tests__/mcp-event-identity.test.ts:205-265`）。
+  - codex：已在 `#2564`/`#2569` 落地规范投影——`mcp` 身份、原始参数（`item.arguments`）、`CallToolResult` 载荷与显式布尔 `isError`（`adapters/codex/projection.ts:285-316`，中断收尾见 `:198-206`、`mcp-event-identity.test.ts:317-354`）。
+  - claude：投影 `mcp` 身份、原始参数与规范 `CallToolResult` 载荷（`adapters/claude/projection.ts:210-218`、`:281-300`、`:325-343`）；`isError` 仅透传布尔 `block.is_error`（错误或无载荷时置 `true`），`block.is_error` 缺省且有载荷时省略 `isError`（`:295`、`:326`、`:340`）。按规则 3，若 Claude 结果未显式携带 `is_error: false`（观测缺省 `isError`），同样报 `snapshot_ref_unavailable`（本 ADR 不假设真实 Claude CLI 总是发送 `is_error: false`）。
+  - antigravity：已在 `#2564`/`#2569` 落地 `mcp` 身份、原始参数与规范 `CallToolResult` 载荷（`adapters/antigravity/projection.ts:20-29,58-60`、`adapters/acp-turn-buffer.ts:32-62,98-126`），但成功分支目前省略 `isError`（`adapters/acp-turn-buffer.ts:120-124`，仅失败分支置 `isError: true`，见 `mcp-event-identity.test.ts:433`）。在后续 adapter 改动发出显式 `isError: false` 之前，Antigravity 上的 finance widget 按规则 3 保持拒绝（`snapshot_ref_unavailable`）。
+  - grok、dsh、opencode、cursor：不投影 `mcp` 身份——grok（`adapters/grok/projection.ts:78-80` 未传 `mcp`，`docs/spec.md:2420-2421`）、dsh（`adapters/dsh/projection.ts:93-113`）、opencode（`adapters/opencode/projection.ts:51-69`）、cursor（`adapters/cursor/cursor-session.ts:79-81` 未传 `mcp`；`mcp-event-identity.test.ts:123-133,450-486` 覆盖 grok、dsh、opencode）。
+  - `#2564`/`#2569` 已落地，不再要求先完成新的 adapter 子 issue 才推进 `#2554` S2b。后续为 Antigravity 补齐显式 `isError: false`（或为其余引擎补齐规范投影）均属独立的 `packages/**` 工作，不属于 `#2554`、`#2559` 或 `#2626`，且仅可在原生结果确立成功时投影 `isError: false`，不得猜测。解析器始终只接受规范观测：未投影 `mcp` 身份的引擎事件不入索引，等待超时后报 `snapshot_ref_unresolved`；省略成功标志 `isError`（如当前 Antigravity 或缺省 `is_error` 的 Claude 结果）或带 `mcp` 身份但信封非规范的事件报 `snapshot_ref_unavailable`。这些情况均 fail closed。未投影 `mcp` 身份、固定投影非规范信封，以及成功时固定省略 `isError` 的引擎（当前为 Antigravity），换新 Turn 重试不会恢复；Claude 重试后能否通过，取决于新结果是否带 `is_error: false`，不作保证。base widget 不用 `snapshotRef`，不受影响。
 - **解析规则**（只在发起调用的同一 task 内）：
   1. **状态与 server 准入**：
      - Host（K8 或 `server.tasks.attempt`）已 cancel 或 End → `widget_task_inactive`。
      - 索引为 `incomplete`（溢出）或 `unavailable`（重启后无内存索引、未知/已结束、或 `#654` 密封任务）→ `snapshot_ref_unavailable`。
      - `snapshotRef.server` 属于该 task 的 `exposure: 'search'` toolset → 立即报 `snapshot_ref_unavailable`（改用 `direct` 暴露，重试无效）。
      - `snapshotRef.server` 不属于该 task 冻结的 `requiredToolsets` → 立即报 `snapshot_ref_unresolved`（不必等待）。
-  2. **匹配 `tool_use`**：在完整索引的规范观测中按 `{server, tool}` 与 `input` 深相等匹配，必须恰好一条。
-     - 多条 → `snapshot_ref_ambiguous`（同一 task 内同参数调用两次一律报此码，#2554 加 golden fixture）。
-     - 同 `{server, tool}` 存在载荷被省略（`payloadOmitted: true`）或仅存在非规范形状的候选 `tool_use` → `snapshot_ref_unavailable`。
-     - 等待超时仍为零条 → `snapshot_ref_unresolved`。
+  2. **匹配 `tool_use`**：在索引当前已记录的根级直接 `tool_use` 中筛选同 `{server, tool}` 的条目（仅当 `payloadOmitted` 缺省、`input` 为普通 JSON 对象且与 `snapshotRef.input` 深相等时算「已证明匹配」），按下列顺序判定，且等待前、每次唤醒后与提交前末次同步检查均执行同一顺序：
+     - **(a)** 存在两条及以上已证明匹配的 `tool_use` → 立即报 `snapshot_ref_ambiguous`（不继续等待；同一 task 内校验时已记录同参数调用两次一律报此码，#2554 加 golden fixture）。
+     - **(b)** 否则，若存在任意一条同 `{server, tool}` 的根级直接 `tool_use`，其 `input` 缺失（`undefined`）、被省略（`payloadOmitted: true`，含超限、不可序列化或入泵前已带 `spill`）或非规范形状（非普通 JSON 对象），导致无法排除参数相等 → 立即报 `snapshot_ref_unavailable`（不继续等待；索引只追加不清除，已记录的不确定候选不会因继续等待而消失，因此在等待前后统一即时拒绝，不采用两套判定）。
+     - **(c)** 否则，若恰好存在一条已证明匹配的 `tool_use` → 进入规则 3（若规则 3 需等待 `tool_result`，每次唤醒后均重新从规则 1–2 按此顺序重评）。
+     - **(d)** 否则（零条已证明匹配且无不确定候选）→ 等待索引变更，最长 5 s 仍为此结果时报 `snapshot_ref_unresolved`。
   3. **配对 `tool_result` 与单事件上限**：按 `toolCallId` 配对。
-     - 缺 `toolCallId`、重复 `toolCallId`、`mcp` 身份不一致、`isError === true` 或 `payloadOmitted: true` → `snapshot_ref_unavailable`；等待超时仍无结果 → `snapshot_ref_unresolved`。
-     - 索引在 `TaskRunner.pump` 进入 `spillOversizedEvent` 之前同步写入，单事件上限取 `min(maxInlineEventBytes, 64 KiB)`（永不超过 64 KiB，即使 Host 调高 `maxInlineEventBytes`；按 `JSON.stringify(event)` UTF-8 字节计，`event-spill.ts:15,231-238`、`task-runner.ts:663-665`）。超限或不可序列化时索引只留元数据并置 `payloadOmitted: true`，因此**随后会被 spill 的结果仍报 `snapshot_ref_unavailable`**，数据工具可用载荷仍略小于 64 KiB（保持 O4 与原 `:102` 承诺不变）。带 `#654` 密封策略的 task 不入索引，返回 `unavailable` → `snapshot_ref_unavailable`。
-  4. **载荷校验**：对规范载荷应用 `pointer`（RFC 6901，缺省为根），按组件 snapshot schema 校验，失败报 `snapshot_invalid`；通过后原样复制，不做映射（O4）。
+     - 缺 `toolCallId`、重复 `toolCallId`、`mcp` 身份不一致、`tool_result.isError !== false`（即 `isError === true` 或缺省，依 `docs/spec.md:2430-2433` 不把 `output-unknown` 当成功）、`payloadOmitted: true`，或 `tool_result.output` 不是规范 MCP `CallToolResult` 信封（须为含数组 `content` 的普通 JSON 对象）→ 立即报 `snapshot_ref_unavailable`；等待超时仍无匹配结果 → `snapshot_ref_unresolved`。
+     - 索引在 `TaskRunner.pump` 进入 `spillOversizedEvent` 之前同步写入，单事件上限取 `min(maxInlineEventBytes, 64 KiB)`（永不超过 64 KiB，即使 Host 调高 `maxInlineEventBytes`；按 `JSON.stringify(event)` UTF-8 字节计，`event-spill.ts:15,231-238`、`task-runner.ts:663-666`）。若事件不可序列化、入泵前已带 `spill`（`packages/protocol/src/agent-event.ts:90-91,102-103`，与 `#2626` §2 一致；当前树内 adapter 均未设置该字段）或序列化字节超过单事件上限，索引不保留 `input`/`output`，只记录元数据占位条目并置 `payloadOmitted: true`（占位条目的 UTF-8 JSON 字节同样计入每 task 4 MiB 与 1000 条预算），原事件继续走 `spillOversizedEvent`。因此，**入泵前已带 `spill` 或随后会被 spill 的事件仍报 `snapshot_ref_unavailable`**，数据工具可用载荷仍略小于 64 KiB（保持 O4 与 `8362a3928` 版 D5 原「配对 `tool_result` 与 64 KiB inline 上限」规则承诺不变）。带 `#654` 密封策略的 task 不入索引，返回 `unavailable` → `snapshot_ref_unavailable`。
+  4. **载荷提取与校验**：对已通过规则 3 信封检查的规范 `CallToolResult` 提取载荷（有 `structuredContent` 取之，否则 `content` 须恰好有一个 `text` 项并按 JSON 解析），再应用 `pointer`（RFC 6901，缺省为根）并按组件 snapshot schema 校验；提取、pointer 或 schema 任一失败均报 `snapshot_invalid`，通过后原样复制，不做映射（O4）。
   - 只有 `exposure: 'direct'` 的 host toolset（MCP）结果可作来源，数值不来自 shell 等原生工具或 SDK 保留 helper。
   - **索引完整性与已接受的边界限制**（2026-11-30 Owner 裁定，OQ1，[#2554 决议](https://github.com/Ancienttwo/byok-sdk/issues/2554#issuecomment-7276962355)）：
-    - **容量与溢出**：每活跃 task 设硬上限 1000 条、4 MiB UTF-8 JSON 总字节（仅计根 agent 的直接 host toolset MCP 事件）。超限时**从不静默清除旧条目**，而是立即清空缓冲并置为 `incomplete`；teardown 与溢出同时发生时以 `unavailable` 为准。
-    - **可重试范围**：索引溢出、daemon 重启，以及同一 task 内已记录的同参数重复调用（`snapshot_ref_ambiguous`），模型可在下一个 Turn 的新 task 中重新取数并渲染；`exposure: 'search'` 与未投影 `mcp` 身份的引擎不因重试恢复。
+    - **容量与溢出**：每活跃 task 设硬上限 1000 条、4 MiB UTF-8 JSON 总字节（仅计根 agent 的直接 host toolset MCP 事件，含 `payloadOmitted: true` 元数据占位条目）。超限时**从不静默清除旧条目**，而是立即清空缓冲并置为 `incomplete`；teardown 与溢出同时发生时以 `unavailable` 为准。
+    - **可重试范围**：索引溢出、daemon 重启，以及同一 task 内校验时已记录的同参数重复调用（`snapshot_ref_ambiguous`），模型可在下一个 Turn 的新 task 中重新取数并渲染；`exposure: 'search'`、未投影 `mcp` 身份的引擎，以及成功时固定省略 `isError` 的引擎（当前为 Antigravity）不因重试恢复；缺省 `is_error` 的 Claude 结果不保证能因重试恢复。
     - **可证明内容**：本次读取只证明自 task 启动以来、**已被 daemon 事件泵在 teardown 前记录进索引**的全部根级直接 MCP 事件都在场且未溢出。
-    - **已接受的并行调用限制（不宣称因果边界）**：引擎通过独立管道上报事件（stdout）与调用 MCP server（stdio），MCP `tools/call` 不带 `toolCallId`，且等待 `render_widget` 自身 `tool_use` 会在 ACP 缓冲上死锁（`acp-turn-buffer.ts:86`、`buffered-tool-use.ts:5-33`）。索引**不能证明**并行发出的同参数兄弟调用已被泵读取；若一条重复调用在校验时尚未入索引，另一条已记录的调用仍可能显得唯一。该限制由 Owner 接受，取代 `#2558` R2 的进度边界要求。
+    - **已接受的并行调用限制（不宣称因果边界）**：引擎通过独立管道上报事件（stdout）与调用 MCP server（stdio），MCP `tools/call` 不带 `toolCallId`，且 ACP 缓冲在未收到前置 `tool_call_input` / `in_progress` 更新时会把 `tool_use` 留到 `tool_call_ended` 才发出，因此等待 `render_widget` 自身 `tool_use` 可能形成循环等待（`acp-turn-buffer.ts:86`、`buffered-tool-use.ts:5-33`）。索引**不能证明**并行发出的同参数兄弟调用已被泵读取；若一条重复调用在校验时尚未入索引，另一条已记录的调用仍可能显得唯一。该限制由 Owner 接受，取代 `#2558` R2 的进度边界要求。
   - 后续可以考虑：做一个兼容性测试，让 Host 控制的数据工具在模型可见的结果正文中附带 Host 签发的 handle，验证各引擎能否保留它、用它选中同参数的第二个结果。这只是后续想法，不是 v1 的决定。
 - **等待与写入原子步**：引擎事件流与 MCP stdio 独立，`render_widget` 到达时数据工具的 `tool_use` 或 `tool_result` 可能尚未入索引。Host 用 `Daemon` 的同步读方法与独立的 revision 等待方法（带 `AbortSignal`，最长 5 s 且绑定关闭信号）等待变化，不轮询；超 5 s 仍无完整匹配对报 `snapshot_ref_unresolved`，等待期间 cancel 或 End 报 `widget_task_inactive`。写入前的顺序固定为：先 `await` `server.tasks.attempt(taskId)`，随后在**同一步同步执行**中依次完成末次同步读索引与完整性/唯一性检查、`BEGIN IMMEDIATE`、事务内同步 K8 活跃检查、写入与 `COMMIT`（之间无 `await`）。残余不变：异步 `attempt` 读完之后、事务提交之前，设备 terminal 仍可能先提交进 `server.sqlite`。
-- **记录位置**（2026-11-30 Owner 裁定 OQ1，取代原 `:108`）：`snapshotRef` 的**唯一来源**是嵌入式 Host 同进程内 daemon 维护的有界 per-task MCP 观测索引（仅存于进程内存，task 进入 teardown 或 daemon 停止即清空释放，不写盘、不写 journal、不进日志、不暴露 control socket RPC 或 observer 事件）。`server.tasks.activity(taskId)`（`src/host/activity/domain.ts:64`）与 `server.tasks.events(taskId)` 仅用于展示，不再作为 `snapshotRef` 来源（桌面端 Agent egress 的 latest-value 合并与配额会丢失工具事件）。该方案**仅适用于嵌入式 Host**；远程 SaaS Host 若将来需要 `snapshotRef`，须另立协议方案并新发 ADR。Host 仍不新建工具结果表，只把校验后的 snapshot 复制进 D2 的 widget 记录：进程内索引随 task 结束释放，widget 要比它活得久。跨 Turn 引用不在 v1（Owner 已确认，O3）。
+- **记录位置**（2026-11-30 Owner 裁定 OQ1，取代 `8362a3928` 版 D5 原「记录位置」以 `server.tasks.activity` 为来源的规则）：`snapshotRef` 的**唯一来源**是嵌入式 Host 同进程内 daemon 维护的有界 per-task MCP 观测索引（仅存于进程内存，task 进入 teardown 或 daemon 停止即清空释放，不写盘、不写 journal、不进日志、不暴露 control socket RPC 或 observer 事件）。`server.tasks.activity(taskId)`（`src/host/activity/domain.ts:64`）与 `server.tasks.events(taskId)` 仅用于展示，不再作为 `snapshotRef` 来源（桌面端 Agent egress 的 latest-value 合并与配额会丢失工具事件）。该方案**仅适用于嵌入式 Host**；远程 SaaS Host 若将来需要 `snapshotRef`，须另立协议方案并新发 ADR。Host 仍不新建工具结果表，只把校验后的 snapshot 复制进 D2 的 widget 记录：进程内索引随 task 结束释放，widget 要比它活得久。跨 Turn 引用不在 v1（Owner 已确认，O3）。
 
 ### D6. 尺寸上限与错误码
 
@@ -206,8 +207,8 @@ type HostItem = BaseItem | FinanceItem;
 | pointer 未命中写成 `failed` 条目 | `resolve` 中 `pointer()` 返回 `ok: false` | `snapshot_invalid` | D5 解析规则 4 |
 | 快照形状不符写成 `failed` 条目 | `validateSnapshot` 返回非 null | `snapshot_invalid` | D5 解析规则 4 |
 | 结果未到，fixture 写 `loading` | w10 的 `TURNS[].host.state` | 等待最长 5 s 后 `snapshot_ref_unresolved` | D5「等待」 |
-| fixture 写 `unavailable` | w29 的 `TURNS[].host.state` | 成功载荷缺 pointer 目标为 `snapshot_invalid`；结果带 `isError` 为 `snapshot_ref_unavailable` | D5 解析规则 3、4 |
-| artifact 不表达 | `called` 是全对话累积的集合，`keyOf` 用规范化 JSON 当键，同参数两次调用只占一个键 | 只在发起调用的 task 内解析（O3）；同参数两次为 `snapshot_ref_ambiguous`；索引溢出或不可用（超限、非规范、`search` 暴露、被省略载荷、重启后缺失）为 `snapshot_ref_unavailable`；cancel 或 End 之后为 `widget_task_inactive` | D5、D6 |
+| fixture 写 `unavailable` | w29 的 `TURNS[].host.state` | 成功载荷（`isError === false`）缺 pointer 目标为 `snapshot_invalid`；结果 `isError !== false`（为 `true` 或缺省）为 `snapshot_ref_unavailable` | D5 解析规则 3、4 |
+| artifact 不表达 | `called` 是全对话累积的集合，`keyOf` 用规范化 JSON 当键，同参数两次调用只占一个键 | 只在发起调用的 task 内解析（O3）；校验时已记录同参数两次为 `snapshot_ref_ambiguous`；索引溢出或不可用（超限、`search` 暴露、重启后缺失、`#654` 密封）、存在无法排除相等的同 `{server, tool}` 候选 `tool_use`、`tool_result` 载荷被省略或信封非规范，以及 `isError !== false`（`true` 或缺省）均为 `snapshot_ref_unavailable`；cancel 或 End 之后为 `widget_task_inactive` | D5、D6 |
 
 #### D7.2 状态与产生者
 
@@ -440,7 +441,7 @@ artifact 在 `TURNS` 中声明 31 个 widget（7 个 Turn）。`buildInitial` �
 | w26 | `table` | `partial`，12 行，`total` 1284，`page { shown: 12, total: 1284 }` | `partial` |
 | w27 | `options_chain` | `upgrade_required` 条目，未知组件，`requestedSpecVersion` 1 | `widget_unknown_component` |
 | w28 | `price_chart` | `upgrade_required` 条目，`specVersion` 2。它引用第 2 个 Turn 的 `C_BARS`：artifact 的 `called` 跨 Turn 累积，只因 `specVersion` 检查在前才没有解析 | `widget_invalid`，保留为更高版本的负例。它另有一个原因：`props.markers` 不是 v1 `price_chart` props 的成员，封闭 schema 同样拒绝，所以只把 `specVersion` 改为 1 仍是 `widget_invalid`。跨 task 引用另立一个 fixture（见下） |
-| w29 | `price_chart` | `unavailable`：`state` 与 notice 由 `TURNS` 写死，`resolve` 跳过 pointer；`C_TMSQ` 的结果是成功载荷 `{ error: 'trading_halted', since }`，没有 `/series` | `snapshot_invalid`（pointer 未命中）；结果带 `isError` 时为 `snapshot_ref_unavailable`；都不写条目 |
+| w29 | `price_chart` | `unavailable`：`state` 与 notice 由 `TURNS` 写死，`resolve` 跳过 pointer；`C_TMSQ` 的结果是成功载荷 `{ error: 'trading_halted', since }`，没有 `/series` | `snapshot_invalid`（`isError === false` 且 pointer 未命中）；结果 `isError !== false`（为 `true` 或缺省）时为 `snapshot_ref_unavailable`；都不写条目 |
 | w30 | `financial_trend` | `failed`：`validateSnapshot` 报 `periods[2].revenue` 为 `"n/a"`，快照保留。参考渲染器构建成功（`val()` 把非数值当 null），显示 `failedTable` 与退回的 Data 表 | `snapshot_invalid` |
 | w31 | `statement_chart` | `failed`：`C_PRLR` 的结果没有 `/statement`，pointer 未命中，快照为 null。参考渲染器的 `FIN.statement_chart` 读取 null 快照时抛错，`renderVals` 捕获后显示 `failedMsg`，没有退回表。`C_PRLR` 的 `compare.values` 是空对象，没有 widget 引用 | `snapshot_invalid` |
 
@@ -474,7 +475,7 @@ O5 原位更新的 fixture：
 - fixture 名称保留 artifact 的 w01–w31；条目 `id` 由 Host 计数器分配，不要求等于 fixture 名称。
 - 加一个符合 D6 的 tabs 正例：只含 `text`、`status`、`progress` 块，例如把 w23 改成 Summary 标签页放 `status` 与 `progress`、Notes 标签页放 `text`。
 - 加一个跨 task 引用负例：取 w28 去掉 `specVersion` 与 `props.markers` 后的形状合法版本 `{ component: 'price_chart', props: { title: 'Close with event markers', code: 'HBLH' }, snapshotRef: <C_BARS 的 /series> }`，放在第 7 个 Turn 的 task 中，`C_BARS` 在第 2 个 Turn 的 task 中调用，结果为等待 5 s 后 `snapshot_ref_unresolved`（O3、D5）。
-- 补 artifact 没有的负例：同参数两次调用（`snapshot_ref_ambiguous`，D5 已要求）、索引溢出（`incomplete` → `snapshot_ref_unavailable`）、`widget_task_inactive`、第 9 个 widget 与第 101 个 rev、`widget_too_large`、finance props 含数字、base 带 snapshotRef、finance 缺 snapshotRef、form 含 `text` 字段、select 的 default 不在选项中、表格单元格类型与列不符、未知 `MetricId`、均线或 `relative_trend` 不对齐、序列超过 250 点、finance 空数组得到 `empty`。
+- 补 artifact 没有的负例：校验时已记录的同参数两次调用（`snapshot_ref_ambiguous`，D5 已要求）、索引溢出（`incomplete` → `snapshot_ref_unavailable`）、`widget_task_inactive`、第 9 个 widget 与第 101 个 rev、`widget_too_large`、finance props 含数字、base 带 snapshotRef、finance 缺 snapshotRef、form 含 `text` 字段、select 的 default 不在选项中、表格单元格类型与列不符、未知 `MetricId`、均线或 `relative_trend` 不对齐、序列超过 250 点、finance 空数组得到 `empty`。
 
 表格的 `partial` 优先级另加一例：0 行、`total` 51 的 `table` 得到 `partial` 与 `page { shown: 0, total: 51 }`。
 
@@ -512,7 +513,7 @@ O5 原位更新的 fixture：
 | 图表只用 `nsh/base/plot` 的 mark 或 `Canvas` 绘制；目录中不出现 `Image`、`data:` 或 SVG 来源；每个 widget 都有 Data 表 | 模型输出到不了 resvg 与 HTML 解析器；三端原生绘制且不新增能力；数值不依赖 hover | 线、面、柱、虚线、坐标轴与标注用 Plot 的 mark 与 `strokeDasharray`；Plot 不覆盖的小图用 `Canvas` `draw`；图标取 `ui/Icon` 的固定集合 |
 | 规格类型与校验器只在 `examples/desktop-bot-app/src/widgets/`；TSX 只 `import type`；规格不进入 `packages/*` | Host 边界只校验一次；QuickJS bundle 保持轻量（ADR-052 D3）；公开包 API surface 与发布图不变（ADR-052 §4） | 渲染器按 `component` 分派，遇到未实现的组件或更高的 `specVersion` 显示 `upgrade_required` 卡片；出现第二个独立发布的消费者时，以新 ADR 迁移归属 |
 | 规格只携带语义：`variant`、`size`、布局提示、`{label, url}` 链接；模型定义的 `form` 只含 `select`、`toggle` 这类预设选项字段；没有颜色、字体、样式、图片、HTML、表达式、自由输入、掩码或秘密字段 | I1：模型生成的 widget 收集不到凭据；外链只经 `links.ts`；外观由 `ui` 层 token 决定（ADR-052 D6） | 需要强调就用 `variant`；需要用户选择就给预设选项；确需自由输入时，由 Host 拥有的非秘密表单定义提供，模型按 id 引用；凭据只走 Keys 流程；需要链接就给 `{label, url}`，渲染前用 `parseAllowedExternalUrl` 判定，被拒的显示为纯文本；`text` 用 markdown 子集，渲染时 `html`、`images`、`links` 均为 `false` |
-| finance 数值只来自同一 task 中嵌入式 Host 经同进程 daemon 有界索引读取的根 agent、`exposure: 'direct'` Host MCP 数据工具结果（`tasks.activity` 仅用于展示）；finance props 不含数值；Host 不按 adapter 解码；索引溢出、不可用、超限省略或非规范时拒绝；不宣称并行兄弟调用因果边界 | 每个数字可追溯到一次数据工具输出；观测源与投影各自单一权威；数据不出本进程且不污染密封任务；无法证明唯一时 fail closed，不静默清除、不猜测 | 嵌入式 Host 经 `Daemon` 进程内同步读/等待方法解析；数据工具设为 `direct` 暴露、由根 agent 调用，返回符合 snapshot schema 的 JSON（可配 `pointer`）且整个事件小于 64 KiB；模型以 `{server, tool, input}` 引用，遇索引溢出、重启或已记录重复调用（`snapshot_ref_ambiguous`）在下一 Turn 的新 task 重试；`search` 暴露与缺 `mcp` 身份的引擎不靠重试恢复（须改 `direct` 或补 adapter 投影）；远程 SaaS Host 须另立协议 ADR |
+| finance 数值只来自同一 task 中嵌入式 Host 经同进程 daemon 有界索引读取的根 agent、`exposure: 'direct'` Host MCP 数据工具结果且须显式 `isError === false`（`tasks.activity` 仅用于展示）；finance props 不含数值；Host 不按 adapter 解码；索引溢出或不可用、存在无法排除相等的同 `{server, tool}` 候选 `tool_use`、载荷省略（含已带 `spill`）、信封非规范或 `isError` 为 `true`/缺省时拒绝；不宣称并行兄弟调用因果边界 | 每个数字可追溯到一次明确成功（`isError === false`）的数据工具输出；观测源与投影各自单一权威；数据不出本进程且不污染密封任务；校验时已记录条目内无法证明唯一或结果未确立成功时 fail closed，不静默清除、不猜测 | 嵌入式 Host 经 `Daemon` 进程内同步读/等待方法解析；数据工具设为 `direct` 暴露、由根 agent 调用，返回规范 `CallToolResult` 与符合 snapshot schema 的 JSON（可配 `pointer`）且整个事件小于 64 KiB；模型以 `{server, tool, input}` 引用，遇索引溢出、重启或校验时已记录重复调用（`snapshot_ref_ambiguous`）在下一 Turn 的新 task 重试；`search` 暴露、缺 `mcp` 身份的引擎与成功时固定省略 `isError` 的引擎不靠重试恢复（须改 `direct` 或补 adapter 规范投影/显式成功标志）；远程 SaaS Host 须另立协议 ADR |
 | widget 条目的唯一权威是 Host 的 widget 记录；工具结果不另存表；UI 草稿只在 `store.ts`，按 widgetId 存放 | 单一事实来源；List 回收单元格时草稿不丢失 | 需要旧 snapshot 时读 widget 记录；需要表单状态时读 store 中按 widgetId 存放的草稿 |
 | 每个组件在所有状态下总高度相同：提示行在每种状态都占位，`loading` 与 `ready` 的主体等高；锚点基数在第一个 rev 写入时确定 | 视口内的状态切换与 rev 替换不移动阅读位置（NSH List 只补偿视口上方的行）；没有 input 条目的 Turn 也有稳定位置 | 状态差异放在固定高度的提示行与主体内部，不改变卡片高度；验收在真 NSH List 中比较切换前后卡片与下一行的 Y 坐标 |
 | spec v1 的封闭词表（D7）：`MetricId` 是封闭枚举；finance 快照必带 `asOf`，固定成员对象不接受多余的键；finance props 没有 `asOf`；tabs 子块不含 `choice`、`form`、`confirm_action` | 未知指标不会按错误的 kind 格式化；finance 数字的日期只来自数据工具；快照原样复制，不带未声明成员；每个 widget 只有一个操作面，草稿按 widgetId 存放（D2） | 新指标在同一个 PR 中加进枚举、写明 kind、补齐渲染器标签；数据工具在快照中返回 `asOf`，并按快照形状返回，或用 `pointer` 指向形状正确的子对象；需要交互时把操作放进单独的 widget |
@@ -538,4 +539,4 @@ O1–O4 已由 Owner 于 2026-11-27 裁定（[决议记录](https://github.com/A
   - Host 检查目标 widget 存在、属于同一 Bot、未被 clear 折叠、组件不变且 `rev` 未达上限，通过后以同一 id 写入 `rev + 1`。目标不存在、属于其他 Bot 或已被 clear 折叠时报 `widget_not_found`（D6）。
   - 参数与工具结果见 D7.1，跨 rev 交互见 D7.5，配额与替换规则见 D7.6–D7.7，fixture 见 D7.8。
 - **D7（已裁定）**：spec v1 依据 Owner 的 artifact 导出，在 [#2613](https://github.com/Ancienttwo/byok-sdk/pull/2613) 落地，见 D7。
-- **OQ1（D5 观测源，已裁定：进程内观测索引，2026-11-30）**：在 [#2554](https://github.com/Ancienttwo/byok-sdk/issues/2554) 裁定以同进程 daemon 有界 per-task MCP 观测索引为 `snapshotRef` 唯一来源，`server.tasks.activity` 仅用于展示，取代原 D5 `:108`（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2554#issuecomment-7276962355)）。仅适用于嵌入式 Host；溢出或重启使索引不完整/不可用，报 `snapshot_ref_unavailable`；接受「仅覆盖已被索引记录的事件、不证明并行兄弟调用边界」的限制，取代 `#2558` R2 进度边界。SDK 侧拆为 [#2626](https://github.com/Ancienttwo/byok-sdk/issues/2626)（`packages/**`），与本修订共同阻塞 `#2554` S2b。
+- **OQ1（D5 观测源，已裁定：进程内观测索引，2026-11-30）**：在 [#2554](https://github.com/Ancienttwo/byok-sdk/issues/2554) 裁定以同进程 daemon 有界 per-task MCP 观测索引为 `snapshotRef` 唯一来源，`server.tasks.activity` 仅用于展示，取代 `8362a3928` 版 D5 原「记录位置」（`server.tasks.activity`）规则（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2554#issuecomment-7276962355)）。仅适用于嵌入式 Host；溢出或重启使索引不完整/不可用，报 `snapshot_ref_unavailable`；接受「仅覆盖已被索引记录的事件、不证明并行兄弟调用边界」的限制，取代 `#2558` R2 进度边界。SDK 侧拆为 [#2626](https://github.com/Ancienttwo/byok-sdk/issues/2626)（`packages/**`），与本修订共同阻塞 `#2554` S2b。
