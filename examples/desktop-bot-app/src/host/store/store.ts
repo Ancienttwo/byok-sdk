@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readSqliteFileUnchanged, readSqliteSnapshot, SQLITE_USER_OBJECT, sqliteOpenPath } from '@byok-sdk/core/sqlite-node';
 import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
-import type { BaseModelArgs } from '../../widgets/spec.ts';
+import { isPlainObject, type BaseModelArgs } from '../../widgets/spec.ts';
 import type { HostItem, RenderWidgetResult, WidgetErrorCode, WidgetFailure, WidgetOutcome } from '../../widgets/types.ts';
 import { buildWidgetItem } from '../../widgets/validate.ts';
 import type { BotProfile, BotRow, Roster, TranscriptEntry, TurnProjection, TurnRecord, WidgetCaller, WidgetRecord } from './types.ts';
@@ -144,15 +144,25 @@ function turnOf(row: TurnRow): TurnRecord {
 
 interface WidgetRow { id: number; bot_id: string; anchor: number; item: string }
 
+const WIDGET_STATES: readonly unknown[] = ['ready', 'partial', 'empty', 'degraded'] satisfies HostItem['state'][];
+
+/** Checks the envelope only. The catalog validated the props before the write. */
 function widgetOf(row: WidgetRow): WidgetRecord {
-  let item: HostItem | null;
+  let item: unknown;
   try {
-    item = JSON.parse(row.item) as HostItem | null;
+    item = JSON.parse(row.item);
   } catch {
     throw new StoreFormatError(`Invalid item JSON for widget ${row.id}`);
   }
-  if (item?.kind !== 'widget' || item.id !== `w${row.id}` || !Number.isSafeInteger(item.rev)) throw new StoreFormatError(`Invalid item for widget ${row.id}`);
-  return { anchor: row.anchor, item };
+  if (!isPlainObject(item) || item.kind !== 'widget' || item.specVersion !== 1 || item.id !== `w${row.id}`
+    || !Number.isInteger(item.rev) || (item.rev as number) < 1 || (item.rev as number) > WIDGET_LIMITS.revsPerWidget
+    || typeof item.component !== 'string' || item.component === '' || !isPlainObject(item.props) || !WIDGET_STATES.includes(item.state)
+    || !Object.hasOwn(item, 'snapshot') || (item.snapshot !== null && !isPlainObject(item.snapshot))
+    || (item.acceptedActions !== undefined && !(Array.isArray(item.acceptedActions) && item.acceptedActions.every(id => typeof id === 'string')))) {
+    throw new StoreFormatError(`Invalid item for widget ${row.id}`);
+  }
+  // SAFETY: The envelope was checked above, and only `buildWidgetItem` makes the items that this store writes.
+  return { anchor: row.anchor, item: item as unknown as HostItem };
 }
 
 /** A refusal that only Host state decides, in the shape of the validator's refusals. */
