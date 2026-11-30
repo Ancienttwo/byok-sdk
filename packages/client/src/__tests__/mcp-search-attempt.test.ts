@@ -9,6 +9,7 @@ import { DshAdapter } from '../adapters/dsh/dsh-adapter';
 import { ApprovalRegistry } from '../daemon/approvals';
 import type { ToolReminder } from '../tool-authorization';
 import { createControlMethods } from '../daemon/create-daemon/control-methods';
+import { reloadMcpToolsets } from '../daemon/create-daemon/operations';
 import type { DaemonScope } from '../daemon/create-daemon/scope';
 import { connectControlClient } from '../daemon/control-client';
 import { exportPrivateKeyPem, generateDeviceKeyPair } from '../daemon/device-keys';
@@ -168,7 +169,7 @@ it('projects mixed tools and proves the sealed cwd, filtered env, inner authoriz
       alwaysAsk: [{ id: 'inner-review', match: { mcpServer: 'inner', mcpTool: 'echo' } }],
     } }),
   });
-  const { configure, startControl, offer, receipts, sent, probe, proof, runner } = setupTask;
+  const { configure, startControl, offer, receipts, sent, probe, proof, runner, registry } = setupTask;
   await configure();
   await startControl();
   const release = adapter.blockStart();
@@ -199,6 +200,13 @@ it('projects mixed tools and proves the sealed cwd, filtered env, inner authoriz
     release();
     await offered;
     expect(await active(context.contextToken)).toBe(true);
+    const index = { status: 'active', revision: 0, entries: [], toolsetServers: {
+      native: { toolsetId: 'direct', exposure: 'direct' }, inner: { toolsetId: 'host', exposure: 'search' },
+    } };
+    expect(runner.readTaskMcpObservations('search-task')).toEqual(index);
+    reloadMcpToolsets({ toolsetRegistry: registry, daemonState: setupTask.daemonState } as unknown as DaemonScope,
+      undefined, registry.status().revision);
+    expect(runner.readTaskMcpObservations('search-task')).toEqual(index);
     const expectedCwd = await realpath(manifest.workspace.workspaceDir);
     await configure({ pages: [[{ ...replyTool, description: `echo ${connectorToken}` }]] });
     const search = await hub.search();

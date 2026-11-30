@@ -5,7 +5,7 @@ import { runLifecycleMutation, replaceControlServer, notifyCapabilitySettlement,
 import { runStartUnderLease } from './start.js';
 import { taskContextCapabilityAvailable, applyCapabilityDeclaration, setHelloCapability, startPresenceProducer, waitForHostTaskContext, runPresenceDiscovery } from './presence.js';
 import { runShutdownSequence, performControlShutdown } from './shutdown.js';
-import { approve, reject, subscribe, tasks, reloadMcpToolsets, reportMcpToolsetObservation, reloadSkills } from './operations.js';
+import { approve, reject, subscribe, tasks, readTaskMcpObservations, waitForTaskMcpObservations, reloadMcpToolsets, reportMcpToolsetObservation, reloadSkills } from './operations.js';
 import { buildStorageStatus, buildControlStatus, agentHomeExecutionStatus, outboundStatus, status } from './status.js';
 import { dispatchReliableRecord, publishReliableAgentEgress } from './egress.js';
 import type { DaemonScope } from './scope.js';
@@ -17,7 +17,7 @@ const daemonFunctions = {
   halted, crashed, start, startupHaltReason, startUnderLease, stop, requestShutdown, whenOpen, whenCapabilitiesSettled,
   runStartUnderLease, taskContextCapabilityAvailable, applyCapabilityDeclaration, setHelloCapability,
   startPresenceProducer, waitForHostTaskContext, runPresenceDiscovery, runShutdownSequence,
-  performControlShutdown, approve, reject, subscribe, tasks, reloadMcpToolsets,
+  performControlShutdown, approve, reject, subscribe, tasks, readTaskMcpObservations, waitForTaskMcpObservations, reloadMcpToolsets,
   reportMcpToolsetObservation, reloadSkills, buildStorageStatus, buildControlStatus, agentHomeExecutionStatus,
   outboundStatus, status, dispatchReliableRecord, publishReliableAgentEgress,
 };
@@ -75,6 +75,8 @@ export function bindDaemonFunctions(scope: () => DaemonScope): DaemonFunctions {
     reject: (...args) => reject(scope(), ...args),
     subscribe: (...args) => subscribe(scope(), ...args),
     tasks: (...args) => tasks(scope(), ...args),
+    readTaskMcpObservations: (...args) => readTaskMcpObservations(scope(), ...args),
+    waitForTaskMcpObservations: (...args) => waitForTaskMcpObservations(scope(), ...args),
     reloadMcpToolsets: (...args) => reloadMcpToolsets(scope(), ...args),
     reportMcpToolsetObservation: (...args) => reportMcpToolsetObservation(scope(), ...args),
     reloadSkills: (...args) => reloadSkills(scope(), ...args),

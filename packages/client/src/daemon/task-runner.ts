@@ -105,6 +105,7 @@ import { hostFor } from './task-runner/host.js';
 import { OfferAdmissionTiming } from './task-runner/offer-admission-timing.js';
 import type { ToolAuthorizationDecision, ToolAuthorizationResolver, ToolReminder } from '../tool-authorization.js';
 import type { FileScopeAudit } from '../file-scope-guard.js';
+import type { DaemonTaskMcpObservations } from './task-mcp-observations.js';
 
 /**
  * M5 batch-3 (workstream 2): default cap (64 MiB) on accumulated
@@ -795,6 +796,18 @@ export class TaskRunner {
     return stopAcceptingOffers.call(this);
   }
 
+  readTaskMcpObservations(taskId: string): DaemonTaskMcpObservations {
+    return this.tasks.get(taskId)?.mcpObservations?.read() ?? { status: 'unavailable' };
+  }
+
+  waitForTaskMcpObservations(taskId: string, afterRevision: number, signal: AbortSignal): Promise<void> {
+    return this.tasks.get(taskId)?.mcpObservations?.wait(afterRevision, signal) ?? Promise.resolve();
+  }
+
+  closeTaskMcpObservations(): void {
+    for (const task of this.tasks.values()) task.mcpObservations?.close();
+  }
+
   /**
    * Shutdown of every currently ACTIVE task for the control socket's
    * `shutdown` RPC. Soft interrupt remains bounded, but each task's
@@ -837,6 +850,7 @@ export class TaskRunner {
    * and their `task.fail` is journaled within that grace (#1119).
    */
   async shutdownActiveTasks(reason: string, interruptTimeoutMs?: number): Promise<void> {
+    this.closeTaskMcpObservations();
     // S6: SH3 records the drain and SH6 the completion. The task-level work
     // stays here so each `shutdownTask` keeps its own X8 terminal receipt.
     const host = hostFor(this);

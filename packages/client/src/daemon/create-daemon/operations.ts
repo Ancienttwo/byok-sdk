@@ -7,6 +7,7 @@ import type {
   SkillSource,
 } from '../../types.js';
 import type { DaemonScope } from './scope.js';
+import type { DaemonTaskMcpObservations } from '../task-mcp-observations.js';
 
 /** The daemon's local operations: approvals, observation and MCP toolset reloads (#926). */
 
@@ -31,6 +32,19 @@ export function subscribe(daemonScope: DaemonScope, listener: DaemonEventListene
 export function tasks(daemonScope: DaemonScope): DaemonTaskInfo[] {
   const { observer } = daemonScope;
   return observer.tasks();
+}
+
+export function readTaskMcpObservations({ daemonState }: DaemonScope, taskId: string): DaemonTaskMcpObservations {
+  if (!daemonState.daemonStarted || daemonState.shuttingDown) return { status: 'unavailable' };
+  return daemonState.runner?.readTaskMcpObservations(taskId) ?? { status: 'unavailable' };
+}
+
+export function waitForTaskMcpObservations(
+  { daemonState }: DaemonScope, taskId: string, afterRevision: number, signal: AbortSignal,
+): Promise<void> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  if (!daemonState.daemonStarted || daemonState.shuttingDown) return Promise.resolve();
+  return daemonState.runner?.waitForTaskMcpObservations(taskId, afterRevision, signal) ?? Promise.resolve();
 }
 
 export function reloadMcpToolsets(

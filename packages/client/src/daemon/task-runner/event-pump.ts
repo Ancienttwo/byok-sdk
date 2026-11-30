@@ -48,6 +48,7 @@ export async function pump(this: TaskRunner, active: ActiveTask): Promise<void> 
         active.messageDraft?.pushDelta(event.text, event.startsMessage);
         continue;
       }
+      active.mcpObservations?.record(event);
       if (event.type === 'tool_use') {
         const hubAttempt = active.mcpHub === undefined ? undefined : await attributeHubAttempt(event, active.mcpHub);
         if (this['tasks'].get(active.taskId) !== active || taskFinalizing(this, active.taskId)) return;
@@ -200,6 +201,8 @@ export async function pump(this: TaskRunner, active: ActiveTask): Promise<void> 
       );
     }
     await this['fail'](active.taskId, failure.reason, failure.retryable, failure.failure);
+  } finally {
+    active.mcpObservations?.close();
   }
 }
 

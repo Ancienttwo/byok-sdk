@@ -314,7 +314,7 @@ export async function handleOffer(
       projectedSkills: sealed.projectedSkills, projectedSkillsRoot: sealed.projectedSkillsRoot,
     }, {
       agentBinding, readerAttempt, pick, scratch, appliedAgentHomeProjection, readerMemoryBaseline, preparedObservation, toolAuthorization,
-      workspaceDir, blobAbort, payload, messageRequirement, terminalProjection, mcpHub,
+      workspaceDir, blobAbort, payload, messageRequirement, terminalProjection, mcpHub, resolvedMcp,
     });
   } finally {
     clearTimeout(startupTimer);

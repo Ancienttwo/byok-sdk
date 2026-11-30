@@ -140,6 +140,7 @@ export interface McpHubAttempt {
 }
 
 export interface ActiveTask {
+  mcpObservations?: import('../task-mcp-observations.js').TaskMcpObservationIndex;
   readonly mcpHub?: McpHubAttempt;
   readonly memoryLane?: typeof import('../../adapters/pi/memory-lane-contract.js').PI_MEMORY_LANE;
   taskId: string;

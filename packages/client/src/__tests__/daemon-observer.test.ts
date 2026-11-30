@@ -2,11 +2,12 @@ import { FRESH_DAEMON_EGRESS, FRESH_OFFER, resumeSession } from './fixtures/fres
 import { freshTestAgentRef, testAgentHomeConfig } from './fixtures/test-agent';
 import { testScratchRoot } from "./fixtures/execution-scratch";
 import { promises as fs } from 'node:fs';
+import { getEventListeners } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createEnvelope } from '@byok-sdk/protocol';
-import { createDaemonWithAdapters, type Daemon } from '../daemon/create-daemon';
+import { createEnvelope, type AgentEvent } from '@byok-sdk/protocol';
+import { createDaemonWithAdapters, type Daemon, type DaemonConfig } from '../daemon/create-daemon';
 import { DaemonObserver, MAX_TRACKED_TASKS, type DaemonEvent } from '../daemon/observer';
 import { StubRuntimeAdapter, type StubSession } from './fixtures/stub-adapter';
 import { TestServer } from './fixtures/test-server';
@@ -60,19 +61,158 @@ describe('daemon local observability (DaemonObserver)', () => {
     expect(observer.tasks()).toEqual([]);
   });
 
-  async function setupDaemon(
-    adapter: StubRuntimeAdapter,
-    storeDirOverride?: string,
-  ): Promise<{ daemon: Daemon; storeDir: string }> {
-    const storeDir = storeDirOverride ?? (await tmpDir('byok-observer-store-'));
+  function buildDaemon(adapter: StubRuntimeAdapter, storeDir: string, config?: Partial<DaemonConfig>): Daemon {
     daemon = createDaemonWithAdapters(
-      {agentHome: testAgentHomeConfig(), agentEgress: FRESH_DAEMON_EGRESS, storage: { scratchRoot: testScratchRoot() }, localAgentRelease: { version: '0.0.0-test' }, productName: 'Test Product', productId: 'test-product-observer', serverUrl: server.url, storeDir },
+      {agentHome: testAgentHomeConfig(), agentEgress: FRESH_DAEMON_EGRESS, storage: { scratchRoot: testScratchRoot() }, localAgentRelease: { version: '0.0.0-test' }, productName: 'Test Product', productId: 'test-product-observer', serverUrl: server.url, storeDir, ...config },
       [adapter],
     );
-    await daemon.pair('pairing-code');
-    await daemon.start();
-    return { daemon, storeDir };
+    return daemon;
   }
+
+  async function setupDaemon(adapter: StubRuntimeAdapter, storeDirOverride?: string): Promise<{ daemon: Daemon; storeDir: string }> {
+    const storeDir = storeDirOverride ?? (await tmpDir('byok-observer-store-'));
+    const d = buildDaemon(adapter, storeDir);
+    await d.pair('pairing-code');
+    await d.start();
+    return { daemon: d, storeDir };
+  }
+
+  describe('in-process task MCP observations', () => {
+    const taskId = 'mcp-observations';
+    const mcp = { server: 'connector', tool: 'read' };
+    const mcpToolsets = { local: { mcpServers: { connector: { command: process.execPath } } } };
+    const unavailable = { status: 'unavailable' };
+
+    async function prepare() {
+      const adapter = new StubRuntimeAdapter('pi', undefined, undefined, false);
+      const storeDir = await tmpDir('byok-observer-mcp-');
+      // Keep the marker within the index limit but outside the activity policy.
+      const policy = { ...FRESH_OFFER.egressPolicy, activity: { ...FRESH_OFFER.egressPolicy.activity, maxEventBytes: 1024 } };
+      const d = buildDaemon(adapter, storeDir, { mcpToolsets, agentEgress: { policy } });
+      const startTask = async (requiredToolsets?: string[]) => {
+        await d.pair('pairing-code');
+        await d.start();
+        server.send(createEnvelope('task.offer', {
+          ...FRESH_OFFER, egressPolicy: policy, agentRef: freshTestAgentRef(), instruction: 'read', target: { lane: 'auto' },
+          ...(requiredToolsets === undefined ? {} : { requiredToolsets }),
+        }, { taskId, seq: server.nextSeq() }));
+        await server.waitFor((e) => e.type === 'task.started' && e.task_id === taskId);
+        return adapter.sessions[0]!;
+      };
+      const wait = (revision: number, signal = AbortSignal.timeout(3000)) => d.waitForTaskMcpObservations(taskId, revision, signal);
+      const read = () => d.readTaskMcpObservations(taskId);
+      const cancel = () => server.send(createEnvelope('task.cancel', {}, { taskId, seq: server.nextSeq() }));
+      return { d, storeDir, startTask, wait, read, cancel };
+    }
+
+    it('distinguishes an empty active index from tasks unavailable before start, after completion and after restart', async () => {
+      const { d, storeDir, startTask, read, wait } = await prepare();
+      expect(read()).toEqual(unavailable);
+      const session = await startTask();
+      expect(read()).toEqual({ status: 'active', revision: 0, toolsetServers: {}, entries: [] });
+      expect(d.readTaskMcpObservations('unknown')).toEqual(unavailable);
+      await expect(d.waitForTaskMcpObservations('unknown', 0, AbortSignal.timeout(3000))).resolves.toBeUndefined();
+      const pending = wait(0);
+      session.emit({ type: 'turn_end' });
+      await pending;
+      expect(read()).toEqual(unavailable);
+      await d.whenTaskSettled(taskId);
+      await d.stop();
+      const restarted = buildDaemon(new StubRuntimeAdapter(), storeDir);
+      await restarted.start();
+      expect(restarted.readTaskMcpObservations(taskId)).toEqual(unavailable);
+    });
+
+    it('indexes only root direct Host MCP events, copies payloads, and closes before interrupt can yield more events', async () => {
+      const { d, startTask, wait, read, cancel } = await prepare();
+      const observed: DaemonEvent[] = [];
+      d.subscribe((event) => observed.push(event));
+      const session = await startTask(['local']);
+      const marker = 'indexed-payload-marker';
+      const input = { arg: 1 };
+      const output = { data: marker + 'x'.repeat(2048), nested: { size: 1 } };
+      const use = { type: 'tool_use', tool: 'read', toolCallId: 'call', input, mcp } as const;
+      const result = { type: 'tool_result', tool: 'read', toolCallId: 'call', output, isError: false, mcp } as const;
+      const { mcp: _identity, ...nonMcp } = use;
+      const ignoredResults: AgentEvent[] = [
+        nonMcp,
+        { ...result, agentPath: ['child'] },
+        { ...result, mcp: { server: 'byokagentmemory', tool: 'memory_recall' } },
+        { ...result, mcp: { server: 'byoktools', tool: 'call_tool' } },
+      ];
+      for (const event of ignoredResults) session.emit(event);
+      session.emit(use);
+      await wait(0);
+      session.emit(result);
+      await wait(1);
+      input.arg = 2;
+      output.nested.size = 2;
+      expect(read()).toEqual({
+        status: 'active', revision: 2, toolsetServers: { connector: { toolsetId: 'local', exposure: 'direct' } },
+        entries: [
+          { type: 'tool_use', mcp, toolCallId: 'call', input: { arg: 1 } },
+          { type: 'tool_result', mcp, toolCallId: 'call', isError: false, output: { data: output.data, nested: { size: 1 } } },
+        ],
+      });
+      d.reloadMcpToolsets({ replacement: mcpToolsets.local }, d.status().toolsets.revision);
+      expect(read()).toMatchObject({ toolsetServers: { connector: { toolsetId: 'local', exposure: 'direct' } } });
+
+      let duringInterrupt: ReturnType<typeof read> | undefined;
+      vi.spyOn(session, 'interrupt').mockImplementationOnce(async () => {
+        session.emit({ ...result, toolCallId: 'late' });
+        duringInterrupt = read();
+      });
+      const pending = wait(2);
+      cancel();
+      await pending;
+      expect(read()).toEqual(unavailable);
+      await d.whenTaskSettled(taskId);
+      expect(duringInterrupt).toEqual(unavailable);
+      expect(JSON.stringify(observed)).not.toContain(marker);
+    });
+
+    it('waits for revision changes, returns immediately for a stale revision, and releases abort listeners', async () => {
+      const { startTask, wait, read } = await prepare();
+      const session = await startTask(['local']);
+      const result = { type: 'tool_result', tool: 'read', output: 42, mcp } as const;
+      const signal = AbortSignal.timeout(3000);
+      let resolved = false;
+      const first = wait(0, signal).then(() => { resolved = true; });
+      await Promise.resolve();
+      expect(resolved).toBe(false);
+      session.emit({ ...result, toolCallId: 'first' });
+      await first;
+      const later = wait(1, signal);
+      session.emit({ ...result, toolCallId: 'later' });
+      await later;
+      expect(read()).toMatchObject({ revision: 2, entries: [{ toolCallId: 'first' }, { toolCallId: 'later' }] });
+      await expect(wait(1, signal)).resolves.toBeUndefined();
+      expect(getEventListeners(signal, 'abort')).toHaveLength(0);
+
+      const controller = new AbortController();
+      const reason = new Error('Host stopped waiting');
+      const pending = wait(2, controller.signal);
+      expect(getEventListeners(controller.signal, 'abort')).toHaveLength(1);
+      controller.abort(reason);
+      await expect(pending).rejects.toBe(reason);
+      await expect(wait(1, controller.signal)).rejects.toBe(reason);
+      expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+    });
+
+    it('closes the index as soon as daemon.stop is called', async () => {
+      const { d, startTask, wait, read } = await prepare();
+      const session = await startTask(['local']);
+      const next = wait(0);
+      session.emit({ type: 'tool_use', tool: 'read', input: 42, mcp });
+      await next;
+      const pending = wait(1);
+      const stopping = d.stop();
+      expect(read()).toEqual(unavailable);
+      await pending;
+      await stopping;
+      expect(read()).toEqual(unavailable);
+    });
+  });
 
   it('emits the expected DaemonEvent sequence for a stub-adapter task end-to-end (offered -> ... -> completed), plus pairing/connection/runtime-detection events', async () => {
     const adapter = new StubRuntimeAdapter();

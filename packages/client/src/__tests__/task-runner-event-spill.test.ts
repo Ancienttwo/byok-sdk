@@ -11,6 +11,7 @@ import { testHarnesses, testIngressBudget, acceptClaimSettlement } from './fixtu
 import { DEFAULT_AGENT_EGRESS_POLICY } from '../daemon/agent-egress-policy';
 import { advertiseEveryDeviceFlag } from './support/advertised-capabilities';
 import { AgentEgressController } from '../daemon/agent-egress-controller';
+import { McpToolsetRegistry } from '../daemon/toolset-registry';
 
 // A sessionless v3 Agent offer is a fresh one in v4, and a fresh offer carries the egress policy.
 const FRESH_OFFER = { session: { mode: 'fresh' as const }, egressPolicy: DEFAULT_AGENT_EGRESS_POLICY };
@@ -60,7 +61,7 @@ async function makeRunner(
   adapter: StubRuntimeAdapter,
   sent: Envelope[],
   blobClient: BlobResolver,
-  overrides: Partial<Pick<TaskRunnerDeps, 'maxInlineEventBytes' | 'maxTaskOutputBytes'>> = {},
+  overrides: Partial<Pick<TaskRunnerDeps, 'maxInlineEventBytes' | 'maxTaskOutputBytes' | 'getIngressBudget' | 'getMcpToolsetSnapshot'>> = {},
 ): Promise<TaskRunner> {
   const deps: TaskRunnerDeps = { advertisedHarnesses() { return testHarnesses(this.adapters); }, getIngressBudget: testIngressBudget, awaitClaimSettlement: acceptClaimSettlement, advertisedCapabilities: advertiseEveryDeviceFlag, agentEgressPolicy: DEFAULT_AGENT_EGRESS_POLICY, agentEgress: new AgentEgressController({ policy: DEFAULT_AGENT_EGRESS_POLICY }), scratchRoot: testScratchOwner(),
     adapters: [adapter],
@@ -73,8 +74,7 @@ async function makeRunner(
     approvalRegistry: new ApprovalRegistry(),
     storeDir: 'unused-store-dir',
     productId: 'unused-product-id',
-    maxInlineEventBytes: overrides.maxInlineEventBytes,
-    maxTaskOutputBytes: overrides.maxTaskOutputBytes,
+    ...overrides,
   };
   return new TaskRunner(deps);
 }
@@ -86,6 +86,103 @@ function progressEvents(sent: Envelope[], taskId: string): AgentEvent[] {
 }
 
 const OUTPUT_300_KIB = { stdout: 'S'.repeat(300 * 1024), exitCode: 0 };
+
+describe('TaskRunner: MCP observation limits', () => {
+  const taskId = 'indexed-task';
+  const mcp = { server: 'connector', tool: 'read' };
+  const toolsets = new McpToolsetRegistry({ local: { mcpServers: { connector: { command: process.execPath } } } });
+
+  async function openIndexedTask(blobClient: BlobResolver, signal: AbortSignal) {
+    const adapter = new StubRuntimeAdapter('pi', undefined, undefined, false);
+    const runner = await makeRunner(adapter, [], blobClient, {
+      getMcpToolsetSnapshot: () => toolsets.snapshot(),
+      maxInlineEventBytes: 128 * 1024,
+      getIngressBudget: () => ({ ...testIngressBudget(), activityMaxBytes: 256 * 1024 }),
+    });
+    await runner.handleEnvelope(createEnvelope('task.offer', {
+      target: { lane: 'auto' }, agentRef: freshTestAgentRef(), ...FRESH_OFFER, instruction: 'read', requiredToolsets: ['local'],
+    }, { taskId, seq: 1 }));
+    return {
+      runner, session: adapter.sessions[0]!,
+      read: () => runner.readTaskMcpObservations(taskId),
+      wait: (revision: number) => runner.waitForTaskMcpObservations(taskId, revision, signal),
+    };
+  }
+
+  it('omits payloads at 64 KiB, including before an oversized event finishes spilling and when JSON encoding throws', async ({ signal }) => {
+    const { client, uploads } = fakeBlobClient();
+    const upload = client.uploadArtifact.bind(client);
+    const entered = vi.fn();
+    const releaseUpload = Promise.withResolvers<void>();
+    client.uploadArtifact = async (...args) => {
+      entered();
+      await releaseUpload.promise;
+      return upload(...args);
+    };
+    const { runner, session, read, wait } = await openIndexedTask(client, signal);
+    const emit = (toolCallId: string, output: unknown) => session.emit({ type: 'tool_result', tool: 'read', toolCallId, mcp, output });
+    try {
+      emit('small', { value: 1 });
+      await wait(0);
+      emit('above-index-cap', 'é'.repeat(33 * 1024));
+      await wait(1);
+      expect(uploads).toHaveLength(0);
+
+      // A later attempt by the existing egress path can encode this payload.
+      const toJSON = vi.fn(() => 1).mockImplementationOnce(() => { throw new Error('cannot encode'); });
+      emit('unserializable', { toJSON });
+      await wait(2);
+
+      const observed = wait(3);
+      emit('spilling', 'x'.repeat(150 * 1024));
+      await vi.waitFor(() => expect(entered).toHaveBeenCalledOnce());
+      await observed;
+      expect(uploads).toHaveLength(0);
+      expect(read()).toMatchObject({ status: 'active', revision: 4, entries: [
+        { type: 'tool_result', toolCallId: 'small', mcp, output: { value: 1 } },
+        { type: 'tool_result', toolCallId: 'above-index-cap', mcp, payloadOmitted: true },
+        { type: 'tool_result', toolCallId: 'unserializable', mcp, payloadOmitted: true },
+        { type: 'tool_result', toolCallId: 'spilling', mcp, payloadOmitted: true },
+      ] });
+      const snapshot = read();
+      if (snapshot.status !== 'active') throw new Error('index unexpectedly closed');
+      expect(snapshot.entries.slice(1).every(entry => !Object.hasOwn(entry, 'output'))).toBe(true);
+    } finally {
+      releaseUpload.resolve();
+      await runner.shutdownActiveTasks('test cleanup');
+    }
+  });
+
+  const byteBoundOutput = 'é'.repeat(30_000);
+  const entryBytes = Buffer.byteLength(JSON.stringify({ type: 'tool_result', mcp, output: byteBoundOutput }));
+  it.each([
+    { limit: '1,000 entries', output: 1, fits: 1000 },
+    { limit: '4 MiB', output: byteBoundOutput, fits: Math.floor(4 * 1024 * 1024 / entryBytes) },
+  ])('latches incomplete at $limit, wakes waiters, and becomes unavailable on cancel', async ({ output, fits }) => {
+    const { runner, session, read, wait } = await openIndexedTask(fakeBlobClient().client, AbortSignal.timeout(3000));
+    const event = { type: 'tool_result', tool: 'read', mcp, output } as const;
+    try {
+      for (let i = 0; i < fits; i++) {
+        const next = wait(i);
+        session.emit(event);
+        await next;
+      }
+      expect(read()).toMatchObject({ status: 'active', revision: fits });
+      const overflow = Promise.all([wait(fits), wait(fits)]);
+      session.emit(event);
+      await overflow;
+      expect(read()).toEqual({ status: 'incomplete' });
+      await expect(wait(fits)).resolves.toBeUndefined();
+      session.emit(event);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(read()).toEqual({ status: 'incomplete' });
+      await runner.handleEnvelope(createEnvelope('task.cancel', {}, { taskId, seq: 2 }));
+      expect(read()).toEqual({ status: 'unavailable' });
+    } finally {
+      await runner.shutdownActiveTasks('test cleanup');
+    }
+  });
+});
 
 describe('TaskRunner: maxInlineEventBytes spill to the blob plane', () => {
   it('sends a preview + spill.blob, uploads the original serialization, and counts only the post-spill bytes against maxTaskOutputBytes', async () => {

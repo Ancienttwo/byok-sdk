@@ -12,13 +12,15 @@ import { outboundErrorMessage } from '../outbound-error.js';
 import { pendingCancelBeforeActive } from './support.js';
 import type { TaskRunner } from '../task-runner.js';
 import type { AcceptedOfferPayload } from './support.js';
-import type { OfferHeld, OfferManifest, OfferRequest, OfferRuntime, OfferWorkspace } from './offer.js';
+import type { OfferHeld, OfferLimits, OfferManifest, OfferRequest, OfferRuntime, OfferWorkspace } from './offer.js';
 import { hostFor } from './host.js';
 import { beginTerminal, drainApprovals } from './finish.js';
 import { endMemoryStartWait } from './agent-memory.js';
+import { TaskMcpObservationIndex } from '../task-mcp-observations.js';
 
 export interface OfferActivationInput
   extends Pick<OfferRequest, 'readerAttempt'>,
+    Pick<OfferLimits, 'resolvedMcp'>,
     Pick<OfferRuntime, 'pick' | 'scratch'>,
     Pick<OfferWorkspace, 'appliedAgentHomeProjection' | 'readerMemoryBaseline'>,
     Pick<OfferManifest, 'preparedObservation' | 'toolAuthorization' | 'mcpHub'>,
@@ -42,7 +44,7 @@ export async function activateOffer(this: TaskRunner, phase: OfferPhaseContext, 
   const { taskId } = phase;
   const {
     agentBinding, readerAttempt, pick, scratch, appliedAgentHomeProjection, readerMemoryBaseline, preparedObservation,
-    workspaceDir, blobAbort, payload, session, sessionMembers, messageRequirement, terminalProjection, toolAuthorization, residentMemoryStart, mcpHub,
+    workspaceDir, blobAbort, payload, session, sessionMembers, messageRequirement, terminalProjection, toolAuthorization, residentMemoryStart, mcpHub, resolvedMcp,
   } = input;
   const failActivation = (reason: string): Promise<boolean> => {
     hostFor(this).dispatchSync({ type: 'runtime.activation_failed', taskId, atMs: Date.now(), reason });
@@ -211,6 +213,9 @@ export async function activateOffer(this: TaskRunner, phase: OfferPhaseContext, 
   // `handleCancel`).
   this['inFlightBlobAborts'].delete(taskId);
   this['startupOwnership'].transferToActive(taskId);
+  if (this['deps'].sealedTasks?.isSealed(taskId) !== true) {
+    active.mcpObservations = new TaskMcpObservationIndex(resolvedMcp, this['maxInlineEventBytes']);
+  }
   this['tasks'].set(taskId, active);
   endMemoryStartWait.call(this, taskId);
   held.owner = 'active';
