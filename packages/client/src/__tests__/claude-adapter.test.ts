@@ -800,6 +800,9 @@ describe('ClaudeAdapter against the fake-claude fixture', () => {
     // enters the generated config file either.
     expect(args).toContain('--dangerously-skip-permissions');
     expect(args).not.toContain('--allowedTools');
+    expect(args.slice(args.indexOf('--disallowedTools'), args.indexOf('--disallowedTools') + 2)).toEqual([
+      '--disallowedTools', 'EnterPlanMode,ExitPlanMode',
+    ]);
     const configPath = args[args.indexOf('--mcp-config') + 1];
     if (typeof configPath !== 'string') throw new Error('missing mcp config path');
     // claude spawns this server itself, in its own cwd, as in OAR. The

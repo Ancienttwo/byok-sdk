@@ -321,6 +321,13 @@ interaction opt-in relays questions only: Claude uses
 non-question request through as allow; Codex keeps `approvalPolicy: never`.
 Tool permission is solely the task's `auto | all` decision.
 
+Every Claude session denies `EnterPlanMode` and `ExitPlanMode` through
+`--disallowedTools`, including when native interactions are enabled. Claude
+writes plan files under `~/.claude/plans/` (or `plans/` in its configured home),
+outside the task workspace and Execution scratch. With native interactions,
+the SDK automatically allows the `ExitPlanMode` permission request because it
+is a non-question request, so it adds no Host approval gate.
+
 Tool authorization `all` needs no adapter support: the daemon reminds from the
 normalized `tool_use` stream for every runtime. Local task rules share the same
 classifier in both modes: Always Ask upgrades a call to approval (`auto`) or a
