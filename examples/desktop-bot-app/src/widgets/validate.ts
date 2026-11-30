@@ -1,0 +1,204 @@
+import type { ResultIssue } from '@byok-sdk/protocol';
+import type { z } from 'zod';
+import { WIDGET_LIMITS } from './limits.ts';
+import { ARGS_SCHEMAS, FINANCE_SNAPSHOTS, isPlainObject, type FinanceModelArgs, type FinanceSnapshotMap, type ModelArgs, type WidgetItemId } from './spec.ts';
+import type { HostItem, WidgetErrorCode, WidgetFailure, WidgetOutcome } from './types.ts';
+
+/**
+ * The single validation of a `render_widget` call (ADR-053 D3, D5 rule 3, D6). Both steps are pure. Finding the
+ * referenced tool result, the quotas and the `replaces` target need Host state and belong to the caller.
+ */
+
+function pointerOf(path: readonly PropertyKey[]): string {
+  return path.map(token => `/${String(token).replace(/~/g, '~0').replace(/\//g, '~1')}`).join('');
+}
+
+function refuse(error: WidgetErrorCode, reason: string, issues: ResultIssue[]): { ok: false; failure: WidgetFailure } {
+  return { ok: false, failure: { error, reason, issues: issues.slice(0, WIDGET_LIMITS.issues), truncated: issues.length > WIDGET_LIMITS.issues } };
+}
+
+/** The JSON Schema keyword for a zod issue, or the rule name of a cross-member check. */
+function keywordOf(issue: z.core.$ZodIssue): string {
+  switch (issue.code) {
+    case 'invalid_type': return 'type';
+    case 'invalid_value': return 'enum';
+    case 'invalid_union': return issue.discriminator === undefined ? 'anyOf' : 'enum';
+    case 'invalid_format': return issue.format === 'regex' ? 'pattern' : 'format';
+    case 'too_big': return issue.origin === 'string' ? 'maxLength' : issue.origin === 'array' ? 'maxItems' : 'maximum';
+    case 'too_small': return issue.origin === 'string' ? 'minLength' : issue.origin === 'array' ? 'minItems' : 'minimum';
+    case 'custom': return String(issue.params?.keyword);
+    default: return issue.code;
+  }
+}
+
+function issuesOf(error: z.ZodError, base = ''): ResultIssue[] {
+  return error.issues.flatMap(issue => issue.code === 'unrecognized_keys'
+    ? issue.keys.map(key => ({ pointer: base + pointerOf([...issue.path, key]), keyword: 'additionalProperties', message: 'Unrecognized key' }))
+    : [{ pointer: base + pointerOf(issue.path), keyword: keywordOf(issue), message: issue.message }]);
+}
+
+/**
+ * Whether `Buffer.byteLength(JSON.stringify(value)) > cap`, for any value that `JSON.parse` can produce.
+ * `JSON.stringify` overflows the call stack on nesting that fits in the arguments cap, so this keeps its own stack.
+ * Each lower bound is checked before any work that grows with the value. The exception is listing one object's own
+ * keys, which JavaScript cannot do in part.
+ */
+function exceeds(value: unknown, cap: number): boolean {
+  let remaining = cap;
+  const pending = [value];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (typeof node === 'string') {
+      // Two quotes, and at least one byte for each UTF-16 unit.
+      if (node.length + 2 > remaining) return true;
+      remaining -= Buffer.byteLength(JSON.stringify(node));
+    } else if (Array.isArray(node)) {
+      // Two brackets, the commas, and at least one byte for each member.
+      if (node.length > 0 && 2 * node.length + 1 > remaining) return true;
+      remaining -= Math.max(2, node.length + 1);
+      for (const member of node) pending.push(member);
+    } else if (typeof node === 'object' && node !== null) {
+      const keys = Object.keys(node);
+      remaining -= Math.max(2, keys.length + 1);
+      for (const key of keys) {
+        // Two quotes, a colon, and at least one byte for the member.
+        if (key.length + 4 > remaining) return true;
+        remaining -= Buffer.byteLength(JSON.stringify(key)) + 1;
+        pending.push((node as Record<string, unknown>)[key]);
+      }
+    } else {
+      // `null` is 4 bytes. A non-finite number becomes `null`, and `jsonFault` then refuses it.
+      remaining -= typeof node === 'boolean' || Number.isFinite(node) ? String(node).length : 4;
+    }
+    if (remaining < 0) return true;
+  }
+  return false;
+}
+
+function tooLarge(what: string, cap: number) {
+  return refuse('widget_too_large', 'over-cap', [{ pointer: '', keyword: 'over-cap', message: `The ${what} is over the cap of ${cap} bytes of JSON` }]);
+}
+
+/**
+ * The first place where a value is not JSON data, such as a `Date` or the `Infinity` that `JSON.parse` makes of
+ * `1e999`, or nests too deep. It descends no further than the limit. Every value passes this check before zod, which
+ * recurses, sees it.
+ */
+function jsonFault(value: unknown, base = '', path: readonly string[] = []): ResultIssue | undefined {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value)) return undefined;
+  const pointer = base + pointerOf(path);
+  if (!Array.isArray(value) && !isPlainObject(value)) return { pointer, keyword: 'not-plain-json', message: 'Not a JSON value' };
+  if (path.length === WIDGET_LIMITS.jsonDepth) {
+    return { pointer, keyword: 'too-deep', message: `Nests JSON deeper than ${WIDGET_LIMITS.jsonDepth} levels` };
+  }
+  for (const [key, child] of Object.entries(value)) {
+    const fault = jsonFault(child, base, [...path, key]);
+    if (fault) return fault;
+  }
+  return undefined;
+}
+
+/** Checks the arguments of one call. Arguments over the byte cap are not inspected further. */
+export function validateWidgetArgs(args: unknown): WidgetOutcome<ModelArgs> {
+  if (exceeds(args, WIDGET_LIMITS.argsBytes)) return tooLarge('arguments object', WIDGET_LIMITS.argsBytes);
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) {
+    return refuse('widget_invalid', 'schema-mismatch', [{ pointer: '', keyword: 'type', message: 'The arguments must be an object' }]);
+  }
+  const component = 'component' in args ? args.component : undefined;
+  if (typeof component !== 'string') {
+    return refuse('widget_invalid', 'schema-mismatch', [{ pointer: '/component', keyword: 'type', message: 'component must be a string' }]);
+  }
+  const schema = ARGS_SCHEMAS.get(component);
+  if (!schema) {
+    return refuse('widget_unknown_component', 'unknown-component', [{ pointer: '/component', keyword: 'enum', message: 'Not a component of the Host catalog' }]);
+  }
+
+  const fault = jsonFault(args);
+  if (fault) return refuse('widget_invalid', fault.keyword, [fault]);
+  const parsed = schema.safeParse(args);
+  // A copy, because a record schema returns its input object. `structuredClone` keeps an own `__proto__` key as a key.
+  return parsed.success ? { ok: true, value: structuredClone(parsed.data) as ModelArgs } : refuse('widget_invalid', 'schema-mismatch', issuesOf(parsed.error));
+}
+
+const isPointer = (pointer: string): boolean => (pointer === '' || pointer.startsWith('/')) && !/~(?![01])/.test(pointer);
+
+/** Follows a well-formed RFC 6901 pointer. `undefined`, which is not a JSON value, means that it selects nothing. */
+function select(document: unknown, pointer: string): unknown {
+  let node = document;
+  for (const raw of pointer.split('/').slice(1)) {
+    const token = raw.replace(/~1/g, '/').replace(/~0/g, '~');
+    if (node === null || typeof node !== 'object' || !Object.hasOwn(node, token)) return undefined;
+    if (Array.isArray(node) && !/^(?:0|[1-9][0-9]*)$/.test(token)) return undefined;
+    node = (node as Record<string, unknown>)[token];
+  }
+  return node;
+}
+
+function validateSnapshot(args: FinanceModelArgs, payload: unknown): WidgetOutcome<FinanceSnapshotMap[FinanceModelArgs['component']]> {
+  const base = args.snapshotRef.pointer ?? '';
+  if (!isPointer(base)) {
+    // The text is not echoed: a malformed pointer is not a valid issue pointer.
+    return refuse('snapshot_invalid', 'pointer-malformed', [{ pointer: '', keyword: 'pointer', message: 'snapshotRef.pointer is not a JSON Pointer' }]);
+  }
+  const selected = select(payload, base);
+  if (selected === undefined) {
+    return refuse('snapshot_invalid', 'pointer-not-found', [{ pointer: base, keyword: 'pointer', message: 'snapshotRef.pointer selects nothing in the tool result' }]);
+  }
+  // Only the selected value, so a pointer can reach a valid part of a deep result. No snapshot schema nests deeper than 4.
+  const fault = jsonFault(selected, base);
+  if (fault) return refuse('snapshot_invalid', fault.keyword, [fault]);
+  const parsed = FINANCE_SNAPSHOTS[args.component].safeParse(selected);
+  if (!parsed.success) return refuse('snapshot_invalid', 'schema-mismatch', issuesOf(parsed.error, base));
+  if (args.component === 'metric_compare') {
+    const { values } = parsed.data as FinanceSnapshotMap['metric_compare'];
+    const missing = args.props.metrics.filter(metric => !Object.hasOwn(values, metric));
+    if (missing.length > 0) {
+      return refuse('snapshot_invalid', 'schema-mismatch', missing.map(metric => ({
+        pointer: base + pointerOf(['values', metric]), keyword: 'missing-key', message: 'The props show this metric',
+      })));
+    }
+  }
+  return { ok: true, value: parsed.data };
+}
+
+type Presentation = Pick<HostItem, 'state'> & { page?: { shown: number; total: number } };
+
+/** The state of a validated item (D7.2). Only these two snapshots treat `null` as a gap; elsewhere it means not applicable. */
+function present({ component, props, snapshot }: HostItem): Presentation {
+  const emptyIf = (rows: readonly unknown[]): Presentation => ({ state: rows.length === 0 ? 'empty' : 'ready' });
+  switch (component) {
+    case 'table': {
+      const shown = props.rows.length;
+      return props.total !== undefined && props.total > shown ? { state: 'partial', page: { shown, total: props.total } } : emptyIf(props.rows);
+    }
+    case 'list': return emptyIf(props.items);
+    case 'shareholding': return emptyIf(snapshot.holders);
+    case 'event_timeline': return emptyIf(snapshot.events);
+    case 'change_list': return emptyIf(snapshot.items);
+    case 'relative_trend': return { state: snapshot.series.some(series => series.values.includes(null)) ? 'degraded' : 'ready' };
+    case 'financial_trend':
+      return { state: snapshot.periods.some(period => period.revenue === null || period.parentNetIncome === null) ? 'degraded' : 'ready' };
+    default: return { state: 'ready' };
+  }
+}
+
+/**
+ * Builds the item for validated arguments under the id and rev that the Host assigned. `payload` is the canonical
+ * result of the call that `snapshotRef` names; a base widget has none.
+ */
+export function buildWidgetItem(args: ModelArgs, identity: { id: WidgetItemId; rev: number }, payload?: unknown): WidgetOutcome<HostItem> {
+  let snapshot: FinanceSnapshotMap[FinanceModelArgs['component']] | null = null;
+  let source: { label: string; asOf: string } | undefined;
+  if ('snapshotRef' in args) {
+    const validated = validateSnapshot(args, payload);
+    if (!validated.ok) return validated;
+    snapshot = validated.value;
+    source = { label: `${args.snapshotRef.server} · ${args.snapshotRef.tool}`, asOf: snapshot.asOf };
+  }
+  // The copy shares no object with the tool result or the arguments. It is what the cap measures and the caller gets.
+  const content = structuredClone({
+    kind: 'widget', specVersion: 1, id: identity.id, rev: identity.rev, component: args.component, props: args.props, snapshot,
+  }) as HostItem;
+  const item = { ...content, ...present(content), ...(source ? { source } : {}) } as HostItem;
+  return exceeds(item, WIDGET_LIMITS.itemBytes) ? tooLarge('resolved item', WIDGET_LIMITS.itemBytes) : { ok: true, value: item };
+}

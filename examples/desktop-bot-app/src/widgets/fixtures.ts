@@ -1,0 +1,591 @@
+import type { ModelArgs, SnapshotRef, WidgetItemId } from './spec.ts';
+import type { HostItem, WidgetErrorCode } from './types.ts';
+
+/**
+ * The golden fixtures of widget spec v1 (ADR-053 D7.8), converted from the Owner's mock. Every company and figure is
+ * fictional. The generated series are deterministic. A fixture keeps its mock name (`w01` to `w31`); its item id is
+ * the same number without padding, because the Host assigns ids.
+ */
+
+/** A data tool call, and the payload of its result when there is one. */
+interface DataCall {
+  readonly ref: SnapshotRef;
+  readonly payload?: unknown;
+}
+
+export interface AcceptedFixture {
+  readonly name: string;
+  readonly args: ModelArgs;
+  readonly payload?: unknown;
+  readonly item: HostItem;
+}
+
+export interface RefusedFixture {
+  readonly name: string;
+  readonly args: Record<string, unknown>;
+  readonly payload?: unknown;
+  readonly error: WidgetErrorCode;
+  /** The pointers of all issues. */
+  readonly pointers: readonly string[];
+}
+
+/** What the Host must hold when the call arrives. The Host tests (#2554 S2) build it; the arguments are valid. */
+export type HostSituation =
+  | 'no result within the wait'
+  | 'called only in an earlier task'
+  | 'called twice with the same input'
+  | 'activity tail evicted'
+  | 'result is an error'
+  | 'task cancelled or ended'
+  | 'eight widgets in this turn'
+  | 'target at rev 100'
+  | 'no replaces target';
+
+export interface HostFixture {
+  readonly name: string;
+  readonly args: ModelArgs;
+  readonly situation: HostSituation;
+  readonly error: WidgetErrorCode;
+}
+
+function rng(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const round = (value: number): number => Math.round(value * 100) / 100;
+const DAY_MS = 86_400_000;
+
+/** The last `length` weekdays up to `end`, oldest first. */
+function weekdays(end: string, length: number): string[] {
+  const days: string[] = [];
+  for (let day = new Date(`${end}T00:00:00Z`); days.length < length; day = new Date(day.getTime() - DAY_MS)) {
+    if (day.getUTCDay() !== 0 && day.getUTCDay() !== 6) days.push(day.toISOString().slice(0, 10));
+  }
+  return days.reverse();
+}
+
+function bars(seed: number, length: number, start: number, volatility: number, drift: number, volume: number) {
+  const random = rng(seed);
+  let last = start;
+  return weekdays(END, length).map(date => {
+    const open = last * (1 + (random() - 0.5) * volatility * 0.6);
+    last = Math.max(1, last * (1 + drift + (random() - 0.5) * volatility));
+    const high = Math.max(open, last) * (1 + random() * volatility * 0.4);
+    const low = Math.min(open, last) * (1 - random() * volatility * 0.4);
+    return { date, open: round(open), high: round(high), low: round(low), close: round(last), volume: Math.round(volume * (0.6 + random() * 0.9)) };
+  });
+}
+
+function average(values: readonly number[], window: number) {
+  return {
+    window,
+    values: values.map((_, index) => index < window - 1 ? null
+      : round(values.slice(index - window + 1, index + 1).reduce((sum, value) => sum + value, 0) / window)),
+  };
+}
+
+function spark(seed: number, start: number, drift: number): number[] {
+  const random = rng(seed);
+  let last = start;
+  return Array.from({ length: 24 }, () => {
+    last *= 1 + drift + (random() - 0.5) * 0.02;
+    return round(last);
+  });
+}
+
+function call(tool: string, input: Record<string, unknown>, payload?: unknown): DataCall {
+  return { ref: { server: 'findata', tool, input }, payload };
+}
+
+const at = ({ ref }: DataCall, pointer?: string): SnapshotRef => pointer === undefined ? ref : { ...ref, pointer };
+
+const END = '2026-11-27';
+const HBLH = bars(7, 180, 33.2, 0.028, 0.0012, 8_400_000);
+const HBLH_120 = HBLH.slice(-120);
+const CLOSES = HBLH_120.map(bar => bar.close);
+
+const compare = {
+  asOf: '2026-03-27', currency: 'HKD', unit: 'million' as const,
+  values: {
+    revenue: { current: 48210, previous: 44875 },
+    parent_net_income: { current: 6742, previous: 6105 },
+    gross_margin: { current: 39.29, previous: 37.93 },
+    operating_cash_flow: { current: 8904, previous: 9310 },
+  },
+};
+const statement = {
+  asOf: '2026-03-27', currency: 'HKD', unit: 'million' as const,
+  metricIds: ['revenue' as const, 'gross_profit' as const, 'operating_profit' as const, 'parent_net_income' as const, 'operating_cash_flow' as const],
+  periods: [
+    { periodEnd: '2025-12-31', metrics: { revenue: 48210, gross_profit: 18940, operating_profit: 9815, parent_net_income: 6742, operating_cash_flow: 8904 } },
+    { periodEnd: '2024-12-31', metrics: { revenue: 44875, gross_profit: 17020, operating_profit: 8640, parent_net_income: 6105, operating_cash_flow: 9310 } },
+  ],
+};
+const C_FIN = call('get_financials', { code: 'HBLH', periods: ['FY2025', 'FY2024'] }, { code: 'HBLH', compare, statement });
+
+const fiveYears = {
+  asOf: '2026-03-27', currency: 'HKD',
+  periods: [
+    { periodEnd: '2021-12-31', revenue: 36120000000, parentNetIncome: 3980000000 },
+    { periodEnd: '2022-12-31', revenue: 39480000000, parentNetIncome: -1240000000 },
+    { periodEnd: '2023-12-31', revenue: 41950000000, parentNetIncome: 4870000000 },
+    { periodEnd: '2024-12-31', revenue: 44875000000, parentNetIncome: 6105000000 },
+    { periodEnd: '2025-12-31', revenue: 48210000000, parentNetIncome: 6742000000 },
+  ],
+};
+const C_TREND = call('get_financial_trend', { code: 'HBLH', years: 5 }, { trend: fiveYears });
+
+const BARS_INPUT = { code: 'HBLH', start: HBLH[0]!.date, end: END, adjust: 'forward' };
+const closes = { asOf: END, currency: 'HKD', points: HBLH.map(bar => [bar.date, bar.close] as [string, number]) };
+export const priceTrend = { asOf: END, currency: 'HKD', bars: HBLH_120, movingAverages: [average(CLOSES, 5), average(CLOSES, 20)] };
+const C_BARS = call('get_daily_bars', BARS_INPUT, { series: closes, trend: priceTrend });
+
+export const relativeTrend = {
+  asOf: END,
+  dates: HBLH_120.map(bar => bar.date),
+  series: [
+    { name: 'HBLH', role: 'subject' as const, values: CLOSES },
+    { name: 'KWNE', role: 'subject' as const, values: bars(11, 120, 21.5, 0.03, -0.0004, 1).map(bar => bar.close) },
+    {
+      name: 'Sample HK Composite', role: 'benchmark' as const,
+      values: bars(3, 120, 24100, 0.012, 0.0004, 1).map((bar, index) => [41, 42, 77].includes(index) ? null : bar.close),
+    },
+  ],
+};
+const C_REL = call('get_relative_performance', { codes: ['HBLH', 'KWNE'], benchmark: 'SHKC', sessions: 120 }, relativeTrend);
+
+const holders = {
+  asOf: '2026-09-30',
+  holders: [
+    { name: 'Harbour Family Trust', heldPercent: 32.15, heldShares: 1286000000 },
+    { name: 'Pacific Crest Capital', heldPercent: 8.42, heldShares: 336800000 },
+    { name: 'Lantern Asset Management', heldPercent: 5.1, heldShares: 204000000 },
+    { name: 'Northgate Pension Fund', heldPercent: 3.86, heldShares: 154400000 },
+    { name: 'Kestrel Investments', heldPercent: 2.47, heldShares: 98800000 },
+  ],
+  totalHolders: 18642,
+  freeFloatPercent: 47.8,
+};
+const C_HOLD = call('get_shareholders', { code: 'HBLH', top: 5 }, holders);
+
+const COMPANIES = [
+  { code: 'HBLH', name: 'Harbourline Holdings' }, { code: 'KWNE', name: 'Kowloon Neon' },
+  { code: 'PRLR', name: 'Pearl River Logistics' }, { code: 'TMSQ', name: 'Tamsui Quay' }, { code: 'LNTU', name: 'Lantau Utilities' },
+];
+export const peers = {
+  asOf: END, currency: 'HKD', unit: 'one' as const, subject: 'HBLH',
+  metrics: ['roe' as const, 'pe_ttm' as const, 'dividend_yield' as const],
+  companies: COMPANIES,
+  values: {
+    roe: { HBLH: 14.2, KWNE: 9.8, PRLR: 11.6, TMSQ: -2.4, LNTU: 8.1 },
+    pe_ttm: { HBLH: 11.4, KWNE: 16.9, PRLR: 13.2, TMSQ: null, LNTU: 18.6 },
+    dividend_yield: { HBLH: 4.35, KWNE: 2.1, PRLR: 3.4, TMSQ: 0, LNTU: 5.2 },
+  },
+};
+const C_PEER = call('get_peer_metrics', { codes: COMPANIES.map(({ code }) => code), metrics: peers.metrics }, { peer: peers });
+
+const figure = (value: number, asOf = '2025-12-31') => ({ value, asOf });
+const metricTable = {
+  asOf: END, currency: 'HKD', unit: 'million' as const,
+  metrics: ['market_cap' as const, 'revenue' as const, 'parent_net_income' as const, 'gross_margin' as const, 'roe' as const, 'pe_ttm' as const],
+  companies: COMPANIES.slice(0, 4),
+  cells: {
+    market_cap: { HBLH: figure(152800, END), KWNE: figure(64300, END), PRLR: figure(38900, END), TMSQ: figure(11200, '2026-11-20') },
+    revenue: { HBLH: figure(48210), KWNE: figure(22650), PRLR: figure(17480), TMSQ: figure(6930, '2025-06-30') },
+    parent_net_income: { HBLH: figure(6742), KWNE: figure(1890), PRLR: figure(1520), TMSQ: figure(-210, '2025-06-30') },
+    gross_margin: { HBLH: figure(39.29), KWNE: figure(31.4), PRLR: figure(22.8), TMSQ: null },
+    roe: { HBLH: figure(14.2), KWNE: figure(9.8), PRLR: figure(11.6), TMSQ: figure(-2.4, '2025-06-30') },
+    pe_ttm: { HBLH: figure(11.4, END), KWNE: figure(16.9, END), PRLR: figure(13.2, END), TMSQ: null },
+  },
+};
+const C_TABLE = call('get_metric_table', { codes: ['HBLH', 'KWNE', 'PRLR', 'TMSQ'], metrics: metricTable.metrics }, { table: metricTable });
+const C_TTM = call('get_ttm_metrics', { codes: ['HBLH', 'KWNE', 'PRLR', 'TMSQ'] });
+
+const actions = {
+  asOf: END,
+  events: [
+    {
+      date: '2026-12-12', type: 'dividend' as const, title: 'Interim dividend', terms: 'HK$0.42 per share; ex-date 2026-12-12, payable 2027-01-08',
+      link: { label: 'Announcement on HKEXnews', url: 'https://www.hkexnews.hk/index.htm' },
+    },
+    { date: '2026-11-03', type: 'buyback' as const, title: 'On-market repurchase', terms: '2.1M shares at HK$37.10–38.25 over 6 sessions' },
+    { date: '2026-08-21', type: 'dividend' as const, title: 'Final dividend FY2025', terms: 'HK$0.88 per share; paid 2026-09-18' },
+    { date: '2026-06-15', type: 'bonus' as const, title: 'Bonus issue', terms: '1 new share for every 10 held' },
+    { date: '2026-03-28', type: 'placing' as const, title: 'Top-up placing', terms: '120M shares at HK$31.60, 4.8% discount' },
+  ],
+};
+const C_ACT = call('get_corporate_actions', { code: 'HBLH', since: '2026-01-01' }, actions);
+
+const watchlist = {
+  asOf: END,
+  items: [
+    { code: 'HBLH', name: 'Harbourline Holdings', changePercent: 2.31, series: spark(21, 38, 0.001), note: 'Interim dividend declared' },
+    { code: 'KWNE', name: 'Kowloon Neon', changePercent: -1.84, series: spark(22, 22, -0.001), note: 'Q3 traffic below guidance' },
+    { code: 'PRLR', name: 'Pearl River Logistics', changePercent: 0.42, series: spark(23, 14, 0.0003), note: 'New Shenzhen depot opens' },
+    { code: 'TMSQ', name: 'Tamsui Quay', changePercent: -3.95, series: spark(24, 6.1, -0.002), note: 'Placing at a 6% discount' },
+    { code: 'LNTU', name: 'Lantau Utilities', changePercent: 0, series: spark(25, 41, 0), note: 'No news' },
+  ],
+};
+const C_WATCH = call('get_watchlist_changes', { watchlist: 'default', date: END }, watchlist);
+
+const C_OPT = call('get_option_chain', { code: 'HBLH', expiry: '2026-12' }, { chain: { expiry: '2026-12-30', strikes: [] } });
+const C_TMSQ = call('get_daily_bars', { ...BARS_INPUT, code: 'TMSQ' }, { error: 'trading_halted', since: '2026-11-20' });
+const C_KWNE = call('get_financial_trend', { code: 'KWNE', years: 5 }, {
+  trend: {
+    asOf: '2026-03-30', currency: 'HKD',
+    periods: [
+      { periodEnd: '2021-12-31', revenue: 18400000000, parentNetIncome: 1210000000 },
+      { periodEnd: '2022-12-31', revenue: 19950000000, parentNetIncome: 1460000000 },
+      { periodEnd: '2023-12-31', revenue: 'n/a', parentNetIncome: 1720000000 },
+      { periodEnd: '2024-12-31', revenue: 21800000000, parentNetIncome: null },
+      { periodEnd: '2025-12-31', revenue: 22650000000, parentNetIncome: 1890000000 },
+    ],
+  },
+});
+const C_PRLR = call('get_financials', { code: 'PRLR', periods: ['FY2025', 'FY2024'] }, { code: 'PRLR', compare: { currency: 'HKD', unit: 'million', values: {} } });
+
+/** The mock's live step: one more session, fetched by a new call. */
+const NEXT = '2026-11-30';
+const nextCloses = {
+  ...closes, asOf: NEXT,
+  points: [...closes.points, [NEXT, round(HBLH.at(-1)!.close * (1 + (rng(1000)() - 0.48) * 0.035))] as [string, number]],
+};
+const C_BARS_NEXT = call('get_daily_bars', { ...BARS_INPUT, end: NEXT }, { series: nextCloses });
+
+function toolLog() {
+  const tools = ['get_daily_bars', 'get_financials', 'get_peer_metrics', 'get_shareholders', 'get_corporate_actions', 'get_watchlist_changes'];
+  const random = rng(99);
+  return Array.from({ length: 12 }, (_, index) => ({
+    time: `16:1${9 - Math.floor(index / 2)}:${String(59 - index * 4).padStart(2, '0')}`,
+    tool: `findata.${tools[index % tools.length]}`,
+    rows: Math.round(20 + random() * 240),
+    ms: Math.round(240 + random() * 1300),
+    cache: round(40 + random() * 55),
+  }));
+}
+
+type Expected = Pick<HostItem, 'state'> & { page?: { shown: number; total: number } };
+type Revision = { id: WidgetItemId; rev: number };
+const firstRevision = (name: string): Revision => ({ id: `w${Number(name.slice(1))}`, rev: 1 });
+
+function base(name: string, args: ModelArgs, expected: Expected = { state: 'ready' }, { id, rev } = firstRevision(name)): AcceptedFixture {
+  return { name, args, item: { kind: 'widget', specVersion: 1, id, rev, component: args.component, props: args.props, snapshot: null, ...expected } as HostItem };
+}
+
+function finance(
+  name: string, args: ModelArgs & { snapshotRef: SnapshotRef }, { payload }: DataCall, snapshot: { asOf: string },
+  state: HostItem['state'] = 'ready', { id, rev } = firstRevision(name),
+): AcceptedFixture {
+  const source = { label: `findata · ${args.snapshotRef.tool}`, asOf: snapshot.asOf };
+  return { name, args, payload, item: { kind: 'widget', specVersion: 1, id, rev, component: args.component, props: args.props, snapshot, state, source } as HostItem };
+}
+
+const dailyClose = { title: 'Daily close, nine months', code: 'HBLH' };
+const backfill = { title: 'Backfill', label: 'Backfilling five years of daily bars', value: 35, detail: 'Step 2 of 4' };
+
+/** The 24 mock widgets that v1 accepts. */
+export const GOLDEN: readonly AcceptedFixture[] = [
+  finance('w01', {
+    component: 'metric_compare',
+    props: { title: 'FY2025 vs FY2024', code: 'HBLH', period: 'FY2025', against: 'FY2024', metrics: ['revenue', 'parent_net_income', 'gross_margin'] },
+    snapshotRef: at(C_FIN, '/compare'),
+  }, C_FIN, compare),
+  finance('w02', { component: 'statement_chart', props: { title: 'Statement lines, FY2025 vs FY2024', code: 'HBLH' }, snapshotRef: at(C_FIN, '/statement') }, C_FIN, statement),
+  finance('w03', { component: 'financial_trend', props: { title: 'Revenue and net income, five years', code: 'HBLH' }, snapshotRef: at(C_TREND, '/trend') }, C_TREND, fiveYears),
+  finance('w04', { component: 'price_trend', props: { title: 'Close, moving averages and volume', code: 'HBLH' }, snapshotRef: at(C_BARS, '/trend') }, C_BARS, priceTrend),
+  finance('w05', { component: 'price_chart', props: dailyClose, snapshotRef: at(C_BARS, '/series') }, C_BARS, closes),
+  finance('w06', { component: 'relative_trend', props: { title: 'Change since day 0, 120 sessions', code: 'HBLH' }, snapshotRef: at(C_REL) }, C_REL, relativeTrend, 'degraded'),
+  finance('w07', { component: 'shareholding', props: { title: 'Top five holders', code: 'HBLH' }, snapshotRef: at(C_HOLD) }, C_HOLD, holders),
+  finance('w08', { component: 'peer_comparison', props: { title: 'Peers: returns, valuation and yield', code: 'HBLH' }, snapshotRef: at(C_PEER, '/peer') }, C_PEER, peers),
+  finance('w09', { component: 'metric_table', props: { title: 'Peer metric table', code: 'HBLH' }, snapshotRef: at(C_TABLE, '/table') }, C_TABLE, metricTable),
+  finance('w11', { component: 'event_timeline', props: { title: 'Corporate actions, 2026', code: 'HBLH' }, snapshotRef: at(C_ACT) }, C_ACT, actions),
+  base('w12', {
+    component: 'link',
+    props: {
+      title: 'Filings and sources',
+      links: [
+        { label: 'HKEXnews: listed company announcements', url: 'https://www.hkexnews.hk/index.htm' },
+        { label: 'SEC EDGAR full-text search', url: 'https://www.sec.gov/edgar/search/' },
+        { label: 'Company investor relations site', url: 'https://ir.harbourline.example/results' },
+        { label: 'Dividend notice (insecure copy)', url: 'http://www.hkexnews.hk/notice' },
+        { label: 'Open in app', url: 'javascript:alert(1)' },
+      ],
+    },
+  }),
+  base('w13', {
+    component: 'text',
+    props: {
+      markdown: '**Coming up:** the interim dividend goes ex on 2026-12-12.\n\n- Buybacks continued through November.\n- The bonus issue shares were credited in July.\n\nAsk for the `event_timeline` in full with Expand. A link typed into text, like [HKEXnews](https://www.hkexnews.hk), stays plain text.',
+    },
+  }),
+  finance('w14', { component: 'change_list', props: { title: 'Watchlist, 2026-11-27' }, snapshotRef: at(C_WATCH) }, C_WATCH, watchlist),
+  base('w15', { component: 'list', props: { title: 'Alerts triggered today', items: [] } }, { state: 'empty' }),
+  base('w16', {
+    component: 'badge',
+    props: {
+      title: 'Session',
+      items: [
+        { label: 'HK market closed', variant: 'muted' }, { label: 'Quotes delayed 15 min', variant: 'warning' }, { label: 'Watchlist synced', variant: 'positive' },
+      ],
+    },
+  }),
+  base('w17', { component: 'status', props: { title: 'Data connection', label: 'findata server reachable', detail: 'Last check 2026-11-27 16:10 HKT', variant: 'positive' } }),
+  base('w18', {
+    component: 'confirm_action',
+    props: {
+      title: 'Watchlist',
+      description: 'Removes Harbourline Holdings (HBLH) from your default watchlist and deletes its 2 price alerts.',
+      action: {
+        actionId: 'watchlist.remove', label: 'Remove HBLH', destructive: true,
+        confirm: {
+          title: 'Remove HBLH from your watchlist?', body: 'Its 2 price alerts are deleted too. This can’t be undone.',
+          confirmLabel: 'Remove', cancelLabel: 'Keep',
+        },
+      },
+    },
+  }),
+  base('w19', {
+    component: 'form',
+    props: {
+      title: 'New price alert',
+      fields: [
+        {
+          id: 'instrument', type: 'select', label: 'Instrument', required: true, default: 'HBLH',
+          options: [
+            { value: 'HBLH', label: 'HBLH · Harbourline Holdings' }, { value: 'KWNE', label: 'KWNE · Kowloon Neon' },
+            { value: 'PRLR', label: 'PRLR · Pearl River Logistics' },
+          ],
+        },
+        {
+          id: 'condition', type: 'select', label: 'Condition', required: true,
+          options: [
+            { value: 'cross_above_ma20', label: 'Close crosses above MA20' }, { value: 'cross_below_ma20', label: 'Close crosses below MA20' },
+            { value: 'move_5pct', label: 'Daily move beyond ±5%' },
+          ],
+        },
+        {
+          id: 'channel', type: 'select', label: 'Notify by', required: true, default: 'in_app',
+          options: [{ value: 'in_app', label: 'In-app' }, { value: 'digest', label: 'Daily digest' }],
+        },
+        { id: 'weekends', type: 'toggle', label: 'Include weekend digests', default: false },
+      ],
+      submit: { actionId: 'alert.create', label: 'Create alert' },
+    },
+  }),
+  base('w20', {
+    component: 'choice',
+    props: {
+      title: 'Report frequency', prompt: 'How often should the report arrive?', mode: 'single',
+      options: [
+        { id: 'weekly_mon', label: 'Weekly, Monday morning' }, { id: 'weekly_fri', label: 'Weekly, Friday after the close' },
+        { id: 'monthly', label: 'Monthly, first trading day' },
+      ],
+      submit: { actionId: 'report.frequency', label: 'Set frequency' },
+    },
+  }),
+  base('w21', {
+    component: 'choice',
+    props: {
+      title: 'Report sections', prompt: 'Pick one to three sections.', mode: 'multi', min: 1, max: 3,
+      options: [
+        { id: 'price', label: 'Price trend' }, { id: 'peers', label: 'Peer comparison' }, { id: 'actions', label: 'Corporate actions' },
+        { id: 'holders', label: 'Shareholding' }, { id: 'watchlist', label: 'Watchlist changes' },
+      ],
+      submit: { actionId: 'report.sections', label: 'Save sections' },
+    },
+  }),
+  base('w22', { component: 'progress', props: backfill }),
+  base('w24', {
+    component: 'metric_tiles',
+    props: {
+      title: 'This research session',
+      tiles: [
+        { label: 'Tool calls', value: '14', delta: { value: 3, unit: 'abs', direction: 'up', sentiment: 'neutral' }, vs: 'vs yesterday' },
+        { label: 'Median tool latency', value: '820 ms', delta: { value: -12, unit: 'percent', direction: 'down', sentiment: 'positive' }, vs: 'vs last week' },
+        { label: 'Cache hit rate', value: '72%', delta: { value: -4, unit: 'pp', direction: 'down', sentiment: 'negative' }, vs: 'vs last week' },
+        { label: 'Widgets rendered', value: '31' },
+      ],
+    },
+  }),
+  base('w25', {
+    component: 'key_value',
+    props: {
+      title: 'Alert defaults',
+      rows: [
+        { label: 'Quiet hours', value: '22:00–08:00 HKT' }, { label: 'Max alerts per day', value: 5 },
+        { label: 'Digest time', value: '18:00 HKT' }, { label: 'Status', value: 'Active', variant: 'positive' },
+      ],
+    },
+  }),
+  base('w26', {
+    component: 'table',
+    props: {
+      title: 'Tool-call log',
+      columns: [
+        { key: 'time', label: 'Time', type: 'text' }, { key: 'tool', label: 'Tool', type: 'text' }, { key: 'rows', label: 'Rows', type: 'number' },
+        { key: 'ms', label: 'Latency (ms)', type: 'number' }, { key: 'cache', label: 'Cache hit', type: 'percent' },
+      ],
+      rows: toolLog(),
+      total: 1284,
+    },
+  }, { state: 'partial', page: { shown: 12, total: 1284 } }),
+];
+
+/** The mock's in-place updates (O5). The Host has checked the target and passes its id and the next rev. */
+export const LIVE_UPDATES: readonly AcceptedFixture[] = [
+  finance('w05 rev 2', { component: 'price_chart', props: dailyClose, snapshotRef: at(C_BARS_NEXT, '/series'), replaces: 'w5' },
+    C_BARS_NEXT, nextCloses, 'ready', { id: 'w5', rev: 2 }),
+  base('w22 rev 2', { component: 'progress', props: { ...backfill, value: 60 }, replaces: 'w22' }, { state: 'ready' }, { id: 'w22', rev: 2 }),
+];
+
+const gappedYears = { ...fiveYears, periods: [{ periodEnd: '2021-12-31', revenue: 36120000000, parentNetIncome: null }] };
+
+/** Accepted cases that the mock lacks. */
+export const ADDED: readonly AcceptedFixture[] = [
+  base('tabs within the depth limit', {
+    component: 'tabs',
+    props: {
+      title: 'Weekly report preview',
+      tabs: [
+        {
+          label: 'Summary',
+          blocks: [
+            { component: 'status', props: { label: 'In-app card, 2 sections', variant: 'positive' } },
+            { component: 'progress', props: { label: 'Building the first issue' } },
+          ],
+        },
+        { label: 'Notes', blocks: [{ component: 'text', props: { markdown: 'The report reuses the widgets in this chat.' } }] },
+      ],
+    },
+  }, undefined, { id: 'w32', rev: 1 }),
+  base('partial wins over empty', {
+    component: 'table', props: { columns: [{ key: 'issue', label: 'Issue', type: 'text' }], rows: [], total: 51 },
+  }, { state: 'partial', page: { shown: 0, total: 51 } }, { id: 'w33', rev: 1 }),
+  base('a table without rows', {
+    component: 'table', props: { columns: [{ key: 'issue', label: 'Issue', type: 'text' }], rows: [], total: 0 },
+  }, { state: 'empty' }, { id: 'w34', rev: 1 }),
+  ...([
+    ['shareholding', C_HOLD, { ...holders, holders: [] }],
+    ['event_timeline', C_ACT, { ...actions, events: [] }],
+    ['change_list', C_WATCH, { ...watchlist, items: [] }],
+  ] as const).map(([component, { ref }, snapshot]) =>
+    finance(`${component} without rows`, { component, props: {}, snapshotRef: ref }, { ref, payload: snapshot }, snapshot, 'empty', { id: 'w35', rev: 1 })),
+  finance('financial_trend with a gap', { component: 'financial_trend', props: {}, snapshotRef: at(C_TREND) },
+    { ref: C_TREND.ref, payload: gappedYears }, gappedYears, 'degraded', { id: 'w36', rev: 1 }),
+];
+
+/** The mock widgets that the spec itself refuses. */
+export const REFUSED: readonly RefusedFixture[] = [
+  {
+    name: 'w23',
+    args: {
+      component: 'tabs',
+      props: {
+        title: 'Weekly report preview',
+        tabs: [
+          {
+            label: 'Summary',
+            blocks: [
+              {
+                component: 'key_value',
+                props: { rows: [{ label: 'Recipient', value: 'You' }, { label: 'Format', value: 'In-app card' }, { label: 'Sections', value: 'Price trend, Corporate actions' }] },
+              },
+              { component: 'progress', props: { label: 'Building the first issue' } },
+            ],
+          },
+          {
+            label: 'Schedule',
+            blocks: [{
+              component: 'table',
+              props: {
+                columns: [{ key: 'issue', label: 'Issue', type: 'text' }, { key: 'date', label: 'Send date', type: 'date' }],
+                rows: [{ issue: '#1', date: '2026-11-30' }, { issue: '#2', date: '2026-12-07' }, { issue: '#3', date: '2026-12-14' }],
+              },
+            }],
+          },
+          {
+            label: 'Notes',
+            blocks: [{
+              component: 'text',
+              props: { markdown: 'The report reuses the widgets in this chat.\n\n- Figures come from **findata** only.\n- Nothing leaves the app.' },
+            }],
+          },
+        ],
+      },
+    },
+    error: 'widget_invalid',
+    pointers: ['/props/tabs/0/blocks/0/props/rows/0'],
+  },
+  {
+    name: 'w27',
+    args: { component: 'options_chain', props: { title: 'Option chain, December', code: 'HBLH' }, snapshotRef: at(C_OPT, '/chain') },
+    error: 'widget_unknown_component',
+    pointers: ['/component'],
+  },
+  {
+    name: 'w28',
+    args: {
+      specVersion: 2, component: 'price_chart', props: { title: 'Close with event markers', code: 'HBLH', markers: 'corporate_actions' },
+      snapshotRef: at(C_BARS, '/series'),
+    },
+    error: 'widget_invalid',
+    pointers: ['/specVersion', '/props/markers'],
+  },
+  {
+    name: 'w29',
+    args: { component: 'price_chart', props: { title: 'Daily close', code: 'TMSQ' }, snapshotRef: at(C_TMSQ, '/series') },
+    payload: C_TMSQ.payload,
+    error: 'snapshot_invalid',
+    pointers: ['/series'],
+  },
+  {
+    name: 'w30',
+    args: { component: 'financial_trend', props: { title: 'Revenue and net income, five years', code: 'KWNE' }, snapshotRef: at(C_KWNE, '/trend') },
+    payload: C_KWNE.payload,
+    error: 'snapshot_invalid',
+    pointers: ['/trend/periods/2/revenue'],
+  },
+  {
+    name: 'w31',
+    args: { component: 'statement_chart', props: { title: 'Statement lines, FY2025 vs FY2024', code: 'PRLR' }, snapshotRef: at(C_PRLR, '/statement') },
+    payload: C_PRLR.payload,
+    error: 'snapshot_invalid',
+    pointers: ['/statement'],
+  },
+];
+
+const newPriceChart: ModelArgs = { component: 'price_chart', props: { title: 'Daily close', code: 'HBLH' }, snapshotRef: at(C_BARS, '/series') };
+
+/** Valid calls that only Host state refuses; w10 and the `w99` target are the mock's. */
+export const HOST_REFUSED: readonly HostFixture[] = [
+  {
+    name: 'w10',
+    args: { component: 'metric_table', props: { title: 'Trailing-twelve-month metrics', code: 'HBLH' }, snapshotRef: at(C_TTM) },
+    situation: 'no result within the wait',
+    error: 'snapshot_ref_unresolved',
+  },
+  {
+    name: 'a call of an earlier task',
+    args: { component: 'price_chart', props: { title: 'Close with event markers', code: 'HBLH' }, snapshotRef: at(C_BARS, '/series') },
+    situation: 'called only in an earlier task',
+    error: 'snapshot_ref_unresolved',
+  },
+  { name: 'two calls with the same input', args: newPriceChart, situation: 'called twice with the same input', error: 'snapshot_ref_ambiguous' },
+  { name: 'an evicted activity tail', args: newPriceChart, situation: 'activity tail evicted', error: 'snapshot_ref_unavailable' },
+  {
+    name: 'w29 with an error result',
+    args: { component: 'price_chart', props: { title: 'Daily close', code: 'TMSQ' }, snapshotRef: at(C_TMSQ, '/series') },
+    situation: 'result is an error',
+    error: 'snapshot_ref_unavailable',
+  },
+  { name: 'a call after cancel or End', args: newPriceChart, situation: 'task cancelled or ended', error: 'widget_task_inactive' },
+  { name: 'the ninth widget of a turn', args: { component: 'progress', props: backfill }, situation: 'eight widgets in this turn', error: 'widget_turn_limit' },
+  { name: 'rev 101', args: { component: 'progress', props: backfill, replaces: 'w22' }, situation: 'target at rev 100', error: 'widget_turn_limit' },
+  { name: 'a missing replaces target', args: { ...newPriceChart, replaces: 'w99' }, situation: 'no replaces target', error: 'widget_not_found' },
+];
