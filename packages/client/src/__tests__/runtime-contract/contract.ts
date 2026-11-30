@@ -23,6 +23,7 @@ export const CONTRACT_CASES = Object.freeze({
   'detect.auth.apiKey': 'detect() reports the expected authentication evidence for the provider key source',
   'detect.auth.login': 'detect() reports authPresent true for the runtime\'s own stored login',
   'mcp.submitResult': 'a Host MCP server reaches the model and its submit_result call reaches the server',
+  skills: 'only the selected Host skill reaches the model and the scoped file tools grant read-only access',
   'instructions.project': 'the project instruction file in the workspace reaches the model (folder trust)',
   'isolation.userInstructions': 'with user context excluded, user-level instructions do not reach the model (positive control: they do when inherited)',
   'isolation.userOutputStyle': 'with user context excluded, the user output style does not reach the model (positive control: it does when inherited)',
@@ -101,6 +102,7 @@ export function assertContractPlan(descriptor: RuntimeAdapterDescriptor, plan: C
   const capabilities = descriptor.capabilities;
   const advertised: Partial<Record<ContractCaseId, boolean>> = {
     'mcp.submitResult': capabilities.mcpToolsets === true,
+    skills: capabilities.skills === true,
     drafts: capabilities.messageDraft === true,
     'gate.auto': capabilities.toolAuthorizationAuto === true,
     'isolation.userInstructions': capabilities.isolation?.userInstructions === true,

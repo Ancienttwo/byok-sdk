@@ -56,8 +56,8 @@ function fixture() {
   const entry = join(root, 'host-entry.ts');
   writeFileSync(entry, `import {runPiRpcHost} from ${JSON.stringify(resolve(import.meta.dirname, '../../dist/bin/pi-runtime-host.js'))}; runPiRpcHost(process.argv.slice(2)).catch(error=>{console.error(String(error));process.exit(1)});`);
   const command = spawnSync(bun, ['--print', 'process.execPath'], {encoding:'utf8'}).stdout.trim();
-  const config = { format: 'byok.pi.rpc-launch', version: 11, credentialSource: 'pi-auth-store', cwd,
-    agentUserContext: 'inherit', agentHome: null as string | null, agentSkillPaths: [], agentExtensionPaths: [], toolAuthorization: null as unknown,
+  const config = { format: 'byok.pi.rpc-launch', version: 12, credentialSource: 'pi-auth-store', cwd,
+    agentUserContext: 'inherit', agentHome: null as string | null, skillPaths: [], agentExtensionPaths: [], toolAuthorization: null as unknown,
     fileScope: null, mcp: { mcpEnv: {}, mcpServers: {}, observation: {} } };
   const configPath = join(root, 'config.json');
   const serialized=serializePiHostConfig(config);
@@ -396,7 +396,7 @@ describe('SDK ordinary Pi RPC entry', () => {
       const memory = {...base, agentUserContext:'excluded', agentHome:base.cwd,
         fileScope:{mode:'memory',home:{id:'home',path:base.cwd,lexicalPath:base.cwd,access:'write',dev:'1',ino:'2'},roots:[],digest:'a'.repeat(64)}};
       const accepted = host.parsePiRpcHostConfig(memory).fileScope.mode;
-      const rejected = [{...memory,agentUserContext:'inherit',agentHome:null}, {...memory,agentSkillPaths:['/skill']},
+      const rejected = [{...memory,agentUserContext:'inherit',agentHome:null}, {...memory,skillPaths:['/skill']},
         {...memory,agentExtensionPaths:['/extension']}, {...memory,cwd:'/elsewhere'},
         {...memory,toolAuthorization:{url:'http://127.0.0.1:1/authorize-tool',token:'a'.repeat(64),timeoutMs:1000}}]
         .map(value=>{try{host.parsePiRpcHostConfig(value);return false;}catch{return true;}});
@@ -412,14 +412,16 @@ describe('SDK ordinary Pi RPC entry', () => {
         try { host.parsePiRpcHostArgs(['--config-digest='+'a'.repeat(64),...argv]); rejected.push(false); } catch { rejected.push(true); }
       }
       const {credentialSource:_, ...withoutSource} = base;
+      const {skillPaths, ...withoutSkills} = base;
       for (const cfg of [{...base, version:1}, {...base, version:3}, {...base, cwd:'relative'}, {...base, extra:true}, {...base, policy:{mode:'auto'}}, {...base, binding:{}}, {...base, descendantPlan:null},
-        {...base, version:4}, {...base, version:8}, {...base, version:9}, withoutSource, {...base, credentialSource:'env'},
+        {...base, version:4}, {...base, version:8}, {...base, version:9},
+        {...withoutSkills, version:11, agentSkillPaths:skillPaths}, withoutSource, {...base, credentialSource:'env'},
         {...base, agentHome:'/home'}, {...base, agentUserContext:'excluded'}, {...base, agentUserContext:'excluded', agentHome:'relative'}]) {
         try { host.parsePiRpcHostConfig(cfg); rejected.push(false); } catch { rejected.push(true); }
       }
       console.log(JSON.stringify(rejected));
     `);
-    expect(result).toEqual(Array(20).fill(true));
+    expect(result).toEqual(Array(21).fill(true));
   });
 
   it('rejects v6, legacy tool policy and non-loopback gates instead of accepting an ungated launch', () => {
@@ -437,7 +439,7 @@ describe('SDK ordinary Pi RPC entry', () => {
     `)).toEqual(Array(10).fill(true));
   });
 
-  it('accepts a v10 serialized file scope and rejects a malformed one', () => {
+  it('accepts a v12 serialized file scope and rejects a malformed one', () => {
     const f = fixture();
     const home = f.cwd;
     const grant = {
@@ -527,7 +529,7 @@ describe('SDK ordinary Pi RPC entry', () => {
 
   it('refuses startup when an explicitly authorized skill is missing', () => {
     const f = fixture();
-    const config = {...f.config,agentUserContext:'excluded',agentHome:f.cwd,agentSkillPaths:[join(f.root,'missing','SKILL.md')]};
+    const config = {...f.config,agentUserContext:'excluded',agentHome:f.cwd,skillPaths:[join(f.root,'missing','SKILL.md')]};
     const serialized = serializePiHostConfig(config);
     writeFileSync(f.configPath, serialized.bytes);
     const result = spawnSync(bun, [f.entry,`--config-digest=${serialized.digest}`,'--config',f.configPath,'--mode','rpc','--provider','anthropic','--model','claude-sonnet-4-5'], {
@@ -586,7 +588,7 @@ describe('SDK ordinary Pi RPC entry', () => {
       baseUrl:`http://127.0.0.1:${address.port}/v1`,api:'openai-completions',apiKey:'synthetic',
       models:[{id:'probe',name:'probe',contextWindow:4096,maxTokens:64,input:['text'],reasoning:false}],
     }}}));
-    const config = {...f.config,agentUserContext:'excluded',agentHome:f.cwd,agentSkillPaths:[skillPath],agentExtensionPaths:[extensionPath]};
+    const config = {...f.config,agentUserContext:'excluded',agentHome:f.cwd,skillPaths:[skillPath],agentExtensionPaths:[extensionPath]};
     const serialized = serializePiHostConfig(config);
     writeFileSync(f.configPath, serialized.bytes);
     const client = new PiRpcClient({command:bun,cwd:f.sealed,env:f.env,

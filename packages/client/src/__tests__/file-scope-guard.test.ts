@@ -88,6 +88,21 @@ describe('file-scope guard root resolution (#1061 slice 2)', () => {
       expect(await guardReason(() => resolveFileScopeTarget({ grant, path: target!, access: 'write', cwd: home }))).toMatchObject({ reason });
     }
   });
+  it('keeps projected skills read-only inside a writable workspace', async () => {
+    const { home, identity } = await fixture();
+    const skillsRoot = await canonicalTmpDir('byok-guard-skills-');
+    const nested = path.join(skillsRoot, '0-review');
+    await fs.mkdir(nested);
+    const skill = path.join(nested, 'SKILL.md');
+    await fs.writeFile(skill, 'task skill');
+    const grant = await resolveFileScopeGrant({
+      fileScope: { mode: 'workspaces', roots: [{ id: 'repo', path: nested, access: 'write' }] },
+      home: { path: home, identity }, attempt: { homeAccess: 'writer' }, skillsRoot,
+    });
+    expect((await resolveFileScopeTarget({ grant, path: skill, access: 'read', cwd: home })).root.id).toBe('skills');
+    expect(await guardReason(() => resolveFileScopeTarget({ grant, path: skill, access: 'write', cwd: home })))
+      .toMatchObject({ reason: 'read_only', rootId: 'skills' });
+  });
   it('captures a real directory root and its dev+ino identity', async () => {
     const root = await canonicalTmpDir('byok-guard-root-');
     const grant = await grantWith(root);

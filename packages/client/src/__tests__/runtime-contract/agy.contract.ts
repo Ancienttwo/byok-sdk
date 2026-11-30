@@ -213,6 +213,7 @@ defineRuntimeContract(`agy runtime contract (${target.mode} ${target.expectedVer
     expect(result).not.toHaveProperty('authPresent');
   }),
   'detect.auth.login': skip('the SDK supports no Google account login: the vendor forbids third-party use of one'),
+  skills: skip('runtime declares capabilities.skills: false'),
   'mcp.submitResult': check(async () => {
     const { calls, events, provider } = await userTurn();
     expect(events.at(-1)?.type).toBe('turn_end');

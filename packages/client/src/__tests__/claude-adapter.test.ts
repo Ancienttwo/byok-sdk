@@ -454,10 +454,10 @@ describe('ClaudeAdapter against the fake-claude fixture', () => {
     const mismatched = { ...target, selection: { ...target.selection, providerId: 'openai' } };
     expect(adapter.descriptor.byokProviderId).toBe('anthropic');
     expect(adapter.descriptor.defaultModelModes).toBeUndefined();
-    await expect(adapter.prepare({ descriptor: adapter.descriptor, requiredToolsetIds: [], requiredSkillIds: [], offer: { ...baseTask,
+    await expect(adapter.prepare({ descriptor: adapter.descriptor, requiredToolsetIds: [], offer: { ...baseTask,
       target: { ...target, selection: { mode: 'byok', providerId: 'anthropic' } },
     } })).resolves.toMatchObject({ kind: 'reject', code: 'invalid_request' });
-    await expect(adapter.prepare({ descriptor: adapter.descriptor, requiredToolsetIds: [], requiredSkillIds: [], offer: { ...baseTask, target: mismatched } }))
+    await expect(adapter.prepare({ descriptor: adapter.descriptor, requiredToolsetIds: [], offer: { ...baseTask, target: mismatched } }))
       .resolves.toMatchObject({ kind: 'reject', retryable: false });
     expect(resolveKey).not.toHaveBeenCalled();
     const session = await startAdapter(adapter, { ...baseTask, target }, await makeCtx({ ...process.env,
@@ -827,7 +827,7 @@ describe('ClaudeAdapter against the fake-claude fixture', () => {
     await expect(adapter.prepare({
       offer: task,
       descriptor: adapter.descriptor,
-      requiredToolsetIds: [], requiredSkillIds: [],
+      requiredToolsetIds: [],
     })).resolves.toMatchObject({ kind: 'prepared' });
   });
 

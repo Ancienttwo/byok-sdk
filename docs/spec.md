@@ -1864,22 +1864,14 @@ as Claude. The
 excluded loader uses a fresh SDK resources directory while Pi's original
 model/auth stores remain the authentication authority; credentials are not
 copied or added to tool environments. Prepared/durable lanes reject `excluded`
-before spawning. The ordinary launch config is digest-bound v10 (`agentUserContext`,
-`agentHome`, explicit resource paths and the `auto` gate address); `agentHome` is the
-lease's canonical home under `excluded` and null otherwise, and an excluded Agent
-task without a sealed canonical-home lease is refused before spawning. Earlier
-versions are not accepted.
-`agentSkillPaths` and `agentExtensionPaths` explicitly load absolute local skill
-and trusted executable extension paths (default empty), including under excluded
-user context. They are copied and frozen at adapter construction and apply only
-to Agent RPC operations, including resume. `DaemonConfig.runtimes.pi.agentSkillPaths`
-projects to `agentSkillPaths`; with `runtimes.pi.durableLane` it must be empty.
-Prepared/durable lanes reject explicit resource paths before spawning. Explicit
-skills must exist and be readable when an Agent task starts: a missing one fails
-the start before Pi spawns, without a retry. Pi owns parsing and advisory
-diagnostics. Under a file-scoped offer the model's `read` of a skill outside the
-granted roots is refused; `/skill:<name>` still expands it. Extensions may supply further resources;
-these options do not provide a filesystem or extension sandbox. The existing
+before spawning. The digest-bound ordinary launch config v12 carries
+`agentUserContext`, `agentHome`, task-scoped `skillPaths`, `agentExtensionPaths`,
+the optional file-scope grant and the `auto` gate address. `agentHome` is the
+lease's canonical home under `excluded` and null otherwise. An excluded Agent
+task requires a sealed canonical-home lease before spawn.
+`PiAdapterOptions.agentExtensionPaths` supplies trusted executable paths for
+Agent RPC operations, including resume. Host skills are selected per operation
+through the [task-scoped skills contract](#task-scoped-skills). The existing
 session-storage directory setting remains authoritative for continuity. Prepared execution launches
 no native tool. Observed MCP toolsets and reserved helpers on fresh offers
 remain separately admitted; prepared offers expose only their counted MCP tools
@@ -2788,7 +2780,9 @@ snapshot into a task-scoped directory under `<index>-<id>` subdirectories (so
 no Windows reserved device name becomes a directory segment), re-verifying
 every file's byte length and SHA-256 against the snapshot. Missing or modified
 bytes decline non-retryably before claim rather than running new content under
-an earlier snapshot's revision. The daemon passes `{ id, name, description, dir }[]`
+an earlier snapshot's revision. Pack-backed projection waits for the shared
+`skill-pack-store` gate within the offer's startup deadline. A store that
+remains busy produces a retryable pre-claim decline. The daemon passes `{ id, name, description, dir }[]`
 to the adapter at start. Under a file-scoped offer, an optional read-only
 `skills` root (`id: 'skills'`, `access: 'read'`, reserved id) exposes the
 projected directory in `home` and `workspaces` modes, is forbidden in `memory`
@@ -4432,7 +4426,7 @@ Pi custody consumes the client-decided runtime launch: `--pi-bin`, optional `--p
 
 The bundled launcher executable reads the platform OS store with its default storage options. `@byok-sdk/keys` also exports `runPiProviderLauncher(options, { createSecretStore })`, the same launcher with a host-built `SecretStore`, so a host with its own storage options supplies one launcher executable without a second store definition. On Windows the default store calls Credential Manager in process through the installed `koffi`; a packaged Host has no installed module, so it builds the store with `koffi: loadSdkKoffiAsset(nativeAssetRoot)`. Both apply the same exact profile, binding, runtime-entry and custody checks. They open the DB selected by `--profile-db` and derive the provider namespace from that DB. The factory supplies the base credential store. `--secret-service-prefix` carries the effective base prefix for the bundled launcher. Validation-only and keyless launches never call the factory. The provider projection keeps the profile URL convention of the direct clients: for the `anthropic` adapter it projects the keys endpoint `modelApiUrl(base_url, 'messages')` without its `/v1/messages` suffix, because Pi appends that suffix, and it refuses an endpoint without that suffix with `PROVIDER_URL_INVALID`. For `auth_mode: 'none'` the `pi-rpc` projection sets the fixed non-secret `apiKey` `byok-sdk-auth-none`, because Pi refuses a request without a key; the `pi-prepared` and `pi-durable` entries require a launcher-delivered key and refuse a keyless profile with `PROVIDER_PROFILE_INVALID` at admission.
 
-The ordinary `byok-pi-rpc` host launched under `credentialSource: keys-profile` receives its key the same way as the durable worker below (#385): over the launcher's private one-shot JSON IPC channel bound to the config digest, never in its environment, argv or stdio RPC. Its digest-bound launch config (`byok.pi.rpc-launch` version 11) states `credentialSource` and the optional resolved file scope; under `keys-profile` the host refuses a launch environment that carries a provider key, disconnects IPC before any extension, tool or session exists, and registers the key only in Pi's in-memory runtime credential overlay (`ModelRuntime.setRuntimeApiKey`). Its projection carries the non-secret `apiKey` marker `byok:rpc-ipc`; under `pi-auth-store` the host refuses an IPC channel it was not configured for. Conformance tests require no key in the output of Pi's real built-in bash tool running `env` and none in the host's OS-introspectable initial environment (`ps eww` / `/proc/<pid>/environ`). Pi subagents are unavailable in this lane: a pi-subagents child session opens its own model runtime from the projection, whose `apiKey` is the `byok:rpc-ipc` marker, and never sees the key held in the parent's memory, so the host does not load pi-subagents under `keys-profile`. No `subagent` tool is offered and the marker is never sent as a key. Only `byok-pi-prepared`, which registers MCP tools only, receives the key as `PI_PROVIDER_API_KEY` in its environment.
+The ordinary `byok-pi-rpc` host launched under `credentialSource: keys-profile` receives its key the same way as the durable worker below (#385): over the launcher's private one-shot JSON IPC channel bound to the config digest, never in its environment, argv or stdio RPC. Its digest-bound launch config (`byok.pi.rpc-launch` version 12) states `credentialSource` and the optional resolved file scope; under `keys-profile` the host refuses a launch environment that carries a provider key, disconnects IPC before any extension, tool or session exists, and registers the key only in Pi's in-memory runtime credential overlay (`ModelRuntime.setRuntimeApiKey`). Its projection carries the non-secret `apiKey` marker `byok:rpc-ipc`; under `pi-auth-store` the host refuses an IPC channel it was not configured for. Conformance tests require no key in the output of Pi's real built-in bash tool running `env` and none in the host's OS-introspectable initial environment (`ps eww` / `/proc/<pid>/environ`). Pi subagents are unavailable in this lane: a pi-subagents child session opens its own model runtime from the projection, whose `apiKey` is the `byok:rpc-ipc` marker, and never sees the key held in the parent's memory, so the host does not load pi-subagents under `keys-profile`. No `subagent` tool is offered and the marker is never sent as a key. Only `byok-pi-prepared`, which registers MCP tools only, receives the key as `PI_PROVIDER_API_KEY` in its environment.
 
 The durable Pi lane runs in a separate `byok-pi-durable` executable launched through the same credential launcher contract as `byok-pi-prepared`. The credential launcher transfers the provider key over a private, one-shot JSON IPC channel bound to the launch config digest; it MUST NEVER place the key in the durable child's environment, argv, stdio RPC or replica files. The worker consumes it into model/provider memory and disconnects IPC before constructing tools or MCP children. Deleting process.env is not an isolation mechanism. Tool exec MUST force `inheritEnv: false` and an explicit allowlist. Conformance tests require no key in both inherited tool env and the worker's OS-introspectable initial environment (`ps eww` / `/proc/<pid>/environ`). The daemon communicates with it over stdio RPC, does not depend on `@byok-sdk/keys`, and never reads, proxies or forwards credentials. Its environment is rebuilt by the same EnvironmentBuilder allowlist with the `BYOK_*` deny. One child exclusively owns one durable storage; because upstream pi-durable provides no cross-process lock, the child MUST acquire an OS exclusive lock (flock or sidecar lockfile) bound to the current leaseId before opening storage, and MUST fail closed if it cannot. The child exists only while its daemon holds the home's single-writer lease; lease release requires the child's disposal receipt or confirmed process-tree death (wait after KILL).
 

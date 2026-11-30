@@ -48,7 +48,7 @@ const __executionScratch = withMcp ? inertScratch('/inert-config') : inertScratc
   const adapter = new ClaudeAdapter({ resolveBin: () => ({ command: 'inert-fixture', source: 'path' }), spawnFn });
   const offer = { target: { lane: 'harness', harnessId: 'claude', selection: { mode: 'device-default' } } as const, instruction: 'hello' };
   const mcp = withMcp ? { mcpServers: { byokagentmessage: { command: '/inert-mcp' } } } : {};
-  const prepared = await adapter.prepare({ offer, descriptor: adapter.descriptor, requiredToolsetIds: [], requiredSkillIds: [], ...mcp });
+  const prepared = await adapter.prepare({ offer, descriptor: adapter.descriptor, requiredToolsetIds: [], ...mcp });
   if (prepared.kind !== 'prepared') throw new Error('unexpected fixture admission rejection');
   const input: RuntimeOperationStartInput = { scratch: __executionScratch,
     kind: 'instruction', instruction: 'hello', env, ...(signal ? { signal } : {}), ...mcp,

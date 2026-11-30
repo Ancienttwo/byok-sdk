@@ -9,7 +9,8 @@ import { acquirePiSessionRetention, acquirePiSessionWriter } from '../util/pi-se
 import { acquireAgySessionRetention, brandAgySessionStore } from '../util/agy-session-retention';
 import { RETENTION_LIMITS, runtimeReclaimedBytes, type RetentionLimits } from '../daemon/retention/runtime-accounting';
 import { acquirePathMutationGate, PathMutationGateBusyError } from '../util/path-mutation-gate';
-import { projectSkillPack } from '../daemon/skill-pack-installer';
+import { projectResolvedSkills } from '../daemon/skill-projection';
+import type { ResolvedSkillSnapshot } from '../daemon/skill-registry';
 import { promises as fs } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -322,7 +323,7 @@ it('old skill revisions expire while the authoritative current lock and unknown 
 it('projection and maintenance honor the same skill publication gate',async()=>{
  const f=await fixture(),root=path.join(f.store,'skill-packs');await fs.mkdir(root);
  const gate=await acquirePathMutationGate({scope:'skill-pack-store',targetPath:root});
- try { await expect(projectSkillPack(f.store,'known',testScratchRoot())).rejects.toBeInstanceOf(PathMutationGateBusyError);expect((await f.sweeper.runPass('periodic')).failures).toBe(0); }
+ try { await expect(projectResolvedSkills([{sourceKind:'pack',packStoreRoot:root} as ResolvedSkillSnapshot],testScratchRoot(),Date.now())).rejects.toBeInstanceOf(PathMutationGateBusyError);expect((await f.sweeper.runPass('periodic')).failures).toBe(0); }
  finally { await gate.release(); }
 });
 it('default scratch root leaves an application-data storeDir that is too long for runtime sockets',async()=>{

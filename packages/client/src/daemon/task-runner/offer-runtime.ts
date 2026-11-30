@@ -473,7 +473,7 @@ export async function pickAdapter(
     reason: phrases.length > 0
       ? `no available runtime on this device can ${phrases.join(' and ')}`
       : 'no available runtime on this device',
-    retryable: runtimeUnavailableRetryable('none_available'),
+    retryable: requirements.skills && capabilityMismatch ? false : runtimeUnavailableRetryable('none_available'),
     ...(capabilityMismatch ? {} : { runtimeUnavailable: { cause: 'none_available' as const } }),
   };
 }

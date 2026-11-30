@@ -1,4 +1,4 @@
-import { parsePiAgentResources } from '../adapters/pi/agent-resources.js';
+import { parsePiAgentResources, parsePiResourcePaths } from '../adapters/pi/agent-resources.js';
 import { extractPiConfigDigest, readPiHostConfig } from '../adapters/pi/runtime-host-binding.js';
 import { applyPiHostNetworkDefaults } from './pi-host-network-defaults.js';
 import { readFileSync, mkdirSync, realpathSync } from 'node:fs';
@@ -39,7 +39,7 @@ export function createPiHostReady(session: { readonly sessionId: string }): PiHo
 
 export interface PiRpcHostConfig {
   readonly format: 'byok.pi.rpc-launch';
-  readonly version: 11;
+  readonly version: 12;
   /**
    * `keys-profile`: the keys launcher parents this host, and the provider key
    * arrives over its private IPC channel. `pi-auth-store`: the device's own
@@ -52,7 +52,7 @@ export interface PiRpcHostConfig {
   readonly agentUserContext: 'inherit' | 'excluded';
   /** The lease's canonical home under `excluded`, else null: only its instruction files load. */
   readonly agentHome: string | null;
-  readonly agentSkillPaths: readonly string[];
+  readonly skillPaths: readonly string[];
   readonly agentExtensionPaths: readonly string[];
   /** The `auto` gate for this session and its native Pi subagents; null in `all`. */
   readonly toolAuthorization: ToolAuthorizationIpcConfig | null;
@@ -96,12 +96,13 @@ function failUsage(message: string): never {
 export function parsePiRpcHostConfig(value: unknown): PiRpcHostConfig {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail('config must be an object');
   const raw = value as Record<string, unknown>;
-  const keys = ['format', 'version', 'credentialSource', 'cwd', 'mcp', 'agentUserContext', 'agentHome', 'agentSkillPaths', 'agentExtensionPaths', 'toolAuthorization', 'fileScope'];
+  const keys = ['format', 'version', 'credentialSource', 'cwd', 'mcp', 'agentUserContext', 'agentHome', 'skillPaths', 'agentExtensionPaths', 'toolAuthorization', 'fileScope'];
   if (Object.keys(raw).some((key) => !keys.includes(key)) || keys.some((key) => !(key in raw))) {
     fail(`config must contain exactly ${keys.join(', ')}`);
   }
-  if (raw.format !== 'byok.pi.rpc-launch' || raw.version !== 11) fail('unsupported config format/version');
-  const resources = parsePiAgentResources({ agentUserContext: raw.agentUserContext, skillPaths: raw.agentSkillPaths, extensionPaths: raw.agentExtensionPaths });
+  if (raw.format !== 'byok.pi.rpc-launch' || raw.version !== 12) fail('unsupported config format/version');
+  const resources = parsePiAgentResources({ agentUserContext: raw.agentUserContext, extensionPaths: raw.agentExtensionPaths });
+  const skillPaths = parsePiResourcePaths(raw.skillPaths, 'skillPaths');
   const credentialSource = raw.credentialSource;
   if (typeof credentialSource !== 'string' || !(CREDENTIAL_SOURCES as readonly string[]).includes(credentialSource)) {
     fail(`config.credentialSource must be one of [${CREDENTIAL_SOURCES.join(', ')}]`);
@@ -119,17 +120,17 @@ export function parsePiRpcHostConfig(value: unknown): PiRpcHostConfig {
   const fileScope = raw.fileScope === null ? null : parseSerializedFileScopeGrant(raw.fileScope, fail);
   if (fileScope?.mode === 'memory' && (resources.agentUserContext !== 'excluded'
     || agentHome !== raw.cwd || fileScope.home.path !== raw.cwd
-    || resources.skillPaths.length !== 0 || resources.extensionPaths.length !== 0
+    || skillPaths.length !== 0 || resources.extensionPaths.length !== 0
     || raw.toolAuthorization !== null || Object.keys(mcp.mcpServers).length !== 0
     || Object.keys(mcp.mcpEnv).length !== 0 || Object.keys(mcp.observation).length !== 0)) {
     fail('memory lane requires only its Agent home and no resource or approval grants');
   }
   return {
-    format: 'byok.pi.rpc-launch', version: 11,
+    format: 'byok.pi.rpc-launch', version: 12,
     credentialSource: credentialSource as PiRpcHostConfig['credentialSource'], cwd: raw.cwd, mcp,
     agentUserContext: resources.agentUserContext,
     agentHome: agentHome as string | null,
-    agentSkillPaths: resources.skillPaths,
+    skillPaths,
     agentExtensionPaths: resources.extensionPaths,
     toolAuthorization: raw.toolAuthorization === null ? null : parseToolAuthorizationIpcConfig(raw.toolAuthorization),
     fileScope,
@@ -369,7 +370,7 @@ export async function runPiRpcHost(argv: readonly string[], packaging: 'installe
     ...(resourceAgentDir === undefined ? {} : { resourceAgentDir }),
     resourceLoaderOptions: {
       extensionFactories,
-      additionalSkillPaths: [...config.agentSkillPaths],
+      additionalSkillPaths: [...config.skillPaths],
       additionalExtensionPaths: [...subagentExtensionPaths, ...config.agentExtensionPaths],
       ...(agentHome === null ? {} : {
         noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true,

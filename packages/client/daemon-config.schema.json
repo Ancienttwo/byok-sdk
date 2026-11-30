@@ -145,7 +145,7 @@
                 "properties": {
                   "id": {
                     "type": "string",
-                    "description": "Unique, nonempty local label; never emitted on the wire. `home` and `run` are reserved."
+                    "description": "Unique, nonempty local label; never emitted on the wire. `home`, `run` and `skills` are reserved."
                   },
                   "path": {
                     "type": "string",
@@ -841,13 +841,6 @@
                 "inherit"
               ],
               "description": "`PiAdapterOptions.agentUserContext`: `excluded` keeps user Pi resources and settings out of an Agent task (model and auth stores stay). Default `inherit`."
-            },
-            "agentSkillPaths": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "description": "`PiAdapterOptions.agentSkillPaths`: absolute skill files or directories\nthe Host authorizes for every Agent task on the ordinary RPC lane,\nincluding under `excluded`. Each must exist and be readable when a task\nstarts. The durable and prepared lanes run none. Default `[]`."
             },
             "versionPolicy": {
               "type": "object",

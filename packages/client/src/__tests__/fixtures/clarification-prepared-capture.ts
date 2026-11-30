@@ -283,7 +283,7 @@ export async function startPrepared(prepared: Prepared, overrides: { taskId: str
   const result = await adapter.prepare({
     offer,
     descriptor: adapter.descriptor,
-    requiredToolsetIds: [RUNTIME_IDENTITY_TOOLSET], requiredSkillIds: [],
+    requiredToolsetIds: [RUNTIME_IDENTITY_TOOLSET],
     mcpServers: prepared.mcpServers,
     mcpToolsetTools: prepared.observation,
   });

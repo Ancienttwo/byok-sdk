@@ -121,6 +121,7 @@ defineRuntimeContract(`grok runtime contract (${target.mode} ${target.expectedVe
     // The adapter checks that Grok's login file exists and never reads it.
     expectAuth(await detectWith(adapter(), await detectEnv('grok-auth-login', { 'auth.json': '{}' })), true);
   }),
+  skills: skip('runtime declares capabilities.skills: false'),
   'mcp.submitResult': check(async () => {
     const { calls, events } = await excluded();
     expect(events.at(-1)?.type).toBe('turn_end');

@@ -359,7 +359,7 @@ describe('Codex persistent app-server adapter', () => {
     }
     // A forged observation cannot skip the version floor a fresh probe applies.
     vi.stubEnv('FAKE_CODEX_VERSION', 'codex-cli 0.47.0');
-    expect(await runtime.prepare({ ...prepareInput(runtime), requiredToolsetIds: ['receipt'], requiredSkillIds: [], detected: { kind: 'available', version: 'codex-cli 0.169.0' } }))
+    expect(await runtime.prepare({ ...prepareInput(runtime), requiredToolsetIds: ['receipt'], detected: { kind: 'available', version: 'codex-cli 0.169.0' } }))
       .toMatchObject({ kind: 'reject', reason: expect.stringContaining('codex_mcp_tool_allowlist_unsupported') });
     vi.stubEnv('FAKE_CODEX_VERSION', 'codex-cli 0.169.0');
     await probes();

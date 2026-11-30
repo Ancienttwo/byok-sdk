@@ -45,6 +45,7 @@ import {
   fullCapabilityDeclaration,
   tenantId,
 } from '../../../cloud/src/index';
+import { SkillRegistry } from '../daemon/skill-registry';
 import { AuthManager } from '../daemon/auth-manager';
 import {
   SKILL_PACK_AUDIT_FILENAME,
@@ -52,7 +53,6 @@ import {
   SKILL_PACK_RESPONSE_MAX_BYTES,
   SkillPackInstallError,
   installSkillPacks,
-  projectSkillPack,
   readInstalledSkillPack,
   skillPacksRoot,
 } from '../daemon/skill-pack-installer';
@@ -304,23 +304,14 @@ describe('install -> list -> project', () => {
     expect(installedPack?.name).toBe(PACK_NAME);
     expect(installedPack?.lock.content_hash).toBe(pack.manifest.contentHash as string);
 
-    const targetDir = await tmpDir('byok-skill-pack-target-');
-    const projected = await projectSkillPack(dataDir, PACK_NAME, targetDir);
-    expect([...projected.files].sort()).toEqual([SKILL_PACK_ENTRY_PATH, 'references/ledger.md'].sort());
-    expect(await fs.readFile(path.join(targetDir, SKILL_PACK_ENTRY_PATH), 'utf8')).toBe(entryText);
-    expect(await fs.readFile(path.join(targetDir, 'references/ledger.md'), 'utf8')).toBe(referenceText);
-
-    // Copy, not symlink — the projected file must not move when the store does.
-    expect((await fs.lstat(path.join(targetDir, SKILL_PACK_ENTRY_PATH))).isSymbolicLink()).toBe(false);
-
     const audit = await readAudit(dataDir);
-    expect(audit.map((line) => line.event)).toEqual(['skill-pack-installed', 'skill-pack-projected']);
+    expect(audit.map((line) => line.event)).toEqual(['skill-pack-installed']);
     expect(audit[0]).toMatchObject({ name: PACK_NAME, contentHash: pack.manifest.contentHash as string });
 
     // Re-installing an unchanged pack is a no-op, not a rewrite.
     const again = await installSkillPacks({ dataDir, serverUrl: cloud.url, auth, declaration: declaration() });
     expect(again).toEqual({ installed: [], unchanged: [PACK_NAME] });
-    expect((await readAudit(dataDir)).length).toBe(2);
+    expect((await readAudit(dataDir)).length).toBe(1);
   }, HEAVY_TEST_TIMEOUT_MS);
 });
 
@@ -575,28 +566,6 @@ describe('the local store is not trusted blindly either', () => {
     expect(await fs.readdir(skillPacksRoot(dataDir))).toEqual([]);
   }, HEAVY_TEST_TIMEOUT_MS);
 
-  it('refuses to project a pack file that was replaced with a symlink', async () => {
-    const { dataDir, revision } = await installFixture();
-    const decoy = path.join(dataDir, 'decoy.md');
-    await fs.writeFile(decoy, 'not the skill\n', 'utf8');
-    await fs.rm(path.join(revision, SKILL_PACK_ENTRY_PATH));
-    await fs.symlink(decoy, path.join(revision, SKILL_PACK_ENTRY_PATH));
-
-    const targetDir = await tmpDir('byok-skill-pack-target-');
-    await expect(projectSkillPack(dataDir, PACK_NAME, targetDir)).rejects.toThrowError(
-      expect.objectContaining({ code: 'store_unsafe' }),
-    );
-    await expect(fs.readFile(path.join(targetDir, SKILL_PACK_ENTRY_PATH), 'utf8')).rejects.toThrow();
-  }, HEAVY_TEST_TIMEOUT_MS);
-
-  it('refuses to project a pack file whose bytes drifted from the lock', async () => {
-    const { dataDir, revision } = await installFixture();
-    await fs.writeFile(path.join(revision, SKILL_PACK_ENTRY_PATH), 'tampered locally\n', 'utf8');
-    await expect(
-      projectSkillPack(dataDir, PACK_NAME, await tmpDir('byok-skill-pack-target-')),
-    ).rejects.toThrowError(expect.objectContaining({ code: 'store_unsafe' }));
-  }, HEAVY_TEST_TIMEOUT_MS);
-
   it('refuses a lock that names a path outside the pack directory', async () => {
     const { dataDir, entryText } = await installFixture();
     const lockPath = path.join(skillPacksRoot(dataDir), PACK_NAME, SKILL_PACK_LOCK_FILENAME);
@@ -610,11 +579,7 @@ describe('the local store is not trusted blindly either', () => {
       'utf8',
     );
 
-    const targetDir = await tmpDir('byok-skill-pack-target-');
-    await expect(projectSkillPack(dataDir, PACK_NAME, targetDir)).rejects.toThrowError(
-      expect.objectContaining({ code: 'store_unsafe' }),
-    );
-    expect(await fs.readdir(path.dirname(targetDir))).not.toContain('escape.md');
+    expect(() => new SkillRegistry({ fixture: { pack: PACK_NAME } }, { dataDir })).toThrow();
   }, HEAVY_TEST_TIMEOUT_MS);
 
   it('refuses a lock whose content hash is a traversal rather than a digest', async () => {
@@ -631,11 +596,7 @@ describe('the local store is not trusted blindly either', () => {
     const lock = JSON.parse(await fs.readFile(lockPath, 'utf8')) as Record<string, unknown>;
     await fs.writeFile(lockPath, JSON.stringify({ ...lock, content_hash: 'sha256:../../outside' }), 'utf8');
 
-    const targetDir = await tmpDir('byok-skill-pack-target-');
-    await expect(projectSkillPack(dataDir, PACK_NAME, targetDir)).rejects.toThrowError(
-      expect.objectContaining({ code: 'store_unsafe' }),
-    );
-    expect(await fs.readdir(targetDir)).toEqual([]);
+    expect(() => new SkillRegistry({ fixture: { pack: PACK_NAME } }, { dataDir })).toThrow();
     // A lock this build cannot read is absent, so the poisoned directory never
     // reaches a caller reading what is installed either.
     expect(await readInstalledSkillPack(dataDir, PACK_NAME)).toBeUndefined();
@@ -644,8 +605,5 @@ describe('the local store is not trusted blindly either', () => {
   it('reports no installed pack for a name that was never installed', async () => {
     const dataDir = await tmpDir('byok-skill-pack-data-');
     expect(await readInstalledSkillPack(dataDir, PACK_NAME)).toBeUndefined();
-    await expect(projectSkillPack(dataDir, PACK_NAME, dataDir)).rejects.toThrowError(
-      expect.objectContaining({ code: 'store_unsafe' }),
-    );
   });
 });

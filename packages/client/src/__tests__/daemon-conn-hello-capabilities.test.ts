@@ -109,6 +109,7 @@ describe('conn.hello harnesses', () => {
     expect(hello.payload.clientVersion).toBe('0.0.0-test');
     const runtimes = hello.payload.harnesses ?? [];
     expect(hello.payload.capabilities).toContain('toolset-selection');
+    expect(hello.payload.capabilities).toContain('skill-selection');
     expect(hello.payload.capabilities).toContain('input-images');
     expect(hello.payload.capabilities).toContain(HARNESS_SERVICE_TIER_CAPABILITY);
     expect(hello.payload.configuredToolsets).toEqual(['crm.readonly', 'salesko.connectors']);
@@ -121,6 +122,7 @@ describe('conn.hello harnesses', () => {
     // pi: the only bundled runtime that can express mid-turn steering; its
     // task-scoped pi-mcp-adapter bridge also consumes selected MCP toolsets.
     expect(byId.get('pi')).toMatchObject({
+      skills: true,
       selectionModes: ['device-default', 'adapter-model', 'byok-profile'],
       defaultModelModes: ['byok-profile'],
       images: true,
@@ -137,6 +139,7 @@ describe('conn.hello harnesses', () => {
 
     // Claude still supports plan; its private confirm/approval MCP path has been removed.
     expect(byId.get('claude')).toMatchObject({
+      skills: false,
       selectionModes: ['device-default', 'subscription'],
       images: true,
       steer: false,
@@ -151,6 +154,7 @@ describe('conn.hello harnesses', () => {
 
     // codex: persistent app-server steering with YOLO-only auto permission mode.
     expect(byId.get('codex')).toMatchObject({
+      skills: false,
       selectionModes: ['device-default', 'subscription'],
       images: true,
       steer: true,

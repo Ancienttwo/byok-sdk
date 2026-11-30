@@ -504,13 +504,11 @@ export {
   SKILL_PACK_RESPONSE_MAX_BYTES,
   SkillPackInstallError,
   installSkillPacks,
-  projectSkillPack,
   skillPacksRoot,
 } from './daemon/skill-pack-installer.js';
 export type {
   InstallSkillPacksOptions,
   InstalledSkillPack,
-  ProjectedSkillPack,
   SkillPackInstallErrorCode,
   SkillPackInstallResult,
   SkillPackLock,

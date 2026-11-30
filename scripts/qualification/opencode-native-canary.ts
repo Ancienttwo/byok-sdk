@@ -84,7 +84,7 @@ async function start(instruction: string, cwd: string, sessionRef?: string) {
   const scratch = await createExecutionScratch({ root: scratchRoot });
   const env = (await adapter.runtimeEnvironment()).env;
   const manifest = sealRuntimeOperationManifest({ taskId: 'native-canary', runtimeId: 'opencode', descriptor: adapter.descriptor,
-    requiredToolsetIds: [], ...(sessionRef ? { sessionRef } : {}), cwd,
+    requiredToolsetIds: [], requiredSkillIds: [], ...(sessionRef ? { sessionRef } : {}), cwd,
     workspace: { workspaceDir: cwd }, forwardedEnvironmentNames: Object.keys(env).sort() });
   try { return await prepared.operation.start({ kind: 'instruction', instruction, manifest, scratch, env, mcpEnv: {} }); }
   catch (error) { await scratch.release(); throw error; }

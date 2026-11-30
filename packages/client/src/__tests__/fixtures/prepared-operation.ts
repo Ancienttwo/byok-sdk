@@ -7,6 +7,7 @@ import {
   type ApprovalChannel,
   type McpStdioServerConfig,
   type McpToolsetToolObservation,
+  type ProjectedSkill,
   type RuntimeAdapter,
   type Session,
 } from '../../types';
@@ -14,6 +15,7 @@ import {
 /** Test-only resources passed to a prepared operation after admission. */
 export interface PreparedOperationResources {
   workspaceDir: string;
+  skills?: readonly ProjectedSkill[];
   scratch?: import('../../daemon/retention/scratch').ExecutionScratch;
   env: NodeJS.ProcessEnv;
   mcpServers?: Readonly<Record<string, McpStdioServerConfig>>;
@@ -50,7 +52,7 @@ export async function startPreparedOperation(
   const prepared = await adapter.prepare({
     offer,
     descriptor: adapter.descriptor,
-    requiredToolsetIds: [], requiredSkillIds: [],
+    requiredToolsetIds: [],
     ...(resources.mcpServers === undefined ? {} : { mcpServers: resources.mcpServers }),
     ...(resources.mcpToolsetTools === undefined ? {} : { mcpToolsetTools: resources.mcpToolsetTools }),
     ...(resources.detected === undefined ? {} : { detected: resources.detected }),
@@ -61,7 +63,8 @@ export async function startPreparedOperation(
     taskId: 'adapter-unit-test',
     runtimeId: adapter.descriptor.id,
     descriptor: adapter.descriptor,
-    requiredToolsetIds: [], requiredSkillIds: [],
+    requiredToolsetIds: [],
+    requiredSkillIds: resources.skills?.map(skill => skill.id) ?? [],
     selection: offerSelection(offer.target),
     effort: offer.effort,
     serviceTier: offer.serviceTier,
@@ -92,6 +95,7 @@ export async function startPreparedOperation(
     return await prepared.operation.start({ scratch,
       ...(runtimeLaunch === undefined ? {} : { runtimeLaunch }),
       kind: 'instruction',
+      ...(resources.skills === undefined ? {} : { skills: resources.skills }),
       mcpEnv: projectPiMcpEnvironment(resources.env),
       manifest,
       instruction: offer.instruction,

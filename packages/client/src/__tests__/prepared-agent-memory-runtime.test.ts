@@ -161,7 +161,7 @@ const __executionScratch = await testExecutionScratch();
     const prepared = await adapter.prepare({
       offer: { instruction: 'recall the current memory', target: { lane: 'auto' } },
       descriptor: adapter.descriptor,
-      requiredToolsetIds: [], requiredSkillIds: [],
+      requiredToolsetIds: [],
     });
     if (prepared.kind === 'reject') throw new Error(prepared.reason);
     const preparation: RuntimePreparedLaunchV1 = {

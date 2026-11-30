@@ -24,16 +24,13 @@ afterEach(async () => {
 
 describe('Pi Agent resources', () => {
   it.each([
-    { agentUserContext:'excluded', agentSkillPaths:[path.resolve('approved-skill')], agentExtensionPaths:[path.resolve('approved.ts')] },
+    { agentUserContext:'excluded', agentExtensionPaths:[path.resolve('approved.ts')] },
     { agentUserContext:'inherit' },
   ] satisfies PiAdapterOptions[])('seals explicit resources only for Agent operations: %j', async (options) => {
     const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'byok-pi-agent-policy-')));
     roots.push(root);
-    // A granted skill must exist before spawn; place it under this test's root.
-    const skillPaths = options.agentSkillPaths === undefined ? undefined : [path.join(root,'approved-skill')];
-    for (const skillPath of skillPaths ?? []) await fs.mkdir(skillPath);
     const configs: Record<string,unknown>[] = [];
-    const adapter = new PiAdapter({ ...options, ...(skillPaths === undefined ? {} : {agentSkillPaths:skillPaths}), resolveBin:()=>({command:FAKE_PI,source:'env'}),
+    const adapter = new PiAdapter({ ...options, resolveBin:()=>({command:FAKE_PI,source:'env'}),
       spawnFn: ((_command:string,args:string[],spawnOptions:Parameters<typeof realSpawn>[2])=>{
         const configPath = args[args.indexOf('--config')+1]!;
         // Capture the configuration while the process is being launched.
@@ -47,26 +44,22 @@ describe('Pi Agent resources', () => {
       });
       sessions.push(session);
     }
-    expect(configs.map(config=>config.version)).toEqual([11,11]);
-    expect(configs[0]).toMatchObject({agentUserContext:'inherit',agentHome:null,agentSkillPaths:[],agentExtensionPaths:[],fileScope:null});
-    expect(configs[1]).toMatchObject({agentUserContext:options.agentUserContext,agentHome:options.agentUserContext==='excluded'?root:null,agentSkillPaths:skillPaths ?? [],agentExtensionPaths:options.agentExtensionPaths ?? [],fileScope:null});
+    expect(configs.map(config=>config.version)).toEqual([12,12]);
+    expect(configs[0]).toMatchObject({agentUserContext:'inherit',agentHome:null,skillPaths:[],agentExtensionPaths:[],fileScope:null});
+    expect(configs[1]).toMatchObject({agentUserContext:options.agentUserContext,agentHome:options.agentUserContext==='excluded'?root:null,skillPaths:[],agentExtensionPaths:options.agentExtensionPaths ?? [],fileScope:null});
     for (const config of configs) expect(config).not.toHaveProperty('agentToolPolicy');
   });
 
   it('copies explicit resource grants and binds them into the launch digest', () => {
-    const skillPaths = [path.resolve('approved-skill')];
     const extensionPaths = [path.resolve('approved-extension.ts')];
-    const resources = parsePiAgentResources({agentUserContext:'excluded',skillPaths,extensionPaths});
-    skillPaths.push(path.resolve('unselected-skill'));
+    const resources = parsePiAgentResources({agentUserContext:'excluded',extensionPaths});
     extensionPaths.length = 0;
-    expect(resources.skillPaths).toEqual([path.resolve('approved-skill')]);
     expect(resources.extensionPaths).toEqual([path.resolve('approved-extension.ts')]);
-    expect(serializePiHostConfig(resources).digest).not.toBe(serializePiHostConfig({...resources,skillPaths:[]}).digest);
+    expect(serializePiHostConfig(resources).digest).not.toBe(serializePiHostConfig({...resources,extensionPaths:[]}).digest);
   });
 
   it.each([
     {agentUserContext:'excluded-ish'}, {agentUserContext:null},
-    {agentSkillPaths:['relative']}, {agentSkillPaths:null},
     {agentExtensionPaths:['npm:unapproved']}, {agentExtensionPaths:[path.resolve('x'),path.resolve('x')]},
   ])('rejects invalid resource grants %j', options => {
     expect(()=>new PiAdapter(options as PiAdapterOptions)).toThrow('Pi Agent resources');
@@ -83,7 +76,7 @@ describe('Pi Agent resources', () => {
     try {
       const runtimeLaunch = await prepared.operation.resolveRuntimeLaunch!({kind:'instruction',cwd:root,env:process.env,scratch});
       const manifest = sealRuntimeOperationManifest({
-        taskId:'unleased',runtimeId:'pi',descriptor:adapter.descriptor,requiredToolsetIds:[],
+        taskId:'unleased',runtimeId:'pi',descriptor:adapter.descriptor,requiredToolsetIds:[], requiredSkillIds:[],
         cwd:root,agentRef:{agentId:'unleased',profileRevision:'r1'},
         workspace:{workspaceDir:root},forwardedEnvironmentNames:[],
       });
@@ -97,24 +90,24 @@ describe('Pi Agent resources', () => {
     const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'byok-pi-missing-skill-')));
     roots.push(root);
     let spawned = false;
-    const adapter = new PiAdapter({agentSkillPaths:[path.join(root,'missing')],resolveBin:()=>({command:FAKE_PI,source:'env'}),spawnFn:(()=>{spawned=true;throw new Error('unexpected spawn');}) as never});
+    const adapter = new PiAdapter({resolveBin:()=>({command:FAKE_PI,source:'env'}),spawnFn:(()=>{spawned=true;throw new Error('unexpected spawn');}) as never});
     const prepared = await adapter.prepare({offer:{ target: PI_TARGET, instruction:'hello'},descriptor:adapter.descriptor,requiredToolsetIds:[]});
     if (prepared.kind !== 'prepared') throw new Error(prepared.reason);
     const scratch = await testExecutionScratch();
     try {
       const runtimeLaunch = await prepared.operation.resolveRuntimeLaunch!({kind:'instruction',cwd:root,env:process.env,scratch});
       const manifest = sealRuntimeOperationManifest({
-        taskId:'missing-skill',runtimeId:'pi',descriptor:adapter.descriptor,requiredToolsetIds:[],
+        taskId:'missing-skill',runtimeId:'pi',descriptor:adapter.descriptor,requiredToolsetIds:[], requiredSkillIds:['missing'],
         cwd:root,agentRef:{agentId:'missing-skill',profileRevision:'r1'},lease:{leaseId:'lease',canonicalHome:root},
         workspace:{workspaceDir:root},forwardedEnvironmentNames:[],
       });
-      await expect(prepared.operation.start({kind:'instruction',scratch,runtimeLaunch,manifest,env:process.env,mcpEnv:projectPiMcpEnvironment(process.env),instruction:'hello'} as never))
-        .rejects.toMatchObject({name:'RuntimeExecutionFailure',phase:'start',retry:'non-retryable',message:'Pi Agent skill path is missing or unreadable'});
+      await expect(prepared.operation.start({kind:'instruction',scratch,runtimeLaunch,manifest,env:process.env,mcpEnv:projectPiMcpEnvironment(process.env),instruction:'hello', skills:[{ id:'missing', name:'missing', description:'Missing projected skill', dir:path.join(scratch.sdkDir,'missing') }]}))
+        .rejects.toMatchObject({name:'RuntimeExecutionFailure',phase:'start',retry:'non-retryable',message:'Pi skill path is missing or unreadable'});
       expect(spawned).toBe(false);
     } finally { await scratch.release(); }
   });
 
-  it.each([{agentUserContext:'excluded'}, {agentSkillPaths:[path.resolve('skill')]}, {agentExtensionPaths:[path.resolve('extension.ts')]}] satisfies PiAdapterOptions[])('refuses Agent resources %j on the prepared lane before spawning or reading its artifact', async options => {
+  it.each([{agentUserContext:'excluded'}, {agentExtensionPaths:[path.resolve('extension.ts')]}] satisfies PiAdapterOptions[])('refuses Agent resources %j on the prepared lane before spawning or reading its artifact', async options => {
     const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'byok-pi-unsupported-policy-')));
     roots.push(root);
     let spawned = false;
@@ -125,7 +118,7 @@ describe('Pi Agent resources', () => {
     try {
       const runtimeLaunch = await prepared.operation.resolveRuntimeLaunch!({kind:'prepared',cwd:root,env:process.env,scratch});
       const manifest = sealRuntimeOperationManifest({
-        taskId:'restricted',runtimeId:'pi',descriptor:adapter.descriptor,requiredToolsetIds:[],
+        taskId:'restricted',runtimeId:'pi',descriptor:adapter.descriptor,requiredToolsetIds:[], requiredSkillIds:[],
         cwd:root,agentRef:{agentId:'restricted',profileRevision:'r1'},lease:{leaseId:'lease',canonicalHome:root},
         workspace:{workspaceDir:root},forwardedEnvironmentNames:[],
       });

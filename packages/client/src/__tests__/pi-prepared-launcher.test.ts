@@ -389,7 +389,7 @@ const __executionScratch = await testExecutionScratch();
   const result = await adapter.prepare({
     offer,
     descriptor: adapter.descriptor,
-    requiredToolsetIds: [...prepared.requiredToolsets], requiredSkillIds: [],
+    requiredToolsetIds: [...prepared.requiredToolsets],
     mcpServers: prepared.mcpServers,
     mcpToolsetTools: prepared.observation,
   });

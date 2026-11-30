@@ -17,7 +17,7 @@ describe('durable parent recovery authority', () => {
     const result = await adapter.prepare({
       offer: { target: { lane: 'auto' }, instruction: 'unused' },
       descriptor: adapter.descriptor,
-      requiredToolsetIds: [], requiredSkillIds: [],
+      requiredToolsetIds: [],
     });
     expect(result).toMatchObject({kind:'reject',retryable:false});if(result.kind==='reject')expect(result.reason).toContain('Windows');
   });

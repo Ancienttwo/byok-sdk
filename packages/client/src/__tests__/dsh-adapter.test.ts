@@ -154,7 +154,7 @@ describe('DshAdapter detect and prepare', () => {
   it('validates MCP servers before probing dsh', async () => {
     const resolveBin = vi.fn(() => ({ command: fixture, source: 'path' as const }));
     const { adapter } = await setup({ resolveBin });
-    const prepare = (name: string) => adapter.prepare({ offer: { target: DSH_TARGET, instruction: 'x' }, descriptor: adapter.descriptor, requiredToolsetIds: [], requiredSkillIds: [], mcpServers: { [name]: { command: 'mcp' }, byokagentresult: { command: 'mcp' } } });
+    const prepare = (name: string) => adapter.prepare({ offer: { target: DSH_TARGET, instruction: 'x' }, descriptor: adapter.descriptor, requiredToolsetIds: [], mcpServers: { [name]: { command: 'mcp' }, byokagentresult: { command: 'mcp' } } });
     expect(await prepare('x'.repeat(33))).toEqual({ kind: 'reject', reason: 'dsh cannot attach the task MCP servers: DSH MCP server names must match [A-Za-z0-9_-]{1,32}; OAR does not rename them', retryable: false });
     expect(resolveBin).not.toHaveBeenCalled();
     expect((await prepare('x'.repeat(32))).kind).toBe('prepared');

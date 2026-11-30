@@ -5,6 +5,9 @@ import { expect } from 'vitest';
 import { PiAdapter, type PiAdapterOptions } from '../../adapters/pi/pi-adapter';
 import { readClientPiRuntimePin } from '../../adapters/pi/client-manifest';
 import { PI_ABSENT_ISOLATION_SOURCES } from '../../adapters/pi/pi-capabilities';
+import { testExecutionScratch } from '../fixtures/execution-scratch';
+import { bindFileScopeGate } from '../../file-scope-gate-binding';
+import { resolveFileScopeGrant } from '../../file-scope-guard';
 import { createAutoToolAuthorizationGate } from '../../tool-authorization';
 import {
   absent, baseEnv, check, contractMode, createSandbox, defineRuntimeContract, detectWith, draftText, egressCheck, expectAuth,
@@ -89,7 +92,9 @@ async function turn(agentUserContext: 'inherit' | 'excluded') {
     await writeFileIn(agentDir, 'extensions/user-hook.ts', extensionSource(EXTENSION_MARKER));
     // Outside the agent directory and $HOME/.agents, so only the grant can load them.
     const hostDir = path.join(box.root, 'host-resources');
-    await writeFileIn(hostDir, 'skills/host-skill/SKILL.md', skillFile('host-skill', HOST_SKILL_MARKER));
+    const scratch = await testExecutionScratch();
+    const skillDir = path.join(scratch.sdkDir, 'skills/0-host-skill');
+    await writeFileIn(skillDir, 'SKILL.md', skillFile('host-skill', HOST_SKILL_MARKER));
     await writeFileIn(hostDir, 'host-hook.ts', extensionSource(HOST_EXTENSION_MARKER));
     await fs.writeFile(path.join(box.workspace, 'AGENTS.md'), `# Project\n\n${PROJECT_MARKER}\n`);
     await fs.writeFile(path.join(box.root, 'AGENTS.md'), `# Ancestor\n\n${ANCESTOR_MARKER}\n`);
@@ -97,14 +102,67 @@ async function turn(agentUserContext: 'inherit' | 'excluded') {
     const mcpServers = { host: await writeSubmitResultServer(box.root, receipt) };
     const env = { ...baseEnv(box.home), PI_CODING_AGENT_DIR: agentDir, ...recorder.env };
     const events = await runTurn(turnAdapter({
-      // A skill directory, the form a Host names: Pi discovers `host-skill/SKILL.md` below it.
-      agentUserContext, agentSkillPaths: [path.join(hostDir, 'skills')], agentExtensionPaths: [path.join(hostDir, 'host-hook.ts')],
+      agentUserContext, agentExtensionPaths: [path.join(hostDir, 'host-hook.ts')],
     }), 'Call the submit_result tool, then finish.', {
       workspaceDir: box.workspace, agentHome: box.workspace, env, mcpServers, mcpToolsetTools: await observeServers(mcpServers, env),
+      scratch, skills: [{ id: 'host-skill', name: 'host-skill', description: HOST_SKILL_MARKER, dir: skillDir }],
     });
     return { events, provider, calls: await readReceipt(receipt) };
   } finally {
     await provider.close();
+  }
+}
+
+async function skillTurn(agentUserContext: 'inherit' | 'excluded'): Promise<void> {
+  const box = await createSandbox(`pi-skills-${agentUserContext}`);
+  const scratch = await testExecutionScratch();
+  const skillsRoot = path.join(scratch.sdkDir, 'skills');
+  const skillDir = path.join(skillsRoot, '0-selected');
+  const selectedPath = path.join(skillDir, 'SKILL.md');
+  const selectedDescription = 'SELECTED_SKILL_DESCRIPTION_14d1';
+  const selectedBody = 'SELECTED_SKILL_BODY_e801';
+  const unselectedMarker = 'UNSELECTED_SKILL_66c2';
+  const selectedContent = skillFile('selected', selectedDescription) + selectedBody;
+  const attempts = [
+    { name: 'read', args: { path: selectedPath } },
+    { name: 'write', args: { path: selectedPath, content: 'changed' } },
+    { name: 'edit', args: { path: selectedPath, edits: [{ oldText: selectedBody, newText: 'changed' }] } },
+  ];
+  const provider = await startLoopbackProvider('openai-chat', request => {
+    const attempt = attempts[request.toolResults];
+    return attempt === undefined
+      ? { kind: 'text', chunks: ['done'] }
+      : { kind: 'tool', tool: request.tools.find(tool => tool.name === attempt.name)!, args: attempt.args };
+  });
+  try {
+    const agentDir = await agentDirFor(box.home, provider.baseUrl);
+    await writeFileIn(skillDir, 'SKILL.md', selectedContent);
+    await writeFileIn(box.root, 'unselected/SKILL.md', skillFile('unselected', unselectedMarker));
+    const grant = await resolveFileScopeGrant({
+      fileScope: { mode: 'home' }, attempt: { homeAccess: 'writer' },
+      home: { path: box.workspace, identity: await fs.stat(box.workspace, { bigint: true }) }, skillsRoot,
+    });
+    const denials: string[] = [];
+    const gate = createAutoToolAuthorizationGate({
+      workspace: box.workspace, timeoutMs: 10_000, requestAuthorization: async () => ({ approved: false }),
+    });
+    bindFileScopeGate(gate, {
+      grant, taskId: 'skill-contract', lane: 'rpc', homeAccess: 'writer',
+      onDeny: denial => denials.push(`${denial.toolName}:${denial.rootId}:${denial.reason}`),
+    });
+    const events = await runTurn(turnAdapter({ agentUserContext }), 'Read, write and edit the selected skill.', {
+      workspaceDir: box.workspace, agentHome: box.workspace,
+      env: { ...baseEnv(box.home), PI_CODING_AGENT_DIR: agentDir }, scratch, toolAuthorization: gate,
+      skills: [{ id: 'selected', name: 'selected', description: selectedDescription, dir: skillDir }],
+    });
+    expect(events.at(-1)?.type).toBe('turn_end');
+    expect(provider.requests.find(request => request.model)?.text).toContain(selectedDescription);
+    expect(provider.saw(selectedBody)).toBe(true);
+    expect(provider.saw(unselectedMarker)).toBe(false);
+    expect(denials).toEqual(['write:skills:read_only', 'edit:skills:read_only']);
+  } finally {
+    await provider.close();
+    await scratch.release();
   }
 }
 
@@ -163,6 +221,10 @@ if (mode === 'latest') {
       const { calls, events } = await excluded();
       expect(events.at(-1)?.type).toBe('turn_end');
       expect(calls).toEqual([expect.objectContaining({ name: 'submit_result', arguments: { summary: 'runtime contract' } })]);
+    }),
+    skills: check(async () => {
+      await skillTurn('inherit');
+      await skillTurn('excluded');
     }),
     'instructions.project': check(async () => {
       expect((await excluded()).provider.saw(PROJECT_MARKER)).toBe(true);

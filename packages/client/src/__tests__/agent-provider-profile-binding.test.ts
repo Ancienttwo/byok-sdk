@@ -40,7 +40,7 @@ function prepareInput(): RuntimeAdapterPrepareInput {
       },
     },
     descriptor: new PiAdapter().descriptor,
-    requiredToolsetIds: [], requiredSkillIds: [],
+    requiredToolsetIds: [],
   };
 }
 

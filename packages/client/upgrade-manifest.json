@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "cbad8a709da562907ff283b0532bf23e7caa2ee4a3b5b5a563cf9ca27ccb7400"
+    "snapshotSha256": "fd58e274d7cc0ba3bfd871958fd83b8a0f93473ad31b60369b68dbfdbeac3b79"
   },
   "configFields": {
     "status": "tracked",
@@ -86,9 +86,52 @@
         "export:@byok-sdk/client#SkillRevisionConflictError",
         "export:@byok-sdk/client#SkillSource"
       ]
+    },
+    {
+      "id": "task-scoped-skills-pi-cutover",
+      "impact": "breaking",
+      "summary": "Register Host skills in DaemonConfig.skills and select them in each offer or template with requiredSkills. Remove agentSkillPaths from Pi adapter and runtime config and remove projectSkillPack and ProjectedSkillPack. Keep installSkillPacks for pack sources. Upgrade the Pi adapter and RPC host together for launch format v12.",
+      "migration": "docs/spec.md#task-scoped-skills",
+      "items": [
+        "config:runtimes",
+        "export:@byok-sdk/client#PiAdapterOptions",
+        "export:@byok-sdk/client#ProjectedSkillPack",
+        "export:@byok-sdk/client#projectSkillPack",
+        "export:@byok-sdk/client/adapters#PiAdapterOptions",
+        "export:@byok-sdk/client/adapters#PiRuntimeConfig"
+      ]
+    },
+    {
+      "id": "task-scoped-skills-runtime-manifest",
+      "impact": "breaking",
+      "summary": "Hosts that construct a runtime operation manifest must supply requiredSkillIds. Pass [] for operations without selected skills.",
+      "migration": "docs/spec.md#task-scoped-skills",
+      "items": [
+        "export:@byok-sdk/client#RuntimeOperationManifest",
+        "export:@byok-sdk/client/adapters#RuntimeOperationManifest"
+      ]
+    },
+    {
+      "id": "task-scoped-skills-runtime-capability",
+      "impact": "additive",
+      "summary": "RuntimeCapabilities exposes optional skills support. RuntimeOperationStartInput can carry verified projected skills for the ordinary Pi RPC lane.",
+      "migration": "docs/spec.md#task-scoped-skills",
+      "items": [
+        "export:@byok-sdk/client#RuntimeCapabilities",
+        "export:@byok-sdk/client#RuntimeOperationStartInput",
+        "export:@byok-sdk/client/adapters#RuntimeCapabilities",
+        "export:@byok-sdk/client/adapters#RuntimeOperationStartInput"
+      ]
     }
   ],
   "changes": [
+    {
+      "item": "config:runtimes",
+      "change": "changed",
+      "before": "optional schema-sha256=553ef9189423bdfc",
+      "after": "optional schema-sha256=fb27e242dffbfffc",
+      "entry": "task-scoped-skills-pi-cutover"
+    },
     {
       "item": "config:skills",
       "change": "added",
@@ -191,6 +234,11 @@
       "entry": "mcp-toolset-refusal-codes"
     },
     {
+      "item": "export:@byok-sdk/client#PiAdapterOptions",
+      "change": "changed",
+      "entry": "task-scoped-skills-pi-cutover"
+    },
+    {
       "item": "export:@byok-sdk/client#PinnedSkillFile",
       "change": "added",
       "entry": "task-scoped-skills-registry"
@@ -201,9 +249,29 @@
       "entry": "task-scoped-skills-registry"
     },
     {
+      "item": "export:@byok-sdk/client#ProjectedSkillPack",
+      "change": "removed",
+      "entry": "task-scoped-skills-pi-cutover"
+    },
+    {
       "item": "export:@byok-sdk/client#ResolvedSkillSnapshot",
       "change": "added",
       "entry": "task-scoped-skills-registry"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeCapabilities",
+      "change": "changed",
+      "entry": "task-scoped-skills-runtime-capability"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeOperationManifest",
+      "change": "changed",
+      "entry": "task-scoped-skills-runtime-manifest"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeOperationStartInput",
+      "change": "changed",
+      "entry": "task-scoped-skills-runtime-capability"
     },
     {
       "item": "export:@byok-sdk/client#SKILL_PROJECTION_INTEGRITY_REASONS",
@@ -279,6 +347,36 @@
       "item": "export:@byok-sdk/client#SkillSource",
       "change": "added",
       "entry": "task-scoped-skills-registry"
+    },
+    {
+      "item": "export:@byok-sdk/client#projectSkillPack",
+      "change": "removed",
+      "entry": "task-scoped-skills-pi-cutover"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#PiAdapterOptions",
+      "change": "changed",
+      "entry": "task-scoped-skills-pi-cutover"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#PiRuntimeConfig",
+      "change": "changed",
+      "entry": "task-scoped-skills-pi-cutover"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeCapabilities",
+      "change": "changed",
+      "entry": "task-scoped-skills-runtime-capability"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeOperationManifest",
+      "change": "changed",
+      "entry": "task-scoped-skills-runtime-manifest"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeOperationStartInput",
+      "change": "changed",
+      "entry": "task-scoped-skills-runtime-capability"
     },
     {
       "item": "export:@byok-sdk/protocol#collidingMcpToolsetServerName",
