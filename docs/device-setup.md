@@ -1466,6 +1466,7 @@ Manifest transition: **0.48.0 → 0.48.0**. Versions and entries below come from
 | Entry | Impact | Change and migration |
 |-------|--------|----------------------|
 | task-scoped-skills-registry | additive | @byok-sdk/client adds DaemonConfig.skills, the synchronous bytes-locked SkillRegistry (with SkillRegistryError, SkillRevisionConflictError, and SkillProjectionIntegrityError), Daemon.status().skills, Daemon.reloadSkills, control-socket skills.reload, and redacted effective-config skill reporting. Retention protects pinned skill-pack revisions referenced by the live snapshot. [Migration](../docs/spec.md#local-skill-registry-and-bytes-locked-snapshot) |
+| task-scoped-skills-pi-cutover | breaking | Register Host skills in DaemonConfig.skills and select them in each offer or template with requiredSkills. Remove agentSkillPaths from Pi adapter and runtime config and remove projectSkillPack and ProjectedSkillPack. Keep installSkillPacks for pack sources. Upgrade the Pi adapter and RPC host together for launch format v12. [Migration](../docs/spec.md#task-scoped-skills) |
 <!-- generated:migrations:end -->
 
 ## Maintaining this guide
