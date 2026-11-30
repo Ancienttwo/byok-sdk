@@ -77,13 +77,17 @@ An artifact SHA-256 only proves that downloaded bytes match a manifest. If the m
 
 ## Version selection
 
-0.48.0 is the MINOR candidate for all nine public packages. It keeps wire v8
-and carries three breaking and seven additive manifest entries.
-[Candidate notes](../../docs/releases/v0.48.0.md) ·
+0.48.0 is the published MINOR for all nine public packages. It was published on
+npm `latest` on 2026-11-29 (UTC) from `v0.48.0` (`772b56b22`) using exact-SHA
+release validation
+[run 46179009699](https://github.com/Ancienttwo/byok-sdk/actions/runs/46179009699)
+and accepted artifact `15276464851`. It keeps wire v8 and carries three breaking
+and seven additive manifest entries.
+[Release notes and publication evidence](../../docs/releases/v0.48.0.md) ·
 [Host upgrade checklist](../../docs/releases/host-upgrade-0.48.0.md)
 
 0.47.1 is the published PATCH for all nine public packages on `release/0.47`.
-It was published on npm `latest` on 2026-11-26 (UTC) from `v0.47.1`
+It was published on 2026-11-26 (UTC) from `v0.47.1`
 (`c4a2c39f0`) using exact-SHA release validation
 [run 45763232718](https://github.com/Ancienttwo/byok-sdk/actions/runs/45763232718)
 and accepted artifact `15091136274`. It keeps wire v8 and the public API; its
@@ -151,7 +155,7 @@ published on 2026-11-14 (UTC). cloud-do left the release train at 0.43.0 (#1959)
 its existing npm versions are deprecated and receive no further releases or fixes.
 See the [release notes](../../docs/releases/v0.43.0.md)
 and [Host upgrade order](../../docs/releases/v0.43.0.md#host-upgrade-order).
-The registry read of 2026-11-28 (UTC) reports `latest` 0.47.1 for all nine packages.
+The registry read of 2026-11-29 (UTC) reports `latest` 0.48.0 for all nine packages.
 
 Use the authoritative [pre-1.0 version policy](../../docs/spec.md#pre-10-package-version-policy).
 Historical 0.27.0 preparation named train 0.27.0 and
@@ -166,10 +170,10 @@ dependencies consistent.
 A release set contains eight aligned packages plus keys: nine packages. From 0.28.2 all
 of them carry one version; `check:release-graph` fails when keys
 differs from the train. `@byok-sdk/implementation-identity` remains retired. Every public package targets
-the dist-tag `latest`, observed at 0.47.1 for all nine packages on 2026-11-28 (UTC).
+the dist-tag `latest`, observed at 0.48.0 for all nine packages on 2026-11-29 (UTC).
 The pre-publication
 [reviewed registry baseline](../../scripts/release/registry-expectations.json)
-records the 0.48.0 candidate baseline with prior `latest` 0.47.1 and
+records the historical 0.48.0 pre-publication baseline with prior `latest` 0.47.1 and
 `priorPublication: existing` for all nine packages, including
 `@byok-sdk/bot-collaboration`. Recheck registry state at each publication.
 The [implemented contract](../../scripts/release/registry-contract.mjs) verifies
@@ -246,7 +250,7 @@ the committed budgets between releases.
 
       On the release machine, Node's automatic IPv4/IPv6 family selection can time out against `registry.npmjs.org` while `curl` succeeds: `npm view` fails with `ETIMEDOUT`, or after about 79 seconds falls back to stale cache. Before running `publish.mjs`, run `export NODE_OPTIONS="--no-network-family-autoselection --dns-result-order=ipv4first"`.
 
-      After a large tarball is published, the registry can take about three minutes to serve it, so the `publish.mjs` readback can time out and the run exits before tagging. Re-run the same command: it continues from readback, under the rules for uncertain or partial publication and **Partial stable** below.
+      After a large tarball is published, registry visibility can lag beyond the `publish.mjs` readback window. The first 0.48.0 run received `E404` for the client for roughly four minutes and exited before tagging. Re-run the same command to resume readback under the rules for uncertain or partial publication and **Partial stable** below.
 
       npm `E409` (`Cannot publish over previously staged version`) means the registry holds a staged copy awaiting approval. The owner approves it in npmjs.com under Staged Packages or uses `npx npm@latest stage list` and `npx npm@latest stage approve <id>`. Re-run the same publish command. It skips versions already published with the frozen integrity, reads back the full release and creates the tag.
 

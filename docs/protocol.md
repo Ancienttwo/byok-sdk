@@ -271,7 +271,7 @@ token and reads it as `unknown`.
   refusal. The current decoder round-trips the envelope lines and checks
   the HTTP bodies against their committed values. `golden/v8.releases.json`
   registers the published 0.45.0, 0.45.1, 0.46.0, 0.46.1, 0.47.0 and 0.47.1
-  releases, each with 514 envelope and 41 HTTP lines. The 0.48.0 candidate
+  releases, each with 514 envelope and 41 HTTP lines. The 0.48.0 release
   pins 523 envelope and 43 HTTP lines after the service-tier and task-scoped
   skills additions (#2570 and #2580). Covered prefixes are immutable.
 - **Published rejection oracle.** `byok-protocol-previous` aliases the

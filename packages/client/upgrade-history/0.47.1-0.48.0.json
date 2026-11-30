@@ -1,0 +1,570 @@
+{
+  "schemaVersion": 1,
+  "package": "@byok-sdk/client",
+  "from": {
+    "version": "0.47.1",
+    "snapshotSha256": "777d9649287a5d436026c0a9668cbe76c2004aa2abf92007ed866c9bd59ea901"
+  },
+  "to": {
+    "version": "0.48.0",
+    "snapshotSha256": "b6e4dbab01ceb141d0c4805046a7e15919335bfce93bf356ca1db5512c965362"
+  },
+  "configFields": {
+    "status": "tracked",
+    "source": "packages/client/daemon-config.schema.json",
+    "owner": "#1094"
+  },
+  "entries": [
+    {
+      "id": "node-24-22-3-floor",
+      "impact": "breaking",
+      "summary": "The public SDK packages require Node.js 24.22.3 or later via engines.node. Upgrade the Node runtime on Hosts and daemon machines before installing the new SDK.",
+      "migration": "docs/releases/host-upgrade-0.48.0.md#nodejs-24223-minimum",
+      "items": [
+        "behavior:node-24-22-3-floor"
+      ]
+    },
+    {
+      "id": "pi-170-closure",
+      "impact": "breaking",
+      "acceptance": "accept",
+      "summary": "Re-prepare Pi inputs and rebind Host accounting rulings for the 1.7.0 closure. Replace removed model IDs in the pinned keys catalog. Pi-durable 1.6.0 and 1.6.1 SQLite replicas open in place.",
+      "migration": "docs/releases/host-upgrade-0.48.0.md#pi-170-closure-2585",
+      "items": [
+        "export:@byok-sdk/keys/pi-catalog#PI_MODEL_CATALOG_PI_AI_VERSION",
+        "store:pi-durable"
+      ]
+    },
+    {
+      "id": "antigravity-print-mode-opt-in",
+      "impact": "breaking",
+      "summary": "@byok-sdk/client AgyAdapter.accountUsage requires allowPrintMode: true to read Antigravity quota. Pass it in the options or in the local runtimes.usage request to retain quota reads.",
+      "migration": "docs/releases/host-upgrade-0.48.0.md#oar-01381-2521",
+      "items": [
+        "behavior:antigravity-print-mode-opt-in"
+      ]
+    },
+    {
+      "id": "antigravity-account-usage-options",
+      "impact": "additive",
+      "summary": "AgyAdapter.accountUsage and RuntimeAdapter.accountUsage accept RuntimeAccountUsageOptions. Handle print_mode_disabled when print mode is omitted or disabled. The qualified Antigravity CLI version is 1.5.18.",
+      "migration": "docs/releases/host-upgrade-0.48.0.md#oar-01381-2521",
+      "items": [
+        "export:@byok-sdk/client#AgyAdapter",
+        "export:@byok-sdk/client#RuntimeAdapter",
+        "export:@byok-sdk/client#UpgradeableRuntimeId",
+        "export:@byok-sdk/client/adapters#AgyAdapter",
+        "export:@byok-sdk/client/adapters#RuntimeAccountUsageOptions",
+        "export:@byok-sdk/client/adapters#RuntimeAccountUsageUnsupportedReason",
+        "export:@byok-sdk/client/adapters#RuntimeAdapter"
+      ]
+    },
+    {
+      "id": "suggested-runtime-versions",
+      "impact": "additive",
+      "summary": "Hosts can compare installed runtimes against OAR's bundled suggested minimums or validate a live manifest fetched on the Host's schedule.",
+      "migration": "docs/releases/host-upgrade-0.48.0.md#suggested-runtime-versions-2524",
+      "items": [
+        "export:@byok-sdk/client#SUGGESTED_RUNTIME_VERSIONS_URL",
+        "export:@byok-sdk/client#SuggestedRuntimeVersionAdvice",
+        "export:@byok-sdk/client#SuggestedRuntimeVersionEntry",
+        "export:@byok-sdk/client#SuggestedRuntimeVersionsManifest",
+        "export:@byok-sdk/client#checkSuggestedRuntimeVersion",
+        "export:@byok-sdk/client#parseSuggestedRuntimeVersions",
+        "export:@byok-sdk/client#suggestedRuntimeVersions"
+      ]
+    },
+    {
+      "id": "harness-service-tier",
+      "impact": "additive",
+      "summary": "Wire v8 Hosts can request a service tier and authorize default-tier fallback on Codex and Claude. Check device and harness support, and read the applied tier in task activity.",
+      "migration": "docs/releases/host-upgrade-0.48.0.md#host-selected-service-tier-2523",
+      "items": [
+        "export:@byok-sdk/client#RuntimeAdapterDescriptor",
+        "export:@byok-sdk/client#RuntimeOperationManifest",
+        "export:@byok-sdk/client#RuntimeTaskInput",
+        "export:@byok-sdk/client/adapters#RuntimeAdapterDescriptor",
+        "export:@byok-sdk/client/adapters#RuntimeOperationManifest",
+        "export:@byok-sdk/cloud#ActivityAppendRequestSchema",
+        "export:@byok-sdk/cloud#AgentExecutionInputSchema",
+        "export:@byok-sdk/cloud#SealedAgentExecutionInputSchema",
+        "export:@byok-sdk/cloud#TimelineEventSchema",
+        "export:@byok-sdk/core#PresenceRuntimeCapabilities",
+        "export:@byok-sdk/protocol#AgentEventOrUnknownSchema",
+        "export:@byok-sdk/protocol#AgentEventSchema",
+        "export:@byok-sdk/protocol#CAPABILITY_FLAGS",
+        "export:@byok-sdk/protocol#ConnHelloPayload",
+        "export:@byok-sdk/protocol#ExecutionTargetSchema",
+        "export:@byok-sdk/protocol#HARNESS_SERVICE_TIER_CAPABILITY",
+        "export:@byok-sdk/protocol#HARNESS_SERVICE_TIER_MAX_LENGTH",
+        "export:@byok-sdk/protocol#HARNESS_SERVICE_TIER_TOKEN",
+        "export:@byok-sdk/protocol#HarnessInfo",
+        "export:@byok-sdk/protocol#HarnessInventorySchema",
+        "export:@byok-sdk/protocol#HostOfferPlainPayloadSchema",
+        "export:@byok-sdk/protocol#HostOfferSealedPayloadSchema",
+        "export:@byok-sdk/protocol#MESSAGE_PAYLOAD_SCHEMAS",
+        "export:@byok-sdk/protocol#PresencePublishRequestSchema",
+        "export:@byok-sdk/protocol#TaskOfferPayloadSchema",
+        "export:@byok-sdk/protocol#TaskOfferPlainPayloadSchema",
+        "export:@byok-sdk/protocol#TaskOfferSealedPayloadSchema",
+        "export:@byok-sdk/protocol#TaskProgressPayloadSchema",
+        "export:@byok-sdk/protocol#harnessSupportsTarget",
+        "export:@byok-sdk/protocol/constants#CAPABILITY_FLAGS",
+        "export:@byok-sdk/protocol/constants#HARNESS_SERVICE_TIER_CAPABILITY",
+        "export:@byok-sdk/protocol/constants#HARNESS_SERVICE_TIER_MAX_LENGTH",
+        "export:@byok-sdk/protocol/constants#HARNESS_SERVICE_TIER_TOKEN",
+        "union:agent-event#service_tier"
+      ]
+    },
+    {
+      "id": "server-host-mcp-task-context",
+      "impact": "additive",
+      "summary": "@byok-sdk/server adds the off-by-default CreateByokServerOptions.hostMcpTaskContext switch and verifyHostMcpTaskAssertion (with HostMcpTaskAssertionError) to declare host-mcp-task-context via @byok-sdk/cloud capabilityDeclarationForPorts and verify spec §8.2(2) and §8.2(3) in one fail-closed entry.",
+      "migration": "docs/releases/host-upgrade-0.48.0.md#host-mcp-task-context-2559",
+      "items": [
+        "export:@byok-sdk/cloud#capabilityDeclarationForPorts",
+        "export:@byok-sdk/server#AuthenticatedTaskAssertion",
+        "export:@byok-sdk/server#CreateByokServerOptions",
+        "export:@byok-sdk/server#DeviceAssertionReplayAuthority",
+        "export:@byok-sdk/server#HostMcpTaskAssertionError",
+        "export:@byok-sdk/server#HostMcpTaskAssertionErrorCode",
+        "export:@byok-sdk/server#HostMcpTaskContextOptions",
+        "export:@byok-sdk/server#VerifyHostMcpTaskAssertionInput",
+        "export:@byok-sdk/server#verifyHostMcpTaskAssertion"
+      ]
+    },
+    {
+      "id": "cursor-agent-cli",
+      "impact": "additive",
+      "summary": "CursorAdapter adds an opt-in Cursor Agent CLI harness on macOS and Linux. It uses the device user's CLI login. Phase 1 has fake-CLI coverage.",
+      "migration": "docs/releases/host-upgrade-0.48.0.md#cursor-agent-cli-2514",
+      "items": [
+        "config:runtimes",
+        "export:@byok-sdk/client#CursorAdapter",
+        "export:@byok-sdk/client#CursorAdapterOptions",
+        "export:@byok-sdk/client/adapters#CursorAdapter",
+        "export:@byok-sdk/client/adapters#CursorAdapterOptions",
+        "export:@byok-sdk/client/adapters#RuntimeAdaptersRuntimes"
+      ]
+    },
+    {
+      "id": "task-scoped-skills-wire",
+      "impact": "additive",
+      "summary": "Wire v8 adds optional requiredSkills (1-16 logical SkillId values) on Agent offers, gated on the device skill-selection capability flag, alongside optional RuntimeCapabilities.skills discovery in conn.hello, presence, and task.claim. Prepared offers and nativeSessions refuse requiredSkills.",
+      "migration": "docs/releases/host-upgrade-0.48.0.md#task-scoped-skills-wire-2575",
+      "items": [
+        "export:@byok-sdk/protocol#CONFIGURED_SKILLS_MAX_ITEMS",
+        "export:@byok-sdk/protocol#RequiredSkillsSchema",
+        "export:@byok-sdk/protocol#RuntimeCapabilitiesSchema",
+        "export:@byok-sdk/protocol#SKILL_SELECTION_CAPABILITY",
+        "export:@byok-sdk/protocol#SkillId",
+        "export:@byok-sdk/protocol#SkillIdSchema",
+        "export:@byok-sdk/protocol#TaskClaimPayloadSchema",
+        "export:@byok-sdk/protocol#offerSelectionViolation",
+        "export:@byok-sdk/protocol/constants#SKILL_SELECTION_CAPABILITY",
+        "export:@byok-sdk/server#AgentResumeDispatchInput"
+      ]
+    },
+    {
+      "id": "bot-profile-skills",
+      "impact": "additive",
+      "summary": "@byok-sdk/bot-collaboration TeamSnapshotBot and BotProfile gain optional Host-owned skills (SkillId[]), merged template-first into Turn execution requiredSkills (max 16) and stripped from dream executions.",
+      "migration": "docs/releases/host-upgrade-0.48.0.md#bot-profile-skills-2578",
+      "items": [
+        "export:@byok-sdk/bot-collaboration#TeamSnapshotBot",
+        "export:@byok-sdk/bot-collaboration/host-kit#BotProfile"
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "item": "config:runtimes",
+      "change": "changed",
+      "before": "optional schema-sha256=18d06e34b46dd3d1",
+      "after": "optional schema-sha256=553ef9189423bdfc",
+      "entry": "cursor-agent-cli"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration#TeamSnapshotBot",
+      "change": "changed",
+      "entry": "bot-profile-skills"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#BotProfile",
+      "change": "changed",
+      "entry": "bot-profile-skills"
+    },
+    {
+      "item": "export:@byok-sdk/client#AgyAdapter",
+      "change": "changed",
+      "entry": "antigravity-account-usage-options"
+    },
+    {
+      "item": "export:@byok-sdk/client#CursorAdapter",
+      "change": "added",
+      "entry": "cursor-agent-cli"
+    },
+    {
+      "item": "export:@byok-sdk/client#CursorAdapterOptions",
+      "change": "added",
+      "entry": "cursor-agent-cli"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAdapter",
+      "change": "changed",
+      "entry": "antigravity-account-usage-options"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAdapterDescriptor",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeOperationManifest",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeTaskInput",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/client#SUGGESTED_RUNTIME_VERSIONS_URL",
+      "change": "added",
+      "entry": "suggested-runtime-versions"
+    },
+    {
+      "item": "export:@byok-sdk/client#SuggestedRuntimeVersionAdvice",
+      "change": "added",
+      "entry": "suggested-runtime-versions"
+    },
+    {
+      "item": "export:@byok-sdk/client#SuggestedRuntimeVersionEntry",
+      "change": "added",
+      "entry": "suggested-runtime-versions"
+    },
+    {
+      "item": "export:@byok-sdk/client#SuggestedRuntimeVersionsManifest",
+      "change": "added",
+      "entry": "suggested-runtime-versions"
+    },
+    {
+      "item": "export:@byok-sdk/client#UpgradeableRuntimeId",
+      "change": "changed",
+      "entry": "antigravity-account-usage-options"
+    },
+    {
+      "item": "export:@byok-sdk/client#checkSuggestedRuntimeVersion",
+      "change": "added",
+      "entry": "suggested-runtime-versions"
+    },
+    {
+      "item": "export:@byok-sdk/client#parseSuggestedRuntimeVersions",
+      "change": "added",
+      "entry": "suggested-runtime-versions"
+    },
+    {
+      "item": "export:@byok-sdk/client#suggestedRuntimeVersions",
+      "change": "added",
+      "entry": "suggested-runtime-versions"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#AgyAdapter",
+      "change": "changed",
+      "entry": "antigravity-account-usage-options"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#CursorAdapter",
+      "change": "added",
+      "entry": "cursor-agent-cli"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#CursorAdapterOptions",
+      "change": "added",
+      "entry": "cursor-agent-cli"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAccountUsageOptions",
+      "change": "added",
+      "entry": "antigravity-account-usage-options"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAccountUsageUnsupportedReason",
+      "change": "changed",
+      "entry": "antigravity-account-usage-options"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAdapter",
+      "change": "changed",
+      "entry": "antigravity-account-usage-options"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAdapterDescriptor",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAdaptersRuntimes",
+      "change": "changed",
+      "entry": "cursor-agent-cli"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeOperationManifest",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/cloud#ActivityAppendRequestSchema",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/cloud#AgentExecutionInputSchema",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/cloud#SealedAgentExecutionInputSchema",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/cloud#TimelineEventSchema",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/cloud#capabilityDeclarationForPorts",
+      "change": "changed",
+      "entry": "server-host-mcp-task-context"
+    },
+    {
+      "item": "export:@byok-sdk/core#PresenceRuntimeCapabilities",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/keys/pi-catalog#PI_MODEL_CATALOG_PI_AI_VERSION",
+      "change": "changed",
+      "entry": "pi-170-closure"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentEventOrUnknownSchema",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentEventSchema",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#CAPABILITY_FLAGS",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#CONFIGURED_SKILLS_MAX_ITEMS",
+      "change": "added",
+      "entry": "task-scoped-skills-wire"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#ConnHelloPayload",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#ExecutionTargetSchema",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HARNESS_SERVICE_TIER_CAPABILITY",
+      "change": "added",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HARNESS_SERVICE_TIER_MAX_LENGTH",
+      "change": "added",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HARNESS_SERVICE_TIER_TOKEN",
+      "change": "added",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HarnessInfo",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HarnessInventorySchema",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HostOfferPlainPayloadSchema",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HostOfferSealedPayloadSchema",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#MESSAGE_PAYLOAD_SCHEMAS",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#PresencePublishRequestSchema",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#RequiredSkillsSchema",
+      "change": "added",
+      "entry": "task-scoped-skills-wire"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#RuntimeCapabilitiesSchema",
+      "change": "changed",
+      "entry": "task-scoped-skills-wire"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#SKILL_SELECTION_CAPABILITY",
+      "change": "added",
+      "entry": "task-scoped-skills-wire"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#SkillId",
+      "change": "added",
+      "entry": "task-scoped-skills-wire"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#SkillIdSchema",
+      "change": "added",
+      "entry": "task-scoped-skills-wire"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskClaimPayloadSchema",
+      "change": "changed",
+      "entry": "task-scoped-skills-wire"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskOfferPayloadSchema",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskOfferPlainPayloadSchema",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskOfferSealedPayloadSchema",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskProgressPayloadSchema",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#harnessSupportsTarget",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#offerSelectionViolation",
+      "change": "changed",
+      "entry": "task-scoped-skills-wire"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#CAPABILITY_FLAGS",
+      "change": "changed",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#HARNESS_SERVICE_TIER_CAPABILITY",
+      "change": "added",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#HARNESS_SERVICE_TIER_MAX_LENGTH",
+      "change": "added",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#HARNESS_SERVICE_TIER_TOKEN",
+      "change": "added",
+      "entry": "harness-service-tier"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#SKILL_SELECTION_CAPABILITY",
+      "change": "added",
+      "entry": "task-scoped-skills-wire"
+    },
+    {
+      "item": "export:@byok-sdk/server#AgentResumeDispatchInput",
+      "change": "changed",
+      "entry": "task-scoped-skills-wire"
+    },
+    {
+      "item": "export:@byok-sdk/server#AuthenticatedTaskAssertion",
+      "change": "added",
+      "entry": "server-host-mcp-task-context"
+    },
+    {
+      "item": "export:@byok-sdk/server#CreateByokServerOptions",
+      "change": "changed",
+      "entry": "server-host-mcp-task-context"
+    },
+    {
+      "item": "export:@byok-sdk/server#DeviceAssertionReplayAuthority",
+      "change": "added",
+      "entry": "server-host-mcp-task-context"
+    },
+    {
+      "item": "export:@byok-sdk/server#HostMcpTaskAssertionError",
+      "change": "added",
+      "entry": "server-host-mcp-task-context"
+    },
+    {
+      "item": "export:@byok-sdk/server#HostMcpTaskAssertionErrorCode",
+      "change": "added",
+      "entry": "server-host-mcp-task-context"
+    },
+    {
+      "item": "export:@byok-sdk/server#HostMcpTaskContextOptions",
+      "change": "added",
+      "entry": "server-host-mcp-task-context"
+    },
+    {
+      "item": "export:@byok-sdk/server#VerifyHostMcpTaskAssertionInput",
+      "change": "added",
+      "entry": "server-host-mcp-task-context"
+    },
+    {
+      "item": "export:@byok-sdk/server#verifyHostMcpTaskAssertion",
+      "change": "added",
+      "entry": "server-host-mcp-task-context"
+    },
+    {
+      "item": "store:pi-durable",
+      "change": "changed",
+      "before": "@earendil-works/pi-durable@1.6.0",
+      "after": "@earendil-works/pi-durable@1.7.0",
+      "entry": "pi-170-closure"
+    },
+    {
+      "item": "union:agent-event#service_tier",
+      "change": "added",
+      "entry": "harness-service-tier"
+    }
+  ]
+}
