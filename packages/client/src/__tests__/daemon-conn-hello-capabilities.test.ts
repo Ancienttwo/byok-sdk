@@ -244,7 +244,7 @@ describe('conn.hello.capabilities', () => {
     daemon = createDaemonWithAdapters({
       storage: { scratchRoot: testScratchRoot() }, localAgentRelease: { version: '0.0.0-test' },
       productName: 'Test Product', productId: 'test-product', serverUrl: server.url,
-      storeDir: await tmpDir('byok-conn-hello-no-skills-'),
+      agentHome: testAgentHomeConfig(), storeDir: await tmpDir('byok-conn-hello-no-skills-'),
     }, adapters);
     await daemon.pair('pairing-code');
     await daemon.start();

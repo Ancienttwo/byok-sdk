@@ -122,7 +122,7 @@ describe('TaskRunner task-scoped skills', () => {
         },
       },
     }],
-  ] as const)('declines a %s offer before claim', async (_label, makeAdapter, target) => {
+  ] satisfies Array<[string, () => RuntimeAdapter, ExecutionTarget]>)('declines a %s offer before claim', async (_label, makeAdapter, target) => {
     const { registry } = await fileSkill();
     const adapter = makeAdapter();
     const detect = vi.spyOn(adapter, 'detect');
