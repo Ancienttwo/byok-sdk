@@ -184,6 +184,15 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
   );
 }
 
+/** A widget that this renderer does not draw yet. It shows none of the widget's data. */
+function WidgetRow(props: { item: () => Item<"widget"> }) {
+  return (
+    <Surface tone="muted" class="px-3 py-2">
+      <Text testID={`conv-row-${props.item().key}`} class="text-sm text-muted-foreground">{t("conversation.widgetUnsupported")}</Text>
+    </Surface>
+  );
+}
+
 /** One mounted row: its branch is chosen once, and it reads `item()` as the same key and kind update (a streaming draft). */
 function RowFor(props: { item: () => ConversationItem }) {
   switch (props.item().kind) {
@@ -199,6 +208,8 @@ function RowFor(props: { item: () => ConversationItem }) {
       return <EndedRow item={props.item as () => Item<"ended">} />;
     case "question":
       return <QuestionRow item={props.item as () => Item<"question">} />;
+    case "widget":
+      return <WidgetRow item={props.item as () => Item<"widget">} />;
   }
 }
 

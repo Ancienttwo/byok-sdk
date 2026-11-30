@@ -1,5 +1,7 @@
 import type { CollaborationState, Turn } from '@byok-sdk/bot-collaboration/host-kit';
-import type { BotRow, TranscriptEntry, TurnRecord } from '../store/types.ts';
+import type { WidgetItemId } from '../../widgets/spec.ts';
+import type { HostItem } from '../../widgets/types.ts';
+import type { BotRow, TranscriptEntry, TurnRecord, WidgetRecord } from '../store/types.ts';
 
 /**
  * The conversation view model the Host projects for the renderer (#1499 s1.8). The store and K8 state are its only
@@ -40,7 +42,9 @@ export type ConversationItem =
   | { readonly kind: 'clear'; readonly key: string; readonly at: number }
   | { readonly kind: 'working'; readonly key: string; readonly turnId: string; readonly draft?: Draft; readonly blocked?: string }
   | { readonly kind: 'ended'; readonly key: string; readonly folded: boolean; readonly end: TurnEnd }
-  | { readonly kind: 'question'; readonly key: string; readonly id: string; readonly question: Question['value']; readonly answer?: string };
+  | { readonly kind: 'question'; readonly key: string; readonly id: string; readonly question: Question['value']; readonly answer?: string }
+  /** The key is the widget's id. It stays the same when a `replaces` writes a new rev. */
+  | (HostItem & { readonly key: WidgetItemId; readonly folded: boolean });
 
 export interface ConversationView {
   readonly botId: string;
@@ -92,6 +96,8 @@ export interface ConversationSources {
   readonly open: readonly Turn[];
   /** K8's questions whose Turn belongs to the Bot. */
   readonly questions: readonly Question[];
+  /** The store's widgets of the Bot, in the order of their numeric ids. */
+  readonly widgets: readonly WidgetRecord[];
   readonly drafts: ReadonlyMap<string, Draft>;
   /** Server display reasons of ended Turns' tasks, by Turn id. */
   readonly taskReasons: ReadonlyMap<string, string>;
@@ -99,8 +105,9 @@ export interface ConversationSources {
 
 /**
  * The transcript in commit order with each Turn's status at its place: after the input it answers, else at the store
- * position of its record, else at the end. Rows above the latest
- * clear are folded, never dropped.
+ * position of its record, else at the end. A widget follows the status row at its stored anchor, before a question or
+ * a reply. Rows above the latest clear are folded, never dropped: a widget folds by its anchor, so one that an earlier
+ * input's Turn adds after the clear starts folded.
  */
 export function conversationItems(botId: string, sources: ConversationSources): ConversationView {
   const inputSeq = new Map<string, number>();
@@ -134,6 +141,10 @@ export function conversationItems(botId: string, sources: ConversationSources): 
     placed.push({ at: after(turnSeq.get(question.turnId) ?? Number.MAX_SAFE_INTEGER) + 0.25, item: {
       kind: 'question', key: `q${question.id}`, id: question.id, question: question.value, ...(question.answer === undefined ? {} : { answer: question.answer }),
     } });
+  }
+  // The sort is stable, so widgets at one anchor keep their numeric order.
+  for (const { anchor, item } of sources.widgets) {
+    placed.push({ at: after(anchor) + 0.125, item: { ...item, key: item.id, folded: anchor < epoch } });
   }
   return {
     botId,

@@ -232,6 +232,30 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(app.shows("text:Working…")).toBe(false);
   });
 
+  test("a widget row says that it cannot be shown, shows none of its data, and the rows after it still show", async () => {
+    const app = await openConversation(
+      conversationShell([], (params) =>
+        params.botId === null
+          ? snapshot([bot("a")])
+          : snapshot([bot("a")], {
+              botId: "a",
+              items: [
+                { kind: "input", key: "e1", text: "Show progress", at: 1, folded: false },
+                {
+                  kind: "widget", key: "w1", id: "w1", rev: 1, specVersion: 1, folded: false, state: "ready", snapshot: null,
+                  component: "progress", props: { label: "Backfill canary", value: 35 },
+                },
+                { kind: "reply", key: "e2", text: "Done", at: 2, folded: false },
+              ],
+            }),
+      ),
+    );
+    await app.press("id:conv-bot-a");
+    await app.waitFor("text:This app cannot show this widget yet.");
+    expect(app.shows("text:Backfill canary")).toBe(false);
+    expect(app.shows("text:Done")).toBe(true);
+  });
+
   test("a question row that the Host replaces with another question starts with an empty answer", async () => {
     const calls: Call[] = [];
     const app = await openConversation(

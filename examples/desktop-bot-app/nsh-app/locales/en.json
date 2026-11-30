@@ -102,6 +102,7 @@
   "conversation.unavailable": "Conversations unavailable: %{error}",
   "conversation.waiting": "Waiting…",
   "conversation.waitingDetail": "Waiting: %{reason}",
+  "conversation.widgetUnsupported": "This app cannot show this widget yet.",
   "conversation.working": "Working…",
   "device.active": "Active tasks",
   "device.awaitingEnrollment": "Awaiting enrollment",
