@@ -5,8 +5,11 @@ import { defineConfig } from 'tsup';
 import { journalWorkerSource } from './scripts/journal-worker-source';
 import { workspaceExternals } from './scripts/workspace-externals';
 
-// Without the extension, so a `.js` specifier and an extensionless one compare equal.
-const runtimeDetectionSource = fileURLToPath(new URL('./src/runtime-detection', import.meta.url));
+// Extensionless keys match both `.js` specifiers and extensionless ones.
+const sharedRuntimeEntries = new Map([
+  [fileURLToPath(new URL('./src/runtime-detection', import.meta.url)), '#byok-runtime-detection'],
+  [fileURLToPath(new URL('./src/login-shell-environment', import.meta.url)), '#byok-runtime-environment'],
+]);
 
 const manifest = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: unknown };
 if (typeof manifest.version !== 'string') throw new Error('packages/client/package.json must declare a string version');
@@ -41,6 +44,7 @@ export default defineConfig({
     'src/bin/byok-mcp-hub.ts',
     'src/bin/mcp-hub-runtime.ts',
     'src/runtime-detection.ts',
+    'src/login-shell-environment.ts',
   ],
   format: ['esm'],
   target: 'es2022',
@@ -73,15 +77,14 @@ export default defineConfig({
       });
     },
   }, {
-    name: 'runtime-detection-entry',
+    name: 'shared-runtime-entries',
     setup(build) {
-      // Every entry must load one runtime-detection module: its private
-      // WeakMaps hold the verified detections and admission delegations that
-      // the adapters entry writes and a root-entry daemon reads (#2505).
-      build.onResolve({ filter: /(?:^|\/)runtime-detection(?:\.js)?$/ }, args => {
+      // Entries share verified detections and admission delegations (#2505),
+      // plus the runtime environment caches and error identity (#2631).
+      build.onResolve({ filter: /(?:^|\/)(?:runtime-detection|login-shell-environment)(?:\.js)?$/ }, args => {
         if (args.kind === 'entry-point') return undefined;
-        if (path.resolve(args.resolveDir, args.path.replace(/\.js$/, '')) !== runtimeDetectionSource) return undefined;
-        return { path: '#byok-runtime-detection', external: true, sideEffects: false };
+        const entry = sharedRuntimeEntries.get(path.resolve(args.resolveDir, args.path.replace(/\.js$/, '')));
+        if (entry !== undefined) return { path: entry, external: true, sideEffects: false };
       });
     },
   }],

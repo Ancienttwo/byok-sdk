@@ -31,7 +31,7 @@ import { parseDaemonLifecycle } from '../daemon/daemon-lifecycle.js';
 import { probeRuntimes } from './runtime-probe.js';
 import { buildRuntimeAdapters, resolvePiByokLauncher } from '../adapters/runtime-adapters.js';
 import { isRecord, RUNTIMES_ENVIRONMENT_METHOD, type ControlRuntimeEnvironment, type ControlRuntimesEnvironmentResult, type ControlStatusResult } from '../daemon/control-protocol.js';
-import { SERVICE_ENVIRONMENT_UNAVAILABLE_CODES, type ServiceEnvironmentUnavailableCode } from '../login-shell-environment.js';
+import { SERVICE_ENVIRONMENT_UNAVAILABLE_CODES, type ServiceEnvironmentUnavailableCode } from '../service-environment-unavailable.js';
 import type { RuntimeEnvironmentLaneReport, RuntimeEnvironmentRemovalRule, RuntimeEnvironmentSource } from '../runtime/environment.js';
 import { JOURNAL_DB_FILENAME, JOURNAL_QUARANTINE_DIRNAME } from '../daemon/journal/sqlite-journal.js';
 import { isSqliteAvailable, openSqliteCopyReadOnly } from '../util/sqlite-support.js';

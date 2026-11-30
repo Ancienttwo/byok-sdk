@@ -118,7 +118,9 @@ const bundledTesting = readFileSync(new URL('../dist/testing/index.js', import.m
 assert.doesNotMatch(bundledTesting, /(?:from|import\()\s*["']ws["']/);
 assert.doesNotMatch(bundledTesting, /ws-transport|createDaemon/);
 const testing = await import(new URL('../dist/testing/index.js', import.meta.url));
-assert.deepEqual(Object.keys(testing).sort(), ['InMemoryDeviceCredentialBackend', 'fakeRuntimeAdapter']);
+assert.deepEqual(Object.keys(testing).sort(), [
+  'InMemoryDeviceCredentialBackend', 'fakeRuntimeAdapter', 'setLoginShellSnapshotSource', 'setWindowsLogonRegistrySource',
+]);
 assert.deepEqual(testing.fakeRuntimeAdapter('claude').descriptor, new adapters.ClaudeAdapter().descriptor);
 const crossEntryFailure = new adapters.RuntimeExecutionFailure({
   phase: 'start',
@@ -210,6 +212,39 @@ if (native().length === 0) {
 }
 `;
 const { spawnSync } = await import('node:child_process');
+// Probe the real entry resolution in a process with no permission to spawn
+// the shell or registry command, even if a bundle bypasses the test seam.
+const runtimeEnvironmentProbe = `
+import assert from 'node:assert/strict';
+import * as root from '@byok-sdk/client';
+import * as adapters from '@byok-sdk/client/adapters';
+import { setLoginShellSnapshotSource, setWindowsLogonRegistrySource } from '@byok-sdk/client/testing';
+let shellReads = 0;
+let registryReads = 0;
+setLoginShellSnapshotSource(async () => {
+  shellReads += 1;
+  return { status: { source: 'login-shell', shell: 'fake', durationMs: 0 }, env: { PATH: '/fixture/bin' } };
+});
+setWindowsLogonRegistrySource(async () => {
+  registryReads += 1;
+  return { source: 'registry', machine: new Map([['PATH', { expand: false, value: 'C:/fixture/bin' }]]), user: new Map() };
+});
+for (const [platform, expectedPath] of [['linux', '/fixture/bin'], ['win32', 'C:/fixture/bin']]) {
+  Object.defineProperty(process, 'platform', { value: platform });
+  const results = await Promise.all([root.buildRuntimeEnvironment({}), adapters.buildRuntimeEnvironment({})]);
+  assert.deepEqual(results.map(({ env }) => env.PATH), [expectedPath, expectedPath]);
+}
+assert.deepEqual({
+  sameErrorClass: root.RuntimeEnvironmentUnavailableError === adapters.RuntimeEnvironmentUnavailableError,
+  shellReads,
+  registryReads,
+}, { sameErrorClass: true, shellReads: 1, registryReads: 1 });
+`;
+const runtimeEnvironment = spawnSync(process.execPath, ['--permission', '--allow-fs-read=*', '--input-type=module', '-e', runtimeEnvironmentProbe], {
+  cwd: packageRoot, encoding: 'utf8',
+});
+assert.equal(runtimeEnvironment.status, 0, `runtime environment probe failed: ${runtimeEnvironment.stderr || runtimeEnvironment.stdout}`);
+
 const probe = spawnSync(process.execPath, ['--input-type=module', '-e', loadProbe], {
   cwd: packageRoot,
   encoding: 'utf8',

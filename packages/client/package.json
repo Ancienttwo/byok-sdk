@@ -148,6 +148,10 @@
     "#byok-runtime-detection": {
       "types": "./dist/runtime-detection.d.ts",
       "default": "./dist/runtime-detection.js"
+    },
+    "#byok-runtime-environment": {
+      "types": "./dist/login-shell-environment.d.ts",
+      "default": "./dist/login-shell-environment.js"
     }
   }
 }

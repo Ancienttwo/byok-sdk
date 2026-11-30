@@ -2,7 +2,8 @@ import type { AgentEvent } from '@byok-sdk/protocol';
 import type { ToolAuthorizationReason, ToolFileAccess, ToolRiskReason } from '../tool-authorization.js';
 import type { DaemonLifecycle } from './daemon-lifecycle.js';
 import { MAX_TRACKED_TASKS, type AssertionLane, type DaemonEvent } from './observer.js';
-import { SERVICE_ENVIRONMENT_UNAVAILABLE_CODES, type ServiceEnvironmentStatus, type ServiceEnvironmentRecord, type ServiceEnvironmentUnavailableCode } from '../login-shell-environment.js';
+import type { ServiceEnvironmentStatus, ServiceEnvironmentRecord } from '../login-shell-environment.js';
+import { SERVICE_ENVIRONMENT_UNAVAILABLE_CODES, type ServiceEnvironmentUnavailableCode } from '../service-environment-unavailable.js';
 import type { RuntimeObservation } from '../runtime-detection.js';
 
 /**
