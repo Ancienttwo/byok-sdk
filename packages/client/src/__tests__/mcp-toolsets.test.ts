@@ -528,6 +528,11 @@ describe('McpToolsetRegistry atomic reload and explicit observation authority', 
     expect(reordered.status().revision).toBe(first.status().revision);
 
     const mailRevision = first.status().toolsets.find((row) => row.id === 'mail')!.definitionRevision;
+    const declared = new McpToolsetRegistry({
+      ...original,
+      mail: { mcpServers: { gmail: { ...original.mail.mcpServers.gmail, taskContext: true } } },
+    });
+    expect(declared.status().toolsets.find((row) => row.id === 'mail')!.definitionRevision).not.toBe(mailRevision);
     first.report('mail', mailRevision, {
       state: 'ready',
       observedAt: '2026-08-21T15:00:00.000Z',
@@ -944,6 +949,7 @@ describe('TaskRunner host toolset context nonce injection', () => {
     expect(servers.saleskoread?.command).toBe('/opt/salesko/read');
     expect(servers.saleskoread?.args).toEqual(['--stdio', expect.stringContaining('host-toolset-')]);
     expect(servers.saleskoread?.env).toBeUndefined();
+    expect(servers.saleskoread).not.toHaveProperty('taskContext');
     expect(reservedMcpContext(servers.saleskoread).productId).toBe('host-toolset-product');
     // The nonce never leaves this device: nothing sent to the server carries it.
     expect(JSON.stringify(sent)).not.toContain(readToken);

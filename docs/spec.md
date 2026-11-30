@@ -2586,19 +2586,22 @@ configured `args`. Servers with no declaration start with exactly their
 configured `command` and `args` and receive no nonce or context file.
 Host toolset MCP entries carry no environment block.
 
-When the task assertion lane is available, the path names a mode `0600`
-file in the Execution's scratch directory. It holds one opaque nonce per
-`(task, server)`, with the store directory and product id needed to reach
-this daemon. The daemon alone mints the nonce and writes the file. The nonce
-proves the child's task binding to the daemon and stays out of prompts, logs,
-audit records, and messages to the server. Other processes of the same OS
-user can read the file while the task runs.
+When the task assertion lane is available, the declared server's path names a
+mode `0600` file in the Execution's scratch directory. It holds one opaque
+nonce per `(task, server)`, with the store directory and product id needed to
+reach this daemon. The daemon alone mints the nonce and writes the file. A
+Host's toolset registry can name a file. Only the daemon can put a valid nonce
+in it, so configuration alone cannot forge one.
+The nonce is the child's evidence to the daemon that it is the process the
+daemon started for that task. The nonce stays out of prompts, logs, audit
+records, and messages to the server. The file is private to the OS user.
+Other processes running as that user can read it while the task runs.
 
 A declared server accepts the extra last argument and passes it as
-`contextFile` when it calls `requestTaskAssertion`. It must leave reading the
-file to that API because the format is internal. When the lane is unavailable
-the path names no file and the call returns `context_token_invalid`. The
-admission `tools/list` probe always uses the configured argv. A declared
+`contextFile` when it calls `requestTaskAssertion`. It must not read the file
+at startup. The API reads the internal format when called. When the lane is
+unavailable the path names no file and the call returns `context_token_invalid`.
+The admission `tools/list` probe always uses the configured argv. A declared
 server can distinguish the probe from a task launch by counting its arguments.
 
 A child exchanges its context file for one short-lived assertion per invocation
@@ -2630,9 +2633,9 @@ same capability string in its connection handshake, and only once it can both
 sign and read that deployment declaration. A device that does not advertise it is
 explicitly unavailable for this lane — never a reason to accept its device
 assertion instead. While either channel is silent the daemon mints no nonce at
-all and writes no file. The last argument is still there and names nothing, so
-`requestTaskAssertion` refuses with `context_token_invalid` rather than falling
-back to some other identity.
+all and writes no file. A declared server still receives the trailing context
+path. It names no file, so `requestTaskAssertion` refuses with
+`context_token_invalid`.
 
 ## Skill pack delivery
 
