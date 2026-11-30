@@ -64,11 +64,13 @@ export const profileModelId = (profileRef: string): string => `pi:${profileRef}`
  * has none, and the enabled profile is not read as a default. Detection never removes a template: a Bot keeps its model
  * while its runtime is missing, signed out or version-blocked, and the picker shows why. A brand label for a runtime the
  * Host did not compose is unused. All run on this device and reply through `messageEgress`. K8 sets each Bot's
- * `agentRef`, its instruction and its outcome projection when it freezes a Turn; the values here are the base.
+ * `agentRef`, its instruction and its outcome projection when it freezes a Turn; the values here are the base. Every
+ * template requires `requiredToolsets`, the Host's own toolsets.
  */
 export function executionCatalog(
   brand: Pick<ConversationBrand, 'instruction' | 'models'>, deviceId: string,
   adapters: readonly Pick<RuntimeAdapter, 'descriptor'>[], profiles: readonly ModelProviderProfile[],
+  requiredToolsets: readonly string[] = [],
 ): {
   readonly execution: ExecutionTemplate;
   readonly models: Readonly<Record<string, ExecutionTemplate>>;
@@ -90,6 +92,7 @@ export function executionCatalog(
       egressPolicy: AGENT_EGRESS_POLICY,
       messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 },
       terminalProjection: { mode: 'result-document', contract: 'desktop-turn-v1', schema: { type: 'object' } },
+      ...(requiredToolsets.length === 0 ? {} : { requiredToolsets: [...requiredToolsets] }),
     },
   });
   const models: Record<string, ExecutionTemplate> = {};

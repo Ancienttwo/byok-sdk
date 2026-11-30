@@ -13,7 +13,7 @@ import { type DeviceParams, type RemoveToolsetParams, type SaveToolsetParams,
 } from '../../bridge/domains/settings.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
 import { deviceSettings, exportDiagnostics } from './device.ts';
-import { daemonToolsets, isRecord, McpToolsetsDamagedError, mcpToolsetsStore } from './mcp-store.ts';
+import { daemonToolsets, isRecord, McpToolsetsDamagedError, mcpToolsetsStore, reservedToolsetConflict, serverNames, type ReservedToolsets } from './mcp-store.ts';
 import type { McpToolsetsFile, ToolsetBot, ToolsetReferenceRefusal } from './types.ts';
 import { settingsFile, settingsStore, type DreamingSetting } from './store.ts';
 
@@ -78,11 +78,7 @@ class ToolsetReferenceError extends Error {
 }
 
 function registryCollision(registry: McpToolsetsFile, ids: readonly string[]): string | undefined {
-  return collidingMcpToolsetServerName(ids.map(id => {
-    const servers = registry.toolsets[id]?.config?.mcpServers;
-    // Inspect server names only. The SDK validates each definition before it enters the daemon.
-    return isRecord(servers) ? Object.keys(servers) : [];
-  }));
+  return collidingMcpToolsetServerName(ids.map(id => serverNames(registry.toolsets[id]?.config)));
 }
 
 const admittedIds = ({ toolsets }: McpToolsetsFile): string[] => Object.keys(toolsets).filter(id => toolsets[id]!.botAdmitted).sort();
@@ -98,12 +94,22 @@ export class McpToolsetsController {
     private readonly store: ReturnType<typeof mcpToolsetsStore>,
     private current: McpToolsetsFile,
     private readonly changed: () => void,
+    private readonly reserved: ReservedToolsets,
   ) {
     this.committedStatus = daemon.status().toolsets;
   }
 
-  admittedToolsets(): readonly string[] {
-    return admittedIds(this.current);
+  /** The ids of the Host's own toolsets, which every model template requires. */
+  get reservedIds(): readonly string[] {
+    return Object.keys(this.reserved);
+  }
+
+  /**
+   * K8's read-only policy for a registry file: the toolsets that the user admits for Bots, and always the Host's own.
+   * K8 refuses a policy without a toolset that its templates require.
+   */
+  admittedToolsets(file: McpToolsetsFile = this.current): readonly string[] {
+    return [...admittedIds(file), ...this.reservedIds].sort();
   }
 
   bindPolicy(policy: ToolsetUsePolicy): void {
@@ -182,7 +188,7 @@ export class McpToolsetsController {
     if (live.revision === this.committedStatus.revision) this.committedStatus = live;
     return {
       revision: this.registryRevision(),
-      toolsets: this.committedStatus.toolsets.map(({ id, definitionRevision, observation }) => {
+      toolsets: this.committedStatus.toolsets.filter(({ id }) => !Object.hasOwn(this.reserved, id)).map(({ id, definitionRevision, observation }) => {
         const { config, botAdmitted } = this.current.toolsets[id]!;
         const { state, ...details } = observation ?? { state: 'unobserved' as const };
         return {
@@ -244,13 +250,17 @@ export class McpToolsetsController {
   }
 
   private async install(next: McpToolsetsFile, sdkRevision: string, persist: boolean): Promise<ToolsetRegistryView> {
+    const conflict = reservedToolsetConflict(next, this.reservedIds);
+    if (conflict !== undefined) {
+      throw new McpToolsetValidationError('mcp_toolset_reserved_server', `MCP toolset ${JSON.stringify(conflict)} uses an id or a server name that this app reserves`);
+    }
     const policy = this.usePolicy();
     const bots = policy.bots();
     this.assertUnused(next, bots);
     this.assertSavedSelections(next, bots);
     const previous = this.admittedToolsets();
-    const admitted = admittedIds(next);
-    const receipt = this.daemon.reloadMcpToolsets(daemonToolsets(next), sdkRevision);
+    const admitted = this.admittedToolsets(next);
+    const receipt = this.daemon.reloadMcpToolsets(daemonToolsets(next, this.reserved), sdkRevision);
     let policyUpdated = false;
     try {
       if (!isDeepStrictEqual(previous, admitted)) {
@@ -260,7 +270,7 @@ export class McpToolsetsController {
       if (persist) await this.store.write(next);
     } catch (error) {
       const rollback = await Promise.allSettled([
-        Promise.resolve().then(() => this.daemon.reloadMcpToolsets(daemonToolsets(this.current), receipt.revision)),
+        Promise.resolve().then(() => this.daemon.reloadMcpToolsets(daemonToolsets(this.current, this.reserved), receipt.revision)),
         ...(policyUpdated ? [policy.setReadOnlyToolsets(previous)] : []),
       ]);
       const failures = rollback.flatMap(result => result.status === 'rejected' ? [errorMessage(result.reason)] : []);

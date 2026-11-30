@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import type { McpToolsetConfig } from '@byok-sdk/client';
+import { collidingMcpToolsetServerName } from '@byok-sdk/protocol/constants';
 import type { McpToolsetsFile } from './types.ts';
 
 export const mcpToolsetsFile = (hostStorageRoot: string): string => path.join(hostStorageRoot, 'host', 'mcp-toolsets.json');
@@ -36,8 +37,26 @@ function parse(file: string, text: string): McpToolsetsFile {
   return value as unknown as McpToolsetsFile;
 }
 
-export function daemonToolsets({ toolsets }: McpToolsetsFile): Record<string, McpToolsetConfig> {
-  return Object.fromEntries(Object.entries(toolsets).map(([id, { config }]) => [id, config]));
+/** The Host's own toolsets by id. They are never in the file, and the user neither sees nor edits them. */
+export type ReservedToolsets = Readonly<Record<string, McpToolsetConfig>>;
+
+/** Every toolset that the daemon runs with: the user's and the Host's own. */
+export function daemonToolsets({ toolsets }: McpToolsetsFile, reserved: ReservedToolsets): Record<string, McpToolsetConfig> {
+  return { ...Object.fromEntries(Object.entries(toolsets).map(([id, { config }]) => [id, config])), ...reserved };
+}
+
+/** The server names of a stored config that the SDK may not have validated yet. */
+export function serverNames(config: unknown): string[] {
+  return isRecord(config) && isRecord(config.mcpServers) ? Object.keys(config.mcpServers) : [];
+}
+
+/**
+ * The first user toolset that uses a reserved id or server name. It compares one toolset at a time, because two user
+ * toolsets may share a server name while no Bot selects both.
+ */
+export function reservedToolsetConflict({ toolsets }: McpToolsetsFile, reserved: readonly string[]): string | undefined {
+  return Object.entries(toolsets).find(([id, { config }]) =>
+    reserved.includes(id) || collidingMcpToolsetServerName([reserved, serverNames(config)]) !== undefined)?.[0];
 }
 
 export function mcpToolsetsStore(file: string) {

@@ -4,8 +4,8 @@ import { BotCollaboration, botLedgerOptions, TeamModeError, teamSnapshot as chec
 import { historyRowFromTurn, RetentionRefused, type ContextTurn } from '@byok-sdk/bot-collaboration/host-kit';
 import type { DueWake } from '@byok-sdk/server';
 import { HostLedger, type ExecutionTemplate, type Json } from '@byok-sdk/server/execution-core';
-import type { HostStore } from '../store/store.ts';
-import type { BotProfile, Roster, TurnProjection } from '../store/types.ts';
+import { fitsToolsetLimit, type HostStore } from '../store/store.ts';
+import type { BotProfile, Roster, TurnProjection, WidgetCaller } from '../store/types.ts';
 
 type BotServer = ConstructorParameters<typeof BotCollaboration>[0] & MessageServer;
 
@@ -123,14 +123,37 @@ export class Conversation {
 
   /**
    * Creates or edits a Bot: the store commits the roster, then K8 receives it. The candidate passes K8's own snapshot check
-   * first, and a created or re-pointed Bot needs a catalog template, so K8 never refuses a committed roster at a later open.
+   * first, a created or re-pointed Bot needs a catalog template, and its toolsets must fit beside the ones that every
+   * template requires, so K8 never refuses a committed roster at a later open.
    * A Bot whose template left the catalog later keeps it until it is re-pointed: K8 keeps that Bot's Turns blocked.
    */
   async saveBot(profile: BotProfile): Promise<void> {
     await this.applyRoster(this.options.store.saveBot(profile, (candidate, prior) => {
       checkTeamSnapshot(teamSnapshot(candidate));
       if (prior?.model !== profile.model && !Object.hasOwn(this.models, profile.model)) throw new Error(`Unavailable model: ${profile.model}`);
+      const saved = candidate.bots.find(bot => bot.id === profile.id);
+      if (saved && !fitsToolsetLimit(saved, this.options.execution.payload.requiredToolsets ?? [])) throw new Error(`Too many MCP toolsets for Bot ${profile.name}`);
     }));
+  }
+
+  /** K8's side of a widget call from one task: its Turn while K8 has committed no cancel and no end for it. */
+  widgetCaller(taskId: string, agentRef: { readonly agentId: string; readonly profileRevision: string }): WidgetCaller {
+    return {
+      activeTurn: () => {
+        const intent = Object.values(this.bot.ledger.snapshot().intents).find(row => row.taskId === taskId);
+        if (!intent || intent.conclusion !== undefined || intent.cancelReason !== undefined) return undefined;
+        const frozen = intent.execution.payload.agentRef;
+        if (frozen.agentId !== agentRef.agentId || frozen.profileRevision !== agentRef.profileRevision) return undefined;
+        const { turns, delegations } = this.bot.snapshot();
+        const turn = turns[intent.key];
+        if (!turn || turn.conclusion !== undefined || turn.botId !== agentRef.agentId) return undefined;
+        if (turn.delegationId === undefined) return turn;
+        // K8 records a delegation's cancel before the intent's.
+        const delegation = delegations[turn.delegationId];
+        return delegation && !delegation.cancel && !delegation.verdict ? turn : undefined;
+      },
+      inputRoot: (actionId, botId) => this.bot.inputRoot(actionId, botId),
+    };
   }
 
   /** K8 can retain a Bot execution when its model disappears, and open work keeps its frozen toolsets. */
