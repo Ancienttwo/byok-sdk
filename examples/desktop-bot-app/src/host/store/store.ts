@@ -25,6 +25,13 @@ const MIGRATIONS = {
   `,
 } as const;
 
+/**
+ * Desktop's own limit on the MCP toolsets a user selects for one Bot. It is fixed, not derived from the Host-reserved
+ * toolsets that the shared protocol schema also counts.
+ */
+export const USER_BOT_TOOLSETS_MAX = 16;
+export const UserBotToolsetsSchema = RequiredToolsetsSchema.max(USER_BOT_TOOLSETS_MAX);
+
 /** A keyed command that was already committed with other arguments. Nothing changes. */
 export class StoreConflictError extends Error {
   constructor(message: string) {
@@ -64,7 +71,7 @@ function decodeIds(row: BotRecord, column: 'toolsets' | 'skills'): string[] | un
     throw new StoreFormatError(`Invalid ${column} JSON for Bot ${row.id}`);
   }
   if (Array.isArray(value) && value.length === 0) return undefined;
-  const schema = column === 'toolsets' ? RequiredToolsetsSchema : RequiredSkillsSchema;
+  const schema = column === 'toolsets' ? UserBotToolsetsSchema : RequiredSkillsSchema;
   const parsed = schema.safeParse(value);
   if (!parsed.success) throw new StoreFormatError(`Invalid ${column} for Bot ${row.id}: ${parsed.error.issues[0]?.message}`);
   return canonicalIds(parsed.data);
