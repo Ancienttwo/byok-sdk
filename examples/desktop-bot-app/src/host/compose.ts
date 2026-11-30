@@ -13,7 +13,11 @@ import { composeDomains, type ComposedDomains, type ServerConsumers } from './do
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
 import { McpToolsetsController } from './settings/domain.ts';
-import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore } from './settings/mcp-store.ts';
+import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore, reservedToolsetConflict, type ReservedToolsets } from './settings/mcp-store.ts';
+import { botOverToolsetLimit } from './store/store.ts';
+import type { BotProfile } from './store/types.ts';
+import { WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand } from './widgets/protocol.ts';
+import { lateWidgetRoute } from './widgets/service.ts';
 
 export interface HostCompositionOptions {
   readonly productId: string;
@@ -28,6 +32,11 @@ export interface HostCompositionOptions {
    * Omitted, the Host runs without SDK assets, as the tests do.
    */
   readonly sdkHosting?: SdkHostingOptions;
+  /**
+   * How to start the widget MCP server. Omitted, the Host has no widget toolset, so no template requires one and the
+   * widget route does not exist.
+   */
+  readonly widgetServer?: WidgetServerCommand;
   /** Enrollment custody; omitted, the daemon uses this product's OS credential store. */
   readonly deviceCredentials?: DeviceCredentialBackend;
   /** Called when a bridge domain's views changed (`HostContext.changed`). */
@@ -148,14 +157,6 @@ function hostingOf(options: SdkHostingOptions | undefined): SdkHosting | undefin
 const launcherOf = (hosting: SdkHosting | undefined, hostStorageRoot: string) =>
   (hosting ? { piByokLauncher: piByokLauncher(hosting.daemon.sdkHelperHost, hostStorageRoot) } : {});
 
-/**
- * The single task-assertion audience the desktop Host mints and verifies for
- * its widget host toolset (ADR-053 D5). Imported by the widget toolset and
- * Host verification path rather than duplicated or exported from a public SDK
- * package.
- */
-export const WIDGET_TOOLSET_AUDIENCE = 'byok-desktop-widgets' as const;
-
 /** The DaemonConfig the Host runs its daemon with; `serverUrl` is the embedded server's loopback URL. */
 function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'productName' | 'storeDir' | 'hostStorageRoot' | 'releaseVersion'>,
   hosting: SdkHosting | undefined, serverUrl: string, mcpToolsets?: DaemonConfig['mcpToolsets']): DaemonConfig {
@@ -191,6 +192,17 @@ export async function stoppedDaemonConfig(options: Omit<HostCompositionOptions, 
   return hostDaemonConfig(options, hostingOf(options.sdkHosting), `http://127.0.0.1:${port}`);
 }
 
+/** A Bot with the most toolsets has no room for the widget toolset, and K8 would not open. Nothing has been written yet. */
+function checkToolsetLimit(storeFile: string): void {
+  let bot: BotProfile | undefined;
+  try {
+    bot = botOverToolsetLimit(storeFile, [WIDGET_TOOLSET_ID]);
+  } catch (error) {
+    throw new HostStoppedError(`Host store ${storeFile} could not be checked before its upgrade: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
+  if (bot) throw new HostStoppedError(`Bot ${bot.name} has too many MCP toolsets for this version: use the previous version to remove one toolset`);
+}
+
 /**
  * Resolves the SDK assets, prechecks the stores, then composes the embedded server on loopback and the daemon paired
  * to it (#1499 s1.4). Pairing is the daemon's own reconciliation with this server (`pairEmbedded`): a fresh store pairs
@@ -206,8 +218,16 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     if (error instanceof McpToolsetsDamagedError) throw new HostStoppedError(error.message, { cause: error });
     throw error;
   });
+  if (options.widgetServer) {
+    const conflict = reservedToolsetConflict(toolsets, [WIDGET_TOOLSET_ID]);
+    if (conflict !== undefined) {
+      throw new HostStoppedError(`MCP toolset ${JSON.stringify(conflict)} in ${toolsetStore.file} uses an id or a server name that this app reserves`);
+    }
+    checkToolsetLimit(path.join(hostDir, 'store.sqlite'));
+  }
   await mkdir(hostDir, { recursive: true, mode: 0o700 });
 
+  const widgets = options.widgetServer && lateWidgetRoute();
   const late = lateServerConsumers();
   const server = createByokServer({
     productId: options.productId, storage: { kind: 'sqlite', path: serverDb },
@@ -216,7 +236,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
   });
   const listener = await listenLoopback({
     portStore: filePortStore(path.join(hostDir, 'loopback-port')),
-    createHandler: () => request => server.hono.fetch(request),
+    createHandler: () => request => widgets?.matches(request) ? widgets.handle(request) : server.hono.fetch(request),
   }).catch(async (error: unknown) => {
     await server.close();
     throw error;
@@ -259,7 +279,8 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         codex: { runtimeEnvironment: LOGIN_SHELL },
       },
     });
-    const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, daemonToolsets(toolsets));
+    const reserved: ReservedToolsets = options.widgetServer ? { [WIDGET_TOOLSET_ID]: widgetToolset(options.widgetServer, listener.serverUrl) } : {};
+    const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, daemonToolsets(toolsets, reserved));
     try {
       daemon = createDaemonWithAdapters(daemonConfig, adapters, options.deviceCredentials ? { deviceCredentials: options.deviceCredentials } : {});
     } catch (error) {
@@ -273,12 +294,13 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       throw error;
     }
     const started = daemon;
-    const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, options.onChanged);
+    const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, options.onChanged, reserved);
     await started.pairEmbedded(server);
     await started.start();
     domains = await composeDomains({
       daemon: started, daemonConfig, adapters, shutdownSignal: shutdown.signal, server, storeDir: options.storeDir, hostStorageRoot: options.hostStorageRoot,
       consumers: { bind: late.bind },
+      ...(widgets ? { widgets } : {}),
       mcpToolsets,
       changed: options.onChanged,
     });

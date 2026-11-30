@@ -16,12 +16,13 @@ import { readSqliteFileUnchanged } from '@byok-sdk/core/sqlite-node';
 import { inspectProviderProfileStore, parseModelProviderProfile, SqliteProviderProfileStore } from '@byok-sdk/keys';
 import { createByokServer } from '@byok-sdk/server';
 import { BRIDGE_VERSION, encodeMessage, type HostState } from '../bridge/protocol.ts';
-import { composeHost, lateServerConsumers, stoppedDaemonConfig, WIDGET_TOOLSET_AUDIENCE, type HostCompositionOptions } from './compose.ts';
+import { composeHost, lateServerConsumers, stoppedDaemonConfig, type HostCompositionOptions } from './compose.ts';
 import { precheckHostStores } from './precheck.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand, startFresh } from './recovery.ts';
 import { superviseHost } from './supervise.ts';
 import { mcpToolsetsFile } from './settings/mcp-store.ts';
+import { WIDGET_TOOLSET_AUDIENCE } from './widgets/protocol.ts';
 
 let root: string;
 const options = (): HostCompositionOptions => ({
