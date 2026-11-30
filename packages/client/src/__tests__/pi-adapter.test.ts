@@ -1128,6 +1128,7 @@ const __executionScratch = await testExecutionScratch();
       images: true,
       resume: true,
       mcpToolsets: true,
+      skills: true,
       messageDraft: true,
       // pi never requests approval, so it is never handed the approval channel.
       approvalInteractive: false,
