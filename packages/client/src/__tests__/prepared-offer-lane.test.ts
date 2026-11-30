@@ -279,12 +279,18 @@ async function lane(options: {
   readonly modelOverride?: InputPreparationModelV1;
   readonly counted?: boolean;
   readonly registryRevision?: boolean;
+  readonly taskContext?: true;
 } = {}): Promise<Lane> {
   const serverCommand = path.join(await tempDir('byok-prepared-bin-'), 'teamserver');
   await fs.writeFile(serverCommand, '#!/bin/sh\nexec true\n');
 
+  const server = {
+    command: serverCommand,
+    args: ['--stdio'],
+    ...(options.taskContext === true ? { taskContext: options.taskContext } : {}),
+  };
   const toolsets: ReadonlyMap<string, McpToolsetConfig> = new Map([
-    [TOOLSET_ID, { mcpServers: { [SERVER_NAME]: { command: serverCommand, args: ['--stdio'] } } }],
+    [TOOLSET_ID, { mcpServers: { [SERVER_NAME]: server } }],
   ]);
   const revision = options.registryRevision
     ? new McpToolsetRegistry(Object.fromEntries(toolsets)).status().toolsets[0]!.definitionRevision
@@ -1499,7 +1505,7 @@ describe('every compared item declines by its own name, with no claim and no pin
   });
 
   it('admits a counted direct preparation when exposure reloads during runtime detection', async () => {
-    const built = await lane({ registryRevision: true });
+    const built = await lane({ registryRevision: true, taskContext: true });
     const direct = Object.fromEntries(built.toolsets);
     const registry = new McpToolsetRegistry(direct);
     const admittedSnapshot = registry.snapshot();
@@ -1510,7 +1516,7 @@ describe('every compared item declines by its own name, with no claim and no pin
     });
     const sent: Envelope[] = [];
     const getMcpToolsetSnapshot = vi.fn(() => registry.snapshot());
-    const runner = await makeRunner(built, adapter, sent, { getMcpToolsetSnapshot });
+    const runner = await makeRunner(built, adapter, sent, { getMcpToolsetSnapshot, hostTaskContextAvailable: () => true });
     try {
       await runner.handleEnvelope(preparedOffer('task-prepared-reload-during-detect', reference(built)));
 
@@ -1519,7 +1525,11 @@ describe('every compared item declines by its own name, with no claim and no pin
       expect(sent.map(envelope => envelope.type)).toEqual(['task.claim', 'task.started']);
       const start = adapter.preparedStartCalls[0]!;
       expect(start.preparation.toolsetDefinitionRevisions).toEqual({ [TOOLSET_ID]: admittedSnapshot.definitionRevisions.get(TOOLSET_ID) });
-      expect(start.input.mcpServers?.[SERVER_NAME]?.command).toBe(built.serverCommand);
+      expect(start.input.mcpServers?.[SERVER_NAME]).toEqual({
+        command: built.serverCommand,
+        args: ['--stdio', expect.stringMatching(/host-toolset-[0-9a-f-]+-context\.json$/u)],
+        taskContext: true,
+      });
     } finally {
       await runner.handleEnvelope(createEnvelope('task.cancel', {}, { taskId: 'task-prepared-reload-during-detect', seq: 2 }));
     }

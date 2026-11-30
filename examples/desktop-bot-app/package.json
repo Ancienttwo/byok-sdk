@@ -22,7 +22,8 @@
     "@byok-sdk/protocol": "workspace:*",
     "@byok-sdk/server": "workspace:*",
     "@byok-sdk/ui-runtime": "workspace:*",
-    "electron-updater": "6.8.11"
+    "electron-updater": "6.8.11",
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@electron-internal/extract-zip": "1.0.8",

@@ -152,7 +152,8 @@ function canonicalServers(toolset: McpToolsetConfig): readonly unknown[] {
   return Object.entries(toolset.mcpServers)
     .sort(([left], [right]) => compareCodeUnits(left, right))
     .map(([name, server]) => [name, server.command, [...(server.args ?? [])],
-      ...(server.approveTools?.length ? [server.approveTools] : [])] as const);
+      ...(server.approveTools?.length ? [server.approveTools] : []),
+      ...(server.taskContext === true ? [true] : [])] as const);
 }
 
 /** The full content identity of one local definition, including any search exposure. */
@@ -247,13 +248,13 @@ function buildState(configured: McpToolsetConfigInput): McpToolsetRegistrySnapsh
         );
       }
       const serverKeys = Object.keys(rawServer);
-      if (serverKeys.some((key) => key !== 'command' && key !== 'args' && key !== 'approveTools')) {
+      if (serverKeys.some((key) => key !== 'command' && key !== 'args' && key !== 'approveTools' && key !== 'taskContext')) {
         throw new McpToolsetValidationError(
           'mcp_toolset_forbidden_field',
-          `DaemonConfig.mcpToolsets.${toolsetId}.mcpServers.${serverName} accepts only command, args and approveTools; env, headers, and remote task data are not supported`,
+          `DaemonConfig.mcpToolsets.${toolsetId}.mcpServers.${serverName} accepts only command, args, approveTools and taskContext; env, headers, and remote task data are not supported`,
         );
       }
-      const server = rawServer as { command?: unknown; args?: unknown; approveTools?: unknown };
+      const server = rawServer as { command?: unknown; args?: unknown; approveTools?: unknown; taskContext?: unknown };
       if (!isNonEmptySingleLine(server.command)) {
         throw new McpToolsetValidationError(
           'mcp_toolset_invalid_command',
@@ -288,10 +289,18 @@ function buildState(configured: McpToolsetConfigInput): McpToolsetRegistrySnapsh
         );
       }
       const approveTools = approved === undefined ? [] : [...(approved as string[])].sort(compareCodeUnits);
+      const taskContext = Object.hasOwn(server, 'taskContext') ? server.taskContext : undefined;
+      if (taskContext !== undefined && taskContext !== true) {
+        throw new McpToolsetValidationError(
+          'mcp_toolset_invalid_config',
+          `DaemonConfig.mcpToolsets.${toolsetId}.mcpServers.${serverName}.taskContext must be true when set`,
+        );
+      }
       servers[serverName] = Object.freeze({
         command: server.command,
         ...(approveTools.length > 0 ? { approveTools: Object.freeze(approveTools) } : {}),
         ...(args.length > 0 ? { args: Object.freeze([...args]) as readonly string[] } : {}),
+        ...(taskContext === true ? { taskContext } : {}),
       });
     }
     const toolset = Object.freeze({

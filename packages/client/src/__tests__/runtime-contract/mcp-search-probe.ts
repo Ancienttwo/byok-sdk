@@ -19,7 +19,7 @@ import { McpToolsetRegistry } from '../../daemon/toolset-registry';
 import { HUB_CALL_TOOL, HUB_SEARCH_TOOL, MCP_HUB_SERVER_NAME } from '../../mcp/hub/protocol';
 import { MCP_HUB_CONTEXT_ACTIVE_METHOD, type McpHubContext } from '../../sdk-reserved-helper-context';
 import type { ExecutionTarget } from '@byok-sdk/protocol';
-import type { McpStdioServerConfig, RuntimeAdapter, RuntimeDetectResult } from '../../types';
+import type { McpToolsetConfig, RuntimeAdapter, RuntimeDetectResult } from '../../types';
 import { acceptClaimSettlement, testHarnesses, testIngressBudget } from '../fixtures/activity-ingress';
 import { hostToolsetToken, testScratchOwner } from '../fixtures/execution-scratch';
 import { FRESH_OFFER, freshOfferRunnerDeps } from '../fixtures/fresh-offer';
@@ -258,7 +258,7 @@ async function probe(options: ProbeOptions, scenario: Scenario) {
       const native = await writeSubmitResultServer(box.root, directFile);
       receiptPaths.set('native', directFile);
       if (paired) receiptPaths.set('outside', path.join(box.root, 'outside.jsonl'));
-      const servers: Array<readonly [string, McpStdioServerConfig]> = [];
+      const servers: Array<readonly [string, McpToolsetConfig['mcpServers'][string]]> = [];
       for (const name of names) {
         const receipt = path.join(box.root, `${name}.jsonl`);
         const config = path.join(box.root, `${name}.json`);
@@ -273,7 +273,7 @@ async function probe(options: ProbeOptions, scenario: Scenario) {
             ...(scenario.includes('flight') || scenario === 'call-budget' ? { behavior: 'hang' } : {}),
           }),
         }));
-        servers.push([name, { command: process.execPath, args: [innerBin, config, receipt] }] as const);
+        servers.push([name, { command: process.execPath, args: [innerBin, config, receipt], taskContext: true }]);
       }
       const searchSets = Array.from({ length: Math.ceil(servers.length / 16) }, (_, index) => [`search${index}`, {
         exposure: 'search' as const, mcpServers: Object.fromEntries(servers.slice(index * 16, index * 16 + 16)),

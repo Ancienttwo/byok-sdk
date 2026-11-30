@@ -653,20 +653,20 @@ async function closePreparedMcpResources(pool: McpServerPool, memoryCall: Prepar
  * list. The binding digest commits to `(serverName, toolsetId, command, args)`,
  * and every one of those already travels in the task-scoped MCP configuration —
  * a separate copy could disagree with the servers this process actually starts.
- * The digest covers the configured argv, and every observed server has a toolset
- * id, so the daemon appended a context path to its argv: the last argument is
- * left out by position. A wrong path is refused at `requestTaskAssertion`.
+ * The digest covers the configured argv. The frozen taskContext declaration
+ * identifies exactly the servers whose last argument the daemon added.
  */
 export function projectedServerBindings(mcp: TaskScopedMcpConfig): readonly PreparedPiServerBinding[] {
   return Object.freeze(Object.keys(mcp.observation)
     .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
     .map((serverName) => {
       const server = mcp.mcpServers[serverName]!;
+      const args = server.args ?? [];
       return Object.freeze({
         serverName,
         toolsetId: mcp.observation[serverName]!.toolsetId,
         command: server.command,
-        args: Object.freeze((server.args ?? []).slice(0, -1)),
+        args: server.taskContext === true ? Object.freeze(args.slice(0, -1)) : args,
       });
     }));
 }

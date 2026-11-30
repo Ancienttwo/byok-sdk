@@ -232,6 +232,8 @@ export interface McpToolsetConfig {
   mcpServers: Readonly<Record<string, McpStdioServerConfig & {
     /** Exact Host-approved tool names, granted only to a runtime that declares `mcpToolApprovals`; never an admission requirement. Omitted or empty grants nothing. Local configuration only. */
     readonly approveTools?: readonly string[];
+    /** Append a task-context path when this server runs for a task that selected the toolset. Required for requestTaskAssertion. */
+    readonly taskContext?: true;
   }>>;
 }
 

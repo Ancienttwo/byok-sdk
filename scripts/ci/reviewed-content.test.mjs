@@ -776,9 +776,11 @@ test('the desktop browser command is admitted exactly and an altered command is 
 
 test('new graph-registered private workspaces and matching lock rows are admitted; unregistered additions fail', t => {
   const f = fixture(t);
+  // #2554: the desktop example's zod spec needs the one that core declares in the base.
+  const { zod } = JSON.parse(readFileSync(new URL('../../packages/core/package.json', import.meta.url), 'utf8')).dependencies;
   // #1808: the desktop example's ui-runtime edge needs ui-runtime declared in the base.
   for (const id of ['core', 'protocol', 'server', 'keys', 'ui-runtime']) {
-    const manifest = { name: `@byok-sdk/${id}`, version: '0.28.0' };
+    const manifest = { name: `@byok-sdk/${id}`, version: '0.28.0', ...(id === 'core' ? { dependencies: { zod } } : {}) };
     f.write(`packages/${id}/package.json`, manifest); f.lock.workspaces[`packages/${id}`] = manifest;
   }
   // #1806: the desktop example's K8 edge needs K8 declared in the base.
