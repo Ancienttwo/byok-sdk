@@ -202,6 +202,7 @@ export function terminalEffectsHost(this: TaskRunner): TaskRunnerHost {
  */
 export function beginTerminal(this: TaskRunner, active: ActiveTask, plan: TerminalPlan): Promise<boolean> {
   if (this['tasks'].get(active.taskId) !== active) return Promise.resolve(true);
+  active.mcpObservations?.close();
   const host = terminalEffectsHost.call(this);
   // The gate payload belongs to the message lane only; a terminal decision
   // makes it unreachable.
@@ -248,6 +249,7 @@ export function settleSemanticTerminal(
     if (current.phase === 'terminalizing' || current.phase === 'retiring') return Promise.resolve(true);
     return this['finish'](active.taskId);
   }
+  active.mcpObservations?.close();
   const needsRetry = current.terminal !== undefined && host.terminalSettled(active.taskId) === true;
   const { receipt, winner } = host.beginTerminalIntent(active.taskId, plan);
   trackFinalization.call(this, active.taskId, receipt);
@@ -444,6 +446,7 @@ export async function finishOnce(this: TaskRunner, taskId: string, envelope?: En
 async function finishTaskCleanup(this: TaskRunner, taskId: string, envelope: Envelope | undefined): Promise<boolean> {
   const active = this['tasks'].get(taskId);
   if (active === undefined) return true;
+  active.mcpObservations?.close();
   if (active.maxDurationTimer) {
     clearTimeout(active.maxDurationTimer);
     active.maxDurationTimer = undefined;

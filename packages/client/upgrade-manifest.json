@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "f3dc59b70c31590d88e6227d521bc65a94309cd799eae2e543f61c7cc1061cf5"
+    "snapshotSha256": "9b70707095d47e008210340bd727ccc16bb899f2f5bc6abd7d2a26ac0fa1ace0"
   },
   "configFields": {
     "status": "tracked",
@@ -15,6 +15,17 @@
     "owner": "#1094"
   },
   "entries": [
+    {
+      "id": "in-process-task-mcp-observation-index",
+      "impact": "additive",
+      "summary": "Embedded Hosts can synchronously read and asynchronously wait for a live task's bounded direct MCP observations and its frozen server-to-toolset bindings through Daemon.",
+      "migration": "docs/spec.md#in-process-task-mcp-observation-index",
+      "items": [
+        "export:@byok-sdk/client#DaemonTaskMcpObservation",
+        "export:@byok-sdk/client#DaemonTaskMcpObservations",
+        "export:@byok-sdk/client#DaemonTaskMcpServerBinding"
+      ]
+    },
     {
       "id": "host-toolset-task-context",
       "impact": "breaking",
@@ -214,6 +225,21 @@
       "item": "export:@byok-sdk/client#DaemonStatus",
       "change": "changed",
       "entry": "task-scoped-skills-registry"
+    },
+    {
+      "item": "export:@byok-sdk/client#DaemonTaskMcpObservation",
+      "change": "added",
+      "entry": "in-process-task-mcp-observation-index"
+    },
+    {
+      "item": "export:@byok-sdk/client#DaemonTaskMcpObservations",
+      "change": "added",
+      "entry": "in-process-task-mcp-observation-index"
+    },
+    {
+      "item": "export:@byok-sdk/client#DaemonTaskMcpServerBinding",
+      "change": "added",
+      "entry": "in-process-task-mcp-observation-index"
     },
     {
       "item": "export:@byok-sdk/client#DiagnosticsSnapshot",

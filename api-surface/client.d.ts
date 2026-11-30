@@ -156,6 +156,9 @@
 //   DaemonRecordProjector -> dist/daemon/daemon-record.d.ts
 //   DaemonStatus -> dist/daemon/create-daemon.d.ts
 //   DaemonTaskInfo -> dist/daemon/observer.d.ts
+//   DaemonTaskMcpObservation -> dist/daemon/task-mcp-observations.d.ts
+//   DaemonTaskMcpObservations -> dist/daemon/task-mcp-observations.d.ts
+//   DaemonTaskMcpServerBinding -> dist/daemon/task-mcp-observations.d.ts
 //   DaemonTaskSettlement -> dist/daemon/task-settlement.d.ts
 //   DaemonTaskTerminal -> dist/daemon/task-settlement.d.ts
 //   DaemonTaskUnknownError -> dist/daemon/task-settlement.d.ts
@@ -2590,6 +2593,8 @@ export interface Daemon {
         readonly signal: AbortSignal;
     }): Promise<DaemonCapabilitiesSettlement>;
     stop(): Promise<void>;
+    readTaskMcpObservations(taskId: string): import('./task-mcp-observations.js').DaemonTaskMcpObservations;
+    waitForTaskMcpObservations(taskId: string, afterRevision: number, signal: AbortSignal): Promise<void>;
     whenTaskSettled(taskId: string, options?: {
         readonly signal?: AbortSignal;
     }): Promise<DaemonTaskSettlement>;
@@ -3938,6 +3943,41 @@ export declare class DeviceStore {
 }
 export declare function readDeviceEnrollmentStatus(options: DeviceEnrollmentStatusOptions): Promise<DeviceEnrollmentStatus>;
 export declare function readDeviceEnrollmentIdentity(options: DeviceEnrollmentStatusOptions): Promise<DeviceEnrollmentIdentityStatus>;
+// ==== @byok-sdk/client dist/daemon/task-mcp-observations.d.ts ====
+export interface DaemonTaskMcpServerBinding {
+    readonly toolsetId: string;
+    readonly exposure: 'direct' | 'search';
+}
+export type DaemonTaskMcpObservation = {
+    readonly type: 'tool_use';
+    readonly mcp: {
+        readonly server: string;
+        readonly tool: string;
+    };
+    readonly toolCallId?: string;
+    readonly input?: unknown;
+    readonly payloadOmitted?: true;
+} | {
+    readonly type: 'tool_result';
+    readonly mcp: {
+        readonly server: string;
+        readonly tool: string;
+    };
+    readonly toolCallId?: string;
+    readonly isError?: boolean;
+    readonly output?: unknown;
+    readonly payloadOmitted?: true;
+};
+export type DaemonTaskMcpObservations = {
+    readonly status: 'active';
+    readonly revision: number;
+    readonly toolsetServers: Readonly<Record<string, DaemonTaskMcpServerBinding>>;
+    readonly entries: readonly DaemonTaskMcpObservation[];
+} | {
+    readonly status: 'incomplete';
+} | {
+    readonly status: 'unavailable';
+};
 // ==== @byok-sdk/client dist/daemon/task-runner/result-reason-prefixes.d.ts ====
 export declare const RESULT_NOT_SUBMITTED_REASON_PREFIX = "result_not_submitted";
 export declare const RESULT_UNREADABLE_REASON_PREFIX = "result_unreadable";
@@ -4485,6 +4525,7 @@ export type { SdkHelperHostConfig, SdkReservedHelperKind, ResolvedSdkReservedHel
 export { RuntimeExecutionFailure, RuntimeStartupDisposalFailure, isRuntimeStartupDisposalFailure, RuntimeDisposalFailure, RUNTIME_ADAPTER_CONTRACT_VIOLATION_REASON, isRuntimeDisposalFailure, isRuntimeExecutionFailure, projectRuntimeBoundaryFailure, projectRuntimeExecutionFailure, } from './runtime-failure.js';
 export type { RuntimeExecutionFailureInput, RuntimeDisposalFailureInput, RuntimeDisposalStage, RuntimeFailurePhase, RuntimeFailureProjection, RuntimeRetryDisposition, } from './runtime-failure.js';
 export { createDaemon, createDaemonWithAdapters } from './daemon/create-daemon.js';
+export type { DaemonTaskMcpObservation, DaemonTaskMcpObservations, DaemonTaskMcpServerBinding } from './daemon/task-mcp-observations.js';
 export { upgradeRuntime, uninstallManagedRuntime, type RuntimeUpgradeOptions, type RuntimeUpgradeResult } from './lifecycle/runtime-installation.js';
 export type { ManagedRuntimeId } from './adapters/managed-runtime-path.js';
 export { SUGGESTED_RUNTIME_VERSIONS_URL, suggestedRuntimeVersions, parseSuggestedRuntimeVersions, checkSuggestedRuntimeVersion, type SuggestedRuntimeVersionEntry, type SuggestedRuntimeVersionsManifest, type SuggestedRuntimeVersionAdvice, type UpgradeableRuntimeId, type RuntimeUpgradeAdvice, } from './runtime/runtime-releases.js';

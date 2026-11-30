@@ -15,10 +15,12 @@ import { createEnvelope, decodeEnvelope, encodeEnvelope, sealedAgentMessageMaxCo
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentHomeManager } from '../agent-home';
 import { DEFAULT_AGENT_EGRESS_POLICY } from '../daemon/agent-egress-policy';
+import { AgentEgressController } from '../daemon/agent-egress-controller';
 import { AgentMessageOutbox } from '../daemon/agent-message-outbox';
 import { AgentSessionHandoffStore } from '../daemon/agent-session-handoff-store';
 import { ApprovalRegistry } from '../daemon/approvals';
 import { SealedTasks, type SealedScopeKeyring } from '../daemon/sealed-task';
+import { McpToolsetRegistry } from '../daemon/toolset-registry';
 import { TaskRunner } from '../daemon/task-runner';
 import { testHarnesses, testIngressBudget, acceptClaimSettlement } from './fixtures/activity-ingress';
 import { testScratchOwner } from './fixtures/execution-scratch';
@@ -118,14 +120,15 @@ describe('Agent message drafts of a sealed task (#654 D9)', () => {
     await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
   });
 
-  async function runEgressTask(sealing?: { scopeId: string; epoch: number; categories: Array<'task-input' | 'task-output'> }) {
+  async function runEgressTask(sealing?: TaskSealing, requiredToolsets?: string[]) {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'byok-sealed-draft-'));
     roots.push(root);
     const storeDir = path.join(root, 'store');
     const sent: Envelope[] = [];
     const adapter = new StubRuntimeAdapter('pi', { kind: 'available' }, {
       steer: true, resume: true, approvalInteractive: false, mcpToolsets: true, messageDraft: true,
-    });
+    }, false);
+    const toolsets = new McpToolsetRegistry({ local: { mcpServers: { connector: { command: process.execPath } } } });
     const policy = { ...DEFAULT_AGENT_EGRESS_POLICY, activity: { ...DEFAULT_AGENT_EGRESS_POLICY.activity, maxCoalesceMs: 10 } };
     const sealedTasks = new SealedTasks({
       keyring: new GatedKeyring(), tenantId: 'draft-tenant', deviceId: 'draft-device',
@@ -135,26 +138,28 @@ describe('Agent message drafts of a sealed task (#654 D9)', () => {
       getIngressBudget: testIngressBudget, awaitClaimSettlement: acceptClaimSettlement, advertisedCapabilities: advertiseEveryDeviceFlag, scratchRoot: testScratchOwner(),
       adapters: [adapter],
       agentHome: new AgentHomeManager({ hostStorageRoot: path.join(root, 'home') }),
-      agentEgressPolicy: policy, agentSessionHandoffs: new AgentSessionHandoffStore(),
+      agentEgressPolicy: policy, agentEgress: new AgentEgressController({ policy }), agentSessionHandoffs: new AgentSessionHandoffStore(),
       deviceId: 'draft-device', tenantId: 'draft-tenant', productId: 'sealed-draft', storeDir,
       send: (envelope) => { sent.push(envelope); },
       blobClient: { resolveInstruction: async () => '', uploadArtifact: async () => { throw new Error('unused'); } },
       approvalRegistry: new ApprovalRegistry(),
       agentMessageMcpBin: { command: process.execPath, args: ['/sdk/byok-agent-message-mcp.js'] },
       agentMessageMcpPreflight: async () => {},
+      getMcpToolsetSnapshot: () => toolsets.snapshot(),
       sealedTasks,
     });
     runners.push(runner);
     const payload = {
       session: { mode: 'fresh' }, instruction: 'reply', target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } }, agentRef: { agentId: 'draft-agent', profileRevision: '1' }, egressPolicy: policy,
       messageEgress: { mode: 'required', contract: 'draft.v1', contentType: 'text/plain', maxBytes: 4096 },
+      ...(requiredToolsets === undefined ? {} : { requiredToolsets }),
     };
     await runner.handleEnvelope(sealing === undefined
       ? createEnvelope('task.offer', payload as never, { taskId: 'draft-task', seq: 1 })
       : createEnvelope('task.offer', { ...payload, sealing } as never, { taskId: 'draft-task', seq: 1 }));
     expect(adapter.sessions).toHaveLength(1);
     adapter.sessions[0]!.emit({ type: 'progress', text: 'secret draft text' });
-    return { sent };
+    return { sent, runner, session: adapter.sessions[0]! };
   }
 
   it('streams drafts for a plaintext task (control)', async () => {
@@ -166,6 +171,19 @@ describe('Agent message drafts of a sealed task (#654 D9)', () => {
     const { sent } = await runEgressTask({ scopeId: 'scope-a', epoch: 1, categories: ['task-output'] });
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(sent.filter((envelope) => envelope.type === 'agent.message.draft')).toEqual([]);
+  });
+
+  it.each(['task-output', 'agent-message'] as const)('keeps the MCP index unavailable for %s sealing', async (category) => {
+    const { sent, runner, session } = await runEgressTask({ scopeId: 'scope-a', epoch: 1, categories: [category] }, ['local']);
+    const output = 'x'.repeat(category === 'task-output' ? 72 * 1024 : 10);
+    session.emit({ type: 'tool_result', tool: 'read', mcp: { server: 'connector', tool: 'read' }, output });
+    await vi.waitFor(() => {
+      const results = sent.flatMap(envelope => envelope.type === 'task.progress' && envelope.payload.sealed === undefined ? envelope.payload.events : [])
+        .filter(event => event.type === 'tool_result');
+      expect(results).toHaveLength(1);
+      if (category === 'task-output') expect(results).toMatchObject([{ spill: { unstoredReason: expect.any(String) } }]);
+    });
+    expect(runner.readTaskMcpObservations('draft-task')).toEqual({ status: 'unavailable' });
   });
 });
 

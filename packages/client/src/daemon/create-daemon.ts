@@ -766,6 +766,10 @@ export interface Daemon {
    */
   whenCapabilitiesSettled(options: { readonly signal: AbortSignal }): Promise<DaemonCapabilitiesSettlement>;
   stop(): Promise<void>;
+  /** Synchronously reads the in-process MCP observations recorded for a live task. */
+  readTaskMcpObservations(taskId: string): import('./task-mcp-observations.js').DaemonTaskMcpObservations;
+  /** Waits for a new observation or index closure. Rejects with `signal.reason` on abort. */
+  waitForTaskMcpObservations(taskId: string, afterRevision: number, signal: AbortSignal): Promise<void>;
   /**
    * Resolves once the task's terminal had its first outbound settlement (no
    * earlier than its local terminal event) and the runtime owner reported
@@ -1144,7 +1148,7 @@ function buildDaemon(
 
   const {
     pair, pairEmbedded, start, whenOpen, whenCapabilitiesSettled, stop, status, publishReliableAgentEgress, reloadMcpToolsets,
-    reportMcpToolsetObservation, reloadSkills, subscribe, tasks, unpair, approve, reject,
+    reportMcpToolsetObservation, reloadSkills, subscribe, tasks, readTaskMcpObservations, waitForTaskMcpObservations, unpair, approve, reject,
   } = daemonScope;
   return {
     pair,
@@ -1167,6 +1171,8 @@ function buildDaemon(
     reloadSkills,
     subscribe,
     tasks,
+    readTaskMcpObservations,
+    waitForTaskMcpObservations,
     unpair,
     approve,
     reject,

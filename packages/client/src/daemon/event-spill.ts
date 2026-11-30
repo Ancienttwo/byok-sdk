@@ -100,7 +100,7 @@ function byteLength(value: string): number {
  * a symbol); every caller treats them the same way, because in both cases
  * this module cannot measure — and therefore cannot bound — the event.
  */
-function safeStringify(value: unknown): string | undefined {
+export function safeStringify(value: unknown): string | undefined {
   try {
     return JSON.stringify(value);
   } catch {

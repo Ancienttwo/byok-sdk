@@ -256,6 +256,7 @@ describe('bin/commands/start: runStartCommand (real daemon + TestServer)', () =>
     const stop = vi.fn().mockRejectedValue(failure);
     const fakeDaemon: Daemon = {
       pair: vi.fn(), pairEmbedded: vi.fn(), whenOpen: vi.fn(), whenCapabilitiesSettled: vi.fn(), whenTaskSettled: vi.fn(), start: vi.fn().mockResolvedValue(undefined), stop,
+      readTaskMcpObservations: vi.fn(), waitForTaskMcpObservations: vi.fn(),
       status: vi.fn(), reloadMcpToolsets: vi.fn(), reportMcpToolsetObservation: vi.fn(), reloadSkills: vi.fn(),
       subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
       tasks: () => [], unpair: vi.fn(), approve: vi.fn(), reject: vi.fn(),
@@ -291,6 +292,8 @@ describe('bin/commands/start: runStartCommand (real daemon + TestServer)', () =>
       pairEmbedded: vi.fn(),
       whenOpen: vi.fn(),
       whenCapabilitiesSettled: vi.fn(),
+      readTaskMcpObservations: vi.fn(),
+      waitForTaskMcpObservations: vi.fn(),
       whenTaskSettled: vi.fn(),
       start: vi.fn().mockRejectedValue(new Error('boom-start')),
       stop,
@@ -355,6 +358,8 @@ describe('bin/commands/start: runStartCommand (real daemon + TestServer)', () =>
       pairEmbedded: vi.fn(),
       whenOpen: vi.fn(),
       whenCapabilitiesSettled: vi.fn(),
+      readTaskMcpObservations: vi.fn(),
+      waitForTaskMcpObservations: vi.fn(),
       whenTaskSettled: vi.fn(),
       start: vi.fn().mockRejectedValue(new DaemonHaltError('unpaired')),
       stop,
@@ -395,6 +400,8 @@ describe('bin/commands/start: a crash after start (#394)', () => {
       pairEmbedded: vi.fn(),
       whenOpen: vi.fn(),
       whenCapabilitiesSettled: vi.fn(),
+      readTaskMcpObservations: vi.fn(),
+      waitForTaskMcpObservations: vi.fn(),
       whenTaskSettled: vi.fn(),
       start: vi.fn().mockImplementation(async () => {
         setTimeout(() => {

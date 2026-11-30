@@ -96,6 +96,14 @@ describe('TaskRunner: cancel arriving during the offer-processing window (findin
 
     const releaseStart = adapter.blockStart();
     const taskId = 'task-race-window';
+    let duringInterrupt: ReturnType<TaskRunner['readTaskMcpObservations']> | undefined;
+    adapter.decorateSession = (session) => {
+      const interrupt = session.interrupt.bind(session);
+      vi.spyOn(session, 'interrupt').mockImplementationOnce(async () => {
+        duringInterrupt = runner.readTaskMcpObservations(taskId);
+        await interrupt();
+      });
+    };
     const offerEnvelope = createEnvelope(
       'task.offer',
       { target: { lane: 'auto' }, agentRef: freshTestAgentRef(),  instruction: 'race the cancel', ...FRESH_OFFER },
@@ -112,6 +120,7 @@ describe('TaskRunner: cancel arriving during the offer-processing window (findin
     // Claimed (this device committed to the task) but nothing registered
     // yet — exactly the window the cancel used to vanish into.
     expect(runner.activeTaskCount).toBe(0);
+    expect(runner.readTaskMcpObservations(taskId)).toEqual({ status: 'unavailable' });
     const cancelPromise = runner.handleEnvelope(cancelEnvelope);
 
     releaseStart(); // let adapter.start() finally resolve
@@ -126,6 +135,7 @@ describe('TaskRunner: cancel arriving during the offer-processing window (findin
     expect(adapter.sessions).toHaveLength(1);
     await vi.waitFor(() => expect(adapter.sessions[0]?.closeCalled).toBe(true), { timeout: 3_000 });
     expect(adapter.sessions[0]?.interruptCalled).toBe(true);
+    expect(duringInterrupt).toEqual({ status: 'unavailable' });
     expect(runner.activeTaskCount).toBe(0);
   });
 

@@ -347,7 +347,7 @@ export async function startUnderLease(daemonScope: DaemonScope, requestEpoch: nu
  * below supplies its own `reason` instead of this default.
  */
 export async function stop(daemonScope: DaemonScope, opts: { drainTimeoutMs?: number; reason?: string } = {}): Promise<void> {
-  const { daemonState, requestShutdown } = daemonScope;
+  const { requestShutdown } = daemonScope;
   // Plan `device-assertion-broker` (codex round-2 F1): arm the minting latch
   // the INSTANT `stop()` is called, before `requestShutdown` enqueues the
   // teardown behind any in-progress lifecycle mutation. `runShutdownSequence`
@@ -356,9 +356,15 @@ export async function stop(daemonScope: DaemonScope, opts: { drainTimeoutMs?: nu
   // `pair()` would otherwise leave the control socket minting with
   // `shuttingDown === false` for the whole duration of that predecessor.
   // Setting it here, synchronously, before the first await, closes that gap.
-  daemonState.shuttingDown = true;
+  armDaemonShutdown(daemonScope);
   cancelAuthOperations(daemonScope);
   await requestShutdown(opts.reason ?? 'operator', { drainTimeoutMs: opts.drainTimeoutMs });
+}
+
+/** Closes local reads and wakes waiters before shutdown can queue behind lifecycle work. */
+export function armDaemonShutdown({ daemonState }: DaemonScope): void {
+  daemonState.shuttingDown = true;
+  daemonState.runner?.closeTaskMcpObservations();
 }
 
 /**

@@ -2404,6 +2404,9 @@ auth or transport contract.
 
 ### Tool observation contract
 
+An embedded Host can read a live task's direct MCP observations through the
+[in-process task MCP observation index](#in-process-task-mcp-observation-index).
+
 The first protocol slice adds only additive optional observability fields:
 
 - `tool_use.mcp?` and `tool_result.mcp?` carry `{ server, tool }` when
@@ -2569,6 +2572,9 @@ store bundle. BYOK device revocation blocks future assertion exchanges but does
 not claim to revoke or delete an already established provider credential.
 
 ### Task-scoped tool authority (`byok-task-assertion-v1`)
+
+An embedded Host can use the task ID returned by `verifyHostMcpTaskAssertion`
+to read the [in-process task MCP observation index](#in-process-task-mcp-observation-index).
 
 A host toolset server the SDK runs for a task can authenticate an individual
 tool invocation as that task, rather than only as the device. The credential is
@@ -2942,6 +2948,45 @@ The SDK therefore refuses a collision between an effective user server and an
 injected server before thread open even under `inherit`. Unrelated inherited
 servers keep their user configuration. Only the local Host definition can
 author grants.
+
+### In-process task MCP observation index
+
+An embedded Host holding the `Daemon` instance can call
+`readTaskMcpObservations(taskId)` synchronously. An active snapshot contains a
+revision starting at zero, a server-to-toolset binding map frozen at admission,
+and the entries recorded so far in pump order. Reloading the toolset registry
+affects future offers. Bindings include both `direct` and `search` exposure so
+the Host can reject a `search` binding immediately for `snapshotRef`. Search
+results retain the outer hub identity.
+
+The task pump records adapter-projected `tool_use` and `tool_result` events
+with MCP identity from the root agent and a selected direct Host toolset
+server. It records them before hub attribution and `spillOversizedEvent`.
+An earlier event's pending spill can still hold up the sequential pump. The
+index uses the event's UTF-8 JSON size and the current effective
+`min(maxInlineEventBytes, 64 KiB)` ceiling. An already spilled, unserializable,
+or oversized event contributes metadata with `payloadOmitted: true`.
+Otherwise the index stores a detached JSON copy of the input or output.
+A `tool_use` with `payloadOmitted: true` still counts as an observed call.
+Hosts include it when checking whether a matching call is unique.
+
+Each recorded entry advances the revision by one. An append that would exceed
+1,000 entries or 4 MiB of UTF-8 entry JSON clears the buffer and latches
+`incomplete`. Any sealing policy (#654) opts the task out of indexing. Unknown,
+unactivated, sealed, and previous-run tasks read as `unavailable`. Teardown,
+including cancel, terminal selection, pump exit, and daemon stop, clears the
+buffer and makes the task `unavailable`, including after overflow.
+
+`waitForTaskMcpObservations(taskId, afterRevision, signal)` resolves immediately
+if the index is inactive or has a newer revision. Otherwise it wakes on a new
+entry, overflow, or closure. An aborted signal rejects with `signal.reason`,
+including on entry. The Host supplies the deadline through its signal.
+
+The index exists only in daemon process memory. Its data has no control-socket
+method, observer event, log, journal, or disk projection. The Host can perform a
+final index read and its store transaction in one synchronous step. That read
+covers only observations the pump has already recorded. A parallel sibling call
+can still be pending at the pump when the Host checks whether a match is unique.
 
 ### The launch working directory
 
