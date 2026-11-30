@@ -741,7 +741,7 @@ describe('SDK-owned Agent home contract', () => {
         selectionModes: ['device-default'],
         capabilities: { steer: false, resume: true, approvalInteractive: false },
       },
-      requiredToolsetIds: [],
+      requiredToolsetIds: [], requiredSkillIds: [],
       agentRef: ref('one', 'profile-1'),
       cwd: '/tmp/agent-home-one',
       lease: { leaseId: 'lease-1', canonicalHome: '/tmp/agent-home-one' },

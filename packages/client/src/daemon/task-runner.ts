@@ -1,4 +1,5 @@
 import { type ResultReplyFailure } from './result-reply-failure.js';
+import type { SkillRegistrySnapshot } from './skill-registry.js';
 import type { RuntimeTaskInput } from '../types.js';
 import type { ActivityIngress, InputImageBlobRef } from '@byok-sdk/protocol';
 import type { ExecutionScratch, ScratchRoot } from './retention/scratch.js';
@@ -150,6 +151,7 @@ export interface TaskRunnerDeps {
   runtimePreference?: RuntimeId[];
   /** One registry read per offer, including the exact definitions' revisions. */
   getMcpToolsetSnapshot?: () => Pick<McpToolsetRegistrySnapshot, 'toolsets' | 'definitionRevisions'>;
+  getSkillSnapshot?: () => SkillRegistrySnapshot;
   /**
    * The prepared-Execution lane. Absent on a daemon with no `inputPreparation`
    * section, and a prepared `task.offer` arriving there is declined by name

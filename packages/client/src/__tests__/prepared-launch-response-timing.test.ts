@@ -146,7 +146,7 @@ const __executionScratch = await testExecutionScratch();
   const prepared = await adapter.prepare({
     offer: { instruction: 'summarise the repository', target: { lane: 'auto' } },
     descriptor: adapter.descriptor,
-    requiredToolsetIds: [],
+    requiredToolsetIds: [], requiredSkillIds: [],
   });
   if (prepared.kind === 'reject') throw new Error(prepared.reason);
   const manifest = sealRuntimeOperationManifest({
@@ -154,7 +154,7 @@ const __executionScratch = await testExecutionScratch();
     taskId: 'prepared-timing-task',
     runtimeId: 'pi',
     descriptor: adapter.descriptor,
-    requiredToolsetIds: [],
+    requiredToolsetIds: [], requiredSkillIds: [],
     workspace: { workspaceDir: workspace },
     forwardedEnvironmentNames: Object.keys(env).sort(),
   });

@@ -35,6 +35,8 @@ function isPathless(input: PathMutationGateInput): input is Extract<PathMutation
 export interface PathMutationGateAcquireOptions {
   /** Bounded wait for another conforming short-lived writer; relocation uses zero. */
   readonly waitMs?: number;
+  /** Absolute budget when the caller already holds a deadline. */
+  readonly deadlineMs?: number;
   /**
    * darwin only: the directory that holds the lock files instead of
    * {@link POSIX_GATE_ROOT}. It is checked like the default root. Holders
@@ -255,6 +257,7 @@ export async function acquirePathMutationGate(
 }
 
 function waitDeadline(options: PathMutationGateAcquireOptions): number {
+  if (options.deadlineMs !== undefined) return options.deadlineMs;
   const waitMs = options.waitMs ?? 0;
   if (!Number.isSafeInteger(waitMs) || waitMs < 0 || waitMs > 30_000) {
     throw new Error('path mutation gate waitMs must be an integer from 0 through 30000');

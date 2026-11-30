@@ -52,8 +52,8 @@ import { hostFor } from './host.js';
 
 export interface OfferManifestInput
   extends Pick<OfferRequest, 'agentRef' | 'agentMemory' | 'preparation' | 'preparedMemorySelected' | 'readerAttempt' | 'sessionRef'>,
-    Pick<OfferRuntime, 'env' | 'mcpEnv' | 'mcpToolsetTools' | 'offered' | 'pick' | 'prepared' | 'scratch' | 'searchServers' | 'innerNonces'>,
-    Pick<OfferLimits, 'requiredToolsets' | 'resolvedMcp'>,
+    Pick<OfferRuntime, 'env' | 'mcpEnv' | 'mcpToolsetTools' | 'offered' | 'pick' | 'prepared' | 'scratch' | 'searchServers' | 'innerNonces' | 'projectedSkills' | 'projectedSkillsRoot'>,
+    Pick<OfferLimits, 'requiredToolsets' | 'resolvedMcp' | 'requiredSkills'>,
     Pick<OfferWorkspace, 'workspaceDir'> {
   readonly agentBinding: OfferWorkspace['agentBinding'];
   readonly blobAbort: AbortController;
@@ -67,7 +67,7 @@ export async function sealOfferManifest(this: TaskRunner, phase: OfferPhaseConte
   const {
     agentBinding, agentRef, agentMemory, preparation, preparedMemorySelected, readerAttempt, sessionRef, env, mcpEnv,
     mcpToolsetTools, offered, pick, prepared, scratch, requiredToolsets, resolvedMcp, workspaceDir, blobAbort,
-    preparationLane, terminalProjection, searchServers, innerNonces,
+    preparationLane, terminalProjection, searchServers, innerNonces, requiredSkills, projectedSkills, projectedSkillsRoot,
   } = input;
   // The local Host owns the mode; it never comes from the offer. `auto` needs
   // a pre-execution gate, so a runtime or lane without one is declined here,
@@ -134,6 +134,7 @@ export async function sealOfferManifest(this: TaskRunner, phase: OfferPhaseConte
     runtimeId: pick.descriptor.id,
     descriptor: pick.descriptor,
     requiredToolsetIds: requiredToolsets ?? [],
+    requiredSkillIds: requiredSkills ?? [],
     ...(selection === undefined ? {} : { selection }),
     ...(offered.effort === undefined ? {} : { effort: offered.effort }),
     ...(offered.serviceTier === undefined ? {} : { serviceTier: offered.serviceTier }),
@@ -281,7 +282,7 @@ export async function sealOfferManifest(this: TaskRunner, phase: OfferPhaseConte
     }
     if (admissionWithdrawn()) return;
   }
-  return { runtimeLaunch, manifest, preparedLaunch, preparedObservation, toolAuthorization, mcpHub };
+  return { runtimeLaunch, manifest, preparedLaunch, preparedObservation, toolAuthorization, mcpHub, projectedSkills, projectedSkillsRoot };
 }
 
 export interface OfferClaimInput
@@ -533,7 +534,7 @@ function agentMemoryStartFailure(this: TaskRunner, taskId: string, refusal: Agen
 export interface OfferStartInput
   extends Pick<OfferRequest, 'ordinaryMemoryMode' | 'ordinaryMemoryMcp' | 'readerAttempt' | 'sessionRef'>,
     Pick<OfferRuntime, 'env' | 'mcpEnv' | 'mcpToolsetTools' | 'mcpToolApprovals' | 'pick' | 'prepared' | 'scratch'>,
-    Pick<OfferManifest, 'manifest' | 'preparedLaunch' | 'runtimeLaunch' | 'toolAuthorization'>,
+    Pick<OfferManifest, 'manifest' | 'preparedLaunch' | 'runtimeLaunch' | 'toolAuthorization' | 'projectedSkills' | 'projectedSkillsRoot'>,
     Pick<OfferClaim, 'resolvedInstruction' | 'taskMcpServers' | 'images'> {
   readonly agentBinding: OfferWorkspace['agentBinding'];
   readonly sessionLease: OfferWorkspace['sessionLease'];
@@ -583,7 +584,7 @@ async function startAndActivateRuntime(
   mcpHub?.beginStart(input.blobAbort.signal);
   const {
     agentBinding, ordinaryMemoryMode, ordinaryMemoryMcp, readerAttempt, sessionRef, env, mcpEnv, mcpToolsetTools, mcpToolApprovals, pick, prepared, scratch, manifest,
-    preparedLaunch, runtimeLaunch, resolvedInstruction, taskMcpServers, blobAbort, startupDeadline, toolAuthorization,
+    preparedLaunch, runtimeLaunch, resolvedInstruction, taskMcpServers, blobAbort, startupDeadline, toolAuthorization, projectedSkills, projectedSkillsRoot,
   } = input;
   const requestApproval = (summary: string, signal?: AbortSignal, kind: ApprovalKind = 'task-terminal') => launch.settled
     ? requestTaskApproval.call(this, taskId, summary, signal, kind)
@@ -618,6 +619,7 @@ async function startAndActivateRuntime(
     try {
       const grant = await resolveFileScopeGrant({
         fileScope: toolAuthorization.fileScope,
+        ...(projectedSkillsRoot === undefined ? {} : { skillsRoot: projectedSkillsRoot }),
         home: { path: agentBinding.resolution.canonicalHome, identity: agentBinding.lease.homeIdentity },
         // A reader's run root is its lease cwd: fresh, or the handoff's run directory on resume.
         attempt: fileScopeHomeAccess === 'memory-reader'
@@ -628,7 +630,7 @@ async function startAndActivateRuntime(
       audit({
         taskId, decision: 'policy-adoption', lane: fileScopeLane, homeAccess: fileScopeHomeAccess,
         scope: { source: 'host', mode: grant.mode, digest: grant.digest },
-        rootIds: ['home', ...(grant.run === undefined ? [] : ['run']), ...grant.roots.map((root) => root.id)],
+        rootIds: ['home', ...(grant.run === undefined ? [] : ['run']), ...(grant.skills === undefined ? [] : ['skills']), ...grant.roots.map((root) => root.id)],
       });
     } catch (error) {
       const guard = error instanceof FileScopeGuardError ? error : undefined;
@@ -774,6 +776,7 @@ async function startAndActivateRuntime(
     ...(preparedLaunch === undefined
       ? {
         kind: 'instruction' as const,
+        ...(nativeSessions || projectedSkills === undefined ? {} : { skills: projectedSkills }),
         ...(input.images === undefined ? {} : { images: input.images }),
         instruction: `${memoryCommitGuidance}${prependAgentMemoryModeGuidance(resolvedInstruction, ordinaryMemoryMode, readerAttempt, injectsResidentMemory ? residentMemoryRead : undefined)}`,
       }

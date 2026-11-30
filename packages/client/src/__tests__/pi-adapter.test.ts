@@ -1066,7 +1066,7 @@ const __executionScratch = await testExecutionScratch();
     const rejection = await adapter.prepare({
       offer,
       descriptor: adapter.descriptor,
-      requiredToolsetIds: ['docs'],
+      requiredToolsetIds: ['docs'], requiredSkillIds: [],
       mcpServers: { 'docs.read.v1': { command: '/opt/docs-mcp' } },
       mcpToolsetTools: observationOf({ 'docs.read.v1': ['search_docs'] }),
     });
@@ -1087,7 +1087,7 @@ const __executionScratch = await testExecutionScratch();
     const rejection = await adapter.prepare({
       offer,
       descriptor: adapter.descriptor,
-      requiredToolsetIds: ['docs'],
+      requiredToolsetIds: ['docs'], requiredSkillIds: [],
       mcpServers: { docs: { command: '/opt/docs-mcp' } },
     });
     // The extension refuses to discover a projected server's tools itself; the
@@ -1102,7 +1102,7 @@ const __executionScratch = await testExecutionScratch();
     await expect(adapter.prepare({
       offer,
       descriptor: adapter.descriptor,
-      requiredToolsetIds: ['docs'],
+      requiredToolsetIds: ['docs'], requiredSkillIds: [],
       mcpServers: { docs: { command: '/opt/docs-mcp' } },
       mcpToolsetTools: observationOf({ docs: ['search_docs'] }),
     })).resolves.toMatchObject({ kind: 'prepared' });
@@ -1117,7 +1117,7 @@ const __executionScratch = await testExecutionScratch();
     await expect(adapter.prepare({
       offer: task,
       descriptor: adapter.descriptor,
-      requiredToolsetIds: [],
+      requiredToolsetIds: [], requiredSkillIds: [],
     })).resolves.toMatchObject({ kind: 'prepared' });
   });
 

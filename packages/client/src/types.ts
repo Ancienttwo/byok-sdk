@@ -203,6 +203,7 @@ export interface RuntimeCapabilities {
    * the remote task. Omission is fail-closed and means unsupported.
    */
   readonly mcpToolsets?: boolean;
+  readonly skills?: boolean;
   /**
    * Whether this adapter's sessions call
    * {@link RuntimeOperationStartInput.approvalChannel}'s `request` and wait
@@ -587,6 +588,7 @@ export interface RuntimeOperationManifest {
   readonly runtimeId: string;
   readonly descriptor: RuntimeAdapterDescriptor;
   readonly requiredToolsetIds: readonly string[];
+  readonly requiredSkillIds: readonly string[];
   /** The credential-free runtime/lane/provider/model authority for this operation: the offer's model-lane target. */
   readonly selection?: HarnessSelection;
   readonly effort?: string;
@@ -726,6 +728,8 @@ interface RuntimeOperationStartBase {
   readonly env: NodeJS.ProcessEnv;
   /** Local MCP authority resolved from logical wire ids. */
   readonly mcpServers?: Readonly<Record<string, McpStdioServerConfig>>;
+  /** Verified Host skills projected into this operation's scratch. */
+  readonly skills?: readonly ProjectedSkill[];
   /** Local registry approvals copied and frozen with this attempt's servers, present only when the descriptor declares `mcpToolApprovals`; never sourced from wire or transcript. */
   readonly mcpToolApprovals?: Readonly<Record<string, readonly string[]>>;
   /** {@link McpToolsetToolObservation} for exactly the projected toolset servers in `mcpServers`. */
@@ -891,6 +895,7 @@ export function freezeRuntimeAdapterDescriptor(descriptor: RuntimeAdapterDescrip
       ...(descriptor.capabilities.images === undefined ? {} : { images: descriptor.capabilities.images === true }),
       resume: descriptor.capabilities.resume === true,
       approvalInteractive: descriptor.capabilities.approvalInteractive === true,
+      ...(descriptor.capabilities.skills === undefined ? {} : { skills: descriptor.capabilities.skills === true }),
       ...(descriptor.capabilities.mcpToolsets === undefined ? {} : { mcpToolsets: descriptor.capabilities.mcpToolsets === true }),
       ...(descriptor.capabilities.messageDraft === undefined ? {} : { messageDraft: descriptor.capabilities.messageDraft === true }),
     }),
@@ -916,6 +921,7 @@ export function sealRuntimeOperationManifest(manifest: RuntimeOperationManifest)
     runtimeId: manifest.runtimeId,
     descriptor: freezeRuntimeAdapterDescriptor(manifest.descriptor),
     requiredToolsetIds: Object.freeze([...manifest.requiredToolsetIds]),
+    requiredSkillIds: Object.freeze([...manifest.requiredSkillIds]),
     ...(selection === undefined ? {} : { selection }),
     ...(manifest.effort === undefined ? {} : { effort: manifest.effort }),
     ...(manifest.serviceTier === undefined ? {} : { serviceTier: manifest.serviceTier }),

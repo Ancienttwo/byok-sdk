@@ -10,6 +10,7 @@ export const PI_RUNTIME_CAPABILITIES: RuntimeCapabilities = Object.freeze({
   images: true,
   resume: true,
   mcpToolsets: true,
+  skills: true,
   messageDraft: true,
   approvalInteractive: false,
   // The ordinary RPC lane with its native Pi subagents, and the prepared lane.
@@ -25,6 +26,7 @@ export const PI_RUNTIME_CAPABILITIES: RuntimeCapabilities = Object.freeze({
 /** The durable Pi worker (`PiAdapterOptions.durableLane`): no steer, resume or prepared lane. */
 export const PI_DURABLE_RUNTIME_CAPABILITIES: RuntimeCapabilities = Object.freeze({
   ...PI_RUNTIME_CAPABILITIES,
+  skills: false,
   durableLane: true,
   steer: false,
   images: false,

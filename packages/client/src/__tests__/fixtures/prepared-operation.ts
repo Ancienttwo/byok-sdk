@@ -50,7 +50,7 @@ export async function startPreparedOperation(
   const prepared = await adapter.prepare({
     offer,
     descriptor: adapter.descriptor,
-    requiredToolsetIds: [],
+    requiredToolsetIds: [], requiredSkillIds: [],
     ...(resources.mcpServers === undefined ? {} : { mcpServers: resources.mcpServers }),
     ...(resources.mcpToolsetTools === undefined ? {} : { mcpToolsetTools: resources.mcpToolsetTools }),
     ...(resources.detected === undefined ? {} : { detected: resources.detected }),
@@ -61,7 +61,7 @@ export async function startPreparedOperation(
     taskId: 'adapter-unit-test',
     runtimeId: adapter.descriptor.id,
     descriptor: adapter.descriptor,
-    requiredToolsetIds: [],
+    requiredToolsetIds: [], requiredSkillIds: [],
     selection: offerSelection(offer.target),
     effort: offer.effort,
     serviceTier: offer.serviceTier,

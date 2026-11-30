@@ -10,6 +10,7 @@ export const CODEX_RUNTIME_CAPABILITIES: RuntimeCapabilities = Object.freeze({
   resume: true,
   approvalInteractive: false,
   mcpToolsets: true,
+  skills: false,
   messageDraft: true,
   preparedLane: false,
   // `agentUserContext: 'excluded'` moves CODEX_HOME; skills under $HOME/.agents, the hooks and the thread store stay the user's.

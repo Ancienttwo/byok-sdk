@@ -826,7 +826,7 @@ describe('AgyAdapter', () => {
 
   it('#2469: a plain object never skips the version refusal', async () => {
     const home = await agyVersion('1.4.9');
-    expect(await agy(home).prepare({ offer: { target: AGY_TARGET, instruction: 'x' }, descriptor: agy(home).descriptor, requiredToolsetIds: [], detected: { kind: 'available', version: '1.5.18' } }))
+    expect(await agy(home).prepare({ offer: { target: AGY_TARGET, instruction: 'x' }, descriptor: agy(home).descriptor, requiredToolsetIds: [], requiredSkillIds: [], detected: { kind: 'available', version: '1.5.18' } }))
       .toEqual({ kind: 'reject', reason: 'agy installation refused: acp_unavailable', retryable: false });
   });
 

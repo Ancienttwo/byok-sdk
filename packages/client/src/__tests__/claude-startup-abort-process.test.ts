@@ -38,7 +38,7 @@ const __executionScratch = await testExecutionScratch();
     const startup = prepared.operation.start({ scratch: __executionScratch,
       kind: 'instruction', instruction: 'hello', env: process.env, signal: controller.signal,
       manifest: sealRuntimeOperationManifest({ taskId: 'silent-fixture', runtimeId: 'claude', descriptor: adapter.descriptor,
-        requiredToolsetIds: [], workspace: { workspaceDir }, forwardedEnvironmentNames: Object.keys(process.env) }),
+        requiredToolsetIds: [], requiredSkillIds: [], workspace: { workspaceDir }, forwardedEnvironmentNames: Object.keys(process.env) }),
     });
     void startup.catch(error => { failure = error; });
     await expect.poll(async () => fs.access(receiptFile).then(() => true, () => false), { timeout: 3000 }).toBe(true);

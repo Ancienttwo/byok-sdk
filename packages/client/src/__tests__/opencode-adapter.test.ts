@@ -390,7 +390,7 @@ it.each(['1.19.5', 'opencode v2.3.0'])('uses MCP servers supplied at start on %s
 });
 
 it.each([{ '': { command: 'server' } }, { host: { command: '' } }, { host: { command: 'server', env: { KEY: null } } }])('rejects malformed MCP authority during preparation', async mcpServers => {
-  const box = setup(); const result = await box.adapter.prepare({ offer: { target: OPENCODE_TARGET, instruction: 'hello' }, descriptor: box.adapter.descriptor, requiredToolsetIds: [], mcpServers: mcpServers as any });
+  const box = setup(); const result = await box.adapter.prepare({ offer: { target: OPENCODE_TARGET, instruction: 'hello' }, descriptor: box.adapter.descriptor, requiredToolsetIds: [], requiredSkillIds: [], mcpServers: mcpServers as any });
   expect(result).toMatchObject({ kind: 'reject', retryable: false }); expect(existsSync(box.log)).toBe(false);
 });
 

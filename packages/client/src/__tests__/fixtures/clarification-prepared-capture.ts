@@ -283,7 +283,7 @@ export async function startPrepared(prepared: Prepared, overrides: { taskId: str
   const result = await adapter.prepare({
     offer,
     descriptor: adapter.descriptor,
-    requiredToolsetIds: [RUNTIME_IDENTITY_TOOLSET],
+    requiredToolsetIds: [RUNTIME_IDENTITY_TOOLSET], requiredSkillIds: [],
     mcpServers: prepared.mcpServers,
     mcpToolsetTools: prepared.observation,
   });
@@ -293,7 +293,7 @@ export async function startPrepared(prepared: Prepared, overrides: { taskId: str
     taskId: overrides.taskId,
     runtimeId: 'pi',
     descriptor: adapter.descriptor,
-    requiredToolsetIds: [RUNTIME_IDENTITY_TOOLSET],
+    requiredToolsetIds: [RUNTIME_IDENTITY_TOOLSET], requiredSkillIds: [],
     workspace: { workspaceDir: prepared.workspaceDir },
     forwardedEnvironmentNames: Object.keys(prepared.childEnv).sort(),
   });

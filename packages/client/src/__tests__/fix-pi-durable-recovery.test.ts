@@ -50,7 +50,7 @@ async function start(plan: WorkerPlan[], options: { blockConfigWrite?: boolean; 
       instruction: 'synthetic instruction', mcpEnv: {},
       manifest: sealRuntimeOperationManifest({
         taskId: 'task', cwd: home, workspace: { workspaceDir: home }, runtimeId: 'pi',
-        descriptor: new StubRuntimeAdapter().descriptor, requiredToolsetIds: [], forwardedEnvironmentNames: [],
+        descriptor: new StubRuntimeAdapter().descriptor, requiredToolsetIds: [], requiredSkillIds: [], forwardedEnvironmentNames: [],
         agentRef: { agentId: 'agent', profileRevision: 'revision' },
         lease: { leaseId: 'lease', canonicalHome: home },
         selection: { mode: 'byok-profile', modelId: 'test', providerProfile: { profileRef: 'probe', profileRevision: '1', profileHash: `sha256:${'a'.repeat(64)}`, requiredCapabilities: [] } },

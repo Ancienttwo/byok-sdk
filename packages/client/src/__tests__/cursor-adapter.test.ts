@@ -385,7 +385,7 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
     try {
       const input: RuntimeOperationInstructionStartInput = { kind: 'instruction', instruction: 'go', scratch, env: box.env,
         manifest: { taskId: 'cursor-start', runtimeId: 'cursor', descriptor: box.adapter.descriptor,
-          selection: TARGET.selection, requiredToolsetIds: [], cwd: box.cwd, workspace: { workspaceDir: box.cwd }, forwardedEnvironmentNames: [] } };
+          selection: TARGET.selection, requiredToolsetIds: [], requiredSkillIds: [], cwd: box.cwd, workspace: { workspaceDir: box.cwd }, forwardedEnvironmentNames: [] } };
       const unsupported: ReadonlyArray<Partial<RuntimeOperationStartInput> | Record<string, unknown>> = [
         { toolAuthorization: {} }, { approvalChannel: {} }, { systemPrompt: 'system' }, { appendSystemPrompt: 'append' },
         { outputSchema: {} }, { launchArgs: ['invalid'] }, { fork: {} }, { serviceTier: 'fast' }, { serviceTierFallback: 'default' },

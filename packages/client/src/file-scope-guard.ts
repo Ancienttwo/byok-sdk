@@ -103,7 +103,9 @@ export interface FileScopeGrant {
    * the one path under `.byok` that is not internal.
    */
   readonly run?: FileScopeRootGrant;
-  /** Explicit workspace roots only; home and run are carried separately. */
+  /** The daemon's projected task skills, always read-only. */
+  readonly skills?: FileScopeRootGrant;
+  /** Explicit workspace roots only; SDK-owned roots are carried separately. */
   readonly roots: readonly FileScopeRootGrant[];
   /** Stable digest over the canonical grant; audit/log only, never a wire value. */
   readonly digest: string;
@@ -284,6 +286,7 @@ export interface ResolveFileScopeGrantInput {
   /** The canonical Agent home and the lease identity captured for this offer. */
   readonly home: { readonly path: string; readonly identity: FileScopeIdentity };
   readonly attempt: FileScopeAttempt;
+  readonly skillsRoot?: string;
   readonly platform?: NodeJS.Platform;
   readonly io?: FileScopeIo;
 }
@@ -292,6 +295,7 @@ function digestGrant(
   mode: FileScopeGrant['mode'],
   home: FileScopeRootGrant,
   run: FileScopeRootGrant | undefined,
+  skills: FileScopeRootGrant | undefined,
   roots: readonly FileScopeRootGrant[],
 ): string {
   const rootJson = (root: FileScopeRootGrant) => ({
@@ -307,6 +311,7 @@ function digestGrant(
     mode,
     home: rootJson(home),
     ...(run === undefined ? {} : { run: rootJson(run) }),
+    ...(skills === undefined ? {} : { skills: rootJson(skills) }),
     roots: roots.map(rootJson),
   })).digest('hex');
 }
@@ -343,6 +348,11 @@ export async function resolveFileScopeGrant(input: ResolveFileScopeGrantInput): 
   const run = attempt.homeAccess === 'memory-reader'
     ? await resolveRoot({ id: 'run', path: attempt.cwd, access: 'write' }, io, platform)
     : undefined;
+  if (input.fileScope.mode === 'memory' && input.skillsRoot !== undefined) {
+    throw new FileScopeGuardError('file_scope_unavailable', 'path_syntax', { rootId: 'skills' });
+  }
+  const skills = input.skillsRoot === undefined ? undefined
+    : await resolveRoot({ id: 'skills', path: input.skillsRoot, access: 'read' }, io, platform);
   const roots: FileScopeRootGrant[] = [];
   for (const root of input.fileScope.roots ?? []) {
     roots.push(await resolveRoot(root, io, platform));
@@ -352,8 +362,9 @@ export async function resolveFileScopeGrant(input: ResolveFileScopeGrantInput): 
     mode: input.fileScope.mode,
     home,
     ...(run === undefined ? {} : { run }),
+    ...(skills === undefined ? {} : { skills }),
     roots: frozenRoots,
-    digest: digestGrant(input.fileScope.mode, home, run, frozenRoots),
+    digest: digestGrant(input.fileScope.mode, home, run, skills, frozenRoots),
   });
 }
 
@@ -445,6 +456,8 @@ function matchRoot(roots: readonly FileScopeRootGrant[], absolute: string): { ro
     const mapped = direct !== undefined ? path.join(root.path, direct)
       : lexical === undefined ? undefined : path.join(root.path, lexical);
     if (mapped === undefined) continue;
+    // A workspace grant cannot widen access to the SDK's projected skills.
+    if (root.id === 'skills') return { root, path: mapped };
     if (best === undefined || root.path.length > best.root.path.length) best = { root, path: mapped };
   }
   return best;
@@ -505,7 +518,7 @@ export async function resolveFileScopeTarget(input: ResolveFileScopeTargetInput)
   }
   if (input.cwd.length === 0 || /[\u0000\r\n]/u.test(input.cwd)) throw fail('path_syntax');
   const run = input.grant.run;
-  const allRoots = Object.freeze([input.grant.home, ...(run === undefined ? [] : [run]), ...input.grant.roots]);
+  const allRoots = Object.freeze([input.grant.home, ...(run === undefined ? [] : [run]), ...(input.grant.skills === undefined ? [] : [input.grant.skills]), ...input.grant.roots]);
   let absolute: string;
   let lexical: string | undefined;
   let runOwnsCanonical = true;

@@ -566,6 +566,7 @@ async function readVerifiedPinnedFile(
 export async function projectResolvedSkills(
   skills: readonly ResolvedSkillSnapshot[],
   targetRootDir: string,
+  deadlineMs?: number,
 ): Promise<readonly ProjectedSkill[]> {
   if (typeof targetRootDir !== 'string' || targetRootDir.trim().length === 0 || !path.isAbsolute(targetRootDir) || /[\u0000\r\n]/u.test(targetRootDir)) {
     throw new SkillProjectionIntegrityError(
@@ -588,7 +589,7 @@ export async function projectResolvedSkills(
     ? []
     : await acquirePathMutationGates(
         packStoreRoots.map((targetPath) => ({ scope: 'skill-pack-store' as const, targetPath })),
-        { waitMs: PACK_STORE_GATE_WAIT_MS },
+        deadlineMs === undefined ? { waitMs: PACK_STORE_GATE_WAIT_MS } : { deadlineMs },
       );
 
   const createdSkillDirs: string[] = [];

@@ -296,6 +296,7 @@ export interface OfferFactsV1 {
   readonly homeAccess: 'writer' | 'memory-reader';
   readonly egressEnabled: boolean;
   readonly requiredToolsets: readonly string[];
+  readonly requiredSkills?: readonly string[];
   readonly strict: boolean;
   readonly sealed: boolean;
   readonly agentRef?: string;
