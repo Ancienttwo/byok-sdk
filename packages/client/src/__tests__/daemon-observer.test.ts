@@ -171,6 +171,22 @@ describe('daemon local observability (DaemonObserver)', () => {
       expect(JSON.stringify(observed)).not.toContain(marker);
     });
 
+    it('isolates nested payload mutations between reads of the same revision', async ({ signal }) => {
+      const { startTask, wait, read } = await prepare();
+      const session = await startTask(['local']);
+      session.emit({ type: 'tool_result', tool: 'read', mcp, output: { structuredContent: { rows: [1, 2] } } });
+      await wait(0, signal);
+
+      const first = read();
+      if (first.status !== 'active' || first.entries[0]?.type !== 'tool_result') throw new Error('expected an indexed tool result');
+      const output = first.entries[0].output as { structuredContent: { rows: number[] } };
+      output.structuredContent.rows.splice(0, 1);
+
+      expect(read()).toMatchObject({
+        status: 'active', revision: first.revision, entries: [{ output: { structuredContent: { rows: [1, 2] } } }],
+      });
+    });
+
     it('waits for revision changes, returns immediately for a stale revision, and releases abort listeners', async () => {
       const { startTask, wait, read } = await prepare();
       const session = await startTask(['local']);

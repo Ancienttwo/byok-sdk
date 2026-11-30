@@ -64,7 +64,7 @@ export class TaskMcpObservationIndex {
       status: 'active',
       revision: this.entries.length,
       toolsetServers: this.toolsetServers,
-      entries: this.entries.slice(),
+      entries: structuredClone(this.entries),
     };
   }
 
