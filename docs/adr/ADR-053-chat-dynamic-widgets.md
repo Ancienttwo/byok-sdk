@@ -197,16 +197,16 @@ type HostItem = BaseItem | FinanceItem;
 | `invalid_args`，原因含 `args … > 32 KiB` | `validateArgs` 中 `bytes(args) > LIMITS.argsBytes`；artifact 把它与其他问题收进同一个数组，`resolve` 一律返回 `invalid_args` | `widget_too_large`。Host 先量序列化参数的字节数，超过 32 KiB 就报 `widget_too_large`，不再做 schema 校验，同一参数的其他问题不改变这个错误码 | D6（「超出任一字节上限」） |
 | `invalid_args`，其他原因 | `validateArgs` 的深度、`checkStrings`、`checkCounts`、snapshotRef 有无、finance props 含数字 | `widget_invalid` | D3、D6 |
 | `item_too_large` | `finish` 中 `bytes(item) > LIMITS.itemBytes` | `widget_too_large`：解析后的条目（含快照）超过 64 KiB。快照通过了自身 schema 与数组上限，只是条目总字节超限，也报这个码，不报 `snapshot_invalid` | D6 |
-| `unknown_snapshot_ref` | `resolve` 中 `called[keyOf(ref)]` 不存在 | 等待最长 5 s 仍无匹配的一对，报 `snapshot_ref_unresolved` | D5 解析规则 1 与「等待」 |
+| `unknown_snapshot_ref` | `resolve` 中 `called[keyOf(ref)]` 不存在 | 等待最长 5 s 仍无匹配的一对，报 `snapshot_ref_unresolved` | D5 解析规则 2、3 与「等待」 |
 | `replaces_target_missing` | `resolve` 的 replaces 分支 | `widget_not_found` | D6、O5 |
 | `rev_limit` | 同上 | `widget_turn_limit` | D6 |
 | `turn_widget_limit` | 只出现在 `RenderWidgetResult` 类型里；`resolve` 从不返回，`buildInitial` 只记进 report | `widget_turn_limit` | D6 |
 | 未知组件写成 `upgrade_required` 条目 | `resolve` 中 `!known` | `widget_unknown_component` | D6 |
 | `specVersion` 高于 1 写成 `upgrade_required` 条目 | `resolve` 中 `specVersion > RENDERER_SPEC_VERSION` | `widget_invalid`：Host 校验不了未知版本的 props，不能把未校验的数据存进条目 | D3、D6 |
-| pointer 未命中写成 `failed` 条目 | `resolve` 中 `pointer()` 返回 `ok: false` | `snapshot_invalid` | D5 解析规则 3 |
-| 快照形状不符写成 `failed` 条目 | `validateSnapshot` 返回非 null | `snapshot_invalid` | D5 解析规则 3 |
+| pointer 未命中写成 `failed` 条目 | `resolve` 中 `pointer()` 返回 `ok: false` | `snapshot_invalid` | D5 解析规则 4 |
+| 快照形状不符写成 `failed` 条目 | `validateSnapshot` 返回非 null | `snapshot_invalid` | D5 解析规则 4 |
 | 结果未到，fixture 写 `loading` | w10 的 `TURNS[].host.state` | 等待最长 5 s 后 `snapshot_ref_unresolved` | D5「等待」 |
-| fixture 写 `unavailable` | w29 的 `TURNS[].host.state` | 成功载荷缺 pointer 目标为 `snapshot_invalid`；结果带 `isError` 为 `snapshot_ref_unavailable` | D5 解析规则 2、3 |
+| fixture 写 `unavailable` | w29 的 `TURNS[].host.state` | 成功载荷缺 pointer 目标为 `snapshot_invalid`；结果带 `isError` 为 `snapshot_ref_unavailable` | D5 解析规则 3、4 |
 | artifact 不表达 | `called` 是全对话累积的集合，`keyOf` 用规范化 JSON 当键，同参数两次调用只占一个键 | 只在发起调用的 task 内解析（O3）；同参数两次为 `snapshot_ref_ambiguous`；索引溢出或不可用（超限、非规范、`search` 暴露、被省略载荷、重启后缺失）为 `snapshot_ref_unavailable`；cancel 或 End 之后为 `widget_task_inactive` | D5、D6 |
 
 #### D7.2 状态与产生者
@@ -318,7 +318,7 @@ interface FinanceSnapshotMap {
 }
 ```
 
-快照中固定成员的对象是封闭的，多余的键报 `snapshot_invalid`：D5 规定字段原样复制，不允许带进未声明的成员。以 `MetricId` 或公司代码为键的 `Record` 不按固定成员计：键必须是合法的 `MetricId` 或该快照中的 company code，数量按下表；`metric_compare.values` 可以比 props 的 `metrics` 多（artifact 的 w01 有 4 项、显示 3 项）。下表的对齐、引用与上限由 Host 在 D5 解析规则 3 中检查，失败报 `snapshot_invalid`。参考渲染器的 `FIN.peer_comparison` 取 `s.values[id][c.code]`，`FIN.metric_table` 取 `s.cells[id][c.code]`：外层缺少某个指标的映射时，读取 `undefined[c.code]` 抛错，卡片走 `failed`；内层缺少某个公司键时得到 `undefined`，按缺值显示 `—`，与数据工具给出的 `null` 无法区分。v1 把键的完全覆盖定为 schema 不变量：前一种情况不再落到渲染器，后一种情况里 `null` 成为表示「无值」的唯一写法。
+快照中固定成员的对象是封闭的，多余的键报 `snapshot_invalid`：D5 规定字段原样复制，不允许带进未声明的成员。以 `MetricId` 或公司代码为键的 `Record` 不按固定成员计：键必须是合法的 `MetricId` 或该快照中的 company code，数量按下表；`metric_compare.values` 可以比 props 的 `metrics` 多（artifact 的 w01 有 4 项、显示 3 项）。下表的对齐、引用与上限由 Host 在 D5 解析规则 4 中检查，失败报 `snapshot_invalid`。参考渲染器的 `FIN.peer_comparison` 取 `s.values[id][c.code]`，`FIN.metric_table` 取 `s.cells[id][c.code]`：外层缺少某个指标的映射时，读取 `undefined[c.code]` 抛错，卡片走 `failed`；内层缺少某个公司键时得到 `undefined`，按缺值显示 `—`，与数据工具给出的 `null` 无法区分。v1 把键的完全覆盖定为 schema 不变量：前一种情况不再落到渲染器，后一种情况里 `null` 成为表示「无值」的唯一写法。
 
 | 组件 | 对齐与引用 | 可空 | 单位 | 数量上限 |
 |---|---|---|---|---|
