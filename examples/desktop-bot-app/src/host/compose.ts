@@ -12,7 +12,7 @@ import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
-import { allToolsets, McpToolsetsController, reservedToolsetConflict, type ReservedToolsets } from './settings/domain.ts';
+import { allToolsets, McpToolsetsController, reservedToolsetConflict, userToolsetLimitProblem, type ReservedToolsets } from './settings/domain.ts';
 import { McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore } from './settings/mcp-store.ts';
 import { botOverToolsetLimit } from './store/store.ts';
 import type { BotProfile } from './store/types.ts';
@@ -222,6 +222,10 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     const conflict = reservedToolsetConflict(toolsets, [WIDGET_TOOLSET_ID]);
     if (conflict !== undefined) {
       throw new HostStoppedError(`MCP toolset ${JSON.stringify(conflict)} in ${toolsetStore.file} uses an id or a server name that this app reserves`);
+    }
+    const limitProblem = userToolsetLimitProblem(toolsets, [WIDGET_TOOLSET_ID]);
+    if (limitProblem !== undefined) {
+      throw new HostStoppedError(`${toolsetStore.file} has too many MCP toolsets: ${limitProblem}. Use the previous version to remove one toolset`);
     }
     checkToolsetLimit(path.join(hostDir, 'store.sqlite'));
   }

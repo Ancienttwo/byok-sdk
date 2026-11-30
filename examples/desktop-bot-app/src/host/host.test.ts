@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { BotCollaboration } from '@byok-sdk/bot-collaboration';
 import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
 import * as runtimeAdapters from '@byok-sdk/client/adapters';
-import { requestDeviceAssertion } from '@byok-sdk/client/assertion-client';
+import { requestDeviceAssertion, requestTaskAssertion } from '@byok-sdk/client/assertion-client';
 import type { DeviceCredentialBackend } from '@byok-sdk/client';
 import { fakeRuntimeAdapter, InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import { readSqliteFileUnchanged } from '@byok-sdk/core/sqlite-node';
@@ -23,8 +23,10 @@ import { precheckHostStores } from './precheck.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand, startFresh } from './recovery.ts';
 import { superviseHost } from './supervise.ts';
+import { McpToolsetsController } from './settings/domain.ts';
 import { mcpToolsetsFile } from './settings/mcp-store.ts';
-import { WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID } from './widgets/protocol.ts';
+import { HostStore } from './store/store.ts';
+import { WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID } from './widgets/protocol.ts';
 
 let root: string;
 const options = (): HostCompositionOptions => ({
@@ -358,6 +360,122 @@ describe('desktop Host composition', () => {
     const before = await hostFiles(path.dirname(file));
     expect(await stoppedState(config)).toMatchObject({ state: 'stopped', storeRefused: false, reason: expect.stringContaining('reserves') });
     expect(await hostFiles(path.dirname(file))).toEqual(before);
+  });
+
+  it('stops before any write with 64 saved toolsets, and with 63 starts and refuses one more', { timeout: 60_000 }, async () => {
+    await makeRoot();
+    const config = { ...options(), widgetServer };
+    const file = mcpToolsetsFile(config.hostStorageRoot);
+    await mkdir(path.dirname(file), { recursive: true });
+    const limit = 'the limit is 63 user toolsets, because this app reserves 1 (byok-desktop-widgets)';
+    const registry = (count: number) => {
+      const saved = JSON.parse(toolsetsFile(Object.fromEntries(toolsetIds(count).map(id => [id, id])))) as { toolsets: Record<string, { botAdmitted: boolean }> };
+      // A toolset that Bots cannot use takes a place too.
+      saved.toolsets.t01!.botAdmitted = false;
+      return JSON.stringify(saved);
+    };
+    await writeFile(file, registry(64));
+    const before = await hostFiles(path.dirname(file));
+    expect(await stoppedState(config)).toMatchObject({ state: 'stopped', storeRefused: false,
+      reason: `${file} has too many MCP toolsets: ${limit}. Use the previous version to remove one toolset` });
+    expect(await hostFiles(path.dirname(file))).toEqual(before);
+
+    const bytes = registry(63);
+    await writeFile(file, bytes);
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([new ResultStubAdapter()]);
+    try {
+      const host = await composeHost(config);
+      try {
+        const { handlers } = host.domains;
+        const { toolsets, revision } = await handlers['settings.toolsets'](undefined);
+        expect(toolsets).toHaveLength(63);
+        const sdkRevision = host.daemon.status().toolsets.revision;
+        await expect(handlers['settings.saveToolset']({ id: 't64', config: { mcpServers: { t64: { command: process.execPath } } }, expectedRevision: revision }))
+          .resolves.toEqual({ ok: false, code: 'mcp_toolset_limit_exceeded', message: `Too many MCP toolsets: ${limit}` });
+        expect(host.daemon.status().toolsets.revision).toBe(sdkRevision);
+        expect(await readFile(file, 'utf8')).toBe(bytes);
+      } finally {
+        await host.close();
+      }
+    } finally {
+      adapters.mockRestore();
+    }
+  });
+
+  it('refuses new widget calls from the start of a supervised shutdown, while a bridge call is still open', { timeout: 60_000 }, async () => {
+    await makeRoot();
+    const runtime = new ResultStubAdapter();
+    // The stub command is no MCP server, so the daemon must not probe it.
+    Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
+    const write = vi.spyOn(HostStore.prototype, 'writeWidget');
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let reached!: () => void;
+    const reading = new Promise<void>(resolve => { reached = resolve; });
+    const toolsets = vi.spyOn(McpToolsetsController.prototype, 'toolsets').mockImplementationOnce(async () => {
+      reached();
+      await held;
+      return { revision: 'held', toolsets: [] };
+    });
+    const input = new PassThrough(), output = new PassThrough();
+    type Reply = { id: number; result?: unknown; error?: { code: string } };
+    const replies = new Map<number, (reply: Reply) => void>();
+    let reachRunning!: () => void;
+    const running = new Promise<void>(resolve => { reachRunning = resolve; });
+    createInterface({ input: output }).on('line', line => {
+      const message = JSON.parse(line) as Reply & { event?: string; state?: HostState };
+      if (message.event === 'state') {
+        if (message.state?.state === 'running') reachRunning();
+      } else replies.get(message.id)?.(message);
+    });
+    let id = 0;
+    const call = (method: string, params?: unknown) => new Promise<Reply>(resolve => {
+      replies.set(++id, resolve);
+      input.write(encodeMessage({ id, method, params }));
+    });
+    const host = superviseHost({ ...options(), widgetServer }, { input, output });
+    try {
+      await call('hello', { bridgeVersion: BRIDGE_VERSION });
+      await running;
+      await call('k8.saveBot', { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' });
+      await call('k8.send', { actionId: 'a1', botId: 'writer', text: 'Hello' });
+      const [serverUrl, contextFile] = await vi.waitFor(() => {
+        const args = runtime.starts[0]?.mcpServers?.[WIDGET_TOOLSET_ID]?.args;
+        if (!args) throw new Error('The task has not started');
+        return args.slice(-2) as [string, string];
+      }, { timeout: 15_000 });
+      const mint = async () => {
+        const issued = await requestTaskAssertion({ contextFile, audience: WIDGET_TOOLSET_AUDIENCE });
+        if (!issued.ok) throw new Error(`No assertion: ${issued.code}`);
+        return issued.assertion;
+      };
+      const render = (assertion: unknown) => fetch(new URL(WIDGET_ROUTE, serverUrl), {
+        method: 'POST', body: JSON.stringify({ assertion, arguments: { component: 'progress', props: { label: 'Backfill', value: 1 } } }),
+      });
+      expect(await (await render(await mint())).json()).toEqual({ ok: true, value: { id: 'w1', rev: 1 } });
+      const late = await mint();
+
+      const open = call('settings.toolsets');
+      await reading;
+      const shutdown = call('shutdown');
+      // The Host removes its methods and aborts the signal in one step, so this answer shows that the shutdown has started.
+      expect((await call('k8.view', { botId: null })).error?.code).toBe('unknown_method');
+      expect((await render(late)).status).toBe(503);
+      expect(write).toHaveBeenCalledOnce();
+
+      release();
+      expect((await open).result).toEqual({ revision: 'held', toolsets: [] });
+      expect(await shutdown).toMatchObject({ result: null });
+      await host;
+      const rows = readSqliteFileUnchanged(path.join(root, 'home', 'host', 'store.sqlite'), db => db.prepare('SELECT id FROM widgets').all());
+      expect(rows).toEqual([{ id: 1 }]);
+    } finally {
+      release();
+      input.end();
+      await host.catch(() => {});
+      for (const spy of [adapters, write, toolsets]) spy.mockRestore();
+    }
   });
 
   it.each([
