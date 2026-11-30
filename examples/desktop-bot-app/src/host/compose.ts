@@ -12,8 +12,8 @@ import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
-import { McpToolsetsController } from './settings/domain.ts';
-import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore, reservedToolsetConflict, type ReservedToolsets } from './settings/mcp-store.ts';
+import { allToolsets, McpToolsetsController, reservedToolsetConflict, type ReservedToolsets } from './settings/domain.ts';
+import { McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore } from './settings/mcp-store.ts';
 import { botOverToolsetLimit } from './store/store.ts';
 import type { BotProfile } from './store/types.ts';
 import { WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand } from './widgets/protocol.ts';
@@ -280,7 +280,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       },
     });
     const reserved: ReservedToolsets = options.widgetServer ? { [WIDGET_TOOLSET_ID]: widgetToolset(options.widgetServer, listener.serverUrl) } : {};
-    const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, daemonToolsets(toolsets, reserved));
+    const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, allToolsets(toolsets, reserved));
     try {
       daemon = createDaemonWithAdapters(daemonConfig, adapters, options.deviceCredentials ? { deviceCredentials: options.deviceCredentials } : {});
     } catch (error) {

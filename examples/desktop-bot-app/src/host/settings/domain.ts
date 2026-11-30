@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   McpToolsetDefinitionRevisionConflictError, McpToolsetRevisionConflictError, McpToolsetValidationError,
-  type Daemon, type McpToolsetRegistryStatus, type McpToolsetReloadReceipt,
+  type Daemon, type McpToolsetConfig, type McpToolsetRegistryStatus, type McpToolsetReloadReceipt,
 } from '@byok-sdk/client';
 import { collidingMcpToolsetServerName } from '@byok-sdk/protocol/constants';
 import { BridgeError } from '../../bridge/protocol.ts';
@@ -13,7 +13,7 @@ import { type DeviceParams, type RemoveToolsetParams, type SaveToolsetParams,
 } from '../../bridge/domains/settings.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
 import { deviceSettings, exportDiagnostics } from './device.ts';
-import { daemonToolsets, isRecord, McpToolsetsDamagedError, mcpToolsetsStore, reservedToolsetConflict, serverNames, type ReservedToolsets } from './mcp-store.ts';
+import { daemonToolsets, isRecord, McpToolsetsDamagedError, mcpToolsetsStore } from './mcp-store.ts';
 import type { McpToolsetsFile, ToolsetBot, ToolsetReferenceRefusal } from './types.ts';
 import { settingsFile, settingsStore, type DreamingSetting } from './store.ts';
 
@@ -75,6 +75,28 @@ class ToolsetReferenceError extends Error {
     super(`${reason}: ${bots.map(({ name }) => name).join(', ')}`);
     this.name = 'ToolsetReferenceError';
   }
+}
+
+/** The Host's own toolsets by id. They are never in the file, and the user neither sees nor edits them. */
+export type ReservedToolsets = Readonly<Record<string, McpToolsetConfig>>;
+
+/** Every toolset that the daemon runs with: the user's and the Host's own. */
+export function allToolsets(file: McpToolsetsFile, reserved: ReservedToolsets): Record<string, McpToolsetConfig> {
+  return { ...daemonToolsets(file), ...reserved };
+}
+
+/** The server names of a stored config that the SDK may not have validated yet. */
+function serverNames(config: unknown): string[] {
+  return isRecord(config) && isRecord(config.mcpServers) ? Object.keys(config.mcpServers) : [];
+}
+
+/**
+ * The first user toolset that uses a reserved id or server name. It compares one toolset at a time, because two user
+ * toolsets may share a server name while no Bot selects both.
+ */
+export function reservedToolsetConflict({ toolsets }: McpToolsetsFile, reserved: readonly string[]): string | undefined {
+  return Object.entries(toolsets).find(([id, { config }]) =>
+    reserved.includes(id) || collidingMcpToolsetServerName([reserved, serverNames(config)]) !== undefined)?.[0];
 }
 
 function registryCollision(registry: McpToolsetsFile, ids: readonly string[]): string | undefined {
@@ -260,7 +282,7 @@ export class McpToolsetsController {
     this.assertSavedSelections(next, bots);
     const previous = this.admittedToolsets();
     const admitted = this.admittedToolsets(next);
-    const receipt = this.daemon.reloadMcpToolsets(daemonToolsets(next, this.reserved), sdkRevision);
+    const receipt = this.daemon.reloadMcpToolsets(allToolsets(next, this.reserved), sdkRevision);
     let policyUpdated = false;
     try {
       if (!isDeepStrictEqual(previous, admitted)) {
@@ -270,7 +292,7 @@ export class McpToolsetsController {
       if (persist) await this.store.write(next);
     } catch (error) {
       const rollback = await Promise.allSettled([
-        Promise.resolve().then(() => this.daemon.reloadMcpToolsets(daemonToolsets(this.current, this.reserved), receipt.revision)),
+        Promise.resolve().then(() => this.daemon.reloadMcpToolsets(allToolsets(this.current, this.reserved), receipt.revision)),
         ...(policyUpdated ? [policy.setReadOnlyToolsets(previous)] : []),
       ]);
       const failures = rollback.flatMap(result => result.status === 'rejected' ? [errorMessage(result.reason)] : []);
