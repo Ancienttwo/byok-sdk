@@ -330,7 +330,9 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
       .toEqual([true, true, true]);
     expect(await render(await first.mint(), progress(4, 'w3'))).toMatchObject({ failure: { error: 'widget_not_found' } });
 
-    // K8 does not cancel the started Turn of an archived Bot, so the Turn can still add a widget.
+    // Once K8 has recorded the start, an archive does not cancel the Turn, so it can still add a widget. Before that,
+    // the archive cancels it.
+    await vi.waitFor(() => expect(ledger.snapshot().executions[first.taskId]?.started).toBe(true), { timeout: 10_000 });
     await handlers['k8.archiveBot']({ id: WRITER.id });
     expect(await render(await first.mint(), progress(5))).toMatchObject({ ok: true, value: { id: 'w4' } });
     expect(await duringWait(() => handlers['k8.cancel']({ turnId: first.turnId }), progress(6))).toMatchObject(inactive);
