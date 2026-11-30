@@ -43,6 +43,44 @@ function aligned(ctx: Ctx, values: readonly unknown[], length: number, path: Pat
   if (values.length !== length) rule(ctx, path, 'misaligned', `Expected ${length} values, one for each date, received ${values.length}`);
 }
 
+/** `format: date` states the same rule as zod's long leap-year pattern, which would repeat for every date. */
+const jsonSchemaOf = (schema: z.ZodType) => z.toJSONSchema(schema, {
+  override: ({ jsonSchema }) => {
+    if (jsonSchema.format === 'date') delete jsonSchema.pattern;
+  },
+});
+
+/**
+ * An object with data-defined keys, and the only record schema in this module. `z.record` skips an own `__proto__`
+ * key: it neither checks that member nor returns it. This checks every own member and returns the input object itself,
+ * so the cross-member rules see every key too. `value` must not transform. It stops at one issue more than a failure
+ * reports: zod merges issues with a spread, which overflows the call stack on very many.
+ */
+function record<V extends z.ZodType>(value: V): z.ZodType<Record<string, z.output<V>>>;
+function record<V extends z.ZodType, K extends string>(value: V, key: z.ZodType<K>): z.ZodType<Partial<Record<K, z.output<V>>>>;
+function record(value: z.ZodType, key?: z.ZodType): z.ZodType {
+  const { $schema: _, ...additionalProperties } = jsonSchemaOf(value);
+  return z.unknown().superRefine((input, ctx) => {
+    // `continue: false` keeps the cross-member rules from running on a value that is not a valid record.
+    if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+      ctx.addIssue({ code: 'invalid_type', expected: 'record', input: input as never, continue: false });
+      return;
+    }
+    let found = 0;
+    for (const [name, member] of Object.entries(input)) {
+      if (key && !key.safeParse(name).success) {
+        found += 1;
+        ctx.addIssue({ code: 'unrecognized_keys', keys: [name], input: input as Record<string, unknown>, continue: false });
+      }
+      for (const issue of value.safeParse(member).error?.issues ?? []) {
+        found += 1;
+        ctx.addIssue({ ...issue, path: [name, ...issue.path], continue: false } as Parameters<Ctx['addIssue']>[0]);
+      }
+      if (found > L.issues) return;
+    }
+  }).meta({ type: 'object', additionalProperties });
+}
+
 const label = z.string().max(L.labelChars);
 const cell = z.string().max(L.cellChars);
 const actionLabel = z.string().max(L.actionLabelChars);
@@ -51,6 +89,8 @@ const identifier = z.string().min(1).max(L.identifierChars);
 const isoDate = z.iso.date();
 const nullableNumber = z.number().nullable();
 const count = z.int().nonnegative();
+/** The cap also keeps zod from collecting one issue for each member of an oversized array, which can overflow its call stack. */
+const seriesValues = z.array(nullableNumber).max(L.seriesPoints);
 
 const variant = z.enum(['default', 'muted', 'positive', 'negative', 'warning']);
 /** Host-rendered text only: `links.ts` alone decides whether the URL opens (D8), so no scheme or origin rule here. */
@@ -83,7 +123,7 @@ const CELL = {
 const table = z.strictObject({
   ...baseCommon,
   columns: z.array(z.strictObject({ key: identifier, label, type: z.enum(['text', 'number', 'percent', 'date']) })).min(1).max(L.tableColumns),
-  rows: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()]))).max(L.tableRows),
+  rows: z.array(record(z.union([z.string(), z.number(), z.null()]))).max(L.tableRows),
   total: z.int().optional(),
 }).superRefine((props, ctx) => {
   unique(ctx, props.columns.map(column => column.key), index => ['columns', index, 'key']);
@@ -230,12 +270,12 @@ function coversMatrix(
 export const FINANCE_SNAPSHOTS = {
   metric_compare: z.strictObject({
     ...scaled,
-    values: z.partialRecord(metricId, z.strictObject({ current: nullableNumber, previous: nullableNumber })),
+    values: record(z.strictObject({ current: nullableNumber, previous: nullableNumber }), metricId),
   }),
   statement_chart: z.strictObject({
     ...scaled,
     metricIds: z.array(amountMetric).min(1).max(L.statementMetrics),
-    periods: z.array(z.strictObject({ periodEnd: isoDate, metrics: z.partialRecord(metricId, nullableNumber) })).min(1).max(L.statementPeriods),
+    periods: z.array(z.strictObject({ periodEnd: isoDate, metrics: record(nullableNumber, metricId) })).min(1).max(L.statementPeriods),
   }).superRefine((snapshot, ctx) => {
     snapshot.periods.forEach((period, index) => exactKeys(ctx, period.metrics, snapshot.metricIds, ['periods', index, 'metrics']));
   }),
@@ -251,7 +291,7 @@ export const FINANCE_SNAPSHOTS = {
       date: isoDate, open: z.number(), high: z.number(), low: z.number(), close: z.number(), volume: count,
     })).min(1).max(L.seriesPoints),
     // The close line is one of the chart's series.
-    movingAverages: z.array(z.strictObject({ window: z.int().min(2), values: z.array(nullableNumber) })).max(L.seriesPerChart - 1),
+    movingAverages: z.array(z.strictObject({ window: z.int().min(2), values: seriesValues })).max(L.seriesPerChart - 1),
   }).superRefine((snapshot, ctx) => {
     ordered(ctx, snapshot.bars.map(bar => bar.date), 'strictly ascending', index => ['bars', index, 'date']);
     snapshot.movingAverages.forEach(({ window, values }, index) => {
@@ -264,7 +304,7 @@ export const FINANCE_SNAPSHOTS = {
     ...dated,
     dates: z.array(isoDate).min(2).max(L.seriesPoints),
     series: z.array(z.strictObject({
-      name: label, role: z.enum(['subject', 'benchmark']), values: z.array(nullableNumber),
+      name: label, role: z.enum(['subject', 'benchmark']), values: seriesValues,
     })).min(1).max(L.seriesPerChart),
   }).superRefine((snapshot, ctx) => {
     ordered(ctx, snapshot.dates, 'strictly ascending', index => ['dates', index]);
@@ -291,7 +331,7 @@ export const FINANCE_SNAPSHOTS = {
     subject: label,
     metrics: z.array(metricId).min(1).max(L.peerMetrics),
     companies: z.array(company).min(1).max(L.seriesPerChart),
-    values: z.partialRecord(metricId, z.record(z.string(), nullableNumber)),
+    values: record(record(nullableNumber), metricId),
   }).superRefine((snapshot, ctx) => {
     coversMatrix(ctx, snapshot, 'values', snapshot.values);
     if (!snapshot.companies.some(({ code }) => code === snapshot.subject)) rule(ctx, ['subject'], 'enum', 'subject must be the code of a company');
@@ -301,7 +341,7 @@ export const FINANCE_SNAPSHOTS = {
     metrics: z.array(metricId).min(1).max(L.tableRows),
     // One column holds the metric names.
     companies: z.array(company).min(1).max(L.tableColumns - 1),
-    cells: z.partialRecord(metricId, z.record(z.string(), z.strictObject({ value: z.number(), asOf: isoDate }).nullable())),
+    cells: record(record(z.strictObject({ value: z.number(), asOf: isoDate }).nullable()), metricId),
   }).superRefine((snapshot, ctx) => coversMatrix(ctx, snapshot, 'cells', snapshot.cells)),
   event_timeline: z.strictObject({
     ...dated,
@@ -354,48 +394,40 @@ const widgetItemId = z.string().regex(/^w(?:0|[1-9][0-9]*)$/) as unknown as z.Zo
 const snapshotRef = z.strictObject({
   server: z.string(),
   tool: z.string(),
-  input: z.record(z.string(), z.unknown()),
+  input: record(z.unknown()),
   pointer: z.string().optional(),
 });
 
 const envelope = { specVersion: z.literal(1).optional(), replaces: widgetItemId.optional() };
 
-/** The closed arguments schema of each component in the Host catalog. */
-export const ARGS_SCHEMAS: ReadonlyMap<string, z.ZodType> = new Map<string, z.ZodType>([
-  ...Object.entries(BASE_PROPS).map(([component, props]) =>
-    [component, z.strictObject({ ...envelope, component: z.literal(component), props })] as const),
-  ...Object.entries(FINANCE_PROPS).map(([component, props]) =>
-    [component, z.strictObject({ ...envelope, component: z.literal(component), props, snapshotRef })] as const),
-]);
+/** The one component table. The validator and the advertised schema both derive from it. */
+const COMPONENTS: readonly { name: string; props: z.ZodType; finance: boolean }[] = [
+  ...Object.entries(BASE_PROPS).map(([name, props]) => ({ name, props, finance: false })),
+  ...Object.entries(FINANCE_PROPS).map(([name, props]) => ({ name, props, finance: true })),
+];
 
-const named = (schema: z.ZodType, title: string): z.ZodType => schema.meta({ title });
+/** The closed arguments schema of each component in the Host catalog. */
+export const ARGS_SCHEMAS: ReadonlyMap<string, z.ZodType> = new Map(COMPONENTS.map(({ name, props, finance }) =>
+  [name, z.strictObject({ ...envelope, component: z.literal(name), props, ...(finance ? { snapshotRef } : {}) })]));
+
+/** One branch for each distinct props schema, titled with every component that uses it. */
+const propsBranches = [...new Set(COMPONENTS.map(({ props }) => props))].map(props =>
+  props.meta({ title: COMPONENTS.filter(component => component.props === props).map(({ name }) => name).join(', ') }));
 
 /**
- * The advertised arguments: one closed root object without a combinator, built from the same props schemas. It
- * accepts everything that `ARGS_SCHEMAS` accepts; only `ARGS_SCHEMAS` enforces which `props` and `snapshotRef` go with
- * a `component`.
+ * The `inputSchema` of `render_widget`. It accepts everything that `ARGS_SCHEMAS` accepts, and more: its root is one
+ * object, because OpenAI refuses a root union in strict mode, so it cannot pair a `component` with its `props` and
+ * `snapshotRef`. `ARGS_SCHEMAS` enforces that pairing.
  */
-export const renderWidgetInput = z.strictObject({
+export const renderWidgetInputSchema = jsonSchemaOf(z.strictObject({
   ...envelope,
   replaces: envelope.replaces.describe('The id of an existing widget of the same component to update in place.'),
-  component: z.enum([...ARGS_SCHEMAS.keys()]),
-  props: z.union([
-    ...Object.entries(BASE_PROPS).map(([component, props]) => named(props, component)),
-    named(FINANCE_PROPS.metric_compare, 'metric_compare'),
-    named(financeCommon, 'every other finance component'),
-  ]).describe('The props of the chosen component; each schema is titled with its component.'),
+  component: z.enum(COMPONENTS.map(({ name }) => name)),
+  props: z.union(propsBranches).describe('The props of the chosen component; each schema is titled with its components.'),
   snapshotRef: snapshotRef.optional().describe(
-    `Where the figures come from: the exact server, tool and input of a data tool call made earlier in this task, and an optional JSON Pointer into its result. Required for ${Object.keys(FINANCE_SNAPSHOTS).join(', ')}; not allowed for any other component.`,
+    `Where the figures come from: the exact server, tool and input of a data tool call made earlier in this task, and an optional JSON Pointer into its result. Required for ${COMPONENTS.filter(({ finance }) => finance).map(({ name }) => name).join(', ')}; not allowed for any other component.`,
   ),
-});
-
-/** The `inputSchema` of `render_widget`. */
-export const renderWidgetInputSchema = z.toJSONSchema(renderWidgetInput, {
-  // `format: date` states the same rule as zod's long leap-year pattern, which would repeat for every date.
-  override: ({ jsonSchema }) => {
-    if (jsonSchema.format === 'date') delete jsonSchema.pattern;
-  },
-});
+}));
 
 // Types
 
