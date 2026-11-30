@@ -5,6 +5,7 @@ import {
   McpToolsetDefinitionRevisionConflictError, McpToolsetRevisionConflictError, McpToolsetValidationError,
   type Daemon, type McpToolsetConfig, type McpToolsetRegistryStatus, type McpToolsetReloadReceipt,
 } from '@byok-sdk/client';
+import { CONFIGURED_TOOLSETS_MAX_ITEMS } from '@byok-sdk/protocol';
 import { collidingMcpToolsetServerName } from '@byok-sdk/protocol/constants';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { BotToolsetRefusal } from '../../bridge/domains/k8.ts';
@@ -97,6 +98,16 @@ function serverNames(config: unknown): string[] {
 export function reservedToolsetConflict({ toolsets }: McpToolsetsFile, reserved: readonly string[]): string | undefined {
   return Object.entries(toolsets).find(([id, { config }]) =>
     reserved.includes(id) || collidingMcpToolsetServerName([reserved, serverNames(config)]) !== undefined)?.[0];
+}
+
+/**
+ * Why the saved toolsets do not fit in the SDK registry beside the reserved ones. Every entry counts, admitted for Bots
+ * or not. With nothing reserved, the SDK alone checks its own limit.
+ */
+export function userToolsetLimitProblem({ toolsets }: McpToolsetsFile, reserved: readonly string[]): string | undefined {
+  const limit = CONFIGURED_TOOLSETS_MAX_ITEMS - reserved.length;
+  if (reserved.length === 0 || Object.keys(toolsets).length <= limit) return undefined;
+  return `the limit is ${limit} user toolsets, because this app reserves ${reserved.length} (${reserved.join(', ')})`;
 }
 
 function registryCollision(registry: McpToolsetsFile, ids: readonly string[]): string | undefined {
@@ -276,6 +287,8 @@ export class McpToolsetsController {
     if (conflict !== undefined) {
       throw new McpToolsetValidationError('mcp_toolset_reserved_server', `MCP toolset ${JSON.stringify(conflict)} uses an id or a server name that this app reserves`);
     }
+    const limitProblem = userToolsetLimitProblem(next, this.reservedIds);
+    if (limitProblem !== undefined) throw new McpToolsetValidationError('mcp_toolset_limit_exceeded', `Too many MCP toolsets: ${limitProblem}`);
     const policy = this.usePolicy();
     const bots = policy.bots();
     this.assertUnused(next, bots);

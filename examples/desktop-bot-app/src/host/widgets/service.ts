@@ -40,9 +40,15 @@ export interface WidgetServiceOptions {
   readonly conversation: Pick<Conversation, 'widgetCaller'>;
   readonly store: Pick<HostStore, 'writeWidget'>;
   readonly changed: () => void;
+  /** Aborts when the Host starts to shut down, which can be long before `close()`. */
+  readonly shutdownSignal?: AbortSignal | undefined;
 }
 
-/** Authorizes, validates and writes `render_widget` calls. It never logs or echoes an assertion, an argument or a body. */
+/**
+ * Authorizes, validates and writes `render_widget` calls. It never logs, and an error never echoes an assertion, a
+ * nonce, a context path, a raw body or an argument value. A schema refusal returns the structured issues of
+ * `validateWidgetArgs`, whose JSON Pointers can contain keys from the arguments.
+ */
 export class WidgetService {
   readonly #options: WidgetServiceOptions;
   readonly #calls = new Set<Promise<Response>>();
@@ -53,7 +59,7 @@ export class WidgetService {
   }
 
   readonly handle: WidgetHandler = request => {
-    if (this.#closing) return Promise.resolve(refused(503, 'unavailable'));
+    if (this.#closing || this.#options.shutdownSignal?.aborted) return Promise.resolve(refused(503, 'unavailable'));
     const call = this.#answer(request).catch(() => refused(500, 'internal'));
     this.#calls.add(call);
     return call.finally(() => this.#calls.delete(call));

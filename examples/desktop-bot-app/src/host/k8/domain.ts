@@ -68,6 +68,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<K
   });
   const widgets = new WidgetService({
     server: context.server, serverUrl: context.daemonConfig.serverUrl, conversation, store, changed: () => service.changed(),
+    shutdownSignal: context.shutdownSignal,
   });
   context.widgets?.bind(widgets.handle);
   return {
