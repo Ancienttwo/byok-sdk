@@ -37,28 +37,57 @@ function issuesOf(error: z.ZodError, base = ''): ResultIssue[] {
     : [{ pointer: base + pointerOf(issue.path), keyword: keywordOf(issue), message: issue.message }]);
 }
 
-function overCap(what: string, value: unknown, cap: number): ResultIssue[] | undefined {
-  const bytes = Buffer.byteLength(JSON.stringify(value));
-  return bytes > cap ? [{ pointer: '', keyword: 'over-cap', message: `The ${what} is ${bytes} bytes of JSON; the cap is ${cap}` }] : undefined;
+/**
+ * Whether the value takes more than `cap` UTF-8 bytes as JSON. `JSON.stringify` overflows the call stack on nesting
+ * that fits in the arguments cap, so this keeps its own stack. It stops at the cap.
+ */
+function exceeds(value: unknown, cap: number): boolean {
+  let bytes = 0;
+  const pending = [value];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (typeof node === 'string') bytes += Buffer.byteLength(JSON.stringify(node));
+    else if (typeof node !== 'object' || node === null) bytes += String(node).length;
+    else {
+      const members = Object.values(node);
+      bytes += 2 + Math.max(0, members.length - 1);
+      if (!Array.isArray(node)) for (const key of Object.keys(node)) bytes += Buffer.byteLength(JSON.stringify(key)) + 1;
+      if (bytes <= cap) for (const member of members) pending.push(member);
+    }
+    if (bytes > cap) return true;
+  }
+  return false;
 }
 
-/** The first path that nests deeper than the limit. The recursion stops there, so the depth of the input does not bound it. */
-function tooDeep(value: unknown, path: readonly string[] = []): readonly string[] | undefined {
-  if (value === null || typeof value !== 'object') return undefined;
-  if (path.length === WIDGET_LIMITS.jsonDepth) return path;
+function tooLarge(what: string, cap: number) {
+  return refuse('widget_too_large', 'over-cap', [{ pointer: '', keyword: 'over-cap', message: `The ${what} is over the cap of ${cap} bytes of JSON` }]);
+}
+
+/**
+ * The first place where a value is not JSON data, such as the `Infinity` that `JSON.parse` makes of `1e999`, or nests
+ * too deep. It descends no further than the limit. Every value passes this check before zod, which recurses, sees it.
+ */
+function jsonFault(value: unknown, base = '', path: readonly string[] = []): ResultIssue | undefined {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value)) return undefined;
+  const pointer = base + pointerOf(path);
+  if (typeof value !== 'object') return { pointer, keyword: 'not-plain-json', message: 'Not a JSON value' };
+  if (path.length === WIDGET_LIMITS.jsonDepth) {
+    return { pointer, keyword: 'too-deep', message: `Nests JSON deeper than ${WIDGET_LIMITS.jsonDepth} levels` };
+  }
   for (const [key, child] of Object.entries(value)) {
-    const found = tooDeep(child, [...path, key]);
-    if (found) return found;
+    const fault = jsonFault(child, base, [...path, key]);
+    if (fault) return fault;
   }
   return undefined;
 }
 
-/** Checks the arguments of one call, as parsed from JSON. An argument over the byte cap is not inspected further. */
-export function validateWidgetArgs(args: Readonly<Record<string, unknown>>): WidgetOutcome<ModelArgs> {
-  const large = overCap('arguments object', args, WIDGET_LIMITS.argsBytes);
-  if (large) return refuse('widget_too_large', 'over-cap', large);
-
-  const { component } = args;
+/** Checks the arguments of one call. Arguments over the byte cap are not inspected further. */
+export function validateWidgetArgs(args: unknown): WidgetOutcome<ModelArgs> {
+  if (exceeds(args, WIDGET_LIMITS.argsBytes)) return tooLarge('arguments object', WIDGET_LIMITS.argsBytes);
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) {
+    return refuse('widget_invalid', 'schema-mismatch', [{ pointer: '', keyword: 'type', message: 'The arguments must be an object' }]);
+  }
+  const component = 'component' in args ? args.component : undefined;
   if (typeof component !== 'string') {
     return refuse('widget_invalid', 'schema-mismatch', [{ pointer: '/component', keyword: 'type', message: 'component must be a string' }]);
   }
@@ -67,23 +96,18 @@ export function validateWidgetArgs(args: Readonly<Record<string, unknown>>): Wid
     return refuse('widget_unknown_component', 'unknown-component', [{ pointer: '/component', keyword: 'enum', message: 'Not a component of the Host catalog' }]);
   }
 
-  const deep = tooDeep(args);
-  if (deep) {
-    return refuse('widget_invalid', 'too-deep', [{
-      pointer: pointerOf(deep), keyword: 'too-deep', message: `The arguments nest JSON deeper than ${WIDGET_LIMITS.jsonDepth} levels`,
-    }]);
-  }
+  const fault = jsonFault(args);
+  if (fault) return refuse('widget_invalid', fault.keyword, [fault]);
   const parsed = schema.safeParse(args);
   return parsed.success ? { ok: true, value: parsed.data as ModelArgs } : refuse('widget_invalid', 'schema-mismatch', issuesOf(parsed.error));
 }
 
-/** RFC 6901. A pointer that selects nothing, or is malformed, gives `undefined`, which is not a JSON value. */
+const isPointer = (pointer: string): boolean => (pointer === '' || pointer.startsWith('/')) && !/~(?![01])/.test(pointer);
+
+/** Follows a well-formed RFC 6901 pointer. `undefined`, which is not a JSON value, means that it selects nothing. */
 function select(document: unknown, pointer: string): unknown {
-  if (pointer === '') return document;
-  const [root, ...tokens] = pointer.split('/');
-  if (root !== '' || /~(?![01])/.test(pointer)) return undefined;
   let node = document;
-  for (const raw of tokens) {
+  for (const raw of pointer.split('/').slice(1)) {
     const token = raw.replace(/~1/g, '/').replace(/~0/g, '~');
     if (node === null || typeof node !== 'object' || !Object.hasOwn(node, token)) return undefined;
     if (Array.isArray(node) && !/^(?:0|[1-9][0-9]*)$/.test(token)) return undefined;
@@ -94,10 +118,17 @@ function select(document: unknown, pointer: string): unknown {
 
 function validateSnapshot(args: FinanceModelArgs, payload: unknown): WidgetOutcome<FinanceSnapshotMap[FinanceModelArgs['component']]> {
   const base = args.snapshotRef.pointer ?? '';
+  if (!isPointer(base)) {
+    // The text is not echoed: a malformed pointer is not a valid issue pointer.
+    return refuse('snapshot_invalid', 'pointer-malformed', [{ pointer: '', keyword: 'pointer', message: 'snapshotRef.pointer is not a JSON Pointer' }]);
+  }
   const selected = select(payload, base);
   if (selected === undefined) {
     return refuse('snapshot_invalid', 'pointer-not-found', [{ pointer: base, keyword: 'pointer', message: 'snapshotRef.pointer selects nothing in the tool result' }]);
   }
+  // Only the selected value, so a pointer can reach a valid part of a deep result. No snapshot schema nests deeper than 4.
+  const fault = jsonFault(selected, base);
+  if (fault) return refuse('snapshot_invalid', fault.keyword, [fault]);
   const parsed = FINANCE_SNAPSHOTS[args.component].safeParse(selected);
   if (!parsed.success) return refuse('snapshot_invalid', 'schema-mismatch', issuesOf(parsed.error, base));
   if (args.component === 'metric_compare') {
@@ -153,6 +184,5 @@ export function buildWidgetItem(args: ModelArgs, identity: { id: WidgetItemId; r
     const content = { ...common, snapshot: null } as HostItem;
     item = { ...content, ...present(content) } as HostItem;
   }
-  const large = overCap('resolved item', item, WIDGET_LIMITS.itemBytes);
-  return large ? refuse('widget_too_large', 'over-cap', large) : { ok: true, value: item };
+  return exceeds(item, WIDGET_LIMITS.itemBytes) ? tooLarge('resolved item', WIDGET_LIMITS.itemBytes) : { ok: true, value: item };
 }

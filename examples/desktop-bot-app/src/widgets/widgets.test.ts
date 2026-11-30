@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { ADDED, GOLDEN, HOST_REFUSED, LIVE_UPDATES, peers, priceTrend, REFUSED, relativeTrend } from './fixtures.ts';
 import { WIDGET_LIMITS } from './limits.ts';
 import {
-  ARGS_SCHEMAS, FINANCE_SNAPSHOTS, renderWidgetInput, renderWidgetInputSchema, type FinanceComponent, type FinanceModelArgs,
+  ARGS_SCHEMAS, FINANCE_SNAPSHOTS, renderWidgetInputSchema, type FinanceComponent, type FinanceModelArgs,
 } from './spec.ts';
 import type { WidgetFailure, WidgetOutcome } from './types.ts';
 import { buildWidgetItem, validateWidgetArgs } from './validate.ts';
 
 const first = { id: 'w1', rev: 1 } as const;
 const ref = { server: 'findata', tool: 'get', input: {} };
+const nested = (depth: number): unknown => JSON.parse('['.repeat(depth) + ']'.repeat(depth));
+/** Read back from the emitted JSON Schema, not from the zod schema that it came from. */
+const advertised = z.fromJSONSchema(JSON.parse(JSON.stringify(renderWidgetInputSchema)));
 const submit = { actionId: 'go', label: 'Go' };
 const option = { id: 'a', label: 'A' };
 
@@ -36,7 +40,11 @@ describe('golden fixtures', () => {
     const parsed = validateWidgetArgs({ ...args });
     expect(parsed).toEqual({ ok: true, value: args });
     expect(buildWidgetItem(args, { id: item.id, rev: item.rev }, payload)).toEqual({ ok: true, value: item });
-    expect(renderWidgetInput.safeParse(args).success).toBe(true);
+    expect(advertised.safeParse(args).success).toBe(true);
+  });
+
+  it('cover every component, so each one is checked against the advertised schema', () => {
+    expect(new Set([...GOLDEN, ...ADDED].map(({ args }) => args.component))).toEqual(new Set(ARGS_SCHEMAS.keys()));
   });
 
   it.each(REFUSED)('$name is refused by the spec', ({ args, payload, error, pointers }) => {
@@ -54,6 +62,45 @@ describe('arguments', () => {
 
   it('reports only widget_too_large over the byte cap, whatever else is wrong', () => {
     expect(summary(render({ component: 'nope', props: 'x'.repeat(WIDGET_LIMITS.argsBytes) }))).toEqual(['widget_too_large', ' over-cap']);
+  });
+
+  it.each([null, undefined, [], 'text', 1])('refuses %j', args => {
+    expect(summary(validateWidgetArgs(args))).toEqual(['widget_invalid', ' type']);
+  });
+
+  it('refuses deep nesting under the byte cap as invalid, and over it as too large', () => {
+    expect(summary(validateWidgetArgs({ component: 'text', props: nested(8_000) }))).toEqual(['widget_invalid', `/props${'/0'.repeat(7)} too-deep`]);
+    expect(summary(validateWidgetArgs({ component: 'text', props: nested(40_000) }))).toEqual(['widget_too_large', ' over-cap']);
+  });
+
+  it('measures the same bytes as JSON.stringify', () => {
+    const args = { component: 'nope', 'ké"y': ['漲😀\n\ud800', -0, 1.5e21, true, null, {}, []], pad: '' };
+    args.pad = 'x'.repeat(WIDGET_LIMITS.argsBytes - Buffer.byteLength(JSON.stringify(args)));
+    expect(failure(validateWidgetArgs(args)).error).toBe('widget_unknown_component');
+    expect(failure(validateWidgetArgs({ ...args, pad: `${args.pad}x` })).error).toBe('widget_too_large');
+  });
+
+  it('returns snapshotRef.input with every own key and value', () => {
+    const input = '{"__proto__":{"__proto__":[1]},"constructor":null,"code":"HBLH"}';
+    const parsed = validateWidgetArgs({ component: 'price_chart', props: {}, snapshotRef: { ...ref, input: JSON.parse(input) } });
+    expect(parsed.ok && JSON.stringify((parsed.value as FinanceModelArgs).snapshotRef.input)).toBe(input);
+  });
+
+  it('refuses a number that JSON.parse made infinite', () => {
+    const input = JSON.parse('{"a":[{"b":1e999}]}');
+    expect(summary(validateWidgetArgs({ component: 'price_chart', props: {}, snapshotRef: { ...ref, input } })))
+      .toEqual(['widget_invalid', '/snapshotRef/input/a/0/b not-plain-json']);
+  });
+
+  it('checks and keeps an own __proto__ cell like any other', () => {
+    const table = (key: string, row: string) => ({
+      component: 'table', props: { columns: [{ key, label: '', type: 'text' }], rows: [JSON.parse(row)] },
+    });
+    const kept = table('__proto__', '{"__proto__":"x"}');
+    expect(JSON.stringify(validateWidgetArgs(kept))).toBe(JSON.stringify({ ok: true, value: kept }));
+    expect(advertised.safeParse(kept).success).toBe(true);
+    expect(summary(validateWidgetArgs(table('a', '{"__proto__":"x"}')))).toEqual(['widget_invalid', '/props/rows/0/__proto__ unknown-key']);
+    expect(summary(validateWidgetArgs(table('__proto__', '{"__proto__":{}}')))).toEqual(['widget_invalid', '/props/rows/0/__proto__ anyOf']);
   });
 
   it('stops at 20 issues and says so', () => {
@@ -157,6 +204,42 @@ describe('snapshots', () => {
     expect(snapshotIssues('change_list', { asOf, items })).toEqual(['widget_too_large', ' over-cap']);
   });
 
+  it('reports an invalid snapshot as invalid even when it is over the byte cap', () => {
+    const holders = [{ name: 'x'.repeat(WIDGET_LIMITS.itemBytes), heldPercent: 1, heldShares: 1 }];
+    expect(snapshotIssues('shareholding', { asOf, holders, totalHolders: 1 })).toEqual(['snapshot_invalid', '/holders/0/name maxLength']);
+  });
+
+  it('limits the depth of the selected snapshot, not of the tool result around it', () => {
+    const payload = { deep: nested(100_000), snapshot: { asOf, holders: [], totalHolders: 0 } };
+    const at = (pointer: string) => render({ component: 'shareholding', props: {}, snapshotRef: { ...ref, pointer } }, payload);
+    expect(at('/snapshot').ok).toBe(true);
+    expect(summary(at('/deep'))).toEqual(['snapshot_invalid', `/deep${'/0'.repeat(8)} too-deep`]);
+  });
+
+  it.each<[string, FinanceComponent, unknown]>([
+    ['array', 'relative_trend', { ...relativeTrend, series: [{ ...subject, values: Array.from({ length: 200_000 }, () => 'x') }] }],
+    ['record', 'statement_chart', {
+      ...scaled, metricIds: ['revenue'],
+      periods: [{ periodEnd: asOf, metrics: Object.fromEntries(Array.from({ length: 200_000 }, (_, index) => [`k${index}`, 'x'])) }],
+    }],
+  ])('refuses an %s of very many invalid members', (_name, component, snapshot) => {
+    expect(snapshotIssues(component, snapshot)[0]).toBe('snapshot_invalid');
+  });
+
+  it('checks own __proto__ metric and company keys', () => {
+    const own = JSON.parse('{"__proto__":{}}');
+    const roe = JSON.parse('{"A":1,"__proto__":1}');
+    expect(snapshotIssues('metric_compare', { ...scaled, values: own }, { period: 'FY', metrics: ['roe', 'pb'] })[1]).toBe('/values/__proto__ additionalProperties');
+    expect(snapshotIssues('peer_comparison', { ...scaled, subject: 'A', metrics: ['roe'], companies: [{ code: 'A', name: '' }], values: { roe } }))
+      .toEqual(['snapshot_invalid', '/values/roe/__proto__ unknown-key']);
+  });
+
+  it('does not echo a malformed pointer', () => {
+    const { error, reason, issues } = failure(render({ component: 'shareholding', props: {}, snapshotRef: { ...ref, pointer: 'secret~2' } }, {}));
+    expect({ error, reason, pointer: issues[0]?.pointer }).toEqual({ error: 'snapshot_invalid', reason: 'pointer-malformed', pointer: '' });
+    expect(JSON.stringify(issues)).not.toContain('secret');
+  });
+
   it('follows RFC 6901 escapes and array indexes, and refuses a malformed pointer', () => {
     const snapshot = { asOf, holders: [], totalHolders: 0 };
     const at = (pointer: string) =>
@@ -172,4 +255,25 @@ it('advertises one closed root object that names every component', () => {
   });
   expect(ARGS_SCHEMAS.size).toBe(24);
   for (const union of ['oneOf', 'anyOf', 'allOf']) expect(renderWidgetInputSchema).not.toHaveProperty(union);
+});
+
+it('advertises only keywords that the import in this test enforces', () => {
+  // z.fromJSONSchema ignores a keyword or format that it does not know.
+  const annotations = ['$schema', 'title', 'description'];
+  const enforced = [
+    'type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'const', 'anyOf', 'oneOf', 'pattern', 'format',
+    'minLength', 'maxLength', 'minItems', 'maxItems', 'minimum', 'maximum',
+  ];
+  const unsupported = new Set<string>();
+  const visit = (schema: unknown): void => {
+    if (Array.isArray(schema)) return schema.forEach(visit);
+    if (typeof schema !== 'object' || schema === null) return;
+    for (const [keyword, value] of Object.entries(schema)) {
+      if (![...annotations, ...enforced].includes(keyword) || (keyword === 'format' && value !== 'date')) unsupported.add(keyword);
+      if (keyword === 'properties') Object.values(value as object).forEach(visit);
+      else if (['items', 'additionalProperties', 'anyOf', 'oneOf'].includes(keyword)) visit(value);
+    }
+  };
+  visit(renderWidgetInputSchema);
+  expect([...unsupported]).toEqual([]);
 });
