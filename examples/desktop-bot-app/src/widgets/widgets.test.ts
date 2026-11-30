@@ -3,11 +3,13 @@ import { z } from 'zod';
 import { ADDED, GOLDEN, HOST_REFUSED, LIVE_UPDATES, peers, priceTrend, REFUSED, relativeTrend } from './fixtures.ts';
 import { WIDGET_LIMITS } from './limits.ts';
 import {
-  ARGS_SCHEMAS, FINANCE_SNAPSHOTS, renderWidgetInputSchema, type FinanceComponent, type FinanceModelArgs, type ModelArgs,
+  BASE_CATALOG, FINANCE_SNAPSHOTS, FULL_CATALOG, type FinanceComponent, type FinanceModelArgs, type ModelArgs,
 } from './spec.ts';
 import type { WidgetFailure, WidgetOutcome } from './types.ts';
-import { buildWidgetItem, validateWidgetArgs } from './validate.ts';
+import { buildWidgetItem, validateWidgetArgs as validateArgs } from './validate.ts';
 
+const { argsSchemas: ARGS_SCHEMAS, inputSchema: renderWidgetInputSchema } = FULL_CATALOG;
+const validateWidgetArgs = (args: unknown) => validateArgs(args, FULL_CATALOG);
 const first = { id: 'w1', rev: 1 } as const;
 const ref = { server: 'findata', tool: 'get', input: {} };
 const nested = (depth: number): unknown => JSON.parse('['.repeat(depth) + ']'.repeat(depth));
@@ -334,6 +336,20 @@ it('advertises one closed root object that names every component', () => {
   });
   expect(ARGS_SCHEMAS.size).toBe(24);
   for (const union of ['oneOf', 'anyOf', 'allOf']) expect(renderWidgetInputSchema).not.toHaveProperty(union);
+});
+
+it('limits the base catalog to the 13 components without snapshotRef', () => {
+  const { argsSchemas, inputSchema } = BASE_CATALOG;
+  const base = [...ARGS_SCHEMAS.keys()].filter(name => !Object.hasOwn(FINANCE_SNAPSHOTS, name));
+  expect([...argsSchemas.keys()]).toEqual(base);
+  expect(argsSchemas.size).toBe(13);
+  expect(inputSchema).toMatchObject({ properties: { component: { enum: base } } });
+  expect(JSON.stringify(inputSchema)).not.toContain('snapshotRef');
+  for (const { name, args } of [...GOLDEN, ...LIVE_UPDATES, ...ADDED]) {
+    const parsed = validateArgs({ ...args }, BASE_CATALOG);
+    if (base.includes(args.component)) expect(parsed, name).toEqual({ ok: true, value: args });
+    else expect(summary(parsed), name).toEqual(['widget_unknown_component', '/component enum']);
+  }
 });
 
 it('advertises only keywords that the import in this test enforces', () => {
