@@ -339,6 +339,7 @@ artifact 的动作是 `WidgetAction { widgetId, actionId, actionKey, values }`�
   1. 先查 D2 记录中 `(widgetId, action)` 的绑定。已绑定且 actionKey 相同，是重放：Host 不按当前 rev 重新校验，直接走原提交的 send。D4 事务中写下的 input 条目保存了原提交的消息正文，Host 取这段已存正文，不按当前 rev 重新投影：`recordInput` 遇到同一 actionId 而正文不同会抛 `StoreConflictError`（`src/host/store/store.ts:233-238`）。`send` 以同一 actionId 与已存正文调用 `recordInput`，条目已有 turnId 就返回它，还没有就再调 `bot.input`，K8 按 actionId 去重（`src/host/k8/conversation.ts:112-118`）。重放结果与原提交相同，即使其间 O5 的修订删掉了该 actionId 或选项。
   2. 已绑定而 actionKey 不同，报 `method_failed`（D4）。
   3. 没有绑定，是新提交：按当前 rev 的规格校验 action 与 values（D4），当前 rev 没有该 actionId 或值不在选项中报 `invalid_params`；通过后在一个事务里写绑定与 input 条目，再调 `bot.input`。
+- 修订后需要用户重新作答时，新 rev 使用新的 actionId。
 - 待确认与确认都只看 `k8.act` 的结果，不等新 rev：
   - 调用进行中：该操作的控件禁用，草稿保留值与 actionKey。
   - 返回 `{ turnId }`：UI 清掉 actionKey（D4）。下一次 `k8.view` 的条目在 `acceptedActions` 中带上该 actionId，渲染器锁定控件并显示「已提交」。`acceptedActions` 只列出已确认的绑定：绑定对应的 input 条目已由 `bindInput` 记下 turnId，也就是 `bot.input` 已经返回。事务已提交、`bot.input` 尚未返回或失败时，绑定存在但不进入 `acceptedActions`，此时的 `k8.view` 不锁控件，UI 仍显示调用进行中或按错误处理。它来自 D2 记录与 input 条目，重启与单元格回收后仍然成立，不另建状态。它的变化以新对象、同一 key、同一 `rev` 下发：`rev` 只计模型写入的修订（D6 的 100 次上限）。
@@ -372,7 +373,7 @@ artifact 的 `LIMITS` 与 D6 的数值逐项一致，差别在执行范围。v1 
 
 | # | artifact 问题（`QUESTIONS`） | 裁定 | 理由 |
 |---|---|---|---|
-| 1 | `replaces` 是否是合适的原位更新机制 | 采用 `replaces: <widgetId>` | Owner 裁定见 §5 O5 |
+| 1 | `replaces` 是否是合适的原位更新机制 | 采用 `replaces: <widgetId>` | Owner 裁定见 §5 O5。修订只由模型写入，不采纳 Host 侧刷新，因为数据工具只由引擎调用，Host 按 D5 只解析当前 task 中已观测到的结果，刷新还会在模型之外多出一个 rev 写入者。 |
 | 2 | `replaces` 指向不存在的 widget | 报 `widget_not_found`、不写条目。替换可指向同一 Bot 任一未折叠的 widget，不计入每 Turn 8 个 | 其余拒绝情形见 D6。锚点在第一个 rev 时固定（D2），跨 Turn 更新不移动位置。rev 上限 100 已防循环 |
 | 3 | `replaces` 能否改变组件 | 组件必须相同，否则报 `widget_invalid` | 换组件就是新 widget，D2 的固定高度按组件成立 |
 | 4 | `specVersion` 放在哪里 | 修改 | 参数中可缺省、只接受 1，其余报 `widget_invalid`；条目上必带。不写 `upgrade_required` 条目，理由见 D7.1 表 |
