@@ -51,6 +51,8 @@ function Row({ item }: { item: ConversationItem }) {
     );
     case 'ended': return <Ended end={item.end} />;
     case 'question': return <QuestionCard item={item} />;
+    // This renderer draws no widget and shows none of its data (ADR-053 D9).
+    case 'widget': return <p className="conv-muted" role="status">This app cannot show this widget.</p>;
   }
 }
 

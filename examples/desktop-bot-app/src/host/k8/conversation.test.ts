@@ -280,7 +280,7 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
     ],
     ended: [ended('t1', 1, 'succeeded', 'reply one'), ended('t2', 4, 'succeeded'), ended('t3', 5, 'cancelled'), ended('t4', 6, 'succeeded')],
     open: [turn('t5')], questions: [{ id: 'q1', turnId: 't4', value: { question: 'Which?', answerKind: 'text' } }],
-    drafts: new Map([['t5', { text: 'typing', state: 'open' as const }]]), taskReasons: new Map(),
+    drafts: new Map([['t5', { text: 'typing', state: 'open' as const }]]), taskReasons: new Map(), widgets: [],
   });
   expect(view.items.map(item => [item.kind, 'folded' in item ? item.folded : undefined])).toEqual([
     ['input', true], ['reply', true], ['clear', undefined], ['input', false], ['ended', false], ['input', false], ['ended', false],

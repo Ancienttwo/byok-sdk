@@ -102,6 +102,7 @@
   "conversation.unavailable": "無法載入對話：%{error}",
   "conversation.waiting": "等待中…",
   "conversation.waitingDetail": "等待中：%{reason}",
+  "conversation.widgetUnsupported": "此應用程式目前還無法顯示這個小工具。",
   "conversation.working": "工作中…",
   "device.active": "進行中的工作數",
   "device.awaitingEnrollment": "等待註冊",
