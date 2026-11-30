@@ -607,6 +607,8 @@ export class ClaudeAdapter implements RuntimeAdapter {
         ...(launchModel === undefined ? [] : ['--model', launchModel]),
         ...(effort === undefined ? [] : ['--effort', effort]),
         ...(resumeSessionId ? ['--resume', resumeSessionId] : []),
+        // Claude stores plan-mode files in its config home, outside the Execution's file scope.
+        '--disallowedTools', 'EnterPlanMode,ExitPlanMode',
         // YOLO by default, as in OAR (`runtimes/claude/session.ts`). Native
         // interactions need the stdio prompt tool to relay AskUserQuestion;
         // the bridge passes every other request through (see the class doc).

@@ -444,6 +444,7 @@ function runProbeOrTurnFlow() {
     '--tools': true,
     '--resume': true,
     '--dangerously-skip-permissions': false,
+    '--disallowedTools': true,
     '--permission-mode': true,
     '--permission-prompt-tool': true,
     '--mcp-config': true,
