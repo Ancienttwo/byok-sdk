@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -453,19 +454,63 @@ describe('the widget store', () => {
     expect(error(store.writeWidget(progress(1, 'w9'), turn('t4')))).toBe('widget_not_found');
   });
 
+  it('refuses a malformed stored item on a read and on a replace, and keeps its row', () => {
+    const store = open();
+    store.saveBot(WRITER, () => {});
+    expect(error(store.writeWidget(progress(1), turn('t1')))).toBe('ok');
+    const db = new DatabaseSync(path.join(root, 'store.sqlite'));
+    cleanups.push(() => { db.close(); });
+    const stored = () => (db.prepare('SELECT item FROM widgets WHERE id = 1').get() as { item: string }).item;
+    const put = (item: unknown) => { db.prepare('UPDATE widgets SET item = ? WHERE id = 1').run(JSON.stringify(item)); };
+    const valid = JSON.parse(stored()) as Record<string, unknown>;
+    const without = (key: string) => Object.fromEntries(Object.entries(valid).filter(([name]) => name !== key));
+    const malformed: unknown[] = [
+      null, [valid], { ...valid, kind: 'input' }, { ...valid, specVersion: 2 }, { ...valid, id: 'w2' },
+      { ...valid, rev: 0 }, { ...valid, rev: 1.5 }, { ...valid, rev: WIDGET_LIMITS.revsPerWidget + 1 },
+      { ...valid, component: '' }, { ...valid, props: [] }, { ...valid, state: 'unknown' },
+      without('snapshot'), { ...valid, snapshot: [] }, { ...valid, acceptedActions: [1] },
+    ];
+    for (const item of malformed) {
+      put(item);
+      const row = stored();
+      expect(() => store.widgets(WRITER.id), row).toThrow('Invalid item for widget 1');
+      expect(() => store.writeWidget(progress(2, 'w1'), turn('t1')), row).toThrow('Invalid item for widget 1');
+      expect(stored()).toBe(row);
+    }
+    const degraded = { ...valid, state: 'degraded', snapshot: {}, acceptedActions: ['a1'] };
+    put(degraded);
+    expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, item: degraded }]);
+  });
+
   it.each([
     ['before', [], 0],
     ['after', ['w1'], 1],
   ] as const)('keeps a process stop %s the commit consistent', (when, ids, counter) => {
     open().saveBot(WRITER, () => {});
-    const script = `const { HostStore } = await import(process.argv[1]);
+    // Before the commit, the child stops after the real counter update, which is the first of the two writes. It reports
+    // what it saw, so the test cannot pass without reaching that point.
+    const script = `const { writeSync } = await import('node:fs');
+      const { DatabaseSync } = await import('node:sqlite');
+      const { HostStore } = await import(process.argv[1]);
+      const { prepare } = DatabaseSync.prototype;
+      if (process.argv[3] === 'before') DatabaseSync.prototype.prepare = function (sql) {
+        const statement = prepare.call(this, sql);
+        if (!sql.startsWith('UPDATE meta') || !sql.includes('widget_seq')) return statement;
+        return { run: (...values) => {
+          statement.run(...values);
+          const counter = prepare.call(this, "SELECT value FROM meta WHERE key = 'widget_seq'").get().value;
+          const widgets = prepare.call(this, 'SELECT count(*) AS n FROM widgets').get().n;
+          writeSync(1, JSON.stringify({ inTransaction: this.isTransaction, counter, widgets }));
+          process.exit(0);
+        } };
+      };
       const store = HostStore.open(process.argv[2]);
-      let checks = 0;
-      const activeTurn = () => { if (process.argv[3] === 'before' && ++checks === 2) process.exit(0); return { id: 't1', botId: 'writer', source: 'user' }; };
+      const activeTurn = () => ({ id: 't1', botId: 'writer', source: 'user' });
       store.writeWidget({ component: 'progress', props: { label: '', value: 1 } }, { activeTurn, inputRoot: () => undefined });
       process.exit(process.argv[3] === 'after' ? 0 : 1);`;
-    execFileSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', script,
-      pathToFileURL(path.resolve('src/host/store/store.ts')).href, path.join(root, 'store.sqlite'), when]);
+    const seen = execFileSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', script,
+      pathToFileURL(path.resolve('src/host/store/store.ts')).href, path.join(root, 'store.sqlite'), when], { encoding: 'utf8' });
+    expect(seen).toBe(when === 'before' ? JSON.stringify({ inTransaction: true, counter: 1, widgets: 0 }) : '');
     const store = open();
     expect(store.widgets(WRITER.id).map(({ item }) => item.id)).toEqual(ids);
     expect(store.writeWidget(progress(1), turn('t2'))).toEqual({ ok: true, value: { id: `w${counter + 1}`, rev: 1 } });
