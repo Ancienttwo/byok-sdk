@@ -1,7 +1,7 @@
 // Verify deliverables from nsh.mjs package. On Linux, pass the staged AppImage runtime as well.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { accessSync, constants, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import { accessSync, appendFileSync, constants, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -19,6 +19,7 @@ const config = JSON.parse(readFileSync(new URL('../../nsh-app/nsh.json', import.
 const { name, id } = config;
 const { app, resources, runner, stem } = packageLayout(platform, config, out);
 const host = path.join(resources, 'host');
+const installers = [];
 const run = (tool, args, options) => execFileSync(tool, args, { stdio: 'inherit', ...options });
 
 accessSync(runner, constants.X_OK);
@@ -80,6 +81,7 @@ if (platform === 'darwin') {
     }
     rmdirSync(mount);
   }
+  installers.push(dmg);
 } else if (platform === 'win32') {
   const installer = path.join(out, `${name}-setup.exe`);
   run('signtool.exe', ['verify', '/pa', installer]);
@@ -105,21 +107,23 @@ if (platform === 'darwin') {
     }
   }
   console.log(`Installer koffi.node SHA-256 matches the SDK pin (${sdkNativeAssetTargets['win32-x64'].sha256})`);
+  installers.push(installer);
 } else if (platform === 'linux') {
   assert.ok(runtime, 'Linux package smoke requires the AppImage runtime passed to nsh.mjs package');
   const debs = readdirSync(out).filter(file => file.endsWith('.deb'));
   assert.equal(debs.length, 1, `Expected one .deb in ${out}`);
+  const deb = path.join(out, debs[0]);
+  const appImage = path.join(out, `${name}-x86_64.AppImage`);
   const work = mkdtempSync(path.join(tmpdir(), 'byok-nsh-package-smoke-'));
   try {
-    const deb = path.join(work, 'deb');
-    run('dpkg-deb', ['--extract', path.join(out, debs[0]), deb]);
-    verifyLinuxInstall(deb);
+    const debRoot = path.join(work, 'deb');
+    run('dpkg-deb', ['--extract', deb, debRoot]);
+    verifyLinuxInstall(debRoot);
 
     // The packager verifies the embedded runtime prefix. Read the payload at its end
     // without loading the minimum supported distro's FUSE ABI on a newer runner.
     const appDir = path.join(work, 'appimage');
-    run('unsquashfs', ['-no-progress', '-dest', appDir, '-offset', String(statSync(runtime).size),
-      path.join(out, `${name}-x86_64.AppImage`)]);
+    run('unsquashfs', ['-no-progress', '-dest', appDir, '-offset', String(statSync(runtime).size), appImage]);
     accessSync(path.join(appDir, 'AppRun'), constants.X_OK);
     accessSync(path.join(appDir, '.DirIcon'), constants.R_OK);
     verifyLinuxInstall(appDir);
@@ -129,8 +133,38 @@ if (platform === 'darwin') {
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+  installers.push(deb, appImage);
 } else {
   throw new Error(`Unsupported NSH smoke platform: ${platform}`);
 }
 
 console.log(`NSH Mixed package smoke passed on ${platform}-${process.arch}`);
+
+function directoryBytes(directory) {
+  let bytes = 0;
+  for (const entry of readdirSync(directory, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) bytes += statSync(path.join(entry.parentPath, entry.name)).size;
+  }
+  return bytes;
+}
+
+// Size reporting is informational and must leave the smoke verdict intact.
+try {
+  const sizes = [
+    ['Unpacked app', directoryBytes(app)],
+    ['Host directory', directoryBytes(host)],
+    ...installers.map(file => [path.basename(file), statSync(file).size]),
+  ];
+  for (const [label, bytes] of sizes) {
+    console.log(`NSH Mixed package size: ${label} = ${bytes} bytes`);
+  }
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const rows = sizes.map(([label, bytes]) => `| ${label} | ${bytes} |`);
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+      '', `### NSH Mixed package sizes (${platform}-${process.arch})`, '',
+      '| Deliverable | Bytes |', '| --- | ---: |', ...rows, '', '',
+    ].join('\n'));
+  }
+} catch (error) {
+  console.warn(`Could not report NSH Mixed package sizes: ${error.message}`);
+}
