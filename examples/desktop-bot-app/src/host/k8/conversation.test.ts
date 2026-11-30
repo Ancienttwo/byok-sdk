@@ -13,6 +13,7 @@ import { createBotPersonaProjection, type AgentMessageInput } from '@byok-sdk/bo
 import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
 import { readSqliteFileUnchanged } from '@byok-sdk/core/sqlite-node';
 import { RESIDENT_MEMORY_MAX_BYTES } from '@byok-sdk/protocol/constants';
+import { BridgeError } from '../../bridge/protocol.ts';
 import { agentHomesDir } from '../../recovery/stores.ts';
 import { executionCatalog } from '../conversation/catalog.ts';
 import { ConversationService } from '../conversation/service.ts';
@@ -401,6 +402,50 @@ it.each([
     expect(() => HostStore.open(file)).toThrow(StoreFormatError);
     expect(await sha()).toBe(before);
     expect(await readdir(root)).toEqual(entries);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+/** The user's selection of one Bot's MCP toolsets is limited to 16, whatever the Host reserves for itself. */
+it('accepts 16 user toolsets for a Bot and refuses 17', async () => {
+  const fx = await open();
+  const service = new ConversationService({ checkToolsets: () => undefined, conversation: fx.conversation, store: fx.store, server: fx.server,
+    brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }),
+    models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: true, keyProfile: false }], changed: vi.fn() });
+  try {
+    const toolsets = Array.from({ length: 16 }, (_, index) => `toolset-${index}`);
+    await service.saveBot({ ...WRITER, toolsets, toolsetsRevision: '1' });
+    expect(fx.store.roster().bots.map(bot => bot.toolsets)).toEqual([[...toolsets].sort()]);
+    const before = fx.store.roster();
+    await expect(service.saveBot({ ...WRITER, toolsets: [...toolsets, 'toolset-16'], toolsetsRevision: '1' })).rejects.toThrow(BridgeError);
+    expect(fx.store.roster()).toEqual(before);
+  } finally { service.close(); }
+}, 30_000);
+
+/** A saved selection is judged by the same limit, so a row above it is refused as another store format. */
+it('reads 16 saved user toolsets for a Bot and refuses 17', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-toolsets-'));
+  try {
+    const file = path.join(root, 'store.sqlite'), toolsets = Array.from({ length: 16 }, (_, index) => `toolset-${index}`);
+    HostStore.open(file).close();
+    // A row written past this Host's own writers. The store's reader still judges it.
+    const write = (ids: readonly string[]) => {
+      const db = new DatabaseSync(file);
+      db.prepare(`INSERT OR REPLACE INTO bots (id, name, role, persona, model, created, toolsets, skills) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(WRITER.id, WRITER.name, WRITER.role, WRITER.persona, WRITER.model, 0, JSON.stringify(ids), '[]');
+      db.close();
+    };
+    write(toolsets);
+    const store = HostStore.open(file);
+    try {
+      expect(store.roster().bots.map(bot => bot.toolsets)).toEqual([[...toolsets].sort()]);
+    } finally { store.close(); }
+    write([...toolsets, 'toolset-16']);
+    const refused = HostStore.open(file);
+    try {
+      expect(() => refused.roster()).toThrow(StoreFormatError);
+    } finally { refused.close(); }
   } finally {
     await rm(root, { recursive: true, force: true });
   }

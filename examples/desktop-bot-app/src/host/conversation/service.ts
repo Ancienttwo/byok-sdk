@@ -1,11 +1,10 @@
 import path from 'node:path';
 import type { TurnCancelResult } from '@byok-sdk/bot-collaboration/host-kit';
-import { RequiredToolsetsSchema } from '@byok-sdk/protocol';
 import type { ByokServer } from '@byok-sdk/server';
 import type { BotToolsetRefusal } from '../../bridge/domains/k8.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { Conversation } from '../k8/conversation.ts';
-import { StoreConflictError, type HostStore } from '../store/store.ts';
+import { StoreConflictError, UserBotToolsetsSchema, type HostStore } from '../store/store.ts';
 import type { BotProfile } from '../store/types.ts';
 import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
 import { DraftFollowers, type DraftTarget } from './drafts.ts';
@@ -26,7 +25,7 @@ const record = (params: unknown, method: string): Record<string, unknown> => {
 
 function selectedToolsets(input: unknown): readonly string[] {
   if (Array.isArray(input) && input.length === 0) return [];
-  const result = RequiredToolsetsSchema.safeParse(input);
+  const result = UserBotToolsetsSchema.safeParse(input);
   if (!result.success) throw new BridgeError('invalid_params', result.error.issues[0]!.message);
   return result.data;
 }
