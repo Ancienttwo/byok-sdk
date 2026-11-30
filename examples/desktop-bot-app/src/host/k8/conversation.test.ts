@@ -289,7 +289,7 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
   expect(view.items.filter(item => item.kind === 'ended').map(item => item.end.conclusion)).toEqual(['no_reply', 'cancelled']);
   expect(view.items.at(-1)).toMatchObject({ turnId: 't5', draft: { text: 'typing' } });
 
-  // Widgets keep their anchor and key: after its input or status row, in numeric order, and folded by the anchor alone.
+  // Widgets keep their anchor and key: after the status row and before the question, in numeric order, and folded by the anchor alone.
   const widget = (id: `w${number}`, anchor: number, rev = 1) => ({ anchor, item: {
     kind: 'widget' as const, specVersion: 1 as const, id, rev, state: 'ready' as const, component: 'progress' as const, props: { label: id }, snapshot: null,
   } });
@@ -300,12 +300,13 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
       { seq: 4, kind: 'input', botId: 'b', actionId: 'a2', text: 'two', turnId: 't2', at: 0 },
       { seq: 5, kind: 'reply', botId: 'b', turnId: 't2', taskId: 'k2', text: 'reply two', at: 0 },
     ],
-    ended: [], open: [], questions: [], drafts: new Map(), taskReasons: new Map(),
+    ended: [ended('t9', 4, 'succeeded')], open: [turn('t2')], questions: [{ id: 'q9', turnId: 't9', value: { question: 'Which?', answerKind: 'text' } }],
+    drafts: new Map(), taskReasons: new Map(),
     widgets: [widget('w1', 0), widget('w2', 1), widget('w9', 4, rev), widget('w10', 4)],
   }).items.map(item => [item.key, 'folded' in item ? item.folded : undefined, 'rev' in item ? item.rev : undefined]);
   expect(withWidgets(1)).toEqual([
     ['w1', true, 1], ['e1', true, undefined], ['w2', true, 1], ['e3', undefined, undefined],
-    ['e4', false, undefined], ['w9', false, 1], ['w10', false, 1], ['e5', false, undefined],
+    ['e4', false, undefined], ['tt2', undefined, undefined], ['w9', false, 1], ['w10', false, 1], ['qq9', undefined, undefined], ['e5', false, undefined],
   ]);
   expect(withWidgets(2)).toEqual(withWidgets(1).map(([key, folded, rev]) => [key, folded, key === 'w9' ? 2 : rev]));
 
