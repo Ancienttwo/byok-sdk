@@ -1,0 +1,425 @@
+import { z } from 'zod';
+import { WIDGET_LIMITS as L } from './limits.ts';
+
+/**
+ * Widget spec v1 (ADR-053 D7). These schemas are its only definition: the types, the Host validator
+ * (`validate.ts`) and the advertised tool schema all derive from them. Only the Host runs them; a renderer uses
+ * `import type` (D3). Every object with fixed members is closed, and no member carries a style, image, script, free
+ * input or secret (D8).
+ */
+
+type Ctx = z.RefinementCtx;
+type Path = (string | number)[];
+
+/** Adds one cross-member rule issue. `keyword` becomes the issue keyword the model sees. */
+function rule(ctx: Ctx, path: Path, keyword: string, message: string): void {
+  ctx.addIssue({ code: 'custom', path, message, params: { keyword } });
+}
+
+function unique(ctx: Ctx, values: readonly string[], at: (index: number) => Path): void {
+  const seen = new Set<string>();
+  values.forEach((value, index) => {
+    if (seen.has(value)) rule(ctx, at(index), 'duplicate', 'Must be unique');
+    seen.add(value);
+  });
+}
+
+function exactKeys(ctx: Ctx, record: object, keys: readonly string[], path: Path): void {
+  for (const key of new Set(keys)) if (!Object.hasOwn(record, key)) rule(ctx, [...path, key], 'missing-key', 'Missing key');
+  for (const key of Object.keys(record)) if (!keys.includes(key)) rule(ctx, [...path, key], 'unknown-key', 'Unknown key');
+}
+
+/** ISO dates compare as strings. */
+function ordered(ctx: Ctx, dates: readonly string[], order: 'strictly ascending' | 'ascending' | 'descending', at: (index: number) => Path): void {
+  dates.forEach((date, index) => {
+    const previous = dates[index - 1];
+    if (previous === undefined) return;
+    const ok = order === 'descending' ? date <= previous : order === 'ascending' ? date >= previous : date > previous;
+    if (!ok) rule(ctx, at(index), 'order', `Dates must be ${order}`);
+  });
+}
+
+function aligned(ctx: Ctx, values: readonly unknown[], length: number, path: Path): void {
+  if (values.length !== length) rule(ctx, path, 'misaligned', `Expected ${length} values, one for each date, received ${values.length}`);
+}
+
+const label = z.string().max(L.labelChars);
+const cell = z.string().max(L.cellChars);
+const actionLabel = z.string().max(L.actionLabelChars);
+/** ADR-053 limits an identifier's length and sets no character set. */
+const identifier = z.string().min(1).max(L.identifierChars);
+const isoDate = z.iso.date();
+const nullableNumber = z.number().nullable();
+const count = z.int().nonnegative();
+
+const variant = z.enum(['default', 'muted', 'positive', 'negative', 'warning']);
+/** Host-rendered text only: `links.ts` alone decides whether the URL opens (D8), so no scheme or origin rule here. */
+const linkValue = z.strictObject({ label, url: z.string().max(L.urlChars) });
+
+const common = {
+  title: label.optional(),
+  code: label.optional(),
+  size: z.enum(['sm', 'md', 'lg']).optional(),
+  layout: z.enum(['compact', 'full']).optional(),
+};
+const baseCommon = { ...common, asOf: isoDate.optional() };
+
+// Base catalog (D7.3)
+
+const actionSpec = z.strictObject({
+  actionId: identifier,
+  label: actionLabel,
+  destructive: z.boolean().optional(),
+  confirm: z.strictObject({ title: label, body: cell, confirmLabel: actionLabel, cancelLabel: actionLabel.optional() }).optional(),
+});
+
+const CELL = {
+  text: cell,
+  number: z.number(),
+  percent: z.number(),
+  date: isoDate,
+} as const;
+
+const table = z.strictObject({
+  ...baseCommon,
+  columns: z.array(z.strictObject({ key: identifier, label, type: z.enum(['text', 'number', 'percent', 'date']) })).min(1).max(L.tableColumns),
+  rows: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()]))).max(L.tableRows),
+  total: z.int().optional(),
+}).superRefine((props, ctx) => {
+  unique(ctx, props.columns.map(column => column.key), index => ['columns', index, 'key']);
+  const types = new Map(props.columns.map(column => [column.key, column.type]));
+  props.rows.forEach((row, index) => {
+    for (const [key, value] of Object.entries(row)) {
+      const type = types.get(key);
+      if (type === undefined) rule(ctx, ['rows', index, key], 'unknown-key', 'Not a column key');
+      else if (value !== null && !CELL[type].safeParse(value).success) rule(ctx, ['rows', index, key], 'cell-type', `Not a valid ${type} cell`);
+    }
+  });
+  if (props.total !== undefined && props.total < props.rows.length) rule(ctx, ['total'], 'minimum', 'total must be at least the number of rows');
+});
+
+const choice = z.strictObject({
+  ...baseCommon,
+  prompt: label,
+  mode: z.enum(['single', 'multi']),
+  options: z.array(z.strictObject({ id: identifier, label })).min(1).max(L.options),
+  min: z.int().min(1).optional(),
+  max: z.int().optional(),
+  submit: actionSpec,
+}).superRefine((props, ctx) => {
+  unique(ctx, props.options.map(option => option.id), index => ['options', index, 'id']);
+  if (props.mode === 'single') {
+    for (const key of ['min', 'max'] as const) if (props[key] !== undefined) rule(ctx, [key], 'multi-only', 'Only a multi choice takes min and max');
+    return;
+  }
+  const max = props.max ?? props.options.length;
+  if (max > props.options.length) rule(ctx, ['max'], 'maximum', 'max must be at most the number of options');
+  if ((props.min ?? 1) > max) rule(ctx, [props.min === undefined ? 'max' : 'min'], 'range', 'min must be at most max');
+});
+
+/** Preset options only: a model-defined form takes no typed input (D8, I1). */
+const formField = z.discriminatedUnion('type', [
+  z.strictObject({
+    id: identifier,
+    type: z.literal('select'),
+    label,
+    options: z.array(z.strictObject({ value: identifier, label })).min(1).max(L.options),
+    required: z.boolean().optional(),
+    default: identifier.optional(),
+  }),
+  z.strictObject({ id: identifier, type: z.literal('toggle'), label, default: z.boolean().optional() }),
+]);
+
+const form = z.strictObject({
+  ...baseCommon,
+  fields: z.array(formField).min(1).max(L.formFields),
+  submit: actionSpec,
+}).superRefine((props, ctx) => {
+  unique(ctx, props.fields.map(field => field.id), index => ['fields', index, 'id']);
+  props.fields.forEach((field, index) => {
+    if (field.type !== 'select') return;
+    unique(ctx, field.options.map(option => option.value), option => ['fields', index, 'options', option, 'value']);
+    if (field.default !== undefined && !field.options.some(option => option.value === field.default)) {
+      rule(ctx, ['fields', index, 'default'], 'enum', 'The default must be the value of an option');
+    }
+  });
+});
+
+const BLOCK_PROPS = {
+  text: z.strictObject({ ...baseCommon, markdown: z.string().max(L.markdownChars) }),
+  key_value: z.strictObject({
+    ...baseCommon,
+    rows: z.array(z.strictObject({ label, value: z.union([cell, z.number()]), variant: variant.optional() })).min(1).max(L.keyValueRows),
+  }),
+  table,
+  list: z.strictObject({
+    ...baseCommon,
+    items: z.array(z.strictObject({
+      title: label, detail: cell.optional(), status: z.strictObject({ label, variant }).optional(),
+    })).max(L.listItems),
+  }),
+  badge: z.strictObject({ ...baseCommon, items: z.array(z.strictObject({ label, variant })).min(1).max(L.badges) }),
+  status: z.strictObject({ ...baseCommon, label, detail: cell.optional(), variant }),
+  progress: z.strictObject({ ...baseCommon, label, value: z.number().min(0).max(100).optional(), detail: cell.optional() }),
+  metric_tiles: z.strictObject({
+    ...baseCommon,
+    tiles: z.array(z.strictObject({
+      label,
+      value: label,
+      delta: z.strictObject({
+        value: z.number(),
+        unit: z.enum(['percent', 'abs', 'pp']),
+        direction: z.enum(['up', 'down', 'flat']),
+        sentiment: z.enum(['positive', 'negative', 'neutral']).optional(),
+      }).optional(),
+      vs: label.optional(),
+    })).min(L.tiles.min).max(L.tiles.max),
+  }),
+  link: z.strictObject({ ...baseCommon, links: z.array(linkValue).min(1).max(L.links) }),
+};
+
+function block<K extends keyof typeof BLOCK_PROPS>(component: K) {
+  return z.strictObject({ component: z.literal(component), props: BLOCK_PROPS[component] });
+}
+
+/** No `tabs`, and no action surface: a widget has at most one, its own top-level component (D7.3). */
+const tabs = z.strictObject({
+  ...baseCommon,
+  tabs: z.array(z.strictObject({
+    label,
+    blocks: z.array(z.discriminatedUnion('component', [
+      block('text'), block('key_value'), block('table'), block('list'), block('badge'),
+      block('status'), block('progress'), block('metric_tiles'), block('link'),
+    ])),
+  })).min(1).max(L.tabs),
+}).superRefine((props, ctx) => {
+  const blocks = props.tabs.reduce((sum, tab) => sum + tab.blocks.length, 0);
+  if (blocks < 1 || blocks > L.blocks) rule(ctx, ['tabs'], 'blocks', `The tabs must hold 1 to ${L.blocks} blocks in total, received ${blocks}`);
+});
+
+export const BASE_PROPS = {
+  ...BLOCK_PROPS,
+  choice,
+  form,
+  confirm_action: z.strictObject({ ...baseCommon, description: cell, action: actionSpec }),
+  tabs,
+};
+
+// Finance catalog (D7.4)
+
+const AMOUNT_METRICS = ['revenue', 'gross_profit', 'operating_profit', 'parent_net_income', 'operating_cash_flow', 'market_cap'] as const;
+const amountMetric = z.enum(AMOUNT_METRICS);
+const metricId = z.enum([...AMOUNT_METRICS, 'gross_margin', 'roe', 'dividend_yield', 'pe_ttm', 'pb']);
+const currency = z.string().regex(/^[A-Z]{3}$/);
+const company = z.strictObject({ code: label, name: label });
+const dated = { asOf: isoDate };
+const priced = { ...dated, currency };
+const scaled = { ...priced, unit: z.enum(['one', 'thousand', 'ten_thousand', 'million', 'hundred_million']) };
+
+/** Every metric maps every company: a missing figure is `null`, never a missing key. */
+function coversMatrix(
+  ctx: Ctx, snapshot: { metrics: readonly string[]; companies: readonly { code: string }[] }, member: string, matrix: Record<string, object | undefined>,
+): void {
+  const codes = snapshot.companies.map(entry => entry.code);
+  unique(ctx, codes, index => ['companies', index, 'code']);
+  exactKeys(ctx, matrix, snapshot.metrics, [member]);
+  for (const [metric, row] of Object.entries(matrix)) if (row !== undefined) exactKeys(ctx, row, codes, [member, metric]);
+}
+
+/** What the data tool returns at the snapshotRef pointer. The Host copies a valid snapshot as it is (D5, O4). */
+export const FINANCE_SNAPSHOTS = {
+  metric_compare: z.strictObject({
+    ...scaled,
+    values: z.partialRecord(metricId, z.strictObject({ current: nullableNumber, previous: nullableNumber })),
+  }),
+  statement_chart: z.strictObject({
+    ...scaled,
+    metricIds: z.array(amountMetric).min(1).max(L.statementMetrics),
+    periods: z.array(z.strictObject({ periodEnd: isoDate, metrics: z.partialRecord(metricId, nullableNumber) })).min(1).max(L.statementPeriods),
+  }).superRefine((snapshot, ctx) => {
+    snapshot.periods.forEach((period, index) => exactKeys(ctx, period.metrics, snapshot.metricIds, ['periods', index, 'metrics']));
+  }),
+  price_chart: z.strictObject({
+    ...priced,
+    points: z.array(z.tuple([isoDate, z.number()])).min(2).max(L.seriesPoints),
+  }).superRefine((snapshot, ctx) => {
+    ordered(ctx, snapshot.points.map(([date]) => date), 'strictly ascending', index => ['points', index, 0]);
+  }),
+  price_trend: z.strictObject({
+    ...priced,
+    bars: z.array(z.strictObject({
+      date: isoDate, open: z.number(), high: z.number(), low: z.number(), close: z.number(), volume: count,
+    })).min(1).max(L.seriesPoints),
+    // The close line is one of the chart's series.
+    movingAverages: z.array(z.strictObject({ window: z.int().min(2), values: z.array(nullableNumber) })).max(L.seriesPerChart - 1),
+  }).superRefine((snapshot, ctx) => {
+    ordered(ctx, snapshot.bars.map(bar => bar.date), 'strictly ascending', index => ['bars', index, 'date']);
+    snapshot.movingAverages.forEach(({ window, values }, index) => {
+      aligned(ctx, values, snapshot.bars.length, ['movingAverages', index, 'values']);
+      const gap = values.findIndex((value, at) => value === null && at >= window - 1);
+      if (gap !== -1) rule(ctx, ['movingAverages', index, 'values', gap], 'gap', 'Only the first window - 1 values may be null');
+    });
+  }),
+  relative_trend: z.strictObject({
+    ...dated,
+    dates: z.array(isoDate).min(2).max(L.seriesPoints),
+    series: z.array(z.strictObject({
+      name: label, role: z.enum(['subject', 'benchmark']), values: z.array(nullableNumber),
+    })).min(1).max(L.seriesPerChart),
+  }).superRefine((snapshot, ctx) => {
+    ordered(ctx, snapshot.dates, 'strictly ascending', index => ['dates', index]);
+    snapshot.series.forEach(({ values }, index) => {
+      aligned(ctx, values, snapshot.dates.length, ['series', index, 'values']);
+      // Every series shares dates[0] as its zero point, so it must have a usable value there.
+      if (!((values[0] ?? 0) > 0)) rule(ctx, ['series', index, 'values', 0], 'base', 'The first value must be a positive number');
+    });
+  }),
+  financial_trend: z.strictObject({
+    ...priced,
+    periods: z.array(z.strictObject({ periodEnd: isoDate, revenue: nullableNumber, parentNetIncome: nullableNumber })).min(1).max(L.seriesPoints),
+  }).superRefine((snapshot, ctx) => {
+    ordered(ctx, snapshot.periods.map(period => period.periodEnd), 'ascending', index => ['periods', index, 'periodEnd']);
+  }),
+  shareholding: z.strictObject({
+    ...dated,
+    holders: z.array(z.strictObject({ name: label, heldPercent: z.number(), heldShares: count })).max(L.snapshotRows),
+    totalHolders: count,
+    freeFloatPercent: z.number().optional(),
+  }),
+  peer_comparison: z.strictObject({
+    ...scaled,
+    subject: label,
+    metrics: z.array(metricId).min(1).max(L.peerMetrics),
+    companies: z.array(company).min(1).max(L.seriesPerChart),
+    values: z.partialRecord(metricId, z.record(z.string(), nullableNumber)),
+  }).superRefine((snapshot, ctx) => {
+    coversMatrix(ctx, snapshot, 'values', snapshot.values);
+    if (!snapshot.companies.some(({ code }) => code === snapshot.subject)) rule(ctx, ['subject'], 'enum', 'subject must be the code of a company');
+  }),
+  metric_table: z.strictObject({
+    ...scaled,
+    metrics: z.array(metricId).min(1).max(L.tableRows),
+    // One column holds the metric names.
+    companies: z.array(company).min(1).max(L.tableColumns - 1),
+    cells: z.partialRecord(metricId, z.record(z.string(), z.strictObject({ value: z.number(), asOf: isoDate }).nullable())),
+  }).superRefine((snapshot, ctx) => coversMatrix(ctx, snapshot, 'cells', snapshot.cells)),
+  event_timeline: z.strictObject({
+    ...dated,
+    events: z.array(z.strictObject({
+      date: isoDate,
+      type: z.enum(['dividend', 'buyback', 'split', 'bonus', 'rights', 'placing']),
+      title: label,
+      terms: cell,
+      link: linkValue.optional(),
+    })).max(L.snapshotRows),
+  }).superRefine((snapshot, ctx) => {
+    ordered(ctx, snapshot.events.map(event => event.date), 'descending', index => ['events', index, 'date']);
+  }),
+  change_list: z.strictObject({
+    ...dated,
+    items: z.array(z.strictObject({
+      code: label, name: label, changePercent: nullableNumber, series: z.array(z.number()).min(2).max(L.seriesPoints), note: cell,
+    })).max(L.snapshotRows),
+  }),
+};
+
+/** No number and no `asOf`: a finance widget's figures and their date come only from its snapshot. */
+const financeCommon = z.strictObject(common);
+
+export const FINANCE_PROPS = {
+  metric_compare: z.strictObject({
+    ...common,
+    period: label,
+    against: label.optional(),
+    metrics: z.array(metricId).min(L.compareMetrics.min).max(L.compareMetrics.max),
+  }).superRefine((props, ctx) => unique(ctx, props.metrics, index => ['metrics', index])),
+  statement_chart: financeCommon,
+  price_chart: financeCommon,
+  price_trend: financeCommon,
+  relative_trend: financeCommon,
+  financial_trend: financeCommon,
+  shareholding: financeCommon,
+  peer_comparison: financeCommon,
+  metric_table: financeCommon,
+  event_timeline: financeCommon,
+  change_list: financeCommon,
+} satisfies Record<keyof typeof FINANCE_SNAPSHOTS, z.ZodType>;
+
+// render_widget arguments (D7.1)
+
+/** `w` and the Host counter in decimal, without zero padding. Also the transcript key and the `k8.act` itemKey. */
+export type WidgetItemId = `w${number}`;
+const widgetItemId = z.string().regex(/^w(?:0|[1-9][0-9]*)$/) as unknown as z.ZodType<WidgetItemId, WidgetItemId>;
+
+const snapshotRef = z.strictObject({
+  server: z.string(),
+  tool: z.string(),
+  input: z.record(z.string(), z.unknown()),
+  pointer: z.string().optional(),
+});
+
+const envelope = { specVersion: z.literal(1).optional(), replaces: widgetItemId.optional() };
+
+/** The closed arguments schema of each component in the Host catalog. */
+export const ARGS_SCHEMAS: ReadonlyMap<string, z.ZodType> = new Map<string, z.ZodType>([
+  ...Object.entries(BASE_PROPS).map(([component, props]) =>
+    [component, z.strictObject({ ...envelope, component: z.literal(component), props })] as const),
+  ...Object.entries(FINANCE_PROPS).map(([component, props]) =>
+    [component, z.strictObject({ ...envelope, component: z.literal(component), props, snapshotRef })] as const),
+]);
+
+const named = (schema: z.ZodType, title: string): z.ZodType => schema.meta({ title });
+
+/**
+ * The advertised arguments: one closed root object without a combinator, built from the same props schemas. It
+ * accepts everything that `ARGS_SCHEMAS` accepts; only `ARGS_SCHEMAS` enforces which `props` and `snapshotRef` go with
+ * a `component`.
+ */
+export const renderWidgetInput = z.strictObject({
+  ...envelope,
+  replaces: envelope.replaces.describe('The id of an existing widget of the same component to update in place.'),
+  component: z.enum([...ARGS_SCHEMAS.keys()]),
+  props: z.union([
+    ...Object.entries(BASE_PROPS).map(([component, props]) => named(props, component)),
+    named(FINANCE_PROPS.metric_compare, 'metric_compare'),
+    named(financeCommon, 'every other finance component'),
+  ]).describe('The props of the chosen component; each schema is titled with its component.'),
+  snapshotRef: snapshotRef.optional().describe(
+    `Where the figures come from: the exact server, tool and input of a data tool call made earlier in this task, and an optional JSON Pointer into its result. Required for ${Object.keys(FINANCE_SNAPSHOTS).join(', ')}; not allowed for any other component.`,
+  ),
+});
+
+/** The `inputSchema` of `render_widget`. */
+export const renderWidgetInputSchema = z.toJSONSchema(renderWidgetInput, {
+  // `format: date` states the same rule as zod's long leap-year pattern, which would repeat for every date.
+  override: ({ jsonSchema }) => {
+    if (jsonSchema.format === 'date') delete jsonSchema.pattern;
+  },
+});
+
+// Types
+
+type Output<T extends Record<string, z.ZodType>> = { [K in keyof T]: z.output<T[K]> };
+
+export type BasePropsMap = Output<typeof BASE_PROPS>;
+export type FinancePropsMap = Output<typeof FINANCE_PROPS>;
+export type FinanceSnapshotMap = Output<typeof FINANCE_SNAPSHOTS>;
+export type BaseComponent = keyof BasePropsMap;
+export type FinanceComponent = keyof FinanceSnapshotMap;
+export type BlockComponent = keyof typeof BLOCK_PROPS;
+export type Block = { [K in BlockComponent]: { component: K; props: BasePropsMap[K] } }[BlockComponent];
+export type Variant = z.output<typeof variant>;
+export type LinkValue = z.output<typeof linkValue>;
+export type ActionSpec = z.output<typeof actionSpec>;
+export type FormField = z.output<typeof formField>;
+export type MetricId = z.output<typeof metricId>;
+export type AmountUnit = FinanceSnapshotMap['metric_compare']['unit'];
+export type SnapshotRef = z.output<typeof snapshotRef>;
+export type ISODate = z.output<typeof isoDate>;
+
+interface Envelope { specVersion?: 1; replaces?: WidgetItemId }
+export type BaseModelArgs = { [K in BaseComponent]: Envelope & { component: K; props: BasePropsMap[K] } }[BaseComponent];
+export type FinanceModelArgs = {
+  [K in FinanceComponent]: Envelope & { component: K; props: FinancePropsMap[K]; snapshotRef: SnapshotRef }
+}[FinanceComponent];
+export type ModelArgs = BaseModelArgs | FinanceModelArgs;
