@@ -671,7 +671,6 @@ describe('compat v8: corpus coverage and WIRE_ADDITIONS', () => {
 
     expect(requiredReceiverCapabilities(type, extended.payload)).toContain(EXTENDED_TOOLSET_SELECTION_CAPABILITY);
     expect(requiredReceiverCapabilities(type, legacy.payload)).not.toContain(EXTENDED_TOOLSET_SELECTION_CAPABILITY);
-    expect(requiredReceiverCapabilities(type, { requiredToolsets: { length: 17 } })).not.toContain(EXTENDED_TOOLSET_SELECTION_CAPABILITY);
     expect(v8Release.parseMessage(legacy)).toEqual(legacy);
     expect(() => v8Release.decodeEnvelope(extended.raw)).toThrow(v8Release.EnvelopeValidationError);
   });

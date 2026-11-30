@@ -162,7 +162,7 @@ JSON text. A refusal is `isError: true` with `{ code, message, retryAfterSeconds
 | --- | --- | --- | --- |
 | `mcp__byok__byok_whoami` | any valid key | `{}` | `src/tools.ts:123-136` |
 | `mcp__byok__byok_runtimes` | `tasks.read` | `{}`. `installed` is `null` while device presence is stale | `src/tools.ts:140-157` |
-| `mcp__byok__byok_task_submit` | `tasks.dispatch` | `runtime` (required), `instruction` (required, ≤ 32 KiB UTF-8), `toolsets?` (1–16 distinct ids), `clientRequestId?` (1–160 of `A-Za-z0-9._:-`) | `src/tools.ts:161-181`, `src/model.ts:11`, `:125-127`, `src/tools.ts:116` |
+| `mcp__byok__byok_task_submit` | `tasks.dispatch` | `runtime` (required), `instruction` (required, ≤ 32 KiB UTF-8), `toolsets?` (distinct IDs within the SDK's `RequiredToolsetsSchema` limit), `clientRequestId?` (1–160 of `A-Za-z0-9._:-`) | `src/tools.ts:161-181`, `src/model.ts:11`, `:125-127`, `src/tools.ts:116` |
 | `mcp__byok__byok_task_status` | `tasks.read` | `taskId`, `waitSeconds?` 0–50, default 0 | `src/tools.ts:20`, `:185-204` |
 | `mcp__byok__byok_task_cancel` | `tasks.cancel` | `taskId`, `reason?` ≤ 512 bytes | `src/tools.ts:208-224` |
 | `mcp__byok__byok_task_list` | `tasks.read` | `cursor?`, `limit?` 1–50 (default 20), `state?` | `src/tools.ts:21-22`, `:228-248` |
