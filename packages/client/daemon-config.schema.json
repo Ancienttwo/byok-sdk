@@ -2259,6 +2259,10 @@
                     "type": "string"
                   },
                   "description": "Exact Host-approved tool names, granted only to a runtime that declares `mcpToolApprovals`; never an admission requirement. Omitted or empty grants nothing. Local configuration only."
+                },
+                "taskContext": {
+                  "const": true,
+                  "description": "Append a task-context path when this server runs for a task that selected the toolset. Required for requestTaskAssertion."
                 }
               },
               "required": [

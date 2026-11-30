@@ -99,6 +99,6 @@ describe('Host MCP approval definition authority', () => {
   it('rejects server-wide defaults instead of turning them into a tool grant', () => {
     expect(() => new McpToolsetRegistry({ host: { mcpServers: { host: {
       command: '/opt/host-mcp', default_tools_approval_mode: 'approve',
-    } } } } as never)).toThrow(/accepts only command, args and approveTools/);
+    } } } } as never)).toThrow(/accepts only command, args, approveTools and taskContext/);
   });
 });

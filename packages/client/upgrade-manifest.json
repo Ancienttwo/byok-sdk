@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "fd58e274d7cc0ba3bfd871958fd83b8a0f93473ad31b60369b68dbfdbeac3b79"
+    "snapshotSha256": "f3dc59b70c31590d88e6227d521bc65a94309cd799eae2e543f61c7cc1061cf5"
   },
   "configFields": {
     "status": "tracked",
@@ -15,6 +15,16 @@
     "owner": "#1094"
   },
   "entries": [
+    {
+      "id": "host-toolset-task-context",
+      "impact": "breaking",
+      "summary": "Set taskContext: true on every DaemonConfig.mcpToolsets server that calls requestTaskAssertion. The daemon appends the task-context path only to servers that declare it.",
+      "migration": "docs/spec.md#task-scoped-tool-authority-byok-task-assertion-v1",
+      "items": [
+        "config:mcpToolsets",
+        "export:@byok-sdk/client#McpToolsetConfig"
+      ]
+    },
     {
       "id": "bot-profile-toolsets",
       "impact": "additive",
@@ -126,6 +136,13 @@
   ],
   "changes": [
     {
+      "item": "config:mcpToolsets",
+      "change": "changed",
+      "before": "optional schema-sha256=7d4f72ebf918d478",
+      "after": "optional schema-sha256=75671c4df88bc8a7",
+      "entry": "host-toolset-task-context"
+    },
+    {
       "item": "config:runtimes",
       "change": "changed",
       "before": "optional schema-sha256=553ef9189423bdfc",
@@ -207,6 +224,11 @@
       "item": "export:@byok-sdk/client#MCP_TOOLSET_VALIDATION_ERROR_CODES",
       "change": "added",
       "entry": "mcp-toolset-refusal-codes"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpToolsetConfig",
+      "change": "changed",
+      "entry": "host-toolset-task-context"
     },
     {
       "item": "export:@byok-sdk/client#McpToolsetDefinitionRevisionConflictError",

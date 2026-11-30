@@ -6383,6 +6383,7 @@ export interface McpToolsetConfig {
     exposure?: 'direct' | 'search';
     mcpServers: Readonly<Record<string, McpStdioServerConfig & {
         readonly approveTools?: readonly string[];
+        readonly taskContext?: true;
     }>>;
 }
 export type McpToolsetLifecycleState = 'installed' | 'unauthorized' | 'starting' | 'ready' | 'degraded' | 'crashed' | 'incompatible';

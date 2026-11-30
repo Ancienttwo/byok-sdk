@@ -2145,6 +2145,9 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
                   "items": {
                     "type": "string"
                   }
+                },
+                "taskContext": {
+                  "const": true
                 }
               },
               "required": [

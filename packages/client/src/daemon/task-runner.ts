@@ -1138,8 +1138,8 @@ export class TaskRunner {
 
   /**
    * Contract §8.1: append a private context file's path to the argv of each
-   * host toolset server of this task and, where the lane is declared, mint one
-   * nonce per server into that file.
+   * host toolset server that declares taskContext and, where the device
+   * supports the lane, mint one nonce per declared server into that file.
    *
    * Only the SDK writes that file, which is what makes the nonce un-forgeable
    * from configuration: a host-configured argument can name a file, but no
@@ -1152,14 +1152,14 @@ export class TaskRunner {
    * and calling it a task assertion is exactly the fallback §8.1 forbids.
    */
   private withHostToolsetContext(
-    servers: Readonly<Record<string, McpStdioServerConfig>>,
+    resolved: Extract<ResolvedMcpServers, { ok: true }>,
     taskId: string,
     agentRef: AgentRef,
-    toolsetIdByServer: ReadonlyMap<string, string>,
     scratch: ExecutionScratch,
+    prepared: boolean,
     search?: { readonly names: ReadonlySet<string>; readonly nonces: string[] },
   ): Promise<Readonly<Record<string, McpStdioServerConfig>>> {
-    return withHostToolsetContext.call(this, servers, taskId, agentRef, toolsetIdByServer, scratch, search);
+    return withHostToolsetContext.call(this, resolved, taskId, agentRef, scratch, prepared, search);
   }
 
   /**
