@@ -72,84 +72,22 @@ describe("SkillsPanel (#2562 S3)", () => {
     expect(called(app, "add")).toBe(true);
   });
 
-  test("Remove asks first: Escape and Cancel keep the skill, and the confirmation sends its id", async () => {
+  test("a skill's row names the Bots that use it", async () => {
     const app = await launch("folders");
-    const closed = () => app.waitFor("id:skills-remove-dialog", { state: "gone" });
-    const ask = async () => {
-      await app.press("label:Remove notes…");
-      await app.waitFor("id:skills-remove-dialog");
-    };
-    await ask();
-    expect(app.accessibility("id:skills-remove-dialog")?.role).toBe("alertdialog");
-    expect(app.shows("text:This only takes notes out of the library. It never deletes the folder or the skill pack.")).toBe(true);
-    await app.keyboard.press("escape");
-    await closed();
-    await ask();
-    await app.press("id:skills-remove-cancel");
-    await closed();
-    expect(called(app)).toBe(true);
-
-    await ask();
-    await app.press("id:skills-remove-confirm");
-    await closed();
-    expect(called(app, "remove notes")).toBe(true);
-  });
-
-  test("the open confirmation removes only the idle, unused entry that it was opened for", async () => {
-    const app = await launch("folders");
-    const ask = async () => {
-      await app.press("id:show-folders");
-      await app.press("id:skill-notes-remove");
-      await app.waitFor("id:skills-remove-dialog");
-      expect(app.enabled("id:skills-remove-confirm")).toBe(true);
-    };
-    const closed = () => app.waitFor("id:skills-remove-dialog", { state: "gone" });
-    const changes = [
-      ["mod+1", "an action starts"],
-      ["mod+2", "the skill is gone"],
-      ["mod+3", "the entry has another source"],
-      ["mod+4", "the entry has other content"],
-      ["mod+5", "a Bot uses the skill"],
-    ] as const;
-    for (const [keys] of changes) {
-      await ask();
-      await app.keyboard.press(keys);
-      expect(app.enabled("id:skills-remove-confirm")).toBe(false);
-      await expect(app.press("id:skills-remove-confirm")).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
-      await app.press("id:skills-remove-cancel");
-      await closed();
-      expect(called(app)).toBe(true);
-    }
-
-    // A new read of the same entry has new objects.
-    await ask();
-    await app.keyboard.press("mod+6");
-    await app.press("id:skills-remove-confirm");
-    await closed();
-    expect(called(app, "remove notes")).toBe(true);
-  });
-
-  test("a skill that Bots use cannot be removed, and its row names them", async () => {
-    const app = await launch("folders");
-    expect(app.enabled("id:skill-notes-remove")).toBe(true);
-    expect(app.enabled("id:skill-review-remove")).toBe(false);
-    const usage = "Used by Writer, Editor. Remove this skill from each Bot before you remove it from the library.";
+    const usage = "Used by Writer, Editor.";
     expect(app.shows(`id:skill-review >> text:${usage}`)).toBe(true);
   });
 
   test("the running action's button is busy, and every action is disabled", async () => {
     const app = await launch("folders");
-    const cases = [["adding", "skills-add"], ["reloading", "skills-reload"], ["removing", "skill-notes-remove"]] as const;
+    const cases = [["adding", "skills-add"], ["reloading", "skills-reload"]] as const;
     for (const [shown, running] of cases) {
       await app.press(`id:show-${shown}`);
-      for (const id of ["skills-add", "skills-reload", "skill-notes-remove"]) {
+      for (const id of ["skills-add", "skills-reload"]) {
         expect(app.enabled(`id:${id}`)).toBe(false);
         expect(app.accessibility(`id:${id}`)?.busy).toBe(id === running);
       }
     }
-    // Another row stays disabled, but it is not busy.
-    expect(app.enabled("id:skill-tables-remove")).toBe(false);
-    expect(app.accessibility("id:skill-tables-remove")?.busy).toBe(false);
   });
 
   test("an error text or a Host refusal shows above the last list", async () => {
@@ -176,7 +114,7 @@ describe("SkillsPanel (#2562 S3)", () => {
     expect(app.shows("id:skills-agent-Other agent >> text:Takes Bot skills")).toBe(true);
   });
 
-  test("long ids, paths and messages stay inside the panel and the confirmation", async () => {
+  test("long ids, paths and messages stay inside the panel", async () => {
     const app = await launch("long", { width: 560 });
     const right = (selector: string) => {
       const box = app.layout(selector);
@@ -195,10 +133,6 @@ describe("SkillsPanel (#2562 S3)", () => {
     ]) {
       expect(right(selector)).toBeLessThanOrEqual(edge);
     }
-    await app.press(`${row}-remove`);
-    await app.waitFor("id:skills-remove-confirm");
-    const detail = `text:This only takes ${LONG} out of the library. It never deletes the folder or the skill pack.`;
-    expect(right(detail)).toBeLessThanOrEqual(560);
   });
 
   test("the Chinese labels show, and each language has the same arguments", async () => {
