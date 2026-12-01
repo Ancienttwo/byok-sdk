@@ -2487,6 +2487,7 @@ export interface DaemonConfig {
     branding?: DaemonBranding;
     codexSandbox?: CodexSandboxSetting;
     mcpToolsets?: Record<string, McpToolsetConfig>;
+    hostReservedToolsets?: Record<string, McpToolsetConfig>;
     skills?: Record<string, SkillSource>;
     dangerouslyAllowInsecureRemote?: boolean;
     maxTaskOutputBytes?: number;

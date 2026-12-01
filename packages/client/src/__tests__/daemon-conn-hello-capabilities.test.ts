@@ -14,7 +14,7 @@ import { CodexAdapter } from '../adapters/codex/codex-adapter';
 import { freezeRuntimeAdapterDescriptor, type RuntimeAdapter } from '../types';
 import { TestServer } from './fixtures/test-server';
 import { scriptCommand } from './fixtures/script-command';
-import { AGENT_MEMORY_INTENT_CAPABILITY, HARNESS_SERVICE_TIER_CAPABILITY, createEnvelope } from '@byok-sdk/protocol';
+import { AGENT_MEMORY_INTENT_CAPABILITY, EXTENDED_TOOLSET_SELECTION_CAPABILITY, HARNESS_SERVICE_TIER_CAPABILITY, createEnvelope } from '@byok-sdk/protocol';
 import { isAgentMemorySecureFilesystemAvailable } from '../daemon/agent-memory';
 import * as memoryRuntime from '../daemon/agent-memory';
 import { CursorStore } from '../daemon/cursor-store';
@@ -232,7 +232,7 @@ describe('conn.hello.capabilities', () => {
     const hello = await server.waitFor((e) => e.type === 'conn.hello');
     if (hello.type !== 'conn.hello') throw new Error('unreachable');
 
-    expect(hello.payload.capabilities).toEqual(['toolset-selection', 'input-images']);
+    expect(hello.payload.capabilities).toEqual(['toolset-selection', EXTENDED_TOOLSET_SELECTION_CAPABILITY, 'input-images']);
   });
 
   it.each([

@@ -357,6 +357,12 @@ export interface DaemonConfig {
    */
   mcpToolsets?: Record<string, McpToolsetConfig>;
   /**
+   * Toolsets fixed at embedded daemon construction. Offers can require them
+   * by id. They are excluded from discovery, status, reload and the configured
+   * toolset limit. Their ids and server names must be disjoint from mcpToolsets.
+   */
+  hostReservedToolsets?: Record<string, McpToolsetConfig>;
+  /**
    * Device-local skill registry behind wire-level `requiredSkills` ids. Only
    * logical ids cross the SaaS wire; local paths, installed pack names, and
    * skill file bytes stay on the device. Each entry is `{ path }` (an absolute

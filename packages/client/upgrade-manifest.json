@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "9b70707095d47e008210340bd727ccc16bb899f2f5bc6abd7d2a26ac0fa1ace0"
+    "snapshotSha256": "b42fbbf9f8c562d0e79e13f76674b5c4efa4585b3ef89a6fb38a473bf710d061"
   },
   "configFields": {
     "status": "tracked",
@@ -15,6 +15,28 @@
     "owner": "#1094"
   },
   "entries": [
+    {
+      "id": "embedded-host-reserved-toolsets",
+      "impact": "additive",
+      "summary": "Embedded Hosts can set DaemonConfig.hostReservedToolsets at construction. Offers select them by id. Discovery, status, the configured toolset cap, and reload results cover user toolsets. Construction and reload refuse id and server-name overlaps.",
+      "migration": "docs/spec.md#embedded-host-reserved-toolsets",
+      "items": [
+        "config:hostReservedToolsets"
+      ]
+    },
+    {
+      "id": "extended-toolset-selection",
+      "impact": "additive",
+      "summary": "Offers and input preparation support 17 requiredToolsets. Senders require the extended-toolset-selection device flag for lists longer than 16.",
+      "migration": "docs/protocol.md#freeze-rule",
+      "items": [
+        "export:@byok-sdk/protocol#CAPABILITY_FLAGS",
+        "export:@byok-sdk/protocol#EXTENDED_TOOLSET_SELECTION_CAPABILITY",
+        "export:@byok-sdk/protocol#WIRE_ADDITIONS",
+        "export:@byok-sdk/protocol/constants#CAPABILITY_FLAGS",
+        "export:@byok-sdk/protocol/constants#EXTENDED_TOOLSET_SELECTION_CAPABILITY"
+      ]
+    },
     {
       "id": "in-process-task-mcp-observation-index",
       "impact": "additive",
@@ -146,6 +168,12 @@
     }
   ],
   "changes": [
+    {
+      "item": "config:hostReservedToolsets",
+      "change": "added",
+      "after": "optional embedded-only schema-sha256=421bda8258876a6f",
+      "entry": "embedded-host-reserved-toolsets"
+    },
     {
       "item": "config:mcpToolsets",
       "change": "changed",
@@ -427,9 +455,34 @@
       "entry": "task-scoped-skills-runtime-capability"
     },
     {
+      "item": "export:@byok-sdk/protocol#CAPABILITY_FLAGS",
+      "change": "changed",
+      "entry": "extended-toolset-selection"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#EXTENDED_TOOLSET_SELECTION_CAPABILITY",
+      "change": "added",
+      "entry": "extended-toolset-selection"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#WIRE_ADDITIONS",
+      "change": "changed",
+      "entry": "extended-toolset-selection"
+    },
+    {
       "item": "export:@byok-sdk/protocol#collidingMcpToolsetServerName",
       "change": "added",
       "entry": "mcp-toolset-server-name-collision"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#CAPABILITY_FLAGS",
+      "change": "changed",
+      "entry": "extended-toolset-selection"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#EXTENDED_TOOLSET_SELECTION_CAPABILITY",
+      "change": "added",
+      "entry": "extended-toolset-selection"
     },
     {
       "item": "export:@byok-sdk/protocol/constants#collidingMcpToolsetServerName",

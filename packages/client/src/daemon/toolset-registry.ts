@@ -162,18 +162,19 @@ function canonicalToolset(toolset: McpToolsetConfig): unknown {
   return { servers: canonicalServers(toolset), ...(toolset.exposure === 'search' ? { exposure: toolset.exposure } : {}) };
 }
 
-function buildState(configured: McpToolsetConfigInput): McpToolsetRegistrySnapshot {
+function resolveToolsets(configured: McpToolsetConfigInput, field: 'mcpToolsets' | 'hostReservedToolsets') {
+  const label = `DaemonConfig.${field}`;
   if (configured !== undefined && (configured === null || typeof configured !== 'object' || Array.isArray(configured))) {
     throw new McpToolsetValidationError(
       'mcp_toolset_invalid_config',
-      'DaemonConfig.mcpToolsets must be an object keyed by logical toolset id',
+      `${label} must be an object keyed by logical toolset id`,
     );
   }
   const toolsetEntries = Object.entries(configured ?? {});
-  if (toolsetEntries.length > CONFIGURED_TOOLSETS_MAX_ITEMS) {
+  if (field === 'mcpToolsets' && toolsetEntries.length > CONFIGURED_TOOLSETS_MAX_ITEMS) {
     throw new McpToolsetValidationError(
       'mcp_toolset_limit_exceeded',
-      `DaemonConfig.mcpToolsets may contain at most ${CONFIGURED_TOOLSETS_MAX_ITEMS} toolsets`,
+      `${label} may contain at most ${CONFIGURED_TOOLSETS_MAX_ITEMS} toolsets`,
     );
   }
 
@@ -183,41 +184,41 @@ function buildState(configured: McpToolsetConfigInput): McpToolsetRegistrySnapsh
     if (!ToolsetIdSchema.safeParse(toolsetId).success) {
       throw new McpToolsetValidationError(
         'mcp_toolset_invalid_id',
-        `DaemonConfig.mcpToolsets contains invalid toolset id ${JSON.stringify(toolsetId)}`,
+        `${label} contains invalid toolset id ${JSON.stringify(toolsetId)}`,
       );
     }
     if (rawToolset === null || typeof rawToolset !== 'object' || Array.isArray(rawToolset)) {
       throw new McpToolsetValidationError(
         'mcp_toolset_invalid_config',
-        `DaemonConfig.mcpToolsets.${toolsetId} must be an object`,
+        `${label}.${toolsetId} must be an object`,
       );
     }
     const toolsetKeys = Object.keys(rawToolset);
     if (toolsetKeys.some((key) => key !== 'mcpServers' && key !== 'exposure')) {
       throw new McpToolsetValidationError(
         'mcp_toolset_forbidden_field',
-        `DaemonConfig.mcpToolsets.${toolsetId} accepts only mcpServers and exposure`,
+        `${label}.${toolsetId} accepts only mcpServers and exposure`,
       );
     }
     const { exposure } = rawToolset;
     if (exposure !== undefined && exposure !== 'direct' && exposure !== 'search') {
       throw new McpToolsetValidationError(
         'mcp_toolset_invalid_exposure',
-        `DaemonConfig.mcpToolsets.${toolsetId}.exposure must be direct or search`,
+        `${label}.${toolsetId}.exposure must be direct or search`,
       );
     }
     const rawServers = (rawToolset as { mcpServers?: unknown }).mcpServers;
     if (rawServers === null || typeof rawServers !== 'object' || Array.isArray(rawServers)) {
       throw new McpToolsetValidationError(
         'mcp_toolset_invalid_config',
-        `DaemonConfig.mcpToolsets.${toolsetId}.mcpServers must be an object`,
+        `${label}.${toolsetId}.mcpServers must be an object`,
       );
     }
     const serverEntries = Object.entries(rawServers);
     if (serverEntries.length === 0 || serverEntries.length > MAX_LOCAL_MCP_SERVERS_PER_TOOLSET) {
       throw new McpToolsetValidationError(
         'mcp_toolset_limit_exceeded',
-        `DaemonConfig.mcpToolsets.${toolsetId}.mcpServers must contain 1-${MAX_LOCAL_MCP_SERVERS_PER_TOOLSET} servers`,
+        `${label}.${toolsetId}.mcpServers must contain 1-${MAX_LOCAL_MCP_SERVERS_PER_TOOLSET} servers`,
       );
     }
 
@@ -226,56 +227,56 @@ function buildState(configured: McpToolsetConfigInput): McpToolsetRegistrySnapsh
       if (!ToolsetIdSchema.safeParse(serverName).success) {
         throw new McpToolsetValidationError(
           'mcp_toolset_invalid_server_name',
-          `DaemonConfig.mcpToolsets.${toolsetId}.mcpServers contains invalid server name ${JSON.stringify(serverName)}`,
+          `${label}.${toolsetId}.mcpServers contains invalid server name ${JSON.stringify(serverName)}`,
         );
       }
       if (!GRANTABLE_MCP_SERVER_NAME.test(serverName)) {
         throw new McpToolsetValidationError(
           'mcp_toolset_invalid_server_name',
-          `DaemonConfig.mcpToolsets.${toolsetId}.mcpServers contains server name ${JSON.stringify(serverName)}, which cannot be expressed as a runtime MCP server name (1-64 of A-Z a-z 0-9 _ -, not starting with -)`,
+          `${label}.${toolsetId}.mcpServers contains server name ${JSON.stringify(serverName)}, which cannot be expressed as a runtime MCP server name (1-64 of A-Z a-z 0-9 _ -, not starting with -)`,
         );
       }
       if (isReservedMcpServerName(serverName)) {
         throw new McpToolsetValidationError(
           'mcp_toolset_reserved_server',
-          `DaemonConfig.mcpToolsets.${toolsetId}.mcpServers.${serverName} uses a server name reserved by the daemon`,
+          `${label}.${toolsetId}.mcpServers.${serverName} uses a server name reserved by the daemon`,
         );
       }
       if (rawServer === null || typeof rawServer !== 'object' || Array.isArray(rawServer)) {
         throw new McpToolsetValidationError(
           'mcp_toolset_invalid_config',
-          `DaemonConfig.mcpToolsets.${toolsetId}.mcpServers.${serverName} must be an object`,
+          `${label}.${toolsetId}.mcpServers.${serverName} must be an object`,
         );
       }
       const serverKeys = Object.keys(rawServer);
       if (serverKeys.some((key) => key !== 'command' && key !== 'args' && key !== 'approveTools' && key !== 'taskContext')) {
         throw new McpToolsetValidationError(
           'mcp_toolset_forbidden_field',
-          `DaemonConfig.mcpToolsets.${toolsetId}.mcpServers.${serverName} accepts only command, args, approveTools and taskContext; env, headers, and remote task data are not supported`,
+          `${label}.${toolsetId}.mcpServers.${serverName} accepts only command, args, approveTools and taskContext; env, headers, and remote task data are not supported`,
         );
       }
       const server = rawServer as { command?: unknown; args?: unknown; approveTools?: unknown; taskContext?: unknown };
       if (!isNonEmptySingleLine(server.command)) {
         throw new McpToolsetValidationError(
           'mcp_toolset_invalid_command',
-          `DaemonConfig.mcpToolsets.${toolsetId}.mcpServers.${serverName}.command must be a non-empty single-line string no longer than ${MAX_LOCAL_MCP_TOKEN_CHARS} characters`,
+          `${label}.${toolsetId}.mcpServers.${serverName}.command must be a non-empty single-line string no longer than ${MAX_LOCAL_MCP_TOKEN_CHARS} characters`,
         );
       }
       assertAbsoluteServerCommand(
-        `DaemonConfig.mcpToolsets.${toolsetId}.mcpServers.${serverName}.command`,
+        `${label}.${toolsetId}.mcpServers.${serverName}.command`,
         server.command,
       );
       if (server.args !== undefined && !Array.isArray(server.args)) {
         throw new McpToolsetValidationError(
           'mcp_toolset_invalid_args',
-          `DaemonConfig.mcpToolsets.${toolsetId}.mcpServers.${serverName}.args must be an array`,
+          `${label}.${toolsetId}.mcpServers.${serverName}.args must be an array`,
         );
       }
       const args = server.args ?? [];
       if (args.length > MAX_LOCAL_MCP_ARGS || args.some((arg) => !isNonEmptySingleLine(arg))) {
         throw new McpToolsetValidationError(
           'mcp_toolset_invalid_args',
-          `DaemonConfig.mcpToolsets.${toolsetId}.mcpServers.${serverName}.args must contain at most ${MAX_LOCAL_MCP_ARGS} non-empty single-line strings`,
+          `${label}.${toolsetId}.mcpServers.${serverName}.args must contain at most ${MAX_LOCAL_MCP_ARGS} non-empty single-line strings`,
         );
       }
       const approved = server.approveTools;
@@ -285,7 +286,7 @@ function buildState(configured: McpToolsetConfigInput): McpToolsetRegistrySnapsh
         || new Set(approved).size !== approved.length)) {
         throw new McpToolsetValidationError(
           'mcp_toolset_invalid_approve_tools',
-          `DaemonConfig.mcpToolsets.${toolsetId}.mcpServers.${serverName}.approveTools must be a unique list of exact grantable tool names; wildcards and prototype keys are forbidden`,
+          `${label}.${toolsetId}.mcpServers.${serverName}.approveTools must be a unique list of exact grantable tool names; wildcards and prototype keys are forbidden`,
         );
       }
       const approveTools = approved === undefined ? [] : [...(approved as string[])].sort(compareCodeUnits);
@@ -293,7 +294,7 @@ function buildState(configured: McpToolsetConfigInput): McpToolsetRegistrySnapsh
       if (taskContext !== undefined && taskContext !== true) {
         throw new McpToolsetValidationError(
           'mcp_toolset_invalid_config',
-          `DaemonConfig.mcpToolsets.${toolsetId}.mcpServers.${serverName}.taskContext must be true when set`,
+          `${label}.${toolsetId}.mcpServers.${serverName}.taskContext must be true when set`,
         );
       }
       servers[serverName] = Object.freeze({
@@ -311,13 +312,39 @@ function buildState(configured: McpToolsetConfigInput): McpToolsetRegistrySnapsh
     definitionRevisions.set(toolsetId, digest(canonicalToolset(toolset)));
   }
 
+  return { resolved, definitionRevisions };
+}
+
+function buildState(
+  configured: McpToolsetConfigInput,
+  reserved: ReturnType<typeof resolveToolsets>,
+): McpToolsetRegistrySnapshot {
+  const { resolved, definitionRevisions } = resolveToolsets(configured, 'mcpToolsets');
+  const reservedServerNames = new Set(
+    [...reserved.resolved.values()].flatMap((toolset) => Object.keys(toolset.mcpServers)),
+  );
+  for (const [id, toolset] of resolved) {
+    if (reserved.resolved.has(id)) {
+      throw new McpToolsetValidationError(
+        'mcp_toolset_invalid_config',
+        `DaemonConfig.mcpToolsets uses toolset id ${JSON.stringify(id)} reserved by hostReservedToolsets`,
+      );
+    }
+    const serverName = Object.keys(toolset.mcpServers).find((name) => reservedServerNames.has(name));
+    if (serverName !== undefined) {
+      throw new McpToolsetValidationError(
+        'mcp_toolset_reserved_server',
+        `DaemonConfig.mcpToolsets.${id} uses server name ${JSON.stringify(serverName)} reserved by hostReservedToolsets`,
+      );
+    }
+  }
   const configuredToolsets = Object.freeze([...resolved.keys()]) as readonly ToolsetId[];
   const canonical = configuredToolsets.map((toolsetId) => [toolsetId, canonicalToolset(resolved.get(toolsetId)!)] as const);
   return Object.freeze({
     revision: digest(canonical),
-    toolsets: resolved,
+    toolsets: new Map([...resolved, ...reserved.resolved]),
     configuredToolsets,
-    definitionRevisions,
+    definitionRevisions: new Map([...definitionRevisions, ...reserved.definitionRevisions]),
   });
 }
 
@@ -376,11 +403,13 @@ function validateObservation(input: McpToolsetObservation): Readonly<McpToolsetO
 
 /** Single mutable owner of immutable-at-a-time device-local toolset snapshots. */
 export class McpToolsetRegistry {
+  private readonly reserved: ReturnType<typeof resolveToolsets>;
   private state: McpToolsetRegistrySnapshot;
   private observations = new Map<string, StoredObservation>();
 
-  constructor(configured?: McpToolsetConfigInput) {
-    this.state = buildState(configured);
+  constructor(configured?: McpToolsetConfigInput, hostReservedToolsets?: McpToolsetConfigInput) {
+    this.reserved = resolveToolsets(hostReservedToolsets, 'hostReservedToolsets');
+    this.state = buildState(configured, this.reserved);
   }
 
   snapshot(): McpToolsetRegistrySnapshot {
@@ -405,7 +434,7 @@ export class McpToolsetRegistry {
       throw new McpToolsetRevisionConflictError(expectedRevision, this.state.revision);
     }
     const previousRevision = this.state.revision;
-    const candidate = buildState(configured);
+    const candidate = buildState(configured, this.reserved);
     if (candidate.revision === previousRevision) {
       return Object.freeze({
         previousRevision,
@@ -431,7 +460,7 @@ export class McpToolsetRegistry {
 
   report(toolsetId: string, expectedDefinitionRevision: string, observation: McpToolsetObservation): void {
     const definitionRevision = this.state.definitionRevisions.get(toolsetId);
-    if (definitionRevision === undefined) {
+    if (definitionRevision === undefined || this.reserved.resolved.has(toolsetId)) {
       throw new McpToolsetValidationError(
         'mcp_toolset_unknown_toolset',
         `cannot report lifecycle for unconfigured toolset ${JSON.stringify(toolsetId)}`,

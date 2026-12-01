@@ -1369,6 +1369,7 @@ linked JSON schema for full array/union shapes and descriptions.
 | `branding.accent` | advanced | string |
 | `codexSandbox` | advanced | "danger-full-access" / "inherit" / "read-only" / "workspace-write" |
 | `mcpToolsets` | advanced | object |
+| `hostReservedToolsets` | embedded-only | embedded-only |
 | `skills` | advanced | object |
 | `dangerouslyAllowInsecureRemote` | advanced | boolean |
 | `maxTaskOutputBytes` | advanced | number |
@@ -1471,6 +1472,7 @@ Manifest transition: **0.48.0 → 0.48.0**. Versions and entries below come from
 
 | Entry | Impact | Change and migration |
 |-------|--------|----------------------|
+| embedded-host-reserved-toolsets | additive | Embedded Hosts can set DaemonConfig.hostReservedToolsets at construction. Offers select them by id. Discovery, status, the configured toolset cap, and reload results cover user toolsets. Construction and reload refuse id and server-name overlaps. [Migration](../docs/spec.md#embedded-host-reserved-toolsets) |
 | host-toolset-task-context | breaking | Set taskContext: true on every DaemonConfig.mcpToolsets server that calls requestTaskAssertion. The daemon appends the task-context path only to servers that declare it. [Migration](../docs/spec.md#task-scoped-tool-authority-byok-task-assertion-v1) |
 | task-scoped-skills-registry | additive | @byok-sdk/client adds DaemonConfig.skills, the synchronous bytes-locked SkillRegistry (with SkillRegistryError, SkillRevisionConflictError, and SkillProjectionIntegrityError), Daemon.status().skills, Daemon.reloadSkills, control-socket skills.reload, and redacted effective-config skill reporting. Retention protects pinned skill-pack revisions referenced by the live snapshot. [Migration](../docs/spec.md#local-skill-registry-and-bytes-locked-snapshot) |
 | task-scoped-skills-pi-cutover | breaking | Register Host skills in DaemonConfig.skills and select them in each offer or template with requiredSkills. Remove agentSkillPaths from Pi adapter and runtime config and remove projectSkillPack and ProjectedSkillPack. Keep installSkillPacks for pack sources. Rename any toolAuthorization.fileScope.roots entry with id 'skills', which the SDK now reserves for projected skills. Upgrade the Pi adapter and RPC host together for launch format v12. [Migration](../docs/spec.md#task-scoped-skills) |

@@ -24,6 +24,7 @@
 //   that requires such a member, is not JSON-expressible: the property is
 //   `x-byok-surface: "embedded-only"` with `not: {}`, so a config file that
 //   sets it fails any JSON Schema validator.
+// - `hostReservedToolsets` is also embedded-only because the Host owns it.
 // - A union of a function and one JSON-expressible object type is the
 //   object's schema plus `x-byok-embeddedAlternative: "function"`: a config
 //   file sets the object form, and an embedded Host may pass the function
@@ -178,7 +179,7 @@ class SchemaBuilder {
       if (root && DISTRIBUTION_OWNED.has(symbol.name)) {
         property = { 'x-byok-surface': 'distribution-owned', not: {} };
       } else {
-        const result = symbol.flags & SymbolFlags.Method
+        const result = (root && symbol.name === 'hostReservedToolsets') || (symbol.flags & SymbolFlags.Method)
           ? embeddedOnly()
           : this.typeSchema(checker.getTypeOfSymbol(symbol));
         if (result.embeddedOnly) {

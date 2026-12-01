@@ -40,7 +40,7 @@ describe('requiredToolsets on an Agent offer', () => {
     expect(
       schema.safeParse({
         ...base,
-        requiredToolsets: Array.from({ length: 17 }, (_, index) => `toolset-${index}`),
+        requiredToolsets: Array.from({ length: 18 }, (_, index) => `toolset-${index}`),
       }).success,
     ).toBe(false);
   });

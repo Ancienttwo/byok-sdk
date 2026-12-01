@@ -221,6 +221,7 @@
 //   E2eeMemberKeyRegisterRequestSchema -> dist/e2ee-member.d.ts
 //   E2eeScopeKeyPackage -> dist/e2ee-member.d.ts
 //   E2eeScopeKeyPackageSchema -> dist/e2ee-member.d.ts
+//   EXTENDED_TOOLSET_SELECTION_CAPABILITY -> dist/capability-constants.d.ts
 //   Envelope -> dist/envelope.d.ts
 //   EnvelopeParseError -> dist/errors.d.ts
 //   EnvelopeSchema -> dist/envelope.d.ts
@@ -543,6 +544,7 @@
 //   AgentMemoryStartRefusal -> dist/capability-constants.d.ts
 //   CAPABILITY_FLAGS -> dist/version.d.ts
 //   CapabilityFlag -> dist/version.d.ts
+//   EXTENDED_TOOLSET_SELECTION_CAPABILITY -> dist/capability-constants.d.ts
 //   HARNESS_SERVICE_TIER_CAPABILITY -> dist/capability-constants.d.ts
 //   HARNESS_SERVICE_TIER_MAX_LENGTH -> dist/capability-constants.d.ts
 //   HARNESS_SERVICE_TIER_TOKEN -> dist/capability-constants.d.ts
@@ -2069,6 +2071,7 @@ export declare const HARNESS_SERVICE_TIER_MAX_LENGTH = 64;
 export declare const HARNESS_SERVICE_TIER_TOKEN: RegExp;
 export declare const INPUT_IMAGES_CAPABILITY: 'input-images';
 export declare const SKILL_SELECTION_CAPABILITY: 'skill-selection';
+export declare const EXTENDED_TOOLSET_SELECTION_CAPABILITY: 'extended-toolset-selection';
 // ==== @byok-sdk/protocol dist/codec.d.ts ====
 import type { z } from 'zod';
 import { type Envelope } from './envelope.js';
@@ -7410,16 +7413,20 @@ export type TerminalProjectionSelection = z.infer<typeof TerminalProjectionSelec
 export declare const MAILBOX_READ_AHEAD_MAX_SEQS = 4096;
 export declare const PROTOCOL_VERSION = 8;
 export declare const AGENT_HOME_READERS_CAPABILITY: 'agent-home-readers';
-export declare const CAPABILITY_FLAGS: readonly ['toolset-selection', 'agent-home-contract', "agent-home-readers", "agent-egress-policy", "agent-egress-reliable-ack", "agent-message-egress", "agent-egress-fresh-session", "agent-content-workspace-read", "agent-content-transcript-read", "agent-content-artifact-read", "agent-home-projection", "agent-home-projection-host-revision", "agent-input-preparation-v9", "host-mcp-task-context", "provider-provisioning.v1", "agent-memory-intent.v1", "agent-memory-selection", "agent-memory-read-if-admitted", "agent-memory-read-write-if-admitted", "agent-memory-commit-on-success", "native-sessions", "sealed-payload-v1", "sealed-payload-v2", "input-images", "harness-service-tier", "skill-selection"];
+export declare const CAPABILITY_FLAGS: readonly ['toolset-selection', "extended-toolset-selection", 'agent-home-contract', "agent-home-readers", "agent-egress-policy", "agent-egress-reliable-ack", "agent-message-egress", "agent-egress-fresh-session", "agent-content-workspace-read", "agent-content-transcript-read", "agent-content-artifact-read", "agent-home-projection", "agent-home-projection-host-revision", "agent-input-preparation-v9", "host-mcp-task-context", "provider-provisioning.v1", "agent-memory-intent.v1", "agent-memory-selection", "agent-memory-read-if-admitted", "agent-memory-read-write-if-admitted", "agent-memory-commit-on-success", "native-sessions", "sealed-payload-v1", "sealed-payload-v2", "input-images", "harness-service-tier", "skill-selection"];
 export type CapabilityFlag = (typeof CAPABILITY_FLAGS)[number];
 // ==== @byok-sdk/protocol dist/wire-additions.d.ts ====
 import type { MessageType } from './messages.js';
 import type { CapabilityFlag } from './version.js';
 // support
-export interface WireAddition {
-    readonly surface: MessageType;
-    readonly field?: string;
+interface FieldMatch {
+    readonly field: string;
     readonly value?: string;
+    readonly arrayLengthGreaterThan?: number;
+}
+// support
+export interface WireAddition extends Partial<FieldMatch> {
+    readonly surface: MessageType;
     readonly when?: {
         readonly field: string;
         readonly value: string;

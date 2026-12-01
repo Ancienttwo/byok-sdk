@@ -54,7 +54,9 @@ const v7OfferLines = readFileSync(new URL('golden/v7.envelopes.ndjson', import.m
   .map((raw) => JSON.parse(raw) as OfferLine)
   .filter((line) => line.type === 'task.offer');
 
-const offerRows = WIRE_ADDITIONS.filter((entry): entry is OfferRow => entry.surface === 'task.offer' && entry.field !== undefined);
+// compat.test.ts checks array-length gates against the published decoder.
+const offerRows = WIRE_ADDITIONS.filter((entry): entry is OfferRow =>
+  entry.surface === 'task.offer' && entry.field !== undefined && entry.arrayLengthGreaterThan === undefined);
 
 function fieldOf(payload: Json, path: string): unknown {
   return path.split('.').reduce<unknown>((parent, segment) => (parent !== null && typeof parent === 'object' ? (parent as Json)[segment] : undefined), payload);

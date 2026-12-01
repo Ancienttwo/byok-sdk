@@ -286,12 +286,15 @@ token and reads it as `unknown`.
 
 Wire v8 checks target selection against the device’s `harnesses` inventory.
 The `WireAddition` table covers server-to-daemon capability flags and uses
-`{ surface, field?, value?, capability }` rows.
+`{ surface, field?, value?, arrayLengthGreaterThan?, when?, capability }` rows.
+An `arrayLengthGreaterThan` condition applies only when the field is an array
+with more items than the given threshold.
 
 | `task.offer` carries | Device flag |
 | --- | --- |
 | (every offer) | `agent-home-contract` |
 | `requiredToolsets` | `toolset-selection` |
+| `requiredToolsets` with 17 ids | `extended-toolset-selection` in addition to `toolset-selection` |
 | `requiredSkills` | `skill-selection` |
 | `homeAccess` | `agent-home-readers` |
 | `agentMemory` | `agent-memory-selection` |
@@ -1093,16 +1096,20 @@ and decides whether the result is usable. The cloud read model
 (`readTaskResult`) projects it verbatim.
 
 **An Agent offer's `requiredToolsets` names the Host MCP toolsets the task
-needs.** It carries only bounded logical ids (1–16) such as `salesko.crm`; it
+needs.** It carries only bounded logical ids (1–17) such as `salesko.crm`; it
 never carries an executable command, environment, header, token, cookie, or
-connector credential. The daemon resolves every id against its operator-owned
-local `mcpToolsets` configuration before claiming the task. Missing ids,
+connector credential. The daemon resolves every id against its local
+`mcpToolsets` and embedded-only `hostReservedToolsets` before claiming the task.
+Only `mcpToolsets` contributes to `configuredToolsets` discovery. Missing ids,
 duplicate MCP server names, an empty resolved set, or a runtime without
 `mcpToolsets` support all produce `task.decline` and no child process starts.
 
 The field is gated on the device's `toolset-selection` capability
 (`WIRE_ADDITIONS`): the server and hosted cloud refuse an offer that carries it
-before creating the task unless the target device advertises the flag. All
+before creating the task unless the target device advertises the flag.
+Both `task.offer` and `agent.input.preparation` accept up to 17 toolset ids.
+Each adds the `extended-toolset-selection` receiver gate when the array
+length exceeds 16. Preparation continues to accept an empty selection. All
 three bundled runtimes advertise `mcpToolsets`. Claude gets the selected local
 stdio servers in one task-scoped `--mcp-config`, and the user's own MCP
 configuration also loads; Codex gets them in the `thread/start` or

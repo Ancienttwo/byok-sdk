@@ -185,7 +185,7 @@ same call dispatches again. A reservation whose slot is released only reads back
 
 Submit refuses these inputs before admission, so they use no quota:
 
-- `toolsets` that the SDK would refuse: it takes 1–16 distinct lowercase IDs.
+- `toolsets` that fail the SDK's `RequiredToolsetsSchema`, which sets the list limit and requires distinct lowercase IDs.
 
 - `resultSchema`: task executions use terminal projection `none` and define no
   result contract. Routines do (B4).

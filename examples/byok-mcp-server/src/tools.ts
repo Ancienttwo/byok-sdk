@@ -128,7 +128,7 @@ export function createTaskTools(options: TaskToolOptions): ScopedTool[] {
     // Task executions submit terminalProjection `none` and define no result contract (routines do). The SDK has no workspace selection.
     if (parsed.resultSchema !== undefined) throw new BetaError('invalid_input', 'resultSchema is not available for beta task dispatch');
     if (parsed.workspace !== undefined) throw new BetaError('invalid_input', 'workspace selection is not available for beta task dispatch');
-    // The SDK takes 1-16 distinct toolset ids; anything else would hold a slot for a dispatch it refuses.
+    // Validate against the SDK's RequiredToolsetsSchema before reserving a dispatch slot.
     if (parsed.toolsets !== undefined && !RequiredToolsetsSchema.safeParse(parsed.toolsets).success) invalid();
     return parsed;
   }

@@ -8,7 +8,8 @@
  * - `gated`: the sender must not emit the surface unless the receiver
  *   durably advertised `capability`. A field entry applies when the payload
  *   carries the field (and, with `value`, when the field equals it, or when
- *   the field is an array that includes it); a dotted field names a nested
+ *   the field is an array that includes it). `arrayLengthGreaterThan` matches
+ *   arrays longer than the given length. A dotted field names a nested
  *   field, for example `sealed.ciphertextRef`. `when` limits a field gate to
  *   a matching payload discriminator. A type entry applies to every
  *   message of that type. Only server-to-daemon surfaces are gated, each by a
@@ -25,6 +26,7 @@
  */
 import {
   AGENT_INPUT_PREPARATION_CAPABILITY,
+  EXTENDED_TOOLSET_SELECTION_CAPABILITY,
   HARNESS_SERVICE_TIER_CAPABILITY,
   INPUT_IMAGES_CAPABILITY,
   SEALED_PAYLOAD_CAPABILITY,
@@ -35,11 +37,15 @@ import type { MessageType } from './messages.js';
 import { SEALED_CATEGORY_CAPABILITY, SEALED_SPLIT_TABLE, type SealableMessageType, type SealedSplitEntry } from './sealed-split-table.js';
 import type { CapabilityFlag } from './version.js';
 
-/** One gated server-to-daemon surface and the device flag it needs. */
-export interface WireAddition {
-  readonly surface: MessageType;
-  readonly field?: string;
+interface FieldMatch {
+  readonly field: string;
   readonly value?: string;
+  readonly arrayLengthGreaterThan?: number;
+}
+
+/** One gated server-to-daemon surface and the device flag it needs. */
+export interface WireAddition extends Partial<FieldMatch> {
+  readonly surface: MessageType;
   readonly when?: { readonly field: string; readonly value: string };
   readonly capability: CapabilityFlag;
 }
@@ -78,6 +84,12 @@ const SEALED_V2_ROWS: readonly WireAddition[] = [
   { surface: 'agent.message.disposition', field: 'contentMac', capability: SEALED_PAYLOAD_V2_CAPABILITY },
 ];
 
+const EXTENDED_TOOLSET_SELECTION = {
+  field: 'requiredToolsets',
+  arrayLengthGreaterThan: 16,
+  capability: EXTENDED_TOOLSET_SELECTION_CAPABILITY,
+} as const;
+
 const PLAIN_ROWS: readonly WireAddition[] = [
   // Server to daemon: the offer. Every offer binds an Agent; each optional
   // field and value names the device flag a daemon advertises when it is
@@ -86,6 +98,7 @@ const PLAIN_ROWS: readonly WireAddition[] = [
   offerRow('images', INPUT_IMAGES_CAPABILITY),
   { surface: 'task.steer', field: 'images', capability: INPUT_IMAGES_CAPABILITY },
   offerRow('requiredToolsets', 'toolset-selection'),
+  { surface: 'task.offer', ...EXTENDED_TOOLSET_SELECTION },
   offerRow('requiredSkills', SKILL_SELECTION_CAPABILITY),
   offerRow('homeAccess', 'agent-home-readers'),
   offerRow('agentMemory', 'agent-memory-selection'),
@@ -112,6 +125,7 @@ const PLAIN_ROWS: readonly WireAddition[] = [
   { surface: 'agent.home.projection', field: 'hostRevision', capability: 'agent-home-projection-host-revision' },
   { surface: 'agent.input.preparation', capability: 'agent-home-contract' },
   { surface: 'agent.input.preparation', capability: AGENT_INPUT_PREPARATION_CAPABILITY },
+  { surface: 'agent.input.preparation', ...EXTENDED_TOOLSET_SELECTION },
   { surface: 'provider.provisioning.available', capability: 'provider-provisioning.v1' },
   { surface: 'agent.memory.intent.available', capability: 'agent-memory-intent.v1' },
   { surface: 'e2ee.key_package.available', capability: SEALED_PAYLOAD_CAPABILITY },
@@ -123,16 +137,12 @@ export const WIRE_ADDITIONS: readonly WireAddition[] = Object.freeze([
   ...SEALED_V2_ROWS,
 ] satisfies readonly WireAddition[]);
 
-interface FieldMatch {
-  readonly field: string;
-  readonly value?: string;
-}
-
-function matchesField(payload: unknown, { field, value }: FieldMatch): boolean {
+function matchesField(payload: unknown, { field, value, arrayLengthGreaterThan }: FieldMatch): boolean {
   const actual = field.split('.').reduce<unknown>(
     (parent, segment) => (parent !== null && typeof parent === 'object' ? (parent as Record<string, unknown>)[segment] : undefined),
     payload,
   );
+  if (arrayLengthGreaterThan !== undefined) return Array.isArray(actual) && actual.length > arrayLengthGreaterThan;
   return actual !== undefined && (value === undefined || (Array.isArray(actual) ? actual.includes(value) : actual === value));
 }
 
@@ -148,7 +158,8 @@ export function requiredReceiverCapabilities(type: MessageType, payload: unknown
   for (const entry of WIRE_ADDITIONS) {
     if (entry.surface !== type) continue;
     if (entry.when !== undefined && !matchesField(payload, entry.when)) continue;
-    if (entry.field !== undefined && !matchesField(payload, { field: entry.field, value: entry.value })) continue;
+    const { field, value, arrayLengthGreaterThan } = entry;
+    if (field !== undefined && !matchesField(payload, { field, value, arrayLengthGreaterThan })) continue;
     if (!required.includes(entry.capability)) required.push(entry.capability);
   }
   return required;

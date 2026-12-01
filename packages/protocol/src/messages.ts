@@ -439,12 +439,13 @@ export type ClaimedExecutor = z.infer<typeof ClaimedExecutorSchema>;
  */
 const NO_SEALED_MEMBER = { sealed: z.never().optional(), sealing: z.never().optional() };
 
-/** Every named toolset is required; duplicates are rejected instead of silently de-duplicated. */
-export const RequiredToolsetsSchema = z
+const ToolsetSelectionSchema = z
   .array(ToolsetIdSchema)
-  .min(1)
-  .max(16)
+  .max(17)
   .superRefine((ids, ctx) => rejectDuplicateToolsets(ids, ctx, 'required'));
+
+/** Every named toolset is required; duplicates are rejected instead of silently de-duplicated. */
+export const RequiredToolsetsSchema = ToolsetSelectionSchema.min(1);
 
 /** Every named skill is required; duplicates are rejected instead of silently de-duplicated. */
 export const RequiredSkillsSchema = z
@@ -1032,7 +1033,7 @@ export const AgentInputPreparationPayloadSchema = z
     selection: InputPreparationSelectionSchema,
     deadlineAt: z.iso.datetime({ offset: true }),
     context: z.union([InputPreparationInlineContextSchema, InputPreparationBlobContextSchema]),
-    requiredToolsets: z.array(ToolsetIdSchema).max(16).superRefine((ids, ctx) => rejectDuplicateToolsets(ids, ctx, 'required')),
+    requiredToolsets: ToolsetSelectionSchema,
     /**
      * The Host's accounting ruling for this preparation, carried verbatim onto
      * the receipt's binding. Optional and defaulted NOWHERE: a payload that
