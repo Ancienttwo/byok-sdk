@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { formatDifference, formatFigure, formatPercentChange, type Figure } from "./format.ts";
+import { formatDifference, formatFigure, formatPercentChange, type Comparison, type Figure } from "./format.ts";
 
 const LOCALES = ["en", "zh-Hans", "zh-Hant"] as const;
 const inEachLocale = (figure: Figure) => LOCALES.map((locale) => formatFigure(figure, locale));
@@ -33,14 +33,15 @@ test("a missing value shows as a dash and has no direction", () => {
   expect(inEachLocale({ kind: "amount", value: null, unit: "million" })).toEqual(["—", "—", "—"]);
   expect(inEachLocale({ kind: "percent", value: undefined })).toEqual(["—", "—", "—"]);
   for (const locale of LOCALES) {
-    expect(formatDifference({ kind: "percent", value: null }, locale)).toEqual({ direction: null, text: "—" });
+    expect(formatDifference({ kind: "percent", current: null, previous: 1.1 }, locale)).toEqual({ direction: null, text: "—" });
+    expect(formatDifference({ kind: "percent", current: 1.2, previous: null }, locale)).toEqual({ direction: null, text: "—" });
   }
   expect(formatPercentChange(undefined)).toEqual({ direction: null, text: "—" });
 });
 
 test("an unknown kind is refused, also when its value is missing", () => {
   for (const value of [1, null]) {
-    const unknown = { kind: "constructor", value } as unknown as Figure;
+    const unknown = { kind: "constructor", value, current: value, previous: 1 } as unknown as Figure & Comparison;
     for (const locale of LOCALES) {
       expect(() => formatFigure(unknown, locale)).toThrow("Unknown metric kind: constructor");
       expect(() => formatDifference(unknown, locale)).toThrow("Unknown metric kind: constructor");
@@ -53,13 +54,20 @@ test("every delta has a symbol and a sign, and a difference of percentages is in
   expect(formatPercentChange(-4)).toEqual({ direction: "down", text: "▼ −4%" });
   expect(formatPercentChange(-0)).toEqual({ direction: "flat", text: "• ±0%" });
 
-  const points: Figure = { kind: "percent", value: -2 };
+  const points: Comparison = { kind: "percent", current: 10, previous: 12 };
   expect(formatDifference(points, "en")).toEqual({ direction: "down", text: "▼ −2 pp" });
   expect(formatDifference(points, "zh-Hans")).toEqual({ direction: "down", text: "▼ −2 个百分点" });
   expect(formatDifference(points, "zh-Hant")).toEqual({ direction: "down", text: "▼ −2 個百分點" });
 
-  const amount: Figure = { kind: "amount", value: 250, unit: "million" };
+  const amount: Comparison = { kind: "amount", current: 1250, previous: 1000, unit: "million" };
   expect(formatDifference(amount, "en")).toEqual({ direction: "up", text: "▲ +250M" });
   expect(formatDifference(amount, "zh-Hans")).toEqual({ direction: "up", text: "▲ +2.5亿" });
   expect(formatDifference(amount, "zh-Hant")).toEqual({ direction: "up", text: "▲ +2.5億" });
+});
+
+test("a difference keeps the decimals of its inputs, without binary noise", () => {
+  expect(formatDifference({ kind: "percent", current: 1.2, previous: 1.1 }, "en")).toEqual({ direction: "up", text: "▲ +0.1 pp" });
+  expect(formatDifference({ kind: "per_share", current: 1000.2, previous: 1000.1 }, "en")).toEqual({ direction: "up", text: "▲ +0.1" });
+  expect(formatDifference({ kind: "per_share", current: 0.0002, previous: 0.0001 }, "en")).toEqual({ direction: "up", text: "▲ +0.0001" });
+  expect(formatDifference({ kind: "per_share", current: 1.5e-7, previous: 1e-7 }, "en")).toEqual({ direction: "up", text: "▲ +0.00000005" });
 });

@@ -6,10 +6,15 @@ import { LABELS } from "./labels.ts";
 
 type FigureValue = number | null | undefined;
 
-/** A number with the kind that its data tool declared. Only an amount has a unit. */
-export type Figure =
-  | { readonly kind: "amount"; readonly value: FigureValue; readonly unit: AmountUnit }
-  | { readonly kind: "per_share" | "percent" | "ratio" | "count" | "days"; readonly value: FigureValue };
+/** The kind that a data tool declared. Only an amount has a unit. */
+type Measure =
+  | { readonly kind: "amount"; readonly unit: AmountUnit }
+  | { readonly kind: "per_share" | "percent" | "ratio" | "count" | "days" };
+
+export type Figure = Measure & { readonly value: FigureValue };
+
+/** Two values of one kind and, for an amount, one unit. */
+export type Comparison = Measure & { readonly current: FigureValue; readonly previous: FigureValue };
 
 export interface Delta {
   /** `null` when the value is missing, which is not a flat move. */
@@ -46,10 +51,10 @@ function scaled(magnitude: number, locale: RoleLocale): string {
 }
 
 /** Reads the kind before the value, so an unknown kind is refused even when its value is missing. */
-function magnitudeFormat(figure: Figure, locale: RoleLocale): (magnitude: number) => string {
-  switch (figure.kind) {
+function magnitudeFormat(measure: Measure, locale: RoleLocale): (magnitude: number) => string {
+  switch (measure.kind) {
     case "amount": {
-      const size = UNIT_SIZES[figure.unit];
+      const size = UNIT_SIZES[measure.unit];
       // 15 significant digits remove the binary noise of the product: 1.005 thousand is 1,005, not 1,004.9999999999999.
       return (magnitude) => scaled(Number((magnitude * size).toPrecision(15)), locale);
     }
@@ -64,8 +69,8 @@ function magnitudeFormat(figure: Figure, locale: RoleLocale): (magnitude: number
     case "days":
       return (magnitude) => digits(magnitude) + LABELS[locale].days;
     default: {
-      const unknown: never = figure;
-      throw new Error(`Unknown metric kind: ${String((unknown as Figure).kind)}`);
+      const unknown: never = measure;
+      throw new Error(`Unknown metric kind: ${String((unknown as Measure).kind)}`);
     }
   }
 }
@@ -85,15 +90,23 @@ function delta(value: FigureValue, format: (magnitude: number) => string): Delta
   return { direction, text: DIRECTION_MARKS[direction] + format(Math.abs(value)) };
 }
 
-/**
- * A difference that the caller has subtracted, with the kind of the two figures. Two percent figures differ by
- * percentage points; a relative change goes to `formatPercentChange`.
- */
-export function formatDifference(difference: Figure, locale: RoleLocale): Delta {
-  const format = magnitudeFormat(difference, locale);
+/** Counts the decimals as JavaScript prints the number, which can be with an exponent: 1.5e-7 has 8. */
+function decimals(value: number): number {
+  const [mantissa = "", exponent = "0"] = String(value).split("e");
+  return Math.max(0, (mantissa.split(".")[1] ?? "").length - Number(exponent));
+}
+
+/** An exact decimal difference has no more decimals than its inputs, so this rounding removes only binary noise. */
+const subtract = (current: number, previous: number) =>
+  Number((current - previous).toFixed(Math.max(decimals(current), decimals(previous))));
+
+/** Two percent figures differ by percentage points; a relative change goes to `formatPercentChange`. */
+export function formatDifference(comparison: Comparison, locale: RoleLocale): Delta {
+  const format = magnitudeFormat(comparison, locale);
+  const { kind, current, previous } = comparison;
   return delta(
-    difference.value,
-    difference.kind === "percent" ? (magnitude) => digits(magnitude) + LABELS[locale].points : format,
+    typeof current === "number" && typeof previous === "number" ? subtract(current, previous) : null,
+    kind === "percent" ? (magnitude) => digits(magnitude) + LABELS[locale].points : format,
   );
 }
 
