@@ -3,7 +3,7 @@ import type { BasePropsMap, Block, LinkValue, Variant } from "../../../../../src
 import { t } from "../../../i18n.ts";
 import { openAllowedExternalUrl, parseAllowedExternalUrl } from "../../../links.ts";
 import { Badge, cx, LinkText, MarkdownView, Progress, Surface, Tab, Tabs } from "../../../ui/index.ts";
-import { isBlock, metaText, TONES, type Content } from "./catalog.ts";
+import { isBlock, metaText, toned, TONES, type ReadOnlyContent } from "./catalog.ts";
 import { blockTable, deltaText, formatValue, progressText } from "./data.ts";
 import { DataTable } from "./DataTable.tsx";
 
@@ -14,8 +14,6 @@ const SENTIMENTS = { positive: "positive", negative: "negative", neutral: "defau
 function ToneBadge(props: { label: string; variant: Variant }) {
   return <Badge variant={TONES[props.variant].badge} symbol={TONES[props.variant].symbol} label={props.label} />;
 }
-
-const toned = (text: string, variant: Variant) => [TONES[variant].symbol, text].filter(Boolean).join(" ");
 
 function Detail(props: { text?: string }) {
   return (
@@ -168,7 +166,7 @@ function BlockBody(props: { block: Block; allowedOrigins: readonly string[] }) {
 }
 
 export interface WidgetBodyProps {
-  content: Content;
+  content: ReadOnlyContent;
   tab: number;
   onTabChange: (tab: number) => void;
   allowedOrigins: readonly string[];

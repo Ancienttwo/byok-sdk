@@ -1,6 +1,6 @@
 import type { BasePropsMap, Block } from "../../../../../src/widgets/spec.ts";
 import { formatNumber, t } from "../../../i18n.ts";
-import { componentName, isBlock, type Content } from "./catalog.ts";
+import { componentName, isBlock, type ActionContent, type Content } from "./catalog.ts";
 
 type Value = string | number | null | undefined;
 type ColumnType = BasePropsMap["table"]["columns"][number]["type"];
@@ -111,13 +111,51 @@ export function blockTable(block: Block): DataTableModel {
   }
 }
 
+const yesNo = (value: boolean | undefined) => t(value ? "common.yes" : "common.no");
+
+/** What the spec asks and offers. The reader's draft is not part of it. */
+function actionTable(content: ActionContent): DataTableModel {
+  const title = content.props.title || componentName(content.component);
+  switch (content.component) {
+    case "choice": {
+      const { prompt, options } = content.props;
+      return table(title, [column("prompt", { wide: true }), column("option", { wide: true })], options.map((option) => [prompt, option.label]));
+    }
+    case "form":
+      return table(
+        title,
+        [column("field", { wide: true }), column("options", { wide: true }), column("required"), column("default", { wide: true })],
+        content.props.fields.map((field) =>
+          field.type === "toggle"
+            ? [field.label, `${yesNo(true)}\n${yesNo(false)}`, formatValue(null), yesNo(field.default)]
+            : [
+                field.label,
+                field.options.map((option) => option.label).join("\n"),
+                yesNo(field.required),
+                formatValue(field.options.find((option) => option.value === field.default)?.label),
+              ],
+        ),
+      );
+    case "confirm_action":
+      return table(title, [column("action"), column("description", { wide: true })], [[content.props.action.label, content.props.description]]);
+  }
+}
+
 /** The Data tables of one item: one, or one for each block of a `tabs` item. Built apart from the card. */
 export function dataTables(content: Content): readonly DataTableModel[] {
-  if (content.component !== "tabs") return [blockTable(content)];
-  return content.props.tabs.flatMap((tab) =>
-    tab.blocks.filter((block) => isBlock(block.component)).map((block) => {
-      const model = blockTable(block);
-      return { ...model, title: t("widget.tabTable", { tab: tab.label, title: model.title }) };
-    }),
-  );
+  switch (content.component) {
+    case "choice":
+    case "form":
+    case "confirm_action":
+      return [actionTable(content)];
+    case "tabs":
+      return content.props.tabs.flatMap((tab) =>
+        tab.blocks.filter((block) => isBlock(block.component)).map((block) => {
+          const model = blockTable(block);
+          return { ...model, title: t("widget.tabTable", { tab: tab.label, title: model.title }) };
+        }),
+      );
+    default:
+      return [blockTable(content)];
+  }
 }

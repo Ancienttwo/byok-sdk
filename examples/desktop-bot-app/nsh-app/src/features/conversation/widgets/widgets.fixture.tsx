@@ -3,7 +3,9 @@ import { ADDED, GOLDEN, LIVE_UPDATES } from "../../../../../src/widgets/fixtures
 import type { HostItem } from "../../../../../src/widgets/types.ts";
 import { openAllowedExternalUrl } from "../../../links.ts";
 import { Button, MarkdownView, Progress } from "../../../ui/index.ts";
-import { loadWidgetTranslations, type DrawnItem } from "./catalog.ts";
+import { WidgetConfirmation } from "./ActionCard.tsx";
+import { actionOf, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./actions.ts";
+import { loadWidgetTranslations, type ActionItem, type DrawnItem } from "./catalog.ts";
 import { dataTables } from "./data.ts";
 import { WidgetCard, WidgetPanel } from "./WidgetCard.tsx";
 import { WidgetShell } from "./WidgetShell.tsx";
@@ -18,6 +20,32 @@ const replaced = signal(false);
 const tab = signal(0);
 const expanded = signal(false);
 const linkOutcome = signal("none");
+
+/** What the owner of an action card keeps. */
+const draft = signal<WidgetDraft>({});
+const status = signal<SubmissionStatus>({ state: "idle" });
+const askedRev = signal<number | null>(null);
+const accepted = signal(false);
+const sent = signal<readonly WidgetSubmission[]>([]);
+const submit = (submission: WidgetSubmission) => sent.update((all) => [...all, submission]);
+
+function show(name: string): void {
+  draft.set({});
+  status.set({ state: "idle" });
+  askedRev.set(null);
+  accepted.set(false);
+  sent.set([]);
+  selected.set(name);
+}
+
+/** The states that the buttons above the stage set. */
+const CONTROLS: Readonly<Record<string, () => void>> = {
+  idle: () => status.set({ state: "idle" }),
+  running: () => status.set({ state: "running" }),
+  failed: () => status.set({ state: "failed", message: "The operation failed." }),
+  accepted: () => accepted.set(true),
+  "ask rev 1": () => askedRev.set(1),
+};
 
 const golden = (name: string): HostItem => [...GOLDEN, ...LIVE_UPDATES].find((fixture) => fixture.name === name)!.item;
 
@@ -37,8 +65,19 @@ const POPULATED_LIST: HostItem = {
     items: [{ title: "HBLH above 50", detail: "16:02 HKT", status: { label: "Sent", variant: "positive" } }, { title: "KWNE below 20" }],
   },
 };
-// The Host refuses these three. They stand for a newer Host and for a block type that tabs may not hold.
+const CLEAN_UP: ActionItem = {
+  ...envelope, id: "w94", component: "form",
+  props: {
+    fields: [
+      { id: "folder", type: "select", label: "Folder", default: "inbox", options: [{ value: "inbox", label: "Inbox" }, { value: "sent", label: "Sent mail" }] },
+      { id: "notify", type: "toggle", label: "Notify me", default: true },
+    ],
+    submit: { actionId: "clean", label: "Clean up", destructive: true },
+  },
+};
+// The Host refuses these four. They stand for a newer Host and for a block type that tabs may not hold.
 const UNKNOWN = { ...envelope, id: "w99", component: "hologram", props: {} } as unknown as HostItem;
+const NEWER_CHOICE = { ...envelope, id: "w95", component: "choice", specVersion: 2, props: {} } as unknown as HostItem;
 const NEWER_SPEC = { ...KEY_VALUE, id: "w92", specVersion: 2, props: {} } as unknown as HostItem;
 const FOREIGN_BLOCK = {
   ...envelope, id: "w93", component: "tabs",
@@ -54,11 +93,29 @@ function Stage(props: { item: HostItem; allowedOrigins?: readonly string[] }) {
         onTabChange={(next) => tab.set(next)}
         onExpand={() => expanded.set(true)}
         allowedOrigins={props.allowedOrigins}
+        draft={draft()}
+        status={status()}
+        onDraftChange={(next) => draft.set(next)}
+        onConfirm={(rev) => askedRev.set(rev)}
+        onSubmit={submit}
+      />
+      <WidgetConfirmation
+        item={props.item}
+        rev={askedRev()}
+        draft={draft()}
+        status={status()}
+        onClose={() => askedRev.set(null)}
+        onSubmit={submit}
       />
       <WidgetPanel item={props.item} open={expanded()} onOpenChange={(open) => expanded.set(open)} />
     </View>
   );
 }
+
+/** The item as the Host sends it after the buttons: a newer rev, or a new object of the same rev that is accepted. */
+const live = (item: ActionItem): HostItem =>
+  ({ ...item, rev: revised() ? 2 : 1, ...(accepted() ? { acceptedActions: [actionOf(item).actionId] } : {}) }) as HostItem;
+const ACTIONS = ["w18", "w19", "w20", "w21"].map((name) => [name, golden(name) as ActionItem] as const);
 
 function FailsOnce(props: { rev: number }) {
   if (props.rev === 1) throw new Error("draw failed");
@@ -84,6 +141,17 @@ function MarkdownStage(props: { inert: boolean }) {
 
 const CASES: Readonly<Record<string, () => JSX.Element>> = {
   ...Object.fromEntries([...GOLDEN, ...ADDED].map(({ name, item }) => [name, () => <Stage item={item} />])),
+  ...Object.fromEntries([...ACTIONS, ["clean up", CLEAN_UP] as const].map(([name, item]) => [name, () => <Stage item={live(item)} />])),
+  "newer choice": () => <Stage item={NEWER_CHOICE} />,
+  "failed choice": () => (
+    <WidgetShell
+      item={golden("w20") as ActionItem}
+      tables={dataTables}
+      draw={() => <FailsOnce rev={1} />}
+      action={() => <Button>Send anyway</Button>}
+      onExpand={() => {}}
+    />
+  ),
   "links allowed": () => <Stage item={golden("w12")} allowedOrigins={ALLOWED} />,
   "untrusted text": () => <Stage item={UNTRUSTED_TEXT} />,
   "ready table": () => <Stage item={READY_TABLE} />,
@@ -136,15 +204,19 @@ mount(() => (
     <View class="flex-row flex-wrap gap-1">
       <Button testID="next-rev" size="sm" onPress={() => revised.set(true)}>Next rev</Button>
       <Button testID="next-item" size="sm" onPress={() => replaced.set(true)}>Next item</Button>
+      <Each of={Object.keys(CONTROLS)}>
+        {(name) => <Button testID={`set-${name()}`} size="sm" onPress={() => CONTROLS[name()]!()}>{name()}</Button>}
+      </Each>
       <Each of={Object.keys(CASES)}>
         {(name) => (
-          <Button testID={`show-${name()}`} size="sm" variant="ghost" onPress={() => selected.set(name())}>
+          <Button testID={`show-${name()}`} size="sm" variant="ghost" onPress={() => show(name())}>
             {name()}
           </Button>
         )}
       </Each>
     </View>
     <Text testID="link-outcome">{`link ${linkOutcome()}`}</Text>
+    <Text testID="sent">{`sent ${JSON.stringify(sent())}`}</Text>
     <View testID="stage">
       <Each of={selected() === "" ? [] : [selected()]}>{(name) => CASES[name()]!()}</Each>
     </View>

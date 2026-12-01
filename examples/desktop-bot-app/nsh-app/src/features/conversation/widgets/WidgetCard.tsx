@@ -3,15 +3,18 @@ import brand from "../../../../../brand.config.ts";
 import type { HostItem } from "../../../../../src/widgets/types.ts";
 import { t } from "../../../i18n.ts";
 import { Sheet, Tab, Tabs } from "../../../ui/index.ts";
-import { isDrawn } from "./catalog.ts";
+import { ActionCard, actionItem, type ActionProps } from "./ActionCard.tsx";
+import { isAction, isDrawn } from "./catalog.ts";
 import { dataTables } from "./data.ts";
 import { DataView } from "./DataTable.tsx";
 import { WidgetBody } from "./WidgetBody.tsx";
 import { UnsupportedCard, WidgetShell } from "./WidgetShell.tsx";
 
 const drawnItem = (item: HostItem) => (isDrawn(item) ? item : null);
+const readOnlyItem = (item: HostItem) => (isDrawn(item) && !isAction(item) ? item : null);
 
-export interface WidgetCardProps {
+/** The action props have no effect on a read-only widget. */
+export interface WidgetCardProps extends ActionProps {
   item: HostItem;
   /** The selected tab of a `tabs` widget. The owner keeps it by widget id: a recycled List cell loses its signals. */
   tab: number;
@@ -24,7 +27,24 @@ export interface WidgetCardProps {
 /** One widget item as a card, or as the `upgrade_required` card when this renderer cannot draw it. */
 export function WidgetCard(props: WidgetCardProps) {
   return (
-    <If when={drawnItem(props.item)} else={<UnsupportedCard item={props.item} />}>
+    <If
+      when={readOnlyItem(props.item)}
+      else={
+        <If when={actionItem(props.item)} else={<UnsupportedCard item={props.item} />}>
+          {(item) => (
+            <ActionCard
+              item={item()}
+              draft={props.draft}
+              status={props.status}
+              onDraftChange={props.onDraftChange}
+              onConfirm={props.onConfirm}
+              onSubmit={props.onSubmit}
+              onExpand={props.onExpand}
+            />
+          )}
+        </If>
+      }
+    >
       {(item) => (
         <WidgetShell
           item={item()}
@@ -50,7 +70,7 @@ export interface WidgetPanelProps {
   onOpenChange: (open: boolean) => void;
 }
 
-/** The Expand panel of one widget: its numbers as real tables. The read-only base components have no chart. */
+/** The Expand panel of one widget: its content as real tables. The base components have no chart. */
 export function WidgetPanel(props: WidgetPanelProps) {
   return (
     <Sheet testID="widget-panel" open={props.open} title={t("widget.panel")} onOpenChange={props.onOpenChange}>
