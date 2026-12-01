@@ -197,34 +197,45 @@ export class HostStore {
   /** Opens the store and upgrades an older one in one transaction. Unsupported versions are refused before a writable open. */
   static open(file: string, now: () => number = Date.now): HostStore {
     const dbPath = sqliteOpenPath(file);
-    if (file !== ':memory:' && statSync(dbPath, { throwIfNoEntry: false })) {
-      // A read-only SQLite connection sees committed WAL frames without checkpointing on close.
-      const reader = new DatabaseSync(dbPath, { readOnly: true });
-      try {
-        assertSupportedStore(reader, file);
-      } finally {
-        reader.close();
-      }
-    }
-    const db = new DatabaseSync(dbPath);
-    const store = new HostStore(db, now);
+    let reader: DatabaseSync | undefined;
+    let writer: DatabaseSync | undefined;
     try {
+      if (file !== ':memory:' && statSync(dbPath, { throwIfNoEntry: false })) {
+        reader = new DatabaseSync(dbPath, { readOnly: true });
+        reader.exec('BEGIN');
+        const version = assertSupportedStore(reader, file);
+        // Pin an older WAL snapshot so a failed writer cannot checkpoint it when closing.
+        if (version === 'empty' || version === SCHEMA_VERSION || reader.prepare('PRAGMA journal_mode').get()?.journal_mode !== 'wal') {
+          reader.close();
+          reader = undefined;
+        }
+      }
+      const db = new DatabaseSync(dbPath);
+      writer = db;
+      const store = new HostStore(db, now);
       // Recheck in case the existing file changed between the two opens.
       const version = assertSupportedStore(db, file);
       db.exec('PRAGMA foreign_keys = ON;');
       if (version !== SCHEMA_VERSION) {
+        // Keep uncommitted migration pages out of the WAL in case a schema step fails.
+        if (reader) db.exec('PRAGMA cache_spill = OFF;');
         store.transaction(() => {
           if (version === 'empty') db.exec(SCHEMA);
           else for (let from: number = version; from < SCHEMA_VERSION; from++) db.exec(MIGRATIONS[from as keyof typeof MIGRATIONS]);
         });
+        if (reader) db.exec('PRAGMA cache_spill = ON;');
       }
+      reader?.close();
+      reader = undefined;
       // A failed upgrade must not change the existing file's journal mode.
       db.exec('PRAGMA journal_mode = WAL;');
       if (version !== SCHEMA_VERSION) db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
       return store;
     } catch (error) {
-      db.close();
+      writer?.close();
       throw error;
+    } finally {
+      reader?.close();
     }
   }
 

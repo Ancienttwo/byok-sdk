@@ -575,7 +575,7 @@ it('migrates fixed v3 SQL to v4, preserves existing data, and binds actions on e
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-it('leaves the v3 file unchanged if updating its version fails after creating the binding table', async () => {
+it.each(['rollback journal', 'WAL'] as const)('preserves a v3 store in %s mode when updating its version fails', async journal => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-v3-'));
   try {
     const file = path.join(root, 'store.sqlite');
@@ -585,9 +585,21 @@ it('leaves the v3 file unchanged if updating its version fails after creating th
       db.exec(`CREATE TRIGGER refuse_upgrade BEFORE UPDATE OF value ON meta WHEN OLD.key = 'schema'
         BEGIN SELECT RAISE(ABORT, 'Refused schema update'); END;`);
     } finally { db.close(); }
+    const wal = `${file}-wal`;
+    if (journal === 'WAL') {
+      // Leave a committed write in the WAL, as after a process stop.
+      execFileSync(process.execPath, ['-e', `
+        const { DatabaseSync } = require('node:sqlite');
+        const db = new DatabaseSync(process.argv[1]);
+        db.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE bots SET name = 'Uncheckpointed writer' WHERE id = 'writer'; COMMIT;");
+        process.exit(0);
+      `, file]);
+    }
     const before = await readFile(file);
+    const walBefore = journal === 'WAL' ? await readFile(wal) : undefined;
     expect(() => HostStore.open(file)).toThrow('Refused schema update');
     expect(await readFile(file)).toEqual(before);
+    if (walBefore) expect(await readFile(wal)).toEqual(walBefore);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
