@@ -8,7 +8,7 @@
   "fork": {
     "repository": "https://github.com/Ancienttwo/oar",
     "branch": "byok/0.142.0",
-    "commit": "67210be64f0de2f5ff755fa3cda8d56d4798c2fb"
+    "commit": "db8df94c474a142ae8365503a205ca424ccbbf37"
   },
   "release": {
     "ecosystem": "npm",
@@ -1103,7 +1103,7 @@
       "path": "shared/credential-redactor.ts",
       "sourcePath": "packages/oar/src/shared/credential-redactor.ts",
       "upstreamSha256": "8cddbdf7c22ef5be2e2b7a38ffe14945cf218b31f870437aa039f3b89b1278e9",
-      "vendoredSha256": "6e663698d170c2c5069a6722593d0a5ee06c2a34769c83242e7c79b0b26a3150",
+      "vendoredSha256": "4535f1125d0d0e9eaa4090150386d8faa2024433be5dabfad88cf2e1e7cdc4b7",
       "delta": "Preserve protocol discriminants, withhold credential-bearing keys, register explicit caller secrets and image inputs, and merge overlapping streaming matches. Register every credential-shaped MCP env and header value and bare authorization token (eight or more characters with a digit or a character other than a letter, /, -, _ or .) whatever its name or path shape, and match each credential with one and two levels of JSON escaping; values() returns credentials as registered, so passing them to another redactor registers nothing new. Keep upstream explicit-environment credential readers."
     },
     {

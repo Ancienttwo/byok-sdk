@@ -1476,8 +1476,9 @@ optional `model` and `versionPolicy`). The other options stay on the
   (an older CLI answers `acp` with its help, else `refused: acp_unavailable`),
   and warns when it is not the qualified `1.5.20`. `authPresent` is not reported,
   because the credential is not in agy.
-- Account usage checks login through `agy models` before running `/usage`.
-  These commands run in the SDK-owned agy home, so the stdio MCP servers in the
+- Account usage checks login through `agy models` and runs `/usage` only after
+  a confirmed login; a signed-out account returns `reauth_required`. These
+  commands run in the SDK-owned agy home, so the stdio MCP servers in the
   user's own `~/.gemini/config/mcp_config.json` do not start.
 - Failures: a failed turn takes its class from the vendored OAR outcome, and a
   class taken from error text stays `unknown`. Resume needs `session/list` to

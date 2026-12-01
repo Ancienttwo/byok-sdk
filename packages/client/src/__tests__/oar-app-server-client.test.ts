@@ -188,10 +188,12 @@ describe('OAR session kernel record redaction', () => {
     const bearer = 'bedrock"bearer\\token';
     const header = 'custom"header\\secret';
     const token = 'header"bearer\\token';
-    const env = { AWS_BEARER_TOKEN_BEDROCK: bearer, ANTHROPIC_CUSTOM_HEADERS: `X-Api-Key: ${header}\nAuthorization: Bearer ${token}` };
+    // An RFC 6750 token may begin with `/`; the path rule does not apply to an authorization token.
+    const slashToken = '/abcdefghijklmnop';
+    const env = { AWS_BEARER_TOKEN_BEDROCK: bearer, ANTHROPIC_CUSTOM_HEADERS: `X-Api-Key: ${header}\nAuthorization: Bearer ${token}\nProxy-Authorization: Bearer ${slashToken}` };
     const { redact } = sessionCredentialRedactor(where === 'session env' ? { env } : { mcpServers: [{ name: 'local', command: '/fixture/server', env }] });
     const escape = (value: string) => JSON.stringify(value).slice(1, -1);
-    for (const secret of [bearer, header, token]) {
+    for (const secret of [bearer, header, token, slashToken]) {
       for (const form of [secret, escape(secret), escape(escape(secret))]) expect(redact(`echo ${form} end`)).toBe('echo [redacted] end');
     }
   });
@@ -222,7 +224,7 @@ it('accounts for every vendored file and the maintained source deltas', () => {
   });
   expect(manifest.packageVersion).toBe(manifest.release.version);
   expect(manifest.commit).toBe(manifest.release.gitCommit);
-  expect(manifest.fork).toEqual({ repository: 'https://github.com/Ancienttwo/oar', branch: 'byok/0.142.0', commit: '67210be64f0de2f5ff755fa3cda8d56d4798c2fb' });
+  expect(manifest.fork).toEqual({ repository: 'https://github.com/Ancienttwo/oar', branch: 'byok/0.142.0', commit: 'db8df94c474a142ae8365503a205ca424ccbbf37' });
   expect(manifest.files.filter(row => row.delta).map(row => row.path).sort()).toEqual([
     'contracts/failure.ts',
     'contracts/list-models.ts',
