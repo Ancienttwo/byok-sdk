@@ -122,10 +122,10 @@ test('shared device credential fixtures select client consumers and native smoke
   assert.throws(() => selectImpact(['scripts/testing/unreviewed-backend.mjs']), /Reviewed CI mapping required/);
 });
 
-test('the W5 runner probe workflow selects only the CI script checks (#605)', () => {
-  assert.deepEqual(selectImpact(['.github/workflows/w5-runner-probe.yml']), {
-    dirs: [], files: ['.github/workflows/w5-runner-probe.yml'], families: [], reason: 'root-ci-scripts',
-  });
+test('standalone probe workflows select only the CI script checks', () => {
+  for (const path of ['.github/workflows/w5-runner-probe.yml', '.github/workflows/host-toolset-qualification.yml']) {
+    assert.deepEqual(selectImpact([path]), { dirs: [], files: [path], families: [], reason: 'root-ci-scripts' });
+  }
   const workflow = readFileSync(new URL('.github/workflows/w5-runner-probe.yml', root), 'utf8');
   assert.match(workflow, /^on:\n  workflow_dispatch:\n\n/m);
   assert.doesNotMatch(workflow, /actions\/checkout|pull_request|push:/);
