@@ -201,7 +201,7 @@ Written before `src/features/conversation/widgets/` implementation. It covers th
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
 | Card state changes (`ready`, `partial`, `empty`, `degraded`, `failed`, `upgrade_required`) | Instant swap inside a body of one fixed height per component and a notice line that keeps its height when it is blank, so the card keeps its height; every notice is text, never color alone | Identical |
-| A newer rev replaces the card's content | Instant: the body is drawn again for the new rev, which also clears a failed drawing; the header, the footer and the Expand button stay mounted | Identical |
+| A newer rev replaces the card's content | Instant: the body is drawn again for the new rev, which also clears a failed drawing. While each rev stays a supported card, the header, the footer and the Expand button stay mounted; a change to or from `upgrade_required` replaces the whole card | Identical |
 | `Progress` value changes | Instant: the indicator takes its new width with the new rev, and the percentage is always shown as text | Identical |
 | `Progress` without a value (indeterminate) | The indicator keeps a fixed third of the track and pulses (`animate-pulse`); text says that the work is in progress | `motion-reduce:animate-none`: the indicator stays still, and the text stays |
 | Tab selection in a `tabs` card | `Tabs` sliding `segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`); the blocks swap at once inside the fixed-height body | `motion-reduce:transition-none` on the label color; selection stays explicit via `accessibilityState={{ selected }}` and the semibold label |

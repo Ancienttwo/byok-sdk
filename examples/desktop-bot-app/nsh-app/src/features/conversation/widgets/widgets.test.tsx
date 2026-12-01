@@ -6,7 +6,13 @@ async function show(app: App, name: string): Promise<void> {
   await app.press(`id:show-${name}`);
 }
 
-const height = (app: App, id: string) => app.layout(`id:${id}`)?.height;
+/** Throws when there is nothing to measure, so that two missing views never have equal heights. */
+function height(app: App, id: string): number {
+  const measured = app.layout(`id:${id}`)?.height;
+  if (!measured) throw new Error(`${id} has no height`);
+  return measured;
+}
+
 const notice = (app: App, id: string, text: string) => app.shows(`id:${id}-notice >> text:${text}`);
 
 describe("read-only widget cards (ADR-053)", () => {
@@ -15,6 +21,7 @@ describe("read-only widget cards (ADR-053)", () => {
     const cases: readonly [name: string, ...texts: string[]][] = [
       ["w25", "Alert defaults", "Quiet hours", "22:00–08:00 HKT", "✓ Active", "w25 · revision 1"],
       ["w26", "Tool-call log", "Latency (ms)"],
+      ["populated list", "As of 2026-11-27", "HBLH above 50", "16:02 HKT", "✓", "Sent", "KWNE below 20"],
       ["w16", "Quotes delayed 15 min", "!", "Watchlist synced", "✓"],
       ["w17", "✓ findata server reachable", "Last check 2026-11-27 16:10 HKT"],
       ["w22", "Backfilling five years of daily bars", "35%", "Step 2 of 4"],
@@ -115,6 +122,15 @@ describe("read-only widget cards (ADR-053)", () => {
     expect(height(app, "widget-w90")).toBe(failed);
   });
 
+  test("another widget at the same rev draws after a failed drawing in the same card", async () => {
+    const app = await launch();
+    await show(app, "failed then replaced");
+    expect(notice(app, "widget-w90", "This card could not be drawn.")).toBe(true);
+    await app.press("id:next-item");
+    expect(app.shows("id:widget-w97 >> text:Other widget drawn")).toBe(true);
+    expect(notice(app, "widget-w97", "This card could not be drawn.")).toBe(false);
+  });
+
   test("when the Data table fails too, the card keeps a message", async () => {
     const app = await launch();
     await show(app, "failed data");
@@ -140,6 +156,7 @@ describe("read-only widget cards (ADR-053)", () => {
       ["w19", "w19", "form", 1],
       ["w20", "w20", "choice", 1],
       ["w06", "w6", "relative_trend", 1],
+      ["unknown component", "w99", "hologram", 1],
       ["newer spec", "w92", "key_value", 2],
     ] as const;
     for (const [name, id, component, version] of cases) {
@@ -162,13 +179,33 @@ describe("read-only widget cards (ADR-053)", () => {
 });
 
 describe("the src/ui parts that widgets need", () => {
-  test("inert MarkdownView reports no link press", async () => {
+  // A link in text has no role here. Shift+Tab goes to the window's last keyboard stop, and Return presses it.
+  async function pressLastStop(app: App): Promise<void> {
+    await app.keyboard.press("shift+tab");
+    await app.keyboard.press("enter");
+  }
+
+  test("by default, MarkdownView has an image and a link that the pointer and the keyboard press", async () => {
+    const app = await launch();
+    await show(app, "default markdown");
+    expect(app.count("id:stage >> label:chart alt")).toBe(1);
+    await app.press("id:stage >> text:docs");
+    expect(app.shows("text:link https://www.sec.gov/docs")).toBe(true);
+    await app.press("id:marker");
+    expect(app.shows("text:link marker")).toBe(true);
+    await pressLastStop(app);
+    expect(app.shows("text:link https://www.sec.gov/docs")).toBe(true);
+  });
+
+  test("inert MarkdownView has no image, and no link to press or focus", async () => {
     const app = await launch();
     await show(app, "inert markdown");
     expect(app.texts().join("\n")).toContain("Raw <b>tag</b>");
-    // Text that takes no press may refuse the step; either way, nothing hears it.
-    await app.press("id:stage >> text:docs").catch(() => undefined);
+    expect(app.count("id:stage >> label:chart alt")).toBe(0);
+    await expect(app.press("id:stage >> text:docs")).rejects.toMatchObject({ code: "ERR_NSH_TEST_NOT_FOUND" });
     expect(app.shows("text:link none")).toBe(true);
+    await pressLastStop(app);
+    expect(app.shows("text:link marker")).toBe(true);
     expect(app.openedUrls()).toEqual([]);
   });
 
@@ -177,7 +214,10 @@ describe("the src/ui parts that widgets need", () => {
     await show(app, "progress");
     expect(app.accessibility("id:determinate")?.role).toBe("progressbar");
     expect(app.accessibility("id:determinate")?.label).toBe("Upload");
+    expect(app.accessibility("id:determinate")?.value).toBe("40%");
     expect(app.accessibility("id:indeterminate")?.role).toBe("progressbar");
+    expect(app.accessibility("id:indeterminate")?.label).toBe("Connect");
+    expect(app.accessibility("id:indeterminate")?.value).toBe("Waiting");
     expect(app.shows("text:40%")).toBe(true);
     expect(app.shows("text:Waiting")).toBe(true);
   });
