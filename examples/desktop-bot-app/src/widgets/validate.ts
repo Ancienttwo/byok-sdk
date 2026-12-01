@@ -5,7 +5,7 @@ import { FINANCE_SNAPSHOTS, isPlainObject, type Catalog, type FinanceModelArgs, 
 import type { HostItem, WidgetErrorCode, WidgetFailure, WidgetOutcome } from './types.ts';
 
 /**
- * The single validation of a `render_widget` call (ADR-053 D3, D5 rule 3, D6). Both steps are pure. Finding the
+ * The single validation of a `render_widget` call (ADR-053 D3, D5 rule 4, D6). Both steps are pure. Finding the
  * referenced tool result, the quotas and the `replaces` target need Host state and belong to the caller.
  */
 
@@ -150,8 +150,9 @@ function validateSnapshot(args: FinanceModelArgs, payload: unknown): WidgetOutco
   const parsed = FINANCE_SNAPSHOTS[args.component].safeParse(selected);
   if (!parsed.success) return refuse('snapshot_invalid', 'schema-mismatch', issuesOf(parsed.error, base));
   if (args.component === 'metric_compare') {
-    const { values } = parsed.data as FinanceSnapshotMap['metric_compare'];
-    const missing = args.props.metrics.filter(metric => !Object.hasOwn(values, metric));
+    const { metrics } = parsed.data as FinanceSnapshotMap['metric_compare'];
+    const declared = new Set(metrics.map(({ id }) => id));
+    const missing = args.props.metrics.filter(id => !declared.has(id));
     if (missing.length > 0) {
       return refuse('snapshot_invalid', 'schema-mismatch', missing.map(metric => ({
         pointer: base + pointerOf(['values', metric]), keyword: 'missing-key', message: 'The props show this metric',
@@ -163,7 +164,7 @@ function validateSnapshot(args: FinanceModelArgs, payload: unknown): WidgetOutco
 
 type Presentation = Pick<HostItem, 'state'> & { page?: { shown: number; total: number } };
 
-/** The state of a validated item (D7.2). Only these two snapshots treat `null` as a gap; elsewhere it means not applicable. */
+/** The state of a validated item (D7.2). Only gaps in plotted data degrade the item. */
 function present({ component, props, snapshot }: HostItem): Presentation {
   const emptyIf = (rows: readonly unknown[]): Presentation => ({ state: rows.length === 0 ? 'empty' : 'ready' });
   switch (component) {
@@ -175,6 +176,10 @@ function present({ component, props, snapshot }: HostItem): Presentation {
     case 'shareholding': return emptyIf(snapshot.holders);
     case 'event_timeline': return emptyIf(snapshot.events);
     case 'change_list': return emptyIf(snapshot.items);
+    case 'price_trend': {
+      const hasGap = snapshot.bars.some(({ open, high, low, volume }) => open === null || high === null || low === null || volume === null);
+      return { state: hasGap ? 'degraded' : 'ready' };
+    }
     case 'relative_trend': return { state: snapshot.series.some(series => series.values.includes(null)) ? 'degraded' : 'ready' };
     case 'financial_trend':
       return { state: snapshot.periods.some(period => period.revenue === null || period.parentNetIncome === null) ? 'degraded' : 'ready' };
