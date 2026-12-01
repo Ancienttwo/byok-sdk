@@ -8,7 +8,7 @@ import {
 import {
   parseWindowsRegistryExport, readWindowsLogonRegistry, readWindowsRegistryKey, WINDOWS_MACHINE_ENVIRONMENT_KEY,
   WINDOWS_USER_ENVIRONMENT_KEY, type WindowsLogonRegistry, type WindowsRegistryString,
-} from '../runtime/windows-logon-registry';
+} from '../windows-logon-registry';
 import { RuntimeEnvironmentUnavailableError, setWindowsLogonRegistrySource, type LoginShellSnapshot } from '../login-shell-environment';
 
 /** A minimal ambient env with no incidental host cruft — every test builds exactly the vars it cares about, rather than depending on whatever happens to be set on the machine running the suite. */

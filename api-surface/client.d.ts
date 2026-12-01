@@ -819,7 +819,7 @@
 //   FakeRuntimeAdapterId -> dist/testing/index.d.ts
 //   InMemoryDeviceCredentialBackend -> dist/testing/device-credentials.d.ts
 //   LoginShellSnapshot -> dist/login-shell-environment.d.ts
-//   WindowsLogonRegistry -> dist/runtime/windows-logon-registry.d.ts
+//   WindowsLogonRegistry -> dist/windows-logon-registry.d.ts
 //   fakeRuntimeAdapter -> dist/testing/index.d.ts
 //   setLoginShellSnapshotSource -> dist/login-shell-environment.d.ts
 //   setWindowsLogonRegistrySource -> dist/login-shell-environment.d.ts
@@ -5425,7 +5425,7 @@ export declare const localStateRelocation: Readonly<{
     acquire: typeof acquire;
 }>;
 // ==== @byok-sdk/client dist/login-shell-environment.d.ts ====
-import { type WindowsLogonRegistry } from './runtime/windows-logon-registry.js';
+import { type WindowsLogonRegistry } from './windows-logon-registry.js';
 import type { ServiceEnvironmentUnavailableCode } from './service-environment-unavailable.js';
 export type ServiceEnvironmentStatus = {
     source: 'login-shell';
@@ -5988,19 +5988,6 @@ export interface RuntimeUpgradeAdvice {
     readonly command: string;
 }
 export declare function projectRuntimeObservationWithUpgrade(descriptor: RuntimeAdapterDescriptor, detected: RuntimeDetectResult): RuntimeObservation;
-// ==== @byok-sdk/client dist/runtime/windows-logon-registry.d.ts ====
-// support
-export interface WindowsRegistryString {
-    readonly expand: boolean;
-    readonly value: string;
-}
-export type WindowsLogonRegistry = {
-    readonly source: 'registry';
-    readonly machine: ReadonlyMap<string, WindowsRegistryString>;
-    readonly user: ReadonlyMap<string, WindowsRegistryString>;
-} | {
-    readonly source: 'unavailable';
-};
 // ==== @byok-sdk/client dist/sdk-hosting.d.ts ====
 import type { SdkHelperHostConfig } from './sdk-reserved-helper-host.js';
 export interface SdkHostingOptions {
@@ -6198,7 +6185,7 @@ export interface FakeRuntimeAdapterBehavior {
 export declare function fakeRuntimeAdapter(id: FakeRuntimeAdapterId, behavior?: FakeRuntimeAdapterBehavior): RuntimeAdapter;
 export { InMemoryDeviceCredentialBackend } from './device-credentials.js';
 export { setLoginShellSnapshotSource, setWindowsLogonRegistrySource, type LoginShellSnapshot } from '../login-shell-environment.js';
-export type { WindowsLogonRegistry } from '../runtime/windows-logon-registry.js';
+export type { WindowsLogonRegistry } from '../windows-logon-registry.js';
 // ==== @byok-sdk/client dist/tool-authorization.d.ts ====
 import type { AgentRef } from './agent-home.js';
 export type ToolAuthorizationMode = 'auto' | 'all';
@@ -6807,3 +6794,16 @@ export interface OpenTeamTmuxViewInput {
 export declare function openTeamTmuxView(input: OpenTeamTmuxViewInput): Promise<{
     sessionName: string;
 }>;
+// ==== @byok-sdk/client dist/windows-logon-registry.d.ts ====
+// support
+export interface WindowsRegistryString {
+    readonly expand: boolean;
+    readonly value: string;
+}
+export type WindowsLogonRegistry = {
+    readonly source: 'registry';
+    readonly machine: ReadonlyMap<string, WindowsRegistryString>;
+    readonly user: ReadonlyMap<string, WindowsRegistryString>;
+} | {
+    readonly source: 'unavailable';
+};

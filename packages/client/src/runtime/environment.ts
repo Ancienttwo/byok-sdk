@@ -1,7 +1,7 @@
 import { loginShellSnapshot, pinLiveHome, RuntimeEnvironmentUnavailableError, windowsLogonRegistry, type LoginShellSnapshot } from '../login-shell-environment.js';
 import { isChildEnvironmentName, isCursorAuthEnvironmentName } from '../adapters/provider-credential-environment.js';
 import { PI_PROVIDER_ENV_KEY_NAMES } from '../adapters/pi/pi-provider-env.generated.js';
-import type { WindowsLogonRegistry, WindowsRegistryString } from './windows-logon-registry.js';
+import type { WindowsLogonRegistry, WindowsRegistryString } from '../windows-logon-registry.js';
 
 /**
  * The environment of every child process of a task: the runtime CLI and the

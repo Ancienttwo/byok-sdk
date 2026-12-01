@@ -1,5 +1,5 @@
 import { composeRuntimeEnvironment, type RuntimeEnvironment } from '../../runtime/environment';
-import type { WindowsLogonRegistry, WindowsRegistryString } from '../../runtime/windows-logon-registry';
+import type { WindowsLogonRegistry, WindowsRegistryString } from '../../windows-logon-registry';
 import type { LoginShellSnapshot } from '../../login-shell-environment';
 
 /**

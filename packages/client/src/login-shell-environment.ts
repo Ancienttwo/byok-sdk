@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { readWindowsLogonRegistry, readWindowsRegistryKey, type WindowsLogonRegistry } from './runtime/windows-logon-registry.js';
+import { readWindowsLogonRegistry, readWindowsRegistryKey, type WindowsLogonRegistry } from './windows-logon-registry.js';
 import type { ServiceEnvironmentUnavailableCode } from './service-environment-unavailable.js';
 
 /**

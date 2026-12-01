@@ -62,7 +62,7 @@ export async function readWindowsRegistryKey(key: string): Promise<ReadonlyMap<s
   if (systemRoot === undefined || !path.win32.isAbsolute(systemRoot) || /[\u0000\r\n]/u.test(systemRoot)) throw new Error('SystemRoot is not an absolute path');
   const reg = path.win32.join(systemRoot, 'System32', 'reg.exe');
   // Loaded on the first read, so only a win32 build pulls it into this module's graph.
-  const { createPrivateSystemTempDir } = await import('../util/secure-dir.js');
+  const { createPrivateSystemTempDir } = await import('./util/secure-dir.js');
   const directory = await createPrivateSystemTempDir('byok-reg-');
   try {
     const file = path.join(directory, 'key.reg');
