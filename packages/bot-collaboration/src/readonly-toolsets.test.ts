@@ -54,6 +54,9 @@ it('shares default-deny admission across create and update without changing stat
   expect(created.execution.payload.requiredToolsets).toEqual(['market.read']);
   expect(() => ownReadOnlyToolsets(['market.read', 'market.read'])).toThrow();
   expect(() => ownReadOnlyToolsets(['../unsafe'])).toThrow();
+  const ids = Array.from({ length: 66 }, (_, index) => `toolset-${index}`);
+  expect(ownReadOnlyToolsets(ids.slice(0, 65))).toEqual(ids.slice(0, 65));
+  expect(() => ownReadOnlyToolsets(ids)).toThrow('Invalid read-only toolset policy');
 });
 
 it('rejects malformed JavaScript allowlists instead of iterating strings', () => {

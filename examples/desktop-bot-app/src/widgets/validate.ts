@@ -1,7 +1,7 @@
 import type { ResultIssue } from '@byok-sdk/protocol';
 import type { z } from 'zod';
 import { WIDGET_LIMITS } from './limits.ts';
-import { ARGS_SCHEMAS, FINANCE_SNAPSHOTS, isPlainObject, type FinanceModelArgs, type FinanceSnapshotMap, type ModelArgs, type WidgetItemId } from './spec.ts';
+import { FINANCE_SNAPSHOTS, isPlainObject, type Catalog, type FinanceModelArgs, type FinanceSnapshotMap, type ModelArgs, type WidgetItemId } from './spec.ts';
 import type { HostItem, WidgetErrorCode, WidgetFailure, WidgetOutcome } from './types.ts';
 
 /**
@@ -98,8 +98,8 @@ function jsonFault(value: unknown, base = '', path: readonly string[] = []): Res
   return undefined;
 }
 
-/** Checks the arguments of one call. Arguments over the byte cap are not inspected further. */
-export function validateWidgetArgs(args: unknown): WidgetOutcome<ModelArgs> {
+/** Checks the arguments of one call against a catalog. Arguments over the byte cap are not inspected further. */
+export function validateWidgetArgs<Args extends ModelArgs>(args: unknown, catalog: Catalog<Args>): WidgetOutcome<Args> {
   if (exceeds(args, WIDGET_LIMITS.argsBytes)) return tooLarge('arguments object', WIDGET_LIMITS.argsBytes);
   if (typeof args !== 'object' || args === null || Array.isArray(args)) {
     return refuse('widget_invalid', 'schema-mismatch', [{ pointer: '', keyword: 'type', message: 'The arguments must be an object' }]);
@@ -108,7 +108,7 @@ export function validateWidgetArgs(args: unknown): WidgetOutcome<ModelArgs> {
   if (typeof component !== 'string') {
     return refuse('widget_invalid', 'schema-mismatch', [{ pointer: '/component', keyword: 'type', message: 'component must be a string' }]);
   }
-  const schema = ARGS_SCHEMAS.get(component);
+  const schema = catalog.argsSchemas.get(component);
   if (!schema) {
     return refuse('widget_unknown_component', 'unknown-component', [{ pointer: '/component', keyword: 'enum', message: 'Not a component of the Host catalog' }]);
   }
@@ -117,7 +117,7 @@ export function validateWidgetArgs(args: unknown): WidgetOutcome<ModelArgs> {
   if (fault) return refuse('widget_invalid', fault.keyword, [fault]);
   const parsed = schema.safeParse(args);
   // A copy, because a record schema returns its input object. `structuredClone` keeps an own `__proto__` key as a key.
-  return parsed.success ? { ok: true, value: structuredClone(parsed.data) as ModelArgs } : refuse('widget_invalid', 'schema-mismatch', issuesOf(parsed.error));
+  return parsed.success ? { ok: true, value: structuredClone(parsed.data) } : refuse('widget_invalid', 'schema-mismatch', issuesOf(parsed.error));
 }
 
 const isPointer = (pointer: string): boolean => (pointer === '' || pointer.startsWith('/')) && !/~(?![01])/.test(pointer);

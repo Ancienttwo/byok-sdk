@@ -77,12 +77,22 @@ class ToolsetReferenceError extends Error {
   }
 }
 
+/** The server names of a stored config that the SDK may not have validated yet. */
+function serverNames(config: unknown): string[] {
+  return isRecord(config) && isRecord(config.mcpServers) ? Object.keys(config.mcpServers) : [];
+}
+
+/**
+ * The first user toolset that uses a reserved id or server name. It compares one toolset at a time, because two user
+ * toolsets may share a server name while no Bot selects both.
+ */
+export function reservedToolsetConflict({ toolsets }: McpToolsetsFile, reserved: readonly string[]): string | undefined {
+  return Object.entries(toolsets).find(([id, { config }]) =>
+    reserved.includes(id) || collidingMcpToolsetServerName([reserved, serverNames(config)]) !== undefined)?.[0];
+}
+
 function registryCollision(registry: McpToolsetsFile, ids: readonly string[]): string | undefined {
-  return collidingMcpToolsetServerName(ids.map(id => {
-    const servers = registry.toolsets[id]?.config?.mcpServers;
-    // Inspect server names only. The SDK validates each definition before it enters the daemon.
-    return isRecord(servers) ? Object.keys(servers) : [];
-  }));
+  return collidingMcpToolsetServerName(ids.map(id => serverNames(registry.toolsets[id]?.config)));
 }
 
 const admittedIds = ({ toolsets }: McpToolsetsFile): string[] => Object.keys(toolsets).filter(id => toolsets[id]!.botAdmitted).sort();
@@ -98,12 +108,18 @@ export class McpToolsetsController {
     private readonly store: ReturnType<typeof mcpToolsetsStore>,
     private current: McpToolsetsFile,
     private readonly changed: () => void,
+    /** The ids of `DaemonConfig.hostReservedToolsets`, which every model template requires. They are never in the file. */
+    readonly reservedIds: readonly string[],
   ) {
     this.committedStatus = daemon.status().toolsets;
   }
 
-  admittedToolsets(): readonly string[] {
-    return admittedIds(this.current);
+  /**
+   * K8's read-only policy for a registry file: the toolsets that the user admits for Bots, and always the Host's own.
+   * K8 refuses a policy without a toolset that its templates require.
+   */
+  admittedToolsets(file: McpToolsetsFile = this.current): readonly string[] {
+    return [...admittedIds(file), ...this.reservedIds].sort();
   }
 
   bindPolicy(policy: ToolsetUsePolicy): void {
@@ -244,12 +260,16 @@ export class McpToolsetsController {
   }
 
   private async install(next: McpToolsetsFile, sdkRevision: string, persist: boolean): Promise<ToolsetRegistryView> {
+    const conflict = reservedToolsetConflict(next, this.reservedIds);
+    if (conflict !== undefined) {
+      throw new McpToolsetValidationError('mcp_toolset_reserved_server', `MCP toolset ${JSON.stringify(conflict)} uses an id or a server name that this app reserves`);
+    }
     const policy = this.usePolicy();
     const bots = policy.bots();
     this.assertUnused(next, bots);
     this.assertSavedSelections(next, bots);
     const previous = this.admittedToolsets();
-    const admitted = admittedIds(next);
+    const admitted = this.admittedToolsets(next);
     const receipt = this.daemon.reloadMcpToolsets(daemonToolsets(next), sdkRevision);
     let policyUpdated = false;
     try {
@@ -278,7 +298,9 @@ export class McpToolsetsController {
         const next = await this.store.read();
         return await this.install(next, this.daemon.status().toolsets.revision, false);
       } catch (error) {
-        if (error instanceof McpToolsetValidationError) {
+        // A file over a limit, or one that uses a reserved name, is not damaged.
+        if (error instanceof McpToolsetValidationError
+          && error.code !== 'mcp_toolset_limit_exceeded' && error.code !== 'mcp_toolset_reserved_server') {
           throw methodFailed(new McpToolsetsDamagedError(this.store.file, error.message, error));
         }
         throw methodFailed(error);

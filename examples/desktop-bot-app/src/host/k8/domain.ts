@@ -8,23 +8,26 @@ import { ConversationService } from '../conversation/service.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
 import { dreamingOption, settingsFile, settingsStore } from '../settings/store.ts';
 import { HostStore } from '../store/store.ts';
+import { WidgetService } from '../widgets/service.ts';
 import { Conversation } from './conversation.ts';
 
 /**
  * Opens the Host store and the K8 conversation on this device's catalog, then binds the server's consumers to it. The
  * catalog takes the Host's composed runtime adapters and the keys profiles read at Host start, and is rebuilt on every
  * custody receipt (`ProviderProfiles`).
- * Closing closes the conversation (and its K8 ledger) before the store; the daemon stops after every domain closed.
+ * Closing first drains the widget calls, then closes the conversation (and its K8 ledger) before the store; the daemon stops after every domain closed.
  */
 export async function createK8Domain(context: HostContext): Promise<HostDomain<K8Methods>> {
   const { deviceId } = context.daemon.status();
   if (deviceId === undefined) throw new Error('The daemon has no device id after start');
   const hostDir = path.join(context.hostStorageRoot, 'host');
   const store = HostStore.open(path.join(hostDir, 'store.sqlite'));
+  const catalogOf = (profiles: Parameters<typeof executionCatalog>[3]) =>
+    executionCatalog(brand, deviceId, context.adapters, profiles, context.mcpToolsets.reservedIds);
   let catalog: ReturnType<typeof executionCatalog>;
   let conversation: Conversation;
   try {
-    catalog = executionCatalog(brand, deviceId, context.adapters, await context.profiles.load());
+    catalog = catalogOf(await context.profiles.load());
     // The dreaming setting applies from this start on; a damaged settings file stops the Host here.
     const settings = await settingsStore(settingsFile(context.hostStorageRoot)).read();
     conversation = await Conversation.open({
@@ -47,7 +50,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<K
     agentHomes: agentHomesDir(context), checkToolsets: (ids, revision) => toolsets.checkBotToolsets(ids, revision),
   });
   const unsubscribe = context.profiles.subscribe(async profiles => {
-    const next = executionCatalog(brand, deviceId, context.adapters, profiles);
+    const next = catalogOf(profiles);
     await conversation.setModels(next.models);
     catalog = next;
     service.changed();
@@ -63,6 +66,11 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<K
       return result;
     },
   });
+  const widgets = new WidgetService({
+    server: context.server, serverUrl: context.daemonConfig.serverUrl, conversation, store, changed: () => service.changed(),
+    shutdownSignal: context.shutdownSignal,
+  });
+  context.widgets?.bind(widgets.handle);
   return {
     handlers: {
       'k8.view': params => service.view(params),
@@ -77,6 +85,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<K
     close: async () => {
       unsubscribe();
       service.close();
+      await widgets.close();
       try {
         await conversation.close();
       } finally {

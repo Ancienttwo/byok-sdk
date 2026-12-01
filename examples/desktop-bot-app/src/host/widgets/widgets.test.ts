@@ -1,0 +1,565 @@
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BotCollaboration } from '@byok-sdk/bot-collaboration';
+import { stateOf } from '@byok-sdk/bot-collaboration/host-kit';
+import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
+import * as sdkClient from '@byok-sdk/client';
+import * as runtimeAdapters from '@byok-sdk/client/adapters';
+import { requestTaskAssertion } from '@byok-sdk/client/assertion-client';
+import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
+import * as sdkServer from '@byok-sdk/server';
+import { Transcript } from '../../renderer/conversation/transcript.tsx';
+import { ADDED, HOST_REFUSED } from '../../widgets/fixtures.ts';
+import { WIDGET_LIMITS } from '../../widgets/limits.ts';
+import type { BaseModelArgs, WidgetItemId } from '../../widgets/spec.ts';
+import { composeHost, type ComposedHost } from '../compose.ts';
+import { Conversation } from '../k8/conversation.ts';
+import { HostStore } from '../store/store.ts';
+import type { WidgetCaller } from '../store/types.ts';
+import { encodeJson, WIDGET_CATALOG, WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset } from './protocol.ts';
+import { lateWidgetRoute, WidgetService } from './service.ts';
+
+const OTHER_AUDIENCE = 'other-audience';
+const WRITER = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
+const progress = (value: number, replaces?: WidgetItemId): BaseModelArgs =>
+  ({ component: 'progress', props: { label: 'Backfill', value }, ...(replaces === undefined ? {} : { replaces }) });
+
+/** Plain Node runs the child from its sources, so this also proves that it imports no Host composition code. */
+const CHILD = `import { runWidgetMcpServer } from ${JSON.stringify(pathToFileURL(path.resolve('src/host/widgets/mcp-server.ts')).href)}; process.exit(await runWidgetMcpServer(process.argv.slice(1)));`;
+const widgetServer = { command: process.execPath, args: ['--input-type=module', '-e', CHILD] };
+
+let root: string;
+const cleanups: (() => unknown)[] = [];
+beforeEach(async () => {
+  // Short and real: the daemon's mutex socket path must fit the platform limit.
+  root = await realpath(await mkdtemp(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'byok-wdg-')));
+});
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  vi.restoreAllMocks();
+  await rm(root, { recursive: true, force: true });
+});
+
+interface Reply { result?: { tools?: { name: string; inputSchema: unknown }[]; content?: { text: string }[]; structuredContent?: unknown; isError?: boolean }; error?: { code: number; message: string } }
+
+/** A stdio MCP client. `call` takes the arguments as JSON text, so a test can send what `JSON.stringify` cannot write. */
+function mcpClient({ command, args = [] }: { command: string; args?: readonly string[] }) {
+  const child = spawn(command, args, { stdio: 'pipe' });
+  let stderr = '', id = 0;
+  child.stderr.on('data', chunk => { stderr += String(chunk); });
+  const waiting = new Map<number, (reply: Reply) => void>();
+  createInterface({ input: child.stdout }).on('line', line => {
+    const reply = JSON.parse(line) as Reply & { id: number };
+    waiting.get(reply.id)?.(reply);
+  });
+  const request = (method: string, params: string) => new Promise<Reply>((resolve, reject) => {
+    waiting.set(++id, resolve);
+    child.once('exit', code => reject(new Error(`The widget child exited with ${code}: ${stderr}`)));
+    child.stdin.write(`{"jsonrpc":"2.0","id":${id},"method":"${method}","params":${params}}\n`);
+  });
+  cleanups.push(() => { child.kill(); });
+  return {
+    list: () => request('tools/list', '{}'),
+    call: (json: string) => request('tools/call', `{"name":"render_widget","arguments":${json}}`),
+    stderr: () => stderr,
+  };
+}
+const failureOf = ({ result }: Reply) => {
+  expect(result?.isError).toBe(true);
+  return JSON.parse(result!.content![0]!.text) as { error: string };
+};
+
+/** A real Host: server, listener, daemon, K8 and store. Only the runtime that would run the model is a stub. */
+async function openHost() {
+  const adapter = new ResultStubAdapter();
+  vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([adapter]);
+  const createServerSpy = vi.spyOn(sdkServer, 'createByokServer');
+  const openStore = vi.spyOn(HostStore, 'open');
+  const openConversation = vi.spyOn(Conversation, 'open');
+  // A second audience lets a test mint a real assertion that the widget route must refuse.
+  const createDaemon = sdkClient.createDaemonWithAdapters;
+  vi.spyOn(sdkClient, 'createDaemonWithAdapters').mockImplementation((config, ...rest) =>
+    createDaemon({ ...config, deviceAssertion: { audiences: [WIDGET_TOOLSET_AUDIENCE, OTHER_AUDIENCE] } }, ...rest));
+  const changed = vi.fn();
+  const host: ComposedHost = await composeHost({
+    productId: 'byok-widget-test', productName: 'BYOK Widget Test', releaseVersion: '0.0.1', storeDir: path.join(root, 'store'),
+    hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(), widgetServer, onChanged: changed,
+  });
+  let closed: Promise<void> | undefined;
+  const close = () => closed ??= host.close();
+  cleanups.push(close);
+  await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
+  const { handlers } = host.domains;
+  const server = createServerSpy.mock.results[0]!.value as sdkServer.ByokServer;
+  const store = openStore.mock.results[0]!.value as HostStore;
+  const conversation = await (openConversation.mock.results[0]!.value as Promise<Conversation>);
+  await handlers['k8.saveBot'](WRITER);
+
+  // K8 reads task attempts too (`HostExecutionCore.reconcile`), so the hook takes only the widget service's read.
+  const attempt = server.tasks.attempt;
+  let duringRead: (() => unknown) | undefined;
+  vi.spyOn(server.tasks, 'attempt').mockImplementation(async taskId => {
+    const act = new Error().stack?.includes('WidgetService') ? duringRead : undefined;
+    if (act) duringRead = undefined;
+    const read = await attempt(taskId);
+    await act?.();
+    return read;
+  });
+  /** Runs `act` once, after the next call's last read and before its write. */
+  const beforeNextWrite = (act: () => unknown) => { duringRead = act; };
+
+  const started = (turnId: string) => vi.waitFor(async () => {
+    const taskId = conversation.bot.core.intent(turnId)?.taskId;
+    const start = adapter.starts.find(input => input.manifest.taskId === taskId);
+    if (taskId === undefined || !start) throw new Error(`Turn ${turnId} is not running`);
+    const server = (name: string) => start.mcpServers![name]!;
+    const launch = server(WIDGET_TOOLSET_ID);
+    const mint = async (from = launch, audience: string = WIDGET_TOOLSET_AUDIENCE) => {
+      const issued = await requestTaskAssertion({ contextFile: from.args!.at(-1)!, audience });
+      if (!issued.ok) throw new Error(`No assertion: ${issued.code}`);
+      return issued.assertion;
+    };
+    return { turnId, taskId, launch, server, mint, agentRef: start.manifest.agentRef!, session: adapter.sessions.get(taskId)! };
+  }, { timeout: 15_000 });
+  const send = async (actionId: string) => started((await handlers['k8.send']({ actionId, botId: WRITER.id, text: actionId })).turnId);
+  const first = await send('a1');
+  const serverUrl = first.launch.args!.at(-2)!;
+  const post = (body: string) => fetch(new URL(WIDGET_ROUTE, serverUrl), { method: 'POST', body });
+  const render = async (assertion: unknown, args: unknown) =>
+    await (await post(JSON.stringify({ assertion, arguments: args }))).json() as { ok: boolean; value?: unknown; failure?: { error: string } };
+  return { host, close, handlers, store, conversation, changed, first, serverUrl, post, render, send, started, beforeNextWrite };
+}
+
+describe('render_widget through the real Host and child', { timeout: 60_000 }, () => {
+  it('lists and renders with the definition that composeHost installs, also after the user edits toolsets', async () => {
+    const { handlers, host, store, conversation, changed, first, serverUrl, send } = await openHost();
+    expect(first.launch).toMatchObject({ command: widgetServer.command, args: [...widgetServer.args, serverUrl, expect.any(String)] });
+    const probe = mcpClient({ ...first.launch, args: first.launch.args!.slice(0, -1) });
+    const task = mcpClient(first.launch);
+    for (const client of [probe, task]) {
+      expect((await client.list()).result?.tools).toMatchObject([{ name: 'render_widget', inputSchema: WIDGET_CATALOG.inputSchema }]);
+    }
+
+    changed.mockClear();
+    expect((await task.call(JSON.stringify(progress(35)))).result).toMatchObject({ structuredContent: { id: 'w1', rev: 1 } });
+    expect(changed).toHaveBeenCalled();
+    // The Host spends each assertion once, so a second success needs a new one.
+    expect((await task.call(JSON.stringify(progress(50, 'w1')))).result).toMatchObject({ structuredContent: { id: 'w1', rev: 2 } });
+    expect(failureOf(await task.call('{"component":"price_chart","props":{},"snapshotRef":{"server":"s","tool":"t","input":{}}}')).error).toBe('widget_unknown_component');
+    expect(failureOf(await task.call('{"component":"progress","props":{"label":"","value":1e999}}')).error).toBe('widget_invalid');
+    expect(store.widgets(WRITER.id)).toMatchObject([{ anchor: 1, item: { id: 'w1', rev: 2, props: { value: 50 } } }]);
+    expect((await handlers['k8.view']({ botId: WRITER.id })).conversation!.items.filter(item => item.kind === 'widget'))
+      .toMatchObject([{ key: 'w1', rev: 2, folded: false }]);
+
+    const policy = vi.spyOn(conversation.bot, 'setReadOnlyToolsets');
+    const empty = await handlers['settings.toolsets'](undefined);
+    expect(empty.toolsets).toEqual([]);
+    const saved = await handlers['settings.saveToolset']({
+      id: 'docs', config: { mcpServers: { docs: { command: process.execPath } } }, botAdmitted: true, expectedRevision: empty.revision,
+    });
+    if (!saved.ok) throw new Error(saved.message);
+    expect(saved.registry.toolsets.map(({ id }) => id)).toEqual(['docs']);
+    const removed = await handlers['settings.removeToolset']({ id: 'docs', expectedRevision: saved.registry.revision });
+    expect(removed.ok).toBe(true);
+    await handlers['settings.reloadToolsets'](undefined);
+    expect(policy.mock.calls).toEqual([[[WIDGET_TOOLSET_ID, 'docs']], [[WIDGET_TOOLSET_ID]]]);
+    expect(host.daemon.status().toolsets.toolsets).toEqual([]);
+
+    await first.session.finish({}, true, 'Done');
+    const second = await send('a2');
+    expect((await mcpClient(second.launch).call(JSON.stringify(progress(1)))).result).toMatchObject({ structuredContent: { id: 'w2', rev: 1 } });
+  });
+
+  it('maps a missing context and every route failure to a fixed error, and sends nothing without an assertion', async () => {
+    const { first } = await openHost();
+    const answers: ((response: ServerResponse) => void)[] = [];
+    const bodies: string[] = [];
+    const fake = createServer((request: IncomingMessage, response: ServerResponse) => {
+      let body = '';
+      request.on('data', chunk => { body += String(chunk); });
+      request.on('end', () => { bodies.push(body); answers.shift()!(response); });
+    }).listen(0, '127.0.0.1');
+    await once(fake, 'listening');
+    cleanups.push(() => { fake.close(); });
+    const fakeUrl = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`;
+    const contextFile = first.launch.args!.at(-1)!;
+    const client = (...context: string[]) => mcpClient({ ...widgetServer, args: [...widgetServer.args, fakeUrl, ...context] });
+    const call = JSON.stringify(progress(1));
+    for (const context of [[], [path.join(root, 'missing')]]) expect((await client(...context).call(call)).error?.code).toBe(-32001);
+    expect(bodies).toEqual([]);
+
+    const task = client(contextFile);
+    const codes: (number | undefined)[] = [];
+    for (const status of [401, 400, 503, 500]) {
+      answers.push(response => response.writeHead(status).end('{"error":"canary-from-route"}'));
+      codes.push((await task.call(call)).error?.code);
+    }
+    answers.push(response => response.writeHead(307, { location: '/elsewhere' }).end());
+    answers.push(response => response.writeHead(200).end('not JSON'));
+    answers.push(response => response.destroy());
+    for (let index = 0; index < 3; index++) {
+      const { error } = await task.call(call);
+      codes.push(error?.code);
+      expect(error?.message).toBe('The widget Host is unavailable');
+    }
+    expect(codes).toEqual([-32001, -32002, -32002, -32002, -32002, -32002, -32002]);
+    expect(bodies).toHaveLength(7);
+    expect(task.stderr()).toBe('');
+  });
+
+  it('refuses every other assertion, task and toolset with its own error and writes nothing', async () => {
+    const { handlers, store, conversation, first, render, post, send } = await openHost();
+    const writeWidget = vi.spyOn(store, 'writeWidget');
+    const status = async (assertion: unknown) => (await post(JSON.stringify({ assertion, arguments: progress(1) }))).status;
+    expect(await status(await first.mint(first.launch, OTHER_AUDIENCE))).toBe(401);
+    expect(await status('forged')).toBe(401);
+    const spent = await first.mint();
+    expect(await render(spent, { component: 'nope' })).toMatchObject({ failure: { error: 'widget_unknown_component' } });
+    expect(await status(spent)).toBe(401);
+    const caller = (taskId: string, agentRef = first.agentRef) => conversation.widgetCaller(taskId, agentRef).activeTurn()?.id;
+    expect([caller(first.taskId), caller('another-task'), caller(first.taskId, { ...first.agentRef, agentId: 'critic' }),
+      caller(first.taskId, { ...first.agentRef, profileRevision: '99' })]).toEqual([first.turnId, undefined, undefined, undefined]);
+
+    // A user toolset that also takes assertions for this audience still names itself in them.
+    const inactive = { ok: false, failure: { error: 'widget_task_inactive' } };
+    const { revision } = await handlers['settings.toolsets'](undefined);
+    const own = { mcpServers: { own: { command: widgetServer.command, args: [...widgetServer.args, 'http://127.0.0.1:9'], taskContext: true as const } } };
+    const saved = await handlers['settings.saveToolset']({ id: 'own', config: own, botAdmitted: true, expectedRevision: revision });
+    if (!saved.ok) throw new Error(saved.message);
+    const late = await first.mint();
+    await first.session.finish({}, true, 'Done');
+    await vi.waitFor(() => expect(conversation.bot.core.intent(first.turnId)?.conclusion).toBe('succeeded'));
+    expect(await render(late, progress(1))).toMatchObject(inactive);
+
+    expect(await handlers['k8.saveBot']({ ...WRITER, toolsets: ['own'], toolsetsRevision: saved.registry.revision })).toBeNull();
+    const second = await send('a2');
+    expect(await render(await second.mint(second.server('own')), progress(1))).toMatchObject(inactive);
+    const cancelled = await second.mint();
+    await handlers['k8.cancel']({ turnId: second.turnId });
+    expect(await render(cancelled, progress(1))).toMatchObject(inactive);
+    expect(writeWidget).not.toHaveBeenCalled();
+    expect(store.widgets(WRITER.id)).toEqual([]);
+  });
+
+  it('checks the assertion before the argument size, accepts exactly 32 KiB, and echoes no input', async () => {
+    const { store, first, post, render } = await openHost();
+    const logs = (['log', 'info', 'warn', 'error'] as const).map(level => vi.spyOn(console, level));
+    const rows = Array.from({ length: 36 }, () => Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(key => [key, 'x'.repeat(100)])));
+    const table = { component: 'table', props: { columns: Object.keys(rows[0]!).map(key => ({ key, label: key, type: 'text' })), rows } };
+    const size = () => Buffer.byteLength(JSON.stringify(table));
+    for (const cell of rows.flatMap(row => Object.keys(row).map(key => [row, key] as const))) {
+      cell[0][cell[1]] += 'x'.repeat(Math.max(0, Math.min(99, WIDGET_LIMITS.argsBytes - size())));
+    }
+    expect(size()).toBe(32_768);
+    const over = structuredClone(table);
+    over.props.rows[35]!.h += 'x';
+    expect((await post(JSON.stringify({ assertion: 'forged', arguments: over }))).status).toBe(401);
+    expect(await render(await first.mint(), over)).toMatchObject({ failure: { error: 'widget_too_large' } });
+    expect(await render(await first.mint(), table)).toEqual({ ok: true, value: { id: 'w1', rev: 1 } });
+
+    const canary = 'canary-5f1c';
+    const answers = [
+      await post(`{"${canary}`), await post(`{"assertion":"${canary}","arguments":{},"extra":1}`), await post(`"${canary}"`),
+      await post(`{"assertion":"${canary}","arguments":{"component":"${canary}"}}`),
+      await post(JSON.stringify({ assertion: await first.mint(), arguments: { component: 'text', props: { markdown: 1, variant: canary } } })),
+    ];
+    expect(answers.map(answer => answer.status)).toEqual([400, 400, 400, 401, 200]);
+    for (const answer of answers) expect(await answer.text()).not.toContain(canary);
+    expect(logs.flatMap(log => log.mock.calls)).toEqual([]);
+    expect(store.widgets(WRITER.id)).toHaveLength(1);
+  });
+
+  it('rechecks K8 and the target in the write, after any wait', async () => {
+    const { handlers, store, conversation, first, render, beforeNextWrite } = await openHost();
+    const { ledger } = conversation.bot;
+    const inactive = { ok: false, failure: { error: 'widget_task_inactive' } };
+    /** The call's last read still says that the task is active, and `act` lands after it. */
+    const duringWait = async (act: () => unknown, args: BaseModelArgs) => {
+      const acted = vi.fn(act);
+      beforeNextWrite(acted);
+      const outcome = await render(await first.mint(), args);
+      expect(acted).toHaveBeenCalledOnce();
+      return outcome;
+    };
+    expect(await render(await first.mint(), progress(1))).toMatchObject({ ok: true });
+
+    // A delegated Turn: K8 records the delegation's cancel first. The test puts the ledger back before any drain.
+    const write = store.writeWidget.bind(store);
+    for (const cancel of [undefined, { requestedAt: 1, targetTurnId: first.turnId, delivered: false }]) {
+      vi.spyOn(store, 'writeWidget').mockImplementationOnce((args, caller) => {
+        const delegate = (delegated: boolean) => ledger.transaction(state => {
+          const k8 = stateOf(state.application);
+          if (delegated) {
+            k8.turns[first.turnId]!.delegationId = 'd1';
+            k8.delegations.d1 = { id: 'd1', ...(cancel ? { cancel } : {}) } as never;
+          } else {
+            delete k8.turns[first.turnId]!.delegationId;
+            delete k8.delegations.d1;
+          }
+        });
+        delegate(true);
+        try { return write(args, caller); } finally { delegate(false); }
+      });
+      expect(await render(await first.mint(), progress(2))).toMatchObject(cancel ? inactive : { ok: true, value: { id: 'w2' } });
+    }
+
+    // Both updates see rev 99, but only one writes rev 100.
+    const caller = conversation.widgetCaller(first.taskId, first.agentRef);
+    for (let rev = 2; rev <= 99; rev++) store.writeWidget(progress(rev, 'w1'), caller);
+    const updates = await Promise.all([render(await first.mint(), progress(1, 'w1')), render(await first.mint(), progress(2, 'w1'))]);
+    expect(updates.filter(({ ok }) => ok)).toEqual([{ ok: true, value: { id: 'w1', rev: 100 } }]);
+    expect(updates.find(({ ok }) => !ok)).toMatchObject({ failure: { error: 'widget_turn_limit' } });
+
+    const before = store.widgets(WRITER.id);
+    const clear = () => handlers['k8.clear']({ actionId: 'c1', botId: WRITER.id });
+    expect(await duringWait(clear, progress(9, 'w2'))).toMatchObject({ failure: { error: 'widget_not_found' } });
+    expect(store.widgets(WRITER.id)).toEqual(before);
+    // The Turn's input is before the clear, so its next widget starts folded and cannot be replaced.
+    expect(await render(await first.mint(), progress(3))).toEqual({ ok: true, value: { id: 'w3', rev: 1 } });
+    expect((await handlers['k8.view']({ botId: WRITER.id })).conversation!.items.filter(item => item.kind === 'widget').map(item => item.folded))
+      .toEqual([true, true, true]);
+    expect(await render(await first.mint(), progress(4, 'w3'))).toMatchObject({ failure: { error: 'widget_not_found' } });
+
+    // Once K8 has recorded the start, an archive does not cancel the Turn, so it can still add a widget. Before that,
+    // the archive cancels it.
+    await vi.waitFor(() => expect(ledger.snapshot().executions[first.taskId]?.started).toBe(true), { timeout: 10_000 });
+    await handlers['k8.archiveBot']({ id: WRITER.id });
+    expect(await render(await first.mint(), progress(5))).toMatchObject({ ok: true, value: { id: 'w4' } });
+    expect(await duringWait(() => handlers['k8.cancel']({ turnId: first.turnId }), progress(6))).toMatchObject(inactive);
+    expect(store.widgets(WRITER.id)).toHaveLength(4);
+  });
+
+  it('anchors a widget at the input that its Turn answers, before that input is bound', async () => {
+    const { handlers, store, conversation, first, render, started } = await openHost();
+    await first.session.finish({}, true, 'Done');
+    await vi.waitFor(() => expect(store.transcript(WRITER.id)).toHaveLength(2));
+    let bind!: () => void;
+    const gate = new Promise<void>(resolve => { bind = resolve; });
+    const input = conversation.bot.input.bind(conversation.bot);
+    let turnId: string | undefined;
+    vi.spyOn(conversation.bot, 'input').mockImplementationOnce(async (...args) => {
+      turnId = await input(...args);
+      await gate;
+      return turnId;
+    });
+    const sending = handlers['k8.send']({ actionId: 'a2', botId: WRITER.id, text: 'Second' });
+    await vi.waitFor(() => expect(turnId).toBeDefined(), { timeout: 10_000 });
+    const second = await started(turnId!);
+    store.recordInput('a3', WRITER.id, 'Third');
+    const [unbound, later] = store.unboundInputs();
+    expect([unbound?.actionId, later?.actionId]).toEqual(['a2', 'a3']);
+    expect(await render(await second.mint(), progress(1))).toMatchObject({ ok: true });
+    expect(store.widgets(WRITER.id).map(({ anchor }) => anchor)).toEqual([unbound!.seq]);
+    bind();
+    await sending;
+  });
+
+  it('answers 503 until the conversation opens, and a failed start closes the listener', async () => {
+    vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([new ResultStubAdapter()]);
+    const listen = vi.spyOn(sdkServer, 'listenLoopback');
+    let url: URL | undefined;
+    vi.spyOn(Conversation, 'open').mockImplementationOnce(async () => {
+      url = new URL(WIDGET_ROUTE, (await (listen.mock.results[0]!.value as Promise<{ serverUrl: string }>)).serverUrl);
+      expect((await fetch(url, { method: 'POST', body: '{}', signal: AbortSignal.timeout(2000) })).status).toBe(503);
+      throw new Error('K8 did not open');
+    });
+    await expect(composeHost({
+      productId: 'byok-widget-test', productName: 'BYOK Widget Test', releaseVersion: '0.0.1', storeDir: path.join(root, 'store'),
+      hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(), widgetServer, onChanged: () => {},
+    })).rejects.toThrow('K8 did not open');
+    await expect(fetch(url!, { method: 'POST', body: '{}' })).rejects.toThrow();
+  });
+
+  it('finishes an admitted call before the conversation and the store close, and refuses new ones', async () => {
+    const { close, store, conversation, first, render, post, beforeNextWrite } = await openHost();
+    const order: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const waiting = new Promise<void>(reached => {
+      beforeNextWrite(async () => {
+        reached();
+        await held;
+      });
+    });
+    const [closeConversation, closeStore] = [conversation.close.bind(conversation), store.close.bind(store)];
+    vi.spyOn(conversation, 'close').mockImplementation(() => { order.push('conversation'); return closeConversation(); });
+    vi.spyOn(store, 'close').mockImplementation(() => { order.push('store'); closeStore(); });
+    cleanups.push(() => { release(); });
+    const admitted = render(await first.mint(), progress(1)).then(outcome => { order.push('answer'); return outcome; });
+    await waiting;
+    const closing = close();
+    await vi.waitFor(async () => expect((await post('{}')).status).toBe(503));
+    expect(order).toEqual([]);
+    const write = vi.spyOn(store, 'writeWidget').mockImplementationOnce((args, caller) => {
+      order.push('write');
+      return HostStore.prototype.writeWidget.call(store, args, caller);
+    });
+    release();
+    expect(await admitted).toEqual({ ok: true, value: { id: 'w1', rev: 1 } });
+    await closing;
+    expect(write).toHaveBeenCalledOnce();
+    expect(order.filter(step => step !== 'answer')).toEqual(['write', 'conversation', 'store']);
+  });
+});
+
+describe('the widget store', () => {
+  const turn = (id: string, botId = WRITER.id): WidgetCaller => ({
+    activeTurn: () => ({ id, botId, source: 'answer' }), inputRoot: () => { throw new Error('Only a user Turn looks up its input'); },
+  });
+  const open = () => {
+    const store = HostStore.open(path.join(root, 'store.sqlite'));
+    cleanups.push(() => { store.close(); });
+    return store;
+  };
+  const error = (outcome: ReturnType<HostStore['writeWidget']>) => outcome.ok ? 'ok' : outcome.failure.error;
+
+  it('limits widgets and revs, refuses a target it cannot replace, and a refusal uses no id', () => {
+    const store = open();
+    store.saveBot(WRITER, () => {});
+    const t1 = turn('t1');
+    const situations = new Map(HOST_REFUSED.map(({ situation, error: expected }) => [situation, expected]));
+    expect(store.writeWidget(progress(0), t1)).toEqual({ ok: true, value: { id: 'w1', rev: 1 } });
+    expect(store.widgets(WRITER.id)[0]?.anchor).toBe(0);
+    for (let rev = 2; rev <= WIDGET_LIMITS.revsPerWidget; rev++) expect(store.writeWidget(progress(1, 'w1'), t1)).toEqual({ ok: true, value: { id: 'w1', rev } });
+    expect(error(store.writeWidget(progress(1, 'w1'), t1))).toBe(situations.get('target at rev 100'));
+    expect(error(store.writeWidget({ component: 'text', props: { markdown: '' }, replaces: 'w1' }, t1))).toBe('widget_invalid');
+    expect(error(store.writeWidget(progress(1, 'w99'), t1))).toBe(situations.get('no replaces target'));
+    expect(error(store.writeWidget(progress(1, 'w1'), turn('t2', 'critic')))).toBe('widget_not_found');
+
+    // The argument caps keep a base item below its cap, so this one skips them. The refusal comes before any write.
+    const oversized = { component: 'text', props: { markdown: 'x'.repeat(WIDGET_LIMITS.itemBytes) } } as BaseModelArgs;
+    expect(error(store.writeWidget(oversized, t1))).toBe('widget_too_large');
+    const ids = Array.from({ length: WIDGET_LIMITS.widgetsPerTurn - 1 }, () => store.writeWidget(progress(1), t1)).map(outcome => outcome.ok && outcome.value.id);
+    expect(ids).toEqual(['w2', 'w3', 'w4', 'w5', 'w6', 'w7', 'w8']);
+    expect(error(store.writeWidget(progress(1), t1))).toBe(situations.get('eight widgets in this turn'));
+
+    // Anchors of a Turn without an input: the Bot's latest entry, which a later entry does not move.
+    store.recordInput('a1', WRITER.id, 'one');
+    for (const id of ['w9', 'w10']) expect(store.writeWidget(progress(1), turn('t3'))).toMatchObject({ value: { id } });
+    store.recordInput('a2', WRITER.id, 'two');
+    expect(store.writeWidget(progress(2, 'w9'), turn('t4'))).toEqual({ ok: true, value: { id: 'w9', rev: 2 } });
+    expect(store.widgets(WRITER.id).slice(-2).map(({ anchor, item }) => [anchor, item.id, item.rev])).toEqual([[1, 'w9', 2], [1, 'w10', 1]]);
+    store.recordClear('c1', WRITER.id);
+    expect(error(store.writeWidget(progress(1, 'w9'), turn('t4')))).toBe('widget_not_found');
+  });
+
+  it('refuses a malformed stored item on a read and on a replace, and keeps its row', () => {
+    const store = open();
+    store.saveBot(WRITER, () => {});
+    expect(error(store.writeWidget(progress(1), turn('t1')))).toBe('ok');
+    const db = new DatabaseSync(path.join(root, 'store.sqlite'));
+    cleanups.push(() => { db.close(); });
+    const stored = () => (db.prepare('SELECT item FROM widgets WHERE id = 1').get() as { item: string }).item;
+    const put = (item: unknown) => { db.prepare('UPDATE widgets SET item = ? WHERE id = 1').run(JSON.stringify(item)); };
+    const valid = JSON.parse(stored()) as Record<string, unknown>;
+    const fixture = (name: string): Record<string, unknown> => ({ ...ADDED.find(added => added.name === name)!.item, id: 'w1' });
+    const table = fixture('partial wins over empty'), finance = fixture('financial_trend with a gap'), page = { shown: 1, total: 2 };
+    const without = (item: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(item).filter(([name]) => name !== key));
+    const malformed: unknown[] = [
+      null, [valid], { ...valid, kind: 'input' }, { ...valid, specVersion: 2 }, { ...valid, id: 'w2' },
+      { ...valid, rev: 0 }, { ...valid, rev: 1.5 }, { ...valid, rev: WIDGET_LIMITS.revsPerWidget + 1 },
+      { ...valid, component: '' }, { ...valid, props: [] }, { ...valid, state: 'unknown' },
+      without(valid, 'snapshot'), { ...valid, snapshot: [] }, { ...valid, acceptedActions: [1] },
+      { ...valid, component: 'unknown' }, { ...valid, state: 'degraded' }, { ...valid, snapshot: {} },
+      { ...valid, state: 'partial', page }, { ...table, state: 'ready' }, { ...table, page: '1 of 2' }, { ...table, page: { shown: 1 } },
+      { ...finance, state: 'partial' }, { ...finance, snapshot: null }, { ...finance, page },
+      without(finance, 'source'), { ...finance, source: 'findata' }, { ...finance, source: { label: 'findata' } },
+    ];
+    for (const item of malformed) {
+      put(item);
+      const row = stored();
+      expect(() => store.widgets(WRITER.id), row).toThrow('Invalid item for widget 1');
+      expect(() => store.writeWidget(progress(2, 'w1'), turn('t1')), row).toThrow('Invalid item for widget 1');
+      expect(stored()).toBe(row);
+    }
+    expect(finance.state).toBe('degraded');
+    for (const item of [table, { ...finance, acceptedActions: ['a1'] }]) {
+      put(item);
+      expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, item }]);
+    }
+  });
+
+  it.each([
+    ['after the counter update', `UPDATE meta SET value = ? WHERE key = 'widget_seq'`, { inTransaction: true, counter: 1, widgets: 0 }],
+    ['after the insert and before the commit', 'INSERT INTO widgets ', { inTransaction: true, counter: 1, widgets: 1 }],
+    ['after the commit', '', undefined],
+  ] as const)('keeps a process stop %s consistent', (_when, write, expected) => {
+    open().saveBot(WRITER, () => {});
+    // Before the commit, the child stops right after the real write that starts with `write`. It reports what it saw,
+    // so the test cannot pass without reaching that point.
+    const script = `const { writeSync } = await import('node:fs');
+      const { DatabaseSync } = await import('node:sqlite');
+      const { HostStore } = await import(process.argv[1]);
+      const { prepare } = DatabaseSync.prototype;
+      const write = process.argv[3];
+      if (write) DatabaseSync.prototype.prepare = function (sql) {
+        const statement = prepare.call(this, sql);
+        if (!sql.startsWith(write)) return statement;
+        return { run: (...values) => {
+          statement.run(...values);
+          const counter = prepare.call(this, "SELECT value FROM meta WHERE key = 'widget_seq'").get().value;
+          const widgets = prepare.call(this, 'SELECT count(*) AS n FROM widgets').get().n;
+          writeSync(1, JSON.stringify({ inTransaction: this.isTransaction, counter, widgets }));
+          process.exit(0);
+        } };
+      };
+      const store = HostStore.open(process.argv[2]);
+      const activeTurn = () => ({ id: 't1', botId: 'writer', source: 'user' });
+      store.writeWidget({ component: 'progress', props: { label: '', value: 1 } }, { activeTurn, inputRoot: () => undefined });
+      process.exit(write ? 1 : 0);`;
+    const seen = execFileSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', script,
+      pathToFileURL(path.resolve('src/host/store/store.ts')).href, path.join(root, 'store.sqlite'), write], { encoding: 'utf8' });
+    expect(seen).toBe(expected ? JSON.stringify(expected) : '');
+    // A stop before the commit keeps neither write.
+    const store = open(), kept = expected ? 0 : 1;
+    expect(store.widgets(WRITER.id).map(({ item }) => item.id)).toEqual(kept ? ['w1'] : []);
+    expect(store.writeWidget(progress(1), turn('t2'))).toEqual({ ok: true, value: { id: `w${kept + 1}`, rev: 1 } });
+  });
+});
+
+it('treats any parse error as a bad envelope, and the late route answers at once', async () => {
+  const unused = () => { throw new Error('A bad envelope goes no further'); };
+  const service = new WidgetService({
+    server: {} as never, serverUrl: 'http://127.0.0.1:1', conversation: { widgetCaller: unused }, store: { writeWidget: unused }, changed: unused,
+  });
+  const request = { json: async () => { throw new RangeError('canary'); } } as unknown as Request;
+  const answer = await service.handle(request);
+  expect([answer.status, await answer.text()]).toEqual([400, '{"error":"bad_envelope"}']);
+  expect((await lateWidgetRoute().handle(request)).status).toBe(503);
+});
+
+it('declares exactly the context and the one tool grant', () => {
+  expect(widgetToolset({ command: '/host', args: ['entry'] }, 'http://127.0.0.1:1')).toEqual({
+    exposure: 'direct',
+    mcpServers: {
+      'byok-desktop-widgets': { command: '/host', args: ['entry', 'http://127.0.0.1:1'], taskContext: true, approveTools: ['render_widget'] },
+    },
+  });
+});
+
+it('encodes parsed JSON without changing it', () => {
+  const text = `{"__proto__":{"a\\n\\"":[1e999,-1e999,-0,1.5,true,null,{},[]]},"deep":${'['.repeat(12_000)}${']'.repeat(12_000)}}`;
+  const encoded = encodeJson(JSON.parse(text));
+  expect(encoded).toBe(text);
+});
+
+it('says in the Electron transcript that it cannot show a widget, and shows none of its data', () => {
+  const html = renderToStaticMarkup(createElement(Transcript, { items: [
+    { kind: 'widget', key: 'w1', id: 'w1', rev: 1, specVersion: 1, folded: false, state: 'ready', snapshot: null, component: 'progress', props: { label: 'Backfill canary', value: 35 } },
+    { kind: 'reply', key: 'e2', text: 'Done', at: 2, folded: false },
+  ] }));
+  expect(html).toContain('This app cannot show this widget.');
+  expect(html).not.toContain('Backfill canary');
+  expect(html).toContain('Done');
+});

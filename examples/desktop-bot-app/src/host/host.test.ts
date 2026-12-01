@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import os from 'node:os';
@@ -9,19 +10,22 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { BotCollaboration } from '@byok-sdk/bot-collaboration';
 import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
 import * as runtimeAdapters from '@byok-sdk/client/adapters';
-import { requestDeviceAssertion } from '@byok-sdk/client/assertion-client';
+import { requestDeviceAssertion, requestTaskAssertion } from '@byok-sdk/client/assertion-client';
 import type { DeviceCredentialBackend } from '@byok-sdk/client';
 import { fakeRuntimeAdapter, InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import { readSqliteFileUnchanged } from '@byok-sdk/core/sqlite-node';
 import { inspectProviderProfileStore, parseModelProviderProfile, SqliteProviderProfileStore } from '@byok-sdk/keys';
 import { createByokServer } from '@byok-sdk/server';
 import { BRIDGE_VERSION, encodeMessage, type HostState } from '../bridge/protocol.ts';
-import { composeHost, lateServerConsumers, stoppedDaemonConfig, WIDGET_TOOLSET_AUDIENCE, type HostCompositionOptions } from './compose.ts';
+import { composeHost, lateServerConsumers, stoppedDaemonConfig, type HostCompositionOptions } from './compose.ts';
 import { precheckHostStores } from './precheck.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand, startFresh } from './recovery.ts';
 import { superviseHost } from './supervise.ts';
+import { McpToolsetsController } from './settings/domain.ts';
 import { mcpToolsetsFile } from './settings/mcp-store.ts';
+import { HostStore } from './store/store.ts';
+import { WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID } from './widgets/protocol.ts';
 
 let root: string;
 const options = (): HostCompositionOptions => ({
@@ -45,6 +49,33 @@ const makeRoot = async () => {
   // Short and real: the daemon's mutex socket path must fit the platform limit.
   root = await realpath(await mkdtemp(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'byok-desk-')));
 };
+
+const widgetServer = { command: process.execPath, args: ['-e', '0'] };
+const toolsetsFile = (toolsets: Record<string, string>) => JSON.stringify({ schemaVersion: 1, toolsets: Object.fromEntries(
+  Object.entries(toolsets).map(([id, server]) => [id, { config: { mcpServers: { [server]: { command: process.execPath } } }, botAdmitted: true }])) });
+const toolsetIds = (count: number) => Array.from({ length: count }, (_, index) => `t${String(index + 1).padStart(2, '0')}`);
+
+/** Every file in `host/` with its size, mtime and hash. */
+const hostFiles = async (dir: string) => Promise.all((await readdir(dir)).sort().map(async name => {
+  const file = path.join(dir, name);
+  const { size, mtimeMs } = await stat(file);
+  return { name, size, mtimeMs, sha256: createHash('sha256').update(await readFile(file)).digest('hex') };
+}));
+
+/** Starts a supervised Host and returns the first `stopped` state, after its shutdown. */
+async function stoppedState(config: HostCompositionOptions): Promise<HostState> {
+  const input = new PassThrough(), output = new PassThrough();
+  const stopped = new Promise<HostState>(resolve => createInterface({ input: output }).on('line', line => {
+    const message = JSON.parse(line) as { event?: string; state: HostState };
+    if (message.event === 'state' && message.state.state === 'stopped') resolve(message.state);
+  }));
+  const host = superviseHost(config, { input, output });
+  input.write(encodeMessage({ id: 1, method: 'hello', params: { bridgeVersion: BRIDGE_VERSION } }));
+  const state = await Promise.race([stopped, host.then(() => { throw new Error('The Host ended before it stopped'); })]);
+  input.write(encodeMessage({ id: 2, method: 'shutdown' }));
+  await host;
+  return state;
+}
 
 /** A keys store as 0.41.0 wrote it: the current table rebuilt with the CHECK set before `opencode-go`. */
 async function createKeysStore041(file: string): Promise<void> {
@@ -258,6 +289,257 @@ describe('desktop Host composition', () => {
     await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('keeps the reserved toolset out of the registry and in the K8 policy through a refused edit and a rollback, and saves a Bot with 16 toolsets', { timeout: 120_000 }, async () => {
+    await makeRoot();
+    const config = { ...options(), widgetServer };
+    const file = mcpToolsetsFile(config.hostStorageRoot);
+    const ids = toolsetIds(16);
+    await mkdir(path.dirname(file), { recursive: true });
+    // `t16` and `spare` share a server name, which is allowed while no Bot selects both.
+    const bytes = toolsetsFile({ ...Object.fromEntries(ids.map(id => [id, id])), spare: 't16' });
+    await writeFile(file, bytes);
+    const runtime = new ResultStubAdapter();
+    Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
+    const policy = vi.spyOn(BotCollaboration.prototype, 'setReadOnlyToolsets');
+    const host = await composeHost(config);
+    try {
+      const { handlers } = host.domains;
+      const users = ['spare', ...ids], admitted = [WIDGET_TOOLSET_ID, ...users];
+      const live = () => host.daemon.status().toolsets.toolsets.map(({ id }) => id).sort();
+      const before = await handlers['settings.toolsets'](undefined);
+      expect(before.toolsets.map(({ id }) => id).sort()).toEqual(users);
+      expect(live()).toEqual(users);
+
+      const server = (name: string) => ({ mcpServers: { [name]: { command: process.execPath } } });
+      const refused = { ok: false, code: 'mcp_toolset_reserved_server' };
+      for (const [id, name] of [[WIDGET_TOOLSET_ID, 'free'], ['free', WIDGET_TOOLSET_ID]] as const) {
+        await expect(handlers['settings.saveToolset']({ id, config: server(name), botAdmitted: true, expectedRevision: before.revision })).resolves.toMatchObject(refused);
+        await writeFile(file, toolsetsFile({ [id]: name }));
+        await expect(handlers['settings.reloadToolsets'](undefined)).rejects.toMatchObject({
+          code: 'method_failed', message: `MCP toolset ${JSON.stringify(id)} uses an id or a server name that this app reserves`,
+        });
+        await writeFile(file, bytes);
+      }
+      expect(policy).not.toHaveBeenCalled();
+
+      // The write fails after the daemon and K8 took the edit, so both go back.
+      await rename(file, `${file}.saved`);
+      await mkdir(file);
+      await expect(handlers['settings.removeToolset']({ id: 'spare', expectedRevision: before.revision })).rejects.toMatchObject({ code: 'method_failed' });
+      await rmdir(file);
+      await rename(`${file}.saved`, file);
+      expect(policy.mock.calls.map(([next]) => [...next].sort())).toEqual([[WIDGET_TOOLSET_ID, ...ids], admitted]);
+      expect(live()).toEqual(users);
+      expect(await handlers['settings.toolsets'](undefined)).toEqual(before);
+
+      const writer = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
+      await expect(handlers['k8.saveBot']({ ...writer, toolsets: ids, toolsetsRevision: before.revision })).resolves.toBeNull();
+      expect((await handlers['k8.view']({ botId: writer.id })).bots).toMatchObject([{ id: writer.id, toolsets: ids }]);
+    } finally {
+      await host.close();
+      adapters.mockRestore();
+      policy.mockRestore();
+    }
+  });
+
+  it.each([
+    ['id', { [WIDGET_TOOLSET_ID]: 'free' }],
+    ['server name', { free: WIDGET_TOOLSET_ID }],
+  ])('stops before any write when the MCP registry uses the reserved %s', async (_case, toolsets) => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const config = { ...options(), widgetServer };
+    const file = mcpToolsetsFile(config.hostStorageRoot);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, toolsetsFile(toolsets));
+    const before = await hostFiles(path.dirname(file));
+    expect(await stoppedState(config)).toMatchObject({ state: 'stopped', storeRefused: false, reason: expect.stringContaining('reserves') });
+    expect(await hostFiles(path.dirname(file))).toEqual(before);
+  });
+
+  it('starts with 64 saved toolsets beside the reserved one, admits them all, refuses one more, and reports a file over the limit apart from a damaged one', { timeout: 60_000 }, async () => {
+    await makeRoot();
+    const config = { ...options(), widgetServer };
+    const file = mcpToolsetsFile(config.hostStorageRoot);
+    await mkdir(path.dirname(file), { recursive: true });
+    const registry = (count: number, t01Admitted: boolean) => {
+      const saved = JSON.parse(toolsetsFile(Object.fromEntries(toolsetIds(count).map(id => [id, id])))) as { toolsets: Record<string, { botAdmitted: boolean }> };
+      saved.toolsets.t01!.botAdmitted = t01Admitted;
+      return JSON.stringify(saved);
+    };
+    const counts = (toolsets: readonly { botAdmitted: boolean }[]) => ({ saved: toolsets.length, admitted: toolsets.filter(({ botAdmitted }) => botAdmitted).length });
+    const server = (id: string) => ({ mcpServers: { [id]: { command: process.execPath } } });
+    const bytes = registry(64, true);
+    await writeFile(file, bytes);
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([new ResultStubAdapter()]);
+    try {
+      const host = await composeHost(config);
+      try {
+        const { handlers } = host.domains;
+        const { toolsets, revision } = await handlers['settings.toolsets'](undefined);
+        expect(toolsets).toHaveLength(64);
+        expect(counts(toolsets)).toEqual({ saved: 64, admitted: 64 });
+        const startRevision = host.daemon.status().toolsets.revision;
+        const refused = await handlers['settings.saveToolset']({ id: 't65', config: server('t65'), expectedRevision: revision });
+        if (refused.ok) throw new Error('The 65th toolset was saved');
+        expect(refused.code).toBe('mcp_toolset_limit_exceeded');
+        expect(host.daemon.status().toolsets.revision).toBe(startRevision);
+        expect(await readFile(file, 'utf8')).toBe(bytes);
+
+        // A toolset that Bots cannot use takes a place too.
+        const withdrawn = await handlers['settings.saveToolset']({ id: 't01', config: server('t01'), botAdmitted: false, expectedRevision: revision });
+        if (!withdrawn.ok) throw new Error(withdrawn.message);
+        expect(counts(withdrawn.registry.toolsets)).toEqual({ saved: 64, admitted: 63 });
+        expect(await handlers['settings.saveToolset']({ id: 't65', config: server('t65'), expectedRevision: withdrawn.registry.revision }))
+          .toMatchObject({ ok: false, code: 'mcp_toolset_limit_exceeded' });
+        const admitted = await handlers['settings.saveToolset']({ id: 't01', config: server('t01'), botAdmitted: true, expectedRevision: withdrawn.registry.revision });
+        if (!admitted.ok) throw new Error(admitted.message);
+        expect(counts(admitted.registry.toolsets)).toEqual({ saved: 64, admitted: 64 });
+
+        await writeFile(file, registry(64, false));
+        expect(counts((await handlers['settings.reloadToolsets'](undefined)).toolsets)).toEqual({ saved: 64, admitted: 63 });
+        await writeFile(file, registry(64, true));
+        expect(counts((await handlers['settings.reloadToolsets'](undefined)).toolsets)).toEqual({ saved: 64, admitted: 64 });
+
+        const sdkRevision = host.daemon.status().toolsets.revision;
+        await writeFile(file, registry(65, false));
+        await expect(handlers['settings.reloadToolsets'](undefined)).rejects.toMatchObject({ code: 'method_failed', message: refused.message });
+        const damaged = `MCP toolsets file ${file} is damaged: `;
+        for (const text of ['{', JSON.stringify({ schemaVersion: 1, toolsets: { bad: { config: {}, botAdmitted: false } } })]) {
+          await writeFile(file, text);
+          await expect(handlers['settings.reloadToolsets'](undefined)).rejects
+            .toMatchObject({ code: 'method_failed', message: expect.stringContaining(damaged) });
+        }
+        expect(host.daemon.status().toolsets.revision).toBe(sdkRevision);
+      } finally {
+        await host.close();
+      }
+    } finally {
+      adapters.mockRestore();
+    }
+  });
+
+  it('refuses new widget calls from the start of a supervised shutdown, while a bridge call is still open', { timeout: 60_000 }, async () => {
+    await makeRoot();
+    const runtime = new ResultStubAdapter();
+    // The stub command is no MCP server, so the daemon must not probe it.
+    Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
+    const write = vi.spyOn(HostStore.prototype, 'writeWidget');
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let reached!: () => void;
+    const reading = new Promise<void>(resolve => { reached = resolve; });
+    const toolsets = vi.spyOn(McpToolsetsController.prototype, 'toolsets').mockImplementationOnce(async () => {
+      reached();
+      await held;
+      return { revision: 'held', toolsets: [] };
+    });
+    const input = new PassThrough(), output = new PassThrough();
+    type Reply = { id: number; result?: unknown; error?: { code: string } };
+    const replies = new Map<number, (reply: Reply) => void>();
+    let reachRunning!: () => void;
+    const running = new Promise<void>(resolve => { reachRunning = resolve; });
+    createInterface({ input: output }).on('line', line => {
+      const message = JSON.parse(line) as Reply & { event?: string; state?: HostState };
+      if (message.event === 'state') {
+        if (message.state?.state === 'running') reachRunning();
+      } else replies.get(message.id)?.(message);
+    });
+    let id = 0;
+    const call = (method: string, params?: unknown) => new Promise<Reply>(resolve => {
+      replies.set(++id, resolve);
+      input.write(encodeMessage({ id, method, params }));
+    });
+    const host = superviseHost({ ...options(), widgetServer }, { input, output });
+    try {
+      await call('hello', { bridgeVersion: BRIDGE_VERSION });
+      await running;
+      await call('k8.saveBot', { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' });
+      await call('k8.send', { actionId: 'a1', botId: 'writer', text: 'Hello' });
+      const [serverUrl, contextFile] = await vi.waitFor(() => {
+        const args = runtime.starts[0]?.mcpServers?.[WIDGET_TOOLSET_ID]?.args;
+        if (!args) throw new Error('The task has not started');
+        return args.slice(-2) as [string, string];
+      }, { timeout: 15_000 });
+      const mint = async () => {
+        const issued = await requestTaskAssertion({ contextFile, audience: WIDGET_TOOLSET_AUDIENCE });
+        if (!issued.ok) throw new Error(`No assertion: ${issued.code}`);
+        return issued.assertion;
+      };
+      const render = (assertion: unknown) => fetch(new URL(WIDGET_ROUTE, serverUrl), {
+        method: 'POST', body: JSON.stringify({ assertion, arguments: { component: 'progress', props: { label: 'Backfill', value: 1 } } }),
+      });
+      expect(await (await render(await mint())).json()).toEqual({ ok: true, value: { id: 'w1', rev: 1 } });
+      const late = await mint();
+
+      const open = call('settings.toolsets');
+      await reading;
+      const shutdown = call('shutdown');
+      // The Host removes its methods and aborts the signal in one step, so this answer shows that the shutdown has started.
+      expect((await call('k8.view', { botId: null })).error?.code).toBe('unknown_method');
+      expect((await render(late)).status).toBe(503);
+      expect(write).toHaveBeenCalledOnce();
+
+      release();
+      expect((await open).result).toEqual({ revision: 'held', toolsets: [] });
+      expect(await shutdown).toMatchObject({ result: null });
+      await host;
+      const rows = readSqliteFileUnchanged(path.join(root, 'home', 'host', 'store.sqlite'), db => db.prepare('SELECT id FROM widgets').all());
+      expect(rows).toEqual([{ id: 1 }]);
+    } finally {
+      release();
+      input.end();
+      await host.catch(() => {});
+      for (const spy of [adapters, write, toolsets]) spy.mockRestore();
+    }
+  });
+
+  it('upgrades a v2 store whose Bot has 16 user toolsets, and sends its Turn with 17 IDs', { timeout: 60_000 }, async () => {
+    await makeRoot();
+    const config = { ...options(), widgetServer };
+    const file = mcpToolsetsFile(config.hostStorageRoot);
+    const store = path.join(path.dirname(file), 'store.sqlite');
+    await mkdir(path.dirname(file), { recursive: true });
+    await copyFile(new URL('./store/fixtures/store-v2.sqlite', import.meta.url), store);
+    const ids = toolsetIds(16);
+    await writeFile(file, toolsetsFile(Object.fromEntries(ids.map(id => [id, id]))));
+    const v2 = new DatabaseSync(store);
+    v2.prepare(`UPDATE bots SET toolsets = ? WHERE id = 'writer'`).run(JSON.stringify(ids));
+    // There is no K8 ledger here, so no Turns either.
+    v2.exec('DELETE FROM entries; DELETE FROM turns');
+    v2.close();
+    const runtime = new ResultStubAdapter();
+    Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
+    const input = vi.spyOn(BotCollaboration.prototype, 'input');
+    try {
+      const host = await composeHost(config);
+      try {
+        await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
+        const { handlers } = host.domains;
+        expect((await handlers['k8.view']({ botId: 'writer' })).bots.find(({ id }) => id === 'writer')?.toolsets).toEqual(ids);
+        const { turnId } = await handlers['k8.send']({ actionId: 'a1', botId: 'writer', text: 'Hello' });
+        const servers = await vi.waitFor(() => {
+          const started = runtime.starts[0]?.mcpServers;
+          if (!started) throw new Error('The task has not started');
+          return Object.keys(started);
+        }, { timeout: 15_000 });
+        expect(servers).toEqual(expect.arrayContaining([WIDGET_TOOLSET_ID, ...ids]));
+        const k8 = input.mock.contexts.at(-1);
+        if (!(k8 instanceof BotCollaboration)) throw new Error('The user send did not reach K8');
+        expect(k8.core.intent(turnId)?.execution.payload.requiredToolsets).toEqual([WIDGET_TOOLSET_ID, ...ids]);
+      } finally {
+        await host.close();
+      }
+    } finally {
+      adapters.mockRestore();
+      input.mockRestore();
+    }
+    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(3);
+  });
+
   it('migrates a v1 transcript and carries only the selected Bot toolsets into frozen executions', { timeout: 60_000 }, async () => {
     await makeRoot();
     const config = options();
@@ -285,7 +567,7 @@ describe('desktop Host composition', () => {
       expect(readSqliteFileUnchanged(file, db => ({
         schema: db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value,
         bots: db.prepare(`SELECT toolsets, skills FROM bots ORDER BY id`).all(),
-      }))).toEqual({ schema: 2, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
+      }))).toEqual({ schema: 3, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
 
       const toolset = { mcpServers: { docs: { command: process.execPath } } };
       const empty = await first['settings.toolsets'](undefined);

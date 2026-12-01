@@ -2,9 +2,20 @@ import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { SQLITE_USER_OBJECT, sqliteOpenPath } from '@byok-sdk/core/sqlite-node';
 import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
-import type { BotProfile, BotRow, Roster, TranscriptEntry, TurnProjection, TurnRecord } from './types.ts';
+import { WIDGET_LIMITS } from '../../widgets/limits.ts';
+import { BASE_PROPS, FINANCE_SNAPSHOTS, isPlainObject, type BaseModelArgs } from '../../widgets/spec.ts';
+import type { BaseItem, FinanceItem, HostItem, RenderWidgetResult, WidgetErrorCode, WidgetFailure, WidgetOutcome } from '../../widgets/types.ts';
+import { buildWidgetItem } from '../../widgets/validate.ts';
+import type { BotProfile, BotRow, Roster, TranscriptEntry, TurnProjection, TurnRecord, WidgetCaller, WidgetRecord } from './types.ts';
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
+const WIDGETS = `
+INSERT INTO meta (key, value) VALUES ('widget_seq', 0);
+CREATE TABLE widgets (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL,
+  anchor INTEGER NOT NULL CHECK (anchor >= 0), item TEXT NOT NULL) STRICT;
+CREATE INDEX widgets_bot ON widgets (bot_id, id);
+CREATE INDEX widgets_turn ON widgets (turn_id);
+`;
 const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT;
 CREATE TABLE bots (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, persona TEXT NOT NULL, model TEXT NOT NULL,
@@ -16,12 +27,16 @@ CREATE TABLE turns (turn_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, root TEXT NO
   concluded INTEGER NOT NULL DEFAULT 0, retained INTEGER NOT NULL DEFAULT 0) STRICT;
 CREATE INDEX turns_bot ON turns (bot_id, seq);
 INSERT INTO meta (key, value) VALUES ('schema', ${SCHEMA_VERSION}), ('team_revision', 0);
-`;
+${WIDGETS}`;
+/** Each step upgrades from its key to the next version. */
 const MIGRATIONS = {
   1: `
     ALTER TABLE bots ADD COLUMN toolsets TEXT NOT NULL DEFAULT '[]';
     ALTER TABLE bots ADD COLUMN skills TEXT NOT NULL DEFAULT '[]';
     UPDATE meta SET value = 2 WHERE key = 'schema';
+  `,
+  2: `${WIDGETS}
+    UPDATE meta SET value = 3 WHERE key = 'schema';
   `,
 } as const;
 
@@ -48,15 +63,15 @@ export class StoreFormatError extends Error {
   }
 }
 
-/** Only an empty file, v1 or the current format can be opened. */
+/** Only an empty file, an older format with a migration or the current format can be opened. */
 function assertSupportedStore(db: DatabaseSync, file: string): 'empty' | keyof typeof MIGRATIONS | typeof SCHEMA_VERSION {
   const objects = db.prepare(`SELECT count(*) AS n FROM sqlite_master WHERE ${SQLITE_USER_OBJECT}`).get() as { n: number };
   if (objects.n === 0) return 'empty';
   const meta = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).get();
   if (meta === undefined) throw new StoreFormatError(`Host store ${file} holds tables but no schema version`);
   const version = db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value: number } | undefined;
-  if (version?.value !== 1 && version?.value !== SCHEMA_VERSION) {
-    throw new StoreFormatError(`Host store ${file} has schema ${String(version?.value)}; this Host reads 1 or ${SCHEMA_VERSION}`);
+  if (version?.value !== 1 && version?.value !== 2 && version?.value !== SCHEMA_VERSION) {
+    throw new StoreFormatError(`Host store ${file} has schema ${String(version?.value)}; this Host reads 1, 2 or ${SCHEMA_VERSION}`);
   }
   return version.value;
 }
@@ -106,9 +121,50 @@ function turnOf(row: TurnRow): TurnRecord {
     ...(row.reply === null ? {} : { reply: row.reply }) };
 }
 
+interface WidgetRow { id: number; bot_id: string; anchor: number; item: string }
+
+const BASE_STATES: readonly unknown[] = ['ready', 'partial', 'empty'] satisfies BaseItem['state'][];
+const FINANCE_STATES: readonly unknown[] = ['ready', 'empty', 'degraded'] satisfies FinanceItem['state'][];
+
+/** The envelope fields that depend on the component, as `BaseItem` and `FinanceItem` define them. */
+function fitsComponent({ component, state, snapshot, page, source }: Record<string, unknown>): boolean {
+  if (typeof component !== 'string') return false;
+  if (Object.hasOwn(BASE_PROPS, component)) {
+    return BASE_STATES.includes(state) && snapshot === null && (page === undefined || (component === 'table' && state === 'partial'
+      && isPlainObject(page) && typeof page.shown === 'number' && typeof page.total === 'number'));
+  }
+  return Object.hasOwn(FINANCE_SNAPSHOTS, component) && FINANCE_STATES.includes(state) && isPlainObject(snapshot) && page === undefined
+    && isPlainObject(source) && typeof source.label === 'string' && typeof source.asOf === 'string';
+}
+
+/** Checks the envelope only. The catalog validated the props before the write. */
+function widgetOf(row: WidgetRow): WidgetRecord {
+  let item: unknown;
+  try {
+    item = JSON.parse(row.item);
+  } catch {
+    throw new StoreFormatError(`Invalid item JSON for widget ${row.id}`);
+  }
+  if (!isPlainObject(item) || item.kind !== 'widget' || item.specVersion !== 1 || item.id !== `w${row.id}`
+    || !Number.isInteger(item.rev) || (item.rev as number) < 1 || (item.rev as number) > WIDGET_LIMITS.revsPerWidget
+    || !isPlainObject(item.props) || !fitsComponent(item)
+    || (item.acceptedActions !== undefined && !(Array.isArray(item.acceptedActions) && item.acceptedActions.every(id => typeof id === 'string')))) {
+    throw new StoreFormatError(`Invalid item for widget ${row.id}`);
+  }
+  // SAFETY: The envelope was checked above, and only `buildWidgetItem` makes the items that this store writes.
+  return { anchor: row.anchor, item: item as unknown as HostItem };
+}
+
+/** A refusal that only Host state decides, in the shape of the validator's refusals. */
+export function refuseWidget(error: WidgetErrorCode, keyword: string, pointer: string, message: string): { ok: false; failure: WidgetFailure } {
+  return { ok: false, failure: { error, reason: keyword, issues: [{ pointer, keyword, message }], truncated: false } };
+}
+
+export const widgetTaskInactive = () => refuseWidget('widget_task_inactive', 'task-inactive', '', 'This task can no longer render widgets');
+
 /**
- * The Host store (#1499 s1.4): the app's own SQLite with the roster and its revision, the transcript and the per-Bot
- * clear epochs. It is the team and history authority of K8 in `team: 'external'` mode. Every write is one transaction.
+ * The Host store (#1499 s1.4): the app's own SQLite with the roster and its revision, the transcript, the
+ * widgets and the per-Bot clear epochs. It is the team and history authority of K8 in `team: 'external'` mode. Every write is one transaction.
  */
 export class HostStore {
   private readonly db: DatabaseSync;
@@ -118,7 +174,7 @@ export class HostStore {
     this.now = now;
   }
 
-  /** Opens the store and upgrades v1 in one transaction. Unsupported versions are refused before a writable open. */
+  /** Opens the store and upgrades an older one in one transaction. Unsupported versions are refused before a writable open. */
   static open(file: string, now: () => number = Date.now): HostStore {
     const dbPath = sqliteOpenPath(file);
     if (file !== ':memory:' && statSync(dbPath, { throwIfNoEntry: false })) {
@@ -137,7 +193,10 @@ export class HostStore {
       const version = assertSupportedStore(db, file);
       db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
       if (version !== SCHEMA_VERSION) {
-        store.transaction(() => db.exec(version === 'empty' ? SCHEMA : MIGRATIONS[version]));
+        store.transaction(() => {
+          if (version === 'empty') db.exec(SCHEMA);
+          else for (let from: number = version; from < SCHEMA_VERSION; from++) db.exec(MIGRATIONS[from as keyof typeof MIGRATIONS]);
+        });
         db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
       }
       return store;
@@ -288,10 +347,9 @@ export class HostStore {
   recordTurn(projection: TurnProjection, reply?: { taskId: string; text: string }): void {
     this.transaction(() => {
       const seq = (this.db.prepare(`SELECT COALESCE(MAX(seq), 0) AS seq FROM entries`).get() as { seq: number }).seq;
-      const bound = this.db.prepare(`SELECT seq FROM entries WHERE kind = 'input' AND turn_id = ?`).get(projection.id) as { seq: number } | undefined;
       this.db.prepare(`INSERT INTO turns (turn_id, bot_id, root, seq, projection, concluded) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT (turn_id) DO UPDATE SET projection = excluded.projection, concluded = excluded.concluded`)
-        .run(projection.id, projection.botId, projection.root, bound?.seq ?? seq, JSON.stringify(projection), projection.conclusion === undefined ? 0 : 1);
+        .run(projection.id, projection.botId, projection.root, this.boundSeq(projection.id) ?? seq, JSON.stringify(projection), projection.conclusion === undefined ? 0 : 1);
       if (!reply) return;
       const prior = this.db.prepare(`SELECT turn_id, text FROM entries WHERE task_id = ?`).get(reply.taskId) as { turn_id: string; text: string } | undefined;
       if (prior) {
@@ -308,15 +366,83 @@ export class HostStore {
     return (this.db.prepare(`SELECT * FROM entries WHERE bot_id = ? ORDER BY seq`).all(botId) as unknown as EntryRow[]).map(entryOf);
   }
 
+  /** The `seq` of the input that a Turn answers, once the input is bound to it. */
+  private boundSeq(turnId: string): number | undefined {
+    return (this.db.prepare(`SELECT seq FROM entries WHERE kind = 'input' AND turn_id = ?`).get(turnId) as { seq: number } | undefined)?.seq;
+  }
+
+  /**
+   * Writes one `render_widget` call: a new widget, or the next rev of the one that `replaces` names. A refusal writes
+   * nothing. Like `recordTurn`, it takes the started Turn of an archived Bot. The caller must not await between its
+   * last check and this call.
+   */
+  writeWidget(args: BaseModelArgs, caller: WidgetCaller): WidgetOutcome<RenderWidgetResult> {
+    // `send` binds an input only after K8's drain, so a running Turn may have none yet. The lookup comes before BEGIN
+    // because it can wait for the `k8.sqlite` lock, and this way it does not hold the write lock of this store.
+    const asking = args.replaces === undefined ? caller.activeTurn() : undefined;
+    const unbound = asking?.source === 'user' && this.boundSeq(asking.id) === undefined
+      ? this.unboundInputs().find(input => input.botId === asking.botId && caller.inputRoot(input.actionId, input.botId) === asking.id)
+      : undefined;
+    return this.transaction(() => {
+      const turn = caller.activeTurn();
+      if (!turn) return widgetTaskInactive();
+      return args.replaces === undefined ? this.addWidget(args, turn, unbound?.seq) : this.replaceWidget(args, turn.botId, Number(args.replaces.slice(1)));
+    });
+  }
+
+  private addWidget(args: BaseModelArgs, turn: { id: string; botId: string }, unboundSeq: number | undefined): WidgetOutcome<RenderWidgetResult> {
+    const { n } = this.db.prepare(`SELECT count(*) AS n FROM widgets WHERE turn_id = ?`).get(turn.id) as { n: number };
+    if (n >= WIDGET_LIMITS.widgetsPerTurn) {
+      return refuseWidget('widget_turn_limit', 'widgets-per-turn', '', `This turn already has ${WIDGET_LIMITS.widgetsPerTurn} widgets`);
+    }
+    const { value } = this.db.prepare(`SELECT value FROM meta WHERE key = 'widget_seq'`).get() as { value: number };
+    const id = value + 1;
+    const built = buildWidgetItem(args, { id: `w${id}`, rev: 1 });
+    if (!built.ok) return built;
+    const last = this.db.prepare(`SELECT COALESCE(MAX(seq), 0) AS seq FROM entries WHERE bot_id = ?`).get(turn.botId) as { seq: number };
+    this.db.prepare(`UPDATE meta SET value = ? WHERE key = 'widget_seq'`).run(id);
+    this.db.prepare(`INSERT INTO widgets (id, bot_id, turn_id, anchor, item) VALUES (?, ?, ?, ?, ?)`)
+      .run(id, turn.botId, turn.id, this.boundSeq(turn.id) ?? unboundSeq ?? last.seq, JSON.stringify(built.value));
+    return { ok: true, value: { id: built.value.id, rev: 1 } };
+  }
+
+  private replaceWidget(args: BaseModelArgs, botId: string, id: number): WidgetOutcome<RenderWidgetResult> {
+    const row = this.db.prepare(`SELECT * FROM widgets WHERE id = ? AND bot_id = ?`).get(id, botId) as WidgetRow | undefined;
+    if (!row || row.anchor < this.clearSeq(botId)) {
+      return refuseWidget('widget_not_found', 'not-found', '/replaces', 'No widget that this Bot can replace has this id');
+    }
+    const { item } = widgetOf(row);
+    if (item.component !== args.component) {
+      return refuseWidget('widget_invalid', 'component-mismatch', '/component', `The replaced widget is a ${item.component}`);
+    }
+    if (item.rev >= WIDGET_LIMITS.revsPerWidget) {
+      return refuseWidget('widget_turn_limit', 'revs-per-widget', '/replaces', `This widget already has ${WIDGET_LIMITS.revsPerWidget} revs`);
+    }
+    const built = buildWidgetItem(args, { id: item.id, rev: item.rev + 1 });
+    if (!built.ok) return built;
+    this.db.prepare(`UPDATE widgets SET item = ? WHERE id = ?`).run(JSON.stringify(built.value), id);
+    return { ok: true, value: { id: built.value.id, rev: built.value.rev } };
+  }
+
+  /** The Bot's widgets in the order of their numeric ids. */
+  widgets(botId: string): WidgetRecord[] {
+    return (this.db.prepare(`SELECT * FROM widgets WHERE bot_id = ? ORDER BY id`).all(botId) as unknown as WidgetRow[]).map(widgetOf);
+  }
+
   /** The Bot's Turns in transcript order. */
   turns(botId: string): TurnRecord[] {
     return (this.db.prepare(`SELECT t.*, e.text AS reply FROM turns t LEFT JOIN entries e ON e.kind = 'reply' AND e.turn_id = t.turn_id
       WHERE t.bot_id = ? ORDER BY t.seq, t.turn_id`).all(botId) as unknown as TurnRow[]).map(turnOf);
   }
 
+  /** The `seq` of the Bot's latest clear, or 0. Rows below it are folded. */
+  private clearSeq(botId: string): number {
+    return (this.db.prepare(`SELECT COALESCE(MAX(seq), 0) AS seq FROM entries WHERE bot_id = ? AND kind = 'clear'`).get(botId) as { seq: number }).seq;
+  }
+
   /** The Bot's ended Turns after its latest clear, oldest first, except `turnId`: the ContextPack history of `turnId`. */
   history(botId: string, turnId: string): TurnRecord[] {
-    const epoch = (this.db.prepare(`SELECT COALESCE(MAX(seq), 0) AS seq FROM entries WHERE bot_id = ? AND kind = 'clear'`).get(botId) as { seq: number }).seq;
+    const epoch = this.clearSeq(botId);
     return this.turns(botId).filter(turn => turn.seq >= epoch && turn.turnId !== turnId && turn.projection.conclusion !== undefined);
   }
 

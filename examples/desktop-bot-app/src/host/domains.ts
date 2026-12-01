@@ -15,6 +15,7 @@ import { ProviderProfiles } from './keys/catalog.ts';
 import { createKeysDomain } from './keys/domain.ts';
 import { keysDbPath } from './keys/launcher.ts';
 import { createSettingsDomain, type McpToolsetsController } from './settings/domain.ts';
+import type { WidgetHandler } from './widgets/service.ts';
 
 /** The embedded server's wake and Agent message consumers. */
 export interface ServerConsumers {
@@ -35,6 +36,8 @@ export interface HostContext {
   readonly hostStorageRoot: string;
   /** The server exists before any domain, so its deliveries wait until the k8 domain binds the consumers, once. */
   readonly consumers: { bind(consumers: ServerConsumers): void };
+  /** The widget route, when this Host has a widget toolset. It answers 503 until the k8 domain binds its handler. */
+  readonly widgets?: { bind(handler: WidgetHandler): void };
   /** A domain's views changed: the Host pushes its state again, so main hints the renderer to pull. */
   changed(): void;
   /** The keys store's profiles: the keys domain reports custody receipts, the k8 domain builds its catalog from them. */

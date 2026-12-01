@@ -10,8 +10,9 @@
 // - macOS: the ad-hoc or Developer ID signature verifies deep and strict;
 // - the packaged ffmpeg is Electron's codec-free build (#1499 D7, ffmpeg.mjs);
 // - Linux: the deb depends on libsecret-tools (#1499 3.2);
-// - the packaged SEA Host answers the bridge (host-smoke.mjs). It keeps a device
-//   credential in the OS store, so the script refuses to run outside CI;
+// - the packaged SEA Host answers the bridge (host-smoke.mjs) and passes the widget
+//   check (widget-check.mjs). It keeps a device credential in the OS store, so the
+//   script refuses to run outside CI;
 // - a smoke Host SEA (smoke-host.ts) run from inside resources/host/ completes a Pi
 //   dispatch with memory_recall and gets pi_background_unavailable for a background
 //   subagent (#1499 R2). It is removed again afterwards.
@@ -144,8 +145,8 @@ if (process.platform === 'linux') {
   console.log(`[package-smoke] ${deb} depends on libsecret-tools`);
 }
 
-// 4. The packaged SEA Host through the bridge.
-execFileSync(process.execPath, [path.join(root, 'scripts', 'package', 'host-smoke.mjs'), path.join(host, hostFile('sea'))], { stdio: 'inherit' });
+// 4. The packaged SEA Host through the bridge, with the widget check.
+execFileSync(process.execPath, [path.join(root, 'scripts', 'package', 'host-smoke.mjs'), '--widget-check', path.join(host, hostFile('sea'))], { stdio: 'inherit' });
 
 // 5. Pi, memory and R2 from inside resources/host/.
 const smoke = path.join(host, process.platform === 'win32' ? 'smoke-host.exe' : 'smoke-host');

@@ -409,34 +409,53 @@ const snapshotRef = z.strictObject({
 
 const envelope = { specVersion: z.literal(1).optional(), replaces: widgetItemId.optional() };
 
-/** The one component table. The validator and the advertised schema both derive from it. */
-const COMPONENTS: readonly { name: string; props: z.ZodType; finance: boolean }[] = [
+interface Component { readonly name: string; readonly props: z.ZodType; readonly finance: boolean }
+
+/** The one component table. Every catalog derives from it. */
+const COMPONENTS: readonly Component[] = [
   ...Object.entries(BASE_PROPS).map(([name, props]) => ({ name, props, finance: false })),
   ...Object.entries(FINANCE_PROPS).map(([name, props]) => ({ name, props, finance: true })),
 ];
 
-/** The closed arguments schema of each component in the Host catalog. */
-export const ARGS_SCHEMAS: ReadonlyMap<string, z.ZodType> = new Map(COMPONENTS.map(({ name, props, finance }) =>
-  [name, z.strictObject({ ...envelope, component: z.literal(name), props, ...(finance ? { snapshotRef } : {}) })]));
+/** The components that a Host accepts. `Args` is the arguments type that they validate to. */
+export interface Catalog<Args extends ModelArgs> {
+  /** The closed arguments schema of each component. */
+  readonly argsSchemas: ReadonlyMap<string, z.ZodType<Args>>;
+  /**
+   * The `inputSchema` of `render_widget`. It accepts everything that `argsSchemas` accepts, and more: its root is one
+   * object, because OpenAI refuses a root union in strict mode, so it cannot pair a `component` with its `props` and
+   * `snapshotRef`. `argsSchemas` enforces that pairing.
+   */
+  readonly inputSchema: ReturnType<typeof jsonSchemaOf>;
+}
 
-/** One branch for each distinct props schema, titled with every component that uses it. */
-const propsBranches = [...new Set(COMPONENTS.map(({ props }) => props))].map(props =>
-  props.meta({ title: COMPONENTS.filter(component => component.props === props).map(({ name }) => name).join(', ') }));
+/** Derives the validator's schemas and the advertised one from the same components. */
+function catalogOf<Args extends ModelArgs>(components: readonly Component[]): Catalog<Args> {
+  const finance = components.filter(component => component.finance).map(({ name }) => name);
+  // One branch for each distinct props schema, titled with every component that uses it.
+  const propsBranches = [...new Set(components.map(({ props }) => props))].map(props =>
+    props.meta({ title: components.filter(component => component.props === props).map(({ name }) => name).join(', ') }));
+  return {
+    // SAFETY: `Args` must name exactly the components that the caller passes. A test pins the names of both catalogs.
+    argsSchemas: new Map(components.map(component => [component.name, z.strictObject({
+      ...envelope, component: z.literal(component.name), props: component.props, ...(component.finance ? { snapshotRef } : {}),
+    }) as unknown as z.ZodType<Args>])),
+    inputSchema: jsonSchemaOf(z.strictObject({
+      ...envelope,
+      replaces: envelope.replaces.describe('The id of an existing widget of the same component to update in place.'),
+      component: z.enum(components.map(({ name }) => name)),
+      props: z.union(propsBranches).describe('The props of the chosen component; each schema is titled with its components.'),
+      ...(finance.length === 0 ? {} : {
+        snapshotRef: snapshotRef.optional().describe(
+          `Where the figures come from: the exact server, tool and input of a data tool call made earlier in this task, and an optional JSON Pointer into its result. Required for ${finance.join(', ')}; not allowed for any other component.`,
+        ),
+      }),
+    })),
+  };
+}
 
-/**
- * The `inputSchema` of `render_widget`. It accepts everything that `ARGS_SCHEMAS` accepts, and more: its root is one
- * object, because OpenAI refuses a root union in strict mode, so it cannot pair a `component` with its `props` and
- * `snapshotRef`. `ARGS_SCHEMAS` enforces that pairing.
- */
-export const renderWidgetInputSchema = jsonSchemaOf(z.strictObject({
-  ...envelope,
-  replaces: envelope.replaces.describe('The id of an existing widget of the same component to update in place.'),
-  component: z.enum(COMPONENTS.map(({ name }) => name)),
-  props: z.union(propsBranches).describe('The props of the chosen component; each schema is titled with its components.'),
-  snapshotRef: snapshotRef.optional().describe(
-    `Where the figures come from: the exact server, tool and input of a data tool call made earlier in this task, and an optional JSON Pointer into its result. Required for ${COMPONENTS.filter(({ finance }) => finance).map(({ name }) => name).join(', ')}; not allowed for any other component.`,
-  ),
-}));
+export const BASE_CATALOG = catalogOf<BaseModelArgs>(COMPONENTS.filter(({ finance }) => !finance));
+export const FULL_CATALOG = catalogOf<ModelArgs>(COMPONENTS);
 
 // Types
 

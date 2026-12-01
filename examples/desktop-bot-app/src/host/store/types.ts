@@ -1,4 +1,5 @@
 import type { Turn } from '@byok-sdk/bot-collaboration/host-kit';
+import type { HostItem } from '../../widgets/types.ts';
 
 /** One Bot of the roster. The Host store is the team authority; K8 receives the roster as `applyTeam` snapshots. */
 export interface BotProfile {
@@ -48,4 +49,18 @@ export interface TurnRecord {
   readonly projection: TurnProjection;
   /** The reply body written to the transcript; absent for a Turn that ended without a visible reply. */
   readonly reply?: string;
+}
+
+/** One widget: its current item, and the transcript position that its first rev fixed (ADR-053 D2). */
+export interface WidgetRecord {
+  readonly anchor: number;
+  readonly item: HostItem;
+}
+
+/** The K8 facts of one `render_widget` call. Both functions are synchronous, so no other commit of this process lands between them and the write. */
+export interface WidgetCaller {
+  /** The Turn that the calling task runs, or `undefined` once K8 committed a cancel or an end. */
+  activeTurn(): Pick<Turn, 'id' | 'botId' | 'source'> | undefined;
+  /** K8's `inputRoot`: the Turn that an input committed. It can open a `k8.sqlite` transaction and wait for its lock. */
+  inputRoot(actionId: string, botId: string): string | undefined;
 }

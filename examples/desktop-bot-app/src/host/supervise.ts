@@ -19,6 +19,8 @@ import { runKeysCommand } from './keys/commands.ts';
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand } from './recovery.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
 import { HostStoreRefusedError } from './precheck.ts';
+import { runWidgetMcpServer } from './widgets/mcp-server.ts';
+import { WIDGET_MCP_COMMAND } from './widgets/protocol.ts';
 
 /**
  * Composes the Host after main's hello and pushes its state on every change,
@@ -112,16 +114,21 @@ export async function superviseHost(
 }
 
 /** bundle-host.mjs writes the SDK assets beside the Host executable: the CommonJS bundle in dev, the SEA in a package. */
-function hostedBesideExecutable(): SdkHostingOptions {
+function hostedBesideExecutable(): SdkHostingOptions & { helperHost: ReturnType<typeof bundledSdkHelperHost> } {
   const helperHost = bundledSdkHelperHost();
   return { assetRoot: path.dirname(helperHost.entry ?? helperHost.executable), helperHost };
 }
 
-/** Runs this process as the SDK helper or keys command its argv names; otherwise as the Host, exiting 0 once it closed. */
+/** Runs this process as the SDK helper, widget MCP server or keys command its argv names; otherwise as the Host, exiting 0 once it closed. */
 async function main(exit: (code: number) => void): Promise<void> {
   if (await runSdkReservedHelperCommand()) return;
-  const layout = resolveHostLayout({ productId: brand.productId, productName: brand.productName });
   const args = process.argv.slice(2);
+  // The widget MCP server needs no Host layout.
+  if (args[0] === WIDGET_MCP_COMMAND) {
+    exit(await runWidgetMcpServer(args.slice(1)));
+    return;
+  }
+  const layout = resolveHostLayout({ productId: brand.productId, productName: brand.productName });
   const keysExit = await runKeysCommand(args, layout.hostStorageRoot);
   if (keysExit !== undefined) {
     exit(keysExit);
@@ -144,13 +151,16 @@ async function main(exit: (code: number) => void): Promise<void> {
     exit(await runRestoreCommand(args, { layout }));
     return;
   }
+  const sdkHosting = hostedBesideExecutable();
+  const { executable, entry } = sdkHosting.helperHost;
   await superviseHost({
     productId: brand.productId,
     productName: brand.productName,
     releaseVersion: manifest.version,
     storeDir: layout.storeDir,
     hostStorageRoot: layout.hostStorageRoot,
-    sdkHosting: hostedBesideExecutable(),
+    sdkHosting,
+    widgetServer: { command: executable, args: [...(entry === undefined ? [] : [entry]), WIDGET_MCP_COMMAND] },
   });
   exit(0);
 }

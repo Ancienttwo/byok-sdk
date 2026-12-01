@@ -96,7 +96,7 @@ export class ConversationService {
       const ended = this.#store.turns(selected.id);
       await this.#readTaskReasons(ended.filter(turn => turn.projection.conclusion !== 'succeeded').map(turn => turn.turnId));
       conversation = conversationItems(selected.id, {
-        entries: this.#store.transcript(selected.id), ended, open,
+        entries: this.#store.transcript(selected.id), ended, open, widgets: this.#store.widgets(selected.id),
         questions: Object.values(state.questions).filter(question => state.turns[question.turnId]?.botId === selected.id),
         drafts: this.#drafts.drafts(), taskReasons: this.#taskReasons,
       });

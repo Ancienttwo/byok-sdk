@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
@@ -280,7 +280,7 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
     ],
     ended: [ended('t1', 1, 'succeeded', 'reply one'), ended('t2', 4, 'succeeded'), ended('t3', 5, 'cancelled'), ended('t4', 6, 'succeeded')],
     open: [turn('t5')], questions: [{ id: 'q1', turnId: 't4', value: { question: 'Which?', answerKind: 'text' } }],
-    drafts: new Map([['t5', { text: 'typing', state: 'open' as const }]]), taskReasons: new Map(),
+    drafts: new Map([['t5', { text: 'typing', state: 'open' as const }]]), taskReasons: new Map(), widgets: [],
   });
   expect(view.items.map(item => [item.kind, 'folded' in item ? item.folded : undefined])).toEqual([
     ['input', true], ['reply', true], ['clear', undefined], ['input', false], ['ended', false], ['input', false], ['ended', false],
@@ -288,6 +288,27 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
   ]);
   expect(view.items.filter(item => item.kind === 'ended').map(item => item.end.conclusion)).toEqual(['no_reply', 'cancelled']);
   expect(view.items.at(-1)).toMatchObject({ turnId: 't5', draft: { text: 'typing' } });
+
+  // Widgets keep their anchor and key: after the status row and before the question, in numeric order, and folded by the anchor alone.
+  const widget = (id: `w${number}`, anchor: number, rev = 1) => ({ anchor, item: {
+    kind: 'widget' as const, specVersion: 1 as const, id, rev, state: 'ready' as const, component: 'progress' as const, props: { label: id }, snapshot: null,
+  } });
+  const withWidgets = (rev: number) => conversationItems('b', {
+    entries: [
+      { seq: 1, kind: 'input', botId: 'b', actionId: 'a1', text: 'one', turnId: 't1', at: 0 },
+      { seq: 3, kind: 'clear', botId: 'b', actionId: 'c1', at: 0 },
+      { seq: 4, kind: 'input', botId: 'b', actionId: 'a2', text: 'two', turnId: 't2', at: 0 },
+      { seq: 5, kind: 'reply', botId: 'b', turnId: 't2', taskId: 'k2', text: 'reply two', at: 0 },
+    ],
+    ended: [ended('t9', 4, 'succeeded')], open: [turn('t2')], questions: [{ id: 'q9', turnId: 't9', value: { question: 'Which?', answerKind: 'text' } }],
+    drafts: new Map(), taskReasons: new Map(),
+    widgets: [widget('w1', 0), widget('w2', 1), widget('w9', 4, rev), widget('w10', 4)],
+  }).items.map(item => [item.key, 'folded' in item ? item.folded : undefined, 'rev' in item ? item.rev : undefined]);
+  expect(withWidgets(1)).toEqual([
+    ['w1', true, 1], ['e1', true, undefined], ['w2', true, 1], ['e3', undefined, undefined],
+    ['e4', false, undefined], ['tt2', undefined, undefined], ['w9', false, 1], ['w10', false, 1], ['qq9', undefined, undefined], ['e5', false, undefined],
+  ]);
+  expect(withWidgets(2)).toEqual(withWidgets(1).map(([key, folded, rev]) => [key, folded, key === 'w9' ? 2 : rev]));
 
   const row = (id: string, archived = false) => ({ ...WRITER, id, archived });
   const ready = { revision: '1', readyRevision: '1' }, bots = { a: ready, b: { revision: '2', readyRevision: '1' }, c: ready, d: ready, e: ready, f: ready };
@@ -349,6 +370,57 @@ it('catalog: refuses a Host whose composed adapters take no device-default selec
     .toThrow('The Host composed no runtime adapter that takes a device-default selection');
 });
 
+const storeFixture = (version: 1 | 2) => new URL(`../store/fixtures/store-v${version}.sqlite`, import.meta.url);
+
+/** Every row of the tables that v2 has, without the two `meta` rows that the v3 migration writes. */
+const v2Rows = (db: DatabaseSync) => ({
+  meta: db.prepare("SELECT * FROM meta WHERE key NOT IN ('schema', 'widget_seq') ORDER BY key").all(),
+  bots: db.prepare('SELECT * FROM bots ORDER BY id').all(),
+  entries: db.prepare('SELECT * FROM entries ORDER BY seq').all(),
+  turns: db.prepare('SELECT * FROM turns ORDER BY turn_id').all(),
+});
+
+it('migrates a real v2 store to v3 and keeps every row', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-v2-'));
+  try {
+    const file = path.join(root, 'store.sqlite');
+    await copyFile(storeFixture(2), file);
+    const before = readSqliteFileUnchanged(file, v2Rows)!;
+    expect(before.entries).toHaveLength(5);
+    HostStore.open(file).close();
+    expect(readSqliteFileUnchanged(file, v2Rows)).toEqual(before);
+    expect(readSqliteFileUnchanged(file, db => [
+      db.prepare("SELECT value FROM meta WHERE key IN ('schema', 'widget_seq') ORDER BY key").all(), db.prepare('SELECT * FROM widgets').all(),
+    ])).toEqual([[{ value: 3 }, { value: 0 }], []]);
+    const store = HostStore.open(file);
+    expect(store.widgets('writer')).toEqual([]);
+    store.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it.each([1, 2] as const)('leaves a v%i store at its version when a migration step fails', async version => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-v2-'));
+  try {
+    const file = path.join(root, 'store.sqlite');
+    await copyFile(storeFixture(version), file);
+    const db = new DatabaseSync(file);
+    // The last step fails at this index name, after it wrote the counter and the widgets table.
+    db.exec('CREATE INDEX widgets_turn ON turns (root)');
+    const state = (from: DatabaseSync) => [v2Rows(from), from.prepare("SELECT value FROM meta WHERE key = 'schema'").get(),
+      from.prepare('SELECT name, sql FROM sqlite_master ORDER BY name').all()];
+    const before = state(db);
+    db.close();
+    expect(() => HostStore.open(file)).toThrow(/widgets_turn/);
+    const after = new DatabaseSync(file, { readOnly: true });
+    expect(state(after)).toEqual(before);
+    after.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it('refuses a newer committed WAL schema without checkpointing it', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-wal-'));
   try {
@@ -358,15 +430,15 @@ it('refuses a newer committed WAL schema without checkpointing it', async () => 
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 3 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 4 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, file]);
     const version = (db: DatabaseSync) => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-    expect(readSqliteFileUnchanged(file, version)).toBe(2);
+    expect(readSqliteFileUnchanged(file, version)).toBe(3);
     const wal = `${file}-wal`;
     const mainBefore = await readFile(file);
     const walBefore = await readFile(wal);
-    expect(() => HostStore.open(file)).toThrow(/schema 3/);
+    expect(() => HostStore.open(file)).toThrow(/schema 4/);
     expect(await readFile(file)).toEqual(mainBefore);
     expect(await readFile(wal)).toEqual(walBefore);
   } finally {
@@ -384,7 +456,7 @@ it.each([
   ['a future Host store', (file: string) => {
     HostStore.open(file).close();
     const next = new DatabaseSync(file);
-    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 3 WHERE key = 'schema';`);
+    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 4 WHERE key = 'schema';`);
     next.close();
   }],
   // `_` is a LIKE wildcard: NOT LIKE 'sqlite_%' would count this file as new (#2318).
