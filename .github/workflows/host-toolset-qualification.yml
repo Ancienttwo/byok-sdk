@@ -1,0 +1,79 @@
+name: Host toolset qualification
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/host-toolset-qualification.yml
+      - scripts/ci/host-toolset-qualification.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    name: Host toolsets (Pi and Codex, macOS arm64)
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Install verified Bun for macOS arm64
+        shell: bash
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(node -p 'require("./package.json").packageManager')" = bun@1.4.4
+          archive="$RUNNER_TEMP/bun.zip"
+          curl -fsSL --retry 4 --retry-connrefused -o "$archive" https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-darwin-aarch64.zip
+          printf '%s  %s\n' c240d7f0ccb90c263a849fcdb09b7ee62630d921348ed6aafda86b9d577bc510 "$archive" | shasum -a 256 -c
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/bun-darwin-aarch64" >> "$GITHUB_PATH"
+      - run: bun ci
+      - run: bun run build
+      - name: Install the qualified Codex CLI
+        run: node scripts/ci/runtime-contract-install.mjs codex qualified
+      - name: Install native Host tools and Chrome for Testing
+        shell: bash
+        run: |
+          prefix="$RUNNER_TEMP/host-toolsets"
+          npm install --prefix "$prefix" --save-exact --ignore-scripts --no-audit --no-fund agent-browser@0.45.0 agent-desktop@1.3.1
+          npm list --prefix "$prefix" --depth=0
+          browser="$prefix/node_modules/@agent-browser/cli-darwin-arm64/bin/agent-browser"
+          desktop="$prefix/node_modules/agent-desktop/bin/agent-desktop-darwin-arm64"
+          chmod +x "$browser" "$desktop"
+          chrome_home="$prefix/chrome-home"
+          mkdir -p "$chrome_home"
+          HOME="$chrome_home" "$browser" install
+          chrome=$(find "$chrome_home/.agent-browser/browsers" -type f -name 'Google Chrome for Testing')
+          test -x "$chrome"
+          {
+            echo "BYOK_HOST_TOOLSET_BROWSER=$browser"
+            echo "BYOK_HOST_TOOLSET_DESKTOP=$desktop"
+            echo "BYOK_HOST_TOOLSET_CHROME=$chrome"
+          } >> "$GITHUB_ENV"
+      - name: Run the native Host toolset contract
+        shell: bash
+        env:
+          BYOK_HOST_TOOLSET_QUALIFICATION: '1'
+          BYOK_RUNTIME_CONTRACT: qualified
+          BYOK_RUNTIME_CONTRACT_TMP: ${{ runner.temp }}
+        run: |
+          echo "Tested SHA $(git rev-parse HEAD)"
+          sw_vers
+          # Preserve the client contract's setup and build defines with a dedicated file selection.
+          node --input-type=module <<'NODE'
+          import { resolve } from 'node:path';
+          import { startVitest } from 'vitest/node';
+          await startVitest('test', [], {
+            root: resolve('packages/client'),
+            config: resolve('packages/client/src/__tests__/runtime-contract/vitest.config.ts'),
+            dir: resolve('scripts/ci'),
+            include: ['host-toolset-qualification.mjs'],
+            watch: false,
+          });
+          NODE
