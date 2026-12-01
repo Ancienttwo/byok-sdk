@@ -8,6 +8,7 @@ import type { MessageDraftDelta } from '../types';
 import { mcpEventIdentities } from '../mcp/event-identity';
 import { attributeHubAttempt } from '../mcp/hub-event-attribution';
 import { publishMcpHubCatalog } from '../mcp/hub/catalog';
+import { AcpTurnBuffer } from '../adapters/acp-turn-buffer';
 import { mapClaudeMessageToAgentEvents, type ToolUseCorrelation } from '../adapters/claude/projection';
 import { mapPiMessageToAgentEvent } from '../adapters/pi/events';
 import { createPiMcpTools } from '../adapters/pi/mcp-tools';
@@ -374,7 +375,7 @@ it('projects canonical Antigravity ACP MCP observations without truncation or OA
       content: [{ type: 'text', text: longText }, { type: 'image', data: 'AAAA', mimeType: 'image/png' }],
       structuredContent: { price: 142.5 },
     } } },
-    events: [{ kind: 'tool_call_ended', callId: 'a1', result: 'completed', content: [{ type: 'text', text: longText.slice(0, 10_000) }, { type: 'image', data: 'AAAA', mediaType: 'image/png' }] }],
+    events: [{ kind: 'tool_call_ended', callId: 'a1', result: 'ok', content: [{ type: 'text', text: longText.slice(0, 10_000) }, { type: 'image', data: 'AAAA', mediaType: 'image/png' }] }],
   });
 
   // 2. ACP content wrapper unwrapping + rawOutput.isError propagation.
@@ -384,7 +385,7 @@ it('projects canonical Antigravity ACP MCP observations without truncation or OA
   });
   feed(4, {
     native: { update: { toolCallId: 'a2', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'rate limited' } }], rawOutput: { isError: true } } },
-    events: [{ kind: 'tool_call_ended', callId: 'a2', result: 'completed' }],
+    events: [{ kind: 'tool_call_ended', callId: 'a2', result: 'ok' }],
   });
 
   // 3. Fallback to normalized OAR content when update has no output + cancelled status sets isError.
@@ -414,7 +415,7 @@ it('projects canonical Antigravity ACP MCP observations without truncation or OA
   });
   feed(10, {
     native: { update: { toolCallId: 'r1', status: 'completed' } },
-    events: [{ kind: 'tool_call_ended', callId: 'r1', result: 'completed', exitCode: 0, content: [{ type: 'text', text: 'hi' }] }],
+    events: [{ kind: 'tool_call_ended', callId: 'r1', result: 'ok', exitCode: 0, content: [{ type: 'text', text: 'hi' }] }],
   });
 
   // 5. Unclosed MCP call at turn_ended gets canonical { content: [] } + isError: true; unclosed non-MCP keeps status/reason.
@@ -430,7 +431,7 @@ it('projects canonical Antigravity ACP MCP observations without truncation or OA
 
   expect(out).toEqual([
     { type: 'tool_use', tool: agyName, toolCallId: 'a1', mcp, input: { symbol: 'NVDA' } },
-    { type: 'tool_result', tool: agyName, toolCallId: 'a1', mcp, output: { content: [{ type: 'text', text: longText }, { type: 'image', data: 'AAAA', mimeType: 'image/png' }], structuredContent: { price: 142.5 } } },
+    { type: 'tool_result', tool: agyName, toolCallId: 'a1', mcp, isError: false, output: { content: [{ type: 'text', text: longText }, { type: 'image', data: 'AAAA', mimeType: 'image/png' }], structuredContent: { price: 142.5 } } },
     { type: 'tool_use', tool: agyName, toolCallId: 'a2', mcp, input: { symbol: 'AMD' } },
     { type: 'tool_result', tool: agyName, toolCallId: 'a2', mcp, isError: true, output: { content: [{ type: 'text', text: 'rate limited' }] } },
     { type: 'tool_use', tool: agyName, toolCallId: 'a2b', mcp, input: { symbol: 'INTC' } },
@@ -438,13 +439,27 @@ it('projects canonical Antigravity ACP MCP observations without truncation or OA
     { type: 'tool_use', tool: agyName, toolCallId: 'a2c', mcp, input: { symbol: 'ERR' } },
     { type: 'tool_result', tool: agyName, toolCallId: 'a2c', mcp, isError: true, output: { content: [] } },
     { type: 'tool_use', tool: 'run_command', toolCallId: 'r1', input: { CommandLine: 'echo hi', command: 'echo hi' } },
-    { type: 'tool_result', tool: 'run_command', toolCallId: 'r1', output: { content: [{ type: 'text', text: 'hi' }], exitCode: 0 } },
+    { type: 'tool_result', tool: 'run_command', toolCallId: 'r1', isError: false, output: { content: [{ type: 'text', text: 'hi' }], exitCode: 0 } },
     { type: 'tool_use', tool: agyName, toolCallId: 'a3', mcp, input: { symbol: 'INT' } },
     { type: 'tool_use', tool: 'run_command', toolCallId: 'r2', input: { CommandLine: 'sleep 9', command: 'sleep 9' } },
     { type: 'tool_result', tool: agyName, toolCallId: 'a3', mcp, isError: true, output: { content: [] } },
     { type: 'tool_result', tool: 'run_command', toolCallId: 'r2', output: { status: 'interrupted', reason: 'closed at turn end; runtime did not report the call ended' } },
   ]);
   for (const event of out) expect(AgentEventSchema.parse(event)).toEqual(event);
+});
+
+it.each([
+  { case: 'an OAR ok without a raw update', result: { result: 'ok' }, update: undefined, flag: { isError: false } },
+  { case: 'a matching ACP completion without an OAR result', result: {}, update: { toolCallId: 'call', status: 'completed' }, flag: { isError: false } },
+  { case: 'content without an explicit outcome', result: {}, update: undefined, flag: {} },
+])('projects an ACP MCP result with $case', ({ result, update, flag }) => {
+  const out: AgentEvent[] = [];
+  const content = [{ type: 'text', text: 'quote' }];
+  new AcpTurnBuffer().consume([
+    { kind: 'tool_call_started', callId: 'call', tool: name },
+    { kind: 'tool_call_ended', callId: 'call', content, ...result },
+  ], update, event => out.push(event), { mcp: tool => identities.get(tool) });
+  expect(out.at(-1)).toStrictEqual({ type: 'tool_result', tool: name, toolCallId: 'call', mcp, output: { content }, ...flag });
 });
 
 it('assigns DSH no MCP identity because its bridge emits model-rendered tool results rather than CallToolResult', () => {
