@@ -193,6 +193,24 @@ it('replays the original input after a revision removes the action and option', 
   } finally { input.mockRestore(); }
 });
 
+it('keeps a lone surrogate action ID distinct from its replacement character across a revision', async () => {
+  const fx = await open();
+  await fx.conversation.saveBot(WRITER);
+  const original = 'a\ud800';
+  const revised = 'a\ufffd';
+  const props = { ...choice, submit: { ...choice.submit, actionId: original } };
+  const widgetId = writeChoice(fx.store, props);
+  const submission = { botId: WRITER.id, widgetId, values: { choice: 'a' } };
+
+  await fx.conversation.submitWidgetAction({ ...submission, action: original, actionKey: 'choice-1' });
+  expect(fx.store.widgets(WRITER.id)[0]?.item.acceptedActions).toEqual([original]);
+  writeChoice(fx.store, { ...props, submit: { ...props.submit, actionId: revised } }, widgetId);
+  expect(fx.store.widgets(WRITER.id)[0]?.item.acceptedActions).toEqual([original]);
+
+  await fx.conversation.submitWidgetAction({ ...submission, action: revised, actionKey: 'choice-2' });
+  expect(fx.store.widgets(WRITER.id)[0]?.item.acceptedActions).toEqual([original, revised]);
+});
+
 it('leaves an input pending after a K8 refusal and retries with its stored text', async () => {
   const fx = await open();
   await fx.conversation.saveBot(WRITER);

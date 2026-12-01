@@ -345,8 +345,10 @@ export class HostStore {
     return this.transaction(() => {
       const row = this.db.prepare(`SELECT * FROM widgets WHERE id = ? AND bot_id = ?`).get(id, botId) as WidgetRow | undefined;
       if (!row) throw new WidgetActionInputError('Unknown widget for this Bot');
+      // SQLite TEXT replaces lone surrogates, so encode the action ID before binding it.
+      const storedAction = JSON.stringify(action);
       const binding = this.db.prepare(`SELECT action_key FROM widget_actions WHERE widget_id = ? AND action = ?`)
-        .get(id, action) as { action_key: string } | undefined;
+        .get(id, storedAction) as { action_key: string } | undefined;
       if (binding) {
         if (binding.action_key !== actionKey) throw new StoreConflictError('Widget action was committed with another action key');
         const input = this.entryByActionId(actionKey);
@@ -359,7 +361,7 @@ export class HostStore {
       if (!checked.ok) throw new WidgetActionInputError(checked.message);
       if (this.entryByActionId(actionKey)) throw new StoreConflictError(`Action ${actionKey} was already committed`);
       const input = this.insertInput(actionKey, botId, widgetActionText(item, checked.values));
-      this.db.prepare(`INSERT INTO widget_actions (widget_id, action, action_key) VALUES (?, ?, ?)`).run(id, action, actionKey);
+      this.db.prepare(`INSERT INTO widget_actions (widget_id, action, action_key) VALUES (?, ?, ?)`).run(id, storedAction, actionKey);
       return input;
     });
   }
@@ -487,7 +489,7 @@ export class HostStore {
     ) AS accepted_actions FROM widgets w WHERE w.bot_id = ? ORDER BY w.id`).all(botId) as unknown as (WidgetRow & { accepted_actions: string })[];
     return rows.map(row => {
       const record = widgetOf(row);
-      const acceptedActions = JSON.parse(row.accepted_actions) as string[];
+      const acceptedActions = (JSON.parse(row.accepted_actions) as string[]).map(action => JSON.parse(action) as string);
       return acceptedActions.length === 0 ? record : { ...record, item: { ...record.item, acceptedActions } };
     });
   }
