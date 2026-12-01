@@ -77,6 +77,11 @@ An artifact SHA-256 only proves that downloaded bytes match a manifest. If the m
 
 ## Version selection
 
+0.49.0 is the MINOR candidate for all nine public packages. It keeps wire v8
+and carries four breaking and nine additive manifest entries.
+[Candidate notes](../../docs/releases/v0.49.0.md) ·
+[Host upgrade checklist](../../docs/releases/host-upgrade-0.49.0.md)
+
 0.48.0 is the published MINOR for all nine public packages. It was published on
 npm `latest` on 2026-11-29 (UTC) from `v0.48.0` (`772b56b22`) using exact-SHA
 release validation
@@ -173,7 +178,7 @@ differs from the train. `@byok-sdk/implementation-identity` remains retired. Eve
 the dist-tag `latest`, observed at 0.48.0 for all nine packages on 2026-11-29 (UTC).
 The pre-publication
 [reviewed registry baseline](../../scripts/release/registry-expectations.json)
-records the historical 0.48.0 pre-publication baseline with prior `latest` 0.47.1 and
+records the 0.49.0 candidate baseline with prior `latest` 0.48.0 and
 `priorPublication: existing` for all nine packages, including
 `@byok-sdk/bot-collaboration`. Recheck registry state at each publication.
 The [implemented contract](../../scripts/release/registry-contract.mjs) verifies

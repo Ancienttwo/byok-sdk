@@ -405,10 +405,11 @@ store it owns: `inspectDaemonStores` in client (also
 `inspectProviderProfileStore` in keys. All three return core's
 `StoreCompatibility`. Checked-in stores written by recent releases pin the
 verdicts ([store compatibility precheck](upgrade-manifest.md#store-compatibility-precheck)).
-The current aligned release is `0.48.0`, the stable npm release published on
-2026-11-29 (UTC) with registry readback for all nine packages. The published
-keys `@byok-sdk/core` dependency must pin the corresponding release version.
-Verify the exact `0.48.0` dependency in an isolated npm install.
+The current aligned release is `0.49.0` (candidate). The stable npm release
+is `0.48.0`, with registry readback for all nine packages on 2026-11-29
+(UTC). The packed keys `@byok-sdk/core` dependency must pin the corresponding
+release version. Verify the exact `0.49.0` dependency in an isolated install
+of the accepted candidate tarballs.
 
 The owner's 2026-10-22 decision puts keys on the release train version from
 0.28.2. Before that decision keys had its own version line, and its last
@@ -417,6 +418,12 @@ version alignment, not a breaking change. The keys changes in this train are
 in the CHANGELOG, as for every other package. The dependency rules do not
 change: keys depends only on `@byok-sdk/core`, and no dispatch package depends
 on keys.
+
+0.49.0 is the MINOR candidate after 0.48.0. All nine public packages move
+together and keep wire v8. The 0.48.0 → 0.49.0 upgrade manifest records four
+breaking and nine additive entries.
+[0.49.0 candidate notes](releases/v0.49.0.md) ·
+[Host upgrade checklist](releases/host-upgrade-0.49.0.md)
 
 0.48.0 is the published MINOR after 0.47.1. All nine public packages move
 together and keep wire v8. The 0.47.1 → 0.48.0 upgrade manifest records

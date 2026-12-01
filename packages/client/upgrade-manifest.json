@@ -6,7 +6,7 @@
     "snapshotSha256": "b6e4dbab01ceb141d0c4805046a7e15919335bfce93bf356ca1db5512c965362"
   },
   "to": {
-    "version": "0.48.0",
+    "version": "0.49.0",
     "snapshotSha256": "b34ac407a5b8fb7668e757bc9853a7ae61c5ed9e94c51dab4925a9d565dce1ae"
   },
   "configFields": {
@@ -19,7 +19,7 @@
       "id": "runtime-environment-test-sources",
       "impact": "additive",
       "summary": "In-process tests can set the login-shell snapshot and Windows logon registry sources through @byok-sdk/client/testing.",
-      "migration": "docs/spec.md#runtime-environment-1095",
+      "migration": "docs/releases/host-upgrade-0.49.0.md#runtime-environment-test-sources",
       "items": [
         "export:@byok-sdk/client/testing#LoginShellSnapshot",
         "export:@byok-sdk/client/testing#WindowsLogonRegistry",
@@ -31,7 +31,7 @@
       "id": "embedded-host-reserved-toolsets",
       "impact": "additive",
       "summary": "Embedded Hosts can set DaemonConfig.hostReservedToolsets at construction. Offers select them by id. Discovery, status, the configured toolset cap, and reload results cover user toolsets. Construction and reload refuse id and server-name overlaps.",
-      "migration": "docs/spec.md#embedded-host-reserved-toolsets",
+      "migration": "docs/releases/host-upgrade-0.49.0.md#embedded-host-reserved-toolsets",
       "items": [
         "config:hostReservedToolsets"
       ]
@@ -40,7 +40,7 @@
       "id": "extended-toolset-selection",
       "impact": "additive",
       "summary": "Offers and input preparation support 17 requiredToolsets. Senders require the extended-toolset-selection device flag for lists longer than 16.",
-      "migration": "docs/protocol.md#freeze-rule",
+      "migration": "docs/releases/host-upgrade-0.49.0.md#extended-toolset-selection",
       "items": [
         "export:@byok-sdk/protocol#CAPABILITY_FLAGS",
         "export:@byok-sdk/protocol#EXTENDED_TOOLSET_SELECTION_CAPABILITY",
@@ -53,7 +53,7 @@
       "id": "in-process-task-mcp-observation-index",
       "impact": "additive",
       "summary": "Embedded Hosts can synchronously read and asynchronously wait for a live task's bounded direct MCP observations and its frozen server-to-toolset bindings through Daemon.",
-      "migration": "docs/spec.md#in-process-task-mcp-observation-index",
+      "migration": "docs/releases/host-upgrade-0.49.0.md#in-process-task-mcp-observation-index",
       "items": [
         "export:@byok-sdk/client#DaemonTaskMcpObservation",
         "export:@byok-sdk/client#DaemonTaskMcpObservations",
@@ -64,7 +64,7 @@
       "id": "host-toolset-task-context",
       "impact": "breaking",
       "summary": "Set taskContext: true on every DaemonConfig.mcpToolsets server that calls requestTaskAssertion. The daemon appends the task-context path only to servers that declare it.",
-      "migration": "docs/spec.md#task-scoped-tool-authority-byok-task-assertion-v1",
+      "migration": "docs/releases/host-upgrade-0.49.0.md#host-toolset-task-context",
       "items": [
         "config:mcpToolsets",
         "export:@byok-sdk/client#McpToolsetConfig"
@@ -74,7 +74,7 @@
       "id": "bot-profile-toolsets",
       "impact": "additive",
       "summary": "@byok-sdk/bot-collaboration adds optional toolsets to TeamSnapshotBot and BotProfile. BotCollaboration.setReadOnlyToolsets updates the Host allowlist at runtime and refuses to remove IDs that active Bots or outstanding work still need.",
-      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2592",
+      "migration": "docs/releases/host-upgrade-0.49.0.md#bot-profile-toolsets",
       "items": [
         "export:@byok-sdk/bot-collaboration#BotCollaboration",
         "export:@byok-sdk/bot-collaboration#TeamSnapshotBot",
@@ -85,7 +85,7 @@
       "id": "mcp-toolset-refusal-codes",
       "impact": "additive",
       "summary": "Hosts can read typed codes from McpToolsetValidationError and the two MCP toolset revision conflict errors to handle registry refusals.",
-      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2598",
+      "migration": "docs/releases/host-upgrade-0.49.0.md#mcp-toolset-refusal-codes",
       "items": [
         "export:@byok-sdk/client#MCP_TOOLSET_VALIDATION_ERROR_CODES",
         "export:@byok-sdk/client#McpToolsetDefinitionRevisionConflictError",
@@ -99,7 +99,7 @@
       "id": "mcp-toolset-server-name-collision",
       "impact": "additive",
       "summary": "@byok-sdk/protocol/constants adds collidingMcpToolsetServerName, the one predicate every consumer uses to refuse a toolset selection in which two toolsets declare the same stdio MCP server name. Hosts and renderers call it instead of keeping a local copy.",
-      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2603",
+      "migration": "docs/releases/host-upgrade-0.49.0.md#mcp-toolset-server-name-collision",
       "items": [
         "export:@byok-sdk/protocol#collidingMcpToolsetServerName",
         "export:@byok-sdk/protocol/constants#collidingMcpToolsetServerName"
@@ -109,7 +109,7 @@
       "id": "task-scoped-skills-registry",
       "impact": "additive",
       "summary": "@byok-sdk/client adds DaemonConfig.skills, the synchronous bytes-locked SkillRegistry (with SkillRegistryError, SkillRevisionConflictError, and SkillProjectionIntegrityError), Daemon.status().skills, Daemon.reloadSkills, control-socket skills.reload, and redacted effective-config skill reporting. Retention protects pinned skill-pack revisions referenced by the live snapshot.",
-      "migration": "docs/spec.md#local-skill-registry-and-bytes-locked-snapshot",
+      "migration": "docs/releases/host-upgrade-0.49.0.md#task-scoped-skills-registry",
       "items": [
         "config:skills",
         "export:@byok-sdk/client#ControlSkillEntryStatus",
@@ -146,7 +146,7 @@
       "id": "task-scoped-skills-pi-cutover",
       "impact": "breaking",
       "summary": "Register Host skills in DaemonConfig.skills and select them in each offer or template with requiredSkills. Remove agentSkillPaths from Pi adapter and runtime config and remove projectSkillPack and ProjectedSkillPack. Keep installSkillPacks for pack sources. Rename any toolAuthorization.fileScope.roots entry with id 'skills', which the SDK now reserves for projected skills. Upgrade the Pi adapter and RPC host together for launch format v12.",
-      "migration": "docs/spec.md#task-scoped-skills",
+      "migration": "docs/releases/host-upgrade-0.49.0.md#task-scoped-skills-pi-cutover",
       "items": [
         "config:runtimes",
         "export:@byok-sdk/client#PiAdapterOptions",
@@ -160,7 +160,7 @@
       "id": "task-scoped-skills-runtime-manifest",
       "impact": "breaking",
       "summary": "Hosts that construct a runtime operation manifest must supply requiredSkillIds. Pass [] for operations without selected skills.",
-      "migration": "docs/spec.md#task-scoped-skills",
+      "migration": "docs/releases/host-upgrade-0.49.0.md#task-scoped-skills-runtime-manifest",
       "items": [
         "export:@byok-sdk/client#RuntimeOperationManifest",
         "export:@byok-sdk/client/adapters#RuntimeOperationManifest"
@@ -170,12 +170,21 @@
       "id": "task-scoped-skills-runtime-capability",
       "impact": "additive",
       "summary": "RuntimeCapabilities exposes optional skills support. RuntimeOperationStartInput can carry verified projected skills for the ordinary Pi RPC lane.",
-      "migration": "docs/spec.md#task-scoped-skills",
+      "migration": "docs/releases/host-upgrade-0.49.0.md#task-scoped-skills-runtime-capability",
       "items": [
         "export:@byok-sdk/client#RuntimeCapabilities",
         "export:@byok-sdk/client#RuntimeOperationStartInput",
         "export:@byok-sdk/client/adapters#RuntimeCapabilities",
         "export:@byok-sdk/client/adapters#RuntimeOperationStartInput"
+      ]
+    },
+    {
+      "id": "claude-plan-mode-disabled",
+      "impact": "breaking",
+      "summary": "Sessions opened through ClaudeAdapter.prepare() in @byok-sdk/client or @byok-sdk/client/adapters disallow EnterPlanMode and ExitPlanMode. Remove Host workflow steps that require either tool.",
+      "migration": "docs/releases/host-upgrade-0.49.0.md#claude-plan-mode-disabled",
+      "items": [
+        "behavior:claude-plan-mode-disabled"
       ]
     }
   ],

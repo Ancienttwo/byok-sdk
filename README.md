@@ -7,6 +7,11 @@ composition over Postgres and R2.
 
 ## Release status
 
+**0.49.0 is the MINOR candidate** for all nine public packages. It keeps
+wire v8 and carries four breaking and nine additive manifest entries.
+[0.49.0 candidate notes](docs/releases/v0.49.0.md) ·
+[Host upgrade checklist](docs/releases/host-upgrade-0.49.0.md)
+
 **0.48.0 is published** on npm `latest` on 2026-11-29 (UTC) for all nine public
 packages. It keeps wire v8.
 The upgrade manifest has three breaking and seven additive entries. Upgrade
@@ -185,7 +190,8 @@ changes server, cloud, client and keys APIs.
 [Release notes](docs/releases/v0.27.0.md) describe the changes since 0.26.1
 and the Host upgrade and migration steps.
 
-Versioned install examples below name the stable npm release, 0.48.0.
+Versioned install examples below name the 0.49.0 candidate. Use accepted
+candidate tarballs for validation. The stable npm release is 0.48.0.
 The historical `rc` publication is **0.27.0-rc.2** / keys **0.12.0-rc.2**; see its
 [publication record](docs/releases/v0.27.0-rc.2-publication.md).
 
@@ -299,7 +305,7 @@ Hono/HTTP façade over the shared `cloud` kernel, `client` is the local
 daemon, and `keys` keeps provider credentials on the device.
 
 ```sh
-npm install @byok-sdk/client@0.48.0 @byok-sdk/server@0.48.0 @byok-sdk/keys@0.48.0
+npm install @byok-sdk/client@0.49.0 @byok-sdk/server@0.49.0 @byok-sdk/keys@0.49.0
 ```
 
 Also installed: `@byok-sdk/cloud`, `@byok-sdk/core`, `@byok-sdk/protocol`.
@@ -315,7 +321,7 @@ for the Postgres + R2 data plane (`@byok-sdk/cloud-dataplane/runtime` on
 Workers through Hyperdrive), and `ui-runtime` for the Live Activity Timeline.
 
 ```sh
-npm install @byok-sdk/cloud@0.48.0 @byok-sdk/cloud-dataplane@0.48.0 @byok-sdk/ui-runtime@0.48.0
+npm install @byok-sdk/cloud@0.49.0 @byok-sdk/cloud-dataplane@0.49.0 @byok-sdk/ui-runtime@0.49.0
 ```
 
 Also installed: `@byok-sdk/core`, `@byok-sdk/protocol`.
@@ -485,7 +491,7 @@ It is intentionally outside the dispatch packages and their entire dependency
 graph. Install it explicitly when that security model is required:
 
 ```sh
-npm install @byok-sdk/keys@0.48.0
+npm install @byok-sdk/keys@0.49.0
 ```
 
 ## Host connector composition
@@ -501,7 +507,7 @@ included.
 
 ## Runtime and license
 
-The dispatch SDK and the independently installable `@byok-sdk/keys@0.48.0`
+The dispatch SDK and the independently installable `@byok-sdk/keys@0.49.0`
 require Node.js 24.22.3 or newer. MIT licensed.
 
 ## Entry dependencies

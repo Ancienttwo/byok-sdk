@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## 0.49.0 candidate
+
+[Candidate notes](docs/releases/v0.49.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.49.0.md)
+
+0.49.0 keeps wire v8. The upgrade manifest has four breaking and nine additive entries.
+
+- **Breaking (client, #2624).** Set `taskContext: true` on every MCP toolset server that calls `requestTaskAssertion`. Other toolset servers receive their configured arguments. [Host steps](docs/releases/host-upgrade-0.49.0.md#host-toolset-task-context)
+- **Breaking (client, #2620).** Select Pi skills per task. Replace `agentSkillPaths`, `projectSkillPack` and `ProjectedSkillPack`, rename Host file-scope roots named `skills`, and upgrade the Pi adapter and RPC host together for launch format v12. [Host steps](docs/releases/host-upgrade-0.49.0.md#task-scoped-skills-pi-cutover)
+- **Breaking (client, #2620).** Hosts constructing a `RuntimeOperationManifest` must supply `requiredSkillIds`. [Host steps](docs/releases/host-upgrade-0.49.0.md#task-scoped-skills-runtime-manifest)
+- **Breaking (client, #2621).** `ClaudeAdapter` disallows `EnterPlanMode` and `ExitPlanMode` in every session. Remove workflow steps that require either tool. [Host steps](docs/releases/host-upgrade-0.49.0.md#claude-plan-mode-disabled)
+- **Added (bot-collaboration, #2593).** Team snapshots and Bot profiles can select Host-admitted MCP toolsets per Bot. The Host can update the read-only toolset policy at runtime. [Host steps](docs/releases/host-upgrade-0.49.0.md#bot-profile-toolsets)
+- **Added (client, #2600).** MCP toolset validation and revision conflict errors expose typed refusal codes. [Host steps](docs/releases/host-upgrade-0.49.0.md#mcp-toolset-refusal-codes)
+- **Added (protocol, #2608).** The protocol exports `collidingMcpToolsetServerName` for the shared stdio MCP server-name collision check. [Host steps](docs/releases/host-upgrade-0.49.0.md#mcp-toolset-server-name-collision)
+- **Added (client, #2584).** `DaemonConfig.skills` adds a bytes-locked registry with status, revision-checked reload, redacted effective-config reporting, and retention protection for pinned pack revisions. [Host steps](docs/releases/host-upgrade-0.49.0.md#task-scoped-skills-registry)
+- **Added (client, #2620).** Ordinary Pi RPC advertises task-scoped skill support and projects verified selected skills before claim. [Host steps](docs/releases/host-upgrade-0.49.0.md#task-scoped-skills-runtime-capability)
+- **Added (client, #2628).** Embedded Hosts can synchronously read and asynchronously wait for a live task's bounded direct MCP observations and frozen server-to-toolset bindings. [Host steps](docs/releases/host-upgrade-0.49.0.md#in-process-task-mcp-observation-index)
+- **Added (client, #2634).** Embedded Hosts can register fixed MCP toolsets through `DaemonConfig.hostReservedToolsets`. [Host steps](docs/releases/host-upgrade-0.49.0.md#embedded-host-reserved-toolsets)
+- **Added (protocol, client, #2634).** Offers and input preparation allow 17 toolset IDs when the device advertises `extended-toolset-selection`. [Host steps](docs/releases/host-upgrade-0.49.0.md#extended-toolset-selection)
+- **Fixed (client, #2591).** MCP hub `tool_search` matches and ranks server names alongside tool names and descriptions.
+- **Fixed (client, #2607).** ACP redacts peer-supplied `terminal/create` environment values before recording. Cursor stops advertising SDK-hosted terminals over ACP.
+- **Fixed (client, #2637).** Built client entries share runtime environment caches and `RuntimeEnvironmentUnavailableError` identity. Host tests can inject sources through `@byok-sdk/client/testing`. [Host steps](docs/releases/host-upgrade-0.49.0.md#runtime-environment-test-sources)
+- **Fixed (client, #2640).** A successful ACP MCP result carries `isError: false`.
+
 ## 0.48.0 — 2026-11-29 (published)
 
 [Release notes](docs/releases/v0.48.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.48.0.md)
