@@ -9,7 +9,8 @@ import type { RuntimeAccountUsage, RuntimeListModelsOptions, RuntimeReadOptions 
 import { createDaemonWithAdapters, type Daemon } from '../daemon/create-daemon';
 import { DEFAULT_AGENT_EGRESS_POLICY } from '../daemon/agent-egress-policy';
 import { RUNTIMES_ENVIRONMENT_METHOD } from '../daemon/control-protocol';
-import { composeRuntimeEnvironment, RuntimeEnvironmentUnavailableError, type RuntimeEnvironment } from '../runtime/environment';
+import { composeRuntimeEnvironment, type RuntimeEnvironment } from '../runtime/environment';
+import { RuntimeEnvironmentUnavailableError } from '../login-shell-environment';
 import { StubRuntimeAdapter } from './fixtures/stub-adapter';
 import { TestServer } from './fixtures/test-server';
 

@@ -8,7 +8,7 @@ import { detectedRuntimeCapabilities, observeAdmissionDetection } from '../../ru
 import { AGENT_USER_CONTEXT_WINDOWS_REMEDY, runtimeUnavailableForDetection, runtimeUnavailableRetryable } from '../../runtime-unavailable.js';
 import { harnessSelectionNeedsModel, harnessSupportsTarget, type ExecutionTarget } from '@byok-sdk/protocol';
 import { freezeRuntimeAdapterDescriptor, type ProjectedSkill, type RuntimeAdapter, type RuntimeAdapterDescriptor } from '../../types.js';
-import { RuntimeEnvironmentUnavailableError } from '../../runtime/environment.js';
+import { RuntimeEnvironmentUnavailableError } from '../../login-shell-environment.js';
 import type { McpStdioServerConfig } from '../../types.js';
 import type { ExecutionScratch } from '../retention/scratch.js';
 import { AGENT_MESSAGE_MCP_SERVER_NAME, AGENT_RESULT_MCP_SERVER_NAME } from '../../sdk-reserved-mcp.js';

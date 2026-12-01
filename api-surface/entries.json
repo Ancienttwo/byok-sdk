@@ -30,6 +30,7 @@
       ],
       "bareImports": [
         "#byok-runtime-detection",
+        "#byok-runtime-environment",
         "@byok-sdk/client",
         "@byok-sdk/core",
         "@byok-sdk/core/provider-model",
@@ -350,6 +351,7 @@
       "bareImports": [
         "#byok-embedded-blob-storage",
         "#byok-runtime-detection",
+        "#byok-runtime-environment",
         "@byok-sdk/client",
         "@byok-sdk/cloud",
         "@byok-sdk/core",
@@ -516,6 +518,7 @@
       ],
       "bareImports": [
         "#byok-runtime-detection",
+        "#byok-runtime-environment",
         "@byok-sdk/core",
         "@byok-sdk/core/provider-model",
         "@byok-sdk/core/sealed-payload",
@@ -647,6 +650,7 @@
       ],
       "bareImports": [
         "#byok-runtime-detection",
+        "#byok-runtime-environment",
         "@byok-sdk/core/provider-model",
         "@byok-sdk/core/system-tool",
         "@byok-sdk/protocol/constants",
@@ -1016,7 +1020,7 @@
   "@byok-sdk/client/testing": {
     "kind": "exports",
     "policy": {
-      "purpose": "Runtime adapter and device credential test doubles; no daemon",
+      "purpose": "Runtime adapter and device credential test doubles and runtime-environment source setters",
       "budgetBytes": 810815,
       "zod": false,
       "codegen": false,
@@ -1036,6 +1040,7 @@
       ],
       "bareImports": [
         "#byok-runtime-detection",
+        "#byok-runtime-environment",
         "@byok-sdk/core/provider-model",
         "@byok-sdk/core/system-tool",
         "@byok-sdk/protocol/constants",
@@ -1738,6 +1743,56 @@
         "workspace": [
           "node:path",
           "node:util"
+        ],
+        "thirdParty": []
+      },
+      "codegen": []
+    }
+  },
+  "@byok-sdk/client#byok-runtime-environment": {
+    "kind": "imports",
+    "policy": {
+      "purpose": "Private runtime environment caches and error identity shared by every client entry",
+      "budgetBytes": 25824,
+      "zod": false,
+      "codegen": false,
+      "nodeBuiltins": {
+        "workspace": true,
+        "thirdParty": false
+      },
+      "thirdParty": []
+    },
+    "facts": {
+      "target": "packages/client/dist/login-shell-environment.js",
+      "conditions": [
+        "default"
+      ],
+      "types": [
+        "packages/client/dist/login-shell-environment.d.ts"
+      ],
+      "bareImports": [
+        "@byok-sdk/core/system-tool",
+        "fs",
+        "node:child_process",
+        "node:crypto",
+        "node:fs",
+        "node:os",
+        "node:path",
+        "path"
+      ],
+      "lazyImports": [],
+      "thirdParty": [],
+      "unavailableOptional": [],
+      "opaqueImports": [],
+      "nodeBuiltins": {
+        "workspace": [
+          "fs",
+          "node:child_process",
+          "node:crypto",
+          "node:fs",
+          "node:os",
+          "node:path",
+          "path"
         ],
         "thirdParty": []
       },
@@ -3129,6 +3184,7 @@
       "types": [],
       "bareImports": [
         "#byok-runtime-detection",
+        "#byok-runtime-environment",
         "@byok-sdk/core",
         "@byok-sdk/core/provider-model",
         "@byok-sdk/core/sealed-payload",

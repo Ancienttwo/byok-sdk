@@ -355,7 +355,7 @@ export const familyOwners = Object.freeze({
     /^packages\/client\/src\/(?:file-scope-[^/]+\.ts|tool-authorization\.ts|daemon\/task-runner\/file-scope-admission\.ts)$/,
     /^packages\/client\/src\/__tests__\/(?:file-scope-(?:guard|policy|launch|tool-approval|discovery-tools)|pi-scoped-file-tools)\.test\.ts$/,
     // #1317: the win32 runtime environment base and the suite that reads the real registry.
-    /^packages\/client\/src\/(?:runtime\/environment\.ts|__tests__\/environment\.test\.ts)$/,
+    /^packages\/client\/src\/(?:runtime\/environment\.ts|(?:login-shell-environment|windows-logon-registry)\.ts|__tests__\/environment\.test\.ts)$/,
     // The reserved MCP context file on win32: the writer, the scratch ACL it relies on and the suite.
     /^packages\/client\/src\/(?:daemon\/task-runner\/mcp-contexts\.ts|daemon\/retention\/scratch\.ts|__tests__\/task-assertion-broker\.test\.ts)$/,
     // #1710: the Pi host payload forms and the projection ACL on win32, with the code they qualify.
@@ -379,7 +379,7 @@ export const familyOwners = Object.freeze({
     /^packages\/client\/src\/runtime\/(?:environment|owned-line-process|owned-terminal-process)\.ts$/,
     /^packages\/client\/src\/runtime\/oar-process-tree\.(?:js|d\.ts)$/,
     /^packages\/client\/src\/adapters\/(?:runtime-invocation|runtime-executable|detect-outcome)\.ts$/,
-    /^packages\/client\/src\/(?:runtime-failure|runtime-version-policy|login-shell-environment)\.ts$/,
+    /^packages\/client\/src\/(?:runtime-failure|runtime-version-policy|login-shell-environment|windows-logon-registry)\.ts$/,
     /^packages\/client\/src\/util\/(?:async-queue|jsonl-lines)\.ts$/,
     /^packages\/client\/src\/__tests__\/runtime-contract\/(?:opencode[12]\.contract|opencode-contract|contract|loopback)\.ts$/,
     /^packages\/client\/vendor\/oar\/[a-f0-9]{7,40}\/(?:runtimes\/opencode|shared\/acp)\//,

@@ -1,6 +1,8 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
+import { readWindowsLogonRegistry, readWindowsRegistryKey, type WindowsLogonRegistry } from './windows-logon-registry.js';
+import type { ServiceEnvironmentUnavailableCode } from './service-environment-unavailable.js';
 
 /**
  * Issue #392 (parent #384 item 2): a daemon started by launchd or systemd
@@ -77,19 +79,6 @@ export const LOGIN_SHELL_SEED_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
  */
 const SUPPORTED_SHELLS = new Set(['sh', 'bash', 'zsh', 'ksh', 'dash', 'fish']);
 
-export const SERVICE_ENVIRONMENT_UNAVAILABLE_CODES = [
-  'account-shell-unavailable',
-  'unsupported-shell',
-  'spawn-failed',
-  'timeout',
-  'output-too-large',
-  'bad-frame',
-  'shell-exit-nonzero',
-  'logon-registry-unavailable',
-] as const;
-
-export type ServiceEnvironmentUnavailableCode = (typeof SERVICE_ENVIRONMENT_UNAVAILABLE_CODES)[number];
-
 /**
  * Where the runtime environment base came from. `inherited`: no snapshot has
  * been taken in this process yet. `windows-session`: win32, which has no login
@@ -153,15 +142,47 @@ export function loginShellSnapshot(): Promise<LoginShellSnapshot> {
 }
 
 /**
- * Test seam: replaces how {@link loginShellSnapshot} obtains the snapshot and
- * forgets an earlier one; `undefined` restores the real capture.
- *
- * @internal
+ * Installs a login-shell snapshot source for in-process tests and clears the
+ * cached snapshot. Pass `undefined` to restore the real capture.
  */
 export function setLoginShellSnapshotSource(source: (() => Promise<LoginShellSnapshot>) | undefined): void {
   snapshotSource = source ?? (() => captureLoginShellSnapshot({}));
   snapshot = undefined;
   resolved = { source: 'inherited' };
+}
+
+const defaultWindowsLogonSource = (): Promise<WindowsLogonRegistry> => readWindowsLogonRegistry(readWindowsRegistryKey);
+let windowsLogonSource = defaultWindowsLogonSource;
+let windowsLogon: Promise<WindowsLogonRegistry> | undefined;
+
+/** This process's logon registry values, read on the first call. Never rejects. */
+export function windowsLogonRegistry(): Promise<WindowsLogonRegistry> {
+  windowsLogon ??= windowsLogonSource();
+  return windowsLogon;
+}
+
+/**
+ * Installs a Windows logon registry source for in-process tests and clears
+ * the cached read. Pass `undefined` to restore the real registry read.
+ */
+export function setWindowsLogonRegistrySource(source: (() => Promise<WindowsLogonRegistry>) | undefined): void {
+  windowsLogonSource = source ?? defaultWindowsLogonSource;
+  windowsLogon = undefined;
+}
+
+/**
+ * The base capture failed — the login-shell snapshot, or on win32 the logon
+ * registry read (`logon-registry-unavailable`) — so no `login-shell` runtime
+ * environment exists in this process.
+ */
+export class RuntimeEnvironmentUnavailableError extends Error {
+  readonly reason: ServiceEnvironmentUnavailableCode;
+  readonly code = 'runtime_environment_unavailable' as const;
+  constructor(reason: ServiceEnvironmentUnavailableCode) {
+    super(`runtime environment unavailable: the base capture failed (${reason}); set runtimeEnvironment.base to 'allowlist' to build runtime environments without the login-shell snapshot or the Windows logon registry`);
+    this.reason = reason;
+    this.name = 'RuntimeEnvironmentUnavailableError';
+  }
 }
 
 /**

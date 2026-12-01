@@ -397,7 +397,7 @@
 //   RuntimeEnvironmentRemovalRule -> dist/runtime/environment.d.ts
 //   RuntimeEnvironmentReport -> dist/runtime/environment.d.ts
 //   RuntimeEnvironmentSource -> dist/runtime/environment.d.ts
-//   RuntimeEnvironmentUnavailableError -> dist/runtime/environment.d.ts
+//   RuntimeEnvironmentUnavailableError -> dist/login-shell-environment.d.ts
 //   RuntimeExecutableSource -> dist/types.d.ts
 //   RuntimeExecutionFailure -> dist/runtime-failure.d.ts
 //   RuntimeExecutionFailureInput -> dist/runtime-failure.d.ts
@@ -449,7 +449,7 @@
 //   ServiceDefinition -> dist/lifecycle/service-types.d.ts
 //   ServiceEnvironmentRecord -> dist/login-shell-environment.d.ts
 //   ServiceEnvironmentStatus -> dist/login-shell-environment.d.ts
-//   ServiceEnvironmentUnavailableCode -> dist/login-shell-environment.d.ts
+//   ServiceEnvironmentUnavailableCode -> dist/service-environment-unavailable.d.ts
 //   ServiceInstallOptions -> dist/lifecycle/service-types.d.ts
 //   ServiceInstallation -> dist/lifecycle/service-installation.d.ts
 //   ServiceInstallationError -> dist/lifecycle/service-installation.d.ts
@@ -709,7 +709,7 @@
 //   RuntimeEnvironmentRemovalRule -> dist/runtime/environment.d.ts
 //   RuntimeEnvironmentReport -> dist/runtime/environment.d.ts
 //   RuntimeEnvironmentSource -> dist/runtime/environment.d.ts
-//   RuntimeEnvironmentUnavailableError -> dist/runtime/environment.d.ts
+//   RuntimeEnvironmentUnavailableError -> dist/login-shell-environment.d.ts
 //   RuntimeExecutionFailure -> dist/runtime-failure.d.ts
 //   RuntimeExecutionFailureInput -> dist/runtime-failure.d.ts
 //   RuntimeFailurePhase -> dist/runtime-failure.d.ts
@@ -818,7 +818,11 @@
 //   FakeRuntimeAdapterBehavior -> dist/testing/index.d.ts
 //   FakeRuntimeAdapterId -> dist/testing/index.d.ts
 //   InMemoryDeviceCredentialBackend -> dist/testing/device-credentials.d.ts
+//   LoginShellSnapshot -> dist/login-shell-environment.d.ts
+//   WindowsLogonRegistry -> dist/windows-logon-registry.d.ts
 //   fakeRuntimeAdapter -> dist/testing/index.d.ts
+//   setLoginShellSnapshotSource -> dist/login-shell-environment.d.ts
+//   setWindowsLogonRegistrySource -> dist/login-shell-environment.d.ts
 // ==== @byok-sdk/client dist/adapters/antigravity/agy-adapter.d.ts ====
 import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeAccountUsageOptions, RuntimeAccountUsage } from '../../runtime/runtime-reader-types.js';
 import type { spawn as nodeSpawn } from 'node:child_process';
@@ -1103,7 +1107,8 @@ export { DshAdapter } from './dsh/dsh-adapter.js';
 export type { DshAdapterOptions, DshModelSelection, DshSandboxMode } from './dsh/dsh-adapter.js';
 export { NativeInteractionController, NativeInteractionError } from '../native-interactions.js';
 export type { NativeApprovalDecision, NativeInteractionCapabilities, NativeInteractionIdentity, NativeQuestion, NativeQuestionAnswer, NativeInteractionInput, NativeInteractionRequest, NativeInteractionResponse, NativeInteractionReceipt, NativeInteractionEndReason, NativeInteractionChannel, NativeInteractionOptions, NativeInteractionHostOptions, NativeInteractionTransport, NativeInteractionErrorCode, } from '../native-interactions.js';
-export { buildRuntimeEnvironment, RuntimeEnvironmentUnavailableError } from '../runtime/environment.js';
+export { RuntimeEnvironmentUnavailableError } from '../login-shell-environment.js';
+export { buildRuntimeEnvironment } from '../runtime/environment.js';
 export type { RuntimeEnvironment, RuntimeEnvironmentConflictRule, RuntimeEnvironmentPolicy, RuntimeEnvironmentRemovalRule, RuntimeEnvironmentReport, RuntimeEnvironmentSource } from '../runtime/environment.js';
 export { createExecutionScratch, ScratchRootPathError } from '../daemon/retention/scratch.js';
 export type { ExecutionScratch } from '../daemon/retention/scratch.js';
@@ -2744,7 +2749,7 @@ export type DaemonCapabilitiesSettlement = {
 import type { ToolAuthorizationReason, ToolFileAccess, ToolRiskReason } from '../tool-authorization.js';
 import type { DaemonLifecycle } from './daemon-lifecycle.js';
 import { type AssertionLane, type DaemonEvent } from './observer.js';
-import { type ServiceEnvironmentStatus } from '../login-shell-environment.js';
+import type { ServiceEnvironmentStatus } from '../login-shell-environment.js';
 import type { RuntimeObservation } from '../runtime-detection.js';
 export type DaemonRecord = Extract<DaemonEvent, {
     kind: 'outbound-rejected';
@@ -4329,7 +4334,8 @@ import type { RuntimeUpgradeAdvice } from '../runtime/runtime-releases.js';
 import type { ControlStatusResult } from '../daemon/control-protocol.js';
 import type { OperationalHealthFileInspection } from '../daemon/operational-health.js';
 import type { DaemonLifecycle } from '../daemon/daemon-lifecycle.js';
-import type { ServiceEnvironmentRecord, ServiceEnvironmentUnavailableCode } from '../login-shell-environment.js';
+import type { ServiceEnvironmentRecord } from '../login-shell-environment.js';
+import type { ServiceEnvironmentUnavailableCode } from '../service-environment-unavailable.js';
 export type DiagnosticStatus = 'pass' | 'warn' | 'fail';
 export interface DiagnosticCheck {
     id: 'config' | 'device' | 'runtimes' | 'environment' | 'control' | 'lifecycle' | 'clock-skew' | 'health' | 'journal' | 'quarantine';
@@ -4623,11 +4629,12 @@ export type { ExitCode } from './lifecycle/exit-codes.js';
 export { DAEMON_LOG_LIMITS, inspectServiceLogs, SERVICE_REDIRECT_LIMITS } from './lifecycle/service-log.js';
 export type { DaemonLogOptions, ServiceLogReport } from './lifecycle/service-log.js';
 export { applyLoginShellEnvironment } from './lifecycle/service-environment.js';
-export { serviceEnvironmentStatus } from './login-shell-environment.js';
-export { buildRuntimeEnvironment, RuntimeEnvironmentUnavailableError } from './runtime/environment.js';
+export { serviceEnvironmentStatus, RuntimeEnvironmentUnavailableError } from './login-shell-environment.js';
+export { buildRuntimeEnvironment } from './runtime/environment.js';
 export type { RuntimeEnvironment, RuntimeEnvironmentConflictRule, RuntimeEnvironmentPolicy, RuntimeEnvironmentRemovalRule, RuntimeEnvironmentReport, RuntimeEnvironmentSource } from './runtime/environment.js';
 export type { RuntimeObservation, RuntimeVersionChange, RuntimeVersionChangeDirection } from './runtime-detection.js';
-export type { ServiceEnvironmentRecord, ServiceEnvironmentStatus, ServiceEnvironmentUnavailableCode } from './login-shell-environment.js';
+export type { ServiceEnvironmentRecord, ServiceEnvironmentStatus } from './login-shell-environment.js';
+export type { ServiceEnvironmentUnavailableCode } from './service-environment-unavailable.js';
 export { ensureSecureDir, buildIcaclsArgs, SecureDirHardeningError } from './util/secure-dir.js';
 export type { EnsureSecureDirOptions } from './util/secure-dir.js';
 export { SystemToolUnavailableError } from '@byok-sdk/core/system-tool';
@@ -5418,9 +5425,8 @@ export declare const localStateRelocation: Readonly<{
     acquire: typeof acquire;
 }>;
 // ==== @byok-sdk/client dist/login-shell-environment.d.ts ====
-// support
-export declare const SERVICE_ENVIRONMENT_UNAVAILABLE_CODES: readonly ['account-shell-unavailable', 'unsupported-shell', 'spawn-failed', 'timeout', 'output-too-large', 'bad-frame', 'shell-exit-nonzero', 'logon-registry-unavailable'];
-export type ServiceEnvironmentUnavailableCode = (typeof SERVICE_ENVIRONMENT_UNAVAILABLE_CODES)[number];
+import { type WindowsLogonRegistry } from './windows-logon-registry.js';
+import type { ServiceEnvironmentUnavailableCode } from './service-environment-unavailable.js';
 export type ServiceEnvironmentStatus = {
     source: 'login-shell';
     shell: string;
@@ -5433,11 +5439,22 @@ export type ServiceEnvironmentStatus = {
     source: 'unavailable';
     code: ServiceEnvironmentUnavailableCode;
 };
+export interface LoginShellSnapshot {
+    readonly status: ServiceEnvironmentStatus;
+    readonly env?: Readonly<Record<string, string | undefined>>;
+}
 export interface ServiceEnvironmentRecord {
     status: ServiceEnvironmentStatus;
     ts: string;
 }
 export declare function serviceEnvironmentStatus(): ServiceEnvironmentStatus;
+export declare function setLoginShellSnapshotSource(source: (() => Promise<LoginShellSnapshot>) | undefined): void;
+export declare function setWindowsLogonRegistrySource(source: (() => Promise<WindowsLogonRegistry>) | undefined): void;
+export declare class RuntimeEnvironmentUnavailableError extends Error {
+    readonly reason: ServiceEnvironmentUnavailableCode;
+    readonly code: 'runtime_environment_unavailable';
+    constructor(reason: ServiceEnvironmentUnavailableCode);
+}
 // ==== @byok-sdk/client dist/mcp-server/dispatch.d.ts ====
 // support
 export type McpServerRequestId = string | number;
@@ -5679,7 +5696,7 @@ export declare function resolveLocalAgentReleaseIdentity(input: LocalAgentReleas
 import type { RuntimeUpgradeAdvice } from './runtime/runtime-releases.js';
 import type { RuntimeUnsupportedVersion } from './runtime/runtime-reader-types.js';
 import type { ExecutionTarget, RuntimeId } from '@byok-sdk/protocol';
-import { type ServiceEnvironmentUnavailableCode } from './login-shell-environment.js';
+import { type ServiceEnvironmentUnavailableCode } from './service-environment-unavailable.js';
 import { type RuntimeAdapter, type RuntimeAdapterDescriptor, type RuntimeDetectResult, type RuntimeDetectionRefusalReason, type RuntimeExecutableSource, type RuntimeVersionVerdict } from './types.js';
 export type RuntimeVersionChangeDirection = 'upgrade' | 'downgrade' | 'changed' | 'unknown';
 export interface RuntimeVersionChange {
@@ -5760,7 +5777,6 @@ export declare class RuntimeStartupDisposalFailure extends Error {
 }
 export declare function isRuntimeStartupDisposalFailure(value: unknown): value is RuntimeStartupDisposalFailure;
 // ==== @byok-sdk/client dist/runtime/environment.d.ts ====
-import { type ServiceEnvironmentUnavailableCode } from '../login-shell-environment.js';
 export type RuntimeEnvironmentPolicy = {
     readonly base?: 'login-shell';
     readonly pass?: readonly string[];
@@ -5795,11 +5811,6 @@ export type RuntimeEnvironmentLaneReport = {
 export interface RuntimeEnvironment {
     readonly env: Record<string, string>;
     readonly report: RuntimeEnvironmentReport;
-}
-export declare class RuntimeEnvironmentUnavailableError extends Error {
-    readonly reason: ServiceEnvironmentUnavailableCode;
-    readonly code: 'runtime_environment_unavailable';
-    constructor(reason: ServiceEnvironmentUnavailableCode);
 }
 export declare function buildRuntimeEnvironment(policy: RuntimeEnvironmentPolicy, conflicts?: RuntimeEnvironmentConflictRule): Promise<RuntimeEnvironment>;
 // ==== @byok-sdk/client dist/runtime/oar-suggested-versions.d.ts ====
@@ -6134,6 +6145,10 @@ export declare const AGENT_MEMORY_MCP_SERVER_NAME = "byokagentmemory";
 export declare const AGENT_RESULT_MCP_SERVER_NAME = "byokagentresult";
 export declare const AGENT_RESULT_TOOL_NAME = "submit_result";
 export declare function isReservedMcpServerName(name: string): boolean;
+// ==== @byok-sdk/client dist/service-environment-unavailable.d.ts ====
+// support
+export declare const SERVICE_ENVIRONMENT_UNAVAILABLE_CODES: readonly ['account-shell-unavailable', 'unsupported-shell', 'spawn-failed', 'timeout', 'output-too-large', 'bad-frame', 'shell-exit-nonzero', 'logon-registry-unavailable'];
+export type ServiceEnvironmentUnavailableCode = (typeof SERVICE_ENVIRONMENT_UNAVAILABLE_CODES)[number];
 // ==== @byok-sdk/client dist/service-payload-manifest.d.ts ====
 import type { JsonObject } from '@byok-sdk/core';
 export declare const SERVICE_PAYLOAD_MANIFEST = "byok-payload.json";
@@ -6169,6 +6184,8 @@ export interface FakeRuntimeAdapterBehavior {
 }
 export declare function fakeRuntimeAdapter(id: FakeRuntimeAdapterId, behavior?: FakeRuntimeAdapterBehavior): RuntimeAdapter;
 export { InMemoryDeviceCredentialBackend } from './device-credentials.js';
+export { setLoginShellSnapshotSource, setWindowsLogonRegistrySource, type LoginShellSnapshot } from '../login-shell-environment.js';
+export type { WindowsLogonRegistry } from '../windows-logon-registry.js';
 // ==== @byok-sdk/client dist/tool-authorization.d.ts ====
 import type { AgentRef } from './agent-home.js';
 export type ToolAuthorizationMode = 'auto' | 'all';
@@ -6305,7 +6322,7 @@ export interface ToolReminder {
     readonly suppressedReasons?: readonly ToolRiskReason[];
 }
 // ==== @byok-sdk/client dist/types.d.ts ====
-import type { ServiceEnvironmentUnavailableCode } from './login-shell-environment.js';
+import type { ServiceEnvironmentUnavailableCode } from './service-environment-unavailable.js';
 import type { RuntimeEnvironment } from './runtime/environment.js';
 import type { RuntimeAccountUsage, RuntimeAccountUsageOptions, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeUnsupportedVersion } from './runtime/runtime-reader-types.js';
 import type { ExecutionScratch } from './daemon/retention/scratch.js';
@@ -6777,3 +6794,16 @@ export interface OpenTeamTmuxViewInput {
 export declare function openTeamTmuxView(input: OpenTeamTmuxViewInput): Promise<{
     sessionName: string;
 }>;
+// ==== @byok-sdk/client dist/windows-logon-registry.d.ts ====
+// support
+export interface WindowsRegistryString {
+    readonly expand: boolean;
+    readonly value: string;
+}
+export type WindowsLogonRegistry = {
+    readonly source: 'registry';
+    readonly machine: ReadonlyMap<string, WindowsRegistryString>;
+    readonly user: ReadonlyMap<string, WindowsRegistryString>;
+} | {
+    readonly source: 'unavailable';
+};

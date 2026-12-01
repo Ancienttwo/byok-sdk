@@ -488,6 +488,8 @@ test('service enrollment handover paths select the WinSW control socket check an
 test('runtime environment and MCP context paths select the Windows client suites', () => {
   for (const path of [
     'packages/client/src/runtime/environment.ts',
+    'packages/client/src/windows-logon-registry.ts',
+    'packages/client/src/login-shell-environment.ts',
     'packages/client/src/__tests__/environment.test.ts',
     'packages/client/src/daemon/task-runner/mcp-contexts.ts',
     'packages/client/src/daemon/retention/scratch.ts',
@@ -507,6 +509,7 @@ test('OpenCode adapter, its contract and the shared spawn code select the OpenCo
     'packages/client/src/runtime/owned-terminal-process.ts',
     'packages/client/src/runtime/owned-line-process.ts',
     'packages/client/src/runtime/environment.ts',
+    'packages/client/src/windows-logon-registry.ts',
     'packages/client/src/runtime/oar-process-tree.js',
     'packages/client/src/adapters/runtime-invocation.ts',
     'packages/client/src/adapters/detect-outcome.ts',

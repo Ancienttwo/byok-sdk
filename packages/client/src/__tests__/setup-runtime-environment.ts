@@ -1,7 +1,6 @@
 import os from 'node:os';
 import { beforeEach, vi } from 'vitest';
-import { setLoginShellSnapshotSource } from '../login-shell-environment';
-import { setWindowsLogonRegistrySource } from '../runtime/environment';
+import { setLoginShellSnapshotSource, setWindowsLogonRegistrySource } from '../login-shell-environment';
 import { installTestLeaseWriterProbe, TEST_LOGIN_SHELL_SNAPSHOT, testWindowsLogonRegistry } from './fixtures/runtime-env';
 
 // Unit-suite composition root for #1095 and #1317: the snapshot and the win32

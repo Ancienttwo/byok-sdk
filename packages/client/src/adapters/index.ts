@@ -58,7 +58,8 @@ export type {
   NativeInteractionChannel, NativeInteractionOptions, NativeInteractionHostOptions, NativeInteractionTransport, NativeInteractionErrorCode,
 } from '../native-interactions.js';
 
-export { buildRuntimeEnvironment, RuntimeEnvironmentUnavailableError } from '../runtime/environment.js';
+export { RuntimeEnvironmentUnavailableError } from '../login-shell-environment.js';
+export { buildRuntimeEnvironment } from '../runtime/environment.js';
 export type { RuntimeEnvironment, RuntimeEnvironmentConflictRule, RuntimeEnvironmentPolicy, RuntimeEnvironmentRemovalRule, RuntimeEnvironmentReport, RuntimeEnvironmentSource } from '../runtime/environment.js';
 
 export { createExecutionScratch, ScratchRootPathError } from '../daemon/retention/scratch.js';

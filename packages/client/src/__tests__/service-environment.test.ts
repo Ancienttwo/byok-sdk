@@ -229,14 +229,17 @@ describe.runIf(posix && fish !== undefined)('fish login-shell capture', () => {
 const accountShell = posix ? os.userInfo().shell ?? undefined : undefined;
 const BUN = resolveBunBin();
 const MODULE_URL = new URL('../login-shell-environment.ts', import.meta.url).href;
+const NODE_SOURCE_HOOK = new URL('./fixtures/ts-source-resolve-hook.mjs', import.meta.url).href;
 const CHILD = `const { captureLoginShellSnapshot } = await import(${JSON.stringify(MODULE_URL)});
 const s = await captureLoginShellSnapshot({});
 process.stdout.write(JSON.stringify({ status: s.status, shell: s.env?.SHELL }));`;
 
 function captureIn(runtime: string, home: string, shellVar: string | undefined): Promise<{ status: { source: string; shell?: string; code?: string }; shell?: string }> {
   const env: NodeJS.ProcessEnv = { HOME: home, ZDOTDIR: home, PATH: '/usr/bin:/bin', ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}), ...(shellVar === undefined ? {} : { SHELL: shellVar }) };
+  const args = ['--input-type=module', '-e', CHILD];
+  if (runtime === process.execPath) args.unshift('--import', NODE_SOURCE_HOOK);
   return new Promise((resolve, reject) => {
-    execFile(runtime, ['--input-type=module', '-e', CHILD], { env, timeout: 30_000 }, (error, stdout, stderr) => {
+    execFile(runtime, args, { env, timeout: 30_000 }, (error, stdout, stderr) => {
       if (error) reject(new Error(`${runtime}: ${error.message}\n${stderr}`));
       else resolve(JSON.parse(stdout));
     });
