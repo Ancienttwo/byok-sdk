@@ -1,4 +1,6 @@
-{
+import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
+
+export const translations: Readonly<Record<RoleLocale, Readonly<Record<string, string>>>> = {
   "en": {
     "widget.asOf": "As of %{date}",
     "widget.column.address": "Address",
@@ -137,4 +139,4 @@
     "widget.unsupported": "不支援的小工具：%{component}（規格版本 %{version}）",
     "widget.unsupportedBlock": "不支援的內容區塊：%{component}"
   }
-}
+};
