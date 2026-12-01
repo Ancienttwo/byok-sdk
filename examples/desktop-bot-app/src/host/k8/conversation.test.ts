@@ -4,7 +4,7 @@ import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node
 import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { createDaemonWithAdapters, type AgentEgressPolicy, type Daemon, type RuntimeAdapter } from '@byok-sdk/client';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import { createByokServer, listenLoopback, type ByokServer, type LoopbackListener } from '@byok-sdk/server';
@@ -15,10 +15,12 @@ import { readSqliteFileUnchanged } from '@byok-sdk/core/sqlite-node';
 import { RESIDENT_MEMORY_MAX_BYTES } from '@byok-sdk/protocol/constants';
 import { BridgeError } from '../../bridge/protocol.ts';
 import { agentHomesDir } from '../../recovery/stores.ts';
+import type { BasePropsMap, WidgetItemId } from '../../widgets/spec.ts';
 import { executionCatalog } from '../conversation/catalog.ts';
 import { ConversationService } from '../conversation/service.ts';
 import { botViews, conversationItems, turnEnd } from '../conversation/view.ts';
-import { HostStore, StoreFormatError } from '../store/store.ts';
+import { HostStore, StoreConflictError, StoreFormatError, WidgetActionInputError } from '../store/store.ts';
+import type { WidgetActionSubmission } from '../store/types.ts';
 import { Conversation } from './conversation.ts';
 
 const productId = 'desktop-k8-test';
@@ -143,6 +145,142 @@ it('finishes sends at reopen: inputRoot for one K8 committed, input for one it n
   const inputs = fx.store.transcript(WRITER.id).filter(entry => entry.kind === 'input');
   expect(inputs.map(entry => entry.turnId)).toEqual([expect.any(String), committed]);
   expect(Object.keys(fx.conversation.bot.snapshot().turns).sort()).toEqual(inputs.map(entry => entry.turnId).sort());
+});
+
+const choice: BasePropsMap['choice'] = {
+  mode: 'single', prompt: 'Which?', options: [{ id: 'a', label: 'Alpha' }], submit: { actionId: 'choose', label: 'Choose' },
+};
+const choiceText = 'Widget action "Choose" ("choose")\nPrompt: "Which?"\nSelected "Alpha" ("a")';
+
+function writeChoice(store: HostStore, props = choice, replaces?: WidgetItemId): WidgetItemId {
+  const result = store.writeWidget({ component: 'choice', props, replaces }, {
+    activeTurn: () => ({ id: 'widget-turn', botId: WRITER.id, source: 'answer' }), inputRoot: () => undefined,
+  });
+  if (!result.ok) throw new Error(result.failure.reason);
+  return result.value.id;
+}
+
+function choiceSubmission(store: HostStore, actionKey: string) {
+  return { botId: WRITER.id, widgetId: writeChoice(store), action: choice.submit.actionId, actionKey, values: { choice: 'a' } };
+}
+
+it('sends a new action on a folded widget and projects acceptance only after binding the Turn', async () => {
+  const fx = await open();
+  await fx.conversation.saveBot(WRITER);
+  const submission = choiceSubmission(fx.store, 'choice-1');
+  fx.conversation.clear('clear-1', WRITER.id);
+  const promise = fx.conversation.submitWidgetAction(submission);
+  expect(fx.store.unboundInputs()).toEqual([expect.objectContaining({ actionId: 'choice-1', text: choiceText })]);
+  expect(fx.store.widgets(WRITER.id)[0]?.item).not.toHaveProperty('acceptedActions');
+  const turnId = await promise;
+  expect(fx.conversation.bot.snapshot().turns[turnId]?.request).toBe(choiceText);
+  expect(fx.store.transcript(WRITER.id).at(-1)).toMatchObject({ kind: 'input', actionId: 'choice-1', turnId, text: choiceText });
+  expect(fx.store.widgets(WRITER.id)[0]?.item).toMatchObject({ id: submission.widgetId, rev: 1, acceptedActions: ['choose'] });
+});
+
+it('replays the original input after a revision removes the action and option', async () => {
+  const fx = await open();
+  await fx.conversation.saveBot(WRITER);
+  const submission = choiceSubmission(fx.store, 'choice-1');
+  const turnId = await fx.conversation.submitWidgetAction(submission);
+  writeChoice(fx.store, { ...choice, options: [{ id: 'b', label: 'Beta' }], submit: { actionId: 'choose-again', label: 'Choose again' } }, submission.widgetId);
+  const input = vi.spyOn(fx.conversation.bot, 'input');
+  try {
+    await expect(fx.conversation.submitWidgetAction(submission)).resolves.toBe(turnId);
+    expect(input).not.toHaveBeenCalled();
+    expect(fx.store.transcript(WRITER.id)).toEqual([expect.objectContaining({ turnId, text: choiceText })]);
+    expect(fx.store.widgets(WRITER.id)[0]?.item).toMatchObject({ rev: 2, acceptedActions: ['choose'] });
+  } finally { input.mockRestore(); }
+});
+
+it('leaves an input pending after a K8 refusal and retries with its stored text', async () => {
+  const fx = await open();
+  await fx.conversation.saveBot(WRITER);
+  const submission = choiceSubmission(fx.store, 'choice-1');
+  const refused = new Error('K8 refused the input');
+  const input = vi.spyOn(fx.conversation.bot, 'input').mockRejectedValueOnce(refused);
+  try {
+    await expect(fx.conversation.submitWidgetAction(submission)).rejects.toBe(refused);
+    expect(fx.store.unboundInputs()).toEqual([expect.objectContaining({ actionId: 'choice-1', text: choiceText })]);
+    expect(fx.store.widgets(WRITER.id)[0]?.item).not.toHaveProperty('acceptedActions');
+    const turnId = await fx.conversation.submitWidgetAction({ ...submission, values: null });
+    expect(input).toHaveBeenNthCalledWith(2, 'choice-1', choiceText, WRITER.id);
+    expect(fx.store.transcript(WRITER.id)).toEqual([expect.objectContaining({ turnId, text: choiceText })]);
+    expect(fx.store.widgets(WRITER.id)[0]?.item.acceptedActions).toEqual(['choose']);
+  } finally { input.mockRestore(); }
+});
+
+it('recovers widget inputs that stopped before K8 or before bindInput and projects them after restart', async () => {
+  const fx = await open();
+  await fx.conversation.saveBot(WRITER);
+  const unseen = fx.store.recordWidgetAction(choiceSubmission(fx.store, 'unseen'));
+  const committed = fx.store.recordWidgetAction(choiceSubmission(fx.store, 'committed'));
+  const committedTurn = await fx.conversation.bot.input(committed.actionId, committed.text, committed.botId);
+  expect(fx.store.unboundInputs()).toEqual([unseen, committed]);
+  expect(fx.store.widgets(WRITER.id).map(({ item }) => Object.hasOwn(item, 'acceptedActions'))).toEqual([false, false]);
+
+  await fx.conversation.close();
+  fx.store.close();
+  fx.store = HostStore.open(path.join(fx.root, 'host', 'store.sqlite'));
+  fx.conversation = await openConversation(fx);
+  const unseenTurn = fx.conversation.bot.inputRoot(unseen.actionId, unseen.botId);
+  expect(unseenTurn).toEqual(expect.any(String));
+  expect(fx.store.unboundInputs()).toEqual([]);
+  expect(fx.store.transcript(WRITER.id)).toEqual([{ ...unseen, turnId: unseenTurn }, { ...committed, turnId: committedTurn }]);
+  expect(Object.keys(fx.conversation.bot.snapshot().turns).sort()).toEqual([unseenTurn, committedTurn].sort());
+  expect(fx.store.widgets(WRITER.id).map(({ item }) => [item.rev, item.acceptedActions])).toEqual([[1, ['choose']], [1, ['choose']]]);
+});
+
+function actionStore(): HostStore {
+  const store = HostStore.open(':memory:');
+  onTestFinished(() => { store.close(); });
+  store.saveBot(WRITER, () => {});
+  return store;
+}
+
+it('refuses a different action key for the same binding', () => {
+  const store = actionStore();
+  const submission = choiceSubmission(store, 'choice-1');
+  const first = store.recordWidgetAction(submission);
+  expect(() => store.recordWidgetAction({ ...submission, actionKey: 'choice-2' })).toThrow(StoreConflictError);
+  expect(store.transcript(WRITER.id)).toEqual([first]);
+  expect(store.recordWidgetAction(submission)).toEqual(first);
+});
+
+it.each(['input', 'clear'] as const)('refuses an action key already used by an ordinary %s', kind => {
+  const store = actionStore();
+  const submission = choiceSubmission(store, 'taken');
+  if (kind === 'input') store.recordInput('taken', WRITER.id, choiceText);
+  else store.recordClear('taken', WRITER.id);
+  const before = store.transcript(WRITER.id);
+  expect(() => store.recordWidgetAction(submission)).toThrow(StoreConflictError);
+  expect(store.transcript(WRITER.id)).toEqual(before);
+  expect(store.recordWidgetAction({ ...submission, actionKey: 'unused' }).actionId).toBe('unused');
+});
+
+const invalidWidgetActions: { name: string; changes: Partial<WidgetActionSubmission> }[] = [
+  { name: 'an unknown widget', changes: { widgetId: 'w99' } },
+  { name: 'a widget held by another Bot', changes: { botId: 'reader' } },
+  { name: 'an invalid selection', changes: { values: { choice: 'not-offered' } } },
+];
+it.each(invalidWidgetActions)('refuses $name without leaving an input or binding', ({ changes }) => {
+  const store = actionStore();
+  store.saveBot({ ...WRITER, id: 'reader' }, () => {});
+  const submission = choiceSubmission(store, 'refused');
+  expect(() => store.recordWidgetAction({ ...submission, ...changes })).toThrow(WidgetActionInputError);
+  expect(store.unboundInputs()).toEqual([]);
+  expect(store.recordWidgetAction({ ...submission, actionKey: 'valid' }).actionId).toBe('valid');
+});
+
+it('uses the ordinary send admission rule for an archived Bot and preserves its existing replay', () => {
+  const store = actionStore();
+  const accepted = choiceSubmission(store, 'accepted'), fresh = choiceSubmission(store, 'fresh');
+  store.recordWidgetAction(accepted);
+  store.bindInput(accepted.actionKey, 'turn-1');
+  store.archiveBot(WRITER.id);
+  expect(() => store.recordWidgetAction(fresh)).toThrow(StoreConflictError);
+  expect(store.unboundInputs()).toEqual([]);
+  expect(store.recordWidgetAction(accepted).turnId).toBe('turn-1');
 });
 
 it('keeps a reply out of the transcript when the daemon stops between its acceptance and the outcome (R1)', async () => {
@@ -380,7 +518,80 @@ const v2Rows = (db: DatabaseSync) => ({
   turns: db.prepare('SELECT * FROM turns ORDER BY turn_id').all(),
 });
 
-it('migrates a real v2 store to v3 and keeps every row', async () => {
+const V3_SCHEMA = `
+CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT;
+CREATE TABLE bots (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, persona TEXT NOT NULL, model TEXT NOT NULL,
+  archived INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
+  toolsets TEXT NOT NULL DEFAULT '[]', skills TEXT NOT NULL DEFAULT '[]') STRICT;
+CREATE TABLE entries (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL CHECK (kind IN ('input', 'reply', 'clear')),
+  bot_id TEXT NOT NULL, action_id TEXT UNIQUE, text TEXT, turn_id TEXT, task_id TEXT UNIQUE, at INTEGER NOT NULL) STRICT;
+CREATE TABLE turns (turn_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, root TEXT NOT NULL, seq INTEGER NOT NULL, projection TEXT NOT NULL,
+  concluded INTEGER NOT NULL DEFAULT 0, retained INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE INDEX turns_bot ON turns (bot_id, seq);
+INSERT INTO meta (key, value) VALUES ('schema', 3), ('team_revision', 1), ('widget_seq', 1);
+CREATE TABLE widgets (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL,
+  anchor INTEGER NOT NULL CHECK (anchor >= 0), item TEXT NOT NULL) STRICT;
+CREATE INDEX widgets_bot ON widgets (bot_id, id);
+CREATE INDEX widgets_turn ON widgets (turn_id);
+INSERT INTO bots (id, name, role, persona, model, created) VALUES ('writer', 'Writer', 'Role', 'Persona', 'default', 0);
+INSERT INTO entries (seq, kind, bot_id, action_id, text, turn_id, at) VALUES (1, 'input', 'writer', 'old-input', 'Before upgrade', 'old-turn', 0);
+INSERT INTO turns (turn_id, bot_id, root, seq, projection, concluded, retained) VALUES ('old-turn', 'writer', 'old-turn', 1,
+  '{"id":"old-turn","root":"old-turn","botId":"writer","owner":"writer","source":"user","request":"Before upgrade","hop":0,"status":"succeeded","conclusion":"succeeded"}',
+  1, 1);
+`;
+
+const v3Action = '\ud800';
+function seedV3(file: string): void {
+  const db = new DatabaseSync(file);
+  try {
+    db.exec(V3_SCHEMA);
+    const item = { kind: 'widget', id: 'w1', rev: 1, specVersion: 1, component: 'choice', state: 'ready', snapshot: null,
+      props: { ...choice, submit: { ...choice.submit, actionId: v3Action } } };
+    db.prepare(`INSERT INTO widgets (id, bot_id, turn_id, anchor, item) VALUES (1, 'writer', 'old-turn', 1, ?)`).run(JSON.stringify(item));
+  } finally { db.close(); }
+}
+
+const v3Rows = (db: DatabaseSync) => ({ ...v2Rows(db),
+  widgetSeq: db.prepare("SELECT value FROM meta WHERE key = 'widget_seq'").get(),
+  widgets: db.prepare('SELECT * FROM widgets ORDER BY id').all(),
+});
+
+it('migrates fixed v3 SQL to v4, preserves existing data, and binds actions on existing widgets', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-v3-'));
+  try {
+    const file = path.join(root, 'store.sqlite');
+    seedV3(file);
+    const before = readSqliteFileUnchanged(file, v3Rows);
+    expect(before?.widgets).toHaveLength(1);
+    const store = HostStore.open(file);
+    try {
+      expect(readSqliteFileUnchanged(file, v3Rows)).toEqual(before);
+      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(4);
+      expect(store.widgets(WRITER.id)[0]?.item).not.toHaveProperty('acceptedActions');
+      store.recordWidgetAction({ botId: WRITER.id, widgetId: 'w1', action: v3Action, actionKey: 'widget-input', values: { choice: 'a' } });
+      store.bindInput('widget-input', 'widget-turn');
+      expect(store.widgets(WRITER.id)[0]?.item).toMatchObject({ id: 'w1', rev: 1, acceptedActions: [v3Action] });
+    } finally { store.close(); }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('leaves the v3 file unchanged if updating its version fails after creating the binding table', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-v3-'));
+  try {
+    const file = path.join(root, 'store.sqlite');
+    seedV3(file);
+    const db = new DatabaseSync(file);
+    try {
+      db.exec(`CREATE TRIGGER refuse_upgrade BEFORE UPDATE OF value ON meta WHEN OLD.key = 'schema'
+        BEGIN SELECT RAISE(ABORT, 'Refused schema update'); END;`);
+    } finally { db.close(); }
+    const before = await readFile(file);
+    expect(() => HostStore.open(file)).toThrow('Refused schema update');
+    expect(await readFile(file)).toEqual(before);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('migrates a real v2 store to v4 and keeps every row', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-v2-'));
   try {
     const file = path.join(root, 'store.sqlite');
@@ -391,7 +602,7 @@ it('migrates a real v2 store to v3 and keeps every row', async () => {
     expect(readSqliteFileUnchanged(file, v2Rows)).toEqual(before);
     expect(readSqliteFileUnchanged(file, db => [
       db.prepare("SELECT value FROM meta WHERE key IN ('schema', 'widget_seq') ORDER BY key").all(), db.prepare('SELECT * FROM widgets').all(),
-    ])).toEqual([[{ value: 3 }, { value: 0 }], []]);
+    ])).toEqual([[{ value: 4 }, { value: 0 }], []]);
     const store = HostStore.open(file);
     expect(store.widgets('writer')).toEqual([]);
     store.close();
@@ -406,7 +617,7 @@ it.each([1, 2] as const)('leaves a v%i store at its version when a migration ste
     const file = path.join(root, 'store.sqlite');
     await copyFile(storeFixture(version), file);
     const db = new DatabaseSync(file);
-    // The last step fails at this index name, after it wrote the counter and the widgets table.
+    // The widget step fails at this index name, after it wrote the counter and the widgets table.
     db.exec('CREATE INDEX widgets_turn ON turns (root)');
     const state = (from: DatabaseSync) => [v2Rows(from), from.prepare("SELECT value FROM meta WHERE key = 'schema'").get(),
       from.prepare('SELECT name, sql FROM sqlite_master ORDER BY name').all()];
@@ -430,15 +641,15 @@ it('refuses a newer committed WAL schema without checkpointing it', async () => 
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 4 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 5 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, file]);
     const version = (db: DatabaseSync) => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-    expect(readSqliteFileUnchanged(file, version)).toBe(3);
+    expect(readSqliteFileUnchanged(file, version)).toBe(4);
     const wal = `${file}-wal`;
     const mainBefore = await readFile(file);
     const walBefore = await readFile(wal);
-    expect(() => HostStore.open(file)).toThrow(/schema 4/);
+    expect(() => HostStore.open(file)).toThrow(/schema 5/);
     expect(await readFile(file)).toEqual(mainBefore);
     expect(await readFile(wal)).toEqual(walBefore);
   } finally {
@@ -456,7 +667,7 @@ it.each([
   ['a future Host store', (file: string) => {
     HostStore.open(file).close();
     const next = new DatabaseSync(file);
-    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 4 WHERE key = 'schema';`);
+    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 5 WHERE key = 'schema';`);
     next.close();
   }],
   // `_` is a LIKE wildcard: NOT LIKE 'sqlite_%' would count this file as new (#2318).

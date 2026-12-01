@@ -211,14 +211,16 @@ export class HostStore {
     try {
       // Recheck in case the existing file changed between the two opens.
       const version = assertSupportedStore(db, file);
-      db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+      db.exec('PRAGMA foreign_keys = ON;');
       if (version !== SCHEMA_VERSION) {
         store.transaction(() => {
           if (version === 'empty') db.exec(SCHEMA);
           else for (let from: number = version; from < SCHEMA_VERSION; from++) db.exec(MIGRATIONS[from as keyof typeof MIGRATIONS]);
         });
-        db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
       }
+      // A failed upgrade must not change the existing file's journal mode.
+      db.exec('PRAGMA journal_mode = WAL;');
+      if (version !== SCHEMA_VERSION) db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
       return store;
     } catch (error) {
       db.close();

@@ -537,7 +537,7 @@ describe('desktop Host composition', () => {
       adapters.mockRestore();
       input.mockRestore();
     }
-    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(3);
+    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(4);
   });
 
   it('migrates a v1 transcript and carries only the selected Bot toolsets into frozen executions', { timeout: 60_000 }, async () => {
@@ -567,7 +567,7 @@ describe('desktop Host composition', () => {
       expect(readSqliteFileUnchanged(file, db => ({
         schema: db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value,
         bots: db.prepare(`SELECT toolsets, skills FROM bots ORDER BY id`).all(),
-      }))).toEqual({ schema: 3, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
+      }))).toEqual({ schema: 4, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
 
       const toolset = { mcpServers: { docs: { command: process.execPath } } };
       const empty = await first['settings.toolsets'](undefined);
