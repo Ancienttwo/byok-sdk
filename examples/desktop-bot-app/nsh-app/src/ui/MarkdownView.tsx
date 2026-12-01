@@ -8,6 +8,8 @@ export interface MarkdownViewProps {
   /** The text is still arriving: syntax its end leaves open shows as if closed. */
   streaming?: boolean;
   selectable?: boolean;
+  /** Model-written widget text (ADR-053 D8): HTML shows as text, an image as its alt text, and a link as its text. */
+  inert?: boolean;
   /** Shows a static caret after the last block (a streaming reply's). */
   streamingCaret?: boolean;
   testID?: string;
@@ -24,7 +26,10 @@ export function MarkdownView(props: MarkdownViewProps) {
     <TextView
       testID={props.testID}
       markdown={props.markdown}
-      options={{ streaming: Boolean(props.streaming) }}
+      options={{
+        streaming: Boolean(props.streaming),
+        ...(props.inert ? { html: false, images: false, links: false } : {}),
+      }}
       selectable={Boolean(props.selectable)}
       links="report"
       streamingCaret={props.streamingCaret ? <Text class="text-muted-foreground">▍</Text> : undefined}
