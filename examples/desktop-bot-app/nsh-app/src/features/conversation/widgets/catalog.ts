@@ -3,7 +3,7 @@ import type { BasePropsMap, Block, BlockComponent, Variant } from "../../../../.
 import type { HostItem } from "../../../../../src/widgets/types.ts";
 import { formatNumber, t } from "../../../i18n.ts";
 import type { BadgeVariant } from "../../../ui/index.ts";
-import translations from "./translations.json";
+import { translations } from "./translations.ts";
 
 /** The newest spec version this renderer draws. */
 const SPEC_VERSION: number = 1;

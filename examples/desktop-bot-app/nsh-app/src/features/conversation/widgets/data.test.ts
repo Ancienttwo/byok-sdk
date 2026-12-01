@@ -6,7 +6,7 @@ import en from "../../../../locales/en.json";
 import gallery from "../../gallery/translations.json";
 import { isDrawn, loadWidgetTranslations } from "./catalog.ts";
 import { blockTable, dataTables, deltaText } from "./data.ts";
-import translations from "./translations.json";
+import { translations } from "./translations.ts";
 
 loadWidgetTranslations();
 
