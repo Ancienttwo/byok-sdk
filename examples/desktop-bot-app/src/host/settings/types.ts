@@ -1,6 +1,7 @@
 import type {
   DaemonLifecycle, DiagnosticCheck, DiagnosticStatus, DiagnosticsSnapshot,
   McpToolsetConfig, McpToolsetLifecycleState, McpToolsetRefusalCode, RuntimeObservation,
+  SkillEntryStatus, SkillRegistryErrorCode,
 } from '@byok-sdk/client';
 
 /** Optional params for `settings.device`; `checkAuth: true` runs one fresh detection with the login probe. */
@@ -113,3 +114,32 @@ export interface SaveToolsetParams extends RemoveToolsetParams {
   readonly config: McpToolsetConfig;
   readonly botAdmitted?: boolean;
 }
+
+export interface SkillBot {
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface BrokenSkill {
+  readonly id: string;
+  readonly status: 'missing' | 'invalid';
+  readonly code: SkillRegistryErrorCode;
+  readonly message: string;
+}
+
+export interface SkillsLibraryView {
+  readonly revision: string;
+  readonly skills: readonly ((SkillEntryStatus | BrokenSkill) & {
+    readonly source: SkillEntryStatus['source'];
+    readonly usedByBots: readonly SkillBot[];
+  })[];
+}
+
+export type SkillRefusal<Code extends string> = { readonly ok: false; readonly code: Code; readonly message: string };
+export type SkillsRevisionConflict = SkillRefusal<'skill_library_revision_conflict'>;
+
+export type SkillsMutationResult =
+  | { readonly ok: true; readonly library: SkillsLibraryView }
+  | SkillsRevisionConflict
+  | SkillRefusal<'skill_already_saved' | 'skill_not_saved' | 'skill_library_full' | SkillRegistryErrorCode>
+  | (SkillRefusal<'skill_in_use'> & { readonly bots: readonly SkillBot[] });
