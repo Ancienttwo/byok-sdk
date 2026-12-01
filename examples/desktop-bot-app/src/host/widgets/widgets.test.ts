@@ -491,19 +491,21 @@ describe('the widget store', () => {
   });
 
   it.each([
-    ['before', [], 0],
-    ['after', ['w1'], 1],
-  ] as const)('keeps a process stop %s the commit consistent', (when, ids, counter) => {
+    ['after the counter update', `UPDATE meta SET value = ? WHERE key = 'widget_seq'`, { inTransaction: true, counter: 1, widgets: 0 }],
+    ['after the insert and before the commit', 'INSERT INTO widgets ', { inTransaction: true, counter: 1, widgets: 1 }],
+    ['after the commit', '', undefined],
+  ] as const)('keeps a process stop %s consistent', (_when, write, expected) => {
     open().saveBot(WRITER, () => {});
-    // Before the commit, the child stops after the real counter update, which is the first of the two writes. It reports
-    // what it saw, so the test cannot pass without reaching that point.
+    // Before the commit, the child stops right after the real write that starts with `write`. It reports what it saw,
+    // so the test cannot pass without reaching that point.
     const script = `const { writeSync } = await import('node:fs');
       const { DatabaseSync } = await import('node:sqlite');
       const { HostStore } = await import(process.argv[1]);
       const { prepare } = DatabaseSync.prototype;
-      if (process.argv[3] === 'before') DatabaseSync.prototype.prepare = function (sql) {
+      const write = process.argv[3];
+      if (write) DatabaseSync.prototype.prepare = function (sql) {
         const statement = prepare.call(this, sql);
-        if (!sql.startsWith('UPDATE meta') || !sql.includes('widget_seq')) return statement;
+        if (!sql.startsWith(write)) return statement;
         return { run: (...values) => {
           statement.run(...values);
           const counter = prepare.call(this, "SELECT value FROM meta WHERE key = 'widget_seq'").get().value;
@@ -515,13 +517,14 @@ describe('the widget store', () => {
       const store = HostStore.open(process.argv[2]);
       const activeTurn = () => ({ id: 't1', botId: 'writer', source: 'user' });
       store.writeWidget({ component: 'progress', props: { label: '', value: 1 } }, { activeTurn, inputRoot: () => undefined });
-      process.exit(process.argv[3] === 'after' ? 0 : 1);`;
+      process.exit(write ? 1 : 0);`;
     const seen = execFileSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', script,
-      pathToFileURL(path.resolve('src/host/store/store.ts')).href, path.join(root, 'store.sqlite'), when], { encoding: 'utf8' });
-    expect(seen).toBe(when === 'before' ? JSON.stringify({ inTransaction: true, counter: 1, widgets: 0 }) : '');
-    const store = open();
-    expect(store.widgets(WRITER.id).map(({ item }) => item.id)).toEqual(ids);
-    expect(store.writeWidget(progress(1), turn('t2'))).toEqual({ ok: true, value: { id: `w${counter + 1}`, rev: 1 } });
+      pathToFileURL(path.resolve('src/host/store/store.ts')).href, path.join(root, 'store.sqlite'), write], { encoding: 'utf8' });
+    expect(seen).toBe(expected ? JSON.stringify(expected) : '');
+    // A stop before the commit keeps neither write.
+    const store = open(), kept = expected ? 0 : 1;
+    expect(store.widgets(WRITER.id).map(({ item }) => item.id)).toEqual(kept ? ['w1'] : []);
+    expect(store.writeWidget(progress(1), turn('t2'))).toEqual({ ok: true, value: { id: `w${kept + 1}`, rev: 1 } });
   });
 });
 
