@@ -1,0 +1,278 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { SkillRegistry, SkillRegistryError } from '@byok-sdk/client';
+import { CONFIGURED_SKILLS_MAX_ITEMS } from '@byok-sdk/protocol';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import { readSkillsLibrary, SkillsController, type SkillsDaemon, type SkillsUsePolicy } from './skills-controller.ts';
+import { SkillsDamagedError, skillsFile, skillsStore, type SkillsFile } from './skills-store.ts';
+
+async function fixture() {
+  const root = await mkdtemp(path.join(tmpdir(), 'skills-controller-'));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  const dataDir = path.join(root, 'daemon');
+  await mkdir(dataDir);
+  return { root, dataDir, store: skillsStore(skillsFile(root)) };
+}
+
+async function folder(root: string, id: string): Promise<string> {
+  const dir = path.join(root, id);
+  await mkdir(dir);
+  await writeFile(path.join(dir, 'SKILL.md'), `---
+name: ${id}
+description: Example skill
+---
+
+Example instructions.
+`);
+  return dir;
+}
+
+const noUsers: SkillsUsePolicy = { bots: () => [], active: () => [] };
+
+async function start(store: ReturnType<typeof skillsStore>, dataDir: string, policy = noUsers) {
+  const library = await readSkillsLibrary(store, dataDir);
+  const registry = new SkillRegistry(library.verified, { dataDir });
+  const daemon: SkillsDaemon = {
+    status: () => ({ skills: registry.status() }),
+    reloadSkills: (skills, revision) => registry.reload(skills, revision),
+  };
+  return { library, registry, controller: new SkillsController(daemon, store, dataDir, policy, library) };
+}
+
+const pack = { pack: 'uninstalled-pack' };
+const packed = (count: number): SkillsFile['skills'] =>
+  Object.fromEntries(Array.from({ length: count }, (_, i) => [`skill-${i}`, pack]));
+
+describe.runIf(process.env.CI === 'true')('Host skills controller', () => {
+  it('loads verified sources, lists broken references and checks Bot selections', async () => {
+    const { root, store, dataDir } = await fixture();
+    const ready = await folder(root, 'ready');
+    const missing = path.join(root, 'missing');
+    const saved: SkillsFile = { schemaVersion: 1, skills: { ready: { path: ready }, missing: { path: missing }, pack } };
+    await store.write(saved);
+    const policy: SkillsUsePolicy = {
+      ...noUsers,
+      bots: () => [
+        { id: 'bot', name: 'Writer', archived: false, skills: ['ready', 'missing'] },
+        { id: 'archive', name: 'Old Writer', archived: true, skills: ['ready'] },
+      ],
+    };
+    const { library, controller } = await start(store, dataDir, policy);
+    expect(library.saved).toEqual(saved);
+    expect(library.verified).toEqual({ ready: { path: ready } });
+    expect(library.broken).toMatchObject([
+      { id: 'missing', status: 'missing', code: 'path_not_found', message: expect.any(String) },
+      { id: 'pack', status: 'missing', code: 'pack_not_installed', message: expect.any(String) },
+    ]);
+
+    const view = await controller.list();
+    expect(view.skills).toMatchObject([
+      { ...library.broken[0], source: { path: missing }, usedByBots: [{ id: 'bot', name: 'Writer' }] },
+      { ...library.broken[1], source: pack, usedByBots: [] },
+      { id: 'ready', source: { path: ready }, status: 'verified', name: 'ready', description: 'Example skill',
+        contentHash: expect.any(String), usedByBots: [{ id: 'bot', name: 'Writer' }] },
+    ]);
+    await expect(controller.checkBotSkills([], view.revision)).resolves.toBeUndefined();
+    await expect(controller.checkBotSkills(['ready'], view.revision)).resolves.toBeUndefined();
+    await expect(controller.checkBotSkills(['ready', 'missing', 'pack', '__proto__'], view.revision)).resolves.toMatchObject({
+      ok: false, code: 'skill_not_verified', ids: ['missing', 'pack', '__proto__'],
+    });
+  });
+
+  it.each([
+    ['over the SDK limit', () => packed(CONFIGURED_SKILLS_MAX_ITEMS + 1)],
+    ['an invalid own id', () => ({ ['__proto__']: pack })],
+    ['a structurally invalid source', () => ({ invalid: { path: 'relative' } })],
+  ] as const)('refuses startup and reload with %s and preserves the saved file', async (_label, sources) => {
+    const { store, dataDir } = await fixture();
+    const { controller, registry } = await start(store, dataDir);
+    const initial = await controller.list();
+    const before = registry.status().revision;
+    await store.write({ schemaVersion: 1, skills: sources() });
+    const bytes = await readFile(store.file, 'utf8');
+    await expect(readSkillsLibrary(store, dataDir)).rejects.toBeInstanceOf(SkillsDamagedError);
+    await expect(controller.reload()).rejects.toBeInstanceOf(SkillsDamagedError);
+    expect(await readFile(store.file, 'utf8')).toBe(bytes);
+    expect(await controller.list()).toEqual(initial);
+    expect(registry.status().revision).toBe(before);
+  });
+
+  it('marks a saved folder with a new unsafe filename invalid and continues to load other skills', async () => {
+    const { root, store, dataDir } = await fixture();
+    const unsafe = await folder(root, 'unsafe');
+    const ready = await folder(root, 'ready');
+    const saved = { schemaVersion: 1, skills: { unsafe: { path: unsafe }, ready: { path: ready } } } as const;
+    await store.write(saved);
+    const policy: SkillsUsePolicy = { ...noUsers, bots: () => [{ id: 'bot', name: 'Bot', archived: false, skills: ['unsafe'] }] };
+    const { controller, registry } = await start(store, dataDir, policy);
+    await writeFile(path.join(unsafe, 'bad file.md'), 'content');
+    const bytes = await readFile(store.file, 'utf8');
+    const loaded = await readSkillsLibrary(store, dataDir);
+    expect(loaded.verified).toEqual({ ready: { path: ready } });
+    expect(loaded.broken).toMatchObject([{ id: 'unsafe', status: 'invalid', code: 'path_unsafe' }]);
+    await expect(controller.reload()).resolves.toMatchObject({ ok: true });
+    expect(registry.status().configuredSkills).toEqual(['ready']);
+    expect((await controller.list()).skills).toMatchObject([
+      { id: 'ready', status: 'verified' },
+      { id: 'unsafe', status: 'invalid', code: 'path_unsafe', usedByBots: [{ id: 'bot', name: 'Bot' }] },
+    ]);
+    expect(await readFile(store.file, 'utf8')).toBe(bytes);
+  });
+
+  it('updates the revision when saved sources or broken results change without an SDK revision change', async () => {
+    const { root, store, dataDir } = await fixture();
+    const first = path.join(root, 'first');
+    const second = path.join(root, 'second');
+    await mkdir(first);
+    await mkdir(second);
+    await store.write({ schemaVersion: 1, skills: { local: { path: first } } });
+    const { controller, registry } = await start(store, dataDir);
+    const sdkRevision = registry.status().revision;
+    const initial = await controller.list();
+    await store.write({ schemaVersion: 1, skills: { local: { path: second } } });
+    await controller.reload();
+    const moved = await controller.list();
+    expect(moved.skills).toMatchObject([{ id: 'local', code: 'entry_missing', source: { path: second } }]);
+    expect(moved.revision).not.toBe(initial.revision);
+
+    await rm(second, { recursive: true });
+    await controller.reload();
+    const missing = await controller.list();
+    expect(missing.skills).toMatchObject([{ id: 'local', status: 'missing', code: 'path_not_found' }]);
+    expect(missing.revision).not.toBe(moved.revision);
+    expect(registry.status().revision).toBe(sdkRevision);
+  });
+
+  it('queues reads and selection checks until an add commits and retains entries that go missing', async () => {
+    const { root, store, dataDir } = await fixture();
+    const prior = await folder(root, 'prior');
+    const added = await folder(root, 'added');
+    await store.write({ schemaVersion: 1, skills: { prior: { path: prior } } });
+    let enterWrite!: () => void;
+    const writing = new Promise<void>(resolve => { enterWrite = resolve; });
+    let releaseWrite!: () => void;
+    const canWrite = new Promise<void>(resolve => { releaseWrite = resolve; });
+    const { controller } = await start({ ...store, async write(next) {
+      enterWrite();
+      await canWrite;
+      await store.write(next);
+    } }, dataDir);
+    const { revision } = await controller.list();
+    await rm(prior, { recursive: true });
+    const result = controller.add({ id: 'added', path: added, expectedRevision: revision });
+    await Promise.race([result, writing]);
+    const pendingList = controller.list();
+    const pendingCheck = controller.checkBotSkills(['added']);
+    releaseWrite();
+    await expect(result).resolves.toMatchObject({ ok: true });
+    await expect(pendingList).resolves.toMatchObject({ skills: [
+      { id: 'added', status: 'verified' }, { id: 'prior', status: 'missing', code: 'path_not_found' },
+    ] });
+    await expect(pendingCheck).resolves.toBeUndefined();
+    expect((await store.read()).skills).toEqual({ added: { path: added }, prior: { path: prior } });
+  });
+
+  it.each([
+    { id: '__proto__', count: 0, code: 'invalid_skill_id' },
+    { id: 'missing', count: 0, code: 'path_not_found' },
+    { id: 'overflow', count: CONFIGURED_SKILLS_MAX_ITEMS, code: 'skill_library_full' },
+    { id: 'skill-0', count: 1, code: 'skill_already_saved' },
+  ])('refuses add with $code before writing the file', async ({ id, count, code }) => {
+    const { root, store, dataDir } = await fixture();
+    const saved = { schemaVersion: 1, skills: packed(count) } as const;
+    await store.write(saved);
+    const { controller, registry } = await start(store, dataDir);
+    const initial = await controller.list();
+    const sdkRevision = registry.status().revision;
+    await expect(controller.add({ id, path: path.join(root, 'absent'), expectedRevision: initial.revision }))
+      .resolves.toMatchObject({ ok: false, code });
+    expect(await controller.list()).toEqual(initial);
+    expect(await store.read()).toEqual(saved);
+    expect(registry.status().revision).toBe(sdkRevision);
+  });
+
+  it('refuses stale revisions for both edits and selection checks', async () => {
+    const { root, store, dataDir } = await fixture();
+    const ready = await folder(root, 'ready');
+    await store.write({ schemaVersion: 1, skills: { ready: { path: ready } } });
+    const { controller, registry } = await start(store, dataDir);
+    const initial = await controller.list();
+    const initialSdkRevision = registry.status().revision;
+    await writeFile(path.join(ready, 'notes.md'), 'new content');
+    await controller.reload();
+    expect(registry.status().revision).not.toBe(initialSdkRevision);
+    const refusal = { ok: false, code: 'skill_library_revision_conflict' };
+    await expect(controller.add({ id: 'new', path: ready, expectedRevision: initial.revision })).resolves.toMatchObject(refusal);
+    await expect(controller.remove({ id: 'ready', expectedRevision: initial.revision })).resolves.toMatchObject(refusal);
+    await expect(controller.checkBotSkills([], initial.revision)).resolves.toMatchObject(refusal);
+  });
+
+  it('refuses removal for live Bots and active intents, then removes an unused reference without touching its folder', async () => {
+    const { root, store, dataDir } = await fixture();
+    const local = await folder(root, 'local');
+    await store.write({ schemaVersion: 1, skills: { local: { path: local } } });
+    const bots = [
+      { id: 'bot', name: 'Editor', archived: false, skills: ['local'] },
+      { id: 'old', name: 'Reviewer', archived: true, skills: ['local'] },
+    ];
+    const active = [{ botId: 'old', skills: ['local'] }];
+    const { controller } = await start(store, dataDir, { bots: () => bots, active: () => active });
+    const { revision } = await controller.list();
+    await expect(controller.remove({ id: 'unknown', expectedRevision: revision }))
+      .resolves.toMatchObject({ ok: false, code: 'skill_not_saved' });
+    await expect(controller.remove({ id: 'local', expectedRevision: revision })).resolves.toMatchObject({
+      ok: false, code: 'skill_in_use', bots: [{ id: 'bot', name: 'Editor' }, { id: 'old', name: 'Reviewer' }],
+    });
+    expect((await store.read()).skills).toEqual({ local: { path: local } });
+    bots[0]!.archived = true;
+    active.pop();
+    const entry = path.join(local, 'SKILL.md');
+    const contents = await readFile(entry, 'utf8');
+    await expect(controller.remove({ id: 'local', expectedRevision: revision })).resolves.toMatchObject({
+      ok: true, library: { skills: [] },
+    });
+    expect((await store.read()).skills).toEqual({});
+    expect(await readFile(entry, 'utf8')).toBe(contents);
+  });
+
+  it('refuses reload that drops a saved id still used by a Bot and accepts the unchanged file once unused', async () => {
+    const { store, dataDir } = await fixture();
+    await store.write({ schemaVersion: 1, skills: { pack } });
+    const bots = [{ id: 'bot', name: 'Writer', archived: false, skills: ['pack'] }];
+    const { controller } = await start(store, dataDir, { ...noUsers, bots: () => bots });
+    const initial = await controller.list();
+    const edited = '{ "schemaVersion": 1, "skills": {} }\n';
+    await writeFile(store.file, edited);
+    await expect(controller.reload()).resolves.toMatchObject({ ok: false, code: 'skill_in_use', bots: [{ id: 'bot', name: 'Writer' }] });
+    expect(await controller.list()).toEqual(initial);
+    bots[0]!.archived = true;
+    await expect(controller.reload()).resolves.toMatchObject({ ok: true, library: { skills: [] } });
+    expect(await readFile(store.file, 'utf8')).toBe(edited);
+  });
+
+  it.each([false, true])('keeps the committed state when write fails with rollback failure = %s', async rollbackFails => {
+    const { root, store, dataDir } = await fixture();
+    const prior = await folder(root, 'prior');
+    const added = await folder(root, 'added');
+    const saved = { schemaVersion: 1, skills: { prior: { path: prior } } } as const;
+    await store.write(saved);
+    const writeError = new Error('write failed');
+    const { controller, registry } = await start({ ...store, async write() {
+      if (rollbackFails) await rm(prior, { recursive: true });
+      throw writeError;
+    } }, dataDir);
+    const initial = await controller.list();
+    const result = controller.add({ id: 'added', path: added, expectedRevision: initial.revision });
+    if (rollbackFails) {
+      await expect(result).rejects.toBeInstanceOf(AggregateError);
+      await expect(result).rejects.toMatchObject({ errors: [writeError, expect.any(SkillRegistryError)] });
+      await expect(controller.checkBotSkills(['prior'])).resolves.toMatchObject({ code: 'skill_library_revision_conflict' });
+    } else {
+      await expect(result).rejects.toBe(writeError);
+      expect(registry.status().configuredSkills).toEqual(['prior']);
+    }
+    expect(await controller.list()).toEqual(initial);
+    expect(await store.read()).toEqual(saved);
+  });
+});
