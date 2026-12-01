@@ -5,25 +5,14 @@ import {
 } from '@byok-sdk/client';
 import { CONFIGURED_SKILLS_MAX_ITEMS } from '@byok-sdk/protocol';
 import { SkillsDamagedError, type SkillsFile, type skillsStore } from './skills-store.ts';
+import type { BrokenSkill, SkillBot, SkillRefusal, SkillsLibraryView, SkillsMutationResult, SkillsRevisionConflict } from './types.ts';
 
 export type SkillsDaemon = Pick<Daemon, 'reloadSkills'> & { status(): Pick<ReturnType<Daemon['status']>, 'skills'> };
 type SkillsStore = ReturnType<typeof skillsStore>;
 
-export interface SkillBot {
-  readonly id: string;
-  readonly name: string;
-}
-
 export interface SkillsUsePolicy {
   bots(): readonly (SkillBot & { readonly archived: boolean; readonly skills?: readonly string[] })[];
   active(): readonly { readonly botId: string; readonly skills: readonly string[] }[];
-}
-
-export interface BrokenSkill {
-  readonly id: string;
-  readonly status: 'missing' | 'invalid';
-  readonly code: SkillRegistryErrorCode;
-  readonly message: string;
 }
 
 export interface SkillsLibrary {
@@ -32,25 +21,11 @@ export interface SkillsLibrary {
   readonly broken: readonly BrokenSkill[];
 }
 
-export interface SkillsLibraryView {
-  readonly revision: string;
-  readonly skills: readonly ((SkillEntryStatus | BrokenSkill) & {
-    readonly source: SkillEntryStatus['source'];
-    readonly usedByBots: readonly SkillBot[];
-  })[];
-}
-
 const revisionConflict = {
   ok: false, code: 'skill_library_revision_conflict', message: 'The skills library changed. Reload it and try again.',
-} as const;
+} as const satisfies SkillsRevisionConflict;
 
-type SkillRefusal<Code extends string> = { readonly ok: false; readonly code: Code; readonly message: string };
-export type SkillsMutationResult =
-  | { readonly ok: true; readonly library: SkillsLibraryView }
-  | typeof revisionConflict
-  | SkillRefusal<'skill_already_saved' | 'skill_not_saved' | 'skill_library_full' | SkillRegistryErrorCode>
-  | (SkillRefusal<'skill_in_use'> & { readonly bots: readonly SkillBot[] });
-export type SkillsSelectionRefusal = typeof revisionConflict
+export type SkillsSelectionRefusal = SkillsRevisionConflict
   | (SkillRefusal<'skill_not_verified'> & { readonly ids: readonly string[] });
 
 type CheckBotSkills = (ids: readonly string[], expectedRevision?: string) => SkillsSelectionRefusal | undefined;
