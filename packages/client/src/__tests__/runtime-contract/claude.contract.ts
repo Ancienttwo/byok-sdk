@@ -1,5 +1,7 @@
+import { spawn } from 'node:child_process';
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { expect, vi } from 'vitest';
 import { ClaudeAdapter, type ClaudeAdapterOptions } from '../../adapters/claude/claude-adapter';
 import { ClaudeStreamSession } from '../../adapters/claude/stream-session';
@@ -7,6 +9,7 @@ import { sessionCredentialRedactor } from '../../runtime/claude-session-runtime'
 import { memoryClaude } from '../fixtures/memory-claude';
 import { QUALIFIED_CLAUDE_VERSION } from '../../adapters/claude/claude-version';
 import { CLAUDE_ABSENT_ISOLATION_SOURCES } from '../../adapters/claude/claude-capabilities';
+import { objectRecord } from '../../adapters/shared-rules';
 import { createAutoToolAuthorizationGate } from '../../tool-authorization';
 import {
   baseEnv, check, contractTarget, createSandbox, defineRuntimeCases, defineRuntimeContract, detectWith, draftText, egressCheck, expectAuth,
@@ -70,6 +73,23 @@ const submitThroughToolSearch: ProviderScript = request => {
   return { kind: 'text', chunks: CONTRACT_REPLY_CHUNKS };
 };
 
+function captureToolResults(blocks: Record<string, unknown>[]): typeof spawn {
+  return ((command: string, args: string[], options: Parameters<typeof spawn>[2]) => {
+    const child = spawn(command, args, options);
+    if (child.stdout !== null) createInterface({ input: child.stdout }).on('line', line => {
+      let frame: Record<string, unknown> | undefined;
+      try { frame = objectRecord(JSON.parse(line)); } catch { return; }
+      const content = objectRecord(frame?.message)?.content;
+      if (frame?.type !== 'user' || !Array.isArray(content)) return;
+      for (const item of content) {
+        const block = objectRecord(item);
+        if (block?.type === 'tool_result') blocks.push(block);
+      }
+    });
+    return child;
+  }) as typeof spawn;
+}
+
 /**
  * One contract turn as an Agent task: a Host MCP server, a CLAUDE.md in the
  * Agent home, a user CLAUDE.md, output style and MCP server in the Claude
@@ -100,7 +120,9 @@ async function turn(mode: 'inherit' | 'excluded', agentStyle = false) {
     await fs.writeFile(path.join(memory, 'MEMORY.md'), `- ${MEMORY_MARKER}\n`);
     await fs.writeFile(path.join(box.workspace, 'CLAUDE.md'), `# Project\n\n${PROJECT_MARKER}\n`);
     await fs.writeFile(path.join(box.root, 'CLAUDE.md'), `# Ancestor\n\n${ANCESTOR_MARKER}\n`);
+    const nativeToolResults: Record<string, unknown>[] = [];
     const options: ClaudeAdapterOptions = mode === 'excluded' ? { agentUserContext: 'excluded', agentSessionPersistence: 'disabled' } : {};
+    if (target.mode === 'qualified' && mode === 'excluded' && !agentStyle) options.spawnFn = captureToolResults(nativeToolResults);
     const events = await runTurn(adapter(options), 'Call the submit_result tool, then finish.', {
       workspaceDir: box.workspace, agentHome: box.workspace, env: runtimeEnv(box.home, config, provider.origin, recorder.env),
       mcpServers: { host },
@@ -108,7 +130,7 @@ async function turn(mode: 'inherit' | 'excluded', agentStyle = false) {
     const transcripts = existsSync(path.join(config, 'projects'))
       ? (await fs.readdir(path.join(config, 'projects'), { recursive: true })).filter(name => String(name).endsWith('.jsonl'))
       : [];
-    return { events, provider, calls: await readReceipt(receipt), userSpawned: spawned(userReceipt), transcripts };
+    return { events, nativeToolResults, provider, calls: await readReceipt(receipt), userSpawned: spawned(userReceipt), transcripts };
   } finally {
     await provider.close();
   }
@@ -177,9 +199,21 @@ defineRuntimeContract(`claude runtime contract (${target.mode} ${target.expected
   }),
   skills: skip('runtime declares capabilities.skills: false'),
   'mcp.submitResult': check(async () => {
-    const { calls, events } = await excluded();
+    const { calls, events, nativeToolResults } = await excluded();
     expect(events.at(-1)?.type).toBe('turn_end');
     expect(calls).toEqual([expect.objectContaining({ name: 'submit_result', arguments: { summary: 'runtime contract' } })]);
+    if (target.mode !== 'qualified') return;
+    const result = events.find(event => event.type === 'tool_result' && event.mcp?.server === 'host' && event.mcp.tool === 'submit_result');
+    if (result?.type !== 'tool_result' || result.toolCallId === undefined) throw new Error('Missing correlated host.submit_result tool_result');
+    const native = nativeToolResults.find(block => block.tool_use_id === result.toolCallId);
+    if (native === undefined) throw new Error('Missing native tool_result for host.submit_result');
+    if (Object.hasOwn(native, 'is_error')) {
+      expect(native.is_error).toBe(false);
+      expect(result).toHaveProperty('isError', false);
+    } else {
+      expect(result).not.toHaveProperty('isError');
+    }
+    console.info('Claude host.submit_result native is_error', Object.hasOwn(native, 'is_error') ? 'false' : 'absent');
   }),
   'instructions.project': check(async () => {
     expect((await excluded()).provider.saw(PROJECT_MARKER)).toBe(true);

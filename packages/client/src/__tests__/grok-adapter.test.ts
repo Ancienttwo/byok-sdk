@@ -217,7 +217,7 @@ describe('GrokAdapter sessions', () => {
     expect(await turn(s)).toEqual([
       { type: 'progress', text: 'Let me look. ' },
       { type: 'tool_use', tool: 'run_terminal_command', toolCallId: 'call-1', input: { command: 'ls' } },
-      { type: 'tool_result', tool: 'run_terminal_command', toolCallId: 'call-1', output: { content: [{ type: 'text', text: 'a.txt' }], exitCode: 0 } },
+      { type: 'tool_result', tool: 'run_terminal_command', toolCallId: 'call-1', isError: false, output: { content: [{ type: 'text', text: 'a.txt' }], exitCode: 0 } },
       { type: 'progress', text: 'Found a.txt.' },
       usage,
       { type: 'turn_end' },
@@ -248,7 +248,7 @@ describe('GrokAdapter sessions', () => {
       { type: 'subagent_start', agentPath },
       { type: 'progress', text: 'child-says-hi', agentPath },
       { type: 'tool_use', tool: 'read_file', toolCallId, agentPath, input: {} },
-      { type: 'tool_result', tool: 'read_file', toolCallId, agentPath, output: {} },
+      { type: 'tool_result', tool: 'read_file', toolCallId, agentPath, isError: false, output: {} },
       { type: 'usage', inputTokens: 12, outputTokens: 3, contextTokens: 17, contextWindow: 1000, contextSource: 'provider', agentPath },
       { type: 'subagent_end', agentPath },
       { type: 'progress', text: 'parent-answer' }, usage, { type: 'turn_end' },
