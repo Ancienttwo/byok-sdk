@@ -2,7 +2,8 @@ import { ErrorBoundary, Scroll, Text, View, type JSX } from "nsh";
 import type { HostItem } from "../../../../../src/widgets/types.ts";
 import { t } from "../../../i18n.ts";
 import { Button, Card, CardHeader, cx, Empty } from "../../../ui/index.ts";
-import { bodyHeight, frameOf, stateNotice } from "./catalog.ts";
+import type { SubmissionNotice } from "./actions.ts";
+import { bodyHeight, frameOf, isActionComponent, stateNotice } from "./catalog.ts";
 import type { DataTableModel } from "./data.ts";
 import { DataView } from "./DataTable.tsx";
 
@@ -40,15 +41,21 @@ function Frame(props: { item: HostItem; onExpand?: () => void; children?: JSX.El
   );
 }
 
-/** The fixed-height body, and the notice line, which keeps its height when it is blank. */
-function Body(props: { item: HostItem; notice: string; children?: JSX.Element }) {
+/**
+ * The fixed-height body, the Submit row of an action component, and the notice line. The row and the line keep their
+ * height when they are blank.
+ */
+function Body(props: { item: HostItem; notice: string; failed?: boolean; action?: JSX.Element; children?: JSX.Element }) {
   return (
     <View class="gap-3">
       <Scroll class={bodyHeight(props.item.component)} contentClass="gap-2">
         {props.children}
       </Scroll>
+      <If when={isActionComponent(props.item.component)}>
+        <View class="h-8 flex-row items-center">{props.action}</View>
+      </If>
       <View testID={`widget-${props.item.id}-notice`} accessibilityLiveRegion="polite" class="h-4">
-        <Text class="text-xs text-muted-foreground truncate">{props.notice}</Text>
+        <Text class={cx("text-xs truncate", props.failed ? "text-destructive" : "text-muted-foreground")}>{props.notice}</Text>
       </View>
     </View>
   );
@@ -60,6 +67,10 @@ export interface WidgetShellProps<T extends HostItem> {
   draw: (item: () => T) => JSX.Element;
   /** Builds the Data tables without the drawing, so they stay available when the drawing fails (ADR-053 D1). */
   tables: (item: T) => readonly DataTableModel[];
+  /** Draws the Submit row of an action component. */
+  action?: (item: () => T) => JSX.Element;
+  /** The notice of an action component, whose only Host state is `ready`. */
+  notice?: (item: T) => SubmissionNotice;
   /** Opens the Expand panel. The owner mounts it outside the List, which unmounts the row that scrolls away. */
   onExpand: () => void;
 }
@@ -78,7 +89,12 @@ export function WidgetShell<T extends HostItem>(props: WidgetShellProps<T>) {
               </Body>
             )}
           >
-            <Body item={item()} notice={stateNotice(item())}>
+            <Body
+              item={item()}
+              notice={props.notice ? props.notice(item()).text : stateNotice(item())}
+              failed={props.notice?.(item()).failed}
+              action={props.action?.(item)}
+            >
               <If when={item().state !== "empty"} else={<Empty title={t("widget.empty")} />}>
                 {props.draw(item)}
               </If>

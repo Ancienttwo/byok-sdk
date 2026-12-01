@@ -8,10 +8,16 @@ import { translations } from "./translations.ts";
 /** The newest spec version this renderer draws. */
 const SPEC_VERSION: number = 1;
 
-export type DrawnComponent = BlockComponent | "tabs";
+/** The components that submit an action. A widget has at most one, its own top-level component (ADR-053 D7.3). */
+export type ActionComponent = "choice" | "form" | "confirm_action";
+export type DrawnComponent = BlockComponent | "tabs" | ActionComponent;
 export type DrawnItem = Extract<HostItem, { component: DrawnComponent }>;
-/** What a drawing and its Data table read: a whole item, or one block of a `tabs` item. */
-export type Content = Block | { component: "tabs"; props: BasePropsMap["tabs"] };
+export type ActionItem = Extract<HostItem, { component: ActionComponent }>;
+export type ActionContent = { [K in ActionComponent]: { component: K; props: BasePropsMap[K] } }[ActionComponent];
+/** What a read-only drawing reads: a whole item, or one block of a `tabs` item. */
+export type ReadOnlyContent = Block | { component: "tabs"; props: BasePropsMap["tabs"] };
+/** What a Data table reads. */
+export type Content = ReadOnlyContent | ActionContent;
 
 /**
  * The components this renderer draws, each with one body height for every state and rev: the List moves the rows
@@ -28,7 +34,12 @@ const BODY_HEIGHTS: Readonly<Record<DrawnComponent, string>> = {
   metric_tiles: "h-36",
   link: "h-32",
   tabs: "h-56",
+  choice: "h-48",
+  form: "h-56",
+  confirm_action: "h-16",
 };
+
+const ACTION_COMPONENTS: readonly string[] = ["choice", "form", "confirm_action"] satisfies ActionComponent[];
 
 const isDrawnComponent = (component: string): component is DrawnComponent => Object.hasOwn(BODY_HEIGHTS, component);
 
@@ -37,8 +48,14 @@ export const bodyHeight = (component: string) => (isDrawnComponent(component) ? 
 export const isDrawn = (item: HostItem): item is DrawnItem =>
   item.specVersion <= SPEC_VERSION && isDrawnComponent(item.component);
 
+/** Also true for an item that this renderer does not draw: its card keeps the height of the Submit row (ADR-053 D2). */
+export const isActionComponent = (component: string) => ACTION_COMPONENTS.includes(component);
+
+export const isAction = (item: DrawnItem): item is ActionItem => isActionComponent(item.component);
+
 /** The block types that `tabs` may hold: no nested `tabs`, and nothing that acts (ADR-053 D7.3). */
-export const isBlock = (component: string) => isDrawnComponent(component) && component !== "tabs";
+export const isBlock = (component: string) =>
+  isDrawnComponent(component) && component !== "tabs" && !isActionComponent(component);
 
 export function loadWidgetTranslations(): void {
   addTranslations(translations);
@@ -58,6 +75,9 @@ export const TONES: Readonly<Record<Variant, Tone>> = {
   negative: { badge: "danger", symbol: "✕", text: "text-destructive" },
   warning: { badge: "warning", symbol: "!", text: "text-warning" },
 };
+
+/** The text with its tone's symbol, if it has one. */
+export const toned = (text: string, variant: Variant) => [TONES[variant].symbol, text].filter(Boolean).join(" ");
 
 export const componentName = (component: string) =>
   isDrawnComponent(component) ? t(`widget.component.${component}`) : component;

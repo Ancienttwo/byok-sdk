@@ -149,15 +149,13 @@ describe("read-only widget cards (ADR-053)", () => {
     expect(height(app, "widget-w22")).toBe(before);
   });
 
-  test("an unknown component, an action component or a newer spec version has no control", async () => {
+  test("a component that is not drawn or a newer spec version has no control", async () => {
     const app = await launch();
     const cases = [
-      ["w18", "w18", "confirm_action", 1],
-      ["w19", "w19", "form", 1],
-      ["w20", "w20", "choice", 1],
       ["w06", "w6", "relative_trend", 1],
       ["unknown component", "w99", "hologram", 1],
       ["newer spec", "w92", "key_value", 2],
+      ["newer choice", "w95", "choice", 2],
     ] as const;
     for (const [name, id, component, version] of cases) {
       await show(app, name);
@@ -175,6 +173,149 @@ describe("read-only widget cards (ADR-053)", () => {
     expect(app.shows("role:table[Data connection]")).toBe(true);
     await app.keyboard.press("escape");
     expect(app.shows("role:tab[Data]")).toBe(false);
+  });
+});
+
+describe("action widget cards (ADR-053 D7.5)", () => {
+  const sent = (app: App, ...submissions: object[]) => app.texts().includes(`sent ${JSON.stringify(submissions)}`);
+  const FREQUENCY = "role:combobox[How often should the report arrive?]";
+
+  async function choose(app: App, combobox: string, option: string): Promise<void> {
+    await app.press(combobox);
+    await app.waitFor(`role:option[${option}]`);
+    await app.press(`role:option[${option}]`);
+    await app.waitUntil(() => !app.shows("role:option"));
+  }
+
+  test("a single choice sends its one option, and nothing before there is one", async () => {
+    const app = await launch();
+    await show(app, "w20");
+    expect(app.enabled("id:widget-w20-submit")).toBe(false);
+    await choose(app, FREQUENCY, "Monthly, first trading day");
+    await app.press("id:widget-w20-submit");
+    expect(sent(app, { action: "report.frequency", values: { choice: "monthly" } })).toBe(true);
+  });
+
+  test("a multi choice names its range, and sends its options in option order", async () => {
+    const app = await launch();
+    await show(app, "w21");
+    expect(app.shows("text:Choose 1 to 3")).toBe(true);
+    expect(app.enabled("id:widget-w21-submit")).toBe(false);
+    for (const label of ["Shareholding", "Price trend", "Peer comparison", "Watchlist changes"]) {
+      await app.press(`role:checkbox[${label}]`);
+    }
+    expect(app.enabled("id:widget-w21-submit")).toBe(false);
+    await app.press("role:checkbox[Peer comparison]");
+    await app.press("role:checkbox[Watchlist changes]");
+    expect(app.accessibility("role:checkbox[Price trend]")?.checked).toBe("true");
+    await app.press("id:widget-w21-submit");
+    expect(sent(app, { action: "report.sections", values: { choices: ["price", "holders"] } })).toBe(true);
+  });
+
+  test("a form starts from its defaults and waits for its required select", async () => {
+    const app = await launch();
+    await show(app, "w19");
+    expect(app.enabled("id:widget-w19-submit")).toBe(false);
+    await choose(app, "role:combobox[Condition]", "Daily move beyond ±5%");
+    await app.press("role:switch[Include weekend digests]");
+    await app.press("id:widget-w19-submit");
+    const values = { instrument: "HBLH", condition: "move_5pct", channel: "in_app", weekends: true };
+    expect(sent(app, { action: "alert.create", values })).toBe(true);
+  });
+
+  test("a destructive form leaves out a cleared select and asks first, with the default text", async () => {
+    const app = await launch();
+    await show(app, "clean up");
+    await choose(app, "role:combobox[Folder]", "No selection");
+    await app.press("id:widget-w94-submit");
+    await app.waitFor("id:widget-confirmation");
+    expect(app.shows("text:Confirm this action")).toBe(true);
+    expect(app.shows("text:This sends the action “Clean up” to the Bot.")).toBe(true);
+    await app.press("id:widget-confirmation-submit");
+    await app.waitUntil(() => !app.shows("id:widget-confirmation"));
+    expect(sent(app, { action: "clean", values: { notify: true } })).toBe(true);
+  });
+
+  test("confirm_action sends only from the confirm button of its alert dialog", async () => {
+    const app = await launch();
+    await show(app, "w18");
+    const closed = () => app.waitUntil(() => !app.shows("id:widget-confirmation"));
+    const ask = async () => {
+      await app.press("id:widget-w18-submit");
+      await app.waitFor("id:widget-confirmation");
+    };
+    await ask();
+    expect(app.accessibility("id:widget-confirmation")?.role).toBe("alertdialog");
+    expect(app.shows("text:Remove HBLH from your watchlist?")).toBe(true);
+    expect(app.shows("id:widget-confirmation-cancel >> text:Keep")).toBe(true);
+    await app.press("id:widget-confirmation-cancel");
+    await closed();
+    await ask();
+    await app.keyboard.press("escape");
+    await closed();
+    expect(sent(app)).toBe(true);
+
+    await ask();
+    await app.press("id:widget-confirmation-submit");
+    await closed();
+    expect(sent(app, { action: "watchlist.remove", values: {} })).toBe(true);
+  });
+
+  test("a confirmation asked for an older rev is not open", async () => {
+    const app = await launch();
+    await show(app, "w18");
+    await app.press("id:next-rev");
+    await app.press("id:set-ask rev 1");
+    expect(app.shows("id:widget-confirmation")).toBe(false);
+    await app.press("id:widget-w18-submit");
+    await app.waitFor("id:widget-confirmation");
+  });
+
+  test("a call disables the controls, a failure does not, and only acceptedActions locks them, at one height", async () => {
+    const app = await launch();
+    await show(app, "w20");
+    const card = height(app, "widget-w20");
+    expect(card ?? 0).toBeGreaterThan(0);
+    await choose(app, FREQUENCY, "Monthly, first trading day");
+    const expectState = (line: string, enabled: boolean) => {
+      expect(notice(app, "widget-w20", line)).toBe(true);
+      expect(app.enabled(FREQUENCY)).toBe(enabled);
+      expect(app.enabled("id:widget-w20-submit")).toBe(enabled);
+      expect(app.shows("text:Monthly, first trading day")).toBe(true);
+      expect(height(app, "widget-w20")).toBe(card);
+    };
+    await app.press("id:set-running");
+    expectState("Submitting…", false);
+    await app.press("id:set-failed");
+    expectState("✕ The operation failed.", true);
+    await app.press("id:set-accepted");
+    expectState("✓ Submitted · ✕ The operation failed.", false);
+    await app.press("id:set-idle");
+    expectState("✓ Submitted", false);
+    await app.press("id:next-rev");
+    expect(app.shows("text:w20 · revision 2")).toBe(true);
+    expectState("✓ Submitted", false);
+  });
+
+  test("a newer rev keeps the draft and does not lock the controls", async () => {
+    const app = await launch();
+    await show(app, "w20");
+    await choose(app, FREQUENCY, "Monthly, first trading day");
+    await app.press("id:next-rev");
+    expect(app.shows("text:w20 · revision 2")).toBe(true);
+    expect(app.shows("text:Monthly, first trading day")).toBe(true);
+    expect(app.enabled(FREQUENCY)).toBe(true);
+    expect(app.enabled("id:widget-w20-submit")).toBe(true);
+  });
+
+  test("a failed drawing keeps the height, and shows the Data table without Submit", async () => {
+    const app = await launch();
+    await show(app, "w20");
+    const card = height(app, "widget-w20");
+    await show(app, "failed choice");
+    expect(app.count("id:widget-w20 >> role:table")).toBe(1);
+    expect(app.shows("text:Send anyway")).toBe(false);
+    expect(height(app, "widget-w20")).toBe(card);
   });
 });
 
