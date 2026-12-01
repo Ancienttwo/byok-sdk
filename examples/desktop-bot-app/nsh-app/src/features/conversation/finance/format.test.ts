@@ -72,3 +72,8 @@ test("a difference keeps the decimals of its inputs, without binary noise", () =
   expect(formatDifference({ kind: "per_share", current: 0.0002, previous: 0.0001 }, "en")).toEqual({ direction: "up", text: "▲ +0.0001" });
   expect(formatDifference({ kind: "per_share", current: 1.5e-7, previous: 1e-7 }, "en")).toEqual({ direction: "up", text: "▲ +0.00000005" });
 });
+
+test("a difference of values with more than 100 decimals is not rounded", () => {
+  expect(formatDifference({ kind: "percent", current: 1e-101, previous: 0 }, "en")).toEqual({ direction: "up", text: `▲ +0.${"0".repeat(100)}1 pp` });
+  expect(formatDifference({ kind: "percent", current: 1e-101, previous: 1e-101 }, "en")).toEqual({ direction: "flat", text: "• ±0 pp" });
+});

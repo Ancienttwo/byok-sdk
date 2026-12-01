@@ -96,9 +96,15 @@ function decimals(value: number): number {
   return Math.max(0, (mantissa.split(".")[1] ?? "").length - Number(exponent));
 }
 
-/** An exact decimal difference has no more decimals than its inputs, so this rounding removes only binary noise. */
-const subtract = (current: number, previous: number) =>
-  Number((current - previous).toFixed(Math.max(decimals(current), decimals(previous))));
+/**
+ * An exact decimal difference has no more decimals than its inputs, so this rounding removes only binary noise.
+ * `toFixed` throws above 100 decimals, so such a difference is not rounded.
+ */
+function subtract(current: number, previous: number): number {
+  const difference = current - previous;
+  const places = Math.max(decimals(current), decimals(previous));
+  return places > 100 ? difference : Number(difference.toFixed(places));
+}
 
 /** Two percent figures differ by percentage points; a relative change goes to `formatPercentChange`. */
 export function formatDifference(comparison: Comparison, locale: RoleLocale): Delta {
