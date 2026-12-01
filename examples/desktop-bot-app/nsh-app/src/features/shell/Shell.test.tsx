@@ -149,10 +149,7 @@ describe("BYOK NSH Shell, Recovery, Tray & Login Item (Slice 3)", () => {
     const updated = makeStoredStatus({ display_name: "Renamed ZAI Tray", profile_revision: "rev-2" });
     let listCalls = 0;
     let submitCalls = 0;
-    let releaseSubmit = () => {};
-    const submitGate = new Promise<void>((resolve) => {
-      releaseSubmit = resolve;
-    });
+    let checkedWhileSubmitting: Promise<void> | undefined;
 
     const app = await open("../../../App.tsx", {
       platform: "macos",
@@ -165,7 +162,8 @@ describe("BYOK NSH Shell, Recovery, Tray & Login Item (Slice 3)", () => {
         }
         if (method === "keys.submit") {
           submitCalls += 1;
-          await submitGate;
+          checkedWhileSubmitting = checkWhileSubmitting();
+          await checkedWhileSubmitting;
           return updated;
         }
         if (method === "k8.view") {
@@ -181,22 +179,26 @@ describe("BYOK NSH Shell, Recovery, Tray & Login Item (Slice 3)", () => {
     await app.type("id:keys-field-display_name", "Renamed ZAI Tray");
     expect(app.enabled("id:keys-save-btn")).toBe(true);
 
-    const saving = app.press("id:keys-save-btn");
-    await app.waitUntil(() => submitCalls === 1 && !app.enabled("id:keys-save-btn"));
+    // Drive the pending phase from the handler so whichever step serves it can finish.
+    // The test also awaits the checks because NSH sends handler errors to the app.
+    async function checkWhileSubmitting(): Promise<void> {
+      await app.waitUntil(() => submitCalls === 1 && !app.enabled("id:keys-save-btn"));
 
-    await app.window("main").pressClose();
-    expect(app.quit()).toBe(false);
-    expect(app.window("main").state()?.visible).toBe(false);
+      await app.window("main").pressClose();
+      expect(app.quit()).toBe(false);
+      expect(app.window("main").state()?.visible).toBe(false);
 
-    await app.reopen();
-    expect(app.quit()).toBe(false);
-    expect(app.window("main").state()?.visible).toBe(true);
-    expect(app.shows("id:keys-screen")).toBe(true);
-    expect(app.enabled("id:keys-save-btn")).toBe(false);
-    expect(submitCalls).toBe(1);
+      await app.reopen();
+      expect(app.quit()).toBe(false);
+      expect(app.window("main").state()?.visible).toBe(true);
+      expect(app.shows("id:keys-screen")).toBe(true);
+      expect(app.enabled("id:keys-save-btn")).toBe(false);
+      expect(submitCalls).toBe(1);
+    }
 
-    releaseSubmit();
-    await saving;
+    await app.press("id:keys-save-btn");
+    await app.waitUntil(() => checkedWhileSubmitting !== undefined);
+    await checkedWhileSubmitting;
     await app.waitFor("id:keys-receipt");
     expect(app.shows("text:Saved Renamed ZAI Tray")).toBe(true);
   });
@@ -308,10 +310,7 @@ describe("BYOK NSH Shell, Recovery, Tray & Login Item (Slice 3)", () => {
     };
     let restoreCalls = 0;
     let restartCalls = 0;
-    let rejectRestore = (_err: Error) => {};
-    const restoreGate = new Promise<never>((_resolve, reject) => {
-      rejectRestore = reject;
-    });
+    let checkedWhileRestoring: Promise<void> | undefined;
 
     const app = await open("../../../App.tsx", {
       platform: "macos",
@@ -319,7 +318,7 @@ describe("BYOK NSH Shell, Recovery, Tray & Login Item (Slice 3)", () => {
       height: 820,
       modules: shellModules(
         stoppedHost,
-        (method) => {
+        async (method) => {
           if (method === "shell.state") {
             return {
               host: stoppedHost,
@@ -329,7 +328,9 @@ describe("BYOK NSH Shell, Recovery, Tray & Login Item (Slice 3)", () => {
           }
           if (method === "shell.restore") {
             restoreCalls += 1;
-            return restoreGate;
+            checkedWhileRestoring = checkWhileRestoring();
+            await checkedWhileRestoring;
+            throw new Error("Restore snapshot corrupt");
           }
           if (method === "keys.list") {
             return [];
@@ -349,13 +350,15 @@ describe("BYOK NSH Shell, Recovery, Tray & Login Item (Slice 3)", () => {
     await app.press("id:recovery-restore-btn");
     await app.waitFor("id:recovery-restore-confirm");
 
-    const confirming = app.press("id:recovery-restore-confirm");
-    await app.waitUntil(() => restoreCalls === 1 && !app.enabled("id:sidebar-restart-host"));
-    await app.keyboard.press("mod+shift+r");
-    expect(restartCalls).toBe(0);
+    async function checkWhileRestoring(): Promise<void> {
+      await app.waitUntil(() => restoreCalls === 1 && !app.enabled("id:sidebar-restart-host"));
+      await app.keyboard.press("mod+shift+r");
+      expect(restartCalls).toBe(0);
+    }
 
-    rejectRestore(new Error("Restore snapshot corrupt"));
-    await confirming;
+    await app.press("id:recovery-restore-confirm");
+    await app.waitUntil(() => checkedWhileRestoring !== undefined);
+    await checkedWhileRestoring;
     await app.waitFor("id:recovery-error");
     expect(app.shows("text:Restore failed: The operation failed.")).toBe(true);
     expect(app.texts().join(" ")).not.toContain("Restore snapshot corrupt");
