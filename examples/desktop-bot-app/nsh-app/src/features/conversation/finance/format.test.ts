@@ -23,6 +23,7 @@ test("a large count is shortened, and the rounded value picks the unit", () => {
 
 test("the other kinds keep their digits and are never shortened", () => {
   expect(inEachLocale({ kind: "per_share", value: 0.0435 })).toEqual(["0.0435", "0.0435", "0.0435"]);
+  expect(inEachLocale({ kind: "per_share", value: 1e-21 })).toEqual(Array(3).fill(`0.${"0".repeat(20)}1`));
   expect(inEachLocale({ kind: "per_share", value: 12345.678 })).toEqual(["12,345.678", "12,345.678", "12,345.678"]);
   expect(inEachLocale({ kind: "percent", value: 1.23 })).toEqual(["1.23%", "1.23%", "1.23%"]);
   expect(inEachLocale({ kind: "ratio", value: 23.456 })).toEqual(["23.456×", "23.456×", "23.456×"]);

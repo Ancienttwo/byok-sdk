@@ -32,8 +32,8 @@ const UNIT_SIZES: Readonly<Record<AmountUnit, number>> = {
   hundred_million: 1e8,
 };
 
-/** Keeps every digit, so a small nonzero price never shows as 0: `Intl` rounds to three decimals by default. */
-const digits = (magnitude: number) => formatNumber(magnitude, { maximumFractionDigits: 20 });
+/** Keeps every digit, so a small nonzero price never shows as 0: 17 significant digits are enough for any number. */
+const digits = (magnitude: number) => formatNumber(magnitude, { maximumSignificantDigits: 17 });
 
 const percent = (magnitude: number) => `${digits(magnitude)}%`;
 
