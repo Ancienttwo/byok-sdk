@@ -191,3 +191,24 @@ with the native Select focus and keyboard behavior. The change has no added moti
 scripts so the setting remains usable in every locale. Status rows retain glyphs and use translated labels. The
 sidebar and fact columns size proportionally, and action rows can wrap. Windows Inputs and Textareas retain
 `font-cjk` for every selected language.
+
+---
+
+## 12. Motion Inventory — Conversation Widget Cards (#2555)
+
+Written before `src/features/conversation/widgets/` implementation. It covers the read-only cards (S1) and the `choice`, `form` and `confirm_action` cards (S2). Every state change accounts for tool, tokens, and reduced motion:
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Card state changes (`ready`, `partial`, `empty`, `degraded`, `failed`, `upgrade_required`) | Instant swap inside a body of one fixed height per component and a notice line that keeps its height when it is blank, so the card keeps its height; every notice is text, never color alone | Identical |
+| A newer rev replaces the card's content | Instant: the body is drawn again for the new rev, which also clears a failed drawing. While each rev stays a supported card, the header, the footer and the Expand button stay mounted; a change to or from `upgrade_required` replaces the whole card | Identical |
+| `Progress` value changes | Instant: the indicator takes its new width with the new rev, and the percentage is always shown as text | Identical |
+| `Progress` without a value (indeterminate) | The indicator keeps a fixed third of the track and pulses (`animate-pulse`); text says that the work is in progress | `motion-reduce:animate-none`: the indicator stays still, and the text stays |
+| Tab selection in a `tabs` card | `Tabs` sliding `segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`); the blocks swap at once inside the fixed-height body | `motion-reduce:transition-none` on the label color; selection stays explicit via `accessibilityState={{ selected }}` and the semibold label |
+| Expand and link hover, press and focus | `Button` `MOTION_CLASSES.buttonPress`; `LinkText` hover opacity; both show `FOCUS_RING_CLASS` | Button transitions and press scale are off; the link's hover change is instant |
+| Expand panel opening or closing | `Sheet` from the right, with Escape and backdrop dismissal | The native `Sheet` settles at once |
+| `choice` and `form` values change | `Checkbox` and `Switch` with their own `MOTION_CLASSES`; the `Select` popup uses `popupTransition`. A check mark, the thumb position or the chosen title shows the value, never color alone | Each control follows its own reduced-motion rule; the value changes at once |
+| Submit becomes available or unavailable | Instant `disabled` style on `Button`, in a row that keeps its height in every state | Identical |
+| A submission runs, fails or is accepted | Instant: the controls are disabled while it runs and after it is accepted, and the values stay visible. Submit shows its `loading` icon while it runs. The notice line shows "Submitting…", "✕" and the error, or "✓ Submitted", and is announced politely. The card keeps its height | Identical |
+| Confirmation opens or closes | `Dialog role="alertdialog"` with `animation={dialogAnimation()}`. Cancel, the close button, Escape and the backdrop submit nothing. A newer rev closes it | `dialogAnimation()` resolves to `"none"`: the dialog appears and leaves at once |
+| Drag / swipe / throw | None in these cards | N/A |
