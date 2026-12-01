@@ -1,10 +1,11 @@
 import { mount, signal, Text, View, type JSX } from "nsh";
+import { Menu } from "nsh/desktop";
 import { ADDED, GOLDEN, LIVE_UPDATES } from "../../../../../src/widgets/fixtures.ts";
 import type { HostItem } from "../../../../../src/widgets/types.ts";
 import { openAllowedExternalUrl } from "../../../links.ts";
 import { Button, MarkdownView, Progress } from "../../../ui/index.ts";
 import { WidgetConfirmation } from "./ActionCard.tsx";
-import { actionOf, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./actions.ts";
+import { actionOf, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./actions.ts";
 import { loadWidgetTranslations, type ActionItem, type DrawnItem } from "./catalog.ts";
 import { dataTables } from "./data.ts";
 import { WidgetCard, WidgetPanel } from "./WidgetCard.tsx";
@@ -24,7 +25,7 @@ const linkOutcome = signal("none");
 /** What the owner of an action card keeps. */
 const draft = signal<WidgetDraft>({});
 const status = signal<SubmissionStatus>({ state: "idle" });
-const askedRev = signal<number | null>(null);
+const asked = signal<ConfirmationRequest | null>(null);
 const accepted = signal(false);
 const sent = signal<readonly WidgetSubmission[]>([]);
 const submit = (submission: WidgetSubmission) => sent.update((all) => [...all, submission]);
@@ -32,7 +33,7 @@ const submit = (submission: WidgetSubmission) => sent.update((all) => [...all, s
 function show(name: string): void {
   draft.set({});
   status.set({ state: "idle" });
-  askedRev.set(null);
+  asked.set(null);
   accepted.set(false);
   sent.set([]);
   selected.set(name);
@@ -44,7 +45,8 @@ const CONTROLS: Readonly<Record<string, () => void>> = {
   running: () => status.set({ state: "running" }),
   failed: () => status.set({ state: "failed", message: "The operation failed." }),
   accepted: () => accepted.set(true),
-  "ask rev 1": () => askedRev.set(1),
+  "ask rev 1": () => asked.set({ widgetId: "w18", rev: 1, actionId: "watchlist.remove" }),
+  "other widget": () => replaced.update((on) => !on),
 };
 
 const golden = (name: string): HostItem => [...GOLDEN, ...LIVE_UPDATES].find((fixture) => fixture.name === name)!.item;
@@ -96,15 +98,15 @@ function Stage(props: { item: HostItem; allowedOrigins?: readonly string[] }) {
         draft={draft()}
         status={status()}
         onDraftChange={(next) => draft.set(next)}
-        onConfirm={(rev) => askedRev.set(rev)}
+        onConfirm={(request) => asked.set(request)}
         onSubmit={submit}
       />
       <WidgetConfirmation
         item={props.item}
-        rev={askedRev()}
+        request={asked()}
         draft={draft()}
         status={status()}
-        onClose={() => askedRev.set(null)}
+        onClose={() => asked.set(null)}
         onSubmit={submit}
       />
       <WidgetPanel item={props.item} open={expanded()} onOpenChange={(open) => expanded.set(open)} />
@@ -112,9 +114,12 @@ function Stage(props: { item: HostItem; allowedOrigins?: readonly string[] }) {
   );
 }
 
-/** The item as the Host sends it after the buttons: a newer rev, or a new object of the same rev that is accepted. */
+/**
+ * The item as the Host sends it after the controls: a newer rev, or a new object of the same rev that is accepted. It
+ * can also be another widget, which differs only in its id.
+ */
 const live = (item: ActionItem): HostItem =>
-  ({ ...item, rev: revised() ? 2 : 1, ...(accepted() ? { acceptedActions: [actionOf(item).actionId] } : {}) }) as HostItem;
+  ({ ...item, id: replaced() ? "w89" : item.id, rev: revised() ? 2 : 1, ...(accepted() ? { acceptedActions: [actionOf(item).actionId] } : {}) }) as HostItem;
 const ACTIONS = ["w18", "w19", "w20", "w21"].map((name) => [name, golden(name) as ActionItem] as const);
 
 function FailsOnce(props: { rev: number }) {
@@ -199,6 +204,16 @@ const CASES: Readonly<Record<string, () => JSX.Element>> = {
 
 loadWidgetTranslations();
 
+// An open dialog covers the buttons, but not these shortcuts.
+Menu.setApplicationMenu([{
+  label: "Stage",
+  submenu: [
+    { label: "Running", shortcut: "mod+1", onSelect: () => CONTROLS["running"]!() },
+    { label: "Failed", shortcut: "mod+2", onSelect: () => CONTROLS["failed"]!() },
+    { label: "Other widget", shortcut: "mod+3", onSelect: () => CONTROLS["other widget"]!() },
+  ],
+}]);
+
 mount(() => (
   <View class="flex-1 bg-background p-4 gap-3">
     <View class="flex-row flex-wrap gap-1">
@@ -216,6 +231,7 @@ mount(() => (
       </Each>
     </View>
     <Text testID="link-outcome">{`link ${linkOutcome()}`}</Text>
+    <Text testID="asked">{`asked ${JSON.stringify(asked())}`}</Text>
     <Text testID="sent">{`sent ${JSON.stringify(sent())}`}</Text>
     <View testID="stage">
       <Each of={selected() === "" ? [] : [selected()]}>{(name) => CASES[name()]!()}</Each>

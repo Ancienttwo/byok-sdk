@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { effect, Text, untracked, View } from "nsh";
 import type { BasePropsMap, FormField } from "../../../../../src/widgets/spec.ts";
 import type { HostItem } from "../../../../../src/widgets/types.ts";
 import { formatNumber, t } from "../../../i18n.ts";
@@ -6,20 +6,20 @@ import { Button, Checkbox, Dialog, Field, Select, Switch } from "../../../ui/ind
 import {
   actionOf, choiceRange, chosenIds, confirmationText, isDestructive, isLocked, needsConfirmation, NO_VALUE, selectValue,
   singleChoice, submissionNotice, submissionOf, toggleValue, withValue,
-  type SubmissionStatus, type WidgetDraft, type WidgetSubmission,
+  type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission,
 } from "./actions.ts";
 import { isAction, isDrawn, type ActionItem } from "./catalog.ts";
 import { dataTables } from "./data.ts";
 import { WidgetShell } from "./WidgetShell.tsx";
 
-/** The owner keeps all of this by widget id: a recycled List cell loses its signals (ADR-053 D2). */
+/** The owner keeps the draft and the status by widget id: a recycled List cell loses its signals (ADR-053 D2). */
 export interface ActionProps {
   /** `{}` until the reader changes something. */
   draft: WidgetDraft;
   status: SubmissionStatus;
   onDraftChange: (draft: WidgetDraft) => void;
-  /** Submit needs a confirmation first. The owner keeps this rev and passes it to `WidgetConfirmation`. */
-  onConfirm: (rev: number) => void;
+  /** Submit needs a confirmation first. The owner keeps this request for `WidgetConfirmation`. */
+  onConfirm: (request: ConfirmationRequest) => void;
   onSubmit: (submission: WidgetSubmission) => void;
 }
 
@@ -133,8 +133,11 @@ function SubmitButton(props: Omit<ActionProps, "onDraftChange"> & { item: Action
   const press = () => {
     const current = submission();
     if (current === null) return;
-    if (needsConfirmation(props.item)) props.onConfirm(props.item.rev);
-    else props.onSubmit(current);
+    if (needsConfirmation(props.item)) {
+      props.onConfirm({ widgetId: props.item.id, rev: props.item.rev, actionId: current.action });
+    } else {
+      props.onSubmit(current);
+    }
   };
   return (
     <Button
@@ -182,18 +185,40 @@ export const actionItem = (item: HostItem) => (isDrawn(item) && isAction(item) ?
 
 export interface WidgetConfirmationProps extends Pick<ActionProps, "draft" | "status" | "onSubmit"> {
   item: HostItem;
-  /** The rev from `onConfirm`, or `null`. A newer rev can change the action, so it closes the dialog. */
-  rev: number | null;
-  /** Clears `rev`. It runs on every way out, and before `onSubmit` when the reader confirms. */
+  /**
+   * The last request from `onConfirm`, or `null`. The dialog is open, and Confirm submits, only while it matches `item`
+   * and its action can be submitted. The owner keeps one request, not one per widget, and passes it whatever `item` is,
+   * so that a change of `item` closes it for good.
+   */
+  request: ConfirmationRequest | null;
+  /**
+   * The owner sets `request` to `null` at once. This runs on every way out, before `onSubmit` when the reader confirms,
+   * and as soon as `request` no longer matches or its action cannot be submitted. The owner also sets it to `null` when
+   * this unmounts.
+   */
   onClose: () => void;
 }
 
-/** The confirmation of one widget's action. The owner mounts it outside the List, like `WidgetPanel`. */
+/**
+ * The confirmation of one widget's action. The owner mounts it outside the List, like `WidgetPanel`, and only once: a
+ * second one with another item would clear the request.
+ */
 export function WidgetConfirmation(props: WidgetConfirmationProps) {
+  const pending = () => {
+    const item = actionItem(props.item);
+    const request = props.request;
+    if (item === null || request === null || request.widgetId !== item.id || request.rev !== item.rev) return null;
+    const submission = submissionOf(item, props.draft, props.status);
+    return submission?.action === request.actionId ? submission : null;
+  };
+  // Clears a request that can no longer be confirmed, so that the dialog does not open again when the item or the
+  // status changes back. It is outside the `If`, because an item that this renderer does not draw also closes it.
+  effect(() => {
+    if (props.request !== null && pending() === null) untracked(() => props.onClose());
+  });
   return (
     <If when={actionItem(props.item)}>
       {(item) => {
-        const pending = () => (props.rev === item().rev ? submissionOf(item(), props.draft, props.status) : null);
         const text = () => confirmationText(item());
         const confirm = () => {
           const submission = pending();

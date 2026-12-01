@@ -24,6 +24,13 @@ export interface WidgetSubmission {
   readonly values: Readonly<Record<string, string | boolean | readonly string[]>>;
 }
 
+/** The one action, of one widget at one rev, that a confirmation is for. */
+export interface ConfirmationRequest {
+  readonly widgetId: string;
+  readonly rev: number;
+  readonly actionId: string;
+}
+
 /** The draft value that leaves an optional select out. No option has it: an identifier is never empty. */
 export const NO_VALUE = "";
 
