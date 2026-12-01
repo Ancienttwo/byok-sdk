@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { McpToolsetConfig } from '@byok-sdk/client';
+import { writeJsonAtomically } from './atomic-json.ts';
 import type { McpToolsetsFile } from './types.ts';
 
 export const mcpToolsetsFile = (hostStorageRoot: string): string => path.join(hostStorageRoot, 'host', 'mcp-toolsets.json');
@@ -54,21 +54,7 @@ export function mcpToolsetsStore(file: string) {
       return parse(file, text);
     },
     async write(next: McpToolsetsFile): Promise<void> {
-      await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-      // A crashed writer may leave a temp file. Each write claims its own path without following links.
-      const temp = `${file}.${randomUUID()}.tmp`;
-      const handle = await open(temp, 'wx', 0o600);
-      try {
-        try {
-          await handle.writeFile(JSON.stringify(next));
-        } finally {
-          await handle.close();
-        }
-        await rename(temp, file);
-      } catch (error) {
-        await unlink(temp).catch(() => {});
-        throw error;
-      }
+      await writeJsonAtomically(file, next);
     },
   };
 }
