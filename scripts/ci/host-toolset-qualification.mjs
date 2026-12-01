@@ -24,7 +24,7 @@ const browser = installedPath('BYOK_HOST_TOOLSET_BROWSER');
 const desktop = installedPath('BYOK_HOST_TOOLSET_DESKTOP');
 const chrome = installedPath('BYOK_HOST_TOOLSET_CHROME');
 const codex = installedPath('BYOK_CONTRACT_CODEX_BIN');
-const providerKeyName = 'BYOK_CONTRACT_CODEX_PROVIDER_KEY';
+const providerKeyName = 'HOST_TOOLSET_CODEX_PROVIDER_KEY';
 const placeholder = 'sk-runtime-contract-placeholder';
 const open = 'agent_browser_open';
 const profiles = 'agent_browser_tools_profiles';
@@ -67,7 +67,7 @@ async function writeProviderConfig(runtime, box, baseUrl) {
     '[model_providers.contract]', 'name = "contract"', `base_url = "${baseUrl}"`, 'wire_api = "responses"',
     `env_key = "${providerKeyName}"`, 'supports_websockets = false', '',
   ].join('\n'), { mode: 0o600 });
-  return { CODEX_HOME: dir, BYOK_CODEX_BIN: codex, [providerKeyName]: placeholder };
+  return { CODEX_HOME: dir, [providerKeyName]: placeholder };
 }
 
 async function withDaemon(runtime, box, provider, mcpToolsets, run) {
@@ -76,7 +76,8 @@ async function withDaemon(runtime, box, provider, mcpToolsets, run) {
   const previousAttempts = recorder.attempts.length;
   try {
     const providerEnv = await writeProviderConfig(runtime, box, provider.baseUrl);
-    const env = { ...baseEnv(box.home), ...recorder.env, ...providerEnv };
+    // The SDK resolves this executable in the parent. Its child policy rejects BYOK_* names.
+    const env = { ...baseEnv(box.home), ...recorder.env, ...providerEnv, ...(runtime === 'codex' ? { BYOK_CODEX_BIN: codex } : {}) };
     await withProcessEnv(env, async () => {
       const daemon = createDaemon({
         productName: 'Host toolset qualification', productId: 'host-toolset-qualification',
