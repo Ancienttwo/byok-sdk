@@ -5,7 +5,7 @@ import { historyRowFromTurn, RetentionRefused, type ContextTurn } from '@byok-sd
 import type { DueWake } from '@byok-sdk/server';
 import { HostLedger, type ExecutionTemplate, type Json } from '@byok-sdk/server/execution-core';
 import type { HostStore } from '../store/store.ts';
-import type { BotProfile, Roster, TurnProjection, WidgetCaller } from '../store/types.ts';
+import type { BotProfile, InputEntry, Roster, TurnProjection, WidgetActionSubmission, WidgetCaller } from '../store/types.ts';
 
 type BotServer = ConstructorParameters<typeof BotCollaboration>[0] & MessageServer;
 
@@ -111,8 +111,16 @@ export class Conversation {
    * input; an input whose K8 commit is unknown is finished at the next open through `inputRoot`. Returns the Turn id.
    */
   async send(actionId: string, botId: string, text: string): Promise<string> {
-    const entry = this.options.store.recordInput(actionId, botId, text);
-    if (entry.turnId !== undefined) return entry.turnId;
+    return this.sendInput(this.options.store.recordInput(actionId, botId, text));
+  }
+
+  /** The store returns the original input on replay, even if the action is gone from the current widget. */
+  async submitWidgetAction(submission: WidgetActionSubmission): Promise<string> {
+    return this.sendInput(this.options.store.recordWidgetAction(submission));
+  }
+
+  private async sendInput({ actionId, botId, text, turnId: bound }: InputEntry): Promise<string> {
+    if (bound !== undefined) return bound;
     const turnId = await this.bot.input(actionId, text, botId);
     this.options.store.bindInput(actionId, turnId);
     return turnId;

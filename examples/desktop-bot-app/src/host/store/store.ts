@@ -2,19 +2,27 @@ import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { SQLITE_USER_OBJECT, sqliteOpenPath } from '@byok-sdk/core/sqlite-node';
 import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
+import { checkWidgetAction, widgetActionText } from '../../widgets/actions.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import { BASE_PROPS, FINANCE_SNAPSHOTS, isPlainObject, type BaseModelArgs } from '../../widgets/spec.ts';
 import type { BaseItem, FinanceItem, HostItem, RenderWidgetResult, WidgetErrorCode, WidgetFailure, WidgetOutcome } from '../../widgets/types.ts';
 import { buildWidgetItem } from '../../widgets/validate.ts';
-import type { BotProfile, BotRow, Roster, TranscriptEntry, TurnProjection, TurnRecord, WidgetCaller, WidgetRecord } from './types.ts';
+import type { BotProfile, BotRow, InputEntry, Roster, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission, WidgetCaller, WidgetRecord } from './types.ts';
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const WIDGETS = `
 INSERT INTO meta (key, value) VALUES ('widget_seq', 0);
 CREATE TABLE widgets (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL,
   anchor INTEGER NOT NULL CHECK (anchor >= 0), item TEXT NOT NULL) STRICT;
 CREATE INDEX widgets_bot ON widgets (bot_id, id);
 CREATE INDEX widgets_turn ON widgets (turn_id);
+`;
+const WIDGET_ACTIONS = `
+CREATE TABLE widget_actions (
+  widget_id INTEGER NOT NULL REFERENCES widgets (id), action TEXT NOT NULL,
+  action_key TEXT NOT NULL REFERENCES entries (action_id),
+  PRIMARY KEY (widget_id, action)
+) STRICT;
 `;
 const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT;
@@ -27,7 +35,8 @@ CREATE TABLE turns (turn_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, root TEXT NO
   concluded INTEGER NOT NULL DEFAULT 0, retained INTEGER NOT NULL DEFAULT 0) STRICT;
 CREATE INDEX turns_bot ON turns (bot_id, seq);
 INSERT INTO meta (key, value) VALUES ('schema', ${SCHEMA_VERSION}), ('team_revision', 0);
-${WIDGETS}`;
+${WIDGETS}
+${WIDGET_ACTIONS}`;
 /** Each step upgrades from its key to the next version. */
 const MIGRATIONS = {
   1: `
@@ -37,6 +46,9 @@ const MIGRATIONS = {
   `,
   2: `${WIDGETS}
     UPDATE meta SET value = 3 WHERE key = 'schema';
+  `,
+  3: `${WIDGET_ACTIONS}
+    UPDATE meta SET value = 4 WHERE key = 'schema';
   `,
 } as const;
 
@@ -55,6 +67,14 @@ export class StoreConflictError extends Error {
   }
 }
 
+/** A new widget submission that could not be validated. */
+export class WidgetActionInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'WidgetActionInputError';
+  }
+}
+
 /** A file in another format than this Host's store. It is refused before any write and left as it is. */
 export class StoreFormatError extends Error {
   constructor(message: string) {
@@ -70,8 +90,8 @@ function assertSupportedStore(db: DatabaseSync, file: string): 'empty' | keyof t
   const meta = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).get();
   if (meta === undefined) throw new StoreFormatError(`Host store ${file} holds tables but no schema version`);
   const version = db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value: number } | undefined;
-  if (version?.value !== 1 && version?.value !== 2 && version?.value !== SCHEMA_VERSION) {
-    throw new StoreFormatError(`Host store ${file} has schema ${String(version?.value)}; this Host reads 1, 2 or ${SCHEMA_VERSION}`);
+  if (version?.value !== 1 && version?.value !== 2 && version?.value !== 3 && version?.value !== SCHEMA_VERSION) {
+    throw new StoreFormatError(`Host store ${file} has schema ${String(version?.value)}; this Host reads 1, 2, 3 or ${SCHEMA_VERSION}`);
   }
   return version.value;
 }
@@ -148,7 +168,7 @@ function widgetOf(row: WidgetRow): WidgetRecord {
   if (!isPlainObject(item) || item.kind !== 'widget' || item.specVersion !== 1 || item.id !== `w${row.id}`
     || !Number.isInteger(item.rev) || (item.rev as number) < 1 || (item.rev as number) > WIDGET_LIMITS.revsPerWidget
     || !isPlainObject(item.props) || !fitsComponent(item)
-    || (item.acceptedActions !== undefined && !(Array.isArray(item.acceptedActions) && item.acceptedActions.every(id => typeof id === 'string')))) {
+    || Object.hasOwn(item, 'acceptedActions')) {
     throw new StoreFormatError(`Invalid item for widget ${row.id}`);
   }
   // SAFETY: The envelope was checked above, and only `buildWidgetItem` makes the items that this store writes.
@@ -295,18 +315,54 @@ export class HostStore {
     if (row.archived === 1) throw new StoreConflictError(`Bot ${botId} is archived`);
   }
 
+  private entryByActionId(actionId: string): EntryRow | undefined {
+    return this.db.prepare(`SELECT * FROM entries WHERE action_id = ?`).get(actionId) as EntryRow | undefined;
+  }
+
+  private insertInput(actionId: string, botId: string, text: string): InputEntry {
+    this.requireBot(botId);
+    const row = this.db.prepare(`INSERT INTO entries (kind, bot_id, action_id, text, at) VALUES ('input', ?, ?, ?, ?) RETURNING *`)
+      .get(botId, actionId, text, this.now()) as unknown as EntryRow;
+    return entryOf(row) as InputEntry;
+  }
+
   /** Writes a user send keyed by its action id before K8 sees it. A retry with the same arguments returns the first entry. */
-  recordInput(actionId: string, botId: string, text: string): Extract<TranscriptEntry, { kind: 'input' }> {
+  recordInput(actionId: string, botId: string, text: string): InputEntry {
     return this.transaction(() => {
-      const prior = this.db.prepare(`SELECT * FROM entries WHERE action_id = ?`).get(actionId) as EntryRow | undefined;
+      const prior = this.entryByActionId(actionId);
       if (prior) {
         if (prior.kind !== 'input' || prior.bot_id !== botId || prior.text !== text) throw new StoreConflictError(`Action ${actionId} was committed with other arguments`);
-        return entryOf(prior) as Extract<TranscriptEntry, { kind: 'input' }>;
+        return entryOf(prior) as InputEntry;
       }
-      this.requireBot(botId);
-      const row = this.db.prepare(`INSERT INTO entries (kind, bot_id, action_id, text, at) VALUES ('input', ?, ?, ?, ?) RETURNING *`)
-        .get(botId, actionId, text, this.now()) as unknown as EntryRow;
-      return entryOf(row) as Extract<TranscriptEntry, { kind: 'input' }>;
+      return this.insertInput(actionId, botId, text);
+    });
+  }
+
+  /** Commits a first submission against the current revision, or returns the input already bound to that action. */
+  recordWidgetAction({ botId, widgetId, action, actionKey, values }: WidgetActionSubmission): InputEntry {
+    const id = Number(widgetId.slice(1));
+    if (!Number.isSafeInteger(id) || `w${id}` !== widgetId) throw new WidgetActionInputError('Unknown widget for this Bot');
+    return this.transaction(() => {
+      const row = this.db.prepare(`SELECT * FROM widgets WHERE id = ? AND bot_id = ?`).get(id, botId) as WidgetRow | undefined;
+      if (!row) throw new WidgetActionInputError('Unknown widget for this Bot');
+      // Encode the ID as JSON so SQLite's UTF-8 text preserves even a lone UTF-16 surrogate.
+      const storedAction = JSON.stringify(action);
+      const binding = this.db.prepare(`SELECT action_key FROM widget_actions WHERE widget_id = ? AND action = ?`)
+        .get(id, storedAction) as { action_key: string } | undefined;
+      if (binding) {
+        if (binding.action_key !== actionKey) throw new StoreConflictError('Widget action was committed with another action key');
+        const input = this.entryByActionId(actionKey);
+        if (input?.kind !== 'input' || input.bot_id !== botId) throw new StoreFormatError(`Invalid input binding for widget ${id}`);
+        return entryOf(input) as InputEntry;
+      }
+
+      const { item } = widgetOf(row);
+      const checked = checkWidgetAction(item, action, values);
+      if (!checked.ok) throw new WidgetActionInputError(checked.message);
+      if (this.entryByActionId(actionKey)) throw new StoreConflictError(`Action ${actionKey} was already committed`);
+      const input = this.insertInput(actionKey, botId, widgetActionText(item, checked.values));
+      this.db.prepare(`INSERT INTO widget_actions (widget_id, action, action_key) VALUES (?, ?, ?)`).run(id, storedAction, actionKey);
+      return input;
     });
   }
 
@@ -322,9 +378,9 @@ export class HostStore {
   }
 
   /** Inputs written to the transcript whose K8 commit is not recorded yet: a restart resolves them through `inputRoot`. */
-  unboundInputs(): Array<Extract<TranscriptEntry, { kind: 'input' }>> {
+  unboundInputs(): InputEntry[] {
     return (this.db.prepare(`SELECT * FROM entries WHERE kind = 'input' AND turn_id IS NULL ORDER BY seq`).all() as unknown as EntryRow[])
-      .map(row => entryOf(row) as Extract<TranscriptEntry, { kind: 'input' }>);
+      .map(row => entryOf(row) as InputEntry);
   }
 
   /** Advances the Bot's context epoch. A retry with the same action id writes nothing. */
@@ -426,7 +482,16 @@ export class HostStore {
 
   /** The Bot's widgets in the order of their numeric ids. */
   widgets(botId: string): WidgetRecord[] {
-    return (this.db.prepare(`SELECT * FROM widgets WHERE bot_id = ? ORDER BY id`).all(botId) as unknown as WidgetRow[]).map(widgetOf);
+    const rows = this.db.prepare(`SELECT w.*, (
+      SELECT json_group_array(json(a.action) ORDER BY e.seq) FROM widget_actions a
+      JOIN entries e ON e.action_id = a.action_key AND e.bot_id = w.bot_id
+      WHERE a.widget_id = w.id AND e.kind = 'input' AND e.turn_id IS NOT NULL
+    ) AS accepted_actions FROM widgets w WHERE w.bot_id = ? ORDER BY w.id`).all(botId) as unknown as (WidgetRow & { accepted_actions: string })[];
+    return rows.map(row => {
+      const record = widgetOf(row);
+      const acceptedActions = JSON.parse(row.accepted_actions) as string[];
+      return acceptedActions.length === 0 ? record : { ...record, item: { ...record.item, acceptedActions } };
+    });
   }
 
   /** The Bot's Turns in transcript order. */

@@ -2,10 +2,10 @@ import { isPlainObject, type BasePropsMap, type FormField } from './spec.ts';
 import type { HostItem } from './types.ts';
 
 // Pick from each member so the component still narrows its props.
-type ActionWidget<T extends HostItem = HostItem> = T extends HostItem ? Pick<T, 'component' | 'props'> : never;
-type ActionValues = { choice: string } | { choices: string[] } | Record<string, string | boolean>;
+export type ActionWidget<T extends HostItem = HostItem> = T extends HostItem ? Pick<T, 'component' | 'props'> : never;
+export type ActionValues = { choice: string } | { choices: string[] } | Record<string, string | boolean>;
 type ActionFailure = { ok: false; message: string };
-type ActionResult = { ok: true; values: ActionValues } | ActionFailure;
+export type ActionResult = { ok: true; values: ActionValues } | ActionFailure;
 
 function refuse(message: string): ActionFailure {
   return { ok: false, message };
@@ -59,11 +59,14 @@ type SelectOption = Extract<FormField, { type: 'select' }>['options'][number];
 function checkForm(props: BasePropsMap['form'], values: Record<string, unknown>): ActionResult {
   const fields: readonly FormField[] = props.fields;
   const entries: [string, string | boolean][] = [];
-  for (const key of Reflect.ownKeys(values)) {
-    const field = fields.find(field => field.id === key);
-    if (!field) return refuse('Form values must contain only declared fields');
+  for (const field of fields) {
+    if (field.type !== 'toggle' && field.type !== 'select') return refuse('Widget form has an unsupported field type');
+    if (!Object.hasOwn(values, field.id)) {
+      if (field.type === 'toggle' || field.required) return refuse(`Form field ${JSON.stringify(field.id)} is required`);
+      continue;
+    }
 
-    const value = ownValue(values, key);
+    const value = ownValue(values, field.id);
     if (field.type === 'toggle') {
       if (typeof value !== 'boolean') return refuse(`Form field ${JSON.stringify(field.id)} must be a boolean`);
     } else if (typeof value !== 'string' || !field.options.some((option: SelectOption) => option.value === value)) {
@@ -71,15 +74,46 @@ function checkForm(props: BasePropsMap['form'], values: Record<string, unknown>)
     }
     entries.push([field.id, value]);
   }
-
-  for (const field of fields) {
-    if ((field.type === 'toggle' || field.required) && !Object.hasOwn(values, field.id)) {
-      return refuse(`Form field ${JSON.stringify(field.id)} is required`);
-    }
-  }
+  if (entries.length !== Reflect.ownKeys(values).length) return refuse('Form values must contain only declared fields');
 
   // fromEntries creates own data properties for field IDs such as __proto__.
   return { ok: true, values: Object.fromEntries(entries) };
+}
+
+type InteractiveWidget = Extract<ActionWidget, { component: 'choice' | 'form' | 'confirm_action' }>;
+
+/** Projects a successful check with the same widget. Quoting keeps labels and IDs on their own lines. */
+export function widgetActionText(widget: ActionWidget, values: ActionValues): string {
+  // A successful check picks an interactive component and its matching value shape.
+  const { component, props } = widget as InteractiveWidget;
+  const spec = component === 'confirm_action' ? props.action : props.submit;
+  const quote = JSON.stringify;
+  const labelAndId = (label: string, id: string) => `${quote(label)} (${quote(id)})`;
+  const lines = [`Widget action ${labelAndId(spec.label, spec.actionId)}`];
+
+  if (component === 'confirm_action') {
+    lines.push(`Confirmed: ${quote(props.description)}`);
+  } else if (component === 'choice') {
+    const ids = props.mode === 'single' ? [(values as { choice: string }).choice] : (values as { choices: string[] }).choices;
+    lines.push(`Prompt: ${quote(props.prompt)}`);
+    for (const option of props.options) {
+      if (ids.includes(option.id)) lines.push(`Selected ${labelAndId(option.label, option.id)}`);
+    }
+  } else {
+    const submitted = values as Record<string, string | boolean>;
+    for (const field of props.fields) {
+      if (!Object.hasOwn(submitted, field.id)) continue;
+      const value = submitted[field.id];
+      const heading = labelAndId(field.label, field.id);
+      if (field.type === 'toggle') {
+        lines.push(`${heading}: ${value}`);
+      } else {
+        const option = field.options.find((candidate: SelectOption) => candidate.value === value)!;
+        lines.push(`${heading}: ${labelAndId(option.label, option.value)}`);
+      }
+    }
+  }
+  return lines.join('\n');
 }
 
 /** Checks a new submission against the already validated props of the current widget (ADR-053 D7.5, step 3). */

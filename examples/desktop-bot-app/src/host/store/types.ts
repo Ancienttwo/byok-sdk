@@ -36,6 +36,17 @@ export type TranscriptEntry =
   | { readonly seq: number; readonly kind: 'reply'; readonly botId: string; readonly turnId: string; readonly taskId: string; readonly text: string; readonly at: number }
   | { readonly seq: number; readonly kind: 'clear'; readonly botId: string; readonly actionId: string; readonly at: number };
 
+export type InputEntry = Extract<TranscriptEntry, { kind: 'input' }>;
+
+/** The identity and values of a widget action, before validation against the current item. */
+export interface WidgetActionSubmission {
+  readonly botId: string;
+  readonly widgetId: string;
+  readonly action: string;
+  readonly actionKey: string;
+  readonly values: unknown;
+}
+
 /** A `bot-turn:<id>` projection value, as K8 publishes it. */
 export type TurnProjection = Turn & { readonly owner: string; readonly reason?: string };
 
