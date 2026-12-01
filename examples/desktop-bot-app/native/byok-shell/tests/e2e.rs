@@ -972,6 +972,7 @@ process.stdin.on('end', () => {{
     );
 
     // Hung keys.profilesChanged after custody receipt returns bounded `catalog_refresh_timeout`.
+    // The deadline must also cover the custody child's Node start, not just the hung refresh.
     let fast_custody_hung_host = write_node_script(
         tmp.path(),
         "hung-refresh.mjs",
@@ -1015,7 +1016,7 @@ if (arg) {
         SecretBytes::from_string(
             r#"{"op":"replace_secret","profileRef":"w","secret":"ok"}"#.to_owned(),
         ),
-        Duration::from_millis(200),
+        Duration::from_secs(10),
         None,
         Some(&sup),
     )
