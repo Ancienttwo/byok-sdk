@@ -265,14 +265,18 @@ const scaled = { ...priced, unit };
 const companyScaled = { ...dated, unit: unit.optional() };
 const financeDetail = z.string().max(L.financeDetailChars);
 
-function uniqueMetrics(metrics: readonly z.output<typeof metric>[], ctx: Ctx): void {
+type CompanyMetrics = {
+  metrics: readonly Metric[];
+  companies: readonly z.output<typeof company>[];
+};
+
+function uniqueMetrics(metrics: readonly Metric[], ctx: Ctx): void {
   unique(ctx, metrics.map(({ id }) => id), index => [index, 'id']);
 }
 
 /** Every metric maps every company so that a missing figure keeps its key. */
 function coversMatrix(
-  ctx: Ctx, snapshot: { metrics: readonly z.output<typeof metric>[]; companies: readonly z.output<typeof company>[] },
-  member: string, matrix: Record<string, object>,
+  ctx: Ctx, snapshot: CompanyMetrics, member: string, matrix: Record<string, object>,
 ): void {
   const codes = snapshot.companies.map(({ code }) => code);
   unique(ctx, codes, index => ['companies', index, 'code']);
@@ -282,8 +286,7 @@ function coversMatrix(
 }
 
 function checkCompanyUnits(
-  ctx: Ctx, snapshot: { metrics: readonly z.output<typeof metric>[]; companies: readonly z.output<typeof company>[]; unit?: z.output<typeof unit> },
-  singleCurrency: boolean,
+  ctx: Ctx, snapshot: CompanyMetrics & { unit?: AmountUnit }, singleCurrency: boolean,
 ): void {
   const hasAmount = snapshot.metrics.some(({ kind }) => kind === 'amount');
   if (hasAmount && snapshot.unit === undefined) rule(ctx, ['unit'], 'required', 'Amount metrics need a unit');
@@ -521,7 +524,7 @@ export type ActionSpec = z.output<typeof actionSpec>;
 export type FormField = z.output<typeof formField>;
 export type MetricId = z.output<typeof identifier>;
 export type Metric = z.output<typeof metric>;
-export type AmountUnit = FinanceSnapshotMap['metric_compare']['unit'];
+export type AmountUnit = z.output<typeof unit>;
 export type SnapshotRef = z.output<typeof snapshotRef>;
 export type ISODate = z.output<typeof isoDate>;
 

@@ -240,6 +240,9 @@ describe('snapshots', () => {
     ['a gap after the warm-up', 'price_trend', {
       ...priceTrend, movingAverages: [{ window: 2, values: priceTrend.bars.map((_, index) => index < 2 ? null : 1) }],
     }, ['/movingAverages/0/values/1 gap']],
+    ['five moving averages plus close', 'price_trend', {
+      ...priceTrend, movingAverages: Array.from({ length: 5 }, () => priceTrend.movingAverages[0]),
+    }, ['/movingAverages maxItems']],
     ['a relative series that does not line up', 'relative_trend', withSeries([1]), ['/series/0/values misaligned']],
     ['a relative series without a base', 'relative_trend', withSeries(relativeTrend.dates.map((_, index) => index === 0 ? null : 1)), ['/series/0/values/0 base']],
     ['periods out of order', 'financial_trend', { ...priced, periods: [period('2025-12-31'), period('2024-12-31')] }, ['/periods/1/periodEnd order']],
@@ -277,6 +280,7 @@ describe('snapshots', () => {
     expect(finance.ok && base.ok).toBe(true);
     payload.values.roe.HBLH = 999;
     payload.metrics[0]!.label = 'changed';
+    payload.metrics.push({ ...payload.metrics[0]! });
     payload.companies[0]!.name = 'changed';
     args.props.title = 'changed';
     table.props.rows[0]!.a = 'changed';
@@ -303,7 +307,7 @@ describe('snapshots', () => {
     const schema = z.fromJSONSchema(JSON.parse(JSON.stringify(jsonSchema)));
     const accepts = (id: string) => schema.safeParse({
       ...comparison,
-      metrics: [{ ...roeMetric, id }],
+      metrics: [roeMetric],
       values: { [id]: { current: 1, previous: null } },
     }).success;
     expect(['roe', 'ebitda', '__proto__', '', 'x'.repeat(65)].map(accepts)).toEqual([true, true, true, false, false]);

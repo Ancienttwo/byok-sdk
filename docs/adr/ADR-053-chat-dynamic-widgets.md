@@ -223,7 +223,7 @@ type HostItem = BaseItem | FinanceItem;
 | `failed` | `resolve` 在 pointer 未命中或快照不符时写入 | 不是 Host 状态。渲染器绘制一个已校验条目失败时显示，按 D1 退回 Data 表 |
 | `upgrade_required` | `resolve` 对未知组件或更高 `specVersion` 写入，附 `requestedSpecVersion` | 不是 Host 状态。渲染器遇到自己未实现的组件（D6 末段）或 `item.specVersion` 高于自身版本时显示 |
 
-`loading` 与 `unavailable` 留在 `handoff.md` 与 #2552 的八状态词表里，等有了产生者再进入 `HostItem` 类型。D2 的等高规则作用于实际出现的状态。渲染器的提示行文案：`partial` 为「显示 N / M」（来自 `page`），`degraded` 为快照中的缺口数，`empty`、`failed`、`upgrade_required` 为固定文案，`ready` 留同高空白（D2）。
+`loading` 与 `unavailable` 留在 `handoff.md` 与 #2552 的八状态词表里，等有了产生者再进入 `HostItem` 类型。D2 的等高规则作用于实际出现的状态。渲染器的提示行文案：`partial` 为「显示 N / M」（来自 `page`），`degraded` 为快照中的缺口数（`price_trend` 中均线预热段的 `null` 不计为缺口），`empty`、`failed`、`upgrade_required` 为固定文案，`ready` 留同高空白（D2）。
 
 #### D7.3 Base 目录（13 个）
 
@@ -282,7 +282,7 @@ interface BasePropsMap {
 type BaseComponent = keyof BasePropsMap;
 ```
 
-- **字符串上限**：120、200、4000、40 四档取自 D6，归属写在上面每个字段旁。D7 补两档：标识符（`actionId`、选项 `id`、字段 `id`、select 的 `value`、列 `key`）≤64，`url` ≤2048。artifact 的 `checkStrings` 按键名检查，`description`、`detail`、`body`、`key_value` 的字符串 `value` 与 `url` 都不在检查之列；v1 的 schema 逐字段给上限。
+- **字符串上限**：D6 有 120、200、4000、40、240 五档。Base 字段的上限写在上面每个字段旁，v1 新增的 240 档用于 finance 的事件条款与变动注释（D7.4）。D7 补两档：标识符（`actionId`、选项 `id`、字段 `id`、select 的 `value`、列 `key`）≤64，`url` ≤2048。artifact 的 `checkStrings` 按键名检查，`description`、`detail`、`body`、`key_value` 的字符串 `value` 与 `url` 都不在检查之列；v1 的 schema 逐字段给上限。
 - **`variant` 只在用它的组件上**：artifact 的 `CommonProps` 给每个组件都带了 `variant`，参考渲染器只在 `status` 上读取（`BASEB.status`），这是 `status` 自己的 prop。v1 把 `variant` 放在 `key_value` 行、`list` 的 status、`badge` 项与 `status` 上，其他组件不接受。
 - **tabs 的子块**：一层，子块不能是 `tabs`（D6）。artifact 的 `Block` 允许 `tabs` 以外的所有 base 组件；v1 去掉 `choice`、`form`、`confirm_action`。D2 按 widgetId 只保存一份草稿（表单值、选择、待确认的 actionKey），藏在未选中标签页里的操作面也不应存在，所以每个 widget 至多一个操作面，就是它的顶层组件。
 - **深度与 tabs**：D6 的 JSON 深度 8 按 artifact `depth()` 的算法计，参数对象本身为 1，原始值不加层。子块的 `props` 位于第 7 层，`props` 中只要有对象数组就到第 9 层：`key_value`、`table`、`list`、`badge`、`link` 为 9，带 `delta` 的 `metric_tiles` 为 10。所以在深度 8 之下，tabs 只能装 `text`、`status`、`progress`。本 ADR 保留 8，w23 记为深度负例（D7.8）。若要让 tabs 装表格类块，按 D6 开头的规则在 `src/widgets/` 中把深度改为 9（`metric_tiles` 需 10），附 fixture，不需要修订本 ADR。
@@ -320,7 +320,7 @@ interface FinanceSnapshotMap {
 }
 ```
 
-快照的固定成员对象保持封闭，多余的键报 `snapshot_invalid`。数据工具直接返回快照形状，Host 沿用 D5 解析规则 4 校验后原样复制（O4）。指标和公司映射按下表校验，键须由同一快照的 `metrics` 或 `companies` 声明，并完全覆盖对应列表。数据工具用 `null` 表示没有值的单元格，保留该单元格的键。这样渲染器能区分显式缺值与缺失的映射。
+快照的固定成员对象保持封闭，多余的键报 `snapshot_invalid`。数据工具直接返回快照形状，Host 在 D5 解析规则 4 中检查下表的对齐、引用与上限，失败报 `snapshot_invalid`，通过后原样复制（O4）。指标和公司映射的键须由同一快照的 `metrics` 或 `companies` 声明，并完全覆盖对应列表。数据工具用 `null` 表示没有值的单元格，保留该单元格的键。这样渲染器能区分显式缺值与缺失的映射。
 
 `MetricKind` 是封闭枚举。`kind` 缺失或未知均报 `snapshot_invalid`。Host 与渲染器都只读显式的 `kind`，无缺省值，不从 id 推断。新增指标时，数据工具声明唯一的 id、显示标签和适用的 kind，并按 id 填数据。渲染器直接显示快照的 `label` 并按下表格式化。指标标签保留数据工具提供的语言，切换界面语言时不改变（Q9、Q16）。
 
@@ -334,7 +334,7 @@ interface FinanceSnapshotMap {
 
 只有 `amount` 乘 `unit`。`metric_compare` 与 `statement_chart` 的 `currency`、`unit` 仍在快照顶层。`peer_comparison` 与 `metric_table` 有 `amount` 或 `per_share` 时，每个 `companies[].currency` 必填；有 `amount` 时，顶层 `unit` 必填。`peer_comparison` 对每个指标共用一根比例尺，涉币指标要求各公司币种相同。数据工具用同币种的公司做图表对比，需要保留不同币种时用 `metric_table`，渲染器按公司显示币种、不做换算。
 
-`metric_compare` 只比较报表指标。`reportKind`、`current` 和 `previous` 由数据工具填写，模型在 `props.metrics` 中选 2..3 个 id。`statement_chart` 的数据工具给出 `reportKind` 与各期的 `periodEnd`、`periodType`，渲染器据此显示报表与期间。既有快照的其他日期字段照旧。
+`metric_compare` 只比较报表指标。`reportKind`、`current` 和 `previous` 由数据工具填写，模型在 `props.metrics` 中选 2..3 个 id。快照声明的指标数量仅受 D5 的 64 KiB 单事件上限与 D6 的 64 KiB 条目上限约束。`statement_chart` 的数据工具给出 `reportKind` 与各期的 `periodEnd`、`periodType`，渲染器据此显示报表与期间。既有快照的其他日期字段照旧。
 
 | 组件 | 对齐与引用 | 可空 | 单位 | 数量上限 |
 |---|---|---|---|---|
@@ -397,7 +397,7 @@ v1 区分三类上限，artifact 的旧值与实际检查见下表。
 | 表格 50 行 8 列 | `tableRows` 50、`tableColumns` 8 | `checkCounts` 的 table 分支；`metric_table` 快照的公司 ≤7、指标 ≤50 |
 | list / key_value / 选项 / 表单字段 / tabs 为 50 / 30 / 12 / 12 / 6 | 同 | 选项只查 `choice`，不查 select 的 `options` |
 | 每条序列 250 点，每张图最多 5 条（`relative_trend` 最多 6 条） | `seriesPoints` 250、`seriesCount` 5 | `validateSnapshot` 对 `price_chart.points` 与 `price_trend.bars` 查 250，`relative_trend` 只查条数与对齐；v1 的检查范围见 D7.4 |
-| 字符串 120 / 200 / 4000 / 40，事件条款与变动注释 240 | 120 / 200 / 4000 / 40 | `checkStrings` 按键名检查，v1 逐字段校验（D7.3、D7.4） |
+| 字符串 120 / 200 / 4000 / 40，事件条款与变动注释 240 | 120 / 200 / 4000 / 40 / 240（v1 新增 `financeDetailChars`） | `checkStrings` 按键名检查，v1 逐字段校验（D7.3、D7.4） |
 
 #### D7.7 artifact 开放问题的裁定
 
@@ -561,5 +561,5 @@ O1–O4 已由 Owner 于 2026-11-27 裁定（[决议记录](https://github.com/A
   - Host 检查目标 widget 存在、属于同一 Bot、未被 clear 折叠、组件不变且 `rev` 未达上限，通过后以同一 id 写入 `rev + 1`。目标不存在、属于其他 Bot 或已被 clear 折叠时报 `widget_not_found`（D6）。
   - 参数与工具结果见 D7.1，跨 rev 交互见 D7.5，配额与替换规则见 D7.6–D7.7，fixture 见 D7.8。
 - **D7（已裁定）**：spec v1 初版依据 Owner 的 artifact 导出，在 [#2613](https://github.com/Ancienttwo/byok-sdk/pull/2613) 落地，见 D7。
-- **Finance 快照（已裁定，2026-12-01）**：Owner 在 [#2554 的决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2554#issuecomment-7311327435) 确认 D7.4 的快照形状，取代 Q9 原裁定。`specVersion` 保持 1。#2554 S2a（[#2638](https://github.com/Ancienttwo/byok-sdk/pull/2638)）只启用 base 目录，不写 finance 条目，因此 S2b 启用 finance 前无需迁移。S2b 按本修订更新 schema 与 fixture，Host 沿用 D5 与 O4 校验并原样复制快照。
+- **Finance 快照（已裁定，2026-12-01）**：Owner 在 [#2554 的决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2554#issuecomment-7311327435) 确认 D7.4 的快照形状，取代 Q9 原裁定。`specVersion` 保持 1。#2554 S2a（[#2638](https://github.com/Ancienttwo/byok-sdk/pull/2638)）先合并，只启用 base 目录，因此 S2b 启用 finance 前无需迁移。决议要求本 ADR 修订（[#2648](https://github.com/Ancienttwo/byok-sdk/pull/2648)）另经 Owner 授权后合并，S2b 随后推进。S2b 按本修订更新 schema 与 fixture，Host 沿用 D5 与 O4 校验并原样复制快照。S2b 合并前可直接回退本 ADR 修订；S2b 合并后须先回退 S2b。
 - **OQ1（D5 观测源，已裁定：进程内观测索引，2026-11-30）**：在 [#2554](https://github.com/Ancienttwo/byok-sdk/issues/2554) 裁定以同进程 daemon 有界 per-task MCP 观测索引为 `snapshotRef` 唯一来源，`server.tasks.activity` 仅用于展示，取代 `8362a3928` 版 D5 原「记录位置」（`server.tasks.activity`）规则（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2554#issuecomment-7276962355)）。仅适用于嵌入式 Host；溢出或重启使索引不完整/不可用，报 `snapshot_ref_unavailable`；接受「仅覆盖已被索引记录的事件、不证明并行兄弟调用边界」的限制，取代 `#2558` R2 进度边界。SDK 侧拆为 [#2626](https://github.com/Ancienttwo/byok-sdk/issues/2626)（`packages/**`），与本修订共同阻塞 `#2554` S2b。
