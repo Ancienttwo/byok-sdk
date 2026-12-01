@@ -107,7 +107,7 @@ function fakeModel(marker) {
 /** A new row for every run. `enabled: false` leaves every earlier profile as it is, and the Host's catalog does not read `enabled`. */
 async function saveProfile(profileRef, baseUrl) {
   const { hostStorageRoot } = resolveHostLayout({ productId: brand.productId, productName: brand.productName });
-  // The path of keysDbPath() in src/host/keys/launcher.ts. Importing that module would load the OS credential store code.
+  // The path of keysDbPath() in src/host/keys/launcher.ts. That module also loads platformSecretStore(), which this check must not use.
   const profiles = new SqliteProviderProfileStore({ path: path.join(hostStorageRoot, 'host', 'keys.db') });
   try {
     const now = new Date().toISOString();
