@@ -105,13 +105,14 @@ describe('form actions', () => {
     expect(checkWidgetAction({ component: 'form', props: form }, 'submit', values)).toEqual({ ok: true, values });
   });
 
-  it.each([
+  const invalidForms: { name: string; values: Record<string, unknown> }[] = [
     { name: 'a missing toggle with a default', values: { region: 'a' } },
     { name: 'a non-boolean toggle', values: { enabled: 'true', region: 'a' } },
     { name: 'a missing required select with a default', values: { enabled: false } },
     { name: 'an unlisted select value', values: { enabled: false, region: 'other' } },
     { name: 'an extra key', values: { enabled: false, region: 'a', toString: true } },
-  ])('refuses $name in a form', ({ values }) => {
+  ];
+  it.each(invalidForms)('refuses $name in a form', ({ values }) => {
     expectRefused(checkWidgetAction({ component: 'form', props: form }, 'submit', values));
   });
 });
