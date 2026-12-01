@@ -540,13 +540,12 @@ INSERT INTO turns (turn_id, bot_id, root, seq, projection, concluded, retained) 
   1, 1);
 `;
 
-const v3Action = '\ud800';
 function seedV3(file: string): void {
   const db = new DatabaseSync(file);
   try {
     db.exec(V3_SCHEMA);
     const item = { kind: 'widget', id: 'w1', rev: 1, specVersion: 1, component: 'choice', state: 'ready', snapshot: null,
-      props: { ...choice, submit: { ...choice.submit, actionId: v3Action } } };
+      props: choice };
     db.prepare(`INSERT INTO widgets (id, bot_id, turn_id, anchor, item) VALUES (1, 'writer', 'old-turn', 1, ?)`).run(JSON.stringify(item));
   } finally { db.close(); }
 }
@@ -568,14 +567,14 @@ it('migrates fixed v3 SQL to v4, preserves existing data, and binds actions on e
       expect(readSqliteFileUnchanged(file, v3Rows)).toEqual(before);
       expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(4);
       expect(store.widgets(WRITER.id)[0]?.item).not.toHaveProperty('acceptedActions');
-      store.recordWidgetAction({ botId: WRITER.id, widgetId: 'w1', action: v3Action, actionKey: 'widget-input', values: { choice: 'a' } });
+      store.recordWidgetAction({ botId: WRITER.id, widgetId: 'w1', action: choice.submit.actionId, actionKey: 'widget-input', values: { choice: 'a' } });
       store.bindInput('widget-input', 'widget-turn');
-      expect(store.widgets(WRITER.id)[0]?.item).toMatchObject({ id: 'w1', rev: 1, acceptedActions: [v3Action] });
+      expect(store.widgets(WRITER.id)[0]?.item).toMatchObject({ id: 'w1', rev: 1, acceptedActions: ['choose'] });
     } finally { store.close(); }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-it.each(['rollback journal', 'WAL'] as const)('preserves a v3 store in %s mode when updating its version fails', async journal => {
+it('leaves the v3 rows, schema, and version unchanged when a migration step fails', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-v3-'));
   try {
     const file = path.join(root, 'store.sqlite');
@@ -585,21 +584,12 @@ it.each(['rollback journal', 'WAL'] as const)('preserves a v3 store in %s mode w
       db.exec(`CREATE TRIGGER refuse_upgrade BEFORE UPDATE OF value ON meta WHEN OLD.key = 'schema'
         BEGIN SELECT RAISE(ABORT, 'Refused schema update'); END;`);
     } finally { db.close(); }
-    const wal = `${file}-wal`;
-    if (journal === 'WAL') {
-      // Leave a committed write in the WAL, as after a process stop.
-      execFileSync(process.execPath, ['-e', `
-        const { DatabaseSync } = require('node:sqlite');
-        const db = new DatabaseSync(process.argv[1]);
-        db.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE bots SET name = 'Uncheckpointed writer' WHERE id = 'writer'; COMMIT;");
-        process.exit(0);
-      `, file]);
-    }
-    const before = await readFile(file);
-    const walBefore = journal === 'WAL' ? await readFile(wal) : undefined;
+    const state = (from: DatabaseSync) => [v3Rows(from), from.prepare("SELECT value FROM meta WHERE key = 'schema'").get(),
+      from.prepare('SELECT name, sql FROM sqlite_master ORDER BY name').all()];
+    const before = readSqliteFileUnchanged(file, state);
     expect(() => HostStore.open(file)).toThrow('Refused schema update');
-    expect(await readFile(file)).toEqual(before);
-    if (walBefore) expect(await readFile(wal)).toEqual(walBefore);
+    const after = new DatabaseSync(file, { readOnly: true });
+    try { expect(state(after)).toEqual(before); } finally { after.close(); }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

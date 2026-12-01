@@ -197,45 +197,32 @@ export class HostStore {
   /** Opens the store and upgrades an older one in one transaction. Unsupported versions are refused before a writable open. */
   static open(file: string, now: () => number = Date.now): HostStore {
     const dbPath = sqliteOpenPath(file);
-    let reader: DatabaseSync | undefined;
-    let writer: DatabaseSync | undefined;
-    try {
-      if (file !== ':memory:' && statSync(dbPath, { throwIfNoEntry: false })) {
-        reader = new DatabaseSync(dbPath, { readOnly: true });
-        reader.exec('BEGIN');
-        const version = assertSupportedStore(reader, file);
-        // Pin an older WAL snapshot so a failed writer cannot checkpoint it when closing.
-        if (version === 'empty' || version === SCHEMA_VERSION || reader.prepare('PRAGMA journal_mode').get()?.journal_mode !== 'wal') {
-          reader.close();
-          reader = undefined;
-        }
+    if (file !== ':memory:' && statSync(dbPath, { throwIfNoEntry: false })) {
+      // A read-only SQLite connection sees committed WAL frames without checkpointing on close.
+      const reader = new DatabaseSync(dbPath, { readOnly: true });
+      try {
+        assertSupportedStore(reader, file);
+      } finally {
+        reader.close();
       }
-      const db = new DatabaseSync(dbPath);
-      writer = db;
-      const store = new HostStore(db, now);
+    }
+    const db = new DatabaseSync(dbPath);
+    const store = new HostStore(db, now);
+    try {
       // Recheck in case the existing file changed between the two opens.
       const version = assertSupportedStore(db, file);
-      db.exec('PRAGMA foreign_keys = ON;');
+      db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
       if (version !== SCHEMA_VERSION) {
-        // Keep uncommitted migration pages out of the WAL in case a schema step fails.
-        if (reader) db.exec('PRAGMA cache_spill = OFF;');
         store.transaction(() => {
           if (version === 'empty') db.exec(SCHEMA);
           else for (let from: number = version; from < SCHEMA_VERSION; from++) db.exec(MIGRATIONS[from as keyof typeof MIGRATIONS]);
         });
-        if (reader) db.exec('PRAGMA cache_spill = ON;');
+        db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
       }
-      reader?.close();
-      reader = undefined;
-      // A failed upgrade must not change the existing file's journal mode.
-      db.exec('PRAGMA journal_mode = WAL;');
-      if (version !== SCHEMA_VERSION) db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
       return store;
     } catch (error) {
-      writer?.close();
+      db.close();
       throw error;
-    } finally {
-      reader?.close();
     }
   }
 
@@ -358,10 +345,8 @@ export class HostStore {
     return this.transaction(() => {
       const row = this.db.prepare(`SELECT * FROM widgets WHERE id = ? AND bot_id = ?`).get(id, botId) as WidgetRow | undefined;
       if (!row) throw new WidgetActionInputError('Unknown widget for this Bot');
-      // Encode the ID as JSON so SQLite's UTF-8 text preserves even a lone UTF-16 surrogate.
-      const storedAction = JSON.stringify(action);
       const binding = this.db.prepare(`SELECT action_key FROM widget_actions WHERE widget_id = ? AND action = ?`)
-        .get(id, storedAction) as { action_key: string } | undefined;
+        .get(id, action) as { action_key: string } | undefined;
       if (binding) {
         if (binding.action_key !== actionKey) throw new StoreConflictError('Widget action was committed with another action key');
         const input = this.entryByActionId(actionKey);
@@ -374,7 +359,7 @@ export class HostStore {
       if (!checked.ok) throw new WidgetActionInputError(checked.message);
       if (this.entryByActionId(actionKey)) throw new StoreConflictError(`Action ${actionKey} was already committed`);
       const input = this.insertInput(actionKey, botId, widgetActionText(item, checked.values));
-      this.db.prepare(`INSERT INTO widget_actions (widget_id, action, action_key) VALUES (?, ?, ?)`).run(id, storedAction, actionKey);
+      this.db.prepare(`INSERT INTO widget_actions (widget_id, action, action_key) VALUES (?, ?, ?)`).run(id, action, actionKey);
       return input;
     });
   }
@@ -496,7 +481,7 @@ export class HostStore {
   /** The Bot's widgets in the order of their numeric ids. */
   widgets(botId: string): WidgetRecord[] {
     const rows = this.db.prepare(`SELECT w.*, (
-      SELECT json_group_array(json(a.action) ORDER BY e.seq) FROM widget_actions a
+      SELECT json_group_array(a.action ORDER BY e.seq) FROM widget_actions a
       JOIN entries e ON e.action_id = a.action_key AND e.bot_id = w.bot_id
       WHERE a.widget_id = w.id AND e.kind = 'input' AND e.turn_id IS NOT NULL
     ) AS accepted_actions FROM widgets w WHERE w.bot_id = ? ORDER BY w.id`).all(botId) as unknown as (WidgetRow & { accepted_actions: string })[];
