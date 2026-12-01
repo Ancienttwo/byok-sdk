@@ -1,0 +1,122 @@
+import { mount, signal, Text, View, type JSX } from "nsh";
+import { ADDED, GOLDEN, LIVE_UPDATES } from "../../../../../src/widgets/fixtures.ts";
+import type { HostItem } from "../../../../../src/widgets/types.ts";
+import { openAllowedExternalUrl } from "../../../links.ts";
+import { Button, MarkdownView, Progress } from "../../../ui/index.ts";
+import { loadWidgetTranslations, type DrawnItem } from "./catalog.ts";
+import { dataTables } from "./data.ts";
+import { WidgetCard, WidgetPanel } from "./WidgetCard.tsx";
+import { WidgetShell } from "./WidgetShell.tsx";
+
+/** Test entry: one case at a time, chosen by its `show-<name>` button. */
+const ALLOWED = ["https://www.hkexnews.hk", "https://www.sec.gov"];
+const UNTRUSTED = "Raw <b>tag</b>\n\n![chart alt](https://images.byok.test/chart.png)\n\n[docs](https://www.sec.gov/docs)";
+
+const selected = signal("");
+const revised = signal(false);
+const tab = signal(0);
+const expanded = signal(false);
+const linkOutcome = signal("none");
+
+const golden = (name: string): HostItem => [...GOLDEN, ...LIVE_UPDATES].find((fixture) => fixture.name === name)!.item;
+
+const envelope = { kind: "widget", specVersion: 1, rev: 1, snapshot: null, state: "ready" } as const;
+const KEY_VALUE: Extract<DrawnItem, { component: "key_value" }> = {
+  ...envelope, id: "w90", component: "key_value", props: { rows: [{ label: "Quiet hours", value: "22:00" }] },
+};
+const UNTRUSTED_TEXT: HostItem = { ...envelope, id: "w91", component: "text", props: { markdown: UNTRUSTED } };
+const READY_TABLE: HostItem = {
+  ...envelope, id: "w26", component: "table", props: { columns: [{ key: "time", label: "Time", type: "text" }], rows: [{ time: "16:19:59" }] },
+};
+// The Host refuses these two. They stand for a newer Host and for a block type that tabs may not hold.
+const NEWER_SPEC = { ...KEY_VALUE, id: "w92", specVersion: 2, props: {} } as unknown as HostItem;
+const FOREIGN_BLOCK = {
+  ...envelope, id: "w93", component: "tabs",
+  props: { tabs: [{ label: "Only", blocks: [{ component: "choice", props: {} }, { component: "status", props: { label: "Kept", variant: "positive" } }] }] },
+} as unknown as HostItem;
+
+function Stage(props: { item: HostItem; allowedOrigins?: readonly string[] }) {
+  return (
+    <View>
+      <WidgetCard
+        item={props.item}
+        tab={tab()}
+        onTabChange={(next) => tab.set(next)}
+        onExpand={() => expanded.set(true)}
+        allowedOrigins={props.allowedOrigins}
+      />
+      <WidgetPanel item={props.item} open={expanded()} onOpenChange={(open) => expanded.set(open)} />
+    </View>
+  );
+}
+
+function FailsOnce(props: { rev: number }) {
+  if (props.rev === 1) throw new Error("draw failed");
+  return <Text>Drawn again</Text>;
+}
+
+const CASES: Readonly<Record<string, () => JSX.Element>> = {
+  ...Object.fromEntries([...GOLDEN, ...ADDED].map(({ name, item }) => [name, () => <Stage item={item} />])),
+  "links allowed": () => <Stage item={golden("w12")} allowedOrigins={ALLOWED} />,
+  "untrusted text": () => <Stage item={UNTRUSTED_TEXT} />,
+  "ready table": () => <Stage item={READY_TABLE} />,
+  "newer spec": () => <Stage item={NEWER_SPEC} />,
+  "foreign block": () => <Stage item={FOREIGN_BLOCK} />,
+  "live progress": () => <Stage item={golden(revised() ? "w22 rev 2" : "w22")} />,
+  degraded: () => (
+    <WidgetShell item={golden("w06")} tables={() => []} draw={() => <Text>Drawing</Text>} onExpand={() => {}} />
+  ),
+  "failed drawing": () => (
+    <WidgetShell
+      item={{ ...KEY_VALUE, rev: revised() ? 2 : 1 }}
+      tables={dataTables}
+      draw={(item) => <FailsOnce rev={item().rev} />}
+      onExpand={() => {}}
+    />
+  ),
+  "failed data": () => (
+    <WidgetShell
+      item={KEY_VALUE}
+      tables={() => { throw new Error("tables failed"); }}
+      draw={(item) => <FailsOnce rev={item().rev} />}
+      onExpand={() => {}}
+    />
+  ),
+  "inert markdown": () => (
+    <MarkdownView
+      markdown={UNTRUSTED}
+      inert
+      onLinkPress={(url) => {
+        linkOutcome.set(url);
+        void openAllowedExternalUrl(url, ALLOWED);
+      }}
+    />
+  ),
+  progress: () => (
+    <View class="gap-2">
+      <Progress testID="determinate" label="Upload" value={40} valueText="40%" />
+      <Progress testID="indeterminate" label="Connect" valueText="Waiting" />
+    </View>
+  ),
+};
+
+loadWidgetTranslations();
+
+mount(() => (
+  <View class="flex-1 bg-background p-4 gap-3">
+    <View class="flex-row flex-wrap gap-1">
+      <Button testID="next-rev" size="sm" onPress={() => revised.set(true)}>Next rev</Button>
+      <Each of={Object.keys(CASES)}>
+        {(name) => (
+          <Button testID={`show-${name()}`} size="sm" variant="ghost" onPress={() => selected.set(name())}>
+            {name()}
+          </Button>
+        )}
+      </Each>
+    </View>
+    <Text testID="link-outcome">{`link ${linkOutcome()}`}</Text>
+    <View testID="stage">
+      <Each of={selected() === "" ? [] : [selected()]}>{(name) => CASES[name()]!()}</Each>
+    </View>
+  </View>
+));
