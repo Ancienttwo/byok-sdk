@@ -601,7 +601,7 @@ export const ADDED: readonly AcceptedFixture[] = [
 ];
 
 function invalidSnapshot(name: string, args: FinanceModelArgs, payload: unknown, ...pointers: string[]): RefusedFixture {
-  return { name, args, payload, error: 'snapshot_invalid', pointers };
+  return { name, args: { ...args }, payload, error: 'snapshot_invalid', pointers };
 }
 
 /** Mock and edge cases refused by the spec itself. */
