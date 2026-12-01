@@ -242,8 +242,7 @@ describe.runIf(process.env.CI === 'true')('Host skills controller', () => {
     const bots = [{ id: 'bot', name: 'Writer', archived: false, skills: ['pack'] }];
     const { controller } = await start(store, dataDir, { ...noUsers, bots: () => bots });
     const initial = await controller.list();
-    const edited = '{ "schemaVersion": 1, "skills": {} }
-';
+    const edited = '{ "schemaVersion": 1, "skills": {} }\n';
     await writeFile(store.file, edited);
     await expect(controller.reload()).resolves.toMatchObject({ ok: false, code: 'skill_in_use', bots: [{ id: 'bot', name: 'Writer' }] });
     expect(await controller.list()).toEqual(initial);
