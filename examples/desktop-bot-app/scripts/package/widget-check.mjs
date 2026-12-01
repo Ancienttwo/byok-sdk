@@ -3,10 +3,12 @@
 //
 // - before the Host starts: a loopback fake model listens, and a new keyless
 //   (auth_mode 'none') profile that names it is saved in this Host's keys.db;
-// - while the Host runs: a new Bot on that profile completes one Pi Turn, in which
-//   the fake model calls render_widget once, then submit_result once, then replies.
-//   k8.view must then show exactly the rendered widget, at rev 1;
-// - then a separate widget MCP process, not the Turn's own child, answers tools/list.
+// - once the Host runs, and before the check's Bot and Turn exist: a separate widget
+//   MCP process, not the Turn's own child, answers tools/list, and its time is kept;
+// - then a new Bot on that profile completes one Pi Turn, in which the fake model
+//   calls render_widget once, then submit_result once, then replies. k8.view must
+//   then show exactly the rendered widget, at rev 1;
+// - then the check logs one line and, on Windows, applies its limit to that time.
 //
 // Bridge errors, Turn reasons and file system errors can hold a path in the user's
 // home directory, so the check's own errors never carry their full text.
@@ -214,6 +216,9 @@ export async function prepareWidgetCheck(within) {
   }
 
   const run = async (client, host) => {
+    // Before the Turn, which starts widget children of its own: the Windows limit is for the first one.
+    const probeMs = await probeToolsList(host, origin, within);
+
     const botId = randomUUID();
     const refusal = await within(call(client, 'k8.saveBot', {
       id: botId, name: 'Widget check', role: 'Shows one widget', persona: 'Shows one widget.', model: profileModelId(profileRef),
@@ -230,7 +235,6 @@ export async function prepareWidgetCheck(within) {
       throw new Error(`k8.view shows ${JSON.stringify(widgets)}, not only ${state.widgetId} at rev 1`);
     }
 
-    const probeMs = await probeToolsList(host, origin, within);
     console.log(`[host-smoke] widget check ${JSON.stringify({ platform: `${process.platform}-${process.arch}`,
       widgetId: widget.id, rev: widget.rev, turn: 'completed', probeMs: Math.round(probeMs) })}`);
     if (process.platform === 'win32' && probeMs > WINDOWS_PROBE_MAX_MS) {
