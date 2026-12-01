@@ -325,46 +325,40 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
 
   test("text typed during a slow send stays in the field; the sent text goes out once", async () => {
     const calls: Call[] = [];
-    let releaseSend = () => {};
-    const sendGate = new Promise<void>((resolve) => {
-      releaseSend = resolve;
-    });
+    let typingWhileSending: Promise<void> | undefined;
     const app = await open("../../../App.tsx", {
       platform: "macos",
       width: 1280,
       height: 900,
-      // A manual clock: a step taken while the send waits then does not wait out the runner's 2 s limit for a quiet app.
+      // A manual clock lets the input steps settle while the send is still in flight.
       clock: {},
       modules: conversationShell(
         calls,
         (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [] }),
         async (method) => {
           if (method === "k8.send") {
-            await sendGate;
+            // Type before replying, even when waitUntil is the step serving this call.
+            typingWhileSending = app.clear("id:conv-composer-input")
+              .then(() => app.type("id:conv-composer-input", "Second"));
+            await typingWhileSending;
             return { turnId: "t1" };
           }
           return null;
         },
       ),
     });
-    try {
-      await app.press("id:nav-conversation");
-      await app.press("id:conv-bot-a");
-      await app.waitFor("id:conv-composer-input");
-      await app.type("id:conv-composer-input", "First");
-      const sending = app.submit("id:conv-composer-input");
-      await app.waitUntil(() => calls.some((call) => call.method === "k8.send"));
-      await app.clear("id:conv-composer-input");
-      await app.type("id:conv-composer-input", "Second");
-      releaseSend();
-      await sending;
-      await app.waitUntil(() => app.accessibility("id:conv-send")?.busy !== true);
-      expect(app.value("id:conv-composer-input")).toBe("Second");
-      const sent = calls.filter((call) => call.method === "k8.send").map((call) => call.params);
-      expect(sent.map((params) => params.text)).toEqual(["First"]);
-    } finally {
-      releaseSend();
-    }
+    await app.press("id:nav-conversation");
+    await app.press("id:conv-bot-a");
+    await app.waitFor("id:conv-composer-input");
+    await app.type("id:conv-composer-input", "First");
+    await app.submit("id:conv-composer-input");
+    await app.waitUntil(() => typingWhileSending !== undefined);
+    // NSH sends handler errors to the app, so also await the input steps in the test.
+    await typingWhileSending;
+    await app.waitUntil(() => app.accessibility("id:conv-send")?.busy !== true);
+    expect(app.value("id:conv-composer-input")).toBe("Second");
+    const sent = calls.filter((call) => call.method === "k8.send").map((call) => call.params);
+    expect(sent.map((params) => params.text)).toEqual(["First"]);
   });
 
   test("Cancel Turn cancels the oldest open Turn, a failed clear keeps its action id for the retry across a Bot switch, and the composer locks for an archived Bot", async () => {
