@@ -29,18 +29,25 @@ function unwrapAcpContentItems(items: readonly unknown[]): unknown[] {
   });
 }
 
-function projectAcpMcpToolResult(
+function projectAcpToolResult(
   event: Record<string, unknown>,
   update: Record<string, unknown> | undefined,
-): { output: Record<string, unknown>; isError: boolean } {
+  mcp: McpIdentity | undefined,
+): { output: Record<string, unknown>; isError: boolean | undefined } {
   const rawOutput = record(update?.rawOutput);
+  const { status } = update ?? {};
+  const failed = event.result === 'failed' || status === 'failed' || status === 'cancelled' || rawOutput?.isError === true;
+  const completed = event.result === 'ok' || status === 'completed';
+  const isError = failed ? true : completed ? false : undefined;
+  if (mcp === undefined) {
+    return {
+      output: { ...(event.content === undefined ? {} : { content: event.content }), ...(event.exitCode === undefined ? {} : { exitCode: event.exitCode }) },
+      isError,
+    };
+  }
+
   const rawIsCallResult = rawOutput !== undefined
     && (Array.isArray(rawOutput.content) || rawOutput.structuredContent !== undefined);
-  const statusFailed = event.result === 'failed'
-    || update?.status === 'failed'
-    || update?.status === 'cancelled';
-  const isError = statusFailed || rawOutput?.isError === true;
-
   let content: unknown[];
   if (rawIsCallResult && Array.isArray(rawOutput.content)) {
     content = rawOutput.content;
@@ -115,19 +122,11 @@ export class AcpTurnBuffer {
           this.buffered.finish(toolCallId, emit);
           this.tools.delete(toolCallId);
           const mcp = tracked?.mcp ?? options.mcp?.(tool);
-          if (mcp !== undefined) {
-            const projected = projectAcpMcpToolResult(event, updateId === toolCallId ? update : undefined);
-            emit({
-              type: 'tool_result', tool, toolCallId, ...at, mcp,
-              output: projected.output,
-              ...(projected.isError ? { isError: true } : {}),
-            });
-            break;
-          }
+          const { output, isError } = projectAcpToolResult(event, updateId === toolCallId ? update : undefined, mcp);
           emit({
-            type: 'tool_result', tool, toolCallId, ...at,
-            output: { ...(event.content === undefined ? {} : { content: event.content }), ...(event.exitCode === undefined ? {} : { exitCode: event.exitCode }) },
-            ...(event.result === 'failed' ? { isError: true } : {}),
+            type: 'tool_result', tool, toolCallId, ...at, output,
+            ...(mcp === undefined ? {} : { mcp }),
+            ...(isError === undefined ? {} : { isError }),
           });
           break;
         }
