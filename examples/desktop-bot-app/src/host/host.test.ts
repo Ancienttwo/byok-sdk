@@ -358,18 +358,19 @@ describe('desktop Host composition', () => {
     expect(await hostFiles(path.dirname(file))).toEqual(before);
   });
 
-  it('starts with 64 saved toolsets beside the reserved one, refuses one more, and reports a file over the limit apart from a damaged one', { timeout: 60_000 }, async () => {
+  it('starts with 64 saved toolsets beside the reserved one, admits them all, refuses one more, and reports a file over the limit apart from a damaged one', { timeout: 60_000 }, async () => {
     await makeRoot();
     const config = { ...options(), widgetServer };
     const file = mcpToolsetsFile(config.hostStorageRoot);
     await mkdir(path.dirname(file), { recursive: true });
-    const registry = (count: number) => {
+    const registry = (count: number, t01Admitted: boolean) => {
       const saved = JSON.parse(toolsetsFile(Object.fromEntries(toolsetIds(count).map(id => [id, id])))) as { toolsets: Record<string, { botAdmitted: boolean }> };
-      // A toolset that Bots cannot use takes a place too.
-      saved.toolsets.t01!.botAdmitted = false;
+      saved.toolsets.t01!.botAdmitted = t01Admitted;
       return JSON.stringify(saved);
     };
-    const bytes = registry(64);
+    const counts = (toolsets: readonly { botAdmitted: boolean }[]) => ({ saved: toolsets.length, admitted: toolsets.filter(({ botAdmitted }) => botAdmitted).length });
+    const server = (id: string) => ({ mcpServers: { [id]: { command: process.execPath } } });
+    const bytes = registry(64, true);
     await writeFile(file, bytes);
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([new ResultStubAdapter()]);
     try {
@@ -378,14 +379,31 @@ describe('desktop Host composition', () => {
         const { handlers } = host.domains;
         const { toolsets, revision } = await handlers['settings.toolsets'](undefined);
         expect(toolsets).toHaveLength(64);
-        const sdkRevision = host.daemon.status().toolsets.revision;
-        const refused = await handlers['settings.saveToolset']({ id: 't65', config: { mcpServers: { t65: { command: process.execPath } } }, expectedRevision: revision });
+        expect(counts(toolsets)).toEqual({ saved: 64, admitted: 64 });
+        const startRevision = host.daemon.status().toolsets.revision;
+        const refused = await handlers['settings.saveToolset']({ id: 't65', config: server('t65'), expectedRevision: revision });
         if (refused.ok) throw new Error('The 65th toolset was saved');
         expect(refused.code).toBe('mcp_toolset_limit_exceeded');
-        expect(host.daemon.status().toolsets.revision).toBe(sdkRevision);
+        expect(host.daemon.status().toolsets.revision).toBe(startRevision);
         expect(await readFile(file, 'utf8')).toBe(bytes);
 
-        await writeFile(file, registry(65));
+        // A toolset that Bots cannot use takes a place too.
+        const withdrawn = await handlers['settings.saveToolset']({ id: 't01', config: server('t01'), botAdmitted: false, expectedRevision: revision });
+        if (!withdrawn.ok) throw new Error(withdrawn.message);
+        expect(counts(withdrawn.registry.toolsets)).toEqual({ saved: 64, admitted: 63 });
+        expect(await handlers['settings.saveToolset']({ id: 't65', config: server('t65'), expectedRevision: withdrawn.registry.revision }))
+          .toMatchObject({ ok: false, code: 'mcp_toolset_limit_exceeded' });
+        const admitted = await handlers['settings.saveToolset']({ id: 't01', config: server('t01'), botAdmitted: true, expectedRevision: withdrawn.registry.revision });
+        if (!admitted.ok) throw new Error(admitted.message);
+        expect(counts(admitted.registry.toolsets)).toEqual({ saved: 64, admitted: 64 });
+
+        await writeFile(file, registry(64, false));
+        expect(counts((await handlers['settings.reloadToolsets'](undefined)).toolsets)).toEqual({ saved: 64, admitted: 63 });
+        await writeFile(file, registry(64, true));
+        expect(counts((await handlers['settings.reloadToolsets'](undefined)).toolsets)).toEqual({ saved: 64, admitted: 64 });
+
+        const sdkRevision = host.daemon.status().toolsets.revision;
+        await writeFile(file, registry(65, false));
         await expect(handlers['settings.reloadToolsets'](undefined)).rejects.toMatchObject({ code: 'method_failed', message: refused.message });
         const damaged = `MCP toolsets file ${file} is damaged: `;
         for (const text of ['{', JSON.stringify({ schemaVersion: 1, toolsets: { bad: { config: {}, botAdmitted: false } } })]) {
