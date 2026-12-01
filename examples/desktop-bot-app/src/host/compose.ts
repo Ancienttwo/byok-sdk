@@ -12,10 +12,8 @@ import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
-import { allToolsets, McpToolsetsController, reservedToolsetConflict, userToolsetLimitProblem, type ReservedToolsets } from './settings/domain.ts';
-import { McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore } from './settings/mcp-store.ts';
-import { botOverToolsetLimit } from './store/store.ts';
-import type { BotProfile } from './store/types.ts';
+import { McpToolsetsController, reservedToolsetConflict } from './settings/domain.ts';
+import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore } from './settings/mcp-store.ts';
 import { WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand } from './widgets/protocol.ts';
 import { lateWidgetRoute } from './widgets/service.ts';
 
@@ -159,7 +157,8 @@ const launcherOf = (hosting: SdkHosting | undefined, hostStorageRoot: string) =>
 
 /** The DaemonConfig the Host runs its daemon with; `serverUrl` is the embedded server's loopback URL. */
 function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'productName' | 'storeDir' | 'hostStorageRoot' | 'releaseVersion'>,
-  hosting: SdkHosting | undefined, serverUrl: string, mcpToolsets?: DaemonConfig['mcpToolsets']): DaemonConfig {
+  hosting: SdkHosting | undefined, serverUrl: string,
+  toolsets?: Pick<DaemonConfig, 'mcpToolsets' | 'hostReservedToolsets'>): DaemonConfig {
   return {
     productId: options.productId,
     productName: options.productName,
@@ -175,7 +174,7 @@ function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'p
     localAgentRelease: { version: options.releaseVersion },
     ...hosting?.daemon,
     ...launcherOf(hosting, options.hostStorageRoot),
-    ...(mcpToolsets === undefined ? {} : { mcpToolsets }),
+    ...toolsets,
   };
 }
 
@@ -190,17 +189,6 @@ export async function stoppedDaemonConfig(options: Omit<HostCompositionOptions, 
   const port = await filePortStore(file).read();
   if (port === null) throw new Error(`No loopback port at ${file}: this Host never ran, so there is no device to diagnose`);
   return hostDaemonConfig(options, hostingOf(options.sdkHosting), `http://127.0.0.1:${port}`);
-}
-
-/** A Bot with the most toolsets has no room for the widget toolset, and K8 would not open. Nothing has been written yet. */
-function checkToolsetLimit(storeFile: string): void {
-  let bot: BotProfile | undefined;
-  try {
-    bot = botOverToolsetLimit(storeFile, [WIDGET_TOOLSET_ID]);
-  } catch (error) {
-    throw new HostStoppedError(`Host store ${storeFile} could not be checked before its upgrade: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-  }
-  if (bot) throw new HostStoppedError(`Bot ${bot.name} has too many MCP toolsets for this version: use the previous version to remove one toolset`);
 }
 
 /**
@@ -223,11 +211,6 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     if (conflict !== undefined) {
       throw new HostStoppedError(`MCP toolset ${JSON.stringify(conflict)} in ${toolsetStore.file} uses an id or a server name that this app reserves`);
     }
-    const limitProblem = userToolsetLimitProblem(toolsets, [WIDGET_TOOLSET_ID]);
-    if (limitProblem !== undefined) {
-      throw new HostStoppedError(`${toolsetStore.file} has too many MCP toolsets: ${limitProblem}. Use the previous version to remove one toolset`);
-    }
-    checkToolsetLimit(path.join(hostDir, 'store.sqlite'));
   }
   await mkdir(hostDir, { recursive: true, mode: 0o700 });
 
@@ -283,8 +266,10 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         codex: { runtimeEnvironment: LOGIN_SHELL },
       },
     });
-    const reserved: ReservedToolsets = options.widgetServer ? { [WIDGET_TOOLSET_ID]: widgetToolset(options.widgetServer, listener.serverUrl) } : {};
-    const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, allToolsets(toolsets, reserved));
+    const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, {
+      mcpToolsets: daemonToolsets(toolsets),
+      ...(options.widgetServer ? { hostReservedToolsets: { [WIDGET_TOOLSET_ID]: widgetToolset(options.widgetServer, listener.serverUrl) } } : {}),
+    });
     try {
       daemon = createDaemonWithAdapters(daemonConfig, adapters, options.deviceCredentials ? { deviceCredentials: options.deviceCredentials } : {});
     } catch (error) {
@@ -298,7 +283,8 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       throw error;
     }
     const started = daemon;
-    const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, options.onChanged, reserved);
+    const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, options.onChanged,
+      Object.keys(daemonConfig.hostReservedToolsets ?? {}));
     await started.pairEmbedded(server);
     await started.start();
     domains = await composeDomains({

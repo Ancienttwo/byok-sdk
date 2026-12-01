@@ -1,6 +1,6 @@
 import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { readSqliteFileUnchanged, readSqliteSnapshot, SQLITE_USER_OBJECT, sqliteOpenPath } from '@byok-sdk/core/sqlite-node';
+import { SQLITE_USER_OBJECT, sqliteOpenPath } from '@byok-sdk/core/sqlite-node';
 import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import { isPlainObject, type BaseModelArgs } from '../../widgets/spec.ts';
@@ -63,45 +63,17 @@ export class StoreFormatError extends Error {
   }
 }
 
-function hasMeta(db: DatabaseSync): boolean {
-  return db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).get() !== undefined;
-}
-
-function schemaVersion(db: DatabaseSync): number | undefined {
-  return (db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value: number } | undefined)?.value;
-}
-
 /** Only an empty file, an older format with a migration or the current format can be opened. */
 function assertSupportedStore(db: DatabaseSync, file: string): 'empty' | keyof typeof MIGRATIONS | typeof SCHEMA_VERSION {
   const objects = db.prepare(`SELECT count(*) AS n FROM sqlite_master WHERE ${SQLITE_USER_OBJECT}`).get() as { n: number };
   if (objects.n === 0) return 'empty';
-  if (!hasMeta(db)) throw new StoreFormatError(`Host store ${file} holds tables but no schema version`);
-  const version = schemaVersion(db);
-  if (version !== 1 && version !== 2 && version !== SCHEMA_VERSION) {
-    throw new StoreFormatError(`Host store ${file} has schema ${String(version)}; this Host reads 1, 2 or ${SCHEMA_VERSION}`);
+  const meta = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).get();
+  if (meta === undefined) throw new StoreFormatError(`Host store ${file} holds tables but no schema version`);
+  const version = db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value: number } | undefined;
+  if (version?.value !== 1 && version?.value !== 2 && version?.value !== SCHEMA_VERSION) {
+    throw new StoreFormatError(`Host store ${file} has schema ${String(version?.value)}; this Host reads 1, 2 or ${SCHEMA_VERSION}`);
   }
-  return version;
-}
-
-/** Whether K8 accepts a Bot's toolsets merged with the ones its model template requires. */
-export function fitsToolsetLimit(bot: Pick<BotProfile, 'toolsets'>, required: readonly string[]): boolean {
-  const merged = [...new Set([...required, ...(bot.toolsets ?? [])])];
-  return merged.length === 0 || RequiredToolsetsSchema.safeParse(merged).success;
-}
-
-/**
- * The first unarchived Bot of a v2 store whose toolsets no longer fit beside `required`. One such Bot stops K8 from
- * opening, so the Host asks before it opens, and so migrates, the store. It reads a private copy, because even a
- * read-only SQLite open can change the `-wal` and `-shm` files. v1 Bots have no toolsets, and a v3 store was checked
- * on save. `HostStore.open` refuses the other versions.
- */
-export function botOverToolsetLimit(file: string, required: readonly string[]): BotProfile | undefined {
-  if (readSqliteFileUnchanged(file, db => hasMeta(db) && schemaVersion(db) === SCHEMA_VERSION)) return undefined;
-  return readSqliteSnapshot(file, db => {
-    if (!hasMeta(db) || schemaVersion(db) !== 2) return undefined;
-    const rows = db.prepare(`SELECT * FROM bots WHERE archived = 0 ORDER BY created, id`).all() as BotRecord[];
-    return rows.map(profileOf).find(bot => !fitsToolsetLimit(bot, required));
-  });
+  return version.value;
 }
 
 type BotRecord = Omit<BotProfile, 'toolsets' | 'skills'> & { archived: number; toolsets: string; skills: string };

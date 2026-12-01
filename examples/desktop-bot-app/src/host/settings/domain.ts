@@ -3,9 +3,8 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   McpToolsetDefinitionRevisionConflictError, McpToolsetRevisionConflictError, McpToolsetValidationError,
-  type Daemon, type McpToolsetConfig, type McpToolsetRegistryStatus, type McpToolsetReloadReceipt,
+  type Daemon, type McpToolsetRegistryStatus, type McpToolsetReloadReceipt,
 } from '@byok-sdk/client';
-import { CONFIGURED_TOOLSETS_MAX_ITEMS } from '@byok-sdk/protocol';
 import { collidingMcpToolsetServerName } from '@byok-sdk/protocol/constants';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { BotToolsetRefusal } from '../../bridge/domains/k8.ts';
@@ -78,14 +77,6 @@ class ToolsetReferenceError extends Error {
   }
 }
 
-/** The Host's own toolsets by id. They are never in the file, and the user neither sees nor edits them. */
-export type ReservedToolsets = Readonly<Record<string, McpToolsetConfig>>;
-
-/** Every toolset that the daemon runs with: the user's and the Host's own. */
-export function allToolsets(file: McpToolsetsFile, reserved: ReservedToolsets): Record<string, McpToolsetConfig> {
-  return { ...daemonToolsets(file), ...reserved };
-}
-
 /** The server names of a stored config that the SDK may not have validated yet. */
 function serverNames(config: unknown): string[] {
   return isRecord(config) && isRecord(config.mcpServers) ? Object.keys(config.mcpServers) : [];
@@ -98,16 +89,6 @@ function serverNames(config: unknown): string[] {
 export function reservedToolsetConflict({ toolsets }: McpToolsetsFile, reserved: readonly string[]): string | undefined {
   return Object.entries(toolsets).find(([id, { config }]) =>
     reserved.includes(id) || collidingMcpToolsetServerName([reserved, serverNames(config)]) !== undefined)?.[0];
-}
-
-/**
- * Why the saved toolsets do not fit in the SDK registry beside the reserved ones. Every entry counts, admitted for Bots
- * or not. With nothing reserved, the SDK alone checks its own limit.
- */
-export function userToolsetLimitProblem({ toolsets }: McpToolsetsFile, reserved: readonly string[]): string | undefined {
-  const limit = CONFIGURED_TOOLSETS_MAX_ITEMS - reserved.length;
-  if (reserved.length === 0 || Object.keys(toolsets).length <= limit) return undefined;
-  return `the limit is ${limit} user toolsets, because this app reserves ${reserved.length} (${reserved.join(', ')})`;
 }
 
 function registryCollision(registry: McpToolsetsFile, ids: readonly string[]): string | undefined {
@@ -127,14 +108,10 @@ export class McpToolsetsController {
     private readonly store: ReturnType<typeof mcpToolsetsStore>,
     private current: McpToolsetsFile,
     private readonly changed: () => void,
-    private readonly reserved: ReservedToolsets,
+    /** The ids of `DaemonConfig.hostReservedToolsets`, which every model template requires. They are never in the file. */
+    readonly reservedIds: readonly string[],
   ) {
     this.committedStatus = daemon.status().toolsets;
-  }
-
-  /** The ids of the Host's own toolsets, which every model template requires. */
-  get reservedIds(): readonly string[] {
-    return Object.keys(this.reserved);
   }
 
   /**
@@ -221,7 +198,7 @@ export class McpToolsetsController {
     if (live.revision === this.committedStatus.revision) this.committedStatus = live;
     return {
       revision: this.registryRevision(),
-      toolsets: this.committedStatus.toolsets.filter(({ id }) => !Object.hasOwn(this.reserved, id)).map(({ id, definitionRevision, observation }) => {
+      toolsets: this.committedStatus.toolsets.map(({ id, definitionRevision, observation }) => {
         const { config, botAdmitted } = this.current.toolsets[id]!;
         const { state, ...details } = observation ?? { state: 'unobserved' as const };
         return {
@@ -287,15 +264,13 @@ export class McpToolsetsController {
     if (conflict !== undefined) {
       throw new McpToolsetValidationError('mcp_toolset_reserved_server', `MCP toolset ${JSON.stringify(conflict)} uses an id or a server name that this app reserves`);
     }
-    const limitProblem = userToolsetLimitProblem(next, this.reservedIds);
-    if (limitProblem !== undefined) throw new McpToolsetValidationError('mcp_toolset_limit_exceeded', `Too many MCP toolsets: ${limitProblem}`);
     const policy = this.usePolicy();
     const bots = policy.bots();
     this.assertUnused(next, bots);
     this.assertSavedSelections(next, bots);
     const previous = this.admittedToolsets();
     const admitted = this.admittedToolsets(next);
-    const receipt = this.daemon.reloadMcpToolsets(allToolsets(next, this.reserved), sdkRevision);
+    const receipt = this.daemon.reloadMcpToolsets(daemonToolsets(next), sdkRevision);
     let policyUpdated = false;
     try {
       if (!isDeepStrictEqual(previous, admitted)) {
@@ -305,7 +280,7 @@ export class McpToolsetsController {
       if (persist) await this.store.write(next);
     } catch (error) {
       const rollback = await Promise.allSettled([
-        Promise.resolve().then(() => this.daemon.reloadMcpToolsets(allToolsets(this.current, this.reserved), receipt.revision)),
+        Promise.resolve().then(() => this.daemon.reloadMcpToolsets(daemonToolsets(this.current), receipt.revision)),
         ...(policyUpdated ? [policy.setReadOnlyToolsets(previous)] : []),
       ]);
       const failures = rollback.flatMap(result => result.status === 'rejected' ? [errorMessage(result.reason)] : []);

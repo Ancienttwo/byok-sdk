@@ -174,7 +174,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     expect(removed.ok).toBe(true);
     await handlers['settings.reloadToolsets'](undefined);
     expect(policy.mock.calls).toEqual([[[WIDGET_TOOLSET_ID, 'docs']], [[WIDGET_TOOLSET_ID]]]);
-    expect(host.daemon.status().toolsets.toolsets.map(({ id }) => id)).toEqual([WIDGET_TOOLSET_ID]);
+    expect(host.daemon.status().toolsets.toolsets).toEqual([]);
 
     await first.session.finish({}, true, 'Done');
     const second = await send('a2');

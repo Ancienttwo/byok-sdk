@@ -4,7 +4,7 @@ import { BotCollaboration, botLedgerOptions, TeamModeError, teamSnapshot as chec
 import { historyRowFromTurn, RetentionRefused, type ContextTurn } from '@byok-sdk/bot-collaboration/host-kit';
 import type { DueWake } from '@byok-sdk/server';
 import { HostLedger, type ExecutionTemplate, type Json } from '@byok-sdk/server/execution-core';
-import { fitsToolsetLimit, type HostStore } from '../store/store.ts';
+import type { HostStore } from '../store/store.ts';
 import type { BotProfile, Roster, TurnProjection, WidgetCaller } from '../store/types.ts';
 
 type BotServer = ConstructorParameters<typeof BotCollaboration>[0] & MessageServer;
@@ -123,16 +123,13 @@ export class Conversation {
 
   /**
    * Creates or edits a Bot: the store commits the roster, then K8 receives it. The candidate passes K8's own snapshot check
-   * first, a created or re-pointed Bot needs a catalog template, and its toolsets must fit beside the ones that every
-   * template requires, so K8 never refuses a committed roster at a later open.
+   * first, and a created or re-pointed Bot needs a catalog template, so K8 never refuses a committed roster at a later open.
    * A Bot whose template left the catalog later keeps it until it is re-pointed: K8 keeps that Bot's Turns blocked.
    */
   async saveBot(profile: BotProfile): Promise<void> {
     await this.applyRoster(this.options.store.saveBot(profile, (candidate, prior) => {
       checkTeamSnapshot(teamSnapshot(candidate));
       if (prior?.model !== profile.model && !Object.hasOwn(this.models, profile.model)) throw new Error(`Unavailable model: ${profile.model}`);
-      const saved = candidate.bots.find(bot => bot.id === profile.id);
-      if (saved && !fitsToolsetLimit(saved, this.options.execution.payload.requiredToolsets ?? [])) throw new Error(`Too many MCP toolsets for Bot ${profile.name}`);
     }));
   }
 

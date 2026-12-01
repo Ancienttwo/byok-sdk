@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
@@ -290,7 +289,7 @@ describe('desktop Host composition', () => {
     await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('keeps the reserved toolset through a refused edit and a rollback, and leaves it one place in each Bot selection', { timeout: 120_000 }, async () => {
+  it('keeps the reserved toolset out of the registry and in the K8 policy through a refused edit and a rollback, and saves a Bot with 16 toolsets', { timeout: 120_000 }, async () => {
     await makeRoot();
     const config = { ...options(), widgetServer };
     const file = mcpToolsetsFile(config.hostStorageRoot);
@@ -306,11 +305,11 @@ describe('desktop Host composition', () => {
     const host = await composeHost(config);
     try {
       const { handlers } = host.domains;
-      const admitted = [WIDGET_TOOLSET_ID, 'spare', ...ids];
+      const users = ['spare', ...ids], admitted = [WIDGET_TOOLSET_ID, ...users];
       const live = () => host.daemon.status().toolsets.toolsets.map(({ id }) => id).sort();
       const before = await handlers['settings.toolsets'](undefined);
-      expect(before.toolsets.map(({ id }) => id).sort()).toEqual(['spare', ...ids]);
-      expect(live()).toEqual(admitted);
+      expect(before.toolsets.map(({ id }) => id).sort()).toEqual(users);
+      expect(live()).toEqual(users);
 
       const server = (name: string) => ({ mcpServers: { [name]: { command: process.execPath } } });
       const refused = { ok: false, code: 'mcp_toolset_reserved_server' };
@@ -329,18 +328,12 @@ describe('desktop Host composition', () => {
       await rmdir(file);
       await rename(`${file}.saved`, file);
       expect(policy.mock.calls.map(([next]) => [...next].sort())).toEqual([[WIDGET_TOOLSET_ID, ...ids], admitted]);
-      expect(live()).toEqual(admitted);
+      expect(live()).toEqual(users);
       expect(await handlers['settings.toolsets'](undefined)).toEqual(before);
 
       const writer = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
-      const save = (toolsets: string[]) => handlers['k8.saveBot']({ ...writer, toolsets, toolsetsRevision: before.revision });
-      await expect(save(ids.slice(0, 15))).resolves.toBeNull();
-      const roster = () => readSqliteFileUnchanged(path.join(path.dirname(file), 'store.sqlite'), db => [
-        db.prepare(`SELECT value FROM meta WHERE key = 'team_revision'`).get(), db.prepare('SELECT * FROM bots').all(),
-      ]);
-      const saved = roster();
-      await expect(save(ids)).rejects.toThrow('Too many MCP toolsets for Bot Writer');
-      expect(roster()).toEqual(saved);
+      await expect(handlers['k8.saveBot']({ ...writer, toolsets: ids, toolsetsRevision: before.revision })).resolves.toBeNull();
+      expect((await handlers['k8.view']({ botId: writer.id })).bots).toMatchObject([{ id: writer.id, toolsets: ids }]);
     } finally {
       await host.close();
       adapters.mockRestore();
@@ -353,6 +346,7 @@ describe('desktop Host composition', () => {
     ['server name', { free: WIDGET_TOOLSET_ID }],
   ])('stops before any write when the MCP registry uses the reserved %s', async (_case, toolsets) => {
     await makeRoot();
+    useFakeRuntimeAdapters();
     const config = { ...options(), widgetServer };
     const file = mcpToolsetsFile(config.hostStorageRoot);
     await mkdir(path.dirname(file), { recursive: true });
@@ -362,25 +356,18 @@ describe('desktop Host composition', () => {
     expect(await hostFiles(path.dirname(file))).toEqual(before);
   });
 
-  it('stops before any write with 64 saved toolsets, and with 63 starts and refuses one more', { timeout: 60_000 }, async () => {
+  it('starts with 64 saved toolsets beside the reserved one, and refuses one more', { timeout: 60_000 }, async () => {
     await makeRoot();
     const config = { ...options(), widgetServer };
     const file = mcpToolsetsFile(config.hostStorageRoot);
     await mkdir(path.dirname(file), { recursive: true });
-    const limit = 'the limit is 63 user toolsets, because this app reserves 1 (byok-desktop-widgets)';
     const registry = (count: number) => {
       const saved = JSON.parse(toolsetsFile(Object.fromEntries(toolsetIds(count).map(id => [id, id])))) as { toolsets: Record<string, { botAdmitted: boolean }> };
       // A toolset that Bots cannot use takes a place too.
       saved.toolsets.t01!.botAdmitted = false;
       return JSON.stringify(saved);
     };
-    await writeFile(file, registry(64));
-    const before = await hostFiles(path.dirname(file));
-    expect(await stoppedState(config)).toMatchObject({ state: 'stopped', storeRefused: false,
-      reason: `${file} has too many MCP toolsets: ${limit}. Use the previous version to remove one toolset` });
-    expect(await hostFiles(path.dirname(file))).toEqual(before);
-
-    const bytes = registry(63);
+    const bytes = registry(64);
     await writeFile(file, bytes);
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([new ResultStubAdapter()]);
     try {
@@ -388,10 +375,10 @@ describe('desktop Host composition', () => {
       try {
         const { handlers } = host.domains;
         const { toolsets, revision } = await handlers['settings.toolsets'](undefined);
-        expect(toolsets).toHaveLength(63);
+        expect(toolsets).toHaveLength(64);
         const sdkRevision = host.daemon.status().toolsets.revision;
-        await expect(handlers['settings.saveToolset']({ id: 't64', config: { mcpServers: { t64: { command: process.execPath } } }, expectedRevision: revision }))
-          .resolves.toEqual({ ok: false, code: 'mcp_toolset_limit_exceeded', message: `Too many MCP toolsets: ${limit}` });
+        await expect(handlers['settings.saveToolset']({ id: 't65', config: { mcpServers: { t65: { command: process.execPath } } }, expectedRevision: revision }))
+          .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_limit_exceeded' });
         expect(host.daemon.status().toolsets.revision).toBe(sdkRevision);
         expect(await readFile(file, 'utf8')).toBe(bytes);
       } finally {
@@ -478,49 +465,46 @@ describe('desktop Host composition', () => {
     }
   });
 
-  it.each([
-    ['closed cleanly', 16], ['with -wal and -shm', 16], ['with only -wal', 16], ['with -wal and -shm', 15],
-  ] as const)('checks a v2 store %s whose Bot has %i toolsets before any write', { timeout: 60_000 }, async (wal, count) => {
+  it('upgrades a v2 store whose Bot has 16 user toolsets, and sends its Turn with 17 IDs', { timeout: 60_000 }, async () => {
     await makeRoot();
     const config = { ...options(), widgetServer };
     const file = mcpToolsetsFile(config.hostStorageRoot);
-    const hostDir = path.dirname(file), store = path.join(hostDir, 'store.sqlite');
-    await mkdir(hostDir, { recursive: true });
+    const store = path.join(path.dirname(file), 'store.sqlite');
+    await mkdir(path.dirname(file), { recursive: true });
     await copyFile(new URL('./store/fixtures/store-v2.sqlite', import.meta.url), store);
-    const ids = toolsetIds(count);
+    const ids = toolsetIds(16);
     await writeFile(file, toolsetsFile(Object.fromEntries(ids.map(id => [id, id]))));
-    // Without a clean close, only the WAL holds this selection. There is no K8 ledger here, so no Turns either.
-    execFileSync(process.execPath, ['--no-warnings', '-e', `
-      const { DatabaseSync } = require('node:sqlite');
-      const db = new DatabaseSync(process.argv[1]);
-      db.exec('PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0');
-      db.prepare("UPDATE bots SET toolsets = ? WHERE id = 'writer'").run(process.argv[2]);
-      db.exec('DELETE FROM entries; DELETE FROM turns');
-      if (process.argv[3] === 'closed cleanly') db.close();
-      process.exit(0);
-    `, store, JSON.stringify(ids), wal]);
-    if (wal === 'with only -wal') await rm(`${store}-shm`);
-    const before = await hostFiles(hostDir);
-    expect(before.map(({ name }) => name)).toEqual(['mcp-toolsets.json', 'store.sqlite',
-      ...wal === 'with -wal and -shm' ? ['store.sqlite-shm'] : [], ...wal === 'closed cleanly' ? [] : ['store.sqlite-wal']]);
-
-    if (count === 16) {
-      expect(await stoppedState(config)).toMatchObject({ state: 'stopped', storeRefused: false, reason: expect.stringMatching(/^Bot Writer has too many MCP toolsets/) });
-      expect(await hostFiles(hostDir)).toEqual(before);
-      return;
-    }
+    const v2 = new DatabaseSync(store);
+    v2.prepare(`UPDATE bots SET toolsets = ? WHERE id = 'writer'`).run(JSON.stringify(ids));
+    // There is no K8 ledger here, so no Turns either.
+    v2.exec('DELETE FROM entries; DELETE FROM turns');
+    v2.close();
     const runtime = new ResultStubAdapter();
     Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
+    const input = vi.spyOn(BotCollaboration.prototype, 'input');
     try {
       const host = await composeHost(config);
       try {
-        expect((await host.domains.handlers['k8.view']({ botId: 'writer' })).bots.find(({ id }) => id === 'writer')?.toolsets).toEqual(ids);
+        await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
+        const { handlers } = host.domains;
+        expect((await handlers['k8.view']({ botId: 'writer' })).bots.find(({ id }) => id === 'writer')?.toolsets).toEqual(ids);
+        const { turnId } = await handlers['k8.send']({ actionId: 'a1', botId: 'writer', text: 'Hello' });
+        const servers = await vi.waitFor(() => {
+          const started = runtime.starts[0]?.mcpServers;
+          if (!started) throw new Error('The task has not started');
+          return Object.keys(started);
+        }, { timeout: 15_000 });
+        expect(servers).toEqual(expect.arrayContaining([WIDGET_TOOLSET_ID, ...ids]));
+        const k8 = input.mock.contexts.at(-1);
+        if (!(k8 instanceof BotCollaboration)) throw new Error('The user send did not reach K8');
+        expect(k8.core.intent(turnId)?.execution.payload.requiredToolsets).toEqual([WIDGET_TOOLSET_ID, ...ids]);
       } finally {
         await host.close();
       }
     } finally {
       adapters.mockRestore();
+      input.mockRestore();
     }
     expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(3);
   });
