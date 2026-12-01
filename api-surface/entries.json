@@ -1020,7 +1020,7 @@
   "@byok-sdk/client/testing": {
     "kind": "exports",
     "policy": {
-      "purpose": "Runtime adapter and device credential test doubles; no daemon",
+      "purpose": "Runtime adapter and device credential test doubles and runtime-environment source setters",
       "budgetBytes": 810815,
       "zod": false,
       "codegen": false,

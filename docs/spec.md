@@ -1328,6 +1328,10 @@ the top-level one for that runtime; the two are never merged.
 - `allowlist`: the platform baseline plus `allow`, from the live environment.
 - `pass`: names read from the live `process.env` at every build.
 
+`@byok-sdk/client/testing` exposes `setLoginShellSnapshotSource` and
+`setWindowsLogonRegistrySource` for in-process tests. A child process under
+test needs its own source setup.
+
 `CLAUDECODE` and `BYOK_*` are always removed, and `NO_PROXY`/`no_proxy` always
 include `127.0.0.1` and `localhost`. An adapter's conflict rule removes base
 names when `pass` supplies its trigger (Claude: a passed provider drops the
