@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { basename, isAbsolute, join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from 'vitest';
 import { createEnvelope } from '../../packages/protocol/dist/index.js';
@@ -38,6 +38,15 @@ function installedPath(name) {
   return value;
 }
 
+function browserMcp(socketDir, args = []) {
+  // Codex owns the stdio child's environment. Set the short socket root in
+  // the launch command so the native CLI receives it on both adapters.
+  return {
+    command: '/usr/bin/env',
+    args: [`AGENT_BROWSER_SOCKET_DIR=${socketDir}`, 'AGENT_BROWSER_NO_VERSION_CHECK=1', browser, 'mcp', ...args],
+  };
+}
+
 async function writeProviderConfig(runtime, box, baseUrl) {
   if (runtime === 'pi') {
     const dir = join(box.home, '.pi', 'agent');
@@ -67,7 +76,7 @@ async function withDaemon(runtime, box, provider, mcpToolsets, run) {
   const previousAttempts = recorder.attempts.length;
   try {
     const providerEnv = await writeProviderConfig(runtime, box, provider.baseUrl);
-    const env = { ...baseEnv(box.home), ...recorder.env, ...providerEnv, AGENT_BROWSER_NO_VERSION_CHECK: '1' };
+    const env = { ...baseEnv(box.home), ...recorder.env, ...providerEnv };
     await withProcessEnv(env, async () => {
       const daemon = createDaemon({
         productName: 'Host toolset qualification', productId: 'host-toolset-qualification',
@@ -77,7 +86,7 @@ async function withDaemon(runtime, box, provider, mcpToolsets, run) {
         agentHome: { hostStorageRoot: join(box.root, 'host') }, agentMemoryMcp: 'off',
         runtimeAllowlist: [runtime], codexSandbox: 'inherit',
         toolAuthorization: { default: 'all' }, agentEgress: FRESH_DAEMON_EGRESS,
-        runtimeEnvironment: { base: 'allowlist', allow: [...Object.keys(providerEnv), ...Object.keys(recorder.env), 'AGENT_BROWSER_NO_VERSION_CHECK'] },
+        runtimeEnvironment: { base: 'allowlist', allow: [...Object.keys(providerEnv), ...Object.keys(recorder.env)] },
         mcpToolsets,
       });
       try {
@@ -113,7 +122,7 @@ test('Pi exposes selected browser and desktop catalogs and excludes unselected c
   const box = await createSandbox('toolsets-pi');
   const provider = await startLoopbackProvider('openai-chat', () => reply);
   try {
-    const browserServer = { command: browser, args: ['mcp'], approveTools: [profiles] };
+    const browserServer = { ...browserMcp(testScratchRoot()), approveTools: [profiles] };
     const desktopServer = { command: desktop, args: ['mcp'] };
     await withDaemon('pi', box, provider, {
       browser: { mcpServers: { browser: browserServer } },
@@ -156,18 +165,21 @@ async function startNavigationFixture() {
   };
 }
 
-test('Codex dispatches approved browser navigation and refuses the same ungranted tool', async () => {
+test('Codex dispatches approved browser navigation and refuses the same ungranted tool', async ({ onTestFinished }) => {
   const box = await createSandbox('toolsets-codex');
+  const socketDir = testScratchRoot();
   const config = join(box.root, 'browser.json');
   await writeFile(config, JSON.stringify({
-    executablePath: chrome, namespace: basename(box.root), session: 'qualification',
+    executablePath: chrome, session: 'qualify',
     headed: false, allowedDomains: ['127.0.0.1'], idleTimeout: '45s',
   }));
   const fixture = await startNavigationFixture();
+  onTestFinished(() => fixture.close());
   const allowedPath = '/approved-navigation';
   const deniedPath = '/ungranted-navigation';
   let arm = 'approved';
   let attempted = false;
+  let navigationRequested = false;
   let deniedOutput;
   const provider = await startLoopbackProvider('openai-responses', request => {
     const grant = mcpTool(arm, arm === 'approved' ? open : profiles)(request.tools);
@@ -180,39 +192,39 @@ test('Codex dispatches approved browser navigation and refuses the same ungrante
     if (grant === undefined || attempted) return reply;
     expect(grant.namespace).toBe(`mcp__${arm}`);
     attempted = true;
+    if (arm === 'approved') navigationRequested = true;
     return {
       kind: 'tool', tool: { namespace: grant.namespace, name: open },
       args: { url: `${fixture.url}${arm === 'approved' ? allowedPath : deniedPath}`, webmcp: false },
     };
   });
-  const browserServer = { command: browser, args: ['mcp', '--config', config] };
-  try {
-    await withDaemon('codex', box, provider, {
-      approved: { mcpServers: { approved: { ...browserServer, approveTools: [open] } } },
-      ungranted: { mcpServers: { ungranted: { ...browserServer, approveTools: [profiles] } } },
-    }, async server => {
-      await offer(server, 'codex', 'approved-navigation', ['approved']);
-      expect(attempted, 'scripted provider emitted the granted call').toBe(true);
-      expect(fixture.hits).toContain(allowedPath);
-      console.log('Codex: the fixture received the approved navigation.');
-
-      arm = 'ungranted';
-      attempted = false;
-      await offer(server, 'codex', 'ungranted-navigation', ['ungranted']);
-      expect(attempted, 'scripted provider emitted the ungranted call').toBe(true);
-      expect(JSON.stringify(deniedOutput)).toMatch(/unsupported call:.*agent_browser_open/);
+  onTestFinished(() => provider.close());
+  onTestFinished(async () => {
+    if (!navigationRequested) return;
+    // The browser daemon can outlive MCP. Report cleanup separately from the probe.
+    const { env } = await fileEgress();
+    await runFile(browser, ['--config', config, 'close'], {
+      env: { ...baseEnv(box.home), ...env, AGENT_BROWSER_SOCKET_DIR: socketDir, AGENT_BROWSER_NO_VERSION_CHECK: '1' },
+      timeout: 10_000,
     });
-    expect(fixture.hits).not.toContain(deniedPath);
-    console.log('Codex: the exact ungranted call was refused; the fixture received zero requests for it.');
-  } finally {
-    try {
-      // The browser daemon can outlive its MCP process. Close this test's distinct session.
-      const { env } = await fileEgress();
-      await runFile(browser, ['--config', config, 'close'], {
-        env: { ...baseEnv(box.home), ...env, AGENT_BROWSER_NO_VERSION_CHECK: '1' }, timeout: 10_000,
-      });
-    } finally {
-      await Promise.all([provider.close(), fixture.close()]);
-    }
-  }
+  });
+
+  const browserServer = browserMcp(socketDir, ['--config', config]);
+  await withDaemon('codex', box, provider, {
+    approved: { mcpServers: { approved: { ...browserServer, approveTools: [open] } } },
+    ungranted: { mcpServers: { ungranted: { ...browserServer, approveTools: [profiles] } } },
+  }, async server => {
+    await offer(server, 'codex', 'approved-navigation', ['approved']);
+    expect(attempted, 'scripted provider emitted the granted call').toBe(true);
+    expect(fixture.hits).toContain(allowedPath);
+    console.log('Codex: the fixture received the approved navigation.');
+
+    arm = 'ungranted';
+    attempted = false;
+    await offer(server, 'codex', 'ungranted-navigation', ['ungranted']);
+    expect(attempted, 'scripted provider emitted the ungranted call').toBe(true);
+    expect(JSON.stringify(deniedOutput)).toMatch(/unsupported call:.*agent_browser_open/);
+  });
+  expect(fixture.hits).not.toContain(deniedPath);
+  console.log('Codex: the exact ungranted call was refused; the fixture received zero requests for it.');
 }, 180_000);
