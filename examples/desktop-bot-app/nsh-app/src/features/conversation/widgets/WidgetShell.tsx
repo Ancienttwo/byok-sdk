@@ -68,8 +68,8 @@ export interface WidgetShellProps<T extends HostItem> {
 export function WidgetShell<T extends HostItem>(props: WidgetShellProps<T>) {
   return (
     <Frame item={props.item} onExpand={props.onExpand}>
-      {/* A new rev draws the body again. A boundary that caught an error does not try again by itself. */}
-      <Each of={[props.item]} key={(item) => item.rev}>
+      {/* Another widget or a new rev draws the body again. A boundary that caught an error does not try again by itself. */}
+      <Each of={[props.item]} key={(item) => `${item.id}:${item.rev}`}>
         {(item) => (
           <ErrorBoundary
             fallback={() => (

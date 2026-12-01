@@ -28,6 +28,10 @@ test("each read-only component has a Data table", () => {
   expect(tables("w26")[0]!.slice(0, 2)).toEqual(["Tool-call log", "Time | Tool | Rows | Latency (ms) | Cache hit"]);
   expect(tables("w26")[0]).toHaveLength(14);
   expect(tables("w15")).toEqual([["Alerts triggered today", "Item | Detail | Status"]]);
+  expect(text({
+    component: "list",
+    props: { items: [{ title: "HBLH", detail: "16:02 HKT", status: { label: "Sent", variant: "positive" } }, { title: "KWNE" }] },
+  })).toEqual([["HBLH", "16:02 HKT", "Sent"], ["KWNE", "—", "—"]]);
   expect(tables("w16")[0]!.slice(1, 3)).toEqual(["Label | Tone", "HK market closed | Muted"]);
   expect(tables("w17")).toEqual([["Data connection", "Status | Detail | Tone", "findata server reachable | Last check 2026-11-27 16:10 HKT | Positive"]]);
   expect(tables("w22")).toEqual([["Backfill", "Label | Progress | Detail", "Backfilling five years of daily bars | 35% | Step 2 of 4"]]);
@@ -52,9 +56,9 @@ test("table cells keep their digits, and a null, left-out or inherited member sh
         { key: "n", label: "N", type: "number" }, { key: "p", label: "P", type: "percent" },
         { key: "d", label: "D", type: "date" }, { key: "constructor", label: "C", type: "text" },
       ],
-      rows: [{ n: 0.00012, p: 1.23, d: "2026-11-27" }, { n: null, p: -4 }],
+      rows: [{ n: 0.00012, p: 1.23, d: "2026-11-27" }, { n: null, p: -4 }, { n: 1e-21, p: 0.30000000000000004 }],
     },
-  })).toEqual([["0.00012", "1.23%", "2026-11-27", "—"], ["—", "-4%", "—", "—"]]);
+  })).toEqual([["0.00012", "1.23%", "2026-11-27", "—"], ["—", "-4%", "—", "—"], ["0.000000000000000000001", "0.30000000000000004%", "—", "—"]]);
 });
 
 test("a delta takes its sign from the direction and its unit from the spec", () => {

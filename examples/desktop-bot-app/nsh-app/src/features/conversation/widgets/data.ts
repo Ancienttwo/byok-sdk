@@ -26,11 +26,14 @@ export interface DataTableModel {
   readonly rows: readonly (readonly DataCell[])[];
 }
 
-/** Keeps every digit: `Intl` rounds to three decimals by default. A `percent` is already a percentage (Q11). */
+/**
+ * Keeps every digit: a number needs at most 17, and `Intl` rounds to three decimals by default. A `percent` is already
+ * a percentage (Q11).
+ */
 export function formatValue(value: Value, type: ColumnType = "text"): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "string") return value;
-  const number = formatNumber(value, { maximumFractionDigits: 20 });
+  const number = formatNumber(value, { maximumSignificantDigits: 17 });
   return type === "percent" ? `${number}%` : number;
 }
 

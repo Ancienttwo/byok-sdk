@@ -10,10 +10,11 @@ import { WidgetShell } from "./WidgetShell.tsx";
 
 /** Test entry: one case at a time, chosen by its `show-<name>` button. */
 const ALLOWED = ["https://www.hkexnews.hk", "https://www.sec.gov"];
-const UNTRUSTED = "Raw <b>tag</b>\n\n![chart alt](https://images.byok.test/chart.png)\n\n[docs](https://www.sec.gov/docs)";
+const UNTRUSTED = "Raw <b>tag</b>\n\nChart ![chart alt](https://images.byok.test/chart.png) here\n\n[docs](https://www.sec.gov/docs)";
 
 const selected = signal("");
 const revised = signal(false);
+const replaced = signal(false);
 const tab = signal(0);
 const expanded = signal(false);
 const linkOutcome = signal("none");
@@ -24,11 +25,20 @@ const envelope = { kind: "widget", specVersion: 1, rev: 1, snapshot: null, state
 const KEY_VALUE: Extract<DrawnItem, { component: "key_value" }> = {
   ...envelope, id: "w90", component: "key_value", props: { rows: [{ label: "Quiet hours", value: "22:00" }] },
 };
+const OTHER_KEY_VALUE: typeof KEY_VALUE = { ...KEY_VALUE, id: "w97" };
 const UNTRUSTED_TEXT: HostItem = { ...envelope, id: "w91", component: "text", props: { markdown: UNTRUSTED } };
 const READY_TABLE: HostItem = {
   ...envelope, id: "w26", component: "table", props: { columns: [{ key: "time", label: "Time", type: "text" }], rows: [{ time: "16:19:59" }] },
 };
-// The Host refuses these two. They stand for a newer Host and for a block type that tabs may not hold.
+const POPULATED_LIST: HostItem = {
+  ...envelope, id: "w98", component: "list",
+  props: {
+    asOf: "2026-11-27",
+    items: [{ title: "HBLH above 50", detail: "16:02 HKT", status: { label: "Sent", variant: "positive" } }, { title: "KWNE below 20" }],
+  },
+};
+// The Host refuses these three. They stand for a newer Host and for a block type that tabs may not hold.
+const UNKNOWN = { ...envelope, id: "w99", component: "hologram", props: {} } as unknown as HostItem;
 const NEWER_SPEC = { ...KEY_VALUE, id: "w92", specVersion: 2, props: {} } as unknown as HostItem;
 const FOREIGN_BLOCK = {
   ...envelope, id: "w93", component: "tabs",
@@ -55,11 +65,30 @@ function FailsOnce(props: { rev: number }) {
   return <Text>Drawn again</Text>;
 }
 
+/** The marker is the last keyboard stop of the window, unless the text after it has one. */
+function MarkdownStage(props: { inert: boolean }) {
+  return (
+    <View class="gap-2">
+      <Button testID="marker" size="sm" onPress={() => linkOutcome.set("marker")}>Marker</Button>
+      <MarkdownView
+        markdown={UNTRUSTED}
+        inert={props.inert}
+        onLinkPress={(url) => {
+          linkOutcome.set(url);
+          void openAllowedExternalUrl(url, ALLOWED);
+        }}
+      />
+    </View>
+  );
+}
+
 const CASES: Readonly<Record<string, () => JSX.Element>> = {
   ...Object.fromEntries([...GOLDEN, ...ADDED].map(({ name, item }) => [name, () => <Stage item={item} />])),
   "links allowed": () => <Stage item={golden("w12")} allowedOrigins={ALLOWED} />,
   "untrusted text": () => <Stage item={UNTRUSTED_TEXT} />,
   "ready table": () => <Stage item={READY_TABLE} />,
+  "populated list": () => <Stage item={POPULATED_LIST} />,
+  "unknown component": () => <Stage item={UNKNOWN} />,
   "newer spec": () => <Stage item={NEWER_SPEC} />,
   "foreign block": () => <Stage item={FOREIGN_BLOCK} />,
   "live progress": () => <Stage item={golden(revised() ? "w22 rev 2" : "w22")} />,
@@ -74,6 +103,14 @@ const CASES: Readonly<Record<string, () => JSX.Element>> = {
       onExpand={() => {}}
     />
   ),
+  "failed then replaced": () => (
+    <WidgetShell
+      item={replaced() ? OTHER_KEY_VALUE : KEY_VALUE}
+      tables={dataTables}
+      draw={(item) => (item().id === OTHER_KEY_VALUE.id ? <Text>Other widget drawn</Text> : <FailsOnce rev={1} />)}
+      onExpand={() => {}}
+    />
+  ),
   "failed data": () => (
     <WidgetShell
       item={KEY_VALUE}
@@ -82,16 +119,8 @@ const CASES: Readonly<Record<string, () => JSX.Element>> = {
       onExpand={() => {}}
     />
   ),
-  "inert markdown": () => (
-    <MarkdownView
-      markdown={UNTRUSTED}
-      inert
-      onLinkPress={(url) => {
-        linkOutcome.set(url);
-        void openAllowedExternalUrl(url, ALLOWED);
-      }}
-    />
-  ),
+  "default markdown": () => <MarkdownStage inert={false} />,
+  "inert markdown": () => <MarkdownStage inert />,
   progress: () => (
     <View class="gap-2">
       <Progress testID="determinate" label="Upload" value={40} valueText="40%" />
@@ -106,6 +135,7 @@ mount(() => (
   <View class="flex-1 bg-background p-4 gap-3">
     <View class="flex-row flex-wrap gap-1">
       <Button testID="next-rev" size="sm" onPress={() => revised.set(true)}>Next rev</Button>
+      <Button testID="next-item" size="sm" onPress={() => replaced.set(true)}>Next item</Button>
       <Each of={Object.keys(CASES)}>
         {(name) => (
           <Button testID={`show-${name()}`} size="sm" variant="ghost" onPress={() => selected.set(name())}>
