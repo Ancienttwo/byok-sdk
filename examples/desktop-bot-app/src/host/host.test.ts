@@ -316,7 +316,9 @@ describe('desktop Host composition', () => {
       for (const [id, name] of [[WIDGET_TOOLSET_ID, 'free'], ['free', WIDGET_TOOLSET_ID]] as const) {
         await expect(handlers['settings.saveToolset']({ id, config: server(name), botAdmitted: true, expectedRevision: before.revision })).resolves.toMatchObject(refused);
         await writeFile(file, toolsetsFile({ [id]: name }));
-        await expect(handlers['settings.reloadToolsets'](undefined)).rejects.toThrow('reserves');
+        await expect(handlers['settings.reloadToolsets'](undefined)).rejects.toMatchObject({
+          code: 'method_failed', message: `MCP toolset ${JSON.stringify(id)} uses an id or a server name that this app reserves`,
+        });
         await writeFile(file, bytes);
       }
       expect(policy).not.toHaveBeenCalled();
@@ -356,7 +358,7 @@ describe('desktop Host composition', () => {
     expect(await hostFiles(path.dirname(file))).toEqual(before);
   });
 
-  it('starts with 64 saved toolsets beside the reserved one, and refuses one more', { timeout: 60_000 }, async () => {
+  it('starts with 64 saved toolsets beside the reserved one, refuses one more, and reports a file over the limit apart from a damaged one', { timeout: 60_000 }, async () => {
     await makeRoot();
     const config = { ...options(), widgetServer };
     const file = mcpToolsetsFile(config.hostStorageRoot);
@@ -377,10 +379,21 @@ describe('desktop Host composition', () => {
         const { toolsets, revision } = await handlers['settings.toolsets'](undefined);
         expect(toolsets).toHaveLength(64);
         const sdkRevision = host.daemon.status().toolsets.revision;
-        await expect(handlers['settings.saveToolset']({ id: 't65', config: { mcpServers: { t65: { command: process.execPath } } }, expectedRevision: revision }))
-          .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_limit_exceeded' });
+        const refused = await handlers['settings.saveToolset']({ id: 't65', config: { mcpServers: { t65: { command: process.execPath } } }, expectedRevision: revision });
+        if (refused.ok) throw new Error('The 65th toolset was saved');
+        expect(refused.code).toBe('mcp_toolset_limit_exceeded');
         expect(host.daemon.status().toolsets.revision).toBe(sdkRevision);
         expect(await readFile(file, 'utf8')).toBe(bytes);
+
+        await writeFile(file, registry(65));
+        await expect(handlers['settings.reloadToolsets'](undefined)).rejects.toMatchObject({ code: 'method_failed', message: refused.message });
+        const damaged = `MCP toolsets file ${file} is damaged: `;
+        for (const text of ['{', JSON.stringify({ schemaVersion: 1, toolsets: { bad: { config: {}, botAdmitted: false } } })]) {
+          await writeFile(file, text);
+          await expect(handlers['settings.reloadToolsets'](undefined)).rejects
+            .toMatchObject({ code: 'method_failed', message: expect.stringContaining(damaged) });
+        }
+        expect(host.daemon.status().toolsets.revision).toBe(sdkRevision);
       } finally {
         await host.close();
       }

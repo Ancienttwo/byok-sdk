@@ -298,7 +298,9 @@ export class McpToolsetsController {
         const next = await this.store.read();
         return await this.install(next, this.daemon.status().toolsets.revision, false);
       } catch (error) {
-        if (error instanceof McpToolsetValidationError) {
+        // A file over a limit, or one that uses a reserved name, is not damaged.
+        if (error instanceof McpToolsetValidationError
+          && error.code !== 'mcp_toolset_limit_exceeded' && error.code !== 'mcp_toolset_reserved_server') {
           throw methodFailed(new McpToolsetsDamagedError(this.store.file, error.message, error));
         }
         throw methodFailed(error);
