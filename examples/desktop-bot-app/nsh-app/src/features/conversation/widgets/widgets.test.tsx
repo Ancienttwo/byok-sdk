@@ -255,6 +255,32 @@ describe("action widget cards (ADR-053 D7.5)", () => {
     await closed();
     expect(sent(app)).toBe(true);
 
+    const staysClosed = () => {
+      expect(app.texts()).toContain("asked null");
+      expect(app.shows("id:widget-confirmation")).toBe(false);
+      expect(sent(app)).toBe(true);
+    };
+    // Another widget with the same rev and action, then the first widget again.
+    await ask();
+    await app.keyboard.press("mod+3");
+    await closed();
+    expect(app.shows("text:w89 · revision 1")).toBe(true);
+    staysClosed();
+    await app.keyboard.press("mod+3");
+    expect(app.shows("text:w18 · revision 1")).toBe(true);
+    staysClosed();
+
+    // A call that starts, then fails.
+    await ask();
+    await app.keyboard.press("mod+1");
+    await closed();
+    expect(notice(app, "widget-w18", "Submitting…")).toBe(true);
+    staysClosed();
+    await app.keyboard.press("mod+2");
+    expect(notice(app, "widget-w18", "✕ The operation failed.")).toBe(true);
+    expect(app.enabled("id:widget-w18-submit")).toBe(true);
+    staysClosed();
+
     await ask();
     await app.press("id:widget-confirmation-submit");
     await closed();
