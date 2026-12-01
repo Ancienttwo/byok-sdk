@@ -191,3 +191,20 @@ with the native Select focus and keyboard behavior. The change has no added moti
 scripts so the setting remains usable in every locale. Status rows retain glyphs and use translated labels. The
 sidebar and fact columns size proportionally, and action rows can wrap. Windows Inputs and Textareas retain
 `font-cjk` for every selected language.
+
+---
+
+## 12. Motion Inventory — Conversation Widget Cards (#2555 S1)
+
+Written before `src/features/conversation/widgets/` implementation. It covers the read-only cards only. Every state change accounts for tool, tokens, and reduced motion:
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Card state changes (`ready`, `partial`, `empty`, `degraded`, `failed`, `upgrade_required`) | Instant swap inside a body of one fixed height per component and a notice line that keeps its height when it is blank, so the card keeps its height; every notice is text, never color alone | Identical |
+| A newer rev replaces the card's content | Instant: the body is drawn again for the new rev, which also clears a failed drawing; the header, the footer and the Expand button stay mounted | Identical |
+| `Progress` value changes | Instant: the indicator takes its new width with the new rev, and the percentage is always shown as text | Identical |
+| `Progress` without a value (indeterminate) | The indicator keeps a fixed third of the track and pulses (`animate-pulse`); text says that the work is in progress | `motion-reduce:animate-none`: the indicator stays still, and the text stays |
+| Tab selection in a `tabs` card | `Tabs` sliding `segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`); the blocks swap at once inside the fixed-height body | `motion-reduce:transition-none` on the label color; selection stays explicit via `accessibilityState={{ selected }}` and the semibold label |
+| Expand and link hover, press and focus | `Button` `MOTION_CLASSES.buttonPress`; `LinkText` hover opacity; both show `FOCUS_RING_CLASS` | Button transitions and press scale are off; the link's hover change is instant |
+| Expand panel opening or closing | `Sheet` from the right, with Escape and backdrop dismissal | The native `Sheet` settles at once |
+| Drag / swipe / throw | None in these cards | N/A |
