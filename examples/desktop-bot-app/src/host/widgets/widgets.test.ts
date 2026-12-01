@@ -20,7 +20,7 @@ import { requestTaskAssertion } from '@byok-sdk/client/assertion-client';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import * as sdkServer from '@byok-sdk/server';
 import { Transcript } from '../../renderer/conversation/transcript.tsx';
-import { HOST_REFUSED } from '../../widgets/fixtures.ts';
+import { ADDED, HOST_REFUSED } from '../../widgets/fixtures.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import type { BaseModelArgs, WidgetItemId } from '../../widgets/spec.ts';
 import { composeHost, type ComposedHost } from '../compose.ts';
@@ -463,12 +463,18 @@ describe('the widget store', () => {
     const stored = () => (db.prepare('SELECT item FROM widgets WHERE id = 1').get() as { item: string }).item;
     const put = (item: unknown) => { db.prepare('UPDATE widgets SET item = ? WHERE id = 1').run(JSON.stringify(item)); };
     const valid = JSON.parse(stored()) as Record<string, unknown>;
-    const without = (key: string) => Object.fromEntries(Object.entries(valid).filter(([name]) => name !== key));
+    const fixture = (name: string): Record<string, unknown> => ({ ...ADDED.find(added => added.name === name)!.item, id: 'w1' });
+    const table = fixture('partial wins over empty'), finance = fixture('financial_trend with a gap'), page = { shown: 1, total: 2 };
+    const without = (item: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(item).filter(([name]) => name !== key));
     const malformed: unknown[] = [
       null, [valid], { ...valid, kind: 'input' }, { ...valid, specVersion: 2 }, { ...valid, id: 'w2' },
       { ...valid, rev: 0 }, { ...valid, rev: 1.5 }, { ...valid, rev: WIDGET_LIMITS.revsPerWidget + 1 },
       { ...valid, component: '' }, { ...valid, props: [] }, { ...valid, state: 'unknown' },
-      without('snapshot'), { ...valid, snapshot: [] }, { ...valid, acceptedActions: [1] },
+      without(valid, 'snapshot'), { ...valid, snapshot: [] }, { ...valid, acceptedActions: [1] },
+      { ...valid, component: 'unknown' }, { ...valid, state: 'degraded' }, { ...valid, snapshot: {} },
+      { ...valid, state: 'partial', page }, { ...table, state: 'ready' }, { ...table, page: '1 of 2' }, { ...table, page: { shown: 1 } },
+      { ...finance, state: 'partial' }, { ...finance, snapshot: null }, { ...finance, page },
+      without(finance, 'source'), { ...finance, source: 'findata' }, { ...finance, source: { label: 'findata' } },
     ];
     for (const item of malformed) {
       put(item);
@@ -477,9 +483,11 @@ describe('the widget store', () => {
       expect(() => store.writeWidget(progress(2, 'w1'), turn('t1')), row).toThrow('Invalid item for widget 1');
       expect(stored()).toBe(row);
     }
-    const degraded = { ...valid, state: 'degraded', snapshot: {}, acceptedActions: ['a1'] };
-    put(degraded);
-    expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, item: degraded }]);
+    expect(finance.state).toBe('degraded');
+    for (const item of [table, { ...finance, acceptedActions: ['a1'] }]) {
+      put(item);
+      expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, item }]);
+    }
   });
 
   it.each([
