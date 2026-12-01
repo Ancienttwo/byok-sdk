@@ -1,7 +1,8 @@
 import { expect, test } from "nsh/test";
 import { formatDifference, formatFigure, formatPercentChange, type Figure } from "./format.ts";
 
-const inEachLocale = (figure: Figure) => [formatFigure(figure, "en"), formatFigure(figure, "zh-Hans"), formatFigure(figure, "zh-Hant")];
+const LOCALES = ["en", "zh-Hans", "zh-Hant"] as const;
+const inEachLocale = (figure: Figure) => LOCALES.map((locale) => formatFigure(figure, locale));
 
 test("an amount is multiplied by its unit and shortened with the locale's units", () => {
   expect(inEachLocale({ kind: "amount", value: 500, unit: "one" })).toEqual(["500", "500", "500"]);
@@ -31,15 +32,19 @@ test("the other kinds keep their digits and are never shortened", () => {
 test("a missing value shows as a dash and has no direction", () => {
   expect(inEachLocale({ kind: "amount", value: null, unit: "million" })).toEqual(["—", "—", "—"]);
   expect(inEachLocale({ kind: "percent", value: undefined })).toEqual(["—", "—", "—"]);
-  expect(formatDifference({ kind: "percent", value: null }, "zh-Hans")).toEqual({ direction: null, text: "—" });
+  for (const locale of LOCALES) {
+    expect(formatDifference({ kind: "percent", value: null }, locale)).toEqual({ direction: null, text: "—" });
+  }
   expect(formatPercentChange(undefined)).toEqual({ direction: null, text: "—" });
 });
 
 test("an unknown kind is refused, also when its value is missing", () => {
   for (const value of [1, null]) {
     const unknown = { kind: "constructor", value } as unknown as Figure;
-    expect(() => formatFigure(unknown, "en")).toThrow("Unknown metric kind: constructor");
-    expect(() => formatDifference(unknown, "en")).toThrow("Unknown metric kind: constructor");
+    for (const locale of LOCALES) {
+      expect(() => formatFigure(unknown, locale)).toThrow("Unknown metric kind: constructor");
+      expect(() => formatDifference(unknown, locale)).toThrow("Unknown metric kind: constructor");
+    }
   }
 });
 
