@@ -95,6 +95,40 @@ describe("SkillsPanel (#2562 S3)", () => {
     expect(called(app, "remove notes")).toBe(true);
   });
 
+  test("the open confirmation removes only the idle, unused entry that it was opened for", async () => {
+    const app = await launch("folders");
+    const ask = async () => {
+      await app.press("id:show-folders");
+      await app.press("id:skill-notes-remove");
+      await app.waitFor("id:skills-remove-dialog");
+      expect(app.enabled("id:skills-remove-confirm")).toBe(true);
+    };
+    const closed = () => app.waitFor("id:skills-remove-dialog", { state: "gone" });
+    const changes = [
+      ["mod+1", "an action starts"],
+      ["mod+2", "the skill is gone"],
+      ["mod+3", "the entry has another source"],
+      ["mod+4", "the entry has other content"],
+      ["mod+5", "a Bot uses the skill"],
+    ] as const;
+    for (const [keys] of changes) {
+      await ask();
+      await app.keyboard.press(keys);
+      expect(app.enabled("id:skills-remove-confirm")).toBe(false);
+      await expect(app.press("id:skills-remove-confirm")).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
+      await app.press("id:skills-remove-cancel");
+      await closed();
+      expect(called(app)).toBe(true);
+    }
+
+    // A new read of the same entry has new objects.
+    await ask();
+    await app.keyboard.press("mod+6");
+    await app.press("id:skills-remove-confirm");
+    await closed();
+    expect(called(app, "remove notes")).toBe(true);
+  });
+
   test("a skill that Bots use cannot be removed, and its row names them", async () => {
     const app = await launch("folders");
     expect(app.enabled("id:skill-notes-remove")).toBe(true);

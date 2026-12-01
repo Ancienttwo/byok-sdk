@@ -33,6 +33,10 @@ const STATUS_BADGE = {
 
 const botNames = (bots: readonly SkillBot[]) => bots.map(({ name }) => name).join(", ");
 
+/** Each Host read returns new objects, so an entry is the same while its id, source and verified content are the same. */
+const entryIdentity = (skill: Skill) =>
+  JSON.stringify([skill.id, skill.source, skill.status === "verified" ? skill.contentHash : null]);
+
 const brokenSkill = (skill: Skill) => (skill.status === "verified" ? null : skill);
 
 function sourceLines(skill: Skill): readonly string[] {
@@ -114,7 +118,7 @@ function SkillGroup(props: {
   empty: string;
   skills: readonly Skill[];
   running: SkillsPanelProps["running"];
-  onRemove: (id: string) => void;
+  onRemove: (skill: Skill) => void;
 }) {
   const removing = (id: string) => typeof props.running === "object" && props.running?.remove === id;
   return (
@@ -134,7 +138,7 @@ function SkillGroup(props: {
                   skill={skill()}
                   removing={removing(skill().id)}
                   disabled={props.running !== null}
-                  onRemove={() => props.onRemove(skill().id)}
+                  onRemove={() => props.onRemove(skill())}
                 />
               </View>
             )}
@@ -174,15 +178,24 @@ function AgentsGroup(props: Pick<SkillsPanelProps, "agents">) {
  * `loadSkillsTranslations()` first. The panel keeps only the open confirmation.
  */
 export function SkillsPanel(props: SkillsPanelProps) {
-  const asked = signal<string | null>(null);
+  /** The entry as it was when the confirmation opened. */
+  const asked = signal<Skill | null>(null);
   const folders = () => props.library?.skills.filter(({ source }) => "path" in source) ?? [];
   const packs = () => props.library?.skills.filter(({ source }) => "pack" in source) ?? [];
   const loading = () => props.library === undefined && props.failure === null;
+  /** The skill that Confirm may remove, or `null`: the props can change while the confirmation is open. */
+  const removable = () => {
+    const opened = asked();
+    if (opened === null || props.running !== null) return null;
+    const current = props.library?.skills.find(({ id }) => id === opened.id);
+    if (current === undefined || current.usedByBots.length > 0) return null;
+    return entryIdentity(current) === entryIdentity(opened) ? current : null;
+  };
   const confirm = () => {
-    const id = asked();
-    if (id === null) return;
+    const skill = removable();
+    if (skill === null) return;
     asked.set(null);
-    props.onRemove(id);
+    props.onRemove(skill.id);
   };
 
   return (
@@ -228,7 +241,7 @@ export function SkillsPanel(props: SkillsPanelProps) {
               empty={t("skills.foldersEmpty")}
               skills={folders()}
               running={props.running}
-              onRemove={(id) => asked.set(id)}
+              onRemove={(skill) => asked.set(skill)}
             />
           </If>
           <If when={props.library !== undefined && (props.servesPacks || packs().length > 0)}>
@@ -237,7 +250,7 @@ export function SkillsPanel(props: SkillsPanelProps) {
               empty={t("skills.packsEmpty")}
               skills={packs()}
               running={props.running}
-              onRemove={(id) => asked.set(id)}
+              onRemove={(skill) => asked.set(skill)}
             />
           </If>
           <AgentsGroup agents={props.agents} />
@@ -248,7 +261,7 @@ export function SkillsPanel(props: SkillsPanelProps) {
         role="alertdialog"
         open={asked() !== null}
         title={t("skills.confirmTitle")}
-        description={asked() === null ? undefined : t("skills.confirmDetail", { id: asked()! })}
+        description={asked() === null ? undefined : t("skills.confirmDetail", { id: asked()!.id })}
         onOpenChange={(open) => {
           if (!open) asked.set(null);
         }}
@@ -257,7 +270,7 @@ export function SkillsPanel(props: SkillsPanelProps) {
             <Button testID="skills-remove-cancel" variant="outline" size="sm" onPress={() => asked.set(null)}>
               {t("common.cancel")}
             </Button>
-            <Button testID="skills-remove-confirm" variant="danger" size="sm" onPress={confirm}>
+            <Button testID="skills-remove-confirm" variant="danger" size="sm" disabled={removable() === null} onPress={confirm}>
               {t("skills.confirm")}
             </Button>
           </View>
