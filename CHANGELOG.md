@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Breaking (client, #2660).** The client vendors OAR 0.142.0 (from 0.140.0). Following OAR #1285, `allowPrintMode`, `RuntimeAccountUsageOptions` and `print_mode_disabled` are removed. `AgyAdapter.accountUsage()` reads Antigravity quota without an opt-in, and `runtimes.usage` refuses an `allowPrintMode` field. Antigravity CLI 1.5.20 and Grok CLI 1.0.97 are qualified. [Host steps](docs/releases/host-upgrade-next-minor.md#oar-01420-2660)
+- **Fixed (client, #2660).** The session credential redactor also covers `AWS_BEARER_TOKEN_BEDROCK`, `BOTTEGA_KEY_*` and each value in `ANTHROPIC_CUSTOM_HEADERS`, including their JSON-escaped forms, in session and MCP stdio environments.
+
 ## 0.48.0 — 2026-11-29 (published)
 
 [Release notes](docs/releases/v0.48.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.48.0.md)

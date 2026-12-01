@@ -1,6 +1,6 @@
-# OAR 19f1ecc private runtime fork
+# OAR 7f685a6 private runtime fork
 
-Source: https://github.com/botiverse/oar, version 0.140.0, fixed commit `19f1ecc6956251fbdbc3cfbd8eaaa0ffcf5d91b2`. This is SDK-owned source. OAR is not an npm dependency. LICENSE keeps the upstream Apache-2.0 text. Upstream has no root NOTICE file at this commit. Its `packages/oar/assets/brands/NOTICE.md` covers runtime icons. This fork includes none of those resources.
+Source: https://github.com/botiverse/oar, version 0.142.0, fixed commit `7f685a68b4f8c8d9ddf3b57d8c6d3edb50546f26`. This is SDK-owned source. OAR is not an npm dependency. LICENSE keeps the upstream Apache-2.0 text. Upstream has no root NOTICE file at this commit. Its `packages/oar/assets/brands/NOTICE.md` covers runtime icons. This fork includes none of those resources.
 
 `source-manifest.json` lists every selected upstream path and its original and maintained SHA256. The 223 entries include LICENSE and the upstream `.github/runtime-versions.json` for SDK qualification. Source rows with BYOK changes are marked by `delta`. The selected closure also includes upstream conversation/input-carry projections, the ACP connection-opening and input-draining helpers, the ACP derived-session lineage (`shared/acp/derived-sessions.ts`), the Codex goal-event projection, the manual-compaction operation that the Codex session composes, the typed open refusals (`contracts/model-confirmation-error.ts`, `contracts/resume-cwd-error.ts`), the type-only contracts `contracts/{credentials,model-request,side-question}.ts`, the Codex open configuration (`runtimes/codex/open-config.ts`), the shared usage-ratio helper (`shared/usage-ratio.ts`), the ACP open-readiness wait (`shared/acp/open-readiness.ts`) and the Grok MCP startup readiness it waits on (`runtimes/grok/mcp-startup.ts`). The selected files are the Codex session and its import closure, including type-only contracts, plus `shared/executable/process-tree.ts`, which the SDK process-tree authority calls, plus the shared ACP session stack (`shared/acp/`) the Grok Build session (`runtimes/grok/session.ts`, with its native-turn reader `runtimes/grok/native-turns.ts`) and the Antigravity CLI session (`runtimes/antigravity/{session,options,state-directory,model-selection}.ts`) with their import closure, which includes the shared ACP model configuration (`shared/acp/model-configuration.ts`). The OpenCode session and its prompt, attribution, compaction, steering, startup gate and version helpers are also selected, as is the OpenCode v2 model listing (`runtimes/opencode/{list-models-v2,discovery-server}.ts`, with `shared/inventory.ts`), with shared environment and private-temp helpers. The shared stream-json session (`shared/stream-json/`, 9 files) and the Claude projection with its import closure (`runtimes/claude/{projection,context-usage,failure,service-tier,tasks,token-usage}.ts`) are selected for the Claude adapter; the Claude launch, settings readback, compaction, MCP config and prompt files are not. No Cursor, CLI, arena, executable manager or branded resources are included. The on-demand model, usage and auth-status readers are selected for #2379. The executable manager, login, logout and usage reset operations are excluded.
 
@@ -14,7 +14,7 @@ The SDK typechecks this source with the ES2024 library (`packages/client/tsconfi
 
 ## Authoring path and bump procedure
 
-The BYOK deltas are authored on the fork https://github.com/Ancienttwo/oar as a commit series, one branch per upstream version: `byok/<upstream version>`, cut from the upstream release commit. The commit subjects state the invariants, and the manifest records the selected files that differ from upstream. Current pin: branch `byok/0.140.0`, commit `b81dde56772ed063edc6764932b37cf7c8a0a0d3` (the manifest's `fork`).
+The BYOK deltas are authored on the fork https://github.com/Ancienttwo/oar as a commit series, one branch per upstream version: `byok/<upstream version>`, cut from the upstream release commit. The commit subjects state the invariants, and the manifest records the selected files that differ from upstream. Current pin: branch `byok/0.142.0`, commit `67210be64f0de2f5ff755fa3cda8d56d4798c2fb` (the manifest's `fork`).
 
 For #2380, `765b54cc` shares the pre-open `Runtime.sessionCapabilities` declarations and redacts echoed image data before recording native ACP and stream-json output. Native outbound requests still carry the bytes as required by those transports. Upstream: draft D1/D2.
 
@@ -35,18 +35,18 @@ Bump to upstream tag `vX.Y.Z`:
 
 ## Authoritative release binding
 
-`@botiverse/oar@0.140.0` is the public npm release of commit `19f1ecc6956251fbdbc3cfbd8eaaa0ffcf5d91b2`, which the peeled upstream `v0.140.0` tag names. The downloaded tarball SHA-512 equals the registry integrity `sha512-6SNIRRvAsHzbmJUOLUj5nuwOO57t2RWuc5fOcjJsNopIIRI2sQEuys6rgZLtAfMTPpkzXoqj6I0EMlfaMR4oHw==`. The npm publish attestation and the SLSA v1 attestation both name that package and tarball digest. As for 0.131.0, the SLSA build is `botiverse/oar/.github/workflows/release.yml@refs/heads/main`, and its resolved dependency pins the commit above. [npm attestations](https://registry.npmjs.org/-/npm/v1/attestations/@botiverse%2foar@0.140.0)
+`@botiverse/oar@0.142.0` is the public npm release of commit `7f685a68b4f8c8d9ddf3b57d8c6d3edb50546f26`, which the peeled upstream `v0.142.0` tag names. The downloaded tarball SHA-512 equals the registry integrity `sha512-sJh+7rZ8GkDq62wPg7tTgSB8Fzszh3o9lQzvDMnbPBIBovZU+0FKSWaTrVZMePhGD/5UwoWFezjnGpvWEUWZ6A==`. `npm audit signatures` verifies both registry signatures and the publish attestation. The npm publish attestation and the SLSA v1 attestation both name that package and tarball digest. As for 0.131.0, the SLSA build is `botiverse/oar/.github/workflows/release.yml@refs/heads/main`, and its resolved dependency pins the commit above. [npm attestations](https://registry.npmjs.org/-/npm/v1/attestations/@botiverse%2foar@0.142.0)
 
 `source-manifest.json` records the release identity and hash for each selected upstream file. The npm identity covers the upstream base. The fork record identifies the BYOK source projection.
 
 ## Maintained deltas
 
 - `runtimes/codex/session.ts` (#2521). Before the caller-owned request hook writes an answer, record the native `itemId` and question classifications, and register the caller's free-text secret answers with the session credential redactor. Selected labels stay out of the credential registry. Reused item IDs retain both requests' classifications until their pending echoes arrive, with secret classification taking precedence. Scrub matching `rawResponseItem/completed` function output before recording or projection, preserving recognized public answers in valid output. Malformed output and output with unknown question IDs are replaced with `[redacted]`. Pending item IDs are cleared on exit or disposal. Upstream: [OAR #1205](https://github.com/botiverse/oar/pull/1205), adapted to BYOK's request hook.
-- `shared/acp/session.ts`, `runtimes/antigravity/{account-usage,auth,list-models,session}.ts` (#2521). The caller supplies the process environment and Antigravity derives its `--gemini-dir` argument from that same environment. The SDK sets `AGY_CLI_DISABLE_AUTO_UPDATE=true`. `account-usage.ts` requires `allowPrintMode: true` before the owned auth and usage commands. Upstream: [OAR #1202](https://github.com/botiverse/oar/pull/1202), [OAR #1207](https://github.com/botiverse/oar/pull/1207).
+- `shared/acp/session.ts`, `runtimes/antigravity/{account-usage,auth,list-models,session}.ts` (#2521). The caller supplies the process environment and Antigravity derives its `--gemini-dir` argument from that same environment. The SDK sets `AGY_CLI_DISABLE_AUTO_UPDATE=true`. Upstream: [OAR #1202](https://github.com/botiverse/oar/pull/1202).
 
 - `shared/credential-redactor.ts`, `shared/redact-text.ts`, `shared/acp/session.ts`, `runtimes/dsh/{session,projection}.ts`. Register Host-resolved credentials before open. Sanitize decoded string values within the protocol-defined payloads and withhold objects whose keys contain credentials. Decode each complete dsh argument string token, including duplicate members, and preserve unchanged bytes and numeric literals. Derive the projected tool input from the same sanitized JSON. Withhold incomplete argument fragments from live and durable records while credentials are registered. Check the native root route before redaction. Upstream: none (SDK credential custody).
 
-- `shared/credential-redactor.ts` (#2493). Invariants: the caller hands each MCP stdio env value and HTTP header value to the runtime, so `sessionCredentialRedactor` registers each one that is credential-shaped, whatever its name or path shape: eight or more characters with a digit or another character that is not a letter, `/`, `-`, `_` or `.`. The bare token of an `Authorization` or `Proxy-Authorization` header takes the same rule. Plain words such as `production` or `application/json` are not registered and stay readable in model output, and neither is a shorter value such as `DEBUG=1`; a long secret of plain words under a name that is not a credential name is not redacted. The credential-name, authorization and connection-string rules keep their behavior, and only `addExplicit` (the SDK-resolved provider key) accepts any value. Every registered credential is also matched with one and two levels of JSON escaping, because a refused MCP mount echoes its entries JSON-encoded and a diagnostic can encode them again; echoed image payloads are matched as given. `values()` returns each credential as registered, without the escaped forms, so passing one redactor's values to another's `add` registers nothing new. Every redactor the SDK adapters and the vendored sessions build from `SessionOptions` gets this registration, so no adapter registers MCP values itself. Upstream: none (SDK credential custody).
+- `shared/credential-redactor.ts` (#2493). Invariants: the caller hands each MCP stdio env value and HTTP header value to the runtime, so `sessionCredentialRedactor` registers each one that is credential-shaped, whatever its name or path shape: eight or more characters with a digit or another character that is not a letter, `/`, `-`, `_` or `.`. The bare token of an `Authorization` or `Proxy-Authorization` header takes the same rule. Plain words such as `production` or `application/json` are not registered and stay readable in model output, and neither is a shorter value such as `DEBUG=1`; a long secret of plain words under a name that is not a credential name is not redacted. The credential-name, authorization and connection-string rules keep their behavior, and only `addExplicit` (the SDK-resolved provider key) accepts any value. Every registered credential is also matched with one and two levels of JSON escaping, because a refused MCP mount echoes its entries JSON-encoded and a diagnostic can encode them again; echoed image payloads are matched as given. `values()` returns each credential as registered, without the escaped forms, so passing one redactor's values to another's `add` registers nothing new. Every redactor the SDK adapters and the vendored sessions build from `SessionOptions` gets this registration, so no adapter registers MCP values itself. The upstream name rules (`AWS_BEARER_TOKEN_BEDROCK`, `BOTTEGA_KEY_<id>`, and each line, header value and authorization token of `ANTHROPIC_CUSTOM_HEADERS`) register through the same path, in the session environment and in each MCP stdio environment, and get the same escaped forms. Upstream: none (SDK credential custody).
 - `shared/session-credentials.ts` and the DSH and ACP session constructors add caller-resolved credential values to the redactor before the kernel records or emits data. The redactor preserves protocol field names and discriminators while removing known values from data and diagnostics. Upstream: none (SDK owns launch credentials).
 - The held-pipe helper reports process identities to the SDK-owned cleanup authority. Its process-table diagnostics leave native executable launching outside the projection. Upstream: draft D1.
 - The Codex refusal and RPC projection omit native session-fork checks and the executable updater dependency. Upstream: none (SDK does not expose session fork).
@@ -97,11 +97,94 @@ The SDK bridge `src/runtime/dsh-session-runtime.{js,d.ts}` exposes the dsh sessi
 
 The SDK bridge `src/runtime/acp-session-runtime.{js,d.ts}` declares one start signature for every vendored ACP runtime: text-only `prompt` (with an optional `inputId`), `queue` (text and a required `inputId`), optional `withdraw`, `abort`, `records` and `dispose`. The Grok adapter names each prompt with its `inputId` and holds a follow-up through `queue` while Grok runs a turn of its own. It exports `grokSession`, `antigravitySession` and `opencodeSession`; OpenCode requires a probed executable version in the installation. The build emits it as the private `#byok-acp-runtime` entry, so `@agentclientprotocol/sdk` loads only when an ACP session starts, never with `@byok-sdk/client/adapters`. `scripts/api-surface/oar-bridge-types.ts` checks it against these sources.
 
-Hand-diffed at each bump: `shared/acp/session-state.ts` is not selected, because it builds the upstream terminal host without the injected terminal spawn. The `shared/acp/session.ts` delta keeps that state construction inline, so each bump diffs upstream `session-state.ts` against the inline copy and carries every upstream change into it (0.99 added the native-turn tracker; 0.105 passes the profile to the recorder for the derived-session hooks; 0.109, 0.110, 0.111, 0.112 and 0.128.1 change neither file; 0.129 adds the open-readiness observer, carried into the inline copy; 0.138.1 and 0.140.0 change neither of the unselected files). `shared/acp/turn-terminals.ts` is not selected either: it implements `endTurnProcessesOnAbort`, which `AcpSessionOptions` omits, so the delta wires no turn-terminal claim into `abort`. Each bump diffs it and the `abort` lines of upstream `session.ts` that call it; a change there has no counterpart while the option stays omitted.
+Hand-diffed at each bump: `shared/acp/session-state.ts` is not selected, because it builds the upstream terminal host without the injected terminal spawn. The `shared/acp/session.ts` delta keeps that state construction inline, so each bump diffs upstream `session-state.ts` against the inline copy and carries every upstream change into it (0.99 added the native-turn tracker; 0.105 passes the profile to the recorder for the derived-session hooks; 0.109, 0.110, 0.111, 0.112 and 0.128.1 change neither file; 0.129 adds the open-readiness observer, carried into the inline copy; 0.138.1, 0.140.0 and 0.142.0 change neither of the unselected files). `shared/acp/turn-terminals.ts` is not selected either: it implements `endTurnProcessesOnAbort`, which `AcpSessionOptions` omits, so the delta wires no turn-terminal claim into `abort`. Each bump diffs it and the `abort` lines of upstream `session.ts` that call it; a change there has no counterpart while the option stays omitted.
 
 Not vendored: `shared/session-credentials.ts`, `shared/seal-session.ts`, `shared/home-initialization.ts`, the executable manager and its diagnostics, the shared ACP connection pool (`shared/acp/routing.ts`, `shared-session.ts`, `shared-wire.ts`), observe modules outside the selected closure, and all runtimes other than Codex, dsh, the Grok session, the Antigravity session, the OpenCode session and the Claude projection closure (the Claude session, launch, settings readback, compaction, MCP config and prompt files stay out). One upstream npm dependency enters the SDK: `@agentclientprotocol/sdk`, exact pin `1.4.0` (the version in OAR's lockfile at this commit, Apache-2.0), which owns the ACP wire. `cross-spawn` does not enter; the terminal delta replaces it.
 
 ## History
+
+### 0.142.0 re-vendor (#2660)
+
+All 70 commits from `byok/0.140.0` replayed on `v0.142.0` (`7f685a6`). No commit was dropped: upstream absorbed none of the deltas, and every replayed commit still changes its files. All 223 selected files and 77 maintained deltas stay selected. The two unselected ACP files, `session-state.ts` and `turn-terminals.ts`, stay byte-identical upstream. Three replays conflicted. Each was resolved within the invariant its commit names:
+
+- `821de65f` (on-demand readers, `runtimes/antigravity/account-usage.ts`). OAR #1285 removed `allowPrintMode` and `print_mode_disabled` from every contract. The reader keeps its caller-owned process and explicit environment, without the print-mode gate or the `Pick<AccountUsageReadOptions, "allowPrintMode">` option. The SDK follows the removal (#2660).
+- `821de65f` (`runtimes/opencode/list-models.ts`). Upstream moved the `listingCwd` call out of the deadline closure. The BYOK commit replaces that body with the caller-owned reader, so the BYOK version stands unchanged.
+- `b2bc3b45` and `ddd63033` (`shared/credential-redactor.ts`). OAR #1268 added `AWS_BEARER_TOKEN_BEDROCK` and the `BOTTEGA_KEY_` prefix to the name rules, the `ANTHROPIC_CUSTOM_HEADERS` parser and the shared `authSchemeToken`. The resolution keeps all of them and routes them through the BYOK registration, so each match is registered with its one- and two-level JSON escapes. The MCP header rule uses `authSchemeToken` for the bare authorization token.
+
+Other upstream changes in the selection: `contracts/{account-usage,inventory}.ts` drop the print-mode field and reason (OAR #1285). `shared/acp/failure.ts` derives the auth and model-unavailable reasons from `acpErrorReason` (OAR #1275). `contracts/runtime.ts` exports its `RuntimeDefinition` and `DefinedRuntime` types, and `contracts/runtime-failure-error.ts` moves `RuntimeFailureCode` above the class comment. The rest are comments. OAR #1276 wraps runtime definitions in `defineRedactedRuntime`. That wrapper is outside the selection: the SDK calls the readers directly and redacts their results through `redactValue` in `runtime-readers.ts`. OAR #1277's silent Antigravity tier probe (`runtimes/antigravity/{account,environment}.ts`) is also unselected. The upstream runtime manifest moves Antigravity to `1.5.20` and Grok to `1.0.97`. The SDK qualifies both. The Claude, Codex, DSH, Pi and OpenCode pins are unchanged.
+
+| 0.140.0 delta | 0.142.0 delta | Subject |
+| --- | --- | --- |
+| `11332d7e` | `b81e274f` | The SDK kernel owns current typed records only |
+| `e3b0a34a` | `3a6458f4` | Strip-only TypeScript loads the process-table reader; host PATH cannot hide ps |
+| `389abd27` | `c834fad8` | A failure class that a text rule chose is marked fromText |
+| `32edf434` | `df38df04` | The caller owns the Codex app-server process |
+| `3514da0d` | `34d739c1` | Codex interaction is opt-in through approvalPolicy |
+| `ccd1a5ae` | `fc61320c` | The caller owns the Codex process and environment; native facts are retained first; no permissive server-request fallback |
+| `a60c5389` | `ead10beb` | ACP process diagnostics stay with the caller |
+| `0f7742b0` | `5110e8e1` | The caller owns the ACP agent process |
+| `ad207c51` | `e0945dcd` | Every ACP terminal process is inside the caller's process-tree authority |
+| `3153d84b` | `f5e9657c` | No ACP permission request gets a permissive fallback |
+| `60cd140d` | `5e08d47e` | The caller owns ACP processes and environment; the record consumer sees every record |
+| `82c87ba4` | `51dab820` | A failed prompt reads its frames after earlier notifications; abort records descendants first |
+| `4d02716f` | `31eaab5b` | Grok persona injection does not grant folder trust or replace built-in instructions |
+| `d0de5680` | `6968716f` | The caller owns the dsh process, its directory and the environment |
+| `051c7272` | `920ddca2` | One selected OpenCode executable and one version probe |
+| `1a10d3b0` | `4b05688c` | OpenCode query processes see only the explicit runtime environment |
+| `ab832330` | `4e841825` | Every OpenCode CLI or prompt query uses the caller's process-tree authority |
+| `746c8281` | `e257468d` | The caller owns the stream-json process; the record consumer sees every record; no runtime request gets a permissive default |
+| `163856ae` | `3935354f` | The caller bounds the stream-json session's retained records |
+| `d2b8bd12` | `79b37646` | A failed ACP cancel write leaves the turn as it was |
+| `f4d32dd8` | `098cdb6d` | A prompt that ends during a pending cancel write waits for that write before it reads the abort mark |
+| `36a4926e` | `2956c62f` | An abort after the prompt answer is decoded sends no session-wide cancel |
+| `6e090c10` | `ade8e29c` | A cancel write that does not complete is bounded, and dispose does not wait for it |
+| `dbce8780` | `28a8929a` | Stream-json attribution remembers only tool uses inside an agent |
+| `5ff4f025` | `e4318703` | One retained-record limit elides request and reply payloads too, and every session takes it |
+| `a119b03e` | `1c00e3fe` | A root tool use that reuses a remembered id removes its attribution entry |
+| `0002c927` | `bcb866e3` | Record retention elides requests and replies after the newest frame too |
+| `f645cf50` | `95a8c1e1` | A refused or unwritten Claude interrupt leaves the turn as it was |
+| `b7a64776` | `c6d81c0f` | A Claude interrupt is written with a bounded acknowledgement, and a root result waits for every pending interrupt to settle |
+| `a6387360` | `704064b5` | An unacknowledged Claude interrupt write counts as written, and the kill fallback dispatches nothing more |
+| `e805c03b` | `975c0439` | Text and reasoning have their own retained limit, so a task with much text never elides the native frames a failure scan reads |
+| `5ace6bcd` | `a7c9a2e4` | A child's own update read after the prompt answer projects nothing |
+| `6d44c094` | `821de65f` | On-demand readers use caller-owned processes and explicit environments |
+| `743f3ec2` | `a326fd13` | Reader refusals keep a known floor and omit untrusted native diagnostics |
+| `466a5265` | `36604ac7` | Codex usage waits for process adoption before sending requests |
+| `1ce596d0` | `3621e651` | Type native reasoning effort refusals |
+| `5681fa19` | `b7967555` | Share pre-open capabilities and redact echoed image inputs |
+| `2d94d4fa` | `d0f4606b` | Restore isolated Codex turn process cleanup |
+| `06fab1fc` | `f9d4c24c` | Keep Claude root context across child results |
+| `3778628f` | `616cb187` | Project linked Grok child turn ledgers independently |
+| `103556bc` | `c72521f9` | Keep OAR startup and stream settlement within caller ownership |
+| `4c4a571e` | `248ced77` | Keep caller-resolved credentials inside the session redaction boundary |
+| `4cdbde12` | `ff704e0a` | Use the shared OAR disposal lifecycle for caller-owned sessions |
+| `10b8dbc5` | `fb3123f8` | Use the OAR query deadline with caller-owned native readers |
+| `9ef61a82` | `d3366be0` | Keep native Codex session fork outside the SDK projection |
+| `8580d8ee` | `d0501e15` | Keep synchronous Codex turn cleanup on the shared disposal path |
+| `fb7a8e18` | `8b3b4a8c` | Keep held-pipe holders in the caller’s process-tree authority |
+| `a1c6ce10` | `e58978ef` | Keep native executable launching outside process-table diagnostics |
+| `067b8e46` | `2760acd7` | Preserve protocol structure when redacting resolved credentials |
+| `3682c48b` | `86dd4e70` | Redact native result text and keep typed model routes |
+| `ae3be4d4` | `61879510` | Redact opaque runtime payloads independently of protocol metadata |
+| `7a0d7ada` | `d9d244ec` | Redact ACP extension metadata and preserve dsh JSON literals |
+| `5f5f6f34` | `018ea8c2` | Redact provider credentials as decoded protocol values |
+| `a028847b` | `adeec64d` | Complete protocol-aware credential redaction for SDK runtimes |
+| `cd3643d3` | `6f86bcda` | Merge all overlapping credential matches across chunks |
+| `51416232` | `54c2f988` | Verify the OAR 0.124.0 BYOK projection and redaction invariants |
+| `c26d94d8` | `644cfd82` | OpenCode prompt options refuse a preset inline configuration |
+| `aacfeb62` | `14fa6f1e` | The DSH bridge leaves native session files out of open and dispose |
+| `3c75acd2` | `d586d1c6` | A DSH cold-profile wait ends with the caller's cancellation |
+| `b34c4f41` | `6f8d3723` | DSH profile startup loads node:sqlite through process.getBuiltinModule |
+| `6544022e` | `b2bc3b45` | Every MCP env and header value is a session credential, with its JSON escaping |
+| `b29be231` | `ddd63033` | An MCP value under no credential rule is registered only when it is credential-shaped |
+| `da96d616` | `10f3ea54` | A caller's reply to a stream-json app request is recorded as answered, as upstream records it |
+| `9228cb6b` | `2a322e18` | OpenCode v2 lists its loopback catalog through the caller-owned reader spawn, bounded by the reader's deadline and signal |
+| `bae1f0dc` | `48400015` | Derive Antigravity launch arguments from the caller environment |
+| `2e3ab1e0` | `68c5ce62` | Scrub Codex secret answer echoes before retention and projection |
+| `677fa516` | `bae2e443` | Keep answer scrubbing in the synchronized Codex session source |
+| `1594bb42` | `7172b3f7` | Keep Codex secret question classifications across reused item IDs |
+| `6800dbe0` | `326368de` | Type the sanitized Codex tool output |
+| `b81dde56` | `67210be6` | Redact ACP terminal/create env values before recording and allow opting out of terminal capability |
 
 ### ACP terminal/create env redaction and terminal capability opt-out (#2571)
 

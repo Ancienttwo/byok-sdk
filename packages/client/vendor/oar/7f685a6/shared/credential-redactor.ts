@@ -6,11 +6,42 @@ import { redactText, type RedactionPath, type RedactionStructure } from "./redac
 
 const CREDENTIAL_WORDS = new Set(["KEY", "APIKEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "PASSPHRASE", "CREDENTIAL", "CREDENTIALS", "COOKIE", "PWD"]);
 const AUTH_HEADERS = new Set(["AUTHORIZATION", "PROXY-AUTHORIZATION"]);
-const CREDENTIAL_NAMES = new Set(["PGPASSWORD"]);
+const CREDENTIAL_NAMES = new Set(["PGPASSWORD", "AWS_BEARER_TOKEN_BEDROCK"]);
+const CREDENTIAL_PREFIXES = ["BOTTEGA_KEY_"] as const;
+const CUSTOM_HEADER_NAMES = new Set(["ANTHROPIC_CUSTOM_HEADERS"]);
 const CREDENTIAL_MIN_LENGTH = 8;
 const PATH_VALUE = /^(?:\/|~\/|[a-z]:\\)/iu;
 function credentialValue(value: string | null | undefined): value is string {
   return typeof value === "string" && value.length >= CREDENTIAL_MIN_LENGTH && !PATH_VALUE.test(value);
+}
+
+function authSchemeToken(value: string): string | undefined {
+  return /^\s*\S+\s+(.+?)\s*$/u.exec(value)?.[1];
+}
+
+function isCredentialEnvName(upper: string): boolean {
+  return CREDENTIAL_WORDS.has(upper.split("_").at(-1) ?? "")
+    || CREDENTIAL_NAMES.has(upper)
+    || CREDENTIAL_PREFIXES.some((prefix) => upper.startsWith(prefix) && upper.length > prefix.length);
+}
+
+/** Parse newline-separated `Name: Value` header lists (such as `ANTHROPIC_CUSTOM_HEADERS`). */
+function addCustomHeaders(raw: string | null | undefined, add: (value: string | null | undefined) => void): void {
+  if (typeof raw !== "string") { return; }
+  add(raw);
+  for (const line of raw.split(/\r?\n/u)) {
+    const trimmed = line.trim();
+    if (trimmed !== "") {
+      add(trimmed);
+      const separator = trimmed.indexOf(":");
+      if (separator > 0) {
+        const headerName = trimmed.slice(0, separator).trim().toUpperCase();
+        const headerValue = trimmed.slice(separator + 1).trim();
+        add(headerValue);
+        if (AUTH_HEADERS.has(headerName)) { add(authSchemeToken(headerValue)); }
+      }
+    }
+  }
 }
 
 /**
@@ -85,7 +116,8 @@ export function sessionCredentialRedactor(options: Partial<SessionOptions>): Cre
   const env = (entries: SessionOptions["env"]): void => {
     for (const [name, value] of Object.entries(entries ?? {})) {
       const upper = name.toUpperCase();
-      if (CREDENTIAL_WORDS.has(upper.split("_").at(-1) ?? "") || CREDENTIAL_NAMES.has(upper)) { remember(value); }
+      if (CUSTOM_HEADER_NAMES.has(upper)) { addCustomHeaders(value, remember); }
+      else if (isCredentialEnvName(upper)) { remember(value); }
       for (const credential of urlCredentials(value)) { register(credential); }
     }
   };
@@ -105,7 +137,7 @@ export function sessionCredentialRedactor(options: Partial<SessionOptions>): Cre
       if (authorization || CREDENTIAL_WORDS.has(upper.split("-").at(-1) ?? "")) { remember(value); }
       shaped(value);
       if (authorization) {
-        const token = /^\s*\S+\s+(.+?)\s*$/u.exec(value)?.[1];
+        const token = authSchemeToken(value);
         remember(token);
         shaped(token);
       }
@@ -219,8 +251,8 @@ export function redactRuntimeRecord<T extends RawEvent>(
 /**
  * Read a named runtime credential from an effective environment (including
  * values inherited from `process.env` when not cleared by `null`) and register
- * it on the redactor with the same length, path and URL rules as explicit
- * `SessionOptions.env`.
+ * it on the redactor with the same length, path, header and URL rules as
+ * explicit `SessionOptions.env`.
  */
 export function readEnvironmentCredential(
   env: Readonly<NodeJS.ProcessEnv>,
@@ -230,7 +262,11 @@ export function readEnvironmentCredential(
 ): string | undefined {
   const value = environmentValue(env, name, platform);
   if (redactor !== undefined) {
-    redactor.add(value);
+    if (CUSTOM_HEADER_NAMES.has(name.toUpperCase())) {
+      addCustomHeaders(value, (entry) => { if (typeof entry === "string") { redactor.add(entry); } });
+    } else {
+      redactor.add(value);
+    }
     for (const credential of urlCredentials(value)) { redactor.add(credential); }
   }
   return value;

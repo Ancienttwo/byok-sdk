@@ -2,29 +2,29 @@
   "format": "byok.vendor-source",
   "version": 1,
   "package": "@botiverse/oar",
-  "packageVersion": "0.140.0",
+  "packageVersion": "0.142.0",
   "repository": "https://github.com/botiverse/oar",
-  "commit": "19f1ecc6956251fbdbc3cfbd8eaaa0ffcf5d91b2",
+  "commit": "7f685a68b4f8c8d9ddf3b57d8c6d3edb50546f26",
   "fork": {
     "repository": "https://github.com/Ancienttwo/oar",
-    "branch": "byok/0.140.0",
-    "commit": "b81dde56772ed063edc6764932b37cf7c8a0a0d3"
+    "branch": "byok/0.142.0",
+    "commit": "67210be64f0de2f5ff755fa3cda8d56d4798c2fb"
   },
   "release": {
     "ecosystem": "npm",
     "name": "@botiverse/oar",
-    "version": "0.140.0",
-    "integrity": "sha512-6SNIRRvAsHzbmJUOLUj5nuwOO57t2RWuc5fOcjJsNopIIRI2sQEuys6rgZLtAfMTPpkzXoqj6I0EMlfaMR4oHw==",
-    "gitCommit": "19f1ecc6956251fbdbc3cfbd8eaaa0ffcf5d91b2",
-    "provenance": "https://registry.npmjs.org/-/npm/v1/attestations/@botiverse%2foar@0.140.0"
+    "version": "0.142.0",
+    "integrity": "sha512-sJh+7rZ8GkDq62wPg7tTgSB8Fzszh3o9lQzvDMnbPBIBovZU+0FKSWaTrVZMePhGD/5UwoWFezjnGpvWEUWZ6A==",
+    "gitCommit": "7f685a68b4f8c8d9ddf3b57d8c6d3edb50546f26",
+    "provenance": "https://registry.npmjs.org/-/npm/v1/attestations/@botiverse%2foar@0.142.0"
   },
   "license": "Apache-2.0",
   "files": [
     {
       "path": ".github/runtime-versions.json",
       "sourcePath": ".github/runtime-versions.json",
-      "upstreamSha256": "f1cea823940588cd4a17bb6431050401116aaa8c90aececc0b63a7cb432024be",
-      "vendoredSha256": "f1cea823940588cd4a17bb6431050401116aaa8c90aececc0b63a7cb432024be"
+      "upstreamSha256": "752eb90410f220fb014dceca856ce57e54546d35dd4cf5b2802b34b97b44fe3c",
+      "vendoredSha256": "752eb90410f220fb014dceca856ce57e54546d35dd4cf5b2802b34b97b44fe3c"
     },
     {
       "path": "LICENSE",
@@ -35,8 +35,8 @@
     {
       "path": "contracts/account-usage.ts",
       "sourcePath": "packages/oar/src/contracts/account-usage.ts",
-      "upstreamSha256": "506c7bfe9223b9912fd3b0df273e6a2cd6e6838dbcccdfecb97211aa6f3118d9",
-      "vendoredSha256": "506c7bfe9223b9912fd3b0df273e6a2cd6e6838dbcccdfecb97211aa6f3118d9"
+      "upstreamSha256": "881b16d841d6ca79075171775c7f1c6fe03608570b304601dca1c00f31010f3b",
+      "vendoredSha256": "881b16d841d6ca79075171775c7f1c6fe03608570b304601dca1c00f31010f3b"
     },
     {
       "path": "contracts/brand.ts",
@@ -108,8 +108,8 @@
     {
       "path": "contracts/input.ts",
       "sourcePath": "packages/oar/src/contracts/input.ts",
-      "upstreamSha256": "c954088dc47958b6f02d4dea3f772515bb26acb40cdf324e548f047bdeff379c",
-      "vendoredSha256": "c954088dc47958b6f02d4dea3f772515bb26acb40cdf324e548f047bdeff379c"
+      "upstreamSha256": "dfa295221d271e9ac85ae422e739f07ae6d3d6acc1a32310b5c1a43a0234028e",
+      "vendoredSha256": "dfa295221d271e9ac85ae422e739f07ae6d3d6acc1a32310b5c1a43a0234028e"
     },
     {
       "path": "contracts/install.ts",
@@ -126,8 +126,8 @@
     {
       "path": "contracts/inventory.ts",
       "sourcePath": "packages/oar/src/contracts/inventory.ts",
-      "upstreamSha256": "b2cae4ec432e0c25a4cc408f1774c4f7d700941c3a761e36241921e4b803d730",
-      "vendoredSha256": "b2cae4ec432e0c25a4cc408f1774c4f7d700941c3a761e36241921e4b803d730"
+      "upstreamSha256": "82ef333aaa94f16029743e2d372557cc86bcd2faa6aeb0f2b05e8b5a2c9a7500",
+      "vendoredSha256": "82ef333aaa94f16029743e2d372557cc86bcd2faa6aeb0f2b05e8b5a2c9a7500"
     },
     {
       "path": "contracts/list-models.ts",
@@ -182,14 +182,14 @@
     {
       "path": "contracts/runtime-failure-error.ts",
       "sourcePath": "packages/oar/src/contracts/runtime-failure-error.ts",
-      "upstreamSha256": "a4ed44272dbcaa87160ca0f728d5d28b869bc4317588ca7b26235e28d4bcca06",
-      "vendoredSha256": "a4ed44272dbcaa87160ca0f728d5d28b869bc4317588ca7b26235e28d4bcca06"
+      "upstreamSha256": "90a0a3c3737ea417fc4fe01627ac6bfff00016b48e1eb1bdf887df4082607b1a",
+      "vendoredSha256": "90a0a3c3737ea417fc4fe01627ac6bfff00016b48e1eb1bdf887df4082607b1a"
     },
     {
       "path": "contracts/runtime.ts",
       "sourcePath": "packages/oar/src/contracts/runtime.ts",
-      "upstreamSha256": "333402b7b5dc0c530b166b8878a64074f784defd01865743ee5fc8c1bc30aa3a",
-      "vendoredSha256": "333402b7b5dc0c530b166b8878a64074f784defd01865743ee5fc8c1bc30aa3a"
+      "upstreamSha256": "0f95993c56a2a7fac4340c57c0aeb9885da30c10e052fe1db92ff97a1d9aaa2e",
+      "vendoredSha256": "0f95993c56a2a7fac4340c57c0aeb9885da30c10e052fe1db92ff97a1d9aaa2e"
     },
     {
       "path": "contracts/session-not-found-error.ts",
@@ -200,8 +200,8 @@
     {
       "path": "contracts/session-options.ts",
       "sourcePath": "packages/oar/src/contracts/session-options.ts",
-      "upstreamSha256": "afed5262e8d70f41fd63cfba7fa398263f68182dc93459f5728e40c115b1c29d",
-      "vendoredSha256": "3db806ad1de68a29548c07fbc4bcb1f85222537e0ff3f08fc5608f9b6dc4ed3a",
+      "upstreamSha256": "09c676849003073508f1d45b328ed7c856390d262f8ef7c2ed2c07f2a185f8a7",
+      "vendoredSha256": "53913b38256046cf9f16a015803df8743d7bc7ebcd42c2ac7ee3b56529ce66c4",
       "delta": "Comment only (#2056): retainedBytes says text and reasoning text have their own 16 MiB retained limit, past which the oldest frames lose them; the newest frame is always whole."
     },
     {
@@ -213,8 +213,8 @@
     {
       "path": "contracts/session.ts",
       "sourcePath": "packages/oar/src/contracts/session.ts",
-      "upstreamSha256": "c3a3b84b55f6491509c92e8a4906df467a10661172d14138ca2245ac12464ce9",
-      "vendoredSha256": "c3a3b84b55f6491509c92e8a4906df467a10661172d14138ca2245ac12464ce9"
+      "upstreamSha256": "4651ea7bc2a81bba3bd0ce50e8f92e65ae3442295554823fdebef5478ef7703f",
+      "vendoredSha256": "4651ea7bc2a81bba3bd0ce50e8f92e65ae3442295554823fdebef5478ef7703f"
     },
     {
       "path": "contracts/side-question.ts",
@@ -298,8 +298,8 @@
     {
       "path": "runtimes/antigravity/account-usage.ts",
       "sourcePath": "packages/oar/src/runtimes/antigravity/account-usage.ts",
-      "upstreamSha256": "5f43a03fcf7fd28f72b9a18a18f693fe9477ca2cff88cdbf7e25c3e96f6c0722",
-      "vendoredSha256": "60b7f4d5cb0e7496c1e279c8557d2630437c72d8db1cba90119b37002993d35f",
+      "upstreamSha256": "eb0bd5b5bceabe821a2c8063633d2158b23a5e885a28825dd7543eaf4168a2ea",
+      "vendoredSha256": "d83b111cabcb1fdbeca007400d72ea4d69779800500a9b33051088cab39ba3f4",
       "delta": "Caller-owned reader processes and explicit filtered environments. Upstream: draft D1. Keep the upstream print-mode opt-in before any owned reader command."
     },
     {
@@ -343,8 +343,8 @@
     {
       "path": "runtimes/antigravity/session.ts",
       "sourcePath": "packages/oar/src/runtimes/antigravity/session.ts",
-      "upstreamSha256": "eaaefe1714f65c470783b82f97b46b17b44f5be2a5443480f2d239b7baf899d3",
-      "vendoredSha256": "e199cfb3aaae67525bd0739aa173de003b04cafbec025eb6c5350766d73f587f",
+      "upstreamSha256": "e13ab83c95e06226fa6a51359ccf5914cff07e0c2742666140365daa67ce37ec",
+      "vendoredSha256": "9ade200de0111597b2759280d8d7e488949ee0e88a1df084ad9bac0f20cbb400",
       "delta": "Share Runtime.sessionCapabilities with the narrow BYOK bridge. Derive the --gemini-dir launch argument from the explicit environment only; the SDK owns the auto-update setting."
     },
     {
@@ -828,7 +828,7 @@
     {
       "path": "runtimes/opencode/list-models.ts",
       "sourcePath": "packages/oar/src/runtimes/opencode/list-models.ts",
-      "upstreamSha256": "e513c43a10a763abac314a05e31549e6d0e0d0327d66307c0c7f8ef1f7f3f43e",
+      "upstreamSha256": "122071ae90c732825141d7592194c8e265169e8a7ce0994da5d46fd3cbd2bcd0",
       "vendoredSha256": "4adaeec876845471ab4ea1c22d554c84441b9ff583118b24ddedaf53997ac20d",
       "delta": "Caller-owned reader processes and explicit filtered environments: v1 runs `models --verbose` through the caller's run and drops the native \"default\" variant as upstream does; v2 reads the `opencode serve --stdio` loopback catalog (list-models-v2.ts) inside withQueryDeadline with the reader's timeoutMs and signal. Upstream: draft D1."
     },
@@ -940,8 +940,8 @@
     {
       "path": "shared/acp/failure.ts",
       "sourcePath": "packages/oar/src/shared/acp/failure.ts",
-      "upstreamSha256": "cd34fb90887f0620d20e473cc22a817cd755454f16dd8b732085304941b72364",
-      "vendoredSha256": "3648538c2716a2d04f9f0ebcbc27cd767b2a5b6852aeac2f2013f04577542c48",
+      "upstreamSha256": "6e9031af601700cf37b3c008cefc0a3730d6191be5ba27df602a2e2c2324d26f",
+      "vendoredSha256": "f64049ae1c816a5cde023a83d313ab63bb20ece521f3bc292fbe69377c412a0a",
       "delta": "Text-rule mark: when the profile's reader names no class, acpFailureOutcome marks the classifyFailure fallback fromText. The process-exit and auth-required branches are unchanged."
     },
     {
@@ -1102,8 +1102,8 @@
     {
       "path": "shared/credential-redactor.ts",
       "sourcePath": "packages/oar/src/shared/credential-redactor.ts",
-      "upstreamSha256": "e7b1588d4e9079e24f92ecc274b72e8c616a6e455cb6e6513782968908bf99ea",
-      "vendoredSha256": "55f3d94b281417cc7acf938e642926d68435c8f5edaa1c6f34a6f8ac81b138d6",
+      "upstreamSha256": "8cddbdf7c22ef5be2e2b7a38ffe14945cf218b31f870437aa039f3b89b1278e9",
+      "vendoredSha256": "6e663698d170c2c5069a6722593d0a5ee06c2a34769c83242e7c79b0b26a3150",
       "delta": "Preserve protocol discriminants, withhold credential-bearing keys, register explicit caller secrets and image inputs, and merge overlapping streaming matches. Register every credential-shaped MCP env and header value and bare authorization token (eight or more characters with a digit or a character other than a letter, /, -, _ or .) whatever its name or path shape, and match each credential with one and two levels of JSON escaping; values() returns credentials as registered, so passing them to another redactor registers nothing new. Keep upstream explicit-environment credential readers."
     },
     {

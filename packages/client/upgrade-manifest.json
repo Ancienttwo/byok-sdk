@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "b34ac407a5b8fb7668e757bc9853a7ae61c5ed9e94c51dab4925a9d565dce1ae"
+    "snapshotSha256": "a4a9ffdc235baf074333f01e6208b6fff968bc694b8519a6b857a0ce8f4ac734"
   },
   "configFields": {
     "status": "tracked",
@@ -177,6 +177,21 @@
         "export:@byok-sdk/client/adapters#RuntimeCapabilities",
         "export:@byok-sdk/client/adapters#RuntimeOperationStartInput"
       ]
+    },
+    {
+      "id": "antigravity-print-mode-removed",
+      "impact": "breaking",
+      "summary": "@byok-sdk/client AgyAdapter.accountUsage and RuntimeAdapter.accountUsage take RuntimeReadOptions again. RuntimeAccountUsageOptions, its allowPrintMode field and the print_mode_disabled reason are removed, so Antigravity quota reads always run. The local runtimes.usage request refuses an allowPrintMode field as bad_request. The qualified Antigravity CLI is 1.5.20 and the qualified Grok CLI is 1.0.97.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#oar-01420-2660",
+      "items": [
+        "export:@byok-sdk/client#AgyAdapter",
+        "export:@byok-sdk/client#RuntimeAdapter",
+        "export:@byok-sdk/client#UpgradeableRuntimeId",
+        "export:@byok-sdk/client/adapters#AgyAdapter",
+        "export:@byok-sdk/client/adapters#RuntimeAccountUsageOptions",
+        "export:@byok-sdk/client/adapters#RuntimeAccountUsageUnsupportedReason",
+        "export:@byok-sdk/client/adapters#RuntimeAdapter"
+      ]
     }
   ],
   "changes": [
@@ -220,6 +235,11 @@
       "item": "export:@byok-sdk/bot-collaboration/host-kit#BotProfile",
       "change": "changed",
       "entry": "bot-profile-toolsets"
+    },
+    {
+      "item": "export:@byok-sdk/client#AgyAdapter",
+      "change": "changed",
+      "entry": "antigravity-print-mode-removed"
     },
     {
       "item": "export:@byok-sdk/client#ControlSkillEntryStatus",
@@ -347,6 +367,11 @@
       "entry": "task-scoped-skills-registry"
     },
     {
+      "item": "export:@byok-sdk/client#RuntimeAdapter",
+      "change": "changed",
+      "entry": "antigravity-print-mode-removed"
+    },
+    {
       "item": "export:@byok-sdk/client#RuntimeCapabilities",
       "change": "changed",
       "entry": "task-scoped-skills-runtime-capability"
@@ -437,9 +462,19 @@
       "entry": "task-scoped-skills-registry"
     },
     {
+      "item": "export:@byok-sdk/client#UpgradeableRuntimeId",
+      "change": "changed",
+      "entry": "antigravity-print-mode-removed"
+    },
+    {
       "item": "export:@byok-sdk/client#projectSkillPack",
       "change": "removed",
       "entry": "task-scoped-skills-pi-cutover"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#AgyAdapter",
+      "change": "changed",
+      "entry": "antigravity-print-mode-removed"
     },
     {
       "item": "export:@byok-sdk/client/adapters#PiAdapterOptions",
@@ -450,6 +485,21 @@
       "item": "export:@byok-sdk/client/adapters#PiRuntimeConfig",
       "change": "changed",
       "entry": "task-scoped-skills-pi-cutover"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAccountUsageOptions",
+      "change": "removed",
+      "entry": "antigravity-print-mode-removed"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAccountUsageUnsupportedReason",
+      "change": "changed",
+      "entry": "antigravity-print-mode-removed"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAdapter",
+      "change": "changed",
+      "entry": "antigravity-print-mode-removed"
     },
     {
       "item": "export:@byok-sdk/client/adapters#RuntimeCapabilities",
