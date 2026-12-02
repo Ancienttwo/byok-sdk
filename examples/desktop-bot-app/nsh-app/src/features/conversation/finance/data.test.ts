@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
-import { financeMissingValues, financeTables } from "./data.ts";
+import { financeMissingValues, financeTables, rebased, relativeChange } from "./data.ts";
 import { FINANCE_FIXTURES, financeFixture } from "./goldens.ts";
 import { LABELS } from "./labels.ts";
 
@@ -129,4 +129,21 @@ test("the gap count of price_trend leaves out the moving averages' warm-up, and 
   const counts = (names: readonly string[]) => names.map((name) => financeMissingValues(financeFixture(name)));
   expect(counts(["w04", "price without open", "price without high", "price without low", "price without volume"])).toEqual([0, 1, 1, 1, 1]);
   expect(counts(["w06", "financial_trend with a gap", "w05"])).toEqual([3, 1, 0]);
+});
+
+test("a relative_trend move too small for two decimals keeps its direction and shows as a change", () => {
+  const item = financeFixture("six relative series");
+  if (item.component !== "relative_trend") throw new Error("six relative series is not a relative_trend");
+  const gain = [100, 100.004];
+  const loss = [100, 99.996];
+  const tiny = {
+    ...item,
+    snapshot: {
+      ...item.snapshot,
+      series: [{ name: "Gain", role: "subject" as const, values: gain }, { name: "Loss", role: "subject" as const, values: loss }],
+    },
+  };
+  expect([rebased(gain, 1)! > 0, rebased(loss, 1)! < 0]).toEqual([true, true]);
+  expect([relativeChange(gain, 1).direction, relativeChange(loss, 1).direction]).toEqual(["up", "down"]);
+  expect(financeTables(tiny, "en")[0]!.rows[1]!.map((cell) => cell.text).slice(1)).toEqual(["▲ +0.004%", "▼ −0.004%"]);
 });

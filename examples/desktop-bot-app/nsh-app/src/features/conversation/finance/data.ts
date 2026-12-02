@@ -2,7 +2,7 @@ import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts
 import type { AmountUnit, FinanceSnapshotMap, Metric } from "../../../../../src/widgets/spec.ts";
 import type { FinanceItem } from "../../../../../src/widgets/types.ts";
 import type { DataTableModel } from "../widgets/data.ts";
-import { formatDifference, formatFigure, formatPercentChange, type Figure } from "./format.ts";
+import { formatDifference, formatFigure, formatPercentChange, type Delta, type Figure } from "./format.ts";
 import { LABELS } from "./labels.ts";
 
 type FigureValue = number | null | undefined;
@@ -44,13 +44,23 @@ export const percentText = (value: FigureValue, locale: RoleLocale) => formatFig
 
 /**
  * The change of a relative_trend value since the first date, in percent: `(v / values[0] − 1) × 100` (ADR-053 D7.4).
- * Two decimals, as the S0 formatter rounds a scaled figure; the raw quotient carries binary noise in its last digits.
+ * Unrounded, so the chart and the direction see every real move: a move of 0.004% is still a gain, not a flat line.
  */
 export function rebased(values: readonly (number | null)[], index: number): number | null {
   const [base] = values;
   const value = values[index];
   if (value === null || value === undefined || base === null || base === undefined) return null;
-  return Number(((value / base - 1) * 100).toFixed(2));
+  return (value / base - 1) * 100;
+}
+
+/**
+ * A relative_trend change as text: `rebased` to 4 significant digits, then the S0 percent change. The S0 formatter keeps
+ * 17 digits, which would show the quotient's binary noise (1.0000000000000009% for 100 to 101). Significant digits,
+ * unlike decimals, keep every nonzero change nonzero and keep its sign, so the direction is the raw value's direction.
+ */
+export function relativeChange(values: readonly (number | null)[], index: number): Delta {
+  const change = rebased(values, index);
+  return formatPercentChange(change === null ? null : Number(change.toPrecision(4)));
 }
 
 export const periodText = (period: FinanceSnapshotMap["metric_compare"]["current"], locale: RoleLocale) =>
@@ -181,7 +191,7 @@ export function financeTables(item: FinanceItem, locale: RoleLocale): readonly D
           { label: columns.date },
           ...series.map(({ name, role }) => ({ label: role === "benchmark" ? labels.qualified(name, labels.benchmark) : name, numeric: true })),
         ],
-        dates.map((date, index) => [date, ...series.map(({ values }) => formatPercentChange(rebased(values, index)).text)]),
+        dates.map((date, index) => [date, ...series.map(({ values }) => relativeChange(values, index).text)]),
       )];
     }
     case "financial_trend":
