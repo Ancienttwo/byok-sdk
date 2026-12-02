@@ -3695,6 +3695,7 @@ export declare function resolveStorageConfig(storeDir: string, input?: StorageCo
         "agy-session-store": number;
         "codex-session-store": number;
         "confirmed-journal": number;
+        "cursor-session-store": number;
         "daemon-temp": number;
         "durable-replica": number;
         "exec-runtime": number;
@@ -3716,7 +3717,7 @@ export declare class LocalStorageEmergencyError extends Error {
 }
 // ==== @byok-sdk/client dist/daemon/retention/registry.d.ts ====
 // support
-export declare const EXPIRING_CLASS_IDS: readonly ['exec-sdk', 'daemon-temp', 'exec-runtime', 'durable-replica', 'input-preparation', 'confirmed-journal', 'reader-run', 'agent-result', 'home-temp', 'skill-pack-old', 'session-ledger', 'terminal-evidence', 'pi-session-dir', 'agy-session-store', 'codex-session-store', 'grok-session-store'];
+export declare const EXPIRING_CLASS_IDS: readonly ['exec-sdk', 'daemon-temp', 'exec-runtime', 'durable-replica', 'input-preparation', 'confirmed-journal', 'reader-run', 'agent-result', 'home-temp', 'skill-pack-old', 'session-ledger', 'terminal-evidence', 'pi-session-dir', 'agy-session-store', 'codex-session-store', 'grok-session-store', 'cursor-session-store'];
 // support
 export declare const PROTECTED_CLASS_IDS: readonly ['journal', 'quarantine', 'owned-processes', 'durable-replica-live', 'agent-content', 'byok-authority', 'agent-home-lease', 'skill-pack-current', 'store-authority', 'runtime-session-external'];
 export type ExpiringClassId = typeof EXPIRING_CLASS_IDS[number];

@@ -5,7 +5,13 @@ import { createInterface } from 'node:readline';
 
 const argv = process.argv.slice(2);
 const log = (fact) => appendFileSync(process.env.FAKE_CURSOR_LOG, `${JSON.stringify(fact)}\n`);
-log({ argv, pid: process.pid, credentialNames: Object.keys(process.env).filter(name => /^CURSOR_/i.test(name)), cwd: process.cwd() });
+log({
+  argv,
+  pid: process.pid,
+  credentialNames: Object.keys(process.env).filter(name => /^CURSOR_/i.test(name)),
+  cursorDirs: Object.fromEntries(Object.entries(process.env).filter(([name]) => /^CURSOR_(?:CONFIG|DATA)_DIR$/i.test(name))),
+  cwd: process.cwd(),
+});
 const invocation = argv.join(' ');
 if (invocation === '--version') {
   console.log(process.env.FAKE_CURSOR_VERSION ?? '2026.09.18-9a7762b');
@@ -59,10 +65,28 @@ async function prompt({ id, params }) {
   }
   if (instruction === 'wait') return;
   if (instruction === 'extensions') {
-    const names = ['cursor/update_todos', 'cursor/task', 'cursor/generate_image', 'cursor/ask_question', 'cursor/create_plan'];
+    const names = ['cursor/update_todos', 'cursor/task', 'cursor/generate_image'];
     const replies = await Promise.all(names.map(method => ask(method, { sessionId })));
     log({ refusals: replies.map(reply => reply.error?.code) });
     if (replies.some(reply => reply.error?.code !== -32601)) throw new Error('the client did not refuse the Cursor extensions');
+  }
+  if (instruction === 'plan') {
+    const reply = await ask('cursor/create_plan', { sessionId, title: 'Fixture plan' });
+    log({ planRefusal: reply.error?.code });
+    if (reply.error?.code !== -32601) throw new Error('the client did not refuse cursor/create_plan');
+  }
+  if (instruction === 'question') {
+    const reply = await ask('cursor/ask_question', { sessionId, prompt: 'Choose one' });
+    log({ questionRefusal: reply.error?.code });
+    if (reply.error?.code !== -32601) throw new Error('the client did not refuse cursor/ask_question');
+    if (process.env.FAKE_CURSOR_QUESTION_PERMISSION_FALLBACK) {
+      const fallback = await ask('session/request_permission', { sessionId, toolCall: { toolCallId: 'question', kind: 'other' },
+        options: [{ optionId: 'option-1', name: 'Option 1', kind: 'allow_once' }] });
+      log({ permission: fallback.result });
+      result(id, { stopReason: 'cancelled' });
+      active = undefined;
+      return;
+    }
   }
   if (instruction === 'terminal') {
     const terminal = await ask('terminal/create', { sessionId, command: process.execPath, args: ['-e', ''] });
@@ -73,7 +97,7 @@ async function prompt({ id, params }) {
     const reply = await ask('session/request_permission', { sessionId, toolCall: { toolCallId: 'shell', kind: 'execute' },
       options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }] });
     log({ permission: reply.result });
-    result(id, { stopReason: 'cancelled' });
+    result(id, { stopReason: process.env.FAKE_CURSOR_PERMISSION_END_TURN ? 'end_turn' : 'cancelled' });
     active = undefined;
     return;
   }

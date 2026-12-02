@@ -1,5 +1,5 @@
 import { observeOwnedProcessTable } from '../adapters/process-tree';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -7,10 +7,11 @@ import { agyEnvironment } from '../adapters/antigravity/agy-profile';
 import { dshEnvironment } from '../adapters/dsh/dsh-profile';
 import { projectPiMcpEnvironment } from '../adapters/pi/mcp-environment';
 import { CursorAdapter, type CursorAdapterOptions } from '../adapters/cursor/cursor-adapter';
+import { sanitizeCursorExecutionEnv } from '../adapters/cursor/cursor-execution-environment';
 import { resolveCursorBin } from '../adapters/cursor/resolve-bin';
-import { CURSOR_AUTH_ENV_NAMES, isCursorAuthEnvironmentName, withoutProviderCredentials } from '../adapters/provider-credential-environment';
+import { CURSOR_AUTH_ENV_NAMES, isCursorAuthEnvironmentName } from '../adapters/provider-credential-environment';
 import { createRuntimeAdapters } from '../adapters/runtime-adapters';
-import { cursorSession } from '../runtime/cursor-acp-profile';
+import { CURSOR_NEGATIVE_EXTENSION_REPLY, cursorSession } from '../runtime/cursor-acp-profile';
 import { buildAllowlistedEnv } from '../runtime/environment';
 import { observeAdmissionDetection } from '../runtime-detection';
 import { spawnOwnedLineProcess } from '../runtime/owned-line-process';
@@ -42,10 +43,13 @@ interface Fact {
   argv?: string[];
   pid?: number;
   credentialNames?: string[];
+  cursorDirs?: Record<string, string>;
   method?: string;
   params?: unknown;
   descendant?: number;
   permission?: unknown;
+  planRefusal?: number;
+  questionRefusal?: number;
   refusals?: number[];
   terminal?: { result?: unknown; error?: { code: number } };
 }
@@ -238,10 +242,11 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
 
   it('reads the catalog through owned ACP and strips Cursor credential and endpoint names from every subprocess', async () => {
     const credentials = Object.fromEntries(CURSOR_AUTH_ENV_NAMES.flatMap(name => [[name, 'ambient'], [name.toLowerCase(), 'alias']]));
-    const box = setup(credentials);
+    const ambientDirs = { CURSOR_CONFIG_DIR: '/cli-config', cursor_config_dir: '/cli-config-lower', CURSOR_DATA_DIR: '/cli-data', cursor_data_dir: '/cli-data-lower' };
+    const box = setup({ ...credentials, ...ambientDirs });
     expect(CURSOR_AUTH_ENV_NAMES).toContain('CURSOR_WEBSITE_URL');
     const malformed = { 'CURSOR_API_KEY=alias': 'dummy', 'OPENAI_API_KEY=alias': 'dummy' };
-    expect(withoutProviderCredentials({ ...credentials, ...malformed, CURSOR_CONFIG_DIR: '/cli-config' })).toEqual({ CURSOR_CONFIG_DIR: '/cli-config' });
+    expect(sanitizeCursorExecutionEnv({ ...credentials, ...malformed, ...ambientDirs, SAFE_VAR: 'keep' })).toEqual({ SAFE_VAR: 'keep' });
     expect(buildAllowlistedEnv({ ambient: malformed, allow: ['CURSOR_*', 'OPENAI_*'] })).toEqual({});
     const { env, report } = await box.adapter.runtimeEnvironment();
     expect(report.removed).toEqual(expect.arrayContaining(Object.keys(credentials).map(name => ({ name, rule: 'deny' }))));
@@ -260,7 +265,73 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
       ['--version'], ['acp', '--help'], ['--force', 'acp'],
     ]);
     expect(launches.flatMap(({ credentialNames }) => credentialNames ?? []).filter(name => isCursorAuthEnvironmentName(name))).toEqual([]);
+    // detect() keeps ambient CURSOR_CONFIG_DIR / CURSOR_DATA_DIR untouched for OS-managed login probes.
+    for (const detectLaunch of launches.slice(0, 3)) {
+      expect(detectLaunch.cursorDirs).toEqual(ambientDirs);
+    }
+    // listModels() isolates both directory vars in a temporary 0o700 dir and deletes it on close.
+    for (const readerLaunch of launches.slice(3, 5)) {
+      expect(Object.keys(readerLaunch.cursorDirs ?? {}).sort()).toEqual(['CURSOR_CONFIG_DIR', 'CURSOR_DATA_DIR']);
+      const configDir = readerLaunch.cursorDirs?.CURSOR_CONFIG_DIR;
+      expect(configDir).toBeTruthy();
+      expect(configDir).not.toBe('/cli-config');
+      expect(existsSync(path.dirname(configDir!))).toBe(false);
+    }
+    // start() isolates both directory vars per execution rather than inheriting ambient values.
+    const startLaunch = launches[7]!;
+    expect(Object.keys(startLaunch.cursorDirs ?? {}).sort()).toEqual(['CURSOR_CONFIG_DIR', 'CURSOR_DATA_DIR']);
+    expect(startLaunch.cursorDirs?.CURSOR_CONFIG_DIR).not.toBe('/cli-config');
+    expect(startLaunch.cursorDirs?.CURSOR_DATA_DIR).not.toBe('/cli-data');
     expect(box.facts().some(({ method }) => method === 'authenticate')).toBe(false);
+  });
+
+  it('isolates CURSOR_CONFIG_DIR and CURSOR_DATA_DIR per execution, links acp-sessions into canonicalHome, and omits the link without an Agent home', async () => {
+    const box = setup({ CURSOR_CONFIG_DIR: '/ambient-config', cursor_data_dir: '/ambient-data' });
+    const session = await box.start();
+    const firstLaunch = box.facts().find(({ argv }) => argv?.join(' ') === '--force acp')!;
+    const firstConfig = firstLaunch.cursorDirs?.CURSOR_CONFIG_DIR!;
+    const firstData = firstLaunch.cursorDirs?.CURSOR_DATA_DIR!;
+    expect(statSync(firstConfig).mode & 0o777).toBe(0o700);
+    expect(statSync(firstData).mode & 0o777).toBe(0o700);
+    const storeDir = path.join(box.cwd, '.byok', 'cursor', 'acp-sessions');
+    const sessionLink = path.join(firstConfig, 'acp-sessions');
+    expect(lstatSync(sessionLink).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(sessionLink)).toBe(storeDir);
+    expect(statSync(storeDir).mode & 0o777).toBe(0o700);
+    await turn(session);
+    await session.close();
+    expect(existsSync(firstConfig)).toBe(false);
+    expect(existsSync(storeDir)).toBe(true);
+
+    // Ephemeral non-Agent execution without canonicalHome keeps acp-sessions inside scratch without a symlink.
+    const ephemeral = await box.start({}, { agentHome: undefined });
+    const secondLaunch = box.facts().filter(({ argv }) => argv?.join(' ') === '--force acp')[1]!;
+    const secondConfig = secondLaunch.cursorDirs?.CURSOR_CONFIG_DIR!;
+    expect(statSync(secondConfig).mode & 0o777).toBe(0o700);
+    expect(existsSync(path.join(secondConfig, 'acp-sessions'))).toBe(false);
+    await turn(ephemeral);
+  });
+
+  it('fails closed before opening ACP when resuming without canonicalHome or when acp-sessions is symlinked', async () => {
+    const box = setup();
+    await expect(box.start({ sessionRef: SESSION }, { agentHome: undefined })).rejects.toMatchObject({
+      phase: 'start', retry: 'non-retryable', message: expect.stringContaining('canonical Agent home'),
+    });
+    const outside = mkdtempSync(path.join(os.tmpdir(), 'cursor-outside-'));
+    dirs.push(outside);
+    const cursorRoot = path.join(box.cwd, '.byok', 'cursor');
+    mkdirSync(cursorRoot, { recursive: true });
+    symlinkSync(outside, path.join(cursorRoot, 'acp-sessions'));
+    await expect(box.start()).rejects.toMatchObject({ phase: 'start', retry: 'non-retryable' });
+    expect(box.facts().some(({ argv }) => argv?.join(' ') === '--force acp')).toBe(false);
+  });
+
+  it('cleans up the isolated listModels reader directory even when discovery fails', async () => {
+    const box = setup({ FAKE_CURSOR_LOGGED_OUT: '1' });
+    await expect(box.adapter.listModels()).resolves.toEqual({ kind: 'unauthenticated' });
+    const readerLaunch = box.facts().find(({ argv }) => argv?.join(' ') === '--force acp')!;
+    const readerConfig = readerLaunch.cursorDirs?.CURSOR_CONFIG_DIR!;
+    expect(existsSync(path.dirname(readerConfig))).toBe(false);
   });
 
   it('reports missing login for create, resume and model discovery without starting authentication', async () => {
@@ -271,11 +342,28 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
     expect(box.facts().some(({ method }) => method === 'authenticate')).toBe(false);
   });
 
-  it('answers every vendor request method-not-found and finishes the turn', async () => {
+  it('answers non-blocking vendor extension requests method-not-found and finishes the turn', async () => {
     const box = setup();
     const session = await box.start({ instruction: 'extensions' });
     expect(await turn(session)).toContainEqual({ type: 'turn_end' });
-    expect(box.facts()).toContainEqual({ refusals: [-32601, -32601, -32601, -32601, -32601] });
+    expect(box.facts()).toContainEqual({ refusals: [-32601, -32601, -32601] });
+  });
+
+  it('refuses cursor/create_plan and cursor/ask_question with policy code and fails closed even if the turn returns end_turn', async () => {
+    const box = setup();
+    const planSession = await box.start({ instruction: 'plan' });
+    await expect(turn(planSession)).rejects.toMatchObject({ phase: 'run', retry: 'non-retryable' });
+    expect(box.facts()).toContainEqual({ planRefusal: CURSOR_NEGATIVE_EXTENSION_REPLY.code });
+
+    const questionSession = await box.start({ instruction: 'question' });
+    await expect(turn(questionSession)).rejects.toMatchObject({ phase: 'run', retry: 'non-retryable' });
+    expect(box.facts()).toContainEqual({ questionRefusal: CURSOR_NEGATIVE_EXTENSION_REPLY.code });
+
+    const fallbackBox = setup({ FAKE_CURSOR_QUESTION_PERMISSION_FALLBACK: '1' });
+    const fallbackSession = await fallbackBox.start({ instruction: 'question' });
+    await expect(turn(fallbackSession)).rejects.toMatchObject({ phase: 'run', retry: 'non-retryable' });
+    expect(fallbackBox.facts()).toContainEqual({ questionRefusal: CURSOR_NEGATIVE_EXTENSION_REPLY.code });
+    expect(fallbackBox.facts()).toContainEqual({ permission: { outcome: { outcome: 'cancelled' } } });
   });
 
   it('refuses a reverse terminal request without spawning a terminal', async () => {
@@ -287,11 +375,16 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
     expect(terminal?.result).toBeUndefined();
   });
 
-  it('cancels unexpected permissions and surfaces a turn failure', async () => {
+  it('cancels unexpected permissions and fails closed on both cancelled and end_turn replies', async () => {
     const box = setup();
     const session = await box.start({ instruction: 'permission' });
     await expect(turn(session)).rejects.toMatchObject({ phase: 'run', retry: 'non-retryable' });
     expect(box.facts()).toContainEqual({ permission: { outcome: { outcome: 'cancelled' } } });
+
+    const endTurnBox = setup({ FAKE_CURSOR_PERMISSION_END_TURN: '1' });
+    const endTurnSession = await endTurnBox.start({ instruction: 'permission' });
+    await expect(turn(endTurnSession)).rejects.toMatchObject({ phase: 'run', retry: 'non-retryable' });
+    expect(endTurnBox.facts()).toContainEqual({ permission: { outcome: { outcome: 'cancelled' } } });
   });
 
   it('aborts a live prompt using session/cancel and reports unexpected child exit', async () => {
@@ -364,6 +457,38 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
       expect(raw.records()).toContainEqual(expect.objectContaining({ kind: 'frame', body: expect.objectContaining({
         events: expect.arrayContaining([expect.objectContaining({ kind: 'reasoning', content: { kind: 'text', text: 'working' } })]),
       }) }));
+    } finally {
+      await raw.dispose();
+      await scratch.release();
+    }
+  });
+
+  it('intercepts and records cursor/create_plan and cursor/ask_question through cursorSession', async () => {
+    const box = setup();
+    const scratch = await testExecutionScratch();
+    const raw = await cursorSession(spawnOwnedLineProcess, { kind: 'available', via: 'executable', command: box.bin },
+      { cwd: box.cwd, env: { ...box.env, ...scratch.env }, retainedBytes: 1_000_000 });
+    try {
+      const promptDoneCount = () => raw.records().filter(record => record.kind === 'frame'
+        && (record.body as { type?: string }).type === 'session/prompt').length;
+      await raw.prompt('plan');
+      await vi.waitFor(() => {
+        expect(raw.records()).toContainEqual(expect.objectContaining({
+          kind: 'frame',
+          body: expect.objectContaining({ type: 'cursor/create_plan' }),
+        }));
+        expect(promptDoneCount()).toBe(1);
+      });
+      await raw.prompt('question');
+      await vi.waitFor(() => {
+        expect(raw.records()).toContainEqual(expect.objectContaining({
+          kind: 'frame',
+          body: expect.objectContaining({ type: 'cursor/ask_question' }),
+        }));
+        expect(promptDoneCount()).toBe(2);
+      });
+      expect(box.facts()).toContainEqual({ planRefusal: CURSOR_NEGATIVE_EXTENSION_REPLY.code });
+      expect(box.facts()).toContainEqual({ questionRefusal: CURSOR_NEGATIVE_EXTENSION_REPLY.code });
     } finally {
       await raw.dispose();
       await scratch.release();

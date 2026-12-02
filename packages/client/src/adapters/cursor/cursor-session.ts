@@ -8,14 +8,15 @@ import { SteerUnsupportedError, PolicyUnsupportedError, offerSelection, type Mes
 import { AsyncQueue } from '../../util/async-queue.js';
 import { AcpTurnBuffer } from '../acp-turn-buffer.js';
 import { requireImageInput } from '../input-images.js';
-import { withoutProviderCredentials } from '../provider-credential-environment.js';
 import { resolveRuntimeInvocation, runtimeInvocationHost } from '../runtime-invocation.js';
 import { haltGate, oarCancelSettled, raceDeadline, RetryableOnce } from '../session-kit.js';
 import { objectRecord } from '../shared-rules.js';
 import type { CursorAdapterOptions } from './cursor-adapter.js';
+import { prepareCursorExecutionEnvironment } from './cursor-execution-environment.js';
 import { CURSOR_LOGIN_REQUIRED, unsupportedCursorOption } from './cursor-policy.js';
 
 type OwnedChild = ReturnType<ReturnType<typeof createOwnedLineProcessSpawn>>;
+type UnapprovedInteraction = 'cursor/create_plan' | 'cursor/ask_question' | 'session/request_permission';
 const failure = (reason: string) => new RuntimeExecutionFailure({ phase: 'run', retry: 'non-retryable', reason });
 
 export class CursorSession implements Session {
@@ -25,7 +26,7 @@ export class CursorSession implements Session {
   private readonly output = new AsyncQueue<AgentEvent | MessageDraftDelta>();
   private readonly projection = new AcpTurnBuffer();
   private readonly disposal = new RetryableOnce();
-  private active?: { readonly ended: PromiseWithResolvers<void>; sending?: Promise<void> };
+  private active?: { readonly ended: PromiseWithResolvers<void>; sending?: Promise<void>; unapprovedInteraction?: UnapprovedInteraction };
   private failed?: RuntimeExecutionFailure;
   private interrupting = false;
   private closing = false;
@@ -38,7 +39,14 @@ export class CursorSession implements Session {
 
   async open(start: StartCursorAcpSession, command: string, options: CursorAdapterOptions, retainedBytes: number): Promise<void> {
     const { manifest, mcpServers, signal } = this.input;
-    const env = withoutProviderCredentials({ ...this.input.env, ...this.input.scratch.env });
+    signal?.throwIfAborted();
+    const env = await prepareCursorExecutionEnvironment({
+      env: { ...this.input.env, ...this.input.scratch.env },
+      sdkDir: this.input.scratch.sdkDir,
+      canonicalHome: manifest.lease?.canonicalHome,
+      sessionRef: manifest.sessionRef,
+    });
+    signal?.throwIfAborted();
     const servers = Object.entries(mcpServers ?? {}).map(([name, server]) => ({ name, command: server.command, args: server.args }));
     const redactor = sessionCredentialRedactor({ env, mcpServers: servers });
     const spawn = createOwnedLineProcessSpawn({ nativeAssetRoot: options.nativeAssetRoot, spawnFn: options.spawnFn, label: 'cursor acp', stderrRedactor: redactor });
@@ -70,8 +78,16 @@ export class CursorSession implements Session {
   }
 
   private record(record: AcpRecord): void {
-    if (this.failed || !this.active || record.kind !== 'frame' || record.sessionId !== this.sessionRef || record.agentPath.length !== 0) return;
+    if (this.failed || !this.active) return;
     const body = objectRecord(record.body);
+    if (record.kind === 'request' && body?.kind === 'native' && body.type === 'session/request_permission') {
+      this.active.unapprovedInteraction ??= 'session/request_permission';
+      return;
+    }
+    if (record.kind === 'frame' && (body?.type === 'cursor/create_plan' || body?.type === 'cursor/ask_question')) {
+      this.active.unapprovedInteraction ??= body.type;
+    }
+    if (record.kind !== 'frame' || record.sessionId !== this.sessionRef || record.agentPath.length !== 0) return;
     if (!Array.isArray(body?.events)) return;
     try {
       const emit = (event: AgentEvent) => { this.output.push(event); };
@@ -80,6 +96,7 @@ export class CursorSession implements Session {
         draft: text => this.output.push({ type: 'message_draft_delta', text, startsMessage: false }),
       });
       if (ended === undefined) return;
+      const unapproved = this.active.unapprovedInteraction;
       this.projection.end(emit, ended.kind === 'aborted');
       this.projection.flushUsage(emit);
       this.settleTurn();
@@ -90,6 +107,8 @@ export class CursorSession implements Session {
           reason: typeof reason === 'string' ? reason : 'Cursor turn failed' }));
       } else if (ended.kind === 'aborted' && !this.interrupting && !this.closing) {
         this.fail(failure('Cursor cancelled the turn'));
+      } else if (ended.kind === 'completed' && unapproved !== undefined && !this.interrupting && !this.closing) {
+        this.fail(failure(`Cursor ended turn after unapproved ${unapproved} request`));
       } else {
         this.output.push({ type: 'turn_end' });
       }
