@@ -3,7 +3,7 @@ import type { HostItem } from "../../../../../src/widgets/types.ts";
 import { t } from "../../../i18n.ts";
 import { Button, Card, CardHeader, cx, Empty } from "../../../ui/index.ts";
 import type { SubmissionNotice } from "./actions.ts";
-import { bodyHeight, frameOf, isActionComponent, stateNotice } from "./catalog.ts";
+import { bodyHeight, frameOf, isActionComponent, panelTabs, stateNotice, type PanelTab } from "./catalog.ts";
 import type { DataTableModel } from "./data.ts";
 import { DataView } from "./DataTable.tsx";
 
@@ -13,14 +13,21 @@ import { DataView } from "./DataTable.tsx";
  */
 export type RestoreFocus = () => void;
 
-/** Header, meta strip and audit footer. Each takes one line of fixed height, so no rev changes the card's height. */
-function Frame(props: { item: HostItem; onExpand?: (restoreFocus: RestoreFocus) => void; children?: JSX.Element }) {
+/** Opens the Expand panel on one of its tabs, with the way to give the focus back to the card's Expand button. */
+export type ExpandPanel = (restoreFocus: RestoreFocus, tab: PanelTab) => void;
+
+/**
+ * Header, meta strip and audit footer. Each takes one line of fixed height, so no rev changes the card's height. The
+ * body gets `expand`, so a control inside it opens the panel with the same focus return as the Expand button.
+ */
+function Frame(props: { item: HostItem; onExpand?: ExpandPanel; body: (expand: (tab: PanelTab) => void) => JSX.Element }) {
   const frame = () => frameOf(props.item);
   let opener: ViewRef | undefined;
   cleanup(() => {
     opener = undefined;
   });
   const restoreFocus: RestoreFocus = () => opener?.focus();
+  const expand = (tab: PanelTab) => props.onExpand?.(restoreFocus, tab);
   return (
     <Card testID={`widget-${props.item.id}`} class={cx("w-full", frame().width)}>
       <CardHeader>
@@ -33,7 +40,7 @@ function Frame(props: { item: HostItem; onExpand?: (restoreFocus: RestoreFocus) 
           <Text class="text-xs text-muted-foreground truncate">{frame().meta}</Text>
         </View>
       </CardHeader>
-      {props.children}
+      {props.body(expand)}
       <View class="h-6 flex-row items-center gap-2">
         <Text class="flex-1 font-mono text-xs text-muted-foreground truncate">{frame().audit}</Text>
         <If when={props.onExpand !== undefined}>
@@ -45,7 +52,7 @@ function Frame(props: { item: HostItem; onExpand?: (restoreFocus: RestoreFocus) 
             ref={(node) => {
               opener = node;
             }}
-            onPress={() => props.onExpand?.(restoreFocus)}
+            onPress={() => expand(panelTabs(props.item)[0]!)}
           >
             {t("widget.expand")}
           </Button>
@@ -77,8 +84,8 @@ function Body(props: { item: HostItem; notice: string; failed?: boolean; action?
 
 export interface WidgetShellProps<T extends HostItem> {
   item: T;
-  /** Draws the card's body. */
-  draw: (item: () => T) => JSX.Element;
+  /** Draws the card's body. `expand` opens the Expand panel on a tab. */
+  draw: (item: () => T, expand: (tab: PanelTab) => void) => JSX.Element;
   /** Builds the Data tables without the drawing, so they stay available when the drawing fails (ADR-053 D1). */
   tables: (item: T) => readonly DataTableModel[];
   /** Draws the Submit row of an action component. */
@@ -89,49 +96,56 @@ export interface WidgetShellProps<T extends HostItem> {
    * Opens the Expand panel, with the way to give the focus back to its opener. The owner mounts the panel outside the
    * List, which unmounts the row that scrolls away.
    */
-  onExpand: (restoreFocus: RestoreFocus) => void;
+  onExpand: ExpandPanel;
 }
 
 /** The card of an item that this renderer draws, in the states ready, partial, empty, degraded and failed. */
 export function WidgetShell<T extends HostItem>(props: WidgetShellProps<T>) {
   return (
-    <Frame item={props.item} onExpand={props.onExpand}>
-      {/* Another widget or a new rev draws the body again. A boundary that caught an error does not try again by itself. */}
-      <Each of={[props.item]} key={(item) => `${item.id}:${item.rev}`}>
-        {(item) => (
-          <ErrorBoundary
-            fallback={() => (
-              <Body item={item()} notice={t("widget.notice.failed")}>
-                <DataView tables={() => props.tables(item())} />
-              </Body>
-            )}
-          >
-            <Body
-              item={item()}
-              notice={props.notice ? props.notice(item()).text : stateNotice(item())}
-              failed={props.notice?.(item()).failed}
-              action={props.action?.(item)}
+    <Frame
+      item={props.item}
+      onExpand={props.onExpand}
+      body={(expand) => (
+        // Another widget or a new rev draws the body again. A boundary that caught an error does not try again by itself.
+        <Each of={[props.item]} key={(item) => `${item.id}:${item.rev}`}>
+          {(item) => (
+            <ErrorBoundary
+              fallback={() => (
+                <Body item={item()} notice={t("widget.notice.failed")}>
+                  <DataView tables={() => props.tables(item())} />
+                </Body>
+              )}
             >
-              <If when={item().state !== "empty"} else={<Empty title={t("widget.empty")} />}>
-                {props.draw(item)}
-              </If>
-            </Body>
-          </ErrorBoundary>
-        )}
-      </Each>
-    </Frame>
+              <Body
+                item={item()}
+                notice={props.notice ? props.notice(item()).text : stateNotice(item())}
+                failed={props.notice?.(item()).failed}
+                action={props.action?.(item)}
+              >
+                <If when={item().state !== "empty"} else={<Empty title={t("widget.empty")} />}>
+                  {props.draw(item, expand)}
+                </If>
+              </Body>
+            </ErrorBoundary>
+          )}
+        </Each>
+      )}
+    />
   );
 }
 
 /** `upgrade_required`: an unknown component or a newer spec version. It has no control. */
 export function UnsupportedCard(props: { item: HostItem }) {
   return (
-    <Frame item={props.item}>
-      <Body item={props.item} notice={t("widget.notice.upgradeRequired")}>
-        <Text class="text-sm text-foreground">
-          {t("widget.unsupported", { component: props.item.component, version: String(props.item.specVersion) })}
-        </Text>
-      </Body>
-    </Frame>
+    <Frame
+      item={props.item}
+      body={() => (
+        <Body item={props.item} notice={t("widget.notice.upgradeRequired")}>
+          <Text class="text-sm text-foreground">
+            {t("widget.unsupported", { component: props.item.component, version: String(props.item.specVersion) })}
+          </Text>
+        </Body>
+      )}
+    />
   );
 }

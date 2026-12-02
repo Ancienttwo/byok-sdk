@@ -1,8 +1,11 @@
 import { addTranslations } from "nsh/i18n";
-import type { BasePropsMap, Block, BlockComponent, Variant } from "../../../../../src/widgets/spec.ts";
-import type { HostItem } from "../../../../../src/widgets/types.ts";
-import { formatNumber, t } from "../../../i18n.ts";
+import type { BasePropsMap, Block, BlockComponent, FinanceComponent, Variant } from "../../../../../src/widgets/spec.ts";
+import type { FinanceItem, HostItem } from "../../../../../src/widgets/types.ts";
+import { appLocale, formatNumber, t } from "../../../i18n.ts";
 import type { BadgeVariant } from "../../../ui/index.ts";
+import { financeMissingValues } from "../finance/data.ts";
+import { FINANCE_BODY_HEIGHTS } from "../finance/FinanceBody.tsx";
+import { LABELS } from "../finance/labels.ts";
 import { translations } from "./translations.ts";
 
 /** The newest spec version this renderer draws. */
@@ -10,6 +13,7 @@ const SPEC_VERSION: number = 1;
 
 /** The components that submit an action. A widget has at most one, its own top-level component (ADR-053 D7.3). */
 export type ActionComponent = "choice" | "form" | "confirm_action";
+/** The base components this renderer draws. The finance components have their own body and tables (`isFinance`). */
 export type DrawnComponent = BlockComponent | "tabs" | ActionComponent;
 export type DrawnItem = Extract<HostItem, { component: DrawnComponent }>;
 export type ActionItem = Extract<HostItem, { component: ActionComponent }>;
@@ -43,10 +47,24 @@ const ACTION_COMPONENTS: readonly string[] = ["choice", "form", "confirm_action"
 
 const isDrawnComponent = (component: string): component is DrawnComponent => Object.hasOwn(BODY_HEIGHTS, component);
 
-export const bodyHeight = (component: string) => (isDrawnComponent(component) ? BODY_HEIGHTS[component] : "h-12");
+const isFinanceComponent = (component: string): component is FinanceComponent => Object.hasOwn(FINANCE_BODY_HEIGHTS, component);
+
+export function bodyHeight(component: string): string {
+  if (isDrawnComponent(component)) return BODY_HEIGHTS[component];
+  if (isFinanceComponent(component)) return FINANCE_BODY_HEIGHTS[component];
+  return "h-12";
+}
 
 export const isDrawn = (item: HostItem): item is DrawnItem =>
   item.specVersion <= SPEC_VERSION && isDrawnComponent(item.component);
+
+export const isFinance = (item: HostItem): item is FinanceItem =>
+  item.specVersion <= SPEC_VERSION && isFinanceComponent(item.component);
+
+/** The tabs of the Expand panel. Every widget has Data (ADR-053 D1); only a finance widget has a chart. */
+export type PanelTab = "chart" | "data";
+
+export const panelTabs = (item: HostItem): readonly PanelTab[] => (isFinance(item) ? ["chart", "data"] : ["data"]);
 
 /** Also true for an item that this renderer does not draw: its card keeps the height of the Submit row (ADR-053 D2). */
 export const isActionComponent = (component: string) => ACTION_COMPONENTS.includes(component);
@@ -79,8 +97,11 @@ export const TONES: Readonly<Record<Variant, Tone>> = {
 /** The text with its tone's symbol, if it has one. */
 export const toned = (text: string, variant: Variant) => [TONES[variant].symbol, text].filter(Boolean).join(" ");
 
-export const componentName = (component: string) =>
-  isDrawnComponent(component) ? t(`widget.component.${component}`) : component;
+/** A finance component's name is the one its Data table title uses. */
+export function componentName(component: string): string {
+  if (isFinanceComponent(component)) return LABELS[appLocale()].components[component];
+  return isDrawnComponent(component) ? t(`widget.component.${component}`) : component;
+}
 
 /** An ISO date stays as written: `formatDate` adds a time and can move the day. */
 export const metaText = (props: { code?: string; asOf?: string }) =>
@@ -102,19 +123,6 @@ export function frameOf(item: HostItem): { title: string; meta: string; audit: s
   };
 }
 
-function missingValues(item: HostItem): number {
-  switch (item.component) {
-    case "relative_trend":
-      return item.snapshot.series.flatMap((series) => series.values).filter((value) => value === null).length;
-    case "financial_trend":
-      return item.snapshot.periods
-        .flatMap((period) => [period.revenue, period.parentNetIncome])
-        .filter((value) => value === null).length;
-    default:
-      return 0;
-  }
-}
-
 /** The notice line for a state from the Host. The card adds the two states that only a renderer knows (ADR-053 D7.2). */
 export function stateNotice(item: HostItem): string {
   switch (item.state) {
@@ -127,6 +135,6 @@ export function stateNotice(item: HostItem): string {
     case "empty":
       return t("widget.notice.empty");
     case "degraded":
-      return t("widget.notice.degraded", { count: formatNumber(missingValues(item)) });
+      return t("widget.notice.degraded", { count: formatNumber(financeMissingValues(item)) });
   }
 }
