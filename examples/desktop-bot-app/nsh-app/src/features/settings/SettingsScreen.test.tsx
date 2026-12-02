@@ -797,6 +797,141 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
   });
 });
 
+describe("in-app updates (#2462)", () => {
+  /** App.tsx on Settings, with `update` answering the check; every updater call lands in the returned list. */
+  async function openUpdates(update: unknown) {
+    const updates: string[] = [];
+    const answer = (name: string, result: unknown) => () => {
+      updates.push(name);
+      return result;
+    };
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1280, height: 2400, locale: "en-US",
+      modules: {
+        "byok-nsh-adapter": {
+          ...settingsShell([])["byok-nsh-adapter"],
+          "ByokShell.checkUpdate": answer("check", update),
+          "ByokShell.stageUpdate": answer("stage", null),
+          "ByokShell.discardUpdate": answer("discard", null),
+          "ByokShell.installUpdate": answer("install", null),
+        },
+      },
+    });
+    await app.press("id:nav-settings");
+    await app.waitFor("id:update-check");
+    return { app, updates };
+  }
+
+  const INSTALLABLE = { canInstall: true, version: "2.0.0", notes: "Notes", releasePageUrl: null };
+
+  test("a check that finds no update offers no download", async () => {
+    const { app, updates } = await openUpdates(null);
+    expect(updates).toEqual([]);
+    await app.press("id:update-check");
+    await app.waitFor("id:update-none");
+    expect(app.shows("id:update-available")).toBe(false);
+    expect(app.shows("id:update-download")).toBe(false);
+  });
+
+  test("check, download and install run in order, the staged update survives a section switch, and only the confirmation installs", async () => {
+    const { app, updates } = await openUpdates(INSTALLABLE);
+    await app.press("id:update-check");
+    await app.waitFor("id:update-available");
+    await app.press("id:update-download");
+    await app.waitFor("id:update-install");
+    expect(app.shows("id:update-check")).toBe(false);
+
+    await app.press("id:nav-keys");
+    await app.waitFor("id:update-card", { state: "gone" });
+    await app.press("id:nav-settings");
+    await app.waitFor("id:update-install");
+
+    await app.press("id:update-install");
+    await app.waitFor("id:update-install-dialog");
+    await app.press("id:update-install-cancel");
+    await app.waitFor("id:update-install-dialog", { state: "gone" });
+    expect(updates).toEqual(["discard", "check", "stage"]);
+
+    await app.press("id:update-install");
+    await app.press("id:update-install-confirm");
+    await app.waitUntil(() => updates.length === 4);
+    expect(updates).toEqual(["discard", "check", "stage", "install"]);
+    expect(app.enabled("id:update-install")).toBe(false);
+    expect(app.enabled("id:update-discard")).toBe(false);
+  });
+
+  test("Discard drops the staged update, so it cannot be installed", async () => {
+    const { app, updates } = await openUpdates(INSTALLABLE);
+    await app.press("id:update-check");
+    await app.waitFor("id:update-download");
+    await app.press("id:update-download");
+    await app.waitFor("id:update-install");
+    await app.press("id:update-discard");
+    await app.waitFor("id:update-install", { state: "gone" });
+    expect(app.shows("id:update-available")).toBe(false);
+    expect(app.enabled("id:update-check")).toBe(true);
+    expect(updates).toEqual(["discard", "check", "stage", "discard"]);
+  });
+
+  /** The card alone on a named fixture case, after its check. */
+  async function openCase(name: string) {
+    const app = await open("./UpdateSettings.fixture.tsx", { platform: "macos", width: 1200, height: 900, locale: "en-US" });
+    await app.press(`id:show-${name}`);
+    await app.press("id:update-check");
+    await app.waitFor("id:update-available");
+    return app;
+  }
+
+  async function failInstall(name: string) {
+    const app = await openCase(name);
+    await app.press("id:update-download");
+    await app.waitFor("id:update-install");
+    await app.press("id:update-install");
+    await app.press("id:update-install-confirm");
+    await app.waitFor("id:update-error");
+    expect(app.shows("id:update-install")).toBe(false);
+    return app;
+  }
+
+  test("an update that cannot be installed in the app opens an allowed release page", async () => {
+    const app = await openCase("manual allowed");
+    expect(app.shows("id:update-download")).toBe(false);
+    await app.press("id:update-manual-link");
+    expect(app.openedUrls()).toEqual(["https://releases.byok.test/latest"]);
+  });
+
+  test("a release page that is not allowed shows no link", async () => {
+    const app = await openCase("manual refused");
+    expect(app.shows("id:update-manual-text")).toBe(true);
+    expect(app.shows("id:update-manual-link")).toBe(false);
+    expect(app.shows("id:update-download")).toBe(false);
+  });
+
+  test("a failed install whose Host recovered offers no restart", async () => {
+    const app = await failInstall("host recovered");
+    expect(app.shows("id:update-recovered")).toBe(true);
+    expect(app.shows("id:update-restart-host")).toBe(false);
+    expect(app.enabled("id:update-check")).toBe(true);
+  });
+
+  test("a failed Host recovery offers a restart, which clears the error", async () => {
+    const app = await failInstall("host recovery failed");
+    expect(app.shows("id:update-recovery-failed")).toBe(true);
+    expect(app.shows("id:update-recovered")).toBe(false);
+    await app.press("id:update-restart-host");
+    await app.waitFor("id:update-error", { state: "gone" });
+    expect(app.shows(`text:calls ${JSON.stringify(["discard", "check", "stage", "install", "restart"])}`)).toBe(true);
+  });
+
+  test("a corrupted install asks for a repair with the release page, and offers no restart even with recovery fields", async () => {
+    const app = await failInstall("install corrupted");
+    expect(app.shows("id:update-repair")).toBe(true);
+    expect(app.shows("id:update-manual-link")).toBe(true);
+    expect(app.shows("id:update-restart-host")).toBe(false);
+    expect(app.shows("id:update-recovered")).toBe(false);
+  });
+});
+
 describe("runtimeStatus shared vocabulary (#2543)", () => {
   test("maps every runtime state to its unique vocabulary entry with symbol and label", () => {
     const cases: Array<[Parameters<typeof runtimeStatus>[0], Parameters<typeof runtimeStatus>[1], string, string]> = [

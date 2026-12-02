@@ -1,5 +1,6 @@
 import { t } from "../../i18n.ts";
 import { computed, resource, signal, Text, View } from "nsh";
+import brand from "../../../../brand.config.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import {
   dreamingSaveSettled,
@@ -22,6 +23,7 @@ import { McpPanel } from "./McpPanel.tsx";
 import { PriceConventionSetting } from "./PriceConventionSetting.tsx";
 import { loadSkillsTranslations } from "./skillsLabels.ts";
 import { SkillsSettings } from "./SkillsSettings.tsx";
+import { UpdateSettings } from "./UpdateSettings.tsx";
 
 loadSkillsTranslations();
 
@@ -212,6 +214,8 @@ export function SettingsScreen(props: { languageLoadFailed?: boolean; priceConve
           <LoginItemControl />
         </CardContent>
       </Card>
+
+      <UpdateSettings releasePageUrl={brand.releasePageUrl} allowedOrigins={brand.externalOrigins} />
 
       <Card>
         <CardHeader>

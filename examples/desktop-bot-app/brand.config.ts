@@ -8,6 +8,8 @@ export interface BrandConfig extends ConversationBrand {
   readonly productId: string;
   /** https origins that links in the UI may open in the system browser; every other link is dropped. */
   readonly externalOrigins: readonly string[];
+  /** The https page where users get a new version by hand; a link only when its origin is in `externalOrigins`. */
+  readonly releasePageUrl?: string;
 }
 
 const rolePresets: Readonly<Record<string, Record<RoleLocale, RolePresetCopy>>> = {
