@@ -2,13 +2,17 @@ import { formatNumber, t } from "../../i18n.ts";
 import { errorText, failureText } from "../../statusCopy.ts";
 import { cleanup, effect, List, signal, Text, untracked, View } from "nsh";
 import type { ConversationItem, TurnEnd } from "../../../../src/host/conversation/view.ts";
-import { actOnItem, historyUnfolded, itemActionDraft, selectedBotId, setHistoryUnfolded, setItemActionValues } from "../../store.ts";
+import {
+  actOnItem, historyUnfolded, itemActionDraft, selectedBotId, setHistoryUnfolded, setItemActionValues, setWidgetConfirmation,
+  widgetConfirmation,
+} from "../../store.ts";
 import { Button, Card, Input, MarkdownView, Separator, Surface } from "../../ui/index.ts";
 import type { HostItem } from "../../../../src/widgets/types.ts";
 import { actionItem, WidgetConfirmation } from "./widgets/ActionCard.tsx";
 import { isLocked, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./widgets/actions.ts";
 import { loadWidgetTranslations } from "./widgets/catalog.ts";
 import { WidgetCard, WidgetPanel } from "./widgets/WidgetCard.tsx";
+import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
 
 type Item<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind: K }>;
 
@@ -222,11 +226,18 @@ function widgetStatus(itemKey: string): SubmissionStatus {
   return draft.error === null ? IDLE : { state: "failed", message: errorText(draft.error) };
 }
 
+/** The Expand panel of one widget, and the way back to its opener. */
+interface Expansion {
+  readonly id: string;
+  readonly open: boolean;
+  readonly restoreFocus: RestoreFocus;
+}
+
 /** What the transcript keeps for its widget rows, by widget id. */
 interface WidgetOwner {
   tab: (id: string) => number;
   setTab: (id: string, tab: number) => void;
-  expand: (id: string) => void;
+  expand: (id: string, restoreFocus: RestoreFocus) => void;
   confirm: (request: ConfirmationRequest) => void;
   submit: (id: string, submission: WidgetSubmission) => void;
 }
@@ -238,7 +249,7 @@ function WidgetRow(props: { item: () => Item<"widget">; owner: WidgetOwner }) {
       item={props.item()}
       tab={props.owner.tab(id())}
       onTabChange={(tab) => props.owner.setTab(id(), tab)}
-      onExpand={() => props.owner.expand(id())}
+      onExpand={(restoreFocus) => props.owner.expand(id(), restoreFocus)}
       draft={widgetDraft(props.item())}
       status={widgetStatus(id())}
       onDraftChange={(draft) => setItemActionValues(id(), draft)}
@@ -277,34 +288,45 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
     visible().find((item): item is Item<"widget"> => item.kind === "widget" && item.id === id) ?? null;
 
   const tabs = signal<ReadonlyMap<string, number>>(new Map());
-  // One confirmation for the whole transcript. Its item is derived from the request, so the two never disagree.
-  const asked = signal<ConfirmationRequest | null>(null);
+  // One confirmation for the whole conversation, kept in the store. Its item is derived from the request, so the two
+  // never disagree.
   const askedItem = () => {
-    const request = asked();
+    const request = widgetConfirmation();
     return request === null ? null : widget(request.widgetId);
   };
-  // The panel closes through `open`, with its opener still mounted, and leaves with its widget.
-  const expansion = signal<{ readonly id: string; readonly open: boolean } | null>(null);
+  // The panel closes through `open`, with its opener still mounted, and leaves with its widget. The opener's focus
+  // return lives as long as the expansion: it is kept with the widget id and goes when the widget leaves.
+  const expansion = signal<Expansion | null>(null);
   const expandedItem = () => {
     const current = expansion();
     return current === null ? null : widget(current.id);
   };
+  const closePanel = () => {
+    const current = untracked(() => expansion());
+    if (current === null || !current.open) return;
+    expansion.set({ ...current, open: false });
+    current.restoreFocus();
+  };
   // A widget that a clear folds or the Host drops unmounts its overlay; its state goes too, so it does not reopen.
   effect(() => {
-    if (asked() !== null && askedItem() === null) untracked(() => asked.set(null));
+    if (widgetConfirmation() !== null && askedItem() === null) untracked(() => setWidgetConfirmation(null));
   });
   effect(() => {
-    if (expansion() !== null && expandedItem() === null) untracked(() => expansion.set(null));
+    if (expansion() === null || expandedItem() !== null) return;
+    untracked(() => {
+      closePanel();
+      expansion.set(null);
+    });
   });
-  cleanup(() => asked.set(null));
+  cleanup(() => setWidgetConfirmation(null));
 
   const submit = (id: string, submission: WidgetSubmission) =>
     void actOnItem({ botId: props.botId, itemKey: id, action: submission.action, values: submission.values });
   const owner: WidgetOwner = {
     tab: (id) => tabs().get(id) ?? 0,
     setTab: (id, tab) => tabs.update((current) => new Map(current).set(id, tab)),
-    expand: (id) => expansion.set({ id, open: true }),
-    confirm: (request) => asked.set(request),
+    expand: (id, restoreFocus) => expansion.set({ id, open: true, restoreFocus }),
+    confirm: (request) => setWidgetConfirmation(request),
     submit,
   };
   return (
@@ -349,10 +371,10 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
           return (
             <WidgetConfirmation
               item={item()}
-              request={asked()}
+              request={widgetConfirmation()}
               draft={widgetDraft(item())}
               status={widgetStatus(id)}
-              onClose={() => asked.set(null)}
+              onClose={() => setWidgetConfirmation(null)}
               onSubmit={(submission) => submit(id, submission)}
             />
           );
@@ -363,7 +385,9 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
           <WidgetPanel
             item={item()}
             open={expansion()?.open === true}
-            onOpenChange={(open) => expansion.update((current) => current && { ...current, open })}
+            onOpenChange={(open) => {
+              if (!open) closePanel();
+            }}
           />
         )}
       </If>

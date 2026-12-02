@@ -292,7 +292,6 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
   describe("widget actions (ADR-053 D7.5)", () => {
     const FREQUENCY = "role:combobox[How often should the report arrive?]";
     const acts = (calls: Call[]) => calls.filter((call) => call.method === "k8.act");
-    const readsOf = (calls: Call[], botId: string) => views(calls).filter((call) => call.params.botId === botId).length;
 
     async function choose(app: App, combobox: string, option: string): Promise<void> {
       await app.press(combobox);
@@ -338,13 +337,13 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
 
     test("confirm_action asks in the transcript's one alert dialog, which a new snapshot keeps open, and Confirm sends", async () => {
       const calls: Call[] = [];
+      // The snapshot with the new row is held until the dialog is open; the busy rereads before it change nothing.
+      let released = false;
       const app = await openConversation(
         conversationShell(calls, (params) => {
-          if (params.botId === null) return snapshot([bot("a")], undefined, true);
-          const first = readsOf(calls, "a") === 1;
           const items: ConversationItem[] = [widgetRow("w18")];
-          if (!first) items.push({ kind: "reply", key: "e2", text: "Still here", at: 2, folded: false });
-          return snapshot([bot("a")], { botId: "a", items }, first);
+          if (released) items.push({ kind: "reply", key: "e2", text: "Still here", at: 2, folded: false });
+          return snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items }, true);
         }),
       );
       await app.press("id:conv-bot-a");
@@ -352,6 +351,8 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.press("id:widget-w18-submit");
       await app.waitFor("id:widget-confirmation");
       expect(app.count("id:widget-confirmation")).toBe(1);
+      expect(app.shows("text:Still here")).toBe(false);
+      released = true;
       await app.waitFor("text:Still here", { timeout: 4000 });
       expect(app.shows("id:widget-confirmation")).toBe(true);
       expect(acts(calls)).toEqual([]);
@@ -363,7 +364,9 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       expect(app.shows("id:widget-confirmation")).toBe(false);
     });
 
-    test("leaving the section with the confirmation open and coming back shows no dialog", async () => {
+    // The request outlives the Transcript in the store. Only the disposed Transcript's cleanup clears it: the same
+    // widget at the same rev is visible again on return, so a request left behind would reopen the dialog.
+    test("disposing the transcript clears its confirmation request, so coming back shows no dialog", async () => {
       const calls: Call[] = [];
       const app = await openConversation(
         conversationShell(calls, (params) =>
@@ -431,6 +434,32 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         expect(b).toEqual({ ...a, action: "report.frequency.2", actionKey: b.actionKey });
         expect(b.actionKey === a.actionKey).toBe(false);
         expect(retry).toEqual(a);
+      } finally {
+        bridge.call = originalCall;
+      }
+    });
+
+    test("another action's success keeps the first action's key for its retry", async () => {
+      const calls: Call[] = [];
+      const originalCall = bridge.call;
+      let refused = false;
+      bridge.call = createBridge(async (method, params: any) => {
+        calls.push({ method, params });
+        if (params.action === "report.frequency" && !refused) {
+          refused = true;
+          throw Object.assign(new Error("Host exited"), { code: "host_exited" });
+        }
+        return { turnId: "t1" };
+      }).call;
+      try {
+        const first = { botId: "a", itemKey: "w902", action: "report.frequency", values: { choice: "monthly" } };
+        await actOnItem(first);
+        await actOnItem({ ...first, action: "report.frequency.2" });
+        await actOnItem(first);
+        const [refusedA, retriedA] = calls.map((call) => call.params).filter((params) => params.action === "report.frequency");
+        const [acceptedB] = calls.map((call) => call.params).filter((params) => params.action === "report.frequency.2");
+        expect(acceptedB.actionKey === refusedA.actionKey).toBe(false);
+        expect(retriedA).toEqual(refusedA);
       } finally {
         bridge.call = originalCall;
       }

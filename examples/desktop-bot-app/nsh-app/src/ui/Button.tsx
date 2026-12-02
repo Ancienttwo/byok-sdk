@@ -1,4 +1,4 @@
-import { Text, View, type JSX } from "nsh";
+import { Text, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon, type IconName } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
@@ -58,6 +58,8 @@ export interface UiButtonProps {
   accessibilityHint?: string;
   testID?: string;
   onPress?: () => void;
+  /** Forwarded to the base button, so that an owner can give it the focus back. */
+  ref?: ViewRef | ((node: ViewRef) => void);
   children?: JSX.Element | string;
 }
 
@@ -79,6 +81,7 @@ export function Button(props: UiButtonProps) {
       accessibilityLabel={props.accessibilityLabel}
       accessibilityHint={props.accessibilityHint}
       onPress={props.onPress}
+      ref={props.ref}
       class={cx(
         "flex-row items-center justify-center",
         MOTION_CLASSES.buttonPress,
