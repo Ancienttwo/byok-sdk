@@ -263,7 +263,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(app.shows("text:Done")).toBe(true);
   });
 
-  test("a new rev replaces the widget card in place: same height, and the row after it stays where it was", async () => {
+  test("a new rev replaces the widget card in place: same height and Y, and the row after it stays where it was", async () => {
     const calls: Call[] = [];
     const app = await openConversation(
       conversationShell(calls, (params) => {
@@ -285,6 +285,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(app.texts()).not.toContain("35%");
     expect(card === null || next === null).toBe(false);
     expect(app.layout("id:widget-w22")?.height).toBe(card!.height);
+    expect(app.layout("id:widget-w22")?.y).toBe(card!.y);
     expect(app.layout("id:conv-row-e2")?.y).toBe(next!.y);
   });
 
@@ -351,8 +352,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.press("id:widget-w18-submit");
       await app.waitFor("id:widget-confirmation");
       expect(app.count("id:widget-confirmation")).toBe(1);
-      await app.waitUntil(() => readsOf(calls, "a") === 2, { timeout: 4000 });
-      await app.wait(50);
+      await app.waitFor("text:Still here", { timeout: 4000 });
       expect(app.shows("id:widget-confirmation")).toBe(true);
       expect(acts(calls)).toEqual([]);
 
@@ -361,6 +361,79 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       const [sent] = acts(calls).map((call) => call.params);
       expect(sent).toEqual({ botId: "a", itemKey: "w18", action: "watchlist.remove", actionKey: sent.actionKey, values: {} });
       expect(app.shows("id:widget-confirmation")).toBe(false);
+    });
+
+    test("leaving the section with the confirmation open and coming back shows no dialog", async () => {
+      const calls: Call[] = [];
+      const app = await openConversation(
+        conversationShell(calls, (params) =>
+          snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [widgetRow("w18")] }),
+        ),
+      );
+      await app.press("id:conv-bot-a");
+      await app.waitFor("id:widget-w18");
+      await app.press("id:widget-w18-submit");
+      await app.waitFor("id:widget-confirmation");
+      // The application menu's section shortcuts work while a dialog covers the sidebar.
+      await app.keyboard.press("mod+4");
+      await app.waitUntil(() => !app.shows("id:widget-w18"));
+      await app.keyboard.press("mod+1");
+      await app.waitFor("id:widget-w18");
+      await app.wait(50);
+      expect(app.shows("id:widget-confirmation")).toBe(false);
+      expect(acts(calls)).toEqual([]);
+    });
+
+    test("an accepted view locks the card at its spec defaults, also over the draft that a failed call kept", async () => {
+      let accepted = false;
+      const app = await openConversation(
+        conversationShell(
+          [],
+          (params) => {
+            const item = accepted ? { ...widgetRow("w20"), acceptedActions: ["report.frequency"] } : widgetRow("w20");
+            return snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [item] }, true);
+          },
+          (method) => {
+            if (method === "k8.act") throw Object.assign(new Error("Host exited"), { code: "host_exited" });
+            return null;
+          },
+        ),
+      );
+      await app.press("id:conv-bot-a");
+      await app.waitFor("id:widget-w20");
+      await choose(app, FREQUENCY, "Monthly, first trading day");
+      await app.press("id:widget-w20-submit");
+      await app.waitUntil(() => app.texts().some((text) => text.startsWith("✕ ")));
+      expect(app.shows("text:Monthly, first trading day")).toBe(true);
+
+      accepted = true;
+      await app.waitUntil(() => app.texts().some((text) => text.startsWith("✓ ")), { timeout: 4000 });
+      expect(app.shows("text:Monthly, first trading day")).toBe(false);
+      expect(app.enabled(FREQUENCY)).toBe(false);
+      expect(app.enabled("id:widget-w20-submit")).toBe(false);
+    });
+
+    test("a kept key belongs to its action: another action of the item gets a new key, and a retry of the first reuses its own", async () => {
+      const calls: Call[] = [];
+      const originalCall = bridge.call;
+      // The native-module test RPC replaces thrown error codes, so the store is driven through its bridge.
+      bridge.call = createBridge(async (method, params) => {
+        calls.push({ method, params });
+        if (calls.length <= 2) throw Object.assign(new Error("Host exited"), { code: "host_exited" });
+        return { turnId: "t1" };
+      }).call;
+      try {
+        const first = { botId: "a", itemKey: "w901", action: "report.frequency", values: { choice: "monthly" } };
+        await actOnItem(first);
+        await actOnItem({ ...first, action: "report.frequency.2" });
+        await actOnItem(first);
+        const [a, b, retry] = calls.map((call) => call.params);
+        expect(b).toEqual({ ...a, action: "report.frequency.2", actionKey: b.actionKey });
+        expect(b.actionKey === a.actionKey).toBe(false);
+        expect(retry).toEqual(a);
+      } finally {
+        bridge.call = originalCall;
+      }
     });
 
     test("Expand opens the Data panel, Escape closes it, and it closes for good when its widget leaves", async () => {
@@ -378,9 +451,10 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       expect(app.shows(panel)).toBe(true);
       await app.keyboard.press("escape");
       expect(app.shows(panel)).toBe(false);
-
-      await app.press("label:Expand Data connection");
+      // The focus is back on the Expand button, so Return presses it.
+      await app.keyboard.press("enter");
       expect(app.shows(panel)).toBe(true);
+
       present = false;
       await app.waitUntil(() => !app.shows(panel), { timeout: 4000 });
       expect(app.shows("id:widget-w17")).toBe(false);
