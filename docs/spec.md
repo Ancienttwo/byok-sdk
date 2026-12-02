@@ -2883,6 +2883,17 @@ in both direct and search exposure.
 In search mode, the outer runtime's MCP call timeout bounds the approval
 window for high-risk tool calls.
 
+> **Non-normative operator note (#2595):** For experimental browser and desktop
+> toolset setups (`agent-browser` / `agent-desktop`), see the
+> [host browser and desktop toolsets guide](host-browser-desktop-toolsets.md).
+> External browser servers can outlive task stdio teardown: `agent-browser`
+> spawns a detached browser daemon and Chrome process that can stay alive after
+> the MCP child exits, and tasks selecting the same session and namespace (or
+> overriding them per call) share browser state. Separate toolset IDs and
+> operator-owned configs are an operational convention rather than an enforced
+> isolation boundary, so keep saved logins, auto-connect, persistent profiles,
+> and credentials out of shared setups.
+
 ### Search exposure
 
 `McpToolsetConfig.exposure` defaults to `direct`. A qualified ordinary Attempt
