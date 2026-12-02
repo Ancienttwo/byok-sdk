@@ -231,7 +231,6 @@ interface Expansion {
   readonly id: string;
   readonly open: boolean;
   readonly restoreFocus: RestoreFocus;
-  readonly tab: PanelTab;
 }
 
 /** What the transcript keeps for its widget rows, by widget id. */
@@ -299,6 +298,7 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
   // The panel closes through `open`, with its opener still mounted, and leaves with its widget. The opener's focus
   // return lives as long as the expansion: it is kept with the widget id and goes when the widget leaves.
   const expansion = signal<Expansion | null>(null);
+  const panelTab = signal<PanelTab>("data");
   const expandedItem = () => {
     const current = expansion();
     return current === null ? null : widget(current.id);
@@ -327,12 +327,13 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
   const owner: WidgetOwner = {
     tab: (id) => tabs().get(id) ?? 0,
     setTab: (id, tab) => tabs.update((current) => new Map(current).set(id, tab)),
-    expand: (id, restoreFocus, tab) => expansion.set({ id, open: true, restoreFocus, tab }),
+    expand: (id, restoreFocus, tab) => {
+      panelTab.set(tab);
+      expansion.set({ id, open: true, restoreFocus });
+    },
     confirm: (request) => setWidgetConfirmation(request),
     submit,
   };
-  // The panel shows only while its expansion is set, so it reads the expansion's tab.
-  const setPanelTab = (tab: PanelTab) => expansion.update((current) => (current === null ? null : { ...current, tab }));
   return (
     <View class="gap-2">
       <If when={folded() > 0}>
@@ -389,8 +390,8 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
           <WidgetPanel
             item={item()}
             open={expansion()?.open === true}
-            tab={expansion()!.tab}
-            onTabChange={setPanelTab}
+            tab={panelTab()}
+            onTabChange={(tab) => panelTab.set(tab)}
             onOpenChange={(open) => {
               if (!open) closePanel();
             }}
