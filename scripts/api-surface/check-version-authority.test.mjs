@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkOarVersions } from './check-version-authority.mjs';
+import { checkNonOarVersions, checkOarVersions, compareAuthorityVersions } from './check-version-authority.mjs';
 
 const script = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -226,4 +226,112 @@ test('the manifests, not the docs, are the authority', (t) => {
   const result = runCheck(root);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /the authority says 0\.13\.0/);
+});
+
+test('compareAuthorityVersions requires an explicit scheme and enforces scheme-specific ordering', () => {
+  assert.equal(compareAuthorityVersions('1.5.20', '1.5.18', 'semver'), 1);
+  assert.throws(() => compareAuthorityVersions('2026.11.22-e9042b2', '1.5.18', 'semver'), /invalid runtime version/);
+  assert.equal(compareAuthorityVersions('2026.11.22-e9042b2', '2026.11.22-e9042b2', 'calver'), 0);
+  assert.equal(compareAuthorityVersions('2026.11.23-1111111', '2026.11.22-e9042b2', 'calver'), 1);
+  assert.equal(compareAuthorityVersions('2026.09.18-9a7762b', '2026.11.22-e9042b2', 'calver'), -1);
+  assert.equal(compareAuthorityVersions('2026.11.22-aaaaaaa', '2026.11.22-e9042b2', 'calver'), 'same-day-different-build');
+  assert.throws(() => compareAuthorityVersions('2026.02.30-e9042b2', '2026.11.22-e9042b2', 'calver'), /invalid calver runtime version/);
+  assert.throws(() => compareAuthorityVersions('1.5.20', '2026.11.22-e9042b2', 'calver'), /invalid calver runtime version/);
+  assert.throws(() => compareAuthorityVersions('1.5.20', '1.5.18', undefined), /version scheme must be "semver" or "calver"/);
+});
+
+test('checkOarVersions accepts explicit scheme objects and rejects unknown schemes', async (t) => {
+  const errors = [];
+  const root = makeRoot(t);
+  await checkOarVersions(errors, root, {
+    'claude-aimock': { runtime: 'claude', scheme: 'semver' },
+    'codex-aimock': { runtime: 'codex', scheme: 'semver' },
+    'grok-aimock': { runtime: 'grok', scheme: 'semver' },
+    'antigravity-aimock': { runtime: 'agy', scheme: 'semver' },
+    'dsh-aimock': { runtime: 'dsh', scheme: 'semver' },
+    'pi-rpc-minimum': { runtime: 'pi', scheme: 'semver' },
+    'opencode-aimock': { runtime: 'opencode1', scheme: 'semver' },
+    'opencode-cleanup': { runtime: 'opencode2', scheme: 'invalid' },
+  });
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /OAR mapping opencode-cleanup: version scheme must be "semver" or "calver"/);
+  assert.match(errors[1], /opencode2: SDK qualified pin has no OAR runtime mapping/);
+});
+
+function writeCursorAuthorityFixture(root, { version, researchFile, researchContent }) {
+  if (version !== undefined) {
+    const cursorVersionPath = path.join(root, 'packages/client/src/adapters/cursor/cursor-version.ts');
+    mkdirSync(path.dirname(cursorVersionPath), { recursive: true });
+    writeFileSync(cursorVersionPath, `export const QUALIFIED_CURSOR_VERSION = ${JSON.stringify(version)};\n`);
+  }
+  if (researchFile !== undefined && researchContent !== undefined) {
+    const researchPath = path.join(root, researchFile);
+    mkdirSync(path.dirname(researchPath), { recursive: true });
+    writeFileSync(researchPath, researchContent);
+  }
+}
+
+test('checkNonOarVersions validates research-backed CalVer pins and accepts equal or newer dates', async (t) => {
+  const research = 'docs/researches/2026-11-30-cursor-agent-macos-arm64.md';
+  for (const pin of ['2026.11.22-e9042b2', '2026.11.23-1111111']) {
+    const root = makeRoot(t);
+    writeCursorAuthorityFixture(root, {
+      version: pin,
+      researchFile: research,
+      researchContent: '# Cursor\nQualified on `2026.11.22-e9042b2`.\n',
+    });
+    const errors = [];
+    await checkNonOarVersions(errors, root, {
+      cursor: { scheme: 'calver', policy: 'accepted', version: '2026.11.22-e9042b2', research },
+    });
+    assert.deepEqual(errors, []);
+  }
+});
+
+test('checkNonOarVersions fails closed on missing mapping, missing/uncited research, bad scheme, older, same-day diff, or invalid CalVer', async (t) => {
+  const research = 'docs/researches/2026-11-30-cursor-agent-macos-arm64.md';
+  const authority = { scheme: 'calver', policy: 'accepted', version: '2026.11.22-e9042b2', research };
+
+  // Unmapped qualified non-OAR pin
+  {
+    const root = makeRoot(t);
+    writeCursorAuthorityFixture(root, { version: '2026.11.22-e9042b2' });
+    const errors = [];
+    await checkNonOarVersions(errors, root, {});
+    assert.deepEqual(errors, ['cursor: SDK qualified pin has no non-OAR version authority mapping']);
+  }
+
+  // Missing scheme
+  {
+    const root = makeRoot(t);
+    writeCursorAuthorityFixture(root, { version: '2026.11.22-e9042b2', researchFile: research, researchContent: '2026.11.22-e9042b2' });
+    const errors = [];
+    await checkNonOarVersions(errors, root, { cursor: { policy: 'accepted', version: '2026.11.22-e9042b2', research } });
+    assert.match(errors[0] ?? '', /version scheme must be "semver" or "calver"/);
+  }
+
+  // Missing or uncited research evidence
+  for (const [label, researchContent, pattern] of [
+    ['missing', undefined, /research file not found/],
+    ['uncited', '# Cursor\nNo version recorded.\n', /does not cite version 2026\.11\.22-e9042b2/],
+  ]) {
+    const root = makeRoot(t);
+    writeCursorAuthorityFixture(root, { version: '2026.11.22-e9042b2', researchFile: research, researchContent });
+    const errors = [];
+    await checkNonOarVersions(errors, root, { cursor: authority });
+    assert.match(errors[0] ?? '', pattern, label);
+  }
+
+  // Older date, same-day different SHA, and invalid calendar date
+  for (const [pin, pattern] of [
+    ['2026.09.18-9a7762b', /below research accepted version 2026\.11\.22-e9042b2/],
+    ['2026.11.22-aaaaaaa', /shares date with research accepted version 2026\.11\.22-e9042b2 but has a different build SHA/],
+    ['2026.02.30-e9042b2', /invalid calver runtime version/],
+  ]) {
+    const root = makeRoot(t);
+    writeCursorAuthorityFixture(root, { version: pin, researchFile: research, researchContent: '2026.11.22-e9042b2' });
+    const errors = [];
+    await checkNonOarVersions(errors, root, { cursor: authority });
+    assert.match(errors[0] ?? '', pattern, pin);
+  }
 });

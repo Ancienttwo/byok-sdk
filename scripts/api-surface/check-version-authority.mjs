@@ -21,7 +21,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { compareCursorCalVer, parseCursorCalVer } from '../../packages/client/src/adapters/cursor/cursor-version.ts';
 import { OAR_RUNTIME_IDS } from '../../packages/client/src/runtime/oar-runtime-ids.ts';
 import { qualifiedVersions } from '../ci/runtime-contract-install.mjs';
 
@@ -129,8 +130,24 @@ function checkSpecPhrase(errors, relative, source, pattern, expected, label) {
 }
 
 const qualificationPins = Object.fromEntries(
-  [...OAR_RUNTIME_IDS.values()].flatMap(({ qualification }) => Object.entries(qualification)),
+  [...OAR_RUNTIME_IDS.values()].flatMap(({ qualification }) =>
+    Object.entries(qualification).map(([key, runtime]) => [key, { runtime, scheme: 'semver' }]),
+  ),
 );
+
+/**
+ * Research-backed version authorities for runtimes outside OAR (e.g. Cursor CalVer).
+ * Empty while Cursor remains unqualified; adding a qualified non-OAR pin requires
+ * a matching entry here backed by an existing `docs/researches/` report.
+ */
+export const NON_OAR_AUTHORITIES = Object.freeze({});
+
+function assertScheme(scheme, label) {
+  if (scheme !== 'semver' && scheme !== 'calver') {
+    throw new Error(`${label}: version scheme must be "semver" or "calver" (got ${JSON.stringify(scheme)})`);
+  }
+  return scheme;
+}
 
 function versionParts(version) {
   const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(version);
@@ -159,6 +176,52 @@ function isOlder(version, floor) {
   return a.prerelease.length < b.prerelease.length;
 }
 
+export function compareAuthorityVersions(version, floor, scheme) {
+  assertScheme(scheme, 'version comparison');
+  if (typeof version !== 'string' || version.length === 0) {
+    throw new Error(`invalid ${scheme} runtime version ${JSON.stringify(version)}`);
+  }
+  if (typeof floor !== 'string' || floor.length === 0) {
+    throw new Error(`invalid ${scheme} authority version ${JSON.stringify(floor)}`);
+  }
+  if (scheme === 'semver') {
+    if (isOlder(version, floor)) return -1;
+    if (isOlder(floor, version)) return 1;
+    return 0;
+  }
+  if (parseCursorCalVer(version) === undefined) {
+    throw new Error(`invalid calver runtime version ${JSON.stringify(version)}`);
+  }
+  if (parseCursorCalVer(floor) === undefined) {
+    throw new Error(`invalid calver authority version ${JSON.stringify(floor)}`);
+  }
+  return compareCursorCalVer(version, floor);
+}
+
+function checkAuthorityFloor(errors, { runtime, version, authorityVersion, policy, scheme, authorityName, source }) {
+  if (policy !== 'accepted' && policy !== 'minimum') return;
+  let order;
+  try {
+    order = compareAuthorityVersions(version, authorityVersion, scheme);
+  } catch (error) {
+    errors.push(`${runtime}: ${error.message} (${source})`);
+    return;
+  }
+  if (order === -1) {
+    errors.push(`${runtime} SDK qualified version ${version} is below ${authorityName} ${policy} version ${authorityVersion} (${source})`);
+  } else if (order === 'same-day-different-build') {
+    errors.push(`${runtime} SDK qualified version ${version} shares date with ${authorityName} ${policy} version ${authorityVersion} but has a different build SHA (${source})`);
+  }
+}
+
+function normalizeOarMappingEntry(key, target) {
+  if (typeof target === 'string') return { runtime: target, scheme: 'semver' };
+  if (target !== null && typeof target === 'object' && typeof target.runtime === 'string' && target.runtime.length > 0) {
+    return { runtime: target.runtime, scheme: assertScheme(target.scheme, `OAR mapping ${key}`) };
+  }
+  throw new Error(`OAR mapping ${key}: expected runtime string or { runtime, scheme }`);
+}
+
 export async function checkOarVersions(errors, root, mapping = qualificationPins) {
   const vendor = 'packages/client/vendor/oar';
   const snapshots = readdirSync(path.join(root, vendor), { withFileTypes: true })
@@ -167,20 +230,113 @@ export async function checkOarVersions(errors, root, mapping = qualificationPins
   const relative = `${vendor}/${snapshots[0].name}/.github/runtime-versions.json`;
   const { runtimes } = readJson(root, relative);
   const qualified = await qualifiedVersions(root);
-  const mapped = new Set(Object.values(mapping));
+  const normalized = [];
+  for (const [key, target] of Object.entries(mapping)) {
+    try {
+      normalized.push([key, normalizeOarMappingEntry(key, target)]);
+    } catch (error) {
+      errors.push(error.message);
+    }
+  }
+  const mapped = new Set(normalized.map(([, entry]) => entry.runtime));
   for (const runtime of Object.keys(qualified)) {
     if (!mapped.has(runtime)) errors.push(`${runtime}: SDK qualified pin has no OAR runtime mapping`);
   }
-  for (const [key, runtime] of Object.entries(mapping)) {
+  for (const [key, { runtime, scheme }] of normalized) {
     const entry = runtimes?.[key];
     if (typeof entry?.policy !== 'string') {
       errors.push(`${relative}: missing policy for mapped OAR runtime ${key} (${runtime})`);
       continue;
     }
-    if (entry.policy !== 'accepted' && entry.policy !== 'minimum') continue;
-    if (isOlder(qualified[runtime], entry.version)) {
-      errors.push(`${runtime} SDK qualified version ${qualified[runtime]} is below OAR ${entry.policy} version ${entry.version} (${relative}: ${key})`);
+    checkAuthorityFloor(errors, {
+      runtime,
+      version: qualified[runtime],
+      authorityVersion: entry.version,
+      policy: entry.policy,
+      scheme,
+      authorityName: 'OAR',
+      source: `${relative}: ${key}`,
+    });
+  }
+}
+
+async function readNonOarPins(errors, root) {
+  const pins = {};
+  const cursorVersionFile = path.join(root, 'packages/client/src/adapters/cursor/cursor-version.ts');
+  if (existsSync(cursorVersionFile)) {
+    const mod = await import(pathToFileURL(cursorVersionFile).href);
+    if (Object.hasOwn(mod, 'QUALIFIED_CURSOR_VERSION') && mod.QUALIFIED_CURSOR_VERSION !== undefined) {
+      if (typeof mod.QUALIFIED_CURSOR_VERSION !== 'string' || mod.QUALIFIED_CURSOR_VERSION.length === 0) {
+        errors.push('cursor: QUALIFIED_CURSOR_VERSION must be a non-empty string');
+      } else {
+        pins.cursor = mod.QUALIFIED_CURSOR_VERSION;
+      }
     }
+  }
+  return pins;
+}
+
+function resolveResearchFile(root, research) {
+  if (typeof research !== 'string' || !research.startsWith('docs/researches/') || research.includes('\\')) {
+    return null;
+  }
+  const researchRoot = path.resolve(root, 'docs', 'researches');
+  const resolved = path.resolve(root, research);
+  if (!resolved.startsWith(`${researchRoot}${path.sep}`)) return null;
+  return resolved;
+}
+
+export async function checkNonOarVersions(errors, root, authorities = NON_OAR_AUTHORITIES, pins = undefined) {
+  const resolvedPins = pins ?? await readNonOarPins(errors, root);
+  for (const runtime of Object.keys(resolvedPins)) {
+    if (!Object.hasOwn(authorities, runtime)) {
+      errors.push(`${runtime}: SDK qualified pin has no non-OAR version authority mapping`);
+    }
+  }
+  for (const [runtime, entry] of Object.entries(authorities)) {
+    if (entry === null || typeof entry !== 'object') {
+      errors.push(`${runtime}: non-OAR version authority entry must be an object`);
+      continue;
+    }
+    let scheme;
+    try {
+      scheme = assertScheme(entry.scheme, `${runtime} non-OAR authority`);
+    } catch (error) {
+      errors.push(error.message);
+      continue;
+    }
+    if (entry.policy !== 'accepted' && entry.policy !== 'minimum') {
+      errors.push(`${runtime}: non-OAR authority policy must be "accepted" or "minimum" (got ${JSON.stringify(entry.policy)})`);
+      continue;
+    }
+    if (typeof entry.version !== 'string' || entry.version.length === 0) {
+      errors.push(`${runtime}: non-OAR authority version must be a non-empty string`);
+      continue;
+    }
+    const researchFile = resolveResearchFile(root, entry.research);
+    if (researchFile === null || !existsSync(researchFile)) {
+      errors.push(`${runtime}: non-OAR authority research file not found: ${JSON.stringify(entry.research)}`);
+      continue;
+    }
+    const researchText = readFileSync(researchFile, 'utf8');
+    if (!researchText.includes(entry.version)) {
+      errors.push(`${runtime}: non-OAR authority research file ${entry.research} does not cite version ${entry.version}`);
+      continue;
+    }
+    const pin = resolvedPins[runtime];
+    if (typeof pin !== 'string' || pin.length === 0) {
+      errors.push(`${runtime}: non-OAR authority requires an SDK qualified pin`);
+      continue;
+    }
+    checkAuthorityFloor(errors, {
+      runtime,
+      version: pin,
+      authorityVersion: entry.version,
+      policy: entry.policy,
+      scheme,
+      authorityName: 'research',
+      source: entry.research,
+    });
   }
 }
 
@@ -195,6 +351,7 @@ export async function run(argv, out = console) {
   const spec = readFile(root, 'docs/spec.md');
   checkSpecPhrase(errors, 'docs/spec.md', spec, SPEC_RELEASE, releaseVersion, 'current aligned release');
   await checkOarVersions(errors, root);
+  await checkNonOarVersions(errors, root);
 
   if (errors.length > 0) {
     for (const error of errors) out.error(error);

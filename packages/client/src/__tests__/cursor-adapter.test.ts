@@ -7,7 +7,9 @@ import { agyEnvironment } from '../adapters/antigravity/agy-profile';
 import { dshEnvironment } from '../adapters/dsh/dsh-profile';
 import { projectPiMcpEnvironment } from '../adapters/pi/mcp-environment';
 import { CursorAdapter, type CursorAdapterOptions } from '../adapters/cursor/cursor-adapter';
+import { compareCursorCalVer, cursorVersionToken, parseCursorCalVer } from '../adapters/cursor/cursor-version';
 import { resolveCursorBin } from '../adapters/cursor/resolve-bin';
+import { createCursorLiveBudget, CursorTurnBudget } from './runtime-contract/cursor-live-budget';
 import { CURSOR_AUTH_ENV_NAMES, isCursorAuthEnvironmentName, withoutProviderCredentials } from '../adapters/provider-credential-environment';
 import { createRuntimeAdapters } from '../adapters/runtime-adapters';
 import { cursorSession } from '../runtime/cursor-acp-profile';
@@ -399,5 +401,66 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
     } finally {
       await scratch.release();
     }
+  });
+});
+
+describe('Cursor CalVer and live turn budget', () => {
+  it('parses valid Cursor CalVer tokens and skips invalid tokens during extraction', () => {
+    expect(parseCursorCalVer('2024.02.29-E9042B2a')).toEqual({
+      year: 2024, month: 2, day: 29, sha: 'e9042b2a', token: '2024.02.29-E9042B2a',
+    });
+    expect(cursorVersionToken('2026.02.30-9a7762b cursor-agent 2026.11.22-e9042b2')).toBe('2026.11.22-e9042b2');
+  });
+
+  it.each([
+    ['non-CalVer string', '1.2.3'],
+    ['short SHA', '2026.11.22-e9042b'],
+    ['non-hex SHA', '2026.11.22-e9042bz'],
+    ['unpadded month', '2026.9.18-9a7762b'],
+    ['month 00', '2026.00.18-9a7762b'],
+    ['month 13', '2026.13.01-9a7762b'],
+    ['day 00', '2026.11.00-9a7762b'],
+    ['February 30', '2026.02.30-9a7762b'],
+    ['non-leap February 29', '2026.02.29-9a7762b'],
+    ['April 31', '2026.04.31-9a7762b'],
+    ['surrounding text', 'cursor-agent 2026.11.22-e9042b2'],
+  ])('rejects invalid CalVer token (%s)', (_label, token) => {
+    expect(parseCursorCalVer(token)).toBeUndefined();
+  });
+
+  it('compares CalVer dates and marks same-day differing SHAs non-comparable', () => {
+    expect(compareCursorCalVer('2026.09.18-9a7762b', '2026.11.22-e9042b2')).toBe(-1);
+    expect(compareCursorCalVer('2026.11.23-1111111', '2026.11.22-e9042b2')).toBe(1);
+    expect(compareCursorCalVer('2026.11.22-E9042B2', '2026.11.22-e9042b2')).toBe(0);
+    expect(compareCursorCalVer('2026.11.22-aaaaaaa', '2026.11.22-e9042b2')).toBe('same-day-different-build');
+    expect(compareCursorCalVer('2026.02.30-aaaaaaa', '2026.11.22-e9042b2')).toBeUndefined();
+  });
+
+  it.each([
+    ['missing gate env', { BYOK_CURSOR_TURN_BUDGET: '5' }, /BYOK_CURSOR_LIVE_CONTRACT=1/],
+    ['gate env not 1', { BYOK_CURSOR_LIVE_CONTRACT: 'true', BYOK_CURSOR_TURN_BUDGET: '5' }, /BYOK_CURSOR_LIVE_CONTRACT=1/],
+    ['missing budget', { BYOK_CURSOR_LIVE_CONTRACT: '1' }, /BYOK_CURSOR_TURN_BUDGET/],
+    ['budget 0', { BYOK_CURSOR_LIVE_CONTRACT: '1', BYOK_CURSOR_TURN_BUDGET: '0' }, /between 1 and 12/],
+    ['budget > 12', { BYOK_CURSOR_LIVE_CONTRACT: '1', BYOK_CURSOR_TURN_BUDGET: '13' }, /between 1 and 12/],
+    ['non-integer budget', { BYOK_CURSOR_LIVE_CONTRACT: '1', BYOK_CURSOR_TURN_BUDGET: '2.5' }, /between 1 and 12/],
+  ])('fails closed on invalid live gate or budget (%s)', (_label, env, pattern) => {
+    expect(() => createCursorLiveBudget(env)).toThrow(pattern);
+  });
+
+  it('enforces the live turn budget fail-closed before prompt and followUp', async () => {
+    const budget = createCursorLiveBudget({ BYOK_CURSOR_LIVE_CONTRACT: '1', BYOK_CURSOR_TURN_BUDGET: '2' });
+    expect(budget).toBeInstanceOf(CursorTurnBudget);
+    const promptSpy = vi.fn(async () => 'opened');
+    const followUpSpy = vi.fn(async () => {});
+
+    await expect(budget.prompt('turn-1', promptSpy)).resolves.toBe('opened');
+    await expect(budget.followUp({ followUp: followUpSpy }, { target: TARGET, instruction: 'next' }, 'turn-2')).resolves.toBeUndefined();
+    expect(budget.used).toBe(2);
+    expect(budget.remaining).toBe(0);
+
+    await expect(budget.prompt('turn-3', promptSpy)).rejects.toThrow(/budget exhausted \(2\/2 turns used\)/);
+    await expect(budget.followUp({ followUp: followUpSpy }, { target: TARGET, instruction: 'over' }, 'turn-4')).rejects.toThrow(/budget exhausted \(2\/2 turns used\)/);
+    expect(promptSpy).toHaveBeenCalledTimes(1);
+    expect(followUpSpy).toHaveBeenCalledTimes(1);
   });
 });
