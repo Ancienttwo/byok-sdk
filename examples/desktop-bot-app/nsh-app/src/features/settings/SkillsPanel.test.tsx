@@ -123,6 +123,7 @@ describe("SkillsPanel (#2562 S3)", () => {
     expect(app.shows("id:skills-remove-entry-status >> text:Missing")).toBe(true);
     expect(app.shows("id:skills-remove-entry >> text:path_not_found: no such folder")).toBe(true);
     expect(app.shows("id:skills-remove-entry >> text:entry_missing: no SKILL.md")).toBe(false);
+    expect(app.shows("id:skill-review >> text:entry_missing: no SKILL.md")).toBe(true);
     await app.press("id:skills-remove-keep");
     await app.press("id:skills-remove-confirm");
     expect(called(app, "remove review", "keep", "confirm remove")).toBe(true);
