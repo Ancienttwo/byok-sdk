@@ -4,11 +4,14 @@ import { collidingMcpToolsetServerName } from "@byok-sdk/protocol/constants";
 import type { ModelChoice } from "../../../../src/host/conversation/catalog.ts";
 import type { BotProfile } from "../../../../src/host/store/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
-import { archiveBot, hostReady, openMcpSettings, readDevice, readToolsets, saveBot, setActiveSection } from "../../store.ts";
+import {
+  archiveBot, hostReady, openMcpSettings, readDevice, readSkills, readToolsets, saveBot, setActiveSection,
+} from "../../store.ts";
 import { Badge, Button, Card, Dialog, Field, Input, Select, Spinner, Tab, Tabs, Textarea } from "../../ui/index.ts";
 import { runtimeSignInGuidance } from "../settings/runtimeStatus.ts";
 import { choiceAvailability } from "./availability.ts";
 import { BotMemoryPanel } from "./BotMemoryPanel.tsx";
+import { BotSkillsPicker } from "./BotSkillsPicker.tsx";
 import { BotToolsPanel } from "./BotToolsPanel.tsx";
 import { createCommand } from "./command.ts";
 
@@ -53,6 +56,24 @@ export function ProfileEditor(props: ProfileEditorProps) {
     const unchanged = selection.size === savedToolsets.length && savedToolsets.every(saved => selection.has(saved));
     toolsetDraft.set(unchanged ? null : { ids: [...selection].sort(), revision: toolsetDraft()?.revision ?? registry.revision });
   };
+  const savedSkills = props.initial.skills ?? [];
+  const skillDraft = signal<{ ids: readonly string[]; revision: string } | null>(null);
+  const skillReads = signal(0);
+  const skills = resource(() => hostReady() && skillReads() > 0 ? skillReads() : false, () => readSkills());
+  const selectedSkills = () => skillDraft()?.ids ?? savedSkills;
+  const refreshSkills = () => {
+    skillDraft.set(null);
+    skillReads.update(count => count + 1);
+  };
+  const toggleSkill = (id: string, checked: boolean) => {
+    const library = skills();
+    if (!library) return;
+    const selection = new Set(selectedSkills());
+    if (checked) selection.add(id);
+    else selection.delete(id);
+    const unchanged = selection.size === savedSkills.length && savedSkills.every(saved => selection.has(saved));
+    skillDraft.set(unchanged ? null : { ids: [...selection].sort(), revision: skillDraft()?.revision ?? library.revision });
+  };
   const confirmArchive = signal(false);
   const command = createCommand();
   const edit = (patch: Partial<BotProfile>) => profile.update((current) => ({ ...current, ...patch }));
@@ -83,7 +104,8 @@ export function ProfileEditor(props: ProfileEditorProps) {
   const availability = (model: ModelChoice) => choiceAvailability(model, device()?.runtimes);
   const selected = () => props.models.find((model) => model.id === profile().model);
   const supportsToolsets = () => selected()?.mcpToolsets === true;
-  const activeTab = () => tab() === "tools" && !supportsToolsets() ? "profile" : tab();
+  const supportsSkills = () => selected()?.skills === true;
+  const activeTab = () => tab() === "tools" && !supportsToolsets() && !supportsSkills() ? "profile" : tab();
   const noneSelectable = computed(
     () => device() !== undefined && !props.models.some((model) => availability(model).selectable),
   );
@@ -104,6 +126,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
     const current = profile();
     if (current.name === "" || current.role === "" || current.persona === "" || current.model === ""
       || (selectedToolsets().length > 0 && !supportsToolsets())
+      || (selectedSkills().length > 0 && !supportsSkills())
       || (toolsetDraft() !== null && collision() !== undefined)) {
       return false;
     }
@@ -114,7 +137,12 @@ export function ProfileEditor(props: ProfileEditorProps) {
   const save = async () => {
     const { toolsets: _toolsets, skills: _skills, ...current } = profile();
     const selection = toolsetDraft();
-    const params = selection ? { ...current, toolsets: selection.ids, toolsetsRevision: selection.revision } : current;
+    const skillSelection = skillDraft();
+    const params = {
+      ...current,
+      ...(selection ? { toolsets: selection.ids, toolsetsRevision: selection.revision } : {}),
+      ...(skillSelection ? { skills: skillSelection.ids, skillsRevision: skillSelection.revision } : {}),
+    };
     if (await command.run(() => saveBot(params))) {
       props.onDone(current.id);
     }
@@ -137,9 +165,10 @@ export function ProfileEditor(props: ProfileEditorProps) {
             <Tab testID="conv-profile-tab-profile" selected={activeTab() === "profile"} onPress={() => tab.set("profile")}>
               {t("profile.profile")}
             </Tab>
-            <Tab testID="conv-profile-tab-tools" selected={activeTab() === "tools"} disabled={!supportsToolsets()} onPress={() => {
+            <Tab testID="conv-profile-tab-tools" selected={activeTab() === "tools"} disabled={!supportsToolsets() && !supportsSkills()} onPress={() => {
               tab.set("tools");
               if (toolsetReads() === 0) refreshToolsets();
+              if (skillReads() === 0) refreshSkills();
             }}>
               {t("profile.tools")}
             </Tab>
@@ -154,18 +183,35 @@ export function ProfileEditor(props: ProfileEditorProps) {
         <If when={!props.creating && !supportsToolsets()}>
           <Text class="text-xs text-muted-foreground">{t("mcp.refusal.mcp_toolset_model_unsupported")}</Text>
         </If>
+        <If when={!props.creating && !supportsSkills()}>
+          <Text testID="conv-profile-skills-unsupported" class="text-xs text-muted-foreground">{t("profile.skillsUnsupported")}</Text>
+        </If>
         <If when={activeTab() === "tools"}>
-          <BotToolsPanel
-            registry={toolsets()}
-            selected={selectedToolsets()}
-            collision={collision()}
-            error={toolsets.error() === undefined ? null : bridgeErrorText(toolsets.error())}
-            loading={toolsets.loading()}
-            disabled={command.busy()}
-            onToggle={toggleToolset}
-            onRefresh={refreshToolsets}
-            onConfigure={openMcpSettings}
-          />
+          <View class="gap-4">
+            <If when={supportsToolsets()}>
+              <BotToolsPanel
+                registry={toolsets()}
+                selected={selectedToolsets()}
+                collision={collision()}
+                error={toolsets.error() === undefined ? null : bridgeErrorText(toolsets.error())}
+                loading={toolsets.loading()}
+                disabled={command.busy()}
+                onToggle={toggleToolset}
+                onRefresh={refreshToolsets}
+                onConfigure={openMcpSettings}
+              />
+            </If>
+            <BotSkillsPicker
+              library={skills()}
+              selected={selectedSkills()}
+              supported={supportsSkills()}
+              error={skills.error() === undefined ? null : bridgeErrorText(skills.error())}
+              loading={skills.loading()}
+              disabled={command.busy()}
+              onToggle={toggleSkill}
+              onRefresh={refreshSkills}
+            />
+          </View>
         </If>
         <If when={activeTab() === "profile"}>
           <View class="gap-4">

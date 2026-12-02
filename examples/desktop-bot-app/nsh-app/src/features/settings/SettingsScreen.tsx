@@ -20,6 +20,10 @@ import { DreamingForm } from "./DreamingForm.tsx";
 import { LanguageSetting } from "./LanguageSetting.tsx";
 import { McpPanel } from "./McpPanel.tsx";
 import { PriceConventionSetting } from "./PriceConventionSetting.tsx";
+import { loadSkillsTranslations } from "./skillsLabels.ts";
+import { SkillsSettings } from "./SkillsSettings.tsx";
+
+loadSkillsTranslations();
 
 const failureText = (error: unknown) => (error === undefined ? null : bridgeErrorText(error));
 
@@ -192,6 +196,10 @@ export function SettingsScreen(props: { languageLoadFailed?: boolean; priceConve
       </Card>
 
       <McpPanel />
+
+      <If when={ready()}>
+        <SkillsSettings />
+      </If>
 
       <Card>
         <CardHeader>
