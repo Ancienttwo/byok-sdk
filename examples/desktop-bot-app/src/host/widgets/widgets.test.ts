@@ -471,6 +471,7 @@ describe('the widget store', () => {
       { ...valid, rev: 0 }, { ...valid, rev: 1.5 }, { ...valid, rev: WIDGET_LIMITS.revsPerWidget + 1 },
       { ...valid, component: '' }, { ...valid, props: [] }, { ...valid, state: 'unknown' },
       without(valid, 'snapshot'), { ...valid, snapshot: [] }, { ...valid, acceptedActions: [1] },
+      { ...finance, acceptedActions: ['a1'] },
       { ...valid, component: 'unknown' }, { ...valid, state: 'degraded' }, { ...valid, snapshot: {} },
       { ...valid, state: 'partial', page }, { ...table, state: 'ready' }, { ...table, page: '1 of 2' }, { ...table, page: { shown: 1 } },
       { ...finance, state: 'partial' }, { ...finance, snapshot: null }, { ...finance, page },
@@ -484,7 +485,7 @@ describe('the widget store', () => {
       expect(stored()).toBe(row);
     }
     expect(finance.state).toBe('degraded');
-    for (const item of [table, { ...finance, acceptedActions: ['a1'] }]) {
+    for (const item of [table, finance]) {
       put(item);
       expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, item }]);
     }

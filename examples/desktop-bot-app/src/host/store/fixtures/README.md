@@ -28,3 +28,5 @@ store.recordInput('input-3', 'critic', 'unbound question');
 store.archiveBot('critic');
 store.close();
 ```
+
+The v3-to-v4 tests in `../../k8/conversation.test.ts` build schema 3 from fixed SQL and seed an existing widget. The migration adds the widget action binding table. The v1 and v2 SQLite fixtures retain their original bytes.
