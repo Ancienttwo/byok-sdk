@@ -7,7 +7,8 @@ import type { SaveBotParams } from "../../src/bridge/domains/k8.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { DeviceParams, DeviceView, DreamingSetting, HostSettings } from "../../src/host/settings/types.ts";
 import type {
-  LoginItemView, RemoveToolsetParams, SaveToolsetParams, ToolsetMutationResult, ToolsetRegistryView,
+  AddSkillFolderParams, LoginItemView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams, SkillsLibraryView,
+  SkillsMutationResult, ToolsetMutationResult, ToolsetRegistryView,
 } from "../../src/bridge/domains/settings.ts";
 import type { ShellView } from "../../src/bridge/domains/shell.ts";
 import type { ConfirmationRequest } from "./features/conversation/widgets/actions.ts";
@@ -637,6 +638,27 @@ export function removeToolset(params: RemoveToolsetParams): Promise<ToolsetMutat
 
 export function pickExecutable(): Promise<{ path: string } | null> {
   return bridge.call("settings.pickExecutable", undefined);
+}
+
+export function readSkills(): Promise<SkillsLibraryView> {
+  return bridge.call("settings.skills", undefined);
+}
+
+/** Reads the saved library from disk and checks every entry again. */
+export function reloadSkills(): Promise<SkillsMutationResult> {
+  return bridge.call("settings.reloadSkills", undefined);
+}
+
+export function addSkillFolder(params: AddSkillFolderParams): Promise<SkillsMutationResult> {
+  return bridge.call("settings.addSkillFolder", params);
+}
+
+export function removeSkill(params: RemoveSkillParams): Promise<SkillsMutationResult> {
+  return bridge.call("settings.removeSkill", params);
+}
+
+export function pickSkillFolder(): Promise<{ path: string } | null> {
+  return bridge.call("settings.pickSkillFolder", undefined);
 }
 
 /** Reads the OS login-item setting (`settings.loginItem`). */

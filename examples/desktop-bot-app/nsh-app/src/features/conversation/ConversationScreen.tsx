@@ -121,10 +121,12 @@ export function ConversationScreen() {
                             variant="outline"
                             size="sm"
                             onPress={() => {
-                              const { id, name, role, persona, model, toolsets } = selected();
+                              const { id, name, role, persona, model, toolsets, skills } = selected();
                               editing.set({
                                 creating: false,
-                                profile: { id, name, role, persona, model, ...(toolsets ? { toolsets } : {}) },
+                                profile: {
+                                  id, name, role, persona, model, ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}),
+                                },
                               });
                             }}
                           >

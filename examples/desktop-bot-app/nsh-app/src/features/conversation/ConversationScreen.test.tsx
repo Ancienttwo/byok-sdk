@@ -1,11 +1,12 @@
 import { describe, expect, open, test, type App } from "nsh/test";
-import type { ToolsetView } from "../../../../src/bridge/domains/settings.ts";
+import type { SkillsLibraryView, ToolsetView } from "../../../../src/bridge/domains/settings.ts";
 import type { BotMemory, ConversationSnapshot } from "../../../../src/host/conversation/types.ts";
 import type { BotView, ConversationItem } from "../../../../src/host/conversation/view.ts";
 import type { DeviceView, RuntimeView } from "../../../../src/host/settings/types.ts";
 import { GOLDEN, LIVE_UPDATES } from "../../../../src/widgets/fixtures.ts";
 import { bridge, createBridge } from "../../bridge.ts";
 import { actOnItem } from "../../store.ts";
+import en from "../../../locales/en.json";
 
 type Call = { method: string; params: any };
 
@@ -25,6 +26,19 @@ function device(runtimes: readonly RuntimeView[]): DeviceView {
   };
 }
 const PI_READY: RuntimeView = { id: "pi", present: true, outcome: "available", version: "1.3.0", verdict: "allow" };
+
+type LibrarySkill = SkillsLibraryView["skills"][number];
+const SKILLS: SkillsLibraryView = {
+  revision: "skills-r1",
+  skills: [
+    {
+      id: "notes", source: { path: "/skills/notes" }, name: "notes", description: "", status: "verified", usedByBots: [],
+      contentHash: `sha256:${"a".repeat(64)}` as Extract<LibrarySkill, { status: "verified" }>["contentHash"],
+    },
+    { id: "review", source: { path: "/skills/review" }, status: "missing", code: "path_not_found", message: "no such folder", usedByBots: [] },
+    { id: "tables", source: { path: "/skills/tables" }, status: "invalid", code: "entry_missing", message: "no SKILL.md", usedByBots: [] },
+  ],
+};
 
 function bot(id: string, overrides: Partial<BotView> = {}): BotView {
   return { id, name: `Bot ${id}`, role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle", ...overrides };
@@ -954,16 +968,84 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.waitFor("text:Selected by Bot a");
   });
 
-  test("Tools: a model without MCP support has a disabled tab and an explanation", async () => {
+  test("Tools: a model without MCP or skills support has a disabled tab and an explanation", async () => {
     const calls: Call[] = [];
     const app = await openConversation(conversationShell(calls, (params) => ({
       ...snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [] }),
-      models: [{ ...MODELS[0], mcpToolsets: false }],
+      models: [{ ...MODELS[0], mcpToolsets: false, skills: false }],
     })));
     await app.press("id:conv-bot-a");
     await app.press("id:conv-edit-profile");
     expect(app.accessibility("id:conv-profile-tab-tools")?.disabled).toBe(true);
     expect(app.shows("text:This model does not support MCP toolsets.")).toBe(true);
+    expect(app.shows("id:conv-profile-skills-unsupported")).toBe(true);
+  });
+
+  /** `settings.toolsets` and `settings.skills` answer with `SKILLS`; each `k8.saveBot` takes the next answer of `saves`. */
+  const skillsCommand = (saves: unknown[]) => (method: string) => {
+    if (method === "settings.toolsets") return { revision: "toolsets-r1", toolsets: [] };
+    if (method === "settings.skills") return SKILLS;
+    if (method === "k8.saveBot") return saves.shift() ?? null;
+    return null;
+  };
+
+  test("Skills: a model that takes toolsets but no skills opens Tools with its skills disabled and says why", async () => {
+    const calls: Call[] = [];
+    const app = await openConversation(conversationShell(calls, (params) => ({
+      ...snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [] }),
+      models: [{ ...MODELS[0], skills: false }],
+    }), skillsCommand([])));
+    await app.press("id:conv-bot-a");
+    await app.press("id:conv-edit-profile");
+    expect(app.enabled("id:conv-profile-tab-tools")).toBe(true);
+    await app.press("id:conv-profile-tab-tools");
+    await app.waitFor("id:conv-skill-notes");
+    expect(app.enabled("id:conv-skill-notes")).toBe(false);
+    expect(app.shows("id:conv-profile-skills-unsupported")).toBe(true);
+  });
+
+  test("Skills: a broken selected skill warns and can only be cleared; Save sends the selection with its library revision and shows each skill refusal", async () => {
+    const calls: Call[] = [];
+    const saves: unknown[] = [
+      { ok: false, code: "skill_not_verified", ids: ["review"], message: "Host text" },
+      { ok: false, code: "skill_model_unsupported", message: "Host text" },
+      { ok: false, code: "skill_library_revision_conflict", message: "Host text" },
+      null,
+    ];
+    const app = await openConversation(conversationShell(calls,
+      (params) => snapshot([bot("a", { skills: ["review"] })], params.botId === null ? undefined : { botId: "a", items: [] }),
+      skillsCommand(saves),
+    ));
+    await app.press("id:conv-bot-a");
+    await app.press("id:conv-edit-profile");
+    await app.press("id:conv-profile-tab-tools");
+    await app.waitFor("id:conv-skill-review");
+    expect(app.accessibility("id:conv-skill-review")?.checked).toBe("true");
+    expect(app.shows("id:conv-skill-review-broken")).toBe(true);
+    expect(app.enabled("id:conv-skill-review")).toBe(true);
+    expect(app.enabled("id:conv-skill-tables")).toBe(false);
+    expect(app.shows("id:conv-skill-tables-broken")).toBe(false);
+
+    const saveParams = () => calls.filter(({ method }) => method === "k8.saveBot").map(({ params }) => params);
+    const saveRefused = async (key: keyof typeof en) => {
+      await app.press("id:conv-profile-save");
+      await app.waitUntil(() => app.shows(`id:conv-profile-error >> text:${en[key]}`));
+    };
+    // The saved selection still holds the broken skill, so a save without a skills change is refused too.
+    await saveRefused("profile.skillsNotVerified");
+    expect(saveParams().every((params) => !Object.hasOwn(params, "skills"))).toBe(true);
+
+    await app.press("id:conv-skill-review");
+    expect(app.shows("id:conv-skill-review-broken")).toBe(false);
+    await app.press("id:conv-skill-notes");
+    await saveRefused("profile.skillsUnsupported");
+    await saveRefused("profile.skillsConflict");
+    await app.press("id:conv-profile-save");
+    await app.waitUntil(() => !app.shows("id:conv-profile"));
+    const sent = saveParams().filter((params) => Object.hasOwn(params, "skills"))
+      .map(({ skills, skillsRevision }) => ({ skills, skillsRevision }));
+    const selection = { skills: ["notes"], skillsRevision: "skills-r1" };
+    expect(sent).toEqual([selection, selection, selection]);
   });
 
   test("Memory: the selected Bot's summary and Memory tab read k8.memory only once that Bot shows", async () => {
