@@ -42,15 +42,22 @@ export const countText = (value: FigureValue, locale: RoleLocale) => formatFigur
 
 export const percentText = (value: FigureValue, locale: RoleLocale) => formatFigure({ kind: "percent", value }, locale);
 
+type RebasedChange =
+  | { readonly value: number | null; readonly outOfRange?: never }
+  | { readonly value: null; readonly outOfRange: "up" | "down" };
+
 /**
- * The change of a relative_trend value since the first date, in percent: `(v / values[0] − 1) × 100` (ADR-053 D7.4).
- * Unrounded, so the chart and the direction see every real move: a move of 0.004% is still a gain, not a flat line.
+ * The unrounded relative_trend change since the first date, in percent (ADR-053 D7.4).
+ * A missing or out-of-range change leaves a gap in the chart.
  */
-export function rebased(values: readonly (number | null)[], index: number): number | null {
+export function rebased(values: readonly (number | null)[], index: number): RebasedChange {
   const [base] = values;
   const value = values[index];
-  if (value === null || value === undefined || base === null || base === undefined) return null;
-  return (value / base - 1) * 100;
+  if (value === null || value === undefined || base === null || base === undefined) return { value: null };
+  const change = (value / base - 1) * 100;
+  if (Number.isFinite(change)) return { value: change };
+  // The schema requires a positive base, so comparing the original levels gives the direction even on overflow.
+  return { value: null, outOfRange: value < base ? "down" : "up" };
 }
 
 /**
@@ -59,11 +66,15 @@ export function rebased(values: readonly (number | null)[], index: number): numb
  * unlike decimals, keep every nonzero change nonzero and keep its sign, so the direction is the raw value's direction.
  * Keep the original value if rounding overflows.
  */
-export function relativeChange(values: readonly (number | null)[], index: number): Delta {
-  const change = rebased(values, index);
-  if (change === null) return formatPercentChange(null);
-  const rounded = Number(change.toPrecision(4));
-  return formatPercentChange(Number.isFinite(rounded) ? rounded : change);
+export function relativeChange(values: readonly (number | null)[], index: number, locale: RoleLocale): Delta {
+  const { value, outOfRange } = rebased(values, index);
+  if (outOfRange !== undefined) {
+    const mark = outOfRange === "up" ? "▲ +" : "▼ −";
+    return { direction: outOfRange, text: `${mark} ${LABELS[locale].outOfRange}` };
+  }
+  if (value === null) return formatPercentChange(null);
+  const rounded = Number(value.toPrecision(4));
+  return formatPercentChange(Number.isFinite(rounded) ? rounded : value);
 }
 
 export const periodText = (period: FinanceSnapshotMap["metric_compare"]["current"], locale: RoleLocale) =>
@@ -194,7 +205,7 @@ export function financeTables(item: FinanceItem, locale: RoleLocale): readonly D
           { label: columns.date },
           ...series.map(({ name, role }) => ({ label: role === "benchmark" ? labels.qualified(name, labels.benchmark) : name, numeric: true })),
         ],
-        dates.map((date, index) => [date, ...series.map(({ values }) => relativeChange(values, index).text)]),
+        dates.map((date, index) => [date, ...series.map(({ values }) => relativeChange(values, index, locale).text)]),
       )];
     }
     case "financial_trend":

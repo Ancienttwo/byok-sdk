@@ -53,6 +53,7 @@ interface FinanceLabels {
   readonly qualified: (label: string, qualifier: string) => string;
   readonly cellAsOf: (date: string) => string;
   readonly changeSince: (date: string) => string;
+  readonly outOfRange: string;
   readonly more: (count: string) => string;
 }
 
@@ -127,6 +128,7 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     qualified: (label, qualifier) => `${label} (${qualifier})`,
     cellAsOf: (date) => `as of ${date}`,
     changeSince: (date) => `Change since ${date}`,
+    outOfRange: "Out of range",
     more: (count) => `+${count} more`,
   },
   "zh-Hans": {
@@ -199,6 +201,7 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     qualified: (label, qualifier) => `${label}（${qualifier}）`,
     cellAsOf: (date) => `截至 ${date}`,
     changeSince: (date) => `自 ${date} 起变动`,
+    outOfRange: "超出范围",
     more: (count) => `另有 ${count} 条`,
   },
   "zh-Hant": {
@@ -271,6 +274,7 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     qualified: (label, qualifier) => `${label}（${qualifier}）`,
     cellAsOf: (date) => `截至 ${date}`,
     changeSince: (date) => `自 ${date} 起變動`,
+    outOfRange: "超出範圍",
     more: (count) => `另有 ${count} 條`,
   },
 };

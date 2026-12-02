@@ -144,8 +144,8 @@ test("a relative_trend move too small for two decimals keeps its direction and s
       series: [{ name: "Gain", role: "subject" as const, values: gain }, { name: "Loss", role: "subject" as const, values: loss }],
     },
   };
-  expect([rebased(gain, 1)! > 0, rebased(loss, 1)! < 0]).toEqual([true, true]);
-  expect([relativeChange(gain, 1).direction, relativeChange(loss, 1).direction]).toEqual(["up", "down"]);
+  expect([rebased(gain, 1).value! > 0, rebased(loss, 1).value! < 0]).toEqual([true, true]);
+  expect([relativeChange(gain, 1, "en").direction, relativeChange(loss, 1, "en").direction]).toEqual(["up", "down"]);
   expect(financeTables(tiny, "en")[0]!.rows[1]!.map((cell) => cell.text).slice(1)).toEqual(["▲ +0.004%", "▼ −0.004%"]);
 });
 
@@ -160,7 +160,27 @@ test("a finite relative_trend gain stays finite in the Data table when display r
       series: [{ name: "Gain", role: "subject" as const, values }],
     },
   };
-  const change = rebased(values, 1);
+  const { value: change } = rebased(values, 1);
   expect(Number.isFinite(change)).toBe(true);
   expect(financeTables(large, "en")[0]!.rows[1]![1]!.text).toBe(formatPercentChange(change).text);
 });
+
+for (const { step, values, direction, mark } of [
+  { step: "the ratio", values: [1e-10, 1e300], direction: "up", mark: "▲ +" },
+  { step: "multiplication by 100", values: [1, -1e307], direction: "down", mark: "▼ −" },
+]) {
+  test(`a relative_trend change stays out of the plot when ${step} overflows`, () => {
+    const item = financeFixture("six relative series");
+    if (item.component !== "relative_trend") throw new Error("six relative series is not a relative_trend");
+    const overflow = {
+      ...item,
+      snapshot: {
+        ...item.snapshot,
+        series: [{ name: "Subject", role: "subject" as const, values }],
+      },
+    };
+    expect(rebased(values, 1).value).toBe(null);
+    expect(relativeChange(values, 1, "en").direction).toBe(direction);
+    expect(financeTables(overflow, "en")[0]!.rows[1]![1]!.text).toBe(`${mark} ${L.outOfRange}`);
+  });
+}

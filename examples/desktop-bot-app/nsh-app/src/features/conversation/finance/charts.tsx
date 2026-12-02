@@ -193,13 +193,13 @@ export function PriceTrendChart(props: ChartProps<"price_trend">) {
 /** Each series as its change since the first date, the benchmark dashed, a missing value left as a gap. */
 export function RelativeTrendChart(props: ChartProps<"relative_trend">) {
   const labels = () => LABELS[props.locale];
-  const changes = (values: readonly (number | null)[]) => values.map((_, index) => rebased(values, index));
+  const changes = (values: readonly (number | null)[]) => values.map((_, index) => rebased(values, index).value);
   const last = () => props.snapshot.dates.length - 1;
   return (
     <View class="gap-2">
       <Legend
         entries={props.snapshot.series.map(({ name, role, values }, index) => {
-          const delta = relativeChange(values, last());
+          const delta = relativeChange(values, last(), props.locale);
           return {
             label: role === "benchmark" ? labels().qualified(name, labels().benchmark) : name,
             color: index,
