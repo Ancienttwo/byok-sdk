@@ -3,6 +3,8 @@ import type { ToolsetView } from "../../../../src/bridge/domains/settings.ts";
 import type { BotMemory, ConversationSnapshot } from "../../../../src/host/conversation/types.ts";
 import type { BotView, ConversationItem } from "../../../../src/host/conversation/view.ts";
 import type { DeviceView, RuntimeView } from "../../../../src/host/settings/types.ts";
+import { bridge, createBridge } from "../../bridge.ts";
+import { actOnItem } from "../../store.ts";
 
 type Call = { method: string; params: any };
 
@@ -470,9 +472,9 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect([choice, text].every(({ actionKey }) => typeof actionKey === "string" && actionKey.length > 0)).toBe(true);
   });
 
-  test("an answer retry keeps its key after a transport failure and starts a new key after invalid_params", async () => {
+  test("an answer retry keeps its key after a transport failure and clears the draft on success", async () => {
     const calls: Call[] = [];
-    const failures = ["host_exited", "invalid_params"];
+    let refused = false;
     const bots = [bot("a", { state: "waiting" })];
     const question: ConversationItem = { kind: "question", key: "qq1", id: "q1", question: { question: "Audience?", answerKind: "text" } };
     const app = await openConversation(
@@ -480,8 +482,10 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         calls,
         (params) => snapshot(bots, params.botId === null ? undefined : { botId: "a", items: [question] }),
         (method) => {
-          const code = method === "k8.act" ? failures.shift() : undefined;
-          if (code !== undefined) throw Object.assign(new Error(code), { code });
+          if (method === "k8.act" && !refused) {
+            refused = true;
+            throw Object.assign(new Error("Host exited"), { code: "host_exited" });
+          }
           return null;
         },
       ),
@@ -498,15 +502,32 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.waitFor("id:conv-answer-q1-error");
     expect(app.value("id:conv-answer-q1")).toBe("Engineers");
     await app.press("id:conv-answer-q1-submit");
-    await app.waitUntil(() => acts().length === 2);
-    await app.waitFor("id:conv-answer-q1-error");
-    expect(acts()[1]!.params).toEqual(acts()[0]!.params);
-
-    await app.press("id:conv-answer-q1-submit");
     await app.waitUntil(() => app.value("id:conv-answer-q1") === "");
-    const accepted = acts()[2]!.params;
-    expect(accepted).toEqual({ ...acts()[0]!.params, actionKey: accepted.actionKey });
-    expect(accepted.actionKey === acts()[0]!.params.actionKey).toBe(false);
+    expect(acts().length).toBe(2);
+    expect(acts()[1]!.params).toEqual(acts()[0]!.params);
+  });
+
+  test("an answer retry starts a new key after invalid_params", async () => {
+    const calls: Call[] = [];
+    const originalCall = bridge.call;
+    // The native-module test RPC replaces thrown error codes with ERR_NSH_HOST_ERROR.
+    bridge.call = createBridge(async (method, params) => {
+      calls.push({ method, params });
+      if (calls.length === 1) {
+        throw Object.assign(new Error("Invalid answer"), { code: "invalid_params" });
+      }
+      return null;
+    }).call;
+    try {
+      const action = { botId: "a", itemKey: "qq1", action: "answer", values: { answer: "Engineers" } };
+      await actOnItem(action);
+      await actOnItem(action);
+      const [refused, accepted] = calls.map((call) => call.params);
+      expect(accepted).toEqual({ ...refused, actionKey: accepted.actionKey });
+      expect(accepted.actionKey === refused.actionKey).toBe(false);
+    } finally {
+      bridge.call = originalCall;
+    }
   });
 
   test("New by role saves under one id across a retry, then selects the new Bot", async () => {

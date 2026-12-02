@@ -787,7 +787,7 @@ it('encodes parsed JSON without changing it', () => {
 });
 
 it('says in the Electron transcript that it cannot show a widget, and shows none of its data', () => {
-  const html = renderToStaticMarkup(createElement(Transcript, { items: [
+  const html = renderToStaticMarkup(createElement(Transcript, { botId: WRITER.id, items: [
     { kind: 'widget', key: 'w1', id: 'w1', rev: 1, specVersion: 1, folded: false, state: 'ready', snapshot: null, component: 'progress', props: { label: 'Backfill canary', value: 35 } },
     { kind: 'reply', key: 'e2', text: 'Done', at: 2, folded: false },
   ] }));
