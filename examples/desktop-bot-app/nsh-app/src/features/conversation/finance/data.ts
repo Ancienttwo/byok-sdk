@@ -57,10 +57,13 @@ export function rebased(values: readonly (number | null)[], index: number): numb
  * A relative_trend change as text: `rebased` to 4 significant digits, then the S0 percent change. The S0 formatter keeps
  * 17 digits, which would show the quotient's binary noise (1.0000000000000009% for 100 to 101). Significant digits,
  * unlike decimals, keep every nonzero change nonzero and keep its sign, so the direction is the raw value's direction.
+ * Keep the original value if rounding overflows.
  */
 export function relativeChange(values: readonly (number | null)[], index: number): Delta {
   const change = rebased(values, index);
-  return formatPercentChange(change === null ? null : Number(change.toPrecision(4)));
+  if (change === null) return formatPercentChange(null);
+  const rounded = Number(change.toPrecision(4));
+  return formatPercentChange(Number.isFinite(rounded) ? rounded : change);
 }
 
 export const periodText = (period: FinanceSnapshotMap["metric_compare"]["current"], locale: RoleLocale) =>

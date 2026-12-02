@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
 import { financeMissingValues, financeTables, rebased, relativeChange } from "./data.ts";
+import { formatPercentChange } from "./format.ts";
 import { FINANCE_FIXTURES, financeFixture } from "./goldens.ts";
 import { LABELS } from "./labels.ts";
 
@@ -146,4 +147,20 @@ test("a relative_trend move too small for two decimals keeps its direction and s
   expect([rebased(gain, 1)! > 0, rebased(loss, 1)! < 0]).toEqual([true, true]);
   expect([relativeChange(gain, 1).direction, relativeChange(loss, 1).direction]).toEqual(["up", "down"]);
   expect(financeTables(tiny, "en")[0]!.rows[1]!.map((cell) => cell.text).slice(1)).toEqual(["▲ +0.004%", "▼ −0.004%"]);
+});
+
+test("a finite relative_trend gain stays finite in the Data table when display rounding overflows", () => {
+  const item = financeFixture("six relative series");
+  if (item.component !== "relative_trend") throw new Error("six relative series is not a relative_trend");
+  const values = [1, 1.79769e306];
+  const large = {
+    ...item,
+    snapshot: {
+      ...item.snapshot,
+      series: [{ name: "Gain", role: "subject" as const, values }],
+    },
+  };
+  const change = rebased(values, 1);
+  expect(Number.isFinite(change)).toBe(true);
+  expect(financeTables(large, "en")[0]!.rows[1]![1]!.text).toBe(formatPercentChange(change).text);
 });
