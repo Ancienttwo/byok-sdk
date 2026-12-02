@@ -19,6 +19,7 @@ import { DevicePanel } from "./DevicePanel.tsx";
 import { DreamingForm } from "./DreamingForm.tsx";
 import { LanguageSetting } from "./LanguageSetting.tsx";
 import { McpPanel } from "./McpPanel.tsx";
+import { PriceConventionSetting } from "./PriceConventionSetting.tsx";
 
 const failureText = (error: unknown) => (error === undefined ? null : bridgeErrorText(error));
 
@@ -27,7 +28,7 @@ const failureText = (error: unknown) => (error === undefined ? null : bridgeErro
  * `settings.device` and `settings.get` when it shows and on Refresh, never on a Host hint; the resources keep only the
  * latest read and drop it when the section unmounts. The dreaming models come from the store's shared `k8View`.
  */
-export function SettingsScreen(props: { languageLoadFailed?: boolean }) {
+export function SettingsScreen(props: { languageLoadFailed?: boolean; priceConventionLoadFailed?: boolean }) {
   const refreshes = signal(0);
   const deviceReads = signal(0);
   // Consumed once by the read triggered by t("common.checkAgain"), so a Host restart while mounted gets the default read.
@@ -65,6 +66,7 @@ export function SettingsScreen(props: { languageLoadFailed?: boolean }) {
   return (
     <View testID="settings-section" class="gap-6">
       <LanguageSetting loadFailed={props.languageLoadFailed ?? false} />
+      <PriceConventionSetting loadFailed={props.priceConventionLoadFailed ?? false} />
       <View class="flex-row items-center gap-3">
         <Text class="flex-1 text-xs text-muted-foreground">
           {ready() ? t("settings.ready") : t("settings.wait")}

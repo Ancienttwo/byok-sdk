@@ -147,6 +147,22 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(reopened.value("id:conv-profile-persona")).toBe("用清晰的短句表达。读者不明确时先询问。");
   });
 
+  test("loads the stored price colors and saves the user's choice", async () => {
+    const calls: Call[] = [];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      storage: { priceConvention: "red_up" },
+      modules: settingsShell(calls),
+    });
+    await app.press("id:nav-settings");
+    await app.waitFor("text:Red up, green down");
+    await app.press("id:settings-price-convention");
+    await app.press("text:Follow language");
+    await app.waitUntil(() => app.storage().priceConvention === "system");
+  });
+
   // Headless runs cannot send a Host state hint (a module stub gets the app's listener as data), so no test drives one;
   // the reads' source is the Host readiness and the Refresh count only.
   test("loads device and settings only on section entry, and shows the device facts", async () => {

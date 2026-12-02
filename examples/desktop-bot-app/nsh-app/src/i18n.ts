@@ -1,6 +1,7 @@
 import { batch, locale, localeSettings, signal, Storage } from "nsh";
 import { availableLocales, setLocale, t as translate } from "nsh/i18n";
 import type { RoleLocale } from "../../src/host/conversation/catalog.ts";
+import type { PriceConvention } from "./ui/price.ts";
 
 const STORAGE_KEY = "language";
 const LANGUAGE_NAMES: Record<RoleLocale, string> = {
@@ -40,6 +41,47 @@ function applyLanguage(value: LanguagePreference): void {
     preference.set(value);
     setLocale(value === "system" ? null : value);
   });
+}
+
+/** `system` keeps the app language's up and down colors (ADR-053 D1). */
+type PriceConventionPreference = "system" | PriceConvention;
+
+const PRICE_CONVENTION_KEY = "priceConvention";
+const PRICE_CONVENTION_LABELS: Record<PriceConventionPreference, string> = {
+  system: "priceConvention.system",
+  green_up: "priceConvention.greenUp",
+  red_up: "priceConvention.redUp",
+};
+
+const pricePreference = signal<PriceConventionPreference | undefined>(undefined);
+export const priceConventionPreference = () => pricePreference();
+
+/** The user's override of the language's price colors, for `priceClass`. */
+export function priceConventionOverride(): PriceConvention | undefined {
+  const selected = pricePreference();
+  return selected === undefined || selected === "system" ? undefined : selected;
+}
+
+function isPriceConventionPreference(value: string | null): value is PriceConventionPreference {
+  return value !== null && Object.hasOwn(PRICE_CONVENTION_LABELS, value);
+}
+
+export function priceConventionOptions() {
+  return (Object.keys(PRICE_CONVENTION_LABELS) as PriceConventionPreference[]).map((value) => ({
+    value,
+    title: t(PRICE_CONVENTION_LABELS[value]),
+  }));
+}
+
+export async function loadPriceConventionPreference(): Promise<void> {
+  const saved = await Storage.getItem(PRICE_CONVENTION_KEY);
+  pricePreference.set(isPriceConventionPreference(saved) ? saved : "system");
+}
+
+export async function savePriceConventionPreference(value: string | null): Promise<void> {
+  if (!isPriceConventionPreference(value)) return;
+  await Storage.setItem(PRICE_CONVENTION_KEY, value);
+  pricePreference.set(value);
 }
 
 /** NSH trims subtags during lookup, so regional Chinese tags also need a script match. */

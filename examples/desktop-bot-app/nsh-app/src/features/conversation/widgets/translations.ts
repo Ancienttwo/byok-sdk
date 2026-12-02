@@ -3,6 +3,7 @@ import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts
 export const translations: Readonly<Record<RoleLocale, Readonly<Record<string, string>>>> = {
   "en": {
     "widget.asOf": "As of %{date}",
+    "widget.chart": "Chart",
     "widget.choose.exact": "Choose %{count}",
     "widget.choose.range": "Choose %{min} to %{max}",
     "widget.column.action": "Action",
@@ -67,6 +68,7 @@ export const translations: Readonly<Record<RoleLocale, Readonly<Record<string, s
   },
   "zh-Hans": {
     "widget.asOf": "截至 %{date}",
+    "widget.chart": "图表",
     "widget.choose.exact": "请选择 %{count} 项",
     "widget.choose.range": "请选择 %{min} 至 %{max} 项",
     "widget.column.action": "操作",
@@ -131,6 +133,7 @@ export const translations: Readonly<Record<RoleLocale, Readonly<Record<string, s
   },
   "zh-Hant": {
     "widget.asOf": "截至 %{date}",
+    "widget.chart": "圖表",
     "widget.choose.exact": "請選擇 %{count} 項",
     "widget.choose.range": "請選擇 %{min} 至 %{max} 項",
     "widget.column.action": "操作",

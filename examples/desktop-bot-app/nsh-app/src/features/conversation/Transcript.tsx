@@ -1,4 +1,4 @@
-import { formatNumber, t } from "../../i18n.ts";
+import { formatNumber, priceConventionOverride, t } from "../../i18n.ts";
 import { errorText, failureText } from "../../statusCopy.ts";
 import { cleanup, effect, List, signal, Text, untracked, View } from "nsh";
 import type { ConversationItem, TurnEnd } from "../../../../src/host/conversation/view.ts";
@@ -10,7 +10,7 @@ import { Button, Card, Input, MarkdownView, Separator, Surface } from "../../ui/
 import type { HostItem } from "../../../../src/widgets/types.ts";
 import { actionItem, WidgetConfirmation } from "./widgets/ActionCard.tsx";
 import { isLocked, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./widgets/actions.ts";
-import { loadWidgetTranslations } from "./widgets/catalog.ts";
+import { loadWidgetTranslations, type PanelTab } from "./widgets/catalog.ts";
 import { WidgetCard, WidgetPanel } from "./widgets/WidgetCard.tsx";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
 
@@ -237,7 +237,7 @@ interface Expansion {
 interface WidgetOwner {
   tab: (id: string) => number;
   setTab: (id: string, tab: number) => void;
-  expand: (id: string, restoreFocus: RestoreFocus) => void;
+  expand: (id: string, restoreFocus: RestoreFocus, tab: PanelTab) => void;
   confirm: (request: ConfirmationRequest) => void;
   submit: (id: string, submission: WidgetSubmission) => void;
 }
@@ -249,7 +249,8 @@ function WidgetRow(props: { item: () => Item<"widget">; owner: WidgetOwner }) {
       item={props.item()}
       tab={props.owner.tab(id())}
       onTabChange={(tab) => props.owner.setTab(id(), tab)}
-      onExpand={(restoreFocus) => props.owner.expand(id(), restoreFocus)}
+      onExpand={(restoreFocus, tab) => props.owner.expand(id(), restoreFocus, tab)}
+      priceConvention={priceConventionOverride()}
       draft={widgetDraft(props.item())}
       status={widgetStatus(id())}
       onDraftChange={(draft) => setItemActionValues(id(), draft)}
@@ -297,6 +298,7 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
   // The panel closes through `open`, with its opener still mounted, and leaves with its widget. The opener's focus
   // return lives as long as the expansion: it is kept with the widget id and goes when the widget leaves.
   const expansion = signal<Expansion | null>(null);
+  const panelTab = signal<PanelTab>("data");
   const expandedItem = () => {
     const current = expansion();
     return current === null ? null : widget(current.id);
@@ -325,7 +327,10 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
   const owner: WidgetOwner = {
     tab: (id) => tabs().get(id) ?? 0,
     setTab: (id, tab) => tabs.update((current) => new Map(current).set(id, tab)),
-    expand: (id, restoreFocus) => expansion.set({ id, open: true, restoreFocus }),
+    expand: (id, restoreFocus, tab) => {
+      panelTab.set(tab);
+      expansion.set({ id, open: true, restoreFocus });
+    },
     confirm: (request) => setWidgetConfirmation(request),
     submit,
   };
@@ -385,9 +390,12 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
           <WidgetPanel
             item={item()}
             open={expansion()?.open === true}
+            tab={panelTab()}
+            onTabChange={(tab) => panelTab.set(tab)}
             onOpenChange={(open) => {
               if (!open) closePanel();
             }}
+            priceConvention={priceConventionOverride()}
           />
         )}
       </If>

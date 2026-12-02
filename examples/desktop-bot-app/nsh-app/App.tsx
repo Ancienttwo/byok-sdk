@@ -1,4 +1,4 @@
-import { formatNumber, loadLanguagePreference, t } from "./src/i18n.ts";
+import { formatNumber, loadLanguagePreference, loadPriceConventionPreference, t } from "./src/i18n.ts";
 import { cleanup, effect, mount, platform, resource, Scroll, signal, Text, View } from "nsh";
 import { currentWindow, isAvailable } from "nsh/desktop";
 import brand from "../brand.config.ts";
@@ -43,6 +43,7 @@ const windowTitle = () => t("app.title", { product: brand.productName, section: 
 export function App() {
   if (process.env.NODE_ENV !== "production") loadGalleryTranslations();
   const language = resource(() => true, loadLanguagePreference);
+  const prices = resource(() => true, loadPriceConventionPreference);
   const win = isAvailable ? currentWindow() : null;
   if (win) {
     fitFirstWindow(win);
@@ -131,7 +132,10 @@ export function App() {
           </If>
 
           <If when={!onboardingPending() && !showOnboarding() && activeSection() === "settings"}>
-            <SettingsScreen languageLoadFailed={language.error() !== undefined} />
+            <SettingsScreen
+              languageLoadFailed={language.error() !== undefined}
+              priceConventionLoadFailed={prices.error() !== undefined}
+            />
           </If>
 
           <If when={!onboardingPending() && !showOnboarding() && activeSection() === "conversation"}>
