@@ -4,8 +4,11 @@ import {
   type Daemon, type SkillEntryStatus, type SkillRegistryErrorCode, type SkillRegistryStatus,
 } from '@byok-sdk/client';
 import { CONFIGURED_SKILLS_MAX_ITEMS } from '@byok-sdk/protocol';
+import { isRecord } from './mcp-store.ts';
 import { SkillsDamagedError, type SkillsFile, type skillsStore } from './skills-store.ts';
-import type { BrokenSkill, SkillBot, SkillRefusal, SkillsLibraryView, SkillsMutationResult, SkillsRevisionConflict } from './types.ts';
+import type { AddSkillFolderParams, BrokenSkill, RemoveSkillParams, SkillBot,
+  SkillsLibraryView, SkillsMutationResult, SkillsRevisionConflict, SkillsSelectionRefusal,
+} from './types.ts';
 
 export type SkillsDaemon = Pick<Daemon, 'reloadSkills'> & { status(): Pick<ReturnType<Daemon['status']>, 'skills'> };
 type SkillsStore = ReturnType<typeof skillsStore>;
@@ -21,14 +24,13 @@ export interface SkillsLibrary {
   readonly broken: readonly BrokenSkill[];
 }
 
+export const DAMAGED_SKILLS_MESSAGE = 'The saved Skills library is damaged.';
+
 const revisionConflict = {
   ok: false, code: 'skill_library_revision_conflict', message: 'The skills library changed. Reload it and try again.',
 } as const satisfies SkillsRevisionConflict;
 
-export type SkillsSelectionRefusal = SkillsRevisionConflict
-  | (SkillRefusal<'skill_not_verified'> & { readonly ids: readonly string[] });
-
-type CheckBotSkills = (ids: readonly string[], expectedRevision?: string) => SkillsSelectionRefusal | undefined;
+export type CheckBotSkills = (ids: readonly string[], expectedRevision?: string) => SkillsSelectionRefusal | undefined;
 type InstallOperation = { readonly kind: 'add'; readonly id: string } | { readonly kind: 'remove' | 'reload' };
 
 const probeFailure = {
@@ -57,7 +59,11 @@ class AddSkillError extends Error {
   }
 }
 
-function probeLibrary(file: string, saved: SkillsFile, dataDir: string, addedId?: string): SkillsLibrary {
+function hasNetworkPathPrefix(source: unknown): boolean {
+  return isRecord(source) && typeof source.path === 'string' && /^[\\/]{2}/.test(source.path);
+}
+
+function probeLibrary(file: string, saved: SkillsFile, addedId?: string): SkillsLibrary {
   const ids = Object.keys(saved.skills);
   if (ids.length > CONFIGURED_SKILLS_MAX_ITEMS) {
     const detail = `expected at most ${CONFIGURED_SKILLS_MAX_ITEMS} saved skills`;
@@ -69,23 +75,31 @@ function probeLibrary(file: string, saved: SkillsFile, dataDir: string, addedId?
   for (const id of ids.sort()) {
     const source = saved.skills[id]!;
     try {
-      new SkillRegistry({ [id]: source }, { dataDir });
+      // A network share is not a local folder, and probing it can contact the server.
+      if (hasNetworkPathPrefix(source)) {
+        throw new SkillRegistryError('path_unsafe', 'Choose a local skill folder.', { skillId: id });
+      }
+      // With no pack store configured, the SDK still validates the source but never resolves an installed pack.
+      const entry = new SkillRegistry({ [id]: source }).snapshot().skills.get(id)!;
+      if (entry.sourceKind !== 'directory') {
+        throw new SkillRegistryError('unsupported_file_type', 'Choose a skill folder containing SKILL.md.', { skillId: id });
+      }
+      verified.push([id, entry.source]);
     } catch (error) {
       if (!(error instanceof SkillRegistryError)) throw error;
       const status = probeFailure[error.code];
       if (status === 'unexpected') throw error;
       if (id === addedId) throw new AddSkillError(error.code, error.message);
       if (status === 'damaged') throw new SkillsDamagedError(file, error.message, error);
-      broken.push({ id, status, code: error.code, message: error.message });
-      continue;
+      const message = error.code === 'pack_not_installed' ? 'Skill packs are unavailable in the desktop Skills library.' : error.message;
+      broken.push({ id, status, code: error.code, message });
     }
-    verified.push([id, source]);
   }
   return { saved, verified: Object.fromEntries(verified), broken };
 }
 
-export async function readSkillsLibrary(store: SkillsStore, dataDir: string): Promise<SkillsLibrary> {
-  return probeLibrary(store.file, await store.read(), dataDir);
+export async function readSkillsLibrary(store: SkillsStore): Promise<SkillsLibrary> {
+  return probeLibrary(store.file, await store.read());
 }
 
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error);
@@ -94,15 +108,25 @@ const errorMessage = (error: unknown): string => error instanceof Error ? error.
 export class SkillsController {
   private pending: Promise<void> = Promise.resolve();
   private committedStatus: SkillRegistryStatus;
+  private policy?: SkillsUsePolicy;
 
   constructor(
     private readonly daemon: SkillsDaemon,
     private readonly store: SkillsStore,
-    private readonly dataDir: string,
-    private readonly policy: SkillsUsePolicy,
     private current: SkillsLibrary,
+    private readonly changed: () => void,
   ) {
     this.committedStatus = daemon.status().skills;
+  }
+
+  bindPolicy(policy: SkillsUsePolicy): void {
+    if (this.policy) throw new Error('Skills policy is already bound');
+    this.policy = policy;
+  }
+
+  private usePolicy(): SkillsUsePolicy {
+    if (!this.policy) throw new Error('Skills policy is not bound');
+    return this.policy;
   }
 
   /** Use the supplied check to admit a selection and persist the Bot under the same lock. */
@@ -120,7 +144,7 @@ export class SkillsController {
     return this.exclusive(check => check(ids, expectedRevision));
   }
 
-  add({ id, path, expectedRevision }: { id: string; path: string; expectedRevision: string }): Promise<SkillsMutationResult> {
+  add({ id, path, expectedRevision }: AddSkillFolderParams): Promise<SkillsMutationResult> {
     return this.exclusive(() => {
       const sdkRevision = this.daemon.status().skills.revision;
       if (this.hasConflict(expectedRevision, sdkRevision)) return revisionConflict;
@@ -132,7 +156,7 @@ export class SkillsController {
     });
   }
 
-  remove({ id, expectedRevision }: { id: string; expectedRevision: string }): Promise<SkillsMutationResult> {
+  remove({ id, expectedRevision }: RemoveSkillParams): Promise<SkillsMutationResult> {
     return this.exclusive(() => {
       const sdkRevision = this.daemon.status().skills.revision;
       if (this.hasConflict(expectedRevision, sdkRevision)) return revisionConflict;
@@ -175,10 +199,11 @@ export class SkillsController {
   private usersOfRemovedSkills(next: SkillsFile): SkillBot[] {
     const removed = new Set(Object.keys(this.current.saved.skills).filter(id => !Object.hasOwn(next.skills, id)));
     if (removed.size === 0) return [];
-    const bots = this.policy.bots();
+    const policy = this.usePolicy();
+    const bots = policy.bots();
     const usesRemoved = (ids: readonly string[]) => ids.some(id => removed.has(id));
     const users = new Set(bots.filter(bot => !bot.archived && usesRemoved(bot.skills ?? [])).map(bot => bot.id));
-    for (const { botId, skills } of this.policy.active()) {
+    for (const { botId, skills } of policy.active()) {
       if (usesRemoved(skills)) users.add(botId);
     }
     const names = new Map(bots.map(({ id, name }) => [id, name]));
@@ -186,7 +211,7 @@ export class SkillsController {
   }
 
   private view(): SkillsLibraryView {
-    const bots = this.policy.bots().filter(bot => !bot.archived);
+    const bots = this.usePolicy().bots().filter(bot => !bot.archived);
     const entries = new Map<string, SkillEntryStatus | BrokenSkill>();
     for (const entry of [...this.committedStatus.skills, ...this.current.broken]) entries.set(entry.id, entry);
     const { skills } = this.current.saved;
@@ -203,7 +228,7 @@ export class SkillsController {
   private async install(next: SkillsFile, sdkRevision: string, operation: InstallOperation): Promise<SkillsMutationResult> {
     let candidate: SkillsLibrary;
     try {
-      candidate = probeLibrary(this.store.file, next, this.dataDir, operation.kind === 'add' ? operation.id : undefined);
+      candidate = probeLibrary(this.store.file, next, operation.kind === 'add' ? operation.id : undefined);
     } catch (error) {
       if (error instanceof AddSkillError) return { ok: false, code: error.code, message: error.message };
       throw error;
@@ -219,6 +244,9 @@ export class SkillsController {
       receipt = this.daemon.reloadSkills(candidate.verified, sdkRevision);
     } catch (error) {
       if (error instanceof SkillRevisionConflictError) return revisionConflict;
+      if (operation.kind === 'add' && error instanceof SkillRegistryError && error.skillId === operation.id) {
+        return { ok: false, code: error.code, message: error.message };
+      }
       throw error;
     }
     if (operation.kind !== 'reload') {
@@ -234,8 +262,11 @@ export class SkillsController {
         throw writeError;
       }
     }
+    const previousRevision = this.revision();
     this.current = candidate;
     this.committedStatus = receipt;
-    return { ok: true, library: this.view() };
+    const library = this.view();
+    if (library.revision !== previousRevision) this.changed();
+    return { ok: true, library };
   }
 }

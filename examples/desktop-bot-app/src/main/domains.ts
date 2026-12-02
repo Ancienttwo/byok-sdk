@@ -25,6 +25,13 @@ export function createMainHandlers(deps: MainDependencies): MethodHandlers<Pick<
       if (!path.isAbsolute(selected)) throw new BridgeError('method_failed', 'Executable picker returned a non-absolute path');
       return { path: selected };
     },
+    'settings.pickSkillFolder': async params => {
+      if (params != null) throw new BridgeError('invalid_params', 'settings.pickSkillFolder takes no params');
+      const { canceled, filePaths: [selected] } = await dialog.showOpenDialog({ properties: ['openDirectory'] });
+      if (canceled || !selected) return null;
+      if (!path.isAbsolute(selected)) throw new BridgeError('method_failed', 'Skill folder picker returned a non-absolute path');
+      return { path: selected };
+    },
     ...shellHandlers(deps),
   };
 }

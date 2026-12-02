@@ -92,7 +92,7 @@ describe("KeysScreen (#2461 Slice 2)", () => {
           return {
             bots: [],
             roles: [],
-            models: [{ id: "zai-chat", label: "ZAI Chat", runtime: "pi", mcpToolsets: true, keyProfile: true }],
+            models: [{ id: "zai-chat", label: "ZAI Chat", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: true }],
             busy: false,
           };
         }

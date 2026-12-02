@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { dialog } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
+import { createMainHandlers } from '../main/domains.ts';
 import { HostProcess } from '../main/host-process.ts';
 import { createBeforeQuitHandler, createMaintenanceLock } from '../main/maintenance-lock.ts';
 import { shellHandlers } from '../main/recovery.ts';
@@ -18,7 +20,7 @@ import { CustodyError } from '../custody/protocol.ts';
 import { createRendererRouter, isAppRefusal, settleCall } from './route.ts';
 import { serveBridge } from './server.ts';
 
-vi.mock('electron', () => ({ app: {}, autoUpdater: {}, dialog: {} }));
+vi.mock('electron', () => ({ app: {}, autoUpdater: {}, dialog: { showOpenDialog: vi.fn() } }));
 vi.mock('electron-updater', () => ({ default: {} }));
 
 /** A domain as a `src/bridge/domains/` module declares one; `test.reset` is not on the renderer allowlist. */
@@ -33,6 +35,25 @@ const stubHost = (): HostChild =>
   spawn(process.execPath, [fileURLToPath(new URL('./stub-host.ts', import.meta.url))], { stdio: ['pipe', 'pipe', 'ignore'] });
 
 describe('desktop bridge', () => {
+  it('picks a directory in Electron main and validates the selection', async () => {
+    const handlers = createMainHandlers({
+      callHost: vi.fn(), spawnHostCommand: vi.fn(), maintenanceLock: createMaintenanceLock(),
+      version: 'test', hostState: () => undefined, stopHost: vi.fn(), relaunch: vi.fn(), now: () => new Date(),
+    });
+    const pick = handlers['settings.pickSkillFolder'];
+    const open = vi.mocked(dialog.showOpenDialog);
+    const folder = fileURLToPath(new URL('..', import.meta.url));
+    await expect(pick({ path: folder })).rejects.toMatchObject({ code: 'invalid_params' });
+    expect(open).not.toHaveBeenCalled();
+    open.mockResolvedValueOnce({ canceled: false, filePaths: [folder] });
+    await expect(pick(null)).resolves.toEqual({ path: folder });
+    expect(open).toHaveBeenCalledExactlyOnceWith({ properties: ['openDirectory'] });
+    open.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    await expect(pick(undefined)).resolves.toBeNull();
+    open.mockResolvedValueOnce({ canceled: false, filePaths: ['relative'] });
+    await expect(pick(undefined)).rejects.toMatchObject({ code: 'method_failed' });
+  });
+
   it('connects to the dev Host under Node, reads status and shuts it down cleanly', async () => {
     const child = stubHost();
     const host = await BridgeClient.connect(child);
@@ -591,12 +612,17 @@ describe('desktop bridge', () => {
     const contract = buildBridgeContract();
     expect(committed).toBe(`${JSON.stringify(contract, null, 2)}\n`);
     expect(contract.schemaVersion).toBe(2);
-    expect(contract.bridgeVersion).toBe(7);
+    expect(contract.bridgeVersion).toBe(8);
     const toolsetMethods = ['settings.toolsets', 'settings.saveToolset', 'settings.removeToolset', 'settings.reloadToolsets'];
     expect(contract.rendererMethods).toEqual(expect.arrayContaining([...toolsetMethods, 'settings.pickExecutable']));
     expect(contract.hostMethods).toEqual(expect.arrayContaining(toolsetMethods));
     expect(contract.mainMethods).toContain('settings.pickExecutable');
     expect(contract.hostMethods).not.toContain('settings.pickExecutable');
+    const skillMethods = ['settings.skills', 'settings.addSkillFolder', 'settings.removeSkill', 'settings.reloadSkills'];
+    expect(contract.rendererMethods).toEqual(expect.arrayContaining([...skillMethods, 'settings.pickSkillFolder']));
+    expect(contract.hostMethods).toEqual(expect.arrayContaining(skillMethods));
+    expect(contract.mainMethods).toContain('settings.pickSkillFolder');
+    expect(contract.hostMethods).not.toContain('settings.pickSkillFolder');
     expect(contract.rendererMethods).toContain('k8.act');
     expect(contract.hostMethods).toContain('k8.act');
     expect(contract.rendererMethods).not.toContain('k8.answer');

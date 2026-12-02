@@ -10,7 +10,7 @@ import { actOnItem } from "../../store.ts";
 type Call = { method: string; params: any };
 
 const ROLES = [{ id: "writer" }];
-const MODELS = [{ id: "zai-chat", label: "ZAI Chat", runtime: "pi", mcpToolsets: true, keyProfile: false }];
+const MODELS = [{ id: "zai-chat", label: "ZAI Chat", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: false }];
 
 function device(runtimes: readonly RuntimeView[]): DeviceView {
   return {
@@ -1069,10 +1069,10 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
 
   describe("Bot picker availability (#2546)", () => {
     const PICKER_MODELS = [
-      { id: "codex", label: "Codex", runtime: "codex", mcpToolsets: true, keyProfile: false },
-      { id: "claude", label: "Claude Code", runtime: "claude", mcpToolsets: true, keyProfile: false },
-      { id: "grok", label: "grok", runtime: "grok", mcpToolsets: false, keyProfile: false },
-      { id: "pi", label: "Pi", runtime: "pi", mcpToolsets: true, keyProfile: false },
+      { id: "codex", label: "Codex", runtime: "codex", mcpToolsets: true, skills: false, keyProfile: false },
+      { id: "claude", label: "Claude Code", runtime: "claude", mcpToolsets: true, skills: false, keyProfile: false },
+      { id: "grok", label: "grok", runtime: "grok", mcpToolsets: false, skills: false, keyProfile: false },
+      { id: "pi", label: "Pi", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: false },
     ];
     const pickerSnapshot = (bots: readonly BotView[]) => ({ ...snapshot(bots), models: PICKER_MODELS });
     const item = (app: Awaited<ReturnType<typeof openConversation>>, title: string) => app.accessibility(`label:${title}`);
@@ -1162,7 +1162,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       expect(calls.filter((call) => call.method === "settings.device").map((call) => call.params ?? null)).toEqual([null, { checkAuth: true }]);
     });
 
-    const WORK_KEY = { id: "pi:work", label: "Work key", runtime: "pi", mcpToolsets: true, keyProfile: true };
+    const WORK_KEY = { id: "pi:work", label: "Work key", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: true };
     const profileShell = (calls: Call[], pi: RuntimeView) =>
       conversationShell(calls, () => ({ ...snapshot([]), models: [...PICKER_MODELS, WORK_KEY] }), () => null, () => MEMORY, () => device([pi]));
 

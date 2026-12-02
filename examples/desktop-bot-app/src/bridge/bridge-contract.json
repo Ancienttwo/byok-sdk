@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "bridgeVersion": 7,
+  "bridgeVersion": 8,
   "ipcChannel": "byok:bridge",
   "stateHintChannel": "byok:state-changed",
   "coreMethods": [
@@ -30,9 +30,14 @@
     "settings.saveToolset",
     "settings.removeToolset",
     "settings.reloadToolsets",
+    "settings.skills",
+    "settings.addSkillFolder",
+    "settings.removeSkill",
+    "settings.reloadSkills",
     "settings.loginItem",
     "settings.setLoginItem",
     "settings.pickExecutable",
+    "settings.pickSkillFolder",
     "keys.submit",
     "keys.list",
     "shell.state",
@@ -43,6 +48,7 @@
     "settings.loginItem",
     "settings.setLoginItem",
     "settings.pickExecutable",
+    "settings.pickSkillFolder",
     "keys.submit",
     "keys.list",
     "shell.state",
@@ -70,6 +76,10 @@
     "settings.saveToolset",
     "settings.removeToolset",
     "settings.reloadToolsets",
+    "settings.skills",
+    "settings.addSkillFolder",
+    "settings.removeSkill",
+    "settings.reloadSkills",
     "keys.profilesChanged"
   ],
   "shellToHostMethods": [

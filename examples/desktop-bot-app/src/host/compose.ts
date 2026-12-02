@@ -14,6 +14,8 @@ import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
 import { McpToolsetsController, reservedToolsetConflict } from './settings/domain.ts';
 import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore } from './settings/mcp-store.ts';
+import { DAMAGED_SKILLS_MESSAGE, readSkillsLibrary, SkillsController } from './settings/skills-controller.ts';
+import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
 import { WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand } from './widgets/protocol.ts';
 import { lateWidgetRoute } from './widgets/service.ts';
 
@@ -158,7 +160,7 @@ const launcherOf = (hosting: SdkHosting | undefined, hostStorageRoot: string) =>
 /** The DaemonConfig the Host runs its daemon with; `serverUrl` is the embedded server's loopback URL. */
 function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'productName' | 'storeDir' | 'hostStorageRoot' | 'releaseVersion'>,
   hosting: SdkHosting | undefined, serverUrl: string,
-  toolsets?: Pick<DaemonConfig, 'mcpToolsets' | 'hostReservedToolsets'>): DaemonConfig {
+  registries?: Pick<DaemonConfig, 'mcpToolsets' | 'hostReservedToolsets' | 'skills'>): DaemonConfig {
   return {
     productId: options.productId,
     productName: options.productName,
@@ -174,7 +176,7 @@ function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'p
     localAgentRelease: { version: options.releaseVersion },
     ...hosting?.daemon,
     ...launcherOf(hosting, options.hostStorageRoot),
-    ...toolsets,
+    ...registries,
   };
 }
 
@@ -212,6 +214,11 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       throw new HostStoppedError(`MCP toolset ${JSON.stringify(conflict)} in ${toolsetStore.file} uses an id or a server name that this app reserves`);
     }
   }
+  const skillStore = skillsStore(skillsFile(options.hostStorageRoot));
+  const library = await readSkillsLibrary(skillStore).catch((error: unknown) => {
+    if (error instanceof SkillsDamagedError) throw new HostStoppedError(DAMAGED_SKILLS_MESSAGE, { cause: error });
+    throw error;
+  });
   await mkdir(hostDir, { recursive: true, mode: 0o700 });
 
   const widgets = options.widgetServer && lateWidgetRoute();
@@ -268,6 +275,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     });
     const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, {
       mcpToolsets: daemonToolsets(toolsets),
+      skills: library.verified,
       ...(options.widgetServer ? { hostReservedToolsets: { [WIDGET_TOOLSET_ID]: widgetToolset(options.widgetServer, listener.serverUrl) } } : {}),
     });
     try {
@@ -280,18 +288,24 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         const damaged = new McpToolsetsDamagedError(toolsetStore.file, error.message, error);
         throw new HostStoppedError(damaged.message, { cause: damaged });
       }
+      if (error instanceof DaemonConfigInvalidError
+        && error.issues.every(({ path }) => path === 'skills' || path.startsWith('skills.'))) {
+        const damaged = new SkillsDamagedError(skillStore.file, error.message, error);
+        throw new HostStoppedError(DAMAGED_SKILLS_MESSAGE, { cause: damaged });
+      }
       throw error;
     }
     const started = daemon;
     const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, options.onChanged,
       Object.keys(daemonConfig.hostReservedToolsets ?? {}));
+    const skills = new SkillsController(started, skillStore, library, options.onChanged);
     await started.pairEmbedded(server);
     await started.start();
     domains = await composeDomains({
       daemon: started, daemonConfig, adapters, shutdownSignal: shutdown.signal, server, storeDir: options.storeDir, hostStorageRoot: options.hostStorageRoot,
       consumers: { bind: late.bind },
       ...(widgets ? { widgets } : {}),
-      mcpToolsets,
+      mcpToolsets, skills,
       changed: options.onChanged,
     });
     return { daemon: started, domains, close };
