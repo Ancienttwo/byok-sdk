@@ -98,7 +98,7 @@ function DateAxis(props: { dates: readonly string[] }) {
   return (
     <PlotAxis
       tickValues={[0, props.dates.length - 1]}
-      format={(index) => props.dates[index] ?? null}
+      format={(index) => props.dates[index] ?? ""}
       labelClass={BOTTOM_TICK}
     />
   );
@@ -332,7 +332,7 @@ export function PeerComparisonChart(props: ChartProps<"peer_comparison">) {
               <Grid y={[0]} class="stroke-muted-foreground" />
               <Bar value="subject" stack="company" label="text" labelClass={cx("pb-1", TICK)} class="fill-chart-1" />
               <Bar value="peer" stack="company" label="text" labelClass={cx("pb-1", TICK)} class="fill-muted-foreground/40" />
-              <PlotAxis format={(index) => rows[index]?.code ?? null} labelClass={BOTTOM_TICK} />
+              <PlotAxis format={(index) => rows[index]?.code ?? ""} labelClass={BOTTOM_TICK} />
             </Plot>
           </View>
         );
