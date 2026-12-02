@@ -18,7 +18,7 @@
 // Usage:
 //   node scripts/api-surface/check-version-authority.mjs [--root <dir>]
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -286,8 +286,17 @@ function resolveResearchFile(root, research) {
   }
   const researchRoot = path.resolve(root, 'docs', 'researches');
   const resolved = path.resolve(root, research);
-  if (!resolved.startsWith(`${researchRoot}${path.sep}`)) return null;
-  return resolved;
+  if (!resolved.startsWith(`${researchRoot}${path.sep}`) || !existsSync(researchRoot)) return null;
+  try {
+    const realRoot = realpathSync(researchRoot);
+    const stat = lstatSync(resolved);
+    if (!stat.isFile() || stat.isSymbolicLink()) return null;
+    const realTarget = realpathSync(resolved);
+    if (!realTarget.startsWith(`${realRoot}${path.sep}`)) return null;
+    return realTarget;
+  } catch {
+    return null;
+  }
 }
 
 function escapeRegExp(value) {

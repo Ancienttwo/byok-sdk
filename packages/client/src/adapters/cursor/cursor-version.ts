@@ -10,7 +10,10 @@ export type CursorCalVerComparison = -1 | 0 | 1 | 'same-day-different-build';
 
 const CURSOR_CALVER_BODY = '(\\d{4})\\.(\\d{2})\\.(\\d{2})-([0-9a-f]{7,})';
 const CURSOR_CALVER_EXACT = new RegExp(`^${CURSOR_CALVER_BODY}$`, 'i');
-const CURSOR_CALVER_SEARCH = new RegExp(`\\b(${CURSOR_CALVER_BODY})\\b`, 'gi');
+const CURSOR_CALVER_SEARCH = new RegExp(
+  `(?<![0-9A-Za-z._+-])(${CURSOR_CALVER_BODY})(?![0-9A-Za-z_+-]|\\.[0-9A-Za-z])`,
+  'gi',
+);
 
 function isLeapYear(year: number): boolean {
   return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;

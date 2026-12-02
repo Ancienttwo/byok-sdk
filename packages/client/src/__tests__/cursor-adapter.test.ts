@@ -405,11 +405,13 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
 });
 
 describe('Cursor CalVer and live turn budget', () => {
-  it('parses valid Cursor CalVer tokens and skips invalid tokens during extraction', () => {
+  it('parses valid Cursor CalVer tokens and skips invalid or suffixed tokens during extraction', () => {
     expect(parseCursorCalVer('2024.02.29-E9042B2a')).toEqual({
       year: 2024, month: 2, day: 29, sha: 'e9042b2a', token: '2024.02.29-E9042B2a',
     });
-    expect(cursorVersionToken('2026.02.30-9a7762b cursor-agent 2026.11.22-e9042b2')).toBe('2026.11.22-e9042b2');
+    expect(cursorVersionToken('2026.11.22-e9042b2-dev')).toBeUndefined();
+    expect(cursorVersionToken('2026.11.22-e9042b2+local')).toBeUndefined();
+    expect(cursorVersionToken('2026.02.30-9a7762b cursor-agent 2026.11.22-e9042b2-dev 2026.11.22-e9042b2')).toBe('2026.11.22-e9042b2');
   });
 
   it.each([
@@ -424,7 +426,7 @@ describe('Cursor CalVer and live turn budget', () => {
     ['non-leap February 29', '2026.02.29-9a7762b'],
     ['April 31', '2026.04.31-9a7762b'],
     ['surrounding text', 'cursor-agent 2026.11.22-e9042b2'],
-  ])('rejects invalid CalVer token (%s)', (_label, token) => {
+  ] as const)('rejects invalid CalVer token (%s)', (_label, token) => {
     expect(parseCursorCalVer(token)).toBeUndefined();
   });
 
@@ -443,7 +445,7 @@ describe('Cursor CalVer and live turn budget', () => {
     ['budget 0', { BYOK_CURSOR_LIVE_CONTRACT: '1', BYOK_CURSOR_TURN_BUDGET: '0' }, /between 1 and 12/],
     ['budget > 12', { BYOK_CURSOR_LIVE_CONTRACT: '1', BYOK_CURSOR_TURN_BUDGET: '13' }, /between 1 and 12/],
     ['non-integer budget', { BYOK_CURSOR_LIVE_CONTRACT: '1', BYOK_CURSOR_TURN_BUDGET: '2.5' }, /between 1 and 12/],
-  ])('fails closed on invalid live gate or budget (%s)', (_label, env, pattern) => {
+  ] as const)('fails closed on invalid live gate or budget (%s)', (_label, env, pattern) => {
     expect(() => createCursorLiveBudget(env)).toThrow(pattern);
   });
 

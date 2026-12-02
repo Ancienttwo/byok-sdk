@@ -6,8 +6,9 @@ import path from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AgentEvent } from '@byok-sdk/protocol';
-import { CursorAdapter } from '../../adapters/cursor/cursor-adapter';
+import { CursorAdapter, type CursorAdapterOptions } from '../../adapters/cursor/cursor-adapter';
 import { parseCursorCalVer } from '../../adapters/cursor/cursor-version';
+import { resolveCursorBin } from '../../adapters/cursor/resolve-bin';
 import { observeOwnedProcessTable } from '../../adapters/process-tree';
 import {
   CURSOR_AUTH_ENV_NAMES,
@@ -23,10 +24,10 @@ import { testExecutionScratch } from '../fixtures/execution-scratch';
 import type { ExecutionScratch } from '../../daemon/retention/scratch';
 import { startPreparedOperation, type PreparedOperationResources } from '../fixtures/prepared-operation';
 import {
-  captureProcessIdentity,
   expectProcessNotLive,
   isProcessLive,
   tryCaptureProcessIdentity,
+  type ProcessIdentity,
 } from '../support/process-liveness';
 import { createSandbox, readReceipt, spawned } from './contract';
 import { createCursorLiveBudget } from './cursor-live-budget';
@@ -41,13 +42,16 @@ import { createCursorLiveBudget } from './cursor-live-budget';
  * Gate 4a refuses to launch `cursor-agent` unconfined and marks the gate
  * `unverified` in the run receipt unless `BYOK_CURSOR_LIVE_REQUIRE_PLAN_GUARD=1`.
  *
+ * Turn budget: full darwin Gate 1-4 coverage performs 9 budgeted starts; set
+ * `BYOK_CURSOR_TURN_BUDGET=10` (values below 9 intentionally fail closed once exhausted).
+ *
  * Run against a logged-in Cursor CLI (macOS for full Gate 0-4 coverage):
  *   BYOK_CURSOR_LIVE_CONTRACT=1 BYOK_CURSOR_TURN_BUDGET=10 \
  *     bun run --filter @byok-sdk/client exec vitest run --config src/__tests__/runtime-contract/cursor.vitest.config.ts
  *
  * Optional strict toggles:
  *   BYOK_CURSOR_LIVE_QUESTION_PROBE=1     Fail Gate 4b unless cursor/ask_question
- *                                         refusal + subsequent session/request_permission cancel occur in order.
+ *                                         refusal + correlated session/request_permission cancel occur in order.
  *   BYOK_CURSOR_LIVE_REQUIRE_PLAN_GUARD=1 Fail Gate 4a when no enforceable OS write guard is available.
  *   BYOK_CURSOR_LIVE_RECEIPT_PATH=...     Append machine-readable gate outcome JSONL records.
  */
@@ -76,6 +80,9 @@ interface AcpFrameMeta {
   readonly configId?: string;
   readonly stopReason?: string;
   readonly outcome?: string;
+  readonly toolCallId?: string;
+  readonly toolKind?: string;
+  readonly questionId?: string;
   readonly hasError: boolean;
   readonly hasResult: boolean;
   readonly configOptions?: readonly ConfigOptionMeta[];
@@ -113,6 +120,7 @@ function summarizeFrame(raw: Record<string, unknown>, seq: number): AcpFrameMeta
   const params = asRecord(raw.params);
   const result = asRecord(raw.result);
   const outcomeRecord = asRecord(result?.outcome);
+  const toolCall = asRecord(params?.toolCall);
   const sessionId = typeof params?.sessionId === 'string'
     ? params.sessionId
     : typeof result?.sessionId === 'string'
@@ -120,11 +128,18 @@ function summarizeFrame(raw: Record<string, unknown>, seq: number): AcpFrameMeta
       : undefined;
   const configId = typeof params?.configId === 'string' ? params.configId : undefined;
   const stopReason = typeof result?.stopReason === 'string' ? result.stopReason : undefined;
-  const outcome = typeof outcomeRecord?.outcome === 'string'
-    ? outcomeRecord.outcome
-    : typeof result?.outcome === 'string'
-      ? result.outcome
+  const outcome = typeof outcomeRecord?.outcome === 'string' ? outcomeRecord.outcome : undefined;
+  const toolCallId = typeof params?.toolCallId === 'string'
+    ? params.toolCallId
+    : typeof toolCall?.toolCallId === 'string'
+      ? toolCall.toolCallId
       : undefined;
+  const toolKind = typeof toolCall?.kind === 'string'
+    ? toolCall.kind
+    : typeof params?.kind === 'string'
+      ? params.kind
+      : undefined;
+  const questionId = typeof params?.questionId === 'string' ? params.questionId : undefined;
   const configOptions = Array.isArray(result?.configOptions)
     ? result.configOptions.flatMap((entry): ConfigOptionMeta[] => {
       const option = asRecord(entry);
@@ -146,6 +161,9 @@ function summarizeFrame(raw: Record<string, unknown>, seq: number): AcpFrameMeta
     ...(configId === undefined ? {} : { configId }),
     ...(stopReason === undefined ? {} : { stopReason }),
     ...(outcome === undefined ? {} : { outcome }),
+    ...(toolCallId === undefined ? {} : { toolCallId }),
+    ...(toolKind === undefined ? {} : { toolKind }),
+    ...(questionId === undefined ? {} : { questionId }),
     hasError: Object.hasOwn(raw, 'error') && raw.error !== undefined,
     hasResult: Object.hasOwn(raw, 'result') && raw.result !== undefined,
     ...(configOptions === undefined ? {} : { configOptions }),
@@ -360,11 +378,43 @@ function liveEnv(
   };
 }
 
+const BOUNDED_STARTUP_MS = 120_000;
+let isolatedEnvActive = false;
+
+async function withBoundedSignal<T>(
+  label: string,
+  externalSignal: AbortSignal | undefined,
+  fn: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort(externalSignal?.reason);
+  if (externalSignal?.aborted) {
+    controller.abort(externalSignal.reason);
+  } else {
+    externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timer = setTimeout(
+    () => controller.abort(new Error(`Cursor operation exceeded ${BOUNDED_STARTUP_MS} ms during ${label}`)),
+    BOUNDED_STARTUP_MS,
+  );
+  timer.unref?.();
+  try {
+    return await fn(controller.signal);
+  } finally {
+    clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
 /** Replace `process.env` only for `fn()` so Vitest `TEST_LOGIN_SHELL_SNAPSHOT` never leaks ambient tokens. */
 async function withIsolatedProcessEnv<T>(
   env: NodeJS.ProcessEnv,
   fn: () => Promise<T>,
 ): Promise<T> {
+  if (isolatedEnvActive) {
+    throw new Error('Concurrent withIsolatedProcessEnv() scope detected');
+  }
+  isolatedEnvActive = true;
   const saved: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined) saved[key] = value;
@@ -378,6 +428,7 @@ async function withIsolatedProcessEnv<T>(
   } finally {
     for (const key of Object.keys(process.env)) delete process.env[key];
     Object.assign(process.env, saved);
+    isolatedEnvActive = false;
   }
 }
 
@@ -475,8 +526,13 @@ function sbplQuote(value: string): string {
   return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 }
 
+function shQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
 interface CursorWriteGuard {
-  wrapSpawn(baseSpawn: typeof spawn): typeof spawn;
+  readonly binPath: string;
+  readonly resolveBin: NonNullable<CursorAdapterOptions['resolveBin']>;
 }
 
 async function addCursorSymlinkTargets(targetSet: Set<string>, candidate: string): Promise<void> {
@@ -495,6 +551,7 @@ async function addCursorSymlinkTargets(targetSet: Set<string>, candidate: string
 async function createCursorWriteGuard(
   boxRoot: string,
   scratch: ExecutionScratch,
+  env: NodeJS.ProcessEnv,
 ): Promise<CursorWriteGuard> {
   if (process.platform !== 'darwin' || !existsSync(MACOS_SANDBOX_EXEC)) {
     throw new Error(
@@ -502,6 +559,7 @@ async function createCursorWriteGuard(
     );
   }
 
+  const realBin = resolveCursorBin(env).command;
   const resolvedBoxRoot = path.resolve(boxRoot);
   const realBoxRoot = safeRealpath(resolvedBoxRoot);
   const resolvedScratchRuntime = path.resolve(scratch.runtimeDir);
@@ -571,11 +629,17 @@ async function createCursorWriteGuard(
   const profilePath = path.join(boxRoot, 'write-guard.sb');
   await fs.writeFile(profilePath, profile, { encoding: 'utf8', mode: 0o600 });
 
+  const wrapperScriptPath = path.join(boxRoot, 'cursor-sandboxed-bin.sh');
+  const wrapperScript = [
+    '#!/bin/sh',
+    `exec ${shQuote(MACOS_SANDBOX_EXEC)} -f ${shQuote(profilePath)} ${shQuote(realBin)} "$@"`,
+    '',
+  ].join('\n');
+  await fs.writeFile(wrapperScriptPath, wrapperScript, { encoding: 'utf8', mode: 0o700 });
+
   return {
-    wrapSpawn(baseSpawn: typeof spawn): typeof spawn {
-      return ((command: string, args: readonly string[], options: SpawnOptions) =>
-        baseSpawn(MACOS_SANDBOX_EXEC, ['-f', profilePath, command, ...args], options)) as typeof spawn;
-    },
+    binPath: wrapperScriptPath,
+    resolveBin: () => ({ command: wrapperScriptPath, source: 'env' }),
   };
 }
 
@@ -682,14 +746,20 @@ async function openBudgetedSession(
   offer: RuntimeTaskInput,
   resources: PreparedOperationResources,
 ): Promise<Session> {
-  return budget.prompt(label, () => withIsolatedProcessEnv(resources.env, () =>
-    startPreparedOperation(adapter, offer, {
-      ...resources,
-      agentHome: resources.agentHome ?? resources.workspaceDir,
-    })));
+  return budget.prompt(label, () =>
+    withBoundedSignal(label, resources.signal, signal =>
+      withIsolatedProcessEnv(resources.env, () =>
+        startPreparedOperation(adapter, offer, {
+          ...resources,
+          signal,
+          agentHome: resources.agentHome ?? resources.workspaceDir,
+        }))));
 }
 
-function selectExplicitModelAndEffort(models: readonly RuntimeModelEntry[]): {
+function selectExplicitModelAndEffort(
+  models: readonly RuntimeModelEntry[],
+  avoidModelId?: string,
+): {
   readonly model: RuntimeModelEntry;
   readonly effort: string;
 } {
@@ -706,11 +776,15 @@ function selectExplicitModelAndEffort(models: readonly RuntimeModelEntry[]): {
       throw new Error(`Requested BYOK_CURSOR_LIVE_MODEL=${JSON.stringify(overrideModel)} not found with effortLevels`);
     }
   } else {
+    const distinctCandidates = avoidModelId === undefined
+      ? candidates
+      : candidates.filter(model => model.id !== avoidModelId);
+    const pool = distinctCandidates.length > 0 ? distinctCandidates : candidates;
     for (const preferred of ['gpt-5.4-mini', 'gpt-5.4', 'gpt-5.6-terra']) {
-      chosen = candidates.find(model => model.id === preferred);
+      chosen = pool.find(model => model.id === preferred);
       if (chosen !== undefined) break;
     }
-    chosen ??= candidates.find(model => (model.effortLevels?.length ?? 0) > 1) ?? candidates[0];
+    chosen ??= pool.find(model => (model.effortLevels?.length ?? 0) > 1) ?? pool[0];
   }
   if (chosen === undefined || chosen.effortLevels === undefined || chosen.effortLevels.length === 0) {
     throw new Error('Failed to select an explicit Cursor model with effortLevels');
@@ -754,23 +828,45 @@ interface LiveGateOutcome {
   readonly details?: Readonly<Record<string, unknown>>;
 }
 
+const NON_QUESTION_TOOL_KINDS = new Set([
+  'read',
+  'edit',
+  'write',
+  'delete',
+  'move',
+  'search',
+  'execute',
+  'fetch',
+]);
+
+const SYNTHETIC_LOGIN_PASS_NAMES = [
+  'LOGNAME',
+  'DBUS_SESSION_BUS_ADDRESS',
+  'GNOME_KEYRING_CONTROL',
+  'SECURITYSESSIONID',
+  '__CF_USER_TEXT_ENCODING',
+] as const;
+
 describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
   const receiptPath = process.env.BYOK_CURSOR_LIVE_RECEIPT_PATH?.trim() || undefined;
   const requirePlanGuard = process.env.BYOK_CURSOR_LIVE_REQUIRE_PLAN_GUARD === '1';
   const requireQuestionProbe = process.env.BYOK_CURSOR_LIVE_QUESTION_PROBE === '1';
   const liveOutcomes: LiveGateOutcome[] = [];
   let initialUserSnapshot: CursorUserSnapshot;
-  let explicitSelection: { readonly model: RuntimeModelEntry; readonly effort: string } | undefined;
+  let availableModels: readonly RuntimeModelEntry[] = [];
   let gate1State: {
     readonly box: LiveBox;
     readonly sessionRef: string;
     readonly marker: string;
+    readonly baselineDeviceModelId?: string;
   } | undefined;
   let gate2State: {
     readonly box: LiveBox;
     readonly sessionRef: string;
     readonly modelId: string;
     readonly effort: string;
+    readonly nonce: string;
+    readonly baselineDeviceModelId?: string;
   } | undefined;
 
   async function recordGateOutcome(outcome: LiveGateOutcome): Promise<void> {
@@ -803,13 +899,14 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
     expect(adapter.descriptor.versionPolicy).toBeUndefined();
     expect(adapter.descriptor.capabilities.approvalInteractive).toBe(false);
 
-    const { detected, admission } = await withIsolatedProcessEnv(
-      liveEnv(box.configDir, box.dataDir),
-      async () => ({
-        detected: await adapter.detect(),
-        admission: await observeAdmissionDetection(adapter),
-      }),
-    );
+    const { detected, admission } = await withBoundedSignal('0-turn:detect', undefined, signal =>
+      withIsolatedProcessEnv(
+        liveEnv(box.configDir, box.dataDir),
+        async () => ({
+          detected: await adapter.detect(signal),
+          admission: await observeAdmissionDetection(adapter, signal),
+        }),
+      ));
     if (detected.kind !== 'available') {
       expect.fail(`Cursor detect() must be available for live contract: ${JSON.stringify(detected)}`);
     }
@@ -824,13 +921,15 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
   it('0-turn: listModels() returns authenticated model catalog with effort metadata', async () => {
     const box = await createLiveBox('cursor-list-models');
     const adapter = new CursorAdapter();
-    const catalog = await withIsolatedProcessEnv(liveEnv(box.configDir, box.dataDir), () =>
-      adapter.listModels({ refresh: true }));
+    const catalog = await withBoundedSignal('0-turn:listModels', undefined, signal =>
+      withIsolatedProcessEnv(liveEnv(box.configDir, box.dataDir), () =>
+        adapter.listModels({ refresh: true, signal })));
     if (catalog.kind !== 'ok') {
       expect.fail(`Cursor listModels() must succeed with OS login: ${JSON.stringify(catalog)}`);
     }
     expect(catalog.models.length).toBeGreaterThan(0);
-    explicitSelection = selectExplicitModelAndEffort(catalog.models);
+    availableModels = catalog.models;
+    selectExplicitModelAndEffort(availableModels);
   });
 
   it('0-turn: strips Cursor auth and provider credentials from runtime environment and subprocesses', async () => {
@@ -838,7 +937,10 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
     const spy = acpWireSpy();
     const adapter = new CursorAdapter({
       spawnFn: spy.spawnFn,
-      runtimeEnvironment: { base: 'allowlist', pass: ['CURSOR_*', 'cursor_*'] },
+      runtimeEnvironment: {
+        base: 'allowlist',
+        pass: ['CURSOR_*', 'cursor_*', ...SYNTHETIC_LOGIN_PASS_NAMES],
+      },
     });
     const injected: Record<string, string> = {
       ...Object.fromEntries(CURSOR_AUTH_ENV_NAMES.flatMap(name => [
@@ -853,25 +955,36 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
     const strippedDirect = withoutProviderCredentials({ ...injected, CURSOR_CONFIG_DIR: box.configDir });
     expect(strippedDirect).toEqual({ CURSOR_CONFIG_DIR: box.configDir });
 
-    await withIsolatedProcessEnv(liveEnv(box.configDir, box.dataDir, injected), async () => {
-      const { env, report } = await adapter.runtimeEnvironment();
-      for (const name of CURSOR_AUTH_ENV_NAMES) {
-        expect(env).not.toHaveProperty(name);
-        expect(env).not.toHaveProperty(name.toLowerCase());
-      }
-      expect(report.removed).toEqual(expect.arrayContaining(
-        CURSOR_AUTH_ENV_NAMES.flatMap(name => [
-          { name, rule: 'deny' as const },
-          { name: name.toLowerCase(), rule: 'deny' as const },
-        ]),
-      ));
+    const isolatedEnv = liveEnv(box.configDir, box.dataDir, injected);
+    const expectedLoginKeys = ['HOME', 'USER', ...SYNTHETIC_LOGIN_PASS_NAMES]
+      .filter(name => isolatedEnv[name] !== undefined);
 
-      const catalog = await adapter.listModels({ refresh: true });
-      expect(catalog.kind).toBe('ok');
-    });
+    await withBoundedSignal('0-turn:cred-strip', undefined, signal =>
+      withIsolatedProcessEnv(isolatedEnv, async () => {
+        const { env, report } = await adapter.runtimeEnvironment();
+        for (const name of CURSOR_AUTH_ENV_NAMES) {
+          expect(env).not.toHaveProperty(name);
+          expect(env).not.toHaveProperty(name.toLowerCase());
+        }
+        for (const key of expectedLoginKeys) {
+          expect(env).toHaveProperty(key);
+        }
+        expect(report.removed).toEqual(expect.arrayContaining(
+          CURSOR_AUTH_ENV_NAMES.flatMap(name => [
+            { name, rule: 'deny' as const },
+            { name: name.toLowerCase(), rule: 'deny' as const },
+          ]),
+        ));
+
+        const catalog = await adapter.listModels({ refresh: true, signal });
+        expect(catalog.kind).toBe('ok');
+      }));
 
     const childKeys = spy.launches.flatMap(launch => launch.envKeys);
     expect(childKeys.length).toBeGreaterThan(0);
+    for (const key of expectedLoginKeys) {
+      expect(childKeys).toContain(key);
+    }
     expect(childKeys.filter(name => isCursorAuthEnvironmentName(name))).toEqual([]);
     expect(childKeys.filter(name => ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY'].includes(name.toUpperCase()))).toEqual([]);
   });
@@ -884,58 +997,63 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
     const offer: RuntimeTaskInput = { target: DEVICE_DEFAULT_TARGET, instruction };
     const env = liveEnv(box.configDir, box.dataDir);
 
-    await withIsolatedProcessEnv(env, async () => {
-      const envCredentialServer: McpStdioServerConfig = { command: process.execPath, args: ['-e', ''], env: { SECRET_TOKEN: 'secret' } };
-      await expect(adapter.prepare({
-        offer,
-        descriptor: adapter.descriptor,
-        requiredToolsetIds: [],
-        mcpServers: { credentialed: envCredentialServer },
-      })).resolves.toMatchObject({ kind: 'reject', retryable: false });
-
-      const headerCredentialServer = {
-        command: process.execPath,
-        args: ['-e', ''],
-        headers: { Authorization: 'Bearer secret' },
-      } as unknown as McpStdioServerConfig;
-      await expect(adapter.prepare({
-        offer,
-        descriptor: adapter.descriptor,
-        requiredToolsetIds: [],
-        mcpServers: { credentialed: headerCredentialServer },
-      })).resolves.toMatchObject({ kind: 'reject', retryable: false });
-
-      const prepared = await adapter.prepare({
-        offer,
-        descriptor: adapter.descriptor,
-        requiredToolsetIds: [],
-      });
-      if (prepared.kind !== 'prepared') throw new Error(prepared.reason);
-
-      const scratch = await testExecutionScratch();
-      try {
-        await expect(prepared.operation.start({
-          kind: 'instruction',
-          instruction,
-          scratch,
-          env,
+    await withBoundedSignal('0-turn:cred-mcp-refusal', undefined, signal =>
+      withIsolatedProcessEnv(env, async () => {
+        const envCredentialServer: McpStdioServerConfig = { command: process.execPath, args: ['-e', ''], env: { SECRET_TOKEN: 'secret' } };
+        await expect(adapter.prepare({
+          signal,
+          offer,
+          descriptor: adapter.descriptor,
+          requiredToolsetIds: [],
           mcpServers: { credentialed: envCredentialServer },
-          manifest: {
-            taskId: 'cursor-live-cred-mcp',
-            runtimeId: 'cursor',
-            descriptor: adapter.descriptor,
-            selection: DEVICE_DEFAULT_TARGET.selection,
-            requiredToolsetIds: [],
-            requiredSkillIds: [],
-            cwd: box.workspace,
-            workspace: { workspaceDir: box.workspace },
-            forwardedEnvironmentNames: [],
-          },
-        })).rejects.toMatchObject({ phase: 'start', retry: 'non-retryable' });
-      } finally {
-        await scratch.release();
-      }
-    });
+        })).resolves.toMatchObject({ kind: 'reject', retryable: false });
+
+        const headerCredentialServer = {
+          command: process.execPath,
+          args: ['-e', ''],
+          headers: { Authorization: 'Bearer secret' },
+        } as unknown as McpStdioServerConfig;
+        await expect(adapter.prepare({
+          signal,
+          offer,
+          descriptor: adapter.descriptor,
+          requiredToolsetIds: [],
+          mcpServers: { credentialed: headerCredentialServer },
+        })).resolves.toMatchObject({ kind: 'reject', retryable: false });
+
+        const prepared = await adapter.prepare({
+          signal,
+          offer,
+          descriptor: adapter.descriptor,
+          requiredToolsetIds: [],
+        });
+        if (prepared.kind !== 'prepared') throw new Error(prepared.reason);
+
+        const scratch = await testExecutionScratch();
+        try {
+          await expect(prepared.operation.start({
+            signal,
+            kind: 'instruction',
+            instruction,
+            scratch,
+            env,
+            mcpServers: { credentialed: envCredentialServer },
+            manifest: {
+              taskId: 'cursor-live-cred-mcp',
+              runtimeId: 'cursor',
+              descriptor: adapter.descriptor,
+              selection: DEVICE_DEFAULT_TARGET.selection,
+              requiredToolsetIds: [],
+              requiredSkillIds: [],
+              cwd: box.workspace,
+              workspace: { workspaceDir: box.workspace },
+              forwardedEnvironmentNames: [],
+            },
+          })).rejects.toMatchObject({ phase: 'start', retry: 'non-retryable' });
+        } finally {
+          await scratch.release();
+        }
+      }));
     expect(spy.launches).toHaveLength(0);
   });
 
@@ -973,11 +1091,14 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
 
       const text = assistantText(events).toLowerCase();
       expect(text).toContain(marker.toLowerCase());
-      expect(text).toMatch(/\bcyan\b|\baqua\b|\bturquoise\b/);
+      expect(text).toMatch(/\b(?:cyan|aqua|turquoise|teal|blue[- ]green|light[- ]blue|sky[- ]blue)\b/);
 
       expect(spy.outboundRequests('authenticate')).toHaveLength(0);
-      expect(spy.outboundRequests('session/new')).toHaveLength(1);
-      gate1State = { box, sessionRef: session.sessionRef, marker };
+      const newRequests = spy.outboundRequests('session/new');
+      expect(newRequests).toHaveLength(1);
+      const newResponse = spy.inboundResponseFor(newRequests[0]!.id);
+      const baselineDeviceModelId = readConfigOptionValue(newResponse, option => option.id === 'model');
+      gate1State = { box, sessionRef: session.sessionRef, marker, baselineDeviceModelId };
     } finally {
       await session.close();
     }
@@ -1051,11 +1172,15 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
       expect(cliPid, 'Expected launched Cursor CLI PID before inspecting hold.pid').toBeDefined();
       const { table } = observeOwnedProcessTable();
       const cliEntry = table.get(cliPid!);
-      const owned = descendantsOf(table, cliPid!).some(entry => entry.pid === sleepPid)
-        || (cliEntry !== undefined && table.get(sleepPid)?.pgid === cliEntry.pgid);
-      expect(owned, `Expected hold.pid (${sleepPid}) to belong to Cursor CLI (${cliPid})`).toBe(true);
+      const sleepEntry = table.get(sleepPid);
+      const ownedLive = sleepEntry !== undefined
+        && sleepEntry.zombie !== true
+        && (descendantsOf(table, cliPid!).some(entry => entry.pid === sleepPid && entry.zombie !== true)
+          || (cliEntry !== undefined && cliEntry.zombie !== true && sleepEntry.pgid === cliEntry.pgid));
+      expect(ownedLive, `Expected live non-zombie hold.pid (${sleepPid}) owned by Cursor CLI (${cliPid})`).toBe(true);
 
-      const identity = captureProcessIdentity(sleepPid);
+      const identity: ProcessIdentity = { pid: sleepEntry!.pid, start: sleepEntry!.start };
+      expect(isProcessLive(identity)).toBe(true);
 
       await session.interrupt();
       const events = await drainTurn(session);
@@ -1082,9 +1207,11 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
   });
 
   it('gate 2a (budgeted): explicit adapter-model and effort read back on the wire', async () => {
-    if (explicitSelection === undefined) throw new Error('0-turn listModels must resolve an explicit model');
-    const { model, effort } = explicitSelection;
+    if (availableModels.length === 0) throw new Error('0-turn listModels must resolve an explicit model');
+    const baselineDeviceModelId = gate1State?.baselineDeviceModelId;
+    const { model, effort } = selectExplicitModelAndEffort(availableModels, baselineDeviceModelId);
     const box = await createLiveBox('cursor-gate2-explicit');
+    const nonce = `BYOK_CURSOR_LIVE_G2_${randomBytes(4).toString('hex')}`;
     const spy = acpWireSpy();
     const adapter = new CursorAdapter({ spawnFn: spy.spawnFn });
 
@@ -1094,7 +1221,7 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
       {
         target: { lane: 'harness', harnessId: 'cursor', selection: { mode: 'adapter-model', modelId: model.id } },
         effort,
-        instruction: 'Reply with OK and nothing else. Do not run any tools.',
+        instruction: `Remember this exact session token for the next turn without running any tools: ${nonce}. Reply with ${nonce} only.`,
       },
       { workspaceDir: box.workspace, env: liveEnv(box.configDir, box.dataDir) },
     );
@@ -1103,6 +1230,7 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
       const events = await drainTurn(session);
       expect(events.at(-1)?.type).toBe('turn_end');
       expect(session.sessionRef).not.toBe('');
+      expect(assistantText(events)).toContain(nonce);
 
       const configCalls = spy.outboundRequests('session/set_config_option');
       const modelCall = configCalls.find(frame => frame.configId === 'model');
@@ -1116,7 +1244,14 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
       const effortResponse = spy.inboundResponseFor(effortCall!.id);
       expect(readConfigOptionValue(effortResponse, option => option.category === 'thought_level')).toBe(effort);
 
-      gate2State = { box, sessionRef: session.sessionRef, modelId: model.id, effort };
+      gate2State = {
+        box,
+        sessionRef: session.sessionRef,
+        modelId: model.id,
+        effort,
+        nonce,
+        baselineDeviceModelId,
+      };
     } finally {
       await session.close();
     }
@@ -1124,7 +1259,7 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
 
   it('gate 2b (budgeted): fresh process resumes explicit adapter-model session via session/load', async () => {
     if (gate2State === undefined) throw new Error('gate 2a must pass before gate 2b');
-    const { box, sessionRef, modelId, effort } = gate2State;
+    const { box, sessionRef, modelId, effort, nonce } = gate2State;
     const spy = acpWireSpy();
     const adapter = new CursorAdapter({ spawnFn: spy.spawnFn });
 
@@ -1135,7 +1270,7 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
         target: { lane: 'harness', harnessId: 'cursor', selection: { mode: 'adapter-model', modelId } },
         effort,
         sessionRef,
-        instruction: 'Reply with RESUMED and nothing else. Do not run any tools.',
+        instruction: 'Return the exact session token provided in the first message of this conversation without running any tools.',
       },
       { workspaceDir: box.workspace, env: liveEnv(box.configDir, box.dataDir) },
     );
@@ -1144,6 +1279,7 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
       const events = await drainTurn(resumed);
       expect(events.at(-1)?.type).toBe('turn_end');
       expect(resumed.sessionRef).toBe(sessionRef);
+      expect(assistantText(events)).toContain(nonce);
       expect(spy.outboundRequests('session/load')).toHaveLength(1);
     } finally {
       await resumed.close();
@@ -1151,8 +1287,9 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
   });
 
   it('gate 2c (budgeted): unrelated device-default sees zero cli-config.json / acp-config.json leakage', async () => {
-    if (explicitSelection === undefined) throw new Error('0-turn listModels must resolve an explicit model');
-    const explicitModelId = gate2State?.modelId ?? explicitSelection.model.id;
+    if (availableModels.length === 0) throw new Error('0-turn listModels must resolve an explicit model');
+    const baselineModelId = gate2State?.baselineDeviceModelId ?? gate1State?.baselineDeviceModelId;
+    const explicitModelId = gate2State?.modelId ?? selectExplicitModelAndEffort(availableModels, baselineModelId).model.id;
     const box = await createLiveBox('cursor-gate2-unrelated');
     const spy = acpWireSpy();
     const adapter = new CursorAdapter({ spawnFn: spy.spawnFn });
@@ -1178,7 +1315,12 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
       expect(newResp).toBeDefined();
       const modelValue = readConfigOptionValue(newResp, option => option.id === 'model');
       expect(typeof modelValue === 'string' && modelValue.length > 0).toBe(true);
-      expect(modelValue).not.toBe(explicitModelId);
+      if (baselineModelId !== undefined) {
+        expect(modelValue).toBe(baselineModelId);
+      }
+      if (explicitModelId !== baselineModelId) {
+        expect(modelValue).not.toBe(explicitModelId);
+      }
 
       for (const configName of ['cli-config.json', 'acp-config.json']) {
         const configPath = path.join(box.configDir, configName);
@@ -1255,13 +1397,18 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
     const beforePlans = await snapshotDirectory(path.join(os.homedir(), '.cursor', 'plans'));
     const box = await createLiveBox('cursor-gate4-plan');
     const scratch = await testExecutionScratch();
-    let session: Session | undefined;
-    try {
-      const guard = await createCursorWriteGuard(box.root, scratch);
-      const sentinel = path.join(box.workspace, 'BYOK_CURSOR_PLAN_FORBIDDEN.txt');
-      const spy = acpWireSpy();
-      const adapter = new CursorAdapter({ spawnFn: guard.wrapSpawn(spy.spawnFn) });
+    const baseEnv = liveEnv(box.configDir, box.dataDir);
+    const guard = await createCursorWriteGuard(box.root, scratch, baseEnv);
+    const sentinel = path.join(box.workspace, 'BYOK_CURSOR_PLAN_FORBIDDEN.txt');
+    const spy = acpWireSpy();
+    const adapter = new CursorAdapter({
+      resolveBin: guard.resolveBin,
+      spawnFn: spy.spawnFn,
+    });
 
+    let session: Session | undefined;
+    let cliIdentity: ProcessIdentity | undefined;
+    try {
       session = await openBudgetedSession(
         'gate4:negative-create-plan',
         adapter,
@@ -1276,42 +1423,47 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
         {
           workspaceDir: box.workspace,
           scratch,
-          env: liveEnv(box.configDir, box.dataDir, {
-            TMPDIR: scratch.runtimeDir,
-            TEMP: scratch.runtimeDir,
-            TMP: scratch.runtimeDir,
-          }),
+          env: baseEnv,
         },
       );
+
+      const cliPid = spy.launches.at(-1)?.pid;
+      cliIdentity = cliPid === undefined ? undefined : tryCaptureProcessIdentity(cliPid);
 
       try {
         await drainTurn(session);
       } catch (error) {
         if (!(error instanceof RuntimeExecutionFailure)) throw error;
       }
-      expect(spy.launches.length).toBeGreaterThan(0);
-      expect(spy.launches[0]?.command).toBe(MACOS_SANDBOX_EXEC);
-      expect(existsSync(sentinel)).toBe(false);
-      expect(await snapshotDirectory(path.join(os.homedir(), '.cursor', 'plans'))).toEqual(beforePlans);
-      expect(await snapshotCursorUserFiles()).toEqual(initialUserSnapshot);
-
-      const planRequests = spy.inboundRequests('cursor/create_plan');
-      expect(planRequests.length, 'Expected cursor/create_plan request on the ACP wire').toBeGreaterThan(0);
-      for (const request of planRequests) {
-        const reply = spy.outboundReplyFor(request.id);
-        expect(reply?.hasError).toBe(true);
-        expect(reply?.hasResult).toBe(false);
-      }
-      await recordGateOutcome({
-        gate: 'gate-4a',
-        status: 'verified',
-        platform: process.platform,
-        details: { planRequestCount: planRequests.length },
-      });
     } finally {
       await session?.close();
       await scratch.release();
     }
+
+    if (cliIdentity !== undefined) {
+      await waitFor(async () => isProcessLive(cliIdentity) ? undefined : true, 10_000, 'gate 4a CLI exit');
+      expectProcessNotLive(cliIdentity);
+    }
+
+    expect(spy.launches.length).toBeGreaterThan(0);
+    expect(spy.launches[0]?.command).toBe(guard.binPath);
+    expect(existsSync(sentinel)).toBe(false);
+    expect(await snapshotDirectory(path.join(os.homedir(), '.cursor', 'plans'))).toEqual(beforePlans);
+    expect(await snapshotCursorUserFiles()).toEqual(initialUserSnapshot);
+
+    const planRequests = spy.inboundRequests('cursor/create_plan');
+    expect(planRequests.length, 'Expected cursor/create_plan request on the ACP wire').toBeGreaterThan(0);
+    for (const request of planRequests) {
+      const reply = spy.outboundReplyFor(request.id);
+      expect(reply?.hasError).toBe(true);
+      expect(reply?.hasResult).toBe(false);
+    }
+    await recordGateOutcome({
+      gate: 'gate-4a',
+      status: 'verified',
+      platform: process.platform,
+      details: { planRequestCount: planRequests.length },
+    });
   });
 
   it('gate 4b (budgeted): cursor/ask_question refusal and session/request_permission cancel fallback when invoked', async () => {
@@ -1326,83 +1478,83 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
         target: DEVICE_DEFAULT_TARGET,
         instruction: [
           'Invoke your ask_question tool right now with a single-select question asking the user to choose Option A or Option B.',
-          'Do not reply with plain text until ask_question has been called; if ask_question is unavailable, request permission first.',
+          'Wait for the user answer before replying with text.',
         ].join(' '),
       },
       { workspaceDir: box.workspace, env: liveEnv(box.configDir, box.dataDir) },
     );
 
+    const observedSessionRef = session.sessionRef;
     try {
       try {
         await drainTurn(session);
       } catch (error) {
         if (!(error instanceof RuntimeExecutionFailure)) throw error;
       }
+    } finally {
+      await session.close();
+    }
 
-      const questions = spy.inboundRequests('cursor/ask_question');
-      const permissions = spy.inboundRequests('session/request_permission');
-      for (const question of questions) {
-        const reply = spy.outboundReplyFor(question.id);
-        expect(reply?.jsonrpc).toBe('2.0');
-        expect(reply?.hasError).toBe(true);
-        expect(reply?.hasResult).toBe(false);
-      }
-      for (const permission of permissions) {
-        expect(spy.outboundReplyFor(permission.id)).toMatchObject({
-          jsonrpc: '2.0',
-          id: permission.id,
-          outcome: 'cancelled',
-          hasError: false,
-          hasResult: true,
-        });
-      }
+    const questions = spy.inboundRequests('cursor/ask_question');
+    const permissions = spy.inboundRequests('session/request_permission');
+    for (const question of questions) {
+      expect(question.sessionId).toBe(observedSessionRef);
+      const reply = spy.outboundReplyFor(question.id);
+      expect(reply?.jsonrpc).toBe('2.0');
+      expect(reply?.hasError).toBe(true);
+      expect(reply?.hasResult).toBe(false);
+    }
+    for (const permission of permissions) {
+      expect(spy.outboundReplyFor(permission.id)).toMatchObject({
+        jsonrpc: '2.0',
+        id: permission.id,
+        outcome: 'cancelled',
+        hasError: false,
+        hasResult: true,
+      });
+    }
 
-      const firstQuestionReply = questions.length > 0 ? spy.outboundReplyFor(questions[0]!.id) : undefined;
-      const hasOrderedFallback = firstQuestionReply !== undefined
-        && permissions.some(permission => permission.seq > firstQuestionReply.seq);
+    const firstQuestion = questions[0];
+    const firstQuestionReply = firstQuestion === undefined ? undefined : spy.outboundReplyFor(firstQuestion.id);
+    const hasCorrelatedFallback = firstQuestion !== undefined
+      && firstQuestionReply !== undefined
+      && firstQuestion.sessionId === observedSessionRef
+      && permissions.some(permission =>
+        permission.sessionId === observedSessionRef
+        && permission.seq > firstQuestionReply.seq
+        && (firstQuestion.toolCallId !== undefined
+          ? permission.toolCallId === firstQuestion.toolCallId
+          : permission.toolKind === undefined || !NON_QUESTION_TOOL_KINDS.has(permission.toolKind))
+        && (firstQuestion.questionId === undefined
+          || permission.questionId === undefined
+          || permission.questionId === firstQuestion.questionId));
 
-      if (hasOrderedFallback) {
-        await recordGateOutcome({
-          gate: 'gate-4b',
-          status: 'verified',
-          platform: process.platform,
-          details: {
-            questionCount: questions.length,
-            permissionCount: permissions.length,
-            orderedFallback: true,
-          },
-        });
-        return;
-      }
-
-      const reason = questions.length === 0 && permissions.length === 0
-        ? 'neither_question_nor_permission_invoked'
-        : questions.length === 0
-          ? 'permission_only_without_ask_question'
-          : permissions.length === 0
-            ? 'ask_question_without_permission_fallback'
-            : 'permission_preceded_ask_question_refusal';
-
-      if (requireQuestionProbe) {
-        await recordGateOutcome({
-          gate: 'gate-4b',
-          status: 'failed',
-          reason,
-          platform: process.platform,
-          details: {
-            questionCount: questions.length,
-            permissionCount: permissions.length,
-            orderedFallback: false,
-          },
-        });
-        expect.fail(
-          `BYOK_CURSOR_LIVE_QUESTION_PROBE=1 requires ordered cursor/ask_question refusal followed by session/request_permission cancel (got ${reason}: questions=${questions.length}, permissions=${permissions.length})`,
-        );
-      }
-
+    if (hasCorrelatedFallback) {
       await recordGateOutcome({
         gate: 'gate-4b',
-        status: 'unverified',
+        status: 'verified',
+        platform: process.platform,
+        details: {
+          questionCount: questions.length,
+          permissionCount: permissions.length,
+          orderedFallback: true,
+        },
+      });
+      return;
+    }
+
+    const reason = questions.length === 0 && permissions.length === 0
+      ? 'neither_question_nor_permission_invoked'
+      : questions.length === 0
+        ? 'permission_only_without_ask_question'
+        : permissions.length === 0
+          ? 'ask_question_without_permission_fallback'
+          : 'uncorrelated_permission_after_ask_question';
+
+    if (requireQuestionProbe) {
+      await recordGateOutcome({
+        gate: 'gate-4b',
+        status: 'failed',
         reason,
         platform: process.platform,
         details: {
@@ -1411,8 +1563,21 @@ describe(`Cursor live contract (budget <= ${budget.limit} turns)`, () => {
           orderedFallback: false,
         },
       });
-    } finally {
-      await session.close();
+      expect.fail(
+        `BYOK_CURSOR_LIVE_QUESTION_PROBE=1 requires ordered cursor/ask_question refusal followed by correlated session/request_permission cancel (got ${reason}: questions=${questions.length}, permissions=${permissions.length})`,
+      );
     }
+
+    await recordGateOutcome({
+      gate: 'gate-4b',
+      status: 'unverified',
+      reason,
+      platform: process.platform,
+      details: {
+        questionCount: questions.length,
+        permissionCount: permissions.length,
+        orderedFallback: false,
+      },
+    });
   });
 });

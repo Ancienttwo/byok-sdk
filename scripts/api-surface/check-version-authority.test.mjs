@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -264,6 +264,7 @@ function writeCursorAuthorityFixture(root, { version, researchFile, researchCont
   if (version !== undefined) {
     const cursorVersionPath = path.join(root, 'packages/client/src/adapters/cursor/cursor-version.ts');
     mkdirSync(path.dirname(cursorVersionPath), { recursive: true });
+    writeFileSync(path.join(path.dirname(cursorVersionPath), 'package.json'), '{"type":"module"}\n');
     writeFileSync(cursorVersionPath, `export const QUALIFIED_CURSOR_VERSION = ${JSON.stringify(version)};\n`);
   }
   if (researchFile !== undefined && researchContent !== undefined) {
@@ -317,6 +318,22 @@ test('checkNonOarVersions fails closed on missing mapping, missing/uncited resea
     const errors = [];
     await checkNonOarVersions(errors, root, { cursor: { scheme: 'semver', policy: 'accepted', version: '2026.11.22-e9042b2', research } });
     assert.match(errors[0] ?? '', /must use scheme "calver" \(got "semver"\)/);
+  }
+
+  // Symlinked research file pointing outside docs/researches
+  {
+    const root = makeRoot(t);
+    writeCursorAuthorityFixture(root, { version: '2026.11.22-e9042b2' });
+    const outside = path.join(root, 'outside.md');
+    writeFileSync(outside, '# Outside\n2026.11.22-e9042b2\n');
+    const linkResearch = 'docs/researches/link.md';
+    mkdirSync(path.join(root, 'docs/researches'), { recursive: true });
+    symlinkSync(outside, path.join(root, linkResearch));
+    const errors = [];
+    await checkNonOarVersions(errors, root, {
+      cursor: { scheme: 'calver', policy: 'accepted', version: '2026.11.22-e9042b2', research: linkResearch },
+    });
+    assert.match(errors[0] ?? '', /research file not found/);
   }
 
   // Missing, uncited, or substring-only research evidence
