@@ -197,6 +197,9 @@ export function commitVectors({ describe, it, expect }: VectorTestApi, name: str
       // #1319: participation is `suspended` or absent.
       await expect(settle(() => subject.commit(request(subject, ...team(2, main, { id: 'b2', participation: 'active' as never })))))
         .rejects.toThrow(/^Invalid team snapshot Bot$/);
+      // #2549: a snapshot cannot force dreaming on.
+      await expect(settle(() => subject.commit(request(subject, ...team(2, main, { id: 'b2', dreaming: true as never })))))
+        .rejects.toThrow(/^Invalid team snapshot Bot$/);
       expect(await teamError(() => subject.commit(request(subject, 'm1', { kind: 'set_main_bot', botId: 'main', mainBot: false })))).toBe('external_team');
       expect(await subject.stored()).toBe(before);
       await subject.commit(request(subject, ...team(2, main, { id: 'b2' })));

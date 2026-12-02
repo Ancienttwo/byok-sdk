@@ -552,13 +552,15 @@ not completed. Only K8's own hooks promote an occurrence: the routine Turn and
 
 ### Dreaming (#1475)
 
-Each unarchived Bot with a usable model template has a dream routine: a daily
-task that checks and tidies its memory against the Host's history, built with
-`buildDreamInstruction`. Dreaming is on by default.
+Each unarchived Bot with a usable model template has a dream routine, unless it
+opted out: a daily task that checks and tidies its memory against the Host's
+history, built with `buildDreamInstruction`. Dreaming is on by default.
 
 **Cost.** The default is one run per Bot per day that had a new completed Turn,
 on the Bot's own model. Set `dreaming.models` to cheap templates, or pass
-`dreaming: false` to turn it off for the whole Host.
+`dreaming: false` to turn it off for the whole Host. A team snapshot Bot with
+`dreaming: false` opts out alone (#2549). Absent, it follows the Host; no Bot can
+turn dreaming on against the Host.
 
 ```ts
 new BotCollaboration(server, ledger, { ...options,
@@ -566,9 +568,9 @@ new BotCollaboration(server, ledger, { ...options,
 ```
 
 - **Lifecycle.** Every sync adds the routine of a new Bot, ends the routine of an
-  archived Bot, and with `dreaming: false` ends them all. `recover()` is a sync,
+  archived or opted-out Bot, and with `dreaming: false` ends them all. `recover()` is a sync,
   so it does both. A routine whose template goes away later stays and records
-  `model_unavailable`. `dreaming: false` ends routines for good, so turning it
+  `model_unavailable`. `dreaming: false` and an opt-out end routines for good, so turning it
   back on creates a new routine id with the same record. Default-on needs
   `wake.consume` routed to `bot.consume` even with no Bot routines, and a Host clock
   outside the years 2000 to 2200 throws in sync unless `dreaming: false`.

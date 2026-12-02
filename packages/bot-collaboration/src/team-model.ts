@@ -16,6 +16,8 @@ export interface BotProfile {
   autonomy?: Autonomy;
   /** #1319: the team authority suspended this Bot. It stays a member and takes no new work. Absent: participating. */
   participation?: 'suspended';
+  /** #2549: the Bot opted out of dreaming. Absent: it follows the Host-wide `BotOptions.dreaming`, the only policy authority. */
+  dreaming?: false;
   /** #2578: Host-owned logical skill ids merged into this Bot's execution template as `requiredSkills` (omitted when empty). */
   skills?: readonly SkillId[];
   /** Host-owned read-only toolset IDs merged into this Bot's execution as `requiredToolsets`. */
