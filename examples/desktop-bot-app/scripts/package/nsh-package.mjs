@@ -75,7 +75,7 @@ export function verifyShellMetadata(nsh, { id, name, version }) {
     `NSH package metadata differs from nsh.json at ${nsh}`);
 }
 
-export async function runDesktopPackage(args, { root, readConfig, packageShell, verifyPackagedNsh }) {
+export async function runDesktopPackage(args, { root, readConfig, packageShell, verifyPackagedNsh, assemblePackage = assemble }) {
   const { values } = parseArgs({ args, options: {
     out: { type: 'string' }, sign: { type: 'boolean' }, 'smoke-sign': { type: 'boolean' },
     'runtime-file': { type: 'string' }, 'runtime-notice': { type: 'string' },
@@ -99,7 +99,14 @@ export async function runDesktopPackage(args, { root, readConfig, packageShell, 
   mkdirSync(path.dirname(output), { recursive: true });
   const work = mkdtempSync(path.join(path.dirname(output), '.nsh-package-'));
   try {
-    await assemble({ root, config, target, platform, signing, runtime, runtimeNotice, work, output, packageShell, verifyPackagedNsh });
+    // The sibling project preserves relative imports and holds crate sources until assembly writes their notices.
+    const project = config.updater ? mkdtempSync(path.join(root, '.nsh-package-project-')) : undefined;
+    try {
+      await assemblePackage({ root, config, target, platform, signing, runtime, runtimeNotice, work, output,
+        packageShell: options => packageShell({ ...options, project }), verifyPackagedNsh });
+    } finally {
+      if (project) rmSync(project, { recursive: true, force: true });
+    }
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

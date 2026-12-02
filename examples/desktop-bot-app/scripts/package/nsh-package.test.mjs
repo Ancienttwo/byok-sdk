@@ -6,8 +6,9 @@ import path from 'node:path';
 import { sdkNativeAssetTargets, sdkPackagingAssetLayout } from '@byok-sdk/client';
 import { appImageRuntimeLayout, verifyAppImagePrefix } from './appimage-runtime.mjs';
 import { auditAppImageRuntime, auditLinuxLinks, buildAppImage, buildDeb, stageLinuxInstall, verifyLinuxMetadata } from './nsh-linux.mjs';
-import { packageLayout } from './nsh-package.mjs';
+import { packageLayout, runDesktopPackage } from './nsh-package.mjs';
 import { finishMac, finishWindows, injectHost, verifyKoffi } from './nsh-sign.mjs';
+import { noticesText } from './notices.mjs';
 
 const { it, afterEach } = await (process.env.VITEST ? import('vitest') : import('node:test'));
 const temp = [];
@@ -22,6 +23,42 @@ function scratch() {
 }
 
 afterEach(() => { for (const dir of temp.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+
+it('keeps the updater project through crate notices and removes it on either assembly outcome', async () => {
+  const root = scratch();
+  const args = process.platform === 'linux' ? ['--runtime-file', 'fixture', '--runtime-notice', 'fixture'] : [];
+  const licenseFile = path.join(root, 'NODE-LICENSE');
+  writeFileSync(licenseFile, 'Node fixture license');
+  const config = { ...appConfig, updater: { url: 'https://example.test/latest.json', publicKey: 'fixture' } };
+  for (const fail of [false, true]) {
+    let project;
+    const assemblyFailure = new Error('fixture assembly failed after reading notices');
+    const packageRun = runDesktopPackage(args, {
+      root,
+      readConfig: () => config,
+      async packageShell({ project: dir }) {
+        project = dir;
+        const where = path.join(dir, 'ext', 'byok-nsh-adapter');
+        mkdirSync(where, { recursive: true });
+        writeFileSync(path.join(where, 'LICENSE'), 'Adapter fixture license');
+        return [{ name: 'byok-nsh-adapter', version: '0.1.0', license: 'MIT', where }];
+      },
+      async assemblePackage({ packageShell }) {
+        const crates = await packageShell({ config });
+        const notices = noticesText({
+          root, packages: [], node: { version: 'fixture', licenseFile }, firstParty: [],
+          nsh: { crates, embedded: [], systemLibraries: [] },
+        });
+        assert.match(notices, /Adapter fixture license/);
+        if (fail) throw assemblyFailure;
+      },
+    });
+    if (fail) await assert.rejects(packageRun, error => error === assemblyFailure);
+    else await packageRun;
+    assert.equal(path.dirname(project), root);
+    assert.equal(existsSync(project), false);
+  }
+});
 
 it('uses the NSH layout and signs Mac code inside out before notarizing and retrying staple', async () => {
   const root = scratch();

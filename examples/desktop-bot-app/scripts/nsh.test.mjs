@@ -487,6 +487,8 @@ test('NSH package updater config comes from the env pair', () => {
     /BYOK_UPDATE_FEED_URL.*without userinfo/);
   assert.throws(() => packageConfig(source, feed(' https://example.test/updates')),
     /BYOK_UPDATE_FEED_URL.*without.*whitespace/);
+  assert.throws(() => packageConfig(source, feed('https://example.test/updates\u0085')),
+    /BYOK_UPDATE_FEED_URL.*without.*whitespace/);
   assert.deepStrictEqual(packageConfig(source, feed('https://example.test/updates///')), {
     ...source,
     features: ['plot', 'updater'],

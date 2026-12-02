@@ -595,7 +595,7 @@ export function packageConfig(config, env) {
   assert.ok(feed && publicKey, 'Set both BYOK_UPDATE_FEED_URL and BYOK_UPDATE_PUBLIC_KEY to nonempty values');
   const parsed = URL.parse(feed);
   const authority = /^https:\/\/([^/]+)/u.exec(feed)?.[1];
-  assert.ok(parsed && authority && !/[?#\s\\]/u.test(feed)
+  assert.ok(parsed && authority && !/[?#\s\p{White_Space}\\]/u.test(feed)
     && !parsed.username && !parsed.password && !authority.includes('@'),
     'BYOK_UPDATE_FEED_URL must be an absolute https:// URL without userinfo, whitespace, a query, or a fragment');
   const url = feed.endsWith('/latest.json') ? feed : `${feed.replace(/\/+$/, '')}/latest.json`;
@@ -1173,26 +1173,20 @@ async function runPackage(args, pin) {
   await runDesktopPackage(args, {
     root: DESKTOP_APP_DIR,
     readConfig: env => packageConfig(JSON.parse(readFileSync(DEFAULT_APP_CONFIG, 'utf8')), env),
-    async packageShell({ config, ...options }) {
+    async packageShell({ config, project, ...options }) {
       const bin = await ensurePinnedNsh(pin);
-      if (!config.updater) return packageShellAt({ ...options, bin, pin, project: NSH_APP_DIR });
+      if (!project) return packageShellAt({ ...options, bin, pin, project: NSH_APP_DIR });
 
-      // Keep sibling imports and the adapter's relative Cargo dependency resolvable.
-      const project = mkdtempSync(join(DESKTOP_APP_DIR, '.nsh-package-project-'));
-      try {
-        makePackageProject(project, config);
-        const crates = packageShellAt({ ...options, bin, pin, project });
-        const buildOut = join(project, '.nsh', 'out');
-        withCargoGuardEnv(rustToolEnv(), env => {
-          execFileSync(bin, ['build', '--release', '--out', buildOut], {
-            cwd: project, env, stdio: 'inherit',
-          });
+      makePackageProject(project, config);
+      const crates = packageShellAt({ ...options, bin, pin, project });
+      const buildOut = join(project, '.nsh', 'out');
+      withCargoGuardEnv(rustToolEnv(), env => {
+        execFileSync(bin, ['build', '--release', '--out', buildOut], {
+          cwd: project, env, stdio: 'inherit',
         });
-        verifyPackagedBundle(buildOut, packageLayout(process.platform, config, options.out).nsh, project);
-        return crates;
-      } finally {
-        rmSync(project, { recursive: true, force: true });
-      }
+      });
+      verifyPackagedBundle(buildOut, packageLayout(process.platform, config, options.out).nsh, project);
+      return crates;
     },
     verifyPackagedNsh(dir, updater) {
       const capabilities = JSON.parse(readFileSync(join(dir, 'capabilities.json'), 'utf8'));
