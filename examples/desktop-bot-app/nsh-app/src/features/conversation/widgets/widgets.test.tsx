@@ -1,6 +1,10 @@
 import { describe, expect, open, test, type App } from "nsh/test";
+import config from "../../../../nsh.json";
 
 const launch = () => open("./widgets.fixture.tsx", { platform: "macos", width: 1200, height: 900 });
+
+/** A light theme color as `spanStyle` reports it. */
+const color = (name: "price-up" | "price-down") => `${config.theme.cssVars.light[name].toLowerCase()}ff`;
 
 async function show(app: App, name: string): Promise<void> {
   await app.press(`id:show-${name}`);
@@ -100,12 +104,36 @@ describe("read-only widget cards (ADR-053)", () => {
     expect(height(app, "widget-w34")).toBe(card);
   });
 
-  test("degraded counts the gaps in the snapshot and shows its source", async () => {
+  test("a degraded finance card is drawn, counts the gaps in its snapshot and shows its source", async () => {
     const app = await launch();
-    await show(app, "degraded");
+    await show(app, "w06");
+    expect(app.shows("text:Unsupported widget: relative_trend (spec version 1)")).toBe(false);
     expect(notice(app, "widget-w6", "Missing values: 3")).toBe(true);
     expect(app.texts()).toContain("HBLH · As of 2026-11-27");
     expect(app.texts()).toContain("findata · get_relative_performance · w6 · revision 1");
+
+    // A moving average's warm-up nulls are not gaps (F2).
+    await show(app, "price without volume");
+    expect(notice(app, "widget-w40", "Missing values: 1")).toBe(true);
+  });
+
+  test("a finance drawing that fails shows its Data table at the card's height", async () => {
+    const app = await launch();
+    await show(app, "w14");
+    const card = height(app, "widget-w14");
+    await show(app, "broken change_list");
+    expect(notice(app, "widget-w96", "This card could not be drawn.")).toBe(true);
+    expect(app.count("id:widget-w96 >> role:table")).toBe(1);
+    expect(height(app, "widget-w96")).toBe(card);
+  });
+
+  test("the user's price colors replace the locale's on a finance card", async () => {
+    const app = await launch();
+    const up = "id:finance-change-0 >> text:▲ +2.31%";
+    await show(app, "w14");
+    expect(app.spanStyle(up).color).toBe(color("price-up"));
+    await app.press("id:set-red_up");
+    expect(app.spanStyle(up).color).toBe(color("price-down"));
   });
 
   test("a failed drawing shows the Data table at the same height, and a newer rev draws again", async () => {
@@ -152,7 +180,6 @@ describe("read-only widget cards (ADR-053)", () => {
   test("a component that is not drawn or a newer spec version has no control", async () => {
     const app = await launch();
     const cases = [
-      ["w06", "w6", "relative_trend", 1],
       ["unknown component", "w99", "hologram", 1],
       ["newer spec", "w92", "key_value", 2],
       ["newer choice", "w95", "choice", 2],
@@ -170,9 +197,30 @@ describe("read-only widget cards (ADR-053)", () => {
     await show(app, "w17");
     await app.press("label:Expand Data connection");
     expect(app.shows("role:tab[Data]")).toBe(true);
+    expect(app.shows("role:tab[Chart]")).toBe(false);
     expect(app.shows("role:table[Data connection]")).toBe(true);
     await app.keyboard.press("escape");
     expect(app.shows("role:tab[Data]")).toBe(false);
+  });
+
+  test("Expand on a finance card opens its Chart tab, and the Data tab holds its table", async () => {
+    const app = await launch();
+    const table = "role:table[Close, moving averages and volume · HKD]";
+    await show(app, "w04");
+    await app.press("label:Expand Close, moving averages and volume");
+    expect(app.accessibility("role:tab[Chart]")?.selected).toBe(true);
+    expect(app.shows(table)).toBe(false);
+    await app.press("role:tab[Data]");
+    expect(app.accessibility("role:tab[Data]")?.selected).toBe(true);
+    expect(app.shows(table)).toBe(true);
+  });
+
+  test("+N more on the event card opens the panel on its Data tab", async () => {
+    const app = await launch();
+    await show(app, "w11");
+    await app.press("id:finance-more");
+    expect(app.accessibility("role:tab[Data]")?.selected).toBe(true);
+    expect(app.shows("role:table[Corporate actions, 2026]")).toBe(true);
   });
 });
 

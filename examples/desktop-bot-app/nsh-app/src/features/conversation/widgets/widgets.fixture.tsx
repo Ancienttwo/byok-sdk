@@ -1,12 +1,13 @@
 import { mount, signal, Text, View, type JSX } from "nsh";
 import { Menu } from "nsh/desktop";
 import { ADDED, GOLDEN, LIVE_UPDATES } from "../../../../../src/widgets/fixtures.ts";
-import type { HostItem } from "../../../../../src/widgets/types.ts";
+import type { FinanceItem, HostItem } from "../../../../../src/widgets/types.ts";
 import { openAllowedExternalUrl } from "../../../links.ts";
 import { Button, MarkdownView, Progress } from "../../../ui/index.ts";
+import type { PriceConvention } from "../../../ui/price.ts";
 import { WidgetConfirmation } from "./ActionCard.tsx";
 import { actionOf, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./actions.ts";
-import { loadWidgetTranslations, type ActionItem, type DrawnItem } from "./catalog.ts";
+import { loadWidgetTranslations, type ActionItem, type DrawnItem, type PanelTab } from "./catalog.ts";
 import { dataTables } from "./data.ts";
 import { WidgetCard, WidgetPanel } from "./WidgetCard.tsx";
 import { WidgetShell } from "./WidgetShell.tsx";
@@ -20,6 +21,8 @@ const revised = signal(false);
 const replaced = signal(false);
 const tab = signal(0);
 const expanded = signal(false);
+const panelTab = signal<PanelTab>("data");
+const priceConvention = signal<PriceConvention | undefined>(undefined);
 const linkOutcome = signal("none");
 
 /** What the owner of an action card keeps. */
@@ -47,6 +50,7 @@ const CONTROLS: Readonly<Record<string, () => void>> = {
   accepted: () => accepted.set(true),
   "ask rev 1": () => asked.set({ widgetId: "w18", rev: 1, actionId: "watchlist.remove" }),
   "other widget": () => replaced.update((on) => !on),
+  red_up: () => priceConvention.set("red_up"),
 };
 
 const golden = (name: string): HostItem => [...GOLDEN, ...LIVE_UPDATES].find((fixture) => fixture.name === name)!.item;
@@ -85,6 +89,13 @@ const FOREIGN_BLOCK = {
   ...envelope, id: "w93", component: "tabs",
   props: { tabs: [{ label: "Only", blocks: [{ component: "choice", props: {} }, { component: "status", props: { label: "Kept", variant: "positive" } }] }] },
 } as unknown as HostItem;
+// The Host refuses a change_list row without `series` too. It stands for a valid item whose drawing throws: the card
+// reads each row's `series`, and the Data table does not (ADR-053 D7.8 `failed`).
+const WATCHLIST = golden("w14") as Extract<FinanceItem, { component: "change_list" }>;
+const BROKEN_CHANGES = {
+  ...WATCHLIST, id: "w96",
+  snapshot: { ...WATCHLIST.snapshot, items: WATCHLIST.snapshot.items.map(({ code, name, changePercent, note }) => ({ code, name, changePercent, note })) },
+} as unknown as HostItem;
 
 function Stage(props: { item: HostItem; allowedOrigins?: readonly string[] }) {
   return (
@@ -93,7 +104,11 @@ function Stage(props: { item: HostItem; allowedOrigins?: readonly string[] }) {
         item={props.item}
         tab={tab()}
         onTabChange={(next) => tab.set(next)}
-        onExpand={() => expanded.set(true)}
+        onExpand={(_, next) => {
+          panelTab.set(next);
+          expanded.set(true);
+        }}
+        priceConvention={priceConvention()}
         allowedOrigins={props.allowedOrigins}
         draft={draft()}
         status={status()}
@@ -109,7 +124,14 @@ function Stage(props: { item: HostItem; allowedOrigins?: readonly string[] }) {
         onClose={() => asked.set(null)}
         onSubmit={submit}
       />
-      <WidgetPanel item={props.item} open={expanded()} onOpenChange={(open) => expanded.set(open)} />
+      <WidgetPanel
+        item={props.item}
+        open={expanded()}
+        tab={panelTab()}
+        onTabChange={(next) => panelTab.set(next)}
+        onOpenChange={(open) => expanded.set(open)}
+        priceConvention={priceConvention()}
+      />
     </View>
   );
 }
@@ -164,10 +186,8 @@ const CASES: Readonly<Record<string, () => JSX.Element>> = {
   "unknown component": () => <Stage item={UNKNOWN} />,
   "newer spec": () => <Stage item={NEWER_SPEC} />,
   "foreign block": () => <Stage item={FOREIGN_BLOCK} />,
+  "broken change_list": () => <Stage item={BROKEN_CHANGES} />,
   "live progress": () => <Stage item={golden(revised() ? "w22 rev 2" : "w22")} />,
-  degraded: () => (
-    <WidgetShell item={golden("w06")} tables={() => []} draw={() => <Text>Drawing</Text>} onExpand={() => {}} />
-  ),
   "failed drawing": () => (
     <WidgetShell
       item={{ ...KEY_VALUE, rev: revised() ? 2 : 1 }}
