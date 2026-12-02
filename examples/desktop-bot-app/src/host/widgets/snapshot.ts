@@ -15,19 +15,18 @@ const invalidPayload = () => refuseWidget(
   'snapshot_invalid', 'invalid-payload', '', 'The data tool result must provide a structured payload or one JSON text item',
 );
 
-/** D5 rules 1–3. The daemon records only root-agent, direct MCP observations from the frozen task configuration. */
-export function resolveSnapshot(observations: DaemonTaskMcpObservations, ref: SnapshotRef): WidgetOutcome<unknown> | { afterRevision: number } {
-  if (observations.status !== 'active') return snapshotRefUnavailable();
-  const { entries, revision, toolsetServers } = observations;
-  const binding = toolsetServers[ref.server];
-  if (binding === undefined) return snapshotRefUnresolved();
-  if (binding.exposure === 'search') return snapshotRefUnavailable();
+type ToolUse = Extract<DaemonTaskMcpObservation, { type: 'tool_use' }>;
+type ToolResult = Extract<DaemonTaskMcpObservation, { type: 'tool_result' }>;
 
-  const sameTool = ({ mcp }: DaemonTaskMcpObservation) => mcp.server === ref.server && mcp.tool === ref.tool;
-  let matched: Extract<DaemonTaskMcpObservation, { type: 'tool_use' }> | undefined;
+function sameTool({ mcp }: DaemonTaskMcpObservation, ref: SnapshotRef): boolean {
+  return mcp.server === ref.server && mcp.tool === ref.tool;
+}
+
+function matchingUse(entries: readonly DaemonTaskMcpObservation[], ref: SnapshotRef): WidgetOutcome<ToolUse | undefined> {
+  let matched: ToolUse | undefined;
   let uncertain = false;
   for (const entry of entries) {
-    if (entry.type !== 'tool_use' || !sameTool(entry)) continue;
+    if (entry.type !== 'tool_use' || !sameTool(entry, ref)) continue;
     if (entry.payloadOmitted || !isPlainObject(entry.input)) {
       uncertain = true;
     } else if (isDeepStrictEqual(entry.input, ref.input)) {
@@ -37,21 +36,25 @@ export function resolveSnapshot(observations: DaemonTaskMcpObservations, ref: Sn
       matched = entry;
     }
   }
-  if (uncertain) return snapshotRefUnavailable();
-  if (matched === undefined) return { afterRevision: revision };
+  return uncertain ? snapshotRefUnavailable() : { ok: true, value: matched };
+}
 
+function pairedResult(entries: readonly DaemonTaskMcpObservation[], matched: ToolUse, ref: SnapshotRef): WidgetOutcome<ToolResult | undefined> {
   const { toolCallId } = matched;
   if (toolCallId === undefined) return snapshotRefUnavailable();
-  let result: Extract<DaemonTaskMcpObservation, { type: 'tool_result' }> | undefined;
+  let result: ToolResult | undefined;
   for (const entry of entries) {
+    if (entry.type === 'tool_result' && entry.toolCallId === undefined && sameTool(entry, ref)) return snapshotRefUnavailable();
     if (entry === matched || entry.toolCallId !== toolCallId) continue;
     if (entry.type !== 'tool_result' || result !== undefined) return snapshotRefUnavailable();
     result = entry;
   }
-  if (result === undefined) return { afterRevision: revision };
+  return { ok: true, value: result };
+}
 
+function decodePayload(result: ToolResult, ref: SnapshotRef): WidgetOutcome<unknown> {
   // The index marks events beyond min(maxInlineEventBytes, 64 KiB) as omitted before it retains any payload.
-  if (result.payloadOmitted || !sameTool(result) || result.isError !== false) return snapshotRefUnavailable();
+  if (result.payloadOmitted || !sameTool(result, ref) || result.isError !== false) return snapshotRefUnavailable();
   const { output } = result;
   if (!isPlainObject(output) || !Array.isArray(output.content)) return snapshotRefUnavailable();
   if (Object.hasOwn(output, 'structuredContent')) return { ok: true, value: output.structuredContent };
@@ -62,4 +65,20 @@ export function resolveSnapshot(observations: DaemonTaskMcpObservations, ref: Sn
   } catch {
     return invalidPayload();
   }
+}
+
+/** D5 rules 1–3. The daemon records only root-agent, direct MCP observations from the frozen task configuration. */
+export function resolveSnapshot(observations: DaemonTaskMcpObservations, ref: SnapshotRef): WidgetOutcome<unknown> | { afterRevision: number } {
+  if (observations.status !== 'active') return snapshotRefUnavailable();
+  const { entries, revision, toolsetServers } = observations;
+  const binding = toolsetServers[ref.server];
+  if (binding === undefined) return snapshotRefUnresolved();
+  if (binding.exposure === 'search') return snapshotRefUnavailable();
+
+  const matched = matchingUse(entries, ref);
+  if (!matched.ok) return matched;
+  if (matched.value === undefined) return { afterRevision: revision };
+  const result = pairedResult(entries, matched.value, ref);
+  if (!result.ok) return result;
+  return result.value === undefined ? { afterRevision: revision } : decodePayload(result.value, ref);
 }

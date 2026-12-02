@@ -90,7 +90,9 @@ export class WidgetService {
     if (outcome.ok) this.#options.changed();
     else if (outcome.failure.error === 'snapshot_invalid') {
       // A validator issue can include the supplied pointer or a key from the data tool result.
-      outcome = refuseWidget('snapshot_invalid', outcome.failure.reason, '', 'The data tool result did not provide a valid snapshot');
+      const { reason, truncated } = outcome.failure;
+      const safe = refuseWidget('snapshot_invalid', reason, '', 'The data tool result did not provide a valid snapshot');
+      outcome = { ...safe, failure: { ...safe.failure, truncated } };
     }
     return Response.json(outcome);
   }

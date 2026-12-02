@@ -1,3 +1,4 @@
+import { WIDGET_LIMITS } from './limits.ts';
 import type { FinanceModelArgs, FinanceSnapshotMap, ModelArgs, SnapshotRef, WidgetItemId } from './spec.ts';
 import type { FinanceItem, HostItem, WidgetErrorCode } from './types.ts';
 
@@ -34,7 +35,7 @@ export type HostSituation =
   | 'no result within the wait'
   | 'called only in an earlier task'
   | 'called twice with the same input'
-  | 'activity tail evicted'
+  | 'observation index overflowed'
   | 'result is an error'
   | 'task cancelled or ended'
   | 'eight widgets in this turn'
@@ -487,6 +488,27 @@ const tableArgs = { component: 'metric_table', props: {}, snapshotRef: at(C_TABL
 const eventArgs = { component: 'event_timeline', props: {}, snapshotRef: at(C_ACT) } satisfies FinanceModelArgs;
 const changeArgs = { component: 'change_list', props: {}, snapshotRef: at(C_WATCH) } satisfies FinanceModelArgs;
 
+export const CHANGE_LIST_BYTE_ARGS = { ...changeArgs, snapshotRef: at(C_WATCH, '/watchlist') } satisfies FinanceModelArgs;
+
+/** Pad valid notes so the single ASCII snapshot fits exactly into the test's tool result event. */
+export function changeListSnapshotOfSize(bytes: number): FinanceSnapshotMap['change_list'] {
+  const snapshot = {
+    asOf: END,
+    items: Array.from({ length: 48 }, (_, row) => ({
+      code: `W${row + 1}`, name: `Company ${row + 1}`, changePercent: 1.25,
+      series: Array.from({ length: WIDGET_LIMITS.seriesPoints }, (_, point) => 1000 + row + point), note: '',
+    })),
+  };
+  let remaining = bytes - JSON.stringify(snapshot).length;
+  for (const item of snapshot.items) {
+    const characters = Math.min(remaining, WIDGET_LIMITS.financeDetailChars);
+    item.note = 'x'.repeat(characters);
+    remaining -= characters;
+  }
+  if (remaining !== 0) throw new Error('The requested fixture size exceeds its note budget');
+  return snapshot;
+}
+
 const newReportMetrics = [
   { id: 'ebitda', label: 'EBITDA', kind: 'amount' as const },
   { id: 'headcount', label: 'Headcount', kind: 'count' as const },
@@ -752,7 +774,7 @@ export const HOST_REFUSED: readonly HostFixture[] = [
     error: 'snapshot_ref_unresolved',
   },
   { name: 'two calls with the same input', args: newPriceChart, situation: 'called twice with the same input', error: 'snapshot_ref_ambiguous' },
-  { name: 'an evicted activity tail', args: newPriceChart, situation: 'activity tail evicted', error: 'snapshot_ref_unavailable' },
+  { name: 'an evicted activity tail', args: newPriceChart, situation: 'observation index overflowed', error: 'snapshot_ref_unavailable' },
   {
     name: 'w29 with an error result',
     args: { component: 'price_chart', props: { title: 'Daily close', code: 'TMSQ' }, snapshotRef: at(C_TMSQ, '/series') },
