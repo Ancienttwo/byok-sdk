@@ -140,8 +140,15 @@ export function updateBot(state: CollaborationState, action: UpdateBotAction, mo
  * Host persona mode (#879): the Bot takes the Host's profile revision and no projection is queued.
  */
 export function writeSnapshotBot(state: CollaborationState, row: TeamSnapshotBot, models: Record<string, ExecutionTemplate>, readOnlyToolsets: readonly string[] = []): void {
-  const bot = state.team.bots[row.id];
-  if (state.team.external?.persona) { writeHostProfile(state, bot, row, models, readOnlyToolsets); return; }
+  const write = state.team.external?.persona ? writeHostProfile : writeOwnProfile;
+  write(state, state.team.bots[row.id], row, models, readOnlyToolsets);
+  // Not in the persona projection, so a change of it is no profile change.
+  const bot = state.team.bots[row.id]!;
+  if (row.dreaming === false) bot.dreaming = false;
+  else delete bot.dreaming;
+}
+function writeOwnProfile(state: CollaborationState, bot: BotProfile | undefined, row: TeamSnapshotBot, models: Record<string, ExecutionTemplate>,
+  readOnlyToolsets: readonly string[]): void {
   const { skills, toolsets } = row;
   if (bot) {
     if (bot.name !== row.name || bot.role !== row.role || bot.persona !== row.persona || bot.model !== row.model

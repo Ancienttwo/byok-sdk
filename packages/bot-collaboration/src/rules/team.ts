@@ -26,6 +26,8 @@ export interface TeamSnapshotBot {
   id: string; name: string; role: string; persona: string; model: string; mainBot: boolean; profileRevision?: string;
   /** #1319: the Bot stays in the team but takes no new K8 work. A later snapshot without it restores the Bot. */
   participation?: 'suspended';
+  /** #2549: the Bot opted out of dreaming. Absent: it follows the Host-wide `BotOptions.dreaming`, the only policy authority. */
+  dreaming?: false;
   /** #2578: Host-owned logical skill ids merged into the Bot's execution template as `requiredSkills` (empty normalizes to omitted). */
   skills?: readonly SkillId[];
   /** Host-owned read-only toolset IDs merged into the Bot's execution as `requiredToolsets` (empty normalizes to omitted). */
@@ -147,7 +149,8 @@ export function teamSnapshot(value: unknown): TeamSnapshot {
   }
   const bots = row.bots.map(bot => {
     if (!bot || typeof bot !== 'object' || !text(bot.id) || !bot.id || !text(bot.name) || !text(bot.role) || !text(bot.persona)
-      || !text(bot.model) || typeof bot.mainBot !== 'boolean' || bot.participation !== undefined && bot.participation !== 'suspended') {
+      || !text(bot.model) || typeof bot.mainBot !== 'boolean' || bot.participation !== undefined && bot.participation !== 'suspended'
+      || bot.dreaming !== undefined && bot.dreaming !== false) {
       throw new Error('Invalid team snapshot Bot');
     }
     // The id becomes the projection agentRef and a home directory name. Bot rows are plain object keys, so an id
@@ -158,8 +161,9 @@ export function teamSnapshot(value: unknown): TeamSnapshot {
     const skills = botSkills(bot.skills), toolsets = botToolsets(bot.toolsets);
     const row: TeamSnapshotBot = { id: bot.id, name: bot.name, role: bot.role, persona: bot.persona, model: bot.model, mainBot: bot.mainBot,
       ...(bot.profileRevision === undefined ? {} : { profileRevision: profileRevision(bot.profileRevision) }),
-      // Only a suspended row carries the field, so a snapshot without it keeps its evidence.
+      // Only a row that sets a field carries it, so a snapshot without it keeps its evidence.
       ...(bot.participation ? { participation: bot.participation } : {}),
+      ...(bot.dreaming === undefined ? {} : { dreaming: bot.dreaming }),
       ...(skills === undefined ? {} : { skills }), ...(toolsets === undefined ? {} : { toolsets }) };
     // A projection that the server refuses would leave the Bot never ready, so the snapshot is refused first.
     if (!AgentHomeProjectionValueSchema.safeParse(profileProjection(row)).success) throw new Error('Team snapshot Bot projection is too large');

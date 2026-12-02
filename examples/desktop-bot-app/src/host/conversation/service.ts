@@ -146,10 +146,13 @@ export class ConversationService {
       const refusal = checkSkills(effectiveSkills, skillsRevision);
       if (refusal) return refusal;
     }
+    if (value.dreaming !== undefined && typeof value.dreaming !== 'boolean') throw new BridgeError('invalid_params', 'dreaming must be a boolean');
+    const dreaming = value.dreaming ?? prior?.dreaming;
     await this.#conversation.saveBot({
       ...profile,
       ...(selection === undefined ? {} : { toolsets: selection }),
       ...(skills === undefined ? {} : { skills }),
+      ...(dreaming === false ? { dreaming: false as const } : {}),
     });
     this.changed();
     return null;

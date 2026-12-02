@@ -3,7 +3,7 @@ import { Text, View } from "nsh";
 import type { BotMemory } from "../../../../src/host/conversation/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { botMemory, reloadBotMemory } from "../../store.ts";
-import { Button, Spinner } from "../../ui/index.ts";
+import { Button, Spinner, Switch } from "../../ui/index.ts";
 
 type MemoryRead =
   | { readonly state: "loading" }
@@ -68,8 +68,16 @@ function Row(props: { label: string; value: string; testID: string }) {
   );
 }
 
-/** The Memory tab of a Bot's profile: `MEMORY.md` against its limit, the notes, and the last and next dream. */
-export function BotMemoryPanel(props: { botId: string }) {
+/**
+ * The Memory tab of a Bot's profile: `MEMORY.md` against its limit, the notes, the last and next dream, and the
+ * dreaming switch, which the editor saves with the profile.
+ */
+export function BotMemoryPanel(props: {
+  botId: string;
+  dreaming: boolean;
+  disabled: boolean;
+  onDreamingChange: (dreaming: boolean) => void;
+}) {
   const read = () => memoryRead(props.botId);
   const ready = () => {
     const current = read();
@@ -116,6 +124,16 @@ export function BotMemoryPanel(props: { botId: string }) {
           </View>
         )}
       </If>
+      <View class="gap-1">
+        <Switch
+          testID="conv-memory-dreaming"
+          label={t("memory.dreaming")}
+          checked={props.dreaming}
+          disabled={props.disabled}
+          onChange={props.onDreamingChange}
+        />
+        <Text class="text-xs text-muted-foreground">{t("memory.dreamingHint")}</Text>
+      </View>
     </View>
   );
 }

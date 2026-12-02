@@ -12,6 +12,8 @@ export interface BotProfile {
   readonly toolsets?: readonly string[];
   /** Reserved for per-Bot skill selection. */
   readonly skills?: readonly string[];
+  /** Opts the Bot out of dreaming. Absent: it follows the Host-wide setting. */
+  readonly dreaming?: false;
 }
 
 /** A roster row. Archive is irreversible: K8 refuses an archived Bot in any later snapshot. */

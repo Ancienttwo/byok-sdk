@@ -74,6 +74,10 @@ export function ProfileEditor(props: ProfileEditorProps) {
     const unchanged = selection.size === savedSkills.length && savedSkills.every(saved => selection.has(saved));
     skillDraft.set(unchanged ? null : { ids: [...selection].sort(), revision: skillDraft()?.revision ?? library.revision });
   };
+  const savedDreaming = props.initial.dreaming !== false;
+  const dreamingDraft = signal<boolean | null>(null);
+  const dreaming = () => dreamingDraft() ?? savedDreaming;
+  const toggleDreaming = (checked: boolean) => dreamingDraft.set(checked === savedDreaming ? null : checked);
   const confirmArchive = signal(false);
   const command = createCommand();
   const edit = (patch: Partial<BotProfile>) => profile.update((current) => ({ ...current, ...patch }));
@@ -135,13 +139,15 @@ export function ProfileEditor(props: ProfileEditorProps) {
     return (!props.creating && current.model === props.initial.model) || (model !== undefined && availability(model).selectable);
   };
   const save = async () => {
-    const { toolsets: _toolsets, skills: _skills, ...current } = profile();
+    const { toolsets: _toolsets, skills: _skills, dreaming: _dreaming, ...current } = profile();
     const selection = toolsetDraft();
     const skillSelection = skillDraft();
+    const dreamingSelection = dreamingDraft();
     const params = {
       ...current,
       ...(selection ? { toolsets: selection.ids, toolsetsRevision: selection.revision } : {}),
       ...(skillSelection ? { skills: skillSelection.ids, skillsRevision: skillSelection.revision } : {}),
+      ...(dreamingSelection === null ? {} : { dreaming: dreamingSelection }),
     };
     if (await command.run(() => saveBot(params))) {
       props.onDone(current.id);
@@ -178,7 +184,12 @@ export function ProfileEditor(props: ProfileEditorProps) {
           </Tabs>
         </If>
         <If when={tab() === "memory"}>
-          <BotMemoryPanel botId={props.initial.id} />
+          <BotMemoryPanel
+            botId={props.initial.id}
+            dreaming={dreaming()}
+            disabled={command.busy()}
+            onDreamingChange={toggleDreaming}
+          />
         </If>
         <If when={!props.creating && !supportsToolsets()}>
           <Text class="text-xs text-muted-foreground">{t("mcp.refusal.mcp_toolset_model_unsupported")}</Text>
@@ -324,16 +335,14 @@ export function ProfileEditor(props: ProfileEditorProps) {
           </View>
         </If>
         <View class="flex-row flex-wrap items-center gap-2">
-          <If when={tab() !== "memory"}>
-            <Button
-              testID="conv-profile-save"
-              loading={command.busy() && !confirmArchive()}
-              disabled={command.busy() || !complete()}
-              onPress={() => void save()}
-            >
-              {t("common.save")}
-            </Button>
-          </If>
+          <Button
+            testID="conv-profile-save"
+            loading={command.busy() && !confirmArchive()}
+            disabled={command.busy() || !complete()}
+            onPress={() => void save()}
+          >
+            {t("common.save")}
+          </Button>
           <Button
             testID="conv-profile-close"
             variant="outline"
