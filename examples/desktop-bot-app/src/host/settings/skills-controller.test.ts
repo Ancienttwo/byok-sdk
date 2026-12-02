@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { SkillRegistry, SkillRegistryError } from '@byok-sdk/client';
 import { CONFIGURED_SKILLS_MAX_ITEMS } from '@byok-sdk/protocol';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { readSkillsLibrary, SkillsController, type SkillsDaemon, type SkillsUsePolicy } from './skills-controller.ts';
 import { SkillsDamagedError, skillsFile, skillsStore, type SkillsFile } from './skills-store.ts';
 
@@ -37,7 +37,10 @@ async function start(store: ReturnType<typeof skillsStore>, dataDir: string, pol
     status: () => ({ skills: registry.status() }),
     reloadSkills: (skills, revision) => registry.reload(skills, revision),
   };
-  return { library, registry, controller: new SkillsController(daemon, store, dataDir, policy, library) };
+  const changed = vi.fn();
+  const controller = new SkillsController(daemon, store, dataDir, library, changed);
+  controller.bindPolicy(policy);
+  return { library, registry, controller, changed };
 }
 
 const pack = { pack: 'uninstalled-pack' };
@@ -142,6 +145,30 @@ describe.runIf(process.env.CI === 'true')('Host skills controller', () => {
     expect(missing.skills).toMatchObject([{ id: 'local', status: 'missing', code: 'path_not_found' }]);
     expect(missing.revision).not.toBe(moved.revision);
     expect(registry.status().revision).toBe(sdkRevision);
+  });
+
+  it('refuses a stale remove when a missing folder becomes invalid without an SDK revision change', async () => {
+    const { root, store, dataDir } = await fixture();
+    const local = path.join(root, 'local');
+    const saved = { schemaVersion: 1, skills: { local: { path: local } } } as const;
+    await store.write(saved);
+    const { controller, registry, changed } = await start(store, dataDir);
+    const before = await controller.list();
+    const sdkRevision = registry.status().revision;
+    expect(before.skills).toMatchObject([{ id: 'local', status: 'missing', code: 'path_not_found' }]);
+
+    await mkdir(local);
+    await controller.reload();
+    const after = await controller.list();
+    expect(after.skills).toMatchObject([{ id: 'local', status: 'invalid', code: 'entry_missing' }]);
+    expect(after.revision).not.toBe(before.revision);
+    expect(registry.status().revision).toBe(sdkRevision);
+    expect(changed).toHaveBeenCalledOnce();
+    await expect(controller.remove({ id: 'local', expectedRevision: before.revision }))
+      .resolves.toMatchObject({ ok: false, code: 'skill_library_revision_conflict' });
+    expect(await store.read()).toEqual(saved);
+    expect(await controller.reload()).toEqual({ ok: true, library: after });
+    expect(changed).toHaveBeenCalledOnce();
   });
 
   it('queues reads and selection checks until an add commits and retains entries that go missing', async () => {

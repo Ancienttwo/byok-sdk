@@ -5,12 +5,15 @@
 import type { TurnCancelResult } from '@byok-sdk/bot-collaboration/host-kit';
 import type { JsonValue as Json } from '@byok-sdk/core';
 import type { BotMemory, ConversationSnapshot } from '../../host/conversation/types.ts';
+import type { SkillRefusal, SkillsSelectionRefusal } from '../../host/settings/types.ts';
 import type { BotProfile } from '../../host/store/types.ts';
 import type { BridgeDomain } from '../domain.ts';
 
 export interface SaveBotParams extends BotProfile {
   /** Required when submitting a toolset selection, including an explicit empty selection. */
   readonly toolsetsRevision?: string;
+  /** Required when submitting a skill selection, including an explicit empty selection. */
+  readonly skillsRevision?: string;
 }
 
 export type BotToolsetRefusal = {
@@ -19,11 +22,13 @@ export type BotToolsetRefusal = {
   readonly message: string;
 };
 
+export type BotSkillRefusal = SkillsSelectionRefusal | SkillRefusal<'skill_model_unsupported'>;
+
 export interface K8Methods {
   /** The rail, the brand's roles, the model choices with each one's runtime, and the selected Bot's conversation. */
   'k8.view': { params: { botId: string | null }; result: ConversationSnapshot };
   /** Creates (under a renderer-made id, reused on retry) or edits a Bot. */
-  'k8.saveBot': { params: SaveBotParams; result: null | BotToolsetRefusal };
+  'k8.saveBot': { params: SaveBotParams; result: null | BotToolsetRefusal | BotSkillRefusal };
   /** Archives a Bot for good. */
   'k8.archiveBot': { params: { id: string }; result: null };
   /** One send keyed by the renderer's action id, reused on retry. */

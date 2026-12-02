@@ -4,12 +4,13 @@
  */
 import type { BridgeDomain } from '../domain.ts';
 import type {
-  DeviceParams, DeviceView, DreamingSetting, HostSettings, RemoveToolsetParams,
-  SaveToolsetParams, ToolsetMutationResult, ToolsetRegistryView,
+  AddSkillFolderParams, DeviceParams, DeviceView, DreamingSetting, HostSettings, RemoveSkillParams, RemoveToolsetParams,
+  SaveToolsetParams, SkillsLibraryView, SkillsMutationResult, ToolsetMutationResult, ToolsetRegistryView,
 } from '../../host/settings/types.ts';
 
 export type {
-  DesktopMcpToolsetRefusalCode, DeviceParams, RemoveToolsetParams, SaveToolsetParams,
+  AddSkillFolderParams, DesktopMcpToolsetRefusalCode, DeviceParams, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams,
+  SkillsLibraryView, SkillsMutationResult,
   ToolsetMutationRefusal, ToolsetMutationResult, ToolsetRegistryView, ToolsetView,
 } from '../../host/settings/types.ts';
 
@@ -30,6 +31,12 @@ export interface SettingsMethods {
   'settings.saveToolset': { params: SaveToolsetParams; result: ToolsetMutationResult };
   'settings.removeToolset': { params: RemoveToolsetParams; result: ToolsetMutationResult };
   'settings.reloadToolsets': { params: undefined; result: ToolsetRegistryView };
+  'settings.skills': { params: undefined; result: SkillsLibraryView };
+  'settings.addSkillFolder': { params: AddSkillFolderParams; result: SkillsMutationResult };
+  'settings.removeSkill': { params: RemoveSkillParams; result: SkillsMutationResult };
+  'settings.reloadSkills': { params: undefined; result: SkillsMutationResult };
+  /** Main only: opens a native single-folder picker. */
+  'settings.pickSkillFolder': { params: undefined; result: { path: string } | null };
   /** Main only: opens a native single-file picker. */
   'settings.pickExecutable': { params: undefined; result: { path: string } | null };
   /** Main only: the OS's login item setting is the authority, read on every call. */
@@ -42,7 +49,8 @@ export const SETTINGS_DOMAIN = {
   renderer: [
     'settings.device', 'settings.get', 'settings.setDreaming', 'settings.exportDiagnostics',
     'settings.toolsets', 'settings.saveToolset', 'settings.removeToolset', 'settings.reloadToolsets',
+    'settings.skills', 'settings.addSkillFolder', 'settings.removeSkill', 'settings.reloadSkills',
   ],
-  main: ['settings.loginItem', 'settings.setLoginItem', 'settings.pickExecutable'],
+  main: ['settings.loginItem', 'settings.setLoginItem', 'settings.pickExecutable', 'settings.pickSkillFolder'],
   shellToHost: [],
 } as const satisfies BridgeDomain<SettingsMethods>;

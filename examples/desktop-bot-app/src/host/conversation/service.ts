@@ -1,9 +1,11 @@
 import path from 'node:path';
 import type { TurnCancelResult } from '@byok-sdk/bot-collaboration/host-kit';
+import { RequiredSkillsSchema } from '@byok-sdk/protocol';
 import type { ByokServer } from '@byok-sdk/server';
-import type { BotToolsetRefusal } from '../../bridge/domains/k8.ts';
+import type { BotSkillRefusal, BotToolsetRefusal } from '../../bridge/domains/k8.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { Conversation } from '../k8/conversation.ts';
+import type { CheckBotSkills } from '../settings/skills-controller.ts';
 import { StoreConflictError, UserBotToolsetsSchema, WidgetActionInputError, type HostStore } from '../store/store.ts';
 import type { BotProfile } from '../store/types.ts';
 import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
@@ -26,6 +28,13 @@ const record = (params: unknown, method: string): Record<string, unknown> => {
 function selectedToolsets(input: unknown): readonly string[] {
   if (Array.isArray(input) && input.length === 0) return [];
   const result = UserBotToolsetsSchema.safeParse(input);
+  if (!result.success) throw new BridgeError('invalid_params', result.error.issues[0]!.message);
+  return result.data;
+}
+
+function selectedSkills(input: unknown): readonly string[] {
+  if (Array.isArray(input) && input.length === 0) return [];
+  const result = RequiredSkillsSchema.safeParse(input);
   if (!result.success) throw new BridgeError('invalid_params', result.error.issues[0]!.message);
   return result.data;
 }
@@ -109,22 +118,39 @@ export class ConversationService {
   }
 
   /** Creates a Bot under the renderer's id (reused on retry) or edits one. K8's snapshot rules and the catalog judge it. */
-  async saveBot(params: unknown): Promise<null | BotToolsetRefusal> {
+  async saveBot(params: unknown, checkSkills: CheckBotSkills): Promise<null | BotToolsetRefusal | BotSkillRefusal> {
     const value = record(params, 'k8.saveBot');
     const profile: BotProfile = {
       id: text(value.id, 'id'), name: text(value.name, 'name'), role: text(value.role, 'role'), persona: text(value.persona, 'persona'), model: text(value.model, 'model'),
     };
     const selection = value.toolsets === undefined ? undefined : selectedToolsets(value.toolsets);
     const revision = selection === undefined ? undefined : text(value.toolsetsRevision, 'toolsetsRevision');
-    const effective = selection ?? this.#store.roster().bots.find(bot => bot.id === profile.id)?.toolsets ?? [];
-    if (effective.length > 0 && !this.#models().some(model => model.id === profile.model && model.mcpToolsets === true)) {
+    const prior = this.#store.roster().bots.find(bot => bot.id === profile.id);
+    const model = this.#models().find(choice => choice.id === profile.model);
+    const effective = selection ?? prior?.toolsets ?? [];
+    if (effective.length > 0 && model?.mcpToolsets !== true) {
       return { ok: false, code: 'mcp_toolset_model_unsupported', message: `Model ${profile.model} does not support MCP toolsets` };
     }
     if (effective.length > 0 || revision !== undefined) {
       const refusal = this.#checkToolsets(effective, revision);
       if (refusal) return refusal;
     }
-    await this.#conversation.saveBot(selection === undefined ? profile : { ...profile, toolsets: selection });
+    const skills = value.skills === undefined ? undefined : selectedSkills(value.skills);
+    const skillsRevision = skills === undefined && value.skillsRevision === undefined
+      ? undefined : text(value.skillsRevision, 'skillsRevision');
+    const effectiveSkills = skills ?? prior?.skills ?? [];
+    if (effectiveSkills.length > 0 && model?.skills !== true) {
+      return { ok: false, code: 'skill_model_unsupported', message: `Model ${profile.model} does not support skills` };
+    }
+    if (effectiveSkills.length > 0 || skillsRevision !== undefined) {
+      const refusal = checkSkills(effectiveSkills, skillsRevision);
+      if (refusal) return refusal;
+    }
+    await this.#conversation.saveBot({
+      ...profile,
+      ...(selection === undefined ? {} : { toolsets: selection }),
+      ...(skills === undefined ? {} : { skills }),
+    });
     this.changed();
     return null;
   }

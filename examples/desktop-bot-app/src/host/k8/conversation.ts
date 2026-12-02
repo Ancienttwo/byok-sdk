@@ -40,7 +40,7 @@ export class ReplyReadbackError extends Error {
 }
 
 function teamSnapshot(roster: Roster): TeamSnapshot {
-  return { revision: roster.revision, bots: roster.bots.map(({ skills: _skills, ...bot }) => ({ ...bot, mainBot: false })) };
+  return { revision: roster.revision, bots: roster.bots.map(bot => ({ ...bot, mainBot: false })) };
 }
 function sha256(text: string): string {
   return `sha256:${createHash('sha256').update(text).digest('hex')}`;
@@ -173,6 +173,22 @@ export class Conversation {
       ...Object.values(intents).filter(intent => intent.conclusion === undefined).map(({ execution, taskId }) => ({
         botId: execution.payload.agentRef.agentId,
         toolsets: [...(execution.payload.requiredToolsets ?? []), ...(executions[taskId]?.input.payload.requiredToolsets ?? [])],
+      })),
+    ];
+  }
+
+  /** A retained model or unfinished intent can still use a skill after its saved selection changes. */
+  activeSkillUses(): { botId: string; skills: readonly string[] }[] {
+    const { intents, executions } = this.bot.ledger.snapshot();
+    const { bots } = this.bot.snapshot().team;
+    return [
+      ...Object.values(bots).filter(bot => !bot.archived).map(bot => ({
+        botId: bot.id,
+        skills: [...(bot.skills ?? []), ...(bot.execution.payload.requiredSkills ?? [])],
+      })),
+      ...Object.values(intents).filter(intent => intent.conclusion === undefined).map(({ execution, taskId }) => ({
+        botId: execution.payload.agentRef.agentId,
+        skills: [...(execution.payload.requiredSkills ?? []), ...(executions[taskId]?.input.payload.requiredSkills ?? [])],
       })),
     ];
   }

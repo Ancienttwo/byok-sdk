@@ -30,6 +30,7 @@ const policy: AgentEgressPolicy = {
   transfers: { workspace: 'disabled', transcript: 'disabled', artifact: 'disabled' },
 };
 const checkToolsets = () => { throw new Error('Unexpected toolset selection'); };
+const checkSkills = () => { throw new Error('Unexpected skill selection'); };
 const WRITER = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'default' };
 
 interface Fixture {
@@ -352,8 +353,8 @@ it('shows a failed Turn with the server\'s task reason, and marks a Pi backgroun
   const fx = await open();
   const changed = vi.fn();
   const service = new ConversationService({ checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
-    brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, keyProfile: false }], changed });
-  await service.saveBot(WRITER);
+    brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, keyProfile: false }], changed });
+  await service.saveBot(WRITER, checkSkills);
   // A command the view reads signals the Host's view change.
   expect(changed).toHaveBeenCalled();
   const { turnId } = await service.send({ actionId: 'a1', botId: WRITER.id, text: 'Run it in the background' });
@@ -415,8 +416,8 @@ it('returns the cancellation outcome without a warning when the drain succeeds',
 it('reads a Bot\'s memory files and last dream, and marks a MEMORY.md over the SDK limit', async () => {
   const fx = await open(), homes = path.join(fx.root, 'homes'), home = path.join(homes, WRITER.id);
   const service = new ConversationService({ checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
-    brand: { roles: [] }, agentHomes: homes, models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, keyProfile: false }], changed: vi.fn() });
-  await service.saveBot(WRITER);
+    brand: { roles: [] }, agentHomes: homes, models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, keyProfile: false }], changed: vi.fn() });
+  await service.saveBot(WRITER, checkSkills);
   await mkdir(path.join(home, 'notes', 'people'), { recursive: true });
   await writeFile(path.join(home, 'MEMORY.md'), 'm'.repeat(100));
   await writeFile(path.join(home, 'notes', 'index.md'), 'n'.repeat(10));
@@ -440,9 +441,9 @@ it('reads a Bot\'s memory files and last dream, and marks a MEMORY.md over the S
 it('answers a Bot without a home or a dream as unavailable, and refuses an unknown Bot', async () => {
   const fx = await open();
   const service = new ConversationService({ checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
-    brand: { roles: [] }, agentHomes: path.join(fx.root, 'homes'), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, keyProfile: false }], changed: vi.fn() });
+    brand: { roles: [] }, agentHomes: path.join(fx.root, 'homes'), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, keyProfile: false }], changed: vi.fn() });
   try {
-    await service.saveBot(WRITER);
+    await service.saveBot(WRITER, checkSkills);
     expect(await service.memory({ botId: WRITER.id })).toEqual({ resident: null, notes: null, lastDream: null, nextDream: null });
     await expect(service.memory({ botId: 'nobody' })).rejects.toThrow('Unknown Bot nobody');
   } finally { service.close(); }
@@ -526,22 +527,22 @@ it('refuses a created or re-pointed Bot whose model is not in the catalog before
   await refused(fx, { ...WRITER, model: 'missing' }, /Unavailable model: missing/);
 });
 
-/** A composed adapter as the catalog reads it: its frozen descriptor's id, selection modes and `mcpToolsets`. */
-const composed = (id: string, selectionModes: string[], mcpToolsets?: boolean) =>
-  ({ descriptor: { id, selectionModes, capabilities: mcpToolsets === undefined ? {} : { mcpToolsets } } }) as unknown as Pick<RuntimeAdapter, 'descriptor'>;
+/** A composed adapter with the descriptor fields that the catalog reads. */
+const composed = (id: string, selectionModes: string[], mcpToolsets?: boolean, skills?: boolean) =>
+  ({ descriptor: { id, selectionModes, capabilities: { mcpToolsets, skills } } }) as unknown as Pick<RuntimeAdapter, 'descriptor'>;
 const BRAND = { instruction: 'reply', models: { pi: { label: 'Pi' }, claude: { label: 'Claude Code' }, codex: { label: 'Codex' } } };
 
 // Detection is no input: a composed runtime that is missing, signed out or version-blocked keeps its template (#2546).
 it.each([
   ['orders branded runtimes first, then unbranded ones in composition order, and leaves out one without device-default', BRAND,
     [composed('grok', ['device-default']), composed('codex', ['device-default'], false), composed('agy', ['byok'], true),
-      composed('claude', ['device-default'], true), composed('pi', ['device-default'], true)],
-    [{ id: 'pi', label: 'Pi', runtime: 'pi', mcpToolsets: true, keyProfile: false }, { id: 'claude', label: 'Claude Code', runtime: 'claude', mcpToolsets: true, keyProfile: false },
-      { id: 'codex', label: 'Codex', runtime: 'codex', mcpToolsets: false, keyProfile: false }, { id: 'grok', label: 'grok', runtime: 'grok', mcpToolsets: false, keyProfile: false }]],
+      composed('claude', ['device-default'], true), composed('pi', ['device-default'], true, true)],
+    [{ id: 'pi', label: 'Pi', runtime: 'pi', mcpToolsets: true, skills: true, keyProfile: false }, { id: 'claude', label: 'Claude Code', runtime: 'claude', mcpToolsets: true, skills: false, keyProfile: false },
+      { id: 'codex', label: 'Codex', runtime: 'codex', mcpToolsets: false, skills: false, keyProfile: false }, { id: 'grok', label: 'grok', runtime: 'grok', mcpToolsets: false, skills: false, keyProfile: false }]],
   ['defaults to the first composed runtime in brand order, skipping a branded one the Host did not compose',
     { instruction: 'reply', models: { codex: { label: 'Codex' }, claude: { label: 'Claude Code' } } },
     [composed('pi', ['device-default']), composed('claude', ['device-default'])],
-    [{ id: 'claude', label: 'Claude Code', runtime: 'claude', mcpToolsets: false, keyProfile: false }, { id: 'pi', label: 'pi', runtime: 'pi', mcpToolsets: false, keyProfile: false }]],
+    [{ id: 'claude', label: 'Claude Code', runtime: 'claude', mcpToolsets: false, skills: false, keyProfile: false }, { id: 'pi', label: 'pi', runtime: 'pi', mcpToolsets: false, skills: false, keyProfile: false }]],
 ])('catalog: %s', (_label, brand, adapters, choices) => {
   const catalog = executionCatalog(brand, 'device', adapters, []);
   expect(catalog.choices).toEqual(choices);
@@ -746,16 +747,30 @@ it('accepts 16 user toolsets for a Bot and refuses 17', async () => {
   const fx = await open(false, candidates);
   const service = new ConversationService({ checkToolsets: () => undefined, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }),
-    models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: true, keyProfile: false }], changed: vi.fn() });
+    models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: true, skills: false, keyProfile: false }], changed: vi.fn() });
   try {
     const toolsets = candidates.slice(0, 16);
-    await service.saveBot({ ...WRITER, toolsets, toolsetsRevision: '1' });
+    await service.saveBot({ ...WRITER, toolsets, toolsetsRevision: '1' }, checkSkills);
     expect(fx.store.roster().bots.map(bot => bot.toolsets)).toEqual([[...toolsets].sort()]);
     const before = fx.store.roster();
-    await expect(service.saveBot({ ...WRITER, toolsets: candidates, toolsetsRevision: '1' })).rejects.toThrow(BridgeError);
+    await expect(service.saveBot({ ...WRITER, toolsets: candidates, toolsetsRevision: '1' }, checkSkills)).rejects.toThrow(BridgeError);
     expect(fx.store.roster()).toEqual(before);
   } finally { service.close(); }
 }, 30_000);
+
+it('rejects malformed skills and a missing revision on an explicit clear before checking the library', async () => {
+  const fx = await open();
+  const service = new ConversationService({ checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+    brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }),
+    models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: true, keyProfile: false }], changed: vi.fn() });
+  try {
+    const before = fx.store.roster();
+    await expect(service.saveBot({ ...WRITER, skills: ['review', 'review'], skillsRevision: '1' }, checkSkills))
+      .rejects.toMatchObject({ code: 'invalid_params' });
+    await expect(service.saveBot({ ...WRITER, skills: [] }, checkSkills)).rejects.toMatchObject({ code: 'invalid_params' });
+    expect(fx.store.roster()).toEqual(before);
+  } finally { service.close(); }
+});
 
 /** A saved selection is judged by the same limit, so a row above it is refused as another store format. */
 it('reads 16 saved user toolsets for a Bot and refuses 17', async () => {
