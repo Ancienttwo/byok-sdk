@@ -49,7 +49,8 @@ interface FinanceLabels {
   readonly freeFloat: string;
   readonly summary: string;
   readonly movingAverage: (window: string) => string;
-  readonly withCurrency: (label: string, currency: string) => string;
+  /** A label with a currency or a marker after it. */
+  readonly qualified: (label: string, qualifier: string) => string;
   readonly cellAsOf: (date: string) => string;
   readonly changeSince: (date: string) => string;
   readonly more: (count: string) => string;
@@ -123,7 +124,7 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     freeFloat: "Free float",
     summary: "Summary",
     movingAverage: (window) => `MA${window}`,
-    withCurrency: (label, currency) => `${label} (${currency})`,
+    qualified: (label, qualifier) => `${label} (${qualifier})`,
     cellAsOf: (date) => `as of ${date}`,
     changeSince: (date) => `Change since ${date}`,
     more: (count) => `+${count} more`,
@@ -195,7 +196,7 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     freeFloat: "自由流通",
     summary: "摘要",
     movingAverage: (window) => `${window}日均线`,
-    withCurrency: (label, currency) => `${label}（${currency}）`,
+    qualified: (label, qualifier) => `${label}（${qualifier}）`,
     cellAsOf: (date) => `截至 ${date}`,
     changeSince: (date) => `自 ${date} 起变动`,
     more: (count) => `另有 ${count} 条`,
@@ -267,7 +268,7 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     freeFloat: "自由流通",
     summary: "摘要",
     movingAverage: (window) => `${window}日均線`,
-    withCurrency: (label, currency) => `${label}（${currency}）`,
+    qualified: (label, qualifier) => `${label}（${qualifier}）`,
     cellAsOf: (date) => `截至 ${date}`,
     changeSince: (date) => `自 ${date} 起變動`,
     more: (count) => `另有 ${count} 條`,
