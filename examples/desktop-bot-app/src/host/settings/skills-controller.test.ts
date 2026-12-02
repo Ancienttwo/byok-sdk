@@ -102,6 +102,16 @@ describe.runIf(process.env.CI === 'true')('Host skills controller', () => {
     expect(registry.status().revision).toBe(before);
   });
 
+  it('lists a saved UNC source as invalid and excludes it from the verified library', async () => {
+    const { store, dataDir } = await fixture();
+    const source = { path: '//server.invalid/share' };
+    await store.write({ schemaVersion: 1, skills: { remote: source } });
+    const { controller, library } = await start(store, dataDir);
+    expect(library.verified).toEqual({});
+    expect((await controller.list()).skills.find(skill => skill.id === 'remote'))
+      .toMatchObject({ status: 'invalid', code: 'path_unsafe', source });
+  });
+
   it('marks a saved folder with a new unsafe filename invalid and continues to load other skills', async () => {
     const { root, store, dataDir } = await fixture();
     const unsafe = await folder(root, 'unsafe');
@@ -218,6 +228,15 @@ describe.runIf(process.env.CI === 'true')('Host skills controller', () => {
     expect(await controller.list()).toEqual(initial);
     expect(await store.read()).toEqual(saved);
     expect(registry.status().revision).toBe(sdkRevision);
+  });
+
+  it('refuses adding a UNC path before saving it', async () => {
+    const { store, dataDir } = await fixture();
+    const { controller } = await start(store, dataDir);
+    const { revision } = await controller.list();
+    await expect(controller.add({ id: 'remote', path: '\\\\server.invalid\\share', expectedRevision: revision }))
+      .resolves.toMatchObject({ ok: false, code: 'path_unsafe' });
+    await expect(readFile(store.file)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('returns the registry refusal if the added skill changes before the daemon reloads it', async () => {

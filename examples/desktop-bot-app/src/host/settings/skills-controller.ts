@@ -4,6 +4,7 @@ import {
   type Daemon, type SkillEntryStatus, type SkillRegistryErrorCode, type SkillRegistryStatus,
 } from '@byok-sdk/client';
 import { CONFIGURED_SKILLS_MAX_ITEMS } from '@byok-sdk/protocol';
+import { isRecord } from './mcp-store.ts';
 import { SkillsDamagedError, type SkillsFile, type skillsStore } from './skills-store.ts';
 import type { AddSkillFolderParams, BrokenSkill, RemoveSkillParams, SkillBot,
   SkillsLibraryView, SkillsMutationResult, SkillsRevisionConflict, SkillsSelectionRefusal,
@@ -58,6 +59,10 @@ class AddSkillError extends Error {
   }
 }
 
+function hasNetworkPathPrefix(source: unknown): boolean {
+  return isRecord(source) && typeof source.path === 'string' && /^[\\/]{2}/.test(source.path);
+}
+
 function probeLibrary(file: string, saved: SkillsFile, addedId?: string): SkillsLibrary {
   const ids = Object.keys(saved.skills);
   if (ids.length > CONFIGURED_SKILLS_MAX_ITEMS) {
@@ -70,6 +75,10 @@ function probeLibrary(file: string, saved: SkillsFile, addedId?: string): Skills
   for (const id of ids.sort()) {
     const source = saved.skills[id]!;
     try {
+      // A network share is not a local folder, and probing it can contact the server.
+      if (hasNetworkPathPrefix(source)) {
+        throw new SkillRegistryError('path_unsafe', 'Choose a local skill folder.', { skillId: id });
+      }
       // With no pack store configured, the SDK still validates the source but never resolves an installed pack.
       const entry = new SkillRegistry({ [id]: source }).snapshot().skills.get(id)!;
       if (entry.sourceKind !== 'directory') {
