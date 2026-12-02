@@ -20,15 +20,17 @@ import { requestTaskAssertion } from '@byok-sdk/client/assertion-client';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import * as sdkServer from '@byok-sdk/server';
 import { Transcript } from '../../renderer/conversation/transcript.tsx';
-import { ADDED, HOST_REFUSED } from '../../widgets/fixtures.ts';
+import { ADDED, CHANGE_LIST_BYTE_ARGS, changeListSnapshotOfSize, GOLDEN, HOST_REFUSED, LIVE_UPDATES, type HostSituation } from '../../widgets/fixtures.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
-import type { BaseModelArgs, WidgetItemId } from '../../widgets/spec.ts';
+import type { BaseModelArgs, FinanceModelArgs, ModelArgs, SnapshotRef, WidgetItemId } from '../../widgets/spec.ts';
+import type { WidgetErrorCode } from '../../widgets/types.ts';
 import { composeHost, type ComposedHost } from '../compose.ts';
 import { Conversation } from '../k8/conversation.ts';
 import { HostStore } from '../store/store.ts';
 import type { WidgetCaller } from '../store/types.ts';
 import { encodeJson, WIDGET_CATALOG, WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset } from './protocol.ts';
 import { lateWidgetRoute, WidgetService } from './service.ts';
+import { resolveSnapshot } from './snapshot.ts';
 
 const OTHER_AUDIENCE = 'other-audience';
 const WRITER = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
@@ -156,7 +158,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     expect(changed).toHaveBeenCalled();
     // The Host spends each assertion once, so a second success needs a new one.
     expect((await task.call(JSON.stringify(progress(50, 'w1')))).result).toMatchObject({ structuredContent: { id: 'w1', rev: 2 } });
-    expect(failureOf(await task.call('{"component":"price_chart","props":{},"snapshotRef":{"server":"s","tool":"t","input":{}}}')).error).toBe('widget_unknown_component');
+    expect(failureOf(await task.call('{"component":"price_chart","props":{},"snapshotRef":{"server":"s","tool":"t","input":{}}}')).error).toBe('snapshot_ref_unresolved');
     expect(failureOf(await task.call('{"component":"progress","props":{"label":"","value":1e999}}')).error).toBe('widget_invalid');
     expect(store.widgets(WRITER.id)).toMatchObject([{ anchor: 1, item: { id: 'w1', rev: 2, props: { value: 50 } } }]);
     expect((await handlers['k8.view']({ botId: WRITER.id })).conversation!.items.filter(item => item.kind === 'widget'))
@@ -413,6 +415,234 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
   });
 });
 
+type Observation = sdkClient.DaemonTaskMcpObservation;
+type Observations = sdkClient.DaemonTaskMcpObservations;
+type ResultObservation = Extract<Observation, { type: 'tool_result' }>;
+type WaitForObservations = sdkClient.Daemon['waitForTaskMcpObservations'];
+
+function financeArgs(args: ModelArgs): FinanceModelArgs {
+  if (!('snapshotRef' in args)) throw new Error('Expected a finance fixture');
+  return args;
+}
+
+function hostFixture(situation: HostSituation) {
+  const fixture = HOST_REFUSED.find(fixture => fixture.situation === situation)!;
+  return { ...fixture, args: financeArgs(fixture.args) };
+}
+
+const mcpOf = ({ server, tool }: SnapshotRef) => ({ server, tool });
+const toolUse = (ref: SnapshotRef, toolCallId = 'data-call') =>
+  ({ type: 'tool_use', mcp: mcpOf(ref), toolCallId, input: ref.input }) as const;
+const toolResult = (ref: SnapshotRef, output: unknown): ResultObservation =>
+  ({ type: 'tool_result', mcp: mcpOf(ref), toolCallId: 'data-call', isError: false, output });
+const structured = (structuredContent: unknown) => ({ content: [], structuredContent });
+const textContent = (text: string) => ({ type: 'text', text });
+
+function observations(entries: readonly Observation[], exposure: 'direct' | 'search' = 'direct'): Observations {
+  return { status: 'active', revision: entries.length, toolsetServers: { findata: { exposure, toolsetId: 'findata' } }, entries };
+}
+
+const earlierTask = hostFixture('called only in an earlier task');
+const price = GOLDEN.find(fixture => fixture.name === 'w05')!;
+const priceRef = financeArgs(price.args).snapshotRef;
+const priceUse = toolUse(priceRef);
+const priceResult = toolResult(priceRef, structured(price.payload));
+
+const omittedUse = { type: priceUse.type, mcp: priceUse.mcp, toolCallId: 'omitted-call', payloadOmitted: true } as const;
+const unverified = hostFixture('result is an error');
+const unverifiedUse = toolUse(unverified.args.snapshotRef);
+const unverifiedResult = toolResult(unverified.args.snapshotRef, structured({ error: 'trading_halted' }));
+const duplicate = hostFixture('called twice with the same input');
+const overflow = hostFixture('observation index overflowed');
+
+describe('finance observation resolution', () => {
+  const cases = [
+    ['overflow', { status: 'incomplete' }, overflow.error, overflow.args.snapshotRef],
+    ['unavailable index', { status: 'unavailable' }, 'snapshot_ref_unavailable'],
+    ['search exposure', observations([], 'search'), 'snapshot_ref_unavailable'],
+    ['server outside frozen toolsets', observations([]), 'snapshot_ref_unresolved', { ...priceRef, server: 'other' }],
+    ['same arguments with an uncertain candidate', observations([omittedUse, priceUse, toolUse(priceRef, 'another-call')]), duplicate.error, duplicate.args.snapshotRef],
+    ['omitted input despite a proven match', observations([priceUse, priceResult, omittedUse]), 'snapshot_ref_unavailable'],
+    ['missing input', observations([{ type: priceUse.type, mcp: priceUse.mcp, toolCallId: priceUse.toolCallId }]), 'snapshot_ref_unavailable'],
+    ['input outside the JSON object shape', observations([{ ...priceUse, input: [priceUse.input] }]), 'snapshot_ref_unavailable'],
+    ['use without a call ID', observations([{ type: priceUse.type, mcp: priceUse.mcp, input: priceUse.input }]), 'snapshot_ref_unavailable'],
+    ['result without a call ID', observations([priceUse, { type: 'tool_result', mcp: priceUse.mcp, isError: false, output: priceResult.output }]), 'snapshot_ref_unavailable'],
+    ['repeated use call ID', observations([priceUse, { ...priceUse, input: {} }, priceResult]), 'snapshot_ref_unavailable'],
+    ['repeated result call ID', observations([priceUse, priceResult, priceResult]), 'snapshot_ref_unavailable'],
+    ['different result identity', observations([priceUse, { ...priceResult, mcp: { ...priceUse.mcp, tool: 'get_other_data' } }]), 'snapshot_ref_unavailable'],
+    ['explicit tool error', observations([unverifiedUse, { ...unverifiedResult, isError: true }]), unverified.error, unverified.args.snapshotRef],
+    ['unknown tool success', observations([priceUse, { type: 'tool_result', mcp: priceUse.mcp, toolCallId: priceUse.toolCallId, output: priceResult.output }]), 'snapshot_ref_unavailable'],
+    ['missing envelope', observations([priceUse, { ...priceResult, output: undefined }]), 'snapshot_ref_unavailable'],
+    ['non-object envelope', observations([priceUse, { ...priceResult, output: [] }]), 'snapshot_ref_unavailable'],
+    ['envelope without an array of content', observations([priceUse, { ...priceResult, output: { content: null, structuredContent: price.payload } }]), 'snapshot_ref_unavailable'],
+    ['multiple content items', observations([priceUse, { ...priceResult, output: { content: [textContent('{}'), textContent('{}')] } }]), 'snapshot_invalid'],
+    ['non-text content', observations([priceUse, { ...priceResult, output: { content: [{ type: 'resource', resource: {} }] } }]), 'snapshot_invalid'],
+    ['unparseable text', observations([priceUse, { ...priceResult, output: { content: [textContent('not JSON')] } }]), 'snapshot_invalid'],
+  ] satisfies Array<[string, Observations, WidgetErrorCode, SnapshotRef?]>;
+
+  it.each(cases)('refuses %s', (_name, index, error, ref = priceRef) => {
+    expect(resolveSnapshot(index, ref)).toMatchObject({ ok: false, failure: { error } });
+  });
+
+  it('takes structured content when text is also present', () => {
+    const output = { ...structured(price.payload), content: [textContent('not JSON')] };
+    expect(resolveSnapshot(observations([priceUse, { ...priceResult, output }]), priceRef)).toEqual({ ok: true, value: price.payload });
+  });
+});
+
+function openSnapshotService(index = observations([priceUse, priceResult])) {
+  const taskId = 'current-task';
+  const indexes = new Map([[taskId, index]]);
+  const read = vi.fn((task: string): Observations => indexes.get(task) ?? { status: 'unavailable' });
+  const wait = vi.fn<WaitForObservations>().mockImplementation((_task, _revision, signal) => new Promise<void>((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }));
+  const attempt = vi.fn(async (_task: string): Promise<{ status: string } | undefined> => ({ status: 'running' }));
+  vi.spyOn(sdkServer, 'verifyHostMcpTaskAssertion').mockResolvedValue({
+    taskId, agentRef: { agentId: WRITER.id, profileRevision: '1' },
+  } as Awaited<ReturnType<typeof sdkServer.verifyHostMcpTaskAssertion>>);
+  const store = HostStore.open(':memory:');
+  cleanups.push(() => { store.close(); });
+  store.saveBot(WRITER, () => {});
+  const activeTurn = vi.fn<WidgetCaller['activeTurn']>(() => ({ id: 'current-turn', botId: WRITER.id, source: 'answer' }));
+  const shutdown = new AbortController();
+  const service = new WidgetService({
+    server: { tasks: { attempt } } as unknown as sdkServer.ByokServer,
+    serverUrl: 'http://127.0.0.1:1', daemon: { readTaskMcpObservations: read, waitForTaskMcpObservations: wait },
+    conversation: { widgetCaller: () => ({ activeTurn, inputRoot: () => undefined }) }, store, changed: vi.fn(), shutdownSignal: shutdown.signal,
+  });
+  const render = async (args: unknown): Promise<unknown> => {
+    const request = { json: async () => ({ assertion: 'fake', arguments: args }) } as Request;
+    return (await service.handle(request)).json();
+  };
+  return { taskId, indexes, read, wait, attempt, store, activeTurn, shutdown, render };
+}
+
+describe('render_widget with task observations', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('waits for a revision, copies JSON text through the pointer, then replaces the snapshot in place', async () => {
+    const { taskId, indexes, wait, read, store, render } = openSnapshotService(observations([priceUse]));
+    const text = textContent(JSON.stringify(price.payload));
+    const reordered = { ...priceUse, input: Object.fromEntries(Object.entries(priceUse.input).reverse()) };
+    wait.mockImplementationOnce(async () => {
+      indexes.set(taskId, observations([reordered, toolResult(priceRef, { content: [text] })]));
+    });
+    const created = { id: 'w1', rev: 1 };
+    expect(await render(price.args)).toEqual({ ok: true, value: created });
+    expect(wait).toHaveBeenCalledExactlyOnceWith(taskId, 1, expect.any(AbortSignal));
+    expect(read.mock.calls).toEqual([[taskId], [taskId]]);
+    expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, item: { ...price.item, ...created } }]);
+
+    const updated = LIVE_UPDATES.find(fixture => fixture.name === 'w05 rev 2')!;
+    const ref = financeArgs(updated.args).snapshotRef;
+    indexes.set(taskId, observations([priceUse, priceResult, toolUse(ref, 'next-call'), { ...toolResult(ref, structured(updated.payload)), toolCallId: 'next-call' }]));
+    const replaced = { id: 'w1', rev: 2 };
+    expect(await render({ ...updated.args, replaces: created.id })).toEqual({ ok: true, value: replaced });
+    expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, item: { ...updated.item, ...replaced } }]);
+  });
+
+  const missingResult = hostFixture('no result within the wait');
+  it.each([
+    { fixture: earlierTask, current: observations([toolUse({ ...priceRef, input: {} })]) },
+    { fixture: missingResult, current: observations([toolUse(missingResult.args.snapshotRef)]) },
+  ])('times out after five seconds for $fixture.name', async ({ fixture: { args, error }, current }) => {
+    vi.useFakeTimers();
+    const { taskId, indexes, wait, read, store, render } = openSnapshotService(current);
+    indexes.set('earlier-task', observations([priceUse, priceResult]));
+    const finished = vi.fn();
+    const response = render(args).then(outcome => { finished(); return outcome; });
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(finished).not.toHaveBeenCalled();
+    expect(wait).toHaveBeenCalledExactlyOnceWith(taskId, 1, expect.any(AbortSignal));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await response).toMatchObject({ ok: false, failure: { error } });
+    expect(read.mock.calls).toEqual([[taskId]]);
+    expect(store.widgets(WRITER.id)).toEqual([]);
+  });
+
+  it.each(['cancel', 'End'] as const)('refuses %s committed while waiting even if the index closed', async transition => {
+    const fixture = hostFixture('task cancelled or ended');
+    const { taskId, indexes, wait, attempt, activeTurn, store, render } = openSnapshotService(observations([priceUse]));
+    wait.mockImplementationOnce(async () => {
+      if (transition === 'cancel') activeTurn.mockReturnValue(undefined);
+      else attempt.mockResolvedValue({ status: 'complete' });
+      indexes.set(taskId, { status: 'unavailable' });
+    });
+    expect(await render(fixture.args)).toMatchObject({ ok: false, failure: { error: fixture.error } });
+    expect(wait).toHaveBeenCalledOnce();
+    expect(store.widgets(WRITER.id)).toEqual([]);
+  });
+
+  it('rechecks uniqueness after awaiting the attempt read and before writing', async () => {
+    const { taskId, indexes, wait, attempt, store, render } = openSnapshotService(observations([priceUse]));
+    wait.mockImplementationOnce(async () => {
+      indexes.set(taskId, observations([priceUse, priceResult]));
+      attempt.mockImplementationOnce(async () => {
+        indexes.set(taskId, observations([priceUse, priceResult, toolUse(priceRef, 'another-call')]));
+        return { status: 'running' };
+      });
+    });
+    expect(await render(duplicate.args)).toMatchObject({ ok: false, failure: { error: duplicate.error } });
+    expect(wait).toHaveBeenCalledOnce();
+    expect(store.widgets(WRITER.id)).toEqual([]);
+  });
+
+  it('aborts an admitted wait on Host shutdown', async () => {
+    vi.useFakeTimers();
+    const { wait, shutdown, store, render } = openSnapshotService(observations([priceUse]));
+    const response = render(price.args);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wait).toHaveBeenCalledOnce();
+    shutdown.abort();
+    expect(await response).toMatchObject({ ok: false, failure: { error: 'snapshot_ref_unavailable' } });
+    expect(store.widgets(WRITER.id)).toEqual([]);
+  });
+
+  it('refuses a missing pointer with no echoed pointer or data', async () => {
+    const { store, render } = openSnapshotService();
+    const pointer = '/missing-from-tool-result';
+    const result = await render({ ...price.args, snapshotRef: { ...priceRef, pointer } });
+    expect(result).toMatchObject({ ok: false, failure: { error: 'snapshot_invalid' } });
+    expect(JSON.stringify(result)).not.toContain(pointer);
+    expect(store.widgets(WRITER.id)).toEqual([]);
+  });
+
+  it('accepts one snapshot at the event cap, refuses a second copy or an oversized assembled item', async () => {
+    const args = CHANGE_LIST_BYTE_ARGS;
+    const { snapshotRef } = args;
+    const eventCap = 64 * 1024;
+    const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value), 'utf8');
+    const rawResult = (output: unknown) => ({ ...toolResult(snapshotRef, output), tool: `mcp__${snapshotRef.server}__${snapshotRef.tool}` });
+    const snapshot = changeListSnapshotOfSize(eventCap - bytes(rawResult(structured({ watchlist: {} }))) + 2);
+    const payload = { watchlist: snapshot };
+    const single = rawResult(structured(payload));
+    const doubled = rawResult({ ...structured(payload), content: [textContent(JSON.stringify(payload))] });
+    expect(bytes(single)).toBe(eventCap);
+    expect(bytes(doubled)).toBeGreaterThan(eventCap);
+    // Model the two possible Daemon readbacks of this event. The raw event is never passed to the resolver.
+    const indexed = (event: typeof single): ResultObservation => {
+      const { tool: _tool, output, ...metadata } = event;
+      return bytes(event) <= eventCap ? { ...metadata, output } : { ...metadata, payloadOmitted: true };
+    };
+    const initial = observations([toolUse(snapshotRef), indexed(single)]);
+    const { taskId, indexes, store, render } = openSnapshotService(initial);
+    expect(await render(args)).toEqual({ ok: true, value: { id: 'w1', rev: 1 } });
+    const [record] = store.widgets(WRITER.id);
+    expect(record?.item.snapshot).toEqual(snapshot);
+    expect(bytes(record!.item)).toBeLessThanOrEqual(WIDGET_LIMITS.itemBytes);
+
+    indexes.set(taskId, observations([toolUse(snapshotRef), indexed(doubled)]));
+    expect(await render(args)).toMatchObject({ ok: false, failure: { error: 'snapshot_ref_unavailable' } });
+
+    indexes.set(taskId, initial);
+    const props = { title: 'x'.repeat(WIDGET_LIMITS.labelChars) };
+    expect(bytes({ ...record!.item, props })).toBeGreaterThan(WIDGET_LIMITS.itemBytes);
+    expect(await render({ ...args, props })).toMatchObject({ ok: false, failure: { error: 'widget_too_large' } });
+    expect(store.widgets(WRITER.id)).toEqual([record]);
+  });
+});
+
 describe('the widget store', () => {
   const turn = (id: string, botId = WRITER.id): WidgetCaller => ({
     activeTurn: () => ({ id, botId, source: 'answer' }), inputRoot: () => { throw new Error('Only a user Turn looks up its input'); },
@@ -532,7 +762,8 @@ describe('the widget store', () => {
 it('treats any parse error as a bad envelope, and the late route answers at once', async () => {
   const unused = () => { throw new Error('A bad envelope goes no further'); };
   const service = new WidgetService({
-    server: {} as never, serverUrl: 'http://127.0.0.1:1', conversation: { widgetCaller: unused }, store: { writeWidget: unused }, changed: unused,
+    server: {} as never, serverUrl: 'http://127.0.0.1:1', daemon: { readTaskMcpObservations: unused, waitForTaskMcpObservations: unused },
+    conversation: { widgetCaller: unused }, store: { writeWidget: unused }, changed: unused,
   });
   const request = { json: async () => { throw new RangeError('canary'); } } as unknown as Request;
   const answer = await service.handle(request);

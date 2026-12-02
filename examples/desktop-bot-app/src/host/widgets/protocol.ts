@@ -3,7 +3,7 @@
  * file nor `mcp-server.ts` imports Host composition code.
  */
 import type { McpToolsetConfig } from '@byok-sdk/client';
-import { BASE_CATALOG } from '../../widgets/spec.ts';
+import { FULL_CATALOG } from '../../widgets/spec.ts';
 
 /** The single task-assertion audience that the desktop Host mints and verifies for its widget toolset. */
 export const WIDGET_TOOLSET_AUDIENCE = 'byok-desktop-widgets' as const;
@@ -14,8 +14,8 @@ export const RENDER_WIDGET_TOOL = 'render_widget';
 export const WIDGET_MCP_COMMAND = 'byok-desktop-widgets-mcp';
 export const WIDGET_ROUTE = '/desktop/widgets/render';
 
-/** The one catalog that the child advertises and the route validates against. Finance needs a `snapshotRef` resolver. */
-export const WIDGET_CATALOG = BASE_CATALOG;
+/** The one catalog that the child advertises and the route validates against. */
+export const WIDGET_CATALOG = FULL_CATALOG;
 
 /** How the daemon starts the widget MCP server, before the arguments that the Host and the daemon append. */
 export interface WidgetServerCommand {

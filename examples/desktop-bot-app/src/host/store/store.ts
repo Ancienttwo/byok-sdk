@@ -4,7 +4,7 @@ import { SQLITE_USER_OBJECT, sqliteOpenPath } from '@byok-sdk/core/sqlite-node';
 import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
 import { checkWidgetAction, widgetActionText } from '../../widgets/actions.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
-import { BASE_PROPS, FINANCE_SNAPSHOTS, isPlainObject, type BaseModelArgs } from '../../widgets/spec.ts';
+import { BASE_PROPS, FINANCE_SNAPSHOTS, isPlainObject, type ModelArgs } from '../../widgets/spec.ts';
 import type { BaseItem, FinanceItem, HostItem, RenderWidgetResult, WidgetErrorCode, WidgetFailure, WidgetOutcome } from '../../widgets/types.ts';
 import { buildWidgetItem } from '../../widgets/validate.ts';
 import type { BotProfile, BotRow, InputEntry, Roster, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission, WidgetCaller, WidgetRecord } from './types.ts';
@@ -432,7 +432,7 @@ export class HostStore {
    * nothing. Like `recordTurn`, it takes the started Turn of an archived Bot. The caller must not await between its
    * last check and this call.
    */
-  writeWidget(args: BaseModelArgs, caller: WidgetCaller): WidgetOutcome<RenderWidgetResult> {
+  writeWidget(args: ModelArgs, caller: WidgetCaller, payload?: unknown): WidgetOutcome<RenderWidgetResult> {
     // `send` binds an input only after K8's drain, so a running Turn may have none yet. The lookup comes before BEGIN
     // because it can wait for the `k8.sqlite` lock, and this way it does not hold the write lock of this store.
     const asking = args.replaces === undefined ? caller.activeTurn() : undefined;
@@ -442,18 +442,20 @@ export class HostStore {
     return this.transaction(() => {
       const turn = caller.activeTurn();
       if (!turn) return widgetTaskInactive();
-      return args.replaces === undefined ? this.addWidget(args, turn, unbound?.seq) : this.replaceWidget(args, turn.botId, Number(args.replaces.slice(1)));
+      return args.replaces === undefined
+        ? this.addWidget(args, turn, unbound?.seq, payload)
+        : this.replaceWidget(args, turn.botId, Number(args.replaces.slice(1)), payload);
     });
   }
 
-  private addWidget(args: BaseModelArgs, turn: { id: string; botId: string }, unboundSeq: number | undefined): WidgetOutcome<RenderWidgetResult> {
+  private addWidget(args: ModelArgs, turn: { id: string; botId: string }, unboundSeq: number | undefined, payload: unknown): WidgetOutcome<RenderWidgetResult> {
     const { n } = this.db.prepare(`SELECT count(*) AS n FROM widgets WHERE turn_id = ?`).get(turn.id) as { n: number };
     if (n >= WIDGET_LIMITS.widgetsPerTurn) {
       return refuseWidget('widget_turn_limit', 'widgets-per-turn', '', `This turn already has ${WIDGET_LIMITS.widgetsPerTurn} widgets`);
     }
     const { value } = this.db.prepare(`SELECT value FROM meta WHERE key = 'widget_seq'`).get() as { value: number };
     const id = value + 1;
-    const built = buildWidgetItem(args, { id: `w${id}`, rev: 1 });
+    const built = buildWidgetItem(args, { id: `w${id}`, rev: 1 }, payload);
     if (!built.ok) return built;
     const last = this.db.prepare(`SELECT COALESCE(MAX(seq), 0) AS seq FROM entries WHERE bot_id = ?`).get(turn.botId) as { seq: number };
     this.db.prepare(`UPDATE meta SET value = ? WHERE key = 'widget_seq'`).run(id);
@@ -462,7 +464,7 @@ export class HostStore {
     return { ok: true, value: { id: built.value.id, rev: 1 } };
   }
 
-  private replaceWidget(args: BaseModelArgs, botId: string, id: number): WidgetOutcome<RenderWidgetResult> {
+  private replaceWidget(args: ModelArgs, botId: string, id: number, payload: unknown): WidgetOutcome<RenderWidgetResult> {
     const row = this.db.prepare(`SELECT * FROM widgets WHERE id = ? AND bot_id = ?`).get(id, botId) as WidgetRow | undefined;
     if (!row || row.anchor < this.clearSeq(botId)) {
       return refuseWidget('widget_not_found', 'not-found', '/replaces', 'No widget that this Bot can replace has this id');
@@ -474,7 +476,7 @@ export class HostStore {
     if (item.rev >= WIDGET_LIMITS.revsPerWidget) {
       return refuseWidget('widget_turn_limit', 'revs-per-widget', '/replaces', `This widget already has ${WIDGET_LIMITS.revsPerWidget} revs`);
     }
-    const built = buildWidgetItem(args, { id: item.id, rev: item.rev + 1 });
+    const built = buildWidgetItem(args, { id: item.id, rev: item.rev + 1 }, payload);
     if (!built.ok) return built;
     this.db.prepare(`UPDATE widgets SET item = ? WHERE id = ?`).run(JSON.stringify(built.value), id);
     return { ok: true, value: { id: built.value.id, rev: built.value.rev } };

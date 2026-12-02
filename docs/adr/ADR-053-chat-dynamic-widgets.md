@@ -493,7 +493,7 @@ O5 原位更新的 fixture：
 - 新增币种及单位用例。仅有非涉币指标时允许省略公司币种；`per_share` 场景需要公司币种，可省略 `unit`；`amount` 场景缺任一公司币种或缺 `unit` 均拒绝。相同的涉币数据用不同公司币种时，`peer_comparison` 拒绝，`metric_table` 接受。
 - 新增 `relative_trend` 的 6 条正例（5 个主体、1 个基准）与 7 条负例。其他图表保留原条数上限。
 - 扩展事件 fixture 以覆盖 `consolidation`、`announcement`、`other`、缺省的 `terms`、240 字符可接纳与 241 字符被拒。扩展 `change_list` fixture，覆盖空 `series` 的行仍可接纳、1 点被拒，以及 `note` 的 240 与 241 字符边界。
-- 用字节上限内最大的合法单组件快照制作 `tool_result` 边界 fixture。整个事件计 UTF-8 JSON 字节。只带一份时通过；把同一快照同时放入 `structuredContent` 和 `text` 后，事件超过 64 KiB，报 `snapshot_ref_unavailable`，即使 `pointer` 能命中。另用 `change_list` 覆盖事件仍在上限内、组装后的条目单独超过 64 KiB 时的 `widget_too_large`。
+- 用字节上限内最大的合法单组件快照制作 `tool_result` 边界 fixture。整个事件计 UTF-8 JSON 字节。`change_list` 取 48 行，每行放 250 个四位数，用 `note` 字段的 ASCII 字符补齐，让 `/watchlist` 下的一份快照连同 `structuredContent` 信封和事件元数据正好占 65,536 字节。只带这一份时通过；把同一载荷同时放入 `structuredContent` 和 `text` 后，事件超限，报 `snapshot_ref_unavailable`，即使 `pointer` 能命中。仍用单份事件，给 widget 的 `props.title` 加上 120 个 ASCII 字符，事件字节数不变，组装后的条目超过 64 KiB，报 `widget_too_large`。
 - fixture 名称保留 artifact 的 w01–w31；条目 `id` 由 Host 计数器分配，不要求等于 fixture 名称。
 - 加一个符合 D6 的 tabs 正例：只含 `text`、`status`、`progress` 块，例如把 w23 改成 Summary 标签页放 `status` 与 `progress`、Notes 标签页放 `text`。
 - 加一个跨 task 引用负例：取 w28 去掉 `specVersion` 与 `props.markers` 后的形状合法版本 `{ component: 'price_chart', props: { title: 'Close with event markers', code: 'HBLH' }, snapshotRef: <C_BARS 的 /series> }`，放在第 7 个 Turn 的 task 中，返回 `C_BARS` `/series` 数据的拆分调用只在第 2 个 Turn 的 task 中执行，结果为等待 5 s 后 `snapshot_ref_unresolved`（O3、D5）。
