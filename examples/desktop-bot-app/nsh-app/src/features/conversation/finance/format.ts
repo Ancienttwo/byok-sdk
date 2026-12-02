@@ -9,7 +9,7 @@ type FigureValue = number | null | undefined;
 /** The kind that a data tool declared. Only an amount has a unit. */
 type Measure =
   | { readonly kind: "amount"; readonly unit: AmountUnit }
-  | { readonly kind: "per_share" | "percent" | "ratio" | "count" | "days" };
+  | { readonly kind: "per_share" | "percent" | "ratio" | "count" | "days"; readonly unit?: never };
 
 export type Figure = Measure & { readonly value: FigureValue };
 
