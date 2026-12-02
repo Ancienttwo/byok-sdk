@@ -670,3 +670,123 @@ export async function readLoginItem(): Promise<LoginItemView> {
 export async function updateLoginItem(enabled: boolean): Promise<LoginItemView> {
   return await bridge.call("settings.setLoginItem", { enabled });
 }
+
+/** What `ByokShell.checkUpdate` resolves with. Rust sends no release page: the UI uses `brand.releasePageUrl` only. */
+export interface AvailableUpdate {
+  readonly canInstall: boolean;
+  readonly version: string;
+  readonly notes: string | null;
+  readonly releasePageUrl: null;
+}
+
+/** A refused update step (ADR-052 D5). `recoveryCode` is set when the Host of the current version did not start again. */
+export interface UpdateFailure {
+  readonly code: string;
+  readonly hostRecovered: boolean;
+  readonly recoveryCode: string | null;
+}
+
+export type UpdateStep = "check" | "stage" | "discard" | "install" | "restart";
+
+export interface UpdateView {
+  readonly running: UpdateStep | null;
+  /** `null`: the last check found none. `undefined`: no check result holds. */
+  readonly update: AvailableUpdate | null | undefined;
+  readonly staged: boolean;
+  readonly failure: UpdateFailure | null;
+}
+
+const NO_UPDATE: UpdateView = { running: null, update: undefined, staged: false, failure: null };
+
+/** Rust keeps a staged update for the whole process, so its view outlives the Settings section. */
+const updateViewSignal = signal<UpdateView>(NO_UPDATE);
+
+export const updateView = () => updateViewSignal();
+
+/** Replaceable, as `bridge` is: a module stand-in of `nsh/test` loses the code and fields of a rejection. */
+export const updater = {
+  check: async (): Promise<AvailableUpdate | null> => (await ByokShell.checkUpdate()) as AvailableUpdate | null,
+  stage: async (): Promise<void> => {
+    await ByokShell.stageUpdate();
+  },
+  discard: async (): Promise<void> => {
+    await ByokShell.discardUpdate();
+  },
+  install: async (): Promise<void> => {
+    await ByokShell.installUpdate();
+  },
+  restart: async (): Promise<void> => {
+    await restartHost();
+  },
+};
+
+function toUpdateFailure(error: unknown): UpdateFailure {
+  const { hostRecovered, recoveryCode } = error as { readonly hostRecovered?: boolean; readonly recoveryCode?: string };
+  return {
+    code: toBridgeCallError(error).code,
+    hostRecovered: hostRecovered === true,
+    recoveryCode: recoveryCode ?? null,
+  };
+}
+
+/** A failure drops the update: the code does not tell whether Rust still holds it, so the user checks again. */
+async function runUpdateStep(
+  step: UpdateStep,
+  operation: (before: UpdateView) => Promise<Partial<UpdateView>>,
+): Promise<void> {
+  const before = untracked(() => updateViewSignal());
+  if (before.running !== null) {
+    return;
+  }
+  updateViewSignal.set({ ...before, running: step });
+  try {
+    const next = await operation(before);
+    updateViewSignal.set({ ...NO_UPDATE, ...next });
+  } catch (error) {
+    const failure = toUpdateFailure(error);
+    updateViewSignal.set({
+      ...NO_UPDATE,
+      // A refused restart leaves the Host stopped, so the failed recovery still holds.
+      failure: step === "restart" ? { ...failure, recoveryCode: before.failure?.recoveryCode ?? null } : failure,
+    });
+  }
+}
+
+export async function checkForUpdate(): Promise<void> {
+  await runUpdateStep("check", async () => {
+    // A refused install can leave the update staged, and Rust refuses a check while one is staged.
+    await updater.discard();
+    return { update: await updater.check() };
+  });
+}
+
+export async function stageUpdate(): Promise<void> {
+  await runUpdateStep("stage", async (before) => {
+    await updater.stage();
+    return { update: before.update, staged: true };
+  });
+}
+
+export async function discardUpdate(): Promise<void> {
+  await runUpdateStep("discard", async () => {
+    await updater.discard();
+    return {};
+  });
+}
+
+/** Call only on the user's explicit confirmation, never on quit (ADR-052 D5). */
+export async function installUpdate(): Promise<void> {
+  await runUpdateStep("install", async (before) => {
+    await updater.install();
+    // The process now restarts or quits, so no further step may start.
+    return { update: before.update, staged: true, running: "install" };
+  });
+}
+
+/** Starts the Host again after its recovery failed. */
+export async function restartHostAfterUpdate(): Promise<void> {
+  await runUpdateStep("restart", async () => {
+    await updater.restart();
+    return {};
+  });
+}
