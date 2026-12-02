@@ -104,15 +104,23 @@ function DateAxis(props: { dates: readonly string[] }) {
   );
 }
 
+/** What the axis numbers are in: the currency, and for a statement its report. */
+function Caption(props: { text: string }) {
+  return <Text class="text-xs text-muted-foreground">{props.text}</Text>;
+}
+
 export function PriceChart(props: ChartProps<"price_chart">) {
   const rows = () => props.snapshot.points.map(([date, close]) => ({ date, close }));
   return (
-    <Plot data={rows()} y="close" interactive={false} accessibilityLabel={props.label} class="mr-14 mb-6 h-40">
-      <Grid ticks={4} class="stroke-border" />
-      <Line curve="linear" class="stroke-chart-1 stroke-2" />
-      <PlotAxis placement="right" ticks={4} format={(value) => priceText(value, props.locale)} labelClass={RIGHT_TICK} />
-      <DateAxis dates={rows().map((row) => row.date)} />
-    </Plot>
+    <View class="gap-2">
+      <Caption text={props.snapshot.currency} />
+      <Plot data={rows()} y="close" interactive={false} accessibilityLabel={props.label} class="mr-14 mb-6 h-40">
+        <Grid ticks={4} class="stroke-border" />
+        <Line curve="linear" class="stroke-chart-1 stroke-2" />
+        <PlotAxis placement="right" ticks={4} format={(value) => priceText(value, props.locale)} labelClass={RIGHT_TICK} />
+        <DateAxis dates={rows().map((row) => row.date)} />
+      </Plot>
+    </View>
   );
 }
 
@@ -142,6 +150,7 @@ export function PriceTrendChart(props: ChartProps<"price_trend">) {
   const last = () => props.snapshot.bars.length - 1;
   return (
     <View class="gap-2">
+      <Caption text={props.snapshot.currency} />
       <Legend
         entries={[
           { label: labels().columns.close, color: 0 },
@@ -226,6 +235,7 @@ export function FinancialTrendChart(props: ChartProps<"financial_trend">) {
   const columns = () => LABELS[props.locale].columns;
   return (
     <View class="gap-2">
+      <Caption text={props.snapshot.currency} />
       <Legend entries={[{ label: columns().revenue, color: 0 }, { label: columns().parentNetIncome, color: 1 }]} />
       <Plot
         data={props.snapshot.periods}
@@ -261,6 +271,7 @@ export function StatementChart(props: ChartProps<"statement_chart">) {
     });
   return (
     <View class="gap-2">
+      <Caption text={`${LABELS[props.locale].reports[props.snapshot.reportKind]} · ${props.snapshot.currency}`} />
       <Legend
         entries={props.snapshot.periods.map((period, index) => ({ label: periodText(period, props.locale), color: periodColor(index) }))}
       />

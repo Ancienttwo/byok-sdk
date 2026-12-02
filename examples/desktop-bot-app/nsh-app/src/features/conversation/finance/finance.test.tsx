@@ -63,7 +63,10 @@ describe("finance widget bodies (ADR-053 D1, D7.4, D7.7)", () => {
   test("a watchlist row without a series has no sparkline", async () => {
     const app = await launch();
     await show(app, "w14");
-    for (const row of [0, 1, 2, 3, 4]) expect(app.shows(`id:finance-sparkline-${row}`)).toBe(true);
+    for (const row of [0, 1, 2]) expect(app.shows(`id:finance-sparkline-${row}`)).toBe(true);
+    // The last rows are below the fixed-height body.
+    await app.scroll("id:finance-body", 400);
+    for (const row of [3, 4]) expect(app.shows(`id:finance-sparkline-${row}`)).toBe(true);
     await show(app, "watchlist row without a sparkline");
     expect(app.shows("id:finance-change-0")).toBe(true);
     expect(app.shows("id:finance-sparkline-0")).toBe(false);
