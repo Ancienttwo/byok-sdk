@@ -22,6 +22,7 @@ import {
   verifyCargoMetadataNshProvenance,
   verifyFileSha256,
   verifyNoUpdaterPackages,
+  verifyPackagedBundle,
   verifyPackagedUpdater,
   verifyReleaseRunners,
   verifyTrayAssetsProjection,
@@ -482,6 +483,10 @@ test('NSH package updater config comes from the env pair', () => {
   for (const url of ['http://example.test', 'https:///', 'https:///example.test', 'https://example.test/?', 'https://example.test/#']) {
     assert.throws(() => packageConfig(source, feed(url)), /BYOK_UPDATE_FEED_URL must be an absolute/);
   }
+  assert.throws(() => packageConfig(source, feed('https://@example.test/updates')),
+    /BYOK_UPDATE_FEED_URL.*without userinfo/);
+  assert.throws(() => packageConfig(source, feed(' https://example.test/updates')),
+    /BYOK_UPDATE_FEED_URL.*without.*whitespace/);
   assert.deepStrictEqual(packageConfig(source, feed('https://example.test/updates///')), {
     ...source,
     features: ['plot', 'updater'],
@@ -512,6 +517,27 @@ test('NSH package has an updater asset exactly when configured, without a packag
     assert.throws(() => verifyPackagedUpdater(dir, updater), /updater inputs differ/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the configured package must match the verified release bundle and have its source map', () => {
+  const project = mkdtempSync(join(tmpdir(), 'byok-nsh-verify-packaged-bundle-'));
+  try {
+    const buildOut = join(project, '.nsh', 'out');
+    const nsh = join(project, 'packaged', 'nsh');
+    mkdirSync(buildOut, { recursive: true });
+    mkdirSync(nsh, { recursive: true });
+    const bytecode = join(nsh, 'bundle.nshc');
+    writeFileSync(join(buildOut, 'bundle.js'), 'export {};');
+    writeFileSync(join(buildOut, 'bundle.nshc'), 'checked bytes');
+    writeFileSync(bytecode, 'checked bytes');
+    assert.throws(() => verifyPackagedBundle(buildOut, nsh, project), /Bundle source map not found/);
+    writeFileSync(join(buildOut, 'bundle.js.map'), sourceMap({ 'App.tsx': 'export {};' }));
+    verifyPackagedBundle(buildOut, nsh, project);
+    writeFileSync(bytecode, 'other bytes');
+    assert.throws(() => verifyPackagedBundle(buildOut, nsh, project), /bytecode differs from the verified release build/);
+  } finally {
+    rmSync(project, { recursive: true, force: true });
   }
 });
 

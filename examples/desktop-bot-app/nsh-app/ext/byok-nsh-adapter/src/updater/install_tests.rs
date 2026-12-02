@@ -908,7 +908,9 @@ fn hosted_ci_update_swaps_and_reinstalled_old_build_restores_its_snapshot() {
     use std::ffi::OsStr;
     use std::process::Command;
 
-    if std::env::var_os("GITHUB_ACTIONS").as_deref() != Some(OsStr::new("true")) {
+    if std::env::var_os("GITHUB_ACTIONS").as_deref() != Some(OsStr::new("true"))
+        || std::env::var_os("RUNNER_ENVIRONMENT").as_deref() != Some(OsStr::new("github-hosted"))
+    {
         return;
     }
     if let Ok(phase) = std::env::var(D5_PHASE) {

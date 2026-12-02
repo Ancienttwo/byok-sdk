@@ -588,15 +588,16 @@ export function verifyNoUpdaterPackages(outDir) {
 export function packageConfig(config, env) {
   verifyAppConfig(config);
   assert.equal(config.updater, undefined, 'Set NSH updater inputs through BYOK_UPDATE_FEED_URL and BYOK_UPDATE_PUBLIC_KEY');
-  const { BYOK_UPDATE_FEED_URL: rawFeed, BYOK_UPDATE_PUBLIC_KEY: rawKey } = env;
-  if (rawFeed === undefined && rawKey === undefined) return config;
+  const { BYOK_UPDATE_FEED_URL: feed, BYOK_UPDATE_PUBLIC_KEY: rawKey } = env;
+  if (feed === undefined && rawKey === undefined) return config;
 
-  const feed = rawFeed?.trim();
   const publicKey = rawKey?.trim();
   assert.ok(feed && publicKey, 'Set both BYOK_UPDATE_FEED_URL and BYOK_UPDATE_PUBLIC_KEY to nonempty values');
   const parsed = URL.parse(feed);
-  assert.ok(parsed && /^https:\/\/[^/]/u.test(feed) && !/[?#\s\\]/u.test(feed),
-    'BYOK_UPDATE_FEED_URL must be an absolute https:// URL without a query or fragment');
+  const authority = /^https:\/\/([^/]+)/u.exec(feed)?.[1];
+  assert.ok(parsed && authority && !/[?#\s\\]/u.test(feed)
+    && !parsed.username && !parsed.password && !authority.includes('@'),
+    'BYOK_UPDATE_FEED_URL must be an absolute https:// URL without userinfo, whitespace, a query, or a fragment');
   const url = feed.endsWith('/latest.json') ? feed : `${feed.replace(/\/+$/, '')}/latest.json`;
   return { ...config, features: [...new Set([...(config.features ?? []), 'updater'])], updater: { url, publicKey } };
 }
@@ -1030,6 +1031,14 @@ export function verifyBundle(bundlePath, { repoRoot = REPO_ROOT, appDir = NSH_AP
   return { files: chunkPaths, totalMapSources };
 }
 
+export function verifyPackagedBundle(buildOut, nsh, project) {
+  verifyBundle(join(buildOut, 'bundle.js'), { appDir: project });
+  // Desktop packages carry only bytecode, so tie the checked sources to the shipped file.
+  const packaged = join(nsh, 'bundle.nshc');
+  assert.ok(readFileSync(join(buildOut, 'bundle.nshc')).equals(readFileSync(packaged)),
+    `Packaged NSH bytecode differs from the verified release build: ${packaged}`);
+}
+
 function listRustFiles(dir) {
   return readdirSync(dir, { withFileTypes: true, recursive: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.rs'))
@@ -1160,7 +1169,7 @@ function packageShellAt({ bin, pin, project, target, out, receipt, icon }) {
 }
 
 async function runPackage(args, pin) {
-  const { runDesktopPackage } = await import('./package/nsh-package.mjs');
+  const { packageLayout, runDesktopPackage } = await import('./package/nsh-package.mjs');
   await runDesktopPackage(args, {
     root: DESKTOP_APP_DIR,
     readConfig: env => packageConfig(JSON.parse(readFileSync(DEFAULT_APP_CONFIG, 'utf8')), env),
@@ -1172,7 +1181,15 @@ async function runPackage(args, pin) {
       const project = mkdtempSync(join(DESKTOP_APP_DIR, '.nsh-package-project-'));
       try {
         makePackageProject(project, config);
-        return packageShellAt({ ...options, bin, pin, project });
+        const crates = packageShellAt({ ...options, bin, pin, project });
+        const buildOut = join(project, '.nsh', 'out');
+        withCargoGuardEnv(rustToolEnv(), env => {
+          execFileSync(bin, ['build', '--release', '--out', buildOut], {
+            cwd: project, env, stdio: 'inherit',
+          });
+        });
+        verifyPackagedBundle(buildOut, packageLayout(process.platform, config, options.out).nsh, project);
+        return crates;
       } finally {
         rmSync(project, { recursive: true, force: true });
       }
