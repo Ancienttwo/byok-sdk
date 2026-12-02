@@ -15,14 +15,14 @@ import { LABELS } from "./labels.ts";
 export const FINANCE_BODY_HEIGHTS: Readonly<Record<FinanceComponent, string>> = {
   metric_compare: "h-36",
   statement_chart: "h-64",
-  price_chart: "h-48",
-  price_trend: "h-64",
+  price_chart: "h-56",
+  price_trend: "h-72",
   relative_trend: "h-60",
-  financial_trend: "h-52",
+  financial_trend: "h-56",
   shareholding: "h-48",
   peer_comparison: "h-72",
   metric_table: "h-56",
-  event_timeline: "h-56",
+  event_timeline: "h-72",
   change_list: "h-56",
 };
 

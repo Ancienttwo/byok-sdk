@@ -129,6 +129,7 @@ function EventLink(props: { link: LinkValue; allowedOrigins: readonly string[] }
 /** The card shows three events; the rest are in the Data tab, which "+N more" opens (Q18). */
 const PREVIEW_EVENTS = 3;
 
+/** "+N more" comes first: long terms can push the end of the fixed-height body out of view. */
 export function EventTimelineCard(
   props: CardProps<"event_timeline"> & { allowedOrigins: readonly string[]; onExpand: () => void },
 ) {
@@ -136,6 +137,13 @@ export function EventTimelineCard(
   const hidden = () => props.item.snapshot.events.length - PREVIEW_EVENTS;
   return (
     <View class="gap-2">
+      <If when={hidden() > 0}>
+        <View class="items-end">
+          <Button testID="finance-more" variant="ghost" size="sm" onPress={props.onExpand}>
+            {labels().more(formatNumber(hidden()))}
+          </Button>
+        </View>
+      </If>
       <View role="list" class="gap-2">
         {props.item.snapshot.events.slice(0, PREVIEW_EVENTS).map((event, index) => (
           <View testID={`finance-event-${index}`} class="items-start gap-1 border-b border-border pb-2">
@@ -149,13 +157,6 @@ export function EventTimelineCard(
           </View>
         ))}
       </View>
-      <If when={hidden() > 0}>
-        <View class="items-start">
-          <Button testID="finance-more" variant="ghost" size="sm" onPress={props.onExpand}>
-            {labels().more(formatNumber(hidden()))}
-          </Button>
-        </View>
-      </If>
     </View>
   );
 }
