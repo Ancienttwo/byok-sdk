@@ -1,11 +1,11 @@
 import { Scroll, Text, View } from "nsh";
-import type { BasePropsMap, Block, LinkValue, Variant } from "../../../../../src/widgets/spec.ts";
+import type { BasePropsMap, Block, Variant } from "../../../../../src/widgets/spec.ts";
 import { t } from "../../../i18n.ts";
-import { openAllowedExternalUrl, parseAllowedExternalUrl } from "../../../links.ts";
-import { Badge, cx, LinkText, MarkdownView, Progress, Surface, Tab, Tabs } from "../../../ui/index.ts";
+import { Badge, cx, MarkdownView, Progress, Surface, Tab, Tabs } from "../../../ui/index.ts";
 import { isBlock, metaText, toned, TONES, type ReadOnlyContent } from "./catalog.ts";
 import { blockTable, deltaText, formatValue, progressText } from "./data.ts";
 import { DataTable } from "./DataTable.tsx";
+import { LinkRow } from "./LinkRow.tsx";
 
 type Props<K extends keyof BasePropsMap> = { value: BasePropsMap[K] };
 
@@ -105,31 +105,6 @@ function MetricTilesBody(props: Props<"metric_tiles">) {
         )}
       </Each>
     </View>
-  );
-}
-
-/** A link control only for a URL that `links.ts` allows. A refused URL is plain text (ADR-053 D8). */
-function LinkRow(props: { link: LinkValue; allowedOrigins: readonly string[] }) {
-  return (
-    <If
-      when={parseAllowedExternalUrl(props.link.url, props.allowedOrigins)}
-      else={
-        <View>
-          <Text class="text-sm text-foreground">{props.link.label}</Text>
-          <Text class="text-xs text-muted-foreground truncate">{props.link.url}</Text>
-        </View>
-      }
-    >
-      {(href) => (
-        <View class="items-start">
-          <LinkText
-            label={props.link.label}
-            href={href()}
-            onOpen={(target) => void openAllowedExternalUrl(target, props.allowedOrigins)}
-          />
-        </View>
-      )}
-    </If>
   );
 }
 

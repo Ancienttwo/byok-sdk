@@ -1,12 +1,12 @@
 import { Canvas, Text, token, View } from "nsh";
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
-import type { FinanceSnapshotMap, LinkValue } from "../../../../../src/widgets/spec.ts";
+import type { FinanceSnapshotMap } from "../../../../../src/widgets/spec.ts";
 import type { FinanceItem } from "../../../../../src/widgets/types.ts";
 import { formatNumber } from "../../../i18n.ts";
-import { openAllowedExternalUrl, parseAllowedExternalUrl } from "../../../links.ts";
-import { Badge, Button, cx, LinkText, Surface } from "../../../ui/index.ts";
+import { Badge, Button, cx, Surface } from "../../../ui/index.ts";
 import { priceClass, type PriceConvention } from "../../../ui/price.ts";
 import { DataTable } from "../widgets/DataTable.tsx";
+import { LinkRow } from "../widgets/LinkRow.tsx";
 import { countText, metricFigure, metricTableModel, percentText, periodText } from "./data.ts";
 import { formatDifference, formatFigure, formatPercentChange, type Delta } from "./format.ts";
 import { LABELS } from "./labels.ts";
@@ -101,31 +101,6 @@ export function MetricTableCard(props: CardProps<"metric_table">) {
   return <DataTable table={metricTableModel(props.item, props.locale)} />;
 }
 
-/** A link control only for a URL that `links.ts` allows. A refused URL is plain text (ADR-053 D8). */
-function EventLink(props: { link: LinkValue; allowedOrigins: readonly string[] }) {
-  return (
-    <If
-      when={parseAllowedExternalUrl(props.link.url, props.allowedOrigins)}
-      else={
-        <View>
-          <Text class="text-xs text-foreground">{props.link.label}</Text>
-          <Text class="text-xs text-muted-foreground truncate">{props.link.url}</Text>
-        </View>
-      }
-    >
-      {(href) => (
-        <View class="items-start">
-          <LinkText
-            label={props.link.label}
-            href={href()}
-            onOpen={(target) => void openAllowedExternalUrl(target, props.allowedOrigins)}
-          />
-        </View>
-      )}
-    </If>
-  );
-}
-
 /** The card shows three events; the rest are in the Data tab, which "+N more" opens (Q18). */
 const PREVIEW_EVENTS = 3;
 
@@ -153,7 +128,7 @@ export function EventTimelineCard(
             </View>
             <Text class="text-sm font-medium text-foreground">{event.title}</Text>
             {event.terms === undefined ? null : <Text class="text-xs text-muted-foreground">{event.terms}</Text>}
-            {event.link === undefined ? null : <EventLink link={event.link} allowedOrigins={props.allowedOrigins} />}
+            {event.link === undefined ? null : <LinkRow link={event.link} allowedOrigins={props.allowedOrigins} />}
           </View>
         ))}
       </View>
