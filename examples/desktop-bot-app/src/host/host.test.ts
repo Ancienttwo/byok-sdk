@@ -11,8 +11,9 @@ import { BotCollaboration } from '@byok-sdk/bot-collaboration';
 import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
 import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { requestDeviceAssertion, requestTaskAssertion } from '@byok-sdk/client/assertion-client';
-import type { DeviceCredentialBackend } from '@byok-sdk/client';
+import { SkillRegistry, type DeviceCredentialBackend } from '@byok-sdk/client';
 import { fakeRuntimeAdapter, InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
+import { contentHash, skillPackContentHashInput } from '@byok-sdk/core';
 import { readSqliteFileUnchanged } from '@byok-sdk/core/sqlite-node';
 import { inspectProviderProfileStore, parseModelProviderProfile, SqliteProviderProfileStore } from '@byok-sdk/keys';
 import { createByokServer } from '@byok-sdk/server';
@@ -725,7 +726,8 @@ describe('desktop Host composition', () => {
     let transcript;
     try {
       const view = await first.client.call('k8.view', { botId: writer.id });
-      expect(view.bots).toMatchObject([{ id: 'reader' }, writer]);
+      expect(view.bots.find(bot => bot.id === 'reader')).toBeDefined();
+      expect(view.bots.find(bot => bot.id === writer.id)).toMatchObject(writer);
       transcript = view.conversation!.items;
       expect(transcript).toMatchObject([{ kind: 'input', text: 'A question from the v1 transcript.' }, { kind: 'reply', text: 'An answer from the v1 transcript.' }]);
       expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(4);
@@ -768,7 +770,7 @@ describe('desktop Host composition', () => {
       const frozen = (await intent(turnId)).execution;
       expect(frozen.payload.requiredSkills).toEqual(['review']);
       await expect(client.call('k8.saveBot', { ...writer, skills: [], skillsRevision: revision })).resolves.toBeNull();
-      expect((await client.call('settings.skills', undefined)).skills[0]?.usedByBots).toEqual([]);
+      expect((await client.call('settings.skills', undefined)).skills.find(skill => skill.id === 'review')?.usedByBots).toEqual([]);
       await expect(client.call('settings.removeSkill', { id: 'review', expectedRevision: revision }))
         .resolves.toMatchObject({ ok: false, code: 'skill_in_use', bots: usedByBots });
       await client.call('k8.cancel', { turnId });
@@ -780,12 +782,85 @@ describe('desktop Host composition', () => {
     } finally { await reopened.close(); }
   });
 
-  it('keeps a broken Bot skill visible and refuses its next Turn before claim', { timeout: 60_000 }, async () => {
+  it('replays the v7 roster at a fresh revision when rolling back without dropping saved skills', { timeout: 60_000 }, async () => {
     await makeRoot();
     const config = options(), folder = await reviewSkillFolder();
-    await skillsStore(skillsFile(config.hostStorageRoot)).write({ schemaVersion: 1, skills: {
-      review: { path: folder }, pack: { pack: 'uninstalled-pack' },
-    } });
+    const file = path.join(config.hostStorageRoot, 'host', 'store.sqlite');
+    await mkdir(path.dirname(file), { recursive: true });
+    await copyFile(new URL('./store/fixtures/store-v1.sqlite', import.meta.url), file);
+    const libraryFile = skillsFile(config.hostStorageRoot);
+    await skillsStore(libraryFile).write({ schemaVersion: 1, skills: { review: { path: folder } } });
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([skillTestRuntime('pi', true)]);
+    onTestFinished(() => { adapters.mockRestore(); });
+    const writer = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
+    const first = await openHostBridge(config);
+    let transcript;
+    try {
+      const { revision } = await first.client.call('settings.skills', undefined);
+      await expect(first.client.call('k8.saveBot', { ...writer, skills: ['review'], skillsRevision: revision })).resolves.toBeNull();
+      transcript = (await first.client.call('k8.view', { botId: writer.id })).conversation!.items;
+      expect(transcript.length).toBeGreaterThan(0);
+    } finally { await first.close(); }
+    const libraryBytes = await readFile(libraryFile);
+
+    // Exercise the exact v7 roster projection against the same K8 ledger.
+    const applyTeam = BotCollaboration.prototype.applyTeam;
+    const v7 = vi.spyOn(BotCollaboration.prototype, 'applyTeam').mockImplementation(function (this: BotCollaboration, snapshot) {
+      return applyTeam.call(this, { ...snapshot, bots: snapshot.bots.map(({ skills: _skills, ...bot }) => bot) });
+    });
+    onTestFinished(() => { v7.mockRestore(); });
+    await expect(openHostBridge(config)).rejects.toMatchObject({ code: 'identity_conflict' });
+
+    // The offline rollback procedure advances only the roster revision.
+    const advanceRosterRevision = () => {
+      const db = new DatabaseSync(file);
+      try {
+        db.exec('BEGIN IMMEDIATE');
+        expect(db.prepare("UPDATE meta SET value = value + 1 WHERE key = 'team_revision' AND value BETWEEN 1 AND 9007199254740990").run().changes).toBe(1);
+        db.exec('COMMIT');
+      } finally { db.close(); }
+    };
+    advanceRosterRevision();
+    const rolledBack = await openHostBridge(config);
+    try {
+      const k8 = v7.mock.contexts.at(-1)!;
+      expect(k8.snapshot().team.bots[writer.id]?.execution.payload).not.toHaveProperty('requiredSkills');
+      const view = await rolledBack.client.call('k8.view', { botId: writer.id });
+      expect(view.bots.find(bot => bot.id === writer.id)?.skills).toEqual(['review']);
+      expect(view.conversation?.items).toEqual(transcript);
+      expect(await readFile(libraryFile)).toEqual(libraryBytes);
+    } finally { await rolledBack.close(); }
+
+    v7.mockRestore();
+    advanceRosterRevision();
+    const v8 = vi.spyOn(BotCollaboration.prototype, 'applyTeam');
+    onTestFinished(() => { v8.mockRestore(); });
+    const restored = await openHostBridge(config);
+    try {
+      expect(v8.mock.contexts.at(-1)?.snapshot().team.bots[writer.id]?.execution.payload.requiredSkills).toEqual(['review']);
+    } finally { await restored.close(); }
+  });
+
+  it('admits a folder, displays the installed pack as missing, and declines a Turn after the folder breaks', { timeout: 60_000 }, async () => {
+    await makeRoot();
+    const config = options(), folder = await reviewSkillFolder();
+    const entry = path.join(folder, 'SKILL.md');
+    const bytes = await readFile(entry);
+    const hash = (data: Buffer | string) => contentHash(`sha256:${createHash('sha256').update(data).digest('hex')}`);
+    const name = 'review', version = '1.0.0', description = 'Review changes';
+    const packEntry = { path: 'SKILL.md', contentHash: hash(bytes), byteSize: bytes.length };
+    const packHash = hash(skillPackContentHashInput({ name, version, description, files: [packEntry] }));
+    const packRoot = path.join(config.storeDir, 'skill-packs', name);
+    const revisionDir = path.join(packRoot, packHash.slice('sha256:'.length));
+    await mkdir(revisionDir, { recursive: true, mode: 0o700 });
+    await writeFile(path.join(revisionDir, packEntry.path), bytes, { mode: 0o600 });
+    await writeFile(path.join(packRoot, 'lock.json'), JSON.stringify({
+      schema: 'byok-skill-pack-lock-v1', name, version, description, content_hash: packHash,
+      files: [{ path: packEntry.path, sha256: packEntry.contentHash, bytes: packEntry.byteSize }],
+    }), { mode: 0o600 });
+    const pack = { pack: name };
+    expect(new SkillRegistry({ pack }, { dataDir: config.storeDir }).status().configuredSkills).toEqual(['pack']);
+    await skillsStore(skillsFile(config.hostStorageRoot)).write({ schemaVersion: 1, skills: { review: { path: folder }, pack } });
     const runtime = skillTestRuntime('pi', true);
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
     const input = vi.spyOn(BotCollaboration.prototype, 'input');
@@ -794,14 +869,19 @@ describe('desktop Host composition', () => {
     try {
       await daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
       const before = await client.call('settings.skills', undefined);
-      expect(before.skills).toMatchObject([{ id: 'pack', status: 'missing', code: 'pack_not_installed' }, { id: 'review', status: 'verified' }]);
+      const missingPack = before.skills.find(skill => skill.id === 'pack');
+      expect(missingPack).toMatchObject({ status: 'missing', code: 'pack_not_installed', message: expect.not.stringContaining(config.storeDir) });
+      expect(before.skills.find(skill => skill.id === 'review')).toMatchObject({ status: 'verified' });
       expect(daemon.status().skills.configuredSkills).toEqual(['review']);
+      await expect(client.call('settings.addSkillFolder', { id: 'file', path: entry, expectedRevision: before.revision }))
+        .resolves.toMatchObject({ ok: false, code: 'unsupported_file_type' });
       const writer = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
       await expect(client.call('k8.saveBot', { ...writer, skills: ['review'], skillsRevision: before.revision })).resolves.toBeNull();
-      await rm(path.join(folder, 'SKILL.md'));
-      await expect(client.call('settings.reloadSkills', undefined)).resolves.toMatchObject({ ok: true, library: { skills: [
-        { id: 'pack', status: 'missing' }, { id: 'review', status: 'invalid', code: 'entry_missing' },
-      ] } });
+      await rm(entry);
+      const reload = await client.call('settings.reloadSkills', undefined);
+      if (!reload.ok) throw new Error(reload.message);
+      expect(reload.library.skills.find(skill => skill.id === 'pack')).toMatchObject({ status: 'missing', code: 'pack_not_installed' });
+      expect(reload.library.skills.find(skill => skill.id === 'review')).toMatchObject({ status: 'invalid', code: 'entry_missing' });
       expect(daemon.status().skills.configuredSkills).toEqual([]);
       const { turnId } = await client.call('k8.send', { actionId: 'broken-skill', botId: writer.id, text: 'Try to review' });
       const k8 = input.mock.contexts.at(-1);
@@ -809,9 +889,9 @@ describe('desktop Host composition', () => {
       await vi.waitFor(async () => {
         await k8.drain();
         const intent = k8.core.intent(turnId);
-        if (!intent) throw new Error('The Turn has not frozen an execution');
-        expect(k8.ledger.snapshot().executions[intent.taskId]).toMatchObject({ started: false, terminal: { envelope: {
-          type: 'task.decline', payload: { reason: 'required skill "review" is not configured on this daemon', retryable: false },
+        expect(intent).toMatchObject({ conclusion: 'declined', execution: { payload: { requiredSkills: ['review'] } } });
+        expect(k8.ledger.snapshot().executions[intent!.taskId]).toMatchObject({ started: false, terminal: { envelope: {
+          type: 'task.decline', payload: { retryable: false },
         } } });
       }, { timeout: 10_000 });
       expect(runtime.starts).toEqual([]);
@@ -824,7 +904,10 @@ describe('desktop Host composition', () => {
     const config = options(), file = skillsFile(config.hostStorageRoot);
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, '{');
-    await expect(composeHost(config)).rejects.toMatchObject({ name: 'HostStoppedError', cause: expect.any(SkillsDamagedError) });
+    await expect(composeHost(config)).rejects.toMatchObject({
+      name: 'HostStoppedError', message: 'The saved Skills library is damaged.', cause: expect.any(SkillsDamagedError),
+    });
+    expect(await stoppedState(config)).toMatchObject({ state: 'stopped', reason: 'The saved Skills library is damaged.', storeRefused: false });
     expect(await readFile(file, 'utf8')).toBe('{');
     await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });
   });

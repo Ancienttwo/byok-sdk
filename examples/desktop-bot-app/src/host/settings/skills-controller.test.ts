@@ -1,3 +1,4 @@
+import { unlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -31,14 +32,14 @@ Example instructions.
 const noUsers: SkillsUsePolicy = { bots: () => [], active: () => [] };
 
 async function start(store: ReturnType<typeof skillsStore>, dataDir: string, policy = noUsers) {
-  const library = await readSkillsLibrary(store, dataDir);
+  const library = await readSkillsLibrary(store);
   const registry = new SkillRegistry(library.verified, { dataDir });
   const daemon: SkillsDaemon = {
     status: () => ({ skills: registry.status() }),
     reloadSkills: (skills, revision) => registry.reload(skills, revision),
   };
   const changed = vi.fn();
-  const controller = new SkillsController(daemon, store, dataDir, library, changed);
+  const controller = new SkillsController(daemon, store, library, changed);
   controller.bindPolicy(policy);
   return { library, registry, controller, changed };
 }
@@ -94,7 +95,7 @@ describe.runIf(process.env.CI === 'true')('Host skills controller', () => {
     const before = registry.status().revision;
     await store.write({ schemaVersion: 1, skills: sources() });
     const bytes = await readFile(store.file, 'utf8');
-    await expect(readSkillsLibrary(store, dataDir)).rejects.toBeInstanceOf(SkillsDamagedError);
+    await expect(readSkillsLibrary(store)).rejects.toBeInstanceOf(SkillsDamagedError);
     await expect(controller.reload()).rejects.toBeInstanceOf(SkillsDamagedError);
     expect(await readFile(store.file, 'utf8')).toBe(bytes);
     expect(await controller.list()).toEqual(initial);
@@ -111,7 +112,7 @@ describe.runIf(process.env.CI === 'true')('Host skills controller', () => {
     const { controller, registry } = await start(store, dataDir, policy);
     await writeFile(path.join(unsafe, 'bad file.md'), 'content');
     const bytes = await readFile(store.file, 'utf8');
-    const loaded = await readSkillsLibrary(store, dataDir);
+    const loaded = await readSkillsLibrary(store);
     expect(loaded.verified).toEqual({ ready: { path: ready } });
     expect(loaded.broken).toMatchObject([{ id: 'unsafe', status: 'invalid', code: 'path_unsafe' }]);
     await expect(controller.reload()).resolves.toMatchObject({ ok: true });
@@ -217,6 +218,26 @@ describe.runIf(process.env.CI === 'true')('Host skills controller', () => {
     expect(await controller.list()).toEqual(initial);
     expect(await store.read()).toEqual(saved);
     expect(registry.status().revision).toBe(sdkRevision);
+  });
+
+  it('returns the registry refusal if the added skill changes before the daemon reloads it', async () => {
+    const { root, store, dataDir } = await fixture();
+    const dir = await folder(root, 'local');
+    const { controller, registry, changed } = await start(store, dataDir);
+    const before = await controller.list();
+    const sdkRevision = registry.status().revision;
+    const reload = registry.reload.bind(registry);
+    const drift = vi.spyOn(registry, 'reload').mockImplementationOnce((config, revision) => {
+      unlinkSync(path.join(dir, 'SKILL.md'));
+      return reload(config, revision);
+    });
+    onTestFinished(() => { drift.mockRestore(); });
+    await expect(controller.add({ id: 'local', path: dir, expectedRevision: before.revision }))
+      .resolves.toMatchObject({ ok: false, code: 'entry_missing' });
+    expect(registry.status().revision).toBe(sdkRevision);
+    expect(await controller.list()).toEqual(before);
+    expect(await store.read()).toEqual({ schemaVersion: 1, skills: {} });
+    expect(changed).not.toHaveBeenCalled();
   });
 
   it('refuses stale revisions for both edits and selection checks', async () => {
