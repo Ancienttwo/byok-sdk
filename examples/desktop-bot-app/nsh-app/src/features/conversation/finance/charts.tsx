@@ -4,8 +4,8 @@ import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts
 import type { FinanceSnapshotMap } from "../../../../../src/widgets/spec.ts";
 import { cx } from "../../../ui/index.ts";
 import { priceClass, type PriceConvention, type PriceDirection } from "../../../ui/price.ts";
-import { currencyText, metricFigure, percentText, periodText, priceText, rebased } from "./data.ts";
-import { formatFigure, formatPercentChange } from "./format.ts";
+import { currencyText, metricFigure, percentText, periodText, priceText, rebased, relativeChange } from "./data.ts";
+import { formatFigure } from "./format.ts";
 import { LABELS } from "./labels.ts";
 
 type ChartProps<K extends keyof FinanceSnapshotMap> = {
@@ -199,7 +199,7 @@ export function RelativeTrendChart(props: ChartProps<"relative_trend">) {
     <View class="gap-2">
       <Legend
         entries={props.snapshot.series.map(({ name, role, values }, index) => {
-          const delta = formatPercentChange(rebased(values, last()));
+          const delta = relativeChange(values, last());
           return {
             label: role === "benchmark" ? labels().qualified(name, labels().benchmark) : name,
             color: index,
