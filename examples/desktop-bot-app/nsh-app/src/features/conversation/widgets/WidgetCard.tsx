@@ -7,25 +7,22 @@ import type { PriceConvention } from "../../../ui/price.ts";
 import { financeTables } from "../finance/data.ts";
 import { FinanceBody } from "../finance/FinanceBody.tsx";
 import { ActionCard, actionItem, type ActionProps } from "./ActionCard.tsx";
-import { isAction, isDrawn, isFinance, panelTabs, type PanelTab } from "./catalog.ts";
+import { isAction, isDrawn, isFinance, panelTabs, type DrawnItem, type PanelTab } from "./catalog.ts";
 import { dataTables, type DataTableModel } from "./data.ts";
 import { DataView } from "./DataTable.tsx";
 import { WidgetBody } from "./WidgetBody.tsx";
 import { UnsupportedCard, WidgetShell, type ExpandPanel } from "./WidgetShell.tsx";
 
-const drawnItem = (item: HostItem) => (isDrawn(item) ? item : null);
+type ShownItem = FinanceItem | DrawnItem;
+
 const readOnlyItem = (item: HostItem) => (isDrawn(item) && !isAction(item) ? item : null);
 const financeItem = (item: HostItem) => (isFinance(item) ? item : null);
+const shownItem = (item: HostItem): ShownItem | null => (isFinance(item) || isDrawn(item) ? item : null);
 
 const financeData = (item: FinanceItem) => financeTables(item, appLocale());
 
 /** The Data tables of an item that this renderer draws, built apart from any drawing (ADR-053 D1). */
-function tablesOf(item: HostItem): (() => readonly DataTableModel[]) | null {
-  const finance = financeItem(item);
-  if (finance !== null) return () => financeData(finance);
-  const drawn = drawnItem(item);
-  return drawn === null ? null : () => dataTables(drawn);
-}
+const tablesOf = (item: ShownItem): readonly DataTableModel[] => (isFinance(item) ? financeData(item) : dataTables(item));
 
 /** The action props have no effect on a read-only widget. */
 export interface WidgetCardProps extends ActionProps {
@@ -132,13 +129,16 @@ export function WidgetPanel(props: WidgetPanelProps) {
         </Each>
       </Tabs>
       <Scroll class="flex-1" contentClass="gap-4">
-        <If when={tablesOf(props.item)} else={<Text class="text-sm text-muted-foreground">{t("widget.noData")}</Text>}>
-          {(tables) => (
-            <Each of={[props.item]} key={(current) => `${current.id}:${current.rev}:${props.tab}`}>
+        <If when={shownItem(props.item)} else={<Text class="text-sm text-muted-foreground">{t("widget.noData")}</Text>}>
+          {(shown) => (
+            <Each of={[shown()]} key={(current) => `${current.id}:${current.rev}`}>
               {(current) => (
-                <If when={props.tab === "chart" ? financeItem(current()) : null} else={<DataView tables={tables()} />}>
+                <If
+                  when={props.tab === "chart" ? financeItem(current()) : null}
+                  else={<DataView tables={() => tablesOf(current())} />}
+                >
                   {(item) => (
-                    <ErrorBoundary fallback={() => <DataView tables={tables()} />}>
+                    <ErrorBoundary fallback={() => <DataView tables={() => tablesOf(current())} />}>
                       <FinanceBody
                         item={item()}
                         locale={appLocale()}
