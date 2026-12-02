@@ -330,10 +330,16 @@ type ItemDraftValues = Readonly<Record<string, string | boolean>>;
 
 interface ItemActionDraft {
   readonly values: ItemDraftValues;
-  readonly actionKey: string | undefined;
+  /**
+   * The key of each action that the Host may already have committed, kept for that action's retry, also across
+   * revisions. Another action of the item gets its own key: the Host refuses a key that another action used.
+   */
+  readonly actionKeys: ReadonlyMap<string, string>;
   readonly running: boolean;
   readonly error: string | null;
 }
+
+const NO_KEYS: ReadonlyMap<string, string> = new Map();
 
 const itemActionDrafts = signal<ReadonlyMap<string, ItemActionDraft>>(new Map());
 
@@ -351,7 +357,7 @@ function setItemActionDraft(itemKey: string, draft: ItemActionDraft | null): voi
 export function setItemActionValues(itemKey: string, values: ItemDraftValues): void {
   const draft = itemActionDraft(itemKey);
   if (draft?.running) return;
-  setItemActionDraft(itemKey, { values, actionKey: draft?.actionKey, running: false, error: draft?.error ?? null });
+  setItemActionDraft(itemKey, { values, actionKeys: draft?.actionKeys ?? NO_KEYS, running: false, error: draft?.error ?? null });
 }
 
 /**
@@ -359,18 +365,26 @@ export function setItemActionValues(itemKey: string, values: ItemDraftValues): v
  * entered: a widget sends values of another shape than its draft (ADR-053 D7.5).
  */
 export async function actOnItem(params: Omit<ActParams, "actionKey">): Promise<void> {
-  const { itemKey } = params;
+  const { itemKey, action } = params;
   const draft = itemActionDraft(itemKey);
   if (draft?.running) return;
-  const actionKey = draft?.actionKey ?? crypto.randomUUID();
-  const running: ItemActionDraft = { values: draft?.values ?? {}, actionKey, running: true, error: null };
+  const kept = draft?.actionKeys ?? NO_KEYS;
+  const actionKey = kept.get(action) ?? crypto.randomUUID();
+  const running: ItemActionDraft = {
+    values: draft?.values ?? {},
+    actionKeys: new Map(kept).set(action, actionKey),
+    running: true,
+    error: null,
+  };
   setItemActionDraft(itemKey, running);
   try {
     await bridge.call("k8.act", { ...params, actionKey });
     setItemActionDraft(itemKey, null);
   } catch (cause) {
     const { code } = toBridgeCallError(cause);
-    setItemActionDraft(itemKey, { ...running, actionKey: code === "invalid_params" ? undefined : actionKey, running: false, error: code });
+    const actionKeys = new Map(running.actionKeys);
+    if (code === "invalid_params") actionKeys.delete(action);
+    setItemActionDraft(itemKey, { ...running, actionKeys, running: false, error: code });
   }
 }
 

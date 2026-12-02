@@ -1,11 +1,12 @@
 import { formatNumber, t } from "../../i18n.ts";
 import { errorText, failureText } from "../../statusCopy.ts";
-import { effect, List, signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, List, signal, Text, untracked, View } from "nsh";
 import type { ConversationItem, TurnEnd } from "../../../../src/host/conversation/view.ts";
 import { actOnItem, historyUnfolded, itemActionDraft, selectedBotId, setHistoryUnfolded, setItemActionValues } from "../../store.ts";
 import { Button, Card, Input, MarkdownView, Separator, Surface } from "../../ui/index.ts";
-import { WidgetConfirmation } from "./widgets/ActionCard.tsx";
-import type { ConfirmationRequest, SubmissionStatus, WidgetDraft, WidgetSubmission } from "./widgets/actions.ts";
+import type { HostItem } from "../../../../src/widgets/types.ts";
+import { actionItem, WidgetConfirmation } from "./widgets/ActionCard.tsx";
+import { isLocked, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./widgets/actions.ts";
 import { loadWidgetTranslations } from "./widgets/catalog.ts";
 import { WidgetCard, WidgetPanel } from "./widgets/WidgetCard.tsx";
 
@@ -201,15 +202,24 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
 }
 
 const NO_DRAFT: WidgetDraft = {};
+const IDLE: SubmissionStatus = { state: "idle" };
 
-/** A widget's draft lives in the store under its item key, which is its id: a recycled List cell loses its signals. */
-const widgetDraft = (itemKey: string): WidgetDraft => itemActionDraft(itemKey)?.values ?? NO_DRAFT;
+/**
+ * A widget's draft lives in the store under its item key, which is its id: a recycled List cell loses its signals. An
+ * accepted card shows its spec defaults, also over a draft that a lost reply kept (DESIGN.md §12). With an idle
+ * status, only acceptance locks a card.
+ */
+function widgetDraft(item: HostItem): WidgetDraft {
+  const action = actionItem(item);
+  if (action !== null && isLocked(action, IDLE)) return NO_DRAFT;
+  return itemActionDraft(item.id)?.values ?? NO_DRAFT;
+}
 
 function widgetStatus(itemKey: string): SubmissionStatus {
   const draft = itemActionDraft(itemKey);
-  if (draft === undefined) return { state: "idle" };
+  if (draft === undefined) return IDLE;
   if (draft.running) return { state: "running" };
-  return draft.error === null ? { state: "idle" } : { state: "failed", message: errorText(draft.error) };
+  return draft.error === null ? IDLE : { state: "failed", message: errorText(draft.error) };
 }
 
 /** What the transcript keeps for its widget rows, by widget id. */
@@ -229,7 +239,7 @@ function WidgetRow(props: { item: () => Item<"widget">; owner: WidgetOwner }) {
       tab={props.owner.tab(id())}
       onTabChange={(tab) => props.owner.setTab(id(), tab)}
       onExpand={() => props.owner.expand(id())}
-      draft={widgetDraft(id())}
+      draft={widgetDraft(props.item())}
       status={widgetStatus(id())}
       onDraftChange={(draft) => setItemActionValues(id(), draft)}
       onConfirm={props.owner.confirm}
@@ -286,6 +296,7 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
   effect(() => {
     if (expansion() !== null && expandedItem() === null) untracked(() => expansion.set(null));
   });
+  cleanup(() => asked.set(null));
 
   const submit = (id: string, submission: WidgetSubmission) =>
     void actOnItem({ botId: props.botId, itemKey: id, action: submission.action, values: submission.values });
@@ -339,7 +350,7 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
             <WidgetConfirmation
               item={item()}
               request={asked()}
-              draft={widgetDraft(id)}
+              draft={widgetDraft(item())}
               status={widgetStatus(id)}
               onClose={() => asked.set(null)}
               onSubmit={(submission) => submit(id, submission)}
