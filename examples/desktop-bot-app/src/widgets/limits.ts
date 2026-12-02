@@ -25,6 +25,7 @@ export const WIDGET_LIMITS = {
 
   seriesPoints: 250,
   seriesPerChart: 5,
+  relativeTrendSeries: 6,
   compareMetrics: { min: 2, max: 3 },
   statementMetrics: 30,
   statementPeriods: 2,
@@ -33,6 +34,7 @@ export const WIDGET_LIMITS = {
 
   labelChars: 120,
   cellChars: 200,
+  financeDetailChars: 240,
   markdownChars: 4000,
   actionLabelChars: 40,
   identifierChars: 64,

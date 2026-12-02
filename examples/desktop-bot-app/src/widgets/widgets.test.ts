@@ -161,8 +161,11 @@ describe('arguments', () => {
     ['a base widget with snapshotRef', { component: 'text', props: { markdown: '' }, snapshotRef: ref }, ['/snapshotRef additionalProperties']],
     ['a number in finance props', { component: 'price_chart', props: { price: 1 }, snapshotRef: ref }, ['/props/price additionalProperties']],
     ['a padded replaces id', { component: 'text', props: { markdown: '' }, replaces: 'w05' }, ['/replaces pattern']],
-    ['an unknown MetricId', { component: 'metric_compare', props: { period: 'FY', metrics: ['roe', 'ebitda'] }, snapshotRef: ref }, ['/props/metrics/1 enum']],
-    ['a repeated MetricId', { component: 'metric_compare', props: { period: 'FY', metrics: ['roe', 'roe'] }, snapshotRef: ref }, ['/props/metrics/1 duplicate']],
+    ['an overlong metric ID', { component: 'metric_compare', props: { metrics: ['roe', 'x'.repeat(65)] }, snapshotRef: ref }, ['/props/metrics/1 maxLength']],
+    ['a repeated metric ID', { component: 'metric_compare', props: { metrics: ['roe', 'roe'] }, snapshotRef: ref }, ['/props/metrics/1 duplicate']],
+    ['model-supplied comparison periods', {
+      component: 'metric_compare', props: { metrics: ['roe', 'ebitda'], period: 'FY', against: 'FY' }, snapshotRef: ref,
+    }, ['/props/period additionalProperties', '/props/against additionalProperties']],
     ['a free-text form field', { component: 'form', props: { fields: [{ id: 'key', type: 'text', label: 'API key' }], submit } }, ['/props/fields/0/type enum']],
     ['a default outside the options', {
       component: 'form',
@@ -202,6 +205,17 @@ describe('snapshots', () => {
   const asOf = '2026-11-27';
   const priced = { asOf, currency: 'HKD' };
   const scaled = { ...priced, unit: 'million' };
+  const reportKind = 'income_statement';
+  const current = { periodEnd: asOf, periodType: 'FY' };
+  const comparison = { ...scaled, reportKind, current, previous: null };
+  const roeMetric = { id: 'roe', label: 'Return on equity', kind: 'percent' };
+  const revenueMetric = { id: 'revenue', label: 'Revenue', kind: 'amount' };
+  const roeComparison = {
+    ...comparison,
+    metrics: [roeMetric],
+    values: { roe: { current: 1, previous: null } },
+  };
+  const comparisonProps = { metrics: ['roe', 'pb'] };
   const [subject] = relativeTrend.series;
   const withSeries = (values: (number | null)[]) => ({ ...relativeTrend, series: [{ ...subject, values }] });
   const event = (date: string) => ({ date, type: 'split', title: '', terms: '' });
@@ -209,10 +223,14 @@ describe('snapshots', () => {
 
   it.each<[string, FinanceComponent, unknown, string[]]>([
     ['an undeclared member', 'shareholding', { asOf, holders: [], totalHolders: 0, note: '' }, ['/note additionalProperties']],
-    ['an unknown MetricId', 'peer_comparison', { ...peers, metrics: ['ebitda'], values: {} }, ['/metrics/0 enum']],
-    ['a metric that is not an amount', 'statement_chart', { ...scaled, metricIds: ['roe'], periods: [{ periodEnd: asOf, metrics: { roe: 1 } }] }, ['/metricIds/0 enum']],
-    ['a period without every metricId', 'statement_chart', {
-      ...scaled, metricIds: ['revenue'], periods: [{ periodEnd: asOf, metrics: { market_cap: 1 } }],
+    ['an empty declared metric ID', 'peer_comparison', {
+      ...peers, subject: 'A', companies: [{ code: 'A', name: '' }], metrics: [{ ...roeMetric, id: '' }], values: { '': { A: 1 } },
+    }, ['/metrics/0/id minLength']],
+    ['a metric that is not an amount', 'statement_chart', {
+      ...scaled, reportKind, metrics: [roeMetric], periods: [{ ...current, metrics: { roe: 1 } }],
+    }, ['/metrics/0/kind enum']],
+    ['a period without every declared metric', 'statement_chart', {
+      ...scaled, reportKind, metrics: [revenueMetric], periods: [{ ...current, metrics: { market_cap: 1 } }],
     }, ['/periods/0/metrics/revenue missing-key', '/periods/0/metrics/market_cap unknown-key']],
     ['a repeated date', 'price_chart', { ...priced, points: [[asOf, 1], [asOf, 2]] }, ['/points/1/0 order']],
     ['a series over 250 points', 'change_list', {
@@ -222,6 +240,9 @@ describe('snapshots', () => {
     ['a gap after the warm-up', 'price_trend', {
       ...priceTrend, movingAverages: [{ window: 2, values: priceTrend.bars.map((_, index) => index < 2 ? null : 1) }],
     }, ['/movingAverages/0/values/1 gap']],
+    ['five moving averages plus close', 'price_trend', {
+      ...priceTrend, movingAverages: Array.from({ length: 5 }, () => priceTrend.movingAverages[0]),
+    }, ['/movingAverages maxItems']],
     ['a relative series that does not line up', 'relative_trend', withSeries([1]), ['/series/0/values misaligned']],
     ['a relative series without a base', 'relative_trend', withSeries(relativeTrend.dates.map((_, index) => index === 0 ? null : 1)), ['/series/0/values/0 base']],
     ['periods out of order', 'financial_trend', { ...priced, periods: [period('2025-12-31'), period('2024-12-31')] }, ['/periods/1/periodEnd order']],
@@ -231,15 +252,14 @@ describe('snapshots', () => {
     }, ['/values/dividend_yield missing-key', '/values/pe_ttm/LNTU missing-key']],
     ['a subject outside the companies', 'peer_comparison', { ...peers, subject: 'NONE' }, ['/subject enum']],
     ['a repeated company code', 'metric_table', {
-      ...scaled, metrics: ['roe'], companies: [{ code: 'A', name: '' }, { code: 'A', name: '' }], cells: { roe: { A: null } },
+      asOf, metrics: [roeMetric], companies: [{ code: 'A', name: '' }, { code: 'A', name: '' }], cells: { roe: { A: null } },
     }, ['/companies/1/code duplicate']],
   ])('refuses %s', (_name, component, snapshot, issues) => {
     expect(snapshotIssues(component, snapshot)).toEqual(['snapshot_invalid', ...issues]);
   });
 
   it('refuses a comparison without a metric that the props show', () => {
-    const values = { roe: { current: 1, previous: null } };
-    expect(snapshotIssues('metric_compare', { ...scaled, values }, { period: 'FY', metrics: ['roe', 'pb'] }))
+    expect(snapshotIssues('metric_compare', roeComparison, comparisonProps))
       .toEqual(['snapshot_invalid', '/values/pb missing-key']);
   });
 
@@ -259,7 +279,8 @@ describe('snapshots', () => {
     const before = JSON.stringify([finance, base]);
     expect(finance.ok && base.ok).toBe(true);
     payload.values.roe.HBLH = 999;
-    payload.metrics.push('roe');
+    payload.metrics[0]!.label = 'changed';
+    payload.metrics.push({ ...payload.metrics[0]! });
     payload.companies[0]!.name = 'changed';
     args.props.title = 'changed';
     table.props.rows[0]!.a = 'changed';
@@ -269,7 +290,7 @@ describe('snapshots', () => {
   it('copies an own __proto__ company key as a key, not as a prototype', () => {
     const roe = JSON.parse('{"__proto__":{"value":1,"asOf":"2026-11-27"}}');
     const built = render({ component: 'metric_table', props: {}, snapshotRef: ref }, {
-      ...scaled, metrics: ['roe'], companies: [{ code: '__proto__', name: '' }], cells: { roe },
+      asOf, metrics: [roeMetric], companies: [{ code: '__proto__', name: '' }], cells: { roe },
     });
     if (!built.ok) throw new Error('Expected an item');
     const copied = (built.value as { snapshot: { cells: { roe: object } } }).snapshot.cells.roe;
@@ -278,11 +299,18 @@ describe('snapshots', () => {
     expect(Object.getPrototypeOf(copied)).toBe(Object.prototype);
   });
 
-  it('states the metric keys of a record in its JSON Schema', () => {
-    const schema = z.fromJSONSchema(JSON.parse(JSON.stringify(z.toJSONSchema(FINANCE_SNAPSHOTS.metric_compare))));
-    const accepts = (values: string) => schema.safeParse({ ...scaled, values: JSON.parse(values) }).success;
-    const figures = '{"current":1,"previous":null}';
-    expect([`{"roe":${figures}}`, `{"ebitda":${figures}}`, `{"__proto__":${figures}}`].map(accepts)).toEqual([true, false, false]);
+  it('states the open metric ID length in the JSON Schema for value keys', () => {
+    const jsonSchema = z.toJSONSchema(FINANCE_SNAPSHOTS.metric_compare);
+    expect(jsonSchema).toMatchObject({
+      properties: { values: { propertyNames: { type: 'string', minLength: 1, maxLength: 64 } } },
+    });
+    const schema = z.fromJSONSchema(JSON.parse(JSON.stringify(jsonSchema)));
+    const accepts = (id: string) => schema.safeParse({
+      ...comparison,
+      metrics: [roeMetric],
+      values: { [id]: { current: 1, previous: null } },
+    }).success;
+    expect(['roe', 'ebitda', '__proto__', '', 'x'.repeat(65)].map(accepts)).toEqual([true, true, true, false, false]);
   });
 
   it('reports an invalid snapshot as invalid even when it is over the byte cap', () => {
@@ -300,18 +328,19 @@ describe('snapshots', () => {
   it.each<[string, FinanceComponent, unknown]>([
     ['array', 'relative_trend', { ...relativeTrend, series: [{ ...subject, values: Array.from({ length: 200_000 }, () => 'x') }] }],
     ['record', 'statement_chart', {
-      ...scaled, metricIds: ['revenue'],
-      periods: [{ periodEnd: asOf, metrics: Object.fromEntries(Array.from({ length: 200_000 }, (_, index) => [`k${index}`, 'x'])) }],
+      ...scaled, reportKind, metrics: [revenueMetric],
+      periods: [{ ...current, metrics: Object.fromEntries(Array.from({ length: 200_000 }, (_, index) => [`k${index}`, 'x'])) }],
     }],
   ])('refuses an %s of very many invalid members', (_name, component, snapshot) => {
     expect(snapshotIssues(component, snapshot)[0]).toBe('snapshot_invalid');
   });
 
   it('checks own __proto__ metric and company keys', () => {
-    const own = JSON.parse('{"__proto__":{}}');
+    const own = JSON.parse('{"roe":{"current":1,"previous":null},"__proto__":{"current":1,"previous":null}}');
     const roe = JSON.parse('{"A":1,"__proto__":1}');
-    expect(snapshotIssues('metric_compare', { ...scaled, values: own }, { period: 'FY', metrics: ['roe', 'pb'] })[1]).toBe('/values/__proto__ additionalProperties');
-    expect(snapshotIssues('peer_comparison', { ...scaled, subject: 'A', metrics: ['roe'], companies: [{ code: 'A', name: '' }], values: { roe } }))
+    expect(snapshotIssues('metric_compare', { ...roeComparison, values: own }, comparisonProps))
+      .toEqual(['snapshot_invalid', '/values/__proto__ unknown-key']);
+    expect(snapshotIssues('peer_comparison', { asOf, subject: 'A', metrics: [roeMetric], companies: [{ code: 'A', name: '' }], values: { roe } }))
       .toEqual(['snapshot_invalid', '/values/roe/__proto__ unknown-key']);
   });
 

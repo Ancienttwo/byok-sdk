@@ -24,9 +24,9 @@ function unique(ctx: Ctx, values: readonly string[], at: (index: number) => Path
   });
 }
 
-function exactKeys(ctx: Ctx, record: object, keys: readonly string[], path: Path): void {
-  for (const key of new Set(keys)) if (!Object.hasOwn(record, key)) rule(ctx, [...path, key], 'missing-key', 'Missing key');
-  for (const key of Object.keys(record)) if (!keys.includes(key)) rule(ctx, [...path, key], 'unknown-key', 'Unknown key');
+function exactKeys(ctx: Ctx, record: object, keys: ReadonlySet<string>, path: Path): void {
+  for (const key of keys) if (!Object.hasOwn(record, key)) rule(ctx, [...path, key], 'missing-key', 'Missing key');
+  for (const key of Object.keys(record)) if (!keys.has(key)) rule(ctx, [...path, key], 'unknown-key', 'Unknown key');
 }
 
 /** ISO dates compare as strings. */
@@ -62,11 +62,9 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
  * key: it neither checks that member nor returns it. This checks every own member and returns the input object itself,
  * so the cross-member rules see every key too; `validate.ts` copies what it returns. `value` must not transform. It
  * stops at one issue more than a failure reports: zod merges issues with a spread, which overflows the call stack on
- * very many.
+ * very many. `key` describes finance keys in JSON Schema; the cross-member rules check those keys against declarations.
  */
-function record<V extends z.ZodType>(value: V): z.ZodType<Record<string, z.output<V>>>;
-function record<V extends z.ZodType, K extends string>(value: V, key: z.ZodType<K>): z.ZodType<Partial<Record<K, z.output<V>>>>;
-function record(value: z.ZodType, key?: z.ZodType): z.ZodType {
+function record<V extends z.ZodType>(value: V, key?: z.ZodType): z.ZodType<Record<string, z.output<V>>> {
   const { $schema: _, ...additionalProperties } = jsonSchemaOf(value);
   const { $schema: __, ...propertyNames } = key ? jsonSchemaOf(key) : {};
   return z.unknown().superRefine((input, ctx) => {
@@ -77,17 +75,13 @@ function record(value: z.ZodType, key?: z.ZodType): z.ZodType {
     }
     let found = 0;
     for (const name of Object.keys(input)) {
-      if (key && !key.safeParse(name).success) {
-        found += 1;
-        ctx.addIssue({ code: 'unrecognized_keys', keys: [name], input, continue: false });
-      }
       for (const issue of value.safeParse(input[name]).error?.issues ?? []) {
         found += 1;
         ctx.addIssue({ ...issue, path: [name, ...issue.path], continue: false } as Parameters<Ctx['addIssue']>[0]);
       }
       if (found > L.issues) return;
     }
-  }).meta({ type: 'object', ...(key ? { propertyNames } : {}), additionalProperties });
+  }).meta({ type: 'object', ...(key ? { propertyNames } : {}), additionalProperties }) as z.ZodType<Record<string, z.output<V>>>;
 }
 
 const label = z.string().max(L.labelChars);
@@ -256,37 +250,87 @@ export const BASE_PROPS = {
 
 // Finance catalog (D7.4)
 
-const AMOUNT_METRICS = ['revenue', 'gross_profit', 'operating_profit', 'parent_net_income', 'operating_cash_flow', 'market_cap'] as const;
-const amountMetric = z.enum(AMOUNT_METRICS);
-const metricId = z.enum([...AMOUNT_METRICS, 'gross_margin', 'roe', 'dividend_yield', 'pe_ttm', 'pb']);
+const metricKind = z.enum(['amount', 'per_share', 'percent', 'ratio', 'count', 'days']);
+const metric = z.strictObject({ id: identifier, label: label.min(1), kind: metricKind });
+const amountMetric = metric.extend({ kind: metricKind.extract(['amount']) });
+const reportKind = z.enum(['income_statement', 'balance_sheet', 'cash_flow', 'ratios']);
+const period = z.strictObject({ periodEnd: isoDate, periodType: z.enum(['FY', 'H1']) });
+const periodKey = ({ periodEnd, periodType }: z.output<typeof period>) => `${periodEnd}/${periodType}`;
 const currency = z.string().regex(/^[A-Z]{3}$/);
-const company = z.strictObject({ code: label, name: label });
+const company = z.strictObject({ code: label, name: label, currency: currency.optional() });
+const unit = z.enum(['one', 'thousand', 'ten_thousand', 'million', 'hundred_million']);
 const dated = { asOf: isoDate };
 const priced = { ...dated, currency };
-const scaled = { ...priced, unit: z.enum(['one', 'thousand', 'ten_thousand', 'million', 'hundred_million']) };
+const scaled = { ...priced, unit };
+const companyScaled = { ...dated, unit: unit.optional() };
+const financeDetail = z.string().max(L.financeDetailChars);
 
-/** Every metric maps every company: a missing figure is `null`, never a missing key. */
+type CompanyMetrics = {
+  metrics: readonly Metric[];
+  companies: readonly z.output<typeof company>[];
+};
+
+function uniqueMetrics(metrics: readonly Metric[], ctx: Ctx): void {
+  unique(ctx, metrics.map(({ id }) => id), index => [index, 'id']);
+}
+
+/** Every metric maps every company so that a missing figure keeps its key. */
 function coversMatrix(
-  ctx: Ctx, snapshot: { metrics: readonly string[]; companies: readonly { code: string }[] }, member: string, matrix: Record<string, object | undefined>,
+  ctx: Ctx, snapshot: CompanyMetrics, member: string, matrix: Record<string, object>,
 ): void {
-  const codes = snapshot.companies.map(entry => entry.code);
+  const codes = snapshot.companies.map(({ code }) => code);
   unique(ctx, codes, index => ['companies', index, 'code']);
-  exactKeys(ctx, matrix, snapshot.metrics, [member]);
-  for (const [metric, row] of Object.entries(matrix)) if (row !== undefined) exactKeys(ctx, row, codes, [member, metric]);
+  const companyKeys = new Set(codes);
+  exactKeys(ctx, matrix, new Set(snapshot.metrics.map(({ id }) => id)), [member]);
+  for (const [id, row] of Object.entries(matrix)) exactKeys(ctx, row, companyKeys, [member, id]);
+}
+
+function checkCompanyUnits(
+  ctx: Ctx, snapshot: CompanyMetrics & { unit?: AmountUnit }, singleCurrency: boolean,
+): void {
+  const hasAmount = snapshot.metrics.some(({ kind }) => kind === 'amount');
+  if (hasAmount && snapshot.unit === undefined) rule(ctx, ['unit'], 'required', 'Amount metrics need a unit');
+  if (!hasAmount && !snapshot.metrics.some(({ kind }) => kind === 'per_share')) return;
+
+  let scaleCurrency: string | undefined;
+  snapshot.companies.forEach(({ currency }, index) => {
+    if (currency === undefined) {
+      rule(ctx, ['companies', index, 'currency'], 'required', 'Amount and per-share metrics need a currency');
+    } else if (singleCurrency) {
+      scaleCurrency ??= currency;
+      if (currency !== scaleCurrency) rule(ctx, ['companies', index, 'currency'], 'currency', 'The chart uses one currency for all companies');
+    }
+  });
 }
 
 /** What the data tool returns at the snapshotRef pointer. The Host copies a valid snapshot as it is (D5, O4). */
 export const FINANCE_SNAPSHOTS = {
   metric_compare: z.strictObject({
     ...scaled,
-    values: record(z.strictObject({ current: nullableNumber, previous: nullableNumber }), metricId),
+    reportKind,
+    current: period,
+    previous: period.nullable(),
+    metrics: z.array(metric).superRefine(uniqueMetrics),
+    values: record(z.strictObject({ current: nullableNumber, previous: nullableNumber }), identifier),
+  }).superRefine((snapshot, ctx) => {
+    exactKeys(ctx, snapshot.values, new Set(snapshot.metrics.map(({ id }) => id)), ['values']);
+    if (snapshot.previous === null) {
+      for (const [id, values] of Object.entries(snapshot.values)) {
+        if (values.previous !== null) rule(ctx, ['values', id, 'previous'], 'period', 'A previous value needs a previous period');
+      }
+    } else {
+      unique(ctx, [periodKey(snapshot.current), periodKey(snapshot.previous)], () => ['previous']);
+    }
   }),
   statement_chart: z.strictObject({
     ...scaled,
-    metricIds: z.array(amountMetric).min(1).max(L.statementMetrics),
-    periods: z.array(z.strictObject({ periodEnd: isoDate, metrics: record(nullableNumber, metricId) })).min(1).max(L.statementPeriods),
+    reportKind: reportKind.exclude(['ratios']),
+    metrics: z.array(amountMetric).min(1).max(L.statementMetrics).superRefine(uniqueMetrics),
+    periods: z.array(period.extend({ metrics: record(nullableNumber, identifier) })).min(1).max(L.statementPeriods),
   }).superRefine((snapshot, ctx) => {
-    snapshot.periods.forEach((period, index) => exactKeys(ctx, period.metrics, snapshot.metricIds, ['periods', index, 'metrics']));
+    const metricKeys = new Set(snapshot.metrics.map(({ id }) => id));
+    snapshot.periods.forEach((entry, index) => exactKeys(ctx, entry.metrics, metricKeys, ['periods', index, 'metrics']));
+    unique(ctx, snapshot.periods.map(periodKey), index => ['periods', index]);
   }),
   price_chart: z.strictObject({
     ...priced,
@@ -297,7 +341,7 @@ export const FINANCE_SNAPSHOTS = {
   price_trend: z.strictObject({
     ...priced,
     bars: z.array(z.strictObject({
-      date: isoDate, open: z.number(), high: z.number(), low: z.number(), close: z.number(), volume: count,
+      date: isoDate, open: nullableNumber, high: nullableNumber, low: nullableNumber, close: z.number(), volume: count.nullable(),
     })).min(1).max(L.seriesPoints),
     // The close line is one of the chart's series.
     movingAverages: z.array(z.strictObject({ window: z.int().min(2), values: seriesValues })).max(L.seriesPerChart - 1),
@@ -314,7 +358,7 @@ export const FINANCE_SNAPSHOTS = {
     dates: z.array(isoDate).min(2).max(L.seriesPoints),
     series: z.array(z.strictObject({
       name: label, role: z.enum(['subject', 'benchmark']), values: seriesValues,
-    })).min(1).max(L.seriesPerChart),
+    })).min(1).max(L.relativeTrendSeries),
   }).superRefine((snapshot, ctx) => {
     ordered(ctx, snapshot.dates, 'strictly ascending', index => ['dates', index]);
     snapshot.series.forEach(({ values }, index) => {
@@ -336,29 +380,33 @@ export const FINANCE_SNAPSHOTS = {
     freeFloatPercent: z.number().optional(),
   }),
   peer_comparison: z.strictObject({
-    ...scaled,
+    ...companyScaled,
     subject: label,
-    metrics: z.array(metricId).min(1).max(L.peerMetrics),
+    metrics: z.array(metric).min(1).max(L.peerMetrics).superRefine(uniqueMetrics),
     companies: z.array(company).min(1).max(L.seriesPerChart),
-    values: record(record(nullableNumber), metricId),
+    values: record(record(nullableNumber), identifier),
   }).superRefine((snapshot, ctx) => {
     coversMatrix(ctx, snapshot, 'values', snapshot.values);
+    checkCompanyUnits(ctx, snapshot, true);
     if (!snapshot.companies.some(({ code }) => code === snapshot.subject)) rule(ctx, ['subject'], 'enum', 'subject must be the code of a company');
   }),
   metric_table: z.strictObject({
-    ...scaled,
-    metrics: z.array(metricId).min(1).max(L.tableRows),
+    ...companyScaled,
+    metrics: z.array(metric).min(1).max(L.tableRows).superRefine(uniqueMetrics),
     // One column holds the metric names.
     companies: z.array(company).min(1).max(L.tableColumns - 1),
-    cells: record(record(z.strictObject({ value: z.number(), asOf: isoDate }).nullable()), metricId),
-  }).superRefine((snapshot, ctx) => coversMatrix(ctx, snapshot, 'cells', snapshot.cells)),
+    cells: record(record(z.strictObject({ value: z.number(), asOf: isoDate }).nullable()), identifier),
+  }).superRefine((snapshot, ctx) => {
+    coversMatrix(ctx, snapshot, 'cells', snapshot.cells);
+    checkCompanyUnits(ctx, snapshot, false);
+  }),
   event_timeline: z.strictObject({
     ...dated,
     events: z.array(z.strictObject({
       date: isoDate,
-      type: z.enum(['dividend', 'buyback', 'split', 'bonus', 'rights', 'placing']),
+      type: z.enum(['dividend', 'buyback', 'split', 'consolidation', 'bonus', 'rights', 'placing', 'announcement', 'other']),
       title: label,
-      terms: cell,
+      terms: financeDetail.optional(),
       link: linkValue.optional(),
     })).max(L.snapshotRows),
   }).superRefine((snapshot, ctx) => {
@@ -367,7 +415,11 @@ export const FINANCE_SNAPSHOTS = {
   change_list: z.strictObject({
     ...dated,
     items: z.array(z.strictObject({
-      code: label, name: label, changePercent: nullableNumber, series: z.array(z.number()).min(2).max(L.seriesPoints), note: cell,
+      code: label, name: label, changePercent: nullableNumber,
+      series: z.array(z.number()).max(L.seriesPoints).superRefine((series, ctx) => {
+        if (series.length === 1) rule(ctx, [], 'minItems', 'A sparkline needs at least two values');
+      }),
+      note: financeDetail,
     })).max(L.snapshotRows),
   }),
 };
@@ -378,9 +430,7 @@ const financeCommon = z.strictObject(common);
 export const FINANCE_PROPS = {
   metric_compare: z.strictObject({
     ...common,
-    period: label,
-    against: label.optional(),
-    metrics: z.array(metricId).min(L.compareMetrics.min).max(L.compareMetrics.max),
+    metrics: z.array(identifier).min(L.compareMetrics.min).max(L.compareMetrics.max),
   }).superRefine((props, ctx) => unique(ctx, props.metrics, index => ['metrics', index])),
   statement_chart: financeCommon,
   price_chart: financeCommon,
@@ -472,8 +522,9 @@ export type Variant = z.output<typeof variant>;
 export type LinkValue = z.output<typeof linkValue>;
 export type ActionSpec = z.output<typeof actionSpec>;
 export type FormField = z.output<typeof formField>;
-export type MetricId = z.output<typeof metricId>;
-export type AmountUnit = FinanceSnapshotMap['metric_compare']['unit'];
+export type MetricId = z.output<typeof identifier>;
+export type Metric = z.output<typeof metric>;
+export type AmountUnit = z.output<typeof unit>;
 export type SnapshotRef = z.output<typeof snapshotRef>;
 export type ISODate = z.output<typeof isoDate>;
 

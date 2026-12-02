@@ -1,5 +1,5 @@
-import type { ModelArgs, SnapshotRef, WidgetItemId } from './spec.ts';
-import type { HostItem, WidgetErrorCode } from './types.ts';
+import type { FinanceModelArgs, FinanceSnapshotMap, ModelArgs, SnapshotRef, WidgetItemId } from './spec.ts';
+import type { FinanceItem, HostItem, WidgetErrorCode } from './types.ts';
 
 /**
  * The golden fixtures of widget spec v1 (ADR-053 D7.8), converted from the Owner's mock. Every company and figure is
@@ -110,24 +110,42 @@ const HBLH = bars(7, 180, 33.2, 0.028, 0.0012, 8_400_000);
 const HBLH_120 = HBLH.slice(-120);
 const CLOSES = HBLH_120.map(bar => bar.close);
 
+const FY2025 = { periodEnd: '2025-12-31', periodType: 'FY' } as const;
+const FY2024 = { periodEnd: '2024-12-31', periodType: 'FY' } as const;
 const compare = {
-  asOf: '2026-03-27', currency: 'HKD', unit: 'million' as const,
+  asOf: '2026-03-27', currency: 'HKD', unit: 'million', reportKind: 'income_statement',
+  current: FY2025,
+  previous: FY2024,
+  metrics: [
+    { id: 'revenue', label: 'Revenue', kind: 'amount' },
+    { id: 'parent_net_income', label: 'Net income attributable to parents', kind: 'amount' },
+    { id: 'gross_margin', label: 'Gross margin', kind: 'percent' },
+    { id: 'operating_cash_flow', label: 'Operating cash flow', kind: 'amount' },
+  ],
   values: {
     revenue: { current: 48210, previous: 44875 },
     parent_net_income: { current: 6742, previous: 6105 },
     gross_margin: { current: 39.29, previous: 37.93 },
     operating_cash_flow: { current: 8904, previous: 9310 },
   },
-};
+} satisfies FinanceSnapshotMap['metric_compare'];
 const statement = {
-  asOf: '2026-03-27', currency: 'HKD', unit: 'million' as const,
-  metricIds: ['revenue' as const, 'gross_profit' as const, 'operating_profit' as const, 'parent_net_income' as const, 'operating_cash_flow' as const],
-  periods: [
-    { periodEnd: '2025-12-31', metrics: { revenue: 48210, gross_profit: 18940, operating_profit: 9815, parent_net_income: 6742, operating_cash_flow: 8904 } },
-    { periodEnd: '2024-12-31', metrics: { revenue: 44875, gross_profit: 17020, operating_profit: 8640, parent_net_income: 6105, operating_cash_flow: 9310 } },
+  asOf: '2026-03-27', currency: 'HKD', unit: 'million', reportKind: 'income_statement',
+  metrics: [
+    { id: 'revenue', label: 'Revenue', kind: 'amount' },
+    { id: 'gross_profit', label: 'Gross profit', kind: 'amount' },
+    { id: 'operating_profit', label: 'Operating profit', kind: 'amount' },
+    { id: 'parent_net_income', label: 'Net income attributable to parents', kind: 'amount' },
+    { id: 'operating_cash_flow', label: 'Operating cash flow', kind: 'amount' },
   ],
-};
-const C_FIN = call('get_financials', { code: 'HBLH', periods: ['FY2025', 'FY2024'] }, { code: 'HBLH', compare, statement });
+  periods: [
+    { ...FY2025, metrics: { revenue: 48210, gross_profit: 18940, operating_profit: 9815, parent_net_income: 6742, operating_cash_flow: 8904 } },
+    { ...FY2024, metrics: { revenue: 44875, gross_profit: 17020, operating_profit: 8640, parent_net_income: 6105, operating_cash_flow: 9310 } },
+  ],
+} satisfies FinanceSnapshotMap['statement_chart'];
+const FIN_INPUT = { code: 'HBLH', periods: ['FY2025', 'FY2024'] };
+const C_COMPARE = call('get_financials', { ...FIN_INPUT, view: 'compare' }, { compare });
+const C_STATEMENT = call('get_financials', { ...FIN_INPUT, view: 'statement' }, { statement });
 
 const fiveYears = {
   asOf: '2026-03-27', currency: 'HKD',
@@ -144,7 +162,8 @@ const C_TREND = call('get_financial_trend', { code: 'HBLH', years: 5 }, { trend:
 const BARS_INPUT = { code: 'HBLH', start: HBLH[0]!.date, end: END, adjust: 'forward' };
 const closes = { asOf: END, currency: 'HKD', points: HBLH.map(bar => [bar.date, bar.close] as [string, number]) };
 export const priceTrend = { asOf: END, currency: 'HKD', bars: HBLH_120, movingAverages: [average(CLOSES, 5), average(CLOSES, 20)] };
-const C_BARS = call('get_daily_bars', BARS_INPUT, { series: closes, trend: priceTrend });
+const C_BARS_TREND = call('get_daily_bars', { ...BARS_INPUT, start: HBLH_120[0]!.date, view: 'trend' }, { trend: priceTrend });
+const C_BARS_SERIES = call('get_daily_bars', BARS_INPUT, { series: closes });
 
 export const relativeTrend = {
   asOf: END,
@@ -179,22 +198,33 @@ const COMPANIES = [
   { code: 'PRLR', name: 'Pearl River Logistics' }, { code: 'TMSQ', name: 'Tamsui Quay' }, { code: 'LNTU', name: 'Lantau Utilities' },
 ];
 export const peers = {
-  asOf: END, currency: 'HKD', unit: 'one' as const, subject: 'HBLH',
-  metrics: ['roe' as const, 'pe_ttm' as const, 'dividend_yield' as const],
-  companies: COMPANIES,
+  asOf: END, subject: 'HBLH',
+  metrics: [
+    { id: 'roe', label: 'Return on equity', kind: 'percent' },
+    { id: 'pe_ttm', label: 'P/E (TTM)', kind: 'ratio' },
+    { id: 'dividend_yield', label: 'Dividend yield', kind: 'percent' },
+  ],
+  companies: COMPANIES.map(company => ({ ...company, currency: 'HKD' })),
   values: {
     roe: { HBLH: 14.2, KWNE: 9.8, PRLR: 11.6, TMSQ: -2.4, LNTU: 8.1 },
     pe_ttm: { HBLH: 11.4, KWNE: 16.9, PRLR: 13.2, TMSQ: null, LNTU: 18.6 },
     dividend_yield: { HBLH: 4.35, KWNE: 2.1, PRLR: 3.4, TMSQ: 0, LNTU: 5.2 },
   },
-};
-const C_PEER = call('get_peer_metrics', { codes: COMPANIES.map(({ code }) => code), metrics: peers.metrics }, { peer: peers });
+} satisfies FinanceSnapshotMap['peer_comparison'];
+const C_PEER = call('get_peer_metrics', { codes: COMPANIES.map(({ code }) => code), metrics: peers.metrics.map(({ id }) => id) }, { peer: peers });
 
 const figure = (value: number, asOf = '2025-12-31') => ({ value, asOf });
 const metricTable = {
-  asOf: END, currency: 'HKD', unit: 'million' as const,
-  metrics: ['market_cap' as const, 'revenue' as const, 'parent_net_income' as const, 'gross_margin' as const, 'roe' as const, 'pe_ttm' as const],
-  companies: COMPANIES.slice(0, 4),
+  asOf: END, unit: 'million',
+  metrics: [
+    { id: 'market_cap', label: 'Market capitalization', kind: 'amount' },
+    { id: 'revenue', label: 'Revenue', kind: 'amount' },
+    { id: 'parent_net_income', label: 'Net income attributable to parents', kind: 'amount' },
+    { id: 'gross_margin', label: 'Gross margin', kind: 'percent' },
+    { id: 'roe', label: 'Return on equity', kind: 'percent' },
+    { id: 'pe_ttm', label: 'P/E (TTM)', kind: 'ratio' },
+  ],
+  companies: peers.companies.slice(0, 4),
   cells: {
     market_cap: { HBLH: figure(152800, END), KWNE: figure(64300, END), PRLR: figure(38900, END), TMSQ: figure(11200, '2026-11-20') },
     revenue: { HBLH: figure(48210), KWNE: figure(22650), PRLR: figure(17480), TMSQ: figure(6930, '2025-06-30') },
@@ -203,8 +233,8 @@ const metricTable = {
     roe: { HBLH: figure(14.2), KWNE: figure(9.8), PRLR: figure(11.6), TMSQ: figure(-2.4, '2025-06-30') },
     pe_ttm: { HBLH: figure(11.4, END), KWNE: figure(16.9, END), PRLR: figure(13.2, END), TMSQ: null },
   },
-};
-const C_TABLE = call('get_metric_table', { codes: ['HBLH', 'KWNE', 'PRLR', 'TMSQ'], metrics: metricTable.metrics }, { table: metricTable });
+} satisfies FinanceSnapshotMap['metric_table'];
+const C_TABLE = call('get_metric_table', { codes: ['HBLH', 'KWNE', 'PRLR', 'TMSQ'], metrics: metricTable.metrics.map(({ id }) => id) }, { table: metricTable });
 const C_TTM = call('get_ttm_metrics', { codes: ['HBLH', 'KWNE', 'PRLR', 'TMSQ'] });
 
 const actions = {
@@ -279,8 +309,8 @@ function base(name: string, args: ModelArgs, expected: Expected = { state: 'read
 }
 
 function finance(
-  name: string, args: ModelArgs & { snapshotRef: SnapshotRef }, { payload }: DataCall, snapshot: { asOf: string },
-  state: HostItem['state'] = 'ready', { id, rev } = firstRevision(name),
+  name: string, args: FinanceModelArgs, { payload }: DataCall, snapshot: FinanceSnapshotMap[FinanceModelArgs['component']],
+  state: FinanceItem['state'] = 'ready', { id, rev } = firstRevision(name),
 ): AcceptedFixture {
   const source = { label: `findata · ${args.snapshotRef.tool}`, asOf: snapshot.asOf };
   return { name, args, payload, item: { kind: 'widget', specVersion: 1, id, rev, component: args.component, props: args.props, snapshot, state, source } as HostItem };
@@ -293,13 +323,13 @@ const backfill = { title: 'Backfill', label: 'Backfilling five years of daily ba
 export const GOLDEN: readonly AcceptedFixture[] = [
   finance('w01', {
     component: 'metric_compare',
-    props: { title: 'FY2025 vs FY2024', code: 'HBLH', period: 'FY2025', against: 'FY2024', metrics: ['revenue', 'parent_net_income', 'gross_margin'] },
-    snapshotRef: at(C_FIN, '/compare'),
-  }, C_FIN, compare),
-  finance('w02', { component: 'statement_chart', props: { title: 'Statement lines, FY2025 vs FY2024', code: 'HBLH' }, snapshotRef: at(C_FIN, '/statement') }, C_FIN, statement),
+    props: { title: 'FY2025 vs FY2024', code: 'HBLH', metrics: ['revenue', 'parent_net_income', 'gross_margin'] },
+    snapshotRef: at(C_COMPARE, '/compare'),
+  }, C_COMPARE, compare),
+  finance('w02', { component: 'statement_chart', props: { title: 'Statement lines, FY2025 vs FY2024', code: 'HBLH' }, snapshotRef: at(C_STATEMENT, '/statement') }, C_STATEMENT, statement),
   finance('w03', { component: 'financial_trend', props: { title: 'Revenue and net income, five years', code: 'HBLH' }, snapshotRef: at(C_TREND, '/trend') }, C_TREND, fiveYears),
-  finance('w04', { component: 'price_trend', props: { title: 'Close, moving averages and volume', code: 'HBLH' }, snapshotRef: at(C_BARS, '/trend') }, C_BARS, priceTrend),
-  finance('w05', { component: 'price_chart', props: dailyClose, snapshotRef: at(C_BARS, '/series') }, C_BARS, closes),
+  finance('w04', { component: 'price_trend', props: { title: 'Close, moving averages and volume', code: 'HBLH' }, snapshotRef: at(C_BARS_TREND, '/trend') }, C_BARS_TREND, priceTrend),
+  finance('w05', { component: 'price_chart', props: dailyClose, snapshotRef: at(C_BARS_SERIES, '/series') }, C_BARS_SERIES, closes),
   finance('w06', { component: 'relative_trend', props: { title: 'Change since day 0, 120 sessions', code: 'HBLH' }, snapshotRef: at(C_REL) }, C_REL, relativeTrend, 'degraded'),
   finance('w07', { component: 'shareholding', props: { title: 'Top five holders', code: 'HBLH' }, snapshotRef: at(C_HOLD) }, C_HOLD, holders),
   finance('w08', { component: 'peer_comparison', props: { title: 'Peers: returns, valuation and yield', code: 'HBLH' }, snapshotRef: at(C_PEER, '/peer') }, C_PEER, peers),
@@ -446,6 +476,81 @@ export const LIVE_UPDATES: readonly AcceptedFixture[] = [
 
 const gappedYears = { ...fiveYears, periods: [{ periodEnd: '2021-12-31', revenue: 36120000000, parentNetIncome: null }] };
 
+const compareArgs = {
+  component: 'metric_compare', props: { metrics: ['revenue', 'parent_net_income'] }, snapshotRef: at(C_COMPARE),
+} satisfies FinanceModelArgs;
+const statementArgs = { component: 'statement_chart', props: {}, snapshotRef: at(C_STATEMENT) } satisfies FinanceModelArgs;
+const trendArgs = { component: 'price_trend', props: {}, snapshotRef: at(C_BARS_TREND) } satisfies FinanceModelArgs;
+const relativeArgs = { component: 'relative_trend', props: {}, snapshotRef: at(C_REL) } satisfies FinanceModelArgs;
+const peerArgs = { component: 'peer_comparison', props: {}, snapshotRef: at(C_PEER) } satisfies FinanceModelArgs;
+const tableArgs = { component: 'metric_table', props: {}, snapshotRef: at(C_TABLE) } satisfies FinanceModelArgs;
+const eventArgs = { component: 'event_timeline', props: {}, snapshotRef: at(C_ACT) } satisfies FinanceModelArgs;
+const changeArgs = { component: 'change_list', props: {}, snapshotRef: at(C_WATCH) } satisfies FinanceModelArgs;
+
+const newReportMetrics = [
+  { id: 'ebitda', label: 'EBITDA', kind: 'amount' as const },
+  { id: 'headcount', label: 'Headcount', kind: 'count' as const },
+  ...Array.from({ length: 63 }, (_, index) => ({ id: `metric_${index}`, label: `Metric ${index}`, kind: 'count' as const })),
+];
+const singlePeriod = {
+  ...compare, previous: null, metrics: newReportMetrics,
+  values: Object.fromEntries(newReportMetrics.map(({ id }, index) => [id, { current: index + 1, previous: null }])),
+} satisfies FinanceSnapshotMap['metric_compare'];
+
+const priceGap = (field: 'open' | 'high' | 'low' | 'volume'): FinanceSnapshotMap['price_trend'] => ({
+  ...priceTrend,
+  bars: [{ ...priceTrend.bars[0]!, [field]: null }, ...priceTrend.bars.slice(1)],
+});
+
+const sixSeries = {
+  asOf: END,
+  dates: relativeTrend.dates.slice(0, 2),
+  series: Array.from({ length: 6 }, (_, index) => ({
+    name: index === 5 ? 'Benchmark' : `Subject ${index + 1}`,
+    role: index === 5 ? 'benchmark' as const : 'subject' as const,
+    values: [100, 100 + index],
+  })),
+} satisfies FinanceSnapshotMap['relative_trend'];
+
+const perShare = {
+  asOf: END, subject: 'HBLH',
+  metrics: [{ id: 'earnings_per_share', label: 'Earnings per share', kind: 'per_share' }],
+  companies: [peers.companies[0]!],
+  values: { earnings_per_share: { HBLH: 1.23 } },
+} satisfies FinanceSnapshotMap['peer_comparison'];
+const mixedAmounts = {
+  asOf: END, unit: metricTable.unit,
+  metrics: [metricTable.metrics[0]!],
+  companies: [peers.companies[0]!, { ...peers.companies[3]!, currency: 'TWD' }],
+};
+const marketCap = metricTable.cells.market_cap;
+const mixedPeers = {
+  ...mixedAmounts, subject: 'HBLH', values: { market_cap: { HBLH: marketCap.HBLH.value, TMSQ: marketCap.TMSQ.value } },
+} satisfies FinanceSnapshotMap['peer_comparison'];
+const mixedTable = {
+  ...mixedAmounts, cells: { market_cap: { HBLH: marketCap.HBLH, TMSQ: marketCap.TMSQ } },
+} satisfies FinanceSnapshotMap['metric_table'];
+
+const eventKinds = {
+  asOf: END,
+  events: [
+    { date: '2026-11-20', type: 'consolidation', title: 'Share consolidation', terms: 'x'.repeat(240) },
+    { date: '2026-10-12', type: 'announcement', title: 'Company announcement' },
+    { date: '2026-08-26', type: 'other', title: 'Other corporate action' },
+  ],
+} satisfies FinanceSnapshotMap['event_timeline'];
+const withoutSparkline = {
+  asOf: END,
+  items: [{ code: 'HBLH', name: 'Harbourline Holdings', changePercent: null, series: [], note: 'x'.repeat(240) }],
+} satisfies FinanceSnapshotMap['change_list'];
+
+function fromSnapshot(
+  name: string, args: FinanceModelArgs, snapshot: FinanceSnapshotMap[FinanceModelArgs['component']],
+  id: WidgetItemId, state: FinanceItem['state'] = 'ready',
+): AcceptedFixture {
+  return finance(name, args, { ref: args.snapshotRef, payload: snapshot }, snapshot, state, { id, rev: 1 });
+}
+
 /** Accepted cases that the mock lacks. */
 export const ADDED: readonly AcceptedFixture[] = [
   base('tabs within the depth limit', {
@@ -474,13 +579,32 @@ export const ADDED: readonly AcceptedFixture[] = [
     ['shareholding', C_HOLD, { ...holders, holders: [] }],
     ['event_timeline', C_ACT, { ...actions, events: [] }],
     ['change_list', C_WATCH, { ...watchlist, items: [] }],
-  ] as const).map(([component, { ref }, snapshot]) =>
+  ] satisfies [
+    'shareholding' | 'event_timeline' | 'change_list', DataCall, FinanceSnapshotMap['shareholding' | 'event_timeline' | 'change_list'],
+  ][]).map(([component, { ref }, snapshot]) =>
     finance(`${component} without rows`, { component, props: {}, snapshotRef: ref }, { ref, payload: snapshot }, snapshot, 'empty', { id: 'w35', rev: 1 })),
   finance('financial_trend with a gap', { component: 'financial_trend', props: {}, snapshotRef: at(C_TREND) },
     { ref: C_TREND.ref, payload: gappedYears }, gappedYears, 'degraded', { id: 'w36', rev: 1 }),
+  ...(['open', 'high', 'low', 'volume'] as const).map((field, index) =>
+    fromSnapshot(`price without ${field}`, trendArgs, priceGap(field), `w${37 + index}`, 'degraded')),
+  fromSnapshot('new metrics in a single period', { ...compareArgs, props: { metrics: ['ebitda', 'headcount'] } }, singlePeriod, 'w41'),
+  fromSnapshot('peers without currency', peerArgs, { ...peers, companies: COMPANIES }, 'w42'),
+  fromSnapshot('per-share values without a unit', peerArgs, perShare, 'w43'),
+  fromSnapshot('mixed currencies in a table', tableArgs, mixedTable, 'w44'),
+  fromSnapshot('six relative series', relativeArgs, sixSeries, 'w45'),
+  fromSnapshot('new event types and optional terms', eventArgs, eventKinds, 'w46'),
+  fromSnapshot('watchlist row without a sparkline', changeArgs, withoutSparkline, 'w47'),
+  fromSnapshot('same date with distinct period types', statementArgs, {
+    ...statement,
+    periods: [statement.periods[0]!, { ...statement.periods[1]!, periodEnd: FY2025.periodEnd, periodType: 'H1' }],
+  }, 'w48'),
 ];
 
-/** The mock widgets that the spec itself refuses. */
+function invalidSnapshot(name: string, args: FinanceModelArgs, payload: unknown, ...pointers: string[]): RefusedFixture {
+  return { name, args: { ...args }, payload, error: 'snapshot_invalid', pointers };
+}
+
+/** Mock and edge cases refused by the spec itself. */
 export const REFUSED: readonly RefusedFixture[] = [
   {
     name: 'w23',
@@ -532,7 +656,7 @@ export const REFUSED: readonly RefusedFixture[] = [
     name: 'w28',
     args: {
       specVersion: 2, component: 'price_chart', props: { title: 'Close with event markers', code: 'HBLH', markers: 'corporate_actions' },
-      snapshotRef: at(C_BARS, '/series'),
+      snapshotRef: at(C_BARS_SERIES, '/series'),
     },
     error: 'widget_invalid',
     pointers: ['/specVersion', '/props/markers'],
@@ -558,9 +682,60 @@ export const REFUSED: readonly RefusedFixture[] = [
     error: 'snapshot_invalid',
     pointers: ['/statement'],
   },
+  invalidSnapshot('duplicate declared metric', compareArgs, { ...compare, metrics: [...compare.metrics, compare.metrics[0]!] }, '/metrics/4/id'),
+  invalidSnapshot('empty metric label', compareArgs, {
+    ...compare, metrics: [{ ...compare.metrics[0]!, label: '' }, ...compare.metrics.slice(1)],
+  }, '/metrics/0/label'),
+  invalidSnapshot('metric label of 121 characters', compareArgs, {
+    ...compare, metrics: [{ ...compare.metrics[0]!, label: 'x'.repeat(121) }, ...compare.metrics.slice(1)],
+  }, '/metrics/0/label'),
+  invalidSnapshot('missing metric kind', compareArgs, {
+    ...compare, metrics: [{ id: 'revenue', label: 'Revenue' }, ...compare.metrics.slice(1)],
+  }, '/metrics/0/kind'),
+  invalidSnapshot('unknown metric kind', compareArgs, {
+    ...compare, metrics: [{ ...compare.metrics[0]!, kind: 'currency' }, ...compare.metrics.slice(1)],
+  }, '/metrics/0/kind'),
+  invalidSnapshot('missing value for an unselected metric', compareArgs, {
+    ...compare,
+    values: {
+      revenue: compare.values.revenue, parent_net_income: compare.values.parent_net_income, gross_margin: compare.values.gross_margin,
+    },
+  }, '/values/operating_cash_flow'),
+  invalidSnapshot('extra comparison value', compareArgs, {
+    ...compare, values: { ...compare.values, ebitda: { current: 1, previous: null } },
+  }, '/values/ebitda'),
+  invalidSnapshot('comparison value without a prior period', compareArgs, {
+    ...compare, previous: null,
+    values: Object.fromEntries(Object.entries(compare.values).map(([id, value]) => [id, id === 'revenue' ? value : { ...value, previous: null }])),
+  }, '/values/revenue/previous'),
+  invalidSnapshot('repeated comparison period', compareArgs, { ...compare, previous: compare.current }, '/previous'),
+  invalidSnapshot('repeated statement period', statementArgs, { ...statement, periods: [statement.periods[0], statement.periods[0]] }, '/periods/1'),
+  invalidSnapshot('ratios as a statement', statementArgs, { ...statement, reportKind: 'ratios' }, '/reportKind'),
+  invalidSnapshot('null close', trendArgs, {
+    ...priceTrend, bars: [{ ...priceTrend.bars[0]!, close: null }, ...priceTrend.bars.slice(1)],
+  }, '/bars/0/close'),
+  invalidSnapshot('per-share values without company currency', peerArgs, { ...perShare, companies: COMPANIES.slice(0, 1) }, '/companies/0/currency'),
+  invalidSnapshot('amounts without a company currency', tableArgs, { ...mixedTable, companies: [mixedTable.companies[0], COMPANIES[3]] }, '/companies/1/currency'),
+  invalidSnapshot('amounts without a unit', peerArgs, {
+    asOf: mixedPeers.asOf, subject: mixedPeers.subject, metrics: mixedPeers.metrics,
+    companies: [mixedPeers.companies[0], peers.companies[3]], values: mixedPeers.values,
+  }, '/unit'),
+  invalidSnapshot('mixed currencies in a peer chart', peerArgs, mixedPeers, '/companies/1/currency'),
+  invalidSnapshot('seven relative series', relativeArgs, {
+    ...sixSeries, series: [...sixSeries.series, { name: 'Extra subject', role: 'subject', values: [100, 100] }],
+  }, '/series'),
+  invalidSnapshot('terms of 241 characters', eventArgs, {
+    ...eventKinds, events: [{ ...eventKinds.events[0], terms: 'x'.repeat(241) }],
+  }, '/events/0/terms'),
+  invalidSnapshot('one sparkline point', changeArgs, {
+    ...withoutSparkline, items: [{ ...withoutSparkline.items[0], series: [1] }],
+  }, '/items/0/series'),
+  invalidSnapshot('note of 241 characters', changeArgs, {
+    ...withoutSparkline, items: [{ ...withoutSparkline.items[0], note: 'x'.repeat(241) }],
+  }, '/items/0/note'),
 ];
 
-const newPriceChart: ModelArgs = { component: 'price_chart', props: { title: 'Daily close', code: 'HBLH' }, snapshotRef: at(C_BARS, '/series') };
+const newPriceChart: ModelArgs = { component: 'price_chart', props: { title: 'Daily close', code: 'HBLH' }, snapshotRef: at(C_BARS_SERIES, '/series') };
 
 /** Valid calls that only Host state refuses; w10 and the `w99` target are the mock's. */
 export const HOST_REFUSED: readonly HostFixture[] = [
@@ -572,7 +747,7 @@ export const HOST_REFUSED: readonly HostFixture[] = [
   },
   {
     name: 'a call of an earlier task',
-    args: { component: 'price_chart', props: { title: 'Close with event markers', code: 'HBLH' }, snapshotRef: at(C_BARS, '/series') },
+    args: { component: 'price_chart', props: { title: 'Close with event markers', code: 'HBLH' }, snapshotRef: at(C_BARS_SERIES, '/series') },
     situation: 'called only in an earlier task',
     error: 'snapshot_ref_unresolved',
   },
