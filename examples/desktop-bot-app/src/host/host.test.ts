@@ -726,6 +726,7 @@ describe('desktop Host composition', () => {
     let transcript;
     try {
       const view = await first.client.call('k8.view', { botId: writer.id });
+      expect(view.bots).toHaveLength(2);
       expect(view.bots.find(bot => bot.id === 'reader')).toBeDefined();
       expect(view.bots.find(bot => bot.id === writer.id)).toMatchObject(writer);
       transcript = view.conversation!.items;
@@ -823,7 +824,8 @@ describe('desktop Host composition', () => {
     advanceRosterRevision();
     const rolledBack = await openHostBridge(config);
     try {
-      const k8 = v7.mock.contexts.at(-1)!;
+      const k8 = v7.mock.contexts.at(-1);
+      if (!(k8 instanceof BotCollaboration)) throw new Error('The v7 roster did not reach K8');
       expect(k8.snapshot().team.bots[writer.id]?.execution.payload).not.toHaveProperty('requiredSkills');
       const view = await rolledBack.client.call('k8.view', { botId: writer.id });
       expect(view.bots.find(bot => bot.id === writer.id)?.skills).toEqual(['review']);
@@ -837,7 +839,9 @@ describe('desktop Host composition', () => {
     onTestFinished(() => { v8.mockRestore(); });
     const restored = await openHostBridge(config);
     try {
-      expect(v8.mock.contexts.at(-1)?.snapshot().team.bots[writer.id]?.execution.payload.requiredSkills).toEqual(['review']);
+      const k8 = v8.mock.contexts.at(-1);
+      if (!(k8 instanceof BotCollaboration)) throw new Error('The v8 roster did not reach K8');
+      expect(k8.snapshot().team.bots[writer.id]?.execution.payload.requiredSkills).toEqual(['review']);
     } finally { await restored.close(); }
   });
 
@@ -869,8 +873,11 @@ describe('desktop Host composition', () => {
     try {
       await daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
       const before = await client.call('settings.skills', undefined);
+      expect(before.skills).toHaveLength(2);
       const missingPack = before.skills.find(skill => skill.id === 'pack');
-      expect(missingPack).toMatchObject({ status: 'missing', code: 'pack_not_installed', message: expect.not.stringContaining(config.storeDir) });
+      expect(missingPack).toMatchObject({
+        status: 'missing', code: 'pack_not_installed', message: 'Skill packs are unavailable in the desktop Skills library.',
+      });
       expect(before.skills.find(skill => skill.id === 'review')).toMatchObject({ status: 'verified' });
       expect(daemon.status().skills.configuredSkills).toEqual(['review']);
       await expect(client.call('settings.addSkillFolder', { id: 'file', path: entry, expectedRevision: before.revision }))
@@ -880,6 +887,7 @@ describe('desktop Host composition', () => {
       await rm(entry);
       const reload = await client.call('settings.reloadSkills', undefined);
       if (!reload.ok) throw new Error(reload.message);
+      expect(reload.library.skills).toHaveLength(2);
       expect(reload.library.skills.find(skill => skill.id === 'pack')).toMatchObject({ status: 'missing', code: 'pack_not_installed' });
       expect(reload.library.skills.find(skill => skill.id === 'review')).toMatchObject({ status: 'invalid', code: 'entry_missing' });
       expect(daemon.status().skills.configuredSkills).toEqual([]);
