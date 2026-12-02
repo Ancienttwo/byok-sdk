@@ -1,10 +1,10 @@
 import { RequestError } from '@agentclientprotocol/sdk';
 import { ModelConfirmationError, acpReportedModel, acpSession, asRecord, type AcpSessionProfile, type StartAcpSession } from './acp-vendor.js';
+import { CURSOR_BLOCKED_INTERACTION_METHODS, isCursorBlockedInteractionMethod } from './cursor-blocked-interactions.js';
 
+export { CURSOR_BLOCKED_INTERACTION_METHODS };
 export const CURSOR_ACP_ARGS = ['--force', 'acp'] as const;
 export const CURSOR_ACP_CLIENT_META = Object.freeze({ parameterizedModelPicker: true });
-export const CURSOR_BLOCKED_INTERACTION_METHODS = ['cursor/create_plan', 'cursor/ask_question'] as const;
-const BLOCKED_INTERACTION_METHODS = new Set<string>(CURSOR_BLOCKED_INTERACTION_METHODS);
 export const CURSOR_NEGATIVE_EXTENSION_REPLY = Object.freeze({
   code: -32_601,
   message: 'Method not found',
@@ -42,7 +42,7 @@ function interceptBlockedExtensionRequest(line: string): { readonly reply: strin
   let parsed: unknown;
   try { parsed = JSON.parse(line); } catch { return undefined; }
   const frame = asRecord(parsed);
-  if (frame === null || typeof frame.method !== 'string' || !BLOCKED_INTERACTION_METHODS.has(frame.method)) return undefined;
+  if (frame === null || !isCursorBlockedInteractionMethod(frame.method)) return undefined;
   if (!Object.hasOwn(frame, 'id') || frame.id === undefined) return undefined;
   const params = asRecord(frame.params) ?? {};
   return {

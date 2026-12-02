@@ -368,28 +368,36 @@ export function createRetentionRegistry(options: ProducerOptions): RetentionRegi
             const sessionDepth = id === 'grok-session-store' ? 1 : 0;
             const sessions = path.join(home, '.byok', runtimeId, rootDirName);
             const ownsPending = (target: string): boolean => (id === 'grok-session-store' ? path.dirname(path.dirname(target)) : path.dirname(target)) === sessions;
+            async function canonicalSessionParent(target: string): Promise<boolean> {
+              const parent = path.dirname(target);
+              if (parent !== sessions && !await existingDirectory(sessions)) return false;
+              return await existingDirectory(parent);
+            }
             // A session's last write is its newest file, or the folder itself. Descendant folder times are left
             // out: a removal cut short changes them, while TreeCleanup restores the session folder's own time.
             async function expired(target: string): Promise<boolean> {
+              if (!await canonicalSessionParent(target)) return false;
               const stat = await fs.lstat(target).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return undefined; throw error; });
               if (stat?.isDirectory() !== true) return false;
               const newest = Math.max(stat.mtimeMs, (await measureTree(target, budget.now, limits.treeScanEntries)).newestMtimeMs ?? 0);
               return budget.now.getTime() - newest >= ttlMs && !await ledgerHolds(runtimeId, path.basename(target));
             }
             const reclaim = (target: string): Promise<boolean> => reclaimTree(sessions, target, async () => !await ledgerHolds(runtimeId, path.basename(target)), budget, homeBudget.available);
-            // A removal cut short by the budget resumes first: the walk's cursor has already passed it.
-            for (const target of [...pendingTrees.keys()]) {
-              if (!ownsPending(target)) continue;
-              if (!await expired(target)) { pendingTrees.delete(target); continue; }
-              if (!await reclaim(target)) return;
-            }
-            await walkStore(id, home, [rootDirName], homeBudget, async (directory, depth, child) => {
-              if (!child.isDirectory()) return false;
-              if (depth < sessionDepth) return true;
-              const target = path.join(directory, child.name);
-              if (await expired(target)) await reclaim(target);
-              return false;
-            });
+            try {
+              // A removal cut short by the budget resumes first: the walk's cursor has already passed it.
+              for (const target of [...pendingTrees.keys()]) {
+                if (!ownsPending(target)) continue;
+                if (!await expired(target)) { pendingTrees.delete(target); continue; }
+                if (!await reclaim(target)) return;
+              }
+              await walkStore(id, home, [rootDirName], homeBudget, async (directory, depth, child) => {
+                if (!child.isDirectory()) return false;
+                if (depth < sessionDepth) return true;
+                const target = path.join(directory, child.name);
+                if (await expired(target)) await reclaim(target);
+                return false;
+              });
+            } catch (error) { await dropStoreWalk(id, home); throw error; }
           }
         } else if (id === 'session-ledger' || id === 'terminal-evidence') {
           // Every ledger and terminal append holds an execution lease, so the idle-home lease rules out a concurrent writer.
@@ -611,7 +619,8 @@ export function createRetentionRegistry(options: ProducerOptions): RetentionRegi
         }
       }
       if (homes !== undefined && inside(homes, file)) {
-        const relative = path.relative(homes, file).split(path.sep).slice(1).join('/');
+        const parts = path.relative(homes, file).split(path.sep).slice(1);
+        const relative = parts.join('/');
         if (relative.startsWith('.byok/runs/')) return 'reader-run';
         const name = path.basename(file);
         if (stat.isFile() && relative === `.byok/results/${name}` && (AGENT_RESULT_RECORD_NAME.test(name) || AGENT_RESULT_TEMP_NAME.test(name))) return 'agent-result';
@@ -621,7 +630,7 @@ export function createRetentionRegistry(options: ProducerOptions): RetentionRegi
         if (HOME_TEMP.test(path.basename(file)) && !relative.startsWith('.byok/runtime-sessions/')) return 'home-temp';
         if (relative.startsWith('.byok/codex/')) return 'codex-session-store';
         if (relative.startsWith('.byok/grok/')) return 'grok-session-store';
-        if (relative.startsWith('.byok/cursor/')) return 'cursor-session-store';
+        if (parts[0] === '.byok' && parts[1] === 'cursor') return parts[2] === 'acp-sessions' && parts.length >= 5 ? 'cursor-session-store' : 'byok-authority';
         return relative.startsWith('.byok/') ? 'byok-authority' : 'agent-content';
       }
       return 'store-authority';

@@ -1,5 +1,6 @@
 import type { AgentEvent } from '@byok-sdk/protocol';
 import type { StartCursorAcpSession, RawAcpSession, AcpRecord } from '../../runtime/acp-session-runtime.js';
+import { isCursorBlockedInteractionMethod, type CursorBlockedInteractionMethod } from '../../runtime/cursor-blocked-interactions.js';
 import { RuntimeExecutionFailure, isRuntimeDisposalFailure, isRuntimeExecutionFailure, runtimeFailureClassOf } from '../../runtime-failure.js';
 import { sessionCredentialRedactor } from '../../runtime/claude-session-runtime.js';
 import { createOwnedLineProcessSpawn } from '../../runtime/owned-line-process.js';
@@ -16,7 +17,7 @@ import { prepareCursorExecutionEnvironment } from './cursor-execution-environmen
 import { CURSOR_LOGIN_REQUIRED, unsupportedCursorOption } from './cursor-policy.js';
 
 type OwnedChild = ReturnType<ReturnType<typeof createOwnedLineProcessSpawn>>;
-type UnapprovedInteraction = 'cursor/create_plan' | 'cursor/ask_question' | 'session/request_permission';
+type UnapprovedInteraction = CursorBlockedInteractionMethod | 'session/request_permission';
 const failure = (reason: string) => new RuntimeExecutionFailure({ phase: 'run', retry: 'non-retryable', reason });
 
 export class CursorSession implements Session {
@@ -84,7 +85,7 @@ export class CursorSession implements Session {
       this.active.unapprovedInteraction ??= 'session/request_permission';
       return;
     }
-    if (record.kind === 'frame' && (body?.type === 'cursor/create_plan' || body?.type === 'cursor/ask_question')) {
+    if (record.kind === 'frame' && isCursorBlockedInteractionMethod(body?.type)) {
       this.active.unapprovedInteraction ??= body.type;
     }
     if (record.kind !== 'frame' || record.sessionId !== this.sessionRef || record.agentPath.length !== 0) return;
@@ -107,7 +108,7 @@ export class CursorSession implements Session {
           reason: typeof reason === 'string' ? reason : 'Cursor turn failed' }));
       } else if (ended.kind === 'aborted' && !this.interrupting && !this.closing) {
         this.fail(failure('Cursor cancelled the turn'));
-      } else if (ended.kind === 'completed' && unapproved !== undefined && !this.interrupting && !this.closing) {
+      } else if (ended.kind === 'completed' && unapproved !== undefined && !this.closing) {
         this.fail(failure(`Cursor ended turn after unapproved ${unapproved} request`));
       } else {
         this.output.push({ type: 'turn_end' });

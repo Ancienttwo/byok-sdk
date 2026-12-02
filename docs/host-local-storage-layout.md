@@ -138,6 +138,7 @@ until it has one. TTLs are `storage.retention.ttlMs[<class>]`.
 | `agy-session-store` | TTL 31 days by last write; with an `AgyAdapter`, at least `session-ledger` plus one day | SDK |
 | `codex-session-store` | TTL 31 days by last write (or `session-ledger` plus one day if longer), kept while the thread's ledger lives | SDK, idle home |
 | `grok-session-store` | TTL 31 days by a session folder's newest write (or `session-ledger` plus one day if longer), kept while the session's ledger lives | SDK, idle home |
+| `cursor-session-store` | TTL 31 days by a session folder's newest write (or `session-ledger` plus one day if longer), kept while the session's ledger lives | SDK, idle home |
 | `agent-home-lease` | 1 per home | SDK |
 | `skill-pack-current` | 1 revision per installed pack | Host, by uninstalling the pack |
 | `journal` | Exempt: live-task ack and recovery rows; confirmed rows expire as `confirmed-journal` and maintenance compacts the file | SDK |
@@ -240,6 +241,24 @@ session-ledger hold, the default TTL and its lower bound are those of
 `codex-session-store`. A resume of a session whose folder is gone fails through
 the existing missing-session path. A Host that switches exhaustively over
 `ExpiringClassId` adds a branch for `grok-session-store`.
+
+`cursor-session-store` is the Cursor ACP sessions kept in
+`<home>/.byok/cursor/acp-sessions` when a sealed canonical Agent home is bound.
+Each direct real session directory, `acp-sessions/<session id>/`, goes as a
+unit once its newest file, or the folder itself, was last written longer ago
+than the TTL. The sweep reads only that depth-0 `acp-sessions` level: stray
+non-directory files, direct symlinks in `acp-sessions/`, and other files under
+`.byok/cursor/` (which count as `byok-authority`, not `cursor-session-store`)
+stay untouched, while links inside a swept session folder are unlinked and never
+followed. An `acp-sessions` directory that is a symlink or has a symlink above
+it fails the sweep (`sweep_failed`) without reading or deleting through it, and
+an interrupted folder removal re-verifies the canonical parent before reading
+age when resuming in a later pass. The idle-home lease, the `session-ledger`
+hold, the 31-day default TTL, and the `session-ledger` plus one day lower bound
+(`LocalStorageConfigError` below it) match `grok-session-store`. Attempting to
+resume a session whose folder was pruned or is non-canonical fails closed
+before starting Cursor. A Host that switches exhaustively over
+`ExpiringClassId` adds a branch for `cursor-session-store`.
 
 Custom adapters that own swept session data implement
 `PreparedRuntimeOperation.acquireSessionLease(sessionRef)`. A custom caller must

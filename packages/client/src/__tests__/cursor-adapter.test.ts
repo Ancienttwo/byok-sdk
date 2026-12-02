@@ -220,6 +220,7 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
     const fresh = await box.start({}, { mcpServers });
     await turn(fresh);
     await fresh.close();
+    expect(existsSync(path.join(box.cwd, '.byok', 'cursor', 'acp-sessions', SESSION, 'store.db'))).toBe(true);
     const resumed = await box.start({ sessionRef: fresh.sessionRef }, { mcpServers });
     expect(resumed.sessionRef).toBe(fresh.sessionRef);
     expect(await turn(resumed)).not.toContainEqual({ type: 'progress', text: 'old reply' });
@@ -312,15 +313,32 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
     await turn(ephemeral);
   });
 
-  it('fails closed before opening ACP when resuming without canonicalHome or when acp-sessions is symlinked', async () => {
+  it('fails closed before opening ACP on missing home, unsafe sessionRef, missing or symlinked session dirs, or symlinked acp-sessions', async () => {
     const box = setup();
     await expect(box.start({ sessionRef: SESSION }, { agentHome: undefined })).rejects.toMatchObject({
       phase: 'start', retry: 'non-retryable', message: expect.stringContaining('canonical Agent home'),
     });
+    for (const badRef of ['', '.', '..', '../escape', 'nested/id', 'bad\\id', 'bad\0id']) {
+      await expect(box.start({ sessionRef: badRef })).rejects.toMatchObject({
+        phase: 'start', retry: 'non-retryable', message: expect.stringContaining('single safe path segment'),
+      });
+    }
+    await expect(box.start({ sessionRef: 'missing-session' })).rejects.toMatchObject({
+      phase: 'start', retry: 'non-retryable', message: expect.stringContaining('does not exist'),
+    });
     const outside = mkdtempSync(path.join(os.tmpdir(), 'cursor-outside-'));
     dirs.push(outside);
+    const storeRoot = path.join(box.cwd, '.byok', 'cursor', 'acp-sessions');
+    symlinkSync(outside, path.join(storeRoot, 'linked-session'));
+    await expect(box.start({ sessionRef: 'linked-session' })).rejects.toMatchObject({
+      phase: 'start', retry: 'non-retryable', message: expect.stringContaining('not a real directory'),
+    });
+    writeFileSync(path.join(storeRoot, 'file-session'), 'not-a-dir');
+    await expect(box.start({ sessionRef: 'file-session' })).rejects.toMatchObject({
+      phase: 'start', retry: 'non-retryable', message: expect.stringContaining('not a real directory'),
+    });
     const cursorRoot = path.join(box.cwd, '.byok', 'cursor');
-    mkdirSync(cursorRoot, { recursive: true });
+    rmSync(storeRoot, { recursive: true, force: true });
     symlinkSync(outside, path.join(cursorRoot, 'acp-sessions'));
     await expect(box.start()).rejects.toMatchObject({ phase: 'start', retry: 'non-retryable' });
     expect(box.facts().some(({ argv }) => argv?.join(' ') === '--force acp')).toBe(false);
@@ -337,6 +355,7 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
   it('reports missing login for create, resume and model discovery without starting authentication', async () => {
     const box = setup({ FAKE_CURSOR_LOGGED_OUT: '1' });
     await expect(box.start()).rejects.toMatchObject(LOGIN_FAILURE);
+    mkdirSync(path.join(box.cwd, '.byok', 'cursor', 'acp-sessions', SESSION), { recursive: true });
     await expect(box.start({ sessionRef: SESSION })).rejects.toMatchObject(LOGIN_FAILURE);
     await expect(box.adapter.listModels()).resolves.toEqual({ kind: 'unauthenticated' });
     expect(box.facts().some(({ method }) => method === 'authenticate')).toBe(false);
@@ -373,6 +392,22 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
     const terminal = box.facts().find(fact => fact.terminal)?.terminal;
     expect(terminal?.error?.code).toBe(-32601);
     expect(terminal?.result).toBeUndefined();
+  });
+
+  it('fails closed if end_turn follows a blocked interaction even while interrupting, while native cancelled turns stay clean', async () => {
+    const boxEndTurn = setup({ FAKE_CURSOR_END_TURN_ON_CANCEL: '1' });
+    const endTurnSession = await boxEndTurn.start({ instruction: 'plan-on-cancel' });
+    await vi.waitFor(() => expect(boxEndTurn.facts()).toContainEqual({ planRefusal: CURSOR_NEGATIVE_EXTENSION_REPLY.code }));
+    await endTurnSession.interrupt();
+    await expect(turn(endTurnSession)).rejects.toMatchObject({
+      phase: 'run', retry: 'non-retryable', message: expect.stringContaining('cursor/create_plan'),
+    });
+
+    const boxCancel = setup();
+    const cancelSession = await boxCancel.start({ instruction: 'plan-on-cancel' });
+    await vi.waitFor(() => expect(boxCancel.facts()).toContainEqual({ planRefusal: CURSOR_NEGATIVE_EXTENSION_REPLY.code }));
+    await cancelSession.interrupt();
+    expect(await turn(cancelSession)).toContainEqual({ type: 'turn_end' });
   });
 
   it('cancels unexpected permissions and fails closed on both cancelled and end_turn replies', async () => {

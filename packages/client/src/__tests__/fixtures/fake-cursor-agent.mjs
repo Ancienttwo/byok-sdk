@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { createInterface } from 'node:readline';
 
 const argv = process.argv.slice(2);
@@ -70,10 +71,11 @@ async function prompt({ id, params }) {
     log({ refusals: replies.map(reply => reply.error?.code) });
     if (replies.some(reply => reply.error?.code !== -32601)) throw new Error('the client did not refuse the Cursor extensions');
   }
-  if (instruction === 'plan') {
+  if (instruction === 'plan' || instruction === 'plan-on-cancel') {
     const reply = await ask('cursor/create_plan', { sessionId, title: 'Fixture plan' });
     log({ planRefusal: reply.error?.code });
     if (reply.error?.code !== -32601) throw new Error('the client did not refuse cursor/create_plan');
+    if (instruction === 'plan-on-cancel') return;
   }
   if (instruction === 'question') {
     const reply = await ask('cursor/ask_question', { sessionId, prompt: 'Choose one' });
@@ -130,11 +132,26 @@ for await (const line of rl) {
       authMethods: [{ id: 'cursor_login', name: 'Cursor Login' }],
     }); break;
     case 'authenticate': throw new Error('SDK attempted to start Cursor login');
-    case 'session/load':
+    case 'session/load': {
+      const configDir = process.env.CURSOR_CONFIG_DIR;
+      if (configDir && !existsSync(path.join(configDir, 'acp-sessions', String(params?.sessionId ?? ''), 'store.db'))) {
+        error(id, -32002, 'Session not found');
+        break;
+      }
       text('old reply');
       result(id, { configOptions: configOptions() });
       break;
-    case 'session/new': result(id, { sessionId, configOptions: configOptions() }); break;
+    }
+    case 'session/new': {
+      const configDir = process.env.CURSOR_CONFIG_DIR;
+      if (configDir) {
+        const dir = path.join(configDir, 'acp-sessions', sessionId);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(path.join(dir, 'store.db'), 'fixture');
+      }
+      result(id, { sessionId, configOptions: configOptions() });
+      break;
+    }
     case 'session/close':
       process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result: {} }) + '\n', () => process.exit(0));
       break;
@@ -152,7 +169,7 @@ for await (const line of rl) {
     case 'session/prompt': void prompt(frame).catch(err => error(id, -32603, err.message)); break;
     case 'session/cancel':
       if (active !== undefined && !process.env.FAKE_CURSOR_IGNORE_CANCEL) {
-        result(active, { stopReason: 'cancelled' });
+        result(active, { stopReason: process.env.FAKE_CURSOR_END_TURN_ON_CANCEL ? 'end_turn' : 'cancelled' });
         active = undefined;
       }
       break;

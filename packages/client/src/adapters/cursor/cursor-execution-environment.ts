@@ -1,8 +1,8 @@
 import { promises as fs } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { AgentHomeResolutionError, ensureDirectoryNoSymlink } from '../../agent-home.js';
 import { RuntimeExecutionFailure } from '../../runtime-failure.js';
+import { createPrivateSystemTempDir } from '../../util/secure-dir.js';
+import { linkAgentStoreEntries } from '../owned-runtime-home.js';
 import { withoutProviderCredentials } from '../provider-credential-environment.js';
 
 const CURSOR_CONFIG_DIR_NAME = 'cursor-config';
@@ -30,6 +30,32 @@ async function allocateCursorDirs(root: string): Promise<{ readonly configDir: s
   return { configDir, dataDir };
 }
 
+function validateCursorSessionRef(sessionRef: string): void {
+  if (
+    sessionRef.length === 0 ||
+    sessionRef === '.' ||
+    sessionRef === '..' ||
+    /[/\\\u0000-\u001f\u007f]/u.test(sessionRef) ||
+    path.basename(sessionRef) !== sessionRef
+  ) {
+    throw startFailure('Cursor sessionRef must be a single safe path segment');
+  }
+}
+
+async function assertCanonicalExistingSessionDir(storeDir: string, sessionRef: string): Promise<void> {
+  const sessionDir = path.join(storeDir, sessionRef);
+  const stat = await fs.lstat(sessionDir).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  });
+  if (stat === undefined) {
+    throw startFailure(`Cursor session ${sessionRef} does not exist in the Agent home session store`);
+  }
+  if (!stat.isDirectory() || stat.isSymbolicLink() || await fs.realpath(sessionDir) !== sessionDir) {
+    throw startFailure('Cursor session directory is not a real directory inside the Agent home');
+  }
+}
+
 /**
  * Single authority for isolated Cursor execution roots.
  * Every Cursor session gets private 0o700 CURSOR_CONFIG_DIR and CURSOR_DATA_DIR
@@ -44,21 +70,23 @@ export async function prepareCursorExecutionEnvironment(input: {
 }): Promise<Readonly<Record<string, string>>> {
   const { env, sdkDir, canonicalHome, sessionRef } = input;
   const hasHome = canonicalHome !== undefined && canonicalHome !== '';
-  if (sessionRef !== undefined && !hasHome) {
-    throw startFailure('Cursor session resume requires a sealed canonical Agent home');
+  if (sessionRef !== undefined) {
+    if (!hasHome) throw startFailure('Cursor session resume requires a sealed canonical Agent home');
+    validateCursorSessionRef(sessionRef);
   }
   const { configDir, dataDir } = await allocateCursorDirs(sdkDir);
   if (hasHome) {
-    const storeDir = await ensureDirectoryNoSymlink(
-      canonicalHome,
-      path.join(canonicalHome, '.byok', 'cursor', CURSOR_ACP_SESSIONS_NAME),
-    ).catch((error: unknown) => {
-      if (error instanceof AgentHomeResolutionError) {
-        throw startFailure('Cursor session store is not a real directory inside the Agent home', error);
-      }
-      throw error;
+    const [storeDir] = await linkAgentStoreEntries({
+      agentHome: canonicalHome,
+      root: path.join('.byok', 'cursor'),
+      entries: [CURSOR_ACP_SESSIONS_NAME],
+      label: 'Cursor session store',
+      targetDir: configDir,
+      refuse: startFailure,
     });
-    await fs.symlink(storeDir, path.join(configDir, CURSOR_ACP_SESSIONS_NAME), 'dir');
+    if (sessionRef !== undefined) {
+      await assertCanonicalExistingSessionDir(storeDir!, sessionRef);
+    }
   }
   return Object.freeze({
     ...sanitizeCursorExecutionEnv(env),
@@ -72,7 +100,7 @@ export async function createCursorReaderEnvironment(baseEnv: Readonly<Record<str
   readonly env: Readonly<Record<string, string>>;
   readonly close: () => Promise<void>;
 }> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'byok-cursor-reader-'));
+  const root = await createPrivateSystemTempDir('byok-cursor-reader-');
   try {
     const { configDir, dataDir } = await allocateCursorDirs(root);
     return {
