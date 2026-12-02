@@ -13,10 +13,19 @@ function Ended({ end }: { end: TurnEnd }) {
   );
 }
 
-function QuestionCard({ item }: { item: Extract<ConversationItem, { kind: 'question' }> }) {
+function QuestionCard({ botId, item }: { botId: string; item: Extract<ConversationItem, { kind: 'question' }> }) {
   const [answer, setAnswer] = useState('');
+  const [pending, setPending] = useState<{ answer: string; actionKey: string }>();
   const { busy, error, run } = useCommand();
-  const submit = (value: string) => void run(() => window.byok.call('k8.answer', { questionId: item.id, answer: value }));
+  const submit = async (value: string) => {
+    if (busy) return;
+    const submission = pending?.answer === value ? pending : { answer: value, actionKey: crypto.randomUUID() };
+    setPending(submission);
+    const accepted = await run(() => window.byok.call('k8.act', {
+      botId, itemKey: item.key, action: 'answer', actionKey: submission.actionKey, values: { answer: value },
+    }));
+    if (accepted) setPending(undefined);
+  };
   const { question } = item;
   return (
     <div className="conv-question">
@@ -35,7 +44,7 @@ function QuestionCard({ item }: { item: Extract<ConversationItem, { kind: 'quest
   );
 }
 
-function Row({ item }: { item: ConversationItem }) {
+function Row({ botId, item }: { botId: string; item: ConversationItem }) {
   switch (item.kind) {
     case 'input': return <div className="conv-msg" data-from="user">{item.text}</div>;
     case 'reply': return <div className="conv-msg" data-from="bot">{item.text}</div>;
@@ -50,20 +59,20 @@ function Row({ item }: { item: ConversationItem }) {
       </div>
     );
     case 'ended': return <Ended end={item.end} />;
-    case 'question': return <QuestionCard item={item} />;
+    case 'question': return <QuestionCard botId={botId} item={item} />;
     // This renderer draws no widget and shows none of its data (ADR-053 D9).
     case 'widget': return <p className="conv-muted" role="status">This app cannot show this widget.</p>;
   }
 }
 
 /** The conversation; rows above the latest clear fold behind one toggle and are never removed. */
-export function Transcript({ items }: { items: readonly ConversationItem[] }) {
+export function Transcript({ botId, items }: { botId: string; items: readonly ConversationItem[] }) {
   const [unfold, setUnfold] = useState(false);
   const folded = items.filter(item => 'folded' in item && item.folded).length;
   return (
     <div className="conv-transcript">
       {folded > 0 && <button type="button" className="conv-fold" onClick={() => setUnfold(!unfold)}>{unfold ? 'Hide' : 'Show'} {folded} earlier messages</button>}
-      {items.filter(item => unfold || !('folded' in item && item.folded)).map(item => <Row key={item.key} item={item} />)}
+      {items.filter(item => unfold || !('folded' in item && item.folded)).map(item => <Row key={item.key} botId={botId} item={item} />)}
     </div>
   );
 }

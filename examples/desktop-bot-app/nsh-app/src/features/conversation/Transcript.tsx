@@ -1,10 +1,9 @@
 import { formatNumber, t } from "../../i18n.ts";
-import { failureText } from "../../statusCopy.ts";
-import { List, signal, Text, View } from "nsh";
+import { errorText, failureText } from "../../statusCopy.ts";
+import { List, Text, View } from "nsh";
 import type { ConversationItem, TurnEnd } from "../../../../src/host/conversation/view.ts";
-import { answerQuestion, historyUnfolded, setHistoryUnfolded } from "../../store.ts";
+import { actOnItem, historyUnfolded, itemActionDraft, selectedBotId, setHistoryUnfolded, setItemActionValues } from "../../store.ts";
 import { Button, Card, Input, MarkdownView, Separator, Surface } from "../../ui/index.ts";
-import { createCommand } from "./command.ts";
 
 type Item<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind: K }>;
 
@@ -116,14 +115,24 @@ function EndedRow(props: { item: () => Item<"ended"> }) {
 }
 
 function QuestionRow(props: { item: () => Item<"question"> }) {
-  const answer = signal("");
-  const command = createCommand();
+  const botId = selectedBotId()!;
+  const itemKey = () => props.item().key;
+  const draft = () => itemActionDraft(itemKey());
+  const busy = () => draft()?.running === true;
+  const error = () => {
+    const code = draft()?.error;
+    return code == null ? null : errorText(code);
+  };
+  const answer = () => {
+    const value = draft()?.values.answer;
+    return typeof value === "string" ? value : "";
+  };
   const question = () => props.item().question;
   const options = () => {
     const current = question();
     return current.answerKind === "single_choice" ? current.options : [];
   };
-  const submit = (value: string) => void command.run(() => answerQuestion(props.item().id, value));
+  const submit = (value: string) => void actOnItem({ botId, itemKey: itemKey(), action: "answer", values: { answer: value } });
   return (
     <Card>
       <Text class="text-sm text-foreground">{question().question}</Text>
@@ -140,9 +149,10 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
                   testID={`conv-answer-${props.item().id}`}
                   accessibilityLabel={t("conversation.answerLabel", { question: question().question })}
                   value={answer()}
-                  onChange={(e) => answer.set(e.value)}
+                  disabled={busy()}
+                  onChange={(e) => setItemActionValues(itemKey(), { answer: e.value })}
                   onSubmit={() => {
-                    if (answer() !== "" && !command.busy()) {
+                    if (answer() !== "" && !busy()) {
                       submit(answer());
                     }
                   }}
@@ -150,7 +160,7 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
               </View>
               <Button
                 testID={`conv-answer-${props.item().id}-submit`}
-                loading={command.busy()}
+                loading={busy()}
                 disabled={answer() === ""}
                 onPress={() => submit(answer())}
               >
@@ -165,7 +175,7 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
                 <Button
                   testID={`conv-answer-${props.item().id}-${option().id}`}
                   variant="outline"
-                  disabled={command.busy()}
+                  disabled={busy()}
                   onPress={() => submit(option().id)}
                 >
                   {option().label}
@@ -175,9 +185,9 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
           </View>
         </If>
       </If>
-      <If when={command.error()}>
-        <View role="alert">
-          <Text class="text-xs text-destructive">{command.error()}</Text>
+      <If when={error()}>
+        <View role="alert" testID={`conv-answer-${props.item().id}-error`}>
+          <Text class="text-xs text-destructive">{error()}</Text>
         </View>
       </If>
     </Card>

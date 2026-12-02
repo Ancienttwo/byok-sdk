@@ -164,6 +164,34 @@ function choiceSubmission(store: HostStore, actionKey: string) {
   return { botId: WRITER.id, widgetId: writeChoice(store), action: choice.submit.actionId, actionKey, values: { choice: 'a' } };
 }
 
+it('routes item actions to the question answer or widget submit path', async () => {
+  const fx = await open();
+  const service = new ConversationService({ checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+    brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed: vi.fn() });
+  const answer = vi.spyOn(fx.conversation.bot, 'answer').mockResolvedValueOnce(undefined);
+  const submit = vi.spyOn(fx.conversation, 'submitWidgetAction').mockResolvedValueOnce('widget-turn');
+  try {
+    await expect(service.act({ botId: WRITER.id, itemKey: 'qquestion-1', action: 'answer', actionKey: 'answer-1', values: { answer: 'Alpha' } }))
+      .resolves.toBeNull();
+    expect(answer).toHaveBeenCalledExactlyOnceWith('question-1', 'Alpha');
+
+    const { widgetId, ...action } = { botId: WRITER.id, widgetId: 'w7', action: 'choose', actionKey: 'choice-1', values: { choice: 'a' } };
+    await expect(service.act({ ...action, itemKey: widgetId })).resolves.toEqual({ turnId: 'widget-turn' });
+    expect(submit).toHaveBeenCalledExactlyOnceWith({ ...action, widgetId });
+  } finally { service.close(); answer.mockRestore(); submit.mockRestore(); }
+});
+
+it('refuses an unknown item kind or widget with invalid_params', async () => {
+  const fx = await open();
+  const service = new ConversationService({ checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+    brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed: vi.fn() });
+  const action = { botId: WRITER.id, action: 'choose', actionKey: 'choice-1', values: { choice: 'a' } };
+  try {
+    await expect(service.act({ ...action, itemKey: 'x7' })).rejects.toMatchObject({ code: 'invalid_params' });
+    await expect(service.act({ ...action, itemKey: 'w7' })).rejects.toMatchObject({ code: 'invalid_params' });
+  } finally { service.close(); }
+});
+
 it('sends a new action on a folded widget and projects acceptance only after binding the Turn', async () => {
   const fx = await open();
   await fx.conversation.saveBot(WRITER);

@@ -79,7 +79,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<K
       'k8.send': params => service.send(params),
       'k8.clear': params => service.clear(params),
       'k8.cancel': params => service.cancel(params),
-      'k8.answer': params => service.answer(params),
+      'k8.act': params => service.act(params),
       'k8.memory': params => service.memory(params),
     },
     close: async () => {

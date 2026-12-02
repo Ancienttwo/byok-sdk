@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "bridgeVersion": 6,
+  "bridgeVersion": 7,
   "ipcChannel": "byok:bridge",
   "stateHintChannel": "byok:state-changed",
   "coreMethods": [
@@ -16,7 +16,7 @@
     "k8.send",
     "k8.clear",
     "k8.cancel",
-    "k8.answer",
+    "k8.act",
     "k8.memory",
     "activity.cards",
     "activity.card",
@@ -56,7 +56,7 @@
     "k8.send",
     "k8.clear",
     "k8.cancel",
-    "k8.answer",
+    "k8.act",
     "k8.memory",
     "activity.cards",
     "activity.card",

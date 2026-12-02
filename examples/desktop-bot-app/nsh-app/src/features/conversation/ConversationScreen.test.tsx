@@ -3,6 +3,8 @@ import type { ToolsetView } from "../../../../src/bridge/domains/settings.ts";
 import type { BotMemory, ConversationSnapshot } from "../../../../src/host/conversation/types.ts";
 import type { BotView, ConversationItem } from "../../../../src/host/conversation/view.ts";
 import type { DeviceView, RuntimeView } from "../../../../src/host/settings/types.ts";
+import { bridge, createBridge } from "../../bridge.ts";
+import { actOnItem } from "../../store.ts";
 
 type Call = { method: string; params: any };
 
@@ -432,7 +434,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(views(calls).map((call) => call.params.botId)).toEqual([null, "a", "a"]);
   });
 
-  test("questions take a single-choice or a text answer through k8.answer", async () => {
+  test("questions take a single-choice or a text answer through k8.act", async () => {
     const calls: Call[] = [];
     const app = await openConversation(
       conversationShell(calls, (params) =>
@@ -462,11 +464,70 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-answer-q1-dry");
     await app.type("id:conv-answer-q2", "Engineers");
     await app.press("id:conv-answer-q2-submit");
-    await app.waitUntil(() => calls.filter((call) => call.method === "k8.answer").length === 2);
-    expect(calls.filter((call) => call.method === "k8.answer").map((call) => call.params)).toEqual([
-      { questionId: "q1", answer: "dry" },
-      { questionId: "q2", answer: "Engineers" },
-    ]);
+    const acts = () => calls.filter((call) => call.method === "k8.act");
+    await app.waitUntil(() => acts().length === 2);
+    const [choice, text] = acts().map((call) => call.params);
+    expect(choice).toEqual({ botId: "a", itemKey: "qq1", action: "answer", actionKey: choice.actionKey, values: { answer: "dry" } });
+    expect(text).toEqual({ botId: "a", itemKey: "qq2", action: "answer", actionKey: text.actionKey, values: { answer: "Engineers" } });
+    expect([choice, text].every(({ actionKey }) => typeof actionKey === "string" && actionKey.length > 0)).toBe(true);
+  });
+
+  test("an answer retry keeps its key after a transport failure and clears the draft on success", async () => {
+    const calls: Call[] = [];
+    let refused = false;
+    const bots = [bot("a", { state: "waiting" })];
+    const question: ConversationItem = { kind: "question", key: "qq1", id: "q1", question: { question: "Audience?", answerKind: "text" } };
+    const app = await openConversation(
+      conversationShell(
+        calls,
+        (params) => snapshot(bots, params.botId === null ? undefined : { botId: "a", items: [question] }),
+        (method) => {
+          if (method === "k8.act" && !refused) {
+            refused = true;
+            throw Object.assign(new Error("Host exited"), { code: "host_exited" });
+          }
+          return null;
+        },
+      ),
+    );
+    const acts = () => calls.filter((call) => call.method === "k8.act");
+    await app.press("id:conv-bot-a");
+    await app.waitFor("id:conv-answer-q1");
+    await app.type("id:conv-answer-q1", "Engineers");
+    await app.press("id:conv-answer-q1-submit");
+    await app.waitFor("id:conv-answer-q1-error");
+
+    await app.press("id:nav-keys");
+    await app.press("id:nav-conversation");
+    await app.waitFor("id:conv-answer-q1-error");
+    expect(app.value("id:conv-answer-q1")).toBe("Engineers");
+    await app.press("id:conv-answer-q1-submit");
+    await app.waitUntil(() => app.value("id:conv-answer-q1") === "");
+    expect(acts().length).toBe(2);
+    expect(acts()[1]!.params).toEqual(acts()[0]!.params);
+  });
+
+  test("an answer retry starts a new key after invalid_params", async () => {
+    const calls: Call[] = [];
+    const originalCall = bridge.call;
+    // The native-module test RPC replaces thrown error codes with ERR_NSH_HOST_ERROR.
+    bridge.call = createBridge(async (method, params) => {
+      calls.push({ method, params });
+      if (calls.length === 1) {
+        throw Object.assign(new Error("Invalid answer"), { code: "invalid_params" });
+      }
+      return null;
+    }).call;
+    try {
+      const action = { botId: "a", itemKey: "qq1", action: "answer", values: { answer: "Engineers" } };
+      await actOnItem(action);
+      await actOnItem(action);
+      const [refused, accepted] = calls.map((call) => call.params);
+      expect(accepted).toEqual({ ...refused, actionKey: accepted.actionKey });
+      expect(accepted.actionKey === refused.actionKey).toBe(false);
+    } finally {
+      bridge.call = originalCall;
+    }
   });
 
   test("New by role saves under one id across a retry, then selects the new Bot", async () => {
