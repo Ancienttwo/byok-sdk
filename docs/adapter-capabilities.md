@@ -130,12 +130,16 @@ service tiers and fallback in phase 1.
 
 Phase 1 covers macOS and Linux with a fake Cursor CLI. Windows native
 `.exe` and staged-promotion `.cmd` launchers need separate qualification.
-Cursor inherits the user's rules, skills, hooks, MCP configuration, and
-persisted sessions. All isolation flags are false. Changing the selected
-model or effort can write to `$CURSOR_CONFIG_DIR/cli-config.json` and
-`$CURSOR_CONFIG_DIR/acp-config.json` (default `~/.cursor`). That same
-configuration directory holds the session state used for resume. The CLI's
-own configuration governs auto-update.
+Each execution isolates `CURSOR_CONFIG_DIR` and `CURSOR_DATA_DIR` inside the
+SDK execution scratch directory (`0o700`, stripping ambient overrides while
+keeping ambient CLI login discovery); model catalog reads (`listModels`) use an
+isolated private temporary directory removed after child exit. When a sealed
+canonical Agent home is present, `acp-sessions` is linked into
+`<Agent home>/.byok/cursor/acp-sessions` so persisted sessions survive across
+executions, and `sessionRef` resume validates the session segment and canonical
+session directory before launch (failing closed without a sealed home). User rules,
+skills, hooks, and MCP isolation flags remain false in phase 1, and CLI
+configuration governs auto-update.
 
 Only tool authorization `all` is admitted. Unexpected ACP permission
 requests are cancelled. Cursor runs shell tools in its CLI process tree.
@@ -143,9 +147,12 @@ Reverse terminal requests cannot start an SDK-hosted process. Task-scoped
 stdio MCP servers are forwarded on
 session creation and resume when their environment is empty. Any task MCP
 credentials are refused before launch. Per-tool grants and MCP search
-remain unavailable. Cursor todo, task, and image-generation updates are
-not recorded in phase 1. The ACP client answers those extension requests
-and blocking question and plan requests with method not found.
+remain unavailable. Blocking `cursor/create_plan` and `cursor/ask_question`
+requests receive JSON-RPC `-32601` (`Method not found`) from the ACP profile
+wrapper and fail the turn closed if it ends cleanly, even during an interrupt;
+non-blocking extension requests (`cursor/update_todos`, `cursor/task`,
+`cursor/generate_image`) receive `-32601` without failing the turn and are not
+recorded in phase 1.
 
 The SDK owns the ACP process group and observes live descendants before
 cancellation and disposal. On POSIX, Cursor can put shell tool processes

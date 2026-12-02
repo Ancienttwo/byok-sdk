@@ -13,6 +13,7 @@ import { parseControlStatusRuntimes } from '../runtime-detection.js';
 import { createRuntimeReaders } from '../runtime/runtime-readers.js';
 import { opencodeListModels } from '../runtime/oar-readers.js';
 import { createOwnedLineProcessSpawn } from '../runtime/owned-line-process.js';
+import * as processTree from '../adapters/process-tree.js';
 import { agyAdapterWithEndpoint } from '../adapters/antigravity/agy-endpoint.js';
 import { startLoopbackProvider, CONTRACT_REPLY_CHUNKS } from './runtime-contract/loopback.js';
 
@@ -24,6 +25,7 @@ async function tempDir() {
 }
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await Promise.all(dirs.splice(0).map(dir => fs.rm(dir, { recursive: true, force: true })));
 });
@@ -172,6 +174,81 @@ it('closes the reader environment if it arrives after cancellation', async () =>
   await rejected;
   environmentResult.resolve({ env: {}, close });
   await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+});
+
+it('waits for spawned reader children to exit before closing reader environment on success and cancellation', async () => {
+  const { adapter } = codexHarness();
+  const events: string[] = [];
+  const children: Array<ReturnType<typeof spawn>> = [];
+  const readerScript = 'if(process.argv[1]==="--version"){console.log("1.0.0");process.exit(0);}process.stdin.resume();setInterval(()=>{},1000);';
+  const createReaders = (onClose: () => Promise<void>) => createRuntimeReaders(adapter, {
+    command: () => process.execPath,
+    version: stdout => stdout.trim() || undefined,
+    environment: env => ({ env, close: onClose }),
+    spawnFn: ((_command: string, args: readonly string[], options: SpawnOptions) => {
+      const child = spawn(process.execPath, ['-e', readerScript, ...args], options);
+      if (args[0] !== '--version') {
+        children.push(child);
+        child.once('exit', () => events.push('child-exited'));
+      }
+      return child;
+    }) as typeof spawn,
+  });
+
+  const okReaders = createReaders(async () => {
+    const child = children[0]!;
+    expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+    events.push('env-closed');
+  });
+  await expect(okReaders.listModels({}, async (_inst, owned) => {
+    const child = owned.spawn(process.execPath, ['catalog'], { env: owned.env });
+    await child.spawned;
+    return { kind: 'ok', models: [{ id: 'm1' }] };
+  })).resolves.toEqual({ kind: 'ok', models: [{ id: 'm1' }] });
+  expect(events).toEqual(['child-exited', 'env-closed']);
+
+  events.length = 0;
+  const controller = new AbortController();
+  const cancelReaders = createReaders(async () => {
+    const child = children[1]!;
+    expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+    events.push('env-closed');
+  });
+  const reading = cancelReaders.listModels({ signal: controller.signal }, async (_inst, owned) => {
+    const child = owned.spawn(process.execPath, ['catalog'], { env: owned.env });
+    await child.spawned;
+    return await new Promise<never>(() => {});
+  });
+  await vi.waitFor(() => expect(children).toHaveLength(2));
+  controller.abort();
+  await expect(reading).rejects.toThrow('runtime read cancelled');
+  await vi.waitFor(() => expect(events).toEqual(['child-exited', 'env-closed']));
+
+  const preservedClose = vi.fn(async () => {});
+  const failedChildren: Array<ReturnType<typeof spawn>> = [];
+  const realDispose = processTree.disposeOwnedProcessTree;
+  vi.spyOn(processTree, 'disposeOwnedProcessTree').mockImplementation(async options => {
+    await realDispose(options);
+    if (options.label === 'codex reader' && failedChildren.includes(options.child)) {
+      throw new Error('descendant exit unconfirmed');
+    }
+  });
+  const failReaders = createRuntimeReaders(adapter, {
+    command: () => process.execPath,
+    version: stdout => stdout.trim() || undefined,
+    environment: env => ({ env, close: preservedClose }),
+    spawnFn: ((_command: string, args: readonly string[], options: SpawnOptions) => {
+      const child = spawn(process.execPath, ['-e', readerScript, ...args], options);
+      if (args[0] !== '--version') failedChildren.push(child);
+      return child;
+    }) as typeof spawn,
+  });
+  await expect(failReaders.listModels({}, async (_inst, owned) => {
+    const child = owned.spawn(process.execPath, ['catalog'], { env: owned.env });
+    await child.spawned;
+    return { kind: 'ok', models: [{ id: 'm1' }] };
+  })).rejects.toThrow('descendant exit unconfirmed');
+  expect(preservedClose).not.toHaveBeenCalled();
 });
 
 it.skipIf(process.platform === 'win32')('builds unpaired catalog adapters through the public factory', async () => {

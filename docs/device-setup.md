@@ -1205,6 +1205,7 @@ linked JSON schema for full array/union shapes and descriptions.
 | `storage.retention.ttlMs.agy-session-store` | advanced | number |
 | `storage.retention.ttlMs.codex-session-store` | advanced | number |
 | `storage.retention.ttlMs.confirmed-journal` | advanced | number |
+| `storage.retention.ttlMs.cursor-session-store` | advanced | number |
 | `storage.retention.ttlMs.daemon-temp` | advanced | number |
 | `storage.retention.ttlMs.durable-replica` | advanced | number |
 | `storage.retention.ttlMs.exec-runtime` | advanced | number |
@@ -1476,6 +1477,7 @@ Manifest transition: **0.48.0 → 0.48.0**. Versions and entries below come from
 | host-toolset-task-context | breaking | Set taskContext: true on every DaemonConfig.mcpToolsets server that calls requestTaskAssertion. The daemon appends the task-context path only to servers that declare it. [Migration](../docs/spec.md#task-scoped-tool-authority-byok-task-assertion-v1) |
 | task-scoped-skills-registry | additive | @byok-sdk/client adds DaemonConfig.skills, the synchronous bytes-locked SkillRegistry (with SkillRegistryError, SkillRevisionConflictError, and SkillProjectionIntegrityError), Daemon.status().skills, Daemon.reloadSkills, control-socket skills.reload, and redacted effective-config skill reporting. Retention protects pinned skill-pack revisions referenced by the live snapshot. [Migration](../docs/spec.md#local-skill-registry-and-bytes-locked-snapshot) |
 | task-scoped-skills-pi-cutover | breaking | Register Host skills in DaemonConfig.skills and select them in each offer or template with requiredSkills. Remove agentSkillPaths from Pi adapter and runtime config and remove projectSkillPack and ProjectedSkillPack. Keep installSkillPacks for pack sources. Rename any toolAuthorization.fileScope.roots entry with id 'skills', which the SDK now reserves for projected skills. Upgrade the Pi adapter and RPC host together for launch format v12. [Migration](../docs/spec.md#task-scoped-skills) |
+| cursor-session-store-retention | additive | The new expiring retention class cursor-session-store covers the ACP session stores a Cursor Agent task keeps under <Agent home>/.byok/cursor/acp-sessions/<sessionId>. A session directory is deleted once its newest write is older than DaemonConfig.storage.retention.ttlMs['cursor-session-store'] (default 31 days, or the session-ledger TTL plus one day if longer; an explicit value must be at least the session-ledger TTL plus one day), unless a live session ledger still names the session or its Agent home is running a task. A Host that switches exhaustively over retention class ids (ExpiringClassId or EXPIRING_CLASS_IDS) must add a branch for cursor-session-store. Resuming a pruned session fails through the existing missing-session path. [Migration](https://github.com/Ancienttwo/byok-sdk/issues/2579) |
 <!-- generated:migrations:end -->
 
 ## Maintaining this guide

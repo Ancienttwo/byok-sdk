@@ -16,6 +16,7 @@ import { oarStartClassifier, runtimeStartFailure } from '../runtime-start-failur
 import { resolveInterruptTimeoutMs, resolveMaxRetainedBytes } from '../session-limits.js';
 import { objectRecord } from '../shared-rules.js';
 import { CURSOR_RUNTIME_CAPABILITIES } from './cursor-capabilities.js';
+import { createCursorReaderEnvironment } from './cursor-execution-environment.js';
 import { cursorAuthFailure, cursorMcpHasCredentials, unsupportedCursorOption } from './cursor-policy.js';
 import { CursorSession } from './cursor-session.js';
 import { cursorVersionToken, resolveCursorBin } from './resolve-bin.js';
@@ -100,7 +101,7 @@ export class CursorAdapter implements RuntimeAdapter {
       nativeAssetRoot: this.options.nativeAssetRoot, spawnFn: this.options.spawnFn,
       command: env => this.resolveCommand(env).bin.command,
       version: cursorVersionToken,
-      environment: env => ({ env: withoutProviderCredentials(env) }),
+      environment: env => createCursorReaderEnvironment(env),
     });
     return this.#runtimeReaders.listModels(options, async (installation, reader) => (await import('#byok-acp-runtime')).cursorListModels(installation, reader));
   }

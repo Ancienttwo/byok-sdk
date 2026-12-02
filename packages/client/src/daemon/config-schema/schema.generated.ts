@@ -250,6 +250,9 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
                 "confirmed-journal": {
                   "type": "number"
                 },
+                "cursor-session-store": {
+                  "type": "number"
+                },
                 "daemon-temp": {
                   "type": "number"
                 },
