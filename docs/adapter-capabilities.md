@@ -47,7 +47,7 @@ checks the running model's image support before delivery.
 <!-- generated:capability-matrix:start -->
 | Capability | Wire field | agy | Claude | Codex | dsh | Grok | Cursor | OpenCode | Pi | Pi (`durableLane`) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Qualified version (PR CI) | — | `1.5.18` | `2.1.326` | `0.169.0` | `0.2.2-rc.1` | `1.0.77` | `unqualified (fake-CLI)` | `2.3.0` | `1.7.0` | `1.7.0` |
+| Qualified version (PR CI) | — | `1.5.20` | `2.1.326` | `0.169.0` | `0.2.2-rc.1` | `1.0.97` | `unqualified (fake-CLI)` | `2.3.0` | `1.7.0` | `1.7.0` |
 | Resume a known native session | `resume` | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | Redirect the active turn | `steer` | yes | no | yes | yes | no | no | no | yes | no |
 | Image input declared by descriptor | `images` | no | no | no | no | no | no | no | yes | no |
@@ -669,7 +669,7 @@ task's and the SDK's MCP servers. It changes MCP servers only; the user's
 `AGENTS.md` still loads unless `agentUserContext` is also `excluded`. A run without an `agentRef`, and the default
 `'inherit'`, are unchanged. The adapter works on the session's own
 app server, through two caller-owned steps of the
-[vendored session](../packages/client/vendor/oar/19f1ecc/PROVENANCE.md):
+[vendored session](../packages/client/vendor/oar/7f685a6/PROVENANCE.md):
 
 - Before the thread opens, `config/read` for the task cwd lists the servers of
   the user and project `config.toml` layers. Each one that is not a task
@@ -725,7 +725,7 @@ ACP `terminal: false` does not hide Grok 1.0.52's native terminal tool. The SDK
 does not provide a hidden-terminal mode; see the [qualified observation and
 limits](researches/2026-10-28-grok-terminal-capability-boundary.md).
 
-The [vendored launch profile](../packages/client/vendor/oar/19f1ecc/runtimes/grok/session.ts)
+The [vendored launch profile](../packages/client/vendor/oar/7f685a6/runtimes/grok/session.ts)
 uses `agent --always-approve --no-leader stdio`; the adapter forwards the task
 environment. `grok agent` 1.0.52 has no flag for rule loading or folder trust.
 Grok's [Project rules guide](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/12-project-rules.md)
@@ -1070,7 +1070,7 @@ What the upstream runtimes offer that the SDK does not use:
 
 - Codex: the 0.164.0 app-server schema has `ephemeral` on `thread/start` (a
   thread that "should not be materialized on disk"), and `codex exec --help`
-  lists `--ephemeral`. The [launch](../packages/client/vendor/oar/19f1ecc/runtimes/codex/open.ts)
+  lists `--ephemeral`. The [launch](../packages/client/vendor/oar/7f685a6/runtimes/codex/open.ts)
   does not send it. Inferred: 0.160.0 has the field, and an ephemeral thread
   leaves the other `CODEX_HOME` files alone.
 - Grok: `grok` 1.0.62 has no persistence flag, and the `session/new` `_meta`
@@ -1177,7 +1177,7 @@ and adding persona text alone does not establish isolation.
 
 `GrokAdapter` runs Grok Build over ACP: `grok agent --always-approve
 --no-leader stdio`, through the vendored OAR Grok profile
-(`packages/client/vendor/oar/19f1ecc`). The ACP stack is a private entry that
+(`packages/client/vendor/oar/7f685a6`). The ACP stack is a private entry that
 loads at session start, so `@byok-sdk/client/adapters` carries no ACP
 dependency.
 
@@ -1238,16 +1238,16 @@ dependency.
   unchanged: no usage is lost or counted twice. This is reopened on a Host
   report of own-turn text inside a task's reply, or a Grok wire capture that
   shows own-turn output inside the publication of a completed task turn.
-- Qualified version: 1.0.77, the newest stable release on 2026-11-12 (npm
-  `latest`; 1.0.78 to 1.0.81 are published only under `alpha`). Grok gates
-  its own turns at 1.0.70, and OAR 0.99's native-turn wire evidence is 1.0.77.
-  The 1.0.52 probes recorded elsewhere on this page were not repeated on
-  1.0.77 unless they say so; the runtime contract runs on 1.0.77.
+- Qualified version: 1.0.97, the version OAR 0.142.0 accepts for its native
+  ACP contracts. Grok gates its own turns at 1.0.70, and OAR 0.99's native-turn
+  wire evidence is 1.0.77. The 1.0.52 probes recorded elsewhere on this page
+  were not repeated on 1.0.97 unless they say so; the runtime contract runs on
+  1.0.97.
 - Failure classes: a 429 is `quota` or `billing` when Grok's answer names a
   spending limit (Grok's free-usage code, or a provider error type such as
   `insufficient_quota`), otherwise `rate_limited`. A -32603 that carries the
   provider's `http_status` is classed by that status (402 is `billing`).
-- Detection: `grok --version` (a `warn` verdict when it is not the qualified 1.0.77),
+- Detection: `grok --version` (a `warn` verdict when it is not the qualified 1.0.97),
   `grok agent stdio --help` (else
   `refused: acp_unavailable`), and a login signal: `$GROK_HOME/auth.json`
   (default `~/.grok/auth.json`) exists, or `XAI_API_KEY` is set. The file is
@@ -1474,11 +1474,12 @@ optional `model` and `versionPolicy`). The other options stay on the
   `auto` is declined before claim.
 - Detection: `agy --version` must be at least 1.5.0, the first with native ACP
   (an older CLI answers `acp` with its help, else `refused: acp_unavailable`),
-  and warns when it is not the qualified `1.5.18`. `authPresent` is not reported,
+  and warns when it is not the qualified `1.5.20`. `authPresent` is not reported,
   because the credential is not in agy.
-- Account usage requires `accountUsage({ allowPrintMode: true })`. The reader
-  checks login through `agy models` before running `/usage`. With the option
-  omitted or false, it returns `print_mode_disabled` without spawning agy.
+- Account usage checks login through `agy models` and runs `/usage` only after
+  a confirmed login; a signed-out account returns `reauth_required`. These
+  commands run in the SDK-owned agy home, so the stdio MCP servers in the
+  user's own `~/.gemini/config/mcp_config.json` do not start.
 - Failures: a failed turn takes its class from the vendored OAR outcome, and a
   class taken from error text stays `unknown`. Resume needs `session/list` to
   confirm the saved cwd, else it fails as `authority`.

@@ -5,10 +5,10 @@ import path from 'node:path';
 import {
   startAppServerClient,
   type LineProcess, type SpawnLineProcess,
-} from '../../vendor/oar/19f1ecc/runtimes/codex/app-server-client.js';
-import { rpcControl } from '../../vendor/oar/19f1ecc/runtimes/codex/rpc-control.js';
-import { createSessionKernel } from '../../vendor/oar/19f1ecc/shared/session-kernel.js';
-import { sessionCredentialRedactor } from '../../vendor/oar/19f1ecc/shared/credential-redactor.js';
+} from '../../vendor/oar/7f685a6/runtimes/codex/app-server-client.js';
+import { rpcControl } from '../../vendor/oar/7f685a6/runtimes/codex/rpc-control.js';
+import { createSessionKernel } from '../../vendor/oar/7f685a6/shared/session-kernel.js';
+import { sessionCredentialRedactor } from '../../vendor/oar/7f685a6/shared/credential-redactor.js';
 
 function fakeProcess() {
   const lines: Array<(line: string) => void> = [];
@@ -183,10 +183,24 @@ describe('OAR session kernel record redaction', () => {
     expect(kernel.records()).toEqual([frame]);
     expect(observer).toHaveBeenCalledWith(frame);
   });
+
+  it.each(['session env', 'MCP stdio env'])('redacts AWS_BEARER_TOKEN_BEDROCK and each ANTHROPIC_CUSTOM_HEADERS value from the %s, raw and encoded once or twice', where => {
+    const bearer = 'bedrock"bearer\\token';
+    const header = 'custom"header\\secret';
+    const token = 'header"bearer\\token';
+    // An RFC 6750 token may begin with `/`; the path rule does not apply to an authorization token.
+    const slashToken = '/abcdefghijklmnop';
+    const env = { AWS_BEARER_TOKEN_BEDROCK: bearer, ANTHROPIC_CUSTOM_HEADERS: `X-Api-Key: ${header}\nAuthorization: Bearer ${token}\nProxy-Authorization: Bearer ${slashToken}` };
+    const { redact } = sessionCredentialRedactor(where === 'session env' ? { env } : { mcpServers: [{ name: 'local', command: '/fixture/server', env }] });
+    const escape = (value: string) => JSON.stringify(value).slice(1, -1);
+    for (const secret of [bearer, header, token, slashToken]) {
+      for (const form of [secret, escape(secret), escape(escape(secret))]) expect(redact(`echo ${form} end`)).toBe('echo [redacted] end');
+    }
+  });
 });
 
 it('accounts for every vendored file and the maintained source deltas', () => {
-  const root = path.resolve(import.meta.dirname, '../../vendor/oar/19f1ecc');
+  const root = path.resolve(import.meta.dirname, '../../vendor/oar/7f685a6');
   const manifest = JSON.parse(readFileSync(path.join(root, 'source-manifest.json'), 'utf8')) as {
     packageVersion: string;
     commit: string;
@@ -203,14 +217,14 @@ it('accounts for every vendored file and the maintained source deltas', () => {
     if (row.path.endsWith('.ts')) expect(row.sourcePath).toBe(`packages/oar/src/${row.path}`);
   }
   expect(manifest.release).toEqual({
-    ecosystem: 'npm', name: '@botiverse/oar', version: '0.140.0',
-    integrity: 'sha512-6SNIRRvAsHzbmJUOLUj5nuwOO57t2RWuc5fOcjJsNopIIRI2sQEuys6rgZLtAfMTPpkzXoqj6I0EMlfaMR4oHw==',
-    gitCommit: '19f1ecc6956251fbdbc3cfbd8eaaa0ffcf5d91b2',
-    provenance: 'https://registry.npmjs.org/-/npm/v1/attestations/@botiverse%2foar@0.140.0',
+    ecosystem: 'npm', name: '@botiverse/oar', version: '0.142.0',
+    integrity: 'sha512-sJh+7rZ8GkDq62wPg7tTgSB8Fzszh3o9lQzvDMnbPBIBovZU+0FKSWaTrVZMePhGD/5UwoWFezjnGpvWEUWZ6A==',
+    gitCommit: '7f685a68b4f8c8d9ddf3b57d8c6d3edb50546f26',
+    provenance: 'https://registry.npmjs.org/-/npm/v1/attestations/@botiverse%2foar@0.142.0',
   });
   expect(manifest.packageVersion).toBe(manifest.release.version);
   expect(manifest.commit).toBe(manifest.release.gitCommit);
-  expect(manifest.fork).toEqual({ repository: 'https://github.com/Ancienttwo/oar', branch: 'byok/0.140.0', commit: 'b81dde56772ed063edc6764932b37cf7c8a0a0d3' });
+  expect(manifest.fork).toEqual({ repository: 'https://github.com/Ancienttwo/oar', branch: 'byok/0.142.0', commit: 'db8df94c474a142ae8365503a205ca424ccbbf37' });
   expect(manifest.files.filter(row => row.delta).map(row => row.path).sort()).toEqual([
     'contracts/failure.ts',
     'contracts/list-models.ts',
