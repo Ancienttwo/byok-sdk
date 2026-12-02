@@ -14,7 +14,7 @@ import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
 import { McpToolsetsController, reservedToolsetConflict } from './settings/domain.ts';
 import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore } from './settings/mcp-store.ts';
-import { readSkillsLibrary, SkillsController } from './settings/skills-controller.ts';
+import { DAMAGED_SKILLS_MESSAGE, readSkillsLibrary, SkillsController } from './settings/skills-controller.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
 import { WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand } from './widgets/protocol.ts';
 import { lateWidgetRoute } from './widgets/service.ts';
@@ -215,8 +215,8 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     }
   }
   const skillStore = skillsStore(skillsFile(options.hostStorageRoot));
-  const library = await readSkillsLibrary(skillStore, options.storeDir).catch((error: unknown) => {
-    if (error instanceof SkillsDamagedError) throw new HostStoppedError(error.message, { cause: error });
+  const library = await readSkillsLibrary(skillStore).catch((error: unknown) => {
+    if (error instanceof SkillsDamagedError) throw new HostStoppedError(DAMAGED_SKILLS_MESSAGE, { cause: error });
     throw error;
   });
   await mkdir(hostDir, { recursive: true, mode: 0o700 });
@@ -291,14 +291,14 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       if (error instanceof DaemonConfigInvalidError
         && error.issues.every(({ path }) => path === 'skills' || path.startsWith('skills.'))) {
         const damaged = new SkillsDamagedError(skillStore.file, error.message, error);
-        throw new HostStoppedError(damaged.message, { cause: damaged });
+        throw new HostStoppedError(DAMAGED_SKILLS_MESSAGE, { cause: damaged });
       }
       throw error;
     }
     const started = daemon;
     const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, options.onChanged,
       Object.keys(daemonConfig.hostReservedToolsets ?? {}));
-    const skills = new SkillsController(started, skillStore, options.storeDir, library, options.onChanged);
+    const skills = new SkillsController(started, skillStore, library, options.onChanged);
     await started.pairEmbedded(server);
     await started.start();
     domains = await composeDomains({

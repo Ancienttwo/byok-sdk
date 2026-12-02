@@ -23,6 +23,8 @@ export interface SkillsLibrary {
   readonly broken: readonly BrokenSkill[];
 }
 
+export const DAMAGED_SKILLS_MESSAGE = 'The saved Skills library is damaged.';
+
 const revisionConflict = {
   ok: false, code: 'skill_library_revision_conflict', message: 'The skills library changed. Reload it and try again.',
 } as const satisfies SkillsRevisionConflict;
@@ -56,7 +58,7 @@ class AddSkillError extends Error {
   }
 }
 
-function probeLibrary(file: string, saved: SkillsFile, dataDir: string, addedId?: string): SkillsLibrary {
+function probeLibrary(file: string, saved: SkillsFile, addedId?: string): SkillsLibrary {
   const ids = Object.keys(saved.skills);
   if (ids.length > CONFIGURED_SKILLS_MAX_ITEMS) {
     const detail = `expected at most ${CONFIGURED_SKILLS_MAX_ITEMS} saved skills`;
@@ -68,23 +70,27 @@ function probeLibrary(file: string, saved: SkillsFile, dataDir: string, addedId?
   for (const id of ids.sort()) {
     const source = saved.skills[id]!;
     try {
-      new SkillRegistry({ [id]: source }, { dataDir });
+      // With no pack store configured, the SDK still validates the source but never resolves an installed pack.
+      const entry = new SkillRegistry({ [id]: source }).snapshot().skills.get(id)!;
+      if (entry.sourceKind !== 'directory') {
+        throw new SkillRegistryError('unsupported_file_type', 'Choose a skill folder containing SKILL.md.', { skillId: id });
+      }
+      verified.push([id, entry.source]);
     } catch (error) {
       if (!(error instanceof SkillRegistryError)) throw error;
       const status = probeFailure[error.code];
       if (status === 'unexpected') throw error;
       if (id === addedId) throw new AddSkillError(error.code, error.message);
       if (status === 'damaged') throw new SkillsDamagedError(file, error.message, error);
-      broken.push({ id, status, code: error.code, message: error.message });
-      continue;
+      const message = error.code === 'pack_not_installed' ? 'Skill packs are unavailable in the desktop Skills library.' : error.message;
+      broken.push({ id, status, code: error.code, message });
     }
-    verified.push([id, source]);
   }
   return { saved, verified: Object.fromEntries(verified), broken };
 }
 
-export async function readSkillsLibrary(store: SkillsStore, dataDir: string): Promise<SkillsLibrary> {
-  return probeLibrary(store.file, await store.read(), dataDir);
+export async function readSkillsLibrary(store: SkillsStore): Promise<SkillsLibrary> {
+  return probeLibrary(store.file, await store.read());
 }
 
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error);
@@ -98,7 +104,6 @@ export class SkillsController {
   constructor(
     private readonly daemon: SkillsDaemon,
     private readonly store: SkillsStore,
-    private readonly dataDir: string,
     private current: SkillsLibrary,
     private readonly changed: () => void,
   ) {
@@ -214,7 +219,7 @@ export class SkillsController {
   private async install(next: SkillsFile, sdkRevision: string, operation: InstallOperation): Promise<SkillsMutationResult> {
     let candidate: SkillsLibrary;
     try {
-      candidate = probeLibrary(this.store.file, next, this.dataDir, operation.kind === 'add' ? operation.id : undefined);
+      candidate = probeLibrary(this.store.file, next, operation.kind === 'add' ? operation.id : undefined);
     } catch (error) {
       if (error instanceof AddSkillError) return { ok: false, code: error.code, message: error.message };
       throw error;
@@ -230,6 +235,9 @@ export class SkillsController {
       receipt = this.daemon.reloadSkills(candidate.verified, sdkRevision);
     } catch (error) {
       if (error instanceof SkillRevisionConflictError) return revisionConflict;
+      if (operation.kind === 'add' && error instanceof SkillRegistryError && error.skillId === operation.id) {
+        return { ok: false, code: error.code, message: error.message };
+      }
       throw error;
     }
     if (operation.kind !== 'reload') {

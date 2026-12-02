@@ -15,6 +15,8 @@ import type { HostDomain, HostContext } from '../domains.ts';
 import { deviceSettings, exportDiagnostics } from './device.ts';
 import { daemonToolsets, isRecord, McpToolsetsDamagedError, mcpToolsetsStore } from './mcp-store.ts';
 import type { McpToolsetsFile, ToolsetBot, ToolsetReferenceRefusal } from './types.ts';
+import { DAMAGED_SKILLS_MESSAGE } from './skills-controller.ts';
+import { SkillsDamagedError } from './skills-store.ts';
 import { settingsFile, settingsStore, type DreamingSetting } from './store.ts';
 
 /** Validates optional `settings.device` params once at the Host boundary (`null` arrives from FFI when omitted). */
@@ -354,7 +356,12 @@ export async function createSettingsDomain(context: HostContext): Promise<HostDo
       'settings.removeSkill': async params => context.skills.remove(removeSkillParams(params)),
       'settings.reloadSkills': async params => {
         noParams(params, 'settings.reloadSkills');
-        return context.skills.reload();
+        try {
+          return await context.skills.reload();
+        } catch (error) {
+          if (error instanceof SkillsDamagedError) throw new Error(DAMAGED_SKILLS_MESSAGE, { cause: error });
+          throw error;
+        }
       },
     },
   };

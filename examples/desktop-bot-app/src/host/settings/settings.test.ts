@@ -435,12 +435,12 @@ describe('settings domain', () => {
     await mkdir(folder);
     await writeFile(path.join(folder, 'SKILL.md'), '---\nname: review\ndescription: Review changes\n---\nReview changes.\n');
     await store.write({ schemaVersion: 1, skills: { missing: { path: missing } } });
-    const library = await readSkillsLibrary(store, hostStorageRoot);
+    const library = await readSkillsLibrary(store);
     const registry = new SkillRegistry(library.verified, { dataDir: hostStorageRoot });
     const skills = new SkillsController({
       status: () => ({ skills: registry.status() }),
       reloadSkills: (config, revision) => registry.reload(config, revision),
-    }, store, hostStorageRoot, library, vi.fn());
+    }, store, library, vi.fn());
     skills.bindPolicy({ bots: () => [], active: () => [] });
     const { handlers } = await createSettingsDomain({ hostStorageRoot, adapters: [], skills } as unknown as HostContext);
     const input = new PassThrough(), output = new PassThrough();
@@ -464,12 +464,14 @@ describe('settings domain', () => {
       await mkdir(missing);
       const reloaded = (await call('settings.reloadSkills')).result as SkillsMutationResult;
       if (!reloaded.ok) throw new Error(reloaded.message);
-      expect(reloaded.library.skills[0]).toMatchObject({ id: 'missing', status: 'invalid', code: 'entry_missing' });
+      expect(reloaded.library.skills.find(skill => skill.id === 'missing')).toMatchObject({ status: 'invalid', code: 'entry_missing' });
       expect(reloaded.library.revision).not.toBe(added.library.revision);
       expect((await call('settings.removeSkill', { id: 'missing', expectedRevision: added.library.revision })).result)
         .toMatchObject({ ok: false, code: 'skill_library_revision_conflict' });
       expect((await call('settings.removeSkill', { id: 'review', expectedRevision: reloaded.library.revision })).result)
         .toMatchObject({ ok: true, library: { skills: [{ id: 'missing', status: 'invalid' }] } });
+      await writeFile(store.file, '{');
+      expect((await call('settings.reloadSkills')).error).toEqual({ code: 'method_failed', message: 'The saved Skills library is damaged.' });
     } finally {
       input.end();
       await serving;
