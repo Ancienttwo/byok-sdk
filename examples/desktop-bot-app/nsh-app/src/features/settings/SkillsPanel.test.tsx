@@ -37,13 +37,10 @@ describe("SkillsPanel (#2562 S3)", () => {
     }
   });
 
-  test("the pack group is hidden without served packs, but a saved pack always shows", async () => {
+  test("the pack group shows only when a saved pack exists", async () => {
     const app = await launch("empty");
     expect(app.shows("text:No folders added")).toBe(true);
     expect(app.shows("text:Skill packs")).toBe(false);
-
-    await app.press("id:show-empty with packs");
-    expect(app.shows("text:No skill packs in the library")).toBe(true);
 
     await app.press("id:show-saved pack");
     expect(app.shows("text:Skill packs")).toBe(true);
@@ -95,7 +92,7 @@ describe("SkillsPanel (#2562 S3)", () => {
     const cases = [
       ["error", "The operation failed."],
       ["in use", "This change would remove a skill that is in use by Writer, Editor. Remove the skill from each Bot, wait for any active Turn to end, then try again."],
-      ["conflict", "The library changed. Reload it, then try again."],
+      ["conflict", skillsTranslations.en["skills.refusal.skill_library_revision_conflict"]],
       ["failed check", "The skill did not pass the check, so nothing changed. entry_missing: no SKILL.md"],
     ] as const;
     for (const [shown, text] of cases) {
@@ -110,8 +107,35 @@ describe("SkillsPanel (#2562 S3)", () => {
   test("the Agents group shows the capability it is given, whatever the agent's name", async () => {
     const app = await launch("loading");
     expect(app.shows("text:Claude Code and Codex also load your own skills.")).toBe(true);
-    expect(app.shows("id:skills-agent-Claude Code >> text:Does not take Bot skills")).toBe(true);
-    expect(app.shows("id:skills-agent-Other agent >> text:Takes Bot skills")).toBe(true);
+    expect(app.shows("id:skills-agent-claude >> text:Claude Code")).toBe(true);
+    expect(app.shows("id:skills-agent-claude >> text:Does not take Bot skills")).toBe(true);
+    expect(app.shows("id:skills-agent-other >> text:Takes Bot skills")).toBe(true);
+  });
+
+  test("Remove names the row's entry, and the dialog shows the entry it was opened with, not the later row", async () => {
+    const app = await launch("folders");
+    await app.press("id:skill-review-remove");
+    expect(called(app, "remove review")).toBe(true);
+
+    await app.press("id:show-removing changed entry");
+    await app.waitFor("id:skills-remove-dialog");
+    expect(app.shows("id:skills-remove-entry >> text:review")).toBe(true);
+    expect(app.shows("id:skills-remove-entry-status >> text:Missing")).toBe(true);
+    expect(app.shows("id:skills-remove-entry >> text:path_not_found: no such folder")).toBe(true);
+    expect(app.shows("id:skills-remove-entry >> text:entry_missing: no SKILL.md")).toBe(false);
+    await app.press("id:skills-remove-keep");
+    await app.press("id:skills-remove-confirm");
+    expect(called(app, "remove review", "keep", "confirm remove")).toBe(true);
+  });
+
+  test("an add draft shows the picked folder and its ID, and Add folder waits for it", async () => {
+    const app = await launch("add draft");
+    expect(app.shows("id:skills-add-draft >> text:Folder: /skills/new")).toBe(true);
+    expect(app.value("id:skills-add-id")).toBe("new");
+    expect(app.enabled("id:skills-add")).toBe(false);
+    await app.press("id:skills-add-confirm");
+    await app.press("id:skills-add-cancel");
+    expect(called(app, "confirm add", "cancel add")).toBe(true);
   });
 
   test("long ids, paths and messages stay inside the panel", async () => {

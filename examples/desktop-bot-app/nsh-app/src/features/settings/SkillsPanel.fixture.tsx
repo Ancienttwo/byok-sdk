@@ -6,7 +6,7 @@ import { SkillsPanel, type SkillsPanelProps } from "./SkillsPanel.tsx";
 
 /** Test entry: each `show-<name>` button sets the props of one case, and `calls` lists the callbacks that ran. */
 type Skill = SkillsLibraryView["skills"][number];
-type Case = Partial<Pick<SkillsPanelProps, "library" | "running" | "failure" | "servesPacks">>;
+type Case = Partial<Pick<SkillsPanelProps, "library" | "running" | "failure" | "addDraft" | "removing">>;
 
 const HASH = `sha256:${"a".repeat(64)}` as Extract<Skill, { status: "verified" }>["contentHash"];
 const LONG = "long".repeat(32);
@@ -19,6 +19,8 @@ const REVIEW: Skill = {
   id: "review", source: { path: "/skills/review" }, status: "missing", code: "path_not_found", message: "no such folder",
   usedByBots: [{ id: "b1", name: "Writer" }, { id: "b2", name: "Editor" }],
 };
+/** `REVIEW` after the Host checked it again: same id and source, another broken state. */
+const REVIEW_INVALID: Skill = { ...REVIEW, status: "invalid", code: "entry_missing", message: "no SKILL.md" };
 const CHARTS: Skill = { ...verified("charts", { pack: "charts-pack" }), packVersion: "1.2.0" };
 const TABLES: Skill = {
   id: "tables", source: { pack: "tables-pack" }, status: "invalid", code: "pack_corrupt", message: "wrong hash", usedByBots: [],
@@ -34,9 +36,8 @@ const CASES: Readonly<Record<string, Case>> = {
   loading: {},
   "first read failed": { failure: "The operation failed." },
   empty: { library: library() },
-  "empty with packs": { library: library(), servesPacks: true },
   folders: { library: FOLDERS },
-  "verified pack": { library: library(CHARTS), servesPacks: true },
+  "verified pack": { library: library(CHARTS) },
   "saved pack": { library: library(NOTES, TABLES) },
   adding: { library: FOLDERS, running: "add" },
   reloading: { library: FOLDERS, running: "reload" },
@@ -48,11 +49,13 @@ const CASES: Readonly<Record<string, Case>> = {
   conflict: { library: FOLDERS, failure: { ok: false, code: "skill_library_revision_conflict", message: "Host text" } },
   "failed check": { library: FOLDERS, failure: { ok: false, code: "entry_missing", message: "no SKILL.md" } },
   long: { library: library(LONG_SKILL), failure: { ok: false, code: "path_unsafe", message: LONG } },
+  "add draft": { library: FOLDERS, addDraft: { path: "/skills/new", id: "new" } },
+  "removing changed entry": { library: library(NOTES, REVIEW_INVALID), removing: REVIEW },
 };
 
 const AGENTS: SkillsPanelProps["agents"] = [
-  { name: "Claude Code", takesBotSkills: false },
-  { name: "Other agent", takesBotSkills: true },
+  { id: "claude", name: "Claude Code", takesBotSkills: false },
+  { id: "other", name: "Other agent", takesBotSkills: true },
 ];
 
 const shown = signal<Case>({});
@@ -78,10 +81,17 @@ mount(() => (
         library={shown().library}
         running={shown().running ?? null}
         failure={shown().failure ?? null}
-        servesPacks={shown().servesPacks ?? false}
         agents={AGENTS}
+        addDraft={shown().addDraft ?? null}
+        removing={shown().removing ?? null}
         onAddFolder={() => record("add")}
+        onAddIdChange={() => {}}
+        onConfirmAdd={() => record("confirm add")}
+        onCancelAdd={() => record("cancel add")}
         onReload={() => record("reload")}
+        onRemove={(skill) => record(`remove ${skill.id}`)}
+        onConfirmRemove={() => record("confirm remove")}
+        onCancelRemove={() => record("keep")}
       />
     </Scroll>
   </View>

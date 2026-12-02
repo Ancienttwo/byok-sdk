@@ -7,6 +7,7 @@ import {
   runtimeStatusMeta,
 
 } from "./runtimeStatus.ts";
+import { skillsTranslations } from "./skillsLabels.ts";
 
 type Call = { method: string; params: any };
 
@@ -74,6 +75,7 @@ function settingsShell(
         if (method === "settings.setDreaming") return options.save?.(params) ?? { dreaming: params };
         if (method === "settings.loginItem") return { supported: true, enabled: false };
         if (method === "settings.toolsets") return { revision: "revision-1", toolsets: [] };
+        if (method === "settings.skills") return { revision: "skills-1", skills: [] };
         return null;
       },
     },
@@ -259,6 +261,144 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     const savedParams = calls.filter((call) => call.method === "settings.saveToolset").at(-1)?.params;
     expect(savedParams?.expectedRevision).toBe("revision-2");
     expect(Object.hasOwn(savedParams, "botAdmitted")).toBe(false);
+  });
+
+  const SKILL_METHODS = new Set([
+    "settings.skills", "settings.addSkillFolder", "settings.removeSkill", "settings.reloadSkills", "settings.pickSkillFolder",
+  ]);
+
+  /** App.tsx on Settings, with `answer` taking the skills methods; every call lands in `calls`. */
+  async function openSkills(calls: Call[], answer: (method: string, params: any) => unknown) {
+    const base = settingsShell(calls)["byok-nsh-adapter"];
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1280, height: 2400, locale: "en-US",
+      modules: {
+        "byok-nsh-adapter": {
+          ...base,
+          "ByokShell.call": (method: string, params: any) => {
+            if (!SKILL_METHODS.has(method)) return base["ByokShell.call"](method, params);
+            calls.push({ method, params });
+            return answer(method, params);
+          },
+        },
+      },
+    });
+    await app.press("id:nav-settings");
+    return app;
+  }
+
+  const skillParams = (calls: Call[], method: string) => calls.filter((call) => call.method === method).map((call) => call.params);
+  const SKILLS_CONFLICT = skillsTranslations.en["skills.refusal.skill_library_revision_conflict"];
+
+  test("Remove sends the revision the user saw: a broken entry that changed since is refused, read again, and removed only after a new Remove", async () => {
+    const calls: Call[] = [];
+    const missing = {
+      id: "review", source: { path: "/skills/review" }, status: "missing", code: "path_not_found", message: "no such folder", usedByBots: [],
+    };
+    // Same id and source, another broken state (#2654): the Host's revision covers it, the panel compares nothing.
+    const invalid = { ...missing, status: "invalid", code: "entry_missing", message: "no SKILL.md" };
+    let library = { revision: "r1", skills: [missing] };
+    const app = await openSkills(calls, (method, params) => {
+      if (method === "settings.skills") return library;
+      if (method !== "settings.removeSkill") return null;
+      if (params.expectedRevision !== library.revision) {
+        return { ok: false, code: "skill_library_revision_conflict", message: "Host text" };
+      }
+      library = { revision: "r3", skills: [] };
+      return { ok: true, library };
+    });
+    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Missing"));
+
+    await app.press("id:skill-review-remove");
+    await app.waitFor("id:skills-remove-dialog");
+    library = { revision: "r2", skills: [invalid] };
+    await app.press("id:skills-remove-confirm");
+    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Invalid"));
+    await app.waitFor("id:skills-remove-dialog", { state: "gone" });
+    expect(skillParams(calls, "settings.removeSkill")).toEqual([{ id: "review", expectedRevision: "r1" }]);
+    expect(app.shows(`id:skills-error >> text:${SKILLS_CONFLICT}`)).toBe(true);
+    expect(app.shows("id:skill-review >> text:entry_missing: no SKILL.md")).toBe(true);
+
+    await app.press("id:skill-review-remove");
+    await app.waitUntil(() => app.shows("id:skills-remove-entry >> text:entry_missing: no SKILL.md"));
+    await app.press("id:skills-remove-confirm");
+    await app.waitUntil(() => !app.shows("id:skill-review"));
+    expect(skillParams(calls, "settings.removeSkill")).toEqual([
+      { id: "review", expectedRevision: "r1" },
+      { id: "review", expectedRevision: "r2" },
+    ]);
+    expect(app.shows("id:skills-error")).toBe(false);
+  });
+
+  test("Add folder: a cancelled picker changes nothing; a picked folder is sent with the typed ID and the list's revision", async () => {
+    const calls: Call[] = [];
+    const added = {
+      id: "notes", source: { path: "/skills/notes" }, name: "notes", description: "", contentHash: `sha256:${"a".repeat(64)}`,
+      status: "verified", usedByBots: [],
+    };
+    let library: { revision: string; skills: unknown[] } = { revision: "r1", skills: [] };
+    let picks = 0;
+    let adds = 0;
+    const app = await openSkills(calls, (method) => {
+      if (method === "settings.skills") return library;
+      if (method === "settings.pickSkillFolder") return ++picks === 1 ? null : { path: "/skills/notes" };
+      if (method !== "settings.addSkillFolder") return null;
+      if (++adds === 1) return { ok: false, code: "skill_already_saved", message: "Host text" };
+      library = { revision: "r2", skills: [added] };
+      return { ok: true, library };
+    });
+    await app.waitUntil(() => app.enabled("id:skills-add"));
+
+    await app.press("id:skills-add");
+    await app.waitUntil(() => count(calls, "settings.pickSkillFolder") === 1 && app.enabled("id:skills-add"));
+    expect(app.shows("id:skills-add-draft")).toBe(false);
+    expect(app.shows("id:skills-error")).toBe(false);
+
+    await app.press("id:skills-add");
+    await app.waitFor("id:skills-add-draft");
+    await app.type("id:skills-add-id", "notes");
+    await app.press("id:skills-add-confirm");
+    await app.waitFor("id:skills-error");
+    expect(app.value("id:skills-add-id")).toBe("notes");
+
+    await app.press("id:skills-add-confirm");
+    await app.waitFor("id:skill-notes");
+    expect(app.shows("id:skills-add-draft")).toBe(false);
+    const sent = { id: "notes", path: "/skills/notes", expectedRevision: "r1" };
+    expect(skillParams(calls, "settings.addSkillFolder")).toEqual([sent, sent]);
+  });
+
+  test("Reload shows the Host's checked library, and Agents follow each model's skills support", async () => {
+    const calls: Call[] = [];
+    const entry = {
+      id: "review", source: { path: "/skills/review" }, status: "missing", code: "path_not_found", message: "no such folder", usedByBots: [],
+    };
+    const base = settingsShell(calls)["byok-nsh-adapter"];
+    const models = [{ id: "pi", label: "Pi", skills: true }, { id: "codex", label: "Codex", skills: false }];
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1280, height: 2400, locale: "en-US",
+      modules: {
+        "byok-nsh-adapter": {
+          ...base,
+          "ByokShell.call": (method: string, params: any) => {
+            if (method === "k8.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models, busy: false };
+            if (method === "settings.skills") return { revision: "r1", skills: [entry] };
+            if (method !== "settings.reloadSkills") return base["ByokShell.call"](method, params);
+            calls.push({ method, params });
+            return { ok: true, library: { revision: "r2", skills: [{ ...entry, status: "invalid", code: "entry_missing", message: "no SKILL.md" }] } };
+          },
+        },
+      },
+    });
+    await app.press("id:nav-settings");
+    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Missing"));
+    await app.press("id:skills-reload");
+    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Invalid"));
+    expect(count(calls, "settings.reloadSkills")).toBe(1);
+
+    const { en } = skillsTranslations;
+    expect(app.shows(`id:skills-agent-pi >> text:${en["skills.agentSupported"]}`)).toBe(true);
+    expect(app.shows(`id:skills-agent-codex >> text:${en["skills.agentUnsupported"]}`)).toBe(true);
   });
 
   test("Refresh reads again and resets the draft; the models come from the shared k8.view", async () => {
