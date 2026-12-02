@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { builtinModules } from 'node:module';
 import {
   chmodSync,
+  cpSync,
   createWriteStream,
   existsSync,
   mkdirSync,
@@ -30,8 +31,9 @@ export const DEFAULT_PIN_PATH = resolve(SCRIPT_DIR, 'nsh-pin.json');
 const DESKTOP_APP_DIR = resolve(SCRIPT_DIR, '..');
 const REPO_ROOT = resolve(DESKTOP_APP_DIR, '../..');
 const NSH_APP_DIR = resolve(DESKTOP_APP_DIR, 'nsh-app');
-const ADAPTER_MANIFEST = resolve(NSH_APP_DIR, 'ext/byok-nsh-adapter/Cargo.toml');
-const ADAPTER_TOOLCHAIN_PATH = resolve(NSH_APP_DIR, 'ext/byok-nsh-adapter/rust-toolchain.toml');
+const ADAPTER_DIR = resolve(NSH_APP_DIR, 'ext/byok-nsh-adapter');
+const ADAPTER_MANIFEST = join(ADAPTER_DIR, 'Cargo.toml');
+const ADAPTER_TOOLCHAIN_PATH = join(ADAPTER_DIR, 'rust-toolchain.toml');
 const GENERATED_RUNNER_MANIFEST = resolve(NSH_APP_DIR, '.nsh/rust/Cargo.toml');
 const DEFAULT_BUILT_CAPABILITIES = resolve(NSH_APP_DIR, '.nsh/out/capabilities.json');
 const DEFAULT_EXPECTED_CAPABILITIES = resolve(NSH_APP_DIR, 'capabilities.expected.json');
@@ -583,6 +585,35 @@ export function verifyNoUpdaterPackages(outDir) {
   }
 }
 
+export function packageConfig(config, env) {
+  verifyAppConfig(config);
+  assert.equal(config.updater, undefined, 'Set NSH updater inputs through BYOK_UPDATE_FEED_URL and BYOK_UPDATE_PUBLIC_KEY');
+  const { BYOK_UPDATE_FEED_URL: rawFeed, BYOK_UPDATE_PUBLIC_KEY: rawKey } = env;
+  if (rawFeed === undefined && rawKey === undefined) return config;
+
+  const feed = rawFeed?.trim();
+  const publicKey = rawKey?.trim();
+  assert.ok(feed && publicKey, 'Set both BYOK_UPDATE_FEED_URL and BYOK_UPDATE_PUBLIC_KEY to nonempty values');
+  const parsed = URL.parse(feed);
+  assert.ok(parsed && /^https:\/\/[^/]/u.test(feed) && !/[?#\s\\]/u.test(feed),
+    'BYOK_UPDATE_FEED_URL must be an absolute https:// URL without a query or fragment');
+  const url = feed.endsWith('/latest.json') ? feed : `${feed.replace(/\/+$/, '')}/latest.json`;
+  return { ...config, features: [...new Set([...(config.features ?? []), 'updater'])], updater: { url, publicKey } };
+}
+
+export function verifyPackagedUpdater(dir, updater) {
+  const file = join(dir, 'assets', 'nsh-updater.json');
+  if (!updater) {
+    assert.ok(!existsSync(file), `Feedless NSH package contains ${file}`);
+    return;
+  }
+  assert.ok(existsSync(file), `NSH package is missing its updater config: ${file}`);
+  const packaged = JSON.parse(readFileSync(file, 'utf8'));
+  assert.ok(!Object.hasOwn(packaged, 'packages'), `ADR-052 D5 forbids packages in ${file}`);
+  assert.deepStrictEqual({ url: packaged.url, publicKey: packaged.publicKey }, updater,
+    `NSH package updater inputs differ from ${file}`);
+}
+
 function runVerifyCapabilities(args) {
   let builtPath = DEFAULT_BUILT_CAPABILITIES;
   let expectedPath = DEFAULT_EXPECTED_CAPABILITIES;
@@ -954,6 +985,8 @@ function releaseIsolationInputs(chunkPath, source, map, appDir) {
       source: content,
       ext: extname(name),
       visit: (sourceFile) => {
+        assert.ok(!extractSpecifiersFromAst(sourceFile).includes('nsh/updater'),
+          `ADR-052 D5 forbids importing nsh/updater in ${entry} (${chunkPath})`);
         for (const finding of isolationFindingsFromAst(sourceFile)) {
           assert.ok(
             finding === 'openUrl' && name === LINKS_SOURCE,
@@ -1103,35 +1136,52 @@ function runVerifyBundle(args) {
   );
 }
 
+function makePackageProject(dir, config) {
+  const generated = new Set([DEFAULT_APP_CONFIG, join(NSH_APP_DIR, '.nsh'), join(ADAPTER_DIR, 'target')]);
+  cpSync(NSH_APP_DIR, dir, { recursive: true, verbatimSymlinks: true, filter: source => !generated.has(source) });
+  writeFileSync(join(dir, 'nsh.json'), `${JSON.stringify(config, null, 2)}\n`, { flag: 'wx' });
+}
+
+function packageShellAt({ bin, pin, project, target, out, receipt, icon }) {
+  const env = rustToolEnv();
+  withCargoGuardEnv({ ...env, BYOK_NSH_PACKAGE_CARGO_RECEIPT: receipt }, guardedEnv => {
+    execFileSync(bin, ['package', '--target', target, '--out', out, '--icon', icon], {
+      cwd: project, env: guardedEnv, stdio: 'inherit',
+    });
+  });
+  const workspace = join(project, '.nsh', 'rust');
+  const metadata = readCargoMetadata(join(workspace, 'Cargo.toml'), { cargoBin: env.CARGO?.trim() || 'cargo', env, locked: true });
+  verifyCargoMetadataNshProvenance(metadata, pin);
+  const ownLicense = join(REPO_ROOT, 'LICENSE');
+  const localLicenses = new Map([join(project, 'ext/byok-nsh-adapter/Cargo.toml'), join(DESKTOP_APP_DIR, 'native/byok-shell/Cargo.toml')]
+    .map(manifest => [realpathSync(manifest), ownLicense]));
+  return rustLicenseInventory({ metadata, artifactIds: JSON.parse(readFileSync(receipt, 'utf8')), localLicenses,
+    runnerManifest: join(workspace, `${target}-app`, 'Cargo.toml') });
+}
+
 async function runPackage(args, pin) {
   const { runDesktopPackage } = await import('./package/nsh-package.mjs');
   await runDesktopPackage(args, {
     root: DESKTOP_APP_DIR,
-    readConfig: () => {
-      const config = JSON.parse(readFileSync(DEFAULT_APP_CONFIG, 'utf8'));
-      verifyAppConfig(config);
-      return config;
-    },
-    async packageShell({ target, out, receipt, icon }) {
+    readConfig: env => packageConfig(JSON.parse(readFileSync(DEFAULT_APP_CONFIG, 'utf8')), env),
+    async packageShell({ config, ...options }) {
       const bin = await ensurePinnedNsh(pin);
-      const env = rustToolEnv();
-      withCargoGuardEnv({ ...env, BYOK_NSH_PACKAGE_CARGO_RECEIPT: receipt }, guardedEnv => {
-        execFileSync(bin, ['package', '--target', target, '--out', out, '--icon', icon], {
-          cwd: NSH_APP_DIR, env: guardedEnv, stdio: 'inherit',
-        });
-      });
-      const metadata = readCargoMetadata(GENERATED_RUNNER_MANIFEST, { cargoBin: env.CARGO?.trim() || 'cargo', env, locked: true });
-      verifyCargoMetadataNshProvenance(metadata, pin);
-      const ownLicense = join(REPO_ROOT, 'LICENSE');
-      const localLicenses = new Map([ADAPTER_MANIFEST, join(DESKTOP_APP_DIR, 'native/byok-shell/Cargo.toml')]
-        .map(manifest => [realpathSync(manifest), ownLicense]));
-      return rustLicenseInventory({ metadata, artifactIds: JSON.parse(readFileSync(receipt, 'utf8')), localLicenses,
-        runnerManifest: join(DEFAULT_RUST_WORKSPACE, `${target}-app`, 'Cargo.toml') });
+      if (!config.updater) return packageShellAt({ ...options, bin, pin, project: NSH_APP_DIR });
+
+      // Keep sibling imports and the adapter's relative Cargo dependency resolvable.
+      const project = mkdtempSync(join(DESKTOP_APP_DIR, '.nsh-package-project-'));
+      try {
+        makePackageProject(project, config);
+        return packageShellAt({ ...options, bin, pin, project });
+      } finally {
+        rmSync(project, { recursive: true, force: true });
+      }
     },
-    verifyPackagedNsh(dir) {
+    verifyPackagedNsh(dir, updater) {
       const capabilities = JSON.parse(readFileSync(join(dir, 'capabilities.json'), 'utf8'));
       verifyCapabilitiesAgainstGolden(capabilities, JSON.parse(readFileSync(DEFAULT_EXPECTED_CAPABILITIES, 'utf8')));
       verifyNoUpdaterPackages(dir);
+      verifyPackagedUpdater(dir, updater);
     },
   });
 }

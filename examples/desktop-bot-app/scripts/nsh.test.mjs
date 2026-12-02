@@ -9,6 +9,7 @@ import {
   buildCliFromSourceEnv,
   D2_DECLARED_CAPABILITIES,
   loadPin,
+  packageConfig,
   pinnedInstallRoot,
   readBundleSourceMap,
   readPinnedRustToolchain,
@@ -21,6 +22,7 @@ import {
   verifyCargoMetadataNshProvenance,
   verifyFileSha256,
   verifyNoUpdaterPackages,
+  verifyPackagedUpdater,
   verifyReleaseRunners,
   verifyTrayAssetsProjection,
 } from './nsh.mjs';
@@ -417,6 +419,8 @@ test('verifyBundle rejects Gallery modules and text, openUrl outside src/links.t
     assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), /Gallery-only text "Foundations Gallery"/);
     write('export {};', { 'src/features/gallery/GalleryScreen.tsx': 'export {};' });
     assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), /Gallery module: src\/features\/gallery\/GalleryScreen\.tsx/);
+    write('export {};', { 'App.tsx': 'import { installOnQuit } from "nsh/updater";' });
+    assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), /forbids importing nsh\/updater in App\.tsx/);
     write('export {};', null);
     assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), /no sourcesContent/);
     write('export {};', { 'src/features/conversation/Composer.tsx': 'import { openUrl as go } from "nsh";\nexport const x = go;' });
@@ -461,6 +465,54 @@ test('verifyAppConfig requires the exact D2 capabilities and no updater.packages
     }),
     /forbids updater\.packages/,
   );
+});
+
+test('NSH package updater config comes from the env pair', () => {
+  const source = { capabilities: D2_DECLARED_CAPABILITIES, features: ['plot'] };
+  const publicKey = 'fixture-public-key';
+  const feed = BYOK_UPDATE_FEED_URL => ({ BYOK_UPDATE_FEED_URL, BYOK_UPDATE_PUBLIC_KEY: publicKey });
+  assert.strictEqual(packageConfig(source, {}), source);
+  for (const env of [
+    { BYOK_UPDATE_FEED_URL: 'https://example.test/' },
+    { BYOK_UPDATE_PUBLIC_KEY: publicKey },
+    { ...feed('https://example.test/'), BYOK_UPDATE_PUBLIC_KEY: ' ' },
+  ]) {
+    assert.throws(() => packageConfig(source, env), /both BYOK_UPDATE_FEED_URL and BYOK_UPDATE_PUBLIC_KEY/);
+  }
+  for (const url of ['http://example.test', 'https:///', 'https:///example.test', 'https://example.test/?', 'https://example.test/#']) {
+    assert.throws(() => packageConfig(source, feed(url)), /BYOK_UPDATE_FEED_URL must be an absolute/);
+  }
+  assert.deepStrictEqual(packageConfig(source, feed('https://example.test/updates///')), {
+    ...source,
+    features: ['plot', 'updater'],
+    updater: { url: 'https://example.test/updates/latest.json', publicKey },
+  });
+  const explicit = 'https://example.test/updates/latest.json';
+  assert.equal(packageConfig(source, feed(explicit)).updater.url, explicit);
+  assert.deepStrictEqual(source.features, ['plot']);
+  assert.throws(() => packageConfig({ ...source, updater: { packages: null } }, feed(explicit)), /forbids updater\.packages/);
+  assert.throws(() => packageConfig({ ...source, updater: { url: explicit } }, {}), /updater inputs through BYOK_UPDATE_FEED_URL/);
+});
+
+test('NSH package has an updater asset exactly when configured, without a packages key', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'byok-nsh-packaged-updater-'));
+  const updater = { url: 'https://example.test/latest.json', publicKey: 'fixture-public-key' };
+  try {
+    verifyPackagedUpdater(dir);
+    assert.throws(() => verifyPackagedUpdater(dir, updater), /missing its updater config/);
+    mkdirSync(join(dir, 'assets'));
+    const file = join(dir, 'assets', 'nsh-updater.json');
+    const write = config => writeFileSync(file, JSON.stringify(config));
+    write(updater);
+    verifyPackagedUpdater(dir, updater);
+    assert.throws(() => verifyPackagedUpdater(dir), /Feedless NSH package contains/);
+    write({ ...updater, packages: { roots: [] } });
+    assert.throws(() => verifyPackagedUpdater(dir, updater), /forbids packages/);
+    write({ ...updater, publicKey: 'other-key' });
+    assert.throws(() => verifyPackagedUpdater(dir, updater), /updater inputs differ/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('verifyNoUpdaterPackages accepts no nsh-updater.json or one without packages and rejects package roots', () => {
