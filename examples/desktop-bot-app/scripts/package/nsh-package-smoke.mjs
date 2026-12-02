@@ -155,6 +155,7 @@ if (platform !== 'win32') {
         `Expected one ${executable} in ${archive}`);
     }
     run('tar', ['-xzpf', archive, '-C', work]);
+    assert.ok(lstatSync(extracted.app).isDirectory(), `Expected an app directory at ${extracted.app}`);
     for (const executable of [relativeProgram, relativeHost]) {
       const file = path.join(work, executable);
       assert.ok(lstatSync(file).isFile(), `Expected a regular executable at ${file}`);

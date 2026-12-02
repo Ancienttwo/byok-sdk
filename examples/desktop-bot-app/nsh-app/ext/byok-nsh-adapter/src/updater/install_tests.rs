@@ -12,6 +12,22 @@ fn fixture(dir: &Path) -> InstallLayout {
 }
 
 fn release(dir: &Path, id: &str, version: &str, launch_name: &str) -> InstallLayout {
+    release_with_programs(dir, id, version, launch_name, |_, path| {
+        if cfg!(target_os = "macos") {
+            fs::copy("/usr/bin/true", path).unwrap();
+        } else {
+            fs::write(path, b"mock executable").unwrap();
+        }
+    })
+}
+
+fn release_with_programs(
+    dir: &Path,
+    id: &str,
+    version: &str,
+    launch_name: &str,
+    write_program: impl Fn(bool, &Path),
+) -> InstallLayout {
     let (name, program, host, app) = if cfg!(target_os = "macos") {
         (
             "BYOK.app",
@@ -35,14 +51,10 @@ fn release(dir: &Path, id: &str, version: &str, launch_name: &str) -> InstallLay
         program: program.into(),
         host: host.into(),
     };
-    for path in [&layout.program, &layout.host] {
+    for (main, path) in [(true, &layout.program), (false, &layout.host)] {
         let executable = root.join(path);
         fs::create_dir_all(executable.parent().unwrap()).unwrap();
-        if cfg!(target_os = "macos") {
-            fs::copy("/usr/bin/true", &executable).unwrap();
-        } else {
-            fs::write(&executable, b"mock executable").unwrap();
-        }
+        write_program(main, &executable);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -785,6 +797,231 @@ fn a_relaunch_refuses_a_mixed_install_and_admits_a_verified_repair() {
     super::super::repair_pending_swap(&swap.updates, &program, OLD_VERSION).unwrap();
     assert!(!pending_swap(&swap.updates).exists());
     super::super::check_host_execution(swap.updates.parent()).unwrap();
+}
+
+#[cfg(unix)]
+const D5_PHASE: &str = "BYOK_D5_FIXTURE_PHASE";
+
+#[cfg(unix)]
+fn d5_archive(work: &Path, runner: &Path, version: &str) -> (InstallLayout, PathBuf) {
+    let layout = release_with_programs(&work.join(version), APP_ID, version, "byok", |main, path| {
+        if main {
+            fs::copy(runner, path).unwrap();
+        } else {
+            fs::write(path, format!("#!/bin/sh\nexec node \"$BYOK_D5_DRIVER\" {version} \"$@\"\n"))
+                .unwrap();
+        }
+    });
+    let archive = work.join(format!("{version}.tar.gz"));
+    let gzip = flate2::write::GzEncoder::new(File::create(&archive).unwrap(), flate2::Compression::fast());
+    let mut tar = tar::Builder::new(gzip);
+    tar.append_dir_all(layout.root.file_name().unwrap(), &layout.root).unwrap();
+    tar.into_inner().unwrap().finish().unwrap();
+    (layout, archive)
+}
+
+#[cfg(unix)]
+fn d5_child(work: &Path, phase: &str) {
+    use super::super::{StagedUpdate, UpdateState, handover_sync, storage::ArchiveCache};
+    use byok_shell::SupervisedHostState;
+    use byok_shell::update::HandoverOutcome;
+    use std::time::{Duration, Instant};
+
+    let program = program_path().unwrap().canonicalize().unwrap();
+    let root = install_root(&program).unwrap();
+    if phase == "appimage" {
+        assert!(!eligible_install_root(root, &program));
+        return;
+    }
+    let app_json = if cfg!(target_os = "macos") {
+        "Contents/Resources/nsh/app.json"
+    } else {
+        "nsh/app.json"
+    };
+    let app: Value = serde_json::from_reader(File::open(root.join(app_json)).unwrap()).unwrap();
+    let version = app["version"].as_str().unwrap();
+    let expected_version = if phase == "new" { TARGET_VERSION } else { OLD_VERSION };
+    assert_eq!(version, expected_version);
+    let data_dir = work.join("nsh-data");
+    crate::supervisor::ensure_started(version, Some(&data_dir)).unwrap();
+    let shell = crate::supervisor::active_shell().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let state = shell.supervisor.last_state();
+        let ready = if phase == "restore" {
+            matches!(state, Some(SupervisedHostState::Stopped { .. }))
+        } else {
+            matches!(state, Some(SupervisedHostState::Running { .. }))
+        };
+        if ready {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{phase} Host did not reach its fixture state: {state:?}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    match phase {
+        "old" => {
+            assert!(eligible_install_root(root, &program));
+            let updates = data_dir.join("updates");
+            let install_lock = super::super::storage::lock_install(&updates, root).unwrap();
+            assert!(supports_durable_swap(root, &program, &updates, &install_lock));
+            let archive = work.join(format!("{TARGET_VERSION}.tar.gz"));
+            let hash = std::env::var("BYOK_D5_ARCHIVE_HASH").unwrap();
+            let size = std::env::var("BYOK_D5_ARCHIVE_SIZE").unwrap().parse().unwrap();
+            let mut archive = VerifiedArchive::copy_from(
+                File::open(&archive).unwrap(), &updates, &hash, size,
+            ).unwrap();
+            let cache = ArchiveCache::new(&updates, &hash);
+            let installer = InstallLayout::new(root, &program).unwrap().stage(
+                Installation::directory(root, &program).unwrap(),
+                &mut archive,
+                &updates,
+                version.into(),
+                TARGET_VERSION.into(),
+            ).unwrap();
+            let mut state = UpdateState::Staged(Box::new(StagedUpdate {
+                installer, install_lock, cache, current: version.into(), updates: updates.clone(),
+            }));
+            assert_eq!(handover_sync(&mut state, &shell).unwrap(), HandoverOutcome::Swapped { executable: program });
+            assert!(shell.maintenance.is_handed_over());
+            assert!(!pending_swap(&updates).exists());
+        }
+        "new" => shell.supervisor.stop().unwrap(),
+        "restore" => {
+            let (result, relaunched) = crate::bridge::execute_restore_sync(
+                &shell.router, &shell.app_version, "2026-11-25T00-00-00.000Z",
+            );
+            let restored = result.unwrap();
+            assert!(relaunched && shell.maintenance.is_handed_over());
+            assert_eq!(fs::read(Path::new(&restored.aside_path).join("settings.json")).unwrap(), b"new settings");
+        }
+        _ => panic!("unexpected fixture phase {phase}"),
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn hosted_ci_update_swaps_and_reinstalled_old_build_restores_its_snapshot() {
+    use std::ffi::OsStr;
+    use std::process::Command;
+
+    if std::env::var_os("GITHUB_ACTIONS").as_deref() != Some(OsStr::new("true")) {
+        return;
+    }
+    if let Ok(phase) = std::env::var(D5_PHASE) {
+        return d5_child(Path::new(&std::env::var_os("BYOK_D5_WORK").unwrap()), &phase);
+    }
+    let host = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../dist/host/host.cjs");
+    let host = host.canonicalize().unwrap_or_else(|err| {
+        panic!("CI must build the real S1 Host bundle at {}: {err}", host.display());
+    });
+    assert!(host.is_file(), "Expected a Host bundle at {}", host.display());
+    let dir = TestDir::new();
+    let work = dir.path().canonicalize().unwrap();
+    let home = work.join("home");
+    let xdg_data = home.join(".local/share");
+    let store = home.join(".byok/byok-desktop-bots");
+    let host_root = if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/BYOK Bots")
+    } else {
+        xdg_data.join("byok-desktop-bots")
+    };
+    let host_store = host_root.join("host");
+    fs::create_dir_all(&store).unwrap();
+    fs::create_dir_all(&host_store).unwrap();
+    let device = store.join("device.json");
+    let settings = host_store.join("settings.json");
+    fs::write(&device, b"old device").unwrap();
+    fs::write(&settings, b"old settings").unwrap();
+
+    let driver = work.join("fixture-host.cjs");
+    fs::write(&driver, r#"
+const { spawnSync } = require('node:child_process');
+const { appendFileSync } = require('node:fs');
+const { createInterface } = require('node:readline');
+const { BYOK_D5_S1, BYOK_D5_HELLOS, BYOK_D5_FIXTURE_PHASE } = process.env;
+const [version, ...args] = process.argv.slice(2);
+if (args.length) {
+  if (!['byok-desktop-snapshot', 'byok-desktop-snapshot-status', 'byok-desktop-restore'].includes(args[0])) {
+    throw new Error(`Unexpected fixture Host command ${args[0]}`);
+  }
+  const result = spawnSync(process.execPath, [BYOK_D5_S1, ...args], { stdio: 'inherit' });
+  if (result.error) throw result.error;
+  process.exit(result.status ?? 1);
+}
+const write = (value, done) => process.stdout.write(JSON.stringify(value) + '\n', done);
+createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'hello') {
+    appendFileSync(BYOK_D5_HELLOS, version + '\n');
+    write({ id, result: { bridgeVersion: params.bridgeVersion } });
+    const state = BYOK_D5_FIXTURE_PHASE === 'restore'
+      ? { state: 'stopped', reason: 'stopped', storeRefused: false }
+      : { state: 'running', activeWork: 0 };
+    write({ event: 'state', state: { pid: process.pid, ...state } });
+  } else if (method === 'shutdown') {
+    write({ id, result: null }, () => process.exit(0));
+  }
+});
+"#).unwrap();
+    let current = std::env::current_exe().unwrap();
+    let (old, old_archive) = d5_archive(&work, &current, OLD_VERSION);
+    let (_, target_archive) = d5_archive(&work, &current, TARGET_VERSION);
+    let (archive_hash, archive_size) = {
+        let bytes = fs::read(target_archive).unwrap();
+        (nsh_updater::sha256(&bytes), bytes.len().to_string())
+    };
+    let install = work.join("install");
+    fs::create_dir(&install).unwrap();
+    let root = install.join(old.root.file_name().unwrap());
+    let program = root.join(old.program);
+    let unpack_old = || tar::Archive::new(GzDecoder::new(File::open(&old_archive).unwrap())).unpack(&install).unwrap();
+    let hellos = work.join("hellos");
+    let run = |phase: &str| {
+        let mut child = Command::new(&program);
+        child.args(["--exact", "updater::install::tests::hosted_ci_update_swaps_and_reinstalled_old_build_restores_its_snapshot", "--nocapture"])
+            .env(D5_PHASE, phase)
+            .env("HOME", &home)
+            .env("XDG_DATA_HOME", &xdg_data)
+            .env("BYOK_D5_WORK", &work)
+            .env("BYOK_D5_S1", &host)
+            .env("BYOK_D5_DRIVER", &driver)
+            .env("BYOK_D5_HELLOS", &hellos)
+            .env("BYOK_D5_ARCHIVE_HASH", &archive_hash)
+            .env("BYOK_D5_ARCHIVE_SIZE", &archive_size)
+            .env_remove("APPIMAGE")
+            .env_remove("APPDIR");
+        if phase == "appimage" {
+            child.env("APPIMAGE", work.join("fixture.AppImage"));
+        }
+        let output = child.output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success() && stdout.contains("1 passed"), "{phase}: {stdout}\n{}", String::from_utf8_lossy(&output.stderr));
+    };
+
+    unpack_old();
+    if cfg!(target_os = "linux") {
+        let deb = Path::new("/usr/lib").join(APP_ID);
+        assert!(!eligible_install_root(&deb, &deb.join("byok")));
+        run("appimage");
+    }
+    run("old");
+    let snapshot = host_store.join("snapshots").join(OLD_VERSION);
+    assert!(snapshot.join("complete.json").is_file());
+    assert_eq!(fs::read(snapshot.join("store/device.json")).unwrap(), b"old device");
+    assert_eq!(fs::read(snapshot.join("host/settings.json")).unwrap(), b"old settings");
+    run("new");
+    fs::write(&device, b"new device").unwrap();
+    fs::write(&settings, b"new settings").unwrap();
+    fs::rename(&root, work.join("displaced-new")).unwrap();
+    unpack_old();
+    run("restore");
+    assert_eq!(fs::read_to_string(hellos).unwrap(), format!("{OLD_VERSION}\n{TARGET_VERSION}\n{OLD_VERSION}\n"));
+    assert_eq!(fs::read(device).unwrap(), b"old device");
+    assert_eq!(fs::read(settings).unwrap(), b"old settings");
 }
 
 #[cfg(windows)]

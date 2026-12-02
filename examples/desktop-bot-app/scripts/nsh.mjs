@@ -1137,8 +1137,8 @@ function runVerifyBundle(args) {
 }
 
 function makePackageProject(dir, config) {
-  const generated = new Set([DEFAULT_APP_CONFIG, join(NSH_APP_DIR, '.nsh'), join(ADAPTER_DIR, 'target')]);
-  cpSync(NSH_APP_DIR, dir, { recursive: true, verbatimSymlinks: true, filter: source => !generated.has(source) });
+  const excluded = new Set([DEFAULT_APP_CONFIG, join(NSH_APP_DIR, '.nsh'), join(NSH_APP_DIR, 'target'), join(ADAPTER_DIR, 'target')]);
+  cpSync(NSH_APP_DIR, dir, { recursive: true, verbatimSymlinks: true, filter: source => !excluded.has(source) });
   writeFileSync(join(dir, 'nsh.json'), `${JSON.stringify(config, null, 2)}\n`, { flag: 'wx' });
 }
 
