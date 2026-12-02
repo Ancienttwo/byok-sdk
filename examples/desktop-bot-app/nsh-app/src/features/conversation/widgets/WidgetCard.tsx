@@ -8,7 +8,7 @@ import { isAction, isDrawn } from "./catalog.ts";
 import { dataTables } from "./data.ts";
 import { DataView } from "./DataTable.tsx";
 import { WidgetBody } from "./WidgetBody.tsx";
-import { UnsupportedCard, WidgetShell } from "./WidgetShell.tsx";
+import { UnsupportedCard, WidgetShell, type RestoreFocus } from "./WidgetShell.tsx";
 
 const drawnItem = (item: HostItem) => (isDrawn(item) ? item : null);
 const readOnlyItem = (item: HostItem) => (isDrawn(item) && !isAction(item) ? item : null);
@@ -19,7 +19,7 @@ export interface WidgetCardProps extends ActionProps {
   /** The selected tab of a `tabs` widget. The owner keeps it by widget id: a recycled List cell loses its signals. */
   tab: number;
   onTabChange: (tab: number) => void;
-  onExpand: () => void;
+  onExpand: (restoreFocus: RestoreFocus) => void;
   /** Defaults to `brand.externalOrigins`. Injectable for tests. */
   allowedOrigins?: readonly string[];
 }

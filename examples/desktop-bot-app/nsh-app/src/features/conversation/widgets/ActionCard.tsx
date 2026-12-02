@@ -10,7 +10,7 @@ import {
 } from "./actions.ts";
 import { isAction, isDrawn, type ActionItem } from "./catalog.ts";
 import { dataTables } from "./data.ts";
-import { WidgetShell } from "./WidgetShell.tsx";
+import { WidgetShell, type RestoreFocus } from "./WidgetShell.tsx";
 
 /** The owner keeps the draft and the status by widget id: a recycled List cell loses its signals (ADR-053 D2). */
 export interface ActionProps {
@@ -153,7 +153,7 @@ function SubmitButton(props: Omit<ActionProps, "onDraftChange"> & { item: Action
 }
 
 /** A `choice`, `form` or `confirm_action` card. It keeps no state and sends nothing itself. */
-export function ActionCard(props: ActionProps & { item: ActionItem; onExpand: () => void }) {
+export function ActionCard(props: ActionProps & { item: ActionItem; onExpand: (restoreFocus: RestoreFocus) => void }) {
   return (
     <WidgetShell
       item={props.item}

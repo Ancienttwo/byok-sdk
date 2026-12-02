@@ -10,6 +10,7 @@ import type {
   LoginItemView, RemoveToolsetParams, SaveToolsetParams, ToolsetMutationResult, ToolsetRegistryView,
 } from "../../src/bridge/domains/settings.ts";
 import type { ShellView } from "../../src/bridge/domains/shell.ts";
+import type { ConfirmationRequest } from "./features/conversation/widgets/actions.ts";
 import type { BridgeMethods, SupervisedHostState } from "../../src/bridge/protocol.ts";
 import { BridgeCallError, bridge, toBridgeCallError } from "./bridge.ts";
 
@@ -325,18 +326,49 @@ export async function cancelTurn(turnId: string): Promise<BridgeMethods["k8.canc
 }
 
 type ActParams = BridgeMethods["k8.act"]["params"];
-type ItemActionValues = Readonly<Record<string, ActParams["values"]>>;
+/** What the reader entered: an answer's text, or a widget's choices and field values by id. */
+type ItemDraftValues = Readonly<Record<string, string | boolean>>;
 
 interface ItemActionDraft {
-  readonly values: ItemActionValues;
-  readonly actionKey: string | undefined;
+  readonly values: ItemDraftValues;
   readonly running: boolean;
   readonly error: string | null;
 }
 
 const itemActionDrafts = signal<ReadonlyMap<string, ItemActionDraft>>(new Map());
 
+/**
+ * By item key, then by action: the key of each action that the Host may already have committed, kept for that action's
+ * retry, also across revisions. Another action of the item gets its own key, because the Host refuses a key that another
+ * action used, and a success retires only its own action's key: the Host keeps the binding of an action whose input it
+ * never bound to a Turn, and refuses a new key for it. Nothing draws these keys, so they are not a signal.
+ */
+const retainedActionKeys = new Map<string, Map<string, string>>();
+
+function retainActionKey(itemKey: string, action: string, actionKey: string): void {
+  const keys = retainedActionKeys.get(itemKey) ?? new Map<string, string>();
+  retainedActionKeys.set(itemKey, keys.set(action, actionKey));
+}
+
+function retireActionKey(itemKey: string, action: string): void {
+  const keys = retainedActionKeys.get(itemKey);
+  keys?.delete(action);
+  if (keys?.size === 0) retainedActionKeys.delete(itemKey);
+}
+
 export const itemActionDraft = (itemKey: string): ItemActionDraft | undefined => itemActionDrafts().get(itemKey);
+
+/**
+ * The conversation's one open widget confirmation. The Transcript that shows it clears it when it unmounts, so a
+ * section or Bot switch never brings it back.
+ */
+const widgetConfirmationSignal = signal<ConfirmationRequest | null>(null);
+
+export const widgetConfirmation = () => widgetConfirmationSignal();
+
+export function setWidgetConfirmation(request: ConfirmationRequest | null): void {
+  widgetConfirmationSignal.set(request);
+}
 
 function setItemActionDraft(itemKey: string, draft: ItemActionDraft | null): void {
   itemActionDrafts.update((current) => {
@@ -347,26 +379,32 @@ function setItemActionDraft(itemKey: string, draft: ItemActionDraft | null): voi
   });
 }
 
-export function setItemActionValues(itemKey: string, values: ItemActionValues): void {
+export function setItemActionValues(itemKey: string, values: ItemDraftValues): void {
   const draft = itemActionDraft(itemKey);
   if (draft?.running) return;
-  setItemActionDraft(itemKey, { values, actionKey: draft?.actionKey, running: false, error: draft?.error ?? null });
+  setItemActionDraft(itemKey, { values, running: false, error: draft?.error ?? null });
 }
 
-/** Retains a submission key while the Host may already have committed the action. */
-export async function actOnItem(params: Omit<ActParams, "actionKey" | "values"> & { values: ItemActionValues }): Promise<void> {
-  const { itemKey, values } = params;
+/**
+ * Retains a submission key while the Host may already have committed the action. The draft keeps what the reader
+ * entered: a widget sends values of another shape than its draft (ADR-053 D7.5).
+ */
+export async function actOnItem(params: Omit<ActParams, "actionKey">): Promise<void> {
+  const { itemKey, action } = params;
   const draft = itemActionDraft(itemKey);
   if (draft?.running) return;
-  const actionKey = draft?.actionKey ?? crypto.randomUUID();
-  const running = { values, actionKey, running: true, error: null };
+  const actionKey = retainedActionKeys.get(itemKey)?.get(action) ?? crypto.randomUUID();
+  retainActionKey(itemKey, action, actionKey);
+  const running: ItemActionDraft = { values: draft?.values ?? {}, running: true, error: null };
   setItemActionDraft(itemKey, running);
   try {
     await bridge.call("k8.act", { ...params, actionKey });
+    retireActionKey(itemKey, action);
     setItemActionDraft(itemKey, null);
   } catch (cause) {
     const { code } = toBridgeCallError(cause);
-    setItemActionDraft(itemKey, { ...running, actionKey: code === "invalid_params" ? undefined : actionKey, running: false, error: code });
+    if (code === "invalid_params") retireActionKey(itemKey, action);
+    setItemActionDraft(itemKey, { ...running, running: false, error: code });
   }
 }
 

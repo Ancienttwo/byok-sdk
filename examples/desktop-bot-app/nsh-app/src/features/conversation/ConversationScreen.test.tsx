@@ -1,8 +1,9 @@
-import { describe, expect, open, test } from "nsh/test";
+import { describe, expect, open, test, type App } from "nsh/test";
 import type { ToolsetView } from "../../../../src/bridge/domains/settings.ts";
 import type { BotMemory, ConversationSnapshot } from "../../../../src/host/conversation/types.ts";
 import type { BotView, ConversationItem } from "../../../../src/host/conversation/view.ts";
 import type { DeviceView, RuntimeView } from "../../../../src/host/settings/types.ts";
+import { GOLDEN, LIVE_UPDATES } from "../../../../src/widgets/fixtures.ts";
 import { bridge, createBridge } from "../../bridge.ts";
 import { actOnItem } from "../../store.ts";
 
@@ -85,6 +86,12 @@ async function openConversation(modules: ReturnType<typeof conversationShell>, p
 
 const views = (calls: Call[]) => calls.filter((call) => call.method === "k8.view");
 const memories = (calls: Call[]) => calls.filter((call) => call.method === "k8.memory");
+
+/** A golden widget item (ADR-053 D7.8) as the Host's transcript row. */
+function widgetRow(name: string): Extract<ConversationItem, { kind: "widget" }> {
+  const { item } = [...GOLDEN, ...LIVE_UPDATES].find((fixture) => fixture.name === name)!;
+  return { ...item, key: item.id, folded: false };
+}
 
 describe("ConversationScreen (#2461 Slice 4)", () => {
   test("one k8.view serves Keys and Conversation: section switches never read it again", async () => {
@@ -234,7 +241,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(app.shows("text:Working…")).toBe(false);
   });
 
-  test("a widget row says that it cannot be shown, shows none of its data, and the rows after it still show", async () => {
+  test("a widget row draws its card, and the rows after it still show", async () => {
     const app = await openConversation(
       conversationShell([], (params) =>
         params.botId === null
@@ -243,19 +250,247 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
               botId: "a",
               items: [
                 { kind: "input", key: "e1", text: "Show progress", at: 1, folded: false },
-                {
-                  kind: "widget", key: "w1", id: "w1", rev: 1, specVersion: 1, folded: false, state: "ready", snapshot: null,
-                  component: "progress", props: { label: "Backfill canary", value: 35 },
-                },
+                widgetRow("w22"),
                 { kind: "reply", key: "e2", text: "Done", at: 2, folded: false },
               ],
             }),
       ),
     );
     await app.press("id:conv-bot-a");
-    await app.waitFor("text:This app cannot show this widget yet.");
-    expect(app.shows("text:Backfill canary")).toBe(false);
+    await app.waitFor("id:widget-w22");
+    expect(app.texts()).toContain("Backfilling five years of daily bars");
+    expect(app.texts()).toContain("35%");
     expect(app.shows("text:Done")).toBe(true);
+  });
+
+  test("a new rev replaces the widget card in place: same height and Y, and the row after it stays where it was", async () => {
+    const calls: Call[] = [];
+    const app = await openConversation(
+      conversationShell(calls, (params) => {
+        if (params.botId === null) return snapshot([bot("a")], undefined, true);
+        const first = views(calls).filter((call) => call.params.botId === "a").length === 1;
+        return snapshot(
+          [bot("a")],
+          { botId: "a", items: [widgetRow(first ? "w22" : "w22 rev 2"), { kind: "reply", key: "e2", text: "Done", at: 2, folded: false }] },
+          first,
+        );
+      }),
+    );
+    await app.press("id:conv-bot-a");
+    await app.waitFor("text:w22 · revision 1");
+    const card = app.layout("id:widget-w22");
+    const next = app.layout("id:conv-row-e2");
+    await app.waitFor("text:w22 · revision 2", { timeout: 4000 });
+    expect(app.texts()).toContain("60%");
+    expect(app.texts()).not.toContain("35%");
+    expect(card === null || next === null).toBe(false);
+    expect(app.layout("id:widget-w22")?.height).toBe(card!.height);
+    expect(app.layout("id:widget-w22")?.y).toBe(card!.y);
+    expect(app.layout("id:conv-row-e2")?.y).toBe(next!.y);
+  });
+
+  describe("widget actions (ADR-053 D7.5)", () => {
+    const FREQUENCY = "role:combobox[How often should the report arrive?]";
+    const acts = (calls: Call[]) => calls.filter((call) => call.method === "k8.act");
+
+    async function choose(app: App, combobox: string, option: string): Promise<void> {
+      await app.press(combobox);
+      await app.waitFor(`role:option[${option}]`);
+      await app.press(`role:option[${option}]`);
+      await app.waitUntil(() => !app.shows("role:option"));
+    }
+
+    test("a choice sends through k8.act, keeps its selection and key after a transport failure, and clears on success", async () => {
+      const calls: Call[] = [];
+      let refused = false;
+      const app = await openConversation(
+        conversationShell(
+          calls,
+          (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [widgetRow("w20")] }),
+          (method) => {
+            if (method !== "k8.act") return null;
+            if (!refused) {
+              refused = true;
+              throw Object.assign(new Error("Host exited"), { code: "host_exited" });
+            }
+            return { turnId: "t9" };
+          },
+        ),
+      );
+      await app.press("id:conv-bot-a");
+      await app.waitFor("id:widget-w20");
+      await choose(app, FREQUENCY, "Monthly, first trading day");
+      await app.press("id:widget-w20-submit");
+      // The test transport replaces a thrown code, so the text is the generic refusal; the key stays for every such code.
+      await app.waitUntil(() => app.texts().some((text) => text.startsWith("✕ ")));
+      expect(app.shows("text:Monthly, first trading day")).toBe(true);
+      expect(app.enabled("id:widget-w20-submit")).toBe(true);
+
+      await app.press("id:widget-w20-submit");
+      await app.waitUntil(() => acts(calls).length === 2 && !app.shows("text:Monthly, first trading day"));
+      const [failed, retried] = acts(calls).map((call) => call.params);
+      expect(failed).toEqual({ botId: "a", itemKey: "w20", action: "report.frequency", actionKey: failed.actionKey, values: { choice: "monthly" } });
+      expect(typeof failed.actionKey === "string" && failed.actionKey.length > 0).toBe(true);
+      expect(retried).toEqual(failed);
+      expect(app.enabled("id:widget-w20-submit")).toBe(false);
+    });
+
+    test("confirm_action asks in the transcript's one alert dialog, which a new snapshot keeps open, and Confirm sends", async () => {
+      const calls: Call[] = [];
+      // The snapshot with the new row is held until the dialog is open; the busy rereads before it change nothing.
+      let released = false;
+      const app = await openConversation(
+        conversationShell(calls, (params) => {
+          const items: ConversationItem[] = [widgetRow("w18")];
+          if (released) items.push({ kind: "reply", key: "e2", text: "Still here", at: 2, folded: false });
+          return snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items }, true);
+        }),
+      );
+      await app.press("id:conv-bot-a");
+      await app.waitFor("id:widget-w18");
+      await app.press("id:widget-w18-submit");
+      await app.waitFor("id:widget-confirmation");
+      expect(app.count("id:widget-confirmation")).toBe(1);
+      expect(app.shows("text:Still here")).toBe(false);
+      released = true;
+      await app.waitFor("text:Still here", { timeout: 4000 });
+      expect(app.shows("id:widget-confirmation")).toBe(true);
+      expect(acts(calls)).toEqual([]);
+
+      await app.press("id:widget-confirmation-submit");
+      await app.waitUntil(() => acts(calls).length === 1);
+      const [sent] = acts(calls).map((call) => call.params);
+      expect(sent).toEqual({ botId: "a", itemKey: "w18", action: "watchlist.remove", actionKey: sent.actionKey, values: {} });
+      expect(app.shows("id:widget-confirmation")).toBe(false);
+    });
+
+    // The request outlives the Transcript in the store. Only the disposed Transcript's cleanup clears it: the same
+    // widget at the same rev is visible again on return, so a request left behind would reopen the dialog.
+    test("disposing the transcript clears its confirmation request, so coming back shows no dialog", async () => {
+      const calls: Call[] = [];
+      const app = await openConversation(
+        conversationShell(calls, (params) =>
+          snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [widgetRow("w18")] }),
+        ),
+      );
+      await app.press("id:conv-bot-a");
+      await app.waitFor("id:widget-w18");
+      await app.press("id:widget-w18-submit");
+      await app.waitFor("id:widget-confirmation");
+      // The application menu's section shortcuts work while a dialog covers the sidebar.
+      await app.keyboard.press("mod+4");
+      await app.waitUntil(() => !app.shows("id:widget-w18"));
+      await app.keyboard.press("mod+1");
+      await app.waitFor("id:widget-w18");
+      await app.wait(50);
+      expect(app.shows("id:widget-confirmation")).toBe(false);
+      expect(acts(calls)).toEqual([]);
+    });
+
+    test("an accepted view locks the card at its spec defaults, also over the draft that a failed call kept", async () => {
+      let accepted = false;
+      const app = await openConversation(
+        conversationShell(
+          [],
+          (params) => {
+            const item = accepted ? { ...widgetRow("w20"), acceptedActions: ["report.frequency"] } : widgetRow("w20");
+            return snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [item] }, true);
+          },
+          (method) => {
+            if (method === "k8.act") throw Object.assign(new Error("Host exited"), { code: "host_exited" });
+            return null;
+          },
+        ),
+      );
+      await app.press("id:conv-bot-a");
+      await app.waitFor("id:widget-w20");
+      await choose(app, FREQUENCY, "Monthly, first trading day");
+      await app.press("id:widget-w20-submit");
+      await app.waitUntil(() => app.texts().some((text) => text.startsWith("✕ ")));
+      expect(app.shows("text:Monthly, first trading day")).toBe(true);
+
+      accepted = true;
+      await app.waitUntil(() => app.texts().some((text) => text.startsWith("✓ ")), { timeout: 4000 });
+      expect(app.shows("text:Monthly, first trading day")).toBe(false);
+      expect(app.enabled(FREQUENCY)).toBe(false);
+      expect(app.enabled("id:widget-w20-submit")).toBe(false);
+    });
+
+    test("a kept key belongs to its action: another action of the item gets a new key, and a retry of the first reuses its own", async () => {
+      const calls: Call[] = [];
+      const originalCall = bridge.call;
+      // The native-module test RPC replaces thrown error codes, so the store is driven through its bridge.
+      bridge.call = createBridge(async (method, params) => {
+        calls.push({ method, params });
+        if (calls.length <= 2) throw Object.assign(new Error("Host exited"), { code: "host_exited" });
+        return { turnId: "t1" };
+      }).call;
+      try {
+        const first = { botId: "a", itemKey: "w901", action: "report.frequency", values: { choice: "monthly" } };
+        await actOnItem(first);
+        await actOnItem({ ...first, action: "report.frequency.2" });
+        await actOnItem(first);
+        const [a, b, retry] = calls.map((call) => call.params);
+        expect(b).toEqual({ ...a, action: "report.frequency.2", actionKey: b.actionKey });
+        expect(b.actionKey === a.actionKey).toBe(false);
+        expect(retry).toEqual(a);
+      } finally {
+        bridge.call = originalCall;
+      }
+    });
+
+    test("another action's success keeps the first action's key for its retry", async () => {
+      const calls: Call[] = [];
+      const originalCall = bridge.call;
+      let refused = false;
+      bridge.call = createBridge(async (method, params: any) => {
+        calls.push({ method, params });
+        if (params.action === "report.frequency" && !refused) {
+          refused = true;
+          throw Object.assign(new Error("Host exited"), { code: "host_exited" });
+        }
+        return { turnId: "t1" };
+      }).call;
+      try {
+        const first = { botId: "a", itemKey: "w902", action: "report.frequency", values: { choice: "monthly" } };
+        await actOnItem(first);
+        await actOnItem({ ...first, action: "report.frequency.2" });
+        await actOnItem(first);
+        const [refusedA, retriedA] = calls.map((call) => call.params).filter((params) => params.action === "report.frequency");
+        const [acceptedB] = calls.map((call) => call.params).filter((params) => params.action === "report.frequency.2");
+        expect(acceptedB.actionKey === refusedA.actionKey).toBe(false);
+        expect(retriedA).toEqual(refusedA);
+      } finally {
+        bridge.call = originalCall;
+      }
+    });
+
+    test("Expand opens the Data panel, Escape closes it, and it closes for good when its widget leaves", async () => {
+      const calls: Call[] = [];
+      let present = true;
+      const app = await openConversation(
+        conversationShell(calls, (params) =>
+          snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: present ? [widgetRow("w17")] : [] }, true),
+        ),
+      );
+      const panel = "role:table[Data connection]";
+      await app.press("id:conv-bot-a");
+      await app.waitFor("id:widget-w17");
+      await app.press("label:Expand Data connection");
+      expect(app.shows(panel)).toBe(true);
+      await app.keyboard.press("escape");
+      expect(app.shows(panel)).toBe(false);
+      // The focus is back on the Expand button, so Return presses it.
+      await app.keyboard.press("enter");
+      expect(app.shows(panel)).toBe(true);
+
+      present = false;
+      await app.waitUntil(() => !app.shows(panel), { timeout: 4000 });
+      expect(app.shows("id:widget-w17")).toBe(false);
+      present = true;
+      await app.waitFor("id:widget-w17", { timeout: 4000 });
+      expect(app.shows(panel)).toBe(false);
+    });
   });
 
   test("a question row that the Host replaces with another question starts with an empty answer", async () => {

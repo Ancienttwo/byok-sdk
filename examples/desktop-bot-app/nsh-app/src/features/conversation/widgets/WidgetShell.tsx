@@ -1,4 +1,4 @@
-import { ErrorBoundary, Scroll, Text, View, type JSX } from "nsh";
+import { cleanup, ErrorBoundary, Scroll, Text, View, type JSX, type ViewRef } from "nsh";
 import type { HostItem } from "../../../../../src/widgets/types.ts";
 import { t } from "../../../i18n.ts";
 import { Button, Card, CardHeader, cx, Empty } from "../../../ui/index.ts";
@@ -7,9 +7,20 @@ import { bodyHeight, frameOf, isActionComponent, stateNotice } from "./catalog.t
 import type { DataTableModel } from "./data.ts";
 import { DataView } from "./DataTable.tsx";
 
+/**
+ * Gives the focus back to an Expand button while its card frame is mounted; afterwards it does nothing. The owner calls
+ * it when it closes the panel, so the focus returns to the opener whatever the `Sheet` does.
+ */
+export type RestoreFocus = () => void;
+
 /** Header, meta strip and audit footer. Each takes one line of fixed height, so no rev changes the card's height. */
-function Frame(props: { item: HostItem; onExpand?: () => void; children?: JSX.Element }) {
+function Frame(props: { item: HostItem; onExpand?: (restoreFocus: RestoreFocus) => void; children?: JSX.Element }) {
   const frame = () => frameOf(props.item);
+  let opener: ViewRef | undefined;
+  cleanup(() => {
+    opener = undefined;
+  });
+  const restoreFocus: RestoreFocus = () => opener?.focus();
   return (
     <Card testID={`widget-${props.item.id}`} class={cx("w-full", frame().width)}>
       <CardHeader>
@@ -31,7 +42,10 @@ function Frame(props: { item: HostItem; onExpand?: () => void; children?: JSX.El
             variant="ghost"
             size="sm"
             accessibilityLabel={t("widget.expandCard", { title: frame().title })}
-            onPress={props.onExpand}
+            ref={(node) => {
+              opener = node;
+            }}
+            onPress={() => props.onExpand?.(restoreFocus)}
           >
             {t("widget.expand")}
           </Button>
@@ -71,8 +85,11 @@ export interface WidgetShellProps<T extends HostItem> {
   action?: (item: () => T) => JSX.Element;
   /** The notice of an action component, whose only Host state is `ready`. */
   notice?: (item: T) => SubmissionNotice;
-  /** Opens the Expand panel. The owner mounts it outside the List, which unmounts the row that scrolls away. */
-  onExpand: () => void;
+  /**
+   * Opens the Expand panel, with the way to give the focus back to its opener. The owner mounts the panel outside the
+   * List, which unmounts the row that scrolls away.
+   */
+  onExpand: (restoreFocus: RestoreFocus) => void;
 }
 
 /** The card of an item that this renderer draws, in the states ready, partial, empty, degraded and failed. */
