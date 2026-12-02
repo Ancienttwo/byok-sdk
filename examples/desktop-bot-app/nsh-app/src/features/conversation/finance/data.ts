@@ -1,0 +1,291 @@
+import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
+import type { AmountUnit, FinanceSnapshotMap, Metric } from "../../../../../src/widgets/spec.ts";
+import type { FinanceItem } from "../../../../../src/widgets/types.ts";
+import type { DataTableModel } from "../widgets/data.ts";
+import { formatDifference, formatFigure, formatPercentChange, type Delta, type Figure } from "./format.ts";
+import { LABELS } from "./labels.ts";
+
+type FigureValue = number | null | undefined;
+
+interface Column {
+  readonly label: string;
+  readonly numeric?: boolean;
+  /** Holds sentences. */
+  readonly wide?: boolean;
+}
+
+const MISSING = "—";
+
+function table(title: string, columns: readonly Column[], rows: readonly (readonly string[])[]): DataTableModel {
+  return {
+    title,
+    header: columns.map(({ label, ...layout }) => ({ ...layout, text: label })),
+    rows: rows.map((row) => row.map((text, index) => ({ numeric: columns[index]?.numeric, wide: columns[index]?.wide, text }))),
+  };
+}
+
+/** A metric's value as its declared kind reads it. Only an amount has a unit (ADR-053 D7.4). */
+export function metricFigure(metric: Metric, unit: AmountUnit | undefined, value: FigureValue): Figure {
+  const { kind } = metric;
+  if (kind !== "amount") return { kind, value };
+  // The Host refuses a snapshot that has an amount metric and no unit (D7.4).
+  return { kind, unit: unit!, value };
+}
+
+/** A price is a per-share value in its currency, with every digit. */
+export const priceText = (value: FigureValue, locale: RoleLocale) => formatFigure({ kind: "per_share", value }, locale);
+
+/** An amount in its currency without a unit, such as a financial_trend figure. */
+export const currencyText = (value: FigureValue, locale: RoleLocale) => formatFigure({ kind: "amount", unit: "one", value }, locale);
+
+export const countText = (value: FigureValue, locale: RoleLocale) => formatFigure({ kind: "count", value }, locale);
+
+export const percentText = (value: FigureValue, locale: RoleLocale) => formatFigure({ kind: "percent", value }, locale);
+
+type RebasedChange =
+  | { readonly value: number | null; readonly outOfRange?: never }
+  | { readonly value: null; readonly outOfRange: "up" | "down" };
+
+/**
+ * The unrounded relative_trend change since the first date, in percent (ADR-053 D7.4).
+ * A missing or out-of-range change leaves a gap in the chart.
+ */
+export function rebased(values: readonly (number | null)[], index: number): RebasedChange {
+  const [base] = values;
+  const value = values[index];
+  if (value === null || value === undefined || base === null || base === undefined) return { value: null };
+  const change = (value / base - 1) * 100;
+  if (Number.isFinite(change)) return { value: change };
+  // The schema requires a positive base, so comparing the original levels gives the direction even on overflow.
+  return { value: null, outOfRange: value < base ? "down" : "up" };
+}
+
+/**
+ * A relative_trend change as text: `rebased` to 4 significant digits, then the S0 percent change. The S0 formatter keeps
+ * 17 digits, which would show the quotient's binary noise (1.0000000000000009% for 100 to 101). Significant digits,
+ * unlike decimals, keep every nonzero change nonzero and keep its sign, so the direction is the raw value's direction.
+ * Keep the original value if rounding overflows.
+ */
+export function relativeChange(values: readonly (number | null)[], index: number, locale: RoleLocale): Delta {
+  const { value, outOfRange } = rebased(values, index);
+  if (outOfRange !== undefined) {
+    const mark = outOfRange === "up" ? "▲ +" : "▼ −";
+    return { direction: outOfRange, text: `${mark} ${LABELS[locale].outOfRange}` };
+  }
+  if (value === null) return formatPercentChange(null);
+  const rounded = Number(value.toPrecision(4));
+  return formatPercentChange(Number.isFinite(rounded) ? rounded : value);
+}
+
+export const periodText = (period: FinanceSnapshotMap["metric_compare"]["current"], locale: RoleLocale) =>
+  `${LABELS[locale].periods[period.periodType]} ${period.periodEnd}`;
+
+/** Currency appears beside a metric only when its kind is read in a currency. */
+const inCurrency = (metric: Metric) => metric.kind === "amount" || metric.kind === "per_share";
+
+/** The latest `asOf` of each company's cells. */
+function latestAsOf(snapshot: FinanceSnapshotMap["metric_table"]): ReadonlyMap<string, string> {
+  const latest = new Map<string, string>();
+  for (const { code } of snapshot.companies) {
+    for (const { id } of snapshot.metrics) {
+      const cell = snapshot.cells[id]?.[code];
+      const known = latest.get(code);
+      if (cell && (known === undefined || cell.asOf > known)) latest.set(code, cell.asOf);
+    }
+  }
+  return latest;
+}
+
+/** The metric_table rows as text. A cell shows its own `asOf` only when it differs from its company's latest (Q14). */
+export function metricTableModel(item: Extract<FinanceItem, { component: "metric_table" }>, locale: RoleLocale): DataTableModel {
+  const labels = LABELS[locale];
+  const { snapshot } = item;
+  const latest = latestAsOf(snapshot);
+  return table(
+    item.props.title || labels.components.metric_table,
+    [
+      { label: labels.columns.metric, wide: true },
+      ...snapshot.companies.map(({ code, currency }) => ({ label: currency ? labels.qualified(code, currency) : code, numeric: true })),
+    ],
+    snapshot.metrics.map((metric) => [
+      metric.label,
+      ...snapshot.companies.map(({ code }) => {
+        const cell = snapshot.cells[metric.id]?.[code];
+        const text = formatFigure(metricFigure(metric, snapshot.unit, cell?.value), locale);
+        return cell && cell.asOf !== latest.get(code) ? labels.qualified(text, labels.cellAsOf(cell.asOf)) : text;
+      }),
+    ]),
+  );
+}
+
+/** The Data tables of one finance item, built apart from its drawing so that they stay when the drawing fails (D1). */
+export function financeTables(item: FinanceItem, locale: RoleLocale): readonly DataTableModel[] {
+  const labels = LABELS[locale];
+  const { columns } = labels;
+  const title = item.props.title || labels.components[item.component];
+  const titled = (...parts: string[]) => [title, ...parts].join(" · ");
+  switch (item.component) {
+    case "metric_compare": {
+      const { snapshot } = item;
+      const { unit, previous } = snapshot;
+      // The props pick the rows and their order; the snapshot may declare more metrics.
+      const metrics = item.props.metrics.flatMap((id) => snapshot.metrics.filter((metric) => metric.id === id));
+      return [table(
+        titled(labels.reports[snapshot.reportKind], snapshot.currency),
+        [
+          { label: columns.metric, wide: true },
+          { label: periodText(snapshot.current, locale), numeric: true },
+          { label: previous ? periodText(previous, locale) : columns.previous, numeric: true },
+          { label: columns.change, numeric: true },
+        ],
+        metrics.map((metric) => {
+          const values = snapshot.values[metric.id];
+          const { kind } = metric;
+          const current = values?.current;
+          const before = values?.previous;
+          return [
+            metric.label,
+            formatFigure(metricFigure(metric, unit, current), locale),
+            formatFigure(metricFigure(metric, unit, before), locale),
+            formatDifference(
+              kind === "amount" ? { kind, unit, current, previous: before } : { kind, current, previous: before },
+              locale,
+            ).text,
+          ];
+        }),
+      )];
+    }
+    case "statement_chart": {
+      const { snapshot } = item;
+      return [table(
+        titled(labels.reports[snapshot.reportKind], snapshot.currency),
+        [
+          { label: columns.metric, wide: true },
+          ...snapshot.periods.map((period) => ({ label: periodText(period, locale), numeric: true })),
+        ],
+        snapshot.metrics.map((metric) => [
+          metric.label,
+          ...snapshot.periods.map((period) => formatFigure(metricFigure(metric, snapshot.unit, period.metrics[metric.id]), locale)),
+        ]),
+      )];
+    }
+    case "price_chart":
+      return [table(
+        titled(item.snapshot.currency),
+        [{ label: columns.date }, { label: columns.close, numeric: true }],
+        item.snapshot.points.map(([date, close]) => [date, priceText(close, locale)]),
+      )];
+    case "price_trend": {
+      const { bars, movingAverages } = item.snapshot;
+      return [table(
+        titled(item.snapshot.currency),
+        [
+          { label: columns.date },
+          ...[columns.open, columns.high, columns.low, columns.close, columns.volume].map((label) => ({ label, numeric: true })),
+          // Every moving average, so the table holds the chart's numbers (D7.9).
+          ...movingAverages.map(({ window }) => ({ label: labels.movingAverage(String(window)), numeric: true })),
+        ],
+        bars.map((bar, index) => [
+          bar.date,
+          priceText(bar.open, locale),
+          priceText(bar.high, locale),
+          priceText(bar.low, locale),
+          priceText(bar.close, locale),
+          countText(bar.volume, locale),
+          ...movingAverages.map(({ values }) => priceText(values[index], locale)),
+        ]),
+      )];
+    }
+    case "relative_trend": {
+      const { dates, series } = item.snapshot;
+      return [table(
+        // `dates` has at least two entries (D7.4).
+        titled(labels.changeSince(dates[0]!)),
+        [
+          { label: columns.date },
+          ...series.map(({ name, role }) => ({ label: role === "benchmark" ? labels.qualified(name, labels.benchmark) : name, numeric: true })),
+        ],
+        dates.map((date, index) => [date, ...series.map(({ values }) => relativeChange(values, index, locale).text)]),
+      )];
+    }
+    case "financial_trend":
+      return [table(
+        titled(item.snapshot.currency),
+        [{ label: columns.periodEnd }, { label: columns.revenue, numeric: true }, { label: columns.parentNetIncome, numeric: true }],
+        item.snapshot.periods.map((period) => [
+          period.periodEnd,
+          currencyText(period.revenue, locale),
+          currencyText(period.parentNetIncome, locale),
+        ]),
+      )];
+    case "shareholding": {
+      const { holders, totalHolders, freeFloatPercent } = item.snapshot;
+      return [
+        table(
+          title,
+          [{ label: columns.holder, wide: true }, { label: columns.heldPercent, numeric: true }, { label: columns.heldShares, numeric: true }],
+          holders.map((holder) => [holder.name, percentText(holder.heldPercent, locale), countText(holder.heldShares, locale)]),
+        ),
+        table(
+          titled(labels.summary),
+          [{ label: columns.item }, { label: columns.value, numeric: true }],
+          [
+            [labels.totalHolders, countText(totalHolders, locale)],
+            ...(freeFloatPercent === undefined ? [] : [[labels.freeFloat, percentText(freeFloatPercent, locale)]]),
+          ],
+        ),
+      ];
+    }
+    case "peer_comparison": {
+      const { snapshot } = item;
+      // A metric read in a currency has one currency for every company (D7.4).
+      const currency = snapshot.companies[0]?.currency;
+      return [table(
+        title,
+        [
+          { label: columns.company, wide: true },
+          ...snapshot.metrics.map((metric) => ({
+            label: currency !== undefined && inCurrency(metric) ? labels.qualified(metric.label, currency) : metric.label,
+            numeric: true,
+          })),
+        ],
+        snapshot.companies.map(({ code, name }) => [
+          code === snapshot.subject ? labels.qualified(`${code} · ${name}`, labels.subject) : `${code} · ${name}`,
+          ...snapshot.metrics.map((metric) => formatFigure(metricFigure(metric, snapshot.unit, snapshot.values[metric.id]?.[code]), locale)),
+        ]),
+      )];
+    }
+    case "metric_table":
+      return [metricTableModel(item, locale)];
+    case "event_timeline":
+      return [table(
+        title,
+        [{ label: columns.date }, { label: columns.type }, { label: columns.event, wide: true }, { label: columns.terms, wide: true }],
+        item.snapshot.events.map((event) => [event.date, labels.events[event.type], event.title, event.terms ?? MISSING]),
+      )];
+    case "change_list":
+      return [table(
+        title,
+        [{ label: columns.code }, { label: columns.name, wide: true }, { label: columns.change, numeric: true }, { label: columns.note, wide: true }],
+        item.snapshot.items.map((entry) => [entry.code, entry.name, formatPercentChange(entry.changePercent).text, entry.note]),
+      )];
+  }
+}
+
+/**
+ * The gaps that make a finance item `degraded`, for its notice line (ADR-053 D7.2). A price_trend counts the null open,
+ * high, low and volume fields; a moving average's warm-up nulls are not gaps.
+ */
+export function financeMissingValues(item: FinanceItem): number {
+  const missing = (values: readonly (number | null)[]) => values.filter((value) => value === null).length;
+  switch (item.component) {
+    case "price_trend":
+      return missing(item.snapshot.bars.flatMap((bar) => [bar.open, bar.high, bar.low, bar.volume]));
+    case "relative_trend":
+      return missing(item.snapshot.series.flatMap((series) => series.values));
+    case "financial_trend":
+      return missing(item.snapshot.periods.flatMap((period) => [period.revenue, period.parentNetIncome]));
+    default:
+      return 0;
+  }
+}
