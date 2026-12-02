@@ -1,9 +1,13 @@
+import type { Daemon } from '@byok-sdk/client';
 import { HostMcpTaskAssertionError, verifyHostMcpTaskAssertion, type ByokServer } from '@byok-sdk/server';
 import type { RenderWidgetResult, WidgetOutcome } from '../../widgets/types.ts';
 import { validateWidgetArgs } from '../../widgets/validate.ts';
 import type { Conversation } from '../k8/conversation.ts';
-import { widgetTaskInactive, type HostStore } from '../store/store.ts';
+import { refuseWidget, widgetTaskInactive, type HostStore } from '../store/store.ts';
 import { WIDGET_CATALOG, WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID } from './protocol.ts';
+import { resolveSnapshot, snapshotRefUnavailable, snapshotRefUnresolved } from './snapshot.ts';
+
+const SNAPSHOT_WAIT_MS = 5_000;
 
 export type WidgetHandler = (request: Request) => Promise<Response>;
 
@@ -35,6 +39,7 @@ async function envelopeOf(request: Request): Promise<Envelope | undefined> {
 
 export interface WidgetServiceOptions {
   readonly server: ByokServer;
+  readonly daemon: Pick<Daemon, 'readTaskMcpObservations' | 'waitForTaskMcpObservations'>;
   /** The listener's URL. Its origin is the issuer of every accepted assertion. */
   readonly serverUrl: string;
   readonly conversation: Pick<Conversation, 'widgetCaller'>;
@@ -83,19 +88,49 @@ export class WidgetService {
       outcome = widgetTaskInactive();
     }
     if (outcome.ok) this.#options.changed();
+    else if (outcome.failure.error === 'snapshot_invalid') {
+      // A validator issue can include the supplied pointer or a key from the data tool result.
+      outcome = refuseWidget('snapshot_invalid', outcome.failure.reason, '', 'The data tool result did not provide a valid snapshot');
+    }
     return Response.json(outcome);
   }
 
   async #render(envelope: Envelope): Promise<WidgetOutcome<RenderWidgetResult>> {
-    const { server, serverUrl, conversation, store } = this.#options;
+    const { server, serverUrl, conversation, store, daemon, shutdownSignal } = this.#options;
     const { taskId, agentRef } = await verifyHostMcpTaskAssertion(server, {
       assertion: envelope.assertion, issuer: new URL(serverUrl).origin, audience: WIDGET_TOOLSET_AUDIENCE, toolset: WIDGET_TOOLSET_ID,
     });
     const args = validateWidgetArgs(envelope.arguments, WIDGET_CATALOG);
     if (!args.ok) return args;
-    const attempt = await server.tasks.attempt(taskId);
-    if (!attempt || attempt.cancellation !== undefined || (attempt.status !== 'claimed' && attempt.status !== 'running')) return widgetTaskInactive();
-    // No await from here to the commit: the store checks K8 and writes in one synchronous step.
-    return store.writeWidget(args.value, conversation.widgetCaller(taskId, agentRef));
+    const caller = conversation.widgetCaller(taskId, agentRef);
+    let waitSignal: AbortSignal | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      for (;;) {
+        const attempt = await server.tasks.attempt(taskId);
+        if (!attempt || attempt.cancellation !== undefined || (attempt.status !== 'claimed' && attempt.status !== 'running')) return widgetTaskInactive();
+        if (!('snapshotRef' in args.value)) return store.writeWidget(args.value, caller);
+        if (!caller.activeTurn()) return widgetTaskInactive();
+        if (shutdownSignal?.aborted) return snapshotRefUnavailable();
+        if (waitSignal?.aborted) return snapshotRefUnresolved();
+
+        // Keep the final index read and the store's transactional K8 check and write in one synchronous step.
+        const snapshot = resolveSnapshot(daemon.readTaskMcpObservations(taskId), args.value.snapshotRef);
+        if (!('afterRevision' in snapshot)) return snapshot.ok ? store.writeWidget(args.value, caller, snapshot.value) : snapshot;
+
+        if (waitSignal === undefined) {
+          const timeout = new AbortController();
+          timer = setTimeout(() => timeout.abort(), SNAPSHOT_WAIT_MS);
+          waitSignal = shutdownSignal === undefined ? timeout.signal : AbortSignal.any([timeout.signal, shutdownSignal]);
+        }
+        try {
+          await daemon.waitForTaskMcpObservations(taskId, snapshot.afterRevision, waitSignal);
+        } catch (error) {
+          if (!waitSignal.aborted || error !== waitSignal.reason) throw error;
+        }
+      }
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }
