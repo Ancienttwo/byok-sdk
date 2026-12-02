@@ -4,7 +4,7 @@ import type { ByokServer } from '@byok-sdk/server';
 import type { BotToolsetRefusal } from '../../bridge/domains/k8.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { Conversation } from '../k8/conversation.ts';
-import { StoreConflictError, UserBotToolsetsSchema, type HostStore } from '../store/store.ts';
+import { StoreConflictError, UserBotToolsetsSchema, WidgetActionInputError, type HostStore } from '../store/store.ts';
 import type { BotProfile } from '../store/types.ts';
 import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
 import { DraftFollowers, type DraftTarget } from './drafts.ts';
@@ -163,11 +163,37 @@ export class ConversationService {
     };
   }
 
-  async answer(params: unknown): Promise<null> {
-    const value = record(params, 'k8.answer');
-    await this.#conversation.bot.answer(text(value.questionId, 'questionId'), text(value.answer, 'answer'));
-    this.changed();
-    return null;
+  async act(params: unknown): Promise<{ turnId: string } | null> {
+    const value = record(params, 'k8.act');
+    if (Object.keys(value).length !== 5 || !Object.hasOwn(value, 'values')) {
+      throw new BridgeError('invalid_params', 'k8.act needs botId, itemKey, action, actionKey and values');
+    }
+    const botId = text(value.botId, 'botId');
+    const itemKey = text(value.itemKey, 'itemKey');
+    const action = text(value.action, 'action');
+    const actionKey = text(value.actionKey, 'actionKey');
+
+    if (itemKey.startsWith('q')) {
+      const values = record(value.values, 'Question action values');
+      if (action !== 'answer' || Object.keys(values).length !== 1) {
+        throw new BridgeError('invalid_params', 'A question action must be answer with { answer }');
+      }
+      await this.#conversation.bot.answer(text(itemKey.slice(1), 'questionId'), text(values.answer, 'answer'));
+      this.changed();
+      return null;
+    }
+    if (itemKey.startsWith('w')) {
+      let turnId: string;
+      try {
+        turnId = await this.#conversation.submitWidgetAction({ botId, widgetId: itemKey, action, actionKey, values: value.values });
+      } catch (error) {
+        if (error instanceof WidgetActionInputError) throw new BridgeError('invalid_params', error.message);
+        throw error;
+      }
+      this.changed();
+      return { turnId };
+    }
+    throw new BridgeError('invalid_params', 'Unknown conversation item kind');
   }
 
   /** A Bot's memory files in its Agent home and its last dream. An archived Bot keeps its home, so it answers too. */

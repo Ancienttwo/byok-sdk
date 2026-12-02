@@ -46,7 +46,7 @@ export function ConversationSection() {
                     id: bot.id, name: bot.name, role: bot.role, persona: bot.persona, model: bot.model } })}>Edit profile</button>}
                 </header>
                 {bot.archived && <p className="conv-muted">This Bot is archived. Archiving is permanent; its conversation stays readable.</p>}
-                <Transcript key={bot.id} items={snapshot.conversation.items} />
+                <Transcript key={bot.id} botId={bot.id} items={snapshot.conversation.items} />
                 <Composer key={bot.id} botId={bot.id} cancellable={snapshot.conversation.cancellable} disabled={bot.archived} />
               </>
             : <p className="conv-muted">{snapshot.bots.length === 0 ? 'No Bots yet. Create one with "New by role".' : 'Select a Bot.'}</p>}

@@ -67,7 +67,7 @@ appliesTo:
 - Bot 的 Turn 仍在进行时，widget 动作不被拒绝，而是作为一条排队的输入：桌面 Host 构造 K8 时不传合并策略（`src/host/k8/conversation.ts:73-82`），没有策略时每条输入各自成为一个排队的 Turn（`packages/bot-collaboration/src/rules/coalesce.ts:131`）。按到达顺序合并多条输入是 K8 的可选策略，桌面 Host 目前未开启。控件在 Turn 进行中保持可用。
 - 错误码沿用现有 `BridgeErrorCode`（`src/bridge/protocol.ts:168-169`）：形状、未知条目或非法 values 为 `invalid_params`，K8 拒绝（冲突、问题不存在）为 `method_failed`。不新增错误码。
 - 不可逆动作（`confirm_action` 以及规格标为不可逆的动作）由 UI 先弹 `role=alertdialog` 确认，再调用 `k8.act`。审批继续走 `activity.approve` / `activity.reject`，不经 `k8.act`。
-- JSON 变化：`rendererMethods` 与 `hostMethods` 各把 `k8.answer` 换成 `k8.act`。`schemaVersion` 保持 2：它标记文件结构，此前因新增 `shellToHostMethods` 键从 1 升到 2。`bridgeVersion` 从 2 升到 3：FORKING.md 规定改动 bridge 就提高 `BRIDGE_VERSION`，版本不同的 shell 与 Host 互相拒绝（`examples/desktop-bot-app/FORKING.md:67`）。删除 `k8.answer` 后，旧 Host 与新 shell 若版本相同，`hello` 会放行，直到第一次调用才失败；NSH 开发时也可能复用旧的 Host bundle。#2557 同步修改 `src/bridge/protocol.ts:22` 的 `BRIDGE_VERSION`、Rust 端的 `EXPECTED_BRIDGE_VERSION`（`native/byok-shell/src/contract.rs:15`）与版本相关 fixture。
+- JSON 变化：`rendererMethods` 与 `hostMethods` 各把 `k8.answer` 换成 `k8.act`。`schemaVersion` 保持 2：它标记文件结构，此前因新增 `shellToHostMethods` 键从 1 升到 2。`bridgeVersion` 从 6 升到 7（[联合决议](https://github.com/Ancienttwo/byok-sdk/issues/2552#issuecomment-7325330393)）：FORKING.md 规定改动 bridge 就提高 `BRIDGE_VERSION`，版本不同的 shell 与 Host 互相拒绝（`examples/desktop-bot-app/FORKING.md:67`）。删除 `k8.answer` 后，旧 Host 与新 shell 若版本相同，`hello` 会放行，直到第一次调用才失败；NSH 开发时也可能复用旧的 Host bundle。#2557 同步修改 `src/bridge/protocol.ts:22` 的 `BRIDGE_VERSION`、Rust 端的 `EXPECTED_BRIDGE_VERSION`（`native/byok-shell/src/contract.rs:15`）与版本相关 fixture。
 
 ### D5. Host 解析：一个 host toolset 覆盖所有引擎，snapshotRef 在同一 task 的进程内 MCP 观测索引解析
 

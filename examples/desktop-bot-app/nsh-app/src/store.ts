@@ -324,9 +324,50 @@ export async function cancelTurn(turnId: string): Promise<BridgeMethods["k8.canc
   return await bridge.call("k8.cancel", { turnId });
 }
 
-/** Answers a Bot's question (`k8.answer`). */
-export async function answerQuestion(questionId: string, answer: string): Promise<null> {
-  return await bridge.call("k8.answer", { questionId, answer });
+type ActParams = BridgeMethods["k8.act"]["params"];
+type ItemActionValues = Readonly<Record<string, ActParams["values"]>>;
+
+interface ItemActionDraft {
+  readonly values: ItemActionValues;
+  readonly actionKey: string | undefined;
+  readonly running: boolean;
+  readonly error: string | null;
+}
+
+const itemActionDrafts = signal<ReadonlyMap<string, ItemActionDraft>>(new Map());
+
+export const itemActionDraft = (itemKey: string): ItemActionDraft | undefined => itemActionDrafts().get(itemKey);
+
+function setItemActionDraft(itemKey: string, draft: ItemActionDraft | null): void {
+  itemActionDrafts.update((current) => {
+    const next = new Map(current);
+    if (draft === null) next.delete(itemKey);
+    else next.set(itemKey, draft);
+    return next;
+  });
+}
+
+export function setItemActionValues(itemKey: string, values: ItemActionValues): void {
+  const draft = itemActionDraft(itemKey);
+  if (draft?.running) return;
+  setItemActionDraft(itemKey, { values, actionKey: draft?.actionKey, running: false, error: draft?.error ?? null });
+}
+
+/** Retains a submission key while the Host may already have committed the action. */
+export async function actOnItem(params: Omit<ActParams, "actionKey" | "values"> & { values: ItemActionValues }): Promise<void> {
+  const { itemKey, values } = params;
+  const draft = itemActionDraft(itemKey);
+  if (draft?.running) return;
+  const actionKey = draft?.actionKey ?? crypto.randomUUID();
+  const running = { values, actionKey, running: true, error: null };
+  setItemActionDraft(itemKey, running);
+  try {
+    await bridge.call("k8.act", { ...params, actionKey });
+    setItemActionDraft(itemKey, null);
+  } catch (cause) {
+    const { code } = toBridgeCallError(cause);
+    setItemActionDraft(itemKey, { ...running, actionKey: code === "invalid_params" ? undefined : actionKey, running: false, error: code });
+  }
 }
 
 /** Active appearance override selected in the UI shell. */
