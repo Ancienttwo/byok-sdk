@@ -375,6 +375,8 @@
   "memory.dreamFallback": "%{dream} · %{model} (the Bot's own model)",
   "memory.dreamModel": "%{dream} · %{model}",
   "memory.dreamReason": "%{status} (%{reason})",
+  "memory.dreaming": "Dreaming for this Bot",
+  "memory.dreamingHint": "When on, this Bot follows the dreaming setting in Settings.",
   "memory.error": "Memory unavailable: %{error}",
   "memory.fileCount": "Files: %{count} · %{size}",
   "memory.kib": "%{size} KiB",

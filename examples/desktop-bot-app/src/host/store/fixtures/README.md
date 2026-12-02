@@ -29,4 +29,4 @@ store.archiveBot('critic');
 store.close();
 ```
 
-The v3-to-v4 tests in `../../k8/conversation.test.ts` build schema 3 from fixed SQL and seed an existing widget. The migration adds the widget action binding table. The v1 and v2 SQLite fixtures retain their original bytes.
+The v3-to-v5 tests in `../../k8/conversation.test.ts` build schema 3 from fixed SQL and seed an existing widget. The v3 step adds the widget action binding table, and the v4 step adds the dreaming column of a Bot. The v1 and v2 SQLite fixtures retain their original bytes.
