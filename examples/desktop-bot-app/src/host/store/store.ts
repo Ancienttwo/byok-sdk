@@ -9,7 +9,7 @@ import type { BaseItem, FinanceItem, HostItem, RenderWidgetResult, WidgetErrorCo
 import { buildWidgetItem } from '../../widgets/validate.ts';
 import type { BotProfile, BotRow, InputEntry, Roster, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission, WidgetCaller, WidgetRecord } from './types.ts';
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const WIDGETS = `
 INSERT INTO meta (key, value) VALUES ('widget_seq', 0);
 CREATE TABLE widgets (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL,
@@ -28,7 +28,7 @@ const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT;
 CREATE TABLE bots (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, persona TEXT NOT NULL, model TEXT NOT NULL,
   archived INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
-  toolsets TEXT NOT NULL DEFAULT '[]', skills TEXT NOT NULL DEFAULT '[]') STRICT;
+  toolsets TEXT NOT NULL DEFAULT '[]', skills TEXT NOT NULL DEFAULT '[]', dreaming INTEGER NOT NULL DEFAULT 1) STRICT;
 CREATE TABLE entries (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL CHECK (kind IN ('input', 'reply', 'clear')),
   bot_id TEXT NOT NULL, action_id TEXT UNIQUE, text TEXT, turn_id TEXT, task_id TEXT UNIQUE, at INTEGER NOT NULL) STRICT;
 CREATE TABLE turns (turn_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, root TEXT NOT NULL, seq INTEGER NOT NULL, projection TEXT NOT NULL,
@@ -49,6 +49,10 @@ const MIGRATIONS = {
   `,
   3: `${WIDGET_ACTIONS}
     UPDATE meta SET value = 4 WHERE key = 'schema';
+  `,
+  4: `
+    ALTER TABLE bots ADD COLUMN dreaming INTEGER NOT NULL DEFAULT 1;
+    UPDATE meta SET value = 5 WHERE key = 'schema';
   `,
 } as const;
 
@@ -90,13 +94,13 @@ function assertSupportedStore(db: DatabaseSync, file: string): 'empty' | keyof t
   const meta = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).get();
   if (meta === undefined) throw new StoreFormatError(`Host store ${file} holds tables but no schema version`);
   const version = db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value: number } | undefined;
-  if (version?.value !== 1 && version?.value !== 2 && version?.value !== 3 && version?.value !== SCHEMA_VERSION) {
-    throw new StoreFormatError(`Host store ${file} has schema ${String(version?.value)}; this Host reads 1, 2, 3 or ${SCHEMA_VERSION}`);
+  if (version?.value !== 1 && version?.value !== 2 && version?.value !== 3 && version?.value !== 4 && version?.value !== SCHEMA_VERSION) {
+    throw new StoreFormatError(`Host store ${file} has schema ${String(version?.value)}; this Host reads 1, 2, 3, 4 or ${SCHEMA_VERSION}`);
   }
   return version.value;
 }
 
-type BotRecord = Omit<BotProfile, 'toolsets' | 'skills'> & { archived: number; toolsets: string; skills: string };
+type BotRecord = Omit<BotProfile, 'toolsets' | 'skills' | 'dreaming'> & { archived: number; toolsets: string; skills: string; dreaming: number };
 
 function decodeIds(row: BotRecord, column: 'toolsets' | 'skills'): string[] | undefined {
   let value: unknown;
@@ -120,7 +124,8 @@ function profileOf(row: BotRecord): BotProfile {
   const { id, name, role, persona, model } = row;
   const toolsets = decodeIds(row, 'toolsets');
   const skills = decodeIds(row, 'skills');
-  return { id, name, role, persona, model, ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}) };
+  return { id, name, role, persona, model, ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}),
+    ...(row.dreaming === 0 ? { dreaming: false as const } : {}) };
 }
 
 function sameList(left: readonly string[] = [], right: readonly string[] = []): boolean {
@@ -272,15 +277,16 @@ export class HostStore {
       const toolsets = canonicalIds(selectedToolsets ?? prior?.toolsets);
       const skills = canonicalIds(selectedSkills ?? prior?.skills);
       if (prior && prior.name === profile.name && prior.role === profile.role && prior.persona === profile.persona && prior.model === profile.model
-        && sameList(prior.toolsets, toolsets) && sameList(prior.skills, skills)) return this.roster();
+        && sameList(prior.toolsets, toolsets) && sameList(prior.skills, skills) && prior.dreaming === profile.dreaming) return this.roster();
       const next = { ...base, ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}) };
       const current = this.roster();
       const bots = prior ? current.bots.map(bot => bot.id === next.id ? next : bot) : [...current.bots, next];
       admit({ revision: current.revision + 1, bots }, prior);
-      this.db.prepare(`INSERT INTO bots (id, name, role, persona, model, created, toolsets, skills) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      this.db.prepare(`INSERT INTO bots (id, name, role, persona, model, created, toolsets, skills, dreaming) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (id) DO UPDATE SET name = excluded.name, role = excluded.role, persona = excluded.persona, model = excluded.model,
-          toolsets = excluded.toolsets, skills = excluded.skills`)
-        .run(next.id, next.name, next.role, next.persona, next.model, this.now(), JSON.stringify(toolsets ?? []), JSON.stringify(skills ?? []));
+          toolsets = excluded.toolsets, skills = excluded.skills, dreaming = excluded.dreaming`)
+        .run(next.id, next.name, next.role, next.persona, next.model, this.now(), JSON.stringify(toolsets ?? []), JSON.stringify(skills ?? []),
+          next.dreaming === false ? 0 : 1);
       this.bumpRevision();
       return this.roster();
     });

@@ -2425,6 +2425,7 @@ export interface TeamSnapshotBot {
     mainBot: boolean;
     profileRevision?: string;
     participation?: 'suspended';
+    dreaming?: false;
     skills?: readonly SkillId[];
     toolsets?: readonly ToolsetId[];
 }
@@ -2628,6 +2629,7 @@ export interface BotProfile {
     readyRevision: string | null;
     autonomy?: Autonomy;
     participation?: 'suspended';
+    dreaming?: false;
     skills?: readonly SkillId[];
     toolsets?: readonly ToolsetId[];
     execution: ExecutionTemplate;

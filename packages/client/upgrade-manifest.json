@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "8a626cd00e4d3e30607981db442732b108cc65f3f5e905dedbd20447688f7703"
+    "snapshotSha256": "0227b94d5638d29f3fb9204e3a2c247dc2a441ca7702f7db5cdbd51be33a4af6"
   },
   "configFields": {
     "status": "tracked",
@@ -73,7 +73,7 @@
     {
       "id": "bot-profile-toolsets",
       "impact": "additive",
-      "summary": "@byok-sdk/bot-collaboration adds optional toolsets to TeamSnapshotBot and BotProfile. BotCollaboration.setReadOnlyToolsets updates the Host allowlist at runtime and refuses to remove IDs that active Bots or outstanding work still need.",
+      "summary": "@byok-sdk/bot-collaboration adds optional toolsets and an optional dreaming?: false opt-out to TeamSnapshotBot and BotProfile. BotCollaboration.setReadOnlyToolsets updates the Host allowlist at runtime and refuses to remove IDs that active Bots or outstanding work still need.",
       "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2592",
       "items": [
         "export:@byok-sdk/bot-collaboration#BotCollaboration",

@@ -438,6 +438,36 @@ it('reads a Bot\'s memory files and last dream, and marks a MEMORY.md over the S
   } finally { service.close(); snapshot.mockRestore(); }
 }, 30_000);
 
+it('saves a Bot\'s dreaming opt-out, keeps it when a save omits it, and clears it (#2549)', async () => {
+  const fx = await open({ models: [] });
+  const serviceOf = () => new ConversationService({ checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+    brand: { roles: [] }, agentHomes: path.join(fx.root, 'homes'), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, keyProfile: false }], changed: vi.fn() });
+  let service = serviceOf();
+  try {
+    await service.saveBot(WRITER, checkSkills);
+    const [first] = openDreams(fx);
+    await service.saveBot({ ...WRITER, dreaming: false }, checkSkills);
+    expect(fx.store.roster().bots).toEqual([{ ...WRITER, dreaming: false }]);
+    expect(openDreams(fx)).toEqual([]);
+
+    const edited = { ...WRITER, name: 'Editor' };
+    await service.saveBot(edited, checkSkills);
+    service.close();
+    await fx.conversation.close();
+    fx.conversation = await openConversation(fx, { models: [] });
+    service = serviceOf();
+    expect(fx.store.roster().bots).toEqual([{ ...edited, dreaming: false }]);
+    expect(openDreams(fx)).toEqual([]);
+
+    await expect(service.saveBot({ ...edited, dreaming: 'on' }, checkSkills)).rejects.toMatchObject({ code: 'invalid_params' });
+    await service.saveBot({ ...edited, dreaming: true }, checkSkills);
+    expect(fx.store.roster().bots).toEqual([edited]);
+    const [second, ...rest] = openDreams(fx);
+    expect(rest).toEqual([]);
+    expect(second!.definition.id).not.toBe(first!.definition.id);
+  } finally { service.close(); }
+}, 30_000);
+
 it('answers a Bot without a home or a dream as unavailable, and refuses an unknown Bot', async () => {
   const fx = await open();
   const service = new ConversationService({ checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
@@ -565,6 +595,9 @@ const v2Rows = (db: DatabaseSync) => ({
   turns: db.prepare('SELECT * FROM turns ORDER BY turn_id').all(),
 });
 
+/** The same rows with the column of the v5 migration: no Bot of an older store opted out. */
+const withDreaming = <T extends { bots: object[] }>(rows: T) => ({ ...rows, bots: rows.bots.map(bot => ({ ...bot, dreaming: 1 })) });
+
 const V3_SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT;
 CREATE TABLE bots (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, persona TEXT NOT NULL, model TEXT NOT NULL,
@@ -602,17 +635,17 @@ const v3Rows = (db: DatabaseSync) => ({ ...v2Rows(db),
   widgets: db.prepare('SELECT * FROM widgets ORDER BY id').all(),
 });
 
-it('migrates fixed v3 SQL to v4, preserves existing data, and binds actions on existing widgets', async () => {
+it('migrates fixed v3 SQL to v5, preserves existing data, and binds actions on existing widgets', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-v3-'));
   try {
     const file = path.join(root, 'store.sqlite');
     seedV3(file);
-    const before = readSqliteFileUnchanged(file, v3Rows);
-    expect(before?.widgets).toHaveLength(1);
+    const before = readSqliteFileUnchanged(file, v3Rows)!;
+    expect(before.widgets).toHaveLength(1);
     const store = HostStore.open(file);
     try {
-      expect(readSqliteFileUnchanged(file, v3Rows)).toEqual(before);
-      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(4);
+      expect(readSqliteFileUnchanged(file, v3Rows)).toEqual(withDreaming(before));
+      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(5);
       expect(store.widgets(WRITER.id)[0]?.item).not.toHaveProperty('acceptedActions');
       store.recordWidgetAction({ botId: WRITER.id, widgetId: 'w1', action: choice.submit.actionId, actionKey: 'widget-input', values: { choice: 'a' } });
       store.bindInput('widget-input', 'widget-turn');
@@ -640,7 +673,7 @@ it('leaves the v3 rows, schema, and version unchanged when a migration step fail
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-it('migrates a real v2 store to v4 and keeps every row', async () => {
+it('migrates a real v2 store to v5 and keeps every row', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-v2-'));
   try {
     const file = path.join(root, 'store.sqlite');
@@ -648,10 +681,10 @@ it('migrates a real v2 store to v4 and keeps every row', async () => {
     const before = readSqliteFileUnchanged(file, v2Rows)!;
     expect(before.entries).toHaveLength(5);
     HostStore.open(file).close();
-    expect(readSqliteFileUnchanged(file, v2Rows)).toEqual(before);
+    expect(readSqliteFileUnchanged(file, v2Rows)).toEqual(withDreaming(before));
     expect(readSqliteFileUnchanged(file, db => [
       db.prepare("SELECT value FROM meta WHERE key IN ('schema', 'widget_seq') ORDER BY key").all(), db.prepare('SELECT * FROM widgets').all(),
-    ])).toEqual([[{ value: 4 }, { value: 0 }], []]);
+    ])).toEqual([[{ value: 5 }, { value: 0 }], []]);
     const store = HostStore.open(file);
     expect(store.widgets('writer')).toEqual([]);
     store.close();
@@ -690,15 +723,15 @@ it('refuses a newer committed WAL schema without checkpointing it', async () => 
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 5 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 6 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, file]);
     const version = (db: DatabaseSync) => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-    expect(readSqliteFileUnchanged(file, version)).toBe(4);
+    expect(readSqliteFileUnchanged(file, version)).toBe(5);
     const wal = `${file}-wal`;
     const mainBefore = await readFile(file);
     const walBefore = await readFile(wal);
-    expect(() => HostStore.open(file)).toThrow(/schema 5/);
+    expect(() => HostStore.open(file)).toThrow(/schema 6/);
     expect(await readFile(file)).toEqual(mainBefore);
     expect(await readFile(wal)).toEqual(walBefore);
   } finally {
@@ -716,7 +749,7 @@ it.each([
   ['a future Host store', (file: string) => {
     HostStore.open(file).close();
     const next = new DatabaseSync(file);
-    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 5 WHERE key = 'schema';`);
+    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 6 WHERE key = 'schema';`);
     next.close();
   }],
   // `_` is a LIKE wildcard: NOT LIKE 'sqlite_%' would count this file as new (#2318).

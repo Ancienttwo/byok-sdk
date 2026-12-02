@@ -9,7 +9,9 @@ import type { SkillRefusal, SkillsSelectionRefusal } from '../../host/settings/t
 import type { BotProfile } from '../../host/store/types.ts';
 import type { BridgeDomain } from '../domain.ts';
 
-export interface SaveBotParams extends BotProfile {
+export interface SaveBotParams extends Omit<BotProfile, 'dreaming'> {
+  /** Absent leaves the saved value, `false` opts the Bot out of dreaming and `true` clears the opt-out. */
+  readonly dreaming?: boolean;
   /** Required when submitting a toolset selection, including an explicit empty selection. */
   readonly toolsetsRevision?: string;
   /** Required when submitting a skill selection, including an explicit empty selection. */

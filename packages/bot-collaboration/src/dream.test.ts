@@ -123,13 +123,43 @@ it('keeps one dream routine per unarchived Bot: created, ended on archive, resto
   expect(owners()).toEqual(['main', 'other']);
   expect(dreamRoutines()[0]!.definition).toMatchObject({ timeZone: ZONE, rule: { minute: 0, hour: 3, tz: ZONE }, waitMs: DREAM_WAIT_MS });
   expect(botRoutines(dreamRoutines())).toEqual([]);
-  await bot!.applyTeam({ revision: 2, bots: [{ ...member('main'), mainBot: true }] });
+  // #2549: an opt-out ends the routine of that Bot alone, and a later snapshot without it takes a new id.
+  const other = () => dreamRoutines().find(row => (row.definition.hostOccurrence!.input as { owner: string }).owner === 'other')!.definition.id;
+  const first = other();
+  await bot!.applyTeam({ revision: 2, bots: [{ ...member('main'), mainBot: true }, { ...member('other'), dreaming: false }] });
+  expect(owners()).toEqual(['main']);
+  expect(dreamRoutines('all')).toHaveLength(2);
+  await bot!.applyTeam({ revision: 3, bots: [{ ...member('main'), mainBot: true }, member('other')] });
+  expect(owners()).toEqual(['main', 'other']);
+  expect(other()).not.toBe(first);
+  await bot!.applyTeam({ revision: 4, bots: [{ ...member('main'), mainBot: true }] });
   expect(owners()).toEqual(['main']);
   const ended = only().definition.id;
   bot!.ledger.transaction(s => setLifecycle(s, ended, 'completed', clock, routineCalendar));
   await bot!.recover();
   expect(owners()).toEqual(['main']);
   expect(only().definition.id).not.toBe(ended);
+  await bot!.close();
+  await open({ team: 'external', persona: 'external', dreaming: false });
+  expect(owners()).toEqual([]);
+});
+
+it('skips an occurrence that was recorded before its Bot opted out (#2549)', () => {
+  const ledger = new HostLedger(':memory:', TENANT_A), models = { default: template('device') }, policy = dreamPolicy({ timeZone: ZONE })!;
+  ledger.transaction(s => {
+    const state = stateOf(s.application); seedCollaboration(state); state.turns.t1!.status = 'succeeded';
+    reconcileDreamRoutines(s, policy, models, WINDOW_START);
+    const routine = Object.values(s.routines)[0]!, key = 'dream-key';
+    s.occurrences[key] = { key, routineId: routine.definition.id, definitionVersion: 1, trigger: { kind: 'scheduled', plannedAt: WINDOW_END },
+      wakeKey: 'wake', recordedAt: WINDOW_END, nextAt: null, hook: {}, attempts: 0 };
+    state.dreams!.open[key] = { botId: 'main', windowEnd: WINDOW_END };
+    state.team.bots.main!.dreaming = false;
+    syncDreams(s, { tenant: TENANT_A, policy, models, instructionMaxBytes: DEFAULT_INSTRUCTION_MAX_BYTES, now: WINDOW_END, refused: () => false, historyMode: false });
+    expect(state.dreams!.open).toEqual({});
+    expect(state.dreams!.bots.main!.last).toMatchObject({ outcome: 'skipped', reason: 'dreaming_off' });
+    expect(s.occurrences[key]).toMatchObject({ conclusion: 'cancelled' });
+  });
+  ledger.close();
 });
 
 it('stores the local time zone at creation, and moves a routine only to an explicit zone', async () => {
