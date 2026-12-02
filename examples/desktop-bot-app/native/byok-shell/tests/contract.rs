@@ -12,14 +12,16 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
 
     assert_eq!(contract.schema_version, EXPECTED_SCHEMA_VERSION);
     assert_eq!(contract.bridge_version, EXPECTED_BRIDGE_VERSION);
-    assert_eq!(contract.bridge_version, 7);
+    assert_eq!(contract.bridge_version, 8);
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.loginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.setLoginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.pickExecutable"));
+    assert!(!HANDLED_MAIN_METHODS.contains(&"settings.pickSkillFolder"));
     let mut expected_main_methods: Vec<&str> = vec![
         "settings.loginItem",
         "settings.setLoginItem",
         "settings.pickExecutable",
+        "settings.pickSkillFolder",
     ];
     expected_main_methods.extend_from_slice(HANDLED_MAIN_METHODS);
     assert_eq!(
@@ -41,6 +43,7 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
     assert!(contract.allows_renderer_forwarded_host_method("k8.view"));
     assert!(contract.allows_renderer_forwarded_host_method("k8.memory"));
     assert!(!contract.allows_renderer_forwarded_host_method("keys.submit"));
+    assert!(!contract.allows_renderer_forwarded_host_method("settings.pickSkillFolder"));
 
     for cmd in [
         contract.host_commands.custody.as_str(),

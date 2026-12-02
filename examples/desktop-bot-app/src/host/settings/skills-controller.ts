@@ -5,7 +5,9 @@ import {
 } from '@byok-sdk/client';
 import { CONFIGURED_SKILLS_MAX_ITEMS } from '@byok-sdk/protocol';
 import { SkillsDamagedError, type SkillsFile, type skillsStore } from './skills-store.ts';
-import type { BrokenSkill, SkillBot, SkillRefusal, SkillsLibraryView, SkillsMutationResult, SkillsRevisionConflict } from './types.ts';
+import type { AddSkillFolderParams, BrokenSkill, RemoveSkillParams, SkillBot,
+  SkillsLibraryView, SkillsMutationResult, SkillsRevisionConflict, SkillsSelectionRefusal,
+} from './types.ts';
 
 export type SkillsDaemon = Pick<Daemon, 'reloadSkills'> & { status(): Pick<ReturnType<Daemon['status']>, 'skills'> };
 type SkillsStore = ReturnType<typeof skillsStore>;
@@ -25,10 +27,7 @@ const revisionConflict = {
   ok: false, code: 'skill_library_revision_conflict', message: 'The skills library changed. Reload it and try again.',
 } as const satisfies SkillsRevisionConflict;
 
-export type SkillsSelectionRefusal = SkillsRevisionConflict
-  | (SkillRefusal<'skill_not_verified'> & { readonly ids: readonly string[] });
-
-type CheckBotSkills = (ids: readonly string[], expectedRevision?: string) => SkillsSelectionRefusal | undefined;
+export type CheckBotSkills = (ids: readonly string[], expectedRevision?: string) => SkillsSelectionRefusal | undefined;
 type InstallOperation = { readonly kind: 'add'; readonly id: string } | { readonly kind: 'remove' | 'reload' };
 
 const probeFailure = {
@@ -94,15 +93,26 @@ const errorMessage = (error: unknown): string => error instanceof Error ? error.
 export class SkillsController {
   private pending: Promise<void> = Promise.resolve();
   private committedStatus: SkillRegistryStatus;
+  private policy?: SkillsUsePolicy;
 
   constructor(
     private readonly daemon: SkillsDaemon,
     private readonly store: SkillsStore,
     private readonly dataDir: string,
-    private readonly policy: SkillsUsePolicy,
     private current: SkillsLibrary,
+    private readonly changed: () => void,
   ) {
     this.committedStatus = daemon.status().skills;
+  }
+
+  bindPolicy(policy: SkillsUsePolicy): void {
+    if (this.policy) throw new Error('Skills policy is already bound');
+    this.policy = policy;
+  }
+
+  private usePolicy(): SkillsUsePolicy {
+    if (!this.policy) throw new Error('Skills policy is not bound');
+    return this.policy;
   }
 
   /** Use the supplied check to admit a selection and persist the Bot under the same lock. */
@@ -120,7 +130,7 @@ export class SkillsController {
     return this.exclusive(check => check(ids, expectedRevision));
   }
 
-  add({ id, path, expectedRevision }: { id: string; path: string; expectedRevision: string }): Promise<SkillsMutationResult> {
+  add({ id, path, expectedRevision }: AddSkillFolderParams): Promise<SkillsMutationResult> {
     return this.exclusive(() => {
       const sdkRevision = this.daemon.status().skills.revision;
       if (this.hasConflict(expectedRevision, sdkRevision)) return revisionConflict;
@@ -132,7 +142,7 @@ export class SkillsController {
     });
   }
 
-  remove({ id, expectedRevision }: { id: string; expectedRevision: string }): Promise<SkillsMutationResult> {
+  remove({ id, expectedRevision }: RemoveSkillParams): Promise<SkillsMutationResult> {
     return this.exclusive(() => {
       const sdkRevision = this.daemon.status().skills.revision;
       if (this.hasConflict(expectedRevision, sdkRevision)) return revisionConflict;
@@ -175,10 +185,11 @@ export class SkillsController {
   private usersOfRemovedSkills(next: SkillsFile): SkillBot[] {
     const removed = new Set(Object.keys(this.current.saved.skills).filter(id => !Object.hasOwn(next.skills, id)));
     if (removed.size === 0) return [];
-    const bots = this.policy.bots();
+    const policy = this.usePolicy();
+    const bots = policy.bots();
     const usesRemoved = (ids: readonly string[]) => ids.some(id => removed.has(id));
     const users = new Set(bots.filter(bot => !bot.archived && usesRemoved(bot.skills ?? [])).map(bot => bot.id));
-    for (const { botId, skills } of this.policy.active()) {
+    for (const { botId, skills } of policy.active()) {
       if (usesRemoved(skills)) users.add(botId);
     }
     const names = new Map(bots.map(({ id, name }) => [id, name]));
@@ -186,7 +197,7 @@ export class SkillsController {
   }
 
   private view(): SkillsLibraryView {
-    const bots = this.policy.bots().filter(bot => !bot.archived);
+    const bots = this.usePolicy().bots().filter(bot => !bot.archived);
     const entries = new Map<string, SkillEntryStatus | BrokenSkill>();
     for (const entry of [...this.committedStatus.skills, ...this.current.broken]) entries.set(entry.id, entry);
     const { skills } = this.current.saved;
@@ -234,8 +245,11 @@ export class SkillsController {
         throw writeError;
       }
     }
+    const previousRevision = this.revision();
     this.current = candidate;
     this.committedStatus = receipt;
-    return { ok: true, library: this.view() };
+    const library = this.view();
+    if (library.revision !== previousRevision) this.changed();
+    return { ok: true, library };
   }
 }

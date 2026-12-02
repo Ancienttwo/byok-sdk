@@ -115,6 +115,15 @@ export interface SaveToolsetParams extends RemoveToolsetParams {
   readonly botAdmitted?: boolean;
 }
 
+export interface RemoveSkillParams {
+  readonly id: string;
+  readonly expectedRevision: string;
+}
+
+export interface AddSkillFolderParams extends RemoveSkillParams {
+  readonly path: string;
+}
+
 export interface SkillBot {
   readonly id: string;
   readonly name: string;
@@ -137,6 +146,8 @@ export interface SkillsLibraryView {
 
 export type SkillRefusal<Code extends string> = { readonly ok: false; readonly code: Code; readonly message: string };
 export type SkillsRevisionConflict = SkillRefusal<'skill_library_revision_conflict'>;
+export type SkillsSelectionRefusal = SkillsRevisionConflict
+  | (SkillRefusal<'skill_not_verified'> & { readonly ids: readonly string[] });
 
 export type SkillsMutationResult =
   | { readonly ok: true; readonly library: SkillsLibraryView }

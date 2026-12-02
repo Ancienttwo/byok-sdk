@@ -8,7 +8,7 @@ import {
 import { collidingMcpToolsetServerName } from '@byok-sdk/protocol/constants';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { BotToolsetRefusal } from '../../bridge/domains/k8.ts';
-import { type DeviceParams, type RemoveToolsetParams, type SaveToolsetParams,
+import { type AddSkillFolderParams, type DeviceParams, type RemoveSkillParams, type RemoveToolsetParams, type SaveToolsetParams,
   type SettingsMethods, type ToolsetMutationResult, type ToolsetRegistryView,
 } from '../../bridge/domains/settings.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
@@ -57,6 +57,26 @@ function saveToolsetParams(params: unknown): SaveToolsetParams {
   }
   // SAFETY: The bridge owns the envelope. The daemon validates the config before it can be persisted or used.
   return { ...envelope, config: config as unknown as SaveToolsetParams['config'], ...(botAdmitted === undefined ? {} : { botAdmitted }) };
+}
+
+function noParams(params: unknown, method: string): void {
+  if (params != null) throw new BridgeError('invalid_params', `${method} takes no params`);
+}
+
+function removeSkillParams(params: unknown): RemoveSkillParams {
+  if (!isRecord(params) || typeof params.id !== 'string' || typeof params.expectedRevision !== 'string') {
+    throw new BridgeError('invalid_params', 'Skill mutations need { id: string, expectedRevision: string }');
+  }
+  return { id: params.id, expectedRevision: params.expectedRevision };
+}
+
+function addSkillFolderParams(params: unknown): AddSkillFolderParams {
+  const envelope = removeSkillParams(params);
+  const { path } = params as Record<string, unknown>;
+  if (typeof path !== 'string') {
+    throw new BridgeError('invalid_params', 'settings.addSkillFolder needs { id: string, path: string, expectedRevision: string }');
+  }
+  return { ...envelope, path };
 }
 
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error);
@@ -326,6 +346,16 @@ export async function createSettingsDomain(context: HostContext): Promise<HostDo
       'settings.saveToolset': async params => context.mcpToolsets.saveToolset(saveToolsetParams(params)),
       'settings.removeToolset': async params => context.mcpToolsets.removeToolset(removeToolsetParams(params)),
       'settings.reloadToolsets': () => context.mcpToolsets.reloadToolsets(),
+      'settings.skills': async params => {
+        noParams(params, 'settings.skills');
+        return context.skills.list();
+      },
+      'settings.addSkillFolder': async params => context.skills.add(addSkillFolderParams(params)),
+      'settings.removeSkill': async params => context.skills.remove(removeSkillParams(params)),
+      'settings.reloadSkills': async params => {
+        noParams(params, 'settings.reloadSkills');
+        return context.skills.reload();
+      },
     },
   };
 }

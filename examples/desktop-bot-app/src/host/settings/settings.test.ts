@@ -1,16 +1,19 @@
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { PassThrough } from 'node:stream';
-import type { Daemon, DaemonConfig, DiagnosticsSnapshot, RuntimeAdapter, RuntimeObservation } from '@byok-sdk/client';
-import { describe, expect, it, vi } from 'vitest';
-import { BRIDGE_VERSION, encodeMessage } from '../../bridge/protocol.ts';
+import { SkillRegistry, type Daemon, type DaemonConfig, type DiagnosticsSnapshot, type RuntimeAdapter, type RuntimeObservation } from '@byok-sdk/client';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { SettingsMethods, SkillsLibraryView, SkillsMutationResult } from '../../bridge/domains/settings.ts';
+import { BRIDGE_VERSION, encodeMessage, type MainMethod } from '../../bridge/protocol.ts';
 import { serveBridge } from '../../bridge/server.ts';
 import { trayMenu } from '../../main/tray-menu.ts';
 import type { HostContext } from '../domains.ts';
 import { deviceSettings, deviceView } from './device.ts';
 import { createSettingsDomain } from './domain.ts';
+import { readSkillsLibrary, SkillsController } from './skills-controller.ts';
+import { skillsFile, skillsStore } from './skills-store.ts';
 import { DEFAULT_SETTINGS, dreamingOption, SettingsDamagedError, settingsStore } from './store.ts';
 
 const status = {
@@ -423,6 +426,57 @@ describe('tray menu', () => {
 });
 
 describe('settings domain', () => {
+  it('serves skill library edits and a stale broken-entry remove over the bridge', async () => {
+    const hostStorageRoot = await mkdtemp(path.join(tmpdir(), 'skill-settings-'));
+    onTestFinished(() => rm(hostStorageRoot, { recursive: true, force: true }));
+    const store = skillsStore(skillsFile(hostStorageRoot));
+    const folder = path.join(hostStorageRoot, 'review');
+    const missing = path.join(hostStorageRoot, 'missing');
+    await mkdir(folder);
+    await writeFile(path.join(folder, 'SKILL.md'), '---\nname: review\ndescription: Review changes\n---\nReview changes.\n');
+    await store.write({ schemaVersion: 1, skills: { missing: { path: missing } } });
+    const library = await readSkillsLibrary(store, hostStorageRoot);
+    const registry = new SkillRegistry(library.verified, { dataDir: hostStorageRoot });
+    const skills = new SkillsController({
+      status: () => ({ skills: registry.status() }),
+      reloadSkills: (config, revision) => registry.reload(config, revision),
+    }, store, hostStorageRoot, library, vi.fn());
+    skills.bindPolicy({ bots: () => [], active: () => [] });
+    const { handlers } = await createSettingsDomain({ hostStorageRoot, adapters: [], skills } as unknown as HostContext);
+    const input = new PassThrough(), output = new PassThrough();
+    const lines = createInterface({ input: output });
+    const replies = lines[Symbol.asyncIterator]();
+    const serving = serveBridge<Omit<SettingsMethods, MainMethod>>({ greeted: () => {}, methods: handlers, shutdown: async () => {} }, { input, output });
+    let id = 0;
+    const call = async (method: string, params?: unknown) => {
+      input.write(encodeMessage({ id: ++id, method, params }));
+      return JSON.parse((await replies.next()).value as string) as { result?: unknown; error?: { code: string } };
+    };
+    try {
+      expect((await call('hello', { bridgeVersion: BRIDGE_VERSION })).result).toEqual({ bridgeVersion: BRIDGE_VERSION });
+      const before = (await call('settings.skills', null)).result as SkillsLibraryView;
+      expect(before.skills).toMatchObject([{ id: 'missing', status: 'missing', code: 'path_not_found' }]);
+      const add = { id: 'review', path: folder, expectedRevision: before.revision };
+      expect((await call('settings.addSkillFolder', { ...add, path: 3 })).error?.code).toBe('invalid_params');
+      const added = (await call('settings.addSkillFolder', add)).result as SkillsMutationResult;
+      if (!added.ok) throw new Error(added.message);
+      expect(added.library.skills).toMatchObject([{ id: 'missing' }, { id: 'review', status: 'verified' }]);
+      await mkdir(missing);
+      const reloaded = (await call('settings.reloadSkills')).result as SkillsMutationResult;
+      if (!reloaded.ok) throw new Error(reloaded.message);
+      expect(reloaded.library.skills[0]).toMatchObject({ id: 'missing', status: 'invalid', code: 'entry_missing' });
+      expect(reloaded.library.revision).not.toBe(added.library.revision);
+      expect((await call('settings.removeSkill', { id: 'missing', expectedRevision: added.library.revision })).result)
+        .toMatchObject({ ok: false, code: 'skill_library_revision_conflict' });
+      expect((await call('settings.removeSkill', { id: 'review', expectedRevision: reloaded.library.revision })).result)
+        .toMatchObject({ ok: true, library: { skills: [{ id: 'missing', status: 'invalid' }] } });
+    } finally {
+      input.end();
+      await serving;
+      lines.close();
+    }
+  });
+
   it('validates renderer params and persists dreaming under the Host directory', async () => {
     const hostStorageRoot = await mkdtemp(path.join(tmpdir(), 'settings-domain-'));
     const { handlers } = await createSettingsDomain({ hostStorageRoot, adapters: [] } as unknown as HostContext);

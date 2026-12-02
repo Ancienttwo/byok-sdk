@@ -86,7 +86,7 @@ describe("BYOK NSH Shell, Recovery, Tray & Login Item (Slice 3)", () => {
           return {
             bots: [],
             roles: [],
-            models: [{ id: "zai/glm-4.7", label: "ZAI GLM-4.7", runtime: "pi", mcpToolsets: true, keyProfile: true }],
+            models: [{ id: "zai/glm-4.7", label: "ZAI GLM-4.7", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: true }],
             busy: false,
           };
         }

@@ -151,18 +151,18 @@ async fn handle_login_item_set(params: &JsonValue) -> Result<JsonValue, JsError>
     handle_login_item_set_with(os(), params, set_launch_at_login, launch_at_login).await
 }
 
-fn selected_executable(paths: Option<Vec<PathBuf>>) -> Result<JsonValue, JsError> {
+fn selected_path(paths: Option<Vec<PathBuf>>, picker: &str) -> Result<JsonValue, JsError> {
     let Some(path) = paths.and_then(|paths| paths.into_iter().next()) else {
         return Ok(JsonValue::Null);
     };
     if !path.is_absolute() {
         return Err(
-            JsError::Error("Executable picker returned a non-absolute path".to_owned())
+            JsError::Error(format!("{picker} returned a non-absolute path"))
                 .with_code("method_failed"),
         );
     }
     let path = path.to_str().ok_or_else(|| {
-        JsError::Error("Executable picker returned a path that is not valid UTF-8".to_owned())
+        JsError::Error(format!("{picker} returned a path that is not valid UTF-8"))
             .with_code("method_failed")
     })?;
     Ok(serde_json::json!({ "path": path }))
@@ -170,16 +170,25 @@ fn selected_executable(paths: Option<Vec<PathBuf>>) -> Result<JsonValue, JsError
 
 #[cfg(test)]
 #[test]
-fn executable_selection_requires_an_absolute_file_path() {
-    assert_eq!(selected_executable(None).unwrap(), JsonValue::Null);
-    assert_eq!(selected_executable(Some(vec![])).unwrap(), JsonValue::Null);
-    let relative = selected_executable(Some(vec![PathBuf::from("server")])).unwrap_err();
+fn picker_selection_requires_an_absolute_utf8_path() {
+    let picker = "Skill folder picker";
+    assert_eq!(selected_path(None, picker).unwrap(), JsonValue::Null);
+    assert_eq!(selected_path(Some(vec![]), picker).unwrap(), JsonValue::Null);
+    let relative = selected_path(Some(vec![PathBuf::from("skill")]), picker).unwrap_err();
     assert_eq!(relative.code(), Some("method_failed"));
-    let absolute = std::env::current_dir().unwrap().join("server");
+    let absolute = std::env::current_dir().unwrap().join("skill");
     assert_eq!(
-        selected_executable(Some(vec![absolute.clone()])).unwrap(),
+        selected_path(Some(vec![absolute.clone()]), picker).unwrap(),
         serde_json::json!({ "path": absolute })
     );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let non_utf8 = absolute.join(std::ffi::OsString::from_vec(vec![0xff]));
+        let error = selected_path(Some(vec![non_utf8]), picker).unwrap_err();
+        assert_eq!(error.code(), Some("method_failed"));
+    }
 }
 
 async fn handle_pick_executable(params: &JsonValue) -> Result<JsonValue, JsError> {
@@ -192,7 +201,31 @@ async fn handle_pick_executable(params: &JsonValue) -> Result<JsonValue, JsError
     let paths = pick_paths(OpenDialog::files())
         .await
         .map_err(|err| JsError::Error(err).with_code("method_failed"))?;
-    selected_executable(paths)
+    selected_path(paths, "Executable picker")
+}
+
+async fn handle_pick_skill_folder(params: &JsonValue) -> Result<JsonValue, JsError> {
+    if !params.is_null() {
+        return Err(
+            JsError::Error("settings.pickSkillFolder takes no params".to_owned())
+                .with_code("invalid_params"),
+        );
+    }
+    let paths = pick_paths(OpenDialog::folders())
+        .await
+        .map_err(|err| JsError::Error(err).with_code("method_failed"))?;
+    selected_path(paths, "Skill folder picker")
+}
+
+#[test]
+fn folder_picker_rejects_params_before_opening_dialog() {
+    let params = serde_json::json!({ "path": "ignored" });
+    let mut call = pin!(dispatch_call("settings.pickSkillFolder".to_owned(), Some(params), None));
+    let mut context = Context::from_waker(Waker::noop());
+    let Poll::Ready(Err(error)) = call.as_mut().poll(&mut context) else {
+        panic!("expected dispatch to refuse the params immediately");
+    };
+    assert_eq!(error.code(), Some("invalid_params"));
 }
 
 pub(crate) fn execute_restore_sync(
@@ -412,6 +445,7 @@ pub(crate) async fn dispatch_call(
         "settings.loginItem" => return handle_login_item_get(&params).await,
         "settings.setLoginItem" => return handle_login_item_set(&params).await,
         "settings.pickExecutable" => return handle_pick_executable(&params).await,
+        "settings.pickSkillFolder" => return handle_pick_skill_folder(&params).await,
         _ => {}
     }
 
