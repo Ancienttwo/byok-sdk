@@ -325,10 +325,11 @@ export async function cancelTurn(turnId: string): Promise<BridgeMethods["k8.canc
 }
 
 type ActParams = BridgeMethods["k8.act"]["params"];
-type ItemActionValues = Readonly<Record<string, ActParams["values"]>>;
+/** What the reader entered: an answer's text, or a widget's choices and field values by id. */
+type ItemDraftValues = Readonly<Record<string, string | boolean>>;
 
 interface ItemActionDraft {
-  readonly values: ItemActionValues;
+  readonly values: ItemDraftValues;
   readonly actionKey: string | undefined;
   readonly running: boolean;
   readonly error: string | null;
@@ -347,19 +348,22 @@ function setItemActionDraft(itemKey: string, draft: ItemActionDraft | null): voi
   });
 }
 
-export function setItemActionValues(itemKey: string, values: ItemActionValues): void {
+export function setItemActionValues(itemKey: string, values: ItemDraftValues): void {
   const draft = itemActionDraft(itemKey);
   if (draft?.running) return;
   setItemActionDraft(itemKey, { values, actionKey: draft?.actionKey, running: false, error: draft?.error ?? null });
 }
 
-/** Retains a submission key while the Host may already have committed the action. */
-export async function actOnItem(params: Omit<ActParams, "actionKey" | "values"> & { values: ItemActionValues }): Promise<void> {
-  const { itemKey, values } = params;
+/**
+ * Retains a submission key while the Host may already have committed the action. The draft keeps what the reader
+ * entered: a widget sends values of another shape than its draft (ADR-053 D7.5).
+ */
+export async function actOnItem(params: Omit<ActParams, "actionKey">): Promise<void> {
+  const { itemKey } = params;
   const draft = itemActionDraft(itemKey);
   if (draft?.running) return;
   const actionKey = draft?.actionKey ?? crypto.randomUUID();
-  const running = { values, actionKey, running: true, error: null };
+  const running: ItemActionDraft = { values: draft?.values ?? {}, actionKey, running: true, error: null };
   setItemActionDraft(itemKey, running);
   try {
     await bridge.call("k8.act", { ...params, actionKey });

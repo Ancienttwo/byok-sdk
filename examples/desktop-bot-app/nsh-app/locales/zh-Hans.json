@@ -102,7 +102,6 @@
   "conversation.unavailable": "无法加载对话：%{error}",
   "conversation.waiting": "等待中…",
   "conversation.waitingDetail": "等待中：%{reason}",
-  "conversation.widgetUnsupported": "此应用暂不支持显示这个小组件。",
   "conversation.working": "工作中…",
   "device.active": "活动任务数",
   "device.awaitingEnrollment": "等待注册",

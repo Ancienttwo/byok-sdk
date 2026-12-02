@@ -1,11 +1,17 @@
 import { formatNumber, t } from "../../i18n.ts";
 import { errorText, failureText } from "../../statusCopy.ts";
-import { List, Text, View } from "nsh";
+import { effect, List, signal, Text, untracked, View } from "nsh";
 import type { ConversationItem, TurnEnd } from "../../../../src/host/conversation/view.ts";
 import { actOnItem, historyUnfolded, itemActionDraft, selectedBotId, setHistoryUnfolded, setItemActionValues } from "../../store.ts";
 import { Button, Card, Input, MarkdownView, Separator, Surface } from "../../ui/index.ts";
+import { WidgetConfirmation } from "./widgets/ActionCard.tsx";
+import type { ConfirmationRequest, SubmissionStatus, WidgetDraft, WidgetSubmission } from "./widgets/actions.ts";
+import { loadWidgetTranslations } from "./widgets/catalog.ts";
+import { WidgetCard, WidgetPanel } from "./widgets/WidgetCard.tsx";
 
 type Item<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind: K }>;
+
+loadWidgetTranslations();
 
 const CONCLUSION_LABELS: Readonly<Record<string, string>> = {
   failed: "conversation.end.failed",
@@ -194,17 +200,46 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
   );
 }
 
-/** A widget that this renderer does not draw yet. It shows none of the widget's data. */
-function WidgetRow(props: { item: () => Item<"widget"> }) {
+const NO_DRAFT: WidgetDraft = {};
+
+/** A widget's draft lives in the store under its item key, which is its id: a recycled List cell loses its signals. */
+const widgetDraft = (itemKey: string): WidgetDraft => itemActionDraft(itemKey)?.values ?? NO_DRAFT;
+
+function widgetStatus(itemKey: string): SubmissionStatus {
+  const draft = itemActionDraft(itemKey);
+  if (draft === undefined) return { state: "idle" };
+  if (draft.running) return { state: "running" };
+  return draft.error === null ? { state: "idle" } : { state: "failed", message: errorText(draft.error) };
+}
+
+/** What the transcript keeps for its widget rows, by widget id. */
+interface WidgetOwner {
+  tab: (id: string) => number;
+  setTab: (id: string, tab: number) => void;
+  expand: (id: string) => void;
+  confirm: (request: ConfirmationRequest) => void;
+  submit: (id: string, submission: WidgetSubmission) => void;
+}
+
+function WidgetRow(props: { item: () => Item<"widget">; owner: WidgetOwner }) {
+  const id = () => props.item().id;
   return (
-    <Surface tone="muted" class="px-3 py-2">
-      <Text testID={`conv-row-${props.item().key}`} class="text-sm text-muted-foreground">{t("conversation.widgetUnsupported")}</Text>
-    </Surface>
+    <WidgetCard
+      item={props.item()}
+      tab={props.owner.tab(id())}
+      onTabChange={(tab) => props.owner.setTab(id(), tab)}
+      onExpand={() => props.owner.expand(id())}
+      draft={widgetDraft(id())}
+      status={widgetStatus(id())}
+      onDraftChange={(draft) => setItemActionValues(id(), draft)}
+      onConfirm={props.owner.confirm}
+      onSubmit={(submission) => props.owner.submit(id(), submission)}
+    />
   );
 }
 
 /** One mounted row: its branch is chosen once, and it reads `item()` as the same key and kind update (a streaming draft). */
-function RowFor(props: { item: () => ConversationItem }) {
+function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner }) {
   switch (props.item().kind) {
     case "input":
       return <InputRow item={props.item as () => Item<"input">} />;
@@ -219,7 +254,7 @@ function RowFor(props: { item: () => ConversationItem }) {
     case "question":
       return <QuestionRow item={props.item as () => Item<"question">} />;
     case "widget":
-      return <WidgetRow item={props.item as () => Item<"widget">} />;
+      return <WidgetRow item={props.item as () => Item<"widget">} owner={props.owner} />;
   }
 }
 
@@ -228,6 +263,39 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
   const folded = () => props.items.filter(isFolded).length;
   const unfolded = () => historyUnfolded(props.botId);
   const visible = () => (unfolded() ? props.items : props.items.filter((item) => !isFolded(item)));
+  const widget = (id: string) =>
+    visible().find((item): item is Item<"widget"> => item.kind === "widget" && item.id === id) ?? null;
+
+  const tabs = signal<ReadonlyMap<string, number>>(new Map());
+  // One confirmation for the whole transcript. Its item is derived from the request, so the two never disagree.
+  const asked = signal<ConfirmationRequest | null>(null);
+  const askedItem = () => {
+    const request = asked();
+    return request === null ? null : widget(request.widgetId);
+  };
+  // The panel closes through `open`, with its opener still mounted, and leaves with its widget.
+  const expansion = signal<{ readonly id: string; readonly open: boolean } | null>(null);
+  const expandedItem = () => {
+    const current = expansion();
+    return current === null ? null : widget(current.id);
+  };
+  // A widget that a clear folds or the Host drops unmounts its overlay; its state goes too, so it does not reopen.
+  effect(() => {
+    if (asked() !== null && askedItem() === null) untracked(() => asked.set(null));
+  });
+  effect(() => {
+    if (expansion() !== null && expandedItem() === null) untracked(() => expansion.set(null));
+  });
+
+  const submit = (id: string, submission: WidgetSubmission) =>
+    void actOnItem({ botId: props.botId, itemKey: id, action: submission.action, values: submission.values });
+  const owner: WidgetOwner = {
+    tab: (id) => tabs().get(id) ?? 0,
+    setTab: (id, tab) => tabs.update((current) => new Map(current).set(id, tab)),
+    expand: (id) => expansion.set({ id, open: true }),
+    confirm: (request) => asked.set(request),
+    submit,
+  };
   return (
     <View class="gap-2">
       <If when={folded() > 0}>
@@ -259,10 +327,35 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
           // A List cell outlives its item: scrolling recycles it for another key, and the Host keeps `t<turnId>` when a
           // working Turn ends. Mounting per key and kind gives each row its own renderer and local state.
           <Each of={[item()]} key={(current) => `${current.key}:${current.kind}`}>
-            {(current) => <RowFor item={current} />}
+            {(current) => <RowFor item={current} owner={owner} />}
           </Each>
         )}
       </List>
+      {/* Keyed by widget id: Confirm closes first, which unmounts this, and then submits for the id it was mounted for. */}
+      <Each of={askedItem() === null ? [] : [askedItem()!]} key={(item) => item.id}>
+        {(item) => {
+          const id = item().id;
+          return (
+            <WidgetConfirmation
+              item={item()}
+              request={asked()}
+              draft={widgetDraft(id)}
+              status={widgetStatus(id)}
+              onClose={() => asked.set(null)}
+              onSubmit={(submission) => submit(id, submission)}
+            />
+          );
+        }}
+      </Each>
+      <If when={expandedItem()}>
+        {(item) => (
+          <WidgetPanel
+            item={item()}
+            open={expansion()?.open === true}
+            onOpenChange={(open) => expansion.update((current) => current && { ...current, open })}
+          />
+        )}
+      </If>
     </View>
   );
 }
