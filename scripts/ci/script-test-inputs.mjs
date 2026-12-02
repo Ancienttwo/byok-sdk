@@ -57,6 +57,10 @@ export const scriptTestInputs = Object.freeze({
   'scripts/api-surface/check-provisioning-code-alignment.test.mjs': { install: true, inputs: [
     /^packages\/(?:keys|protocol)\/(?:src\/|package\.json$|tsup\.config\.ts$)/,
   ] },
+  'scripts/api-surface/check-version-authority.test.mjs': { inputs: [
+    /^packages\/client\/src\/adapters\/cursor\/cursor-version\.ts$/,
+    /^scripts\/api-surface\/check-version-authority\.mjs$/,
+  ] },
   'scripts/ci/permanent-skips.test.mjs': { inputs: [
     /^(?:scripts|examples)\/.*\.[cm]?[jt]s$/,
     /^packages\/[^/]+\/(?:scripts|src)\/.*\.[cm]?[jt]s$/,

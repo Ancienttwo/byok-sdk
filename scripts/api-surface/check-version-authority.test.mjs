@@ -230,7 +230,9 @@ test('the manifests, not the docs, are the authority', (t) => {
 
 test('compareAuthorityVersions requires an explicit scheme and enforces scheme-specific ordering', () => {
   assert.equal(compareAuthorityVersions('1.5.20', '1.5.18', 'semver'), 1);
-  assert.throws(() => compareAuthorityVersions('2026.11.22-e9042b2', '1.5.18', 'semver'), /invalid runtime version/);
+  assert.throws(() => compareAuthorityVersions('2026.09.18-9a7762b', '1.5.18', 'semver'), /invalid runtime version/);
+  assert.equal(compareAuthorityVersions('2026.11.22-e9042b2', '1.5.18', 'semver'), 1);
+  assert.equal(compareAuthorityVersions('2026.11.22-aaaaaaa', '2026.11.22-e9042b2', 'semver'), -1);
   assert.equal(compareAuthorityVersions('2026.11.22-e9042b2', '2026.11.22-e9042b2', 'calver'), 0);
   assert.equal(compareAuthorityVersions('2026.11.23-1111111', '2026.11.22-e9042b2', 'calver'), 1);
   assert.equal(compareAuthorityVersions('2026.09.18-9a7762b', '2026.11.22-e9042b2', 'calver'), -1);
@@ -301,7 +303,7 @@ test('checkNonOarVersions fails closed on missing mapping, missing/uncited resea
     assert.deepEqual(errors, ['cursor: SDK qualified pin has no non-OAR version authority mapping']);
   }
 
-  // Missing scheme
+  // Missing or mismatched scheme
   {
     const root = makeRoot(t);
     writeCursorAuthorityFixture(root, { version: '2026.11.22-e9042b2', researchFile: research, researchContent: '2026.11.22-e9042b2' });
@@ -309,11 +311,20 @@ test('checkNonOarVersions fails closed on missing mapping, missing/uncited resea
     await checkNonOarVersions(errors, root, { cursor: { policy: 'accepted', version: '2026.11.22-e9042b2', research } });
     assert.match(errors[0] ?? '', /version scheme must be "semver" or "calver"/);
   }
+  {
+    const root = makeRoot(t);
+    writeCursorAuthorityFixture(root, { version: '2026.11.22-e9042b2', researchFile: research, researchContent: '2026.11.22-e9042b2' });
+    const errors = [];
+    await checkNonOarVersions(errors, root, { cursor: { scheme: 'semver', policy: 'accepted', version: '2026.11.22-e9042b2', research } });
+    assert.match(errors[0] ?? '', /must use scheme "calver" \(got "semver"\)/);
+  }
 
-  // Missing or uncited research evidence
+  // Missing, uncited, or substring-only research evidence
   for (const [label, researchContent, pattern] of [
     ['missing', undefined, /research file not found/],
     ['uncited', '# Cursor\nNo version recorded.\n', /does not cite version 2026\.11\.22-e9042b2/],
+    ['prefix-substring', '# Cursor\nQualified on 2026.11.22-e9042b2a.\n', /does not cite version 2026\.11\.22-e9042b2/],
+    ['suffix-substring', '# Cursor\nQualified on 12026.11.22-e9042b2.\n', /does not cite version 2026\.11\.22-e9042b2/],
   ]) {
     const root = makeRoot(t);
     writeCursorAuthorityFixture(root, { version: '2026.11.22-e9042b2', researchFile: research, researchContent });

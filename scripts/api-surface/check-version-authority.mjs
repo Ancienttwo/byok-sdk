@@ -142,6 +142,10 @@ const qualificationPins = Object.fromEntries(
  */
 export const NON_OAR_AUTHORITIES = Object.freeze({});
 
+const NON_OAR_RUNTIME_SCHEMES = Object.freeze({
+  cursor: 'calver',
+});
+
 function assertScheme(scheme, label) {
   if (scheme !== 'semver' && scheme !== 'calver') {
     throw new Error(`${label}: version scheme must be "semver" or "calver" (got ${JSON.stringify(scheme)})`);
@@ -286,6 +290,17 @@ function resolveResearchFile(root, research) {
   return resolved;
 }
 
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function researchCitesVersion(researchText, version) {
+  const tokenPattern = new RegExp(
+    `(?<![0-9A-Za-z._+-])${escapeRegExp(version)}(?![0-9A-Za-z_+-]|\\.[0-9A-Za-z])`,
+  );
+  return tokenPattern.test(researchText);
+}
+
 export async function checkNonOarVersions(errors, root, authorities = NON_OAR_AUTHORITIES, pins = undefined) {
   const resolvedPins = pins ?? await readNonOarPins(errors, root);
   for (const runtime of Object.keys(resolvedPins)) {
@@ -305,6 +320,13 @@ export async function checkNonOarVersions(errors, root, authorities = NON_OAR_AU
       errors.push(error.message);
       continue;
     }
+    const requiredScheme = Object.hasOwn(NON_OAR_RUNTIME_SCHEMES, runtime)
+      ? NON_OAR_RUNTIME_SCHEMES[runtime]
+      : undefined;
+    if (requiredScheme !== undefined && scheme !== requiredScheme) {
+      errors.push(`${runtime}: non-OAR authority must use scheme "${requiredScheme}" (got "${scheme}")`);
+      continue;
+    }
     if (entry.policy !== 'accepted' && entry.policy !== 'minimum') {
       errors.push(`${runtime}: non-OAR authority policy must be "accepted" or "minimum" (got ${JSON.stringify(entry.policy)})`);
       continue;
@@ -319,7 +341,7 @@ export async function checkNonOarVersions(errors, root, authorities = NON_OAR_AU
       continue;
     }
     const researchText = readFileSync(researchFile, 'utf8');
-    if (!researchText.includes(entry.version)) {
+    if (!researchCitesVersion(researchText, entry.version)) {
       errors.push(`${runtime}: non-OAR authority research file ${entry.research} does not cite version ${entry.version}`);
       continue;
     }
