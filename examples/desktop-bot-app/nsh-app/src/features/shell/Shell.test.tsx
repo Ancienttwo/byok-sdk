@@ -22,9 +22,13 @@ const RETURNING_BOT = {
   model: "claude",
   archived: false,
   state: "idle",
+  pendingApprovals: 0,
 };
 const PENDING: ShellStart = { status: "pending" };
 const STARTED: ShellStart = { status: "started" };
+/** The labels of the latest tray menu the app set (`Tray.set`, faked: its arguments cross as JSON). */
+const trayLabels = (trays: readonly unknown[]): string[] =>
+  ((trays.at(-1) as { menu?: { label?: string }[] } | null | undefined)?.menu ?? []).flatMap((item) => (item.label === undefined ? [] : [item.label]));
 const START_FAILED: ShellStart = {
   status: "failed",
   error: new BridgeCallError("host_exited", "No packaged Host binary"),
@@ -169,6 +173,39 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("id:conv-bot-bot-d-time")).toBe(false);
   });
 
+  test("a Bot row shows its pending approvals as a badge and a glyph before its preview; the tray totals them (#2698 D2)", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const now = Date.now();
+    const bots = [
+      { ...BOT_A, state: "working", pendingApprovals: 2, last: { kind: "input", text: "Merge it", at: now } },
+      { ...BOT_B, state: "working", last: { kind: "reply", text: "On it.", at: now } },
+      { ...RETURNING_BOT, id: "bot-c", name: "Stuck", state: "runtime_unavailable", pendingApprovals: 1 },
+    ];
+    const trays: unknown[] = [];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 820,
+      modules: { ...botShell(calls, bots), "nsh/desktop": { "Tray.set": (options: unknown) => trays.push(options) } },
+    });
+    await app.waitFor("id:conv-bot-bot-a-approvals");
+    expect(app.accessibility("id:conv-bot-bot-a-approvals")?.label).toBe("2 approvals pending");
+    expect(app.shows("id:conv-bot-bot-a-approvals >> text:2")).toBe(true);
+    expect(app.accessibility("id:conv-bot-bot-a")?.label).toBe("Writer, Writes, Working, 2 approvals pending");
+    // Pending approvals take the glyph over Working; an unavailable runtime keeps its own.
+    expect(app.accessibility("id:conv-bot-bot-a-state")?.label).toBe("2 approvals pending");
+    expect(app.shows("id:conv-bot-bot-a-state >> text:!")).toBe(true);
+    expect(app.accessibility("id:conv-bot-bot-b-state")?.label).toBe("Working");
+    expect(app.shows("id:conv-bot-bot-b-approvals")).toBe(false);
+    expect(app.accessibility("id:conv-bot-bot-b")?.label).toBe("Reviewer, Reviews, Working");
+    expect(app.accessibility("id:conv-bot-bot-c-state")?.label).toBe("Runtime unavailable");
+    expect(app.accessibility("id:conv-bot-bot-c-approvals")?.label).toBe("1 approval pending");
+
+    // The same numbers, summed, are the tray's line under its status.
+    await app.waitUntil(() => trayLabels(trays).includes("3 approvals needed"));
+    expect(trayLabels(trays).slice(0, 2)).toEqual(["● Active tasks: 0", "3 approvals needed"]);
+  });
+
   test("Settings mode replaces the sidebar with its pages, keeps each page's cards, and Back returns to the Bots", async () => {
     const calls: { method: string; params: any }[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 820, modules: botShell(calls) });
@@ -301,10 +338,16 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitFor("id:bot-search");
 
     await app.keyboard.press("mod+n");
-    await app.waitFor("id:conv-new-writer");
-    await app.press("id:conv-new-writer");
+    await app.waitFor("id:conv-profile-save");
+    expect(app.shows("text:New Bot")).toBe(true);
+    expect(app.value("id:conv-profile-name")).toBe("");
+    await app.press("id:conv-profile-close");
+    await app.waitFor("id:conv-profile", { state: "gone" });
+
+    await app.press("id:conv-new-by-role");
     await app.waitFor("id:conv-profile-save");
     await app.press("id:conv-profile-close");
+    await app.waitFor("id:conv-profile", { state: "gone" });
 
     await app.keyboard.press("mod+e");
     await app.waitFor("id:conv-profile-save");
@@ -902,6 +945,7 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       quitting: false,
       recoveryBusy: false,
       productName: "BYOK Bots",
+      pendingApprovals: 0,
       bots: [],
       selectedBotId: null,
       inspector: null,
@@ -909,6 +953,7 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       botActionable: true,
       canStopTurn: false,
       onShow: () => {},
+      onShowApprovals: () => {},
       onOpenSettings: () => {},
       onQuit: () => {},
       onRestartHost: () => {},
@@ -976,6 +1021,23 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
 
     const startFailed = buildTrayMenuItems(menuOptions({ host: null, start: START_FAILED })) as Entry[];
     expect(startFailed[0]!.label).toBe("■ Host stopped: The Host is not running.");
+  });
+
+  test("the tray adds the approvals line under the status while any Bot has one, singular and plural (#2698)", () => {
+    let asked = 0;
+    const one = buildTrayMenuItems(menuOptions({ pendingApprovals: 1, onShowApprovals: () => (asked += 1) })) as Entry[];
+    expect(one.map((item) => item.type ?? item.label)).toEqual([
+      "● Active tasks: 0",
+      "1 approval needed",
+      "separator",
+      "Open BYOK Bots",
+      "Settings…",
+      "Quit",
+    ]);
+    expect(one[1]!.disabled).toBeUndefined();
+    one[1]!.onSelect?.();
+    expect(asked).toBe(1);
+    expect((buildTrayMenuItems(menuOptions({ pendingApprovals: 3 })) as Entry[])[1]!.label).toBe("3 approvals needed");
   });
 
   test("the application menu carries every Shortcuts-board item and no section shortcuts", () => {

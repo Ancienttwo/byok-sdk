@@ -88,7 +88,7 @@ describe("OnboardingScreen (#2547)", () => {
           if (saveAttempts === 1) {
             throw Object.assign(new Error("Host busy saving"), { code: "method_failed" });
           }
-          savedBots.push({ ...profile, archived: false, state: "idle" });
+          savedBots.push({ ...profile, archived: false, state: "idle", pendingApprovals: 0 });
           return null;
         },
       }),
@@ -165,7 +165,7 @@ describe("OnboardingScreen (#2547)", () => {
           ]);
         },
         saveBot: (profile) => {
-          savedBots.push({ ...profile, archived: false, state: "idle" });
+          savedBots.push({ ...profile, archived: false, state: "idle", pendingApprovals: 0 });
           return null;
         },
       }),
@@ -289,6 +289,7 @@ describe("OnboardingScreen (#2547)", () => {
       model: "claude",
       archived: true,
       state: "archived",
+      pendingApprovals: 0,
     };
     const archivedApp = await open("../../../App.tsx", {
       platform: "macos",

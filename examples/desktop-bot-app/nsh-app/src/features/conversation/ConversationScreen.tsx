@@ -5,11 +5,11 @@ import { bridgeErrorText, errorText } from "../../statusCopy.ts";
 import {
   archiveBot,
   archiveConfirm,
-  botEditor,
+  botSheet,
   botModelLabel,
   clearSelectedContext,
   closeArchiveConfirm,
-  closeBotEditor,
+  closeBotSheet,
   editSelectedBot,
   headerCommand,
   hostReady,
@@ -31,7 +31,7 @@ import { Transcript } from "./Transcript.tsx";
 
 /**
  * The centre pane (DESIGN.md §16): the selected Bot's header (name, agent, Clear context, More, inspector toggle), then
- * its profile editor or its conversation and composer. The Bot list is the window's sidebar.
+ * its conversation and composer, with the Bot sheet (DESIGN.md §14) over them. The Bot list is the window's sidebar.
  */
 export function ConversationScreen() {
   const snapshot = () => k8View();
@@ -39,8 +39,9 @@ export function ConversationScreen() {
     const error = k8View.error();
     return error === undefined ? null : bridgeErrorText(error);
   };
-  const editorEntries = () => {
-    const entry = botEditor();
+  // Keyed by the sheet's Bot id, fresh for each New Bot: each sheet starts from fresh drafts.
+  const sheetEntries = () => {
+    const entry = botSheet();
     return entry === null ? [] : [entry];
   };
   // The shared resource keeps the last snapshot while the next Bot's read runs: show a conversation only under its Bot.
@@ -77,59 +78,58 @@ export function ConversationScreen() {
         >
           {(loaded) => (
             <View class="gap-4">
-              <Each of={editorEntries()} key={(entry) => entry.profile.id}>
+              <Each of={sheetEntries()} key={(entry) => entry.profile.id}>
                 {(entry) => (
                   <ProfileEditor
                     initial={entry().profile}
                     creating={entry().creating}
+                    roles={loaded().roles}
                     models={loaded().models}
-                    onDone={(saved) => closeBotEditor(entry(), saved)}
+                    onDone={(saved) => closeBotSheet(entry(), saved)}
                   />
                 )}
               </Each>
-              <If when={botEditor() === null}>
-                <If
-                  when={selectedBot()}
-                  else={
-                    <Text class="text-sm text-muted-foreground">
-                      {loaded().bots.length === 0 ? t("conversation.empty") : t("conversation.select")}
-                    </Text>
-                  }
-                >
-                  {(selected) => (
-                    <View class="gap-3">
-                      <If when={selected().archived}>
-                        <Text class="text-xs text-muted-foreground">{t("conversation.archivedHint")}</Text>
-                      </If>
-                      <If
-                        when={conversation()}
-                        else={
-                          <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
-                            <Spinner />
-                            <Text class="text-sm text-muted-foreground">{t("conversation.loadingBot")}</Text>
-                          </View>
-                        }
-                      >
-                        {(current) => (
-                          // Keyed by Bot: a new Bot gets a fresh composer, so a draft or pending send never carries over.
-                          <Each of={[current().botId]} key={(id) => id}>
-                            {() => (
-                              <View class="gap-3">
-                                <Transcript botId={current().botId} items={current().items} />
-                                <Composer
-                                  botId={current().botId}
-                                  cancellable={current().cancellable}
-                                  archived={selected().archived}
-                                  hostRunning={hostReady()}
-                                />
-                              </View>
-                            )}
-                          </Each>
-                        )}
-                      </If>
-                    </View>
-                  )}
-                </If>
+              <If
+                when={selectedBot()}
+                else={
+                  <Text class="text-sm text-muted-foreground">
+                    {loaded().bots.length === 0 ? t("conversation.empty") : t("conversation.select")}
+                  </Text>
+                }
+              >
+                {(selected) => (
+                  <View class="gap-3">
+                    <If when={selected().archived}>
+                      <Text class="text-xs text-muted-foreground">{t("conversation.archivedHint")}</Text>
+                    </If>
+                    <If
+                      when={conversation()}
+                      else={
+                        <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
+                          <Spinner />
+                          <Text class="text-sm text-muted-foreground">{t("conversation.loadingBot")}</Text>
+                        </View>
+                      }
+                    >
+                      {(current) => (
+                        // Keyed by Bot: a new Bot gets a fresh composer, so a draft or pending send never carries over.
+                        <Each of={[current().botId]} key={(id) => id}>
+                          {() => (
+                            <View class="gap-3">
+                              <Transcript botId={current().botId} items={current().items} />
+                              <Composer
+                                botId={current().botId}
+                                cancellable={current().cancellable}
+                                archived={selected().archived}
+                                hostRunning={hostReady()}
+                              />
+                            </View>
+                          )}
+                        </Each>
+                      )}
+                    </If>
+                  </View>
+                )}
               </If>
             </View>
           )}

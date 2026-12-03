@@ -48,7 +48,7 @@ export function buildOnboardingCliEntries(
       continue;
     }
     const status = runtimeStatus(runtime);
-    // ProfileEditor (#2546) allows picking signed-out models with guidance; first-run onboarding disables them.
+    // Signed-out models are disabled here as in the Bot sheet (#2699); availability.ts no longer selects them either.
     const selectable = choiceAvailability(choice, runtimes).selectable && status.key !== "signed-out";
     entries.push({ choice, runtime, status, selectable });
   }

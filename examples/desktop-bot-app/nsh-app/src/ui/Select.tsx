@@ -19,7 +19,10 @@ export interface UiSelectProps {
   onChange?: (value: string | null) => void;
 }
 
-/** Styled desktop dropdown select sharing unified popover chrome and keyboard navigation. */
+/**
+ * Styled desktop dropdown select sharing unified popover chrome and keyboard navigation. Adjacent items with the same
+ * `group` show under one muted section header.
+ */
 export function Select(props: UiSelectProps) {
   const shown = signal(false);
   trackOverlay(() => shown());
@@ -64,6 +67,7 @@ export function Select(props: UiSelectProps) {
       popupStartingClass={MOTION_CLASSES.popupStarting}
       popupEndingClass={MOTION_CLASSES.popupEnding}
       listClass="gap-0.5"
+      groupClass="px-2.5 pt-1.5 pb-0.5 text-xs font-semibold text-muted-foreground"
       itemClass={cx(
         "h-7 px-2.5 flex-row items-center text-sm text-popover-foreground focus:bg-accent focus:text-accent-foreground selected:font-semibold disabled:opacity-40",
         radiusClass("inner"),
