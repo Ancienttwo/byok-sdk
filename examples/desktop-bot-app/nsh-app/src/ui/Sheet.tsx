@@ -1,6 +1,7 @@
 import { Text, View, type JSX } from "nsh";
 import { Sheet as BaseSheet } from "nsh/base";
 import { IconButton } from "./Button.tsx";
+import { trackOverlay } from "./overlays.ts";
 import { cx } from "./tokens.ts";
 
 export interface UiSheetProps {
@@ -15,6 +16,7 @@ export interface UiSheetProps {
 
 /** Edge-anchored auxiliary drawer / inspector panel. */
 export function Sheet(props: UiSheetProps) {
+  trackOverlay(() => props.open);
   return (
     <BaseSheet
       testID={props.testID}

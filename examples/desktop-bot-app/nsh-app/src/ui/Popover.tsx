@@ -1,6 +1,7 @@
-import { Text, View, type JSX } from "nsh";
+import { signal, Text, View, type JSX } from "nsh";
 import { Popover as BasePopover, Tooltip as BaseTooltip } from "nsh/base";
 import { MOTION_CLASSES } from "./motion.ts";
+import { trackOverlay } from "./overlays.ts";
 import { cx, POPOVER_SURFACE_CLASS } from "./tokens.ts";
 
 export interface UiPopoverProps {
@@ -16,6 +17,8 @@ export interface UiPopoverProps {
 
 /** Trigger-anchored popover sharing unified elevated surface chrome. */
 export function Popover(props: UiPopoverProps) {
+  const shown = signal(Boolean(props.defaultOpen));
+  trackOverlay(() => props.open ?? shown());
   return (
     <BasePopover
       testID={props.testID}
@@ -28,7 +31,10 @@ export function Popover(props: UiPopoverProps) {
       popupClass={cx(POPOVER_SURFACE_CLASS, "p-3 gap-2", MOTION_CLASSES.popupTransition)}
       popupStartingClass={MOTION_CLASSES.popupStarting}
       popupEndingClass={MOTION_CLASSES.popupEnding}
-      onOpenChange={(e) => props.onOpenChange?.(e.open)}
+      onOpenChange={(e) => {
+        shown.set(e.open);
+        props.onOpenChange?.(e.open);
+      }}
     >
       {props.children}
     </BasePopover>

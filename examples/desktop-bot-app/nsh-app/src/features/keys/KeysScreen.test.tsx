@@ -6,7 +6,7 @@ import {
   type ModelRouteChange,
   type ModelRouteDraft,
 } from "@byok-sdk/keys/model-route";
-import { describe, expect, open, test, type App } from "nsh/test";
+import { describe, expect, open, test, type App, type OpenOptions } from "nsh/test";
 import type { CustodyChange } from "../../../../src/custody/protocol.ts";
 import { refusalOf, storedProfile, submitModelRoute } from "../../../../src/keys/submit.ts";
 import { createBridge } from "../../bridge.ts";
@@ -20,6 +20,15 @@ const RETURNING_BOT = {
   archived: false,
   state: "idle",
 };
+
+/** App.tsx on Settings › Agents › Pi provider keys, reached from the keyboard as a person does. */
+async function openKeys(options: OpenOptions): Promise<App> {
+  const app = await open("../../../App.tsx", options);
+  await app.keyboard.press("mod+,");
+  await app.press("id:settings-nav-agents");
+  await app.press("id:settings-agents-pi");
+  return app;
+}
 
 function makeStoredStatus(overrides: Partial<ProviderStatus> = {}): ProviderStatus {
   return {
@@ -80,7 +89,7 @@ describe("KeysScreen (#2461 Slice 2)", () => {
       configuration_pending: true,
     });
 
-    const app = await open("../../../App.tsx", {
+    const app = await openKeys({
       platform: "macos",
       width: 1200,
       height: 860,
@@ -125,7 +134,7 @@ describe("KeysScreen (#2461 Slice 2)", () => {
       message: "Cannot list provider keys while an app update or recovery action is running",
     });
 
-    const busyApp = await open("../../../App.tsx", {
+    const busyApp = await openKeys({
       platform: "macos",
       width: 1200,
       height: 860,
@@ -199,7 +208,7 @@ describe("KeysScreen (#2461 Slice 2)", () => {
     // returns can deadlock when that step is the one serving it (#2614).
     let app: App | undefined;
     let secretAtSubmit: string | null | undefined;
-    app = await open("../../../App.tsx", {
+    app = await openKeys({
       platform: "macos",
       width: 1200,
       height: 860,
@@ -266,7 +275,7 @@ describe("KeysScreen (#2461 Slice 2)", () => {
     });
     const submitPayloads: unknown[] = [];
 
-    const app = await open("../../../App.tsx", {
+    const app = await openKeys({
       platform: "macos",
       width: 1200,
       height: 860,
@@ -333,7 +342,7 @@ describe("KeysScreen (#2461 Slice 2)", () => {
     // Read as keys.submit arrives, without waiting on the test (see the configure test above).
     let app: App | undefined;
     let secretAtSubmit: string | null | undefined;
-    app = await open("../../../App.tsx", {
+    app = await openKeys({
       platform: "macos",
       width: 1200,
       height: 860,
@@ -377,7 +386,7 @@ describe("KeysScreen (#2461 Slice 2)", () => {
   });
 
   test("Windows KeysScreen inputs preserve CJK provider names cleanly", async () => {
-    const app = await open("../../../App.tsx", {
+    const app = await openKeys({
       platform: "windows",
       width: 1200,
       height: 860,
@@ -398,7 +407,7 @@ describe("KeysScreen (#2461 Slice 2)", () => {
   });
 
   test("at the 840 px minimum window width, the card header actions stay inside their header row", async () => {
-    const app = await open("../../../App.tsx", {
+    const app = await openKeys({
       platform: "linux",
       width: 840,
       height: 560,

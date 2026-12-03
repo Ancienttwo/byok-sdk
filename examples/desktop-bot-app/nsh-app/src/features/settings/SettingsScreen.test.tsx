@@ -106,41 +106,40 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       },
     };
     const app = await open("../../../App.tsx", options);
-    await app.press("id:nav-settings");
-    await app.waitFor("text:BYOK Bots — Settings");
-    await app.waitFor("id:settings-device");
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:settings-language");
+    await app.waitUntil(() => calls.some((call) => call.method === "settings.get"));
     const reads = calls.slice();
 
     await app.press("id:settings-language");
     await app.press("text:简体中文");
-    await app.waitFor("text:BYOK Bots — 设置");
-    expect(app.shows("text:通用")).toBe(true);
+    await app.waitFor("text:通用");
     expect(app.shows("text:设备")).toBe(true);
     expect(app.shows("text:运行中（1,234 个活动任务）")).toBe(true);
     expect(app.storage().language).toBe("zh-Hans");
 
     await app.press("id:settings-language");
     await app.press("text:繁體中文");
-    await app.waitFor("text:BYOK Bots — 設定");
-    expect(app.shows("text:一般")).toBe(true);
+    await app.waitFor("text:一般");
+    expect(app.shows("text:裝置")).toBe(true);
     expect(app.storage().language).toBe("zh-Hant");
 
     await app.press("id:settings-language");
     await app.press("text:跟隨系統");
     await app.waitFor("text:跟隨系統");
-    expect(app.shows("text:BYOK Bots — 設定")).toBe(true);
+    expect(app.shows("text:一般")).toBe(true);
     expect(app.storage().language).toBe("system");
     await app.setLocaleSettings({ languages: ["en-GB", "zh-TW"] });
-    await app.waitFor("text:BYOK Bots — Settings");
+    await app.waitFor("text:General");
     expect(calls).toEqual(reads);
     expect(starts).toBe(1);
 
     const reopened = await open("../../../App.tsx", { ...options, storage: { language: "zh-Hans" } });
-    await reopened.press("id:nav-settings");
-    await reopened.waitFor("text:BYOK Bots — 设置");
-    await reopened.press("id:nav-conversation");
+    await reopened.keyboard.press("mod+,");
+    await reopened.waitFor("text:通用");
+    await reopened.press("id:settings-back");
     await reopened.waitFor("text:Writer");
-    expect(reopened.shows("text:Writes")).toBe(true);
+    expect(reopened.shows("text:Model One")).toBe(true);
     await reopened.press("id:conv-new-by-role");
     await reopened.waitFor("text:写作助手");
     await reopened.press("id:conv-new-writer");
@@ -158,7 +157,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       storage: { priceConvention: "red_up" },
       modules: settingsShell(calls),
     });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
     await app.waitFor("text:Red up, green down");
     await app.press("id:settings-price-convention");
     await app.press("text:Follow language");
@@ -167,14 +166,18 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
 
   // Headless runs cannot send a Host state hint (a module stub gets the app's listener as data), so no test drives one;
   // the reads' source is the Host readiness and the Refresh count only.
-  test("loads device and settings only on section entry, and shows the device facts", async () => {
+  test("each page reads only what it shows, on entry, and Device shows the device facts", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: settingsShell(calls) });
     await app.waitUntil(() => count(calls, "k8.view") === 1);
     expect(count(calls, "settings.device")).toBe(0);
     expect(count(calls, "settings.get")).toBe(0);
 
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
+    await app.waitUntil(() => count(calls, "settings.get") === 1);
+    expect(count(calls, "settings.device")).toBe(0);
+
+    await app.press("id:settings-nav-device");
     await app.waitFor("id:settings-device");
     expect(app.shows("text:Running, connected")).toBe(true);
     expect(app.shows("text:Not measured: no observation yet")).toBe(true);
@@ -190,8 +193,10 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(count(calls, "settings.device")).toBe(1);
     expect(count(calls, "settings.get")).toBe(1);
 
-    await app.press("id:nav-keys");
-    await app.press("id:nav-settings");
+    await app.press("id:settings-nav-general");
+    await app.waitUntil(() => count(calls, "settings.get") === 2);
+    expect(count(calls, "settings.device")).toBe(1);
+    await app.press("id:settings-nav-device");
     await app.waitUntil(() => count(calls, "settings.device") === 2);
     expect(count(calls, "settings.get")).toBe(2);
   });
@@ -230,7 +235,8 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
         },
       },
     });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-mcp");
     await app.waitFor("text:Registry revision revision-1");
     expect(app.shows("text:Claude Code and Codex also load your own MCP settings.")).toBe(true);
     expect(app.shows("text:Ready")).toBe(true);
@@ -283,7 +289,8 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
         },
       },
     });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-skills");
     return app;
   }
 
@@ -390,7 +397,8 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
         },
       },
     });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-skills");
     await app.waitUntil(() => app.shows("id:skill-review-status >> text:Missing"));
     await app.press("id:skills-reload");
     await app.waitUntil(() => app.shows("id:skill-review-status >> text:Invalid"));
@@ -404,7 +412,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
   test("Refresh reads again and resets the draft; the models come from the shared k8.view", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: settingsShell(calls) });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-dreaming-form");
     expect(app.accessibility("id:settings-dreaming-switch")?.checked).toBe("true");
 
@@ -417,7 +425,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.waitUntil(() => count(calls, "settings.get") === 2);
     await app.waitUntil(() => app.accessibility("id:settings-dreaming-switch")?.checked === "true");
     expect(app.accessibility("id:settings-dreaming-model-m2")?.label).toBe("Model Two");
-    expect(count(calls, "settings.device")).toBe(2);
+    expect(count(calls, "settings.device")).toBe(0);
     expect(count(calls, "k8.view")).toBe(1);
   });
 
@@ -429,7 +437,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       height: 900,
       modules: settingsShell(calls, { dreaming: () => ({ enabled: true, models: ["gone"] }) }),
     });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-dreaming-model-gone");
     expect(app.accessibility("id:settings-dreaming-model-gone")?.label).toBe("gone (#1, no longer in the catalog)");
 
@@ -473,7 +481,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
           ),
       }),
     });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-dreaming-form");
     await app.press("id:settings-dreaming-model-m2");
     await app.press("id:settings-dreaming-save");
@@ -484,7 +492,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.enabled("id:settings-refresh")).toBe(true);
   });
 
-  test("a save that outlives a section switch keeps Refresh disabled and holds the remounted read until it settles", async () => {
+  test("a save that outlives a page switch keeps Refresh disabled and holds the remounted read until it settles", async () => {
     const calls: Call[] = [];
     let stored: DreamingSetting = { enabled: true, models: ["m1"] };
     let checkedWhileSaving: Promise<void> | undefined;
@@ -505,18 +513,18 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       }),
     });
 
-    // The handler drives the section switch before replying, even if waitUntil serves the save.
+    // The handler drives the page switch before replying, even if waitUntil serves the save.
     async function checkWhileSaving(): Promise<void> {
-      await app.press("id:nav-keys");
-      await app.press("id:nav-settings");
+      await app.press("id:settings-nav-device");
+      await app.waitUntil(() => count(calls, "settings.device") === 1);
+      await app.press("id:settings-nav-general");
       await app.waitFor("id:settings-refresh");
       expect(app.enabled("id:settings-refresh")).toBe(false);
       expect(app.shows("id:settings-dreaming-form")).toBe(false);
-      await app.waitUntil(() => count(calls, "settings.device") === 2);
       expect(count(calls, "settings.get")).toBe(1);
     }
 
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-dreaming-form");
     await app.press("id:settings-dreaming-model-m2");
     await app.press("id:settings-dreaming-save");
@@ -547,14 +555,14 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     });
 
     async function checkWhileSaving(): Promise<void> {
-      await app.press("id:nav-keys");
-      await app.press("id:nav-settings");
+      await app.press("id:settings-nav-mcp");
+      await app.press("id:settings-nav-general");
       await app.waitFor("id:settings-refresh");
-      await app.press("id:nav-keys");
+      await app.press("id:settings-back");
       await app.waitFor("id:settings-section", { state: "gone" });
     }
 
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-dreaming-form");
     await app.press("id:settings-dreaming-model-m2");
     await app.press("id:settings-dreaming-save");
@@ -579,7 +587,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       return answer(method, params);
     };
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, clock: {}, modules });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-dreaming-form");
     expect(app.enabled("id:settings-dreaming-save")).toBe(true);
 
@@ -601,7 +609,8 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       height: 900,
       modules: settingsShell(calls, { host: { state: "starting" } }),
     });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-device");
     await app.waitFor("id:settings-diagnostics-note");
     expect(app.shows("text:Start or restart the Host to export diagnostics.")).toBe(true);
     expect(app.enabled("id:settings-diagnostics-btn")).toBe(false);
@@ -615,13 +624,17 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
   test("at the 840 px minimum window width, the version policy and agent status badges stay inside their rows", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", { platform: "linux", width: 840, height: 560, modules: settingsShell(calls) });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-device");
     await app.waitFor("id:settings-runtime-codex-verdict");
     for (const id of ["pi", "codex"]) {
       const row = app.layout(`id:settings-runtime-${id}`)!;
       const badge = app.layout(`id:settings-runtime-${id}-verdict`)!;
       expect(badge.x + badge.width <= row.x + row.width).toBe(true);
-
+    }
+    await app.press("id:settings-nav-agents");
+    await app.waitFor("id:settings-agent-codex-status");
+    for (const id of ["pi", "codex"]) {
       const agentRow = app.layout(`id:settings-agent-${id}`)!;
       const agentBadge = app.layout(`id:settings-agent-${id}-status`)!;
       expect(agentBadge.x + agentBadge.width <= agentRow.x + agentRow.width).toBe(true);
@@ -707,7 +720,8 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       }),
     });
 
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-agents");
     await app.waitFor("id:settings-agents");
 
     expect(app.accessibility("id:settings-agent-claude-status")?.label).toBe("signed out");
@@ -739,7 +753,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(initialCalls).toHaveLength(1);
     expect(initialCalls[0]?.params).toBeNull();
 
-    // Check again sends { checkAuth: true } without reloading settings.get.
+    // Check again sends { checkAuth: true } without reading settings.get again (General read it once on the way).
     await app.press("id:settings-agents-check-again");
     await app.waitUntil(() => checked && app.accessibility("id:settings-agent-claude-status")?.label === "signed in");
     expect(app.shows("id:settings-agent-claude-signin")).toBe(false);
@@ -798,7 +812,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
 });
 
 describe("in-app updates (#2462)", () => {
-  /** App.tsx on Settings, with `update` answering the check; every updater call lands in the returned list. */
+  /** App.tsx on Settings › Updates, with `update` answering the check; every updater call lands in the returned list. */
   async function openUpdates(update: unknown) {
     const updates: string[] = [];
     const answer = (name: string, result: unknown) => () => {
@@ -817,7 +831,8 @@ describe("in-app updates (#2462)", () => {
         },
       },
     });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-updates");
     await app.waitFor("id:update-check");
     return { app, updates };
   }
@@ -833,7 +848,7 @@ describe("in-app updates (#2462)", () => {
     expect(app.shows("id:update-download")).toBe(false);
   });
 
-  test("check, download and install run in order, the staged update survives a section switch, and only the confirmation installs", async () => {
+  test("check, download and install run in order, the staged update survives a page switch, and only the confirmation installs", async () => {
     const { app, updates } = await openUpdates(INSTALLABLE);
     await app.press("id:update-check");
     await app.waitFor("id:update-available");
@@ -841,9 +856,9 @@ describe("in-app updates (#2462)", () => {
     await app.waitFor("id:update-install");
     expect(app.shows("id:update-check")).toBe(false);
 
-    await app.press("id:nav-keys");
+    await app.press("id:settings-nav-general");
     await app.waitFor("id:update-card", { state: "gone" });
-    await app.press("id:nav-settings");
+    await app.press("id:settings-nav-updates");
     await app.waitFor("id:update-install");
 
     await app.press("id:update-install");

@@ -76,7 +76,9 @@ function activityShell(
 
 async function openActivity(modules: ReturnType<typeof activityShell>) {
   const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules });
-  await app.press("id:nav-activity");
+  // The inspector's Activity tab (View › Activity Tab, mod+alt+1).
+  await app.waitFor(`id:conv-bot-${RETURNING_BOT.id}`);
+  await app.keyboard.press("mod+alt+1");
   return app;
 }
 
@@ -96,7 +98,8 @@ describe("ActivityScreen (#2461 Slice 5)", () => {
     await app.waitUntil(() => calls.some((call) => call.method === "k8.view"));
     expect(cardReads(calls)).toBe(0);
 
-    await app.press("id:nav-activity");
+    await app.waitFor(`id:conv-bot-${RETURNING_BOT.id}`);
+    await app.keyboard.press("mod+alt+1");
     await app.waitFor("id:activity-card-task-a");
     expect(app.accessibility("id:activity-card-task-a-toggle")?.expanded).toBe(false);
     expect(app.shows("text:Working on task-a")).toBe(false);
@@ -108,8 +111,9 @@ describe("ActivityScreen (#2461 Slice 5)", () => {
     await app.press("id:activity-card-task-a-toggle");
     await app.waitFor("text:Working on task-a");
 
-    await app.press("id:nav-settings");
-    await app.press("id:nav-keys");
+    await app.keyboard.press("mod+alt+2");
+    await app.waitFor("id:activity-section", { state: "gone" });
+    await app.keyboard.press("mod+,");
     await app.wait(50);
     expect(cardReads(calls)).toBe(1);
   });

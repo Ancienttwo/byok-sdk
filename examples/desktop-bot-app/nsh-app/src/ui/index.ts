@@ -14,6 +14,7 @@ export { ListItem, type ListItemProps } from "./ListItem.tsx";
 export { MarkdownView, type MarkdownViewProps } from "./MarkdownView.tsx";
 export { Menu, MenuItem, MenuSeparator, type UiMenuItemProps, type UiMenuProps } from "./Menu.tsx";
 export { dialogAnimation, MOTION_CLASSES } from "./motion.ts";
+export { overlayOpen } from "./overlays.ts";
 export { Popover, Tooltip, type UiPopoverProps, type UiTooltipProps } from "./Popover.tsx";
 export { Progress, type UiProgressProps } from "./Progress.tsx";
 export { Select, type SelectOption, type UiSelectProps } from "./Select.tsx";
