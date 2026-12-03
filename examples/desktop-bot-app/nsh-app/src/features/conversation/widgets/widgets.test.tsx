@@ -302,13 +302,16 @@ describe("read-only widget cards (ADR-053)", () => {
     await app.press("label:Expand Close, moving averages and volume");
     await app.press("role:tab[Data]");
     expect(app.shows("id:inspector >> id:widget-inspector-details")).toBe(true);
+    // Each move waits for the old place to clear: a closing Sheet stays mounted while it animates out, so an unscoped
+    // `role:tab[Data]` could match both copies.
     await app.setViewport(1024, 900);
     await app.waitFor("id:widget-sheet-details");
-    expect(app.shows("id:inspector")).toBe(false);
-    expect(app.accessibility("role:tab[Data]")?.selected).toBe(true);
+    await app.waitFor("id:inspector", { state: "gone" });
+    expect(app.accessibility("id:widget-sheet-details >> role:tab[Data]")?.selected).toBe(true);
     await app.setViewport(1200, 900);
     await app.waitFor("id:inspector >> id:widget-inspector-details");
-    expect(app.accessibility("role:tab[Data]")?.selected).toBe(true);
+    await app.waitFor("id:widget-sheet-details", { state: "gone" });
+    expect(app.accessibility("id:widget-inspector-details >> role:tab[Data]")?.selected).toBe(true);
   });
 
   test("Technical details is a closed disclosure in the panel, and names the widget, rev, component, spec and state", async () => {
