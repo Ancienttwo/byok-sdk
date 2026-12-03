@@ -394,27 +394,33 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
     expect(lstatSync(path.join(env83.CURSOR_CONFIG_DIR!, 'acp-sessions')).isSymbolicLink()).toBe(true);
   });
 
-  it('falls back to a short POSIX temp root for createCursorReaderEnvironment when os.tmpdir() exceeds the 83-character budget', async () => {
-    const longTmp = mkdtempSync(path.join(os.tmpdir(), 'cursor-reader-long-tmpdir-'));
-    dirs.push(longTmp);
-    const nestedLongTmp = path.join(longTmp, 'nested-tmpdir-exceeding-fifty-chars');
-    mkdirSync(nestedLongTmp);
-    expect(nestedLongTmp.length).toBeGreaterThan(50);
-    vi.spyOn(os, 'tmpdir').mockReturnValue(nestedLongTmp);
+  it('keeps createCursorReaderEnvironment in a 51-char os.tmpdir() and falls back to a short POSIX temp root at 57 chars', async () => {
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'cr-')));
+    dirs.push(base);
+    const pad51 = 51 - base.length - 1;
+    expect(pad51).toBeGreaterThan(0);
+    const tmp51 = path.join(base, 'a'.repeat(pad51));
+    const tmp57 = path.join(base, 'b'.repeat(pad51 + 6));
+    mkdirSync(tmp51);
+    mkdirSync(tmp57);
+    const shortRoot = realpathSync(process.platform === 'darwin' ? '/private/tmp' : '/tmp');
 
-    const reader = await createCursorReaderEnvironment({ SAFE_VAR: 'keep', CURSOR_DATA_DIR: '/ambient' });
-    const readerRoot = path.dirname(reader.env.CURSOR_DATA_DIR!);
-    try {
-      expect(reader.env.CURSOR_DATA_DIR!.length).toBeLessThanOrEqual(83);
-      expect(readerRoot.startsWith(realpathSync(process.platform === 'darwin' ? '/private/tmp' : '/tmp'))).toBe(true);
-      expect(statSync(readerRoot).mode & 0o777).toBe(0o700);
-      expect(statSync(reader.env.CURSOR_CONFIG_DIR!).mode & 0o777).toBe(0o700);
-      expect(statSync(reader.env.CURSOR_DATA_DIR!).mode & 0o777).toBe(0o700);
-      expect(reader.env.SAFE_VAR).toBe('keep');
-    } finally {
-      await reader.close();
+    for (const [candidateTmp, expectedParent] of [[tmp51, tmp51], [tmp57, shortRoot]] as const) {
+      vi.spyOn(os, 'tmpdir').mockReturnValue(candidateTmp);
+      const reader = await createCursorReaderEnvironment({ SAFE_VAR: 'keep', CURSOR_DATA_DIR: '/ambient' });
+      const readerRoot = path.dirname(reader.env.CURSOR_DATA_DIR!);
+      try {
+        expect(path.dirname(readerRoot)).toBe(expectedParent);
+        expect(reader.env.CURSOR_DATA_DIR!.length).toBeLessThanOrEqual(83);
+        expect(statSync(readerRoot).mode & 0o777).toBe(0o700);
+        expect(statSync(reader.env.CURSOR_CONFIG_DIR!).mode & 0o777).toBe(0o700);
+        expect(statSync(reader.env.CURSOR_DATA_DIR!).mode & 0o777).toBe(0o700);
+        expect(reader.env.SAFE_VAR).toBe('keep');
+      } finally {
+        await reader.close();
+      }
+      expect(existsSync(readerRoot)).toBe(false);
     }
-    expect(existsSync(readerRoot)).toBe(false);
   });
 
   it('reports missing login for create, resume and model discovery without starting authentication', async () => {

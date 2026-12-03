@@ -12,7 +12,7 @@ const CURSOR_ACP_SESSIONS_NAME = 'acp-sessions';
 const CURSOR_ISOLATED_ENV_NAMES = new Set(['CURSOR_CONFIG_DIR', 'CURSOR_DATA_DIR']);
 // cursor-agent 2026.11.22-e9042b2 paths.js d(t) checks path.length <= 83 on POSIX and silently falls back to /tmp/.cursor/<cwd-slug> if longer.
 const CURSOR_DATA_DIR_MAX_LENGTH = 83;
-const CURSOR_READER_TEMP_PREFIX = 'byok-cursor-reader-';
+const CURSOR_READER_TEMP_PREFIX = 'byok-cr-';
 const CURSOR_READER_PROBE_DIR_NAME = `${CURSOR_READER_TEMP_PREFIX}000000`;
 
 const startFailure = (reason: string, cause?: unknown) =>
