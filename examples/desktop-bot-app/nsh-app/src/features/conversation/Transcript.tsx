@@ -6,12 +6,13 @@ import {
   actOnItem, historyUnfolded, itemActionDraft, selectedBotId, setHistoryUnfolded, setItemActionValues, setWidgetConfirmation,
   widgetConfirmation,
 } from "../../store.ts";
+import { dropWidgetDetail, openWidgetDetail, widgetDetail } from "../../store.ts";
 import { Button, Card, Input, MarkdownView, Separator, Surface } from "../../ui/index.ts";
 import type { HostItem } from "../../../../src/widgets/types.ts";
 import { actionItem, WidgetConfirmation } from "./widgets/ActionCard.tsx";
 import { isLocked, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./widgets/actions.ts";
 import { loadWidgetTranslations, type PanelTab } from "./widgets/catalog.ts";
-import { WidgetCard, WidgetPanel } from "./widgets/WidgetCard.tsx";
+import { WidgetCard, WidgetDetailSheet } from "./widgets/WidgetCard.tsx";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
 
 type Item<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind: K }>;
@@ -226,13 +227,6 @@ function widgetStatus(itemKey: string): SubmissionStatus {
   return draft.error === null ? IDLE : { state: "failed", message: errorText(draft.error) };
 }
 
-/** The Expand panel of one widget, and the way back to its opener. */
-interface Expansion {
-  readonly id: string;
-  readonly open: boolean;
-  readonly restoreFocus: RestoreFocus;
-}
-
 /** What the transcript keeps for its widget rows, by widget id. */
 interface WidgetOwner {
   tab: (id: string) => number;
@@ -295,19 +289,10 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
     const request = widgetConfirmation();
     return request === null ? null : widget(request.widgetId);
   };
-  // The panel closes through `open`, with its opener still mounted, and leaves with its widget. The opener's focus
-  // return lives as long as the expansion: it is kept with the widget id and goes when the widget leaves.
-  const expansion = signal<Expansion | null>(null);
-  const panelTab = signal<PanelTab>("data");
+  // The store keeps the one detail panel (#2702 D11). It leaves with its widget, and with this transcript.
   const expandedItem = () => {
-    const current = expansion();
-    return current === null ? null : widget(current.id);
-  };
-  const closePanel = () => {
-    const current = untracked(() => expansion());
-    if (current === null || !current.open) return;
-    expansion.set({ ...current, open: false });
-    current.restoreFocus();
+    const detail = widgetDetail();
+    return detail === null || detail.botId !== props.botId ? null : widget(detail.widgetId);
   };
   // The confirmation closes when its request clears, and returns focus to its Submit button if still mounted.
   let restoreConfirmationFocus: RestoreFocus | undefined;
@@ -322,15 +307,12 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
     if (widgetConfirmation() !== null && askedItem() === null) untracked(closeConfirmation);
   });
   effect(() => {
-    if (expansion() === null || expandedItem() !== null) return;
-    untracked(() => {
-      closePanel();
-      expansion.set(null);
-    });
+    if (widgetDetail() !== null && expandedItem() === null) untracked(dropWidgetDetail);
   });
   cleanup(() => {
     restoreConfirmationFocus = undefined;
     setWidgetConfirmation(null);
+    dropWidgetDetail();
   });
 
   const submit = (id: string, submission: WidgetSubmission) =>
@@ -338,10 +320,7 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
   const owner: WidgetOwner = {
     tab: (id) => tabs().get(id) ?? 0,
     setTab: (id, tab) => tabs.update((current) => new Map(current).set(id, tab)),
-    expand: (id, restoreFocus, tab) => {
-      panelTab.set(tab);
-      expansion.set({ id, open: true, restoreFocus });
-    },
+    expand: (id, restoreFocus, tab) => openWidgetDetail(props.botId, id, tab, restoreFocus),
     confirm: (request, restoreFocus) => {
       restoreConfirmationFocus = restoreFocus;
       setWidgetConfirmation(request);
@@ -399,20 +378,7 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
           );
         }}
       </Each>
-      <If when={expandedItem()}>
-        {(item) => (
-          <WidgetPanel
-            item={item()}
-            open={expansion()?.open === true}
-            tab={panelTab()}
-            onTabChange={(tab) => panelTab.set(tab)}
-            onOpenChange={(open) => {
-              if (!open) closePanel();
-            }}
-            priceConvention={priceConventionOverride()}
-          />
-        )}
-      </If>
+      <If when={expandedItem()}>{(item) => <WidgetDetailSheet item={item()} />}</If>
     </View>
   );
 }

@@ -20,6 +20,7 @@ import {
   INSPECTOR_TABS,
   showMainWindow,
   trayStatusLabel,
+  type InspectorPane,
   type InspectorTab,
   type SettingsPage,
   type ShellStart,
@@ -47,7 +48,7 @@ export interface ApplicationMenuBuildOptions extends TrayMenuBuildOptions {
   readonly bots: readonly MenuBot[];
   readonly selectedBotId: string | null;
   /** The inspector's open tab, or null while it is closed. */
-  readonly inspector: InspectorTab | null;
+  readonly inspector: InspectorPane | null;
   /** A listed, not archived Bot is selected: Edit Bot… can open its profile. */
   readonly botEditable: boolean;
   /** That Bot can take commands too (the Host runs): Clear Context and Archive Bot… can act. */

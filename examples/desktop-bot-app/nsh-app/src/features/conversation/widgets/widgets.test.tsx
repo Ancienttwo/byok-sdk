@@ -1,7 +1,10 @@
 import { describe, expect, open, test, type App } from "nsh/test";
+import type { BotView, ConversationItem } from "../../../../../src/host/conversation/view.ts";
+import { GOLDEN } from "../../../../../src/widgets/fixtures.ts";
 import config from "../../../../nsh.json";
 
-const launch = () => open("./widgets.fixture.tsx", { platform: "macos", width: 1200, height: 900 });
+/** At 1200 pt the detail panel opens in the inspector column; below 1100 pt in a Sheet (#2702 D11). */
+const launch = (width = 1200) => open("./widgets.fixture.tsx", { platform: "macos", width, height: 900 });
 
 /** A light theme color as `spanStyle` reports it. */
 const color = (name: "price-up" | "price-down") => `${config.theme.cssVars.light[name].toLowerCase()}ff`;
@@ -19,11 +22,23 @@ function height(app: App, id: string): number {
 
 const notice = (app: App, id: string, text: string) => app.shows(`id:${id}-notice >> text:${text}`);
 
+/** Whether any shown text names a widget's id and rev: only the detail panel's Technical details may (#2694 D12). */
+const showsRevision = (app: App) => app.texts().some((text) => / · revision \d/.test(text));
+
+/** Opens the card's detail panel, reads its Technical details, and closes it again (the fixture is 1200 pt wide). */
+async function technicalDetails(app: App, id: string): Promise<string[]> {
+  await app.press(`id:widget-${id}-expand`);
+  await app.press("id:widget-technical");
+  const lines = app.texts().filter((text) => text.startsWith(`${id} · `) || / · spec v\d+ · /.test(text));
+  await app.press("id:widget-inspector-close");
+  return lines;
+}
+
 describe("read-only widget cards (ADR-053)", () => {
-  test("each component draws its content, its as-of line and its audit footer", async () => {
+  test("each component draws its content and its as-of line, and its footer names no id or rev", async () => {
     const app = await launch();
     const cases: readonly [name: string, ...texts: string[]][] = [
-      ["w25", "Alert defaults", "Quiet hours", "22:00–08:00 HKT", "✓ Active", "w25 · revision 1"],
+      ["w25", "Alert defaults", "Quiet hours", "22:00–08:00 HKT", "✓ Active"],
       ["w26", "Tool-call log", "Latency (ms)"],
       ["populated list", "As of 2026-11-27", "HBLH above 50", "16:02 HKT", "✓", "Sent", "KWNE below 20"],
       ["w16", "Quotes delayed 15 min", "!", "Watchlist synced", "✓"],
@@ -34,7 +49,10 @@ describe("read-only widget cards (ADR-053)", () => {
     for (const [name, ...texts] of cases) {
       await show(app, name);
       for (const text of texts) expect(app.texts()).toContain(text);
+      expect(showsRevision(app)).toBe(false);
     }
+    await show(app, "w25");
+    expect(app.layout("id:widget-w25-source")?.height ?? 0).toBeGreaterThan(0);
     await show(app, "ready table");
     expect(app.count("id:widget-w26 >> role:table")).toBe(1);
     expect(app.count("id:widget-w26 >> role:columnheader")).toBe(1);
@@ -110,7 +128,9 @@ describe("read-only widget cards (ADR-053)", () => {
     expect(app.shows("text:Unsupported widget: relative_trend (spec version 1)")).toBe(false);
     expect(notice(app, "widget-w6", "Missing values: 3")).toBe(true);
     expect(app.texts()).toContain("HBLH · As of 2026-11-27");
-    expect(app.texts()).toContain("findata · get_relative_performance · w6 · revision 1");
+    expect(app.texts()).toContain("findata · get_relative_performance");
+    expect(showsRevision(app)).toBe(false);
+    expect(await technicalDetails(app, "w6")).toEqual(["w6 · revision 1", "relative_trend · spec v1 · degraded"]);
 
     // A moving average's warm-up nulls are not gaps (F2).
     await show(app, "price without volume");
@@ -173,34 +193,134 @@ describe("read-only widget cards (ADR-053)", () => {
     const before = height(app, "widget-w22");
     await app.press("id:next-rev");
     expect(app.shows("text:60%")).toBe(true);
-    expect(app.shows("text:w22 · revision 2")).toBe(true);
     expect(height(app, "widget-w22")).toBe(before);
+    expect(await technicalDetails(app, "w22")).toEqual(["w22 · revision 2", "progress · spec v1 · ready"]);
   });
 
-  test("a component that is not drawn or a newer spec version has no control", async () => {
+  test("upgrade_required says what to do, and keeps the component id and spec version in Technical details", async () => {
     const app = await launch();
     const cases = [
-      ["unknown component", "w99", "hologram", 1],
-      ["newer spec", "w92", "key_value", 2],
-      ["newer choice", "w95", "choice", 2],
+      ["unknown component", "w99", "Widget", "hologram", 1],
+      ["newer spec", "w92", "Details", "key_value", 2],
+      ["newer choice", "w95", "Choice", "choice", 2],
     ] as const;
-    for (const [name, id, component, version] of cases) {
+    for (const [name, id, title, component, version] of cases) {
       await show(app, name);
-      expect(app.shows(`text:Unsupported widget: ${component} (spec version ${version})`)).toBe(true);
+      expect(app.shows(`id:widget-${id} >> text:${title}`)).toBe(true);
+      expect(app.shows(`id:widget-${id} >> text:This widget needs a newer version of BYOK Bots.`)).toBe(true);
       expect(notice(app, `widget-${id}`, "Update the app to see this widget.")).toBe(true);
-      expect(app.count(`id:widget-${id} >> role:button`)).toBe(0);
+      // Only Check for updates… and Expand: no control of the component it cannot draw.
+      expect(app.count(`id:widget-${id} >> role:button`)).toBe(2);
+      expect(app.shows(`id:widget-${id} >> text:${component}`)).toBe(false);
+      expect(showsRevision(app)).toBe(false);
+      expect(await technicalDetails(app, id)).toEqual([
+        `${id} · revision 1`,
+        `${component} · spec v${version} · upgrade_required`,
+      ]);
     }
   });
 
-  test("Expand opens a panel with the Data table, and Escape closes it", async () => {
+  test("Check for updates… on an upgrade_required card opens Settings › Updates", async () => {
     const app = await launch();
+    await show(app, "unknown component");
+    expect(app.shows('text:route {"mode":"bots"}')).toBe(true);
+    await app.press("role:button[Check for updates…]");
+    expect(app.shows('text:route {"mode":"settings","page":"updates"}')).toBe(true);
+  });
+
+  test("ADR-053 D2: in a real List, every state keeps the card's height and the next row's Y", async () => {
+    const app = await launch();
+    await show(app, "states in a list");
+    const missing = () => app.texts().some((text) => /^Missing values: \d+$/.test(text));
+    const groups: Readonly<Record<string, readonly (() => boolean)[]>> = {
+      table: [
+        () => app.shows("id:widget-w50 >> role:table"),
+        () => notice(app, "widget-w50", "Showing 1 of 40"),
+        () => notice(app, "widget-w50", "There are no entries."),
+        () => notice(app, "widget-w50", "This card could not be drawn."),
+        () => notice(app, "widget-w50", "Update the app to see this widget."),
+      ],
+      change_list: [
+        () => app.shows("id:widget-w50 >> text:Harbourline Holdings"),
+        () => notice(app, "widget-w50", "There are no entries."),
+        () => notice(app, "widget-w50", "This card could not be drawn."),
+        () => notice(app, "widget-w50", "Update the app to see this widget."),
+      ],
+      financial_trend: [
+        () => !missing() && app.shows("id:widget-w50-notice"),
+        missing,
+        () => notice(app, "widget-w50", "Update the app to see this widget."),
+      ],
+    };
+    for (const [group, states] of Object.entries(groups)) {
+      await app.press(`id:state-${group}-0`);
+      expect(states[0]!()).toBe(true);
+      const card = app.layout("id:widget-w50");
+      const next = app.layout("id:state-next");
+      expect(card === null || next === null).toBe(false);
+      for (let index = 1; index < states.length; index += 1) {
+        await app.press(`id:state-${group}-${index}`);
+        expect(states[index]!()).toBe(true);
+        expect(app.layout("id:widget-w50")?.height).toBe(card!.height);
+        expect(app.layout("id:widget-w50")?.y).toBe(card!.y);
+        expect(app.layout("id:state-next")?.y).toBe(next!.y);
+      }
+    }
+  });
+
+  test("at 1200 pt Expand opens the details in the inspector column, and Close gives the focus back to Expand", async () => {
+    const app = await launch(1200);
     await show(app, "w17");
     await app.press("label:Expand Data connection");
-    expect(app.shows("role:tab[Data]")).toBe(true);
+    expect(app.shows("id:inspector >> id:widget-inspector-panel")).toBe(true);
+    expect(app.shows("id:inspector >> role:table[Data connection]")).toBe(true);
     expect(app.shows("role:tab[Chart]")).toBe(false);
-    expect(app.shows("role:table[Data connection]")).toBe(true);
+    expect(app.shows("id:widget-sheet-details")).toBe(false);
+    await app.press("role:button[Close widget details]");
+    expect(app.shows("id:inspector")).toBe(false);
+    expect(app.shows("role:table[Data connection]")).toBe(false);
+    // The focus is back on the Expand button, so Return presses it.
+    await app.keyboard.press("enter");
+    expect(app.shows("id:inspector >> role:table[Data connection]")).toBe(true);
+  });
+
+  test("at 1024 pt Expand opens the details in a Sheet, and Escape gives the focus back to Expand", async () => {
+    const app = await launch(1024);
+    await show(app, "w17");
+    await app.press("label:Expand Data connection");
+    expect(app.shows("id:widget-sheet-details >> role:table[Data connection]")).toBe(true);
+    expect(app.shows("id:inspector")).toBe(false);
     await app.keyboard.press("escape");
-    expect(app.shows("role:tab[Data]")).toBe(false);
+    expect(app.shows("role:table[Data connection]")).toBe(false);
+    await app.keyboard.press("enter");
+    expect(app.shows("id:widget-sheet-details >> role:table[Data connection]")).toBe(true);
+  });
+
+  test("open details move between the inspector and the Sheet as the window crosses 1100 pt, on the same tab", async () => {
+    const app = await launch(1200);
+    await show(app, "w04");
+    await app.press("label:Expand Close, moving averages and volume");
+    await app.press("role:tab[Data]");
+    expect(app.shows("id:inspector >> id:widget-inspector-details")).toBe(true);
+    await app.setViewport(1024, 900);
+    await app.waitFor("id:widget-sheet-details");
+    expect(app.shows("id:inspector")).toBe(false);
+    expect(app.accessibility("role:tab[Data]")?.selected).toBe(true);
+    await app.setViewport(1200, 900);
+    await app.waitFor("id:inspector >> id:widget-inspector-details");
+    expect(app.accessibility("role:tab[Data]")?.selected).toBe(true);
+  });
+
+  test("Technical details is a closed disclosure in the panel, and names the widget, rev, component, spec and state", async () => {
+    const app = await launch();
+    await show(app, "w04");
+    await app.press("label:Expand Close, moving averages and volume");
+    expect(app.accessibility("id:widget-technical")?.expanded).toBe(false);
+    expect(showsRevision(app)).toBe(false);
+    await app.press("role:button[Technical details]");
+    expect(app.accessibility("id:widget-technical")?.expanded).toBe(true);
+    expect(app.texts()).toContain("w4 · revision 1");
+    expect(app.texts()).toContain("price_trend · spec v1 · ready");
   });
 
   test("Expand on a finance card opens its Chart tab, and the Data tab holds its table", async () => {
@@ -312,10 +432,10 @@ describe("action widget cards (ADR-053 D7.5)", () => {
     await ask();
     await app.keyboard.press("mod+3");
     await closed();
-    expect(app.shows("text:w89 · revision 1")).toBe(true);
+    expect(app.shows("id:widget-w89")).toBe(true);
     staysClosed();
     await app.keyboard.press("mod+3");
-    expect(app.shows("text:w18 · revision 1")).toBe(true);
+    expect(app.shows("id:widget-w18")).toBe(true);
     staysClosed();
 
     // A call that starts, then fails.
@@ -367,7 +487,7 @@ describe("action widget cards (ADR-053 D7.5)", () => {
     await app.press("id:set-idle");
     expectState("✓ Submitted", false);
     await app.press("id:next-rev");
-    expect(app.shows("text:w20 · revision 2")).toBe(true);
+    expect(await technicalDetails(app, "w20")).toEqual(["w20 · revision 2", "choice · spec v1 · ready"]);
     expectState("✓ Submitted", false);
   });
 
@@ -376,7 +496,7 @@ describe("action widget cards (ADR-053 D7.5)", () => {
     await show(app, "w20");
     await choose(app, FREQUENCY, "Monthly, first trading day");
     await app.press("id:next-rev");
-    expect(app.shows("text:w20 · revision 2")).toBe(true);
+    expect(await technicalDetails(app, "w20")).toEqual(["w20 · revision 2", "choice · spec v1 · ready"]);
     expect(app.shows("text:Monthly, first trading day")).toBe(true);
     expect(app.enabled(FREQUENCY)).toBe(true);
     expect(app.enabled("id:widget-w20-submit")).toBe(true);
@@ -435,5 +555,73 @@ describe("the src/ui parts that widgets need", () => {
     expect(app.accessibility("id:indeterminate")?.value).toBe("Waiting");
     expect(app.shows("text:40%")).toBe(true);
     expect(app.shows("text:Waiting")).toBe(true);
+  });
+});
+
+describe("the detail panel in the app's inspector (#2702 D11)", () => {
+  const BOT: BotView = { id: "a", name: "Bot a", role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle" };
+  const MODELS = [{ id: "zai-chat", label: "ZAI Chat", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: false }];
+  const { item } = GOLDEN.find((fixture) => fixture.name === "w17")!;
+  const row = { ...item, key: item.id, folded: false } as ConversationItem;
+
+  /** A started shell whose Host runs and shows Bot a with the w17 widget. */
+  const shell = {
+    "byok-nsh-adapter": {
+      "ByokShell.start": { started: true, alreadyStarted: false, state: { state: "running", pid: 1, activeWork: 0 } },
+      "ByokShell.call": (method: string, params: { botId?: string | null }) => {
+        if (method === "keys.list") return [];
+        if (method === "k8.view") {
+          const view = { bots: [BOT], roles: [{ id: "writer" }], models: MODELS, busy: false };
+          return params.botId === "a" ? { ...view, conversation: { botId: "a", items: [row], cancellable: [] } } : view;
+        }
+        if (method === "activity.cards") return [];
+        return null;
+      },
+    },
+  };
+
+  async function openApp(width: number): Promise<App> {
+    const app = await open("../../../../App.tsx", { platform: "macos", width, height: 900, modules: shell });
+    await app.waitFor("id:conv-bot-a");
+    await app.press("id:conv-bot-a");
+    await app.waitFor("id:widget-w17");
+    return app;
+  }
+
+  test("at 1200 pt the details take the inspector, and closing them returns to the tab it showed", async () => {
+    const app = await openApp(1200);
+    await app.keyboard.press("mod+alt+2");
+    await app.waitFor("id:inspector-profile");
+    await app.press("label:Expand Data connection");
+    expect(app.shows("id:inspector >> id:widget-inspector-panel")).toBe(true);
+    expect(app.shows("id:inspector >> role:table[Data connection]")).toBe(true);
+    expect(app.shows("id:inspector-profile")).toBe(false);
+    expect(app.shows("id:widget-sheet-details")).toBe(false);
+    await app.press("id:widget-inspector-close");
+    expect(app.shows("id:inspector-profile")).toBe(true);
+    expect(app.accessibility("id:inspector-tab-profile")?.selected).toBe(true);
+
+    // A closed inspector opens for the details, and closes with them.
+    await app.keyboard.press("mod+alt+i");
+    expect(app.shows("id:inspector")).toBe(false);
+    await app.press("label:Expand Data connection");
+    expect(app.shows("id:inspector >> id:widget-inspector-panel")).toBe(true);
+    await app.press("id:widget-inspector-close");
+    expect(app.shows("id:inspector")).toBe(false);
+
+    // An inspector tab replaces the details.
+    await app.press("label:Expand Data connection");
+    await app.keyboard.press("mod+alt+2");
+    expect(app.shows("id:widget-inspector-panel")).toBe(false);
+    expect(app.shows("id:inspector-profile")).toBe(true);
+  });
+
+  test("at 1024 pt the details open in a Sheet and the inspector stays closed", async () => {
+    const app = await openApp(1024);
+    await app.press("label:Expand Data connection");
+    expect(app.shows("id:widget-sheet-details >> role:table[Data connection]")).toBe(true);
+    expect(app.shows("id:inspector")).toBe(false);
+    await app.keyboard.press("escape");
+    expect(app.shows("role:table[Data connection]")).toBe(false);
   });
 });

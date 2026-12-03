@@ -6,7 +6,7 @@ import type { WindowRef } from "nsh/desktop";
 import type { SaveBotParams } from "../../src/bridge/domains/k8.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { BotProfile } from "../../src/host/store/types.ts";
-import type { BotView } from "../../src/host/conversation/view.ts";
+import type { BotView, ConversationItem } from "../../src/host/conversation/view.ts";
 import type { DeviceParams, DeviceView, DreamingSetting, HostSettings } from "../../src/host/settings/types.ts";
 import type {
   AddSkillFolderParams, LoginItemView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams, SkillsLibraryView,
@@ -14,11 +14,14 @@ import type {
 } from "../../src/bridge/domains/settings.ts";
 import type { ShellView } from "../../src/bridge/domains/shell.ts";
 import type { ConfirmationRequest } from "./features/conversation/widgets/actions.ts";
+import type { PanelTab } from "./features/conversation/widgets/catalog.ts";
 import type { BridgeMethods, SupervisedHostState } from "../../src/bridge/protocol.ts";
 import { BridgeCallError, bridge, toBridgeCallError } from "./bridge.ts";
 
 export type AppearanceMode = "light" | "dark" | "system";
 export type InspectorTab = "activity" | "profile" | "memory";
+/** What the inspector shows: one of its tabs, or a widget's detail panel (DESIGN.md §12, #2702 D11). */
+export type InspectorPane = InspectorTab | "widget";
 export type SettingsPage = "general" | "device" | "agents" | "agents/pi" | "skills" | "mcp" | "updates" | "recovery";
 /** The window's one route (DESIGN.md §16). `gallery` exists in development builds only. */
 export type Route =
@@ -48,6 +51,7 @@ const stateHintCountSignal = signal(0);
 const appearanceSignal = signal<AppearanceMode>("system");
 const routeSignal = signal<Route>({ mode: "bots" });
 const inspectorSignal = signal<InspectorTab | null>(null);
+const windowWidthSignal = signal(0);
 const botQuerySignal = signal("");
 const botSearchRequestsSignal = signal(0);
 const newBotMenuOpenSignal = signal(false);
@@ -210,7 +214,7 @@ export function setHistoryUnfolded(botId: string, unfolded: boolean): void {
  */
 export const activityCards = resource(
   () =>
-    hostReady() && routeSignal().mode === "bots" && inspectorSignal() === "activity"
+    hostReady() && routeSignal().mode === "bots" && inspector() === "activity"
       ? { tick: stateHintCount() + activityReloadSignal() }
       : false,
   async (): Promise<ActivityCard[]> => await bridge.call("activity.cards", undefined),
@@ -446,8 +450,80 @@ export const appearance = () => appearanceSignal();
 /** The window's route (no hidden mounted trees). */
 export const route = () => routeSignal();
 
-/** The open inspector tab, or null while the inspector is closed. */
-export const inspector = () => inspectorSignal();
+/**
+ * What the inspector shows, or null while it is closed: a widget's detail panel while one is open in a window at least
+ * {@link INSPECTOR_MIN_WINDOW_WIDTH} wide, else its open tab. The tab stays underneath the panel, so closing the panel
+ * returns to it, or closes an inspector that the panel opened.
+ */
+export const inspector = (): InspectorPane | null => (widgetDetailInInspector() ? "widget" : inspectorSignal());
+
+/**
+ * A widget's detail panel (#2702 D11): which widget and tab, whether Technical details is open, and the way back to the
+ * card's Expand button. It closes through `open`, so its `Sheet` leaves with its opener still mounted; the transcript
+ * forgets it when the widget leaves or the transcript unmounts.
+ */
+export interface WidgetDetail {
+  readonly botId: string;
+  readonly widgetId: string;
+  readonly tab: PanelTab;
+  readonly technical: boolean;
+  readonly open: boolean;
+  readonly restoreFocus: () => void;
+}
+
+const widgetDetailSignal = signal<WidgetDetail | null>(null);
+
+export const widgetDetail = () => widgetDetailSignal();
+
+/** True while the open detail panel shows in the inspector column: Bots mode, and a window at least 1100 pt wide. */
+export const widgetDetailInInspector = () =>
+  widgetDetailSignal()?.open === true &&
+  routeSignal().mode === "bots" &&
+  windowWidthSignal() >= INSPECTOR_MIN_WINDOW_WIDTH;
+
+/** The widget item of the open detail panel, from the selected Bot's conversation (the inspector reads it here). */
+export function widgetDetailItem(): Extract<ConversationItem, { kind: "widget" }> | null {
+  const detail = widgetDetailSignal();
+  const conversation = k8View()?.conversation;
+  if (detail === null || conversation === undefined || conversation.botId !== detail.botId) return null;
+  return (
+    conversation.items.find(
+      (item): item is Extract<ConversationItem, { kind: "widget" }> => item.kind === "widget" && item.id === detail.widgetId,
+    ) ?? null
+  );
+}
+
+/** Expand: opens the detail panel of `widgetId` on `tab`; `restoreFocus` gives the focus back to its opener on close. */
+export function openWidgetDetail(botId: string, widgetId: string, tab: PanelTab, restoreFocus: () => void): void {
+  widgetDetailSignal.set({ botId, widgetId, tab, technical: false, open: true, restoreFocus });
+}
+
+export function setWidgetDetailTab(tab: PanelTab): void {
+  widgetDetailSignal.update((current) => (current === null ? null : { ...current, tab }));
+}
+
+export function setWidgetDetailTechnical(technical: boolean): void {
+  widgetDetailSignal.update((current) => (current === null ? null : { ...current, technical }));
+}
+
+/** Closes the detail panel and gives the focus back to its card's Expand button, if that is still mounted. */
+export function closeWidgetDetail(): void {
+  const current = untracked(() => widgetDetailSignal());
+  if (current === null || !current.open) return;
+  widgetDetailSignal.set({ ...current, open: false });
+  current.restoreFocus();
+}
+
+/** Forgets the detail panel: its widget left the transcript, or the transcript unmounted. */
+export function dropWidgetDetail(): void {
+  widgetDetailSignal.set(null);
+}
+
+/** Another inspector tab, or closing the inspector, replaces a detail panel that shows there. */
+function leaveWidgetDetailInInspector(): void {
+  if (!untracked(widgetDetailInInspector)) return;
+  widgetDetailSignal.update((current) => (current === null ? null : { ...current, open: false }));
+}
 
 /** Dismisses the first-run agent picker for the rest of the current session. */
 export function dismissOnboarding(): void {
@@ -517,7 +593,9 @@ export function toggleInspector(): void {
       inspectorSignal.set("activity");
       return;
     }
-    inspectorSignal.update((current) => (current === null ? "activity" : null));
+    const open = untracked(inspector) !== null;
+    leaveWidgetDetailInInspector();
+    inspectorSignal.set(open ? null : "activity");
   });
 }
 
@@ -525,13 +603,20 @@ export function toggleInspector(): void {
 export function showInspectorTab(tab: InspectorTab): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
+    leaveWidgetDetailInInspector();
     inspectorSignal.set(tab);
   });
 }
 
-/** Closes the inspector once the window becomes narrower than {@link INSPECTOR_MIN_WINDOW_WIDTH}. */
+/**
+ * Follows the window width: the inspector closes once the window becomes narrower than
+ * {@link INSPECTOR_MIN_WINDOW_WIDTH}, and a widget's detail panel moves between the inspector and a `Sheet` (#2702 D11).
+ */
 export function noteWindowWidth(width: number): void {
-  if (width < INSPECTOR_MIN_WINDOW_WIDTH) inspectorSignal.set(null);
+  batch(() => {
+    windowWidthSignal.set(width);
+    if (width < INSPECTOR_MIN_WINDOW_WIDTH) inspectorSignal.set(null);
+  });
 }
 
 /** The Bot list's search text. */

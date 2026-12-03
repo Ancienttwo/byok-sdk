@@ -297,11 +297,10 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       }),
     );
     await app.press("id:conv-bot-a");
-    await app.waitFor("text:w22 · revision 1");
+    await app.waitFor("text:35%");
     const card = app.layout("id:widget-w22");
     const next = app.layout("id:conv-row-e2");
-    await app.waitFor("text:w22 · revision 2", { timeout: 4000 });
-    expect(app.texts()).toContain("60%");
+    await app.waitFor("text:60%", { timeout: 4000 });
     expect(app.texts()).not.toContain("35%");
     expect(card === null || next === null).toBe(false);
     expect(app.layout("id:widget-w22")?.height).toBe(card!.height);
@@ -485,7 +484,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       }
     });
 
-    test("Expand opens the Data panel, Escape closes it, and it closes for good when its widget leaves", async () => {
+    test("Expand opens the Data panel in the inspector, Close closes it, and it closes for good when its widget leaves", async () => {
       const calls: Call[] = [];
       let present = true;
       const app = await openConversation(
@@ -498,7 +497,8 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.waitFor("id:widget-w17");
       await app.press("label:Expand Data connection");
       expect(app.shows(panel)).toBe(true);
-      await app.keyboard.press("escape");
+      // At 1280 pt the panel is in the inspector (#2702 D11); widgets.test.tsx covers the Sheet of a narrower window.
+      await app.press("id:widget-inspector-close");
       expect(app.shows(panel)).toBe(false);
       // The focus is back on the Expand button, so Return presses it.
       await app.keyboard.press("enter");
