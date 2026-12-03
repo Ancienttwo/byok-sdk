@@ -4,7 +4,7 @@ import { Toast as BaseToast, ToastStack as BaseToastStack, type ToastTransitionS
 import { IconButton } from "./Button.tsx";
 import { Icon } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, POPOVER_SURFACE_CLASS } from "./tokens.ts";
+import { cx, popoverSurfaceClass } from "./tokens.ts";
 
 export interface ToastNotice {
   id: string;
@@ -44,7 +44,7 @@ export function Toast(props: UiToastProps) {
       accessibilityLabel={title()}
       transitionStatus={props.notice.status ?? "present"}
       class={cx(
-        POPOVER_SURFACE_CLASS,
+        popoverSurfaceClass(),
         "w-80 px-4 py-3 flex-row items-start justify-between gap-3",
         MOTION_CLASSES.popupTransition,
       )}

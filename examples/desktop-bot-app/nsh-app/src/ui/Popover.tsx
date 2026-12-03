@@ -1,7 +1,7 @@
 import { Text, View, type JSX } from "nsh";
 import { Popover as BasePopover, Tooltip as BaseTooltip } from "nsh/base";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, POPOVER_SURFACE_CLASS } from "./tokens.ts";
+import { cx, popoverSurfaceClass } from "./tokens.ts";
 
 export interface UiPopoverProps {
   open?: boolean | null;
@@ -25,7 +25,7 @@ export function Popover(props: UiPopoverProps) {
       align={props.align ?? "start"}
       offset={6}
       trigger={props.trigger}
-      popupClass={cx(POPOVER_SURFACE_CLASS, "p-3 gap-2", MOTION_CLASSES.popupTransition)}
+      popupClass={cx(popoverSurfaceClass(), "p-3 gap-2", MOTION_CLASSES.popupTransition)}
       popupStartingClass={MOTION_CLASSES.popupStarting}
       popupEndingClass={MOTION_CLASSES.popupEnding}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}
@@ -49,7 +49,7 @@ export function Tooltip(props: UiTooltipProps) {
         <BaseTooltip
           placement={props.placement ?? "top"}
           offset={6}
-          class={cx(POPOVER_SURFACE_CLASS, "px-2.5 py-1.5", MOTION_CLASSES.popupTransition)}
+          class={cx(popoverSurfaceClass("inner"), "px-2.5 py-1.5", MOTION_CLASSES.popupTransition)}
           startingClass={MOTION_CLASSES.popupStarting}
           endingClass={MOTION_CLASSES.popupEnding}
         >
