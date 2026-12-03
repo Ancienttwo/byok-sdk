@@ -469,7 +469,7 @@ the real OS.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
-| Hover & press on accent controls (`Button` primary, `Checkbox`, `LinkText`, `MenuItem` check) | Same `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) and press scale as macOS; only the fill token differs (`accentClass`) | `motion-reduce:transition-none motion-reduce:active:scale-100` |
+| Hover & press on accent controls (`Button` primary and link, `Checkbox`, `RadioRow`, `LinkText`, `MenuItem` check) | Same `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) and press scale as macOS; only the fill token differs (`accentClass`) | `motion-reduce:transition-none motion-reduce:active:scale-100` |
 | Keyboard focus moving | `focusRingClass()` outline appears at once (`focus-visible:`), no transition, on both platforms | Identical |
 | Switch on / off (Fluent toggle) | Thumb `MOTION_CLASSES.switchThumb` (`duration-200 ease-in-out`), track fill and stroke `interactiveColor`; the On / Off word swaps at once | `motion-reduce:transition-none`: the thumb jumps to the end state; the checked state stays in `accessibilityState` |
 | Settings rows appearing (page swap) | Rows mount with the page, no stagger (`none`) | Identical |

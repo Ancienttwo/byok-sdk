@@ -1,7 +1,7 @@
 import { Text, View, type JSX } from "nsh";
 import { Radio as BaseRadio, RadioGroup as BaseRadioGroup } from "nsh/base";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, FOCUS_RING_CLASS, HAIRLINE_CLASS, radiusClass } from "./tokens.ts";
+import { accentClass, cx, focusRingClass, HAIRLINE_CLASS, radiusClass } from "./tokens.ts";
 
 export interface UiRadioGroupProps {
   /** What screen readers call the set, said as they enter it. */
@@ -53,18 +53,18 @@ export function RadioRow(props: UiRadioRowProps) {
         "min-h-14 px-4 py-2 flex-row items-center gap-3 hover:bg-accent disabled:opacity-50",
         props.separated && "border-t border-border",
         MOTION_CLASSES.interactiveColor,
-        FOCUS_RING_CLASS,
+        focusRingClass(),
       )}
     >
       <View
         accessibilityElementsHidden
         class={cx(
           "w-5 h-5 shrink-0 rounded-full items-center justify-center",
-          props.checked ? "bg-primary" : "border border-input",
+          props.checked ? accentClass("bar") : "border border-input",
         )}
       >
         <If when={props.checked}>
-          <View class="w-2 h-2 rounded-full bg-primary-foreground" />
+          <View class={cx("w-2 h-2 rounded-full", accentClass("onBar"))} />
         </If>
       </View>
       <View class="flex-1 min-w-0 gap-0.5">

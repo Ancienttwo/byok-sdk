@@ -88,7 +88,16 @@ export function radiusClass(role: RadiusRole): string {
  * fill, `checked` for a checked or mixed checkbox box, `selectedRing` for a selected button's ring, `bubble` /
  * `onBubble` for the user's message bubble.
  */
-export type AccentRole = "fill" | "onFill" | "text" | "bar" | "checked" | "selectedRing" | "bubble" | "onBubble";
+export type AccentRole =
+  | "fill"
+  | "onFill"
+  | "text"
+  | "bar"
+  | "onBar"
+  | "checked"
+  | "selectedRing"
+  | "bubble"
+  | "onBubble";
 
 // ADR-054 interim, as RADIUS_CLASSES: Windows takes Fluent's accent from the `windows-primary*` tokens.
 const ACCENT_CLASSES: Readonly<Record<PlatformLook, Readonly<Record<AccentRole, string>>>> = {
@@ -97,6 +106,7 @@ const ACCENT_CLASSES: Readonly<Record<PlatformLook, Readonly<Record<AccentRole, 
     onFill: "text-primary-foreground",
     text: "text-primary",
     bar: "bg-primary",
+    onBar: "bg-primary-foreground",
     checked: "checked:bg-primary checked:border-primary indeterminate:bg-primary indeterminate:border-primary",
     selectedRing: "selected:ring-2 selected:ring-ring",
     bubble: "bg-bubble-user",
@@ -107,6 +117,7 @@ const ACCENT_CLASSES: Readonly<Record<PlatformLook, Readonly<Record<AccentRole, 
     onFill: "text-windows-primary-foreground",
     text: "text-windows-primary",
     bar: "bg-windows-primary",
+    onBar: "bg-windows-primary-foreground",
     checked:
       "checked:bg-windows-primary checked:border-windows-primary indeterminate:bg-windows-primary indeterminate:border-windows-primary",
     selectedRing: "selected:ring-2 selected:ring-windows-primary",

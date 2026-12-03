@@ -11,7 +11,8 @@ import { accentClass, cx, focusRingClass, radiusClass, type RadiusRole } from ".
 export type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "danger" | "link" | "dangerGhost";
 export type ButtonSize = "sm" | "md" | "lg";
 
-// `primary` takes the platform accent (`accentClass`); the other variants are the same on every platform.
+// `primary` (fill) and `link` (text) take the platform accent (`accentClass`); the other variants are the same on every
+// platform.
 const VARIANT_CLASSES: Readonly<Record<Exclude<ButtonVariant, "primary">, string>> = {
   secondary:
     "bg-secondary hover:opacity-85 active:opacity-75",
@@ -27,12 +28,11 @@ const VARIANT_CLASSES: Readonly<Record<Exclude<ButtonVariant, "primary">, string
     "bg-transparent hover:bg-badge-danger active:opacity-80",
 };
 
-const TEXT_CLASSES: Readonly<Record<Exclude<ButtonVariant, "primary">, string>> = {
+const TEXT_CLASSES: Readonly<Record<Exclude<ButtonVariant, "primary" | "link">, string>> = {
   secondary: "text-secondary-foreground",
   outline: "text-foreground",
   ghost: "text-foreground",
   danger: "text-destructive-foreground",
-  link: "text-primary",
   dangerGhost: "text-destructive",
 };
 
@@ -40,7 +40,7 @@ const variantClass = (variant: ButtonVariant): string =>
   variant === "primary" ? accentClass("fill") : VARIANT_CLASSES[variant];
 
 const textClass = (variant: ButtonVariant): string =>
-  variant === "primary" ? accentClass("onFill") : TEXT_CLASSES[variant];
+  variant === "primary" ? accentClass("onFill") : variant === "link" ? accentClass("text") : TEXT_CLASSES[variant];
 
 const TEXT_WEIGHT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
   primary: "font-semibold",
