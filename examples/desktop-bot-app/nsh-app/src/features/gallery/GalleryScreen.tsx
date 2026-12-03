@@ -9,6 +9,7 @@ import { setPreviewHostState } from "../../store.ts";
 import {
   Avatar,
   Badge,
+  Bubble,
   Button,
   Card,
   CardContent,
@@ -28,9 +29,11 @@ import {
   Menu,
   MenuItem,
   MenuSeparator,
+  platformLook,
   Popover,
   Select,
   Separator,
+  setPlatformLookPreview,
   Sheet,
   Skeleton,
   Spinner,
@@ -94,6 +97,9 @@ export function GalleryScreen(props: GalleryScreenProps) {
   const popoverOpen = signal(false);
   const menuSelection = signal("None");
   const linkStatus = signal<() => string>(() => t("gallery.linkReady"));
+  const composerInput = signal("");
+  // The platform-look preview is global UI-layer state: leaving the Gallery draws with the OS's set again.
+  cleanup(() => setPlatformLookPreview(null));
 
   const handleSubmitSecret = async () => {
     if (!secretValue() || secretSubmitting()) {
@@ -398,6 +404,43 @@ export function GalleryScreen(props: GalleryScreenProps) {
           <Empty
             title={t("gallery.empty")}
             description={t("gallery.emptyDescription")}
+          />
+        </CardContent>
+      </Card>
+
+      {/* Texture & Platform Look (ADR-054) */}
+      <Card testID="gallery-texture">
+        <CardHeader>
+          <CardTitle>{t("gallery.texture")}</CardTitle>
+          <CardDescription>{t("gallery.textureDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Tabs testID="platform-look" accessibilityLabel={t("gallery.platformLook")}>
+            <Tab
+              testID="platform-look-macos"
+              selected={platformLook() === "macos"}
+              onPress={() => setPlatformLookPreview("macos")}
+            >
+              {t("gallery.platformMacos")}
+            </Tab>
+            <Tab
+              testID="platform-look-windows"
+              selected={platformLook() === "windows"}
+              onPress={() => setPlatformLookPreview("windows")}
+            >
+              {t("gallery.platformWindows")}
+            </Tab>
+          </Tabs>
+          <View class="items-end">
+            <Bubble testID="gallery-bubble" class="max-w-xl">{t("gallery.bubbleSample")}</Bubble>
+          </View>
+          <Textarea
+            testID="gallery-composer"
+            variant="composer"
+            value={composerInput()}
+            placeholder={t("gallery.composerPlaceholder")}
+            accessibilityLabel={t("gallery.composerLabel")}
+            onChange={(e) => composerInput.set(e.value)}
           />
         </CardContent>
       </Card>

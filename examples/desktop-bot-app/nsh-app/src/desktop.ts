@@ -250,6 +250,12 @@ const MAC_KEY_SYMBOLS: Readonly<Record<string, string>> = { mod: "⌘", cmd: "�
 const OTHER_KEY_NAMES: Readonly<Record<string, string>> = { mod: "Ctrl", cmd: "Win", alt: "Alt", shift: "Shift", ctrl: "Ctrl" };
 const KEY_NAMES: Readonly<Record<string, string>> = { escape: "Esc", enter: "Return", space: "Space", tab: "Tab" };
 
+/**
+ * Whether the window carries its own `…` application menu button: Windows and Linux show no global menu bar, macOS
+ * does (Shortcuts board). Components ask this and never read `platform` themselves.
+ */
+export const showsInWindowAppMenu = (): boolean => platform.os !== "macos";
+
 /** A keystroke as the platform writes it: `⇧⌘K` on macOS, `Ctrl+Shift+K` elsewhere. */
 export function shortcutLabel(shortcut: string, os: string = platform.os): string {
   const parts = shortcut.split("+");

@@ -2,6 +2,9 @@ import type { CollaborationState, Turn } from '@byok-sdk/bot-collaboration/host-
 import type { WidgetItemId } from '../../widgets/spec.ts';
 import type { HostItem } from '../../widgets/types.ts';
 import type { BotRow, TranscriptEntry, TurnRecord, WidgetRecord } from '../store/types.ts';
+import type { InlineApproval } from '../task-links.ts';
+
+export type { InlineApproval };
 
 /**
  * The conversation view model the Host projects for the renderer (#1499 s1.8). The store and K8 state are its only
@@ -11,10 +14,50 @@ import type { BotRow, TranscriptEntry, TurnRecord, WidgetRecord } from '../store
 /** A rail state, in priority order: the first that applies wins. */
 export type BotState = 'archived' | 'runtime_unavailable' | 'profile_updating' | 'waiting' | 'working' | 'idle';
 
+/**
+ * The rail's preview of a Bot's conversation (#2698 D1): its latest visible transcript row, the same row the
+ * conversation shows last among inputs, replies, clears and ended Turns. `at` is epoch ms; the renderer formats it.
+ * `text` is whitespace-collapsed and cut to {@link PREVIEW_MAX_CHARS} code points, ending in `…` when cut.
+ * `conclusion` is a {@link TurnEnd} conclusion.
+ */
+export type BotPreview =
+  | { readonly kind: 'input' | 'reply'; readonly text: string; readonly at: number }
+  | { readonly kind: 'clear'; readonly at: number }
+  | { readonly kind: 'ended'; readonly conclusion: string; readonly at: number };
+
 export interface BotView extends BotRow {
   readonly state: BotState;
   /** Why the Bot cannot run: a blocked or held Turn's code, or the failed persona delivery. */
   readonly reason?: string;
+  /** #2698 D1. Absent while the Bot has no visible row. */
+  readonly last?: BotPreview;
+  /**
+   * #2698 D2: the Bot's pending approvals, the sum of `summary.pendingApprovals` over the `activity.cards` whose `botId`
+   * is this Bot. The Host always sets it; the rail badge, tray and Dock read this one number.
+   */
+  readonly pendingApprovals?: number;
+}
+
+/** How many code points of a message the rail preview keeps. */
+export const PREVIEW_MAX_CHARS = 120;
+
+/**
+ * The open Turn's execution, for a `working` item (#2697 D3, D4).
+ *
+ * `turnId` and `taskId` are different ids. `turnId` is K8's Turn, stable for the Turn's life, and is what `k8.cancel`
+ * takes. `taskId` is the server task of the Turn's current execution generation (K8 derives it from the Turn id and the
+ * generation), and is what `activity.card`, `activity.approve` and `activity.reject` take. K8 starts a new generation,
+ * with a new task id, when it runs the Turn again, so the renderer reads `taskId` from the latest view and never derives
+ * or keeps it.
+ */
+export interface WorkingTask {
+  readonly taskId: string;
+  /** The device the task runs on (`settings.device` names this one). */
+  readonly deviceId: string;
+  /** When the server created the task, epoch ms. Absent until the task is offered. */
+  readonly startedAt?: number;
+  /** The task's pending approvals one can decide inline; the same items its activity card counts as pending. */
+  readonly approvals: readonly InlineApproval[];
 }
 
 export type Question = CollaborationState['questions'][string];
@@ -40,7 +83,9 @@ export type ConversationItem =
   | { readonly kind: 'input'; readonly key: string; readonly text: string; readonly at: number; readonly folded: boolean }
   | { readonly kind: 'reply'; readonly key: string; readonly text: string; readonly at: number; readonly folded: boolean }
   | { readonly kind: 'clear'; readonly key: string; readonly at: number }
-  | { readonly kind: 'working'; readonly key: string; readonly turnId: string; readonly draft?: Draft; readonly blocked?: string }
+  | ({ readonly kind: 'working'; readonly key: string; readonly turnId: string; readonly draft?: Draft; readonly blocked?: string }
+    /** Present once K8 holds an execution for the Turn; see {@link WorkingTask}. */
+    & Partial<WorkingTask>)
   | { readonly kind: 'ended'; readonly key: string; readonly folded: boolean; readonly end: TurnEnd }
   | { readonly kind: 'question'; readonly key: string; readonly id: string; readonly question: Question['value']; readonly answer?: string }
   /** The key is the widget's id. It stays the same when a `replaces` writes a new rev. */
@@ -62,19 +107,52 @@ export function openTurns(turns: Record<string, Turn>, botId: string): Turn[] {
   return Object.values(turns).filter(turn => turn.botId === botId && turn.conclusion === undefined);
 }
 
-/** The rail: every store Bot with the state K8 holds for it. */
-export function botViews(rows: readonly BotRow[], state: Pick<CollaborationState, 'turns' | 'questions'> & { team: { bots: Bots } }): BotView[] {
+/** What the rail shows besides K8's state, by Bot id. */
+export interface RailFacts {
+  readonly previews: ReadonlyMap<string, BotPreview>;
+  readonly pendingApprovals: ReadonlyMap<string, number>;
+}
+
+/** The rail: every store Bot with the state K8 holds for it, its preview and its pending approval count. */
+export function botViews(rows: readonly BotRow[], state: Pick<CollaborationState, 'turns' | 'questions'> & { team: { bots: Bots } }, facts: RailFacts): BotView[] {
   return rows.map(row => {
-    if (row.archived) return { ...row, state: 'archived' };
-    const open = openTurns(state.turns, row.id);
-    const stuck = open.find(turn => turn.status === 'blocked' || turn.held !== undefined || turn.profileFailure !== undefined);
-    if (stuck) return { ...row, state: 'runtime_unavailable', reason: stuck.profileFailure?.reason ?? stuck.blockedReason ?? stuck.held! };
-    const bot = state.team.bots[row.id];
-    if (!bot || bot.readyRevision !== bot.revision) return { ...row, state: 'profile_updating' };
-    const waiting = Object.values(state.questions).some(question => question.answer === undefined && state.turns[question.turnId]?.botId === row.id);
-    if (waiting) return { ...row, state: 'waiting' };
-    return { ...row, state: open.length > 0 ? 'working' : 'idle' };
+    const last = facts.previews.get(row.id);
+    return { ...botState(row, state), ...(last === undefined ? {} : { last }), pendingApprovals: facts.pendingApprovals.get(row.id) ?? 0 };
   });
+}
+
+/** A rail state, in priority order: the first that applies wins. */
+function botState(row: BotRow, state: Pick<CollaborationState, 'turns' | 'questions'> & { team: { bots: Bots } }): BotView {
+  if (row.archived) return { ...row, state: 'archived' };
+  const open = openTurns(state.turns, row.id);
+  const stuck = open.find(turn => turn.status === 'blocked' || turn.held !== undefined || turn.profileFailure !== undefined);
+  if (stuck) return { ...row, state: 'runtime_unavailable', reason: stuck.profileFailure?.reason ?? stuck.blockedReason ?? stuck.held! };
+  const bot = state.team.bots[row.id];
+  if (!bot || bot.readyRevision !== bot.revision) return { ...row, state: 'profile_updating' };
+  const waiting = Object.values(state.questions).some(question => question.answer === undefined && state.turns[question.turnId]?.botId === row.id);
+  if (waiting) return { ...row, state: 'waiting' };
+  return { ...row, state: open.length > 0 ? 'working' : 'idle' };
+}
+
+/** Whether an ended Turn shows a status row: a succeeded Turn shows its reply or its question instead. */
+export function showsEnd(record: TurnRecord, asked: ReadonlySet<string>): boolean {
+  return !(record.projection.conclusion === 'succeeded' && (record.reply !== undefined || asked.has(record.turnId)));
+}
+
+const clip = (text: string): string => {
+  const chars = [...text.replace(/\s+/g, ' ').trim()];
+  return chars.length <= PREVIEW_MAX_CHARS ? chars.join('') : `${chars.slice(0, PREVIEW_MAX_CHARS - 1).join('').trimEnd()}…`;
+};
+
+/**
+ * A Bot's rail preview: its latest transcript entry, unless a Turn placed after it ended with a status row whose end
+ * time is known (`ended`, the last such Turn in conversation order).
+ */
+export function botPreview(entry: TranscriptEntry | undefined, ended: { readonly conclusion: string; readonly at: number } | undefined): BotPreview | undefined {
+  if (ended) return { kind: 'ended', conclusion: ended.conclusion, at: ended.at };
+  if (!entry) return undefined;
+  if (entry.kind === 'clear') return { kind: 'clear', at: entry.at };
+  return { kind: entry.kind, text: clip(entry.text), at: entry.at };
 }
 
 /** How an ended Turn shows. `taskReason` is the server's display reason of the Turn's task terminal, when it has one. */
@@ -101,6 +179,8 @@ export interface ConversationSources {
   readonly drafts: ReadonlyMap<string, Draft>;
   /** Server display reasons of ended Turns' tasks, by Turn id. */
   readonly taskReasons: ReadonlyMap<string, string>;
+  /** The executions of open Turns, by Turn id. */
+  readonly tasks: ReadonlyMap<string, WorkingTask>;
 }
 
 /**
@@ -124,16 +204,16 @@ export function conversationItems(botId: string, sources: ConversationSources): 
   const after = (seq: number) => seq + 0.5;
   const asked = new Set(sources.questions.map(question => question.turnId));
   for (const record of sources.ended) {
-    // A succeeded Turn shows its reply or its question; only one with neither needs a status row.
-    if (record.projection.conclusion === 'succeeded' && (record.reply !== undefined || asked.has(record.turnId))) continue;
+    if (!showsEnd(record, asked)) continue;
     const seq = inputSeq.get(record.turnId) ?? record.seq;
     placed.push({ at: after(seq), item: { kind: 'ended', key: `t${record.turnId}`, folded: seq < epoch, end: turnEnd(record, sources.taskReasons.get(record.turnId)) } });
   }
   for (const turn of sources.open) {
     const draft = sources.drafts.get(turn.id);
     const blocked = turn.profileFailure?.reason ?? turn.blockedReason ?? turn.held;
+    const task = sources.tasks.get(turn.id);
     placed.push({ at: after(inputSeq.get(turn.id) ?? Number.MAX_SAFE_INTEGER), item: {
-      kind: 'working', key: `t${turn.id}`, turnId: turn.id, ...(draft ? { draft } : {}), ...(blocked === undefined ? {} : { blocked }),
+      kind: 'working', key: `t${turn.id}`, turnId: turn.id, ...(draft ? { draft } : {}), ...(blocked === undefined ? {} : { blocked }), ...task,
     } });
   }
   const turnSeq = new Map(sources.ended.map(record => [record.turnId, inputSeq.get(record.turnId) ?? record.seq]));

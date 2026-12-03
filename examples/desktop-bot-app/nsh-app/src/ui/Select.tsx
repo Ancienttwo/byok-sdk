@@ -4,7 +4,7 @@ import { Select as BaseSelect, type SelectItem } from "nsh/base";
 import { Icon } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
 import { trackOverlay } from "./overlays.ts";
-import { cx, FOCUS_RING_CLASS, POPOVER_SURFACE_CLASS } from "./tokens.ts";
+import { cx, FOCUS_RING_CLASS, popoverSurfaceClass, radiusClass, RAISED_CLASS } from "./tokens.ts";
 
 export type SelectOption = SelectItem;
 
@@ -42,7 +42,9 @@ export function Select(props: UiSelectProps) {
       trigger={
         <View
           class={cx(
-            "h-8 px-3 flex-row items-center justify-between gap-2 rounded-(--radius) border border-input bg-card hover:bg-accent",
+            "h-8 px-3 flex-row items-center justify-between gap-2 border border-border-subtle bg-card hover:bg-accent",
+            radiusClass("control"),
+            RAISED_CLASS,
             MOTION_CLASSES.interactiveColor,
             FOCUS_RING_CLASS,
             props.disabled ? "opacity-50 bg-muted" : "",
@@ -55,7 +57,7 @@ export function Select(props: UiSelectProps) {
         </View>
       }
       popupClass={cx(
-        POPOVER_SURFACE_CLASS,
+        popoverSurfaceClass(),
         "p-1",
         MOTION_CLASSES.popupTransition,
       )}
@@ -63,7 +65,8 @@ export function Select(props: UiSelectProps) {
       popupEndingClass={MOTION_CLASSES.popupEnding}
       listClass="gap-0.5"
       itemClass={cx(
-        "h-7 px-2.5 rounded-md flex-row items-center text-sm text-popover-foreground focus:bg-accent focus:text-accent-foreground selected:font-semibold disabled:opacity-40",
+        "h-7 px-2.5 flex-row items-center text-sm text-popover-foreground focus:bg-accent focus:text-accent-foreground selected:font-semibold disabled:opacity-40",
+        radiusClass("inner"),
         MOTION_CLASSES.interactiveColor,
       )}
     />

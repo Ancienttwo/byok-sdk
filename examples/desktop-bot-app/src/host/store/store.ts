@@ -428,6 +428,19 @@ export class HostStore {
     return (this.db.prepare(`SELECT * FROM entries WHERE bot_id = ? ORDER BY seq`).all(botId) as unknown as EntryRow[]).map(entryOf);
   }
 
+  /**
+   * What the rail previews (#2698 D1): each Bot's latest transcript entry, and the Turn records the conversation places
+   * after it (at or past its `seq`, in the order {@link turns} gives), for every Bot at once.
+   */
+  latest(): { entries: TranscriptEntry[]; turns: TurnRecord[] } {
+    const last = `SELECT bot_id, MAX(seq) AS seq FROM entries GROUP BY bot_id`;
+    const entries = (this.db.prepare(`SELECT e.* FROM entries e JOIN (${last}) m ON e.seq = m.seq`).all() as unknown as EntryRow[]).map(entryOf);
+    const turns = (this.db.prepare(`SELECT t.*, e.text AS reply FROM turns t LEFT JOIN (${last}) m ON m.bot_id = t.bot_id
+      LEFT JOIN entries e ON e.kind = 'reply' AND e.turn_id = t.turn_id
+      WHERE t.seq >= COALESCE(m.seq, 0) ORDER BY t.seq, t.turn_id`).all() as unknown as TurnRow[]).map(turnOf);
+    return { entries, turns };
+  }
+
   /** The `seq` of the input that a Turn answers, once the input is bound to it. */
   private boundSeq(turnId: string): number | undefined {
     return (this.db.prepare(`SELECT seq FROM entries WHERE kind = 'input' AND turn_id = ?`).get(turnId) as { seq: number } | undefined)?.seq;

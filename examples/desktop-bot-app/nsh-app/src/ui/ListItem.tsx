@@ -1,6 +1,6 @@
 import { Text, View, type JSX } from "nsh";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, FOCUS_RING_CLASS } from "./tokens.ts";
+import { cx, FOCUS_RING_CLASS, radiusClass } from "./tokens.ts";
 
 export interface ListItemProps {
   title: string;
@@ -30,7 +30,8 @@ export function ListItem(props: ListItemProps) {
       }}
       onPress={props.disabled ? undefined : props.onPress}
       class={cx(
-        "min-h-11 px-3 py-2 rounded-lg flex-row items-center justify-between gap-3",
+        "min-h-11 px-3 py-2 flex-row items-center justify-between gap-3",
+        radiusClass("inner"),
         MOTION_CLASSES.interactiveColor,
         props.onPress ? cx("hover:bg-accent active:opacity-80", FOCUS_RING_CLASS) : "",
         props.selected ? "bg-sidebar-accent text-sidebar-accent-foreground" : "bg-transparent",

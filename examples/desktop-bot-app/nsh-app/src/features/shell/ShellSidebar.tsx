@@ -1,9 +1,9 @@
 import { rolePreset } from "../../../../brand.config.ts";
 import { appLocale, t } from "../../i18n.ts";
-import { effect, List, platform, Text, View, type InputRef, type JSX } from "nsh";
+import { effect, List, Text, View, type InputRef, type JSX } from "nsh";
 import type { MenuItem as DesktopMenuItem } from "nsh/desktop";
 import type { BotState } from "../../../../src/host/conversation/view.ts";
-import { appMenuSections, shortcutLabel } from "../../desktop.ts";
+import { appMenuSections, shortcutLabel, showsInWindowAppMenu } from "../../desktop.ts";
 import {
   botModelLabel,
   botQuery,
@@ -73,7 +73,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
   const view = (
     <View role="navigation" accessibilityLabel={t("shell.bots")} class="flex-1">
       <View class="h-13 shrink-0 flex-row items-center justify-between gap-2 px-3">
-        <If when={platform.os !== "macos"} else={<View />}>
+        <If when={showsInWindowAppMenu()} else={<View />}>
           <AppMenuButton items={props.appMenu} />
         </If>
         <Menu

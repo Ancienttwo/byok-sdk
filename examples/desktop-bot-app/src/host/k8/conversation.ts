@@ -5,6 +5,7 @@ import { historyRowFromTurn, RetentionRefused, type ContextTurn } from '@byok-sd
 import type { DueWake } from '@byok-sdk/server';
 import { HostLedger, type ExecutionTemplate, type Json } from '@byok-sdk/server/execution-core';
 import type { HostStore } from '../store/store.ts';
+import type { TaskOwner } from '../task-links.ts';
 import type { BotProfile, InputEntry, Roster, TurnProjection, WidgetActionSubmission, WidgetCaller } from '../store/types.ts';
 
 type BotServer = ConstructorParameters<typeof BotCollaboration>[0] & MessageServer;
@@ -159,6 +160,20 @@ export class Conversation {
       },
       inputRoot: (actionId, botId) => this.bot.inputRoot(actionId, botId),
     };
+  }
+
+  /**
+   * The Bot and Turn of each task K8's ledger holds, by task id. An intent's key is its Turn's id; its task id is the
+   * current execution generation's, so a Turn that K8 runs again gets a new task id and the earlier one has no owner here.
+   */
+  taskOwners(): Map<string, TaskOwner> {
+    const { turns } = this.bot.snapshot();
+    const owners = new Map<string, TaskOwner>();
+    for (const intent of Object.values(this.bot.ledger.snapshot().intents)) {
+      const turn = turns[intent.key];
+      owners.set(intent.taskId, turn ? { botId: turn.botId, turnId: turn.id } : { botId: intent.execution.payload.agentRef.agentId });
+    }
+    return owners;
   }
 
   /** K8 can retain a Bot execution when its model disappears, and open work keeps its frozen toolsets. */

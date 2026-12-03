@@ -1,0 +1,59 @@
+/**
+ * The links between the k8 and activity domains (#2698 D2, #2697 D3). The k8 domain knows which Bot and Turn each server
+ * task runs for; the activity domain is the one reader of task approval timelines. Each binds its side once in
+ * `composeDomains`, so neither domain imports the other. Before a side is bound its read answers empty.
+ */
+
+/** The Bot and Turn a server task runs for. `turnId` is absent for a task K8 runs for no Turn of the Bot. */
+export interface TaskOwner {
+  readonly botId: string;
+  readonly turnId?: string;
+}
+
+/** One pending approval the user can decide inline with `activity.approve(taskId, approvalId)` or `activity.reject`. */
+export interface InlineApproval {
+  readonly approvalId: string;
+  /** The request's own summary, such as the command or tool it asks to run. Absent when the runtime gave none. */
+  readonly summary?: string;
+}
+
+/**
+ * The pending approvals of the tracked tasks, folded from the same approval timelines and the same rule as the
+ * activity cards: `byBot` is, per Bot, the sum of `summary.pendingApprovals` over the cards whose `botId` is that Bot.
+ */
+export interface PendingApprovals {
+  readonly byBot: ReadonlyMap<string, number>;
+  /** The actionable pending approvals by task id; a request without an approval id is counted but not listed. */
+  readonly byTask: ReadonlyMap<string, readonly InlineApproval[]>;
+}
+
+const NO_APPROVALS: PendingApprovals = { byBot: new Map(), byTask: new Map() };
+
+export class TaskLinks {
+  #owners: () => ReadonlyMap<string, TaskOwner> = () => new Map();
+  #approvals: () => Promise<PendingApprovals> = async () => NO_APPROVALS;
+  #ownersBound = false;
+  #approvalsBound = false;
+
+  /** The k8 domain: the owner of every task K8's ledger holds, by task id. */
+  bindOwners(owners: () => ReadonlyMap<string, TaskOwner>): void {
+    if (this.#ownersBound) throw new Error('Task owners are already bound');
+    this.#ownersBound = true;
+    this.#owners = owners;
+  }
+
+  /** The activity domain: the pending approvals of its tracked tasks. */
+  bindApprovals(approvals: () => Promise<PendingApprovals>): void {
+    if (this.#approvalsBound) throw new Error('Task approvals are already bound');
+    this.#approvalsBound = true;
+    this.#approvals = approvals;
+  }
+
+  owners(): ReadonlyMap<string, TaskOwner> {
+    return this.#owners();
+  }
+
+  approvals(): Promise<PendingApprovals> {
+    return this.#approvals();
+  }
+}
