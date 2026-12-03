@@ -16,6 +16,7 @@ import {
   activeSection,
   appearance,
   connectShell,
+  consumeSectionScrollResetSuppression,
   hostState,
   isQuitting,
   isRecoveryBusy,
@@ -93,15 +94,30 @@ export function App() {
   const toastsExpanded = signal(false);
   const toastManager = new ToastManager();
   const noticeMap = new Map<string, ToastNotice>();
+  const activeToastIds: string[] = [];
   let nextToastSeq = 0;
   let toastTimer: number | undefined;
   let contentScroll: ScrollRef | undefined;
+  let previousScreen: string | undefined;
 
   const stopToastTimer = () => {
     if (toastTimer !== undefined) {
       clearInterval(toastTimer);
       toastTimer = undefined;
     }
+  };
+
+  const removeActiveToastId = (id: string) => {
+    const idx = activeToastIds.indexOf(id);
+    if (idx !== -1) activeToastIds.splice(idx, 1);
+  };
+
+  const resetIfEmpty = () => {
+    if (!toastManager.isEmpty()) return;
+    noticeMap.clear();
+    activeToastIds.length = 0;
+    toastsExpanded.set(false);
+    stopToastTimer();
   };
 
   const syncToasts = () => {
@@ -117,54 +133,64 @@ export function App() {
     if (toastTimer !== undefined || toastManager.isEmpty()) return;
     toastTimer = setInterval(() => {
       const result = toastManager.advance(toastsExpanded());
+      for (const id of result.ending) {
+        removeActiveToastId(id);
+      }
       for (const entry of result.removed) {
+        removeActiveToastId(entry.id);
         noticeMap.delete(entry.id);
       }
       if (result.changed) {
         syncToasts();
       }
-      if (toastManager.isEmpty()) {
-        noticeMap.clear();
-        stopToastTimer();
-      }
+      resetIfEmpty();
     }, TOAST_TICK_MS);
   };
 
   const pushToast = (tone: ToastNotice["tone"], title: ToastNotice["title"], description?: ToastNotice["description"]) => {
     const id = `${Date.now()}-${nextToastSeq++}`;
     noticeMap.set(id, { id, tone, title, description });
+    activeToastIds.push(id);
     toastManager.push(id, null, { timeout: TOAST_TIMEOUT_MS });
+    while (activeToastIds.length > MAX_VISIBLE_TOASTS) {
+      const evictedId = activeToastIds.shift();
+      if (evictedId !== undefined) toastManager.dismiss(evictedId);
+    }
     syncToasts();
     startToastTimer();
   };
 
   const dismissToast = (id: string) => {
+    removeActiveToastId(id);
     toastManager.dismiss(id);
     syncToasts();
-    if (toastManager.isEmpty()) {
-      noticeMap.clear();
-      stopToastTimer();
-    }
+    resetIfEmpty();
   };
 
   const clearToasts = () => {
+    activeToastIds.length = 0;
     toastManager.dismissAll();
     syncToasts();
-    if (toastManager.isEmpty()) {
-      noticeMap.clear();
-      stopToastTimer();
-    }
+    resetIfEmpty();
   };
 
+  const displayedScreen = () => (onboardingPending() ? "pending" : showOnboarding() ? "onboarding" : activeSection());
+
   effect(() => {
-    activeSection();
-    showOnboarding();
-    contentScroll?.scrollTo({ y: 0, animated: false });
+    const screen = displayedScreen();
+    if (screen === previousScreen) return;
+    const hadPrevious = previousScreen !== undefined;
+    previousScreen = screen;
+    if (hadPrevious && !consumeSectionScrollResetSuppression()) {
+      contentScroll?.scrollTo({ y: 0, animated: false });
+    }
   });
 
   cleanup(() => {
     stopToastTimer();
     noticeMap.clear();
+    activeToastIds.length = 0;
+    toastsExpanded.set(false);
     toastManager.dispose();
     contentScroll = undefined;
   });

@@ -353,11 +353,86 @@ describe("BYOK NSH Foundations Gallery", () => {
 
     await app.clock!.runFor(6000);
     await app.waitFor("id:toast-stack", { state: "gone" });
+
+    // Pushing a 5th toast evicts the 1st cleanly; dismissing #5 does not resurrect #1, and clearing while hovered resets expansion.
+    await app.press("text:Primary");
+    await app.press("label:Refresh preview");
+    await app.press("id:list-item-demo");
+    await app.type("id:secret-input", "sk-test");
+    await app.press("id:secret-submit");
+    await app.press("id:toast-trigger-btn");
+    await app.clock!.runFor(300);
+    expect(app.shows("text:Primary action")).toBe(false);
+    expect(app.shows("text:Notice banner")).toBe(true);
+
+    await app.hover("id:toast-stack");
+    await app.press("label:Dismiss Notice banner");
+    await app.clock!.runFor(300);
+    expect(app.shows("text:Primary action")).toBe(false);
+
+    await app.press("label:Dismiss Bridge unavailable in preview");
+    await app.press("label:Dismiss Selected Writer Bot");
+    await app.press("label:Dismiss Preview refreshed");
+    await app.clock!.runFor(300);
+    await app.waitFor("id:toast-stack", { state: "gone" });
+
+    await app.press("id:toast-trigger-btn");
+    await app.waitFor("id:toast-stack");
+    await app.clock!.runFor(6000);
+    await app.waitFor("id:toast-stack", { state: "gone" });
   });
 
-  test("outer Scroll resets offset to top when switching workspace sections", async () => {
-    const app = await open("./App.tsx", { platform: "macos", width: 1200, height: 820, modules: headlessShell() });
+  test("outer Scroll resets offset on section switch, stays put on k8.view refresh, and preserves openMcpSettings reveal", async () => {
+    let k8Calls = 0;
+    const app = await open("./App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 820,
+      modules: headlessShell({
+        "ByokShell.start": { started: true, alreadyStarted: false, state: RUNNING_HOST },
+        "ByokShell.call": (method: string, params: { botId?: string | null }) => {
+          if (method === "keys.list") return [];
+          if (method === "k8.view") {
+            k8Calls += 1;
+            return {
+              bots: [RETURNING_BOT],
+              roles: [{ id: "writer" }],
+              models: [{ id: "claude", label: "Claude", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: true }],
+              busy: false,
+              ...(params?.botId ? { conversation: { botId: params.botId, items: [], cancellable: [] } } : {}),
+            };
+          }
+          if (method === "settings.device") {
+            return {
+              paired: true,
+              deviceId: "dev-1",
+              lifecycle: { phase: "running", connection: "open" },
+              activeTaskCount: 0,
+              pendingTerminalCommits: 0,
+              runtimes: [{ id: "pi", present: true, outcome: "available", version: "1.3.0", verdict: "allow" }],
+              clockSkew: { status: "unknown", reason: "not-observed" },
+              doctor: { generatedAt: "2026-11-28T00:00:00.000Z", worst: "pass", checks: [] },
+            };
+          }
+          if (method === "settings.get") return { dreaming: { enabled: false, models: [] } };
+          if (method === "settings.loginItem") return { supported: true, enabled: false };
+          if (method === "settings.toolsets") return { revision: "r1", toolsets: [] };
+          if (method === "settings.skills") return { revision: "s1", skills: [] };
+          if (method === "k8.memory") {
+            return {
+              resident: { byteCount: 100, limitBytes: 8192, overLimit: false },
+              notes: { count: 2, bytes: 30 },
+              lastDream: null,
+              nextDream: null,
+            };
+          }
+          return null;
+        },
+      }),
+    });
+
     await app.press("id:nav-settings");
+    await app.waitFor("id:settings-mcp-card");
     const settingsTopY = app.layout("id:settings-section")!.y;
 
     await app.press("id:nav-gallery");
@@ -365,6 +440,33 @@ describe("BYOK NSH Foundations Gallery", () => {
     await app.scroll("id:main-content-scroll", 400);
     expect(app.layout("id:gallery-section")!.y).toBeLessThan(galleryBeforeY);
 
+    await app.press("id:nav-settings");
+    expect(app.layout("id:settings-section")!.y).toBe(settingsTopY);
+
+    await app.press("id:nav-keys");
+    await app.waitFor("id:keys-models-refresh-btn");
+    const keysTopY = app.layout("id:keys-screen")!.y;
+    await app.scroll("id:main-content-scroll", 400);
+    const keysScrolledY = app.layout("id:keys-screen")!.y;
+    expect(keysScrolledY).toBeLessThan(keysTopY);
+
+    const beforeRefreshCalls = k8Calls;
+    await app.press("id:keys-models-refresh-btn");
+    await app.waitUntil(() => k8Calls > beforeRefreshCalls);
+    expect(app.layout("id:keys-screen")!.y).toBe(keysScrolledY);
+
+    await app.press("id:nav-conversation");
+    await app.press(`id:conv-bot-${RETURNING_BOT.id}`);
+    await app.press("id:conv-edit-profile");
+    await app.press("id:conv-profile-tab-tools");
+    await app.press("id:conv-tools-settings");
+    await app.waitFor("id:settings-mcp-card");
+
+    const mcpCard = app.layout("id:settings-mcp-card")!;
+    expect(mcpCard.y + mcpCard.height).toBeLessThanOrEqual(820);
+    expect(app.layout("id:settings-section")!.y).toBeLessThan(settingsTopY);
+
+    await app.press("id:nav-keys");
     await app.press("id:nav-settings");
     expect(app.layout("id:settings-section")!.y).toBe(settingsTopY);
   });

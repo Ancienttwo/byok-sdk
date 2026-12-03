@@ -440,10 +440,18 @@ export function setPreviewHostState(next: SupervisedHostState | null): void {
 
 /** Switches the active workspace section cleanly through the single store authority. */
 let mcpSettingsRevealPending = false;
+let skipSectionScrollReset = false;
+
+function selectSection(section: WorkspaceSection): void {
+  onboardingDismissedSignal.set(true);
+  activeSectionSignal.set(section);
+  armBusyReread(untracked(() => k8View()?.busy === true));
+}
 
 export function openMcpSettings(): void {
   mcpSettingsRevealPending = true;
-  setActiveSection("settings");
+  skipSectionScrollReset = true;
+  selectSection("settings");
 }
 
 export function revealMcpSettings(view: ViewRef): void {
@@ -452,10 +460,15 @@ export function revealMcpSettings(view: ViewRef): void {
   view.reveal({ animated: false });
 }
 
+export function consumeSectionScrollResetSuppression(): boolean {
+  const skipped = skipSectionScrollReset;
+  skipSectionScrollReset = false;
+  return skipped;
+}
+
 export function setActiveSection(section: WorkspaceSection): void {
-  onboardingDismissedSignal.set(true);
-  activeSectionSignal.set(section);
-  armBusyReread(untracked(() => k8View()?.busy === true));
+  skipSectionScrollReset = false;
+  selectSection(section);
 }
 
 /** Registers the active desktop main window ref so Show/Hide commands share one target. */

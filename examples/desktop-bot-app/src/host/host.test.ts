@@ -1137,7 +1137,13 @@ describe('desktop Host composition', () => {
       expect(() => platformSecretStore({ nativeAssetRoot: missingRoot })).toThrow();
       expect(await runKeysCommand([CUSTODY_COMMAND], tmpRoot, { nativeAssetRoot: missingRoot })).toBe(1);
 
-      const explicitRoot = path.join(tmpRoot, 'packaged-native-assets');
+      const assetRoot = path.join(tmpRoot, 'host-assets-without-pi');
+      await mkdir(path.join(assetRoot, 'native'), { recursive: true });
+      const { keysNativeAssetRoot } = await import('./supervise.ts');
+      expect(keysNativeAssetRoot(assetRoot, 'darwin')).toBeUndefined();
+      expect(keysNativeAssetRoot(assetRoot, 'linux')).toBeUndefined();
+      const explicitRoot = keysNativeAssetRoot(assetRoot, 'win32')!;
+      expect(explicitRoot).toBe(path.join(assetRoot, 'native'));
       const fakeKoffi = { load: vi.fn(), pointer: vi.fn() };
       const loadSdkKoffiAsset = vi.fn(() => fakeKoffi);
       const capturedKoffi: unknown[] = [];

@@ -6,7 +6,7 @@
  */
 import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
-import { bundledSdkHelperHost, resolveSdkHosting, runSdkReservedHelperCommand, type SdkHostingOptions } from '@byok-sdk/client';
+import { bundledSdkHelperHost, resolveSdkHosting, runSdkReservedHelperCommand, sdkPackagingAssetLayout, type SdkHostingOptions } from '@byok-sdk/client';
 import { resolveHostLayout } from '@byok-sdk/client/host-layout';
 import brand from '../../brand.config.ts';
 import manifest from '../../package.json' with { type: 'json' };
@@ -119,6 +119,14 @@ function hostedBesideExecutable(): SdkHostingOptions & { helperHost: ReturnType<
   return { assetRoot: path.dirname(helperHost.entry ?? helperHost.executable), helperHost };
 }
 
+/** Resolves the packaged `native/` root beside the Host executable for keys commands without probing Pi/memory assets. */
+export function keysNativeAssetRoot(
+  assetRoot: string = hostedBesideExecutable().assetRoot,
+  targetPlatform: NodeJS.Platform = process.platform,
+): string | undefined {
+  return targetPlatform === 'win32' ? path.join(assetRoot, sdkPackagingAssetLayout.native) : undefined;
+}
+
 /** Runs this process as the SDK helper, widget MCP server or keys command its argv names; otherwise as the Host, exiting 0 once it closed. */
 async function main(exit: (code: number) => void): Promise<void> {
   if (await runSdkReservedHelperCommand()) return;
@@ -130,7 +138,7 @@ async function main(exit: (code: number) => void): Promise<void> {
   }
   const layout = resolveHostLayout({ productId: brand.productId, productName: brand.productName });
   if (isKeysCommand(args[0])) {
-    const nativeAssetRoot = resolveSdkHosting(hostedBesideExecutable()).daemon.nativeAssetRoot;
+    const nativeAssetRoot = keysNativeAssetRoot();
     const keysExit = await runKeysCommand(
       args,
       layout.hostStorageRoot,
