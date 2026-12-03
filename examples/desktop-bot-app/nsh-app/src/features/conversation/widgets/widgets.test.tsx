@@ -559,7 +559,7 @@ describe("the src/ui parts that widgets need", () => {
 });
 
 describe("the detail panel in the app's inspector (#2702 D11)", () => {
-  const BOT: BotView = { id: "a", name: "Bot a", role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle" };
+  const BOT: BotView = { id: "a", name: "Bot a", role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle", pendingApprovals: 0 };
   const MODELS = [{ id: "zai-chat", label: "ZAI Chat", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: false }];
   const { item } = GOLDEN.find((fixture) => fixture.name === "w17")!;
   const row = { ...item, key: item.id, folded: false } as ConversationItem;
