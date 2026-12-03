@@ -4,7 +4,7 @@ import { Toast as BaseToast, ToastStack as BaseToastStack, type ToastTransitionS
 import { IconButton } from "./Button.tsx";
 import { Icon } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, popoverSurfaceClass } from "./tokens.ts";
+import { accentClass, cx, popoverSurfaceClass } from "./tokens.ts";
 
 export interface ToastNotice {
   id: string;
@@ -26,8 +26,8 @@ const TONE_ICON = {
   danger: "alert",
 } as const;
 
+// `info` takes the platform accent (`accentClass`).
 const TONE_COLOR = {
-  info: "text-primary",
   success: "text-success",
   warning: "text-warning",
   danger: "text-destructive",
@@ -57,7 +57,7 @@ export function Toast(props: UiToastProps) {
         <Icon
           name={TONE_ICON[props.notice.tone]}
           size="md"
-          class={TONE_COLOR[props.notice.tone]}
+          class={props.notice.tone === "info" ? accentClass("text") : TONE_COLOR[props.notice.tone]}
         />
         <View class="gap-0.5 flex-1">
           <Text class="text-sm font-medium text-popover-foreground">{title()}</Text>

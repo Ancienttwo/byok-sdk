@@ -1,4 +1,4 @@
-import { HOST_STATE_META } from "./ui/tokens.ts";
+import { HOST_STATE_META, windowBackdrop } from "./ui/tokens.ts";
 import { t } from "./i18n.ts";
 import { effect, platform, type Bounds } from "nsh";
 import {
@@ -246,29 +246,48 @@ export function appMenuSections(items: readonly MenuItem[]): AppMenuEntry[][] {
   return sections;
 }
 
-const MAC_KEY_SYMBOLS: Readonly<Record<string, string>> = { mod: "⌘", cmd: "⌘", alt: "⌥", shift: "⇧", ctrl: "⌃" };
-const OTHER_KEY_NAMES: Readonly<Record<string, string>> = { mod: "Ctrl", cmd: "Win", alt: "Alt", shift: "Shift", ctrl: "Ctrl" };
-const KEY_NAMES: Readonly<Record<string, string>> = { escape: "Esc", enter: "Return", space: "Space", tab: "Tab" };
+/** How one platform writes a keystroke: modifier names in their order, key names, and the joiner between them. */
+interface Keycaps {
+  readonly modifiers: Readonly<Record<string, string>>;
+  readonly order: readonly string[];
+  readonly keys: Readonly<Record<string, string>>;
+  readonly join: string;
+}
 
 /**
- * Whether the window carries its own `…` application menu button: Windows and Linux show no global menu bar, macOS
- * does (Shortcuts board). Components ask this and never read `platform` themselves.
+ * The one platform mapping of the Shortcuts board (DESIGN.md §16, §17): macOS writes `⇧⌘K`; Windows and Linux replace
+ * ⌘ with Ctrl and ⌥ with Alt and write `Ctrl+Shift+K`. NSH reads `mod` the same way (Command on macOS, Ctrl elsewhere).
+ */
+const KEYCAPS: Readonly<Record<"macos" | "other", Keycaps>> = {
+  macos: {
+    modifiers: { mod: "⌘", cmd: "⌘", alt: "⌥", shift: "⇧", ctrl: "⌃" },
+    order: ["ctrl", "alt", "shift", "mod", "cmd"],
+    keys: { escape: "Esc", enter: "Return", space: "Space", tab: "Tab" },
+    join: "",
+  },
+  other: {
+    modifiers: { mod: "Ctrl", cmd: "Win", alt: "Alt", shift: "Shift", ctrl: "Ctrl" },
+    order: ["mod", "ctrl", "cmd", "alt", "shift"],
+    keys: { escape: "Esc", enter: "Enter", space: "Space", tab: "Tab" },
+    join: "+",
+  },
+};
+
+/**
+ * Whether the window carries its own `…` application menu button: macOS shows the global menu bar; Windows and Linux
+ * have none (Shortcuts board), so the sidebar's `…` lists the same items. NSH `2964346` also attaches the application
+ * menu to the window there (a Win32 menu bar under the system title bar on Windows, a GTK bar on Linux), which matches
+ * the shortcuts either way. Components ask this and never read `platform` themselves.
  */
 export const showsInWindowAppMenu = (): boolean => platform.os !== "macos";
 
 /** A keystroke as the platform writes it: `⇧⌘K` on macOS, `Ctrl+Shift+K` elsewhere. */
 export function shortcutLabel(shortcut: string, os: string = platform.os): string {
+  const caps = KEYCAPS[os === "macos" ? "macos" : "other"];
   const parts = shortcut.split("+");
   const key = parts.pop() ?? "";
-  const keyName = KEY_NAMES[key] ?? key.toUpperCase();
-  if (os === "macos") {
-    const order = ["ctrl", "alt", "shift", "mod", "cmd"];
-    const modifiers = [...parts].sort((a, b) => order.indexOf(a) - order.indexOf(b));
-    return modifiers.map((part) => MAC_KEY_SYMBOLS[part] ?? part).join("") + keyName;
-  }
-  const order = ["mod", "ctrl", "cmd", "alt", "shift"];
-  const modifiers = [...parts].sort((a, b) => order.indexOf(a) - order.indexOf(b));
-  return [...modifiers.map((part) => OTHER_KEY_NAMES[part] ?? part), keyName].join("+");
+  const modifiers = [...parts].sort((a, b) => caps.order.indexOf(a) - caps.order.indexOf(b));
+  return [...modifiers.map((part) => caps.modifiers[part] ?? part), caps.keys[key] ?? key.toUpperCase()].join(caps.join);
 }
 
 /** Synchronizes the desktop system tray and application menu from reactive store state. */
@@ -339,6 +358,8 @@ export function installDesktopShell(win: WindowRef | null): () => void {
   win.set({
     closeOnPress: false,
     minSize: { width: 840, height: 560 },
+    // Mica on Windows (DESIGN.md §17). Set before the first window opens: only a window being made takes a backdrop.
+    backdrop: windowBackdrop(),
   });
   const stopClose = win.on("closePress", () => {
     hideMainWindow();

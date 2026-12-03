@@ -2,14 +2,13 @@ import { Text, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon, type IconName } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, FOCUS_RING_CLASS, radiusClass, type RadiusRole } from "./tokens.ts";
+import { accentClass, cx, focusRingClass, radiusClass, type RadiusRole } from "./tokens.ts";
 
 export type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "danger";
 export type ButtonSize = "sm" | "md" | "lg";
 
-const VARIANT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
-  primary:
-    "bg-primary hover:bg-primary/90 active:bg-primary/85",
+// `primary` takes the platform accent (`accentClass`); the other variants are the same on every platform.
+const VARIANT_CLASSES: Readonly<Record<Exclude<ButtonVariant, "primary">, string>> = {
   secondary:
     "bg-secondary hover:opacity-85 active:opacity-75",
   outline:
@@ -20,13 +19,18 @@ const VARIANT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
     "bg-destructive hover:bg-destructive/90 active:bg-destructive/85",
 };
 
-const TEXT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
-  primary: "text-primary-foreground",
+const TEXT_CLASSES: Readonly<Record<Exclude<ButtonVariant, "primary">, string>> = {
   secondary: "text-secondary-foreground",
   outline: "text-foreground",
   ghost: "text-foreground",
   danger: "text-destructive-foreground",
 };
+
+const variantClass = (variant: ButtonVariant): string =>
+  variant === "primary" ? accentClass("fill") : VARIANT_CLASSES[variant];
+
+const textClass = (variant: ButtonVariant): string =>
+  variant === "primary" ? accentClass("onFill") : TEXT_CLASSES[variant];
 
 const TEXT_WEIGHT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
   primary: "font-semibold",
@@ -92,22 +96,23 @@ export function Button(props: UiButtonProps) {
       class={cx(
         "flex-row items-center justify-center",
         MOTION_CLASSES.buttonPress,
-        FOCUS_RING_CLASS,
+        focusRingClass(),
         SIZE_CLASSES[size()],
         radiusClass(SIZE_RADIUS[size()]),
-        VARIANT_CLASSES[variant()],
-        "selected:ring-2 selected:ring-ring disabled:opacity-50",
+        variantClass(variant()),
+        accentClass("selectedRing"),
+        "disabled:opacity-50",
       )}
     >
       <If when={props.loading}>
-        <Icon name="spinner" size={size() === "sm" ? "sm" : "md"} class={TEXT_CLASSES[variant()]} />
+        <Icon name="spinner" size={size() === "sm" ? "sm" : "md"} class={textClass(variant())} />
       </If>
       {typeof props.children === "string" ? (
         <Text
           class={cx(
             size() === "sm" ? "text-xs" : "text-sm",
             TEXT_WEIGHT_CLASSES[variant()],
-            TEXT_CLASSES[variant()],
+            textClass(variant()),
           )}
         >
           {props.children}
@@ -153,17 +158,18 @@ export function IconButton(props: IconButtonProps) {
       class={cx(
         "flex-row items-center justify-center",
         MOTION_CLASSES.iconButtonPress,
-        FOCUS_RING_CLASS,
+        focusRingClass(),
         ICON_BTN_SIZES[size()],
         radiusClass(SIZE_RADIUS[size()]),
-        VARIANT_CLASSES[variant()],
-        "selected:ring-2 selected:ring-ring disabled:opacity-50",
+        variantClass(variant()),
+        accentClass("selectedRing"),
+        "disabled:opacity-50",
       )}
     >
       <Icon
         name={props.loading ? "spinner" : props.icon}
         size={size() === "lg" ? "md" : "sm"}
-        class={TEXT_CLASSES[variant()]}
+        class={textClass(variant())}
       />
     </BaseButton>
   );

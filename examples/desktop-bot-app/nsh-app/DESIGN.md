@@ -35,6 +35,9 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
   | `composer` | `radius-composer` `20` pt | `windows-radius-composer` `12` pt | message input (`Textarea variant="composer"`), message bubbles (`Bubble`) |
 
   The `windows-*` tokens are the Windows platform-default layer, held in the semantic file only until NSH themes take per-platform values (ADR-054 interim); `src/ui/tokens.ts` is the single place that picks a set by `platform.os`. Circular switches, badges, avatars, and progress bars use `rounded-full`; the checkbox box and skeleton bars keep `rounded-sm`.
+- **Windows (Fluent) set beyond radii** (§17): the accent (`windows-primary`, `accentClass(role)`), the focus visual
+  (`focusRingClass()`), the toggle switch (`switchLook()`), settings rows (`settingsLook()`) and notices
+  (`noticeLook()`) are picked in `src/ui/tokens.ts` too; the defaults below are the macOS / Linux set.
 - **iOS component defaults**:
   - Grouped list rows (`ListItem`) keep a `44` pt minimum height (`min-h-11`).
   - Toggle switches (`Switch`) render borderless pills with `systemFill` off tracks, `systemGreen` (`bg-success`) on tracks, and white thumbs (`bg-success-foreground`).
@@ -58,6 +61,8 @@ All colors below are declared once in `nsh.json` (`theme.cssVars`) as static `li
 | `radius-inner` | Nested row / thumb | `inner` radius role | `0.5rem` (`8` pt) | `0.5rem` (`8` pt) |
 | `radius-composer` | Message field / bubble | `composer` radius role | `1.25rem` (`20` pt) | `1.25rem` (`20` pt) |
 | `windows-radius` / `-control` / `-inner` / `-composer` | Fluent `8` / `4` / `4`, message input `12` | Windows platform defaults (ADR-054 interim; read only by `src/ui/tokens.ts`) | `0.5rem` / `0.25rem` / `0.25rem` / `0.75rem` | same |
+| `windows-primary` / `windows-primary-foreground` | Fluent `AccentFillColorDefault` / `TextOnAccentFillColorPrimary` | Windows accent role (`accentClass`, §17; ADR-054 interim, read only by `src/ui/tokens.ts`) | `#005fb8` / `#ffffff` | `#60cdff` / `#000000` |
+| `windows-bubble-user` / `windows-bubble-user-foreground` | = `windows-primary` / `windows-primary-foreground` | User bubbles on Windows (`accentClass("bubble")`) | `var(--windows-primary)` / `var(--windows-primary-foreground)` | same |
 | `background` / `foreground` | `systemGroupedBackground` / `label` | Primary app canvas & primary text | `#f2f2f7` / `#000000` | `#1c1c1e` / `#ffffff` |
 | `card` / `card-foreground` | `secondarySystemGroupedBackground` / `label` | Inset grouped sections & cards (1 px `border-subtle` frame) | `#ffffff` / `#000000` | `#2c2c2e` / `#ffffff` |
 | `popover` / `popover-foreground` | `secondarySystemGroupedBackground` (elevated) / `label` | Elevated menus, popovers, dialogs, sheets, tooltips | `#ffffff` / `#000000` | `#3a3a3c` / `#ffffff` |
@@ -85,7 +90,7 @@ All colors below are declared once in `nsh.json` (`theme.cssVars`) as static `li
 
 There is no `attention` token: an item that waits on the user uses `warning` (same value and meaning); a separate token is added only when a downstream needs the two apart (#2694 D10). `ai-surface` is not a token yet either (#2694 D13).
 
-**Contrast gate**: `src/ui/theme.test.tsx` resolves the tokens in both appearances and fails when a body-text pair drops below WCAG `4.5:1` (`foreground` on `background`, `card-foreground` on `card`, `popover-foreground` on `popover`, `sidebar-foreground` on `sidebar`, the `-foreground` of the `secondary` / `accent` / `muted` fills on a card or popover, and `muted-foreground` on `background` / `card` / `popover`) or a status pill (`Badge` and `host-*` label on its tint over a card) drops below `3:1`. The accepted trade-offs below are held at a `3:1` floor so an override cannot push them further down.
+**Contrast gate**: `src/ui/theme.test.tsx` resolves the tokens in both appearances and fails when a body-text pair drops below WCAG `4.5:1` (`foreground` on `background`, `card-foreground` on `card`, `popover-foreground` on `popover`, `sidebar-foreground` on `sidebar`, the `-foreground` of the `secondary` / `accent` / `muted` fills on a card or popover, and `muted-foreground` on `background` / `card` / `popover`) or a status pill (`Badge` and `host-*` label on its tint over a card) drops below `3:1`. The accepted trade-offs below are held at a `3:1` floor so an override cannot push them further down. The Windows set has no trade-off: `windows-primary-foreground` on `windows-primary`, `windows-bubble-user-foreground` on `windows-bubble-user`, and `windows-primary` as link text on `background` / `card` are held at `4.5:1`, as is `foreground` on each `Notice` InfoBar tint (`badge-success` / `badge-warning` / `badge-danger` / `muted` over `background`).
 
 **Accepted contrast trade-off (#2540)**: Using the iOS system values as-is leaves white labels on `systemBlue` filled buttons below WCAG 4.5:1 (`4.0:1` light `#007aff`, `3.65:1` dark `#0a84ff`) and on `systemRed` danger buttons (`3.55:1` light, `3.41:1` dark), `bubble-user-foreground` on `bubble-user` likewise (it defaults to `primary`), and `systemOrange` / `systemGreen` status text is lighter on light backgrounds. This is accepted to match iOS: status never relies on color alone (glyph + label), and status pills (`Badge` and `host-*`) use `label` text (`#000000` / `#ffffff`) on a system-color tint. If a target later requires WCAG AA, adopt Apple's iOS Increase Contrast variants rather than custom hexes.
 
@@ -100,6 +105,7 @@ There is no `attention` token: an item that waits on the user uses `warning` (sa
 - **Windows CJK `<Input>` / `<Textarea>` invariant**:
   - `nsh.json` defines `"tailwind": { "fontFamily": { "cjk": "Microsoft YaHei UI" } }`.
   - `Input`, `Textarea` and `MarkdownView` apply `platformTextFont()` from `src/ui/tokens.ts` (`font-cjk` whenever `platform.os === "windows"`) so Chinese characters never fall back to Windows `"Segoe UI"` tofu (`□□□□`). Feature screens never import raw `"nsh/base"` `Input` and never specify font families individually.
+  - `src/ui/theme.test.tsx` holds the invariant at the ui layer: on `platform: "windows"` the CJK runs of `MarkdownView` resolve to the `"Microsoft YaHei UI"` family and CJK typed into `Input` / `Textarea` round-trips; on macOS no family is forced. Headless tests cannot render at 150 % DPI or show glyphs, so tofu itself is checked only on a real Windows machine (`nsh test --target windows` screenshots, ADR-052 D4).
 - **No uppercase or expanded tracking on CJK labels**.
 
 ---
@@ -325,4 +331,64 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
 | Clear Context from the header, More menu or `mod+shift+k` | `Button loading` on the header button while `k8.clear` runs; a failure shows `role="alert"` text under the header | Spinner stops under `motion-reduce:`; error text appears at once |
 | Status pill (sidebar footer) | `HostStateBadge` swap: token tone plus symbol and label | Instant; symbol and label always shown |
 | Drag / swipe / throw | None in the shell (pane widths are fixed tokens) | N/A |
+
+---
+
+## 17. Windows Platform Pass — Fluent set, chrome, shortcuts & motion inventory (#2703)
+
+Written before the P8 changes to `src/ui/` and `src/desktop.ts`. Boards Win-Main, Win-BotDialog, Win-Settings and
+Win-HostState; the Bot names, dates and counts on them are sample data. Platform differences live only in `nsh.json`
+(`windows-*` tokens) and `src/ui/tokens.ts` (ADR-054 D3): components ask for a role (`radiusClass`, `accentClass`,
+`focusRingClass`, `switchLook`, `noticeLook`, `settingsLook`) and never read `platform`. The dev Gallery's
+platform-look preview swaps every one of those tables in place; only the CJK text font and the window backdrop follow
+the real OS.
+
+- **Fluent platform set (Windows)**:
+  - Radii `8` / `4` / `4`, message input and bubbles `12` (§2).
+  - Accent `windows-primary` (Fluent `AccentFillColorDefault`: `#005fb8` light, `#60cdff` dark) on filled buttons,
+    checkboxes, links, the progress bar, menu checks, the info toast icon, the spinner and the selected-button ring;
+    `windows-primary-foreground` (`#ffffff` / `#000000`) on it. User bubbles take `windows-bubble-user`, which
+    defaults to the Windows accent (a brand recolors Windows bubbles there, as it does `bubble-user` elsewhere).
+  - Focus visual: a `2` pt outline in `foreground` (Fluent's black / white focus stroke) instead of the accent ring.
+  - Toggle switch: Fluent `40 × 20` pt track with a `1` pt `muted-foreground` stroke and a `14` pt `muted-foreground`
+    thumb when off; accent-filled with a `windows-primary-foreground` thumb when on. The state word (On / Off,
+    `ui.switch.on` / `ui.switch.off`) sits before the track and is hidden from screen readers, which hear the switch's
+    checked state.
+  - Settings (`SettingsGroup` / `SettingsRow`): each row is its own card (`bg-card`, `border-subtle` hairline, inner
+    radius, `68` pt minimum height, leading `20` pt icon, title over description, the control at the end), rows `4`
+    pt apart (Win-Settings). macOS / Linux keep one inset grouped card with `border-border` dividers between `44` pt
+    rows and no icons (Settings-General).
+  - Notices (`Notice`): a Fluent InfoBar on Windows — the tone's tint (`badge-success` / `badge-warning` /
+    `badge-danger`, `muted` for info), hairline, inner radius, the tone glyph (`✓` `!` `✕` `i`) in a filled tone
+    circle; on macOS / Linux a plain card with a muted glyph (HostState board). The failed Host state composes one
+    `Notice` and one primary `Button` (Win-HostState); the screen itself belongs to `App.tsx`.
+  - Surfaces (`background`, `card`, `popover`, `sidebar`) keep the semantic values on Windows: Fluent's `#f3f3f3` /
+    `#202020` / `#2b2b2b` are within a few units of them, and page surfaces are named by `App.tsx` and feature pages,
+    which never pick by platform.
+- **Window chrome (Windows)**: the system title bar (`titleBar` left at its default), so the caption buttons are the
+  system's, on the right. `installDesktopShell` sets `backdrop: windowBackdrop()` (`"window"` on Windows, which NSH
+  maps to Mica, `DWMSBT_MAINWINDOW`, on Windows 11 22H2+ and to nothing before) on the first window before it opens;
+  the app root stays opaque `bg-background`, so Mica shows in the title bar only. No new `nsh.json` capability: the
+  main window's attributes are not gated (`nsh-core` `access.rs` `deny_window_attributes` gates only `level` and
+  `pointerEvents`).
+- **Menus and shortcuts (Windows)**: one table in `desktop.ts` (`KEYCAPS`, read by `shortcutLabel`) and one menu
+  builder (`buildApplicationMenuItems`) map the Shortcuts board: `mod` is Ctrl, `alt` is Alt, labels read
+  `Ctrl+Shift+K`, `Ctrl+Alt+I`, `Ctrl+,`, `Ctrl+Q`, `Enter` (macOS `⇧⌘K`, `⌥⌘I`, `⌘,`, `Return`). Close Window is
+  the platform role (`Ctrl+W`); Quit is the app's own item with `Ctrl+Q` (the role would be `Alt+F4`); About, Hide and
+  Zoom are macOS only. NSH `2964346` has no title-bar `…` menu while the system title bar shows: it attaches the
+  application menu as the window's Win32 menu bar (which also matches every shortcut), and the sidebar's `…` button
+  (§16) lists the same items. A title-bar `…` menu needs a hidden title bar the app draws (`titleBar: { style:
+  "hidden" }`), a shell layout change outside P8.
+- **Search (D16 interim)**: the Bot search stays at the top of the sidebar on every platform; no title-bar search.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Hover & press on accent controls (`Button` primary, `Checkbox`, `LinkText`, `MenuItem` check) | Same `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) and press scale as macOS; only the fill token differs (`accentClass`) | `motion-reduce:transition-none motion-reduce:active:scale-100` |
+| Keyboard focus moving | `focusRingClass()` outline appears at once (`focus-visible:`), no transition, on both platforms | Identical |
+| Switch on / off (Fluent toggle) | Thumb `MOTION_CLASSES.switchThumb` (`duration-200 ease-in-out`), track fill and stroke `interactiveColor`; the On / Off word swaps at once | `motion-reduce:transition-none`: the thumb jumps to the end state; the checked state stays in `accessibilityState` |
+| Settings rows appearing (page swap) | Rows mount with the page, no stagger (`none`) | Identical |
+| Notice appearing (Host state turns failed) | Mounts in flow with its screen, no slide (`none`); the screen announces it | Identical |
+| Platform-look preview switch (Gallery) | Every `tokens.ts` table swaps in place with no transition (`none`) | Identical |
+| Window backdrop | System Mica drawn by DWM behind the title bar; nothing animates in the app | N/A |
+| Drag / swipe / throw | None | N/A |
 

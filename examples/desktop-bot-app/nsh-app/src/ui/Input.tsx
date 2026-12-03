@@ -1,7 +1,7 @@
 import type { InputRef, SubmitBehavior, ViewRef } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, FOCUS_RING_CLASS, platformTextFont, radiusClass, RAISED_CLASS } from "./tokens.ts";
+import { cx, focusRingClass, platformTextFont, radiusClass, RAISED_CLASS } from "./tokens.ts";
 
 export type InputVariant = "default" | "masked";
 export type InputSize = "sm" | "md" | "lg";
@@ -42,7 +42,7 @@ function fieldFrameClass(invalid: boolean | undefined, disabled: boolean | undef
     invalid ? "border-destructive" : "border-border-subtle",
     RAISED_CLASS,
     MOTION_CLASSES.interactiveColor,
-    FOCUS_RING_CLASS,
+    focusRingClass(),
     disabled ? "opacity-50 bg-muted" : "",
     platformTextFont(),
   );

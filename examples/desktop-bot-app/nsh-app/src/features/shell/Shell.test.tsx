@@ -918,6 +918,14 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
     expect(shortcutLabel("escape", "macos")).toBe("Esc");
     expect(shortcutLabel("mod+shift+k", "windows")).toBe("Ctrl+Shift+K");
     expect(shortcutLabel("mod+alt+i", "linux")).toBe("Ctrl+Alt+I");
+    // Win-Main and the Shortcuts board: ⌘ becomes Ctrl, ⌥ becomes Alt, Settings is Ctrl+,.
+    expect(shortcutLabel("mod+,", "windows")).toBe("Ctrl+,");
+    expect(shortcutLabel("mod+alt+2", "windows")).toBe("Ctrl+Alt+2");
+    expect(shortcutLabel("mod+9", "windows")).toBe("Ctrl+9");
+    expect(shortcutLabel("mod+q", "windows")).toBe("Ctrl+Q");
+    expect(shortcutLabel("escape", "windows")).toBe("Esc");
+    expect(shortcutLabel("enter", "windows")).toBe("Enter");
+    expect(shortcutLabel("enter", "macos")).toBe("Return");
   });
 
   test("fitIntoWorkArea moves and shrinks a first window that overflows the work area, and leaves one that fits", () => {

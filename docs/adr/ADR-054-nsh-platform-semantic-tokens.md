@@ -79,3 +79,14 @@ appliesTo:
 - Linux 跟随 GTK 主题取值（目前 Linux 用语义默认值）。
 - `ai-surface`（#2694 D13）与 `attention`（D10 决定不加）。
 - 推动 NSH 上游支持按平台分值的 theme；本 ADR 只规定支持之后怎么迁。
+
+## 修订（2026-12-03，[#2703](https://github.com/Ancienttwo/byok-sdk/issues/2703) Windows 平台表）
+
+依据：#2703（P8）与 Win-Main、Win-Settings、Win-HostState 画板；NSH `2964346` 的 `crates/nsh-core/src/desktop/window.rs`（`Backdrop`）、`crates/nsh-platform-windows/src/shell.rs`（`set_material`：`"window"` → `DWMSBT_MAINWINDOW`，Windows 11 22H2 之前静默无效）、`crates/nsh-core/src/access.rs`（`deny_window_attributes` 只管 `level` 与 `pointerEvents`）、`crates/nsh-platform-windows/src/chrome.rs`（应用菜单在系统标题栏下作为 Win32 菜单栏，快捷键照常匹配）。
+
+- D3 的平台表按同一做法扩展（细节见 `nsh-app/DESIGN.md` §17）：
+  - 颜色：`windows-primary` / `windows-primary-foreground`（Fluent 强调色）与 `windows-bubble-user` / `windows-bubble-user-foreground`（默认等于 Windows 强调色），light / dark 都给值，写在 `nsh.json`；`tokens.ts` 的 `accentClass(role)` 按平台选择。表面色（`background`、`card`、`popover`、`sidebar`）不分平台：Fluent 的值与语义值只差几个单位，而页面表面由 `App.tsx` 与功能页直接命名，不应为此引入平台判断。
+  - 结构差异（同一组件在两个平台上的形状不同，不是同一 token 的不同值）：`focusRingClass()`（Fluent 焦点框为前景色描边）、`switchLook()`（Fluent 开关与 On / Off 文字）、`noticeLook(tone)`（Windows 为 InfoBar）、`settingsLook()`（Windows 每行一张卡片、带图标）。组件仍只问角色，不读 `platform`；Gallery 预览一并切换。
+  - `windowBackdrop()`：主窗口在打开前设置 `backdrop`，Windows 为 `"window"`（Mica），其余为 `"none"`；跟随真实 OS，不随 Gallery 预览。不新增 `capabilities`。
+- D4 迁移补充：颜色 token 按原步骤并入 NSH 平台层；结构差异只有在 NSH 支持 `windows:` / `macos:` class 变体后才能迁出——届时每个表项改写为组件里的平台 class 变体，删除对应的 `*Look()` 函数，同一个 PR 完成，两套做法不并存。若 NSH 只支持按平台分 token 值而不支持 class 变体，结构表继续留在 `tokens.ts`，本 ADR 记录该剩余项后再晋升 `accepted`。
+- §4 第一条中「Windows 的颜色、Mica 底」由本修订覆盖；标题栏内的 `…` 菜单与搜索框需要隐藏系统标题栏、由应用自绘标题行（`titleBar: { style: "hidden" }`），属于外壳布局改动，仍不在本 ADR 内（#2694 D16 interim：搜索留在侧栏顶部）。
