@@ -13,6 +13,7 @@ const RETURNING_BOT = {
   model: "claude",
   archived: false,
   state: "idle",
+  pendingApprovals: 0,
 };
 
 /** The dev-only Debug menu's Component Gallery item (DESIGN.md §16); nothing else in the shell reaches it. */
