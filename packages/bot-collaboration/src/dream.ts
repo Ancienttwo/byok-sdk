@@ -102,14 +102,14 @@ export function recordDream(state: CollaborationState, run: HostOccurrenceRun, n
   dreamTable(state).open[run.occurrenceKey] = { botId: (run.input as { owner: string }).owner, windowEnd: now };
 }
 
-/** One dream routine for each unarchived Bot with a usable template, and no other. It runs in every sync, so it covers each way a Bot starts or ends. */
+/** One dream routine for each unarchived Bot with a usable template and no opt-out, and no other. It runs in every sync, so it covers each way a Bot starts or ends. */
 export function reconcileDreamRoutines(s: LedgerState, policy: DreamPolicy | undefined, models: Readonly<Record<string, ExecutionTemplate>>, now: number): void {
   const state = stateOf(s.application), rows = Object.values(s.routines).flatMap(row => { const owner = ownerOf(row); return owner === undefined ? [] : [{ row, owner }]; });
   const open = new Map<string, Routine>();
   for (const { row, owner } of rows) {
     if (row.lifecycle === 'completed') continue;
     const bot = state.team.bots[owner];
-    if (policy && bot && !bot.archived && !open.has(owner)) open.set(owner, row);
+    if (policy && bot && !bot.archived && bot.dreaming !== false && !open.has(owner)) open.set(owner, row);
     else setLifecycle(s, row.definition.id, 'completed', now, routineCalendar);
   }
   if (!policy) return;
@@ -117,7 +117,7 @@ export function reconcileDreamRoutines(s: LedgerState, policy: DreamPolicy | und
   const definition = (id: string, version: number, owner: string, tz: string): HostOccurrenceRoutineDefinition => ({ id, version, timeZone: tz,
     rule: json(scheduleIn(tz)), waitMs: DREAM_WAIT_MS, lateAfterMs: ROUTINE_LATE_AFTER_MS, hostOccurrence: { type: BOT_DREAM, input: { owner } } });
   for (const bot of Object.values(state.team.bots)) {
-    if (bot.archived) continue;
+    if (bot.archived || bot.dreaming === false) continue;
     const routine = open.get(bot.id), latest = routine?.pending ?? routine?.definition;
     if (latest) {
       // A routine keeps the local zone it was created with, so only an explicit zone moves it.
@@ -208,7 +208,7 @@ export function syncDreams(s: LedgerState, sync: DreamSync): boolean {
       continue;
     }
     if (s.occurrences[key]?.hook?.executionSuperseded) { skip(key, run, 'superseded'); continue; }
-    if (!sync.policy) { skip(key, run, 'dreaming_off'); continue; }
+    if (!sync.policy || bot?.dreaming === false) { skip(key, run, 'dreaming_off'); continue; }
     if (!bot || stopped) { skip(key, run, stopped === 'suspended' ? 'bot_suspended' : 'bot_archived'); continue; }
     if (sync.refused(bot.id)) { skip(key, run, 'device_unavailable'); continue; }
     if (bot.readyRevision !== bot.revision) { skip(key, run, 'bot_not_ready'); continue; }

@@ -375,6 +375,8 @@
   "memory.dreamFallback": "%{dream} · %{model}（Bot 自己的模型）",
   "memory.dreamModel": "%{dream} · %{model}",
   "memory.dreamReason": "%{status}（%{reason}）",
+  "memory.dreaming": "为此 Bot 启用梦境",
+  "memory.dreamingHint": "开启时，此 Bot 遵循“设置”中的梦境设置。",
   "memory.error": "无法加载记忆：%{error}",
   "memory.fileCount": "文件数：%{count} · %{size}",
   "memory.kib": "%{size} KiB",

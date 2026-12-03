@@ -63,13 +63,19 @@ export function packageLayout(platform, config, dir) {
     runner: path.join(app, platform === 'win32' ? `${name}.exe` : stem), stem };
 }
 
-function verifyShellMetadata(nsh, { id, name, version }) {
+export function updateArchiveName({ name, version }, platform = process.platform, arch = process.arch) {
+  const stem = name.replace(/[^a-zA-Z0-9]/gu, '-');
+  const processor = arch === 'arm64' ? 'aarch64' : 'x86_64';
+  return `${stem}-${version}-${TARGETS[platform]}-${processor}.tar.gz`;
+}
+
+export function verifyShellMetadata(nsh, { id, name, version }) {
   const packaged = JSON.parse(readFileSync(path.join(nsh, 'app.json'), 'utf8'));
   assert.deepEqual({ id: packaged.id, name: packaged.name, version: packaged.version }, { id, name, version },
     `NSH package metadata differs from nsh.json at ${nsh}`);
 }
 
-export async function runDesktopPackage(args, { root, readConfig, packageShell, verifyPackagedNsh }) {
+export async function runDesktopPackage(args, { root, readConfig, packageShell, verifyPackagedNsh, assemblePackage = assemble }) {
   const { values } = parseArgs({ args, options: {
     out: { type: 'string' }, sign: { type: 'boolean' }, 'smoke-sign': { type: 'boolean' },
     'runtime-file': { type: 'string' }, 'runtime-notice': { type: 'string' },
@@ -87,13 +93,20 @@ export async function runDesktopPackage(args, { root, readConfig, packageShell, 
     assert.ok(runtime === undefined && runtimeNotice === undefined, '--runtime-file and --runtime-notice apply to Linux packaging');
   }
   const signing = signingOptions(platform, values, env);
-  const config = readConfig();
+  const config = readConfig(env);
   const output = values.out ? path.resolve(values.out) : path.join(root, 'dist', 'nsh-package');
   if (existsSync(output)) throw new Error(`NSH package output already exists: ${output}`);
   mkdirSync(path.dirname(output), { recursive: true });
   const work = mkdtempSync(path.join(path.dirname(output), '.nsh-package-'));
   try {
-    await assemble({ root, config, target, platform, signing, runtime, runtimeNotice, work, output, packageShell, verifyPackagedNsh });
+    // The sibling project preserves relative imports and holds crate sources until assembly writes their notices.
+    const project = config.updater ? mkdtempSync(path.join(root, '.nsh-package-project-')) : undefined;
+    try {
+      await assemblePackage({ root, config, target, platform, signing, runtime, runtimeNotice, work, output,
+        packageShell: options => packageShell({ ...options, project }), verifyPackagedNsh });
+    } finally {
+      if (project) rmSync(project, { recursive: true, force: true });
+    }
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -108,10 +121,10 @@ async function assemble({ root, config, target, platform, signing, runtime, runt
   const { app, resources, nsh, runner, stem } = layout;
   const receipt = path.join(work, 'cargo-artifacts.json');
   const icon = path.join(root, 'assets', 'tray', 'tray.png');
-  const crates = await packageShell({ target, out: shellDir, receipt, icon });
+  const crates = await packageShell({ config, target, out: shellDir, receipt, icon });
   assert.ok(statSync(runner).isFile(), `NSH release executable missing from ${app}`);
   verifyShellMetadata(nsh, config);
-  verifyPackagedNsh(nsh);
+  verifyPackagedNsh(nsh, config.updater);
   checkRustLicenses(crates);
   const embedded = embeddedRustNotices(crates);
 
@@ -148,6 +161,11 @@ async function assemble({ root, config, target, platform, signing, runtime, runt
       app: config, executable: stem, systemLibraries, run });
     buildDeb({ stage: linuxStage, output: path.join(deliverables, `${brand.productId}_${config.version}_amd64.deb`),
       app: config, packageName: brand.productId, systemLibraries, run });
+  }
+  if (platform !== 'win32') {
+    const archive = path.join(deliverables, updateArchiveName(config));
+    // Pinned NSH skips AppleDouble entries when it unpacks a macOS bundle.
+    run('tar', ['-czf', archive, '-C', shellDir, '--', path.basename(app)], { env: { COPYFILE_DISABLE: '1' } });
   }
   renameSync(app, path.join(deliverables, path.basename(app)));
   writeFileSync(path.join(deliverables, 'license-inventory.json'), `${JSON.stringify({

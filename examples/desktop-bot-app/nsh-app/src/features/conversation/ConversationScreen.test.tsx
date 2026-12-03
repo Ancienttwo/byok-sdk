@@ -1075,6 +1075,37 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(app.shows("id:conv-profile-tabs")).toBe(false);
   });
 
+  test("Memory: the dreaming switch saves with the profile, and a save without a change of it sends nothing", async () => {
+    const calls: Call[] = [];
+    const app = await openConversation(
+      conversationShell(calls, (params) =>
+        snapshot([bot("a"), bot("b", { dreaming: false })], params.botId === null ? undefined : { botId: params.botId, items: [] }),
+      ),
+    );
+    const toggleAndSave = async (id: string, from: string, to: string) => {
+      await app.press(`id:conv-bot-${id}`);
+      await app.press("id:conv-edit-profile");
+      await app.press("id:conv-profile-tab-memory");
+      expect(app.accessibility("id:conv-memory-dreaming")?.checked).toBe(from);
+      await app.press("id:conv-memory-dreaming");
+      expect(app.accessibility("id:conv-memory-dreaming")?.checked).toBe(to);
+      await app.press("id:conv-profile-save");
+      await app.waitFor("id:conv-profile", { state: "gone" });
+    };
+    await app.waitFor("id:conv-bot-a");
+    await toggleAndSave("a", "true", "false");
+    await toggleAndSave("b", "false", "true");
+    await app.press("id:conv-edit-profile");
+    await app.press("id:conv-profile-save");
+    await app.waitFor("id:conv-profile", { state: "gone" });
+    const b = { id: "b", name: "Bot b", role: "Writes", persona: "Short.", model: "zai-chat" };
+    expect(calls.filter(({ method }) => method === "k8.saveBot").map(({ params }) => params)).toEqual([
+      { ...b, id: "a", name: "Bot a", dreaming: false },
+      { ...b, dreaming: true },
+      b,
+    ]);
+  });
+
   test("Memory: loading shows in the summary and the tab, and a failed read shows in both and offers Retry", async () => {
     const calls: Call[] = [];
     const loadingSeen: string[] = [];

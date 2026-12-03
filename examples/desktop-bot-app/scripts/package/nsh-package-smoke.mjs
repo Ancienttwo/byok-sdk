@@ -1,14 +1,14 @@
 // Verify deliverables from nsh.mjs package. On Linux, pass the staged AppImage runtime as well.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { accessSync, appendFileSync, constants, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import { accessSync, appendFileSync, constants, existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sdkNativeAssetTargets } from '@byok-sdk/client';
 import { hostFile } from './bundle-host.mjs';
 import { verifyLinuxMetadata } from './nsh-linux.mjs';
-import { packageLayout } from './nsh-package.mjs';
+import { packageLayout, updateArchiveName, verifyShellMetadata } from './nsh-package.mjs';
 import { verifyKoffi } from './nsh-sign.mjs';
 
 const [output, runtime] = process.argv.slice(2);
@@ -136,6 +136,37 @@ if (platform === 'darwin') {
   installers.push(deb, appImage);
 } else {
   throw new Error(`Unsupported NSH smoke platform: ${platform}`);
+}
+
+if (platform !== 'win32') {
+  const archive = path.join(out, updateArchiveName(config));
+  const root = path.basename(app);
+  const entries = run('tar', ['-tzf', archive], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trimEnd().split('\n');
+  assert.ok(entries.every(entry => entry === root || entry.startsWith(`${root}/`)),
+    `Expected ${root} as the single top-level directory in ${archive}`);
+
+  const work = mkdtempSync(path.join(tmpdir(), 'byok-nsh-archive-smoke-'));
+  try {
+    const extracted = packageLayout(platform, config, work);
+    const relativeProgram = path.relative(work, extracted.runner);
+    const relativeHost = path.relative(work, path.join(extracted.resources, 'host', hostFile('sea')));
+    for (const executable of [relativeProgram, relativeHost]) {
+      assert.equal(entries.filter(entry => entry === executable).length, 1,
+        `Expected one ${executable} in ${archive}`);
+    }
+    run('tar', ['-xzpf', archive, '-C', work]);
+    assert.ok(lstatSync(extracted.app).isDirectory(), `Expected an app directory at ${extracted.app}`);
+    for (const executable of [relativeProgram, relativeHost]) {
+      const file = path.join(work, executable);
+      assert.ok(lstatSync(file).isFile(), `Expected a regular executable at ${file}`);
+      accessSync(file, constants.X_OK);
+    }
+    verifyShellMetadata(extracted.nsh, config);
+    if (platform === 'darwin') run('codesign', ['--verify', '--deep', '--strict', extracted.app]);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+  installers.push(archive);
 }
 
 console.log(`NSH Mixed package smoke passed on ${platform}-${process.arch}`);

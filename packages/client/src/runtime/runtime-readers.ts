@@ -71,67 +71,80 @@ export function createRuntimeReaders(adapter: RuntimeAdapter, config: ReaderConf
     const { env: base } = await adapter.runtimeEnvironment();
     signal.throwIfAborted();
     const { env, credentials, close } = await (config.environment?.(base) ?? { env: base });
-    try {
-      signal.throwIfAborted();
-      const redactor = sessionCredentialRedactor({ env: base });
-      for (const value of sessionCredentialRedactor({ env }).values()) redactor.add(value);
-      for (const value of credentials ?? []) redactor.addExplicit(value);
-      const spawn = createOwnedLineProcessSpawn({ nativeAssetRoot: config.nativeAssetRoot, spawnFn: config.spawnFn, label: `${adapter.descriptor.id} reader`, stderrRedactor: redactor });
-      const authenticate: AuthenticateReader = async (baseEnv, requestSignal, use) => {
-        if (config.authenticate === undefined) return use(baseEnv);
-        const { env: authenticated, credentials, close } = await config.authenticate(baseEnv, requestSignal);
-        try {
-          requestSignal.throwIfAborted();
-          for (const value of credentials) redactor.addExplicit(value);
-          return await Promise.race([stopped, use(authenticated)]);
-        } finally {
-          await close?.();
-        }
-      };
-      const ownedSpawn: typeof spawn = (command, args, processOptions) => {
-        signal.throwIfAborted();
-        const invocation = resolveRuntimeInvocation(command, runtimeInvocationHost(processOptions.env));
-        return own(spawn(invocation.command, [...invocation.args, ...args], processOptions));
-      };
-      async function run(command: string, args: readonly string[], commandOptions: ReaderCommandOptions): Promise<ReaderCommandResult> {
-        return withQueryDeadline('runtime reader command', commandOptions.timeoutMs, async (_signal, ownCommand) => {
-          const chunks = { stdout: [] as Buffer[], stderr: [] as Buffer[] };
-          let bytes = 0;
-          let overflow = false;
-          const child = ownCommand(ownedSpawn(command, args, { ...commandOptions, onOutput(stream, chunk) {
-            bytes += chunk.length;
-            if (bytes > MAX_OUTPUT_BYTES) { overflow = true; child.kill(); }
-            else chunks[stream].push(chunk);
-          } }));
-          await child.spawned;
-          const exitCode = await child.exited;
-          if (overflow) throw new Error('runtime reader output exceeded its byte limit');
-          if (!child.exitedOnItsOwn) throw new Error('runtime reader command did not complete');
-          return { ok: exitCode === 0, exitCode, stdout: Buffer.concat(chunks.stdout).toString(), stderr: Buffer.concat(chunks.stderr).toString() };
-        }, undefined, commandOptions.signal);
-      }
+    const children: { readonly exited: Promise<unknown> }[] = [];
+    let cleanupPromise: Promise<void> | undefined;
+    const cleanup = (): Promise<void> => {
+      cleanupPromise ??= Promise.allSettled(children.map(child => child.exited)).then(async outcomes => {
+        const rejected = outcomes.find((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected');
+        if (rejected !== undefined) throw rejected.reason;
+        await close?.();
+      });
+      return cleanupPromise;
+    };
+    // Attach reader environment cleanup to the owned query lifetime so roots are removed only after child quiescence.
+    own({
+      kill: () => { void cleanup().catch(() => {}); },
+      get exited() { return cleanup(); },
+    });
+    signal.throwIfAborted();
+    const redactor = sessionCredentialRedactor({ env: base });
+    for (const value of sessionCredentialRedactor({ env }).values()) redactor.add(value);
+    for (const value of credentials ?? []) redactor.addExplicit(value);
+    const spawn = createOwnedLineProcessSpawn({ nativeAssetRoot: config.nativeAssetRoot, spawnFn: config.spawnFn, label: `${adapter.descriptor.id} reader`, stderrRedactor: redactor });
+    const authenticate: AuthenticateReader = async (baseEnv, requestSignal, use) => {
+      if (config.authenticate === undefined) return use(baseEnv);
+      const { env: authenticated, credentials, close: closeAuth } = await config.authenticate(baseEnv, requestSignal);
       try {
-        const command = config.command(base);
-        const host = runtimeInvocationHost(env);
-        const executable = path.isAbsolute(command) ? command : findRuntimeCommandOnPath(command, host);
-        const reader = { env, signal, timeoutMs: RUNTIME_READ_TIMEOUT_MS, spawn: ownedSpawn, run, redact: redactor.redact };
-        if (executable === undefined) return unsupported();
-        const probe = await run(executable, ['--version'], reader);
-        if (!probe.ok) return unsupported();
-        const version = config.version(probe.stdout || probe.stderr);
-        const refusal = config.versionRefusal?.(version);
-        if (refusal) return unsupported(refusal);
-        const installation = { kind: 'available', via: 'executable', command: executable, ...(version === undefined ? {} : { version }) } as const;
-        const key = version === undefined ? undefined : `${adapter.descriptor.id}\0${executable}\0${version}`;
-        // Cancellation must also unwind the resource scope if the reader has not settled.
-        return await Promise.race([stopped, query(installation, reader, key, redactor.redactValue, authenticate)]);
-      } catch (error) {
-        if (signal.aborted || isRuntimeExecutionFailure(error)) throw error;
-        // Native exception text/causes can also contain credentials from a runtime's own store.
-        throw new Error('runtime reader failed');
+        requestSignal.throwIfAborted();
+        for (const value of credentials) redactor.addExplicit(value);
+        return await Promise.race([stopped, use(authenticated)]);
+      } finally {
+        await closeAuth?.();
       }
-    } finally {
-      await close?.();
+    };
+    const ownedSpawn: typeof spawn = (command, args, processOptions) => {
+      signal.throwIfAborted();
+      const invocation = resolveRuntimeInvocation(command, runtimeInvocationHost(processOptions.env));
+      const child = spawn(invocation.command, [...invocation.args, ...args], processOptions);
+      children.push(child);
+      return own(child);
+    };
+    async function run(command: string, args: readonly string[], commandOptions: ReaderCommandOptions): Promise<ReaderCommandResult> {
+      return withQueryDeadline('runtime reader command', commandOptions.timeoutMs, async (_signal, ownCommand) => {
+        const chunks = { stdout: [] as Buffer[], stderr: [] as Buffer[] };
+        let bytes = 0;
+        let overflow = false;
+        const child = ownCommand(ownedSpawn(command, args, { ...commandOptions, onOutput(stream, chunk) {
+          bytes += chunk.length;
+          if (bytes > MAX_OUTPUT_BYTES) { overflow = true; child.kill(); }
+          else chunks[stream].push(chunk);
+        } }));
+        await child.spawned;
+        const exitCode = await child.exited;
+        if (overflow) throw new Error('runtime reader output exceeded its byte limit');
+        if (!child.exitedOnItsOwn) throw new Error('runtime reader command did not complete');
+        return { ok: exitCode === 0, exitCode, stdout: Buffer.concat(chunks.stdout).toString(), stderr: Buffer.concat(chunks.stderr).toString() };
+      }, undefined, commandOptions.signal);
+    }
+    try {
+      const command = config.command(base);
+      const host = runtimeInvocationHost(env);
+      const executable = path.isAbsolute(command) ? command : findRuntimeCommandOnPath(command, host);
+      const reader = { env, signal, timeoutMs: RUNTIME_READ_TIMEOUT_MS, spawn: ownedSpawn, run, redact: redactor.redact };
+      if (executable === undefined) return unsupported();
+      const probe = await run(executable, ['--version'], reader);
+      if (!probe.ok) return unsupported();
+      const version = config.version(probe.stdout || probe.stderr);
+      const refusal = config.versionRefusal?.(version);
+      if (refusal) return unsupported(refusal);
+      const installation = { kind: 'available', via: 'executable', command: executable, ...(version === undefined ? {} : { version }) } as const;
+      const key = version === undefined ? undefined : `${adapter.descriptor.id}\0${executable}\0${version}`;
+      // Cancellation must also unwind the resource scope if the reader has not settled.
+      return await Promise.race([stopped, query(installation, reader, key, redactor.redactValue, authenticate)]);
+    } catch (error) {
+      if (signal.aborted || isRuntimeExecutionFailure(error)) throw error;
+      // Native exception text/causes can also contain credentials from a runtime's own store.
+      throw new Error('runtime reader failed');
     }
   });
 
