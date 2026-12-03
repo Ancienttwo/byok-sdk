@@ -8,6 +8,7 @@ import { dshEnvironment } from '../adapters/dsh/dsh-profile';
 import { projectPiMcpEnvironment } from '../adapters/pi/mcp-environment';
 import { CursorAdapter, type CursorAdapterOptions } from '../adapters/cursor/cursor-adapter';
 import { sanitizeCursorExecutionEnv } from '../adapters/cursor/cursor-execution-environment';
+import { compareCursorCalVer, cursorVersionToken, parseCursorCalVer } from '../adapters/cursor/cursor-version';
 import { resolveCursorBin } from '../adapters/cursor/resolve-bin';
 import { CURSOR_AUTH_ENV_NAMES, isCursorAuthEnvironmentName } from '../adapters/provider-credential-environment';
 import { createRuntimeAdapters } from '../adapters/runtime-adapters';
@@ -564,5 +565,40 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
     } finally {
       await scratch.release();
     }
+  });
+});
+
+describe('Cursor CalVer version helpers', () => {
+  it('parses valid Cursor CalVer tokens and skips invalid or suffixed tokens during extraction', () => {
+    expect(parseCursorCalVer('2024.02.29-E9042B2a')).toEqual({
+      year: 2024, month: 2, day: 29, sha: 'e9042b2a', token: '2024.02.29-E9042B2a',
+    });
+    expect(cursorVersionToken('2026.11.22-e9042b2-dev')).toBeUndefined();
+    expect(cursorVersionToken('2026.11.22-e9042b2+local')).toBeUndefined();
+    expect(cursorVersionToken('2026.02.30-9a7762b cursor-agent 2026.11.22-e9042b2-dev 2026.11.22-e9042b2')).toBe('2026.11.22-e9042b2');
+  });
+
+  it.each([
+    ['non-CalVer string', '1.2.3'],
+    ['short SHA', '2026.11.22-e9042b'],
+    ['non-hex SHA', '2026.11.22-e9042bz'],
+    ['unpadded month', '2026.9.18-9a7762b'],
+    ['month 00', '2026.00.18-9a7762b'],
+    ['month 13', '2026.13.01-9a7762b'],
+    ['day 00', '2026.11.00-9a7762b'],
+    ['February 30', '2026.02.30-9a7762b'],
+    ['non-leap February 29', '2026.02.29-9a7762b'],
+    ['April 31', '2026.04.31-9a7762b'],
+    ['surrounding text', 'cursor-agent 2026.11.22-e9042b2'],
+  ] as const)('rejects invalid CalVer token (%s)', (_label, token) => {
+    expect(parseCursorCalVer(token)).toBeUndefined();
+  });
+
+  it('compares CalVer dates and marks same-day differing SHAs non-comparable', () => {
+    expect(compareCursorCalVer('2026.09.18-9a7762b', '2026.11.22-e9042b2')).toBe(-1);
+    expect(compareCursorCalVer('2026.11.23-1111111', '2026.11.22-e9042b2')).toBe(1);
+    expect(compareCursorCalVer('2026.11.22-E9042B2', '2026.11.22-e9042b2')).toBe(0);
+    expect(compareCursorCalVer('2026.11.22-aaaaaaa', '2026.11.22-e9042b2')).toBe('same-day-different-build');
+    expect(compareCursorCalVer('2026.02.30-aaaaaaa', '2026.11.22-e9042b2')).toBeUndefined();
   });
 });
