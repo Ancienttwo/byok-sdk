@@ -35,6 +35,8 @@ export interface UiTabProps {
   disabled?: boolean;
   accessibilityLabel?: string;
   testID?: string;
+  /** Shares the track's width equally with the other growing tabs (a full-width segmented control). */
+  grow?: boolean;
   onPress?: () => void;
   children?: JSX.Element | string;
 }
@@ -50,6 +52,7 @@ export function Tab(props: UiTabProps) {
       onPress={props.onPress}
       class={cx(
         "h-7 px-2.5 rounded-md items-center justify-center disabled:opacity-40",
+        props.grow && "flex-1",
         MOTION_CLASSES.interactiveColor,
         FOCUS_RING_CLASS,
       )}

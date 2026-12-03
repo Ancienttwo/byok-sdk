@@ -136,6 +136,34 @@ export function reloadK8View(): void {
   k8ReloadSignal.update((n) => n + 1);
 }
 
+// Bot sheet (#2699): the one entry point that New Bot and Edit Bot (rail, shell, menus, shortcuts) call.
+export type BotSheetRequest = { readonly mode: "new" } | { readonly mode: "edit"; readonly botId: string };
+/** The open Bot sheet: `id` is the Bot it saves under, fresh for each New Bot so a retried save is the same command. */
+export interface BotSheetState {
+  readonly mode: "new" | "edit";
+  readonly id: string;
+}
+const botSheetSignal = signal<BotSheetState | null>(null);
+
+/** The open Bot sheet, or null. The Conversation section shows it. */
+export const botSheet = () => botSheetSignal();
+
+/**
+ * Opens the Bot sheet over the Conversation section; Edit also selects the Bot, whose memory its Memory tab reads.
+ * While a sheet is open, another request changes nothing, so its edits are never dropped.
+ */
+export function openBotSheet(request: BotSheetRequest): void {
+  if (untracked(() => botSheetSignal()) !== null) return;
+  if (request.mode === "edit") selectBot(request.botId);
+  botSheetSignal.set(request.mode === "new" ? { mode: "new", id: crypto.randomUUID() } : { mode: "edit", id: request.botId });
+  setActiveSection("conversation");
+}
+
+/** Closes the Bot sheet, discarding its edits. */
+export function closeBotSheet(): void {
+  botSheetSignal.set(null);
+}
+
 /**
  * The selected Bot's one `k8.memory` read. It runs only while the Conversation section shows that Bot (its header
  * summary, or the Memory tab of its profile editor), and again on each Host state hint and on `reloadBotMemory`. The

@@ -18,7 +18,7 @@ export { Popover, Tooltip, type UiPopoverProps, type UiTooltipProps } from "./Po
 export { Progress, type UiProgressProps } from "./Progress.tsx";
 export { Select, type SelectOption, type UiSelectProps } from "./Select.tsx";
 export { Separator } from "./Separator.tsx";
-export { Sheet, type UiSheetProps } from "./Sheet.tsx";
+export { ModalSheet, Sheet, type UiModalSheetProps, type UiSheetProps } from "./Sheet.tsx";
 export { Switch, type UiSwitchProps } from "./Switch.tsx";
 export { Tab, Tabs, type UiTabProps, type UiTabsProps } from "./Tabs.tsx";
 export { Toast, ToastRegion, type ToastNotice, type UiToastProps } from "./Toast.tsx";

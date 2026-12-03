@@ -1,10 +1,8 @@
-import { rolePreset } from "../../../../brand.config.ts";
-import { appLocale, t } from "../../i18n.ts";
+import { t } from "../../i18n.ts";
 import { failureText } from "../../statusCopy.ts";
-import { signal, View } from "nsh";
-import type { RolePreset } from "../../../../src/host/conversation/catalog.ts";
+import { View } from "nsh";
 import type { BotState, BotView } from "../../../../src/host/conversation/view.ts";
-import { Badge, Button, Disclosure, ListItem, type BadgeVariant } from "../../ui/index.ts";
+import { Badge, Button, ListItem, type BadgeVariant } from "../../ui/index.ts";
 
 /** Each rail state as label, symbol and tone: the state never relies on color alone. */
 const STATE_META: Readonly<Record<BotState, { symbol: string; variant: BadgeVariant }>> = {
@@ -18,15 +16,14 @@ const STATE_META: Readonly<Record<BotState, { symbol: string; variant: BadgeVari
 
 export interface BotRailProps {
   bots: readonly BotView[];
-  roles: readonly RolePreset[];
   selected: string | null;
   onSelect: (id: string) => void;
-  onNew: (role: RolePreset) => void;
+  /** Opens the Bot sheet for a new Bot; role presets are its "Start from" choice. */
+  onNew: () => void;
 }
 
-/** The Bots with their state, and t("conversation.newByRole"). */
+/** The Bots with their state, and New Bot. */
 export function BotRail(props: BotRailProps) {
-  const newOpen = signal(false);
   return (
     <View role="navigation" accessibilityLabel={t("conversation.bots")} class="basis-1/3 min-w-0 max-w-xs gap-3">
       <View role="list" class="gap-0.5">
@@ -51,20 +48,9 @@ export function BotRail(props: BotRailProps) {
           )}
         </Each>
       </View>
-      <Disclosure testID="conv-new-by-role" open={newOpen()} title={t("conversation.newByRole")} onToggle={(next) => newOpen.set(next)}>
-        <Each of={props.roles} key={(role) => role.id}>
-          {(role) => (
-            <Button
-              testID={`conv-new-${role().id}`}
-              variant="ghost"
-              size="sm"
-              onPress={() => props.onNew(role())}
-            >
-              {rolePreset(role().id, appLocale()).label}
-            </Button>
-          )}
-        </Each>
-      </Disclosure>
+      <Button testID="conv-new-bot" variant="ghost" size="sm" onPress={props.onNew}>
+        {t("profile.new")}
+      </Button>
     </View>
   );
 }

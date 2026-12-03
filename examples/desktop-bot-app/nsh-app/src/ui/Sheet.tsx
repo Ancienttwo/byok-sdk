@@ -1,6 +1,8 @@
-import { Text, View, type JSX } from "nsh";
-import { Sheet as BaseSheet } from "nsh/base";
+import { t } from "../i18n.ts";
+import { cleanup, Scroll, Text, View, type JSX, type ViewRef } from "nsh";
+import { Dialog as BaseDialog, Sheet as BaseSheet } from "nsh/base";
 import { IconButton } from "./Button.tsx";
+import { dialogAnimation } from "./motion.ts";
 import { cx } from "./tokens.ts";
 
 export interface UiSheetProps {
@@ -49,5 +51,82 @@ export function Sheet(props: UiSheetProps) {
         </View>
       </If>
     </BaseSheet>
+  );
+}
+
+export interface UiModalSheetProps {
+  title: string;
+  testID?: string;
+  /** Escape and the close button close the sheet only while true (false while a command runs). */
+  dismissible?: boolean;
+  /** Called when Escape or the close button closes the sheet; the owner then unmounts it. */
+  onClose: () => void;
+  /** Returns the control to focus once the sheet opens (falls back to the close button). */
+  initialFocusRef?: () => ViewRef | undefined;
+  /** Under the title, outside the scrolling body: the sheet's tabs. */
+  header?: JSX.Element;
+  /** The fixed footer, visible whatever the body's length. */
+  footer: JSX.Element;
+  children?: JSX.Element;
+}
+
+/**
+ * Window-modal form sheet (the Bot sheet): a fixed-size centered panel. Its title, tabs and footer stay put and only
+ * the body scrolls, so the footer's actions are never cut off. It shows while mounted. The backdrop does not dismiss it
+ * (a form keeps its edits); Escape and the close button do, while `dismissible`.
+ */
+export function ModalSheet(props: UiModalSheetProps) {
+  let closeButton: ViewRef | undefined;
+  cleanup(() => {
+    closeButton = undefined;
+  });
+  const dismissible = () => props.dismissible ?? true;
+  const part = (suffix: string) => (props.testID === undefined ? undefined : `${props.testID}-${suffix}`);
+  return (
+    <BaseDialog
+      testID={props.testID}
+      open
+      role="dialog"
+      animation={dialogAnimation()}
+      closeOnEscape={dismissible()}
+      closeOnBackdropPress={false}
+      accessibilityLabel={props.title}
+      backdropClass="bg-foreground/30"
+      class="m-auto w-140 h-170 max-w-full max-h-full overflow-hidden rounded-(--radius) border border-border bg-background"
+      onOpen={() => {
+        // Also blurs any previously focused background input on Windows so Escape reaches the sheet.
+        (props.initialFocusRef?.() ?? closeButton)?.focus();
+      }}
+      onOpenChange={(e) => {
+        if (!e.open) props.onClose();
+      }}
+      onCancel={() => props.onClose()}
+    >
+      <View class="gap-3 px-5 pt-4 pb-3">
+        <View class="flex-row items-center justify-between gap-2">
+          <Text role="header" accessibilityLevel={2} class="flex-1 min-w-0 text-base font-semibold text-foreground">
+            {props.title}
+          </Text>
+          <IconButton
+            testID={part("close")}
+            icon="close"
+            size="sm"
+            accessibilityLabel={t("common.close")}
+            disabled={!dismissible()}
+            ref={(node) => {
+              closeButton = node;
+            }}
+            onPress={() => props.onClose()}
+          />
+        </View>
+        {props.header}
+      </View>
+      <Scroll testID={part("body")} class="flex-1" contentClass="gap-4 px-5 pt-1 pb-4">
+        {props.children}
+      </Scroll>
+      <View testID={part("footer")} class="gap-2 px-5 py-3 border-t border-border bg-background">
+        {props.footer}
+      </View>
+    </BaseDialog>
   );
 }
