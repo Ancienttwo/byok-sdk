@@ -35,6 +35,8 @@ export interface BadgeProps {
   size?: "sm" | "md";
   symbol?: string;
   label: string;
+  /** What a screen reader reads instead of `label`, when the label alone (a bare count) does not say what it counts. */
+  accessibilityLabel?: string;
   testID?: string;
 }
 
@@ -46,7 +48,7 @@ export function Badge(props: BadgeProps) {
     <View
       testID={props.testID}
       accessible
-      accessibilityLabel={props.label}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
       class={cx(
         "flex-row items-center rounded-full",
         size() === "sm" ? "h-5 px-2 gap-1" : "h-6 px-2.5 gap-1.5",

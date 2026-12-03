@@ -23,6 +23,7 @@ const RETURNING_BOT = {
   model: "m1",
   archived: false,
   state: "idle",
+  pendingApprovals: 0,
 };
 
 const DEVICE: DeviceView = {
