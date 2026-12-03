@@ -1,5 +1,5 @@
 import { observeOwnedProcessTable } from '../adapters/process-tree';
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -7,7 +7,7 @@ import { agyEnvironment } from '../adapters/antigravity/agy-profile';
 import { dshEnvironment } from '../adapters/dsh/dsh-profile';
 import { projectPiMcpEnvironment } from '../adapters/pi/mcp-environment';
 import { CursorAdapter, type CursorAdapterOptions } from '../adapters/cursor/cursor-adapter';
-import { sanitizeCursorExecutionEnv } from '../adapters/cursor/cursor-execution-environment';
+import { assertCursorDataDirLength, createCursorReaderEnvironment, prepareCursorExecutionEnvironment, sanitizeCursorExecutionEnv } from '../adapters/cursor/cursor-execution-environment';
 import { compareCursorCalVer, cursorVersionToken, parseCursorCalVer } from '../adapters/cursor/cursor-version';
 import { resolveCursorBin } from '../adapters/cursor/resolve-bin';
 import { CURSOR_AUTH_ENV_NAMES, isCursorAuthEnvironmentName } from '../adapters/provider-credential-environment';
@@ -15,6 +15,7 @@ import { createRuntimeAdapters } from '../adapters/runtime-adapters';
 import { CURSOR_NEGATIVE_EXTENSION_REPLY, cursorSession } from '../runtime/cursor-acp-profile';
 import { buildAllowlistedEnv } from '../runtime/environment';
 import { observeAdmissionDetection } from '../runtime-detection';
+import { RuntimeExecutionFailure } from '../runtime-failure';
 import { spawnOwnedLineProcess } from '../runtime/owned-line-process';
 import { SteerUnsupportedError, type Session, type RuntimeOperationStartInput, type RuntimeOperationInstructionStartInput, type RuntimeTaskInput } from '../types';
 import { testExecutionScratch } from './fixtures/execution-scratch';
@@ -358,6 +359,64 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
     expect(existsSync(path.dirname(readerConfig))).toBe(false);
   });
 
+  it('accepts an 83-character CURSOR_DATA_DIR and fails closed at 84 characters before creating directories or session links', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'cursor-len-'));
+    dirs.push(root);
+    const home = path.join(root, 'home');
+    mkdirSync(home);
+    const padLength = 83 - 'cursor-data'.length - 1 - root.length - 1;
+    expect(padLength).toBeGreaterThan(0);
+    const sdk83 = path.join(root, 'a'.repeat(padLength));
+    const sdk84 = path.join(root, 'b'.repeat(padLength + 1));
+    mkdirSync(sdk83);
+    mkdirSync(sdk84);
+
+    const failure = await prepareCursorExecutionEnvironment({
+      env: {}, sdkDir: sdk84, canonicalHome: home, sessionRef: undefined,
+    }).catch(error => error);
+    expect(failure).toBeInstanceOf(RuntimeExecutionFailure);
+    expect(failure).toMatchObject({
+      phase: 'start',
+      retry: 'non-retryable',
+      message: expect.stringMatching(/CURSOR_DATA_DIR.*83.*84.*DaemonConfig\.storage\.scratchRoot/),
+    });
+    expect(existsSync(path.join(sdk84, 'cursor-config'))).toBe(false);
+    expect(existsSync(path.join(sdk84, 'cursor-data'))).toBe(false);
+    expect(existsSync(path.join(home, '.byok', 'cursor', 'acp-sessions'))).toBe(false);
+
+    const env83 = await prepareCursorExecutionEnvironment({
+      env: {}, sdkDir: sdk83, canonicalHome: home, sessionRef: undefined,
+    });
+    expect(env83.CURSOR_DATA_DIR).toBe(path.join(sdk83, 'cursor-data'));
+    expect(env83.CURSOR_DATA_DIR!.length).toBe(83);
+    expect(statSync(env83.CURSOR_CONFIG_DIR!).mode & 0o777).toBe(0o700);
+    expect(statSync(env83.CURSOR_DATA_DIR!).mode & 0o777).toBe(0o700);
+    expect(lstatSync(path.join(env83.CURSOR_CONFIG_DIR!, 'acp-sessions')).isSymbolicLink()).toBe(true);
+  });
+
+  it('falls back to a short POSIX temp root for createCursorReaderEnvironment when os.tmpdir() exceeds the 83-character budget', async () => {
+    const longTmp = mkdtempSync(path.join(os.tmpdir(), 'cursor-reader-long-tmpdir-'));
+    dirs.push(longTmp);
+    const nestedLongTmp = path.join(longTmp, 'nested-tmpdir-exceeding-fifty-chars');
+    mkdirSync(nestedLongTmp);
+    expect(nestedLongTmp.length).toBeGreaterThan(50);
+    vi.spyOn(os, 'tmpdir').mockReturnValue(nestedLongTmp);
+
+    const reader = await createCursorReaderEnvironment({ SAFE_VAR: 'keep', CURSOR_DATA_DIR: '/ambient' });
+    const readerRoot = path.dirname(reader.env.CURSOR_DATA_DIR!);
+    try {
+      expect(reader.env.CURSOR_DATA_DIR!.length).toBeLessThanOrEqual(83);
+      expect(readerRoot.startsWith(realpathSync(process.platform === 'darwin' ? '/private/tmp' : '/tmp'))).toBe(true);
+      expect(statSync(readerRoot).mode & 0o777).toBe(0o700);
+      expect(statSync(reader.env.CURSOR_CONFIG_DIR!).mode & 0o777).toBe(0o700);
+      expect(statSync(reader.env.CURSOR_DATA_DIR!).mode & 0o777).toBe(0o700);
+      expect(reader.env.SAFE_VAR).toBe('keep');
+    } finally {
+      await reader.close();
+    }
+    expect(existsSync(readerRoot)).toBe(false);
+  });
+
   it('reports missing login for create, resume and model discovery without starting authentication', async () => {
     const box = setup({ FAKE_CURSOR_LOGGED_OUT: '1' });
     await expect(box.start()).rejects.toMatchObject(LOGIN_FAILURE);
@@ -600,5 +659,11 @@ describe('Cursor CalVer version helpers', () => {
     expect(compareCursorCalVer('2026.11.22-E9042B2', '2026.11.22-e9042b2')).toBe(0);
     expect(compareCursorCalVer('2026.11.22-aaaaaaa', '2026.11.22-e9042b2')).toBe('same-day-different-build');
     expect(compareCursorCalVer('2026.02.30-aaaaaaa', '2026.11.22-e9042b2')).toBeUndefined();
+  });
+});
+
+describe('Cursor CURSOR_DATA_DIR platform guard', () => {
+  it('skips the 83-character CURSOR_DATA_DIR check on win32', () => {
+    expect(() => assertCursorDataDirLength(`C:\\${'x'.repeat(90)}`, 'win32')).not.toThrow();
   });
 });
