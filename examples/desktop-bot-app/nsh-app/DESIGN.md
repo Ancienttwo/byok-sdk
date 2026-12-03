@@ -158,8 +158,8 @@ Written before Slice 3 implementation. Every state change across workspace navig
 | Shell navigation (Bot list, settings mode, inspector) | See §16; the workspace sections and their `mod+1..4` shortcuts are gone | See §16 |
 | Toast notices (Keys save receipt or refusal, Gallery demos) | `ToastRegion` stacks up to four `Toast`s bottom-right with `closeOnEscape={false}`; each enters and leaves with `MOTION_CLASSES.popupTransition` (`duration-150 ease-out`) from `popupStarting` to `popupEnding` (`opacity-0 scale-95`), auto-dismisses after 5s (paused while hovered/expanded) or via its Dismiss button, and never intercepts Escape from open dialogs | `motion-reduce:transition-none`; a toast appears and leaves at once, its tone stays explicit via icon and title |
 | Live Host status badge transitions (`HostStateBadge`) | Semantic host-state token colors + distinct symbol (`◐`/`●`/`↻`/`■`/`▲`) + label; Gallery previews write to an isolated preview signal so live `hostReady()` is unaffected | Instant pill swap without color transition; non-color symbol & label always shown |
-| Recovery panel (`stopped` / `failed`), `Dialog` confirmations, and diagnostics export | `Dialog` (`role="alertdialog"`, `animation={dialogAnimation()}`) handles Escape dismissal and focus restore cleanly; shared `recoveryBusy` (and, for the diagnostics export, quitting) disables buttons without layout shift; diagnostics output (stopped card only: the failed card's Host has exited, so it points to Restart Host) announces via `accessibilityLiveRegion="polite"` | `dialogAnimation()` resolves to `"none"`; status & refusal banners appear immediately |
-| Restart Host from the recovery card, application menu, or its `mod+shift+r` shortcut | No animation: every entry calls the guarded store `restartHost()`; the menu item and its shortcut disable on the shared quitting / recovery-busy / starting predicate; the recovery card's button shows `Button loading` while the restart runs | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
+| Recovery actions (`RecoveryPanel` on the Host state screen, §17), `Dialog` confirmations, and diagnostics export | `Dialog` (`role="alertdialog"`, `animation={dialogAnimation()}`) handles Escape dismissal and returns focus to the action that opened it; shared `recoveryBusy` (and, for the diagnostics export, quitting) disables actions without layout shift; diagnostics output (stopped Host only: a failed Host has exited, so the screen offers Try again) announces via `accessibilityLiveRegion="polite"` | `dialogAnimation()` resolves to `"none"`; status & refusal text appears immediately |
+| Restart Host from the Host state screen's Try again, application menu, or its `mod+shift+r` shortcut | No animation: every entry calls the guarded store `restartHost()`; the menu item and its shortcut disable on the shared quitting / recovery-busy / starting predicate; Try again shows `Button loading` while the restart runs | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
 | Tray menu, close-to-tray hide, and `reopen` / `secondInstance` show | Window hides in place (`closeOnPress: false` -> `win.hide()`) and restores via unified store `showMainWindow()`, preserving mounted UI state & in-flight locks | Identical instant hide/show window transitions |
 | Login item toggle (`settings.loginItem` / `settings.setLoginItem`) | `Switch` thumb `MOTION_CLASSES.switchThumb` (`transition-transform duration-200 ease-in-out`) reflects OS-authoritative state after bridge resolution; Linux displays explicit unsupported notice | `motion-reduce:transition-none`; switch state jumps cleanly to resolved OS boolean |
 
@@ -266,9 +266,7 @@ Covers post-Slice-5 screens and panels across `src/features/onboarding/Onboardin
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
-| Onboarding CLI discovery & Check again (`OnboardingScreen.tsx`: `onboarding-loading`, `onboarding-check-again`, `onboarding-device-error`, `onboarding-cli-list`) | `Spinner` (`onboarding-loading`) mounts while `device() === undefined` and `deviceFailure() === null`; `onboarding-check-again` (`Button` `variant="outline" size="sm"`, `MOTION_CLASSES.buttonPress`) shows `loading={checkingAuth()}` and disables during `device.loading()` or `saveCommand.busy()`; error (`role="alert"`) or `onboarding-cli-list` mounts via instant `<If>` without stagger | `motion-reduce:transition-none motion-reduce:active:scale-100`; spinner stops while busy, disabled, and alert states stay explicit |
-| Onboarding CLI selection & status details (`onboarding-cli-<id>`, `onboarding-no-selectable`) | `ListItem` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) highlighting `selected` (`bg-sidebar-accent`) with trailing `Badge` (`onboarding-cli-<id>-status` variant, symbol, label); `onboarding-cli-<id>-signin` (with `Surface` command box), `onboarding-cli-<id>-detail`, and `onboarding-no-selectable` swap via instant `<If>` | `motion-reduce:transition-none`; selection remains explicit via `accessibilityState={{ selected }}` and trailing `Badge` |
-| Onboarding Continue & Pi setup (`onboarding-continue`, `onboarding-pi-key`, `onboarding-save-error`) | `Button` (`MOTION_CLASSES.buttonPress`); `onboarding-continue` shows `loading={saveCommand.busy()}` and disables when `!hostReady()`, `device.loading()`, `saveCommand.busy()`, or `selectedEntry() === undefined`; failure renders in-flow `role="alert"`; completion switches section at once via `setActiveSection` (`"conversation"` or `"keys"`) | Button transitions and press scale are off; spinner stops while busy and error text stay explicit |
+| First-run onboarding (`OnboardingScreen.tsx`) | See §17 | See §17 |
 | Settings › MCP page, editor, and list (`McpPanel.tsx`, `store.ts`) | Opening from `ProfileEditor` (`openMcpSettings`) routes to Settings › MCP, which mounts at the top of its own scroll (§16), so nothing scrolls into view; `mcp-reload`, `mcp-add`, `mcp-save`, and `mcp-pick-executable-<key>` use `Button` (`MOTION_CLASSES.buttonPress`, `loading` on `mcp-save` and `mcp-pick-executable-<key>`); `Spinner` shows during `registry.loading()`; draft editor (`Input`/`Textarea` `MOTION_CLASSES.interactiveColor`, `Select` `exposure` `MOTION_CLASSES.popupTransition` + `popupStarting`/`popupEnding`, `Switch` `mcp-bot-admitted` `MOTION_CLASSES.switchThumb`), `ToolsetRow` `Badge` pills, and `mcp-error` (`role="alert"`) swap via instant `<If>`/`<Each>` | The page swap is instant; `motion-reduce:transition-none` disables button, field, popup, and switch transitions; spinner stops while badges and disabled states stay explicit |
 | Settings › Skills list, add draft, and remove dialog (`SkillsSettings.tsx`, `SkillsPanel.tsx`) | `skills-reload`, `skills-add`, `skills-add-confirm`, and `skills-remove-confirm` (`Button` `MOTION_CLASSES.buttonPress`) show `loading` during `running` (`"reload"`, `"add"`, or `"remove"`); `Spinner` shows while `library === undefined` and `failure === null`; `skills-add-draft` (`Input` `skills-add-id`), `SkillRow` (`STATUS_BADGE` `verified` ✓ / `missing` ! / `invalid` ✕ `Badge`), `skills-agents` (`Badge`), and `skills-error` (`role="alert"`) mount via instant `<If>`/`<Each>`; `Dialog` (`testID="skills-remove-dialog"`, `role="alertdialog"`, `animation={dialogAnimation()}`) guards dismissal on `props.running !== "remove"` | `dialogAnimation()` resolves to `"none"`; button and input transitions and spinner stop under `motion-reduce:` while status symbols and alerts stay explicit |
 | Bot Tools & Skills pickers in Profile Editor (`BotToolsPanel.tsx`, `BotSkillsPicker.tsx`) | `conv-tools-settings`, `conv-tools-refresh`, and `conv-skills-refresh` (`Button` `MOTION_CLASSES.buttonPress`); loading `Spinner`; `role="alert"` errors (`conv-tools-collision`, `conv-skill-<id>-broken`) and empty notes swap via instant `<If>`. `Checkbox` (`conv-toolset-<id>`, `conv-skill-<id>`) uses `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out` indicator) and disables when unsupported, not admitted, busy, loading, or locked | `motion-reduce:transition-none` makes checkbox and button updates instant; check marks, disabled styling, and alert messages stay explicit |
@@ -306,10 +304,10 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   first nine Bots in the sidebar's filtered order `mod+1..9`; Debug (development builds only). The tray shows the
   status, Open, Settings… and Quit. Stop Turn is disabled while any overlay (`Dialog`, `Sheet`, `Menu`, `Popover`)
   is open, so Escape first closes the topmost overlay and stops the turn only when none is open.
-- **Full-window states**: first-run onboarding (and its pending spinner) takes the whole window; the menus' New Bot…
-  and Find Bot leave it for the Bot list, Settings… for Settings. The recovery banner
-  (`RecoveryPanel`) sits above the conversation or settings page while the Host is stopped or failed, and inside
-  Settings › Recovery when that page shows.
+- **Full-window states**: the Host state screen (§17) takes the whole window while the Host is not running, and
+  first-run onboarding (and its pending spinner) takes it once the Host runs; the menus' New Bot… and Find Bot leave
+  onboarding for the Bot list, Settings… for Settings. No recovery banner sits above a page: restore and start fresh
+  live on the Host state screen (`RecoveryPanel`).
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -324,3 +322,46 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
 | Status pill (sidebar footer) | `HostStateBadge` swap: token tone plus symbol and label | Instant; symbol and label always shown |
 | Drag / swipe / throw | None in the shell (pane widths are fixed tokens) | N/A |
 
+---
+
+## 17. Host State Screen & First Run — Motion Inventory (#2701)
+
+Written before the P6 code (`App.tsx`, `src/features/shell/HostStateScreen.tsx`, `src/features/shell/RecoveryPanel.tsx`,
+`src/features/onboarding/OnboardingScreen.tsx`, `src/ui/Radio.tsx`, `src/ui/Badge.tsx` `HostStateMark`). Boards:
+HostState, Win-HostState, FirstRun.
+
+- **Host state gate** (`store.ts` `hostGate()`): while the Host is `starting` (or no Host state arrived yet and the
+  start did not fail), `restarting`, `stopped` or `failed`, the whole window shows the Host state screen instead of
+  the sidebar and page; the route, the selected Bot and the inspector tab stay in the store and come back with the
+  app. A failed `ByokShell.start` (no supervisor at all) is not gated: the app shows `Offline` and Settings › Agents ›
+  Pi keys offers the retry.
+- **Starting / restarting**: the state's mark (`HostStateMark`: glyph on the `host-*` tint), a label, a title and an
+  explanation, then an indeterminate `Progress` with "Your Bots and conversations appear as soon as it's ready."; the
+  restart countdown is the bar's value text. No action: the app comes back by itself.
+- **Stopped / failed**: mark, label, title, what happened ("Nothing was changed or deleted"), the "Your data is safe"
+  note, then exactly one primary button and the rest as link buttons, in Tab order: primary → Start fresh… → Export
+  diagnostics → Technical details. The primary is Restore the snapshot from version `<v>` when the Host refused its
+  store and a snapshot of this version exists (D6 interim: the snapshot has no date yet), else Start fresh… on a
+  refused store, else Try again (`restartHost()`); a daemon halt offers Try again first and the snapshot as a link.
+  A failed Host (restarts exhausted, the Host has exited) offers only Try again. "Technical details" (`Disclosure`,
+  closed) holds the app version, Host state, store precheck result, Host reason and the snapshot read: the only place
+  the words Host, precheck or a store path appear.
+- **First run**: "Choose where your Bots run", one `RadioGroup` of the installed agents (not-installed and unreported
+  ones are left out and named in the footer), each row with its status glyph + label; signed-out, blocked,
+  timed-out and can't-run rows are disabled with their reason as the row's second line; Pi with your own key is the
+  last row. Check again sits under the list; the primary button names the choice ("Continue with Claude Code",
+  "Continue with Pi").
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| App ↔ Host state screen (gate opens or closes) | Instant swap of the whole window, zero hidden trees; the screen's text column is a polite live region, so the new state is announced | Identical |
+| Starting ↔ restarting ↔ stopped / failed on the screen | Mark glyph, tint, label, title and body swap in place; the progress block and the recovery block mount by instant `<If>` | Identical; glyph and label always shown |
+| Indeterminate progress (starting, restarting) | `Progress` (no `value`): `w-1/3` indicator `animate-pulse`; restart countdown in its value text | `motion-reduce:animate-none`: the bar stays still, value text keeps the state |
+| Snapshot read while stopped | `Spinner` (label "Checking for a snapshot…") until `shell.state` answers, then the actions mount at once, so the primary never changes under the pointer | Spinner stops; label kept |
+| Primary button, Start fresh…, Export diagnostics, Try again | `Button` `primary` / `link` (`MOTION_CLASSES.buttonPress`, `interactiveColor`); `loading` while restart or export runs; all disable on `recoveryBusy` / quitting | `motion-reduce:transition-none motion-reduce:active:scale-100`; busy and disabled states stay explicit |
+| Restore / Start fresh confirmation | `Dialog role="alertdialog"` `animation={dialogAnimation()}`; focus starts on Cancel and returns to the action that opened it | `dialogAnimation()` resolves to `"none"` |
+| Export result or refusal | Path line (`accessibilityLiveRegion="polite"`) or `role="alert"` text mounts under the links | Identical |
+| Technical details | `Disclosure` (`Collapsible reveal={!reduceMotion()}`), closed by default | `reveal={false}`: opens at once |
+| First-run radio selection (click, Space, arrow keys) | `RadioRow` on `nsh/base` `Radio` in a `RadioGroup` card: `MOTION_CLASSES.interactiveColor` hover wash; the dot swaps at once; the primary button's label follows the choice | `motion-reduce:transition-none`; checked state explicit via the radio role |
+| First-run Check again, device read, Continue | `Button` `loading` (Check again while the sign-in probe runs, Continue while `k8.saveBot` runs); `Spinner` while the first `settings.device` read runs; errors mount as `role="alert"` text | Spinner stops; busy, disabled and alert states stay explicit |
+| Drag / swipe / throw | None | N/A |

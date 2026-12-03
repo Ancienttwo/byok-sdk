@@ -424,7 +424,10 @@ describe("iOS-native theme tokens and src/ui variants (#2540, #2695)", () => {
       colorScheme: "dark",
       modules: {
         "byok-nsh-adapter": {
-          "ByokShell.start": { started: true, alreadyStarted: false, state: null },
+          // No packaged Host: the app shows Offline rather than the whole-window starting screen.
+          "ByokShell.start": () => {
+            throw Object.assign(new Error("No packaged Host binary"), { code: "host_exited" });
+          },
         },
       },
     });

@@ -29,11 +29,17 @@ async function openPiKeys(app: App) {
   await app.waitFor("id:keys-screen");
 }
 
-/** Adapter stand-ins so `open("./App.tsx")` never starts a real Host supervisor; `stubs` add or override members. */
+/**
+ * Adapter stand-ins so `open("./App.tsx")` never starts a real Host supervisor; `stubs` add or override members. By
+ * default the start refuses as it does without a packaged Host, so the app shows Offline instead of the whole-window
+ * Host state screen (which a started supervisor without a Host state yet would show as starting).
+ */
 function headlessShell(stubs: Record<string, {} | null | ((...args: any[]) => unknown)> = {}) {
   return {
     "byok-nsh-adapter": {
-      "ByokShell.start": { started: true, alreadyStarted: false, state: null },
+      "ByokShell.start": () => {
+        throw Object.assign(new Error("No packaged Host binary"), { code: "host_exited" });
+      },
       ...stubs,
     },
   };

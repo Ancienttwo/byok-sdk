@@ -112,6 +112,22 @@ export const shellStart = () => shellStartSignal();
 export const hostReady = () =>
   shellStartSignal().status === "started" && liveHostStateSignal()?.state === "running";
 
+/** A Host state that takes the whole window (#2701). */
+export type HostGate = "starting" | "restarting" | "stopped" | "failed";
+
+/**
+ * What the whole window shows in place of the app while the Host does not run: `starting` until the first Host state
+ * arrives (unless the start itself failed: then no supervisor runs and the app shows Offline), else the Host's own
+ * state; null while it runs.
+ */
+export const hostGate = (): HostGate | null => {
+  const current = liveHostStateSignal();
+  if (current === null) {
+    return shellStartSignal().status === "failed" ? null : "starting";
+  }
+  return current.state === "running" ? null : current.state;
+};
+
 /**
  * The app's one `k8.view` load for the selected Bot: it starts once the Host runs and reloads on each Host state
  * hint, on a Bot switch, on `reloadK8View`, and after {@link BUSY_REREAD_MS} while the last read said `busy` and the

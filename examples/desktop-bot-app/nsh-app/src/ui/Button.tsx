@@ -4,7 +4,8 @@ import { Icon, type IconName } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
 import { cx, FOCUS_RING_CLASS, radiusClass, type RadiusRole } from "./tokens.ts";
 
-export type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "danger";
+/** `link` is a text-only action in the primary tint: the secondary actions beside a screen's one primary button. */
+export type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "danger" | "link";
 export type ButtonSize = "sm" | "md" | "lg";
 
 const VARIANT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
@@ -18,6 +19,8 @@ const VARIANT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
     "bg-transparent hover:bg-accent active:opacity-80",
   danger:
     "bg-destructive hover:bg-destructive/90 active:bg-destructive/85",
+  link:
+    "bg-transparent hover:opacity-80 active:opacity-70",
 };
 
 const TEXT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
@@ -26,6 +29,7 @@ const TEXT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
   outline: "text-foreground",
   ghost: "text-foreground",
   danger: "text-destructive-foreground",
+  link: "text-primary",
 };
 
 const TEXT_WEIGHT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
@@ -34,12 +38,20 @@ const TEXT_WEIGHT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
   outline: "font-medium",
   ghost: "font-medium",
   danger: "font-semibold",
+  link: "font-medium",
 };
 
 const SIZE_CLASSES: Readonly<Record<ButtonSize, string>> = {
   sm: "h-6 px-2.5 gap-1",
   md: "h-8 px-3 gap-2",
   lg: "h-9 px-4 gap-2",
+};
+
+/** A link keeps the button's height (its hit area and focus ring) without a filled button's side padding. */
+const LINK_SIZE_CLASSES: Readonly<Record<ButtonSize, string>> = {
+  sm: "h-6 px-0.5 gap-1",
+  md: "h-8 px-0.5 gap-2",
+  lg: "h-9 px-0.5 gap-2",
 };
 
 const ICON_BTN_SIZES: Readonly<Record<ButtonSize, string>> = {
@@ -93,7 +105,7 @@ export function Button(props: UiButtonProps) {
         "flex-row items-center justify-center",
         MOTION_CLASSES.buttonPress,
         FOCUS_RING_CLASS,
-        SIZE_CLASSES[size()],
+        variant() === "link" ? LINK_SIZE_CLASSES[size()] : SIZE_CLASSES[size()],
         radiusClass(SIZE_RADIUS[size()]),
         VARIANT_CLASSES[variant()],
         "selected:ring-2 selected:ring-ring disabled:opacity-50",

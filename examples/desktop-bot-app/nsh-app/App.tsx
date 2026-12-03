@@ -15,7 +15,7 @@ import { GalleryScreen, loadGalleryTranslations } from "./src/features/gallery/G
 import { OnboardingScreen } from "./src/features/onboarding/OnboardingScreen.tsx";
 import { SettingsScreen } from "./src/features/settings/SettingsScreen.tsx";
 import { Inspector } from "./src/features/shell/Inspector.tsx";
-import { RecoveryPanel } from "./src/features/shell/RecoveryPanel.tsx";
+import { HostStateScreen } from "./src/features/shell/HostStateScreen.tsx";
 import { ShellSidebar } from "./src/features/shell/ShellSidebar.tsx";
 import { errorText } from "./src/statusCopy.ts";
 import {
@@ -25,6 +25,7 @@ import {
   editSelectedBot,
   exportDiagnostics,
   filteredBots,
+  hostGate,
   hostReady,
   hostState,
   inspector,
@@ -240,14 +241,11 @@ export function App() {
     const current = route();
     return current.mode === "settings" ? current.page : null;
   };
-  // The Host's stopped or failed card sits above every page but Settings › Recovery, which shows it itself.
-  const showRecoveryBanner = () => {
-    const state = hostState()?.state;
-    return (state === "stopped" || state === "failed") && settingsPage() !== "recovery";
-  };
-
   return (
     <View class="flex-1 bg-background">
+      {/* While the Host does not run, its state takes the whole window (#2701); route and selection wait in the store. */}
+      <If when={hostGate()}>{(gate) => <HostStateScreen gate={gate()} />}</If>
+
       <If when={onboardingPending()}>
         <View testID="onboarding-pending" class="flex-1 items-center justify-center">
           <Spinner label={t("common.loading")} />
@@ -255,25 +253,18 @@ export function App() {
       </If>
 
       <If when={showOnboarding()}>
-        <Scroll testID="onboarding-scroll" class="flex-1" contentClass="p-6 gap-6 max-w-3xl w-full self-center">
+        <Scroll testID="onboarding-scroll" class="flex-1" contentClass="grow items-center justify-center px-8 py-10">
           <OnboardingScreen />
         </Scroll>
       </If>
 
-      <If when={!onboardingPending() && !showOnboarding()}>
+      <If when={hostGate() === null && !onboardingPending() && !showOnboarding()}>
         <View class="flex-row flex-1">
           <ShellSidebar appMenu={() => buildApplicationMenuItems(menuOptions())} />
           <View testID="main-pane" class="flex-1 min-w-0">
-            <If when={showRecoveryBanner() || Boolean(powerError())}>
-              <View class="px-6 pt-4 gap-3">
-                <If when={showRecoveryBanner()}>
-                  <RecoveryPanel />
-                </If>
-                <If when={Boolean(powerError())}>
-                  <View role="alert" testID="power-notice">
-                    <Text class="text-xs text-warning">{t("host.powerNotice")}</Text>
-                  </View>
-                </If>
+            <If when={Boolean(powerError())}>
+              <View role="alert" testID="power-notice" class="px-6 pt-4">
+                <Text class="text-xs text-warning">{t("host.powerNotice")}</Text>
               </View>
             </If>
 
