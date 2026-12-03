@@ -246,7 +246,7 @@ const PILL_PAIRS: readonly Pair[] = [
 ];
 
 /**
- * The Windows (Fluent) accent and the `Notice` InfoBar tints (DESIGN.md §3, §17): no trade-off, body text 4.5:1. The
+ * The Windows (Fluent) accent and the `Notice` InfoBar tints (DESIGN.md §3, §19): no trade-off, body text 4.5:1. The
  * tints are translucent, so they sit over the window background they are drawn on.
  */
 const WINDOWS_PAIRS: readonly Pair[] = [
@@ -504,7 +504,10 @@ describe("iOS-native theme tokens and src/ui variants (#2540, #2695)", () => {
       colorScheme: "dark",
       modules: {
         "byok-nsh-adapter": {
-          "ByokShell.start": { started: true, alreadyStarted: false, state: null },
+          // No packaged Host: the app shows Offline rather than the whole-window starting screen.
+          "ByokShell.start": () => {
+            throw Object.assign(new Error("No packaged Host binary"), { code: "host_exited" });
+          },
         },
       },
     });

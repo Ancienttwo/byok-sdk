@@ -1,5 +1,5 @@
 import { HOST_STATE_META, windowBackdrop } from "./ui/tokens.ts";
-import { t } from "./i18n.ts";
+import { t, tCount } from "./i18n.ts";
 import { effect, platform, type Bounds } from "nsh";
 import {
   Application,
@@ -31,7 +31,11 @@ export interface TrayMenuBuildOptions {
   readonly quitting: boolean;
   readonly recoveryBusy: boolean;
   readonly productName: string;
+  /** Every listed Bot's pending approvals (`totalPendingApprovals`): the Bot list badges' total. */
+  readonly pendingApprovals: number;
   readonly onShow: () => void;
+  /** The approvals line: shows the window on the first Bot with a pending approval. */
+  readonly onShowApprovals: () => void;
   readonly onOpenSettings: (page?: SettingsPage) => void;
   readonly onQuit: () => void;
 }
@@ -82,12 +86,15 @@ const INSPECTOR_TAB_LABELS: Readonly<Record<InspectorTab, string>> = {
 };
 
 /**
- * The tray menu (Shortcuts board): the status line, then Open, Settings… and Quit. Restart Host lives in the
- * application menu and the recovery card.
+ * The tray menu (Shortcuts board): the status line, the pending approvals line while any Bot has one (#2698), then
+ * Open, Settings… and Quit. Restart Host lives in the application menu and the recovery card.
  */
 export function buildTrayMenuItems(options: TrayMenuBuildOptions): MenuItem[] {
   return [
     { label: `${HOST_STATE_META[options.host?.state ?? (options.start.status === "failed" ? "stopped" : "starting")].symbol} ${trayStatusLabel(options.host, options.start)}`, disabled: true },
+    ...(options.pendingApprovals > 0
+      ? [{ label: tCount("menu.approvalsNeeded", options.pendingApprovals), onSelect: options.onShowApprovals }]
+      : []),
     { type: "separator" },
     { label: t("menu.openProduct", { product: options.productName }), onSelect: options.onShow },
     { label: t("menu.settings"), onSelect: () => options.onOpenSettings() },
@@ -255,7 +262,7 @@ interface Keycaps {
 }
 
 /**
- * The one platform mapping of the Shortcuts board (DESIGN.md §16, §17): macOS writes `⇧⌘K`; Windows and Linux replace
+ * The one platform mapping of the Shortcuts board (DESIGN.md §16, §19): macOS writes `⇧⌘K`; Windows and Linux replace
  * ⌘ with Ctrl and ⌥ with Alt and write `Ctrl+Shift+K`. NSH reads `mod` the same way (Command on macOS, Ctrl elsewhere).
  */
 const KEYCAPS: Readonly<Record<"macos" | "other", Keycaps>> = {
@@ -358,7 +365,7 @@ export function installDesktopShell(win: WindowRef | null): () => void {
   win.set({
     closeOnPress: false,
     minSize: { width: 840, height: 560 },
-    // Mica on Windows (DESIGN.md §17). Set before the first window opens: only a window being made takes a backdrop.
+    // Mica on Windows (DESIGN.md §19). Set before the first window opens: only a window being made takes a backdrop.
     backdrop: windowBackdrop(),
   });
   const stopClose = win.on("closePress", () => {

@@ -33,9 +33,9 @@ export interface BotView extends BotRow {
   readonly last?: BotPreview;
   /**
    * #2698 D2: the Bot's pending approvals, the sum of `summary.pendingApprovals` over the `activity.cards` whose `botId`
-   * is this Bot. The Host always sets it; the rail badge, tray and Dock read this one number.
+   * is this Bot. The rail badge and the tray read this one number.
    */
-  readonly pendingApprovals?: number;
+  readonly pendingApprovals: number;
 }
 
 /** How many code points of a message the rail preview keeps. */
@@ -122,7 +122,7 @@ export function botViews(rows: readonly BotRow[], state: Pick<CollaborationState
 }
 
 /** A rail state, in priority order: the first that applies wins. */
-function botState(row: BotRow, state: Pick<CollaborationState, 'turns' | 'questions'> & { team: { bots: Bots } }): BotView {
+function botState(row: BotRow, state: Pick<CollaborationState, 'turns' | 'questions'> & { team: { bots: Bots } }): Omit<BotView, 'last' | 'pendingApprovals'> {
   if (row.archived) return { ...row, state: 'archived' };
   const open = openTurns(state.turns, row.id);
   const stuck = open.find(turn => turn.status === 'blocked' || turn.held !== undefined || turn.profileFailure !== undefined);

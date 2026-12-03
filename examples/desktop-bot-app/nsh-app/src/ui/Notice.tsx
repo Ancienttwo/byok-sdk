@@ -18,7 +18,7 @@ const TONE_GLYPHS: Readonly<Record<NoticeTone, string>> = {
 
 /**
  * An inline note with a tone glyph, a title and an optional description, read as one `role="text"` element. Its look is
- * the platform's (`noticeLook`, DESIGN.md §17): a plain card on macOS and Linux, a Fluent InfoBar (the tone's tint, the
+ * the platform's (`noticeLook`, DESIGN.md §19): a plain card on macOS and Linux, a Fluent InfoBar (the tone's tint, the
  * glyph in a filled circle) on Windows. The title carries the meaning; the glyph is hidden from screen readers.
  */
 export function Notice(props: NoticeProps) {

@@ -1,5 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
 import type { ActivityCard } from "../../../../src/host/activity/cards.ts";
+import type { ConversationItem } from "../../../../src/host/conversation/view.ts";
 import { approvalConfirmOptions } from "./ActivityCardView.tsx";
 
 type Call = { method: string; params: any };
@@ -15,6 +16,7 @@ const RETURNING_BOT = {
   model: "claude",
   archived: false,
   state: "idle",
+  pendingApprovals: 0,
 };
 
 function approval(overrides: Partial<ApprovalItem> = {}): ApprovalItem {
@@ -34,12 +36,23 @@ function approval(overrides: Partial<ApprovalItem> = {}): ApprovalItem {
 
 function card(
   taskId: string,
-  options: { items?: TimelineItem[]; approvals?: ApprovalItem[]; timeline?: null; dropped?: number; missing?: number } = {},
+  options: {
+    items?: TimelineItem[];
+    approvals?: ApprovalItem[];
+    timeline?: null;
+    dropped?: number;
+    missing?: number;
+    botId?: string;
+    turnId?: string;
+    summary?: Partial<ActivityCard["summary"]>;
+  } = {},
 ): ActivityCard {
   const items = options.items ?? [{ kind: "text-activity", ...order(taskId, 0), fragments: [{ eventKey: { sourceEnvelopeId: "e", eventIndex: 0 }, text: `Working on ${taskId}` }] }];
   const pending = (options.approvals ?? []).filter((item) => item.status === "pending").length;
   return {
     taskId,
+    botId: options.botId ?? RETURNING_BOT.id,
+    ...(options.turnId === undefined ? {} : { turnId: options.turnId }),
     timeline:
       options.timeline === null
         ? null
@@ -50,15 +63,20 @@ function card(
             dropped: options.dropped ?? 0,
           },
     approvals: options.approvals === undefined ? null : { taskId, items: options.approvals, dropped: 0 },
-    summary: { tools: 0, failures: 0, pendingApprovals: pending },
+    summary: { tools: 0, failures: 0, pendingApprovals: pending, ...options.summary },
   };
 }
 
-/** A started shell whose Host runs; `cards` answers `activity.cards`, `decide` the approve and reject calls. */
+/**
+ * A started shell whose Host runs; `cards` answers `activity.cards`, `decide` the approve and reject calls, `items` the
+ * selected Bot's conversation.
+ */
 function activityShell(
   calls: Call[],
   cards: () => ActivityCard[],
   decide: (method: string, params: any) => unknown = () => null,
+  items: readonly ConversationItem[] = [],
+  bots: readonly unknown[] = [RETURNING_BOT],
 ) {
   return {
     "byok-nsh-adapter": {
@@ -66,9 +84,18 @@ function activityShell(
       "ByokShell.call": (method: string, params: any) => {
         calls.push({ method, params });
         if (method === "keys.list") return [];
-        if (method === "k8.view") return { bots: [RETURNING_BOT], roles: [], models: [], busy: false };
+        if (method === "k8.view") {
+          return {
+            bots,
+            roles: [],
+            models: [],
+            busy: false,
+            ...(params?.botId ? { conversation: { botId: params.botId, items, cancellable: [] } } : {}),
+          };
+        }
         if (method === "activity.cards") return cards();
-        return decide(method, params);
+        // Selecting the Bot reads its other panes too; only the decisions reach `decide`.
+        return method === "activity.approve" || method === "activity.reject" ? decide(method, params) : null;
       },
     },
   };
@@ -76,8 +103,9 @@ function activityShell(
 
 async function openActivity(modules: ReturnType<typeof activityShell>) {
   const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules });
-  // The inspector's Activity tab (View › Activity Tab, mod+alt+1).
+  // The inspector's Activity tab (View › Activity Tab, mod+alt+1) shows the selected Bot's tasks.
   await app.waitFor(`id:conv-bot-${RETURNING_BOT.id}`);
+  await app.press(`id:conv-bot-${RETURNING_BOT.id}`);
   await app.keyboard.press("mod+alt+1");
   return app;
 }
@@ -87,6 +115,76 @@ const decisions = (calls: Call[]) => calls.filter((call) => call.method === "act
 const refusal = (message: string) => Object.assign(new Error(message), { code: "method_failed" });
 
 describe("ActivityScreen (#2461 Slice 5)", () => {
+  test("the tab shows the selected Bot's cards only: Needs you over Tasks, each Task as Turn, tools, time and status (#2698)", async () => {
+    const calls: Call[] = [];
+    const startedAt = Date.now() - 42_000;
+    const tool = (taskId: string, offset: number, state: "output-available" | "output-error") =>
+      ({ kind: "tool", ...order(taskId, offset), tool: "bash", state }) as TimelineItem;
+    const cards = [
+      card("task-run2", { turnId: "turn-2", approvals: [approval()], summary: { tools: 2, activeTool: "gh" } }),
+      card("task-other", { botId: "bot-2", turnId: "turn-x", approvals: [approval({ approvalId: "ap-x", summary: "Deploy" })] }),
+      card("task-fail", { turnId: "turn-3", items: [tool("task-fail", 0, "output-error")], summary: { tools: 1, failures: 1 } }),
+      card("task-run1", { turnId: "turn-1", summary: { tools: 4 } }),
+      card("task-old", { turnId: "turn-2", summary: { tools: 1 } }),
+      card("task-cancel", { turnId: "turn-0" }),
+    ];
+    const items: ConversationItem[] = [
+      { kind: "ended", key: "tturn-0", folded: false, end: { turnId: "turn-0", conclusion: "cancelled" } },
+      { kind: "working", key: "tturn-2", turnId: "turn-2", taskId: "task-run2", deviceId: "d1", startedAt, approvals: [] },
+    ];
+    const other = { ...RETURNING_BOT, id: "bot-2", name: "Reviewer", pendingApprovals: 1 };
+    const app = await openActivity(
+      activityShell(calls, () => cards, () => null, items, [{ ...RETURNING_BOT, pendingApprovals: 1 }, other]),
+    );
+    await app.waitFor("id:activity-needs-task-run2");
+    expect(app.shows("id:activity-needs-task-other")).toBe(false);
+    expect(app.shows("id:activity-card-task-other")).toBe(false);
+    expect(app.shows("text:Deploy")).toBe(false);
+    expect(app.shows("id:activity-needs-you >> text:Needs you")).toBe(true);
+    expect(app.shows("id:activity-needs-task-run2 >> text:1 approval pending")).toBe(true);
+    expect(app.shows("id:activity-approval-task-run2-3-approve")).toBe(true);
+    // The badge's number and the Needs you card's agree.
+    expect(app.accessibility(`id:conv-bot-${RETURNING_BOT.id}-approvals`)?.label).toBe("1 approval pending");
+
+    // Turns are numbered oldest first among the listed ones; a re-run keeps its Turn's number.
+    expect(app.shows("id:activity-card-task-cancel >> text:Turn 1")).toBe(true);
+    expect(app.shows("id:activity-card-task-old >> text:Turn 2")).toBe(true);
+    expect(app.shows("id:activity-card-task-run2 >> text:Turn 2")).toBe(true);
+    expect(app.shows("id:activity-card-task-run1 >> text:Turn 3")).toBe(true);
+    expect(app.shows("id:activity-card-task-fail >> text:Turn 4")).toBe(true);
+
+    expect(app.accessibility("id:activity-card-task-run2-status")?.label).toBe("Working");
+    expect(app.accessibility("id:activity-card-task-fail-status")?.label).toBe("1 failed");
+    expect(app.accessibility("id:activity-card-task-cancel-status")?.label).toBe("Stopped");
+    expect(app.accessibility("id:activity-card-task-run1-status")?.label).toBe("Done");
+    expect(app.accessibility("id:activity-card-task-old-status")?.label).toBe("Done");
+    // The open Turn's running time comes from its working item's start.
+    expect(app.shows("id:activity-card-task-run2 >> text:/^2 tools · running gh · 4\\d s$/")).toBe(true);
+    expect(app.shows("id:activity-card-task-old >> text:1 tool")).toBe(true);
+
+    // The device card opens Settings › Device.
+    expect(app.shows("id:activity-device >> text:Ready")).toBe(true);
+    await app.press("id:activity-device-details");
+    await app.waitFor("id:settings-page-device");
+    expect(app.accessibility("id:settings-nav-device")?.selected).toBe(true);
+  });
+
+  test("with no Bot selected the tab asks for one and still shows the device card", async () => {
+    const calls: Call[] = [];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      modules: activityShell(calls, () => [card("task-a", { approvals: [approval()] })]),
+    });
+    await app.waitFor(`id:conv-bot-${RETURNING_BOT.id}`);
+    await app.keyboard.press("mod+alt+1");
+    await app.waitFor("id:activity-section");
+    expect(app.shows("id:activity-section >> text:Select a Bot to see its details.")).toBe(true);
+    expect(app.shows("id:activity-card-task-a")).toBe(false);
+    expect(app.shows("id:activity-device")).toBe(true);
+  });
+
   test("cards load only while Activity shows, and a folded card still shows its pending approval", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", {
@@ -99,6 +197,7 @@ describe("ActivityScreen (#2461 Slice 5)", () => {
     expect(cardReads(calls)).toBe(0);
 
     await app.waitFor(`id:conv-bot-${RETURNING_BOT.id}`);
+    await app.press(`id:conv-bot-${RETURNING_BOT.id}`);
     await app.keyboard.press("mod+alt+1");
     await app.waitFor("id:activity-card-task-a");
     expect(app.accessibility("id:activity-card-task-a-toggle")?.expanded).toBe(false);

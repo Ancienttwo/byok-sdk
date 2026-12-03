@@ -11,7 +11,7 @@ export interface BubbleProps {
 /**
  * The user's own message: the platform's bubble fill (`bubble-user`, on Windows `windows-bubble-user`) at the composer
  * radius. Each defaults to its platform's accent, so a brand can give messages and the primary button different colors
- * (DESIGN.md §3, §17).
+ * (DESIGN.md §3, §19).
  */
 export function Bubble(props: BubbleProps) {
   return (

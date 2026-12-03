@@ -10,7 +10,7 @@ export interface SettingsGroupProps {
 }
 
 /**
- * A titled group of `SettingsRow`s in the platform's look (`settingsLook`, DESIGN.md §17): one inset grouped card with
+ * A titled group of `SettingsRow`s in the platform's look (`settingsLook`, DESIGN.md §19): one inset grouped card with
  * dividers on macOS and Linux (Settings-General), a stack of row cards on Windows (Win-Settings).
  */
 export function SettingsGroup(props: SettingsGroupProps) {
@@ -38,7 +38,7 @@ export interface SettingsRowProps {
   testID?: string;
 }
 
-/** One setting: title over an optional description, the control at the end (DESIGN.md §17). */
+/** One setting: title over an optional description, the control at the end (DESIGN.md §19). */
 export function SettingsRow(props: SettingsRowProps) {
   return (
     <View testID={props.testID} class={cx("flex-row items-center", settingsLook().row)}>

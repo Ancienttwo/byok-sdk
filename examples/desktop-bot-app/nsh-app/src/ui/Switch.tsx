@@ -15,7 +15,7 @@ export interface UiSwitchProps {
 }
 
 /**
- * Controlled toggle switch in the platform's look (`switchLook`, DESIGN.md §2, §17): the iOS green pill on macOS and
+ * Controlled toggle switch in the platform's look (`switchLook`, DESIGN.md §2, §19): the iOS green pill on macOS and
  * Linux, the Fluent toggle on Windows, where the On / Off word sits before the track. The word is for sighted users
  * only: screen readers hear the switch's checked state.
  */

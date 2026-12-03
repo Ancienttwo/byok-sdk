@@ -84,7 +84,7 @@ appliesTo:
 
 依据：#2703（P8）与 Win-Main、Win-Settings、Win-HostState 画板；NSH `2964346` 的 `crates/nsh-core/src/desktop/window.rs`（`Backdrop`）、`crates/nsh-platform-windows/src/shell.rs`（`set_material`：`"window"` → `DWMSBT_MAINWINDOW`，Windows 11 22H2 之前静默无效）、`crates/nsh-core/src/access.rs`（`deny_window_attributes` 只管 `level` 与 `pointerEvents`）、`crates/nsh-platform-windows/src/chrome.rs`（应用菜单在系统标题栏下作为 Win32 菜单栏，快捷键照常匹配）。
 
-- D3 的平台表按同一做法扩展（细节见 `nsh-app/DESIGN.md` §17）：
+- D3 的平台表按同一做法扩展（细节见 `nsh-app/DESIGN.md` §19）：
   - 颜色：`windows-primary` / `windows-primary-foreground`（Fluent 强调色）与 `windows-bubble-user` / `windows-bubble-user-foreground`（默认等于 Windows 强调色），light / dark 都给值，写在 `nsh.json`；`tokens.ts` 的 `accentClass(role)` 按平台选择。表面色（`background`、`card`、`popover`、`sidebar`）不分平台：Fluent 的值与语义值只差几个单位，而页面表面由 `App.tsx` 与功能页直接命名，不应为此引入平台判断。
   - 结构差异（同一组件在两个平台上的形状不同，不是同一 token 的不同值）：`focusRingClass()`（Fluent 焦点框为前景色描边）、`switchLook()`（Fluent 开关与 On / Off 文字）、`noticeLook(tone)`（Windows 为 InfoBar）、`settingsLook()`（Windows 每行一张卡片、带图标）。组件仍只问角色，不读 `platform`；Gallery 预览一并切换。
   - `windowBackdrop()`：主窗口在打开前设置 `backdrop`，Windows 为 `"window"`（Mica），其余为 `"none"`；跟随真实 OS，不随 Gallery 预览。不新增 `capabilities`。

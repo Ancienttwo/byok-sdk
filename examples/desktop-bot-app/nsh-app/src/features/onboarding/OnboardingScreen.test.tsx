@@ -88,15 +88,21 @@ describe("OnboardingScreen (#2547)", () => {
           if (saveAttempts === 1) {
             throw Object.assign(new Error("Host busy saving"), { code: "method_failed" });
           }
-          savedBots.push({ ...profile, archived: false, state: "idle" });
+          savedBots.push({ ...profile, archived: false, state: "idle", pendingApprovals: 0 });
           return null;
         },
       }),
     });
 
     await app.waitFor("id:onboarding-cli-claude");
-    expect(app.accessibility("id:onboarding-cli-claude")?.selected).toBe(true);
+    expect(app.shows("text:Choose where your Bots run")).toBe(true);
+    expect(app.accessibility("id:onboarding-agents")?.role).toBe("radiogroup");
+    expect(app.accessibility("id:onboarding-cli-claude")?.role).toBe("radio");
+    expect(app.accessibility("id:onboarding-cli-claude")?.checked).toBe("true");
     expect(app.accessibility("id:onboarding-cli-claude-status")?.label).toBe("signed in");
+    expect(app.shows("text:Version 2.1.0")).toBe(true);
+    // The primary button names the choice.
+    expect(app.accessibility("id:onboarding-continue")?.name).toBe("Continue with Claude Code");
     expect(app.enabled("id:onboarding-continue")).toBe(true);
 
     // First attempt fails: stays on onboarding with role="alert" banner.
@@ -132,7 +138,7 @@ describe("OnboardingScreen (#2547)", () => {
     expect(k8Views.some((call) => call.params?.botId === savePayloads[0].id)).toBe(true);
   });
 
-  test("signed-out CLI is disabled with selectable sign-in command (no copy button); Check again enables Continue", async () => {
+  test("signed-out CLI is a disabled radio with its status glyph and label (no sign-in command); Check again enables Continue", async () => {
     const calls: Call[] = [];
     const savedBots: BotView[] = [];
     let signedIn = false;
@@ -159,7 +165,7 @@ describe("OnboardingScreen (#2547)", () => {
           ]);
         },
         saveBot: (profile) => {
-          savedBots.push({ ...profile, archived: false, state: "idle" });
+          savedBots.push({ ...profile, archived: false, state: "idle", pendingApprovals: 0 });
           return null;
         },
       }),
@@ -169,18 +175,26 @@ describe("OnboardingScreen (#2547)", () => {
     expect(app.enabled("id:onboarding-cli-claude")).toBe(false);
     expect(app.accessibility("id:onboarding-cli-claude")?.disabled).toBe(true);
     expect(app.accessibility("id:onboarding-cli-claude-status")?.label).toBe("signed out");
+    expect(app.accessibility("id:onboarding-cli-claude")?.checked).toBe("false");
     expect(app.shows("text:○")).toBe(true);
-    expect(app.shows("id:onboarding-cli-claude-signin-cmd")).toBe(true);
-    expect(app.shows("text:claude auth login")).toBe(true);
+    expect(app.shows("text:Sign in to Claude Code first, then check again")).toBe(true);
+    // No terminal sign-in command (or any copy affordance) on first run.
+    expect(app.shows("text:claude auth login")).toBe(false);
+    expect(app.texts().join(" ")).not.toContain("login");
     expect(app.shows("text:Copy")).toBe(false);
+    // A disabled entry cannot be chosen, so nothing is chosen and the button names no agent.
+    await expect(app.press("id:onboarding-cli-claude")).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
+    expect(app.accessibility("id:onboarding-cli-claude")?.checked).toBe("false");
+    expect(app.accessibility("id:onboarding-continue")?.name).toBe("Continue");
     expect(app.enabled("id:onboarding-continue")).toBe(false);
 
     // Check again probes authPresent and auto-selects Claude once signed in.
     await app.press("id:onboarding-check-again");
     await app.waitUntil(() => app.accessibility("id:onboarding-cli-claude-status")?.label === "signed in");
-    expect(app.shows("id:onboarding-cli-claude-signin")).toBe(false);
+    expect(app.shows("text:Sign in to Claude Code first, then check again")).toBe(false);
     expect(app.enabled("id:onboarding-cli-claude")).toBe(true);
-    expect(app.accessibility("id:onboarding-cli-claude")?.selected).toBe(true);
+    expect(app.accessibility("id:onboarding-cli-claude")?.checked).toBe("true");
+    expect(app.accessibility("id:onboarding-continue")?.name).toBe("Continue with Claude Code");
     expect(app.enabled("id:onboarding-continue")).toBe(true);
 
     const deviceCalls = calls.filter((call) => call.method === "settings.device");
@@ -225,9 +239,11 @@ describe("OnboardingScreen (#2547)", () => {
     expect(app.enabled("id:onboarding-continue")).toBe(false);
     expect(app.shows("id:onboarding-pi-key")).toBe(true);
     expect(app.enabled("id:onboarding-pi-key")).toBe(true);
+    // The not-installed agent is left out of the list and only named in the footer.
+    expect(app.shows("text:Not installed: Claude Code.")).toBe(true);
   });
 
-  test("zero selectable CLIs disables Continue and Pi with your own key dismisses onboarding to Keys", async () => {
+  test("zero selectable CLIs disables Continue; choosing Pi with your own key names it and continues to Keys", async () => {
     const calls: Call[] = [];
 
     const app = await open("../../../App.tsx", {
@@ -246,9 +262,16 @@ describe("OnboardingScreen (#2547)", () => {
 
     await app.waitFor("id:onboarding-no-selectable");
     expect(app.enabled("id:onboarding-continue")).toBe(false);
+    expect(app.enabled("id:onboarding-cli-claude")).toBe(false);
     expect(app.enabled("id:onboarding-pi-key")).toBe(true);
 
     await app.press("id:onboarding-pi-key");
+    expect(app.accessibility("id:onboarding-pi-key")?.checked).toBe("true");
+    expect(app.accessibility("id:onboarding-continue")?.name).toBe("Continue with Pi");
+    expect(app.enabled("id:onboarding-continue")).toBe(true);
+    expect(count(calls, "k8.saveBot")).toBe(0);
+
+    await app.press("id:onboarding-continue");
     await app.waitFor("id:onboarding-screen", { state: "gone" });
     await app.waitFor("id:keys-screen");
     expect(app.shows("id:settings-page-agents-pi")).toBe(true);
@@ -266,6 +289,7 @@ describe("OnboardingScreen (#2547)", () => {
       model: "claude",
       archived: true,
       state: "archived",
+      pendingApprovals: 0,
     };
     const archivedApp = await open("../../../App.tsx", {
       platform: "macos",

@@ -3,7 +3,8 @@ import { Text, View } from "nsh";
 import type { BotMemory } from "../../../../src/host/conversation/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { botMemory, reloadBotMemory } from "../../store.ts";
-import { Button, Spinner, Switch } from "../../ui/index.ts";
+import { Button, Progress, Spinner, Surface, Switch } from "../../ui/index.ts";
+import { SheetSection } from "./SheetSection.tsx";
 
 type MemoryRead =
   | { readonly state: "loading" }
@@ -57,38 +58,60 @@ function lastDreamText(dream: BotMemory["lastDream"]): string {
     : t(dream.fallback ? "memory.dreamFallback" : "memory.dreamModel", { dream: summary, model: dream.template });
 }
 
+/** One label and value row of a grouped section. */
 function Row(props: { label: string; value: string; testID: string }) {
   return (
-    <View class="flex-row gap-3">
-      <Text class="text-xs text-muted-foreground basis-1/3 min-w-0">{props.label}</Text>
-      <Text testID={props.testID} class="text-xs text-foreground flex-1">
+    <View class="min-h-11 px-3 py-1.5 flex-row items-center gap-3">
+      <Text class="text-sm text-muted-foreground basis-1/3 min-w-0">{props.label}</Text>
+      <Text testID={props.testID} class="text-sm text-foreground flex-1 min-w-0">
         {props.value}
       </Text>
     </View>
   );
 }
 
+/** `MEMORY.md` against its limit: the bar, the sizes in words, and what crossing the limit does. */
+function Resident(props: { resident: NonNullable<BotMemory["resident"]> }) {
+  const percent = () => {
+    const { byteCount, limitBytes } = props.resident;
+    return limitBytes > 0 ? Math.min(100, (byteCount / limitBytes) * 100) : 100;
+  };
+  return (
+    <View class="gap-2 p-3">
+      <Progress testID="conv-memory-resident" label={t("memory.file")} value={percent()} valueText={residentText(props.resident)} />
+      <If when={props.resident.overLimit}>
+        <View role="alert" testID="conv-memory-over-limit">
+          <Text class="text-xs text-destructive">{overLimitText(props.resident)}</Text>
+        </View>
+      </If>
+      <Text class="text-xs text-muted-foreground">{t("memory.residentHint", { limit: formatBytes(props.resident.limitBytes) })}</Text>
+    </View>
+  );
+}
+
 /**
- * The Memory tab of a Bot's profile: `MEMORY.md` against its limit, the notes, the last and next dream, and the
- * dreaming switch, which the editor saves with the profile.
+ * The Memory tab of the Bot sheet: `MEMORY.md` against its limit, the notes, the last and next dream, and the dreaming
+ * switch, which the sheet saves with the profile. A Bot being created has no home yet, so it shows only the switch.
  */
 export function BotMemoryPanel(props: {
   botId: string;
+  creating: boolean;
   dreaming: boolean;
   disabled: boolean;
   onDreamingChange: (dreaming: boolean) => void;
+  onDreamingSettings: () => void;
 }) {
-  const read = () => memoryRead(props.botId);
+  const read = (): MemoryRead | undefined => (props.creating ? undefined : memoryRead(props.botId));
   const ready = () => {
     const current = read();
-    return current.state === "ready" ? current.memory : undefined;
+    return current?.state === "ready" ? current.memory : undefined;
   };
   const failure = () => {
     const current = read();
-    return current.state === "failed" ? current.message : null;
+    return current?.state === "failed" ? current.message : null;
   };
   return (
-    <View testID="conv-memory" class="gap-3">
+    <View testID="conv-memory" class="gap-4">
       <If when={failure()}>
         <View role="alert" testID="conv-memory-error" class="flex-row items-center gap-3">
           <Text class="text-sm text-destructive flex-1">{t("memory.error", { error: failure() ?? "" })}</Text>
@@ -97,43 +120,69 @@ export function BotMemoryPanel(props: {
           </Button>
         </View>
       </If>
-      <If
-        when={ready()}
-        else={
-          <If when={failure() === null}>
-            <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
-              <Spinner />
-              <Text class="text-sm text-muted-foreground">{t("memory.loading")}</Text>
-            </View>
-          </If>
-        }
-      >
+      <If when={read()?.state === "loading"}>
+        <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
+          <Spinner />
+          <Text class="text-sm text-muted-foreground">{t("memory.loading")}</Text>
+        </View>
+      </If>
+      <If when={props.creating}>
+        <SheetSection title={t("memory.alwaysRemembered")}>
+          <Surface class="p-3">
+            <Text testID="conv-memory-new" class="text-sm text-muted-foreground">{t("memory.newBot")}</Text>
+          </Surface>
+        </SheetSection>
+      </If>
+      <If when={ready()}>
         {(memory) => (
-          <View class="gap-2">
-            <Row testID="conv-memory-resident" label={t("memory.resident")} value={residentText(memory().resident)} />
-            <If when={memory().resident?.overLimit === true ? memory().resident : undefined}>
-              {(resident) => (
-                <View role="alert" testID="conv-memory-over-limit">
-                  <Text class="text-xs text-destructive">{overLimitText(resident())}</Text>
-                </View>
-              )}
-            </If>
-            <Row testID="conv-memory-notes" label={t("memory.notes")} value={notesText(memory().notes)} />
-            <Row testID="conv-memory-last-dream" label={t("memory.lastDream")} value={lastDreamText(memory().lastDream)} />
-            <Row testID="conv-memory-next-dream" label={t("memory.nextDream")} value={t("common.unavailable")} />
+          <View class="gap-4">
+            <SheetSection title={t("memory.alwaysRemembered")}>
+              <Surface>
+                <If
+                  when={memory().resident}
+                  else={<Row testID="conv-memory-resident" label={t("memory.file")} value={t("common.unavailable")} />}
+                >
+                  {(resident) => <Resident resident={resident()} />}
+                </If>
+              </Surface>
+            </SheetSection>
+            <SheetSection title={t("memory.notes")}>
+              <Surface>
+                <Row testID="conv-memory-notes" label={t("memory.notesFolder")} value={notesText(memory().notes)} />
+              </Surface>
+              <Text class="px-1 text-xs text-muted-foreground">{t("memory.notesHint")}</Text>
+            </SheetSection>
           </View>
         )}
       </If>
-      <View class="gap-1">
-        <Switch
-          testID="conv-memory-dreaming"
-          label={t("memory.dreaming")}
-          checked={props.dreaming}
-          disabled={props.disabled}
-          onChange={props.onDreamingChange}
-        />
-        <Text class="text-xs text-muted-foreground">{t("memory.dreamingHint")}</Text>
-      </View>
+      <SheetSection title={t("memory.dreamingSection")}>
+        <Surface>
+          <If when={ready()}>
+            {(memory) => (
+              <View>
+                <Row testID="conv-memory-last-dream" label={t("memory.lastDream")} value={lastDreamText(memory().lastDream)} />
+                <Row testID="conv-memory-next-dream" label={t("memory.nextDream")} value={t("common.unavailable")} />
+              </View>
+            )}
+          </If>
+          <View class="gap-1 px-3 py-2.5">
+            <Switch
+              testID="conv-memory-dreaming"
+              label={t("memory.dreaming")}
+              checked={props.dreaming}
+              disabled={props.disabled}
+              onChange={props.onDreamingChange}
+            />
+            <Text class="text-xs text-muted-foreground">{t("memory.dreamingHint")}</Text>
+          </View>
+        </Surface>
+        <View class="px-1 flex-row flex-wrap items-center gap-1">
+          <Text class="text-xs text-muted-foreground">{t("memory.dreamingAbout")}</Text>
+          <Button testID="conv-memory-dreaming-settings" variant="link" size="sm" onPress={props.onDreamingSettings}>
+            {t("memory.dreamingSettings")}
+          </Button>
+        </View>
+      </SheetSection>
     </View>
   );
 }

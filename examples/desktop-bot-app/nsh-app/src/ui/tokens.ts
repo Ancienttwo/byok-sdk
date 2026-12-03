@@ -83,7 +83,7 @@ export function radiusClass(role: RadiusRole): string {
 }
 
 /**
- * Accent roles (DESIGN.md §17): `fill` for filled primary buttons (with their hover and press washes), `onFill` for
+ * Accent roles (DESIGN.md §19): `fill` for filled primary buttons (with their hover and press washes), `onFill` for
  * text and icons on it, `text` for accent text and glyphs (links, menu checks, the spinner), `bar` for a progress
  * fill, `checked` for a checked or mixed checkbox box, `selectedRing` for a selected button's ring, `bubble` /
  * `onBubble` for the user's message bubble.
