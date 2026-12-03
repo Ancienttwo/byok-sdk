@@ -1,6 +1,6 @@
 import { reduceMotion, Text, View, type JSX } from "nsh";
 import { Icon } from "./Icon.tsx";
-import { cx, radiusClass } from "./tokens.ts";
+import { accentClass, cx, radiusClass } from "./tokens.ts";
 
 export interface EmptyProps {
   title: string;
@@ -44,7 +44,7 @@ export function Spinner(props: { label?: string; size?: "sm" | "md" }) {
       class="flex-row items-center gap-1.5"
     >
       <View class={reduceMotion() ? "" : "opacity-80"}>
-        <Icon name="spinner" size={props.size ?? "sm"} class="text-primary" />
+        <Icon name="spinner" size={props.size ?? "sm"} class={accentClass("text")} />
       </View>
       <If when={Boolean(props.label)}>
         <Text class="text-xs text-muted-foreground">{props.label}</Text>

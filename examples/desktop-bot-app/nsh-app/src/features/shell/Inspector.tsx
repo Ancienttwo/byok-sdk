@@ -8,17 +8,20 @@ import {
   inspector,
   selectedBot,
   showInspectorTab,
+  widgetDetailItem,
 } from "../../store.ts";
 import { Button, Tab, Tabs } from "../../ui/index.ts";
 import { ActivityScreen } from "../activity/ActivityScreen.tsx";
 import { BotMemorySummary } from "../conversation/BotMemoryPanel.tsx";
+import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
 
 /**
  * The right pane (DESIGN.md §16): the selected Bot's Activity, Profile and Memory. Closed by default; the store closes
  * it below 1100 pt of window width. Activity shows the selected Bot's tasks (DESIGN.md §17); Profile and Memory
- * host the existing pieces.
+ * host the existing pieces. A widget's detail panel takes its place while one is open (DESIGN.md §12, #2702 D11).
  */
 export function Inspector() {
+  const detailItem = () => (inspector() === "widget" ? widgetDetailItem() : null);
   return (
     <View
       testID="inspector"
@@ -26,6 +29,16 @@ export function Inspector() {
       accessibilityLabel={t("shell.inspector")}
       class="w-70 shrink-0 border-l border-border bg-background"
     >
+      <If when={detailItem()} else={<InspectorTabs />}>
+        {(item) => <WidgetDetailPane item={item()} />}
+      </If>
+    </View>
+  );
+}
+
+function InspectorTabs() {
+  return (
+    <View class="flex-1">
       <View class="px-4 pt-3 pb-2 gap-2 border-b border-border">
         <If when={selectedBot()}>
           {(bot) => (

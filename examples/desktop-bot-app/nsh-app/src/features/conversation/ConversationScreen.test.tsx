@@ -232,7 +232,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(views(calls).filter((call) => call.params.botId === "a").length).toBe(2);
   });
 
-  test("a cancelled Turn's row turns from Working… into Turn cancelled under the same key", async () => {
+  test("a cancelled Turn's row turns from the work card into Turn cancelled under the same key", async () => {
     const calls: Call[] = [];
     const app = await openConversation(
       conversationShell(calls, (params) => {
@@ -255,10 +255,10 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       }),
     );
     await app.press("id:conv-bot-a");
-    await app.waitFor("text:Working…");
-    await app.press("id:conv-cancel-turn");
-    await app.waitFor("text:Turn cancelled", { timeout: 4000 });
-    expect(app.shows("text:Working…")).toBe(false);
+    await app.waitFor("text:Working on it");
+    await app.press("id:conv-send-stop");
+    await app.waitFor("text:○ Turn cancelled", { timeout: 4000 });
+    expect(app.shows("text:Working on it")).toBe(false);
   });
 
   test("a widget row draws its card, and the rows after it still show", async () => {
@@ -297,11 +297,10 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       }),
     );
     await app.press("id:conv-bot-a");
-    await app.waitFor("text:w22 · revision 1");
+    await app.waitFor("text:35%");
     const card = app.layout("id:widget-w22");
     const next = app.layout("id:conv-row-e2");
-    await app.waitFor("text:w22 · revision 2", { timeout: 4000 });
-    expect(app.texts()).toContain("60%");
+    await app.waitFor("text:60%", { timeout: 4000 });
     expect(app.texts()).not.toContain("35%");
     expect(card === null || next === null).toBe(false);
     expect(app.layout("id:widget-w22")?.height).toBe(card!.height);
@@ -485,7 +484,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       }
     });
 
-    test("Expand opens the Data panel, Escape closes it, and it closes for good when its widget leaves", async () => {
+    test("Expand opens the Data panel in the inspector, Close closes it, and it closes for good when its widget leaves", async () => {
       const calls: Call[] = [];
       let present = true;
       const app = await openConversation(
@@ -498,7 +497,8 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.waitFor("id:widget-w17");
       await app.press("label:Expand Data connection");
       expect(app.shows(panel)).toBe(true);
-      await app.keyboard.press("escape");
+      // At 1280 pt the panel is in the inspector (#2702 D11); widgets.test.tsx covers the Sheet of a narrower window.
+      await app.press("id:widget-inspector-close");
       expect(app.shows(panel)).toBe(false);
       // The focus is back on the Expand button, so Return presses it.
       await app.keyboard.press("enter");
@@ -565,7 +565,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.waitFor("id:conv-composer-error");
     expect(app.value("id:conv-composer-input")).toBe("Hi there");
 
-    await app.press("id:conv-send");
+    await app.press("id:conv-send-stop");
     await app.waitUntil(() => app.value("id:conv-composer-input") === "");
     await app.type("id:conv-composer-input", "Next");
     await app.submit("id:conv-composer-input");
@@ -612,13 +612,13 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.waitUntil(() => typingWhileSending !== undefined);
     // NSH sends handler errors to the app, so also await the input steps in the test.
     await typingWhileSending;
-    await app.waitUntil(() => app.accessibility("id:conv-send")?.busy !== true);
+    await app.waitUntil(() => app.accessibility("id:conv-send-stop")?.busy === false);
     expect(app.value("id:conv-composer-input")).toBe("Second");
     const sent = calls.filter((call) => call.method === "k8.send").map((call) => call.params);
     expect(sent.map((params) => params.text)).toEqual(["First"]);
   });
 
-  test("Cancel Turn cancels the oldest open Turn, a failed clear keeps its action id for the retry across a Bot switch, and the composer locks for an archived Bot", async () => {
+  test("Stop cancels the oldest open Turn, a failed clear from the More menu keeps its action id for the retry across a Bot switch, and the composer locks for an archived Bot", async () => {
     const calls: Call[] = [];
     let clears = 0;
     const app = await openConversation(
@@ -640,23 +640,27 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       ),
     );
     await app.press("id:conv-bot-a");
-    await app.waitFor("id:conv-cancel-turn");
-    await app.press("id:conv-cancel-turn");
+    await app.waitUntil(() => app.accessibility("id:conv-send-stop")?.label === "Stop");
+    await app.press("id:conv-send-stop");
     await app.waitUntil(() => calls.some((call) => call.method === "k8.cancel"));
     expect(calls.find((call) => call.method === "k8.cancel")?.params).toEqual({ turnId: "t1" });
+    expect(app.shows("text:Clear context")).toBe(false);
 
     const clearCalls = () => calls.filter((call) => call.method === "k8.clear").map((call) => call.params);
-    await app.waitUntil(() => app.enabled("id:conv-clear"));
-    await app.press("id:conv-clear");
-    await app.waitFor("id:conv-composer-error");
+    const clearFromMenu = async () => {
+      await app.press("id:conv-more");
+      await app.waitUntil(() => app.enabled("id:conv-more-clear"));
+      await app.press("id:conv-more-clear");
+    };
+    await clearFromMenu();
+    await app.waitFor("id:conv-header-error");
     // A Bot switch mounts a new composer; the store still holds the unconfirmed clear's action id for Bot a.
     await app.press("id:conv-bot-z");
     await app.waitFor("text:This Bot is archived. Archiving is permanent; its conversation stays readable.");
     await app.press("id:conv-bot-a");
-    await app.waitUntil(() => app.enabled("id:conv-clear"));
-    await app.press("id:conv-clear");
-    await app.waitUntil(() => clearCalls().length === 2 && app.enabled("id:conv-clear"));
-    await app.press("id:conv-clear");
+    await clearFromMenu();
+    await app.waitUntil(() => clearCalls().length === 2);
+    await clearFromMenu();
     await app.waitUntil(() => clearCalls().length === 3);
     const [failed, retried, next] = clearCalls();
     expect(failed.botId).toBe("a");
@@ -666,8 +670,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-bot-z");
     await app.waitFor("text:This Bot is archived. Archiving is permanent; its conversation stays readable.");
     expect(app.enabled("id:conv-composer-input")).toBe(false);
-    expect(app.enabled("id:conv-send")).toBe(false);
-    expect(app.enabled("id:conv-clear")).toBe(false);
+    expect(app.enabled("id:conv-send-stop")).toBe(false);
     await app.press("id:conv-more");
     expect(app.enabled("id:conv-edit-profile")).toBe(false);
     expect(app.enabled("id:conv-more-clear")).toBe(false);
@@ -1466,5 +1469,242 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.press("id:conv-profile-model");
       expect(item(app, "Work key · ✕ version blocked")?.disabled).toBe(true);
     });
+  });
+});
+
+describe("Conversation pane (#2697)", () => {
+  type Card = import("../../../../src/host/activity/cards.ts").ActivityCard;
+  type TimelineItem = NonNullable<Card["timeline"]>["items"][number];
+  const START = Date.UTC(2026, 11, 3, 13, 58);
+
+  function tool(taskId: string, offset: number, name: string, state: string, input: unknown): TimelineItem {
+    return { kind: "tool", tool: name, state, input, eventKeys: [], orderKey: { taskId, revision: 1, offset } } as TimelineItem;
+  }
+
+  function card(taskId: string, items: readonly TimelineItem[], activeTool?: string): Card {
+    return {
+      taskId,
+      timeline: { taskId, items, gaps: [], dropped: 0 },
+      approvals: null,
+      summary: { tools: items.length, failures: 0, pendingApprovals: 0, ...(activeTool === undefined ? {} : { activeTool }) },
+    };
+  }
+
+  function working(
+    taskId: string,
+    approvals: readonly { approvalId: string; summary?: string }[] = [],
+    startedAt?: number,
+  ): ConversationItem {
+    return { kind: "working", key: "tt1", turnId: "t1", taskId, deviceId: "dev-1", approvals, ...(startedAt === undefined ? {} : { startedAt }) };
+  }
+
+  async function openAt(modules: ReturnType<typeof conversationShell>) {
+    const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, clock: { time: START }, modules });
+    await app.waitFor("id:conv-bot-a");
+    await app.press("id:conv-bot-a");
+    return app;
+  }
+
+  const elapsedSeconds = (app: App) => {
+    const text = app.texts().find((entry) => /^· \d+s$/.test(entry));
+    return text === undefined ? null : Number(text.slice(2, -1));
+  };
+
+  test("the work card counts the elapsed time, words its steps, and keeps the commands behind Show commands", async () => {
+    const calls: Call[] = [];
+    const steps = card("task-1", [
+      tool("task-1", 1, "bash", "output-available", { command: "gh pr checks 2496" }),
+      tool("task-1", 2, "read", "output-available", { path: "src/a.ts" }),
+      tool("task-1", 3, "read", "output-available", { path: "src/b.ts" }),
+      tool("task-1", 4, "edit", "input-available", { path: "src/b.ts" }),
+    ], "edit");
+    const app = await openAt(
+      conversationShell(
+        calls,
+        (params) =>
+          params.botId === null
+            ? snapshot([bot("a", { state: "working" })])
+            : snapshot([bot("a", { state: "working" })], {
+                botId: "a",
+                cancellable: ["t1"],
+                items: [
+                  { kind: "input", key: "e1", text: "Review #2496", at: START - 60_000, folded: false },
+                  working("task-1", [], START - 42_000),
+                ],
+              }),
+        (method) => (method === "activity.card" ? steps : null),
+      ),
+    );
+    await app.waitFor("text:Working on it");
+    await app.waitFor("text:Ran a command");
+    expect(calls.filter((call) => call.method === "activity.card").every((call) => call.params.taskId === "task-1")).toBe(true);
+    expect(app.shows("text:Read a file")).toBe(true);
+    expect(app.shows("text:×2")).toBe(true);
+    expect(app.shows("text:Editing a file")).toBe(true);
+    expect(app.shows("text:gh pr checks 2496")).toBe(false);
+
+    const first = elapsedSeconds(app);
+    expect(first !== null && first >= 42 && first < 60).toBe(true);
+    await app.clock!.runFor(3000);
+    const later = elapsedSeconds(app);
+    expect(later !== null && later >= first! + 3).toBe(true);
+
+    await app.press("id:conv-work-t1-commands");
+    await app.waitFor("text:gh pr checks 2496");
+    expect(app.shows("text:read src/a.ts")).toBe(true);
+  });
+
+  test("an approval card asks a question, focuses its reject button, and decides with the latest task id", async () => {
+    const calls: Call[] = [];
+    let taskId = "task-1";
+    const app = await openAt(
+      conversationShell(
+        calls,
+        (params) =>
+          params.botId === null
+            ? snapshot([bot("a", { state: "working" })])
+            : snapshot([bot("a", { state: "working" })], {
+                botId: "a",
+                cancellable: ["t1"],
+                items: [working(taskId, [{ approvalId: "ap-1", summary: "gh pr merge 2496 --squash" }], START)],
+              }),
+        (method, params) => {
+          if (method === "activity.card") {
+            return card(params.taskId, [tool(params.taskId, 1, "bash", "input-available", { command: "gh pr merge 2496 --squash" })], "bash");
+          }
+          if (method === "activity.reject") {
+            // The Host refuses a stale decision; meanwhile K8 ran the Turn again under a new task id.
+            taskId = "task-2";
+            throw Object.assign(new Error("stale"), { code: "stale_approval" });
+          }
+          return null;
+        },
+      ),
+    );
+    await app.waitFor("text:Run a command?");
+    expect(app.shows("text:Bot a wants to run a command on this computer.")).toBe(true);
+    expect(app.shows("text:Waiting for you to approve")).toBe(true);
+    expect(app.shows("text:gh pr merge 2496 --squash")).toBe(false);
+
+    // The reject button took the focus when the card appeared: Return refuses, it never approves.
+    await app.keyboard.press("enter");
+    await app.waitUntil(() => calls.some((call) => call.method === "activity.reject"));
+    expect(calls.find((call) => call.method === "activity.reject")?.params).toEqual({ taskId: "task-1", approvalId: "ap-1" });
+    expect(calls.some((call) => call.method === "activity.approve")).toBe(false);
+
+    await app.press("id:conv-approval-ap-1-details");
+    await app.waitFor("text:gh pr merge 2496 --squash");
+    expect(app.shows("text:Device: dev-1")).toBe(true);
+    // The decision reloads the view, which carries the new task id: Approve answers that one.
+    await app.waitFor("text:Task: task-2");
+    await app.press("id:conv-approval-ap-1-approve");
+    await app.waitUntil(() => calls.some((call) => call.method === "activity.approve"));
+    expect(calls.find((call) => call.method === "activity.approve")?.params).toEqual({ taskId: "task-2", approvalId: "ap-1" });
+  });
+
+  test("Send turns into Stop while a Turn runs, and Stop cancels the oldest open Turn", async () => {
+    const calls: Call[] = [];
+    let running = false;
+    const app = await openConversation(
+      conversationShell(
+        calls,
+        (params) =>
+          snapshot(
+            [bot("a", { state: running ? "working" : "idle" })],
+            params.botId === null ? undefined : { botId: "a", items: [], cancellable: running ? ["t1", "t2"] : [] },
+            // Busy keeps the view reading again, as the Host's hints after a send or a cancel do.
+            true,
+          ),
+        (method) => {
+          if (method === "k8.send") {
+            running = true;
+            return { turnId: "t1" };
+          }
+          if (method === "k8.cancel") running = false;
+          return null;
+        },
+      ),
+    );
+    await app.press("id:conv-bot-a");
+    await app.waitFor("id:conv-send-stop");
+    expect(app.accessibility("id:conv-send-stop")?.label).toBe("Send");
+    expect(app.enabled("id:conv-send-stop")).toBe(false);
+    expect(app.shows("text:Return to send · ⇧Return for a new line")).toBe(true);
+
+    await app.type("id:conv-composer-input", "Merge it if CI is green.");
+    expect(app.enabled("id:conv-send-stop")).toBe(true);
+    await app.press("id:conv-send-stop");
+    await app.waitUntil(() => app.accessibility("id:conv-send-stop")?.label === "Stop", { timeout: 4000 });
+    expect(app.shows("text:Return to send · ⇧Return for a new line · Esc stops the turn")).toBe(true);
+    expect(calls.filter((call) => call.method === "k8.send").map((call) => call.params.text)).toEqual(["Merge it if CI is green."]);
+
+    await app.press("id:conv-send-stop");
+    await app.waitUntil(() => calls.some((call) => call.method === "k8.cancel"));
+    expect(calls.find((call) => call.method === "k8.cancel")?.params).toEqual({ turnId: "t1" });
+    await app.waitUntil(() => app.accessibility("id:conv-send-stop")?.label === "Send", { timeout: 4000 });
+  });
+
+  test("Escape closes an open overlay (the Bot sheet, an alert dialog) before it stops the running Turn", async () => {
+    const calls: Call[] = [];
+    const app = await openConversation(
+      conversationShell(calls, (params) =>
+        snapshot(
+          [bot("a", { state: "working" })],
+          params.botId === null ? undefined : { botId: "a", items: [working("task-1")], cancellable: ["t1"] },
+        ),
+      ),
+    );
+    await app.press("id:conv-bot-a");
+    await app.waitFor("text:Working on it");
+    await app.press("id:conv-more");
+    await app.press("id:conv-edit-profile");
+    await app.waitFor("id:conv-profile");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:conv-profile", { state: "gone" });
+    await app.wait(50);
+    expect(calls.some((call) => call.method === "k8.cancel")).toBe(false);
+
+    await app.press("id:conv-more");
+    await app.press("id:conv-more-archive");
+    await app.waitFor("id:bot-archive-dialog");
+
+    await app.keyboard.press("escape");
+    await app.waitFor("id:bot-archive-dialog", { state: "gone" });
+    await app.wait(50);
+    expect(calls.some((call) => call.method === "k8.cancel")).toBe(false);
+
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => calls.some((call) => call.method === "k8.cancel" && call.params.turnId === "t1"));
+    expect(calls.some((call) => call.method === "k8.archiveBot")).toBe(false);
+  });
+
+  test("a user message is a bubble, a reply is plain text, a clear shows its time, and an ended Turn is a quiet line", async () => {
+    const at = Date.UTC(2026, 10, 30, 9, 5);
+    const app = await openConversation(
+      conversationShell([], (params) =>
+        snapshot(
+          [bot("a")],
+          params.botId === null
+            ? undefined
+            : {
+                botId: "a",
+                items: [
+                  { kind: "clear", key: "e1", at },
+                  { kind: "input", key: "e2", text: "Hello", at, folded: false },
+                  { kind: "reply", key: "e3", text: "Hi **there**", at, folded: false },
+                  { kind: "ended", key: "tt9", folded: false, end: { turnId: "t9", conclusion: "failed" } },
+                ],
+              },
+        ),
+      ),
+    );
+    await app.press("id:conv-bot-a");
+    await app.waitFor("text:Hello");
+    const date = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(at));
+    expect(app.shows(`text:Context cleared · ${date}`)).toBe(true);
+    expect(app.accessibility("id:conv-row-e1")?.label).toBe(`Context cleared ${date}. The Bot no longer sees the messages above.`);
+    expect(app.shows("text:✕ Turn failed")).toBe(true);
+    expect(app.viewStyle("id:conv-row-e2")?.backgroundColor).not.toBe(undefined);
+    expect(app.viewStyle("id:conv-row-e3")?.backgroundColor).toBe(undefined);
   });
 });

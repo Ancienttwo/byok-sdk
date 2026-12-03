@@ -2,7 +2,11 @@ import { Text, View, type JSX } from "nsh";
 import { cx, HAIRLINE_CLASS, radiusClass } from "./tokens.ts";
 
 export interface SurfaceProps {
-  tone?: "default" | "muted" | "warning";
+  /**
+   * `warning` is a tinted callout; `warningOutline` is a card outlined in `warning` for something that waits on the
+   * user, such as an approval (no `attention` token, #2694 D10).
+   */
+  tone?: "default" | "muted" | "warning" | "warningOutline";
   testID?: string;
   class?: string;
   children?: JSX.Element;
@@ -12,11 +16,13 @@ const SURFACE_TONE_CLASSES: Readonly<Record<NonNullable<SurfaceProps["tone"]>, s
   default: cx(HAIRLINE_CLASS, "bg-card text-card-foreground"),
   muted: "bg-muted text-foreground",
   warning: "bg-badge-warning text-foreground",
+  warningOutline: "border border-warning bg-card text-card-foreground",
 };
 
 /**
  * Inset grouped surface at the card radius: `bg-card` framed by the 1 px `border-subtle` hairline, a flat
- * `bg-muted` well, or a flat `systemOrange`-tinted callout (`warning`, always paired with a glyph in its text).
+ * `bg-muted` well, a flat `systemOrange`-tinted callout (`warning`, always paired with a glyph in its text), or
+ * `bg-card` outlined in `warning` (`warningOutline`) for what waits on the user.
  */
 export function Surface(props: SurfaceProps) {
   return (

@@ -770,3 +770,17 @@ test('nsh-app feature pages carry no color, radius or font-size literals', () =>
   }
   assert.deepEqual(found, []);
 });
+
+// ADR-054 D3 (#2703): the look is picked by platform only in src/ui/tokens.ts; src/desktop.ts picks the platform's
+// menu roles, tray icon and keycaps. No component, page or App.tsx reads `platform.os`.
+test('nsh-app reads platform.os only in src/ui/tokens.ts and src/desktop.ts', () => {
+  const appDir = new URL('../nsh-app/', import.meta.url);
+  const files = [
+    'App.tsx',
+    ...readdirSync(new URL('src/', appDir), { recursive: true })
+      .map((file) => `src/${String(file).replaceAll('\\', '/')}`)
+      .filter((file) => /\.tsx?$/.test(file) && !/\.(test|fixture)\.tsx?$/.test(file)),
+  ];
+  const readers = files.filter((file) => /\bplatform\s*\.\s*os\b/.test(withoutComments(readFileSync(new URL(file, appDir), 'utf8'))));
+  assert.deepEqual(readers.sort(), ['src/desktop.ts', 'src/ui/tokens.ts']);
+});

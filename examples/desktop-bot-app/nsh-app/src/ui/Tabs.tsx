@@ -1,7 +1,7 @@
 import { Text, type JSX } from "nsh";
 import { Tab as BaseTab, Tabs as BaseTabs } from "nsh/base";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, FOCUS_RING_CLASS, radiusClass } from "./tokens.ts";
+import { cx, focusRingClass, radiusClass } from "./tokens.ts";
 
 export interface UiTabsProps {
   orientation?: "horizontal" | "vertical";
@@ -56,7 +56,7 @@ export function Tab(props: UiTabProps) {
         radiusClass("inner"),
         props.grow && "flex-1",
         MOTION_CLASSES.interactiveColor,
-        FOCUS_RING_CLASS,
+        focusRingClass(),
       )}
     >
       {typeof props.children === "string" ? (

@@ -25,15 +25,16 @@ export type Content = ReadOnlyContent | ActionContent;
 
 /**
  * The components this renderer draws, each with one body height for every state and rev: the List moves the rows
- * below a visible card whose height changes (ADR-053 D2). Longer content scrolls inside the body.
+ * below a visible card whose height changes (ADR-053 D2). Longer content scrolls inside the body. The shortest still
+ * holds the `upgrade_required` line and its Check for updates button.
  */
 const BODY_HEIGHTS: Readonly<Record<DrawnComponent, string>> = {
   text: "h-32",
   key_value: "h-32",
   table: "h-48",
   list: "h-40",
-  badge: "h-12",
-  status: "h-12",
+  badge: "h-16",
+  status: "h-16",
   progress: "h-16",
   metric_tiles: "h-36",
   link: "h-32",
@@ -52,7 +53,7 @@ const isFinanceComponent = (component: string): component is FinanceComponent =>
 export function bodyHeight(component: string): string {
   if (isDrawnComponent(component)) return BODY_HEIGHTS[component];
   if (isFinanceComponent(component)) return FINANCE_BODY_HEIGHTS[component];
-  return "h-12";
+  return "h-20";
 }
 
 export const isDrawn = (item: HostItem): item is DrawnItem =>
@@ -109,18 +110,42 @@ export const metaText = (props: { code?: string; asOf?: string }) =>
 
 const WIDTHS = { sm: "max-w-sm", md: "max-w-xl", lg: "max-w-3xl" } as const;
 
-/** The card's frame. Props of a newer spec version have an unknown shape, so only the item's envelope is read then. */
-export function frameOf(item: HostItem): { title: string; meta: string; audit: string; width: string } {
-  const revision = t("widget.revision", { id: item.id, rev: formatNumber(item.rev) });
-  if (item.specVersion > SPEC_VERSION) return { title: item.component, meta: "", audit: revision, width: WIDTHS.md };
+/** True when this renderer draws the item; otherwise its card is `upgrade_required` (ADR-053 D7.2). */
+export const isSupported = (item: HostItem): boolean => isDrawn(item) || isFinance(item);
+
+/**
+ * The card's frame. The footer names only the data source (#2694 D12); the widget id and rev are in Technical details.
+ * Props of a newer spec version have an unknown shape, so only the item's envelope is read then, and an unknown
+ * component is named generically: its id is in Technical details.
+ */
+export function frameOf(item: HostItem): { title: string; meta: string; source: string; width: string } {
+  if (!isSupported(item)) {
+    const known = isDrawnComponent(item.component) || isFinanceComponent(item.component);
+    return { title: known ? componentName(item.component) : t("widget.component.unknown"), meta: "", source: "", width: WIDTHS.md };
+  }
   const { title, code, size, layout } = item.props;
   const asOf = item.snapshot === null ? item.props.asOf : item.source.asOf;
   return {
     title: title || componentName(item.component),
     meta: metaText({ code, asOf }),
-    audit: item.snapshot === null ? revision : `${item.source.label} · ${revision}`,
+    source: item.snapshot === null ? "" : item.source.label,
     width: layout === "full" ? "" : WIDTHS[size ?? "md"],
   };
+}
+
+/**
+ * The Technical details lines of the detail panel (#2694 D12): the widget id and rev, then the component id, its spec
+ * version and the Host state, or `upgrade_required` for an item that this renderer does not draw.
+ */
+export function technicalDetails(item: HostItem): readonly string[] {
+  return [
+    t("widget.revision", { id: item.id, rev: formatNumber(item.rev) }),
+    t("widget.technical.spec", {
+      component: item.component,
+      version: String(item.specVersion),
+      state: isSupported(item) ? item.state : "upgrade_required",
+    }),
+  ];
 }
 
 /** The notice line for a state from the Host. The card adds the two states that only a renderer knows (ADR-053 D7.2). */

@@ -8,15 +8,32 @@ import {
   HostStateBadge,
   Input,
   ListItem,
+  MarkdownView,
+  Notice,
+  SettingsGroup,
+  SettingsRow,
   Surface,
   Switch,
   Tab,
   Tabs,
   Textarea,
 } from "./index.ts";
-import { platformLook, platformTextFont, radiusClass, setPlatformLookPreview, type RadiusRole } from "./tokens.ts";
+import {
+  accentClass,
+  focusRingClass,
+  noticeLook,
+  platformLook,
+  platformTextFont,
+  radiusClass,
+  setPlatformLookPreview,
+  settingsLook,
+  switchLook,
+  windowBackdrop,
+  type RadiusRole,
+} from "./tokens.ts";
 
 const switchChecked = signal(false);
+const settingSwitch = signal(true);
 const activeTab = signal<"a" | "b">("a");
 
 /** Every semantic token the UI layer reads, resolved in the appearance shown (`#rrggbbaa` or points). */
@@ -29,6 +46,10 @@ const SNAPSHOT_TOKENS = [
   "windows-radius-control",
   "windows-radius-inner",
   "windows-radius-composer",
+  "windows-primary",
+  "windows-primary-foreground",
+  "windows-bubble-user",
+  "windows-bubble-user-foreground",
   "background",
   "foreground",
   "card",
@@ -80,14 +101,27 @@ function tokenSnapshot(): string {
   return JSON.stringify({ appearance: appearance(), colorScheme: colorScheme(), tokens });
 }
 
-/** What the UI layer picked for the platform: the radius class of every role and the text font. */
+/**
+ * What the UI layer picked for the platform: the radius class of every role, the accent fill, the focus ring, the
+ * switch, the success notice and the settings rows, the text font and the window backdrop.
+ */
 function platformSnapshot(): string {
   const roles: readonly RadiusRole[] = ["card", "control", "inner", "composer"];
   const radius: Record<string, string> = {};
   for (const role of roles) {
     radius[role] = radiusClass(role);
   }
-  return JSON.stringify({ look: platformLook(), radius, textFont: platformTextFont() });
+  return JSON.stringify({
+    look: platformLook(),
+    radius,
+    accent: accentClass("fill"),
+    focusRing: focusRingClass(),
+    switchWord: switchLook().stateWord,
+    notice: noticeLook("success").frame,
+    settingsIcon: settingsLook().icon,
+    textFont: platformTextFont(),
+    backdrop: windowBackdrop(),
+  });
 }
 
 mount(() => (
@@ -169,5 +203,26 @@ mount(() => (
       <Badge testID="badge-warning" variant="warning" symbol="!" label="Warning" />
       <Badge testID="badge-danger" variant="danger" symbol="×" label="Danger" />
     </View>
+
+    <SettingsGroup testID="settings-group" title="Settings Group">
+      <SettingsRow
+        testID="settings-row"
+        icon="monitor"
+        title="Setting Row"
+        description="Row description"
+        control={
+          <Switch
+            testID="settings-switch"
+            checked={settingSwitch()}
+            accessibilityLabel="Setting Row"
+            onChange={(next) => settingSwitch.set(next)}
+          />
+        }
+      />
+    </SettingsGroup>
+    <Notice testID="notice-success" tone="success" title="Notice Title" description="Notice description" />
+
+    <MarkdownView testID="cjk-markdown" markdown="中文测试" />
+    <Input testID="cjk-input" accessibilityLabel="CJK" placeholder="CJK" />
   </View>
 ));

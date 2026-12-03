@@ -13,6 +13,7 @@ export { Input, Textarea, type InputSize, type InputVariant, type TextareaVarian
 export { LinkText, type LinkTextProps } from "./LinkText.tsx";
 export { ListItem, type ListItemProps } from "./ListItem.tsx";
 export { MarkdownView, type MarkdownViewProps } from "./MarkdownView.tsx";
+export { Notice, type NoticeProps } from "./Notice.tsx";
 export { Menu, MenuItem, MenuSeparator, type UiMenuItemProps, type UiMenuProps } from "./Menu.tsx";
 export { dialogAnimation, MOTION_CLASSES } from "./motion.ts";
 export { overlayOpen } from "./overlays.ts";
@@ -21,8 +22,9 @@ export { Progress, type UiProgressProps } from "./Progress.tsx";
 export { RadioGroup, RadioRow, type UiRadioGroupProps, type UiRadioRowProps } from "./Radio.tsx";
 export { Select, type SelectOption, type UiSelectProps } from "./Select.tsx";
 export { Separator } from "./Separator.tsx";
+export { SettingsGroup, SettingsRow, type SettingsGroupProps, type SettingsRowProps } from "./Settings.tsx";
 export { ModalSheet, Sheet, type UiModalSheetProps, type UiSheetProps } from "./Sheet.tsx";
 export { Switch, type UiSwitchProps } from "./Switch.tsx";
 export { Tab, Tabs, type UiTabProps, type UiTabsProps } from "./Tabs.tsx";
 export { Toast, ToastRegion, type ToastNotice, type UiToastProps } from "./Toast.tsx";
-export { cx, FOCUS_RING_CLASS, HOST_STATE_META, platformLook, setPlatformLookPreview, type BadgeVariant, type HostStateKey, type PlatformLook, type RadiusRole } from "./tokens.ts";
+export { cx, focusRingClass, HOST_STATE_META, platformLook, setPlatformLookPreview, type BadgeVariant, type HostStateKey, type NoticeTone, type PlatformLook, type RadiusRole } from "./tokens.ts";

@@ -35,6 +35,9 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
   | `composer` | `radius-composer` `20` pt | `windows-radius-composer` `12` pt | message input (`Textarea variant="composer"`), message bubbles (`Bubble`) |
 
   The `windows-*` tokens are the Windows platform-default layer, held in the semantic file only until NSH themes take per-platform values (ADR-054 interim); `src/ui/tokens.ts` is the single place that picks a set by `platform.os`. Circular switches, badges, avatars, and progress bars use `rounded-full`; the checkbox box and skeleton bars keep `rounded-sm`.
+- **Windows (Fluent) set beyond radii** (§20): the accent (`windows-primary`, `accentClass(role)`), the focus visual
+  (`focusRingClass()`), the toggle switch (`switchLook()`), settings rows (`settingsLook()`) and notices
+  (`noticeLook()`) are picked in `src/ui/tokens.ts` too; the defaults below are the macOS / Linux set.
 - **iOS component defaults**:
   - Grouped list rows (`ListItem`) keep a `44` pt minimum height (`min-h-11`).
   - Toggle switches (`Switch`) render borderless pills with `systemFill` off tracks, `systemGreen` (`bg-success`) on tracks, and white thumbs (`bg-success-foreground`).
@@ -58,6 +61,8 @@ All colors below are declared once in `nsh.json` (`theme.cssVars`) as static `li
 | `radius-inner` | Nested row / thumb | `inner` radius role | `0.5rem` (`8` pt) | `0.5rem` (`8` pt) |
 | `radius-composer` | Message field / bubble | `composer` radius role | `1.25rem` (`20` pt) | `1.25rem` (`20` pt) |
 | `windows-radius` / `-control` / `-inner` / `-composer` | Fluent `8` / `4` / `4`, message input `12` | Windows platform defaults (ADR-054 interim; read only by `src/ui/tokens.ts`) | `0.5rem` / `0.25rem` / `0.25rem` / `0.75rem` | same |
+| `windows-primary` / `windows-primary-foreground` | Fluent `AccentFillColorDefault` / `TextOnAccentFillColorPrimary` | Windows accent role (`accentClass`, §20; ADR-054 interim, read only by `src/ui/tokens.ts`) | `#005fb8` / `#ffffff` | `#60cdff` / `#000000` |
+| `windows-bubble-user` / `windows-bubble-user-foreground` | = `windows-primary` / `windows-primary-foreground` | User bubbles on Windows (`accentClass("bubble")`) | `var(--windows-primary)` / `var(--windows-primary-foreground)` | same |
 | `background` / `foreground` | `systemGroupedBackground` / `label` | Primary app canvas & primary text | `#f2f2f7` / `#000000` | `#1c1c1e` / `#ffffff` |
 | `card` / `card-foreground` | `secondarySystemGroupedBackground` / `label` | Inset grouped sections & cards (1 px `border-subtle` frame) | `#ffffff` / `#000000` | `#2c2c2e` / `#ffffff` |
 | `popover` / `popover-foreground` | `secondarySystemGroupedBackground` (elevated) / `label` | Elevated menus, popovers, dialogs, sheets, tooltips | `#ffffff` / `#000000` | `#3a3a3c` / `#ffffff` |
@@ -85,7 +90,7 @@ All colors below are declared once in `nsh.json` (`theme.cssVars`) as static `li
 
 There is no `attention` token: an item that waits on the user uses `warning` (same value and meaning); a separate token is added only when a downstream needs the two apart (#2694 D10). `ai-surface` is not a token yet either (#2694 D13).
 
-**Contrast gate**: `src/ui/theme.test.tsx` resolves the tokens in both appearances and fails when a body-text pair drops below WCAG `4.5:1` (`foreground` on `background`, `card-foreground` on `card`, `popover-foreground` on `popover`, `sidebar-foreground` on `sidebar`, the `-foreground` of the `secondary` / `accent` / `muted` fills on a card or popover, and `muted-foreground` on `background` / `card` / `popover`) or a status pill (`Badge` and `host-*` label on its tint over a card) drops below `3:1`. The accepted trade-offs below are held at a `3:1` floor so an override cannot push them further down.
+**Contrast gate**: `src/ui/theme.test.tsx` resolves the tokens in both appearances and fails when a body-text pair drops below WCAG `4.5:1` (`foreground` on `background`, `card-foreground` on `card`, `popover-foreground` on `popover`, `sidebar-foreground` on `sidebar`, the `-foreground` of the `secondary` / `accent` / `muted` fills on a card or popover, and `muted-foreground` on `background` / `card` / `popover`) or a status pill (`Badge` and `host-*` label on its tint over a card) drops below `3:1`. The accepted trade-offs below are held at a `3:1` floor so an override cannot push them further down. The Windows set has no trade-off: `windows-primary-foreground` on `windows-primary`, `windows-bubble-user-foreground` on `windows-bubble-user`, and `windows-primary` as link text on `background` / `card` are held at `4.5:1`, as is `foreground` on each `Notice` InfoBar tint (`badge-success` / `badge-warning` / `badge-danger` / `muted` over `background`).
 
 **Accepted contrast trade-off (#2540)**: Using the iOS system values as-is leaves white labels on `systemBlue` filled buttons below WCAG 4.5:1 (`4.0:1` light `#007aff`, `3.65:1` dark `#0a84ff`) and on `systemRed` danger buttons (`3.55:1` light, `3.41:1` dark), `bubble-user-foreground` on `bubble-user` likewise (it defaults to `primary`), and `systemOrange` / `systemGreen` status text is lighter on light backgrounds. This is accepted to match iOS: status never relies on color alone (glyph + label), and status pills (`Badge` and `host-*`) use `label` text (`#000000` / `#ffffff`) on a system-color tint. If a target later requires WCAG AA, adopt Apple's iOS Increase Contrast variants rather than custom hexes.
 
@@ -100,6 +105,7 @@ There is no `attention` token: an item that waits on the user uses `warning` (sa
 - **Windows CJK `<Input>` / `<Textarea>` invariant**:
   - `nsh.json` defines `"tailwind": { "fontFamily": { "cjk": "Microsoft YaHei UI" } }`.
   - `Input`, `Textarea` and `MarkdownView` apply `platformTextFont()` from `src/ui/tokens.ts` (`font-cjk` whenever `platform.os === "windows"`) so Chinese characters never fall back to Windows `"Segoe UI"` tofu (`□□□□`). Feature screens never import raw `"nsh/base"` `Input` and never specify font families individually.
+  - `src/ui/theme.test.tsx` holds the invariant at the ui layer: on `platform: "windows"` the CJK runs of `MarkdownView` resolve to the `"Microsoft YaHei UI"` family and CJK typed into `Input` / `Textarea` round-trips; on macOS no family is forced. Headless tests cannot render at 150 % DPI or show glyphs, so tofu itself is checked only on a real Windows machine (`nsh test --target windows` screenshots, ADR-052 D4).
 - **No uppercase or expanded tracking on CJK labels**.
 
 ---
@@ -179,7 +185,8 @@ Written before `src/features/conversation/` implementation. Every state change i
 | Streaming reply (`working` row draft) | `MarkdownView streaming` (`TextView` `options={{ streaming: true }}`): only changed blocks re-render, with a static `▍` caret after the last block; no fade or typewriter effect | Same: text appears as it arrives; the caret is static, never blinking |
 | New rows and row updates in the transcript | `List` keyed by the Host's stable item keys (`e<seq>` / `t<turnId>` / `q<questionId>` / `w<widgetId>`; a widget's new rev replaces its card in place under the same key), `alignment="bottom"`, `initialScrollAtEnd`, and `maintainVisibleContentPosition` so streaming text and new messages keep the reading position; rows insert without enter animation | No animation either way; scroll position rules are unchanged |
 | Folded history toggle (rows above the latest clear) | `Button` label swap (`Show N earlier messages` / `Hide N earlier messages`); the open state lives in the store per Bot, so switching Bots or sections keeps it; a Bot that leaves the Host's snapshot drops it | Instant show/hide of the folded rows |
-| Send / Cancel Turn / Clear context / Answer | `Button loading` while the command runs; a failed command shows `role="alert"` text in flow without layout shift of the controls | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
+| Answer | `Button loading` while the command runs; a failed command shows `role="alert"` text in flow without layout shift of the controls | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
+| Send ⇄ Stop, Clear context | See §19 (#2697): one round composer button; Clear context lives in the header More menu (§16) | See §19 |
 | `k8.view` failure | The last snapshot stays on screen; a `role="alert"` banner with Retry appears above it | Instant appearance |
 | Drag / swipe / throw | None in this workspace | N/A |
 
@@ -198,7 +205,7 @@ Written before `src/features/activity/` and `src/features/settings/` implementat
 | Approve / Reject running and its result | `Button loading` while the decision runs (both buttons disabled); a Host refusal (a stale approval included) shows `role="alert"` text in flow and the cards reload to the decided state | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
 | `activity.cards` failure | A `role="alert"` banner with Retry replaces the list; no stale cards stay on screen | Instant appearance |
 | Settings load and Refresh (`settings.device`, `settings.get`) | Loads only when the section shows or Refresh is pressed; `Button loading` on Refresh; device facts, runtimes, and doctor checks swap in at once when the read lands | Spinner stops under `motion-reduce:`; content appears at once |
-| Runtime and health check status | See §19: `runtimeStatus.ts` glyph + label, `quiet` unless the status waits on the user | Instant swap; symbol and label always shown |
+| Runtime and health check status | See §21: `runtimeStatus.ts` glyph + label, `quiet` unless the status waits on the user | Instant swap; symbol and label always shown |
 | Dreaming switch and model choice | `Switch` thumb `MOTION_CLASSES.switchThumb` (`duration-200 ease-in-out`); `Checkbox` state wash `duration-150`; the `#1` / `#2` order label swaps in the row label | `motion-reduce:transition-none`: thumb and tick jump to the end state; order stays explicit in text |
 | Dreaming save | `Button loading` while `settings.setDreaming` runs; Refresh shows `Button loading` and stays disabled until the save settles, also after a section switch remounts Settings (its read waits for the save); Save in turn disables while a settings read runs; the result shows in a polite live region, a failure as `role="alert"` text | Spinner stops under `motion-reduce:`; result text appears at once |
 | Diagnostics export while the Host is not running | The button disables and a muted note explains why, in flow without layout shift | Identical |
@@ -216,7 +223,11 @@ sidebar and fact columns size proportionally, and action rows can wrap. Windows 
 
 ## 12. Motion Inventory — Conversation Widget Cards (#2555)
 
-Written before `src/features/conversation/widgets/` implementation. It covers the read-only cards (S1) and the `choice`, `form` and `confirm_action` cards (S2). Every state change accounts for tool, tokens, and reduced motion:
+Written before `src/features/conversation/widgets/` implementation. It covers the read-only cards (S1) and the `choice`, `form` and `confirm_action` cards (S2); the polish of #2702 (owner decisions D11 and D12 on #2694) was written here before its code. Every state change accounts for tool, tokens, and reduced motion.
+
+- **Card anatomy**: a `Card` (card radius from `radiusClass("card")`, 1 px `border-subtle` hairline): a two-line header (title, then code and as-of), a body of one fixed height per component, a notice line that keeps its height when it is blank, and a footer under a `border-subtle` hairline (`Separator tone="subtle"`). The footer shows only the data source label (blank for a widget without a snapshot) and Expand. Every card, `upgrade_required` included, has Expand.
+- **Detail panel**: title and as-of line, the Chart / Data tabs (`Chart` only for a finance widget), the content, and a **Technical details** `Disclosure` with `w<n> · revision <r>` and `<component> · spec v<n> · <state>`. The panel is the only place these show. It opens in the inspector column when the window is at least `1100` pt wide (`store.ts` `widgetDetail()`, the inspector shows it instead of its tabs; it opens a closed inspector, and closing the panel returns the inspector to the tab it showed before, or closes it again), and in a right `Sheet` when the window is narrower. Closing either gives the focus back to the card's Expand button (`RestoreFocus`).
+- **`upgrade_required`**: the body says "This widget needs a newer version of {app}." with a "Check for updates…" button that opens Settings › Updates (`openSettings("updates")`); the notice line stays "Update the app to see this widget."; the component id and spec version are only in Technical details.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -226,7 +237,12 @@ Written before `src/features/conversation/widgets/` implementation. It covers th
 | `Progress` without a value (indeterminate) | The indicator keeps a fixed third of the track and pulses (`animate-pulse`); text says that the work is in progress | `motion-reduce:animate-none`: the indicator stays still, and the text stays |
 | Tab selection in a `tabs` card | `Tabs` sliding `segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`); the blocks swap at once inside the fixed-height body | `motion-reduce:transition-none` on the label color; selection stays explicit via `accessibilityState={{ selected }}` and the semibold label |
 | Expand and link hover, press and focus | `Button` `MOTION_CLASSES.buttonPress`; `LinkText` hover opacity; both show `FOCUS_RING_CLASS` | Button transitions and press scale are off; the link's hover change is instant |
-| Expand panel opening or closing | `Sheet` from the right, with Escape and backdrop dismissal | The native `Sheet` settles at once |
+| Detail panel opening or closing, window at least `1100` pt wide | Instant conditional mount in the inspector column (`w-70`), in place of the inspector's header and tabs; an inspector that was closed mounts with it and the conversation column takes the width back in the same layout pass; no slide. The panel's Close button closes it, and an inspector tab, Hide Inspector or `mod+alt+i` replaces it | Identical |
+| Detail panel opening or closing, window narrower than `1100` pt | `Sheet` from the right, with Escape and backdrop dismissal | The native `Sheet` settles at once |
+| The window crosses `1100` pt while the detail panel is open | Instant: the panel moves between the inspector column and the `Sheet`, keeping its tab | Identical; the `Sheet` settles at once |
+| Detail panel Chart / Data tab switch | `Tabs` sliding `segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor`; the content swaps at once | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
+| Technical details open or close | `Disclosure` (`Collapsible` with `reveal`), chevron icon swap | `reveal` is off under `reduceMotion()`: the lines appear and leave at once; `accessibilityState.expanded` tells the state |
+| "Check for updates…" on an `upgrade_required` card | `Button` `MOTION_CLASSES.buttonPress`; the window swaps instantly to Settings › Updates (one route, zero hidden trees) | Button press scale is off; the swap is instant |
 | `choice` and `form` values change | `Checkbox` and `Switch` with their own `MOTION_CLASSES`; the `Select` popup uses `popupTransition`. A check mark, the thumb position or the chosen title shows the value, never color alone | Each control follows its own reduced-motion rule; the value changes at once |
 | Submit becomes available or unavailable | Instant `disabled` style on `Button`, in a row that keeps its height in every state | Identical |
 | A submission runs, fails or is accepted | Instant: the controls are disabled while it runs and after it is accepted. The values stay visible while it runs and after it fails; once it is accepted the store clears the draft, so the locked card shows its spec defaults (the item carries no submitted values). Submit shows its `loading` icon while it runs. The notice line shows "Submitting…", "✕" and the error, or "✓ Submitted", and is announced politely. The card keeps its height | Identical |
@@ -301,9 +317,10 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   (`appMenuSections`). Centre: the conversation header (Bot name, Agent pill, More menu, inspector toggle) over the
   transcript and composer, with the Bot sheet (§14) over them. Right: the inspector (`w-70`), closed by default, toggled with `mod+alt+i`;
   `mod+alt+1..3` open its Activity / Profile / Memory tab. It closes by itself when the window becomes narrower than
-  `1100` pt and can still be opened at any width.
+  `1100` pt and can still be opened at any width. At `1100` pt and wider a widget's Expand shows its detail panel in
+  the inspector instead of the tabs (§12, #2702 D11); `inspector()` then reads `widget`.
 - **Settings mode**: the sidebar becomes the settings navigation (Back to Bots, then General · Device · Agents ·
-  Skills · MCP · Updates · Recovery, and the status pill); each page follows its Settings board (§19). Agents links to
+  Skills · MCP · Updates · Recovery, and the status pill); each page follows its Settings board (§21). Agents links to
   `agents/pi` (the Pi API keys screen).
 - **Menus** (`desktop.ts`, Shortcuts board, D15; `mod` is Command on macOS and Ctrl elsewhere, `alt` is Option):
   app menu Settings… `mod+,`, Check for Updates…, Restart Host `mod+shift+r`, Quit; File New Bot… `mod+n`, Find Bot
@@ -411,7 +428,107 @@ HostState, Win-HostState, FirstRun.
 | First-run radio selection (click, Space, arrow keys) | `RadioRow` on `nsh/base` `Radio` in a `RadioGroup` card: `MOTION_CLASSES.interactiveColor` hover wash; the dot swaps at once; the primary button's label follows the choice | `motion-reduce:transition-none`; checked state explicit via the radio role |
 | First-run Check again, device read, Continue | `Button` `loading` (Check again while the sign-in probe runs, Continue while `k8.saveBot` runs); `Spinner` while the first `settings.device` read runs; errors mount as `role="alert"` text | Spinner stops; busy, disabled and alert states stay explicit |
 | Drag / swipe / throw | None | N/A |
-## 19. Settings Pages & Motion Inventory (#2700)
+
+---
+
+## 19. Motion Inventory — Conversation pane: bubbles, work card, inline approval, Send / Stop (#2697)
+
+Written before the P2 conversation pane (`src/features/conversation/{Transcript,Composer,WorkCard,ApprovalCard}.tsx`,
+`src/features/activity/decision.ts`). Only a state that waits on the user takes a color (`warning` for an approval, the
+filled `primary` Send); every other state is grey text (`text-muted-foreground`) with its glyph.
+
+- **Rows**: the user's message is a `Bubble` (`bubble-user`, composer radius) at the trailing edge; a reply is a plain
+  `MarkdownView` on the canvas, with no surface; a clear is a separator line with "Context cleared · <date, time>"
+  (`Intl.DateTimeFormat`, the app's language); an ended Turn is one quiet grey line, its glyph first (`✕` failed,
+  `○` otherwise).
+- **Work card** (the `working` item): "Working on it · <elapsed>" from the item's `startedAt` (a store clock that ticks
+  once a second while a card shows; `Intl.NumberFormat` units), then the latest steps of `activity.card(taskId)`'s
+  timeline as short phrases ("Ran a command", "Edited a file"; consecutive equal steps fold into one line with `×N`),
+  a "Waiting for you to approve" line in `warning` while approvals wait, and "Show commands" (an inline `Disclosure`)
+  holding the commands' text. `taskId` is read from the latest view each time; it changes when K8 runs the Turn again.
+- **Approval card** (each `working.approvals[]` entry): a question title, what will happen and on which computer, that
+  approving covers this one request and cannot be undone from here, a "Technical details" disclosure (the request's
+  own summary, device id, task id), and "Don’t …" (reject) before the approve action. A `warning` 1 px outline marks it (`Surface tone="warningOutline"`).
+  The decision runs through the same store state and `activity.approve` / `activity.reject` call as the inspector's
+  Activity card (`decision.ts`), without the inspector's extra OS alert: the card is the question.
+- **Composer**: `Textarea variant="composer"` (56 pt, composer radius) and one round button that is Send (filled
+  `primary`, `↑`) while no Turn runs and Stop (`secondary`, `■`) while one does; Return sends (also while a Turn runs:
+  the message queues), Shift-Return adds a line; a hint line under the field names the keys. Stop and Escape both cancel
+  the oldest open Turn through the store's `stopSelectedTurn`; Escape first closes the topmost overlay (§16).
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| New rows, a working row turning into an ended row or a reply | `List` keyed by the Host's item keys (§9); rows insert without enter animation; a row whose kind changes under the same key mounts its new renderer at once | Identical |
+| Elapsed time on the work card | Text replaced once a second by a store clock that runs only while a work card is mounted; `tabular-nums` keeps the width steady; not a live region, so screen readers are not interrupted | Identical (no animation; the text changes once a second) |
+| Step lines appearing or changing state (`◐` running → `✓` done / `✕` failed) | Instant text and glyph swap as `activity.card` reloads (with each `k8.view` read, Host hint and decision); glyph plus phrase, never color alone | Identical |
+| "Show commands" / "Technical details" open and close | `Disclosure variant="inline"` (`Collapsible reveal={!reduceMotion()}`, `base` `duration-200`); the open state lives in the store per Turn / approval, so a recycled `List` cell keeps it | `reveal={false}`: opens and closes at once |
+| Approval card appears | Instant mount with its `warning` outline; the reject button takes the keyboard focus once per approval (not while the message field has it, so typing is never redirected), and a held Return can only reject | Identical |
+| Approve / reject running, refused, or decided | Both buttons disabled and the pressed one shows `Button loading`; a refusal shows `role="alert"` text in the card; the view and the cards reload, and a decided approval leaves the transcript at once | Spinner stops under `motion-reduce:`; states stay explicit in text |
+| Send ⇄ Stop | Instant swap of the round `IconButton`'s glyph, fill and label in place (one button, so keyboard focus stays on it); `MOTION_CLASSES.iconButtonPress` on press; `loading` while a send or stop runs | Press scale and spinner off under `motion-reduce:`; label and glyph change at once |
+| Composer hint line | Text swap (adds "Esc stops the turn" while a Turn runs) | Identical |
+| Drag / swipe / throw | None in the conversation pane | N/A |
+
+## 20. Windows Platform Pass — Fluent set, chrome, shortcuts & motion inventory (#2703)
+
+Written before the P8 changes to `src/ui/` and `src/desktop.ts`. Boards Win-Main, Win-BotDialog, Win-Settings and
+Win-HostState; the Bot names, dates and counts on them are sample data. Platform differences live only in `nsh.json`
+(`windows-*` tokens) and `src/ui/tokens.ts` (ADR-054 D3): components ask for a role (`radiusClass`, `accentClass`,
+`focusRingClass`, `switchLook`, `noticeLook`, `settingsLook`) and never read `platform`. The dev Gallery's
+platform-look preview swaps every one of those tables in place; only the CJK text font and the window backdrop follow
+the real OS.
+
+- **Fluent platform set (Windows)**:
+  - Radii `8` / `4` / `4`, message input and bubbles `12` (§2).
+  - Accent `windows-primary` (Fluent `AccentFillColorDefault`: `#005fb8` light, `#60cdff` dark) on filled buttons,
+    checkboxes, links, the progress bar, menu checks, the info toast icon, the spinner and the selected-button ring;
+    `windows-primary-foreground` (`#ffffff` / `#000000`) on it. User bubbles take `windows-bubble-user`, which
+    defaults to the Windows accent (a brand recolors Windows bubbles there, as it does `bubble-user` elsewhere).
+  - Focus visual: a `2` pt outline in `foreground` (Fluent's black / white focus stroke) instead of the accent ring.
+  - Toggle switch: Fluent `40 × 20` pt track with a `1` pt `muted-foreground` stroke and a `14` pt `muted-foreground`
+    thumb when off; accent-filled with a `windows-primary-foreground` thumb when on. The state word (On / Off,
+    `ui.switch.on` / `ui.switch.off`) sits before the track and is hidden from screen readers, which hear the switch's
+    checked state.
+  - Settings (`SettingsGroup` / `SettingsRow`): each row is its own card (`bg-card`, `border-subtle` hairline, inner
+    radius, `68` pt minimum height, leading `20` pt icon, title over description, the control at the end), rows `4`
+    pt apart (Win-Settings). macOS / Linux keep one inset grouped card with `border-border` dividers between `44` pt
+    rows and no icons (Settings-General).
+  - Notices (`Notice`): a Fluent InfoBar on Windows — the tone's tint (`badge-success` / `badge-warning` /
+    `badge-danger`, `muted` for info), hairline, inner radius, the tone glyph (`✓` `!` `✕` `i`) in a filled tone
+    circle; on macOS / Linux a plain card with a muted glyph (HostState board). The failed Host state composes one
+    `Notice` and one primary `Button` (Win-HostState); the screen itself belongs to `App.tsx`.
+  - Surfaces (`background`, `card`, `popover`, `sidebar`) keep the semantic values on Windows: Fluent's `#f3f3f3` /
+    `#202020` / `#2b2b2b` are within a few units of them, and page surfaces are named by `App.tsx` and feature pages,
+    which never pick by platform.
+- **Window chrome (Windows)**: the system title bar (`titleBar` left at its default), so the caption buttons are the
+  system's, on the right. `installDesktopShell` sets `backdrop: windowBackdrop()` (`"window"` on Windows, which NSH
+  maps to Mica, `DWMSBT_MAINWINDOW`, on Windows 11 22H2+ and to nothing before) on the first window before it opens;
+  the app root stays opaque `bg-background`, so Mica shows in the title bar only. No new `nsh.json` capability: the
+  main window's attributes are not gated (`nsh-core` `access.rs` `deny_window_attributes` gates only `level` and
+  `pointerEvents`).
+- **Menus and shortcuts (Windows)**: one table in `desktop.ts` (`KEYCAPS`, read by `shortcutLabel`) and one menu
+  builder (`buildApplicationMenuItems`) map the Shortcuts board: `mod` is Ctrl, `alt` is Alt, labels read
+  `Ctrl+Shift+K`, `Ctrl+Alt+I`, `Ctrl+,`, `Ctrl+Q`, `Enter` (macOS `⇧⌘K`, `⌥⌘I`, `⌘,`, `Return`). Close Window is
+  the platform role (`Ctrl+W`); Quit is the app's own item with `Ctrl+Q` (the role would be `Alt+F4`); About, Hide and
+  Zoom are macOS only. NSH `2964346` has no title-bar `…` menu while the system title bar shows: it attaches the
+  application menu as the window's Win32 menu bar (which also matches every shortcut), and the sidebar's `…` button
+  (§16) lists the same items. A title-bar `…` menu needs a hidden title bar the app draws (`titleBar: { style:
+  "hidden" }`), a shell layout change outside P8.
+- **Search (D16 interim)**: the Bot search stays at the top of the sidebar on every platform; no title-bar search.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Hover & press on accent controls (`Button` primary and link, `Checkbox`, `RadioRow`, `LinkText`, `MenuItem` check) | Same `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) and press scale as macOS; only the fill token differs (`accentClass`) | `motion-reduce:transition-none motion-reduce:active:scale-100` |
+| Keyboard focus moving | `focusRingClass()` outline appears at once (`focus-visible:`), no transition, on both platforms | Identical |
+| Switch on / off (Fluent toggle) | Thumb `MOTION_CLASSES.switchThumb` (`duration-200 ease-in-out`), track fill and stroke `interactiveColor`; the On / Off word swaps at once | `motion-reduce:transition-none`: the thumb jumps to the end state; the checked state stays in `accessibilityState` |
+| Settings rows appearing (page swap) | Rows mount with the page, no stagger (`none`) | Identical |
+| Notice appearing (Host state turns failed) | Mounts in flow with its screen, no slide (`none`); the screen announces it | Identical |
+| Platform-look preview switch (Gallery) | Every `tokens.ts` table swaps in place with no transition (`none`) | Identical |
+| Window backdrop | System Mica drawn by DWM behind the title bar; nothing animates in the app | N/A |
+| Drag / swipe / throw | None | N/A |
+
+---
+
+## 21. Settings Pages & Motion Inventory (#2700)
 
 Written before the P5 settings pages (`src/features/settings/*`, `src/features/keys/KeysScreen.tsx`,
 `src/features/shell/LoginItemControl.tsx`). It replaces the Settings rows of §10, §13 and §15 for layout; their

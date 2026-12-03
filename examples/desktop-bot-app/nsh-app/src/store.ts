@@ -6,7 +6,7 @@ import type { WindowRef } from "nsh/desktop";
 import type { SaveBotParams } from "../../src/bridge/domains/k8.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { BotProfile } from "../../src/host/store/types.ts";
-import type { BotView, ConversationView } from "../../src/host/conversation/view.ts";
+import type { BotView, ConversationItem, ConversationView } from "../../src/host/conversation/view.ts";
 import type { DeviceParams, DeviceView, DreamingSetting, HostSettings } from "../../src/host/settings/types.ts";
 import type {
   AddSkillFolderParams, LoginItemView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams, SkillsLibraryView,
@@ -14,11 +14,14 @@ import type {
 } from "../../src/bridge/domains/settings.ts";
 import type { ShellView } from "../../src/bridge/domains/shell.ts";
 import type { ConfirmationRequest } from "./features/conversation/widgets/actions.ts";
+import type { PanelTab } from "./features/conversation/widgets/catalog.ts";
 import type { BridgeMethods, SupervisedHostState } from "../../src/bridge/protocol.ts";
 import { BridgeCallError, bridge, toBridgeCallError } from "./bridge.ts";
 
 export type AppearanceMode = "light" | "dark" | "system";
 export type InspectorTab = "activity" | "profile" | "memory";
+/** What the inspector shows: one of its tabs, or a widget's detail panel (DESIGN.md §12, #2702 D11). */
+export type InspectorPane = InspectorTab | "widget";
 export type SettingsPage = "general" | "device" | "agents" | "agents/pi" | "skills" | "mcp" | "updates" | "recovery";
 /** The window's one route (DESIGN.md §16). `gallery` exists in development builds only. */
 export type Route =
@@ -54,6 +57,7 @@ const settingsAgentSignal = signal<string | null>(null);
 const settingsToolsetSignal = signal<string | null>(null);
 /** The open Technical details disclosures of the settings pages, by key (`device`, `agent:<id>`, `mcp:<id>`). */
 const settingsDetailsSignal = signal<ReadonlySet<string>>(new Set());
+const windowWidthSignal = signal(0);
 const botQuerySignal = signal("");
 const botSearchRequestsSignal = signal(0);
 const botSheetSignal = signal<BotSheet | null>(null);
@@ -234,7 +238,7 @@ export function setHistoryUnfolded(botId: string, unfolded: boolean): void {
  */
 export const activityCards = resource(
   () =>
-    hostReady() && routeSignal().mode === "bots" && inspectorSignal() === "activity"
+    hostReady() && routeSignal().mode === "bots" && inspector() === "activity"
       ? { tick: stateHintCount() + activityReloadSignal() }
       : false,
   async (): Promise<ActivityCard[]> => await bridge.call("activity.cards", undefined),
@@ -280,9 +284,10 @@ function setApprovalDecision(key: string, decision: ApprovalDecision | null): vo
 }
 
 /**
- * Approves or rejects exactly this pending approval (`activity.approve` / `activity.reject`). The Host answers a
- * decision the other entry made first with `StaleApprovalError`; either way the cards load again, so they show the
- * decided state, and a refusal stays on the approval until the next attempt.
+ * Approves or rejects exactly this pending approval (`activity.approve` / `activity.reject`), from the inspector's
+ * Activity card or the conversation's approval card. The Host answers a decision the other entry made first with
+ * `StaleApprovalError`; either way the cards and the conversation load again, so both show the decided state, and a
+ * refusal stays on the approval until the next attempt.
  */
 export async function decideApproval(taskId: string, approvalId: string, decision: "approve" | "reject"): Promise<void> {
   const key = decisionKey(taskId, approvalId);
@@ -296,7 +301,95 @@ export async function decideApproval(taskId: string, approvalId: string, decisio
   } catch (error) {
     setApprovalDecision(key, { running: null, error: toBridgeCallError(error).code });
   }
-  reloadActivityCards();
+  batch(() => {
+    reloadActivityCards();
+    reloadK8View();
+  });
+}
+
+/** The task ids of the selected Bot's working rows, from the latest view: K8 gives a Turn a new one when it runs it again. */
+const workingTaskIds = (): readonly string[] => {
+  const conversation = k8View()?.conversation;
+  if (conversation === undefined || conversation.botId !== selectedBotIdSignal()) return [];
+  return conversation.items.flatMap((item) => (item.kind === "working" && item.taskId !== undefined ? [item.taskId] : []));
+};
+
+/**
+ * The `activity.card` of each working row of the selected Bot (the work card's steps and commands, #2697 D4), by task
+ * id. It loads while Bots mode shows a working row, and again with each `k8.view` read, Host state hint and decision.
+ * A failed read keeps the last cards; the work card then shows no steps.
+ */
+export const workingCards = resource(
+  () => {
+    const ids = workingTaskIds();
+    if (!hostReady() || routeSignal().mode !== "bots" || ids.length === 0) return false;
+    return { ids, view: k8View(), tick: stateHintCount() + activityReloadSignal() };
+  },
+  async (source): Promise<ReadonlyMap<string, ActivityCard>> => {
+    const cards = await Promise.all(source.ids.map((taskId) => bridge.call("activity.card", { taskId })));
+    return new Map(cards.map((card) => [card.taskId, card]));
+  },
+);
+
+/** The loaded card of `taskId`, if any. */
+export const workingCard = (taskId: string): ActivityCard | undefined => workingCards()?.get(taskId);
+
+const clockSignal = signal(Date.now());
+let clockHolders = 0;
+let clockTimer: ReturnType<typeof setInterval> | undefined;
+
+/** Wall time, moved once a second while some view holds the clock (`holdClock`): the work card's elapsed time. */
+export const clockNow = () => clockSignal();
+
+/** Keeps `clockNow` ticking once a second until the returned release runs; the last release stops the timer. */
+export function holdClock(): () => void {
+  clockHolders += 1;
+  if (clockTimer === undefined) {
+    clockSignal.set(Date.now());
+    clockTimer = setInterval(() => clockSignal.set(Date.now()), 1000);
+  }
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    clockHolders -= 1;
+    if (clockHolders === 0) {
+      clearInterval(clockTimer);
+      clockTimer = undefined;
+    }
+  };
+}
+
+const shownDetailsSignal = signal<ReadonlySet<string>>(new Set());
+
+/** Whether a conversation disclosure (a work card's commands, an approval's technical details) is open, by its key. */
+export const detailsShown = (key: string) => shownDetailsSignal().has(key);
+
+export function setDetailsShown(key: string, shown: boolean): void {
+  shownDetailsSignal.update((current) => {
+    const next = new Set(current);
+    if (shown) next.add(key);
+    else next.delete(key);
+    return next;
+  });
+}
+
+const composerFocusedSignal = signal(false);
+/** The approvals whose card already took the focus once, so a recycled or remounted card does not take it again. */
+const focusedApprovals = new Set<string>();
+
+/** The message field has the keyboard focus: an arriving approval card then leaves the focus there. */
+export const composerFocused = () => composerFocusedSignal();
+
+export function setComposerFocused(focused: boolean): void {
+  composerFocusedSignal.set(focused);
+}
+
+/** True the first time an approval card asks: it then moves the focus to its reject button (DESIGN.md §17). */
+export function claimApprovalFocus(approvalId: string): boolean {
+  if (focusedApprovals.has(approvalId) || untracked(composerFocusedSignal)) return false;
+  focusedApprovals.add(approvalId);
+  return true;
 }
 
 /** Reads the daemon's status and the SDK doctor (`settings.device`). Pass `{ checkAuth: true }` to re-probe login state. */
@@ -470,8 +563,80 @@ export const appearance = () => appearanceSignal();
 /** The window's route (no hidden mounted trees). */
 export const route = () => routeSignal();
 
-/** The open inspector tab, or null while the inspector is closed. */
-export const inspector = () => inspectorSignal();
+/**
+ * What the inspector shows, or null while it is closed: a widget's detail panel while one is open in a window at least
+ * {@link INSPECTOR_MIN_WINDOW_WIDTH} wide, else its open tab. The tab stays underneath the panel, so closing the panel
+ * returns to it, or closes an inspector that the panel opened.
+ */
+export const inspector = (): InspectorPane | null => (widgetDetailInInspector() ? "widget" : inspectorSignal());
+
+/**
+ * A widget's detail panel (#2702 D11): which widget and tab, whether Technical details is open, and the way back to the
+ * card's Expand button. It closes through `open`, so its `Sheet` leaves with its opener still mounted; the transcript
+ * forgets it when the widget leaves or the transcript unmounts.
+ */
+export interface WidgetDetail {
+  readonly botId: string;
+  readonly widgetId: string;
+  readonly tab: PanelTab;
+  readonly technical: boolean;
+  readonly open: boolean;
+  readonly restoreFocus: () => void;
+}
+
+const widgetDetailSignal = signal<WidgetDetail | null>(null);
+
+export const widgetDetail = () => widgetDetailSignal();
+
+/** True while the open detail panel shows in the inspector column: Bots mode, and a window at least 1100 pt wide. */
+export const widgetDetailInInspector = () =>
+  widgetDetailSignal()?.open === true &&
+  routeSignal().mode === "bots" &&
+  windowWidthSignal() >= INSPECTOR_MIN_WINDOW_WIDTH;
+
+/** The widget item of the open detail panel, from the selected Bot's conversation (the inspector reads it here). */
+export function widgetDetailItem(): Extract<ConversationItem, { kind: "widget" }> | null {
+  const detail = widgetDetailSignal();
+  const conversation = k8View()?.conversation;
+  if (detail === null || conversation === undefined || conversation.botId !== detail.botId) return null;
+  return (
+    conversation.items.find(
+      (item): item is Extract<ConversationItem, { kind: "widget" }> => item.kind === "widget" && item.id === detail.widgetId,
+    ) ?? null
+  );
+}
+
+/** Expand: opens the detail panel of `widgetId` on `tab`; `restoreFocus` gives the focus back to its opener on close. */
+export function openWidgetDetail(botId: string, widgetId: string, tab: PanelTab, restoreFocus: () => void): void {
+  widgetDetailSignal.set({ botId, widgetId, tab, technical: false, open: true, restoreFocus });
+}
+
+export function setWidgetDetailTab(tab: PanelTab): void {
+  widgetDetailSignal.update((current) => (current === null ? null : { ...current, tab }));
+}
+
+export function setWidgetDetailTechnical(technical: boolean): void {
+  widgetDetailSignal.update((current) => (current === null ? null : { ...current, technical }));
+}
+
+/** Closes the detail panel and gives the focus back to its card's Expand button, if that is still mounted. */
+export function closeWidgetDetail(): void {
+  const current = untracked(() => widgetDetailSignal());
+  if (current === null || !current.open) return;
+  widgetDetailSignal.set({ ...current, open: false });
+  current.restoreFocus();
+}
+
+/** Forgets the detail panel: its widget left the transcript, or the transcript unmounted. */
+export function dropWidgetDetail(): void {
+  widgetDetailSignal.set(null);
+}
+
+/** Another inspector tab, or closing the inspector, replaces a detail panel that shows there. */
+function leaveWidgetDetailInInspector(): void {
+  if (!untracked(widgetDetailInInspector)) return;
+  widgetDetailSignal.update((current) => (current === null ? null : { ...current, open: false }));
+}
 
 /** Dismisses the first-run agent picker for the rest of the current session. */
 export function dismissOnboarding(): void {
@@ -577,7 +742,9 @@ export function toggleInspector(): void {
       inspectorSignal.set("activity");
       return;
     }
-    inspectorSignal.update((current) => (current === null ? "activity" : null));
+    const open = untracked(inspector) !== null;
+    leaveWidgetDetailInInspector();
+    inspectorSignal.set(open ? null : "activity");
   });
 }
 
@@ -585,13 +752,20 @@ export function toggleInspector(): void {
 export function showInspectorTab(tab: InspectorTab): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
+    leaveWidgetDetailInInspector();
     inspectorSignal.set(tab);
   });
 }
 
-/** Closes the inspector once the window becomes narrower than {@link INSPECTOR_MIN_WINDOW_WIDTH}. */
+/**
+ * Follows the window width: the inspector closes once the window becomes narrower than
+ * {@link INSPECTOR_MIN_WINDOW_WIDTH}, and a widget's detail panel moves between the inspector and a `Sheet` (#2702 D11).
+ */
 export function noteWindowWidth(width: number): void {
-  if (width < INSPECTOR_MIN_WINDOW_WIDTH) inspectorSignal.set(null);
+  batch(() => {
+    windowWidthSignal.set(width);
+    if (width < INSPECTOR_MIN_WINDOW_WIDTH) inspectorSignal.set(null);
+  });
 }
 
 /** The Bot list's search text. */

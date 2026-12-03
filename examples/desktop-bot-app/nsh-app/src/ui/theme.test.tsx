@@ -11,7 +11,13 @@ interface TokenSnapshot {
 interface PlatformSnapshot {
   look: string;
   radius: Record<string, string>;
+  accent: string;
+  focusRing: string;
+  switchWord: boolean;
+  notice: string;
+  settingsIcon: boolean;
   textFont: string;
+  backdrop: string;
 }
 
 function readJson<T>(texts: string[], prefix: string): T {
@@ -49,6 +55,10 @@ const LIGHT_TOKENS: TokenMap = {
   "primary-foreground": "#ffffffff",
   "bubble-user": "#007affff",
   "bubble-user-foreground": "#ffffffff",
+  "windows-primary": "#005fb8ff",
+  "windows-primary-foreground": "#ffffffff",
+  "windows-bubble-user": "#005fb8ff",
+  "windows-bubble-user-foreground": "#ffffffff",
   secondary: "#78788033",
   "secondary-foreground": "#000000ff",
   muted: "#78788033",
@@ -95,6 +105,10 @@ const DARK_TOKENS: TokenMap = {
   "primary-foreground": "#ffffffff",
   "bubble-user": "#0a84ffff",
   "bubble-user-foreground": "#ffffffff",
+  "windows-primary": "#60cdffff",
+  "windows-primary-foreground": "#000000ff",
+  "windows-bubble-user": "#60cdffff",
+  "windows-bubble-user-foreground": "#000000ff",
   secondary: "#7878805c",
   "secondary-foreground": "#ffffffff",
   muted: "#7878805c",
@@ -126,6 +140,36 @@ const DARK_TOKENS: TokenMap = {
   "host-stopped-foreground": "#ffffffff",
   "host-failed": "#ff453a3d",
   "host-failed-foreground": "#ffffffff",
+};
+
+/** What `src/ui/tokens.ts` picks for the macOS (and Linux) set. */
+const MAC_SET = {
+  radius: {
+    card: "rounded-(--radius)",
+    control: "rounded-(--radius-control)",
+    inner: "rounded-(--radius-inner)",
+    composer: "rounded-(--radius-composer)",
+  },
+  accent: "bg-primary hover:bg-primary/90 active:bg-primary/85",
+  focusRing: "focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2",
+  switchWord: false,
+  notice: "rounded-(--radius) bg-card",
+  settingsIcon: false,
+};
+
+/** What it picks for the Windows (Fluent) set: radii 8 / 4 / 4, composer 12, the accent, focus stroke and InfoBar. */
+const WINDOWS_SET = {
+  radius: {
+    card: "rounded-(--windows-radius)",
+    control: "rounded-(--windows-radius-control)",
+    inner: "rounded-(--windows-radius-inner)",
+    composer: "rounded-(--windows-radius-composer)",
+  },
+  accent: "bg-windows-primary hover:bg-windows-primary/90 active:bg-windows-primary/80",
+  focusRing: "focus-visible:outline-2 focus-visible:outline-foreground focus-visible:outline-offset-2",
+  switchWord: true,
+  notice: "rounded-(--windows-radius-inner) bg-badge-success",
+  settingsIcon: true,
 };
 
 // --- WCAG 2.x contrast over resolved tokens -------------------------------------------------------
@@ -199,6 +243,21 @@ const PILL_PAIRS: readonly Pair[] = [
   ["host-restarting-foreground", "host-restarting", "sidebar"],
   ["host-stopped-foreground", "host-stopped", "sidebar"],
   ["host-failed-foreground", "host-failed", "sidebar"],
+];
+
+/**
+ * The Windows (Fluent) accent and the `Notice` InfoBar tints (DESIGN.md §3, §20): no trade-off, body text 4.5:1. The
+ * tints are translucent, so they sit over the window background they are drawn on.
+ */
+const WINDOWS_PAIRS: readonly Pair[] = [
+  ["windows-primary-foreground", "windows-primary"],
+  ["windows-bubble-user-foreground", "windows-bubble-user", "background"],
+  ["windows-primary", "background"],
+  ["windows-primary", "card"],
+  ["foreground", "badge-success", "background"],
+  ["foreground", "badge-warning", "background"],
+  ["foreground", "badge-danger", "background"],
+  ["foreground", "muted", "background"],
 ];
 
 /** The accepted iOS trade-offs (DESIGN.md §3, #2540), held at a 3:1 floor. */
@@ -277,61 +336,82 @@ describe("iOS-native theme tokens and src/ui variants (#2540, #2695)", () => {
       expect({ scheme, failures: contrastFailures(tokens, BODY_PAIRS, 4.5) }).toEqual({ scheme, failures: [] });
       expect({ scheme, failures: contrastFailures(tokens, PILL_PAIRS, 3) }).toEqual({ scheme, failures: [] });
       expect({ scheme, failures: contrastFailures(tokens, TRADE_OFF_PAIRS, 3) }).toEqual({ scheme, failures: [] });
+      expect({ scheme, failures: contrastFailures(tokens, WINDOWS_PAIRS, 4.5) }).toEqual({ scheme, failures: [] });
     }
   });
 
-  test("picks radius classes by platform only inside the UI layer (ADR-054 interim)", async () => {
+  test("picks the platform set only inside the UI layer (ADR-054 interim, #2703)", async () => {
     const mac = await open("./theme.fixture.tsx", { platform: "macos", width: 1000, height: 900, colorScheme: "light" });
-    expect(readPlatform(mac.texts())).toEqual({
-      look: "macos",
-      radius: {
-        card: "rounded-(--radius)",
-        control: "rounded-(--radius-control)",
-        inner: "rounded-(--radius-inner)",
-        composer: "rounded-(--radius-composer)",
-      },
-      textFont: "",
-    });
+    expect(readPlatform(mac.texts())).toEqual({ look: "macos", ...MAC_SET, textFont: "", backdrop: "none" });
 
-    // The dev Gallery previews the Windows set without changing the OS-bound text font.
+    // The dev Gallery previews the Windows set without changing the OS-bound text font or window backdrop.
     await mac.press("id:look-windows");
-    expect(readPlatform(mac.texts())).toEqual({
-      look: "windows",
-      radius: {
-        card: "rounded-(--windows-radius)",
-        control: "rounded-(--windows-radius-control)",
-        inner: "rounded-(--windows-radius-inner)",
-        composer: "rounded-(--windows-radius-composer)",
-      },
-      textFont: "",
-    });
+    expect(readPlatform(mac.texts())).toEqual({ look: "windows", ...WINDOWS_SET, textFont: "", backdrop: "none" });
+    expect(mac.viewStyle("id:btn-primary")?.backgroundColor).toBe("#005fb8ff");
     await mac.press("id:look-os");
     expect(readPlatform(mac.texts()).look).toBe("macos");
+    expect(mac.viewStyle("id:btn-primary")?.backgroundColor).toBe("#007affff");
 
     const windows = await open("./theme.fixture.tsx", { platform: "windows", width: 1000, height: 900, colorScheme: "dark" });
-    expect(readPlatform(windows.texts())).toEqual({
-      look: "windows",
-      radius: {
-        card: "rounded-(--windows-radius)",
-        control: "rounded-(--windows-radius-control)",
-        inner: "rounded-(--windows-radius-inner)",
-        composer: "rounded-(--windows-radius-composer)",
-      },
-      textFont: "font-cjk",
-    });
-    // Colors are the same semantic tokens on every platform until the Windows color set lands (#2703).
+    expect(readPlatform(windows.texts())).toEqual({ look: "windows", ...WINDOWS_SET, textFont: "font-cjk", backdrop: "window" });
+    // The semantic tokens are the same on every platform; Windows draws its accent from the `windows-*` tokens.
     expect(readSnapshot(windows.texts()).tokens).toEqual(DARK_TOKENS);
-    expect(windows.viewStyle("id:user-bubble")?.backgroundColor).toBe("#0a84ffff");
+    expect(windows.viewStyle("id:btn-primary")?.backgroundColor).toBe("#60cdffff");
+    expect(windows.spanStyle("id:btn-primary >> text:Primary").color).toBe("#000000ff");
+    expect(windows.viewStyle("id:user-bubble")?.backgroundColor).toBe("#60cdffff");
+    expect(windows.spanStyle("id:user-bubble >> text:User message").color).toBe("#000000ff");
+    await windows.setColorScheme("light");
+    expect(windows.viewStyle("id:btn-primary")?.backgroundColor).toBe("#005fb8ff");
+    expect(windows.spanStyle("id:btn-primary >> text:Primary").color).toBe("#ffffffff");
+    expect(windows.viewStyle("id:user-bubble")?.backgroundColor).toBe("#005fb8ff");
 
     const linux = await open("./theme.fixture.tsx", { platform: "linux", width: 1000, height: 900, colorScheme: "light" });
-    expect(readPlatform(linux.texts()).look).toBe("macos");
+    expect(readPlatform(linux.texts())).toEqual({ look: "macos", ...MAC_SET, textFont: "", backdrop: "none" });
+  });
+
+  test("draws Windows settings rows, the Fluent switch and the InfoBar notice; macOS keeps grouped rows and a card", async () => {
+    const windows = await open("./theme.fixture.tsx", { platform: "windows", width: 1000, height: 1400, colorScheme: "light" });
+    // Win-Settings: each row is its own 68 pt card; the switch shows its state word, hidden from screen readers.
+    expect(windows.layout("id:settings-row")?.height ?? 0).toBeGreaterThanOrEqual(68);
+    expect(windows.viewStyle("id:settings-row")?.backgroundColor).toBe("#ffffffff");
+    expect(windows.shows("id:settings-row >> text:On")).toBe(true);
+    expect(windows.accessibility("id:settings-switch")?.checked).toBe("true");
+    await windows.press("id:settings-switch");
+    expect(windows.accessibility("id:settings-switch")?.checked).toBe("false");
+    expect(windows.shows("id:settings-row >> text:Off")).toBe(true);
+    // Win-HostState: the InfoBar takes the tone's tint and reads as one note with its title and description.
+    expect(windows.viewStyle("id:notice-success")?.backgroundColor).toBe("#34c75929");
+    expect(windows.accessibility("id:notice-success")?.role).toBe("text");
+    expect(windows.accessibility("id:notice-success")?.label).toBe("Notice Title. Notice description");
+    await windows.setColorScheme("dark");
+    expect(windows.viewStyle("id:notice-success")?.backgroundColor).toBe("#30d1583d");
+
+    const mac = await open("./theme.fixture.tsx", { platform: "macos", width: 1000, height: 1400, colorScheme: "light" });
+    // Settings-General: rows sit in one grouped card at 44 pt; no state word; the notice is a plain card.
+    expect(mac.viewStyle("id:settings-group")?.backgroundColor).toBe("#ffffffff");
+    expect(mac.viewStyle("id:settings-row")?.backgroundColor ?? null).toBeNull();
+    expect(mac.layout("id:settings-row")?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect(mac.layout("id:settings-row")?.height ?? 0).toBeLessThan(68);
+    expect(mac.shows("id:settings-row >> text:On")).toBe(false);
+    expect(mac.viewStyle("id:notice-success")?.backgroundColor).toBe("#ffffffff");
+    expect(mac.accessibility("id:notice-success")?.role).toBe("text");
+  });
+
+  test("keeps CJK text on the YaHei family on Windows only (ADR-052 D4)", async () => {
+    const windows = await open("./theme.fixture.tsx", { platform: "windows", width: 1000, height: 1400, colorScheme: "light" });
+    expect(windows.spanStyle("id:cjk-markdown >> text:中文测试").fontFamily).toBe("Microsoft YaHei UI");
+    await windows.type("id:cjk-input", "你好世界");
+    expect(windows.value("id:cjk-input")).toBe("你好世界");
+
+    const mac = await open("./theme.fixture.tsx", { platform: "macos", width: 1000, height: 1400, colorScheme: "light" });
+    expect(mac.spanStyle("id:cjk-markdown >> text:中文测试").fontFamily).toBeUndefined();
   });
 
   test("applies iOS component metrics and variants across Card, ListItem, Button, Switch, Tabs, and HostStateBadge", async () => {
     const app = await open("./theme.fixture.tsx", {
       platform: "macos",
       width: 1000,
-      height: 760,
+      height: 1400,
       colorScheme: "light",
     });
 

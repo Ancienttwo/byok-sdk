@@ -139,7 +139,7 @@ export function ConversationScreen() {
   );
 }
 
-/** The selected Bot's header: name, agent pill, the More menu and the inspector toggle (the composer keeps Clear). */
+/** The selected Bot's header: name, agent pill, the More menu (Clear context lives there) and the inspector toggle. */
 function ConversationHeader() {
   let moreButton: ViewRef | undefined;
   let keepButton: ViewRef | undefined;
