@@ -85,9 +85,11 @@ All colors below are declared once in `nsh.json` (`theme.cssVars`) as static `li
 
 There is no `attention` token: an item that waits on the user uses `warning` (same value and meaning); a separate token is added only when a downstream needs the two apart (#2694 D10). `ai-surface` is not a token yet either (#2694 D13).
 
-**Contrast gate**: `src/ui/theme.test.tsx` resolves the tokens in both appearances and fails when a body-text pair drops below WCAG `4.5:1` (`foreground` on `background`, `card-foreground` on `card`, `popover-foreground` on `popover`, `sidebar-foreground` on `sidebar`, the `-foreground` of the `secondary` / `accent` / `muted` fills on a card or popover) or a status pill (`Badge` and `host-*` label on its tint over a card) drops below `3:1`. The accepted trade-offs below are held at a `3:1` floor so an override cannot push them further down.
+**Contrast gate**: `src/ui/theme.test.tsx` resolves the tokens in both appearances and fails when a body-text pair drops below WCAG `4.5:1` (`foreground` on `background`, `card-foreground` on `card`, `popover-foreground` on `popover`, `sidebar-foreground` on `sidebar`, the `-foreground` of the `secondary` / `accent` / `muted` fills on a card or popover, and `muted-foreground` on `background` / `card` / `popover`) or a status pill (`Badge` and `host-*` label on its tint over a card) drops below `3:1`. The accepted trade-offs below are held at a `3:1` floor so an override cannot push them further down.
 
-**Accepted contrast trade-off (#2540)**: Using the iOS system values as-is leaves white labels on `systemBlue` filled buttons below WCAG 4.5:1 (`4.0:1` light `#007aff`, `3.65:1` dark `#0a84ff`) and on `systemRed` danger buttons (`3.55:1` light, `3.41:1` dark), `bubble-user-foreground` on `bubble-user` likewise (it defaults to `primary`), `muted-foreground` (`secondaryLabel`) measures `3.3:1`–`3.4:1` on light surfaces, and `systemOrange` / `systemGreen` status text is lighter on light backgrounds. This is accepted to match iOS: status never relies on color alone (glyph + label), and status pills (`Badge` and `host-*`) use `label` text (`#000000` / `#ffffff`) on a system-color tint. If a target later requires WCAG AA, adopt Apple's iOS Increase Contrast variants rather than custom hexes.
+**Accepted contrast trade-off (#2540)**: Using the iOS system values as-is leaves white labels on `systemBlue` filled buttons below WCAG 4.5:1 (`4.0:1` light `#007aff`, `3.65:1` dark `#0a84ff`) and on `systemRed` danger buttons (`3.55:1` light, `3.41:1` dark), `bubble-user-foreground` on `bubble-user` likewise (it defaults to `primary`), and `systemOrange` / `systemGreen` status text is lighter on light backgrounds. This is accepted to match iOS: status never relies on color alone (glyph + label), and status pills (`Badge` and `host-*`) use `label` text (`#000000` / `#ffffff`) on a system-color tint. If a target later requires WCAG AA, adopt Apple's iOS Increase Contrast variants rather than custom hexes.
+
+**Secondary text meets AA (#2694)**: `muted-foreground` carries most secondary content at `text-xs` (descriptions, previews, timestamps, notes), so it is held to body-text `4.5:1`. Light mode raises `secondaryLabel`'s opacity from `0.6` to `0.74` (`4.73:1` on `background`, `5.04:1` on `card`); dark mode keeps `0.6` (`4.59:1` at worst, on `popover`). Filled `primary` / `destructive` labels and `bubble-user` stay the iOS trade-off above: their labels are short, the shape carries the meaning, and Apple's Increase Contrast blue is lighter in dark mode, which would lower white-label contrast to about `2.8:1`.
 
 ---
 
@@ -179,7 +181,7 @@ Written before `src/features/conversation/` implementation. Every state change i
 | New rows and row updates in the transcript | `List` keyed by the Host's stable item keys (`e<seq>` / `t<turnId>` / `q<questionId>` / `w<widgetId>`; a widget's new rev replaces its card in place under the same key), `alignment="bottom"`, `initialScrollAtEnd`, and `maintainVisibleContentPosition` so streaming text and new messages keep the reading position; rows insert without enter animation | No animation either way; scroll position rules are unchanged |
 | Folded history toggle (rows above the latest clear) | `Button` label swap (`Show N earlier messages` / `Hide N earlier messages`); the open state lives in the store per Bot, so switching Bots or sections keeps it; a Bot that leaves the Host's snapshot drops it | Instant show/hide of the folded rows |
 | Answer | `Button loading` while the command runs; a failed command shows `role="alert"` text in flow without layout shift of the controls | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
-| Send ⇄ Stop, Clear context | See §17 (#2697): one round composer button; Clear context lives in the header More menu (§16) | See §17 |
+| Send ⇄ Stop, Clear context | See §18 (#2697): one round composer button; Clear context lives in the header More menu (§16) | See §18 |
 | `k8.view` failure | The last snapshot stays on screen; a `role="alert"` banner with Retry appears above it | Instant appearance |
 | Drag / swipe / throw | None in this workspace | N/A |
 
@@ -291,7 +293,7 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   signals, so settings and back keep them.
 - **Bots mode**: left `BotList` sidebar (`w-60`): New Bot (role menu, `mod+n`), Search field (`mod+f`; filters by Bot
   name, role and agent), the Bot rows (name; second line the Host's preview of the latest row — `You: …`, the reply, Context
-  cleared, Turn ended — with its time, or the Agent/model label while there is none, #2698 D1; D2 interim, no badge), and a footer with the live status pill (`HostStateBadge`) and the Settings gear (`mod+,`). On Windows and
+  cleared, Turn ended — with its time, or the Agent/model label while there is none, #2698 D1; its status glyph and pending-approvals badge, §17), and a footer with the live status pill (`HostStateBadge`) and the Settings gear (`mod+,`). On Windows and
   Linux, which show no global menu bar, a `…` button at the top of the sidebar opens the same application menu items
   (`appMenuSections`). Centre: the conversation header (Bot name, Agent pill, More menu, inspector toggle) over the
   existing editor / transcript / composer. Right: the inspector (`w-70`), closed by default, toggled with `mod+alt+i`;
@@ -305,7 +307,7 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   `mod+f`, Close Window; Bot Edit Bot… `mod+e`, Clear Context `mod+shift+k`, Stop Turn `escape`, Archive Bot…
   (always confirms, no shortcut); View Show/Hide Inspector `mod+alt+i`, the three tab items `mod+alt+1..3`, and the
   first nine Bots in the sidebar's filtered order `mod+1..9`; Debug (development builds only). The tray shows the
-  status, Open, Settings… and Quit. Stop Turn is disabled while any overlay (`Dialog`, `Sheet`, `Menu`, `Popover`)
+  status, the pending approvals line while there are any (§17), Open, Settings… and Quit. Stop Turn is disabled while any overlay (`Dialog`, `Sheet`, `Menu`, `Popover`)
   is open, so Escape first closes the topmost overlay and stops the turn only when none is open.
 - **Full-window states**: first-run onboarding (and its pending spinner) takes the whole window; the menus' New Bot…
   and Find Bot leave it for the Bot list, Settings… for Settings. The recovery banner
@@ -325,9 +327,45 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
 | Status pill (sidebar footer) | `HostStateBadge` swap: token tone plus symbol and label | Instant; symbol and label always shown |
 | Drag / swipe / throw | None in the shell (pane widths are fixed tokens) | N/A |
 
+## 17. Motion Inventory — Pending approvals and the inspector's Activity tab (#2698)
+
+Written before the P3 Bot list, tray and inspector Activity changes (`ShellSidebar.tsx`, `desktop.ts`,
+`ActivityScreen.tsx`, `ActivityCardView.tsx`). One number, three places:
+
+- **The number**: `k8.view`'s `BotView.pendingApprovals` (#2698 D2), the sum of `summary.pendingApprovals` over the
+  `activity.cards` whose `botId` is that Bot. Each Bot row shows its own; the store's `totalPendingApprovals()` sums them
+  for the tray. Nothing else counts approvals.
+- **Bot row**: the second line starts with a status glyph (StatusGlyphs board): `!` in `warning` while the Bot has
+  pending approvals or waits for an answer, `▲` in `destructive` when its runtime is unavailable, `◐` / `↻` / `■`
+  muted for working, profile updating and archived, none when idle. Only the states that need the reader are coloured.
+  Under the time, a `warning` `Badge` with `!` and the count shows while the count is above 0. The row's accessible
+  label adds the count in words (`2 approvals pending`), so neither the glyph nor the badge relies on color or shape.
+- **Tray**: below the status line, `1 approval needed` / `N approvals needed` while the total is above 0; choosing it
+  shows the window and selects the first Bot (in `k8.view` order) that has one.
+- **Dock / taskbar badge**: not shown. NSH's only app-icon badge is `Notifications.setBadge`, which needs the
+  `notifications` capability; ADR-052 D2 fixes this app's capabilities without it.
+- **Inspector › Activity** (selected Bot only; none selected shows the inspector's "Select a Bot" line): from the store's
+  one `activity.cards` load, the cards whose `botId` is the selected Bot. **Needs you** lists the cards with pending
+  approvals, each with its pending requests and their Approve / Reject; **Tasks** lists every card of the Bot as
+  `Turn n` (the Bot's listed Turns numbered oldest first; a re-run keeps its Turn's number), its tool count, its
+  running time while its Turn's `working` item carries `startedAt`, and its status (`◐ Working`, `▲ n failed`,
+  `▲ Failed`, `■ Stopped`, `■ Ended`, `✓ Done`), with its steps in a fold and decided approvals below. A **Device**
+  card at the bottom gives the app's status and active task count and opens Settings › Device.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| A Bot's pending count changes (a request arrives, either entry decides it) | The row's glyph and `Badge` swap in place on the next `k8.view` read (each Host state hint, the 1.5 s busy reread); the badge mounts and unmounts at once, without enter animation; the row keeps its height (the badge sits in the trailing column under the time) | Identical; glyph, count and the label's words always shown |
+| Tray approvals line appears, changes or leaves | The native tray menu is rebuilt from the same store state as the application menu (`syncDesktopChrome`); the OS draws it | The OS menu follows the system's reduced-motion setting |
+| Activity tab cards arriving, updating or leaving | Two `List`s (`viewport="parent"`) keyed by `taskId`, Needs you and Tasks; each recycled cell mounts its card by the current `taskId`; rows insert and update without enter animation; a decided approval moves from Needs you to its task in the same reload | No animation either way; content is the same |
+| A task's steps expand / collapse | `Disclosure` (`Collapsible reveal={!reduceMotion()}`); the expanded set stays in the store by `taskId` | `reveal={false}`: expands and collapses at once |
+| Task status and running time | Glyph plus label swap (`◐ Working` → `✓ Done` / `▲ …` / `■ …`); the running time is text that follows each `k8.view` read, without a ticking animation | Identical; status never relies on color alone |
+| Approve / Reject from Needs you | As §10: native `confirmAlert`, `Button loading`, `role="alert"` refusal text, cards reload | As §10 |
+| Device card Details | `Button` `ghost` press (`MOTION_CLASSES.buttonPress`, `duration-150`, scale `0.97`); Settings › Device swaps in at once (§16 mode switch) | `motion-reduce:` press scale `1.0`; identical swap |
+| Drag / swipe / throw | None | N/A |
+
 ---
 
-## 17. Motion Inventory — Conversation pane: bubbles, work card, inline approval, Send / Stop (#2697)
+## 18. Motion Inventory — Conversation pane: bubbles, work card, inline approval, Send / Stop (#2697)
 
 Written before the P2 conversation pane (`src/features/conversation/{Transcript,Composer,WorkCard,ApprovalCard}.tsx`,
 `src/features/activity/decision.ts`). Only a state that waits on the user takes a color (`warning` for an approval, the

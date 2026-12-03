@@ -1,74 +1,173 @@
-import { t } from "../../i18n.ts";
+import { t, tCount } from "../../i18n.ts";
 import { List, Text, View } from "nsh";
 import { bridgeErrorText } from "../../statusCopy.ts";
-import { activityCards, hostReady, reloadActivityCards } from "../../store.ts";
-import { Button, Empty, Spinner } from "../../ui/index.ts";
-import { ActivityCardView } from "./ActivityCardView.tsx";
+import {
+  activityCards,
+  hostReady,
+  hostState,
+  openSettings,
+  reloadActivityCards,
+  selectedBot,
+  selectedBotActivity,
+  selectedConversation,
+} from "../../store.ts";
+import { Button, Empty, Spinner, Surface } from "../../ui/index.ts";
+import { NeedsYouCard, TaskCard } from "./ActivityCardView.tsx";
+import { botTasks, type BotTask } from "./tasks.ts";
 
 /**
- * The tasks the Host follows, newest first, from the store's one `activity.cards` load. A refused load shows its error
- * instead of the last cards.
+ * The inspector's Activity tab (DESIGN.md §17): the selected Bot's tasks from the store's one `activity.cards` load —
+ * Needs you (its pending approvals) over Tasks — and the device card. A refused load shows its error instead of the
+ * last cards.
  */
 export function ActivityScreen() {
+  return (
+    <View testID="activity-section" class="gap-4">
+      <If when={selectedBot()} else={<Text class="text-xs text-muted-foreground">{t("shell.noBot")}</Text>}>
+        <SelectedBotActivity />
+      </If>
+      <DeviceSummary />
+    </View>
+  );
+}
+
+function SelectedBotActivity() {
   const failure = () => {
     const error = activityCards.error();
     return error === undefined ? null : bridgeErrorText(error);
   };
+  const tasks = () => {
+    const cards = selectedBotActivity();
+    return cards === undefined ? undefined : botTasks(cards, selectedConversation()?.items ?? []);
+  };
   return (
-    <View testID="activity-section" class="gap-4">
-      <If
-        when={failure()}
-        else={
-          <If
-            when={activityCards()}
-            else={
-              <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
-                <Spinner />
-                <Text class="text-sm text-muted-foreground">
-                  {hostReady() ? t("activity.loading") : t("activity.offline")}
-                </Text>
-              </View>
-            }
+    <If
+      when={failure()}
+      else={
+        <If
+          when={tasks()}
+          else={
+            <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
+              <Spinner />
+              <Text class="text-sm text-muted-foreground">
+                {hostReady() ? t("activity.loading") : t("activity.offline")}
+              </Text>
+            </View>
+          }
+        >
+          {(all) => <BotActivity tasks={all()} />}
+        </If>
+      }
+    >
+      {(message) => (
+        <View role="alert" testID="activity-error" class="flex-row items-center gap-3">
+          <Text class="text-sm text-destructive flex-1">{t("activity.unavailable", { error: message() })}</Text>
+          <Button
+            testID="activity-retry"
+            variant="outline"
+            size="sm"
+            loading={activityCards.loading()}
+            onPress={reloadActivityCards}
           >
-            {(cards) => (
-              <List
-                testID="activity-list"
-                role="list"
-                accessibilityLabel={t("section.activity")}
-                viewport="parent"
-                contentClass="gap-3"
-                each={cards()}
-                keyExtractor={(card) => card.taskId}
-                estimatedItemSize={120}
-                empty={<Empty title={t("activity.empty")} />}
-              >
-                {(card) => (
-                  // A List cell outlives its card: scrolling and reloads reuse it for another task. Mounting per taskId
-                  // gives each card its own renderer; what must survive a remount (expanded, decisions) is in the store.
-                  <Each of={[card()]} key={(current) => current.taskId}>
-                    {(current) => <ActivityCardView card={current} />}
-                  </Each>
-                )}
-              </List>
+            {t("common.retry")}
+          </Button>
+        </View>
+      )}
+    </If>
+  );
+}
+
+/** A small section heading over a group (Main board): Needs you, Tasks, Device. */
+function GroupHeading(props: { children: string }) {
+  return (
+    <Text role="header" accessibilityLevel={3} class="px-1 text-xs font-semibold text-muted-foreground">
+      {props.children}
+    </Text>
+  );
+}
+
+function BotActivity(props: { tasks: readonly BotTask[] }) {
+  const needsYou = () => props.tasks.filter((task) => task.card.summary.pendingApprovals > 0);
+  return (
+    <View class="gap-4">
+      <If when={needsYou().length > 0}>
+        <View testID="activity-needs-you" class="gap-1.5">
+          <GroupHeading>{t("activity.needsYou")}</GroupHeading>
+          <List
+            testID="activity-needs-list"
+            role="list"
+            accessibilityLabel={t("activity.needsYou")}
+            viewport="parent"
+            contentClass="gap-2"
+            each={needsYou()}
+            keyExtractor={(task) => task.card.taskId}
+            estimatedItemSize={120}
+          >
+            {(task) => (
+              // A List cell outlives its card: reloads reuse it for another task. Mounting per taskId gives each card
+              // its own renderer; what must survive a remount (decisions) is in the store.
+              <Each of={[task()]} key={(current) => current.card.taskId}>
+                {(current) => <NeedsYouCard task={current} />}
+              </Each>
             )}
-          </If>
-        }
-      >
-        {(message) => (
-          <View role="alert" testID="activity-error" class="flex-row items-center gap-3">
-            <Text class="text-sm text-destructive flex-1">{t("activity.unavailable", { error: message() })}</Text>
-            <Button
-              testID="activity-retry"
-              variant="outline"
-              size="sm"
-              loading={activityCards.loading()}
-              onPress={reloadActivityCards}
-            >
-              {t("common.retry")}
-            </Button>
-          </View>
-        )}
+          </List>
+        </View>
       </If>
+      <View testID="activity-tasks" class="gap-1.5">
+        <GroupHeading>{t("activity.tasks")}</GroupHeading>
+        <List
+          testID="activity-list"
+          role="list"
+          accessibilityLabel={t("activity.tasks")}
+          viewport="parent"
+          contentClass="gap-2"
+          each={props.tasks}
+          keyExtractor={(task) => task.card.taskId}
+          estimatedItemSize={96}
+          empty={<Empty title={t("activity.empty")} />}
+        >
+          {(task) => (
+            <Each of={[task()]} key={(current) => current.card.taskId}>
+              {(current) => <TaskCard task={current} />}
+            </Each>
+          )}
+        </List>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * The device card at the bottom of the tab: the app's status and running task count from the supervisor's state (no
+ * read of its own), and Details, which opens Settings › Device.
+ */
+function DeviceSummary() {
+  const status = () => {
+    const state = hostState();
+    if (state === null) return t("host.offline");
+    if (state.state !== "running") return t(`host.${state.state}`);
+    return state.activeWork > 0 ? tCount("shell.device.tasks", state.activeWork) : t("shell.device.ready");
+  };
+  return (
+    <View class="gap-1.5">
+      <GroupHeading>{t("settings.page.device")}</GroupHeading>
+      <Surface testID="activity-device" class="px-3 py-2.5 flex-row items-center gap-2.5">
+        <View class="gap-0.5 flex-1">
+          <Text class="text-sm font-medium text-foreground">{t("shell.device.title")}</Text>
+          <Text testID="activity-device-status" class="text-xs text-muted-foreground">
+            {status()}
+          </Text>
+        </View>
+        <Button
+          testID="activity-device-details"
+          variant="ghost"
+          size="sm"
+          accessibilityLabel={t("shell.device.detailsLabel")}
+          onPress={() => openSettings("device")}
+        >
+          {t("shell.device.details")}
+        </Button>
+      </Surface>
     </View>
   );
 }

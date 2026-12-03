@@ -6,7 +6,7 @@ import type { WindowRef } from "nsh/desktop";
 import type { SaveBotParams } from "../../src/bridge/domains/k8.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { BotProfile } from "../../src/host/store/types.ts";
-import type { BotView } from "../../src/host/conversation/view.ts";
+import type { BotView, ConversationView } from "../../src/host/conversation/view.ts";
 import type { DeviceParams, DeviceView, DreamingSetting, HostSettings } from "../../src/host/settings/types.ts";
 import type {
   AddSkillFolderParams, LoginItemView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams, SkillsLibraryView,
@@ -650,6 +650,37 @@ export function botPreviewText(bot: BotView): string {
 /** When the Bot's previewed row happened, as the list writes it; `null` while there is none. */
 export function botPreviewTime(bot: BotView): string | null {
   return bot.last === undefined ? null : formatListTime(bot.last.at);
+}
+
+/**
+ * The pending approvals of every listed Bot (#2698 D2): the sum of `BotView.pendingApprovals`, the one number each Bot
+ * row's badge shows its share of. The tray reads it.
+ */
+export function totalPendingApprovals(): number {
+  return (k8View()?.bots ?? []).reduce((sum, bot) => sum + bot.pendingApprovals, 0);
+}
+
+/** The tray's approvals line: shows the window and selects the first Bot, in `k8.view` order, with a pending approval. */
+export function showPendingApprovals(): void {
+  showMainWindow();
+  const bot = untracked(() => k8View()?.bots.find((candidate) => candidate.pendingApprovals > 0));
+  if (bot !== undefined) chooseBot(bot.id);
+}
+
+/** The selected Bot's conversation, when it is the one `k8View` loaded. */
+export function selectedConversation(): ConversationView | undefined {
+  const conversation = k8View()?.conversation;
+  return conversation !== undefined && conversation.botId === selectedBotIdSignal() ? conversation : undefined;
+}
+
+/**
+ * The selected Bot's cards from the one `activity.cards` load (#2698 D2: a card names its Bot), newest first;
+ * `undefined` until that load has a value or while no Bot is selected.
+ */
+export function selectedBotActivity(): readonly ActivityCard[] | undefined {
+  const botId = selectedBotIdSignal();
+  const cards = activityCards();
+  return botId === null || cards === undefined ? undefined : cards.filter((card) => card.botId === botId);
 }
 
 /** The Bots the sidebar lists, in its order: `k8.view`'s, filtered by the search text (name, role or model). */

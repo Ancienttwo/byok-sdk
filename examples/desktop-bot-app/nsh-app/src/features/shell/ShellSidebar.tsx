@@ -1,8 +1,8 @@
 import { rolePreset } from "../../../../brand.config.ts";
-import { appLocale, t } from "../../i18n.ts";
+import { appLocale, formatNumber, t, tCount } from "../../i18n.ts";
 import { effect, List, Text, View, type InputRef, type JSX } from "nsh";
 import type { MenuItem as DesktopMenuItem } from "nsh/desktop";
-import type { BotState } from "../../../../src/host/conversation/view.ts";
+import type { BotState, BotView } from "../../../../src/host/conversation/view.ts";
 import { appMenuSections, shortcutLabel, showsInWindowAppMenu } from "../../desktop.ts";
 import {
   botPreviewText,
@@ -26,7 +26,9 @@ import {
   startNewBot,
   type SettingsPage,
 } from "../../store.ts";
-import { Avatar, HostStateBadge, Icon, IconButton, Input, ListItem, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
+import { Avatar, Badge, HostStateBadge, Icon, IconButton, Input, ListItem, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
+
+type RowGlyph = { symbol: string; tone: string; label: string };
 
 /**
  * Each Bot state's glyph (StatusGlyphs board): only the states that need the reader are coloured, and the label is
@@ -40,6 +42,26 @@ const STATE_GLYPHS: Readonly<Record<BotState, { symbol: string; tone: string } |
   runtime_unavailable: { symbol: "▲", tone: "text-destructive" },
   archived: { symbol: "■", tone: "text-muted-foreground" },
 };
+
+/**
+ * The glyph before a Bot row's preview (DESIGN.md §17): pending approvals show `!` in `warning` over any state but an
+ * archived Bot or an unavailable runtime, which keep theirs.
+ */
+function rowGlyph(bot: BotView): RowGlyph | null {
+  if (bot.pendingApprovals > 0 && bot.state !== "archived" && bot.state !== "runtime_unavailable") {
+    return { symbol: "!", tone: "text-warning", label: tCount("shell.approvals", bot.pendingApprovals) };
+  }
+  const glyph = STATE_GLYPHS[bot.state];
+  return glyph === null ? null : { ...glyph, label: t(`conversation.state.${bot.state}`) };
+}
+
+/** A Bot row's accessible label: name, role and state, then its pending approvals in words while it has any. */
+function rowLabel(bot: BotView): string {
+  const label = t("conversation.botLabel", { name: bot.name, role: bot.role, status: t(`conversation.state.${bot.state}`) });
+  return bot.pendingApprovals > 0
+    ? t("shell.botLabelWithApprovals", { label, approvals: tCount("shell.approvals", bot.pendingApprovals) })
+    : label;
+}
 
 /** The sidebar of the window (DESIGN.md §16): the Bot list in Bots mode, the settings pages in Settings mode. */
 export function ShellSidebar(props: { appMenu: () => readonly DesktopMenuItem[] }) {
@@ -140,13 +162,18 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
             testID={`conv-bot-${bot().id}`}
             title={bot().name}
             description={botPreviewText(bot())}
+            descriptionLeading={
+              <If when={rowGlyph(bot())}>
+                {(glyph) => (
+                  <View testID={`conv-bot-${bot().id}-state`} accessible accessibilityLabel={glyph().label}>
+                    <Text class={`text-xs font-semibold ${glyph().tone}`}>{glyph().symbol}</Text>
+                  </View>
+                )}
+              </If>
+            }
             selected={bot().id === selectedBotId()}
             leading={<Avatar name={bot().name} size="md" accessibilityLabel="" />}
-            accessibilityLabel={t("conversation.botLabel", {
-              name: bot().name,
-              role: bot().role,
-              status: t(`conversation.state.${bot().state}`),
-            })}
+            accessibilityLabel={rowLabel(bot())}
             trailing={
               <View class="items-end gap-0.5">
                 <If when={botPreviewTime(bot())}>
@@ -156,16 +183,14 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
                     </Text>
                   )}
                 </If>
-                <If when={STATE_GLYPHS[bot().state]}>
-                  {(glyph) => (
-                    <View
-                      testID={`conv-bot-${bot().id}-state`}
-                      accessible
-                      accessibilityLabel={t(`conversation.state.${bot().state}`)}
-                    >
-                      <Text class={`text-xs font-semibold ${glyph().tone}`}>{glyph().symbol}</Text>
-                    </View>
-                  )}
+                <If when={bot().pendingApprovals > 0}>
+                  <Badge
+                    testID={`conv-bot-${bot().id}-approvals`}
+                    variant="warning"
+                    symbol="!"
+                    label={formatNumber(bot().pendingApprovals)}
+                    accessibilityLabel={tCount("shell.approvals", bot().pendingApprovals)}
+                  />
                 </If>
               </View>
             }

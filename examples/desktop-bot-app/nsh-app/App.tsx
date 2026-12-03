@@ -50,9 +50,11 @@ import {
   showInspectorTab,
   showMainWindow,
   showOnboarding,
+  showPendingApprovals,
   startShell,
   stopSelectedTurn,
   toggleInspector,
+  totalPendingApprovals,
   type Route,
 } from "./src/store.ts";
 import { toBridgeCallError } from "./src/bridge.ts";
@@ -201,6 +203,7 @@ export function App() {
     quitting: isQuitting(),
     recoveryBusy: isRecoveryBusy(),
     productName: brand.productName,
+    pendingApprovals: totalPendingApprovals(),
     bots: filteredBots().map(({ id, name }) => ({ id, name })),
     selectedBotId: selectedBotId(),
     inspector: route().mode === "bots" ? inspector() : null,
@@ -208,6 +211,7 @@ export function App() {
     botActionable: selectedBotActionable(),
     canStopTurn: hostReady() && selectedCancellable().length > 0 && !overlayOpen(),
     onShow: showMainWindow,
+    onShowApprovals: showPendingApprovals,
     onOpenSettings: (page) => openSettings(page),
     onQuit: requestQuit,
     onRestartHost: () => void restartHost(),

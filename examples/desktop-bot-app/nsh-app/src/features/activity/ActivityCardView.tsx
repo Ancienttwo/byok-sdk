@@ -1,9 +1,10 @@
-import { formatNumber, t } from "../../i18n.ts";
+import { formatNumber, t, tCount } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import type { ActivityCard } from "../../../../src/host/activity/cards.ts";
 import { cardExpanded, setCardExpanded } from "../../store.ts";
 import { Badge, Button, Card, confirmAlert, Disclosure, type BadgeVariant } from "../../ui/index.ts";
 import { approvalDecisionControl } from "./decision.ts";
+import { taskMeta, taskStatus, taskTitle, type BotTask } from "./tasks.ts";
 
 type Timeline = NonNullable<ActivityCard["timeline"]>;
 type TimelineItem = Timeline["items"][number];
@@ -14,14 +15,6 @@ const APPROVAL_STATUS: Readonly<Record<ApprovalItem["status"], { variant: BadgeV
   approved: { variant: "success", symbol: "✓" },
   rejected: { variant: "danger", symbol: "✕" },
 };
-
-function summaryLine({ summary }: ActivityCard): string {
-  const parts = [t("activity.tools", { count: formatNumber(summary.tools) })];
-  if (summary.activeTool !== undefined) parts.push(t("activity.running", { tool: summary.activeTool }));
-  if (summary.failures > 0) parts.push(t("activity.failures", { count: formatNumber(summary.failures) }));
-  if (summary.pendingApprovals > 0) parts.push(t("activity.pending", { count: formatNumber(summary.pendingApprovals) }));
-  return parts.join(" · ");
-}
 
 function itemText(item: TimelineItem): string {
   switch (item.kind) {
@@ -141,31 +134,79 @@ function ApprovalRow(props: { taskId: string; item: () => ApprovalItem }) {
   );
 }
 
-/**
- * One task's card: the summary line folds the timeline the Host projected; approvals stay outside the fold, so a pending
- * one shows while the card is folded. Mount it once per `taskId`: it reads `card()` as that task's card updates.
- */
-export function ActivityCardView(props: { card: () => ActivityCard }) {
-  const taskId = () => props.card().taskId;
+/** The pending requests of one card, each with Approve and Reject: the inspector's Needs you (DESIGN.md §17). */
+export function NeedsYouCard(props: { task: () => BotTask }) {
+  const card = () => props.task().card;
+  const taskId = () => card().taskId;
+  const pending = () => (card().approvals?.items ?? []).filter((item) => item.status === "pending");
   return (
     <Card>
-      <View testID={`activity-card-${taskId()}`} class="gap-3">
-        <Text role="header" accessibilityLevel={2} class="text-sm font-mono text-foreground">
-          {taskId()}
-        </Text>
+      <View testID={`activity-needs-${taskId()}`} class="gap-3">
+        <View class="flex-row items-center gap-2">
+          <Text class="text-sm font-semibold text-warning">!</Text>
+          <Text role="header" accessibilityLevel={3} class="text-sm font-medium text-foreground flex-1">
+            {tCount("activity.needs.pending", card().summary.pendingApprovals)}
+          </Text>
+          <Text class="text-xs text-muted-foreground">{taskTitle(props.task())}</Text>
+        </View>
+        <Each of={pending()} key={(item) => String(item.firstRevision)}>
+          {(item) => <ApprovalRow taskId={taskId()} item={item} />}
+        </Each>
+      </View>
+    </Card>
+  );
+}
+
+/**
+ * One task of the inspector's Tasks list: `Turn n`, its tools and running time, and its status, over its steps in a
+ * fold and its decided approvals (pending ones show under Needs you). Mount it once per `taskId`: it reads `task()` as
+ * that task updates.
+ */
+export function TaskCard(props: { task: () => BotTask }) {
+  const card = () => props.task().card;
+  const taskId = () => card().taskId;
+  const status = () => taskStatus(props.task());
+  const decided = () => (card().approvals?.items ?? []).filter((item) => item.status !== "pending");
+  return (
+    <Card>
+      <View testID={`activity-card-${taskId()}`} class="gap-2">
+        <View class="flex-row items-start justify-between gap-2">
+          <View class="gap-0.5 flex-1">
+            <Text role="header" accessibilityLevel={3} class="text-sm font-medium text-foreground">
+              {taskTitle(props.task())}
+            </Text>
+            <Text testID={`activity-card-${taskId()}-meta`} class="text-xs text-muted-foreground tabular-nums">
+              {taskMeta(props.task())}
+            </Text>
+          </View>
+          <View
+            testID={`activity-card-${taskId()}-status`}
+            accessible
+            accessibilityLabel={status().label}
+            class="flex-row items-center gap-1"
+          >
+            <Text class={`text-xs font-semibold ${status().tone}`}>{status().symbol}</Text>
+            <Text class="text-xs text-muted-foreground">{status().label}</Text>
+          </View>
+        </View>
         <Disclosure
           testID={`activity-card-${taskId()}-toggle`}
-          title={summaryLine(props.card())}
+          title={t("activity.steps")}
           open={cardExpanded(taskId())}
           onToggle={(open) => setCardExpanded(taskId(), open)}
         >
           <If
-            when={props.card().timeline}
+            when={card().timeline}
             else={<Text class="text-xs text-muted-foreground">{t("activity.noTimeline")}</Text>}
           >
             {(timeline) => (
               <View class="gap-1.5">
-                <View role="list" accessibilityLabel={t("activity.timeline", { task: taskId() })} class="gap-1" selectable>
+                <View
+                  role="list"
+                  accessibilityLabel={t("activity.timeline", { task: taskTitle(props.task()) })}
+                  class="gap-1"
+                  selectable
+                >
                   <Each of={timeline().items} key={itemKey}>
                     {(item) => (
                       <Text testID={`activity-item-${taskId()}-${item().kind}`} class="text-xs text-foreground">
@@ -183,14 +224,12 @@ export function ActivityCardView(props: { card: () => ActivityCard }) {
             )}
           </If>
         </Disclosure>
-        <If when={props.card().approvals}>
-          {(approvals) => (
-            <View class="gap-2">
-              <Each of={approvals().items} key={(item) => String(item.firstRevision)}>
-                {(item) => <ApprovalRow taskId={taskId()} item={item} />}
-              </Each>
-            </View>
-          )}
+        <If when={decided().length > 0}>
+          <View class="gap-2">
+            <Each of={decided()} key={(item) => String(item.firstRevision)}>
+              {(item) => <ApprovalRow taskId={taskId()} item={item} />}
+            </Each>
+          </View>
         </If>
       </View>
     </Card>

@@ -41,7 +41,7 @@ const SKILLS: SkillsLibraryView = {
 };
 
 function bot(id: string, overrides: Partial<BotView> = {}): BotView {
-  return { id, name: `Bot ${id}`, role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle", ...overrides };
+  return { id, name: `Bot ${id}`, role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle", pendingApprovals: 0, ...overrides };
 }
 
 function snapshot(
