@@ -249,16 +249,12 @@ export function SettingsScreen(props: SettingsScreenProps) {
           <If when={deviceFailure()}>
             {(message) => <Alert testID="settings-agents-error" text={t("settings.agentsError", { error: message() })} />}
           </If>
-          <If when={loadedDevice()}>
-            {(view) => (
-              <AgentsPanel
-                runtimes={view().runtimes}
-                onCheckAgain={checkAgain}
-                checking={checkingAuth()}
-                checkDisabled={!ready() || device.loading()}
-              />
-            )}
-          </If>
+          <AgentsPanel
+            runtimes={loadedDevice()?.runtimes}
+            onCheckAgain={checkAgain}
+            checking={checkingAuth()}
+            checkDisabled={!ready() || device.loading()}
+          />
           <If when={deviceLoading()}>
             <Spinner label={t("settings.agentsLoading")} />
           </If>

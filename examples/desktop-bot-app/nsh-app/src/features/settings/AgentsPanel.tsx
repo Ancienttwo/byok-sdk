@@ -15,7 +15,8 @@ import {
 import { Row, Section, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
 
 export interface AgentsPanelProps {
-  runtimes: readonly RuntimeView[];
+  /** The last device read's runtimes; undefined before the first read, so only the Pi entry shows. */
+  runtimes: readonly RuntimeView[] | undefined;
   /** Runs the `checkAuth` read, as the page's own Check again does. */
   onCheckAgain: () => void;
   checking: boolean;
@@ -173,11 +174,12 @@ function AgentDetail(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "o
 
 /**
  * Settings › Agents (master/detail): the CLIs that use the sign-in the user already has, and Pi, which uses the API
- * keys added in Pi API keys. Statuses come from `runtimeStatus` only, never guessed from unmeasured fields.
+ * keys added in Pi API keys. Statuses come from `runtimeStatus` only, never guessed from unmeasured fields. The Pi
+ * entry shows before the first device read too: its API keys page works while the app cannot reach its agents.
  */
 export function AgentsPanel(props: AgentsPanelProps) {
-  const clis = () => props.runtimes.filter((runtime) => runtime.id !== "pi");
-  const pi = () => props.runtimes.find((runtime) => runtime.id === "pi");
+  const clis = () => (props.runtimes ?? []).filter((runtime) => runtime.id !== "pi");
+  const pi = () => props.runtimes?.find((runtime) => runtime.id === "pi");
   const selected = () => clis().find((runtime) => runtime.id === settingsAgent()) ?? clis()[0];
   const piStatus = () => {
     const current = pi();
@@ -185,75 +187,77 @@ export function AgentsPanel(props: AgentsPanelProps) {
   };
 
   return (
-    <View testID="settings-agents">
-      <If
-        when={props.runtimes.length > 0}
-        else={<Empty title={t("runtime.empty")} description={t("runtime.emptyDetail")} />}
-      >
-        <View class="flex-row flex-wrap items-start gap-6">
-          <View class="w-64 shrink-0 gap-4">
-            <Section title={t("agents.usesSignIn")}>
-              <View role="list" accessibilityLabel={t("agents.usesSignIn")} class="p-1 gap-0.5">
-                <Each of={clis()} key={(runtime) => runtime.id}>
-                  {(runtime) => (
-                    <ListItem
-                      testID={`settings-agent-${runtime().id}`}
-                      title={runtimeDisplayName(runtime().id)}
-                      description={runtime().version ?? runtimeOutcomeText(runtime())}
-                      selected={selected()?.id === runtime().id}
-                      accessibilityLabel={statusLine(runtime(), runtimeStatus(runtime()))}
-                      onPress={() => selectSettingsAgent(runtime().id)}
-                      trailing={
-                        <View class="shrink-0">
-                          <Badge
-                            testID={`settings-agent-${runtime().id}-status`}
-                            variant={runtimeStatus(runtime()).variant}
-                            symbol={runtimeStatus(runtime()).symbol}
-                            label={runtimeStatus(runtime()).label}
-                          />
-                        </View>
-                      }
-                    />
-                  )}
-                </Each>
-              </View>
-            </Section>
-            <Section title={t("agents.usesKeys")}>
-              <View class="p-1">
-                <ListItem
-                  testID="settings-agents-pi"
-                  title={runtimeDisplayName("pi")}
-                  description={t("agents.piDescription")}
-                  accessibilityLabel={t("agents.piOpen")}
-                  onPress={() => openSettings("agents/pi")}
-                  trailing={
-                    <View class="flex-row items-center gap-2">
-                      <If when={piStatus()}>
-                        {(status) => (
-                          <Badge testID="settings-agent-pi-status" variant={status().variant} symbol={status().symbol} label={status().label} />
-                        )}
-                      </If>
-                      <Icon name="chevronRight" size="sm" class="text-muted-foreground" />
-                    </View>
-                  }
-                />
-              </View>
-            </Section>
+    <View testID="settings-agents" class="flex-row flex-wrap items-start gap-6">
+      <View class="w-64 shrink-0 gap-4">
+        <If when={clis().length > 0}>
+          <Section title={t("agents.usesSignIn")}>
+            <View role="list" accessibilityLabel={t("agents.usesSignIn")} class="p-1 gap-0.5">
+              <Each of={clis()} key={(runtime) => runtime.id}>
+                {(runtime) => (
+                  <ListItem
+                    testID={`settings-agent-${runtime().id}`}
+                    title={runtimeDisplayName(runtime().id)}
+                    description={runtime().version ?? runtimeOutcomeText(runtime())}
+                    selected={selected()?.id === runtime().id}
+                    accessibilityLabel={statusLine(runtime(), runtimeStatus(runtime()))}
+                    onPress={() => selectSettingsAgent(runtime().id)}
+                    trailing={
+                      <View class="shrink-0">
+                        <Badge
+                          testID={`settings-agent-${runtime().id}-status`}
+                          variant={runtimeStatus(runtime()).variant}
+                          symbol={runtimeStatus(runtime()).symbol}
+                          label={runtimeStatus(runtime()).label}
+                        />
+                      </View>
+                    }
+                  />
+                )}
+              </Each>
+            </View>
+          </Section>
+        </If>
+        <Section title={t("agents.usesKeys")}>
+          <View class="p-1">
+            <ListItem
+              testID="settings-agents-pi"
+              title={runtimeDisplayName("pi")}
+              description={t("agents.piDescription")}
+              accessibilityLabel={t("agents.piOpen")}
+              onPress={() => openSettings("agents/pi")}
+              trailing={
+                <View class="flex-row items-center gap-2">
+                  <If when={piStatus()}>
+                    {(status) => (
+                      <Badge testID="settings-agent-pi-status" variant={status().variant} symbol={status().symbol} label={status().label} />
+                    )}
+                  </If>
+                  <Icon name="chevronRight" size="sm" class="text-muted-foreground" />
+                </View>
+              }
+            />
           </View>
-          <View class="flex-1 min-w-72">
-            <If when={selected()}>
-              {(runtime) => (
-                <AgentDetail
-                  runtime={runtime()}
-                  onCheckAgain={props.onCheckAgain}
-                  checking={props.checking}
-                  checkDisabled={props.checkDisabled}
-                />
-              )}
+        </Section>
+      </View>
+      <View class="flex-1 min-w-72">
+        <If
+          when={selected()}
+          else={
+            <If when={props.runtimes !== undefined}>
+              <Empty title={t("runtime.empty")} description={t("runtime.emptyDetail")} />
             </If>
-          </View>
-        </View>
-      </If>
+          }
+        >
+          {(runtime) => (
+            <AgentDetail
+              runtime={runtime()}
+              onCheckAgain={props.onCheckAgain}
+              checking={props.checking}
+              checkDisabled={props.checkDisabled}
+            />
+          )}
+        </If>
+      </View>
     </View>
   );
 }
