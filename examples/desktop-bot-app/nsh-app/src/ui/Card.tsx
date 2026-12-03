@@ -2,15 +2,22 @@ import { Text, View, type JSX } from "nsh";
 import { cx, HAIRLINE_CLASS, radiusClass } from "./tokens.ts";
 
 export interface SurfaceProps {
-  tone?: "default" | "muted";
+  /** `warning` outlines a section that waits on the user (no `attention` token, #2694 D10). */
+  tone?: "default" | "muted" | "warning";
   testID?: string;
   class?: string;
   children?: JSX.Element;
 }
 
+const SURFACE_TONES: Readonly<Record<NonNullable<SurfaceProps["tone"]>, string>> = {
+  default: cx(HAIRLINE_CLASS, "bg-card text-card-foreground"),
+  muted: "bg-muted text-foreground",
+  warning: "border border-warning bg-card text-card-foreground",
+};
+
 /**
- * Inset grouped surface at the card radius: `bg-card` framed by the 1 px `border-subtle` hairline, or a
- * flat `bg-muted` well.
+ * Inset grouped surface at the card radius: `bg-card` framed by the 1 px `border-subtle` hairline, a
+ * flat `bg-muted` well, or `bg-card` outlined in `warning` for what waits on the user.
  */
 export function Surface(props: SurfaceProps) {
   return (
@@ -18,7 +25,7 @@ export function Surface(props: SurfaceProps) {
       testID={props.testID}
       class={cx(
         radiusClass("card"),
-        props.tone === "muted" ? "bg-muted text-foreground" : cx(HAIRLINE_CLASS, "bg-card text-card-foreground"),
+        SURFACE_TONES[props.tone ?? "default"],
         props.class,
       )}
     >

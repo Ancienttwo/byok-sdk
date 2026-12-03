@@ -6,6 +6,8 @@ import { cx, FOCUS_RING_CLASS, HAIRLINE_CLASS, radiusClass } from "./tokens.ts";
 
 export interface DisclosureProps {
   open: boolean;
+  /** `card` (default) is its own grouped section; `inline` is a quiet caption row inside a card, with no frame. */
+  variant?: "card" | "inline";
   title: string;
   summary?: string;
   testID?: string;
@@ -18,12 +20,13 @@ export interface DisclosureProps {
  * Respects `reduceMotion()` and exposes `accessibilityState.expanded` directly on the trigger.
  */
 export function Disclosure(props: DisclosureProps) {
+  const inline = () => props.variant === "inline";
   return (
     <Collapsible
       open={props.open}
       reveal={!reduceMotion()}
-      class={cx(radiusClass("card"), HAIRLINE_CLASS, "bg-card p-3 gap-2")}
-      content={<View class="pt-2 border-t border-border gap-2">{props.children}</View>}
+      class={inline() ? "gap-1" : cx(radiusClass("card"), HAIRLINE_CLASS, "bg-card p-3 gap-2")}
+      content={<View class={inline() ? "pl-6 gap-1" : "pt-2 border-t border-border gap-2"}>{props.children}</View>}
     >
       <View class="flex-row items-center justify-between gap-2">
         <View class="flex-row items-center gap-2 flex-1">
@@ -44,7 +47,7 @@ export function Disclosure(props: DisclosureProps) {
             )}
           >
             <Icon name={props.open ? "chevronDown" : "chevronRight"} size="sm" class="text-muted-foreground" />
-            <Text class="text-sm font-medium text-foreground">{props.title}</Text>
+            <Text class={inline() ? "text-xs text-muted-foreground" : "text-sm font-medium text-foreground"}>{props.title}</Text>
           </View>
         </View>
         <If when={Boolean(props.summary)}>

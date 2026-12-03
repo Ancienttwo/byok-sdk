@@ -1,9 +1,9 @@
 import { formatNumber, t } from "../../i18n.ts";
-import { errorText } from "../../statusCopy.ts";
 import { Text, View } from "nsh";
 import type { ActivityCard } from "../../../../src/host/activity/cards.ts";
-import { approvalDecision, cardExpanded, decideApproval, setCardExpanded } from "../../store.ts";
+import { cardExpanded, setCardExpanded } from "../../store.ts";
 import { Badge, Button, Card, confirmAlert, Disclosure, type BadgeVariant } from "../../ui/index.ts";
+import { approvalDecisionControl } from "./decision.ts";
 
 type Timeline = NonNullable<ActivityCard["timeline"]>;
 type TimelineItem = Timeline["items"][number];
@@ -70,27 +70,21 @@ export function approvalConfirmOptions(
 
 /**
  * One approval. Only a pending request that names its approval id can be answered: the decision targets exactly it,
- * after the native alert confirms it. Its running and refused state lives in the store, keyed by task and approval id.
+ * after the native alert confirms it (`approvalDecisionControl`, shared with the conversation's approval card).
  */
 function ApprovalRow(props: { taskId: string; item: () => ApprovalItem }) {
   const testID = () => `activity-approval-${props.taskId}-${props.item().firstRevision}`;
   const title = () => props.item().summary ?? t("activity.approvalRequest");
   const status = () => APPROVAL_STATUS[props.item().status];
-  const decision = () => {
-    const approvalId = props.item().approvalId;
-    return approvalId === undefined ? undefined : approvalDecision(props.taskId, approvalId);
-  };
-  const running = () => decision()?.running ?? null;
-  const decide = async (kind: "approve" | "reject") => {
-    const approvalId = props.item().approvalId;
-    if (approvalId === undefined || running() !== null) {
-      return;
-    }
-    const answer = await confirmAlert(approvalConfirmOptions(kind, title(), props.taskId));
-    if (answer.action === kind) {
-      await decideApproval(props.taskId, approvalId, kind);
-    }
-  };
+  const decision = approvalDecisionControl(
+    () => {
+      const approvalId = props.item().approvalId;
+      return approvalId === undefined ? undefined : { taskId: props.taskId, approvalId };
+    },
+    async (kind) => (await confirmAlert(approvalConfirmOptions(kind, title(), props.taskId))).action === kind,
+  );
+  const running = decision.running;
+  const decide = decision.decide;
   return (
     <View testID={testID()} class="gap-1.5">
       <View class="flex-row flex-wrap items-center gap-2">
@@ -136,10 +130,10 @@ function ApprovalRow(props: { taskId: string; item: () => ApprovalItem }) {
           </View>
         </If>
       </If>
-      <If when={decision()?.error}>
+      <If when={decision.error()}>
         {(error) => (
           <View testID={`${testID()}-error`} role="alert">
-            <Text class="text-xs text-destructive">{errorText(error())}</Text>
+            <Text class="text-xs text-destructive">{error()}</Text>
           </View>
         )}
       </If>

@@ -132,3 +132,17 @@ export function formatListTime(at: number, now: number = Date.now()): string {
 export function formatDate(value: number | string): string {
   return new Intl.DateTimeFormat(formattingLocale(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
+
+const durationPart = (value: number, unit: "hour" | "minute" | "second") =>
+  formatNumber(value, { style: "unit", unit, unitDisplay: "narrow" });
+
+/** A running task's elapsed time (#2697): `42s`, `3m 5s`, `1h 2m`, in the app's language. */
+export function formatElapsed(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  if (hours > 0) return t("time.pair", { first: durationPart(hours, "hour"), second: durationPart(minutes, "minute") });
+  if (minutes > 0) return t("time.pair", { first: durationPart(minutes, "minute"), second: durationPart(seconds, "second") });
+  return durationPart(seconds, "second");
+}
