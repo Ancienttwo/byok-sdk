@@ -1,4 +1,4 @@
-import { formatNumber, priceConventionOverride, t } from "../../i18n.ts";
+import { formatDate, formatNumber, priceConventionOverride, t } from "../../i18n.ts";
 import { errorText, failureText } from "../../statusCopy.ts";
 import { cleanup, effect, List, signal, Text, untracked, View } from "nsh";
 import type { ConversationItem, TurnEnd } from "../../../../src/host/conversation/view.ts";
@@ -7,12 +7,13 @@ import {
   widgetConfirmation,
 } from "../../store.ts";
 import { dropWidgetDetail, openWidgetDetail, widgetDetail } from "../../store.ts";
-import { Button, Card, Input, MarkdownView, Separator, Surface } from "../../ui/index.ts";
+import { Bubble, Button, Card, Input, MarkdownView, Separator } from "../../ui/index.ts";
 import type { HostItem } from "../../../../src/widgets/types.ts";
 import { actionItem, WidgetConfirmation } from "./widgets/ActionCard.tsx";
 import { isLocked, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./widgets/actions.ts";
 import { loadWidgetTranslations, type PanelTab } from "./widgets/catalog.ts";
 import { WidgetCard, WidgetDetailSheet } from "./widgets/WidgetCard.tsx";
+import { WorkingRow } from "./WorkCard.tsx";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
 
 type Item<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind: K }>;
@@ -41,88 +42,55 @@ function endLabel(end: TurnEnd): string {
 function InputRow(props: { item: () => Item<"input"> }) {
   return (
     <View class="items-end">
-      <Surface tone="muted" class="px-3 py-2 max-w-xl">
-        <View selectable>
-          <Text class="text-sm text-foreground">{props.item().text}</Text>
-        </View>
-      </Surface>
+      <Bubble testID={`conv-row-${props.item().key}`} class="max-w-xl">
+        {props.item().text}
+      </Bubble>
     </View>
   );
 }
 
 function ReplyRow(props: { item: () => Item<"reply"> }) {
+  return <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable />;
+}
+
+/** A clear: a separator line with when it happened; folded rows above it no longer reach the Bot. */
+function ClearRow(props: { item: () => Item<"clear"> }) {
+  const at = () => formatDate(props.item().at);
   return (
-    <View class="items-start">
-      <Surface class="px-3 py-2 max-w-xl">
-        <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable />
-      </Surface>
+    <View
+      testID={`conv-row-${props.item().key}`}
+      accessible
+      accessibilityLabel={t("conversation.clearedLabel", { at: at() })}
+      class="flex-row items-center gap-3 py-1"
+    >
+      <View class="flex-1">
+        <Separator />
+      </View>
+      <Text class="text-xs text-muted-foreground">{t("conversation.cleared", { at: at() })}</Text>
+      <View class="flex-1">
+        <Separator />
+      </View>
     </View>
   );
 }
 
-function ClearRow() {
-  return (
-    <View class="gap-1 py-1">
-      <Separator />
-      <Text class="text-xs text-muted-foreground text-center">
-        {t("conversation.cleared")}
-      </Text>
-    </View>
-  );
-}
-
-function WorkingRow(props: { item: () => Item<"working"> }) {
-  const draft = () => props.item().draft;
-  const waitingText = () => {
-    const reason = props.item().blocked;
-    if (reason === undefined) return t("conversation.working");
-    const detail = failureText(reason);
-    return detail === undefined ? t("conversation.waiting") : t("conversation.waitingDetail", { reason: detail });
-  };
-  return (
-    <View class="items-start gap-1" accessibilityState={{ busy: true }}>
-      <Text class="text-xs text-muted-foreground">
-        {waitingText()}
-      </Text>
-      <If when={draft()}>
-        {(current) => (
-          <Surface class="px-3 py-2 max-w-xl">
-            <MarkdownView
-              testID={`conv-draft-${props.item().turnId}`}
-              markdown={current().text}
-              streaming
-              streamingCaret
-            />
-          </Surface>
-        )}
-      </If>
-      <If when={draft()?.state === "gap"}>
-        <Text class="text-xs text-muted-foreground">{t("conversation.draftGap")}</Text>
-      </If>
-      <If when={draft()?.state === "overflow"}>
-        <Text class="text-xs text-muted-foreground">{t("conversation.draftOverflow")}</Text>
-      </If>
-      <If when={draft()?.state === "failed"}>
-        <Text class="text-xs text-destructive">{t("conversation.draftFailed")}</Text>
-      </If>
-    </View>
-  );
-}
-
+/** A Turn that ended without a reply: one quiet line (nothing here waits on the user). */
 function EndedRow(props: { item: () => Item<"ended"> }) {
   const detail = () => failureText(props.item().end.reason);
+  const glyph = () => (props.item().end.conclusion === "failed" ? "✕" : "○");
   return (
-    <Surface tone="muted" class="px-3 py-2 gap-1">
-      <View accessible accessibilityLiveRegion="polite" accessibilityLabel={endLabel(props.item().end)}>
-        <View class="flex-row gap-2">
-          <Text class="text-sm text-foreground">{props.item().end.conclusion === "failed" ? "✕" : "○"}</Text>
-          <Text class="text-sm font-semibold text-foreground flex-1">{endLabel(props.item().end)}</Text>
-        </View>
-      </View>
+    <View
+      testID={`conv-row-${props.item().key}`}
+      accessible
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={detail() === undefined ? endLabel(props.item().end) : `${endLabel(props.item().end)}. ${detail()}`}
+      class="gap-0.5"
+    >
+      <Text class="text-xs text-muted-foreground">{`${glyph()} ${endLabel(props.item().end)}`}</Text>
       <If when={detail()}>
         <Text class="text-xs text-muted-foreground">{detail()}</Text>
       </If>
-    </Surface>
+    </View>
   );
 }
 
@@ -262,7 +230,7 @@ function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner }) {
     case "reply":
       return <ReplyRow item={props.item as () => Item<"reply">} />;
     case "clear":
-      return <ClearRow />;
+      return <ClearRow item={props.item as () => Item<"clear">} />;
     case "working":
       return <WorkingRow item={props.item as () => Item<"working">} />;
     case "ended":

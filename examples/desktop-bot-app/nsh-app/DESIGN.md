@@ -179,7 +179,8 @@ Written before `src/features/conversation/` implementation. Every state change i
 | Streaming reply (`working` row draft) | `MarkdownView streaming` (`TextView` `options={{ streaming: true }}`): only changed blocks re-render, with a static `▍` caret after the last block; no fade or typewriter effect | Same: text appears as it arrives; the caret is static, never blinking |
 | New rows and row updates in the transcript | `List` keyed by the Host's stable item keys (`e<seq>` / `t<turnId>` / `q<questionId>` / `w<widgetId>`; a widget's new rev replaces its card in place under the same key), `alignment="bottom"`, `initialScrollAtEnd`, and `maintainVisibleContentPosition` so streaming text and new messages keep the reading position; rows insert without enter animation | No animation either way; scroll position rules are unchanged |
 | Folded history toggle (rows above the latest clear) | `Button` label swap (`Show N earlier messages` / `Hide N earlier messages`); the open state lives in the store per Bot, so switching Bots or sections keeps it; a Bot that leaves the Host's snapshot drops it | Instant show/hide of the folded rows |
-| Send / Cancel Turn / Clear context / Answer | `Button loading` while the command runs; a failed command shows `role="alert"` text in flow without layout shift of the controls | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
+| Answer | `Button loading` while the command runs; a failed command shows `role="alert"` text in flow without layout shift of the controls | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
+| Send ⇄ Stop, Clear context | See §19 (#2697): one round composer button; Clear context lives in the header More menu (§16) | See §19 |
 | `k8.view` failure | The last snapshot stays on screen; a `role="alert"` banner with Retry appears above it | Instant appearance |
 | Drag / swipe / throw | None in this workspace | N/A |
 
@@ -421,3 +422,42 @@ HostState, Win-HostState, FirstRun.
 | First-run radio selection (click, Space, arrow keys) | `RadioRow` on `nsh/base` `Radio` in a `RadioGroup` card: `MOTION_CLASSES.interactiveColor` hover wash; the dot swaps at once; the primary button's label follows the choice | `motion-reduce:transition-none`; checked state explicit via the radio role |
 | First-run Check again, device read, Continue | `Button` `loading` (Check again while the sign-in probe runs, Continue while `k8.saveBot` runs); `Spinner` while the first `settings.device` read runs; errors mount as `role="alert"` text | Spinner stops; busy, disabled and alert states stay explicit |
 | Drag / swipe / throw | None | N/A |
+
+---
+
+## 19. Motion Inventory — Conversation pane: bubbles, work card, inline approval, Send / Stop (#2697)
+
+Written before the P2 conversation pane (`src/features/conversation/{Transcript,Composer,WorkCard,ApprovalCard}.tsx`,
+`src/features/activity/decision.ts`). Only a state that waits on the user takes a color (`warning` for an approval, the
+filled `primary` Send); every other state is grey text (`text-muted-foreground`) with its glyph.
+
+- **Rows**: the user's message is a `Bubble` (`bubble-user`, composer radius) at the trailing edge; a reply is a plain
+  `MarkdownView` on the canvas, with no surface; a clear is a separator line with "Context cleared · <date, time>"
+  (`Intl.DateTimeFormat`, the app's language); an ended Turn is one quiet grey line, its glyph first (`✕` failed,
+  `○` otherwise).
+- **Work card** (the `working` item): "Working on it · <elapsed>" from the item's `startedAt` (a store clock that ticks
+  once a second while a card shows; `Intl.NumberFormat` units), then the latest steps of `activity.card(taskId)`'s
+  timeline as short phrases ("Ran a command", "Edited a file"; consecutive equal steps fold into one line with `×N`),
+  a "Waiting for you to approve" line in `warning` while approvals wait, and "Show commands" (an inline `Disclosure`)
+  holding the commands' text. `taskId` is read from the latest view each time; it changes when K8 runs the Turn again.
+- **Approval card** (each `working.approvals[]` entry): a question title, what will happen and on which computer, that
+  approving covers this one request and cannot be undone from here, a "Technical details" disclosure (the request's
+  own summary, device id, task id), and "Don’t …" (reject) before the approve action. A `warning` 1 px outline marks it (`Surface tone="warningOutline"`).
+  The decision runs through the same store state and `activity.approve` / `activity.reject` call as the inspector's
+  Activity card (`decision.ts`), without the inspector's extra OS alert: the card is the question.
+- **Composer**: `Textarea variant="composer"` (56 pt, composer radius) and one round button that is Send (filled
+  `primary`, `↑`) while no Turn runs and Stop (`secondary`, `■`) while one does; Return sends (also while a Turn runs:
+  the message queues), Shift-Return adds a line; a hint line under the field names the keys. Stop and Escape both cancel
+  the oldest open Turn through the store's `stopSelectedTurn`; Escape first closes the topmost overlay (§16).
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| New rows, a working row turning into an ended row or a reply | `List` keyed by the Host's item keys (§9); rows insert without enter animation; a row whose kind changes under the same key mounts its new renderer at once | Identical |
+| Elapsed time on the work card | Text replaced once a second by a store clock that runs only while a work card is mounted; `tabular-nums` keeps the width steady; not a live region, so screen readers are not interrupted | Identical (no animation; the text changes once a second) |
+| Step lines appearing or changing state (`◐` running → `✓` done / `✕` failed) | Instant text and glyph swap as `activity.card` reloads (with each `k8.view` read, Host hint and decision); glyph plus phrase, never color alone | Identical |
+| "Show commands" / "Technical details" open and close | `Disclosure variant="inline"` (`Collapsible reveal={!reduceMotion()}`, `base` `duration-200`); the open state lives in the store per Turn / approval, so a recycled `List` cell keeps it | `reveal={false}`: opens and closes at once |
+| Approval card appears | Instant mount with its `warning` outline; the reject button takes the keyboard focus once per approval (not while the message field has it, so typing is never redirected), and a held Return can only reject | Identical |
+| Approve / reject running, refused, or decided | Both buttons disabled and the pressed one shows `Button loading`; a refusal shows `role="alert"` text in the card; the view and the cards reload, and a decided approval leaves the transcript at once | Spinner stops under `motion-reduce:`; states stay explicit in text |
+| Send ⇄ Stop | Instant swap of the round `IconButton`'s glyph, fill and label in place (one button, so keyboard focus stays on it); `MOTION_CLASSES.iconButtonPress` on press; `loading` while a send or stop runs | Press scale and spinner off under `motion-reduce:`; label and glyph change at once |
+| Composer hint line | Text swap (adds "Esc stops the turn" while a Turn runs) | Identical |
+| Drag / swipe / throw | None in the conversation pane | N/A |

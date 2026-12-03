@@ -140,13 +140,15 @@ export interface IconButtonProps {
   disabled?: boolean;
   loading?: boolean;
   selected?: boolean;
+  /** A circle instead of the size's radius: the composer's Send / Stop button (DESIGN.md §17). */
+  round?: boolean;
   testID?: string;
   onPress?: () => void;
   /** Forwarded to the base button, so that an owner can give it the focus back. */
   ref?: ViewRef | ((node: ViewRef) => void);
 }
 
-/** Square icon button requiring an explicit screen-reader `accessibilityLabel`. */
+/** Square (or `round`) icon button requiring an explicit screen-reader `accessibilityLabel`. */
 export function IconButton(props: IconButtonProps) {
   const variant = () => props.variant ?? "ghost";
   const size = () => props.size ?? "md";
@@ -167,7 +169,7 @@ export function IconButton(props: IconButtonProps) {
         MOTION_CLASSES.iconButtonPress,
         FOCUS_RING_CLASS,
         ICON_BTN_SIZES[size()],
-        radiusClass(SIZE_RADIUS[size()]),
+        props.round ? "rounded-full" : radiusClass(SIZE_RADIUS[size()]),
         VARIANT_CLASSES[variant()],
         "selected:ring-2 selected:ring-ring disabled:opacity-50",
       )}
