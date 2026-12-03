@@ -169,7 +169,7 @@ describe("OnboardingScreen (#2547)", () => {
     expect(app.enabled("id:onboarding-cli-claude")).toBe(false);
     expect(app.accessibility("id:onboarding-cli-claude")?.disabled).toBe(true);
     expect(app.accessibility("id:onboarding-cli-claude-status")?.label).toBe("signed out");
-    expect(app.shows("text:○")).toBe(true);
+    expect(app.shows("text:▲")).toBe(true);
     expect(app.shows("id:onboarding-cli-claude-signin-cmd")).toBe(true);
     expect(app.shows("text:claude auth login")).toBe(true);
     expect(app.shows("text:Copy")).toBe(false);

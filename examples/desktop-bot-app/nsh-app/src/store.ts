@@ -48,6 +48,12 @@ const stateHintCountSignal = signal(0);
 const appearanceSignal = signal<AppearanceMode>("system");
 const routeSignal = signal<Route>({ mode: "bots" });
 const inspectorSignal = signal<InspectorTab | null>(null);
+/** The agent shown in Settings › Agents' detail pane; null shows the first one the read reports. */
+const settingsAgentSignal = signal<string | null>(null);
+/** The toolset shown in Settings › MCP's detail pane; null shows the first one the registry lists. */
+const settingsToolsetSignal = signal<string | null>(null);
+/** The open Technical details disclosures of the settings pages, by key (`device`, `agent:<id>`, `mcp:<id>`). */
+const settingsDetailsSignal = signal<ReadonlySet<string>>(new Set());
 const botQuerySignal = signal("");
 const botSearchRequestsSignal = signal(0);
 const newBotMenuOpenSignal = signal(false);
@@ -497,6 +503,43 @@ export function openBots(): void {
 /** Shows Settings in the same window, on `page`. */
 export function openSettings(page: SettingsPage = "general"): void {
   navigate({ mode: "settings", page });
+}
+
+/** Settings › Agents with `runtimeId` in its detail pane (Device's Needs attention, Agents' list). */
+export function openAgentSettings(runtimeId: string): void {
+  batch(() => {
+    settingsAgentSignal.set(runtimeId);
+    openSettings("agents");
+  });
+}
+
+/** The agent Settings › Agents shows in its detail pane, or null for the first one listed. */
+export const settingsAgent = () => settingsAgentSignal();
+
+/** Shows `runtimeId` in Settings › Agents' detail pane. */
+export function selectSettingsAgent(runtimeId: string): void {
+  settingsAgentSignal.set(runtimeId);
+}
+
+/** The toolset Settings › MCP shows in its detail pane, or null for the first one listed. */
+export const settingsToolset = () => settingsToolsetSignal();
+
+/** Shows toolset `id` in Settings › MCP's detail pane. */
+export function selectSettingsToolset(id: string | null): void {
+  settingsToolsetSignal.set(id);
+}
+
+/** Whether the Technical details disclosure `key` of a settings page is open; it stays open across page switches. */
+export const settingsDetailsOpen = (key: string) => settingsDetailsSignal().has(key);
+
+/** Opens or closes the Technical details disclosure `key`. */
+export function setSettingsDetailsOpen(key: string, open: boolean): void {
+  settingsDetailsSignal.update((current) => {
+    const next = new Set(current);
+    if (open) next.add(key);
+    else next.delete(key);
+    return next;
+  });
 }
 
 /** Settings › MCP, as the profile editor's tools link opens it. */

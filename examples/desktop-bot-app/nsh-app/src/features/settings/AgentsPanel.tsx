@@ -1,213 +1,257 @@
+import brand from "../../../../brand.config.ts";
 import { t } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import type { RuntimeView } from "../../../../src/host/settings/types.ts";
-import { Badge, Empty, Separator, Surface } from "../../ui/index.ts";
-import { runtimeDisplayName, runtimeOutcomeText, runtimeSignInGuidance, runtimeStatus } from "./runtimeStatus.ts";
+import { openSettings, selectSettingsAgent, settingsAgent } from "../../store.ts";
+import { Badge, Button, Empty, Icon, ListItem, Surface } from "../../ui/index.ts";
+import {
+  runtimeDisplayName,
+  runtimeOutcomeText,
+  runtimeSignInGuidance,
+  runtimeStatus,
+  runtimeStatusNeedsAttention,
+  type RuntimeStatusMeta,
+} from "./runtimeStatus.ts";
+import { Row, Section, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
 
-function authStateText(authPresent: boolean | undefined): string {
-  if (authPresent === true) return t("runtime.signed-in");
-  if (authPresent === false) return t("runtime.signed-out");
-  return t("runtime.not-checked");
+export interface AgentsPanelProps {
+  runtimes: readonly RuntimeView[];
+  /** Runs the `checkAuth` read, as the page's own Check again does. */
+  onCheckAgain: () => void;
+  checking: boolean;
+  checkDisabled: boolean;
 }
 
-function AgentFact(props: { label: string; value: string; testID?: string; mono?: boolean; selectable?: boolean }) {
-  return (
-    <View testID={props.testID} class="flex-row gap-3" accessible accessibilityLabel={t("common.fact", { label: props.label, value: props.value })}>
-      <Text class="basis-1/3 min-w-0 text-xs text-muted-foreground">{props.label}</Text>
-      <If
-        when={props.selectable}
-        else={
-          <Text
-            class={props.mono ? "flex-1 min-w-0 font-mono text-xs text-foreground" : "flex-1 min-w-0 text-xs text-foreground"}
-          >
-            {props.value}
-          </Text>
-        }
-      >
-        <View selectable class="flex-1 min-w-0">
-          <Text
-            class={props.mono ? "font-mono text-xs text-foreground" : "text-xs text-foreground"}
-          >
-            {props.value}
-          </Text>
-        </View>
-      </If>
-    </View>
-  );
+const statusLine = (runtime: RuntimeView, status: RuntimeStatusMeta) => t("common.fact", {
+  label: runtimeDisplayName(runtime.id),
+  value: status.label,
+});
+
+/** What the Sign-in row says: only what the Host measured, never a guess. */
+function signInText(runtime: RuntimeView): string {
+  const agent = runtimeDisplayName(runtime.id);
+  if (runtime.outcome === "timeout") return t("agents.signIn.timedOut");
+  if (runtime.outcome !== "available") return "—";
+  if (runtime.authPresent === true) return t("agents.signIn.signedIn", { agent });
+  if (runtime.authPresent === false) return t("agents.signIn.signedOut");
+  return t("agents.signIn.notChecked", { agent });
 }
 
-function AgentRow(props: { runtime: () => RuntimeView }) {
-  const status = () => runtimeStatus(props.runtime());
-  const guidance = () => runtimeSignInGuidance(props.runtime().id);
-  const signInCommand = () => {
-    const g = guidance();
-    return g.kind === "command" ? g.command : undefined;
-  };
-  const showSignInGuidance = () => {
-    const rt = props.runtime();
-    return rt.present && rt.verdict !== "block" && rt.authPresent !== true;
-  };
-  const outcomeDetail = () => {
-    const rt = props.runtime();
-    if (rt.outcome === "timeout") {
-      return t("runtime.signInTimedOut");
-    }
-    if (rt.outcome !== "available") {
-      return runtimeOutcomeText(rt);
-    }
-    return null;
-  };
-  const executableLabel = () => {
-    const source = props.runtime().executableSource;
-    return source === undefined ? t("runtime.executable") : t("runtime.executableSource", { source: t("runtime.source." + source) });
-  };
+/** The notice of a status that waits on the user; null for the others. */
+function notice(runtime: RuntimeView, status: RuntimeStatusMeta): { readonly title: string; readonly body: string } | null {
+  if (!runtimeStatusNeedsAttention(status)) return null;
+  const agent = runtimeDisplayName(runtime.id);
+  switch (status.key) {
+    case "signed-out":
+      return { title: t("agents.notice.signedOut"), body: t("agents.notice.signedOutDetail", { agent }) };
+    case "untested-version":
+      return runtime.qualifiedVersion === undefined
+        ? { title: t("agents.notice.untested"), body: t("agents.notice.untestedDetail") }
+        : { title: t("agents.notice.untestedQualified", { version: runtime.qualifiedVersion }), body: t("agents.notice.untestedDetail") };
+    case "version-blocked":
+      return { title: t("agents.notice.blocked"), body: t("agents.notice.blockedDetail", { agent }) };
+    default:
+      return { title: t("agents.notice.cantRun", { agent }), body: `${runtimeOutcomeText(runtime)} ${t("agents.notice.cantRunDetail")}` };
+  }
+}
 
-  const upgradeText = (upgrade: NonNullable<RuntimeView["upgrade"]>) => {
-    const key = upgrade.state === "required" ? "runtime.upgradeRequired" : "runtime.upgradeAvailable";
-    return upgrade.minimumVersion === undefined
-      ? t(key, { qualified: upgrade.qualifiedVersion })
-      : t(key + "Minimum", { qualified: upgrade.qualifiedVersion, minimum: upgrade.minimumVersion });
-  };
+function upgradeText(upgrade: NonNullable<RuntimeView["upgrade"]>): string {
+  const key = upgrade.state === "required" ? "runtime.upgradeRequired" : "runtime.upgradeAvailable";
+  return upgrade.minimumVersion === undefined
+    ? t(key, { qualified: upgrade.qualifiedVersion })
+    : t(key + "Minimum", { qualified: upgrade.qualifiedVersion, minimum: upgrade.minimumVersion });
+}
 
+function technicalFacts(runtime: RuntimeView): readonly DetailFact[] {
+  const facts: DetailFact[] = [{ label: t("agents.fact.id"), value: runtime.id, mono: true }];
+  if (runtime.executablePath !== undefined) {
+    facts.push({
+      label: runtime.executableSource === undefined
+        ? t("runtime.executable")
+        : t("runtime.executableSource", { source: t("runtime.source." + runtime.executableSource) }),
+      value: runtime.executablePath,
+      mono: true,
+    });
+  }
+  facts.push({ label: t("agents.fact.check"), value: runtimeOutcomeText(runtime) });
+  facts.push({ label: t("agents.fact.versionCheck"), value: t("device.verdict." + (runtime.verdict ?? "none")) });
+  if (runtime.qualifiedVersion !== undefined) facts.push({ label: t("agents.fact.tested"), value: runtime.qualifiedVersion });
+  if (runtime.upgrade !== undefined) facts.push({ label: t("agents.fact.upgrade"), value: runtime.upgrade.command, mono: true });
+  return facts;
+}
+
+function AgentDetail(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "onCheckAgain" | "checking" | "checkDisabled">) {
+  const id = () => props.runtime.id;
+  const agent = () => runtimeDisplayName(id());
+  const status = () => runtimeStatus(props.runtime);
+  const guidance = () => runtimeSignInGuidance(id());
+  // Only a CLI with a known login command shows it, and only while it runs: there is nothing to sign in to otherwise.
+  const command = () => {
+    const known = guidance();
+    return known.kind === "command" && props.runtime.outcome === "available" ? known.command : null;
+  };
+  const otherGuidance = () => {
+    if (props.runtime.outcome === "not-found") return t("agents.install", { agent: agent() });
+    if (props.runtime.outcome === "timeout") return t("runtime.signInTimedOut");
+    return t("agents.signInOwn", { agent: agent() });
+  };
   return (
-    <View testID={`settings-agent-${props.runtime().id}`} class="gap-2 py-2">
-      <View class="flex-row items-center gap-3">
-        <View class="flex-1 min-w-0 flex-row items-center gap-2">
-          <Text class="text-sm font-semibold text-foreground">{runtimeDisplayName(props.runtime().id)}</Text>
-          <Text class="font-mono text-xs text-muted-foreground">{props.runtime().id}</Text>
-        </View>
-        <View class="shrink-0">
-          <Badge
-            testID={`settings-agent-${props.runtime().id}-status`}
-            variant={status().variant}
-            symbol={status().symbol}
-            label={status().label}
-          />
-        </View>
+    <View testID="settings-agent-detail" class="gap-4">
+      <View class="flex-row flex-wrap items-center gap-2.5">
+        <Text role="header" accessibilityLevel={2} class="text-lg font-semibold text-foreground">{agent()}</Text>
+        <Badge testID="settings-agent-detail-status" variant={status().variant} symbol={status().symbol} label={status().label} />
       </View>
 
-      <View class="gap-1">
-        <If when={props.runtime().outcome === "available"}>
-          <AgentFact
-            label={t("runtime.signIn")}
-            value={authStateText(props.runtime().authPresent)}
-            testID={`settings-agent-${props.runtime().id}-auth`}
-          />
-        </If>
-
-        <If when={outcomeDetail()}>
-          {(detail) => (
-            <Text testID={`settings-agent-${props.runtime().id}-detail`} class="text-xs text-muted-foreground">
-              {detail()}
-            </Text>
-          )}
-        </If>
-
-        <If when={props.runtime().present || props.runtime().version !== undefined}>
-          <AgentFact
-            label={t("runtime.version")}
-            value={props.runtime().version ?? t("runtime.not-checked")}
-            testID={`settings-agent-${props.runtime().id}-version`}
-          />
-        </If>
-
-        <If when={props.runtime().verdict === "warn" ? props.runtime().qualifiedVersion : undefined}>
-          {(qualified) => (
-            <Text testID={`settings-agent-${props.runtime().id}-qualified`} class="text-xs text-warning">
-              {t("runtime.qualified", { version: qualified() })}
-            </Text>
-          )}
-        </If>
-
-        <If when={props.runtime().verdict === "block"}>
-          <Text testID={`settings-agent-${props.runtime().id}-blocked`} class="text-xs text-destructive">
-            {t("runtime.blocked")}
-          </Text>
-        </If>
-
-        <If when={props.runtime().upgrade}>
-          {(upgrade) => (
-            <View testID={`settings-agent-${props.runtime().id}-upgrade`} class="gap-1 pt-0.5">
-              <Text class="text-xs text-muted-foreground">
-                {upgradeText(upgrade())}
-              </Text>
-              <Surface tone="muted" class="px-2.5 py-1.5 rounded-md">
-                <View selectable>
-                  <Text class="font-mono text-xs text-foreground">{upgrade().command}</Text>
-                </View>
-              </Surface>
+      <If when={notice(props.runtime, status())}>
+        {(shown) => (
+          <Surface tone="muted" testID={`settings-agent-${id()}-notice`} class="flex-row gap-2.5 px-3.5 py-3">
+            <Text class="text-sm font-semibold text-foreground" accessibilityElementsHidden>{status().symbol}</Text>
+            <View role="region" accessibilityLiveRegion="polite" class="flex-1 min-w-0 gap-1" accessible accessibilityLabel={`${shown().title}. ${shown().body}`}>
+              <Text class="text-sm font-semibold text-foreground">{shown().title}</Text>
+              <Text class="text-xs text-foreground">{shown().body}</Text>
             </View>
+          </Surface>
+        )}
+      </If>
+
+      <Surface>
+        <Row label={t("runtime.version")} testID={`settings-agent-${id()}-version`}>
+          <Text class="text-sm text-muted-foreground">{props.runtime.version ?? "—"}</Text>
+        </Row>
+        <Row divided label={t("runtime.signIn")} testID={`settings-agent-${id()}-auth`}>
+          <Text class="flex-1 min-w-40 text-sm text-muted-foreground">{signInText(props.runtime)}</Text>
+        </Row>
+        <If when={props.runtime.upgrade}>
+          {(upgrade) => (
+            <Row divided label={t("agents.upgrade")} testID={`settings-agent-${id()}-upgrade`}>
+              <Text class="flex-1 min-w-40 text-sm text-muted-foreground">{upgradeText(upgrade())}</Text>
+            </Row>
           )}
         </If>
+      </Surface>
 
-        <If when={props.runtime().executablePath}>
-          {(execPath) => (
-            <AgentFact
-              label={executableLabel()}
-              value={execPath()}
-              testID={`settings-agent-${props.runtime().id}-executable`}
-              mono
-              selectable
-            />
-          )}
-        </If>
+      <TechnicalDetails id={`agent:${id()}`} testID={`settings-agent-${id()}-details`} facts={technicalFacts(props.runtime)} />
 
-        <If when={showSignInGuidance()}>
-          <View testID={`settings-agent-${props.runtime().id}-signin`} class="gap-1 pt-1">
-            <If when={signInCommand()}>
-              {(cmd) => (
-                <Surface tone="muted" class="px-2.5 py-1.5 rounded-md">
+      <Surface testID={`settings-agent-${id()}-signin`}>
+        <If
+          when={command()}
+          else={
+            <Row>
+              <Text testID={`settings-agent-${id()}-signin-note`} class="flex-1 min-w-40 text-sm text-foreground">
+                {otherGuidance()}
+              </Text>
+              <Button
+                testID={`settings-agent-${id()}-check-again`}
+                size="sm"
+                loading={props.checking}
+                disabled={props.checkDisabled}
+                onPress={props.onCheckAgain}
+              >
+                {t("common.checkAgain")}
+              </Button>
+            </Row>
+          }
+        >
+          {(known) => (
+            <Row start>
+              <View class="flex-1 min-w-40 gap-2">
+                <Text testID={`settings-agent-${id()}-signin-note`} class="text-sm text-foreground">{t("agents.signInCommand")}</Text>
+                <Surface tone="muted" class="self-start px-2.5 py-1">
                   <View selectable>
-                    <Text
-                      testID={`settings-agent-${props.runtime().id}-signin-cmd`}
-                      class="font-mono text-xs text-foreground"
-                    >
-                      {cmd()}
-                    </Text>
+                    <Text testID={`settings-agent-${id()}-signin-cmd`} class="font-mono text-xs text-foreground">{known()}</Text>
                   </View>
                 </Surface>
-              )}
-            </If>
-            <Text
-              testID={`settings-agent-${props.runtime().id}-signin-note`}
-              class="text-xs text-muted-foreground"
-            >
-              {guidance().note}
-            </Text>
-          </View>
+              </View>
+            </Row>
+          )}
         </If>
-      </View>
+      </Surface>
+      <Text class="px-1 text-xs text-muted-foreground">{t("agents.neverReads", { product: brand.productName })}</Text>
     </View>
   );
 }
 
 /**
- * Settings > Agents list: projects each detected runtime from `DeviceView.runtimes` using the shared
- * `runtimeStatus` vocabulary without guessing unmeasured fields.
+ * Settings › Agents (master/detail): the CLIs that use the sign-in the user already has, and Pi, which uses the API
+ * keys added in Pi API keys. Statuses come from `runtimeStatus` only, never guessed from unmeasured fields.
  */
-export function AgentsPanel(props: { runtimes: readonly RuntimeView[] }) {
+export function AgentsPanel(props: AgentsPanelProps) {
+  const clis = () => props.runtimes.filter((runtime) => runtime.id !== "pi");
+  const pi = () => props.runtimes.find((runtime) => runtime.id === "pi");
+  const selected = () => clis().find((runtime) => runtime.id === settingsAgent()) ?? clis()[0];
+  const piStatus = () => {
+    const current = pi();
+    return current === undefined ? null : runtimeStatus(current);
+  };
+
   return (
-    <View testID="settings-agents" class="gap-1">
+    <View testID="settings-agents">
       <If
         when={props.runtimes.length > 0}
-        else={
-          <Empty
-            title={t("runtime.empty")}
-            description={t("runtime.emptyDetail")}
-          />
-        }
+        else={<Empty title={t("runtime.empty")} description={t("runtime.emptyDetail")} />}
       >
-        <View role="list" accessibilityLabel={t("settings.agents")} class="gap-1">
-          <Each of={props.runtimes} key={(runtime) => runtime.id}>
-            {(runtime, index) => (
-              <View class="gap-1">
-                <If when={index() > 0}>
-                  <Separator />
-                </If>
-                <AgentRow runtime={runtime} />
+        <View class="flex-row flex-wrap items-start gap-6">
+          <View class="w-64 shrink-0 gap-4">
+            <Section title={t("agents.usesSignIn")}>
+              <View role="list" accessibilityLabel={t("agents.usesSignIn")} class="p-1 gap-0.5">
+                <Each of={clis()} key={(runtime) => runtime.id}>
+                  {(runtime) => (
+                    <ListItem
+                      testID={`settings-agent-${runtime().id}`}
+                      title={runtimeDisplayName(runtime().id)}
+                      description={runtime().version ?? runtimeOutcomeText(runtime())}
+                      selected={selected()?.id === runtime().id}
+                      accessibilityLabel={statusLine(runtime(), runtimeStatus(runtime()))}
+                      onPress={() => selectSettingsAgent(runtime().id)}
+                      trailing={
+                        <View class="shrink-0">
+                          <Badge
+                            testID={`settings-agent-${runtime().id}-status`}
+                            variant={runtimeStatus(runtime()).variant}
+                            symbol={runtimeStatus(runtime()).symbol}
+                            label={runtimeStatus(runtime()).label}
+                          />
+                        </View>
+                      }
+                    />
+                  )}
+                </Each>
               </View>
-            )}
-          </Each>
+            </Section>
+            <Section title={t("agents.usesKeys")}>
+              <View class="p-1">
+                <ListItem
+                  testID="settings-agents-pi"
+                  title={runtimeDisplayName("pi")}
+                  description={t("agents.piDescription")}
+                  accessibilityLabel={t("agents.piOpen")}
+                  onPress={() => openSettings("agents/pi")}
+                  trailing={
+                    <View class="flex-row items-center gap-2">
+                      <If when={piStatus()}>
+                        {(status) => (
+                          <Badge testID="settings-agent-pi-status" variant={status().variant} symbol={status().symbol} label={status().label} />
+                        )}
+                      </If>
+                      <Icon name="chevronRight" size="sm" class="text-muted-foreground" />
+                    </View>
+                  }
+                />
+              </View>
+            </Section>
+          </View>
+          <View class="flex-1 min-w-72">
+            <If when={selected()}>
+              {(runtime) => (
+                <AgentDetail
+                  runtime={runtime()}
+                  onCheckAgain={props.onCheckAgain}
+                  checking={props.checking}
+                  checkDisabled={props.checkDisabled}
+                />
+              )}
+            </If>
+          </View>
         </View>
       </If>
     </View>

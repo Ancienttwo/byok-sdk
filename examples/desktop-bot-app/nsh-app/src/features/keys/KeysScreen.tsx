@@ -16,7 +16,7 @@ import {
   type PiModelApi,
   type ProviderModelCapability,
 } from "@byok-sdk/keys/model-route";
-import { effect, signal, Text, untracked, View } from "nsh";
+import { effect, signal, Text, untracked, View, type JSX } from "nsh";
 import {
   refusalOf,
   runLocked,
@@ -31,12 +31,6 @@ import { k8View, shellStart, startShell } from "../../store.ts";
 import {
   Badge,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
   Checkbox,
   Empty,
   Field,
@@ -44,9 +38,11 @@ import {
   ListItem,
   Select,
   Spinner,
+  Surface,
   Textarea,
   type ToastNotice,
 } from "../../ui/index.ts";
+import { Section } from "../settings/SettingsLayout.tsx";
 
 const CHOICE_KEYS: Readonly<Record<string, string>> = {
   "custom": "keys.choice.custom",
@@ -134,8 +130,8 @@ function ReceiptCard(props: { status: ProviderStatus }) {
           {t("keys.saved", { name: props.status.display_name })}
         </Text>
         <Badge
-          variant={props.status.secret_configured ? "success" : "neutral"}
-          symbol={props.status.secret_configured ? "✓" : "○"}
+          variant="quiet"
+          symbol={props.status.secret_configured ? "✓" : "–"}
           label={props.status.secret_configured ? t("keys.keyStored") : t("keys.noKey")}
         />
       </View>
@@ -159,12 +155,15 @@ function ReceiptCard(props: { status: ProviderStatus }) {
 
 export interface KeysScreenProps {
   onNotify?: (tone: "info" | "success" | "warning" | "danger", title: ToastNotice["title"], description?: ToastNotice["description"]) => void;
+  /** The leading side of the header row: the page's breadcrumb. */
+  leading?: JSX.Element;
 }
 
 /**
- * Keys management screen: stored provider list (`keys.list`), dynamic `@byok-sdk/keys/model-route`
- * provider form, stored-profile key replacement (`keys.submit` with ADR-052 D2 Option A pre-bridge
- * secret signal clearing), and the Host catalog model list (the store's shared `k8View`).
+ * Settings › Agents › Pi API keys (Settings-PiKeys board): the header row (`leading`, the page's breadcrumb) with Reload
+ * and Add key; the stored providers (`keys.list`) and the models Bots get from them (the store's shared `k8View`) on the
+ * left; on the right the dynamic `@byok-sdk/keys/model-route` provider form and stored-profile key replacement
+ * (`keys.submit` with ADR-052 D2 Option A pre-bridge secret signal clearing).
  */
 export function KeysScreen(props: KeysScreenProps) {
   const initialContext = buildContext(null);
@@ -491,248 +490,236 @@ export function KeysScreen(props: KeysScreenProps) {
 
   return (
     <View testID="keys-screen" class="gap-6">
-      {/* Stored Provider Profiles */}
-      <Card>
-        <CardHeader>
-          <View testID="keys-stored-header" class="flex-row items-center justify-between gap-3">
-            <View class="flex-1 min-w-0 gap-1">
-              <CardTitle>{t("keys.stored")}</CardTitle>
-              <CardDescription>
-                {t("keys.storedDescription")}
-              </CardDescription>
-            </View>
-            <View class="flex-row items-center gap-2">
-              <Button
-                testID="keys-new-btn"
-                variant="secondary"
-                size="sm"
-                disabled={busy()}
-                onPress={() => resetFormToStored(null, true)}
-              >
-                {t("keys.newProvider")}
-              </Button>
-              <Button
-                testID="keys-reload-btn"
-                variant="outline"
-                size="sm"
-                loading={busy()}
-                onPress={onReload}
-              >
-                {t("keys.reload")}
-              </Button>
-            </View>
-          </View>
-        </CardHeader>
-        <CardContent>
-          <If when={listed() === undefined}>
-            <Spinner label={t("keys.loading")} />
-          </If>
-          <If when={listed()?.refusal}>
-            {(refusal) => <RefusalBanner testID="keys-list-refusal" refusal={refusal()} />}
-          </If>
-          <If when={listed()?.statuses}>
-            {(statuses) => (
-              <If
-                when={statuses().length > 0}
-                else={
-                  <Empty
-                    title={t("keys.empty")}
-                    description={t("keys.emptyDescription")}
-                  />
-                }
-              >
-                <View class="gap-1.5">
-                  <Each of={statuses()} key={(status) => status.profile_ref}>
-                    {(status) => {
-                      const isSelected = () => editing()?.profile_ref === status().profile_ref;
-                      const keyLabel = () =>
-                        status().auth_mode === "none"
-                          ? t("keys.noKeyNeeded")
-                          : status().secret_configured
-                            ? t("keys.keyStoredShort")
-                            : t("keys.noKeyStored");
-                      return (
-                        <ListItem
-                          testID={`keys-stored-${status().profile_ref}`}
-                          selected={isSelected()}
-                          disabled={busy()}
-                          title={`${status().display_name} (${status().profile_ref})`}
-                          description={`${status().provider_kind} • ${status().model}`}
-                          accessibilityLabel={`${status().display_name} (${status().profile_ref})`}
-                          onPress={() => resetFormToStored(status(), true)}
-                          trailing={
-                            <View class="flex-row items-center gap-1.5">
-                              <If when={status().configuration_pending}>
-                                <Badge
-                                  variant="warning"
-                                  symbol="!"
-                                  label={t("keys.pendingKey")}
-                                />
-                              </If>
-                              <Badge
-                                variant={status().secret_configured ? "success" : "neutral"}
-                                symbol={status().secret_configured ? "✓" : "○"}
-                                label={keyLabel()}
-                              />
-                            </View>
-                          }
-                        />
-                      );
-                    }}
-                  </Each>
-                </View>
-              </If>
-            )}
-          </If>
-        </CardContent>
-      </Card>
-
-      {/* Model Route Configuration Form */}
-      <Card>
-        <CardHeader>
-          <CardTitle>{formTitle()}</CardTitle>
-          <CardDescription>
-            {t("keys.formDescription")}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Each of={visibleFields()} key={(field) => field.field}>
-            {(field) => {
-              // Capture invariant row field name once so draft() keystrokes update props in place
-              // instead of remounting the native control and dropping keyboard focus.
-              const fieldName = untracked(() => field().field);
-              return (
-                <Field
-                  label={t(`keys.field.${fieldName}`)}
-                  required={field().required}
-                  error={formatFieldError(field().error)}
-                >
-                  {renderFieldControl(fieldName)}
-                </Field>
-              );
-            }}
-          </Each>
-        </CardContent>
-        <CardFooter class="justify-between">
-          <Text class="text-xs text-muted-foreground">
-            {view().secret_configured ? t("keys.secretRetained") : t("keys.secretNew")}
-          </Text>
+      <View testID="keys-stored-header" class="flex-row flex-wrap items-center justify-between gap-3">
+        <View class="flex-1 min-w-48">{props.leading}</View>
+        <View class="flex-row items-center gap-2">
           <Button
-            testID="keys-save-btn"
-            variant="primary"
+            testID="keys-reload-btn"
+            variant="outline"
+            size="sm"
             loading={busy()}
-            disabled={busy() || startFailed() || !view().valid}
-            onPress={submitRoute}
+            onPress={onReload}
           >
-            {t("common.save")}
+            {t("keys.reload")}
           </Button>
-        </CardFooter>
-      </Card>
+          <Button
+            testID="keys-new-btn"
+            size="sm"
+            disabled={busy()}
+            onPress={() => resetFormToStored(null, true)}
+          >
+            {t("keys.newProvider")}
+          </Button>
+        </View>
+      </View>
 
-      {/* Replace Key Form (stored profile with credential auth) */}
-      <If when={replaceableStored()}>
-        {(stored) => (
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("keys.replaceTitle", { name: stored().display_name })}</CardTitle>
-              <CardDescription>
-                {t("keys.replaceDescription")}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Field label={t("keys.newKey")} required>
-                <View class="flex-row items-center gap-2">
-                  <View class="flex-1">
-                    <Input
-                      testID="keys-replace-secret"
-                      variant="masked"
-                      value={replaceSecret()}
-                      disabled={busy()}
-                      placeholder="sk-..."
-                      accessibilityLabel={t("keys.newKey")}
-                      onChange={(e) => replaceSecret.set(e.value)}
-                      onSubmit={submitReplace}
-                    />
-                  </View>
-                  <Button
-                    testID="keys-replace-submit"
-                    variant="secondary"
-                    loading={busy()}
-                    disabled={busy() || startFailed() || replaceSecret() === ""}
-                    onPress={submitReplace}
+      <View class="flex-row flex-wrap items-start gap-6">
+        <View class="w-64 shrink-0 gap-6">
+          {/* Stored Provider Profiles */}
+          <Section title={t("keys.stored")} help={[t("keys.storedDescription")]}>
+            <View class="p-1 gap-0.5">
+              <If when={listed() === undefined}>
+                <Spinner label={t("keys.loading")} />
+              </If>
+              <If when={listed()?.refusal}>
+                {(refusal) => <RefusalBanner testID="keys-list-refusal" refusal={refusal()} />}
+              </If>
+              <If when={listed()?.statuses}>
+                {(statuses) => (
+                  <If
+                    when={statuses().length > 0}
+                    else={
+                      <Empty
+                        title={t("keys.empty")}
+                        description={t("keys.emptyDescription")}
+                      />
+                    }
                   >
-                    {t("keys.replace")}
-                  </Button>
-                </View>
-              </Field>
-            </CardContent>
-          </Card>
-        )}
-      </If>
-
-      {/* Custody Submission Receipt or Refusal */}
-      <If when={receiptOutcome()}>
-        {(receipt) => <ReceiptCard status={receipt()} />}
-      </If>
-      <If when={refusalOutcome()}>
-        {(refusal) => <RefusalBanner testID="keys-refusal" refusal={refusal()} />}
-      </If>
-
-      {/* Host-Projected Bot Models */}
-      <Card>
-        <CardHeader>
-          <View testID="keys-models-header" class="flex-row items-center justify-between gap-3">
-            <View class="flex-1 min-w-0 gap-1">
-              <CardTitle>{t("keys.models")}</CardTitle>
-              <CardDescription>
-                {t("keys.modelsDescription")}
-              </CardDescription>
+                    <View role="list" accessibilityLabel={t("keys.stored")} class="gap-0.5">
+                      <Each of={statuses()} key={(status) => status.profile_ref}>
+                        {(status) => {
+                          const isSelected = () => editing()?.profile_ref === status().profile_ref;
+                          const keyLabel = () =>
+                            status().auth_mode === "none"
+                              ? t("keys.noKeyNeeded")
+                              : status().secret_configured
+                                ? t("keys.keyStoredShort")
+                                : t("keys.noKeyStored");
+                          return (
+                            <ListItem
+                              testID={`keys-stored-${status().profile_ref}`}
+                              selected={isSelected()}
+                              disabled={busy()}
+                              title={`${status().display_name} (${status().profile_ref})`}
+                              description={`${status().provider_kind} • ${status().model}`}
+                              accessibilityLabel={`${status().display_name} (${status().profile_ref}), ${keyLabel()}`}
+                              onPress={() => resetFormToStored(status(), true)}
+                              trailing={
+                                <View class="items-end gap-1">
+                                  <If when={status().configuration_pending}>
+                                    <Badge
+                                      variant="warning"
+                                      symbol="!"
+                                      label={t("keys.pendingKey")}
+                                    />
+                                  </If>
+                                  <Badge
+                                    variant={status().secret_configured || status().auth_mode === "none" ? "quiet" : "warning"}
+                                    symbol={status().secret_configured ? "✓" : status().auth_mode === "none" ? "–" : "▲"}
+                                    label={keyLabel()}
+                                  />
+                                </View>
+                              }
+                            />
+                          );
+                        }}
+                      </Each>
+                    </View>
+                  </If>
+                )}
+              </If>
             </View>
+          </Section>
+
+          {/* Host-Projected Bot Models */}
+          <View class="gap-1.5">
+            <View testID="keys-models-header" class="flex-row items-center justify-between gap-2 px-4">
+              <Text role="header" accessibilityLevel={2} class="flex-1 min-w-0 text-xs font-semibold text-muted-foreground">
+                {t("keys.models")}
+              </Text>
+              <Button
+                testID="keys-models-refresh-btn"
+                variant="ghost"
+                size="sm"
+                loading={k8View.loading()}
+                onPress={() => k8View.refetch()}
+              >
+                {t("keys.refreshModels")}
+              </Button>
+            </View>
+            <Surface class="p-1 gap-0.5">
+              <If when={k8View.loading() && k8View() === undefined}>
+                <Spinner label={t("keys.modelsLoading")} />
+              </If>
+              <If when={k8ViewRefusal()}>
+                {(refusal) => <RefusalBanner testID="keys-models-refusal" refusal={refusal()} />}
+              </If>
+              <If when={k8View()}>
+                {(data) => (
+                  <If
+                    when={data().models.length > 0}
+                    else={
+                      <Empty
+                        title={t("keys.modelsEmpty")}
+                        description={t("keys.modelsEmptyDescription")}
+                      />
+                    }
+                  >
+                    <View role="list" accessibilityLabel={t("keys.models")} class="gap-0.5">
+                      <Each of={data().models} key={(model) => model.id}>
+                        {(model) => (
+                          <ListItem
+                            testID={`keys-bot-model-${model().id}`}
+                            title={model().label}
+                            description={model().id}
+                          />
+                        )}
+                      </Each>
+                    </View>
+                  </If>
+                )}
+              </If>
+            </Surface>
+            <Text class="px-4 text-xs text-muted-foreground">{t("keys.modelsDescription")}</Text>
+          </View>
+        </View>
+
+        <View class="flex-1 min-w-72 gap-4">
+          {/* Model Route Configuration Form */}
+          <View class="gap-1">
+            <Text role="header" accessibilityLevel={2} class="text-lg font-semibold text-foreground">{formTitle()}</Text>
+            <Text class="text-xs text-muted-foreground">{t("keys.formDescription")}</Text>
+          </View>
+          <Surface class="p-4 gap-3">
+            <Each of={visibleFields()} key={(field) => field.field}>
+              {(field) => {
+                // Capture invariant row field name once so draft() keystrokes update props in place
+                // instead of remounting the native control and dropping keyboard focus.
+                const fieldName = untracked(() => field().field);
+                return (
+                  <Field
+                    label={t(`keys.field.${fieldName}`)}
+                    required={field().required}
+                    error={formatFieldError(field().error)}
+                  >
+                    {renderFieldControl(fieldName)}
+                  </Field>
+                );
+              }}
+            </Each>
+          </Surface>
+          <View class="flex-row flex-wrap items-center justify-between gap-3">
+            <Text class="flex-1 min-w-40 text-xs text-muted-foreground">
+              {view().secret_configured ? t("keys.secretRetained") : t("keys.secretNew")}
+            </Text>
             <Button
-              testID="keys-models-refresh-btn"
-              variant="outline"
-              size="sm"
-              loading={k8View.loading()}
-              onPress={() => k8View.refetch()}
+              testID="keys-save-btn"
+              variant="primary"
+              loading={busy()}
+              disabled={busy() || startFailed() || !view().valid}
+              onPress={submitRoute}
             >
-              {t("keys.refreshModels")}
+              {t("common.save")}
             </Button>
           </View>
-        </CardHeader>
-        <CardContent>
-          <If when={k8View.loading() && k8View() === undefined}>
-            <Spinner label={t("keys.modelsLoading")} />
-          </If>
-          <If when={k8ViewRefusal()}>
-            {(refusal) => <RefusalBanner testID="keys-models-refusal" refusal={refusal()} />}
-          </If>
-          <If when={k8View()}>
-            {(data) => (
-              <If
-                when={data().models.length > 0}
-                else={
-                  <Empty
-                    title={t("keys.modelsEmpty")}
-                    description={t("keys.modelsEmptyDescription")}
-                  />
-                }
+
+          {/* Replace Key Form (stored profile with credential auth) */}
+          <If when={replaceableStored()}>
+            {(stored) => (
+              <Section
+                title={t("keys.replaceTitle", { name: stored().display_name })}
+                help={[t("keys.replaceDescription")]}
               >
-                <View class="gap-1.5">
-                  <Each of={data().models} key={(model) => model.id}>
-                    {(model) => (
-                      <ListItem
-                        testID={`keys-bot-model-${model().id}`}
-                        title={model().label}
-                        description={model().id}
-                      />
-                    )}
-                  </Each>
+                <View class="p-4">
+                  <Field label={t("keys.newKey")} required>
+                    <View class="flex-row items-center gap-2">
+                      <View class="flex-1">
+                        <Input
+                          testID="keys-replace-secret"
+                          variant="masked"
+                          value={replaceSecret()}
+                          disabled={busy()}
+                          placeholder="sk-..."
+                          accessibilityLabel={t("keys.newKey")}
+                          onChange={(e) => replaceSecret.set(e.value)}
+                          onSubmit={submitReplace}
+                        />
+                      </View>
+                      <Button
+                        testID="keys-replace-submit"
+                        variant="secondary"
+                        loading={busy()}
+                        disabled={busy() || startFailed() || replaceSecret() === ""}
+                        onPress={submitReplace}
+                      >
+                        {t("keys.replace")}
+                      </Button>
+                    </View>
+                  </Field>
                 </View>
-              </If>
+              </Section>
             )}
           </If>
-        </CardContent>
-      </Card>
+
+          {/* Custody Submission Receipt or Refusal */}
+          <If when={receiptOutcome()}>
+            {(receipt) => <ReceiptCard status={receipt()} />}
+          </If>
+          <If when={refusalOutcome()}>
+            {(refusal) => <RefusalBanner testID="keys-refusal" refusal={refusal()} />}
+          </If>
+        </View>
+      </View>
     </View>
   );
 }

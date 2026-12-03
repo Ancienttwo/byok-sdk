@@ -5,6 +5,7 @@ import {
   runtimeSignInGuidance,
   runtimeStatus,
   runtimeStatusMeta,
+  runtimeStatusNeedsAttention,
 
 } from "./runtimeStatus.ts";
 import { skillsTranslations } from "./skillsLabels.ts";
@@ -179,14 +180,25 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
 
     await app.press("id:settings-nav-device");
     await app.waitFor("id:settings-device");
-    expect(app.shows("text:Running, connected")).toBe(true);
+    expect(app.shows("id:settings-device-status >> text:Running, connected")).toBe(true);
+    // The device's facts stay under Technical details until the user opens it.
+    expect(app.shows("text:Not measured: no observation yet")).toBe(false);
+    expect(app.accessibility("id:settings-device-details")?.expanded).toBe(false);
+    await app.press("id:settings-device-details");
     expect(app.shows("text:Not measured: no observation yet")).toBe(true);
-    expect(app.accessibility("id:settings-runtime-pi-verdict")?.label).toBe("allow");
-    expect(app.accessibility("id:settings-runtime-codex-verdict")?.label).toBe("none reported");
-    expect(app.shows("text:Not installed")).toBe(true);
+    expect(app.shows("text:dev-1")).toBe(true);
+    // Agents on this device use the shared status glyphs; a missing CLI is quiet, not a warning.
+    expect(app.shows("text:Agents on this device")).toBe(true);
+    expect(app.accessibility("id:settings-runtime-pi-status")?.label).toBe("not checked");
+    expect(app.shows("id:settings-runtime-pi >> text:Pi · 1.3.0")).toBe(true);
+    expect(app.accessibility("id:settings-runtime-codex-status")?.label).toBe("not installed");
+    expect(app.shows("id:settings-runtime-codex-status >> text:■")).toBe(true);
+    expect(app.shows("id:settings-attention")).toBe(false);
     expect(app.texts().join(" ")).not.toContain("not on PATH");
-    expect(app.accessibility("id:settings-doctor-worst")?.label).toBe("warn");
-    expect(app.shows("text:Runtimes")).toBe(true);
+    // Health checks: a count of the passed checks, then each check that did not pass.
+    expect(app.shows("id:settings-doctor-summary >> text:1 of 2 checks passed")).toBe(true);
+    expect(app.accessibility("id:settings-check-runtimes-status")?.label).toBe("Warning");
+    expect(app.shows("id:settings-check-config")).toBe(false);
     expect(app.texts().join(" ")).not.toContain("codex not found");
 
     await app.wait(50);
@@ -237,11 +249,22 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     });
     await app.keyboard.press("mod+,");
     await app.press("id:settings-nav-mcp");
-    await app.waitFor("text:Registry revision revision-1");
-    expect(app.shows("text:Claude Code and Codex also load your own MCP settings.")).toBe(true);
-    expect(app.shows("text:Ready")).toBe(true);
+    await app.waitFor("id:mcp-toolset-docs");
+    expect(app.shows("id:mcp-own-settings >> text:Claude Code and Codex also load the MCP servers you set up for them yourself.")).toBe(true);
+    expect(app.shows("id:mcp-toolset-docs-status >> text:●")).toBe(true);
+    expect(app.accessibility("id:mcp-toolset-docs-status")?.label).toBe("Ready");
+    expect(app.accessibility("id:mcp-toolset-docs")?.selected).toBe(true);
+    expect(app.shows("id:mcp-detail-exposure >> text:Show all tools")).toBe(true);
+    expect(app.shows("id:mcp-detail-approved >> text:read")).toBe(true);
+    // The servers, commands and revisions stay under Technical details.
+    expect(app.shows("text:/opt/mcp/docs")).toBe(false);
+    await app.press("id:mcp-detail-details");
+    expect(app.shows("text:/opt/mcp/docs")).toBe(true);
+    expect(app.shows("text:revision-1")).toBe(true);
 
-    await app.press("text:Edit");
+    await app.press("id:mcp-edit");
+    expect(app.shows("id:mcp-detail")).toBe(false);
+    expect(app.shows("id:mcp-editor")).toBe(true);
     expect(app.value("id:mcp-server-command-0")).toBe("/opt/mcp/docs");
     await app.press("id:mcp-pick-executable-0");
     expect(app.value("id:mcp-server-command-0")).toBe("/opt/mcp/docs");
@@ -258,12 +281,13 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     });
 
     await app.press("id:mcp-reload");
-    await app.waitFor("text:Registry revision revision-2");
+    await app.waitFor("id:mcp-detail");
+    await app.waitFor("text:revision-2");
     expect(count(calls, "settings.reloadToolsets")).toBe(1);
     expect(app.shows("id:mcp-error")).toBe(false);
-    await app.press("text:Edit");
+    await app.press("id:mcp-edit");
     await app.press("id:mcp-save");
-    await app.waitFor("text:Registry revision revision-3");
+    await app.waitFor("id:mcp-empty");
     const savedParams = calls.filter((call) => call.method === "settings.saveToolset").at(-1)?.params;
     expect(savedParams?.expectedRevision).toBe("revision-2");
     expect(Object.hasOwn(savedParams, "botAdmitted")).toBe(false);
@@ -314,20 +338,21 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       library = { revision: "r3", skills: [] };
       return { ok: true, library };
     });
-    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Missing"));
+    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Folder missing"));
 
     await app.press("id:skill-review-remove");
     await app.waitFor("id:skills-remove-dialog");
     library = { revision: "r2", skills: [invalid] };
     await app.press("id:skills-remove-confirm");
-    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Invalid"));
+    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Can’t be used"));
     await app.waitFor("id:skills-remove-dialog", { state: "gone" });
     expect(skillParams(calls, "settings.removeSkill")).toEqual([{ id: "review", expectedRevision: "r1" }]);
     expect(app.shows(`id:skills-error >> text:${SKILLS_CONFLICT}`)).toBe(true);
+    await app.press("id:skill-review-details");
     expect(app.shows("id:skill-review >> text:entry_missing: no SKILL.md")).toBe(true);
 
     await app.press("id:skill-review-remove");
-    await app.waitUntil(() => app.shows("id:skills-remove-entry >> text:entry_missing: no SKILL.md"));
+    await app.waitUntil(() => app.shows("id:skills-remove-entry-status >> text:Can’t be used"));
     await app.press("id:skills-remove-confirm");
     await app.waitUntil(() => !app.shows("id:skill-review"));
     expect(skillParams(calls, "settings.removeSkill")).toEqual([
@@ -399,9 +424,9 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     });
     await app.keyboard.press("mod+,");
     await app.press("id:settings-nav-skills");
-    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Missing"));
+    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Folder missing"));
     await app.press("id:skills-reload");
-    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Invalid"));
+    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Can’t be used"));
     expect(count(calls, "settings.reloadSkills")).toBe(1);
 
     const { en } = skillsTranslations;
@@ -612,7 +637,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.keyboard.press("mod+,");
     await app.press("id:settings-nav-device");
     await app.waitFor("id:settings-diagnostics-note");
-    expect(app.shows("text:Start or restart the Host to export diagnostics.")).toBe(true);
+    expect(app.shows("id:settings-diagnostics-note >> text:Diagnostics can be exported once the app is running.")).toBe(true);
     expect(app.enabled("id:settings-diagnostics-btn")).toBe(false);
     expect(app.enabled("id:settings-refresh")).toBe(false);
     await app.wait(50);
@@ -621,22 +646,22 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(count(calls, "settings.exportDiagnostics")).toBe(0);
   });
 
-  test("at the 840 px minimum window width, the version policy and agent status badges stay inside their rows", async () => {
+  test("at the 840 px minimum window width, the agent status badges stay inside their rows", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", { platform: "linux", width: 840, height: 560, modules: settingsShell(calls) });
     await app.keyboard.press("mod+,");
     await app.press("id:settings-nav-device");
-    await app.waitFor("id:settings-runtime-codex-verdict");
+    await app.waitFor("id:settings-runtime-codex-status");
     for (const id of ["pi", "codex"]) {
       const row = app.layout(`id:settings-runtime-${id}`)!;
-      const badge = app.layout(`id:settings-runtime-${id}-verdict`)!;
+      const badge = app.layout(`id:settings-runtime-${id}-status`)!;
       expect(badge.x + badge.width <= row.x + row.width).toBe(true);
     }
     await app.press("id:settings-nav-agents");
     await app.waitFor("id:settings-agent-codex-status");
-    for (const id of ["pi", "codex"]) {
-      const agentRow = app.layout(`id:settings-agent-${id}`)!;
-      const agentBadge = app.layout(`id:settings-agent-${id}-status`)!;
+    for (const [row, badge] of [["settings-agents-pi", "settings-agent-pi-status"], ["settings-agent-codex", "settings-agent-codex-status"]]) {
+      const agentRow = app.layout(`id:${row}`)!;
+      const agentBadge = app.layout(`id:${badge}`)!;
       expect(agentBadge.x + agentBadge.width <= agentRow.x + agentRow.width).toBe(true);
     }
   });
@@ -724,29 +749,58 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.press("id:settings-nav-agents");
     await app.waitFor("id:settings-agents");
 
-    expect(app.accessibility("id:settings-agent-claude-status")?.label).toBe("signed out");
-    expect(app.shows("id:settings-agent-claude-signin-cmd")).toBe(true);
-    expect(app.shows("text:claude auth login")).toBe(true);
-    expect(app.shows("text:Executable (PATH)")).toBe(true);
-    expect(app.shows("id:settings-agent-claude-executable")).toBe(true);
-    expect(app.accessibility("id:settings-agent-claude-executable")?.label).toBe("Executable (PATH): /usr/local/bin/claude");
-    expect(app.shows("text:Copy")).toBe(false);
-
-    expect(app.accessibility("id:settings-agent-codex-status")?.label).toBe("signed out");
-    expect(app.shows("text:codex login")).toBe(true);
-    expect(app.shows("id:settings-agent-codex-qualified")).toBe(true);
-    expect(app.shows("id:settings-agent-codex-upgrade")).toBe(true);
-
-    expect(app.accessibility("id:settings-agent-opencode-status")?.label).toBe("not checked");
-    expect(app.shows("id:settings-agent-opencode-signin-cmd")).toBe(false);
-    expect(app.shows("text:Sign in with the CLI's own command")).toBe(true);
-
-    expect(app.accessibility("id:settings-agent-grok-status")?.label).toBe("check timed out");
-    expect(app.accessibility("id:settings-agent-dsh-status")?.label).toBe("version blocked");
-    expect(app.accessibility("id:settings-agent-agy-status")?.label).toBe("not installed");
-    expect(app.accessibility("id:settings-agent-pi-status")?.label).toBe("can't run");
-    expect(app.shows("text:The runtime’s environment could not be loaded.")).toBe(true);
+    // Each status shows the glyph and label of runtimeStatus.ts (StatusGlyphs board), and only warn and bad ones are
+    // coloured: the label never depends on colour alone.
+    const glyphs = [
+      ["claude", "▲", "signed out"],
+      ["codex", "▲", "signed out"],
+      ["opencode", "?", "not checked"],
+      ["grok", "◐", "check timed out"],
+      ["dsh", "⊘", "version blocked"],
+      ["agy", "■", "not installed"],
+      ["pi", "✕", "can't run"],
+    ] as const;
+    for (const [id, symbol, label] of glyphs) {
+      expect(app.accessibility(`id:settings-agent-${id}-status`)?.label).toBe(label);
+      expect(app.shows(`id:settings-agent-${id}-status >> text:${symbol}`)).toBe(true);
+    }
+    // The CLIs use the person's own sign-in; Pi is the one agent that uses API keys, and opens them.
+    expect(app.shows("id:settings-agent-pi")).toBe(false);
+    expect(app.shows("id:settings-agents-pi")).toBe(true);
     expect(app.texts().join(" ")).not.toContain("runtime_environment_unavailable");
+
+    // The first CLI is selected: a signed-out agent says so, and shows its known login command as text, never a copy
+    // button (ADR-052 D2: the app has no clipboard capability).
+    expect(app.accessibility("id:settings-agent-claude")?.selected).toBe(true);
+    expect(app.accessibility("id:settings-agent-detail-status")?.label).toBe("signed out");
+    expect(app.shows("id:settings-agent-claude-notice")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-signin-cmd >> text:claude auth login")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-check-again")).toBe(false);
+    expect(app.shows("text:Copy")).toBe(false);
+    expect(app.shows("text:/usr/local/bin/claude")).toBe(false);
+    await app.press("id:settings-agent-claude-details");
+    expect(app.accessibility("id:settings-agent-claude-details")?.expanded).toBe(true);
+    expect(app.shows("text:/usr/local/bin/claude")).toBe(true);
+
+    await app.press("id:settings-agent-codex");
+    expect(app.accessibility("id:settings-agent-codex")?.selected).toBe(true);
+    expect(app.shows("id:settings-agent-codex-signin-cmd >> text:codex login")).toBe(true);
+    expect(app.shows("id:settings-agent-codex-upgrade")).toBe(true);
+    expect(app.shows("text:0.49.0")).toBe(false);
+    await app.press("id:settings-agent-codex-details");
+    expect(app.shows("text:0.49.0")).toBe(true);
+
+    // A CLI without a known login command shows no command, only its note and Check again.
+    for (const id of ["opencode", "grok", "dsh", "agy"]) {
+      await app.press(`id:settings-agent-${id}`);
+      expect(app.shows(`id:settings-agent-${id}-signin-cmd`)).toBe(false);
+      expect(app.shows(`id:settings-agent-${id}-signin-note`)).toBe(true);
+      expect(app.enabled(`id:settings-agent-${id}-check-again`)).toBe(true);
+    }
+    expect(app.shows("id:settings-agent-agy-signin-note >> text:Install Antigravity, then choose Check again.")).toBe(true);
+    await app.press("id:settings-agent-opencode");
+    expect(app.shows("id:settings-agent-opencode-signin-note >> text:Sign in with OpenCode itself, then choose Check again.")).toBe(true);
+    expect(app.shows("id:settings-agent-opencode-notice")).toBe(false);
 
     // Initial load sends default (no checkAuth: true).
     const initialCalls = calls.filter((call) => call.method === "settings.device");
@@ -754,18 +808,55 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(initialCalls[0]?.params).toBeNull();
 
     // Check again sends { checkAuth: true } without reading settings.get again (General read it once on the way).
-    await app.press("id:settings-agents-check-again");
+    await app.press("id:settings-agent-opencode-check-again");
     await app.waitUntil(() => checked && app.accessibility("id:settings-agent-claude-status")?.label === "signed in");
-    expect(app.shows("id:settings-agent-claude-signin")).toBe(false);
+    expect(app.shows("id:settings-agent-claude-status >> text:✓")).toBe(true);
     expect(count(calls, "settings.get")).toBe(1);
     const deviceCalls = calls.filter((call) => call.method === "settings.device");
     expect(deviceCalls).toHaveLength(2);
     expect(deviceCalls[1]?.params).toEqual({ checkAuth: true });
+    await app.press("id:settings-agent-claude");
+    expect(app.shows("id:settings-agent-claude-notice")).toBe(false);
 
-    // Refresh stays on the default no-probe call.
-    await app.press("id:settings-refresh");
+    // Device's Check again stays on the default no-probe call.
+    await app.press("id:settings-nav-device");
     await app.waitUntil(() => count(calls, "settings.device") === 3);
-    expect(calls.filter((call) => call.method === "settings.device")[2]?.params).toBeNull();
+    await app.press("id:settings-refresh");
+    await app.waitUntil(() => count(calls, "settings.device") === 4);
+    expect(calls.filter((call) => call.method === "settings.device").slice(2).map((call) => call.params)).toEqual([null, null]);
+  });
+
+  test("Device lists what needs attention first, and its Open Agents shows that agent", async () => {
+    const calls: Call[] = [];
+    const signedOut: RuntimeView = { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: false };
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      modules: settingsShell(calls, {
+        device: () => ({
+          ...DEVICE,
+          runtimes: [...DEVICE.runtimes, signedOut],
+          doctor: { ...DEVICE.doctor, worst: "fail", checks: [...DEVICE.doctor.checks, { id: "journal", status: "fail", summary: "x" }] },
+        }),
+      }),
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-device");
+    await app.waitFor("id:settings-attention");
+    expect(app.shows("id:settings-attention-claude >> text:Claude Code is signed out")).toBe(true);
+    expect(app.shows("id:settings-attention-journal >> text:Journal check failed")).toBe(true);
+    // A missing CLI is quiet: it waits on nothing.
+    expect(app.shows("id:settings-attention-codex")).toBe(false);
+    expect(app.shows("id:settings-doctor-summary >> text:1 of 3 checks passed")).toBe(true);
+    const attention = app.layout("id:settings-attention")!;
+    const checks = app.layout("id:settings-checks")!;
+    expect(attention.y < checks.y || attention.x < checks.x).toBe(true);
+
+    await app.press("id:settings-attention-claude-open");
+    await app.waitFor("id:settings-agent-detail");
+    expect(app.accessibility("id:settings-agent-claude")?.selected).toBe(true);
+    expect(app.shows("id:settings-agent-claude-notice")).toBe(true);
   });
 
   test("a Host that restarts while Settings stays mounted gets the default read without replaying checkAuth", async () => {
@@ -949,6 +1040,17 @@ describe("in-app updates (#2462)", () => {
 
 describe("runtimeStatus shared vocabulary (#2543)", () => {
   test("maps every runtime state to its unique vocabulary entry with symbol and label", () => {
+    const GLYPHS: Readonly<Record<string, readonly [symbol: string, attention: boolean]>> = {
+      "signed-in": ["✓", false],
+      "signed-out": ["▲", true],
+      "not-checked": ["?", false],
+      "check-timed-out": ["◐", false],
+      "untested-version": ["!", true],
+      "version-blocked": ["⊘", true],
+      "not-installed": ["■", false],
+      "cant-run": ["✕", true],
+      "rejected-during-turn": ["▲", true],
+    };
     const cases: Array<[Parameters<typeof runtimeStatus>[0], Parameters<typeof runtimeStatus>[1], string, string]> = [
       [{ outcome: "available", verdict: "allow", authPresent: true }, undefined, "signed-in", "signed in"],
       [{ outcome: "available", verdict: "allow", authPresent: false }, undefined, "signed-out", "signed out"],
@@ -964,7 +1066,10 @@ describe("runtimeStatus shared vocabulary (#2543)", () => {
       const meta = runtimeStatus(input, options);
       expect(meta.key).toBe(expectedKey);
       expect(meta.label).toBe(expectedLabel);
-      expect(meta.symbol.length).toBeGreaterThan(0);
+      expect(meta.symbol).toBe(GLYPHS[meta.key]![0]);
+      // Only a status that waits on the user is coloured (StatusGlyphs board); the others are quiet.
+      expect(runtimeStatusNeedsAttention(meta)).toBe(GLYPHS[meta.key]![1]);
+      expect(meta.variant === "quiet").toBe(!GLYPHS[meta.key]![1]);
       expect(runtimeStatusMeta(meta.key)).toEqual(meta);
     }
   });

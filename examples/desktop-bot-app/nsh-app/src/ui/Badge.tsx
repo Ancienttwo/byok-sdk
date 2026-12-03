@@ -5,6 +5,7 @@ import type { SupervisedHostState } from "../../../src/bridge/protocol.ts";
 import { cx, HOST_STATE_META, type BadgeVariant } from "./tokens.ts";
 
 const VARIANT_CLASSES: Readonly<Record<BadgeVariant, string>> = {
+  quiet: "bg-transparent",
   neutral: "bg-secondary",
   primary: "bg-badge-primary",
   success: "bg-badge-success",
@@ -18,6 +19,7 @@ const VARIANT_CLASSES: Readonly<Record<BadgeVariant, string>> = {
 };
 
 const TEXT_CLASSES: Readonly<Record<BadgeVariant, string>> = {
+  quiet: "text-muted-foreground",
   neutral: "text-secondary-foreground",
   primary: "text-foreground",
   success: "text-foreground",
@@ -38,10 +40,15 @@ export interface BadgeProps {
   testID?: string;
 }
 
-/** Semantic status pill pairing color with explicit text label and optional symbol. */
+/**
+ * Semantic status pill pairing color with explicit text label and optional symbol. `quiet` is the status that needs
+ * nothing from the user: no fill and no inset, the symbol and label in the secondary text color (StatusGlyphs board).
+ */
 export function Badge(props: BadgeProps) {
   const variant = () => props.variant ?? "neutral";
   const size = () => props.size ?? "sm";
+  const quiet = () => variant() === "quiet";
+  const textClass = () => cx("text-xs leading-none", quiet() ? "font-normal" : "font-medium", TEXT_CLASSES[variant()]);
   return (
     <View
       testID={props.testID}
@@ -49,16 +56,17 @@ export function Badge(props: BadgeProps) {
       accessibilityLabel={props.label}
       class={cx(
         "flex-row items-center rounded-full",
-        size() === "sm" ? "h-5 px-2 gap-1" : "h-6 px-2.5 gap-1.5",
+        size() === "sm" ? "h-5 gap-1" : "h-6 gap-1.5",
+        quiet() ? "px-0" : size() === "sm" ? "px-2" : "px-2.5",
         VARIANT_CLASSES[variant()],
       )}
     >
       <If when={Boolean(props.symbol)}>
-        <Text class={cx("text-xs font-medium leading-none", TEXT_CLASSES[variant()])}>
+        <Text class={textClass()}>
           {props.symbol}
         </Text>
       </If>
-      <Text class={cx("text-xs font-medium leading-none", TEXT_CLASSES[variant()])}>
+      <Text class={textClass()}>
         {props.label}
       </Text>
     </View>

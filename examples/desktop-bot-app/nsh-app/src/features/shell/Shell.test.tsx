@@ -190,7 +190,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       ["settings-nav-skills", "settings-page-skills"],
       ["settings-nav-mcp", "settings-mcp-card"],
       ["settings-nav-updates", "update-card"],
-      ["settings-nav-recovery", "settings-recovery-nothing"],
+      ["settings-nav-recovery", "settings-recovery"],
     ];
     for (const [nav, page] of pages) {
       await app.press(`id:${nav}`);
@@ -485,16 +485,20 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("text:Restore data of version 0.45.0")).toBe(true);
     expect(app.shows("id:recovery-start-fresh-btn")).toBe(true);
 
-    // Settings › Recovery shows the same card once, in place of the banner.
-    await app.keyboard.press("mod+,");
-    await app.press("id:settings-nav-recovery");
-    await app.waitFor("id:settings-page-recovery");
-    expect(app.count("id:shell-recovery-panel")).toBe(1);
-    expect(app.shows("id:settings-recovery-nothing")).toBe(false);
-
     await app.press("id:recovery-export-diagnostics");
     await app.waitFor("id:recovery-export-diagnostics-status");
     expect(app.shows("text:Written to /tmp/byok-diagnostics.json")).toBe(true);
+
+    // Settings › Recovery (#2700) shows the snapshot and Start fresh itself, in place of the banner, with no update
+    // content; the steps below run on that page.
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-recovery");
+    await app.waitFor("id:settings-recovery");
+    expect(app.count("id:shell-recovery-panel")).toBe(0);
+    expect(app.count("id:recovery-restore-btn")).toBe(1);
+    expect(app.shows("id:update-card")).toBe(false);
+    await app.waitFor("text:Snapshot from version 0.45.0");
+    await app.waitUntil(() => app.enabled("id:recovery-restore-btn") && app.enabled("id:recovery-start-fresh-btn"));
 
     // Escape closes alertdialog without running shell.restore.
     await app.press("id:recovery-restore-btn");

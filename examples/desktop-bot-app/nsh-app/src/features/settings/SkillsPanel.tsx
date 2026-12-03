@@ -1,10 +1,12 @@
 import { cleanup, Text, View, type ViewRef } from "nsh";
+import brand from "../../../../brand.config.ts";
 import type { SkillBot, SkillsLibraryView, SkillsMutationResult } from "../../../../src/host/settings/types.ts";
 import { t } from "../../i18n.ts";
 import {
-  Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Dialog, Field, Input, Separator, Spinner,
+  Badge, Button, cx, Dialog, Field, Input, Spinner, Surface,
   type BadgeVariant,
 } from "../../ui/index.ts";
+import { PageIntro, Section, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
 
 export type Skill = SkillsLibraryView["skills"][number];
 export type SkillsFailure = string | Exclude<SkillsMutationResult, { readonly ok: true }>;
@@ -32,22 +34,48 @@ export interface SkillsPanelProps {
   onCancelRemove: () => void;
 }
 
+type StatusKey = "found" | "verified" | "missing" | "invalid";
+
+/** StatusGlyphs: a usable skill is quiet; only a skill that blocks its Bots is coloured (DESIGN.md §17). */
 const STATUS_BADGE = {
-  verified: { variant: "success", symbol: "✓" },
-  missing: { variant: "warning", symbol: "!" },
+  found: { variant: "quiet", symbol: "✓" },
+  verified: { variant: "quiet", symbol: "✓" },
+  missing: { variant: "danger", symbol: "▲" },
   invalid: { variant: "danger", symbol: "✕" },
-} as const satisfies Record<Skill["status"], { variant: BadgeVariant; symbol: string }>;
+} as const satisfies Record<StatusKey, { variant: BadgeVariant; symbol: string }>;
+
+const isFolder = (skill: Skill) => "path" in skill.source;
+
+/** A usable folder was found; a usable pack was verified against its recorded content. */
+function statusKey(skill: Skill): StatusKey {
+  if (skill.status === "verified") return isFolder(skill) ? "found" : "verified";
+  return skill.status === "missing" && isFolder(skill) ? "missing" : "invalid";
+}
 
 const botNames = (bots: readonly SkillBot[]) => bots.map(({ name }) => name).join(", ");
 
-const brokenSkill = (skill: Skill) => (skill.status === "verified" ? null : skill);
+function skillName(skill: Skill): string {
+  return skill.status === "verified" && skill.packVersion !== undefined
+    ? t("skills.nameVersion", { name: skill.id, version: skill.packVersion })
+    : skill.id;
+}
 
-function sourceLines(skill: Skill): readonly string[] {
-  if ("path" in skill.source) return [t("skills.folder", { path: skill.source.path })];
-  const lines = [t("skills.pack", { pack: skill.source.pack })];
-  if (skill.status !== "verified") return lines;
-  if (skill.packVersion !== undefined) lines.push(t("skills.packVersion", { version: skill.packVersion }));
-  return [...lines, t("skills.contentHash", { hash: skill.contentHash })];
+function sourceLine(skill: Skill): string {
+  return "path" in skill.source
+    ? t("skills.folder", { path: skill.source.path })
+    : t("skills.pack", { pack: skill.source.pack });
+}
+
+function usageLine(skill: Skill): string {
+  if (skill.usedByBots.length === 0) return t("skills.unused");
+  const bots = botNames(skill.usedByBots);
+  return skill.status === "verified" ? t("skills.usedBy", { bots }) : t("skills.usedByBlocked", { bots });
+}
+
+/** What the check found, for the person who fixes it; the row itself says it in plain words. */
+function skillFacts(skill: Skill): readonly DetailFact[] {
+  if (skill.status !== "verified") return [{ label: t("skills.problem"), value: `${skill.code}: ${skill.message}`, mono: true }];
+  return "pack" in skill.source ? [{ label: t("skills.contentHash"), value: skill.contentHash, mono: true }] : [];
 }
 
 function failureText(failure: SkillsFailure): string {
@@ -64,46 +92,47 @@ function failureText(failure: SkillsFailure): string {
   }
 }
 
-function SkillRow(props: { skill: Skill; testID: string; removeDisabled?: boolean; onRemove?: (restoreFocus: () => void) => void }) {
-  const badge = () => STATUS_BADGE[props.skill.status];
-  const used = () => props.skill.usedByBots.length > 0;
+/**
+ * One library entry: name, where it comes from, which Bots use it, and its status. The library rows add Remove and
+ * the Technical details; the Remove dialog shows the entry alone.
+ */
+function SkillRow(props: {
+  skill: Skill;
+  testID: string;
+  divided?: boolean;
+  removeDisabled?: boolean;
+  onRemove?: (restoreFocus: () => void) => void;
+}) {
+  const key = () => statusKey(props.skill);
+  const badge = () => STATUS_BADGE[key()];
+  const blocked = () => props.skill.status !== "verified" && props.skill.usedByBots.length > 0;
+  const facts = () => (props.onRemove === undefined ? [] : skillFacts(props.skill));
   let removeButton: ViewRef | undefined;
   cleanup(() => {
     removeButton = undefined;
   });
   return (
-    <View testID={props.testID} class="gap-2">
-      <View class="flex-row items-center gap-2">
-        <Text class="flex-1 min-w-0 text-sm font-semibold text-foreground">{props.skill.id}</Text>
+    <View
+      testID={props.testID}
+      class={cx("gap-2 px-4 py-3", props.divided ? "border-t border-border" : undefined)}
+    >
+      <View class="flex-row flex-wrap items-center gap-3">
+        <View class="flex-1 min-w-40 gap-0.5">
+          <Text class="text-sm font-medium text-foreground">{skillName(props.skill)}</Text>
+          <View selectable>
+            <Text class="text-xs text-muted-foreground">{sourceLine(props.skill)}</Text>
+          </View>
+          <Text class={cx("text-xs", blocked() ? "text-destructive" : "text-muted-foreground")}>{usageLine(props.skill)}</Text>
+        </View>
         <View class="shrink-0">
           <Badge
             testID={`${props.testID}-status`}
             variant={badge().variant}
             symbol={badge().symbol}
-            label={t(`skills.status.${props.skill.status}`)}
+            label={t(`skills.status.${key()}`)}
           />
         </View>
-      </View>
-      <View selectable class="gap-1">
-        <Each of={sourceLines(props.skill)} key="index">
-          {(line) => <Text class="text-xs text-muted-foreground">{line()}</Text>}
-        </Each>
-      </View>
-      <If when={brokenSkill(props.skill)}>
-        {(broken) => (
-          <View class="gap-1">
-            <View selectable>
-              <Text class="text-xs text-destructive">{t("common.fact", { label: broken().code, value: broken().message })}</Text>
-            </View>
-            <Text class="text-xs text-foreground">{t("skills.blocksTurns")}</Text>
-          </View>
-        )}
-      </If>
-      <Text class="text-xs text-muted-foreground">
-        {used() ? t("skills.usedBy", { bots: botNames(props.skill.usedByBots) }) : t("skills.unused")}
-      </Text>
-      <If when={props.onRemove !== undefined}>
-        <View class="flex-row items-center gap-2">
+        <If when={props.onRemove !== undefined}>
           <Button
             testID={`${props.testID}-remove`}
             size="sm"
@@ -117,68 +146,43 @@ function SkillRow(props: { skill: Skill; testID: string; removeDisabled?: boolea
           >
             {t("skills.remove")}
           </Button>
-        </View>
+        </If>
+      </View>
+      <If when={facts().length > 0}>
+        <TechnicalDetails id={`skill:${props.skill.id}`} testID={`${props.testID}-details`} facts={facts()} />
       </If>
     </View>
   );
 }
 
-function SkillGroup(props: {
-  title: string;
-  skills: readonly Skill[];
-  empty?: string;
-  removeDisabled: boolean;
-  onRemove: (skill: Skill, restoreFocus: () => void) => void;
-}) {
+function AgentsSection(props: Pick<SkillsPanelProps, "agents">) {
   return (
-    <View class="gap-3">
-      <Separator />
-      <Text role="header" accessibilityLevel={3} class="text-sm font-semibold text-foreground">{props.title}</Text>
-      <If
-        when={props.skills.length > 0}
-        else={<Text class="text-sm text-muted-foreground">{props.empty}</Text>}
-      >
-        <View role="list" accessibilityLabel={props.title} class="gap-3">
-          <Each of={props.skills} key={(skill) => skill.id}>
-            {(skill, index) => (
-              <View class="gap-3">
-                <If when={index() > 0}><Separator /></If>
-                <SkillRow
-                  skill={skill()}
-                  testID={`skill-${skill().id}`}
-                  removeDisabled={props.removeDisabled}
-                  onRemove={(restoreFocus) => props.onRemove(skill(), restoreFocus)}
+    <Section
+      testID="skills-agents"
+      title={t("skills.agentsTitle")}
+      help={[t("skills.agentsNote"), t("skills.agentsHelp", { product: brand.productName })]}
+    >
+      <View role="list" accessibilityLabel={t("skills.agentsTitle")}>
+        <Each of={props.agents} key={(agent) => agent.id}>
+          {(agent, index) => (
+            <View
+              testID={`skills-agent-${agent().id}`}
+             
+              class={cx("min-h-11 flex-row items-center gap-3 px-4 py-2", index() > 0 ? "border-t border-border" : undefined)}
+            >
+              <Text class="flex-1 min-w-0 text-sm text-foreground">{agent().name}</Text>
+              <View class="shrink-0">
+                <Badge
+                  variant="quiet"
+                  symbol={agent().takesBotSkills ? "✓" : "–"}
+                  label={t(agent().takesBotSkills ? "skills.agentSupported" : "skills.agentUnsupported")}
                 />
               </View>
-            )}
-          </Each>
-        </View>
-      </If>
-    </View>
-  );
-}
-
-function AgentsGroup(props: Pick<SkillsPanelProps, "agents">) {
-  return (
-    <View testID="skills-agents" class="gap-3">
-      <Separator />
-      <Text role="header" accessibilityLevel={3} class="text-sm font-semibold text-foreground">{t("settings.agents")}</Text>
-      <Text class="text-xs text-muted-foreground">{t("skills.agentsNote")}</Text>
-      <Each of={props.agents} key={(agent) => agent.id}>
-        {(agent) => (
-          <View testID={`skills-agent-${agent().id}`} class="flex-row items-center gap-2">
-            <Text class="flex-1 min-w-0 text-sm text-foreground">{agent().name}</Text>
-            <View class="shrink-0">
-              <Badge
-                variant={agent().takesBotSkills ? "success" : "neutral"}
-                symbol={agent().takesBotSkills ? "✓" : "–"}
-                label={t(agent().takesBotSkills ? "skills.agentSupported" : "skills.agentUnsupported")}
-              />
             </View>
-          </View>
-        )}
-      </Each>
-    </View>
+          )}
+        </Each>
+      </View>
+    </Section>
   );
 }
 
@@ -186,8 +190,7 @@ function AddDraft(props: Pick<SkillsPanelProps, "running" | "onAddIdChange" | "o
   draft: NonNullable<SkillsPanelProps["addDraft"]>;
 }) {
   return (
-    <View testID="skills-add-draft" class="gap-3">
-      <Separator />
+    <Surface testID="skills-add-draft" class="gap-3 p-4">
       <View selectable>
         <Text class="text-xs text-muted-foreground">{t("skills.folder", { path: props.draft.path })}</Text>
       </View>
@@ -214,18 +217,18 @@ function AddDraft(props: Pick<SkillsPanelProps, "running" | "onAddIdChange" | "o
           {t("common.cancel")}
         </Button>
       </View>
-    </View>
+    </Surface>
   );
 }
 
 /**
- * Settings > Skills: the Host's skills library. The owner reads it, runs the actions and keeps their state, and calls
- * `loadSkillsTranslations()` first. The panel keeps no state.
+ * Settings › Skills (Settings-Skills board): the skills library, then which agents can use Bot skills. The owner reads
+ * the library, runs the actions and keeps their state, and calls `loadSkillsTranslations()` first. The panel keeps no
+ * state. Folders and packs share one Library; the desktop serves no packs, so a pack shows only once one is saved
+ * (joint decision 7335695882). A skill's check result stays under its Technical details.
  */
 export function SkillsPanel(props: SkillsPanelProps) {
-  const folders = () => props.library?.skills.filter(({ source }) => "path" in source) ?? [];
-  // The desktop serves no skill packs, so only a saved pack shows its group (joint decision 7335695882).
-  const packs = () => props.library?.skills.filter(({ source }) => "pack" in source) ?? [];
+  const skills = () => props.library?.skills ?? [];
   const loading = () => props.library === undefined && props.failure === null;
   let keepRemoveButton: ViewRef | undefined;
   let restoreRemoveFocus: (() => void) | undefined;
@@ -239,71 +242,74 @@ export function SkillsPanel(props: SkillsPanelProps) {
   };
 
   return (
-    <Card testID="settings-skills-card">
-      <CardHeader>
-        <CardTitle>{t("skills.title")}</CardTitle>
-        <CardDescription>{t("skills.description")}</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <View class="flex-row flex-wrap items-center gap-2">
-          <Button
-            testID="skills-reload"
-            size="sm"
-            variant="outline"
-            loading={props.running === "reload"}
-            disabled={props.running !== null || loading()}
-            onPress={props.onReload}
+    <View testID="settings-skills-card" class="gap-6">
+      <PageIntro text={t("skills.description")}>
+        <Button
+          testID="skills-reload"
+          size="sm"
+          variant="outline"
+          loading={props.running === "reload"}
+          disabled={props.running !== null || loading()}
+          onPress={props.onReload}
+        >
+          {t("skills.reload")}
+        </Button>
+        <Button
+          testID="skills-add"
+          size="sm"
+          loading={props.running === "add"}
+          disabled={props.running !== null || props.library === undefined || props.addDraft !== null}
+          onPress={props.onAddFolder}
+        >
+          {t("skills.add")}
+        </Button>
+      </PageIntro>
+      <If when={loading()}><Spinner label={t("skills.loading")} /></If>
+      <If when={props.failure}>
+        {(failure) => (
+          <View testID="skills-error" role="alert">
+            <Text class="text-sm text-destructive">{failureText(failure())}</Text>
+          </View>
+        )}
+      </If>
+      <If when={props.addDraft}>
+        {(draft) => (
+          <AddDraft
+            draft={draft()}
+            running={props.running}
+            onAddIdChange={props.onAddIdChange}
+            onConfirmAdd={props.onConfirmAdd}
+            onCancelAdd={props.onCancelAdd}
+          />
+        )}
+      </If>
+      <If when={props.library}>
+        <Section
+          testID="skills-library"
+          title={t("skills.library")}
+          help={[t("skills.libraryHelp", { product: brand.productName })]}
+        >
+          <If
+            when={skills().length > 0}
+            else={<Text class="px-4 py-3 text-sm text-muted-foreground">{t("skills.empty")}</Text>}
           >
-            {t("skills.reload")}
-          </Button>
-          <Button
-            testID="skills-add"
-            size="sm"
-            loading={props.running === "add"}
-            disabled={props.running !== null || props.library === undefined || props.addDraft !== null}
-            onPress={props.onAddFolder}
-          >
-            {t("skills.add")}
-          </Button>
-        </View>
-        <If when={loading()}><Spinner label={t("skills.loading")} /></If>
-        <If when={props.failure}>
-          {(failure) => (
-            <View testID="skills-error" role="alert">
-              <Text class="text-sm text-destructive">{failureText(failure())}</Text>
+            <View role="list" accessibilityLabel={t("skills.library")}>
+              <Each of={skills()} key={(skill) => skill.id}>
+                {(skill, index) => (
+                  <SkillRow
+                    skill={skill()}
+                    testID={`skill-${skill().id}`}
+                    divided={index() > 0}
+                    removeDisabled={props.running !== null}
+                    onRemove={(restoreFocus) => requestRemove(skill(), restoreFocus)}
+                  />
+                )}
+              </Each>
             </View>
-          )}
-        </If>
-        <If when={props.addDraft}>
-          {(draft) => (
-            <AddDraft
-              draft={draft()}
-              running={props.running}
-              onAddIdChange={props.onAddIdChange}
-              onConfirmAdd={props.onConfirmAdd}
-              onCancelAdd={props.onCancelAdd}
-            />
-          )}
-        </If>
-        <If when={props.library}>
-          <SkillGroup
-            title={t("skills.folders")}
-            empty={t("skills.foldersEmpty")}
-            skills={folders()}
-            removeDisabled={props.running !== null}
-            onRemove={requestRemove}
-          />
-        </If>
-        <If when={packs().length > 0}>
-          <SkillGroup
-            title={t("skills.packs")}
-            skills={packs()}
-            removeDisabled={props.running !== null}
-            onRemove={requestRemove}
-          />
-        </If>
-        <AgentsGroup agents={props.agents} />
-      </CardContent>
+          </If>
+        </Section>
+      </If>
+      <AgentsSection agents={props.agents} />
       <Dialog
         testID="skills-remove-dialog"
         role="alertdialog"
@@ -348,6 +354,6 @@ export function SkillsPanel(props: SkillsPanelProps) {
           {(skill) => <SkillRow skill={skill()} testID="skills-remove-entry" />}
         </If>
       </Dialog>
-    </Card>
+    </View>
   );
 }

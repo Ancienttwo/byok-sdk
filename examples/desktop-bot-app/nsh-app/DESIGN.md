@@ -197,7 +197,7 @@ Written before `src/features/activity/` and `src/features/settings/` implementat
 | Approve / Reject running and its result | `Button loading` while the decision runs (both buttons disabled); a Host refusal (a stale approval included) shows `role="alert"` text in flow and the cards reload to the decided state | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
 | `activity.cards` failure | A `role="alert"` banner with Retry replaces the list; no stale cards stay on screen | Instant appearance |
 | Settings load and Refresh (`settings.device`, `settings.get`) | Loads only when the section shows or Refresh is pressed; `Button loading` on Refresh; device facts, runtimes, and doctor checks swap in at once when the read lands | Spinner stops under `motion-reduce:`; content appears at once |
-| Runtime verdict and doctor status badges | `Badge` with tone plus symbol (`✓` / `!` / `✕`, `?` when none reported) and label | Instant swap; symbol and label always shown |
+| Runtime and health check status | See §17: `runtimeStatus.ts` glyph + label, `quiet` unless the status waits on the user | Instant swap; symbol and label always shown |
 | Dreaming switch and model choice | `Switch` thumb `MOTION_CLASSES.switchThumb` (`duration-200 ease-in-out`); `Checkbox` state wash `duration-150`; the `#1` / `#2` order label swaps in the row label | `motion-reduce:transition-none`: thumb and tick jump to the end state; order stays explicit in text |
 | Dreaming save | `Button loading` while `settings.setDreaming` runs; Refresh shows `Button loading` and stays disabled until the save settles, also after a section switch remounts Settings (its read waits for the save); Save in turn disables while a settings read runs; the result shows in a polite live region, a failure as `role="alert"` text | Spinner stops under `motion-reduce:`; result text appears at once |
 | Diagnostics export while the Host is not running | The button disables and a muted note explains why, in flow without layout shift | Identical |
@@ -297,8 +297,8 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   `mod+alt+1..3` open its Activity / Profile / Memory tab. It closes by itself when the window becomes narrower than
   `1100` pt and can still be opened at any width.
 - **Settings mode**: the sidebar becomes the settings navigation (Back to Bots, then General · Device · Agents ·
-  Skills · MCP · Updates · Recovery, and the status pill); the page shows the existing cards unchanged. Agents links to
-  `agents/pi` (the Pi provider keys screen).
+  Skills · MCP · Updates · Recovery, and the status pill); each page follows its Settings board (§17). Agents links to
+  `agents/pi` (the Pi API keys screen).
 - **Menus** (`desktop.ts`, Shortcuts board, D15; `mod` is Command on macOS and Ctrl elsewhere, `alt` is Option):
   app menu Settings… `mod+,`, Check for Updates…, Restart Host `mod+shift+r`, Quit; File New Bot… `mod+n`, Find Bot
   `mod+f`, Close Window; Bot Edit Bot… `mod+e`, Clear Context `mod+shift+k`, Stop Turn `escape`, Archive Bot…
@@ -324,3 +324,59 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
 | Status pill (sidebar footer) | `HostStateBadge` swap: token tone plus symbol and label | Instant; symbol and label always shown |
 | Drag / swipe / throw | None in the shell (pane widths are fixed tokens) | N/A |
 
+---
+
+## 17. Settings Pages & Motion Inventory (#2700)
+
+Written before the P5 settings pages (`src/features/settings/*`, `src/features/keys/KeysScreen.tsx`,
+`src/features/shell/LoginItemControl.tsx`). It replaces the Settings rows of §10, §13 and §15 for layout; their
+command rules (reads on entry and on an explicit press only, Save waits for a read and the other way round, every
+updater call on a press) stay. Every page composes the same pieces from `SettingsLayout.tsx`: a page intro line with
+the page's actions (the window header above it shows the title), sections titled in `text-xs` secondary text over one
+inset grouped `Surface` of `min-h-11` rows divided by `border-border` hairlines, help text under the section, and a
+`Technical details` `Disclosure` that holds every fact a person does not act on (ids, paths, revisions, hashes, version
+checks, clock skew). Copy never says Host, daemon, OAR, BYOK, precheck, verdict or sha256 outside Technical details;
+the app's name comes from `brand.productName` (`%{product}`).
+
+- **Status glyphs** (StatusGlyphs board, `runtimeStatus.ts`): ✓ signed in, ▲ signed out, ? not checked, ◐ check timed
+  out, ! untested version, ⊘ version blocked, ■ not installed, ✕ can't run, ▲ rejected during a turn. Only the statuses
+  that wait on the user take a tint (`warning`: signed out, untested version; `danger`: version blocked, can't run,
+  rejected); the others use the `quiet` `Badge` (no fill, secondary text). Grok's "Sign-in held" is not shown until the
+  Host projects it (#2694 D5).
+- **General**: Appearance (Language `Select`, Theme `Tabs`) · Startup (open at login `Switch`) · Dreaming (switch,
+  preferred models in order, Save; Refresh in the section header) · Market colors (`Select`, always shown, #2694 D14).
+- **Device**: two columns that wrap to one under the minimum width: Needs attention (first, only when an agent's status
+  waits on the user or a health check fails; each item links to Settings › Agents with that agent selected) · This
+  device (status, tasks running, Technical details) · Agents on this device (glyph + label, Manage link) · Health checks
+  ("N of M checks passed", then each check that did not pass) · Diagnostics (export). Check again re-reads the device.
+- **Agents**: master/detail. "Uses your sign-in" lists the CLIs, "Uses your API key" holds Pi, which opens Pi API keys.
+  The detail pane shows the selected agent's status, a notice for a status that waits on the user, Version and Sign-in
+  rows, Technical details, and the sign-in action: a known login command (Claude Code, Codex) shows as selectable text
+  with "run it in Terminal, then Check again" (no Copy button: ADR-052 D2 grants no clipboard capability); other CLIs
+  get Check again only. Check again in the intro and in the pane run the same `checkAuth` read.
+- **Pi API keys**: breadcrumb Agents › Pi › API keys with Reload and Add key; the providers list on the left, the
+  provider form on the right; the secret rules of ADR-052 D2 option A are unchanged.
+- **Skills**: Library (each skill with its kind, who uses it, status, Remove; hashes and check codes in Technical details)
+  above "Which agents can use them". Statuses: Found / Verified quiet `✓`; Folder missing danger `▲`; Can't be used
+  danger `✕` (a broken skill blocks the Bots that use it, so it is coloured). There is no Locate action: the library has
+  no call to repoint a folder, so a missing folder is removed and added again.
+- **MCP**: master/detail. Toolsets list with status, then the selected toolset's exposure, preapproved tools,
+  availability to Bots, users, Edit and Remove; servers, commands and revisions in Technical details. Add and Edit
+  replace the detail pane with the editor. Statuses: Ready quiet `●`; Not checked yet quiet `?`; Starting quiet `◐`;
+  Needs sign-in warning `▲`; Partly working warning `!`; Stopped working danger `✕`; Can't run here danger `⊘`. The
+  board's per-tool list is not shown: the registry reports no observed tools (`observedTools: null`).
+- **Updates**: one section, This version (version, update status and its actions, Check for updates), with the
+  snapshot note under it.
+- **Recovery**: Go back to before the last update (the snapshot's version; D6 interim: no date) and Start fresh, each
+  enabled only while the app cannot start; no update content (#2694 D7).
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Page entry and page switch | Instant mount at the top of the page scroll (§16); sections and rows have no enter animation | Identical |
+| Reads and Check again / Refresh / Reload | `Button loading` on the pressed action; content swaps in at once when the read lands; failures are `role="alert"` text in flow | Spinner stops under `motion-reduce:`; content and errors appear at once |
+| Master/detail selection (Agents, MCP, Pi API keys) | `ListItem` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) on the selected `bg-sidebar-accent` row; the detail pane swaps at once; the selection lives in `store.ts` | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
+| Technical details open / close | `Disclosure` (`Collapsible reveal={!reduceMotion()}`); the open set lives in `store.ts` by key, so a page switch keeps it | `reveal={false}`: opens and closes at once |
+| Status changes (agents, health checks, skills, toolsets) | `Badge` swap: glyph + label, tint only for `warning` / `danger` | Instant swap; symbol and label always shown |
+| Switches, segmented theme control, selects, checkboxes | Their `src/ui` motion (`switchThumb`, `Tabs` sliding thumb, `popupTransition`, checkbox wash) | Each control's own reduced-motion rule |
+| Confirmations (Remove skill, Restart and update, Restore, Start fresh) | `Dialog role="alertdialog"` with `animation={dialogAnimation()}`; focus starts on the safe button and returns to the opener | `dialogAnimation()` resolves to `"none"` |
+| Drag / swipe / throw | None on these pages (the dreaming model order is set by choosing, not dragging) | N/A |

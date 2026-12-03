@@ -5,9 +5,11 @@ import type { ModelChoice } from "../../../../src/host/conversation/catalog.ts";
 import type { DreamingSetting, HostSettings } from "../../../../src/host/settings/types.ts";
 import { toBridgeCallError } from "../../bridge.ts";
 import { Button, Checkbox, Switch } from "../../ui/index.ts";
+import { Row } from "./SettingsLayout.tsx";
 
 /**
- * The global switch and the preferred models, in the order picked; K8 reads them when the Host next starts. The draft
+ * The rows of Settings › General's Dreaming section: the global switch and the preferred models, in the order picked;
+ * K8 reads them when the app next starts. The draft
  * starts from `saved` when the form mounts (each settings load mounts a new form); a save keeps it. Save waits while
  * `reading`: the read in flight mounts a new form from a value that may predate the save and drops its reply.
  */
@@ -62,15 +64,17 @@ export function DreamingForm(props: {
   };
 
   return (
-    <View testID="settings-dreaming-form" class="gap-3">
-      <Switch
-        testID="settings-dreaming-switch"
-        label={t("dreaming.enabled")}
-        checked={draft().enabled}
-        onChange={(enabled) => draft.update((current) => ({ ...current, enabled }))}
-      />
-      <View role="group" accessibilityLabel={t("dreaming.preferredModels")} class="gap-1.5">
-        <Text class="text-xs font-medium text-muted-foreground">{t("dreaming.preferredModels")}</Text>
+    <View testID="settings-dreaming-form">
+      <Row label={t("dreaming.enabled")}>
+        <Switch
+          testID="settings-dreaming-switch"
+          accessibilityLabel={t("dreaming.enabled")}
+          checked={draft().enabled}
+          onChange={(enabled) => draft.update((current) => ({ ...current, enabled }))}
+        />
+      </Row>
+      <Row divided start label={t("dreaming.models")} description={t("dreaming.preferredFirst")}>
+      <View role="group" accessibilityLabel={t("dreaming.preferredModels")} class="flex-1 min-w-48 gap-1.5">
         <Each of={props.models} key={(model) => model.id}>
           {(model) => (
             <Checkbox
@@ -92,7 +96,22 @@ export function DreamingForm(props: {
           )}
         </Each>
       </View>
-      <View class="flex-row items-center gap-2">
+      </Row>
+      <Row divided>
+        <View class="flex-1 min-w-40">
+          <If when={saved()}>
+            <View testID="settings-dreaming-result" role="region" accessibilityLiveRegion="polite">
+              <Text class="text-xs text-muted-foreground">{t("dreaming.saved")}</Text>
+            </View>
+          </If>
+          <If when={saveError()}>
+            {(message) => (
+              <View testID="settings-dreaming-error" role="alert">
+                <Text class="text-xs text-destructive">{t("dreaming.saveError", { error: errorText(message()) })}</Text>
+              </View>
+            )}
+          </If>
+        </View>
         <Button
           testID="settings-dreaming-save"
           size="sm"
@@ -102,19 +121,7 @@ export function DreamingForm(props: {
         >
           {t("dreaming.save")}
         </Button>
-      </View>
-      <If when={saved()}>
-        <View testID="settings-dreaming-result" role="region" accessibilityLiveRegion="polite">
-          <Text class="text-xs text-muted-foreground">{t("dreaming.saved")}</Text>
-        </View>
-      </If>
-      <If when={saveError()}>
-        {(message) => (
-          <View testID="settings-dreaming-error" role="alert">
-            <Text class="text-xs text-destructive">{t("dreaming.saveError", { error: errorText(message()) })}</Text>
-          </View>
-        )}
-      </If>
+      </Row>
     </View>
   );
 }

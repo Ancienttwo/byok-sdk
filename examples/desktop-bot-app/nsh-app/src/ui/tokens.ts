@@ -9,6 +9,7 @@ export function cx(...parts: (string | false | null | undefined)[]): string {
 export type HostStateKey = SupervisedHostState["state"];
 
 export type BadgeVariant =
+  | "quiet"
   | "neutral"
   | "primary"
   | "success"

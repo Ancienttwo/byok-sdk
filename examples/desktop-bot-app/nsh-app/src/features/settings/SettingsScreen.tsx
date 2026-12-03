@@ -7,7 +7,6 @@ import {
   dreamingSaveSettled,
   dreamingSaving,
   hostReady,
-  hostState,
   isQuitting,
   k8View,
   openSettings,
@@ -17,16 +16,18 @@ import {
   setAppearance,
   type SettingsPage,
 } from "../../store.ts";
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Spinner, Tab, Tabs } from "../../ui/index.ts";
+import { Button, Spinner, Tab, Tabs } from "../../ui/index.ts";
 import { KeysScreen, type KeysScreenProps } from "../keys/KeysScreen.tsx";
 import { LoginItemControl } from "../shell/LoginItemControl.tsx";
-import { DiagnosticsExportButton, RecoveryPanel } from "../shell/RecoveryPanel.tsx";
+import { DiagnosticsExportButton } from "../shell/RecoveryPanel.tsx";
 import { AgentsPanel } from "./AgentsPanel.tsx";
 import { DevicePanel } from "./DevicePanel.tsx";
 import { DreamingForm } from "./DreamingForm.tsx";
 import { LanguageSetting } from "./LanguageSetting.tsx";
 import { McpPanel } from "./McpPanel.tsx";
 import { PriceConventionSetting } from "./PriceConventionSetting.tsx";
+import { RecoveryPage } from "./RecoveryPage.tsx";
+import { PageIntro, Row, Section } from "./SettingsLayout.tsx";
 import { loadSkillsTranslations } from "./skillsLabels.ts";
 import { SkillsSettings } from "./SkillsSettings.tsx";
 import { UpdateSettings } from "./UpdateSettings.tsx";
@@ -42,15 +43,24 @@ export interface SettingsScreenProps {
   onNotify: KeysScreenProps["onNotify"];
 }
 
+function Alert(props: { testID: string; text: string }) {
+  return (
+    <View testID={props.testID} role="alert">
+      <Text class="text-xs text-destructive">{props.text}</Text>
+    </View>
+  );
+}
+
 /**
- * One Settings page (DESIGN.md §16) holding the existing cards unchanged. The page reads `settings.device` (Device,
- * Agents) and `settings.get` (General) when it shows and on Refresh, never on a Host hint; the resources keep only the
- * latest read and drop it when the page unmounts. The dreaming models come from the store's shared `k8View`.
+ * One Settings page, laid out per its board (DESIGN.md §17). The page reads `settings.device` (Device, Agents) and
+ * `settings.get` (General) when it shows and on Check again / Refresh, never on a Host hint; the resources keep only
+ * the latest read and drop it when the page unmounts. The dreaming models come from the store's shared `k8View`.
  */
 export function SettingsScreen(props: SettingsScreenProps) {
   const refreshes = signal(0);
   const deviceReads = signal(0);
-  // Consumed once by the read triggered by t("common.checkAgain"), so a Host restart while mounted gets the default read.
+  // Consumed once by the read triggered by t("common.checkAgain") on Agents, so a Host restart while mounted gets the
+  // default read.
   let pendingCheckAuth = false;
   const activeCheckAuth = signal(false);
   const ready = computed(() => hostReady());
@@ -82,44 +92,29 @@ export function SettingsScreen(props: SettingsScreenProps) {
   const settingsFailure = () => failureText(settings.error());
   const modelsFailure = () => failureText(k8View.error());
   const loadedSettings = () => (settingsFailure() === null ? settings() : undefined);
+  const loadedDevice = () => (deviceFailure() === null ? device() : undefined);
+  const deviceLoading = () => ready() && device() === undefined && deviceFailure() === null;
   const models = () => k8View()?.models;
 
-  // A component, so each page that shows it mounts its own row.
-  const RefreshRow = () => (
-    <View class="flex-row items-center gap-3">
-      <Text class="flex-1 text-xs text-muted-foreground">
-        {ready() ? t("settings.ready") : t("settings.wait")}
-      </Text>
-      <Button
-        testID="settings-refresh"
-        variant="outline"
-        size="sm"
-        loading={device.loading() || settings.loading() || dreamingSaving()}
-        disabled={!ready()}
-        onPress={() => {
-          pendingCheckAuth = false;
-          refreshes.update((n) => n + 1);
-          deviceReads.update((n) => n + 1);
-        }}
-      >
-        {t("common.refresh")}
-      </Button>
-    </View>
-  );
+  const rereadDevice = () => {
+    if (!ready()) return;
+    pendingCheckAuth = false;
+    deviceReads.update((n) => n + 1);
+  };
+  const checkAgain = () => {
+    if (!ready() || device.loading()) return;
+    pendingCheckAuth = true;
+    deviceReads.update((n) => n + 1);
+  };
 
   return (
     <View testID="settings-section" class="gap-6">
       <If when={props.page === "general"}>
         <View testID="settings-page-general" class="gap-6">
-          <LanguageSetting loadFailed={props.languageLoadFailed ?? false} />
-          <PriceConventionSetting loadFailed={props.priceConventionLoadFailed ?? false} />
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("settings.appearance")}</CardTitle>
-              <CardDescription>{t("settings.appearanceDescription")}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Tabs testID="appearance-tabs" accessibilityLabel={t("app.appearance")}>
+          <Section title={t("settings.appearance")}>
+            <LanguageSetting loadFailed={props.languageLoadFailed ?? false} />
+            <Row divided label={t("settings.theme")}>
+              <Tabs testID="appearance-tabs" accessibilityLabel={t("settings.theme")}>
                 <Tab testID="theme-light" selected={appearance() === "light"} onPress={() => setAppearance("light")}>
                   {t("app.light")}
                 </Tab>
@@ -130,169 +125,162 @@ export function SettingsScreen(props: SettingsScreenProps) {
                   {t("app.system")}
                 </Tab>
               </Tabs>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("settings.startup")}</CardTitle>
-              <CardDescription>{t("settings.startupDescription")}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <LoginItemControl />
-            </CardContent>
-          </Card>
-          <RefreshRow />
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("settings.dreaming")}</CardTitle>
-              <CardDescription>{t("settings.dreamingDescription")}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <If when={settingsFailure()}>
-                {(message) => (
-                  <View testID="settings-dreaming-load-error" role="alert">
-                    <Text class="text-xs text-destructive">{t("settings.settingsError", { error: message() })}</Text>
-                  </View>
-                )}
-              </If>
-              <If when={modelsFailure()}>
-                {(message) => (
-                  <View testID="settings-models-error" role="alert">
-                    <Text class="text-xs text-destructive">{t("settings.modelsError", { error: message() })}</Text>
-                  </View>
-                )}
-              </If>
-              <If when={models()}>
-                {(choices) => (
-                  <If when={loadedSettings()}>
-                    {(loaded) => (
-                      <Each of={[loaded()]} key={(entry) => entry.load}>
-                        {(entry) => (
-                          <DreamingForm
-                            saved={() => entry().dreaming}
-                            models={choices()}
-                            reading={settings.loading()}
-                            save={saveDreaming}
-                            onSaved={(dreaming) => settings.mutate({ load: entry().load, dreaming })}
-                          />
-                        )}
-                      </Each>
-                    )}
-                  </If>
-                )}
-              </If>
-            </CardContent>
-          </Card>
+            </Row>
+          </Section>
+
+          <Section title={t("settings.startup")} help={[t("settings.startupHelp")]}>
+            <LoginItemControl />
+          </Section>
+
+          <Section
+            testID="settings-dreaming"
+            title={t("settings.dreaming")}
+            help={[t("settings.dreamingHelp", { product: brand.productName })]}
+            trailing={
+              <Button
+                testID="settings-refresh"
+                variant="ghost"
+                size="sm"
+                loading={settings.loading() || dreamingSaving()}
+                disabled={!ready()}
+                onPress={() => refreshes.update((n) => n + 1)}
+              >
+                {t("common.refresh")}
+              </Button>
+            }
+          >
+            <If when={settingsFailure() ?? modelsFailure()}>
+              <View class="px-4 py-2 gap-1">
+                <If when={settingsFailure()}>
+                  {(message) => <Alert testID="settings-dreaming-load-error" text={t("settings.settingsError", { error: message() })} />}
+                </If>
+                <If when={modelsFailure()}>
+                  {(message) => <Alert testID="settings-models-error" text={t("settings.modelsError", { error: message() })} />}
+                </If>
+              </View>
+            </If>
+            <If when={!ready()}>
+              <Row>
+                <Text class="flex-1 text-xs text-muted-foreground">{t("settings.wait")}</Text>
+              </Row>
+            </If>
+            <If when={models()}>
+              {(choices) => (
+                <If when={loadedSettings()}>
+                  {(loaded) => (
+                    <Each of={[loaded()]} key={(entry) => entry.load}>
+                      {(entry) => (
+                        <DreamingForm
+                          saved={() => entry().dreaming}
+                          models={choices()}
+                          reading={settings.loading()}
+                          save={saveDreaming}
+                          onSaved={(dreaming) => settings.mutate({ load: entry().load, dreaming })}
+                        />
+                      )}
+                    </Each>
+                  )}
+                </If>
+              )}
+            </If>
+            <If when={ready() && loadedSettings() === undefined && settingsFailure() === null}>
+              <Row>
+                <Spinner label={t("settings.settingsLoading")} />
+              </Row>
+            </If>
+          </Section>
+
+          <Section title={t("priceConvention.title")} help={[t("priceConvention.help")]}>
+            <PriceConventionSetting loadFailed={props.priceConventionLoadFailed ?? false} />
+          </Section>
         </View>
       </If>
 
       <If when={props.page === "device"}>
         <View testID="settings-page-device" class="gap-6">
-          <RefreshRow />
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("settings.device")}</CardTitle>
-              <CardDescription>{t("settings.deviceDescription")}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <If when={deviceFailure()}>
-                {(message) => (
-                  <View testID="settings-device-error" role="alert">
-                    <Text class="text-xs text-destructive">{t("settings.deviceError", { error: message() })}</Text>
-                  </View>
-                )}
-              </If>
-              <If when={deviceFailure() === null ? device() : undefined}>
-                {(view) => <DevicePanel device={view()} />}
-              </If>
-              <If when={ready() && device() === undefined && deviceFailure() === null}>
-                <Spinner label={t("settings.deviceLoading")} />
-              </If>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("settings.diagnostics")}</CardTitle>
-              <CardDescription>{t("settings.diagnosticsDescription")}</CardDescription>
-            </CardHeader>
-            <CardContent>
+          <PageIntro text={ready() ? undefined : t("settings.wait")}>
+            <Button
+              testID="settings-refresh"
+              variant="outline"
+              size="sm"
+              loading={device.loading()}
+              disabled={!ready()}
+              onPress={rereadDevice}
+            >
+              {t("common.checkAgain")}
+            </Button>
+          </PageIntro>
+          <If when={deviceFailure()}>
+            {(message) => <Alert testID="settings-device-error" text={t("settings.deviceError", { error: message() })} />}
+          </If>
+          <If when={loadedDevice()}>
+            {(view) => <DevicePanel device={view()} />}
+          </If>
+          <If when={deviceLoading()}>
+            <Spinner label={t("settings.deviceLoading")} />
+          </If>
+          <Section title={t("settings.diagnostics")}>
+            <Row label={t("settings.diagnosticsDescription")}>
               <DiagnosticsExportButton testID="settings-diagnostics-btn" disabled={isQuitting() || !ready()} />
-              <If when={!ready()}>
-                <Text testID="settings-diagnostics-note" class="text-xs text-muted-foreground">
-                  {t("settings.diagnosticsOffline")}
-                </Text>
-              </If>
-            </CardContent>
-          </Card>
+            </Row>
+            <If when={!ready()}>
+              <Text testID="settings-diagnostics-note" class="px-4 pb-2 text-xs text-muted-foreground">
+                {t("settings.diagnosticsOffline")}
+              </Text>
+            </If>
+          </Section>
         </View>
       </If>
 
       <If when={props.page === "agents"}>
         <View testID="settings-page-agents" class="gap-6">
-          <RefreshRow />
-          <Card testID="settings-agents-card">
-            <CardHeader>
-              <View class="flex-row items-center gap-3">
-                <View class="flex-1 min-w-0 gap-1">
-                  <CardTitle>{t("settings.agents")}</CardTitle>
-                  <CardDescription>{t("settings.agentsDescription")}</CardDescription>
-                </View>
-                <Button
-                  testID="settings-agents-check-again"
-                  variant="outline"
-                  size="sm"
-                  loading={checkingAuth()}
-                  disabled={!ready() || device.loading()}
-                  onPress={() => {
-                    if (!ready()) return;
-                    pendingCheckAuth = true;
-                    deviceReads.update((n) => n + 1);
-                  }}
-                >
-                  {t("common.checkAgain")}
-                </Button>
-              </View>
-            </CardHeader>
-            <CardContent>
-              <If when={deviceFailure()}>
-                {(message) => (
-                  <View testID="settings-agents-error" role="alert">
-                    <Text class="text-xs text-destructive">{t("settings.agentsError", { error: message() })}</Text>
-                  </View>
-                )}
-              </If>
-              <If when={deviceFailure() === null ? device() : undefined}>
-                {(view) => <AgentsPanel runtimes={view().runtimes} />}
-              </If>
-              <If when={ready() && device() === undefined && deviceFailure() === null}>
-                <Spinner label={t("settings.agentsLoading")} />
-              </If>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <View class="flex-row items-center gap-3">
-                <View class="flex-1 min-w-0 gap-1">
-                  <CardTitle>{t("settings.page.agents/pi")}</CardTitle>
-                  <CardDescription>{t("settings.piKeysDescription")}</CardDescription>
-                </View>
-                <Button testID="settings-agents-pi" variant="outline" size="sm" onPress={() => openSettings("agents/pi")}>
-                  {t("settings.piKeysOpen")}
-                </Button>
-              </View>
-            </CardHeader>
-          </Card>
+          <PageIntro text={ready() ? t("settings.agentsDescription") : t("settings.wait")}>
+            <Button
+              testID="settings-agents-check-again"
+              variant="outline"
+              size="sm"
+              loading={checkingAuth()}
+              disabled={!ready() || device.loading()}
+              onPress={checkAgain}
+            >
+              {t("common.checkAgain")}
+            </Button>
+          </PageIntro>
+          <If when={deviceFailure()}>
+            {(message) => <Alert testID="settings-agents-error" text={t("settings.agentsError", { error: message() })} />}
+          </If>
+          <If when={loadedDevice()}>
+            {(view) => (
+              <AgentsPanel
+                runtimes={view().runtimes}
+                onCheckAgain={checkAgain}
+                checking={checkingAuth()}
+                checkDisabled={!ready() || device.loading()}
+              />
+            )}
+          </If>
+          <If when={deviceLoading()}>
+            <Spinner label={t("settings.agentsLoading")} />
+          </If>
         </View>
       </If>
 
       <If when={props.page === "agents/pi"}>
-        <View testID="settings-page-agents-pi" class="gap-4">
-          <View class="items-start">
-            <Button testID="settings-back-agents" variant="ghost" size="sm" onPress={() => openSettings("agents")}>
-              {t("settings.backToAgents")}
-            </Button>
-          </View>
-          <KeysScreen onNotify={props.onNotify} />
+        <View testID="settings-page-agents-pi">
+          <KeysScreen
+            onNotify={props.onNotify}
+            leading={
+              <View role="navigation" accessibilityLabel={t("settings.breadcrumb")} class="flex-row items-center gap-1">
+                <Button testID="settings-back-agents" variant="ghost" size="sm" onPress={() => openSettings("agents")}>
+                  {t("settings.page.agents")}
+                </Button>
+                <Text class="text-sm text-muted-foreground" accessibilityElementsHidden>›</Text>
+                <Text class="text-sm text-muted-foreground">{t("keys.crumbPi")}</Text>
+                <Text class="text-sm text-muted-foreground" accessibilityElementsHidden>›</Text>
+                <Text class="text-sm font-semibold text-foreground">{t("keys.crumbKeys")}</Text>
+              </View>
+            }
+          />
         </View>
       </If>
 
@@ -318,12 +306,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
 
       <If when={props.page === "recovery"}>
         <View testID="settings-page-recovery" class="gap-6">
-          <RecoveryPanel />
-          <If when={hostState()?.state !== "stopped" && hostState()?.state !== "failed"}>
-            <Text testID="settings-recovery-nothing" class="text-sm text-muted-foreground">
-              {t("recovery.nothing")}
-            </Text>
-          </If>
+          <RecoveryPage />
         </View>
       </If>
     </View>
