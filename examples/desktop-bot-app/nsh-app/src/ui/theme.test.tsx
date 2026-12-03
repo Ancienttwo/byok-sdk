@@ -52,7 +52,7 @@ const LIGHT_TOKENS: TokenMap = {
   secondary: "#78788033",
   "secondary-foreground": "#000000ff",
   muted: "#78788033",
-  "muted-foreground": "#3c3c4399",
+  "muted-foreground": "#3c3c43bd",
   "tertiary-foreground": "#3c3c434d",
   accent: "#78788033",
   "accent-foreground": "#000000ff",
@@ -183,6 +183,9 @@ const BODY_PAIRS: readonly Pair[] = [
   ["secondary-foreground", "secondary", "card"],
   ["accent-foreground", "accent", "popover"],
   ["foreground", "muted", "card"],
+  ["muted-foreground", "background"],
+  ["muted-foreground", "card"],
+  ["muted-foreground", "popover"],
 ];
 
 /** Status pills: label text on a system-color tint over a card, 3:1. */
@@ -203,9 +206,6 @@ const TRADE_OFF_PAIRS: readonly Pair[] = [
   ["primary-foreground", "primary"],
   ["destructive-foreground", "destructive"],
   ["bubble-user-foreground", "bubble-user", "background"],
-  ["muted-foreground", "background"],
-  ["muted-foreground", "card"],
-  ["muted-foreground", "popover"],
 ];
 
 function contrastFailures(tokens: TokenMap, pairs: readonly Pair[], minimum: number): string[] {
@@ -416,7 +416,7 @@ describe("iOS-native theme tokens and src/ui variants (#2540, #2695)", () => {
     }
   });
 
-  test("App cold start in OS dark mode selects System Appearance in the sidebar", async () => {
+  test("App cold start in OS dark mode selects System Appearance on Settings › General", async () => {
     const app = await open("../../App.tsx", {
       platform: "macos",
       width: 1200,
@@ -429,6 +429,8 @@ describe("iOS-native theme tokens and src/ui variants (#2540, #2695)", () => {
       },
     });
 
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:appearance-tabs");
     expect(app.accessibility("id:theme-system")?.selected).toBe(true);
     expect(app.accessibility("id:theme-light")?.selected).toBe(false);
     expect(app.accessibility("id:theme-dark")?.selected).toBe(false);

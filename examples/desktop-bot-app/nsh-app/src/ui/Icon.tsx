@@ -2,6 +2,7 @@ import { Text, View } from "nsh";
 import { cx } from "./tokens.ts";
 
 export type IconName =
+  | "chevronLeft"
   | "chevronRight"
   | "chevronDown"
   | "check"
@@ -18,11 +19,18 @@ export type IconName =
   | "monitor"
   | "menu"
   | "plus"
-  | "spinner";
+  | "spinner"
+  | "settings"
+  | "search"
+  | "more"
+  | "inspector"
+  | "edit"
+  | "archive";
 
 export type IconSize = "sm" | "md" | "lg";
 
 const GLYPHS: Readonly<Record<IconName, string>> = {
+  chevronLeft: "◂",
   chevronRight: "▸",
   chevronDown: "▾",
   check: "✓",
@@ -40,6 +48,12 @@ const GLYPHS: Readonly<Record<IconName, string>> = {
   menu: "☰",
   plus: "+",
   spinner: "◌",
+  settings: "⚙",
+  search: "⌕",
+  more: "⋯",
+  inspector: "◨",
+  edit: "✎",
+  archive: "▤",
 };
 
 const BOX_CLASSES: Readonly<Record<IconSize, string>> = {

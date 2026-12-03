@@ -3,6 +3,7 @@ import { cleanup, Scroll, Text, View, type JSX, type ViewRef } from "nsh";
 import { Dialog as BaseDialog, Sheet as BaseSheet } from "nsh/base";
 import { IconButton } from "./Button.tsx";
 import { dialogAnimation } from "./motion.ts";
+import { trackOverlay } from "./overlays.ts";
 import { cx, radiusClass } from "./tokens.ts";
 
 export interface UiSheetProps {
@@ -17,6 +18,7 @@ export interface UiSheetProps {
 
 /** Edge-anchored auxiliary drawer / inspector panel. */
 export function Sheet(props: UiSheetProps) {
+  trackOverlay(() => props.open);
   return (
     <BaseSheet
       testID={props.testID}
@@ -73,9 +75,11 @@ export interface UiModalSheetProps {
 /**
  * Window-modal form sheet (the Bot sheet): a fixed-size centered panel. Its title, tabs and footer stay put and only
  * the body scrolls, so the footer's actions are never cut off. It shows while mounted. The backdrop does not dismiss it
- * (a form keeps its edits); Escape and the close button do, while `dismissible`.
+ * (a form keeps its edits); Escape and the close button do, while `dismissible`. It counts as an open overlay while
+ * mounted, so Escape closes it (or a popup over it) before Stop turn sees the key.
  */
 export function ModalSheet(props: UiModalSheetProps) {
+  trackOverlay(() => true);
   let closeButton: ViewRef | undefined;
   cleanup(() => {
     closeButton = undefined;

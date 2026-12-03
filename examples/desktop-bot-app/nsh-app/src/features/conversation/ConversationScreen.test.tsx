@@ -41,7 +41,7 @@ const SKILLS: SkillsLibraryView = {
 };
 
 function bot(id: string, overrides: Partial<BotView> = {}): BotView {
-  return { id, name: `Bot ${id}`, role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle", ...overrides };
+  return { id, name: `Bot ${id}`, role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle", pendingApprovals: 0, ...overrides };
 }
 
 function snapshot(
@@ -94,7 +94,10 @@ function conversationShell(
 
 async function openConversation(modules: ReturnType<typeof conversationShell>, platform: "macos" | "windows" = "macos") {
   const app = await open("../../../App.tsx", { platform, width: 1280, height: 900, modules });
-  await app.press("id:nav-conversation");
+  await app.waitUntil(() => app.shows("id:conversation-section") || app.shows("id:onboarding-screen"));
+  // With no Bot and no Pi key the window opens on first-run onboarding; Find Bot leaves it for the Bot list.
+  if (app.shows("id:onboarding-screen")) await app.keyboard.press("mod+f");
+  await app.waitFor("id:conversation-section");
   return app;
 }
 
@@ -108,7 +111,7 @@ function widgetRow(name: string): Extract<ConversationItem, { kind: "widget" }> 
 }
 
 describe("ConversationScreen (#2461 Slice 4)", () => {
-  test("one k8.view serves Keys and Conversation: section switches never read it again", async () => {
+  test("one k8.view serves the Bot list, Settings and Pi keys: switching never reads it again", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", {
       platform: "macos",
@@ -117,12 +120,15 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       modules: conversationShell(calls, () => snapshot([bot("a")])),
     });
     await app.waitUntil(() => views(calls).length === 1);
-    await app.press("id:nav-conversation");
     await app.waitFor("id:conv-bot-a");
-    await app.press("id:nav-keys");
-    await app.press("id:nav-conversation");
-    await app.press("id:nav-settings");
-    await app.press("id:nav-keys");
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-agents");
+    await app.press("id:settings-agents-pi");
+    await app.waitFor("id:keys-screen");
+    await app.press("id:settings-back");
+    await app.waitFor("id:conv-bot-a");
+    await app.keyboard.press("mod+alt+i");
+    await app.waitFor("id:inspector");
     await app.wait(50);
     expect(views(calls)).toEqual([{ method: "k8.view", params: { botId: null } }]);
   });
@@ -391,10 +397,10 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.waitFor("id:widget-w18");
       await app.press("id:widget-w18-submit");
       await app.waitFor("id:widget-confirmation");
-      // The application menu's section shortcuts work while a dialog covers the sidebar.
-      await app.keyboard.press("mod+4");
+      // The application menu's shortcuts work while a dialog covers the sidebar: Settings… leaves, Find Bot returns.
+      await app.keyboard.press("mod+,");
       await app.waitUntil(() => !app.shows("id:widget-w18"));
-      await app.keyboard.press("mod+1");
+      await app.keyboard.press("mod+f");
       await app.waitFor("id:widget-w18");
       await app.wait(50);
       expect(app.shows("id:widget-confirmation")).toBe(false);
@@ -598,7 +604,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         },
       ),
     });
-    await app.press("id:nav-conversation");
+    await app.waitFor("id:conv-bot-a");
     await app.press("id:conv-bot-a");
     await app.waitFor("id:conv-composer-input");
     await app.type("id:conv-composer-input", "First");
@@ -662,10 +668,14 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(app.enabled("id:conv-composer-input")).toBe(false);
     expect(app.enabled("id:conv-send")).toBe(false);
     expect(app.enabled("id:conv-clear")).toBe(false);
-    expect(app.shows("id:conv-edit-profile")).toBe(false);
+    await app.press("id:conv-more");
+    expect(app.enabled("id:conv-edit-profile")).toBe(false);
+    expect(app.enabled("id:conv-more-clear")).toBe(false);
+    expect(app.enabled("id:conv-more-archive")).toBe(false);
+    await app.keyboard.press("escape");
   });
 
-  test("the busy reread stops when the Conversation section is left and resumes on return", async () => {
+  test("the busy reread stops when the Bots are left for Settings and resumes on return", async () => {
     const calls: Call[] = [];
     const app = await openConversation(
       conversationShell(calls, (params) =>
@@ -674,11 +684,11 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     );
     await app.press("id:conv-bot-a");
     await app.waitUntil(() => views(calls).length === 2);
-    await app.press("id:nav-keys");
+    await app.keyboard.press("mod+,");
     await app.wait(1700);
     expect(views(calls).length).toBe(2);
 
-    await app.press("id:nav-conversation");
+    await app.press("id:settings-back");
     await app.waitUntil(() => views(calls).length === 3, { timeout: 4000 });
     expect(views(calls).map((call) => call.params.botId)).toEqual([null, "a", "a"]);
   });
@@ -746,8 +756,8 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-answer-q1-submit");
     await app.waitFor("id:conv-answer-q1-error");
 
-    await app.press("id:nav-keys");
-    await app.press("id:nav-conversation");
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-back");
     await app.waitFor("id:conv-answer-q1-error");
     expect(app.value("id:conv-answer-q1")).toBe("Engineers");
     await app.press("id:conv-answer-q1-submit");
@@ -795,8 +805,8 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         },
       ),
     );
-    await app.waitFor("id:conv-new-bot");
-    await app.press("id:conv-new-bot");
+    await app.waitFor("id:conv-new-by-role");
+    await app.press("id:conv-new-by-role");
     await app.waitFor("id:conv-profile");
     expect(app.accessibility("id:conv-profile")?.role).toBe("dialog");
     expect(app.shows("text:New Bot")).toBe(true);
@@ -839,6 +849,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [] })),
     );
     await app.press("id:conv-bot-a");
+    await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-archive");
     await app.waitFor("id:conv-archive-dialog");
@@ -863,6 +874,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [] })),
     );
     await app.press("id:conv-bot-a");
+    await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-archive");
     await app.waitFor("id:conv-archive-dialog");
@@ -990,6 +1002,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       },
     ));
     await app.press("id:conv-bot-a");
+    await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     expect(calls.filter(({ method }) => method === "settings.toolsets")).toHaveLength(0);
     await app.press("id:conv-profile-tab-tools");
@@ -1005,6 +1018,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(calls.find(({ method }) => method === "k8.saveBot")?.params).toMatchObject({
       id: "a", toolsets: ["copy"], toolsetsRevision: "host-revision",
     });
+    await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-tab-tools");
     await app.press("id:conv-tools-settings");
@@ -1019,6 +1033,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       models: [{ ...MODELS[0], mcpToolsets: false, skills: false }],
     })));
     await app.press("id:conv-bot-a");
+    await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     expect(app.accessibility("id:conv-profile-tab-tools")?.disabled).toBe(true);
     expect(app.shows("id:conv-profile-tools-off")).toBe(true);
@@ -1031,6 +1046,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       models: [{ ...MODELS[0], mcpToolsets: false }],
     }), (method) => (method === "settings.skills" ? SKILLS : null)));
     await app.press("id:conv-bot-a");
+    await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-tab-tools");
     await app.waitFor("id:conv-profile-toolsets-unsupported");
@@ -1053,6 +1069,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       models: [{ ...MODELS[0], skills: false }],
     }), skillsCommand([])));
     await app.press("id:conv-bot-a");
+    await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     expect(app.enabled("id:conv-profile-tab-tools")).toBe(true);
     await app.press("id:conv-profile-tab-tools");
@@ -1074,6 +1091,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       skillsCommand(saves),
     ));
     await app.press("id:conv-bot-a");
+    await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-tab-tools");
     await app.waitFor("id:conv-skill-review");
@@ -1105,13 +1123,16 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(sent).toEqual([selection, selection, selection]);
   });
 
-  test("Memory: the selected Bot's summary and Memory tab read k8.memory only once that Bot shows", async () => {
+  test("Memory: the selected Bot's inspector summary and Memory tab read k8.memory only once that Bot shows", async () => {
     const calls: Call[] = [];
     const app = await openConversation(conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] })));
     await app.waitFor("id:conv-bot-a");
     expect(memories(calls)).toEqual([]);
+    // The summary sits on the inspector's Memory tab (View › Memory Tab).
+    await app.keyboard.press("mod+alt+3");
     await app.press("id:conv-bot-a");
     await app.waitFor("text:Memory: 100 B of 8 KiB · Notes: 2");
+    await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-tab-memory");
     await app.waitFor("id:conv-memory-resident");
@@ -1126,7 +1147,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
   test("Memory: a new Bot's Memory tab reads nothing and says memory starts once it exists", async () => {
     const calls: Call[] = [];
     const app = await openConversation(conversationShell(calls, () => snapshot([])));
-    await app.press("id:conv-new-bot");
+    await app.press("id:conv-new-by-role");
     await app.press("id:conv-profile-tab-memory");
     await app.waitFor("id:conv-memory-new");
     expect(app.shows("id:conv-memory-dreaming")).toBe(true);
@@ -1140,6 +1161,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] })),
     );
     await app.press("id:conv-bot-a");
+    await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.waitFor("id:conv-profile");
     expect(app.shows("text:Edit Bot a")).toBe(true);
@@ -1160,10 +1182,12 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
 
     await app.press("id:conv-profile-cancel");
     await app.waitFor("id:conv-profile", { state: "gone" });
+    await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.waitFor("id:conv-profile");
     await app.keyboard.press("escape");
     await app.waitFor("id:conv-profile", { state: "gone" });
+    await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-close");
     await app.waitFor("id:conv-profile", { state: "gone" });
@@ -1179,6 +1203,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     );
     const toggleAndSave = async (id: string, from: string, to: string) => {
       await app.press(`id:conv-bot-${id}`);
+      await app.press("id:conv-more");
       await app.press("id:conv-edit-profile");
       await app.press("id:conv-profile-tab-memory");
       expect(app.accessibility("id:conv-memory-dreaming")?.checked).toBe(from);
@@ -1190,6 +1215,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.waitFor("id:conv-bot-a");
     await toggleAndSave("a", "true", "false");
     await toggleAndSave("b", "false", "true");
+    await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-save");
     await app.waitFor("id:conv-profile", { state: "gone" });
@@ -1225,8 +1251,11 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
             : delayed("Loading memory…", (resolve) => resolve(MEMORY)),
       ),
     );
+    // The summary sits on the inspector's Memory tab (View › Memory Tab).
+    await app.keyboard.press("mod+alt+3");
     await app.press("id:conv-bot-a");
     await app.waitFor("text:Memory: unavailable");
+    await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-tab-memory");
     await app.waitFor("id:conv-memory-error");
@@ -1246,9 +1275,12 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     const app = await openConversation(
       conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] }), () => null, () => over),
     );
+    // The summary sits on the inspector's Memory tab (View › Memory Tab).
+    await app.keyboard.press("mod+alt+3");
     await app.press("id:conv-bot-a");
     await app.waitFor("text:▲ Memory over limit: 8.8 KiB of 8 KiB, tasks fail before they start");
     expect(app.accessibility("id:conv-memory-summary")?.role).toBe("alert");
+    await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-tab-memory");
     await app.waitFor("id:conv-memory-over-limit");
@@ -1266,8 +1298,11 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         () => ({ resident: null, notes: null, lastDream: null, nextDream: null }),
       ),
     );
+    // The summary sits on the inspector's Memory tab (View › Memory Tab).
+    await app.keyboard.press("mod+alt+3");
     await app.press("id:conv-bot-a");
     await app.waitFor("text:Memory: unavailable");
+    await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-tab-memory");
     await app.waitFor("id:conv-memory-resident");
@@ -1287,7 +1322,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
 
     /** Opens a New Bot sheet and fills it from the Writer preset, so only the agent decides whether it saves. */
     const startNewBot = async (app: Awaited<ReturnType<typeof openConversation>>) => {
-      await app.press("id:conv-new-bot");
+      await app.press("id:conv-new-by-role");
       await app.press("id:conv-profile-start");
       await app.press("label:Writer");
       await app.type("id:conv-profile-name", "Writer");
@@ -1333,6 +1368,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         ),
       );
       await app.press("id:conv-bot-a");
+      await app.press("id:conv-more");
       await app.press("id:conv-edit-profile");
       await app.waitFor("id:conv-profile-model-signin");
       expect(app.shows("text:Claude Code · ○ signed out")).toBe(true);
@@ -1358,7 +1394,8 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.waitUntil(() => calls.some((call) => call.method === "settings.device" && call.params?.checkAuth === true));
       await app.press("id:conv-profile-setup-pi");
       await app.waitFor("id:conversation-section", { state: "gone" });
-      expect(app.accessibility("id:nav-keys")?.selected).toBe(true);
+      expect(app.shows("id:settings-page-agents-pi")).toBe(true);
+      expect(app.accessibility("id:settings-nav-agents")?.selected).toBe(true);
     });
 
     test("a saved Bot whose runtime check timed out keeps its model and saves it; Check again recovers it without a new Bot", async () => {
@@ -1380,6 +1417,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         ),
       );
       await app.press("id:conv-bot-a");
+      await app.press("id:conv-more");
       await app.press("id:conv-edit-profile");
       await app.waitFor("id:conv-profile-model-status");
       expect(app.accessibility("id:conv-profile-model-status-badge")?.label).toBe("check timed out");

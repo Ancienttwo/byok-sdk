@@ -1,8 +1,9 @@
 import { t } from "../i18n.ts";
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { Select as BaseSelect, type SelectItem } from "nsh/base";
 import { Icon } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
+import { trackOverlay } from "./overlays.ts";
 import { cx, FOCUS_RING_CLASS, popoverSurfaceClass, radiusClass, RAISED_CLASS } from "./tokens.ts";
 
 export type SelectOption = SelectItem;
@@ -23,6 +24,8 @@ export interface UiSelectProps {
  * `group` show under one muted section header.
  */
 export function Select(props: UiSelectProps) {
+  const shown = signal(false);
+  trackOverlay(() => shown());
   const selectedTitle = () => {
     const current = props.value ?? props.defaultValue;
     return props.items.find((item) => item.value === current)?.title;
@@ -38,6 +41,7 @@ export function Select(props: UiSelectProps) {
       disabled={Boolean(props.disabled)}
       accessibilityLabel={props.accessibilityLabel}
       onChange={(e) => props.onChange?.(e.value)}
+      onOpenChange={(e) => shown.set(e.open)}
       trigger={
         <View
           class={cx(

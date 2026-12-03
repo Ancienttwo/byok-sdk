@@ -5,6 +5,8 @@ import { cx, FOCUS_RING_CLASS, radiusClass } from "./tokens.ts";
 export interface ListItemProps {
   title: string;
   description?: string;
+  /** Sits before the description on its line, such as a status glyph (StatusGlyphs board). */
+  descriptionLeading?: JSX.Element;
   leading?: JSX.Element;
   trailing?: JSX.Element;
   selected?: boolean;
@@ -43,7 +45,10 @@ export function ListItem(props: ListItemProps) {
         <View class="gap-0.5 flex-1">
           <Text class="text-sm font-medium text-foreground">{props.title}</Text>
           <If when={Boolean(props.description)}>
-            <Text class="text-xs text-muted-foreground">{props.description}</Text>
+            <View class="flex-row items-start gap-1">
+              <If when={Boolean(props.descriptionLeading)}>{props.descriptionLeading}</If>
+              <Text class="text-xs text-muted-foreground flex-1">{props.description}</Text>
+            </View>
           </If>
         </View>
       </View>

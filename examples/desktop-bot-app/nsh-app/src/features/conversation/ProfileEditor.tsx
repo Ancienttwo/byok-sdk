@@ -6,7 +6,7 @@ import type { ModelChoice, RolePreset } from "../../../../src/host/conversation/
 import type { BotProfile } from "../../../../src/host/store/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import {
-  archiveBot, hostReady, openMcpSettings, readDevice, readSkills, readToolsets, saveBot, setActiveSection,
+  archiveBot, hostReady, openMcpSettings, readDevice, readSkills, readToolsets, saveBot, openSettings,
 } from "../../store.ts";
 import {
   Badge, Button, Dialog, Field, Input, ModalSheet, Select, Spinner, Tab, Tabs, Textarea, type SelectOption,
@@ -448,7 +448,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
               <If when={noneSelectable()}>
                 <View testID="conv-profile-no-agent" class="flex-row flex-wrap items-center gap-2">
                   <Text class="flex-1 text-xs text-muted-foreground">{t("profile.noAgent")}</Text>
-                  <Button testID="conv-profile-setup-pi" variant="outline" size="sm" onPress={() => leave(() => setActiveSection("keys"))}>
+                  <Button testID="conv-profile-setup-pi" variant="outline" size="sm" onPress={() => leave(() => openSettings("agents/pi"))}>
                     {t("profile.setupPi")}
                   </Button>
                 </View>
@@ -467,7 +467,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
           dreaming={dreaming()}
           disabled={command.busy()}
           onDreamingChange={toggleDreaming}
-          onDreamingSettings={() => leave(() => setActiveSection("settings"))}
+          onDreamingSettings={() => leave(() => openSettings("general"))}
         />
       </If>
       <If when={activeTab() === "tools"}>
@@ -493,7 +493,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
             disabled={command.busy()}
             onToggle={toggleSkill}
             onRetry={refreshSkills}
-            onLibrary={() => leave(() => setActiveSection("settings"))}
+            onLibrary={() => leave(() => openSettings("skills"))}
           />
         </View>
       </If>

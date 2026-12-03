@@ -1,10 +1,12 @@
-import { formatNumber, t } from "./i18n.ts";
+import { formatListTime, formatNumber, t } from "./i18n.ts";
 import { errorText, restartSeconds } from "./statusCopy.ts";
 import { ByokShell } from "byok-nsh-adapter";
-import { appInfo, resource, setColorScheme, signal, untracked, type ViewRef } from "nsh";
+import { appInfo, batch, resource, setColorScheme, signal, untracked } from "nsh";
 import type { WindowRef } from "nsh/desktop";
 import type { SaveBotParams } from "../../src/bridge/domains/k8.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
+import type { BotProfile } from "../../src/host/store/types.ts";
+import type { BotView, ConversationView } from "../../src/host/conversation/view.ts";
 import type { DeviceParams, DeviceView, DreamingSetting, HostSettings } from "../../src/host/settings/types.ts";
 import type {
   AddSkillFolderParams, LoginItemView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams, SkillsLibraryView,
@@ -16,7 +18,20 @@ import type { BridgeMethods, SupervisedHostState } from "../../src/bridge/protoc
 import { BridgeCallError, bridge, toBridgeCallError } from "./bridge.ts";
 
 export type AppearanceMode = "light" | "dark" | "system";
-export type WorkspaceSection = "conversation" | "activity" | "settings" | "keys" | "gallery";
+export type InspectorTab = "activity" | "profile" | "memory";
+export type SettingsPage = "general" | "device" | "agents" | "agents/pi" | "skills" | "mcp" | "updates" | "recovery";
+/** The window's one route (DESIGN.md §16). `gallery` exists in development builds only. */
+export type Route =
+  | { readonly mode: "bots" }
+  | { readonly mode: "settings"; readonly page: SettingsPage }
+  | { readonly mode: "gallery" };
+
+/** The settings pages in navigation order (`agents/pi` is reached from Agents). */
+export const SETTINGS_PAGES: readonly SettingsPage[] = ["general", "device", "agents", "skills", "mcp", "updates", "recovery"];
+/** The inspector tabs in `mod+alt+1..3` order. */
+export const INSPECTOR_TABS: readonly InspectorTab[] = ["activity", "profile", "memory"];
+/** Below this window width (points) the inspector closes by itself. */
+export const INSPECTOR_MIN_WINDOW_WIDTH = 1100;
 
 /** Outcome of the app-startup `ByokShell.start`: Keys bridge calls wait for `started`. */
 export type ShellStart =
@@ -31,7 +46,16 @@ const quittingSignal = signal(false);
 const recoveryBusySignal = signal(false);
 const stateHintCountSignal = signal(0);
 const appearanceSignal = signal<AppearanceMode>("system");
-const activeSectionSignal = signal<WorkspaceSection>("keys");
+const routeSignal = signal<Route>({ mode: "bots" });
+const inspectorSignal = signal<InspectorTab | null>(null);
+const botQuerySignal = signal("");
+const botSearchRequestsSignal = signal(0);
+const botSheetSignal = signal<BotSheet | null>(null);
+const archiveConfirmSignal = signal<string | null>(null);
+const headerCommandSignal = signal<{ readonly running: "clear" | "stop" | null; readonly error: string | null }>({
+  running: null,
+  error: null,
+});
 const onboardingDismissedSignal = signal(false);
 const shellStartSignal = signal<ShellStart>({ status: "pending" });
 const selectedBotIdSignal = signal<string | null>(null);
@@ -43,6 +67,15 @@ const activityReloadSignal = signal(0);
 const expandedCardsSignal = signal<ReadonlySet<string>>(new Set());
 const approvalDecisionsSignal = signal<ReadonlyMap<string, ApprovalDecision>>(new Map());
 const dreamingSavingSignal = signal(false);
+
+/**
+ * The open Bot sheet (#2699): a new, empty Bot under a UI-made id (one per sheet, so a retried Create is the same
+ * command) or the selected Bot's saved profile.
+ */
+export interface BotSheet {
+  readonly profile: BotProfile;
+  readonly creating: boolean;
+}
 
 /** One approval decision's state: the decision running, or the Host's refusal of the last attempt. */
 export interface ApprovalDecision {
@@ -112,13 +145,13 @@ export const k8View = resource(
 );
 
 /**
- * Schedules the next busy reread, only while the Conversation section shows: the rail and transcript are what follow
- * a runtime or profile catching up. Leaving the section cancels it; the section stays out of `k8View`'s source, so a
- * section switch never reads `k8.view` by itself.
+ * Schedules the next busy reread, only while Bots mode shows: the Bot list and transcript are what follow a runtime or
+ * profile catching up. Leaving it cancels it; the route stays out of `k8View`'s source, so a route change never reads
+ * `k8.view` by itself.
  */
 function armBusyReread(busy: boolean): void {
   clearTimeout(busyRereadTimer);
-  if (busy && untracked(() => activeSectionSignal()) === "conversation") {
+  if (busy && untracked(() => routeSignal().mode) === "bots") {
     busyRereadTimer = setTimeout(() => k8BusyRereadSignal.update((n) => n + 1), BUSY_REREAD_MS);
   }
 }
@@ -136,43 +169,15 @@ export function reloadK8View(): void {
   k8ReloadSignal.update((n) => n + 1);
 }
 
-// Bot sheet (#2699): the one entry point that New Bot and Edit Bot (rail, shell, menus, shortcuts) call.
-export type BotSheetRequest = { readonly mode: "new" } | { readonly mode: "edit"; readonly botId: string };
-/** The open Bot sheet: `id` is the Bot it saves under, fresh for each New Bot so a retried save is the same command. */
-export interface BotSheetState {
-  readonly mode: "new" | "edit";
-  readonly id: string;
-}
-const botSheetSignal = signal<BotSheetState | null>(null);
-
-/** The open Bot sheet, or null. The Conversation section shows it. */
-export const botSheet = () => botSheetSignal();
-
 /**
- * Opens the Bot sheet over the Conversation section; Edit also selects the Bot, whose memory its Memory tab reads.
- * While a sheet is open, another request changes nothing, so its edits are never dropped.
- */
-export function openBotSheet(request: BotSheetRequest): void {
-  if (untracked(() => botSheetSignal()) !== null) return;
-  if (request.mode === "edit") selectBot(request.botId);
-  botSheetSignal.set(request.mode === "new" ? { mode: "new", id: crypto.randomUUID() } : { mode: "edit", id: request.botId });
-  setActiveSection("conversation");
-}
-
-/** Closes the Bot sheet, discarding its edits. */
-export function closeBotSheet(): void {
-  botSheetSignal.set(null);
-}
-
-/**
- * The selected Bot's one `k8.memory` read. It runs only while the Conversation section shows that Bot (its header
- * summary, or the Memory tab of its profile editor), and again on each Host state hint and on `reloadBotMemory`. The
- * value names its Bot: the resource keeps the last value while the next Bot's read runs.
+ * The selected Bot's one `k8.memory` read. It runs only while Bots mode shows that Bot (the inspector's Memory tab, or
+ * the Memory tab of its Bot sheet), and again on each Host state hint and on `reloadBotMemory`. The value names
+ * its Bot: the resource keeps the last value while the next Bot's read runs.
  */
 export const botMemory = resource(
   () => {
     const botId = selectedBotIdSignal();
-    return hostReady() && activeSectionSignal() === "conversation" && botId !== null
+    return hostReady() && routeSignal().mode === "bots" && botId !== null
       ? { botId, tick: stateHintCount() + botMemoryReloadSignal() }
       : false;
   },
@@ -201,13 +206,13 @@ export function setHistoryUnfolded(botId: string, unfolded: boolean): void {
 }
 
 /**
- * The app's one `activity.cards` load: it runs only while the Host runs and the Activity section shows, and loads
- * again on each Host state hint and on `reloadActivityCards`. Leaving the section stops it, so no other section reads
- * the cards. The resource keeps its last value after a failure: the screen checks `activityCards.error()` first.
+ * The app's one `activity.cards` load: it runs only while the Host runs and the inspector shows its Activity tab, and
+ * loads again on each Host state hint and on `reloadActivityCards`. Closing the tab stops it, so nothing else reads the
+ * cards. The resource keeps its last value after a failure: the screen checks `activityCards.error()` first.
  */
 export const activityCards = resource(
   () =>
-    hostReady() && activeSectionSignal() === "activity"
+    hostReady() && routeSignal().mode === "bots" && inspectorSignal() === "activity"
       ? { tick: stateHintCount() + activityReloadSignal() }
       : false,
   async (): Promise<ActivityCard[]> => await bridge.call("activity.cards", undefined),
@@ -440,8 +445,11 @@ export async function actOnItem(params: Omit<ActParams, "actionKey">): Promise<v
 /** Active appearance override selected in the UI shell. */
 export const appearance = () => appearanceSignal();
 
-/** Active main workspace section (no hidden mounted trees). */
-export const activeSection = () => activeSectionSignal();
+/** The window's route (no hidden mounted trees). */
+export const route = () => routeSignal();
+
+/** The open inspector tab, or null while the inspector is closed. */
+export const inspector = () => inspectorSignal();
 
 /** Dismisses the first-run agent picker for the rest of the current session. */
 export function dismissOnboarding(): void {
@@ -466,37 +474,278 @@ export function setPreviewHostState(next: SupervisedHostState | null): void {
   previewHostStateSignal.set(next);
 }
 
-/** Switches the active workspace section cleanly through the single store authority. */
-let mcpSettingsRevealPending = false;
-let skipSectionScrollReset = false;
-
-function selectSection(section: WorkspaceSection): void {
-  onboardingDismissedSignal.set(true);
-  activeSectionSignal.set(section);
+/**
+ * The one route change. Leaving Bots mode closes the Bot sheet, as leaving the conversation always did: a Save that
+ * lands later then changes nothing (`closeBotSheet`).
+ */
+function navigate(next: Route): void {
+  batch(() => {
+    onboardingDismissedSignal.set(true);
+    if (next.mode !== "bots") {
+      botSheetSignal.set(null);
+      archiveConfirmSignal.set(null);
+    }
+    routeSignal.set(next);
+  });
   armBusyReread(untracked(() => k8View()?.busy === true));
 }
 
+/** Shows Bots mode (Back to Bots). */
+export function openBots(): void {
+  navigate({ mode: "bots" });
+}
+
+/** Shows Settings in the same window, on `page`. */
+export function openSettings(page: SettingsPage = "general"): void {
+  navigate({ mode: "settings", page });
+}
+
+/** Settings › MCP, as the Bot sheet's Manage MCP link opens it. */
 export function openMcpSettings(): void {
-  mcpSettingsRevealPending = true;
-  skipSectionScrollReset = true;
-  selectSection("settings");
+  openSettings("mcp");
 }
 
-export function revealMcpSettings(view: ViewRef): void {
-  if (!mcpSettingsRevealPending) return;
-  mcpSettingsRevealPending = false;
-  view.reveal({ animated: false });
+/** The development-only Foundations Gallery (Debug menu). */
+export function openGallery(): void {
+  if (process.env.NODE_ENV !== "production") navigate({ mode: "gallery" });
 }
 
-export function consumeSectionScrollResetSuppression(): boolean {
-  const skipped = skipSectionScrollReset;
-  skipSectionScrollReset = false;
-  return skipped;
+/** Opens or closes the inspector (Show inspector, `mod+alt+i`); it opens on its Activity tab. */
+export function toggleInspector(): void {
+  batch(() => {
+    if (routeSignal().mode !== "bots") {
+      navigate({ mode: "bots" });
+      inspectorSignal.set("activity");
+      return;
+    }
+    inspectorSignal.update((current) => (current === null ? "activity" : null));
+  });
 }
 
-export function setActiveSection(section: WorkspaceSection): void {
-  skipSectionScrollReset = false;
-  selectSection(section);
+/** Opens the inspector on `tab` (`mod+alt+1..3`, and the inspector's tabs). */
+export function showInspectorTab(tab: InspectorTab): void {
+  batch(() => {
+    if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
+    inspectorSignal.set(tab);
+  });
+}
+
+/** Closes the inspector once the window becomes narrower than {@link INSPECTOR_MIN_WINDOW_WIDTH}. */
+export function noteWindowWidth(width: number): void {
+  if (width < INSPECTOR_MIN_WINDOW_WIDTH) inspectorSignal.set(null);
+}
+
+/** The Bot list's search text. */
+export const botQuery = () => botQuerySignal();
+
+export function setBotQuery(query: string): void {
+  botQuerySignal.set(query);
+}
+
+/** The model catalog label of a Bot's model (D1 interim: the list's second line). */
+export function botModelLabel(bot: BotView): string {
+  return k8View()?.models.find((choice) => choice.id === bot.model)?.label ?? bot.model;
+}
+
+/**
+ * A Bot row's second line (#2698 D1): the latest visible row the Host previews, or the Agent/model label while the
+ * Bot has none.
+ */
+export function botPreviewText(bot: BotView): string {
+  const last = bot.last;
+  if (last === undefined) return botModelLabel(bot);
+  if (last.kind === "input") return t("shell.preview.input", { text: last.text });
+  if (last.kind === "reply") return last.text;
+  return t(last.kind === "clear" ? "shell.preview.clear" : "shell.preview.ended");
+}
+
+/** When the Bot's previewed row happened, as the list writes it; `null` while there is none. */
+export function botPreviewTime(bot: BotView): string | null {
+  return bot.last === undefined ? null : formatListTime(bot.last.at);
+}
+
+/**
+ * The pending approvals of every listed Bot (#2698 D2): the sum of `BotView.pendingApprovals`, the one number each Bot
+ * row's badge shows its share of. The tray reads it.
+ */
+export function totalPendingApprovals(): number {
+  return (k8View()?.bots ?? []).reduce((sum, bot) => sum + bot.pendingApprovals, 0);
+}
+
+/** The tray's approvals line: shows the window and selects the first Bot, in `k8.view` order, with a pending approval. */
+export function showPendingApprovals(): void {
+  showMainWindow();
+  const bot = untracked(() => k8View()?.bots.find((candidate) => candidate.pendingApprovals > 0));
+  if (bot !== undefined) chooseBot(bot.id);
+}
+
+/** The selected Bot's conversation, when it is the one `k8View` loaded. */
+export function selectedConversation(): ConversationView | undefined {
+  const conversation = k8View()?.conversation;
+  return conversation !== undefined && conversation.botId === selectedBotIdSignal() ? conversation : undefined;
+}
+
+/**
+ * The selected Bot's cards from the one `activity.cards` load (#2698 D2: a card names its Bot), newest first;
+ * `undefined` until that load has a value or while no Bot is selected.
+ */
+export function selectedBotActivity(): readonly ActivityCard[] | undefined {
+  const botId = selectedBotIdSignal();
+  const cards = activityCards();
+  return botId === null || cards === undefined ? undefined : cards.filter((card) => card.botId === botId);
+}
+
+/** The Bots the sidebar lists, in its order: `k8.view`'s, filtered by the search text (name, role or model). */
+export function filteredBots(): readonly BotView[] {
+  const bots = k8View()?.bots ?? [];
+  const query = botQuerySignal().trim().toLocaleLowerCase();
+  if (query === "") return bots;
+  return bots.filter((bot) =>
+    [bot.name, bot.role, botModelLabel(bot)].some((text) => text.toLocaleLowerCase().includes(query)),
+  );
+}
+
+/**
+ * Find Bot (`mod+f`): shows Bots mode and asks the sidebar to focus its search field. Like New Bot…, it also leaves
+ * first-run onboarding, whose full-window page has no sidebar.
+ */
+export function requestBotSearch(): void {
+  batch(() => {
+    if (routeSignal().mode !== "bots" || showOnboarding()) navigate({ mode: "bots" });
+    botSearchRequestsSignal.update((n) => n + 1);
+  });
+}
+
+let botSearchRequestsHandled = 0;
+
+/** The number of Find Bot requests so far. */
+export const botSearchRequests = () => botSearchRequestsSignal();
+
+/** True once per Find Bot request: the sidebar that sees it first focuses its field, also one mounted after it. */
+export function consumeBotSearchRequest(request: number): boolean {
+  if (request <= botSearchRequestsHandled) return false;
+  botSearchRequestsHandled = request;
+  return true;
+}
+
+/** The selected Bot's row, when the current snapshot lists it. */
+export const selectedBot = (): BotView | undefined => k8View()?.bots.find((bot) => bot.id === selectedBotIdSignal());
+
+/** The open Bot sheet, or null. Bots mode shows it over the conversation. */
+export const botSheet = () => botSheetSignal();
+
+/** What a New Bot or Edit Bot entry asks the Bot sheet for. */
+export type BotSheetRequest = { readonly mode: "new" } | { readonly mode: "edit"; readonly botId: string };
+
+/**
+ * The one entry point of New Bot and Edit Bot (the sidebar's `+`, the Bot header's More menu, the inspector, the menu
+ * bar, `mod+n` and `mod+e`). It shows Bots mode, leaving first-run onboarding, whose full-window page has no sidebar.
+ * Edit selects the Bot, whose memory the Memory tab reads, and opens on its saved profile; an archived or unlisted Bot
+ * opens nothing. While a sheet is open, another request changes nothing, so its edits are never dropped.
+ */
+export function openBotSheet(request: BotSheetRequest): void {
+  if (untracked(botSheetSignal) !== null) return;
+  let profile: BotProfile;
+  if (request.mode === "new") {
+    profile = { id: crypto.randomUUID(), name: "", role: "", persona: "", model: "" };
+  } else {
+    const bot = untracked(() => k8View()?.bots.find((candidate) => candidate.id === request.botId));
+    if (bot === undefined || bot.archived) return;
+    const { id, name, role, persona, model, toolsets, skills, dreaming } = bot;
+    profile = {
+      id, name, role, persona, model, ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}),
+      ...(dreaming === false ? { dreaming } : {}),
+    };
+  }
+  batch(() => {
+    if (routeSignal().mode !== "bots" || showOnboarding()) navigate({ mode: "bots" });
+    if (request.mode === "edit") selectedBotIdSignal.set(request.botId);
+    botSheetSignal.set({ creating: request.mode === "new", profile });
+  });
+}
+
+/** Edit Bot… (`mod+e`, the More menu, the inspector): the Bot sheet on the selected Bot. */
+export function editSelectedBot(): void {
+  const botId = untracked(selectedBotIdSignal);
+  if (botId !== null) openBotSheet({ mode: "edit", botId });
+}
+
+/** Closes the Bot sheet `entry`; a saved or archived Bot becomes the selected one. A replaced entry changes nothing. */
+export function closeBotSheet(entry: BotSheet, saved: string | undefined): void {
+  if (untracked(botSheetSignal) !== entry) return;
+  batch(() => {
+    botSheetSignal.set(null);
+    if (saved !== undefined) selectedBotIdSignal.set(saved);
+  });
+}
+
+/** Selects a Bot from the list or `mod+1..9`: any open Bot sheet closes. */
+export function chooseBot(id: string): void {
+  batch(() => {
+    if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
+    botSheetSignal.set(null);
+    selectedBotIdSignal.set(id);
+  });
+}
+
+/** The selected Bot can take commands (Clear context, Archive): listed, not archived, and the Host runs. */
+export const selectedBotActionable = () => hostReady() && selectedBotEditable();
+
+/** The selected Bot's profile can be edited: listed and not archived. */
+export const selectedBotEditable = () => {
+  const bot = selectedBot();
+  return bot !== undefined && !bot.archived;
+};
+
+/** The Bot the Archive confirmation asks about, or null while it is closed. */
+export const archiveConfirm = () => archiveConfirmSignal();
+
+/** Archive Bot…: always asks once more (no shortcut, Shortcuts board). */
+export function requestArchiveSelectedBot(): void {
+  const bot = untracked(selectedBot);
+  if (bot === undefined || bot.archived) return;
+  batch(() => {
+    if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
+    archiveConfirmSignal.set(bot.id);
+  });
+}
+
+export function closeArchiveConfirm(): void {
+  archiveConfirmSignal.set(null);
+}
+
+/** The header's commands (Clear context and Stop turn, from a button, a menu or a shortcut): running, or the last failure code. */
+export const headerCommand = () => headerCommandSignal();
+
+async function runHeaderCommand(kind: "clear" | "stop", command: () => Promise<unknown>): Promise<void> {
+  if (untracked(headerCommandSignal).running !== null) return;
+  headerCommandSignal.set({ running: kind, error: null });
+  try {
+    await command();
+    headerCommandSignal.set({ running: null, error: null });
+  } catch (cause) {
+    headerCommandSignal.set({ running: null, error: toBridgeCallError(cause).code });
+  }
+}
+
+/** Clears the selected Bot's context through the store's one `clearContext`. */
+export async function clearSelectedContext(): Promise<void> {
+  const bot = untracked(selectedBot);
+  if (bot === undefined || bot.archived || !untracked(hostReady)) return;
+  await runHeaderCommand("clear", () => clearContext(bot.id));
+}
+
+/** The selected Bot's open Turns, oldest first, when its conversation is the one loaded. */
+export const selectedCancellable = (): readonly string[] => {
+  const conversation = k8View()?.conversation;
+  return conversation !== undefined && conversation.botId === selectedBotIdSignal() ? conversation.cancellable : [];
+};
+
+/** Stop turn (Escape): cancels the selected Bot's running Turn. */
+export async function stopSelectedTurn(): Promise<void> {
+  const turnId = untracked(selectedCancellable)[0];
+  if (turnId === undefined || !untracked(hostReady)) return;
+  await runHeaderCommand("stop", () => cancelTurn(turnId));
 }
 
 /** Registers the active desktop main window ref so Show/Hide commands share one target. */

@@ -112,6 +112,15 @@ export function t(key: string, args?: Record<string, string>): string {
     : text;
 }
 
+/**
+ * The text of `key.one` for a count of 1, else of `key.other`, its `%{count}` the formatted count. NSH ships no
+ * `Intl.PluralRules` (its `website/modules/globals.md`); the app's languages need only these two forms (CLDR: English
+ * one / other, Chinese other alone), so every locale carries both keys.
+ */
+export function tCount(key: string, count: number): string {
+  return t(`${key}.${count === 1 ? "one" : "other"}`, { count: formatNumber(count) });
+}
+
 function formattingLocale(): string {
   const selected = appLocale();
   const regional = locale();
@@ -120,6 +129,13 @@ function formattingLocale(): string {
 
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions): string {
   return new Intl.NumberFormat(formattingLocale(), options).format(value);
+}
+
+/** A list row's time (#2698 D1): the time of day for today, else the short date. */
+export function formatListTime(at: number, now: number = Date.now()): string {
+  const day = (value: number) => new Date(value).toDateString();
+  const options: Intl.DateTimeFormatOptions = day(at) === day(now) ? { timeStyle: "short" } : { dateStyle: "short" };
+  return new Intl.DateTimeFormat(formattingLocale(), options).format(new Date(at));
 }
 
 export function formatDate(value: number | string): string {
