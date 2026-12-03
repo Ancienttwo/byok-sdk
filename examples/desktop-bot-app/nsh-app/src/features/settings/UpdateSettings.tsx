@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { cleanup, signal, Text, View, type ViewRef } from "nsh";
 import { t } from "../../i18n.ts";
 import { openAllowedExternalUrl, parseAllowedExternalUrl } from "../../links.ts";
 import { errorText } from "../../statusCopy.ts";
@@ -56,6 +56,12 @@ function ManualDownload(props: { releasePageUrl: string | undefined; allowedOrig
 /** Settings > Updates. Each updater call follows a press: none runs on mount, on a Host hint or on quit. */
 export function UpdateSettings(props: { releasePageUrl: string | undefined; allowedOrigins: readonly string[] }) {
   const confirming = signal(false);
+  let installButton: ViewRef | undefined;
+  let cancelInstallButton: ViewRef | undefined;
+  cleanup(() => {
+    installButton = undefined;
+    cancelInstallButton = undefined;
+  });
   const running = () => updateView().running;
   const available = () => updateView().update ?? null;
   const staged = () => updateView().staged;
@@ -141,6 +147,9 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
               size="sm"
               loading={running() === "install"}
               disabled={running() !== null || isQuitting() || isRecoveryBusy()}
+              ref={(node) => {
+                installButton = node;
+              }}
               onPress={() => confirming.set(true)}
             >
               {t("update.install")}
@@ -181,9 +190,19 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
         onOpenChange={(open) => {
           if (!open) confirming.set(false);
         }}
+        initialFocusRef={() => cancelInstallButton}
+        onReturnFocus={() => installButton?.focus()}
         footer={
           <View class="flex-row flex-wrap items-center gap-2">
-            <Button testID="update-install-cancel" variant="outline" size="sm" onPress={() => confirming.set(false)}>
+            <Button
+              testID="update-install-cancel"
+              variant="outline"
+              size="sm"
+              ref={(node) => {
+                cancelInstallButton = node;
+              }}
+              onPress={() => confirming.set(false)}
+            >
               {t("common.cancel")}
             </Button>
             <Button

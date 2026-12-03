@@ -1,6 +1,6 @@
 import { t } from "../i18n.ts";
 import { Overlay, Text, View } from "nsh";
-import { Toast as BaseToast, ToastStack as BaseToastStack } from "nsh/base";
+import { Toast as BaseToast, ToastStack as BaseToastStack, type ToastTransitionStatus } from "nsh/base";
 import { IconButton } from "./Button.tsx";
 import { Icon } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
@@ -11,6 +11,7 @@ export interface ToastNotice {
   tone: "info" | "success" | "warning" | "danger";
   title: string | (() => string);
   description?: string | (() => string);
+  status?: ToastTransitionStatus;
 }
 
 export interface UiToastProps {
@@ -41,6 +42,7 @@ export function Toast(props: UiToastProps) {
   return (
     <BaseToast
       accessibilityLabel={title()}
+      transitionStatus={props.notice.status ?? "present"}
       class={cx(
         POPOVER_SURFACE_CLASS,
         "w-80 px-4 py-3 flex-row items-start justify-between gap-3",
@@ -48,6 +50,7 @@ export function Toast(props: UiToastProps) {
       )}
       startingClass={MOTION_CLASSES.popupStarting}
       endingClass={MOTION_CLASSES.popupEnding}
+      swipingClass="transition-none"
       onDismissRequest={() => props.onDismiss(props.notice.id)}
     >
       <View class="flex-row items-start gap-2.5 flex-1">
@@ -78,14 +81,23 @@ export function ToastRegion(props: {
   notices: ToastNotice[];
   onDismiss: (id: string) => void;
   onClearAll: () => void;
+  onExpandedChange?: (expanded: boolean) => void;
 }) {
   return (
     <If when={props.notices.length > 0}>
-      <Overlay class="justify-end items-end p-4 pointer-events-none">
+      <Overlay
+        testID="toast-overlay"
+        class="left-0 right-0 bottom-0 p-4 items-end"
+        style={{ pointerEvents: "box-none" }}
+      >
         <BaseToastStack
+          testID="toast-stack"
           placement="bottomRight"
-          class="w-80 gap-2 pointer-events-auto"
+          closeOnEscape={false}
+          class="w-80 gap-2"
+          style={{ pointerEvents: "auto" }}
           onCancel={props.onClearAll}
+          onExpandedChange={(e) => props.onExpandedChange?.(e.expanded)}
         >
           <Each of={props.notices} key={(item) => item.id}>
             {(item) => <Toast notice={item()} onDismiss={props.onDismiss} />}

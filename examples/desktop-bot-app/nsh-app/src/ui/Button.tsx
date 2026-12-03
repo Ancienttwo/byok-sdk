@@ -122,6 +122,8 @@ export interface IconButtonProps {
   selected?: boolean;
   testID?: string;
   onPress?: () => void;
+  /** Forwarded to the base button, so that an owner can give it the focus back. */
+  ref?: ViewRef | ((node: ViewRef) => void);
 }
 
 /** Square icon button requiring an explicit screen-reader `accessibilityLabel`. */
@@ -139,6 +141,7 @@ export function IconButton(props: IconButtonProps) {
       accessibilityLabel={props.accessibilityLabel}
       accessibilityHint={props.accessibilityHint}
       onPress={props.onPress}
+      ref={props.ref}
       class={cx(
         "flex-row items-center justify-center",
         MOTION_CLASSES.iconButtonPress,

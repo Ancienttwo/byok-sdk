@@ -292,4 +292,80 @@ describe("BYOK NSH Foundations Gallery", () => {
     await app.waitUntil(() => app.quit());
     expect(app.quit()).toBe(true);
   });
+
+  test("centers Dialog cleanly and manages open/return focus on macOS and Windows viewports", async () => {
+    for (const [platform, width, height] of [
+      ["macos", 1200, 820],
+      ["macos", 840, 560],
+      ["windows", 1200, 820],
+      ["windows", 840, 560],
+    ] as const) {
+      const app = await open("./App.tsx", { platform, width, height, modules: headlessShell() });
+      await app.press("id:nav-gallery");
+      await app.press("id:open-dialog-btn");
+      await app.waitFor("id:dialog-close-confirm");
+
+      const titleBox = app.layout("text:Foundations Dialog");
+      const closeBox = app.layout("id:dialog-close-confirm");
+      expect(titleBox).not.toBeNull();
+      expect(closeBox).not.toBeNull();
+      expect(titleBox!.hidden).toBe(false);
+      expect(closeBox!.hidden).toBe(false);
+      expect(titleBox!.clipped).toBe(false);
+      expect(closeBox!.clipped).toBe(false);
+      expect(titleBox!.x).toBeGreaterThan(0);
+      expect(titleBox!.y).toBeGreaterThan(0);
+      expect(closeBox!.x + closeBox!.width).toBeLessThanOrEqual(width);
+      expect(closeBox!.y + closeBox!.height).toBeLessThanOrEqual(height);
+      const cardCenterX = (titleBox!.x + closeBox!.x + closeBox!.width) / 2;
+      const cardCenterY = (titleBox!.y + closeBox!.y + closeBox!.height) / 2;
+      expect(Math.abs(cardCenterX - width / 2)).toBeLessThan(40);
+      expect(Math.abs(cardCenterY - height / 2)).toBeLessThan(40);
+
+      await app.keyboard.press("enter");
+      await app.waitFor("id:dialog-close-confirm", { state: "gone" });
+      await app.keyboard.press("enter");
+      await app.waitFor("id:dialog-close-confirm");
+      await app.keyboard.press("escape");
+      await app.waitFor("id:dialog-close-confirm", { state: "gone" });
+      await app.keyboard.press("enter");
+      await app.waitFor("id:dialog-close-confirm");
+    }
+  });
+
+  test("ToastRegion anchors at bottom-right, auto-dismisses, and leaves Escape for an open Dialog", async () => {
+    const app = await open("./App.tsx", { platform: "macos", width: 1200, height: 820, clock: {}, modules: headlessShell() });
+    await app.press("id:nav-gallery");
+    await app.press("id:toast-trigger-btn");
+    await app.waitFor("id:toast-stack");
+
+    const stack = app.layout("id:toast-stack");
+    expect(stack).not.toBeNull();
+    expect(stack!.hidden).toBe(false);
+    expect(stack!.x).toBeGreaterThan(1200 / 2);
+    expect(stack!.y).toBeGreaterThan(820 / 2);
+
+    await app.press("id:open-dialog-btn");
+    await app.waitFor("id:dialog-close-confirm");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:dialog-close-confirm", { state: "gone" });
+    expect(app.shows("id:toast-stack")).toBe(true);
+
+    await app.clock!.runFor(6000);
+    await app.waitFor("id:toast-stack", { state: "gone" });
+  });
+
+  test("outer Scroll resets offset to top when switching workspace sections", async () => {
+    const app = await open("./App.tsx", { platform: "macos", width: 1200, height: 820, modules: headlessShell() });
+    await app.press("id:nav-settings");
+    const settingsTopY = app.layout("id:settings-section")!.y;
+
+    await app.press("id:nav-gallery");
+    const galleryBeforeY = app.layout("id:gallery-section")!.y;
+    await app.scroll("id:main-content-scroll", 400);
+    expect(app.layout("id:gallery-section")!.y).toBeLessThan(galleryBeforeY);
+
+    await app.press("id:nav-settings");
+    expect(app.layout("id:settings-section")!.y).toBe(settingsTopY);
+  });
 });

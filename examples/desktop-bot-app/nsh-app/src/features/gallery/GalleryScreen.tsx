@@ -1,5 +1,5 @@
 import { t } from "../../i18n.ts";
-import { signal, Text, View } from "nsh";
+import { cleanup, signal, Text, View, type ViewRef } from "nsh";
 import { addTranslations } from "nsh/i18n";
 import translations from "./translations.json";
 import brand from "../../../../brand.config.ts";
@@ -83,6 +83,12 @@ export function GalleryScreen(props: GalleryScreenProps) {
   const disclosureOpen = signal(false);
 
   const dialogOpen = signal(false);
+  let openDialogButton: ViewRef | undefined;
+  let doneDialogButton: ViewRef | undefined;
+  cleanup(() => {
+    openDialogButton = undefined;
+    doneDialogButton = undefined;
+  });
   const sheetOpen = signal(false);
   const menuOpen = signal(false);
   const popoverOpen = signal(false);
@@ -406,7 +412,14 @@ export function GalleryScreen(props: GalleryScreenProps) {
         </CardHeader>
         <CardContent>
           <View class="flex-row flex-wrap items-center gap-2">
-            <Button testID="open-dialog-btn" variant="outline" onPress={() => dialogOpen.set(true)}>
+            <Button
+              testID="open-dialog-btn"
+              variant="outline"
+              ref={(node) => {
+                openDialogButton = node;
+              }}
+              onPress={() => dialogOpen.set(true)}
+            >
               {t("gallery.openDialog")}
             </Button>
             <Button testID="open-sheet-btn" variant="outline" onPress={() => sheetOpen.set(true)}>
@@ -493,8 +506,18 @@ export function GalleryScreen(props: GalleryScreenProps) {
         title={t("gallery.dialog")}
         description={t("gallery.dialogDescription")}
         onOpenChange={(open) => dialogOpen.set(open)}
+        initialFocusRef={() => doneDialogButton}
+        onReturnFocus={() => openDialogButton?.focus()}
         footer={
-          <Button testID="dialog-close-confirm" variant="primary" size="sm" onPress={() => dialogOpen.set(false)}>
+          <Button
+            testID="dialog-close-confirm"
+            variant="primary"
+            size="sm"
+            ref={(node) => {
+              doneDialogButton = node;
+            }}
+            onPress={() => dialogOpen.set(false)}
+          >
             {t("gallery.done")}
           </Button>
         }

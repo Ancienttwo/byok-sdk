@@ -15,7 +15,7 @@ import { encodeMessage, type HostState } from '../bridge/protocol.ts';
 import { serveBridge, type BridgeHandlers } from '../bridge/server.ts';
 import { composeHost, HostStoppedError, stoppedDaemonConfig, type ComposedHost, type HostCompositionOptions } from './compose.ts';
 import { exportDiagnostics } from './settings/device.ts';
-import { runKeysCommand } from './keys/commands.ts';
+import { isKeysCommand, runKeysCommand } from './keys/commands.ts';
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand } from './recovery.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
 import { HostStoreRefusedError } from './precheck.ts';
@@ -129,10 +129,17 @@ async function main(exit: (code: number) => void): Promise<void> {
     return;
   }
   const layout = resolveHostLayout({ productId: brand.productId, productName: brand.productName });
-  const keysExit = await runKeysCommand(args, layout.hostStorageRoot);
-  if (keysExit !== undefined) {
-    exit(keysExit);
-    return;
+  if (isKeysCommand(args[0])) {
+    const nativeAssetRoot = resolveSdkHosting(hostedBesideExecutable()).daemon.nativeAssetRoot;
+    const keysExit = await runKeysCommand(
+      args,
+      layout.hostStorageRoot,
+      nativeAssetRoot === undefined ? undefined : { nativeAssetRoot },
+    );
+    if (keysExit !== undefined) {
+      exit(keysExit);
+      return;
+    }
   }
   if (args[0] === START_FRESH_COMMAND) {
     const nativeAssetRoot = resolveSdkHosting(hostedBesideExecutable()).daemon.nativeAssetRoot;
