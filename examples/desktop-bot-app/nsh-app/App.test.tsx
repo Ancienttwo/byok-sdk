@@ -332,10 +332,15 @@ describe("BYOK NSH Foundations Gallery", () => {
       expect(closeBox).not.toBeNull();
       expect(titleBox!.hidden).toBe(false);
       expect(closeBox!.hidden).toBe(false);
-      expect(titleBox!.clipped).toBe(false);
-      expect(closeBox!.clipped).toBe(false);
+      // A Dialog is a native modal layer: only the window clips it, so the check is that both boxes lie inside the
+      // window. `layout().clipped` cannot answer this for a modal: the pinned harness (nsh-testing `screen.rs:1216`)
+      // tests every ancestor's clip, including the main pane's Scroll the Dialog is declared in, although it places a
+      // `ViewKind::Modal` in window points (`screen.rs:1408`). At 840 pt the centred Dialog starts left of that pane.
       expect(titleBox!.x).toBeGreaterThan(0);
       expect(titleBox!.y).toBeGreaterThan(0);
+      expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(width);
+      expect(closeBox!.x).toBeGreaterThan(0);
+      expect(closeBox!.y).toBeGreaterThan(0);
       expect(closeBox!.x + closeBox!.width).toBeLessThanOrEqual(width);
       expect(closeBox!.y + closeBox!.height).toBeLessThanOrEqual(height);
       const cardCenterX = (titleBox!.x + closeBox!.x + closeBox!.width) / 2;
