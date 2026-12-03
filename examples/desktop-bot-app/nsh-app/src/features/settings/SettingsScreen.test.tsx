@@ -142,9 +142,9 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await reopened.waitFor("text:Writer");
     expect(reopened.shows("text:Model One")).toBe(true);
     await reopened.press("id:conv-new-by-role");
-    await reopened.waitFor("text:写作助手");
-    await reopened.press("id:conv-new-writer");
-    expect(reopened.value("id:conv-profile-name")).toBe("写作助手");
+    await reopened.waitFor("text:新建 Bot");
+    await reopened.press("id:conv-profile-start");
+    await reopened.press("label:写作助手");
     expect(reopened.value("id:conv-profile-role")).toBe("撰写和编辑文本");
     expect(reopened.value("id:conv-profile-persona")).toBe("用清晰的短句表达。读者不明确时先询问。");
   });

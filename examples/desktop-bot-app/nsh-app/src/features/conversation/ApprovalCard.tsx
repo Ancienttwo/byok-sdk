@@ -42,7 +42,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
   });
 
   return (
-    <Surface tone="warning" testID={testID()} class="p-3.5 gap-2">
+    <Surface tone="warningOutline" testID={testID()} class="p-3.5 gap-2">
       <View role="group" accessibilityLabel={t(`conversation.approval.title.${kind()}`)} class="gap-2">
         <View class="flex-row items-center gap-2">
           <View accessibilityElementsHidden>

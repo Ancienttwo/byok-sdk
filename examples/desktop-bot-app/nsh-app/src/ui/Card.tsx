@@ -2,32 +2,33 @@ import { Text, View, type JSX } from "nsh";
 import { cx, HAIRLINE_CLASS, radiusClass } from "./tokens.ts";
 
 export interface SurfaceProps {
-  /** `warning` outlines a section that waits on the user (no `attention` token, #2694 D10). */
-  tone?: "default" | "muted" | "warning";
+  /**
+   * `warning` is a tinted callout; `warningOutline` is a card outlined in `warning` for something that waits on the
+   * user, such as an approval (no `attention` token, #2694 D10).
+   */
+  tone?: "default" | "muted" | "warning" | "warningOutline";
   testID?: string;
   class?: string;
   children?: JSX.Element;
 }
 
-const SURFACE_TONES: Readonly<Record<NonNullable<SurfaceProps["tone"]>, string>> = {
+const SURFACE_TONE_CLASSES: Readonly<Record<NonNullable<SurfaceProps["tone"]>, string>> = {
   default: cx(HAIRLINE_CLASS, "bg-card text-card-foreground"),
   muted: "bg-muted text-foreground",
-  warning: "border border-warning bg-card text-card-foreground",
+  warning: "bg-badge-warning text-foreground",
+  warningOutline: "border border-warning bg-card text-card-foreground",
 };
 
 /**
- * Inset grouped surface at the card radius: `bg-card` framed by the 1 px `border-subtle` hairline, a
- * flat `bg-muted` well, or `bg-card` outlined in `warning` for what waits on the user.
+ * Inset grouped surface at the card radius: `bg-card` framed by the 1 px `border-subtle` hairline, a flat
+ * `bg-muted` well, a flat `systemOrange`-tinted callout (`warning`, always paired with a glyph in its text), or
+ * `bg-card` outlined in `warning` (`warningOutline`) for what waits on the user.
  */
 export function Surface(props: SurfaceProps) {
   return (
     <View
       testID={props.testID}
-      class={cx(
-        radiusClass("card"),
-        SURFACE_TONES[props.tone ?? "default"],
-        props.class,
-      )}
+      class={cx(radiusClass("card"), SURFACE_TONE_CLASSES[props.tone ?? "default"], props.class)}
     >
       {props.children}
     </View>

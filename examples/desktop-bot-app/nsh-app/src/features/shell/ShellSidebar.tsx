@@ -1,5 +1,4 @@
-import { rolePreset } from "../../../../brand.config.ts";
-import { appLocale, formatNumber, t, tCount } from "../../i18n.ts";
+import { formatNumber, t, tCount } from "../../i18n.ts";
 import { effect, List, Text, View, type InputRef, type JSX } from "nsh";
 import type { MenuItem as DesktopMenuItem } from "nsh/desktop";
 import type { BotState, BotView } from "../../../../src/host/conversation/view.ts";
@@ -13,17 +12,14 @@ import {
   consumeBotSearchRequest,
   filteredBots,
   hostState,
-  k8View,
-  newBotMenuOpen,
+  openBotSheet,
   openBots,
   openSettings,
   previewHostState,
   route,
   selectedBotId,
   setBotQuery,
-  setNewBotMenuOpen,
   SETTINGS_PAGES,
-  startNewBot,
   type SettingsPage,
 } from "../../store.ts";
 import { Avatar, Badge, HostStateBadge, Icon, IconButton, Input, ListItem, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
@@ -99,33 +95,14 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
         <If when={showsInWindowAppMenu()} else={<View />}>
           <AppMenuButton items={props.appMenu} />
         </If>
-        <Menu
-          testID="conv-new-menu"
-          open={newBotMenuOpen()}
-          onOpenChange={setNewBotMenuOpen}
-          trigger={
-            <IconButton
-              testID="conv-new-by-role"
-              icon="plus"
-              size="sm"
-              accessibilityLabel={t("shell.newBot")}
-              accessibilityHint={shortcutLabel("mod+n")}
-            />
-          }
-        >
-          <Each of={k8View()?.roles ?? []} key={(role) => role.id}>
-            {(role) => (
-              <MenuItem
-                testID={`conv-new-${role().id}`}
-                label={rolePreset(role().id, appLocale()).label}
-                onSelect={() => {
-                  const { label, role: roleText, persona } = rolePreset(role().id, appLocale());
-                  startNewBot({ name: label, role: roleText, persona });
-                }}
-              />
-            )}
-          </Each>
-        </Menu>
+        <IconButton
+          testID="conv-new-by-role"
+          icon="plus"
+          size="sm"
+          accessibilityLabel={t("shell.newBot")}
+          accessibilityHint={shortcutLabel("mod+n")}
+          onPress={() => openBotSheet({ mode: "new" })}
+        />
       </View>
       <View class="px-3 pb-2 flex-row items-center gap-2">
         <View class="flex-1">

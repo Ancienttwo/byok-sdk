@@ -338,10 +338,16 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitFor("id:bot-search");
 
     await app.keyboard.press("mod+n");
-    await app.waitFor("id:conv-new-writer");
-    await app.press("id:conv-new-writer");
+    await app.waitFor("id:conv-profile-save");
+    expect(app.shows("text:New Bot")).toBe(true);
+    expect(app.value("id:conv-profile-name")).toBe("");
+    await app.press("id:conv-profile-close");
+    await app.waitFor("id:conv-profile", { state: "gone" });
+
+    await app.press("id:conv-new-by-role");
     await app.waitFor("id:conv-profile-save");
     await app.press("id:conv-profile-close");
+    await app.waitFor("id:conv-profile", { state: "gone" });
 
     await app.keyboard.press("mod+e");
     await app.waitFor("id:conv-profile-save");
