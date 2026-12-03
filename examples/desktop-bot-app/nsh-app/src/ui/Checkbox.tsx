@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import { Checkbox as BaseCheckbox } from "nsh/base";
 import { Icon } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, FOCUS_RING_CLASS } from "./tokens.ts";
+import { accentClass, cx, focusRingClass } from "./tokens.ts";
 
 export interface UiCheckboxProps {
   checked?: boolean;
@@ -28,21 +28,21 @@ export function Checkbox(props: UiCheckboxProps) {
       onChange={(e) => props.onChange?.(e.checked)}
       class={cx(
         "flex-row items-center gap-2 disabled:opacity-50",
-        FOCUS_RING_CLASS,
+        focusRingClass(),
       )}
       indicatorClass={cx(
         "w-4 h-4 rounded-sm border items-center justify-center bg-card",
         MOTION_CLASSES.interactiveColor,
         props.invalid ? "border-destructive" : "border-input",
-        "checked:bg-primary checked:border-primary indeterminate:bg-primary indeterminate:border-primary",
+        accentClass("checked"),
       )}
       indicator={
         <View class="items-center justify-center">
           <If when={props.indeterminate}>
-            <Icon name="minus" size="sm" class="text-primary-foreground" />
+            <Icon name="minus" size="sm" class={accentClass("onFill")} />
           </If>
           <If when={!props.indeterminate && props.checked}>
-            <Icon name="check" size="sm" class="text-primary-foreground" />
+            <Icon name="check" size="sm" class={accentClass("onFill")} />
           </If>
         </View>
       }

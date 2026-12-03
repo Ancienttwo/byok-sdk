@@ -7,7 +7,7 @@ import {
 import { Icon, type IconName } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
 import { trackOverlay } from "./overlays.ts";
-import { cx, FOCUS_RING_CLASS, popoverSurfaceClass, radiusClass } from "./tokens.ts";
+import { accentClass, cx, focusRingClass, popoverSurfaceClass, radiusClass } from "./tokens.ts";
 
 export interface UiMenuProps {
   open?: boolean | null;
@@ -64,12 +64,12 @@ export function MenuItem(props: UiMenuItemProps) {
         "h-7 px-2 flex-row items-center justify-between gap-3 hover:bg-accent focus:bg-accent disabled:opacity-40",
         radiusClass("inner"),
         MOTION_CLASSES.interactiveColor,
-        FOCUS_RING_CLASS,
+        focusRingClass(),
       )}
       indicatorClass="w-4 items-center justify-center"
       indicator={
         <If when={Boolean(props.checked)}>
-          <Icon name="check" size="sm" class="text-primary" />
+          <Icon name="check" size="sm" class={accentClass("text")} />
         </If>
       }
     >

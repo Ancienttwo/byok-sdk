@@ -762,6 +762,8 @@
   "startup.working": "Working…",
   "time.pair": "%{first} %{second}",
   "toast.dismiss": "Dismiss %{title}",
+  "ui.switch.off": "Off",
+  "ui.switch.on": "On",
   "update.available": "Version %{version} is available.",
   "update.check": "Check for updates",
   "update.confirmDetail": "The app stops the Host, keeps a snapshot of the current data, replaces itself with version %{version}, then restarts.",

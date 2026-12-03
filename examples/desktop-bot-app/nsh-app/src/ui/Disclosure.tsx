@@ -2,7 +2,7 @@ import { reduceMotion, Text, View, type JSX } from "nsh";
 import { Collapsible } from "nsh/base";
 import { Icon } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, FOCUS_RING_CLASS, HAIRLINE_CLASS, radiusClass } from "./tokens.ts";
+import { cx, focusRingClass, HAIRLINE_CLASS, radiusClass } from "./tokens.ts";
 
 export interface DisclosureProps {
   open: boolean;
@@ -43,7 +43,7 @@ export function Disclosure(props: DisclosureProps) {
               "flex-row items-center gap-1.5 px-1.5 py-1 hover:bg-accent active:opacity-80",
               radiusClass("inner"),
               MOTION_CLASSES.interactiveColor,
-              FOCUS_RING_CLASS,
+              focusRingClass(),
             )}
           >
             <Icon name={props.open ? "chevronDown" : "chevronRight"} size="sm" class="text-muted-foreground" />

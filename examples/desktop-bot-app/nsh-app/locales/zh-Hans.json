@@ -762,6 +762,8 @@
   "startup.working": "处理中…",
   "time.pair": "%{first}%{second}",
   "toast.dismiss": "关闭通知：%{title}",
+  "ui.switch.off": "关",
+  "ui.switch.on": "开",
   "update.available": "版本 %{version} 可用。",
   "update.check": "检查更新",
   "update.confirmDetail": "应用将停止 Host，保留当前数据的快照，替换为版本 %{version}，然后重启。",

@@ -4,7 +4,7 @@ import { Select as BaseSelect, type SelectItem } from "nsh/base";
 import { Icon } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
 import { trackOverlay } from "./overlays.ts";
-import { cx, FOCUS_RING_CLASS, popoverSurfaceClass, radiusClass, RAISED_CLASS } from "./tokens.ts";
+import { cx, focusRingClass, popoverSurfaceClass, radiusClass, RAISED_CLASS } from "./tokens.ts";
 
 export type SelectOption = SelectItem;
 
@@ -49,7 +49,7 @@ export function Select(props: UiSelectProps) {
             radiusClass("control"),
             RAISED_CLASS,
             MOTION_CLASSES.interactiveColor,
-            FOCUS_RING_CLASS,
+            focusRingClass(),
             props.disabled ? "opacity-50 bg-muted" : "",
           )}
         >
