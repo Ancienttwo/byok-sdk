@@ -1,5 +1,6 @@
 import { formatNumber, loadLanguagePreference, loadPriceConventionPreference, t } from "./src/i18n.ts";
-import { cleanup, effect, mount, platform, resource, Scroll, signal, Text, View } from "nsh";
+import { cleanup, effect, mount, platform, resource, Scroll, signal, Text, View, type ScrollRef } from "nsh";
+import { ToastManager } from "nsh/base";
 import { currentWindow, isAvailable } from "nsh/desktop";
 import brand from "../brand.config.ts";
 import { fitFirstWindow, installDesktopShell, syncDesktopChrome } from "./src/desktop.ts";
@@ -15,6 +16,7 @@ import {
   activeSection,
   appearance,
   connectShell,
+  consumeSectionScrollResetSuppression,
   hostState,
   isQuitting,
   isRecoveryBusy,
@@ -39,6 +41,10 @@ function sectionTitle(section: WorkspaceSection): string {
 }
 
 const windowTitle = () => t("app.title", { product: brand.productName, section: sectionTitle(activeSection()) });
+
+const TOAST_TIMEOUT_MS = 5000;
+const TOAST_TICK_MS = 50;
+const MAX_VISIBLE_TOASTS = 4;
 
 export function App() {
   if (process.env.NODE_ENV !== "production") loadGalleryTranslations();
@@ -85,21 +91,120 @@ export function App() {
   });
 
   const notices = signal<ToastNotice[]>([]);
+  const toastsExpanded = signal(false);
+  const toastManager = new ToastManager();
+  const noticeMap = new Map<string, ToastNotice>();
+  const activeToastIds: string[] = [];
+  let nextToastSeq = 0;
+  let toastTimer: number | undefined;
+  let contentScroll: ScrollRef | undefined;
+  let previousScreen: string | undefined;
+
+  const stopToastTimer = () => {
+    if (toastTimer !== undefined) {
+      clearInterval(toastTimer);
+      toastTimer = undefined;
+    }
+  };
+
+  const removeActiveToastId = (id: string) => {
+    const idx = activeToastIds.indexOf(id);
+    if (idx !== -1) activeToastIds.splice(idx, 1);
+  };
+
+  const resetIfEmpty = () => {
+    if (!toastManager.isEmpty()) return;
+    noticeMap.clear();
+    activeToastIds.length = 0;
+    toastsExpanded.set(false);
+    stopToastTimer();
+  };
+
+  const syncToasts = () => {
+    const visible: ToastNotice[] = [];
+    for (const entry of toastManager.visible(MAX_VISIBLE_TOASTS)) {
+      const notice = noticeMap.get(entry.id);
+      if (notice) visible.push({ ...notice, status: entry.status });
+    }
+    notices.set(visible);
+  };
+
+  const startToastTimer = () => {
+    if (toastTimer !== undefined || toastManager.isEmpty()) return;
+    toastTimer = setInterval(() => {
+      const result = toastManager.advance(toastsExpanded());
+      for (const id of result.ending) {
+        removeActiveToastId(id);
+      }
+      for (const entry of result.removed) {
+        removeActiveToastId(entry.id);
+        noticeMap.delete(entry.id);
+      }
+      if (result.changed) {
+        syncToasts();
+      }
+      resetIfEmpty();
+    }, TOAST_TICK_MS);
+  };
 
   const pushToast = (tone: ToastNotice["tone"], title: ToastNotice["title"], description?: ToastNotice["description"]) => {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    notices.update((list) => [...list.slice(-3), { id, tone, title, description }]);
+    const id = `${Date.now()}-${nextToastSeq++}`;
+    noticeMap.set(id, { id, tone, title, description });
+    activeToastIds.push(id);
+    toastManager.push(id, null, { timeout: TOAST_TIMEOUT_MS });
+    while (activeToastIds.length > MAX_VISIBLE_TOASTS) {
+      const evictedId = activeToastIds.shift();
+      if (evictedId !== undefined) toastManager.dismiss(evictedId);
+    }
+    syncToasts();
+    startToastTimer();
   };
 
   const dismissToast = (id: string) => {
-    notices.update((list) => list.filter((item) => item.id !== id));
+    removeActiveToastId(id);
+    toastManager.dismiss(id);
+    syncToasts();
+    resetIfEmpty();
   };
+
+  const clearToasts = () => {
+    activeToastIds.length = 0;
+    toastManager.dismissAll();
+    syncToasts();
+    resetIfEmpty();
+  };
+
+  const displayedScreen = () => (onboardingPending() ? "pending" : showOnboarding() ? "onboarding" : activeSection());
+
+  effect(() => {
+    const screen = displayedScreen();
+    if (screen === previousScreen) return;
+    const hadPrevious = previousScreen !== undefined;
+    previousScreen = screen;
+    if (hadPrevious && !consumeSectionScrollResetSuppression()) {
+      contentScroll?.scrollTo({ y: 0, animated: false });
+    }
+  });
+
+  cleanup(() => {
+    stopToastTimer();
+    noticeMap.clear();
+    activeToastIds.length = 0;
+    toastsExpanded.set(false);
+    toastManager.dispose();
+    contentScroll = undefined;
+  });
 
   return (
     <View class="flex-1 bg-background">
       <View class="flex-row flex-1">
         <ShellSidebar />
-        <Scroll class="flex-1" contentClass="p-6 gap-6 max-w-5xl w-full self-center">
+        <Scroll
+          ref={(node) => { contentScroll = node; }}
+          testID="main-content-scroll"
+          class="flex-1"
+          contentClass="p-6 gap-6 max-w-5xl w-full self-center"
+        >
           {/* Header Bar */}
           <Card>
             <View class="gap-1">
@@ -157,7 +262,8 @@ export function App() {
       <ToastRegion
         notices={notices()}
         onDismiss={dismissToast}
-        onClearAll={() => notices.set([])}
+        onClearAll={clearToasts}
+        onExpandedChange={(expanded) => toastsExpanded.set(expanded)}
       />
     </View>
   );

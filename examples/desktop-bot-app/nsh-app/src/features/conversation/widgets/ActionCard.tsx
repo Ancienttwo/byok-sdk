@@ -1,4 +1,4 @@
-import { effect, Text, untracked, View } from "nsh";
+import { cleanup, effect, Text, untracked, View, type ViewRef } from "nsh";
 import type { BasePropsMap, FormField } from "../../../../../src/widgets/spec.ts";
 import type { HostItem } from "../../../../../src/widgets/types.ts";
 import { formatNumber, t } from "../../../i18n.ts";
@@ -19,7 +19,7 @@ export interface ActionProps {
   status: SubmissionStatus;
   onDraftChange: (draft: WidgetDraft) => void;
   /** Submit needs a confirmation first. The owner keeps this request for `WidgetConfirmation`. */
-  onConfirm: (request: ConfirmationRequest) => void;
+  onConfirm: (request: ConfirmationRequest, restoreFocus?: () => void) => void;
   onSubmit: (submission: WidgetSubmission) => void;
 }
 
@@ -129,12 +129,16 @@ function ActionBody(props: { item: ActionItem; draft: WidgetDraft; disabled: boo
 }
 
 function SubmitButton(props: Omit<ActionProps, "onDraftChange"> & { item: ActionItem }) {
+  let buttonRef: ViewRef | undefined;
+  cleanup(() => {
+    buttonRef = undefined;
+  });
   const submission = () => submissionOf(props.item, props.draft, props.status);
   const press = () => {
     const current = submission();
     if (current === null) return;
     if (needsConfirmation(props.item)) {
-      props.onConfirm({ widgetId: props.item.id, rev: props.item.rev, actionId: current.action });
+      props.onConfirm({ widgetId: props.item.id, rev: props.item.rev, actionId: current.action }, () => buttonRef?.focus());
     } else {
       props.onSubmit(current);
     }
@@ -145,6 +149,9 @@ function SubmitButton(props: Omit<ActionProps, "onDraftChange"> & { item: Action
       variant={isDestructive(props.item) ? "danger" : "primary"}
       disabled={submission() === null}
       loading={props.status.state === "running"}
+      ref={(node) => {
+        buttonRef = node;
+      }}
       onPress={press}
     >
       {actionOf(props.item).label}
@@ -197,6 +204,8 @@ export interface WidgetConfirmationProps extends Pick<ActionProps, "draft" | "st
    * this unmounts.
    */
   onClose: () => void;
+  /** Optional focus-return callback used when the dialog closes while still mounted. */
+  onReturnFocus?: () => void;
 }
 
 /**
@@ -204,6 +213,10 @@ export interface WidgetConfirmationProps extends Pick<ActionProps, "draft" | "st
  * second one with another item would clear the request.
  */
 export function WidgetConfirmation(props: WidgetConfirmationProps) {
+  let cancelButton: ViewRef | undefined;
+  cleanup(() => {
+    cancelButton = undefined;
+  });
   const pending = () => {
     const item = actionItem(props.item);
     const request = props.request;
@@ -236,9 +249,19 @@ export function WidgetConfirmation(props: WidgetConfirmationProps) {
             onOpenChange={(open) => {
               if (!open) props.onClose();
             }}
+            initialFocusRef={() => cancelButton}
+            onReturnFocus={props.onReturnFocus}
             footer={
               <View class="flex-row items-center gap-2">
-                <Button testID="widget-confirmation-cancel" variant="outline" size="sm" onPress={props.onClose}>
+                <Button
+                  testID="widget-confirmation-cancel"
+                  variant="outline"
+                  size="sm"
+                  ref={(node) => {
+                    cancelButton = node;
+                  }}
+                  onPress={props.onClose}
+                >
                   {text().cancelLabel}
                 </Button>
                 <Button

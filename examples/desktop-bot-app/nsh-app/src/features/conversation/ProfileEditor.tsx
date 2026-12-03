@@ -1,5 +1,5 @@
 import { t } from "../../i18n.ts";
-import { computed, resource, signal, Text, View } from "nsh";
+import { cleanup, computed, resource, signal, Text, View, type ViewRef } from "nsh";
 import { collidingMcpToolsetServerName } from "@byok-sdk/protocol/constants";
 import type { ModelChoice } from "../../../../src/host/conversation/catalog.ts";
 import type { BotProfile } from "../../../../src/host/store/types.ts";
@@ -79,6 +79,12 @@ export function ProfileEditor(props: ProfileEditorProps) {
   const dreaming = () => dreamingDraft() ?? savedDreaming;
   const toggleDreaming = (checked: boolean) => dreamingDraft.set(checked === savedDreaming ? null : checked);
   const confirmArchive = signal(false);
+  let archiveButton: ViewRef | undefined;
+  let keepArchiveButton: ViewRef | undefined;
+  cleanup(() => {
+    archiveButton = undefined;
+    keepArchiveButton = undefined;
+  });
   const command = createCommand();
   const edit = (patch: Partial<BotProfile>) => profile.update((current) => ({ ...current, ...patch }));
   const deviceReads = signal(0);
@@ -356,6 +362,9 @@ export function ProfileEditor(props: ProfileEditorProps) {
               testID="conv-profile-archive"
               variant="danger"
               disabled={command.busy()}
+              ref={(node) => {
+                archiveButton = node;
+              }}
               onPress={() => confirmArchive.set(true)}
             >
               {t("profile.archiveAction")}
@@ -374,12 +383,17 @@ export function ProfileEditor(props: ProfileEditorProps) {
             confirmArchive.set(open);
           }
         }}
+        initialFocusRef={() => keepArchiveButton}
+        onReturnFocus={() => archiveButton?.focus()}
         footer={
           <View class="flex-row flex-wrap items-center gap-2">
             <Button
               testID="conv-archive-keep"
               variant="outline"
               disabled={command.busy()}
+              ref={(node) => {
+                keepArchiveButton = node;
+              }}
               onPress={() => confirmArchive.set(false)}
             >
               {t("profile.keep")}

@@ -6,7 +6,7 @@
  */
 import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
-import { bundledSdkHelperHost, resolveSdkHosting, runSdkReservedHelperCommand, type SdkHostingOptions } from '@byok-sdk/client';
+import { bundledSdkHelperHost, resolveSdkHosting, runSdkReservedHelperCommand, sdkPackagingAssetLayout, type SdkHostingOptions } from '@byok-sdk/client';
 import { resolveHostLayout } from '@byok-sdk/client/host-layout';
 import brand from '../../brand.config.ts';
 import manifest from '../../package.json' with { type: 'json' };
@@ -15,7 +15,7 @@ import { encodeMessage, type HostState } from '../bridge/protocol.ts';
 import { serveBridge, type BridgeHandlers } from '../bridge/server.ts';
 import { composeHost, HostStoppedError, stoppedDaemonConfig, type ComposedHost, type HostCompositionOptions } from './compose.ts';
 import { exportDiagnostics } from './settings/device.ts';
-import { runKeysCommand } from './keys/commands.ts';
+import { isKeysCommand, runKeysCommand } from './keys/commands.ts';
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand } from './recovery.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
 import { HostStoreRefusedError } from './precheck.ts';
@@ -119,6 +119,14 @@ function hostedBesideExecutable(): SdkHostingOptions & { helperHost: ReturnType<
   return { assetRoot: path.dirname(helperHost.entry ?? helperHost.executable), helperHost };
 }
 
+/** Resolves the packaged `native/` root beside the Host executable for keys commands without probing Pi/memory assets. */
+export function keysNativeAssetRoot(
+  assetRoot: string = hostedBesideExecutable().assetRoot,
+  targetPlatform: NodeJS.Platform = process.platform,
+): string | undefined {
+  return targetPlatform === 'win32' ? path.join(assetRoot, sdkPackagingAssetLayout.native) : undefined;
+}
+
 /** Runs this process as the SDK helper, widget MCP server or keys command its argv names; otherwise as the Host, exiting 0 once it closed. */
 async function main(exit: (code: number) => void): Promise<void> {
   if (await runSdkReservedHelperCommand()) return;
@@ -129,10 +137,17 @@ async function main(exit: (code: number) => void): Promise<void> {
     return;
   }
   const layout = resolveHostLayout({ productId: brand.productId, productName: brand.productName });
-  const keysExit = await runKeysCommand(args, layout.hostStorageRoot);
-  if (keysExit !== undefined) {
-    exit(keysExit);
-    return;
+  if (isKeysCommand(args[0])) {
+    const nativeAssetRoot = keysNativeAssetRoot();
+    const keysExit = await runKeysCommand(
+      args,
+      layout.hostStorageRoot,
+      nativeAssetRoot === undefined ? undefined : { nativeAssetRoot },
+    );
+    if (keysExit !== undefined) {
+      exit(keysExit);
+      return;
+    }
   }
   if (args[0] === START_FRESH_COMMAND) {
     const nativeAssetRoot = resolveSdkHosting(hostedBesideExecutable()).daemon.nativeAssetRoot;

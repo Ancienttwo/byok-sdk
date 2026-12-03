@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { cleanup, Text, View, type ViewRef } from "nsh";
 import type { SkillBot, SkillsLibraryView, SkillsMutationResult } from "../../../../src/host/settings/types.ts";
 import { t } from "../../i18n.ts";
 import {
@@ -64,9 +64,13 @@ function failureText(failure: SkillsFailure): string {
   }
 }
 
-function SkillRow(props: { skill: Skill; testID: string; removeDisabled?: boolean; onRemove?: () => void }) {
+function SkillRow(props: { skill: Skill; testID: string; removeDisabled?: boolean; onRemove?: (restoreFocus: () => void) => void }) {
   const badge = () => STATUS_BADGE[props.skill.status];
   const used = () => props.skill.usedByBots.length > 0;
+  let removeButton: ViewRef | undefined;
+  cleanup(() => {
+    removeButton = undefined;
+  });
   return (
     <View testID={props.testID} class="gap-2">
       <View class="flex-row items-center gap-2">
@@ -106,7 +110,10 @@ function SkillRow(props: { skill: Skill; testID: string; removeDisabled?: boolea
             variant="ghost"
             disabled={props.removeDisabled}
             accessibilityLabel={t("skills.removeNamed", { id: props.skill.id })}
-            onPress={() => props.onRemove?.()}
+            ref={(node) => {
+              removeButton = node;
+            }}
+            onPress={() => props.onRemove?.(() => removeButton?.focus())}
           >
             {t("skills.remove")}
           </Button>
@@ -121,7 +128,7 @@ function SkillGroup(props: {
   skills: readonly Skill[];
   empty?: string;
   removeDisabled: boolean;
-  onRemove: (skill: Skill) => void;
+  onRemove: (skill: Skill, restoreFocus: () => void) => void;
 }) {
   return (
     <View class="gap-3">
@@ -140,7 +147,7 @@ function SkillGroup(props: {
                   skill={skill()}
                   testID={`skill-${skill().id}`}
                   removeDisabled={props.removeDisabled}
-                  onRemove={() => props.onRemove(skill())}
+                  onRemove={(restoreFocus) => props.onRemove(skill(), restoreFocus)}
                 />
               </View>
             )}
@@ -220,6 +227,16 @@ export function SkillsPanel(props: SkillsPanelProps) {
   // The desktop serves no skill packs, so only a saved pack shows its group (joint decision 7335695882).
   const packs = () => props.library?.skills.filter(({ source }) => "pack" in source) ?? [];
   const loading = () => props.library === undefined && props.failure === null;
+  let keepRemoveButton: ViewRef | undefined;
+  let restoreRemoveFocus: (() => void) | undefined;
+  cleanup(() => {
+    keepRemoveButton = undefined;
+    restoreRemoveFocus = undefined;
+  });
+  const requestRemove = (skill: Skill, restoreFocus: () => void) => {
+    restoreRemoveFocus = restoreFocus;
+    props.onRemove(skill);
+  };
 
   return (
     <Card testID="settings-skills-card">
@@ -274,7 +291,7 @@ export function SkillsPanel(props: SkillsPanelProps) {
             empty={t("skills.foldersEmpty")}
             skills={folders()}
             removeDisabled={props.running !== null}
-            onRemove={props.onRemove}
+            onRemove={requestRemove}
           />
         </If>
         <If when={packs().length > 0}>
@@ -282,7 +299,7 @@ export function SkillsPanel(props: SkillsPanelProps) {
             title={t("skills.packs")}
             skills={packs()}
             removeDisabled={props.running !== null}
-            onRemove={props.onRemove}
+            onRemove={requestRemove}
           />
         </If>
         <AgentsGroup agents={props.agents} />
@@ -296,12 +313,21 @@ export function SkillsPanel(props: SkillsPanelProps) {
         onOpenChange={(open) => {
           if (!open && props.running !== "remove") props.onCancelRemove();
         }}
+        initialFocusRef={() => keepRemoveButton}
+        onReturnFocus={() => {
+          const restore = restoreRemoveFocus;
+          restoreRemoveFocus = undefined;
+          restore?.();
+        }}
         footer={
           <View class="flex-row flex-wrap items-center gap-2">
             <Button
               testID="skills-remove-keep"
               variant="outline"
               disabled={props.running === "remove"}
+              ref={(node) => {
+                keepRemoveButton = node;
+              }}
               onPress={props.onCancelRemove}
             >
               {t("skills.keep")}

@@ -238,7 +238,7 @@ interface WidgetOwner {
   tab: (id: string) => number;
   setTab: (id: string, tab: number) => void;
   expand: (id: string, restoreFocus: RestoreFocus, tab: PanelTab) => void;
-  confirm: (request: ConfirmationRequest) => void;
+  confirm: (request: ConfirmationRequest, restoreFocus?: RestoreFocus) => void;
   submit: (id: string, submission: WidgetSubmission) => void;
 }
 
@@ -309,9 +309,17 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
     expansion.set({ ...current, open: false });
     current.restoreFocus();
   };
+  // The confirmation closes when its request clears, and returns focus to its Submit button if still mounted.
+  let restoreConfirmationFocus: RestoreFocus | undefined;
+  const closeConfirmation = () => {
+    setWidgetConfirmation(null);
+    const restore = restoreConfirmationFocus;
+    restoreConfirmationFocus = undefined;
+    restore?.();
+  };
   // A widget that a clear folds or the Host drops unmounts its overlay; its state goes too, so it does not reopen.
   effect(() => {
-    if (widgetConfirmation() !== null && askedItem() === null) untracked(() => setWidgetConfirmation(null));
+    if (widgetConfirmation() !== null && askedItem() === null) untracked(closeConfirmation);
   });
   effect(() => {
     if (expansion() === null || expandedItem() !== null) return;
@@ -320,7 +328,10 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
       expansion.set(null);
     });
   });
-  cleanup(() => setWidgetConfirmation(null));
+  cleanup(() => {
+    restoreConfirmationFocus = undefined;
+    setWidgetConfirmation(null);
+  });
 
   const submit = (id: string, submission: WidgetSubmission) =>
     void actOnItem({ botId: props.botId, itemKey: id, action: submission.action, values: submission.values });
@@ -331,7 +342,10 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
       panelTab.set(tab);
       expansion.set({ id, open: true, restoreFocus });
     },
-    confirm: (request) => setWidgetConfirmation(request),
+    confirm: (request, restoreFocus) => {
+      restoreConfirmationFocus = restoreFocus;
+      setWidgetConfirmation(request);
+    },
     submit,
   };
   return (
@@ -379,7 +393,7 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
               request={widgetConfirmation()}
               draft={widgetDraft(item())}
               status={widgetStatus(id)}
-              onClose={() => setWidgetConfirmation(null)}
+              onClose={closeConfirmation}
               onSubmit={(submission) => submit(id, submission)}
             />
           );

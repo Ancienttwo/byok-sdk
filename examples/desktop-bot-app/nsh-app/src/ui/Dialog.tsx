@@ -1,8 +1,7 @@
-import { Text, View, type JSX } from "nsh";
+import { cleanup, effect, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { AlertDialog, Dialog as BaseDialog, type AlertDialogOptions } from "nsh/base";
 import { IconButton } from "./Button.tsx";
 import { dialogAnimation } from "./motion.ts";
-import { cx } from "./tokens.ts";
 
 export interface UiDialogProps {
   open: boolean;
@@ -11,12 +10,29 @@ export interface UiDialogProps {
   role?: "dialog" | "alertdialog";
   testID?: string;
   onOpenChange: (open: boolean) => void;
+  /** Returns the dialog control to focus once the modal opens (falls back to the close button). */
+  initialFocusRef?: () => ViewRef | undefined;
+  /** Restores focus to the opener when the dialog closes. */
+  onReturnFocus?: () => void;
   footer?: JSX.Element;
   children?: JSX.Element;
 }
 
 /** Modal dialog / alert dialog supporting Escape dismissal and screen-reader focus management. */
 export function Dialog(props: UiDialogProps) {
+  let closeButton: ViewRef | undefined;
+  let wasOpen = false;
+  cleanup(() => {
+    closeButton = undefined;
+  });
+  effect(() => {
+    const open = props.open;
+    if (wasOpen && !open) {
+      untracked(() => props.onReturnFocus?.());
+    }
+    wasOpen = open;
+  });
+
   return (
     <BaseDialog
       testID={props.testID}
@@ -27,8 +43,12 @@ export function Dialog(props: UiDialogProps) {
       closeOnBackdropPress
       accessibilityLabel={props.title}
       accessibilityDescription={props.description}
-      backdropClass="bg-foreground/30 items-center justify-center p-6"
-      class="w-full max-w-md rounded-(--radius) border border-border bg-popover p-5 gap-4"
+      backdropClass="bg-foreground/30"
+      class="m-auto w-full max-w-md rounded-(--radius) border border-border bg-popover p-5 gap-4"
+      onOpen={() => {
+        // Also blurs any previously focused background input on Windows so Escape dismisses the modal.
+        (props.initialFocusRef?.() ?? closeButton)?.focus();
+      }}
       onOpenChange={(e) => props.onOpenChange(e.open)}
       onCancel={() => props.onOpenChange(false)}
     >
@@ -41,6 +61,9 @@ export function Dialog(props: UiDialogProps) {
             icon="close"
             size="sm"
             accessibilityLabel={`Close ${props.title}`}
+            ref={(node) => {
+              closeButton = node;
+            }}
             onPress={() => props.onOpenChange(false)}
           />
         </View>

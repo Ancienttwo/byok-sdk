@@ -836,6 +836,29 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(calls.filter((call) => call.method === "k8.archiveBot").map((call) => call.params)).toEqual([{ id: "a" }]);
   });
 
+  test("Archive alertdialog focuses Keep initially and returns focus to Archive… on Enter and Escape", async () => {
+    const calls: Call[] = [];
+    const app = await openConversation(
+      conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [] })),
+    );
+    await app.press("id:conv-bot-a");
+    await app.press("id:conv-edit-profile");
+    await app.press("id:conv-profile-archive");
+    await app.waitFor("id:conv-archive-dialog");
+
+    await app.keyboard.press("enter");
+    await app.waitFor("id:conv-archive-dialog", { state: "gone" });
+    expect(calls.some((call) => call.method === "k8.archiveBot")).toBe(false);
+
+    await app.keyboard.press("enter");
+    await app.waitFor("id:conv-archive-dialog");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:conv-archive-dialog", { state: "gone" });
+
+    await app.keyboard.press("enter");
+    await app.waitFor("id:conv-archive-dialog");
+  });
+
   test("folded history opens per Bot and stays open across Bot switches", async () => {
     const calls: Call[] = [];
     const items = (botId: string): ConversationItem[] => [

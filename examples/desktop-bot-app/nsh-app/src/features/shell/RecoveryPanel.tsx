@@ -1,6 +1,6 @@
 import { t } from "../../i18n.ts";
 import { errorText } from "../../statusCopy.ts";
-import { resource, signal, Text, View } from "nsh";
+import { cleanup, resource, signal, Text, View, type ViewRef } from "nsh";
 import type { SupervisedHostState } from "../../../../src/bridge/protocol.ts";
 import { toBridgeCallError } from "../../bridge.ts";
 import {
@@ -105,6 +105,16 @@ export function RecoveryPanel() {
   const restoreUnavailable = () => shellView()?.restoreError != null;
 
   const confirmAction = signal<"restore" | "startFresh" | null>(null);
+  let restoreButton: ViewRef | undefined;
+  let restoreCancelButton: ViewRef | undefined;
+  let startFreshButton: ViewRef | undefined;
+  let startFreshCancelButton: ViewRef | undefined;
+  cleanup(() => {
+    restoreButton = undefined;
+    restoreCancelButton = undefined;
+    startFreshButton = undefined;
+    startFreshCancelButton = undefined;
+  });
   const recoveryError = signal<{ action: "restore" | "startFresh"; code: string } | null>(null);
   const restarting = signal(false);
 
@@ -174,6 +184,9 @@ export function RecoveryPanel() {
                         testID="recovery-restore-btn"
                         variant="secondary"
                         disabled={isRecoveryBusy() || isQuitting()}
+                        ref={(node) => {
+                          restoreButton = node;
+                        }}
                         onPress={() => confirmAction.set("restore")}
                       >
                         {t("recovery.restoreVersion", { version: restore().version })}
@@ -185,6 +198,9 @@ export function RecoveryPanel() {
                       testID="recovery-start-fresh-btn"
                       variant="danger"
                       disabled={isRecoveryBusy() || isQuitting()}
+                      ref={(node) => {
+                        startFreshButton = node;
+                      }}
                       onPress={() => confirmAction.set("startFresh")}
                     >
                       {t("recovery.startFresh")}
@@ -247,6 +263,8 @@ export function RecoveryPanel() {
             confirmAction.set(null);
           }
         }}
+        initialFocusRef={() => restoreCancelButton}
+        onReturnFocus={() => restoreButton?.focus()}
         footer={
           <View class="flex-row items-center gap-2">
             <Button
@@ -254,6 +272,9 @@ export function RecoveryPanel() {
               variant="outline"
               size="sm"
               disabled={isRecoveryBusy()}
+              ref={(node) => {
+                restoreCancelButton = node;
+              }}
               onPress={() => confirmAction.set(null)}
             >
               {t("common.cancel")}
@@ -287,6 +308,8 @@ export function RecoveryPanel() {
             confirmAction.set(null);
           }
         }}
+        initialFocusRef={() => startFreshCancelButton}
+        onReturnFocus={() => startFreshButton?.focus()}
         footer={
           <View class="flex-row items-center gap-2">
             <Button
@@ -294,6 +317,9 @@ export function RecoveryPanel() {
               variant="outline"
               size="sm"
               disabled={isRecoveryBusy()}
+              ref={(node) => {
+                startFreshCancelButton = node;
+              }}
               onPress={() => confirmAction.set(null)}
             >
               {t("common.cancel")}

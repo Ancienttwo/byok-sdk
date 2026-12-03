@@ -3,6 +3,11 @@ import { runCustodyCommand } from '../../custody/child.ts';
 import { keysDbPath, PI_LAUNCHER_COMMAND, runPiLauncher } from './launcher.ts';
 import { platformSecretStore } from './secret-store.ts';
 
+/** Whether `command` names one of the Host executable's keys roles. */
+export function isKeysCommand(command: string | undefined): boolean {
+  return command === CUSTODY_COMMAND || command === PI_LAUNCHER_COMMAND;
+}
+
 /**
  * The Host executable's keys roles, chosen by argv after the SDK-reserved
  * helpers and before the Host itself: custody and the Pi provider launcher.
@@ -10,12 +15,20 @@ import { platformSecretStore } from './secret-store.ts';
  * the caller starts the Host only then. A failure rejects, so the caller's
  * one exit(1) path reports it.
  */
-export async function runKeysCommand(args: readonly string[], hostStorageRoot: string): Promise<number | undefined> {
+export async function runKeysCommand(
+  args: readonly string[],
+  hostStorageRoot: string,
+  options?: { readonly nativeAssetRoot?: string },
+): Promise<number | undefined> {
+  const nativeAssetRoot = options?.nativeAssetRoot;
   if (args[0] === CUSTODY_COMMAND) {
     // The request travels on stdin only; any argument after the command is refused.
     if (args.length !== 1) throw new Error(`${CUSTODY_COMMAND} takes no arguments`);
-    return runCustodyCommand(keysDbPath(hostStorageRoot), () => platformSecretStore());
+    return runCustodyCommand(
+      keysDbPath(hostStorageRoot),
+      () => platformSecretStore(nativeAssetRoot === undefined ? {} : { nativeAssetRoot }),
+    );
   }
   if (args[0] !== PI_LAUNCHER_COMMAND) return undefined;
-  return runPiLauncher(args.slice(1));
+  return runPiLauncher(args.slice(1), nativeAssetRoot === undefined ? undefined : { nativeAssetRoot });
 }

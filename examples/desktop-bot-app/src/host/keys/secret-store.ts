@@ -1,5 +1,3 @@
-import path from 'node:path';
-import { bundledSdkHelperHost, sdkPackagingAssetLayout } from '@byok-sdk/client';
 import { loadSdkKoffiAsset } from '@byok-sdk/client/packaging';
 import {
   ByokKeysError, LinuxSecretServiceSecretStore, MacOsKeychainSecretStore, WindowsCredentialManagerSecretStore,
@@ -9,6 +7,7 @@ import {
 export interface PlatformSecretStoreOptions {
   readonly secretServicePrefix?: string;
   readonly macosKeychainPath?: string;
+  readonly nativeAssetRoot?: string;
 }
 
 /**
@@ -25,11 +24,8 @@ export function platformSecretStore(options: PlatformSecretStoreOptions = {}): S
     case 'linux':
       return new LinuxSecretServiceSecretStore({ servicePrefix });
     case 'win32': {
-      // A SEA carries no node_modules: koffi comes from the asset root beside the executable.
-      const helperHost = bundledSdkHelperHost();
-      const koffi = helperHost.entry === undefined
-        ? loadSdkKoffiAsset(path.join(path.dirname(helperHost.executable), sdkPackagingAssetLayout.native))
-        : undefined;
+      // Packaged CJS and SEA Host processes pass nativeAssetRoot explicitly; workspace tests use node_modules.
+      const koffi = options.nativeAssetRoot === undefined ? undefined : loadSdkKoffiAsset(options.nativeAssetRoot);
       return new WindowsCredentialManagerSecretStore({ servicePrefix, ...(koffi === undefined ? {} : { koffi }) });
     }
     default:

@@ -1114,4 +1114,80 @@ describe('desktop Host composition', () => {
       spy.mockRestore();
     }
   });
+
+  it('resolves explicit nativeAssetRoot on win32 independent of helperHost.entry and fails closed when invalid', async () => {
+    const tmpRoot = await mkdtemp(path.join(os.tmpdir(), 'byok-host-koffi-'));
+    const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: unknown, cb?: unknown) => {
+      if (typeof cb === 'function') (cb as () => void)();
+      return true;
+    }) as typeof process.stdout.write);
+    try {
+      vi.stubGlobal('process', { ...process, platform: 'win32', arch: 'x64' });
+      const { platformSecretStore } = await import('./keys/secret-store.ts');
+      const { isKeysCommand, runKeysCommand } = await import('./keys/commands.ts');
+      const { CUSTODY_COMMAND } = await import('../custody/protocol.ts');
+      const { PI_LAUNCHER_COMMAND } = await import('./keys/launcher.ts');
+
+      expect(isKeysCommand(CUSTODY_COMMAND)).toBe(true);
+      expect(isKeysCommand(PI_LAUNCHER_COMMAND)).toBe(true);
+      expect(isKeysCommand('host')).toBe(false);
+      expect(isKeysCommand(undefined)).toBe(false);
+
+      const missingRoot = path.join(tmpRoot, 'missing-native-assets');
+      expect(() => platformSecretStore({ nativeAssetRoot: missingRoot })).toThrow();
+      expect(await runKeysCommand([CUSTODY_COMMAND], tmpRoot, { nativeAssetRoot: missingRoot })).toBe(1);
+
+      const assetRoot = path.join(tmpRoot, 'host-assets-without-pi');
+      await mkdir(path.join(assetRoot, 'native'), { recursive: true });
+      const { keysNativeAssetRoot } = await import('./supervise.ts');
+      expect(keysNativeAssetRoot(assetRoot, 'darwin')).toBeUndefined();
+      expect(keysNativeAssetRoot(assetRoot, 'linux')).toBeUndefined();
+      const explicitRoot = keysNativeAssetRoot(assetRoot, 'win32')!;
+      expect(explicitRoot).toBe(path.join(assetRoot, 'native'));
+      const fakeKoffi = { load: vi.fn(), pointer: vi.fn() };
+      const loadSdkKoffiAsset = vi.fn(() => fakeKoffi);
+      const capturedKoffi: unknown[] = [];
+      const runCustodyCommand = vi.fn(async (_keysDb: string, createStore: () => unknown) => {
+        createStore();
+        return 0;
+      });
+      vi.resetModules();
+      vi.doMock('@byok-sdk/client/packaging', async () => {
+        const actual = await vi.importActual<typeof import('@byok-sdk/client/packaging')>('@byok-sdk/client/packaging');
+        return { ...actual, loadSdkKoffiAsset };
+      });
+      vi.doMock('@byok-sdk/keys', async () => {
+        const actual = await vi.importActual<typeof import('@byok-sdk/keys')>('@byok-sdk/keys');
+        return {
+          ...actual,
+          WindowsCredentialManagerSecretStore: class extends actual.WindowsCredentialManagerSecretStore {
+            constructor(opts?: ConstructorParameters<typeof actual.WindowsCredentialManagerSecretStore>[0]) {
+              super(opts);
+              capturedKoffi.push(opts?.koffi);
+            }
+          },
+        };
+      });
+      vi.doMock('../custody/child.ts', () => ({ runCustodyCommand }));
+
+      const { platformSecretStore: mockedPlatformSecretStore } = await import('./keys/secret-store.ts');
+      const { runKeysCommand: mockedRunKeysCommand } = await import('./keys/commands.ts');
+
+      mockedPlatformSecretStore({ nativeAssetRoot: explicitRoot });
+      expect(loadSdkKoffiAsset).toHaveBeenCalledWith(explicitRoot);
+      expect(await mockedRunKeysCommand([CUSTODY_COMMAND], tmpRoot, { nativeAssetRoot: explicitRoot })).toBe(0);
+      expect(loadSdkKoffiAsset).toHaveBeenCalledTimes(2);
+      expect(loadSdkKoffiAsset).toHaveBeenLastCalledWith(explicitRoot);
+      expect(capturedKoffi).toEqual([fakeKoffi, fakeKoffi]);
+      expect(runCustodyCommand).toHaveBeenCalledTimes(1);
+    } finally {
+      stdoutSpy.mockRestore();
+      vi.doUnmock('@byok-sdk/client/packaging');
+      vi.doUnmock('@byok-sdk/keys');
+      vi.doUnmock('../custody/child.ts');
+      vi.resetModules();
+      vi.unstubAllGlobals();
+      await rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });

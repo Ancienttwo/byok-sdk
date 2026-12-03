@@ -24,12 +24,16 @@ export function piByokLauncher(helperHost: SdkHelperHostConfig, hostStorageRoot:
 }
 
 /** Runs the launcher on the arguments after the command; resolves to the Pi child's exit code. */
-export async function runPiLauncher(args: string[]): Promise<number> {
-  const options = parsePiProviderLauncherOptions(args);
-  return runPiProviderLauncher(options, {
+export async function runPiLauncher(
+  args: string[],
+  options?: { readonly nativeAssetRoot?: string },
+): Promise<number> {
+  const launcherOptions = parsePiProviderLauncherOptions(args);
+  return runPiProviderLauncher(launcherOptions, {
     createSecretStore: () => platformSecretStore({
-      ...(options.secretServicePrefix === undefined ? {} : { secretServicePrefix: options.secretServicePrefix }),
-      ...(options.macosKeychainPath === undefined ? {} : { macosKeychainPath: options.macosKeychainPath }),
+      ...(launcherOptions.secretServicePrefix === undefined ? {} : { secretServicePrefix: launcherOptions.secretServicePrefix }),
+      ...(launcherOptions.macosKeychainPath === undefined ? {} : { macosKeychainPath: launcherOptions.macosKeychainPath }),
+      ...(options?.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: options.nativeAssetRoot }),
     }),
   });
 }
