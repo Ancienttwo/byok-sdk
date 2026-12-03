@@ -6,7 +6,7 @@ import type { WindowRef } from "nsh/desktop";
 import type { SaveBotParams } from "../../src/bridge/domains/k8.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { BotProfile } from "../../src/host/store/types.ts";
-import type { BotView, ConversationItem } from "../../src/host/conversation/view.ts";
+import type { BotView, ConversationItem, ConversationView } from "../../src/host/conversation/view.ts";
 import type { DeviceParams, DeviceView, DreamingSetting, HostSettings } from "../../src/host/settings/types.ts";
 import type {
   AddSkillFolderParams, LoginItemView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams, SkillsLibraryView,
@@ -54,8 +54,7 @@ const inspectorSignal = signal<InspectorTab | null>(null);
 const windowWidthSignal = signal(0);
 const botQuerySignal = signal("");
 const botSearchRequestsSignal = signal(0);
-const newBotMenuOpenSignal = signal(false);
-const botEditorSignal = signal<BotEditor | null>(null);
+const botSheetSignal = signal<BotSheet | null>(null);
 const archiveConfirmSignal = signal<string | null>(null);
 const headerCommandSignal = signal<{ readonly running: "clear" | "stop" | null; readonly error: string | null }>({
   running: null,
@@ -73,8 +72,11 @@ const expandedCardsSignal = signal<ReadonlySet<string>>(new Set());
 const approvalDecisionsSignal = signal<ReadonlyMap<string, ApprovalDecision>>(new Map());
 const dreamingSavingSignal = signal(false);
 
-/** The profile editor's open entry: a new Bot (under a UI-made id) or the selected Bot's saved profile. */
-export interface BotEditor {
+/**
+ * The open Bot sheet (#2699): a new, empty Bot under a UI-made id (one per sheet, so a retried Create is the same
+ * command) or the selected Bot's saved profile.
+ */
+export interface BotSheet {
   readonly profile: BotProfile;
   readonly creating: boolean;
 }
@@ -173,7 +175,7 @@ export function reloadK8View(): void {
 
 /**
  * The selected Bot's one `k8.memory` read. It runs only while Bots mode shows that Bot (the inspector's Memory tab, or
- * the Memory tab of its profile editor), and again on each Host state hint and on `reloadBotMemory`. The value names
+ * the Memory tab of its Bot sheet), and again on each Host state hint and on `reloadBotMemory`. The value names
  * its Bot: the resource keeps the last value while the next Bot's read runs.
  */
 export const botMemory = resource(
@@ -549,15 +551,14 @@ export function setPreviewHostState(next: SupervisedHostState | null): void {
 }
 
 /**
- * The one route change. Leaving Bots mode closes the profile editor and the New Bot menu, as leaving the conversation
- * always did: a Save that lands later then changes nothing (`closeBotEditor`).
+ * The one route change. Leaving Bots mode closes the Bot sheet, as leaving the conversation always did: a Save that
+ * lands later then changes nothing (`closeBotSheet`).
  */
 function navigate(next: Route): void {
   batch(() => {
     onboardingDismissedSignal.set(true);
     if (next.mode !== "bots") {
-      botEditorSignal.set(null);
-      newBotMenuOpenSignal.set(false);
+      botSheetSignal.set(null);
       archiveConfirmSignal.set(null);
     }
     routeSignal.set(next);
@@ -575,7 +576,7 @@ export function openSettings(page: SettingsPage = "general"): void {
   navigate({ mode: "settings", page });
 }
 
-/** Settings › MCP, as the profile editor's tools link opens it. */
+/** Settings › MCP, as the Bot sheet's Manage MCP link opens it. */
 export function openMcpSettings(): void {
   openSettings("mcp");
 }
@@ -648,6 +649,37 @@ export function botPreviewTime(bot: BotView): string | null {
   return bot.last === undefined ? null : formatListTime(bot.last.at);
 }
 
+/**
+ * The pending approvals of every listed Bot (#2698 D2): the sum of `BotView.pendingApprovals`, the one number each Bot
+ * row's badge shows its share of. The tray reads it.
+ */
+export function totalPendingApprovals(): number {
+  return (k8View()?.bots ?? []).reduce((sum, bot) => sum + bot.pendingApprovals, 0);
+}
+
+/** The tray's approvals line: shows the window and selects the first Bot, in `k8.view` order, with a pending approval. */
+export function showPendingApprovals(): void {
+  showMainWindow();
+  const bot = untracked(() => k8View()?.bots.find((candidate) => candidate.pendingApprovals > 0));
+  if (bot !== undefined) chooseBot(bot.id);
+}
+
+/** The selected Bot's conversation, when it is the one `k8View` loaded. */
+export function selectedConversation(): ConversationView | undefined {
+  const conversation = k8View()?.conversation;
+  return conversation !== undefined && conversation.botId === selectedBotIdSignal() ? conversation : undefined;
+}
+
+/**
+ * The selected Bot's cards from the one `activity.cards` load (#2698 D2: a card names its Bot), newest first;
+ * `undefined` until that load has a value or while no Bot is selected.
+ */
+export function selectedBotActivity(): readonly ActivityCard[] | undefined {
+  const botId = selectedBotIdSignal();
+  const cards = activityCards();
+  return botId === null || cards === undefined ? undefined : cards.filter((card) => card.botId === botId);
+}
+
 /** The Bots the sidebar lists, in its order: `k8.view`'s, filtered by the search text (name, role or model). */
 export function filteredBots(): readonly BotView[] {
   const bots = k8View()?.bots ?? [];
@@ -681,62 +713,62 @@ export function consumeBotSearchRequest(request: number): boolean {
   return true;
 }
 
-/** Whether the New Bot role menu is open (the `+` button, and New Bot… `mod+n`). */
-export const newBotMenuOpen = () => newBotMenuOpenSignal();
-
-export function setNewBotMenuOpen(open: boolean): void {
-  batch(() => {
-    if (open && (routeSignal().mode !== "bots" || showOnboarding())) navigate({ mode: "bots" });
-    newBotMenuOpenSignal.set(open);
-  });
-}
-
-/** The open profile editor, or null. */
-export const botEditor = () => botEditorSignal();
-
-/** Opens the editor on a new Bot with a role preset's name, role and persona; the editor picks the model. */
-export function startNewBot(preset: Pick<BotProfile, "name" | "role" | "persona">): void {
-  batch(() => {
-    if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
-    newBotMenuOpenSignal.set(false);
-    botEditorSignal.set({ creating: true, profile: { ...preset, id: crypto.randomUUID(), model: "" } });
-  });
-}
-
 /** The selected Bot's row, when the current snapshot lists it. */
 export const selectedBot = (): BotView | undefined => k8View()?.bots.find((bot) => bot.id === selectedBotIdSignal());
 
-/** Edit Bot… (`mod+e`): opens the editor on the selected, not archived Bot. */
-export function editSelectedBot(): void {
-  const bot = untracked(selectedBot);
-  if (bot === undefined || bot.archived) return;
-  const { id, name, role, persona, model, toolsets, skills, dreaming } = bot;
+/** The open Bot sheet, or null. Bots mode shows it over the conversation. */
+export const botSheet = () => botSheetSignal();
+
+/** What a New Bot or Edit Bot entry asks the Bot sheet for. */
+export type BotSheetRequest = { readonly mode: "new" } | { readonly mode: "edit"; readonly botId: string };
+
+/**
+ * The one entry point of New Bot and Edit Bot (the sidebar's `+`, the Bot header's More menu, the inspector, the menu
+ * bar, `mod+n` and `mod+e`). It shows Bots mode, leaving first-run onboarding, whose full-window page has no sidebar.
+ * Edit selects the Bot, whose memory the Memory tab reads, and opens on its saved profile; an archived or unlisted Bot
+ * opens nothing. While a sheet is open, another request changes nothing, so its edits are never dropped.
+ */
+export function openBotSheet(request: BotSheetRequest): void {
+  if (untracked(botSheetSignal) !== null) return;
+  let profile: BotProfile;
+  if (request.mode === "new") {
+    profile = { id: crypto.randomUUID(), name: "", role: "", persona: "", model: "" };
+  } else {
+    const bot = untracked(() => k8View()?.bots.find((candidate) => candidate.id === request.botId));
+    if (bot === undefined || bot.archived) return;
+    const { id, name, role, persona, model, toolsets, skills, dreaming } = bot;
+    profile = {
+      id, name, role, persona, model, ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}),
+      ...(dreaming === false ? { dreaming } : {}),
+    };
+  }
   batch(() => {
-    if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
-    botEditorSignal.set({
-      creating: false,
-      profile: {
-        id, name, role, persona, model, ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}),
-        ...(dreaming === false ? { dreaming } : {}),
-      },
-    });
+    if (routeSignal().mode !== "bots" || showOnboarding()) navigate({ mode: "bots" });
+    if (request.mode === "edit") selectedBotIdSignal.set(request.botId);
+    botSheetSignal.set({ creating: request.mode === "new", profile });
   });
 }
 
-/** Closes the editor `entry`; a saved or archived Bot becomes the selected one. A replaced entry changes nothing. */
-export function closeBotEditor(entry: BotEditor, saved: string | undefined): void {
-  if (untracked(botEditorSignal) !== entry) return;
+/** Edit Bot… (`mod+e`, the More menu, the inspector): the Bot sheet on the selected Bot. */
+export function editSelectedBot(): void {
+  const botId = untracked(selectedBotIdSignal);
+  if (botId !== null) openBotSheet({ mode: "edit", botId });
+}
+
+/** Closes the Bot sheet `entry`; a saved or archived Bot becomes the selected one. A replaced entry changes nothing. */
+export function closeBotSheet(entry: BotSheet, saved: string | undefined): void {
+  if (untracked(botSheetSignal) !== entry) return;
   batch(() => {
-    botEditorSignal.set(null);
+    botSheetSignal.set(null);
     if (saved !== undefined) selectedBotIdSignal.set(saved);
   });
 }
 
-/** Selects a Bot from the list or `mod+1..9`: any open editor closes. */
+/** Selects a Bot from the list or `mod+1..9`: any open Bot sheet closes. */
 export function chooseBot(id: string): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
-    botEditorSignal.set(null);
+    botSheetSignal.set(null);
     selectedBotIdSignal.set(id);
   });
 }

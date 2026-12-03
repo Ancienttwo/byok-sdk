@@ -41,7 +41,7 @@ const SKILLS: SkillsLibraryView = {
 };
 
 function bot(id: string, overrides: Partial<BotView> = {}): BotView {
-  return { id, name: `Bot ${id}`, role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle", ...overrides };
+  return { id, name: `Bot ${id}`, role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle", pendingApprovals: 0, ...overrides };
 }
 
 function snapshot(
@@ -789,7 +789,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     }
   });
 
-  test("New by role saves under one id across a retry, then selects the new Bot", async () => {
+  test("New Bot opens an empty sheet; Start from fills role and persona; it saves under one id across a retry, then selects the new Bot", async () => {
     const calls: Call[] = [];
     let saves = 0;
     const app = await openConversation(
@@ -807,9 +807,30 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     );
     await app.waitFor("id:conv-new-by-role");
     await app.press("id:conv-new-by-role");
-    await app.press("id:conv-new-writer");
     await app.waitFor("id:conv-profile");
-    expect(app.value("id:conv-profile-name")).toBe("Writer");
+    expect(app.accessibility("id:conv-profile")?.role).toBe("dialog");
+    expect(app.shows("text:New Bot")).toBe(true);
+    // An empty persona shows its placeholder, never a stringified object.
+    expect(app.value("id:conv-profile-name")).toBe("");
+    expect(app.value("id:conv-profile-persona")).toBe("");
+    expect(app.shows("text:How it works and talks")).toBe(true);
+    expect(app.texts().join(" ")).not.toContain("[object Object]");
+    expect(app.shows("id:conv-profile-later")).toBe(true);
+    expect(app.shows("id:conv-profile-archive")).toBe(false);
+    await app.waitFor("text:ZAI Chat · ? not checked");
+    expect(app.accessibility("id:conv-profile-save")?.disabled).toBe(true);
+
+    await app.press("id:conv-profile-start");
+    await app.press("label:Writer");
+    expect(app.value("id:conv-profile-role")).toBe("Writes and edits text");
+    expect(app.value("id:conv-profile-persona")).toBe("Clear, short sentences. Ask when the audience is unclear.");
+    // Back to Custom clears the untouched preset text.
+    await app.press("id:conv-profile-start");
+    await app.press("label:Custom");
+    expect(app.value("id:conv-profile-role")).toBe("");
+    await app.press("id:conv-profile-start");
+    await app.press("label:Writer");
+    await app.type("id:conv-profile-name", "Writer");
     await app.press("id:conv-profile-save");
     await app.waitFor("id:conv-profile-error");
     await app.press("id:conv-profile-save");
@@ -1015,8 +1036,22 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     expect(app.accessibility("id:conv-profile-tab-tools")?.disabled).toBe(true);
+    expect(app.shows("id:conv-profile-tools-off")).toBe(true);
+  });
+
+  test("Tools: a model that takes skills but no toolsets says so in the Toolsets section", async () => {
+    const calls: Call[] = [];
+    const app = await openConversation(conversationShell(calls, (params) => ({
+      ...snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [] }),
+      models: [{ ...MODELS[0], mcpToolsets: false }],
+    }), (method) => (method === "settings.skills" ? SKILLS : null)));
+    await app.press("id:conv-bot-a");
+    await app.press("id:conv-more");
+    await app.press("id:conv-edit-profile");
+    await app.press("id:conv-profile-tab-tools");
+    await app.waitFor("id:conv-profile-toolsets-unsupported");
     expect(app.shows("text:This model does not support MCP toolsets.")).toBe(true);
-    expect(app.shows("id:conv-profile-skills-unsupported")).toBe(true);
+    expect(app.shows("id:conv-profile-skills-unsupported")).toBe(false);
   });
 
   /** `settings.toolsets` and `settings.skills` answer with `SKILLS`; each `k8.saveBot` takes the next answer of `saves`. */
@@ -1109,13 +1144,54 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(memories(calls).every((call) => call.params.botId === "a")).toBe(true);
   });
 
-  test("Memory: a new Bot's editor has no Memory tab", async () => {
+  test("Memory: a new Bot's Memory tab reads nothing and says memory starts once it exists", async () => {
     const calls: Call[] = [];
     const app = await openConversation(conversationShell(calls, () => snapshot([])));
     await app.press("id:conv-new-by-role");
-    await app.press("id:conv-new-writer");
+    await app.press("id:conv-profile-tab-memory");
+    await app.waitFor("id:conv-memory-new");
+    expect(app.shows("id:conv-memory-dreaming")).toBe(true);
+    expect(app.shows("id:conv-memory-resident")).toBe(false);
+    expect(memories(calls)).toEqual([]);
+  });
+
+  test("Bot sheet: the footer stays inside the sheet on every tab, and Cancel, Escape and close leave without saving", async () => {
+    const calls: Call[] = [];
+    const app = await openConversation(
+      conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] })),
+    );
+    await app.press("id:conv-bot-a");
+    await app.press("id:conv-more");
+    await app.press("id:conv-edit-profile");
     await app.waitFor("id:conv-profile");
-    expect(app.shows("id:conv-profile-tabs")).toBe(false);
+    expect(app.shows("text:Edit Bot a")).toBe(true);
+    expect(app.value("id:conv-profile-persona")).toBe("Short.");
+    const sheet = app.layout("id:conv-profile")!;
+    const footerInside = () => {
+      const done = app.layout("id:conv-profile-save")!;
+      return done.y >= sheet.y && done.y + done.height <= sheet.y + sheet.height;
+    };
+    expect(footerInside()).toBe(true);
+    await app.press("id:conv-profile-tab-memory");
+    await app.waitFor("id:conv-memory-resident");
+    expect(app.shows("text:Done")).toBe(true);
+    expect(footerInside()).toBe(true);
+    expect(app.enabled("id:conv-profile-save")).toBe(true);
+    await app.press("id:conv-profile-tab-tools");
+    expect(footerInside()).toBe(true);
+
+    await app.press("id:conv-profile-cancel");
+    await app.waitFor("id:conv-profile", { state: "gone" });
+    await app.press("id:conv-more");
+    await app.press("id:conv-edit-profile");
+    await app.waitFor("id:conv-profile");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:conv-profile", { state: "gone" });
+    await app.press("id:conv-more");
+    await app.press("id:conv-edit-profile");
+    await app.press("id:conv-profile-close");
+    await app.waitFor("id:conv-profile", { state: "gone" });
+    expect(calls.some((call) => call.method === "k8.saveBot")).toBe(false);
   });
 
   test("Memory: the dreaming switch saves with the profile, and a save without a change of it sends nothing", async () => {
@@ -1244,33 +1320,63 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     const pickerSnapshot = (bots: readonly BotView[]) => ({ ...snapshot(bots), models: PICKER_MODELS });
     const item = (app: Awaited<ReturnType<typeof openConversation>>, title: string) => app.accessibility(`label:${title}`);
 
-    test("a new Bot starts on the first selectable model: a blocked version is not selectable, a sign-out and an unchecked login are", async () => {
+    /** Opens a New Bot sheet and fills it from the Writer preset, so only the agent decides whether it saves. */
+    const startNewBot = async (app: Awaited<ReturnType<typeof openConversation>>) => {
+      await app.press("id:conv-new-by-role");
+      await app.press("id:conv-profile-start");
+      await app.press("label:Writer");
+      await app.type("id:conv-profile-name", "Writer");
+    };
+
+    test("a new Bot starts on the first selectable agent: a sign-out and a blocked version are greyed out, a missing runtime is not listed", async () => {
       const calls: Call[] = [];
       const app = await openConversation(
         conversationShell(calls, () => pickerSnapshot([]), () => null, () => MEMORY, () =>
           device([
             { id: "codex", present: true, outcome: "available", version: "0.1.0", verdict: "block", authPresent: true },
             { id: "claude", present: true, outcome: "available", version: "2.0.0", verdict: "allow", authPresent: false },
+            { id: "grok", present: false, outcome: "not-found" },
             { id: "pi", present: true, outcome: "available", version: "1.3.0", verdict: "allow" },
           ]),
         ),
       );
-      await app.press("id:conv-new-by-role");
-      await app.press("id:conv-new-writer");
-      // The picker's trigger shows the chosen model's title.
-      await app.waitFor("text:Claude Code · ○ signed out");
-      await app.waitFor("id:conv-profile-model-signin");
-      expect(app.accessibility("id:conv-profile-model-status-badge")?.label).toBe("signed out");
-      expect(app.shows("text:claude auth login: Run this command in a terminal, then press Check again.")).toBe(true);
-      await app.press("id:conv-profile-model");
-      expect(item(app, "Codex · ✕ version blocked")?.disabled).toBe(true);
-      expect(item(app, "grok · ? not checked")?.disabled).toBe(true);
-      expect(item(app, "Pi · ? not checked")?.disabled).toBe(false);
-      await app.press("label:Pi · ? not checked");
+      await startNewBot(app);
+      // The picker's trigger shows the chosen agent's title.
+      await app.waitFor("text:Pi · ? not checked");
       expect(app.shows("id:conv-profile-model-status")).toBe(false);
+      await app.press("id:conv-profile-model");
+      expect(app.shows("text:Uses your existing sign-in")).toBe(true);
+      expect(item(app, "Codex · ✕ version blocked")?.disabled).toBe(true);
+      expect(item(app, "Claude Code · ○ signed out")?.disabled).toBe(true);
+      expect(item(app, "Pi · ? not checked")?.disabled).toBe(false);
+      expect(app.shows("label:grok · – not installed")).toBe(false);
+      await app.keyboard.press("escape");
       await app.press("id:conv-profile-save");
       await app.waitFor("id:conv-profile", { state: "gone" });
       expect(calls.find((call) => call.method === "k8.saveBot")?.params).toMatchObject({ model: "pi" });
+    });
+
+    test("a saved Bot whose agent is signed out keeps it, shows the sign-in guidance, and saves", async () => {
+      const calls: Call[] = [];
+      const app = await openConversation(
+        conversationShell(
+          calls,
+          (params) => ({ ...pickerSnapshot([bot("a", { model: "claude" })]), ...(params.botId === null ? {} : { conversation: { botId: params.botId, items: [], cancellable: [] } }) }),
+          () => null,
+          () => MEMORY,
+          () => device([{ id: "claude", present: true, outcome: "available", version: "2.0.0", verdict: "allow", authPresent: false }, PI_READY]),
+        ),
+      );
+      await app.press("id:conv-bot-a");
+      await app.press("id:conv-more");
+      await app.press("id:conv-edit-profile");
+      await app.waitFor("id:conv-profile-model-signin");
+      expect(app.shows("text:Claude Code · ○ signed out")).toBe(true);
+      expect(app.accessibility("id:conv-profile-model-status-badge")?.label).toBe("signed out");
+      expect(app.shows("text:claude auth login: Run this command in a terminal, then press Check again.")).toBe(true);
+      await app.press("id:conv-profile-save");
+      await app.waitFor("id:conv-profile", { state: "gone" });
+      expect(calls.find((call) => call.method === "k8.saveBot")?.params).toMatchObject({ model: "claude" });
     });
 
     test("with no selectable model a new Bot cannot save, and the picker offers Check again and the Pi key setup", async () => {
@@ -1280,8 +1386,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
           device([{ id: "pi", present: false, outcome: "not-found" }]),
         ),
       );
-      await app.press("id:conv-new-by-role");
-      await app.press("id:conv-new-writer");
+      await startNewBot(app);
       await app.waitFor("id:conv-profile-no-agent");
       expect(app.shows("text:Select an option")).toBe(true);
       expect(app.accessibility("id:conv-profile-save")?.disabled).toBe(true);
@@ -1338,12 +1443,14 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     test("a keys-profile choice ignores the standalone Pi login: no sign-out status and no sign-in guidance", async () => {
       const calls: Call[] = [];
       const app = await openConversation(profileShell(calls, { ...PI_READY, authPresent: false }));
-      await app.press("id:conv-new-by-role");
-      await app.press("id:conv-new-writer");
-      await app.waitFor("text:Pi · ○ signed out");
+      await startNewBot(app);
+      // The signed-out standalone Pi is greyed out, so the new Bot starts on the keys profile.
+      await app.waitFor("text:Work key · ✓ key set");
       await app.press("id:conv-profile-model");
-      expect(item(app, "Work key")?.disabled).toBe(false);
-      await app.press("label:Work key");
+      expect(app.shows("text:Uses your API keys")).toBe(true);
+      expect(item(app, "Pi · ○ signed out")?.disabled).toBe(true);
+      expect(item(app, "Work key · ✓ key set")?.disabled).toBe(false);
+      await app.press("label:Work key · ✓ key set");
       expect(app.shows("id:conv-profile-model-status")).toBe(false);
       expect(app.shows("id:conv-profile-model-signin")).toBe(false);
       await app.press("id:conv-profile-save");
@@ -1354,8 +1461,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     test("a keys-profile choice shows its runtime's version status and is not selectable while the version is blocked", async () => {
       const calls: Call[] = [];
       const app = await openConversation(profileShell(calls, { ...PI_READY, verdict: "block", authPresent: true }));
-      await app.press("id:conv-new-by-role");
-      await app.press("id:conv-new-writer");
+      await startNewBot(app);
       await app.waitFor("id:conv-profile-no-agent");
       await app.press("id:conv-profile-model");
       expect(item(app, "Work key · ✕ version blocked")?.disabled).toBe(true);
