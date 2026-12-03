@@ -7,12 +7,13 @@ import { BridgeError } from '../../bridge/protocol.ts';
 import type { Conversation } from '../k8/conversation.ts';
 import type { CheckBotSkills } from '../settings/skills-controller.ts';
 import { StoreConflictError, UserBotToolsetsSchema, WidgetActionInputError, type HostStore } from '../store/store.ts';
-import type { BotProfile } from '../store/types.ts';
+import type { BotProfile, TurnRecord } from '../store/types.ts';
+import type { PendingApprovals } from '../task-links.ts';
 import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
 import { DraftFollowers, type DraftTarget } from './drafts.ts';
 import { readMemoryFiles } from './memory.ts';
 import type { BotMemory, ConversationSnapshot } from './types.ts';
-import { botViews, conversationItems, openTurns, type BotView, type ConversationView } from './view.ts';
+import { botPreview, botViews, conversationItems, openTurns, showsEnd, turnEnd, type BotPreview, type ConversationView, type WorkingTask } from './view.ts';
 
 export type { ConversationSnapshot };
 
@@ -53,7 +54,11 @@ export class ConversationService {
   readonly #roles: readonly RolePreset[];
   readonly #models: () => readonly ModelChoice[];
   readonly #drafts: DraftFollowers;
-  readonly #taskReasons = new Map<string, string>();
+  /** The server's terminal of each ended Turn's task, by Turn id, read once: a terminal never changes. */
+  readonly #terminals = new Map<string, { readonly reason?: string; readonly at: number }>();
+  /** Each task's creation time, by task id: it never changes. */
+  readonly #created = new Map<string, number>();
+  readonly #pendingApprovals: () => Promise<PendingApprovals>;
   readonly #changed: () => void;
   readonly #agentHomes: string;
   readonly #checkToolsets: CheckToolsets;
@@ -65,7 +70,10 @@ export class ConversationService {
     /** The directory of the Agent homes, one per Bot id. */
     agentHomes: string;
     checkToolsets: CheckToolsets;
+    /** The pending approvals of the activity domain's tracked tasks (`TaskLinks.approvals`). */
+    pendingApprovals: () => Promise<PendingApprovals>;
   }) {
+    this.#pendingApprovals = options.pendingApprovals;
     this.#changed = options.changed;
     this.#agentHomes = options.agentHomes;
     this.#conversation = options.conversation;
@@ -90,24 +98,41 @@ export class ConversationService {
     const { botId } = record(params, 'k8.view');
     if (botId !== null && typeof botId !== 'string') throw new BridgeError('invalid_params', 'k8.view needs { botId: string | null }');
     const state = this.#conversation.bot.snapshot();
-    const bots = botViews(this.#store.bots(), state);
+    const asked = new Set(Object.values(state.questions).map(question => question.turnId));
+    const approvals = await this.#pendingApprovals();
+    const bots = botViews(this.#store.bots(), state, { previews: await this.#previews(asked), pendingApprovals: approvals.byBot });
     const selected = bots.find(bot => bot.id === botId);
     const open = selected ? openTurns(state.turns, selected.id) : [];
-    // Drafts follow the selected Bot's running Turns only.
-    this.#drafts.follow(open.flatMap(turn => {
+    const intents = open.flatMap(turn => {
       const intent = this.#conversation.bot.core.intent(turn.id);
-      if (intent?.phase !== 'inflight') return [];
+      return intent ? [{ turn, intent }] : [];
+    });
+    // Drafts follow the selected Bot's running Turns only.
+    this.#drafts.follow(intents.flatMap(({ turn, intent }) => {
+      if (intent.phase !== 'inflight') return [];
       const target: DraftTarget = { turnId: turn.id, taskId: intent.taskId, deviceId: intent.execution.deviceId, agentRef: intent.execution.payload.agentRef };
       return [target];
     }));
     let conversation: ConversationView | undefined;
     if (selected) {
       const ended = this.#store.turns(selected.id);
-      await this.#readTaskReasons(ended.filter(turn => turn.projection.conclusion !== 'succeeded').map(turn => turn.turnId));
+      const taskReasons = new Map<string, string>();
+      for (const { turnId } of ended.filter(turn => turn.projection.conclusion !== 'succeeded')) {
+        const reason = (await this.#terminal(turnId))?.reason;
+        if (reason !== undefined) taskReasons.set(turnId, reason);
+      }
+      const tasks = new Map<string, WorkingTask>();
+      for (const { turn, intent } of intents) {
+        const startedAt = await this.#startedAt(intent.taskId);
+        tasks.set(turn.id, {
+          taskId: intent.taskId, deviceId: intent.execution.deviceId, ...(startedAt === undefined ? {} : { startedAt }),
+          approvals: approvals.byTask.get(intent.taskId) ?? [],
+        });
+      }
       conversation = conversationItems(selected.id, {
         entries: this.#store.transcript(selected.id), ended, open, widgets: this.#store.widgets(selected.id),
         questions: Object.values(state.questions).filter(question => state.turns[question.turnId]?.botId === selected.id),
-        drafts: this.#drafts.drafts(), taskReasons: this.#taskReasons,
+        drafts: this.#drafts.drafts(), taskReasons, tasks,
       });
     }
     return {
@@ -241,14 +266,47 @@ export class ConversationService {
     };
   }
 
-  /** The server's display reason of each ended Turn's task terminal, read once: a terminal never changes. */
-  async #readTaskReasons(turnIds: readonly string[]): Promise<void> {
-    for (const turnId of turnIds) {
-      if (this.#taskReasons.has(turnId)) continue;
-      const intent = this.#conversation.bot.core.intent(turnId);
-      if (!intent) continue;
-      const reason = (await this.#server.tasks.get(intent.taskId))?.result?.reason;
-      if (reason !== undefined) this.#taskReasons.set(turnId, reason);
+  /** Each Bot's rail preview: its latest entry, or a later Turn that ended with a status row once its end time is known. */
+  async #previews(asked: ReadonlySet<string>): Promise<Map<string, BotPreview>> {
+    const { entries, turns } = this.#store.latest();
+    const latest = new Map(entries.map(entry => [entry.botId, entry]));
+    // `turns` is in conversation order, so the last status row of a Bot wins.
+    const ended = new Map<string, TurnRecord>();
+    for (const record of turns) if (showsEnd(record, asked)) ended.set(record.botId, record);
+    const previews = new Map<string, BotPreview>();
+    for (const botId of new Set([...latest.keys(), ...ended.keys()])) {
+      const record = ended.get(botId);
+      const at = record && (await this.#terminal(record.turnId))?.at;
+      const preview = botPreview(latest.get(botId), record && at !== undefined ? { conclusion: turnEnd(record, undefined).conclusion, at } : undefined);
+      if (preview) previews.set(botId, preview);
     }
+    return previews;
+  }
+
+  /**
+   * The server's terminal of an ended Turn's task: its display reason and when it ended (epoch ms). Kept once the task
+   * has its result; `undefined` while it has none or K8 no longer holds the Turn's intent.
+   */
+  async #terminal(turnId: string): Promise<{ readonly reason?: string; readonly at: number } | undefined> {
+    const known = this.#terminals.get(turnId);
+    if (known) return known;
+    const intent = this.#conversation.bot.core.intent(turnId);
+    if (!intent) return undefined;
+    const task = await this.#server.tasks.get(intent.taskId);
+    if (task?.result === undefined) return undefined;
+    const terminal = { ...(task.result.reason === undefined ? {} : { reason: task.result.reason }), at: Date.parse(task.updatedAt) };
+    this.#terminals.set(turnId, terminal);
+    return terminal;
+  }
+
+  /** When the server created a task (epoch ms), or `undefined` before it is offered. */
+  async #startedAt(taskId: string): Promise<number | undefined> {
+    const known = this.#created.get(taskId);
+    if (known !== undefined) return known;
+    const task = await this.#server.tasks.get(taskId);
+    if (!task) return undefined;
+    const at = Date.parse(task.createdAt);
+    this.#created.set(taskId, at);
+    return at;
   }
 }

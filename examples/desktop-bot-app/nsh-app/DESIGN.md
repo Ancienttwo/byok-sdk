@@ -23,10 +23,19 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
 
 ## 2. Visual Language, Alignment & Geometry
 
-- **iOS inset grouped hierarchy (no brand color)**: The public desktop edition carries no brand palette. The canvas uses `systemGroupedBackground` (`bg-background`), and inset grouped sections (`Card` / `Surface` / `Disclosure`) sit flat on `secondarySystemGroupedBackground` (`bg-card`) with **no outer stroke** and no drop shadows. Hairline `separator` (`border-border`) dividers apply only inside sections, along sidebar edges, on input frames, and around elevated overlays (`Popover`, `Menu`, `Dialog`, `Sheet`, `Toast`).
-- **iOS component defaults & concentric radii**:
-  - Base `--radius` is `0.625rem` (`10` pt) for inset grouped sections (`Card`, `Surface`, `Disclosure`, `Empty`), standard/large buttons, inputs, and overlays.
-  - Nested inset controls use concentric tighter radii (`rounded-lg`, `8` pt for list rows and segmented-control track; `rounded-md`, `6` pt for segmented-control thumb, menu/select rows, and compact `sm` buttons). Circular switches, badges, and avatars use `rounded-full`.
+- **Three token layers (ADR-054)**: (1) platform defaults — a macOS set, a Windows (Fluent) set, Linux takes the semantic defaults; (2) semantic tokens in `nsh.json` `"theme"` — the only layer components read and the only layer a downstream brand overrides; (3) components in `src/ui/` — no hex, radius or font-size literal and no `platform` check. Status glyphs and copy are not tokens: a brand cannot change them, so a status stays legible after a recolor.
+- **iOS inset grouped hierarchy (no brand color)**: The public desktop edition carries no brand palette. The canvas uses `systemGroupedBackground` (`bg-background`), and inset grouped sections (`Card` / `Surface` / `Disclosure`) sit on `secondarySystemGroupedBackground` (`bg-card`) framed by a **1 px `border-subtle` hairline** and no drop shadow. Text inputs (`Input`, `Textarea`, `Select` trigger) take the same hairline plus the very light `shadow-raised` lift in light mode only. Dark mode separates layers by three system grays (`background` `#1c1c1e` → `card` `#2c2c2e` → `popover` `#3a3a3c`), never pure black, and drops `shadow-raised`. The stronger `separator` hairline (`border-border`) stays for dividers inside sections, sidebar edges, and around elevated overlays (`Popover`, `Menu`, `Dialog`, `Sheet`, `Toast`), which float over cards of the same white in light mode.
+- **Radius scale, decreasing from outside in** (window `12` → card `14` → control `10` → inner `8`; message input and bubbles `20`). Components ask `src/ui/tokens.ts` `radiusClass(role)` for a role and never name a radius:
+
+  | Role | Token (macOS / Linux) | Windows (Fluent) interim token | Used by |
+  | --- | --- | --- | --- |
+  | `card` | `radius` `14` pt | `windows-radius` `8` pt | `Card`, `Surface`, `Disclosure`, `Empty`, `Dialog`, `Popover`, `Menu`, `Select` popup, `Toast` |
+  | `control` | `radius-control` `10` pt | `windows-radius-control` `4` pt | `md` / `lg` buttons and icon buttons, `Input`, `Textarea`, `Select` trigger, segmented-control track |
+  | `inner` | `radius-inner` `8` pt | `windows-radius-inner` `4` pt | compact `sm` buttons, segmented-control thumb and tabs, `ListItem`, menu / select rows, `Disclosure` trigger, `Tooltip` |
+  | `composer` | `radius-composer` `20` pt | `windows-radius-composer` `12` pt | message input (`Textarea variant="composer"`), message bubbles (`Bubble`) |
+
+  The `windows-*` tokens are the Windows platform-default layer, held in the semantic file only until NSH themes take per-platform values (ADR-054 interim); `src/ui/tokens.ts` is the single place that picks a set by `platform.os`. Circular switches, badges, avatars, and progress bars use `rounded-full`; the checkbox box and skeleton bars keep `rounded-sm`.
+- **iOS component defaults**:
   - Grouped list rows (`ListItem`) keep a `44` pt minimum height (`min-h-11`).
   - Toggle switches (`Switch`) render borderless pills with `systemFill` off tracks, `systemGreen` (`bg-success`) on tracks, and white thumbs (`bg-success-foreground`).
   - Segmented controls (`Tabs`) render borderless `systemFill` (`bg-muted`) tracks with a sliding `bg-segmented-thumb` (`#ffffff` light / `#636366` `systemGray2` dark) indicator and semibold active labels.
@@ -34,21 +43,26 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
 - **Semantic spacing scale**: Use Tailwind spacing steps exclusively (`gap-0.5` = `2` pt, `gap-1` = `4` pt, `gap-2` = `8` pt, `gap-3` = `12` pt, `gap-4` = `16` pt, `gap-6` = `24` pt, `gap-8` = `32` pt). No arbitrary point classes (`p-[13px]`, `text-[15px]`) in components or pages.
 - **Alignment spines**: Sibling sections share leading content insets (`p-6` page canvas, `p-4` card/panel padding). Form fields align along a consistent label -> control -> helper/error vertical spine.
 - **Fit at the minimum width**: Every row fits its card at the `840` pt minimum window. In a row of text next to actions or a badge, the text side takes `flex-1` (a text column also takes `min-w-0`) so its text wraps and the actions keep their natural width. A table column that holds a badge takes a fixed Tailwind width with `shrink-0` (`w-36 shrink-0`) on its header and on every cell, so the badge fits and the columns stay aligned.
-- **UI layer isolation**: Feature screens and `App.tsx` compose exclusively from `src/ui/` plus layout primitives (`View`, `Text`, `Scroll`, `List`) from `"nsh"`. Pages never import `"nsh/base"` controls directly, never embed raw hex/RGB/HSL literals or palette classes (`bg-zinc-*`, `bg-blue-*`), and never invent one-off control heights or radii.
+- **UI layer isolation**: Feature screens and `App.tsx` compose exclusively from `src/ui/` plus layout primitives (`View`, `Text`, `Scroll`, `List`) from `"nsh"`. Pages never import `"nsh/base"` controls directly, never embed raw hex/RGB/HSL literals or palette classes (`bg-zinc-*`, `bg-blue-*`), never write arbitrary radius / font-size / color values (`rounded-[…]`, `text-[13px]`), never branch on `platform` for a look, and never invent one-off control heights or radii. `scripts/nsh.test.mjs` guards the literal forms.
 
 ---
 
 ## 3. Semantic Theme Tokens (`nsh.json` `"theme"`)
 
-All colors below are declared once in `nsh.json` (`theme.cssVars`) as static `light` and `dark` iOS system-palette sets — no brand hexes, no custom tweaks, and no runtime system-accent lookup — and consumed strictly via semantic tokens (`bg-*`, `text-*`, `border-*`, `ring-*`, `token(...)`). Appearance defaults to `"system"` (`store.ts`) and switches exclusively through `store.setAppearance` → NSH `setColorScheme(mode)`. State never relies on color alone — every status indicator pairs color with an explicit text label and distinct symbol/glyph.
+All colors below are declared once in `nsh.json` (`theme.cssVars`) as static `light` and `dark` iOS system-palette sets — no brand hexes, no custom tweaks, and no runtime system-accent lookup — and consumed strictly via semantic tokens (`bg-*`, `text-*`, `border-*`, `ring-*`, `rounded-(--…)`, `token(...)`). Radii live in `theme.cssVars.theme` (one value for both appearances). NSH `2964346` leaves shadows out of `theme.cssVars`, so `shadow-raised` is the one texture token declared in `nsh.json` `"tailwind"` `"shadow"`; `src/ui` turns it off in dark mode (`dark:shadow-none`). Appearance defaults to `"system"` (`store.ts`) and switches exclusively through `store.setAppearance` → NSH `setColorScheme(mode)`. State never relies on color alone — every status indicator pairs color with an explicit text label and distinct symbol/glyph.
 
 | Token Role | iOS Semantic Source | Usage | Light | Dark |
 | --- | --- | --- | --- | --- |
-| `radius` | Inset grouped default | Base section / control radius | `0.625rem` (`10` pt) | `0.625rem` (`10` pt) |
-| `background` / `foreground` | `systemGroupedBackground` / `label` | Primary app canvas & primary text | `#f2f2f7` / `#000000` | `#000000` / `#ffffff` |
-| `card` / `card-foreground` | `secondarySystemGroupedBackground` / `label` | Inset grouped sections & cards (no stroke) | `#ffffff` / `#000000` | `#1c1c1e` / `#ffffff` |
-| `popover` / `popover-foreground` | `secondarySystemGroupedBackground` (elevated) / `label` | Elevated menus, popovers, dialogs, tooltips | `#ffffff` / `#000000` | `#2c2c2e` / `#ffffff` |
+| `radius` | Inset grouped section | `card` radius role | `0.875rem` (`14` pt) | `0.875rem` (`14` pt) |
+| `radius-control` | Button / text field | `control` radius role | `0.625rem` (`10` pt) | `0.625rem` (`10` pt) |
+| `radius-inner` | Nested row / thumb | `inner` radius role | `0.5rem` (`8` pt) | `0.5rem` (`8` pt) |
+| `radius-composer` | Message field / bubble | `composer` radius role | `1.25rem` (`20` pt) | `1.25rem` (`20` pt) |
+| `windows-radius` / `-control` / `-inner` / `-composer` | Fluent `8` / `4` / `4`, message input `12` | Windows platform defaults (ADR-054 interim; read only by `src/ui/tokens.ts`) | `0.5rem` / `0.25rem` / `0.25rem` / `0.75rem` | same |
+| `background` / `foreground` | `systemGroupedBackground` / `label` | Primary app canvas & primary text | `#f2f2f7` / `#000000` | `#1c1c1e` / `#ffffff` |
+| `card` / `card-foreground` | `secondarySystemGroupedBackground` / `label` | Inset grouped sections & cards (1 px `border-subtle` frame) | `#ffffff` / `#000000` | `#2c2c2e` / `#ffffff` |
+| `popover` / `popover-foreground` | `secondarySystemGroupedBackground` (elevated) / `label` | Elevated menus, popovers, dialogs, sheets, tooltips | `#ffffff` / `#000000` | `#3a3a3c` / `#ffffff` |
 | `primary` / `primary-foreground` | `systemBlue` / white | Filled primary CTAs, active tint, focus ring | `#007aff` / `#ffffff` | `#0a84ff` / `#ffffff` |
+| `bubble-user` / `bubble-user-foreground` | = `primary` / `primary-foreground` | The user's own message bubbles (`Bubble`); a brand overrides these to color messages apart from the primary button | `var(--primary)` / `var(--primary-foreground)` | `var(--primary)` / `var(--primary-foreground)` |
 | `secondary` / `secondary-foreground` | `systemFill` / `label` | Quiet actions, neutral pills | `rgba(120, 120, 128, 0.2)` / `#000000` | `rgba(120, 120, 128, 0.36)` / `#ffffff` |
 | `muted` / `muted-foreground` | `systemFill` / `secondaryLabel` | Subtle wells, switch off track, captions | `rgba(120, 120, 128, 0.2)` / `rgba(60, 60, 67, 0.6)` | `rgba(120, 120, 128, 0.36)` / `rgba(235, 235, 245, 0.6)` |
 | `tertiary-foreground` | `tertiaryLabel` | Input & select placeholder text | `rgba(60, 60, 67, 0.3)` | `rgba(235, 235, 245, 0.3)` |
@@ -56,10 +70,12 @@ All colors below are declared once in `nsh.json` (`theme.cssVars`) as static `li
 | `destructive` / `destructive-foreground` | `systemRed` / white | Destructive actions & validation errors | `#ff3b30` / `#ffffff` | `#ff453a` / `#ffffff` |
 | `success` / `success-foreground` | `systemGreen` / white | Switch on track, verified confirmations | `#34c759` / `#ffffff` | `#30d158` / `#ffffff` |
 | `warning` / `warning-foreground` | `systemOrange` / white | Cautions & degraded states | `#ff9500` / `#ffffff` | `#ff9f0a` / `#ffffff` |
-| `border` / `input` / `ring` | `separator` / `separator` / `systemBlue` | Hairline dividers, control frames, focus ring | `rgba(60, 60, 67, 0.29)` / `rgba(60, 60, 67, 0.29)` / `#007aff` | `rgba(84, 84, 88, 0.6)` / `rgba(84, 84, 88, 0.6)` / `#0a84ff` |
+| `border` / `input` / `ring` | `separator` / `separator` / `systemBlue` | Dividers and overlay frames, checkbox frame, focus ring | `rgba(60, 60, 67, 0.29)` / `rgba(60, 60, 67, 0.29)` / `#007aff` | `rgba(84, 84, 88, 0.6)` / `rgba(84, 84, 88, 0.6)` / `#0a84ff` |
+| `border-subtle` | black / white `8%` | 1 px hairline frame of cards and text inputs | `rgba(0, 0, 0, 0.08)` | `rgba(255, 255, 255, 0.08)` |
+| `shadow-raised` (`nsh.json` `"tailwind"` `"shadow"`) | very light lift | Text inputs in light mode only (`shadow-raised dark:shadow-none`) | `0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.04)` | none |
 | `segmented-thumb` | `secondarySystemGroupedBackground` / `systemGray2` | Native segmented-control sliding thumb | `#ffffff` | `#636366` |
 | `chart-1` .. `chart-5` | `systemBlue` / `systemGreen` / `systemOrange` / `systemRed` / `secondaryLabel` | Data series tokens (iOS semantic) | `#007aff` / `#34c759` / `#ff9500` / `#ff3b30` / `rgba(60, 60, 67, 0.6)` | `#0a84ff` / `#30d158` / `#ff9f0a` / `#ff453a` / `rgba(235, 235, 245, 0.6)` |
-| `sidebar*` | `secondarySystemGroupedBackground` / `label` / `systemBlue` / `systemFill` / `separator` | Persistent sidebar chrome & active item | `#ffffff` / `#000000` / `#007aff` / `rgba(120, 120, 128, 0.2)` / `rgba(60, 60, 67, 0.29)` | `#1c1c1e` / `#ffffff` / `#0a84ff` / `rgba(120, 120, 128, 0.36)` / `rgba(84, 84, 88, 0.6)` |
+| `sidebar*` | `secondarySystemGroupedBackground` (dark: `systemGroupedBackground`) / `label` / `systemBlue` / `systemFill` / `separator` | Persistent sidebar chrome & active item | `#ffffff` / `#000000` / `#007aff` / `rgba(120, 120, 128, 0.2)` / `rgba(60, 60, 67, 0.29)` | `#1c1c1e` / `#ffffff` / `#0a84ff` / `rgba(120, 120, 128, 0.36)` / `rgba(84, 84, 88, 0.6)` |
 | `badge-primary` / `-success` / `-warning` / `-danger` | `systemBlue` / `systemGreen` / `systemOrange` / `systemRed` tint | Generic status pills paired with `foreground` (`label`) text | `color-mix(in srgb, var(--primary\|success\|warning\|destructive) 16%, transparent)` | `color-mix(in srgb, var(--primary\|success\|warning\|destructive) 24%, transparent)` |
 | `host-starting` / `-foreground` | `systemBlue` tint / `label` | Host `starting` state (`◐ Starting`) | `var(--badge-primary)` / `#000000` | `var(--badge-primary)` / `#ffffff` |
 | `host-running` / `-foreground` | `systemGreen` tint / `label` | Host `running` state (`● Running`) | `var(--badge-success)` / `#000000` | `var(--badge-success)` / `#ffffff` |
@@ -67,7 +83,11 @@ All colors below are declared once in `nsh.json` (`theme.cssVars`) as static `li
 | `host-stopped` / `-foreground` | `systemFill` / `label` | Host `stopped` state (`■ Stopped`) | `rgba(120, 120, 128, 0.2)` / `#000000` | `rgba(120, 120, 128, 0.36)` / `#ffffff` |
 | `host-failed` / `-foreground` | `systemRed` tint / `label` | Host `failed` state (`▲ Failed`) | `var(--badge-danger)` / `#000000` | `var(--badge-danger)` / `#ffffff` |
 
-**Accepted contrast trade-off (#2540)**: Using the iOS system values as-is leaves white labels on `systemBlue` filled buttons below WCAG 4.5:1 (`4.0:1` light `#007aff`, `3.65:1` dark `#0a84ff`), and `systemOrange` / `systemGreen` status text lighter on light backgrounds. This is accepted to match iOS: status never relies on color alone (glyph + label), and status pills (`Badge` and `host-*`) use `label` text (`#000000` / `#ffffff`) on a system-color tint. If a target later requires WCAG AA, adopt Apple's iOS Increase Contrast variants rather than custom hexes.
+There is no `attention` token: an item that waits on the user uses `warning` (same value and meaning); a separate token is added only when a downstream needs the two apart (#2694 D10). `ai-surface` is not a token yet either (#2694 D13).
+
+**Contrast gate**: `src/ui/theme.test.tsx` resolves the tokens in both appearances and fails when a body-text pair drops below WCAG `4.5:1` (`foreground` on `background`, `card-foreground` on `card`, `popover-foreground` on `popover`, `sidebar-foreground` on `sidebar`, the `-foreground` of the `secondary` / `accent` / `muted` fills on a card or popover) or a status pill (`Badge` and `host-*` label on its tint over a card) drops below `3:1`. The accepted trade-offs below are held at a `3:1` floor so an override cannot push them further down.
+
+**Accepted contrast trade-off (#2540)**: Using the iOS system values as-is leaves white labels on `systemBlue` filled buttons below WCAG 4.5:1 (`4.0:1` light `#007aff`, `3.65:1` dark `#0a84ff`) and on `systemRed` danger buttons (`3.55:1` light, `3.41:1` dark), `bubble-user-foreground` on `bubble-user` likewise (it defaults to `primary`), `muted-foreground` (`secondaryLabel`) measures `3.3:1`–`3.4:1` on light surfaces, and `systemOrange` / `systemGreen` status text is lighter on light backgrounds. This is accepted to match iOS: status never relies on color alone (glyph + label), and status pills (`Badge` and `host-*`) use `label` text (`#000000` / `#ffffff`) on a system-color tint. If a target later requires WCAG AA, adopt Apple's iOS Increase Contrast variants rather than custom hexes.
 
 ---
 
@@ -77,7 +97,7 @@ All colors below are declared once in `nsh.json` (`theme.cssVars`) as static `li
 - **Monospace**: Used only for identifiers, bridge method names, shortcuts, and `tabular-nums` aligned numbers (`font-mono`).
 - **Windows CJK `<Input>` / `<Textarea>` invariant**:
   - `nsh.json` defines `"tailwind": { "fontFamily": { "cjk": "Microsoft YaHei UI" } }`.
-  - Both `Input` and `Textarea` in `src/ui/Input.tsx` apply `font-cjk` whenever `platform.os === "windows"` so Chinese characters never fall back to Windows `"Segoe UI"` tofu (`□□□□`). Feature screens never import raw `"nsh/base"` `Input` and never specify font families individually.
+  - `Input`, `Textarea` and `MarkdownView` apply `platformTextFont()` from `src/ui/tokens.ts` (`font-cjk` whenever `platform.os === "windows"`) so Chinese characters never fall back to Windows `"Segoe UI"` tofu (`□□□□`). Feature screens never import raw `"nsh/base"` `Input` and never specify font families individually.
 - **No uppercase or expanded tracking on CJK labels**.
 
 ---
@@ -104,7 +124,7 @@ Written before `src/ui/` implementation. Every state change on the Gallery scree
 | --- | --- | --- |
 | Hover & press on `Button`, `IconButton`, `MenuItem` | Transition colors (`duration-100 ease-out`), press scale `active:scale-[0.97]` (`active:scale-[0.95]` on `IconButton`) with `duration-150 ease-out` | `motion-reduce:transition-none motion-reduce:active:scale-100` |
 | Glyph / label swap (Disclosure chevron, Copy/Submitted status, Spinner active) | Disclosure chevron & expand state swap cleanly; interactive state color fade `duration-150` | `motion-reduce:transition-none`; state remains explicit via label & symbol |
-| Selection movement (`Tabs` Gallery appearance switcher, `Switch` thumb, `Checkbox` tick) | Switch thumb `transition-transform duration-200 ease-in-out`; Tab/Checkbox state wash `duration-150` | `motion-reduce:transition-none` (thumb jumps cleanly to end state) |
+| Selection movement (`Tabs` Gallery appearance switcher and platform-look preview, `Switch` thumb, `Checkbox` tick) | Switch thumb `transition-transform duration-200 ease-in-out`; Tab/Checkbox state wash `duration-150`; a platform-look switch swaps radius classes in place with no transition (`none`), as an appearance switch does | `motion-reduce:transition-none` (thumb jumps cleanly to end state) |
 | Content arriving or leaving (`Toast` banner, Host-state preview swap) | `Toast` enters/exits natively; Gallery list sections are static so no staggered wave needed (`none`) | Instant appearance/disappearance; state remains legible via text + glyph |
 | Surface opening or closing (`Dialog`, `Sheet`, `Popover`, `Menu`, `Tooltip`) | `Dialog` (`animation="slide"` or `"fade"` when `reduceMotion()`); Popover/Menu/Tooltip share `duration-150` fade/scale popup chrome | `reduceMotion()` forces `animation="none"` on `Dialog`/`Sheet`; popups appear immediately |
 | User-triggered layout change (`Disclosure` / `Collapsible` expand/collapse) | `Collapsible reveal={!reduceMotion()}` native clipped height spring | `reveal={false}` — expands/collapses immediately without height animation |
@@ -228,7 +248,7 @@ Covers `src/features/settings/UpdateSettings.tsx` and its backing `store.ts` upd
 
 ## 14. Motion Inventory — Bot Sheet (`ProfileEditor.tsx`, `BotMemoryPanel.tsx`, `BotToolsPanel.tsx`, `BotSkillsPicker.tsx`, #2699)
 
-Written before the Bot sheet implementation. New Bot and Edit open one modal sheet through `store.ts` `openBotSheet({ mode: "new" } | { mode: "edit", botId })` (the rail's `conv-new-bot`, `conv-edit-profile`, and any shell entry such as a menu or shortcut). `src/ui/Sheet.tsx` `ModalSheet` is a fixed-size (`w-140 h-170`, capped by the window) centered panel: title and close button, then the `Profile / Memory / Tools` segmented tabs, a body that alone scrolls, and a fixed footer. Every state change accounts for tool, tokens, and reduced motion:
+Written before the Bot sheet implementation. New Bot and Edit open one modal sheet through `store.ts` `openBotSheet({ mode: "new" } | { mode: "edit", botId })` (the rail's `conv-new-bot`, `conv-edit-profile`, and any shell entry such as a menu or shortcut). `src/ui/Sheet.tsx` `ModalSheet` is a fixed-size (`w-140 h-170`, capped by the window) centered panel at the card radius (`radiusClass("card")`) on `bg-background`, holding grouped `Surface`s (the skills-unsupported callout is `Surface tone="warning"`): title and close button, then the `Profile / Memory / Tools` segmented tabs, a body that alone scrolls, and a fixed footer. Every state change accounts for tool, tokens, and reduced motion:
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |

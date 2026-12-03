@@ -76,9 +76,9 @@ export function BotSkillsPicker(props: {
           </Surface>
         </If>
         <If when={!props.supported}>
-          <View testID="conv-profile-skills-unsupported" class="p-2.5 rounded-(--radius) bg-badge-warning">
+          <Surface testID="conv-profile-skills-unsupported" tone="warning" class="p-2.5">
             <Text class="text-xs text-foreground">{t("profile.skillsUnsupported")}</Text>
-          </View>
+          </Surface>
         </If>
       </View>
     </SheetSection>

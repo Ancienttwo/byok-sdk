@@ -1,7 +1,7 @@
 import { Text, type JSX } from "nsh";
 import { Tab as BaseTab, Tabs as BaseTabs } from "nsh/base";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, FOCUS_RING_CLASS } from "./tokens.ts";
+import { cx, FOCUS_RING_CLASS, radiusClass } from "./tokens.ts";
 
 export interface UiTabsProps {
   orientation?: "horizontal" | "vertical";
@@ -18,10 +18,11 @@ export function Tabs(props: UiTabsProps) {
       testID={props.testID}
       orientation={props.orientation ?? "horizontal"}
       accessibilityLabel={props.accessibilityLabel}
-      indicatorClass="inset-y-0.5 rounded-md bg-segmented-thumb"
+      indicatorClass={cx("inset-y-0.5 bg-segmented-thumb", radiusClass("inner"))}
       class={cx(
         props.orientation === "vertical" ? "flex-col" : "flex-row items-center",
-        "gap-0.5 p-0.5 rounded-lg bg-muted",
+        "gap-0.5 p-0.5 bg-muted",
+        radiusClass("control"),
         props.class,
       )}
     >
@@ -51,7 +52,8 @@ export function Tab(props: UiTabProps) {
       accessibilityLabel={props.accessibilityLabel}
       onPress={props.onPress}
       class={cx(
-        "h-7 px-2.5 rounded-md items-center justify-center disabled:opacity-40",
+        "h-7 px-2.5 items-center justify-center disabled:opacity-40",
+        radiusClass("inner"),
         props.grow && "flex-1",
         MOTION_CLASSES.interactiveColor,
         FOCUS_RING_CLASS,

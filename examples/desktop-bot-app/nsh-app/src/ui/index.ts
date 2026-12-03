@@ -1,5 +1,6 @@
 export { Avatar, type UiAvatarProps } from "./Avatar.tsx";
 export { Badge, HostStateBadge, type BadgeProps } from "./Badge.tsx";
+export { Bubble, type BubbleProps } from "./Bubble.tsx";
 export { Button, IconButton, type ButtonSize, type ButtonVariant, type IconButtonProps, type UiButtonProps } from "./Button.tsx";
 export { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Surface, type SurfaceProps } from "./Card.tsx";
 export { Checkbox, type UiCheckboxProps } from "./Checkbox.tsx";
@@ -8,7 +9,7 @@ export { Disclosure, type DisclosureProps } from "./Disclosure.tsx";
 export { Empty, Skeleton, Spinner, type EmptyProps } from "./Feedback.tsx";
 export { Field, type FieldProps } from "./Field.tsx";
 export { Icon, type IconName, type IconProps, type IconSize } from "./Icon.tsx";
-export { Input, Textarea, type InputSize, type InputVariant, type UiInputProps, type UiTextareaProps } from "./Input.tsx";
+export { Input, Textarea, type InputSize, type InputVariant, type TextareaVariant, type UiInputProps, type UiTextareaProps } from "./Input.tsx";
 export { LinkText, type LinkTextProps } from "./LinkText.tsx";
 export { ListItem, type ListItemProps } from "./ListItem.tsx";
 export { MarkdownView, type MarkdownViewProps } from "./MarkdownView.tsx";
@@ -22,4 +23,4 @@ export { ModalSheet, Sheet, type UiModalSheetProps, type UiSheetProps } from "./
 export { Switch, type UiSwitchProps } from "./Switch.tsx";
 export { Tab, Tabs, type UiTabProps, type UiTabsProps } from "./Tabs.tsx";
 export { Toast, ToastRegion, type ToastNotice, type UiToastProps } from "./Toast.tsx";
-export { cx, FOCUS_RING_CLASS, HOST_STATE_META, POPOVER_SURFACE_CLASS, type BadgeVariant, type HostStateKey } from "./tokens.ts";
+export { cx, FOCUS_RING_CLASS, HOST_STATE_META, platformLook, setPlatformLookPreview, type BadgeVariant, type HostStateKey, type PlatformLook, type RadiusRole } from "./tokens.ts";

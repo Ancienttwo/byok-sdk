@@ -6,7 +6,7 @@ import {
 } from "nsh/base";
 import { Icon, type IconName } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, FOCUS_RING_CLASS, POPOVER_SURFACE_CLASS } from "./tokens.ts";
+import { cx, FOCUS_RING_CLASS, popoverSurfaceClass, radiusClass } from "./tokens.ts";
 
 export interface UiMenuProps {
   open?: boolean | null;
@@ -24,7 +24,7 @@ export function Menu(props: UiMenuProps) {
       open={props.open}
       offset={6}
       trigger={props.trigger}
-      popupClass={cx(POPOVER_SURFACE_CLASS, "min-w-44 p-1 gap-0.5", MOTION_CLASSES.popupTransition)}
+      popupClass={cx(popoverSurfaceClass(), "min-w-44 p-1 gap-0.5", MOTION_CLASSES.popupTransition)}
       popupStartingClass={MOTION_CLASSES.popupStarting}
       popupEndingClass={MOTION_CLASSES.popupEnding}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}
@@ -55,7 +55,8 @@ export function MenuItem(props: UiMenuItemProps) {
       accessibilityLabel={props.label}
       onSelect={props.onSelect}
       class={cx(
-        "h-7 px-2 rounded-md flex-row items-center justify-between gap-3 hover:bg-accent focus:bg-accent disabled:opacity-40",
+        "h-7 px-2 flex-row items-center justify-between gap-3 hover:bg-accent focus:bg-accent disabled:opacity-40",
+        radiusClass("inner"),
         MOTION_CLASSES.interactiveColor,
         FOCUS_RING_CLASS,
       )}

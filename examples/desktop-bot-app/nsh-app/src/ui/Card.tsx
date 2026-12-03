@@ -1,23 +1,28 @@
 import { Text, View, type JSX } from "nsh";
-import { cx } from "./tokens.ts";
+import { cx, HAIRLINE_CLASS, radiusClass } from "./tokens.ts";
 
 export interface SurfaceProps {
-  tone?: "default" | "muted";
+  tone?: "default" | "muted" | "warning";
   testID?: string;
   class?: string;
   children?: JSX.Element;
 }
 
-/** iOS inset grouped surface: flat `bg-card` or `bg-muted` with 10 pt `--radius` and no outer stroke. */
+const SURFACE_TONE_CLASSES: Readonly<Record<NonNullable<SurfaceProps["tone"]>, string>> = {
+  default: cx(HAIRLINE_CLASS, "bg-card text-card-foreground"),
+  muted: "bg-muted text-foreground",
+  warning: "bg-badge-warning text-foreground",
+};
+
+/**
+ * Inset grouped surface at the card radius: `bg-card` framed by the 1 px `border-subtle` hairline, a flat
+ * `bg-muted` well, or a flat `systemOrange`-tinted callout (`warning`, always paired with a glyph in its text).
+ */
 export function Surface(props: SurfaceProps) {
   return (
     <View
       testID={props.testID}
-      class={cx(
-        "rounded-(--radius)",
-        props.tone === "muted" ? "bg-muted text-foreground" : "bg-card text-card-foreground",
-        props.class,
-      )}
+      class={cx(radiusClass("card"), SURFACE_TONE_CLASSES[props.tone ?? "default"], props.class)}
     >
       {props.children}
     </View>

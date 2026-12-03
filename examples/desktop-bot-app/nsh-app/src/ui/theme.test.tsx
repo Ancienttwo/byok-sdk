@@ -1,132 +1,249 @@
 import { describe, expect, open, test } from "nsh/test";
 
+type TokenMap = Record<string, string | number>;
+
 interface TokenSnapshot {
   appearance: string;
   colorScheme: string;
-  radius: number;
-  background: string;
-  foreground: string;
-  card: string;
-  popover: string;
-  primary: string;
-  primaryForeground: string;
-  secondary: string;
-  muted: string;
-  mutedForeground: string;
-  tertiaryForeground: string;
-  success: string;
-  warning: string;
-  destructive: string;
-  border: string;
-  segmentedThumb: string;
-  sidebar: string;
-  hostStarting: string;
-  hostStartingFg: string;
-  hostRunning: string;
-  hostRunningFg: string;
-  hostRestarting: string;
-  hostRestartingFg: string;
-  hostStopped: string;
-  hostStoppedFg: string;
-  hostFailed: string;
-  hostFailedFg: string;
+  tokens: TokenMap;
 }
 
-function readSnapshot(texts: string[]): TokenSnapshot {
-  const raw = texts.find((entry) => entry.startsWith('{"appearance":'));
+interface PlatformSnapshot {
+  look: string;
+  radius: Record<string, string>;
+  textFont: string;
+}
+
+function readJson<T>(texts: string[], prefix: string): T {
+  const raw = texts.find((entry) => entry.startsWith(prefix));
   if (!raw) {
-    throw new Error(`Missing token snapshot in rendered texts: ${JSON.stringify(texts)}`);
+    throw new Error(`Missing ${prefix} snapshot in rendered texts: ${JSON.stringify(texts)}`);
   }
-  return JSON.parse(raw) as TokenSnapshot;
+  return JSON.parse(raw) as T;
 }
 
-describe("iOS-native theme tokens and src/ui variants (#2540)", () => {
-  test("resolves iOS semantic light/dark token sets, cold-starts in OS dark under system mode, and follows OS switches", async () => {
+const readSnapshot = (texts: string[]) => readJson<TokenSnapshot>(texts, '{"appearance":');
+const readPlatform = (texts: string[]) => readJson<PlatformSnapshot>(texts, '{"look":');
+
+/** Radii are appearance-independent (`theme.cssVars.theme`). */
+const RADII: TokenMap = {
+  radius: 14,
+  "radius-control": 10,
+  "radius-inner": 8,
+  "radius-composer": 20,
+  "windows-radius": 8,
+  "windows-radius-control": 4,
+  "windows-radius-inner": 4,
+  "windows-radius-composer": 12,
+};
+
+const LIGHT_TOKENS: TokenMap = {
+  ...RADII,
+  background: "#f2f2f7ff",
+  foreground: "#000000ff",
+  card: "#ffffffff",
+  "card-foreground": "#000000ff",
+  popover: "#ffffffff",
+  "popover-foreground": "#000000ff",
+  primary: "#007affff",
+  "primary-foreground": "#ffffffff",
+  "bubble-user": "#007affff",
+  "bubble-user-foreground": "#ffffffff",
+  secondary: "#78788033",
+  "secondary-foreground": "#000000ff",
+  muted: "#78788033",
+  "muted-foreground": "#3c3c4399",
+  "tertiary-foreground": "#3c3c434d",
+  accent: "#78788033",
+  "accent-foreground": "#000000ff",
+  success: "#34c759ff",
+  warning: "#ff9500ff",
+  destructive: "#ff3b30ff",
+  "destructive-foreground": "#ffffffff",
+  border: "#3c3c434a",
+  "border-subtle": "#00000014",
+  input: "#3c3c434a",
+  "segmented-thumb": "#ffffffff",
+  sidebar: "#ffffffff",
+  "sidebar-foreground": "#000000ff",
+  "badge-primary": "#007aff29",
+  "badge-success": "#34c75929",
+  "badge-warning": "#ff950029",
+  "badge-danger": "#ff3b3029",
+  "host-starting": "#007aff29",
+  "host-starting-foreground": "#000000ff",
+  "host-running": "#34c75929",
+  "host-running-foreground": "#000000ff",
+  "host-restarting": "#ff950029",
+  "host-restarting-foreground": "#000000ff",
+  "host-stopped": "#78788033",
+  "host-stopped-foreground": "#000000ff",
+  "host-failed": "#ff3b3029",
+  "host-failed-foreground": "#000000ff",
+};
+
+/** Dark surfaces are three layered system grays, never pure black (#2694 D8). */
+const DARK_TOKENS: TokenMap = {
+  ...RADII,
+  background: "#1c1c1eff",
+  foreground: "#ffffffff",
+  card: "#2c2c2eff",
+  "card-foreground": "#ffffffff",
+  popover: "#3a3a3cff",
+  "popover-foreground": "#ffffffff",
+  primary: "#0a84ffff",
+  "primary-foreground": "#ffffffff",
+  "bubble-user": "#0a84ffff",
+  "bubble-user-foreground": "#ffffffff",
+  secondary: "#7878805c",
+  "secondary-foreground": "#ffffffff",
+  muted: "#7878805c",
+  "muted-foreground": "#ebebf599",
+  "tertiary-foreground": "#ebebf54d",
+  accent: "#7878805c",
+  "accent-foreground": "#ffffffff",
+  success: "#30d158ff",
+  warning: "#ff9f0aff",
+  destructive: "#ff453aff",
+  "destructive-foreground": "#ffffffff",
+  border: "#54545899",
+  "border-subtle": "#ffffff14",
+  input: "#54545899",
+  "segmented-thumb": "#636366ff",
+  sidebar: "#1c1c1eff",
+  "sidebar-foreground": "#ffffffff",
+  "badge-primary": "#0a84ff3d",
+  "badge-success": "#30d1583d",
+  "badge-warning": "#ff9f0a3d",
+  "badge-danger": "#ff453a3d",
+  "host-starting": "#0a84ff3d",
+  "host-starting-foreground": "#ffffffff",
+  "host-running": "#30d1583d",
+  "host-running-foreground": "#ffffffff",
+  "host-restarting": "#ff9f0a3d",
+  "host-restarting-foreground": "#ffffffff",
+  "host-stopped": "#7878805c",
+  "host-stopped-foreground": "#ffffffff",
+  "host-failed": "#ff453a3d",
+  "host-failed-foreground": "#ffffffff",
+};
+
+// --- WCAG 2.x contrast over resolved tokens -------------------------------------------------------
+
+type Rgba = readonly [number, number, number, number];
+
+function parseColor(value: string | number | undefined, name: string): Rgba {
+  if (typeof value !== "string" || !/^#[0-9a-f]{8}$/.test(value)) {
+    throw new Error(`Token ${name} is not a resolved #rrggbbaa color: ${String(value)}`);
+  }
+  const channel = (at: number) => parseInt(value.slice(at, at + 2), 16);
+  return [channel(1), channel(3), channel(5), channel(7) / 255];
+}
+
+/** Source-over compositing of a (possibly translucent) color onto an opaque one. */
+function over(top: Rgba, base: Rgba): Rgba {
+  const a = top[3];
+  return [
+    top[0] * a + base[0] * (1 - a),
+    top[1] * a + base[1] * (1 - a),
+    top[2] * a + base[2] * (1 - a),
+    1,
+  ];
+}
+
+function luminance(color: Rgba): number {
+  const linear = (channel: number) => {
+    const c = channel / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(color[0]) + 0.7152 * linear(color[1]) + 0.0722 * linear(color[2]);
+}
+
+/**
+ * A text token over a fill token that sits on an opaque surface token: the fill is composited onto
+ * the surface, then the text onto the fill, as they are drawn.
+ */
+function contrast(tokens: TokenMap, text: string, fill: string, surface = fill): number {
+  const base = parseColor(tokens[surface], surface);
+  const back = over(parseColor(tokens[fill], fill), base);
+  const front = over(parseColor(tokens[text], text), back);
+  const [hi, lo] = [luminance(front), luminance(back)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** [text, fill, opaque surface under the fill] */
+type Pair = readonly [string, string, string?];
+
+/** Body text: WCAG AA 4.5:1 (DESIGN.md §3 contrast gate). */
+const BODY_PAIRS: readonly Pair[] = [
+  ["foreground", "background"],
+  ["card-foreground", "card"],
+  ["popover-foreground", "popover"],
+  ["sidebar-foreground", "sidebar"],
+  ["secondary-foreground", "secondary", "card"],
+  ["accent-foreground", "accent", "popover"],
+  ["foreground", "muted", "card"],
+];
+
+/** Status pills: label text on a system-color tint over a card, 3:1. */
+const PILL_PAIRS: readonly Pair[] = [
+  ["foreground", "badge-primary", "card"],
+  ["foreground", "badge-success", "card"],
+  ["foreground", "badge-warning", "card"],
+  ["foreground", "badge-danger", "card"],
+  ["host-starting-foreground", "host-starting", "sidebar"],
+  ["host-running-foreground", "host-running", "sidebar"],
+  ["host-restarting-foreground", "host-restarting", "sidebar"],
+  ["host-stopped-foreground", "host-stopped", "sidebar"],
+  ["host-failed-foreground", "host-failed", "sidebar"],
+];
+
+/** The accepted iOS trade-offs (DESIGN.md §3, #2540), held at a 3:1 floor. */
+const TRADE_OFF_PAIRS: readonly Pair[] = [
+  ["primary-foreground", "primary"],
+  ["destructive-foreground", "destructive"],
+  ["bubble-user-foreground", "bubble-user", "background"],
+  ["muted-foreground", "background"],
+  ["muted-foreground", "card"],
+  ["muted-foreground", "popover"],
+];
+
+function contrastFailures(tokens: TokenMap, pairs: readonly Pair[], minimum: number): string[] {
+  return pairs
+    .map(([text, fill, surface]) => ({ pair: `${text} on ${fill}${surface ? ` over ${surface}` : ""}`, ratio: contrast(tokens, text, fill, surface) }))
+    .filter((entry) => entry.ratio < minimum)
+    .map((entry) => `${entry.pair}: ${entry.ratio.toFixed(2)}:1 < ${minimum}:1`);
+}
+
+describe("iOS-native theme tokens and src/ui variants (#2540, #2695)", () => {
+  test("resolves the complete light/dark token sets, cold-starts in OS dark under system mode, and follows OS switches", async () => {
     const app = await open("./theme.fixture.tsx", {
       platform: "macos",
       width: 1000,
-      height: 760,
+      height: 900,
       colorScheme: "dark",
     });
 
-    // Cold start in OS dark mode: initial appearance follows system and resolves the dark iOS set.
-    const darkSnap = readSnapshot(app.texts());
-    expect(darkSnap).toEqual({
-      appearance: "system",
-      colorScheme: "dark",
-      radius: 10,
-      background: "#000000ff",
-      foreground: "#ffffffff",
-      card: "#1c1c1eff",
-      popover: "#2c2c2eff",
-      primary: "#0a84ffff",
-      primaryForeground: "#ffffffff",
-      secondary: "#7878805c",
-      muted: "#7878805c",
-      mutedForeground: "#ebebf599",
-      tertiaryForeground: "#ebebf54d",
-      success: "#30d158ff",
-      warning: "#ff9f0aff",
-      destructive: "#ff453aff",
-      border: "#54545899",
-      segmentedThumb: "#636366ff",
-      sidebar: "#1c1c1eff",
-      hostStarting: "#0a84ff3d",
-      hostStartingFg: "#ffffffff",
-      hostRunning: "#30d1583d",
-      hostRunningFg: "#ffffffff",
-      hostRestarting: "#ff9f0a3d",
-      hostRestartingFg: "#ffffffff",
-      hostStopped: "#7878805c",
-      hostStoppedFg: "#ffffffff",
-      hostFailed: "#ff453a3d",
-      hostFailedFg: "#ffffffff",
-    });
-    expect(app.viewStyle("id:theme-root")?.backgroundColor).toBe("#000000ff");
-    expect(app.viewStyle("id:grouped-card")?.backgroundColor).toBe("#1c1c1eff");
+    // Cold start in OS dark mode: initial appearance follows system and resolves the dark set.
+    expect(readSnapshot(app.texts())).toEqual({ appearance: "system", colorScheme: "dark", tokens: DARK_TOKENS });
+    expect(app.viewStyle("id:theme-root")?.backgroundColor).toBe("#1c1c1eff");
+    expect(app.viewStyle("id:grouped-card")?.backgroundColor).toBe("#2c2c2eff");
     expect(app.viewStyle("id:muted-surface")?.backgroundColor).toBe("#7878805c");
     expect(app.viewStyle("id:btn-primary")?.backgroundColor).toBe("#0a84ffff");
+    expect(app.viewStyle("id:user-bubble")?.backgroundColor).toBe("#0a84ffff");
+    expect(app.spanStyle("id:user-bubble >> text:User message").color).toBe("#ffffffff");
     expect(app.viewStyle("id:host-running")?.backgroundColor).toBe("#30d1583d");
     expect(app.spanStyle("id:host-running >> text:Running (2 active)").color).toBe("#ffffffff");
 
     // Switching OS appearance while System is selected updates tokens reactively.
     await app.setColorScheme("light");
-    const lightSnap = readSnapshot(app.texts());
-    expect(lightSnap).toEqual({
-      appearance: "system",
-      colorScheme: "light",
-      radius: 10,
-      background: "#f2f2f7ff",
-      foreground: "#000000ff",
-      card: "#ffffffff",
-      popover: "#ffffffff",
-      primary: "#007affff",
-      primaryForeground: "#ffffffff",
-      secondary: "#78788033",
-      muted: "#78788033",
-      mutedForeground: "#3c3c4399",
-      tertiaryForeground: "#3c3c434d",
-      success: "#34c759ff",
-      warning: "#ff9500ff",
-      destructive: "#ff3b30ff",
-      border: "#3c3c434a",
-      segmentedThumb: "#ffffffff",
-      sidebar: "#ffffffff",
-      hostStarting: "#007aff29",
-      hostStartingFg: "#000000ff",
-      hostRunning: "#34c75929",
-      hostRunningFg: "#000000ff",
-      hostRestarting: "#ff950029",
-      hostRestartingFg: "#000000ff",
-      hostStopped: "#78788033",
-      hostStoppedFg: "#000000ff",
-      hostFailed: "#ff3b3029",
-      hostFailedFg: "#000000ff",
-    });
+    expect(readSnapshot(app.texts())).toEqual({ appearance: "system", colorScheme: "light", tokens: LIGHT_TOKENS });
     expect(app.viewStyle("id:theme-root")?.backgroundColor).toBe("#f2f2f7ff");
     expect(app.viewStyle("id:grouped-card")?.backgroundColor).toBe("#ffffffff");
     expect(app.viewStyle("id:muted-surface")?.backgroundColor).toBe("#78788033");
     expect(app.viewStyle("id:btn-primary")?.backgroundColor).toBe("#007affff");
+    expect(app.viewStyle("id:user-bubble")?.backgroundColor).toBe("#007affff");
+    expect(app.spanStyle("id:user-bubble >> text:User message").color).toBe("#ffffffff");
     expect(app.viewStyle("id:host-running")?.backgroundColor).toBe("#34c75929");
     expect(app.spanStyle("id:host-running >> text:Running (2 active)").color).toBe("#000000ff");
 
@@ -143,6 +260,71 @@ describe("iOS-native theme tokens and src/ui variants (#2540)", () => {
     await app.press("id:mode-system");
     expect(readSnapshot(app.texts()).appearance).toBe("system");
     expect(readSnapshot(app.texts()).colorScheme).toBe("dark");
+  });
+
+  test("gates text-on-surface contrast of the resolved tokens in both appearances", async () => {
+    const app = await open("./theme.fixture.tsx", {
+      platform: "macos",
+      width: 1000,
+      height: 900,
+      colorScheme: "light",
+    });
+
+    for (const scheme of ["light", "dark"] as const) {
+      await app.setColorScheme(scheme);
+      const { tokens } = readSnapshot(app.texts());
+      expect(readSnapshot(app.texts()).colorScheme).toBe(scheme);
+      expect({ scheme, failures: contrastFailures(tokens, BODY_PAIRS, 4.5) }).toEqual({ scheme, failures: [] });
+      expect({ scheme, failures: contrastFailures(tokens, PILL_PAIRS, 3) }).toEqual({ scheme, failures: [] });
+      expect({ scheme, failures: contrastFailures(tokens, TRADE_OFF_PAIRS, 3) }).toEqual({ scheme, failures: [] });
+    }
+  });
+
+  test("picks radius classes by platform only inside the UI layer (ADR-054 interim)", async () => {
+    const mac = await open("./theme.fixture.tsx", { platform: "macos", width: 1000, height: 900, colorScheme: "light" });
+    expect(readPlatform(mac.texts())).toEqual({
+      look: "macos",
+      radius: {
+        card: "rounded-(--radius)",
+        control: "rounded-(--radius-control)",
+        inner: "rounded-(--radius-inner)",
+        composer: "rounded-(--radius-composer)",
+      },
+      textFont: "",
+    });
+
+    // The dev Gallery previews the Windows set without changing the OS-bound text font.
+    await mac.press("id:look-windows");
+    expect(readPlatform(mac.texts())).toEqual({
+      look: "windows",
+      radius: {
+        card: "rounded-(--windows-radius)",
+        control: "rounded-(--windows-radius-control)",
+        inner: "rounded-(--windows-radius-inner)",
+        composer: "rounded-(--windows-radius-composer)",
+      },
+      textFont: "",
+    });
+    await mac.press("id:look-os");
+    expect(readPlatform(mac.texts()).look).toBe("macos");
+
+    const windows = await open("./theme.fixture.tsx", { platform: "windows", width: 1000, height: 900, colorScheme: "dark" });
+    expect(readPlatform(windows.texts())).toEqual({
+      look: "windows",
+      radius: {
+        card: "rounded-(--windows-radius)",
+        control: "rounded-(--windows-radius-control)",
+        inner: "rounded-(--windows-radius-inner)",
+        composer: "rounded-(--windows-radius-composer)",
+      },
+      textFont: "font-cjk",
+    });
+    // Colors are the same semantic tokens on every platform until the Windows color set lands (#2703).
+    expect(readSnapshot(windows.texts()).tokens).toEqual(DARK_TOKENS);
+    expect(windows.viewStyle("id:user-bubble")?.backgroundColor).toBe("#0a84ffff");
+
+    const linux = await open("./theme.fixture.tsx", { platform: "linux", width: 1000, height: 900, colorScheme: "light" });
+    expect(readPlatform(linux.texts()).look).toBe("macos");
   });
 
   test("applies iOS component metrics and variants across Card, ListItem, Button, Switch, Tabs, and HostStateBadge", async () => {

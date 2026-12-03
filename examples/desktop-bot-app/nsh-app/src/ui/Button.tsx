@@ -2,7 +2,7 @@ import { Text, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon, type IconName } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, FOCUS_RING_CLASS } from "./tokens.ts";
+import { cx, FOCUS_RING_CLASS, radiusClass, type RadiusRole } from "./tokens.ts";
 
 /**
  * `link`: an in-app navigation action that reads as a link (tinted text, no fill), never an external URL (`LinkText`).
@@ -49,15 +49,22 @@ const TEXT_WEIGHT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
 };
 
 const SIZE_CLASSES: Readonly<Record<ButtonSize, string>> = {
-  sm: "h-6 px-2.5 gap-1 rounded-md",
-  md: "h-8 px-3 gap-2 rounded-(--radius)",
-  lg: "h-9 px-4 gap-2 rounded-(--radius)",
+  sm: "h-6 px-2.5 gap-1",
+  md: "h-8 px-3 gap-2",
+  lg: "h-9 px-4 gap-2",
 };
 
 const ICON_BTN_SIZES: Readonly<Record<ButtonSize, string>> = {
-  sm: "w-6 h-6 rounded-md",
-  md: "w-8 h-8 rounded-(--radius)",
-  lg: "w-9 h-9 rounded-(--radius)",
+  sm: "w-6 h-6",
+  md: "w-8 h-8",
+  lg: "w-9 h-9",
+};
+
+/** Compact `sm` buttons sit inside rows and toolbars, so they take the inner radius. */
+const SIZE_RADIUS: Readonly<Record<ButtonSize, RadiusRole>> = {
+  sm: "inner",
+  md: "control",
+  lg: "control",
 };
 
 export interface UiButtonProps {
@@ -99,6 +106,7 @@ export function Button(props: UiButtonProps) {
         MOTION_CLASSES.buttonPress,
         FOCUS_RING_CLASS,
         SIZE_CLASSES[size()],
+        radiusClass(SIZE_RADIUS[size()]),
         VARIANT_CLASSES[variant()],
         "selected:ring-2 selected:ring-ring disabled:opacity-50",
       )}
@@ -159,6 +167,7 @@ export function IconButton(props: IconButtonProps) {
         MOTION_CLASSES.iconButtonPress,
         FOCUS_RING_CLASS,
         ICON_BTN_SIZES[size()],
+        radiusClass(SIZE_RADIUS[size()]),
         VARIANT_CLASSES[variant()],
         "selected:ring-2 selected:ring-ring disabled:opacity-50",
       )}

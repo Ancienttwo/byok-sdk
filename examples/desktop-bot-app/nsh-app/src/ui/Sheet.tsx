@@ -3,7 +3,7 @@ import { cleanup, Scroll, Text, View, type JSX, type ViewRef } from "nsh";
 import { Dialog as BaseDialog, Sheet as BaseSheet } from "nsh/base";
 import { IconButton } from "./Button.tsx";
 import { dialogAnimation } from "./motion.ts";
-import { cx } from "./tokens.ts";
+import { cx, radiusClass } from "./tokens.ts";
 
 export interface UiSheetProps {
   open: boolean;
@@ -92,7 +92,7 @@ export function ModalSheet(props: UiModalSheetProps) {
       closeOnBackdropPress={false}
       accessibilityLabel={props.title}
       backdropClass="bg-foreground/30"
-      class="m-auto w-140 h-170 max-w-full max-h-full overflow-hidden rounded-(--radius) border border-border bg-background"
+      class={cx("m-auto w-140 h-170 max-w-full max-h-full overflow-hidden border border-border bg-background", radiusClass("card"))}
       onOpen={() => {
         // Also blurs any previously focused background input on Windows so Escape reaches the sheet.
         (props.initialFocusRef?.() ?? closeButton)?.focus();

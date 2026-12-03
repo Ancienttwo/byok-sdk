@@ -2,7 +2,8 @@
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { ActivityMethods } from '../../bridge/domains/activity.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
-import { activityCard } from './cards.ts';
+import type { InlineApproval, PendingApprovals } from '../task-links.ts';
+import { activityCard, foldApprovals, inlineApprovals, pendingApprovals } from './cards.ts';
 
 /** How many tasks `activity.cards` lists; the oldest leaves the list, and stops being followed, first. */
 const TRACKED_LIMIT = 50;
@@ -24,7 +25,7 @@ function decisionParams(method: string, params: unknown, withReason: boolean): {
  * cards again; no card content travels in the hint. A feed that fails stops `activity.cards` with its error.
  */
 export async function createActivityDomain(context: HostContext): Promise<HostDomain<ActivityMethods>> {
-  const { server, changed } = context;
+  const { server, changed, tasks } = context;
   const tracked = new Map<string, AbortController>();
   const following = new Set<Promise<void>>();
   let broken: unknown;
@@ -61,12 +62,30 @@ export async function createActivityDomain(context: HostContext): Promise<HostDo
     }
   })().catch(fail);
 
-  const card = async (taskId: string) => activityCard(taskId, await server.tasks.activity(taskId), await server.tasks.approvalTimeline(taskId));
+  const card = async (taskId: string, owners = tasks.owners()) =>
+    activityCard(taskId, await server.tasks.activity(taskId), await server.tasks.approvalTimeline(taskId), owners.get(taskId));
+  // The per-Bot counts read the tracked tasks, the same set `activity.cards` lists, and fold each with the cards' rule.
+  tasks.bindApprovals(async (): Promise<PendingApprovals> => {
+    const owners = tasks.owners();
+    const byBot = new Map<string, number>();
+    const byTask = new Map<string, readonly InlineApproval[]>();
+    await Promise.all([...tracked.keys()].map(async taskId => {
+      const owner = owners.get(taskId);
+      if (owner === undefined) return;
+      const approvals = foldApprovals(await server.tasks.approvalTimeline(taskId));
+      const count = pendingApprovals(approvals).length;
+      if (count === 0) return;
+      byBot.set(owner.botId, (byBot.get(owner.botId) ?? 0) + count);
+      byTask.set(taskId, inlineApprovals(approvals));
+    }));
+    return { byBot, byTask };
+  });
   return {
     handlers: {
       'activity.cards': async () => {
         if (broken !== undefined) throw broken;
-        return Promise.all([...tracked.keys()].reverse().map(card));
+        const owners = tasks.owners();
+        return Promise.all([...tracked.keys()].reverse().map(taskId => card(taskId, owners)));
       },
       'activity.card': async params => {
         const taskId = (params as { taskId?: unknown } | null)?.taskId;
