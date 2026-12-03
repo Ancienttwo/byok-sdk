@@ -15,7 +15,8 @@ import { BotMemorySummary } from "../conversation/BotMemoryPanel.tsx";
 
 /**
  * The right pane (DESIGN.md §16): the selected Bot's Activity, Profile and Memory. Closed by default; the store closes
- * it below 1100 pt of window width. Each tab hosts the existing pieces as they are.
+ * it below 1100 pt of window width. Activity shows the selected Bot's tasks (DESIGN.md §17); Profile and Memory
+ * host the existing pieces.
  */
 export function Inspector() {
   return (

@@ -22,9 +22,13 @@ const RETURNING_BOT = {
   model: "claude",
   archived: false,
   state: "idle",
+  pendingApprovals: 0,
 };
 const PENDING: ShellStart = { status: "pending" };
 const STARTED: ShellStart = { status: "started" };
+/** The labels of the latest tray menu the app set (`Tray.set`, faked: its arguments cross as JSON). */
+const trayLabels = (trays: readonly unknown[]): string[] =>
+  ((trays.at(-1) as { menu?: { label?: string }[] } | null | undefined)?.menu ?? []).flatMap((item) => (item.label === undefined ? [] : [item.label]));
 const START_FAILED: ShellStart = {
   status: "failed",
   error: new BridgeCallError("host_exited", "No packaged Host binary"),
@@ -169,6 +173,39 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("id:conv-bot-bot-d-time")).toBe(false);
   });
 
+  test("a Bot row shows its pending approvals as a badge and a glyph before its preview; the tray totals them (#2698 D2)", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const now = Date.now();
+    const bots = [
+      { ...BOT_A, state: "working", pendingApprovals: 2, last: { kind: "input", text: "Merge it", at: now } },
+      { ...BOT_B, state: "working", last: { kind: "reply", text: "On it.", at: now } },
+      { ...RETURNING_BOT, id: "bot-c", name: "Stuck", state: "runtime_unavailable", pendingApprovals: 1 },
+    ];
+    const trays: unknown[] = [];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 820,
+      modules: { ...botShell(calls, bots), "nsh/desktop": { "Tray.set": (options: unknown) => trays.push(options) } },
+    });
+    await app.waitFor("id:conv-bot-bot-a-approvals");
+    expect(app.accessibility("id:conv-bot-bot-a-approvals")?.label).toBe("2 approvals pending");
+    expect(app.shows("id:conv-bot-bot-a-approvals >> text:2")).toBe(true);
+    expect(app.accessibility("id:conv-bot-bot-a")?.label).toBe("Writer, Writes, Working, 2 approvals pending");
+    // Pending approvals take the glyph over Working; an unavailable runtime keeps its own.
+    expect(app.accessibility("id:conv-bot-bot-a-state")?.label).toBe("2 approvals pending");
+    expect(app.shows("id:conv-bot-bot-a-state >> text:!")).toBe(true);
+    expect(app.accessibility("id:conv-bot-bot-b-state")?.label).toBe("Working");
+    expect(app.shows("id:conv-bot-bot-b-approvals")).toBe(false);
+    expect(app.accessibility("id:conv-bot-bot-b")?.label).toBe("Reviewer, Reviews, Working");
+    expect(app.accessibility("id:conv-bot-bot-c-state")?.label).toBe("Runtime unavailable");
+    expect(app.accessibility("id:conv-bot-bot-c-approvals")?.label).toBe("1 approval pending");
+
+    // The same numbers, summed, are the tray's line under its status.
+    await app.waitUntil(() => trayLabels(trays).includes("3 approvals needed"));
+    expect(trayLabels(trays).slice(0, 2)).toEqual(["● Active tasks: 0", "3 approvals needed"]);
+  });
+
   test("Settings mode replaces the sidebar with its pages, keeps each page's cards, and Back returns to the Bots", async () => {
     const calls: { method: string; params: any }[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 820, modules: botShell(calls) });
@@ -301,10 +338,16 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitFor("id:bot-search");
 
     await app.keyboard.press("mod+n");
-    await app.waitFor("id:conv-new-writer");
-    await app.press("id:conv-new-writer");
+    await app.waitFor("id:conv-profile-save");
+    expect(app.shows("text:New Bot")).toBe(true);
+    expect(app.value("id:conv-profile-name")).toBe("");
+    await app.press("id:conv-profile-close");
+    await app.waitFor("id:conv-profile", { state: "gone" });
+
+    await app.press("id:conv-new-by-role");
     await app.waitFor("id:conv-profile-save");
     await app.press("id:conv-profile-close");
+    await app.waitFor("id:conv-profile", { state: "gone" });
 
     await app.keyboard.press("mod+e");
     await app.waitFor("id:conv-profile-save");
@@ -430,12 +473,42 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("text:Saved Renamed ZAI Tray")).toBe(true);
   });
 
-  test("RecoveryPanel handles stopped S1 restore, Escape dismissal, refusal, startFresh, and diagnostics", async () => {
+  test("Host state screen takes the whole window while the Host starts or restarts, with a progress bar and no actions", async () => {
+    const cases: { host: SupervisedHostState | null; title: string; value: string }[] = [
+      { host: null, title: "Starting BYOK Bots", value: "Working…" },
+      { host: { state: "starting", pid: 7 }, title: "Starting BYOK Bots", value: "Working…" },
+      { host: { state: "restarting", inMs: 1200, reason: "Host exited with status 9" }, title: "BYOK Bots is restarting", value: "Trying again in 2 s" },
+    ];
+    for (const { host, title, value } of cases) {
+      const app = await open("../../../App.tsx", {
+        platform: "macos",
+        width: 1200,
+        height: 820,
+        modules: shellModules(host, (method) => (method === "keys.list" ? [] : null)),
+      });
+      await app.waitFor("id:host-state-screen");
+      expect(app.shows(`text:${title}`)).toBe(true);
+      expect(app.accessibility("role:header")?.name).toBe(title);
+      expect(app.shows("text:Your Bots and conversations appear as soon as it’s ready.")).toBe(true);
+      const bar = app.accessibility("id:host-state-progressbar");
+      expect(bar?.role).toBe("progressbar");
+      expect(bar?.label).toBe("Your Bots and conversations appear as soon as it’s ready.");
+      expect(bar?.value).toBe(value);
+      // The whole window: no sidebar, page or recovery actions; the app needs nothing from the user.
+      expect(app.shows("id:main-pane")).toBe(false);
+      expect(app.shows("id:host-state-badge")).toBe(false);
+      expect(app.shows("id:recovery-panel")).toBe(false);
+      expect(app.count("role:button")).toBe(0);
+      expect(app.texts().join(" ")).not.toContain("Host");
+    }
+  });
+
+  test("a refused store shows one primary action (restore the snapshot), then Start fresh… and Export diagnostics, in Tab order", async () => {
     const calls: string[] = [];
     const stoppedHost: SupervisedHostState = {
       state: "stopped",
       pid: 4100,
-      reason: "Store schema is newer than this binary",
+      reason: "Store server at /data/host/server.sqlite is newer (store_newer): written by 0.46.0",
       storeRefused: true,
     };
     let restartCalls = 0;
@@ -449,11 +522,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
         (method) => {
           calls.push(method);
           if (method === "shell.state") {
-            return {
-              host: stoppedHost,
-              restore: { version: "0.45.0", createdAt: "2026-11-24T00:00:00.000Z" },
-              restoreError: null,
-            };
+            return { host: stoppedHost, restore: { version: "0.45.0" }, restoreError: null };
           }
           if (method === "settings.exportDiagnostics") {
             return { path: "/tmp/byok-diagnostics.json" };
@@ -463,9 +532,6 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
           }
           if (method === "shell.startFresh") {
             return { moved: [{ from: "/tmp/data", to: "/tmp/data.aside-2" }] };
-          }
-          if (method === "keys.list") {
-            return [];
           }
           return null;
         },
@@ -477,59 +543,173 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       ),
     });
 
-    await app.waitFor("id:shell-recovery-panel");
-    expect(app.shows("text:The Host stopped")).toBe(true);
-    expect(app.shows("text:The Host could not open its data store.")).toBe(true);
-    expect(app.texts().join(" ")).not.toContain("Store schema is newer than this binary");
-    await app.waitFor("id:recovery-restore-btn");
-    expect(app.shows("text:Restore data of version 0.45.0")).toBe(true);
-    expect(app.shows("id:recovery-start-fresh-btn")).toBe(true);
+    await app.waitFor("id:recovery-actions");
+    expect(app.shows("id:main-pane")).toBe(false);
+    expect(app.shows("text:Couldn’t start")).toBe(true);
+    expect(app.accessibility("role:header")?.name).toBe("BYOK Bots couldn’t open your data");
+    expect(app.shows("text:This version of the app can’t read your data as it is. Nothing was changed or deleted.")).toBe(true);
+    expect(app.shows("text:Your data is safe")).toBe(true);
+    expect(app.shows("id:host-state-progress")).toBe(false);
+
+    // One primary action, as wide as the column; the others are links on one line under it, in Tab order.
+    expect(app.accessibility("id:recovery-restore")?.name).toBe("Restore the snapshot from version 0.45.0");
+    expect(app.accessibility("id:recovery-start-fresh")?.name).toBe("Start fresh…");
+    expect(app.accessibility("id:recovery-export-diagnostics")?.name).toBe("Export diagnostics");
+    expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual([
+      "Restore the snapshot from version 0.45.0",
+      "Start fresh…",
+      "Export diagnostics",
+    ]);
+    const column = app.layout("id:recovery-actions")!;
+    const primary = app.layout("id:recovery-restore")!;
+    const startFresh = app.layout("id:recovery-start-fresh")!;
+    const exportLink = app.layout("id:recovery-export-diagnostics")!;
+    expect(primary.width).toBe(column.width);
+    expect(startFresh.width < primary.width / 2).toBe(true);
+    expect(startFresh.y).toBe(exportLink.y);
+    expect(startFresh.y > primary.y).toBe(true);
+    expect(startFresh.x < exportLink.x).toBe(true);
+
+    // Host, precheck, verdict and the store path appear only inside Technical details, which starts closed.
+    const visible = app.texts().join(" ");
+    for (const word of ["Host", "precheck", "verdict", "server.sqlite"]) {
+      expect(visible).not.toContain(word);
+    }
+    expect(app.accessibility("id:recovery-details")?.expanded).toBe(false);
+    await app.press("id:recovery-details");
+    await app.waitFor("id:recovery-details-reason");
+    expect(app.shows(`text:${stoppedHost.reason}`)).toBe(true);
+    expect(app.shows("text:Store precheck")).toBe(true);
+    expect(app.shows("text:Refused")).toBe(true);
+    await app.press("id:recovery-details");
+    await app.waitUntil(() => !app.shows("id:recovery-details-reason"));
+
+    // The menus' Settings… leaves the gate in place: the stopped Host still owns the window.
+    await app.keyboard.press("mod+,");
+    expect(app.shows("id:host-state-screen")).toBe(true);
+    expect(app.shows("id:settings-nav-recovery")).toBe(false);
 
     await app.press("id:recovery-export-diagnostics");
     await app.waitFor("id:recovery-export-diagnostics-status");
     expect(app.shows("text:Written to /tmp/byok-diagnostics.json")).toBe(true);
 
-    // Settings › Recovery (#2700) shows the snapshot and Start fresh itself, in place of the banner, with no update
-    // content; the steps below run on that page.
-    await app.keyboard.press("mod+,");
-    await app.press("id:settings-nav-recovery");
-    await app.waitFor("id:settings-recovery");
-    expect(app.count("id:shell-recovery-panel")).toBe(0);
-    expect(app.count("id:recovery-restore-btn")).toBe(1);
-    expect(app.shows("id:update-card")).toBe(false);
-    await app.waitFor("text:Snapshot from version 0.45.0");
-    await app.waitUntil(() => app.enabled("id:recovery-restore-btn") && app.enabled("id:recovery-start-fresh-btn"));
-
-    // Escape closes alertdialog without running shell.restore.
-    await app.press("id:recovery-restore-btn");
+    // Escape closes the alertdialog without running shell.restore.
+    await app.press("id:recovery-restore");
     await app.waitFor("id:recovery-restore-dialog");
     expect(app.accessibility("id:recovery-restore-dialog")?.role).toBe("alertdialog");
     await app.keyboard.press("escape");
     await app.waitUntil(() => !app.shows("id:recovery-restore-dialog"));
     expect(calls.includes("shell.restore")).toBe(false);
 
-    // Restore refusal displays clear error and re-enables recovery controls.
-    await app.press("id:recovery-restore-btn");
+    // A restore refusal shows coded copy, never the message, and leaves the other actions on.
+    await app.press("id:recovery-restore");
     await app.waitFor("id:recovery-restore-confirm");
     await app.press("id:recovery-restore-confirm");
     await app.waitFor("id:recovery-error");
-    expect(app.texts().join("\n")).toContain("Restore failed:");
     expect(app.shows("text:Restore failed: The operation failed.")).toBe(true);
     expect(app.texts().join(" ")).not.toContain("Snapshot directory locked");
-    expect(app.enabled("id:recovery-start-fresh-btn")).toBe(true);
+    expect(app.enabled("id:recovery-start-fresh")).toBe(true);
 
-    // Start fresh confirms and calls shell.startFresh; the menu's Restart Host stays off while it hands over.
-    await app.press("id:recovery-start-fresh-btn");
+    // Start fresh… confirms and calls shell.startFresh; the menu's Restart Host stays off while it hands over.
+    await app.press("id:recovery-start-fresh");
     await app.waitFor("id:recovery-start-fresh-dialog");
+    expect(app.accessibility("id:recovery-start-fresh-dialog")?.role).toBe("alertdialog");
     await app.press("id:recovery-start-fresh-confirm");
     await app.waitUntil(() => calls.includes("shell.startFresh"));
     expect(calls.filter((entry) => entry === "shell.startFresh")).toHaveLength(1);
-    expect(app.enabled("id:recovery-start-fresh-btn")).toBe(false);
+    expect(app.enabled("id:recovery-start-fresh")).toBe(false);
+    expect(app.enabled("id:recovery-restore")).toBe(false);
     await app.keyboard.press("mod+shift+r");
     expect(restartCalls).toBe(0);
   });
 
-  test("RecoveryPanel disables its diagnostics export once the app starts quitting", async () => {
+  test("keyboard only: Tab reaches the primary action, then Start fresh…, then Export diagnostics", async () => {
+    const calls: string[] = [];
+    const stoppedHost: SupervisedHostState = { state: "stopped", pid: 4100, reason: "Store refused", storeRefused: true };
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 820,
+      modules: shellModules(stoppedHost, (method) => {
+        calls.push(method);
+        if (method === "shell.state") return { host: stoppedHost, restore: { version: "0.45.0" }, restoreError: null };
+        if (method === "settings.exportDiagnostics") return { path: "/tmp/byok-diagnostics.json" };
+        return null;
+      }),
+    });
+    await app.waitFor("id:recovery-actions");
+
+    await app.keyboard.press("tab");
+    await app.keyboard.press("space");
+    await app.waitFor("id:recovery-restore-dialog");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:recovery-restore-dialog"));
+
+    // Focus came back to the primary action, so the next Tab stop is Start fresh…, and the one after it the export.
+    await app.keyboard.press("tab");
+    await app.keyboard.press("space");
+    await app.waitFor("id:recovery-start-fresh-dialog");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:recovery-start-fresh-dialog"));
+
+    await app.keyboard.press("tab");
+    await app.keyboard.press("space");
+    await app.waitFor("id:recovery-export-diagnostics-status");
+    expect(calls.filter((call) => call === "settings.exportDiagnostics")).toHaveLength(1);
+    expect(calls.includes("shell.restore")).toBe(false);
+    expect(calls.includes("shell.startFresh")).toBe(false);
+  });
+
+  test("a refused store without a snapshot makes Start fresh… the primary action", async () => {
+    const stoppedHost: SupervisedHostState = { state: "stopped", pid: 4100, reason: "Store refused", storeRefused: true };
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 820,
+      modules: shellModules(stoppedHost, (method) =>
+        method === "shell.state" ? { host: stoppedHost, restore: null, restoreError: null } : null,
+      ),
+    });
+    await app.waitFor("id:recovery-actions");
+    expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual([
+      "Start fresh…",
+      "Export diagnostics",
+    ]);
+    expect(app.layout("id:recovery-start-fresh")!.width).toBe(app.layout("id:recovery-actions")!.width);
+    expect(app.shows("id:recovery-restore")).toBe(false);
+    expect(app.shows("id:recovery-restart")).toBe(false);
+  });
+
+  test("a daemon halt offers Try again first, the snapshot as a link, and no Start fresh", async () => {
+    const stoppedHost: SupervisedHostState = { state: "stopped", pid: 4100, reason: "Daemon halted: lease lost", storeRefused: false };
+    let restartCalls = 0;
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 820,
+      modules: shellModules(
+        stoppedHost,
+        (method) => (method === "shell.state" ? { host: stoppedHost, restore: { version: "0.45.0" }, restoreError: null } : null),
+        {
+          "ByokShell.restart": () => {
+            restartCalls += 1;
+          },
+        },
+      ),
+    });
+    await app.waitFor("id:recovery-actions");
+    expect(app.accessibility("role:header")?.name).toBe("BYOK Bots stopped");
+    expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual([
+      "Try again",
+      "Restore the snapshot from version 0.45.0",
+      "Export diagnostics",
+    ]);
+    expect(app.shows("id:recovery-start-fresh")).toBe(false);
+    await app.press("id:recovery-restart");
+    await app.waitUntil(() => restartCalls === 1);
+  });
+
+  test("the Host state screen's diagnostics export turns off once the app starts quitting", async () => {
     const stoppedHost: SupervisedHostState = { state: "stopped", pid: 4100, reason: "Host crashed", storeRefused: false };
     const app = await open("../../../App.tsx", {
       platform: "macos",
@@ -537,7 +717,6 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       height: 820,
       modules: shellModules(stoppedHost, (method) => {
         if (method === "shell.state") return { host: stoppedHost, restore: null, restoreError: null };
-        if (method === "keys.list") return [];
         return null;
       }),
     });
@@ -567,20 +746,13 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
         stoppedHost,
         async (method) => {
           if (method === "shell.state") {
-            return {
-              host: stoppedHost,
-              restore: { version: "0.45.0", createdAt: "2026-11-24T00:00:00.000Z" },
-              restoreError: null,
-            };
+            return { host: stoppedHost, restore: { version: "0.45.0" }, restoreError: null };
           }
           if (method === "shell.restore") {
             restoreCalls += 1;
             checkedWhileRestoring = checkWhileRestoring();
             await checkedWhileRestoring;
             throw new Error("Restore snapshot corrupt");
-          }
-          if (method === "keys.list") {
-            return [];
           }
           return null;
         },
@@ -592,12 +764,12 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       ),
     });
 
-    await app.waitFor("id:recovery-restore-btn");
-    await app.press("id:recovery-restore-btn");
+    await app.waitFor("id:recovery-restore");
+    await app.press("id:recovery-restore");
     await app.waitFor("id:recovery-restore-confirm");
 
     async function checkWhileRestoring(): Promise<void> {
-      await app.waitUntil(() => restoreCalls === 1 && !app.enabled("id:recovery-start-fresh-btn"));
+      await app.waitUntil(() => restoreCalls === 1 && !app.enabled("id:recovery-start-fresh"));
       await app.keyboard.press("mod+shift+r");
       expect(restartCalls).toBe(0);
     }
@@ -613,7 +785,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitUntil(() => restartCalls === 1);
   });
 
-  test("RecoveryPanel failed Host card restarts via ByokShell.restart without fetching shell.state", async () => {
+  test("a failed Host offers only Try again, without asking for a snapshot or offering an export", async () => {
     const calls: string[] = [];
     let restartCalls = 0;
 
@@ -625,9 +797,6 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
         { state: "failed", reason: "Host exited with status 42" },
         (method) => {
           calls.push(method);
-          if (method === "keys.list") {
-            return [];
-          }
           return null;
         },
         {
@@ -638,17 +807,22 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       ),
     });
 
-    await app.waitFor("id:shell-failed-panel");
-    expect(app.shows("text:The Host failed")).toBe(true);
-    expect(app.shows("text:Host exited with status 42")).toBe(false);
+    await app.waitFor("id:recovery-actions");
+    expect(app.accessibility("role:header")?.name).toBe("BYOK Bots couldn’t keep running");
+    expect(app.shows("text:Your data is safe")).toBe(true);
+    expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual(["Try again"]);
+    expect(app.layout("id:recovery-restart")!.width).toBe(app.layout("id:recovery-actions")!.width);
     expect(calls.includes("shell.state")).toBe(false);
-    // The exited Host cannot export diagnostics; the card points to Restart Host instead.
-    expect(app.shows("id:failed-export-diagnostics")).toBe(false);
-    expect(app.shows("id:shell-failed-hint")).toBe(true);
+    // The exited Host cannot export diagnostics, and main offers restore and start fresh only for a stopped Host.
+    expect(app.shows("id:recovery-export-diagnostics")).toBe(false);
+    expect(app.shows("id:recovery-start-fresh")).toBe(false);
+    expect(app.texts().join(" ")).not.toContain("Host");
 
-    await app.press("id:recovery-restart-host");
+    await app.press("id:recovery-details");
+    await app.waitFor("text:Host exited with status 42");
+
+    await app.press("id:recovery-restart");
     await app.waitUntil(() => restartCalls === 1);
-    expect(restartCalls).toBe(1);
 
     // The application menu's Restart Host shortcut reaches the same guarded store command.
     await app.keyboard.press("mod+shift+r");
@@ -771,6 +945,7 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       quitting: false,
       recoveryBusy: false,
       productName: "BYOK Bots",
+      pendingApprovals: 0,
       bots: [],
       selectedBotId: null,
       inspector: null,
@@ -778,6 +953,7 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       botActionable: true,
       canStopTurn: false,
       onShow: () => {},
+      onShowApprovals: () => {},
       onOpenSettings: () => {},
       onQuit: () => {},
       onRestartHost: () => {},
@@ -845,6 +1021,23 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
 
     const startFailed = buildTrayMenuItems(menuOptions({ host: null, start: START_FAILED })) as Entry[];
     expect(startFailed[0]!.label).toBe("■ Host stopped: The Host is not running.");
+  });
+
+  test("the tray adds the approvals line under the status while any Bot has one, singular and plural (#2698)", () => {
+    let asked = 0;
+    const one = buildTrayMenuItems(menuOptions({ pendingApprovals: 1, onShowApprovals: () => (asked += 1) })) as Entry[];
+    expect(one.map((item) => item.type ?? item.label)).toEqual([
+      "● Active tasks: 0",
+      "1 approval needed",
+      "separator",
+      "Open BYOK Bots",
+      "Settings…",
+      "Quit",
+    ]);
+    expect(one[1]!.disabled).toBeUndefined();
+    one[1]!.onSelect?.();
+    expect(asked).toBe(1);
+    expect((buildTrayMenuItems(menuOptions({ pendingApprovals: 3 })) as Entry[])[1]!.label).toBe("3 approvals needed");
   });
 
   test("the application menu carries every Shortcuts-board item and no section shortcuts", () => {

@@ -2,7 +2,7 @@ import { formatNumber, t } from "../i18n.ts";
 import { restartSeconds } from "../statusCopy.ts";
 import { Text, View } from "nsh";
 import type { SupervisedHostState } from "../../../src/bridge/protocol.ts";
-import { cx, HOST_STATE_META, type BadgeVariant } from "./tokens.ts";
+import { cx, HOST_STATE_META, type BadgeVariant, type HostStateKey } from "./tokens.ts";
 
 const VARIANT_CLASSES: Readonly<Record<BadgeVariant, string>> = {
   quiet: "bg-transparent",
@@ -37,6 +37,8 @@ export interface BadgeProps {
   size?: "sm" | "md";
   symbol?: string;
   label: string;
+  /** What a screen reader reads instead of `label`, when the label alone (a bare count) does not say what it counts. */
+  accessibilityLabel?: string;
   testID?: string;
 }
 
@@ -53,7 +55,7 @@ export function Badge(props: BadgeProps) {
     <View
       testID={props.testID}
       accessible
-      accessibilityLabel={props.label}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
       class={cx(
         "flex-row items-center rounded-full",
         size() === "sm" ? "h-5 gap-1" : "h-6 gap-1.5",
@@ -96,5 +98,22 @@ export function HostStateBadge(props: { state: SupervisedHostState | null; testI
       symbol={meta().symbol}
       label={detailLabel()}
     />
+  );
+}
+
+/**
+ * The large mark of the whole-window Host state screen: the state's glyph on its `host-*` tint. Hidden from screen
+ * readers, as the label beside it says the state.
+ */
+export function HostStateMark(props: { state: HostStateKey; testID?: string }) {
+  const meta = () => HOST_STATE_META[props.state];
+  return (
+    <View
+      testID={props.testID}
+      accessibilityElementsHidden
+      class={cx("w-16 h-16 rounded-full items-center justify-center", VARIANT_CLASSES[meta().badgeVariant])}
+    >
+      <Text class={cx("text-3xl leading-none", TEXT_CLASSES[meta().badgeVariant])}>{meta().symbol}</Text>
+    </View>
   );
 }

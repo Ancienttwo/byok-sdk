@@ -4,7 +4,11 @@ import { Icon, type IconName } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
 import { cx, FOCUS_RING_CLASS, radiusClass, type RadiusRole } from "./tokens.ts";
 
-export type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "danger";
+/**
+ * `link`: an in-app navigation action that reads as a link (tinted text, no fill), never an external URL (`LinkText`).
+ * `dangerGhost`: a destructive action that opens a confirmation, without the filled weight of `danger`.
+ */
+export type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "danger" | "link" | "dangerGhost";
 export type ButtonSize = "sm" | "md" | "lg";
 
 const VARIANT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
@@ -18,6 +22,10 @@ const VARIANT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
     "bg-transparent hover:bg-accent active:opacity-80",
   danger:
     "bg-destructive hover:bg-destructive/90 active:bg-destructive/85",
+  link:
+    "bg-transparent hover:opacity-80 active:opacity-70",
+  dangerGhost:
+    "bg-transparent hover:bg-badge-danger active:opacity-80",
 };
 
 const TEXT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
@@ -26,6 +34,8 @@ const TEXT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
   outline: "text-foreground",
   ghost: "text-foreground",
   danger: "text-destructive-foreground",
+  link: "text-primary",
+  dangerGhost: "text-destructive",
 };
 
 const TEXT_WEIGHT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
@@ -34,6 +44,8 @@ const TEXT_WEIGHT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
   outline: "font-medium",
   ghost: "font-medium",
   danger: "font-semibold",
+  link: "font-normal",
+  dangerGhost: "font-medium",
 };
 
 const SIZE_CLASSES: Readonly<Record<ButtonSize, string>> = {

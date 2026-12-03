@@ -52,7 +52,7 @@ const LIGHT_TOKENS: TokenMap = {
   secondary: "#78788033",
   "secondary-foreground": "#000000ff",
   muted: "#78788033",
-  "muted-foreground": "#3c3c4399",
+  "muted-foreground": "#3c3c43bd",
   "tertiary-foreground": "#3c3c434d",
   accent: "#78788033",
   "accent-foreground": "#000000ff",
@@ -183,6 +183,9 @@ const BODY_PAIRS: readonly Pair[] = [
   ["secondary-foreground", "secondary", "card"],
   ["accent-foreground", "accent", "popover"],
   ["foreground", "muted", "card"],
+  ["muted-foreground", "background"],
+  ["muted-foreground", "card"],
+  ["muted-foreground", "popover"],
 ];
 
 /** Status pills: label text on a system-color tint over a card, 3:1. */
@@ -203,9 +206,6 @@ const TRADE_OFF_PAIRS: readonly Pair[] = [
   ["primary-foreground", "primary"],
   ["destructive-foreground", "destructive"],
   ["bubble-user-foreground", "bubble-user", "background"],
-  ["muted-foreground", "background"],
-  ["muted-foreground", "card"],
-  ["muted-foreground", "popover"],
 ];
 
 function contrastFailures(tokens: TokenMap, pairs: readonly Pair[], minimum: number): string[] {
@@ -424,7 +424,10 @@ describe("iOS-native theme tokens and src/ui variants (#2540, #2695)", () => {
       colorScheme: "dark",
       modules: {
         "byok-nsh-adapter": {
-          "ByokShell.start": { started: true, alreadyStarted: false, state: null },
+          // No packaged Host: the app shows Offline rather than the whole-window starting screen.
+          "ByokShell.start": () => {
+            throw Object.assign(new Error("No packaged Host binary"), { code: "host_exited" });
+          },
         },
       },
     });

@@ -19,6 +19,7 @@ const RETURNING_BOT = {
   model: "claude",
   archived: false,
   state: "idle",
+  pendingApprovals: 0,
 };
 
 /** App.tsx on Settings › Agents › Pi provider keys, reached from the keyboard as a person does. */

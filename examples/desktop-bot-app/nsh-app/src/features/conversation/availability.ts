@@ -3,11 +3,12 @@ import type { RuntimeView } from "../../../../src/host/settings/types.ts";
 import { runtimeStatus, runtimeStatusMeta, type RuntimeStatusKey, type RuntimeStatusMeta } from "../settings/runtimeStatus.ts";
 
 /**
- * The statuses of a runtime that is present and not version-blocked (#2546): only these take a new Bot or a re-pointed
- * one. A sign-out still shows, with its guidance; a missing runtime, a failed or timed-out check and a blocked version
- * do not take one.
+ * The statuses that take a new Bot or a re-pointed one (#2546; Bot sheet #2699): a runtime that is present, not
+ * version-blocked and not signed out. A sign-out shows greyed out with its guidance until the user signs in and checks
+ * again; a missing runtime, a failed or timed-out check and a blocked version take none either. First run disables the
+ * same set.
  */
-const SELECTABLE: ReadonlySet<RuntimeStatusKey> = new Set(["signed-in", "signed-out", "untested-version", "not-checked"]);
+const SELECTABLE: ReadonlySet<RuntimeStatusKey> = new Set(["signed-in", "untested-version", "not-checked"]);
 
 export interface ChoiceAvailability {
   /** Null for a keys-profile choice whose runtime is present at an allowed version: it has no status to report. */
