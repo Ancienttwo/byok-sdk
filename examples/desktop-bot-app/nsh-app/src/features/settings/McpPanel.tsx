@@ -9,7 +9,7 @@ import {
   settingsToolset,
 } from "../../store.ts";
 import {
-  Badge, Button, Field, Input, ListItem, Select, Spinner, Surface, Switch, Textarea, type BadgeVariant,
+  Badge, Button, Field, Input, ListItem, Notice, Select, Spinner, Switch, Textarea, type BadgeVariant,
 } from "../../ui/index.ts";
 import { PageIntro, Row, Section, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
 
@@ -120,24 +120,30 @@ function ToolsetDetail(props: { toolset: ToolsetView; revision: string; disabled
         help={[t("mcp.exposureHelp"), t("mcp.keysHelp"), t("mcp.reloadHelp")]}
       >
         <Row label={t("mcp.exposure")}>
-          <Text testID="mcp-detail-exposure" class="text-sm text-muted-foreground">{t(`mcp.exposure.${props.toolset.exposure}`)}</Text>
+          <View testID="mcp-detail-exposure">
+            <Text class="text-sm text-muted-foreground">{t(`mcp.exposure.${props.toolset.exposure}`)}</Text>
+          </View>
         </Row>
-        <Row divided label={t("mcp.approveTools")}>
-          <View selectable class="shrink min-w-0">
-            <Text testID="mcp-detail-approved" class="text-sm text-muted-foreground">
+        <Row label={t("mcp.approveTools")}>
+          <View testID="mcp-detail-approved" selectable class="shrink min-w-0">
+            <Text class="text-sm text-muted-foreground">
               {approved().length > 0 ? approved().join(", ") : t("mcp.approvedNone")}
             </Text>
           </View>
         </Row>
-        <Row divided label={t("mcp.availability")}>
-          <Text testID="mcp-detail-admitted" class="text-sm text-muted-foreground">
-            {t(props.toolset.botAdmitted ? "mcp.admitted" : "mcp.notAdmitted")}
-          </Text>
+        <Row label={t("mcp.availability")}>
+          <View testID="mcp-detail-admitted">
+            <Text class="text-sm text-muted-foreground">
+              {t(props.toolset.botAdmitted ? "mcp.admitted" : "mcp.notAdmitted")}
+            </Text>
+          </View>
         </Row>
-        <Row divided>
-          <Text testID="mcp-detail-used-by" class="flex-1 min-w-40 text-sm text-foreground">
-            {props.toolset.usedByBots.length > 0 ? t("mcp.usedByBots", { bots: bots() }) : t("mcp.usedByNone")}
-          </Text>
+        <Row>
+          <View testID="mcp-detail-used-by" class="flex-1 min-w-40">
+            <Text class="text-sm text-foreground">
+              {props.toolset.usedByBots.length > 0 ? t("mcp.usedByBots", { bots: bots() }) : t("mcp.usedByNone")}
+            </Text>
+          </View>
           <Button testID="mcp-edit" size="sm" variant="outline" disabled={props.disabled}
             accessibilityLabel={t("mcp.editNamed", { id: props.toolset.id })} onPress={props.onEdit}>
             {t("mcp.edit")}
@@ -280,7 +286,7 @@ function McpRegistry() {
         {(snapshot) => (
           <View class="flex-row flex-wrap items-start gap-6">
             <View class="w-64 shrink-0 gap-4">
-              <Section testID="mcp-toolsets" title={t("mcp.toolsets")} help={[t("mcp.admissionNote")]}>
+              <Section testID="mcp-toolsets" kind="card" title={t("mcp.toolsets")} help={[t("mcp.admissionNote")]}>
                 <If
                   when={snapshot().toolsets.length > 0}
                   else={<Text testID="mcp-empty" class="px-4 py-3 text-sm text-muted-foreground">{t("mcp.empty")}</Text>}
@@ -303,10 +309,12 @@ function McpRegistry() {
                   </View>
                 </If>
               </Section>
-              <Surface tone="muted" testID="mcp-own-settings" class="gap-1 p-3">
-                <Text class="text-xs font-semibold text-foreground">{t("mcp.ownSettingsTitle")}</Text>
-                <Text class="text-xs text-muted-foreground">{t("mcp.nativeSettingsNote")}</Text>
-              </Surface>
+              <Notice
+                testID="mcp-own-settings"
+                tone="info"
+                title={t("mcp.ownSettingsTitle")}
+                description={t("mcp.nativeSettingsNote")}
+              />
             </View>
             <View class="flex-1 min-w-72">
               <If
@@ -326,7 +334,7 @@ function McpRegistry() {
                 }
               >
                 {(current) => (
-                  <Section testID="mcp-editor" title={current().editing ? t("mcp.editNamed", { id: current().id }) : t("mcp.add")}>
+                  <Section testID="mcp-editor" kind="card" title={current().editing ? t("mcp.editNamed", { id: current().id }) : t("mcp.add")}>
                     <View class="gap-4 p-4">
                       <Field label={t("mcp.id")}>
                         <Input testID="mcp-id" value={current().id} readonly={current().editing} disabled={disabled()}

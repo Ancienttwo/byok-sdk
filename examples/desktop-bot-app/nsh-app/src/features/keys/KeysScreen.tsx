@@ -516,7 +516,7 @@ export function KeysScreen(props: KeysScreenProps) {
       <View class="flex-row flex-wrap items-start gap-6">
         <View class="w-64 shrink-0 gap-6">
           {/* Stored Provider Profiles */}
-          <Section title={t("keys.stored")} help={[t("keys.storedDescription")]}>
+          <Section kind="card" title={t("keys.stored")} help={[t("keys.storedDescription")]}>
             <View class="p-1 gap-0.5">
               <If when={listed() === undefined}>
                 <Spinner label={t("keys.loading")} />
@@ -545,32 +545,32 @@ export function KeysScreen(props: KeysScreenProps) {
                               : status().secret_configured
                                 ? t("keys.keyStoredShort")
                                 : t("keys.noKeyStored");
+                          // The unfinished-change badge sits under its row: beside the title it would leave the
+                          // narrow providers column no room for the name.
                           return (
-                            <ListItem
-                              testID={`keys-stored-${status().profile_ref}`}
-                              selected={isSelected()}
-                              disabled={busy()}
-                              title={`${status().display_name} (${status().profile_ref})`}
-                              description={`${status().provider_kind} • ${status().model}`}
-                              accessibilityLabel={`${status().display_name} (${status().profile_ref}), ${keyLabel()}`}
-                              onPress={() => resetFormToStored(status(), true)}
-                              trailing={
-                                <View class="items-end gap-1">
-                                  <If when={status().configuration_pending}>
-                                    <Badge
-                                      variant="warning"
-                                      symbol="!"
-                                      label={t("keys.pendingKey")}
-                                    />
-                                  </If>
+                            <View class="gap-1">
+                              <ListItem
+                                testID={`keys-stored-${status().profile_ref}`}
+                                selected={isSelected()}
+                                disabled={busy()}
+                                title={`${status().display_name} (${status().profile_ref})`}
+                                description={`${status().provider_kind} • ${status().model}`}
+                                accessibilityLabel={`${status().display_name} (${status().profile_ref}), ${keyLabel()}`}
+                                onPress={() => resetFormToStored(status(), true)}
+                                trailing={
                                   <Badge
                                     variant={status().secret_configured || status().auth_mode === "none" ? "quiet" : "warning"}
                                     symbol={status().secret_configured ? "✓" : status().auth_mode === "none" ? "–" : "▲"}
                                     label={keyLabel()}
                                   />
+                                }
+                              />
+                              <If when={status().configuration_pending}>
+                                <View class="flex-row px-3 pb-1">
+                                  <Badge variant="warning" symbol="!" label={t("keys.pendingKey")} />
                                 </View>
-                              }
-                            />
+                              </If>
+                            </View>
                           );
                         }}
                       </Each>
@@ -677,6 +677,7 @@ export function KeysScreen(props: KeysScreenProps) {
           <If when={replaceableStored()}>
             {(stored) => (
               <Section
+                kind="card"
                 title={t("keys.replaceTitle", { name: stored().display_name })}
                 help={[t("keys.replaceDescription")]}
               >

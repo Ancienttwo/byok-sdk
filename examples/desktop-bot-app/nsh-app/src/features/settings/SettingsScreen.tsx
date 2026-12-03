@@ -113,7 +113,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
         <View testID="settings-page-general" class="gap-6">
           <Section title={t("settings.appearance")}>
             <LanguageSetting loadFailed={props.languageLoadFailed ?? false} />
-            <Row divided label={t("settings.theme")}>
+            <Row label={t("settings.theme")}>
               <Tabs testID="appearance-tabs" accessibilityLabel={t("settings.theme")}>
                 <Tab testID="theme-light" selected={appearance() === "light"} onPress={() => setAppearance("light")}>
                   {t("app.light")}
@@ -224,9 +224,9 @@ export function SettingsScreen(props: SettingsScreenProps) {
               <DiagnosticsExportButton testID="settings-diagnostics-btn" disabled={isQuitting() || !ready()} />
             </Row>
             <If when={!ready()}>
-              <Text testID="settings-diagnostics-note" class="px-4 pb-2 text-xs text-muted-foreground">
-                {t("settings.diagnosticsOffline")}
-              </Text>
+              <Row testID="settings-diagnostics-note">
+                <Text class="flex-1 min-w-0 text-xs text-muted-foreground">{t("settings.diagnosticsOffline")}</Text>
+              </Row>
             </If>
           </Section>
         </View>

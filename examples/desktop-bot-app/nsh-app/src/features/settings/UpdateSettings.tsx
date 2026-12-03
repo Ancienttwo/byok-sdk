@@ -86,7 +86,7 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
         </Text>
         <Text class="text-sm text-muted-foreground">{t("update.thisVersion")}</Text>
       </Row>
-      <Row divided start>
+      <Row start>
         <View class="flex-1 min-w-48 gap-1">
           <Text class="text-sm font-medium text-foreground">{t("update.title")}</Text>
           <If when={updateView().update === undefined}>
@@ -184,7 +184,7 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
         </View>
       </Row>
       <If when={!staged()}>
-        <Row divided>
+        <Row>
           <Text class="flex-1 min-w-40 text-sm text-muted-foreground">{t("update.checkHint")}</Text>
           <Button
             testID="update-check"

@@ -534,10 +534,11 @@ Written before the P5 settings pages (`src/features/settings/*`, `src/features/k
 `src/features/shell/LoginItemControl.tsx`). It replaces the Settings rows of §10, §13 and §15 for layout; their
 command rules (reads on entry and on an explicit press only, Save waits for a read and the other way round, every
 updater call on a press) stay. Every page composes the same pieces from `SettingsLayout.tsx`: a page intro line with
-the page's actions (the window header above it shows the title), sections titled in `text-xs` secondary text over one
-inset grouped `Surface` of `min-h-11` rows divided by `border-border` hairlines, help text under the section, and a
-`Technical details` `Disclosure` that holds every fact a person does not act on (ids, paths, revisions, hashes, version
-checks, clock skew). Copy never says Host, daemon, OAR, BYOK, precheck, verdict or sha256 outside Technical details;
+the page's actions (the window header above it shows the title), sections in the platform's settings look (§20:
+`SettingsGroup` and `settingsLook().row`, one inset grouped card of divided rows on macOS and Linux, a card per row on
+Windows; a `ListItem` list or a form sits on one card), help text under the section, `Notice` for every callout and
+"needs attention" item, and a `Technical details` `Disclosure` that holds every fact a person does not act on (ids,
+paths, revisions, hashes, version checks, clock skew). Copy never says Host, daemon, OAR, BYOK, precheck, verdict or sha256 outside Technical details;
 the app's name comes from `brand.productName` (`%{product}`).
 
 - **Status glyphs** (StatusGlyphs board, `runtimeStatus.ts`): ✓ signed in, ▲ signed out, ? not checked, ◐ check timed

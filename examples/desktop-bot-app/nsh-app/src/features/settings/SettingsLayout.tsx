@@ -1,11 +1,11 @@
 import { Text, View, type JSX } from "nsh";
 import { t } from "../../i18n.ts";
 import { setSettingsDetailsOpen, settingsDetailsOpen } from "../../store.ts";
-import { cx, Disclosure, Surface } from "../../ui/index.ts";
+import { cx, Disclosure, SettingsGroup, settingsLook, Surface } from "../../ui/index.ts";
 
 /**
- * The pieces every settings page is built from (DESIGN.md §17): the intro line with the page's actions, titled sections
- * of divided rows on one grouped surface, and the Technical details disclosure.
+ * The pieces every settings page is built from (DESIGN.md §21): the intro line with the page's actions, titled sections
+ * in the platform's settings look (`SettingsGroup`, `settingsLook`), and the Technical details disclosure.
  */
 
 /** The line under the window's page title: what the page is for, and the page's actions. */
@@ -18,38 +18,51 @@ export function PageIntro(props: { text?: string; testID?: string; children?: JS
   );
 }
 
-/** A titled group of rows on one inset grouped surface, with optional help text under it. */
+/**
+ * A titled group in the platform's settings look (`SettingsGroup`, DESIGN.md §20): the content of a `rows` section is
+ * `Row`s (one inset grouped card on macOS and Linux, a card per row on Windows); a `card` section holds other content
+ * (a `ListItem` list, a form) on one card; a `bare` section stacks content that draws its own frame (`Notice`s, or a
+ * `role="list"` view in `settingsLook().group`). A trailing control sits beside the title, help text under the group.
+ */
 export function Section(props: {
   title: string;
   testID?: string;
   trailing?: JSX.Element;
   help?: readonly string[];
+  kind?: "rows" | "card" | "bare";
   children?: JSX.Element;
 }) {
   return (
-    <View testID={props.testID} class="gap-1.5">
-      <View class="min-h-6 flex-row items-center justify-between gap-2 px-4">
-        <Text role="header" accessibilityLevel={2} class="flex-1 min-w-0 text-xs font-semibold text-muted-foreground">
+    <View testID={props.testID} class="gap-2">
+      <View class="min-h-6 flex-row items-center justify-between gap-2">
+        <Text role="header" accessibilityLevel={2} class="flex-1 min-w-0 text-sm font-semibold text-foreground">
           {props.title}
         </Text>
         <If when={Boolean(props.trailing)}>{props.trailing}</If>
       </View>
-      <Surface class="overflow-hidden">{props.children}</Surface>
+      {/* One frame per call site: `kind` is fixed there, and the children are read once. */}
+      {props.kind === "card" ? (
+        <Surface class="overflow-hidden">{props.children}</Surface>
+      ) : props.kind === "bare" ? (
+        <View class="gap-2">{props.children}</View>
+      ) : (
+        <SettingsGroup>{props.children}</SettingsGroup>
+      )}
       <Each of={props.help ?? []} key="index">
-        {(line) => <Text class="px-4 text-xs text-muted-foreground">{line()}</Text>}
+        {(line) => <Text class="text-xs text-muted-foreground">{line()}</Text>}
       </Each>
     </View>
   );
 }
 
 /**
- * One row of a section: a label (and its description) on the leading side, controls on the trailing side. `divided`
- * draws the hairline above every row but a section's first.
+ * One row of a `rows` section in the platform's settings row look (`settingsLook().row`, as `SettingsRow` draws it): a
+ * label and its description on the leading side, the controls on the trailing side, wrapping under the label when
+ * narrow. Unlike `SettingsRow` it takes several controls, a value text or a top-aligned body.
  */
 export function Row(props: {
   label?: string;
   description?: string;
-  divided?: boolean;
   testID?: string;
   start?: boolean;
   children?: JSX.Element;
@@ -57,11 +70,7 @@ export function Row(props: {
   return (
     <View
       testID={props.testID}
-      class={cx(
-        "min-h-11 flex-row flex-wrap gap-3 px-4 py-2",
-        props.start ? "items-start" : "items-center",
-        props.divided ? "border-t border-border" : "",
-      )}
+      class={cx("flex-row flex-wrap", settingsLook().row, props.start ? "items-start" : "items-center")}
     >
       <If when={props.label !== undefined}>
         <View class="flex-1 min-w-40 gap-0.5">

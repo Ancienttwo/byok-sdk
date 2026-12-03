@@ -256,9 +256,9 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.shows("id:mcp-detail-exposure >> text:Show all tools")).toBe(true);
     expect(app.shows("id:mcp-detail-approved >> text:read")).toBe(true);
     // The servers, commands and revisions stay under Technical details.
-    expect(app.shows("text:/opt/mcp/docs")).toBe(false);
+    expect(app.shows("text:/^\\/opt\\/mcp\\/docs$/")).toBe(false);
     await app.press("id:mcp-detail-details");
-    expect(app.shows("text:/opt/mcp/docs")).toBe(true);
+    expect(app.shows("text:/^\\/opt\\/mcp\\/docs$/")).toBe(true);
     expect(app.shows("text:revision-1")).toBe(true);
 
     await app.press("id:mcp-edit");
@@ -785,10 +785,10 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.shows("id:settings-agent-claude-signin-cmd >> text:claude auth login")).toBe(true);
     expect(app.shows("id:settings-agent-claude-check-again")).toBe(false);
     expect(app.shows("text:Copy")).toBe(false);
-    expect(app.shows("text:/usr/local/bin/claude")).toBe(false);
+    expect(app.shows("text:/^\\/usr\\/local\\/bin\\/claude$/")).toBe(false);
     await app.press("id:settings-agent-claude-details");
     expect(app.accessibility("id:settings-agent-claude-details")?.expanded).toBe(true);
-    expect(app.shows("text:/usr/local/bin/claude")).toBe(true);
+    expect(app.shows("text:/^\\/usr\\/local\\/bin\\/claude$/")).toBe(true);
 
     await app.press("id:settings-agent-codex");
     expect(app.accessibility("id:settings-agent-codex")?.selected).toBe(true);

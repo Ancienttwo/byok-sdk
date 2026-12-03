@@ -3,7 +3,7 @@ import { t } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import type { RuntimeView } from "../../../../src/host/settings/types.ts";
 import { openSettings, selectSettingsAgent, settingsAgent } from "../../store.ts";
-import { Badge, Button, Empty, Icon, ListItem, Surface } from "../../ui/index.ts";
+import { Badge, Button, Empty, Icon, ListItem, Notice, SettingsGroup, Surface } from "../../ui/index.ts";
 import {
   runtimeDisplayName,
   runtimeOutcomeText,
@@ -105,42 +105,41 @@ function AgentDetail(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "o
 
       <If when={notice(props.runtime, status())}>
         {(shown) => (
-          <Surface tone="muted" testID={`settings-agent-${id()}-notice`} class="flex-row gap-2.5 px-3.5 py-3">
-            <Text class="text-sm font-semibold text-foreground" accessibilityElementsHidden>{status().symbol}</Text>
-            <View role="region" accessibilityLiveRegion="polite" class="flex-1 min-w-0 gap-1" accessible accessibilityLabel={`${shown().title}. ${shown().body}`}>
-              <Text class="text-sm font-semibold text-foreground">{shown().title}</Text>
-              <Text class="text-xs text-foreground">{shown().body}</Text>
-            </View>
-          </Surface>
+          <Notice
+            testID={`settings-agent-${id()}-notice`}
+            tone={status().variant === "danger" ? "danger" : "warning"}
+            title={shown().title}
+            description={shown().body}
+          />
         )}
       </If>
 
-      <Surface>
+      <SettingsGroup>
         <Row label={t("runtime.version")} testID={`settings-agent-${id()}-version`}>
           <Text class="text-sm text-muted-foreground">{props.runtime.version ?? "—"}</Text>
         </Row>
-        <Row divided label={t("runtime.signIn")} testID={`settings-agent-${id()}-auth`}>
+        <Row label={t("runtime.signIn")} testID={`settings-agent-${id()}-auth`}>
           <Text class="flex-1 min-w-40 text-sm text-muted-foreground">{signInText(props.runtime)}</Text>
         </Row>
         <If when={props.runtime.upgrade}>
           {(upgrade) => (
-            <Row divided label={t("agents.upgrade")} testID={`settings-agent-${id()}-upgrade`}>
+            <Row label={t("agents.upgrade")} testID={`settings-agent-${id()}-upgrade`}>
               <Text class="flex-1 min-w-40 text-sm text-muted-foreground">{upgradeText(upgrade())}</Text>
             </Row>
           )}
         </If>
-      </Surface>
+      </SettingsGroup>
 
       <TechnicalDetails id={`agent:${id()}`} testID={`settings-agent-${id()}-details`} facts={technicalFacts(props.runtime)} />
 
-      <Surface testID={`settings-agent-${id()}-signin`}>
+      <SettingsGroup testID={`settings-agent-${id()}-signin`}>
         <If
           when={command()}
           else={
             <Row>
-              <Text testID={`settings-agent-${id()}-signin-note`} class="flex-1 min-w-40 text-sm text-foreground">
-                {otherGuidance()}
-              </Text>
+              <View testID={`settings-agent-${id()}-signin-note`} class="flex-1 min-w-40">
+                <Text class="text-sm text-foreground">{otherGuidance()}</Text>
+              </View>
               <Button
                 testID={`settings-agent-${id()}-check-again`}
                 size="sm"
@@ -156,18 +155,20 @@ function AgentDetail(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "o
           {(known) => (
             <Row start>
               <View class="flex-1 min-w-40 gap-2">
-                <Text testID={`settings-agent-${id()}-signin-note`} class="text-sm text-foreground">{t("agents.signInCommand")}</Text>
+                <View testID={`settings-agent-${id()}-signin-note`}>
+                  <Text class="text-sm text-foreground">{t("agents.signInCommand")}</Text>
+                </View>
                 <Surface tone="muted" class="self-start px-2.5 py-1">
-                  <View selectable>
-                    <Text testID={`settings-agent-${id()}-signin-cmd`} class="font-mono text-xs text-foreground">{known()}</Text>
+                  <View testID={`settings-agent-${id()}-signin-cmd`} selectable>
+                    <Text class="font-mono text-xs text-foreground">{known()}</Text>
                   </View>
                 </Surface>
               </View>
             </Row>
           )}
         </If>
-      </Surface>
-      <Text class="px-1 text-xs text-muted-foreground">{t("agents.neverReads", { product: brand.productName })}</Text>
+      </SettingsGroup>
+      <Text class="text-xs text-muted-foreground">{t("agents.neverReads", { product: brand.productName })}</Text>
     </View>
   );
 }
@@ -190,7 +191,7 @@ export function AgentsPanel(props: AgentsPanelProps) {
     <View testID="settings-agents" class="flex-row flex-wrap items-start gap-6">
       <View class="w-64 shrink-0 gap-4">
         <If when={clis().length > 0}>
-          <Section title={t("agents.usesSignIn")}>
+          <Section kind="card" title={t("agents.usesSignIn")}>
             <View role="list" accessibilityLabel={t("agents.usesSignIn")} class="p-1 gap-0.5">
               <Each of={clis()} key={(runtime) => runtime.id}>
                 {(runtime) => (
@@ -217,7 +218,7 @@ export function AgentsPanel(props: AgentsPanelProps) {
             </View>
           </Section>
         </If>
-        <Section title={t("agents.usesKeys")}>
+        <Section kind="card" title={t("agents.usesKeys")}>
           <View class="p-1">
             <ListItem
               testID="settings-agents-pi"

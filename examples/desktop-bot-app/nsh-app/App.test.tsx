@@ -417,10 +417,12 @@ describe("BYOK NSH Foundations Gallery", () => {
 
   test("each Settings page starts at the top of its scroll, stays put on k8.view refresh, and the Tools tab's MCP link opens Settings › MCP", async () => {
     let k8Calls = 0;
+    // Short enough that the Pi API keys page (providers beside the form) scrolls.
+    const height = 420;
     const app = await open("./App.tsx", {
       platform: "macos",
       width: 1200,
-      height: 820,
+      height,
       modules: headlessShell({
         "ByokShell.start": { started: true, alreadyStarted: false, state: RUNNING_HOST },
         "ByokShell.call": (method: string, params: { botId?: string | null }) => {
@@ -503,7 +505,7 @@ describe("BYOK NSH Foundations Gallery", () => {
     expect(app.accessibility("id:settings-nav-mcp")?.selected).toBe(true);
 
     const mcpCard = app.layout("id:settings-mcp-card")!;
-    expect(mcpCard.y + mcpCard.height).toBeLessThanOrEqual(820);
+    expect(mcpCard.y + mcpCard.height).toBeLessThanOrEqual(height);
     expect(app.layout("id:settings-section")!.y).toBe(settingsTopY);
   });
 });

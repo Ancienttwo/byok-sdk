@@ -73,7 +73,7 @@ export function DreamingForm(props: {
           onChange={(enabled) => draft.update((current) => ({ ...current, enabled }))}
         />
       </Row>
-      <Row divided start label={t("dreaming.models")} description={t("dreaming.preferredFirst")}>
+      <Row start label={t("dreaming.models")} description={t("dreaming.preferredFirst")}>
       <View role="group" accessibilityLabel={t("dreaming.preferredModels")} class="flex-1 min-w-48 gap-1.5">
         <Each of={props.models} key={(model) => model.id}>
           {(model) => (
@@ -97,7 +97,7 @@ export function DreamingForm(props: {
         </Each>
       </View>
       </Row>
-      <Row divided>
+      <Row>
         <View class="flex-1 min-w-40">
           <If when={saved()}>
             <View testID="settings-dreaming-result" role="region" accessibilityLiveRegion="polite">

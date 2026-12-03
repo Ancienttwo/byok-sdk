@@ -3,7 +3,7 @@ import brand from "../../../../brand.config.ts";
 import type { SkillBot, SkillsLibraryView, SkillsMutationResult } from "../../../../src/host/settings/types.ts";
 import { t } from "../../i18n.ts";
 import {
-  Badge, Button, cx, Dialog, Field, Input, Spinner, Surface,
+  Badge, Button, cx, Dialog, Field, Input, settingsLook, Spinner, Surface,
   type BadgeVariant,
 } from "../../ui/index.ts";
 import { PageIntro, Section, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
@@ -99,7 +99,6 @@ function failureText(failure: SkillsFailure): string {
 function SkillRow(props: {
   skill: Skill;
   testID: string;
-  divided?: boolean;
   removeDisabled?: boolean;
   onRemove?: (restoreFocus: () => void) => void;
 }) {
@@ -112,10 +111,7 @@ function SkillRow(props: {
     removeButton = undefined;
   });
   return (
-    <View
-      testID={props.testID}
-      class={cx("gap-2 px-4 py-3", props.divided ? "border-t border-border" : undefined)}
-    >
+    <View testID={props.testID} class={props.onRemove === undefined ? "gap-2 px-4 py-3" : settingsLook().row}>
       <View class="flex-row flex-wrap items-center gap-3">
         <View class="flex-1 min-w-40 gap-0.5">
           <Text class="text-sm font-medium text-foreground">{skillName(props.skill)}</Text>
@@ -159,17 +155,14 @@ function AgentsSection(props: Pick<SkillsPanelProps, "agents">) {
   return (
     <Section
       testID="skills-agents"
+      kind="bare"
       title={t("skills.agentsTitle")}
       help={[t("skills.agentsNote"), t("skills.agentsHelp", { product: brand.productName })]}
     >
-      <View role="list" accessibilityLabel={t("skills.agentsTitle")}>
+      <View role="list" accessibilityLabel={t("skills.agentsTitle")} class={settingsLook().group}>
         <Each of={props.agents} key={(agent) => agent.id}>
-          {(agent, index) => (
-            <View
-              testID={`skills-agent-${agent().id}`}
-             
-              class={cx("min-h-11 flex-row items-center gap-3 px-4 py-2", index() > 0 ? "border-t border-border" : undefined)}
-            >
+          {(agent) => (
+            <View testID={`skills-agent-${agent().id}`} class={cx("flex-row items-center", settingsLook().row)}>
               <Text class="flex-1 min-w-0 text-sm text-foreground">{agent().name}</Text>
               <View class="shrink-0">
                 <Badge
@@ -286,20 +279,26 @@ export function SkillsPanel(props: SkillsPanelProps) {
       <If when={props.library}>
         <Section
           testID="skills-library"
+          kind="bare"
           title={t("skills.library")}
           help={[t("skills.libraryHelp", { product: brand.productName })]}
         >
           <If
             when={skills().length > 0}
-            else={<Text class="px-4 py-3 text-sm text-muted-foreground">{t("skills.empty")}</Text>}
+            else={
+              <View class={settingsLook().group}>
+                <View class={cx("flex-row items-center", settingsLook().row)}>
+                  <Text class="flex-1 min-w-0 text-sm text-muted-foreground">{t("skills.empty")}</Text>
+                </View>
+              </View>
+            }
           >
-            <View role="list" accessibilityLabel={t("skills.library")}>
+            <View role="list" accessibilityLabel={t("skills.library")} class={settingsLook().group}>
               <Each of={skills()} key={(skill) => skill.id}>
-                {(skill, index) => (
+                {(skill) => (
                   <SkillRow
                     skill={skill()}
                     testID={`skill-${skill().id}`}
-                    divided={index() > 0}
                     removeDisabled={props.running !== null}
                     onRemove={(restoreFocus) => requestRemove(skill(), restoreFocus)}
                   />

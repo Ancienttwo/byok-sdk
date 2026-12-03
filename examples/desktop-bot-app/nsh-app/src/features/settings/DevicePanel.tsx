@@ -2,8 +2,14 @@ import { formatDate, formatNumber, t } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import type { DeviceView, RuntimeView } from "../../../../src/host/settings/types.ts";
 import { openAgentSettings, openSettings } from "../../store.ts";
-import { Badge, Button, type BadgeVariant } from "../../ui/index.ts";
-import { runtimeDisplayName, runtimeStatus, runtimeStatusNeedsAttention, type RuntimeStatusKey } from "./runtimeStatus.ts";
+import { Badge, Button, Notice, type BadgeVariant, type NoticeTone } from "../../ui/index.ts";
+import {
+  runtimeDisplayName,
+  runtimeStatus,
+  runtimeStatusMeta,
+  runtimeStatusNeedsAttention,
+  type RuntimeStatusKey,
+} from "./runtimeStatus.ts";
 import { Row, Section, TechnicalDetails } from "./SettingsLayout.tsx";
 
 type DoctorStatus = DeviceView["doctor"]["worst"];
@@ -50,8 +56,14 @@ function attentionItems(device: DeviceView): readonly Attention[] {
   return [...runtimes, ...checks];
 }
 
-function AttentionRow(props: { item: Attention; divided: boolean }) {
+/**
+ * One attention item as a `Notice`: a warning for an agent waiting on the user, a danger for one that cannot be used
+ * or a failed check (StatusGlyphs); an agent adds Open Agents under it.
+ */
+function AttentionItem(props: { item: Attention }) {
   const agent = () => runtimeDisplayName(props.item.id);
+  const tone = (): NoticeTone =>
+    props.item.kind === "check" || runtimeStatusMeta(props.item.status).variant === "danger" ? "danger" : "warning";
   const title = () =>
     props.item.kind === "runtime"
       ? t(`device.attention.${props.item.status}`, { agent: agent() })
@@ -61,35 +73,33 @@ function AttentionRow(props: { item: Attention; divided: boolean }) {
       ? t(`device.attentionDetail.${props.item.status}`, { agent: agent() })
       : t("device.attention.checkDetail");
   return (
-    <Row divided={props.divided} start testID={`settings-attention-${props.item.id}`}>
-      <Text class="w-4 text-sm font-semibold text-warning" accessibilityElementsHidden>!</Text>
-      <View class="flex-1 min-w-40 gap-0.5" accessible accessibilityLabel={`${title()}. ${body()}`}>
-        <Text class="text-sm font-semibold text-foreground">{title()}</Text>
-        <Text class="text-xs text-muted-foreground">{body()}</Text>
-      </View>
+    <View testID={`settings-attention-${props.item.id}`} class="gap-2">
+      <Notice tone={tone()} title={title()} description={body()} />
       <If when={props.item.kind === "runtime"}>
-        <Button
-          testID={`settings-attention-${props.item.id}-open`}
-          variant="outline"
-          size="sm"
-          accessibilityLabel={t("device.openAgentNamed", { agent: agent() })}
-          onPress={() => openAgentSettings(props.item.id)}
-        >
-          {t("device.openAgents")}
-        </Button>
+        <View class="flex-row justify-end">
+          <Button
+            testID={`settings-attention-${props.item.id}-open`}
+            variant="outline"
+            size="sm"
+            accessibilityLabel={t("device.openAgentNamed", { agent: agent() })}
+            onPress={() => openAgentSettings(props.item.id)}
+          >
+            {t("device.openAgents")}
+          </Button>
+        </View>
       </If>
-    </Row>
+    </View>
   );
 }
 
-function RuntimeRow(props: { runtime: RuntimeView; divided: boolean }) {
+function RuntimeRow(props: { runtime: RuntimeView }) {
   const status = () => runtimeStatus(props.runtime);
   const name = () =>
     props.runtime.version === undefined
       ? runtimeDisplayName(props.runtime.id)
       : t("device.agentVersion", { agent: runtimeDisplayName(props.runtime.id), version: props.runtime.version });
   return (
-    <Row divided={props.divided} testID={`settings-runtime-${props.runtime.id}`}>
+    <Row testID={`settings-runtime-${props.runtime.id}`}>
       <Text class="flex-1 min-w-0 text-sm text-foreground">{name()}</Text>
       <View class="shrink-0">
         <Badge
@@ -106,7 +116,7 @@ function RuntimeRow(props: { runtime: RuntimeView; divided: boolean }) {
 function CheckRow(props: { check: DoctorCheck }) {
   const tone = () => CHECK_TONE[props.check.status];
   return (
-    <Row divided testID={`settings-check-${props.check.id}`}>
+    <Row testID={`settings-check-${props.check.id}`}>
       <Text class="flex-1 min-w-0 text-sm text-foreground">{t("device.doctorCheck." + props.check.id)}</Text>
       <View class="shrink-0">
         <Badge
@@ -135,18 +145,20 @@ export function DevicePanel(props: { device: DeviceView }) {
     <View testID="settings-device" class="flex-row flex-wrap items-start gap-6">
       <View class="flex-1 min-w-72 gap-6">
         <If when={attention().length > 0}>
-          <Section testID="settings-attention" title={t("device.attentionTitle")}>
+          <Section testID="settings-attention" kind="bare" title={t("device.attentionTitle")}>
             <Each of={attention()} key={(item) => `${item.kind}:${item.id}`}>
-              {(item, index) => <AttentionRow item={item()} divided={index() > 0} />}
+              {(item) => <AttentionItem item={item()} />}
             </Each>
           </Section>
         </If>
         <View class="gap-1.5">
           <Section title={t("device.thisDevice")}>
             <Row label={t("device.status")}>
-              <Text testID="settings-device-status" class="text-sm text-muted-foreground">{lifecycleText(props.device.lifecycle)}</Text>
+              <View testID="settings-device-status">
+                <Text class="text-sm text-muted-foreground">{lifecycleText(props.device.lifecycle)}</Text>
+              </View>
             </Row>
-            <Row divided label={t("device.active")}>
+            <Row label={t("device.active")}>
               <Text class="text-sm text-foreground">{formatNumber(props.device.activeTaskCount)}</Text>
             </Row>
           </Section>
@@ -174,7 +186,7 @@ export function DevicePanel(props: { device: DeviceView }) {
           }
         >
           <Each of={props.device.runtimes} key={(runtime) => runtime.id}>
-            {(runtime, index) => <RuntimeRow runtime={runtime()} divided={index() > 0} />}
+            {(runtime) => <RuntimeRow runtime={runtime()} />}
           </Each>
         </Section>
         <Section
