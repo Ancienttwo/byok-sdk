@@ -48,8 +48,7 @@ const DEVICE: DeviceView = {
 };
 
 /**
- * A started shell (Host `running` unless `host` says otherwise); `dreaming` answers `settings.get`, `save` the
- * `settings.setDreaming` call.
+ * A started shell with the Host `running`; `dreaming` answers `settings.get`, `save` the `settings.setDreaming` call.
  */
 function settingsShell(
   calls: Call[],
@@ -57,7 +56,6 @@ function settingsShell(
     device?: (params: any) => DeviceView | Promise<DeviceView>;
     dreaming?: () => DreamingSetting;
     save?: (setting: DreamingSetting) => unknown;
-    host?: { state: string };
   } = {},
 ) {
   return {
@@ -65,7 +63,7 @@ function settingsShell(
       "ByokShell.start": {
         started: true,
         alreadyStarted: false,
-        state: options.host ?? { state: "running", pid: 1, activeWork: 0 },
+        state: { state: "running", pid: 1, activeWork: 0 },
       },
       "ByokShell.call": (method: string, params: any) => {
         calls.push({ method, params });
@@ -602,13 +600,22 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(count(calls, "settings.setDreaming")).toBe(1);
   });
 
-  test("while the Host does not run, nothing loads and diagnostics export is disabled with its note", async () => {
+  test("while no Host runs (the start refused), nothing loads and diagnostics export is disabled with its note", async () => {
     const calls: Call[] = [];
+    // A starting, restarting, stopped or failed Host takes the whole window (#2701); Settings stays reachable only
+    // when no supervisor runs at all.
     const app = await open("../../../App.tsx", {
       platform: "macos",
       width: 1280,
       height: 900,
-      modules: settingsShell(calls, { host: { state: "starting" } }),
+      modules: {
+        "byok-nsh-adapter": {
+          ...settingsShell(calls)["byok-nsh-adapter"],
+          "ByokShell.start": () => {
+            throw Object.assign(new Error("No packaged Host binary"), { code: "host_exited" });
+          },
+        },
+      },
     });
     await app.keyboard.press("mod+,");
     await app.press("id:settings-nav-device");
