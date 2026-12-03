@@ -122,6 +122,13 @@ export function formatNumber(value: number, options?: Intl.NumberFormatOptions):
   return new Intl.NumberFormat(formattingLocale(), options).format(value);
 }
 
+/** A list row's time (#2698 D1): the time of day for today, else the short date. */
+export function formatListTime(at: number, now: number = Date.now()): string {
+  const day = (value: number) => new Date(value).toDateString();
+  const options: Intl.DateTimeFormatOptions = day(at) === day(now) ? { timeStyle: "short" } : { dateStyle: "short" };
+  return new Intl.DateTimeFormat(formattingLocale(), options).format(new Date(at));
+}
+
 export function formatDate(value: number | string): string {
   return new Intl.DateTimeFormat(formattingLocale(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }

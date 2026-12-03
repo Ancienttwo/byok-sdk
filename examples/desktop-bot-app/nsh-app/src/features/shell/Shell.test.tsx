@@ -150,6 +150,25 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitUntil(() => calls.some((call) => call.method === "k8.view" && call.params?.botId === "bot-b"));
   });
 
+  test("each Bot row previews its latest row with its time, or names its agent while it has none (#2698 D1)", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const now = Date.now();
+    const bots = [
+      { ...BOT_A, last: { kind: "reply", text: "Draft ready.", at: now } },
+      { ...BOT_B, last: { kind: "input", text: "Check this", at: now } },
+      { ...RETURNING_BOT, id: "bot-c", name: "Cleaner", last: { kind: "clear", at: now } },
+      { ...RETURNING_BOT, id: "bot-d", name: "Plain" },
+    ];
+    const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 820, modules: botShell(calls, bots) });
+    await app.waitFor("id:conv-bot-bot-a");
+    expect(app.shows("id:conv-bot-bot-a >> text:Draft ready.")).toBe(true);
+    expect(app.shows("id:conv-bot-bot-b >> text:You: Check this")).toBe(true);
+    expect(app.shows("id:conv-bot-bot-c >> text:Context cleared")).toBe(true);
+    expect(app.shows("id:conv-bot-bot-d >> text:claude")).toBe(true);
+    expect(app.shows("id:conv-bot-bot-a-time")).toBe(true);
+    expect(app.shows("id:conv-bot-bot-d-time")).toBe(false);
+  });
+
   test("Settings mode replaces the sidebar with its pages, keeps each page's cards, and Back returns to the Bots", async () => {
     const calls: { method: string; params: any }[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 820, modules: botShell(calls) });

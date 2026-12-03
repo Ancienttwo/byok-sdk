@@ -289,8 +289,8 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   (`inspector()`: `activity` · `profile` · `memory`, or `null` when closed) and the Bot search text are separate store
   signals, so settings and back keep them.
 - **Bots mode**: left `BotList` sidebar (`w-60`): New Bot (role menu, `mod+n`), Search field (`mod+f`; filters by Bot
-  name, role and agent), the Bot rows (name; second line the Agent/model label: D1 interim, no time; D2 interim, no
-  badge), and a footer with the live status pill (`HostStateBadge`) and the Settings gear (`mod+,`). On Windows and
+  name, role and agent), the Bot rows (name; second line the Host's preview of the latest row — `You: …`, the reply, Context
+  cleared, Turn ended — with its time, or the Agent/model label while there is none, #2698 D1; D2 interim, no badge), and a footer with the live status pill (`HostStateBadge`) and the Settings gear (`mod+,`). On Windows and
   Linux, which show no global menu bar, a `…` button at the top of the sidebar opens the same application menu items
   (`appMenuSections`). Centre: the conversation header (Bot name, Agent pill, More menu, inspector toggle) over the
   existing editor / transcript / composer. Right: the inspector (`w-70`), closed by default, toggled with `mod+alt+i`;

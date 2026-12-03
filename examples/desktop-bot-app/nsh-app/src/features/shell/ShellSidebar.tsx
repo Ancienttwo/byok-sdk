@@ -5,7 +5,8 @@ import type { MenuItem as DesktopMenuItem } from "nsh/desktop";
 import type { BotState } from "../../../../src/host/conversation/view.ts";
 import { appMenuSections, shortcutLabel, showsInWindowAppMenu } from "../../desktop.ts";
 import {
-  botModelLabel,
+  botPreviewText,
+  botPreviewTime,
   botQuery,
   botSearchRequests,
   chooseBot,
@@ -138,7 +139,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
           <ListItem
             testID={`conv-bot-${bot().id}`}
             title={bot().name}
-            description={botModelLabel(bot())}
+            description={botPreviewText(bot())}
             selected={bot().id === selectedBotId()}
             leading={<Avatar name={bot().name} size="md" accessibilityLabel="" />}
             accessibilityLabel={t("conversation.botLabel", {
@@ -147,17 +148,26 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
               status: t(`conversation.state.${bot().state}`),
             })}
             trailing={
-              <If when={STATE_GLYPHS[bot().state]}>
-                {(glyph) => (
-                  <View
-                    testID={`conv-bot-${bot().id}-state`}
-                    accessible
-                    accessibilityLabel={t(`conversation.state.${bot().state}`)}
-                  >
-                    <Text class={`text-xs font-semibold ${glyph().tone}`}>{glyph().symbol}</Text>
-                  </View>
-                )}
-              </If>
+              <View class="items-end gap-0.5">
+                <If when={botPreviewTime(bot())}>
+                  {(time) => (
+                    <Text testID={`conv-bot-${bot().id}-time`} class="text-xs text-muted-foreground">
+                      {time()}
+                    </Text>
+                  )}
+                </If>
+                <If when={STATE_GLYPHS[bot().state]}>
+                  {(glyph) => (
+                    <View
+                      testID={`conv-bot-${bot().id}-state`}
+                      accessible
+                      accessibilityLabel={t(`conversation.state.${bot().state}`)}
+                    >
+                      <Text class={`text-xs font-semibold ${glyph().tone}`}>{glyph().symbol}</Text>
+                    </View>
+                  )}
+                </If>
+              </View>
             }
             onPress={() => chooseBot(bot().id)}
           />

@@ -1,4 +1,4 @@
-import { formatNumber, t } from "./i18n.ts";
+import { formatListTime, formatNumber, t } from "./i18n.ts";
 import { errorText, restartSeconds } from "./statusCopy.ts";
 import { ByokShell } from "byok-nsh-adapter";
 import { appInfo, batch, resource, setColorScheme, signal, untracked } from "nsh";
@@ -544,6 +544,23 @@ export function setBotQuery(query: string): void {
 /** The model catalog label of a Bot's model (D1 interim: the list's second line). */
 export function botModelLabel(bot: BotView): string {
   return k8View()?.models.find((choice) => choice.id === bot.model)?.label ?? bot.model;
+}
+
+/**
+ * A Bot row's second line (#2698 D1): the latest visible row the Host previews, or the Agent/model label while the
+ * Bot has none.
+ */
+export function botPreviewText(bot: BotView): string {
+  const last = bot.last;
+  if (last === undefined) return botModelLabel(bot);
+  if (last.kind === "input") return t("shell.preview.input", { text: last.text });
+  if (last.kind === "reply") return last.text;
+  return t(last.kind === "clear" ? "shell.preview.clear" : "shell.preview.ended");
+}
+
+/** When the Bot's previewed row happened, as the list writes it; `null` while there is none. */
+export function botPreviewTime(bot: BotView): string | null {
+  return bot.last === undefined ? null : formatListTime(bot.last.at);
 }
 
 /** The Bots the sidebar lists, in its order: `k8.view`'s, filtered by the search text (name, role or model). */
