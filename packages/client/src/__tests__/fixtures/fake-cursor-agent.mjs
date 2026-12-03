@@ -1,11 +1,18 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { createInterface } from 'node:readline';
 
 const argv = process.argv.slice(2);
 const log = (fact) => appendFileSync(process.env.FAKE_CURSOR_LOG, `${JSON.stringify(fact)}\n`);
-log({ argv, pid: process.pid, credentialNames: Object.keys(process.env).filter(name => /^CURSOR_/i.test(name)), cwd: process.cwd() });
+log({
+  argv,
+  pid: process.pid,
+  credentialNames: Object.keys(process.env).filter(name => /^CURSOR_/i.test(name)),
+  cursorDirs: Object.fromEntries(Object.entries(process.env).filter(([name]) => /^CURSOR_(?:CONFIG|DATA)_DIR$/i.test(name))),
+  cwd: process.cwd(),
+});
 const invocation = argv.join(' ');
 if (invocation === '--version') {
   console.log(process.env.FAKE_CURSOR_VERSION ?? '2026.09.18-9a7762b');
@@ -59,10 +66,29 @@ async function prompt({ id, params }) {
   }
   if (instruction === 'wait') return;
   if (instruction === 'extensions') {
-    const names = ['cursor/update_todos', 'cursor/task', 'cursor/generate_image', 'cursor/ask_question', 'cursor/create_plan'];
+    const names = ['cursor/update_todos', 'cursor/task', 'cursor/generate_image'];
     const replies = await Promise.all(names.map(method => ask(method, { sessionId })));
     log({ refusals: replies.map(reply => reply.error?.code) });
     if (replies.some(reply => reply.error?.code !== -32601)) throw new Error('the client did not refuse the Cursor extensions');
+  }
+  if (instruction === 'plan' || instruction === 'plan-on-cancel') {
+    const reply = await ask('cursor/create_plan', { sessionId, title: 'Fixture plan' });
+    log({ planRefusal: reply.error?.code });
+    if (reply.error?.code !== -32601) throw new Error('the client did not refuse cursor/create_plan');
+    if (instruction === 'plan-on-cancel') return;
+  }
+  if (instruction === 'question') {
+    const reply = await ask('cursor/ask_question', { sessionId, prompt: 'Choose one' });
+    log({ questionRefusal: reply.error?.code });
+    if (reply.error?.code !== -32601) throw new Error('the client did not refuse cursor/ask_question');
+    if (process.env.FAKE_CURSOR_QUESTION_PERMISSION_FALLBACK) {
+      const fallback = await ask('session/request_permission', { sessionId, toolCall: { toolCallId: 'question', kind: 'other' },
+        options: [{ optionId: 'option-1', name: 'Option 1', kind: 'allow_once' }] });
+      log({ permission: fallback.result });
+      result(id, { stopReason: 'cancelled' });
+      active = undefined;
+      return;
+    }
   }
   if (instruction === 'terminal') {
     const terminal = await ask('terminal/create', { sessionId, command: process.execPath, args: ['-e', ''] });
@@ -73,7 +99,7 @@ async function prompt({ id, params }) {
     const reply = await ask('session/request_permission', { sessionId, toolCall: { toolCallId: 'shell', kind: 'execute' },
       options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }] });
     log({ permission: reply.result });
-    result(id, { stopReason: 'cancelled' });
+    result(id, { stopReason: process.env.FAKE_CURSOR_PERMISSION_END_TURN ? 'end_turn' : 'cancelled' });
     active = undefined;
     return;
   }
@@ -106,11 +132,26 @@ for await (const line of rl) {
       authMethods: [{ id: 'cursor_login', name: 'Cursor Login' }],
     }); break;
     case 'authenticate': throw new Error('SDK attempted to start Cursor login');
-    case 'session/load':
+    case 'session/load': {
+      const configDir = process.env.CURSOR_CONFIG_DIR;
+      if (configDir && !existsSync(path.join(configDir, 'acp-sessions', String(params?.sessionId ?? ''), 'store.db'))) {
+        error(id, -32002, 'Session not found');
+        break;
+      }
       text('old reply');
       result(id, { configOptions: configOptions() });
       break;
-    case 'session/new': result(id, { sessionId, configOptions: configOptions() }); break;
+    }
+    case 'session/new': {
+      const configDir = process.env.CURSOR_CONFIG_DIR;
+      if (configDir) {
+        const dir = path.join(configDir, 'acp-sessions', sessionId);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(path.join(dir, 'store.db'), 'fixture');
+      }
+      result(id, { sessionId, configOptions: configOptions() });
+      break;
+    }
     case 'session/close':
       process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result: {} }) + '\n', () => process.exit(0));
       break;
@@ -128,7 +169,7 @@ for await (const line of rl) {
     case 'session/prompt': void prompt(frame).catch(err => error(id, -32603, err.message)); break;
     case 'session/cancel':
       if (active !== undefined && !process.env.FAKE_CURSOR_IGNORE_CANCEL) {
-        result(active, { stopReason: 'cancelled' });
+        result(active, { stopReason: process.env.FAKE_CURSOR_END_TURN_ON_CANCEL ? 'end_turn' : 'cancelled' });
         active = undefined;
       }
       break;

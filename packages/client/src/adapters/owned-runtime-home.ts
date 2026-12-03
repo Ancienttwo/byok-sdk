@@ -23,6 +23,59 @@ export interface OwnedRuntimeHomeSpec {
   readonly agentStore: { readonly agentHome: string | undefined; readonly root: string; readonly entries: readonly string[]; readonly label: string };
 }
 
+async function symlinkOwnedEntry(
+  target: string,
+  linkPath: string,
+  type: 'dir' | 'file',
+  platform: NodeJS.Platform,
+  refuse: (reason: string, cause?: unknown) => Error,
+): Promise<void> {
+  try {
+    await fs.symlink(target, linkPath, type);
+  } catch (error) {
+    if (platform === 'win32' && (error as NodeJS.ErrnoException).code === 'EPERM') {
+      throw refuse(AGENT_USER_CONTEXT_WINDOWS_REMEDY, error);
+    }
+    throw error;
+  }
+}
+
+/** Ensures one Agent store directory is real inside `agentHome`, links it into `targetDir`, and returns its canonical path. */
+export async function linkAgentStoreEntry(input: {
+  readonly agentHome: string | undefined;
+  readonly root: string;
+  readonly entry: string;
+  readonly label: string;
+  readonly targetDir: string;
+  readonly refuse: (reason: string, cause?: unknown) => Error;
+  readonly platform?: NodeJS.Platform;
+}): Promise<string> {
+  const { agentHome, root, entry, label, targetDir, refuse, platform = process.platform } = input;
+  if (agentHome === undefined || agentHome === '') throw refuse(`the task has no sealed Agent home for its ${label}`);
+  const target = await ensureDirectoryNoSymlink(agentHome, path.join(agentHome, root, entry)).catch((error: unknown) => {
+    if (error instanceof AgentHomeResolutionError) throw refuse(`the Agent home ${label} is not a real directory inside the Agent home`, error);
+    throw error;
+  });
+  await symlinkOwnedEntry(target, path.join(targetDir, entry), 'dir', platform, refuse);
+  return target;
+}
+
+/** Ensures each Agent store directory is real inside `agentHome` and links it into `targetDir`. */
+export async function linkAgentStoreEntries(input: {
+  readonly agentHome: string | undefined;
+  readonly root: string;
+  readonly entries: readonly string[];
+  readonly label: string;
+  readonly targetDir: string;
+  readonly refuse: (reason: string, cause?: unknown) => Error;
+  readonly platform?: NodeJS.Platform;
+}): Promise<readonly string[]> {
+  const { entries, ...rest } = input;
+  const targets: string[] = [];
+  for (const entry of entries) targets.push(await linkAgentStoreEntry({ ...rest, entry }));
+  return targets;
+}
+
 /**
  * Builds a runtime's SDK-owned home in `dir` and returns it. Each entry is a
  * symbolic link, never a copy or a hard link, so a runtime that rewrites a
@@ -31,7 +84,8 @@ export interface OwnedRuntimeHomeSpec {
  * inside it. Every refusal is a non-retryable start failure.
  */
 export async function createOwnedRuntimeHome(spec: OwnedRuntimeHomeSpec, dir: string, platform: NodeJS.Platform = process.platform): Promise<string> {
-  const refuse = (reason: string) => new RuntimeExecutionFailure({ phase: 'start', retry: 'non-retryable', reason: `${spec.refusalPrefix}: ${reason}` });
+  const refuse = (reason: string, cause?: unknown) =>
+    new RuntimeExecutionFailure({ phase: 'start', retry: 'non-retryable', reason: `${spec.refusalPrefix}: ${reason}` }, cause === undefined ? undefined : { cause });
   const { agentHome } = spec.agentStore;
   if (agentHome === undefined || agentHome === '') throw refuse(`the task has no sealed Agent home for its ${spec.agentStore.label}`);
   let user: string;
@@ -49,31 +103,23 @@ export async function createOwnedRuntimeHome(spec: OwnedRuntimeHomeSpec, dir: st
   }
   const home = path.join(dir, spec.name);
   await fs.mkdir(home, { mode: 0o700 });
-  const link = async (target: string, name: string, type: 'dir' | 'file') => {
-    try {
-      await fs.symlink(target, path.join(home, name), type);
-    } catch (error) {
-      if (platform === 'win32' && (error as NodeJS.ErrnoException).code === 'EPERM') {
-        throw refuse(AGENT_USER_CONTEXT_WINDOWS_REMEDY);
-      }
-      throw error;
-    }
-  };
   for (const name of spec.linked) {
     const target = path.join(user, name);
     const stat = await fs.stat(target).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return undefined;
       throw error;
     });
-    if (stat !== undefined) await link(target, name, stat.isDirectory() ? 'dir' : 'file');
+    if (stat !== undefined) await symlinkOwnedEntry(target, path.join(home, name), stat.isDirectory() ? 'dir' : 'file', platform, refuse);
   }
-  for (const name of spec.agentStore.entries) {
-    const target = await ensureDirectoryNoSymlink(agentHome, path.join(agentHome, spec.agentStore.root, name)).catch((error: unknown) => {
-      if (error instanceof AgentHomeResolutionError) throw refuse(`the Agent home ${spec.agentStore.label} is not a real directory inside the Agent home`);
-      throw error;
-    });
-    await link(target, name, 'dir');
-  }
+  await linkAgentStoreEntries({
+    agentHome,
+    root: spec.agentStore.root,
+    entries: spec.agentStore.entries,
+    label: spec.agentStore.label,
+    targetDir: home,
+    refuse,
+    platform,
+  });
   return home;
 }
 

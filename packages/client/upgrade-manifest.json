@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "369de874c4209f692c488042fcf8eebb9444e244f79f49b31222e5c07836a62e"
+    "snapshotSha256": "0227b94d5638d29f3fb9204e3a2c247dc2a441ca7702f7db5cdbd51be33a4af6"
   },
   "configFields": {
     "status": "tracked",
@@ -192,6 +192,17 @@
         "export:@byok-sdk/client/adapters#RuntimeAccountUsageUnsupportedReason",
         "export:@byok-sdk/client/adapters#RuntimeAdapter"
       ]
+    },
+    {
+      "id": "cursor-session-store-retention",
+      "impact": "additive",
+      "summary": "The new expiring retention class cursor-session-store covers the ACP session stores a Cursor Agent task keeps under <Agent home>/.byok/cursor/acp-sessions/<sessionId>. A session directory is deleted once its newest write is older than DaemonConfig.storage.retention.ttlMs['cursor-session-store'] (default 31 days, or the session-ledger TTL plus one day if longer; an explicit value must be at least the session-ledger TTL plus one day), unless a live session ledger still names the session or its Agent home is running a task. A Host that switches exhaustively over retention class ids (ExpiringClassId or EXPIRING_CLASS_IDS) must add a branch for cursor-session-store. Resuming a pruned session fails through the existing missing-session path.",
+      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2579",
+      "items": [
+        "config:storage",
+        "export:@byok-sdk/client#ExpiringClassId",
+        "export:@byok-sdk/client#resolveStorageConfig"
+      ]
     }
   ],
   "changes": [
@@ -220,6 +231,13 @@
       "change": "added",
       "after": "optional schema-sha256=104780b58fa29a70",
       "entry": "task-scoped-skills-registry"
+    },
+    {
+      "item": "config:storage",
+      "change": "changed",
+      "before": "optional schema-sha256=0044d659c81fe859",
+      "after": "optional schema-sha256=03dd86d7c3bf50b8",
+      "entry": "cursor-session-store-retention"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration#BotCollaboration",
@@ -305,6 +323,11 @@
       "item": "export:@byok-sdk/client#DiagnosticsSnapshot",
       "change": "changed",
       "entry": "task-scoped-skills-registry"
+    },
+    {
+      "item": "export:@byok-sdk/client#ExpiringClassId",
+      "change": "changed",
+      "entry": "cursor-session-store-retention"
     },
     {
       "item": "export:@byok-sdk/client#MCP_TOOLSET_VALIDATION_ERROR_CODES",
@@ -470,6 +493,11 @@
       "item": "export:@byok-sdk/client#projectSkillPack",
       "change": "removed",
       "entry": "task-scoped-skills-pi-cutover"
+    },
+    {
+      "item": "export:@byok-sdk/client#resolveStorageConfig",
+      "change": "changed",
+      "entry": "cursor-session-store-retention"
     },
     {
       "item": "export:@byok-sdk/client/adapters#AgyAdapter",
