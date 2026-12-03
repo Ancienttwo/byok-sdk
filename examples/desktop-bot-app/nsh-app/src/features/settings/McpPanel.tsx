@@ -4,7 +4,7 @@ import type {
 } from "../../../../src/bridge/domains/settings.ts";
 import { t } from "../../i18n.ts";
 import { bridgeErrorText, toolsetRefusalText } from "../../statusCopy.ts";
-import { hostReady, isQuitting, pickExecutable, readToolsets, reloadToolsets, removeToolset, revealMcpSettings, saveToolset } from "../../store.ts";
+import { hostReady, isQuitting, pickExecutable, readToolsets, reloadToolsets, removeToolset, saveToolset } from "../../store.ts";
 import {
   Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Input, Select,
   Separator, Spinner, Switch, Textarea, type BadgeVariant,
@@ -311,7 +311,7 @@ function McpRegistry() {
 
 export function McpPanel() {
   return (
-    <View ref={revealMcpSettings}>
+    <View>
       <Card testID="settings-mcp-card">
         <CardHeader>
           <CardTitle>{t("mcp.title")}</CardTitle>

@@ -1,131 +1,266 @@
-import { t } from "../../i18n.ts";
-import { signal, Text, View } from "nsh";
-import brand from "../../../../brand.config.ts";
+import { rolePreset } from "../../../../brand.config.ts";
+import { appLocale, t } from "../../i18n.ts";
+import { effect, List, Text, View, type InputRef, type JSX } from "nsh";
+import type { MenuItem as DesktopMenuItem } from "nsh/desktop";
+import type { BotState } from "../../../../src/host/conversation/view.ts";
+import { appMenuSections, shortcutLabel, showsInWindowAppMenu } from "../../desktop.ts";
 import {
-  activeSection,
-  appearance,
-  describeHostState,
+  botPreviewText,
+  botPreviewTime,
+  botQuery,
+  botSearchRequests,
+  chooseBot,
+  consumeBotSearchRequest,
+  filteredBots,
   hostState,
-  isQuitting,
-  isRecoveryBusy,
+  k8View,
+  newBotMenuOpen,
+  openBots,
+  openSettings,
   previewHostState,
-  requestQuit,
-  restartHost,
-  setActiveSection,
-  setAppearance,
-  shellStart,
+  route,
+  selectedBotId,
+  setBotQuery,
+  setNewBotMenuOpen,
+  SETTINGS_PAGES,
+  startNewBot,
+  type SettingsPage,
 } from "../../store.ts";
-import { Button, HostStateBadge, ListItem, Separator, Tab, Tabs } from "../../ui/index.ts";
+import { Avatar, HostStateBadge, Icon, IconButton, Input, ListItem, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
 
-const PRIMARY_SECTIONS = ["conversation", "activity", "settings", "keys"] as const;
+/**
+ * Each Bot state's glyph (StatusGlyphs board): only the states that need the reader are coloured, and the label is
+ * always read out, so the state never relies on color alone. Idle shows none.
+ */
+const STATE_GLYPHS: Readonly<Record<BotState, { symbol: string; tone: string } | null>> = {
+  idle: null,
+  working: { symbol: "◐", tone: "text-muted-foreground" },
+  waiting: { symbol: "!", tone: "text-warning" },
+  profile_updating: { symbol: "↻", tone: "text-muted-foreground" },
+  runtime_unavailable: { symbol: "▲", tone: "text-destructive" },
+  archived: { symbol: "■", tone: "text-muted-foreground" },
+};
 
-/** Persistent desktop sidebar owning section selection, live Host status, appearance, and Quit. */
-export function ShellSidebar() {
-  const restarting = signal(false);
-
-  // The Gallery exists only in development builds (App.tsx); a release build folds this to hostState().
-  const badgeState = () =>
-    process.env.NODE_ENV !== "production" && activeSection() === "gallery"
-      ? (previewHostState() ?? hostState())
-      : hostState();
-
-  const canRestartHost = () => {
-    const state = hostState()?.state;
-    return state === "stopped" || state === "failed";
-  };
-
-  const handleRestartHost = () => {
-    if (restarting() || isQuitting() || isRecoveryBusy()) {
-      return;
-    }
-    restarting.set(true);
-    void restartHost().finally(() => {
-      restarting.set(false);
-    });
-  };
-
+/** The sidebar of the window (DESIGN.md §16): the Bot list in Bots mode, the settings pages in Settings mode. */
+export function ShellSidebar(props: { appMenu: () => readonly DesktopMenuItem[] }) {
   return (
-    <View class="basis-1/4 max-w-xs shrink-0 bg-sidebar border-r border-sidebar-border p-3 justify-between gap-4">
-      <View class="gap-3">
-        <View class="px-2 py-1 gap-0.5">
-          <Text class="text-sm font-semibold text-sidebar-foreground">{brand.productName}</Text>
-          <Text class="text-xs text-muted-foreground">{t("app.workspace")}</Text>
-        </View>
-        <View role="navigation" accessibilityLabel={t("app.navigation")} class="gap-1">
-          {PRIMARY_SECTIONS.map((section) => (
-            <ListItem
-              testID={`nav-${section}`}
-              title={t("section." + section)}
-              selected={activeSection() === section}
-              onPress={() => setActiveSection(section)}
-            />
-          ))}
-        </View>
-        {process.env.NODE_ENV !== "production" ? (
-          <View class="gap-3">
-            <Separator />
-            <ListItem
-              testID="nav-gallery"
-              title={t("gallery.title")}
-              selected={activeSection() === "gallery"}
-              onPress={() => setActiveSection("gallery")}
-            />
-          </View>
-        ) : null}
-      </View>
+    <View class="w-60 shrink-0 bg-sidebar border-r border-sidebar-border">
+      <If when={route().mode === "settings"} else={<BotList appMenu={props.appMenu} />}>
+        <SettingsNav />
+      </If>
+    </View>
+  );
+}
 
-      <View class="gap-3 pt-3 border-t border-sidebar-border">
-        <View class="gap-1.5">
-          <HostStateBadge testID="host-state-badge" state={badgeState()} />
-          <Text testID="sidebar-host-status" class="text-xs text-muted-foreground">
-            {describeHostState(hostState(), shellStart())}
-          </Text>
-        </View>
-        <If when={canRestartHost()}>
-          <Button
-            testID="sidebar-restart-host"
-            variant="secondary"
-            size="sm"
-            loading={restarting()}
-            disabled={restarting() || isQuitting() || isRecoveryBusy()}
-            onPress={handleRestartHost}
-          >
-            {t("host.restart")}
-          </Button>
+/** The live status pill shared by both sidebars. The Gallery's preview drives it in development builds only. */
+function StatusFooter(props: { children?: JSX.Element }) {
+  const badgeState = () =>
+    process.env.NODE_ENV !== "production" && route().mode === "gallery" ? (previewHostState() ?? hostState()) : hostState();
+  return (
+    <View class="h-13 shrink-0 flex-row items-center justify-between gap-2 px-3 border-t border-sidebar-border">
+      <HostStateBadge testID="host-state-badge" state={badgeState()} />
+      {props.children}
+    </View>
+  );
+}
+
+function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
+  let search: InputRef | undefined;
+  const bots = () => filteredBots();
+  const emptyText = () => {
+    const query = botQuery().trim();
+    return query === "" ? t("conversation.empty") : t("shell.noMatch", { query });
+  };
+  const view = (
+    <View role="navigation" accessibilityLabel={t("shell.bots")} class="flex-1">
+      <View class="h-13 shrink-0 flex-row items-center justify-between gap-2 px-3">
+        <If when={showsInWindowAppMenu()} else={<View />}>
+          <AppMenuButton items={props.appMenu} />
         </If>
-        <Tabs testID="appearance-tabs" accessibilityLabel={t("app.appearance")}>
-          <Tab
-            testID="theme-light"
-            selected={appearance() === "light"}
-            onPress={() => setAppearance("light")}
-          >
-            {t("app.light")}
-          </Tab>
-          <Tab
-            testID="theme-dark"
-            selected={appearance() === "dark"}
-            onPress={() => setAppearance("dark")}
-          >
-            {t("app.dark")}
-          </Tab>
-          <Tab
-            testID="theme-system"
-            selected={appearance() === "system"}
-            onPress={() => setAppearance("system")}
-          >
-            {t("app.system")}
-          </Tab>
-        </Tabs>
-        <Button
-          testID="quit-app-btn"
-          variant="outline"
-          size="sm"
-          disabled={isQuitting()}
-          onPress={requestQuit}
+        <Menu
+          testID="conv-new-menu"
+          open={newBotMenuOpen()}
+          onOpenChange={setNewBotMenuOpen}
+          trigger={
+            <IconButton
+              testID="conv-new-by-role"
+              icon="plus"
+              size="sm"
+              accessibilityLabel={t("shell.newBot")}
+              accessibilityHint={shortcutLabel("mod+n")}
+            />
+          }
         >
-          {isQuitting() ? t("app.quitting") : t("app.quit")}
-        </Button>
+          <Each of={k8View()?.roles ?? []} key={(role) => role.id}>
+            {(role) => (
+              <MenuItem
+                testID={`conv-new-${role().id}`}
+                label={rolePreset(role().id, appLocale()).label}
+                onSelect={() => {
+                  const { label, role: roleText, persona } = rolePreset(role().id, appLocale());
+                  startNewBot({ name: label, role: roleText, persona });
+                }}
+              />
+            )}
+          </Each>
+        </Menu>
       </View>
+      <View class="px-3 pb-2 flex-row items-center gap-2">
+        <View class="flex-1">
+          <Input
+            ref={(node) => {
+              search = node;
+            }}
+            testID="bot-search"
+            size="sm"
+            placeholder={t("shell.search")}
+            accessibilityLabel={t("shell.searchBots")}
+            value={botQuery()}
+            onChange={(e) => setBotQuery(e.value)}
+          />
+        </View>
+        <Text class="text-xs font-mono text-muted-foreground">{shortcutLabel("mod+f")}</Text>
+      </View>
+      <Text role="header" accessibilityLevel={2} class="px-4 pt-2 pb-1 text-xs font-semibold text-muted-foreground">
+        {t("shell.bots")}
+      </Text>
+      <List
+        testID="bot-list"
+        role="list"
+        accessibilityLabel={t("shell.bots")}
+        class="flex-1"
+        contentClass="px-2 gap-0.5"
+        each={bots()}
+        keyExtractor={(bot) => bot.id}
+        estimatedItemSize={52}
+        empty={<Text class="px-2 py-2 text-xs text-muted-foreground">{emptyText()}</Text>}
+      >
+        {(bot) => (
+          <ListItem
+            testID={`conv-bot-${bot().id}`}
+            title={bot().name}
+            description={botPreviewText(bot())}
+            selected={bot().id === selectedBotId()}
+            leading={<Avatar name={bot().name} size="md" accessibilityLabel="" />}
+            accessibilityLabel={t("conversation.botLabel", {
+              name: bot().name,
+              role: bot().role,
+              status: t(`conversation.state.${bot().state}`),
+            })}
+            trailing={
+              <View class="items-end gap-0.5">
+                <If when={botPreviewTime(bot())}>
+                  {(time) => (
+                    <Text testID={`conv-bot-${bot().id}-time`} class="text-xs text-muted-foreground">
+                      {time()}
+                    </Text>
+                  )}
+                </If>
+                <If when={STATE_GLYPHS[bot().state]}>
+                  {(glyph) => (
+                    <View
+                      testID={`conv-bot-${bot().id}-state`}
+                      accessible
+                      accessibilityLabel={t(`conversation.state.${bot().state}`)}
+                    >
+                      <Text class={`text-xs font-semibold ${glyph().tone}`}>{glyph().symbol}</Text>
+                    </View>
+                  )}
+                </If>
+              </View>
+            }
+            onPress={() => chooseBot(bot().id)}
+          />
+        )}
+      </List>
+      <StatusFooter>
+        <IconButton
+          testID="open-settings"
+          icon="settings"
+          size="sm"
+          accessibilityLabel={t("shell.settings")}
+          accessibilityHint={shortcutLabel("mod+,")}
+          onPress={() => openSettings()}
+        />
+      </StatusFooter>
+    </View>
+  );
+  // Find Bot (`mod+f`) focuses the field, also when it switched to Bots mode and so mounted this list.
+  effect(() => {
+    if (consumeBotSearchRequest(botSearchRequests())) search?.focus();
+  });
+  return view;
+}
+
+/**
+ * Windows and Linux show no global menu bar (Shortcuts board): the same application menu items open from this button,
+ * so each stays reachable with the keyboard alone. Their shortcuts work either way.
+ */
+function AppMenuButton(props: { items: () => readonly DesktopMenuItem[] }) {
+  const sections = () => appMenuSections(props.items());
+  return (
+    <Menu
+      testID="app-menu"
+      trigger={<IconButton testID="app-menu-btn" icon="more" size="sm" accessibilityLabel={t("shell.appMenu")} />}
+    >
+      <Each of={sections()} key={(section) => section[0]?.label ?? ""}>
+        {(section, index) => (
+          <View>
+            <If when={index() > 0}>
+              <MenuSeparator />
+            </If>
+            <Each of={section()} key={(entry) => entry.label}>
+              {(entry) => (
+                <MenuItem
+                  label={entry().label}
+                  checked={entry().checked ?? null}
+                  disabled={entry().disabled}
+                  shortcut={entry().shortcut === undefined ? undefined : shortcutLabel(entry().shortcut!)}
+                  onSelect={entry().onSelect}
+                />
+              )}
+            </Each>
+          </View>
+        )}
+      </Each>
+    </Menu>
+  );
+}
+
+const PAGE_TEST_IDS: Readonly<Record<SettingsPage, string>> = {
+  general: "settings-nav-general",
+  device: "settings-nav-device",
+  agents: "settings-nav-agents",
+  "agents/pi": "settings-nav-agents",
+  skills: "settings-nav-skills",
+  mcp: "settings-nav-mcp",
+  updates: "settings-nav-updates",
+  recovery: "settings-nav-recovery",
+};
+
+function SettingsNav() {
+  const current = () => {
+    const now = route();
+    return now.mode === "settings" ? (now.page === "agents/pi" ? "agents" : now.page) : null;
+  };
+  return (
+    <View role="navigation" accessibilityLabel={t("shell.settingsPages")} class="flex-1">
+      <View class="h-13 shrink-0 flex-row items-center px-2">
+        <ListItem testID="settings-back" title={t("shell.backToBots")} leading={<Icon name="chevronLeft" size="sm" class="text-primary" />} onPress={openBots} />
+      </View>
+      <View class="flex-1 px-2 gap-0.5">
+        <Each of={SETTINGS_PAGES} key={(page) => page}>
+          {(page) => (
+            <ListItem
+              testID={PAGE_TEST_IDS[page()]}
+              title={t(`settings.page.${page()}`)}
+              selected={current() === page()}
+              onPress={() => openSettings(page())}
+            />
+          )}
+        </Each>
+      </View>
+      <StatusFooter />
     </View>
   );
 }

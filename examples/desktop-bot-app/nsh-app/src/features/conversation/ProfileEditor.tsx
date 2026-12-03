@@ -5,7 +5,7 @@ import type { ModelChoice } from "../../../../src/host/conversation/catalog.ts";
 import type { BotProfile } from "../../../../src/host/store/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import {
-  archiveBot, hostReady, openMcpSettings, readDevice, readSkills, readToolsets, saveBot, setActiveSection,
+  archiveBot, hostReady, openMcpSettings, readDevice, readSkills, readToolsets, saveBot, openSettings,
 } from "../../store.ts";
 import { Badge, Button, Card, Dialog, Field, Input, Select, Spinner, Tab, Tabs, Textarea } from "../../ui/index.ts";
 import { runtimeSignInGuidance } from "../settings/runtimeStatus.ts";
@@ -326,7 +326,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
                 <If when={noneSelectable()}>
                   <View testID="conv-profile-no-agent" class="flex-row flex-wrap items-center gap-2">
                     <Text class="flex-1 text-xs text-muted-foreground">{t("profile.noAgent")}</Text>
-                    <Button testID="conv-profile-setup-pi" variant="outline" size="sm" onPress={() => setActiveSection("keys")}>
+                    <Button testID="conv-profile-setup-pi" variant="outline" size="sm" onPress={() => openSettings("agents/pi")}>
                       {t("profile.setupPi")}
                     </Button>
                   </View>

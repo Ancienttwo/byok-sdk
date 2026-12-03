@@ -416,7 +416,7 @@ describe("iOS-native theme tokens and src/ui variants (#2540, #2695)", () => {
     }
   });
 
-  test("App cold start in OS dark mode selects System Appearance in the sidebar", async () => {
+  test("App cold start in OS dark mode selects System Appearance on Settings › General", async () => {
     const app = await open("../../App.tsx", {
       platform: "macos",
       width: 1200,
@@ -429,6 +429,8 @@ describe("iOS-native theme tokens and src/ui variants (#2540, #2695)", () => {
       },
     });
 
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:appearance-tabs");
     expect(app.accessibility("id:theme-system")?.selected).toBe(true);
     expect(app.accessibility("id:theme-light")?.selected).toBe(false);
     expect(app.accessibility("id:theme-dark")?.selected).toBe(false);

@@ -13,7 +13,8 @@ import {
   reloadK8View,
   saveBot,
   selectBot,
-  setActiveSection,
+  openBots,
+  openSettings,
 } from "../../store.ts";
 import {
   Badge,
@@ -177,7 +178,7 @@ export function OnboardingScreen() {
         selectBot(profile.id);
         reloadK8View();
         dismissOnboarding();
-        setActiveSection("conversation");
+        openBots();
       });
     }
   };
@@ -185,7 +186,7 @@ export function OnboardingScreen() {
   const handlePiWithOwnKey = () => {
     batch(() => {
       dismissOnboarding();
-      setActiveSection("keys");
+      openSettings("agents/pi");
     });
   };
 

@@ -1,4 +1,4 @@
-import { Text, View, type JSX } from "nsh";
+import { signal, Text, View, type JSX } from "nsh";
 import {
   Menu as BaseMenu,
   MenuItem as BaseMenuItem,
@@ -6,6 +6,7 @@ import {
 } from "nsh/base";
 import { Icon, type IconName } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
+import { trackOverlay } from "./overlays.ts";
 import { cx, FOCUS_RING_CLASS, popoverSurfaceClass, radiusClass } from "./tokens.ts";
 
 export interface UiMenuProps {
@@ -18,6 +19,8 @@ export interface UiMenuProps {
 
 /** Context / dropdown command menu anchored to its trigger using unified popover styling. */
 export function Menu(props: UiMenuProps) {
+  const shown = signal(false);
+  trackOverlay(() => props.open ?? shown());
   return (
     <BaseMenu
       testID={props.testID}
@@ -27,7 +30,10 @@ export function Menu(props: UiMenuProps) {
       popupClass={cx(popoverSurfaceClass(), "min-w-44 p-1 gap-0.5", MOTION_CLASSES.popupTransition)}
       popupStartingClass={MOTION_CLASSES.popupStarting}
       popupEndingClass={MOTION_CLASSES.popupEnding}
-      onOpenChange={(e) => props.onOpenChange?.(e.open)}
+      onOpenChange={(e) => {
+        shown.set(e.open);
+        props.onOpenChange?.(e.open);
+      }}
     >
       {props.children}
     </BaseMenu>

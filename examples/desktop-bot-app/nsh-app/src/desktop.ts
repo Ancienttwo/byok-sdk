@@ -17,11 +17,12 @@ import type { SupervisedHostState } from "../../src/bridge/protocol.ts";
 import {
   bindMainWindow,
   hideMainWindow,
+  INSPECTOR_TABS,
   showMainWindow,
   trayStatusLabel,
-  type AppearanceMode,
+  type InspectorTab,
+  type SettingsPage,
   type ShellStart,
-  type WorkspaceSection,
 } from "./store.ts";
 
 export interface TrayMenuBuildOptions {
@@ -31,61 +32,106 @@ export interface TrayMenuBuildOptions {
   readonly recoveryBusy: boolean;
   readonly productName: string;
   readonly onShow: () => void;
-  readonly onRestartHost: () => void;
+  readonly onOpenSettings: (page?: SettingsPage) => void;
   readonly onQuit: () => void;
 }
 
+/** A Bot the View menu lists under `mod+1..9`, in the sidebar's (filtered) order. */
+export interface MenuBot {
+  readonly id: string;
+  readonly name: string;
+}
+
 export interface ApplicationMenuBuildOptions extends TrayMenuBuildOptions {
-  readonly activeSection: WorkspaceSection;
-  readonly appearance: AppearanceMode;
-  readonly onSelectSection: (section: WorkspaceSection) => void;
-  readonly onSelectAppearance: (mode: AppearanceMode) => void;
+  /** The sidebar's Bots, filtered, in order: the first nine get `mod+1..9`. */
+  readonly bots: readonly MenuBot[];
+  readonly selectedBotId: string | null;
+  /** The inspector's open tab, or null while it is closed. */
+  readonly inspector: InspectorTab | null;
+  /** A listed, not archived Bot is selected: Edit Bot… can open its profile. */
+  readonly botEditable: boolean;
+  /** That Bot can take commands too (the Host runs): Clear Context and Archive Bot… can act. */
+  readonly botActionable: boolean;
+  /** The selected Bot has a running Turn and no overlay is open, so Escape may stop it (DESIGN.md §16). */
+  readonly canStopTurn: boolean;
+  readonly onRestartHost: () => void;
+  readonly onNewBot: () => void;
+  readonly onFindBot: () => void;
+  readonly onEditBot: () => void;
+  readonly onClearContext: () => void;
+  readonly onStopTurn: () => void;
+  readonly onArchiveBot: () => void;
+  readonly onToggleInspector: () => void;
+  readonly onShowInspectorTab: (tab: InspectorTab) => void;
+  readonly onSelectBot: (id: string) => void;
+  /** Debug menu (development builds only). */
+  readonly onOpenGallery: () => void;
+  readonly onExportDiagnostics: () => void;
 }
 
 // No Host state means no supervisor yet (start pending) or none at all (start failed): a restart could only refuse
-// with host_exited, so the menu disables it as the sidebar hides its button.
+// with host_exited, so the menu disables it.
 function canRestartFromMenu(options: TrayMenuBuildOptions): boolean {
   return !options.quitting && !options.recoveryBusy && options.host !== null && options.host.state !== "starting";
 }
 
+const INSPECTOR_TAB_LABELS: Readonly<Record<InspectorTab, string>> = {
+  activity: "menu.activityTab",
+  profile: "menu.profileTab",
+  memory: "menu.memoryTab",
+};
+
 /**
- * Pure tray context menu builder wired strictly to unified store commands.
- * Matches Electron `trayMenu` semantics while adding explicit Host restart and Quit actions.
+ * The tray menu (Shortcuts board): the status line, then Open, Settings… and Quit. Restart Host lives in the
+ * application menu and the recovery card.
  */
 export function buildTrayMenuItems(options: TrayMenuBuildOptions): MenuItem[] {
-  const canRestart = canRestartFromMenu(options);
   return [
-    { label: t("menu.showProduct", { product: options.productName }), onSelect: options.onShow },
     { label: `${HOST_STATE_META[options.host?.state ?? (options.start.status === "failed" ? "stopped" : "starting")].symbol} ${trayStatusLabel(options.host, options.start)}`, disabled: true },
     { type: "separator" },
-    { label: t("host.restart"), disabled: !canRestart, onSelect: options.onRestartHost },
-    { type: "separator" },
+    { label: t("menu.openProduct", { product: options.productName }), onSelect: options.onShow },
+    { label: t("menu.settings"), onSelect: () => options.onOpenSettings() },
     { label: t("app.quit"), onSelect: options.onQuit },
   ];
 }
 
-/** Pure desktop application menu builder wired to store workspace & Host commands. */
+/**
+ * The application menu (Shortcuts board, D15). `mod` is Command on macOS and Ctrl elsewhere; `alt` is Option. A
+ * disabled item's shortcut chooses nothing, so each key follows its item's predicate.
+ */
 export function buildApplicationMenuItems(options: ApplicationMenuBuildOptions): MenuItem[] {
   const canRestart = canRestartFromMenu(options);
+  const macos = platform.os === "macos";
   return [
     {
       label: options.productName,
       submenu: [
-        ...(platform.os === "macos"
+        ...(macos
           ? [{ role: "about" as const, label: t("menu.about", { product: options.productName }) }, { type: "separator" as const }]
           : []),
-        { label: t("menu.showProduct", { product: options.productName }), onSelect: options.onShow },
+        { label: t("menu.settings"), shortcut: "mod+,", onSelect: () => options.onOpenSettings() },
+        { label: t("menu.checkUpdates"), onSelect: () => options.onOpenSettings("updates") },
+        { type: "separator" },
         {
           label: t("host.restart"),
-          // A disabled item's shortcut chooses nothing, so the key follows canRestartFromMenu too.
           shortcut: "mod+shift+r",
           disabled: !canRestart,
           onSelect: options.onRestartHost,
         },
         { type: "separator" },
-        platform.os === "macos"
+        ...(macos ? [{ role: "hide" as const, label: t("menu.hide", { product: options.productName }) }] : []),
+        macos
           ? { role: "quit", label: t("menu.quitProduct", { product: options.productName }) }
-          : { label: t("app.quit"), shortcut: "mod+q", onSelect: options.onQuit },
+          : { label: t("menu.quitProduct", { product: options.productName }), shortcut: "mod+q", onSelect: options.onQuit },
+      ],
+    },
+    {
+      label: t("menu.file"),
+      submenu: [
+        { label: t("menu.newBot"), shortcut: "mod+n", when: "auto", onSelect: options.onNewBot },
+        { label: t("menu.findBot"), shortcut: "mod+f", when: "auto", onSelect: options.onFindBot },
+        { type: "separator" },
+        { role: "close", label: t("menu.closeWindow") },
       ],
     },
     {
@@ -101,63 +147,128 @@ export function buildApplicationMenuItems(options: ApplicationMenuBuildOptions):
       ],
     },
     {
+      label: t("menu.bot"),
+      submenu: [
+        { label: t("menu.editBot"), shortcut: "mod+e", when: "auto", disabled: !options.botEditable, onSelect: options.onEditBot },
+        {
+          label: t("menu.clearContext"),
+          shortcut: "mod+shift+k",
+          when: "auto",
+          disabled: !options.botActionable,
+          onSelect: options.onClearContext,
+        },
+        { label: t("menu.stopTurn"), shortcut: "escape", disabled: !options.canStopTurn, onSelect: options.onStopTurn },
+        { type: "separator" },
+        { label: t("menu.archiveBot"), disabled: !options.botActionable, onSelect: options.onArchiveBot },
+      ],
+    },
+    {
       label: t("menu.view"),
       submenu: [
         {
-          label: t("section.conversation"),
-          shortcut: "mod+1",
+          label: t(options.inspector === null ? "menu.showInspector" : "menu.hideInspector"),
+          shortcut: "mod+alt+i",
           when: "auto",
-          checked: options.activeSection === "conversation",
-          onSelect: () => options.onSelectSection("conversation"),
+          onSelect: options.onToggleInspector,
         },
-        {
-          label: t("section.activity"),
-          shortcut: "mod+2",
-          when: "auto",
-          checked: options.activeSection === "activity",
-          onSelect: () => options.onSelectSection("activity"),
-        },
-        {
-          label: t("section.settings"),
-          shortcut: "mod+3",
-          when: "auto",
-          checked: options.activeSection === "settings",
-          onSelect: () => options.onSelectSection("settings"),
-        },
-        {
-          label: t("section.keys"),
-          shortcut: "mod+4",
-          when: "auto",
-          checked: options.activeSection === "keys",
-          onSelect: () => options.onSelectSection("keys"),
-        },
-        { type: "separator" },
-        {
-          label: t("menu.light"),
-          checked: options.appearance === "light",
-          onSelect: () => options.onSelectAppearance("light"),
-        },
-        {
-          label: t("menu.dark"),
-          checked: options.appearance === "dark",
-          onSelect: () => options.onSelectAppearance("dark"),
-        },
-        {
-          label: t("menu.system"),
-          checked: options.appearance === "system",
-          onSelect: () => options.onSelectAppearance("system"),
-        },
+        ...INSPECTOR_TABS.map((tab, index) => ({
+          label: t(INSPECTOR_TAB_LABELS[tab]),
+          shortcut: `mod+alt+${index + 1}`,
+          when: "auto" as const,
+          checked: options.inspector === tab,
+          onSelect: () => options.onShowInspectorTab(tab),
+        })),
+        ...(options.bots.length > 0 ? [{ type: "separator" as const }] : []),
+        ...options.bots.slice(0, 9).map((bot, index) => ({
+          label: bot.name,
+          shortcut: `mod+${index + 1}`,
+          when: "auto" as const,
+          checked: options.selectedBotId === bot.id,
+          onSelect: () => options.onSelectBot(bot.id),
+        })),
       ],
     },
     {
       label: t("menu.window"),
       submenu: [
         { role: "minimize", label: t("menu.minimize") },
-        ...(platform.os === "macos" ? [{ role: "zoom" as const, label: t("menu.zoom") }] : []),
-        { role: "close", label: t("common.close") },
+        ...(macos ? [{ role: "zoom" as const, label: t("menu.zoom") }] : []),
       ],
     },
+    ...(process.env.NODE_ENV !== "production"
+      ? [
+          {
+            label: t("menu.debug"),
+            submenu: [
+              // Development builds only: a shortcut lets the headless tests reach the Gallery as a person does.
+              { label: t("menu.gallery"), shortcut: "mod+alt+shift+g", onSelect: options.onOpenGallery },
+              { label: t("recovery.export"), onSelect: options.onExportDiagnostics },
+            ],
+          },
+        ]
+      : []),
   ];
+}
+
+/** One item of the in-window application menu: what the `…` button lists where no global menu bar shows. */
+export interface AppMenuEntry {
+  readonly label: string;
+  readonly shortcut?: string;
+  readonly checked?: boolean;
+  readonly disabled: boolean;
+  readonly onSelect: () => void;
+}
+
+/**
+ * The application menu as sections for the in-window `…` menu on Windows and Linux, which show no global menu bar
+ * (Shortcuts board): one section per top-level menu, its own items only. Role items (Undo, Minimize, Close Window…)
+ * are the platform's and keep their own keys, so they are left out.
+ */
+export function appMenuSections(items: readonly MenuItem[]): AppMenuEntry[][] {
+  const sections: AppMenuEntry[][] = [];
+  for (const item of items) {
+    if ("type" in item || item.submenu === undefined) continue;
+    const entries: AppMenuEntry[] = [];
+    for (const entry of item.submenu) {
+      if (!entry || "type" in entry || entry.role !== undefined || entry.onSelect === undefined || entry.label === undefined) {
+        continue;
+      }
+      entries.push({
+        label: entry.label,
+        ...(entry.shortcut === undefined ? {} : { shortcut: entry.shortcut }),
+        ...(entry.checked === undefined ? {} : { checked: entry.checked }),
+        disabled: entry.disabled === true,
+        onSelect: entry.onSelect,
+      });
+    }
+    if (entries.length > 0) sections.push(entries);
+  }
+  return sections;
+}
+
+const MAC_KEY_SYMBOLS: Readonly<Record<string, string>> = { mod: "⌘", cmd: "⌘", alt: "⌥", shift: "⇧", ctrl: "⌃" };
+const OTHER_KEY_NAMES: Readonly<Record<string, string>> = { mod: "Ctrl", cmd: "Win", alt: "Alt", shift: "Shift", ctrl: "Ctrl" };
+const KEY_NAMES: Readonly<Record<string, string>> = { escape: "Esc", enter: "Return", space: "Space", tab: "Tab" };
+
+/**
+ * Whether the window carries its own `…` application menu button: Windows and Linux show no global menu bar, macOS
+ * does (Shortcuts board). Components ask this and never read `platform` themselves.
+ */
+export const showsInWindowAppMenu = (): boolean => platform.os !== "macos";
+
+/** A keystroke as the platform writes it: `⇧⌘K` on macOS, `Ctrl+Shift+K` elsewhere. */
+export function shortcutLabel(shortcut: string, os: string = platform.os): string {
+  const parts = shortcut.split("+");
+  const key = parts.pop() ?? "";
+  const keyName = KEY_NAMES[key] ?? key.toUpperCase();
+  if (os === "macos") {
+    const order = ["ctrl", "alt", "shift", "mod", "cmd"];
+    const modifiers = [...parts].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    return modifiers.map((part) => MAC_KEY_SYMBOLS[part] ?? part).join("") + keyName;
+  }
+  const order = ["mod", "ctrl", "cmd", "alt", "shift"];
+  const modifiers = [...parts].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  return [...modifiers.map((part) => OTHER_KEY_NAMES[part] ?? part), keyName].join("+");
 }
 
 /** Synchronizes the desktop system tray and application menu from reactive store state. */

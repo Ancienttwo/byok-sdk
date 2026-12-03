@@ -107,11 +107,11 @@ describe("OnboardingScreen (#2547)", () => {
     expect(app.shows("text:Host busy saving")).toBe(false);
     expect(app.shows("id:onboarding-screen")).toBe(true);
 
-    // Retry sends the exact same generated id and transitions to Conversation with the Bot selected.
+    // Retry sends the exact same generated id and transitions to the Bots with the Bot selected.
     await app.press("id:onboarding-continue");
     await app.waitFor("id:onboarding-screen", { state: "gone" });
     await app.waitFor("id:conversation-section");
-    expect(app.accessibility("id:nav-conversation")?.selected).toBe(true);
+    expect(app.shows("id:settings-section")).toBe(false);
 
     const savePayloads = calls.filter((call) => call.method === "k8.saveBot").map((call) => call.params);
     expect(savePayloads).toHaveLength(2);
@@ -251,7 +251,8 @@ describe("OnboardingScreen (#2547)", () => {
     await app.press("id:onboarding-pi-key");
     await app.waitFor("id:onboarding-screen", { state: "gone" });
     await app.waitFor("id:keys-screen");
-    expect(app.accessibility("id:nav-keys")?.selected).toBe(true);
+    expect(app.shows("id:settings-page-agents-pi")).toBe(true);
+    expect(app.accessibility("id:settings-nav-agents")?.selected).toBe(true);
   });
 
   test("never shows onboarding or calls settings.device when a Bot (even archived) or a Pi key profile exists", async () => {
@@ -276,7 +277,7 @@ describe("OnboardingScreen (#2547)", () => {
       }),
     });
 
-    await archivedApp.waitFor("id:keys-screen");
+    await archivedApp.waitFor("id:conversation-section");
     expect(archivedApp.shows("id:onboarding-screen")).toBe(false);
     expect(count(archivedCalls, "settings.device")).toBe(0);
 
@@ -300,7 +301,7 @@ describe("OnboardingScreen (#2547)", () => {
       }),
     });
 
-    await keyProfileApp.waitFor("id:keys-screen");
+    await keyProfileApp.waitFor("id:conversation-section");
     expect(keyProfileApp.shows("id:onboarding-screen")).toBe(false);
     expect(count(keyProfileCalls, "settings.device")).toBe(0);
   });

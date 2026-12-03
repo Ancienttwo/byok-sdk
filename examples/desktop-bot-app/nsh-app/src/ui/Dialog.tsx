@@ -2,6 +2,7 @@ import { cleanup, effect, Text, untracked, View, type JSX, type ViewRef } from "
 import { AlertDialog, Dialog as BaseDialog, type AlertDialogOptions } from "nsh/base";
 import { IconButton } from "./Button.tsx";
 import { dialogAnimation } from "./motion.ts";
+import { trackOverlay } from "./overlays.ts";
 import { cx, popoverSurfaceClass } from "./tokens.ts";
 
 export interface UiDialogProps {
@@ -23,6 +24,7 @@ export interface UiDialogProps {
 export function Dialog(props: UiDialogProps) {
   let closeButton: ViewRef | undefined;
   let wasOpen = false;
+  trackOverlay(() => props.open);
   cleanup(() => {
     closeButton = undefined;
   });
