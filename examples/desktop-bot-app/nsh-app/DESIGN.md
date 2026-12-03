@@ -388,7 +388,7 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
   holding the commands' text. `taskId` is read from the latest view each time; it changes when K8 runs the Turn again.
 - **Approval card** (each `working.approvals[]` entry): a question title, what will happen and on which computer, that
   approving covers this one request and cannot be undone from here, a "Technical details" disclosure (the request's
-  own summary, device id, task id), and "Don’t …" (reject) before the approve action. A `warning` 1 px outline marks it.
+  own summary, device id, task id), and "Don’t …" (reject) before the approve action. A `warning` 1 px outline marks it (`Surface tone="warningOutline"`).
   The decision runs through the same store state and `activity.approve` / `activity.reject` call as the inspector's
   Activity card (`decision.ts`), without the inspector's extra OS alert: the card is the question.
 - **Composer**: `Textarea variant="composer"` (56 pt, composer radius) and one round button that is Send (filled
