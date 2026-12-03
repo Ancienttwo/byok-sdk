@@ -53,7 +53,9 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<K
   const service = new ConversationService({
     conversation, store, server: context.server, brand, models: () => catalog.choices, changed: context.changed,
     agentHomes: agentHomesDir(context), checkToolsets: (ids, revision) => toolsets.checkBotToolsets(ids, revision),
+    pendingApprovals: () => context.tasks.approvals(),
   });
+  context.tasks.bindOwners(() => conversation.taskOwners());
   const unsubscribe = context.profiles.subscribe(async profiles => {
     const next = catalogOf(profiles);
     await conversation.setModels(next.models);

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ByokServer } from '@byok-sdk/server';
 import type { HostContext } from '../domains.ts';
+import { TaskLinks } from '../task-links.ts';
 import { createActivityDomain } from './domain.ts';
 
 type Tasks = ByokServer['tasks'];
@@ -46,21 +47,29 @@ const activity = {
     ],
   }],
 } as unknown as Awaited<ReturnType<Tasks['activity']>>;
-const approvals = {
-  tenantId: 'tenant', taskId: 'task-1', dropped: 0, cursor: 1,
-  entries: [{ taskId: 'task-1', sourceEnvelopeId: 'approval-1', revision: 1, receivedAt: NOW, event: { type: 'approval_requested', approvalId: 'ap-1', summary: 'Write?' } }],
-} as unknown as Awaited<ReturnType<Tasks['approvalTimeline']>>;
+type ApprovalEvent = { type: 'approval_requested'; approvalId: string; summary: string } | { type: 'approval_resolved'; approvalId: string; decision: 'approve' };
+/** An approval timeline of one task with these events, in order. */
+const timeline = (taskId: string, events: readonly ApprovalEvent[]) => ({
+  tenantId: 'tenant', taskId, dropped: 0, cursor: events.length,
+  entries: events.map((event, index) => ({
+    taskId, sourceEnvelopeId: `${taskId}-approval-${index}`, revision: index + 1, receivedAt: NOW,
+    event: event.type === 'approval_resolved' ? { ...event, resolvedBy: 'local', at: NOW } : event,
+  })),
+}) as unknown as Awaited<ReturnType<Tasks['approvalTimeline']>>;
+const approvals = timeline('task-1', [{ type: 'approval_requested', approvalId: 'ap-1', summary: 'Write?' }]);
 
-function domain(events: Tasks['events']) {
+function domain(events: Tasks['events'], options: { taskIds?: readonly string[]; timelines?: Record<string, ReturnType<typeof timeline>>; links?: TaskLinks } = {}) {
   const changed = vi.fn();
   const approve = vi.fn<Tasks['approve']>(async () => {});
+  const timelines = options.timelines ?? { 'task-1': approvals };
   const tasks = {
     events, approve, reject: vi.fn(),
     activity: async (taskId: string) => taskId === 'task-1' ? activity : undefined,
-    approvalTimeline: async (taskId: string) => taskId === 'task-1' ? approvals : undefined,
+    approvalTimeline: async (taskId: string) => timelines[taskId],
   };
-  const server = { events: createdEvents(['task-0', 'task-1']), tasks } as unknown as ByokServer;
-  return { changed, approve, created: createActivityDomain({ server, changed } as unknown as HostContext) };
+  const server = { events: createdEvents(options.taskIds ?? ['task-0', 'task-1']), tasks } as unknown as ByokServer;
+  const links = options.links ?? new TaskLinks();
+  return { changed, approve, links, created: createActivityDomain({ server, changed, tasks: links } as unknown as HostContext) };
 }
 
 describe('activity domain', () => {
@@ -78,6 +87,46 @@ describe('activity domain', () => {
     await expect(handlers['activity.approve']({ taskId: 'task-1' })).rejects.toMatchObject({ code: 'invalid_params' });
     await handlers['activity.approve']({ taskId: 'task-1', approvalId: 'ap-1' });
     expect(approve).toHaveBeenCalledWith('task-1', { approvalId: 'ap-1' });
+    await close!();
+  });
+
+  it('links each card to its Bot and Turn and counts a Bot\'s pending approvals as the sum over its cards (#2698 D2)', async () => {
+    const links = new TaskLinks();
+    links.bindOwners(() => new Map([
+      ['task-1', { botId: 'writer', turnId: 'turn-1' }], ['task-2', { botId: 'writer', turnId: 'turn-2' }],
+      ['task-3', { botId: 'reviewer', turnId: 'turn-3' }], ['task-4', { botId: 'reviewer' }],
+    ]));
+    const { changed, created } = domain(feed(), {
+      links, taskIds: ['task-0', 'task-1', 'task-2', 'task-3', 'task-4'],
+      timelines: {
+        // An unowned task's approval counts on its card and for no Bot.
+        'task-0': timeline('task-0', [{ type: 'approval_requested', approvalId: 'ap-0', summary: 'Deploy?' }]),
+        'task-1': approvals,
+        'task-2': timeline('task-2', [
+          { type: 'approval_requested', approvalId: 'ap-2', summary: 'Run git push?' }, { type: 'approval_requested', approvalId: 'ap-5', summary: 'Tag v1?' },
+          { type: 'approval_requested', approvalId: 'ap-3', summary: 'Read?' }, { type: 'approval_resolved', approvalId: 'ap-3', decision: 'approve' },
+        ]),
+        'task-3': timeline('task-3', [{ type: 'approval_requested', approvalId: 'ap-4', summary: 'Edit?' }, { type: 'approval_resolved', approvalId: 'ap-4', decision: 'approve' }]),
+      },
+    });
+    const { handlers, close } = await created;
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(10));
+
+    const cards = await handlers['activity.cards'](undefined);
+    expect(cards.map(card => [card.taskId, card.botId, card.turnId, card.summary.pendingApprovals])).toEqual([
+      ['task-4', 'reviewer', undefined, 0], ['task-3', 'reviewer', 'turn-3', 0], ['task-2', 'writer', 'turn-2', 2],
+      ['task-1', 'writer', 'turn-1', 1], ['task-0', undefined, undefined, 1],
+    ]);
+    expect(await handlers['activity.card']({ taskId: 'task-2' })).toMatchObject({ botId: 'writer', turnId: 'turn-2' });
+
+    const pending = await links.approvals();
+    const sums = new Map<string, number>();
+    for (const card of cards) if (card.botId !== undefined) sums.set(card.botId, (sums.get(card.botId) ?? 0) + card.summary.pendingApprovals);
+    for (const botId of sums.keys()) expect(pending.byBot.get(botId) ?? 0).toBe(sums.get(botId));
+    expect([...pending.byBot]).toEqual([['writer', 3]]);
+    expect(new Map(pending.byTask)).toEqual(new Map([
+      ['task-1', [{ approvalId: 'ap-1', summary: 'Write?' }]], ['task-2', [{ approvalId: 'ap-2', summary: 'Run git push?' }, { approvalId: 'ap-5', summary: 'Tag v1?' }]],
+    ]));
     await close!();
   });
 
