@@ -37,8 +37,8 @@ export type ThreadReason =
   | { readonly kind: 'delegation'; readonly botId: string; readonly threadId: string; readonly count: number }
   /** A routine thread's next run, epoch ms. */
   | { readonly kind: 'scheduled'; readonly nextRunAt: number }
-  /** A watch thread's last check, epoch ms. */
-  | { readonly kind: 'checked'; readonly lastCheckedAt: number };
+  /** A watch thread with nothing else to show (ADR-059 D7): paused or active, and its last check, epoch ms. */
+  | { readonly kind: 'watch'; readonly state: 'active' | 'paused'; readonly lastCheckedAt?: number };
 
 /** One thread as the board, the Threads tab, a thread's header and a thread card show it. */
 export interface ThreadSummary {
@@ -59,6 +59,11 @@ export interface ThreadSummary {
   readonly parent?: { readonly threadId: string; readonly title: string | null };
   /** Pending tool approvals of the thread's running work. A fact beside the status, never a status of its own. */
   readonly approvals: number;
+  /**
+   * Ready for review: the end position (K8's `endSeq`) of the Turn that made it so. A later Turn end makes the thread
+   * ready again with a greater value, even when that Turn wrote no transcript row.
+   */
+  readonly reviewSeq?: number;
   /** The thread's latest transcript row, else its creation, epoch ms. */
   readonly at: number;
 }
@@ -155,7 +160,8 @@ export class ThreadIndex {
         ...(words === undefined ? {} : { reason: words }), ...(note === undefined ? {} : { note }),
         ...(delegator === undefined ? {} : { from: delegator }),
         ...(parent === undefined ? {} : { parent: { threadId: parent, title: titleOf(parent) } }),
-        approvals: approvals.get(thread.id) ?? 0, at: sources.times.get(thread.id) ?? thread.createdAt,
+        approvals: approvals.get(thread.id) ?? 0, ...(reason?.kind === 'reply' ? { reviewSeq: reason.seq } : {}),
+        at: sources.times.get(thread.id) ?? thread.createdAt,
       });
     }
   }
@@ -183,7 +189,7 @@ export class ThreadIndex {
           : { kind: 'delegation', botId: first.toBotId, threadId: delegationThreadId(first.id), count: reason.delegationIds.length };
       }
       case 'scheduled': return { kind: 'scheduled', nextRunAt: reason.nextRunAt };
-      case 'watch': return reason.lastCheckedAt === undefined ? undefined : { kind: 'checked', lastCheckedAt: reason.lastCheckedAt };
+      case 'watch': return { kind: 'watch', state: reason.state, ...(reason.lastCheckedAt === undefined ? {} : { lastCheckedAt: reason.lastCheckedAt }) };
       // This Host has no connectors (conversation.ts), so no card of it runs an external action (ADR-058 D4).
       case 'running': case 'reply': case 'closed': case 'action': return undefined;
     }

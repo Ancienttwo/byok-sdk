@@ -333,19 +333,20 @@ function ActivityPill(props: { bot: BotView; activity: NonNullable<BotView["acti
 }
 
 /**
- * Marks the thread shown viewed while it is ready for review (ADR-057 D6), once for each Turn end that made it so: the
- * Host's next view says idle, and a later end makes it ready for review again with a newer time.
+ * Marks the thread shown viewed while it is ready for review (ADR-057 D6), once for each Turn end that made it so. The
+ * key is that end's position (`reviewSeq`), not the transcript time: a Turn can end without writing a row.
  */
 function markShownThreadViewed(): void {
   const marked = new Set<string>();
   effect(() => {
     const current = selectedThread();
     if (current === undefined || current.thread.status !== "ready_for_review" || !hostReady()) return;
-    const key = `${current.threadId}:${current.thread.at}`;
+    const id = current.threadId;
+    const key = `${id}:${current.thread.reviewSeq ?? ""}`;
     if (marked.has(key)) return;
     marked.add(key);
     // A failed mark leaves the thread ready for review; the next view of it marks again.
-    untracked(() => void markThreadViewed(current.threadId).catch(() => marked.delete(key)));
+    untracked(() => void markThreadViewed(id).catch(() => marked.delete(key)));
   });
 }
 
