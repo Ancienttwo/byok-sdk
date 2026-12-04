@@ -364,7 +364,10 @@
         "export:@byok-sdk/protocol/watch#watchConfigSchema",
         "export:@byok-sdk/protocol/watch#watchDraftSchemas",
         "export:@byok-sdk/protocol/watch#watchDurationMinutes",
-        "export:@byok-sdk/protocol/watch#watchLocalDate"
+        "export:@byok-sdk/protocol/watch#watchLocalDate",
+        "export:@byok-sdk/protocol/watch#WatchGenerationRequest",
+        "export:@byok-sdk/protocol/watch#WatchGenerationState",
+        "export:@byok-sdk/protocol/watch#parseWatchGenerationState"
       ]
     },
     {
@@ -418,7 +421,9 @@
         "export:@byok-sdk/watch-worker/inbox#WebSocketLike",
         "export:@byok-sdk/watch-worker/inbox#createWatchInboxReader",
         "export:@byok-sdk/watch-worker/inbox#generateWatchInboxKey",
-        "export:@byok-sdk/watch-worker/inbox#watchInboxKeyHash"
+        "export:@byok-sdk/watch-worker/inbox#watchInboxKeyHash",
+        "export:@byok-sdk/watch-worker/custody#resumeWatchGeneration",
+        "export:@byok-sdk/watch-worker/custody#sealWatchGeneration"
       ]
     },
     {
@@ -2013,12 +2018,12 @@
     {
       "item": "export:@byok-sdk/protocol/watch#WatchGenerationRequest",
       "change": "added",
-      "entry": null
+      "entry": "watch-protocol-contract"
     },
     {
       "item": "export:@byok-sdk/protocol/watch#WatchGenerationState",
       "change": "added",
-      "entry": null
+      "entry": "watch-protocol-contract"
     },
     {
       "item": "export:@byok-sdk/protocol/watch#WatchHealth",
@@ -2153,7 +2158,7 @@
     {
       "item": "export:@byok-sdk/protocol/watch#parseWatchGenerationState",
       "change": "added",
-      "entry": null
+      "entry": "watch-protocol-contract"
     },
     {
       "item": "export:@byok-sdk/protocol/watch#parseWatchInboxAckResult",
@@ -2323,7 +2328,7 @@
     {
       "item": "export:@byok-sdk/watch-worker/custody#resumeWatchGeneration",
       "change": "added",
-      "entry": null
+      "entry": "watch-worker-package"
     },
     {
       "item": "export:@byok-sdk/watch-worker/custody#rotateWatchInboxKey",
@@ -2333,7 +2338,7 @@
     {
       "item": "export:@byok-sdk/watch-worker/custody#sealWatchGeneration",
       "change": "added",
-      "entry": null
+      "entry": "watch-worker-package"
     },
     {
       "item": "export:@byok-sdk/watch-worker/custody#upgradeWatchTemplate",
