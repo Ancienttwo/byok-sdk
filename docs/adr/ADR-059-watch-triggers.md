@@ -10,7 +10,7 @@ appliesTo:
 # ADR-059：监察触发（watch）
 
 > **来源与追踪**：[#2710](https://github.com/Ancienttwo/byok-sdk/issues/2710)，总 issue [#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707) 阶段 5。改版方案文档：[byok-sdk 桌面端 UI/UX 改版方案](https://claude.ai/artifact/No9vaadDX7QRsdJNrAPGBJ) 的 Routines 一节；技能草稿 `cloudflare-watch-routines/SKILL.md`（项目共享文件夹）。
-> **承接**：[ADR-057](./ADR-057-bot-threads.md)（线程、`threadStatus`、D8 的 routine 时间点模型不变）；[ADR-058](./ADR-058-external-effect-tools.md)（#2709，[PR #2718](https://github.com/Ancienttwo/byok-sdk/pull/2718)，外部操作工具）定「写到用户 Cloudflare 账号的动作都是 `confirmable_action`，由 `byok-cloudflare-custody` 角色进程执行，connector 是 `start` + `settleCard` 两段」，以及 `cloudflare_connect`、`cloudflare_upgrade_template`、`cloudflare_put_secret`、`cloudflare_disconnect` 四个分支。本 ADR 只引用它，不重复。
+> **承接**：[ADR-057](./ADR-057-bot-threads.md)（线程、`threadStatus`、D8 的 routine 时间点模型不变）；[ADR-058](./ADR-058-external-effect-tools.md)（#2709，[PR #2718](https://github.com/Ancienttwo/byok-sdk/pull/2718)，外部操作工具）定「写到用户 Cloudflare 账号的动作都是 `confirmable_action`，由 `byok-cloudflare-custody` 角色进程执行，connector 是 `start` + `settleCard` 两段」，以及 `cloudflare_connect`、`cloudflare_upgrade_template`、`cloudflare_put_secret`、`cloudflare_rotate_inbox_key`、`cloudflare_disconnect` 五个分支。本 ADR 只引用它，不重复。
 > **评审**：2026-12-04 四席只读 council（agy · gemini-4-carbon、codex · gpt-6-astra、两席 Claude fable）对 Routines 的共同意见是本 ADR 的输入：
 > - 桌面唤醒走出站拉取，不用 Tunnel，不开入站端口；
 > - 凭据由 custody 持有，不进 Host 内存，也不进模型；
@@ -127,9 +127,9 @@ appliesTo:
 - **离线补送。** 设备关机或睡眠时，Worker 照常检查，命中留在收件箱。每个 Watch 最多 `WATCH_INBOX_PER_WATCH = 16` 条未 ack 的命中。到了上限，这个 Watch 暂停检查，状态是 `inbox_full`，ack 之后自动恢复。所以命中不会被丢掉，也不会为看不到的命中继续花额度。
 - **凭据。**
   - Host 持有的唯一凭据是每个绑定一把的 inbox key（256 位随机数）。它只能调用上面五个接口：读、ack、状态、试跑、门铃。改不了配置，也碰不到数据源密钥。
-  - inbox key 由 `byok-cloudflare-custody` 角色在 `cloudflare_connect` 时生成，Worker 只存它的 SHA-256（Worker secret）；明文交给 Host 保存。
+  - inbox key 是 Host 自己的凭据，由 Host 生成并保存。Host 只把它的 SHA-256 作为 `cloudflare_connect` 的输入交给 `byok-cloudflare-custody` 角色，角色把哈希写成 Worker secret。角色不向外交出任何密钥（ADR-058 D7），Host 本来就要用这把 key 读收件箱，所以这样不增加暴露。
   - 写配置和暂停、恢复、移除用 `PUT /v1/watches/:id` 等 admin 接口，鉴权用 admin key。admin key、Cloudflare token 和数据密钥都只在 custody 角色进程里（ADR-058）。
-  - 轮换：owner 在设置里轮换时，由同一个角色执行一次 ADR-058 的 Cloudflare 写操作，写入新的哈希，旧 key 立即失效，Host 用新 key 重连。`cloudflare_disconnect` 之后 Host 删除 inbox key，停止读取。
+  - 轮换：owner 在设置里轮换时，Host 生成新 key，把新哈希作为 ADR-058 的 `cloudflare_rotate_inbox_key` 的输入；角色写入后旧 key 立即失效，Host 用新 key 重连。`cloudflare_disconnect` 之后 Host 删除 inbox key，停止读取。
 - **为什么不用 webhook。** 命中要变成一个 Turn，而 Turn 只在设备的 daemon 上执行。设备不在线时，没有任何云端组件能处理它，命中早到云端也没用。
   - 桌面 Host 在设备上，入站口不是认证（`docs/spec.md:36-58`）。
   - AiphaBee 的云端只有对话投影，没有 K8 Host，`byok-host` 没有云端端点。所以「云端 webhook 落在哪」的答案是：v1 没有云端收件方，AiphaBee 的 Local Agent 和桌面 Host 一样出站读收件箱。
@@ -214,7 +214,7 @@ appliesTo:
   - 下游要接入自己系统里已经算好的事件，就提一个新的 ADR，给出它的 `WatchHit` 形状和去重键，用同一个入口；不要绕过 K8 自己起 Turn。
 - **Host 进程不持有 Cloudflare token、admin key 和数据密钥。**
   - 保护的不变量：Host 或模型被攻破时，拿不到能改用户 Cloudflare 账号或数据源的凭据。
-  - 下游按 ADR-058 运行 custody 角色进程，Host 只拿不含密钥的回执和 inbox key。
+  - 下游按 ADR-058 运行 custody 角色进程，Host 只拿不含密钥的回执；inbox key 由 Host 自己生成，只把哈希交给角色。
 - **`watch` Turn 只能回复和提问。**
   - 保护的不变量：外部数据不能直接驱动效应动作。
   - 下游想要「命中后自动做某事」，就让 Bot 在命中 Turn 里用 ask_user 提出，由 owner 回答后的 Turn 去做。
