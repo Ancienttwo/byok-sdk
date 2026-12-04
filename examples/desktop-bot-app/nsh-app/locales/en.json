@@ -846,6 +846,7 @@
   "shell.tab.activity": "Activity",
   "shell.tab.memory": "Memory",
   "shell.tab.profile": "Profile",
+  "startup.download": "Download the latest version",
   "startup.failed.body": "It stopped several times in a row, so it won’t try again by itself. Nothing was changed or deleted.",
   "startup.failed.label": "Couldn’t start",
   "startup.failed.title": "%{product} couldn’t keep running",

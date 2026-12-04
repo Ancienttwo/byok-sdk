@@ -885,6 +885,60 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual(["Try again", "Export diagnostics"]);
   });
 
+  test("while the app cannot start, the screen links the brand's release page through the app's link path", async () => {
+    const cases: readonly SupervisedHostState[] = [
+      { state: "stopped", pid: 4100, reason: "Store refused", storeRefused: true },
+      { state: "failed", reason: "Host exited" },
+    ];
+    for (const host of cases) {
+      const app = await open("./releasePage.fixture.tsx", {
+        platform: "macos",
+        width: 1200,
+        height: 820,
+        locale: "en-US",
+        modules: shellModules(host, (method) => (method === "shell.state" ? { host, restore: null, restoreError: null } : null)),
+      });
+      await app.waitFor("id:host-state-download");
+      expect(app.accessibility("id:host-state-download")?.role).toBe("link");
+      expect(app.accessibility("id:host-state-download")?.name).toBe("Download the latest version");
+      expect(app.shows("text:Couldn’t start")).toBe(true);
+      await app.press("id:host-state-download");
+      expect(app.openedUrls()).toEqual(["https://releases.byok.test/latest"]);
+    }
+  });
+
+  test("the release page link stays off the screen while the app starts, restarts or was halted", async () => {
+    const cases: readonly SupervisedHostState[] = [
+      { state: "starting", pid: 7 },
+      { state: "restarting", inMs: 1200, reason: "Host exited with status 9" },
+      { state: "stopped", pid: 4100, reason: "Daemon halted: lease lost", storeRefused: false },
+    ];
+    for (const host of cases) {
+      const app = await open("./releasePage.fixture.tsx", {
+        platform: "macos",
+        width: 1200,
+        height: 820,
+        locale: "en-US",
+        modules: shellModules(host, (method) => (method === "shell.state" ? { host, restore: null, restoreError: null } : null)),
+      });
+      await app.waitFor(host.state === "stopped" ? "id:recovery-actions" : "id:host-state-progress");
+      expect(app.shows("id:host-state-screen")).toBe(true);
+      expect(app.shows("id:host-state-download")).toBe(false);
+    }
+  });
+
+  test("a brand without an allowed release page shows no download link while the app cannot start", async () => {
+    const host: SupervisedHostState = { state: "failed", reason: "Host exited" };
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 820,
+      modules: shellModules(host, (method) => (method === "shell.state" ? { host, restore: null, restoreError: null } : null)),
+    });
+    await app.waitFor("id:recovery-actions");
+    expect(app.shows("id:host-state-download")).toBe(false);
+  });
+
   test("the Host state screen's diagnostics export turns off once the app starts quitting", async () => {
     const stoppedHost: SupervisedHostState = { state: "stopped", pid: 4100, reason: "Host crashed", storeRefused: false };
     const app = await open("../../../App.tsx", {

@@ -1,7 +1,6 @@
 import { appInfo, cleanup, signal, Text, View, type ViewRef } from "nsh";
 import brand from "../../../../brand.config.ts";
 import { t } from "../../i18n.ts";
-import { openAllowedExternalUrl, parseAllowedExternalUrl } from "../../links.ts";
 import {
   checkForUpdate,
   discardUpdate,
@@ -13,30 +12,10 @@ import {
   stageUpdate,
   updateView,
 } from "../../store.ts";
-import { Button, Dialog, LinkText } from "../../ui/index.ts";
+import { Button, Dialog } from "../../ui/index.ts";
+import { ReleasePageLink } from "./ReleasePageLink.tsx";
 import { Row, Section } from "./SettingsLayout.tsx";
 import { recoveryFailureCode, UpdateFailureText } from "./UpdateFailure.tsx";
-
-/** Never a link from the update feed: its URLs are archives for the updater (ADR-052 D5). */
-function ManualDownload(props: { releasePageUrl: string | undefined; allowedOrigins: readonly string[] }) {
-  return (
-    <If
-      when={parseAllowedExternalUrl(props.releasePageUrl ?? "", props.allowedOrigins)}
-      else={<Text testID="update-manual-text" class="text-xs text-muted-foreground">{t("update.manual")}</Text>}
-    >
-      {(href) => (
-        <View class="items-start">
-          <LinkText
-            testID="update-manual-link"
-            label={t("update.releasePage")}
-            href={href()}
-            onOpen={(target) => void openAllowedExternalUrl(target, props.allowedOrigins)}
-          />
-        </View>
-      )}
-    </If>
-  );
-}
 
 /**
  * Settings › Updates (Settings-Updates board, #2694 D7): this version, the update status with its actions, and Check for
@@ -97,7 +76,13 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
           <Text class="text-xs text-muted-foreground">{t("update.description")}</Text>
           <If when={failure()}>{(failed) => <UpdateFailureText failure={failed()} />}</If>
           <If when={manual()}>
-            <ManualDownload releasePageUrl={props.releasePageUrl} allowedOrigins={props.allowedOrigins} />
+            <ReleasePageLink
+              testID="update-manual-link"
+              label={t("update.releasePage")}
+              releasePageUrl={props.releasePageUrl}
+              allowedOrigins={props.allowedOrigins}
+              fallback={<Text testID="update-manual-text" class="text-xs text-muted-foreground">{t("update.manual")}</Text>}
+            />
           </If>
         </View>
         <View class="flex-row flex-wrap items-center gap-2">

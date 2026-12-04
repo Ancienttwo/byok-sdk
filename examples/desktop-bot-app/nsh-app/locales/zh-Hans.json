@@ -846,6 +846,7 @@
   "shell.tab.activity": "活动",
   "shell.tab.memory": "记忆",
   "shell.tab.profile": "资料",
+  "startup.download": "下载最新版本",
   "startup.failed.body": "它连续停止了多次，因此不会再自行重试。没有任何内容被更改或删除。",
   "startup.failed.label": "无法启动",
   "startup.failed.title": "%{product} 无法保持运行",

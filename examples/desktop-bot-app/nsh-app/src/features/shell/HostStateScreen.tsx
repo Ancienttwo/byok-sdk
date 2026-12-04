@@ -4,6 +4,7 @@ import { restartSeconds } from "../../statusCopy.ts";
 import { Scroll, Text, View } from "nsh";
 import { hostState, updateView, type HostGate } from "../../store.ts";
 import { HostStateMark, Progress } from "../../ui/index.ts";
+import { ReleasePageLink } from "../settings/ReleasePageLink.tsx";
 import { stoppedTheApp, UpdateFailureText } from "../settings/UpdateFailure.tsx";
 import { RecoveryPanel } from "./RecoveryPanel.tsx";
 
@@ -24,6 +25,8 @@ function screenKind(gate: HostGate): HostScreenKind {
  * block (`RecoveryPanel`). The text column is a polite live region, so a screen reader hears each new state. When an
  * update's recovery left the app not running, the update's failure (Settings › Updates' own text, which the gate
  * unmounts) says what happened under it, as an alert, until the app runs again (`store.ts` `mirrorHost` clears it).
+ * While the app cannot start (its data needs another version, or it failed for good), the brand's release page closes
+ * the screen as a link, when `links.ts` allows it.
  */
 export function HostStateScreen(props: { gate: HostGate }) {
   const kind = () => screenKind(props.gate);
@@ -32,6 +35,7 @@ export function HostStateScreen(props: { gate: HostGate }) {
     return failure !== null && stoppedTheApp(failure) ? failure : null;
   };
   const busy = () => props.gate === "starting" || props.gate === "restarting";
+  const cannotStart = () => kind() === "refused" || kind() === "failed";
   const copy = (part: "label" | "title" | "body") => t(`startup.${kind()}.${part}`, { product: brand.productName });
   const progressValue = () => {
     const current = hostState();
@@ -61,6 +65,15 @@ export function HostStateScreen(props: { gate: HostGate }) {
         </If>
         <If when={!busy()}>
           <RecoveryPanel />
+        </If>
+        <If when={cannotStart()}>
+          <ReleasePageLink
+            testID="host-state-download"
+            label={t("startup.download")}
+            releasePageUrl={brand.releasePageUrl}
+            allowedOrigins={brand.externalOrigins}
+            centered
+          />
         </If>
       </View>
     </Scroll>
