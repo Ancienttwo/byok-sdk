@@ -54,8 +54,8 @@ const failureOf = <T>(outcome: ReportToolOutcome<T>) => {
 /** The Host's refusal for an L1 validation error (ADR-056 D3, ADR-053 D6 body). */
 function hostFailure(error: ReportLayoutError) {
   if (error.code === 'REPORT_SPEC_INVALID' && error.rule === 'schema') {
-    const issues = error.issues.map(({ field, problem, expected }) => ({
-      pointer: fieldPointer(field), keyword: problem, message: expected === undefined ? expect.any(String) : expect.stringContaining(`; expected ${expected}`),
+    const issues = error.issues.map(({ pointer, problem, expected }) => ({
+      pointer, keyword: problem, message: expected === undefined ? expect.any(String) : expect.stringContaining(`; expected ${expected}`),
     }));
     return { error: error.code, reason: 'schema', issues, truncated: false };
   }

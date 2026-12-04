@@ -76,8 +76,8 @@ function schemaFailure(issues: readonly ReportSchemaIssue[]) {
     failure: {
       error: 'REPORT_SPEC_INVALID' as const,
       reason: 'schema',
-      issues: issues.slice(0, WIDGET_LIMITS.issues).map(({ field, problem, expected }) => ({
-        pointer: fieldPointer(field), keyword: problem,
+      issues: issues.slice(0, WIDGET_LIMITS.issues).map(({ pointer, problem, expected }) => ({
+        pointer, keyword: problem,
         message: expected === undefined ? SCHEMA_PROBLEM_MESSAGES[problem] : `${SCHEMA_PROBLEM_MESSAGES[problem]}; expected ${expected}`,
       })),
       truncated: issues.length > WIDGET_LIMITS.issues,

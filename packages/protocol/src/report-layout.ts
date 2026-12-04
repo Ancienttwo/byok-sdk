@@ -208,8 +208,8 @@ export type ReportSchemaProblem = (typeof REPORT_SCHEMA_PROBLEMS)[number];
  * have this field; `type`, `value`, `format`, `too_small`, `too_big`: the field is present and wrong.
  */
 export interface ReportSchemaIssue {
-  /** A path such as `elements[1].props.citations`. */
-  field: string;
+  /** RFC 6901 JSON Pointer to the field, such as `/elements/1/props/citations`; a literal key keeps its dots and brackets. */
+  pointer: string;
   problem: ReportSchemaProblem;
   /** What the schema takes here, such as `array`, `"primary" | "compact"` or `at most 80 characters`. Absent for `unknown`. */
   expected?: string;
@@ -584,13 +584,14 @@ function problemOf(issue: z.core.$ZodIssue): Exclude<ReportSchemaProblem, "missi
 function schemaIssues(error: z.ZodError, input: unknown, base: readonly PropertyKey[] = []): ReportSchemaIssue[] {
   return error.issues.flatMap((issue): ReportSchemaIssue[] => {
     const path = [...base, ...issue.path];
-    if (issue.code === "unrecognized_keys") return issue.keys.map((key) => ({ field: zodPath([...path, key]), problem: "unknown" }));
+    if (issue.code === "unrecognized_keys") return issue.keys.map((key) => ({ pointer: jsonPointer([...path, key]), problem: "unknown" }));
     const expected = expectedOf(issue);
     const problem = valueAt(input, issue.path) === undefined ? "missing" : problemOf(issue);
-    return [{ field: zodPath(path), problem, ...(expected === undefined ? {} : { expected }) }];
+    return [{ pointer: jsonPointer(path), problem, ...(expected === undefined ? {} : { expected }) }];
   });
 }
 
-function zodPath(path: readonly PropertyKey[]): string {
-  return path.reduce<string>((out, key) => (typeof key === "number" ? `${out}[${key}]` : out === "" ? String(key) : `${out}.${String(key)}`), "");
+function jsonPointer(path: readonly PropertyKey[]): string {
+  return path.map((key) => `/${String(key).replace(/~/g, "~0").replace(/\//g, "~1")}`).join("");
 }
+

@@ -7703,7 +7703,7 @@ export type ReportEnvelope = z.infer<typeof reportEnvelope>;
 export declare const REPORT_SCHEMA_PROBLEMS: readonly ["missing", "unknown", "type", "value", "format", "too_small", "too_big"];
 export type ReportSchemaProblem = (typeof REPORT_SCHEMA_PROBLEMS)[number];
 export interface ReportSchemaIssue {
-    field: string;
+    pointer: string;
     problem: ReportSchemaProblem;
     expected?: string;
 }

@@ -78,8 +78,14 @@ export interface InvalidCase {
 }
 
 export const INVALID_CASES: readonly InvalidCase[] = [
-  { name: "schema: unknown prop", build: withElements((e) => (e[1].props.color = "red")), expected: { code: "REPORT_SPEC_INVALID", rule: "schema", issues: [{ field: "elements[1].props.color", problem: "unknown" }] } },
-  { name: "schema: leaf with children", build: withElements((e) => (e[3].children = ["margin"])), expected: { code: "REPORT_SPEC_INVALID", rule: "schema", issues: [{ field: "elements[3].children", problem: "unknown" }] } },
+  { name: "schema: unknown prop", build: withElements((e) => (e[1].props.color = "red")), expected: { code: "REPORT_SPEC_INVALID", rule: "schema", issues: [{ pointer: "/elements/1/props/color", problem: "unknown" }] } },
+  { name: "schema: leaf with children", build: withElements((e) => (e[3].children = ["margin"])), expected: { code: "REPORT_SPEC_INVALID", rule: "schema", issues: [{ pointer: "/elements/3/children", problem: "unknown" }] } },
+  {
+    // A literal key keeps its dots and slashes: the pointer names the key to remove, not a nested field.
+    name: "schema: literal key with a dot",
+    build: withElements((e) => (e[5]["props.citations/x"] = e[5].props.citations)),
+    expected: { code: "REPORT_SPEC_INVALID", rule: "schema", issues: [{ pointer: "/elements/5/props.citations~1x", problem: "unknown" }] },
+  },
   {
     // Every field the schema refuses comes back at once: props fields written on the element, a wrong type, a value outside the enum.
     name: "schema: every refused field",
@@ -95,12 +101,12 @@ export const INVALID_CASES: readonly InvalidCase[] = [
       code: "REPORT_SPEC_INVALID",
       rule: "schema",
       issues: [
-        { field: "elements[2].props.columns", problem: "value", expected: "2 | 3" },
-        { field: "elements[3].props.emphasis", problem: "missing", expected: '"primary" | "compact"' },
-        { field: "elements[3].emphasis", problem: "unknown" },
-        { field: "elements[4].props.emphasis", problem: "value", expected: '"primary" | "compact"' },
-        { field: "elements[5].props.citations", problem: "missing", expected: "array" },
-        { field: "elements[5].citations", problem: "unknown" },
+        { pointer: "/elements/2/props/columns", problem: "value", expected: "2 | 3" },
+        { pointer: "/elements/3/props/emphasis", problem: "missing", expected: '"primary" | "compact"' },
+        { pointer: "/elements/3/emphasis", problem: "unknown" },
+        { pointer: "/elements/4/props/emphasis", problem: "value", expected: '"primary" | "compact"' },
+        { pointer: "/elements/5/props/citations", problem: "missing", expected: "array" },
+        { pointer: "/elements/5/citations", problem: "unknown" },
       ],
     },
   },
