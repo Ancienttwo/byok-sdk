@@ -109,11 +109,16 @@ describe.skipIf(POSTGRES_URL === undefined)('H card runs on real Postgres (ADR-0
 
   it('ends the card as start_timeout when the start outlasts connectorStartTimeoutMs, and aborts its signal', async () => {
     const h = await confirmed();
-    let signal: AbortSignal | undefined;
+    let signal: AbortSignal | undefined, abortSettle: Promise<unknown> | undefined;
     const changed: string[] = [];
-    await sender({ connectorStartTimeoutMs: 20, connector: { start: (_card, given) => { signal = given; return new Promise<void>(() => {}); } },
-      changed: scope => { changed.push(scope); } }).run();
+    await sender({ connectorStartTimeoutMs: 20, connector: { start: (card, given) => {
+      signal = given;
+      // A connector that reports from its abort handler: the timeout committed first, so this settle is refused.
+      given.addEventListener('abort', () => { abortSettle = store().settleCard(h.subject.scope, card.id, { result: { sent: true } }, () => VECTOR_NOW + 1); });
+      return new Promise<void>(() => {});
+    } }, changed: scope => { changed.push(scope); } }).run();
     expect(signal?.aborted).toBe(true);
+    expect(await abortSettle).toMatchObject({ outcome: 'refused', reasonCode: 'card_not_running' });
     expect(await h.card()).toMatchObject({ error: CONNECTOR_OUTCOME_UNKNOWN, conclusion: 'failed', runEnd: 'start_timeout' });
     expect(changed).toEqual([h.subject.scope]);
     expect(await store().settleCard(h.subject.scope, 'c1', { result: { sent: true } }, () => VECTOR_NOW + 1)).toMatchObject({ outcome: 'refused' });

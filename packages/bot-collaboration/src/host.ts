@@ -1315,13 +1315,14 @@ export class BotCollaboration {
       value => value === 'late' ? { end: 'start_timeout' as const } : undefined, (error: unknown) => ({ error })).then(failure => {
       clearTimeout(timer);
       if (!failure || this.closed) return;
-      if ('end' in failure) controller.abort(new Error(CONNECTOR_OUTCOME_UNKNOWN));
       return this.exclusive(async () => {
         this.write(s => {
           const row = stateOf(s.application).cards[card.id];
           if (!row || !cardRunning(row)) return;
           if ('end' in failure) endCardRun(row, failure.end); else settleCardCall(row, { error: failure.error });
         });
+        // The start timeout commits before the abort, so a settle that the abort triggers finds the run ended and is refused.
+        if ('end' in failure) controller.abort(new Error(CONNECTOR_OUTCOME_UNKNOWN));
         await this.process();
       });
     }).catch(() => {});
