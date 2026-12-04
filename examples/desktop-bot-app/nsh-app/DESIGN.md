@@ -499,20 +499,31 @@ the real OS.
   - Surfaces (`background`, `card`, `popover`, `sidebar`) keep the semantic values on Windows: Fluent's `#f3f3f3` /
     `#202020` / `#2b2b2b` are within a few units of them, and page surfaces are named by `App.tsx` and feature pages,
     which never pick by platform.
-- **Window chrome (Windows)**: the system title bar (`titleBar` left at its default), so the caption buttons are the
-  system's, on the right. `installDesktopShell` sets `backdrop: windowBackdrop()` (`"window"` on Windows, which NSH
-  maps to Mica, `DWMSBT_MAINWINDOW`, on Windows 11 22H2+ and to nothing before) on the first window before it opens;
-  the app root stays opaque `bg-background`, so Mica shows in the title bar only. No new `nsh.json` capability: the
-  main window's attributes are not gated (`nsh-core` `access.rs` `deny_window_attributes` gates only `level` and
-  `pointerEvents`).
+- **Window chrome (Windows, #2704 Owner decision 4)**: the title bar is hidden (`src/desktop.ts` `mainWindowChrome`
+  returns `titleBar: { style: "hidden" }` on Windows only; `installDesktopShell` sets it with the backdrop before the
+  first window opens). The app draws its own title bar row (`src/ui/TitleBar.tsx` `WindowTitleBar`, NSH `TitleBar`,
+  rendered by `App.tsx` while `drawsOwnTitleBar()`): as tall as the system caption (`titleBar().height`, 32 pt), the
+  window title in `text-xs text-muted-foreground` (hidden from screen readers, which hear the system's window title),
+  padded clear of the three caption buttons NSH draws at its end in Windows 11's style (138 pt, snap layouts on
+  maximize). Dragging the row moves the window, a double click maximizes it, a right click opens the window menu.
+  `installDesktopShell` keeps `backdrop: windowBackdrop()` (`"window"`, Mica, `DWMSBT_MAINWINDOW`, on Windows 11
+  22H2+); the app root and its title row are opaque `bg-background`, so Mica no longer shows (a see-through title row
+  needs the root's fill moved below it: a follow-up). No new `nsh.json` capability: the main window's attributes are
+  not gated (`nsh-core` `access.rs` `deny_window_attributes` gates only `level` and `pointerEvents`). macOS and Linux
+  keep the system title bar.
 - **Menus and shortcuts (Windows)**: one table in `desktop.ts` (`KEYCAPS`, read by `shortcutLabel`) and one menu
   builder (`buildApplicationMenuItems`) map the Shortcuts board: `mod` is Ctrl, `alt` is Alt, labels read
   `Ctrl+Shift+K`, `Ctrl+Alt+I`, `Ctrl+,`, `Ctrl+Q`, `Enter` (macOS `⇧⌘K`, `⌥⌘I`, `⌘,`, `Return`). Close Window is
   the platform role (`Ctrl+W`); Quit is the app's own item with `Ctrl+Q` (the role would be `Alt+F4`); About, Hide and
-  Zoom are macOS only. NSH `2964346` has no title-bar `…` menu while the system title bar shows: it attaches the
-  application menu as the window's Win32 menu bar (which also matches every shortcut), and the sidebar's `…` button
-  (§16) lists the same items. A title-bar `…` menu needs a hidden title bar the app draws (`titleBar: { style:
-  "hidden" }`), a shell layout change outside P8.
+  Zoom are macOS only. The app still sets the application menu on Windows, but NSH `2964346` attaches no Win32 menu
+  bar to a window whose caption is the app's, so nothing duplicates the sidebar's `…` button (§16); NSH keeps
+  matching every item's shortcut against that menu, Ctrl+Q and Ctrl+W included (evidence:
+  `docs/researches/2026-12-04-nsh-windows-menu-bar.md`). The `…` menu lists every item of the application menu, in
+  order, with the same shortcut labels, and leaves out only the platform's role items, each reachable without it: the
+  edit roles (Undo, Redo, Cut, Copy, Paste, Select All) are the focused field's own keys and context menu, Minimize
+  and Close Window are the caption buttons (and `Ctrl+W`). `Shell.test.tsx` compares the two lists. Alt alone and
+  F10 no longer open a menu bar: the `…` button, reached with Tab, is the keyboard path to the menus. A title-bar `…`
+  button or search (Win-Main) stays with D16.
 - **Search (D16 interim)**: the Bot search stays at the top of the sidebar on every platform; no title-bar search.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
@@ -523,7 +534,8 @@ the real OS.
 | Settings rows appearing (page swap) | Rows mount with the page, no stagger (`none`) | Identical |
 | Notice appearing (Host state turns failed) | Mounts in flow with its screen, no slide (`none`); the screen announces it | Identical |
 | Platform-look preview switch (Gallery) | Every `tokens.ts` table swaps in place with no transition (`none`) | Identical |
-| Window backdrop | System Mica drawn by DWM behind the title bar; nothing animates in the app | N/A |
+| Window backdrop | Mica stays set but the opaque app root and title row cover it; nothing animates in the app | N/A |
+| Title bar row (Windows) | Static (`none`): the title text swaps at once with the route; the caption buttons' hover and press are NSH's own | Identical |
 | Drag / swipe / throw | None | N/A |
 
 ---

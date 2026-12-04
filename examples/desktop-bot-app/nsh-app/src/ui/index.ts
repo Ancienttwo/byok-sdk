@@ -26,5 +26,6 @@ export { SettingsGroup, SettingsRow, type SettingsGroupProps, type SettingsRowPr
 export { ModalSheet, Sheet, type UiModalSheetProps, type UiSheetProps } from "./Sheet.tsx";
 export { Switch, type UiSwitchProps } from "./Switch.tsx";
 export { Tab, Tabs, type UiTabProps, type UiTabsProps } from "./Tabs.tsx";
+export { WindowTitleBar } from "./TitleBar.tsx";
 export { Toast, ToastRegion, type ToastNotice, type UiToastProps } from "./Toast.tsx";
 export { cx, focusRingClass, HOST_STATE_META, platformLook, setPlatformLookPreview, settingsLook, type BadgeVariant, type HostStateKey, type NoticeTone, type PlatformLook, type RadiusRole } from "./tokens.ts";

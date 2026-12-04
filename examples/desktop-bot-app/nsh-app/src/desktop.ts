@@ -7,6 +7,7 @@ import {
   Menu,
   Tray,
   type MenuItem,
+  type WindowAttributes,
   type WindowRef,
 } from "nsh/desktop";
 import trayIcon from "../assets/tray/tray.png";
@@ -283,11 +284,26 @@ const KEYCAPS: Readonly<Record<"macos" | "other", Keycaps>> = {
 
 /**
  * Whether the window carries its own `…` application menu button: macOS shows the global menu bar; Windows and Linux
- * have none (Shortcuts board), so the sidebar's `…` lists the same items. NSH `2964346` also attaches the application
- * menu to the window there (a Win32 menu bar under the system title bar on Windows, a GTK bar on Linux), which matches
- * the shortcuts either way. Components ask this and never read `platform` themselves.
+ * have none (Shortcuts board), so the sidebar's `…` lists the same items. On Linux NSH `2964346` also attaches the
+ * application menu to the window as a GTK bar; on Windows the window draws its own title bar row
+ * (`mainWindowChrome`), so no Win32 menu bar duplicates the `…`. The shortcuts match either way. Components ask this
+ * and never read `platform` themselves.
  */
 export const showsInWindowAppMenu = (): boolean => platform.os !== "macos";
+
+/**
+ * The main window's title bar attributes (Owner decision 4, #2704). On Windows the title bar is hidden and the app
+ * draws its own row (`WindowTitleBar`) under NSH's caption buttons: NSH `2964346` attaches no Win32 menu bar to a
+ * window whose caption is the app's (nsh-platform-windows `chrome.rs` `show_menu_bar`), yet still matches every
+ * application menu shortcut against the menu it keeps (`chrome.rs` `shortcut`), Ctrl+Q and Ctrl+W included
+ * (docs/researches/2026-12-04-nsh-windows-menu-bar.md). macOS and Linux keep the system title bar.
+ */
+export function mainWindowChrome(os: string = platform.os): Partial<WindowAttributes> {
+  return os === "windows" ? { titleBar: { style: "hidden" } } : {};
+}
+
+/** Whether the app draws the main window's title bar row itself (Windows). Components ask this, never `platform`. */
+export const drawsOwnTitleBar = (): boolean => mainWindowChrome().titleBar?.style === "hidden";
 
 /** A keystroke as the platform writes it: `⇧⌘K` on macOS, `Ctrl+Shift+K` elsewhere. */
 export function shortcutLabel(shortcut: string, os: string = platform.os): string {
@@ -368,6 +384,8 @@ export function installDesktopShell(win: WindowRef | null): () => void {
     minSize: { width: 840, height: 560 },
     // Mica on Windows (DESIGN.md §20). Set before the first window opens: only a window being made takes a backdrop.
     backdrop: windowBackdrop(),
+    // Windows: the app's own title bar row, so no Win32 menu bar duplicates the sidebar's `…` (#2704).
+    ...mainWindowChrome(),
   });
   const stopClose = win.on("closePress", () => {
     hideMainWindow();

@@ -7,6 +7,7 @@ import {
   buildApplicationMenuItems,
   buildTrayMenuItems,
   fitIntoWorkArea,
+  mainWindowChrome,
   shortcutLabel,
   type ApplicationMenuBuildOptions,
 } from "../../desktop.ts";
@@ -934,6 +935,100 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     // Ctrl is the modifier: Ctrl+Alt+I closes the inspector again.
     await app.keyboard.press("mod+alt+i");
     await app.waitFor("id:inspector", { state: "gone" });
+  });
+});
+
+describe("Windows: no Win32 menu bar, every shortcut (#2704, Owner decision 4)", () => {
+  type TemplateEntry = { label?: string; shortcut?: string; role?: string; type?: string; disabled?: boolean; checked?: boolean; submenu?: TemplateEntry[] };
+  /** The platform role items the `…` menu leaves out: the field's own keys and context menu, NSH's caption buttons and Ctrl+W. */
+  const PLATFORM_ROLES = ["undo", "redo", "cut", "copy", "paste", "selectAll", "close", "minimize"];
+  const menuItems = (node: { role?: string | null; label?: string | null; children: readonly any[] } | null): string[] =>
+    node === null ? [] : [...(node.role?.startsWith("menuitem") && node.label ? [node.label] : []), ...node.children.flatMap(menuItems)];
+
+  test("the window hides its title bar on Windows only, so NSH attaches no Win32 menu bar", () => {
+    expect(mainWindowChrome("windows")).toEqual({ titleBar: { style: "hidden" } });
+    expect(mainWindowChrome("macos")).toEqual({});
+    expect(mainWindowChrome("linux")).toEqual({});
+  });
+
+  test("on Windows the app draws its own title bar row; macOS keeps the system's", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const windows = await open("../../../App.tsx", { platform: "windows", width: 1280, height: 820, modules: botShell(calls) });
+    await windows.waitFor("id:conv-bot-bot-a");
+    await windows.press("id:conv-bot-bot-a");
+    expect(windows.shows("id:window-title-bar")).toBe(true);
+    // Above the shell, the window's title as the system title bar showed it.
+    expect(windows.layout("id:window-title-bar")?.y).toBe(0);
+    expect(windows.shows("id:window-title-bar >> text:BYOK Bots — Writer")).toBe(true);
+
+    const macos = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 820, modules: botShell(calls) });
+    await macos.waitFor("id:conv-bot-bot-a");
+    expect(macos.shows("id:window-title-bar")).toBe(false);
+  });
+
+  test("the … menu lists every command of the application menu, in order, with its Windows shortcut label", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const menus: TemplateEntry[][] = [];
+    const app = await open("../../../App.tsx", {
+      platform: "windows",
+      width: 1280,
+      height: 820,
+      modules: { ...botShell(calls), "nsh/desktop": { "Menu.setApplicationMenu": (items: TemplateEntry[] | null) => void (items && menus.push(items)) } },
+    });
+    await app.waitFor("id:conv-bot-bot-a");
+    await app.press("id:conv-bot-bot-a");
+    await app.waitUntil(() => JSON.stringify(menus.at(-1) ?? []).includes("Writer"));
+    const template = menus.at(-1)!.flatMap((menu) => menu.submenu ?? []);
+    const commands = template.filter((entry) => entry.type === undefined && entry.role === undefined);
+    const roles = template.flatMap((entry) => (entry.role === undefined ? [] : [entry.role]));
+    // Only the platform's role items stay out of the `…` menu, each reachable without it (DESIGN.md §20).
+    expect(roles.sort()).toEqual([...PLATFORM_ROLES].sort());
+
+    await app.press("id:app-menu-btn");
+    await app.waitFor("role:menuitem[Settings…]");
+    expect(menuItems(app.accessibility())).toEqual(commands.map((entry) => entry.label));
+    for (const entry of commands) {
+      if (entry.shortcut !== undefined) {
+        expect(app.shows(`label:${entry.label} >> text:${shortcutLabel(entry.shortcut, "windows")}`)).toBe(true);
+      }
+      expect(app.accessibility(`label:${entry.label}`)?.disabled).toBe(entry.disabled === true);
+    }
+    const labels = commands.flatMap((entry) => (entry.shortcut === undefined ? [] : [shortcutLabel(entry.shortcut, "windows")]));
+    for (const key of ["Ctrl+,", "Ctrl+N", "Ctrl+E", "Ctrl+Alt+I", "Ctrl+Q"]) expect(labels).toContain(key);
+  });
+
+  test("Ctrl+N, Ctrl+, Ctrl+E, Ctrl+Alt+I, Ctrl+Shift+K and Ctrl+2 still reach their store commands", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const app = await open("../../../App.tsx", { platform: "windows", width: 1280, height: 820, modules: botShell(calls) });
+    await app.waitFor("id:conv-bot-bot-a");
+    await app.press("id:conv-bot-bot-a");
+    await app.waitFor("id:conv-composer-input");
+
+    await app.keyboard.press("mod+n");
+    await app.waitFor("id:conv-profile-save");
+    expect(app.value("id:conv-profile-name")).toBe("");
+    await app.press("id:conv-profile-close");
+    await app.waitFor("id:conv-profile", { state: "gone" });
+
+    await app.keyboard.press("mod+e");
+    await app.waitFor("id:conv-profile-save");
+    expect(app.value("id:conv-profile-name")).toBe("Writer");
+    await app.press("id:conv-profile-close");
+    await app.waitFor("id:conv-profile", { state: "gone" });
+
+    await app.keyboard.press("mod+alt+i");
+    await app.waitFor("id:inspector");
+    await app.keyboard.press("mod+alt+i");
+    await app.waitFor("id:inspector", { state: "gone" });
+
+    await app.keyboard.press("mod+shift+k");
+    await app.waitUntil(() => calls.some((call) => call.method === "k8.clear" && call.params.botId === "bot-a"));
+
+    await app.keyboard.press("mod+2");
+    expect(app.accessibility("id:conv-bot-bot-b")?.selected).toBe(true);
+
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:settings-page-general");
   });
 });
 
