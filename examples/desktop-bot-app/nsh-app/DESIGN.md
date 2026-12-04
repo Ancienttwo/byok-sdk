@@ -686,7 +686,10 @@ tokens, and reduced motion.
   writes a block that is not ready, so the public build shows none (ADR-056 D4). An unknown block kind is that block's
   own `upgrade_required` surface; the rest of the report is drawn.
 - **Missing values** (ADR-056 O7): a missing number shows as nothing, in reports and in widget cards, and its
-  `accessibilityLabel` reads "No value"; stale data shows as usual, with its date.
+  `accessibilityLabel` reads "No value"; stale data shows as usual, with its date. A value that has a label of its own
+  shows label first, in one format whether it is blank or not: a `metric_compare` tile's earlier value is
+  "FY 2024-12-31: 37.93%", or "Previous:" with nothing after it, read "Previous: No value" (`finance/labels.ts`
+  `labelled`, a full-width colon in Chinese).
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |

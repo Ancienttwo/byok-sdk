@@ -382,8 +382,9 @@ describe("the four visual invariants (ADR-056 D8), light and dark", () => {
     const app = await launch();
     await show(app, "blanks");
     await openReport(app, "r9");
-    // A single period has no earlier figures: each tile's earlier line is blank, and is read as no value.
-    expect(app.count("id:report-block-b_compare >> label:No value (Previous)")).toBe(2);
+    // A single period has no earlier figures: each tile's earlier line is its label alone, and is read as no value.
+    expect(app.count("id:report-block-b_compare >> text:Previous:")).toBe(2);
+    expect(app.count("id:report-block-b_compare >> label:Previous: No value")).toBe(2);
     expect(app.texts().some((text) => text.includes("—"))).toBe(false);
   });
 

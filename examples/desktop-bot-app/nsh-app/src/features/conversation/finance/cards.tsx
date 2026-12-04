@@ -63,10 +63,10 @@ export function MetricCompareCard(props: CardProps<"metric_compare">) {
                 {figure}
               </Text>
               <Text
-                accessibilityLabel={earlier === NO_VALUE ? labels().qualified(noValueLabel(earlier)!, period) : undefined}
+                accessibilityLabel={earlier === NO_VALUE ? labels().labelled(period, noValueLabel(earlier)!) : undefined}
                 class="text-xs text-muted-foreground tabular-nums"
               >
-                {labels().qualified(earlier, period)}
+                {labels().labelled(period, earlier)}
               </Text>
               <DeltaText delta={delta} locale={props.locale} convention={props.convention} class="text-xs" />
             </Surface>

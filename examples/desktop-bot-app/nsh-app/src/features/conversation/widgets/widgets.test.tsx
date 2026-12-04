@@ -140,8 +140,9 @@ describe("read-only widget cards (ADR-053)", () => {
   test("ADR-056 O7: a missing value shows nothing on the card and in its Data table, and a screen reader hears No value", async () => {
     const app = await launch();
     await show(app, "new metrics in a single period");
-    // A single period has no earlier figures: each tile's earlier line is blank.
-    expect(app.count("id:widget-w41 >> label:No value (Previous)")).toBe(2);
+    // A single period has no earlier figures: each tile's earlier line is its label alone, read as no value.
+    expect(app.count("id:widget-w41 >> text:Previous:")).toBe(2);
+    expect(app.count("id:widget-w41 >> label:Previous: No value")).toBe(2);
     await app.press("id:widget-w41-expand");
     await app.press("id:inspector >> role:tab[Data]");
     expect(app.count("id:inspector >> role:cell[No value]")).toBeGreaterThan(0);
