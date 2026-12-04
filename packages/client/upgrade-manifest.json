@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "4dd25731c685696ae98ee261c136d82a382852592727f760341da4018cf5238a"
+    "snapshotSha256": "09a0294712096c9410a5ce67274fcfdb02bd03096a61be290f24dce25c3ae001"
   },
   "configFields": {
     "status": "tracked",
@@ -207,7 +207,7 @@
     {
       "id": "report-layout-entry",
       "impact": "additive",
-      "summary": "The new @byok-sdk/protocol/report-layout entry publishes the dynamic_report.v1 report layout layer (#2704): the spec, payload and envelope schemas, REPORT_LIMITS, validateReportLayout with its rule list and the field list of a schema refusal, the number allow-list, composeReportPayload, single-block retryReportBlock with its pre-check canRetryReportBlock, buildReportEnvelope and its synchronous pre-write check reportEnvelopeFits. It depends only on zod. Nothing existing changes.",
+      "summary": "The new @byok-sdk/protocol/report-layout entry publishes the dynamic_report.v1 report layout layer (#2704): the spec, payload and envelope schemas, REPORT_LIMITS, validateReportLayout and its rule list, the number allow-list, composeReportPayload, single-block retryReportBlock with its pre-check canRetryReportBlock, buildReportEnvelope and its synchronous pre-write check reportEnvelopeFits. It depends only on zod. Nothing existing changes.",
       "migration": "docs/spec.md#dynamic-report-layout-2704",
       "items": [
         "entry:@byok-sdk/protocol/report-layout",
@@ -215,7 +215,6 @@
         "export:@byok-sdk/protocol/report-layout#REPORT_LAYOUT_SCHEMA_VERSION",
         "export:@byok-sdk/protocol/report-layout#REPORT_LIMITS",
         "export:@byok-sdk/protocol/report-layout#REPORT_RETRY_RULES",
-        "export:@byok-sdk/protocol/report-layout#REPORT_SCHEMA_PROBLEMS",
         "export:@byok-sdk/protocol/report-layout#REPORT_SPEC_RULES",
         "export:@byok-sdk/protocol/report-layout#ReportBlockAttempt",
         "export:@byok-sdk/protocol/report-layout#ReportBlockRecord",
@@ -234,8 +233,6 @@
         "export:@byok-sdk/protocol/report-layout#ReportPayload",
         "export:@byok-sdk/protocol/report-layout#ReportResult",
         "export:@byok-sdk/protocol/report-layout#ReportRetryRule",
-        "export:@byok-sdk/protocol/report-layout#ReportSchemaIssue",
-        "export:@byok-sdk/protocol/report-layout#ReportSchemaProblem",
         "export:@byok-sdk/protocol/report-layout#ReportSpecRule",
         "export:@byok-sdk/protocol/report-layout#ReportTokenUnit",
         "export:@byok-sdk/protocol/report-layout#ReportValidationHooks",
@@ -556,6 +553,17 @@
         "export:@byok-sdk/bot-collaboration/host-kit#watchRequest",
         "export:@byok-sdk/bot-collaboration/host-kit#watchThreadId"
       ]
+    },
+    {
+      "id": "default-agy-detection",
+      "impact": "additive",
+      "summary": "@byok-sdk/client builds Antigravity (agy) by default beside Pi, Claude Code and Codex. AgyAdapterOptions.home and resolveKey, and runtimes.agy.home and resolveKey, are optional and set together; without them AgyAdapter only detects the installation in a temporary home, declares no selection mode, and the daemon reports it present with runtime_not_configured. Listing agy without runtimes.agy is no longer a config error, and JSON configuration may set runtimes.agy except its resolveKey.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#default-agy-detection-2738",
+      "items": [
+        "export:@byok-sdk/client#AgyAdapterOptions",
+        "export:@byok-sdk/client/adapters#AgyAdapterOptions",
+        "export:@byok-sdk/client/adapters#RuntimeAdaptersRuntimes"
+      ]
     }
   ],
   "changes": [
@@ -576,7 +584,7 @@
       "item": "config:runtimes",
       "change": "changed",
       "before": "optional schema-sha256=553ef9189423bdfc",
-      "after": "optional schema-sha256=fb27e242dffbfffc",
+      "after": "optional schema-sha256=750cbf90f48270a7",
       "entry": "task-scoped-skills-pi-cutover"
     },
     {
@@ -1063,6 +1071,11 @@
       "entry": "antigravity-print-mode-removed"
     },
     {
+      "item": "export:@byok-sdk/client#AgyAdapterOptions",
+      "change": "changed",
+      "entry": "default-agy-detection"
+    },
+    {
       "item": "export:@byok-sdk/client#ControlSkillEntryStatus",
       "change": "added",
       "entry": "task-scoped-skills-registry"
@@ -1308,6 +1321,11 @@
       "entry": "antigravity-print-mode-removed"
     },
     {
+      "item": "export:@byok-sdk/client/adapters#AgyAdapterOptions",
+      "change": "changed",
+      "entry": "default-agy-detection"
+    },
+    {
       "item": "export:@byok-sdk/client/adapters#PiAdapterOptions",
       "change": "changed",
       "entry": "task-scoped-skills-pi-cutover"
@@ -1331,6 +1349,11 @@
       "item": "export:@byok-sdk/client/adapters#RuntimeAdapter",
       "change": "changed",
       "entry": "antigravity-print-mode-removed"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAdaptersRuntimes",
+      "change": "changed",
+      "entry": "default-agy-detection"
     },
     {
       "item": "export:@byok-sdk/client/adapters#RuntimeCapabilities",
@@ -1505,7 +1528,7 @@
     {
       "item": "export:@byok-sdk/protocol/report-layout#REPORT_SCHEMA_PROBLEMS",
       "change": "added",
-      "entry": "report-layout-entry"
+      "entry": null
     },
     {
       "item": "export:@byok-sdk/protocol/report-layout#REPORT_SPEC_RULES",
@@ -1600,12 +1623,12 @@
     {
       "item": "export:@byok-sdk/protocol/report-layout#ReportSchemaIssue",
       "change": "added",
-      "entry": "report-layout-entry"
+      "entry": null
     },
     {
       "item": "export:@byok-sdk/protocol/report-layout#ReportSchemaProblem",
       "change": "added",
-      "entry": "report-layout-entry"
+      "entry": null
     },
     {
       "item": "export:@byok-sdk/protocol/report-layout#ReportSpecRule",

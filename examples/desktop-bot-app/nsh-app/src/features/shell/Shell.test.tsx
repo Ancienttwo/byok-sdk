@@ -619,7 +619,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("id:main-pane")).toBe(false);
     expect(app.shows("text:Couldn’t start")).toBe(true);
     expect(app.accessibility("role:header")?.name).toBe("BYOK Bots couldn’t open your data");
-    expect(app.shows("text:This version of the app can’t read your data as it is. Nothing was changed or deleted.")).toBe(true);
+    expect(app.shows("text:The app can’t use your data as it is. Nothing was changed or deleted.")).toBe(true);
     expect(app.shows("text:Your data is safe")).toBe(true);
     expect(app.shows("id:host-state-progress")).toBe(false);
 
@@ -642,16 +642,16 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(startFresh.y > primary.y).toBe(true);
     expect(startFresh.x < exportLink.x).toBe(true);
 
-    // Host, precheck, verdict and the store path appear only inside Technical details, which starts closed.
+    // Host, the store check, verdict and the store path appear only inside Technical details, which starts closed.
     const visible = app.texts().join(" ");
-    for (const word of ["Host", "precheck", "verdict", "server.sqlite"]) {
+    for (const word of ["Host", "Store check", "verdict", "server.sqlite"]) {
       expect(visible).not.toContain(word);
     }
     expect(app.accessibility("id:recovery-details")?.expanded).toBe(false);
     await app.press("id:recovery-details");
     await app.waitFor("id:recovery-details-reason");
     expect(app.shows(`text:${stoppedHost.reason}`)).toBe(true);
-    expect(app.shows("text:Store precheck")).toBe(true);
+    expect(app.shows("text:Store check")).toBe(true);
     expect(app.shows("text:Refused")).toBe(true);
     await app.press("id:recovery-details");
     await app.waitUntil(() => !app.shows("id:recovery-details-reason"));
