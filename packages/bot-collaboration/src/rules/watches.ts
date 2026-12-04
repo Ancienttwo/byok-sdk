@@ -307,13 +307,13 @@ export function recordWatchHits(state: WatchStateRows, bindingId: string, hits: 
   let added = 0;
   for (const hit of hits) {
     const key = `${bindingId}:${hit.generation}`;
+    // The binding keeps one cursor, at its newest generation. An older generation never delivers again (D5): its hits are
+    // resends, whose cursor is gone, so they are refused by generation before the sequence is compared.
+    const cursors = Object.keys(watches.cursors).filter(old => old.slice(0, old.lastIndexOf(':')) === bindingId);
+    if (cursors.some(old => Number(old.slice(old.lastIndexOf(':') + 1)) > hit.generation)) continue;
     if (hit.seq <= (watches.cursors[key] ?? 0)) continue;
     watches.cursors[key] = hit.seq;
-    // Older generations of this binding never deliver again (D5): their cursors go.
-    for (const old of Object.keys(watches.cursors)) {
-      const [binding, generation] = [old.slice(0, old.lastIndexOf(':')), Number(old.slice(old.lastIndexOf(':') + 1))];
-      if (binding === bindingId && generation < hit.generation) delete watches.cursors[old];
-    }
+    for (const old of cursors) if (old !== key) delete watches.cursors[old];
     added += 1;
     const id = watchHitId(bindingId, hit.generation, hit.seq);
     const { previous, ...rest } = hit;

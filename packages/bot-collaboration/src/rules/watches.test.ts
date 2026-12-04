@@ -38,6 +38,9 @@ it('D6: a resend and an older generation are no-ops; a newer generation starts i
   expect(recordWatchHits(state, 'bind', [hit(1, 2)], facts, publish)).toBe(0);
   expect(recordWatchHits(state, 'bind', [hit(2, 1)], facts, publish)).toBe(1);
   expect(watchesOf(state).cursors).toEqual({ 'bind:2': 1 });
+  // The generation 1 cursor is gone, and a replayed generation 1 page is still a no-op.
+  expect(recordWatchHits(state, 'bind', [hit(1, 1), hit(1, 3)], facts, publish)).toBe(0);
+  expect(watchesOf(state).cursors).toEqual({ 'bind:2': 1 });
   // One open watch Turn, which has no intent yet, so it took all three hits.
   expect(Object.values(state.turns).map(turn => turn.request.match(/^- /gm)?.length)).toEqual([3]);
 });
