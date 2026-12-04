@@ -20,7 +20,7 @@ appliesTo:
 > - v1 只做数值型 watch；外部自由文本不能驱动 Bot；
 > - `requiredSkills` 只在 Pi RPC 生效，工具名不能带点，桌面 Skills 库不装 pack。
 > **Owner 已定（2026-12-04，项目对话）**：v1 只做数值型监察；监察只在 Cloudflare 上跑，没有本地轮询回退，不连 Cloudflare 的用户改用普通定时 routine；桌面端主动拉取命中，不用 Tunnel 或 webhook；频率按数据源实际节奏；用量不实测，写清楚声明，是否订阅由用户决定，Bot 不主动推订阅。
-> **状态说明**：`proposed`，等 Owner 签核。§6 列出本 ADR 新提出、需要 Owner 确认的四点。`docs/spec.md` 的改动随阶段 5 的实现 PR 一起落地。
+> **状态说明**：`proposed`，等 Owner 签核。§6 列出本 ADR 新提出的四点：第 1 点 Owner 已于 2026-12-04 在项目对话中确认，其余三点随签核一并确认。`docs/spec.md` 的改动随阶段 5 的实现 PR 一起落地。
 
 ## 1. 背景
 
@@ -305,7 +305,7 @@ appliesTo:
 
 ## 6. 需要 Owner 确认的四点
 
-1. **不设云端 webhook，v1 不支持 Topology H。** 理由见 D6：Turn 只在设备上执行，云端没有消费者；AiphaBee 的 Local Agent 和桌面一样出站读收件箱。#2707 目标里「Cloud Hosts receive a signed webhook」随之删除，G5 改为 §4 的用例。
+1. **不设云端 webhook，v1 不支持 Topology H。（Owner 2026-12-04 已确认：「取消 webhook，只出站读」。）** 理由见 D6：Turn 只在设备上执行，云端没有消费者；AiphaBee 的 Local Agent 和桌面一样出站读收件箱。#2707 目标里「Cloud Hosts receive a signed webhook」随之删除，G5 改为 §4 的用例。
 2. **用 DO alarm，不用 cron。** 符合「频率按源、不比需要的更频繁」的原意，而且空闲时零调用、不占 cron 名额。
 3. **技能包退役。** 教法写进 `confirmable_action` 分支的系统提示，Bot 不需要任何工具。
 4. **AiphaBee 的重叠由 AiphaBee 决定，在 aiphabee#2461 的后续 issue 里定。**
