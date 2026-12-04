@@ -13,7 +13,7 @@ import manifest from '../../package.json' with { type: 'json' };
 import { joinHandlers } from '../bridge/domain.ts';
 import { encodeMessage, type HostState } from '../bridge/protocol.ts';
 import { serveBridge, type BridgeHandlers } from '../bridge/server.ts';
-import { composeHost, HostStoppedError, stoppedDaemonConfig, type ComposedHost, type HostCompositionOptions } from './compose.ts';
+import { composeHost, HostEnrollmentRefusedError, HostStoppedError, stoppedDaemonConfig, type ComposedHost, type HostCompositionOptions } from './compose.ts';
 import { exportDiagnostics } from './settings/device.ts';
 import { isKeysCommand, runKeysCommand } from './keys/commands.ts';
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand } from './recovery.ts';
@@ -68,7 +68,7 @@ export async function superviseHost(
       if (!(error instanceof HostStoreRefusedError || error instanceof HostStoppedError)) throw error;
       // A stopped Host still exports diagnostics, with the config it would have run its daemon with.
       if (!closing) methods = { status, 'settings.exportDiagnostics': track(async () => exportDiagnostics(options.hostStorageRoot, await stoppedDaemonConfig(options))) };
-      push({ state: 'stopped', pid: process.pid, reason: error.message, storeRefused: error instanceof HostStoreRefusedError });
+      push({ state: 'stopped', pid: process.pid, reason: error.message, storeRefused: error instanceof HostStoreRefusedError || error instanceof HostEnrollmentRefusedError });
       return undefined;
     }
     const observe = () => {

@@ -101,7 +101,7 @@ function expectInvalid(config: RuntimeAdaptersConfig, path: string, message: Reg
 
 describe('createRuntimeAdapters', () => {
   it.each(['inherit', 'excluded'] as const)('projects %s user context through the factory', agentUserContext => {
-    const adapters = createRuntimeAdapters({ runtimes: { pi: { agentUserContext }, claude: { agentUserContext }, codex: { agentUserContext } } });
+    const adapters = createRuntimeAdapters({ runtimeAllowlist: ['pi', 'claude', 'codex'], runtimes: { pi: { agentUserContext }, claude: { agentUserContext }, codex: { agentUserContext } } });
     expect(adapters.map(({ descriptor }) => [descriptor.id, descriptor.capabilities.isolation?.userInstructions, descriptor.capabilities.isolation?.userMemory]))
       .toEqual(['pi', 'claude', 'codex'].map(id => [id, agentUserContext === 'excluded', id === 'pi' || agentUserContext === 'excluded']));
   });
@@ -119,17 +119,20 @@ describe('createRuntimeAdapters', () => {
   });
 
   it('builds dsh only when listed, and needs runtimes.dsh when it is', () => {
-    expect(createRuntimeAdapters({ runtimes: { dsh: DSH } }).map((adapter) => adapter.descriptor.id)).toEqual(['pi', 'claude', 'codex']);
+    expect(createRuntimeAdapters({ runtimes: { dsh: DSH } }).map((adapter) => adapter.descriptor.id)).toEqual(['pi', 'claude', 'codex', 'agy']);
     expect(() => createRuntimeAdapters({ runtimeAllowlist: ['dsh'] })).toThrow(expect.objectContaining({
       issues: [expect.objectContaining({ code: 'missing_required', path: 'runtimes.dsh' })],
     }));
   });
 
-  it('builds agy only when listed, and needs runtimes.agy when it is', () => {
-    expect(createRuntimeAdapters({ runtimes: { agy: AGY } }).map((adapter) => adapter.descriptor.id)).toEqual(['pi', 'claude', 'codex']);
-    expect(() => createRuntimeAdapters({ runtimeAllowlist: ['agy'] })).toThrow(expect.objectContaining({
-      issues: [expect.objectContaining({ code: 'missing_required', path: 'runtimes.agy' })],
-    }));
+  it('builds agy by default, detection-only without runtimes.agy home and resolveKey', () => {
+    const detectOnly = createRuntimeAdapters({}).find((adapter) => adapter.descriptor.id === 'agy');
+    expect(detectOnly?.descriptor.selectionModes).toEqual([]);
+    expect(createRuntimeAdapters({ runtimeAllowlist: ['agy'] }).map((adapter) => adapter.descriptor.selectionModes)).toEqual([[]]);
+    const configured = createRuntimeAdapters({ runtimes: { agy: AGY } }).find((adapter) => adapter.descriptor.id === 'agy');
+    expect(configured?.descriptor).toMatchObject({ selectionModes: ['byok'], byokProviderId: 'google' });
+    expect(createRuntimeAdapters({ runtimeAllowlist: ['pi'] }).map((adapter) => adapter.descriptor.id)).toEqual(['pi']);
+    expectInvalid({ runtimes: { agy: { model: 'gemini-3.8-flash' } } }, 'runtimes.agy', /model requires home and resolveKey/);
     expectInvalid({ runtimeAllowlist: ['agy'], runtimes: { agy: { ...AGY, home: 'relative' } } }, 'runtimes.agy', /absolute/);
     expectInvalid({ runtimes: { agy: { ...AGY, home: 1 as never } } }, 'runtimes.agy.home', /a string/);
   });

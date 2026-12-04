@@ -285,11 +285,13 @@ and a static tool-authorization policy in `toolAuthorization`:
   elsewhere. dsh and agy require an embedded Host to supply
   `runtimes.dsh.resolveKey` or `runtimes.agy.resolveKey` to read the provider
   key for each authenticated spawn. Plain JSON configuration cannot start
-  either runtime. dsh runs on macOS and Linux. Configure `runtimes.dsh` with
+  dsh, and starts agy only detection-only: agy is in the default runtime set,
+  and without `runtimes.agy.home` and `resolveKey` the daemon reports it
+  present and `runtime_not_configured` but never runs it. dsh runs on macOS and Linux. Configure `runtimes.dsh` with
   an absolute SDK-owned `home` and a `model` with `provider`, `model` and
   `baseUrl` (required for `custom`). `sandbox` defaults to `danger-full-access`.
-  agy runs on macOS, Linux and Windows. Give `runtimes.agy` an absolute
-  SDK-owned `home`. agy rejects Host toolset entries carrying `env` or `headers`.
+  agy runs on macOS, Linux and Windows. To run it, give `runtimes.agy` an
+  absolute SDK-owned `home` with its `resolveKey`. agy rejects Host toolset entries carrying `env` or `headers`.
   `createDaemonWithAdapters` rejects `runtimes`: configure injected adapters
   directly.
 - A `fileScope` is only legal when every runtime of the daemon resolves to
@@ -1351,7 +1353,17 @@ linked JSON schema for full array/union shapes and descriptions.
 | `runtimes.cursor.versionPolicy.warn` | advanced | array |
 | `runtimes.cursor.versionPolicy.block` | advanced | array |
 | `runtimes.cursor.runtimeEnvironment` | advanced | union |
-| `runtimes.agy` | embedded-only | embedded-only |
+| `runtimes.agy` | advanced | object |
+| `runtimes.agy.home` | advanced | string |
+| `runtimes.agy.resolveKey` | embedded-only | embedded-only |
+| `runtimes.agy.model` | advanced | string |
+| `runtimes.agy.versionPolicy` | advanced | object |
+| `runtimes.agy.versionPolicy.qualifiedVersion` | required when parent is set | string |
+| `runtimes.agy.versionPolicy.unqualified` | required when parent is set | "allow" / "block" / "warn" |
+| `runtimes.agy.versionPolicy.allow` | advanced | array |
+| `runtimes.agy.versionPolicy.warn` | advanced | array |
+| `runtimes.agy.versionPolicy.block` | advanced | array |
+| `runtimes.agy.runtimeEnvironment` | advanced | union |
 | `runtimeEnvironment` | advanced | union |
 | `piByokLauncher` | advanced | object |
 | `piByokLauncher.command` | required when parent is set | string |

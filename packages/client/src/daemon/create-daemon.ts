@@ -255,10 +255,10 @@ export interface DaemonConfig {
   /**
    * Restricts which runtimes this daemon will ever use — enforced in two
    * places that must stay consistent: `createDaemon` (this file) builds its
-   * bundled adapter set FROM this list (unset = the three wire runtimes —
-   * pi, claude, codex; set = exactly the listed runtime ids, unknown ids
-   * ignored — see `buildRuntimeAdapters`; custom harnesses such as `cursor`
-   * are built only when listed), and `TaskRunner.pickAdapter`
+   * bundled adapter set FROM this list (unset = `DEFAULT_RUNTIME_IDS` —
+   * pi, claude, codex and agy; set = exactly the listed runtime ids, unknown
+   * ids ignored — see `buildRuntimeAdapters`; the other custom harnesses,
+   * such as `cursor`, are built only when listed), and `TaskRunner.pickAdapter`
    * (`task-runner.ts`) separately fail-closed-rejects any `task.offer`
    * naming a runtime outside this list regardless of which adapters were
    * constructed. `createDaemonWithAdapters` callers supply their own
@@ -311,14 +311,14 @@ export interface DaemonConfig {
    * Before this field existed, the auto-select path had no notion of
    * priority at all — it simply walked `deps.adapters` in whatever order
    * `buildRuntimeAdapters`/the embedder constructed them, which for
-   * `createDaemon`'s bundled set meant `ALL_RUNTIME_IDS`'s construction
-   * order (`['pi', 'claude', 'codex']`) doubled as the de-facto selection
+   * `createDaemon`'s bundled set meant its construction
+   * order (`DEFAULT_RUNTIME_IDS`) doubled as the de-facto selection
    * priority — silently making pi the default winner whenever it was
    * present, for no better reason than being listed first in an array never
    * meant to encode a priority. This field makes the real priority an
    * explicit, independently-configurable decision instead of an accident of
-   * construction order — see `ALL_RUNTIME_IDS`'s own doc comment below for
-   * the construction-vs-selection-order split this introduces.
+   * construction order — see `DEFAULT_RUNTIME_IDS` for the
+   * construction-vs-selection-order split this introduces.
    *
    * Only affects the auto-select (`task.offer.target.lane: 'auto'`) path — an offer
    * naming an explicit runtime is unaffected (unchanged semantics: that
@@ -1192,7 +1192,7 @@ function buildDaemon(
  * adapter set is built from `config.runtimeAllowlist` (see
  * `buildRuntimeAdapters` and that field's own doc comment for the exact
  * unset-vs-set contract); with no `runtimeAllowlist` configured, the default
- * is ALL THREE bundled adapters (pi, claude, codex), not pi alone: M0/M1
+ * is `DEFAULT_RUNTIME_IDS` (pi, claude, codex and agy), not pi alone: M0/M1
  * hard-wired pi-only unconditionally, which meant any product wanting
  * claude/codex had to drop to `createDaemonWithAdapters` and hand-build
  * adapters just to get a runtime that was already built into this SDK.
@@ -1203,7 +1203,7 @@ function buildDaemon(
  * Products that DO want to restrict to a subset set `runtimeAllowlist`
  * (also independently enforced at task-pick time — see
  * `TaskRunnerDeps.runtimeAllowlist` / `TaskRunner.pickAdapter`); products
- * needing something this can't build (custom adapter options, a fourth
+ * needing something this can't build (custom adapter options, an
  * in-house runtime, test stubs) use `createDaemonWithAdapters` directly.
  */
 export function createDaemon(config: DaemonConfig, overrides: DaemonOverrides = {}): Daemon {

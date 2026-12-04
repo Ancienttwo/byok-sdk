@@ -200,7 +200,7 @@ describe('Salesko-shaped CLI config sets isolation and static auto from the file
       input.toolAuthorization = { default: 'all' };
     });
     const daemon = createDaemon(loadConfig(file));
-    expect(daemon.status().config.runtimes.map((runtime) => runtime.id)).toEqual(['pi', 'claude', 'codex']);
+    expect(daemon.status().config.runtimes.map((runtime) => runtime.id)).toEqual(['pi', 'claude', 'codex', 'agy']);
     expect(constructed.grok).toEqual([]);
   });
 });

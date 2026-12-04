@@ -192,6 +192,7 @@ export class ConversationService {
         drafts: this.#drafts.drafts(), taskReasons, tasks, cards: index.cards(thread.id),
         prompts: prompts([...ended.map(record => record.projection), ...open], index),
         forwardTargets: forwardTargets(index, thread.id, selected.id, listed),
+        liveTurns: new Set(Object.keys(state.turns)),
       });
     }
     return {

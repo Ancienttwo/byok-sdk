@@ -76,6 +76,20 @@ export class HostStoppedError extends Error {
 }
 
 /**
+ * The embedded server refused the stores' device enrollment: it does not list the stored device (`device_unknown`,
+ * as after its database was lost), it lists devices while the store holds none (`enrollment_missing`), or the store's
+ * device record has lost its OS credential (`re_pair_required`, also what a partly cleared Start fresh leaves). Pairing
+ * writes nothing on a refusal, so the Host stops; starting fresh moves both sides aside and pairs a new device.
+ * `store_not_bound` is not one: the OS entry holds another store's enrollment, which the clear refuses to touch.
+ */
+export class HostEnrollmentRefusedError extends HostStoppedError {
+  constructor(error: EmbeddedPairingError) {
+    super(`Pairing with the embedded server refused: ${error.reason}`, { cause: error });
+    this.name = 'HostEnrollmentRefusedError';
+  }
+}
+
+/**
  * Desktop apps start without the user's login shell, so every runtime takes
  * its environment from it. Pi gets the same policy and no `PI_PACKAGE_DIR`:
  * the SDK sets that from `runtimes.pi.packageDir` (the asset root's) alone.
@@ -341,7 +355,10 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
   } catch (error) {
     await close();
     if (error instanceof DaemonHaltError) throw new HostStoppedError(`Daemon halted at start: ${error.reason}`, { cause: error });
-    if (error instanceof EmbeddedPairingError) throw new HostStoppedError(`Pairing with the embedded server refused: ${error.reason}`, { cause: error });
+    if (error instanceof EmbeddedPairingError) {
+      if (error.reason !== 'store_not_bound') throw new HostEnrollmentRefusedError(error);
+      throw new HostStoppedError(`Pairing with the embedded server refused: ${error.reason}`, { cause: error });
+    }
     throw error;
   }
 }
