@@ -195,7 +195,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 
 ### D9. 语义 token：AI 解读外观
 
-在 ADR-054 的三层结构里加一组语义 token（ADR-054 D2 当时写明「不加 `ai-surface`（#2694 D13）」，本 ADR 即 D13 的答案）。名字暂定，AiphaBee D5 定名后对齐改名，同一个 PR 改完，不保留旧名：
+在 ADR-054 的三层结构里加一组语义 token（ADR-054 D2 当时写明「不加 `ai-surface`（#2694 D13）」，本 ADR 即 D13 的答案）。名字是公版与 AiphaBee 共用的契约（AiphaBee D5 采用这组名字）；色值各自定，下游覆盖时须过同样的对比度门槛：
 
 | Token | 用途 | Light | Dark | `theme.test.tsx` 门槛 |
 |---|---|---|---|---|
@@ -248,7 +248,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 | 上游项 | 本 ADR 的处理 |
 |---|---|
 | AiphaBee D1（A–D） | 不影响公版，公版按 (D) 实现（D3、O8） |
-| AiphaBee D5（「AI 解读」角色名） | 暂用 `ai-narrative*`，定名后改名（D9） |
+| AiphaBee D5（「AI 解读」角色名） | 已定：AiphaBee 采用 `ai-narrative*` 这组名字（D9）；色值各自定，门槛相同 |
 | AiphaBee D7（定制版用 6 个 `ResearchWidgetKind`、11 个 finance 组件或合并） | 不影响公版：块注册表是扩展点，定制版注册自己的块种类与渲染；公版渲染层遇到不认识的种类按 D10 处理 |
 | `patch_report`（AiphaBee Phase 2） | 推迟。v1 只有 D4 的单块重试，不对外暴露通用 patch |
 
