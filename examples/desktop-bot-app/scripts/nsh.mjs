@@ -450,6 +450,22 @@ export function isGeneratedRunnerManifest(manifestPath) {
   return /(?:^|[/\\])\.nsh[/\\]rust[/\\](?:[^/\\]+[/\\])?Cargo\.toml$/.test(manifestPath);
 }
 
+/** The value of `name` in `args` (`name value` or `name=value`), or undefined. */
+function cargoArgValue(args, name) {
+  const at = args.indexOf(name);
+  if (at >= 0) return args[at + 1];
+  return args.find(arg => arg.startsWith(`${name}=`))?.slice(name.length + 1);
+}
+
+/**
+ * `nsh package`'s build of a desktop release runner: `nsh-app-<crates>-<os>-app` in the runner's own Cargo profile
+ * (`--profile runner`, fat LTO; nsh-cli `rust_app.rs` `RUNNER_PROFILE`).
+ */
+function isReleaseRunnerBuild(args) {
+  return cargoArgValue(args, '--profile') === 'runner'
+    && /^nsh-app-.+-(macos|windows|linux)-app$/.test(cargoArgValue(args, '-p') ?? '');
+}
+
 function buildPackageRunner({ realCargo, args, cwd, env, spawn, receipt }) {
   const result = spawn(realCargo, [...args, '--locked', '--message-format=json-render-diagnostics'], {
     cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 32 * 1024 * 1024,
@@ -499,9 +515,7 @@ export function runCargoGuard(
 
   const receipt = cleanEnv.BYOK_NSH_PACKAGE_CARGO_RECEIPT;
   delete cleanEnv.BYOK_NSH_PACKAGE_CARGO_RECEIPT;
-  const runnerIndex = args.indexOf('-p');
-  const runner = runnerIndex < 0 ? '' : args[runnerIndex + 1];
-  if (receipt && generated && subcommand === 'build' && args.includes('--release') && /^nsh-app-.+-(macos|windows|linux)-app$/.test(runner)) {
+  if (receipt && generated && subcommand === 'build' && isReleaseRunnerBuild(args)) {
     return buildPackageRunner({ realCargo, args, cwd, env: cleanEnv, spawn, receipt });
   }
 

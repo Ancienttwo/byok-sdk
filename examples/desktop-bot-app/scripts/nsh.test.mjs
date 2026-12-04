@@ -246,7 +246,7 @@ test('the packaging guard locks the release runner build and records compiled cr
   try {
     const receipt = join(root, 'cargo-artifacts.json');
     const manifests = ['build', '--manifest-path', join(root, '.nsh', 'rust', 'Cargo.toml'), '-p',
-      'nsh-app-byok-nsh-adapter-linux-app', '--release', '--no-default-features', '--features', 'js'];
+      'nsh-app-byok-nsh-adapter-linux-app', '--no-default-features', '--features', 'js', '--profile', 'runner'];
     const options = {
       pin,
       realCargo: 'cargo',
@@ -262,6 +262,14 @@ test('the packaging guard locks the release runner build and records compiled cr
     };
     assert.equal(runCargoGuard(manifests, options), 0);
     assert.deepEqual(JSON.parse(readFileSync(receipt, 'utf8')), ['built']);
+
+    // A release build in Cargo's own `release` profile (a development host's) is not the packaged runner.
+    rmSync(receipt);
+    const host = manifests.map(arg => (arg === 'runner' ? 'release' : arg));
+    let passedThrough = null;
+    assert.equal(runCargoGuard(host, { ...options, spawn: (_cargo, args) => { passedThrough = args; return { status: 0 }; } }), 0);
+    assert.deepEqual(passedThrough, host);
+    assert.equal(readdirSync(root).includes('cargo-artifacts.json'), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
