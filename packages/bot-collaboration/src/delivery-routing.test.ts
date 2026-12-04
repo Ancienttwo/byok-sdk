@@ -8,6 +8,7 @@ import { inboundKey, type InboundMessage } from './channel';
 import { cleanReplyTokens, deliveryRoute, enablePush, queueDelivery, refuseRoute, rememberFilteredInbound, rememberInbound, resendUnknown, revokePush } from './delivery-routing';
 import { inboundDispositionsOf } from './inbound';
 import { botLedgerOptions } from './compaction';
+import { addMainThread, mainThreadId } from './rules/threads';
 
 const ledgers: HostLedger[] = [];
 afterEach(() => { for (const ledger of ledgers.splice(0)) ledger.close(); });
@@ -19,7 +20,8 @@ function ledger() {
   const value = new HostLedger(':memory:', 'delivery-routing'); ledgers.push(value);
   value.transaction(s => {
     const state = stateOf(s.application);
-    addTurn(state, { id: 'root', root: 'root', botId: 'main', source: 'user', request: 'request', hop: 0, authority: 'owner' });
+    addMainThread(state, 'main', 0);
+    addTurn(state, { id: 'root', root: 'root', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'request', hop: 0, authority: 'owner' });
   });
   return value;
 }
@@ -28,7 +30,7 @@ it('rolls back input state when a reply credential is bound to another inbound m
   const db = ledger(), before = db.snapshot();
   expect(() => db.transaction(s => {
     const state = stateOf(s.application);
-    addTurn(state, { id: 'new', root: 'new', botId: 'main', source: 'user', request: 'new', hop: 0, authority: 'owner' });
+    addTurn(state, { id: 'new', root: 'new', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'new', hop: 0, authority: 'owner' });
     const message = incoming(); message.replyRoute!.inboundId = 'another-message';
     rememberInbound(state, message, 'new');
   })).toThrow('Invalid reply route binding');
@@ -151,7 +153,7 @@ it('never borrows another conversation push route for routine output', () => {
   db.transaction(s => {
     const state = stateOf(s.application);
     enablePush(state, { kind: 'direct', id: 'other' }, 'fake', 'other-target', 'owner', 100);
-    const turn = addTurn(state, { id: 'routine', root: 'routine', botId: 'main', source: 'routine', request: 'report', hop: 0, authority: 'bot' });
+    const turn = addTurn(state, { id: 'routine', root: 'routine', botId: 'main', threadId: mainThreadId('main'), source: 'routine', request: 'report', hop: 0, authority: 'bot' });
     expect(queueDelivery(s, state, turn, 'routine-task', 'routine-message', 'report', 100)).toBeUndefined();
     expect(state.audit).toContain('Delivery no_push_route: routine-task routine-message');
   });

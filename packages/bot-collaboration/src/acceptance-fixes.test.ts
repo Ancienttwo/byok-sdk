@@ -31,7 +31,7 @@ async function context(id: string) {
 }
 async function setup() {
   fixture = await openTeam();
-  const turn = await host().input('create', 'Create two Bots and a room');
+  const turn = await host().input('create', 'Create two Bots and a room', { threadId: host().mainThreadId() });
   await finish(turn, { create_bot: [1, 2].map(i => ({ localId: `new_bot_${i}`, name: `Bot ${i}`, role: 'Member', persona: `Persona ${i}`, model: 'default' })),
     create_room: [{ localId: 'new_room_1', name: 'Room', members: ['main', 'new_bot_1', 'new_bot_2'] }],
   });
@@ -42,21 +42,21 @@ async function setup() {
 
 it('keeps real outcome refusals private to their originating Bot in ordinary and room offers', async () => {
   const { bots, room } = await setup();
-  const refusal = await host().input('private-main', 'Add a note');
+  const refusal = await host().input('private-main', 'Add a note', { threadId: host().mainThreadId() });
   fixture.ledger.transaction(s => { stateOf(s.application).team.notes = Array.from({ length: 20 }, (_, i) => ({ id: `note-${i}`, text: 'Note' })); });
   await finish(refusal, { team_note: { text: 'One more' } });
-  const memberRefusal = await host().input('private-member', 'Ask once', bots[0]!.id);
+  const memberRefusal = await host().input('private-member', 'Ask once', { threadId: host().mainThreadId(bots[0]!.id) });
   fixture.ledger.transaction(s => { stateOf(s.application).budgets[memberRefusal]!.continuation = 4; });
-  await finish(memberRefusal, { delegate: [{ to: bots[0]!.id, request: 'continue' }] });
+  await finish(memberRefusal, { delegate: [{ to: bots[0]!.id, title: 'Task', request: 'continue' }] });
   expect(host().snapshot().rejected).toEqual(expect.arrayContaining([
     expect.objectContaining({ botId: 'main', reason: 'Team note limit is 20' }),
     expect.objectContaining({ botId: bots[0]!.id, reason: 'Continuation budget is 4' }),
   ]));
-  const member = await host().input('member-context', 'Read my own refusals', bots[0]!.id);
+  const member = await host().input('member-context', 'Read my own refusals', { threadId: host().mainThreadId(bots[0]!.id) });
   expect((await context(member)).rejectedActions).toEqual([expect.objectContaining({ botId: bots[0]!.id, reason: 'Continuation budget is 4' })]);
   expect((await offered(member)).instruction).not.toContain('Team note limit is 20');
   await finish(member);
-  const main = await host().input('main-context', 'Read my own refusals');
+  const main = await host().input('main-context', 'Read my own refusals', { threadId: host().mainThreadId() });
   expect((await context(main)).rejectedActions).toEqual([expect.objectContaining({ botId: 'main', reason: 'Team note limit is 20' })]);
   expect((await offered(main)).instruction).not.toContain('Continuation budget is 4');
   await finish(main);
@@ -84,7 +84,7 @@ it('removes all management authority and ordinary channel instructions from Main
   expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, { speech: { kind: 'pass' }, delete_bot: [{ botId: bots[0]!.id }] }).ok).toBe(false);
   await finish(seat, { speech: { kind: 'pass' } });
   expect(host().snapshot().team.bots[bots[0]!.id]!.archived).toBe(false);
-  const ordinary = await host().input('main-ordinary', 'Manage through my own conversation');
+  const ordinary = await host().input('main-ordinary', 'Manage through my own conversation', { threadId: host().mainThreadId() });
   expect(Object.keys(host().snapshot().schemas[ordinary]!.properties!)).toEqual(expect.arrayContaining([
     'create_bot', 'update_bot', 'delete_bot', 'create_room', 'update_room', 'team_note',
   ]));
@@ -100,14 +100,14 @@ it('publishes a real conflicting persona failure, persists it, and recovers queu
   await fixture.server.enqueueAgentHomeProjection({ deviceId: fixture.deviceId, payload });
   await vi.waitFor(async () => expect(await fixture.server.readAgentHomeProjection(fixture.deviceId, payload.agentRef, payload.requestId))
     .toMatchObject({ status: 'applied' }), { timeout: 5000 });
-  const update = await host().input('desired-persona', 'Set the desired persona');
+  const update = await host().input('desired-persona', 'Set the desired persona', { threadId: host().mainThreadId() });
   await finish(update, { update_bot: [{ botId: bot.id, persona: 'Owner desired persona' }] });
   await vi.waitFor(async () => {
     await host().drain();
     expect(host().snapshot().team.homeOperations.find(o => o.botId === bot.id && o.request.payload.agentRef.profileRevision === '2'))
       .toMatchObject({ status: 'failed', error: 'conflict' });
   }, { timeout: 5000 });
-  const queued = await host().input('waiting-persona', 'Resume after the persona is confirmed', bot.id);
+  const queued = await host().input('waiting-persona', 'Resume after the persona is confirmed', { threadId: host().mainThreadId(bot.id) });
   expect(host().core.intent(queued)).toBeUndefined();
   expect(host().snapshot().turns[queued]).toMatchObject({ status: 'queued', profileFailure: { revision: '2', reason: 'conflict' } });
   expect(Object.values(fixture.ledger.snapshot().outbox)).toContainEqual(expect.objectContaining({ kind: 'projection',

@@ -10,6 +10,7 @@ import { template } from './k4-fixtures.test-support';
 import { stateOf } from './model';
 import { teamSnapshot, withBotSkills, type TeamSnapshotBot } from './rules/team';
 import { applyModels, updateBot } from './team';
+import { mainThreadId, addMainThread } from './rules/threads';
 
 const FAKE_SERVER = {
   executions: { submit: async () => ({}) },
@@ -68,7 +69,7 @@ it('carries TeamSnapshotBot.skills onto BotProfile.skills and frozen Turn offers
   expect(host!.snapshot().team.bots.main!.skills).toEqual(['shared', 'extra']);
   expect(host!.snapshot().team.bots.main!.execution.payload.requiredSkills).toEqual(['base', 'shared', 'extra']);
 
-  const first = await host!.input('k1', 'Run with skills');
+  const first = await host!.input('k1', 'Run with skills', { threadId: host!.mainThreadId() });
   expect(frozenSkills(first)).toEqual(['base', 'shared', 'extra']);
 
   // Clearing Bot skills keeps the model template's own requiredSkills on the next Turn, while the earlier frozen Turn stays unchanged.
@@ -80,7 +81,7 @@ it('carries TeamSnapshotBot.skills onto BotProfile.skills and frozen Turn offers
   expect(host!.snapshot().team.bots.main!.skills).toBeUndefined();
   expect(host!.snapshot().team.bots.main!.execution.payload.requiredSkills).toEqual(['base', 'shared']);
 
-  const second = await host!.input('k2', 'Run after clearing bot skills');
+  const second = await host!.input('k2', 'Run after clearing bot skills', { threadId: host!.mainThreadId() });
   expect(frozenSkills(first)).toEqual(['base', 'shared', 'extra']);
   expect(frozenSkills(second)).toEqual(['base', 'shared']);
 });
@@ -92,7 +93,7 @@ it('omits requiredSkills when the merged union is empty and normalizes [] identi
     bots: [botRow('main', { profileRevision: '1', skills: ['review'] })],
   });
   await host!.personaReady('main', '1');
-  const withSkill = await host!.input('k1', 'With skill');
+  const withSkill = await host!.input('k1', 'With skill', { threadId: host!.mainThreadId() });
   expect(frozenSkills(withSkill)).toEqual(['review']);
 
   // Clearing with [] omits both BotProfile.skills and execution.payload.requiredSkills.
@@ -105,7 +106,7 @@ it('omits requiredSkills when the merged union is empty and normalizes [] identi
   expect('skills' in cleared).toBe(false);
   expect('requiredSkills' in cleared.execution.payload).toBe(false);
 
-  const withoutSkill = await host!.input('k2', 'Without skill');
+  const withoutSkill = await host!.input('k2', 'Without skill', { threadId: host!.mainThreadId() });
   expect('requiredSkills' in host!.core.intent(withoutSkill)!.execution.payload).toBe(false);
 
   // Replaying revision 2 with skills omitted matches the normalized [] evidence cleanly.
@@ -161,7 +162,7 @@ it('updateBot preserves existing Bot skills when model or persona updates', () =
   state.team.bots.main = {
     id: 'main', name: 'Main', role: 'Owner', persona: 'p1', model: 'm1', mainBot: true, archived: false,
     revision: '1', readyRevision: '1', skills: ['shared', 'extra'], execution: withTemplateSkills(['base-a', 'shared']),
-  };
+  }; addMainThread(state, 'main', 0);
   const models = {
     m1: withTemplateSkills(['base-a', 'shared']),
     m2: withTemplateSkills(['base-b', 'shared']),
@@ -243,7 +244,7 @@ it('clearing Bot skills while its model template is temporarily missing keeps th
   expect(host!.snapshot().team.bots.helper!.skills).toBeUndefined();
 
   // Existing unavailable-model gate holds the Turn; nothing freezes while `spare` is absent.
-  const held = await host!.input('k-held', 'Wait for template', 'helper');
+  const held = await host!.input('k-held', 'Wait for template', { threadId: host!.mainThreadId('helper') });
   expect(host!.snapshot().turns[held]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable model: spare' });
   expect(host!.core.intent(held)).toBeUndefined();
 
@@ -282,7 +283,7 @@ it('rejects invalid, non-array, duplicate, and >16 skill ids at teamSnapshot bef
 });
 
 it('replays existing persisted Bot rows without skills cleanly at the same K8_FORMAT and preserves persisted skills across restart', async () => {
-  expect(K8_FORMAT).toBe(3);
+  expect(K8_FORMAT).toBe(4);
   openHost({ default: withTemplateSkills(['base']) });
   await host!.applyTeam({
     revision: 1,
@@ -308,8 +309,8 @@ it('replays existing persisted Bot rows without skills cleanly at the same K8_FO
   expect(host!.snapshot().team.bots.helper!.skills).toEqual(['review']);
   expect(host!.snapshot().team.bots.helper!.execution.payload.requiredSkills).toEqual(['base', 'review']);
 
-  const tMain = await host!.input('k-main', 'Main turn', 'main');
-  const tHelper = await host!.input('k-helper', 'Helper turn', 'helper');
+  const tMain = await host!.input('k-main', 'Main turn', { threadId: host!.mainThreadId('main') });
+  const tHelper = await host!.input('k-helper', 'Helper turn', { threadId: host!.mainThreadId('helper') });
   expect(frozenSkills(tMain)).toEqual(['base']);
   expect(frozenSkills(tHelper)).toEqual(['base', 'review']);
 });
@@ -396,7 +397,7 @@ it('closes the startup execution core when reopen refuses >16 merged skills so i
   });
   await host.personaReady('main', '1');
   await host.personaReady('helper', '1');
-  const turnId = await host.input('k1', 'Start');
+  const turnId = await host.input('k1', 'Start', { threadId: host.mainThreadId() });
   const taskId = host.core.intent(turnId)!.taskId;
   expect(submitted.size).toBe(1);
   expect(subscribers.size).toBe(1);
@@ -409,7 +410,7 @@ it('closes the startup execution core when reopen refuses >16 merged skills so i
   expect(() => openWith({ default: withTemplateSkills(sixteen) })).toThrow('requiredSkills');
 
   // Emit completion for the in-flight Main Turn; the refused Host must have unsubscribed and must not handle it or submit a continuation.
-  terminals.set(taskId, { delegate: [{ to: 'main', request: 'Continue' }] });
+  terminals.set(taskId, { delegate: [{ to: 'main', title: 'Task', request: 'Continue' }] });
   for (const sub of [...subscribers]) sub.push({ kind: 'task.state', taskId, state: 'Complete' });
   await new Promise(resolve => setTimeout(resolve, 30));
 

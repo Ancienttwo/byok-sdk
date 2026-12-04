@@ -240,13 +240,13 @@ describe('result schema subset: the guard refuses everything else before the lib
 
 describe('result schema subset: plain JSON and size', () => {
   it(`admits a schema of exactly ${RESULT_SCHEMA_MAX_BYTES} canonical bytes and refuses one byte more`, () => {
-    expect(RESULT_SCHEMA_MAX_BYTES).toBe(16_384);
+    expect(RESULT_SCHEMA_MAX_BYTES).toBe(32_768);
     const atCap = schemaOfExactBytes(RESULT_SCHEMA_MAX_BYTES);
-    expect(byteLength(atCap)).toBe(16_384);
-    expect(checkResultSchema(atCap)).toMatchObject({ ok: true, bytes: 16_384 });
+    expect(byteLength(atCap)).toBe(32_768);
+    expect(checkResultSchema(atCap)).toMatchObject({ ok: true, bytes: 32_768 });
     const overCap = schemaOfExactBytes(RESULT_SCHEMA_MAX_BYTES + 1);
-    expect(byteLength(overCap)).toBe(16_385);
-    expect(rejected(checkResultSchema(overCap))).toMatchObject({ reason: 'over-cap', bytes: 16_385 });
+    expect(byteLength(overCap)).toBe(32_769);
+    expect(rejected(checkResultSchema(overCap))).toMatchObject({ reason: 'over-cap', bytes: 32_769 });
   });
 
   it('measures UTF-8 bytes, not characters', () => {
@@ -276,15 +276,15 @@ describe('result schema subset: plain JSON and size', () => {
   });
 
   it(`admits an outcome of exactly ${RESULT_OUTCOME_MAX_BYTES} canonical bytes and refuses one byte more, before validation`, () => {
-    expect(RESULT_OUTCOME_MAX_BYTES).toBe(65_536);
+    expect(RESULT_OUTCOME_MAX_BYTES).toBe(131_072);
     const framing = byteLength({ value: '' });
     const atCap = { value: 'x'.repeat(RESULT_OUTCOME_MAX_BYTES - framing) };
-    expect(byteLength(atCap)).toBe(65_536);
-    expect(validateResultOutcome({ contract: 'example.v1', schema: outcomeSchema }, atCap)).toMatchObject({ ok: true, bytes: 65_536 });
+    expect(byteLength(atCap)).toBe(131_072);
+    expect(validateResultOutcome({ contract: 'example.v1', schema: outcomeSchema }, atCap)).toMatchObject({ ok: true, bytes: 131_072 });
     const overCap = { value: 'x'.repeat(RESULT_OUTCOME_MAX_BYTES - framing + 1) };
     const validator = vi.mocked(cfworker.Validator);
     validator.mockClear();
-    expect(rejected(validateResultOutcome({ contract: 'example.v1', schema: outcomeSchema }, overCap))).toMatchObject({ reason: 'over-cap', bytes: 65_537 });
+    expect(rejected(validateResultOutcome({ contract: 'example.v1', schema: outcomeSchema }, overCap))).toMatchObject({ reason: 'over-cap', bytes: 131_073 });
     expect(validator).not.toHaveBeenCalled();
   });
 

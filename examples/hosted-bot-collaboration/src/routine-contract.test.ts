@@ -11,6 +11,7 @@ import { openStore, POSTGRES_URL } from './postgres.test-support';
 import type { TaskEvidence } from './reconcile';
 import { hostedRoutineCommands, loadSlice, writeSlice } from './routines';
 import { inSchema, lockScope } from './transaction';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
 let opened: Awaited<ReturnType<typeof openStore>> | undefined;
 const store = () => opened!.store;
@@ -71,7 +72,7 @@ async function hostedSubject(): Promise<RoutineSubject> {
     }),
     input: async (key, request) => {
       const result = await store().commit(scope, { scope, commandId: hash(['input', 'main', key]),
-        command: { kind: 'input', botId: 'main', key, request, sender: 'owner' } }, hostClock);
+        command: { kind: 'input', threadId: mainThreadId('main'), key, request, sender: 'owner' } }, hostClock);
       await run();
       return turnOf(result);
     },

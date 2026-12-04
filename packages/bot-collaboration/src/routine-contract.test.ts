@@ -6,6 +6,7 @@ import { openLTestHost, type LTestHost } from './l-test-host.test-support';
 import { BotCollaboration } from './host';
 import { botLedgerOptions } from './compaction';
 import { stateOf } from './model';
+import { addRoutineThread } from './rules/thread-actions';
 import { createDefinition } from './routines';
 import { occurrenceView, routineVectors, routineView, type RoutineSubject } from './routine-vectors.test-support';
 
@@ -34,10 +35,11 @@ async function ledgerSubject(): Promise<RoutineSubject> {
     addRoutine: async (owner, schedule) => {
       const definition = createDefinition(Object.values(ledger().routines), owner, taskId(`seed:${owner}`, 0), 0,
         { localId: 'new_routine_1', schedule, prompt: 'Daily report' }, 'bot');
+      fixture.ledger.transaction(s => { addRoutineThread(stateOf(s.application), owner, definition.id, 'Daily report', 0); });
       await host.core.addRoutine(definition);
       return definition.id;
     },
-    input: (key, request) => host.input(key, request),
+    input: (key, request) => host.input(key, request, { threadId: host.mainThreadId() }),
     start: async turnId => {
       // K4 must see the device claim before the clock moves, or the wait limit expires the Turn.
       await vi.waitFor(async () => {

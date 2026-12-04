@@ -91,7 +91,8 @@ export class Conversation {
       await conversation.applyRoster(options.store.roster());
       await bot.recover();
       for (const input of options.store.unboundInputs()) {
-        const turnId = bot.inputRoot(input.actionId, input.botId) ?? await bot.input(input.actionId, input.text, input.botId);
+        const turnId = bot.inputRoot(input.actionId, { threadId: bot.mainThreadId(input.botId) })
+          ?? await bot.input(input.actionId, input.text, { threadId: bot.mainThreadId(input.botId) });
         options.store.bindInput(input.actionId, turnId);
       }
       await conversation.settle();
@@ -122,7 +123,8 @@ export class Conversation {
 
   private async sendInput({ actionId, botId, text, turnId: bound }: InputEntry): Promise<string> {
     if (bound !== undefined) return bound;
-    const turnId = await this.bot.input(actionId, text, botId);
+    // Threads come to the desktop with #2711; until then every input goes to the Bot's main thread.
+    const turnId = await this.bot.input(actionId, text, { threadId: this.bot.mainThreadId(botId) });
     this.options.store.bindInput(actionId, turnId);
     return turnId;
   }
@@ -158,7 +160,7 @@ export class Conversation {
         const delegation = delegations[turn.delegationId];
         return delegation && !delegation.cancel && !delegation.verdict ? turn : undefined;
       },
-      inputRoot: (actionId, botId) => this.bot.inputRoot(actionId, botId),
+      inputRoot: (actionId, botId) => this.bot.inputRoot(actionId, { threadId: this.bot.mainThreadId(botId) }),
     };
   }
 

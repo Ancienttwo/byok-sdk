@@ -7,6 +7,8 @@ import { roomInput, advanceRooms, applySpeech } from './rooms';
 import { DEFAULT_HANDOFF_BUDGETS, turnContext } from './schema';
 import { HISTORY_MAX_BYTES } from './rules/history';
 import type { AutonomyGate } from './rules/autonomy';
+import { addMainThread } from './rules/threads';
+import { mainThreadId } from './rules/threads';
 /** These cases apply every autonomous action, as a Bot in `auto` does. */
 const auto: AutonomyGate = { autonomy: 'auto', record: () => { throw new Error('auto records nothing'); } };
 /** These cases do not read the room projections. */
@@ -15,14 +17,14 @@ const noPublish = (): void => {};
 function setup(members = ['b0', 'b1', 'b2']) {
   const ledger = { application: {}, intents: {}, executions: {} } as LedgerState;
   const state = stateOf(ledger.application);
-  for (const id of ['b0', 'b1', 'b2']) state.team.bots[id] = { id, name: id, role: 'Member', persona: '', model: 'default',
-    mainBot: id === 'b0', archived: false, revision: '1', readyRevision: '1', execution: template('device', id) };
+  for (const id of ['b0', 'b1', 'b2']) { state.team.bots[id] = { id, name: id, role: 'Member', persona: '', model: 'default',
+    mainBot: id === 'b0', archived: false, revision: '1', readyRevision: '1', execution: template('device', id) }; addMainThread(state, id, 0); }
   state.team.rooms.r = { id: 'r', ...roomFields(state.team, { name: 'Room', members }), messages: [] };
   const advance = () => advanceRooms(ledger, state, 0, (id, botId, request) => {
     state.turns[id] = { id, root: id, botId, request, source: 'room_slot', hop: 0, status: 'queued' };
   }, noPublish);
   const membersAs = (next: string[], taskId: string) => applyManagement(state, 'b0', taskId,
-    { update_room: [{ roomId: 'r', members: next }] }, { default: template('device') }, (_kind, work) => work());
+    { update_room: [{ roomId: 'r', members: next }] }, { default: template('device') }, (_kind, work) => work(), 0);
   return { ledger, state, advance, membersAs };
 }
 
@@ -50,11 +52,11 @@ it('uses actual UTF-8 JSON bytes and keeps a suffix of complete messages without
 
 it('windows only this Bot private history and leaves the current request for the frozen Request section', () => {
   const { state } = setup();
-  for (let i = 0; i < 150; i++) state.turns[`old-${i}`] = { id: `old-${i}`, root: `old-${i}`, botId: 'b1',
+  for (let i = 0; i < 150; i++) state.turns[`old-${i}`] = { id: `old-${i}`, root: `old-${i}`, botId: 'b1', threadId: mainThreadId('b1'),
     source: 'user', request: 'History-'.repeat(400), hop: 0, status: 'succeeded' };
-  const turn: Turn = { id: 'current', root: 'current', botId: 'b1', source: 'user', request: 'CURRENT-' + '😀'.repeat(4096), hop: 0, status: 'queued' };
+  const turn: Turn = { id: 'current', root: 'current', botId: 'b1', threadId: mainThreadId('b1'), source: 'user', request: 'CURRENT-' + '😀'.repeat(4096), hop: 0, status: 'queued' };
   state.turns[turn.id] = turn;
-  state.turns.private = { ...turn, id: 'other', botId: 'b0', request: 'Other Bot secret' };
+  state.turns.private = { ...turn, id: 'other', botId: 'b0', threadId: mainThreadId('b0'), request: 'Other Bot secret' };
   const context = turnContext(state, turn);
   if (!('history' in context)) throw new Error('Expected private context');
   const { history, ...rest } = context, ids = history.recent.map(row => (row.meta as { id: string }).id);
@@ -134,9 +136,9 @@ it('reports required metadata overflow without pruning authority or hard blockin
 
 it('takes small private turns by bytes, past the turn limit', () => {
   const { state } = setup();
-  for (let i = 0; i < 150; i++) state.turns[`old-${i}`] = { id: `old-${i}`, root: `old-${i}`, botId: 'b1',
+  for (let i = 0; i < 150; i++) state.turns[`old-${i}`] = { id: `old-${i}`, root: `old-${i}`, botId: 'b1', threadId: mainThreadId('b1'),
     source: 'user', request: 'Small', hop: 0, status: 'succeeded' };
-  const turn: Turn = { id: 'current', root: 'current', botId: 'b1', source: 'user', request: 'Current', hop: 0, status: 'queued' };
+  const turn: Turn = { id: 'current', root: 'current', botId: 'b1', threadId: mainThreadId('b1'), source: 'user', request: 'Current', hop: 0, status: 'queued' };
   const context = turnContext(state, turn);
   if (!('history' in context)) throw new Error('Expected private context');
   expect(context.history.recent).toHaveLength(150);
@@ -202,7 +204,7 @@ it('inherits the visible caller post when an intermediate member passes and call
 
 it('admits a current Request at the UTF-8 limit and refuses one extra emoji without changing history', () => {
   const { state } = setup();
-  const turn: Turn = { id: 'boundary', root: 'boundary', botId: 'b1', source: 'user',
+  const turn: Turn = { id: 'boundary', root: 'boundary', botId: 'b1', threadId: mainThreadId('b1'), source: 'user',
     request: '😀'.repeat(HISTORY_MAX_BYTES / 4), hop: 0, status: 'queued' };
   state.turns[turn.id] = turn;
   const saved = structuredClone(state);

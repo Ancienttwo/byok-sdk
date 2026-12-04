@@ -19,7 +19,7 @@ async function finish(id: string, document: unknown = {}) {
 }
 /** Two ready Bots on the one device of the fixture, so their Agent FIFOs share its slots. */
 async function twoBots(): Promise<[BotProfile, BotProfile]> {
-  const id = await host().input('create-team', 'Create three Bots');
+  const id = await host().input('create-team', 'Create three Bots', { threadId: host().mainThreadId() });
   await finish(id, { create_bot: [1, 2, 3].map(i => ({ localId: `new_bot_${i}`, name: `Bot ${i}`, role: 'Reviewer', persona: `Persona ${i}`, model: 'default' })) });
   const profiles = Object.values(host().snapshot().team.bots).filter(bot => bot.id !== 'main');
   await vi.waitFor(async () => {
@@ -31,8 +31,8 @@ async function twoBots(): Promise<[BotProfile, BotProfile]> {
 const delegationTo = (request: string) => Object.values(host().snapshot().delegations).find(row => row.request === request)!;
 /** The Main Bot is in observe by default; its delegation must apply, so the owner switches it to auto first. */
 async function mainDelegates(request: string, to: string, key: string) {
-  const root = await host().input(key, `Ask ${to}`);
-  await finish(root, { delegate: [{ to, request }] });
+  const root = await host().input(key, `Ask ${to}`, { threadId: host().mainThreadId() });
+  await finish(root, { delegate: [{ to, title: 'Task', request }] });
   return delegationTo(request);
 }
 
@@ -40,7 +40,7 @@ it('submits a user intent before the queued bot_request intents of the same Agen
   fixture = await openTeam();
   const [b] = await twoBots();
   await host().setBotAutonomy('main', 'auto');
-  const busy = await host().input('busy', 'Long work', b.id);
+  const busy = await host().input('busy', 'Long work', { threadId: host().mainThreadId(b.id) });
   await running(busy);
   const first = await mainDelegates('One', b.id, 'ask-1');
   const second = await mainDelegates('Two', b.id, 'ask-2');
@@ -49,7 +49,7 @@ it('submits a user intent before the queued bot_request intents of the same Agen
   expect(head.phase).toBe('inflight');
   expect(one.sequence).toBeLessThan(two.sequence);
   // The owner's message to B arrives after both requests; it becomes the next intent of B's FIFO.
-  const urgent = await host().input('urgent', 'Now, please', b.id);
+  const urgent = await host().input('urgent', 'Now, please', { threadId: host().mainThreadId(b.id) });
   const user = host().core.intent(urgent)!, firstRequest = host().core.intent(first.requestTurnId!)!, secondRequest = host().core.intent(second.requestTurnId!)!;
   expect(user.sequence).toBeLessThan(firstRequest.sequence);
   expect(firstRequest.sequence).toBeLessThan(secondRequest.sequence);
@@ -78,11 +78,11 @@ it('keeps a coalesced batch pending behind queued work, then seals it after that
   fixture = await openTeam({ bot: { coalesce: {} } });
   const [b] = await twoBots();
   await host().setBotAutonomy('main', 'auto');
-  const busy = await host().input('busy', 'Long work', b.id);
+  const busy = await host().input('busy', 'Long work', { threadId: host().mainThreadId(b.id) });
   await running(busy);
   const request = await mainDelegates('One', b.id, 'ask-1');
-  const one = await host().input('one', 'First message', b.id);
-  const two = await host().input('two', 'Second message', b.id);
+  const one = await host().input('one', 'First message', { threadId: host().mainThreadId(b.id) });
+  const two = await host().input('two', 'Second message', { threadId: host().mainThreadId(b.id) });
   // The busy Bot keeps one open batch; its Turn appears only when the batch seals.
   expect(two).toBe(one);
   expect(host().core.intent(one)).toBeUndefined();
@@ -105,7 +105,7 @@ it('reserves one device slot for user work and never cancels a submitted executi
   const [b, c] = await twoBots();
   await host().setBotAutonomy('main', 'auto');
   // B's own work takes one of the two slots.
-  const busy = await host().input('busy', 'Long work', b.id);
+  const busy = await host().input('busy', 'Long work', { threadId: host().mainThreadId(b.id) });
   await running(busy);
   // C's request is autonomous work: with one slot free and one reserved, it must wait.
   const request = await mainDelegates('Check the totals', c.id, 'ask-c');
@@ -113,7 +113,7 @@ it('reserves one device slot for user work and never cancels a submitted executi
   expect(target.phase).toBe('queued');
   expect(fixture.adapter.sessions.has(target.taskId)).toBe(false);
   // User work may take the last slot, and the held request is not cancelled.
-  const urgent = await host().input('urgent', 'Now, please', c.id);
+  const urgent = await host().input('urgent', 'Now, please', { threadId: host().mainThreadId(c.id) });
   await running(urgent);
   expect(host().core.intent(request.requestTurnId!)!.conclusion).toBeUndefined();
   expect(fixture.adapter.sessions.has(target.taskId)).toBe(false);

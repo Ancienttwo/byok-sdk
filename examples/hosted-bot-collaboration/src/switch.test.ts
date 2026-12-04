@@ -16,6 +16,7 @@ import { HostedCollaborationStore, homeRowKey, type InboundIdentity } from './st
 import { inSchema, lockScope } from './transaction';
 import { freezeIntent, HostedSubmitter } from './intents';
 import type { TaskEvidence } from './reconcile';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
 // #957: the owner switch of a device (§4.1) on H: freeze, drain, commit or abort, each on the expected mode revision.
 let opened: Awaited<ReturnType<typeof openStore>> | undefined, hosted: HostedCollaborationStore | undefined;
@@ -111,7 +112,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H owner switch on real Postgres (#9
     const scope = await bound();
     await store().beginSwitch(scope, 'device', 'L', 1);
     const frozen = await store().dump(scope);
-    const input = { kind: 'input' as const, botId: 'main', key: 'k', request: 'Work', sender: 'owner' as const };
+    const input = { kind: 'input' as const, threadId: mainThreadId('main'), key: 'k', request: 'Work', sender: 'owner' as const };
     await expect(store().commit(scope, { scope, commandId: randomUUID(), command: input }, clock, { requireBinding: true }))
       .rejects.toEqual(switching('L', 2));
     const owner: InboundMessage = { channel: 'fake', platformMessageId: 'in1', conversation: { kind: 'direct', id: 'main' },

@@ -5,6 +5,7 @@ import { template } from './k4-fixtures.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { inboundKey, type InboundMessage, type Principal } from './channel';
 import { botLedgerOptions } from './compaction';
+import { mainThreadId } from './rules/threads';
 
 let fixture: TestHost;
 let bot: BotCollaboration;
@@ -36,7 +37,7 @@ async function finish(id: string, document: unknown = {}) {
 it('runs an owner 1:1 message once, and a redelivered event maps to the same Turn', async () => {
   await setup();
   const inbound = direct('m1', owner, 'Draft a reply');
-  const id = hash(['user', 'main', inboundKey(inbound)]);
+  const id = hash(['user', mainThreadId('main'), inboundKey(inbound)]);
   expect(await bot.receive(inbound)).toEqual({ kind: 'owner_input', id });
   expect(bot.snapshot().turns[id]).toMatchObject({ source: 'user', authority: 'owner', request: 'Draft a reply' });
   expect(await bot.receive(inbound)).toEqual({ kind: 'owner_input', id });
@@ -52,7 +53,7 @@ it('refuses an unverified sender and a non-owner human in 1:1, and keeps a 1:1 b
   expect(await bot.receive(direct('m2', member))).toEqual({ kind: 'not_owner' });
   expect(await bot.receive(direct('m3', { id: 'im:other-bot', kind: 'bot' }))).toEqual({ kind: 'bot_audit' });
   expect(await bot.receive(direct('m4', { id: 'owner', kind: 'bot' }))).toEqual({ kind: 'bot_audit' });
-  await expect(bot.input('api', 'Run this', 'main', member)).rejects.toThrow('not_owner');
+  await expect(bot.input('api', 'Run this', { threadId: bot.mainThreadId('main') }, member)).rejects.toThrow('not_owner');
   await bot.drain();
   const state = bot.snapshot();
   expect(state.turns).toEqual({});
@@ -61,7 +62,7 @@ it('refuses an unverified sender and a non-owner human in 1:1, and keeps a 1:1 b
     'Inbound not_owner: fake direct:main m2 human:im:member',
     'Inbound bot_audit: fake direct:main m3 bot:im:other-bot',
     'Inbound bot_audit: fake direct:main m4 bot:owner',
-    'Action refused not_owner: input main human:im:member',
+    `Action refused not_owner: input ${mainThreadId('main')} human:im:member`,
   ]);
   expect(fixture.ledger.snapshot().intents).toEqual({});
   expect(fixture.adapter.starts).toHaveLength(0);
@@ -73,7 +74,7 @@ it('refuses an unverified sender and a non-owner human in 1:1, and keeps a 1:1 b
 it('refuses a non-owner approval, answer and cancel with an audit row, and the owner then acts', async () => {
   const connector = vi.fn(async (id: string) => ({ ok: true, externalId: id }));
   await setup({ connector });
-  const root = await bot.input('setup', 'Ask me and draft a message');
+  const root = await bot.input('setup', 'Ask me and draft a message', { threadId: bot.mainThreadId() });
   await finish(root, { ask_user: { question: 'Continue?', answerKind: 'text' },
     confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] });
   const card = Object.values(bot.snapshot().cards)[0]!, question = Object.values(bot.snapshot().questions)[0]!;
@@ -106,19 +107,19 @@ it('refuses a non-owner approval, answer and cancel with an audit row, and the o
 it('refuses a given undefined, null or malformed principal as unverified, while an omitted principal is the owner', async () => {
   const connector = vi.fn(async (id: string) => ({ ok: true, externalId: id }));
   await setup({ connector });
-  const root = await bot.input('setup', 'Draft a message');
+  const root = await bot.input('setup', 'Draft a message', { threadId: bot.mainThreadId() });
   await finish(root, { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] });
   const card = Object.values(bot.snapshot().cards)[0]!;
   // For example, a button callback whose verification failed and gave no principal.
   for (const given of [undefined, null, { id: '', kind: 'human' }, { id: 'owner', kind: 'admin' }] as unknown as Principal[]) {
     await expect(bot.decide(card.id, 'confirmed', given)).rejects.toThrow('unverified_sender');
   }
-  await expect(bot.input('given-undefined', 'Run this', 'main', undefined)).rejects.toThrow('unverified_sender');
+  await expect(bot.input('given-undefined', 'Run this', { threadId: bot.mainThreadId('main') }, undefined)).rejects.toThrow('unverified_sender');
   const state = bot.snapshot();
   expect(state.cards[card.id]!.state).toBe('pending');
   expect(connector).not.toHaveBeenCalled();
   expect(Object.keys(state.turns)).toEqual([root]);
-  expect(state.audit).toEqual([...Array(4).fill(`Action refused unverified_sender: decide ${card.id}`), 'Action refused unverified_sender: input main']);
+  expect(state.audit).toEqual([...Array(4).fill(`Action refused unverified_sender: decide ${card.id}`), `Action refused unverified_sender: input ${mainThreadId('main')}`]);
   await bot.decide(card.id, 'confirmed');
   expect(bot.snapshot().cards[card.id]!.state).toBe('confirmed');
   expect(connector).toHaveBeenCalledTimes(1);
@@ -132,7 +133,7 @@ it('uses BotOptions.owner for the owner checks, the default principal and the in
   const viaIm = await bot.receive(direct('m2', alice, 'From IM'));
   expect(viaIm.kind).toBe('owner_input');
   // Without a principal, an owner API acts as the configured owner.
-  const viaHost = await bot.input('host-ui', 'From the Host UI');
+  const viaHost = await bot.input('host-ui', 'From the Host UI', { threadId: bot.mainThreadId() });
   for (const id of [viaIm.id!, viaHost]) expect(bot.snapshot().inputs![id]).toMatchObject({ sender: 'im:alice', authority: 'owner' });
   await expect(bot.decide('any', 'confirmed', owner)).rejects.toThrow('not_owner');
 });

@@ -20,10 +20,11 @@ export class CurrentRequestTooLargeError extends Error {}
 export const HISTORY_OMITTED_NOTICE = 'Earlier history was omitted.';
 /**
  * Reserve the frozen Request bytes and `reserved` more, then trim copied history arrays only.
- * `background` arrays (copies) are trimmed oldest first after history.
+ * `leading` arrays (copies) are trimmed oldest first before anything else: a new thread's background (ADR-057 D4).
+ * `background` arrays (copies) are trimmed oldest first after history. Both count in `omittedBackground`.
  */
 export function fitHistory<T extends { historyWindow: HistoryWindow; rejectedActions: unknown[]; cards?: Card[]; questions?: Question[] }>(
-  context: T, history: unknown[], request: string, background: unknown[][] = [], reserved = 0,
+  context: T, history: unknown[], request: string, background: unknown[][] = [], reserved = 0, leading: unknown[][] = [],
 ): T {
   const window = context.historyWindow;
   const requestBytes = Buffer.byteLength(request, 'utf8');
@@ -43,8 +44,9 @@ export function fitHistory<T extends { historyWindow: HistoryWindow; rejectedAct
   const questions = pool(context.questions ?? [], 'omittedQuestions', row => (row as Question).answer === undefined, 'omittedPendingQuestions');
   const messages = pool(history, 'omittedMessages');
   const extras = background.map(values => pool(values, 'omittedBackground'));
-  if (background.length) window.omittedBackground = 0;
-  const pools = [refusals, cards, questions, messages, ...extras];
+  const first = leading.map(values => pool(values, 'omittedBackground'));
+  if (background.length || leading.length) window.omittedBackground = 0;
+  const pools = [...first, refusals, cards, questions, messages, ...extras];
   // Measure required metadata once. Each optional row is encoded once.
   const base = requestBytes + reserved + Buffer.byteLength(JSON.stringify(context, (_key, value) =>
     pools.some(row => value === row.values) ? [] : value === window ? {} : value), 'utf8');
@@ -62,6 +64,7 @@ export function fitHistory<T extends { historyWindow: HistoryWindow; rejectedAct
     notice();
   };
   notice();
+  for (const row of first) while (row.values.length && overBudget()) remove(row);
   // Keep pending work after settled items and older messages have been removed.
   for (const row of [refusals, cards, questions]) {
     while (row.values.length && !row.pending(row.values[0]) && overBudget()) remove(row);

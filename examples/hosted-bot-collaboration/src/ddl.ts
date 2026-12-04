@@ -4,8 +4,10 @@ import { LISTS, MAPS, ROOM_MESSAGE } from './layout';
  * The H store version (#793 O3). A store refuses a scope row of any version it does not support, under
  * the scope lock and before any write (#798 Q4). Version 3 (#2286): the collaboration state has no
  * `version` field, so a scope written by version 2 is refused at open and the Host provisions a new store.
+ * Version 4 (ADR-057): every Bot has threads and every Turn but a room seat names one, so a scope written by version 3 is
+ * refused the same way.
  */
-export const STORE_VERSION = 3;
+export const STORE_VERSION = 4;
 
 const names = (values: readonly string[]) => values.map(value => `'${value}'`).join(', ');
 

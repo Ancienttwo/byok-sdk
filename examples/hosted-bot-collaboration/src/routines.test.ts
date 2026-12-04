@@ -13,6 +13,7 @@ import { hostedRoutineCommands, INTENT_OF, loadSlice, OCCURRENCE_OF, recordDue, 
 import { HostedCollaborationStore } from './store';
 import { inSchema, lockScope } from './transaction';
 import { testHostConfig } from './memory-subject.test-support';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
 let opened: Awaited<ReturnType<typeof openStore>> | undefined;
 const store = () => opened!.store;
@@ -118,7 +119,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H routines on real Postgres (#793 D
   it('runs a dream, syncs its success without parsing a Bot outcome, and keeps routine commands working', async () => {
     const scope = await scoped(), id = await created(scope), { host, key, at, intent } = await dreamDue(scope);
     await host.sync(scope, { ...SYNC, now: at, historyMode: true,
-      dreamHistory: new Map([[key, [{ id: 't1', root: 't1', botId: 'main', source: 'user' as const, hop: 0,
+      dreamHistory: new Map([[key, [{ id: 't1', root: 't1', botId: 'main', threadId: mainThreadId('main'), source: 'user' as const, hop: 0,
         request: 'Remember Friday', status: 'succeeded' as const, outcomeSummary: ['Done'] }]]]) });
     expect(await intentRow(scope, intent)).toMatchObject({ source: 'routine', conclusion: null, input: { payload: {
       agentMemory: 'none', session: { mode: 'fresh' }, terminalProjection: { mode: 'none' }, instruction: expect.stringContaining('Remember Friday'),

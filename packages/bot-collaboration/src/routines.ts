@@ -6,6 +6,7 @@ import { addTurn, json, type Authority, type CollaborationState, type Turn } fro
 import type { SealedRoutineTemplate } from './rules/sync.js';
 import type { SealedRoutineRef } from './rules/turn.js';
 import type { DreamState } from './dream.js';
+import { routineThreadId } from './rules/threads.js';
 
 export type { SealedRoutineTemplate } from './rules/sync.js';
 
@@ -62,7 +63,7 @@ function definition(id: string, version: number, schedule: RoutineScheduleFields
     hostOccurrence: { type: BOT_ROUTINE, input: json(input) } };
 }
 /**
- * A schedule from an owner or member command. The bot-turn-outcome.v1 contract checks the schedules of an outcome, so
+ * A schedule from an owner or member command. The bot-turn-outcome.v2 contract checks the schedules of an outcome, so
  * only these entries check here.
  */
 function scheduled(schedule: RoutineScheduleFields): RoutineScheduleFields {
@@ -190,7 +191,8 @@ export function sealedTemplate(routines: Iterable<Routine>, ref: SealedRoutineRe
 export function routineTurn(state: CollaborationState, run: HostOccurrenceRun): void {
   const input = run.input as unknown as BotRoutineInput, id = occurrenceIntentKey(run.occurrenceKey);
   // A sealed routine Turn names its routine version; the sync freezes that version's template, and the Host keeps no request.
-  addTurn(state, { id, root: id, source: 'routine', botId: input.owner, hop: 0, authority: input.authority,
+  // ADR-057 D8: each occurrence joins its routine's thread, opened when the routine was created.
+  addTurn(state, { id, root: id, source: 'routine', botId: input.owner, threadId: routineThreadId(input.owner, run.routineId), hop: 0, authority: input.authority,
     ...('sealed' in input ? { request: '', sealedRoutine: { routineId: run.routineId, definitionVersion: run.definitionVersion } } : { request: input.prompt }) });
 }
 /** A routine Turn id is its K4 intent key, `occurrenceIntentKey(<occurrence key>)`. */

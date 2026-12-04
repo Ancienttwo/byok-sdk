@@ -3467,7 +3467,7 @@ applies the same rule:
   bounds are non-negative integers; `minimum` and `maximum` are numbers; `type`
   is a type name or a non-empty array of unique type names.
 - The schema is plain JSON data in well-formed Unicode, at most
-  `RESULT_SCHEMA_MAX_BYTES` = 16 KiB (16 384) of canonical JSON UTF-8, with
+  `RESULT_SCHEMA_MAX_BYTES` = 32 KiB (32 768) of canonical JSON UTF-8, with
   subschema nesting at most `RESULT_SCHEMA_MAX_DEPTH` = 32 below the root and
   JSON container nesting at most `RESULT_JSON_MAX_DEPTH` = 128.
 
@@ -3479,29 +3479,36 @@ document; `truncated` says issues were dropped.
 `validateResultOutcome({ contract, schema }, outcome)` is the outcome check. It re-runs the
 guard first (a refused schema is `schema-not-admitted` and never reaches the
 validator). The outcome must then be plain JSON data in well-formed Unicode of
-at most `RESULT_OUTCOME_MAX_BYTES` = 64 KiB (65 536) canonical JSON UTF-8 and
+at most `RESULT_OUTCOME_MAX_BYTES` = 128 KiB (131 072) canonical JSON UTF-8 and
 JSON nesting at most 128. Only then is it validated with
 `@cfworker/json-schema` (exact pin 4.1.1, draft 2020-12, interpreted: no code
 generation and no Node builtins in the protocol closure). Property presence is
 own-property only. Validation stops at the first failing path at each level,
 so the issue list stays short. Input size and depth are bounded; the CPU cost
-of nested `oneOf` over a 64 KiB outcome is bounded by schema nodes times
+of nested `oneOf` over a 128 KiB outcome is bounded by schema nodes times
 outcome nodes, not by a measured timing.
 
 <a id="sdk-defined-contract-rules"></a>
 **SDK-defined contracts add rules.** Once the schema passes,
 `validateResultOutcome` runs the rules of the projection's contract when it is
-one the SDK defines (today only `bot-turn-outcome.v1`); any other contract id
-gets the schema check only. A rule failure is reason `contract-mismatch`, with
+one the SDK defines (today only `bot-turn-outcome.v2`). A contract id that
+starts with `bot-turn-outcome.` but that this build does not implement
+(`unknownSdkResultContract`) fails as reason `contract-unknown` before any
+other check, and a device declines such an offer with
+`result_contract_unknown` before claim (#2712). Any other contract id gets the
+schema check only. A rule failure is reason `contract-mismatch`, with
 the same `bytes`, `issues` and `truncated` fields. The device calls it on
 `submit_result`, so the model corrects the outcome in the same Turn; a Host
-that checks the same outcome refuses it whole. The `bot-turn-outcome.v1` rules
+that checks the same outcome refuses it whole. The `bot-turn-outcome.v2` rules
 cover what the K7 subset cannot express:
 
 - `duplicate-option-id`: an `ask_user` option id repeats an earlier one in the
   same `options`; the pointer is the later id.
 - `blank-text`: any string in the outcome is empty after `trim()`, except
   inside a `confirmable_action[*].draft`, whose schema the Host defines.
+- `duplicate-local-id`: an `open_thread` (or `create_bot`) `localId` repeats
+  an earlier one; `duplicate-forward`: a `forward_to_thread` item repeats the
+  `messageRef` and `threadId` of an earlier one.
 
 Messages never echo the value. The K7 subset, the composed schema bytes and the
 wire are unchanged ([#1374](https://github.com/Ancienttwo/byok-sdk/issues/1374)).

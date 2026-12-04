@@ -8,11 +8,12 @@ import { storedKey } from './layout';
 import { TEST_HOST, vectorClock } from './memory-subject.test-support';
 import { openStore, POSTGRES_URL } from './postgres.test-support';
 import { HostedCollaborationStore } from './store';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
 // #793 H batch seal: input coalescing in the H commit and sync, as L's.
 let opened: Awaited<ReturnType<typeof openStore>> | undefined;
 const table = (name: string) => `"${opened!.store.schema}".${name}`;
-const input = (key: string) => ({ kind: 'input' as const, botId: 'main', key, request: key, sender: 'owner' });
+const input = (key: string) => ({ kind: 'input' as const, threadId: mainThreadId('main'), key, request: key, sender: 'owner' });
 
 /** One H subject per call: a store with `policy`, and a new scope seeded like the memory subject, its Bot bound for a freeze. */
 async function hosted(policy?: CoalescePolicy): Promise<CoalesceSubject & { store: HostedCollaborationStore }> {

@@ -92,7 +92,7 @@ it('refuses a handler name, a key or an execution that the Host intent cannot ow
   await bot.enqueueHostIntent(input(), 'research');
   await expect(bot.enqueueHostIntent(input(), 'other')).rejects.toThrow('Host intent identity conflict');
   await expect(bot.enqueueHostIntent(input({ waitUntil: WAIT_UNTIL + 1 }), 'research')).rejects.toThrow('Intent identity conflict');
-  const turnId = await bot.input('k1', 'hello');
+  const turnId = await bot.input('k1', 'hello', { threadId: bot.mainThreadId() });
   await expect(bot.enqueueHostIntent(input({ key: turnId }), 'research')).rejects.toThrow('the key is a Bot Turn');
   await bot.core.enqueue(input({ key: 'direct' }));
   await expect(bot.enqueueHostIntent(input({ key: 'direct' }), 'research')).rejects.toThrow('Host intent identity conflict');
@@ -106,7 +106,7 @@ it('rejects each drain for a terminal whose key K8 never wrote, and audits it on
   await expect(bot.drain()).rejects.toMatchObject(refused);
   await expect(bot.drain()).rejects.toBeInstanceOf(IntentOutcomeError);
   // Every API that runs a pass rejects too, after its own commit.
-  await expect(bot.input('k1', 'hello')).rejects.toMatchObject(refused);
+  await expect(bot.input('k1', 'hello', { threadId: bot.mainThreadId() })).rejects.toMatchObject(refused);
   expect(bot.core.intent(KEY)).toMatchObject({ phase: 'inflight' });
   expect(bot.core.intent(KEY)?.conclusion).toBeUndefined();
   expect(refusals()).toEqual([`Intent outcome refused unknown_intent: ${KEY} No Bot Turn or Host intent has this key`]);
@@ -133,7 +133,7 @@ it('fails a stuck intent on an owner call, so drain moves past it and the Bot FI
   bot = openBot({});
   // A direct `core.enqueue` on the Main Bot's agentRef: its refused terminal holds the Bot's FIFO.
   await bot.core.enqueue(input({ execution: template('device') }));
-  await expect(bot.input('k1', 'hello')).rejects.toMatchObject({ code: 'unknown_intent' });
+  await expect(bot.input('k1', 'hello', { threadId: bot.mainThreadId() })).rejects.toMatchObject({ code: 'unknown_intent' });
   const turnIntent = () => Object.values(ledger!.snapshot().intents).find(row => row.key !== KEY);
   // Without the owner call, the intent stays and each drain rejects.
   await expect(bot.drain()).rejects.toMatchObject({ code: 'unknown_intent' });
@@ -171,7 +171,7 @@ it('refuses to fail an unknown key, an intent that can still settle, a settled i
   await expect(bot.failStuckIntent('missing')).rejects.toMatchObject({ name: 'HostIntentError', key: 'missing', code: 'unknown_intent' });
   await bot.enqueueHostIntent(input(), 'research');
   await expect(bot.failStuckIntent(KEY)).rejects.toMatchObject({ code: 'not_stuck', message: `Intent is not stuck: ${KEY} has no refused terminal` });
-  const turnId = await bot.input('k1', 'hello');
+  const turnId = await bot.input('k1', 'hello', { threadId: bot.mainThreadId() });
   await expect(bot.failStuckIntent(turnId)).rejects.toMatchObject({ key: turnId, code: 'not_stuck' });
   await expect(bot.failStuckIntent(KEY, { id: 'guest', kind: 'human' })).rejects.toThrow('not_owner: failStuckIntent needs the owner principal');
   paused = false;
@@ -197,7 +197,7 @@ it('refuses to fail a Bot Turn that is only queued behind another stuck intent',
   bot = openBot({});
   // The stuck direct intent holds the head of the Bot FIFO, so the queued Turn has no refusal of its own.
   await bot.core.enqueue(input({ execution: template('device') }));
-  await expect(bot.input('k1', 'hello')).rejects.toMatchObject({ code: 'unknown_intent' });
+  await expect(bot.input('k1', 'hello', { threadId: bot.mainThreadId() })).rejects.toMatchObject({ code: 'unknown_intent' });
   const turnId = Object.values(ledger!.snapshot().intents).find(row => row.key !== KEY)!.key;
   await expect(bot.failStuckIntent(turnId)).rejects.toThrow(`Intent is not stuck: ${turnId} has no refused terminal`);
   expect(ownerFailures()).toEqual([]);
@@ -210,13 +210,13 @@ it('fails a Bot Turn whose outcome commit throws on an owner call, so its FIFO m
   botDocument = taskId => (first ??= taskId) === taskId ? { summary: 'not a Bot Turn outcome' } : undefined;
   bot = openBot({});
   const refused = { name: 'IntentOutcomeError', code: 'outcome_failed', message: 'Outcome differs from the frozen schema' };
-  await expect(bot.input('k1', 'hello')).rejects.toMatchObject(refused);
+  await expect(bot.input('k1', 'hello', { threadId: bot.mainThreadId() })).rejects.toMatchObject(refused);
   const turnId = Object.keys(bot.snapshot().turns)[0]!;
   await expect(bot.drain()).rejects.toMatchObject({ ...refused, key: turnId });
   expect(bot.core.intent(turnId)).toMatchObject({ phase: 'inflight' });
   expect(refusals()).toEqual([`Intent outcome refused outcome_failed: ${turnId} Outcome differs from the frozen schema`]);
   // The next Turn of the Bot waits behind it.
-  await expect(bot.input('k2', 'next')).rejects.toMatchObject(refused);
+  await expect(bot.input('k2', 'next', { threadId: bot.mainThreadId() })).rejects.toMatchObject(refused);
   const next = () => Object.values(ledger!.snapshot().intents).find(row => row.key !== turnId)!;
   expect(next().phase).toBe('queued');
   await bot.failStuckIntent(turnId);
@@ -246,7 +246,7 @@ it('holds the Main Bot FIFO only until its Host intent settles', async () => {
   bot = openBot({ research: () => {} });
   // The Main Bot's agentRef: one FIFO for the Host intent and the Bot's Turns.
   await bot.enqueueHostIntent(input({ execution: template('device') }), 'research');
-  const turnId = await bot.input('k1', 'hello');
+  const turnId = await bot.input('k1', 'hello', { threadId: bot.mainThreadId() });
   const turnIntent = () => Object.values(ledger!.snapshot().intents).find(row => row.key === turnId);
   expect({ host: bot.core.intent(KEY)?.phase, turn: turnIntent()?.phase, submitted: submitted.size }).toEqual({ host: 'inflight', turn: 'queued', submitted: 1 });
   paused = false;
@@ -292,7 +292,7 @@ it('cancels an unsubmitted Host intent, so no handler runs and the Bot FIFO move
   bot = openBot({ research: handled(keys) });
   // One Main Bot FIFO: a submitted Host intent, then the one to cancel, then a Bot Turn.
   for (const key of ['head', KEY]) await bot.enqueueHostIntent(input({ key, execution: template('device') }), 'research');
-  const turnId = await bot.input('k1', 'hello');
+  const turnId = await bot.input('k1', 'hello', { threadId: bot.mainThreadId() });
   await expect(bot.cancelHostIntent(KEY)).resolves.toEqual({ key: KEY, result: 'cancelled', conclusion: 'cancelled' });
   paused = false;
   await bot.drain();
@@ -329,7 +329,7 @@ it('reports every refused key in order and rolls back the whole set (#2003)', as
   paused = true; bot = openBot({ research: () => {} }, { deviceConcurrency: 2 });
   await bot.enqueueHostIntent(input({ key: 'z', execution: template('device', 'z') }), 'research');
   await bot.enqueueHostIntent(input({ key: 'a', source: 'bot' }), 'research');
-  const turn = await bot.input('k1', 'hello');
+  const turn = await bot.input('k1', 'hello', { threadId: bot.mainThreadId() });
   const before = ledger!.snapshot();
   await expect(bot.cancelHostIntents(['a', 'z', 'missing', turn])).rejects.toMatchObject({ key: 'z', code: 'inflight', rejected: [
     { key: 'z', code: 'inflight' }, { key: 'missing', code: 'unknown_intent' }, { key: turn, code: 'not_host_intent' }] });
@@ -377,7 +377,7 @@ it('runs the handler once for a Host intent that completed before the cancel', a
 it('cancels a Bot Turn once: a repeat writes nothing and sends no cancel, also after a restart (#1405)', async () => {
   paused = true;
   bot = openBot({});
-  const turnId = await bot.input('k1', 'hello');
+  const turnId = await bot.input('k1', 'hello', { threadId: bot.mainThreadId() });
   const cancel = vi.spyOn(bot.core, 'cancel');
   await expect(bot.cancelTurn(turnId)).resolves.toEqual({ turnId, result: 'cancelled' });
   const revision = bot.snapshot().revision, transaction = vi.spyOn(ledger!, 'transaction');
@@ -399,7 +399,7 @@ it('refuses to cancel an unknown key, a direct K4 intent, a Bot Turn and a non-o
   await expect(bot.cancelHostIntent('missing')).rejects.toMatchObject({ name: 'HostIntentError', key: 'missing', code: 'unknown_intent' });
   await bot.core.enqueue(input({ key: 'direct' }));
   await expect(bot.cancelHostIntent('direct')).rejects.toMatchObject({ code: 'unknown_intent' });
-  const turnId = await bot.input('k1', 'hello');
+  const turnId = await bot.input('k1', 'hello', { threadId: bot.mainThreadId() });
   await expect(bot.cancelHostIntent(turnId)).rejects.toMatchObject({ key: turnId, code: 'not_host_intent' });
   await bot.enqueueHostIntent(input(), 'research');
   await expect(bot.cancelHostIntent(KEY, { id: 'guest', kind: 'human' })).rejects.toThrow('not_owner: cancelHostIntent needs the owner principal');

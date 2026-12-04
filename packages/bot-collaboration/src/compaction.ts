@@ -27,7 +27,7 @@ export const botCompactVeto: CompactVeto = (ledger, key) => {
 };
 
 /** The format of K8 state in a Host ledger: its `k8` row of `host_store_format`. */
-export const K8_FORMAT = 3;
+export const K8_FORMAT = 4;
 /**
  * The options of every Bot ledger: the K8 compact veto and the `k8` format row. Open it with
  * `new HostLedger(file, tenant, botLedgerOptions)`, or `{ ...botLedgerOptions, projectionOutboxLimits }` to add options.

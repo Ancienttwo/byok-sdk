@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { checkResultSchema, resultOutcomeMaxBytes, validateResultOutcome, type ResultSchema } from '../result-schema';
+import { checkResultSchema, RESULT_OUTCOME_MAX_BYTES, resultOutcomeMaxBytes, validateResultOutcome, type ResultSchema } from '../result-schema';
 import { TerminalProjectionSelectionSchema } from '../terminal-projection';
 import {
   botTurnOutcomeFragments as F, composeBotTurnOutcomeSchema, BotTurnOutcomeSchemaError, BOT_TURN_OUTCOME_LIMITS,
-  BOT_TURN_OUTCOME_CONTRACT,
+  BOT_TURN_OUTCOME_CONTRACT, unknownSdkResultContract,
   type NonEmptyIds,
 } from '../bot-turn-outcome';
 import type { BotTurnOutcome } from '../index';
@@ -45,7 +45,12 @@ const team1 = team as unknown as NonEmptyIds;
 const botSlots = ['new_bot_1', 'new_bot_2', 'new_bot_3'] as const;
 const routineSlots = ['new_routine_1'] as const;
 const roomSlots = ['new_room_1'] as const;
+const threadSlots = ['new_thread_1', 'new_thread_2', 'new_thread_3', 'new_thread_4'] as const;
+const inputIds = [id('input', 0), id('input', 1)] as unknown as NonEmptyIds;
+const threadIds = Array.from({ length: 8 }, (_, index) => id('thread', index)) as unknown as NonEmptyIds;
 const conversation = () => composeBotTurnOutcomeSchema({
+  open_thread: F.openThread({ localIds: threadSlots }), forward_to_thread: F.forwardToThread({ messageRefs: inputIds, threadIds }),
+  status_note: F.statusNote(),
   delegate: F.delegate({ to: roster }), ask_user: F.askUser(), confirmable_action: F.confirmableAction({ actions: confirmables }),
   create_routine: F.createRoutine({ localIds: routineSlots, timeZones }),
   update_routine: F.updateRoutine({ routineIds: routines, timeZones }), cancel_routine: F.cancelRoutine({ routineIds: routines }),
@@ -55,6 +60,8 @@ const mainBot = (zones: NonEmptyIds = timeZones, routineIds: NonEmptyIds = routi
 function mainBotFragments(zones: NonEmptyIds, routineIds: NonEmptyIds) {
   const withSlots = [...roster, ...botSlots] as unknown as NonEmptyIds;
   return {
+    open_thread: F.openThread({ localIds: threadSlots }), forward_to_thread: F.forwardToThread({ messageRefs: inputIds, threadIds }),
+    status_note: F.statusNote(),
     delegate: F.delegate({ to: withSlots }), ask_user: F.askUser(), confirmable_action: F.confirmableAction({ actions: confirmables }),
     create_routine: F.createRoutine({ localIds: routineSlots, timeZones: zones, targets: roster }),
     update_routine: F.updateRoutine({ routineIds, timeZones: zones }), cancel_routine: F.cancelRoutine({ routineIds }),
@@ -75,7 +82,7 @@ describe('Bot turn outcome fragments', () => {
     const schema = composeBotTurnOutcomeSchema({ [kind]: F.cancelDelegation({ delegationIds }) });
     expect(BOT_TURN_OUTCOME_LIMITS.cancelDelegationMaxItems).toBe(2);
     expect(checkResultSchema(schema).ok).toBe(true);
-    expect(TerminalProjectionSelectionSchema.safeParse({ mode: 'result-document', contract: 'bot-turn-outcome.v1', schema }).success).toBe(true);
+    expect(TerminalProjectionSelectionSchema.safeParse({ mode: 'result-document', contract: BOT_TURN_OUTCOME_CONTRACT, schema }).success).toBe(true);
     for (const cancel_delegation of [[first], [first, second]]) {
       const outcome: BotTurnOutcome = { cancel_delegation };
       expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, outcome).ok).toBe(true);
@@ -97,22 +104,22 @@ describe('Bot turn outcome fragments', () => {
     });
     expect(checkResultSchema(schema).ok).toBe(true);
     const bound = resultOutcomeMaxBytes(schema)!;
-    expect(bound).toBe(62085);
-    expect(bound).toBeLessThanOrEqual(65536);
+    expect(bound).toBe(97846);
+    expect(bound).toBeLessThanOrEqual(RESULT_OUTCOME_MAX_BYTES);
     const witness = worstCaseInstance(schema) as BotTurnOutcome;
     expect(witness.cancel_delegation).toHaveLength(2);
     expect(validateResultOutcome({ contract: SCHEMA_ONLY, schema }, witness).ok).toBe(true);
     expect(bytes(witness)).toBeLessThanOrEqual(bound);
   });
 
-  it.each([['conversation', conversation, 43261], ['main', mainBot, 61895], ['room', room, 16710]] as const)
+  it.each([['conversation', conversation, 79022], ['main', mainBot, 97656], ['room', room, 16710]] as const)
     ('admits the %s variant and its largest witness', (_name, build, expectedBound) => {
       const schema = build();
       expect(checkResultSchema(schema).ok).toBe(true);
-      expect(TerminalProjectionSelectionSchema.safeParse({ mode: 'result-document', contract: 'bot-turn-outcome.v1', schema }).success).toBe(true);
+      expect(TerminalProjectionSelectionSchema.safeParse({ mode: 'result-document', contract: BOT_TURN_OUTCOME_CONTRACT, schema }).success).toBe(true);
       const bound = resultOutcomeMaxBytes(schema)!;
       expect(bound).toBe(expectedBound);
-      expect(bound).toBeLessThanOrEqual(65536);
+      expect(bound).toBeLessThanOrEqual(RESULT_OUTCOME_MAX_BYTES);
       const witness = worstCaseInstance(schema);
       expect(validateResultOutcome({ contract: SCHEMA_ONLY, schema }, witness).ok).toBe(true);
       expect(bytes(witness)).toBeLessThanOrEqual(bound);
@@ -203,8 +210,8 @@ describe('Bot turn outcome fragments', () => {
 
   it('enforces role, enum, action and speech boundaries', () => {
     for (const value of [
-      { delegate: [{ to: 'unknown', request: 'check' }] },
-      { delegate: Array(3).fill({ to: self, request: 'check' }) },
+      { delegate: [{ to: 'unknown', title: 't', request: 'check' }] },
+      { delegate: Array(3).fill({ to: self, title: 't', request: 'check' }) },
       { create_bot: [{ localId: botSlots[0], name: 'a', role: 'b', persona: 'c', model: models[0] }] },
       { ask_user: { question: 'why', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }] } },
       { confirmable_action: [{ action: 'send_email', summary: 'check', draft: { channel: 'sms', text: 'hi' } }] },
@@ -220,7 +227,7 @@ describe('Bot turn outcome fragments', () => {
   it('refuses an oversized enum set as schema-over-budget', () => {
     const ids = (n: number) => Array.from({ length: n }, (_, i) => id('rtn', i)) as unknown as NonEmptyIds;
     expect(() => mainBot(timeZones, ids(22))).not.toThrow();
-    expect(() => mainBot(timeZones, ids(96))).toThrow(expect.objectContaining({ code: 'schema-over-budget' }));
+    expect(() => mainBot(timeZones, ids(256))).toThrow(expect.objectContaining({ code: 'schema-over-budget' }));
   });
 
   it('keeps subset, schema, outcome and draft budget failures distinct', () => {
@@ -229,7 +236,7 @@ describe('Bot turn outcome fragments', () => {
       expect(build).toThrow(expect.objectContaining({ code }));
     };
     check(() => composeBotTurnOutcomeSchema({ team_note: { type: 'string', pattern: 'x' } as ResultSchema }), 'not-subset');
-    check(() => composeBotTurnOutcomeSchema({ team_note: { type: 'string', maxLength: 11000 } }), 'over-budget');
+    check(() => composeBotTurnOutcomeSchema({ team_note: { type: 'string', maxLength: 22000 } }), 'over-budget');
     check(() => composeBotTurnOutcomeSchema({ team_note: { type: 'object' } }), 'over-budget');
     for (const draft of [{ type: 'object' }, { type: 'string', maxLength: 3000 }] as const) {
       check(() => F.confirmableAction({ actions: [{ action: 'send', draft }] }), 'draft-over-budget');
@@ -243,7 +250,7 @@ describe('Bot turn outcome fragments', () => {
     expect(validateResultOutcome(contract, ask('which', [{ id: 'a', label: 'A' }, { id: 'a', label: 'B' }]))).toMatchObject({
       ok: false, reason: 'contract-mismatch', truncated: false,
       issues: [{ pointer: '/ask_user/options/1/id', keyword: 'duplicate-option-id', message: 'Duplicate option id' }] });
-    const blank = { ...ask('\u3000', [{ id: 'a', label: 'A' }, { id: 'b', label: '\u00a0' }]), delegate: [{ to: self, request: ' ' }] };
+    const blank = { ...ask('\u3000', [{ id: 'a', label: 'A' }, { id: 'b', label: '\u00a0' }]), delegate: [{ to: self, title: 't', request: ' ' }] };
     const refused = validateResultOutcome(contract, blank);
     expect(refused).toMatchObject({ ok: false, reason: 'contract-mismatch' });
     if (refused.ok) throw new Error('unreachable');
@@ -260,8 +267,12 @@ describe('Bot turn outcome fragments', () => {
   const delegationIds = [id('delegation', 0), id('delegation', 1)] as unknown as NonEmptyIds;
   const withCancel = () => composeBotTurnOutcomeSchema({ ...mainBotFragments(timeZones, routines), cancel_delegation: F.cancelDelegation({ delegationIds }) });
   it.each<[string, () => ResultSchema, unknown, string, string]>([
-    ['self twice', conversation, { delegate: [{ to: self, request: 'a' }, { to: self, request: 'b' }] }, '/delegate/1/to', 'duplicate-target'],
-    ['another Bot twice', conversation, { delegate: [{ to: team[0], request: 'a' }, { to: team[0], request: 'b' }] }, '/delegate/1/to', 'duplicate-target'],
+    ['self twice', conversation, { delegate: [{ to: self, title: 't', request: 'a' }, { to: self, title: 't', request: 'b' }] }, '/delegate/1/to', 'duplicate-target'],
+    ['another Bot twice', conversation, { delegate: [{ to: team[0], title: 't', request: 'a' }, { to: team[0], title: 't', request: 'b' }] }, '/delegate/1/to', 'duplicate-target'],
+    ['open_thread localId', conversation, { open_thread: [{ localId: threadSlots[0], title: 'a', request: 'b' }, { localId: threadSlots[0], title: 'c', request: 'd' }] },
+      '/open_thread/1/localId', 'duplicate-local-id'],
+    ['forward pair', conversation, { forward_to_thread: [{ messageRef: inputIds[0], threadId: threadIds[0] }, { messageRef: inputIds[0], threadId: threadIds[0], note: 'x' }] },
+      '/forward_to_thread/1', 'duplicate-forward'],
     ['create_bot localId', mainBot, { create_bot: [bot(botSlots[0]), bot(botSlots[0])] }, '/create_bot/1/localId', 'duplicate-local-id'],
     ['cancel_routine id', conversation, { cancel_routine: [{ routineId: routines[0] }, { routineId: routines[0] }] }, '/cancel_routine/1/routineId', 'duplicate-id'],
     ['cancel_delegation id', withCancel, { cancel_delegation: [{ delegationId: delegationIds[0] }, { delegationId: delegationIds[0] }] },
@@ -285,5 +296,32 @@ describe('Bot turn outcome fragments', () => {
     expect(refused).toMatchObject({ ok: false, reason: 'contract-mismatch' });
     if (refused.ok) throw new Error('unreachable');
     expect(refused.issues.map(issue => [issue.pointer, issue.keyword])).toEqual([[pointer, keyword]]);
+  });
+});
+
+describe('bot-turn-outcome.v2 threads', () => {
+  const contract = () => ({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: conversation() });
+  it('is v2, and refuses every other SDK outcome contract before the schema', () => {
+    expect(BOT_TURN_OUTCOME_CONTRACT).toBe('bot-turn-outcome.v2');
+    expect(unknownSdkResultContract('bot-turn-outcome.v1')).toBe(true);
+    expect(unknownSdkResultContract('bot-turn-outcome.v3')).toBe(true);
+    expect(unknownSdkResultContract(BOT_TURN_OUTCOME_CONTRACT)).toBe(false);
+    expect(unknownSdkResultContract('example.schema-only.v1')).toBe(false);
+    // Even an outcome that the schema admits, and a schema the guard would refuse, are refused by the contract first.
+    expect(validateResultOutcome({ contract: 'bot-turn-outcome.v1', schema: conversation() }, {})).toMatchObject({ ok: false, reason: 'contract-unknown' });
+    expect(validateResultOutcome({ contract: 'bot-turn-outcome.v1', schema: { pattern: 'x' } }, {})).toMatchObject({ ok: false, reason: 'contract-unknown' });
+  });
+  it('requires a delegate title and bounds open_thread, forward_to_thread and status_note', () => {
+    expect(validateResultOutcome(contract(), { delegate: [{ to: self, request: 'go' }] }).ok).toBe(false);
+    expect(validateResultOutcome(contract(), { delegate: [{ to: self, title: 'x'.repeat(81), request: 'go' }] }).ok).toBe(false);
+    const open = (n: number) => ({ open_thread: threadSlots.slice(0, n).map(localId => ({ localId, title: 'T', request: 'R' })) });
+    expect(validateResultOutcome(contract(), open(4)).ok).toBe(true);
+    expect(validateResultOutcome(contract(), { open_thread: [...open(4).open_thread, { localId: 'new_thread_5', title: 'T', request: 'R' }] }).ok).toBe(false);
+    expect(validateResultOutcome(contract(), { open_thread: [{ localId: threadSlots[0], title: ' ', request: 'R' }] })).toMatchObject({ ok: false, reason: 'contract-mismatch' });
+    expect(validateResultOutcome(contract(), { forward_to_thread: [{ messageRef: inputIds[1], threadId: threadIds[7], note: 'see' }] }).ok).toBe(true);
+    expect(validateResultOutcome(contract(), { forward_to_thread: [{ messageRef: 'other', threadId: threadIds[0] }] }).ok).toBe(false);
+    expect(validateResultOutcome(contract(), { status_note: 'x'.repeat(120) }).ok).toBe(true);
+    expect(validateResultOutcome(contract(), { status_note: 'x'.repeat(121) }).ok).toBe(false);
+    expect(() => F.forwardToThread({ messageRefs: inputIds, threadIds: [...threadIds, id('thread', 9)] as unknown as NonEmptyIds })).toThrow(BotTurnOutcomeSchemaError);
   });
 });

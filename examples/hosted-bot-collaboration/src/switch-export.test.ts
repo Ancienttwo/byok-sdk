@@ -21,6 +21,7 @@ import { HostedOutboxSender } from './sender';
 import { TEST_HOST } from './memory-subject.test-support';
 import { HostedCollaborationStore, homeRowKey, type InboundIdentity } from './store';
 import { inSchema, lockScope } from './transaction';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
 // #975 slice 5: H as the old owner exports a drained scope, writes nothing to it from then on, and commits away on the new
 // owner's receipt.
@@ -134,7 +135,7 @@ async function replyPending(): Promise<string> {
     state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') };
   });
   await store().bindDevice(scope, 'device');
-  const result = await store().commit(scope, { scope, commandId: randomUUID(), command: { kind: 'input', botId: 'main', key: 'r1', request: 'Ask b',
+  const result = await store().commit(scope, { scope, commandId: randomUUID(), command: { kind: 'input', threadId: mainThreadId('main'), key: 'r1', request: 'Ask b',
     sender: 'owner' } }, clock);
   const root = result.disposition.outcome === 'accepted' ? result.disposition.value as string : '';
   await store().sync(scope, SYNC);
@@ -165,7 +166,7 @@ const owner: InboundMessage = { channel: 'fake', platformMessageId: 'in1', conve
 const entries: Array<[string, (scope: string, digest: string) => Promise<unknown>, 'exported' | 'switching']> = [
   ['a command that adds no execution', scope => store().commit(scope, { scope, commandId: randomUUID(), command: { kind: 'cancel_turn', turnId: 't1' } }, clock), 'exported'],
   ['a command that adds execution on the frozen device', scope => store().commit(scope, { scope, commandId: randomUUID(),
-    command: { kind: 'input', botId: 'main', key: 'k', request: 'Work', sender: 'owner' } }, clock, { requireBinding: true }), 'switching'],
+    command: { kind: 'input', threadId: mainThreadId('main'), key: 'k', request: 'Work', sender: 'owner' } }, clock, { requireBinding: true }), 'switching'],
   ['the inbound channel entry', scope => store().receive(scope, owner, IDENTITY, clock), 'switching'],
   ['a Host intent on the frozen device', scope => store().enqueueHostIntent(scope, { key: 'h2', source: 'user', execution: template('device'),
     waitUntil: NOW + 60_000 }, 'job', clock), 'switching'],
@@ -303,7 +304,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H switch export on real Postgres (#
 
   it('ends the export with an abort of its device: the fence lifts and the scope takes work again', async () => {
     const scope = await plain(), document = await exported(scope);
-    const input = { kind: 'input' as const, botId: 'main', key: 'k', request: 'Work', sender: 'owner' as const };
+    const input = { kind: 'input' as const, threadId: mainThreadId('main'), key: 'k', request: 'Work', sender: 'owner' as const };
     await expect(store().audit(scope, 'line', clock)).rejects.toEqual(exportedError(document.manifest.digest));
     expect(await store().abortSwitch(scope, 'device', 2)).toEqual({ mode: 'H', revision: 3, revoked: false });
     await store().audit(scope, 'line', clock);
@@ -558,7 +559,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H switch import on real Postgres (#
     await sender().run();
     const [sequence] = fromL.collaboration.team.homeOperations.map(op => op.sequence);
     expect(calls).toEqual({ reads: [`r-${sequence}`], enqueued: [`r-${sequence}`] });
-    const result = await store().commit(target, { scope: target, commandId: randomUUID(), command: { kind: 'input', botId: 'main', key: 'after', request: 'Work',
+    const result = await store().commit(target, { scope: target, commandId: randomUUID(), command: { kind: 'input', threadId: mainThreadId('main'), key: 'after', request: 'Work',
       sender: 'owner' } }, clock, { requireBinding: true });
     const turnId = result.disposition.outcome === 'accepted' ? result.disposition.value as string : '';
     await store().sync(target, SYNC);

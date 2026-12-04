@@ -12,6 +12,7 @@ import { TEST_HOST, vectorClock } from './memory-subject.test-support';
 import { openStore, POSTGRES_URL, VectorStore } from './postgres.test-support';
 import type { TaskEvidence } from './reconcile';
 import { HostedReplyChecker } from './replies';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
 // #793 S4: the scope due time that each store transaction writes, and the pass that syncs the due scopes.
 let opened: Awaited<ReturnType<typeof openStore>> | undefined;
@@ -57,7 +58,7 @@ async function delegated(step: () => Promise<void> = async () => {}) {
   await store().seed(scope, team);
   await step();
   await store().bindDevice(scope, 'device');
-  const root = await commit({ kind: 'input', botId: 'main', key: 'r1', request: 'Ask b', sender: 'owner' }) as string;
+  const root = await commit({ kind: 'input', threadId: mainThreadId('main'), key: 'r1', request: 'Ask b', sender: 'owner' }) as string;
   await step();
   await sync();
   await step();
@@ -269,7 +270,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H scope due time and due scheduler 
       });
       await coalescing.bindDevice(scope, 'device');
       await coalescing.sync(scope, { ...SYNC_OPTIONS, history: undefined });
-      const result = await coalescing.commit(scope, { scope, commandId: 'k1', command: { kind: 'input', botId: 'main', key: 'k1', request: 'Say k1', sender: 'owner' } }, vectorClock);
+      const result = await coalescing.commit(scope, { scope, commandId: 'k1', command: { kind: 'input', threadId: mainThreadId('main'), key: 'k1', request: 'Say k1', sender: 'owner' } }, vectorClock);
       expect(result.disposition.outcome).toBe('accepted');
       expect(await dueAt(scope)).toBe(String(VECTOR_NOW + 1000));
       clock = VECTOR_NOW + 1000;

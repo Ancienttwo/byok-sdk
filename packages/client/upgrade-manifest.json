@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "1ee1658468262ab4b28b3066fed059ceb9df16f988ab3f62c789962bde14be80"
+    "snapshotSha256": "34736fbba9bcf2b4da6ac4a7384a1f4bab9544249f30c3dba0cc1d7946f70c40"
   },
   "configFields": {
     "status": "tracked",
@@ -279,6 +279,111 @@
         "export:@byok-sdk/protocol/report-layout/testing#SUBJECT_CODES",
         "export:@byok-sdk/protocol/report-layout/testing#VALID_SPEC"
       ]
+    },
+    {
+      "id": "bot-threads",
+      "impact": "breaking",
+      "summary": "@byok-sdk/bot-collaboration gives each Bot many threads that share one writer queue (ADR-057). Every Turn carries a threadId: Bot.input(key, input, { threadId }) and Bot.inputRoot(key, { threadId }) take the target thread, and Bot.mainThreadId(botId) names the Bot's main thread; there is no default thread. New Bot methods openThread (creates the thread only), threads, closeThread, reopenThread, markThreadViewed, forward and threadStatus, and rules exports for thread ids, budgets and status. contextTurns takes the thread, the ContextPack holds only that thread's history, IM delivery carries only the main thread unless queueDelivery gets threadLink, and the switch export is version 3 (version 2 is refused). Pass a threadId on every input and update exhaustive switches over SealReason, WouldDoAction, Command and TurnAction.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#bot-threads-2712",
+      "items": [
+        "export:@byok-sdk/bot-collaboration#BotOptions",
+        "export:@byok-sdk/bot-collaboration/host-kit#BotTurnInstructionOptions",
+        "export:@byok-sdk/bot-collaboration/host-kit#Card",
+        "export:@byok-sdk/bot-collaboration/host-kit#ChannelOptions",
+        "export:@byok-sdk/bot-collaboration/host-kit#CollaborationState",
+        "export:@byok-sdk/bot-collaboration/host-kit#Command",
+        "export:@byok-sdk/bot-collaboration/host-kit#CommandPorts",
+        "export:@byok-sdk/bot-collaboration/host-kit#ContextTurn",
+        "export:@byok-sdk/bot-collaboration/host-kit#Delegation",
+        "export:@byok-sdk/bot-collaboration/host-kit#InputBatch",
+        "export:@byok-sdk/bot-collaboration/host-kit#MessageRef",
+        "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION",
+        "export:@byok-sdk/bot-collaboration/host-kit#SealReason",
+        "export:@byok-sdk/bot-collaboration/host-kit#Thread",
+        "export:@byok-sdk/bot-collaboration/host-kit#ThreadError",
+        "export:@byok-sdk/bot-collaboration/host-kit#ThreadOrigin",
+        "export:@byok-sdk/bot-collaboration/host-kit#Turn",
+        "export:@byok-sdk/bot-collaboration/host-kit#TurnAction",
+        "export:@byok-sdk/bot-collaboration/host-kit#TurnSource",
+        "export:@byok-sdk/bot-collaboration/host-kit#WouldDoAction",
+        "export:@byok-sdk/bot-collaboration/host-kit#applyManagement",
+        "export:@byok-sdk/bot-collaboration/host-kit#contextPack",
+        "export:@byok-sdk/bot-collaboration/host-kit#contextTurns",
+        "export:@byok-sdk/bot-collaboration/host-kit#outcomeSchema",
+        "export:@byok-sdk/bot-collaboration/host-kit#queueDelivery",
+        "export:@byok-sdk/bot-collaboration/host-kit#threadFacts",
+        "export:@byok-sdk/bot-collaboration/host-kit#writeSnapshotBot",
+        "export:@byok-sdk/bot-collaboration/rules#BOT_THREAD_OPEN_MAX",
+        "export:@byok-sdk/bot-collaboration/rules#FORWARD_TARGETS_MAX",
+        "export:@byok-sdk/bot-collaboration/rules#InputFields",
+        "export:@byok-sdk/bot-collaboration/rules#KeylessCommand",
+        "export:@byok-sdk/bot-collaboration/rules#QueueItem",
+        "export:@byok-sdk/bot-collaboration/rules#SyncOptions",
+        "export:@byok-sdk/bot-collaboration/rules#THREAD_BACKGROUND_TURNS",
+        "export:@byok-sdk/bot-collaboration/rules#THREAD_OPEN_LIMIT",
+        "export:@byok-sdk/bot-collaboration/rules#THREAD_STATUSES",
+        "export:@byok-sdk/bot-collaboration/rules#THREAD_TITLE_MAX_LENGTH",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadErrorCode",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadFacts",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadStatus",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadStatusReason",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadStatusValue",
+        "export:@byok-sdk/bot-collaboration/rules#addRoutineThread",
+        "export:@byok-sdk/bot-collaboration/rules#addTurn",
+        "export:@byok-sdk/bot-collaboration/rules#advanceRoomSeats",
+        "export:@byok-sdk/bot-collaboration/rules#checkReply",
+        "export:@byok-sdk/bot-collaboration/rules#collaborationDue",
+        "export:@byok-sdk/bot-collaboration/rules#commandBots",
+        "export:@byok-sdk/bot-collaboration/rules#commitCommand",
+        "export:@byok-sdk/bot-collaboration/rules#delegationCancelAnswer",
+        "export:@byok-sdk/bot-collaboration/rules#delegationThreadId",
+        "export:@byok-sdk/bot-collaboration/rules#forwardRefs",
+        "export:@byok-sdk/bot-collaboration/rules#forwardTargets",
+        "export:@byok-sdk/bot-collaboration/rules#mainThreadId",
+        "export:@byok-sdk/bot-collaboration/rules#observeDevices",
+        "export:@byok-sdk/bot-collaboration/rules#ownerThreadId",
+        "export:@byok-sdk/bot-collaboration/rules#reportCardDecisions",
+        "export:@byok-sdk/bot-collaboration/rules#routineThreadId",
+        "export:@byok-sdk/bot-collaboration/rules#seatTurn",
+        "export:@byok-sdk/bot-collaboration/rules#settleDelegations",
+        "export:@byok-sdk/bot-collaboration/rules#syncTurn",
+        "export:@byok-sdk/bot-collaboration/rules#threadStatus",
+        "export:@byok-sdk/bot-collaboration/rules#turnCancelAnswer"
+      ]
+    },
+    {
+      "id": "bot-turn-outcome-v2",
+      "impact": "breaking",
+      "summary": "@byok-sdk/protocol BOT_TURN_OUTCOME_CONTRACT is bot-turn-outcome.v2: outcomes gain open_thread, forward_to_thread and status_note, and v1 is gone. validateResultOutcome fails with contract-unknown, and a device declines an offer with result_contract_unknown (DECLINE_CODES, TaskDeclinePayload), for any bot-turn-outcome.* contract this build does not implement (unknownSdkResultContract). RESULT_OUTCOME_MAX_BYTES rises to 128 KiB and RESULT_SCHEMA_MAX_BYTES to 32 KiB. Upgrade the Host and its devices together.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#bot-threads-2712",
+      "items": [
+        "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_CONTRACT",
+        "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_LIMITS",
+        "export:@byok-sdk/protocol#BotTurnOutcome",
+        "export:@byok-sdk/protocol#BotTurnOutcomeFragments",
+        "export:@byok-sdk/protocol#DECLINE_CODES",
+        "export:@byok-sdk/protocol#DelegateAction",
+        "export:@byok-sdk/protocol#ForwardToThreadAction",
+        "export:@byok-sdk/protocol#MESSAGE_PAYLOAD_SCHEMAS",
+        "export:@byok-sdk/protocol#OpenThreadAction",
+        "export:@byok-sdk/protocol#RESULT_OUTCOME_MAX_BYTES",
+        "export:@byok-sdk/protocol#RESULT_SCHEMA_MAX_BYTES",
+        "export:@byok-sdk/protocol#TaskDeclinePayload",
+        "export:@byok-sdk/protocol#botTurnOutcomeFragments",
+        "export:@byok-sdk/protocol#composeBotTurnOutcomeSchema",
+        "export:@byok-sdk/protocol#unknownSdkResultContract",
+        "export:@byok-sdk/protocol#validateResultOutcome"
+      ]
+    },
+    {
+      "id": "bot-collaboration-ledger-k8-format-4",
+      "impact": "breaking",
+      "acceptance": "reject",
+      "summary": "@byok-sdk/bot-collaboration records K8 ledger format 4: collaboration state holds threads and every Turn a threadId. A K8 ledger written by 0.48.x or earlier (format 3) is refused at open with HostStoreFormatError and left unchanged; it is not migrated. Finish or abandon in-flight Bot collaboration work, then open a new ledger file at a new path.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#bot-threads-2712",
+      "items": [
+        "store:bot-collaboration-ledger"
+      ]
     }
   ],
   "changes": [
@@ -331,6 +436,11 @@
       "entry": "bot-profile-toolsets"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration#BotOptions",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration#TeamSnapshotBot",
       "change": "changed",
       "entry": "bot-profile-toolsets"
@@ -339,6 +449,316 @@
       "item": "export:@byok-sdk/bot-collaboration/host-kit#BotProfile",
       "change": "changed",
       "entry": "bot-profile-toolsets"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#BotTurnInstructionOptions",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#Card",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#ChannelOptions",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#CollaborationState",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#Command",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#CommandPorts",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#ContextTurn",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#Delegation",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#InputBatch",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#MessageRef",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#SealReason",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#Thread",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#ThreadError",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#ThreadOrigin",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#Turn",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#TurnAction",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#TurnSource",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WouldDoAction",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#applyManagement",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#contextPack",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#contextTurns",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#outcomeSchema",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#queueDelivery",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#threadFacts",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#writeSnapshotBot",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#BOT_THREAD_OPEN_MAX",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#FORWARD_TARGETS_MAX",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#InputFields",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#KeylessCommand",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#QueueItem",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#SyncOptions",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#THREAD_BACKGROUND_TURNS",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#THREAD_OPEN_LIMIT",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#THREAD_STATUSES",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#THREAD_TITLE_MAX_LENGTH",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#ThreadErrorCode",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#ThreadFacts",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#ThreadStatus",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#ThreadStatusReason",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#ThreadStatusValue",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#addRoutineThread",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#addTurn",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#advanceRoomSeats",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#checkReply",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#collaborationDue",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#commandBots",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#commitCommand",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#delegationCancelAnswer",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#delegationThreadId",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#forwardRefs",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#forwardTargets",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#mainThreadId",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#observeDevices",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#ownerThreadId",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#reportCardDecisions",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#routineThreadId",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#seatTurn",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#settleDelegations",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#syncTurn",
+      "change": "changed",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#threadStatus",
+      "change": "added",
+      "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#turnCancelAnswer",
+      "change": "changed",
+      "entry": "bot-threads"
     },
     {
       "item": "export:@byok-sdk/client#AgyAdapter",
@@ -651,9 +1071,39 @@
       "entry": "runtime-environment-test-sources"
     },
     {
+      "item": "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_CONTRACT",
+      "change": "changed",
+      "entry": "bot-turn-outcome-v2"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_LIMITS",
+      "change": "changed",
+      "entry": "bot-turn-outcome-v2"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#BotTurnOutcome",
+      "change": "changed",
+      "entry": "bot-turn-outcome-v2"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#BotTurnOutcomeFragments",
+      "change": "changed",
+      "entry": "bot-turn-outcome-v2"
+    },
+    {
       "item": "export:@byok-sdk/protocol#CAPABILITY_FLAGS",
       "change": "changed",
       "entry": "extended-toolset-selection"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#DECLINE_CODES",
+      "change": "changed",
+      "entry": "bot-turn-outcome-v2"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#DelegateAction",
+      "change": "added",
+      "entry": "bot-turn-outcome-v2"
     },
     {
       "item": "export:@byok-sdk/protocol#EXTENDED_TOOLSET_SELECTION_CAPABILITY",
@@ -661,14 +1111,64 @@
       "entry": "extended-toolset-selection"
     },
     {
+      "item": "export:@byok-sdk/protocol#ForwardToThreadAction",
+      "change": "added",
+      "entry": "bot-turn-outcome-v2"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#MESSAGE_PAYLOAD_SCHEMAS",
+      "change": "changed",
+      "entry": "bot-turn-outcome-v2"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#OpenThreadAction",
+      "change": "added",
+      "entry": "bot-turn-outcome-v2"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#RESULT_OUTCOME_MAX_BYTES",
+      "change": "changed",
+      "entry": "bot-turn-outcome-v2"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#RESULT_SCHEMA_MAX_BYTES",
+      "change": "changed",
+      "entry": "bot-turn-outcome-v2"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskDeclinePayload",
+      "change": "changed",
+      "entry": "bot-turn-outcome-v2"
+    },
+    {
       "item": "export:@byok-sdk/protocol#WIRE_ADDITIONS",
       "change": "changed",
       "entry": "extended-toolset-selection"
     },
     {
+      "item": "export:@byok-sdk/protocol#botTurnOutcomeFragments",
+      "change": "changed",
+      "entry": "bot-turn-outcome-v2"
+    },
+    {
       "item": "export:@byok-sdk/protocol#collidingMcpToolsetServerName",
       "change": "added",
       "entry": "mcp-toolset-server-name-collision"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#composeBotTurnOutcomeSchema",
+      "change": "changed",
+      "entry": "bot-turn-outcome-v2"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#unknownSdkResultContract",
+      "change": "added",
+      "entry": "bot-turn-outcome-v2"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#validateResultOutcome",
+      "change": "changed",
+      "entry": "bot-turn-outcome-v2"
     },
     {
       "item": "export:@byok-sdk/protocol/constants#CAPABILITY_FLAGS",
@@ -974,6 +1474,13 @@
       "item": "export:@byok-sdk/protocol/report-layout/testing#VALID_SPEC",
       "change": "added",
       "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "store:bot-collaboration-ledger",
+      "change": "changed",
+      "before": "k4=1 k8=3 ddl-sha256=10c5abc21474e995",
+      "after": "k4=1 k8=4 ddl-sha256=10c5abc21474e995",
+      "entry": "bot-collaboration-ledger-k8-format-4"
     }
   ]
 }

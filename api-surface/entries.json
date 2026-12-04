@@ -253,7 +253,7 @@
     "kind": "exports",
     "policy": {
       "purpose": "K8 pure rules; Worker-safe, no node:sqlite",
-      "budgetBytes": 273687,
+      "budgetBytes": 301185,
       "zod": true,
       "codegen": true,
       "nodeBuiltins": {

@@ -5,13 +5,14 @@ import { contextPack, contextTurns, historyRowFromTurn, turnInstruction, type Co
 import type { ContextState } from './schema';
 import type { Turn } from './turn';
 
-const STORED_HISTORY = ['turns', 'cards', 'questions', 'rejected', 'schemas', 'inputs', 'inputBatches'];
-/** Team rows from an external authority, with no Turn rows. A read of a stored history row throws. */
+const STORED_HISTORY = ['cards', 'questions', 'rejected', 'schemas', 'inputs', 'inputBatches'];
+/** Team rows from an external authority. Turn rows are read only for thread ids; a read of a stored history row throws. */
 function authority(): ContextState {
   const state: ContextState = {
     team: { bots: { main: { id: 'main', name: 'Main', role: 'Team owner', mainBot: true, archived: false, readyRevision: '1' } },
       rooms: {}, rounds: {}, seats: {}, notes: [{ id: 'n1', text: 'Note' }], homeOperations: [] },
-    delegations: {}, replies: {},
+    delegations: {}, replies: {}, turns: {},
+    threads: { thread: { id: 'thread', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0 } },
   };
   return new Proxy(state, { get(target, key, receiver) {
     if (STORED_HISTORY.includes(String(key))) throw new Error(`Read stored ${String(key)}`);
@@ -19,7 +20,7 @@ function authority(): ContextState {
   } });
 }
 function turn(id: string, request: string, status: Turn['status'] = 'succeeded'): Turn {
-  return { id, root: id, botId: 'main', source: 'user', request, hop: 0, status, authority: 'owner', ...(status === 'succeeded' ? { conclusion: 'succeeded' } : {}) };
+  return { id, root: id, botId: 'main', threadId: 'thread', source: 'user', request, hop: 0, status, authority: 'owner', ...(status === 'succeeded' ? { conclusion: 'succeeded' } : {}) };
 }
 const limits = { turnLimit: 100, contextMaxBytes: 32_768, instructionMaxBytes: 65_536 };
 
@@ -74,7 +75,7 @@ it('selects the current Turn by id and keeps it out of the history rows', () => 
 });
 
 it('takes injected rows in the ContextPack row shape, and refuses any other shape', () => {
-  const injected = contextTurns([{ id: 'c1', root: 'c1', source: 'user', request: 'Cloud', hop: 0, status: 'succeeded', outcomeSummary: ['ask_user'], reply: 'Seen' }]);
+  const injected = contextTurns([{ id: 'c1', root: 'c1', threadId: 'thread', source: 'user', request: 'Cloud', hop: 0, status: 'succeeded', outcomeSummary: ['ask_user'], reply: 'Seen' }], 'thread');
   const current = turn('t1', 'Now', 'queued');
   const history: ContextHistory = { turns: [...injected, current], cards: [], questions: [], rejected: [] };
   const { context } = turnInstruction(authority(), history, current, limits);
@@ -82,15 +83,15 @@ it('takes injected rows in the ContextPack row shape, and refuses any other shap
   expect(context.history.recent).toEqual([{ lines: [{ speaker: 'user', text: 'Cloud' }, { speaker: 'bot', text: 'Seen' }],
     meta: { id: 'c1', root: 'c1', hop: 0, status: 'succeeded', outcomeSummary: ['ask_user'] } }]);
   for (const bad of [null, {}, [null], [{ ...injected[0], source: 'other' }], [{ ...injected[0], hop: -1 }], [{ ...injected[0], outcomeSummary: [1] }],
-    [{ ...injected[0], conclusion: 3 }], [{ ...injected[0], reply: 3 }]]) expect(() => contextTurns(bad)).toThrow('Invalid injected history');
+    [{ ...injected[0], conclusion: 3 }], [{ ...injected[0], reply: 3 }], [{ ...injected[0], threadId: 'other' }]]) expect(() => contextTurns(bad, 'thread')).toThrow('Invalid injected history');
 });
 
 it('#1318: builds a history row from a bot-turn projection and its reply, which contextTurns takes as it is', () => {
   const projection = JSON.parse(JSON.stringify({ owner: 'main', ...turn('t1', 'Compare A and B'), outcome: { ask_user: {} }, reported: true, reply: 'A wins' }));
   const row = historyRowFromTurn(projection);
-  expect(row).toEqual({ id: 't1', root: 't1', source: 'user', request: 'Compare A and B', hop: 0, status: 'succeeded', conclusion: 'succeeded',
+  expect(row).toEqual({ id: 't1', root: 't1', threadId: 'thread', source: 'user', request: 'Compare A and B', hop: 0, status: 'succeeded', conclusion: 'succeeded',
     outcomeSummary: ['ask_user'], reply: 'A wins' });
-  expect(hash(canonical(contextTurns([row])))).toBe(hash(canonical([row])));
+  expect(hash(canonical(contextTurns([row], 'thread')))).toBe(hash(canonical([row])));
   const { reply: _reply, ...plain } = projection;
   expect(historyRowFromTurn(plain)).not.toHaveProperty('reply');
 });

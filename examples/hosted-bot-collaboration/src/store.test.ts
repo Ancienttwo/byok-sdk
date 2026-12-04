@@ -11,6 +11,7 @@ import { CallbackCommandError, HostedCollaborationStore } from './store';
 import { HostedStoreVersionError } from './transaction';
 import { memorySubject, testHostConfig, VECTOR_ROUTINES, vectorClock } from './memory-subject.test-support';
 import { openStore, POSTGRES_URL } from './postgres.test-support';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
 let opened: Awaited<ReturnType<typeof openStore>> | undefined;
 const store = () => opened!.store;
@@ -20,7 +21,7 @@ async function hosted(team?: SeedTeam): Promise<CommitSubject> {
   await store().seed(scope, state => seedCollaboration(state, team));
   return { scope, commit: request => store().commitIn(scope, request, vectorClock, VECTOR_ROUTINES), stored: () => store().dump(scope), state: () => store().read(scope) };
 }
-const input = (key: string, request = 'Hello'): Command => ({ kind: 'input', botId: 'main', key, request, sender: 'owner' });
+const input = (key: string, request = 'Hello'): Command => ({ kind: 'input', threadId: mainThreadId('main'), key, request, sender: 'owner' });
 const message = (turnId: string, taskId: string, body: string): Command =>
   ({ kind: 'message', turnId, message: { taskId, payload: { body, messageId: 'm1', contentHash: `sha256:${body}`, contentType: 'text/markdown' } } });
 const outcome: Command = { kind: 'outcome', turnId: 't1', taskId: 'task-1',

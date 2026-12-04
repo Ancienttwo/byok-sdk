@@ -16,6 +16,7 @@ import { HostedReconciler, type HostedTaskPort, type TaskEvidence } from './reco
 import { connectedDevices, HostedDeviceObserver, type HostedDevicePort } from './devices';
 import { HostedReplyChecker } from './replies';
 import { inSchema, lockScope } from './transaction';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
 // #793 D2f-5: the K8 delegation settlement in the H sync, and the cancel fact that a terminal's outcome freezes.
 let opened: Awaited<ReturnType<typeof openStore>> | undefined;
@@ -47,7 +48,7 @@ async function delegated() {
   };
   const sync = (now = VECTOR_NOW, timers?: DelegationTimers) => timed(timers).sync(scope, { ...SYNC_OPTIONS, now, history: undefined });
   const finish = (turnId: string, type: string, payload: Json = {}) => store().finish(scope, turnId, evidence(taskId(turnId, 0), type, payload), vectorClock);
-  const root = await commit({ kind: 'input', botId: 'main', key: 'r1', request: 'Ask b', sender: 'owner' }) as string;
+  const root = await commit({ kind: 'input', threadId: mainThreadId('main'), key: 'r1', request: 'Ask b', sender: 'owner' }) as string;
   await sync();
   expect(await finish(root, 'task.complete', { document: { delegate: [{ to: 'b', request: 'Check' }] } })).toBe('succeeded');
   const id = hash([taskId(root, 0), 'delegate', 0]);
@@ -280,7 +281,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H delegation settlement (#793 D2f-5
     async function cancelled(tried: boolean) {
       const h = await delegated();
       if (tried) await h.set(h.id, `submission = 'uncertain', tries = 1`);
-      const order = await h.commit({ kind: 'input', botId: 'main', key: 'r2', request: 'Stop the review', sender: 'owner' }) as string;
+      const order = await h.commit({ kind: 'input', threadId: mainThreadId('main'), key: 'r2', request: 'Stop the review', sender: 'owner' }) as string;
       await h.sync();
       expect(await h.finish(order, 'task.complete', { document: { cancel_delegation: [{ delegationId: h.id }] } })).toBe('succeeded');
       return h;

@@ -33,7 +33,7 @@ function deviceSubject(): DeviceSubject {
     const state = stateOf(s.application);
     return { now: () => VECTOR_NOW, publish: (id, value) => project(s, id, value), admitInput: fields => admitUserInput(state, fields, undefined, VECTOR_NOW),
       intents: intentRows(s),
-      outcome: { committed: intentRows(s), manage: () => {}, createRoutine: () => {}, updateRoutine: () => {}, cancelRoutine: () => {} } };
+      outcome: { committed: intentRows(s), manage: () => {}, createRoutine: () => 'routine', updateRoutine: () => {}, cancelRoutine: () => {} } };
   };
   const sync = (now: number, timers?: Parameters<typeof settleDelegations>[4]) => {
     ledger.transaction((s, rows) => {

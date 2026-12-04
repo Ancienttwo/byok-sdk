@@ -12,6 +12,7 @@ import { openStore, POSTGRES_URL } from './postgres.test-support';
 import { HostedOutboxSender } from './sender';
 import { HostedCollaborationStore } from './store';
 import { inSchema, lockScope } from './transaction';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
 let opened: Awaited<ReturnType<typeof openStore>> | undefined;
 const store = () => opened!.store;
@@ -124,7 +125,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H retention on real Postgres (#793 
   it('refuses a command id or a Turn id over the K4 row id limit, as L does, and writes nothing (847-review L1)', async () => {
     const h = await hosted(), long = 'x'.repeat(1025);
     let stored = await h.stored();
-    await expect(h.commit({ scope: h.scope, commandId: long, command: { kind: 'input', botId: 'main', key: 'k1', request: 'Hello', sender: 'owner' } }))
+    await expect(h.commit({ scope: h.scope, commandId: long, command: { kind: 'input', threadId: mainThreadId('main'), key: 'k1', request: 'Hello', sender: 'owner' } }))
       .rejects.toThrow('Invalid application row id');
     expect(await h.stored()).toBe(stored);
     expect(await h.retain(retention(), LIMITS)).toMatchObject({ archivedCommands: 0 });
