@@ -774,9 +774,14 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
   /**
    * The app on Settings › Updates installs an update that Rust refuses with `refusal` after it stopped the Host, which
-   * then reports `after` (`updateFailure.fixture.tsx`): the window ends on the Host state screen.
+   * then reports `after` (`updateFailure.fixture.tsx`): the window ends on the Host state screen. Each Try again then
+   * starts the Host into the next of `retries`.
    */
-  async function failUpdateInto(after: SupervisedHostState, refusal: { code: string; hostRecovered: boolean; recoveryCode?: string }) {
+  async function failUpdateInto(
+    after: SupervisedHostState,
+    refusal: { code: string; hostRecovered: boolean; recoveryCode?: string },
+    retries: readonly SupervisedHostState[] = [],
+  ) {
     let starts = 0;
     const app = await open("./updateFailure.fixture.tsx", {
       platform: "macos",
@@ -794,7 +799,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
         {
           "ByokShell.start": () => {
             starts += 1;
-            return { started: true, alreadyStarted: starts > 1, state: starts === 1 ? RUNNING_HOST : after };
+            const state = starts === 1 ? RUNNING_HOST : starts === 2 ? after : retries[starts - 3];
+            return { started: true, alreadyStarted: starts > 1, state };
           },
           "ByokShell.checkUpdate": { canInstall: true, version: "2.0.0", notes: null, releasePageUrl: null },
           "ByokShell.stageUpdate": null,
@@ -838,6 +844,33 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       expect(app.shows("text:Native text")).toBe(false);
       expect(app.texts().join(" ")).not.toContain("Host");
     }
+  });
+
+  test("an update failure that stopped the app stays while a start fails again, and clears once the app runs", async () => {
+    const stopped: SupervisedHostState = { state: "stopped", pid: 4100, reason: "Host exited during update recovery", storeRefused: false };
+    const app = await failUpdateInto(
+      stopped,
+      { code: "update_install_failed", hostRecovered: false, recoveryCode: "update_host_recovery_failed" },
+      [stopped, RUNNING_HOST],
+    );
+    await app.waitFor("id:recovery-restart");
+    expect(app.shows("id:host-state-screen >> id:update-recovery-failed")).toBe(true);
+
+    // Try again, and the app stops again: the failure and its recovery code still say what happened.
+    await app.press("id:recovery-restart");
+    await app.waitUntil(() => app.enabled("id:recovery-restart"));
+    expect(app.shows("id:host-state-screen")).toBe(true);
+    expect(app.shows("id:update-error >> text:The update could not be installed. The current version is still in place.")).toBe(true);
+    expect(app.shows("id:update-recovery-failed")).toBe(true);
+
+    // Try again, and the app runs: the gate lifts onto Settings › Updates, where neither the failure nor Restart app is left.
+    await app.press("id:recovery-restart");
+    await app.waitFor("id:update-card");
+    expect(app.shows("id:host-state-screen")).toBe(false);
+    expect(app.shows("id:update-error")).toBe(false);
+    expect(app.shows("id:update-recovery-failed")).toBe(false);
+    expect(app.shows("id:update-restart-host")).toBe(false);
+    expect(app.shows("id:update-unchecked")).toBe(true);
   });
 
   test("the Host state screen shows no update text when no update failure stopped the app", async () => {

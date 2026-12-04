@@ -256,7 +256,7 @@ Written before `src/features/conversation/widgets/` implementation. It covers th
 
 ## 13. Motion Inventory — App Updates (Settings › Updates, #2677)
 
-Covers `src/features/settings/UpdateSettings.tsx` and its backing `store.ts` updater state (`updateView()`). Every updater call runs only on an explicit button press (never on mount, a Host hint, or quit). A refused step's text (`update-error`: the failure, then the repair, recovered or recovery-failed line) has one presentation, `UpdateFailure.tsx` `UpdateFailureText`, which this page and the Host state screen (§18) both mount:
+Covers `src/features/settings/UpdateSettings.tsx` and its backing `store.ts` updater state (`updateView()`). Every updater call runs only on an explicit button press (never on mount, a Host hint, or quit). A refused step's text (`update-error`: the failure, then the repair, recovered or recovery-failed line) has one presentation, `UpdateFailure.tsx` `UpdateFailureText`, which this page and the Host state screen (§18) both mount. A failure whose recovery left the app stopped clears, with its recovery code, once the app runs again (§18), so this page then shows no Restart app either:
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -421,7 +421,10 @@ HostState, Win-HostState, FirstRun.
   that failure under its title in every gated state, as the same `role="alert"` text Settings › Updates shows (§13,
   `UpdateFailureText`, centered): what failed, then "The current version did not start again." or the repair. Its
   copy says "the app" or names it, never Host. Other update refusals (a failed check, an install whose app came back)
-  stay off this screen. The screen adds no Updates action: its one primary action already starts the app again.
+  stay off this screen. The screen adds no Updates action: its one primary action already starts the app again. Once
+  the app runs again (`hostReady()`: the start succeeded and the Host serves), that failure and its recovery code
+  clear in the store (`store.ts` `mirrorHost`), so neither this screen nor Settings › Updates shows them any more; a
+  start that fails again keeps them on this screen. A damaged app folder keeps its repair line in Settings › Updates.
 - **First run**: "Choose where your Bots run", one `RadioGroup` of the installed agents (not-installed and unreported
   ones are left out and named in the footer), each row with its status glyph + label; signed-out, blocked,
   timed-out and can't-run rows are disabled with their reason as the row's second line; Pi with your own key is the
@@ -432,7 +435,7 @@ HostState, Win-HostState, FirstRun.
 | --- | --- | --- |
 | App ↔ Host state screen (gate opens or closes) | Instant swap of the whole window, zero hidden trees; the screen's text column is a polite live region, so the new state is announced | Identical |
 | Starting ↔ restarting ↔ stopped / failed on the screen | Mark glyph, tint, label, title and body swap in place; the progress block and the recovery block mount by instant `<If>` | Identical; glyph and label always shown |
-| An update failure behind the gate appears or clears | Instant `<If>` mount of `UpdateFailureText` (`role="alert"`, so it is announced) under the text column; it clears with the next update step | Identical |
+| An update failure behind the gate appears or clears | Instant `<If>` mount of `UpdateFailureText` (`role="alert"`, so it is announced) under the text column; it clears with the next update step, or once the app runs again (the gate then unmounts the screen, and Settings › Updates no longer shows it either) | Identical |
 | Indeterminate progress (starting, restarting) | `Progress` (no `value`): `w-1/3` indicator `animate-pulse`; restart countdown in its value text | `motion-reduce:animate-none`: the bar stays still, value text keeps the state |
 | Snapshot read while stopped | `Spinner` (label "Checking for a snapshot…") until `shell.state` answers, then the actions mount at once, so the primary never changes under the pointer | Spinner stops; label kept |
 | Primary button, Start fresh…, Export diagnostics, Try again | `Button` `primary` / `link` (`MOTION_CLASSES.buttonPress`, `interactiveColor`); `loading` while restart or export runs; all disable on `recoveryBusy` / quitting | `motion-reduce:transition-none motion-reduce:active:scale-100`; busy and disabled states stay explicit |

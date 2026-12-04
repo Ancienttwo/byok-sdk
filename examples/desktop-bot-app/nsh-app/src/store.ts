@@ -1158,19 +1158,35 @@ function readPowerMessage(raw: unknown): string | null {
 }
 
 /**
+ * Every write of the mirrored Host state and the start's outcome goes through here. Once the app runs again
+ * (`hostReady`), an update failure whose recovery left it stopped is over: it clears with its recovery code, so Settings ›
+ * Updates and the Host state screen agree (#2704). A start that fails again leaves it; a corrupted install keeps its
+ * repair, which a running Host does not undo.
+ */
+function mirrorHost(write: () => void): void {
+  batch(() => {
+    write();
+    if (!untracked(hostReady)) return;
+    const view = untracked(updateViewSignal);
+    if (view.failure === null || view.failure.recoveryCode === null || isCorruptedInstall(view.failure)) return;
+    updateViewSignal.set({ ...view, failure: null });
+  });
+}
+
+/**
  * Subscribes the store's mirror signals to the Rust singleton supervisor and registers
  * native desktop quit hooks. Returns one idempotent cleanup callback.
  */
 export function connectShell(): () => void {
   const initialState = ByokShell.state() as SupervisedHostState | null;
   if (initialState !== null) {
-    liveHostStateSignal.set(initialState);
+    mirrorHost(() => liveHostStateSignal.set(initialState));
   }
   powerErrorSignal.set(readPowerMessage(ByokShell.powerError()));
 
   const stopHooks = ByokShell.installQuitHooks();
   const stopState = ByokShell.onState((next) => {
-    liveHostStateSignal.set((next as SupervisedHostState | null) ?? null);
+    mirrorHost(() => liveHostStateSignal.set((next as SupervisedHostState | null) ?? null));
   });
   const stopHint = ByokShell.onStateHint(() => {
     stateHintCountSignal.update((count) => count + 1);
@@ -1200,10 +1216,12 @@ export async function startShell(): Promise<void> {
   shellStartSignal.set({ status: "pending" });
   try {
     const result = (await ByokShell.start(appInfo().version)) as { readonly state: SupervisedHostState | null };
-    if (result.state !== null) {
-      liveHostStateSignal.set(result.state);
-    }
-    shellStartSignal.set({ status: "started" });
+    mirrorHost(() => {
+      if (result.state !== null) {
+        liveHostStateSignal.set(result.state);
+      }
+      shellStartSignal.set({ status: "started" });
+    });
   } catch (error) {
     shellStartSignal.set({ status: "failed", error: toBridgeCallError(error) });
   }
@@ -1329,6 +1347,9 @@ export interface UpdateFailure {
   readonly hostRecovered: boolean;
   readonly recoveryCode: string | null;
 }
+
+/** A corrupted install can come with recovery fields too. It must never offer a restart. */
+export const isCorruptedInstall = (failure: UpdateFailure) => failure.code === "update_install_corrupted";
 
 export type UpdateStep = "check" | "stage" | "discard" | "install" | "restart";
 

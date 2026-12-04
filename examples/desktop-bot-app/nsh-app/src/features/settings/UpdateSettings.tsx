@@ -6,6 +6,7 @@ import {
   checkForUpdate,
   discardUpdate,
   installUpdate,
+  isCorruptedInstall,
   isQuitting,
   isRecoveryBusy,
   restartHostAfterUpdate,
@@ -14,7 +15,7 @@ import {
 } from "../../store.ts";
 import { Button, Dialog, LinkText } from "../../ui/index.ts";
 import { Row, Section } from "./SettingsLayout.tsx";
-import { isCorruptedInstall, recoveryFailureCode, UpdateFailureText } from "./UpdateFailure.tsx";
+import { recoveryFailureCode, UpdateFailureText } from "./UpdateFailure.tsx";
 
 /** Never a link from the update feed: its URLs are archives for the updater (ADR-052 D5). */
 function ManualDownload(props: { releasePageUrl: string | undefined; allowedOrigins: readonly string[] }) {

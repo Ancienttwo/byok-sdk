@@ -23,7 +23,7 @@ function screenKind(gate: HostGate): HostScreenKind {
  * title and explanation; while it starts or restarts a progress bar, and while it is stopped or failed the recovery
  * block (`RecoveryPanel`). The text column is a polite live region, so a screen reader hears each new state. When an
  * update's recovery left the app not running, the update's failure (Settings › Updates' own text, which the gate
- * unmounts) says what happened under it, as an alert.
+ * unmounts) says what happened under it, as an alert, until the app runs again (`store.ts` `mirrorHost` clears it).
  */
 export function HostStateScreen(props: { gate: HostGate }) {
   const kind = () => screenKind(props.gate);
