@@ -18,6 +18,7 @@ appliesTo:
 > - 单 writer 规则要写清；
 > - 账本迁移要 fail-closed；
 > - 下游要先改 spec。
+> **修订**：2026-12-04 按 Owner 在 PR #2717 的评审意见，D3 增加按 root 的线程预算。
 > **状态说明**：`proposed`，等 Owner 书面签核。签核前不改 `docs/spec.md` 和代码；spec 的改动随阶段 2 的 PR 一起落地。
 
 ## 1. 背景
@@ -52,6 +53,12 @@ appliesTo:
 - `@byok-sdk/protocol` 的 `bot-turn-outcome.v1` 加一个片段 `openThread`：可选数组 `open_thread`，1–2 项。每项是封闭对象 `{ localId, title, request }`，`localId` 来自 Host 提供的槽位。
 - 合约规则拒绝空白的 `title`/`request` 和重复的 `localId`。
 - Host 应用时在本 Bot 下建一个 `origin: 'bot'` 的线程，再插入它的第一个 Turn。这个 Turn 的 `source` 是新值 `'thread_open'`，`authority` 和 `hop` 继承开线程的那个 Turn。
+- **按 root 限额。** 新线程的第一个 Turn 沿用开线程那个 Turn 的 `root`，线程里后续的 Turn 也属于同一个 root。所以子线程再开线程，扣的是最初那条请求的预算。
+  - `Budget`（`src/rules/turn.ts:60`）加计数 `thread`，每个 root 上限 `THREAD_OPEN_LIMIT = 4`。continuation 已有 root 级上限（`delegation.ts:247`），这里同样处理。
+  - 每接受一个 `open_thread`，就在同一个写事务里加 1。
+  - 到顶时按 index 从后往前拒绝：不建线程，不插 Turn，记为被拒动作（原因码 `thread_budget_exhausted`），下一个 ContextPack 里模型能看到，界面上也显示原因。
+  - 单 writer 只保证不并行，这个上限保证派生会停。
+  - owner 用 `openThread` 开的线程是新 root，不受这个上限约束。
 - `delegate` 及其「指向自己即 continuation」的语义完全不变，系统提示里续跑的教法也不变。
 - **设备能力位。** 合约规则在设备上运行，所以新增能力位 `bot-thread-outcome`，做法同 `skill-selection`（`packages/protocol/src/capability-constants.ts:141`）。Host 只向声明了这个能力位的设备提供 `openThread` 片段。不论设备是否声明，Host 应用时都再查一遍。
 - **委派标题。** `delegate` 每项加可选的 `title`（≤ 80 个码位）。B 侧据此给它的 `delegation` 线程命名；缺省时 Host 取 request 的前 80 个码位。
@@ -86,6 +93,7 @@ appliesTo:
 - 已定时的线程和常驻监察线程在没有别的原因时是 `idle`，原因里写下次运行时间或最后检查时间。
 - outcome 新增可选 `status_note`（≤ 120 个码位），只在没有结构原因时显示。模型不能设置状态。
 - 规则附 fixture 向量，和现有的 `*-vectors.test-support.ts` 一样。
+- 验收用例包括「子线程再开子线程」：同一个 root 第 5 次 `open_thread` 被拒，原因可见，账本里没有新线程和新 Turn。
 
 **D7. owner 线程 API 与后台线程的优先级。**
 
@@ -155,5 +163,5 @@ ADR-046 D3 把「单 Bot + Channel」映射为「每个会话一个 Agent」（1
 ## 6. 待 Owner 裁定
 
 1. `bot` 线程的背景默认取最近 8 个 Turn（D4），是否合适。
-2. `open_thread` 每个 outcome 最多 2 个（D3），是否与跨 Bot 委派的上限一致即可。
+2. `open_thread` 每个 outcome 最多 2 个、每个 root 最多 4 个（D3），是否合适。
 3. 阶段 1 实测排队体验后，如果「同一个 Bot 不能并行」不可接受，是否提前评估 §5 的只读线程。
