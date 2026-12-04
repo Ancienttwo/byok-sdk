@@ -800,6 +800,8 @@ describe('AgyAdapter', () => {
     expect(() => agyAdapterWithEndpoint(new AgyAdapter({ resolveKey: async () => 'agy-task-resolver-key-fixture', home: '/owned' }), 'http://user:pw@127.0.0.1:9')).toThrow(/credentials/);
     expect(() => agyAdapterWithEndpoint(new AgyAdapter({ resolveKey: async () => 'agy-task-resolver-key-fixture', home: '/owned' }), 'http://127.0.0.1:9?key=x')).toThrow(/query/);
     expect(() => new AgyAdapter({ home: '/owned' } as AgyAdapterOptions)).toThrow(/resolveKey must be a function/);
+    expect(() => new AgyAdapter({ resolveKey: async () => 'agy-task-resolver-key-fixture' })).toThrow(/absolute/);
+    expect(() => new AgyAdapter({ model: 'gemini-3.8-flash' })).toThrow(/model requires home and resolveKey/);
     expect(new AgyAdapter({ resolveKey: async () => 'agy-task-resolver-key-fixture', home: '/owned' }).descriptor).toMatchObject({ id: 'agy', platforms: ['darwin', 'linux', 'win32'] });
   });
 
@@ -860,6 +862,21 @@ describe('AgyAdapter', () => {
     expect(resolveKey).not.toHaveBeenCalled();
     expect(JSON.parse(readFileSync(path.join(home, '.gemini', 'antigravity-cli', 'settings.json'), 'utf8')))
       .toEqual({ modelProvider: 'gemini', setupComplete: true, onboardingComplete: true });
+  });
+
+  it('without home and resolveKey only detects, in a temporary home it removes, and runs nothing', async () => {
+    vi.stubEnv('FAKE_ACP_VERSION', '1.5.18');
+    const runtime = agyAdapterWithEndpoint(new AgyAdapter({ resolveBin: () => ({ command: fixture, source: 'path' }), runtimeEnvironment: { base: 'allowlist', pass: ['FAKE_ACP_*'] } }), GEMINI_URL);
+    expect(runtime.descriptor.selectionModes).toEqual([]);
+    expect(runtime.descriptor).not.toHaveProperty('byokProviderId');
+    expect(agySessionStoreOf(runtime)).toBeUndefined();
+    const probeHomes = () => readdirSync(os.tmpdir()).filter(name => name.startsWith('byok-agy-detect-'));
+    const before = new Set(probeHomes());
+    expect(await runtime.detect()).toMatchObject({ kind: 'available', version: '1.5.18' });
+    expect(probeHomes().filter(name => !before.has(name))).toEqual([]);
+    expect(await runtime.prepare({ offer: { target: AGY_TARGET, instruction: 'x' }, descriptor: runtime.descriptor, requiredToolsetIds: [] }))
+      .toEqual({ kind: 'reject', reason: expect.stringMatching(/not configured/), retryable: false });
+    await expect(runtime.listModels()).rejects.toThrow(/not configured/);
   });
 
   it('projects the native Antigravity quota reset into the runtime failure', async () => {

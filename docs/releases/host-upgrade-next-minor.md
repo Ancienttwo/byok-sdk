@@ -8,6 +8,12 @@ release first follow the [0.48.0 checklist](host-upgrade-0.48.0.md) and its pred
 - Remove `allowPrintMode` from `AgyAdapter.accountUsage()` and `RuntimeAdapter.accountUsage()` calls and from `runtimes.usage` control requests. Use `RuntimeReadOptions` where code named `RuntimeAccountUsageOptions`. Antigravity quota reads no longer need an opt-in, and `print_mode_disabled` is no longer returned. The SDK-owned reader first runs `agy models`. It returns `reauth_required` when agy reports a signed-out account, and runs `/usage` only after a confirmed login. A `runtimes.usage` request that still sends `allowPrintMode` fails with `bad_request`. agy runs in the SDK-owned home, so these commands do not start the stdio MCP servers in the user's own `~/.gemini/config/mcp_config.json`.
 - Antigravity CLI 1.5.20 and Grok CLI 1.0.97 are the qualified versions. Update to clear the default advisory for an older supported version.
 
+## Default agy detection (#2738)
+
+- With no `runtimeAllowlist`, the daemon now also builds Antigravity (`agy`) and reports it in `status().runtimes`, `byok-agent runtimes`, `doctor` and the `conn.hello` unavailable list. Without `runtimes.agy.home` and `resolveKey` it is detection-only: present, `runtime_not_configured`, never run. Hosts that render runtimes should expect the extra row. To keep the previous set, list `runtimeAllowlist: ['pi', 'claude', 'codex']`.
+- To run agy, set `runtimes.agy.home` and `resolveKey` together, as before; `runtimeAllowlist` no longer needs to list it. Setting only one of them, or `model` without both, is a config error.
+- `AgyAdapterOptions.home` and `resolveKey` are optional. `new AgyAdapter({})` builds the detection-only adapter.
+
 ## Bot threads (#2712)
 
 `@byok-sdk/protocol`, `@byok-sdk/bot-collaboration` and `@byok-sdk/client` ship this change together; upgrade the Host and its devices at the same time. The design is [ADR-057](../adr/ADR-057-bot-threads.md) and the contract is in the spec under [K8 Bot threads](../spec.md#k8-bot-threads-2712).

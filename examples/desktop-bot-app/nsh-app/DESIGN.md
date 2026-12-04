@@ -412,7 +412,7 @@ HostState, Win-HostState, FirstRun.
 - **Stopped / failed**: mark, label, title, what happened ("Nothing was changed or deleted"), the "Your data is safe"
   note, then exactly one primary button and the rest as link buttons, in Tab order: primary → Start fresh… → Export
   diagnostics → Technical details. The primary is Restore the snapshot from version `<v>` when the Host refused its
-  store and a snapshot of this version exists (D6 interim: the snapshot has no date yet), else Start fresh… on a
+  store (its precheck, or the embedded server refusing the device enrollment) and a snapshot of this version exists (D6 interim: the snapshot has no date yet), else Start fresh… on a
   refused store, else Try again (`restartHost()`); a daemon halt offers Try again first and the snapshot as a link.
   A failed Host (restarts exhausted, the Host has exited) offers only Try again. "Technical details" (`Disclosure`,
   closed) holds the app version, Host state, store precheck result, Host reason and the snapshot read: the only place

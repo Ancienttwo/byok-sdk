@@ -3,6 +3,7 @@ import { createRuntimeReaders } from '../../runtime/runtime-readers.js';
 import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage } from '../../runtime/runtime-reader-types.js';
 import { antigravityVersionRefusal } from '../../runtime/oar-version-floors.js';
 import type { spawn as nodeSpawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { oarStartClassifier, runtimeStartFailure } from '../runtime-start-failure.js';
@@ -52,6 +53,12 @@ import { resolveAgyBin } from './resolve-bin.js';
 /** Upstream's bound: the CLI can read its update state before it prints the version. */
 const VERSION_TIMEOUT_MS = 30_000;
 const AGY_PROVIDER_ID = 'google';
+const AGY_NOT_CONFIGURED = 'agy is installed but not configured: set its home and Gemini key resolver (DaemonConfig.runtimes.agy)';
+
+interface AgyExecution {
+  readonly root: string;
+  readonly resolveKey: () => Promise<string>;
+}
 
 export interface AgyAdapterOptions {
   /**
@@ -59,11 +66,16 @@ export interface AgyAdapterOptions {
    * agy process and every tool it starts. It must persist across executions:
    * agy keeps its conversations below it, and resume reads them back. It must
    * not be the user's home or anything under the user's `~/.gemini`.
+   *
+   * `home` and `resolveKey` are set together or not at all. Without them the
+   * adapter only detects the installation, in a fresh temporary home it
+   * removes after each probe: it offers no selection mode, so the daemon
+   * reports agy present and `runtime_not_configured`, and it runs nothing.
    */
-  home: string;
-  /** Resolves the Gemini API key in the Host's credential scope just before each authenticated spawn. */
-  resolveKey: () => Promise<string>;
-  /** Model id for every session, set again on each resume. Absent: the CLI default. */
+  home?: string;
+  /** Resolves the Gemini API key in the Host's credential scope just before each authenticated spawn. Set with `home`. */
+  resolveKey?: () => Promise<string>;
+  /** Model id for every session, set again on each resume. Absent: the CLI default. Requires `home` and `resolveKey`. */
   model?: string;
   /** Absolute product native asset directory; scoped to this adapter. */
   nativeAssetRoot?: string;
@@ -105,9 +117,9 @@ export class AgyAdapter implements RuntimeAdapter {
       command: (env) => resolveRuntimeCommand(this.options.resolveBin, () => resolveAgyBin(env)).bin.command,
       version: agyVersionToken,
       versionRefusal: antigravityVersionRefusal,
-      environment: env => ({ env: agyEnvironment(env, this.root) }),
+      environment: env => ({ env: agyEnvironment(env, this.configured().root) }),
       authenticate: async (env, signal) => {
-        await ensureAgyHome(this.root);
+        await ensureAgyHome(this.configured().root);
         const { env: authenticated, proxy, credentials } = await this.authenticatedEnvironment(env, signal);
         return { env: authenticated, credentials, close: proxy.close };
       },
@@ -128,7 +140,8 @@ export class AgyAdapter implements RuntimeAdapter {
     });
   }
 
-  private readonly root: string;
+  /** The owned home and key resolver; absent on a detection-only adapter. */
+  private readonly execution: AgyExecution | undefined;
   private readonly options: AgyAdapterOptions;
   private readonly environmentPolicy: RuntimeEnvironmentPolicy;
   private readonly effectiveVersionPolicy: RuntimeVersionPolicy | undefined;
@@ -138,8 +151,7 @@ export class AgyAdapter implements RuntimeAdapter {
   get descriptor() {
     return freezeRuntimeAdapterDescriptor({
       id: 'agy',
-      selectionModes: ['byok'],
-      byokProviderId: AGY_PROVIDER_ID,
+      ...(this.execution === undefined ? { selectionModes: [] } : { selectionModes: ['byok'] as const, byokProviderId: AGY_PROVIDER_ID }),
       supportsEffort: true,
       requiresMcpToolsetToolObservation: true,
       platforms: ['darwin', 'linux', 'win32'],
@@ -148,22 +160,33 @@ export class AgyAdapter implements RuntimeAdapter {
     });
   }
 
-  constructor(options: AgyAdapterOptions) {
-    if (typeof options?.home !== 'string' || !path.isAbsolute(options.home)) throw new TypeError('AgyAdapterOptions.home must be an absolute path');
-    const root = path.resolve(options.home);
-    const candidate = comparablePath(root);
-    const userNative = comparablePath(agyNativeHome(os.homedir()));
-    if (candidate === comparablePath(os.homedir()) || candidate === userNative || candidate.startsWith(`${userNative}${path.sep}`))
-      throw new TypeError('AgyAdapterOptions.home must not be the user\'s home or ~/.gemini');
-    if (typeof options.resolveKey !== 'function') throw new TypeError('AgyAdapterOptions.resolveKey must be a function');
-    if (options.model !== undefined && options.model.trim() === '') throw new TypeError('AgyAdapterOptions.model must not be blank');
+  constructor(options: AgyAdapterOptions = {}) {
+    if (options.home === undefined && options.resolveKey === undefined) {
+      if (options.model !== undefined) throw new TypeError('AgyAdapterOptions.model requires home and resolveKey');
+      this.execution = undefined;
+    } else {
+      if (typeof options.home !== 'string' || !path.isAbsolute(options.home)) throw new TypeError('AgyAdapterOptions.home must be an absolute path');
+      const root = path.resolve(options.home);
+      const candidate = comparablePath(root);
+      const userNative = comparablePath(agyNativeHome(os.homedir()));
+      if (candidate === comparablePath(os.homedir()) || candidate === userNative || candidate.startsWith(`${userNative}${path.sep}`))
+        throw new TypeError('AgyAdapterOptions.home must not be the user\'s home or ~/.gemini');
+      if (typeof options.resolveKey !== 'function') throw new TypeError('AgyAdapterOptions.resolveKey must be a function');
+      if (options.model !== undefined && options.model.trim() === '') throw new TypeError('AgyAdapterOptions.model must not be blank');
+      this.execution = { root, resolveKey: options.resolveKey };
+    }
     this.maxRetainedBytes = resolveMaxRetainedBytes(options.maxRetainedBytes, 'agy');
     this.interruptTimeoutMs = resolveInterruptTimeoutMs(options.interruptTimeoutMs, 'agy');
     this.environmentPolicy = assertRuntimeEnvironmentPolicy(options.runtimeEnvironment, 'AgyAdapterOptions.runtimeEnvironment');
     this.effectiveVersionPolicy = resolveRuntimeVersionPolicy(AGY_VERSION_POLICY, options.versionPolicy);
-    this.root = root;
     this.options = { ...options };
-    brandAgySessionStore(this, agyStoreDir(root));
+    if (this.execution !== undefined) brandAgySessionStore(this, agyStoreDir(this.execution.root));
+  }
+
+  /** The owned home and key resolver, which every read and run needs. */
+  private configured(): AgyExecution {
+    if (this.execution === undefined) throw new Error(AGY_NOT_CONFIGURED);
+    return this.execution;
   }
 
   runtimeEnvironment(): Promise<RuntimeEnvironment> {
@@ -171,24 +194,29 @@ export class AgyAdapter implements RuntimeAdapter {
   }
 
   private async authenticatedEnvironment(base: Readonly<NodeJS.ProcessEnv>, signal?: AbortSignal) {
-    const apiKey = await resolveRuntimeApiKey('agy', this.options.resolveKey, signal);
+    const { root, resolveKey } = this.configured();
+    const apiKey = await resolveRuntimeApiKey('agy', resolveKey, signal);
     const proxy = await startAgyGeminiProxy({ apiKey, environment: base, upstreamOrigin: agyEndpointOf(this) });
-    return { env: agyEnvironment(base, this.root, proxy), proxy, credentials: [apiKey, proxy.token] };
+    return { env: agyEnvironment(base, root, proxy), proxy, credentials: [apiKey, proxy.token] };
   }
 
   /**
    * Reads the installation version without resolving credentials. A caller
    * abort rethrows its reason, before the home is written. An `available`
    * observation carries the probed command for this adapter's `prepare()`.
+   * A detection-only adapter probes in a fresh temporary home and removes it.
    */
   async detect(signal?: AbortSignal): Promise<RuntimeDetectResult> {
     signal?.throwIfAborted();
+    let probeHome: string | undefined;
     try {
       const { env: base } = await this.runtimeEnvironment();
       const resolved = resolveRuntimeCommand(this.options.resolveBin, () => resolveAgyBin(base));
       const command = resolved.bin.command;
-      await ensureAgyHome(this.root);
-      const version = await probeRuntimeVersion(command, VERSION_TIMEOUT_MS, agyEnvironment(base, this.root), [], signal);
+      let home = this.execution?.root;
+      if (home === undefined) home = probeHome = await mkdtemp(path.join(os.tmpdir(), 'byok-agy-detect-'));
+      await ensureAgyHome(home);
+      const version = await probeRuntimeVersion(command, VERSION_TIMEOUT_MS, agyEnvironment(base, home), [], signal);
       if (version.kind !== 'available') return version;
       const token = agyVersionToken(version.stdout);
       const unsupported = antigravityVersionRefusal(token);
@@ -206,11 +234,14 @@ export class AgyAdapter implements RuntimeAdapter {
     } catch (error) {
       signal?.throwIfAborted();
       return classifyDetectError(error);
+    } finally {
+      if (probeHome !== undefined) await rm(probeHome, { recursive: true, force: true });
     }
   }
 
   async prepare(input: RuntimeAdapterPrepareInput): Promise<RuntimeAdapterPrepareResult> {
     const { effort, target } = input.offer;
+    if (this.execution === undefined) return { kind: 'reject', reason: AGY_NOT_CONFIGURED, retryable: false };
     if (target.lane !== 'harness' || target.harnessId !== 'agy' || target.selection.mode !== 'byok' || target.selection.providerId !== AGY_PROVIDER_ID) {
       return { kind: 'reject', reason: 'agy requires the google BYOK provider', retryable: false };
     }
@@ -233,7 +264,7 @@ export class AgyAdapter implements RuntimeAdapter {
     }
     const { version, executableSource, versionVerdict } = detected as Extract<RuntimeDetectResult, { kind: 'available' }>;
     return { kind: 'prepared', detected: { version, executableSource, versionVerdict }, operation: {
-      acquireSessionLease: (sessionRef) => acquireAgySessionRetention(agyStoreDir(this.root), sessionRef),
+      acquireSessionLease: (sessionRef) => acquireAgySessionRetention(agyStoreDir(this.configured().root), sessionRef),
       start: (start) => this.start(start, command, modelId, effort),
     } };
   }
@@ -264,7 +295,7 @@ export class AgyAdapter implements RuntimeAdapter {
     // The ACP stack and its protocol SDK load only when an agy session starts.
     const acp = await import('#byok-acp-runtime');
     try {
-      await ensureAgyHome(this.root);
+      await ensureAgyHome(this.configured().root);
       const { env, proxy, credentials } = await this.authenticatedEnvironment({ ...input.env, ...input.scratch.env }, input.signal);
       session.useProxy(proxy);
       if (input.signal?.aborted) throw infrastructure('agy start was aborted');

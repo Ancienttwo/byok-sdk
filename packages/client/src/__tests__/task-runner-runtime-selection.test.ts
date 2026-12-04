@@ -29,7 +29,7 @@ const PI_FIXTURE_PATH = fileURLToPath(new URL('./fixtures/fake-pi.mjs', import.m
  *
  * Problem this closes (see task-runner.ts's `DEFAULT_RUNTIME_PREFERENCE` doc
  * comment for the full rationale): pi used to be the de-facto DEFAULT
- * auto-selected runtime (an accident of `ALL_RUNTIME_IDS`'s construction
+ * auto-selected runtime (an accident of `DEFAULT_RUNTIME_IDS`'s construction
  * order doubling as selection order), contradicting the product decision
  * that pi is the FALLBACK — tried only once nothing better is available.
  *
