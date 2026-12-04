@@ -389,6 +389,21 @@ export function composeReportPayload(
 }
 
 /**
+ * Whether a block may be retried, judged from the stored report alone, before
+ * the host spends anything re-running its binding: `unknown_block`, then
+ * `block_ready`, then `attempt_limit`, or null when a retry may proceed.
+ * `retryReportBlock` runs this first, so the rule order exists only here.
+ * Renderers use it to decide whether to offer Retry.
+ */
+export function canRetryReportBlock(payload: ReportPayload, blockId: string): ReportRetryRule | null {
+  const record = payload.blocks.find((candidate) => candidate.blockId === blockId);
+  if (record === undefined) return "unknown_block";
+  if (reportBlockStatus(record) === "ready") return "block_ready";
+  if (record.attempts.length >= REPORT_LIMITS.maxAttemptsPerBlock) return "attempt_limit";
+  return null;
+}
+
+/**
  * Single-block retry: the host reran the block's original `binding` and
  * appends the new attempt. Only a failed or unavailable block can be retried.
  * The spec, every other block and every earlier attempt stay byte-identical.
@@ -401,11 +416,10 @@ export function retryReportBlock(
   attempt: ReportBlockAttempt | null,
 ):ReportResult<ReportPayload, { code: "REPORT_RETRY_REJECTED"; rule: ReportRetryRule } | { code: "REPORT_PAYLOAD_LIMIT" }> {
   const reject = (rule: ReportRetryRule) => ({ ok: false as const, error: { code: "REPORT_RETRY_REJECTED" as const, rule } });
+  const ineligible = canRetryReportBlock(payload, blockId);
+  if (ineligible !== null) return reject(ineligible);
   const at = payload.blocks.findIndex((record) => record.blockId === blockId);
-  if (at < 0) return reject("unknown_block");
   const record = payload.blocks[at]!;
-  if (reportBlockStatus(record) === "ready") return reject("block_ready");
-  if (record.attempts.length >= REPORT_LIMITS.maxAttemptsPerBlock) return reject("attempt_limit");
   if (attempt === null) return reject("binding_unavailable");
   const parsed = reportBlockAttempt.safeParse(attempt);
   if (!parsed.success) return reject("attempt_invalid");
@@ -439,7 +453,8 @@ export async function buildReportEnvelope(payload: ReportPayload, subjects: read
   const root = payload.spec.elements.find((element) => element.id === payload.spec.root);
   if (root?.type !== "report_root") throw new Error("payload spec has no report_root");
   const ready = payload.blocks.map(currentReadyAttempt).filter((attempt) => attempt !== null);
-  const asOf = ready.map((attempt) => attempt.asOf).sort().at(-1) ?? null;
+  // The earliest ready date: the one date on the summary never makes the report look newer than its oldest data.
+  const asOf = ready.map((attempt) => attempt.asOf).sort()[0] ?? null;
   const stale = [...new Set(ready.flatMap((attempt) => attempt.staleDatasets ?? []))].sort().slice(0, 8);
   const envelope: ReportEnvelope = {
     schemaVersion: REPORT_LAYOUT_SCHEMA_VERSION,

@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "cf48b137a16932bb4262621541439387ffc5cb9e82164e914507a1b1c4ad0eee"
+    "snapshotSha256": "1ee1658468262ab4b28b3066fed059ceb9df16f988ab3f62c789962bde14be80"
   },
   "configFields": {
     "status": "tracked",
@@ -207,7 +207,7 @@
     {
       "id": "report-layout-entry",
       "impact": "additive",
-      "summary": "The new @byok-sdk/protocol/report-layout entry publishes the dynamic_report.v1 report layout layer (#2704): the spec, payload and envelope schemas, REPORT_LIMITS, validateReportLayout and its rule list, the number allow-list, composeReportPayload, single-block retryReportBlock and buildReportEnvelope. It depends only on zod. Nothing existing changes.",
+      "summary": "The new @byok-sdk/protocol/report-layout entry publishes the dynamic_report.v1 report layout layer (#2704): the spec, payload and envelope schemas, REPORT_LIMITS, validateReportLayout and its rule list, the number allow-list, composeReportPayload, single-block retryReportBlock with its pre-check canRetryReportBlock and buildReportEnvelope. It depends only on zod. Nothing existing changes.",
       "migration": "docs/spec.md#dynamic-report-layout-2704",
       "items": [
         "entry:@byok-sdk/protocol/report-layout",
@@ -238,6 +238,7 @@
         "export:@byok-sdk/protocol/report-layout#ReportValidationHooks",
         "export:@byok-sdk/protocol/report-layout#blockFailureCode",
         "export:@byok-sdk/protocol/report-layout#buildReportEnvelope",
+        "export:@byok-sdk/protocol/report-layout#canRetryReportBlock",
         "export:@byok-sdk/protocol/report-layout#canonicalReportJson",
         "export:@byok-sdk/protocol/report-layout#composeReportPayload",
         "export:@byok-sdk/protocol/report-layout#currentReadyAttempt",
@@ -816,6 +817,11 @@
     },
     {
       "item": "export:@byok-sdk/protocol/report-layout#buildReportEnvelope",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#canRetryReportBlock",
       "change": "added",
       "entry": "report-layout-entry"
     },

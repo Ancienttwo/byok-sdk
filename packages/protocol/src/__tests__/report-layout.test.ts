@@ -4,6 +4,7 @@ import {
   REPORT_LIMITS,
   REPORT_SPEC_RULES,
   buildReportEnvelope,
+  canRetryReportBlock,
   composeReportPayload,
   findUnsupportedReportNumber,
   reportBlockStatus,
@@ -81,7 +82,7 @@ describe("single-block retry (§3.5)", () => {
     expect(after.blocks[1]!.attempts).toEqual([...before.blocks[1]!.attempts, RETRY_SCENARIO.retry.attempt]);
     expect(after.blocks.map(reportBlockStatus)).toEqual(["ready", "ready"]);
     const envelopeAfter = await buildReportEnvelope(after, ["0700.HK"]);
-    expect(envelopeAfter).toMatchObject({ status: "completed", summary: { readyBlockCount: 2, degradedBlockCount: 0, staleDatasets: ["financial_statements"] } });
+    expect(envelopeAfter).toMatchObject({ status: "completed", summary: { readyBlockCount: 2, degradedBlockCount: 0, asOf: RETRY_SCENARIO.expectedAfter.asOf, staleDatasets: ["financial_statements"] } });
     expect(envelopeAfter.digest).not.toBe(envelopeBefore.digest);
     // The input was not mutated.
     expect(before.blocks[1]!.attempts).toHaveLength(1);
@@ -95,6 +96,16 @@ describe("single-block retry (§3.5)", () => {
       expect(retryReportBlock(formed.value, rejected.blockId, attempt)).toEqual({ ok: false, error: { code: "REPORT_RETRY_REJECTED", rule: rejected.rule } });
     });
 
+  it("canRetryReportBlock answers the stored-report rules before any re-run", () => {
+    const formed = composeReportPayload(RETRY_SCENARIO.reportId, VALID_SPEC, RETRY_SCENARIO.firstAttempts);
+    if (!formed.ok) throw new Error("not formed");
+    // The stored-report rules among the rejected cases; attempt_limit is covered by the attempt-limit test below.
+    for (const rejected of RETRY_SCENARIO.rejected)
+      if (rejected.rule === "unknown_block" || rejected.rule === "block_ready")
+        expect(canRetryReportBlock(formed.value, rejected.blockId)).toBe(rejected.rule);
+    expect(canRetryReportBlock(formed.value, RETRY_SCENARIO.retry.blockId)).toBeNull();
+  });
+
   it("rejects retry past the attempt limit", () => {
     const formed = composeReportPayload(RETRY_SCENARIO.reportId, VALID_SPEC, RETRY_SCENARIO.firstAttempts);
     if (!formed.ok) throw new Error("not formed");
@@ -104,6 +115,7 @@ describe("single-block retry (§3.5)", () => {
       if (!next.ok) throw new Error(JSON.stringify(next.error));
       payload = next.value;
     }
+    expect(canRetryReportBlock(payload, "b_margin")).toBe("attempt_limit");
     expect(retryReportBlock(payload, "b_margin", { attemptId: "a9", status: "failed", code: "WIDGET_SOURCE_NOT_FOUND" })).toEqual({
       ok: false,
       error: { code: "REPORT_RETRY_REJECTED", rule: "attempt_limit" },

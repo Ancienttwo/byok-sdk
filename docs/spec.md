@@ -5118,7 +5118,7 @@ how the desktop app uses it.
 - The envelope (`reportEnvelope`, at most 2 KiB) carried by events and the
   transcript: `schemaVersion`, `reportId`, `status` (`completed` or `failed`),
   `title`, `layout`, `digest`, a `summary` (subjects, block, ready and degraded
-  counts, the latest ready `asOf`, `staleDatasets`) and an optional `error`.
+  counts, the earliest ready `asOf`, `staleDatasets`) and an optional `error`.
   `digest` is the SHA-256 of the payload's canonical JSON (sorted keys, no
   whitespace); it detects corruption, not tampering. Readers that do not know
   a `schemaVersion`, element type or block `kind` show an upgrade or
@@ -5161,11 +5161,16 @@ owns its closed list.
 **Retry model.** `composeReportPayload` forms the payload from a validated
 spec and each block's first attempt. A report forms when at least one block
 is `ready`; other blocks enter as `failed` or `unavailable`. To retry, the
-Host re-runs one block's original `binding` and calls `retryReportBlock` with
+Host first calls `canRetryReportBlock(payload, blockId)`, which answers
+`unknown_block`, `block_ready` or `attempt_limit` from the stored report alone
+(or `null`), so nothing is re-run for a retry that must be refused; renderers
+use the same call to decide whether to offer Retry. The Host then re-runs the
+block's original `binding` and calls `retryReportBlock` with
 the new attempt, or with `null` when it cannot re-run the binding. Only a
 `failed` or `unavailable` block is retried. The rules apply in this order:
 `unknown_block`, `block_ready`, `attempt_limit`, `binding_unavailable`,
-`attempt_invalid`, `duplicate_attempt`. An accepted retry appends one attempt;
+`attempt_invalid`, `duplicate_attempt`; `retryReportBlock` runs
+`canRetryReportBlock` for the first three, so the order is defined once. An accepted retry appends one attempt;
 the spec, every other block and every earlier attempt are unchanged, and the
 digest changes. There is no other patch operation.
 

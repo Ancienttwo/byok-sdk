@@ -86,7 +86,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 - **L1（§3.5）**：
   - 每块一个稳定的 `blockId`，由模型在布局里给出，Host 接受后不再改变。块保留它的原始 `binding` 与 `attempts[]`。尝试 id 为 `a1`、`a2`…；`ready` 尝试带 `ref`、快照引用与 SHA-256 摘要、`asOf` 与可选的 `staleDatasets`；`failed` 与 `unavailable` 尝试带块失败码与可选的 `ref`。块的状态是最新一次尝试的状态。
   - 第一次就失败的块也能进研报（`failed`，或从没取到数据的 `unavailable`），只要至少一个块是 `ready`。
-  - 单块重试：宿主用该块的原始 `binding` 重跑一次，把结果交给 `retryReportBlock`，追加一个尝试；`blockId`、布局、其他块与它们的尝试都不变，摘要重算。只有 `failed` 或 `unavailable` 的块能重试。拒绝报 `REPORT_RETRY_REJECTED { rule }`，规则按 L1 的顺序：`unknown_block`、`block_ready`、`attempt_limit`、`binding_unavailable`、`attempt_invalid`、`duplicate_attempt`。宿主不能重跑绑定时以 `null` 调用，得到 `binding_unavailable`，不记录尝试。
+  - 单块重试：宿主用该块的原始 `binding` 重跑一次，把结果交给 `retryReportBlock`，追加一个尝试；`blockId`、布局、其他块与它们的尝试都不变，摘要重算。只有 `failed` 或 `unavailable` 的块能重试。拒绝报 `REPORT_RETRY_REJECTED { rule }`，规则按 L1 的顺序：`unknown_block`、`block_ready`、`attempt_limit`、`binding_unavailable`、`attempt_invalid`、`duplicate_attempt`。宿主不能重跑绑定时以 `null` 调用，得到 `binding_unavailable`，不记录尝试。重跑之前先调 `canRetryReportBlock(payload, blockId)`：它只凭已存研报判断前三条（`unknown_block`、`block_ready`、`attempt_limit`），必然被拒时不重跑、不花费取数；界面也用它决定是否显示「重试」。`retryReportBlock` 内部先调它，规则顺序只在 L1 定义一次。
   - 每块至多 `REPORT_LIMITS.maxAttemptsPerBlock`（4）次尝试。
 - **公版 v1 Host 的策略（O3）**：
   - 研报只引用成功的 `render_widget` 结果。失败的调用不写条目、不返回 id（ADR-053 D7.1、D7.2），模型拿不到可引用的句柄，所以每个块的第一次尝试都是 `ready`。
@@ -103,7 +103,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 - **默认注册表写出的 `ready` 尝试**：`ref` 为 `w<n>`；`snapshot.ref` 指向被引用的 `(widgetId, rev)`，`snapshot.digest` 为该 rev 条目副本的 SHA-256；`asOf` 为 finance 条目的 `source.asOf`；不写 `staleDatasets`。
 - **为什么复制被引用的条目**：叙述的数字是对着接受时那一 rev 的快照核对的。之后另一个 Turn 用 `replaces` 改写被引用的 widget（ADR-053 O5 允许跨 Turn 替换），研报若跟随新 rev，叙述就会和数字对不上。所以每个 `ready` 尝试固定 `(widgetId, rev)` 与快照摘要，Host 在研报行里保存该 rev 的条目副本。widget 记录仍是 widget 当前状态的唯一权威；研报行里的副本是「研报引用了什么」的权威，由摘要寻址，二者是不同的事实。`render_widget` 不因被引用而多出任何拒绝。
 - **信封**：L1 的 `reportEnvelope`（≤2 KiB）：`schemaVersion`（字符串 `"dynamic_report.v1"`）、`reportId`、`status`、`title`、`layout`、`digest`，`summary` 中的标的、块数、就绪块数、降级块数、`asOf`、`staleDatasets`，以及可选的 `error`。由 L1 的 `buildReportEnvelope` 生成。公版只写被接受的研报，所以 `status` 总是 `completed`；被拒绝的调用不写任何东西（与 ADR-053 相同）。
-  - `summary.asOf`：L1 取各 `ready` 尝试 `asOf` 中最晚的一个。
+  - `summary.asOf`：L1 取各 `ready` 尝试 `asOf` 中最早的一个。摘要卡只显示一个日期，它不能让研报看起来比最旧的数据新；各块自己的日期仍在块上显示（AiphaBee 与本 ADR 一致，2026-12-04 由 L1 统一改正）。
   - `summary.staleDatasets`：L1 取各 `ready` 尝试 `staleDatasets` 的并集。默认注册表不判过期，所以为空列表；过期数据照常显示。
   - `digest`：L1 的 `reportDigest`，即载荷规范 JSON 的 SHA-256，用来发现损坏，不防篡改。
 - **`k8.view`**：每份研报在 transcript 中是一个条目，`kind: 'report'`，key 为 `r<n>`（Host 计数器的十进制值，不补零，与 `e`、`t`、`q`、`w` 前缀互不相交），带 Host 盖章的 `rev`、L1 `schemaVersion` 与信封，`folded` 与 widget 同规则。条目不带载荷：`k8.view` 每次返回整份快照（ADR-053 D6），完整研报经 D7 的 `k8.report` 按需读取。新 rev 以新对象、同一 key 下发，List 原位替换。

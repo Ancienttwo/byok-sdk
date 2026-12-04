@@ -605,6 +605,7 @@
 //   ReportValidationHooks -> dist/report-layout.d.ts
 //   blockFailureCode -> dist/report-layout.d.ts
 //   buildReportEnvelope -> dist/report-layout.d.ts
+//   canRetryReportBlock -> dist/report-layout.d.ts
 //   canonicalReportJson -> dist/report-layout.d.ts
 //   composeReportPayload -> dist/report-layout.d.ts
 //   currentReadyAttempt -> dist/report-layout.d.ts
@@ -7188,6 +7189,7 @@ export declare const RETRY_SCENARIO: {
         readonly status: "completed";
         readonly readyBlockCount: 2;
         readonly degradedBlockCount: 0;
+        readonly asOf: "2026-11-20";
     };
     readonly rejected: ({
         blockId: string;
@@ -7607,6 +7609,7 @@ export declare function currentReadyAttempt(record: ReportBlockRecord): Extract<
 export declare function composeReportPayload(reportId: string, spec: ReportLayoutSpec, firstAttempts: Readonly<Record<string, ReportBlockAttempt>>): ReportResult<ReportPayload, {
     code: "REPORT_NO_READY_BLOCK" | "REPORT_PAYLOAD_LIMIT";
 } | ReportLayoutError>;
+export declare function canRetryReportBlock(payload: ReportPayload, blockId: string): ReportRetryRule | null;
 export declare function retryReportBlock(payload: ReportPayload, blockId: string, attempt: ReportBlockAttempt | null): ReportResult<ReportPayload, {
     code: "REPORT_RETRY_REJECTED";
     rule: ReportRetryRule;
