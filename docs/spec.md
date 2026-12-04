@@ -5416,11 +5416,12 @@ owns its closed list.
   once after a list or chain applies to every bare number in it, where the
   numbers are joined only by `、`, `,`, `，`, `→`, `~`, `～`, `–`, `—`, `to`,
   or `至` / `到` with an optional direction verb (`增`, `降`, `升`, `减`, `涨`,
-  `跌`) before it, which may itself follow an adverb of at most three Han
-  characters (`13,900、14,870、17,480 百万`, `14.87 → 16.21bn`,
-  `980 增至 1,520 百万`, `13,900 逐年增至 17,480 百万`, `大幅降至`,
-  `进一步升至`); longer text or punctuation between the numbers ends the
-  chain. A unit stated elsewhere, such as in a heading, does not apply. Markdown emphasis around a number (`**13,900**`) is not part of it. Text without citations (the report
+  `跌`) before it, which may itself follow one trend adverb from the closed
+  list `逐年`, `逐步`, `逐季`, `逐月`, `大幅`, `小幅`, `稳步`, `持续`,
+  `进一步`, `再`, `续`, `回` (`13,900、14,870、17,480 百万`,
+  `14.87 → 16.21bn`, `980 增至 1,520 百万`, `13,900 逐年增至 17,480 百万`,
+  `大幅降至`, `进一步升至`); any other text or punctuation between the
+  numbers, such as a new subject (`13,900 而利润增至 1,520`), ends the chain. A unit stated elsewhere, such as in a heading, does not apply. Markdown emphasis around a number (`**13,900**`) is not part of it. Text without citations (the report
   title and subtitle, section headings and descriptions, tab labels) may use
   any block's evidence. Exempt everywhere: dates (`2025-06-30`, `2025/06`,
   month/day with a slash such as `9/7` (month 1–12, day 1–31; a fraction

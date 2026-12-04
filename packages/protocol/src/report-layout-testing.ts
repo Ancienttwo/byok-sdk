@@ -270,11 +270,12 @@ export const NUMBER_CASES: readonly NumberCase[] = [
   { text: "Margin 37.93% → 39.29 and 13,900 百万", evidence: [{ value: 37.93, unit: "percent" }, { value: 39.29, unit: "percent" }, { value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: null },
   { text: "营收由 980 增至 1,520 百万港元，利润由 120 降至 95 百万港元", evidence: [{ value: 980_000_000, unit: "plain" }, { value: 1_520_000_000, unit: "plain" }, { value: 120_000_000, unit: "plain" }, { value: 95_000_000, unit: "plain" }], cited: true, unsupported: null },
   { text: "营收由 981 增至 1,520 百万港元", evidence: [{ value: 980_000_000, unit: "plain" }, { value: 1_520_000_000, unit: "plain" }], cited: true, unsupported: "981" },
-  // An adverb of at most three Han characters may stand before the direction verb; longer text ends the chain.
+  // One trend adverb from a closed list may stand before the direction verb; any other text, such as a new subject, ends the chain.
   { text: "收入自 13,900 逐年增至 17,480 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }], cited: true, unsupported: null },
   { text: "毛利由 33.66 逐步升至 36.91 亿，利润由 120 大幅降至 95 百万", evidence: [{ value: 3_366_000_000, unit: "plain" }, { value: 3_691_000_000, unit: "plain" }, { value: 120_000_000, unit: "plain" }, { value: 95_000_000, unit: "plain" }], cited: true, unsupported: null },
   { text: "利润由 120 进一步降至 95 百万", evidence: [{ value: 120_000_000, unit: "plain" }, { value: 95_000_000, unit: "plain" }], cited: true, unsupported: null },
   { text: "收入自 13,901 逐年增至 17,480 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }], cited: true, unsupported: "13,901" },
+  { text: "收入为 13,900 而利润增至 1,520 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 1_520_000_000, unit: "plain" }], cited: true, unsupported: "13,900" },
   { text: "收入为 13,900 而净利润增至 1,520 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 1_520_000_000, unit: "plain" }], cited: true, unsupported: "13,900" },
   { text: "收入为 13,900，净利增至 1,520 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 1_520_000_000, unit: "plain" }], cited: true, unsupported: "13,900" },
   { text: "收入自 13,900 逐年至 17,480 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }], cited: true, unsupported: "13,900" },
