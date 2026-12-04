@@ -25,6 +25,7 @@ const RETURNING_BOT = {
   archived: false,
   state: "idle",
   pendingApprovals: 0,
+  mainThreadId: "main:bot-1",
 };
 
 const DEVICE: DeviceView = {
@@ -69,7 +70,7 @@ function settingsShell(
       "ByokShell.call": (method: string, params: any) => {
         calls.push({ method, params });
         if (method === "keys.list") return [];
-        if (method === "k8.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models: MODELS, busy: false };
+        if (method === "board.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models: MODELS, groups: [], needsYou: 0, busy: false };
         if (method === "settings.device") return options.device ? options.device(params) : DEVICE;
         if (method === "settings.get") return { dreaming: (options.dreaming ?? (() => ({ enabled: true, models: ["m1"] })))() };
         if (method === "settings.setDreaming") return options.save?.(params) ?? { dreaming: params };
@@ -169,7 +170,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
   test("each page reads only what it shows, on entry, and Device shows the device facts", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: settingsShell(calls) });
-    await app.waitUntil(() => count(calls, "k8.view") === 1);
+    await app.waitUntil(() => count(calls, "board.view") === 1);
     expect(count(calls, "settings.device")).toBe(0);
     expect(count(calls, "settings.get")).toBe(0);
 
@@ -412,7 +413,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
         "byok-nsh-adapter": {
           ...base,
           "ByokShell.call": (method: string, params: any) => {
-            if (method === "k8.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models, busy: false };
+            if (method === "board.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models, groups: [], needsYou: 0, busy: false };
             if (method === "settings.skills") return { revision: "r1", skills: [entry] };
             if (method !== "settings.reloadSkills") return base["ByokShell.call"](method, params);
             calls.push({ method, params });
@@ -433,7 +434,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.shows(`id:skills-agent-codex >> text:${en["skills.agentUnsupported"]}`)).toBe(true);
   });
 
-  test("Refresh reads again and resets the draft; the models come from the shared k8.view", async () => {
+  test("Refresh reads again and resets the draft; the models come from the shared board.view", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: settingsShell(calls) });
     await app.keyboard.press("mod+,");
@@ -450,7 +451,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.waitUntil(() => app.accessibility("id:settings-dreaming-switch")?.checked === "true");
     expect(app.accessibility("id:settings-dreaming-model-m2")?.label).toBe("Model Two");
     expect(count(calls, "settings.device")).toBe(0);
-    expect(count(calls, "k8.view")).toBe(1);
+    expect(count(calls, "board.view")).toBe(1);
   });
 
   test("models are chosen in order, a model that left the catalog stays, and Save sends that order", async () => {
@@ -1001,7 +1002,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
           },
           "ByokShell.call": (method: string, params: any) => {
             calls.push({ method, params });
-            if (method === "k8.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models: MODELS, busy: false };
+            if (method === "board.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models: MODELS, groups: [], needsYou: 0, busy: false };
             if (method === "settings.device") return DEVICE;
             if (method === "settings.get") return { dreaming: { enabled: true, models: ["m1"] } };
             if (method === "settings.loginItem") return { supported: true, enabled: false };

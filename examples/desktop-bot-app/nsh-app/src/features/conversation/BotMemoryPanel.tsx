@@ -11,7 +11,7 @@ type MemoryRead =
   | { readonly state: "failed"; readonly message: string }
   | { readonly state: "ready"; readonly memory: BotMemory };
 
-/** The store's `k8.memory` read as seen by `botId`: another Bot's last value still loads for this one. */
+/** The store's `bot.memory` read as seen by `botId`: another Bot's last value still loads for this one. */
 function memoryRead(botId: string): MemoryRead {
   const value = botMemory();
   const ready: MemoryRead | undefined = value !== undefined && value.botId === botId ? { state: "ready", memory: value.memory } : undefined;

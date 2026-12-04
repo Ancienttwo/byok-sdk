@@ -90,7 +90,7 @@ export interface ReportForbiddenTerms {
 }
 
 /**
- * Where an accepted report goes. The Host store stays the one source that the transcript, `k8.report` and retries read:
+ * Where an accepted report goes. The Host store stays the one source that the transcript, `thread.report` and retries read:
  * a custom outlet writes through the default one first, then publishes elsewhere after the commit, keyed by the report
  * id.
  */

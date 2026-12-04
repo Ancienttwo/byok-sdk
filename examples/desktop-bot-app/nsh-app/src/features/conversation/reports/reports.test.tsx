@@ -3,11 +3,12 @@ import { describe, expect, open, test, type App } from "nsh/test";
 import type { BotView, ConversationItem } from "../../../../../src/host/conversation/view.ts";
 import config from "../../../../nsh.json";
 import { BLANKS, CARD_STATES, FAILED, NEWER_KIND, NOT_DRAWN, READY, REPORTS, SPEC, SUBJECTS, TEXT, UNAVAILABLE, readOf } from "./fixtures.ts";
+import { mainThread } from "../../threads/testkit.ts";
 
 type Call = { readonly method: string; readonly params: { readonly botId?: string; readonly itemKey?: string; readonly blockId?: string } };
 
 /**
- * The shell the fixture's store calls: `k8.report` answers the report at the rev the Host holds, and a retry of r2
+ * The shell the fixture's store calls: `thread.report` answers the report at the rev the Host holds, and a retry of r2
  * moves that rev on, as the Host's accepted retry does.
  */
 function reportShell(calls: Call[]) {
@@ -17,12 +18,12 @@ function reportShell(calls: Call[]) {
     "byok-nsh-adapter": {
       "ByokShell.call": (method: string, params: Call["params"]) => {
         calls.push({ method, params });
-        if (method === "k8.report") {
+        if (method === "thread.report") {
           const read = readOf(params.itemKey!, hostRev.get(params.itemKey!) ?? latest(params.itemKey!));
           if (read === undefined) throw Object.assign(new Error("no such report"), { code: "invalid_params" });
           return read;
         }
-        if (method === "k8.retryReportBlock") {
+        if (method === "thread.retryReportBlock") {
           hostRev.set(params.itemKey!, (hostRev.get(params.itemKey!) ?? 1) + 1);
           return { rev: hostRev.get(params.itemKey!) };
         }
@@ -59,7 +60,7 @@ const shown = (app: App, id: string) => app.accessibility(`id:${id}`)?.name ?? n
 /** Whether the card's body shows `text` (the counts line's label is the counts in words). */
 const cardShows = (app: App, key: string, text: string) => app.shows(`id:report-${key}-body >> text:${text}`);
 
-const reads = (calls: Call[], itemKey: string) => calls.filter((call) => call.method === "k8.report" && call.params.itemKey === itemKey).length;
+const reads = (calls: Call[], itemKey: string) => calls.filter((call) => call.method === "thread.report" && call.params.itemKey === itemKey).length;
 
 /** A theme color as `viewStyle` reports it. */
 const token = (scheme: "light" | "dark", name: string) => `${(config.theme.cssVars[scheme] as Record<string, string>)[name]!.toLowerCase()}ff`;
@@ -265,8 +266,8 @@ describe("the report's full view (ADR-056 D8)", () => {
     expect(reads(calls, "r2")).toBe(1);
 
     await app.press("id:report-block-b_statement-retry");
-    await app.waitUntil(() => calls.some((call) => call.method === "k8.retryReportBlock"));
-    expect(calls.filter((call) => call.method === "k8.retryReportBlock").map((call) => call.params)).toEqual([
+    await app.waitUntil(() => calls.some((call) => call.method === "thread.retryReportBlock"));
+    expect(calls.filter((call) => call.method === "thread.retryReportBlock").map((call) => call.params)).toEqual([
       { botId: "fixture", itemKey: "r2", blockId: "b_statement" },
     ]);
     // The conversation reads the view again and the Host's item has rev 2: the view reads that rev's payload.
@@ -467,7 +468,7 @@ describe("keyboard and screen reader alone (ADR-056 D8)", () => {
 });
 
 describe("a report in the app's transcript and inspector (#2702 D11, ADR-056 D8)", () => {
-  const BOT: BotView = { id: "a", name: "Bot a", role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle", pendingApprovals: 0 };
+  const BOT: BotView = { id: "a", name: "Bot a", role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle", pendingApprovals: 0, mainThreadId: "main:a" };
   const MODELS = [{ id: "zai-chat", label: "ZAI Chat", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: false }];
   const row: ConversationItem = READY.item;
 
@@ -477,13 +478,13 @@ describe("a report in the app's transcript and inspector (#2702 D11, ADR-056 D8)
       "ByokShell.start": { started: true, alreadyStarted: false, state: { state: "running", pid: 1, activeWork: 0 } },
       "ByokShell.call": (method: string, params: { botId?: string | null; itemKey?: string }) => {
         if (method === "keys.list") return [];
-        if (method === "k8.view") {
-          const view = { bots: [BOT], roles: [{ id: "writer" }], models: MODELS, busy: false };
-          return params.botId === "a" ? { ...view, conversation: { botId: "a", items: [row], cancellable: [] } } : view;
+        if (method === "board.view") {
+          const view = { bots: [BOT], roles: [{ id: "writer" }], models: MODELS, groups: [], needsYou: 0, busy: false };
+          return params.botId === "a" ? { ...view, ...mainThread("a", [row]) } : view;
         }
-        if (method === "k8.report") return readOf(params.itemKey!, 1);
+        if (method === "thread.report") return readOf(params.itemKey!, 1);
         if (method === "activity.cards") return [];
-        if (method === "k8.memory") {
+        if (method === "bot.memory") {
           return { resident: { byteCount: 100, limitBytes: 8192, overLimit: false }, notes: null, lastDream: null, nextDream: null };
         }
         return null;
@@ -525,9 +526,9 @@ describe("a report in the app's transcript and inspector (#2702 D11, ADR-056 D8)
     await app.keyboard.press("mod+alt+2");
     await app.waitFor("id:widget-inspector-panel", { state: "gone" });
     expect(app.accessibility("id:inspector-tab-profile")?.selected).toBe(true);
-    // The focus is on the newly selected tab (ARIA tabs pattern, DESIGN.md §22), not on Open report.
-    await app.keyboard.press("right");
-    expect(app.accessibility("id:inspector-tab-memory")?.selected).toBe(true);
+    // The focus is on the newly selected tab (ARIA tabs pattern, DESIGN.md §22, §23), not on Open report.
+    await app.keyboard.press("left");
+    expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
     expect(app.shows("id:widget-inspector-panel")).toBe(false);
   });
 
