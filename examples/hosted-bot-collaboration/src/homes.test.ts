@@ -1,3 +1,4 @@
+import { withMainThread } from './threads.test-support';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FrozenInput } from '@byok-sdk/server/execution-core';
@@ -22,7 +23,7 @@ type HomeRow = { next_at: string; tries: number; settled_at: string | null };
 function failedPersona(state: CollaborationState, deviceId = 'device'): void {
   seedCollaboration(state);
   state.team.bots.main!.execution = template(deviceId, 'main');
-  state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', mainBot: false, revision: '2', readyRevision: '1', execution: template(deviceId, 'b') };
+  withMainThread(state, 'b'); state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', mainBot: false, revision: '2', readyRevision: '1', execution: template(deviceId, 'b') };
   state.team.homeOperations.push({ sequence: ++state.sequence, botId: 'b', status: 'failed', error: 'conflict', retries: [], request: { deviceId,
     payload: { requestId: 'r-2', agentRef: { agentId: 'b', profileRevision: '2' }, projectionHash: 'sha256:2',
       projection: { schemaVersion: 'bot-profile.v1', name: 'B', role: 'Team owner', persona: '', model: 'default' } } } as never });

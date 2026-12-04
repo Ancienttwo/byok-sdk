@@ -1,3 +1,4 @@
+import { withMainThread } from './threads.test-support';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DeviceTerminal, TaskAttempt } from '@byok-sdk/cloud';
@@ -43,7 +44,7 @@ function team(state: CollaborationState): void {
   seedCollaboration(state);
   state.cards.c1!.expiresAt = LATER;
   Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
-  state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') };
+  withMainThread(state, 'b'); state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') };
 }
 
 /** A scope whose Main Bot Turn delegated to `b`. `step` runs after each state change, so a test can check the due time there. */
@@ -62,7 +63,7 @@ async function delegated(step: () => Promise<void> = async () => {}) {
   await step();
   await sync();
   await step();
-  expect(await store().finish(scope, root, evidence(taskId(root, 0), 'task.complete', { document: { delegate: [{ to: 'b', request: 'Check' }] } }),
+  expect(await store().finish(scope, root, evidence(taskId(root, 0), 'task.complete', { document: { delegate: [{ to: 'b', title: 'Check', request: 'Check' }] } }),
     vectorClock)).toBe('succeeded');
   await step();
   const id = hash([taskId(root, 0), 'delegate', 0]);
@@ -266,7 +267,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H scope due time and due scheduler 
       const scope = `tenant:${randomUUID()}`;
       await coalescing.seed(scope, state => {
         team(state);
-        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
+        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
       });
       await coalescing.bindDevice(scope, 'device');
       await coalescing.sync(scope, { ...SYNC_OPTIONS, history: undefined });

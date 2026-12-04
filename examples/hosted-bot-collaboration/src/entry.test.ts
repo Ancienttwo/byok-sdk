@@ -1,3 +1,4 @@
+import { withMainThread } from './threads.test-support';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, expectTypeOf, it } from 'vitest';
 import type { DeviceTerminal, TaskAttempt } from '@byok-sdk/cloud';
@@ -48,9 +49,9 @@ async function scoped(bound = true, coalesce = false) {
 /** A scope where the Main Bot's owner Turn delegated to Bot `b` on the same device, and a sync froze B's request Turn. */
 async function delegated() {
   const scope = await scoped();
-  await store().seed(scope.scope, state => { state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') }; });
+  await store().seed(scope.scope, state => { withMainThread(state, 'b'); state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') }; });
   const root = await scope.entry.input(scope.as(), mainThreadId('main'), 'r1', 'Ask b');
-  const evidence = { terminal: { envelope: { task_id: taskId(root, 0), type: 'task.complete', payload: { document: { delegate: [{ to: 'b', request: 'Check' }] } } } } as unknown as DeviceTerminal,
+  const evidence = { terminal: { envelope: { task_id: taskId(root, 0), type: 'task.complete', payload: { document: { delegate: [{ to: 'b', title: 'Check', request: 'Check' }] } } } } as unknown as DeviceTerminal,
     attempt: { taskId: taskId(root, 0) } as unknown as TaskAttempt };
   await store().finish(scope.scope, root, evidence, () => VECTOR_NOW);
   await store().sync(scope.scope, { ...SYNC_OPTIONS, now: VECTOR_NOW, history: undefined });
@@ -64,8 +65,8 @@ describe.skipIf(POSTGRES_URL === undefined)('H authenticated command entry on re
   it('commits owner input under L\'s command id, syncs the scope, and replays a retry with nothing written', async () => {
     const { scope, entry, as, synced, commandKeys } = await scoped();
     const id = await entry.input(as(), mainThreadId('main'), 'k1', 'Hello');
-    expect(id).toBe(hash(['user', 'main', 'k1']));
-    expect(await commandKeys()).toEqual([hash(['input', 'main', 'k1'])]);
+    expect(id).toBe(hash(['user', mainThreadId('main'), 'k1']));
+    expect(await commandKeys()).toEqual([hash(['input', mainThreadId('main'), 'k1'])]);
     expect(synced).toEqual([scope]);
     // The sync froze the Turn's intent.
     const intent = await opened!.pool.query(`SELECT 1 FROM "${store().schema}".intent WHERE scope = $1 AND key = $2`, [storedKey(scope), storedKey(id)]);
@@ -88,7 +89,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H authenticated command entry on re
     await expect(entry.input(as({ id: 'own-bot', kind: 'bot' }), mainThreadId('main'), 'k1', 'Hello')).rejects.toMatchObject({ code: 'not_owner' });
     await expect(entry.cancelTurn(as({ id: 'mallory', kind: 'human' }), 't1')).rejects.toBeInstanceOf(EntryRefusedError);
     const state = await store().read(scope);
-    expect(state.audit).toEqual(['Action refused not_owner: input main bot:own-bot', 'Action refused not_owner: cancelTurn t1 human:mallory']);
+    expect(state.audit).toEqual([`Action refused not_owner: input ${mainThreadId('main')} bot:own-bot`, 'Action refused not_owner: cancelTurn t1 human:mallory']);
     expect(Object.keys(state.turns)).toEqual(['t1']);
     expect(synced).toEqual([]);
   });

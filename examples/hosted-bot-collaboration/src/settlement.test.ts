@@ -1,3 +1,4 @@
+import { withMainThread } from './threads.test-support';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { DeviceTerminal, TaskAttempt } from '@byok-sdk/cloud';
@@ -29,7 +30,7 @@ const timed = (timers?: DelegationTimers) => timers ? new VectorStore(opened!.po
 function team(state: CollaborationState): void {
   seedCollaboration(state);
   Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
-  state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') };
+  withMainThread(state, 'b'); state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') };
 }
 const evidence = (task: string, type: string, payload: Json = {}): TaskEvidence => ({
   terminal: { envelope: { task_id: task, type, payload } } as unknown as DeviceTerminal,
@@ -50,7 +51,7 @@ async function delegated() {
   const finish = (turnId: string, type: string, payload: Json = {}) => store().finish(scope, turnId, evidence(taskId(turnId, 0), type, payload), vectorClock);
   const root = await commit({ kind: 'input', threadId: mainThreadId('main'), key: 'r1', request: 'Ask b', sender: 'owner' }) as string;
   await sync();
-  expect(await finish(root, 'task.complete', { document: { delegate: [{ to: 'b', request: 'Check' }] } })).toBe('succeeded');
+  expect(await finish(root, 'task.complete', { document: { delegate: [{ to: 'b', title: 'Check', request: 'Check' }] } })).toBe('succeeded');
   const id = hash([taskId(root, 0), 'delegate', 0]);
   await sync();
   const row = async (turnId: string) => (await opened!.pool.query<{ tries: number; started: boolean; cancel_reason: string | null; conclusion: string | null }>(
