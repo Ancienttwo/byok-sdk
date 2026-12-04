@@ -48,8 +48,16 @@ const DEFAULT_APP_RUST_SOURCES = [
   resolve(DESKTOP_APP_DIR, 'native/byok-shell/src'),
 ];
 
-/** ADR-052 D2: the `nsh.json` `capabilities` the owner signed (2026-11-25), verbatim. */
-export const D2_DECLARED_CAPABILITIES = { application: true, openUrl: { schemes: ['https'] } };
+/**
+ * ADR-055 D1 (amends ADR-052 D2): the `nsh.json` `capabilities`, verbatim. `notifications` is for the app-icon badge
+ * only and `clipboard` for the Copy button's write only (both checked in the release bundle by `verifyBundle`).
+ */
+export const DECLARED_CAPABILITIES = {
+  application: true,
+  openUrl: { schemes: ['https'] },
+  notifications: true,
+  clipboard: true,
+};
 
 /** The desktop release runners `nsh build` generates: each must start its platform's `nsh-<os>-app` runner. */
 const RELEASE_RUNNER_OSES = ['macos', 'linux', 'windows'];
@@ -62,6 +70,24 @@ const GALLERY_ONLY_TEXT = ['Foundations Gallery', 'GalleryScreen'];
 const GALLERY_SOURCE_SEGMENT = 'src/features/gallery/';
 /** The one module that may reach `openUrl` (`nsh-app/src/links.ts`), as the bundle's source map names it. */
 const LINKS_SOURCE = 'src/links.ts';
+/** ADR-055 D3: the one module that touches `Clipboard`, the Copy button, which only writes. */
+const CLIPBOARD_SOURCE = 'src/ui/CopyButton.tsx';
+/** ADR-055 D2: the one module that touches `Notifications`, next to the tray, which only sets the badge. */
+const BADGE_SOURCE = 'src/desktop.ts';
+/**
+ * The release-isolation findings a module may carry, by module (`isolationFindingsFromAst`): `openUrl` only behind the
+ * `links.ts` allowlist (ADR-052 D2); `Clipboard` imported by name and only written, in the Copy button; `Notifications`
+ * imported by name and only for the badge (ADR-055). Any other finding anywhere fails the bundle.
+ */
+const ALLOWED_ISOLATION_FINDINGS = new Map([
+  ['openUrl', LINKS_SOURCE],
+  ['import Clipboard', CLIPBOARD_SOURCE],
+  ['Clipboard.writeText', CLIPBOARD_SOURCE],
+  ['import Notifications', BADGE_SOURCE],
+  ['Notifications.setBadge', BADGE_SOURCE],
+]);
+/** The `nsh` exports ADR-055 narrows to one use each: any other reach of them is a finding. */
+const NARROWED_NSH_EXPORTS = new Set(['Clipboard', 'Notifications']);
 const CODE_SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?)$/;
 
 /**
@@ -210,10 +236,12 @@ export function verifyCapabilitiesAgainstGolden(actual, expected) {
   assert.equal(actual.webview, undefined, 'ADR-052 D2 forbids webview capability');
   assert.equal(actual.host, undefined, 'ADR-052 D2 forbids host capability');
   assert.equal(Boolean(actual.statusBar), false, 'ADR-052 D2 forbids statusBar capability');
-  assert.equal(Boolean(actual.clipboard), false, 'ADR-052 D2 forbids clipboard capability');
+  assert.equal(actual.notifications, true, 'ADR-055 D1 requires notifications: true (the app-icon badge)');
+  assert.equal(actual.clipboard, true, 'ADR-055 D1 requires clipboard: true (the Copy button)');
   assert.equal(Boolean(actual.picker), false, 'ADR-052 D2 forbids picker capability');
+  assert.equal(Boolean(actual.share), false, 'ADR-052 D2 forbids share capability');
   assert.equal(Boolean(actual.speech), false, 'ADR-052 D2 forbids speech capability');
-  assert.equal(Boolean(actual.notifications), false, 'ADR-052 D2 forbids notifications capability');
+  assert.equal(Boolean(actual.audio), false, 'ADR-052 D2 forbids audio capability');
 
   assert.deepStrictEqual(actual.process?.execute ?? [], [], 'ADR-052 D2 forbids process.execute');
   assert.equal(actual.process?.exit ?? false, false, 'ADR-052 D2 forbids process.exit');
@@ -552,14 +580,14 @@ function runVerifyLock(args, pin) {
 }
 
 /**
- * ADR-052 D2 proof #1, source side: `nsh.json` declares exactly the signed D2 capabilities and configures no signed
+ * ADR-052 D2 proof #1, source side: `nsh.json` declares exactly the ADR-055 D1 capabilities and configures no signed
  * packages (`updater.packages`), so no `.nshpkg` can replace the bundle over the air.
  */
 export function verifyAppConfig(config) {
   assert.deepStrictEqual(
     config?.capabilities,
-    D2_DECLARED_CAPABILITIES,
-    'nsh.json capabilities must equal the ADR-052 D2 set exactly',
+    DECLARED_CAPABILITIES,
+    'nsh.json capabilities must equal the ADR-055 D1 set exactly',
   );
   assert.equal(config.updater?.packages, undefined, 'ADR-052 D2 forbids updater.packages in nsh.json');
 }
@@ -645,7 +673,7 @@ function runVerifyCapabilities(args) {
   const expected = JSON.parse(readFileSync(expectedPath, 'utf8'));
   verifyCapabilitiesAgainstGolden(actual, expected);
   console.log(
-    `verify-capabilities OK (${appConfigPath} declares the D2 set without updater.packages; no signed packages under ${outputDir}; ${builtPath} === ${expectedPath})`,
+    `verify-capabilities OK (${appConfigPath} declares the ADR-055 D1 set without updater.packages; no signed packages under ${outputDir}; ${builtPath} === ${expectedPath})`,
   );
 }
 
@@ -775,8 +803,9 @@ const propertyNameText = (name) =>
 /**
  * Lists the release-isolation findings in one source module: a `links` prop that is not a static string other than
  * `"open"`, a `links: "open"` object property, a `TextView` whose spread could supply `links` without a later static
- * `links` prop (model output must never open links itself; the default is `"report"`), and any `openUrl` name or
- * string (`links.ts` is its one gate).
+ * `links` prop (model output must never open links itself; the default is `"report"`), any `openUrl` name or
+ * string (`links.ts` is its one gate), and every reach of `Clipboard` or `Notifications` (ADR-055): an unaliased import
+ * (`import Clipboard`), a member call (`Clipboard.writeText`), or anything else, named by itself (`Clipboard`).
  */
 function isolationFindingsFromAst(sourceFile) {
   const textViewNames = new Set(['TextView']);
@@ -793,6 +822,25 @@ function isolationFindingsFromAst(sourceFile) {
 
   const findings = [];
   const visit = (node) => {
+    if (node.kind === K.ImportSpecifier && NARROWED_NSH_EXPORTS.has((node.propertyName ?? node.name)?.text)) {
+      const exported = (node.propertyName ?? node.name).text;
+      findings.push(node.propertyName === undefined ? `import ${exported}` : exported);
+      return;
+    }
+    if (
+      node.kind === K.PropertyAccessExpression
+      && node.expression?.kind === K.Identifier
+      && NARROWED_NSH_EXPORTS.has(node.expression.text)
+    ) {
+      findings.push(`${node.expression.text}.${node.name?.text}`);
+      return;
+    }
+    if (
+      (node.kind === K.Identifier || node.kind === K.StringLiteral || node.kind === K.NoSubstitutionTemplateLiteral)
+      && NARROWED_NSH_EXPORTS.has(node.text)
+    ) {
+      findings.push(node.text);
+    }
     if ((node.kind === K.JsxOpeningElement || node.kind === K.JsxSelfClosingElement) && isTextView(node.tagName)) {
       const attributes = node.attributes.properties;
       const lastSpread = attributes.findLastIndex((attribute) => attribute.kind === K.JsxSpreadAttribute);
@@ -990,8 +1038,10 @@ function releaseIsolationInputs(chunkPath, source, map, appDir) {
           `ADR-052 D5 forbids importing nsh/updater in ${entry} (${chunkPath})`);
         for (const finding of isolationFindingsFromAst(sourceFile)) {
           assert.ok(
-            finding === 'openUrl' && name === LINKS_SOURCE,
-            `Release isolation: ${finding} in ${entry} (${chunkPath}); only ${LINKS_SOURCE} may call openUrl, and TextView links never "open"`,
+            ALLOWED_ISOLATION_FINDINGS.get(finding) === name,
+            `Release isolation: ${finding} in ${entry} (${chunkPath}); only ${LINKS_SOURCE} may call openUrl, only `
+              + `${CLIPBOARD_SOURCE} may import Clipboard and call Clipboard.writeText, only ${BADGE_SOURCE} may import `
+              + 'Notifications and call Notifications.setBadge, and TextView links never "open"',
           );
         }
       },
@@ -1141,7 +1191,7 @@ function runVerifyBundle(args) {
   const runners = verifyReleaseRunners();
   const trayAssets = verifyTrayAssetsProjection();
   console.log(
-    `verify-bundle OK (${bundlePath}: ${files.length} bundle/chunk file(s), ${totalMapSources} map sources and AST import/export/require specifiers clear of forbidden packages and Node builtins; no Gallery module or text, openUrl only in ${LINKS_SOURCE}, no links="open"; ${runners.files.length} release runner and app Rust files keep Policy::harden; ${trayAssets.count} tray assets match source)`,
+    `verify-bundle OK (${bundlePath}: ${files.length} bundle/chunk file(s), ${totalMapSources} map sources and AST import/export/require specifiers clear of forbidden packages and Node builtins; no Gallery module or text, openUrl only in ${LINKS_SOURCE}, Clipboard.writeText only in ${CLIPBOARD_SOURCE}, Notifications.setBadge only in ${BADGE_SOURCE}, no links="open"; ${runners.files.length} release runner and app Rust files keep Policy::harden; ${trayAssets.count} tray assets match source)`,
   );
 }
 
