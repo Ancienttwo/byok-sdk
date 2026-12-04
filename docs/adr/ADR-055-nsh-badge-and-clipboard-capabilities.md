@@ -45,9 +45,9 @@ ADR-052 D2 把 `nsh.json` 的 `capabilities` 固定为 `application` 加只允�
 }
 ```
 
-`application`、`openUrl` 的理由与约束不变（ADR-052 D2）。ADR-052 D2 的其余条款（永久禁止 `process`、`fs`、`network`、`webview`、`host`，禁止 signed package 热更新，release 隔离验收与 golden 文件）不变；本 ADR 只增加两项，其余能力（`statusBar`、`picker`、`share`、`speech`、`audio`、`homeDir`、`windows`）仍不授予。
+`application`、`openUrl` 的理由与约束不变（ADR-052 D2）。ADR-052 D2 的其余条款（永久禁止 `process`、`fs`、`network`、`webview`、`host`，禁止 signed package 热更新，release 隔离验收与 golden 文件）不变；本 ADR 只增加两项，其余能力（`statusBar`、`picker`、`share`、`speech`、`audio`、`homeDir`）仍不授予，`windows` 仍按 ADR-052 D2 只在确需第二个窗口时再加。
 
-检查：`scripts/nsh.mjs` 的 `D2_DECLARED_CAPABILITIES` 是这份集合在代码里的唯一副本（`verify-capabilities` 用它比对 `nsh.json`）；`nsh-app/capabilities.expected.json` 是 `nsh build` 的规范化输出 golden；`verifyCapabilitiesAgainstGolden` 断言 `notifications`、`clipboard` 已授予，并继续拒绝其余能力。
+检查：`scripts/nsh.mjs` 的 `DECLARED_CAPABILITIES` 是这份集合在代码里的唯一副本（`verify-capabilities` 用它比对 `nsh.json`）；`nsh-app/capabilities.expected.json` 是 `nsh build` 的规范化输出 golden；`verifyCapabilitiesAgainstGolden` 断言 `notifications`、`clipboard` 已授予，并继续拒绝其余能力。
 
 ### D2. `notifications` 只用于应用图标角标
 
