@@ -65,7 +65,7 @@ describe('ThreadIndex', () => {
   it('gives every Bot a main thread and a thread per cross-Bot delegation it received', () => {
     const d = delegation('d1', 'a', 'ta', 'b');
     const index = new ThreadIndex(sources({
-      turns: { ta: turn('ta', 'a', { status: 'processing', conclusion: undefined }), d1: turn('d1', 'b', { source: 'bot_request', root: 'ta', delegationId: 'd1', status: 'processing', conclusion: undefined }) },
+      turns: { ta: turn('ta', 'a', { status: 'processing', conclusion: undefined }), d1: turn('d1', 'b', { source: 'bot_request', hop: 1, root: 'ta', delegationId: 'd1', status: 'processing', conclusion: undefined }) },
       delegations: { d1: d },
     }));
     expect(index.threads('a').map(thread => thread.id)).toEqual([mainThreadId('a')]);
@@ -83,7 +83,7 @@ describe('ThreadIndex', () => {
   it('keeps a continuation in its own thread: a self-delegation is never a thread', () => {
     const index = new ThreadIndex(sources({
       turns: {
-        d1: turn('d1', 'b', { source: 'bot_request', root: 'ta', delegationId: 'd1' }),
+        d1: turn('d1', 'b', { source: 'bot_request', hop: 1, root: 'ta', delegationId: 'd1' }),
         c1: turn('c1', 'b', { source: 'continuation', root: 'ta', delegationId: 'd1', status: 'queued', conclusion: undefined }),
         m1: turn('m1', 'b'), m2: turn('m2', 'b', { source: 'continuation', root: 'm1', status: 'queued', conclusion: undefined }),
       },
@@ -97,7 +97,7 @@ describe('ThreadIndex', () => {
   it('waits behind another thread of the same Bot, naming it', () => {
     const index = new ThreadIndex(sources({
       turns: {
-        d1: turn('d1', 'b', { source: 'bot_request', root: 'ta', delegationId: 'd1', status: 'processing', conclusion: undefined }),
+        d1: turn('d1', 'b', { source: 'bot_request', hop: 1, root: 'ta', delegationId: 'd1', status: 'processing', conclusion: undefined }),
         u1: turn('u1', 'b', { status: 'queued', conclusion: undefined }),
       },
       delegations: { d1: delegation('d1', 'a', 'ta', 'b') },
@@ -111,7 +111,7 @@ describe('ThreadIndex', () => {
   it('puts a question, an approval and a blocked Turn in the thread of their Turn', () => {
     const index = new ThreadIndex(sources({
       turns: {
-        d1: turn('d1', 'b', { source: 'bot_request', root: 'ta', delegationId: 'd1' }),
+        d1: turn('d1', 'b', { source: 'bot_request', hop: 1, root: 'ta', delegationId: 'd1' }),
         u1: turn('u1', 'c', { status: 'processing', conclusion: undefined }),
         u2: turn('u2', 'a', { status: 'blocked', blockedReason: 'model_unavailable', conclusion: undefined }),
       },
@@ -126,7 +126,7 @@ describe('ThreadIndex', () => {
 
   it('waits on an open delegation it sent; resolves a delegation thread with its verdict', () => {
     const index = new ThreadIndex(sources({
-      turns: { ta: turn('ta', 'a'), d1: turn('d1', 'b', { source: 'bot_request', root: 'ta', delegationId: 'd1' }) },
+      turns: { ta: turn('ta', 'a'), d1: turn('d1', 'b', { source: 'bot_request', hop: 1, root: 'ta', delegationId: 'd1' }) },
       delegations: { d1: delegation('d1', 'a', 'ta', 'b', { status: 'reply_pending' }), d2: delegation('d2', 'a', 'ta', 'c', { status: 'resolved', verdict: 'refused' }) },
     }));
     expect(index.thread(mainThreadId('a'))).toMatchObject({ status: 'waiting', reason: { kind: 'delegation', botId: 'b', threadId: 'delegation:d1', count: 1 } });
@@ -135,7 +135,7 @@ describe('ThreadIndex', () => {
   });
 
   it('keeps a delegation thread and its card from the store records once K8 retained the delegation', () => {
-    const request = turn('d1', 'b', { source: 'bot_request', root: 'ta', request: 'Summarize open PRs', delegationId: 'd1' });
+    const request = turn('d1', 'b', { source: 'bot_request', hop: 1, root: 'ta', request: 'Summarize open PRs', delegationId: 'd1' });
     const reply = turn('r1', 'a', { source: 'bot_reply', root: 'ta', replies: [{ delegationId: 'd1', from: 'b', request: 'Summarize open PRs', verdict: 'answered' }] });
     const index = new ThreadIndex(sources({}, {
       records: new Map([['a', [record(1, turn('ta', 'a')), record(3, reply)]], ['b', [record(2, request)]]]),
@@ -158,6 +158,29 @@ describe('ThreadIndex', () => {
       reason: { kind: 'verdict', verdict: 'refused' },
     });
     expect(index.cards('a', mainThreadId('a'))).toEqual([{ delegationId: 'd9', anchorTurnId: 'r1', thread: expect.objectContaining({ id: 'delegation:d9' }) }]);
+  });
+
+  it('keeps an owner Turn and its replies in main when a chain comes back to its Bot (A -> B -> A)', () => {
+    // After retention: A's owner Turn sent d1 to B, B sent d2 back to A, and both replies came home. Root and hop tell
+    // the incoming thread's Turns (hop 2) from A's main (hop 0).
+    const index = new ThreadIndex(sources({}, {
+      records: new Map([
+        ['a', [
+          record(1, turn('ta', 'a')),
+          record(3, turn('d2', 'a', { source: 'bot_request', hop: 2, root: 'ta', delegationId: 'd2' })),
+          record(4, turn('r2', 'a', { source: 'bot_reply', hop: 2, root: 'ta', replies: [{ delegationId: 'd3', from: 'c', request: 'Look it up', verdict: 'answered' }] })),
+          record(6, turn('r1', 'a', { source: 'bot_reply', root: 'ta', replies: [{ delegationId: 'd1', from: 'b', request: 'Ask A back', verdict: 'answered' }] })),
+        ]],
+        ['b', [record(2, turn('d1', 'b', { source: 'bot_request', hop: 1, root: 'ta', delegationId: 'd1' }))]],
+        ['c', [record(5, turn('d3', 'c', { source: 'bot_request', hop: 3, root: 'ta', delegationId: 'd3' }))]],
+      ]),
+    }));
+    expect(index.threadOf('a', 'ta')).toBe(mainThreadId('a'));
+    expect(index.threadOf('a', 'r1')).toBe(mainThreadId('a'));
+    expect(index.threadOf('a', 'd2')).toBe('delegation:d2');
+    expect(index.threadOf('a', 'r2')).toBe('delegation:d2');
+    expect(index.cards('a', mainThreadId('a')).map(card => card.delegationId)).toEqual(['d1']);
+    expect(index.cards('a', 'delegation:d2').map(card => card.delegationId)).toEqual(['d3']);
   });
 
   it('groups the board without idle threads or archived Bots, needs-you first', () => {

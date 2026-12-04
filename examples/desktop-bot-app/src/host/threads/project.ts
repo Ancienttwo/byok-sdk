@@ -88,6 +88,8 @@ const blockedCode = (turn: Turn): string | undefined =>
  */
 interface Chain {
   readonly botId: string; readonly root?: string; readonly request?: string; readonly live?: Delegation;
+  /** The hop of the target's Turns in this thread: its sender's hop plus one, so never 0 (an owner-rooted Turn's). */
+  readonly hop?: number;
   readonly reported?: { readonly from: string; readonly verdict: string };
 }
 
@@ -118,7 +120,7 @@ export class ThreadIndex {
       if (turn.delegationId === undefined || chains.get(turn.delegationId)?.root !== undefined) continue;
       const known = chains.get(turn.delegationId);
       const request = known?.request ?? (turn.source === 'bot_request' ? turn.request : undefined);
-      chains.set(turn.delegationId, { ...known, botId: turn.botId, root: turn.root, ...(request === undefined ? {} : { request }) });
+      chains.set(turn.delegationId, { ...known, botId: turn.botId, root: turn.root, hop: turn.hop, ...(request === undefined ? {} : { request }) });
     }
     // The sender's report keeps every delegation it reported, also one refused at admission, which never had a
     // `bot_request` Turn: after K8 retention it is the only record of that delegation's target, request and verdict.
@@ -131,10 +133,13 @@ export class ThreadIndex {
         });
       }
     }
+    // A Turn of a delegation thread has the thread's root and hop. Matching both keeps an A -> B -> A chain apart: A's
+    // owner Turns (hop 0) and the replies they get stay in its `main`, the incoming thread's Turns have its hop.
+    const chainKey = (botId: string, root: string, hop: number) => `${botId}\n${root}\n${hop}`;
     const chainsByRoot = new Map<string, string[]>();
     for (const [id, chain] of chains) {
-      if (chain.root === undefined) continue;
-      const key = `${chain.botId}\n${chain.root}`;
+      if (chain.root === undefined || chain.hop === undefined) continue;
+      const key = chainKey(chain.botId, chain.root, chain.hop);
       chainsByRoot.set(key, [...(chainsByRoot.get(key) ?? []), id]);
     }
 
@@ -147,7 +152,7 @@ export class ThreadIndex {
         // A Bot reply belongs to the thread that sent the delegation it reports, while K8 holds that delegation.
         const reported = turn.replies?.map(entry => state.delegations[entry.delegationId]?.fromTurnId).find(id => id !== undefined);
         const origin = reported === undefined ? undefined : this.#turns.get(reported);
-        const sameRoot = chainsByRoot.get(`${turn.botId}\n${turn.root}`);
+        const sameRoot = chainsByRoot.get(chainKey(turn.botId, turn.root, turn.hop));
         if (origin && origin.botId === turn.botId && depth < 8) thread = threadOfTurn(origin, depth + 1);
         else if (sameRoot?.length === 1) thread = delegationThreadId(sameRoot[0]!);
       }
