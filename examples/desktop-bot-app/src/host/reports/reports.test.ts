@@ -621,6 +621,24 @@ describe('the default number evidence', () => {
     expect(check('Revenue 48,210.', ['b_peers'])).toContain('48,210');
   });
 
+  // event_timeline w11: "HK$0.42 per share; ex-date 2026-12-12", "2.1M shares at HK$37.10–38.25 over 6 sessions",
+  // "1 new share for every 10 held", "120M shares at HK$31.60, 4.8% discount".
+  it('takes the numbers a cited timeline shows in its event text', async () => {
+    const { store } = await openStore();
+    let next = 0;
+    const check = (markdown: string) => {
+      const caller = turn(`t${++next}`);
+      const outcome = composeReport(reportOver([cite('b_actions', 'event_timeline', renderFixture(store, caller, 'w11'))], markdown), caller, defaultReportExtensions(store));
+      return outcome.ok ? null : outcome.failure.issues[0]!.message;
+    };
+    expect(check('An interim dividend of HK$0.42 per share, ex on 2026-12-12; a final of HK$0.88.')).toBeNull();
+    expect(check('Shares bought at HK$37.10–38.25 over 6 sessions; 1 new share for every 10 held.')).toBeNull();
+    expect(check('A placing at HK$31.60, a 4.8% discount.')).toBeNull();
+    expect(check('An interim dividend of HK$0.43 per share.')).toContain('0.43');
+    expect(check('A placing at a 4.9% discount.')).toContain('4.9%');
+    expect(check('The two dividends total HK$1.30.')).toContain('1.30');
+  });
+
   it('reads every figure of every finance snapshot, as a percent where the metric is one', () => {
     const withNumbers = new Set<string>();
     for (const { args, item } of [...GOLDEN, ...LIVE_UPDATES, ...ADDED]) {
@@ -629,12 +647,17 @@ describe('the default number evidence', () => {
       for (const number of evidence) expect(Number.isFinite(number.value)).toBe(true);
       if (evidence.length > 0) withNumbers.add(item.component);
     }
-    // Every finance component but the timeline, whose snapshot holds dates and labels only.
-    expect([...withNumbers].sort()).toEqual(Object.keys(FINANCE_SNAPSHOTS).filter(component => component !== 'event_timeline').sort());
+    expect([...withNumbers].sort()).toEqual(Object.keys(FINANCE_SNAPSHOTS).sort());
     const peers = financeEvidence(fixture('w08').item as FinanceItem);
     expect(peers).toContainEqual({ value: 14.2, unit: 'percent' });
     expect(peers).toContainEqual({ value: 11.4, unit: 'plain' });
     expect(peers).not.toContainEqual({ value: 14.2, unit: 'plain' });
+    const actions = financeEvidence(fixture('w11').item as FinanceItem);
+    expect(actions).toContainEqual({ value: 0.42, unit: 'plain' });
+    expect(actions).toContainEqual({ value: 4.8, unit: 'percent' });
+    // The event date and the year in a title are dates, not figures.
+    expect(actions).not.toContainEqual({ value: 2026, unit: 'plain' });
+    expect(actions).not.toContainEqual({ value: 2025, unit: 'plain' });
   });
 });
 

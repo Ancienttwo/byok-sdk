@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import type { JsonValue } from '@byok-sdk/core';
 import { redactSecrets } from '@byok-sdk/protocol';
-import { canonicalReportJson, type ReportEvidenceNumber } from '@byok-sdk/protocol/report-layout';
+import { canonicalReportJson, extractReportNumbers, type ReportEvidenceNumber } from '@byok-sdk/protocol/report-layout';
 import { BASE_PROPS, FINANCE_SNAPSHOTS, isPlainObject, type AmountUnit, type Metric } from '../../widgets/spec.ts';
 import type { FinanceItem, HostItem } from '../../widgets/types.ts';
 import type { HostStore } from '../store/store.ts';
@@ -64,9 +64,21 @@ const UNIT_SCALE: Readonly<Record<AmountUnit, number>> = {
 };
 
 /**
+ * The numbers a line of data-tool text shows, read with L1's own tokenizer so that the text and a narrative quoting
+ * it agree on every token: `HK$0.35 per share` gives 0.35, `4.8% discount` gives 4.8%, `1.2亿` gives 1.2e8. What L1
+ * exempts in a narrative (dates, years, ordinals, list markers, identifiers such as `FY2025`) gives nothing.
+ */
+function textEvidence(text: string): ReportEvidenceNumber[] {
+  return extractReportNumbers(text, { subjectCodes: [], subjectCount: 0 }).map(token => (
+    token.unit === 'percent' ? { value: token.value, unit: 'percent' } : { value: token.value * token.scale, unit: 'plain' }
+  ));
+}
+
+/**
  * The numbers a finance widget shows, as the model saw them in the data tool result: every figure of its snapshot.
  * A percent figure is a percentage (1.23 is 1.23%). An amount in a scaled unit counts as written and at its full value,
- * so `6,602.6亿` and `660.3bn` both match 6602.57 hundred millions. Dates and labels are not numbers here.
+ * so `6,602.6亿` and `660.3bn` both match 6602.57 hundred millions. Dates are not numbers here. Labels are not
+ * either, except a timeline event's title, terms and link label, which are the text its card shows.
  */
 export function financeEvidence(item: FinanceItem): ReportEvidenceNumber[] {
   const out: ReportEvidenceNumber[] = [];
@@ -118,6 +130,9 @@ export function financeEvidence(item: FinanceItem): ReportEvidenceNumber[] {
       break;
     }
     case 'event_timeline':
+      for (const event of item.snapshot.events) {
+        for (const text of [event.title, event.terms, event.link?.label]) if (text !== undefined) out.push(...textEvidence(text));
+      }
       break;
     case 'change_list':
       for (const entry of item.snapshot.items) { percent(entry.changePercent); entry.series.forEach(plain); }
