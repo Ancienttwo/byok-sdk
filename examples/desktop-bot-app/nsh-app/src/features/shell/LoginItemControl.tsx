@@ -1,3 +1,4 @@
+import brand from "../../../../brand.config.ts";
 import { t } from "../../i18n.ts";
 import { errorText } from "../../statusCopy.ts";
 import { resource, signal, Text, View } from "nsh";
@@ -5,10 +6,11 @@ import type { LoginItemView } from "../../../../src/bridge/domains/settings.ts";
 import { toBridgeCallError } from "../../bridge.ts";
 import { readLoginItem, updateLoginItem } from "../../store.ts";
 import { Spinner, Switch } from "../../ui/index.ts";
+import { Row } from "../settings/SettingsLayout.tsx";
 
 /**
- * OS-authoritative login item setting loaded lazily when the Settings section opens.
- * Displays an explicit non-toggle notice on unsupported platforms (Linux).
+ * Settings › General's open-at-login row: the OS-authoritative login item, read when the page opens. Unsupported
+ * platforms (Linux) show a notice in place of the switch.
  */
 export function LoginItemControl() {
   const loaded = resource(() => 1, async () => await readLoginItem());
@@ -48,37 +50,34 @@ export function LoginItemControl() {
     }
   };
 
+  const label = () => t("loginItem.open", { product: brand.productName });
+
   return (
-    <View class="gap-2">
-      <If when={loaded.loading() && view() === null}>
-        <Spinner label={t("loginItem.loading")} />
-      </If>
-      <If when={loadError()}>
+    <View>
+      <Row label={label()}>
+        <If when={loaded.loading() && view() === null}>
+          <Spinner label={t("loginItem.loading")} />
+        </If>
+        <If when={unsupported()}>
+          <Text testID="login-item-unsupported" class="text-xs text-muted-foreground">
+            {t("loginItem.unsupported")}
+          </Text>
+        </If>
+        <If when={supportedView()}>
+          {(item) => (
+            <Switch
+              testID="login-item-switch"
+              accessibilityLabel={label()}
+              checked={item().enabled}
+              disabled={pending()}
+              onChange={(checked) => void toggle(checked)}
+            />
+          )}
+        </If>
+      </Row>
+      <If when={loadError() ?? updateError()}>
         {(msg) => (
-          <View testID="login-item-error" role="alert">
-            <Text class="text-xs text-destructive">{t("loginItem.unavailable", { error: errorText(msg()) })}</Text>
-          </View>
-        )}
-      </If>
-      <If when={unsupported()}>
-        <Text testID="login-item-unsupported" class="text-xs text-muted-foreground">
-          {t("loginItem.unsupported")}
-        </Text>
-      </If>
-      <If when={supportedView()}>
-        {(item) => (
-          <Switch
-            testID="login-item-switch"
-            label={t("loginItem.open")}
-            checked={item().enabled}
-            disabled={pending()}
-            onChange={(checked) => void toggle(checked)}
-          />
-        )}
-      </If>
-      <If when={updateError()}>
-        {(msg) => (
-          <View testID="login-item-error" role="alert">
+          <View testID="login-item-error" role="alert" class="px-4 pb-2">
             <Text class="text-xs text-destructive">{t("loginItem.unavailable", { error: errorText(msg()) })}</Text>
           </View>
         )}

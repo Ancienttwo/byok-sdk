@@ -1,6 +1,6 @@
 import { reduceMotion, Text, View, type JSX } from "nsh";
 import { Icon } from "./Icon.tsx";
-import { cx } from "./tokens.ts";
+import { accentClass, cx, radiusClass } from "./tokens.ts";
 
 export interface EmptyProps {
   title: string;
@@ -11,7 +11,7 @@ export interface EmptyProps {
 /** Empty state region with clear next-action slot. */
 export function Empty(props: EmptyProps) {
   return (
-    <View class="p-6 rounded-(--radius) bg-muted items-center justify-center gap-2">
+    <View class={cx(radiusClass("card"), "p-6 bg-muted items-center justify-center gap-2")}>
       <Icon name="info" size="lg" class="text-muted-foreground" />
       <Text class="text-sm font-medium text-foreground">{props.title}</Text>
       <If when={Boolean(props.description)}>
@@ -44,7 +44,7 @@ export function Spinner(props: { label?: string; size?: "sm" | "md" }) {
       class="flex-row items-center gap-1.5"
     >
       <View class={reduceMotion() ? "" : "opacity-80"}>
-        <Icon name="spinner" size={props.size ?? "sm"} class="text-primary" />
+        <Icon name="spinner" size={props.size ?? "sm"} class={accentClass("text")} />
       </View>
       <If when={Boolean(props.label)}>
         <Text class="text-xs text-muted-foreground">{props.label}</Text>

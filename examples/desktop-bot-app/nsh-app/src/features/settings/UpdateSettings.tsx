@@ -1,4 +1,5 @@
-import { cleanup, signal, Text, View, type ViewRef } from "nsh";
+import { appInfo, cleanup, signal, Text, View, type ViewRef } from "nsh";
+import brand from "../../../../brand.config.ts";
 import { t } from "../../i18n.ts";
 import { openAllowedExternalUrl, parseAllowedExternalUrl } from "../../links.ts";
 import { errorText } from "../../statusCopy.ts";
@@ -12,7 +13,8 @@ import {
   stageUpdate,
   updateView,
 } from "../../store.ts";
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Dialog, LinkText } from "../../ui/index.ts";
+import { Button, Dialog, LinkText } from "../../ui/index.ts";
+import { Row, Section } from "./SettingsLayout.tsx";
 
 const UPDATE_ERROR_CODES: ReadonlySet<string> = new Set([
   "maintenance_busy",
@@ -53,7 +55,10 @@ function ManualDownload(props: { releasePageUrl: string | undefined; allowedOrig
   );
 }
 
-/** Settings > Updates. Each updater call follows a press: none runs on mount, on a Host hint or on quit. */
+/**
+ * Settings › Updates (Settings-Updates board, #2694 D7): this version, the update status with its actions, and Check for
+ * updates. Each updater call follows a press: none runs on mount, on a Host hint or on quit; install asks first.
+ */
 export function UpdateSettings(props: { releasePageUrl: string | undefined; allowedOrigins: readonly string[] }) {
   const confirming = signal(false);
   let installButton: ViewRef | undefined;
@@ -74,50 +79,59 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
   const manual = () => corrupted() || available()?.canInstall === false;
 
   return (
-    <Card testID="update-card">
-      <CardHeader>
-        <CardTitle>{t("update.title")}</CardTitle>
-        <CardDescription>{t("update.description")}</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <If when={updateView().update === null}>
-          <Text testID="update-none" class="text-xs text-muted-foreground">{t("update.none")}</Text>
-        </If>
-        <If when={available()}>
-          {(update) => (
-            <View testID="update-available" class="gap-1">
-              <Text class="text-sm text-foreground">
-                {t(staged() ? "update.staged" : "update.available", { version: update().version })}
-              </Text>
-              <If when={update().notes}>
-                {(notes) => <Text class="text-xs text-muted-foreground">{notes()}</Text>}
-              </If>
-            </View>
-          )}
-        </If>
-        <If when={failure()}>
-          {(failed) => (
-            <View testID="update-error" role="alert" class="gap-1">
-              <Text class="text-xs text-destructive">{updateErrorText(failed().code)}</Text>
-              <If when={corrupted()}>
-                <Text testID="update-repair" class="text-xs text-foreground">{t("update.repair")}</Text>
-              </If>
-              <If when={recovered()}>
-                <Text testID="update-recovered" class="text-xs text-foreground">{t("update.recovered")}</Text>
-              </If>
-              <If when={recoveryCode()}>
-                {(code) => (
-                  <Text testID="update-recovery-failed" class="text-xs text-destructive">
-                    {updateErrorText(code())}
-                  </Text>
-                )}
-              </If>
-            </View>
-          )}
-        </If>
-        <If when={manual()}>
-          <ManualDownload releasePageUrl={props.releasePageUrl} allowedOrigins={props.allowedOrigins} />
-        </If>
+    <Section testID="update-card" title={t("update.thisVersionTitle")} help={[t("update.snapshotNote")]}>
+      <Row>
+        <Text class="flex-1 min-w-0 text-sm font-semibold text-foreground">
+          {t("update.appVersion", { product: brand.productName, version: appInfo().version ?? "" })}
+        </Text>
+        <Text class="text-sm text-muted-foreground">{t("update.thisVersion")}</Text>
+      </Row>
+      <Row start>
+        <View class="flex-1 min-w-48 gap-1">
+          <Text class="text-sm font-medium text-foreground">{t("update.title")}</Text>
+          <If when={updateView().update === undefined}>
+            <Text testID="update-unchecked" class="text-sm text-foreground">{t("update.unchecked")}</Text>
+          </If>
+          <If when={updateView().update === null}>
+            <Text testID="update-none" class="text-sm text-foreground">{t("update.none")}</Text>
+          </If>
+          <If when={available()}>
+            {(update) => (
+              <View testID="update-available" class="gap-1">
+                <Text class="text-sm text-foreground">
+                  {t(staged() ? "update.staged" : "update.available", { version: update().version })}
+                </Text>
+                <If when={update().notes}>
+                  {(notes) => <Text class="text-xs text-muted-foreground">{notes()}</Text>}
+                </If>
+              </View>
+            )}
+          </If>
+          <Text class="text-xs text-muted-foreground">{t("update.description")}</Text>
+          <If when={failure()}>
+            {(failed) => (
+              <View testID="update-error" role="alert" class="gap-1">
+                <Text class="text-xs text-destructive">{updateErrorText(failed().code)}</Text>
+                <If when={corrupted()}>
+                  <Text testID="update-repair" class="text-xs text-foreground">{t("update.repair")}</Text>
+                </If>
+                <If when={recovered()}>
+                  <Text testID="update-recovered" class="text-xs text-foreground">{t("update.recovered")}</Text>
+                </If>
+                <If when={recoveryCode()}>
+                  {(code) => (
+                    <Text testID="update-recovery-failed" class="text-xs text-destructive">
+                      {updateErrorText(code())}
+                    </Text>
+                  )}
+                </If>
+              </View>
+            )}
+          </If>
+          <If when={manual()}>
+            <ManualDownload releasePageUrl={props.releasePageUrl} allowedOrigins={props.allowedOrigins} />
+          </If>
+        </View>
         <View class="flex-row flex-wrap items-center gap-2">
           <If when={recoveryCode() !== null}>
             <Button
@@ -127,7 +141,19 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
               disabled={running() !== null || isQuitting() || isRecoveryBusy()}
               onPress={() => void restartHostAfterUpdate()}
             >
-              {t("host.restart")}
+              {t("update.restartApp")}
+            </Button>
+          </If>
+          <If when={installable()}>
+            <Button
+              testID="update-discard"
+              variant="outline"
+              size="sm"
+              loading={running() === "discard"}
+              disabled={running() !== null}
+              onPress={() => void discardUpdate()}
+            >
+              {t("update.discard")}
             </Button>
           </If>
           <If when={installable() && !staged()}>
@@ -152,35 +178,26 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
               }}
               onPress={() => confirming.set(true)}
             >
-              {t("update.install")}
-            </Button>
-          </If>
-          <If when={installable()}>
-            <Button
-              testID="update-discard"
-              variant="outline"
-              size="sm"
-              loading={running() === "discard"}
-              disabled={running() !== null}
-              onPress={() => void discardUpdate()}
-            >
-              {t("update.discard")}
-            </Button>
-          </If>
-          <If when={!staged()}>
-            <Button
-              testID="update-check"
-              variant="outline"
-              size="sm"
-              loading={running() === "check"}
-              disabled={running() !== null}
-              onPress={() => void checkForUpdate()}
-            >
-              {t("update.check")}
+              {t("update.installAsk")}
             </Button>
           </If>
         </View>
-      </CardContent>
+      </Row>
+      <If when={!staged()}>
+        <Row>
+          <Text class="flex-1 min-w-40 text-sm text-muted-foreground">{t("update.checkHint")}</Text>
+          <Button
+            testID="update-check"
+            variant="outline"
+            size="sm"
+            loading={running() === "check"}
+            disabled={running() !== null}
+            onPress={() => void checkForUpdate()}
+          >
+            {t("update.check")}
+          </Button>
+        </Row>
+      </If>
       <Dialog
         testID="update-install-dialog"
         role="alertdialog"
@@ -221,6 +238,6 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
       >
         <Text class="text-xs text-muted-foreground">{t("update.confirmTasks")}</Text>
       </Dialog>
-    </Card>
+    </Section>
   );
 }

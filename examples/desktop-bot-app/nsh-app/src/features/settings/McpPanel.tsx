@@ -4,22 +4,26 @@ import type {
 } from "../../../../src/bridge/domains/settings.ts";
 import { t } from "../../i18n.ts";
 import { bridgeErrorText, toolsetRefusalText } from "../../statusCopy.ts";
-import { hostReady, isQuitting, pickExecutable, readToolsets, reloadToolsets, removeToolset, revealMcpSettings, saveToolset } from "../../store.ts";
 import {
-  Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Input, Select,
-  Separator, Spinner, Switch, Textarea, type BadgeVariant,
+  hostReady, isQuitting, pickExecutable, readToolsets, reloadToolsets, removeToolset, saveToolset, selectSettingsToolset,
+  settingsToolset,
+} from "../../store.ts";
+import {
+  Badge, Button, Field, Input, ListItem, Notice, Select, Spinner, Switch, Textarea, type BadgeVariant,
 } from "../../ui/index.ts";
+import { PageIntro, Row, Section, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
 
+/** StatusGlyphs (DESIGN.md §17): only a toolset that needs the person (warning) or cannot run (danger) is coloured. */
 const LIFECYCLE_BADGE = {
-  installed: "neutral",
-  unauthorized: "warning",
-  starting: "primary",
-  ready: "success",
-  degraded: "warning",
-  crashed: "danger",
-  incompatible: "danger",
-  unobserved: "neutral",
-} as const satisfies Record<ToolsetView["lifecycle"], BadgeVariant>;
+  ready: { variant: "quiet", symbol: "●" },
+  installed: { variant: "quiet", symbol: "?" },
+  unobserved: { variant: "quiet", symbol: "?" },
+  starting: { variant: "quiet", symbol: "◐" },
+  unauthorized: { variant: "warning", symbol: "▲" },
+  degraded: { variant: "warning", symbol: "!" },
+  crashed: { variant: "danger", symbol: "✕" },
+  incompatible: { variant: "danger", symbol: "⊘" },
+} as const satisfies Record<ToolsetView["lifecycle"], { variant: BadgeVariant; symbol: string }>;
 
 interface ServerDraft {
   readonly key: number;
@@ -39,6 +43,16 @@ interface ToolsetDraft {
 }
 
 const lines = (value: string): string[] => value === "" ? [] : value.split(/\r?\n/);
+const lifecycleLabel = (toolset: ToolsetView) => t(`mcp.lifecycle.${toolset.lifecycle}`);
+
+function ToolsetStatus(props: { toolset: ToolsetView; testID: string }) {
+  const badge = () => LIFECYCLE_BADGE[props.toolset.lifecycle];
+  return (
+    <View class="shrink-0">
+      <Badge testID={props.testID} variant={badge().variant} symbol={badge().symbol} label={lifecycleLabel(props.toolset)} />
+    </View>
+  );
+}
 
 function ServerEditor(props: {
   server: ServerDraft;
@@ -80,44 +94,71 @@ function ServerEditor(props: {
   );
 }
 
-function ToolsetRow(props: { toolset: ToolsetView; disabled: boolean; onEdit: () => void; onRemove: () => void }) {
+/** The servers, their commands and the revisions: what a person needs only to report or fix a toolset. */
+function toolsetFacts(toolset: ToolsetView, registryRevision: string): readonly DetailFact[] {
+  const facts: DetailFact[] = [];
+  for (const server of toolset.servers) {
+    facts.push({ label: t("mcp.serverName"), value: server.name, mono: true });
+    facts.push({ label: t("mcp.command"), value: server.command, mono: true });
+    if (server.args.length > 0) facts.push({ label: t("mcp.args"), value: JSON.stringify(server.args), mono: true });
+  }
+  if (toolset.version !== undefined) facts.push({ label: t("mcp.serverVersion"), value: toolset.version, mono: true });
+  if (toolset.reasonCode !== undefined) facts.push({ label: t("mcp.statusCode"), value: toolset.reasonCode, mono: true });
+  facts.push({ label: t("mcp.definitionRevision"), value: toolset.definitionRevision, mono: true });
+  facts.push({ label: t("mcp.revision"), value: registryRevision, mono: true });
+  return facts;
+}
+
+function ToolsetDetail(props: { toolset: ToolsetView; revision: string; disabled: boolean; onEdit: () => void; onRemove: () => void }) {
+  const approved = () => props.toolset.servers.flatMap((server) => server.approveTools);
+  const bots = () => props.toolset.usedByBots.map(({ name }) => name).join(", ");
   return (
-    <View class="gap-2">
-      <View class="flex-row items-center gap-2">
-        <Text class="flex-1 min-w-0 text-sm font-semibold text-foreground">{props.toolset.id}</Text>
-        <Badge variant={LIFECYCLE_BADGE[props.toolset.lifecycle]} label={t(`mcp.lifecycle.${props.toolset.lifecycle}`)} />
-      </View>
-      <View class="flex-row items-center gap-2">
-        <Badge label={t(`mcp.exposure.${props.toolset.exposure}`)} />
-        <Badge label={t(props.toolset.botAdmitted ? "mcp.admitted" : "mcp.notAdmitted")} />
-      </View>
-      <If when={props.toolset.usedByBots.length > 0}>
-        <Text class="text-xs text-muted-foreground">{t("mcp.usedByBots", { bots: props.toolset.usedByBots.map(({ name }) => name).join(", ") })}</Text>
-      </If>
-      <Each of={props.toolset.servers} key={(server) => server.name}>
-        {(server) => (
-          <View class="gap-1 pl-3 border-l border-border">
-            <Text class="text-sm font-medium text-foreground">{server().name}</Text>
-            <Text class="text-xs text-muted-foreground">{server().command}</Text>
-            <If when={server().args.length > 0}>
-              <Text class="text-xs text-muted-foreground">{t("mcp.argsValue", { value: JSON.stringify(server().args) })}</Text>
-            </If>
-            <If when={server().approveTools.length > 0}>
-              <Text class="text-xs text-muted-foreground">{t("mcp.approveToolsValue", { value: server().approveTools.join(", ") })}</Text>
-            </If>
+    <View testID="mcp-detail" class="gap-4">
+      <Section
+        title={props.toolset.id}
+        trailing={<ToolsetStatus toolset={props.toolset} testID="mcp-detail-status" />}
+        help={[t("mcp.exposureHelp"), t("mcp.keysHelp"), t("mcp.reloadHelp")]}
+      >
+        <Row label={t("mcp.exposure")}>
+          <View testID="mcp-detail-exposure">
+            <Text class="text-sm text-muted-foreground">{t(`mcp.exposure.${props.toolset.exposure}`)}</Text>
           </View>
-        )}
-      </Each>
-      <View class="flex-row items-center gap-2">
-        <Button size="sm" variant="outline" disabled={props.disabled}
-          accessibilityLabel={t("mcp.editNamed", { id: props.toolset.id })} onPress={props.onEdit}>
-          {t("mcp.edit")}
-        </Button>
-        <Button size="sm" variant="ghost" disabled={props.disabled}
-          accessibilityLabel={t("mcp.removeNamed", { id: props.toolset.id })} onPress={props.onRemove}>
-          {t("mcp.remove")}
-        </Button>
-      </View>
+        </Row>
+        <Row label={t("mcp.approveTools")}>
+          <View testID="mcp-detail-approved" selectable class="shrink min-w-0">
+            <Text class="text-sm text-muted-foreground">
+              {approved().length > 0 ? approved().join(", ") : t("mcp.approvedNone")}
+            </Text>
+          </View>
+        </Row>
+        <Row label={t("mcp.availability")}>
+          <View testID="mcp-detail-admitted">
+            <Text class="text-sm text-muted-foreground">
+              {t(props.toolset.botAdmitted ? "mcp.admitted" : "mcp.notAdmitted")}
+            </Text>
+          </View>
+        </Row>
+        <Row>
+          <View testID="mcp-detail-used-by" class="flex-1 min-w-40">
+            <Text class="text-sm text-foreground">
+              {props.toolset.usedByBots.length > 0 ? t("mcp.usedByBots", { bots: bots() }) : t("mcp.usedByNone")}
+            </Text>
+          </View>
+          <Button testID="mcp-edit" size="sm" variant="outline" disabled={props.disabled}
+            accessibilityLabel={t("mcp.editNamed", { id: props.toolset.id })} onPress={props.onEdit}>
+            {t("mcp.edit")}
+          </Button>
+          <Button testID="mcp-remove" size="sm" variant="ghost" disabled={props.disabled}
+            accessibilityLabel={t("mcp.removeNamed", { id: props.toolset.id })} onPress={props.onRemove}>
+            {t("mcp.remove")}
+          </Button>
+        </Row>
+      </Section>
+      <TechnicalDetails
+        id={`mcp:${props.toolset.id}`}
+        testID="mcp-detail-details"
+        facts={toolsetFacts(props.toolset, props.revision)}
+      />
     </View>
   );
 }
@@ -132,6 +173,8 @@ function McpRegistry() {
   const listDisabled = computed(() => disabled() || draft() !== null);
   const reloadDisabled = computed(() => disabled() || (draft() !== null
     && failure() !== "mcp_toolset_revision_conflict" && failure() !== "mcp_toolset_definition_revision_conflict"));
+  const toolsets = () => registry()?.toolsets ?? [];
+  const selected = () => toolsets().find(({ id }) => id === settingsToolset()) ?? toolsets()[0];
   let nextServerKey = 0;
   let mounted = true;
   cleanup(() => { mounted = false; });
@@ -178,11 +221,13 @@ function McpRegistry() {
       if (mounted) pending.set(null);
     }
   };
-  const apply = (result: ToolsetMutationResult) => {
+  /** Applies a mutation; `select` is the toolset the detail pane shows after a successful one. */
+  const apply = (result: ToolsetMutationResult, select: string | null) => {
     if (!mounted) return;
     if (result.ok) {
       registry.mutate(result.registry);
       draft.set(null);
+      selectSettingsToolset(select);
     } else if ("bots" in result) {
       const key = result.code === "mcp_toolset_in_use" ? "mcp.inUseByBots" : "mcp.collisionForBots";
       failure.set(() => t(key, { bots: result.bots.map(({ name }) => name).join(", ") }));
@@ -211,18 +256,18 @@ function McpRegistry() {
         expectedRevision: current.expectedRevision,
         config: { exposure: current.exposure, mcpServers },
         ...(current.botAdmitted === (saved?.botAdmitted ?? false) ? {} : { botAdmitted: current.botAdmitted }),
-      }));
+      }), current.id);
     });
   };
   const remove = (id: string) => {
     const snapshot = registry();
     if (!snapshot || listDisabled()) return;
-    void run("remove", async () => apply(await removeToolset({ id, expectedRevision: snapshot.revision })));
+    void run("remove", async () => apply(await removeToolset({ id, expectedRevision: snapshot.revision }), null));
   };
 
   return (
-    <View class="gap-4">
-      <View class="flex-row items-center gap-2">
+    <View class="gap-6">
+      <PageIntro text={t("mcp.description")}>
         <Button size="sm" variant="outline" testID="mcp-reload" disabled={reloadDisabled()} onPress={() => {
           if (reloadDisabled()) return;
           draft.set(null);
@@ -232,98 +277,135 @@ function McpRegistry() {
         <Button size="sm" testID="mcp-add" disabled={listDisabled() || !registry()} onPress={() => startEdit()}>
           {t("mcp.add")}
         </Button>
-      </View>
-      <If when={registry()}>
-        {(snapshot) => (
-          <View class="gap-3">
-            <Text class="text-xs text-muted-foreground">{t("mcp.revision", { revision: snapshot().revision })}</Text>
-            <If when={snapshot().toolsets.length === 0 && !draft()}>
-              <Text class="text-sm text-muted-foreground">{t("mcp.empty")}</Text>
-            </If>
-          </View>
-        )}
-      </If>
+      </PageIntro>
       <If when={registry.loading()}><Spinner label={t("mcp.loading")} /></If>
       <If when={errorCopy()}>
         {(message) => <View testID="mcp-error" role="alert"><Text class="text-sm text-destructive">{message()}</Text></View>}
       </If>
-      <If when={draft()}>
-        {(current) => (
-          <View class="gap-4">
-            <Separator />
-            <Text role="header" class="text-sm font-semibold text-foreground">{t(current().editing ? "mcp.edit" : "mcp.add")}</Text>
-            <Field label={t("mcp.id")}>
-              <Input testID="mcp-id" value={current().id} readonly={current().editing} disabled={disabled()}
-                accessibilityLabel={t("mcp.id")} onChange={({ value }) => updateDraft({ id: value })} />
-            </Field>
-            <Field label={t("mcp.exposure")}>
-              <Select items={[
-                { value: "direct", title: t("mcp.exposure.direct") },
-                { value: "search", title: t("mcp.exposure.search") },
-              ]} value={current().exposure} disabled={disabled()} accessibilityLabel={t("mcp.exposure")}
-                onChange={(value) => { if (value === "direct" || value === "search") updateDraft({ exposure: value }); }} />
-            </Field>
-            <Switch testID="mcp-bot-admitted" label={t("mcp.admitBots")} checked={current().botAdmitted} disabled={disabled()}
-              accessibilityHint={t("mcp.admissionNote")} onChange={(botAdmitted) => updateDraft({ botAdmitted })} />
-            <Each of={current().servers} key={(server) => server.key}>
-              {(server) => (
-                <View class="gap-3">
-                  <Separator />
-                  <ServerEditor server={server()} disabled={disabled()} picking={pending() === server().key}
-                    removable={current().servers.length > 1} onChange={(patch) => updateServer(server().key, patch)}
-                    onPick={() => {
-                      const { key } = server();
-                      void run(key, async () => {
-                        const selected = await pickExecutable();
-                        if (mounted && selected) updateServer(key, { command: selected.path });
-                      });
-                    }}
-                    onRemove={() => updateDraft({ servers: current().servers.filter(({ key }) => key !== server().key) })} />
-                </View>
-              )}
-            </Each>
-            <View class="flex-row items-center gap-2">
-              <Button size="sm" variant="outline" disabled={disabled()} onPress={() => updateDraft({
-                servers: [...current().servers, { key: nextServerKey++, name: "", command: "", args: "", approveTools: "" }],
-              })}>{t("mcp.addServer")}</Button>
+      <If when={registry()}>
+        {(snapshot) => (
+          <View class="flex-row flex-wrap items-start gap-6">
+            <View class="w-64 shrink-0 gap-4">
+              <Section testID="mcp-toolsets" kind="card" title={t("mcp.toolsets")} help={[t("mcp.admissionNote")]}>
+                <If
+                  when={snapshot().toolsets.length > 0}
+                  else={<Text testID="mcp-empty" class="px-4 py-3 text-sm text-muted-foreground">{t("mcp.empty")}</Text>}
+                >
+                  <View role="list" accessibilityLabel={t("mcp.toolsets")} class="p-1 gap-0.5">
+                    <Each of={snapshot().toolsets} key={(toolset) => toolset.id}>
+                      {(toolset) => (
+                        <ListItem
+                          testID={`mcp-toolset-${toolset().id}`}
+                          title={toolset().id}
+                          description={toolset().servers.map(({ name }) => name).join(", ")}
+                          selected={draft() === null && selected()?.id === toolset().id}
+                          disabled={draft() !== null}
+                          accessibilityLabel={t("mcp.toolsetLine", { id: toolset().id, status: lifecycleLabel(toolset()) })}
+                          onPress={() => selectSettingsToolset(toolset().id)}
+                          trailing={<ToolsetStatus toolset={toolset()} testID={`mcp-toolset-${toolset().id}-status`} />}
+                        />
+                      )}
+                    </Each>
+                  </View>
+                </If>
+              </Section>
+              <Notice
+                testID="mcp-own-settings"
+                tone="info"
+                title={t("mcp.ownSettingsTitle")}
+                description={t("mcp.nativeSettingsNote")}
+              />
             </View>
-            <View class="flex-row items-center gap-2">
-              <Button size="sm" testID="mcp-save" loading={pending() === "save"} disabled={disabled()}
-                onPress={() => void save()}>{t("common.save")}</Button>
-              <Button size="sm" variant="ghost" disabled={disabled()} onPress={() => { draft.set(null); failure.set(null); }}>
-                {t("common.cancel")}
-              </Button>
+            <View class="flex-1 min-w-72">
+              <If
+                when={draft()}
+                else={
+                  <If when={selected()}>
+                    {(toolset) => (
+                      <ToolsetDetail
+                        toolset={toolset()}
+                        revision={snapshot().revision}
+                        disabled={listDisabled()}
+                        onEdit={() => startEdit(toolset())}
+                        onRemove={() => remove(toolset().id)}
+                      />
+                    )}
+                  </If>
+                }
+              >
+                {(current) => (
+                  <Section testID="mcp-editor" kind="card" title={current().editing ? t("mcp.editNamed", { id: current().id }) : t("mcp.add")}>
+                    <View class="gap-4 p-4">
+                      <Field label={t("mcp.id")}>
+                        <Input testID="mcp-id" value={current().id} readonly={current().editing} disabled={disabled()}
+                          accessibilityLabel={t("mcp.id")} onChange={({ value }) => updateDraft({ id: value })} />
+                      </Field>
+                      <Field label={t("mcp.exposure")} description={t("mcp.exposureHelp")}>
+                        <Select items={[
+                          { value: "direct", title: t("mcp.exposure.direct") },
+                          { value: "search", title: t("mcp.exposure.search") },
+                        ]} value={current().exposure} disabled={disabled()} accessibilityLabel={t("mcp.exposure")}
+                          onChange={(value) => { if (value === "direct" || value === "search") updateDraft({ exposure: value }); }} />
+                      </Field>
+                      <Switch testID="mcp-bot-admitted" label={t("mcp.admitBots")} checked={current().botAdmitted} disabled={disabled()}
+                        accessibilityHint={t("mcp.admissionNote")} onChange={(botAdmitted) => updateDraft({ botAdmitted })} />
+                      <Each of={current().servers} key={(server) => server.key}>
+                        {(server) => (
+                          <View class="gap-3 pt-4 border-t border-border">
+                            <ServerEditor server={server()} disabled={disabled()} picking={pending() === server().key}
+                              removable={current().servers.length > 1} onChange={(patch) => updateServer(server().key, patch)}
+                              onPick={() => {
+                                const { key } = server();
+                                void run(key, async () => {
+                                  const selectedPath = await pickExecutable();
+                                  if (mounted && selectedPath) updateServer(key, { command: selectedPath.path });
+                                });
+                              }}
+                              onRemove={() => updateDraft({ servers: current().servers.filter(({ key }) => key !== server().key) })} />
+                          </View>
+                        )}
+                      </Each>
+                      <View class="flex-row flex-wrap items-center gap-2 pt-4 border-t border-border">
+                        <Button size="sm" variant="outline" disabled={disabled()} onPress={() => updateDraft({
+                          servers: [...current().servers, { key: nextServerKey++, name: "", command: "", args: "", approveTools: "" }],
+                        })}>{t("mcp.addServer")}</Button>
+                        <View class="flex-1" />
+                        <Button size="sm" variant="ghost" testID="mcp-cancel" disabled={disabled()}
+                          onPress={() => { draft.set(null); failure.set(null); }}>
+                          {t("common.cancel")}
+                        </Button>
+                        <Button size="sm" testID="mcp-save" loading={pending() === "save"} disabled={disabled()}
+                          onPress={() => void save()}>{t("common.save")}</Button>
+                      </View>
+                    </View>
+                  </Section>
+                )}
+              </If>
             </View>
           </View>
         )}
       </If>
-      <Each of={registry()?.toolsets ?? []} key={(toolset) => toolset.id}>
-        {(toolset) => (
-          <View class="gap-3">
-            <Separator />
-            <ToolsetRow toolset={toolset()} disabled={listDisabled()} onEdit={() => startEdit(toolset())} onRemove={() => remove(toolset().id)} />
-          </View>
-        )}
-      </Each>
     </View>
   );
 }
 
+/**
+ * Settings › MCP (Settings-MCP board): the toolsets Bots can use, as a list with each toolset's status, and the selected
+ * toolset's detail or editor beside it. Servers, commands and revisions stay under Technical details.
+ */
 export function McpPanel() {
   return (
-    <View ref={revealMcpSettings}>
-      <Card testID="settings-mcp-card">
-        <CardHeader>
-          <CardTitle>{t("mcp.title")}</CardTitle>
-          <CardDescription>{t("mcp.nativeSettingsNote")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Text class="text-xs text-muted-foreground">{t("mcp.admissionNote")}</Text>
-          <If when={hostReady()} else={<Text class="text-xs text-muted-foreground">{t("settings.wait")}</Text>}>
-            <McpRegistry />
-          </If>
-        </CardContent>
-      </Card>
+    <View testID="settings-mcp-card" class="gap-6">
+      <If
+        when={hostReady()}
+        else={
+          <PageIntro text={t("mcp.description")}>
+            <Text class="text-xs text-muted-foreground">{t("settings.wait")}</Text>
+          </PageIntro>
+        }
+      >
+        <McpRegistry />
+      </If>
     </View>
   );
 }

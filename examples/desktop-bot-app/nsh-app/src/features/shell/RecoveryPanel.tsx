@@ -1,6 +1,6 @@
 import { t } from "../../i18n.ts";
 import { errorText } from "../../statusCopy.ts";
-import { cleanup, resource, signal, Text, View, type ViewRef } from "nsh";
+import { appInfo, cleanup, resource, signal, Text, View, type ViewRef } from "nsh";
 import type { SupervisedHostState } from "../../../../src/bridge/protocol.ts";
 import { toBridgeCallError } from "../../bridge.ts";
 import {
@@ -14,47 +14,39 @@ import {
   runShellStartFresh,
   stateHintCount,
 } from "../../store.ts";
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Dialog, Spinner } from "../../ui/index.ts";
+import { Button, Dialog, Disclosure, Spinner, Surface, type ButtonVariant } from "../../ui/index.ts";
 
-
-/** Triggers `settings.exportDiagnostics` and announces the output path via a polite live region. */
-export function DiagnosticsExportButton(props: { testID: string; disabled?: boolean }) {
+/** One `settings.exportDiagnostics` run at a time, with the path it wrote or the code it was refused with. */
+function createDiagnosticsExport() {
   const busy = signal(false);
   const path = signal<string | null>(null);
-  const errorMessage = signal<string | null>(null);
-
-  const runExport = async () => {
-    if (busy() || props.disabled) {
+  const errorCode = signal<string | null>(null);
+  const run = async (disabled: boolean) => {
+    if (busy() || disabled) {
       return;
     }
     busy.set(true);
     path.set(null);
-    errorMessage.set(null);
+    errorCode.set(null);
     try {
       const out = await exportDiagnostics();
       path.set(out.path);
     } catch (error) {
-      errorMessage.set(toBridgeCallError(error).code);
+      errorCode.set(toBridgeCallError(error).code);
     } finally {
       busy.set(false);
     }
   };
+  return { busy, path, errorCode, run };
+}
 
+type DiagnosticsExport = ReturnType<typeof createDiagnosticsExport>;
+
+/** The export's output path (a polite live region) or its refusal (`role="alert"`). */
+function DiagnosticsExportStatus(props: { testID: string; state: DiagnosticsExport }) {
   return (
-    <View class="gap-1.5">
-      <View class="flex-row items-center gap-2">
-        <Button
-          testID={props.testID}
-          variant="outline"
-          size="sm"
-          loading={busy()}
-          disabled={busy() || Boolean(props.disabled)}
-          onPress={() => void runExport()}
-        >
-          {t("recovery.export")}
-        </Button>
-      </View>
-      <If when={path()}>
+    <>
+      <If when={props.state.path()}>
         {(savedPath) => (
           <View
             testID={`${props.testID}-status`}
@@ -63,25 +55,87 @@ export function DiagnosticsExportButton(props: { testID: string; disabled?: bool
             accessible
             accessibilityLabel={t("recovery.exported", { path: savedPath() })}
           >
-            <Text class="text-xs font-mono text-muted-foreground">{t("recovery.exported", { path: savedPath() })}</Text>
+            <View selectable>
+              <Text class="text-xs font-mono text-muted-foreground">{t("recovery.exported", { path: savedPath() })}</Text>
+            </View>
           </View>
         )}
       </If>
-      <If when={errorMessage()}>
-        {(msg) => (
+      <If when={props.state.errorCode()}>
+        {(code) => (
           <View testID={`${props.testID}-error`} role="alert">
-            <Text class="text-xs text-destructive">{t("recovery.exportError", { error: errorText(msg()) })}</Text>
+            <Text class="text-xs text-destructive">{t("recovery.exportError", { error: errorText(code()) })}</Text>
           </View>
         )}
       </If>
+    </>
+  );
+}
+
+/** Triggers `settings.exportDiagnostics` and announces the output path via a polite live region. */
+export function DiagnosticsExportButton(props: { testID: string; disabled?: boolean }) {
+  const diagnostics = createDiagnosticsExport();
+  return (
+    <View class="gap-1.5">
+      <View class="flex-row items-center gap-2">
+        <Button
+          testID={props.testID}
+          variant="outline"
+          size="sm"
+          loading={diagnostics.busy()}
+          disabled={diagnostics.busy() || Boolean(props.disabled)}
+          onPress={() => void diagnostics.run(Boolean(props.disabled))}
+        >
+          {t("recovery.export")}
+        </Button>
+      </View>
+      <DiagnosticsExportStatus testID={props.testID} state={diagnostics} />
     </View>
   );
+}
+
+/** What a stopped or failed Host lets the user do; the first is the screen's one primary button. */
+export type RecoveryAction = "restore" | "startFresh" | "restart";
+
+/**
+ * The actions in the order the screen shows them (and Tab reaches them). A refused store is fixed by the snapshot
+ * of this version when there is one, else by starting fresh; a daemon halt is first tried again. A failed Host has
+ * exited after its restarts, and main offers restore and start fresh only while a Host is stopped.
+ */
+export function recoveryActions(host: SupervisedHostState, snapshot: { readonly version: string } | null): readonly RecoveryAction[] {
+  if (host.state === "failed") {
+    return ["restart"];
+  }
+  if (host.state !== "stopped") {
+    return [];
+  }
+  if (host.storeRefused) {
+    return snapshot !== null ? ["restore", "startFresh"] : ["startFresh"];
+  }
+  return snapshot !== null ? ["restart", "restore"] : ["restart"];
 }
 
 type StoppedHost = Extract<SupervisedHostState, { readonly state: "stopped" }>;
 type FailedHost = Extract<SupervisedHostState, { readonly state: "failed" }>;
 
-/** Host recovery and diagnostics banner displayed strictly when live Host is `stopped` or `failed`. */
+/** One label/value line of Technical details. */
+function DetailRow(props: { label: string; value: string; mono?: boolean; testID?: string }) {
+  return (
+    <View class="flex-row gap-3">
+      <Text class="w-28 shrink-0 text-xs text-muted-foreground">{props.label}</Text>
+      <View testID={props.testID} selectable class="flex-1 min-w-0">
+        <Text class={props.mono ? "text-xs font-mono text-foreground" : "text-xs text-foreground"}>{props.value}</Text>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * The recovery block of the whole-window Host state screen (#2701) while the Host is stopped or failed: the "Your
+ * data is safe" note, one primary action with the others as links (primary → Start fresh… → Export diagnostics), the
+ * confirmations, and Technical details, the one place that names the Host, its precheck and its reason. Renders
+ * nothing while the Host runs, starts or restarts.
+ */
 export function RecoveryPanel() {
   const stoppedHost = (): StoppedHost | null => {
     const current = hostState();
@@ -91,35 +145,45 @@ export function RecoveryPanel() {
     const current = hostState();
     return current?.state === "failed" ? current : null;
   };
+  const shownHost = (): StoppedHost | FailedHost | null => stoppedHost() ?? failedHost();
 
+  // Only a stopped Host can be restored: a failed one has exited, so main is not asked about a snapshot.
   const shellView = resource(
     () => (stoppedHost() !== null ? stateHintCount() + 1 : false),
     async () => await readShellView(),
   );
-
   const shellViewError = (): string | null => {
     const err = shellView.error();
     return err === undefined ? null : toBridgeCallError(err).code;
   };
-  const restoreInfo = () => shellView()?.restore ?? null;
-  const restoreUnavailable = () => shellView()?.restoreError != null;
+  const snapshot = () => shellView()?.restore ?? null;
+  // The actions wait for the first snapshot read, so the primary button never changes under the pointer.
+  const snapshotPending = () => stoppedHost() !== null && shellView() === undefined && shellViewError() === null;
+  const actions = (): readonly RecoveryAction[] => {
+    const host = shownHost();
+    return host === null || snapshotPending() ? [] : recoveryActions(host, snapshot());
+  };
 
   const confirmAction = signal<"restore" | "startFresh" | null>(null);
-  let restoreButton: ViewRef | undefined;
-  let restoreCancelButton: ViewRef | undefined;
-  let startFreshButton: ViewRef | undefined;
-  let startFreshCancelButton: ViewRef | undefined;
-  cleanup(() => {
-    restoreButton = undefined;
-    restoreCancelButton = undefined;
-    startFreshButton = undefined;
-    startFreshCancelButton = undefined;
-  });
   const recoveryError = signal<{ action: "restore" | "startFresh"; code: string } | null>(null);
   const restarting = signal(false);
+  const detailsOpen = signal(false);
+  const diagnostics = createDiagnosticsExport();
+  let restoreTrigger: ViewRef | undefined;
+  let restoreCancelButton: ViewRef | undefined;
+  let startFreshTrigger: ViewRef | undefined;
+  let startFreshCancelButton: ViewRef | undefined;
+  cleanup(() => {
+    restoreTrigger = undefined;
+    restoreCancelButton = undefined;
+    startFreshTrigger = undefined;
+    startFreshCancelButton = undefined;
+  });
+
+  const locked = () => isRecoveryBusy() || isQuitting();
 
   const runRecovery = async (action: "restore" | "startFresh") => {
-    if (isRecoveryBusy() || isQuitting()) {
+    if (locked()) {
       return;
     }
     confirmAction.set(null);
@@ -136,7 +200,7 @@ export function RecoveryPanel() {
   };
 
   const handleRestart = () => {
-    if (restarting() || isQuitting() || isRecoveryBusy()) {
+    if (restarting() || locked()) {
       return;
     }
     restarting.set(true);
@@ -145,202 +209,222 @@ export function RecoveryPanel() {
     });
   };
 
+  const actionLabel = (action: RecoveryAction): string => {
+    if (action === "restore") {
+      // D6 interim: the snapshot carries its version only, not the date it was saved.
+      return t("recovery.restoreSnapshot", { version: snapshot()?.version ?? "" });
+    }
+    return action === "startFresh" ? t("recovery.startFresh") : t("recovery.tryAgain");
+  };
+
+  const ActionButton = (props: { action: RecoveryAction; variant: ButtonVariant; size: "md" | "lg" }) => (
+    <Button
+      testID={`recovery-${props.action === "startFresh" ? "start-fresh" : props.action}`}
+      variant={props.variant}
+      size={props.size}
+      loading={props.action === "restart" && restarting()}
+      disabled={locked() || (props.action === "restart" && restarting())}
+      ref={(node) => {
+        if (props.action === "restore") restoreTrigger = node;
+        if (props.action === "startFresh") startFreshTrigger = node;
+      }}
+      onPress={() => {
+        if (props.action === "restart") {
+          handleRestart();
+        } else {
+          confirmAction.set(props.action);
+        }
+      }}
+    >
+      {actionLabel(props.action)}
+    </Button>
+  );
+
+  const dataSafeDetail = () => {
+    const first = actions()[0];
+    if (first === "restore") return t("recovery.dataSafeRestore");
+    if (first === "startFresh") return t("recovery.dataSafeFresh");
+    return t("recovery.dataSafeRetry");
+  };
+
+  const snapshotDetail = (): string => {
+    const view = shellView();
+    if (view?.restore) return view.restore.version;
+    if (view?.restoreError) return t("recovery.detail.snapshotUnreadable", { error: view.restoreError });
+    const code = shellViewError();
+    if (code !== null) return t("recovery.detail.snapshotUnreadable", { error: code });
+    return snapshotPending() ? t("recovery.snapshotLoading") : t("recovery.detail.snapshotNone");
+  };
+
   return (
-    <View class="gap-4">
-      <If when={stoppedHost()}>
-        {(host) => (
-          <View testID="shell-recovery-panel" role="alert">
-            <Card class="border-destructive">
-              <CardHeader>
-                <CardTitle>{t("recovery.stopTitle")}</CardTitle>
-                <If when={host().storeRefused}>
-                  <CardDescription>{t("recovery.storeRefused")}</CardDescription>
-                </If>
-              </CardHeader>
-              <CardContent>
-                <DiagnosticsExportButton
-                  testID="recovery-export-diagnostics"
-                  disabled={isRecoveryBusy() || isQuitting()}
-                />
+    <If when={shownHost()}>
+      {(host) => (
+        <View testID="recovery-panel" class="w-full gap-4">
+          <Surface testID="recovery-data-safe" class="px-3.5 py-3 flex-row gap-2.5">
+            <View accessibilityElementsHidden>
+              <Text class="text-sm text-muted-foreground">✓</Text>
+            </View>
+            <View class="flex-1 min-w-0 gap-0.5">
+              <Text class="text-sm font-semibold text-foreground">{t("recovery.dataSafe")}</Text>
+              <Text class="text-sm text-muted-foreground">{dataSafeDetail()}</Text>
+            </View>
+          </Surface>
 
-                <If when={shellView.loading() && shellView() === undefined}>
-                  <Spinner label={t("recovery.snapshotLoading")} />
-                </If>
-                <If when={shellViewError()}>
-                  {(err) => (
-                    <Text class="text-xs text-destructive">
-                      {t("recovery.shellError", { error: errorText(err()) })}
-                    </Text>
-                  )}
-                </If>
-                <If when={restoreUnavailable()}>
-                  <Text class="text-xs text-destructive">{t("recovery.snapshotError")}</Text>
-                </If>
+          <If when={snapshotPending()}>
+            <View class="items-center">
+              <Spinner label={t("recovery.snapshotLoading")} />
+            </View>
+          </If>
 
-                <View class="flex-row flex-wrap items-center gap-2">
-                  <If when={restoreInfo()}>
-                    {(restore) => (
-                      <Button
-                        testID="recovery-restore-btn"
-                        variant="secondary"
-                        disabled={isRecoveryBusy() || isQuitting()}
-                        ref={(node) => {
-                          restoreButton = node;
-                        }}
-                        onPress={() => confirmAction.set("restore")}
-                      >
-                        {t("recovery.restoreVersion", { version: restore().version })}
-                      </Button>
-                    )}
-                  </If>
-                  <If when={host().storeRefused}>
+          <If when={actions()[0]}>
+            {(primary) => (
+              <View testID="recovery-actions" class="gap-2">
+                <ActionButton action={primary()} variant="primary" size="lg" />
+                <View class="flex-row flex-wrap items-center justify-center gap-4">
+                  <Each of={actions().slice(1)} key={(action) => action}>
+                    {(action) => <ActionButton action={action()} variant="link" size="md" />}
+                  </Each>
+                  {/* A failed Host has exited, so an export could only refuse with host_exited. */}
+                  <If when={host().state === "stopped"}>
                     <Button
-                      testID="recovery-start-fresh-btn"
-                      variant="danger"
-                      disabled={isRecoveryBusy() || isQuitting()}
-                      ref={(node) => {
-                        startFreshButton = node;
-                      }}
-                      onPress={() => confirmAction.set("startFresh")}
+                      testID="recovery-export-diagnostics"
+                      variant="link"
+                      loading={diagnostics.busy()}
+                      disabled={diagnostics.busy() || locked()}
+                      onPress={() => void diagnostics.run(locked())}
                     >
-                      {t("recovery.startFresh")}
+                      {t("recovery.export")}
                     </Button>
                   </If>
                 </View>
+              </View>
+            )}
+          </If>
 
-                <If when={recoveryError()}>
-                  {(msg) => (
-                    <View testID="recovery-error" role="alert">
-                      <Text class="text-xs text-destructive">{t(msg().action === "restore" ? "recovery.restoreError" : "recovery.freshError", { error: errorText(msg().code) })}</Text>
-                    </View>
-                  )}
-                </If>
-              </CardContent>
-            </Card>
-          </View>
-        )}
-      </If>
-
-      <If when={failedHost()}>
-          <View testID="shell-failed-panel" role="alert">
-            <Card class="border-destructive">
-              <CardHeader>
-                <CardTitle>{t("recovery.failedTitle")}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {/* The Host has exited, so a diagnostics export could only refuse with host_exited. */}
-                <Text testID="shell-failed-hint" class="text-xs text-muted-foreground">
-                  {t("recovery.failedHint")}
+          <DiagnosticsExportStatus testID="recovery-export-diagnostics" state={diagnostics} />
+          <If when={recoveryError()}>
+            {(failure) => (
+              <View testID="recovery-error" role="alert">
+                <Text class="text-xs text-destructive">
+                  {t(failure().action === "restore" ? "recovery.restoreError" : "recovery.freshError", {
+                    error: errorText(failure().code),
+                  })}
                 </Text>
-                <View class="flex-row flex-wrap items-center gap-2">
-                  <Button
-                    testID="recovery-restart-host"
-                    variant="primary"
-                    loading={restarting()}
-                    disabled={restarting() || isQuitting() || isRecoveryBusy()}
-                    onPress={handleRestart}
-                  >
-                    {t("host.restart")}
-                  </Button>
-                </View>
-              </CardContent>
-            </Card>
-          </View>
-      </If>
+              </View>
+            )}
+          </If>
 
-      <Dialog
-        testID="recovery-restore-dialog"
-        open={confirmAction() === "restore"}
-        role="alertdialog"
-        title={t("recovery.confirmRestore")}
-        description={
-          restoreInfo()
-            ? t("recovery.confirmRestoreDetail", { version: restoreInfo()!.version })
-            : undefined
-        }
-        onOpenChange={(open) => {
-          if (!open && !isRecoveryBusy()) {
-            confirmAction.set(null);
-          }
-        }}
-        initialFocusRef={() => restoreCancelButton}
-        onReturnFocus={() => restoreButton?.focus()}
-        footer={
-          <View class="flex-row items-center gap-2">
-            <Button
-              testID="recovery-restore-cancel"
-              variant="outline"
-              size="sm"
-              disabled={isRecoveryBusy()}
-              ref={(node) => {
-                restoreCancelButton = node;
-              }}
-              onPress={() => confirmAction.set(null)}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              testID="recovery-restore-confirm"
-              variant="primary"
-              size="sm"
-              loading={isRecoveryBusy()}
-              disabled={isRecoveryBusy()}
-              onPress={() => void runRecovery("restore")}
-            >
-              {t("recovery.restoreAndRestart")}
-            </Button>
-          </View>
-        }
-      >
-        <Text class="text-xs text-muted-foreground">
-          {t("recovery.keepsDirectories")}
-        </Text>
-      </Dialog>
+          <Disclosure
+            testID="recovery-details"
+            title={t("recovery.details")}
+            open={detailsOpen()}
+            onToggle={(next) => detailsOpen.set(next)}
+          >
+            <DetailRow label={t("recovery.detail.version")} value={appInfo().version ?? "—"} />
+            <DetailRow label={t("recovery.detail.state")} value={host().state} mono />
+            <If when={stoppedHost()}>
+              {(stopped) => (
+                <>
+                  <DetailRow
+                    label={t("recovery.detail.precheck")}
+                    value={stopped().storeRefused ? t("recovery.detail.precheckRefused") : t("recovery.detail.precheckPassed")}
+                  />
+                  <DetailRow label={t("recovery.detail.snapshot")} value={snapshotDetail()} />
+                </>
+              )}
+            </If>
+            <DetailRow testID="recovery-details-reason" label={t("recovery.detail.reason")} value={host().reason} mono />
+          </Disclosure>
 
-      <Dialog
-        testID="recovery-start-fresh-dialog"
-        open={confirmAction() === "startFresh"}
-        role="alertdialog"
-        title={t("recovery.confirmFresh")}
-        description={t("recovery.confirmFreshDetail")}
-        onOpenChange={(open) => {
-          if (!open && !isRecoveryBusy()) {
-            confirmAction.set(null);
-          }
-        }}
-        initialFocusRef={() => startFreshCancelButton}
-        onReturnFocus={() => startFreshButton?.focus()}
-        footer={
-          <View class="flex-row items-center gap-2">
-            <Button
-              testID="recovery-start-fresh-cancel"
-              variant="outline"
-              size="sm"
-              disabled={isRecoveryBusy()}
-              ref={(node) => {
-                startFreshCancelButton = node;
-              }}
-              onPress={() => confirmAction.set(null)}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              testID="recovery-start-fresh-confirm"
-              variant="danger"
-              size="sm"
-              loading={isRecoveryBusy()}
-              disabled={isRecoveryBusy()}
-              onPress={() => void runRecovery("startFresh")}
-            >
-              {t("recovery.moveAndRestart")}
-            </Button>
-          </View>
-        }
-      >
-        <Text class="text-xs text-muted-foreground">
-          {t("recovery.keepsKeys")}
-        </Text>
-      </Dialog>
-    </View>
+          <Dialog
+            testID="recovery-restore-dialog"
+            open={confirmAction() === "restore"}
+            role="alertdialog"
+            title={t("recovery.confirmRestore")}
+            description={
+              snapshot() ? t("recovery.confirmRestoreDetail", { version: snapshot()!.version }) : undefined
+            }
+            onOpenChange={(open) => {
+              if (!open && !isRecoveryBusy()) {
+                confirmAction.set(null);
+              }
+            }}
+            initialFocusRef={() => restoreCancelButton}
+            onReturnFocus={() => restoreTrigger?.focus()}
+            footer={
+              <View class="flex-row items-center gap-2">
+                <Button
+                  testID="recovery-restore-cancel"
+                  variant="outline"
+                  size="sm"
+                  disabled={isRecoveryBusy()}
+                  ref={(node) => {
+                    restoreCancelButton = node;
+                  }}
+                  onPress={() => confirmAction.set(null)}
+                >
+                  {t("common.cancel")}
+                </Button>
+                <Button
+                  testID="recovery-restore-confirm"
+                  variant="primary"
+                  size="sm"
+                  loading={isRecoveryBusy()}
+                  disabled={isRecoveryBusy()}
+                  onPress={() => void runRecovery("restore")}
+                >
+                  {t("recovery.restoreAndRestart")}
+                </Button>
+              </View>
+            }
+          >
+            <Text class="text-xs text-muted-foreground">{t("recovery.keepsDirectories")}</Text>
+          </Dialog>
+
+          <Dialog
+            testID="recovery-start-fresh-dialog"
+            open={confirmAction() === "startFresh"}
+            role="alertdialog"
+            title={t("recovery.confirmFresh")}
+            description={t("recovery.confirmFreshDetail")}
+            onOpenChange={(open) => {
+              if (!open && !isRecoveryBusy()) {
+                confirmAction.set(null);
+              }
+            }}
+            initialFocusRef={() => startFreshCancelButton}
+            onReturnFocus={() => startFreshTrigger?.focus()}
+            footer={
+              <View class="flex-row items-center gap-2">
+                <Button
+                  testID="recovery-start-fresh-cancel"
+                  variant="outline"
+                  size="sm"
+                  disabled={isRecoveryBusy()}
+                  ref={(node) => {
+                    startFreshCancelButton = node;
+                  }}
+                  onPress={() => confirmAction.set(null)}
+                >
+                  {t("common.cancel")}
+                </Button>
+                <Button
+                  testID="recovery-start-fresh-confirm"
+                  variant="danger"
+                  size="sm"
+                  loading={isRecoveryBusy()}
+                  disabled={isRecoveryBusy()}
+                  onPress={() => void runRecovery("startFresh")}
+                >
+                  {t("recovery.moveAndRestart")}
+                </Button>
+              </View>
+            }
+          >
+            <Text class="text-xs text-muted-foreground">{t("recovery.keepsKeys")}</Text>
+          </Dialog>
+        </View>
+      )}
+    </If>
   );
 }
