@@ -60,7 +60,7 @@ appliesTo:
   - 自由文本推送（邮件、帖子、网页正文）就是 AiphaBee 已关掉的那类风险。
   - Slack、GitHub 这类已连接系统的推送，Host 的 IM 适配器已经是唯一入口（`docs/host-im-adapter.md`）。
   - 数值型的供应商推送要在 Worker 上开入站端点，还要按供应商验签，这是另一份 ADR 的范围。
-  - 收尾时开后续 issue 记录 `event`，不在 v1 留字段。
+  - 后续 issue 是 [#2721](https://github.com/Ancienttwo/byok-sdk/issues/2721)，v1 不留字段。
 
 **D3. 配置。**
 
@@ -308,6 +308,6 @@ appliesTo:
 1. **不设云端 webhook，v1 不支持 Topology H。（Owner 2026-12-04 已确认：「取消 webhook，只出站读」。）** 理由见 D6：Turn 只在设备上执行，云端没有消费者；AiphaBee 的 Local Agent 和桌面一样出站读收件箱。#2707 目标里「Cloud Hosts receive a signed webhook」随之删除，G5 改为 §4 的用例。
 2. **用 DO alarm，不用 cron。（已确认，按建议。）** 符合「频率按源、不比需要的更频繁」的原意，而且空闲时零调用、不占 cron 名额。
 3. **技能包退役。（已确认，按建议。）** 教法写进 `confirmable_action` 分支的系统提示，Bot 不需要任何工具。
-4. **AiphaBee 的重叠由 AiphaBee 决定，在 aiphabee#2461 的后续 issue 里定。（已确认，按建议。）**
+4. **AiphaBee 的重叠由 AiphaBee 决定，在 [aiphabee#2463](https://github.com/Ancienttwo/aiphabee/issues/2463)（aiphabee#2461 的后续）里定。（已确认，按建议。）**
    - **数据源从哪来。** AiphaBee 的港股 hosted 数据只经设备鉴权的 `/local/*` 路由给宿主，runtime 拿不到账户 API Key，也不为此新增渠道（`aiphabee/docs/spec.md:140`）。用户账号里的 Worker 取 AiphaBee 数据，就是一个新的数据权利渠道。也可以像 9.12 的 v1 模板那样只用公开来源。
    - **和既有提醒的关系。** AiphaBee 已经有两套提醒：云端每日站内提醒（`technical_cross`、`risk_flag_new`，`packages/watchlist-runtime/src/index.ts:23-25`），以及 Local Agent 的本机提醒规则和「后台变化检测」（`aiphabee/docs/spec.md:129,134`）。Bot 监察不应重复计算同一个条件。要定的是：Bot 监察取代哪一套，或者只覆盖哪类条件。
