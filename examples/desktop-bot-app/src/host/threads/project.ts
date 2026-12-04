@@ -37,8 +37,8 @@ export type ThreadReason =
   | { readonly kind: 'delegation'; readonly botId: string; readonly threadId: string; readonly count: number }
   /** A routine thread's next run, epoch ms. */
   | { readonly kind: 'scheduled'; readonly nextRunAt: number }
-  /** A watch thread's last check, epoch ms. */
-  | { readonly kind: 'checked'; readonly lastCheckedAt: number };
+  /** A watch thread with nothing else to show (ADR-059 D7): paused or active, and its last check, epoch ms. */
+  | { readonly kind: 'watch'; readonly state: 'active' | 'paused'; readonly lastCheckedAt?: number };
 
 /** One thread as the board, the Threads tab, a thread's header and a thread card show it. */
 export interface ThreadSummary {
@@ -189,7 +189,7 @@ export class ThreadIndex {
           : { kind: 'delegation', botId: first.toBotId, threadId: delegationThreadId(first.id), count: reason.delegationIds.length };
       }
       case 'scheduled': return { kind: 'scheduled', nextRunAt: reason.nextRunAt };
-      case 'checked': return { kind: 'checked', lastCheckedAt: reason.lastCheckedAt };
+      case 'watch': return { kind: 'watch', state: reason.state, ...(reason.lastCheckedAt === undefined ? {} : { lastCheckedAt: reason.lastCheckedAt }) };
       case 'running': case 'reply': case 'closed': return undefined;
     }
   }
