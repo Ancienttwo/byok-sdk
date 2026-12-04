@@ -526,7 +526,10 @@ describe("the src/ui parts that widgets need", () => {
   test("by default, MarkdownView has an image and a link that the pointer and the keyboard press", async () => {
     const app = await launch();
     await show(app, "default markdown");
-    expect(app.count("id:stage >> label:chart alt")).toBe(1);
+    // The image is a node of its own in the line (a headless run shows it by its alt text), not its alt text
+    // flattened into the paragraph as inert text has it.
+    expect(app.texts()).toContain("Chart \uFFFC here");
+    expect(app.count("id:stage >> text:chart alt")).toBe(1);
     await app.press("id:stage >> text:docs");
     expect(app.shows("text:link https://www.sec.gov/docs")).toBe(true);
     await app.press("id:marker");
@@ -539,7 +542,8 @@ describe("the src/ui parts that widgets need", () => {
     const app = await launch();
     await show(app, "inert markdown");
     expect(app.texts().join("\n")).toContain("Raw <b>tag</b>");
-    expect(app.count("id:stage >> label:chart alt")).toBe(0);
+    expect(app.texts()).toContain("Chart chart alt here");
+    expect(app.count("id:stage >> text:chart alt")).toBe(0);
     await expect(app.press("id:stage >> text:docs")).rejects.toMatchObject({ code: "ERR_NSH_TEST_NOT_FOUND" });
     expect(app.shows("text:link none")).toBe(true);
     await pressLastStop(app);
