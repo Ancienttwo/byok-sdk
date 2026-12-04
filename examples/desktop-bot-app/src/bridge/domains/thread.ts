@@ -1,13 +1,17 @@
 /**
  * The thread bridge domain (#2711, #2712, ADR-057 D7): owner commands on one thread of a Bot. Methods are named
  * `thread.<verb>`, a report of a thread's transcript included; the Host handlers live in `src/host/k8/domain.ts`. Every
- * input names its thread; none is implied. K8's thread refusals (`thread_closed`, `main_thread`, `routine_open`, ...)
- * answer `invalid_params` with the code first in the message.
+ * input names its thread; none is implied. K8's thread refusals ({@link ThreadRefusalCode}) answer `invalid_params` with
+ * K8's message, which starts with the code and a colon (`thread_closed: ...`).
  */
 import type { TurnCancelResult } from '@byok-sdk/bot-collaboration/host-kit';
+import type { ThreadErrorCode } from '@byok-sdk/bot-collaboration/rules';
 import type { JsonValue as Json } from '@byok-sdk/core';
 import type { ReportRead } from '../../host/store/types.ts';
 import type { BridgeDomain } from '../domain.ts';
+
+/** K8's thread refusal codes, which lead the message of an `invalid_params` answer of a thread method. */
+export type ThreadRefusalCode = ThreadErrorCode;
 
 export interface ThreadMethods {
   /** One send to an open thread of the Bot, keyed by the renderer's action id, reused on retry. */
