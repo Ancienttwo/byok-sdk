@@ -40,7 +40,7 @@ L1 不替换今天存在的任何东西：公版没有多块研报，所以没�
 - **位置（Owner 已裁定）**：`packages/protocol/src/report-layout.ts` 与 `report-layout-numbers.ts`，以 `@byok-sdk/protocol/report-layout` 导出，与 `./constants`、`./agent-memory` 并列。这是 L1 唯一的一份：
   - 不新建包；
   - `examples/` 下不放副本；
-  - 桌面应用不做再导出的转接层，Host 与 nsh-app（`import type`）直接引用该子路径；
+  - 桌面应用不做再导出的转接层，Host 与 nsh-app 直接引用该子路径（nsh-app 在运行时用 `REPORT_LAYOUT_SCHEMA_VERSION`、`currentReadyAttempt`、`reportBlockStatus` 与 `canRetryReportBlock`，与 Host 判断同一份规则；切片 3 就地更正了原文的「`import type`」）；
   - AiphaBee 删除自己的 `packages/report-layout`，引用同一个子路径。
 - **理由**：
   - 归属不变量（本 ADR 就地写进 ADR-053 D3 与 ADR-052 §4）：UI 与渲染代码不进 `packages/*`；不含 UI 的 schema 或校验器，有不止一个消费者时放进 `@byok-sdk/protocol`。L1 不含 UI，有两个消费者（公版桌面应用；AiphaBee 的 Worker 与定制版），符合这条。
@@ -176,7 +176,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 
 先在 `nsh-app/DESIGN.md` 写好研报摘要卡与完整视图的 motion inventory，再写页面代码（ADR-052 D6）。
 
-- **摘要卡（transcript）**：一张 `Card`，所有状态下总高度相同（ADR-053 D2）：标题与副标题各一行（截断），一行计数（块数、降级块数、失败块数，文字加符号），一行报告级「Data as of」，一个固定高度的提示行，页脚是「Open report」按钮。卡片不显示叙述文字和图表。验收照 ADR-053 D2：在真 NSH List 中让视口内的摘要卡换 rev，卡片与下一行的 Y 坐标不变。
+- **摘要卡（transcript）**：一张 `Card`，所有状态下总高度相同（ADR-053 D2），只读信封、不读载荷：标题与副标题各一行（截断；信封没有副标题，副标题行是研报类型与 `subjects` 代码），一行计数（块数、就绪块数、未加载块数，文字加符号；信封只有 `degradedBlockCount`，分不出 `failed` 与 `unavailable`，所以合为「未加载」，读屏读文字），一行报告级「Data as of」，一个固定高度的提示行（有未加载块、有 `staleDatasets` 或需要升级时各一句），页脚是「Open report」按钮。卡片不显示叙述文字和图表。验收照 ADR-053 D2：在真 NSH List 中让视口内的摘要卡换 rev，卡片与下一行的 Y 坐标不变。
 - **完整视图**：复用 P7 的 detail 路由（#2702 D11）：窗口至少 1100 pt 时在 inspector 列，较窄时在右侧 `Sheet`，关闭后焦点回到「Open report」（`RestoreFocus`）。`store.ts` 的 `WidgetDetail.widgetId` 改为 `itemKey`（`w<n>` 或 `r<n>`），所有用处在同一个 PR 改完，不保留旧字段。视图有「Report」与「Data」两个标签页，`Technical details`（`Disclosure`）里放 `r<n> · revision <r>`、`dynamic_report.v1`、各块的 `w<n>` 与尝试次数（Owner D12 的做法）。载荷经 `k8.report` 读取，按 `(itemKey, rev)` 存在 `store.ts`，rev 变化时重读。
 - **节点映射**（只组合 `src/ui`，缺的外观在 `src/ui` 加 variant）：
   - `report_root`：视图头部（标题、副标题、报告级 Data as of）与纵向堆叠。
@@ -204,12 +204,12 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 | `ai-narrative-rule` | 左侧竖线与标签符号（非文字） | `#5856d6`（`systemIndigo`） | `#7d7aff` | 对 `ai-narrative` 与 `card` ≥ 3:1（约 5.1 / 3.5，对 `card` 约 5.7 / 4.1） |
 
 - `muted-foreground` 在 `ai-narrative` 上（引用块标题）也纳入 4.5:1 门槛（约 4.7 / 4.8）。
-- 两种外观都给值，写进 `nsh.json` `"theme"` 与 `DESIGN.md` §3；不分平台，不进 `tokens.ts` 的平台表。组件只用 `bg-ai-narrative`、`text-ai-narrative-foreground`、`border-ai-narrative-rule`。定制版按 ADR-054 §3 只覆盖这三个 token 换主题。
+- 两种外观都给值，写进 `nsh.json` `"theme"` 与 `DESIGN.md` §3；不分平台，不进 `tokens.ts` 的平台表。只有 `src/ui/AiNarrative.tsx` 用这组 token，类名是 `bg-ai-narrative`、`text-ai-narrative-foreground`、`border-ai-narrative-rule` 与标签符号的 `text-ai-narrative-rule`（表中「标签符号」一栏；`scripts/nsh.test.mjs` 检查别处不引用）。定制版按 ADR-054 §3 只覆盖这三个 token 换主题。
 
 ### D10. 兼容
 
 - 公版的 shell 与 Host 一起发布，bridge 版本不同时 `hello` 互相拒绝（D7）；更旧的 Host 拒绝打开新 store（D5）。所以旧桌面不会收到研报。
-- 同一构建内渲染层落后于 Host（合并顺序，或定制版的块注册表新增了渲染层没有的块种类），以及载荷的 `schemaVersion` 或某个节点类型不被渲染层认识时：摘要卡显示 ADR-053 的 `upgrade_required` 外观（「This report needs a newer version of {app}.」与「Check for updates…」，组件与版本只进 Technical details），不猜着渲染。完整视图中单个未知块种类显示该块的 `upgrade_required`，其余照常。这与 L1 对读者的要求一致：不认识的版本或种类降级为升级或不支持状态。
+- 同一构建内渲染层落后于 Host（合并顺序，或定制版的块注册表新增了渲染层没有的块种类），以及 `schemaVersion` 或某个节点类型不被渲染层认识时，显示 ADR-053 的 `upgrade_required` 外观（「This report needs a newer version of {app}.」与「Check for updates…」，组件与版本只进 Technical details），不猜着渲染：信封的 `schemaVersion` 不被认识时，摘要卡与完整视图都是这个外观，也不读载荷；载荷的 `schemaVersion` 或节点类型不被认识时，完整视图整体是这个外观（摘要卡只读信封，照常显示）。完整视图中单个未知块种类显示该块的 `upgrade_required`，其余照常。这与 L1 对读者的要求一致：不认识的版本或种类降级为升级或不支持状态。
 - Host 只接受 L1 的 `schemaVersion`；其他值在 L1 的 schema 检查中报 `REPORT_SPEC_INVALID`（`rule: "schema"`），不写条目（与 ADR-053 D7.1 对 `specVersion` 的处理一致）。
 - `upgrade_required` 是唯一的回退。公版今天没有研报，L1 不替换任何现有路径，所以没有 v0 格式、没有旧研报的读取分支，也不为没有 `attempts[]` 的块保留形状。
 
@@ -264,7 +264,7 @@ AiphaBee D8（L1 由 byok-sdk 发布）已按 D2 落地；`REPORT_LIMITS` 已随
    - `src/host/widgets/widgets.test.ts`：经真实 Host 与 MCP 子进程调用 `compose_report`，`k8.view`、`k8.report` 与 `k8.retryReportBlock`。
    - `src/host/k8/conversation.test.ts`：研报条目的位置与折叠，以及迁移到 6。
    - `src/bridge/bridge.test.ts`：契约中的两个新方法与版本 9。
-3. **nsh-app**：先写 `DESIGN.md` 的 motion inventory；`AiNarrative`、摘要卡、完整视图、节点映射、三个 token 与 `theme.test.tsx` 门槛、三种语言文案。缺失值改为留空（O7），研报与 widget 卡片一起改：`nsh-app/src/features/conversation/widgets/data.ts:34`、`nsh-app/src/features/conversation/finance/format.ts:25`、`nsh-app/src/features/conversation/finance/data.ts:17` 与它们的测试，读屏读作「无数值」。测试覆盖：真 NSH List 中摘要卡换 rev 不移动下一行；1100 pt 两侧的 inspector 与 `Sheet` 切换和焦点返回；未知 `schemaVersion`、未知节点、未知块种类的 `upgrade_required`；四条视觉不变量各一个用例；只用键盘与只用读屏完成打开与阅读；light 与 dark。
+3. **nsh-app**（已完成）：`DESIGN.md` §22 motion inventory、`ai-narrative*` token 与对比度门槛、`ui/AiNarrative`、摘要卡、经 `widgetDetail().itemKey` 的完整视图与节点映射、缺失值留空与三种语言文案落地，测试在 `nsh-app/src/features/conversation/reports/reports.test.tsx`。原计划：先写 `DESIGN.md` 的 motion inventory；`AiNarrative`、摘要卡、完整视图、节点映射、三个 token 与 `theme.test.tsx` 门槛、三种语言文案。缺失值改为留空（O7），研报与 widget 卡片一起改：`nsh-app/src/features/conversation/widgets/data.ts:34`、`nsh-app/src/features/conversation/finance/format.ts:25`、`nsh-app/src/features/conversation/finance/data.ts:17` 与它们的测试，读屏读作「无数值」。测试覆盖：真 NSH List 中摘要卡换 rev 不移动下一行；1100 pt 两侧的 inspector 与 `Sheet` 切换和焦点返回；未知 `schemaVersion`、未知节点、未知块种类的 `upgrade_required`；四条视觉不变量各一个用例；只用键盘与只用读屏完成打开与阅读；light 与 dark。
 4. **真实模型检查**：至少 claude、codex、pi 三个已有规范投影的引擎，用 AiphaBee case 集改写的研报场景（单标的、双标的、看板扩展）跑完整 Turn。记录 `tools/list` 中两个工具的 schema 字节数、每份研报的工具调用次数、各拒绝码的比例（特别是白名单拒绝），结果写进 `docs/researches/`。若白名单拒绝过多，带着数据回到 Owner 重议 O4。
 
 ## 3. 对下游的约束
