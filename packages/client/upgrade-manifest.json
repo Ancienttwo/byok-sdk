@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "b24ec260799f5e0334666b0a14b299e59ee0c271f8e24ed946388d613998986f"
+    "snapshotSha256": "599f73d15e68ac100134b9fa1c9e28f0b99daf0f9dfb1aae0ae4e1d83754fcac"
   },
   "configFields": {
     "status": "tracked",
@@ -330,6 +330,8 @@
         "export:@byok-sdk/protocol/watch#WatchDryRunRequest",
         "export:@byok-sdk/protocol/watch#WatchDryRunResult",
         "export:@byok-sdk/protocol/watch#WatchEvery",
+        "export:@byok-sdk/protocol/watch#WatchGenerationRequest",
+        "export:@byok-sdk/protocol/watch#WatchGenerationState",
         "export:@byok-sdk/protocol/watch#WatchHealth",
         "export:@byok-sdk/protocol/watch#WatchInboxAck",
         "export:@byok-sdk/protocol/watch#WatchInboxAckResult",
@@ -356,6 +358,7 @@
         "export:@byok-sdk/protocol/watch#nextWatchCheck",
         "export:@byok-sdk/protocol/watch#parseWatchDoorbell",
         "export:@byok-sdk/protocol/watch#parseWatchDryRunResult",
+        "export:@byok-sdk/protocol/watch#parseWatchGenerationState",
         "export:@byok-sdk/protocol/watch#parseWatchInboxAckResult",
         "export:@byok-sdk/protocol/watch#parseWatchInboxPage",
         "export:@byok-sdk/protocol/watch#parseWatchStatus",
@@ -401,7 +404,9 @@
         "export:@byok-sdk/watch-worker/custody#connectWatchWorker",
         "export:@byok-sdk/watch-worker/custody#putWatchSecret",
         "export:@byok-sdk/watch-worker/custody#removeWatch",
+        "export:@byok-sdk/watch-worker/custody#resumeWatchGeneration",
         "export:@byok-sdk/watch-worker/custody#rotateWatchInboxKey",
+        "export:@byok-sdk/watch-worker/custody#sealWatchGeneration",
         "export:@byok-sdk/watch-worker/custody#upgradeWatchTemplate",
         "export:@byok-sdk/watch-worker/custody#verifyWatchEditorToken",
         "export:@byok-sdk/watch-worker/custody#watchTemplateDigest",
@@ -1985,6 +1990,16 @@
       "entry": "watch-protocol-contract"
     },
     {
+      "item": "export:@byok-sdk/protocol/watch#WatchGenerationRequest",
+      "change": "added",
+      "entry": "watch-protocol-contract"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchGenerationState",
+      "change": "added",
+      "entry": "watch-protocol-contract"
+    },
+    {
       "item": "export:@byok-sdk/protocol/watch#WatchHealth",
       "change": "added",
       "entry": "watch-protocol-contract"
@@ -2111,6 +2126,11 @@
     },
     {
       "item": "export:@byok-sdk/protocol/watch#parseWatchDryRunResult",
+      "change": "added",
+      "entry": "watch-protocol-contract"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#parseWatchGenerationState",
       "change": "added",
       "entry": "watch-protocol-contract"
     },
@@ -2280,7 +2300,17 @@
       "entry": "watch-worker-package"
     },
     {
+      "item": "export:@byok-sdk/watch-worker/custody#resumeWatchGeneration",
+      "change": "added",
+      "entry": "watch-worker-package"
+    },
+    {
       "item": "export:@byok-sdk/watch-worker/custody#rotateWatchInboxKey",
+      "change": "added",
+      "entry": "watch-worker-package"
+    },
+    {
+      "item": "export:@byok-sdk/watch-worker/custody#sealWatchGeneration",
       "change": "added",
       "entry": "watch-worker-package"
     },

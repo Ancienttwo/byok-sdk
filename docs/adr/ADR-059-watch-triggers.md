@@ -106,15 +106,18 @@ appliesTo:
 - **新包 `@byok-sdk/watch-worker`。** 它导出 `createWatchWorker({ sources })`，产出 Worker 入口和 `WatchHub` Durable Object 类（SQLite 后端）。SDK 自带一个参考源 `json-number`：HTTPS GET 一个 JSON，按 JSON Pointer 取一个数字，可以按名字带一个密钥头，`cadence` 由目录声明，不能由配置改。行情等真实数据源由下游在构建自己的模板时加入。新包的边界在实现 PR 里经 `repo-harness-architecture` 建立。
 - **每个 Host 绑定一个 Worker，一个 `WatchHub` 实例。** 连接时部署，脚本名带绑定 id。Host 打包的模板字节有固定的 SHA-256 `templateDigest`，Worker 的 `/v1/status` 报告自己的 digest。
 - **只有一个模板版本在用。** digest 不一致时，Host 的连接状态是 `upgrade_needed`：Watch 改动和试跑被拒，界面显示升级卡。这时 Host 只调用 `/v1/status`、`/v1/inbox` 和 `/v1/inbox/ack`。
-- **收件箱协议是固定的线上合约 `watch-inbox.v1`。** 这三个接口的请求和响应形状不随模板变；`/v1/status` 报告 `inboxProtocol: 1`，Host 按同一个 schema 校验。所以升级前，新 Host 能读空旧 Worker 的收件箱。要改这三个接口，就是一个新的合约版本和新的 ADR，不在模板升级里顺带改。
-- **升级不迁移 DO 状态。** 升级是 ADR-058 的 `cloudflare_upgrade_template`，按这个顺序做：
-  1. Host 按 `watch-inbox.v1` 把旧收件箱读空并 ack；
-  2. Host 在绑定记录里把 `generation` 加一，部署新脚本，新 DO 实例按新的 `generation` 命名，`generation` 作为脚本的普通变量写入；
-  3. Host 从账本重写所有未移除 Watch 的当前版本，读收件箱的游标从 0 开始。
+- **收件箱协议是固定的线上合约 `watch-inbox.v1`。** 这三个接口，加上交接用的两个 admin 接口 `POST /v1/generation/seal` 和 `POST /v1/generation/resume`，请求和响应形状不随模板变；`/v1/status` 报告 `inboxProtocol: 1`，Host 按同一个 schema 校验。所以升级时，新 Host 和 custody 角色能封存并读空旧 Worker。要改这些接口，就是一个新的合约版本和新的 ADR，不在模板升级里顺带改。
+- **升级不迁移 DO 状态，切代前先封存并读空旧代。** 升级是 ADR-058 的 `cloudflare_upgrade_template`。旧 DO 是唯一会写命中的地方，所以切代必须等它停产、在途检查写完、最后一页提交并 ack。按这个顺序做：
+  1. **封存旧代。** custody 角色用 admin key 调 `POST /v1/generation/seal { generation }`。封存后旧 `WatchHub` 删掉 alarm，不再开始任何检查，也就不再写命中；Watch 行照常可写，但不定 alarm。已经在取数的那次 alarm 照常算完并写入命中，封存的响应等它结束才返回，所以响应里的 `latestSeq` 是旧代最终的序号。封存可以重复调用。
+  2. **最后一次读空。** Host 按 `watch-inbox.v1` 读到空页，每页先在 K8 里提交、再 ack（D6）。在途检查写的那条命中就在这一步送达。
+  3. **切代。** 角色再封存一次，响应是 `{ generation, sealed, latestSeq, pending }`。只有旧代 `sealed` 且 `pending` 为 0 时才部署新脚本；否则以 `generation_not_drained` 拒绝，Host 回到第 2 步。新 DO 实例按新的 `generation` 命名，`generation` 作为脚本的普通变量写入。部署回执到手后，Host 才在绑定记录里把 `generation` 改成新值。
+  4. **恢复设定。** 角色从账本重写所有未移除 Watch 的当前版本，Host 为新代起一个读收件箱的读者，游标从 0 开始。
+  - **旧代的清理。** 切代后 Worker 只把请求路由到新代，旧 `WatchHub` 只可能再被自己的 alarm 唤起。那时它不检查，删掉 alarm、关掉门铃；只有已封存且收件箱为空时，才删掉自己的 Watch 行。不满足这个条件（没按本流程切代）时什么都不删，未 ack 的命中留着，把这一代重新部署回来就能读到。
+  - **部署失败与重试。** 第 3 步的上传失败时，Worker 仍是已封存、已读空的旧代，什么都没丢：要么重试第 3 步，要么由角色调 `POST /v1/generation/resume { generation }` 解封，旧代从各 Watch 保留的下次检查时间接着查，过期的立即补查。上传其实已生效、只是回执丢了时，Worker 已经在服务新代：解封旧代以 `generation_mismatch` 拒绝，重试第 3 步会再上传一次（不碰 DO 状态）并给出回执。两个 generation 接口都只在 Worker 正好服务请求里那一代时才改动，否则原样返回实际服务的那一代的状态。
   - 新 DO 的 `seq` 从 1 重新计，但命中的身份含 `generation`，不会和旧命中撞键。`/v1/inbox` 的每条命中都带 `generation`，不等于绑定记录当前值的整页拒绝。
   - 断开后重新连接也算一次新的 `generation`。
   - 丢掉的只有连续计数、冷却和日内基准这类运行状态；配置的权威在 Host，所以不需要 DO 迁移器。
-- **存储：** DO 的 SQLite 有三张表：`watches`（每个 Watch 一行，含配置和运行状态）、`inbox`（未 ack 的命中）、`meta`（当日计数、alarm）。不用 KV。
+- **存储：** DO 的 SQLite 有三张表：`watches`（每个 Watch 一行，含配置和运行状态）、`inbox`（未 ack 的命中）、`meta`（服务的 `generation`、是否已封存、当日计数、`seq` 的发号器）。不用 KV。
 - **每次检查的开销：** 一个外部子请求和一次行写（Watch 那一行）；命中再多一次行写（收件箱）。每次 alarm 调用最多跑 `WATCH_CHECKS_PER_ALARM = 40` 个检查，留在 50 个外部子请求以内；剩下的把 alarm 定到下一刻立即接着跑。同一次调用里不重试，失败记在 Watch 行里，下一个周期再查。响应超过 `maxBytes` 就中止读取，记为错误。
 
 **D6. 送达：每个 Host 都出站读 Worker 的收件箱，不设 webhook。**
@@ -131,7 +134,7 @@ appliesTo:
 - **凭据。**
   - Host 持有的唯一凭据是每个绑定一把的 inbox key（256 位随机数）。它只能调用上面五个接口：读、ack、状态、试跑、门铃。改不了配置，也碰不到数据源密钥。
   - inbox key 是 Host 自己的凭据，由 Host 生成并保存。Host 只把它的 SHA-256 作为 `cloudflare_connect` 的输入交给 `byok-cloudflare-custody` 角色，角色把哈希写成 Worker secret。角色不向外交出任何密钥（ADR-058 D7），Host 本来就要用这把 key 读收件箱，所以这样不增加暴露。
-  - 写配置和暂停、恢复、移除用 `PUT /v1/watches/:id` 等 admin 接口，鉴权用 admin key。admin key、Cloudflare token 和数据密钥都只在 custody 角色进程里（ADR-058）。
+  - 写配置和暂停、恢复、移除用 `PUT /v1/watches/:id` 等 admin 接口，封存和解封一代用 `POST /v1/generation/seal`、`/v1/generation/resume`（D5），鉴权都用 admin key。admin key、Cloudflare token 和数据密钥都只在 custody 角色进程里（ADR-058）。
   - 轮换：owner 在设置里轮换时，Host 生成新 key，把新哈希作为 ADR-058 的 `cloudflare_rotate_inbox_key` 的输入；角色写入后旧 key 立即失效，Host 用新 key 重连。`cloudflare_disconnect` 之后 Host 删除 inbox key，停止读取。
 - **为什么不用 webhook。** 命中要变成一个 Turn，而 Turn 只在设备的 daemon 上执行。设备不在线时，没有任何云端组件能处理它，命中早到云端也没用。
   - 桌面 Host 在设备上，入站口不是认证（`docs/spec.md:36-58`）。
@@ -285,7 +288,8 @@ appliesTo:
   - ack 丢失后重读，账本里没有重复的 `WatchHit` 和 Turn。
   - 设备离线期间产生的命中在上线后全部送达。到 16 条时 Watch 显示 `inbox_full` 并停止检查，ack 后恢复。
   - 轮换 inbox key 后旧 key 立即被拒，Host 用新 key 重连。
-  - digest 不一致时只调用 `/v1/status` 和 `watch-inbox.v1` 的两个接口，Watch 改动和试跑被拒。升级前旧收件箱被读空；升级后新命中的 `seq` 从 1 开始也不会被当成重复；所有未移除的 Watch 按账本版本恢复。
+  - digest 不一致时只调用 `/v1/status` 和 `watch-inbox.v1` 的两个接口，Watch 改动和试跑被拒。旧代封存、读空并 ack 之后才切代；升级后新命中的 `seq` 从 1 开始也不会被当成重复；所有未移除的 Watch 按账本版本恢复。
+  - 交接：最后一次空读附近、由在途检查写入的命中只送达一次，切代在它 ack 之前被拒；部署中断（上传没生效，或生效但回执丢失）后解封或重试，每条命中都只送达一次；没封存或没读空的旧代不删任何命中。
   - 密钥缺失时不试跑，`watch_secret_missing` 出现在同一线程的下一个 Turn。
   - 交易日历：时段外、周末、假日不检查；假日表过期报 `calendar_expired`；日频源每天只查一次。
   - 条件向量：边沿触发、`crosses` 需先在另一侧、`sustain`、`cooldown`、`pctMove` 的 `day` 基准。规则附 fixture，和现有的 `*-vectors.test-support.ts` 一样。
