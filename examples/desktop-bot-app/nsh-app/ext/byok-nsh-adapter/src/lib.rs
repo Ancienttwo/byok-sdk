@@ -141,7 +141,8 @@ mod tests {
     use nsh_core::desktop::{DesktopCommand, WindowEvent};
     use nsh_core::element::desktop::{QUIT_TIMEOUT, on_app_quit, on_quit_request, quit, restart};
     use nsh_core::element::{
-        Dialog, DialogButtonStyle, DialogReply, Os, Root, declarations, px, size, spawn, view,
+        AlertDialogRequest, DialogButtonStyle, DialogReply, Os, Root, declarations, px, size,
+        spawn, view,
     };
     use nsh_core::prelude::*;
     use nsh_core::{
@@ -750,7 +751,7 @@ if (subcmd === {custody_cmd}) {{
         .expect_err("restore refusal surfaces bridge error code");
         assert_eq!(post_err.code(), Some("restore_failed"));
         assert_eq!(*events.borrow(), vec!["dialog", "restart"]);
-        let dlg: Dialog = shown_dialog
+        let dlg: AlertDialogRequest = shown_dialog
             .into_inner()
             .expect("post-stop refusal must show blocking dialog before restart");
         assert_eq!(dlg.title.as_deref(), Some("Recovery failed"));

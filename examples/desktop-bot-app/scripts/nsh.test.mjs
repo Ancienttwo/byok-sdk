@@ -29,34 +29,37 @@ import {
 } from './nsh.mjs';
 
 const pin = loadPin();
+/** Git-rev provenance fixture: the same pin as if it tracked a nightly rev. */
+const nightlyPin = { ...pin, channel: 'nightly', date: '2026-12-04' };
 
 test('assertNshVersion accepts matching pinned CLI output and rejects channel or version drift', () => {
+  const stablePin = { ...pin, channel: 'stable' };
   assert.equal(
-    assertNshVersion(`nsh ${pin.version} (${pin.shortCommit} nightly ${pin.date})\n`, pin),
-    `nsh ${pin.version} (${pin.shortCommit} nightly ${pin.date})`,
+    assertNshVersion(`nsh ${pin.version} (${pin.shortCommit})\n`, stablePin),
+    `nsh ${pin.version} (${pin.shortCommit})`,
+  );
+  // A stable pin must reject a nightly-stamped CLI at the same commit.
+  assert.throws(
+    () => assertNshVersion(`nsh ${pin.version} (${pin.shortCommit} nightly 2026-12-04)`, stablePin),
+    /mismatch/i,
+  );
+  assert.equal(
+    assertNshVersion(`nsh ${pin.version} (${pin.shortCommit} nightly ${nightlyPin.date})`, nightlyPin),
+    `nsh ${pin.version} (${pin.shortCommit} nightly ${nightlyPin.date})`,
   );
   // A nightly pin must reject a CLI built without NSH_CHANNEL=nightly (which stamps stable).
   assert.throws(
-    () => assertNshVersion(`nsh ${pin.version} (${pin.shortCommit})`, pin),
-    /mismatch/i,
-  );
-  const stablePin = { ...pin, channel: 'stable' };
-  assert.equal(
-    assertNshVersion(`nsh ${pin.version} (${pin.shortCommit})`, stablePin),
-    `nsh ${pin.version} (${pin.shortCommit})`,
-  );
-  assert.throws(
-    () => assertNshVersion(`nsh ${pin.version} (${pin.shortCommit} nightly ${pin.date})`, stablePin),
+    () => assertNshVersion(`nsh ${pin.version} (${pin.shortCommit})`, nightlyPin),
     /mismatch/i,
   );
   assert.throws(() => assertNshVersion('nsh 0.4.0 (abcdef0)', pin), /mismatch/i);
-  assert.throws(() => assertNshVersion('nsh 0.6.1 (f577c51 nightly 2026-11-22)', pin), /mismatch/i);
+  assert.throws(() => assertNshVersion('nsh 0.6.0 (2964346 nightly 2026-11-24)', pin), /mismatch/i);
 });
 
 test('buildCliFromSourceEnv stamps NSH_CHANNEL, SOURCE_DATE_EPOCH, fast release profile, and full-commit root', () => {
-  const nightlyEnv = buildCliFromSourceEnv(pin, {});
+  const nightlyEnv = buildCliFromSourceEnv(nightlyPin, {});
   assert.equal(nightlyEnv.NSH_CHANNEL, 'nightly');
-  assert.equal(nightlyEnv.SOURCE_DATE_EPOCH, String(Date.parse(`${pin.date}T00:00:00Z`) / 1000));
+  assert.equal(nightlyEnv.SOURCE_DATE_EPOCH, String(Date.parse(`${nightlyPin.date}T00:00:00Z`) / 1000));
   assert.equal(nightlyEnv.CARGO_PROFILE_RELEASE_LTO, 'off');
   assert.equal(nightlyEnv.CARGO_PROFILE_RELEASE_OPT_LEVEL, '2');
   assert.equal(nightlyEnv.CARGO_PROFILE_RELEASE_CODEGEN_UNITS, '16');
@@ -86,6 +89,32 @@ test('verifyFileSha256 accepts matching digest and rejects tampered files', () =
   }
 });
 
+test('verifyCargoMetadataNshProvenance requires exact crates.io versions for a stable pin', () => {
+  const stablePin = { ...pin, channel: 'stable' };
+  const registry = 'registry+https://github.com/rust-lang/crates.io-index';
+  assert.deepStrictEqual(
+    verifyCargoMetadataNshProvenance({
+      packages: [
+        { name: 'nsh-core', version: stablePin.version, source: registry },
+        { name: 'nsh-updater', version: stablePin.version, source: registry },
+      ],
+    }, stablePin),
+    { count: 2, source: registry },
+  );
+  assert.throws(
+    () => verifyCargoMetadataNshProvenance({
+      packages: [{ name: 'nsh-core', version: '0.8.0', source: registry }],
+    }, stablePin),
+    /version 0\.8\.0 !== pinned/,
+  );
+  assert.throws(
+    () => verifyCargoMetadataNshProvenance({
+      packages: [{ name: 'nsh-core', version: stablePin.version, source: `git+${pin.sourceRepo}?rev=${pin.commit}#${pin.commit}` }],
+    }, stablePin),
+    /must come from crates\.io in stable mode/,
+  );
+});
+
 test('verifyCargoMetadataNshProvenance enforces a single pinned git source', () => {
   const source = `git+${pin.sourceRepo}?rev=${pin.commit}#${pin.commit}`;
   assert.deepStrictEqual(
@@ -101,18 +130,18 @@ test('verifyCargoMetadataNshProvenance enforces a single pinned git source', () 
         { name: 'nsh-core', version: '0.6.0', source },
         { name: 'nsh-base', version: '0.6.0', source },
       ],
-    }, pin),
+    }, nightlyPin),
     { count: 2, source },
   );
 
   assert.throws(
-    () => verifyCargoMetadataNshProvenance({ packages: [{ name: 'nsh-core', version: '0.6.0', source: null }] }, pin),
+    () => verifyCargoMetadataNshProvenance({ packages: [{ name: 'nsh-core', version: '0.6.0', source: null }] }, nightlyPin),
     /unpinned path dependency/i,
   );
   assert.throws(
     () => verifyCargoMetadataNshProvenance({
       packages: [{ name: 'nsh-core', version: '0.6.1', source: 'registry+https://github.com/rust-lang/crates.io-index' }],
-    }, pin),
+    }, nightlyPin),
     /expected git\+/i,
   );
   assert.throws(
@@ -121,7 +150,7 @@ test('verifyCargoMetadataNshProvenance enforces a single pinned git source', () 
         { name: 'nsh-core', version: '0.6.0', source },
         { name: 'nsh-base', version: '0.6.0', source: `git+${pin.sourceRepo}?rev=deadbeef#deadbeef` },
       ],
-    }, pin),
+    }, nightlyPin),
     /expected git\+/i,
   );
   assert.throws(
@@ -130,11 +159,11 @@ test('verifyCargoMetadataNshProvenance enforces a single pinned git source', () 
         { name: 'nsh-core', version: '0.6.0', source },
         { name: 'nsh-core', version: '0.6.0', source: 'registry+https://github.com/rust-lang/crates.io-index' },
       ],
-    }, pin),
+    }, nightlyPin),
     /nsh-core resolved from multiple sources:.*git\+.*registry\+/i,
   );
   assert.throws(
-    () => verifyCargoMetadataNshProvenance({ packages: [{ name: 'serde', version: '1.0.0', source: 'registry+x' }] }, pin),
+    () => verifyCargoMetadataNshProvenance({ packages: [{ name: 'serde', version: '1.0.0', source: 'registry+x' }] }, nightlyPin),
     /no nsh/i,
   );
 });
@@ -148,7 +177,7 @@ test('runCargoGuard fails closed naming nsh-core before cargo compiles when a ge
     () => runCargoGuard(
       ['build', '--manifest-path', runnerManifest, '-p', 'nsh-app-byok-nsh-adapter-describe'],
       {
-        pin,
+        pin: nightlyPin,
         realCargo: 'cargo',
         realCargoWasSet: false,
         env: { CARGO: '/tmp/fake-guard', BYOK_REAL_CARGO: 'cargo', BYOK_REAL_CARGO_SET: '0' },
@@ -157,7 +186,7 @@ test('runCargoGuard fails closed naming nsh-core before cargo compiles when a ge
             { name: 'nsh-core', version: '0.6.0', source: gitSource },
             { name: 'nsh-core', version: '0.6.0', source: 'registry+https://github.com/rust-lang/crates.io-index' },
           ],
-        }, pin),
+        }, nightlyPin),
         spawn: () => {
           compiled = true;
           return { status: 0 };
@@ -174,13 +203,13 @@ test('runCargoGuard fails closed naming nsh-core before cargo compiles when a ge
   const status = runCargoGuard(
     ['build', '--manifest-path', runnerManifest, '-p', 'nsh-app-byok-nsh-adapter-describe'],
     {
-      pin,
+      pin: nightlyPin,
       realCargo: 'cargo',
       realCargoWasSet: false,
       env: { CARGO: '/tmp/fake-guard', BYOK_REAL_CARGO: 'cargo', BYOK_REAL_CARGO_SET: '0' },
       verifyManifest: () => verifyCargoMetadataNshProvenance({
         packages: [{ name: 'nsh-core', version: '0.6.0', source: gitSource }],
-      }, pin),
+      }, nightlyPin),
       spawn: (_cmd, args, opts) => {
         spawnedArgs = args;
         spawnedEnv = opts.env;
