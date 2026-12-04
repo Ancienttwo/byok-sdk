@@ -12,7 +12,7 @@ import {
   widgetDetail,
   widgetDetailInInspector,
 } from "../../../store.ts";
-import { Disclosure, IconButton, Sheet, Tab, Tabs } from "../../../ui/index.ts";
+import { captionTextClass, cx, Disclosure, IconButton, Sheet, Tab, Tabs } from "../../../ui/index.ts";
 import type { PriceConvention } from "../../../ui/price.ts";
 import { financeTables } from "../finance/data.ts";
 import { FinanceBody } from "../finance/FinanceBody.tsx";
@@ -141,7 +141,7 @@ export function WidgetDetails(props: WidgetDetailsProps) {
           {frame().title}
         </Text>
         <If when={frame().meta !== ""}>
-          <Text class="text-xs text-muted-foreground">{frame().meta}</Text>
+          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{frame().meta}</Text>
         </If>
       </View>
       <Tabs accessibilityLabel={t("widget.panel")}>
@@ -186,7 +186,7 @@ export function WidgetDetails(props: WidgetDetailsProps) {
         onToggle={props.onTechnicalChange}
       >
         <Each of={technicalDetails(props.item)}>
-          {(line) => <Text class="font-mono text-xs text-muted-foreground">{line()}</Text>}
+          {(line) => <Text class={cx(captionTextClass(), "font-mono text-muted-foreground")}>{line()}</Text>}
         </Each>
       </Disclosure>
     </View>
@@ -272,7 +272,7 @@ export function WidgetDetailPane(props: { item: PanelItem }) {
       onFocusOut={() => noteWidgetDetailFocus(false)}
     >
       <View class="flex-row items-center justify-between gap-2">
-        <Text role="header" accessibilityLevel={2} class="text-xs font-semibold text-muted-foreground">
+        <Text role="header" accessibilityLevel={2} class={cx(captionTextClass(), "font-semibold text-muted-foreground")}>
           {panelTitle(props.item)}
         </Text>
         <IconButton

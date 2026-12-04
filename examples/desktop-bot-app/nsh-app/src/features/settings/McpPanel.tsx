@@ -9,7 +9,8 @@ import {
   settingsToolset,
 } from "../../store.ts";
 import {
-  Badge, Button, Field, Input, ListItem, Notice, Select, Spinner, Switch, Textarea, type BadgeVariant,
+  Badge, Button, captionTextClass, cx, Field, Input, ListItem, Notice, Select, Spinner, Switch, Textarea,
+  type BadgeVariant,
 } from "../../ui/index.ts";
 import { PageIntro, Row, Section, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
 
@@ -400,7 +401,7 @@ export function McpPanel() {
         when={hostReady()}
         else={
           <PageIntro text={t("mcp.description")}>
-            <Text class="text-xs text-muted-foreground">{t("settings.wait")}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("settings.wait")}</Text>
           </PageIntro>
         }
       >

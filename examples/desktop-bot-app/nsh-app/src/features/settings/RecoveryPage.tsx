@@ -4,7 +4,7 @@ import { toBridgeCallError } from "../../bridge.ts";
 import { t } from "../../i18n.ts";
 import { errorText } from "../../statusCopy.ts";
 import { readShellView, stateHintCount } from "../../store.ts";
-import { Spinner } from "../../ui/index.ts";
+import { captionTextClass, cx, Spinner } from "../../ui/index.ts";
 import { Row, Section } from "./SettingsLayout.tsx";
 
 /**
@@ -33,7 +33,7 @@ export function RecoveryPage() {
       <If when={readError()}>
         {(code) => (
           <View testID="settings-recovery-error" role="alert">
-            <Text class="text-xs text-destructive">{t("recovery.shellError", { error: errorText(code()) })}</Text>
+            <Text class={cx(captionTextClass(), "text-destructive")}>{t("recovery.shellError", { error: errorText(code()) })}</Text>
           </View>
         )}
       </If>

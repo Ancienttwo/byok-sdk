@@ -11,7 +11,7 @@ import {
   selectedBotActivity,
   selectedThread,
 } from "../../store.ts";
-import { Button, Empty, Spinner, Surface } from "../../ui/index.ts";
+import { Button, captionTextClass, cx, Empty, Spinner, Surface } from "../../ui/index.ts";
 import { NeedsYouCard, TaskCard } from "./ActivityCardView.tsx";
 import { botTasks, type BotTask } from "./tasks.ts";
 
@@ -23,7 +23,7 @@ import { botTasks, type BotTask } from "./tasks.ts";
 export function ActivityScreen() {
   return (
     <View testID="activity-section" class="gap-4">
-      <If when={selectedBot()} else={<Text class="text-xs text-muted-foreground">{t("shell.noBot")}</Text>}>
+      <If when={selectedBot()} else={<Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("shell.noBot")}</Text>}>
         <SelectedBotActivity />
       </If>
       <DeviceSummary />
@@ -80,7 +80,7 @@ function SelectedBotActivity() {
 /** A small section heading over a group (Main board): Needs you, Tasks, Device. */
 function GroupHeading(props: { children: string }) {
   return (
-    <Text role="header" accessibilityLevel={3} class="px-1 text-xs font-semibold text-muted-foreground">
+    <Text role="header" accessibilityLevel={3} class={cx(captionTextClass(), "px-1 font-semibold text-muted-foreground")}>
       {props.children}
     </Text>
   );
@@ -154,7 +154,7 @@ function DeviceSummary() {
       <Surface testID="activity-device" class="px-3 py-2.5 flex-row items-center gap-2.5">
         <View class="gap-0.5 flex-1">
           <Text class="text-sm font-medium text-foreground">{t("shell.device.title")}</Text>
-          <Text testID="activity-device-status" class="text-xs text-muted-foreground">
+          <Text testID="activity-device-status" class={cx(captionTextClass(), "text-muted-foreground")}>
             {status()}
           </Text>
         </View>

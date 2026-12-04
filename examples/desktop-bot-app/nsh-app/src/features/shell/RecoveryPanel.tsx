@@ -14,7 +14,7 @@ import {
   runShellStartFresh,
   stateHintCount,
 } from "../../store.ts";
-import { Button, Dialog, Disclosure, Spinner, Surface, type ButtonVariant } from "../../ui/index.ts";
+import { Button, captionTextClass, cx, Dialog, Disclosure, Spinner, Surface, type ButtonVariant } from "../../ui/index.ts";
 
 /** One `settings.exportDiagnostics` run at a time, with the path it wrote or the code it was refused with. */
 function createDiagnosticsExport() {
@@ -56,7 +56,7 @@ function DiagnosticsExportStatus(props: { testID: string; state: DiagnosticsExpo
             accessibilityLabel={t("recovery.exported", { path: savedPath() })}
           >
             <View selectable>
-              <Text class="text-xs font-mono text-muted-foreground">{t("recovery.exported", { path: savedPath() })}</Text>
+              <Text class={cx(captionTextClass(), "font-mono text-muted-foreground")}>{t("recovery.exported", { path: savedPath() })}</Text>
             </View>
           </View>
         )}
@@ -64,7 +64,7 @@ function DiagnosticsExportStatus(props: { testID: string; state: DiagnosticsExpo
       <If when={props.state.errorCode()}>
         {(code) => (
           <View testID={`${props.testID}-error`} role="alert">
-            <Text class="text-xs text-destructive">{t("recovery.exportError", { error: errorText(code()) })}</Text>
+            <Text class={cx(captionTextClass(), "text-destructive")}>{t("recovery.exportError", { error: errorText(code()) })}</Text>
           </View>
         )}
       </If>
@@ -122,9 +122,9 @@ type FailedHost = Extract<SupervisedHostState, { readonly state: "failed" }>;
 function DetailRow(props: { label: string; value: string; mono?: boolean; testID?: string }) {
   return (
     <View class="flex-row gap-3">
-      <Text class="w-28 shrink-0 text-xs text-muted-foreground">{props.label}</Text>
+      <Text class={cx(captionTextClass(), "w-28 shrink-0 text-muted-foreground")}>{props.label}</Text>
       <View testID={props.testID} selectable class="flex-1 min-w-0">
-        <Text class={props.mono ? "text-xs font-mono text-foreground" : "text-xs text-foreground"}>{props.value}</Text>
+        <Text class={props.mono ? cx(captionTextClass(), "font-mono text-foreground") : cx(captionTextClass(), "text-foreground")}>{props.value}</Text>
       </View>
     </View>
   );
@@ -305,7 +305,7 @@ export function RecoveryPanel() {
           <If when={recoveryError()}>
             {(failure) => (
               <View testID="recovery-error" role="alert">
-                <Text class="text-xs text-destructive">
+                <Text class={cx(captionTextClass(), "text-destructive")}>
                   {t(failure().action === "restore" ? "recovery.restoreError" : "recovery.freshError", {
                     error: errorText(failure().code),
                   })}
@@ -378,7 +378,7 @@ export function RecoveryPanel() {
               </View>
             }
           >
-            <Text class="text-xs text-muted-foreground">{t("recovery.keepsDirectories")}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("recovery.keepsDirectories")}</Text>
           </Dialog>
 
           <Dialog
@@ -421,7 +421,7 @@ export function RecoveryPanel() {
               </View>
             }
           >
-            <Text class="text-xs text-muted-foreground">{t("recovery.keepsKeys")}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("recovery.keepsKeys")}</Text>
           </Dialog>
         </View>
       )}

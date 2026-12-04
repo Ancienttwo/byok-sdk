@@ -25,7 +25,7 @@ import {
   SETTINGS_PAGES,
   type SettingsPage,
 } from "../../store.ts";
-import { Avatar, Badge, HostStateBadge, Icon, IconButton, Input, ListItem, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
+import { Avatar, Badge, captionTextClass, cx, HostStateBadge, Icon, IconButton, Input, ListItem, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
 
 type RowGlyph = { symbol: string; tone: string; label: string };
 
@@ -125,7 +125,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
             onChange={(e) => setBotQuery(e.value)}
           />
         </View>
-        <Text class="text-xs font-mono text-muted-foreground">{shortcutLabel("mod+f")}</Text>
+        <Text class={cx(captionTextClass(), "font-mono text-muted-foreground")}>{shortcutLabel("mod+f")}</Text>
       </View>
       <View class="px-2">
         <ListItem
@@ -148,7 +148,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
           onPress={openBoard}
         />
       </View>
-      <Text role="header" accessibilityLevel={2} class="px-4 pt-2 pb-1 text-xs font-semibold text-muted-foreground">
+      <Text role="header" accessibilityLevel={2} class={cx(captionTextClass(), "px-4 pt-2 pb-1 font-semibold text-muted-foreground")}>
         {t("shell.bots")}
       </Text>
       <List
@@ -160,7 +160,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
         each={bots()}
         keyExtractor={(bot) => bot.id}
         estimatedItemSize={52}
-        empty={<Text class="px-2 py-2 text-xs text-muted-foreground">{emptyText()}</Text>}
+        empty={<Text class={cx(captionTextClass(), "px-2 py-2 text-muted-foreground")}>{emptyText()}</Text>}
       >
         {(bot) => (
           <ListItem
@@ -171,7 +171,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
               <If when={rowGlyph(bot())}>
                 {(glyph) => (
                   <View testID={`conv-bot-${bot().id}-state`} accessible accessibilityLabel={glyph().label}>
-                    <Text class={`text-xs font-semibold ${glyph().tone}`}>{glyph().symbol}</Text>
+                    <Text class={`${captionTextClass()} font-semibold ${glyph().tone}`}>{glyph().symbol}</Text>
                   </View>
                 )}
               </If>
@@ -183,7 +183,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
               <View class="items-end gap-0.5">
                 <If when={botPreviewTime(bot())}>
                   {(time) => (
-                    <Text testID={`conv-bot-${bot().id}-time`} class="text-xs text-muted-foreground">
+                    <Text testID={`conv-bot-${bot().id}-time`} class={cx(captionTextClass(), "text-muted-foreground")}>
                       {time()}
                     </Text>
                   )}

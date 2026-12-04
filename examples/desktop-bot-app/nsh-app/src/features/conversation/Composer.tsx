@@ -2,7 +2,7 @@ import { t } from "../../i18n.ts";
 import { cleanup, signal, Text, View } from "nsh";
 import { shortcutLabel } from "../../desktop.ts";
 import { headerCommand, sendMessage, setComposerFocused, stopSelectedTurn } from "../../store.ts";
-import { IconButton, Textarea } from "../../ui/index.ts";
+import { captionTextClass, cx, IconButton, Textarea } from "../../ui/index.ts";
 import { createCommand } from "./command.ts";
 
 export interface ComposerProps {
@@ -90,10 +90,10 @@ export function Composer(props: ComposerProps) {
       </View>
       <If when={command.error()}>
         <View role="alert" testID="conv-composer-error" class="px-4">
-          <Text class="text-xs text-destructive">{command.error()}</Text>
+          <Text class={cx(captionTextClass(), "text-destructive")}>{command.error()}</Text>
         </View>
       </If>
-      <Text testID="conv-composer-hint" class="px-4 text-xs text-muted-foreground">
+      <Text testID="conv-composer-hint" class={cx(captionTextClass(), "px-4 text-muted-foreground")}>
         {running() ? t("conversation.composerHintRunning", keys()) : t("conversation.composerHint", keys())}
       </Text>
     </View>

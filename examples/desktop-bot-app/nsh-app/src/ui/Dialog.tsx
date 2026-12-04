@@ -3,7 +3,7 @@ import { AlertDialog, Dialog as BaseDialog, type AlertDialogOptions } from "nsh/
 import { IconButton } from "./Button.tsx";
 import { dialogAnimation } from "./motion.ts";
 import { trackOverlay } from "./overlays.ts";
-import { cx, popoverSurfaceClass } from "./tokens.ts";
+import { captionTextClass, cx, popoverSurfaceClass } from "./tokens.ts";
 
 export interface UiDialogProps {
   open: boolean;
@@ -71,7 +71,7 @@ export function Dialog(props: UiDialogProps) {
           />
         </View>
         <If when={Boolean(props.description)}>
-          <Text class="text-xs text-muted-foreground">{props.description}</Text>
+          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{props.description}</Text>
         </If>
       </View>
       <View class="gap-3">{props.children}</View>

@@ -15,7 +15,7 @@ import {
   widgetDetailItem,
 } from "../../store.ts";
 import type { BotView } from "../../../../src/host/conversation/view.ts";
-import { Button, Separator, Tab, Tabs } from "../../ui/index.ts";
+import { Button, captionTextClass, cx, Separator, Tab, Tabs } from "../../ui/index.ts";
 import { ActivityScreen } from "../activity/ActivityScreen.tsx";
 import { BotMemorySummary } from "../conversation/BotMemoryPanel.tsx";
 import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
@@ -42,7 +42,7 @@ export function Inspector() {
               <Text role="header" accessibilityLevel={2} class="text-sm font-semibold text-foreground">
                 {bot().name}
               </Text>
-              <Text class="text-xs text-muted-foreground">{bot().role}</Text>
+              <Text class={cx(captionTextClass(), "text-muted-foreground")}>{bot().role}</Text>
             </View>
           )}
         </If>
@@ -57,7 +57,7 @@ export function Inspector() {
       </If>
       <If when={inspector() !== "preview"}>
         <Scroll testID="inspector-scroll" class="flex-1" contentClass="p-4 gap-4">
-          <If when={selectedBot()} else={<Text class="text-xs text-muted-foreground">{t("shell.noBot")}</Text>}>
+          <If when={selectedBot()} else={<Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("shell.noBot")}</Text>}>
             {(bot) => (
               <View class="gap-4">
                 <If when={inspector() === "threads"}>
@@ -82,7 +82,7 @@ function PreviewTab() {
       when={widgetDetailItem()}
       else={
         <View class="p-4">
-          <Text testID="inspector-preview-empty" class="text-xs text-muted-foreground">
+          <Text testID="inspector-preview-empty" class={cx(captionTextClass(), "text-muted-foreground")}>
             {t("preview.empty")}
           </Text>
         </View>
@@ -139,7 +139,7 @@ function InspectorTabButton(props: { tab: InspectorTab; index: number }) {
 function Row(props: { label: string; value: string; testID: string }) {
   return (
     <View class="gap-0.5">
-      <Text class="text-xs text-muted-foreground">{props.label}</Text>
+      <Text class={cx(captionTextClass(), "text-muted-foreground")}>{props.label}</Text>
       <Text testID={props.testID} class="text-sm text-foreground">
         {props.value}
       </Text>
@@ -169,26 +169,26 @@ function ProfileTab(props: { bot: BotView }) {
             >
               {t("menu.editBot")}
             </Button>
-            <Text class="text-xs text-muted-foreground">{t("shell.profile.hint")}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("shell.profile.hint")}</Text>
           </View>
         </If>
       </View>
       <Separator />
       <View class="gap-2">
-        <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-muted-foreground">
+        <Text role="header" accessibilityLevel={3} class={cx(captionTextClass(), "font-semibold text-muted-foreground")}>
           {t("shell.profile.activity")}
         </Text>
         <ActivityScreen />
       </View>
       <Separator />
       <View testID="inspector-workspace" class="gap-3">
-        <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-muted-foreground">
+        <Text role="header" accessibilityLevel={3} class={cx(captionTextClass(), "font-semibold text-muted-foreground")}>
           {t("shell.profile.workspace")}
         </Text>
         <Row testID="inspector-workspace-toolsets" label={t("shell.profile.toolsets")} value={names(props.bot.toolsets)} />
         <Row testID="inspector-workspace-skills" label={t("shell.profile.skills")} value={names(props.bot.skills)} />
         <View class="gap-1">
-          <Text class="text-xs text-muted-foreground">{t("shell.profile.memory")}</Text>
+          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("shell.profile.memory")}</Text>
           <Each of={[props.bot.id]} key={(id) => id}>
             {(id) => <BotMemorySummary botId={id()} />}
           </Each>

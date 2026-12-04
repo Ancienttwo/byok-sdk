@@ -27,7 +27,7 @@ import {
   toggleInspector,
 } from "../../store.ts";
 import type { BotView } from "../../../../src/host/conversation/view.ts";
-import { Badge, Button, cx, focusRingClass, Icon, IconButton, Menu, MenuItem, MenuSeparator, MOTION_CLASSES, Spinner } from "../../ui/index.ts";
+import { Badge, Button, captionTextClass, cx, focusRingClass, Icon, IconButton, Menu, MenuItem, MenuSeparator, MOTION_CLASSES, Spinner } from "../../ui/index.ts";
 import { STATUS_GLYPHS, statusLine, statusText, threadBotName, threadName } from "../threads/copy.ts";
 import { createCommand } from "./command.ts";
 import { Composer } from "./Composer.tsx";
@@ -106,7 +106,7 @@ export function ConversationScreen() {
                 {(selected) => (
                   <View class="gap-3">
                     <If when={selected().archived}>
-                      <Text class="text-xs text-muted-foreground">{t("conversation.archivedHint")}</Text>
+                      <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.archivedHint")}</Text>
                     </If>
                     <If
                       when={selectedThread()}
@@ -143,7 +143,7 @@ export function ConversationScreen() {
                               <If
                                 when={current().thread.origin === "main"}
                                 else={
-                                  <Text testID="conv-thread-from" class="px-4 text-xs text-muted-foreground">
+                                  <Text testID="conv-thread-from" class={cx(captionTextClass(), "px-4 text-muted-foreground")}>
                                     {current().thread.from === undefined
                                       ? t("threads.composer.fromUnknown")
                                       : t("threads.composer.from", { bot: threadBotName(current().thread.from!) })}
@@ -279,12 +279,12 @@ function ConversationHeader() {
               onPress={() => openThread(current().botId, null)}
             >
               <Icon name="chevronLeft" size="sm" class="text-primary" />
-              <Text class="text-xs font-medium text-foreground">{t("threads.main")}</Text>
+              <Text class={cx(captionTextClass(), "font-medium text-foreground")}>{t("threads.main")}</Text>
             </Button>
             <Text role="header" accessibilityLevel={2} class="min-w-0 flex-1 text-sm font-medium text-foreground truncate">
               {threadName(current().thread)}
             </Text>
-            <Text testID="conv-thread-status" class="text-xs text-muted-foreground truncate">
+            <Text testID="conv-thread-status" class={cx(captionTextClass(), "text-muted-foreground truncate")}>
               {statusLine(current().thread)}
             </Text>
           </View>
@@ -293,7 +293,7 @@ function ConversationHeader() {
       <If when={commandError()}>
         {(message) => (
           <View testID="conv-header-error" role="alert" class="px-5 pb-2">
-            <Text class="text-xs text-destructive">{message()}</Text>
+            <Text class={cx(captionTextClass(), "text-destructive")}>{message()}</Text>
           </View>
         )}
       </If>

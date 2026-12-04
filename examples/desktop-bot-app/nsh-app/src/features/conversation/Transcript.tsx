@@ -7,7 +7,7 @@ import {
   widgetConfirmation,
 } from "../../store.ts";
 import { dropWidgetDetail, openWidgetDetail, widgetDetail, type DetailItem } from "../../store.ts";
-import { Bubble, Button, Card, Input, MarkdownView, Separator } from "../../ui/index.ts";
+import { Bubble, Button, captionTextClass, Card, cx, Input, MarkdownView, Separator } from "../../ui/index.ts";
 import type { HostItem } from "../../../../src/widgets/types.ts";
 import { actionItem, WidgetConfirmation } from "./widgets/ActionCard.tsx";
 import { isLocked, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./widgets/actions.ts";
@@ -68,7 +68,7 @@ function ClearRow(props: { item: () => Item<"clear"> }) {
       <View class="flex-1">
         <Separator />
       </View>
-      <Text class="text-xs text-muted-foreground">{t("conversation.cleared", { at: at() })}</Text>
+      <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.cleared", { at: at() })}</Text>
       <View class="flex-1">
         <Separator />
       </View>
@@ -88,9 +88,9 @@ function EndedRow(props: { item: () => Item<"ended"> }) {
       accessibilityLabel={detail() === undefined ? endLabel(props.item().end) : `${endLabel(props.item().end)}. ${detail()}`}
       class="gap-0.5"
     >
-      <Text class="text-xs text-muted-foreground">{`${glyph()} ${endLabel(props.item().end)}`}</Text>
+      <Text class={cx(captionTextClass(), "text-muted-foreground")}>{`${glyph()} ${endLabel(props.item().end)}`}</Text>
       <If when={detail()}>
-        <Text class="text-xs text-muted-foreground">{detail()}</Text>
+        <Text class={cx(captionTextClass(), "text-muted-foreground")}>{detail()}</Text>
       </If>
     </View>
   );
@@ -120,7 +120,7 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
       <Text class="text-sm text-foreground">{question().question}</Text>
       <If
         when={props.item().answer === undefined}
-        else={<Text class="text-xs text-muted-foreground">{t("conversation.answered", { answer: props.item().answer ?? "" })}</Text>}
+        else={<Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.answered", { answer: props.item().answer ?? "" })}</Text>}
       >
         <If
           when={question().answerKind === "single_choice"}
@@ -169,7 +169,7 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
       </If>
       <If when={error()}>
         <View role="alert" testID={`conv-answer-${props.item().id}-error`}>
-          <Text class="text-xs text-destructive">{error()}</Text>
+          <Text class={cx(captionTextClass(), "text-destructive")}>{error()}</Text>
         </View>
       </If>
     </Card>

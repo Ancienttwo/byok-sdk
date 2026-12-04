@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import type { ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { openThread } from "../../store.ts";
-import { cx, focusRingClass, MOTION_CLASSES, Surface } from "../../ui/index.ts";
+import { captionTextClass, cx, focusRingClass, MOTION_CLASSES, Surface } from "../../ui/index.ts";
 import { STATUS_GLYPHS, statusLine, threadBotName, threadLabel, threadName } from "./copy.ts";
 
 /**
@@ -30,7 +30,7 @@ export function ThreadCard(props: { thread: ThreadSummary; testID: string }) {
             {`${threadBotName(props.thread.botId)} · ${threadName(props.thread)}`}
           </Text>
         </View>
-        <Text class="pl-6 text-xs text-muted-foreground truncate">
+        <Text class={cx(captionTextClass(), "pl-6 text-muted-foreground truncate")}>
           {statusLine(props.thread)}
         </Text>
       </Surface>

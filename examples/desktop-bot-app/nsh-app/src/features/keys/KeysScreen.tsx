@@ -31,7 +31,9 @@ import { boardView, shellStart, startShell } from "../../store.ts";
 import {
   Badge,
   Button,
+  captionTextClass,
   Checkbox,
+  cx,
   Empty,
   Field,
   Input,
@@ -109,7 +111,7 @@ function RefusalBanner(props: { testID: string; refusal: Refusal }) {
     >
       <View class="flex-row items-center gap-2">
         <Badge variant="danger" symbol="!" label={t("keys.refused")} />
-        <Text class="text-xs text-destructive flex-1">{text()}</Text>
+        <Text class={cx(captionTextClass(), "text-destructive flex-1")}>{text()}</Text>
       </View>
     </View>
   );
@@ -136,16 +138,16 @@ function ReceiptCard(props: { status: ProviderStatus }) {
         />
       </View>
       <View class="flex-row flex-wrap gap-x-6 gap-y-1">
-        <Text class="text-xs font-mono text-muted-foreground">
+        <Text class={cx(captionTextClass(), "font-mono text-muted-foreground")}>
           {t("keys.storedProfile", { ref: props.status.profile_ref })}
         </Text>
-        <Text class="text-xs text-muted-foreground">
+        <Text class={cx(captionTextClass(), "text-muted-foreground")}>
           {t("keys.storedProvider", { provider: props.status.provider_kind })}
         </Text>
-        <Text class="text-xs font-mono text-muted-foreground">
+        <Text class={cx(captionTextClass(), "font-mono text-muted-foreground")}>
           {t("keys.storedModel", { model: props.status.model })}
         </Text>
-        <Text class="text-xs font-mono text-muted-foreground">
+        <Text class={cx(captionTextClass(), "font-mono text-muted-foreground")}>
           {t("keys.storedRevision", { revision: props.status.profile_revision })}
         </Text>
       </View>
@@ -584,7 +586,7 @@ export function KeysScreen(props: KeysScreenProps) {
           {/* Host-Projected Bot Models */}
           <View class="gap-1.5">
             <View testID="keys-models-header" class="flex-row items-center justify-between gap-2 px-4">
-              <Text role="header" accessibilityLevel={2} class="flex-1 min-w-0 text-xs font-semibold text-muted-foreground">
+              <Text role="header" accessibilityLevel={2} class={cx(captionTextClass(), "flex-1 min-w-0 font-semibold text-muted-foreground")}>
                 {t("keys.models")}
               </Text>
               <Button
@@ -630,7 +632,7 @@ export function KeysScreen(props: KeysScreenProps) {
                 )}
               </If>
             </Surface>
-            <Text class="px-4 text-xs text-muted-foreground">{t("keys.modelsDescription")}</Text>
+            <Text class={cx(captionTextClass(), "px-4 text-muted-foreground")}>{t("keys.modelsDescription")}</Text>
           </View>
         </View>
 
@@ -638,7 +640,7 @@ export function KeysScreen(props: KeysScreenProps) {
           {/* Model Route Configuration Form */}
           <View class="gap-1">
             <Text role="header" accessibilityLevel={2} class="text-lg font-semibold text-foreground">{formTitle()}</Text>
-            <Text class="text-xs text-muted-foreground">{t("keys.formDescription")}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("keys.formDescription")}</Text>
           </View>
           <Surface class="p-4 gap-3">
             <Each of={visibleFields()} key={(field) => field.field}>
@@ -659,7 +661,7 @@ export function KeysScreen(props: KeysScreenProps) {
             </Each>
           </Surface>
           <View class="flex-row flex-wrap items-center justify-between gap-3">
-            <Text class="flex-1 min-w-40 text-xs text-muted-foreground">
+            <Text class={cx(captionTextClass(), "flex-1 min-w-40 text-muted-foreground")}>
               {view().secret_configured ? t("keys.secretRetained") : t("keys.secretNew")}
             </Text>
             <Button

@@ -16,7 +16,7 @@ import {
   openBots,
   openSettings,
 } from "../../store.ts";
-import { Badge, Button, RadioGroup, RadioRow, Spinner } from "../../ui/index.ts";
+import { Badge, Button, captionTextClass, cx, RadioGroup, RadioRow, Spinner } from "../../ui/index.ts";
 import { choiceAvailability } from "../conversation/availability.ts";
 import { createCommand } from "../conversation/command.ts";
 import { runtimeDisplayName, runtimeOutcomeText, runtimeStatus, type RuntimeStatusMeta } from "../settings/runtimeStatus.ts";
@@ -232,7 +232,7 @@ export function OnboardingScreen() {
       <If when={deviceFailure()}>
         {(message) => (
           <View role="alert" testID="onboarding-device-error">
-            <Text class="text-xs text-destructive">{t("onboarding.checkError", { error: message() })}</Text>
+            <Text class={cx(captionTextClass(), "text-destructive")}>{t("onboarding.checkError", { error: message() })}</Text>
           </View>
         )}
       </If>
@@ -273,13 +273,13 @@ export function OnboardingScreen() {
       </RadioGroup>
 
       <If when={device() !== undefined && cliEntries().every((entry) => !entry.selectable)}>
-        <Text testID="onboarding-no-selectable" class="text-xs text-muted-foreground">
+        <Text testID="onboarding-no-selectable" class={cx(captionTextClass(), "text-muted-foreground")}>
           {cliEntries().length === 0 ? t("onboarding.noneInstalled") : t("onboarding.noneReady")}
         </Text>
       </If>
 
       <View class="flex-row items-center gap-3">
-        <Text class="flex-1 min-w-0 text-xs text-muted-foreground">{t("onboarding.checkAgainHint")}</Text>
+        <Text class={cx(captionTextClass(), "flex-1 min-w-0 text-muted-foreground")}>{t("onboarding.checkAgainHint")}</Text>
         <Button
           testID="onboarding-check-again"
           variant="secondary"
@@ -295,7 +295,7 @@ export function OnboardingScreen() {
       <If when={saveCommand.error()}>
         {(message) => (
           <View role="alert" testID="onboarding-save-error">
-            <Text class="text-xs text-destructive">{message()}</Text>
+            <Text class={cx(captionTextClass(), "text-destructive")}>{message()}</Text>
           </View>
         )}
       </If>
@@ -311,9 +311,9 @@ export function OnboardingScreen() {
       </Button>
 
       <View class="items-center gap-0.5">
-        <Text class="text-xs text-muted-foreground text-center">{t("onboarding.laterHint")}</Text>
+        <Text class={cx(captionTextClass(), "text-muted-foreground text-center")}>{t("onboarding.laterHint")}</Text>
         <If when={missing().length > 0}>
-          <Text testID="onboarding-not-installed" class="text-xs text-muted-foreground text-center">
+          <Text testID="onboarding-not-installed" class={cx(captionTextClass(), "text-muted-foreground text-center")}>
             {t("onboarding.notInstalled", { agents: missing().join(t("onboarding.listSeparator")) })}
           </Text>
         </If>

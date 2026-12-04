@@ -2,7 +2,7 @@ import { reduceMotion, Text, View, type JSX } from "nsh";
 import { Collapsible } from "nsh/base";
 import { Icon } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, focusRingClass, HAIRLINE_CLASS, radiusClass } from "./tokens.ts";
+import { captionTextClass, cx, focusRingClass, HAIRLINE_CLASS, radiusClass } from "./tokens.ts";
 
 export interface DisclosureProps {
   open: boolean;
@@ -47,11 +47,11 @@ export function Disclosure(props: DisclosureProps) {
             )}
           >
             <Icon name={props.open ? "chevronDown" : "chevronRight"} size="sm" class="text-muted-foreground" />
-            <Text class={inline() ? "text-xs text-muted-foreground" : "text-sm font-medium text-foreground"}>{props.title}</Text>
+            <Text class={inline() ? cx(captionTextClass(), "text-muted-foreground") : "text-sm font-medium text-foreground"}>{props.title}</Text>
           </View>
         </View>
         <If when={Boolean(props.summary)}>
-          <Text class="text-xs text-muted-foreground">{props.summary}</Text>
+          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{props.summary}</Text>
         </If>
       </View>
     </Collapsible>

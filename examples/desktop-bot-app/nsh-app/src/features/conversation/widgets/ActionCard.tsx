@@ -2,7 +2,7 @@ import { cleanup, effect, Text, untracked, View, type ViewRef } from "nsh";
 import type { BasePropsMap, FormField } from "../../../../../src/widgets/spec.ts";
 import type { HostItem } from "../../../../../src/widgets/types.ts";
 import { formatNumber, t } from "../../../i18n.ts";
-import { Button, Checkbox, Dialog, Field, Select, Switch } from "../../../ui/index.ts";
+import { Button, captionTextClass, Checkbox, cx, Dialog, Field, Select, Switch } from "../../../ui/index.ts";
 import {
   actionOf, choiceRange, chosenIds, confirmationText, isDestructive, isLocked, needsConfirmation, NO_VALUE, selectValue,
   singleChoice, submissionNotice, submissionOf, toggleValue, withValue,
@@ -44,7 +44,7 @@ function ChoiceBody(props: ControlProps<BasePropsMap["choice"]>) {
         when={props.value.mode === "single"}
         else={
           <View role="group" accessibilityLabel={props.value.prompt} class="items-start gap-2">
-            <Text class="text-xs text-muted-foreground">{rangeText()}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{rangeText()}</Text>
             <Each of={props.value.options} key="index">
               {(option) => (
                 <Checkbox

@@ -2,7 +2,7 @@ import { formatDate, formatNumber, t } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import type { DeviceView, RuntimeView } from "../../../../src/host/settings/types.ts";
 import { openAgentSettings, openSettings } from "../../store.ts";
-import { Badge, Button, Notice, type BadgeVariant, type NoticeTone } from "../../ui/index.ts";
+import { Badge, Button, captionTextClass, cx, Notice, type BadgeVariant, type NoticeTone } from "../../ui/index.ts";
 import {
   runtimeDisplayName,
   runtimeStatus,
@@ -192,7 +192,7 @@ export function DevicePanel(props: { device: DeviceView }) {
         <Section
           testID="settings-checks"
           title={t("device.doctorTitle")}
-          trailing={<Text class="text-xs text-muted-foreground">{t("device.checked", { at: formatDate(props.device.doctor.generatedAt) })}</Text>}
+          trailing={<Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("device.checked", { at: formatDate(props.device.doctor.generatedAt) })}</Text>}
         >
           <Row testID="settings-doctor-summary">
             <Text class="w-4 text-sm text-muted-foreground" accessibilityElementsHidden>{summaryTone().symbol}</Text>
