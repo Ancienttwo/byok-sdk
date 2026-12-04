@@ -88,6 +88,25 @@ owner 会同时和同一个 Bot 开几个话题。线程就是这些话题的信
   - 一个线程的回答不会出现在另一个线程；
   - 排队中的线程显示排在谁后面。
 
+**D4b. 转发：按引用转发，并保留来源。**
+
+转发把一条已有的消息放进另一个信箱，界面上显示为「转发自 main」或「转发自 某线程」。它分两种：
+
+- **owner 转发。** 新增 owner API `forward(messageRef, { botId, threadId? })`。被转发的可以是 owner 自己的输入，也可以是 Bot 的回复；目标可以是同一个 Bot 的别的线程，也可以是另一个 Bot（缺省进它的 `main`）。转发在目标信箱里算一条 owner 输入，`authority` 是 owner，按 D4a 排队和合并。
+- **Bot 转发。** 新增 outcome 动作 `forward_to_thread`，1–4 项，每项是 `{ messageRef, threadId, note? }`。
+  - 典型用法：协调者在 `main` 里收到一条属于某个已开线程的话，就把它转过去。
+  - `messageRef` 取自 Host 提供的枚举，只含当前线程里 owner 最近的输入。`threadId` 取自本 Bot 已打开的线程。
+  - Bot 只能引用，不能改写原文，所以转发出去的内容就是 owner 原话，带原作者和原 authority。Bot 附的 `note` 单独显示，authority 是 bot。
+  - Bot 不能转发给别的 Bot；跨 Bot 仍用 `delegate`（D5）。
+- **来源。** 每条转发记 `forwardedFrom { botId, threadId, turnId, author }`。ContextPack 里把它标成转发内容。Bot 的回复被转发时按数据处理，不当作指令，原文的 authority 不随转发提升。
+- **防循环。** 同一条消息转进同一个线程只算一次，按 `(messageRef, 目标线程)` 去重。被转发的内容再转发时，来源仍指向最初那条消息。
+- **预算。** Bot 转发和 `open_thread` 扣同一个 root 预算（D3）。owner 转发不扣。
+- 验收用例包括：
+  - `main` 里的话被转进线程后，只在目标线程触发回复；
+  - 转发 Bot 回复时，接收方看到的是数据标记；
+  - 重复转发被去重；
+  - Bot 无法引用别的线程或伪造原文。
+
 **D5. 跨 Bot 委派在 B 侧是一个线程。**
 
 - B 收到的 `bot_request` 链（请求 Turn 及其 continuation）属于 B 的一个 `delegation` 线程，标题取 D3 的 `title`。
@@ -117,6 +136,7 @@ owner 会同时和同一个 Bot 开几个话题。线程就是这些话题的信
   - `closeThread(threadId)`：排队中的 Turn 走现有的取消仲裁，`main` 拒绝关闭。
   - `reopenThread(threadId)`。
   - `markThreadViewed(threadId, at)`。
+  - `forward(messageRef, { botId, threadId? })`（D4b）。
 - `isAutonomous` 增加 `source === 'thread_open'` 及其后续 Turn（`priority.ts:5-7`）。这样 Bot 自己开的线程不会挡在 owner 输入前面；owner 开的线程按普通用户输入排队。
 
 **D8. routine 的线程。**
