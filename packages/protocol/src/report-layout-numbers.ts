@@ -1,0 +1,157 @@
+/**
+ * Number allow-list for model-written report text (`dynamic_report.v1`, L1).
+ *
+ * Every number the model writes in a heading, `narrative` or `callout` must be
+ * a value the model could see in the evidence of the blocks it cites, as
+ * displayed: the evidence value, scaled to the token's unit, must round to the
+ * token at the token's own number of decimal places. The host supplies the
+ * evidence (AiphaBee cloud: the model-view projection of the block's source
+ * tool result; device and BYOK Bots: the numbers the model saw for that
+ * block). The model may not derive new numbers, such as the difference of two
+ * growth rates.
+ */
+
+/** How an evidence value is expressed. A growth rate of 12.3% is `{ value: 12.3, unit: "percent" }` or `{ value: 0.123, unit: "ratio" }`. */
+export type ReportEvidenceUnit = "plain" | "percent" | "ratio";
+
+export interface ReportEvidenceNumber {
+  readonly value: number;
+  readonly unit: ReportEvidenceUnit;
+}
+
+export interface ReportNumberContext {
+  /** Evidence of the blocks the text may rely on. */
+  readonly evidence: readonly ReportEvidenceNumber[];
+  /** Security codes of the report's subjects, e.g. `00700`, `600519`; matched on digits without leading zeros. */
+  readonly subjectCodes: readonly string[];
+  /** Number of distinct subjects; an integer count of `只` / `家` up to this is exempt. */
+  readonly subjectCount: number;
+}
+
+export interface ReportNumberToken {
+  /** The token as written, e.g. `12.3%`, `1.2亿`, `-5`. */
+  readonly text: string;
+  readonly value: number;
+  readonly decimals: number;
+  readonly signed: boolean;
+  readonly unit: ReportTokenUnit;
+  /** For `scaled`: the multiplier of the written unit (亿 = 1e8, bn = 1e9, …); 1 otherwise. */
+  readonly scale: number;
+}
+
+export type ReportTokenUnit = "none" | "percent" | "multiple" | "scaled";
+
+const SCALES: Readonly<Record<string, number>> = {
+  万亿: 1e12,
+  亿: 1e8,
+  万: 1e4,
+  bn: 1e9,
+  b: 1e9,
+  m: 1e6,
+  k: 1e3,
+};
+
+// Removed before scanning: full dates, year-month, Chinese dates, `<0.01%` display floors.
+const DATE_PATTERNS: readonly RegExp[] = [
+  /\d{4}-\d{1,2}-\d{1,2}/g,
+  /\d{4}\/\d{1,2}(?:\/\d{1,2})?/g,
+  /\d{4}年(?:\d{1,2}月(?:\d{1,2}日)?)?/g,
+  /\d{1,2}月\d{1,2}日/g,
+  /<0\.0*1%/g,
+];
+
+// sign, digits with optional thousands separators and decimals, optional unit.
+const TOKEN = /([+\-−]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*(万亿|亿|万|bn|%|倍|x|X|b|m|k)?/g;
+
+const ORDINAL_BEFORE = /(?:第|前|Top\s?|TOP\s?|No\.\s?|#)$/;
+const COUNT_AFTER = /^\s*(?:只|家)/;
+const LIST_MARKER_LINE = /^\s*$/;
+
+/** Extract the numbers that need evidence, after exemptions. */
+export function extractReportNumbers(text: string, context: Pick<ReportNumberContext, "subjectCodes" | "subjectCount">): ReportNumberToken[] {
+  let scrubbed = text;
+  for (const pattern of DATE_PATTERNS) scrubbed = scrubbed.replace(pattern, (match) => " ".repeat(match.length));
+  const codes = new Set(context.subjectCodes.map(codeDigits).filter((code) => code.length > 0));
+  const tokens: ReportNumberToken[] = [];
+  for (const match of scrubbed.matchAll(TOKEN)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const [, sign = "", whole = "", fraction, rawUnit] = match;
+    const before = scrubbed.slice(0, start);
+    const after = scrubbed.slice(end);
+    // Part of an identifier: FY25, H1, 1H25, Q3, b_xxx, 0700.HK, v2.
+    if (/[A-Za-z_]$/.test(before) && sign === "") continue;
+    if (rawUnit === undefined && /^[A-Za-z_]/.test(after)) continue;
+    if (rawUnit !== undefined && /^[bmkx]$/i.test(rawUnit) && /^[A-Za-z_]/.test(after)) continue;
+    if (/^\.[A-Za-z]/.test(after)) continue;
+    const digits = whole.replace(/,/g, "");
+    const decimals = fraction?.length ?? 0;
+    const value = Number(`${digits}${fraction === undefined ? "" : `.${fraction}`}`);
+    const unit = tokenUnit(rawUnit);
+    const integer = decimals === 0 && unit === "none";
+    // Years written alone.
+    if (integer && sign === "" && /^(19|20)\d{2}$/.test(digits)) continue;
+    // Subject codes.
+    if (integer && sign === "" && codes.has(codeDigits(digits))) continue;
+    // Ordinals and list numbering.
+    if (integer && ORDINAL_BEFORE.test(before)) continue;
+    const lineStart = before.slice(before.lastIndexOf("\n") + 1);
+    if (integer && LIST_MARKER_LINE.test(lineStart) && /^[.)、]/.test(after)) continue;
+    // Subject counts.
+    if (integer && COUNT_AFTER.test(after) && value <= context.subjectCount) continue;
+    tokens.push({
+      text: text.slice(start, end).trim(),
+      value: sign === "-" || sign === "−" ? -value : value,
+      decimals,
+      signed: sign !== "",
+      unit,
+      scale: rawUnit === undefined ? 1 : (SCALES[rawUnit] ?? 1),
+    });
+  }
+  return tokens;
+}
+
+function tokenUnit(raw: string | undefined): ReportTokenUnit {
+  if (raw === undefined) return "none";
+  if (raw === "%") return "percent";
+  if (raw === "倍" || raw === "x" || raw === "X") return "multiple";
+  return "scaled";
+}
+
+function codeDigits(code: string): string {
+  const digits = code.match(/\d+/)?.[0] ?? "";
+  return digits.replace(/^0+/, "");
+}
+
+/** Whether one evidence value, as displayed in the token's unit and precision, equals the token. */
+export function reportNumberMatches(token: ReportNumberToken, evidence: ReportEvidenceNumber): boolean {
+  const candidates = displayedValues(token, evidence);
+  const tolerance = 0.5 * 10 ** -token.decimals;
+  return candidates.some((candidate) => {
+    const compared = token.signed ? candidate : Math.abs(candidate);
+    const target = token.signed ? token.value : Math.abs(token.value);
+    return Math.abs(compared - target) <= tolerance + 1e-9 * Math.max(1, Math.abs(target));
+  });
+}
+
+function displayedValues(token: ReportNumberToken, evidence: ReportEvidenceNumber): number[] {
+  const { value, unit } = evidence;
+  switch (token.unit) {
+    case "percent":
+      return unit === "percent" ? [value] : unit === "ratio" ? [value * 100] : [];
+    case "multiple":
+      return unit === "plain" ? [value] : [];
+    case "scaled":
+      return unit === "plain" ? [value / token.scale] : [];
+    case "none":
+      return unit === "plain" ? [value] : unit === "percent" ? [value] : [];
+  }
+}
+
+/** The first number in `text` that no evidence supports, or null. */
+export function findUnsupportedReportNumber(text: string, context: ReportNumberContext): ReportNumberToken | null {
+  for (const token of extractReportNumbers(text, context)) {
+    if (!context.evidence.some((evidence) => reportNumberMatches(token, evidence))) return token;
+  }
+  return null;
+}
