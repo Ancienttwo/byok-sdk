@@ -13,7 +13,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { McpToolsetConfig } from '@byok-sdk/client';
 import { isRecord } from './mcp-store.ts';
-import type { McpToolsetsFile } from './types.ts';
+import type { ExternalEffectRefusalCode, McpToolsetsFile } from './types.ts';
 
 /**
  * The `serverInfo.name` of each external-effect server, read from its MCP `initialize` result:
@@ -31,7 +31,7 @@ const PROTOCOL_VERSION = '2025-06-18';
 /** The only variables the server sees: enough for a native executable to start, nothing of the Host's own. */
 const ENVIRONMENT = ['PATH', 'HOME', 'USERPROFILE', 'SystemRoot', 'TMPDIR', 'TEMP', 'TMP', 'LANG'] as const;
 
-export const EXTERNAL_EFFECT_REFUSAL_CODE = 'mcp_toolset_external_effect_server';
+export const EXTERNAL_EFFECT_REFUSAL_CODE: ExternalEffectRefusalCode = 'mcp_toolset_external_effect_server';
 
 export class McpToolsetExternalEffectError extends Error {
   readonly code = EXTERNAL_EFFECT_REFUSAL_CODE;

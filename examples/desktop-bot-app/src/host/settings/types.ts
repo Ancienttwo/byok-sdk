@@ -3,7 +3,6 @@ import type {
   McpToolsetConfig, McpToolsetLifecycleState, McpToolsetRefusalCode, RuntimeObservation,
   SkillEntryStatus, SkillRegistryErrorCode,
 } from '@byok-sdk/client';
-import type { EXTERNAL_EFFECT_REFUSAL_CODE } from './mcp-identify.ts';
 
 /** Optional params for `settings.device`; `checkAuth: true` runs one fresh detection with the login probe. */
 export interface DeviceParams {
@@ -94,7 +93,7 @@ export interface ToolsetRegistryView {
 }
 
 /** Refused before the SDK sees the config: a server that reports itself as an external-effect server (ADR-058 D6). */
-export type ExternalEffectRefusalCode = typeof EXTERNAL_EFFECT_REFUSAL_CODE;
+export type ExternalEffectRefusalCode = 'mcp_toolset_external_effect_server';
 
 export type DesktopMcpToolsetRefusalCode = McpToolsetRefusalCode | ExternalEffectRefusalCode
   | 'mcp_toolset_server_name_collision' | 'mcp_toolset_in_use';
