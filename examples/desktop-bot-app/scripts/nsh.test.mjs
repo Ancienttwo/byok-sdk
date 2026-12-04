@@ -7,7 +7,7 @@ import test from 'node:test';
 import {
   assertNshVersion,
   buildCliFromSourceEnv,
-  D2_DECLARED_CAPABILITIES,
+  DECLARED_CAPABILITIES,
   loadPin,
   packageConfig,
   pinnedInstallRoot,
@@ -238,14 +238,15 @@ test('the packaging guard locks the release runner build and records compiled cr
   }
 });
 
-test('verifyCapabilitiesAgainstGolden validates D2 golden equality and rejects widened permissions', () => {
+test('verifyCapabilitiesAgainstGolden validates the ADR-055 D1 golden and rejects widened or missing permissions', () => {
   const golden = {
     network: { hosts: [], http: [] },
     process: { execute: [], exit: false, env: [] },
     fs: { read: [], write: [] },
     statusBar: false,
-    clipboard: false,
+    clipboard: true,
     picker: false,
+    notifications: true,
     application: true,
     openUrl: { schemes: ['https'] },
   };
@@ -272,6 +273,16 @@ test('verifyCapabilitiesAgainstGolden validates D2 golden equality and rejects w
     () => verifyCapabilitiesAgainstGolden(widenedHost, widenedHost),
     /forbids host/i,
   );
+
+  // ADR-055: the badge and the Copy button need their capabilities; the other device capabilities stay off.
+  const noBadge = { ...structuredClone(golden), notifications: false };
+  assert.throws(() => verifyCapabilitiesAgainstGolden(noBadge, noBadge), /notifications: true/);
+  const noClipboard = { ...structuredClone(golden), clipboard: false };
+  assert.throws(() => verifyCapabilitiesAgainstGolden(noClipboard, noClipboard), /clipboard: true/);
+  for (const key of ['picker', 'share', 'speech', 'audio', 'statusBar']) {
+    const widened = { ...structuredClone(golden), [key]: true };
+    assert.throws(() => verifyCapabilitiesAgainstGolden(widened, widened), new RegExp(`forbids ${key}`));
+  }
 });
 
 test('verifyBundleSources rejects a source map module from a forbidden package root', () => {
@@ -403,7 +414,7 @@ test('verifyBundle checks every split chunk and map and resolves map sources aga
   }
 });
 
-test('verifyBundle rejects Gallery modules and text, openUrl outside src/links.ts, links="open", and maps without sourcesContent', () => {
+test('verifyBundle rejects Gallery modules and text, openUrl outside src/links.ts, links="open", Clipboard and Notifications beyond ADR-055, and maps without sourcesContent', () => {
   const root = mkdtempSync(join(tmpdir(), 'byok-nsh-isolation-test-'));
   try {
     const bundle = join(root, 'bundle.js');
@@ -428,6 +439,23 @@ test('verifyBundle rejects Gallery modules and text, openUrl outside src/links.t
     assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), /openUrl in src\/features\/conversation\/Composer\.tsx/);
     write('export {};', { 'src/ui/MarkdownView.tsx': markdown.replace('"report"', '"open"') });
     assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), /links="open" in src\/ui\/MarkdownView\.tsx/);
+
+    // ADR-055: the Copy button only writes the clipboard, and only the badge uses Notifications, each in its one module.
+    const copyButton = 'import { Clipboard } from "nsh";\nexport const copy = (text: string) => Clipboard.writeText(text);';
+    const badge = 'import { Notifications } from "nsh";\nexport const badge = (n: number) => Notifications.setBadge(n);';
+    write('export {};', { 'src/ui/CopyButton.tsx': copyButton, 'src/desktop.ts': badge });
+    verifyBundle(bundle, { repoRoot: root, appDir: root });
+    const rejects = (sources, pattern) => {
+      write('export {};', sources);
+      assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), pattern);
+    };
+    rejects({ 'src/features/settings/AgentsPanel.tsx': copyButton }, /import Clipboard in src\/features\/settings\/AgentsPanel\.tsx/);
+    rejects({ 'src/ui/CopyButton.tsx': copyButton.replace('writeText(text)', 'readText()') }, /Clipboard\.readText in src\/ui\/CopyButton\.tsx/);
+    rejects({ 'src/ui/CopyButton.tsx': copyButton.replace('{ Clipboard }', '{ Clipboard as C }') }, /: Clipboard in src\/ui\/CopyButton\.tsx/);
+    rejects({ 'src/ui/CopyButton.tsx': `${copyButton}\nexport const board = Clipboard;` }, /: Clipboard in src\/ui\/CopyButton\.tsx/);
+    rejects({ 'src/store.ts': 'import * as nsh from "nsh";\nexport const x = nsh["Clipboard"];' }, /: Clipboard in src\/store\.ts/);
+    rejects({ 'src/desktop.ts': badge.replace('setBadge(n)', 'show({ id: "a", title: "b" })') }, /Notifications\.show in src\/desktop\.ts/);
+    rejects({ 'App.tsx': badge }, /import Notifications in App\.tsx/);
     write('export {};', { 'src/ui/MarkdownView.tsx': markdown.replace('"report"', '{mode}') });
     assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), /links prop without a static value/);
     // A spread can supply links, alone or after links="report": a TextView needs links="report" after its last spread.
@@ -452,16 +480,16 @@ test('verifyBundle rejects Gallery modules and text, openUrl outside src/links.t
   }
 });
 
-test('verifyAppConfig requires the exact D2 capabilities and no updater.packages', () => {
-  verifyAppConfig({ name: 'BYOK Bots', capabilities: structuredClone(D2_DECLARED_CAPABILITIES) });
+test('verifyAppConfig requires the exact ADR-055 D1 capabilities and no updater.packages', () => {
+  verifyAppConfig({ name: 'BYOK Bots', capabilities: structuredClone(DECLARED_CAPABILITIES) });
   verifyAppConfig(JSON.parse(readFileSync(new URL('../nsh-app/nsh.json', import.meta.url), 'utf8')));
   assert.throws(
-    () => verifyAppConfig({ capabilities: { ...structuredClone(D2_DECLARED_CAPABILITIES), clipboard: true } }),
-    /D2 set exactly/,
+    () => verifyAppConfig({ capabilities: { ...structuredClone(DECLARED_CAPABILITIES), picker: true } }),
+    /ADR-055 D1 set exactly/,
   );
   assert.throws(
     () => verifyAppConfig({
-      capabilities: structuredClone(D2_DECLARED_CAPABILITIES),
+      capabilities: structuredClone(DECLARED_CAPABILITIES),
       updater: { url: 'https://example.com/latest.json', packages: { roots: [] } },
     }),
     /forbids updater\.packages/,
@@ -469,7 +497,7 @@ test('verifyAppConfig requires the exact D2 capabilities and no updater.packages
 });
 
 test('NSH package updater config comes from the env pair', () => {
-  const source = { capabilities: D2_DECLARED_CAPABILITIES, features: ['plot'] };
+  const source = { capabilities: DECLARED_CAPABILITIES, features: ['plot'] };
   const publicKey = 'fixture-public-key';
   const feed = BYOK_UPDATE_FEED_URL => ({ BYOK_UPDATE_FEED_URL, BYOK_UPDATE_PUBLIC_KEY: publicKey });
   assert.strictEqual(packageConfig(source, {}), source);

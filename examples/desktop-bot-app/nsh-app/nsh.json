@@ -8,7 +8,9 @@
     "application": true,
     "openUrl": {
       "schemes": ["https"]
-    }
+    },
+    "notifications": true,
+    "clipboard": true
   },
   "tailwind": {
     "fontFamily": {

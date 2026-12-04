@@ -3,7 +3,7 @@ import { t } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import type { RuntimeView } from "../../../../src/host/settings/types.ts";
 import { openSettings, selectSettingsAgent, settingsAgent } from "../../store.ts";
-import { Badge, Button, Empty, Icon, ListItem, Notice, SettingsGroup, Surface } from "../../ui/index.ts";
+import { Badge, Button, CopyButton, Empty, Icon, ListItem, Notice, SettingsGroup, Surface } from "../../ui/index.ts";
 import {
   runtimeDisplayName,
   runtimeOutcomeText,
@@ -158,11 +158,18 @@ function AgentDetail(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "o
                 <View testID={`settings-agent-${id()}-signin-note`}>
                   <Text class="text-sm text-foreground">{t("agents.signInCommand")}</Text>
                 </View>
-                <Surface tone="muted" class="self-start px-2.5 py-1">
-                  <View testID={`settings-agent-${id()}-signin-cmd`} selectable>
-                    <Text class="font-mono text-xs text-foreground">{known()}</Text>
-                  </View>
-                </Surface>
+                <View class="flex-row flex-wrap items-start gap-2">
+                  <Surface tone="muted" class="px-2.5 py-1">
+                    <View testID={`settings-agent-${id()}-signin-cmd`} selectable>
+                      <Text class="font-mono text-xs text-foreground">{known()}</Text>
+                    </View>
+                  </Surface>
+                  <CopyButton
+                    testID={`settings-agent-${id()}-signin-copy`}
+                    text={known()}
+                    accessibilityLabel={t("agents.copyCommand")}
+                  />
+                </View>
               </View>
             </Row>
           )}

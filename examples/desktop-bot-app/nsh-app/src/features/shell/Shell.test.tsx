@@ -206,6 +206,68 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(trayLabels(trays).slice(0, 2)).toEqual(["● Active tasks: 0", "3 approvals needed"]);
   });
 
+  test("the app-icon badge follows the Bot list's pending approvals total and clears at 0 (ADR-055 D2)", async () => {
+    const calls: { method: string; params: any }[] = [];
+    // `k8.view` answers from these rows on each read, so changing them and reading again moves the total.
+    const bots = [{ ...BOT_A }, { ...BOT_B }];
+    const badges: number[] = [];
+    const trays: unknown[] = [];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 820,
+      modules: {
+        ...botShell(calls, bots),
+        nsh: { "Notifications.setBadge": (count: number) => void badges.push(count) },
+        "nsh/desktop": { "Tray.set": (options: unknown) => trays.push(options) },
+      },
+    });
+    await app.waitFor("id:conv-bot-bot-a");
+    await app.waitUntil(() => badges.length > 0);
+    expect(badges).toEqual([0]);
+
+    bots[0]!.pendingApprovals = 2;
+    await app.press("id:conv-bot-bot-b");
+    await app.waitFor("id:conv-bot-bot-a-approvals");
+    await app.waitUntil(() => badges.at(-1) === 2);
+    // One number in three places: the row's badge, the tray line and the app icon.
+    expect(app.accessibility("id:conv-bot-bot-a-approvals")?.label).toBe("2 approvals pending");
+    expect(trayLabels(trays)).toContain("2 approvals needed");
+
+    bots[0]!.pendingApprovals = 0;
+    await app.press("id:conv-bot-bot-a");
+    await app.waitUntil(() => badges.at(-1) === 0);
+    expect(app.shows("id:conv-bot-bot-a-approvals")).toBe(false);
+    // Each change sets the badge once; resyncs of the menus with the same total leave it alone.
+    expect(badges).toEqual([0, 2, 0]);
+  });
+
+  test("a platform that refuses the badge shows nothing about it and keeps the tray line (ADR-055 D2)", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const trays: unknown[] = [];
+    let refused = 0;
+    const app = await open("../../../App.tsx", {
+      platform: "linux",
+      width: 1280,
+      height: 820,
+      modules: {
+        ...botShell(calls, [{ ...BOT_A, pendingApprovals: 1 }, BOT_B]),
+        nsh: {
+          "Notifications.setBadge": () => {
+            refused += 1;
+            throw Object.assign(new Error("notifications are not granted"), { code: "ERR_ACCESS_DENIED" });
+          },
+        },
+        "nsh/desktop": { "Tray.set": (options: unknown) => trays.push(options) },
+      },
+    });
+    await app.waitFor("id:conv-bot-bot-a-approvals");
+    await app.waitUntil(() => trayLabels(trays).includes("1 approval needed"));
+    await app.waitUntil(() => refused > 0);
+    expect(app.shows("role:alert")).toBe(false);
+    expect(app.texts().join(" ")).not.toContain("not granted");
+  });
+
   test("Settings mode replaces the sidebar with its pages, keeps each page's cards, and Back returns to the Bots", async () => {
     const calls: { method: string; params: any }[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 820, modules: botShell(calls) });

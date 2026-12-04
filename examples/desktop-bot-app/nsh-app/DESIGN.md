@@ -356,7 +356,7 @@ Written before the P3 Bot list, tray and inspector Activity changes (`ShellSideb
 
 - **The number**: `k8.view`'s `BotView.pendingApprovals` (#2698 D2), the sum of `summary.pendingApprovals` over the
   `activity.cards` whose `botId` is that Bot. Each Bot row shows its own; the store's `totalPendingApprovals()` sums them
-  for the tray. Nothing else counts approvals.
+  for the tray and the app-icon badge. Nothing else counts approvals.
 - **Bot row**: the second line starts with a status glyph (StatusGlyphs board): `!` in `warning` while the Bot has
   pending approvals or waits for an answer, `▲` in `destructive` when its runtime is unavailable, `◐` / `↻` / `■`
   muted for working, profile updating and archived, none when idle. Only the states that need the reader are coloured.
@@ -364,8 +364,11 @@ Written before the P3 Bot list, tray and inspector Activity changes (`ShellSideb
   label adds the count in words (`2 approvals pending`), so neither the glyph nor the badge relies on color or shape.
 - **Tray**: below the status line, `1 approval needed` / `N approvals needed` while the total is above 0; choosing it
   shows the window and selects the first Bot (in `k8.view` order) that has one.
-- **Dock / taskbar badge**: not shown. NSH's only app-icon badge is `Notifications.setBadge`, which needs the
-  `notifications` capability; ADR-052 D2 fixes this app's capabilities without it.
+- **Dock / taskbar badge** (ADR-055 D2): the same total on the app icon through `Notifications.setBadge`, set by
+  `syncDesktopChrome` in `desktop.ts` next to the tray from the same `totalPendingApprovals()`, and cleared at 0. The
+  Dock on macOS (no permission asked), the taskbar button on Windows (up to `99+`; hidden with small taskbar buttons),
+  Unity-launcher docks on Linux, nothing elsewhere. A refusal or an unsupported platform is ignored without a message:
+  the Bot list and the tray always carry the same number. The app shows no system notifications (ADR-055).
 - **Inspector › Activity** (selected Bot only; none selected shows the inspector's "Select a Bot" line): from the store's
   one `activity.cards` load, the cards whose `botId` is the selected Bot. **Needs you** lists the cards with pending
   approvals, each with its pending requests and their Approve / Reject; **Tasks** lists every card of the Bot as
@@ -378,6 +381,7 @@ Written before the P3 Bot list, tray and inspector Activity changes (`ShellSideb
 | --- | --- | --- |
 | A Bot's pending count changes (a request arrives, either entry decides it) | The row's glyph and `Badge` swap in place on the next `k8.view` read (each Host state hint, the 1.5 s busy reread); the badge mounts and unmounts at once, without enter animation; the row keeps its height (the badge sits in the trailing column under the time) | Identical; glyph, count and the label's words always shown |
 | Tray approvals line appears, changes or leaves | The native tray menu is rebuilt from the same store state as the application menu (`syncDesktopChrome`); the OS draws it | The OS menu follows the system's reduced-motion setting |
+| App-icon badge appears, changes or clears | `Notifications.setBadge(total)` only when the total changes, in the same `syncDesktopChrome` pass as the tray; the OS draws the badge (Dock bounce and toasts are never used) | The OS's own drawing; no app animation either way |
 | Activity tab cards arriving, updating or leaving | Two `List`s (`viewport="parent"`) keyed by `taskId`, Needs you and Tasks; each recycled cell mounts its card by the current `taskId`; rows insert and update without enter animation; a decided approval moves from Needs you to its task in the same reload | No animation either way; content is the same |
 | A task's steps expand / collapse | `Disclosure` (`Collapsible reveal={!reduceMotion()}`); the expanded set stays in the store by `taskId` | `reveal={false}`: expands and collapses at once |
 | Task status and running time | Glyph plus label swap (`◐ Working` → `✓ Done` / `▲ …` / `■ …`); the running time is text that follows each `k8.view` read, without a ticking animation | Identical; status never relies on color alone |
@@ -555,8 +559,15 @@ the app's name comes from `brand.productName` (`%{product}`).
 - **Agents**: master/detail. "Uses your sign-in" lists the CLIs, "Uses your API key" holds Pi, which opens Pi API keys.
   The detail pane shows the selected agent's status, a notice for a status that waits on the user, Version and Sign-in
   rows, Technical details, and the sign-in action: a known login command (Claude Code, Codex) shows as selectable text
-  with "run it in Terminal, then Check again" (no Copy button: ADR-052 D2 grants no clipboard capability); other CLIs
-  get Check again only. Check again in the intro and in the pane run the same `checkAuth` read.
+  with "run it in Terminal, then Check again", and a `CopyButton` (`src/ui/CopyButton.tsx`, ADR-055 D3) beside it
+  that writes the command to the clipboard on press; other CLIs get Check again only. Check again in the intro and in
+  the pane run the same `checkAuth` read.
+- **Copy** (`CopyButton`, the app's only clipboard write; it never reads the clipboard): an `outline` `sm` `Button`
+  labelled "Copy", whose accessible label names what it copies ("Copy sign-in command"). The command stays selectable
+  next to it. NSH reports a write as `written`, `failed` or `requested` (the platform does not say: Linux) and never
+  reads back, so the button says "✓ Copied" for 2 s only after `written`; `failed` or a refusal shows "Couldn't copy.
+  Select the text and copy it yourself." under the button as `role="alert"` text until the next press; `requested` leaves
+  the button as it was. No Toast: the confirmation stays next to the control that caused it.
 - **Pi API keys**: breadcrumb Agents › Pi › API keys with Reload and Add key; the providers list on the left, the
   provider form on the right; the secret rules of ADR-052 D2 option A are unchanged.
 - **Skills**: Library (each skill with its kind, who uses it, status, Remove; hashes and check codes in Technical details)
@@ -582,6 +593,7 @@ the app's name comes from `brand.productName` (`%{product}`).
 | Master/detail selection (Agents, MCP, Pi API keys) | `ListItem` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) on the selected `bg-sidebar-accent` row; the detail pane swaps at once; the selection lives in `store.ts` | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
 | Technical details open / close | `Disclosure` (`Collapsible reveal={!reduceMotion()}`); the open set lives in `store.ts` by key, so a page switch keeps it | `reveal={false}`: opens and closes at once |
 | Status changes (agents, health checks, skills, toolsets) | `Badge` swap: glyph + label, tint only for `warning` / `danger` | Instant swap; symbol and label always shown |
+| Copy pressed (Settings › Agents login command) | `Button` `outline` `sm` press (`MOTION_CLASSES.buttonPress`, `duration-150`, scale `0.97`); on `written` the label swaps in place to `✓ Copied` (same width class, no layout shift) inside a polite live region and swaps back after 2 s; a failure adds `role="alert"` text below without animation | `motion-reduce:` press scale `1.0`; label swap and alert text identical (no animation either way) |
 | Switches, segmented theme control, selects, checkboxes | Their `src/ui` motion (`switchThumb`, `Tabs` sliding thumb, `popupTransition`, checkbox wash) | Each control's own reduced-motion rule |
 | Confirmations (Remove skill, Restart and update) | `Dialog role="alertdialog"` with `animation={dialogAnimation()}`; focus starts on the safe button and returns to the opener | `dialogAnimation()` resolves to `"none"` |
 | Drag / swipe / throw | None on these pages (the dreaming model order is set by choosing, not dragging) | N/A |
