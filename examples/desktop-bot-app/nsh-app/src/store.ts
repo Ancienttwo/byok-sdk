@@ -1,4 +1,5 @@
 import { formatListTime, formatNumber, t } from "./i18n.ts";
+import brand from "../../brand.config.ts";
 import { errorText, restartSeconds } from "./statusCopy.ts";
 import { ByokShell } from "byok-nsh-adapter";
 import { appInfo, batch, resource, setColorScheme, signal, untracked } from "nsh";
@@ -1012,14 +1013,16 @@ export function hideMainWindow(): void {
 /** A start refusal has no supervisor state, so the sidebar and tray report its coded error. */
 function hostlessStatus(start: ShellStart): string {
   return start.status === "failed"
-    ? t("host.stoppedWithError", { error: errorText(start.error.code) })
-    : t("host.startingDetail");
+    ? t("host.stoppedWithError", { product: brand.productName, error: errorText(start.error.code) })
+    : t("host.startingDetail", { product: brand.productName });
 }
 
 export function describeHostState(host: SupervisedHostState | null, start: ShellStart): string {
   if (host === null) return hostlessStatus(start);
-  if (host.state === "restarting") return t("host.restartingDetail", { seconds: restartSeconds(host) });
-  return t("host." + host.state + "Detail");
+  if (host.state === "restarting") {
+    return t("host.restartingDetail", { product: brand.productName, seconds: restartSeconds(host) });
+  }
+  return t("host." + host.state + "Detail", { product: brand.productName });
 }
 
 export function trayStatusLabel(state: SupervisedHostState | null, start: ShellStart): string {

@@ -610,7 +610,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.texts().join(" ")).not.toContain("Snapshot directory locked");
     expect(app.enabled("id:recovery-start-fresh")).toBe(true);
 
-    // Start fresh… confirms and calls shell.startFresh; the menu's Restart Host stays off while it hands over.
+    // Start fresh… confirms and calls shell.startFresh; the menu's Restart BYOK Bots stays off while it hands over.
     await app.press("id:recovery-start-fresh");
     await app.waitFor("id:recovery-start-fresh-dialog");
     expect(app.accessibility("id:recovery-start-fresh-dialog")?.role).toBe("alertdialog");
@@ -727,7 +727,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitUntil(() => !app.enabled("id:recovery-export-diagnostics"));
   });
 
-  test("blocks the menu's Restart Host while shell.restore is in flight and re-enables it on refusal", async () => {
+  test("blocks the menu's Restart BYOK Bots while shell.restore is in flight and re-enables it on refusal", async () => {
     const stoppedHost: SupervisedHostState = {
       state: "stopped",
       pid: 4100,
@@ -824,7 +824,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.press("id:recovery-restart");
     await app.waitUntil(() => restartCalls === 1);
 
-    // The application menu's Restart Host shortcut reaches the same guarded store command.
+    // The application menu's Restart BYOK Bots shortcut reaches the same guarded store command.
     await app.keyboard.press("mod+shift+r");
     await app.waitUntil(() => restartCalls === 2);
   });
@@ -977,19 +977,19 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
   const shortcuts = (entries: readonly Entry[]) => entries.filter((entry) => entry.shortcut).map((entry) => `${entry.label} ${entry.shortcut}`);
 
   test("trayStatusLabel and describeHostState map all Host states", () => {
-    expect(trayStatusLabel(null, PENDING)).toBe("Host starting");
-    expect(trayStatusLabel(null, START_FAILED)).toBe("Host stopped: The Host is not running.");
-    expect(trayStatusLabel({ state: "starting", pid: 7 }, STARTED)).toBe("Host starting");
+    expect(trayStatusLabel(null, PENDING)).toBe("Starting BYOK Bots");
+    expect(trayStatusLabel(null, START_FAILED)).toBe("BYOK Bots stopped: The app has stopped running.");
+    expect(trayStatusLabel({ state: "starting", pid: 7 }, STARTED)).toBe("Starting BYOK Bots");
     expect(trayStatusLabel({ state: "running", pid: 7, activeWork: 2 }, STARTED)).toBe("Active tasks: 2");
-    expect(trayStatusLabel({ state: "restarting", inMs: 1200, reason: "crash" }, STARTED)).toBe("Host restarting in 2 s");
-    expect(trayStatusLabel({ state: "stopped", pid: 7, reason: "schema mismatch", storeRefused: true }, STARTED)).toBe("Host stopped");
-    expect(trayStatusLabel({ state: "failed", reason: "exit 1" }, STARTED)).toBe("Host failed");
+    expect(trayStatusLabel({ state: "restarting", inMs: 1200, reason: "crash" }, STARTED)).toBe("BYOK Bots restarts in 2 s");
+    expect(trayStatusLabel({ state: "stopped", pid: 7, reason: "schema mismatch", storeRefused: true }, STARTED)).toBe("BYOK Bots stopped");
+    expect(trayStatusLabel({ state: "failed", reason: "exit 1" }, STARTED)).toBe("BYOK Bots stopped working");
 
-    expect(describeHostState(null, PENDING)).toBe("Host starting");
-    expect(describeHostState(null, START_FAILED)).toBe("Host stopped: The Host is not running.");
-    expect(describeHostState({ state: "running", pid: 7, activeWork: 0 }, STARTED)).toBe("Host running");
-    expect(describeHostState({ state: "restarting", inMs: 1200, reason: "oops" }, STARTED)).toBe("Host restarting in 2 s");
-    expect(describeHostState({ state: "failed", reason: "boom" }, STARTED)).toBe("Host failed");
+    expect(describeHostState(null, PENDING)).toBe("Starting BYOK Bots");
+    expect(describeHostState(null, START_FAILED)).toBe("BYOK Bots stopped: The app has stopped running.");
+    expect(describeHostState({ state: "running", pid: 7, activeWork: 0 }, STARTED)).toBe("BYOK Bots is running");
+    expect(describeHostState({ state: "restarting", inMs: 1200, reason: "oops" }, STARTED)).toBe("BYOK Bots restarts in 2 s");
+    expect(describeHostState({ state: "failed", reason: "boom" }, STARTED)).toBe("BYOK Bots stopped working");
   });
 
   test("the tray shows the status, Open, Settings… and Quit", () => {
@@ -1020,7 +1020,7 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
     expect([shown, pages, quit]).toEqual([1, [undefined], 1]);
 
     const startFailed = buildTrayMenuItems(menuOptions({ host: null, start: START_FAILED })) as Entry[];
-    expect(startFailed[0]!.label).toBe("■ Host stopped: The Host is not running.");
+    expect(startFailed[0]!.label).toBe("■ BYOK Bots stopped: The app has stopped running.");
   });
 
   test("the tray adds the approvals line under the status while any Bot has one, singular and plural (#2698)", () => {
@@ -1056,7 +1056,7 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
     // macOS quits through the Quit role item; elsewhere the menu carries its own Quit with Ctrl+Q.
     expect(shortcuts(submenu(items, "BYOK Bots"))).toEqual([
       "Settings… mod+,",
-      "Restart Host mod+shift+r",
+      "Restart BYOK Bots mod+shift+r",
       ...(platform.os === "macos" ? [] : ["Quit BYOK Bots mod+q"]),
     ]);
     expect(submenu(items, "BYOK Bots").some((entry) => entry.label === "Check for Updates…")).toBe(true);
@@ -1093,9 +1093,9 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
     expect(submenu(buildApplicationMenuItems(menuOptions({ canStopTurn: true })), "Bot").find((entry) => entry.label === "Stop Turn")?.disabled).toBe(false);
 
     const busy = buildApplicationMenuItems(menuOptions({ host: { state: "failed", reason: "exit" }, recoveryBusy: true }));
-    expect(submenu(busy, "BYOK Bots").find((entry) => entry.label === "Restart Host")?.disabled).toBe(true);
+    expect(submenu(busy, "BYOK Bots").find((entry) => entry.label === "Restart BYOK Bots")?.disabled).toBe(true);
     const starting = buildApplicationMenuItems(menuOptions({ host: { state: "starting", pid: 7 } }));
-    expect(submenu(starting, "BYOK Bots").find((entry) => entry.label === "Restart Host")?.disabled).toBe(true);
+    expect(submenu(starting, "BYOK Bots").find((entry) => entry.label === "Restart BYOK Bots")?.disabled).toBe(true);
   });
 
   test("appMenuSections lists each menu's own items without the platform's role items", () => {

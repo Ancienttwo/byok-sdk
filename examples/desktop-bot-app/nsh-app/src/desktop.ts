@@ -121,7 +121,7 @@ export function buildApplicationMenuItems(options: ApplicationMenuBuildOptions):
         { label: t("menu.checkUpdates"), onSelect: () => options.onOpenSettings("updates") },
         { type: "separator" },
         {
-          label: t("host.restart"),
+          label: t("host.restart", { product: options.productName }),
           shortcut: "mod+shift+r",
           disabled: !canRestart,
           onSelect: options.onRestartHost,
