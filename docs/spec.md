@@ -5382,7 +5382,7 @@ block, 16 KiB spec, 64 KiB payload, 2 KiB envelope. Bytes are UTF-8 bytes of
 
 | Code | Detail |
 | --- | --- |
-| `REPORT_SPEC_INVALID` | `{ field, rule }`; `rule` is one of `REPORT_SPEC_RULES` and `field` is a path such as `elements[5].props.markdown` |
+| `REPORT_SPEC_INVALID` | `{ field, rule }`; `rule` is one of `REPORT_SPEC_RULES` and `field` is a path such as `elements[5].props.markdown`. Rule `schema` has `issues` in place of `field`: every field the schema refuses, each `{ field, problem, expected? }` (see below) |
 | `REPORT_NARRATIVE_UNSUPPORTED_NUMBER` | `{ field, token }`: a number in model text that no evidence supports |
 | `REPORT_PAYLOAD_LIMIT` | the payload exceeds `maxPayloadBytes`; a Host also refuses a payload whose envelope does not fit (`reportEnvelopeFits`) with it |
 | `REPORT_NO_READY_BLOCK` | no block is `ready` |
@@ -5390,7 +5390,16 @@ block, 16 KiB spec, 64 KiB payload, 2 KiB envelope. Bytes are UTF-8 bytes of
 
 `validateReportLayout(input, hooks)` checks spec bytes, the schema, the tree,
 nesting, block references, raw HTML and forbidden terms, then numbers, in that
-order, and returns the first failure so the model fixes one field at a time.
+order, and returns the first failing rule. Every rule but `schema` names one
+field. A `schema` failure lists every field the schema refuses, in schema
+order, so the model fixes them in one call: `problem` is one of
+`REPORT_SCHEMA_PROBLEMS` (`missing` for an absent required field, `unknown`
+for a field the object does not have, one issue per field, or `type`,
+`value`, `format`, `too_small`, `too_big` for a present field), and
+`expected` says what the schema takes there (`array`, `"primary" |
+"compact"`, `at most 80 characters`; absent for `unknown`). A Host passes the
+list on; the desktop Host returns one issue per field, up to its tool-failure
+issue limit.
 Block failure codes have one format, `/^[A-Z][A-Z0-9_]{2,63}$/`; each Host
 owns its closed list.
 
@@ -5407,9 +5416,11 @@ owns its closed list.
   once after a list or chain applies to every bare number in it, where the
   numbers are joined only by `、`, `,`, `，`, `→`, `~`, `～`, `–`, `—`, `to`,
   or `至` / `到` with an optional direction verb (`增`, `降`, `升`, `减`, `涨`,
-  `跌`) before it (`13,900、14,870、17,480 百万`, `14.87 → 16.21bn`,
-  `980 增至 1,520 百万`); a unit stated elsewhere, such as in a heading, does
-  not. Markdown emphasis around a number (`**13,900**`) is not part of it. Text without citations (the report
+  `跌`) before it, which may itself follow an adverb of at most three Han
+  characters (`13,900、14,870、17,480 百万`, `14.87 → 16.21bn`,
+  `980 增至 1,520 百万`, `13,900 逐年增至 17,480 百万`, `大幅降至`,
+  `进一步升至`); longer text or punctuation between the numbers ends the
+  chain. A unit stated elsewhere, such as in a heading, does not apply. Markdown emphasis around a number (`**13,900**`) is not part of it. Text without citations (the report
   title and subtitle, section headings and descriptions, tab labels) may use
   any block's evidence. Exempt everywhere: dates (`2025-06-30`, `2025/06`,
   month/day with a slash such as `9/7` (month 1–12, day 1–31; a fraction

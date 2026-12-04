@@ -95,8 +95,9 @@ const COUNT_AFTER = /^\s*(?:只|家)/;
 const PERIOD_AFTER = /^(?:\s*|-)(?:(?:sessions?|trading[\s-](?:days?|sessions?)|days?|weeks?|months?|quarters?|years?)(?![A-Za-z])|个交易日|交易日|个季度|季度|个月|日|天|周|月|年)/;
 const LIST_MARKER_LINE = /^\s*$/;
 // Between two numbers of one list or chain: `13,900、14,870`, `13,900, 14,870`, `14.87 → 15.42`, `18–19`, `13.9 to 17.5`,
-// `980 增至 1520`.
-const RUN_SEPARATOR = /^\s*(?:[、,，→~～–—]|to|[增降升减涨跌]?[至到])\s*$/;
+// `980 增至 1520`, and a direction verb after an adverb of at most three Han characters: `13,900 逐年增至 17,480`,
+// `大幅降至`, `进一步升至`. Longer text or punctuation between the numbers ends the chain.
+const RUN_SEPARATOR = /^\s*(?:[、,，→~～–—]|to|(?:\p{Script=Han}{0,3}[增降升减涨跌])?[至到])\s*$/u;
 // Markdown emphasis around a number (`**13,900**`, `*5%*`, `__7__`) is not part of it.
 const EMPHASIS = /\*{1,3}|_{2,3}/g;
 

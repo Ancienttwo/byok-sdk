@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "b24ec260799f5e0334666b0a14b299e59ee0c271f8e24ed946388d613998986f"
+    "snapshotSha256": "66470048e8b87ac2b1c7b6a76708cc0b4a2538769443f4ba4ff9cf5648de26dd"
   },
   "configFields": {
     "status": "tracked",
@@ -207,7 +207,7 @@
     {
       "id": "report-layout-entry",
       "impact": "additive",
-      "summary": "The new @byok-sdk/protocol/report-layout entry publishes the dynamic_report.v1 report layout layer (#2704): the spec, payload and envelope schemas, REPORT_LIMITS, validateReportLayout and its rule list, the number allow-list, composeReportPayload, single-block retryReportBlock with its pre-check canRetryReportBlock, buildReportEnvelope and its synchronous pre-write check reportEnvelopeFits. It depends only on zod. Nothing existing changes.",
+      "summary": "The new @byok-sdk/protocol/report-layout entry publishes the dynamic_report.v1 report layout layer (#2704): the spec, payload and envelope schemas, REPORT_LIMITS, validateReportLayout with its rule list and the field list of a schema refusal, the number allow-list, composeReportPayload, single-block retryReportBlock with its pre-check canRetryReportBlock, buildReportEnvelope and its synchronous pre-write check reportEnvelopeFits. It depends only on zod. Nothing existing changes.",
       "migration": "docs/spec.md#dynamic-report-layout-2704",
       "items": [
         "entry:@byok-sdk/protocol/report-layout",
@@ -215,6 +215,7 @@
         "export:@byok-sdk/protocol/report-layout#REPORT_LAYOUT_SCHEMA_VERSION",
         "export:@byok-sdk/protocol/report-layout#REPORT_LIMITS",
         "export:@byok-sdk/protocol/report-layout#REPORT_RETRY_RULES",
+        "export:@byok-sdk/protocol/report-layout#REPORT_SCHEMA_PROBLEMS",
         "export:@byok-sdk/protocol/report-layout#REPORT_SPEC_RULES",
         "export:@byok-sdk/protocol/report-layout#ReportBlockAttempt",
         "export:@byok-sdk/protocol/report-layout#ReportBlockRecord",
@@ -233,6 +234,8 @@
         "export:@byok-sdk/protocol/report-layout#ReportPayload",
         "export:@byok-sdk/protocol/report-layout#ReportResult",
         "export:@byok-sdk/protocol/report-layout#ReportRetryRule",
+        "export:@byok-sdk/protocol/report-layout#ReportSchemaIssue",
+        "export:@byok-sdk/protocol/report-layout#ReportSchemaProblem",
         "export:@byok-sdk/protocol/report-layout#ReportSpecRule",
         "export:@byok-sdk/protocol/report-layout#ReportTokenUnit",
         "export:@byok-sdk/protocol/report-layout#ReportValidationHooks",
@@ -1500,6 +1503,11 @@
       "entry": "report-layout-entry"
     },
     {
+      "item": "export:@byok-sdk/protocol/report-layout#REPORT_SCHEMA_PROBLEMS",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
       "item": "export:@byok-sdk/protocol/report-layout#REPORT_SPEC_RULES",
       "change": "added",
       "entry": "report-layout-entry"
@@ -1586,6 +1594,16 @@
     },
     {
       "item": "export:@byok-sdk/protocol/report-layout#ReportRetryRule",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportSchemaIssue",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportSchemaProblem",
       "change": "added",
       "entry": "report-layout-entry"
     },

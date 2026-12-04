@@ -586,6 +586,7 @@
 //   REPORT_LAYOUT_SCHEMA_VERSION -> dist/report-layout.d.ts
 //   REPORT_LIMITS -> dist/report-layout.d.ts
 //   REPORT_RETRY_RULES -> dist/report-layout.d.ts
+//   REPORT_SCHEMA_PROBLEMS -> dist/report-layout.d.ts
 //   REPORT_SPEC_RULES -> dist/report-layout.d.ts
 //   ReportBlockAttempt -> dist/report-layout.d.ts
 //   ReportBlockRecord -> dist/report-layout.d.ts
@@ -604,6 +605,8 @@
 //   ReportPayload -> dist/report-layout.d.ts
 //   ReportResult -> dist/report-layout.d.ts
 //   ReportRetryRule -> dist/report-layout.d.ts
+//   ReportSchemaIssue -> dist/report-layout.d.ts
+//   ReportSchemaProblem -> dist/report-layout.d.ts
 //   ReportSpecRule -> dist/report-layout.d.ts
 //   ReportTokenUnit -> dist/report-layout-numbers.d.ts
 //   ReportValidationHooks -> dist/report-layout.d.ts
@@ -7697,10 +7700,21 @@ export declare const reportEnvelope: z.ZodObject<{
     }, z.core.$strict>>;
 }, z.core.$loose>;
 export type ReportEnvelope = z.infer<typeof reportEnvelope>;
+export declare const REPORT_SCHEMA_PROBLEMS: readonly ["missing", "unknown", "type", "value", "format", "too_small", "too_big"];
+export type ReportSchemaProblem = (typeof REPORT_SCHEMA_PROBLEMS)[number];
+export interface ReportSchemaIssue {
+    field: string;
+    problem: ReportSchemaProblem;
+    expected?: string;
+}
 export type ReportLayoutError = {
     code: "REPORT_SPEC_INVALID";
+    rule: "schema";
+    issues: ReportSchemaIssue[];
+} | {
+    code: "REPORT_SPEC_INVALID";
     field: string;
-    rule: ReportSpecRule;
+    rule: Exclude<ReportSpecRule, "schema">;
 } | {
     code: "REPORT_NARRATIVE_UNSUPPORTED_NUMBER";
     field: string;
