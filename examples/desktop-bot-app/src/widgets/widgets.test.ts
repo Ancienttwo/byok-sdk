@@ -66,25 +66,25 @@ describe('golden fixtures', () => {
 describe('arguments', () => {
   const props = { columns: [{ key: 'a', label: 'A', type: 'text' }], rows: [] as Record<string, unknown>[] };
 
-  it('reports only widget_too_large over the byte cap, whatever else is wrong', () => {
-    expect(summary(render({ component: 'nope', props: 'x'.repeat(WIDGET_LIMITS.argsBytes) }))).toEqual(['widget_too_large', ' over-cap']);
+  it('reports only WIDGET_TOO_LARGE over the byte cap, whatever else is wrong', () => {
+    expect(summary(render({ component: 'nope', props: 'x'.repeat(WIDGET_LIMITS.argsBytes) }))).toEqual(['WIDGET_TOO_LARGE', ' over-cap']);
   });
 
   it.each([null, undefined, [], 'text', 1])('refuses %j', args => {
-    expect(summary(validateWidgetArgs(args))).toEqual(['widget_invalid', ' type']);
+    expect(summary(validateWidgetArgs(args))).toEqual(['WIDGET_INVALID', ' type']);
   });
 
   it('refuses deep nesting under the byte cap as invalid, and over it as too large', () => {
-    expect(summary(validateWidgetArgs({ component: 'text', props: nested(8_000) }))).toEqual(['widget_invalid', `/props${'/0'.repeat(7)} too-deep`]);
-    expect(summary(validateWidgetArgs({ component: 'text', props: nested(40_000) }))).toEqual(['widget_too_large', ' over-cap']);
+    expect(summary(validateWidgetArgs({ component: 'text', props: nested(8_000) }))).toEqual(['WIDGET_INVALID', `/props${'/0'.repeat(7)} too-deep`]);
+    expect(summary(validateWidgetArgs({ component: 'text', props: nested(40_000) }))).toEqual(['WIDGET_TOO_LARGE', ' over-cap']);
   });
 
   it('measures the same bytes as JSON.stringify', () => {
     const args = { component: 'nope', 'ké"y': ['漲😀\n\ud800', -0, 1.5e21, true, null, {}, []], pad: '' };
     args.pad = 'x'.repeat(WIDGET_LIMITS.argsBytes - Buffer.byteLength(JSON.stringify(args)));
-    expect(failure(validateWidgetArgs(args)).error).toBe('widget_unknown_component');
-    expect(failure(validateWidgetArgs({ ...args, pad: `${args.pad}x` })).error).toBe('widget_too_large');
-    expect(failure(validateWidgetArgs({ ...args, pad: `${args.pad}xx` })).error).toBe('widget_too_large');
+    expect(failure(validateWidgetArgs(args)).error).toBe('WIDGET_UNKNOWN_COMPONENT');
+    expect(failure(validateWidgetArgs({ ...args, pad: `${args.pad}x` })).error).toBe('WIDGET_TOO_LARGE');
+    expect(failure(validateWidgetArgs({ ...args, pad: `${args.pad}xx` })).error).toBe('WIDGET_TOO_LARGE');
   });
 
   it('counts an infinite number as the null that JSON.stringify writes, then refuses it', () => {
@@ -92,9 +92,9 @@ describe('arguments', () => {
     const args = { component: 'price_chart', props: {}, snapshotRef: { ...ref, input } };
     input.pad = 'x'.repeat(WIDGET_LIMITS.argsBytes - Buffer.byteLength(JSON.stringify(args)));
     expect(Buffer.byteLength(JSON.stringify(args))).toBe(32_768);
-    expect(summary(validateWidgetArgs(args))).toEqual(['widget_invalid', '/snapshotRef/input/numbers/0 not-plain-json']);
+    expect(summary(validateWidgetArgs(args))).toEqual(['WIDGET_INVALID', '/snapshotRef/input/numbers/0 not-plain-json']);
     input.pad += 'x';
-    expect(summary(validateWidgetArgs(args))).toEqual(['widget_too_large', ' over-cap']);
+    expect(summary(validateWidgetArgs(args))).toEqual(['WIDGET_TOO_LARGE', ' over-cap']);
   });
 
   it.each<[string, unknown]>([
@@ -102,7 +102,7 @@ describe('arguments', () => {
     ['object', Object.fromEntries(Array.from({ length: 200_000 }, (_, index) => [index, 0]))],
     ['string', 'x'.repeat(200_000)],
   ])('refuses a very large %s as too large', (_name, props) => {
-    expect(summary(validateWidgetArgs({ component: 'text', props }))).toEqual(['widget_too_large', ' over-cap']);
+    expect(summary(validateWidgetArgs({ component: 'text', props }))).toEqual(['WIDGET_TOO_LARGE', ' over-cap']);
   });
 
   it.each<[string, Record<string, unknown>, string]>([
@@ -110,7 +110,7 @@ describe('arguments', () => {
     ['a Date as snapshotRef.input', { props: {}, snapshotRef: { ...ref, input: new Date(0) } }, '/snapshotRef/input'],
     ['a class instance inside snapshotRef.input', { props: {}, snapshotRef: { ...ref, input: { a: [new URL('https://example.com')] } } }, '/snapshotRef/input/a/0'],
   ])('refuses %s', (_name, args, pointer) => {
-    expect(summary(validateWidgetArgs({ component: 'price_chart', ...args }))).toEqual(['widget_invalid', `${pointer} not-plain-json`]);
+    expect(summary(validateWidgetArgs({ component: 'price_chart', ...args }))).toEqual(['WIDGET_INVALID', `${pointer} not-plain-json`]);
   });
 
   it('refuses a Date in the record schema itself', () => {
@@ -135,7 +135,7 @@ describe('arguments', () => {
   it('refuses a number that JSON.parse made infinite', () => {
     const input = JSON.parse('{"a":[{"b":1e999}]}');
     expect(summary(validateWidgetArgs({ component: 'price_chart', props: {}, snapshotRef: { ...ref, input } })))
-      .toEqual(['widget_invalid', '/snapshotRef/input/a/0/b not-plain-json']);
+      .toEqual(['WIDGET_INVALID', '/snapshotRef/input/a/0/b not-plain-json']);
   });
 
   it('checks and keeps an own __proto__ cell like any other', () => {
@@ -145,8 +145,8 @@ describe('arguments', () => {
     const kept = table('__proto__', '{"__proto__":"x"}');
     expect(JSON.stringify(validateWidgetArgs(kept))).toBe(JSON.stringify({ ok: true, value: kept }));
     expect(advertised.safeParse(kept).success).toBe(true);
-    expect(summary(validateWidgetArgs(table('a', '{"__proto__":"x"}')))).toEqual(['widget_invalid', '/props/rows/0/__proto__ unknown-key']);
-    expect(summary(validateWidgetArgs(table('__proto__', '{"__proto__":{}}')))).toEqual(['widget_invalid', '/props/rows/0/__proto__ anyOf']);
+    expect(summary(validateWidgetArgs(table('a', '{"__proto__":"x"}')))).toEqual(['WIDGET_INVALID', '/props/rows/0/__proto__ unknown-key']);
+    expect(summary(validateWidgetArgs(table('__proto__', '{"__proto__":{}}')))).toEqual(['WIDGET_INVALID', '/props/rows/0/__proto__ anyOf']);
   });
 
   it('stops at 20 issues and says so', () => {
@@ -196,7 +196,7 @@ describe('arguments', () => {
       component: 'tabs', props: { tabs: [8, 9].map(length => ({ label: '', blocks: Array.from({ length }, () => ({ component: 'text', props: { markdown: '' } })) })) },
     }, ['/props/tabs blocks']],
   ])('refuses %s', (_name, args, issues) => {
-    expect(summary(render(args))).toEqual(['widget_invalid', ...issues]);
+    expect(summary(render(args))).toEqual(['WIDGET_INVALID', ...issues]);
   });
 });
 
@@ -255,19 +255,19 @@ describe('snapshots', () => {
       asOf, metrics: [roeMetric], companies: [{ code: 'A', name: '' }, { code: 'A', name: '' }], cells: { roe: { A: null } },
     }, ['/companies/1/code duplicate']],
   ])('refuses %s', (_name, component, snapshot, issues) => {
-    expect(snapshotIssues(component, snapshot)).toEqual(['snapshot_invalid', ...issues]);
+    expect(snapshotIssues(component, snapshot)).toEqual(['SNAPSHOT_INVALID', ...issues]);
   });
 
   it('refuses a comparison without a metric that the props show', () => {
     expect(snapshotIssues('metric_compare', roeComparison, comparisonProps))
-      .toEqual(['snapshot_invalid', '/values/pb missing-key']);
+      .toEqual(['SNAPSHOT_INVALID', '/values/pb missing-key']);
   });
 
   it('reports an item over the byte cap as too large, though its snapshot is valid', () => {
     const series = Array.from({ length: WIDGET_LIMITS.seriesPoints }, () => 12345.67);
     const items = Array.from({ length: WIDGET_LIMITS.snapshotRows }, () => ({ code: '', name: '', changePercent: 0, note: '', series }));
     expect(FINANCE_SNAPSHOTS.change_list.safeParse({ asOf, items }).success).toBe(true);
-    expect(snapshotIssues('change_list', { asOf, items })).toEqual(['widget_too_large', ' over-cap']);
+    expect(snapshotIssues('change_list', { asOf, items })).toEqual(['WIDGET_TOO_LARGE', ' over-cap']);
   });
 
   it('copies the tool result and the props into the item', () => {
@@ -315,14 +315,14 @@ describe('snapshots', () => {
 
   it('reports an invalid snapshot as invalid even when it is over the byte cap', () => {
     const holders = [{ name: 'x'.repeat(WIDGET_LIMITS.itemBytes), heldPercent: 1, heldShares: 1 }];
-    expect(snapshotIssues('shareholding', { asOf, holders, totalHolders: 1 })).toEqual(['snapshot_invalid', '/holders/0/name maxLength']);
+    expect(snapshotIssues('shareholding', { asOf, holders, totalHolders: 1 })).toEqual(['SNAPSHOT_INVALID', '/holders/0/name maxLength']);
   });
 
   it('limits the depth of the selected snapshot, not of the tool result around it', () => {
     const payload = { deep: nested(100_000), snapshot: { asOf, holders: [], totalHolders: 0 } };
     const at = (pointer: string) => render({ component: 'shareholding', props: {}, snapshotRef: { ...ref, pointer } }, payload);
     expect(at('/snapshot').ok).toBe(true);
-    expect(summary(at('/deep'))).toEqual(['snapshot_invalid', `/deep${'/0'.repeat(8)} too-deep`]);
+    expect(summary(at('/deep'))).toEqual(['SNAPSHOT_INVALID', `/deep${'/0'.repeat(8)} too-deep`]);
   });
 
   it.each<[string, FinanceComponent, unknown]>([
@@ -332,21 +332,21 @@ describe('snapshots', () => {
       periods: [{ ...current, metrics: Object.fromEntries(Array.from({ length: 200_000 }, (_, index) => [`k${index}`, 'x'])) }],
     }],
   ])('refuses an %s of very many invalid members', (_name, component, snapshot) => {
-    expect(snapshotIssues(component, snapshot)[0]).toBe('snapshot_invalid');
+    expect(snapshotIssues(component, snapshot)[0]).toBe('SNAPSHOT_INVALID');
   });
 
   it('checks own __proto__ metric and company keys', () => {
     const own = JSON.parse('{"roe":{"current":1,"previous":null},"__proto__":{"current":1,"previous":null}}');
     const roe = JSON.parse('{"A":1,"__proto__":1}');
     expect(snapshotIssues('metric_compare', { ...roeComparison, values: own }, comparisonProps))
-      .toEqual(['snapshot_invalid', '/values/__proto__ unknown-key']);
+      .toEqual(['SNAPSHOT_INVALID', '/values/__proto__ unknown-key']);
     expect(snapshotIssues('peer_comparison', { asOf, subject: 'A', metrics: [roeMetric], companies: [{ code: 'A', name: '' }], values: { roe } }))
-      .toEqual(['snapshot_invalid', '/values/roe/__proto__ unknown-key']);
+      .toEqual(['SNAPSHOT_INVALID', '/values/roe/__proto__ unknown-key']);
   });
 
   it('does not echo a malformed pointer', () => {
     const { error, reason, issues } = failure(render({ component: 'shareholding', props: {}, snapshotRef: { ...ref, pointer: 'secret~2' } }, {}));
-    expect({ error, reason, pointer: issues[0]?.pointer }).toEqual({ error: 'snapshot_invalid', reason: 'pointer-malformed', pointer: '' });
+    expect({ error, reason, pointer: issues[0]?.pointer }).toEqual({ error: 'SNAPSHOT_INVALID', reason: 'pointer-malformed', pointer: '' });
     expect(JSON.stringify(issues)).not.toContain('secret');
   });
 
@@ -377,7 +377,7 @@ it('limits the base catalog to the 13 components without snapshotRef', () => {
   for (const { name, args } of [...GOLDEN, ...LIVE_UPDATES, ...ADDED]) {
     const parsed = validateArgs({ ...args }, BASE_CATALOG);
     if (base.includes(args.component)) expect(parsed, name).toEqual({ ok: true, value: args });
-    else expect(summary(parsed), name).toEqual(['widget_unknown_component', '/component enum']);
+    else expect(summary(parsed), name).toEqual(['WIDGET_UNKNOWN_COMPONENT', '/component enum']);
   }
 });
 

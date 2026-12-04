@@ -5156,7 +5156,9 @@ owns its closed list.
   subject counts are exempt. The model may not derive numbers.
 - Forbidden terms: the optional `hooks.forbiddenTerm(text)`; a hit is
   `REPORT_SPEC_INVALID` with rule `forbidden_term`.
-- Storage: where `ReportPayload` and `ReportEnvelope` are kept.
+- Storage: where `ReportPayload` is kept. The envelope is derived from the
+  payload with `buildReportEnvelope`, so a Host may store it or build it on
+  read; the desktop app builds it on read.
 
 **Retry model.** `composeReportPayload` forms the payload from a validated
 spec and each block's first attempt. A report forms when at least one block
