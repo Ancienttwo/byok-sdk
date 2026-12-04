@@ -5,9 +5,9 @@
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { OBSERVATION_RUN_MAX_BYTES, OBSERVATION_STEP_MAX_BYTES, type RunReport } from '../protocol.ts';
-import { browserConfig, desktopConfig, fakeBackend, HOST_SECRET, Runner, type FakeBackend } from './test/harness.ts';
+import { browserConfig, desktopConfig, fakeBackend, HOST_SECRET, removeFakeBackends, Runner, type FakeBackend } from './test/harness.ts';
 
 const A = 'https://a.example';
 const EVIL = 'https://evil.example';
@@ -30,9 +30,14 @@ function runner(args: readonly string[] = []): Runner {
   runners.push(started);
   return started;
 }
-afterEach(() => {
-  for (const started of runners.splice(0)) started.child.kill('SIGKILL');
+afterEach(async () => {
+  const stopping = runners.splice(0);
+  for (const started of stopping) started.child.kill('SIGKILL');
+  await Promise.all(stopping.map(started => started.child.exitCode !== null || started.child.signalCode !== null
+    ? undefined : new Promise(resolve => started.child.once('exit', resolve))));
 });
+// After the last test: a killed runner's fake backend exits on its stdin EOF and may still append to its log until then.
+afterAll(() => removeFakeBackends());
 
 async function openBrowser(scenario = browserScenario()): Promise<{ runner: Runner; backend: FakeBackend }> {
   const backend = fakeBackend(scenario);

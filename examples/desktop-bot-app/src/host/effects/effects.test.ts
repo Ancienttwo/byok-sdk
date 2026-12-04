@@ -52,7 +52,7 @@ async function open(modes: string[] = [], options: Partial<EffectsServiceOptions
   const service = new EffectsService({
     hostStorageRoot: root, runner: { command: process.execPath, args: [FAKE_RUNNER, log, ...modes] },
     store: effectsSettingsStore(effectsSettingsFile(root)), settings: SETTINGS, changed: () => {}, probe: okProbe,
-    sessions: { idleMs: 60_000, abortGraceMs: 200, closeGraceMs: 1_000 }, ...options,
+    sessions: { idleMs: 60_000, abortGraceMs: 200, closeGraceMs: 1_000 }, runtimeBase: root, ...options,
   });
   const port: CardPort = {
     owner: cardId => owners.get(cardId),
@@ -118,7 +118,7 @@ it('checks registered paths: absolute, existing, a regular executable file, and 
 it('saves settings atomically, refuses a bad path naming its field, and stops on a damaged file', async () => {
   const f = await open([], { settings: {} });
   const missing: ExecutableProbe = { ...okProbe, stat: async file => { if (file.endsWith('chrome')) throw new Error('ENOENT'); return { isFile: () => true }; } };
-  const refusing = new EffectsService({ hostStorageRoot: f.root, runner: { command: process.execPath, args: [] }, settings: {},
+  const refusing = new EffectsService({ hostStorageRoot: f.root, runtimeBase: f.root, runner: { command: process.execPath, args: [] }, settings: {},
     store: effectsSettingsStore(effectsSettingsFile(f.root)), changed: () => {}, probe: missing });
   expect(await refusing.saveSettings(SETTINGS)).toMatchObject({ ok: false, code: 'effects_path_missing', field: 'browser.chrome' });
   await expect(readFile(effectsSettingsFile(f.root))).rejects.toThrow(/ENOENT/);
@@ -173,7 +173,7 @@ it('runs a card from fresh, settles a model result with untrusted observations, 
   expect(f.service.offer.choices('critic')[BROWSER_RUN]).toEqual({ basedOn: ['fresh'] });
   expect(f.service.offer.choices('writer')[DESKTOP_RUN]).toEqual({ basedOn: ['fresh'] });
   // The session was opened with a configuration derived only from the Bot id and the Host layout.
-  const layout = effectsLayout(f.root);
+  const layout = effectsLayout(f.root, f.root);
   expect((await events(f)).find(event => event.event === 'open')!.config).toEqual({
     backend: 'agent-browser', executable: SETTINGS.browser!.agentBrowser, chromeExecutable: SETTINGS.browser!.chrome,
     session: browserSessionName('writer'), profileDir: layout.profileDir('writer'), stateDir: layout.browserStateDir('writer'),

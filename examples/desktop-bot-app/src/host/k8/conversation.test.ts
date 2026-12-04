@@ -152,7 +152,7 @@ it('runs a confirmed browser_run card on the runner and commits its result as th
   const fx = await open(false, [], async (store, root) => {
     effects = new EffectsService({
       hostStorageRoot: root, runner: { command: process.execPath, args: [fileURLToPath(new URL('../effects/fake-runner.mjs', import.meta.url)), runnerLog] },
-      store: effectsSettingsStore(effectsSettingsFile(root)), changed: () => {},
+      store: effectsSettingsStore(effectsSettingsFile(root)), changed: () => {}, runtimeBase: root,
       settings: { browser: { agentBrowser: '/opt/agent-browser', chrome: '/opt/chrome' } },
       probe: { platform: 'linux', stat: async () => ({ isFile: () => true }), executable: async () => {} },
     });

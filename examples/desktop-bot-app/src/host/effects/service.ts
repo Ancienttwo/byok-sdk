@@ -16,8 +16,9 @@ import { checkSettings, hostProbe, type EffectsSettingsStore, type ExecutablePro
 import type { CloseSessionParams, EffectShotView, EffectsSaveResult, EffectsSettings, EffectsView } from './types.ts';
 
 /** Where a Bot's browser keeps its profile and run state, and the desktop session its run state (ADR-058 D6). */
-export function effectsLayout(hostStorageRoot: string) {
+export function effectsLayout(hostStorageRoot: string, runtimeBase?: string) {
   const root = path.join(hostStorageRoot, 'host', 'effects');
+  const short = runtimeRoot(hostStorageRoot, process.platform, runtimeBase);
   const bot = (botId: string) => path.join(root, 'browser', `bot-${botId}`);
   return {
     /** Everything of one Bot's browser: deleted when the Bot is archived. */
@@ -26,10 +27,9 @@ export function effectsLayout(hostStorageRoot: string) {
     browserStateDir: (botId: string) => path.join(bot(botId), 'run'),
     desktopStateDir: path.join(root, 'desktop', 'run'),
     /** The browser's short socket and temp dir (protocol.ts `runtimeDir`): under `/tmp` on POSIX, removed with the session. */
-    browserRuntimeDir: (botId: string) => {
-      const short = runtimeRoot(hostStorageRoot);
-      return short === undefined ? path.join(bot(botId), 'run', 'rt') : path.join(short, browserSessionName(botId));
-    },
+    browserRuntimeDir: (botId: string) => short === undefined ? path.join(bot(botId), 'run', 'rt') : path.join(short, browserSessionName(botId)),
+    /** The Host's short runtime root (POSIX), removed at Host close once every session ended. */
+    runtimeRoot: short,
   };
 }
 
@@ -50,6 +50,8 @@ export interface EffectsServiceOptions {
   /** The Host's views changed. */
   changed(): void;
   readonly probe?: ExecutableProbe;
+  /** The directory the short runtime root goes in (POSIX); default `/tmp`. The tests keep it under their own temp root. */
+  readonly runtimeBase?: string;
   /** Session timing and bounds; the tests shorten them. */
   readonly sessions?: Omit<EffectSessionsOptions, 'runner' | 'config' | 'changed'>;
 }
@@ -68,7 +70,7 @@ export class EffectsService {
   constructor(options: EffectsServiceOptions) {
     this.#options = options;
     this.#settings = options.settings;
-    this.#layout = effectsLayout(options.hostStorageRoot);
+    this.#layout = effectsLayout(options.hostStorageRoot, options.runtimeBase);
     this.#sessions = new EffectSessions({
       ...options.sessions,
       runner: options.runner,
@@ -142,6 +144,8 @@ export class EffectsService {
   async close(): Promise<void> {
     this.#closed = true;
     await this.#sessions.close();
+    // No session is left, so no socket or browser temp file is in use.
+    if (this.#layout.runtimeRoot !== undefined) await rm(this.#layout.runtimeRoot, { recursive: true, force: true });
   }
 
   async #forget(botId: string): Promise<void> {

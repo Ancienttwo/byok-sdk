@@ -4,7 +4,6 @@
  */
 import { lstatSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 /** The agent-browser session and namespace of a Bot: `b` and 16 hex digits of sha256(botId). */
@@ -12,12 +11,13 @@ export function browserSessionName(botId: string): string {
   return `b${createHash('sha256').update(botId).digest('hex').slice(0, 16)}`;
 }
 
-/** The short runtime root of one Host: `/tmp/byok-<uid>-<8 hex>` on POSIX; Windows has no socket path limit. */
-export function runtimeRoot(hostStorageRoot: string, platform: NodeJS.Platform = process.platform): string | undefined {
+/**
+ * The short runtime root of one Host: `<base>/byok-<uid>-<8 hex>` on POSIX, `base` being `/tmp` (macOS's per-user
+ * temp dir is already about 50 bytes long); Windows has no socket path limit and keeps run state in the storage root.
+ */
+export function runtimeRoot(hostStorageRoot: string, platform: NodeJS.Platform = process.platform, base = '/tmp'): string | undefined {
   if (platform === 'win32') return undefined;
   const uid = process.getuid?.() ?? 0;
-  // `/tmp` rather than os.tmpdir(): macOS's per-user temp dir is already about 50 bytes long.
-  const base = platform === 'darwin' || platform === 'linux' ? '/tmp' : tmpdir();
   return path.join(base, `byok-${uid}-${createHash('sha256').update(hostStorageRoot).digest('hex').slice(0, 8)}`);
 }
 

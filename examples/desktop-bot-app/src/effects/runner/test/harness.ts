@@ -1,6 +1,6 @@
 /** Test harness: a fake backend executable and the real runner role as a child process speaking the JSON-lines wire. */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -26,9 +26,19 @@ export interface FakeBackend {
   calls(): { readonly name: string; readonly arguments: Record<string, unknown> }[];
 }
 
+const backendRoots: string[] = [];
+/**
+ * Removes every fake backend root made so far. Call it once the runners are gone: an orphaned fake server may still
+ * append to its log for a moment after its runner was killed, so the removal retries.
+ */
+export function removeFakeBackends(): void {
+  for (const root of backendRoots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 40, retryDelay: 50 });
+}
+
 /** A temp root with a shell wrapper that runs the fake server on `scenario`, as a native executable would be run. */
 export function fakeBackend(scenario: Record<string, unknown>): FakeBackend {
   const root = mkdtempSync(path.join(tmpdir(), 'byok-fx-'));
+  backendRoots.push(root);
   const scenarioPath = path.join(root, 'scenario.json');
   const logPath = path.join(root, 'backend.jsonl');
   writeFileSync(scenarioPath, JSON.stringify(scenario));
