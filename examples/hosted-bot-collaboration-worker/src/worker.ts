@@ -339,8 +339,8 @@ async function serveHost(request: Request, env: Env, ctx: ExecutionContext, rout
 }
 
 /**
- * The owner's routes of H's authenticated command entry, with the owner's session bearer: `POST /host/input {botId, key,
- * request}`, and the member endpoint's sealed routine calls (#953): `POST /host/sealed-routine {botId, action}` is
+ * The owner's routes of H's authenticated command entry, with the owner's session bearer: `POST /host/input {threadId, key,
+ * request}` (every input names its thread, ADR-057), and the member endpoint's sealed routine calls (#953): `POST /host/sealed-routine {botId, action}` is
  * `createSealedRoutine`, and `POST /host/sealed-routine/reseal {botId, action}` is `resealRoutine`, which a sealed routine
  * needs after its Bot's Agent changed.
  */
@@ -369,8 +369,8 @@ async function serveOwner(request: Request, env: Env, ctx: ExecutionContext, rou
         else await entry.resealRoutine(credential, body.botId, body.action);
         return Response.json({ routineId: body.action.routineId });
       }
-      const body = await request.json() as { botId: string; key: string; request: string };
-      const turnId = await entry.input(credential, body.botId, body.key, body.request);
+      const body = await request.json() as { threadId: string; key: string; request: string };
+      const turnId = await entry.input(credential, body.threadId, body.key, body.request);
       // The commit froze the Turn's intent. The notified pass offers it; the next alarm pass would too.
       notify();
       return Response.json({ turnId });

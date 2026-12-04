@@ -17,6 +17,7 @@ import { PassThrough } from 'node:stream';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as client from '@byok-sdk/client';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { createTestKeychain } from '../../../scripts/testing/macos-keychain.mjs';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
@@ -721,6 +722,10 @@ describe.skipIf(!RUN)('two device processes against one Worker H Host (#794 D3)'
       state.team.bots = { ...bots, 'agent-a': { ...main!, id: 'agent-a', model: 'local', execution: a },
         'agent-b': { ...main!, id: 'agent-b', name: 'B', role: 'Reviewer', mainBot: false, model: 'remote', execution: b } };
       state.turns.t1!.botId = 'agent-a';
+      // Each Bot has its main thread (ADR-057 D1), and t1 moves with its Bot.
+      delete state.threads[mainThreadId('main')];
+      for (const botId of ['agent-a', 'agent-b']) state.threads[mainThreadId(botId)] = { id: mainThreadId(botId), botId, title: 'Main', origin: 'main', state: 'open', createdAt: 0 };
+      state.turns.t1!.threadId = mainThreadId('agent-a');
     });
     for (const device of devices) await substrate.store.bindDevice(scope, device.deviceId);
   });
@@ -742,7 +747,7 @@ describe.skipIf(!RUN)('two device processes against one Worker H Host (#794 D3)'
     expect(one.pid).not.toBe(two.pid);
     expect(one.deviceId).not.toBe(two.deviceId);
 
-    const response = await worker!.input(token, 'agent-a', `k-${randomUUID()}`, 'Ask B to check the totals');
+    const response = await worker!.input(token, mainThreadId('agent-a'), `k-${randomUUID()}`, 'Ask B to check the totals');
     expect(response.status).toBe(200);
     const { turnId: root } = await response.json() as { turnId: string };
     const rootTask = taskId(root, 0);
@@ -784,7 +789,7 @@ describe.skipIf(!RUN)('two device processes against one Worker H Host (#794 D3)'
   it('an instance destroyed after the consumer committed a reply: the device sends it again, and the decision stays', async () => {
     const [one] = devices as [DeviceProcess, DeviceProcess];
     worker = await restart({ fault: 'hang-after-consume' });
-    const response = await worker.input(token, 'agent-a', `k-${randomUUID()}`, 'Answer directly');
+    const response = await worker.input(token, mainThreadId('agent-a'), `k-${randomUUID()}`, 'Answer directly');
     const { turnId } = await response.json() as { turnId: string };
     const task = taskId(turnId, 0);
     await until(async () => (await pass(), one.started.some(entry => entry.taskId === task) || undefined));
@@ -839,7 +844,7 @@ describe.skipIf(!RUN)('two device processes against one Worker H Host (#794 D3)'
         Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
         state.team.bots.main!.execution = execution;
       });
-      const response = await worker!.input(runnerToken, 'main', randomUUID(), 'Answer directly');
+      const response = await worker!.input(runnerToken, mainThreadId('main'), randomUUID(), 'Answer directly');
       const { turnId } = await response.json() as { turnId: string };
       const task = taskId(turnId, 0);
       await until(async () => (await pass(), events().find(event => event.type === 'started' && event.taskId === task)));
