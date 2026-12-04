@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "3b24299a7e81fedde7c205649aa212f5846d5f1ee9e13bd02e5fc3eb462238a0"
+    "snapshotSha256": "e7d8fabc8e6b2677b2b78a4b21ba896f85512f1632cdfc44fb00d3924d8c5b23"
   },
   "configFields": {
     "status": "tracked",
@@ -364,10 +364,7 @@
         "export:@byok-sdk/protocol/watch#watchConfigSchema",
         "export:@byok-sdk/protocol/watch#watchDraftSchemas",
         "export:@byok-sdk/protocol/watch#watchDurationMinutes",
-        "export:@byok-sdk/protocol/watch#watchLocalDate",
-        "export:@byok-sdk/protocol/watch#WatchGenerationRequest",
-        "export:@byok-sdk/protocol/watch#WatchGenerationState",
-        "export:@byok-sdk/protocol/watch#parseWatchGenerationState"
+        "export:@byok-sdk/protocol/watch#watchLocalDate"
       ]
     },
     {
@@ -421,9 +418,7 @@
         "export:@byok-sdk/watch-worker/inbox#WebSocketLike",
         "export:@byok-sdk/watch-worker/inbox#createWatchInboxReader",
         "export:@byok-sdk/watch-worker/inbox#generateWatchInboxKey",
-        "export:@byok-sdk/watch-worker/inbox#watchInboxKeyHash",
-        "export:@byok-sdk/watch-worker/custody#resumeWatchGeneration",
-        "export:@byok-sdk/watch-worker/custody#sealWatchGeneration"
+        "export:@byok-sdk/watch-worker/inbox#watchInboxKeyHash"
       ]
     },
     {
@@ -569,6 +564,17 @@
         "export:@byok-sdk/client/adapters#AgyAdapterOptions",
         "export:@byok-sdk/client/adapters#RuntimeAdaptersRuntimes"
       ]
+    },
+    {
+      "id": "bot-routine-owner-apis",
+      "impact": "breaking",
+      "summary": "@byok-sdk/bot-collaboration owner routine APIs address a Bot: setRoutineLifecycle(botId, id, value) and updateRoutine(botId, action) are owner-only and refuse a routine of another Bot. New routines(botId?) lists each Bot routine as a RoutineSummary with its routine thread and nextRunAt; BotRoutine and RoutineSummary are exported. Pass the owning Bot's id on every routine owner call.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#owner-routine-apis-2713",
+      "items": [
+        "export:@byok-sdk/bot-collaboration#BotRoutine",
+        "export:@byok-sdk/bot-collaboration#RoutineSummary",
+        "export:@byok-sdk/bot-collaboration/host-kit#RoutineSummary"
+      ]
     }
   ],
   "changes": [
@@ -651,6 +657,16 @@
       "entry": "bot-threads"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration#BotRoutine",
+      "change": "added",
+      "entry": "bot-routine-owner-apis"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration#RoutineSummary",
+      "change": "added",
+      "entry": "bot-routine-owner-apis"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration#TeamSnapshotBot",
       "change": "changed",
       "entry": "bot-profile-toolsets"
@@ -714,6 +730,11 @@
       "item": "export:@byok-sdk/bot-collaboration/host-kit#MessageRef",
       "change": "added",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#RoutineSummary",
+      "change": "added",
+      "entry": "bot-routine-owner-apis"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION",
@@ -2016,16 +2037,6 @@
       "entry": "watch-protocol-contract"
     },
     {
-      "item": "export:@byok-sdk/protocol/watch#WatchGenerationRequest",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchGenerationState",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
       "item": "export:@byok-sdk/protocol/watch#WatchHealth",
       "change": "added",
       "entry": "watch-protocol-contract"
@@ -2152,11 +2163,6 @@
     },
     {
       "item": "export:@byok-sdk/protocol/watch#parseWatchDryRunResult",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#parseWatchGenerationState",
       "change": "added",
       "entry": "watch-protocol-contract"
     },
@@ -2326,17 +2332,7 @@
       "entry": "watch-worker-package"
     },
     {
-      "item": "export:@byok-sdk/watch-worker/custody#resumeWatchGeneration",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
       "item": "export:@byok-sdk/watch-worker/custody#rotateWatchInboxKey",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#sealWatchGeneration",
       "change": "added",
       "entry": "watch-worker-package"
     },
