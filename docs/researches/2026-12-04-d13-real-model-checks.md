@@ -3,7 +3,7 @@
 - **Date**: 2026-12-04
 - **Baseline**: byok-sdk `claude/hopeful-darwin-lo5l1n @ 888704059`.
 - **Tracking**: D13 on [#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704). Acceptance item: [ADR-056](../adr/ADR-056-desktop-dynamic-reports.md) D14 slice 4.
-- **Status**: the harness, the `tools/list` measurement and a scripted dry run are done. Real runs on 2026-12-04 (§6, §9): pi ran the full set; claude ran one Turn and is blocked by a product bug (§9.2); codex did not run (expired OpenAI key). Neither engine used its vendor's own model: both ran z.ai's `glm-5.4` (§6.1).
+- **Status**: the harness, the `tools/list` measurement and a scripted dry run are done. First real runs on 2026-12-04 (§6, §9): pi ran the full set; claude was blocked by a product bug (§9.2); codex did not run (expired OpenAI key). Rerun after the slice-4 fixes (§10): claude and pi ran the full set and formed a report in 16 of 16 Turns; codex still did not run (same expired key). Neither engine used its vendor's own model: both ran z.ai's `glm-5.4` (§6.1).
 
 ## 1. Method
 
@@ -160,3 +160,58 @@ Fixed in #2704: the claude adapter projects an MCP result with a payload and no 
 - `root_not_report_root`: in 6 of 8 pi Turns the first `compose_report` set `root` to a new id, not the `report_root` element's id. The model fixed it on the next call each time.
 - pi `render_widget` had no refusals in 43 calls (39 ok, 4 `error` without a body). `SNAPSHOT_*` refusals occurred only on claude (§9.2).
 - Runner diagnostics: when the Host's claude detection fails for a reason other than a missing binary (e.g. `requireRuntimeApiKey` rejecting a provider key shorter than 20 characters), `preflight` reports "Missing binary for claude". Engines that miss a key or fail their first Turn are reported with the credential hint even when the cause is the network (pi `ENOTFOUND`) or the OS user (claude as root).
+
+## 10. Rerun after the slice-4 fixes
+
+Runner at `claude/d13-slice4-real-model-runs @ 6d47b0081`, which carries the claude adapter fix (`0517c8593`: a payload without `is_error` is `isError: false`), timeline evidence from title and terms (`31286fd`), and the L1 comparator fixes for spaced zh dates and ranges, English month dates, `百万`/`mn`/`million`, and uncited period counts (`0fbfd7819`, `6d47b0081`). Same scenarios, both locales, one pass per engine, default Turn timeout. Same run conditions as §6.1.
+
+- The keys were reported renewed. `api.openai.com` still answers `401 expired_secret_key` to the environment's key, after a retry a minute later. `api.anthropic.com` answers `401 invalid x-api-key`: the proxy injects no key for Anthropic's hosts, and no `ANTHROPIC_API_KEY` variable is set in this session. So codex did not run, and claude ran `glm-5.4` via z.ai again, not an Anthropic model.
+- The first rerun attempt failed in its first pi Turn with `connect ECONNREFUSED 127.0.0.1:39441`. The isolated profile held the proxy address captured before a worker restart; the restarted session's proxy listens on another port. The profile was refreshed from the live environment, and both engines were run again from the start. Only that second attempt is recorded.
+
+### 10.1 Results
+
+| Engine | Version | Model | Turns | Reports formed | Calls per report | `render_widget` ok / refused / error | `compose_report` ok / refused / error | Allow-list refusals | Other refusals |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| claude | Claude Code 2.1.336 | `glm-5.4` (z.ai Anthropic endpoint) | 8 (7 `replied`, 1 `failed`) | 8 / 8 Turns | 10.63 (3.5 data, 5.88 `render_widget`, 1.25 `compose_report`) | 38 / 9 / 0 | 8 / 2 / 0 | 1 of 10 `compose_report` calls (0.10) | `WIDGET_INVALID` `schema-mismatch` 9 (`/props/asOf` 4, `/props/metrics` 5); `REPORT_SPEC_INVALID` `root_not_report_root` 1 |
+| pi | 1.7.0 | `glm-5.4` (Pi `zai` provider) | 8 (8 `replied`) | 8 / 8 Turns | 12.38 (3.63 data, 5.88 `render_widget`, 2.88 `compose_report`) | 39 / 4 / 4 | 8 / 11 / 4 | 7 of 23 `compose_report` calls (0.30) | `WIDGET_INVALID` `schema-mismatch` 4 (`/props/metrics`); `REPORT_SPEC_INVALID` 4 (`unknown_child` 2, `root_not_report_root` 2) |
+| codex | 0.169.0 | — | 0 | — | — | — | — | — | not run: `401 expired_secret_key` |
+
+No `SNAPSHOT_*` refusal on either engine: every claude `snapshotRef` resolved after the adapter fix. The `error` outcomes are `isError` results with no JSON body, whose text the harness does not keep (§8).
+
+Per Turn, elapsed:
+
+| Scenario | Locale | Turn | claude | pi |
+| --- | --- | --- | --- | --- |
+| single-subject | en | 1 | 539 s, replied, `report` 4/4 ready | 209 s, replied, `report` 5/5 |
+| single-subject | zh-Hans | 1 | 494 s, **failed** `result_not_submitted`, `report` 4/4 | 194 s, replied, `report` 4/4 |
+| two-subjects | en | 1 | 312 s, replied, `report` 6/6 | 251 s, replied, `report` 6/6 |
+| two-subjects | zh-Hans | 1 | 676 s, replied, `report` 6/6 | 341 s, replied, `report` 6/6 |
+| dashboard-extension | en | 1 | 429 s, replied, `report` 3/3 | 93 s, replied, `report` 3/3 |
+| dashboard-extension | en | 2 | 436 s, replied, `dashboard` 6/6 | 251 s, replied, `dashboard` 6/6 |
+| dashboard-extension | zh-Hans | 1 | 872 s, replied, `report` 3/3 | 129 s, replied, `report` 3/3 |
+| dashboard-extension | zh-Hans | 2 | 560 s, replied, `dashboard` 6/6 | 138 s, replied, `dashboard` 6/6 |
+
+The failed claude Turn formed its report, then ended without the `submit_result` outcome that the Turn's result contract (`bot-turn-outcome.v1`) requires, so K8 concluded it `failed`. The model did not call the tool; the Host enforced the contract as written.
+
+### 10.2 Remaining allow-list refusals
+
+| Engine | Token | What the model wrote | Classification |
+| --- | --- | --- | --- |
+| pi | `1.36` | "Gross margin rose 1.36 pp (37.93% → 39.29%)" | Model error: a computed difference no block shows |
+| pi | `2.4x` | "~2.4x Kowloon Neon by market cap" | Model error: a computed ratio |
+| pi | `2.1 倍` | "分别约为 KWNE … 的 2.1 倍与 3.6 倍" | Model error: a computed ratio |
+| pi | `24,141.34` | "FIX Composite 期初 24,731.05，期末 24,141.34" | Model error: misquoted; the cited relative-performance block ends at 24,149.34 |
+| pi | `13,900` (en) | "Revenue rose every year from 13,900 to 17,480 (14,870 → …)" | Model error: no unit anywhere; the trend block holds 1.39e10 and draws bars, it does not show 13,900 |
+| pi | `14.87` | "from HKD 13.90bn to 17.48bn … (14.87 → 15.42 → 16.21bn …)" | Product gap: the scale word on the last number of a chain is not applied to the earlier ones |
+| pi | `13,900` (zh) | "**五年走势（单位：百万港元）** - 营收从 FY2021 的 13,900 …" | Product gap: a unit stated once in a heading is not applied to the numbers under it |
+| claude | `13,900` (zh) | "FY2021 至 FY2025 分别为 13,900、14,870、15,420、16,210、17,480 百万港元" | Product gap: the scale word after the last item of a list is not applied to the earlier items |
+
+5 of 8 are model errors that the rule exists to catch, one of them a misquoted figure. 3 of 8 are one remaining product gap, below. No refusal from the §9.3 gaps recurred: no timeline dividend, spaced date, `百万` directly after a number, or period count was refused.
+
+### 10.3 Findings
+
+- Allow-list refusal rate: claude 1 of 10 `compose_report` calls (0.10), pi 7 of 23 (0.30), against pi's 11 of 29 (0.38) before the fixes. Without the shared-unit gap: claude 0 of 10, pi 5 of 23 (0.22). Every Turn still formed its report after the model rewrote the text.
+- O4: none of the 8 tokens appears in a model-written base widget of its Turn (pi rendered base widgets in no rerun Turn with a refusal; claude's one refused Turn had none). The records still do not argue for reopening O4.
+- **New product gap (not fixed): a scale word written once for several numbers.** L1 reads a scale word only on the number it follows (`packages/protocol/src/report-layout-numbers.ts`, `TOKEN`). A unit written once for a list (`13,900、…、17,480 百万港元`) or a chain (`14.87 → 15.42 → 16.21bn`), or once in a heading (`单位：百万港元`), leaves the other numbers unscaled, and they fail against evidence in base units. This was 3 of the 8 refusals, on both engines, in zh and en.
+- `WIDGET_INVALID` `schema-mismatch` is now the most common refusal on claude (9 of 47 `render_widget` calls: `/props/asOf` 4 in one Turn, `/props/metrics` 5) and occurs on pi (4 of 47, `/props/metrics`). Both models corrected the input on a later call in the same Turn.
+- `result_not_submitted` (claude, 1 of 8 Turns) is a model omission under the existing Turn contract, not a reporting-path failure: the report formed.
