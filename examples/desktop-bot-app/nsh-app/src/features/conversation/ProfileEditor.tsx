@@ -9,13 +9,14 @@ import {
   archiveBot, hostReady, openMcpSettings, readDevice, readSkills, readToolsets, saveBot, openSettings,
 } from "../../store.ts";
 import {
-  Badge, Button, Dialog, Field, Input, ModalSheet, Select, Spinner, Tab, Tabs, Textarea, type SelectOption,
+  Badge, Button, Field, Input, ModalSheet, Select, Spinner, Tab, Tabs, Textarea, type SelectOption,
 } from "../../ui/index.ts";
 import { runtimeSignInGuidance } from "../settings/runtimeStatus.ts";
 import { choiceAvailability } from "./availability.ts";
 import { BotMemoryPanel } from "./BotMemoryPanel.tsx";
 import { BotSkillsPicker } from "./BotSkillsPicker.tsx";
 import { BotToolsPanel } from "./BotToolsPanel.tsx";
+import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
 import { createCommand } from "./command.ts";
 
 export interface ProfileEditorProps {
@@ -91,10 +92,8 @@ export function ProfileEditor(props: ProfileEditorProps) {
   const toggleDreaming = (checked: boolean) => dreamingDraft.set(checked === savedDreaming ? null : checked);
   const confirmArchive = signal(false);
   let archiveButton: ViewRef | undefined;
-  let keepArchiveButton: ViewRef | undefined;
   cleanup(() => {
     archiveButton = undefined;
-    keepArchiveButton = undefined;
   });
   const command = createCommand();
   const edit = (patch: Partial<BotProfile>) => profile.update((current) => ({ ...current, ...patch }));
@@ -292,50 +291,15 @@ export function ProfileEditor(props: ProfileEditorProps) {
               {props.creating ? t("profile.create") : t("profile.done")}
             </Button>
           </View>
-          <Dialog
-            testID="conv-archive-dialog"
-            role="alertdialog"
+          <ArchiveBotDialog
+            idPrefix="conv-archive"
             open={confirmArchive()}
-            title={t("profile.archive")}
-            description={t("profile.archiveDescription")}
-            onOpenChange={(open) => {
-              if (!command.busy()) {
-                confirmArchive.set(open);
-              }
-            }}
-            initialFocusRef={() => keepArchiveButton}
-            onReturnFocus={() => archiveButton?.focus()}
-            footer={
-              <View class="flex-row flex-wrap items-center gap-2">
-                <Button
-                  testID="conv-archive-keep"
-                  variant="outline"
-                  disabled={command.busy()}
-                  ref={(node) => {
-                    keepArchiveButton = node;
-                  }}
-                  onPress={() => confirmArchive.set(false)}
-                >
-                  {t("profile.keep")}
-                </Button>
-                <Button
-                  testID="conv-archive-confirm"
-                  variant="danger"
-                  loading={command.busy()}
-                  disabled={command.busy()}
-                  onPress={() => void archive()}
-                >
-                  {t("profile.archivePermanently")}
-                </Button>
-              </View>
-            }
-          >
-            <If when={command.error()}>
-              <View role="alert" testID="conv-archive-error">
-                <Text class="text-xs text-destructive">{command.error()}</Text>
-              </View>
-            </If>
-          </Dialog>
+            busy={command.busy()}
+            error={command.error()}
+            onKeep={() => confirmArchive.set(false)}
+            onConfirm={() => void archive()}
+            returnFocus={() => archiveButton}
+          />
         </View>
       }
     >

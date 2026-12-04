@@ -23,9 +23,10 @@ import {
   selectedBotId,
   toggleInspector,
 } from "../../store.ts";
-import { Badge, Button, Dialog, IconButton, Menu, MenuItem, MenuSeparator, Spinner } from "../../ui/index.ts";
+import { Badge, Button, IconButton, Menu, MenuItem, MenuSeparator, Spinner } from "../../ui/index.ts";
 import { createCommand } from "./command.ts";
 import { Composer } from "./Composer.tsx";
+import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
 import { ProfileEditor } from "./ProfileEditor.tsx";
 import { Transcript } from "./Transcript.tsx";
 
@@ -142,14 +143,12 @@ export function ConversationScreen() {
 /** The selected Bot's header: name, agent pill, the More menu (Clear context lives there) and the inspector toggle. */
 function ConversationHeader() {
   let moreButton: ViewRef | undefined;
-  let keepButton: ViewRef | undefined;
   const archiving = createCommand();
   // An Archive reply can land after the header went away: it then changes nothing.
   let mounted = true;
   cleanup(() => {
     mounted = false;
     moreButton = undefined;
-    keepButton = undefined;
   });
   const inspectorLabel = () => t(inspector() === null ? "shell.showInspector" : "shell.hideInspector");
   const commandError = () => {
@@ -239,42 +238,15 @@ function ConversationHeader() {
           </View>
         )}
       </If>
-      <Dialog
-        testID="bot-archive-dialog"
-        role="alertdialog"
+      <ArchiveBotDialog
+        idPrefix="bot-archive"
         open={archiveConfirm() !== null}
-        title={t("profile.archive")}
-        description={t("profile.archiveDescription")}
-        onOpenChange={(open) => {
-          if (!open && !archiving.busy()) closeArchiveConfirm();
-        }}
-        initialFocusRef={() => keepButton}
-        onReturnFocus={() => moreButton?.focus()}
-        footer={
-          <View class="flex-row flex-wrap items-center gap-2">
-            <Button
-              testID="bot-archive-keep"
-              variant="outline"
-              disabled={archiving.busy()}
-              ref={(node) => {
-                keepButton = node;
-              }}
-              onPress={closeArchiveConfirm}
-            >
-              {t("profile.keep")}
-            </Button>
-            <Button testID="bot-archive-confirm" variant="danger" loading={archiving.busy()} onPress={() => void archive()}>
-              {t("profile.archivePermanently")}
-            </Button>
-          </View>
-        }
-      >
-        <If when={archiving.error()}>
-          <View role="alert" testID="bot-archive-error">
-            <Text class="text-xs text-destructive">{archiving.error()}</Text>
-          </View>
-        </If>
-      </Dialog>
+        busy={archiving.busy()}
+        error={archiving.error()}
+        onKeep={closeArchiveConfirm}
+        onConfirm={() => void archive()}
+        returnFocus={() => moreButton}
+      />
     </View>
   );
 }
