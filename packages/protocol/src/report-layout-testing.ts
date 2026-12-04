@@ -194,6 +194,13 @@ export const NUMBER_CASES: readonly NumberCase[] = [
   { text: "1 只标的", evidence: [], unsupported: null },
   { text: "共 5 只标的", evidence: [], unsupported: "5" },
   { text: "增长率之差 3.1%", evidence: [{ value: 12.3, unit: "percent" }, { value: 9.2, unit: "percent" }], unsupported: "3.1%" },
+  // English prose: a number followed by a word still needs evidence.
+  { text: "There were 999 customers", evidence: [], unsupported: "999" },
+  { text: "Revenue grew for 5 months", evidence: [], unsupported: "5" },
+  { text: "Revenue grew for 5 months", evidence: [{ value: 5, unit: "plain" }], unsupported: null },
+  { text: "Margins held at 45.7 percent", evidence: [], unsupported: "45.7" },
+  { text: "Sales of 3.2 m units", evidence: [{ value: 3_200_000, unit: "plain" }], unsupported: null },
+  { text: "The 5months and FY25 labels", evidence: [], unsupported: null },
 ];
 
 /** §3.5: one block ready, one failed on its first attempt; retry only the failed one. */

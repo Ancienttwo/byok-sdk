@@ -194,7 +194,9 @@ export const reportEnvelope = z
     summary: envelopeSummary,
     error: envelopeError.optional(),
   })
-  .loose();
+  .loose()
+  // Field lengths count characters; multibyte metadata can still pass them, so the serialized size is checked too.
+  .refine((value) => utf8Bytes(JSON.stringify(value)) <= REPORT_LIMITS.maxEnvelopeBytes, { message: "envelope_bytes" });
 export type ReportEnvelope = z.infer<typeof reportEnvelope>;
 
 export type ReportLayoutError =

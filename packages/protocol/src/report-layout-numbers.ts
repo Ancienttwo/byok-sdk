@@ -61,7 +61,8 @@ const DATE_PATTERNS: readonly RegExp[] = [
 ];
 
 // sign, digits with optional thousands separators and decimals, optional unit.
-const TOKEN = /([+\-−]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*(万亿|亿|万|bn|%|倍|x|X|b|m|k)?/g;
+// The space before a unit belongs to the unit, so a bare number never swallows the space before the next word.
+const TOKEN = /([+\-−]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:\s*(万亿|亿|万|bn|%|倍|x|X|b|m|k))?/g;
 
 const ORDINAL_BEFORE = /(?:第|前|Top\s?|TOP\s?|No\.\s?|#)$/;
 const COUNT_AFTER = /^\s*(?:只|家)/;
@@ -75,14 +76,23 @@ export function extractReportNumbers(text: string, context: Pick<ReportNumberCon
   const tokens: ReportNumberToken[] = [];
   for (const match of scrubbed.matchAll(TOKEN)) {
     const start = match.index;
-    const end = start + match[0].length;
-    const [, sign = "", whole = "", fraction, rawUnit] = match;
+    const [, sign = "", whole = "", fraction] = match;
+    let rawUnit = match[4];
+    let end = start + match[0].length;
+    // A letter unit that runs into a word is the word's first letter: `5 months`, `3 kinds`. The number stands alone.
+    if (rawUnit !== undefined && /^[bmkx]$/i.test(rawUnit) && /^[A-Za-z_]/.test(scrubbed.slice(end))) {
+      const spaced = /\s$/.test(match[0].slice(0, -rawUnit.length));
+      rawUnit = undefined;
+      end = start + match[0].length - 1;
+      while (spaced && /\s/.test(scrubbed[end - 1] ?? "")) end -= 1;
+      // Written against the word (`5months`, `3kinds`): still part of an identifier.
+      if (!spaced) continue;
+    }
     const before = scrubbed.slice(0, start);
     const after = scrubbed.slice(end);
     // Part of an identifier: FY25, H1, 1H25, Q3, b_xxx, 0700.HK, v2.
     if (/[A-Za-z_]$/.test(before) && sign === "") continue;
     if (rawUnit === undefined && /^[A-Za-z_]/.test(after)) continue;
-    if (rawUnit !== undefined && /^[bmkx]$/i.test(rawUnit) && /^[A-Za-z_]/.test(after)) continue;
     if (/^\.[A-Za-z]/.test(after)) continue;
     const digits = whole.replace(/,/g, "");
     const decimals = fraction?.length ?? 0;

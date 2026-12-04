@@ -148,4 +148,26 @@ describe("limits", () => {
     });
     expect(utf8Bytes(JSON.stringify(envelope))).toBeLessThanOrEqual(REPORT_LIMITS.maxEnvelopeBytes);
   });
+
+  it("an envelope whose multibyte metadata passes every field length but not maxEnvelopeBytes is refused", () => {
+    const envelope = {
+      schemaVersion: "dynamic_report.v1",
+      reportId: "r".repeat(160),
+      status: "failed",
+      title: "研".repeat(80),
+      layout: "dashboard",
+      digest: "f".repeat(64),
+      summary: {
+        subjects: Array.from({ length: 8 }, () => "标".repeat(24)),
+        blockCount: 8,
+        readyBlockCount: 0,
+        degradedBlockCount: 8,
+        asOf: "2026-12-04",
+        staleDatasets: Array.from({ length: 8 }, (_, i) => `${i}${"财".repeat(47)}`),
+      },
+      error: { code: "REPORT_NO_READY_BLOCK" },
+    };
+    expect(utf8Bytes(JSON.stringify(envelope))).toBeGreaterThan(REPORT_LIMITS.maxEnvelopeBytes);
+    expect(reportEnvelope.safeParse(envelope).success).toBe(false);
+  });
 });
