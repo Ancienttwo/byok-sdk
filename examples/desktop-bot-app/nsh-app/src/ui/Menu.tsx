@@ -1,4 +1,4 @@
-import { Text, View, type JSX } from "nsh";
+import { signal, Text, View, type JSX } from "nsh";
 import {
   Menu as BaseMenu,
   MenuItem as BaseMenuItem,
@@ -6,7 +6,8 @@ import {
 } from "nsh/base";
 import { Icon, type IconName } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, FOCUS_RING_CLASS, POPOVER_SURFACE_CLASS } from "./tokens.ts";
+import { trackOverlay } from "./overlays.ts";
+import { accentClass, cx, focusRingClass, popoverSurfaceClass, radiusClass } from "./tokens.ts";
 
 export interface UiMenuProps {
   open?: boolean | null;
@@ -18,16 +19,21 @@ export interface UiMenuProps {
 
 /** Context / dropdown command menu anchored to its trigger using unified popover styling. */
 export function Menu(props: UiMenuProps) {
+  const shown = signal(false);
+  trackOverlay(() => props.open ?? shown());
   return (
     <BaseMenu
       testID={props.testID}
       open={props.open}
       offset={6}
       trigger={props.trigger}
-      popupClass={cx(POPOVER_SURFACE_CLASS, "min-w-44 p-1 gap-0.5", MOTION_CLASSES.popupTransition)}
+      popupClass={cx(popoverSurfaceClass(), "min-w-44 p-1 gap-0.5", MOTION_CLASSES.popupTransition)}
       popupStartingClass={MOTION_CLASSES.popupStarting}
       popupEndingClass={MOTION_CLASSES.popupEnding}
-      onOpenChange={(e) => props.onOpenChange?.(e.open)}
+      onOpenChange={(e) => {
+        shown.set(e.open);
+        props.onOpenChange?.(e.open);
+      }}
     >
       {props.children}
     </BaseMenu>
@@ -55,14 +61,15 @@ export function MenuItem(props: UiMenuItemProps) {
       accessibilityLabel={props.label}
       onSelect={props.onSelect}
       class={cx(
-        "h-7 px-2 rounded-md flex-row items-center justify-between gap-3 hover:bg-accent focus:bg-accent disabled:opacity-40",
+        "h-7 px-2 flex-row items-center justify-between gap-3 hover:bg-accent focus:bg-accent disabled:opacity-40",
+        radiusClass("inner"),
         MOTION_CLASSES.interactiveColor,
-        FOCUS_RING_CLASS,
+        focusRingClass(),
       )}
       indicatorClass="w-4 items-center justify-center"
       indicator={
         <If when={Boolean(props.checked)}>
-          <Icon name="check" size="sm" class="text-primary" />
+          <Icon name="check" size="sm" class={accentClass("text")} />
         </If>
       }
     >

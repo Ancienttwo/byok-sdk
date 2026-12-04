@@ -4,6 +4,7 @@
  */
 import type { ByokServer } from '@byok-sdk/server';
 import { replayApprovalTimeline, replayTimeline, type TaskApprovalSnapshot, type TaskTimelineSnapshot } from '@byok-sdk/ui-runtime';
+import type { InlineApproval, TaskOwner } from '../task-links.ts';
 
 type ActivityTail = NonNullable<Awaited<ReturnType<ByokServer['tasks']['activity']>>>;
 type ApprovalTail = NonNullable<Awaited<ReturnType<ByokServer['tasks']['approvalTimeline']>>>;
@@ -20,6 +21,13 @@ export interface ActivitySummary {
 
 export interface ActivityCard {
   readonly taskId: string;
+  /**
+   * The Bot the task runs for, when K8 runs it (#2698 D2). `k8.view` counts a Bot's `pendingApprovals` as the sum of
+   * `summary.pendingApprovals` over exactly these cards.
+   */
+  readonly botId?: string;
+  /** The K8 Turn the task runs, when it runs one. A Turn keeps its id; a new execution generation gets a new task id. */
+  readonly turnId?: string;
   /** `null` when the server retains no activity for the task. */
   readonly timeline: TaskTimelineSnapshot | null;
   /** `null` when the server retains no approval timeline for the task. */
@@ -27,9 +35,23 @@ export interface ActivityCard {
   readonly summary: ActivitySummary;
 }
 
-export function activityCard(taskId: string, activity: ActivityTail | undefined, approvalTail: ApprovalTail | undefined): ActivityCard {
+/** The pending approvals of a folded timeline: the one rule the card summary and the per-Bot count share. */
+export function pendingApprovals(approvals: TaskApprovalSnapshot | null): TaskApprovalSnapshot['items'] {
+  return approvals?.items.filter(item => item.status === 'pending') ?? [];
+}
+
+/** The pending approvals one can decide by id, for an inline approval card. */
+export function inlineApprovals(approvals: TaskApprovalSnapshot | null): InlineApproval[] {
+  return pendingApprovals(approvals).flatMap(item => item.approvalId === undefined ? []
+    : [{ approvalId: item.approvalId, ...(item.summary === undefined ? {} : { summary: item.summary }) }]);
+}
+
+export const foldApprovals = (approvalTail: ApprovalTail | undefined): TaskApprovalSnapshot | null =>
+  approvalTail ? replayApprovalTimeline(approvalTail) : null;
+
+export function activityCard(taskId: string, activity: ActivityTail | undefined, approvalTail: ApprovalTail | undefined, owner?: TaskOwner): ActivityCard {
   const timeline = activity ? replayTimeline(activity) : null;
-  const approvals = approvalTail ? replayApprovalTimeline(approvalTail) : null;
+  const approvals = foldApprovals(approvalTail);
   let tools = 0;
   let failures = 0;
   let activeTool: string | undefined;
@@ -40,6 +62,9 @@ export function activityCard(taskId: string, activity: ActivityTail | undefined,
     if (item.state === 'output-error') failures += 1;
     if (item.state === 'input-available') activeTool = item.tool;
   }
-  const pendingApprovals = approvals?.items.filter(item => item.status === 'pending').length ?? 0;
-  return { taskId, timeline, approvals, summary: { tools, ...(activeTool === undefined ? {} : { activeTool }), failures, pendingApprovals } };
+  return {
+    taskId, ...(owner === undefined ? {} : { botId: owner.botId, ...(owner.turnId === undefined ? {} : { turnId: owner.turnId }) }),
+    timeline, approvals,
+    summary: { tools, ...(activeTool === undefined ? {} : { activeTool }), failures, pendingApprovals: pendingApprovals(approvals).length },
+  };
 }

@@ -2,6 +2,8 @@ import { cleanup, effect, Text, untracked, View, type JSX, type ViewRef } from "
 import { AlertDialog, Dialog as BaseDialog, type AlertDialogOptions } from "nsh/base";
 import { IconButton } from "./Button.tsx";
 import { dialogAnimation } from "./motion.ts";
+import { trackOverlay } from "./overlays.ts";
+import { cx, popoverSurfaceClass } from "./tokens.ts";
 
 export interface UiDialogProps {
   open: boolean;
@@ -22,6 +24,7 @@ export interface UiDialogProps {
 export function Dialog(props: UiDialogProps) {
   let closeButton: ViewRef | undefined;
   let wasOpen = false;
+  trackOverlay(() => props.open);
   cleanup(() => {
     closeButton = undefined;
   });
@@ -44,7 +47,7 @@ export function Dialog(props: UiDialogProps) {
       accessibilityLabel={props.title}
       accessibilityDescription={props.description}
       backdropClass="bg-foreground/30"
-      class="m-auto w-full max-w-md rounded-(--radius) border border-border bg-popover p-5 gap-4"
+      class={cx(popoverSurfaceClass(), "m-auto w-full max-w-md p-5 gap-4")}
       onOpen={() => {
         // Also blurs any previously focused background input on Windows so Escape dismisses the modal.
         (props.initialFocusRef?.() ?? closeButton)?.focus();

@@ -9,6 +9,7 @@ import { setPreviewHostState } from "../../store.ts";
 import {
   Avatar,
   Badge,
+  Bubble,
   Button,
   Card,
   CardContent,
@@ -28,9 +29,14 @@ import {
   Menu,
   MenuItem,
   MenuSeparator,
+  Notice,
+  platformLook,
   Popover,
   Select,
   Separator,
+  setPlatformLookPreview,
+  SettingsGroup,
+  SettingsRow,
   Sheet,
   Skeleton,
   Spinner,
@@ -94,6 +100,10 @@ export function GalleryScreen(props: GalleryScreenProps) {
   const popoverOpen = signal(false);
   const menuSelection = signal("None");
   const linkStatus = signal<() => string>(() => t("gallery.linkReady"));
+  const composerInput = signal("");
+  const settingsRowOn = signal(true);
+  // The platform-look preview is global UI-layer state: leaving the Gallery draws with the OS's set again.
+  cleanup(() => setPlatformLookPreview(null));
 
   const handleSubmitSecret = async () => {
     if (!secretValue() || secretSubmitting()) {
@@ -399,6 +409,79 @@ export function GalleryScreen(props: GalleryScreenProps) {
             title={t("gallery.empty")}
             description={t("gallery.emptyDescription")}
           />
+        </CardContent>
+      </Card>
+
+      {/* Texture & Platform Look (ADR-054) */}
+      <Card testID="gallery-texture">
+        <CardHeader>
+          <CardTitle>{t("gallery.texture")}</CardTitle>
+          <CardDescription>{t("gallery.textureDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Tabs testID="platform-look" accessibilityLabel={t("gallery.platformLook")}>
+            <Tab
+              testID="platform-look-macos"
+              selected={platformLook() === "macos"}
+              onPress={() => setPlatformLookPreview("macos")}
+            >
+              {t("gallery.platformMacos")}
+            </Tab>
+            <Tab
+              testID="platform-look-windows"
+              selected={platformLook() === "windows"}
+              onPress={() => setPlatformLookPreview("windows")}
+            >
+              {t("gallery.platformWindows")}
+            </Tab>
+          </Tabs>
+          <View class="items-end">
+            <Bubble testID="gallery-bubble" class="max-w-xl">{t("gallery.bubbleSample")}</Bubble>
+          </View>
+          <Textarea
+            testID="gallery-composer"
+            variant="composer"
+            value={composerInput()}
+            placeholder={t("gallery.composerPlaceholder")}
+            accessibilityLabel={t("gallery.composerLabel")}
+            onChange={(e) => composerInput.set(e.value)}
+          />
+          <SettingsGroup testID="gallery-settings-group" title={t("gallery.settingsGroup")}>
+            <SettingsRow
+              testID="gallery-settings-row"
+              icon="monitor"
+              title={t("gallery.settingsRowTitle")}
+              description={t("gallery.settingsRowDescription")}
+              control={
+                <Switch
+                  testID="gallery-settings-switch"
+                  checked={settingsRowOn()}
+                  accessibilityLabel={t("gallery.settingsRowTitle")}
+                  onChange={(checked) => settingsRowOn.set(checked)}
+                />
+              }
+            />
+            <SettingsRow
+              testID="gallery-settings-row-plain"
+              icon="sun"
+              title={t("gallery.settingsRowPlain")}
+              description={t("gallery.settingsRowPlainDescription")}
+            />
+          </SettingsGroup>
+          <View class="gap-3">
+            <Notice
+              testID="gallery-notice-success"
+              tone="success"
+              title={t("gallery.noticeSafeTitle")}
+              description={t("gallery.noticeSafeDescription")}
+            />
+            <View class="flex-row">
+              <Button testID="gallery-notice-action" variant="primary">{t("gallery.noticeAction")}</Button>
+            </View>
+            <Notice testID="gallery-notice-info" tone="info" title={t("gallery.noticeInfo")} />
+            <Notice testID="gallery-notice-warning" tone="warning" title={t("gallery.noticeWarning")} />
+            <Notice testID="gallery-notice-danger" tone="danger" title={t("gallery.noticeDanger")} />
+          </View>
         </CardContent>
       </Card>
 

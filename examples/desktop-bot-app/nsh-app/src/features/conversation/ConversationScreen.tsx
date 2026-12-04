@@ -1,180 +1,252 @@
-import { rolePreset } from "../../../../brand.config.ts";
-import { appLocale, t } from "../../i18n.ts";
-import { cleanup, signal, Text, View } from "nsh";
-import type { RolePreset } from "../../../../src/host/conversation/catalog.ts";
-import type { BotProfile } from "../../../../src/host/store/types.ts";
-import { bridgeErrorText } from "../../statusCopy.ts";
-import { hostReady, k8View, reloadK8View, selectBot, selectedBotId } from "../../store.ts";
-import { Button, Spinner } from "../../ui/index.ts";
-import { BotMemorySummary } from "./BotMemoryPanel.tsx";
-import { BotRail } from "./BotRail.tsx";
+import { t } from "../../i18n.ts";
+import { cleanup, Scroll, Text, View, type ViewRef } from "nsh";
+import { shortcutLabel } from "../../desktop.ts";
+import { bridgeErrorText, errorText } from "../../statusCopy.ts";
+import {
+  archiveBot,
+  archiveConfirm,
+  botSheet,
+  botModelLabel,
+  clearSelectedContext,
+  closeArchiveConfirm,
+  closeBotSheet,
+  editSelectedBot,
+  headerCommand,
+  hostReady,
+  inspector,
+  k8View,
+  reloadK8View,
+  requestArchiveSelectedBot,
+  selectedBot,
+  selectedBotActionable,
+  selectedBotEditable,
+  selectedBotId,
+  toggleInspector,
+} from "../../store.ts";
+import { Badge, Button, IconButton, Menu, MenuItem, MenuSeparator, Spinner } from "../../ui/index.ts";
+import { createCommand } from "./command.ts";
 import { Composer } from "./Composer.tsx";
+import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
 import { ProfileEditor } from "./ProfileEditor.tsx";
 import { Transcript } from "./Transcript.tsx";
 
-type Editing = { readonly profile: BotProfile; readonly creating: boolean };
-
-/** The conversation section: the Bot rail, the selected Bot's conversation and composer, and the profile editor. */
+/**
+ * The centre pane (DESIGN.md §16): the selected Bot's header (name, agent, Clear context, More, inspector toggle), then
+ * its conversation and composer, with the Bot sheet (DESIGN.md §14) over them. The Bot list is the window's sidebar.
+ */
 export function ConversationScreen() {
-  const editing = signal<Editing | null>(null);
-  // A Save or Archive reply can land after the rail replaced its editor or the section unmounted: it then changes nothing.
-  let mounted = true;
-  cleanup(() => {
-    mounted = false;
-  });
   const snapshot = () => k8View();
   const failure = () => {
     const error = k8View.error();
     return error === undefined ? null : bridgeErrorText(error);
   };
-  const editingEntries = () => {
-    const entry = editing();
+  // Keyed by the sheet's Bot id, fresh for each New Bot: each sheet starts from fresh drafts.
+  const sheetEntries = () => {
+    const entry = botSheet();
     return entry === null ? [] : [entry];
   };
-  const bot = () => snapshot()?.bots.find((row) => row.id === selectedBotId());
   // The shared resource keeps the last snapshot while the next Bot's read runs: show a conversation only under its Bot.
   const conversation = () => {
     const current = snapshot()?.conversation;
     return current !== undefined && current.botId === selectedBotId() ? current : undefined;
   };
-  // The editor picks the first selectable model once it has read the runtimes' availability.
-  const startNew = ({ id }: RolePreset) => {
-    const { label, role, persona } = rolePreset(id, appLocale());
-    editing.set({
-      creating: true,
-      profile: { id: crypto.randomUUID(), name: label, role, persona, model: "" },
-    });
-  };
   return (
-    <View testID="conversation-section" class="gap-4">
-      <If when={failure()}>
-        <View role="alert" testID="conv-view-error" class="flex-row items-center gap-3">
-          <Text class="text-sm text-destructive flex-1">{t("conversation.unavailable", { error: failure() ?? "" })}</Text>
-          <Button testID="conv-view-retry" variant="outline" size="sm" onPress={reloadK8View}>
-            {t("common.retry")}
-          </Button>
-        </View>
+    <View testID="conversation-section" class="flex-1">
+      <If when={selectedBot()}>
+        <ConversationHeader />
       </If>
-      <If
-        when={snapshot()}
-        else={
-          <If when={failure() === null}>
-            <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
-              <Spinner />
-              <Text class="text-sm text-muted-foreground">
-                {hostReady() ? t("conversation.loading") : t("conversation.offline")}
-              </Text>
-            </View>
-          </If>
-        }
-      >
-        {(loaded) => (
-          <View class="flex-row gap-6">
-            <BotRail
-              bots={loaded().bots}
-              roles={loaded().roles}
-              selected={selectedBotId()}
-              onSelect={(id) => {
-                editing.set(null);
-                selectBot(id);
-              }}
-              onNew={startNew}
-            />
-            <View class="flex-1 gap-4">
-              <Each of={editingEntries()} key={(entry) => entry.profile.id}>
+      <Scroll testID="conversation-scroll" class="flex-1" contentClass="p-6 gap-4 max-w-3xl w-full self-center">
+        <If when={failure()}>
+          <View role="alert" testID="conv-view-error" class="flex-row items-center gap-3">
+            <Text class="text-sm text-destructive flex-1">{t("conversation.unavailable", { error: failure() ?? "" })}</Text>
+            <Button testID="conv-view-retry" variant="outline" size="sm" onPress={reloadK8View}>
+              {t("common.retry")}
+            </Button>
+          </View>
+        </If>
+        <If
+          when={snapshot()}
+          else={
+            <If when={failure() === null}>
+              <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
+                <Spinner />
+                <Text class="text-sm text-muted-foreground">
+                  {hostReady() ? t("conversation.loading") : t("conversation.offline")}
+                </Text>
+              </View>
+            </If>
+          }
+        >
+          {(loaded) => (
+            <View class="gap-4">
+              <Each of={sheetEntries()} key={(entry) => entry.profile.id}>
                 {(entry) => (
                   <ProfileEditor
                     initial={entry().profile}
                     creating={entry().creating}
+                    roles={loaded().roles}
                     models={loaded().models}
-                    onDone={(saved) => {
-                      if (!mounted || editing() !== entry()) {
-                        return;
-                      }
-                      editing.set(null);
-                      if (saved !== undefined) {
-                        selectBot(saved);
-                      }
-                    }}
+                    onDone={(saved) => closeBotSheet(entry(), saved)}
                   />
                 )}
               </Each>
-              <If when={editing() === null}>
-                <If
-                  when={bot()}
-                  else={
-                    <Text class="text-sm text-muted-foreground">
-                      {loaded().bots.length === 0 ? t("conversation.empty") : t("conversation.select")}
-                    </Text>
-                  }
-                >
-                  {(selected) => (
-                    <View class="gap-3">
-                      <View class="flex-row items-center gap-3">
-                        <Text role="header" accessibilityLevel={2} class="text-base font-semibold text-foreground">
-                          {selected().name}
-                        </Text>
-                        <Text class="text-xs text-muted-foreground flex-1">{selected().role}</Text>
-                        <If when={!selected().archived}>
-                          <Button
-                            testID="conv-edit-profile"
-                            variant="outline"
-                            size="sm"
-                            onPress={() => {
-                              const { id, name, role, persona, model, toolsets, skills, dreaming } = selected();
-                              editing.set({
-                                creating: false,
-                                profile: {
-                                  id, name, role, persona, model, ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}),
-                                  ...(dreaming === false ? { dreaming } : {}),
-                                },
-                              });
-                            }}
-                          >
-                            {t("conversation.edit")}
-                          </Button>
-                        </If>
-                      </View>
-                      <BotMemorySummary botId={selected().id} />
-                      <If when={selected().archived}>
-                        <Text class="text-xs text-muted-foreground">
-                          {t("conversation.archivedHint")}
-                        </Text>
-                      </If>
-                      <If
-                        when={conversation()}
-                        else={
-                          <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
-                            <Spinner />
-                            <Text class="text-sm text-muted-foreground">{t("conversation.loadingBot")}</Text>
-                          </View>
-                        }
-                      >
-                        {(current) => (
-                          // Keyed by Bot: a new Bot gets a fresh composer, so a draft or pending send never carries over.
-                          <Each of={[current().botId]} key={(id) => id}>
-                            {() => (
-                              <View class="gap-3">
-                                <Transcript botId={current().botId} items={current().items} />
-                                <Composer
-                                  botId={current().botId}
-                                  cancellable={current().cancellable}
-                                  archived={selected().archived}
-                                  hostRunning={hostReady()}
-                                />
-                              </View>
-                            )}
-                          </Each>
-                        )}
-                      </If>
-                    </View>
-                  )}
-                </If>
+              <If
+                when={selectedBot()}
+                else={
+                  <Text class="text-sm text-muted-foreground">
+                    {loaded().bots.length === 0 ? t("conversation.empty") : t("conversation.select")}
+                  </Text>
+                }
+              >
+                {(selected) => (
+                  <View class="gap-3">
+                    <If when={selected().archived}>
+                      <Text class="text-xs text-muted-foreground">{t("conversation.archivedHint")}</Text>
+                    </If>
+                    <If
+                      when={conversation()}
+                      else={
+                        <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
+                          <Spinner />
+                          <Text class="text-sm text-muted-foreground">{t("conversation.loadingBot")}</Text>
+                        </View>
+                      }
+                    >
+                      {(current) => (
+                        // Keyed by Bot: a new Bot gets a fresh composer, so a draft or pending send never carries over.
+                        <Each of={[current().botId]} key={(id) => id}>
+                          {() => (
+                            <View class="gap-3">
+                              <Transcript botId={current().botId} items={current().items} />
+                              <Composer
+                                botId={current().botId}
+                                cancellable={current().cancellable}
+                                archived={selected().archived}
+                                hostRunning={hostReady()}
+                              />
+                            </View>
+                          )}
+                        </Each>
+                      )}
+                    </If>
+                  </View>
+                )}
               </If>
             </View>
+          )}
+        </If>
+      </Scroll>
+    </View>
+  );
+}
+
+/** The selected Bot's header: name, agent pill, the More menu (Clear context lives there) and the inspector toggle. */
+function ConversationHeader() {
+  let moreButton: ViewRef | undefined;
+  const archiving = createCommand();
+  // An Archive reply can land after the header went away: it then changes nothing.
+  let mounted = true;
+  cleanup(() => {
+    mounted = false;
+    moreButton = undefined;
+  });
+  const inspectorLabel = () => t(inspector() === null ? "shell.showInspector" : "shell.hideInspector");
+  const commandError = () => {
+    const code = headerCommand().error;
+    return code === null ? null : errorText(code);
+  };
+  const archive = async () => {
+    const id = archiveConfirm();
+    if (id === null) return;
+    if ((await archiving.run(() => archiveBot(id))) && mounted) {
+      closeArchiveConfirm();
+      reloadK8View();
+    }
+  };
+  return (
+    <View class="shrink-0 border-b border-border">
+      <View class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
+        <View class="flex-1 min-w-0 flex-row items-center gap-2">
+          <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
+            {selectedBot()?.name ?? ""}
+          </Text>
+          <Badge testID="conv-header-agent" label={selectedBot() ? botModelLabel(selectedBot()!) : ""} />
+        </View>
+        <View class="flex-row items-center gap-1">
+          <Menu
+            testID="conv-more-menu"
+            trigger={
+              <IconButton
+                testID="conv-more"
+                icon="more"
+                size="sm"
+                accessibilityLabel={t("shell.moreActions")}
+                ref={(node) => {
+                  moreButton = node;
+                }}
+              />
+            }
+          >
+            <MenuItem
+              testID="conv-edit-profile"
+              icon="edit"
+              label={t("menu.editBot")}
+              shortcut={shortcutLabel("mod+e")}
+              disabled={!selectedBotEditable()}
+              onSelect={editSelectedBot}
+            />
+            <MenuItem
+              testID="conv-more-clear"
+              icon="refresh"
+              label={t("menu.clearContext")}
+              shortcut={shortcutLabel("mod+shift+k")}
+              disabled={!selectedBotActionable() || headerCommand().running !== null}
+              onSelect={() => void clearSelectedContext()}
+            />
+            <MenuItem
+              testID="conv-more-inspector"
+              icon="inspector"
+              label={t(inspector() === null ? "menu.showInspector" : "menu.hideInspector")}
+              shortcut={shortcutLabel("mod+alt+i")}
+              onSelect={toggleInspector}
+            />
+            <MenuSeparator />
+            <MenuItem
+              testID="conv-more-archive"
+              icon="archive"
+              label={t("menu.archiveBot")}
+              destructive
+              disabled={!selectedBotActionable()}
+              onSelect={requestArchiveSelectedBot}
+            />
+          </Menu>
+          <IconButton
+            testID="inspector-toggle"
+            icon="inspector"
+            size="sm"
+            selected={inspector() !== null}
+            accessibilityLabel={inspectorLabel()}
+            accessibilityHint={shortcutLabel("mod+alt+i")}
+            onPress={toggleInspector}
+          />
+        </View>
+      </View>
+      <If when={commandError()}>
+        {(message) => (
+          <View testID="conv-header-error" role="alert" class="px-5 pb-2">
+            <Text class="text-xs text-destructive">{message()}</Text>
           </View>
         )}
       </If>
+      <ArchiveBotDialog
+        idPrefix="bot-archive"
+        open={archiveConfirm() !== null}
+        busy={archiving.busy()}
+        error={archiving.error()}
+        onKeep={closeArchiveConfirm}
+        onConfirm={() => void archive()}
+        returnFocus={() => moreButton}
+      />
     </View>
   );
 }

@@ -1,7 +1,7 @@
 import { Text } from "nsh";
 import { TextView } from "nsh/base";
 import { openAllowedExternalUrl } from "../links.ts";
-import { platformInputFont } from "./Input.tsx";
+import { platformTextFont } from "./tokens.ts";
 
 export interface MarkdownViewProps {
   markdown: string;
@@ -40,7 +40,7 @@ export function MarkdownView(props: MarkdownViewProps) {
           void openAllowedExternalUrl(event.url);
         }
       }}
-      class={platformInputFont()}
+      class={platformTextFont()}
     />
   );
 }

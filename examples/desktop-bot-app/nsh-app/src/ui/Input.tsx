@@ -1,19 +1,18 @@
-import { platform, type InputRef, type SubmitBehavior, type ViewRef } from "nsh";
+import type { InputRef, SubmitBehavior, ViewRef } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, FOCUS_RING_CLASS } from "./tokens.ts";
+import { cx, focusRingClass, platformTextFont, radiusClass, RAISED_CLASS } from "./tokens.ts";
 
 export type InputVariant = "default" | "masked";
 export type InputSize = "sm" | "md" | "lg";
+/** `composer` is the message input: composer radius and roomier padding (DESIGN.md §2). */
+export type TextareaVariant = "default" | "composer";
 
 const SIZE_CLASSES: Readonly<Record<InputSize, string>> = {
   sm: "h-7 px-2.5 text-xs",
   md: "h-8 px-3 text-sm",
   lg: "h-10 px-3 text-base",
 };
-
-/** ADR-052 D4: central platform CJK font token on Windows so CJK input never renders tofu. */
-export const platformInputFont = () => (platform.os === "windows" ? "font-cjk" : "");
 
 export interface UiInputProps {
   ref?: InputRef | ((ref: InputRef) => void);
@@ -34,6 +33,19 @@ export interface UiInputProps {
   onSubmit?: (e: { text: string }) => void;
   onFocus?: () => void;
   onBlur?: () => void;
+}
+
+/** Text frame shared by Input and Textarea: hairline, light-mode lift, invalid and disabled states. */
+function fieldFrameClass(invalid: boolean | undefined, disabled: boolean | undefined): string {
+  return cx(
+    "border bg-card text-foreground placeholder:text-tertiary-foreground",
+    invalid ? "border-destructive" : "border-border-subtle",
+    RAISED_CLASS,
+    MOTION_CLASSES.interactiveColor,
+    focusRingClass(),
+    disabled ? "opacity-50 bg-muted" : "",
+    platformTextFont(),
+  );
 }
 
 /** Single-line native input with centralized Windows `font-cjk` token enforcement. */
@@ -61,15 +73,7 @@ export function Input(props: UiInputProps) {
       onSubmit={props.onSubmit}
       onFocus={props.onFocus}
       onBlur={props.onBlur}
-      class={cx(
-        "rounded-(--radius) border bg-card text-foreground placeholder:text-tertiary-foreground",
-        MOTION_CLASSES.interactiveColor,
-        FOCUS_RING_CLASS,
-        SIZE_CLASSES[size()],
-        props.invalid ? "border-destructive" : "border-input",
-        props.disabled ? "opacity-50 bg-muted" : "",
-        platformInputFont(),
-      )}
+      class={cx(radiusClass("control"), SIZE_CLASSES[size()], fieldFrameClass(props.invalid, props.disabled))}
     />
   );
 }
@@ -79,6 +83,7 @@ export interface UiTextareaProps {
   value?: string;
   defaultValue?: string;
   placeholder?: string;
+  variant?: TextareaVariant;
   invalid?: boolean;
   disabled?: boolean;
   readonly?: boolean;
@@ -124,12 +129,9 @@ export function Textarea(props: UiTextareaProps) {
       onFocus={props.onFocus}
       onBlur={props.onBlur}
       class={cx(
-        "min-h-20 p-2.5 text-sm rounded-(--radius) border bg-card text-foreground placeholder:text-tertiary-foreground",
-        MOTION_CLASSES.interactiveColor,
-        FOCUS_RING_CLASS,
-        props.invalid ? "border-destructive" : "border-input",
-        props.disabled ? "opacity-50 bg-muted" : "",
-        platformInputFont(),
+        "text-sm",
+        props.variant === "composer" ? cx("min-h-14 px-4 py-2.5", radiusClass("composer")) : cx("min-h-20 p-2.5", radiusClass("control")),
+        fieldFrameClass(props.invalid, props.disabled),
       )}
     />
   );

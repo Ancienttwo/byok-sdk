@@ -1,7 +1,9 @@
 import { cleanup, ErrorBoundary, Scroll, Text, View, type JSX, type ViewRef } from "nsh";
+import brand from "../../../../../brand.config.ts";
 import type { HostItem } from "../../../../../src/widgets/types.ts";
 import { t } from "../../../i18n.ts";
-import { Button, Card, CardHeader, cx, Empty } from "../../../ui/index.ts";
+import { openSettings } from "../../../store.ts";
+import { Button, Card, CardHeader, cx, Empty, Separator } from "../../../ui/index.ts";
 import type { SubmissionNotice } from "./actions.ts";
 import { bodyHeight, frameOf, isActionComponent, panelTabs, stateNotice, type PanelTab } from "./catalog.ts";
 import type { DataTableModel } from "./data.ts";
@@ -17,17 +19,18 @@ export type RestoreFocus = () => void;
 export type ExpandPanel = (restoreFocus: RestoreFocus, tab: PanelTab) => void;
 
 /**
- * Header, meta strip and audit footer. Each takes one line of fixed height, so no rev changes the card's height. The
- * body gets `expand`, so a control inside it opens the panel with the same focus return as the Expand button.
+ * Header, meta strip and the footer under a hairline, with the data source and Expand (#2694 D12: the widget id and rev
+ * are in the detail panel's Technical details). Each takes one line of fixed height, so no rev changes the card's
+ * height. The body gets `expand`, so a control inside it opens the panel with the same focus return as the Expand button.
  */
-function Frame(props: { item: HostItem; onExpand?: ExpandPanel; body: (expand: (tab: PanelTab) => void) => JSX.Element }) {
+function Frame(props: { item: HostItem; onExpand: ExpandPanel; body: (expand: (tab: PanelTab) => void) => JSX.Element }) {
   const frame = () => frameOf(props.item);
   let opener: ViewRef | undefined;
   cleanup(() => {
     opener = undefined;
   });
   const restoreFocus: RestoreFocus = () => opener?.focus();
-  const expand = (tab: PanelTab) => props.onExpand?.(restoreFocus, tab);
+  const expand = (tab: PanelTab) => props.onExpand(restoreFocus, tab);
   return (
     <Card testID={`widget-${props.item.id}`} class={cx("w-full", frame().width)}>
       <CardHeader>
@@ -41,9 +44,12 @@ function Frame(props: { item: HostItem; onExpand?: ExpandPanel; body: (expand: (
         </View>
       </CardHeader>
       {props.body(expand)}
-      <View class="h-6 flex-row items-center gap-2">
-        <Text class="flex-1 font-mono text-xs text-muted-foreground truncate">{frame().audit}</Text>
-        <If when={props.onExpand !== undefined}>
+      <View class="gap-1.5">
+        <Separator tone="subtle" />
+        <View class="h-6 flex-row items-center gap-2">
+          <Text testID={`widget-${props.item.id}-source`} class="flex-1 text-xs text-muted-foreground truncate">
+            {frame().source}
+          </Text>
           <Button
             testID={`widget-${props.item.id}-expand`}
             variant="ghost"
@@ -56,7 +62,7 @@ function Frame(props: { item: HostItem; onExpand?: ExpandPanel; body: (expand: (
           >
             {t("widget.expand")}
           </Button>
-        </If>
+        </View>
       </View>
     </Card>
   );
@@ -134,16 +140,28 @@ export function WidgetShell<T extends HostItem>(props: WidgetShellProps<T>) {
   );
 }
 
-/** `upgrade_required`: an unknown component or a newer spec version. It has no control. */
-export function UnsupportedCard(props: { item: HostItem }) {
+/**
+ * `upgrade_required`: an unknown component or a newer spec version. It says what to do and opens Settings › Updates
+ * (#2694 D12); the component id and spec version are in the detail panel's Technical details, which Expand opens.
+ */
+export function UnsupportedCard(props: { item: HostItem; onExpand: ExpandPanel }) {
   return (
     <Frame
       item={props.item}
+      onExpand={props.onExpand}
       body={() => (
         <Body item={props.item} notice={t("widget.notice.upgradeRequired")}>
-          <Text class="text-sm text-foreground">
-            {t("widget.unsupported", { component: props.item.component, version: String(props.item.specVersion) })}
-          </Text>
+          <View class="gap-2 items-start">
+            <Text class="text-sm text-foreground">{t("widget.upgrade.body", { app: brand.productName })}</Text>
+            <Button
+              testID={`widget-${props.item.id}-check-updates`}
+              variant="secondary"
+              size="sm"
+              onPress={() => openSettings("updates")}
+            >
+              {t("widget.upgrade.check")}
+            </Button>
+          </View>
         </Body>
       )}
     />

@@ -1,4 +1,4 @@
-import { formatNumber, priceConventionOverride, t } from "../../i18n.ts";
+import { formatDate, formatNumber, priceConventionOverride, t } from "../../i18n.ts";
 import { errorText, failureText } from "../../statusCopy.ts";
 import { cleanup, effect, List, signal, Text, untracked, View } from "nsh";
 import type { ConversationItem, TurnEnd } from "../../../../src/host/conversation/view.ts";
@@ -6,12 +6,14 @@ import {
   actOnItem, historyUnfolded, itemActionDraft, selectedBotId, setHistoryUnfolded, setItemActionValues, setWidgetConfirmation,
   widgetConfirmation,
 } from "../../store.ts";
-import { Button, Card, Input, MarkdownView, Separator, Surface } from "../../ui/index.ts";
+import { dropWidgetDetail, openWidgetDetail, widgetDetail } from "../../store.ts";
+import { Bubble, Button, Card, Input, MarkdownView, Separator } from "../../ui/index.ts";
 import type { HostItem } from "../../../../src/widgets/types.ts";
 import { actionItem, WidgetConfirmation } from "./widgets/ActionCard.tsx";
 import { isLocked, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./widgets/actions.ts";
 import { loadWidgetTranslations, type PanelTab } from "./widgets/catalog.ts";
-import { WidgetCard, WidgetPanel } from "./widgets/WidgetCard.tsx";
+import { WidgetCard, WidgetDetailSheet } from "./widgets/WidgetCard.tsx";
+import { WorkingRow } from "./WorkCard.tsx";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
 
 type Item<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind: K }>;
@@ -40,88 +42,55 @@ function endLabel(end: TurnEnd): string {
 function InputRow(props: { item: () => Item<"input"> }) {
   return (
     <View class="items-end">
-      <Surface tone="muted" class="px-3 py-2 max-w-xl">
-        <View selectable>
-          <Text class="text-sm text-foreground">{props.item().text}</Text>
-        </View>
-      </Surface>
+      <Bubble testID={`conv-row-${props.item().key}`} class="max-w-xl">
+        {props.item().text}
+      </Bubble>
     </View>
   );
 }
 
 function ReplyRow(props: { item: () => Item<"reply"> }) {
+  return <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable />;
+}
+
+/** A clear: a separator line with when it happened; folded rows above it no longer reach the Bot. */
+function ClearRow(props: { item: () => Item<"clear"> }) {
+  const at = () => formatDate(props.item().at);
   return (
-    <View class="items-start">
-      <Surface class="px-3 py-2 max-w-xl">
-        <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable />
-      </Surface>
+    <View
+      testID={`conv-row-${props.item().key}`}
+      accessible
+      accessibilityLabel={t("conversation.clearedLabel", { at: at() })}
+      class="flex-row items-center gap-3 py-1"
+    >
+      <View class="flex-1">
+        <Separator />
+      </View>
+      <Text class="text-xs text-muted-foreground">{t("conversation.cleared", { at: at() })}</Text>
+      <View class="flex-1">
+        <Separator />
+      </View>
     </View>
   );
 }
 
-function ClearRow() {
-  return (
-    <View class="gap-1 py-1">
-      <Separator />
-      <Text class="text-xs text-muted-foreground text-center">
-        {t("conversation.cleared")}
-      </Text>
-    </View>
-  );
-}
-
-function WorkingRow(props: { item: () => Item<"working"> }) {
-  const draft = () => props.item().draft;
-  const waitingText = () => {
-    const reason = props.item().blocked;
-    if (reason === undefined) return t("conversation.working");
-    const detail = failureText(reason);
-    return detail === undefined ? t("conversation.waiting") : t("conversation.waitingDetail", { reason: detail });
-  };
-  return (
-    <View class="items-start gap-1" accessibilityState={{ busy: true }}>
-      <Text class="text-xs text-muted-foreground">
-        {waitingText()}
-      </Text>
-      <If when={draft()}>
-        {(current) => (
-          <Surface class="px-3 py-2 max-w-xl">
-            <MarkdownView
-              testID={`conv-draft-${props.item().turnId}`}
-              markdown={current().text}
-              streaming
-              streamingCaret
-            />
-          </Surface>
-        )}
-      </If>
-      <If when={draft()?.state === "gap"}>
-        <Text class="text-xs text-muted-foreground">{t("conversation.draftGap")}</Text>
-      </If>
-      <If when={draft()?.state === "overflow"}>
-        <Text class="text-xs text-muted-foreground">{t("conversation.draftOverflow")}</Text>
-      </If>
-      <If when={draft()?.state === "failed"}>
-        <Text class="text-xs text-destructive">{t("conversation.draftFailed")}</Text>
-      </If>
-    </View>
-  );
-}
-
+/** A Turn that ended without a reply: one quiet line (nothing here waits on the user). */
 function EndedRow(props: { item: () => Item<"ended"> }) {
   const detail = () => failureText(props.item().end.reason);
+  const glyph = () => (props.item().end.conclusion === "failed" ? "✕" : "○");
   return (
-    <Surface tone="muted" class="px-3 py-2 gap-1">
-      <View accessible accessibilityLiveRegion="polite" accessibilityLabel={endLabel(props.item().end)}>
-        <View class="flex-row gap-2">
-          <Text class="text-sm text-foreground">{props.item().end.conclusion === "failed" ? "✕" : "○"}</Text>
-          <Text class="text-sm font-semibold text-foreground flex-1">{endLabel(props.item().end)}</Text>
-        </View>
-      </View>
+    <View
+      testID={`conv-row-${props.item().key}`}
+      accessible
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={detail() === undefined ? endLabel(props.item().end) : `${endLabel(props.item().end)}. ${detail()}`}
+      class="gap-0.5"
+    >
+      <Text class="text-xs text-muted-foreground">{`${glyph()} ${endLabel(props.item().end)}`}</Text>
       <If when={detail()}>
         <Text class="text-xs text-muted-foreground">{detail()}</Text>
       </If>
-    </Surface>
+    </View>
   );
 }
 
@@ -226,13 +195,6 @@ function widgetStatus(itemKey: string): SubmissionStatus {
   return draft.error === null ? IDLE : { state: "failed", message: errorText(draft.error) };
 }
 
-/** The Expand panel of one widget, and the way back to its opener. */
-interface Expansion {
-  readonly id: string;
-  readonly open: boolean;
-  readonly restoreFocus: RestoreFocus;
-}
-
 /** What the transcript keeps for its widget rows, by widget id. */
 interface WidgetOwner {
   tab: (id: string) => number;
@@ -268,7 +230,7 @@ function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner }) {
     case "reply":
       return <ReplyRow item={props.item as () => Item<"reply">} />;
     case "clear":
-      return <ClearRow />;
+      return <ClearRow item={props.item as () => Item<"clear">} />;
     case "working":
       return <WorkingRow item={props.item as () => Item<"working">} />;
     case "ended":
@@ -295,19 +257,10 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
     const request = widgetConfirmation();
     return request === null ? null : widget(request.widgetId);
   };
-  // The panel closes through `open`, with its opener still mounted, and leaves with its widget. The opener's focus
-  // return lives as long as the expansion: it is kept with the widget id and goes when the widget leaves.
-  const expansion = signal<Expansion | null>(null);
-  const panelTab = signal<PanelTab>("data");
+  // The store keeps the one detail panel (#2702 D11). It leaves with its widget, and with this transcript.
   const expandedItem = () => {
-    const current = expansion();
-    return current === null ? null : widget(current.id);
-  };
-  const closePanel = () => {
-    const current = untracked(() => expansion());
-    if (current === null || !current.open) return;
-    expansion.set({ ...current, open: false });
-    current.restoreFocus();
+    const detail = widgetDetail();
+    return detail === null || detail.botId !== props.botId ? null : widget(detail.widgetId);
   };
   // The confirmation closes when its request clears, and returns focus to its Submit button if still mounted.
   let restoreConfirmationFocus: RestoreFocus | undefined;
@@ -322,15 +275,12 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
     if (widgetConfirmation() !== null && askedItem() === null) untracked(closeConfirmation);
   });
   effect(() => {
-    if (expansion() === null || expandedItem() !== null) return;
-    untracked(() => {
-      closePanel();
-      expansion.set(null);
-    });
+    if (widgetDetail() !== null && expandedItem() === null) untracked(dropWidgetDetail);
   });
   cleanup(() => {
     restoreConfirmationFocus = undefined;
     setWidgetConfirmation(null);
+    dropWidgetDetail();
   });
 
   const submit = (id: string, submission: WidgetSubmission) =>
@@ -338,10 +288,7 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
   const owner: WidgetOwner = {
     tab: (id) => tabs().get(id) ?? 0,
     setTab: (id, tab) => tabs.update((current) => new Map(current).set(id, tab)),
-    expand: (id, restoreFocus, tab) => {
-      panelTab.set(tab);
-      expansion.set({ id, open: true, restoreFocus });
-    },
+    expand: (id, restoreFocus, tab) => openWidgetDetail(props.botId, id, tab, restoreFocus),
     confirm: (request, restoreFocus) => {
       restoreConfirmationFocus = restoreFocus;
       setWidgetConfirmation(request);
@@ -399,20 +346,7 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
           );
         }}
       </Each>
-      <If when={expandedItem()}>
-        {(item) => (
-          <WidgetPanel
-            item={item()}
-            open={expansion()?.open === true}
-            tab={panelTab()}
-            onTabChange={(tab) => panelTab.set(tab)}
-            onOpenChange={(open) => {
-              if (!open) closePanel();
-            }}
-            priceConvention={priceConventionOverride()}
-          />
-        )}
-      </If>
+      <If when={expandedItem()}>{(item) => <WidgetDetailSheet item={item()} />}</If>
     </View>
   );
 }

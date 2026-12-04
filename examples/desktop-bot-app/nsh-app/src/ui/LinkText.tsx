@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { Icon } from "./Icon.tsx";
-import { cx, FOCUS_RING_CLASS } from "./tokens.ts";
+import { accentClass, cx, focusRingClass } from "./tokens.ts";
 
 export interface LinkTextProps {
   label: string;
@@ -22,11 +22,11 @@ export function LinkText(props: LinkTextProps) {
       onPress={() => props.onOpen(props.href)}
       class={cx(
         "flex-row items-center gap-1 rounded-sm cursor-pointer hover:opacity-80",
-        FOCUS_RING_CLASS,
+        focusRingClass(),
       )}
     >
-      <Text class="text-sm text-primary underline">{props.label}</Text>
-      <Icon name="external" size="sm" class="text-primary" />
+      <Text class={cx("text-sm underline", accentClass("text"))}>{props.label}</Text>
+      <Icon name="external" size="sm" class={accentClass("text")} />
     </View>
   );
 }
