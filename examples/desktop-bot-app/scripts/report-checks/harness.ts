@@ -312,16 +312,16 @@ export async function runTurn({ handlers, daemon, botId, turn, prompt, timeoutMs
   const stop = new AbortController();
   const followers = new Map<string, ReturnType<typeof followObservations>>();
   let items: readonly ConversationItem[] = [];
-  let seen = false;
   let timedOut = false;
   try {
     for (let cancelAt = started + timeoutMs, giveUpAt = cancelAt + 60_000; ;) {
       items = await itemsOf();
       const working = workingOf(items, turnId);
       if (working?.taskId !== undefined && !followers.has(working.taskId)) followers.set(working.taskId, followObservations(daemon, working.taskId, stop.signal));
-      seen ||= working !== undefined;
-      const ended = items.some(item => item.kind === 'ended' && item.end.turnId === turnId);
-      if (working === undefined && (seen || ended)) break;
+      // K8 records the Turn before `k8.send` returns it, and the view keeps a `working` row for every Turn K8 has not
+      // concluded. So no row for this Turn means it ended, even one that finished before the first read: a succeeded
+      // Turn shows its reply, not an `ended` row (`showsEnd`).
+      if (working === undefined) break;
       if (!timedOut && Date.now() > cancelAt) {
         timedOut = true;
         await handlers['k8.cancel']({ turnId });

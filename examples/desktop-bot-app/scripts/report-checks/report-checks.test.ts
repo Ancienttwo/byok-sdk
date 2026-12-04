@@ -13,7 +13,7 @@ import { COMPOSE_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOLSET_ID } from '../.
 import { FULL_CATALOG } from '../../src/widgets/spec.ts';
 import { buildWidgetItem, validateWidgetArgs } from '../../src/widgets/validate.ts';
 import { callFixtureTool, FIXTURE_CODES, FIXTURE_DATASET, FIXTURE_TOOLS, FIXTURE_TOOLSET_ID, SNAPSHOT_POINTER } from './fixture-data.ts';
-import { attachFixtureToolset, preflight, runScenario, SCENARIOS, summarizeRuns, widgetServerCommand, type RunRecord } from './harness.ts';
+import { attachFixtureToolset, preflight, runScenario, runTurn, SCENARIOS, summarizeRuns, widgetServerCommand, type Handlers, type ObservationSource, type RunRecord } from './harness.ts';
 import { measureToolsList, TOOL_ENTRY_BUDGET_BYTES } from './tools-list.ts';
 
 const root = { dir: '' };
@@ -249,5 +249,27 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
         { tool: COMPOSE_REPORT_TOOL, code: 'REPORT_SPEC_INVALID', count: 1, rate: 0.25, rules: { block_ref_other_turn: 1 } },
       ],
     });
+  });
+});
+
+describe('runTurn', () => {
+  it('ends a Turn that replied before the first read without cancelling it, and marks its observation incomplete', async () => {
+    // A succeeded Turn with a reply shows the reply and no `ended` row, so the runner never sees `working` or `ended`.
+    let sent = false;
+    const cancel = vi.fn(async () => ({}));
+    const handlers = {
+      'k8.view': async () => ({ conversation: { items: sent ? [{ kind: 'reply', key: 'e2', text: 'Done.', at: 2, folded: false }] : [] } }),
+      'k8.send': async () => { sent = true; return { turnId: 'turn-fast' }; },
+      'k8.cancel': cancel,
+      'k8.report': async () => { throw new Error('no report in this Turn'); },
+    } as unknown as Handlers;
+    const daemon = {
+      readTaskMcpObservations: () => { throw new Error('no task to follow'); },
+      waitForTaskMcpObservations: () => { throw new Error('no task to follow'); },
+    } as unknown as ObservationSource;
+    const record = await runTurn({ handlers, daemon, botId: 'bot', turn: 1, prompt: 'Hi', timeoutMs: 60_000, pollMs: 5 });
+    expect(cancel).not.toHaveBeenCalled();
+    expect(record).toMatchObject({ turnId: 'turn-fast', conclusion: 'replied', reply: 'Done.', observationComplete: false, taskIds: [] });
+    expect(record.elapsedMs).toBeLessThan(10_000);
   });
 });
