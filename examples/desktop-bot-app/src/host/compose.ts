@@ -71,8 +71,10 @@ export class HostStoppedError extends Error {
 
 /**
  * The embedded server refused the stores' device enrollment: it does not list the stored device (`device_unknown`,
- * as after its database was lost), or it lists devices while the store holds none (`enrollment_missing`). Pairing
+ * as after its database was lost), it lists devices while the store holds none (`enrollment_missing`), or the store's
+ * device record has lost its OS credential (`re_pair_required`, also what a partly cleared Start fresh leaves). Pairing
  * writes nothing on a refusal, so the Host stops; starting fresh moves both sides aside and pairs a new device.
+ * `store_not_bound` is not one: the OS entry holds another store's enrollment, which the clear refuses to touch.
  */
 export class HostEnrollmentRefusedError extends HostStoppedError {
   constructor(error: EmbeddedPairingError) {
@@ -334,7 +336,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     await close();
     if (error instanceof DaemonHaltError) throw new HostStoppedError(`Daemon halted at start: ${error.reason}`, { cause: error });
     if (error instanceof EmbeddedPairingError) {
-      if (error.reason === 'device_unknown' || error.reason === 'enrollment_missing') throw new HostEnrollmentRefusedError(error);
+      if (error.reason !== 'store_not_bound') throw new HostEnrollmentRefusedError(error);
       throw new HostStoppedError(`Pairing with the embedded server refused: ${error.reason}`, { cause: error });
     }
     throw error;

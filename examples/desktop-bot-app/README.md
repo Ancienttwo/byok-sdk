@@ -133,7 +133,7 @@ offers the recovery actions that `src/main/recovery.ts` answers (#1499 D3, D4):
 - diagnostics export;
 - restoring the complete update snapshot of this version (only while the Host is stopped);
 - start fresh, after a store the precheck refused or a device enrollment the embedded
-  server refused (`device_unknown`, `enrollment_missing`). Start fresh moves the SDK store,
+  server refused (any refusal but `store_not_bound`). Start fresh moves the SDK store,
   the Host stores with their snapshots, and the Agent homes aside. It then clears the
   old device enrollment through the Host executable (`src/host/recovery.ts`). A
   refused clear moves everything back.
