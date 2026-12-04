@@ -16,10 +16,10 @@ appliesTo:
 > - 不要重载 `delegate`；
 > - 合并、准入和历史都要带线程身份；
 > - 单 writer 规则要写清；
-> - 账本迁移要 fail-closed；
+> - 账本格式变更要 fail-closed；
 > - 下游要先改 spec。
 > **修订**：2026-12-04 按 Owner 在 PR #2717 的评审意见，D3 增加按 root 的线程预算。
-> **修订**：2026-12-04 按 Owner 要求按「唯一事实来源、禁止兼容、第一性原理」复核，见 §2a。
+> **修订**：2026-12-04 按 Owner 要求按「唯一事实来源、禁止兼容、第一性原理」复核，见 §2a；产品未上线，账本不迁移（D9），AiphaBee 同步改用线程（D11）。
 > **状态说明**：`proposed`。§6 的三个问题 Owner 已于 2026-12-04 裁定，ADR 整体待 Owner 书面签核。签核前不改 `docs/spec.md` 和代码；spec 的改动随阶段 2 的 PR 一起落地。
 
 ## 1. 背景
@@ -147,22 +147,18 @@ owner 会同时和同一个 Bot 开几个话题。线程就是这些话题的信
 - 时间点模型 `(routineId, version, t)` 不变（`docs/spec.md:990-1000`）。
 - 事件与监察触发另由 [#2710](https://github.com/Ancienttwo/byok-sdk/issues/2710) 的 ADR 定。
 
-**D9. 账本一次迁移到 `K8_FORMAT = 4`，失败即拒绝打开。**
+**D9. 账本格式升到 `K8_FORMAT = 4`，不写迁移器。**
 
-- 打开格式 3 的账本时，在一个事务里完成三件事：
-  1. 给每个 Bot 建 `main` 线程；
-  2. 把它所有的 Turn 写上 `threadId = main`；
-  3. 给每个 routine 建 `routine` 线程，并改写之后的 occurrence。
-- 已有的 `bot_request` 链迁到 B 侧新建的 `delegation` 线程。
-- 任一步失败就回滚并拒绝打开，不提供兼容读路径。
-- 旧版本打开格式 4 时按 `host.ts:262` 拒绝。
-- owner 切换导出（`SWITCH_EXPORT_VERSION`，`src/migration.ts`）升到 3，记录带上线程。
-- 测试附三份格式 3 的旧账本 fixture：只有私聊、有跨 Bot 委派、有 routine 和 room。
+- 产品还没正式上线，没有需要保留的线上账本（Owner 2026-12-04：「该干净重构就重构，不留技术债」）。所以不写 3 → 4 的迁移器，也不保留读格式 3 的路径。
+- 格式 4 的账本从建立起就带线程：每个 Bot 建好时就有 `main` 线程，每个 routine 建好时就有它的 `routine` 线程。
+- 打开格式 3 的账本按现有规则拒绝（`src/host.ts:262`，#2286 起就是格式不符即拒绝），错误信息写明要新建账本。旧版本打开格式 4 时同样拒绝。
+- owner 切换导出（`SWITCH_EXPORT_VERSION`，`src/migration.ts:46`）升到 3，记录带上线程；导入只接受 3，版本 2 按现有检查拒绝（`migration.ts:316`）。
+- 测试覆盖：新账本里每个 Bot 都有 `main`；打开格式 3 的账本被拒且不写任何东西；版本 2 的导出被拒。
 
 **D10. 版本与发布。**
 
-- protocol（`bot-turn-outcome.v2`）、bot-collaboration（线程、迁移、规则）和 client（daemon 的 v2 规则和 fail-closed 规则）在同一个 train 发布，K8 包 MINOR 升级。
-- `check:api-surface` 和 `check:version-authority` 都必须通过，升级清单（`check:upgrade-manifest`）写明账本单向迁移。
+- protocol（`bot-turn-outcome.v2`）、bot-collaboration（线程、账本格式 4、规则）和 client（daemon 的 v2 规则和 fail-closed 规则）在同一个 train 发布，K8 包 MINOR 升级。
+- `check:api-surface` 和 `check:version-authority` 都必须通过，升级清单（`check:upgrade-manifest`）写明格式 3 的账本不能打开、需要新建。
 
 **D11. 下游。**
 
@@ -194,7 +190,7 @@ owner 会同时和同一个 Bot 开几个话题。线程就是这些话题的信
 | AiphaBee 升级后可以只用 `main` | 下游长期保留单对话模式，界面要两套 | 删除。AiphaBee 同一次升级改用线程 |
 | `forwardedFrom` 冗存 Bot、线程、作者 | 同一事实存两份，会漂移 | 删除冗余，只存引用 |
 
-保留的一项：账本从 `K8_FORMAT = 3` 到 `4` 的迁移（D9）。它在打开账本时一次性执行，失败就拒绝打开，迁移后没有任何读旧格式的路径，所以不是常态兼容。
+账本也不迁移（D9）：产品未上线，格式 3 的账本直接拒绝打开，不写迁移器。这和 #2286 以来「格式不符即拒绝」的做法一致。
 
 **第一性原理。** 用户要的是「同时聊几个话题不串」。最小的必要改动是给 Turn 一个不可变的线程归属，让合并、历史和回信都按它分开。Agent 仍是一个，写队列仍是一条，Owner 已裁定同一 Bot 不并行（§6），所以不引入多 Agent、多 writer 或线程级记忆，这些都不是这个需求所必需的。
 
@@ -211,7 +207,7 @@ ADR-046 D3 把「单 Bot + Channel」映射为「每个会话一个 Agent」（1
 - **好处。** owner 能按线程看工作，Bot 能把一件大事拆成几个有名字、有状态的线程，跨 Bot 委派在对方那里也有自己的线程。记忆仍然统一。
 - **代价。** 同一个 Bot 的线程不能并行。Bot 自开的线程排在 owner 输入后面，但会挡住同一个 Bot 的其他后台线程。界面必须显示排队原因（D2），这是阶段 1 和阶段 2 的验收项。
 - **规模。** 线程数不增加 Agent 数，所以 ADR-046 §3 列的 home 回收和 N 次 persona 投影问题不会出现。线程只增加账本行数，按现有保留规则（`src/retention.ts`）回收；关闭超过保留期的线程随 Turn 一起归档。
-- **改动范围。** 涉及 protocol 合约 v2、daemon 合约规则和 fail-closed 规则、K8 的模型、合并、准入、历史、优先级、迁移、切换导出、`./rules` 和 README，以及 spec 的 K8 和 outcome 章节。
+- **改动范围。** 涉及 protocol 合约 v2、daemon 合约规则和 fail-closed 规则、K8 的模型、合并、准入、历史、优先级、账本格式、切换导出、`./rules` 和 README，以及 spec 的 K8 和 outcome 章节。
 
 ## 5. 不采用的方案
 
