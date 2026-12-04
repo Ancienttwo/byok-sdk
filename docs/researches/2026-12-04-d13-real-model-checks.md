@@ -268,7 +268,7 @@ Every Turn concluded `replied`. Reports held 2–6 blocks, against 3–6 with `g
 
 Totals: claude 7 = 2 model errors, 2 product gaps, 3 cited period counts; pi 8 = 4 model errors, 2 product gaps, 2 cited period counts. No refused token appears in a model-written base widget of its Turn, so O4 would have changed nothing.
 
-### 11.3 New product gaps (not fixed)
+### 11.3 New product gaps
 
 Each was checked against `findUnsupportedReportNumber` at `f7021d0b0` with the fixture evidence:
 
@@ -277,6 +277,8 @@ Each was checked against `findUnsupportedReportNumber` at `f7021d0b0` with the f
 - **c. `trading sessions` is not a period word.** `PERIOD_AFTER` lists `sessions` and `trading days`, so `60 sessions` passes and `60 trading sessions` is refused in uncited text.
 - **d. Month/day slash dates are not exempt.** `9/7 的 14.70` refuses `9`. L1 exempts `YYYY/MM(/DD)`, `YYYY-MM-DD` and the zh forms, not `M/D`.
 - **e. Period counts in cited text.** The exemption applies only to uncited text (`cited: false`), by design in `f7021d0b0`. 5 of the 15 refusals are a period count in a cited narrative (`近 60 个交易日`, `the 60 sessions`). The number is true (60 price points) but no block displays it. Whether a cited narrative may state the window length is a decision for the Owner, not a defect in the comparator.
+
+Fixed in #2704 after this run, per the Owner: a–d. L1 now reads a direction verb before `至`/`到` (`增至`, `降至`, `升至`, `减至`, `涨至`, `跌至`) as a chain separator, ignores markdown emphasis (`**`, `*`, `__`) around numbers, counts `trading sessions` as a period word, and exempts month/day slash dates (`9/7`, month 1–12, day 1–31). The Owner kept e: a cited narrative or callout still needs evidence for a period count; the window length belongs in the title, a heading or a description.
 
 ### 11.4 Findings
 

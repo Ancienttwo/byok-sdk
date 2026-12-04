@@ -5164,10 +5164,14 @@ owns its closed list.
   `13,900mn` and `13,900 million` all match 1.39e10). A scale word written
   once after a list or chain applies to every bare number in it, where the
   numbers are joined only by `、`, `,`, `，`, `→`, `~`, `～`, `–`, `—`, `to`,
-  `至` or `到` (`13,900、14,870、17,480 百万` and `14.87 → 16.21bn`); a unit
-  stated elsewhere, such as in a heading, does not. Text without citations (the report
+  or `至` / `到` with an optional direction verb (`增`, `降`, `升`, `减`, `涨`,
+  `跌`) before it (`13,900、14,870、17,480 百万`, `14.87 → 16.21bn`,
+  `980 增至 1,520 百万`); a unit stated elsewhere, such as in a heading, does
+  not. Markdown emphasis around a number (`**13,900**`) is not part of it. Text without citations (the report
   title and subtitle, section headings and descriptions, tab labels) may use
   any block's evidence. Exempt everywhere: dates (`2025-06-30`, `2025/06`,
+  month/day with a slash such as `9/7` (month 1–12, day 1–31; a fraction
+  in that range, such as `2/3`, is exempt too),
   `2025年6月`, and Chinese month-day dates with or without spaces, month 1–12
   and day 1–31, including day ranges such as `11 月 18–19 日` and
   `11月18日至19日`; English month-name dates, the month full or abbreviated
@@ -5175,7 +5179,8 @@ owns its closed list.
   `October 30` and `3 December`, where a year written after them is exempt
   as a year), years, subject codes, ordinals, list markers and subject
   counts. Exempt only in text without citations: an integer count of periods
-  with no sign, decimals or unit, followed by `sessions`, `trading days`,
+  with no sign, decimals or unit, followed by `sessions`, `trading sessions`,
+  `trading days`,
   `days`, `weeks`, `months`, `quarters` or `years` (singular, or joined by a
   hyphen as in `60-session`), or by `个交易日`, `交易日`, `日`, `天`, `周`,
   `个月`, `月`, `个季度`, `季度` or `年`. `ReportNumberContext.cited` tells the

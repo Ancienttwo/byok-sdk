@@ -238,7 +238,16 @@ export const NUMBER_CASES: readonly NumberCase[] = [
   { text: "Revenue 13,900 and 17,480 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }], cited: true, unsupported: "13,900" },
   { text: "单位：百万港元；营收 13,900", evidence: [{ value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: "13,900" },
   { text: "Margin 37.93% → 39.29 and 13,900 百万", evidence: [{ value: 37.93, unit: "percent" }, { value: 39.29, unit: "percent" }, { value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "营收由 980 增至 1,520 百万港元，利润由 120 降至 95 百万港元", evidence: [{ value: 980_000_000, unit: "plain" }, { value: 1_520_000_000, unit: "plain" }, { value: 120_000_000, unit: "plain" }, { value: 95_000_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "营收由 981 增至 1,520 百万港元", evidence: [{ value: 980_000_000, unit: "plain" }, { value: 1_520_000_000, unit: "plain" }], cited: true, unsupported: "981" },
+  // Markdown emphasis is not part of a number.
+  { text: "营收自 **13,900** 至 **17,480** 百万港元，毛利率 *39.29%*", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }, { value: 39.29, unit: "percent" }], cited: true, unsupported: null },
+  { text: "Revenue of **13,901**", evidence: [{ value: 13_901_000_000, unit: "plain" }], cited: true, unsupported: "13,901" },
+  // Month/day written with a slash, month 1–12 and day 1–31.
+  { text: "9/7 的收盘价 14.70，12/31 为 15.10", evidence: [{ value: 14.7, unit: "plain" }, { value: 15.1, unit: "plain" }], cited: true, unsupported: null },
+  { text: "13/7 的收盘价", evidence: [], cited: true, unsupported: "13" },
   // A count of periods is exempt only in text that cites no block; integers only.
+  { text: "60 trading sessions of share-price performance", evidence: [], cited: false, unsupported: null },
   { text: "60-session share-price performance", evidence: [], cited: false, unsupported: null },
   { text: "近 60 个交易日，30 days, 12 个月, 4 quarters, 5 years, 2 周", evidence: [], cited: false, unsupported: null },
   { text: "近 60 个交易日", evidence: [], cited: true, unsupported: "60" },
