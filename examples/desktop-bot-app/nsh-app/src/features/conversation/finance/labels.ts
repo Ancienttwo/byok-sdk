@@ -51,6 +51,8 @@ interface FinanceLabels {
   readonly movingAverage: (window: string) => string;
   /** A label with a currency or a marker after it. */
   readonly qualified: (label: string, qualifier: string) => string;
+  /** A value after its label ("Previous: 1.2B"); a blank value leaves the label alone ("Previous:", ADR-056 O7). */
+  readonly labelled: (label: string, value: string) => string;
   readonly cellAsOf: (date: string) => string;
   readonly changeSince: (date: string) => string;
   readonly outOfRange: string;
@@ -126,6 +128,7 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     summary: "Summary",
     movingAverage: (window) => `MA${window}`,
     qualified: (label, qualifier) => `${label} (${qualifier})`,
+    labelled: (label, value) => `${label}: ${value}`.trimEnd(),
     cellAsOf: (date) => `as of ${date}`,
     changeSince: (date) => `Change since ${date}`,
     outOfRange: "Out of range",
@@ -199,6 +202,7 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     summary: "摘要",
     movingAverage: (window) => `${window}日均线`,
     qualified: (label, qualifier) => `${label}（${qualifier}）`,
+    labelled: (label, value) => `${label}：${value}`,
     cellAsOf: (date) => `截至 ${date}`,
     changeSince: (date) => `自 ${date} 起变动`,
     outOfRange: "超出范围",
@@ -272,6 +276,7 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     summary: "摘要",
     movingAverage: (window) => `${window}日均線`,
     qualified: (label, qualifier) => `${label}（${qualifier}）`,
+    labelled: (label, value) => `${label}：${value}`,
     cellAsOf: (date) => `截至 ${date}`,
     changeSince: (date) => `自 ${date} 起變動`,
     outOfRange: "超出範圍",

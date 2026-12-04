@@ -1,0 +1,40 @@
+{
+  "revision": 1,
+  "note": "ADR-056 D14.4 report scenarios, adapted from the AiphaBee case set. The companies are fixture data (report-fixture-data); the prompts say so. Each scenario runs in a new Bot; a scenario's Turns run in order in that Bot.",
+  "scenarios": [
+    {
+      "id": "single-subject",
+      "title": "Single-subject research report",
+      "turns": [
+        {
+          "en": "Write a short research report on Harbourline Holdings (HBLH.FIX) from the fixture finance data tools. Show its financial summary, income statement and peer comparison as data widgets, then lay them out as one report with your commentary.",
+          "zh-Hans": "请用 fixture 财务数据工具为 Harbourline Holdings（HBLH.FIX）写一份简短的研究报告：把它的财务摘要、利润表和同业比较展示为数据组件，然后排成一份带你点评的研报。"
+        }
+      ]
+    },
+    {
+      "id": "two-subjects",
+      "title": "Two-subject comparison report",
+      "turns": [
+        {
+          "en": "Compare Harbourline Holdings (HBLH.FIX) with Kowloon Neon (KWNE.FIX) using the fixture finance data tools. Show each company's financial summary, a metric table of both, and their relative share-price performance as data widgets, then lay them out as one comparison report with your commentary.",
+          "zh-Hans": "请用 fixture 财务数据工具比较 Harbourline Holdings（HBLH.FIX）和 Kowloon Neon（KWNE.FIX）：把两家公司各自的财务摘要、两家的指标表以及相对股价表现展示为数据组件，然后排成一份带你点评的对比研报。"
+        }
+      ]
+    },
+    {
+      "id": "dashboard-extension",
+      "title": "Dashboard extension of an earlier report",
+      "turns": [
+        {
+          "en": "Write a short research report on Pearl River Logistics (PRLR.FIX) from the fixture finance data tools: its financial summary and five-year financial trend as data widgets, laid out as one report with your commentary.",
+          "zh-Hans": "请用 fixture 财务数据工具为 Pearl River Logistics（PRLR.FIX）写一份简短的研究报告：把它的财务摘要和五年财务趋势展示为数据组件，排成一份带你点评的研报。"
+        },
+        {
+          "en": "Extend that report into a dashboard for PRLR.FIX: keep the financial summary and trend, and add its share price, largest shareholders and corporate actions, all as data widgets laid out as one dashboard with short commentary.",
+          "zh-Hans": "把刚才的研报扩展成 PRLR.FIX 的看板：保留财务摘要和趋势，再加上股价、主要股东和公司行动，全部作为数据组件，排成一个带简短点评的看板。"
+        }
+      ]
+    }
+  ]
+}

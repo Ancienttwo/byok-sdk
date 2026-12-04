@@ -12,7 +12,7 @@ appliesTo:
 > **来源与追踪**：[#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704) 的 D13（多块研报，RFC v3），总 issue [#2694](https://github.com/Ancienttwo/byok-sdk/issues/2694)。AiphaBee 答复的摘要见 [#2704 评论](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399539745)；AiphaBee 的执行版是 Ancienttwo/aiphabee#2448（`docs/plans/dynamic-report-genui.md`，`main @ 2075fd1`）。证据整理在 [研报调研记录](../researches/2026-12-04-d13-dynamic-reports-aiphabee.md)（下称「调研」）。
 > **承接**：[ADR-053](./ADR-053-chat-dynamic-widgets.md)（widget 契约：`render_widget` host toolset、`snapshotRef`、`w<id>` 加 `rev`、固定高度、D6 上限、D8 安全、`upgrade_required`），[ADR-054](./ADR-054-nsh-platform-semantic-tokens.md)（语义 token，只有 `src/ui/tokens.ts` 按平台分支），[ADR-052](./ADR-052-desktop-native-ui-nsh-mixed.md) D2（能力集）与 D6（UI 层规范）。
 > **Owner 决定**：2026-12-04 Owner 同意 AiphaBee 的更正（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399706040)），并裁定 L1 放在 `@byok-sdk/protocol` 的 `./report-layout` 子路径，要求「使用最干净最统一的方式，不要硬兼容」「文档可以修正」。据此本 ADR 同时就地修正了 ADR-053 D3 与 ADR-052 §4（见两文末的 2026-12-04 修订）。同日 Owner 接受 §5 O2–O11 的全部建议（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7400089625)），据此 ADR-053 的 D6 失败码与 D7.2–D7.4 缺失值一并就地修正（见 ADR-053 文末的第二条 2026-12-04 修订）。
-> **状态说明**：`proposed`。L1 已由切片 1 交付（D14），§5 已全部裁定。切片 2–4 落地后晋升 `accepted`。L1 的 schema、上限、规则与错误码以 `@byok-sdk/protocol/report-layout` 为准，本 ADR 引用它们的名字与当前值，不另立权威。
+> **状态说明**：`proposed`。L1 与 Host 已由切片 1、2 交付（D14），§5 已全部裁定。切片 3–4 落地后晋升 `accepted`。L1 的 schema、上限、规则与错误码以 `@byok-sdk/protocol/report-layout` 为准，本 ADR 引用它们的名字与当前值，不另立权威。
 
 ## 1. 背景
 
@@ -40,7 +40,7 @@ L1 不替换今天存在的任何东西：公版没有多块研报，所以没�
 - **位置（Owner 已裁定）**：`packages/protocol/src/report-layout.ts` 与 `report-layout-numbers.ts`，以 `@byok-sdk/protocol/report-layout` 导出，与 `./constants`、`./agent-memory` 并列。这是 L1 唯一的一份：
   - 不新建包；
   - `examples/` 下不放副本；
-  - 桌面应用不做再导出的转接层，Host 与 nsh-app（`import type`）直接引用该子路径；
+  - 桌面应用不做再导出的转接层，Host 与 nsh-app 直接引用该子路径（nsh-app 在运行时用 `REPORT_LAYOUT_SCHEMA_VERSION`、`currentReadyAttempt`、`reportBlockStatus` 与 `canRetryReportBlock`，与 Host 判断同一份规则；切片 3 就地更正了原文的「`import type`」）；
   - AiphaBee 删除自己的 `packages/report-layout`，引用同一个子路径。
 - **理由**：
   - 归属不变量（本 ADR 就地写进 ADR-053 D3 与 ADR-052 §4）：UI 与渲染代码不进 `packages/*`；不含 UI 的 schema 或校验器，有不止一个消费者时放进 `@byok-sdk/protocol`。L1 不含 UI，有两个消费者（公版桌面应用；AiphaBee 的 Worker 与定制版），符合这条。
@@ -66,16 +66,31 @@ L1 不替换今天存在的任何东西：公版没有多块研报，所以没�
 - **Host 校验顺序**：
   1. 断言验证（同 `render_widget`）。cancel 或 End 之后报 ADR-053 的 `WIDGET_TASK_INACTIVE`。
   2. 以下各步与写入在同一个同步步骤里完成：先 `await server.tasks.attempt(taskId)`，随后同步执行各项检查、`BEGIN IMMEDIATE`、事务内 K8 活跃检查、写入、`COMMIT`，中间没有 `await`（与 ADR-053 D5「等待与写入原子步」相同），这样并发的 `replaces` 不会在检查与写入之间改变被引用的 rev。
-     - `validateReportLayout(args, hooks)`（L1 纯函数）按 L1 的固定顺序检查：序列化字节（超过 `REPORT_LIMITS.maxSpecBytes` 即拒绝，不做 schema 校验）、schema、树结构、嵌套、引用闭合、原始 HTML、禁词、数字白名单，返回第一个失败：`REPORT_SPEC_INVALID { field, rule }` 或 `REPORT_NARRATIVE_UNSUPPORTED_NUMBER { field, token }`。`hooks.forbiddenTerm` 是禁词扩展点（D12），作用于 L1 列出的全部文字（标题、副标题、节标题与说明、标签页名、`narrative.markdown`、`callout.title` 与 `callout.body`）。`hooks.evidence(blockId)` 由块注册表按该块的 `binding` 解析后给出证据，解析不了的块没有证据（null），所以引用它的数字先报 `REPORT_NARRATIVE_UNSUPPORTED_NUMBER`。
-     - 块注册表解析每个块（D12）：`widgetId` 必须属于同一 Bot、同一 Turn、未被 clear 折叠；`kind` 必须与该 widget 的组件一致，且是宿主绑定的种类（O11），所以 base 组件与 `choice`、`form`、`confirm_action`（每个 widget 只有一个操作面，ADR-053 D7.3）都不能做数据块；`tabs` 也不能（研报有自己的标签页，避免两层标签和 ADR-053 的深度 8 问题）；同一个 `widgetId` 只能被一个块引用。失败报 `REPORT_SPEC_INVALID`，`rule` 用公版自己的 `block_ref_*` 枚举，与 L1 的规则枚举分开。
-     - 每个块的第一次尝试是 `ready`（O3），由注册表从被引用的条目写出（D5）。`composeReportPayload` 组装 L1 载荷，超过 `REPORT_LIMITS.maxPayloadBytes` 报 `REPORT_PAYLOAD_LIMIT`。公版的块都是 `ready`，所以 `REPORT_NO_READY_BLOCK` 不会出现。信封超过 `maxEnvelopeBytes` 是 Host 缺陷，按内部错误处理：字段上限按字符计，多字节元数据仍可能超过 2 KiB，所以 `reportEnvelope` 另外检查序列化后的 UTF-8 字节数，超过即拒绝。
-     - 每个 Turn 至多 1 份研报（O9）：第二次被接受的调用报 `REPORT_TURN_LIMIT`。这一条也挡住了引擎传输重试造成的重复研报（`compose_report` 没有 actionKey）。
+     - 检查分三段，顺序固定（`src/host/reports/service.ts` 的 `composeReport`），第一个失败即返回：
+       1. `validateReportLayout(args, hooks)`（L1 纯函数）按 L1 的固定顺序检查序列化字节（超过 `REPORT_LIMITS.maxSpecBytes` 即拒绝，不做 schema 校验）、schema、树结构、嵌套、引用闭合、原始 HTML 与禁词，失败报 `REPORT_SPEC_INVALID { field, rule }`。`hooks.forbiddenTerm` 是禁词扩展点（D12），作用于 L1 列出的全部文字（标题、副标题、节标题与说明、标签页名、`narrative.markdown`、`callout.title` 与 `callout.body`）。
+       2. 块注册表按 `blocks[]` 的顺序解析每个块（D12），失败报 `REPORT_SPEC_INVALID`，`rule` 用公版自己的 `block_ref_*` 枚举（`src/host/reports/extensions.ts` 的 `BLOCK_REF_RULES`，与 L1 的规则枚举分开）。对一个块依次检查：
+          - `block_ref_unknown_kind`：注册表不认识这个 `kind`。
+          - `block_ref_model_filled`：`kind` 是模型填写的种类（O11），即全部 base 组件。其中包括 `choice`、`form`、`confirm_action`（每个 widget 只有一个操作面，ADR-053 D7.3），也包括 `tabs`（研报有自己的标签页，避免两层标签和 ADR-053 的深度 8 问题）。
+          - `block_ref_binding`：`binding` 不恰好是 `{ widgetId: "w<n>" }`。
+          - `block_ref_not_found`：本 Bot 没有这个 widget。其他 Bot 的 widget 也报这一条，不透露它是否存在。
+          - `block_ref_other_turn`：widget 属于另一个 Turn。
+          - `block_ref_folded`：widget 已被 clear 折叠。
+          - `block_ref_kind_mismatch`：`kind` 与该 widget 的组件不一致，包括把 base widget 写成 finance 种类。
+          - `block_ref_duplicate`：前面的块已引用同一个 widget。
+          `issues[0].pointer` 对 `block_ref_unknown_kind`、`block_ref_model_filled` 与 `block_ref_kind_mismatch` 是 `/blocks/<i>/kind`，对其余规则是 `/blocks/<i>/binding`。
+       3. L1 的数字白名单：`hooks.evidence(blockId)` 返回证据来源（D12）对已解析块给出的数值，`hooks.subjectCodes` 是证据来源给出的标的代码。失败报 `REPORT_NARRATIVE_UNSUPPORTED_NUMBER { field, token }`。
+       L1 只在最后的数字步骤读 `evidence` 与 `subjectCodes`，此时参数已通过 schema 检查，所以 Host 在第一次读这两个钩子时解析全部块。L1 返回结构或文字错误时先报它；否则块引用错误先于数字错误报告。这样，块引用写错的研报报的是引用本身，而不是因缺证据而起的数字错误。（Host 切片按此顺序实现，就地修正了原文「解析不了的块没有证据（null），所以引用它的数字先报 `REPORT_NARRATIVE_UNSUPPORTED_NUMBER`」。）
+     - 每个块的第一次尝试由注册表写出（D5）。默认注册表只写 `ready`（O3）。`composeReportPayload` 组装 L1 载荷：
+       - `REPORT_NO_READY_BLOCK` 只会来自把第一次尝试写成 `failed` 或 `unavailable` 的注册表，默认注册表不会产生它。
+       - L1 的载荷上限在组成时到不了：布局不超过 16 KiB，8 个按 L1 字段上限写满的第一次尝试经 JSON 转义后约 35 KiB，合计低于 64 KiB（Host 测试按上限构造并断言了这一点）。Host 仍按 L1 的返回值映射它。重试追加尝试时它可以出现（D4、D7）。
+     - 信封不在这一步生成（D5），但它的大小在这一步检查：`composeReportPayload` 接受后、写入之前，Host 用 L1 的 `reportEnvelopeFits(payload, subjects)` 同步判断 `buildReportEnvelope` 能否成功（同一个信封，摘要用等长的占位值）。信封放不下（例如各写满 48 个需要转义字符的 8 项 `staleDatasets` 超过 2 KiB）时报 `REPORT_PAYLOAD_LIMIT`（研报过大），正文与载荷超限相同，什么都不写，不消耗 `r<n>` 编号。组成时的 `REPORT_PAYLOAD_LIMIT` 只来自这一项检查。
+     - 每个 Turn 至多 1 份研报（O9，`WIDGET_LIMITS.reportsPerTurn`）：在 store 事务里、K8 活跃检查之后检查，第二次调用报 `REPORT_TURN_LIMIT`（`reason` 为 `reports-per-turn`，`pointer` 为空）。这一条也挡住了引擎传输重试造成的重复研报（`compose_report` 没有 actionKey）。被拒绝的调用不消耗 `r<n>` 编号。
      - 经存储出口写入（D5、D12）。
-- **数字白名单的默认证据**：被引用块中 finance 条目的快照数值。这些快照按 ADR-053 D5 从本 Turn 自己的 MCP 观测中复制而来，正是模型看过的工具结果被 `pointer` 选中的部分，也是用户在该块里能核对的数字。不取整份工具结果：那样叙述里会出现任何块都没显示的数字，用户无从核对。模型写进 base widget 的数字不是证据（O4），base 组件也不能做数据块（O11），所以模型不能先把编造的数字写进 `key_value`，再在叙述里引用它。豁免项（日期、年份、期间标签、标的代码、序号、列表编号、标的个数）、四舍五入与单位换算都按 L1 比较器，公版不另写规则。没有引用的文字（研报标题与副标题、节标题与说明、标签页名）可以用任何块的证据。
+- **数字白名单的默认证据**：被引用块中 finance 条目的快照数值。这些快照按 ADR-053 D5 从本 Turn 自己的 MCP 观测中复制而来，正是模型看过的工具结果被 `pointer` 选中的部分，也是用户在该块里能核对的数字。不取整份工具结果：那样叙述里会出现任何块都没显示的数字，用户无从核对。`event_timeline` 的快照没有数值字段，它显示的数字在每个事件的 `title` 与 `terms` 文字里（如 `HK$0.35 per share`），默认证据用 L1 自己的分词（`extractReportNumbers`）从这两段文字读出数字。链接 `label` 不是证据：它是来源的名称，不是事件数据（Owner 裁定，#2704），所以引文与原文对同一个数字切分一致，L1 豁免的日期、年份与标识（`FY2025`）不成为证据（#2704，D13 实测 §9.3）。模型写进 base widget 的数字不是证据（O4），base 组件也不能做数据块（O11），所以模型不能先把编造的数字写进 `key_value`，再在叙述里引用它。豁免项（日期、年份、期间标签、标的代码、序号、列表编号、标的个数）、四舍五入与单位换算都按 L1 比较器，公版不另写规则。没有引用的文字（研报标题与副标题、节标题与说明、标签页名）可以用任何块的证据，并且其中的期间个数（不带符号、小数与单位的整数，后接 sessions、trading days、days、weeks、months、quarters、years 或 个交易日、交易日、日、天、周、个月、月、个季度、季度、年，如「近 60 个交易日」）也豁免：价格图显示 60 个点而不显示 60 这个数，标题与说明却需要说出区间；叙述与提示框引用了块，期间个数仍须有证据（Owner 裁定，#2704）。D13 实测（`docs/researches/2026-12-04-d13-real-model-checks.md` §9.3）后，L1 比较器另补四处：带空格的中文日期与日期区间（`10 月 12 日`、`11 月 18–19 日`、`11月18日至19日`，月 1–12、日 1–31），英文月份名日期与日期区间（`Oct 12`、`Nov 18–19`、`3 December`，月份全称或缩写，日 1–31），量级词 `百万`、`mn` 与整词 `thousand`、`million`、`billion`（`13,900 百万港元`、`HKD 13,900mn`、`HKD 13,900 million` 对应 1.39e10），以及上面的期间个数。重跑（实测 §10）后再补一处：列表或链条末尾写一次的量级词作用于其中每个不带单位的数字（`13,900、14,870、17,480 百万港元`、`14.87 → 16.21bn`，数字之间只隔 `、 , ， → ~ ～ – — to 至 到`）；写在节标题等别处的单位（`单位：百万港元`）不作用于正文，因为标题与正文是不同字段（Owner 裁定，#2704）。glm-5.3-flash 实测（§11）后又补四处：`至`/`到` 前可带方向动词（`由 980 增至 1,520 百万港元`），数字两侧的 markdown 强调（`**13,900**`）不属于数字，`trading sessions` 算期间词，斜线月/日（`9/7`，月 1–12、日 1–31）按日期豁免。被引用文字里的期间个数仍须有证据（Owner 维持原裁定）；`docs/spec.md` 的「Dynamic report layout (#2704)」是完整列表。
 - **错误**：工具结果沿用 ADR-053 D6 的拒绝正文 `{ error, reason, issues, truncated }`，`isError: true`。
-  - `error` 取 L1 的报告级码 `REPORT_SPEC_INVALID`、`REPORT_NARRATIVE_UNSUPPORTED_NUMBER`、`REPORT_PAYLOAD_LIMIT`，或 Host 状态码 `WIDGET_TASK_INACTIVE`（ADR-053 D6）、`REPORT_TURN_LIMIT`（新增，含义与 `WIDGET_TURN_LIMIT` 平行）。L1 的报告级码集合是固定的，Host 状态不属于布局层，所以用 Host 码；`REPORT_TURN_LIMIT` 不在 `REPORT_ERROR_CODES` 中。
-  - L1 的 `{ field, rule }` 转成 `issues` 的一项：`pointer` 是由 `field` 换算的 JSON Pointer，`keyword` 是 `rule`。`REPORT_NARRATIVE_UNSUPPORTED_NUMBER` 的 `message` 带上 `token`：那是模型自己写的文字，改正时需要它；Host 不记日志。
-  - 块失败码只有一种格式（O10）：ADR-053 D6 的码改为大写后（Host 切片），直接满足 L1 的 `/^[A-Z][A-Z0-9_]{2,63}$/`，写进块尝试时不做映射。渲染层遇到不认识的码显示通用失败。
+  - `error` 取 L1 的报告级码 `REPORT_SPEC_INVALID`、`REPORT_NARRATIVE_UNSUPPORTED_NUMBER`、`REPORT_PAYLOAD_LIMIT`、`REPORT_NO_READY_BLOCK`（`src/widgets/types.ts` 的 `ReportToolErrorCode`），或 Host 状态码 `WIDGET_TASK_INACTIVE`（ADR-053 D6）、`REPORT_TURN_LIMIT`（新增，含义与 `WIDGET_TURN_LIMIT` 平行）。L1 的报告级码集合是固定的，Host 状态不属于布局层，所以用 Host 码；`REPORT_TURN_LIMIT` 不在 `REPORT_ERROR_CODES` 中。
+  - L1 的 `{ field, rule }` 转成 `issues` 的一项：`pointer` 是由 `field` 换算的 JSON Pointer（`elements[5].props.markdown` → `/elements/5/props/markdown`），`keyword` 与正文的 `reason` 都是 `rule`。`REPORT_NARRATIVE_UNSUPPORTED_NUMBER` 的 `reason` 与 `keyword` 是 `unsupported_number`，`message` 带上 `token`：那是模型自己写的文字，改正时需要它；Host 不记日志。`REPORT_NO_READY_BLOCK` 的 `pointer` 是 `/blocks`，`REPORT_PAYLOAD_LIMIT` 的为空。
+  - 块失败码只有一种格式（O10）：ADR-053 D6 的码已在 Host 切片中改为大写，直接满足 L1 的 `/^[A-Z][A-Z0-9_]{2,63}$/`，写进块尝试时不做映射。渲染层遇到不认识的码显示通用失败。
 - **成功结果**：`structuredContent` 为 `{ id }`（`r<n>`，D5），不带任何数值，与 `render_widget` 只回 `{ id, rev }` 一致。
 - **AiphaBee D1**：不影响公版。D1 是 AiphaBee 云端 `/ask` 的工具选择；L1 的 `binding` 由宿主定义，所以公版的工具契约只由本 ADR 决定（O8）。
 
@@ -90,23 +105,41 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
   - 每块至多 `REPORT_LIMITS.maxAttemptsPerBlock`（4）次尝试。
 - **公版 v1 Host 的策略（O3）**：
   - 研报只引用成功的 `render_widget` 结果。失败的调用不写条目、不返回 id（ADR-053 D7.1、D7.2），模型拿不到可引用的句柄，所以每个块的第一次尝试都是 `ready`。
-  - 默认注册表不能重跑绑定：finance 绑定只能在发起调用的 task 内、经进程内 MCP 观测索引解析，task 拆除后索引清空（ADR-053 D5「记录位置」、O3，`docs/spec.md` 的「In-process task MCP observation index」），Host 也不自己调用数据工具（ADR-053 Q1）。默认注册表把它的块声明为不可重跑，重试请求得到 `REPORT_RETRY_REJECTED { rule: "binding_unavailable" }`；渲染层不显示重试按钮。
+  - 默认注册表不能重跑绑定：finance 绑定只能在发起调用的 task 内、经进程内 MCP 观测索引解析，task 拆除后索引清空（ADR-053 D5「记录位置」、O3，`docs/spec.md` 的「In-process task MCP observation index」），Host 也不自己调用数据工具（ADR-053 Q1）。默认注册表的 `rerun` 总是返回 null，所以能被重试的块（`failed` 或 `unavailable`）得到 `REPORT_RETRY_REJECTED { rule: "binding_unavailable" }`；渲染层不显示重试按钮。默认注册表自己写出的块都是 `ready`，对它们的重试先由 `canRetryReportBlock` 得到 `block_ready`，返回当前 `rev`。
   - 重试机制本身完整实现（`k8.retryReportBlock`，D7），供绑定可以重跑的注册表（例如定制版的配方）使用。
+- **Host 的重试流程**（`src/host/reports/service.ts` 的 `ReportService`）：
+  1. 读已存研报，调 `canRetryReportBlock`。`block_ready` 返回当前 `rev`；其他拒绝按 D7 映射，不重跑。
+  2. 调注册表的 `rerun(block, "a<n+1>", { botId, turnId })`，这一步可以等待。
+  3. 在 store 事务内，对当时最新的已存研报调 `retryReportBlock(payload, blockId, attempt 或 null)`。接受后再用 L1 的 `reportEnvelopeFits` 按该研报的 `subjects` 检查新载荷的信封，放不下时按载荷超限拒绝（D7 的 `method_failed`）。都通过时写入新载荷，追加 `ready` 尝试的条目副本，`rev` 加 1。拒绝时什么都不写，研报保持原来的 `rev` 与载荷。
 - **研报 `rev`**：接受时为 1，每次被接受的重试加 1。每块至多 4 次尝试、至多 8 块（D6），所以 `rev` 有界，不另设 rev 上限。
 - **配额**：重试是 Host 的动作，不是模型的工具调用，不经模型，不经 K8，不产生输入条目，不计入 ADR-053 的 `widgetsPerTurn`。被重试的块原先没有证据，叙述的白名单不可能依赖它，所以重试后不重做白名单检查。
-- **并发**：同一块同时只有一次重试在跑；第二次请求等同一结果。L1 报 `block_ready`（块已有成功尝试）时 Host 返回当前 `rev`，所以重复点击是幂等的。
-- **验收**：L1 黄金夹具的 `RETRY_SCENARIO`（一块成功、一块第一次失败 → 仍成报 → 只重试失败块 → 成功块与布局不变）是公版单块重试的验收用例。Host 切片用一个绑定会先失败后成功的测试注册表跑这组夹具，断言成功块的尝试与快照摘要、布局、叙述字节不变，失败块追加一次尝试，`digest` 重算，研报 `rev` 加 1；并用默认注册表断言 `binding_unavailable`。
+- **并发**：同一块同时只有一次重试在跑；第二次请求等同一结果。L1 报 `block_ready`（块已有成功尝试）时 Host 返回当前 `rev`，所以重复点击是幂等的。不同块的重试各自在事务内基于最新研报追加，互不覆盖。
+- **验收**：L1 黄金夹具的 `RETRY_SCENARIO`（一块成功、一块第一次失败 → 仍成报 → 只重试失败块 → 成功块与布局不变）是公版单块重试的验收用例。Host 切片（`src/host/reports/reports.test.ts`）用一个绑定会先失败后成功的测试注册表经 `compose_report` 与重试路径跑这组夹具，断言成功块的尝试与快照摘要、布局、叙述字节不变，失败块追加一次尝试，`digest` 重算，研报 `rev` 加 1，`rejected` 各项按 D7 映射；并用默认注册表断言 `binding_unavailable`。
 
 ### D5. 存储、信封与 `k8.view`
 
-- **Host store**：新增 `reports` 表与 `report_seq` 计数器，store schema 从 5 升到 6，带迁移；更旧的 Host 打开新 store 时按现有规则拒绝（`src/host/store/store.ts:91-98`）。每份研报一行：`bot_id`、`turn_id`、锚点基数、`rev`、L1 载荷、信封，以及每个 `ready` 尝试所引用的条目副本。L1 载荷只有布局与每块的尝试记录（`ReportPayload`），不含块数据。
-- **默认注册表写出的 `ready` 尝试**：`ref` 为 `w<n>`；`snapshot.ref` 指向被引用的 `(widgetId, rev)`，`snapshot.digest` 为该 rev 条目副本的 SHA-256；`asOf` 为 finance 条目的 `source.asOf`；不写 `staleDatasets`。
+- **Host store**：新增 `reports` 表与 `report_seq` 计数器，store schema 从 5 升到 6。5 到 6 的迁移只新增这张表、它的两个索引与计数器，不改已有行。更旧的 Host 打开新 store 时按现有规则拒绝；本 Host 读 1 到 6，拒绝 7 及以上（`assertSupportedStore`）。每份研报一行，列为：
+  - `bot_id`、`turn_id`；
+  - `anchor`：锚点基数；
+  - `rev`；
+  - `payload`：L1 载荷（`ReportPayload`），只有布局与每块的尝试记录，不含块数据；读出时按 L1 schema 校验，且 `reportId` 必须等于该行的 `r<n>`，否则按 store 格式错误拒绝；
+  - `subjects`：信封摘要的标的代码，组成时由证据来源给出（D12）；
+  - `items`：每个 `ready` 尝试所引用的条目副本，每项为 `{ ref, item }`，`ref` 等于该尝试的 `snapshot.ref`。
+- **信封不入库**：`buildReportEnvelope` 用 WebCrypto 异步计算摘要，而 D3 的写入在同步步骤里，所以 Host 不存信封，`k8.view` 每次从 `payload` 与 `subjects` 构建。（Host 切片就地修正了原文「每行存信封」。）
+- **默认注册表写出的 `ready` 尝试**：
+  - `attemptId` 为 `a1`，`ref` 为 `w<n>`。
+  - `snapshot.ref` 为 `w<n>@<rev>`，指向被引用的 `(widgetId, rev)`。
+  - `snapshot.digest` 为该 rev 条目副本的规范 JSON（L1 的 `canonicalReportJson`）的 SHA-256。
+  - `asOf` 为 finance 条目的 `source.asOf`；不写 `staleDatasets`。
+- **默认的标的代码**：finance 条目的 `props.code`，加上 `peer_comparison` 与 `metric_table` 的公司代码、`change_list` 的条目代码。只取由 1–24 个 `[A-Za-z0-9.:_-]` 字符组成的代码，去重后至多 8 个。它们既进信封摘要，也是数字白名单豁免的标的代码。
 - **为什么复制被引用的条目**：叙述的数字是对着接受时那一 rev 的快照核对的。之后另一个 Turn 用 `replaces` 改写被引用的 widget（ADR-053 O5 允许跨 Turn 替换），研报若跟随新 rev，叙述就会和数字对不上。所以每个 `ready` 尝试固定 `(widgetId, rev)` 与快照摘要，Host 在研报行里保存该 rev 的条目副本。widget 记录仍是 widget 当前状态的唯一权威；研报行里的副本是「研报引用了什么」的权威，由摘要寻址，二者是不同的事实。`render_widget` 不因被引用而多出任何拒绝。
-- **信封**：L1 的 `reportEnvelope`（≤2 KiB）：`schemaVersion`（字符串 `"dynamic_report.v1"`）、`reportId`、`status`、`title`、`layout`、`digest`，`summary` 中的标的、块数、就绪块数、降级块数、`asOf`、`staleDatasets`，以及可选的 `error`。由 L1 的 `buildReportEnvelope` 生成。公版只写被接受的研报，所以 `status` 总是 `completed`；被拒绝的调用不写任何东西（与 ADR-053 相同）。
+- **信封**：L1 的 `reportEnvelope`（≤2 KiB）：`schemaVersion`（字符串 `"dynamic_report.v1"`）、`reportId`、`status`、`title`、`layout`、`digest`，`summary` 中的标的、块数、就绪块数、降级块数、`asOf`、`staleDatasets`，以及可选的 `error`。`k8.view` 读取时由 L1 的 `buildReportEnvelope` 生成。公版只写被接受的研报，所以 `status` 总是 `completed`；被拒绝的调用不写任何东西（与 ADR-053 相同）。
   - `summary.asOf`：L1 取各 `ready` 尝试 `asOf` 中最早的一个。摘要卡只显示一个日期，它不能让研报看起来比最旧的数据新；各块自己的日期仍在块上显示（AiphaBee 与本 ADR 一致，2026-12-04 由 L1 统一改正）。
   - `summary.staleDatasets`：L1 取各 `ready` 尝试 `staleDatasets` 的并集。默认注册表不判过期，所以为空列表；过期数据照常显示。
   - `digest`：L1 的 `reportDigest`，即载荷规范 JSON 的 SHA-256，用来发现损坏，不防篡改。
+  - 2 KiB 上限：默认注册表写出的研报信封不超过 2 KiB（Host 测试按 80 字符的控制字符标题、8 个 24 字符标的与 8 个块断言）。L1 的字段上限按字符计，本身并不保证这一点（例如 8 项 `staleDatasets` 各写满 48 个需要转义或多字节的字符），所以 L1 的 `reportEnvelope` 另外检查序列化后的 UTF-8 字节数，超过即拒绝。自定义注册表写出这样的尝试时，组成与重试在写入前用 L1 的 `reportEnvelopeFits` 发现它，按 `REPORT_PAYLOAD_LIMIT` 拒绝，什么都不写（D3、D4）。
 - **`k8.view`**：每份研报在 transcript 中是一个条目，`kind: 'report'`，key 为 `r<n>`（Host 计数器的十进制值，不补零，与 `e`、`t`、`q`、`w` 前缀互不相交），带 Host 盖章的 `rev`、L1 `schemaVersion` 与信封，`folded` 与 widget 同规则。条目不带载荷：`k8.view` 每次返回整份快照（ADR-053 D6），完整研报经 D7 的 `k8.report` 按需读取。新 rev 以新对象、同一 key 下发，List 原位替换。
+  - 构建不出信封的研报：组成与重试只写信封放得下的载荷，所以 `buildReportEnvelope` 在 `k8.view` 中被拒只来自损坏的 store 或更严的 L1，是 Host 缺陷。Host 记录错误日志，并照常放置这一份研报的条目，只是 `envelope` 为 `null`；其他条目与其他研报不受影响，`k8.view` 照常返回。摘要卡对它显示「This report can’t be shown.」（`muted-foreground`，三种语言），不显示计数，「Open report」不可用（D8）。读出时连 L1 载荷 schema 都通不过的行仍按 store 格式错误拒绝（见上文 `payload`）。
 - **锚点**：基数的确定方式同 ADR-053 D2（第一次写入时固定，没有 input 条目时取当时该 Bot 最大的 entry `seq`），位置为 `seq + 0.6875`：在本 Turn 所有 widget（`seq + 0.625`）之后，question（`seq + 0.75`）与 reply 之前。
 - **被引用的 widget 仍留在 transcript**（O5）：每个 widget 照 ADR-053 显示自己的卡片，研报摘要卡跟在后面。把被引用的卡片折叠进研报会在 Turn 进行中移除视口内的行，违背 ADR-053 D2 的「不移动阅读位置」。
 
@@ -114,7 +147,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 
 - 布局层上限一律用 L1 的 `REPORT_LIMITS`，公版不覆盖：`maxElements` 40、`maxDepth` 4、`maxBlocks` 8、`maxAttemptsPerBlock` 4、`maxSpecBytes` 16 KiB、`maxPayloadBytes` 64 KiB、`maxEnvelopeBytes` 2 KiB。L1 改值时随包更新，公版不改代码。
 - `maxPayloadBytes` 只计 L1 载荷（布局与尝试记录）。AiphaBee 估计尝试记录最坏约 13 KiB，64 KiB 足够；不采用 AiphaBee 可选的 32 KiB。条目副本不计入，各自受 ADR-053 的 64 KiB 条目上限约束（最多 8 × 64 KiB），由 `k8.report` 按需读取。
-- Host 自己的配额：每 Turn 1 份研报（O9）。它与 ADR-053 的 widget 配额放在 `src/widgets/` 的同一个上限模块里。
+- Host 自己的配额：每 Turn 1 份研报（O9）。它是 `WIDGET_LIMITS.reportsPerTurn`，与 ADR-053 的 widget 配额在同一个上限模块 `src/widgets/limits.ts` 里。
 - 不变量：`REPORT_LIMITS.maxBlocks` 不大于 ADR-053 的 `widgetsPerTurn`（`examples/desktop-bot-app/src/widgets/limits.ts:8`），二者现在都是 8。(D) 下每个块消耗本 Turn 一个 widget 配额，块数大于配额的布局永远组不成。单块重试不计入 `widgetsPerTurn`（D4）。Host 切片加一个测试断言这条不变量；改动任何一边都要保持它，提高 widget 配额按 ADR-053 D6 处理。
 
 ### D7. Bridge
@@ -123,8 +156,8 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 
   ```ts
   'k8.report': {
-    params: { botId: string; itemKey: string };            // itemKey 为 r<n>
-    result: { rev: number; payload: Json; items: Json[] }; // L1 载荷，加上各 ready 尝试引用的条目副本
+    params: { botId: string; itemKey: string };  // itemKey 为 r<n>
+    result: ReportRead;                          // { rev, payload: ReportPayload, items: { ref, item }[] }
   };
   'k8.retryReportBlock': {
     params: { botId: string; itemKey: string; blockId: string };
@@ -132,14 +165,19 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
   };
   ```
 
-- 错误码沿用 `BridgeErrorCode`，不新增：未知条目，以及 L1 的 `unknown_block`、`binding_unavailable` 为 `invalid_params`；`attempt_limit` 为 `method_failed`；`block_ready` 不是错误，返回当前 `rev`（D4）。`attempt_invalid` 与 `duplicate_attempt` 表示 Host 自己写错了尝试，按内部错误处理。
-- `bridgeVersion` 在实现时取当时的值加 1（写本 ADR 时为 8，见 `src/bridge/protocol.ts:22`、`native/byok-shell/src/contract.rs:15`），`schemaVersion` 不变（文件结构没变）。同一 PR 改 `BRIDGE_VERSION`、Rust `EXPECTED_BRIDGE_VERSION` 与版本相关夹具，并通过 bridge 契约测试。
+- 方法类型在 `src/bridge/domains/k8.ts`；`ReportRead` 是 `src/host/store/types.ts` 中的纯类型，与 `ReportRecord` 同处，所以 nsh-app 的 `import type` 不会牵入 Host 的运行时模块。`items` 每项是 `{ ref, item }`，`ref` 等于某个 `ready` 尝试的 `snapshot.ref`。（Host 切片就地把原文的 `payload: Json; items: Json[]` 改成了实际的形状。）
+- 错误码沿用 `BridgeErrorCode`，不新增：
+  - `invalid_params`：参数不是对象或缺字段；未知条目，包括其他 Bot 的条目（「Unknown report for this Bot」）；L1 的 `unknown_block`、`binding_unavailable`。
+  - `method_failed`：L1 的 `attempt_limit`；重试后载荷超过 `maxPayloadBytes`（`retryReportBlock` 返回 `REPORT_PAYLOAD_LIMIT`），或新载荷的信封放不下（`reportEnvelopeFits` 为假，D4），二者同为「The report is over the payload limit」。
+  - `block_ready` 不是错误，返回当前 `rev`（D4）。
+  - `attempt_invalid` 与 `duplicate_attempt` 表示 Host 自己写错了尝试，按内部错误处理。
+- `bridgeVersion` 从 8 升到 9，`schemaVersion` 不变（文件结构没变）。Host 切片同时改了 `BRIDGE_VERSION`、生成的 `bridge-contract.json`、Rust `EXPECTED_BRIDGE_VERSION`、byok-shell 与 byok-nsh-adapter 测试里的假 Host、nsh-app 的版本断言，并通过 bridge 契约测试。
 
 ### D8. nsh-app 渲染
 
 先在 `nsh-app/DESIGN.md` 写好研报摘要卡与完整视图的 motion inventory，再写页面代码（ADR-052 D6）。
 
-- **摘要卡（transcript）**：一张 `Card`，所有状态下总高度相同（ADR-053 D2）：标题与副标题各一行（截断），一行计数（块数、降级块数、失败块数，文字加符号），一行报告级「Data as of」，一个固定高度的提示行，页脚是「Open report」按钮。卡片不显示叙述文字和图表。验收照 ADR-053 D2：在真 NSH List 中让视口内的摘要卡换 rev，卡片与下一行的 Y 坐标不变。
+- **摘要卡（transcript）**：一张 `Card`，所有状态下总高度相同（ADR-053 D2），只读信封、不读载荷：标题与副标题各一行（截断；信封没有副标题，副标题行是研报类型与 `subjects` 代码），一行计数（块数、就绪块数、未加载块数，文字加符号；信封只有 `degradedBlockCount`，分不出 `failed` 与 `unavailable`，所以合为「未加载」，读屏读文字），一行报告级「Data as of」，一个固定高度的提示行（有未加载块、有 `staleDatasets` 或需要升级时各一句），页脚是「Open report」按钮。Host 放置的不带信封的研报（D5）保持同一框架与高度，正文只有一行 `muted-foreground` 的「This report can’t be shown.」，「Open report」不可用。卡片不显示叙述文字和图表。验收照 ADR-053 D2：在真 NSH List 中让视口内的摘要卡换 rev，卡片与下一行的 Y 坐标不变。
 - **完整视图**：复用 P7 的 detail 路由（#2702 D11）：窗口至少 1100 pt 时在 inspector 列，较窄时在右侧 `Sheet`，关闭后焦点回到「Open report」（`RestoreFocus`）。`store.ts` 的 `WidgetDetail.widgetId` 改为 `itemKey`（`w<n>` 或 `r<n>`），所有用处在同一个 PR 改完，不保留旧字段。视图有「Report」与「Data」两个标签页，`Technical details`（`Disclosure`）里放 `r<n> · revision <r>`、`dynamic_report.v1`、各块的 `w<n>` 与尝试次数（Owner D12 的做法）。载荷经 `k8.report` 读取，按 `(itemKey, rev)` 存在 `store.ts`，rev 变化时重读。
 - **节点映射**（只组合 `src/ui`，缺的外观在 `src/ui` 加 variant）：
   - `report_root`：视图头部（标题、副标题、报告级 Data as of）与纵向堆叠。
@@ -158,7 +196,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 
 ### D9. 语义 token：AI 解读外观
 
-在 ADR-054 的三层结构里加一组语义 token（ADR-054 D2 当时写明「不加 `ai-surface`（#2694 D13）」，本 ADR 即 D13 的答案）。名字暂定，AiphaBee D5 定名后对齐改名，同一个 PR 改完，不保留旧名：
+在 ADR-054 的三层结构里加一组语义 token（ADR-054 D2 当时写明「不加 `ai-surface`（#2694 D13）」，本 ADR 即 D13 的答案）。名字是公版与 AiphaBee 共用的契约（AiphaBee D5 采用这组名字）；色值各自定，下游覆盖时须过同样的对比度门槛：
 
 | Token | 用途 | Light | Dark | `theme.test.tsx` 门槛 |
 |---|---|---|---|---|
@@ -167,12 +205,12 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 | `ai-narrative-rule` | 左侧竖线与标签符号（非文字） | `#5856d6`（`systemIndigo`） | `#7d7aff` | 对 `ai-narrative` 与 `card` ≥ 3:1（约 5.1 / 3.5，对 `card` 约 5.7 / 4.1） |
 
 - `muted-foreground` 在 `ai-narrative` 上（引用块标题）也纳入 4.5:1 门槛（约 4.7 / 4.8）。
-- 两种外观都给值，写进 `nsh.json` `"theme"` 与 `DESIGN.md` §3；不分平台，不进 `tokens.ts` 的平台表。组件只用 `bg-ai-narrative`、`text-ai-narrative-foreground`、`border-ai-narrative-rule`。定制版按 ADR-054 §3 只覆盖这三个 token 换主题。
+- 两种外观都给值，写进 `nsh.json` `"theme"` 与 `DESIGN.md` §3；不分平台，不进 `tokens.ts` 的平台表。只有 `src/ui/AiNarrative.tsx` 用这组 token，类名是 `bg-ai-narrative`、`text-ai-narrative-foreground`、`border-ai-narrative-rule` 与标签符号的 `text-ai-narrative-rule`（表中「标签符号」一栏；`scripts/nsh.test.mjs` 检查别处不引用）。定制版按 ADR-054 §3 只覆盖这三个 token 换主题。
 
 ### D10. 兼容
 
 - 公版的 shell 与 Host 一起发布，bridge 版本不同时 `hello` 互相拒绝（D7）；更旧的 Host 拒绝打开新 store（D5）。所以旧桌面不会收到研报。
-- 同一构建内渲染层落后于 Host（合并顺序，或定制版的块注册表新增了渲染层没有的块种类），以及载荷的 `schemaVersion` 或某个节点类型不被渲染层认识时：摘要卡显示 ADR-053 的 `upgrade_required` 外观（「This report needs a newer version of {app}.」与「Check for updates…」，组件与版本只进 Technical details），不猜着渲染。完整视图中单个未知块种类显示该块的 `upgrade_required`，其余照常。这与 L1 对读者的要求一致：不认识的版本或种类降级为升级或不支持状态。
+- 同一构建内渲染层落后于 Host（合并顺序，或定制版的块注册表新增了渲染层没有的块种类），以及 `schemaVersion` 或某个节点类型不被渲染层认识时，显示 ADR-053 的 `upgrade_required` 外观（「This report needs a newer version of {app}.」与「Check for updates…」，组件与版本只进 Technical details），不猜着渲染：信封的 `schemaVersion` 不被认识时，摘要卡与完整视图都是这个外观，也不读载荷；载荷的 `schemaVersion` 或节点类型不被认识时，完整视图整体是这个外观（摘要卡只读信封，照常显示）。完整视图中单个未知块种类显示该块的 `upgrade_required`，其余照常。这与 L1 对读者的要求一致：不认识的版本或种类降级为升级或不支持状态。
 - Host 只接受 L1 的 `schemaVersion`；其他值在 L1 的 schema 检查中报 `REPORT_SPEC_INVALID`（`rule: "schema"`），不写条目（与 ADR-053 D7.1 对 `specVersion` 的处理一致）。
 - `upgrade_required` 是唯一的回退。公版今天没有研报，L1 不替换任何现有路径，所以没有 v0 格式、没有旧研报的读取分支，也不为没有 `attempts[]` 的块保留形状。
 
@@ -183,16 +221,24 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 - 规格没有 HTML、图片、链接、表达式或样式成员。L1 拒绝 markdown 中的原始 HTML（`rule: "raw_html"`）。叙述与 callout 的 markdown 渲染固定 `html: false, images: false, links: false`；AI 文字中的链接只显示为文字，不构造链接控件。Host 不解析 markdown。
 - `citations` 只能是同一研报的 `blockId`，由 L1 的引用闭合规则检查。
 - 研报不含交互块（D3），不经研报收集任何输入；重试是 Host 自己的动作，不向 Bot 发送消息。
-- 默认禁词表只拦截凭据形状的字符串（O2），保护 ADR-053 I1：模型不能借研报正文回显凭据。
+- 默认禁词表只拦截凭据形状的字符串（O2），保护 ADR-053 I1：模型不能借研报正文回显凭据。实现复用 `@byok-sdk/protocol` 的 `redactSecrets`：它会改动的文字即命中。所以 `key: …`、`token=…` 这类形状的正文也会被拒，模型改写措辞即可。拒绝不回显命中的文字。
 
 ### D12. 扩展点
 
 四个扩展点各是 Host 侧的一个接口加一个默认实现，组装在 `src/host/compose.ts`；定制版只替换实现，不改调用方。L1、校验顺序（D3）、渲染层与 bridge 不是扩展点。
 
+- 接口在 `src/host/reports/extensions.ts`，合起来是 `ReportExtensions`：
+  - `ReportBlockRegistry`：`kindClass`、`resolve`、`rerun`；
+  - `ReportEvidenceSource`：`evidence`、`subjects`；
+  - `ReportForbiddenTerms`：`forbiddenTerm`；
+  - `ReportOutlet`：`write`、`update`。
+- 默认实现在 `src/host/reports/defaults.ts`：`widgetBlockRegistry`、`snapshotEvidence`、`credentialTerms`、`hostStoreOutlet`，由 `defaultReportExtensions` 组合。
+- 定制版传 `composeHost({ reportExtensions })`，它是一个工厂，接收已打开的 Host store。不传时用默认实现。
+
 | 扩展点 | 默认实现 | 接口要点 |
 |---|---|---|
 | 块注册表 | ADR-053 的 finance 目录，按本 Turn 的 `widgetId` 解析（D3、D4） | 把每个 `kind` 标为宿主绑定或模型填写，`compose_report` 只接受宿主绑定的种类（O11）；把块解析为已校验条目与第一次尝试；声明块能否重跑；能重跑时重跑原始 `binding`，不能时让重试得到 `binding_unavailable` |
-| 数字白名单证据 | 被引用块的快照数值（D3） | 实现 L1 的 `hooks.evidence(blockId)`：返回模型看过、且该块会显示的数值，没有时返回 null |
+| 数字白名单证据 | 被引用块的快照数值（D3）与它们的标的代码（D5） | 实现 L1 的 `hooks.evidence(blockId)`：返回模型看过、且该块会显示的数值，没有时返回 null；并给出研报的标的代码（`subjects`），用作数字豁免与信封摘要 |
 | 禁词表 | 只拦截凭据形状的字符串（O2） | 实现 L1 的 `hooks.forbiddenTerm(text)`：返回命中的词或 null；命中一律报 `REPORT_SPEC_INVALID`（`rule: "forbidden_term"`） |
 | 存储出口 | Host store 的 `reports` 表（D5） | 在 D3 的事务里写入；重试时追加块的尝试；`k8.view`、`k8.report` 与重试只从 Host store 读 |
 
@@ -203,7 +249,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 | 上游项 | 本 ADR 的处理 |
 |---|---|
 | AiphaBee D1（A–D） | 不影响公版，公版按 (D) 实现（D3、O8） |
-| AiphaBee D5（「AI 解读」角色名） | 暂用 `ai-narrative*`，定名后改名（D9） |
+| AiphaBee D5（「AI 解读」角色名） | 已定：AiphaBee 采用 `ai-narrative*` 这组名字（D9）；色值各自定，门槛相同 |
 | AiphaBee D7（定制版用 6 个 `ResearchWidgetKind`、11 个 finance 组件或合并） | 不影响公版：块注册表是扩展点，定制版注册自己的块种类与渲染；公版渲染层遇到不认识的种类按 D10 处理 |
 | `patch_report`（AiphaBee Phase 2） | 推迟。v1 只有 D4 的单块重试，不对外暴露通用 patch |
 
@@ -214,8 +260,12 @@ AiphaBee D8（L1 由 byok-sdk 发布）已按 D2 落地；`REPORT_LIMITS` 已随
 各切片一个 PR：
 
 1. **L1（`@byok-sdk/protocol/report-layout`）**（已完成）：`report-layout.ts` 与 `report-layout-numbers.ts`；AiphaBee 的黄金夹具与测试逐字放入 `src/__tests__`，加上冻结时商定的 `binding_unavailable`，全部通过；`z.toJSONSchema` 黄金文件测试；按 D2 更新 `exports`、`tsup` 入口、`api-surface/entries.json` 与 `protocol.d.ts`、README 入口表、`upgrade-manifest.json` 与 `docs/spec.md`；`check:api-surface`、`check:upgrade-manifest`、`check:version-authority`、`check:release-graph` 通过。
-2. **Host**：`compose_report` 工具、四个扩展点接口与默认实现、store schema 6 迁移、`report` 条目投影、`k8.report` 与 `k8.retryReportBlock`、`bridgeVersion` 加 1。同一个切片把 ADR-053 的 `WidgetErrorCode`（`src/widgets/types.ts:46-56`）改为大写（O10），所有用处、fixture 与测试一次改完，不做映射。测试覆盖：`REPORT_SPEC_INVALID`、`REPORT_NARRATIVE_UNSUPPORTED_NUMBER`、`REPORT_PAYLOAD_LIMIT`、`REPORT_TURN_LIMIT`、`WIDGET_TASK_INACTIVE`；`block_ref_*` 的每种情形（其他 Turn、其他 Bot、已折叠、模型填写的种类、交互组件、`tabs`、`kind` 与组件不符、重复引用）；白名单（四舍五入、`%`、倍、x、万、亿、bn、m、k，豁免项）；跨 Turn `replaces` 后研报内容不变；载荷与信封上限；`maxBlocks` 不大于 `widgetsPerTurn`；D4 的 `RETRY_SCENARIO` 验收、尝试上限、并发与幂等；默认注册表的重试得到 `binding_unavailable`。
-3. **nsh-app**：先写 `DESIGN.md` 的 motion inventory；`AiNarrative`、摘要卡、完整视图、节点映射、三个 token 与 `theme.test.tsx` 门槛、三种语言文案。缺失值改为留空（O7），研报与 widget 卡片一起改：`nsh-app/src/features/conversation/widgets/data.ts:34`、`nsh-app/src/features/conversation/finance/format.ts:25`、`nsh-app/src/features/conversation/finance/data.ts:17` 与它们的测试，读屏读作「无数值」。测试覆盖：真 NSH List 中摘要卡换 rev 不移动下一行；1100 pt 两侧的 inspector 与 `Sheet` 切换和焦点返回；未知 `schemaVersion`、未知节点、未知块种类的 `upgrade_required`；四条视觉不变量各一个用例；只用键盘与只用读屏完成打开与阅读；light 与 dark。
+2. **Host**（已完成）：`compose_report` 工具、四个扩展点接口与默认实现、store schema 6 迁移、`report` 条目投影、`k8.report` 与 `k8.retryReportBlock`、`bridgeVersion` 加 1。同一个切片把 ADR-053 的 `WidgetErrorCode`（`src/widgets/types.ts:46-56`）改为大写（O10），所有用处、fixture 与测试一次改完，不做映射。测试覆盖：`REPORT_SPEC_INVALID`、`REPORT_NARRATIVE_UNSUPPORTED_NUMBER`、`REPORT_PAYLOAD_LIMIT`、`REPORT_TURN_LIMIT`、`WIDGET_TASK_INACTIVE`；`block_ref_*` 的每种情形（其他 Turn、其他 Bot、已折叠、模型填写的种类、交互组件、`tabs`、`kind` 与组件不符、重复引用）；白名单（四舍五入、`%`、倍、x、万、亿、bn、m、k，豁免项）；跨 Turn `replaces` 后研报内容不变；载荷与信封上限；`maxBlocks` 不大于 `widgetsPerTurn`；D4 的 `RETRY_SCENARIO` 验收、尝试上限、并发与幂等；默认注册表的重试得到 `binding_unavailable`。测试位置：
+   - `src/host/reports/reports.test.ts`：L1 黄金夹具经 `compose_report` 与重试路径、各错误码、`block_ref_*`、白名单、禁词、上限、迁移与 schema 7 的拒绝。运行时代码不引用 `report-layout/testing` 的边界检查只有一份，在 protocol 的 `report-layout-testing-boundary.test.ts`，它扫描全部 workspace，包括两个桌面运行时。
+   - `src/host/widgets/widgets.test.ts`：经真实 Host 与 MCP 子进程调用 `compose_report`，`k8.view`、`k8.report` 与 `k8.retryReportBlock`。
+   - `src/host/k8/conversation.test.ts`：研报条目的位置与折叠，以及迁移到 6。
+   - `src/bridge/bridge.test.ts`：契约中的两个新方法与版本 9。
+3. **nsh-app**（已完成）：`DESIGN.md` §22 motion inventory、`ai-narrative*` token 与对比度门槛、`ui/AiNarrative`、摘要卡、经 `widgetDetail().itemKey` 的完整视图与节点映射、缺失值留空与三种语言文案落地，测试在 `nsh-app/src/features/conversation/reports/reports.test.tsx`。原计划：先写 `DESIGN.md` 的 motion inventory；`AiNarrative`、摘要卡、完整视图、节点映射、三个 token 与 `theme.test.tsx` 门槛、三种语言文案。缺失值改为留空（O7），研报与 widget 卡片一起改：`nsh-app/src/features/conversation/widgets/data.ts:34`、`nsh-app/src/features/conversation/finance/format.ts:25`、`nsh-app/src/features/conversation/finance/data.ts:17` 与它们的测试，读屏读作「无数值」。测试覆盖：真 NSH List 中摘要卡换 rev 不移动下一行；1100 pt 两侧的 inspector 与 `Sheet` 切换和焦点返回；未知 `schemaVersion`、未知节点、未知块种类的 `upgrade_required`；四条视觉不变量各一个用例；只用键盘与只用读屏完成打开与阅读；light 与 dark。
 4. **真实模型检查**：至少 claude、codex、pi 三个已有规范投影的引擎，用 AiphaBee case 集改写的研报场景（单标的、双标的、看板扩展）跑完整 Turn。记录 `tools/list` 中两个工具的 schema 字节数、每份研报的工具调用次数、各拒绝码的比例（特别是白名单拒绝），结果写进 `docs/researches/`。若白名单拒绝过多，带着数据回到 Owner 重议 O4。
 
 ## 3. 对下游的约束

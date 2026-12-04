@@ -306,6 +306,16 @@ test('the desktop keys browser script selects its owner and unknown siblings rem
   assert.throws(() => selectImpact(['examples/desktop-bot-app/scripts/other.browser.mjs']), /Reviewed CI mapping required/);
 });
 
+test('the desktop report-check harness selects its owner and unknown files there remain unmapped (#2704)', () => {
+  for (const file of ['cli.ts', 'fixture-data.ts', 'fixture-mcp.ts', 'harness.ts', 'report-checks.test.ts', 'run.mjs', 'scenarios.json', 'tools-list.ts']) {
+    const plan = selectImpact([`examples/desktop-bot-app/scripts/report-checks/${file}`]);
+    assert.deepEqual(plan.dirs, ['examples/desktop-bot-app']);
+    assert.deepEqual(plan.families, ['desktop']);
+  }
+  assert.throws(() => selectImpact(['examples/desktop-bot-app/scripts/report-checks/results.csv']), /Reviewed CI mapping required/);
+  assert.throws(() => selectImpact(['examples/desktop-bot-app/scripts/report-checks/nested/run.mjs']), /Reviewed CI mapping required/);
+});
+
 test('the two-user install-root test selects its macOS/Linux service matrix (#2153)', () => {
   const impact = selectImpact(['packages/client/src/__tests__/lifecycle-installation.test.ts']);
   assert.deepEqual(impact.families, ['dataplane', 'service-upgrade-smoke']);

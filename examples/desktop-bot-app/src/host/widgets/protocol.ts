@@ -3,6 +3,8 @@
  * file nor `mcp-server.ts` imports Host composition code.
  */
 import type { McpToolsetConfig } from '@byok-sdk/client';
+import { reportLayoutSpec } from '@byok-sdk/protocol/report-layout';
+import { z } from 'zod';
 import { FULL_CATALOG } from '../../widgets/spec.ts';
 
 /** The single task-assertion audience that the desktop Host mints and verifies for its widget toolset. */
@@ -10,12 +12,18 @@ export const WIDGET_TOOLSET_AUDIENCE = 'byok-desktop-widgets' as const;
 /** The reserved toolset id, and the name of its one server. No user toolset may use either. */
 export const WIDGET_TOOLSET_ID = 'byok-desktop-widgets';
 export const RENDER_WIDGET_TOOL = 'render_widget';
+/** ADR-056 D3: lays out a report over widgets that `render_widget` returned in this Turn. */
+export const COMPOSE_REPORT_TOOL = 'compose_report';
 /** The argv command under which the Host executable re-enters as the widget MCP server. */
 export const WIDGET_MCP_COMMAND = 'byok-desktop-widgets-mcp';
 export const WIDGET_ROUTE = '/desktop/widgets/render';
+export const REPORT_ROUTE = '/desktop/widgets/report';
 
 /** The one catalog that the child advertises and the route validates against. */
 export const WIDGET_CATALOG = FULL_CATALOG;
+
+/** The `inputSchema` of `compose_report`: L1's layout spec as it is, with no field of this app (ADR-056 D3). */
+export const REPORT_INPUT_SCHEMA = z.toJSONSchema(reportLayoutSpec, { io: 'input' });
 
 /** How the daemon starts the widget MCP server, before the arguments that the Host and the daemon append. */
 export interface WidgetServerCommand {
@@ -28,7 +36,7 @@ export function widgetToolset({ command, args }: WidgetServerCommand, serverUrl:
   return {
     exposure: 'direct',
     mcpServers: {
-      [WIDGET_TOOLSET_ID]: { command, args: [...args, serverUrl], taskContext: true, approveTools: [RENDER_WIDGET_TOOL] },
+      [WIDGET_TOOLSET_ID]: { command, args: [...args, serverUrl], taskContext: true, approveTools: [RENDER_WIDGET_TOOL, COMPOSE_REPORT_TOOL] },
     },
   };
 }

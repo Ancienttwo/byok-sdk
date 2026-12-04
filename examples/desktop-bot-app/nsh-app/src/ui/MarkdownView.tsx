@@ -1,7 +1,7 @@
 import { Text } from "nsh";
 import { TextView } from "nsh/base";
 import { openAllowedExternalUrl } from "../links.ts";
-import { platformTextFont } from "./tokens.ts";
+import { cx, platformTextFont } from "./tokens.ts";
 
 export interface MarkdownViewProps {
   markdown: string;
@@ -15,6 +15,8 @@ export interface MarkdownViewProps {
   testID?: string;
   /** Receives every pressed link; defaults to the `links.ts` allowlist gate. Injectable for tests. */
   onLinkPress?: (url: string) => void;
+  /** Text classes for every part, such as the narrative color of `AiNarrative`. */
+  class?: string;
 }
 
 /**
@@ -40,7 +42,7 @@ export function MarkdownView(props: MarkdownViewProps) {
           void openAllowedExternalUrl(event.url);
         }
       }}
-      class={platformTextFont()}
+      class={cx(platformTextFont(), props.class)}
     />
   );
 }

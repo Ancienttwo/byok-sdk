@@ -37,6 +37,27 @@ describe("finance widget bodies (ADR-053 D1, D7.4, D7.7)", () => {
     }
   });
 
+  test("a metric tile shows its earlier value after the earlier period's label, and a blank one as the label alone", async () => {
+    const app = await launch();
+    const earlier = [
+      ["en", "FY 2024-12-31: 37.93%", "Previous:"],
+      ["zh-Hans", "财年 2024-12-31：37.93%", "上期："],
+      ["zh-Hant", "財年 2024-12-31：37.93%", "上期："],
+    ] as const;
+    for (const [locale, shown, blank] of earlier) {
+      await app.press(`id:locale-${locale}`);
+      await show(app, "w01");
+      expect(app.shows(`id:finance-body >> text:${shown}`)).toBe(true);
+      // ADR-056 O7: a missing value shows nothing after its label.
+      await show(app, "new metrics in a single period");
+      expect(app.count(`id:finance-body >> text:${blank}`)).toBe(2);
+    }
+    // A screen reader hears the label, then No value (in the app's language, which this entry leaves in English).
+    await app.press("id:locale-en");
+    await show(app, "new metrics in a single period");
+    expect(app.count("id:finance-body >> label:Previous: No value")).toBe(2);
+  });
+
   test("each delta has its symbol and sign, and its color follows the locale or the user's override", async () => {
     const app = await launch();
     const up = "id:finance-change-0 >> text:▲ +2.31%";

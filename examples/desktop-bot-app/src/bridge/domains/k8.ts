@@ -6,7 +6,7 @@ import type { TurnCancelResult } from '@byok-sdk/bot-collaboration/host-kit';
 import type { JsonValue as Json } from '@byok-sdk/core';
 import type { BotMemory, ConversationSnapshot } from '../../host/conversation/types.ts';
 import type { SkillRefusal, SkillsSelectionRefusal } from '../../host/settings/types.ts';
-import type { BotProfile } from '../../host/store/types.ts';
+import type { BotProfile, ReportRead } from '../../host/store/types.ts';
 import type { BridgeDomain } from '../domain.ts';
 
 export interface SaveBotParams extends Omit<BotProfile, 'dreaming'> {
@@ -43,10 +43,21 @@ export interface K8Methods {
   };
   /** One Bot's memory: `MEMORY.md` against its limit, its notes and its last dream. Read-only; an unknown Bot is refused. */
   'k8.memory': { params: { botId: string }; result: BotMemory };
+  /**
+   * One report (ADR-056 D7): its L1 payload and the copies that its ready attempts pin, each under its attempt's
+   * `snapshot.ref`. `itemKey` is the `r<n>` key of its transcript item. An unknown report is `invalid_params`.
+   */
+  'k8.report': { params: { botId: string; itemKey: string }; result: ReportRead };
+  /**
+   * Retries one failed or unavailable block (ADR-056 D4). Answers the report's rev, the current one for a block that is
+   * ready already. `invalid_params`: an unknown report or block, or a block whose binding cannot run again;
+   * `method_failed`: a block with no attempts left.
+   */
+  'k8.retryReportBlock': { params: { botId: string; itemKey: string; blockId: string }; result: { rev: number } };
 }
 
 export const K8_DOMAIN = {
-  renderer: ['k8.view', 'k8.saveBot', 'k8.archiveBot', 'k8.send', 'k8.clear', 'k8.cancel', 'k8.act', 'k8.memory'],
+  renderer: ['k8.view', 'k8.saveBot', 'k8.archiveBot', 'k8.send', 'k8.clear', 'k8.cancel', 'k8.act', 'k8.memory', 'k8.report', 'k8.retryReportBlock'],
   main: [],
   shellToHost: [],
 } as const satisfies BridgeDomain<K8Methods>;

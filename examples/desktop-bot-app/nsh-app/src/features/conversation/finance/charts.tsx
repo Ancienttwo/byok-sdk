@@ -3,6 +3,7 @@ import { Bar, Grid, Line, Plot, PlotAxis, Rule } from "nsh/base/plot";
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
 import type { FinanceSnapshotMap } from "../../../../../src/widgets/spec.ts";
 import { cx } from "../../../ui/index.ts";
+import { noValueLabel } from "../noValue.ts";
 import { priceClass, type PriceConvention, type PriceDirection } from "../../../ui/price.ts";
 import { currencyText, metricFigure, percentText, periodText, priceText, rebased, relativeChange } from "./data.ts";
 import { formatFigure } from "./format.ts";
@@ -86,7 +87,11 @@ export function Legend(props: { entries: readonly LegendEntry[] }) {
             {entry.dashed ? <View class={cx("h-0.5 w-1 rounded-full", swatch(entry.color))} /> : null}
           </View>
           <Text class="text-xs text-muted-foreground">{entry.label}</Text>
-          {entry.delta ? <Text class={cx("text-xs tabular-nums", entry.delta.class)}>{entry.delta.text}</Text> : null}
+          {entry.delta ? (
+            <Text accessibilityLabel={noValueLabel(entry.delta.text)} class={cx("text-xs tabular-nums", entry.delta.class)}>
+              {entry.delta.text}
+            </Text>
+          ) : null}
         </View>
       ))}
     </View>
