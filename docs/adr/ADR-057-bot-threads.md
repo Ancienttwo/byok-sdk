@@ -1,7 +1,7 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: K8 Bot 线程：一个 Bot 一个 Agent、多个线程，共用一条写队列；新增 open_thread 动作，不重载 delegate
-status: proposed
+status: accepted
 decidedAt: 2026-12-04
 appliesTo:
   - sdk-root
@@ -21,7 +21,7 @@ appliesTo:
 > **修订**：2026-12-04 按 Owner 在 PR #2717 的评审意见，D3 增加按 root 的线程预算。
 > **修订**：2026-12-04 按 Owner 要求按「唯一事实来源、禁止兼容、第一性原理」复核，见 §2a；产品未上线，账本不迁移（D9），AiphaBee 同步改用线程（D11）。
 > **修订**：2026-12-04 按 Fable 只读评审（Mac mini，effort max，基于 c2be9c3）逐条核对代码后修订 D1、D3、D4、D4a、D4b、D6、D7 和 §4，见 §2b。
-> **状态说明**：`proposed`。§6 的三个问题 Owner 已于 2026-12-04 裁定，ADR 整体待 Owner 书面签核。签核前不改 `docs/spec.md` 和代码；spec 的改动随阶段 2 的 PR 一起落地。
+> **状态说明**：`accepted`。Owner 于 2026-12-04 在项目对话中书面签核（「批准」），签核范围是本文含 §2a、§2b 修订后的全文。`docs/spec.md` 的改动随阶段 2（#2712）的 PR 一起落地。
 
 ## 1. 背景
 
