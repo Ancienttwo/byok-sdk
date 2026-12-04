@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "f2675c1b581d8e2e600f32b88a9744ba2216728e8a8d5d14ba504ab3ea0efec6"
+    "snapshotSha256": "4f66d5bfd377c95be9079f1bc0fea1b78eaccfde3a10965040d698740286da2d"
   },
   "configFields": {
     "status": "tracked",
@@ -556,6 +556,17 @@
       ]
     },
     {
+      "id": "default-agy-detection",
+      "impact": "additive",
+      "summary": "@byok-sdk/client builds Antigravity (agy) by default beside Pi, Claude Code and Codex. AgyAdapterOptions.home and resolveKey, and runtimes.agy.home and resolveKey, are optional and set together; without them AgyAdapter only detects the installation in a temporary home, declares no selection mode, and the daemon reports it present with runtime_not_configured. Listing agy without runtimes.agy is no longer a config error, and JSON configuration may set runtimes.agy except its resolveKey.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#default-agy-detection-2738",
+      "items": [
+        "export:@byok-sdk/client#AgyAdapterOptions",
+        "export:@byok-sdk/client/adapters#AgyAdapterOptions",
+        "export:@byok-sdk/client/adapters#RuntimeAdaptersRuntimes"
+      ]
+    },
+    {
       "id": "k8-two-phase-connector",
       "impact": "breaking",
       "summary": "@byok-sdk/bot-collaboration BotOptions.connector is now { start(card, signal) } and the effect ends with BotCollaboration.settleCard; connectorTimeoutMs is removed (connectorStartTimeoutMs, default 5 s), owners cancel with cancelCard, and each ConfirmableSpec needs runDeadlineMs (1 s to 15 min; K8's watch_* branches run for 60 s). A running card makes its thread working (reason action) and closeThread cancels it. The card run fields are part of K8 ledger format 6 (entry bot-collaboration-ledger-k8-format-6).",
@@ -613,7 +624,7 @@
       "item": "config:runtimes",
       "change": "changed",
       "before": "optional schema-sha256=553ef9189423bdfc",
-      "after": "optional schema-sha256=fb27e242dffbfffc",
+      "after": "optional schema-sha256=750cbf90f48270a7",
       "entry": "task-scoped-skills-pi-cutover"
     },
     {
@@ -1215,6 +1226,11 @@
       "entry": "antigravity-print-mode-removed"
     },
     {
+      "item": "export:@byok-sdk/client#AgyAdapterOptions",
+      "change": "changed",
+      "entry": "default-agy-detection"
+    },
+    {
       "item": "export:@byok-sdk/client#ControlSkillEntryStatus",
       "change": "added",
       "entry": "task-scoped-skills-registry"
@@ -1460,6 +1476,11 @@
       "entry": "antigravity-print-mode-removed"
     },
     {
+      "item": "export:@byok-sdk/client/adapters#AgyAdapterOptions",
+      "change": "changed",
+      "entry": "default-agy-detection"
+    },
+    {
       "item": "export:@byok-sdk/client/adapters#PiAdapterOptions",
       "change": "changed",
       "entry": "task-scoped-skills-pi-cutover"
@@ -1483,6 +1504,11 @@
       "item": "export:@byok-sdk/client/adapters#RuntimeAdapter",
       "change": "changed",
       "entry": "antigravity-print-mode-removed"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAdaptersRuntimes",
+      "change": "changed",
+      "entry": "default-agy-detection"
     },
     {
       "item": "export:@byok-sdk/client/adapters#RuntimeCapabilities",

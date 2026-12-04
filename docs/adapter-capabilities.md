@@ -1412,10 +1412,13 @@ one `agy acp --dangerously-skip-permissions --process-per-session
 --gemini-dir <home>/.gemini --disable-telemetry` process per Attempt, driven by the vendored OAR Antigravity
 profile, which loads lazily through the private `#byok-acp-runtime` entry. It
 runs on the custom-harness path (`harnessId: 'agy'`). It takes no dispatch
-selection. `createDaemon` and `createRuntimeAdapters` build it when
-`runtimeAllowlist` lists `agy`, from the required `runtimes.agy` (`home`, `resolveKey`, and
-optional `model` and `versionPolicy`). The other options stay on the
-`AgyAdapter` constructor.
+selection. `createDaemon` and `createRuntimeAdapters` build it by default, and
+when `runtimeAllowlist` lists `agy`, from `runtimes.agy` (`home` and
+`resolveKey`, set together, and optional `model` and `versionPolicy`). Without
+`home` and `resolveKey` it is detection-only: it probes the installation in a
+temporary home, declares no selection mode, so the daemon reports it present
+with `runtime_not_configured`, and refuses to run, list models or read usage
+(#2738). The other options stay on the `AgyAdapter` constructor.
 
 - Credentials: `resolveKey` supplies the Gemini API key just before each
   authenticated spawn. A missing or invalid key fails with non-retryable

@@ -1605,6 +1605,16 @@ key or a resolver failure stops the attempt before authentication with a
 non-retryable `auth` failure. Installation detection leaves `authPresent`
 unset.
 
+agy is in the default runtime set (#2738): an unset `runtimeAllowlist` builds
+it beside Pi, Claude Code and Codex. Without `runtimes.agy.home` and
+`resolveKey`, which are set together, the adapter is detection-only. It probes
+the installation in a fresh temporary home that it removes after each probe,
+never the user's `~/.gemini`, and declares no selection mode. The daemon
+therefore reports agy present with `runtime_not_configured` and advertises no
+agy harness, and `prepare()`, `listModels()` and `accountUsage()` refuse
+because agy is not configured. A detection-only agy owns no session store, so
+it has no `agy-session-store` retention.
+
 Each agy process gets one proxy, started before agy on an ephemeral `127.0.0.1`
 port and closed when agy exits. If it cannot start, the task fails before agy
 starts, and the failure is retryable. agy gets the proxy address in

@@ -119,9 +119,11 @@ function ReplyRow(props: { item: () => Item<"reply">; forwarding: Forwarding }) 
   return (
     <View class="gap-1">
       <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable />
-      <View class="flex-row">
-        <ForwardMenu itemKey={props.item().key} forwarding={props.forwarding} />
-      </View>
+      <If when={props.item().forwardable}>
+        <View class="flex-row">
+          <ForwardMenu itemKey={props.item().key} forwarding={props.forwarding} />
+        </View>
+      </If>
     </View>
   );
 }

@@ -213,9 +213,9 @@ describe('desktop Host composition', () => {
       .toEqual([['pi', 'Pi', 'pi'], ['claude', 'Claude Code', 'claude'], ['codex', 'Codex', 'codex'], ['pi:local', 'Local', 'pi']]);
     await second.close();
 
-    // A server that no longer lists this device refuses the pairing; nothing re-pairs.
+    // A server that no longer lists this device refuses the pairing; nothing re-pairs, and the window offers Start fresh.
     await rm(path.join(root, 'home', 'host', 'server.sqlite'));
-    await expect(composeHost(config)).rejects.toMatchObject({ name: 'HostStoppedError', message: 'Pairing with the embedded server refused: device_unknown' });
+    expect(await stoppedState(config)).toEqual({ state: 'stopped', pid: process.pid, storeRefused: true, reason: 'Pairing with the embedded server refused: device_unknown' });
   });
 
   it('persists MCP changes after SDK validation, rolls back failed writes, and reloads the Host file', { timeout: 120_000 }, async () => {

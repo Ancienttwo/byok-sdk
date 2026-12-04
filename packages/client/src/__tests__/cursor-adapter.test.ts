@@ -134,7 +134,7 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
       versionPolicy: { qualifiedVersion: '2026.11.22-e9042b2', unqualified: 'block' },
     } } });
     expect(adapter?.descriptor).toMatchObject({ id: 'cursor', platforms: ['darwin', 'linux'], defaultModelModes: ['adapter-model'], supportsEffort: true });
-    expect(createRuntimeAdapters({}).map(({ descriptor }) => descriptor.id)).toEqual(['pi', 'claude', 'codex']);
+    expect(createRuntimeAdapters({}).map(({ descriptor }) => descriptor.id)).toEqual(['pi', 'claude', 'codex', 'agy']);
     await expect(adapter?.detect()).resolves.toMatchObject({ version: VERSION, versionVerdict: { state: 'block' } });
   });
 
