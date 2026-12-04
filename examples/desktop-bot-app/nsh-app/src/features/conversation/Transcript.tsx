@@ -1,13 +1,13 @@
 import { formatDate, formatNumber, priceConventionOverride, t } from "../../i18n.ts";
 import { errorText, failureText } from "../../statusCopy.ts";
 import { cleanup, effect, List, signal, Text, untracked, View } from "nsh";
-import type { ConversationItem, TurnEnd } from "../../../../src/host/conversation/view.ts";
+import type { ConversationItem, ForwardTarget, PromptItem, TurnEnd } from "../../../../src/host/conversation/view.ts";
 import {
-  actOnItem, historyUnfolded, itemActionDraft, selectedBotId, setHistoryUnfolded, setItemActionValues, setWidgetConfirmation,
+  actOnItem, forwardItem, hostReady, historyUnfolded, itemActionDraft, selectedBotId, setHistoryUnfolded, setItemActionValues, setWidgetConfirmation,
   widgetConfirmation,
 } from "../../store.ts";
 import { dropWidgetDetail, openWidgetDetail, widgetDetail, type DetailItem } from "../../store.ts";
-import { Bubble, Button, Card, Input, MarkdownView, Separator } from "../../ui/index.ts";
+import { Bubble, Button, Card, IconButton, Input, MarkdownView, Menu, MenuItem, Separator } from "../../ui/index.ts";
 import type { HostItem } from "../../../../src/widgets/types.ts";
 import { actionItem, WidgetConfirmation } from "./widgets/ActionCard.tsx";
 import { isLocked, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./widgets/actions.ts";
@@ -16,6 +16,8 @@ import { ReportCard } from "./reports/ReportCard.tsx";
 import { WidgetCard, WidgetDetailSheet } from "./widgets/WidgetCard.tsx";
 import { WorkingRow } from "./WorkCard.tsx";
 import { ThreadCard } from "../threads/ThreadCard.tsx";
+import { refusalText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
+import { createCommand, type Command } from "./command.ts";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
 
 type Item<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind: K }>;
@@ -41,18 +43,115 @@ function endLabel(end: TurnEnd): string {
   return t(Object.hasOwn(CONCLUSION_LABELS, end.conclusion) ? CONCLUSION_LABELS[end.conclusion]! : "conversation.end.other");
 }
 
-function InputRow(props: { item: () => Item<"input"> }) {
+/** Where a message of this thread can go (`thread.forward`): the thread's forward targets and the command that sends it. */
+interface Forwarding {
+  readonly botId: string;
+  readonly threadId: string;
+  readonly targets: readonly ForwardTarget[];
+  readonly command: Command;
+}
+
+/** The Forward menu of an input or a reply: one item per target thread, the Bot's name first for another Bot's `main`. */
+function ForwardMenu(props: { itemKey: string; forwarding: Forwarding }) {
+  const label = (target: ForwardTarget) =>
+    target.botId === props.forwarding.botId ? threadName(target) : `${threadBotName(target.botId)} · ${threadName(target)}`;
+  const forward = (target: ForwardTarget) =>
+    void props.forwarding.command.run(() =>
+      forwardItem({
+        botId: props.forwarding.botId,
+        threadId: props.forwarding.threadId,
+        itemKey: props.itemKey,
+        toBotId: target.botId,
+        toThreadId: target.threadId,
+      }),
+    );
   return (
-    <View class="items-end">
-      <Bubble testID={`conv-row-${props.item().key}`} class="max-w-xl">
-        {props.item().text}
-      </Bubble>
+    <If when={props.forwarding.targets.length > 0}>
+      <Menu
+        testID={`conv-forward-${props.itemKey}`}
+        trigger={
+          <IconButton
+            testID={`conv-forward-${props.itemKey}-open`}
+            icon="external"
+            size="sm"
+            accessibilityLabel={t("conversation.forward")}
+            disabled={props.forwarding.command.busy() || !hostReady()}
+          />
+        }
+      >
+        <Each of={props.forwarding.targets} key={(target) => target.threadId}>
+          {(target) => (
+            <MenuItem
+              testID={`conv-forward-${props.itemKey}-${target().threadId}`}
+              label={t("conversation.forwardTo", { thread: label(target()) })}
+              onSelect={() => forward(target())}
+            />
+          )}
+        </Each>
+      </Menu>
+    </If>
+  );
+}
+
+function InputRow(props: { item: () => Item<"input">; forwarding: Forwarding }) {
+  return (
+    <View class="items-end gap-1">
+      <View class="flex-row items-start gap-1 max-w-xl">
+        <If when={props.item().forwardable}>
+          <ForwardMenu itemKey={props.item().key} forwarding={props.forwarding} />
+        </If>
+        <Bubble testID={`conv-row-${props.item().key}`} class="max-w-xl">
+          {props.item().text}
+        </Bubble>
+      </View>
+      <If when={props.item().refused}>
+        {(code) => (
+          <Text testID={`conv-row-${props.item().key}-refused`} class="text-xs text-destructive">
+            {t("conversation.inputRefused", { reason: refusalText(code()) })}
+          </Text>
+        )}
+      </If>
     </View>
   );
 }
 
-function ReplyRow(props: { item: () => Item<"reply"> }) {
-  return <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable />;
+function ReplyRow(props: { item: () => Item<"reply">; forwarding: Forwarding }) {
+  return (
+    <View class="gap-1">
+      <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable />
+      <If when={props.item().forwardable}>
+        <View class="flex-row">
+          <ForwardMenu itemKey={props.item().key} forwarding={props.forwarding} />
+        </View>
+      </If>
+    </View>
+  );
+}
+
+/** Who a prompt came from, in words: a forward names its author and thread, the others their origin. */
+function promptLabel(item: PromptItem): string {
+  const forward = item.forward;
+  if (item.origin !== "forward" || forward === undefined) return t(`conversation.prompt.${item.origin}`);
+  const author = forward.author === "owner" ? t("conversation.prompt.you") : threadBotName(forward.from?.botId ?? "");
+  return forward.from === undefined
+    ? t("conversation.prompt.forwardFrom", { author })
+    : t("conversation.prompt.forwardFromThread", { author, thread: threadName(forward.from) });
+}
+
+/**
+ * The request of a Turn no owner input of this thread wrote (ADR-057): a Bot's opening request, a forwarded message with
+ * its note, another Bot's request, or a routine run. It is quoted, never shown as the owner's own bubble.
+ */
+function PromptRow(props: { item: () => PromptItem }) {
+  return (
+    <View testID={`conv-row-${props.item().key}`} class="gap-1 border-l-2 border-border pl-3">
+      <Text class="text-xs text-muted-foreground">{promptLabel(props.item())}</Text>
+      <MarkdownView markdown={props.item().text} selectable />
+      <If when={props.item().forward?.note}>
+        {(note) => <Text class="text-xs text-muted-foreground">{t("conversation.prompt.note", { note: note() })}</Text>}
+      </If>
+    </View>
+  );
 }
 
 /** A clear: a separator line with when it happened; folded rows above it no longer reach the Bot. */
@@ -119,8 +218,14 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
     <Card>
       <Text class="text-sm text-foreground">{question().question}</Text>
       <If
-        when={props.item().answer === undefined}
-        else={<Text class="text-xs text-muted-foreground">{t("conversation.answered", { answer: props.item().answer ?? "" })}</Text>}
+        when={props.item().answer === undefined && props.item().closed !== true}
+        else={
+          <Text class="text-xs text-muted-foreground">
+            {props.item().answer === undefined
+              ? t("conversation.questionClosed")
+              : t("conversation.answered", { answer: props.item().answer ?? "" })}
+          </Text>
+        }
       >
         <If
           when={question().answerKind === "single_choice"}
@@ -225,12 +330,14 @@ function WidgetRow(props: { item: () => Item<"widget">; owner: WidgetOwner }) {
 }
 
 /** One mounted row: its branch is chosen once, and it reads `item()` as the same key and kind update (a streaming draft). */
-function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner }) {
+function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner; forwarding: Forwarding }) {
   switch (props.item().kind) {
     case "input":
-      return <InputRow item={props.item as () => Item<"input">} />;
+      return <InputRow item={props.item as () => Item<"input">} forwarding={props.forwarding} />;
     case "reply":
-      return <ReplyRow item={props.item as () => Item<"reply">} />;
+      return <ReplyRow item={props.item as () => Item<"reply">} forwarding={props.forwarding} />;
+    case "prompt":
+      return <PromptRow item={props.item as () => PromptItem} />;
     case "clear":
       return <ClearRow item={props.item as () => Item<"clear">} />;
     case "working":
@@ -250,8 +357,25 @@ function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner }) {
   }
 }
 
-/** The conversation; rows above the latest clear fold behind one toggle (per Bot, in the store) and stay. */
-export function Transcript(props: { botId: string; items: readonly ConversationItem[] }) {
+export interface TranscriptProps {
+  botId: string;
+  threadId: string;
+  items: readonly ConversationItem[];
+  /** Where an input or a reply of this thread can be forwarded (ADR-057 D4b). */
+  forwardTargets: readonly ForwardTarget[];
+}
+
+/**
+ * The conversation; rows above the latest clear fold behind one toggle (per Bot, in the store) and stay. An input K8
+ * took and every reply offer Forward to the thread's forward targets; a forward opens the target thread.
+ */
+export function Transcript(props: TranscriptProps) {
+  const forwarding: Forwarding = {
+    get botId() { return props.botId; },
+    get threadId() { return props.threadId; },
+    get targets() { return props.forwardTargets; },
+    command: createCommand(threadErrorText),
+  };
   const folded = () => props.items.filter(isFolded).length;
   const unfolded = () => historyUnfolded(props.botId);
   const visible = () => (unfolded() ? props.items : props.items.filter((item) => !isFolded(item)));
@@ -318,6 +442,13 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
           {t(unfolded() ? "conversation.hideEarlier" : "conversation.showEarlier", { count: formatNumber(folded()) })}
         </Button>
       </If>
+      <If when={forwarding.command.error()}>
+        {(message) => (
+          <View testID="conv-forward-error" role="alert">
+            <Text class="text-xs text-destructive">{message()}</Text>
+          </View>
+        )}
+      </If>
       <List
         testID="conv-transcript"
         role="list"
@@ -336,7 +467,7 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
           // A List cell outlives its item: scrolling recycles it for another key, and the Host keeps `t<turnId>` when a
           // working Turn ends. Mounting per key and kind gives each row its own renderer and local state.
           <Each of={[item()]} key={(current) => `${current.key}:${current.kind}`}>
-            {(current) => <RowFor item={current} owner={owner} />}
+            {(current) => <RowFor item={current} owner={owner} forwarding={forwarding} />}
           </Each>
         )}
       </List>

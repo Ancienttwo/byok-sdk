@@ -146,7 +146,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
           bots,
           params.botId === null
             ? undefined
-            : { botId: params.botId, items: [{ kind: "input", key: "e1", text: `Hello ${params.botId}`, at: 1, folded: false }] },
+            : { botId: params.botId, items: [{ kind: "input", key: "e1", text: `Hello ${params.botId}`, at: 1, folded: false, forwardable: true }] },
         ),
       ),
     );
@@ -179,7 +179,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
           [bot("a"), bot("b")],
           params.botId === null
             ? undefined
-            : { botId: params.botId, items: [{ kind: "input", key: "e1", text: `Hello ${params.botId}`, at: 1, folded: false }] },
+            : { botId: params.botId, items: [{ kind: "input", key: "e1", text: `Hello ${params.botId}`, at: 1, folded: false, forwardable: true }] },
         );
       }),
     );
@@ -217,7 +217,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
             botId: "a",
             cancellable: streaming ? ["t1"] : [],
             items: [
-              { kind: "input", key: "e1", text: "Write it", at: 1, folded: false },
+              { kind: "input", key: "e1", text: "Write it", at: 1, folded: false, forwardable: true },
               { kind: "working", key: "tt1", turnId: "t1", draft: { text: drafts[index], state: "open" } },
             ],
           },
@@ -248,7 +248,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
             botId: "a",
             cancellable: cancelled ? [] : ["t1"],
             items: [
-              { kind: "input", key: "e1", text: "Write it", at: 1, folded: false },
+              { kind: "input", key: "e1", text: "Write it", at: 1, folded: false, forwardable: true },
               cancelled
                 ? { kind: "ended", key: "tt1", folded: false, end: { turnId: "t1", conclusion: "cancelled" } }
                 : { kind: "working", key: "tt1", turnId: "t1" },
@@ -273,9 +273,9 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
           : snapshot([bot("a")], {
               botId: "a",
               items: [
-                { kind: "input", key: "e1", text: "Show progress", at: 1, folded: false },
+                { kind: "input", key: "e1", text: "Show progress", at: 1, folded: false, forwardable: true },
                 widgetRow("w22"),
-                { kind: "reply", key: "e2", text: "Done", at: 2, folded: false },
+                { kind: "reply", key: "e2", text: "Done", at: 2, folded: false, forwardable: true },
               ],
             }),
       ),
@@ -295,7 +295,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         const first = views(calls).filter((call) => call.params.botId === "a").length === 1;
         return snapshot(
           [bot("a")],
-          { botId: "a", items: [widgetRow(first ? "w22" : "w22 rev 2"), { kind: "reply", key: "e2", text: "Done", at: 2, folded: false }] },
+          { botId: "a", items: [widgetRow(first ? "w22" : "w22 rev 2"), { kind: "reply", key: "e2", text: "Done", at: 2, folded: false, forwardable: true }] },
           first,
         );
       }),
@@ -365,7 +365,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       const app = await openConversation(
         conversationShell(calls, (params) => {
           const items: ConversationItem[] = [widgetRow("w18")];
-          if (released) items.push({ kind: "reply", key: "e2", text: "Still here", at: 2, folded: false });
+          if (released) items.push({ kind: "reply", key: "e2", text: "Still here", at: 2, folded: false, forwardable: true });
           return snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items }, true);
         }),
       );
@@ -902,9 +902,9 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
   test("folded history opens per Bot and stays open across Bot switches", async () => {
     const calls: Call[] = [];
     const items = (botId: string): ConversationItem[] => [
-      { kind: "input", key: "e1", text: `Old ${botId}`, at: 1, folded: true },
+      { kind: "input", key: "e1", text: `Old ${botId}`, at: 1, folded: true, forwardable: true },
       { kind: "clear", key: "e2", at: 2 },
-      { kind: "input", key: "e3", text: `New ${botId}`, at: 3, folded: false },
+      { kind: "input", key: "e3", text: `New ${botId}`, at: 3, folded: false, forwardable: true },
     ];
     const app = await openConversation(
       conversationShell(calls, (params) =>
@@ -932,9 +932,9 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     const calls: Call[] = [];
     let dropA = false;
     const items = (botId: string): ConversationItem[] => [
-      { kind: "input", key: "e1", text: `Old ${botId}`, at: 1, folded: true },
+      { kind: "input", key: "e1", text: `Old ${botId}`, at: 1, folded: true, forwardable: true },
       { kind: "clear", key: "e2", at: 2 },
-      { kind: "input", key: "e3", text: `New ${botId}`, at: 3, folded: false },
+      { kind: "input", key: "e3", text: `New ${botId}`, at: 3, folded: false, forwardable: true },
     ];
     const app = await openConversation(
       conversationShell(calls, (params) => {
@@ -970,7 +970,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
           [bot("a")],
           params.botId === null
             ? undefined
-            : { botId: "a", items: [{ kind: "reply", key: "e1", text: "[guide](https://example.org/docs)", at: 1, folded: false }] },
+            : { botId: "a", items: [{ kind: "reply", key: "e1", text: "[guide](https://example.org/docs)", at: 1, folded: false, forwardable: true }] },
         ),
       ),
     );
@@ -1532,7 +1532,7 @@ describe("Conversation pane (#2697)", () => {
                 botId: "a",
                 cancellable: ["t1"],
                 items: [
-                  { kind: "input", key: "e1", text: "Review #2496", at: START - 60_000, folded: false },
+                  { kind: "input", key: "e1", text: "Review #2496", at: START - 60_000, folded: false, forwardable: true },
                   working("task-1", [], START - 42_000),
                 ],
               }),
@@ -1694,8 +1694,8 @@ describe("Conversation pane (#2697)", () => {
                 botId: "a",
                 items: [
                   { kind: "clear", key: "e1", at },
-                  { kind: "input", key: "e2", text: "Hello", at, folded: false },
-                  { kind: "reply", key: "e3", text: "Hi **there**", at, folded: false },
+                  { kind: "input", key: "e2", text: "Hello", at, folded: false, forwardable: true },
+                  { kind: "reply", key: "e3", text: "Hi **there**", at, folded: false, forwardable: true },
                   { kind: "ended", key: "tt9", folded: false, end: { turnId: "t9", conclusion: "failed" } },
                 ],
               },
