@@ -78,7 +78,7 @@ export interface ReportDetailsProps {
 
 /**
  * A report's full view (ADR-056 D8, DESIGN.md §22): its header with the report-level Data as of, the Report and Data
- * tabs, and Technical details. The payload comes from `k8.report`, kept in the store by `(itemKey, rev)`. A payload of
+ * tabs, and Technical details. The payload comes from `thread.report`, kept in the store by `(itemKey, rev)`. A payload of
  * an unknown schema version or node type is `upgrade_required`; an unknown block kind is only that block's.
  */
 export function ReportDetails(props: ReportDetailsProps) {

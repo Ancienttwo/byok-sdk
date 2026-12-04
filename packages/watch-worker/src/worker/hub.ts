@@ -1,0 +1,465 @@
+import {
+  WATCH_CHECKS_PER_ALARM,
+  WATCH_INBOX_PAGE_MAX,
+  WATCH_INBOX_PER_WATCH,
+  WATCH_INBOX_PROTOCOL,
+  checkWatchConfig,
+  nextWatchCheck,
+  watchLocalDate,
+  type WatchCatalog,
+  type WatchCheckError,
+  type WatchConfig,
+  type WatchDoorbell,
+  type WatchHealth,
+  type WatchInboxAckResult,
+  type WatchInboxHit,
+  type WatchInboxPage,
+  type WatchRunState,
+  type WatchRunStatus,
+  type WatchStatus,
+} from '@byok-sdk/protocol/watch';
+import type { DurableObjectState, HubSocket, SqlStorage, SqlValue, UpgradeResponseInit, WatchWorkerEnv } from './cf-types.js';
+import { webSocketPair } from './cf-types.js';
+import { initialConditionState, needsLocalDate, stepCondition, type WatchConditionState } from './condition.js';
+import { decimalSeq, exactRecord, json, readDeployment, readJsonBody, routeError, type WatchDeployment } from './http.js';
+import { matchWatchRoute } from './routes.js';
+import { readWatchSource, type WatchReadOutcome, type WatchSource } from './source.js';
+
+/** Watch rows one hub holds (`watch_limit`); also the `/v1/status` bound the Host parser enforces. */
+export const WATCH_HUB_ROWS_MAX = 256;
+
+/** The clock and network a hub and the Worker use; production passes `Date.now` and the global `fetch`. */
+export interface WatchRuntimeDeps {
+  now(): number;
+  readonly fetch: typeof fetch;
+}
+
+/**
+ * The runtime JSON of a watch row: the D2 condition state plus what
+ * `/v1/status` reports. One column, so a check is one row write (D5).
+ * `last` doubles as the reported `lastValue`.
+ */
+interface WatchRun extends WatchConditionState {
+  readonly health: WatchHealth;
+  readonly lastCheckedAt: number | null;
+  readonly lastAsOf: number | null;
+  readonly lastError: WatchCheckError | null;
+}
+
+interface WatchRow {
+  readonly id: string;
+  readonly version: number;
+  readonly config: string;
+  readonly state: WatchRunState;
+  readonly next_check_at: number | null;
+  readonly run: string;
+  [column: string]: SqlValue;
+}
+interface MetaRow { readonly generation: number; readonly day: string; readonly checks: number; readonly row_writes: number; readonly alarms: number; readonly last_seq: number; [column: string]: SqlValue }
+interface InboxRow { readonly seq: number; readonly watch_id: string; readonly version: number; readonly checked_at: number; readonly as_of: number; readonly value: number; readonly previous: number | null; [column: string]: SqlValue }
+
+/**
+ * Exactly three tables (ADR-059 D5), no KV:
+ *
+ * - `watches`: one row per watch, clustered on its id; config JSON, run state
+ *   and `next_check_at`, which is non-null exactly when the watch is active and
+ *   schedulable. No secondary index: an index would add a billed row write to
+ *   every check, and at most {@link WATCH_HUB_ROWS_MAX} rows are scanned.
+ * - `inbox`: unacknowledged hits by `seq`.
+ * - `meta`: one row; the binding generation this instance serves, the UTC
+ *   day's counters and `last_seq`, the issuer of `seq`, so seqs stay
+ *   monotonic within a generation even after an ack drained the inbox.
+ */
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS watches (id TEXT PRIMARY KEY, version INTEGER NOT NULL, config TEXT NOT NULL, state TEXT NOT NULL, next_check_at INTEGER, run TEXT NOT NULL) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS inbox (seq INTEGER PRIMARY KEY, watch_id TEXT NOT NULL, version INTEGER NOT NULL, checked_at INTEGER NOT NULL, as_of INTEGER NOT NULL, value REAL NOT NULL, previous REAL)`,
+  `CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK (id = 1), generation INTEGER NOT NULL, day TEXT NOT NULL, checks INTEGER NOT NULL, row_writes INTEGER NOT NULL, alarms INTEGER NOT NULL, last_seq INTEGER NOT NULL)`,
+  `INSERT OR IGNORE INTO meta (id, generation, day, checks, row_writes, alarms, last_seq) VALUES (1, 0, '', 0, 0, 0, 0)`,
+];
+
+const utcDay = (instant: number): string => new Date(instant).toISOString().slice(0, 10);
+
+/** The `WatchHub` instance surface workerd calls. */
+export interface WatchHubInstance {
+  fetch(request: Request): Promise<Response>;
+  alarm(): Promise<void>;
+  webSocketMessage(socket: HubSocket, message: string | ArrayBuffer): void;
+  webSocketClose(socket: HubSocket, code: number, reason: string, wasClean: boolean): void;
+  webSocketError(socket: HubSocket, error: unknown): void;
+}
+/** The `WatchHub` Durable Object class (SQLite backend), constructed by workerd. */
+export type WatchHubClass = new (ctx: DurableObjectState, env: WatchWorkerEnv) => WatchHubInstance;
+
+/** Billed row writes of one mutation, read from each cursor and added to `meta.row_writes` by its one meta write. */
+interface Tally { rowsWritten: number }
+
+/**
+ * The `WatchHub` class over a fixed catalog (ADR-059 D4–D6). One instance per
+ * binding generation; the Worker has already checked the key of every request
+ * it forwards, so the object only dispatches.
+ */
+export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, deps: WatchRuntimeDeps): WatchHubClass {
+  const catalog: WatchCatalog = [...sources.values()].map(s => s.descriptor);
+
+  class WatchHub implements WatchHubInstance {
+    readonly #ctx: DurableObjectState;
+    readonly #env: WatchWorkerEnv;
+    readonly #sql: SqlStorage;
+
+    constructor(ctx: DurableObjectState, env: WatchWorkerEnv) {
+      this.#ctx = ctx;
+      this.#env = env;
+      this.#sql = ctx.storage.sql;
+      for (const statement of SCHEMA) this.#sql.exec(statement).toArray();
+    }
+
+    async fetch(request: Request): Promise<Response> {
+      const deployment = readDeployment(this.#env);
+      if (!deployment) return routeError(503, 'not_configured', 'the Worker bindings, vars or secrets are missing');
+      const url = new URL(request.url);
+      const match = matchWatchRoute(request.method, url.pathname);
+      if ('miss' in match) return match.miss === 404 ? routeError(404, 'not_found', 'no such route') : routeError(405, 'method_not_allowed', 'method not allowed');
+      if (!(await this.#current(deployment.generation))) return routeError(404, 'not_found', 'this hub belongs to a retired generation');
+      switch (match.route) {
+        case 'inbox': return this.#inbox(url, deployment);
+        case 'ack': return this.#ack(request);
+        case 'status': return json(this.#status(deployment));
+        case 'doorbell': return this.#doorbell(request);
+        case 'putWatch': return this.#put(match.watchId!, request);
+        case 'deleteWatch': return this.#delete(match.watchId!);
+        // The Worker answers dry runs without storage (D9); a forwarded one is a routing bug.
+        case 'dryRun': return routeError(404, 'not_found', 'dry runs are answered by the Worker');
+      }
+    }
+
+    /**
+     * One alarm invocation (D4, D5): the due watches, at most
+     * {@link WATCH_CHECKS_PER_ALARM}, read concurrently with one subrequest
+     * each and no retry; then one transaction writes each watch row once, the
+     * hits and the meta row once. A watch changed by a request that ran while
+     * the reads were in flight keeps that change and drops its reading.
+     */
+    async alarm(): Promise<void> {
+      const deployment = readDeployment(this.#env);
+      if (!deployment || !(await this.#current(deployment.generation))) return;
+      const now = deps.now();
+      const due = this.#sql.exec<WatchRow>(
+        `SELECT * FROM watches WHERE next_check_at IS NOT NULL AND next_check_at <= ? ORDER BY next_check_at, id LIMIT ?`,
+        now, WATCH_CHECKS_PER_ALARM,
+      ).toArray();
+      const checks = due.map(row => {
+        const config = JSON.parse(row.config) as WatchConfig;
+        return { row, config, source: sources.get(config.source.id) };
+      });
+      const outcomes = await Promise.all(checks.map(({ config, source }): Promise<WatchReadOutcome> => source
+        ? readWatchSource(source, config.source.params, this.#env, deps.fetch, now)
+        : Promise.resolve({ ok: false, code: 'source_failed', message: `source ${config.source.id} is not in the catalog` })));
+      const latestSeq = this.#ctx.storage.transactionSync((): number | null => {
+        const tally: Tally = { rowsWritten: 0 };
+        const pending = this.#pendingByWatch();
+        const issuedFrom = this.#meta().last_seq;
+        let lastSeq = issuedFrom;
+        checks.forEach(({ row, config, source }, i) => {
+          const current = this.#row(row.id);
+          if (!current || current.version !== row.version || current.next_check_at !== row.next_check_at) return;
+          const outcome = outcomes[i]!;
+          const before = JSON.parse(current.run) as WatchRun;
+          let run: WatchRun;
+          let hit: { value: number; previous: number | null; asOf: number } | null = null;
+          if (!outcome.ok || !source) {
+            run = { ...before, health: 'source_error', lastCheckedAt: now, lastError: outcome.ok ? 'source_failed' : outcome.code };
+          } else {
+            const { value, asOf } = outcome.reading;
+            const localDate = needsLocalDate(config.condition) ? watchLocalDate(source.descriptor, now) : null;
+            const step = stepCondition(config, before, value, now, localDate);
+            run = { ...step.state, health: 'ok', lastCheckedAt: now, lastAsOf: asOf, lastError: null };
+            if (step.hit) hit = { ...step.hit, asOf };
+          }
+          let count = pending.get(row.id) ?? 0;
+          if (hit) {
+            lastSeq += 1;
+            this.#write(tally, `INSERT INTO inbox (seq, watch_id, version, checked_at, as_of, value, previous) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+              lastSeq, row.id, row.version, now, hit.asOf, hit.value, hit.previous);
+            count += 1;
+            pending.set(row.id, count);
+          }
+          const plan = schedule(config, source, run.health, count, now);
+          this.#write(tally, `UPDATE watches SET next_check_at = ?, run = ? WHERE id = ?`, plan.next, JSON.stringify({ ...run, health: plan.health }), row.id);
+        });
+        this.#writeMeta(tally, now, { checks: checks.length, alarms: 1, lastSeq });
+        return lastSeq > issuedFrom ? lastSeq : null;
+      });
+      await this.#reschedule(true);
+      if (latestSeq !== null) this.#ring({ latestSeq });
+    }
+
+    webSocketMessage(): void {
+      // The doorbell only rings; inbound messages are ignored (D6).
+    }
+
+    webSocketClose(socket: HubSocket): void {
+      try { socket.close(1000, 'closed'); } catch { /* already closed */ }
+    }
+
+    webSocketError(): void {
+      // A broken doorbell drops out of getWebSockets(); the Host reconnects with backoff (D6).
+    }
+
+    // -- inbox (watch-inbox.v1) ------------------------------------------------
+
+    #inbox(url: URL, deployment: WatchDeployment): Response {
+      const after = decimalSeq(url.searchParams.get('after') ?? '0');
+      if (after === undefined) return routeError(400, 'bad_request', 'after must be a non-negative integer');
+      const rows = this.#sql.exec<InboxRow>(`SELECT * FROM inbox WHERE seq > ? ORDER BY seq LIMIT ?`, after, WATCH_INBOX_PAGE_MAX).toArray();
+      const hits: WatchInboxHit[] = rows.map(r => ({
+        generation: deployment.generation, seq: r.seq, watchId: r.watch_id, version: r.version,
+        checkedAt: r.checked_at, asOf: r.as_of, value: r.value, previous: r.previous,
+      }));
+      const page: WatchInboxPage = {
+        inboxProtocol: WATCH_INBOX_PROTOCOL, bindingId: deployment.bindingId, generation: deployment.generation,
+        hits, latestSeq: this.#meta().last_seq,
+      };
+      return json(page);
+    }
+
+    /**
+     * Deletes hits through `through` (D6). Idempotent: a repeated ack deletes
+     * nothing and writes nothing. A watch stopped by `inbox_full` whose pending
+     * hits fell below {@link WATCH_INBOX_PER_WATCH} resumes from now.
+     */
+    async #ack(request: Request): Promise<Response> {
+      const body = exactRecord(await readJsonBody(request), ['through']);
+      const through = body?.through;
+      if (!Number.isSafeInteger(through) || (through as number) < 0) return routeError(400, 'bad_request', 'body must be { through: non-negative integer }');
+      if ((through as number) > this.#meta().last_seq) return routeError(400, 'bad_request', 'through is past latestSeq');
+      const now = deps.now();
+      const changed = this.#ctx.storage.transactionSync((): boolean => {
+        const tally: Tally = { rowsWritten: 0 };
+        this.#write(tally, `DELETE FROM inbox WHERE seq <= ?`, through as number);
+        if (tally.rowsWritten === 0) return false;
+        const pending = this.#pendingByWatch();
+        for (const row of this.#sql.exec<WatchRow>(`SELECT * FROM watches WHERE state = 'active' AND next_check_at IS NULL`).toArray()) {
+          const run = JSON.parse(row.run) as WatchRun;
+          const count = pending.get(row.id) ?? 0;
+          if (run.health !== 'inbox_full' || count >= WATCH_INBOX_PER_WATCH) continue;
+          const config = JSON.parse(row.config) as WatchConfig;
+          const plan = schedule(config, sources.get(config.source.id), run.health, count, now);
+          this.#write(tally, `UPDATE watches SET next_check_at = ?, run = ? WHERE id = ?`, plan.next, JSON.stringify({ ...run, health: plan.health }), row.id);
+        }
+        this.#writeMeta(tally, now, {});
+        return true;
+      });
+      if (changed) await this.#reschedule(false);
+      const pending = this.#sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM inbox`).toArray()[0]!.n;
+      const result: WatchInboxAckResult = { through: through as number, pending };
+      return json(result);
+    }
+
+    #status(deployment: WatchDeployment): WatchStatus {
+      const meta = this.#meta();
+      const day = utcDay(deps.now());
+      const today = meta.day === day;
+      const pending = this.#pendingByWatch();
+      const watches = this.#sql.exec<WatchRow>(`SELECT * FROM watches ORDER BY id`).toArray().map(row => runStatus(row, pending.get(row.id) ?? 0));
+      return {
+        inboxProtocol: WATCH_INBOX_PROTOCOL,
+        templateDigest: deployment.templateDigest,
+        bindingId: deployment.bindingId,
+        generation: deployment.generation,
+        day,
+        usage: today ? { checks: meta.checks, rowWrites: meta.row_writes, alarms: meta.alarms } : { checks: 0, rowWrites: 0, alarms: 0 },
+        watches,
+      };
+    }
+
+    /** Accepts a doorbell socket with the hibernation API; it only ever carries `{ latestSeq }` (D6). */
+    #doorbell(request: Request): Response {
+      if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return routeError(400, 'bad_request', 'the doorbell is a WebSocket upgrade');
+      const [client, server] = webSocketPair();
+      this.#ctx.acceptWebSocket(server);
+      const init: UpgradeResponseInit = { status: 101, webSocket: client };
+      return new Response(null, init);
+    }
+
+    #ring(message: WatchDoorbell): void {
+      const text = JSON.stringify(message);
+      for (const socket of this.#ctx.getWebSockets()) {
+        try { socket.send(text); } catch { /* a closing socket; the Host reconnects and reads the inbox */ }
+      }
+    }
+
+    // -- admin writes ----------------------------------------------------------
+
+    /**
+     * `PUT /v1/watches/:id` (D1, D5): the Host's ledger version rewritten as is.
+     * A higher version replaces the config and resets the run state; the same
+     * version with the identical config only changes `state`, keeping the run
+     * state; anything else is `version_stale`. Activation schedules from now.
+     */
+    async #put(watchId: string, request: Request): Promise<Response> {
+      const body = exactRecord(await readJsonBody(request), ['version', 'config', 'state']);
+      if (!body || !Number.isSafeInteger(body.version) || (body.version as number) < 1 || (body.state !== 'active' && body.state !== 'paused')) {
+        return routeError(400, 'bad_request', 'body must be { version: positive integer, config, state: active | paused }');
+      }
+      const checked = checkWatchConfig(body.config, catalog);
+      if (!checked.ok) return routeError(400, checked.code, checked.message);
+      const version = body.version as number;
+      const state = body.state as WatchRunState;
+      const config = checked.config;
+      const configJson = JSON.stringify(config);
+      const source = sources.get(config.source.id);
+      const now = deps.now();
+      const existing = this.#row(watchId);
+      if (existing && (version < existing.version || (version === existing.version && configJson !== existing.config))) {
+        return routeError(409, 'version_stale', `watch ${watchId} is at version ${existing.version}`);
+      }
+      if (existing && version === existing.version && state === existing.state) return json(runStatus(existing, this.#pendingByWatch().get(watchId) ?? 0));
+      if (!existing && this.#sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM watches`).toArray()[0]!.n >= WATCH_HUB_ROWS_MAX) {
+        return routeError(409, 'watch_limit', `a hub holds at most ${WATCH_HUB_ROWS_MAX} watches`);
+      }
+      const pending = this.#pendingByWatch().get(watchId) ?? 0;
+      const fresh = !existing || version > existing.version;
+      const base: WatchRun = fresh
+        ? { ...initialConditionState(config.condition), health: 'ok', lastCheckedAt: null, lastAsOf: null, lastError: null }
+        : JSON.parse(existing.run) as WatchRun;
+      const plan = state === 'active' ? schedule(config, source, base.health, pending, now) : { next: null, health: base.health };
+      const run: WatchRun = { ...base, health: plan.health };
+      this.#ctx.storage.transactionSync(() => {
+        const tally: Tally = { rowsWritten: 0 };
+        this.#write(tally,
+          `INSERT INTO watches (id, version, config, state, next_check_at, run) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET version = excluded.version, config = excluded.config, state = excluded.state, next_check_at = excluded.next_check_at, run = excluded.run`,
+          watchId, version, configJson, state, plan.next, JSON.stringify(run));
+        this.#writeMeta(tally, now, {});
+      });
+      await this.#reschedule(false);
+      return json(runStatus(this.#row(watchId)!, pending));
+    }
+
+    /** `DELETE /v1/watches/:id`: removes the row and keeps its pending hits, which the Host still records and acks (D7). */
+    async #delete(watchId: string): Promise<Response> {
+      const now = deps.now();
+      const removed = this.#ctx.storage.transactionSync((): boolean => {
+        const tally: Tally = { rowsWritten: 0 };
+        this.#write(tally, `DELETE FROM watches WHERE id = ?`, watchId);
+        if (tally.rowsWritten === 0) return false;
+        this.#writeMeta(tally, now, {});
+        return true;
+      });
+      if (removed) await this.#reschedule(false);
+      return new Response(null, { status: 204 });
+    }
+
+    // -- storage ---------------------------------------------------------------
+
+    /**
+     * Whether this instance serves the deployed generation (D5). The first
+     * request claims the generation it was addressed with (the Worker names
+     * the instance by it). After an upgrade the vars carry the next generation
+     * and the Worker routes to a new hub; this one, already drained by the
+     * Host, retires at its next alarm or request: it deletes its watches and
+     * inbox and its alarm, so an old generation never keeps checking.
+     */
+    async #current(generation: number): Promise<boolean> {
+      const claimed = this.#meta().generation;
+      if (claimed === generation) return true;
+      if (claimed === 0) {
+        this.#sql.exec(`UPDATE meta SET generation = ? WHERE id = 1`, generation).toArray();
+        return true;
+      }
+      this.#ctx.storage.transactionSync(() => {
+        this.#sql.exec(`DELETE FROM watches`).toArray();
+        this.#sql.exec(`DELETE FROM inbox`).toArray();
+      });
+      await this.#ctx.storage.deleteAlarm();
+      for (const socket of this.#ctx.getWebSockets()) {
+        try { socket.close(1000, 'retired'); } catch { /* already closed */ }
+      }
+      return false;
+    }
+
+    #row(id: string): WatchRow | undefined {
+      return this.#sql.exec<WatchRow>(`SELECT * FROM watches WHERE id = ?`, id).toArray()[0];
+    }
+
+    #meta(): MetaRow {
+      return this.#sql.exec<MetaRow>(`SELECT * FROM meta WHERE id = 1`).toArray()[0]!;
+    }
+
+    /** Pending hits per watch id, including hits of removed watches. */
+    #pendingByWatch(): Map<string, number> {
+      const counts = new Map<string, number>();
+      for (const r of this.#sql.exec<{ watch_id: string; n: number }>(`SELECT watch_id, COUNT(*) AS n FROM inbox GROUP BY watch_id`).toArray()) counts.set(r.watch_id, r.n);
+      return counts;
+    }
+
+    #write(tally: Tally, query: string, ...bindings: SqlValue[]): void {
+      const cursor = this.#sql.exec(query, ...bindings);
+      cursor.toArray();
+      tally.rowsWritten += cursor.rowsWritten;
+    }
+
+    /**
+     * The mutation's one meta write: its row writes (this write included), the
+     * given counters and `last_seq`. Counters restart on a new UTC day, when
+     * Cloudflare's daily limits reset (D10).
+     */
+    #writeMeta(tally: Tally, now: number, add: { checks?: number; alarms?: number; lastSeq?: number }): void {
+      const meta = this.#meta();
+      const day = utcDay(now);
+      const same = meta.day === day;
+      this.#write(tally, `UPDATE meta SET day = ?, checks = ?, row_writes = ?, alarms = ?, last_seq = ? WHERE id = 1`,
+        day,
+        (same ? meta.checks : 0) + (add.checks ?? 0),
+        (same ? meta.row_writes : 0) + tally.rowsWritten + 1,
+        (same ? meta.alarms : 0) + (add.alarms ?? 0),
+        add.lastSeq ?? meta.last_seq);
+    }
+
+    /**
+     * Points the alarm at the earliest `next_check_at`, or deletes it: an idle
+     * hub has no invocations at all (D4). Inside `alarm()` it always sets or
+     * deletes, so a due time equal to the running alarm's is set again rather
+     * than lost when the running alarm completes; a due time in the past fires
+     * at once, which is how a batch past {@link WATCH_CHECKS_PER_ALARM} continues.
+     */
+    async #reschedule(inAlarm: boolean): Promise<void> {
+      const at = this.#sql.exec<{ at: number | null }>(`SELECT MIN(next_check_at) AS at FROM watches WHERE next_check_at IS NOT NULL`).toArray()[0]?.at ?? null;
+      const storage = this.#ctx.storage;
+      if (inAlarm) {
+        if (at === null) await storage.deleteAlarm();
+        else await storage.setAlarm(at);
+        return;
+      }
+      const current = await storage.getAlarm();
+      if (at === null) { if (current !== null) await storage.deleteAlarm(); }
+      else if (current !== at) await storage.setAlarm(at);
+    }
+  }
+
+  return WatchHub;
+}
+
+/**
+ * When an active watch checks next and its health (D4, D6): never while its
+ * pending hits are at {@link WATCH_INBOX_PER_WATCH} (`inbox_full`); never once
+ * its calendar has no further check (`calendar_expired`); otherwise at
+ * `nextWatchCheck` after `now`, clearing a stop that no longer applies.
+ */
+function schedule(config: WatchConfig, source: WatchSource | undefined, health: WatchHealth, pending: number, now: number): { next: number | null; health: WatchHealth } {
+  if (pending >= WATCH_INBOX_PER_WATCH) return { next: null, health: 'inbox_full' };
+  // A stored source missing from the catalog cannot occur within one generation; it stops rather than guesses.
+  if (!source) return { next: null, health: 'source_error' };
+  const next = nextWatchCheck(config, source.descriptor, now);
+  if (!('at' in next)) return { next: null, health: 'calendar_expired' };
+  return { next: next.at, health: health === 'inbox_full' || health === 'calendar_expired' ? 'ok' : health };
+}
+
+function runStatus(row: WatchRow, pendingHits: number): WatchRunStatus {
+  const run = JSON.parse(row.run) as WatchRun;
+  return {
+    watchId: row.id, version: row.version, state: row.state, health: run.health,
+    lastCheckedAt: run.lastCheckedAt, nextCheckAt: row.next_check_at, lastValue: run.last,
+    lastAsOf: run.lastAsOf, lastError: run.lastError, pendingHits,
+  };
+}

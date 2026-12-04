@@ -1,6 +1,6 @@
 /**
  * The Host side of reports (ADR-056 D3, D4, D7): `compose_report` validation and writing, single-block retry, and the
- * `k8.report` read. Only the extension points (`extensions.ts`) vary between builds; this order does not.
+ * `thread.report` read. Only the extension points (`extensions.ts`) vary between builds; this order does not.
  */
 import {
   canRetryReportBlock, composeReportPayload, REPORT_LIMITS, reportEnvelopeFits, retryReportBlock, validateReportLayout,
@@ -140,7 +140,7 @@ export function composeReport(args: unknown, caller: WidgetCaller, extensions: R
     const firstAttempts = Object.fromEntries(spec.blocks.map(block => [block.blockId, blocks.blocks.get(block.blockId)!.attempt]));
     const payload = composeReportPayload(id, spec, firstAttempts);
     if (payload.ok) {
-      // `k8.view` builds the envelope on every read, so a payload whose envelope L1 refuses is never stored.
+      // `board.view` builds the envelope on every read, so a payload whose envelope L1 refuses is never stored.
       if (!reportEnvelopeFits(payload.value, blocks.subjects)) return payloadLimit();
       return { ok: true, value: { payload: payload.value, subjects: blocks.subjects, items: copiesOf(outcomes) } };
     }
@@ -181,7 +181,7 @@ function retryRefusal(rule: Exclude<ReportRetryRule, 'block_ready'> | 'payload_l
 }
 
 /**
- * `k8.report` and `k8.retryReportBlock`. A retry is the Host's own action: no model call, no K8 input, and no widget of
+ * `thread.report` and `thread.retryReportBlock`. A retry is the Host's own action: no model call, no K8 input, and no widget of
  * the Turn's quota. One retry of a block runs at a time; a second request for it waits for the same result.
  */
 export class ReportService {
@@ -197,7 +197,7 @@ export class ReportService {
   }
 
   read(params: unknown): ReportRead {
-    const value = record(params, 'k8.report');
+    const value = record(params, 'thread.report');
     const stored = this.#store.report(text(value.botId, 'botId'), text(value.itemKey, 'itemKey'));
     if (!stored) throw unknownReport();
     return { rev: stored.rev, payload: stored.payload, items: stored.items };
@@ -206,7 +206,7 @@ export class ReportService {
   retryBlock(params: unknown): Promise<{ rev: number }> {
     let botId: string, itemKey: string, blockId: string;
     try {
-      const value = record(params, 'k8.retryReportBlock');
+      const value = record(params, 'thread.retryReportBlock');
       [botId, itemKey, blockId] = [text(value.botId, 'botId'), text(value.itemKey, 'itemKey'), text(value.blockId, 'blockId')];
     } catch (error) {
       return Promise.reject(error);

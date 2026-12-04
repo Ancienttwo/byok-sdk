@@ -1,6 +1,6 @@
 import { effect, List, mount, signal, Text, View, windowSize, type JSX } from "nsh";
 import type { ReportItem } from "../../../../../src/host/conversation/view.ts";
-import { dropWidgetDetail, inspector, noteWindowWidth, openWidgetDetail } from "../../../store.ts";
+import { dropWidgetDetail, noteWindowWidth, openWidgetDetail, widgetDetailInInspector } from "../../../store.ts";
 import { Button } from "../../../ui/index.ts";
 import { loadWidgetTranslations, type PanelTab } from "../widgets/catalog.ts";
 import { WidgetDetailPane, WidgetDetailSheet } from "../widgets/WidgetCard.tsx";
@@ -32,7 +32,7 @@ function Stage(props: { item: ReportItem }) {
         <ReportCard item={props.item} onOpen={(restoreFocus) => openWidgetDetail(BOT, props.item.key, "report", restoreFocus)} />
         <WidgetDetailSheet item={props.item} />
       </View>
-      <If when={inspector() === "widget"}>
+      <If when={widgetDetailInInspector()}>
         <View testID="inspector" class="w-70 shrink-0">
           <WidgetDetailPane item={props.item} />
         </View>

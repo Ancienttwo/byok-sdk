@@ -1,8 +1,9 @@
 import { describe, expect, open, test } from "nsh/test";
 import type { ModelChoice, RolePreset } from "../../../../src/host/conversation/catalog.ts";
-import type { ConversationSnapshot } from "../../../../src/host/conversation/types.ts";
+import type { BoardView } from "../../../../src/host/conversation/types.ts";
 import type { BotView } from "../../../../src/host/conversation/view.ts";
 import type { DeviceView, RuntimeView } from "../../../../src/host/settings/types.ts";
+import { mainThread } from "../threads/testkit.ts";
 
 type Call = { method: string; params: any };
 
@@ -32,7 +33,7 @@ function makeDevice(runtimes: readonly RuntimeView[]): DeviceView {
 function onboardingShell(
   calls: Call[],
   options: {
-    view: (params: { botId: string | null }) => ConversationSnapshot;
+    view: (params: { botId: string | null }) => BoardView;
     device: (params: any) => DeviceView;
     saveBot?: (profile: any) => unknown;
   },
@@ -47,10 +48,10 @@ function onboardingShell(
       "ByokShell.call": (method: string, params: any) => {
         calls.push({ method, params });
         if (method === "keys.list") return [];
-        if (method === "k8.view") return options.view(params);
+        if (method === "board.view") return options.view(params);
         if (method === "settings.device") return options.device(params);
-        if (method === "k8.saveBot") return options.saveBot ? options.saveBot(params) : null;
-        if (method === "k8.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
+        if (method === "bot.save") return options.saveBot ? options.saveBot(params) : null;
+        if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         return null;
       },
     },
@@ -60,7 +61,7 @@ function onboardingShell(
 const count = (calls: Call[], method: string) => calls.filter((call) => call.method === method).length;
 
 describe("OnboardingScreen (#2547)", () => {
-  test("signed-in CLI Continue retries idempotently with the same Bot id, reloads k8.view, and opens Conversation", async () => {
+  test("signed-in CLI Continue retries idempotently with the same Bot id, reloads board.view, and opens Conversation", async () => {
     const calls: Call[] = [];
     const savedBots: BotView[] = [];
     let saveAttempts = 0;
@@ -74,9 +75,9 @@ describe("OnboardingScreen (#2547)", () => {
           bots: savedBots,
           roles: ROLES,
           models: CATALOG_MODELS,
-          busy: false,
+          groups: [], needsYou: 0, busy: false,
           ...(params.botId !== null && savedBots.some((bot) => bot.id === params.botId)
-            ? { conversation: { botId: params.botId, items: [], cancellable: [] } }
+            ? { ...mainThread(params.botId) }
             : {}),
         }),
         device: () =>
@@ -88,7 +89,7 @@ describe("OnboardingScreen (#2547)", () => {
           if (saveAttempts === 1) {
             throw Object.assign(new Error("Host busy saving"), { code: "method_failed" });
           }
-          savedBots.push({ ...profile, archived: false, state: "idle", pendingApprovals: 0 });
+          savedBots.push({ ...profile, archived: false, state: "idle", pendingApprovals: 0, mainThreadId: `main:${profile.id}` });
           return null;
         },
       }),
@@ -119,7 +120,7 @@ describe("OnboardingScreen (#2547)", () => {
     await app.waitFor("id:conversation-section");
     expect(app.shows("id:settings-section")).toBe(false);
 
-    const savePayloads = calls.filter((call) => call.method === "k8.saveBot").map((call) => call.params);
+    const savePayloads = calls.filter((call) => call.method === "bot.save").map((call) => call.params);
     expect(savePayloads).toHaveLength(2);
     expect(savePayloads[0]).toEqual(savePayloads[1]);
     expect(savePayloads[1]).toEqual({
@@ -134,8 +135,8 @@ describe("OnboardingScreen (#2547)", () => {
 
     await app.waitFor(`id:conv-bot-${savePayloads[0].id}`);
     expect(app.accessibility(`id:conv-bot-${savePayloads[0].id}`)?.selected).toBe(true);
-    const k8Views = calls.filter((call) => call.method === "k8.view");
-    expect(k8Views.some((call) => call.params?.botId === savePayloads[0].id)).toBe(true);
+    const boardViews = calls.filter((call) => call.method === "board.view");
+    expect(boardViews.some((call) => call.params?.botId === savePayloads[0].id)).toBe(true);
   });
 
   test("signed-out CLI is a disabled radio with its status glyph and label (no sign-in command); Check again enables Continue", async () => {
@@ -148,7 +149,7 @@ describe("OnboardingScreen (#2547)", () => {
       width: 1200,
       height: 860,
       modules: onboardingShell(calls, {
-        view: () => ({ bots: savedBots, roles: ROLES, models: CATALOG_MODELS, busy: false }),
+        view: () => ({ bots: savedBots, roles: ROLES, models: CATALOG_MODELS, groups: [], needsYou: 0, busy: false }),
         device: (params) => {
           if (params?.checkAuth === true) {
             signedIn = true;
@@ -165,7 +166,7 @@ describe("OnboardingScreen (#2547)", () => {
           ]);
         },
         saveBot: (profile) => {
-          savedBots.push({ ...profile, archived: false, state: "idle", pendingApprovals: 0 });
+          savedBots.push({ ...profile, archived: false, state: "idle", pendingApprovals: 0, mainThreadId: `main:${profile.id}` });
           return null;
         },
       }),
@@ -204,7 +205,7 @@ describe("OnboardingScreen (#2547)", () => {
 
     await app.press("id:onboarding-continue");
     await app.waitFor("id:conversation-section");
-    expect(count(calls, "k8.saveBot")).toBe(1);
+    expect(count(calls, "bot.save")).toBe(1);
   });
 
   test("hides not-installed and unreported runtimes, disables blocked/timed-out entries, and omits Pi from CLI rows", async () => {
@@ -215,7 +216,7 @@ describe("OnboardingScreen (#2547)", () => {
       width: 1200,
       height: 860,
       modules: onboardingShell(calls, {
-        view: () => ({ bots: [], roles: ROLES, models: CATALOG_MODELS, busy: false }),
+        view: () => ({ bots: [], roles: ROLES, models: CATALOG_MODELS, groups: [], needsYou: 0, busy: false }),
         device: () =>
           makeDevice([
             { id: "pi", present: true, outcome: "available", version: "1.3.0", verdict: "allow" },
@@ -251,7 +252,7 @@ describe("OnboardingScreen (#2547)", () => {
       width: 1200,
       height: 860,
       modules: onboardingShell(calls, {
-        view: () => ({ bots: [], roles: ROLES, models: CATALOG_MODELS, busy: false }),
+        view: () => ({ bots: [], roles: ROLES, models: CATALOG_MODELS, groups: [], needsYou: 0, busy: false }),
         device: () =>
           makeDevice([
             { id: "codex", present: false, outcome: "not-found" },
@@ -269,7 +270,7 @@ describe("OnboardingScreen (#2547)", () => {
     expect(app.accessibility("id:onboarding-pi-key")?.checked).toBe("true");
     expect(app.accessibility("id:onboarding-continue")?.name).toBe("Continue with Pi");
     expect(app.enabled("id:onboarding-continue")).toBe(true);
-    expect(count(calls, "k8.saveBot")).toBe(0);
+    expect(count(calls, "bot.save")).toBe(0);
 
     await app.press("id:onboarding-continue");
     await app.waitFor("id:onboarding-screen", { state: "gone" });
@@ -290,18 +291,19 @@ describe("OnboardingScreen (#2547)", () => {
       archived: true,
       state: "archived",
       pendingApprovals: 0,
+      mainThreadId: "main:bot-archived",
     };
     const archivedApp = await open("../../../App.tsx", {
       platform: "macos",
       width: 1200,
       height: 860,
       modules: onboardingShell(archivedCalls, {
-        view: () => ({ bots: [archivedBot], roles: ROLES, models: CATALOG_MODELS, busy: false }),
+        view: () => ({ bots: [archivedBot], roles: ROLES, models: CATALOG_MODELS, groups: [], needsYou: 0, busy: false }),
         device: () => makeDevice([]),
       }),
     });
 
-    await archivedApp.waitFor("id:conversation-section");
+    await archivedApp.waitFor("id:board-section");
     expect(archivedApp.shows("id:onboarding-screen")).toBe(false);
     expect(count(archivedCalls, "settings.device")).toBe(0);
 
@@ -319,13 +321,13 @@ describe("OnboardingScreen (#2547)", () => {
             ...CATALOG_MODELS,
             { id: "pi:work", label: "Work key", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: true },
           ],
-          busy: false,
+          groups: [], needsYou: 0, busy: false,
         }),
         device: () => makeDevice([]),
       }),
     });
 
-    await keyProfileApp.waitFor("id:conversation-section");
+    await keyProfileApp.waitFor("id:board-section");
     expect(keyProfileApp.shows("id:onboarding-screen")).toBe(false);
     expect(count(keyProfileCalls, "settings.device")).toBe(0);
   });

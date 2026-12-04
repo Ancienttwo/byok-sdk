@@ -4,6 +4,7 @@ import type { WidgetItemId } from '../../widgets/spec.ts';
 import type { HostItem } from '../../widgets/types.ts';
 import type { BotRow, ReportItemId, TranscriptEntry, TurnRecord, WidgetRecord } from '../store/types.ts';
 import type { InlineApproval } from '../task-links.ts';
+import type { BotActivity, ThreadCardRef, ThreadSummary } from '../threads/project.ts';
 
 export type { InlineApproval };
 
@@ -37,6 +38,10 @@ export interface BotView extends BotRow {
    * is this Bot. The rail badge and the tray read this one number.
    */
   readonly pendingApprovals: number;
+  /** The Bot's `main` thread, which choosing the Bot opens (#2711). */
+  readonly mainThreadId: string;
+  /** The header pill (DESIGN.md §23); absent while every thread is idle or resolved. */
+  readonly activity?: BotActivity;
 }
 
 /** How many code points of a message the rail preview keeps. */
@@ -45,7 +50,7 @@ export const PREVIEW_MAX_CHARS = 120;
 /**
  * The open Turn's execution, for a `working` item (#2697 D3, D4).
  *
- * `turnId` and `taskId` are different ids. `turnId` is K8's Turn, stable for the Turn's life, and is what `k8.cancel`
+ * `turnId` and `taskId` are different ids. `turnId` is K8's Turn, stable for the Turn's life, and is what `thread.cancel`
  * takes. `taskId` is the server task of the Turn's current execution generation (K8 derives it from the Turn id and the
  * generation), and is what `activity.card`, `activity.approve` and `activity.reject` take. K8 starts a new generation,
  * with a new task id, when it runs the Turn again, so the renderer reads `taskId` from the latest view and never derives
@@ -91,11 +96,13 @@ export type ConversationItem =
   | { readonly kind: 'question'; readonly key: string; readonly id: string; readonly question: Question['value']; readonly answer?: string }
   /** The key is the widget's id. It stays the same when a `replaces` writes a new rev. */
   | (HostItem & { readonly key: WidgetItemId; readonly folded: boolean })
+  /** A cross-Bot delegation this thread sent: the target Bot's thread, with its status (DESIGN.md §23). Key `d<delegation id>`. */
+  | { readonly kind: 'thread'; readonly key: string; readonly folded: boolean; readonly thread: ThreadSummary }
   | ReportItem;
 
 /**
  * One report (ADR-056 D5): its L1 envelope and the Host-stamped rev, under the report's `r<n>` key, which a retry keeps.
- * The payload is not here: `k8.report` reads it.
+ * The payload is not here: `thread.report` reads it.
  */
 export interface ReportItem {
   readonly kind: 'report';
@@ -116,10 +123,13 @@ export interface ReportPlacement {
   readonly item: Omit<ReportItem, 'folded'>;
 }
 
-export interface ConversationView {
+/** One thread's conversation (`board.view`'s `thread`). */
+export interface ThreadView {
   readonly botId: string;
+  readonly threadId: string;
+  readonly thread: ThreadSummary;
   readonly items: readonly ConversationItem[];
-  /** The Turns the composer may cancel: queued, processing or blocked, oldest first. */
+  /** The thread's Turns the composer may cancel: queued, processing or blocked, oldest first. */
   readonly cancellable: readonly string[];
 }
 
@@ -136,18 +146,24 @@ export function openTurns(turns: Record<string, Turn>, botId: string): Turn[] {
 export interface RailFacts {
   readonly previews: ReadonlyMap<string, BotPreview>;
   readonly pendingApprovals: ReadonlyMap<string, number>;
+  readonly mainThreadIds: ReadonlyMap<string, string>;
+  readonly activities: ReadonlyMap<string, BotActivity>;
 }
 
 /** The rail: every store Bot with the state K8 holds for it, its preview and its pending approval count. */
 export function botViews(rows: readonly BotRow[], state: Pick<CollaborationState, 'turns' | 'questions'> & { team: { bots: Bots } }, facts: RailFacts): BotView[] {
   return rows.map(row => {
     const last = facts.previews.get(row.id);
-    return { ...botState(row, state), ...(last === undefined ? {} : { last }), pendingApprovals: facts.pendingApprovals.get(row.id) ?? 0 };
+    const activity = facts.activities.get(row.id);
+    return {
+      ...botState(row, state), ...(last === undefined ? {} : { last }), pendingApprovals: facts.pendingApprovals.get(row.id) ?? 0,
+      mainThreadId: facts.mainThreadIds.get(row.id)!, ...(activity === undefined ? {} : { activity }),
+    };
   });
 }
 
 /** A rail state, in priority order: the first that applies wins. */
-function botState(row: BotRow, state: Pick<CollaborationState, 'turns' | 'questions'> & { team: { bots: Bots } }): Omit<BotView, 'last' | 'pendingApprovals'> {
+function botState(row: BotRow, state: Pick<CollaborationState, 'turns' | 'questions'> & { team: { bots: Bots } }): Omit<BotView, 'last' | 'pendingApprovals' | 'mainThreadId' | 'activity'> {
   if (row.archived) return { ...row, state: 'archived' };
   const open = openTurns(state.turns, row.id);
   const stuck = open.find(turn => turn.status === 'blocked' || turn.held !== undefined || turn.profileFailure !== undefined);
@@ -191,6 +207,7 @@ export function turnEnd(record: TurnRecord, taskReason: string | undefined): Tur
   };
 }
 
+/** One thread's rows. Each list holds only the thread's own: the caller filters by {@link ThreadIndex.threadOf}. */
 export interface ConversationSources {
   readonly entries: readonly TranscriptEntry[];
   /** The store's Turn records of the Bot (ended Turns: K8 publishes a `bot-turn:` projection at the end). */
@@ -208,15 +225,18 @@ export interface ConversationSources {
   readonly taskReasons: ReadonlyMap<string, string>;
   /** The executions of open Turns, by Turn id. */
   readonly tasks: ReadonlyMap<string, WorkingTask>;
+  /** The cross-Bot delegations the thread sent. */
+  readonly cards: readonly ThreadCardRef[];
 }
 
 /**
- * The transcript in commit order with each Turn's status at its place: after the input it answers, else at the store
- * position of its record, else at the end. A widget follows the status row at its stored anchor, before a question or
- * a reply; a report follows the widgets at its anchor. Rows above the latest clear are folded, never dropped: a widget or
- * report folds by its anchor, so one that an earlier input's Turn adds after the clear starts folded.
+ * One thread's transcript in commit order with each Turn's status at its place: after the input it answers, else at
+ * the store position of its record, else at the end. A widget follows the status row at its stored anchor, a report
+ * follows the widgets at its anchor, then come the thread cards of the Turn, before a question or a reply. Rows above
+ * the latest clear are folded, never dropped: a widget or report folds by its anchor, so one that an earlier input's
+ * Turn adds after the clear starts folded.
  */
-export function conversationItems(botId: string, sources: ConversationSources): ConversationView {
+export function conversationItems(thread: ThreadSummary, sources: ConversationSources): ThreadView {
   const inputSeq = new Map<string, number>();
   for (const entry of sources.entries) if (entry.kind === 'input' && entry.turnId !== undefined) inputSeq.set(entry.turnId, entry.seq);
   const epoch = sources.entries.reduce((last, entry) => entry.kind === 'clear' ? entry.seq : last, 0);
@@ -253,12 +273,20 @@ export function conversationItems(botId: string, sources: ConversationSources): 
   for (const { anchor, item } of sources.widgets) {
     placed.push({ at: after(anchor) + 0.125, item: { ...item, key: item.id, folded: anchor < epoch } });
   }
+  for (const card of sources.cards) {
+    const seq = turnSeq.get(card.anchorTurnId) ?? inputSeq.get(card.anchorTurnId);
+    placed.push({ at: after(seq ?? Number.MAX_SAFE_INTEGER) + 0.2, item: {
+      kind: 'thread', key: `d${card.delegationId}`, folded: seq !== undefined && seq < epoch, thread: card.thread,
+    } });
+  }
   // A report follows every widget of its Turn and precedes its question and reply (ADR-056 D5).
   for (const { anchor, item } of sources.reports) {
     placed.push({ at: after(anchor) + 0.1875, item: { ...item, folded: anchor < epoch } });
   }
   return {
-    botId,
+    botId: thread.botId,
+    threadId: thread.id,
+    thread,
     items: placed.sort((a, b) => a.at - b.at).map(row => row.item),
     cancellable: sources.open.map(turn => turn.id),
   };

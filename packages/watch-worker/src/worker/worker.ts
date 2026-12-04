@@ -1,0 +1,86 @@
+import {
+  checkWatchCatalog,
+  checkWatchConfig,
+  nextWatchCheck,
+  type WatchCatalog,
+  type WatchDryRunResult,
+} from '@byok-sdk/protocol/watch';
+import { watchHubName } from '../env.js';
+import type { WatchWorkerEnv } from './cf-types.js';
+import { satisfiedOnce } from './condition.js';
+import { bearerMatches, exactRecord, json, readDeployment, readJsonBody, routeError } from './http.js';
+import { createWatchHubClass, type WatchHubClass, type WatchRuntimeDeps } from './hub.js';
+import { matchWatchRoute } from './routes.js';
+import { readWatchSource, type WatchSource } from './source.js';
+
+/** The Worker's default export: a module Worker with one `fetch` handler. Alarms run in `WatchHub`, never cron (ADR-059 D4). */
+export interface WatchWorkerHandler {
+  fetch(request: Request, env: WatchWorkerEnv, ctx?: unknown): Promise<Response>;
+}
+
+export interface WatchWorker {
+  readonly worker: WatchWorkerHandler;
+  readonly WatchHub: WatchHubClass;
+}
+
+/** Dry-run failure messages stay inside the `watch-inbox.v1` bound the Host parser enforces. */
+const MESSAGE_MAX = 1000;
+const failure = (code: Extract<WatchDryRunResult, { ok: false }>['code'], message: string): WatchDryRunResult =>
+  ({ ok: false, code, message: message.slice(0, MESSAGE_MAX) });
+
+/**
+ * Builds the Worker and its `WatchHub` class from the template's sources with
+ * an injected clock and network; `createWatchWorker` is this with `Date.now`
+ * and the global `fetch`. Throws `WatchCatalogError` on a bad catalog,
+ * duplicate source ids included.
+ */
+export function createWatchRuntime(sources: readonly WatchSource[], deps: WatchRuntimeDeps): WatchWorker {
+  const catalog: WatchCatalog = checkWatchCatalog(sources.map(s => s.descriptor));
+  const byId = new Map(sources.map(s => [s.descriptor.id, s] as const));
+  const WatchHub = createWatchHubClass(byId, deps);
+
+  /** `POST /v1/dry-run` (D9): one read and one evaluation in the Worker, nothing stored. Failures are a 200 body. */
+  async function dryRun(request: Request, env: WatchWorkerEnv): Promise<Response> {
+    const body = exactRecord(await readJsonBody(request), ['config']);
+    if (!body) return routeError(400, 'bad_request', 'body must be { config }');
+    const checked = checkWatchConfig(body.config, catalog);
+    if (!checked.ok) return json(failure(checked.code, checked.message));
+    const { config } = checked;
+    const now = deps.now();
+    const next = nextWatchCheck(config, checked.source, now);
+    if ('expired' in next) return json(failure('calendar_expired', `the holiday table of source ${config.source.id} has expired`));
+    const outcome = await readWatchSource(byId.get(config.source.id)!, config.source.params, env, deps.fetch, now);
+    if (!outcome.ok) return json(failure(outcome.code, outcome.message));
+    const result: WatchDryRunResult = {
+      ok: true,
+      value: outcome.reading.value,
+      asOf: outcome.reading.asOf,
+      checkedAt: now,
+      satisfied: satisfiedOnce(config.condition, outcome.reading.value),
+      nextCheckAt: 'at' in next ? next.at : null,
+    };
+    return json(result);
+  }
+
+  const worker: WatchWorkerHandler = {
+    /**
+     * Checks the deployment, then the key class of the route (D6): the inbox
+     * key reaches only the Host routes, the admin key only the watch writes,
+     * anything else is `unauthorized`. Dry runs answer here; every other route
+     * goes to the binding generation's one `WatchHub` instance.
+     */
+    async fetch(request, env) {
+      const deployment = readDeployment(env);
+      if (!deployment) return routeError(503, 'not_configured', 'the Worker bindings, vars or secrets are missing');
+      const match = matchWatchRoute(request.method, new URL(request.url).pathname);
+      if ('miss' in match) return match.miss === 404 ? routeError(404, 'not_found', 'no such route') : routeError(405, 'method_not_allowed', 'method not allowed');
+      const hash = match.key === 'inbox' ? deployment.inboxKeyHash : deployment.adminKeyHash;
+      if (!(await bearerMatches(request, hash))) return routeError(401, 'unauthorized', `this route needs the ${match.key} key`);
+      if (match.route === 'dryRun') return dryRun(request, env);
+      const hub = deployment.hub.get(deployment.hub.idFromName(watchHubName(deployment.bindingId, deployment.generation)));
+      return hub.fetch(request);
+    },
+  };
+
+  return { worker, WatchHub };
+}

@@ -6,7 +6,7 @@
 // - once the Host runs, and before the check's Bot and Turn exist: a separate widget
 //   MCP process, not the Turn's own child, answers tools/list, and its time is kept;
 // - then a new Bot on that profile completes one Pi Turn, in which the fake model
-//   calls render_widget once, then submit_result once, then replies. k8.view must
+//   calls render_widget once, then submit_result once, then replies. board.view must
 //   then show exactly the rendered widget, at rev 1;
 // - then the check logs one line and, on Windows, applies its limit to that time.
 //
@@ -132,9 +132,11 @@ const call = (client, method, params) => client.call(method, params).catch(error
 
 /** Resolves with the conversation's items once the Turn has completed. */
 async function completeTurn(client, botId, marker, state) {
-  const { turnId } = await call(client, 'k8.send', { actionId: randomUUID(), botId, text: `Show a widget (${marker})` });
+  const { bots } = await call(client, 'board.view', { botId, threadId: null });
+  const threadId = bots.find(bot => bot.id === botId).mainThreadId;
+  const { turnId } = await call(client, 'thread.send', { actionId: randomUUID(), botId, threadId, text: `Show a widget (${marker})` });
   for (;;) {
-    const { conversation } = await call(client, 'k8.view', { botId });
+    const { thread: conversation } = await call(client, 'board.view', { botId, threadId });
     if (state.failure !== undefined) throw new Error(`The widget check failed: ${state.failure}`);
     const items = conversation?.items ?? [];
     const ended = items.find(item => item.kind === 'ended' && item.end.turnId === turnId);
@@ -220,7 +222,7 @@ export async function prepareWidgetCheck(within) {
     const probeMs = await probeToolsList(host, origin, within);
 
     const botId = randomUUID();
-    const refusal = await within(call(client, 'k8.saveBot', {
+    const refusal = await within(call(client, 'bot.save', {
       id: botId, name: 'Widget check', role: 'Shows one widget', persona: 'Shows one widget.', model: profileModelId(profileRef),
     }), CALL_LIMIT_MS, 'The widget check did not save its Bot');
     if (refusal !== null) throw new Error(`The Host refused the widget check's Bot: ${refusal.code}`);
@@ -232,7 +234,7 @@ export async function prepareWidgetCheck(within) {
     const widgets = items.filter(item => item.kind === 'widget').map(({ id, rev }) => ({ id, rev }));
     const [widget] = widgets;
     if (widgets.length !== 1 || widget.id !== state.widgetId || widget.rev !== 1) {
-      throw new Error(`k8.view shows ${JSON.stringify(widgets)}, not only ${state.widgetId} at rev 1`);
+      throw new Error(`board.view shows ${JSON.stringify(widgets)}, not only ${state.widgetId} at rev 1`);
     }
 
     console.log(`[host-smoke] widget check ${JSON.stringify({ platform: `${process.platform}-${process.arch}`,

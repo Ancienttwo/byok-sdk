@@ -2,6 +2,7 @@ import { describe, expect, open, test, type App } from "nsh/test";
 import type { BotView, ConversationItem } from "../../../../../src/host/conversation/view.ts";
 import { GOLDEN } from "../../../../../src/widgets/fixtures.ts";
 import config from "../../../../nsh.json";
+import { mainThread } from "../../threads/testkit.ts";
 
 /** At 1200 pt the detail panel opens in the inspector column; below 1100 pt in a Sheet (#2702 D11). */
 const launch = (width = 1200) => open("./widgets.fixture.tsx", { platform: "macos", width, height: 900 });
@@ -574,7 +575,7 @@ describe("the src/ui parts that widgets need", () => {
 });
 
 describe("the detail panel in the app's inspector (#2702 D11)", () => {
-  const BOT: BotView = { id: "a", name: "Bot a", role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle", pendingApprovals: 0 };
+  const BOT: BotView = { id: "a", name: "Bot a", role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle", pendingApprovals: 0, mainThreadId: "main:a" };
   const MODELS = [{ id: "zai-chat", label: "ZAI Chat", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: false }];
   const { item } = GOLDEN.find((fixture) => fixture.name === "w17")!;
   const row = { ...item, key: item.id, folded: false } as ConversationItem;
@@ -585,12 +586,12 @@ describe("the detail panel in the app's inspector (#2702 D11)", () => {
       "ByokShell.start": { started: true, alreadyStarted: false, state: { state: "running", pid: 1, activeWork: 0 } },
       "ByokShell.call": (method: string, params: { botId?: string | null }) => {
         if (method === "keys.list") return [];
-        if (method === "k8.view") {
-          const view = { bots: [BOT], roles: [{ id: "writer" }], models: MODELS, busy: false };
-          return params.botId === "a" ? { ...view, conversation: { botId: "a", items: [row], cancellable: [] } } : view;
+        if (method === "board.view") {
+          const view = { bots: [BOT], roles: [{ id: "writer" }], models: MODELS, groups: [], needsYou: 0, busy: false };
+          return params.botId === "a" ? { ...view, ...mainThread("a", [row]) } : view;
         }
         if (method === "activity.cards") return [];
-        if (method === "k8.memory") {
+        if (method === "bot.memory") {
           return { resident: { byteCount: 100, limitBytes: 8192, overLimit: false }, notes: null, lastDream: null, nextDream: null };
         }
         return null;
@@ -657,11 +658,16 @@ describe("the detail panel in the app's inspector (#2702 D11)", () => {
     expect(app.shows("id:inspector >> role:table[Data connection]")).toBe(true);
   });
 
-  test("at 1200 pt mod+alt+1..3 with the focus inside the details shows that tab and gives it the focus", async () => {
+  test("at 1200 pt mod+alt+3 keeps the details on Preview; mod+alt+1..2 with the focus inside them show that tab and give it the focus", async () => {
+    const preview = await openApp(1200);
+    await focusInsideDetails(preview);
+    await preview.keyboard.press("mod+alt+3");
+    expect(preview.shows("id:inspector >> id:widget-inspector-panel")).toBe(true);
+    expect(preview.accessibility("id:inspector-tab-preview")?.selected).toBe(true);
+
     const tabs = [
-      ["mod+alt+1", "activity", "right", "profile"],
-      ["mod+alt+2", "profile", "right", "memory"],
-      ["mod+alt+3", "memory", "left", "profile"],
+      ["mod+alt+1", "threads", "right", "profile"],
+      ["mod+alt+2", "profile", "left", "threads"],
     ] as const;
     for (const [keys, tab, arrow, next] of tabs) {
       const app = await openApp(1200);

@@ -44,7 +44,7 @@ K8 runs in `team: 'external'` mode with an external history. In this app, the au
 
 The seam is synchronous today. `HostStore` runs on `node:sqlite` `DatabaseSync`, and `Conversation` calls every store method without `await`: `recordInput` and `bindInput`, `recordClear` inside the synchronous `clear()`, `saveBot` with its `admit` check running inside the store transaction, `roster`, `raiseRevision`, `history`, `retainableRoots` and `markRetained`. A Promise-returning replacement would typecheck, and its rejections would go unhandled, which breaks store-first and fail-closed. So a remote authority changes `Conversation` too:
 
-- Every store call is awaited, and `clear()` becomes async, along with `ConversationService.clear` behind `k8.clear`.
+- Every store call is awaited, and `clear()` becomes async, along with `ConversationService.clear` behind `thread.clear`.
 - `saveBot`'s `admit` check (K8's `teamSnapshot` and the catalog check) runs on the candidate roster before the authority commits it, because the commit is no longer a local transaction that the check can abort.
 - The keyed-command semantics below move into your API: the same action id returns the first result, other arguments conflict.
 

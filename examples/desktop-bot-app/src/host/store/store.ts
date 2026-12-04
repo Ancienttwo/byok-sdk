@@ -162,7 +162,7 @@ function turnOf(row: TurnRow): TurnRecord {
     ...(row.reply === null ? {} : { reply: row.reply }) };
 }
 
-interface WidgetRow { id: number; bot_id: string; anchor: number; item: string }
+interface WidgetRow { id: number; bot_id: string; turn_id: string; anchor: number; item: string }
 
 const BASE_STATES: readonly unknown[] = ['ready', 'partial', 'empty'] satisfies BaseItem['state'][];
 const FINANCE_STATES: readonly unknown[] = ['ready', 'empty', 'degraded'] satisfies FinanceItem['state'][];
@@ -193,7 +193,7 @@ function widgetOf(row: WidgetRow): WidgetRecord {
     throw new StoreFormatError(`Invalid item for widget ${row.id}`);
   }
   // SAFETY: The envelope was checked above, and only `buildWidgetItem` makes the items that this store writes.
-  return { anchor: row.anchor, item: item as unknown as HostItem };
+  return { anchor: row.anchor, turnId: row.turn_id, item: item as unknown as HostItem };
 }
 
 interface ReportRow { id: number; bot_id: string; turn_id: string; anchor: number; rev: number; payload: string; subjects: string; items: string }
@@ -483,6 +483,15 @@ export class HostStore {
       LEFT JOIN entries e ON e.kind = 'reply' AND e.turn_id = t.turn_id
       WHERE t.seq >= COALESCE(m.seq, 0) ORDER BY t.seq, t.turn_id`).all() as unknown as TurnRow[]).map(turnOf);
     return { entries, turns };
+  }
+
+  /**
+   * When each Turn's transcript rows last changed, and each Bot's rows bound to no Turn (a clear, an input before its
+   * Turn), epoch ms: the threads' times (#2711).
+   */
+  entryTimes(): { botId: string; turnId?: string; at: number }[] {
+    return (this.db.prepare(`SELECT bot_id, turn_id, MAX(at) AS at FROM entries GROUP BY bot_id, turn_id`).all() as Array<{ bot_id: string; turn_id: string | null; at: number }>)
+      .map(row => ({ botId: row.bot_id, ...(row.turn_id === null ? {} : { turnId: row.turn_id }), at: row.at }));
   }
 
   /** The `seq` of the input that a Turn answers, once the input is bound to it. */

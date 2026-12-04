@@ -75,7 +75,7 @@ const copy = (item: { id: string; rev: number }) => ({ ref: `${item.id}@${item.r
 /** A stored report with its envelope; the envelope's counts and dates are what L1 `buildReportEnvelope` writes. */
 export interface ReportFixture {
   readonly item: ReportItem;
-  /** What `k8.report` answers for this item; null for one this renderer never reads. */
+  /** What `thread.report` answers for this item; null for one this renderer never reads. */
   readonly read: ReportRead | null;
 }
 
@@ -222,6 +222,6 @@ export const BLANKS = report("r9", 1, payload("r9", [
 /** Every report the full view reads, by key and rev. */
 export const REPORTS: readonly ReportFixture[] = [READY, ...FAILED, UNAVAILABLE, NOT_DRAWN, NEWER_NODE, NEWER_KIND, NEWER_SCHEMA, BLANKS];
 
-/** What `k8.report` answers for `itemKey` at `rev`. */
+/** What `thread.report` answers for `itemKey` at `rev`. */
 export const readOf = (itemKey: string, rev: number): ReportRead | undefined =>
   REPORTS.find((fixture) => fixture.item.key === itemKey && fixture.item.rev === rev)?.read ?? undefined;

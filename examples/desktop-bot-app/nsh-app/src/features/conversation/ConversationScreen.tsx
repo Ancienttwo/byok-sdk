@@ -14,16 +14,21 @@ import {
   headerCommand,
   hostReady,
   inspector,
-  k8View,
-  reloadK8View,
+  boardView,
+  openThread,
+  reloadBoardView,
   requestArchiveSelectedBot,
   selectedBot,
   selectedBotActionable,
   selectedBotEditable,
-  selectedBotId,
+  selectedBotThreads,
+  selectedThread,
+  selectedThreadId,
   toggleInspector,
 } from "../../store.ts";
-import { Badge, Button, IconButton, Menu, MenuItem, MenuSeparator, Spinner } from "../../ui/index.ts";
+import type { BotView } from "../../../../src/host/conversation/view.ts";
+import { Badge, Button, cx, focusRingClass, Icon, IconButton, Menu, MenuItem, MenuSeparator, MOTION_CLASSES, Spinner } from "../../ui/index.ts";
+import { STATUS_GLYPHS, statusLine, statusText, threadBotName, threadName } from "../threads/copy.ts";
 import { createCommand } from "./command.ts";
 import { Composer } from "./Composer.tsx";
 import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
@@ -31,13 +36,14 @@ import { ProfileEditor } from "./ProfileEditor.tsx";
 import { Transcript } from "./Transcript.tsx";
 
 /**
- * The centre pane (DESIGN.md §16): the selected Bot's header (name, agent, Clear context, More, inspector toggle), then
- * its conversation and composer, with the Bot sheet (DESIGN.md §14) over them. The Bot list is the window's sidebar.
+ * The centre pane (DESIGN.md §16, §23): the selected Bot's header (name, agent, activity pill, More, inspector toggle),
+ * a thread row while a thread other than `main` shows, then that thread's conversation and composer, with the Bot sheet
+ * (DESIGN.md §14) over them. The owner writes only into `main`; a delegation thread names the Bot that delegated it.
  */
 export function ConversationScreen() {
-  const snapshot = () => k8View();
+  const snapshot = () => boardView();
   const failure = () => {
-    const error = k8View.error();
+    const error = boardView.error();
     return error === undefined ? null : bridgeErrorText(error);
   };
   // Keyed by the sheet's Bot id, fresh for each New Bot: each sheet starts from fresh drafts.
@@ -45,11 +51,10 @@ export function ConversationScreen() {
     const entry = botSheet();
     return entry === null ? [] : [entry];
   };
-  // The shared resource keeps the last snapshot while the next Bot's read runs: show a conversation only under its Bot.
-  const conversation = () => {
-    const current = snapshot()?.conversation;
-    return current !== undefined && current.botId === selectedBotId() ? current : undefined;
-  };
+  // The shared resource keeps the last snapshot while the next read runs: `selectedThread` is only the chosen thread's.
+  // A chosen thread the Bot's settled read does not list is gone (its delegation and records were removed).
+  const missing = () =>
+    selectedThreadId() !== null && selectedBotThreads() !== undefined && selectedThread() === undefined && !boardView.loading();
   return (
     <View testID="conversation-section" class="flex-1">
       <If when={selectedBot()}>
@@ -59,7 +64,7 @@ export function ConversationScreen() {
         <If when={failure()}>
           <View role="alert" testID="conv-view-error" class="flex-row items-center gap-3">
             <Text class="text-sm text-destructive flex-1">{t("conversation.unavailable", { error: failure() ?? "" })}</Text>
-            <Button testID="conv-view-retry" variant="outline" size="sm" onPress={reloadK8View}>
+            <Button testID="conv-view-retry" variant="outline" size="sm" onPress={reloadBoardView}>
               {t("common.retry")}
             </Button>
           </View>
@@ -104,26 +109,55 @@ export function ConversationScreen() {
                       <Text class="text-xs text-muted-foreground">{t("conversation.archivedHint")}</Text>
                     </If>
                     <If
-                      when={conversation()}
+                      when={selectedThread()}
                       else={
-                        <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
-                          <Spinner />
-                          <Text class="text-sm text-muted-foreground">{t("conversation.loadingBot")}</Text>
-                        </View>
+                        <If
+                          when={missing()}
+                          else={
+                            <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
+                              <Spinner />
+                              <Text class="text-sm text-muted-foreground">{t("conversation.loadingBot")}</Text>
+                            </View>
+                          }
+                        >
+                          <View testID="conv-thread-missing" class="gap-2 items-start">
+                            <Text class="text-sm text-muted-foreground">{t("threads.missing")}</Text>
+                            <Button
+                              testID="conv-thread-missing-back"
+                              variant="outline"
+                              size="sm"
+                              onPress={() => openThread(selected().id, null)}
+                            >
+                              {t("threads.back")}
+                            </Button>
+                          </View>
+                        </If>
                       }
                     >
                       {(current) => (
-                        // Keyed by Bot: a new Bot gets a fresh composer, so a draft or pending send never carries over.
-                        <Each of={[current().botId]} key={(id) => id}>
+                        // Keyed by thread: each thread gets a fresh composer, so a draft or pending send never carries over.
+                        <Each of={[current().threadId]} key={(id) => id}>
                           {() => (
                             <View class="gap-3">
                               <Transcript botId={current().botId} items={current().items} />
-                              <Composer
-                                botId={current().botId}
-                                cancellable={current().cancellable}
-                                archived={selected().archived}
-                                hostRunning={hostReady()}
-                              />
+                              <If
+                                when={current().thread.origin === "main"}
+                                else={
+                                  <Text testID="conv-thread-from" class="px-4 text-xs text-muted-foreground">
+                                    {current().thread.from === undefined
+                                      ? t("threads.composer.fromUnknown")
+                                      : t("threads.composer.from", { bot: threadBotName(current().thread.from!) })}
+                                  </Text>
+                                }
+                              >
+                                <Composer
+                                  botId={current().botId}
+                                  threadId={current().threadId}
+                                  cancellable={current().cancellable}
+                                  archived={selected().archived}
+                                  hostRunning={hostReady()}
+                                />
+                              </If>
                             </View>
                           )}
                         </Each>
@@ -160,7 +194,7 @@ function ConversationHeader() {
     if (id === null) return;
     if ((await archiving.run(() => archiveBot(id))) && mounted) {
       closeArchiveConfirm();
-      reloadK8View();
+      reloadBoardView();
     }
   };
   return (
@@ -171,6 +205,9 @@ function ConversationHeader() {
             {selectedBot()?.name ?? ""}
           </Text>
           <Badge testID="conv-header-agent" label={selectedBot() ? botModelLabel(selectedBot()!) : ""} />
+          <View accessibilityLiveRegion="polite">
+            <If when={selectedBot()?.activity}>{(activity) => <ActivityPill bot={selectedBot()!} activity={activity()} />}</If>
+          </View>
         </View>
         <View class="flex-row items-center gap-1">
           <Menu
@@ -231,6 +268,28 @@ function ConversationHeader() {
           />
         </View>
       </View>
+      <If when={selectedThreadId() !== null ? selectedThread() : undefined}>
+        {(current) => (
+          <View testID="conv-thread-row" class="h-10 flex-row items-center gap-2 pl-2.5 pr-5 border-t border-border">
+            <Button
+              testID="conv-thread-back"
+              variant="ghost"
+              size="sm"
+              accessibilityLabel={t("threads.back")}
+              onPress={() => openThread(current().botId, null)}
+            >
+              <Icon name="chevronLeft" size="sm" class="text-primary" />
+              <Text class="text-xs font-medium text-foreground">{t("threads.main")}</Text>
+            </Button>
+            <Text role="header" accessibilityLevel={2} class="min-w-0 flex-1 text-sm font-medium text-foreground truncate">
+              {threadName(current().thread)}
+            </Text>
+            <Text testID="conv-thread-status" class="text-xs text-muted-foreground truncate">
+              {statusLine(current().thread)}
+            </Text>
+          </View>
+        )}
+      </If>
       <If when={commandError()}>
         {(message) => (
           <View testID="conv-header-error" role="alert" class="px-5 pb-2">
@@ -246,6 +305,35 @@ function ConversationHeader() {
         onKeep={closeArchiveConfirm}
         onConfirm={() => void archive()}
         returnFocus={() => moreButton}
+      />
+    </View>
+  );
+}
+
+/**
+ * The activity pill (DESIGN.md §23): what the Bot is doing now, from the Host's `activity` (the working thread, else the
+ * first that needs the owner, else the first that waits). Pressing it opens that thread; its live region (the header's)
+ * reads a change out politely.
+ */
+function ActivityPill(props: { bot: BotView; activity: NonNullable<BotView["activity"]> }) {
+  const glyph = () => STATUS_GLYPHS[props.activity.status];
+  const label = () => `${statusText(props.activity.status)} · ${threadName(props.activity)}`;
+  return (
+    <View
+      testID="conv-activity-pill"
+      accessible
+      role="button"
+      focusable
+      accessibilityLabel={label()}
+      accessibilityHint={t("threads.open")}
+      onPress={() => openThread(props.bot.id, props.activity.threadId)}
+      class={cx("min-w-0 shrink active:opacity-80", MOTION_CLASSES.interactiveColor, focusRingClass())}
+    >
+      <Badge
+        variant={props.activity.status === "needs_you" ? "warning" : "neutral"}
+        symbol={glyph().symbol}
+        label={label()}
+        accessibilityLabel={label()}
       />
     </View>
   );

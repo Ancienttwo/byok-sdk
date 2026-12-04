@@ -8,7 +8,7 @@ import {
   dreamingSaving,
   hostReady,
   isQuitting,
-  k8View,
+  boardView,
   openSettings,
   readDevice,
   readHostSettings,
@@ -54,7 +54,7 @@ function Alert(props: { testID: string; text: string }) {
 /**
  * One Settings page, laid out per its board (DESIGN.md §17). The page reads `settings.device` (Device, Agents) and
  * `settings.get` (General) when it shows and on Check again / Refresh, never on a Host hint; the resources keep only
- * the latest read and drop it when the page unmounts. The dreaming models come from the store's shared `k8View`.
+ * the latest read and drop it when the page unmounts. The dreaming models come from the store's shared `boardView`.
  */
 export function SettingsScreen(props: SettingsScreenProps) {
   const refreshes = signal(0);
@@ -90,11 +90,11 @@ export function SettingsScreen(props: SettingsScreenProps) {
   );
   const deviceFailure = () => failureText(device.error());
   const settingsFailure = () => failureText(settings.error());
-  const modelsFailure = () => failureText(k8View.error());
+  const modelsFailure = () => failureText(boardView.error());
   const loadedSettings = () => (settingsFailure() === null ? settings() : undefined);
   const loadedDevice = () => (deviceFailure() === null ? device() : undefined);
   const deviceLoading = () => ready() && device() === undefined && deviceFailure() === null;
-  const models = () => k8View()?.models;
+  const models = () => boardView()?.models;
 
   const rereadDevice = () => {
     if (!ready()) return;

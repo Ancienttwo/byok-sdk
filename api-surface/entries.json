@@ -2870,6 +2870,39 @@
       "codegen": []
     }
   },
+  "@byok-sdk/protocol/watch": {
+    "kind": "exports",
+    "policy": {
+      "purpose": "Watch config, catalog, check calendar, usage projection and watch-inbox.v1 contract; schema-free",
+      "budgetBytes": 30088,
+      "zod": false,
+      "codegen": false,
+      "nodeBuiltins": {
+        "workspace": false,
+        "thirdParty": false
+      },
+      "thirdParty": []
+    },
+    "facts": {
+      "target": "packages/protocol/dist/watch.js",
+      "conditions": [
+        "import"
+      ],
+      "types": [
+        "packages/protocol/dist/watch.d.ts"
+      ],
+      "bareImports": [],
+      "lazyImports": [],
+      "thirdParty": [],
+      "unavailableOptional": [],
+      "opaqueImports": [],
+      "nodeBuiltins": {
+        "workspace": [],
+        "thirdParty": []
+      },
+      "codegen": []
+    }
+  },
   "@byok-sdk/server": {
     "kind": "exports",
     "policy": {
@@ -3231,6 +3264,140 @@
     },
     "facts": {
       "target": "packages/ui-runtime/package.json",
+      "conditions": [],
+      "types": [],
+      "bareImports": [],
+      "lazyImports": [],
+      "thirdParty": [],
+      "unavailableOptional": [],
+      "opaqueImports": [],
+      "nodeBuiltins": {
+        "workspace": [],
+        "thirdParty": []
+      },
+      "codegen": []
+    }
+  },
+  "@byok-sdk/watch-worker": {
+    "kind": "exports",
+    "policy": {
+      "purpose": "Watch Worker template for workerd: createWatchWorker, WatchHub Durable Object, json-number source",
+      "budgetBytes": 58631,
+      "zod": false,
+      "codegen": false,
+      "nodeBuiltins": {
+        "workspace": false,
+        "thirdParty": false
+      },
+      "thirdParty": []
+    },
+    "facts": {
+      "target": "packages/watch-worker/dist/index.js",
+      "conditions": [
+        "import"
+      ],
+      "types": [
+        "packages/watch-worker/dist/index.d.ts"
+      ],
+      "bareImports": [
+        "@byok-sdk/protocol/watch"
+      ],
+      "lazyImports": [],
+      "thirdParty": [],
+      "unavailableOptional": [],
+      "opaqueImports": [],
+      "nodeBuiltins": {
+        "workspace": [],
+        "thirdParty": []
+      },
+      "codegen": []
+    }
+  },
+  "@byok-sdk/watch-worker/custody": {
+    "kind": "exports",
+    "policy": {
+      "purpose": "Cloudflare API deploy operations for the custody role process",
+      "budgetBytes": 43898,
+      "zod": false,
+      "codegen": false,
+      "nodeBuiltins": {
+        "workspace": false,
+        "thirdParty": false
+      },
+      "thirdParty": []
+    },
+    "facts": {
+      "target": "packages/watch-worker/dist/custody.js",
+      "conditions": [
+        "import"
+      ],
+      "types": [
+        "packages/watch-worker/dist/custody.d.ts"
+      ],
+      "bareImports": [
+        "@byok-sdk/protocol/watch"
+      ],
+      "lazyImports": [],
+      "thirdParty": [],
+      "unavailableOptional": [],
+      "opaqueImports": [],
+      "nodeBuiltins": {
+        "workspace": [],
+        "thirdParty": []
+      },
+      "codegen": []
+    }
+  },
+  "@byok-sdk/watch-worker/inbox": {
+    "kind": "exports",
+    "policy": {
+      "purpose": "Host outbound watch-inbox.v1 reader",
+      "budgetBytes": 38593,
+      "zod": false,
+      "codegen": false,
+      "nodeBuiltins": {
+        "workspace": false,
+        "thirdParty": false
+      },
+      "thirdParty": []
+    },
+    "facts": {
+      "target": "packages/watch-worker/dist/inbox.js",
+      "conditions": [
+        "import"
+      ],
+      "types": [
+        "packages/watch-worker/dist/inbox.d.ts"
+      ],
+      "bareImports": [
+        "@byok-sdk/protocol/watch"
+      ],
+      "lazyImports": [],
+      "thirdParty": [],
+      "unavailableOptional": [],
+      "opaqueImports": [],
+      "nodeBuiltins": {
+        "workspace": [],
+        "thirdParty": []
+      },
+      "codegen": []
+    }
+  },
+  "@byok-sdk/watch-worker/package.json": {
+    "kind": "exports",
+    "policy": {
+      "purpose": "Package metadata",
+      "budgetBytes": 1724,
+      "zod": false,
+      "codegen": false,
+      "nodeBuiltins": {
+        "workspace": false,
+        "thirdParty": false
+      },
+      "thirdParty": []
+    },
+    "facts": {
+      "target": "packages/watch-worker/package.json",
       "conditions": [],
       "types": [],
       "bareImports": [],

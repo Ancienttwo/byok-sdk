@@ -1,12 +1,13 @@
 import { describe, expect, open, test, type App } from "nsh/test";
 import type { SkillsLibraryView, ToolsetView } from "../../../../src/bridge/domains/settings.ts";
-import type { BotMemory, ConversationSnapshot } from "../../../../src/host/conversation/types.ts";
+import type { BoardView, BotMemory } from "../../../../src/host/conversation/types.ts";
 import type { BotView, ConversationItem } from "../../../../src/host/conversation/view.ts";
 import type { DeviceView, RuntimeView } from "../../../../src/host/settings/types.ts";
 import { GOLDEN, LIVE_UPDATES } from "../../../../src/widgets/fixtures.ts";
 import { bridge, createBridge } from "../../bridge.ts";
 import { actOnItem } from "../../store.ts";
 import en from "../../../locales/en.json";
+import { mainThread } from "../threads/testkit.ts";
 
 type Call = { method: string; params: any };
 
@@ -41,20 +42,22 @@ const SKILLS: SkillsLibraryView = {
 };
 
 function bot(id: string, overrides: Partial<BotView> = {}): BotView {
-  return { id, name: `Bot ${id}`, role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle", pendingApprovals: 0, ...overrides };
+  return { id, name: `Bot ${id}`, role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle", pendingApprovals: 0, mainThreadId: `main:${id}`, ...overrides };
 }
 
 function snapshot(
   bots: readonly BotView[],
   conversation?: { botId: string; items: readonly ConversationItem[]; cancellable?: readonly string[] },
   busy = false,
-): ConversationSnapshot {
+): BoardView {
   return {
     bots,
     roles: ROLES,
     models: MODELS,
+    groups: [],
+    needsYou: 0,
     busy,
-    ...(conversation === undefined ? {} : { conversation: { cancellable: [], ...conversation } }),
+    ...(conversation === undefined ? {} : mainThread(conversation.botId, conversation.items, conversation.cancellable)),
   };
 }
 
@@ -66,7 +69,7 @@ const MEMORY: BotMemory = {
 };
 
 /**
- * A started shell whose Host runs; `view` answers `k8.view`, `memory` `k8.memory`, `readDevice` `settings.device` (Pi ready
+ * A started shell whose Host runs; `view` answers `board.view`, `memory` `bot.memory`, `readDevice` `settings.device` (Pi ready
  * by default), `command` the other k8 methods (null by default).
  * Every bridge call lands in `calls`.
  */
@@ -83,9 +86,10 @@ function conversationShell(
       "ByokShell.call": (method: string, params: any) => {
         calls.push({ method, params });
         if (method === "keys.list") return [];
-        if (method === "k8.view") return view(params);
-        if (method === "k8.memory") return memory(params);
+        if (method === "board.view") return view(params);
+        if (method === "bot.memory") return memory(params);
         if (method === "settings.device") return readDevice(params);
+        if (method === "activity.cards") return [];
         return command(method, params);
       },
     },
@@ -94,15 +98,15 @@ function conversationShell(
 
 async function openConversation(modules: ReturnType<typeof conversationShell>, platform: "macos" | "windows" = "macos") {
   const app = await open("../../../App.tsx", { platform, width: 1280, height: 900, modules });
-  await app.waitUntil(() => app.shows("id:conversation-section") || app.shows("id:onboarding-screen"));
-  // With no Bot and no Pi key the window opens on first-run onboarding; Find Bot leaves it for the Bot list.
+  // The window opens on All (DESIGN.md §23); with no Bot and no Pi key on first-run onboarding, which Find Bot leaves.
+  await app.waitUntil(() => app.shows("id:board-section") || app.shows("id:onboarding-screen"));
   if (app.shows("id:onboarding-screen")) await app.keyboard.press("mod+f");
-  await app.waitFor("id:conversation-section");
+  await app.waitFor("id:board-section");
   return app;
 }
 
-const views = (calls: Call[]) => calls.filter((call) => call.method === "k8.view");
-const memories = (calls: Call[]) => calls.filter((call) => call.method === "k8.memory");
+const views = (calls: Call[]) => calls.filter((call) => call.method === "board.view");
+const memories = (calls: Call[]) => calls.filter((call) => call.method === "bot.memory");
 
 /** A golden widget item (ADR-053 D7.8) as the Host's transcript row. */
 function widgetRow(name: string): Extract<ConversationItem, { kind: "widget" }> {
@@ -111,7 +115,7 @@ function widgetRow(name: string): Extract<ConversationItem, { kind: "widget" }> 
 }
 
 describe("ConversationScreen (#2461 Slice 4)", () => {
-  test("one k8.view serves the Bot list, Settings and Pi keys: switching never reads it again", async () => {
+  test("one board.view serves the Bot list, Settings and Pi keys: switching never reads it again", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", {
       platform: "macos",
@@ -130,7 +134,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.keyboard.press("mod+alt+i");
     await app.waitFor("id:inspector");
     await app.wait(50);
-    expect(views(calls)).toEqual([{ method: "k8.view", params: { botId: null } }]);
+    expect(views(calls)).toEqual([{ method: "board.view", params: { botId: null, threadId: null } }]);
   });
 
   test("switching Bots reads each Bot's conversation", async () => {
@@ -147,7 +151,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       ),
     );
     await app.waitFor("id:conv-bot-a");
-    expect(app.shows("text:Select a Bot.")).toBe(true);
+    expect(app.shows("id:board-section")).toBe(true);
     expect(app.accessibility("id:conv-bot-a-state")?.label).toBe("Working");
     expect(app.accessibility("id:conv-bot-b-state")?.label).toBe("Waiting for you");
 
@@ -163,7 +167,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(views(calls).map((call) => call.params.botId)).toEqual([null, "a", "b"]);
   });
 
-  test("a failed k8.view keeps the last snapshot under an alert without the previous Bot's transcript, and Retry reads again", async () => {
+  test("a failed board.view keeps the last snapshot under an alert without the previous Bot's transcript, and Retry reads again", async () => {
     const calls: Call[] = [];
     let fail = false;
     const app = await openConversation(
@@ -237,7 +241,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     const app = await openConversation(
       conversationShell(calls, (params) => {
         if (params.botId === null) return snapshot([bot("a", { state: "working" })]);
-        const cancelled = calls.some((call) => call.method === "k8.cancel");
+        const cancelled = calls.some((call) => call.method === "thread.cancel");
         return snapshot(
           [bot("a", { state: cancelled ? "idle" : "working" })],
           {
@@ -310,7 +314,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
 
   describe("widget actions (ADR-053 D7.5)", () => {
     const FREQUENCY = "role:combobox[How often should the report arrive?]";
-    const acts = (calls: Call[]) => calls.filter((call) => call.method === "k8.act");
+    const acts = (calls: Call[]) => calls.filter((call) => call.method === "thread.act");
 
     async function choose(app: App, combobox: string, option: string): Promise<void> {
       await app.press(combobox);
@@ -319,7 +323,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.waitUntil(() => !app.shows("role:option"));
     }
 
-    test("a choice sends through k8.act, keeps its selection and key after a transport failure, and clears on success", async () => {
+    test("a choice sends through thread.act, keeps its selection and key after a transport failure, and clears on success", async () => {
       const calls: Call[] = [];
       let refused = false;
       const app = await openConversation(
@@ -327,7 +331,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
           calls,
           (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [widgetRow("w20")] }),
           (method) => {
-            if (method !== "k8.act") return null;
+            if (method !== "thread.act") return null;
             if (!refused) {
               refused = true;
               throw Object.assign(new Error("Host exited"), { code: "host_exited" });
@@ -416,7 +420,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
             return snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [item] }, true);
           },
           (method) => {
-            if (method === "k8.act") throw Object.assign(new Error("Host exited"), { code: "host_exited" });
+            if (method === "thread.act") throw Object.assign(new Error("Host exited"), { code: "host_exited" });
             return null;
           },
         ),
@@ -549,7 +553,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         calls,
         (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [] }),
         (method) => {
-          if (method === "k8.send") {
+          if (method === "thread.send") {
             sends += 1;
             if (sends === 1) throw Object.assign(new Error("Host restarting"), { code: "host_exited" });
             return { turnId: `t${sends}` };
@@ -571,7 +575,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.submit("id:conv-composer-input");
     await app.waitUntil(() => app.value("id:conv-composer-input") === "");
 
-    const sent = calls.filter((call) => call.method === "k8.send").map((call) => call.params);
+    const sent = calls.filter((call) => call.method === "thread.send").map((call) => call.params);
     expect(sent.length).toBe(3);
     expect(sent[0].text).toBe("Hi there");
     expect(sent[1]).toEqual(sent[0]);
@@ -593,7 +597,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         calls,
         (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [] }),
         async (method) => {
-          if (method === "k8.send") {
+          if (method === "thread.send") {
             // Type before replying, even when waitUntil is the step serving this call.
             typingWhileSending = app.clear("id:conv-composer-input")
               .then(() => app.type("id:conv-composer-input", "Second"));
@@ -614,7 +618,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await typingWhileSending;
     await app.waitUntil(() => app.accessibility("id:conv-send-stop")?.busy === false);
     expect(app.value("id:conv-composer-input")).toBe("Second");
-    const sent = calls.filter((call) => call.method === "k8.send").map((call) => call.params);
+    const sent = calls.filter((call) => call.method === "thread.send").map((call) => call.params);
     expect(sent.map((params) => params.text)).toEqual(["First"]);
   });
 
@@ -631,7 +635,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
           return snapshot(bots);
         },
         (method) => {
-          if (method === "k8.clear") {
+          if (method === "thread.clear") {
             clears += 1;
             if (clears === 1) throw Object.assign(new Error("Host restarting"), { code: "host_exited" });
           }
@@ -642,11 +646,11 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-bot-a");
     await app.waitUntil(() => app.accessibility("id:conv-send-stop")?.label === "Stop");
     await app.press("id:conv-send-stop");
-    await app.waitUntil(() => calls.some((call) => call.method === "k8.cancel"));
-    expect(calls.find((call) => call.method === "k8.cancel")?.params).toEqual({ turnId: "t1" });
+    await app.waitUntil(() => calls.some((call) => call.method === "thread.cancel"));
+    expect(calls.find((call) => call.method === "thread.cancel")?.params).toEqual({ turnId: "t1" });
     expect(app.shows("text:Clear context")).toBe(false);
 
-    const clearCalls = () => calls.filter((call) => call.method === "k8.clear").map((call) => call.params);
+    const clearCalls = () => calls.filter((call) => call.method === "thread.clear").map((call) => call.params);
     const clearFromMenu = async () => {
       await app.press("id:conv-more");
       await app.waitUntil(() => app.enabled("id:conv-more-clear"));
@@ -696,7 +700,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(views(calls).map((call) => call.params.botId)).toEqual([null, "a", "a"]);
   });
 
-  test("questions take a single-choice or a text answer through k8.act", async () => {
+  test("questions take a single-choice or a text answer through thread.act", async () => {
     const calls: Call[] = [];
     const app = await openConversation(
       conversationShell(calls, (params) =>
@@ -726,7 +730,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-answer-q1-dry");
     await app.type("id:conv-answer-q2", "Engineers");
     await app.press("id:conv-answer-q2-submit");
-    const acts = () => calls.filter((call) => call.method === "k8.act");
+    const acts = () => calls.filter((call) => call.method === "thread.act");
     await app.waitUntil(() => acts().length === 2);
     const [choice, text] = acts().map((call) => call.params);
     expect(choice).toEqual({ botId: "a", itemKey: "qq1", action: "answer", actionKey: choice.actionKey, values: { answer: "dry" } });
@@ -744,7 +748,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         calls,
         (params) => snapshot(bots, params.botId === null ? undefined : { botId: "a", items: [question] }),
         (method) => {
-          if (method === "k8.act" && !refused) {
+          if (method === "thread.act" && !refused) {
             refused = true;
             throw Object.assign(new Error("Host exited"), { code: "host_exited" });
           }
@@ -752,7 +756,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         },
       ),
     );
-    const acts = () => calls.filter((call) => call.method === "k8.act");
+    const acts = () => calls.filter((call) => call.method === "thread.act");
     await app.press("id:conv-bot-a");
     await app.waitFor("id:conv-answer-q1");
     await app.type("id:conv-answer-q1", "Engineers");
@@ -800,7 +804,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         calls,
         (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] }),
         (method) => {
-          if (method === "k8.saveBot") {
+          if (method === "bot.save") {
             saves += 1;
             if (saves === 1) throw Object.assign(new Error("Host restarting"), { code: "host_exited" });
           }
@@ -839,7 +843,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-profile-save");
     await app.waitFor("id:conv-profile", { state: "gone" });
 
-    const saved = calls.filter((call) => call.method === "k8.saveBot").map((call) => call.params);
+    const saved = calls.filter((call) => call.method === "bot.save").map((call) => call.params);
     expect(saved.length).toBe(2);
     expect(saved[1]).toEqual(saved[0]);
     expect(saved[0]).toMatchObject({ name: "Writer", role: "Writes and edits text", persona: "Clear, short sentences. Ask when the audience is unclear.", model: "zai-chat" });
@@ -863,12 +867,12 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-profile-archive");
     await app.press("id:conv-archive-keep");
     await app.waitFor("id:conv-archive-dialog", { state: "gone" });
-    expect(calls.some((call) => call.method === "k8.archiveBot")).toBe(false);
+    expect(calls.some((call) => call.method === "bot.archive")).toBe(false);
 
     await app.press("id:conv-profile-archive");
     await app.press("id:conv-archive-confirm");
     await app.waitFor("id:conv-profile", { state: "gone" });
-    expect(calls.filter((call) => call.method === "k8.archiveBot").map((call) => call.params)).toEqual([{ id: "a" }]);
+    expect(calls.filter((call) => call.method === "bot.archive").map((call) => call.params)).toEqual([{ id: "a" }]);
   });
 
   test("Archive alertdialog focuses Keep initially and returns focus to Archive… on Enter and Escape", async () => {
@@ -884,7 +888,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
 
     await app.keyboard.press("enter");
     await app.waitFor("id:conv-archive-dialog", { state: "gone" });
-    expect(calls.some((call) => call.method === "k8.archiveBot")).toBe(false);
+    expect(calls.some((call) => call.method === "bot.archive")).toBe(false);
 
     await app.keyboard.press("enter");
     await app.waitFor("id:conv-archive-dialog");
@@ -1018,7 +1022,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-toolset-docs");
     await app.press("id:conv-profile-save");
     await app.waitUntil(() => !app.shows("id:conv-profile"));
-    expect(calls.find(({ method }) => method === "k8.saveBot")?.params).toMatchObject({
+    expect(calls.find(({ method }) => method === "bot.save")?.params).toMatchObject({
       id: "a", toolsets: ["copy"], toolsetsRevision: "host-revision",
     });
     await app.press("id:conv-more");
@@ -1057,11 +1061,11 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(app.shows("id:conv-profile-skills-unsupported")).toBe(false);
   });
 
-  /** `settings.toolsets` and `settings.skills` answer with `SKILLS`; each `k8.saveBot` takes the next answer of `saves`. */
+  /** `settings.toolsets` and `settings.skills` answer with `SKILLS`; each `bot.save` takes the next answer of `saves`. */
   const skillsCommand = (saves: unknown[]) => (method: string) => {
     if (method === "settings.toolsets") return { revision: "toolsets-r1", toolsets: [] };
     if (method === "settings.skills") return SKILLS;
-    if (method === "k8.saveBot") return saves.shift() ?? null;
+    if (method === "bot.save") return saves.shift() ?? null;
     return null;
   };
 
@@ -1104,7 +1108,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(app.enabled("id:conv-skill-tables")).toBe(false);
     expect(app.shows("id:conv-skill-tables-broken")).toBe(false);
 
-    const saveParams = () => calls.filter(({ method }) => method === "k8.saveBot").map(({ params }) => params);
+    const saveParams = () => calls.filter(({ method }) => method === "bot.save").map(({ params }) => params);
     const saveRefused = async (key: keyof typeof en) => {
       await app.press("id:conv-profile-save");
       await app.waitUntil(() => app.shows(`id:conv-profile-error >> text:${en[key]}`));
@@ -1126,13 +1130,13 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(sent).toEqual([selection, selection, selection]);
   });
 
-  test("Memory: the selected Bot's inspector summary and Memory tab read k8.memory only once that Bot shows", async () => {
+  test("Memory: the selected Bot's Profile summary and Memory tab read bot.memory only once that Bot shows", async () => {
     const calls: Call[] = [];
     const app = await openConversation(conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] })));
     await app.waitFor("id:conv-bot-a");
     expect(memories(calls)).toEqual([]);
-    // The summary sits on the inspector's Memory tab (View › Memory Tab).
-    await app.keyboard.press("mod+alt+3");
+    // The summary sits under Workspace on the right panel's Profile tab (View › Profile Tab).
+    await app.keyboard.press("mod+alt+2");
     await app.press("id:conv-bot-a");
     await app.waitFor("text:Memory: 100 B of 8 KiB · Notes: 2");
     await app.press("id:conv-more");
@@ -1194,7 +1198,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-close");
     await app.waitFor("id:conv-profile", { state: "gone" });
-    expect(calls.some((call) => call.method === "k8.saveBot")).toBe(false);
+    expect(calls.some((call) => call.method === "bot.save")).toBe(false);
   });
 
   test("Memory: the dreaming switch saves with the profile, and a save without a change of it sends nothing", async () => {
@@ -1223,7 +1227,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-profile-save");
     await app.waitFor("id:conv-profile", { state: "gone" });
     const b = { id: "b", name: "Bot b", role: "Writes", persona: "Short.", model: "zai-chat" };
-    expect(calls.filter(({ method }) => method === "k8.saveBot").map(({ params }) => params)).toEqual([
+    expect(calls.filter(({ method }) => method === "bot.save").map(({ params }) => params)).toEqual([
       { ...b, id: "a", name: "Bot a", dreaming: false },
       { ...b, dreaming: true },
       b,
@@ -1254,8 +1258,8 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
             : delayed("Loading memory…", (resolve) => resolve(MEMORY)),
       ),
     );
-    // The summary sits on the inspector's Memory tab (View › Memory Tab).
-    await app.keyboard.press("mod+alt+3");
+    // The summary sits under Workspace on the right panel's Profile tab (View › Profile Tab).
+    await app.keyboard.press("mod+alt+2");
     await app.press("id:conv-bot-a");
     await app.waitFor("text:Memory: unavailable");
     await app.press("id:conv-more");
@@ -1278,8 +1282,8 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     const app = await openConversation(
       conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] }), () => null, () => over),
     );
-    // The summary sits on the inspector's Memory tab (View › Memory Tab).
-    await app.keyboard.press("mod+alt+3");
+    // The summary sits under Workspace on the right panel's Profile tab (View › Profile Tab).
+    await app.keyboard.press("mod+alt+2");
     await app.press("id:conv-bot-a");
     await app.waitFor("text:▲ Memory over limit: 8.8 KiB of 8 KiB, tasks fail before they start");
     expect(app.accessibility("id:conv-memory-summary")?.role).toBe("alert");
@@ -1301,8 +1305,8 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         () => ({ resident: null, notes: null, lastDream: null, nextDream: null }),
       ),
     );
-    // The summary sits on the inspector's Memory tab (View › Memory Tab).
-    await app.keyboard.press("mod+alt+3");
+    // The summary sits under Workspace on the right panel's Profile tab (View › Profile Tab).
+    await app.keyboard.press("mod+alt+2");
     await app.press("id:conv-bot-a");
     await app.waitFor("text:Memory: unavailable");
     await app.press("id:conv-more");
@@ -1356,7 +1360,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.keyboard.press("escape");
       await app.press("id:conv-profile-save");
       await app.waitFor("id:conv-profile", { state: "gone" });
-      expect(calls.find((call) => call.method === "k8.saveBot")?.params).toMatchObject({ model: "pi" });
+      expect(calls.find((call) => call.method === "bot.save")?.params).toMatchObject({ model: "pi" });
     });
 
     test("a saved Bot whose agent is signed out keeps it, shows the sign-in guidance, and saves", async () => {
@@ -1364,7 +1368,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       const app = await openConversation(
         conversationShell(
           calls,
-          (params) => ({ ...pickerSnapshot([bot("a", { model: "claude" })]), ...(params.botId === null ? {} : { conversation: { botId: params.botId, items: [], cancellable: [] } }) }),
+          (params) => ({ ...pickerSnapshot([bot("a", { model: "claude" })]), ...(params.botId === null ? {} : { ...mainThread(params.botId) }) }),
           () => null,
           () => MEMORY,
           () => device([{ id: "claude", present: true, outcome: "available", version: "2.0.0", verdict: "allow", authPresent: false }, PI_READY]),
@@ -1379,7 +1383,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       expect(app.shows("text:claude auth login: Run this command in a terminal, then press Check again.")).toBe(true);
       await app.press("id:conv-profile-save");
       await app.waitFor("id:conv-profile", { state: "gone" });
-      expect(calls.find((call) => call.method === "k8.saveBot")?.params).toMatchObject({ model: "claude" });
+      expect(calls.find((call) => call.method === "bot.save")?.params).toMatchObject({ model: "claude" });
     });
 
     test("with no selectable model a new Bot cannot save, and the picker offers Check again and the Pi key setup", async () => {
@@ -1407,7 +1411,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       const app = await openConversation(
         conversationShell(
           calls,
-          (params) => ({ ...pickerSnapshot([bot("a", { model: "codex" })]), ...(params.botId === null ? {} : { conversation: { botId: params.botId, items: [], cancellable: [] } }) }),
+          (params) => ({ ...pickerSnapshot([bot("a", { model: "codex" })]), ...(params.botId === null ? {} : { ...mainThread(params.botId) }) }),
           () => null,
           () => MEMORY,
           () =>
@@ -1433,7 +1437,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       expect(app.shows("text:Codex · ✓ signed in")).toBe(true);
       await app.press("id:conv-profile-save");
       await app.waitFor("id:conv-profile", { state: "gone" });
-      expect(calls.filter((call) => call.method === "k8.saveBot").map((call) => call.params)).toEqual([
+      expect(calls.filter((call) => call.method === "bot.save").map((call) => call.params)).toEqual([
         { id: "a", name: "Bot a", role: "Writes", persona: "Short.", model: "codex" },
       ]);
       expect(calls.filter((call) => call.method === "settings.device").map((call) => call.params ?? null)).toEqual([null, { checkAuth: true }]);
@@ -1458,7 +1462,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       expect(app.shows("id:conv-profile-model-signin")).toBe(false);
       await app.press("id:conv-profile-save");
       await app.waitFor("id:conv-profile", { state: "gone" });
-      expect(calls.find((call) => call.method === "k8.saveBot")?.params).toMatchObject({ model: "pi:work" });
+      expect(calls.find((call) => call.method === "bot.save")?.params).toMatchObject({ model: "pi:work" });
     });
 
     test("a keys-profile choice shows its runtime's version status and is not selectable while the version is blocked", async () => {
@@ -1616,11 +1620,11 @@ describe("Conversation pane (#2697)", () => {
             true,
           ),
         (method) => {
-          if (method === "k8.send") {
+          if (method === "thread.send") {
             running = true;
             return { turnId: "t1" };
           }
-          if (method === "k8.cancel") running = false;
+          if (method === "thread.cancel") running = false;
           return null;
         },
       ),
@@ -1636,11 +1640,11 @@ describe("Conversation pane (#2697)", () => {
     await app.press("id:conv-send-stop");
     await app.waitUntil(() => app.accessibility("id:conv-send-stop")?.label === "Stop", { timeout: 4000 });
     expect(app.shows("text:Return to send · ⇧Return for a new line · Esc stops the turn")).toBe(true);
-    expect(calls.filter((call) => call.method === "k8.send").map((call) => call.params.text)).toEqual(["Merge it if CI is green."]);
+    expect(calls.filter((call) => call.method === "thread.send").map((call) => call.params.text)).toEqual(["Merge it if CI is green."]);
 
     await app.press("id:conv-send-stop");
-    await app.waitUntil(() => calls.some((call) => call.method === "k8.cancel"));
-    expect(calls.find((call) => call.method === "k8.cancel")?.params).toEqual({ turnId: "t1" });
+    await app.waitUntil(() => calls.some((call) => call.method === "thread.cancel"));
+    expect(calls.find((call) => call.method === "thread.cancel")?.params).toEqual({ turnId: "t1" });
     await app.waitUntil(() => app.accessibility("id:conv-send-stop")?.label === "Send", { timeout: 4000 });
   });
 
@@ -1662,7 +1666,7 @@ describe("Conversation pane (#2697)", () => {
     await app.keyboard.press("escape");
     await app.waitFor("id:conv-profile", { state: "gone" });
     await app.wait(50);
-    expect(calls.some((call) => call.method === "k8.cancel")).toBe(false);
+    expect(calls.some((call) => call.method === "thread.cancel")).toBe(false);
 
     await app.press("id:conv-more");
     await app.press("id:conv-more-archive");
@@ -1671,11 +1675,11 @@ describe("Conversation pane (#2697)", () => {
     await app.keyboard.press("escape");
     await app.waitFor("id:bot-archive-dialog", { state: "gone" });
     await app.wait(50);
-    expect(calls.some((call) => call.method === "k8.cancel")).toBe(false);
+    expect(calls.some((call) => call.method === "thread.cancel")).toBe(false);
 
     await app.keyboard.press("escape");
-    await app.waitUntil(() => calls.some((call) => call.method === "k8.cancel" && call.params.turnId === "t1"));
-    expect(calls.some((call) => call.method === "k8.archiveBot")).toBe(false);
+    await app.waitUntil(() => calls.some((call) => call.method === "thread.cancel" && call.params.turnId === "t1"));
+    expect(calls.some((call) => call.method === "bot.archive")).toBe(false);
   });
 
   test("a user message is a bubble, a reply is plain text, a clear shows its time, and an ended Turn is a quiet line", async () => {
