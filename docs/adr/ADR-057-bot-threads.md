@@ -1,0 +1,159 @@
+---
+schemaVersion: archcontext.adr/v1
+title: K8 Bot 线程：一个 Bot 一个 Agent、多个线程，共用一条写队列；新增 open_thread 动作，不重载 delegate
+status: proposed
+decidedAt: 2026-12-04
+appliesTo:
+  - sdk-root
+---
+
+# ADR-057：K8 Bot 线程
+
+> **来源与追踪**：[#2708](https://github.com/Ancienttwo/byok-sdk/issues/2708)，总 issue [#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707)（Board > Bot > Thread 工作区改版）。实现是 [#2712](https://github.com/Ancienttwo/byok-sdk/issues/2712)（阶段 2），下游是 Ancienttwo/aiphabee#2461。
+> **承接**：[ADR-046](./ADR-046-bot-shape-agent-unit.md)（Agent 是核心包的单位；K8 是 1:1 参考实现，不加模式开关）。本 ADR 不改 ADR-046 的任何一条决定，理由见 §3。
+> **评审**：2026-12-04 四席只读 council 评审了改版方案（agy · gemini-4-carbon、codex · gpt-6-astra、两席 Claude fable）。它们对线程模型的共同意见是本 ADR 的输入：
+> - 自委派不是任务；
+> - 不要重载 `delegate`；
+> - 合并、准入和历史都要带线程身份；
+> - 单 writer 规则要写清；
+> - 账本迁移要 fail-closed；
+> - 下游要先改 spec。
+> **状态说明**：`proposed`，等 Owner 书面签核。签核前不改 `docs/spec.md` 和代码；spec 的改动随阶段 2 的 PR 一起落地。
+
+## 1. 背景
+
+改版要让一个 Bot 像 Claude Projects 一样同时有好几件事在做，每件事有自己的上下文、状态和产物，能单独关闭。今天的 K8 做不到这一点，原因有五个：
+
+- **一个 Bot 只有一段对话。** 历史按 `botId` 选（`packages/bot-collaboration/src/rules/context.ts:123-129`）。输入合并的键也只有 Bot，注释直接写明「This reference has one 1:1 conversation per Bot」（`src/rules/coalesce.ts:66-69`）。
+- **自委派不产生任务。** `delegate` 的 `to` 指向自己时只追加一个 `continuation` Turn，没有 Delegation 记录和状态机，每个 root 最多 4 次（`src/rules/delegation.ts:243-252`）。合约还拒绝重复的 `delegate` 目标（含本 Bot，`docs/spec.md:929-930`），所以一轮最多一个自委派。系统提示也正是这样教模型续跑的。
+- **一个 Agent home 同时只有一个 writer。** 第二个 writer 会同时写 `MEMORY.md`、`notes/` 和 `.git`（`docs/spec.md:3335-3340`）。K4 按 Agent 排一条 FIFO，K8 的一个 Bot 对一个 agentRef（README「A Host intent shares the FIFO of its Agent」）。
+- **用户输入只会插到排队中的后台工作前面。** 被插队的只有 routine 和 bot_request（`src/rules/priority.ts:4-7`），已经在执行的不会被打断。
+- **账本格式写死。** `K8_FORMAT = 3`，格式不符的账本直接拒绝打开（`src/compaction.ts:30`、`src/host.ts:262`）。
+
+## 2. 决定
+
+**D1. 线程是 K8 的记录，每个 Turn 属于一个线程。**
+
+- `Thread` 有这些字段：`id`、`botId`、`title`（≤ 80 个码位）、`origin`、`state`（`open` | `closed`）、`createdAt`、`closedAt?`。
+- `origin` 取 `main` | `owner` | `bot` | `delegation` | `routine`。
+- `Turn` 新增 `threadId`，插入时设定，之后不再改。continuation、answer、action_result 继承所在 Turn 的线程。
+- 每个 Bot 恰有一个 `main` 线程，它就是今天的那段对话，不能关闭。IM 适配器的入站、room 之外的普通输入，都默认进 `main`。
+- Room 的发言不进线程。Room 仍是群聊，本 ADR 不改。
+
+**D2. 一个 Bot 仍对一个 Agent。所有线程共用这个 Agent 的 home 和它唯一的 writer 队列。**
+
+- 线程只切分对话，不切分执行身份。所以 ADR-046 D2、D5 不变：K8 仍是 1:1 参考实现，也不新增模式开关，因为每个 Bot 都有线程，没有「无线程模式」。
+- 同一个 Bot 的线程依次执行，不并行。并行发生在 Bot 之间，靠跨 Bot 委派。
+- owner 输入仍插到排队中的后台工作（routine、bot_request、Bot 自开线程的 Turn）前面，见 D7；不打断正在执行的 Turn。
+- Host 投影要让 owner 看到排队原因，例如「排在『騰訊 Q3 業績摘要』之后」。这是阶段 1 和阶段 2 的界面验收项。
+
+**D3. 新增 outcome 动作 `open_thread`，不重载 `delegate`。**
+
+- `@byok-sdk/protocol` 的 `bot-turn-outcome.v1` 加一个片段 `openThread`：可选数组 `open_thread`，1–2 项。每项是封闭对象 `{ localId, title, request }`，`localId` 来自 Host 提供的槽位。
+- 合约规则拒绝空白的 `title`/`request` 和重复的 `localId`。
+- Host 应用时在本 Bot 下建一个 `origin: 'bot'` 的线程，再插入它的第一个 Turn。这个 Turn 的 `source` 是新值 `'thread_open'`，`authority` 和 `hop` 继承开线程的那个 Turn。
+- `delegate` 及其「指向自己即 continuation」的语义完全不变，系统提示里续跑的教法也不变。
+- **设备能力位。** 合约规则在设备上运行，所以新增能力位 `bot-thread-outcome`，做法同 `skill-selection`（`packages/protocol/src/capability-constants.ts:141`）。Host 只向声明了这个能力位的设备提供 `openThread` 片段。不论设备是否声明，Host 应用时都再查一遍。
+- **委派标题。** `delegate` 每项加可选的 `title`（≤ 80 个码位）。B 侧据此给它的 `delegation` 线程命名；缺省时 Host 取 request 的前 80 个码位。
+
+**D4. 合并、准入和历史都按线程分开。**
+
+- 合并键加 `threadId`。发往两个线程的输入永远不会合进同一个 Turn。「Bot 忙」的判定仍按 Bot（`coalesce.ts:11`），因为写队列是 Bot 的。
+- 准入记录输入的目标线程。线程已关闭时，拒绝并给出可见原因，不静默改投 `main`。
+- 一个 Turn 的历史只选同一线程的 Turn、卡片、问题和被拒动作（`context.ts:123-129` 的过滤条件从 `botId` 改为 `botId` 加 `threadId`）。
+- **新线程的背景。** 新线程的第一个 Turn 带一段背景，放进 ContextPack 现有的 `background` 数组，预算不够时最先裁掉。背景按线程来源取：
+  - `bot` 线程：开它的那个线程最近 8 个 Turn。
+  - `delegation` 线程：委派请求本身，加 A 侧 `replies` 的约定。
+  - `owner` 线程：不带。
+- 记忆不按线程分。线程共用 Agent home 的 `MEMORY.md` 和 `notes/`（D2），所以「每个 Bot 有自己的记忆」自然成立。
+
+**D5. 跨 Bot 委派在 B 侧是一个线程。**
+
+- B 收到的 `bot_request` 链（请求 Turn 及其 continuation）属于 B 的一个 `delegation` 线程，标题取 D3 的 `title`。
+- A 侧不新建线程，委派与回复仍出现在发起它的线程里。
+- Delegation 的状态机、跳数、回复上限都不变。
+
+**D6. 线程状态是 Host 的纯函数。**
+
+- `./rules` 导出 `threadStatus(thread, facts)`。facts 包括：
+  - 线程的 Turn；
+  - 未答的 ask_user 和审批；
+  - 线程里打开的委派；
+  - routine 的下次时间；
+  - owner 对该线程的最后查看时间。
+- 返回值是 `needs_you` | `working` | `ready_for_review` | `waiting` | `idle` | `resolved`，加一个结构化原因，如等哪个问题、哪个委派、排在哪个线程之后。
+- `ready_for_review` 的判定：线程最近一次结束的 Turn 晚于 owner 最后一次查看该线程。为此新增 Host 事实 `lastViewedAt`，按线程和 owner 记录。
+- 已定时的线程和常驻监察线程在没有别的原因时是 `idle`，原因里写下次运行时间或最后检查时间。
+- outcome 新增可选 `status_note`（≤ 120 个码位），只在没有结构原因时显示。模型不能设置状态。
+- 规则附 fixture 向量，和现有的 `*-vectors.test-support.ts` 一样。
+
+**D7. owner 线程 API 与后台线程的优先级。**
+
+- `BotCollaboration` 新增五个方法：
+  - `openThread(botId, { title, request })`：建 `owner` 线程并插入第一个 Turn，source 为 `user`。
+  - `input(..., { threadId })`：缺省发往 `main`。
+  - `closeThread(threadId)`：排队中的 Turn 走现有的取消仲裁，`main` 拒绝关闭。
+  - `reopenThread(threadId)`。
+  - `markThreadViewed(threadId, at)`。
+- `isAutonomous` 增加 `source === 'thread_open'` 及其后续 Turn（`priority.ts:5-7`）。这样 Bot 自己开的线程不会挡在 owner 输入前面；owner 开的线程按普通用户输入排队。
+
+**D8. routine 的线程。**
+
+- 每个 routine 有一个 `routine` 线程，在 routine 创建时建立。它的 occurrence Turn 进这个线程。
+- 时间点模型 `(routineId, version, t)` 不变（`docs/spec.md:990-1000`）。
+- 事件与监察触发另由 [#2710](https://github.com/Ancienttwo/byok-sdk/issues/2710) 的 ADR 定。
+
+**D9. 账本一次迁移到 `K8_FORMAT = 4`，失败即拒绝打开。**
+
+- 打开格式 3 的账本时，在一个事务里完成三件事：
+  1. 给每个 Bot 建 `main` 线程；
+  2. 把它所有的 Turn 写上 `threadId = main`；
+  3. 给每个 routine 建 `routine` 线程，并改写之后的 occurrence。
+- 已有的 `bot_request` 链迁到 B 侧新建的 `delegation` 线程。
+- 任一步失败就回滚并拒绝打开，不提供兼容读路径。
+- 旧版本打开格式 4 时按 `host.ts:262` 拒绝。
+- owner 切换导出（`SWITCH_EXPORT_VERSION`，`src/migration.ts`）升到 3，记录带上线程。
+- 测试附三份格式 3 的旧账本 fixture：只有私聊、有跨 Bot 委派、有 routine 和 room。
+
+**D10. 版本与发布。**
+
+- protocol（新片段、能力位）、bot-collaboration（线程、迁移、规则）和 client（daemon 的合约规则）在同一个 train 发布，K8 包 MINOR 升级。
+- `check:api-surface` 和 `check:version-authority` 都必须通过，升级清单（`check:upgrade-manifest`）写明账本单向迁移。
+
+**D11. 下游。**
+
+- 本 ADR 给下游的限制有两条：
+  - 线程只能经 K8 的 API 建立和关闭；
+  - 状态只能取 `threadStatus`。
+- 这两条保护的是「线程状态只有一个权威」这个不变量。下游要做自己的展示，就读 `threadStatus` 的结果和原因，再按自己的界面映射，不要另算一套。
+- AiphaBee 的 spec 目前写的是每个 Bot 一段对话（`aiphabee/docs/spec.md` 约 1348 行），要在升级前先改。
+- 升级前 AiphaBee 照常工作：`main` 线程就是它今天的对话，只用 `main` 的下游行为不变。
+- 升级走 AiphaBee 的 `update:byok` 和 `LOCAL_BOT_MIN_AGENT_BUILD`。
+
+## 3. 为什么不违反 ADR-046
+
+ADR-046 D3 把「单 Bot + Channel」映射为「每个会话一个 Agent」（1:N），D6 要等有下游写清三件事才做这个参考实现。本 ADR 没有走这条路：
+
+- 线程不是身份。一个 Bot 仍对一个 Agent，persona、记忆、home 都只有一份，K8 仍是 1:1 参考实现。
+- 线程不是模式开关。每个 Bot 都有线程，规则里没有按模式分叉的地方，D5 保护的「一个状态机一套语义」不受影响。
+- 核心包不新增任何 Bot 状态（D4）。线程全在 K8 包和 `@byok-sdk/protocol` 的无状态片段里。
+
+## 4. 后果
+
+- **好处。** owner 能按线程看工作，Bot 能把一件大事拆成几个有名字、有状态的线程，跨 Bot 委派在对方那里也有自己的线程。记忆仍然统一。
+- **代价。** 同一个 Bot 的线程不能并行。Bot 自开的线程排在 owner 输入后面，但会挡住同一个 Bot 的其他后台线程。界面必须显示排队原因（D2），这是阶段 1 和阶段 2 的验收项。
+- **规模。** 线程数不增加 Agent 数，所以 ADR-046 §3 列的 home 回收和 N 次 persona 投影问题不会出现。线程只增加账本行数，按现有保留规则（`src/retention.ts`）回收；关闭超过保留期的线程随 Turn 一起归档。
+- **改动范围。** 涉及 protocol 片段和能力位、daemon 合约规则、K8 的模型、合并、准入、历史、优先级、迁移、切换导出、`./rules` 和 README，以及 spec 的 K8 和 outcome 章节。
+
+## 5. 不采用的方案
+
+- **线程 = 独立 Agent（ADR-046 D3 的 1:N）。** 能并行，但记忆按 home 分裂，每个线程都要投影 persona，home 越积越多，正是 ADR-046 §3 列出的问题。它也需要 D6 要求的下游 issue。
+- **线程用 `memory-reader` Attempt 并行执行。** reader 在 `<home>/.byok/runs/<taskId>/` 下运行，可以和 writer 并行，最多 4 个（`docs/spec.md:3335-3345`）。但它不能写记忆，durable Pi 和部分 runtime 不支持，而且线程要在「能写记忆」和「能并行」之间二选一，规则会分叉。留作后续：等阶段 2 上线、有实际的并行需求时，另开 issue 评估「只读线程」。
+- **重载 `delegate`（自委派即线程）。** 会改变 continuation 的语义和系统提示的教法，还受「重复目标」和「每 root 4 次」限制，council 四席都反对。
+- **只在桌面 Host 里投影线程，不改 SDK。** 线程身份进不了合并和历史，两个「线程」的输入仍会合并、历史仍混在一起，状态没有单一权威。
+
+## 6. 待 Owner 裁定
+
+1. `bot` 线程的背景默认取最近 8 个 Turn（D4），是否合适。
+2. `open_thread` 每个 outcome 最多 2 个（D3），是否与跨 Bot 委派的上限一致即可。
+3. 阶段 1 实测排队体验后，如果「同一个 Bot 不能并行」不可接受，是否提前评估 §5 的只读线程。
