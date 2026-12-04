@@ -18,7 +18,7 @@ export type SubmissionStatus =
   /** `message` is already in the app's language. */
   | { readonly state: "failed"; readonly message: string };
 
-/** The `action` and `values` of a `k8.act` call. */
+/** The `action` and `values` of a `thread.act` call. */
 export interface WidgetSubmission {
   readonly action: string;
   readonly values: Readonly<Record<string, string | boolean | readonly string[]>>;

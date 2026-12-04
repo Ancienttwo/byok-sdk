@@ -8,9 +8,9 @@ import { bridgeErrorText } from "../../statusCopy.ts";
 import {
   dismissOnboarding,
   hostReady,
-  k8View,
+  boardView,
   readDevice,
-  reloadK8View,
+  reloadBoardView,
   saveBot,
   selectBot,
   openBots,
@@ -97,7 +97,7 @@ const PI_WITH_KEY = "pi-with-key";
  * First run (FirstRun board): "Choose where your Bots run" over one radio list of the agents installed on this
  * device (from `settings.device`) and Pi with your own key. Signed-out and otherwise unusable agents stay listed but
  * disabled with their status; Check again re-reads with a sign-in probe. The primary button names the choice and
- * creates the first Bot with it (`k8.saveBot`), or, for Pi, opens Settings › Agents › Pi keys.
+ * creates the first Bot with it (`bot.save`), or, for Pi, opens Settings › Agents › Pi keys.
  */
 export function OnboardingScreen() {
   // Stable across retries so a retried Continue after a transient refusal never creates a duplicate Bot.
@@ -137,7 +137,7 @@ export function OnboardingScreen() {
 
   const cliEntries = computed<readonly OnboardingCliEntry[]>(() => {
     const currentDevice = device();
-    const models = k8View()?.models;
+    const models = boardView()?.models;
     if (currentDevice === undefined || models === undefined) {
       return [];
     }
@@ -145,7 +145,7 @@ export function OnboardingScreen() {
   });
   const missing = computed<readonly string[]>(() => {
     const currentDevice = device();
-    const models = k8View()?.models;
+    const models = boardView()?.models;
     return currentDevice === undefined || models === undefined ? [] : notInstalledNames(models, currentDevice.runtimes);
   });
 
@@ -171,7 +171,7 @@ export function OnboardingScreen() {
   };
 
   const createFirstBot = async (entry: OnboardingCliEntry) => {
-    const roleId = k8View()?.roles[0]?.id;
+    const roleId = boardView()?.roles[0]?.id;
     const preset = roleId === undefined ? undefined : rolePreset(roleId, appLocale());
     const profile: BotProfile = {
       id: botId,
@@ -182,12 +182,12 @@ export function OnboardingScreen() {
     };
     if (await saveCommand.run(() => saveBot(profile))) {
       if (!mounted) {
-        reloadK8View();
+        reloadBoardView();
         return;
       }
       batch(() => {
         selectBot(profile.id);
-        reloadK8View();
+        reloadBoardView();
         dismissOnboarding();
         openBots();
       });

@@ -22,7 +22,7 @@ export interface ActivitySummary {
 export interface ActivityCard {
   readonly taskId: string;
   /**
-   * The Bot the task runs for, when K8 runs it (#2698 D2). `k8.view` counts a Bot's `pendingApprovals` as the sum of
+   * The Bot the task runs for, when K8 runs it (#2698 D2). `board.view` counts a Bot's `pendingApprovals` as the sum of
    * `summary.pendingApprovals` over exactly these cards.
    */
   readonly botId?: string;

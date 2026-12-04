@@ -7,7 +7,7 @@ import {
 } from '@byok-sdk/client';
 import { collidingMcpToolsetServerName } from '@byok-sdk/protocol/constants';
 import { BridgeError } from '../../bridge/protocol.ts';
-import type { BotToolsetRefusal } from '../../bridge/domains/k8.ts';
+import type { BotToolsetRefusal } from '../../bridge/domains/bot.ts';
 import { type AddSkillFolderParams, type DeviceParams, type RemoveSkillParams, type RemoveToolsetParams, type SaveToolsetParams,
   type SettingsMethods, type ToolsetMutationResult, type ToolsetRegistryView,
 } from '../../bridge/domains/settings.ts';

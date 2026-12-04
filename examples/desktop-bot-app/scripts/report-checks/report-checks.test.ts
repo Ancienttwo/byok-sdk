@@ -262,10 +262,10 @@ describe('runTurn', () => {
     let sent = false;
     const cancel = vi.fn(async () => ({}));
     const handlers = {
-      'k8.view': async () => ({ conversation: { items: sent ? [{ kind: 'reply', key: 'e2', text: 'Done.', at: 2, folded: false }] : [] } }),
-      'k8.send': async () => { sent = true; return { turnId: 'turn-fast' }; },
-      'k8.cancel': cancel,
-      'k8.report': async () => { throw new Error('no report in this Turn'); },
+      'board.view': async () => ({ thread: { items: sent ? [{ kind: 'reply', key: 'e2', text: 'Done.', at: 2, folded: false }] : [] } }),
+      'thread.send': async () => { sent = true; return { turnId: 'turn-fast' }; },
+      'thread.cancel': cancel,
+      'thread.report': async () => { throw new Error('no report in this Turn'); },
     } as unknown as Handlers;
     const daemon = {
       readTaskMcpObservations: () => { throw new Error('no task to follow'); },

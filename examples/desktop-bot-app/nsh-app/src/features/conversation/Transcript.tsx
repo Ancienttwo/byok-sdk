@@ -15,6 +15,7 @@ import { loadWidgetTranslations, type PanelTab } from "./widgets/catalog.ts";
 import { ReportCard } from "./reports/ReportCard.tsx";
 import { WidgetCard, WidgetDetailSheet } from "./widgets/WidgetCard.tsx";
 import { WorkingRow } from "./WorkCard.tsx";
+import { ThreadCard } from "../threads/ThreadCard.tsx";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
 
 type Item<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind: K }>;
@@ -240,6 +241,8 @@ function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner }) {
       return <QuestionRow item={props.item as () => Item<"question">} />;
     case "widget":
       return <WidgetRow item={props.item as () => Item<"widget">} owner={props.owner} />;
+    case "thread":
+      return <ThreadCard testID={`conv-row-${props.item().key}`} thread={(props.item() as Item<"thread">).thread} />;
     case "report": {
       const item = props.item as () => Item<"report">;
       return <ReportCard item={item()} onOpen={(restoreFocus) => props.owner.expand(item().key, restoreFocus, "report")} />;

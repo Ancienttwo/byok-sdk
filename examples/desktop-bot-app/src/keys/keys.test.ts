@@ -1,11 +1,8 @@
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import type { ProviderStatus } from '@byok-sdk/keys';
 import { applyModelRouteChange, createModelRouteDraft, modelRouteContext, modelRouteSubmission, type ModelRouteChange } from '@byok-sdk/keys/model-route';
 import { describe, expect, it, vi } from 'vitest';
 import type { CustodyChange } from '../custody/protocol.ts';
-import { BridgeCallError } from '../renderer/bridge.ts';
-import { Receipt } from '../renderer/keys/keys-section.tsx';
+import { BridgeCallError } from '../bridge/error.ts';
 import { runLocked, storedProfile, submitModelRoute, submitReplaceSecret } from './submit.ts';
 
 const context = modelRouteContext();
@@ -29,9 +26,8 @@ describe('keys form submission', () => {
     expect(submit).toHaveBeenCalledOnce();
     expect(cleared.secret).toBe('none');
     if (!('receipt' in result)) throw new Error(result.refusal.message);
-    const html = renderToStaticMarkup(createElement(Receipt, { status: result.receipt }));
-    expect(html).toContain('Saved GLM main');
-    expect(html).not.toContain('test-provider-key');
+    expect(result.receipt).toMatchObject({ display_name: 'GLM main', secret_configured: true });
+    expect(JSON.stringify(result.receipt)).not.toContain('test-provider-key');
   });
 
   it('shows a refusal by its code and message, clears the key and does not resubmit', async () => {

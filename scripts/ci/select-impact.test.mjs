@@ -1075,7 +1075,7 @@ test('the todo build config selects the client build that runs it', () => {
 });
 
 test('reviewed M package build configs keep owner consumers and packed artifacts, not adjacent unknown configs', () => {
-  for (const owner of ['cloud-dataplane', 'cloud', 'protocol', 'server', 'testkit', 'ui-runtime']) {
+  for (const owner of ['cloud-dataplane', 'cloud', 'protocol', 'server', 'testkit', 'ui-runtime', 'watch-worker']) {
     const path = `packages/${owner}/tsup.config.ts`;
     const plan = selectImpact([path]);
     const ownerScope = selectImpact([`packages/${owner}/tsconfig.json`]);

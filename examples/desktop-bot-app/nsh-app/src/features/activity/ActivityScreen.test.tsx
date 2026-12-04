@@ -2,6 +2,7 @@ import { describe, expect, open, test } from "nsh/test";
 import type { ActivityCard } from "../../../../src/host/activity/cards.ts";
 import type { ConversationItem } from "../../../../src/host/conversation/view.ts";
 import { approvalConfirmOptions } from "./ActivityCardView.tsx";
+import { mainThread } from "../threads/testkit.ts";
 
 type Call = { method: string; params: any };
 type TimelineItem = NonNullable<ActivityCard["timeline"]>["items"][number];
@@ -17,6 +18,7 @@ const RETURNING_BOT = {
   archived: false,
   state: "idle",
   pendingApprovals: 0,
+  mainThreadId: "main:bot-1",
 };
 
 function approval(overrides: Partial<ApprovalItem> = {}): ApprovalItem {
@@ -84,16 +86,17 @@ function activityShell(
       "ByokShell.call": (method: string, params: any) => {
         calls.push({ method, params });
         if (method === "keys.list") return [];
-        if (method === "k8.view") {
+        if (method === "board.view") {
           return {
             bots,
             roles: [],
             models: [],
-            busy: false,
-            ...(params?.botId ? { conversation: { botId: params.botId, items, cancellable: [] } } : {}),
+            groups: [], needsYou: 0, busy: false,
+            ...(params?.botId ? mainThread(params.botId, items) : {}),
           };
         }
         if (method === "activity.cards") return cards();
+        if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         // Selecting the Bot reads its other panes too; only the decisions reach `decide`.
         return method === "activity.approve" || method === "activity.reject" ? decide(method, params) : null;
       },
@@ -103,10 +106,10 @@ function activityShell(
 
 async function openActivity(modules: ReturnType<typeof activityShell>) {
   const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules });
-  // The inspector's Activity tab (View › Activity Tab, mod+alt+1) shows the selected Bot's tasks.
+  // The right panel's Profile tab (View › Profile Tab, mod+alt+2) shows the selected Bot's tasks under Activity.
   await app.waitFor(`id:conv-bot-${RETURNING_BOT.id}`);
   await app.press(`id:conv-bot-${RETURNING_BOT.id}`);
-  await app.keyboard.press("mod+alt+1");
+  await app.keyboard.press("mod+alt+2");
   return app;
 }
 
@@ -169,7 +172,7 @@ describe("ActivityScreen (#2461 Slice 5)", () => {
     expect(app.accessibility("id:settings-nav-device")?.selected).toBe(true);
   });
 
-  test("with no Bot selected the tab asks for one and still shows the device card", async () => {
+  test("with no Bot selected (All) the Profile tab asks for one and reads no cards", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", {
       platform: "macos",
@@ -178,11 +181,10 @@ describe("ActivityScreen (#2461 Slice 5)", () => {
       modules: activityShell(calls, () => [card("task-a", { approvals: [approval()] })]),
     });
     await app.waitFor(`id:conv-bot-${RETURNING_BOT.id}`);
-    await app.keyboard.press("mod+alt+1");
-    await app.waitFor("id:activity-section");
-    expect(app.shows("id:activity-section >> text:Select a Bot to see its details.")).toBe(true);
+    await app.keyboard.press("mod+alt+2");
+    await app.waitFor("id:inspector >> text:Select a Bot to see its details.");
+    expect(app.shows("id:activity-section")).toBe(false);
     expect(app.shows("id:activity-card-task-a")).toBe(false);
-    expect(app.shows("id:activity-device")).toBe(true);
   });
 
   test("cards load only while Activity shows, and a folded card still shows its pending approval", async () => {
@@ -193,12 +195,12 @@ describe("ActivityScreen (#2461 Slice 5)", () => {
       height: 900,
       modules: activityShell(calls, () => [card("task-a", { approvals: [approval()] })]),
     });
-    await app.waitUntil(() => calls.some((call) => call.method === "k8.view"));
+    await app.waitUntil(() => calls.some((call) => call.method === "board.view"));
     expect(cardReads(calls)).toBe(0);
 
     await app.waitFor(`id:conv-bot-${RETURNING_BOT.id}`);
     await app.press(`id:conv-bot-${RETURNING_BOT.id}`);
-    await app.keyboard.press("mod+alt+1");
+    await app.keyboard.press("mod+alt+2");
     await app.waitFor("id:activity-card-task-a");
     expect(app.accessibility("id:activity-card-task-a-toggle")?.expanded).toBe(false);
     expect(app.shows("text:Working on task-a")).toBe(false);
@@ -210,7 +212,7 @@ describe("ActivityScreen (#2461 Slice 5)", () => {
     await app.press("id:activity-card-task-a-toggle");
     await app.waitFor("text:Working on task-a");
 
-    await app.keyboard.press("mod+alt+2");
+    await app.keyboard.press("mod+alt+1");
     await app.waitFor("id:activity-section", { state: "gone" });
     await app.keyboard.press("mod+,");
     await app.wait(50);

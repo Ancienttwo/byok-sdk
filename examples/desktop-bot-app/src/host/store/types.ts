@@ -69,6 +69,8 @@ export interface TurnRecord {
 /** One widget: its current item, and the transcript position that its first rev fixed (ADR-053 D2). */
 export interface WidgetRecord {
   readonly anchor: number;
+  /** The Turn that rendered its first rev: the widget shows in that Turn's thread. */
+  readonly turnId: string;
   readonly item: HostItem;
 }
 
@@ -108,7 +110,7 @@ export interface ReportRecord extends StagedReport {
   readonly rev: number;
 }
 
-/** What `k8.report` answers (ADR-056 D7): the L1 payload and the copies that its ready attempts pin. */
+/** What `thread.report` answers (ADR-056 D7): the L1 payload and the copies that its ready attempts pin. */
 export type ReportRead = Pick<ReportRecord, 'rev' | 'payload' | 'items'>;
 
 /** The K8 facts of one call of the widget toolset (`render_widget`, `compose_report`). Both functions are synchronous, so no other commit of this process lands between them and the write. */

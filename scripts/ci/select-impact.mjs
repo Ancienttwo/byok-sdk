@@ -275,6 +275,12 @@ export const workspaceGraph = {
       "@byok-sdk/cloud",
       "@byok-sdk/protocol"
     ]
+  },
+  "packages/watch-worker": {
+    "name": "@byok-sdk/watch-worker",
+    "dependencies": [
+      "@byok-sdk/protocol"
+    ]
   }
 };
 
@@ -598,6 +604,7 @@ export const vitestTmpRootConsumers = Object.freeze([
   'examples/basic', 'examples/byok-mcp-server', 'examples/codex-interaction-host',
   'examples/host-execution-core', 'examples/hosted-bot-collaboration', 'examples/hosted-bot-collaboration-worker',
   'examples/packaging', 'examples/service-upgrade', 'packages/bot-collaboration', 'packages/client', 'packages/cloud-dataplane', 'packages/keys', 'packages/server',
+  'packages/watch-worker',
 ]);
 // Reviewed M build inputs: exact paths retain workspace consumers and packed-artifact checks.
 const reviewedBuildConfigOwners = Object.freeze({
@@ -609,6 +616,7 @@ const reviewedBuildConfigOwners = Object.freeze({
   'packages/server/tsup.config.ts': 'packages/server',
   'packages/testkit/tsup.config.ts': 'packages/testkit',
   'packages/ui-runtime/tsup.config.ts': 'packages/ui-runtime',
+  'packages/watch-worker/tsup.config.ts': 'packages/watch-worker',
 });
 const archContextFiles = new Set(['.archcontext/manifest.yaml', '.archcontext/product.yaml', '.archcontext/policies/review.yaml',
   '.archcontext/projections/targets.json', 'docs/architecture/.projection-manifest.json', 'docs/architecture/archimap.html',
