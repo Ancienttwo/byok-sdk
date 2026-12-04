@@ -68,7 +68,7 @@ Each SDK release has a Host upgrade guide in `docs/releases/host-upgrade-<versio
 4. If you change the bridge, raise `BRIDGE_VERSION` in `src/bridge/protocol.ts`. A shell and a Host of different versions refuse each other on purpose.
 5. Run the app's typecheck and tests, then the package smoke on macOS, Windows and Linux before you release.
 
-A refused store stops the Host with its reason. The app never repairs a store on its own, so an upgrade that changes a store contract needs its migration step in that release. The window shows the reason and offers diagnostics export, the restore below, and start fresh. Start fresh moves the stores aside, clears the old device enrollment, and restarts as a new device.
+A refused store, or a device enrollment the embedded server refuses, stops the Host with its reason. The app never repairs a store on its own, so an upgrade that changes a store contract needs its migration step in that release. The window shows the reason and offers diagnostics export, the restore below, and start fresh. Start fresh moves the stores aside, clears the old device enrollment, and restarts as a new device.
 
 ## 5. Shipping updates
 
