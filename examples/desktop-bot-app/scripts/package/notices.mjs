@@ -47,6 +47,8 @@ const WORKSPACE_NOTICES = new Map([
     '7b1abfd750a2cacaea71d6a56ecfb83cb7de560b', '8d214f5477365ffcbcbb7de058c86ed9a518efb7']]],
   ['https://github.com/longbridge/rquickjs.git', ['quickjs-jit.txt', ['c4d75b659ee2ef3e510e222203607b988fba494a']]],
   ['https://github.com/erweixin/RaTeX', ['ratex.txt', ['9085bdd60c67d5fa1efeb1f46e9b3dcebebf7e54']]],
+  // The NSH stable pin (scripts/nsh-pin.json): every nsh-* crate on crates.io is Apache-2.0 without a license file.
+  ['https://github.com/longbridge/nsh', ['longbridge-nsh.txt', ['98b97b1cca7ee1a316e22747458d11c112b44c47']]],
 ]);
 
 function reviewedWorkspaceNotice(crate) {

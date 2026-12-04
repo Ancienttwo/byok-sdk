@@ -1,4 +1,5 @@
 import { outcomeOffer } from '@byok-sdk/bot-collaboration/host-kit';
+import { withMainThread } from './threads.test-support';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceTerminal, TaskAttempt } from '@byok-sdk/cloud';
@@ -22,6 +23,7 @@ import { HostedOutboxSender } from './sender';
 import { TEST_HOST } from './memory-subject.test-support';
 import { HostedCollaborationStore, homeRowKey, type InboundIdentity } from './store';
 import { inSchema, lockScope } from './transaction';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
 // #975 slice 5: H as the old owner exports a drained scope, writes nothing to it from then on, and commits away on the new
 // owner's receipt.
@@ -89,8 +91,13 @@ async function populated(): Promise<{ scope: string; routineId: string }> {
   await store().enqueueHostIntent(scope, { key: 'h1', source: 'user', execution: template('device'), waitUntil: NOW + 60_000 }, 'job', clock);
   await query(`UPDATE ${table('intent')} SET conclusion = 'cancelled', cancel_reason = 'cancelled' WHERE scope = $1 AND key = $2`,
     [storedKey(scope), storedKey('h1')]);
-  // The routine Turn is the Bot's newest, so t1 leaves the ContextPack window and retention moves it.
-  await store().seed(scope, state => { delete state.questions.q1; delete state.cards.c1; });
+  // The ContextPack window is per thread (ADR-057 D4): a later ended owner Turn in the main thread moves t1 out of it, so
+  // retention moves t1.
+  await store().seed(scope, state => {
+    delete state.questions.q1; delete state.cards.c1;
+    state.turns.later = { id: 'later', root: 'later', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'Later', hop: 0,
+      status: 'succeeded', conclusion: 'succeeded', reported: true, authority: 'owner' };
+  });
   expect(await store().retain(scope, { acknowledgedRoots: ['t1'], now: slot, retentionMs: MIN_TOMBSTONE_RETENTION_MS }, { contextTurnLimit: 1, handoff: { recentBytes: 200, earlyBytes: 0, totalBytes: 1024 } }))
     .toMatchObject({ archivedRoots: 1 });
   expect(await store().compactIntents(scope, { acknowledgedTurnIds: ['t1'] })).toMatchObject({ compactedIntents: 1 });
@@ -132,15 +139,15 @@ async function replyPending(): Promise<string> {
   await store().seed(scope, state => {
     seedCollaboration(state);
     Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
-    state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') };
+    withMainThread(state, 'b'); state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') };
   });
   await store().bindDevice(scope, 'device');
-  const result = await store().commit(scope, { scope, commandId: randomUUID(), command: { kind: 'input', botId: 'main', key: 'r1', request: 'Ask b',
+  const result = await store().commit(scope, { scope, commandId: randomUUID(), command: { kind: 'input', threadId: mainThreadId('main'), key: 'r1', request: 'Ask b',
     sender: 'owner' } }, clock);
   const root = result.disposition.outcome === 'accepted' ? result.disposition.value as string : '';
   await store().sync(scope, SYNC);
   await claimed(scope, root);
-  expect(await store().finish(scope, root, evidence(root, { delegate: [{ to: 'b', request: 'Check' }] }), clock)).toBe('succeeded');
+  expect(await store().finish(scope, root, evidence(root, { delegate: [{ to: 'b', title: 'Check', request: 'Check' }] }), clock)).toBe('succeeded');
   await store().sync(scope, SYNC);
   const delegated = hash([taskId(root, 0), 'delegate', 0]);
   await claimed(scope, delegated);
@@ -166,7 +173,7 @@ const owner: InboundMessage = { channel: 'fake', platformMessageId: 'in1', conve
 const entries: Array<[string, (scope: string, digest: string) => Promise<unknown>, 'exported' | 'switching']> = [
   ['a command that adds no execution', scope => store().commit(scope, { scope, commandId: randomUUID(), command: { kind: 'cancel_turn', turnId: 't1' } }, clock), 'exported'],
   ['a command that adds execution on the frozen device', scope => store().commit(scope, { scope, commandId: randomUUID(),
-    command: { kind: 'input', botId: 'main', key: 'k', request: 'Work', sender: 'owner' } }, clock, { requireBinding: true }), 'switching'],
+    command: { kind: 'input', threadId: mainThreadId('main'), key: 'k', request: 'Work', sender: 'owner' } }, clock, { requireBinding: true }), 'switching'],
   ['the inbound channel entry', scope => store().receive(scope, owner, IDENTITY, clock), 'switching'],
   ['a Host intent on the frozen device', scope => store().enqueueHostIntent(scope, { key: 'h2', source: 'user', execution: template('device'),
     waitUntil: NOW + 60_000 }, 'job', clock), 'switching'],
@@ -255,7 +262,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H switch export on real Postgres (#
     await expect(store().exportScope(scope, [], clock)).rejects.toMatchObject({ name: 'SwitchExportError', reason: 'invalid' });
     // A live Bot on a device the export does not name.
     await store().seed(scope, state => {
-      state.team.bots.other = { ...state.team.bots.main!, id: 'other', name: 'Other', mainBot: false, execution: template('device-2', 'other') };
+      withMainThread(state, 'other'); state.team.bots.other = { ...state.team.bots.main!, id: 'other', name: 'Other', mainBot: false, execution: template('device-2', 'other') };
     });
     await expect(store().exportScope(scope, [{ deviceId: 'device', expectedRevision: 2 }], clock))
       .rejects.toMatchObject({ name: 'SwitchExportError', reason: 'device_missing' });
@@ -285,7 +292,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H switch export on real Postgres (#
   it('refuses an export while the drain finds open work on the device', async () => {
     const scope = await plain();
     await store().seed(scope, state => {
-      state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', source: 'user', request: 'q1', hop: 0, status: 'queued', authority: 'owner' };
+      state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'q1', hop: 0, status: 'queued', authority: 'owner' };
     });
     await store().beginSwitch(scope, 'device', 'L', 1);
     await expect(store().exportScope(scope, [{ deviceId: 'device', expectedRevision: 2 }], clock))
@@ -307,7 +314,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H switch export on real Postgres (#
 
   it('ends the export with an abort of its device: the fence lifts and the scope takes work again', async () => {
     const scope = await plain(), document = await exported(scope);
-    const input = { kind: 'input' as const, botId: 'main', key: 'k', request: 'Work', sender: 'owner' as const };
+    const input = { kind: 'input' as const, threadId: mainThreadId('main'), key: 'k', request: 'Work', sender: 'owner' as const };
     await expect(store().audit(scope, 'line', clock)).rejects.toEqual(exportedError(document.manifest.digest));
     expect(await store().abortSwitch(scope, 'device', 2)).toEqual({ mode: 'H', revision: 3, revoked: false });
     await store().audit(scope, 'line', clock);
@@ -343,7 +350,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H switch export on real Postgres (#
     it('leaves an exported scope out of every scan: due, routine, submit, reconciliation and outbox', async () => {
       const { scope } = await populated();
       await store().seed(scope, state => {
-        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', source: 'user', request: 'q1', hop: 0, status: 'succeeded', conclusion: 'succeeded',
+        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'q1', hop: 0, status: 'succeeded', conclusion: 'succeeded',
           reported: true, authority: 'owner' };
       });
       await exported(scope);
@@ -562,7 +569,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H switch import on real Postgres (#
     await sender().run();
     const [sequence] = fromL.collaboration.team.homeOperations.map(op => op.sequence);
     expect(calls).toEqual({ reads: [`r-${sequence}`], enqueued: [`r-${sequence}`] });
-    const result = await store().commit(target, { scope: target, commandId: randomUUID(), command: { kind: 'input', botId: 'main', key: 'after', request: 'Work',
+    const result = await store().commit(target, { scope: target, commandId: randomUUID(), command: { kind: 'input', threadId: mainThreadId('main'), key: 'after', request: 'Work',
       sender: 'owner' } }, clock, { requireBinding: true });
     const turnId = result.disposition.outcome === 'accepted' ? result.disposition.value as string : '';
     await store().sync(target, SYNC);

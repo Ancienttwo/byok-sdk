@@ -1,3 +1,4 @@
+import { withMainThread } from './threads.test-support';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FrozenSubmitPort } from '@byok-sdk/server/execution-core';
@@ -16,6 +17,7 @@ import { HostedCollaborationStore, homeRowKey, type InboundIdentity } from './st
 import { inSchema, lockScope } from './transaction';
 import { freezeIntent, HostedSubmitter } from './intents';
 import type { TaskEvidence } from './reconcile';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
 // #957: the owner switch of a device (§4.1) on H: freeze, drain, commit or abort, each on the expected mode revision.
 let opened: Awaited<ReturnType<typeof openStore>> | undefined, hosted: HostedCollaborationStore | undefined;
@@ -39,7 +41,7 @@ const intents = async (scope: string) => (await opened!.pool.query<{ key: string
 const dueAt = async (scope: string) => (await opened!.pool.query<{ due_at: string | null }>(`SELECT due_at::text FROM ${table('scope')} WHERE scope = $1`,
   [storedKey(scope)])).rows[0]!.due_at;
 const queued = (state: CollaborationState, id: string) => {
-  state.turns[id] = { id, root: id, botId: 'main', source: 'user', request: id, hop: 0, status: 'queued', authority: 'owner' };
+  state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), source: 'user', request: id, hop: 0, status: 'queued', authority: 'owner' };
 };
 /** The seeded Main Bot runs on `device`, bound to H. `turns` are its queued Turns. */
 async function bound(...turns: string[]): Promise<string> {
@@ -111,7 +113,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H owner switch on real Postgres (#9
     const scope = await bound();
     await store().beginSwitch(scope, 'device', 'L', 1);
     const frozen = await store().dump(scope);
-    const input = { kind: 'input' as const, botId: 'main', key: 'k', request: 'Work', sender: 'owner' as const };
+    const input = { kind: 'input' as const, threadId: mainThreadId('main'), key: 'k', request: 'Work', sender: 'owner' as const };
     await expect(store().commit(scope, { scope, commandId: randomUUID(), command: input }, clock, { requireBinding: true }))
       .rejects.toEqual(switching('L', 2));
     const owner: InboundMessage = { channel: 'fake', platformMessageId: 'in1', conversation: { kind: 'direct', id: 'main' },
@@ -135,7 +137,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H owner switch on real Postgres (#9
       seedCollaboration(state);
       Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
       state.questions.q2 = { id: 'q2', turnId: 't1', value: { question: 'Again?', answerKind: 'text' } };
-      state.team.bots.helper = { ...state.team.bots.main!, id: 'helper', name: 'Helper', mainBot: false, execution: template('other', 'helper') };
+      withMainThread(state, 'helper'); state.team.bots.helper = { ...state.team.bots.main!, id: 'helper', name: 'Helper', mainBot: false, execution: template('other', 'helper') };
       state.team.rooms.r1 = { id: 'r1', name: 'R', members: ['main', 'helper'], mode: 'mention', announcement: '', visibleFrom: {}, messages: [] };
     });
     await store().bindDevice(scope, 'device');

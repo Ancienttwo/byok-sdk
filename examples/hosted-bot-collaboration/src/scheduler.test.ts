@@ -1,3 +1,5 @@
+import { addRoutineThread } from '@byok-sdk/bot-collaboration/rules';
+import { withMainThread } from './threads.test-support';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DeviceTerminal, TaskAttempt } from '@byok-sdk/cloud';
@@ -144,7 +146,8 @@ describe.skipIf(POSTGRES_URL === undefined)('H routine scheduler on real Postgre
     const archived = await scoped('a'), healthy = await scoped('b');
     const [archivedId, healthyId] = [await created(archived), await created(healthy)];
     // A Bot that created a routine and was then archived, on a device whose binding was then revoked. Both are final.
-    await store().seed(archived, state => { state.team.bots.helper = { ...state.team.bots.main!, id: 'helper', name: 'Helper', mainBot: false,
+    // The helper owns the routine, so it owns the routine's thread too (ADR-057 D8).
+    await store().seed(archived, state => { withMainThread(state, 'helper'); addRoutineThread(state, 'helper', archivedId, undefined, 0); state.team.bots.helper = { ...state.team.bots.main!, id: 'helper', name: 'Helper', mainBot: false,
       archived: true, execution: template('device2', 'helper') }; });
     await store().bindDevice(archived, 'device2');
     await store().revokeDevice(archived, 'device2', NOW);

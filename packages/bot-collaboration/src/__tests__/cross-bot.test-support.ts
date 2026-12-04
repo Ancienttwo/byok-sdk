@@ -16,7 +16,7 @@ export function crossBot(fixture: () => TestTeam) {
     await vi.waitFor(async () => { await host().drain(); expect(host().snapshot().turns[id]?.status).toBe('succeeded'); }, { timeout: 5000 });
   }
   async function createBots(count: number) {
-    const id = await host().input('create-bots', 'Create the team');
+    const id = await host().input('create-bots', 'Create the team', { threadId: host().mainThreadId() });
     await finish(id, { create_bot: Array.from({ length: count }, (_, i) => ({ localId: `new_bot_${i + 1}`, name: `Bot ${i + 1}`,
       role: 'Reviewer', persona: `Persona ${i + 1}`, model: 'default' })) });
     const bots = Object.values(host().snapshot().team.bots).filter(b => b.id !== 'main').map(b => b.id);

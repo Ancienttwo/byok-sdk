@@ -36,7 +36,7 @@ async function spent(unit: string) {
 }
 const replyTurns = () => Object.values(t.host().snapshot().turns).filter(turn => turn.source === 'bot_reply');
 async function startWithSpent(key: string, from: string, units: number) {
-  const root = await t.host().input(key, 'Ask two Bots', from);
+  const root = await t.host().input(key, 'Ask two Bots', { threadId: t.host().mainThreadId(from) });
   await t.running(root);
   fixture.ledger.transaction(s => { stateOf(s.application).budgets[root]!.delegation = units; });
   return root;
@@ -48,7 +48,7 @@ it('spent 8 + fan-out 2 reserves 4; an uncertain sibling releases the batch, and
   const [a, b, c] = await t.createBots(3) as [string, string, string];
   const root = await startWithSpent('spent-8', a, 8);
   const committed = watchBudget(root);
-  await t.finish(root, { delegate: [{ to: b, request: 'fast' }, { to: c, request: 'slow' }] });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'fast' }, { to: c, title: 'Task', request: 'slow' }] });
   const task = t.taskOf(root), fast = t.delegationOf(task, 0), slow = t.delegationOf(task, 1);
   expect(t.host().snapshot().budgets[root]).toMatchObject({ delegation: 8, reserved: 4 });
 
@@ -82,7 +82,7 @@ it('spent 9 + fan-out 2 refuses index 1 with budget_exhausted and commits 11', a
   const [a, b, c] = await t.createBots(3) as [string, string, string];
   const root = await startWithSpent('spent-9', a, 9);
   const committed = watchBudget(root);
-  await t.finish(root, { delegate: [{ to: b, request: 'kept' }, { to: c, request: 'cut' }] });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'kept' }, { to: c, title: 'Task', request: 'cut' }] });
   const task = t.taskOf(root), kept = t.delegationOf(task, 0), cut = t.delegationOf(task, 1);
   expect(kept.status).toBe('queued');
   expect(cut).toMatchObject({ verdict: 'refused', reason: 'budget_exhausted' });
@@ -104,7 +104,7 @@ it('interleaved batches (§6.2): the second fan-out is cut to 1, the committed t
   fixture = await openTeam({ routeMessages: true, now: () => clock });
   const [a, b, c] = await t.createBots(3) as [string, string, string];
   const root = await startWithSpent('interleaved', a, 5);
-  await t.finish(root, { delegate: [{ to: b, request: 'old answered' }, { to: c, request: 'old uncertain' }] });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'old answered' }, { to: c, title: 'Task', request: 'old uncertain' }] });
   const oldTask = t.taskOf(root), answered = t.delegationOf(oldTask, 0), open = t.delegationOf(oldTask, 1);
   expect(t.host().snapshot().budgets[root]).toMatchObject({ delegation: 5, reserved: 4 });
   const openSession = await claimed(open.id);
@@ -118,7 +118,7 @@ it('interleaved batches (§6.2): the second fan-out is cut to 1, the committed t
   await spent(hash([oldTask, 'A', 0]));
   expect(t.host().snapshot().budgets[root]).toMatchObject({ delegation: 8, reserved: 1 });
   const committed = watchBudget(root);
-  await t.finish(batchId, { delegate: [{ to: b, request: 'new kept' }, { to: c, request: 'new cut' }] });
+  await t.finish(batchId, { delegate: [{ to: b, title: 'Task', request: 'new kept' }, { to: c, title: 'Task', request: 'new cut' }] });
   const newTask = t.taskOf(batchId), kept = t.delegationOf(newTask, 0), cut = t.delegationOf(newTask, 1);
   expect([kept.status, kept.hop]).toEqual(['queued', 1]);
   expect(cut).toMatchObject({ verdict: 'refused', reason: 'budget_exhausted' });

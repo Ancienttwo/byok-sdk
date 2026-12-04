@@ -6,21 +6,23 @@ import type { Json, Rejection, Turn } from './turn';
 import type { IntentFact } from './delegation';
 import { outcomeOffer, SYSTEM_PROMPT, systemPrompt, type CheckedOffer, type DraftChoices } from './schema';
 import { canonical } from '@byok-sdk/server/execution-core/canonical';
+import { mainThreadId } from './threads';
 
 const OPTIONS: SyncOptions<never> = { now: 1000, models: ['default'], readOnlyToolsets: [],
   limits: { turnLimit: 12, contextMaxBytes: 32_768, instructionMaxBytes: 65_536 }, historyMode: false, routines: [] };
 const execution: FreezeExecution = { payload: {} };
 
-const consumed = (): Rejection => ({ botId: 'main', taskId: 'a', action: 'delegate', reason: 'hop_limit', consumedBy: 't1' });
+const consumed = (): Rejection => ({ botId: 'main', threadId: mainThreadId('main'), taskId: 'a', action: 'delegate', reason: 'hop_limit', consumedBy: 't1' });
 function state(archived = false, rejected: Rejection[] = []): SyncState<FreezeExecution> {
   return {
     team: { bots: { main: { id: 'main', name: 'Main', role: 'Owner', mainBot: true, archived, model: 'default', revision: '1', readyRevision: '1', execution } },
       rooms: {}, rounds: {}, seats: {}, notes: [], homeOperations: [] },
-    delegations: {}, replies: {}, turns: {}, cards: {}, questions: {}, rejected, schemas: {}, audit: [],
+    delegations: {}, replies: {}, turns: {}, cards: {}, questions: {}, rejected, schemas: {}, audit: [], sequence: 0,
+    threads: { [mainThreadId('main')]: { id: mainThreadId('main'), botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0 } },
   };
 }
 function turn(s: SyncState<FreezeExecution>, fields: Partial<Turn> = {}): Turn {
-  const row: Turn = { id: 't1', root: 't1', botId: 'main', source: 'user', request: 'Work', hop: 0, status: 'processing', authority: 'owner', ...fields };
+  const row: Turn = { id: 't1', root: 't1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'Work', hop: 0, status: 'processing', authority: 'owner', ...fields };
   (s.turns as Record<string, Turn>)[row.id] = row;
   return row;
 }
@@ -193,9 +195,9 @@ describe('syncTurn', () => {
       return (step.input.execution as { payload: { instruction: string } }).payload.instruction.split('\n\nRequest:\n')[0];
     };
     const delegateOnly = outcomeOffer({ actions: { turn: ['delegate'] } });
-    expect(prompt(true, delegateOnly)).toBe(systemPrompt(['delegate']));
+    expect(prompt(true, delegateOnly)).toBe(systemPrompt(['delegate', 'status_note']));
     expect(prompt(true, delegateOnly)).not.toContain('ask_user');
-    expect(prompt(false, delegateOnly)).toBe(systemPrompt(['delegate']));
+    expect(prompt(false, delegateOnly)).toBe(systemPrompt(['delegate', 'status_note']));
     // No offer, or an offer that does not narrow the Turn actions: the prompt is unchanged.
     for (const external of [true, false]) {
       expect(prompt(external)).toBe(SYSTEM_PROMPT);

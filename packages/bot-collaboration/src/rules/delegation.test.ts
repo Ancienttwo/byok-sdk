@@ -3,6 +3,7 @@ import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { addTurn } from './turn';
 import { applyDelegate, arbitrateCancel, checkReply, delegationDue, replyCheckDue, resolveDelegation, settleDelegations, type DelegationState, type IntentFact, type IntentFacts } from './delegation';
 import type { AutonomyGate } from './autonomy';
+import { addMainThread, mainThreadId } from './threads';
 /** These cases apply every autonomous action, as a Bot in `auto` does. */
 const auto: AutonomyGate = { autonomy: 'auto', record: () => { throw new Error('auto records nothing'); } };
 
@@ -10,10 +11,11 @@ const auto: AutonomyGate = { autonomy: 'auto', record: () => { throw new Error('
 function setup(targets = ['b']) {
   const bot = (id: string) => ({ id, name: id, archived: false, execution: { deviceId: `${id}-device`, payload: { agentRef: { agentId: id, profileRevision: '1' } } } });
   const state: DelegationState = { team: { bots: { a: bot('a'), b: bot('b'), c: bot('c') } }, turns: {}, budgets: {}, delegations: {}, batches: {}, units: {},
-    replies: {}, rejected: [], audit: [] };
-  const root = addTurn(state, { id: 'root', root: 'root', source: 'user', request: 'Ask b', botId: 'a', hop: 0, authority: 'owner' });
+    replies: {}, rejected: [], audit: [], threads: {} };
+  for (const id of ['a', 'b', 'c']) addMainThread(state, id, 0);
+  const root = addTurn(state, { id: 'root', root: 'root', source: 'user', request: 'Ask b', botId: 'a', threadId: mainThreadId('a'), hop: 0, authority: 'owner' });
   const events: string[] = [], emit = (id: string) => { events.push(id); };
-  applyDelegate(state, root, 'task', { delegate: targets.map(to => ({ to, request: 'Check' })) }, false, 0, emit, (_kind, work) => work(), auto);
+  applyDelegate(state, root, 'task', { delegate: targets.map(to => ({ to, title: 'Task', request: 'Check' })) }, false, 0, emit, (_kind, work) => work(), auto);
   const d = state.delegations[hash(['task', 'delegate', 0])]!;
   const intents: Record<string, IntentFact & { started?: boolean; declineCode?: string }> = {};
   const facts: IntentFacts = {
@@ -27,7 +29,7 @@ it('admits a delegation as a B request Turn with reserved units, from rows and f
   const { state, d, events } = setup();
   expect(state.turns[d.id]).toMatchObject({ source: 'bot_request', botId: 'b', hop: 1, authority: 'bot', delegationId: d.id, unit: hash([d.id, 'B']) });
   expect(d).toMatchObject({ status: 'queued', toAgentRef: { agentId: 'b', profileRevision: '1' }, toDeviceId: 'b-device', revision: 1 });
-  expect(state.budgets.root).toEqual({ continuation: 0, delegation: 0, reserved: 2 });
+  expect(state.budgets.root).toEqual({ continuation: 0, delegation: 0, thread: 0, reserved: 2 });
   expect(events).toEqual([`delegation:${d.id}:1`]);
 });
 

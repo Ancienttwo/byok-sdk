@@ -11,6 +11,7 @@ import { BotCollaboration } from './host';
 import { botLedgerOptions } from './compaction';
 import { routineViews } from './routines.test-support';
 import { roomFields } from './rules/rooms';
+import { mainThreadId, addMainThread } from './rules/threads';
 
 /** #881: the Host's outcome offer narrows the frozen schema of new Turns. */
 type Schema = protocol.ResultSchema;
@@ -21,8 +22,8 @@ const zones = (schema: Schema, action: string) => schedule(schema, action).prope
 function ownerState(): { state: CollaborationState; turn: ReturnType<typeof addTurn> } {
   const state = stateOf({});
   state.team.bots.main = { id: 'main', name: 'Main Bot', role: 'Team owner', persona: '', model: 'default', mainBot: true, archived: false,
-    revision: '1', readyRevision: '1', execution: template('device') };
-  return { state, turn: addTurn(state, { id: 't1', root: 't1', source: 'user', request: 'Work', botId: 'main', hop: 0, authority: 'owner' }) };
+    revision: '1', readyRevision: '1', execution: template('device') }; addMainThread(state, 'main', 0);
+  return { state, turn: addTurn(state, { id: 't1', root: 't1', source: 'user', request: 'Work', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' }) };
 }
 const DRAFT: Schema = { type: 'object', additionalProperties: false, required: ['symbol'], properties: { symbol: { type: 'string', minLength: 1, maxLength: 12 } } };
 
@@ -36,13 +37,14 @@ it('offers only the allowed actions of each Turn kind, and the frozen schema ref
   const { state, turn } = ownerState();
   const offer = outcomeOffer({ actions: { turn: ['delegate'], main: ['team_note'] } });
   const owner = outcomeSchema('main', state, turn, ['default'], [], offer);
-  expect(keys(owner)).toEqual(['delegate', 'team_note']);
+  // A threaded Turn always has status_note (ADR-057 D6); it is not an action, so the offer does not narrow it.
+  expect(keys(owner)).toEqual(['delegate', 'status_note', 'team_note']);
   // A Bot Turn without owner authority gets only the `turn` list.
-  expect(keys(outcomeSchema('main', state, { ...turn, authority: 'bot' }, ['default'], [], offer))).toEqual(['delegate']);
-  expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema: owner }, { delegate: [{ to: 'main', request: 'Look' }] }).ok).toBe(true);
+  expect(keys(outcomeSchema('main', state, { ...turn, authority: 'bot' }, ['default'], [], offer))).toEqual(['delegate', 'status_note']);
+  expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema: owner }, { delegate: [{ to: 'main', title: 'Task', request: 'Look' }] }).ok).toBe(true);
   expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema: owner }, { ask_user: [{ question: 'Why?', answerKind: 'text' }] }).ok).toBe(false);
   // An empty list removes every action of that kind.
-  expect(keys(outcomeSchema('main', state, turn, ['default'], [], outcomeOffer({ actions: { turn: [], main: [] } })))).toEqual([]);
+  expect(keys(outcomeSchema('main', state, turn, ['default'], [], outcomeOffer({ actions: { turn: [], main: [] } })))).toEqual(['status_note']);
 });
 
 it('offers new_bot_* room members only when the Main Bot list offers create_bot', () => {
@@ -113,7 +115,7 @@ it('keeps both bounds with the most confirmable actions, eight long time zones a
   const schema = outcomeSchema('main', stateOf({}), undefined, ['default'], routineViews('main', 8, 'report'), outcomeOffer({ timeZones: LONG_ZONES, confirmable }));
   expect(Buffer.byteLength(JSON.stringify(schema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
   // The figure of the CONFIRMABLE_MAX comment.
-  expect(Buffer.byteLength(JSON.stringify(schema))).toBe(10_898);
+  expect(Buffer.byteLength(JSON.stringify(schema))).toBe(10_961);
   expect(protocol.resultOutcomeMaxBytes(schema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);
   expect(schema.properties!.confirmable_action!.items!.oneOf).toHaveLength(CONFIRMABLE_MAX);
 });
@@ -140,13 +142,13 @@ it('freezes the offer of BotOptions.outcome, and a new offer changes only Turns 
   expect(() => open({ timeZones: ['Mars/Olympus'] })).toThrow('Invalid time zone Mars/Olympus');
   expect(() => open({ confirmable: [{ action: 'a', draft: { type: 'object' }, runDeadlineMs: 60_000 }] })).toThrow(protocol.BotTurnOutcomeSchemaError);
   bot = open({ actions: { turn: ['delegate', 'ask_user'], main: [] } });
-  const first = await bot.input('k1', 'Hello');
-  expect(keys(bot.snapshot().schemas[first]!)).toEqual(['delegate', 'ask_user']);
+  const first = await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() });
+  expect(keys(bot.snapshot().schemas[first]!)).toEqual(['delegate', 'ask_user', 'status_note']);
   await bot.close(); bot = undefined;
   bot = open({ actions: { turn: ['delegate'], main: [] } });
-  const second = await bot.input('k2', 'Hello again');
+  const second = await bot.input('k2', 'Hello again', { threadId: bot.mainThreadId() });
   expect({ first: keys(bot.snapshot().schemas[first]!), second: keys(bot.snapshot().schemas[second]!) })
-    .toEqual({ first: ['delegate', 'ask_user'], second: ['delegate'] });
+    .toEqual({ first: ['delegate', 'ask_user', 'status_note'], second: ['delegate', 'status_note'] });
 });
 
 const BROWSER: OutcomeOffer['confirmable'] = [{ action: 'browser_run', runDeadlineMs: 60_000, draft: { type: 'object', additionalProperties: false,
@@ -158,15 +160,15 @@ const actionsOf = (schema: Schema) => {
 
 it('setOffer replaces the offer for Turns frozen after it, and refuses an offer it cannot take without changing anything', async () => {
   bot = open({ confirmable: BROWSER });
-  const first = await bot.input('k1', 'Hello');
+  const first = await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() });
   await expect(bot.setOffer({ timeZones: ['Mars/Olympus'] })).rejects.toThrow('Invalid time zone Mars/Olympus');
   await expect(bot.setOffer({ confirmable: [{ action: 'a', draft: { type: 'object' }, runDeadlineMs: 60_000 }] })).rejects.toThrow(protocol.BotTurnOutcomeSchemaError);
-  const second = await bot.input('k2', 'Hello again');
+  const second = await bot.input('k2', 'Hello again', { threadId: bot.mainThreadId() });
   await bot.setOffer({ confirmable: [...BROWSER!, ...DEFAULT_CONFIRMABLE], actions: { turn: ['confirmable_action'], main: [] } });
-  const third = await bot.input('k3', 'And again');
+  const third = await bot.input('k3', 'And again', { threadId: bot.mainThreadId() });
   const schemas = bot.snapshot().schemas;
   expect([first, second, third].map(id => actionsOf(schemas[id]!))).toEqual([['browser_run'], ['browser_run'], ['browser_run', 'send_message']]);
-  expect(keys(schemas[third]!)).toEqual(['confirmable_action']);
+  expect(keys(schemas[third]!)).toEqual(['confirmable_action', 'status_note']);
   expect(keys(schemas[first]!)).toContain('delegate');
 });
 
@@ -178,15 +180,15 @@ it('draftChoices narrows the draft enums of each Turn as it freezes, per Bot, wi
     return observation ? { browser_run: { basedOn: [observation, 'fresh'] } } : {};
   });
   const basedOn = (turnId: string) => bot!.snapshot().schemas[turnId]!.properties!.confirmable_action!.items!.properties!.draft!.properties!.basedOn!.enum;
-  const fresh = await bot.input('k1', 'Open the page');
+  const fresh = await bot.input('k1', 'Open the page', { threadId: bot.mainThreadId() });
   observation = 'obs-1';
-  const later = await bot.input('k2', 'Click the button');
+  const later = await bot.input('k2', 'Click the button', { threadId: bot.mainThreadId() });
   expect({ fresh: basedOn(fresh), later: basedOn(later) }).toEqual({ fresh: ['fresh'], later: ['obs-1', 'fresh'] });
   expect(asked).toEqual(['main', 'main']);
 });
 
 it('draftChoices that the offer cannot take fail the pass, and the Turn does not freeze', async () => {
   bot = open({ confirmable: BROWSER }, () => ({ browser_run: { url: ['https://example.com'] } }));
-  await expect(bot.input('k1', 'Open the page')).rejects.toThrow('The browser_run draft declares no top-level string enum url');
+  await expect(bot.input('k1', 'Open the page', { threadId: bot.mainThreadId() })).rejects.toThrow('The browser_run draft declares no top-level string enum url');
   expect(bot.snapshot().schemas).toEqual({});
 });

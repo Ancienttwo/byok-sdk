@@ -1,3 +1,4 @@
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -56,8 +57,8 @@ async function hostedCards(): Promise<CardSubject> {
 function queueTurns(state: CollaborationState): void {
   Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
   state.cards.c1!.expiresAt = Number.MAX_SAFE_INTEGER;
-  state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
-  state.turns.q2 = { id: 'q2', root: 'q1', botId: 'main', source: 'continuation', request: 'Next', hop: 0, status: 'queued', authority: 'owner' };
+  state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
+  state.turns.q2 = { id: 'q2', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'continuation', request: 'Next', hop: 0, status: 'queued', authority: 'owner' };
 }
 const intentRow = async (scope: string, turnId: string) => (await opened!.pool.query<{ source: string; input: string; wait_until: string;
   cancel_reason: string | null; conclusion: string | null }>(
@@ -269,7 +270,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
       });
       // The chain exists before the seed runs again, so the frozen schema of `t1` offers its Main Bot cancel.
       await h.change(state => {
-        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', source: 'user', request: 'First', hop: 0, status: 'processing', authority: 'owner' };
+        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'First', hop: 0, status: 'processing', authority: 'owner' };
         chain('running')(state);
         seedCollaboration(state);
       });
@@ -327,7 +328,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
     await h.change(state => {
       queueTurns(state);
       const id = `occurrence:${hash('no occurrence row')}`;
-      state.turns[id] = { id, root: id, botId: 'main', source: 'routine', request: 'Daily', hop: 0, status: 'queued', authority: 'owner' };
+      state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), source: 'routine', request: 'Daily', hop: 0, status: 'queued', authority: 'owner' };
     });
     const before = await h.stored();
     await expect(h.sync()).rejects.toThrow('Host occurrence not found');

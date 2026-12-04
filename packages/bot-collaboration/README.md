@@ -52,6 +52,7 @@ Read `inboundDispositions` for the destination of every inbound human message
 ([Inbound disposition](#inbound-disposition-1229)).
 Read `snapshot` or upload K4 projections with `core.flushProjections`.
 Read `inputRoot` to learn whether an `input` committed ([Input root](#input-root-1407)).
+Every input names its thread; see [Threads](#threads-2712).
 
 The execution template selects this Bot's Agent. It must use a runtime profile
 without external-effect connector tools or ambient credentials. Required MCP
@@ -207,7 +208,7 @@ returned by the same Server's `blobs.uploadInputImage`.
 
 ```ts
 const image = await server.blobs.uploadInputImage({ bytes, contentType: 'image/png' });
-const turnId = await bot.input(messageId, { request: 'Describe this image.', images: [image] });
+const turnId = await bot.input(messageId, { request: 'Describe this image.', images: [image] }, { threadId: bot.mainThreadId(botId) });
 ```
 
 When present, `images` must contain 1–16 refs. Replaying the same input key
@@ -229,14 +230,64 @@ and admit a new input with a new key.
 ### Input root (#1407)
 
 `input` commits first and then runs a pass, so it can reject with a drain error
-after the input committed, and the Turn still runs. `inputRoot(key, botId)` is
-read-only: it returns the id that `input` returns for that key and Bot, from the
+after the input committed, and the Turn still runs. `inputRoot(key, { threadId })` is
+read-only: it returns the id that `input` returns for that key and thread, from the
 input's command record, or `undefined` when no input with that key committed.
 It runs no pass, writes nothing and does not change the K8 revision, so it
 gives the same answer after a restart. A record that retention moved still
 answers until its row expires; the key then reads as not committed. The call
 checks no principal or input identity. A replay of `input` checks the principal,
 request text and images.
+
+## Threads (#2712)
+
+[ADR-057](../../docs/adr/ADR-057-bot-threads.md) gives each Bot many threads.
+They share the Bot's Agent, home, memory and one writer queue, so a Bot runs
+one Turn at a time across its threads; parallel work goes to other Bots by
+delegation. The spec chapter is
+[K8 Bot threads](../../docs/spec.md#k8-bot-threads-2712).
+
+```ts
+const main = bot.mainThreadId(botId);
+await bot.input(messageId, 'Summarise the market', { threadId: main });
+const trip = await bot.openThread(botId, { requestId: clientRequestId, title: 'Trip' });
+await bot.input(firstKey, 'Book the flights', { threadId: trip });
+bot.threadStatus(trip, viewer); // { threadId, status, reason?, note? }
+await bot.markThreadViewed(trip);
+await bot.closeThread(trip);
+```
+
+- `threads(botId)` lists a Bot's threads. `origin` is `main` (one per Bot,
+  never closed), `owner` (`openThread`), `bot` (the `open_thread` action),
+  `delegation` (the delegate's side of a cross-Bot request) or `routine` (one
+  per routine).
+- `openThread` creates the thread only and returns its id; the same
+  `requestId` returns the same thread. The first message is an ordinary
+  `input`.
+- Each thread is a mailbox. Inputs coalesce per thread. A Turn's ContextPack,
+  refused actions, questions, cards and `cancel_delegation` choices come from
+  its own thread. An `answer` stays in its question's thread.
+- `closeThread` refuses `main` (`main_thread`) and an active routine's thread
+  (`routine_open`). Queued Turns are cancelled, the running Turn finishes but
+  its new Turns, threads and forwards are refused with `thread_closed`, cards
+  expire, questions close, the thread's delegations are cancelled and its open
+  batch is dropped. `reopenThread` restores only the thread. An input to a
+  closed thread throws `ThreadError` with `thread_closed`.
+- `forward(ref, { botId, threadId, note?, body? })` quotes one message, an
+  owner input or a Bot reply, into a thread as a new root, once per
+  `(ref, thread)`. A forward never raises authority: a forwarded Bot reply
+  runs with bot authority and gets no management actions. Its `body` must match
+  the reply's `contentHash`.
+- The Bot can `open_thread` (at most 4 per root and 8 open `bot` threads per
+  Bot) and `forward_to_thread` its current owner input to one of its 8 most
+  recently active open threads. These Turns queue behind owner input.
+- `threadStatus` is the only status: `resolved`, `needs_you`, `working`,
+  `waiting` (the reason names the queue item ahead), `ready_for_review` (a
+  Turn ended after `markThreadViewed`) or `idle`, with the Bot's `status_note`
+  when no structural reason applies. `./rules` exports the same pure
+  `threadStatus(thread, facts)` and the host-kit `threadFacts`.
+- IM carries only `main`. Pass `threadLink` in `ChannelOptions` to send a
+  notice with the thread's title and link for the other threads.
 
 ## Reply visibility
 
@@ -278,6 +329,11 @@ example when the daemon stops before its outcome commits.
   can pass the check above.
 
 ## Ledger compatibility
+
+The K8 ledger is format 4 (`K8_FORMAT`, #2712): every Bot has its `main`
+thread and every Turn its `threadId`. A format 3 ledger is refused at open with
+`HostStoreFormatError` and left unchanged; there is no migrator. Open a new
+ledger file at a new path.
 
 `inspectLedger` reads a private snapshot and refuses a potentially hot rollback
 journal instead of recovering it on that copy. Stop the ledger owner and recover
@@ -367,8 +423,9 @@ gets. An offer without `actions.turn` keeps
 Questions support text and single choice. An answer creates an `answer` turn.
 It is a new user input with its own stable budget root. Replaying the same
 answer does not reset that budget. The rules that read only the outcome are
-`bot-turn-outcome.v1` contract rules (#1374, #1375): blank model text after
-`trim()`, a repeated option id, delegate target, `create_bot` localId,
+`bot-turn-outcome.v2` contract rules (#1374, #1375): blank model text after
+`trim()`, a repeated option id, delegate target, `create_bot` or `open_thread`
+localId, `forward_to_thread` item,
 cancel id, room member or weekday, a `create_room` admin outside its members,
 an update that changes nothing, and an invalid schedule. The device refuses
 such an outcome on `submit_result`, and the Host refuses it whole.
@@ -552,7 +609,7 @@ which actions the Bot may take.
   `sealedRoutine: { routineId, definitionVersion }`. The sync freezes it from
   the Host's `sealedTemplate` lookup: the Bot's execution template with
   `sealing`, the template byte for byte as `sealed`, and `routineRef`, with no
-  `instruction`, no history and the plaintext `bot-turn-outcome.v1` contract.
+  `instruction`, no history and the plaintext `bot-turn-outcome.v2` contract.
   K4 then promotes it as a sealed occurrence intent.
 - A Turn whose template is missing (`sealed_routine_template_missing`), or
   whose Bot Agent revision differs from the one the template is sealed for
@@ -955,15 +1012,17 @@ storage and K8 retention are #798.
 
 With the `history` option, the ContextPack history of a Bot Turn comes from an
 external authority, not from this ledger (#739 D1, #606). Before a Bot Turn
-freezes its offer, the Host reads the Bot's earlier history outside the ledger
+freezes its offer, the Host calls `history({ botId, threadId, turnId })` and
+reads the thread's earlier history outside the ledger
 transaction. Then one transaction freezes the offer with those rows. The
 transaction freezes only a Turn that still has no offer.
 
-- The authority returns rows in the ContextPack row shape: `id`, `root`,
+- The authority returns rows in the ContextPack row shape: `id`, `threadId`, `root`,
   `source`, `request`, `hop`, `status`, optional `conclusion`,
   `outcomeSummary`, and optional `reply`, the reply text that the user saw for
   that Turn (#1318). Rows in another shape are refused, as is a `reply` that
-  is not a string.
+  is not a string, and so is the whole history when one row names another
+  thread (#2712). A dream reads with `threadId: null` and gets every thread.
 - `historyRowFromTurn` builds one row from a `bot-turn:<id>` projection value
   and the caller's `reply`, so the authority does not derive `outcomeSummary`
   itself. `contextTurns` checks rows in this shape and returns them as
@@ -1150,8 +1209,8 @@ neither the history nor the team authority.
 The supplied Agent template is the initial Main Bot. A team can have multiple
 Main Bots. `setMainBot(botId, value)` is an owner API. The Host must authenticate
 its owner APIs before calling them, unless it passes a verified principal
-([IM channel input](#im-channel-input)). `input(key, request, botId)` selects a Bot.
-The default is the initial Main Bot. Ordinary turns keep the K8a actions.
+([IM channel input](#im-channel-input)). `input(key, request, { threadId })` selects a
+Bot by its thread; there is no default. Ordinary turns keep the K8a actions.
 
 Give the Host the real server home projection API. Install
 `createBotPersonaProjection()` as the daemon's `agentHome.projection` consumer.
@@ -1231,7 +1290,7 @@ changes the setting, and only inbound messages that arrive after it see the new
 value; an open root and an established seat keep their admission
 ([R6](../../docs/host-im-adapter.md#r6-structured-mentions)).
 
-A room turn is a fresh member Agent execution. It uses `bot-turn-outcome.v1`
+A room turn is a fresh member Agent execution. It uses `bot-turn-outcome.v2`
 with required `speech`, plus optional `room_call`. It has no messageEgress.
 `{ speech: { kind: 'post', text: 'Evidence' } }` writes shared history.
 `{ speech: { kind: 'pass' } }` is an explicit pass. Empty or blank speech,

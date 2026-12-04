@@ -10,6 +10,8 @@ import { applyManagement, roomFields } from './team';
 import { outcomeSchema, turnContext } from './schema';
 import { HISTORY_MAX_BYTES } from './rules/history';
 import { BOT_TURN_OUTCOME_CONTRACT, validateResultOutcome } from '@byok-sdk/protocol';
+import { addMainThread } from './rules/threads';
+import { mainThreadId } from './rules/threads';
 /** These cases do not read the room projections. */
 const noPublish = (): void => {};
 
@@ -19,7 +21,7 @@ function setup(count = 3, admin?: string) {
   for (let i = 0; i < count; i++) {
     const id = `b${i}`;
     state.team.bots[id] = { id, name: id, role: 'worker', persona: 'private', model: 'default', mainBot: i === 0,
-      archived: false, revision: '1', readyRevision: '1', execution: template('device', id) };
+      archived: false, revision: '1', readyRevision: '1', execution: template('device', id) }; addMainThread(state, id, 0);
   }
   state.team.rooms.r = { id: 'r', ...roomFields(state.team, { name: 'Room', members: Object.keys(state.team.bots), admin }), messages: [] };
   const rejected: string[] = [];
@@ -95,7 +97,7 @@ it('requires explicit speech, offers management only to Main Bots, and checks cu
   const main = outcomeSchema('b0', state, ordinary);
   expect(Object.keys(main.properties!)).toEqual(expect.arrayContaining(['create_bot', 'update_bot', 'delete_bot', 'create_room', 'team_note']));
   state.team.bots.b0!.mainBot = false;
-  applyManagement(state, 'b0', 'stale-role', { team_note: { text: 'forbidden' } }, { default: template('device') }, accept);
+  applyManagement(state, 'b0', 'stale-role', { team_note: { text: 'forbidden' } }, { default: template('device') }, accept, 0);
   expect(state.team.notes).toEqual([]);
   expect(rejected).toContain('team_note: Main Bot role required');
 });
@@ -138,7 +140,7 @@ it('windows excess room history with a notice and keeps other Bots private turns
   roomInput(state, 'context', 'r', 'Discuss', ['b1'], noPublish); advance();
   const turn = Object.values(state.turns)[0]!;
   state.team.notes.push({ id: 'note', text: 'Shared rule' });
-  state.turns.secret = { ...turn, id: 'secret', source: 'user', botId: 'b0', request: 'private owner message' };
+  state.turns.secret = { ...turn, id: 'secret', source: 'user', botId: 'b0', threadId: mainThreadId('b0'), request: 'private owner message' };
   expect(JSON.stringify(turnContext(state, turn))).not.toContain('private owner message');
   expect(JSON.stringify(turnContext(state, { ...turn, source: 'user' }))).not.toContain('private owner message');
   expect(turnContext(state, turn)).toHaveProperty('teamNotes', [{ id: 'note', text: 'Shared rule' }]);
@@ -167,24 +169,24 @@ it('refuses invalid room edits without partial room mutation', () => {
   const action = { localId: 'new_bot_1', name: 'New', role: 'Worker', persona: 'Persona', model: 'default' };
   applyManagement(state, 'b0', 'create', { create_bot: [action],
     create_room: [{ localId: 'new_room_1', name: 'Created', members: ['new_bot_1'] }],
-  }, { default: template('device') }, accept);
+  }, { default: template('device') }, accept, 0);
   expect(Object.values(state.team.bots)).toHaveLength(4);
   const created = Object.values(state.team.rooms).find(r => r.name === 'Created')!;
   expect(created.members).toEqual([Object.values(state.team.bots).find(b => b.name === 'New')!.id]);
   const prior = structuredClone(state.team.rooms.r);
   applyManagement(state, 'b0', 'bad-room', { update_room: [{ roomId: 'r', admin: created.members[0]!, announcement: 'Must not apply' }] },
-    { default: template('device') }, accept);
+    { default: template('device') }, accept, 0);
   expect(state.team.rooms.r).toEqual(prior);
   expect(rejected).toContain('update_room: Admin must be a room member');
 });
 
 it('bounds shared notes at twenty and preserves other valid actions after a refusal', () => {
   const { state, accept, rejected } = setup();
-  for (let i = 0; i < 21; i++) applyManagement(state, 'b0', `note-${i}`, { team_note: { text: `Note ${i}` } }, { default: template('device') }, accept);
+  for (let i = 0; i < 21; i++) applyManagement(state, 'b0', `note-${i}`, { team_note: { text: `Note ${i}` } }, { default: template('device') }, accept, 0);
   expect(state.team.notes).toHaveLength(20);
   expect(rejected).toContain('team_note: Team note limit is 20');
   applyManagement(state, 'b0', 'partial', { update_bot: [{ botId: 'absent', name: 'X' }], update_room: [{ roomId: 'r', announcement: 'Valid' }] },
-    { default: template('device') }, accept);
+    { default: template('device') }, accept, 0);
   expect(state.team.rooms.r!.announcement).toBe('Valid');
   expect(rejected).toContain('update_bot: Bot is archived or absent');
 });

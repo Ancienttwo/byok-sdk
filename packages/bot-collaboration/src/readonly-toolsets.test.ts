@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
 import { template } from './k4-fixtures.test-support';
 import { BotCollaboration } from './host';
+import { mainThreadId } from './rules/threads';
 
 let fixture: TestHost | undefined;
 let bot: BotCollaboration | undefined;
@@ -15,7 +16,7 @@ it('allows a Host-declared read-only toolset on a chat turn and owns its policy/
     readOnlyToolsets: policy, connector: { start: () => {} } });
   policy.push('market.trade');
   execution.payload.requiredToolsets.push('market.trade');
-  const id = await bot.input('market', 'Read market quotes');
+  const id = await bot.input('market', 'Read market quotes', { threadId: bot.mainThreadId() });
   expect(bot.core.intent(id)?.execution.payload.requiredToolsets).toEqual(['market.read']);
 });
 
@@ -42,10 +43,12 @@ it('shares default-deny admission across create and update without changing stat
   const models = { quotes: execution };
   const action = { localId: 'new_bot_1', name: 'Reader', role: 'Research', persona: 'Read only', model: 'quotes' };
   const state = stateOf({});
-  expect(() => createBot(state, 'task', action, models)).toThrow('not declared read-only');
+  expect(() => createBot(state, 'task', action, models, 0)).toThrow('not declared read-only');
   expect(Object.keys(state.team.bots)).toHaveLength(0);
-  const created = createBot(state, 'task', action, models, ['market.read']);
+  const created = createBot(state, 'task', action, models, 5, ['market.read']);
   expect(created.execution.payload.requiredToolsets).toEqual(['market.read']);
+  // ADR-057 D9: every Bot has its main thread from creation.
+  expect(state.threads[mainThreadId(created.id)]).toEqual({ id: mainThreadId(created.id), botId: created.id, title: 'Main', origin: 'main', state: 'open', createdAt: 5 });
   const revision = created.revision;
   expect(() => updateBot(state, { botId: created.id, name: 'Changed' }, models)).toThrow('not declared read-only');
   expect(created.revision).toBe(revision);
@@ -72,7 +75,7 @@ it('refuses recovery of outstanding frozen toolsets after the Bot changes models
   const execution = template(fixture.deviceId);
   execution.payload.requiredToolsets = ['market.read'];
   bot = new BotCollaboration(fixture.server, fixture.ledger, { botId: 'main', execution, readOnlyToolsets: ['market.read'], connector: { start: () => {} } });
-  const id = await bot.input('frozen', 'Read quotes');
+  const id = await bot.input('frozen', 'Read quotes', { threadId: bot.mainThreadId() });
   const taskId = bot.core.intent(id)!.taskId;
   await bot.close(); bot = undefined;
   const safe = template(fixture.deviceId);
@@ -158,7 +161,7 @@ it('owns runtime policy updates and refuses removal until the Bot clears its too
   await bot.applyTeam({ revision: 1, bots: [{ ...main, profileRevision: '1', toolsets: ['market.read'] }] });
   await bot.personaReady('main', '1');
   await expect(bot.setReadOnlyToolsets([])).rejects.toThrow('market.read');
-  const id = await bot.input('frozen', 'Read quotes');
+  const id = await bot.input('frozen', 'Read quotes', { threadId: bot.mainThreadId() });
   expect(bot.core.intent(id)?.execution.payload.requiredToolsets).toEqual(['market.read']);
   expect(bot.core.intent(id)?.conclusion).toBeUndefined();
 

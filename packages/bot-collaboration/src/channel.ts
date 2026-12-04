@@ -37,6 +37,11 @@ export interface ChannelOptions {
   self?: Record<string, readonly string[]>;
   /** Business send deadline. The default is 15 seconds. */
   sendTimeoutMs?: number;
+  /**
+   * ADR-057 D4a: the app link of a thread. The channel carries only each Bot's `main` thread; a Turn of another thread sends
+   * one notice with the thread title and this link. Absent: such Turns send nothing to the channel.
+   */
+  threadLink?: (threadId: string) => string;
 }
 /**
  * Optional last argument of the owner APIs and `roomInput`. Its length tells an omitted principal

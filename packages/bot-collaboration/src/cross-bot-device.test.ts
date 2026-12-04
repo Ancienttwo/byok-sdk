@@ -16,7 +16,7 @@ async function finishLocal(id: string, document: unknown = {}) {
 }
 
 async function createRemoteBot() {
-  const root = await t.host().input('create-remote', 'Create a Bot on the second device');
+  const root = await t.host().input('create-remote', 'Create a Bot on the second device', { threadId: t.host().mainThreadId() });
   await finishLocal(root, { create_bot: [{ localId: 'new_bot_1', name: 'Remote reviewer', role: 'Reviewer', persona: 'Check the totals.', model: 'remote' }] });
   const botId = Object.keys(t.host().snapshot().team.bots).find(id => id !== 'main')!;
   await vi.waitFor(async () => {
@@ -62,8 +62,8 @@ it('routes A -> B -> A through two enrolled daemons with separate homes and no H
   await expect(access(join(fixture.root, 'homes', 'agents', b))).rejects.toThrow();
   await expect(access(join(remote.root, 'host.sqlite'))).rejects.toThrow();
 
-  const root = await t.host().input('ask-remote', 'Ask the remote reviewer');
-  await finishLocal(root, { delegate: [{ to: b, request: 'Check the totals' }] });
+  const root = await t.host().input('ask-remote', 'Ask the remote reviewer', { threadId: t.host().mainThreadId() });
+  await finishLocal(root, { delegate: [{ to: b, title: 'Task', request: 'Check the totals' }] });
   const d = t.delegationOf(t.taskOf(root));
   await remoteRunning(d.id);
   const task = t.taskOf(d.id), intent = t.host().core.intent(d.id)!;
@@ -89,8 +89,8 @@ it('shows waiting_device, expires an unclaimed offline offer, and reports once a
   fixture = await openTeam({ routeMessages: true, secondDevice: true, now: () => now ?? Date.now() });
   const b = await createRemoteBot(), remote = fixture.secondDevice!;
   await stopRemote();
-  const root = await t.host().input('offline-remote', 'Ask the offline reviewer');
-  await finishLocal(root, { delegate: [{ to: b, request: 'Check when online' }] });
+  const root = await t.host().input('offline-remote', 'Ask the offline reviewer', { threadId: t.host().mainThreadId() });
+  await finishLocal(root, { delegate: [{ to: b, title: 'Task', request: 'Check when online' }] });
   const d = t.delegationOf(t.taskOf(root)), task = t.taskOf(d.id);
   expect(t.delegation(d.id)).toMatchObject({ status: 'waiting_device', toDeviceId: remote.deviceId });
   expect(await fixture.server.tasks.attempt(task)).toMatchObject({ status: 'offered', deviceId: remote.deviceId });
@@ -120,8 +120,8 @@ it('starts the same frozen offer when the second device returns before its deadl
   fixture = await openTeam({ routeMessages: true, secondDevice: true });
   const b = await createRemoteBot(), remote = fixture.secondDevice!;
   await stopRemote();
-  const root = await t.host().input('reconnect-remote', 'Ask the reviewer');
-  await finishLocal(root, { delegate: [{ to: b, request: 'Resume on reconnect' }] });
+  const root = await t.host().input('reconnect-remote', 'Ask the reviewer', { threadId: t.host().mainThreadId() });
+  await finishLocal(root, { delegate: [{ to: b, title: 'Task', request: 'Resume on reconnect' }] });
   const d = t.delegationOf(t.taskOf(root)), task = t.taskOf(d.id);
   expect(t.delegation(d.id).status).toBe('waiting_device');
   const frozen = structuredClone(fixture.ledger.snapshot().executions[task]!.input);
@@ -137,8 +137,8 @@ it('cancels a waiting_device delegation without a claim and delivers one cancell
   fixture = await openTeam({ routeMessages: true, secondDevice: true });
   const b = await createRemoteBot();
   await stopRemote();
-  const root = await t.host().input('cancel-offline', 'Ask the reviewer');
-  await finishLocal(root, { delegate: [{ to: b, request: 'Cancel before reconnect' }] });
+  const root = await t.host().input('cancel-offline', 'Ask the reviewer', { threadId: t.host().mainThreadId() });
+  await finishLocal(root, { delegate: [{ to: b, title: 'Task', request: 'Cancel before reconnect' }] });
   const d = t.delegationOf(t.taskOf(root));
   expect(t.delegation(d.id).status).toBe('waiting_device');
   await t.host().cancelDelegation(d.id);

@@ -46,7 +46,7 @@ it('freezes a Turn only after the Host reports its profile revision, and queues 
   await bot.applyTeam({ revision: 1, bots: [MAIN('5')] });
   expect(bot.snapshot().team).toMatchObject({ external: { revision: 1, persona: true }, homeOperations: [],
     bots: { main: { revision: '5', readyRevision: null, execution: { payload: { agentRef: { agentId: 'main', profileRevision: '5' } } } } } });
-  const first = await bot.input('k1', 'Hello');
+  const first = await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() });
   expect(frozen(first)).toBeUndefined();
   expect(submitted).toEqual([]);
   await bot.personaReady('main', '5');
@@ -62,7 +62,7 @@ it('waits for the new revision, and an older report does not ready it', async ()
   await bot.applyTeam({ revision: 2, bots: [MAIN('6', 'New persona')] });
   // The Bot keeps its last ready revision, so it stays a delegate target, and its Turns wait.
   expect(bot.snapshot().team.bots.main).toMatchObject({ revision: '6', readyRevision: '5', persona: 'New persona' });
-  const turnId = await bot.input('k1', 'Hello');
+  const turnId = await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() });
   await bot.personaReady('main', '5');
   expect(frozen(turnId)).toBeUndefined();
   expect(submitted).toEqual([]);
@@ -80,7 +80,7 @@ it('keeps the ready revision across a restart', async () => {
   await bot.close(); ledger!.close(); bot = ledger = undefined;
   bot = open();
   expect(bot.snapshot().team.bots.main).toMatchObject({ revision: '5', readyRevision: '5' });
-  const turnId = await bot.input('k1', 'Hello');
+  const turnId = await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() });
   expect(frozen(turnId)).toEqual({ agentId: 'main', profileRevision: '5' });
 });
 

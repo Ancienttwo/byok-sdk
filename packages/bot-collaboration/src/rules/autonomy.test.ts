@@ -4,6 +4,7 @@ import { applyTurnOutcome, type OutcomePorts, type OutcomeState } from './outcom
 import { outcomeSchema, type ContextState } from './schema';
 import { applySpeech, advanceRooms, roomInput, type RoomsState } from './rooms';
 import { autonomyOf, recordWouldDo, wouldDoRows, type Autonomy, type AutonomyGate, type AutonomyState } from './autonomy';
+import { addMainThread, mainThreadId } from './threads';
 /** These cases do not read the room projections. */
 const noPublish = (): void => {};
 
@@ -14,15 +15,16 @@ function setup(autonomy?: Autonomy, taskId = 'task') {
   const helper = { ...main, id: 'helper', name: 'Helper', mainBot: false };
   const state: OutcomeState & ContextState & AutonomyState = {
     team: { bots: { main, helper }, rooms: {}, rounds: {}, seats: {}, roots: {}, notes: [], homeOperations: [] },
-    turns: {}, budgets: {}, delegations: {}, batches: {}, units: {}, replies: {}, rejected: [], audit: [], schemas: {}, cards: {}, questions: {},
+    turns: {}, budgets: {}, delegations: {}, batches: {}, units: {}, replies: {}, rejected: [], audit: [], schemas: {}, cards: {}, questions: {}, threads: {}, threadViews: {}, sequence: 0,
   };
-  const turn = addTurn(state, { id: 't1', root: 't1', source: 'user', request: 'Work', botId: 'main', hop: 0, authority: 'owner' });
+  addMainThread(state, 'main', 0); addMainThread(state, 'helper', 0);
+  const turn = addTurn(state, { id: 't1', root: 't1', source: 'user', request: 'Work', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' });
   state.schemas.t1 = outcomeSchema('main', state, turn);
   const calls = { createRoutine: 0, updateRoutine: 0 };
   const published: string[] = [];
   const ports: OutcomePorts = {
     now: () => 1000, publish: key => { published.push(key); }, committed: { intent: () => undefined }, manage: () => {},
-    createRoutine: () => { calls.createRoutine++; }, updateRoutine: () => { calls.updateRoutine++; }, cancelRoutine: () => {},
+    createRoutine: () => { calls.createRoutine++; return 'routine'; }, updateRoutine: () => { calls.updateRoutine++; }, cancelRoutine: () => {},
   };
   return { state, turn, ports, calls, published, taskId };
 }
@@ -41,13 +43,13 @@ it('records a create_routine once for one outcome and creates no routine', () =>
 
 it('records a cross-Bot delegation but still applies a self continuation in observe', () => {
   const { state, ports } = setup();
-  applyTurnOutcome(state, 't1', 'task', { delegate: [{ to: 'helper', request: 'Check the totals' }, { to: 'main', request: 'Draft it' }] }, ports);
+  applyTurnOutcome(state, 't1', 'task', { delegate: [{ to: 'helper', title: 'Task', request: 'Check the totals' }, { to: 'main', title: 'Task', request: 'Draft it' }] }, ports);
   expect(Object.values(state.delegations)).toEqual([]);
   expect(state.batches).toEqual({});
   expect(Object.values(state.turns).filter(row => row.source === 'bot_request')).toEqual([]);
-  expect(state.budgets.t1).toEqual({ continuation: 1, delegation: 0 });
+  expect(state.budgets.t1).toEqual({ continuation: 1, delegation: 0, thread: 0 });
   expect(Object.values(state.turns).filter(row => row.source === 'continuation')).toHaveLength(1);
-  expect(wouldDoRows(state)).toEqual([expect.objectContaining({ action: 'delegate', index: 0, detail: { to: 'helper', request: 'Check the totals' } })]);
+  expect(wouldDoRows(state)).toEqual([expect.objectContaining({ action: 'delegate', index: 0, detail: { to: 'helper', title: 'Task', request: 'Check the totals' } })]);
 });
 
 it('records a room_call in observe while the accepted speech stays, and creates no seat', () => {

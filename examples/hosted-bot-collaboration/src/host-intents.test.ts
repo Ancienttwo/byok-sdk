@@ -1,3 +1,4 @@
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { RetiredIntentIdentityError, taskId, type FrozenInput, type FrozenSubmitPort, type IntentInput } from '@byok-sdk/server/execution-core';
@@ -80,7 +81,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H Host intents on real Postgres (#9
   /** A queued user Turn `id` of the Main Bot, frozen by the sync. */
   async function turn(store: HostedCollaborationStore, scope: string, id: string): Promise<void> {
     await store.seed(scope, state => {
-      state.turns[id] = { id, root: id, botId: 'main', source: 'user', request: 'Hello', hop: 0, status: 'queued', authority: 'owner' };
+      state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'Hello', hop: 0, status: 'queued', authority: 'owner' };
     });
     await sync(store, scope);
   }

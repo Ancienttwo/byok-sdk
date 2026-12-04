@@ -2,15 +2,25 @@ import {
   RESULT_OUTCOME_MAX_BYTES, RESULT_SCHEMA_MAX_BYTES, checkResultSchema, type ResultSchema,
   resultOutcomeMaxBytes,
 } from './result-schema.js';
-import { BOT_TURN_OUTCOME_CONTRACT } from './bot-turn-outcome-contract.js';
+import { BOT_TURN_OUTCOME_CONTRACT, unknownSdkResultContract } from './bot-turn-outcome-contract.js';
 import { ROUTINE_DAYS_OF_WEEK, type RoutineDayOfWeek } from './routine-schedule.js';
 
-export { BOT_TURN_OUTCOME_CONTRACT };
+export { BOT_TURN_OUTCOME_CONTRACT, unknownSdkResultContract };
 
 /** Code-point and item caps for Bot turn outcomes. */
 export const BOT_TURN_OUTCOME_LIMITS = Object.freeze({
   delegateMaxItems: 2,
   delegateRequestMaxLength: 1_000,
+  /** Also the title of the B-side `delegation` thread. */
+  delegateTitleMaxLength: 80,
+  openThreadMaxItems: 4,
+  threadTitleMaxLength: 80,
+  threadRequestMaxLength: 1_000,
+  forwardToThreadMaxItems: 4,
+  /** The Host enumerates at most this many target threads: the Bot's most recently active open threads. */
+  forwardTargetsMaxItems: 8,
+  forwardNoteMaxLength: 300,
+  statusNoteMaxLength: 120,
   cancelDelegationMaxItems: 2,
   askUserQuestionMaxLength: 400,
   askUserOptionsMaxItems: 6,
@@ -62,7 +72,7 @@ export class BotTurnOutcomeSchemaError extends Error {
 /**
  * Field types, ranges and enums only. The combinations (daysOfWeek and
  * dayOfMonth never together, month needs dayOfMonth), repeated days and
- * dates a month never has are bot-turn-outcome.v1 contract rules
+ * dates a month never has are bot-turn-outcome.v2 contract rules
  * (checkRoutineSchedule).
  */
 function schedule(timeZones: NonEmptyIds): ResultSchema {
@@ -88,9 +98,33 @@ function roomFields(members: NonEmptyIds): Record<string, ResultSchema> {
  * (e.g. "new_bot_1"), so a same-outcome reference is also an enum member.
  */
 export const botTurnOutcomeFragments = {
-  /** `to` lists this Bot first: delegating to yourself is a continuation. The contract refuses a repeated `to`. */
+  /**
+   * `to` lists this Bot first: delegating to yourself is a continuation. The contract refuses a repeated `to`. `title` names
+   * the B-side `delegation` thread; a continuation ignores it.
+   */
   delegate(o: { to: NonEmptyIds }): ResultSchema {
-    return list(closed({ to: oneOfIds(o.to), request: text(L.delegateRequestMaxLength) }, ['to', 'request']), L.delegateMaxItems);
+    return list(closed({ to: oneOfIds(o.to), title: text(L.delegateTitleMaxLength), request: text(L.delegateRequestMaxLength) },
+      ['to', 'title', 'request']), L.delegateMaxItems);
+  },
+  /** New threads of this Bot. `localIds` are Host slots. The contract refuses a repeated localId. */
+  openThread(o: { localIds: NonEmptyIds }): ResultSchema {
+    return list(closed({ localId: oneOfIds(o.localIds), title: text(L.threadTitleMaxLength), request: text(L.threadRequestMaxLength) },
+      ['localId', 'title', 'request']), L.openThreadMaxItems);
+  },
+  /**
+   * Owner-input Turns only. `messageRefs` are the input ids of this Turn; `threadIds` are at most forwardTargetsMaxItems
+   * open threads of this Bot. The contract refuses a repeated (messageRef, threadId) pair.
+   */
+  forwardToThread(o: { messageRefs: NonEmptyIds; threadIds: NonEmptyIds }): ResultSchema {
+    if (o.threadIds.length > L.forwardTargetsMaxItems) {
+      throw new BotTurnOutcomeSchemaError('not-subset', `forward targets are at most ${L.forwardTargetsMaxItems}`);
+    }
+    return list(closed({ messageRef: oneOfIds(o.messageRefs), threadId: oneOfIds(o.threadIds), note: text(L.forwardNoteMaxLength) },
+      ['messageRef', 'threadId']), L.forwardToThreadMaxItems);
+  },
+  /** A short note the Host shows on the thread when it has no structural status reason. It never sets the status. */
+  statusNote(): ResultSchema {
+    return text(L.statusNoteMaxLength);
   },
   /** Owner-authorized Main Bot turns only. The Host lists open delegations. The contract refuses a repeated delegationId. */
   cancelDelegation(o: { delegationIds: NonEmptyIds }): ResultSchema {
@@ -179,7 +213,8 @@ export const botTurnOutcomeFragments = {
 
 export type BotTurnOutcomeKind =
   | 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine'
-  | 'speech' | 'room_call' | 'create_bot' | 'update_bot' | 'delete_bot' | 'create_room' | 'update_room' | 'team_note';
+  | 'speech' | 'room_call' | 'create_bot' | 'update_bot' | 'delete_bot' | 'create_room' | 'update_room' | 'team_note'
+  | 'open_thread' | 'forward_to_thread' | 'status_note';
 
 /**
  * Host composition: pick fragments, freeze the result in the offer. Refuses a
@@ -215,7 +250,9 @@ export function composeBotTurnOutcomeSchema(
 
 export type BotTurnOutcomeFragments = Partial<Readonly<Record<BotTurnOutcomeKind, ResultSchema>>>;
 
-export interface DelegateAction { readonly to: string; readonly request: string }
+export interface DelegateAction { readonly to: string; readonly title: string; readonly request: string }
+export interface OpenThreadAction { readonly localId: string; readonly title: string; readonly request: string }
+export interface ForwardToThreadAction { readonly messageRef: string; readonly threadId: string; readonly note?: string }
 export interface CancelDelegationAction { readonly delegationId: string }
 export type AskUserAction =
   | { readonly question: string; readonly answerKind: 'text' }
@@ -224,7 +261,7 @@ export type AskUserAction =
 export interface ConfirmableAction<Draft = unknown> { readonly action: string; readonly summary: string; readonly draft: Draft }
 /**
  * No day field: every day. daysOfWeek and dayOfMonth never appear together;
- * month needs dayOfMonth. The bot-turn-outcome.v1 contract enforces this, so
+ * month needs dayOfMonth. The bot-turn-outcome.v2 contract enforces this, so
  * an outcome that passed validateResultOutcome has this type.
  */
 export type RoutineScheduleFields =
@@ -264,4 +301,7 @@ export interface BotTurnOutcome {
   readonly create_room?: readonly CreateRoomAction[];
   readonly update_room?: readonly UpdateRoomAction[];
   readonly team_note?: TeamNoteAction;
+  readonly open_thread?: readonly OpenThreadAction[];
+  readonly forward_to_thread?: readonly ForwardToThreadAction[];
+  readonly status_note?: string;
 }

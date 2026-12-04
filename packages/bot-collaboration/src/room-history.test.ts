@@ -26,7 +26,7 @@ async function finish(id: string, document: unknown) {
 /** A team with one more Bot and a room of both. The Host then restarts with the room history authority, if one is given. */
 async function open(roomHistory: TestTeam['botOptions']['roomHistory'], now?: () => number) {
   fixture = await openTeam({ now });
-  const created = await host().input('create', 'Create a Bot and a room');
+  const created = await host().input('create', 'Create a Bot and a room', { threadId: host().mainThreadId() });
   await finish(created, { create_bot: [{ localId: 'new_bot_1', name: 'Bot 1', role: 'Reviewer', persona: 'Persona 1', model: 'default' }],
     create_room: [{ localId: 'new_room_1', name: 'Room', members: ['main', 'new_bot_1'] }] });
   const other = Object.keys(host().snapshot().team.bots).find(id => id !== 'main')!, room = Object.values(host().snapshot().team.rooms)[0]!;
@@ -93,7 +93,7 @@ it('counts a room read still open at the seat deadline as failed, so the seat ex
   expect(host().snapshot().team.seats[seat]).toMatchObject({ status: 'busy', released: true });
   expect(host().snapshot().turns[seat]).toMatchObject({ status: 'failed', conclusion: 'expired' });
   // The exclusive queue is free: an unrelated input still commits.
-  await expect(host().input('after', 'Still working')).resolves.toEqual(expect.any(String));
+  await expect(host().input('after', 'Still working', { threadId: host().mainThreadId() })).resolves.toEqual(expect.any(String));
 });
 
 it('releases a seat whose room read never succeeds at its deadline', async () => {

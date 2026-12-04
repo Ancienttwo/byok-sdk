@@ -10,6 +10,7 @@ import { deliverRoutine, routineOf, seedRoutine } from './routines.test-support'
 import { botLedgerOptions } from './compaction';
 import { DeviceSwitchingError } from './migration';
 import { DeviceModeError } from './topology';
+import { addMainThread, mainThreadId } from './rules/threads';
 
 // #957 (§4.1): L as the old owner of a device switch. The freeze, the refusals, the hold, the drain, commit and abort.
 let fixture: TestHost | undefined;
@@ -37,9 +38,9 @@ async function setup(rest: Partial<BotOptions> = {}): Promise<BotCollaboration> 
   bot = new BotCollaboration(fixture.server, fixture.ledger, options());
   // A second Bot on another device, and a room with both Bots. Test fixture: the Main Bot applies its actions (#1229).
   fixture.ledger.transaction(s => {
-    const team = stateOf(s.application).team;
+    const state = stateOf(s.application), team = state.team;
     team.bots.main!.autonomy = 'auto';
-    team.bots.b = { ...structuredClone(team.bots.main!), id: 'b', name: 'B', mainBot: false, execution: template(OTHER, 'b') };
+    team.bots.b = { ...structuredClone(team.bots.main!), id: 'b', name: 'B', mainBot: false, execution: template(OTHER, 'b') }; addMainThread(state, 'b', 0);
     team.rooms.room = { id: 'room', ...roomFields(team, { name: 'Room', members: ['main', 'b'] }), messages: [] };
   });
   return bot;
@@ -47,7 +48,7 @@ async function setup(rest: Partial<BotOptions> = {}): Promise<BotCollaboration> 
 const device = () => fixture!.deviceId;
 /** A Turn that a path the freeze does not refuse adds, such as a Bot outcome that delegates. */
 const seedTurn = (id: string, botId = 'main') => fixture!.ledger.transaction(s => {
-  addTurn(stateOf(s.application), { id, root: id, source: 'user', request: 'work', botId, hop: 0, authority: 'owner' });
+  addTurn(stateOf(s.application), { id, root: id, source: 'user', request: 'work', botId, threadId: mainThreadId(botId), hop: 0, authority: 'owner' });
 });
 const hostInput = (key: string, deviceId: string): IntentInput => ({ key, source: 'user', execution: template(deviceId, 'research'), waitUntil: now() + 600_000 });
 const stored = () => JSON.stringify(fixture!.ledger.snapshot());
@@ -106,8 +107,8 @@ it('refuses each entry that can create execution on the frozen device with devic
   await bot!.freezeForSwitch(device(), 0);
   const before = stored();
   const refusal = { code: 'device_switching', deviceId: device(), target: 'H', revision: 1 };
-  await expect(bot!.input('k1', 'hello')).rejects.toMatchObject(refusal);
-  await expect(bot!.input('k1', 'hello')).rejects.toBeInstanceOf(DeviceSwitchingError);
+  await expect(bot!.input('k1', 'hello', { threadId: bot!.mainThreadId() })).rejects.toMatchObject(refusal);
+  await expect(bot!.input('k1', 'hello', { threadId: bot!.mainThreadId() })).rejects.toBeInstanceOf(DeviceSwitchingError);
   await expect(bot!.receive({ channel: 'fake', platformMessageId: 'm1', conversation: { kind: 'direct', id: 'main' },
     sender: { id: 'owner', kind: 'human' }, text: 'hello', mentions: [] })).rejects.toMatchObject(refusal);
   // A room input can seat any Bot member, so one member on the frozen device refuses it.
@@ -117,7 +118,7 @@ it('refuses each entry that can create execution on the frozen device with devic
   // Work on the other device still starts.
   await bot!.enqueueHostIntent(hostInput('host-2', OTHER), 'research');
   expect(bot!.core.intent('host-2')).toMatchObject({ execution: { deviceId: OTHER } });
-  const turn = await bot!.input('k2', 'hello', 'b');
+  const turn = await bot!.input('k2', 'hello', { threadId: bot!.mainThreadId('b') });
   expect(bot!.core.intent(turn)).toMatchObject({ execution: { deviceId: OTHER } });
 });
 
@@ -136,7 +137,7 @@ it('holds a Turn that reaches the sync during the freeze, ends the pass, and run
   expect(await bot!.abortSwitch(device(), 1)).toEqual({ mode: 'L', revision: 2 });
   expect(bot!.snapshot().turns.t1!.held).toBeUndefined();
   expect(bot!.core.intent('t1')).toBeDefined();
-  await bot!.input('k1', 'hello');
+  await bot!.input('k1', 'hello', { threadId: bot!.mainThreadId() });
 });
 
 it('refuses a routine slot during the freeze so K4 records nothing, and runs the slot after the abort', async () => {
@@ -185,9 +186,9 @@ it('counts a home write whose send failed as sent, so the switch waits for its r
 
 it('drains the device: lists and cancels its open work, keeps a tried intent until its terminal, then commits to H', async () => {
   await setup();
-  const live = await bot!.input('k1', 'hello');
+  const live = await bot!.input('k1', 'hello', { threadId: bot!.mainThreadId() });
   const session = await running(live);
-  await bot!.input('k2', 'hello', 'b');
+  await bot!.input('k2', 'hello', { threadId: bot!.mainThreadId('b') });
   await bot!.freezeForSwitch(device(), 0);
   seedTurn('queued');
   await expect(bot!.drainForSwitch(OTHER)).rejects.toThrow('not switching');
@@ -212,14 +213,14 @@ it('refuses the device for good after the commit, also in a new Host over the sa
   await bot!.freezeForSwitch(device(), 0);
   await bot!.commitSwitch(device(), 1, await exportDomain());
   const owned = { code: 'device_not_bound', reason: 'mode', deviceId: device(), revision: 2 };
-  await expect(bot!.input('k1', 'hello')).rejects.toMatchObject(owned);
-  await expect(bot!.input('k1', 'hello')).rejects.toBeInstanceOf(DeviceModeError);
+  await expect(bot!.input('k1', 'hello', { threadId: bot!.mainThreadId() })).rejects.toMatchObject(owned);
+  await expect(bot!.input('k1', 'hello', { threadId: bot!.mainThreadId() })).rejects.toBeInstanceOf(DeviceModeError);
   await expect(bot!.freezeForSwitch(device(), 2)).rejects.toBeInstanceOf(DeviceModeError);
   await expect(bot!.abortSwitch(device(), 2)).rejects.toBeInstanceOf(DeviceModeError);
   await bot!.close();
   bot = new BotCollaboration(fixture!.server, fixture!.ledger, options());
   expect(bot.topology(device())).toEqual({ mode: 'H', revision: 2 });
-  await expect(bot.input('k1', 'hello')).rejects.toMatchObject(owned);
+  await expect(bot.input('k1', 'hello', { threadId: bot.mainThreadId() })).rejects.toMatchObject(owned);
   seedTurn('t1');
   // #975: the domain was exported, so the old owner runs no pass over it at all; it neither holds nor runs the Turn.
   const before = stored();
@@ -238,11 +239,11 @@ it('refuses to open a ledger with a malformed topology record', async () => {
 
 it('refuses an answer and a card decision for a Bot on the frozen device, and returns the first result of an exact replay', async () => {
   await setup();
-  const root = await bot!.input('ask', 'Prepare a draft');
+  const root = await bot!.input('ask', 'Prepare a draft', { threadId: bot!.mainThreadId() });
   await finish(root, { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }],
     ask_user: { question: 'Continue?', answerKind: 'text' } });
   const card = Object.values(bot!.snapshot().cards)[0]!, question = Object.values(bot!.snapshot().questions)[0]!;
-  const accepted = await bot!.input('before', 'hello');
+  const accepted = await bot!.input('before', 'hello', { threadId: bot!.mainThreadId() });
   const zero = hostInput('host-0', device()), host = await bot!.enqueueHostIntent(zero, 'research');
   await bot!.freezeForSwitch(device(), 0);
   const before = stored();
@@ -252,7 +253,7 @@ it('refuses an answer and a card decision for a Bot on the frozen device, and re
   await expect(bot!.decide(card.id, 'rejected')).rejects.toMatchObject(refusal);
   expect(stored()).toBe(before);
   // A replay adds no work, so it keeps its first answer.
-  expect(await bot!.input('before', 'hello')).toBe(accepted);
+  expect(await bot!.input('before', 'hello', { threadId: bot!.mainThreadId() })).toBe(accepted);
   expect(await bot!.enqueueHostIntent(zero, 'research')).toEqual(host);
 });
 
@@ -273,7 +274,7 @@ it('keeps refusing and holding after a restart while frozen, and the new Host ca
   await bot!.close();
   bot = new BotCollaboration(fixture!.server, fixture!.ledger, options());
   expect(bot.topology(device())).toEqual({ mode: 'L', revision: 1, switching: 'H' });
-  await expect(bot.input('k1', 'hello')).rejects.toBeInstanceOf(DeviceSwitchingError);
+  await expect(bot.input('k1', 'hello', { threadId: bot.mainThreadId() })).rejects.toBeInstanceOf(DeviceSwitchingError);
   seedTurn('t1');
   await bot.drain();
   expect(bot.snapshot().turns.t1).toMatchObject({ held: 'device_switching' });
@@ -285,8 +286,8 @@ it('keeps refusing and holding after a restart while frozen, and the new Host ca
 it('holds the delegation Turn that a Bot outcome adds for a Bot on the frozen device', async () => {
   await setup();
   await bot!.freezeForSwitch(OTHER, 0);
-  const root = await bot!.input('ask-b', 'Ask B');
-  await finish(root, { delegate: [{ to: 'b', request: 'Check the totals' }] });
+  const root = await bot!.input('ask-b', 'Ask B', { threadId: bot!.mainThreadId() });
+  await finish(root, { delegate: [{ to: 'b', title: 'Task', request: 'Check the totals' }] });
   const chain = Object.values(bot!.snapshot().turns).find(turn => turn.botId === 'b')!;
   expect(chain).toMatchObject({ source: 'bot_request', held: 'device_switching', status: 'queued' });
   expect(bot!.core.intent(chain.id)).toBeUndefined();
@@ -307,10 +308,10 @@ it('holds the next seat Turn of a room round for a Bot on the frozen device', as
 
 it('lists an open input batch so the commit waits, and holds its Turn when it seals during the freeze', async () => {
   await setup({ coalesce: {} });
-  const first = await bot!.input('k1', 'first');
+  const first = await bot!.input('k1', 'first', { threadId: bot!.mainThreadId() });
   const session = await running(first);
   // The Bot is busy, so the next input opens a batch.
-  const batch = await bot!.input('k2', 'second');
+  const batch = await bot!.input('k2', 'second', { threadId: bot!.mainThreadId() });
   await bot!.freezeForSwitch(device(), 0);
   expect(await bot!.drainForSwitch(device())).toEqual({ ...empty, intents: [first], batches: [batch] });
   await expect(bot!.commitSwitch(device(), 1, NO_EXPORT)).rejects.toThrow('still has open work');
@@ -354,10 +355,10 @@ it('cancels a running Host intent and a running routine intent of the device thr
 
 it('sends no queued, backoff or raw core intent to the frozen device, and sends each after the abort', async () => {
   await setup();
-  const first = await bot!.input('k1', 'first');
+  const first = await bot!.input('k1', 'first', { threadId: bot!.mainThreadId() });
   const session = await running(first);
   // The Bot's FIFO holds the second intent queued behind the first.
-  const second = await bot!.input('k2', 'second');
+  const second = await bot!.input('k2', 'second', { threadId: bot!.mainThreadId() });
   expect(bot!.core.intent(second)).toMatchObject({ phase: 'queued' });
   await bot!.freezeForSwitch(device(), 0);
   session.finish({});

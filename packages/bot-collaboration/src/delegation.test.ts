@@ -5,17 +5,19 @@ import { addTurn, stateOf } from './model';
 import { abandonDelegation, applyDelegate, arbitrateCancel, claimUnit, delegationDue, releaseUnit, REPLY_UNCERTAIN_AFTER_MS, resolveDelegation, retryReply, ROOT_BOT_BUDGET,
   settleDelegations, DEFAULT_CANCEL_GRACE_MS } from './delegation';
 import type { AutonomyGate } from './rules/autonomy';
+import { addMainThread } from './rules/threads';
+import { mainThreadId } from './rules/threads';
 /** These cases apply every autonomous action, as a Bot in `auto` does. */
 const auto: AutonomyGate = { autonomy: 'auto', record: () => { throw new Error('auto records nothing'); } };
 
 function setup() {
   const state = stateOf({});
-  for (const id of ['a', 'b']) state.team.bots[id] = { id, name: id, role: 'Member', persona: '', model: 'default',
-    mainBot: false, archived: false, revision: '1', readyRevision: '1', execution: template('device', id) };
-  const turn = addTurn(state, { id: 'root', root: 'root', source: 'user', request: 'Ask b', botId: 'a', hop: 0, authority: 'owner' });
+  for (const id of ['a', 'b']) { state.team.bots[id] = { id, name: id, role: 'Member', persona: '', model: 'default',
+    mainBot: false, archived: false, revision: '1', readyRevision: '1', execution: template('device', id) }; addMainThread(state, id, 0); }
+  const turn = addTurn(state, { id: 'root', root: 'root', source: 'user', request: 'Ask b', botId: 'a', threadId: mainThreadId('a'), hop: 0, authority: 'owner' });
   const events: string[] = [];
   const emit = (id: string, _value: Json) => { events.push(id); };
-  const apply = () => applyDelegate(state, turn, 'task', { delegate: [{ to: 'b', request: 'Check' }, { to: 'a', request: 'Continue' }] },
+  const apply = () => applyDelegate(state, turn, 'task', { delegate: [{ to: 'b', title: 'Task', request: 'Check' }, { to: 'a', title: 'Task', request: 'Continue' }] },
     false, 0, emit, (_kind, work) => work(), auto);
   return { state, events, emit, apply };
 }
@@ -29,7 +31,7 @@ it('changes no unit twice on a replayed apply, claim, release or verdict, and ke
   expect(state).toEqual(saved);
   expect(events).toEqual(published);
   const id = hash(['task', 'delegate', 0]), bUnit = hash([id, 'B']), slot = hash(['task', 'A', 0]);
-  expect(state.budgets.root).toEqual({ continuation: 1, delegation: 0, reserved: 2 });
+  expect(state.budgets.root).toEqual({ continuation: 1, delegation: 0, thread: 0, reserved: 2 });
   expect(Object.values(state.units).map(unit => [unit.id, unit.state, unit.turnId])).toEqual([[slot, 'reserved', undefined], [bUnit, 'reserved', id]]);
 
   claimUnit(state, bUnit); claimUnit(state, bUnit);
@@ -151,7 +153,7 @@ it('arms the claim timer only for the current chain Turn, so a queued successor 
   expect(delegationDue(state, timers)).toEqual([REPLY_UNCERTAIN_AFTER_MS]);
   // T1 succeeded with a self continuation T2 that has no intent yet.
   intent.conclusion = 'succeeded';
-  addTurn(state, { id: 'successor', root: 'root', source: 'bot_request', request: 'Continue', botId: 'b', hop: 1, authority: 'bot', delegationId: d.id });
+  addTurn(state, { id: 'successor', root: 'root', source: 'bot_request', request: 'Continue', botId: 'b', threadId: mainThreadId('b'), hop: 1, authority: 'bot', delegationId: d.id });
   d.chainTurnIds.push('successor');
   settleDelegations(s, state, REPLY_UNCERTAIN_AFTER_MS * 2, emit);
   expect(d.status).toBe('running');

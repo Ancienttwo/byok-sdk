@@ -104,11 +104,18 @@ export function appLocale(): RoleLocale {
   return supportedLanguage(locale()) ?? "en";
 }
 
+/**
+ * `nsh/i18n`'s `t` read by plain string. The app's keys are not only `locales/`'s, which NSH types: the Gallery adds its
+ * own with `addTranslations` and `tCount` composes `.one` / `.other`, so the app's `t` is the one lookup and keeps an
+ * unknown key visible in development instead.
+ */
+export const lookup = translate as (key: string, options: { locale: string; [name: string]: string }) => string;
+
 export function t(key: string, args?: Record<string, string>): string {
   const language = appLocale();
-  const text = translate(key, { ...args, locale: language });
+  const text = lookup(key, { ...args, locale: language });
   return process.env.NODE_ENV === "production" && text === `${language}.${key}`
-    ? translate("common.unavailable", { locale: "en" })
+    ? lookup("common.unavailable", { locale: "en" })
     : text;
 }
 

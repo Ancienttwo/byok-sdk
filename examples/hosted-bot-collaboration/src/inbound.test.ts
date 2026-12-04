@@ -1,3 +1,4 @@
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { hash } from '@byok-sdk/server/execution-core';
@@ -40,7 +41,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H inbound channel entry on real Pos
   it('takes an owner message as owner input, keeps its inbound and reply route with a channel, and replays a redelivery', async () => {
     const { on, scope } = await scoped(true), inbound = message({ replyRoute: REPLY });
     const first = await on.receive(scope, inbound, IDENTITY, vectorClock);
-    expect(first).toEqual({ kind: 'owner_input', id: hash(['user', 'main', inboundKey(inbound)]) });
+    expect(first).toEqual({ kind: 'owner_input', id: hash(['user', mainThreadId('main'), inboundKey(inbound)]) });
     const state = await on.read(scope);
     expect(state.turns[first.id!]).toMatchObject({ botId: 'main', request: 'Do it', authority: 'owner' });
     expect(state.channel!.inbounds[inboundKey(inbound)]).toMatchObject({ root: first.id, conversation: DIRECT, channel: 'fake', reply: REPLY });

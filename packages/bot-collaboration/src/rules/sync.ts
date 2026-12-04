@@ -57,6 +57,8 @@ export interface SyncState<E extends FreezeExecution> extends ContextState, BotH
       readonly request: { readonly payload: { readonly agentRef: { readonly profileRevision: string } } } }>;
   };
   schemas: Record<string, ResultSchema>; audit: string[];
+  /** The K8 `sequence` counter. A concluded intent stamps its Turn's `endSeq` from it (ADR-057 D6). */
+  sequence: number;
 }
 /** Store facts by Turn id. */
 /**
@@ -106,8 +108,11 @@ export interface SyncOptions<R extends ContextRoutine> {
   limits: InstructionLimits;
   /** History mode: a Bot Turn freezes only with its history from the external authority, read before this transaction. */
   historyMode: boolean;
-  /** Capability: the history row of this Turn, in history mode. Absent: skipped, in history mode the Turn does not freeze in this sync. */
-  history?: { readonly rows: readonly ContextTurn[]; readonly digest: string };
+  /**
+   * Capability: the history rows of this Turn's thread, in history mode, and the rows of its background thread when it has one
+   * (ADR-057 D4, `backgroundThread`). `digest` covers both. Absent: skipped, in history mode the Turn does not freeze in this sync.
+   */
+  history?: { readonly rows: readonly ContextTurn[]; readonly background?: readonly ContextTurn[]; readonly digest: string };
   /**
    * Mode: room history mode (#883). A seat Turn freezes only with its room messages from the external authority, read
    * before this transaction. Absent: off.
@@ -173,6 +178,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
       for (const rejection of state.rejected) if (rejection.consumedBy === turn.id) delete rejection.consumedBy;
     }
     turn.status = intent.conclusion === 'succeeded' ? 'succeeded' : 'failed';
+    if (turn.conclusion === undefined) turn.endSeq = ++state.sequence;
     turn.conclusion = intent.conclusion;
     const preparationError = facts.preparationError?.(turn.id);
     if (intent.conclusion === 'failed' && preparationError === 'coordination_input_invalid') turn.settleCode = preparationError;
@@ -245,7 +251,8 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   let schema: ResultSchema, frozen: ReturnType<typeof botTurnInstruction>;
   try {
     schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.draftChoices?.(turn.botId));
-    frozen = botTurnInstruction(state, turn, options.limits, options.routines, history?.rows, room?.rows, promptActions(schema, options.offer));
+    frozen = botTurnInstruction(state, turn, options.limits, options.routines, history?.rows, room?.rows, promptActions(schema, options.offer),
+      history?.background);
   } catch (error) {
     if (error instanceof BotTurnOutcomeSchemaError && error.code === 'schema-over-budget') {
       blockTurn(state, turn, 'schema_over_budget', `Outcome schema over budget: ${error.message}`, publish);
@@ -282,7 +289,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
 
 /**
  * A sealed routine Turn (#953): the offer carries the member's template byte for byte in place of an instruction, with no
- * ContextPack and no history, and the plaintext `bot-turn-outcome.v1` result contract. Only a reseal fixes a missing
+ * ContextPack and no history, and the plaintext `bot-turn-outcome.v2` result contract. Only a reseal fixes a missing
  * template or a Bot Agent that the template is not sealed for, so those end the Turn `failed`: a blocked routine Turn keeps
  * its occurrence open, and an open occurrence stops the version switch that the reseal needs. An outcome schema over
  * budget depends on the state, not on the version, so it blocks the Turn as for a plain one until the state shrinks.

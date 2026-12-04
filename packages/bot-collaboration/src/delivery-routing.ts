@@ -3,6 +3,7 @@ import type { CollaborationState, Turn } from './model.js';
 import { inboundKey, type Conversation, type Delivery, type InboundMessage, type PushRoute, type ReplyRoute } from './channel.js';
 import { deliveryId } from './delivery.js';
 import { supersededDeliveryIds } from './delivery-superseded.js';
+import { mainThreadId } from './rules/threads.js';
 
 /** The intent conclusions a delivery rule reads. A K4 `LedgerState` fits; H passes its intent rows. */
 export interface IntentConclusions { readonly intents: Readonly<Record<string, { readonly conclusion?: Conclusion }>> }
@@ -95,7 +96,15 @@ function insert(state: CollaborationState, input: Pick<Delivery, 'taskId' | 'tur
  * waits for `promoteStaged` in its Turn's outcome transaction (#1762).
  */
 export function queueDelivery(ledger: IntentConclusions, state: CollaborationState, turn: Turn, taskId: string, messageId: string, body: string, now: number,
-  staged = false): Delivery | undefined {
+  staged = false, threadLink?: (threadId: string) => string): Delivery | undefined {
+  // ADR-057 D4a: the IM channel carries only the Bot's `main` thread. A Turn of another thread sends one notice with the
+  // thread's title and a link to open it; its replies, questions and cards stay in the app. Without `threadLink` it sends none.
+  if (turn.threadId !== undefined && turn.threadId !== mainThreadId(turn.botId)) {
+    const thread = state.threads[turn.threadId];
+    if (!threadLink || !thread) { state.audit.push(`Delivery thread_not_main: ${taskId} ${messageId}`); return undefined; }
+    const notice = `${thread.title}: ${messageId.startsWith('question:') || messageId.startsWith('card:') ? 'needs you' : 'has a new reply'}. ${threadLink(thread.id)}`;
+    return queueDelivery(ledger, state, { ...turn, threadId: mainThreadId(turn.botId) }, taskId, `thread-notice:${turn.id}`, notice, now, staged);
+  }
   const conversation = turnConversation(state, turn), root = turnRoot(state, turn);
   const inbound = Object.values(state.channel?.inbounds ?? {}).filter(row => row.root === root && sameConversation(row.conversation, conversation))
     .sort((a, b) => b.sequence - a.sequence)[0];

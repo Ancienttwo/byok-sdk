@@ -206,7 +206,7 @@ it('finishes sends at reopen: inputRoot for one K8 committed, input for one it n
   fx.store.recordInput('unseen', WRITER.id, 'Never reached K8');
   // A crash after K8's input and before the store recorded its Turn.
   fx.store.recordInput('committed', WRITER.id, 'Reached K8');
-  const committed = await fx.conversation.bot.input('committed', 'Reached K8', WRITER.id);
+  const committed = await fx.conversation.bot.input('committed', 'Reached K8', { threadId: fx.conversation.bot.mainThreadId(WRITER.id) });
   expect(openDreams(fx)).toHaveLength(1);
   // Dreaming turned off in settings: the next open ends the Bot's dream routine.
   await reopen(fx, false);
@@ -319,7 +319,7 @@ it('leaves an input pending after a K8 refusal and retries with its stored text'
     expect(fx.store.unboundInputs()).toEqual([expect.objectContaining({ actionId: 'choice-1', text: choiceText })]);
     expect(fx.store.widgets(WRITER.id)[0]?.item).not.toHaveProperty('acceptedActions');
     const turnId = await fx.conversation.submitWidgetAction({ ...submission, values: null });
-    expect(input).toHaveBeenNthCalledWith(2, 'choice-1', choiceText, WRITER.id);
+    expect(input).toHaveBeenNthCalledWith(2, 'choice-1', choiceText, { threadId: fx.conversation.bot.mainThreadId(WRITER.id) });
     expect(fx.store.transcript(WRITER.id)).toEqual([expect.objectContaining({ turnId, text: choiceText })]);
     expect(fx.store.widgets(WRITER.id)[0]?.item.acceptedActions).toEqual(['choose']);
   } finally { input.mockRestore(); }
@@ -330,7 +330,7 @@ it('recovers widget inputs that stopped before K8 or before bindInput and projec
   await fx.conversation.saveBot(WRITER);
   const unseen = fx.store.recordWidgetAction(choiceSubmission(fx.store, 'unseen'));
   const committed = fx.store.recordWidgetAction(choiceSubmission(fx.store, 'committed'));
-  const committedTurn = await fx.conversation.bot.input(committed.actionId, committed.text, committed.botId);
+  const committedTurn = await fx.conversation.bot.input(committed.actionId, committed.text, { threadId: fx.conversation.bot.mainThreadId(committed.botId) });
   expect(fx.store.unboundInputs()).toEqual([unseen, committed]);
   expect(fx.store.widgets(WRITER.id).map(({ item }) => Object.hasOwn(item, 'acceptedActions'))).toEqual([false, false]);
 
@@ -338,7 +338,7 @@ it('recovers widget inputs that stopped before K8 or before bindInput and projec
   fx.store.close();
   fx.store = HostStore.open(path.join(fx.root, 'host', 'store.sqlite'));
   fx.conversation = await openConversation(fx);
-  const unseenTurn = fx.conversation.bot.inputRoot(unseen.actionId, unseen.botId);
+  const unseenTurn = fx.conversation.bot.inputRoot(unseen.actionId, { threadId: fx.conversation.bot.mainThreadId(unseen.botId) });
   expect(unseenTurn).toEqual(expect.any(String));
   expect(fx.store.unboundInputs()).toEqual([]);
   expect(fx.store.transcript(WRITER.id)).toEqual([{ ...unseen, turnId: unseenTurn }, { ...committed, turnId: committedTurn }]);

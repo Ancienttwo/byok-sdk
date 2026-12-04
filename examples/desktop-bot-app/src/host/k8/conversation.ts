@@ -121,7 +121,8 @@ export class Conversation {
       await conversation.applyRoster(options.store.roster());
       await bot.recover();
       for (const input of options.store.unboundInputs()) {
-        const turnId = bot.inputRoot(input.actionId, input.botId) ?? await bot.input(input.actionId, input.text, input.botId);
+        const turnId = bot.inputRoot(input.actionId, { threadId: bot.mainThreadId(input.botId) })
+          ?? await bot.input(input.actionId, input.text, { threadId: bot.mainThreadId(input.botId) });
         options.store.bindInput(input.actionId, turnId);
       }
       await conversation.settle();
@@ -152,7 +153,8 @@ export class Conversation {
 
   private async sendInput({ actionId, botId, text, turnId: bound }: InputEntry): Promise<string> {
     if (bound !== undefined) return bound;
-    const turnId = await this.bot.input(actionId, text, botId);
+    // Threads come to the desktop with #2711; until then every input goes to the Bot's main thread.
+    const turnId = await this.bot.input(actionId, text, { threadId: this.bot.mainThreadId(botId) });
     this.options.store.bindInput(actionId, turnId);
     return turnId;
   }
@@ -188,7 +190,7 @@ export class Conversation {
         const delegation = delegations[turn.delegationId];
         return delegation && !delegation.cancel && !delegation.verdict ? turn : undefined;
       },
-      inputRoot: (actionId, botId) => this.bot.inputRoot(actionId, botId),
+      inputRoot: (actionId, botId) => this.bot.inputRoot(actionId, { threadId: this.bot.mainThreadId(botId) }),
     };
   }
 
@@ -273,10 +275,15 @@ export class Conversation {
     }
   }
 
-  /** K8 `history`: the Bot's ended Turns after its clear epoch, with the reply the user saw. Projections flush first. */
-  private async history({ botId, turnId }: { botId: string; turnId: string }): Promise<readonly ContextTurn[]> {
+  /**
+   * K8 `history`: the thread's ended Turns after the Bot's clear epoch, with the reply the user saw; `threadId: null` (a dream)
+   * reads every thread. A Turn recorded without a thread (a room seat, or one from before threads) is no thread's history.
+   * Projections flush first.
+   */
+  private async history({ botId, threadId, turnId }: { botId: string; threadId: string | null; turnId: string }): Promise<readonly ContextTurn[]> {
     await this.bot.core.flushProjections((id, value) => this.deliver(id, value));
     return this.options.store.history(botId, turnId)
+      .filter(turn => turn.projection.threadId !== undefined && (threadId === null || turn.projection.threadId === threadId))
       .map(turn => historyRowFromTurn({ ...turn.projection, ...(turn.reply === undefined ? {} : { reply: turn.reply }) }));
   }
 

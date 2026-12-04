@@ -30,7 +30,7 @@ export function projectInputBatches(state: CollaborationState, emit: (key: strin
     const revision = batch.state === 'open' ? 1 : 2;
     if ((batch.revision ?? 0) >= revision) continue;
     batch.revision = revision;
-    emit(`input-batch:${batch.id}:${revision}`, json({ owner: batch.botId, id: batch.id, revision, state: batch.state, sealReason: batch.sealReason,
+    emit(`input-batch:${batch.id}:${revision}`, json({ owner: batch.botId, threadId: batch.threadId, id: batch.id, revision, state: batch.state, sealReason: batch.sealReason,
       inputIds: batch.inputIds, openedAt: batch.openedAt, sealAt: batch.sealAt }));
   }
 }
@@ -44,9 +44,8 @@ export function admitUserInput(state: CollaborationState, input: rules.InputFiel
   const admission = rules.admitUserInput(state, fields, { bot: botFacts(state, fields.botId), turn: state.turns[fields.id] }, policy, now);
   addBatchTurns(state, admission.sealed);
   if (admission.turn) {
-    const { id, request, botId, authority, images } = fields;
-    state.budgets[id] ??= { continuation: 0, delegation: 0 };
-    addTurn(state, { id, root: id, source: 'user', request, botId, hop: 0, authority, ...(images === undefined ? {} : { images }) });
+    const { id, request, botId, threadId, authority, images } = fields;
+    addTurn(state, { id, root: id, source: 'user', request, botId, threadId, hop: 0, authority, ...(images === undefined ? {} : { images }) });
   }
   return admission.id;
 }

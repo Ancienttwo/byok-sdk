@@ -10,6 +10,7 @@ import { openTeam, settleOutsideK8, type TestTeam } from './__tests__/team.test-
 import { crossBot } from './__tests__/cross-bot.test-support';
 import { stateOf, type Delegation, type Turn } from './model';
 import { archiveBot } from './rules/team';
+import { mainThreadId } from './rules/threads';
 
 // #816: a K4 compaction of a Turn intent that K8 still reads.
 const base = baseTemplate('device');
@@ -44,7 +45,7 @@ function refusal(run: () => unknown): unknown { try { run(); } catch (error) { r
 it('refuses to compact a Turn intent before K8 syncs its result, and the Host keeps working', async () => {
   let now = 1_000_000;
   const { ledger, bot } = open(() => now);
-  const turnId = await bot.input('k1', 'hello');
+  const turnId = await bot.input('k1', 'hello', { threadId: bot.mainThreadId() });
   expect(ledger.snapshot().intents[hash(turnId)]?.phase).toBe('inflight');
   // K4 settles the intent in its own drain, outside a K8 pass.
   await settleOutsideK8(bot, turnId);
@@ -64,14 +65,14 @@ it('refuses to compact a Turn intent before K8 syncs its result, and the Host ke
   expect(ledger.compact({ acknowledgedIntentKeys: [turnId], ...retention(now) })).toMatchObject({ compactedIntents: 1 });
   await bot.drain();
   await bot.recover();
-  const next = await bot.input('k2', 'next');
+  const next = await bot.input('k2', 'next', { threadId: bot.mainThreadId() });
   expect(ledger.snapshot().intents[hash(next)]).toBeDefined();
 });
 
 it('fails a Turn whose intent a writer without the veto retired, and the Host keeps working', async () => {
   let now = 1_000_000;
   const { ledger, bot, unguarded } = open(() => now);
-  const turnId = await bot.input('k1', 'hello');
+  const turnId = await bot.input('k1', 'hello', { threadId: bot.mainThreadId() });
   await settleOutsideK8(bot, turnId);
   await bot.core.flushProjections(async () => {});
   expect(unguarded().compact({ acknowledgedIntentKeys: [turnId], ...retention(now) })).toMatchObject({ compactedIntents: 1 });
@@ -85,14 +86,14 @@ it('fails a Turn whose intent a writer without the veto retired, and the Host ke
   expect(state.audit.filter(line => line === `Turn result retired before sync: ${turnId}`)).toHaveLength(1);
   const reports = Object.values(ledger.snapshot().outbox).filter(row => row.kind === 'projection' && row.id === `bot-turn:${turnId}`);
   expect(reports).toEqual([expect.objectContaining({ value: expect.objectContaining({ conclusion: 'failed', reason: 'result_retired' }) })]);
-  const next = await bot.input('k2', 'next');
+  const next = await bot.input('k2', 'next', { threadId: bot.mainThreadId() });
   expect(ledger.snapshot().intents[hash(next)]).toBeDefined();
 });
 
 it('fails a retired Turn of a Bot archived before the next pass, and does not report it as cancelled', async () => {
   let now = 1_000_000;
   const { ledger, bot, unguarded } = open(() => now);
-  const turnId = await bot.input('k1', 'hello');
+  const turnId = await bot.input('k1', 'hello', { threadId: bot.mainThreadId() });
   await settleOutsideK8(bot, turnId);
   await bot.core.flushProjections(async () => {});
   expect(unguarded().compact({ acknowledgedIntentKeys: [turnId], ...retention(now) })).toMatchObject({ compactedIntents: 1 });
@@ -118,7 +119,7 @@ it('refuses a ledger opened without the K8 compact veto or k8 format, and a ledg
       .toThrow('Open the Host ledger with botLedgerOptions');
   }
   new HostLedger(join(root, 'k8.sqlite'), 'tenant', botLedgerOptions).close();
-  expect(() => new HostLedger(join(root, 'k8.sqlite'), 'tenant', { ...botLedgerOptions, expectedFormats: { k8: 4 } })).toThrow(HostStoreFormatError);
+  expect(() => new HostLedger(join(root, 'k8.sqlite'), 'tenant', { ...botLedgerOptions, expectedFormats: { k8: 3 } })).toThrow(HostStoreFormatError);
 });
 
 it('keeps the chain intent of a reply_pending delegation, and its reply check survives a compaction without the veto', async () => {
@@ -126,8 +127,8 @@ it('keeps the chain intent of a reply_pending delegation, and its reply check su
   fixture = await openTeam({ now: () => Date.now() + offset });
   const t = crossBot(() => fixture!);
   const [a, b] = await t.createBots(2) as [string, string];
-  const root = await t.host().input('pending', 'Ask Bot 2', a);
-  await t.finish(root, { delegate: [{ to: b, request: 'Answer later' }] });
+  const root = await t.host().input('pending', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Answer later' }] });
   const d = t.delegationOf(t.taskOf(root));
   await t.finish(d.id);
   expect(t.delegation(d.id)).toMatchObject({ status: 'reply_pending', checks: 1 });
@@ -153,7 +154,7 @@ it('refuses each key that K8 still reads, and allows a settled Turn and a key wi
   const ledger = { intents: {}, executions: {}, application: {} } as unknown as LedgerState;
   const state = stateOf(ledger.application);
   const turn = (id: string, fields: Partial<Turn> = {}) => {
-    state.turns[id] = { id, root: id, botId: 'main', source: 'user', request: '', hop: 0, status: 'succeeded', conclusion: 'succeeded', reported: true, ...fields };
+    state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), source: 'user', request: '', hop: 0, status: 'succeeded', conclusion: 'succeeded', reported: true, ...fields };
   };
   const intent = (id: string) => { (ledger.intents as Record<string, unknown>)[hash(id)] = { id: hash(id), key: id }; };
   const veto = (key: string) => botCompactVeto(ledger, key);

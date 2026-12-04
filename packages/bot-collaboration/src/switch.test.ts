@@ -9,6 +9,7 @@ import { DeviceSwitchingError, sealSwitchExport, SwitchExportedError, SwitchExpo
 import { checkSwitchRecords, sealLedger, switchContent } from './switch';
 import { deliverRoutine, routineOf, seedRoutine } from './routines.test-support';
 import { DeviceModeError } from './topology';
+import { addMainThread } from './rules/threads';
 
 // #975: L as the old owner exports a drained domain and commits away on the new owner's receipt.
 let fixture: TestHost | undefined;
@@ -48,7 +49,8 @@ async function settled(key: string, document: unknown = {}) {
 const hostInput = (key: string): IntentInput => ({ key, source: 'user', execution: template(device(), 'research'), waitUntil: now() + 600_000 });
 /** A retained Bot Turn with its compacted intent, a settled Host intent and a settled routine occurrence and its Turn. */
 async function work(): Promise<void> {
-  const first = await bot.input('k1', 'hello');
+  const thread = await bot.openThread('main', { requestId: 'r1', title: 'First' });
+  const first = await bot.input('k1', 'hello', { threadId: thread });
   await settled(first);
   await bot.enqueueHostIntent(hostInput('host-1'), 'research');
   await settled('host-1');
@@ -57,7 +59,8 @@ async function work(): Promise<void> {
   await deliverRoutine(bot, id, now());
   const occurrence = Object.values(fixture!.ledger.snapshot().intents).find(intent => intent.source === 'routine')!;
   await settled(occurrence.key);
-  // The routine Turn is the Bot's ContextPack window, so the first Turn moves to K4 rows, and K4 compacts its intent.
+  // A closed thread has no ContextPack window (ADR-057 §4), so the first Turn moves to K4 rows, and K4 compacts its intent.
+  await bot.closeThread(thread);
   await bot.drain();
   expect(await bot.retain({ acknowledgedRoots: [first], now: now(), retentionMs: MIN_TOMBSTONE_RETENTION_MS })).toMatchObject({ archivedRoots: 1 });
   await bot.core.flushProjections(async () => {});
@@ -98,7 +101,7 @@ it('exports a drained L domain and commits the old owner on its receipt', async 
 
 it('carries every earlier generation of a retried intent and refuses an earlier one without its terminal and attempt', async () => {
   await setup();
-  await settled(await bot.input('k1', 'hello'));
+  await settled(await bot.input('k1', 'hello', { threadId: bot.mainThreadId() }));
   exported = await exportDomain();
   // A retried intent as K4 stores it: generation 1 with the generation 0 execution and its own frozen input.
   const dump = retried(fixture!.ledger.dumpForSwitch());
@@ -186,7 +189,7 @@ it('writes nothing after the export, refuses each entry, and commits away only o
   const digest = digestOf(), stored = JSON.stringify(fixture!.ledger.dumpForSwitch());
   // A new command on the frozen device gets its device refusal; the other writes here refuse with the export. A refusal the
   // write raises first (a replayed command id, `stale_revision`, `RetentionRefused`) also writes nothing.
-  await expect(bot.input('k9', 'late')).rejects.toBeInstanceOf(DeviceSwitchingError);
+  await expect(bot.input('k9', 'late', { threadId: bot.mainThreadId() })).rejects.toBeInstanceOf(DeviceSwitchingError);
   await expect(bot.retain({ acknowledgedRoots: [], now: now(), retentionMs: MIN_TOMBSTONE_RETENTION_MS })).rejects.toBeInstanceOf(SwitchExportedError);
   await expect(bot.recover()).rejects.toBeInstanceOf(SwitchExportedError);
   await expect(bot.drainForSwitch(device())).rejects.toBeInstanceOf(SwitchExportedError);
@@ -228,7 +231,7 @@ it('refuses an export of a device that is not frozen, not drained or not every d
   await expect(bot.exportForSwitch([{ deviceId: device(), expectedRevision: 0 }])).rejects.toThrow('not switching');
   await bot.freezeForSwitch(device(), 0);
   await expect(bot.exportForSwitch([{ deviceId: device(), expectedRevision: 0 }])).rejects.toMatchObject({ code: 'stale_revision' });
-  const open = await bot.input('k0', 'x').catch(() => undefined);
+  const open = await bot.input('k0', 'x', { threadId: bot.mainThreadId() }).catch(() => undefined);
   expect(open).toBeUndefined();
   fixture!.ledger.transaction(s => { s.outbox['host-job:x'] = { kind: 'host-job', occurrenceKey: 'x' }; });
   await bot.core.flushProjections(async () => {});
@@ -236,8 +239,8 @@ it('refuses an export of a device that is not frozen, not drained or not every d
   fixture!.ledger.transaction(s => { delete s.outbox['host-job:x']; });
   // A live Bot on another device that the export does not name.
   fixture!.ledger.transaction(s => {
-    const team = stateOf(s.application).team;
-    team.bots.b = { ...structuredClone(team.bots.main!), id: 'b', mainBot: false, execution: template('device-2', 'b') };
+    const state = stateOf(s.application), team = state.team;
+    team.bots.b = { ...structuredClone(team.bots.main!), id: 'b', mainBot: false, execution: template('device-2', 'b') }; addMainThread(state, 'b', 0);
   });
   await expect(bot.exportForSwitch([{ deviceId: device(), expectedRevision: 1 }])).rejects.toMatchObject({ reason: 'device_missing' });
   expect(stateOf(fixture!.ledger.snapshot().application).switchExport).toBeUndefined();
@@ -246,8 +249,8 @@ it('refuses an export of a device that is not frozen, not drained or not every d
 it('ends the export at an abort before the commit, and commits every device of the export together', async () => {
   await setup();
   fixture!.ledger.transaction(s => {
-    const team = stateOf(s.application).team;
-    team.bots.b = { ...structuredClone(team.bots.main!), id: 'b', mainBot: false, execution: template('device-2', 'b') };
+    const state = stateOf(s.application), team = state.team;
+    team.bots.b = { ...structuredClone(team.bots.main!), id: 'b', mainBot: false, execution: template('device-2', 'b') }; addMainThread(state, 'b', 0);
   });
   await bot.freezeForSwitch(device(), 0);
   await bot.freezeForSwitch('device-2', 0);
