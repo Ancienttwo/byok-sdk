@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BOT_WATCH_MAX, CLOUDFLARE_FREE_TIER, WATCH_INBOX_PAGE_MAX, WatchCatalogError, WatchWireError,
+  checkWatchCatalog, checkWatchConfig, nextWatchCheck, parseWatchDoorbell, parseWatchDryRunResult,
+  parseWatchInboxAckResult, parseWatchInboxPage, parseWatchStatus, projectWatchUsage, watchCheckMinutes,
+  watchDraftSchemas, watchLocalDate, type WatchCatalog, type WatchConfig, type WatchSourceDescriptor,
+} from '../watch';
+import { checkResultSchema } from '../result-schema';
+
+const HK: WatchSourceDescriptor = {
+  id: 'hk-quote', label: 'HKEX quote', unit: 'HKD',
+  params: { symbol: { type: 'string', maxLength: 8, description: 'Five-digit stock code' } },
+  cadence: '1m',
+  calendar: {
+    tz: 'Asia/Hong_Kong', days: ['mon', 'tue', 'wed', 'thu', 'fri'],
+    sessions: [{ from: '09:30', to: '12:00' }, { from: '13:00', to: '16:00' }],
+    holidays: { through: 2027, dates: ['2026-12-25', '2026-12-26', '2027-01-01'] },
+  },
+  secrets: ['HK_QUOTE_KEY'],
+};
+const CPI: WatchSourceDescriptor = {
+  id: 'us-cpi', label: 'US CPI', unit: 'index', params: {}, cadence: 'daily', release: '08:30',
+  calendar: { tz: 'America/New_York', days: ['mon', 'tue', 'wed', 'thu', 'fri'], sessions: [{ from: '00:00', to: '24:00' }] },
+  secrets: [],
+};
+const CATALOG: WatchCatalog = checkWatchCatalog([HK, CPI]);
+const BASE: WatchConfig = {
+  title: '騰訊控股 (0700.HK) 跌穿 380',
+  source: { id: 'hk-quote', params: { symbol: '00700' } },
+  condition: { op: 'crosses', value: 380, direction: 'down' },
+  every: '5m', window: 'source', sustain: 2, cooldown: '2h',
+};
+const iso = (r: ReturnType<typeof nextWatchCheck>) => 'at' in r ? new Date(r.at).toISOString() : 'expired' in r ? 'expired' : 'none';
+
+describe('checkWatchConfig', () => {
+  it('accepts the ADR example and returns the canonical config', () => {
+    const check = checkWatchConfig(Object.fromEntries(Object.entries(BASE).reverse()), CATALOG);
+    expect(check.ok && Object.keys(check.config)).toEqual(['title', 'source', 'condition', 'every', 'window', 'sustain', 'cooldown']);
+    expect(check.ok && check.source.id).toBe('hk-quote');
+  });
+  it.each([
+    ['unknown field', { ...BASE, kind: 'numeric' }, 'watch_config_invalid'],
+    ['long title', { ...BASE, title: 'x'.repeat(81) }, 'watch_config_invalid'],
+    ['unknown source', { ...BASE, source: { id: 'nope', params: {} } }, 'watch_source_unknown'],
+    ['missing param', { ...BASE, source: { id: 'hk-quote', params: {} } }, 'watch_params_invalid'],
+    ['extra param', { ...BASE, source: { id: 'hk-quote', params: { symbol: '00700', url: 'https://evil' } } }, 'watch_params_invalid'],
+    ['text condition', { ...BASE, condition: { op: 'matches', value: 'x' } }, 'watch_config_invalid'],
+    ['zero delta', { ...BASE, condition: { op: 'changes', minDelta: 0 } }, 'watch_config_invalid'],
+    ['NaN threshold', { ...BASE, condition: { op: 'lt', value: Number.NaN } }, 'watch_config_invalid'],
+    ['free-form every', { ...BASE, every: '7m' }, 'watch_every_invalid'],
+    ['release on intraday', { ...BASE, every: 'release' }, 'watch_every_invalid'],
+    ['window outside sessions', { ...BASE, window: { from: '08:00', to: '10:00' } }, 'watch_window_invalid'],
+    ['window inside the lunch break', { ...BASE, window: { from: '12:10', to: '12:50' } }, 'watch_window_invalid'],
+    ['sustain 11', { ...BASE, sustain: 11 }, 'watch_config_invalid'],
+    ['cooldown below 15m', { ...BASE, cooldown: '5m' }, 'watch_config_invalid'],
+  ])('refuses %s', (_name, config, code) => {
+    const check = checkWatchConfig(config, CATALOG);
+    expect(check.ok ? 'ok' : check.code).toBe(code);
+  });
+  it('daily sources accept only release', () => {
+    const cpi = { ...BASE, source: { id: 'us-cpi', params: {} }, condition: { op: 'gt', value: 3 } };
+    expect(checkWatchConfig({ ...cpi, every: 'release' }, CATALOG).ok).toBe(true);
+    const fast = checkWatchConfig({ ...cpi, every: '1d' }, CATALOG);
+    expect(fast.ok ? 'ok' : fast.code).toBe('watch_every_invalid');
+  });
+  it('refuses an interval below the source cadence', () => {
+    const slow = checkWatchCatalog([{ ...HK, cadence: '15m' }]);
+    const check = checkWatchConfig({ ...BASE, every: '5m' }, slow);
+    expect(check.ok ? 'ok' : check.code).toBe('watch_every_invalid');
+  });
+});
+
+describe('checkWatchCatalog', () => {
+  it.each([
+    ['empty', []],
+    ['bad zone', [{ ...HK, calendar: { ...HK.calendar, tz: 'Mars/Olympus' } }]],
+    ['overlapping sessions', [{ ...HK, calendar: { ...HK.calendar, sessions: [{ from: '09:30', to: '12:00' }, { from: '11:00', to: '16:00' }] } }]],
+    ['daily without release', [{ ...CPI, release: undefined }]],
+    ['release on intraday', [{ ...HK, release: '09:00' }]],
+    ['reserved secret', [{ ...HK, secrets: ['BYOK_WATCH_ADMIN_KEY_SHA256'] }]],
+    ['holiday after through', [{ ...HK, calendar: { ...HK.calendar, holidays: { through: 2026, dates: ['2027-01-01'] } } }]],
+    ['impossible date', [{ ...HK, calendar: { ...HK.calendar, holidays: { through: 2027, dates: ['2027-02-30'] } } }]],
+    ['duplicate id', [HK, HK]],
+  ])('refuses %s', (_name, catalog) => {
+    expect(() => checkWatchCatalog(JSON.parse(JSON.stringify(catalog)) as WatchCatalog)).toThrow(WatchCatalogError);
+  });
+});
+
+describe('nextWatchCheck', () => {
+  const at = (config: WatchConfig, source: WatchSourceDescriptor, after: string) => iso(nextWatchCheck(config, source, Date.parse(after)));
+  it('aligns to the first session start and skips the lunch break', () => {
+    expect(watchCheckMinutes({ ...BASE, every: '1h' }, HK).map(m => `${m / 60 | 0}:${m % 60}`)).toEqual(['9:30', '10:30', '11:30', '13:30', '14:30', '15:30']);
+    expect(at(BASE, HK, '2026-12-03T03:58:00Z')).toBe('2026-12-03T04:00:00.000Z'); // 12:00 HKT, session end included
+    expect(at(BASE, HK, '2026-12-03T04:00:00Z')).toBe('2026-12-03T05:00:00.000Z'); // 13:00 HKT
+  });
+  it('skips the weekend and holidays', () => {
+    expect(at(BASE, HK, '2026-12-04T08:00:00Z')).toBe('2026-12-07T01:30:00.000Z'); // Fri close → Mon open
+    expect(at(BASE, HK, '2026-12-24T08:00:00Z')).toBe('2026-12-28T01:30:00.000Z'); // 25 Fri holiday, weekend
+  });
+  it('narrows to a configured window', () => {
+    expect(at({ ...BASE, window: { from: '14:00', to: '15:00' }, every: '30m' }, HK, '2026-12-03T05:00:00Z')).toBe('2026-12-03T06:00:00.000Z');
+  });
+  it('reports calendar_expired after the last listed holiday year', () => {
+    expect(at(BASE, HK, '2027-12-31T08:00:00Z')).toBe('expired');
+  });
+  it('checks a daily source once, after release, across DST', () => {
+    const cpi: WatchConfig = { ...BASE, source: { id: 'us-cpi', params: {} }, condition: { op: 'gt', value: 3 }, every: 'release' };
+    expect(at(cpi, CPI, '2026-03-06T14:00:00Z')).toBe('2026-03-09T12:30:00.000Z'); // EDT from 8 March
+    expect(at(cpi, CPI, '2026-03-09T12:30:00Z')).toBe('2026-03-10T12:30:00.000Z');
+  });
+  it('gives the local trading date', () => {
+    expect(watchLocalDate(HK, Date.parse('2026-12-03T17:00:00Z'))).toBe('2026-12-04');
+  });
+});
+
+describe('projectWatchUsage', () => {
+  it('counts checks per full trading day deterministically', () => {
+    const usage = projectWatchUsage([BASE], CATALOG);
+    // 09:30-12:00 every 5m = 31 points, 13:00-16:00 aligned from 09:30 = 37 points.
+    expect(usage.checksPerDay).toBe(68);
+    expect(usage.hitsPerDayMax).toBe(4);
+    expect(usage.rowWritesPerDay).toBe(2 * 68 + 2 * 4);
+    expect(usage.warn).toBe(false);
+  });
+  it('warns at 80% of a free-tier allowance', () => {
+    const fast = { ...BASE, every: '1m' as const, window: { from: '00:00', to: '24:00' } };
+    const allDay = checkWatchCatalog([{ ...HK, calendar: { ...HK.calendar, sessions: [{ from: '00:00', to: '24:00' }] } }]);
+    const usage = projectWatchUsage(Array.from({ length: BOT_WATCH_MAX * 4 }, () => fast), allDay);
+    expect(usage.rowWritesPerDay).toBeGreaterThan(0.8 * CLOUDFLARE_FREE_TIER.durableObjectRowWritesPerDay);
+    expect(usage.warn).toBe(true);
+  });
+});
+
+describe('watchDraftSchemas', () => {
+  it('derives admitted result schemas from the catalog', () => {
+    const drafts = watchDraftSchemas(CATALOG, ['w1', 'w2']);
+    expect(drafts.map(d => d.action)).toEqual(['watch_create', 'watch_update', 'watch_pause', 'watch_resume', 'watch_remove']);
+    for (const { draft } of drafts) expect(checkResultSchema(draft).ok, JSON.stringify(draft)).toBe(true);
+    expect(watchDraftSchemas(CATALOG, []).map(d => d.action)).toEqual(['watch_create']);
+  });
+});
+
+describe('watch-inbox.v1 parsers', () => {
+  const hit = (seq: number, generation = 2) => ({ generation, seq, watchId: 'w1', version: 1, checkedAt: 1_800_000_000_000, asOf: 1_799_999_990_000, value: 379.8, previous: 380.2 });
+  const page = (hits: unknown[], extra: Record<string, unknown> = {}) => ({ inboxProtocol: 1, bindingId: 'b1234567', generation: 2, hits, latestSeq: 9, ...extra });
+  it('accepts an ascending page of one generation', () => {
+    expect(parseWatchInboxPage(page([hit(3), hit(4)]), 2).hits).toHaveLength(2);
+  });
+  it.each([
+    ['a seq at or before after', page([hit(2)])],
+    ['descending seqs', page([hit(5), hit(4)])],
+    ['a hit of another generation', page([hit(3, 1)])],
+    ['a seq past latestSeq', page([hit(10)])],
+    ['another protocol', page([], { inboxProtocol: 2 })],
+    ['an unknown field', page([], { webhook: 'x' })],
+    ['an oversized page', page(Array.from({ length: WATCH_INBOX_PAGE_MAX + 1 }, (_, i) => hit(i + 3)), { latestSeq: 100 })],
+  ])('refuses %s', (_name, value) => {
+    expect(() => parseWatchInboxPage(value, 2)).toThrow(WatchWireError);
+  });
+  it('validates status, ack, doorbell and dry-run', () => {
+    const status = {
+      inboxProtocol: 1, templateDigest: 'a'.repeat(64), bindingId: 'b1234567', generation: 1, day: '2026-12-04',
+      usage: { checks: 10, rowWrites: 21, alarms: 10 },
+      watches: [{ watchId: 'w1', version: 2, state: 'active', health: 'inbox_full', lastCheckedAt: 1_800_000_000_000, nextCheckAt: null, lastValue: 1, lastAsOf: 1_800_000_000_000, lastError: null, pendingHits: 16 }],
+    };
+    expect(parseWatchStatus(status).watches[0]!.health).toBe('inbox_full');
+    expect(() => parseWatchStatus({ ...status, templateDigest: 'A'.repeat(64) })).toThrow(WatchWireError);
+    expect(parseWatchInboxAckResult({ through: 4, pending: 0 })).toEqual({ through: 4, pending: 0 });
+    expect(() => parseWatchDoorbell({ latestSeq: 4, hits: [] })).toThrow(WatchWireError);
+    expect(parseWatchDryRunResult({ ok: false, code: 'source_too_large', message: 'cap' }).ok).toBe(false);
+    expect(parseWatchDryRunResult({ ok: true, value: 1, asOf: 1, checkedAt: 2, satisfied: false, nextCheckAt: null }).ok).toBe(true);
+  });
+});
+
+describe('nextWatchCheck cost and DST', () => {
+  const NY: WatchSourceDescriptor = {
+    id: 'ny', label: 'NY', unit: 'USD', params: {}, cadence: '1m',
+    calendar: { tz: 'America/New_York', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] },
+    secrets: [],
+  };
+  const everyMinute: WatchConfig = { ...BASE, source: { id: 'ny', params: {} }, condition: { op: 'gt', value: 1 }, every: '1m' };
+  it('resolves interval points across the spring-forward gap and the fall-back repeat', () => {
+    // 2026-03-08 02:00 EST does not exist: 01:59 EST → 03:00 EDT.
+    expect(iso(nextWatchCheck(everyMinute, NY, Date.parse('2026-03-08T06:59:00Z')))).toBe('2026-03-08T07:00:00.000Z');
+    expect(iso(nextWatchCheck(everyMinute, NY, Date.parse('2026-03-08T12:00:30Z')))).toBe('2026-03-08T12:01:00.000Z');
+    // 2026-11-01 01:00-02:00 repeats: points move forward by one minute through it.
+    expect(iso(nextWatchCheck(everyMinute, NY, Date.parse('2026-11-01T05:30:00Z')))).toBe('2026-11-01T05:31:00.000Z');
+  });
+  it('stays far inside the 10 ms per-invocation CPU budget', () => {
+    const start = performance.now();
+    let after = Date.parse('2026-12-03T10:00:30Z');
+    for (let i = 0; i < 200; i += 1) {
+      const next = nextWatchCheck(everyMinute, NY, after);
+      after = 'at' in next ? next.at : after + 60_000;
+    }
+    // 200 calls; the Worker makes at most 40 per alarm.
+    expect((performance.now() - start) / 200).toBeLessThan(1);
+  });
+});

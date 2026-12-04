@@ -9,6 +9,7 @@
     "@byok-sdk/cloud-dataplane": { "priorPublication": "existing", "previousLatest": "0.47.1" },
     "@byok-sdk/ui-runtime": { "priorPublication": "existing", "previousLatest": "0.47.1" },
     "@byok-sdk/bot-collaboration": { "priorPublication": "existing", "previousLatest": "0.47.1" },
+    "@byok-sdk/watch-worker": { "priorPublication": "none", "previousLatest": null },
     "@byok-sdk/keys": { "priorPublication": "existing", "previousLatest": "0.47.1" }
   }
 }

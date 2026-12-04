@@ -6,10 +6,10 @@ import { parseBunLock } from '../release/pi-runtime-identity.mjs';
 import { dependencyLockImpact, normalizeDependencyVersions } from './dependency-impact.mjs';
 import { admitDocumentationScripts } from './documentation-checks.mjs';
 
-// The nine published manifests. A contract test keeps this list equal to the
+// The ten published manifests. A contract test keeps this list equal to the
 // non-private packages/*/package.json files.
 export const publicManifests = Object.freeze([
-  'bot-collaboration', 'client', 'cloud', 'cloud-dataplane', 'core', 'keys', 'protocol', 'server', 'ui-runtime',
+  'bot-collaboration', 'client', 'cloud', 'cloud-dataplane', 'core', 'keys', 'protocol', 'server', 'ui-runtime', 'watch-worker',
 ].map(name => `packages/${name}/package.json`));
 
 const version = value => typeof value === 'string' && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(value);
@@ -83,6 +83,61 @@ const K8_CORE = '@byok-sdk/core';
 const K8_RUNTIME = Object.freeze({ '@byok-sdk/client': 'workspace:*', [K8_CORE]: 'workspace:*', '@byok-sdk/protocol': 'workspace:*', '@byok-sdk/server': 'workspace:*' });
 // `./testing` imports these; a Host that installs only `.` or `./rules` does not need them.
 const K8_OPTIONAL_PEERS = Object.freeze(['@hono/node-server']);
+// ADR-059 D5/D12: the new public watch Worker template. A manifest that is new
+// in this change has no base to compare with, so its whole reviewed shape is
+// the check: the three built entries, the published files, @byok-sdk/protocol
+// as the one runtime edge, and the Cloudflare dev tools at the exact specs the
+// base lock already resolves (wrangler as cloud-dataplane declares it, and the
+// miniflare that wrangler pins). One-time: once a release that ships
+// watch-worker is the comparison base, its manifest exists there, every later
+// change takes the generic comparison below, and this admission is removed.
+const WATCH_WORKER = Object.freeze({ dir: 'packages/watch-worker', name: '@byok-sdk/watch-worker' });
+const WATCH_WORKER_SHAPE = Object.freeze({
+  name: WATCH_WORKER.name, type: 'module', license: 'MIT',
+  repository: { type: 'git', url: 'git+https://github.com/Ancienttwo/byok-sdk.git', directory: WATCH_WORKER.dir },
+  bugs: { url: 'https://github.com/Ancienttwo/byok-sdk/issues' },
+  homepage: 'https://github.com/Ancienttwo/byok-sdk#readme',
+  engines: { node: '>=24.22.3' }, sideEffects: false,
+  main: './dist/index.js', module: './dist/index.js', types: './dist/index.d.ts',
+  exports: {
+    '.': { types: './dist/index.d.ts', import: './dist/index.js' },
+    './inbox': { types: './dist/inbox.d.ts', import: './dist/inbox.js' },
+    './custody': { types: './dist/custody.d.ts', import: './dist/custody.js' },
+    './package.json': './package.json',
+  },
+  files: ['dist', 'README.md', 'LICENSE'],
+  publishConfig: { access: 'public' },
+  scripts: {
+    build: 'rm -rf dist && tsup && tsc -p tsconfig.build.json', dev: 'rm -rf dist && tsup --watch',
+    test: 'vitest run', 'test:watch': 'vitest', typecheck: 'tsc --noEmit', clean: 'rm -rf dist',
+  },
+  dependencies: { '@byok-sdk/protocol': 'workspace:*' },
+  devDependencies: { miniflare: '5.20261104.0-beta', wrangler: '4.158.0' },
+});
+function verifyNewWatchWorkerManifest(manifest, workspaceGraph) {
+  const { version: manifestVersion, description, ...shape } = plain(manifest) ? manifest : {};
+  if (!version(manifestVersion) || typeof description !== 'string' || !isDeepStrictEqual(shape, WATCH_WORKER_SHAPE)) {
+    throw new Error('Reviewed CI mapping required: the new watch-worker manifest has an unreviewed shape');
+  }
+  if (!isDeepStrictEqual([...(workspaceGraph?.[WATCH_WORKER.dir]?.dependencies ?? [])].sort(), Object.keys(WATCH_WORKER_SHAPE.dependencies))) {
+    throw new Error('Reviewed CI mapping required: the new watch-worker edges differ from the reviewed graph');
+  }
+  return manifest;
+}
+/** Admits the new watch-worker lock rows when they match its reviewed manifest; returns the record whose specs declare its rows. */
+function admitNewWatchWorkerLock(before, after, cwd, workspaceGraph) {
+  const manifest = verifyNewWatchWorkerManifest(JSON.parse(readFileSync(resolve(cwd, WATCH_WORKER.dir, 'package.json'), 'utf8')), workspaceGraph);
+  const record = after.workspaces[WATCH_WORKER.dir];
+  const expected = { name: manifest.name, version: manifest.version };
+  for (const field of DEPENDENCY_FIELDS) if (manifest[field] !== undefined) expected[field] = manifest[field];
+  if (!isDeepStrictEqual(record, expected) || before.packages?.[manifest.name] !== undefined
+    || !isDeepStrictEqual(after.packages?.[manifest.name], [`${manifest.name}@workspace:${WATCH_WORKER.dir}`])) {
+    throw new Error('Reviewed CI mapping required: the new watch-worker lock rows differ from its manifest');
+  }
+  delete after.workspaces[WATCH_WORKER.dir]; delete after.packages[manifest.name];
+  return record;
+}
+
 /** The other workspace manifests, each with its dir. */
 function otherWorkspaceManifests(cwd, self) {
   const manifests = [];
@@ -345,6 +400,10 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
     verifyK8Manifest(after, { base, cwd, workspaceGraph, before });
     return { dirs: [K8.dir] };
   }
+  if (path === `${WATCH_WORKER.dir}/package.json` && !existed) {
+    verifyNewWatchWorkerManifest(JSON.parse(readFileSync(resolve(cwd, path), 'utf8')), workspaceGraph);
+    return { dirs: [WATCH_WORKER.dir] };
+  }
   if (!existed && /^examples\/[^/]+\/package\.json$/.test(path)) {
     const dir = path.slice(0, -'/package.json'.length);
     verifyRegisteredPrivateManifest(JSON.parse(readFileSync(resolve(cwd, path), 'utf8')), dir, { base, cwd, workspaceGraph });
@@ -386,6 +445,12 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
     // Newly introduced hosted workspaces retain their shape/ownership gate.
     for (const example of PRIVATE_HOSTED) {
       if (!before.workspaces?.[example.dir] && after.workspaces?.[example.dir]) admitHostedLock(before, after, cwd, example);
+    }
+    if (!before.workspaces?.[WATCH_WORKER.dir] && after.workspaces?.[WATCH_WORKER.dir]) {
+      const record = admitNewWatchWorkerLock(before, after, cwd, workspaceGraph);
+      const { added, records } = admitRegisteredPrivateLock(before, after, { base, cwd, workspaceGraph });
+      const impact = dependencyLockImpact(before, after, { cwd, admitted: [...records, record] });
+      return { ...impact, dirs: [...new Set([WATCH_WORKER.dir, ...added, ...impact.dirs])] };
     }
     const { added, records } = admitRegisteredPrivateLock(before, after, { base, cwd, workspaceGraph });
     const impact = dependencyLockImpact(before, after, { cwd, admitted: records });
@@ -488,15 +553,16 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
       delete after.exports['./provider-model'];
       qualify.push('packages/core');
     }
-    // #2704: admit exactly protocol's report-layout entry and its test-only fixtures entry until the release
-    // containing them becomes the base.
-    const reportLayoutEntries = {
+    // #2704: admit exactly protocol's report-layout entry and its test-only fixtures entry, and
+    // ADR-059 D12 its watch entry, until the release containing them becomes the base.
+    const newProtocolEntries = {
       './report-layout': { types: './dist/report-layout.d.ts', import: './dist/report-layout.js' },
       './report-layout/testing': { types: './dist/report-layout-testing.d.ts', import: './dist/report-layout-testing.js' },
+      './watch': { types: './dist/watch.d.ts', import: './dist/watch.js' },
     };
     if (path === 'packages/protocol/package.json') {
       let admitted = false;
-      for (const [key, entry] of Object.entries(reportLayoutEntries)) {
+      for (const [key, entry] of Object.entries(newProtocolEntries)) {
         if (!Object.hasOwn(before.exports ?? {}, key) && isDeepStrictEqual(after.exports?.[key], entry)) {
           delete after.exports[key];
           admitted = true;

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "archcontext.node/v2",
+  "id": "module.sdk.watch-worker",
+  "kind": "module",
+  "name": "Watch Worker template",
+  "status": "active",
+  "parent": "capability.sdk.sdk-root",
+  "layer": "side",
+  "summary": "Cloudflare Worker template for numeric watches (ADR-059): WatchHub Durable Object alarm scheduling, watch-inbox.v1 inbox, Host inbox reader and custody deploy operations.",
+  "source": {
+    "include": [
+      "packages/watch-worker/**"
+    ]
+  },
+  "notes": [
+    "Not on the dispatch path. Deployed into the end user's own Cloudflare account; the root entry is the Worker, ./inbox the Host reader and ./custody the custody role's Cloudflare API operations."
+  ]
+}
