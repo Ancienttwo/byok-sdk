@@ -11,7 +11,7 @@ import { build } from 'esbuild';
 import { Miniflare, Response as MfResponse, convertV4MiniflareOptions } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseWatchDryRunResult, parseWatchInboxAckResult, parseWatchInboxPage, parseWatchStatus } from '@byok-sdk/protocol/watch';
-import { WATCH_HUB_BINDING, WATCH_HUB_CLASS, WATCH_SECRETS, WATCH_VARS, watchHubName } from '../src/env';
+import { WATCH_HUB_BINDING, WATCH_HUB_CLASS, WATCH_SECRETS, WATCH_VARS, watchHubName } from '../env';
 
 /** The workerd binary Miniflare runs; null only when the platform package is not installed. */
 function workerd(): { binPath: string; compatibilityDate: string } | null {
@@ -42,7 +42,7 @@ describe.skipIf(runtime === null)('watch Worker in workerd (skipped only when th
 
   beforeAll(async () => {
     const bundle = await build({
-      entryPoints: [fileURLToPath(new URL('../test-fixtures/template.ts', import.meta.url))],
+      entryPoints: [fileURLToPath(new URL('./fixtures/template.ts', import.meta.url))],
       bundle: true, write: false, format: 'esm', platform: 'neutral', target: 'es2022',
       mainFields: ['module', 'main'], conditions: ['import'],
     });

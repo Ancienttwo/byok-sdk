@@ -6,8 +6,8 @@
  * check to now and sets the alarm, so the real workerd alarm runs without the
  * test waiting for the calendar.
  */
-import { createWatchWorker, jsonNumberSource } from '../src/index';
-import type { DurableObjectState, WatchWorkerEnv } from '../src/worker/cf-types';
+import { createWatchWorker, jsonNumberSource } from '../../index';
+import type { DurableObjectState, WatchWorkerEnv } from '../../worker/cf-types';
 
 const ticker = jsonNumberSource(
   {
