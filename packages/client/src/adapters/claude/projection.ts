@@ -278,11 +278,21 @@ function normalizeClaudeMcpContent(blockContent: unknown): unknown[] | undefined
   return undefined;
 }
 
+/**
+ * The adapter is the single authority for an MCP result's `isError`.
+ * Anthropic's `tool_result` block defines `is_error` as optional with a
+ * default of `false`, and Claude Code (2.1.336 observed) omits it on a
+ * successful MCP call. So an MCP result that carries a payload (`content` or
+ * `structuredContent`) and no `is_error` projects `isError: false`. It is
+ * `true` when the block says `is_error: true`, when `tool_use_result.isError`
+ * is `true`, or when there is no payload at all. Non-MCP `tool_result` blocks
+ * keep passing `is_error` through unchanged (absent stays absent).
+ */
 function projectClaudeMcpToolResult(
   blockContent: unknown,
   toolUseResult: unknown,
   blockIsError: boolean | undefined,
-): { output: Record<string, unknown>; isError: boolean | undefined } {
+): { output: Record<string, unknown>; isError: boolean } {
   const result = object(toolUseResult);
   let content: unknown[] | undefined;
   if (Array.isArray(result?.content)) content = result.content;
@@ -292,7 +302,7 @@ function projectClaudeMcpToolResult(
     ? result.structuredContent
     : undefined;
   const hasPayload = content !== undefined || structuredContent !== undefined;
-  const isError = blockIsError === true || result?.isError === true || !hasPayload ? true : blockIsError;
+  const isError = blockIsError === true || result?.isError === true || !hasPayload;
   return {
     output: mcpCallToolResultOutput(content, structuredContent),
     isError,
@@ -336,8 +346,8 @@ function mapUser(msg: ClaudeStreamMessage, correlation: ToolUseCorrelation, opti
         tool,
         output: projected.output,
         toolCallId: block.tool_use_id,
+        isError: projected.isError,
       };
-      if (projected.isError !== undefined) event.isError = projected.isError;
       events.push(event);
       continue;
     }

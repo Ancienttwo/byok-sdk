@@ -624,6 +624,7 @@
 //   reportDigest -> dist/report-layout.d.ts
 //   reportElementId -> dist/report-layout.d.ts
 //   reportEnvelope -> dist/report-layout.d.ts
+//   reportEnvelopeFits -> dist/report-layout.d.ts
 //   reportLayoutElement -> dist/report-layout.d.ts
 //   reportLayoutSpec -> dist/report-layout.d.ts
 //   reportNumberMatches -> dist/report-layout-numbers.d.ts
@@ -7146,6 +7147,7 @@ export interface ReportEvidenceNumber {
 }
 export interface ReportNumberContext {
     readonly evidence: readonly ReportEvidenceNumber[];
+    readonly cited: boolean;
     readonly subjectCodes: readonly string[];
     readonly subjectCount: number;
 }
@@ -7158,7 +7160,7 @@ export interface ReportNumberToken {
     readonly scale: number;
 }
 export type ReportTokenUnit = "none" | "percent" | "multiple" | "scaled";
-export declare function extractReportNumbers(text: string, context: Pick<ReportNumberContext, "subjectCodes" | "subjectCount">): ReportNumberToken[];
+export declare function extractReportNumbers(text: string, context: Pick<ReportNumberContext, "subjectCodes" | "subjectCount" | "cited">): ReportNumberToken[];
 export declare function reportNumberMatches(token: ReportNumberToken, evidence: ReportEvidenceNumber): boolean;
 export declare function findUnsupportedReportNumber(text: string, context: ReportNumberContext): ReportNumberToken | null;
 // ==== @byok-sdk/protocol dist/report-layout-testing.d.ts ====
@@ -7179,6 +7181,7 @@ export declare const INVALID_CASES: readonly InvalidCase[];
 export interface NumberCase {
     text: string;
     evidence: readonly ReportEvidenceNumber[];
+    cited: boolean;
     unsupported: string | null;
 }
 export declare const NUMBER_CASES: readonly NumberCase[];
@@ -7654,6 +7657,7 @@ export declare function retryReportBlock(payload: ReportPayload, blockId: string
 }>;
 export declare function canonicalReportJson(value: unknown): string;
 export declare function reportDigest(payload: ReportPayload): Promise<string>;
+export declare function reportEnvelopeFits(payload: ReportPayload, subjects: readonly string[]): boolean;
 export declare function buildReportEnvelope(payload: ReportPayload, subjects: readonly string[]): Promise<ReportEnvelope>;
 export declare function utf8Bytes(value: string): number;
 // ==== @byok-sdk/protocol dist/result-schema.d.ts ====

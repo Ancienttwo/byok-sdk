@@ -207,12 +207,10 @@ defineRuntimeContract(`claude runtime contract (${target.mode} ${target.expected
     if (result?.type !== 'tool_result' || result.toolCallId === undefined) throw new Error('Missing correlated host.submit_result tool_result');
     const native = nativeToolResults.find(block => block.tool_use_id === result.toolCallId);
     if (native === undefined) throw new Error('Missing native tool_result for host.submit_result');
-    if (Object.hasOwn(native, 'is_error')) {
-      expect(native.is_error).toBe(false);
-      expect(result).toHaveProperty('isError', false);
-    } else {
-      expect(result).not.toHaveProperty('isError');
-    }
+    // Claude Code may omit `is_error` on a successful MCP result; with a payload, the adapter projects that as success
+    // (Anthropic's tool_result default, docs/spec.md). Either way the outcome is `isError: false`.
+    if (Object.hasOwn(native, 'is_error')) expect(native.is_error).toBe(false);
+    expect(result).toHaveProperty('isError', false);
     console.info('Claude host.submit_result native is_error', Object.hasOwn(native, 'is_error') ? 'false' : 'absent');
   }),
   'instructions.project': check(async () => {

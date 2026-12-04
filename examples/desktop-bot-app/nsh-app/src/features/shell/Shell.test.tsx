@@ -774,9 +774,14 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
   /**
    * The app on Settings › Updates installs an update that Rust refuses with `refusal` after it stopped the Host, which
-   * then reports `after` (`updateFailure.fixture.tsx`): the window ends on the Host state screen.
+   * then reports `after` (`updateFailure.fixture.tsx`): the window ends on the Host state screen. Each Try again then
+   * starts the Host into the next of `retries`.
    */
-  async function failUpdateInto(after: SupervisedHostState, refusal: { code: string; hostRecovered: boolean; recoveryCode?: string }) {
+  async function failUpdateInto(
+    after: SupervisedHostState,
+    refusal: { code: string; hostRecovered: boolean; recoveryCode?: string },
+    retries: readonly SupervisedHostState[] = [],
+  ) {
     let starts = 0;
     const app = await open("./updateFailure.fixture.tsx", {
       platform: "macos",
@@ -794,7 +799,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
         {
           "ByokShell.start": () => {
             starts += 1;
-            return { started: true, alreadyStarted: starts > 1, state: starts === 1 ? RUNNING_HOST : after };
+            const state = starts === 1 ? RUNNING_HOST : starts === 2 ? after : retries[starts - 3];
+            return { started: true, alreadyStarted: starts > 1, state };
           },
           "ByokShell.checkUpdate": { canInstall: true, version: "2.0.0", notes: null, releasePageUrl: null },
           "ByokShell.stageUpdate": null,
@@ -840,6 +846,33 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     }
   });
 
+  test("an update failure that stopped the app stays while a start fails again, and clears once the app runs", async () => {
+    const stopped: SupervisedHostState = { state: "stopped", pid: 4100, reason: "Host exited during update recovery", storeRefused: false };
+    const app = await failUpdateInto(
+      stopped,
+      { code: "update_install_failed", hostRecovered: false, recoveryCode: "update_host_recovery_failed" },
+      [stopped, RUNNING_HOST],
+    );
+    await app.waitFor("id:recovery-restart");
+    expect(app.shows("id:host-state-screen >> id:update-recovery-failed")).toBe(true);
+
+    // Try again, and the app stops again: the failure and its recovery code still say what happened.
+    await app.press("id:recovery-restart");
+    await app.waitUntil(() => app.enabled("id:recovery-restart"));
+    expect(app.shows("id:host-state-screen")).toBe(true);
+    expect(app.shows("id:update-error >> text:The update could not be installed. The current version is still in place.")).toBe(true);
+    expect(app.shows("id:update-recovery-failed")).toBe(true);
+
+    // Try again, and the app runs: the gate lifts onto Settings › Updates, where neither the failure nor Restart app is left.
+    await app.press("id:recovery-restart");
+    await app.waitFor("id:update-card");
+    expect(app.shows("id:host-state-screen")).toBe(false);
+    expect(app.shows("id:update-error")).toBe(false);
+    expect(app.shows("id:update-recovery-failed")).toBe(false);
+    expect(app.shows("id:update-restart-host")).toBe(false);
+    expect(app.shows("id:update-unchecked")).toBe(true);
+  });
+
   test("the Host state screen shows no update text when no update failure stopped the app", async () => {
     // An install whose Host recovered says nothing about a Host that stops later.
     const app = await failUpdateInto(
@@ -850,6 +883,60 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("id:update-error")).toBe(false);
     expect(app.accessibility("role:header")?.name).toBe("BYOK Bots stopped");
     expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual(["Try again", "Export diagnostics"]);
+  });
+
+  test("while the app cannot start, the screen links the brand's release page through the app's link path", async () => {
+    const cases: readonly SupervisedHostState[] = [
+      { state: "stopped", pid: 4100, reason: "Store refused", storeRefused: true },
+      { state: "failed", reason: "Host exited" },
+    ];
+    for (const host of cases) {
+      const app = await open("./releasePage.fixture.tsx", {
+        platform: "macos",
+        width: 1200,
+        height: 820,
+        locale: "en-US",
+        modules: shellModules(host, (method) => (method === "shell.state" ? { host, restore: null, restoreError: null } : null)),
+      });
+      await app.waitFor("id:host-state-download");
+      expect(app.accessibility("id:host-state-download")?.role).toBe("link");
+      expect(app.accessibility("id:host-state-download")?.name).toBe("Download the latest version");
+      expect(app.shows("text:Couldn’t start")).toBe(true);
+      await app.press("id:host-state-download");
+      expect(app.openedUrls()).toEqual(["https://releases.byok.test/latest"]);
+    }
+  });
+
+  test("the release page link stays off the screen while the app starts, restarts or was halted", async () => {
+    const cases: readonly SupervisedHostState[] = [
+      { state: "starting", pid: 7 },
+      { state: "restarting", inMs: 1200, reason: "Host exited with status 9" },
+      { state: "stopped", pid: 4100, reason: "Daemon halted: lease lost", storeRefused: false },
+    ];
+    for (const host of cases) {
+      const app = await open("./releasePage.fixture.tsx", {
+        platform: "macos",
+        width: 1200,
+        height: 820,
+        locale: "en-US",
+        modules: shellModules(host, (method) => (method === "shell.state" ? { host, restore: null, restoreError: null } : null)),
+      });
+      await app.waitFor(host.state === "stopped" ? "id:recovery-actions" : "id:host-state-progress");
+      expect(app.shows("id:host-state-screen")).toBe(true);
+      expect(app.shows("id:host-state-download")).toBe(false);
+    }
+  });
+
+  test("a brand without an allowed release page shows no download link while the app cannot start", async () => {
+    const host: SupervisedHostState = { state: "failed", reason: "Host exited" };
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 820,
+      modules: shellModules(host, (method) => (method === "shell.state" ? { host, restore: null, restoreError: null } : null)),
+    });
+    await app.waitFor("id:recovery-actions");
+    expect(app.shows("id:host-state-download")).toBe(false);
   });
 
   test("the Host state screen's diagnostics export turns off once the app starts quitting", async () => {

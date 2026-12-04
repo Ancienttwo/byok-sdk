@@ -1,0 +1,251 @@
+/**
+ * The Host side of reports (ADR-056 D3, D4, D7): `compose_report` validation and writing, single-block retry, and the
+ * `k8.report` read. Only the extension points (`extensions.ts`) vary between builds; this order does not.
+ */
+import {
+  canRetryReportBlock, composeReportPayload, REPORT_LIMITS, reportEnvelopeFits, retryReportBlock, validateReportLayout,
+  type ReportLayoutError, type ReportLayoutSpec, type ReportRetryRule, type ReportSpecRule, type ReportValidationHooks,
+} from '@byok-sdk/protocol/report-layout';
+import { BridgeError } from '../../bridge/protocol.ts';
+import type { ReportToolOutcome } from '../../widgets/types.ts';
+import { refuseCall, widgetTaskInactive, type HostStore } from '../store/store.ts';
+import type { ReportItemCopy, ReportItemId, ReportRead, ReportRecord, WidgetCaller } from '../store/types.ts';
+import type { BlockRefRule, ReportBlockOutcome, ReportExtensions, ReportScope, ResolvedReportBlock } from './extensions.ts';
+
+/** L1's `field` (`elements[5].props.markdown`) as a JSON Pointer into the arguments (`/elements/5/props/markdown`). */
+export function fieldPointer(field: string): string {
+  return field.replace(/\[(\d+)\]/g, '.$1').split('.').filter(token => token !== '')
+    .map(token => `/${token.replace(/~/g, '~0').replace(/\//g, '~1')}`).join('');
+}
+
+const BLOCK_REF_MESSAGES: Readonly<Record<BlockRefRule, string>> = {
+  block_ref_unknown_kind: 'Not a block kind of this app',
+  block_ref_model_filled: 'This kind shows numbers from the model; only a data widget can be a report block',
+  block_ref_binding: 'The binding must be { widgetId } of a widget that render_widget returned',
+  block_ref_not_found: 'This Bot has no widget with this id',
+  block_ref_other_turn: 'The widget was rendered in another turn; render it again in this turn',
+  block_ref_folded: 'The widget is above a context clear',
+  block_ref_kind_mismatch: 'The kind must be the component of the cited widget',
+  block_ref_duplicate: 'Another block already cites this widget',
+};
+
+/**
+ * What each L1 layout rule asks for, so the model can correct the field the pointer names. A forbidden-term refusal
+ * does not repeat the term (ADR-056 D11).
+ */
+const LAYOUT_RULE_MESSAGES: Readonly<Record<ReportSpecRule, string>> = {
+  schema: 'This field does not match the compose_report input schema',
+  spec_bytes: `The report is larger than ${REPORT_LIMITS.maxSpecBytes} bytes; shorten the text or use fewer elements`,
+  duplicate_id: 'Another element already has this id',
+  root_not_report_root: 'root must be the id of the one report_root element',
+  multiple_report_root: 'A report has exactly one report_root element',
+  unknown_child: 'children may list only ids of elements in this report',
+  multiple_parents: 'An element may be the child of only one parent',
+  cycle: 'An element may not contain itself or the report_root',
+  orphan: 'Every element must be reachable from the report_root through children',
+  depth: `The report may nest at most ${REPORT_LIMITS.maxDepth} levels, counting the report_root`,
+  tabs_child_not_tab_panel: 'Every child of tabs must be a tab_panel',
+  tab_panel_outside_tabs: 'A tab_panel must be a child of tabs',
+  default_tab_missing: 'defaultTabId must be the id of one of the tabs children',
+  grid_nested_container: 'A grid cell may not hold a section, grid or tabs',
+  duplicate_block_id: 'Another block already has this blockId',
+  unknown_block: 'This is not a blockId of the blocks list',
+  block_not_mounted: 'Every block must be shown by a data_block element',
+  raw_html: 'Markdown may not contain HTML',
+  forbidden_term: 'This text contains a term the app does not allow; rephrase it',
+};
+
+const specInvalid = (field: string, rule: string, message: string) => refuseCall('REPORT_SPEC_INVALID', rule, fieldPointer(field), message);
+
+function layoutFailure(error: ReportLayoutError) {
+  if (error.code === 'REPORT_SPEC_INVALID') return specInvalid(error.field, error.rule, LAYOUT_RULE_MESSAGES[error.rule]);
+  // The token is the model's own text, and it needs it to correct the field. Nothing logs it.
+  return refuseCall('REPORT_NARRATIVE_UNSUPPORTED_NUMBER', 'unsupported_number', fieldPointer(error.field),
+    `No cited block shows the number ${error.token}; write only numbers that the cited blocks display`);
+}
+
+type Resolution =
+  | { readonly ok: true; readonly blocks: ReadonlyMap<string, ResolvedReportBlock>; readonly subjects: readonly string[] }
+  | { readonly ok: false; readonly index: number; readonly rule: BlockRefRule };
+
+/** Resolves every block in spec order; the first block that fails stops it. */
+function resolveBlocks(spec: Pick<ReportLayoutSpec, 'blocks'>, scope: ReportScope, { registry, evidence }: ReportExtensions): Resolution {
+  const blocks = new Map<string, ResolvedReportBlock>();
+  const sources = new Set<string>();
+  for (const [index, block] of spec.blocks.entries()) {
+    const kind = registry.kindClass(block.kind);
+    if (kind !== 'host_bound') return { ok: false, index, rule: kind === undefined ? 'block_ref_unknown_kind' : 'block_ref_model_filled' };
+    const resolved = registry.resolve(block, scope);
+    if (!resolved.ok) return { ok: false, index, rule: resolved.rule };
+    if (sources.has(resolved.value.source)) return { ok: false, index, rule: 'block_ref_duplicate' };
+    sources.add(resolved.value.source);
+    blocks.set(block.blockId, resolved.value);
+  }
+  return { ok: true, blocks, subjects: evidence.subjects([...blocks.values()]) };
+}
+
+/** A payload over L1's `maxPayloadBytes`, or one whose envelope `reportEnvelopeFits` refuses: the report is too large. */
+const payloadLimit = () => refuseCall('REPORT_PAYLOAD_LIMIT', 'payload_limit', '', 'The report is over the payload limit');
+
+const KIND_RULES: ReadonlySet<BlockRefRule> = new Set(['block_ref_unknown_kind', 'block_ref_model_filled', 'block_ref_kind_mismatch']);
+
+/** The copies that a payload's ready attempts pin, from the outcomes that made them. */
+function copiesOf(outcomes: readonly ReportBlockOutcome[]): ReportItemCopy[] {
+  return outcomes.flatMap(({ attempt, copy }) => {
+    if (attempt.status !== 'ready') return [];
+    if (copy === undefined) throw new Error('A ready attempt needs the copy that it pins');
+    return [{ ref: attempt.snapshot.ref, item: copy }];
+  });
+}
+
+/**
+ * One `compose_report` call after its assertion and its `server.tasks.attempt` read (ADR-056 D3). Synchronous, so no
+ * other commit of this process lands between the checks and the write. The order: K8's check; L1's
+ * `validateReportLayout` through raw HTML and forbidden terms; the registry's `block_ref_*` checks of every block; L1's
+ * number allow-list; then, in the store's transaction, K8's check again, `REPORT_TURN_LIMIT`, the payload and its
+ * limit, L1's envelope check (`reportEnvelopeFits`, refused as `REPORT_PAYLOAD_LIMIT`), and the write. Every block
+ * reference resolves before any number is judged, so a bad reference is reported as itself and not as an unsupported
+ * number.
+ */
+export function composeReport(args: unknown, caller: WidgetCaller, extensions: ReportExtensions): ReportToolOutcome<{ id: ReportItemId }> {
+  const turn = caller.activeTurn();
+  if (!turn) return widgetTaskInactive();
+  const scope: ReportScope = { botId: turn.botId, turnId: turn.id };
+  let resolution: Resolution | undefined;
+  // L1 calls the evidence hook and reads `subjectCodes` only in its number step, after its schema step, so `args` is a
+  // valid spec by then. The first call resolves every block, in spec order.
+  const resolved = () => resolution ??= resolveBlocks(args as ReportLayoutSpec, scope, extensions);
+  const hooks: ReportValidationHooks = {
+    evidence: blockId => {
+      const blocks = resolved();
+      return blocks.ok ? extensions.evidence.evidence(blockId, blocks.blocks.get(blockId)!) : null;
+    },
+    get subjectCodes() {
+      const blocks = resolved();
+      return blocks.ok ? blocks.subjects : [];
+    },
+    forbiddenTerm: text => extensions.terms.forbiddenTerm(text),
+  };
+  const validated = validateReportLayout(args, hooks);
+  if (!validated.ok && validated.error.code === 'REPORT_SPEC_INVALID') return layoutFailure(validated.error);
+  const blocks = resolved();
+  if (!blocks.ok) {
+    const at = `blocks[${blocks.index}].${KIND_RULES.has(blocks.rule) ? 'kind' : 'binding'}`;
+    return specInvalid(at, blocks.rule, BLOCK_REF_MESSAGES[blocks.rule]);
+  }
+  if (!validated.ok) return layoutFailure(validated.error);
+  const spec = validated.value;
+  const outcomes = spec.blocks.map(block => blocks.blocks.get(block.blockId)!);
+  return extensions.outlet.write(caller, id => {
+    const firstAttempts = Object.fromEntries(spec.blocks.map(block => [block.blockId, blocks.blocks.get(block.blockId)!.attempt]));
+    const payload = composeReportPayload(id, spec, firstAttempts);
+    if (payload.ok) {
+      // `k8.view` builds the envelope on every read, so a payload whose envelope L1 refuses is never stored.
+      if (!reportEnvelopeFits(payload.value, blocks.subjects)) return payloadLimit();
+      return { ok: true, value: { payload: payload.value, subjects: blocks.subjects, items: copiesOf(outcomes) } };
+    }
+    switch (payload.error.code) {
+      case 'REPORT_NO_READY_BLOCK':
+        return refuseCall('REPORT_NO_READY_BLOCK', 'no_ready_block', '/blocks', 'No block of the report has data');
+      case 'REPORT_PAYLOAD_LIMIT':
+        return payloadLimit();
+      default:
+        // The spec passed L1 already, so only an attempt that the registry made can fail here: a Host defect.
+        throw new Error(`The block registry made an invalid first attempt at ${payload.error.field}`);
+    }
+  });
+}
+
+const text = (value: unknown, name: string): string => {
+  if (typeof value !== 'string' || value === '') throw new BridgeError('invalid_params', `${name} must be a non-empty string`);
+  return value;
+};
+const record = (params: unknown, method: string): Record<string, unknown> => {
+  if (typeof params !== 'object' || params === null || Array.isArray(params)) throw new BridgeError('invalid_params', `${method} needs an object`);
+  return params as Record<string, unknown>;
+};
+
+const unknownReport = () => new BridgeError('invalid_params', 'Unknown report for this Bot');
+
+/** The bridge answer to a refused retry (ADR-056 D7). `block_ready` is no refusal; the caller answers the current rev. */
+function retryRefusal(rule: Exclude<ReportRetryRule, 'block_ready'> | 'payload_limit'): Error {
+  switch (rule) {
+    case 'unknown_block': return new BridgeError('invalid_params', 'The report has no such block');
+    case 'binding_unavailable': return new BridgeError('invalid_params', 'This block cannot be fetched again');
+    case 'attempt_limit': return new BridgeError('method_failed', 'This block has no retries left');
+    case 'payload_limit': return new BridgeError('method_failed', 'The report is over the payload limit');
+    // The Host made the attempt itself, so these are its own defects.
+    case 'attempt_invalid':
+    case 'duplicate_attempt': return new Error(`The Host made a retry attempt that L1 refuses: ${rule}`);
+  }
+}
+
+/**
+ * `k8.report` and `k8.retryReportBlock`. A retry is the Host's own action: no model call, no K8 input, and no widget of
+ * the Turn's quota. One retry of a block runs at a time; a second request for it waits for the same result.
+ */
+export class ReportService {
+  readonly #store: Pick<HostStore, 'report'>;
+  readonly #extensions: ReportExtensions;
+  readonly #changed: () => void;
+  readonly #retries = new Map<string, Promise<{ rev: number }>>();
+
+  constructor(options: { store: Pick<HostStore, 'report'>; extensions: ReportExtensions; changed: () => void }) {
+    this.#store = options.store;
+    this.#extensions = options.extensions;
+    this.#changed = options.changed;
+  }
+
+  read(params: unknown): ReportRead {
+    const value = record(params, 'k8.report');
+    const stored = this.#store.report(text(value.botId, 'botId'), text(value.itemKey, 'itemKey'));
+    if (!stored) throw unknownReport();
+    return { rev: stored.rev, payload: stored.payload, items: stored.items };
+  }
+
+  retryBlock(params: unknown): Promise<{ rev: number }> {
+    let botId: string, itemKey: string, blockId: string;
+    try {
+      const value = record(params, 'k8.retryReportBlock');
+      [botId, itemKey, blockId] = [text(value.botId, 'botId'), text(value.itemKey, 'itemKey'), text(value.blockId, 'blockId')];
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const key = JSON.stringify([botId, itemKey, blockId]);
+    const running = this.#retries.get(key);
+    if (running) return running;
+    const retry = this.#retry(botId, itemKey, blockId).finally(() => this.#retries.delete(key));
+    this.#retries.set(key, retry);
+    return retry;
+  }
+
+  async #retry(botId: string, itemKey: string, blockId: string): Promise<{ rev: number }> {
+    const stored = this.#store.report(botId, itemKey);
+    if (!stored) throw unknownReport();
+    // Judged from the stored report alone, before anything reruns.
+    const ineligible = canRetryReportBlock(stored.payload, blockId);
+    if (ineligible === 'block_ready') return { rev: stored.rev };
+    if (ineligible !== null) throw retryRefusal(ineligible);
+    const block = stored.payload.spec.blocks.find(candidate => candidate.blockId === blockId)!;
+    const attempts = stored.payload.blocks.find(candidate => candidate.blockId === blockId)!.attempts.length;
+    const rerun = await this.#extensions.registry.rerun(block, `a${attempts + 1}`, { botId, turnId: stored.turnId });
+    let current = stored.rev;
+    const written = this.#extensions.outlet.update(botId, itemKey, (latest: ReportRecord) => {
+      current = latest.rev;
+      // `null` asks L1 to refuse it as `binding_unavailable`, after the rules that the stored report decides.
+      const next = retryReportBlock(latest.payload, blockId, rerun?.attempt ?? null);
+      if (!next.ok) return { ok: false, refusal: next.error.code === 'REPORT_PAYLOAD_LIMIT' ? 'payload_limit' as const : next.error.rule };
+      // As at compose: an envelope that L1 would refuse on read is too large to store.
+      if (!reportEnvelopeFits(next.value, latest.subjects)) return { ok: false, refusal: 'payload_limit' as const };
+      return { ok: true, value: { payload: next.value, items: [...latest.items, ...copiesOf(rerun ? [rerun] : [])] } };
+    });
+    if (written === undefined) throw unknownReport();
+    if (!written.ok) {
+      if (written.refusal === 'block_ready') return { rev: current };
+      throw retryRefusal(written.refusal);
+    }
+    this.#changed();
+    return { rev: written.rev };
+  }
+}
+

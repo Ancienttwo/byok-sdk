@@ -74,6 +74,9 @@ const LIGHT_TOKENS: TokenMap = {
   "border-subtle": "#00000014",
   input: "#3c3c434a",
   "segmented-thumb": "#ffffffff",
+  "ai-narrative": "#f2f1fcff",
+  "ai-narrative-foreground": "#000000ff",
+  "ai-narrative-rule": "#5856d6ff",
   sidebar: "#ffffffff",
   "sidebar-foreground": "#000000ff",
   "badge-primary": "#007aff29",
@@ -124,6 +127,9 @@ const DARK_TOKENS: TokenMap = {
   "border-subtle": "#ffffff14",
   input: "#54545899",
   "segmented-thumb": "#636366ff",
+  "ai-narrative": "#34344bff",
+  "ai-narrative-foreground": "#ffffffff",
+  "ai-narrative-rule": "#7d7affff",
   sidebar: "#1c1c1eff",
   "sidebar-foreground": "#ffffffff",
   "badge-primary": "#0a84ff3d",
@@ -260,6 +266,19 @@ const WINDOWS_PAIRS: readonly Pair[] = [
   ["foreground", "muted", "background"],
 ];
 
+/**
+ * The AI narrative look (ADR-056 D9, DESIGN.md §3): its text and the cited block titles are body text on
+ * `ai-narrative`; its rule and label symbol are a non-text mark, 3:1 on `ai-narrative` and on the `card` beside it.
+ */
+const AI_NARRATIVE_TEXT_PAIRS: readonly Pair[] = [
+  ["ai-narrative-foreground", "ai-narrative"],
+  ["muted-foreground", "ai-narrative"],
+];
+const AI_NARRATIVE_MARK_PAIRS: readonly Pair[] = [
+  ["ai-narrative-rule", "ai-narrative"],
+  ["ai-narrative-rule", "card"],
+];
+
 /** The accepted iOS trade-offs (DESIGN.md §3, #2540), held at a 3:1 floor. */
 const TRADE_OFF_PAIRS: readonly Pair[] = [
   ["primary-foreground", "primary"],
@@ -337,6 +356,8 @@ describe("iOS-native theme tokens and src/ui variants (#2540, #2695)", () => {
       expect({ scheme, failures: contrastFailures(tokens, PILL_PAIRS, 3) }).toEqual({ scheme, failures: [] });
       expect({ scheme, failures: contrastFailures(tokens, TRADE_OFF_PAIRS, 3) }).toEqual({ scheme, failures: [] });
       expect({ scheme, failures: contrastFailures(tokens, WINDOWS_PAIRS, 4.5) }).toEqual({ scheme, failures: [] });
+      expect({ scheme, failures: contrastFailures(tokens, AI_NARRATIVE_TEXT_PAIRS, 4.5) }).toEqual({ scheme, failures: [] });
+      expect({ scheme, failures: contrastFailures(tokens, AI_NARRATIVE_MARK_PAIRS, 3) }).toEqual({ scheme, failures: [] });
     }
   });
 

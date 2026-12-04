@@ -1,3 +1,4 @@
+export { AiNarrative, type AiNarrativeProps, type AiNarrativeTone } from "./AiNarrative.tsx";
 export { Avatar, type UiAvatarProps } from "./Avatar.tsx";
 export { Badge, HostStateBadge, HostStateMark, type BadgeProps } from "./Badge.tsx";
 export { Bubble, type BubbleProps } from "./Bubble.tsx";

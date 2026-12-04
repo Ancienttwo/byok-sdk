@@ -1,6 +1,7 @@
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
 import type { AmountUnit } from "../../../../../src/widgets/spec.ts";
 import { formatNumber } from "../../../i18n.ts";
+import { NO_VALUE } from "../noValue.ts";
 import type { PriceDirection } from "../../../ui/price.ts";
 import { LABELS } from "./labels.ts";
 
@@ -21,8 +22,6 @@ export interface Delta {
   readonly direction: PriceDirection | null;
   readonly text: string;
 }
-
-const MISSING = "—";
 
 const UNIT_SIZES: Readonly<Record<AmountUnit, number>> = {
   one: 1,
@@ -78,14 +77,14 @@ function magnitudeFormat(measure: Measure, locale: RoleLocale): (magnitude: numb
 export function formatFigure(figure: Figure, locale: RoleLocale): string {
   const format = magnitudeFormat(figure, locale);
   const { value } = figure;
-  if (value === null || value === undefined) return MISSING;
+  if (value === null || value === undefined) return NO_VALUE;
   return (value < 0 ? "−" : "") + format(Math.abs(value));
 }
 
 const DIRECTION_MARKS: Readonly<Record<PriceDirection, string>> = { up: "▲ +", down: "▼ −", flat: "• ±" };
 
 function delta(value: FigureValue, format: (magnitude: number) => string): Delta {
-  if (value === null || value === undefined) return { direction: null, text: MISSING };
+  if (value === null || value === undefined) return { direction: null, text: NO_VALUE };
   const direction = value > 0 ? "up" : value < 0 ? "down" : "flat";
   return { direction, text: DIRECTION_MARKS[direction] + format(Math.abs(value)) };
 }
