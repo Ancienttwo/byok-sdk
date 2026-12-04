@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -728,4 +728,59 @@ test('verifyTrayAssetsProjection matches authoritative assets/tray byte-for-byte
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ADR-052 D6 / ADR-054: feature pages read semantic tokens through src/ui only.
+const STYLE_LITERALS = [
+  { what: 'hex color', pattern: /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|(?=[0-9]{0,2}[a-fA-F])[0-9a-fA-F]{3})\b/ },
+  { what: 'color function', pattern: /\b(?:rgba?|hsla?|oklch|oklab|lab|lch|color-mix)\(/ },
+  {
+    what: 'arbitrary color, radius or font-size class',
+    pattern: /\b(?:rounded(?:-[a-z]{1,2})?|text|bg|border(?:-[a-z])?|ring|outline|fill|stroke|leading|shadow)-\[/,
+  },
+  {
+    what: 'palette color class',
+    pattern:
+      /\b(?:bg|text|border|ring|outline|fill|stroke|from|via|to|divide|decoration|shadow|caret)-(?:(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}|black|white)\b/,
+  },
+];
+
+function withoutComments(source) {
+  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+}
+
+test('nsh-app feature pages carry no color, radius or font-size literals', () => {
+  const appDir = new URL('../nsh-app/', import.meta.url);
+  const files = [
+    'App.tsx',
+    ...readdirSync(new URL('src/features/', appDir), { recursive: true })
+      .map((file) => `src/features/${String(file).replaceAll('\\', '/')}`)
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file)),
+  ];
+  assert.ok(files.length > 10, 'expected the feature pages to be scanned');
+  const found = [];
+  for (const file of files) {
+    const lines = withoutComments(readFileSync(new URL(file, appDir), 'utf8')).split('\n');
+    lines.forEach((line, index) => {
+      for (const { what, pattern } of STYLE_LITERALS) {
+        const match = pattern.exec(line);
+        if (match) found.push(`${file}:${index + 1}: ${what} \`${match[0]}\``);
+      }
+    });
+  }
+  assert.deepEqual(found, []);
+});
+
+// ADR-054 D3 (#2703): the look is picked by platform only in src/ui/tokens.ts; src/desktop.ts picks the platform's
+// menu roles, tray icon and keycaps. No component, page or App.tsx reads `platform.os`.
+test('nsh-app reads platform.os only in src/ui/tokens.ts and src/desktop.ts', () => {
+  const appDir = new URL('../nsh-app/', import.meta.url);
+  const files = [
+    'App.tsx',
+    ...readdirSync(new URL('src/', appDir), { recursive: true })
+      .map((file) => `src/${String(file).replaceAll('\\', '/')}`)
+      .filter((file) => /\.tsx?$/.test(file) && !/\.(test|fixture)\.tsx?$/.test(file)),
+  ];
+  const readers = files.filter((file) => /\bplatform\s*\.\s*os\b/.test(withoutComments(readFileSync(new URL(file, appDir), 'utf8'))));
+  assert.deepEqual(readers.sort(), ['src/desktop.ts', 'src/ui/tokens.ts']);
 });

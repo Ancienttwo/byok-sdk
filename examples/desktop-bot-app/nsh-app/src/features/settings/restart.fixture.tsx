@@ -14,7 +14,7 @@ function SettingsRestartFixture() {
       <Button testID="fixture-restart" variant="outline" size="sm" onPress={() => void startShell()}>
         Restart
       </Button>
-      <SettingsScreen />
+      <SettingsScreen page="agents" onNotify={() => {}} />
     </View>
   );
 }

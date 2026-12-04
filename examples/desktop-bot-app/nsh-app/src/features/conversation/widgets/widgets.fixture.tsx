@@ -1,15 +1,16 @@
-import { mount, signal, Text, View, type JSX } from "nsh";
+import { effect, List, mount, signal, Text, View, windowSize, type JSX } from "nsh";
 import { Menu } from "nsh/desktop";
 import { ADDED, GOLDEN, LIVE_UPDATES } from "../../../../../src/widgets/fixtures.ts";
 import type { FinanceItem, HostItem } from "../../../../../src/widgets/types.ts";
 import { openAllowedExternalUrl } from "../../../links.ts";
+import { dropWidgetDetail, inspector, noteWindowWidth, openWidgetDetail, route } from "../../../store.ts";
 import { Button, MarkdownView, Progress } from "../../../ui/index.ts";
 import type { PriceConvention } from "../../../ui/price.ts";
 import { WidgetConfirmation } from "./ActionCard.tsx";
 import { actionOf, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./actions.ts";
-import { loadWidgetTranslations, type ActionItem, type DrawnItem, type PanelTab } from "./catalog.ts";
+import { loadWidgetTranslations, type ActionItem, type DrawnItem } from "./catalog.ts";
 import { dataTables } from "./data.ts";
-import { WidgetCard, WidgetPanel } from "./WidgetCard.tsx";
+import { WidgetCard, WidgetDetailPane, WidgetDetailSheet } from "./WidgetCard.tsx";
 import { WidgetShell } from "./WidgetShell.tsx";
 
 /** Test entry: one case at a time, chosen by its `show-<name>` button. */
@@ -20,8 +21,6 @@ const selected = signal("");
 const revised = signal(false);
 const replaced = signal(false);
 const tab = signal(0);
-const expanded = signal(false);
-const panelTab = signal<PanelTab>("data");
 const priceConvention = signal<PriceConvention | undefined>(undefined);
 const linkOutcome = signal("none");
 
@@ -39,6 +38,7 @@ function show(name: string): void {
   asked.set(null);
   accepted.set(false);
   sent.set([]);
+  dropWidgetDetail();
   selected.set(name);
 }
 
@@ -97,17 +97,37 @@ const BROKEN_CHANGES = {
   snapshot: { ...WATCHLIST.snapshot, items: WATCHLIST.snapshot.items.map(({ code, name, changePercent, note }) => ({ code, name, changePercent, note })) },
 } as unknown as HostItem;
 
+/** The Bot the fixture's detail panel belongs to. */
+const BOT = "fixture";
+
+/**
+ * A card, its confirmation, and its detail panel as the app places it (#2702 D11): in an inspector column at a window
+ * width of 1100 pt and more, else in a `Sheet`. The store routes it, as in the app.
+ */
 function Stage(props: { item: HostItem; allowedOrigins?: readonly string[] }) {
+  return (
+    <View class="flex-row gap-3">
+      <View class="flex-1">
+        <StageCard item={props.item} allowedOrigins={props.allowedOrigins} />
+        <WidgetDetailSheet item={props.item} />
+      </View>
+      <If when={inspector() === "widget"}>
+        <View testID="inspector" class="w-70 shrink-0">
+          <WidgetDetailPane item={props.item} />
+        </View>
+      </If>
+    </View>
+  );
+}
+
+function StageCard(props: { item: HostItem; allowedOrigins?: readonly string[] }) {
   return (
     <View>
       <WidgetCard
         item={props.item}
         tab={tab()}
         onTabChange={(next) => tab.set(next)}
-        onExpand={(_, next) => {
-          panelTab.set(next);
-          expanded.set(true);
-        }}
+        onExpand={(restoreFocus, next) => openWidgetDetail(BOT, props.item.id, next, restoreFocus)}
         priceConvention={priceConvention()}
         allowedOrigins={props.allowedOrigins}
         draft={draft()}
@@ -124,14 +144,98 @@ function Stage(props: { item: HostItem; allowedOrigins?: readonly string[] }) {
         onClose={() => asked.set(null)}
         onSubmit={submit}
       />
-      <WidgetPanel
-        item={props.item}
-        open={expanded()}
-        tab={panelTab()}
-        onTabChange={(next) => panelTab.set(next)}
-        onOpenChange={(open) => expanded.set(open)}
-        priceConvention={priceConvention()}
-      />
+    </View>
+  );
+}
+
+/**
+ * ADR-053 D2: one widget id in every state a component can take, in a real NSH List with a row after it. The
+ * `state-<group>-<n>` buttons replace the item in place, as a new rev or a renderer's state does.
+ */
+const table = (rows: unknown[], extra: object = {}) =>
+  ({
+    ...envelope, id: "w50", component: "table",
+    props: { title: "Open issues", columns: [{ key: "issue", label: "Issue", type: "text" }], rows }, ...extra,
+  }) as unknown as HostItem;
+const as50 = (item: HostItem, extra: object = {}) => ({ ...item, id: "w50", ...extra }) as unknown as HostItem;
+const STATE_GROUPS: Readonly<Record<string, readonly HostItem[]>> = {
+  table: [
+    table([{ issue: "Flaky test" }]),
+    table([{ issue: "Flaky test" }], { state: "partial", page: { shown: 1, total: 40 } }),
+    table([], { state: "empty" }),
+    // Drawing a null row throws: the renderer's `failed`.
+    table([null]),
+    table([], { specVersion: 2 }),
+  ],
+  change_list: [
+    as50(golden("w14")),
+    as50([...GOLDEN, ...ADDED].find((fixture) => fixture.name === "change_list without rows")!.item),
+    as50(BROKEN_CHANGES),
+    as50(golden("w14"), { specVersion: 2 }),
+  ],
+  financial_trend: [
+    as50(golden("w03")),
+    as50([...GOLDEN, ...ADDED].find((fixture) => fixture.name === "financial_trend with a gap")!.item),
+    as50(golden("w03"), { specVersion: 2 }),
+  ],
+};
+const stateItem = signal<HostItem>(STATE_GROUPS["table"]![0]!);
+
+type StateRow = { readonly key: "card"; readonly item: HostItem } | { readonly key: "next" };
+
+function StateRowView(props: { row: () => StateRow }) {
+  const row = props.row();
+  if (row.key === "next") return <Text testID="state-next">The row after the card</Text>;
+  return (
+    <WidgetCard
+      item={(props.row() as Extract<StateRow, { key: "card" }>).item}
+      tab={0}
+      onTabChange={() => {}}
+      onExpand={() => {}}
+      draft={{}}
+      status={{ state: "idle" }}
+      onDraftChange={() => {}}
+      onConfirm={() => {}}
+      onSubmit={() => {}}
+    />
+  );
+}
+
+function StateList() {
+  return (
+    <View class="gap-2">
+      <View class="flex-row flex-wrap gap-1">
+        <Each of={Object.entries(STATE_GROUPS)}>
+          {(group) => (
+            <Each of={group()[1].map((_, index) => index)}>
+              {(index) => (
+                <Button
+                  testID={`state-${group()[0]}-${index()}`}
+                  size="sm"
+                  variant="ghost"
+                  onPress={() => stateItem.set(group()[1][index()]!)}
+                >
+                  {`${group()[0]} ${index()}`}
+                </Button>
+              )}
+            </Each>
+          )}
+        </Each>
+      </View>
+      <List
+        testID="state-list"
+        class="h-160"
+        contentClass="gap-3 p-1"
+        each={[{ key: "card", item: stateItem() }, { key: "next" }] as StateRow[]}
+        keyExtractor={(row) => row.key}
+        estimatedItemSize={64}
+      >
+        {(row) => (
+          <Each of={[row()]} key={(current) => current.key}>
+            {(current) => <StateRowView row={current} />}
+          </Each>
+        )}
+      </List>
     </View>
   );
 }
@@ -212,6 +316,7 @@ const CASES: Readonly<Record<string, () => JSX.Element>> = {
       onExpand={() => {}}
     />
   ),
+  "states in a list": () => <StateList />,
   "default markdown": () => <MarkdownStage inert={false} />,
   "inert markdown": () => <MarkdownStage inert />,
   progress: () => (
@@ -223,6 +328,9 @@ const CASES: Readonly<Record<string, () => JSX.Element>> = {
 };
 
 loadWidgetTranslations();
+
+/** As `App.tsx`: the store follows the window width, which places the detail panel. */
+effect(() => noteWindowWidth(windowSize().width));
 
 // An open dialog covers the buttons, but not these shortcuts.
 Menu.setApplicationMenu([{
@@ -253,6 +361,7 @@ mount(() => (
     <Text testID="link-outcome">{`link ${linkOutcome()}`}</Text>
     <Text testID="asked">{`asked ${JSON.stringify(asked())}`}</Text>
     <Text testID="sent">{`sent ${JSON.stringify(sent())}`}</Text>
+    <Text testID="route">{`route ${JSON.stringify(route())}`}</Text>
     <View testID="stage">
       <Each of={selected() === "" ? [] : [selected()]}>{(name) => CASES[name()]!()}</Each>
     </View>

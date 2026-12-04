@@ -1,8 +1,12 @@
 import { signal, Text, View } from "nsh";
 import { priceConventionOptions, priceConventionPreference, savePriceConventionPreference, t } from "../../i18n.ts";
-import { Card, CardContent, CardHeader, CardTitle, Select } from "../../ui/index.ts";
+import { Select } from "../../ui/index.ts";
+import { Row } from "./SettingsLayout.tsx";
 
-/** The up and down colors of finance widgets: the app language's, or one the user picks (ADR-053 D1). */
+/**
+ * The up and down colors of finance widgets: the app language's, or one the user picks (ADR-053 D1). Always shown: the
+ * Host serves the full widget catalog in every build (#2694 D14).
+ */
 export function PriceConventionSetting(props: { loadFailed: boolean }) {
   const saving = signal(false);
   const saveFailed = signal(false);
@@ -21,29 +25,23 @@ export function PriceConventionSetting(props: { loadFailed: boolean }) {
   };
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("priceConvention.title")}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <View class="flex-row flex-wrap items-center justify-between gap-3">
-          <Text class="text-sm text-foreground">{t("priceConvention.label")}</Text>
-          <Select
-            testID="settings-price-convention"
-            accessibilityLabel={t("priceConvention.label")}
-            items={priceConventionOptions()}
-            value={priceConventionPreference() ?? "system"}
-            disabled={saving() || (priceConventionPreference() === undefined && !props.loadFailed)}
-            onChange={(value) => void change(value)}
-          />
-        </View>
-        <If when={props.loadFailed && priceConventionPreference() === undefined}>
-          <Text role="alert" class="text-xs text-destructive">{t("priceConvention.loadError")}</Text>
-        </If>
-        <If when={saveFailed()}>
-          <Text role="alert" class="text-xs text-destructive">{t("priceConvention.saveError")}</Text>
-        </If>
-      </CardContent>
-    </Card>
+    <View>
+      <Row label={t("priceConvention.label")}>
+        <Select
+          testID="settings-price-convention"
+          accessibilityLabel={t("priceConvention.label")}
+          items={priceConventionOptions()}
+          value={priceConventionPreference() ?? "system"}
+          disabled={saving() || (priceConventionPreference() === undefined && !props.loadFailed)}
+          onChange={(value) => void change(value)}
+        />
+      </Row>
+      <If when={props.loadFailed && priceConventionPreference() === undefined}>
+        <Text role="alert" class="px-4 pb-2 text-xs text-destructive">{t("priceConvention.loadError")}</Text>
+      </If>
+      <If when={saveFailed()}>
+        <Text role="alert" class="px-4 pb-2 text-xs text-destructive">{t("priceConvention.saveError")}</Text>
+      </If>
+    </View>
   );
 }

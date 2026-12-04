@@ -112,6 +112,15 @@ export function t(key: string, args?: Record<string, string>): string {
     : text;
 }
 
+/**
+ * The text of `key.one` for a count of 1, else of `key.other`, its `%{count}` the formatted count. NSH ships no
+ * `Intl.PluralRules` (its `website/modules/globals.md`); the app's languages need only these two forms (CLDR: English
+ * one / other, Chinese other alone), so every locale carries both keys.
+ */
+export function tCount(key: string, count: number): string {
+  return t(`${key}.${count === 1 ? "one" : "other"}`, { count: formatNumber(count) });
+}
+
 function formattingLocale(): string {
   const selected = appLocale();
   const regional = locale();
@@ -122,6 +131,27 @@ export function formatNumber(value: number, options?: Intl.NumberFormatOptions):
   return new Intl.NumberFormat(formattingLocale(), options).format(value);
 }
 
+/** A list row's time (#2698 D1): the time of day for today, else the short date. */
+export function formatListTime(at: number, now: number = Date.now()): string {
+  const day = (value: number) => new Date(value).toDateString();
+  const options: Intl.DateTimeFormatOptions = day(at) === day(now) ? { timeStyle: "short" } : { dateStyle: "short" };
+  return new Intl.DateTimeFormat(formattingLocale(), options).format(new Date(at));
+}
+
 export function formatDate(value: number | string): string {
   return new Intl.DateTimeFormat(formattingLocale(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+}
+
+const durationPart = (value: number, unit: "hour" | "minute" | "second") =>
+  formatNumber(value, { style: "unit", unit, unitDisplay: "narrow" });
+
+/** A running task's elapsed time (#2697): `42s`, `3m 5s`, `1h 2m`, in the app's language. */
+export function formatElapsed(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  if (hours > 0) return t("time.pair", { first: durationPart(hours, "hour"), second: durationPart(minutes, "minute") });
+  if (minutes > 0) return t("time.pair", { first: durationPart(minutes, "minute"), second: durationPart(seconds, "second") });
+  return durationPart(seconds, "second");
 }
