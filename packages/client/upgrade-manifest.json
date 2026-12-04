@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "66470048e8b87ac2b1c7b6a76708cc0b4a2538769443f4ba4ff9cf5648de26dd"
+    "snapshotSha256": "4dd25731c685696ae98ee261c136d82a382852592727f760341da4018cf5238a"
   },
   "configFields": {
     "status": "tracked",
