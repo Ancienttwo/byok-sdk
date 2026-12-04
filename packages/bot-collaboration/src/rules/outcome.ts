@@ -7,6 +7,7 @@ import { inactive, requireMain } from './team.js';
 import { autonomyGate, observes, type Autonomy, type AutonomyState } from './autonomy.js';
 import { ThreadError, type ThreadsState } from './threads.js';
 import { addRoutineThread, applyBotForward, applyOpenThread, refuseClosedThread } from './thread-actions.js';
+import { isWatchAction, proposeWatch, WatchError, type WatchContext, type WatchesState } from './watches.js';
 
 /**
  * The outcome of one Bot Turn as pure rules (#739 D1): the frozen-schema check, the audit-only cases,
@@ -18,6 +19,7 @@ type Action<K extends 'create_routine' | 'update_routine' | 'cancel_routine'> = 
 export interface OutcomeState extends DelegationState, AutonomyState, ThreadsState {
   team: { bots: Readonly<Record<string, DelegationBot & { readonly mainBot: boolean; readonly autonomy?: Autonomy }>> } & RoomsState;
   schemas: Record<string, ResultSchema>; cards: Record<string, Card>; questions: Record<string, Question>; sequence: number;
+  watches?: WatchesState;
 }
 export interface OutcomePorts {
   /** The Host clock. Each action reads it when it runs. */
@@ -33,6 +35,11 @@ export interface OutcomePorts {
   cancelRoutine(turn: Turn, action: Action<'cancel_routine'>): void;
   /** Capability: queue one channel message. Absent: skipped, the Host has no channel. */
   deliver?(turn: Turn, key: string, text: string): void;
+  /**
+   * Capability: the Host's watch context (ADR-059 D9). A `watch_*` item passes its checks here and waits for its dry run, or
+   * becomes a card. Absent: refused, the Host has no watches.
+   */
+  watch?: WatchContext;
   /**
    * Mode: room history mode (#883). An accepted seat post also publishes `room-message:<roomId>:<messageId>` with the stored
    * message, so the Host can write it to its room authority. Absent: off, no such projection.
@@ -54,7 +61,7 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
   const accept: Accept = (action, work) => {
     try { work(); } catch (error) {
       state.rejected.push({ botId: turn.botId, ...(turn.threadId === undefined ? {} : { threadId: turn.threadId }), taskId, action,
-        reason: error instanceof ThreadError ? error.code : String(error instanceof Error ? error.message : error) });
+        reason: error instanceof ThreadError ? error.code : error instanceof WatchError ? error.reason : String(error instanceof Error ? error.message : error) });
     }
   };
   const bot = state.team.bots[turn.botId];
@@ -109,6 +116,15 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
   };
   outcome.confirmable_action?.forEach((action, index) => {
     if (closed('confirmable_action')) return;
+    // ADR-059 D9: a watch item passes the config, limit and secret checks first; a create or update then waits for its dry run.
+    if (isWatchAction(action.action)) {
+      accept('confirmable_action', () => {
+        const card = proposeWatch(state, turn, taskId, index, { action: action.action, summary: action.summary, draft: json(action.draft) }, ports.watch,
+          ports.now(), ports.publish);
+        if (card) ports.deliver?.(turn, `card:${card.id}`, action.summary);
+      });
+      return;
+    }
     const id = hash([taskId, 'confirmable_action', index]);
     state.cards[id] = { id, turnId: turn.id, action: { action: action.action, summary: action.summary, draft: json(action.draft) },
       state: 'pending', expiresAt: ports.now() + 86_400_000 };

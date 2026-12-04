@@ -117,7 +117,8 @@ export function syncTurnInLedger(ledger: HostLedger, s: LedgerState, rows: Appli
  * before it runs, and one transaction settles it and drops the claim. A claim that a later pass finds with no settle (a crash
  * or a failed settle after the call) ends the card with `CONNECTOR_OUTCOME_UNKNOWN`, with no second call.
  */
-export async function callCardsInLedger(ledger: HostLedger, call: (card: Card) => Promise<unknown>): Promise<void> {
+export async function callCardsInLedger(ledger: HostLedger, call: (card: Card) => Promise<unknown>,
+  settled?: (s: LedgerState, card: Card) => void): Promise<void> {
   for (const old of Object.values(stateOf(ledger.snapshot().application).cards)) {
     if (!cardCallDue(old)) continue;
     const claimed = writeLedger(ledger, s => {
@@ -127,6 +128,7 @@ export async function callCardsInLedger(ledger: HostLedger, call: (card: Card) =
       if (!calls[card.id]) return calls[card.id] = true;
       delete calls[card.id];
       settleCardCall(card, { error: new Error(CONNECTOR_OUTCOME_UNKNOWN) });
+      settled?.(s, card);
       return false;
     });
     if (!claimed) continue;
@@ -136,6 +138,7 @@ export async function callCardsInLedger(ledger: HostLedger, call: (card: Card) =
       const state = stateOf(s.application);
       delete state.cardCalls![old.id];
       settleCardCall(state.cards[old.id]!, outcome);
+      settled?.(s, state.cards[old.id]!);
     });
   }
 }

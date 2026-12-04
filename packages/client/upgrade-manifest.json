@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "cf9b5e537aaf884a1e8944140dcd8c8974d773e9d5501cb12f1dbe9a4891b7a8"
+    "snapshotSha256": "b24ec260799f5e0334666b0a14b299e59ee0c271f8e24ed946388d613998986f"
   },
   "configFields": {
     "status": "tracked",
@@ -517,13 +517,41 @@
       ]
     },
     {
-      "id": "bot-collaboration-ledger-k8-format-4",
+      "id": "bot-collaboration-ledger-k8-format-5",
       "impact": "breaking",
       "acceptance": "reject",
-      "summary": "@byok-sdk/bot-collaboration records K8 ledger format 4: collaboration state holds threads and every Turn a threadId. A K8 ledger written by 0.48.x or earlier (format 3) is refused at open with HostStoreFormatError and left unchanged; it is not migrated. Finish or abandon in-flight Bot collaboration work, then open a new ledger file at a new path.",
+      "summary": "@byok-sdk/bot-collaboration records K8 ledger format 5: collaboration state holds threads and every Turn a threadId (ADR-057), and may hold watches, their pending hits and dry runs (ADR-059). A K8 ledger of an earlier format (0.48.x and earlier write format 3) is refused at open with HostStoreFormatError and left unchanged; it is not migrated. Finish or abandon in-flight Bot collaboration work, then open a new ledger file at a new path.",
       "migration": "docs/releases/host-upgrade-next-minor.md#bot-threads-2712",
       "items": [
         "store:bot-collaboration-ledger"
+      ]
+    },
+    {
+      "id": "k8-watches",
+      "impact": "breaking",
+      "summary": "@byok-sdk/bot-collaboration adds numeric watches (ADR-059): BotOptions.watches (catalog, facts, dryRun), BotCollaboration.recordWatchHits, watchRows, liveWatches and setWatchState, the K8-owned watch_* confirmable branches, the ContextPack watches section, watch threads and hit Turns. SwitchExportRefusal gains watch_topology_unsupported, so an exhaustive switch over it needs the new case. Watch rows are part of K8 ledger format 5 (entry bot-collaboration-ledger-k8-format-5).",
+      "migration": "docs/spec.md#k8-watches-adr-059",
+      "items": [
+        "export:@byok-sdk/bot-collaboration#WatchOptions",
+        "export:@byok-sdk/bot-collaboration/host-kit#SwitchExportRefusal",
+        "export:@byok-sdk/bot-collaboration/host-kit#WATCH_TOPOLOGY_UNSUPPORTED",
+        "export:@byok-sdk/bot-collaboration/host-kit#Watch",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchCard",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchCheck",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchConnection",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchContext",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchError",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchErrorCode",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchFacts",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchHit",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchHitDisposition",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchSecretState",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchState",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchThreadFact",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchesState",
+        "export:@byok-sdk/bot-collaboration/host-kit#watchHitId",
+        "export:@byok-sdk/bot-collaboration/host-kit#watchRequest",
+        "export:@byok-sdk/bot-collaboration/host-kit#watchThreadId"
       ]
     }
   ],
@@ -612,6 +640,11 @@
       "entry": "bot-profile-toolsets"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration#WatchOptions",
+      "change": "added",
+      "entry": "k8-watches"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#BotProfile",
       "change": "changed",
       "entry": "bot-profile-toolsets"
@@ -677,6 +710,11 @@
       "entry": "bot-threads"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#SwitchExportRefusal",
+      "change": "changed",
+      "entry": "k8-watches"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#Thread",
       "change": "added",
       "entry": "bot-threads"
@@ -705,6 +743,81 @@
       "item": "export:@byok-sdk/bot-collaboration/host-kit#TurnSource",
       "change": "added",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WATCH_TOPOLOGY_UNSUPPORTED",
+      "change": "added",
+      "entry": "k8-watches"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#Watch",
+      "change": "added",
+      "entry": "k8-watches"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchCard",
+      "change": "added",
+      "entry": "k8-watches"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchCheck",
+      "change": "added",
+      "entry": "k8-watches"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchConnection",
+      "change": "added",
+      "entry": "k8-watches"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchContext",
+      "change": "added",
+      "entry": "k8-watches"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchError",
+      "change": "added",
+      "entry": "k8-watches"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchErrorCode",
+      "change": "added",
+      "entry": "k8-watches"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchFacts",
+      "change": "added",
+      "entry": "k8-watches"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchHit",
+      "change": "added",
+      "entry": "k8-watches"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchHitDisposition",
+      "change": "added",
+      "entry": "k8-watches"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchSecretState",
+      "change": "added",
+      "entry": "k8-watches"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchState",
+      "change": "added",
+      "entry": "k8-watches"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchThreadFact",
+      "change": "added",
+      "entry": "k8-watches"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchesState",
+      "change": "added",
+      "entry": "k8-watches"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#WouldDoAction",
@@ -740,6 +853,21 @@
       "item": "export:@byok-sdk/bot-collaboration/host-kit#threadFacts",
       "change": "added",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#watchHitId",
+      "change": "added",
+      "entry": "k8-watches"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#watchRequest",
+      "change": "added",
+      "entry": "k8-watches"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#watchThreadId",
+      "change": "added",
+      "entry": "k8-watches"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#writeSnapshotBot",
@@ -2245,8 +2373,8 @@
       "item": "store:bot-collaboration-ledger",
       "change": "changed",
       "before": "k4=1 k8=3 ddl-sha256=10c5abc21474e995",
-      "after": "k4=1 k8=4 ddl-sha256=10c5abc21474e995",
-      "entry": "bot-collaboration-ledger-k8-format-4"
+      "after": "k4=1 k8=5 ddl-sha256=10c5abc21474e995",
+      "entry": "bot-collaboration-ledger-k8-format-5"
     }
   ]
 }
