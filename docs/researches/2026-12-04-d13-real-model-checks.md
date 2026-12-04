@@ -146,6 +146,8 @@ Facts from the 2026-12-04 records. The raw records (≈380 KB) are not committed
 
 Claude Code 2.1.336 omits `is_error` on successful MCP `tool_result` blocks; a direct `claude -p --output-format stream-json` run over the fixture server shows `is_error` absent, with `tool_use_result` keys `content` and `structuredContent`. `projectClaudeMcpToolResult` (`packages/client/src/adapters/claude/projection.ts`) passes `isError` through as `undefined` when the block has none. `decodePayload` (`examples/desktop-bot-app/src/host/widgets/snapshot.ts`) refuses unless `isError === false`. So every `snapshotRef` in a claude task resolves to `SNAPSHOT_REF_UNAVAILABLE`, no finance block forms, and no report forms. In the one claude Turn the model retried `render_widget` 9 times and re-called data tools until the 900 s timeout. The rest of the claude set was stopped because the outcome is deterministic. Claude Code 2.1.336 is newer than the qualified 2.1.326 and passes the version policy as `allow`.
 
+Fixed in #2704: the claude adapter projects an MCP result with a payload and no `is_error` as `isError: false` (`docs/spec.md`, tool outcome authority).
+
 ### 9.3 Product bugs: evidence and comparator gaps (7 of 11 pi refusals)
 
 - `event_timeline` contributes no evidence: `snapshotEvidence` in `examples/desktop-bot-app/src/host/reports/defaults.ts` has `case 'event_timeline': break`. A narrative that cites the corporate-actions block cannot state the dividend that block displays (`HK$0.35 per share` in `terms`).

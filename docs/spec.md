@@ -2440,7 +2440,15 @@ The first protocol slice adds only additive optional observability fields:
 Bundled adapters map native IDs and outcome flags only from their pinned runtime
 contracts. If a bundled runtime contract requires a field and the frame omits or
 malforms it, that is a typed adapter authority failure, not an `unpaired`
-fallback. The BYOK fields remain optional so older wire peers and honest custom
+fallback. Anthropic's `tool_result` block defines `is_error` as optional with a
+default of `false`, and Claude Code omits it on a successful MCP call, so the
+claude adapter projects an MCP `tool_result` that carries a payload (`content`
+or `structuredContent`) and no `is_error` as `isError: false`. It projects
+`true` for `is_error: true`, for `tool_use_result.isError: true`, or for an MCP
+result with no payload. A non-MCP claude `tool_result` keeps `is_error` as
+observed, so its absence stays absent; the claude `result` frame is a Claude
+Code contract field and a missing `is_error` there stays a fail-closed terminal
+failure. The BYOK fields remain optional so older wire peers and honest custom
 adapters can omit observations they do not have. A reader that receives no
 `toolCallId` renders an explicit `unpaired-use` or `unpaired-result`; it never
 pairs by FIFO, tool name, payload content, or time proximity.

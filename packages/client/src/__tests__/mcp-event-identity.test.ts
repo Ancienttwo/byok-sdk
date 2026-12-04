@@ -203,6 +203,41 @@ it('projects canonical Claude MCP observations with structuredContent while leav
   ]);
 });
 
+it('reads a Claude MCP result without is_error as success only when it carries a payload', () => {
+  // Claude Code 2.1.336 omits is_error on a successful MCP tool_result; the
+  // Anthropic tool_result contract defaults it to false. Non-MCP results keep
+  // passing the flag through as observed.
+  const correlation: ToolUseCorrelation = { toolNameByUseId: new Map(), mcpIdentities: identities };
+  mapClaudeMessageToAgentEvents({ type: 'assistant', message: { content: [
+    { type: 'tool_use', id: 'ok', name, input: {} },
+    { type: 'tool_use', id: 'text', name, input: {} },
+    { type: 'tool_use', id: 'failed', name, input: {} },
+    { type: 'tool_use', id: 'empty', name, input: {} },
+    { type: 'tool_use', id: 'bash', name: 'Bash', input: { command: 'true' } },
+  ] } }, correlation, { workspaceDir: '/tmp' });
+  const project = (block: Record<string, unknown>, toolUseResult?: unknown) => mapClaudeMessageToAgentEvents({
+    type: 'user',
+    ...(toolUseResult === undefined ? {} : { tool_use_result: toolUseResult }),
+    message: { content: [{ type: 'tool_result', ...block }] },
+  }, correlation, { workspaceDir: '/tmp' }).events[0];
+
+  const ok = project(
+    { tool_use_id: 'ok', content: [{ type: 'text', text: '142.50' }] },
+    { content: [{ type: 'text', text: '142.50' }], structuredContent: { price: 142.5 } },
+  );
+  expect(ok).toEqual({
+    type: 'tool_result', mcp, tool: name, toolCallId: 'ok', isError: false,
+    output: { content: [{ type: 'text', text: '142.50' }], structuredContent: { price: 142.5 } },
+  });
+  expect(AgentEventSchema.parse(ok)).toEqual(ok);
+  expect(project({ tool_use_id: 'text', content: 'quote' })).toMatchObject({ isError: false, output: { content: [{ type: 'text', text: 'quote' }] } });
+  expect(project({ tool_use_id: 'failed', content: 'boom', is_error: true })).toMatchObject({ isError: true });
+  expect(project({ tool_use_id: 'empty' })).toEqual({ type: 'tool_result', mcp, tool: name, toolCallId: 'empty', isError: true, output: { content: [] } });
+  const bash = project({ tool_use_id: 'bash', content: 'ok' });
+  expect(bash).toEqual({ type: 'tool_result', tool: 'Bash', toolCallId: 'bash', output: { content: 'ok' } });
+  expect(bash).not.toHaveProperty('isError');
+});
+
 it('projects canonical Pi and durable Pi MCP observations without leaking rendered text blocks', async () => {
   const observation = { market__feed: { toolsetId: 'market', serverName: 'market__feed', serverInfo: { name: 'market', version: '1' }, protocolVersion: '2025-03-26', tools: [
     { name: 'get__quote', description: 'quote', inputSchema: { type: 'object' } },
