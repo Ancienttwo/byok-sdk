@@ -34,6 +34,41 @@ function updateErrorText(code: string): string {
   return UPDATE_ERROR_CODES.has(code) ? t(`update.error.${code}`) : errorText(code);
 }
 
+/**
+ * The last update failure: its error, and what its Host recovery did. Settings › Updates shows it, and so does the
+ * whole-window Host state screen, which takes Settings' place when that recovery left the Host stopped or failed.
+ */
+/** `prefix` names its test ids: `<prefix>-error`, `-repair`, `-recovered` and `-recovery-failed`. */
+export function UpdateFailureNotice(props: { prefix: string }) {
+  const failure = () => updateView().failure;
+  // A corrupted install can come with recovery fields too. It must never offer a restart.
+  const corrupted = () => failure()?.code === "update_install_corrupted";
+  const recovered = () => !corrupted() && failure()?.hostRecovered === true;
+  const recoveryCode = () => (corrupted() ? null : (failure()?.recoveryCode ?? null));
+  return (
+    <If when={failure()}>
+      {(failed) => (
+        <View testID={`${props.prefix}-error`} role="alert" class="gap-1">
+          <Text class="text-xs text-destructive">{updateErrorText(failed().code)}</Text>
+          <If when={corrupted()}>
+            <Text testID={`${props.prefix}-repair`} class="text-xs text-foreground">{t("update.repair")}</Text>
+          </If>
+          <If when={recovered()}>
+            <Text testID={`${props.prefix}-recovered`} class="text-xs text-foreground">{t("update.recovered")}</Text>
+          </If>
+          <If when={recoveryCode()}>
+            {(code) => (
+              <Text testID={`${props.prefix}-recovery-failed`} class="text-xs text-destructive">
+                {updateErrorText(code())}
+              </Text>
+            )}
+          </If>
+        </View>
+      )}
+    </If>
+  );
+}
+
 /** Never a link from the update feed: its URLs are archives for the updater (ADR-052 D5). */
 function ManualDownload(props: { releasePageUrl: string | undefined; allowedOrigins: readonly string[] }) {
   return (
@@ -74,7 +109,6 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
   const failure = () => updateView().failure;
   // A corrupted install can come with recovery fields too. It must never offer a restart.
   const corrupted = () => failure()?.code === "update_install_corrupted";
-  const recovered = () => !corrupted() && failure()?.hostRecovered === true;
   const recoveryCode = () => (corrupted() ? null : (failure()?.recoveryCode ?? null));
   const manual = () => corrupted() || available()?.canInstall === false;
 
@@ -108,26 +142,7 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
             )}
           </If>
           <Text class="text-xs text-muted-foreground">{t("update.description")}</Text>
-          <If when={failure()}>
-            {(failed) => (
-              <View testID="update-error" role="alert" class="gap-1">
-                <Text class="text-xs text-destructive">{updateErrorText(failed().code)}</Text>
-                <If when={corrupted()}>
-                  <Text testID="update-repair" class="text-xs text-foreground">{t("update.repair")}</Text>
-                </If>
-                <If when={recovered()}>
-                  <Text testID="update-recovered" class="text-xs text-foreground">{t("update.recovered")}</Text>
-                </If>
-                <If when={recoveryCode()}>
-                  {(code) => (
-                    <Text testID="update-recovery-failed" class="text-xs text-destructive">
-                      {updateErrorText(code())}
-                    </Text>
-                  )}
-                </If>
-              </View>
-            )}
-          </If>
+          <UpdateFailureNotice prefix="update" />
           <If when={manual()}>
             <ManualDownload releasePageUrl={props.releasePageUrl} allowedOrigins={props.allowedOrigins} />
           </If>

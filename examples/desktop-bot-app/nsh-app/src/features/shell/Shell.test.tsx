@@ -772,6 +772,22 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitUntil(() => restartCalls === 1);
   });
 
+  test("an update whose Host recovery failed keeps its explanation on the Host state screen", async () => {
+    const app = await open("./HostStateScreen.fixture.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 820,
+      locale: "en-US",
+    });
+    expect(app.shows("id:host-state-update-error")).toBe(false);
+    await app.press("id:fail-install");
+    await app.waitFor("id:host-state-update-error");
+    expect(app.accessibility("id:host-state-update-error")?.role).toBe("alert");
+    expect(app.shows("id:host-state-update-recovery-failed")).toBe(true);
+    expect(app.shows("id:host-state-update-recovered")).toBe(false);
+    expect(app.texts()).toContain("The current version did not start again.");
+  });
+
   test("the Host state screen's diagnostics export turns off once the app starts quitting", async () => {
     const stoppedHost: SupervisedHostState = { state: "stopped", pid: 4100, reason: "Host crashed", storeRefused: false };
     const app = await open("../../../App.tsx", {

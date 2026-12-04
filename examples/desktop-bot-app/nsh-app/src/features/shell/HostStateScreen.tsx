@@ -4,6 +4,7 @@ import { restartSeconds } from "../../statusCopy.ts";
 import { Scroll, Text, View } from "nsh";
 import { hostState, type HostGate } from "../../store.ts";
 import { HostStateMark, Progress } from "../../ui/index.ts";
+import { UpdateFailureNotice } from "../settings/UpdateSettings.tsx";
 import { RecoveryPanel } from "./RecoveryPanel.tsx";
 
 /** The screen's copy: a refused store and a daemon halt are both a stopped Host, told apart for the user. */
@@ -20,7 +21,7 @@ function screenKind(gate: HostGate): HostScreenKind {
 /**
  * The whole window while the Host does not run (#2701, HostState and Win-HostState boards): its state's mark, label,
  * title and explanation; while it starts or restarts a progress bar, and while it is stopped or failed the recovery
- * block (`RecoveryPanel`). The text column is a polite live region, so a screen reader hears each new state.
+ * block (`RecoveryPanel`), after the last update failure when there is one. The text column is a polite live region, so a screen reader hears each new state.
  */
 export function HostStateScreen(props: { gate: HostGate }) {
   const kind = () => screenKind(props.gate);
@@ -50,6 +51,8 @@ export function HostStateScreen(props: { gate: HostGate }) {
           </View>
         </If>
         <If when={!busy()}>
+          {/* An update whose Host recovery failed lands here instead of Settings › Updates: keep its explanation. */}
+          <UpdateFailureNotice prefix="host-state-update" />
           <RecoveryPanel />
         </If>
       </View>

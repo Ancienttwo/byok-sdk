@@ -578,6 +578,9 @@ describe("the detail panel in the app's inspector (#2702 D11)", () => {
           return params.botId === "a" ? { ...view, conversation: { botId: "a", items: [row], cancellable: [] } } : view;
         }
         if (method === "activity.cards") return [];
+        if (method === "k8.memory") {
+          return { resident: { byteCount: 100, limitBytes: 8192, overLimit: false }, notes: null, lastDream: null, nextDream: null };
+        }
         return null;
       },
     },
@@ -617,6 +620,33 @@ describe("the detail panel in the app's inspector (#2702 D11)", () => {
     await app.keyboard.press("mod+alt+2");
     expect(app.shows("id:widget-inspector-panel")).toBe(false);
     expect(app.shows("id:inspector-profile")).toBe(true);
+  });
+
+  test("at 1200 pt a shortcut that replaces the details gives the focus back to Expand (#2702 D11)", async () => {
+    const app = await openApp(1200);
+    await app.press("label:Expand Data connection");
+    await app.waitFor("id:inspector >> id:widget-inspector-panel");
+    await app.press("id:widget-technical");
+
+    // Show inspector closes the inspector and the details with it; Return then presses Expand again.
+    await app.keyboard.press("mod+alt+i");
+    expect(app.shows("id:inspector")).toBe(false);
+    await app.keyboard.press("enter");
+    await app.waitFor("id:inspector >> id:widget-inspector-panel");
+
+    // Each inspector tab shortcut replaces the details; the focus is back on Expand.
+    for (const [keys, shown] of [
+      ["mod+alt+1", "id:inspector-tab-activity"],
+      ["mod+alt+2", "id:inspector-profile"],
+      ["mod+alt+3", "id:inspector-tab-memory"],
+    ] as const) {
+      await app.press("id:widget-technical");
+      await app.keyboard.press(keys);
+      expect(app.shows("id:widget-inspector-panel")).toBe(false);
+      expect(app.shows(shown)).toBe(true);
+      await app.keyboard.press("enter");
+      await app.waitFor("id:inspector >> id:widget-inspector-panel");
+    }
   });
 
   test("at 1024 pt the details open in a Sheet and the inspector stays closed", async () => {

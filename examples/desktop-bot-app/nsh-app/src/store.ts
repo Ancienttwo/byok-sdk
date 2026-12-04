@@ -633,10 +633,16 @@ export function dropWidgetDetail(): void {
   widgetDetailSignal.set(null);
 }
 
-/** Another inspector tab, or closing the inspector, replaces a detail panel that shows there. */
-function leaveWidgetDetailInInspector(): void {
-  if (!untracked(widgetDetailInInspector)) return;
-  widgetDetailSignal.update((current) => (current === null ? null : { ...current, open: false }));
+/**
+ * Another inspector tab, or closing the inspector, replaces a detail panel that shows there. Returns its `restoreFocus`,
+ * which the caller runs once its own change has landed, so the focus never stays on a control that unmounts (#2702 D11).
+ */
+function leaveWidgetDetailInInspector(): (() => void) | null {
+  if (!untracked(widgetDetailInInspector)) return null;
+  const current = untracked(() => widgetDetailSignal());
+  if (current === null) return null;
+  widgetDetailSignal.set({ ...current, open: false });
+  return current.restoreFocus;
 }
 
 /** Dismisses the first-run agent picker for the rest of the current session. */
@@ -737,6 +743,7 @@ export function openGallery(): void {
 
 /** Opens or closes the inspector (Show inspector, `mod+alt+i`); it opens on its Activity tab. */
 export function toggleInspector(): void {
+  let restoreFocus: (() => void) | null = null;
   batch(() => {
     if (routeSignal().mode !== "bots") {
       navigate({ mode: "bots" });
@@ -744,18 +751,23 @@ export function toggleInspector(): void {
       return;
     }
     const open = untracked(inspector) !== null;
-    leaveWidgetDetailInInspector();
+    restoreFocus = leaveWidgetDetailInInspector();
     inspectorSignal.set(open ? null : "activity");
   });
+  // The details' Expand button takes the focus back, as their Close does.
+  (restoreFocus as (() => void) | null)?.();
 }
 
 /** Opens the inspector on `tab` (`mod+alt+1..3`, and the inspector's tabs). */
 export function showInspectorTab(tab: InspectorTab): void {
+  let restoreFocus: (() => void) | null = null;
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
-    leaveWidgetDetailInInspector();
+    restoreFocus = leaveWidgetDetailInInspector();
     inspectorSignal.set(tab);
   });
+  // The details' Expand button takes the focus back, as their Close does.
+  (restoreFocus as (() => void) | null)?.();
 }
 
 /**
