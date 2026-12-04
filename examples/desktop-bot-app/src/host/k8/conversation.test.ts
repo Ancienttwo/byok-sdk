@@ -253,7 +253,7 @@ it('leaves an input pending after a K8 refusal and retries with its stored text'
     expect(fx.store.unboundInputs()).toEqual([expect.objectContaining({ actionId: 'choice-1', text: choiceText })]);
     expect(fx.store.widgets(WRITER.id)[0]?.item).not.toHaveProperty('acceptedActions');
     const turnId = await fx.conversation.submitWidgetAction({ ...submission, values: null });
-    expect(input).toHaveBeenNthCalledWith(2, 'choice-1', choiceText, WRITER.id);
+    expect(input).toHaveBeenNthCalledWith(2, 'choice-1', choiceText, { threadId: fx.conversation.bot.mainThreadId(WRITER.id) });
     expect(fx.store.transcript(WRITER.id)).toEqual([expect.objectContaining({ turnId, text: choiceText })]);
     expect(fx.store.widgets(WRITER.id)[0]?.item.acceptedActions).toEqual(['choose']);
   } finally { input.mockRestore(); }

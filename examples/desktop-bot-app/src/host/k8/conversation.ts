@@ -238,10 +238,15 @@ export class Conversation {
     }
   }
 
-  /** K8 `history`: the Bot's ended Turns after its clear epoch, with the reply the user saw. Projections flush first. */
-  private async history({ botId, turnId }: { botId: string; turnId: string }): Promise<readonly ContextTurn[]> {
+  /**
+   * K8 `history`: the thread's ended Turns after the Bot's clear epoch, with the reply the user saw; `threadId: null` (a dream)
+   * reads every thread. A Turn recorded without a thread (a room seat, or one from before threads) is no thread's history.
+   * Projections flush first.
+   */
+  private async history({ botId, threadId, turnId }: { botId: string; threadId: string | null; turnId: string }): Promise<readonly ContextTurn[]> {
     await this.bot.core.flushProjections((id, value) => this.deliver(id, value));
     return this.options.store.history(botId, turnId)
+      .filter(turn => turn.projection.threadId !== undefined && (threadId === null || turn.projection.threadId === threadId))
       .map(turn => historyRowFromTurn({ ...turn.projection, ...(turn.reply === undefined ? {} : { reply: turn.reply }) }));
   }
 
