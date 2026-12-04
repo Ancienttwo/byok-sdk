@@ -202,8 +202,27 @@ export function createWatchInboxReader(options: WatchInboxReaderOptions): WatchI
   let timer: unknown = null;
   let failures = 0;
 
+  // Drain recovery: a failed read or commit, or an ack still outstanding after a pass, is retried on its own
+  // backoff (1 s to 5 min) while started. A watch at its 16-hit limit stops checking and rings no doorbell,
+  // so waiting for the next hit could stall delivery and checking for good (D6).
+  let retryTimer: unknown = null;
+  let retryFailures = 0;
+
+  function retryLater(): void {
+    if (stopped || retryTimer !== null) return;
+    const delay = Math.min(WATCH_DOORBELL_BACKOFF_MIN_MS * 2 ** retryFailures, WATCH_DOORBELL_BACKOFF_MAX_MS);
+    retryFailures += 1;
+    retryTimer = schedule(() => { retryTimer = null; drainQuietly(); }, delay);
+  }
+
   function drainQuietly(): void {
-    drain().catch(report);
+    drain().then(() => {
+      if (acked < cursor) retryLater();
+      else retryFailures = 0;
+    }, (error: unknown) => {
+      report(error);
+      retryLater();
+    });
   }
 
   function reconnectLater(): void {
@@ -255,6 +274,7 @@ export function createWatchInboxReader(options: WatchInboxReaderOptions): WatchI
     if (!stopped) return;
     stopped = false;
     failures = 0;
+    retryFailures = 0;
     drainQuietly();
     open();
   }
@@ -262,6 +282,7 @@ export function createWatchInboxReader(options: WatchInboxReaderOptions): WatchI
   async function stop(): Promise<void> {
     stopped = true;
     if (timer !== null) { cancel(timer); timer = null; }
+    if (retryTimer !== null) { cancel(retryTimer); retryTimer = null; }
     const current = socket;
     socket = null;
     current?.close();

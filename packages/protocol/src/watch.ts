@@ -511,7 +511,7 @@ export interface WatchUsageProjection {
   readonly hitsPerDayMax: number;
   /** Alarm invocations, bounded by checks (no two watches assumed to share an instant). */
   readonly alarmsPerDay: number;
-  /** Row writes, an upper bound: the watch row per check, the counter row per alarm (alarms ≤ checks), inbox insert and delete per hit. */
+  /** Row writes, an upper bound: the watch row per check, the counter row per alarm (alarms ≤ checks), and per hit its inbox insert, its delete and the counter row of the ack that deletes it. */
   readonly rowWritesPerDay: number;
   /** Durable Object requests: alarms plus a read and an ack per hit; Host status reads are extra. */
   readonly durableObjectRequestsPerDay: number;
@@ -537,7 +537,7 @@ export function projectWatchUsage(configs: readonly WatchConfig[], catalog: Watc
     hits += Math.min(points.length, Math.floor(span / watchDurationMinutes(config.cooldown)) + 1);
   }
   const alarms = checks;
-  const rowWrites = 2 * checks + 2 * hits;
+  const rowWrites = 2 * checks + 3 * hits;
   const requests = alarms + 2 * hits;
   const share = {
     durableObjectRowWrites: rowWrites / CLOUDFLARE_FREE_TIER.durableObjectRowWritesPerDay,

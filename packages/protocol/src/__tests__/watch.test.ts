@@ -119,7 +119,7 @@ describe('projectWatchUsage', () => {
     // 09:30-12:00 every 5m = 31 points, 13:00-16:00 aligned from 09:30 = 37 points.
     expect(usage.checksPerDay).toBe(68);
     expect(usage.hitsPerDayMax).toBe(4);
-    expect(usage.rowWritesPerDay).toBe(2 * 68 + 2 * 4);
+    expect(usage.rowWritesPerDay).toBe(2 * 68 + 3 * 4);
     expect(usage.warn).toBe(false);
   });
   it('warns at 80% of a free-tier allowance', () => {

@@ -278,6 +278,52 @@ describe('doorbell', () => {
     await reader.stop();
   });
 
+  it('retries a failed drain on its own backoff while the doorbell stays silent, and stops retrying once clean', async () => {
+    const worker = fakeWorker({ hits: [hit(1), hit(2)] });
+    let commitFailures = 2;
+    const sockets: FakeSocket[] = [];
+    const timers: { ms: number; run: () => void; cancelled: boolean }[] = [];
+    const committed: number[] = [];
+    const reader = createWatchInboxReader({
+      binding: BINDING, inboxKey: KEY, fetch: worker.fetch, onError: () => {},
+      commit: async (hits) => { if (commitFailures-- > 0) throw new Error('ledger busy'); committed.push(...hits.map((h) => h.seq)); },
+      openDoorbell: (url, headers) => { const s = new FakeSocket(url, headers); sockets.push(s); return s; },
+      setTimeout: (run, ms) => { const t = { ms, run, cancelled: false }; timers.push(t); return t; },
+      clearTimeout: (handle) => { (handle as { cancelled: boolean }).cancelled = true; },
+    });
+    reader.start();
+    sockets[0]!.emit('open');
+    await tick();
+    expect(timers.map((t) => t.ms)).toEqual([1_000]);
+    timers[0]!.run();
+    await tick();
+    expect(timers.map((t) => t.ms)).toEqual([1_000, 2_000]);
+    timers[1]!.run();
+    await tick();
+    expect(committed).toEqual([1, 2]);
+    expect(worker.pending()).toBe(0);
+    expect(timers).toHaveLength(2);
+    await reader.stop();
+  });
+
+  it('retries an outstanding ack without waiting for another hit', async () => {
+    const worker = fakeWorker({ hits: [hit(1)] });
+    let ackFailures = 2;
+    worker.onAck(() => (ackFailures-- > 0 ? json(503, { error: 'not_configured', message: 'down' }) : undefined));
+    const { reader, timers, sink } = doorbellHarness(worker);
+    reader.start();
+    await tick();
+    expect(sink.committed).toEqual([1]);
+    expect(worker.pending()).toBe(1);
+    expect(timers.map((t) => t.ms)).toEqual([1_000]);
+    timers[0]!.run();
+    await tick();
+    expect(worker.pending()).toBe(0);
+    expect(sink.committed).toEqual([1]);
+    expect(timers).toHaveLength(1);
+    await reader.stop();
+  });
+
   it('reconnects with exponential backoff from 1 s capped at 5 min, resets after an open, and drains on each reconnect', async () => {
     const worker = fakeWorker();
     const { reader, sockets, timers } = doorbellHarness(worker);
