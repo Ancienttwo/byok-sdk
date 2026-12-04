@@ -41,7 +41,7 @@ appliesTo:
 **D1. 监察是 K8 的记录 `Watch`，不是 K4 routine。命中是 K8 的记录 `WatchHit`。**
 
 - `Watch`：`id`、`botId`、`threadId`、`version`、`config`（D3）、`state`（`active` | `paused` | `removed`）、`createdAt`。每个版本的 `config` 写入后不再改；改配置就是新版本。
-- `WatchHit`：`watchId`、`version`、`seq`、`checkedAt`、`asOf`、`value`、`previous?`。主键是 `(bindingId, seq)`，`seq` 是 Worker 收件箱的单调序号（D6）。
+- `WatchHit`：`watchId`、`version`、`seq`、`checkedAt`、`asOf`、`value`、`previous?`。主键是 `(bindingId, generation, seq)`：`seq` 是 Worker 收件箱的单调序号（D6），`generation` 是这个绑定的 DO 代数（D5）。
 - **配置的权威是 Host 的 K8 账本。** Worker 里的配置是按 `(watchId, version)` 部署的副本，随时可以由 Host 重写（D5 的模板升级就靠这一点）。Worker 只拥有检查过程中的运行状态：上次值、连续命中计数、冷却截止时间、下次检查时间。
 - **不进 K4。** K4 的 occurrence 来自 Host 算好的时刻。监察的检查日程在 Worker 里，如果 K4 也存一份日历，就有两处决定「何时检查」。所以 ADR-057 D8 和 `(routineId, version, t)` 模型不变，K4 不改。
 - **线程。** 每个 Watch 有一个常驻线程，在创建它的确认卡成功结算时建立（D9）。本 ADR 给 ADR-057 D1 的 `origin` 加一个值 `watch`，给 `Turn.source` 加一个值 `watch`。移除 Watch 时关闭它的线程；暂停不关闭。
@@ -105,12 +105,15 @@ appliesTo:
 
 - **新包 `@byok-sdk/watch-worker`。** 它导出 `createWatchWorker({ sources })`，产出 Worker 入口和 `WatchHub` Durable Object 类（SQLite 后端）。SDK 自带一个参考源 `json-number`：HTTPS GET 一个 JSON，按 JSON Pointer 取一个数字，可以按名字带一个密钥头，`cadence` 由目录声明，不能由配置改。行情等真实数据源由下游在构建自己的模板时加入。新包的边界在实现 PR 里经 `repo-harness-architecture` 建立。
 - **每个 Host 绑定一个 Worker，一个 `WatchHub` 实例。** 连接时部署，脚本名带绑定 id。Host 打包的模板字节有固定的 SHA-256 `templateDigest`，Worker 的 `/v1/status` 报告自己的 digest。
-- **只有一个模板版本在用。** digest 不一致时，Host 的连接状态是 `upgrade_needed`：除读 `/v1/status` 之外不调用 Worker 的任何接口，命中留在收件箱里，Watch 改动被拒，界面显示升级卡。
+- **只有一个模板版本在用。** digest 不一致时，Host 的连接状态是 `upgrade_needed`：Watch 改动和试跑被拒，界面显示升级卡。这时 Host 只调用 `/v1/status`、`/v1/inbox` 和 `/v1/inbox/ack`。
+- **收件箱协议是固定的线上合约 `watch-inbox.v1`。** 这三个接口的请求和响应形状不随模板变；`/v1/status` 报告 `inboxProtocol: 1`，Host 按同一个 schema 校验。所以升级前，新 Host 能读空旧 Worker 的收件箱。要改这三个接口，就是一个新的合约版本和新的 ADR，不在模板升级里顺带改。
 - **升级不迁移 DO 状态。** 升级是 ADR-058 的 `cloudflare_upgrade_template`，按这个顺序做：
-  1. Host 先把收件箱读空并 ack；
-  2. 部署新脚本，换用新的 DO 实例；
-  3. Host 从账本重写所有未移除 Watch 的当前版本。
-  丢掉的只有连续计数、冷却和日内基准这类运行状态；配置的权威在 Host，所以不需要 DO 迁移器。
+  1. Host 按 `watch-inbox.v1` 把旧收件箱读空并 ack；
+  2. Host 在绑定记录里把 `generation` 加一，部署新脚本，新 DO 实例按新的 `generation` 命名，`generation` 作为脚本的普通变量写入；
+  3. Host 从账本重写所有未移除 Watch 的当前版本，读收件箱的游标从 0 开始。
+  - 新 DO 的 `seq` 从 1 重新计，但命中的身份含 `generation`，不会和旧命中撞键。`/v1/inbox` 的每条命中都带 `generation`，不等于绑定记录当前值的整页拒绝。
+  - 断开后重新连接也算一次新的 `generation`。
+  - 丢掉的只有连续计数、冷却和日内基准这类运行状态；配置的权威在 Host，所以不需要 DO 迁移器。
 - **存储：** DO 的 SQLite 有三张表：`watches`（每个 Watch 一行，含配置和运行状态）、`inbox`（未 ack 的命中）、`meta`（当日计数、alarm）。不用 KV。
 - **每次检查的开销：** 一个外部子请求和一次行写（Watch 那一行）；命中再多一次行写（收件箱）。每次 alarm 调用最多跑 `WATCH_CHECKS_PER_ALARM = 40` 个检查，留在 50 个外部子请求以内；剩下的把 alarm 定到下一刻立即接着跑。同一次调用里不重试，失败记在 Watch 行里，下一个周期再查。响应超过 `maxBytes` 就中止读取，记为错误。
 
@@ -123,7 +126,7 @@ appliesTo:
   - `POST /v1/dry-run { config }`：按配置取一次数、算一次条件，不存任何东西（D9）。
   - `GET /v1/doorbell`：升级为 WebSocket。DO 用 hibernation API 接受连接，有新命中时只发 `{ latestSeq }`，不带命中内容。
 - **只有一条数据路径。** WebSocket 只是门铃。命中只经 `/v1/inbox` 读取。Host 在连接建立时读一次，每次门铃响再读一次，直到读空。断线时以 1 秒到 5 分钟的指数退避重连。
-- **先提交，再 ack。** Host 在一个 K8 写事务里插入 `WatchHit` 并安排 Turn（D7），提交之后才 ack。ack 丢了会重发，按主键 `(bindingId, seq)` 去重，结果是 no-op。
+- **先提交，再 ack。** Host 在一个 K8 写事务里插入 `WatchHit` 并安排 Turn（D7），提交之后才 ack。ack 丢了会重发，按主键 `(bindingId, generation, seq)` 去重，结果是 no-op。
 - **离线补送。** 设备关机或睡眠时，Worker 照常检查，命中留在收件箱。每个 Watch 最多 `WATCH_INBOX_PER_WATCH = 16` 条未 ack 的命中。到了上限，这个 Watch 暂停检查，状态是 `inbox_full`，ack 之后自动恢复。所以命中不会被丢掉，也不会为看不到的命中继续花额度。
 - **凭据。**
   - Host 持有的唯一凭据是每个绑定一把的 inbox key（256 位随机数）。它只能调用上面五个接口：读、ack、状态、试跑、门铃。改不了配置，也碰不到数据源密钥。
@@ -160,7 +163,7 @@ appliesTo:
 
 - **ContextPack 加一节 `watches`。**
   - 连接状态：`none` | `connected` | `upgrade_needed` | `unsupported`。
-  - 数据源目录摘要：id、单位、`cadence`、时段、参数。
+  - 数据源目录摘要：id、单位、`cadence`、时段、参数，以及每个所需密钥的状态：`in_worker` | `in_custody` | `missing`。
   - 本 Bot 的 Watch：id、标题、版本、状态、条件摘要、最近一次状态读数。
 - **改动走 `confirmable_action`。** Host 在 offer 里声明这几个分支：`watch_create`、`watch_update`、`watch_pause`、`watch_resume`、`watch_remove`。draft schema 由 protocol 从目录和本 Bot 的 Watch id 生成，`watch_update` 和后面三个的 `watchId` 是枚举。连接状态不是 `connected` 时，不提供这些分支。
 - **建卡时试跑。** Host 收到 `watch_create` 或 `watch_update` 的 outcome 后：
@@ -174,7 +177,10 @@ appliesTo:
     - 每天预计检查次数和行写入，与免费档的比例；
     - D10 的用量声明。
   - Worker 在连接时就部署好了，所以试跑不需要先部署。之前「先试跑、后部署」的矛盾不再存在。
-- **数据密钥。** 源需要的密钥还没存时，确认卡里包含 custody 的密钥表单（ADR-058）。密钥不经过 Bot，也不经过 Host。
+- **数据密钥在试跑之前到位。** 试跑要用密钥取数，所以密钥不是 `in_worker` 时，Host 不试跑、不建卡，记被拒动作 `watch_secret_missing:<name>`。之后按密钥状态分两步：
+  - `missing`：Bot 请 owner 在设置里把密钥交给 custody（custody 自己的表单）；
+  - `in_custody`：Bot 提出 ADR-058 的 `cloudflare_put_secret { name }`，owner 批准后由角色写进 Worker。
+  - 密钥写进 Worker 之后，Bot 再提出 `watch_create`。密钥不经过 Bot，也不经过 Host。
 - **批准之后。** ADR-058 的 connector 由 `byok-cloudflare-custody` 用 admin key 写入配置。connector 按 ADR-058 D4 以 `settleCard` 回报成功后，Host 在同一个写事务里写入 `Watch` 的新版本；如果是新建，还要建 `watch` 线程。`watch` 线程的第一个 Turn 留给第一次命中，建线程本身不起 Turn。创建它的线程里，卡片的结果会链接到新线程。
 - **owner 直接操作。** 档案 › 动态 › 事件与监察里可以暂停、恢复、移除。按钮走同一个 connector，owner 按下按钮本身就是确认。
 - **不给 Bot 工具，也不发技能包。** 草稿里的 `routines_status`、`routines_sources`、`routines_dry_run`、`routines_request_cloudflare`、`routines_request_secret` 这几个工具全部不要：
@@ -230,7 +236,7 @@ appliesTo:
 - 「何时检查」只在 Worker 里决定；K4 不存日历（D1）。
 - 配置只有一个校验函数 `checkWatchConfig`，Host、Worker 和 outcome 应用共用；draft schema 从同一个模块生成（D3、D9）。
 - 时区、交易日和假日只在数据源目录里（D3、D4）。
-- 命中只经收件箱一条路进入，按 `(bindingId, seq)` 去重（D6）。
+- 命中只经收件箱一条路进入，按 `(bindingId, generation, seq)` 去重（D6）。
 - 线程状态仍只由 `threadStatus` 算，最后检查时间是传入的 facts，不存储（D7）。
 - 怎么写监察只在 `confirmable_action` 分支的系统提示里写一处，不另有技能包（D9）。
 
@@ -279,7 +285,8 @@ appliesTo:
   - ack 丢失后重读，账本里没有重复的 `WatchHit` 和 Turn。
   - 设备离线期间产生的命中在上线后全部送达。到 16 条时 Watch 显示 `inbox_full` 并停止检查，ack 后恢复。
   - 轮换 inbox key 后旧 key 立即被拒，Host 用新 key 重连。
-  - digest 不一致时只读 `/v1/status`，Watch 改动被拒。升级后所有未移除的 Watch 按账本版本恢复。
+  - digest 不一致时只调用 `/v1/status` 和 `watch-inbox.v1` 的两个接口，Watch 改动和试跑被拒。升级前旧收件箱被读空；升级后新命中的 `seq` 从 1 开始也不会被当成重复；所有未移除的 Watch 按账本版本恢复。
+  - 密钥缺失时不试跑，`watch_secret_missing` 出现在同一线程的下一个 Turn。
   - 交易日历：时段外、周末、假日不检查；假日表过期报 `calendar_expired`；日频源每天只查一次。
   - 条件向量：边沿触发、`crosses` 需先在另一侧、`sustain`、`cooldown`、`pctMove` 的 `day` 基准。规则附 fixture，和现有的 `*-vectors.test-support.ts` 一样。
   - 试跑失败不建卡，原因出现在同一线程的下一个 Turn；第 9 个 Watch 被拒。
