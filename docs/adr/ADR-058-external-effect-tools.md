@@ -54,7 +54,7 @@ appliesTo:
   - `basedOn` 是 `fresh` 时，第一步必须是 `open`（浏览器）或 `observe`（桌面），之前的编号一律不可用。
   - `ref` 只能取自 `basedOn` 那次观察，或本卡片内更早一步的观察。执行时找不到或已失效，当前步骤失败，整段停止，不猜。
   - 会话没了（租约到期、Host 重启、owner 关闭），Host 给的枚举里就只剩 `fresh`，模型要从头观察。
-- Cloudflare 分支：`cloudflare_connect`、`cloudflare_upgrade_template`、`cloudflare_put_secret { name }`（`name` 取 Host 给的枚举，即 custody 里已有的数据密钥名，从不含值）、`cloudflare_disconnect`。触发配置的分支和 draft 由 ADR-059 定义，执行路径按本 ADR。
+- Cloudflare 分支：`cloudflare_connect`、`cloudflare_upgrade_template`、`cloudflare_put_secret { name }`（`name` 取 Host 给的枚举，即 custody 里已有的数据密钥名，从不含值）、`cloudflare_rotate_inbox_key`、`cloudflare_disconnect`。触发配置的分支和 draft 由 ADR-059 定义，执行路径按本 ADR。
 - 这些分支都在现有上限内：一个 offer 最多 16 个分支（`CONFIRMABLE_MAX`，`rules/schema.ts:45`），每个 draft 的上界不超过 16 KiB（`docs/spec.md:919-921`）。
 - 每段步骤之后，模型从 `action_result` 里看到结果，再提下一张卡片。连续操作就是连续几张卡片，每张都由 owner 确认。这是有意的代价（§4）。
 
@@ -123,6 +123,7 @@ appliesTo:
 - **使用。** `byok-cloudflare-custody` 自己从 OS 凭据库读 token，发出 Cloudflare API 请求，只回不含密钥的回执（Worker 名、版本号、部署时间、错误码）。回执 schema 里没有可以装密钥的字段。
 - **数据密钥直达 Worker。** `cloudflare_put_secret` 由同一个角色从凭据库读出数据密钥，直接写成 Worker secret。值从不经过 Host，也从不进模型的 ContextPack。
 - Worker 管理路由的 admin key 由这个角色生成，写成 Worker secret 并存进凭据库，只在这个角色里使用（ADR-059）。
+- **inbox key 是 Host 自己的凭据，由 Host 生成。** ADR-059 的 inbox key 只能读和确认命中，Host 拉取命中时要用它，所以它本来就在 Host 里。Host 生成它，只把它的哈希交给 `cloudflare_connect` 或 `cloudflare_rotate_inbox_key`，由这个角色写进 Worker。这样角色的回执仍然不含任何密钥，「custody 角色不往外交密钥」没有例外。
 - **最小权限：两枚 token，常驻只留一枚。**
   - Cloudflare 规定新建 Worker 需要 Workers 产品级 Admin，按 Worker 授权只能给已经存在的 Worker（[Workers authorization](https://developers.cloudflare.com/workers/authorization/workers/)）。
   - 所以 `cloudflare_connect` 用一枚 Admin token 建 Worker，成功后立即从凭据库删除这枚 token。
