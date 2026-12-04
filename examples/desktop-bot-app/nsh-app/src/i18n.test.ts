@@ -1,6 +1,6 @@
 import { addTranslations, t as translate } from "nsh/i18n";
 import { expect, test } from "nsh/test";
-import { t } from "./i18n.ts";
+import { t, tCount } from "./i18n.ts";
 import en from "../locales/en.json";
 import hans from "../locales/zh-Hans.json";
 import hant from "../locales/zh-Hant.json";
@@ -27,4 +27,14 @@ test("a missing translation uses English and an unknown key stays visible in dev
   addTranslations({ en: { "test.englishOnly": "English text" } });
   expect(translate("test.englishOnly", { locale: "zh-Hans" })).toBe("English text");
   expect(t("test.unknown")).toBe("en.test.unknown");
+});
+
+test("tCount picks the one or the other form, and every locale carries both (#2698)", () => {
+  expect(tCount("menu.approvalsNeeded", 1)).toBe("1 approval needed");
+  expect(tCount("menu.approvalsNeeded", 3)).toBe("3 approvals needed");
+  for (const dictionary of [en, hans, hant] as Readonly<Record<string, string>>[]) {
+    const ones = Object.keys(dictionary).filter((key) => key.endsWith(".one"));
+    expect(ones.length > 0).toBe(true);
+    for (const key of ones) expect(Object.hasOwn(dictionary, `${key.slice(0, -".one".length)}.other`)).toBe(true);
+  }
 });

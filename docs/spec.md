@@ -5090,6 +5090,104 @@ and autonomous intent set for queued, never-submitted work; device slot
 reservation remains outside this hosted change. Dreaming from device-native
 sessions is a separate workstream.
 
+## Dynamic report layout (#2704)
+
+`@byok-sdk/protocol/report-layout` is the layout layer (L1) of multi-block
+reports, `dynamic_report.v1`. It is the only definition: Hosts import the
+subpath and keep no copy or re-export. It depends only on zod, knows no
+component, product or field name, and imports no other protocol module.
+[ADR-056](adr/ADR-056-desktop-dynamic-reports.md) records the rationale and
+how the desktop app uses it.
+
+**What L1 defines.**
+
+- The spec (`reportLayoutSpec`): `schemaVersion: "dynamic_report.v1"`, a
+  `root` id, a flat `elements` list and a `blocks` list. Elements are the
+  containers `report_root`, `section`, `grid`, `tabs` and `tab_panel`, and the
+  leaves `narrative`, `callout` (markdown with `citations` of block ids) and
+  `data_block` (mounts one `blockId`). Every object is closed.
+- Blocks: `{ blockId, kind, binding }`. `blockId` matches `b_[a-z0-9_]{1,46}`
+  and is fixed once the report is accepted. `kind` and `binding` are opaque to
+  L1.
+- The stored report (`reportPayload`): the spec plus one record per block with
+  its `attempts`. An attempt is `ready` (with `ref`, a `snapshot` reference and
+  SHA-256 digest, `asOf` and optional `staleDatasets`), or `failed` /
+  `unavailable` (with a block failure `code` and an optional `ref`). Attempt
+  ids are `a1`, `a2`, …. A block's status is its latest attempt's status. The
+  payload never holds block data.
+- The envelope (`reportEnvelope`, at most 2 KiB) carried by events and the
+  transcript: `schemaVersion`, `reportId`, `status` (`completed` or `failed`),
+  `title`, `layout`, `digest`, a `summary` (subjects, block, ready and degraded
+  counts, the earliest ready `asOf`, `staleDatasets`) and an optional `error`.
+  `digest` is the SHA-256 of the payload's canonical JSON (sorted keys, no
+  whitespace); it detects corruption, not tampering. Readers that do not know
+  a `schemaVersion`, element type or block `kind` show an upgrade or
+  unsupported state; they never guess.
+
+**Limits** (`REPORT_LIMITS`): 40 elements, depth 4, 8 blocks, 4 attempts per
+block, 16 KiB spec, 64 KiB payload, 2 KiB envelope. Bytes are UTF-8 bytes of
+`JSON.stringify`.
+
+**Errors.** Report-level codes are the closed list `REPORT_ERROR_CODES`:
+
+| Code | Detail |
+| --- | --- |
+| `REPORT_SPEC_INVALID` | `{ field, rule }`; `rule` is one of `REPORT_SPEC_RULES` and `field` is a path such as `elements[5].props.markdown` |
+| `REPORT_NARRATIVE_UNSUPPORTED_NUMBER` | `{ field, token }`: a number in model text that no evidence supports |
+| `REPORT_PAYLOAD_LIMIT` | the payload exceeds `maxPayloadBytes` |
+| `REPORT_NO_READY_BLOCK` | no block is `ready` |
+| `REPORT_RETRY_REJECTED` | `{ rule }`; `rule` is one of `REPORT_RETRY_RULES` |
+
+`validateReportLayout(input, hooks)` checks spec bytes, the schema, the tree,
+nesting, block references, raw HTML and forbidden terms, then numbers, in that
+order, and returns the first failure so the model fixes one field at a time.
+Block failure codes have one format, `/^[A-Z][A-Z0-9_]{2,63}$/`; each Host
+owns its closed list.
+
+**Extension points.** A Host supplies exactly these:
+
+- Block registry: what each `kind` is and what its `binding` means.
+- Evidence: `hooks.evidence(blockId)` returns the numbers the model saw for a
+  block, or null when it has none. Every non-exempt number in a `narrative`
+  or `callout` must equal the evidence of a block it cites, as displayed at
+  the number's precision and unit. Text without citations (the report title
+  and subtitle, section headings and descriptions, tab labels) may use any
+  block's evidence. Dates, years, subject codes, ordinals, list markers and
+  subject counts are exempt. The model may not derive numbers.
+- Forbidden terms: the optional `hooks.forbiddenTerm(text)`; a hit is
+  `REPORT_SPEC_INVALID` with rule `forbidden_term`.
+- Storage: where `ReportPayload` and `ReportEnvelope` are kept.
+
+**Retry model.** `composeReportPayload` forms the payload from a validated
+spec and each block's first attempt. A report forms when at least one block
+is `ready`; other blocks enter as `failed` or `unavailable`. To retry, the
+Host first calls `canRetryReportBlock(payload, blockId)`, which answers
+`unknown_block`, `block_ready` or `attempt_limit` from the stored report alone
+(or `null`), so nothing is re-run for a retry that must be refused; renderers
+use the same call to decide whether to offer Retry. The Host then re-runs the
+block's original `binding` and calls `retryReportBlock` with
+the new attempt, or with `null` when it cannot re-run the binding. Only a
+`failed` or `unavailable` block is retried. The rules apply in this order:
+`unknown_block`, `block_ready`, `attempt_limit`, `binding_unavailable`,
+`attempt_invalid`, `duplicate_attempt`; `retryReportBlock` runs
+`canRetryReportBlock` for the first three, so the order is defined once. An accepted retry appends one attempt;
+the spec, every other block and every earlier attempt are unchanged, and the
+digest changes. There is no other patch operation.
+
+The golden fixtures (one valid report, one invalid sample per spec rule, the
+number cases and the single-block retry scenario) are published as
+`@byok-sdk/protocol/report-layout/testing`
+(`packages/protocol/src/report-layout-testing.ts`). It is the only copy: every
+L1 host, including downstream ones, imports it and runs it unchanged rather
+than keeping its own. It is for test use only: import it from test code,
+never from runtime code. No runtime entry imports it, so it never reaches a
+runtime bundle, and `report-layout-testing-boundary.test.ts` fails if any
+workspace runtime source imports it. A downstream that resolves
+`@byok-sdk/protocol` only for tests should declare it in `devDependencies`;
+one that already depends on it at runtime needs nothing extra. The
+provider-facing JSON Schema is the golden
+`packages/protocol/src/__tests__/golden/report-layout.schema.json`.
+
 ## Hosted mailbox hold (#410)
 
 `ByokCloudOptions` and `CloudRootStores` require `MailboxWake`. Held

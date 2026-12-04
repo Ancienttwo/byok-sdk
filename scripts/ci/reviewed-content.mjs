@@ -488,6 +488,22 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
       delete after.exports['./provider-model'];
       qualify.push('packages/core');
     }
+    // #2704: admit exactly protocol's report-layout entry and its test-only fixtures entry until the release
+    // containing them becomes the base.
+    const reportLayoutEntries = {
+      './report-layout': { types: './dist/report-layout.d.ts', import: './dist/report-layout.js' },
+      './report-layout/testing': { types: './dist/report-layout-testing.d.ts', import: './dist/report-layout-testing.js' },
+    };
+    if (path === 'packages/protocol/package.json') {
+      let admitted = false;
+      for (const [key, entry] of Object.entries(reportLayoutEntries)) {
+        if (!Object.hasOwn(before.exports ?? {}, key) && isDeepStrictEqual(after.exports?.[key], entry)) {
+          delete after.exports[key];
+          admitted = true;
+        }
+      }
+      if (admitted) qualify.push('packages/protocol');
+    }
   }
   // After every dedicated admission, so an edge a branch above already reviewed is not taken here.
   qualify.push(...admitRegisteredPrivateManifest(before, after, path, { base, cwd, workspaceGraph }));

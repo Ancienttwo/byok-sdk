@@ -1,46 +1,74 @@
-import { formatNumber, loadLanguagePreference, loadPriceConventionPreference, t } from "./src/i18n.ts";
-import { cleanup, effect, mount, platform, resource, Scroll, signal, Text, View, type ScrollRef } from "nsh";
+import { loadLanguagePreference, loadPriceConventionPreference, t } from "./src/i18n.ts";
+import { cleanup, effect, mount, resource, Scroll, signal, Text, View, windowSize } from "nsh";
 import { ToastManager } from "nsh/base";
 import { currentWindow, isAvailable } from "nsh/desktop";
 import brand from "../brand.config.ts";
-import { fitFirstWindow, installDesktopShell, syncDesktopChrome } from "./src/desktop.ts";
-import { ActivityScreen } from "./src/features/activity/ActivityScreen.tsx";
+import {
+  buildApplicationMenuItems,
+  drawsOwnTitleBar,
+  fitFirstWindow,
+  installDesktopShell,
+  syncDesktopChrome,
+  type ApplicationMenuBuildOptions,
+} from "./src/desktop.ts";
 import { ConversationScreen } from "./src/features/conversation/ConversationScreen.tsx";
 import { GalleryScreen, loadGalleryTranslations } from "./src/features/gallery/GalleryScreen.tsx";
-import { KeysScreen } from "./src/features/keys/KeysScreen.tsx";
 import { OnboardingScreen } from "./src/features/onboarding/OnboardingScreen.tsx";
 import { SettingsScreen } from "./src/features/settings/SettingsScreen.tsx";
-import { RecoveryPanel } from "./src/features/shell/RecoveryPanel.tsx";
+import { Inspector } from "./src/features/shell/Inspector.tsx";
+import { HostStateScreen } from "./src/features/shell/HostStateScreen.tsx";
 import { ShellSidebar } from "./src/features/shell/ShellSidebar.tsx";
+import { errorText } from "./src/statusCopy.ts";
 import {
-  activeSection,
-  appearance,
+  chooseBot,
+  clearSelectedContext,
   connectShell,
-  consumeSectionScrollResetSuppression,
+  editSelectedBot,
+  exportDiagnostics,
+  filteredBots,
+  hostGate,
+  hostReady,
   hostState,
+  inspector,
   isQuitting,
   isRecoveryBusy,
+  noteWindowWidth,
   onboardingPending,
+  openBotSheet,
+  openGallery,
+  openSettings,
   powerError,
+  requestArchiveSelectedBot,
+  requestBotSearch,
   requestQuit,
   restartHost,
-  setActiveSection,
-  setAppearance,
+  route,
+  selectedBot,
+  selectedBotActionable,
+  selectedBotEditable,
+  selectedBotId,
+  selectedCancellable,
   shellStart,
+  showInspectorTab,
   showMainWindow,
   showOnboarding,
+  showPendingApprovals,
   startShell,
-  stateHintCount,
-  type WorkspaceSection,
+  stopSelectedTurn,
+  toggleInspector,
+  totalPendingApprovals,
+  type Route,
 } from "./src/store.ts";
-import { Card, Spinner, ToastRegion, type ToastNotice } from "./src/ui/index.ts";
+import { toBridgeCallError } from "./src/bridge.ts";
+import { overlayOpen, Spinner, ToastRegion, WindowTitleBar, type ToastNotice } from "./src/ui/index.ts";
 
-function sectionTitle(section: WorkspaceSection): string {
-  if (section === "gallery") return process.env.NODE_ENV !== "production" ? t("gallery.title") : "";
-  return t("section." + section);
+function routeTitle(current: Route): string {
+  if (current.mode === "settings") return t(`settings.page.${current.page}`);
+  if (current.mode === "gallery") return process.env.NODE_ENV !== "production" ? t("gallery.title") : "";
+  return selectedBot()?.name ?? t("shell.bots");
 }
 
-const windowTitle = () => t("app.title", { product: brand.productName, section: sectionTitle(activeSection()) });
+const windowTitle = () => t("app.title", { product: brand.productName, section: routeTitle(route()) });
 
 const TOAST_TIMEOUT_MS = 5000;
 const TOAST_TICK_MS = 50;
@@ -74,20 +102,9 @@ export function App() {
     cleanup(stopDesktop);
   });
 
+  // The inspector closes by itself once the window narrows below 1100 pt (DESIGN.md §16).
   effect(() => {
-    syncDesktopChrome({
-      host: hostState(),
-      start: shellStart(),
-      quitting: isQuitting(),
-      recoveryBusy: isRecoveryBusy(),
-      activeSection: activeSection(),
-      appearance: appearance(),
-      onShow: showMainWindow,
-      onRestartHost: () => void restartHost(),
-      onQuit: requestQuit,
-      onSelectSection: setActiveSection,
-      onSelectAppearance: setAppearance,
-    });
+    noteWindowWidth(windowSize().width);
   });
 
   const notices = signal<ToastNotice[]>([]);
@@ -97,8 +114,6 @@ export function App() {
   const activeToastIds: string[] = [];
   let nextToastSeq = 0;
   let toastTimer: number | undefined;
-  let contentScroll: ScrollRef | undefined;
-  let previousScreen: string | undefined;
 
   const stopToastTimer = () => {
     if (toastTimer !== undefined) {
@@ -174,16 +189,49 @@ export function App() {
     resetIfEmpty();
   };
 
-  const displayedScreen = () => (onboardingPending() ? "pending" : showOnboarding() ? "onboarding" : activeSection());
+  const exportDiagnosticsFromMenu = async () => {
+    try {
+      const { path } = await exportDiagnostics();
+      pushToast("success", t("recovery.exported", { path }));
+    } catch (error) {
+      pushToast("danger", t("recovery.exportError", { error: errorText(toBridgeCallError(error).code) }));
+    }
+  };
+
+  /** The one source of the application menu, the tray and the in-window `…` menu (Shortcuts board, D15). */
+  const menuOptions = (): ApplicationMenuBuildOptions => ({
+    host: hostState(),
+    start: shellStart(),
+    quitting: isQuitting(),
+    recoveryBusy: isRecoveryBusy(),
+    productName: brand.productName,
+    pendingApprovals: totalPendingApprovals(),
+    bots: filteredBots().map(({ id, name }) => ({ id, name })),
+    selectedBotId: selectedBotId(),
+    inspector: route().mode === "bots" ? inspector() : null,
+    botEditable: selectedBotEditable(),
+    botActionable: selectedBotActionable(),
+    canStopTurn: hostReady() && selectedCancellable().length > 0 && !overlayOpen(),
+    onShow: showMainWindow,
+    onShowApprovals: showPendingApprovals,
+    onOpenSettings: (page) => openSettings(page),
+    onQuit: requestQuit,
+    onRestartHost: () => void restartHost(),
+    onNewBot: () => openBotSheet({ mode: "new" }),
+    onFindBot: requestBotSearch,
+    onEditBot: editSelectedBot,
+    onClearContext: () => void clearSelectedContext(),
+    onStopTurn: () => void stopSelectedTurn(),
+    onArchiveBot: requestArchiveSelectedBot,
+    onToggleInspector: toggleInspector,
+    onShowInspectorTab: showInspectorTab,
+    onSelectBot: chooseBot,
+    onOpenGallery: openGallery,
+    onExportDiagnostics: () => void exportDiagnosticsFromMenu(),
+  });
 
   effect(() => {
-    const screen = displayedScreen();
-    if (screen === previousScreen) return;
-    const hadPrevious = previousScreen !== undefined;
-    previousScreen = screen;
-    if (hadPrevious && !consumeSectionScrollResetSuppression()) {
-      contentScroll?.scrollTo({ y: 0, animated: false });
-    }
+    syncDesktopChrome(menuOptions());
   });
 
   cleanup(() => {
@@ -192,72 +240,93 @@ export function App() {
     activeToastIds.length = 0;
     toastsExpanded.set(false);
     toastManager.dispose();
-    contentScroll = undefined;
   });
 
+  const settingsPage = () => {
+    const current = route();
+    return current.mode === "settings" ? current.page : null;
+  };
   return (
     <View class="flex-1 bg-background">
-      <View class="flex-row flex-1">
-        <ShellSidebar />
-        <Scroll
-          ref={(node) => { contentScroll = node; }}
-          testID="main-content-scroll"
-          class="flex-1"
-          contentClass="p-6 gap-6 max-w-5xl w-full self-center"
-        >
-          {/* Header Bar */}
-          <Card>
-            <View class="gap-1">
-              <Text role="header" accessibilityLevel={1} class="text-lg font-semibold text-foreground">
-                {windowTitle()}
-              </Text>
-              <Text class="text-xs text-muted-foreground">
-                {t("app.info", { platform: platform.os, hints: formatNumber(stateHintCount()), quitting: t(isQuitting() ? "common.yes" : "common.no") })}
-              </Text>
-            </View>
-            <If when={Boolean(powerError())}>
-              <Text class="text-xs text-warning">{t("host.powerNotice")}</Text>
-            </If>
-          </Card>
+      {/* Windows: the app's own title bar row, so no Win32 menu bar duplicates the sidebar's `…` (DESIGN.md §20). */}
+      <If when={drawsOwnTitleBar()}>
+        <WindowTitleBar title={windowTitle()} />
+      </If>
 
-          <RecoveryPanel />
+      {/* While the Host does not run, its state takes the whole window (#2701); route and selection wait in the store. */}
+      <If when={hostGate()}>{(gate) => <HostStateScreen gate={gate()} />}</If>
 
-          <If when={onboardingPending()}>
-            <View testID="onboarding-pending" class="py-8 items-center justify-center">
-              <Spinner label={t("common.loading")} />
-            </View>
-          </If>
+      <If when={onboardingPending()}>
+        <View testID="onboarding-pending" class="flex-1 items-center justify-center">
+          <Spinner label={t("common.loading")} />
+        </View>
+      </If>
 
-          <If when={showOnboarding()}>
-            <OnboardingScreen />
-          </If>
-
-          <If when={!onboardingPending() && !showOnboarding() && activeSection() === "keys"}>
-            <KeysScreen onNotify={pushToast} />
-          </If>
-
-          <If when={!onboardingPending() && !showOnboarding() && activeSection() === "settings"}>
-            <SettingsScreen
-              languageLoadFailed={language.error() !== undefined}
-              priceConventionLoadFailed={prices.error() !== undefined}
-            />
-          </If>
-
-          <If when={!onboardingPending() && !showOnboarding() && activeSection() === "conversation"}>
-            <ConversationScreen />
-          </If>
-
-          <If when={!onboardingPending() && !showOnboarding() && activeSection() === "activity"}>
-            <ActivityScreen />
-          </If>
-
-          {process.env.NODE_ENV !== "production" ? (
-            <If when={!onboardingPending() && !showOnboarding() && activeSection() === "gallery"}>
-              <GalleryScreen onNotify={pushToast} />
-            </If>
-          ) : null}
+      <If when={showOnboarding()}>
+        <Scroll testID="onboarding-scroll" class="flex-1" contentClass="grow items-center justify-center px-8 py-10">
+          <OnboardingScreen />
         </Scroll>
-      </View>
+      </If>
+
+      <If when={hostGate() === null && !onboardingPending() && !showOnboarding()}>
+        <View class="flex-row flex-1">
+          <ShellSidebar appMenu={() => buildApplicationMenuItems(menuOptions())} />
+          <View testID="main-pane" class="flex-1 min-w-0">
+            <If when={Boolean(powerError())}>
+              <View role="alert" testID="power-notice" class="px-6 pt-4">
+                <Text class="text-xs text-warning">{t("host.powerNotice")}</Text>
+              </View>
+            </If>
+
+            <If when={route().mode === "bots"}>
+              <ConversationScreen />
+            </If>
+
+            <If when={settingsPage()}>
+              {(page) => (
+                // Keyed by page: each page mounts fresh and its scroll starts at the top.
+                <Each of={[page()]} key={(current) => current}>
+                  {(current) => (
+                    <View class="flex-1">
+                      <View class="h-13 shrink-0 flex-row items-center px-8 border-b border-border">
+                        <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
+                          {t(`settings.page.${current()}`)}
+                        </Text>
+                      </View>
+                      <Scroll testID="settings-scroll" class="flex-1" contentClass="p-6 gap-6 max-w-3xl w-full self-center">
+                        <SettingsScreen
+                          page={current()}
+                          languageLoadFailed={language.error() !== undefined}
+                          priceConventionLoadFailed={prices.error() !== undefined}
+                          onNotify={pushToast}
+                        />
+                      </Scroll>
+                    </View>
+                  )}
+                </Each>
+              )}
+            </If>
+
+            {process.env.NODE_ENV !== "production" ? (
+              <If when={route().mode === "gallery"}>
+                <View class="flex-1">
+                  <View class="h-13 shrink-0 flex-row items-center px-8 border-b border-border">
+                    <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
+                      {t("gallery.title")}
+                    </Text>
+                  </View>
+                  <Scroll testID="gallery-scroll" class="flex-1" contentClass="p-6 gap-6 max-w-5xl w-full self-center">
+                    <GalleryScreen onNotify={pushToast} />
+                  </Scroll>
+                </View>
+              </If>
+            ) : null}
+          </View>
+          <If when={route().mode === "bots" && inspector() !== null}>
+            <Inspector />
+          </If>
+        </View>
+      </If>
 
       <ToastRegion
         notices={notices()}

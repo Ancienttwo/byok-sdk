@@ -16,6 +16,7 @@ import { createKeysDomain } from './keys/domain.ts';
 import { keysDbPath } from './keys/launcher.ts';
 import { createSettingsDomain, type McpToolsetsController } from './settings/domain.ts';
 import type { SkillsController } from './settings/skills-controller.ts';
+import { TaskLinks } from './task-links.ts';
 import type { WidgetHandler } from './widgets/service.ts';
 
 /** The embedded server's wake and Agent message consumers. */
@@ -45,6 +46,8 @@ export interface HostContext {
   readonly profiles: ProviderProfiles;
   readonly mcpToolsets: McpToolsetsController;
   readonly skills: SkillsController;
+  /** The k8 domain binds each task's Bot and Turn, the activity domain the tasks' pending approvals. */
+  readonly tasks: TaskLinks;
 }
 
 /** One domain on the Host: a handler for each of its methods that main does not answer, and what it closes before the daemon stops. */
@@ -79,8 +82,8 @@ async function closeAll(domains: readonly { close?(): Promise<void> }[]): Promis
  * before it, then the failure propagates. A method two domains answer, or a
  * Host handler for a method main answers, refuses the composition.
  */
-export async function composeDomains(host: Omit<HostContext, 'profiles'>): Promise<ComposedDomains> {
-  const context: HostContext = { ...host, profiles: new ProviderProfiles(keysDbPath(host.hostStorageRoot)) };
+export async function composeDomains(host: Omit<HostContext, 'profiles' | 'tasks'>): Promise<ComposedDomains> {
+  const context: HostContext = { ...host, profiles: new ProviderProfiles(keysDbPath(host.hostStorageRoot)), tasks: new TaskLinks() };
   const opened: { close?(): Promise<void> }[] = [];
   const open = async <M extends MethodTable<M>>(create: (context: HostContext) => Promise<HostDomain<M>>) => {
     const domain = await create(context);

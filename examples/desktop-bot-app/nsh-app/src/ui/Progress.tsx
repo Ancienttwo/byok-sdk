@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { Progress as BaseProgress } from "nsh/base";
-import { cx } from "./tokens.ts";
+import { accentClass, cx } from "./tokens.ts";
 
 export interface UiProgressProps {
   label: string;
@@ -33,7 +33,8 @@ export function Progress(props: UiProgressProps) {
           indeterminate={indeterminate()}
           trackClass="h-2 overflow-hidden rounded-full bg-muted"
           indicatorClass={cx(
-            "h-full rounded-full bg-primary",
+            "h-full rounded-full",
+            accentClass("bar"),
             indeterminate() && "w-1/3 animate-pulse motion-reduce:animate-none",
           )}
         />

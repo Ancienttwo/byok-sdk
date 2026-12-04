@@ -3,9 +3,11 @@ import type { RuntimeView } from "../../../../src/host/settings/types.ts";
 import type { BadgeVariant } from "../../ui/tokens.ts";
 
 /**
- * Shared runtime status vocabulary for Agents settings, first run, Bot editor, sidebar, and failure cards.
- * Note: "sign-in held (Grok)" (`grok_login_preserved`) is intentionally omitted because it is emitted as a
- * daemon retention-failure event rather than a `RuntimeObservation` refusal (#2543).
+ * Shared runtime status vocabulary for Agents settings, first run, Bot editor, sidebar, and failure cards: a glyph and a
+ * translated label per status (StatusGlyphs board). Only a status that waits on the user takes a color (`warning` or
+ * `danger`); every other status is `quiet`, the glyph and label alone.
+ * Note: "sign-in held (Grok)" (`grok_login_preserved`) is intentionally omitted (#2694 D5): it is a daemon
+ * retention-failure event (#2543), not part of a `RuntimeObservation`, so `settings.device` cannot project it yet.
  */
 export type RuntimeStatusKey =
   | "signed-in"
@@ -26,21 +28,21 @@ export interface RuntimeStatusMeta {
 }
 
 const RUNTIME_STATUS_META: Readonly<Record<RuntimeStatusKey, Omit<RuntimeStatusMeta, "label">>> = {
-  "signed-in": { key: "signed-in", variant: "success", symbol: "✓" },
-  "signed-out": { key: "signed-out", variant: "warning", symbol: "○" },
-  "not-checked": { key: "not-checked", variant: "neutral", symbol: "?" },
-  "check-timed-out": { key: "check-timed-out", variant: "warning", symbol: "◷" },
+  "signed-in": { key: "signed-in", variant: "quiet", symbol: "✓" },
+  "signed-out": { key: "signed-out", variant: "warning", symbol: "▲" },
+  "not-checked": { key: "not-checked", variant: "quiet", symbol: "?" },
+  "check-timed-out": { key: "check-timed-out", variant: "quiet", symbol: "◐" },
   "untested-version": { key: "untested-version", variant: "warning", symbol: "!" },
-  "version-blocked": { key: "version-blocked", variant: "danger", symbol: "✕" },
-  "not-installed": { key: "not-installed", variant: "neutral", symbol: "–" },
+  "version-blocked": { key: "version-blocked", variant: "danger", symbol: "⊘" },
+  "not-installed": { key: "not-installed", variant: "quiet", symbol: "■" },
   "cant-run": { key: "cant-run", variant: "danger", symbol: "✕" },
-  "rejected-during-turn": {
-    key: "rejected-during-turn",
-    variant: "danger",
-    symbol: "!",
-
-  },
+  "rejected-during-turn": { key: "rejected-during-turn", variant: "danger", symbol: "▲" },
 };
+
+/** True for a status that waits on the user, the only ones that take a color. */
+export function runtimeStatusNeedsAttention(meta: Pick<RuntimeStatusMeta, "variant">): boolean {
+  return meta.variant === "warning" || meta.variant === "danger";
+}
 
 export interface RuntimeStatusOptions {
   /** Set when the runtime rejected credentials (`unauthorized`) while running a turn. */

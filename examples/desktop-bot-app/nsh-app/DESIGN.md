@@ -7,7 +7,7 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
 ## 1. Target Platforms & Interaction Posture
 
 - **Supported targets**: Desktop only — **macOS** (AppKit), **Windows**, **Linux** (GTK4). Mobile and TUI targets are out of scope for this app.
-- **Window constraints**: Minimum comfortable content baseline `840 × 560` pt (`default` sidebar width `224` pt / `w-56`, main content workspace absorbs surplus).
+- **Window constraints**: Minimum comfortable content baseline `840 × 560` pt. The shell (§16) is a `240` pt sidebar (`w-60`), the conversation (absorbs surplus), and a `280` pt inspector (`w-70`) that collapses when the window narrows below `1100` pt.
 - **Input & focus**: Pointer and keyboard first.
   - Every clickable control shows an intentional hover wash and pressed response without layout shift.
   - Every focusable control exposes a clear `focus-visible:` ring using `ring-ring` / `ring-offset-background`.
@@ -23,10 +23,22 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
 
 ## 2. Visual Language, Alignment & Geometry
 
-- **iOS inset grouped hierarchy (no brand color)**: The public desktop edition carries no brand palette. The canvas uses `systemGroupedBackground` (`bg-background`), and inset grouped sections (`Card` / `Surface` / `Disclosure`) sit flat on `secondarySystemGroupedBackground` (`bg-card`) with **no outer stroke** and no drop shadows. Hairline `separator` (`border-border`) dividers apply only inside sections, along sidebar edges, on input frames, and around elevated overlays (`Popover`, `Menu`, `Dialog`, `Sheet`, `Toast`).
-- **iOS component defaults & concentric radii**:
-  - Base `--radius` is `0.625rem` (`10` pt) for inset grouped sections (`Card`, `Surface`, `Disclosure`, `Empty`), standard/large buttons, inputs, and overlays.
-  - Nested inset controls use concentric tighter radii (`rounded-lg`, `8` pt for list rows and segmented-control track; `rounded-md`, `6` pt for segmented-control thumb, menu/select rows, and compact `sm` buttons). Circular switches, badges, and avatars use `rounded-full`.
+- **Three token layers (ADR-054)**: (1) platform defaults — a macOS set, a Windows (Fluent) set, Linux takes the semantic defaults; (2) semantic tokens in `nsh.json` `"theme"` — the only layer components read and the only layer a downstream brand overrides; (3) components in `src/ui/` — no hex, radius or font-size literal and no `platform` check. Status glyphs and copy are not tokens: a brand cannot change them, so a status stays legible after a recolor.
+- **iOS inset grouped hierarchy (no brand color)**: The public desktop edition carries no brand palette. The canvas uses `systemGroupedBackground` (`bg-background`), and inset grouped sections (`Card` / `Surface` / `Disclosure`) sit on `secondarySystemGroupedBackground` (`bg-card`) framed by a **1 px `border-subtle` hairline** and no drop shadow. Text inputs (`Input`, `Textarea`, `Select` trigger) take the same hairline plus the very light `shadow-raised` lift in light mode only. Dark mode separates layers by three system grays (`background` `#1c1c1e` → `card` `#2c2c2e` → `popover` `#3a3a3c`), never pure black, and drops `shadow-raised`. The stronger `separator` hairline (`border-border`) stays for dividers inside sections, sidebar edges, and around elevated overlays (`Popover`, `Menu`, `Dialog`, `Sheet`, `Toast`), which float over cards of the same white in light mode.
+- **Radius scale, decreasing from outside in** (window `12` → card `14` → control `10` → inner `8`; message input and bubbles `20`). Components ask `src/ui/tokens.ts` `radiusClass(role)` for a role and never name a radius:
+
+  | Role | Token (macOS / Linux) | Windows (Fluent) interim token | Used by |
+  | --- | --- | --- | --- |
+  | `card` | `radius` `14` pt | `windows-radius` `8` pt | `Card`, `Surface`, `Disclosure`, `Empty`, `Dialog`, `Popover`, `Menu`, `Select` popup, `Toast` |
+  | `control` | `radius-control` `10` pt | `windows-radius-control` `4` pt | `md` / `lg` buttons and icon buttons, `Input`, `Textarea`, `Select` trigger, segmented-control track |
+  | `inner` | `radius-inner` `8` pt | `windows-radius-inner` `4` pt | compact `sm` buttons, segmented-control thumb and tabs, `ListItem`, menu / select rows, `Disclosure` trigger, `Tooltip` |
+  | `composer` | `radius-composer` `20` pt | `windows-radius-composer` `12` pt | message input (`Textarea variant="composer"`), message bubbles (`Bubble`) |
+
+  The `windows-*` tokens are the Windows platform-default layer, held in the semantic file only until NSH themes take per-platform values (ADR-054 interim); `src/ui/tokens.ts` is the single place that picks a set by `platform.os`. Circular switches, badges, avatars, and progress bars use `rounded-full`; the checkbox box and skeleton bars keep `rounded-sm`.
+- **Windows (Fluent) set beyond radii** (§20): the accent (`windows-primary`, `accentClass(role)`), the focus visual
+  (`focusRingClass()`), the toggle switch (`switchLook()`), settings rows (`settingsLook()`) and notices
+  (`noticeLook()`) are picked in `src/ui/tokens.ts` too; the defaults below are the macOS / Linux set.
+- **iOS component defaults**:
   - Grouped list rows (`ListItem`) keep a `44` pt minimum height (`min-h-11`).
   - Toggle switches (`Switch`) render borderless pills with `systemFill` off tracks, `systemGreen` (`bg-success`) on tracks, and white thumbs (`bg-success-foreground`).
   - Segmented controls (`Tabs`) render borderless `systemFill` (`bg-muted`) tracks with a sliding `bg-segmented-thumb` (`#ffffff` light / `#636366` `systemGray2` dark) indicator and semibold active labels.
@@ -34,21 +46,28 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
 - **Semantic spacing scale**: Use Tailwind spacing steps exclusively (`gap-0.5` = `2` pt, `gap-1` = `4` pt, `gap-2` = `8` pt, `gap-3` = `12` pt, `gap-4` = `16` pt, `gap-6` = `24` pt, `gap-8` = `32` pt). No arbitrary point classes (`p-[13px]`, `text-[15px]`) in components or pages.
 - **Alignment spines**: Sibling sections share leading content insets (`p-6` page canvas, `p-4` card/panel padding). Form fields align along a consistent label -> control -> helper/error vertical spine.
 - **Fit at the minimum width**: Every row fits its card at the `840` pt minimum window. In a row of text next to actions or a badge, the text side takes `flex-1` (a text column also takes `min-w-0`) so its text wraps and the actions keep their natural width. A table column that holds a badge takes a fixed Tailwind width with `shrink-0` (`w-36 shrink-0`) on its header and on every cell, so the badge fits and the columns stay aligned.
-- **UI layer isolation**: Feature screens and `App.tsx` compose exclusively from `src/ui/` plus layout primitives (`View`, `Text`, `Scroll`, `List`) from `"nsh"`. Pages never import `"nsh/base"` controls directly, never embed raw hex/RGB/HSL literals or palette classes (`bg-zinc-*`, `bg-blue-*`), and never invent one-off control heights or radii.
+- **UI layer isolation**: Feature screens and `App.tsx` compose exclusively from `src/ui/` plus layout primitives (`View`, `Text`, `Scroll`, `List`) from `"nsh"`. Pages never import `"nsh/base"` controls directly, never embed raw hex/RGB/HSL literals or palette classes (`bg-zinc-*`, `bg-blue-*`), never write arbitrary radius / font-size / color values (`rounded-[…]`, `text-[13px]`), never branch on `platform` for a look, and never invent one-off control heights or radii. `scripts/nsh.test.mjs` guards the literal forms.
 
 ---
 
 ## 3. Semantic Theme Tokens (`nsh.json` `"theme"`)
 
-All colors below are declared once in `nsh.json` (`theme.cssVars`) as static `light` and `dark` iOS system-palette sets — no brand hexes, no custom tweaks, and no runtime system-accent lookup — and consumed strictly via semantic tokens (`bg-*`, `text-*`, `border-*`, `ring-*`, `token(...)`). Appearance defaults to `"system"` (`store.ts`) and switches exclusively through `store.setAppearance` → NSH `setColorScheme(mode)`. State never relies on color alone — every status indicator pairs color with an explicit text label and distinct symbol/glyph.
+All colors below are declared once in `nsh.json` (`theme.cssVars`) as static `light` and `dark` iOS system-palette sets — no brand hexes, no custom tweaks, and no runtime system-accent lookup — and consumed strictly via semantic tokens (`bg-*`, `text-*`, `border-*`, `ring-*`, `rounded-(--…)`, `token(...)`). Radii live in `theme.cssVars.theme` (one value for both appearances). NSH `2964346` leaves shadows out of `theme.cssVars`, so `shadow-raised` is the one texture token declared in `nsh.json` `"tailwind"` `"shadow"`; `src/ui` turns it off in dark mode (`dark:shadow-none`). Appearance defaults to `"system"` (`store.ts`) and switches exclusively through `store.setAppearance` → NSH `setColorScheme(mode)`. State never relies on color alone — every status indicator pairs color with an explicit text label and distinct symbol/glyph.
 
 | Token Role | iOS Semantic Source | Usage | Light | Dark |
 | --- | --- | --- | --- | --- |
-| `radius` | Inset grouped default | Base section / control radius | `0.625rem` (`10` pt) | `0.625rem` (`10` pt) |
-| `background` / `foreground` | `systemGroupedBackground` / `label` | Primary app canvas & primary text | `#f2f2f7` / `#000000` | `#000000` / `#ffffff` |
-| `card` / `card-foreground` | `secondarySystemGroupedBackground` / `label` | Inset grouped sections & cards (no stroke) | `#ffffff` / `#000000` | `#1c1c1e` / `#ffffff` |
-| `popover` / `popover-foreground` | `secondarySystemGroupedBackground` (elevated) / `label` | Elevated menus, popovers, dialogs, tooltips | `#ffffff` / `#000000` | `#2c2c2e` / `#ffffff` |
+| `radius` | Inset grouped section | `card` radius role | `0.875rem` (`14` pt) | `0.875rem` (`14` pt) |
+| `radius-control` | Button / text field | `control` radius role | `0.625rem` (`10` pt) | `0.625rem` (`10` pt) |
+| `radius-inner` | Nested row / thumb | `inner` radius role | `0.5rem` (`8` pt) | `0.5rem` (`8` pt) |
+| `radius-composer` | Message field / bubble | `composer` radius role | `1.25rem` (`20` pt) | `1.25rem` (`20` pt) |
+| `windows-radius` / `-control` / `-inner` / `-composer` | Fluent `8` / `4` / `4`, message input `12` | Windows platform defaults (ADR-054 interim; read only by `src/ui/tokens.ts`) | `0.5rem` / `0.25rem` / `0.25rem` / `0.75rem` | same |
+| `windows-primary` / `windows-primary-foreground` | Fluent `AccentFillColorDefault` / `TextOnAccentFillColorPrimary` | Windows accent role (`accentClass`, §20; ADR-054 interim, read only by `src/ui/tokens.ts`) | `#005fb8` / `#ffffff` | `#60cdff` / `#000000` |
+| `windows-bubble-user` / `windows-bubble-user-foreground` | = `windows-primary` / `windows-primary-foreground` | User bubbles on Windows (`accentClass("bubble")`) | `var(--windows-primary)` / `var(--windows-primary-foreground)` | same |
+| `background` / `foreground` | `systemGroupedBackground` / `label` | Primary app canvas & primary text | `#f2f2f7` / `#000000` | `#1c1c1e` / `#ffffff` |
+| `card` / `card-foreground` | `secondarySystemGroupedBackground` / `label` | Inset grouped sections & cards (1 px `border-subtle` frame) | `#ffffff` / `#000000` | `#2c2c2e` / `#ffffff` |
+| `popover` / `popover-foreground` | `secondarySystemGroupedBackground` (elevated) / `label` | Elevated menus, popovers, dialogs, sheets, tooltips | `#ffffff` / `#000000` | `#3a3a3c` / `#ffffff` |
 | `primary` / `primary-foreground` | `systemBlue` / white | Filled primary CTAs, active tint, focus ring | `#007aff` / `#ffffff` | `#0a84ff` / `#ffffff` |
+| `bubble-user` / `bubble-user-foreground` | = `primary` / `primary-foreground` | The user's own message bubbles (`Bubble`); a brand overrides these to color messages apart from the primary button | `var(--primary)` / `var(--primary-foreground)` | `var(--primary)` / `var(--primary-foreground)` |
 | `secondary` / `secondary-foreground` | `systemFill` / `label` | Quiet actions, neutral pills | `rgba(120, 120, 128, 0.2)` / `#000000` | `rgba(120, 120, 128, 0.36)` / `#ffffff` |
 | `muted` / `muted-foreground` | `systemFill` / `secondaryLabel` | Subtle wells, switch off track, captions | `rgba(120, 120, 128, 0.2)` / `rgba(60, 60, 67, 0.6)` | `rgba(120, 120, 128, 0.36)` / `rgba(235, 235, 245, 0.6)` |
 | `tertiary-foreground` | `tertiaryLabel` | Input & select placeholder text | `rgba(60, 60, 67, 0.3)` | `rgba(235, 235, 245, 0.3)` |
@@ -56,10 +75,12 @@ All colors below are declared once in `nsh.json` (`theme.cssVars`) as static `li
 | `destructive` / `destructive-foreground` | `systemRed` / white | Destructive actions & validation errors | `#ff3b30` / `#ffffff` | `#ff453a` / `#ffffff` |
 | `success` / `success-foreground` | `systemGreen` / white | Switch on track, verified confirmations | `#34c759` / `#ffffff` | `#30d158` / `#ffffff` |
 | `warning` / `warning-foreground` | `systemOrange` / white | Cautions & degraded states | `#ff9500` / `#ffffff` | `#ff9f0a` / `#ffffff` |
-| `border` / `input` / `ring` | `separator` / `separator` / `systemBlue` | Hairline dividers, control frames, focus ring | `rgba(60, 60, 67, 0.29)` / `rgba(60, 60, 67, 0.29)` / `#007aff` | `rgba(84, 84, 88, 0.6)` / `rgba(84, 84, 88, 0.6)` / `#0a84ff` |
+| `border` / `input` / `ring` | `separator` / `separator` / `systemBlue` | Dividers and overlay frames, checkbox frame, focus ring | `rgba(60, 60, 67, 0.29)` / `rgba(60, 60, 67, 0.29)` / `#007aff` | `rgba(84, 84, 88, 0.6)` / `rgba(84, 84, 88, 0.6)` / `#0a84ff` |
+| `border-subtle` | black / white `8%` | 1 px hairline frame of cards and text inputs | `rgba(0, 0, 0, 0.08)` | `rgba(255, 255, 255, 0.08)` |
+| `shadow-raised` (`nsh.json` `"tailwind"` `"shadow"`) | very light lift | Text inputs in light mode only (`shadow-raised dark:shadow-none`) | `0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.04)` | none |
 | `segmented-thumb` | `secondarySystemGroupedBackground` / `systemGray2` | Native segmented-control sliding thumb | `#ffffff` | `#636366` |
 | `chart-1` .. `chart-5` | `systemBlue` / `systemGreen` / `systemOrange` / `systemRed` / `secondaryLabel` | Data series tokens (iOS semantic) | `#007aff` / `#34c759` / `#ff9500` / `#ff3b30` / `rgba(60, 60, 67, 0.6)` | `#0a84ff` / `#30d158` / `#ff9f0a` / `#ff453a` / `rgba(235, 235, 245, 0.6)` |
-| `sidebar*` | `secondarySystemGroupedBackground` / `label` / `systemBlue` / `systemFill` / `separator` | Persistent sidebar chrome & active item | `#ffffff` / `#000000` / `#007aff` / `rgba(120, 120, 128, 0.2)` / `rgba(60, 60, 67, 0.29)` | `#1c1c1e` / `#ffffff` / `#0a84ff` / `rgba(120, 120, 128, 0.36)` / `rgba(84, 84, 88, 0.6)` |
+| `sidebar*` | `secondarySystemGroupedBackground` (dark: `systemGroupedBackground`) / `label` / `systemBlue` / `systemFill` / `separator` | Persistent sidebar chrome & active item | `#ffffff` / `#000000` / `#007aff` / `rgba(120, 120, 128, 0.2)` / `rgba(60, 60, 67, 0.29)` | `#1c1c1e` / `#ffffff` / `#0a84ff` / `rgba(120, 120, 128, 0.36)` / `rgba(84, 84, 88, 0.6)` |
 | `badge-primary` / `-success` / `-warning` / `-danger` | `systemBlue` / `systemGreen` / `systemOrange` / `systemRed` tint | Generic status pills paired with `foreground` (`label`) text | `color-mix(in srgb, var(--primary\|success\|warning\|destructive) 16%, transparent)` | `color-mix(in srgb, var(--primary\|success\|warning\|destructive) 24%, transparent)` |
 | `host-starting` / `-foreground` | `systemBlue` tint / `label` | Host `starting` state (`◐ Starting`) | `var(--badge-primary)` / `#000000` | `var(--badge-primary)` / `#ffffff` |
 | `host-running` / `-foreground` | `systemGreen` tint / `label` | Host `running` state (`● Running`) | `var(--badge-success)` / `#000000` | `var(--badge-success)` / `#ffffff` |
@@ -67,7 +88,13 @@ All colors below are declared once in `nsh.json` (`theme.cssVars`) as static `li
 | `host-stopped` / `-foreground` | `systemFill` / `label` | Host `stopped` state (`■ Stopped`) | `rgba(120, 120, 128, 0.2)` / `#000000` | `rgba(120, 120, 128, 0.36)` / `#ffffff` |
 | `host-failed` / `-foreground` | `systemRed` tint / `label` | Host `failed` state (`▲ Failed`) | `var(--badge-danger)` / `#000000` | `var(--badge-danger)` / `#ffffff` |
 
-**Accepted contrast trade-off (#2540)**: Using the iOS system values as-is leaves white labels on `systemBlue` filled buttons below WCAG 4.5:1 (`4.0:1` light `#007aff`, `3.65:1` dark `#0a84ff`), and `systemOrange` / `systemGreen` status text lighter on light backgrounds. This is accepted to match iOS: status never relies on color alone (glyph + label), and status pills (`Badge` and `host-*`) use `label` text (`#000000` / `#ffffff`) on a system-color tint. If a target later requires WCAG AA, adopt Apple's iOS Increase Contrast variants rather than custom hexes.
+There is no `attention` token: an item that waits on the user uses `warning` (same value and meaning); a separate token is added only when a downstream needs the two apart (#2694 D10). `ai-surface` is not a token yet either (#2694 D13).
+
+**Contrast gate**: `src/ui/theme.test.tsx` resolves the tokens in both appearances and fails when a body-text pair drops below WCAG `4.5:1` (`foreground` on `background`, `card-foreground` on `card`, `popover-foreground` on `popover`, `sidebar-foreground` on `sidebar`, the `-foreground` of the `secondary` / `accent` / `muted` fills on a card or popover, and `muted-foreground` on `background` / `card` / `popover`) or a status pill (`Badge` and `host-*` label on its tint over a card) drops below `3:1`. The accepted trade-offs below are held at a `3:1` floor so an override cannot push them further down. The Windows set has no trade-off: `windows-primary-foreground` on `windows-primary`, `windows-bubble-user-foreground` on `windows-bubble-user`, and `windows-primary` as link text on `background` / `card` are held at `4.5:1`, as is `foreground` on each `Notice` InfoBar tint (`badge-success` / `badge-warning` / `badge-danger` / `muted` over `background`).
+
+**Accepted contrast trade-off (#2540)**: Using the iOS system values as-is leaves white labels on `systemBlue` filled buttons below WCAG 4.5:1 (`4.0:1` light `#007aff`, `3.65:1` dark `#0a84ff`) and on `systemRed` danger buttons (`3.55:1` light, `3.41:1` dark), `bubble-user-foreground` on `bubble-user` likewise (it defaults to `primary`), and `systemOrange` / `systemGreen` status text is lighter on light backgrounds. This is accepted to match iOS: status never relies on color alone (glyph + label), and status pills (`Badge` and `host-*`) use `label` text (`#000000` / `#ffffff`) on a system-color tint. If a target later requires WCAG AA, adopt Apple's iOS Increase Contrast variants rather than custom hexes.
+
+**Secondary text meets AA (#2694)**: `muted-foreground` carries most secondary content at `text-xs` (descriptions, previews, timestamps, notes), so it is held to body-text `4.5:1`. Light mode raises `secondaryLabel`'s opacity from `0.6` to `0.74` (`4.73:1` on `background`, `5.04:1` on `card`); dark mode keeps `0.6` (`4.59:1` at worst, on `popover`). Filled `primary` / `destructive` labels and `bubble-user` stay the iOS trade-off above: their labels are short, the shape carries the meaning, and Apple's Increase Contrast blue is lighter in dark mode, which would lower white-label contrast to about `2.8:1`.
 
 ---
 
@@ -77,7 +104,8 @@ All colors below are declared once in `nsh.json` (`theme.cssVars`) as static `li
 - **Monospace**: Used only for identifiers, bridge method names, shortcuts, and `tabular-nums` aligned numbers (`font-mono`).
 - **Windows CJK `<Input>` / `<Textarea>` invariant**:
   - `nsh.json` defines `"tailwind": { "fontFamily": { "cjk": "Microsoft YaHei UI" } }`.
-  - Both `Input` and `Textarea` in `src/ui/Input.tsx` apply `font-cjk` whenever `platform.os === "windows"` so Chinese characters never fall back to Windows `"Segoe UI"` tofu (`□□□□`). Feature screens never import raw `"nsh/base"` `Input` and never specify font families individually.
+  - `Input`, `Textarea` and `MarkdownView` apply `platformTextFont()` from `src/ui/tokens.ts` (`font-cjk` whenever `platform.os === "windows"`) so Chinese characters never fall back to Windows `"Segoe UI"` tofu (`□□□□`). Feature screens never import raw `"nsh/base"` `Input` and never specify font families individually.
+  - `src/ui/theme.test.tsx` holds the invariant at the ui layer: on `platform: "windows"` the CJK runs of `MarkdownView` resolve to the `"Microsoft YaHei UI"` family and CJK typed into `Input` / `Textarea` round-trips; on macOS no family is forced. Headless tests cannot render at 150 % DPI or show glyphs, so tofu itself is checked only on a real Windows machine (`nsh test --target windows` screenshots, ADR-052 D4).
 - **No uppercase or expanded tracking on CJK labels**.
 
 ---
@@ -104,7 +132,7 @@ Written before `src/ui/` implementation. Every state change on the Gallery scree
 | --- | --- | --- |
 | Hover & press on `Button`, `IconButton`, `MenuItem` | Transition colors (`duration-100 ease-out`), press scale `active:scale-[0.97]` (`active:scale-[0.95]` on `IconButton`) with `duration-150 ease-out` | `motion-reduce:transition-none motion-reduce:active:scale-100` |
 | Glyph / label swap (Disclosure chevron, Copy/Submitted status, Spinner active) | Disclosure chevron & expand state swap cleanly; interactive state color fade `duration-150` | `motion-reduce:transition-none`; state remains explicit via label & symbol |
-| Selection movement (`Tabs` Gallery appearance switcher, `Switch` thumb, `Checkbox` tick) | Switch thumb `transition-transform duration-200 ease-in-out`; Tab/Checkbox state wash `duration-150` | `motion-reduce:transition-none` (thumb jumps cleanly to end state) |
+| Selection movement (`Tabs` Gallery appearance switcher and platform-look preview, `Switch` thumb, `Checkbox` tick) | Switch thumb `transition-transform duration-200 ease-in-out`; Tab/Checkbox state wash `duration-150`; a platform-look switch swaps radius classes in place with no transition (`none`), as an appearance switch does | `motion-reduce:transition-none` (thumb jumps cleanly to end state) |
 | Content arriving or leaving (`Toast` banner, Host-state preview swap) | `Toast` enters/exits natively; Gallery list sections are static so no staggered wave needed (`none`) | Instant appearance/disappearance; state remains legible via text + glyph |
 | Surface opening or closing (`Dialog`, `Sheet`, `Popover`, `Menu`, `Tooltip`) | `Dialog` (`animation="slide"` or `"fade"` when `reduceMotion()`); Popover/Menu/Tooltip share `duration-150` fade/scale popup chrome | `reduceMotion()` forces `animation="none"` on `Dialog`/`Sheet`; popups appear immediately |
 | User-triggered layout change (`Disclosure` / `Collapsible` expand/collapse) | `Collapsible reveal={!reduceMotion()}` native clipped height spring | `reveal={false}` — expands/collapses immediately without height animation |
@@ -135,11 +163,11 @@ Written before Slice 3 implementation. Every state change across workspace navig
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
-| Sidebar workspace section selection (`Conversation`, `Activity`, `Settings`, `Keys`; `Gallery` in development builds only) | `ListItem` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) on active `bg-sidebar-accent`; main panel swaps via conditional `<If>` mount (zero hidden trees) | `motion-reduce:transition-none`; active row stays explicit via `accessibilityState={{ selected }}` |
+| Shell navigation (Bot list, settings mode, inspector) | See §16; the workspace sections and their `mod+1..4` shortcuts are gone | See §16 |
 | Toast notices (Keys save receipt or refusal, Gallery demos) | `ToastRegion` stacks up to four `Toast`s bottom-right with `closeOnEscape={false}`; each enters and leaves with `MOTION_CLASSES.popupTransition` (`duration-150 ease-out`) from `popupStarting` to `popupEnding` (`opacity-0 scale-95`), auto-dismisses after 5s (paused while hovered/expanded) or via its Dismiss button, and never intercepts Escape from open dialogs | `motion-reduce:transition-none`; a toast appears and leaves at once, its tone stays explicit via icon and title |
 | Live Host status badge transitions (`HostStateBadge`) | Semantic host-state token colors + distinct symbol (`◐`/`●`/`↻`/`■`/`▲`) + label; Gallery previews write to an isolated preview signal so live `hostReady()` is unaffected | Instant pill swap without color transition; non-color symbol & label always shown |
-| Recovery panel (`stopped` / `failed`), `Dialog` confirmations, and diagnostics export | `Dialog` (`role="alertdialog"`, `animation={dialogAnimation()}`) handles Escape dismissal and focus restore cleanly; shared `recoveryBusy` (and, for the diagnostics export, quitting) disables buttons without layout shift; diagnostics output (stopped card only: the failed card's Host has exited, so it points to Restart Host) announces via `accessibilityLiveRegion="polite"` | `dialogAnimation()` resolves to `"none"`; status & refusal banners appear immediately |
-| Restart Host from the sidebar, recovery card, tray, application menu, or its `mod+shift+r` shortcut | No animation: every entry calls the guarded store `restartHost()`; the menu item and its shortcut disable on the shared quitting / recovery-busy / starting predicate; the sidebar and card buttons show `Button loading` while the restart runs | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
+| Recovery actions (`RecoveryPanel` on the Host state screen, §18), `Dialog` confirmations, and diagnostics export | `Dialog` (`role="alertdialog"`, `animation={dialogAnimation()}`) handles Escape dismissal and returns focus to the action that opened it; shared `recoveryBusy` (and, for the diagnostics export, quitting) disables actions without layout shift; diagnostics output (stopped Host only: a failed Host has exited, so the screen offers Try again) announces via `accessibilityLiveRegion="polite"` | `dialogAnimation()` resolves to `"none"`; status & refusal text appears immediately |
+| Restart Host from the Host state screen's Try again, application menu, or its `mod+shift+r` shortcut | No animation: every entry calls the guarded store `restartHost()`; the menu item and its shortcut disable on the shared quitting / recovery-busy / starting predicate; Try again shows `Button loading` while the restart runs | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
 | Tray menu, close-to-tray hide, and `reopen` / `secondInstance` show | Window hides in place (`closeOnPress: false` -> `win.hide()`) and restores via unified store `showMainWindow()`, preserving mounted UI state & in-flight locks | Identical instant hide/show window transitions |
 | Login item toggle (`settings.loginItem` / `settings.setLoginItem`) | `Switch` thumb `MOTION_CLASSES.switchThumb` (`transition-transform duration-200 ease-in-out`) reflects OS-authoritative state after bridge resolution; Linux displays explicit unsupported notice | `motion-reduce:transition-none`; switch state jumps cleanly to resolved OS boolean |
 
@@ -153,13 +181,12 @@ Written before `src/features/conversation/` implementation. Every state change i
 | --- | --- | --- |
 | Bot rail selection & hover wash | `ListItem` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) on the selected `bg-sidebar-accent` row; the selected Bot's conversation swaps in only once its own `k8.view` read lands (no stale transcript under the new header) | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
 | Bot state badge changes (`Idle`, `Working`, `Waiting for you`, `Profile updating`, `Runtime unavailable`, `Archived`) | `Badge` pill swap: semantic tone plus symbol and label, so state never relies on color alone | Instant swap; symbol and label always shown |
-| "New by role" list open/close | `Disclosure` (`Collapsible reveal={!reduceMotion()}`) | `reveal={false}`: expands and collapses at once |
-| Profile editor replacing the conversation pane (create / edit / close) | Instant conditional `<If>` mount on the same `Field` spine; Save and Archive show `Button loading` while their command runs | Identical instant mount; busy and error text stay explicit |
-| Archive confirmation | `Dialog role="alertdialog"` with `animation={dialogAnimation()}`; focus moves into the dialog and returns on close; Escape keeps the Bot | `dialogAnimation()` resolves to `"none"`: the dialog appears and leaves at once |
+| New Bot / Edit profile | Opens the Bot sheet over the conversation, which stays mounted under it (§14) | See §14 |
 | Streaming reply (`working` row draft) | `MarkdownView streaming` (`TextView` `options={{ streaming: true }}`): only changed blocks re-render, with a static `▍` caret after the last block; no fade or typewriter effect | Same: text appears as it arrives; the caret is static, never blinking |
 | New rows and row updates in the transcript | `List` keyed by the Host's stable item keys (`e<seq>` / `t<turnId>` / `q<questionId>` / `w<widgetId>`; a widget's new rev replaces its card in place under the same key), `alignment="bottom"`, `initialScrollAtEnd`, and `maintainVisibleContentPosition` so streaming text and new messages keep the reading position; rows insert without enter animation | No animation either way; scroll position rules are unchanged |
 | Folded history toggle (rows above the latest clear) | `Button` label swap (`Show N earlier messages` / `Hide N earlier messages`); the open state lives in the store per Bot, so switching Bots or sections keeps it; a Bot that leaves the Host's snapshot drops it | Instant show/hide of the folded rows |
-| Send / Cancel Turn / Clear context / Answer | `Button loading` while the command runs; a failed command shows `role="alert"` text in flow without layout shift of the controls | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
+| Answer | `Button loading` while the command runs; a failed command shows `role="alert"` text in flow without layout shift of the controls | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
+| Send ⇄ Stop, Clear context | See §19 (#2697): one round composer button; Clear context lives in the header More menu (§16) | See §19 |
 | `k8.view` failure | The last snapshot stays on screen; a `role="alert"` banner with Retry appears above it | Instant appearance |
 | Drag / swipe / throw | None in this workspace | N/A |
 
@@ -178,7 +205,7 @@ Written before `src/features/activity/` and `src/features/settings/` implementat
 | Approve / Reject running and its result | `Button loading` while the decision runs (both buttons disabled); a Host refusal (a stale approval included) shows `role="alert"` text in flow and the cards reload to the decided state | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
 | `activity.cards` failure | A `role="alert"` banner with Retry replaces the list; no stale cards stay on screen | Instant appearance |
 | Settings load and Refresh (`settings.device`, `settings.get`) | Loads only when the section shows or Refresh is pressed; `Button loading` on Refresh; device facts, runtimes, and doctor checks swap in at once when the read lands | Spinner stops under `motion-reduce:`; content appears at once |
-| Runtime verdict and doctor status badges | `Badge` with tone plus symbol (`✓` / `!` / `✕`, `?` when none reported) and label | Instant swap; symbol and label always shown |
+| Runtime and health check status | See §21: `runtimeStatus.ts` glyph + label, `quiet` unless the status waits on the user | Instant swap; symbol and label always shown |
 | Dreaming switch and model choice | `Switch` thumb `MOTION_CLASSES.switchThumb` (`duration-200 ease-in-out`); `Checkbox` state wash `duration-150`; the `#1` / `#2` order label swaps in the row label | `motion-reduce:transition-none`: thumb and tick jump to the end state; order stays explicit in text |
 | Dreaming save | `Button loading` while `settings.setDreaming` runs; Refresh shows `Button loading` and stays disabled until the save settles, also after a section switch remounts Settings (its read waits for the save); Save in turn disables while a settings read runs; the result shows in a polite live region, a failure as `role="alert"` text | Spinner stops under `motion-reduce:`; result text appears at once |
 | Diagnostics export while the Host is not running | The button disables and a muted note explains why, in flow without layout shift | Identical |
@@ -196,7 +223,11 @@ sidebar and fact columns size proportionally, and action rows can wrap. Windows 
 
 ## 12. Motion Inventory — Conversation Widget Cards (#2555)
 
-Written before `src/features/conversation/widgets/` implementation. It covers the read-only cards (S1) and the `choice`, `form` and `confirm_action` cards (S2). Every state change accounts for tool, tokens, and reduced motion:
+Written before `src/features/conversation/widgets/` implementation. It covers the read-only cards (S1) and the `choice`, `form` and `confirm_action` cards (S2); the polish of #2702 (owner decisions D11 and D12 on #2694) was written here before its code. Every state change accounts for tool, tokens, and reduced motion.
+
+- **Card anatomy**: a `Card` (card radius from `radiusClass("card")`, 1 px `border-subtle` hairline): a two-line header (title, then code and as-of), a body of one fixed height per component, a notice line that keeps its height when it is blank, and a footer under a `border-subtle` hairline (`Separator tone="subtle"`). The footer shows only the data source label (blank for a widget without a snapshot) and Expand. Every card, `upgrade_required` included, has Expand.
+- **Detail panel**: title and as-of line, the Chart / Data tabs (`Chart` only for a finance widget), the content, and a **Technical details** `Disclosure` with `w<n> · revision <r>` and `<component> · spec v<n> · <state>`. The panel is the only place these show. It opens in the inspector column when the window is at least `1100` pt wide (`store.ts` `widgetDetail()`, the inspector shows it instead of its tabs; it opens a closed inspector, and closing the panel returns the inspector to the tab it showed before, or closes it again), and in a right `Sheet` when the window is narrower. Closing either gives the focus back to the card's Expand button (`RestoreFocus`). An inspector command that replaces the panel in the inspector column (`mod+alt+1..3`, `mod+alt+i`, Hide Inspector) unmounts the control that had the focus, so while the focus is inside the panel (the pane's `onFocusIn` / `onFocusOut`) it gives the focus to the same Expand button, through the same hand-off as Close (`store.ts` `endWidgetDetail()`); a tab switch does not move it to the newly selected tab: the reader goes back to the card they expanded, and the tab is one `mod+alt+1..3` or Tab away. Pressed with the focus elsewhere (the message field, the Bot list), the command leaves the focus where it is.
+- **`upgrade_required`**: the body says "This widget needs a newer version of {app}." with a "Check for updates…" button that opens Settings › Updates (`openSettings("updates")`); the notice line stays "Update the app to see this widget."; the component id and spec version are only in Technical details.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -206,7 +237,12 @@ Written before `src/features/conversation/widgets/` implementation. It covers th
 | `Progress` without a value (indeterminate) | The indicator keeps a fixed third of the track and pulses (`animate-pulse`); text says that the work is in progress | `motion-reduce:animate-none`: the indicator stays still, and the text stays |
 | Tab selection in a `tabs` card | `Tabs` sliding `segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`); the blocks swap at once inside the fixed-height body | `motion-reduce:transition-none` on the label color; selection stays explicit via `accessibilityState={{ selected }}` and the semibold label |
 | Expand and link hover, press and focus | `Button` `MOTION_CLASSES.buttonPress`; `LinkText` hover opacity; both show `FOCUS_RING_CLASS` | Button transitions and press scale are off; the link's hover change is instant |
-| Expand panel opening or closing | `Sheet` from the right, with Escape and backdrop dismissal | The native `Sheet` settles at once |
+| Detail panel opening or closing, window at least `1100` pt wide | Instant conditional mount in the inspector column (`w-70`), in place of the inspector's header and tabs; an inspector that was closed mounts with it and the conversation column takes the width back in the same layout pass; no slide. The panel's Close button closes it, and an inspector tab, Hide Inspector or `mod+alt+i` replaces it; the focus goes back to Expand after Close, and after a replacement while it was inside the panel | Identical |
+| Detail panel opening or closing, window narrower than `1100` pt | `Sheet` from the right, with Escape and backdrop dismissal | The native `Sheet` settles at once |
+| The window crosses `1100` pt while the detail panel is open | Instant: the panel moves between the inspector column and the `Sheet`, keeping its tab | Identical; the `Sheet` settles at once |
+| Detail panel Chart / Data tab switch | `Tabs` sliding `segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor`; the content swaps at once | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
+| Technical details open or close | `Disclosure` (`Collapsible` with `reveal`), chevron icon swap | `reveal` is off under `reduceMotion()`: the lines appear and leave at once; `accessibilityState.expanded` tells the state |
+| "Check for updates…" on an `upgrade_required` card | `Button` `MOTION_CLASSES.buttonPress`; the window swaps instantly to Settings › Updates (one route, zero hidden trees) | Button press scale is off; the swap is instant |
 | `choice` and `form` values change | `Checkbox` and `Switch` with their own `MOTION_CLASSES`; the `Select` popup uses `popupTransition`. A check mark, the thumb position or the chosen title shows the value, never color alone | Each control follows its own reduced-motion rule; the value changes at once |
 | Submit becomes available or unavailable | Instant `disabled` style on `Button`, in a row that keeps its height in every state | Identical |
 | A submission runs, fails or is accepted | Instant: the controls are disabled while it runs and after it is accepted. The values stay visible while it runs and after it fails; once it is accepted the store clears the draft, so the locked card shows its spec defaults (the item carries no submitted values). Submit shows its `loading` icon while it runs. The notice line shows "Submitting…", "✕" and the error, or "✓ Submitted", and is announced politely. The card keeps its height | Identical |
@@ -217,7 +253,7 @@ Written before `src/features/conversation/widgets/` implementation. It covers th
 
 ## 13. Motion Inventory — App Updates (Settings › Updates, #2677)
 
-Covers `src/features/settings/UpdateSettings.tsx` and its backing `store.ts` updater state (`updateView()`). Every updater call runs only on an explicit button press (never on mount, a Host hint, or quit):
+Covers `src/features/settings/UpdateSettings.tsx` and its backing `store.ts` updater state (`updateView()`). Every updater call runs only on an explicit button press (never on mount, a Host hint, or quit). A refused step's text (`update-error`: the failure, then the repair, recovered or recovery-failed line) has one presentation, `UpdateFailure.tsx` `UpdateFailureText`, which this page and the Host state screen (§18) both mount:
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -228,16 +264,23 @@ Covers `src/features/settings/UpdateSettings.tsx` and its backing `store.ts` upd
 
 ---
 
-## 14. Motion Inventory — Bot Memory & Dreaming Switch (`BotMemoryPanel.tsx` / `ProfileEditor.tsx`, #2679)
+## 14. Motion Inventory — Bot Sheet (`ProfileEditor.tsx`, `BotMemoryPanel.tsx`, `BotToolsPanel.tsx`, `BotSkillsPicker.tsx`, #2699)
 
-Covers the Memory tab and per-Bot dreaming preference across `src/features/conversation/ProfileEditor.tsx` and `src/features/conversation/BotMemoryPanel.tsx`:
+Written before the Bot sheet implementation. New Bot and Edit open one modal sheet through `store.ts` `openBotSheet({ mode: "new" } | { mode: "edit", botId })`: the sidebar's `+` (`conv-new-bot`), File › New Bot… `mod+n`, the header's More › Edit Bot… (`conv-edit-profile`), the inspector's Edit Bot… (`inspector-edit-bot`), Bot › Edit Bot… `mod+e`. A request while a sheet is open changes nothing. The sheet registers as an open overlay (`trackOverlay`, §16), so Escape closes it, or a popup over it, before Stop Turn sees the key. `src/ui/Sheet.tsx` `ModalSheet` is a fixed-size (`w-140 h-170`, capped by the window) centered panel at the card radius (`radiusClass("card")`) on `bg-background`, holding grouped `Surface`s (the skills-unsupported callout is `Surface tone="warning"`): title and close button, then the `Profile / Memory / Tools` segmented tabs, a body that alone scrolls, and a fixed footer. Every state change accounts for tool, tokens, and reduced motion:
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
-| Profile editor tab switch to Memory (`conv-profile-tabs` -> `conv-profile-tab-memory`) | `Tabs` native sliding `bg-segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`); `<BotMemoryPanel>` mounts via instant `<If when={tab() === "memory"}>` while `conv-profile-save` and `conv-profile-close` stay visible in the footer (`conv-profile-archive` mounts only on `activeTab() === "profile"`) | `motion-reduce:transition-none` on tab label color; active tab stays explicit via `selected` (`accessibilityState={{ selected }}`) and semibold text; panel swaps at once |
-| Memory read states (`conv-memory`: loading, `conv-memory-error`, ready rows) | Instant conditional `<If>` swaps: `Spinner` (`accessibilityState={{ busy: true }}`) while loading, `role="alert"` `conv-memory-error` with `conv-memory-retry` (`Button` `variant="outline" size="sm"`) on failure, or `conv-memory-resident` (plus `role="alert"` `conv-memory-over-limit`), `conv-memory-notes`, `conv-memory-last-dream`, and `conv-memory-next-dream` | Spinner stops under `motion-reduce:`; loading, error, and over-limit text appear at once |
-| Per-Bot dreaming toggle (`conv-memory-dreaming`) and save (`conv-profile-save`) | `Switch` (`testID="conv-memory-dreaming"`, `checked={props.dreaming}`, `disabled={command.busy()}`) animates track color (`MOTION_CLASSES.interactiveColor`) and white thumb (`MOTION_CLASSES.switchThumb`: `duration-200 ease-in-out`) as `toggleDreaming` updates `dreamingDraft`; `conv-profile-save` shows `Button` `loading={command.busy() && !confirmArchive()}` | `motion-reduce:transition-none` jumps thumb and track color immediately; `conv-profile-save` spinner stops while busy and disabled states stay explicit |
-| Drag / swipe / throw | None in `BotMemoryPanel` or `ProfileEditor` | N/A |
+| Sheet opens and closes (`conv-profile`; Cancel `conv-profile-cancel`, close `conv-profile-close`, Escape) | `nsh/base` `Dialog` with `animation={dialogAnimation()}` (`"slide"`), `bg-foreground/30` backdrop; the backdrop does not dismiss it, so a stray click keeps the edits; Escape and close are refused while a save or archive runs (`dismissible={!command.busy()}`). Focus starts on the close button (so Escape reaches the sheet; Tab moves on to the tabs and Name); the conversation stays mounted under the sheet | `dialogAnimation()` resolves to `"none"`: the sheet appears and leaves at once |
+| Tab switch (`conv-profile-tab-profile` / `-memory` / `-tools`) | Full-width `Tabs` (each `Tab grow`) with the native sliding `bg-segmented-thumb` indicator and `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`); the body swaps via instant `<If>`; Tools is disabled while the agent takes neither toolsets nor skills (`conv-profile-tools-off` says why) | `motion-reduce:transition-none` on label color; selection stays explicit via `accessibilityState={{ selected }}` and the semibold label |
+| Body scrolling vs. footer (`conv-profile-body`, `conv-profile-footer`) | Only the `Scroll` body moves; the footer (New: `conv-profile-later` note, Cancel, Create Bot; Edit: `conv-profile-archive` "Archive Bot…" (`dangerGhost`), Cancel, Done) and a save error (`conv-profile-error`, `role="alert"`) stay in place on every tab | No animation either way |
+| Start from (`conv-profile-start`) and Agent (`conv-profile-model`) pickers | `Select` popup with `MOTION_CLASSES.popupTransition` + `popupStarting` / `popupEnding` (`duration-150` fade/scale); the Agent list has two muted section headers (`groupClass`): "Uses your existing sign-in" then "Uses your API keys"; each item reads `label · glyph status` from `runtimeStatus.ts`; signed-out, blocked, can't-run and unchecked-by-the-last-read items are disabled (`disabled:opacity-40`), not-installed ones are left out. A preset fills Role and Persona at once | `motion-reduce:transition-none`: the popup opens and closes immediately; status stays explicit in text and glyph |
+| Agent check (`conv-profile-check-again`) and notices (`conv-profile-model-status`, `conv-profile-model-signin`, `conv-profile-no-agent`) | `Button loading` while `settings.device` reads; status `Badge` (tone + glyph + label) and guidance swap in via instant `<If>` | Spinner stops under `motion-reduce:`; text and glyph stay |
+| Memory read states (`conv-memory`: loading, `conv-memory-error`, ready, `conv-memory-new` for a new Bot) | Instant `<If>` swaps: `Spinner` (`accessibilityState={{ busy: true }}`), `role="alert"` error with Retry, or the grouped sections: `MEMORY.md` `Progress` (`conv-memory-resident`, value in words) with `role="alert"` `conv-memory-over-limit`, notes, last / next dream | Spinner stops under `motion-reduce:`; the bar takes its width at once; loading, error and over-limit text appear at once |
+| Per-Bot dreaming switch (`conv-memory-dreaming`) | `Switch` track color (`MOTION_CLASSES.interactiveColor`) and thumb (`MOTION_CLASSES.switchThumb`: `duration-200 ease-in-out`); saved with the sheet's Create Bot / Done | `motion-reduce:transition-none`: the thumb jumps to the end state |
+| Toolsets and Skills checklists (`conv-toolset-<id>`, `conv-skill-<id>`) | `Checkbox` tick wash; a toolset's lifecycle shows as muted text, or as a tinted `Badge` with a glyph only when it needs the user; collision and broken-skill alerts and the skills-unsupported callout swap in via instant `<If>` | `motion-reduce:transition-none`; ticks, glyphs and alerts stay explicit |
+| Leaving for Settings (`conv-tools-settings` "Manage MCP", `conv-skills-library`, `conv-memory-dreaming-settings`, `conv-profile-setup-pi`) | `Button variant="link"` (`hover:opacity-80`); the sheet closes without saving, then Settings mode opens on its page (`openSettings`: MCP, Skills, General for dreaming, Agents › Pi for Set up Pi) | Instant |
+| Save and archive | `Button loading` on Create Bot / Done; Archive Bot… opens `Dialog role="alertdialog"` (`animation={dialogAnimation()}`) over the sheet, focus on Keep Bot and back to Archive Bot… on close | `dialogAnimation()` resolves to `"none"`; spinner stops under `motion-reduce:` |
+| Drag / swipe / throw | None in the Bot sheet | N/A |
 
 ---
 
@@ -247,12 +290,329 @@ Covers post-Slice-5 screens and panels across `src/features/onboarding/Onboardin
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
-| Onboarding CLI discovery & Check again (`OnboardingScreen.tsx`: `onboarding-loading`, `onboarding-check-again`, `onboarding-device-error`, `onboarding-cli-list`) | `Spinner` (`onboarding-loading`) mounts while `device() === undefined` and `deviceFailure() === null`; `onboarding-check-again` (`Button` `variant="outline" size="sm"`, `MOTION_CLASSES.buttonPress`) shows `loading={checkingAuth()}` and disables during `device.loading()` or `saveCommand.busy()`; error (`role="alert"`) or `onboarding-cli-list` mounts via instant `<If>` without stagger | `motion-reduce:transition-none motion-reduce:active:scale-100`; spinner stops while busy, disabled, and alert states stay explicit |
-| Onboarding CLI selection & status details (`onboarding-cli-<id>`, `onboarding-no-selectable`) | `ListItem` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) highlighting `selected` (`bg-sidebar-accent`) with trailing `Badge` (`onboarding-cli-<id>-status` variant, symbol, label); `onboarding-cli-<id>-signin` (with `Surface` command box), `onboarding-cli-<id>-detail`, and `onboarding-no-selectable` swap via instant `<If>` | `motion-reduce:transition-none`; selection remains explicit via `accessibilityState={{ selected }}` and trailing `Badge` |
-| Onboarding Continue & Pi setup (`onboarding-continue`, `onboarding-pi-key`, `onboarding-save-error`) | `Button` (`MOTION_CLASSES.buttonPress`); `onboarding-continue` shows `loading={saveCommand.busy()}` and disables when `!hostReady()`, `device.loading()`, `saveCommand.busy()`, or `selectedEntry() === undefined`; failure renders in-flow `role="alert"`; completion switches section at once via `setActiveSection` (`"conversation"` or `"keys"`) | Button transitions and press scale are off; spinner stops while busy and error text stay explicit |
-| Settings › MCP reveal, editor, and list (`McpPanel.tsx`, `store.ts`) | Opening from `ProfileEditor` (`openMcpSettings`) calls `view.reveal({ animated: false })` via `ref={revealMcpSettings}`; `mcp-reload`, `mcp-add`, `mcp-save`, and `mcp-pick-executable-<key>` use `Button` (`MOTION_CLASSES.buttonPress`, `loading` on `mcp-save` and `mcp-pick-executable-<key>`); `Spinner` shows during `registry.loading()`; draft editor (`Input`/`Textarea` `MOTION_CLASSES.interactiveColor`, `Select` `exposure` `MOTION_CLASSES.popupTransition` + `popupStarting`/`popupEnding`, `Switch` `mcp-bot-admitted` `MOTION_CLASSES.switchThumb`), `ToolsetRow` `Badge` pills, and `mcp-error` (`role="alert"`) swap via instant `<If>`/`<Each>` | Reveal is always non-animated (`animated: false`); `motion-reduce:transition-none` disables button, field, popup, and switch transitions; spinner stops while badges and disabled states stay explicit |
+| First-run onboarding (`OnboardingScreen.tsx`) | See §18 | See §18 |
+| Settings › MCP page, editor, and list (`McpPanel.tsx`, `store.ts`) | Opening from `ProfileEditor` (`openMcpSettings`) routes to Settings › MCP, which mounts at the top of its own scroll (§16), so nothing scrolls into view; `mcp-reload`, `mcp-add`, `mcp-save`, and `mcp-pick-executable-<key>` use `Button` (`MOTION_CLASSES.buttonPress`, `loading` on `mcp-save` and `mcp-pick-executable-<key>`); `Spinner` shows during `registry.loading()`; draft editor (`Input`/`Textarea` `MOTION_CLASSES.interactiveColor`, `Select` `exposure` `MOTION_CLASSES.popupTransition` + `popupStarting`/`popupEnding`, `Switch` `mcp-bot-admitted` `MOTION_CLASSES.switchThumb`), `ToolsetRow` `Badge` pills, and `mcp-error` (`role="alert"`) swap via instant `<If>`/`<Each>` | The page swap is instant; `motion-reduce:transition-none` disables button, field, popup, and switch transitions; spinner stops while badges and disabled states stay explicit |
 | Settings › Skills list, add draft, and remove dialog (`SkillsSettings.tsx`, `SkillsPanel.tsx`) | `skills-reload`, `skills-add`, `skills-add-confirm`, and `skills-remove-confirm` (`Button` `MOTION_CLASSES.buttonPress`) show `loading` during `running` (`"reload"`, `"add"`, or `"remove"`); `Spinner` shows while `library === undefined` and `failure === null`; `skills-add-draft` (`Input` `skills-add-id`), `SkillRow` (`STATUS_BADGE` `verified` ✓ / `missing` ! / `invalid` ✕ `Badge`), `skills-agents` (`Badge`), and `skills-error` (`role="alert"`) mount via instant `<If>`/`<Each>`; `Dialog` (`testID="skills-remove-dialog"`, `role="alertdialog"`, `animation={dialogAnimation()}`) guards dismissal on `props.running !== "remove"` | `dialogAnimation()` resolves to `"none"`; button and input transitions and spinner stop under `motion-reduce:` while status symbols and alerts stay explicit |
-| Bot Tools & Skills pickers in Profile Editor (`BotToolsPanel.tsx`, `BotSkillsPicker.tsx`) | `conv-tools-settings`, `conv-tools-refresh`, and `conv-skills-refresh` (`Button` `MOTION_CLASSES.buttonPress`); loading `Spinner`; `role="alert"` errors (`conv-tools-collision`, `conv-skill-<id>-broken`) and empty notes swap via instant `<If>`. `Checkbox` (`conv-toolset-<id>`, `conv-skill-<id>`) uses `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out` indicator) and disables when unsupported, not admitted, busy, loading, or locked | `motion-reduce:transition-none` makes checkbox and button updates instant; check marks, disabled styling, and alert messages stay explicit |
+| Bot Tools & Skills checklists in the Bot sheet (`BotToolsPanel.tsx`, `BotSkillsPicker.tsx`) | See §14 | See §14 |
 | Settings › Price Convention (`PriceConventionSetting.tsx`) | `Select` (`testID="settings-price-convention"`) uses `MOTION_CLASSES.interactiveColor` on trigger/items and `MOTION_CLASSES.popupTransition` + `popupStarting` / `popupEnding` (`duration-150` fade/scale) on the popup; disables while `saving()` or while `priceConventionPreference() === undefined && !props.loadFailed`; load/save errors mount in-flow `role="alert"` text | `motion-reduce:transition-none` opens/closes the popup at once; preference updates in place with no added motion |
 | Finance widget cards, charts & sparklines (`finance/FinanceBody.tsx`, `charts.tsx`, `cards.tsx`) | All 11 components draw statically inside `WidgetShell`'s `<Scroll>` body using fixed heights (`FINANCE_BODY_HEIGHTS`: `h-36`..`h-72`) keyed by `${item.id}:${item.rev}`, redrawing in place without height shift or enter animation; `<Plot>` charts (`charts.tsx`) pass `interactive={false}`; `Sparkline` (`cards.tsx`) draws static lines on `<Canvas>` (`token("chart-1")`); `EventTimelineCard` `finance-more` (`Button` `variant="ghost" size="sm"`) opens `WidgetPanel` (`Sheet`) on `"data"`, `LinkRow` uses `LinkText` (`hover:opacity-80`), and `DeltaText` / `PriceTrendChart` `Rule`s pair `priceClass(...)` with explicit signs/symbols | Identical static plot/canvas rendering; `finance-more`, `LinkText`, and `WidgetPanel` `Sheet` follow their `src/ui/` reduced-motion behavior |
 | Drag / swipe / throw | None in these screens or panels (wide tables/bodies use standard `Scroll` containers only) | N/A |
+
+---
+
+## 16. Shell IA & Motion Inventory — Bot list, conversation, inspector, settings mode (#2696)
+
+Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `src/desktop.ts`). One window, one
+`store.ts` route:
+
+- **Route** (`store.ts` `route()`): `{ mode: "bots" }` (the default) or `{ mode: "settings", page }` with `page` one of
+  `general` · `device` · `agents` · `agents/pi` · `skills` · `mcp` · `updates` · `recovery`; development builds add
+  `{ mode: "gallery" }`, reached only from the Debug menu. The selected Bot (`selectedBotId()`), the inspector tab
+  (`inspector()`: `activity` · `profile` · `memory`, or `null` when closed) and the Bot search text are separate store
+  signals, so settings and back keep them.
+- **Bots mode**: left `BotList` sidebar (`w-60`): New Bot (`+`, `mod+n`: the Bot sheet, §14), Search field (`mod+f`; filters by Bot
+  name, role and agent), the Bot rows (name; second line the Host's preview of the latest row — `You: …`, the reply, Context
+  cleared, Turn ended — with its time, or the Agent/model label while there is none, #2698 D1; its status glyph and pending-approvals badge, §17), and a footer with the live status pill (`HostStateBadge`) and the Settings gear (`mod+,`). On Windows and
+  Linux, which show no global menu bar, a `…` button at the top of the sidebar opens the same application menu items
+  (`appMenuSections`). Centre: the conversation header (Bot name, Agent pill, More menu, inspector toggle) over the
+  transcript and composer, with the Bot sheet (§14) over them. Right: the inspector (`w-70`), closed by default, toggled with `mod+alt+i`;
+  `mod+alt+1..3` open its Activity / Profile / Memory tab. It closes by itself when the window becomes narrower than
+  `1100` pt and can still be opened at any width. At `1100` pt and wider a widget's Expand shows its detail panel in
+  the inspector instead of the tabs (§12, #2702 D11); `inspector()` then reads `widget`.
+- **Settings mode**: the sidebar becomes the settings navigation (Back to Bots, then General · Device · Agents ·
+  Skills · MCP · Updates · Recovery, and the status pill); each page follows its Settings board (§21). Agents links to
+  `agents/pi` (the Pi API keys screen).
+- **Menus** (`desktop.ts`, Shortcuts board, D15; `mod` is Command on macOS and Ctrl elsewhere, `alt` is Option):
+  app menu Settings… `mod+,`, Check for Updates…, Restart Host `mod+shift+r`, Quit; File New Bot… `mod+n`, Find Bot
+  `mod+f`, Close Window; Bot Edit Bot… `mod+e`, Clear Context `mod+shift+k`, Stop Turn `escape`, Archive Bot…
+  (always confirms, no shortcut); View Show/Hide Inspector `mod+alt+i`, the three tab items `mod+alt+1..3`, and the
+  first nine Bots in the sidebar's filtered order `mod+1..9`; Debug (development builds only). The tray shows the
+  status, the pending approvals line while there are any (§17), Open, Settings… and Quit. Stop Turn is disabled while any overlay (`Dialog`, `Sheet`, `Menu`, `Popover`)
+  is open, so Escape first closes the topmost overlay and stops the turn only when none is open.
+- **Full-window states**: the Host state screen (§18) takes the whole window while the Host is not running, and
+  first-run onboarding (and its pending spinner) takes it once the Host runs; the menus' New Bot… and Find Bot leave
+  onboarding for the Bot list, Settings… for Settings. No recovery banner sits above a page: restore and start fresh
+  live on the Host state screen (`RecoveryPanel`).
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Bot row hover, press and selection | `ListItem` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) on the selected `bg-sidebar-accent` row; the conversation swaps in only once its own `k8.view` read lands | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
+| Bot search filtering | Rows mount and unmount at once (`List` keyed by Bot id); a "no match" line appears in flow | Identical |
+| More menu | `Menu` popup chrome (`MOTION_CLASSES.popupTransition`, `duration-150` fade/scale); Escape and a press outside close it and focus returns to its trigger | `motion-reduce:transition-none`: opens and closes at once |
+| Inspector open / close (button, `mod+alt+i`, auto-collapse under `1100` pt) | Instant conditional mount of the `w-70` column; the conversation column takes the width back in the same layout pass; no slide | Identical |
+| Inspector tab switch | `Tabs` sliding `bg-segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor`; the tab body swaps at once | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
+| Bots ↔ Settings mode, settings page selection | Instant swap of sidebar and page (zero hidden trees); the settings nav row uses `ListItem` `interactiveColor`; the page scroll starts at the top | Identical |
+| Archive Bot… confirmation (More menu or Bot menu) | `Dialog role="alertdialog"` with `animation={dialogAnimation()}`; focus starts on Keep and returns to the More button | `dialogAnimation()` resolves to `"none"` |
+| Clear Context from the header, More menu or `mod+shift+k` | `Button loading` on the header button while `k8.clear` runs; a failure shows `role="alert"` text under the header | Spinner stops under `motion-reduce:`; error text appears at once |
+| Status pill (sidebar footer) | `HostStateBadge` swap: token tone plus symbol and label | Instant; symbol and label always shown |
+| Drag / swipe / throw | None in the shell (pane widths are fixed tokens) | N/A |
+
+---
+
+## 17. Motion Inventory — Pending approvals and the inspector's Activity tab (#2698)
+
+Written before the P3 Bot list, tray and inspector Activity changes (`ShellSidebar.tsx`, `desktop.ts`,
+`ActivityScreen.tsx`, `ActivityCardView.tsx`). One number, three places:
+
+- **The number**: `k8.view`'s `BotView.pendingApprovals` (#2698 D2), the sum of `summary.pendingApprovals` over the
+  `activity.cards` whose `botId` is that Bot. Each Bot row shows its own; the store's `totalPendingApprovals()` sums them
+  for the tray and the app-icon badge. Nothing else counts approvals.
+- **Bot row**: the second line starts with a status glyph (StatusGlyphs board): `!` in `warning` while the Bot has
+  pending approvals or waits for an answer, `▲` in `destructive` when its runtime is unavailable, `◐` / `↻` / `■`
+  muted for working, profile updating and archived, none when idle. Only the states that need the reader are coloured.
+  Under the time, a `warning` `Badge` with `!` and the count shows while the count is above 0. The row's accessible
+  label adds the count in words (`2 approvals pending`), so neither the glyph nor the badge relies on color or shape.
+- **Tray**: below the status line, `1 approval needed` / `N approvals needed` while the total is above 0; choosing it
+  shows the window and selects the first Bot (in `k8.view` order) that has one.
+- **Dock / taskbar badge** (ADR-055 D2): the same total on the app icon through `Notifications.setBadge`, set by
+  `syncDesktopChrome` in `desktop.ts` next to the tray from the same `totalPendingApprovals()`, and cleared at 0. The
+  Dock on macOS (no permission asked), the taskbar button on Windows (up to `99+`; hidden with small taskbar buttons),
+  Unity-launcher docks on Linux, nothing elsewhere. A refusal or an unsupported platform is ignored without a message:
+  the Bot list and the tray always carry the same number. The app shows no system notifications (ADR-055).
+- **Inspector › Activity** (selected Bot only; none selected shows the inspector's "Select a Bot" line): from the store's
+  one `activity.cards` load, the cards whose `botId` is the selected Bot. **Needs you** lists the cards with pending
+  approvals, each with its pending requests and their Approve / Reject; **Tasks** lists every card of the Bot as
+  `Turn n` (the Bot's listed Turns numbered oldest first; a re-run keeps its Turn's number), its tool count, its
+  running time while its Turn's `working` item carries `startedAt`, and its status (`◐ Working`, `▲ n failed`,
+  `▲ Failed`, `■ Stopped`, `■ Ended`, `✓ Done`), with its steps in a fold and decided approvals below. A **Device**
+  card at the bottom gives the app's status and active task count and opens Settings › Device.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| A Bot's pending count changes (a request arrives, either entry decides it) | The row's glyph and `Badge` swap in place on the next `k8.view` read (each Host state hint, the 1.5 s busy reread); the badge mounts and unmounts at once, without enter animation; the row keeps its height (the badge sits in the trailing column under the time) | Identical; glyph, count and the label's words always shown |
+| Tray approvals line appears, changes or leaves | The native tray menu is rebuilt from the same store state as the application menu (`syncDesktopChrome`); the OS draws it | The OS menu follows the system's reduced-motion setting |
+| App-icon badge appears, changes or clears | `Notifications.setBadge(total)` only when the total changes, in the same `syncDesktopChrome` pass as the tray; the OS draws the badge (Dock bounce and toasts are never used) | The OS's own drawing; no app animation either way |
+| Activity tab cards arriving, updating or leaving | Two `List`s (`viewport="parent"`) keyed by `taskId`, Needs you and Tasks; each recycled cell mounts its card by the current `taskId`; rows insert and update without enter animation; a decided approval moves from Needs you to its task in the same reload | No animation either way; content is the same |
+| A task's steps expand / collapse | `Disclosure` (`Collapsible reveal={!reduceMotion()}`); the expanded set stays in the store by `taskId` | `reveal={false}`: expands and collapses at once |
+| Task status and running time | Glyph plus label swap (`◐ Working` → `✓ Done` / `▲ …` / `■ …`); the running time is text that follows each `k8.view` read, without a ticking animation | Identical; status never relies on color alone |
+| Approve / Reject from Needs you | As §10: native `confirmAlert`, `Button loading`, `role="alert"` refusal text, cards reload | As §10 |
+| Device card Details | `Button` `ghost` press (`MOTION_CLASSES.buttonPress`, `duration-150`, scale `0.97`); Settings › Device swaps in at once (§16 mode switch) | `motion-reduce:` press scale `1.0`; identical swap |
+| Drag / swipe / throw | None | N/A |
+
+---
+
+## 18. Host State Screen & First Run — Motion Inventory (#2701)
+
+Written before the P6 code (`App.tsx`, `src/features/shell/HostStateScreen.tsx`, `src/features/shell/RecoveryPanel.tsx`,
+`src/features/onboarding/OnboardingScreen.tsx`, `src/ui/Radio.tsx`, `src/ui/Badge.tsx` `HostStateMark`). Boards:
+HostState, Win-HostState, FirstRun.
+
+- **Host state gate** (`store.ts` `hostGate()`): while the Host is `starting` (or no Host state arrived yet and the
+  start did not fail), `restarting`, `stopped` or `failed`, the whole window shows the Host state screen instead of
+  the sidebar and page; the route, the selected Bot and the inspector tab stay in the store and come back with the
+  app. A failed `ByokShell.start` (no supervisor at all) is not gated: the app shows `Offline` and Settings › Agents ›
+  Pi keys offers the retry.
+- **Starting / restarting**: the state's mark (`HostStateMark`: glyph on the `host-*` tint), a label, a title and an
+  explanation, then an indeterminate `Progress` with "Your Bots and conversations appear as soon as it's ready."; the
+  restart countdown is the bar's value text. No action: the app comes back by itself.
+- **Stopped / failed**: mark, label, title, what happened ("Nothing was changed or deleted"), the "Your data is safe"
+  note, then exactly one primary button and the rest as link buttons, in Tab order: primary → Start fresh… → Export
+  diagnostics → Technical details. The primary is Restore the snapshot from version `<v>` when the Host refused its
+  store and a snapshot of this version exists (D6 interim: the snapshot has no date yet), else Start fresh… on a
+  refused store, else Try again (`restartHost()`); a daemon halt offers Try again first and the snapshot as a link.
+  A failed Host (restarts exhausted, the Host has exited) offers only Try again. "Technical details" (`Disclosure`,
+  closed) holds the app version, Host state, store precheck result, Host reason and the snapshot read: the only place
+  the words Host, precheck or a store path appear.
+- **After a failed update**: the gate unmounts Settings › Updates, so when the update's own recovery left the app not
+  running (`updateView().failure` carries a recovery code, or the install damaged the app folder), the screen shows
+  that failure under its title in every gated state, as the same `role="alert"` text Settings › Updates shows (§13,
+  `UpdateFailureText`, centered): what failed, then "The current version did not start again." or the repair. Its
+  copy says "the app" or names it, never Host. Other update refusals (a failed check, an install whose app came back)
+  stay off this screen. The screen adds no Updates action: its one primary action already starts the app again.
+- **First run**: "Choose where your Bots run", one `RadioGroup` of the installed agents (not-installed and unreported
+  ones are left out and named in the footer), each row with its status glyph + label; signed-out, blocked,
+  timed-out and can't-run rows are disabled with their reason as the row's second line; Pi with your own key is the
+  last row. Check again sits under the list; the primary button names the choice ("Continue with Claude Code",
+  "Continue with Pi").
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| App ↔ Host state screen (gate opens or closes) | Instant swap of the whole window, zero hidden trees; the screen's text column is a polite live region, so the new state is announced | Identical |
+| Starting ↔ restarting ↔ stopped / failed on the screen | Mark glyph, tint, label, title and body swap in place; the progress block and the recovery block mount by instant `<If>` | Identical; glyph and label always shown |
+| An update failure behind the gate appears or clears | Instant `<If>` mount of `UpdateFailureText` (`role="alert"`, so it is announced) under the text column; it clears with the next update step | Identical |
+| Indeterminate progress (starting, restarting) | `Progress` (no `value`): `w-1/3` indicator `animate-pulse`; restart countdown in its value text | `motion-reduce:animate-none`: the bar stays still, value text keeps the state |
+| Snapshot read while stopped | `Spinner` (label "Checking for a snapshot…") until `shell.state` answers, then the actions mount at once, so the primary never changes under the pointer | Spinner stops; label kept |
+| Primary button, Start fresh…, Export diagnostics, Try again | `Button` `primary` / `link` (`MOTION_CLASSES.buttonPress`, `interactiveColor`); `loading` while restart or export runs; all disable on `recoveryBusy` / quitting | `motion-reduce:transition-none motion-reduce:active:scale-100`; busy and disabled states stay explicit |
+| Restore / Start fresh confirmation | `Dialog role="alertdialog"` `animation={dialogAnimation()}`; focus starts on Cancel and returns to the action that opened it | `dialogAnimation()` resolves to `"none"` |
+| Export result or refusal | Path line (`accessibilityLiveRegion="polite"`) or `role="alert"` text mounts under the links | Identical |
+| Technical details | `Disclosure` (`Collapsible reveal={!reduceMotion()}`), closed by default | `reveal={false}`: opens at once |
+| First-run radio selection (click, Space, arrow keys) | `RadioRow` on `nsh/base` `Radio` in a `RadioGroup` card: `MOTION_CLASSES.interactiveColor` hover wash; the dot swaps at once; the primary button's label follows the choice | `motion-reduce:transition-none`; checked state explicit via the radio role |
+| First-run Check again, device read, Continue | `Button` `loading` (Check again while the sign-in probe runs, Continue while `k8.saveBot` runs); `Spinner` while the first `settings.device` read runs; errors mount as `role="alert"` text | Spinner stops; busy, disabled and alert states stay explicit |
+| Drag / swipe / throw | None | N/A |
+
+---
+
+## 19. Motion Inventory — Conversation pane: bubbles, work card, inline approval, Send / Stop (#2697)
+
+Written before the P2 conversation pane (`src/features/conversation/{Transcript,Composer,WorkCard,ApprovalCard}.tsx`,
+`src/features/activity/decision.ts`). Only a state that waits on the user takes a color (`warning` for an approval, the
+filled `primary` Send); every other state is grey text (`text-muted-foreground`) with its glyph.
+
+- **Rows**: the user's message is a `Bubble` (`bubble-user`, composer radius) at the trailing edge; a reply is a plain
+  `MarkdownView` on the canvas, with no surface; a clear is a separator line with "Context cleared · <date, time>"
+  (`Intl.DateTimeFormat`, the app's language); an ended Turn is one quiet grey line, its glyph first (`✕` failed,
+  `○` otherwise).
+- **Work card** (the `working` item): "Working on it · <elapsed>" from the item's `startedAt` (a store clock that ticks
+  once a second while a card shows; `Intl.NumberFormat` units), then the latest steps of `activity.card(taskId)`'s
+  timeline as short phrases ("Ran a command", "Edited a file"; consecutive equal steps fold into one line with `×N`),
+  a "Waiting for you to approve" line in `warning` while approvals wait, and "Show commands" (an inline `Disclosure`)
+  holding the commands' text. `taskId` is read from the latest view each time; it changes when K8 runs the Turn again.
+- **Approval card** (each `working.approvals[]` entry): a question title, what will happen and on which computer, that
+  approving covers this one request and cannot be undone from here, a "Technical details" disclosure (the request's
+  own summary, device id, task id), and "Don’t …" (reject) before the approve action. A `warning` 1 px outline marks it (`Surface tone="warningOutline"`).
+  The decision runs through the same store state and `activity.approve` / `activity.reject` call as the inspector's
+  Activity card (`decision.ts`), without the inspector's extra OS alert: the card is the question.
+- **Composer**: `Textarea variant="composer"` (56 pt, composer radius) and one round button that is Send (filled
+  `primary`, `↑`) while no Turn runs and Stop (`secondary`, `■`) while one does; Return sends (also while a Turn runs:
+  the message queues), Shift-Return adds a line; a hint line under the field names the keys. Stop and Escape both cancel
+  the oldest open Turn through the store's `stopSelectedTurn`; Escape first closes the topmost overlay (§16).
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| New rows, a working row turning into an ended row or a reply | `List` keyed by the Host's item keys (§9); rows insert without enter animation; a row whose kind changes under the same key mounts its new renderer at once | Identical |
+| Elapsed time on the work card | Text replaced once a second by a store clock that runs only while a work card is mounted; `tabular-nums` keeps the width steady; not a live region, so screen readers are not interrupted | Identical (no animation; the text changes once a second) |
+| Step lines appearing or changing state (`◐` running → `✓` done / `✕` failed) | Instant text and glyph swap as `activity.card` reloads (with each `k8.view` read, Host hint and decision); glyph plus phrase, never color alone | Identical |
+| "Show commands" / "Technical details" open and close | `Disclosure variant="inline"` (`Collapsible reveal={!reduceMotion()}`, `base` `duration-200`); the open state lives in the store per Turn / approval, so a recycled `List` cell keeps it | `reveal={false}`: opens and closes at once |
+| Approval card appears | Instant mount with its `warning` outline; the reject button takes the keyboard focus once per approval (not while the message field has it, so typing is never redirected), and a held Return can only reject | Identical |
+| Approve / reject running, refused, or decided | Both buttons disabled and the pressed one shows `Button loading`; a refusal shows `role="alert"` text in the card; the view and the cards reload, and a decided approval leaves the transcript at once | Spinner stops under `motion-reduce:`; states stay explicit in text |
+| Send ⇄ Stop | Instant swap of the round `IconButton`'s glyph, fill and label in place (one button, so keyboard focus stays on it); `MOTION_CLASSES.iconButtonPress` on press; `loading` while a send or stop runs | Press scale and spinner off under `motion-reduce:`; label and glyph change at once |
+| Composer hint line | Text swap (adds "Esc stops the turn" while a Turn runs) | Identical |
+| Drag / swipe / throw | None in the conversation pane | N/A |
+
+## 20. Windows Platform Pass — Fluent set, chrome, shortcuts & motion inventory (#2703)
+
+Written before the P8 changes to `src/ui/` and `src/desktop.ts`. Boards Win-Main, Win-BotDialog, Win-Settings and
+Win-HostState; the Bot names, dates and counts on them are sample data. Platform differences live only in `nsh.json`
+(`windows-*` tokens) and `src/ui/tokens.ts` (ADR-054 D3): components ask for a role (`radiusClass`, `accentClass`,
+`focusRingClass`, `switchLook`, `noticeLook`, `settingsLook`) and never read `platform`. The dev Gallery's
+platform-look preview swaps every one of those tables in place; only the CJK text font and the window backdrop follow
+the real OS.
+
+- **Fluent platform set (Windows)**:
+  - Radii `8` / `4` / `4`, message input and bubbles `12` (§2).
+  - Accent `windows-primary` (Fluent `AccentFillColorDefault`: `#005fb8` light, `#60cdff` dark) on filled buttons,
+    checkboxes, links, the progress bar, menu checks, the info toast icon, the spinner and the selected-button ring;
+    `windows-primary-foreground` (`#ffffff` / `#000000`) on it. User bubbles take `windows-bubble-user`, which
+    defaults to the Windows accent (a brand recolors Windows bubbles there, as it does `bubble-user` elsewhere).
+  - Focus visual: a `2` pt outline in `foreground` (Fluent's black / white focus stroke) instead of the accent ring.
+  - Toggle switch: Fluent `40 × 20` pt track with a `1` pt `muted-foreground` stroke and a `14` pt `muted-foreground`
+    thumb when off; accent-filled with a `windows-primary-foreground` thumb when on. The state word (On / Off,
+    `ui.switch.on` / `ui.switch.off`) sits before the track and is hidden from screen readers, which hear the switch's
+    checked state.
+  - Settings (`SettingsGroup` / `SettingsRow`): each row is its own card (`bg-card`, `border-subtle` hairline, inner
+    radius, `68` pt minimum height, leading `20` pt icon, title over description, the control at the end), rows `4`
+    pt apart (Win-Settings). macOS / Linux keep one inset grouped card with `border-border` dividers between `44` pt
+    rows and no icons (Settings-General).
+  - Notices (`Notice`): a Fluent InfoBar on Windows — the tone's tint (`badge-success` / `badge-warning` /
+    `badge-danger`, `muted` for info), hairline, inner radius, the tone glyph (`✓` `!` `✕` `i`) in a filled tone
+    circle; on macOS / Linux a plain card with a muted glyph (HostState board). The failed Host state composes one
+    `Notice` and one primary `Button` (Win-HostState); the screen itself belongs to `App.tsx`.
+  - Surfaces (`background`, `card`, `popover`, `sidebar`) keep the semantic values on Windows: Fluent's `#f3f3f3` /
+    `#202020` / `#2b2b2b` are within a few units of them, and page surfaces are named by `App.tsx` and feature pages,
+    which never pick by platform.
+- **Window chrome (Windows, #2704 Owner decision 4)**: the title bar is hidden (`src/desktop.ts` `mainWindowChrome`
+  returns `titleBar: { style: "hidden" }` on Windows only; `installDesktopShell` sets it with the backdrop before the
+  first window opens). The app draws its own title bar row (`src/ui/TitleBar.tsx` `WindowTitleBar`, NSH `TitleBar`,
+  rendered by `App.tsx` while `drawsOwnTitleBar()`): as tall as the system caption (`titleBar().height`, 32 pt), the
+  window title in `text-xs text-muted-foreground` (hidden from screen readers, which hear the system's window title),
+  padded clear of the three caption buttons NSH draws at its end in Windows 11's style (138 pt, snap layouts on
+  maximize). Dragging the row moves the window, a double click maximizes it, a right click opens the window menu.
+  `installDesktopShell` keeps `backdrop: windowBackdrop()` (`"window"`, Mica, `DWMSBT_MAINWINDOW`, on Windows 11
+  22H2+); the app root and its title row are opaque `bg-background`, so Mica no longer shows (a see-through title row
+  needs the root's fill moved below it: a follow-up). No new `nsh.json` capability: the main window's attributes are
+  not gated (`nsh-core` `access.rs` `deny_window_attributes` gates only `level` and `pointerEvents`). macOS and Linux
+  keep the system title bar.
+- **Menus and shortcuts (Windows)**: one table in `desktop.ts` (`KEYCAPS`, read by `shortcutLabel`) and one menu
+  builder (`buildApplicationMenuItems`) map the Shortcuts board: `mod` is Ctrl, `alt` is Alt, labels read
+  `Ctrl+Shift+K`, `Ctrl+Alt+I`, `Ctrl+,`, `Ctrl+Q`, `Enter` (macOS `⇧⌘K`, `⌥⌘I`, `⌘,`, `Return`). Close Window is
+  the platform role (`Ctrl+W`); Quit is the app's own item with `Ctrl+Q` (the role would be `Alt+F4`); About, Hide and
+  Zoom are macOS only. The app still sets the application menu on Windows, but NSH `2964346` attaches no Win32 menu
+  bar to a window whose caption is the app's, so nothing duplicates the sidebar's `…` button (§16); NSH keeps
+  matching every item's shortcut against that menu, Ctrl+Q and Ctrl+W included (evidence:
+  `docs/researches/2026-12-04-nsh-windows-menu-bar.md`). The `…` menu lists every item of the application menu, in
+  order, with the same shortcut labels, and leaves out only the platform's role items, each reachable without it: the
+  edit roles (Undo, Redo, Cut, Copy, Paste, Select All) are the focused field's own keys and context menu, Minimize
+  and Close Window are the caption buttons (and `Ctrl+W`). `Shell.test.tsx` compares the two lists. Alt alone and
+  F10 no longer open a menu bar: the `…` button, reached with Tab, is the keyboard path to the menus. A title-bar `…`
+  button or search (Win-Main) stays with D16.
+- **Search (D16 interim)**: the Bot search stays at the top of the sidebar on every platform; no title-bar search.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Hover & press on accent controls (`Button` primary and link, `Checkbox`, `RadioRow`, `LinkText`, `MenuItem` check) | Same `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) and press scale as macOS; only the fill token differs (`accentClass`) | `motion-reduce:transition-none motion-reduce:active:scale-100` |
+| Keyboard focus moving | `focusRingClass()` outline appears at once (`focus-visible:`), no transition, on both platforms | Identical |
+| Switch on / off (Fluent toggle) | Thumb `MOTION_CLASSES.switchThumb` (`duration-200 ease-in-out`), track fill and stroke `interactiveColor`; the On / Off word swaps at once | `motion-reduce:transition-none`: the thumb jumps to the end state; the checked state stays in `accessibilityState` |
+| Settings rows appearing (page swap) | Rows mount with the page, no stagger (`none`) | Identical |
+| Notice appearing (Host state turns failed) | Mounts in flow with its screen, no slide (`none`); the screen announces it | Identical |
+| Platform-look preview switch (Gallery) | Every `tokens.ts` table swaps in place with no transition (`none`) | Identical |
+| Window backdrop | Mica stays set but the opaque app root and title row cover it; nothing animates in the app | N/A |
+| Title bar row (Windows) | Static (`none`): the title text swaps at once with the route; the caption buttons' hover and press are NSH's own | Identical |
+| Drag / swipe / throw | None | N/A |
+
+---
+
+## 21. Settings Pages & Motion Inventory (#2700)
+
+Written before the P5 settings pages (`src/features/settings/*`, `src/features/keys/KeysScreen.tsx`,
+`src/features/shell/LoginItemControl.tsx`). It replaces the Settings rows of §10, §13 and §15 for layout; their
+command rules (reads on entry and on an explicit press only, Save waits for a read and the other way round, every
+updater call on a press) stay. Every page composes the same pieces from `SettingsLayout.tsx`: a page intro line with
+the page's actions (the window header above it shows the title), sections in the platform's settings look (§20:
+`SettingsGroup` and `settingsLook().row`, one inset grouped card of divided rows on macOS and Linux, a card per row on
+Windows; a `ListItem` list or a form sits on one card), help text under the section, `Notice` for every callout and
+"needs attention" item, and a `Technical details` `Disclosure` that holds every fact a person does not act on (ids,
+paths, revisions, hashes, version checks, clock skew). Copy never says Host, daemon, OAR, BYOK, precheck, verdict or sha256 outside Technical details;
+the app's name comes from `brand.productName` (`%{product}`).
+
+- **Status glyphs** (StatusGlyphs board, `runtimeStatus.ts`): ✓ signed in, ▲ signed out, ? not checked, ◐ check timed
+  out, ! untested version, ⊘ version blocked, ■ not installed, ✕ can't run, ▲ rejected during a turn. Only the statuses
+  that wait on the user take a tint (`warning`: signed out, untested version; `danger`: version blocked, can't run,
+  rejected); the others use the `quiet` `Badge` (no fill, secondary text). Grok's "Sign-in held" is not shown until the
+  Host projects it (#2694 D5).
+- **General**: Appearance (Language `Select`, Theme `Tabs`) · Startup (open at login `Switch`) · Dreaming (switch,
+  preferred models in order, Save; Refresh in the section header) · Market colors (`Select`, always shown, #2694 D14).
+- **Device**: two columns that wrap to one under the minimum width: Needs attention (first, only when an agent's status
+  waits on the user or a health check fails; each item links to Settings › Agents with that agent selected) · This
+  device (status, tasks running, Technical details) · Agents on this device (glyph + label, Manage link) · Health checks
+  ("N of M checks passed", then each check that did not pass) · Diagnostics (export). Check again re-reads the device.
+- **Agents**: master/detail. "Uses your sign-in" lists the CLIs, "Uses your API key" holds Pi, which opens Pi API keys.
+  The detail pane shows the selected agent's status, a notice for a status that waits on the user, Version and Sign-in
+  rows, Technical details, and the sign-in action: a known login command (Claude Code, Codex) shows as selectable text
+  with "run it in Terminal, then Check again", and a `CopyButton` (`src/ui/CopyButton.tsx`, ADR-055 D3) beside it
+  that writes the command to the clipboard on press; other CLIs get Check again only. Check again in the intro and in
+  the pane run the same `checkAuth` read.
+- **Copy** (`CopyButton`, the app's only clipboard write; it never reads the clipboard): an `outline` `sm` `Button`
+  labelled "Copy", whose accessible label names what it copies ("Copy sign-in command"). The command stays selectable
+  next to it. NSH reports a write as `written`, `failed` or `requested` (the platform does not say: Linux) and never
+  reads back, so the button says "✓ Copied" for 2 s only after `written`; `failed` or a refusal shows "Couldn't copy.
+  Select the text and copy it yourself." under the button as `role="alert"` text until the next press; `requested` leaves
+  the button as it was. No Toast: the confirmation stays next to the control that caused it.
+- **Pi API keys**: breadcrumb Agents › Pi › API keys with Reload and Add key; the providers list on the left, the
+  provider form on the right; the secret rules of ADR-052 D2 option A are unchanged.
+- **Skills**: Library (each skill with its kind, who uses it, status, Remove; hashes and check codes in Technical details)
+  above "Which agents can use them". Statuses: Found / Verified quiet `✓`; Folder missing danger `▲`; Can't be used
+  danger `✕` (a broken skill blocks the Bots that use it, so it is coloured). There is no Locate action: the library has
+  no call to repoint a folder, so a missing folder is removed and added again.
+- **MCP**: master/detail. Toolsets list with status, then the selected toolset's exposure, preapproved tools,
+  availability to Bots, users, Edit and Remove; servers, commands and revisions in Technical details. Add and Edit
+  replace the detail pane with the editor. Statuses: Ready quiet `●`; Not checked yet quiet `?`; Starting quiet `◐`;
+  Needs sign-in warning `▲`; Partly working warning `!`; Stopped working danger `✕`; Can't run here danger `⊘`. The
+  board's per-tool list is not shown: the registry reports no observed tools (`observedTools: null`).
+- **Updates**: one section, This version (version, update status and its actions, Check for updates), with the
+  snapshot note under it.
+- **Recovery**: informational. Settings is only reachable while the app runs, and Restore and Start fresh act only while
+  it cannot start, on the Host state screen (§18). So the page shows the snapshot it would restore (D6 interim: its
+  version, no date), what Start fresh does, and where moved-aside data goes (not listed: no projection names those
+  folders), with no actions and no update content (#2694 D7).
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Page entry and page switch | Instant mount at the top of the page scroll (§16); sections and rows have no enter animation | Identical |
+| Reads and Check again / Refresh / Reload | `Button loading` on the pressed action; content swaps in at once when the read lands; failures are `role="alert"` text in flow | Spinner stops under `motion-reduce:`; content and errors appear at once |
+| Master/detail selection (Agents, MCP, Pi API keys) | `ListItem` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) on the selected `bg-sidebar-accent` row; the detail pane swaps at once; the selection lives in `store.ts` | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
+| Technical details open / close | `Disclosure` (`Collapsible reveal={!reduceMotion()}`); the open set lives in `store.ts` by key, so a page switch keeps it | `reveal={false}`: opens and closes at once |
+| Status changes (agents, health checks, skills, toolsets) | `Badge` swap: glyph + label, tint only for `warning` / `danger` | Instant swap; symbol and label always shown |
+| Copy pressed (Settings › Agents login command) | `Button` `outline` `sm` press (`MOTION_CLASSES.buttonPress`, `duration-150`, scale `0.97`); on `written` the label swaps in place to `✓ Copied` (same width class, no layout shift) inside a polite live region and swaps back after 2 s; a failure adds `role="alert"` text below without animation | `motion-reduce:` press scale `1.0`; label swap and alert text identical (no animation either way) |
+| Switches, segmented theme control, selects, checkboxes | Their `src/ui` motion (`switchThumb`, `Tabs` sliding thumb, `popupTransition`, checkbox wash) | Each control's own reduced-motion rule |
+| Confirmations (Remove skill, Restart and update) | `Dialog role="alertdialog"` with `animation={dialogAnimation()}`; focus starts on the safe button and returns to the opener | `dialogAnimation()` resolves to `"none"` |
+| Drag / swipe / throw | None on these pages (the dreaming model order is set by choosing, not dragging) | N/A |

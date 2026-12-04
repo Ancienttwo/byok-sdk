@@ -5,6 +5,7 @@ import {
   runtimeSignInGuidance,
   runtimeStatus,
   runtimeStatusMeta,
+  runtimeStatusNeedsAttention,
 
 } from "./runtimeStatus.ts";
 import { skillsTranslations } from "./skillsLabels.ts";
@@ -23,6 +24,7 @@ const RETURNING_BOT = {
   model: "m1",
   archived: false,
   state: "idle",
+  pendingApprovals: 0,
 };
 
 const DEVICE: DeviceView = {
@@ -47,8 +49,7 @@ const DEVICE: DeviceView = {
 };
 
 /**
- * A started shell (Host `running` unless `host` says otherwise); `dreaming` answers `settings.get`, `save` the
- * `settings.setDreaming` call.
+ * A started shell with the Host `running`; `dreaming` answers `settings.get`, `save` the `settings.setDreaming` call.
  */
 function settingsShell(
   calls: Call[],
@@ -56,7 +57,6 @@ function settingsShell(
     device?: (params: any) => DeviceView | Promise<DeviceView>;
     dreaming?: () => DreamingSetting;
     save?: (setting: DreamingSetting) => unknown;
-    host?: { state: string };
   } = {},
 ) {
   return {
@@ -64,7 +64,7 @@ function settingsShell(
       "ByokShell.start": {
         started: true,
         alreadyStarted: false,
-        state: options.host ?? { state: "running", pid: 1, activeWork: 0 },
+        state: { state: "running", pid: 1, activeWork: 0 },
       },
       "ByokShell.call": (method: string, params: any) => {
         calls.push({ method, params });
@@ -106,45 +106,44 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       },
     };
     const app = await open("../../../App.tsx", options);
-    await app.press("id:nav-settings");
-    await app.waitFor("text:BYOK Bots — Settings");
-    await app.waitFor("id:settings-device");
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:settings-language");
+    await app.waitUntil(() => calls.some((call) => call.method === "settings.get"));
     const reads = calls.slice();
 
     await app.press("id:settings-language");
     await app.press("text:简体中文");
-    await app.waitFor("text:BYOK Bots — 设置");
-    expect(app.shows("text:通用")).toBe(true);
+    await app.waitFor("text:通用");
     expect(app.shows("text:设备")).toBe(true);
     expect(app.shows("text:运行中（1,234 个活动任务）")).toBe(true);
     expect(app.storage().language).toBe("zh-Hans");
 
     await app.press("id:settings-language");
     await app.press("text:繁體中文");
-    await app.waitFor("text:BYOK Bots — 設定");
-    expect(app.shows("text:一般")).toBe(true);
+    await app.waitFor("text:一般");
+    expect(app.shows("text:裝置")).toBe(true);
     expect(app.storage().language).toBe("zh-Hant");
 
     await app.press("id:settings-language");
     await app.press("text:跟隨系統");
     await app.waitFor("text:跟隨系統");
-    expect(app.shows("text:BYOK Bots — 設定")).toBe(true);
+    expect(app.shows("text:一般")).toBe(true);
     expect(app.storage().language).toBe("system");
     await app.setLocaleSettings({ languages: ["en-GB", "zh-TW"] });
-    await app.waitFor("text:BYOK Bots — Settings");
+    await app.waitFor("text:General");
     expect(calls).toEqual(reads);
     expect(starts).toBe(1);
 
     const reopened = await open("../../../App.tsx", { ...options, storage: { language: "zh-Hans" } });
-    await reopened.press("id:nav-settings");
-    await reopened.waitFor("text:BYOK Bots — 设置");
-    await reopened.press("id:nav-conversation");
+    await reopened.keyboard.press("mod+,");
+    await reopened.waitFor("text:通用");
+    await reopened.press("id:settings-back");
     await reopened.waitFor("text:Writer");
-    expect(reopened.shows("text:Writes")).toBe(true);
-    await reopened.press("id:conv-new-by-role");
-    await reopened.waitFor("text:写作助手");
-    await reopened.press("id:conv-new-writer");
-    expect(reopened.value("id:conv-profile-name")).toBe("写作助手");
+    expect(reopened.shows("text:Model One")).toBe(true);
+    await reopened.press("id:conv-new-bot");
+    await reopened.waitFor("text:新建 Bot");
+    await reopened.press("id:conv-profile-start");
+    await reopened.press("label:写作助手");
     expect(reopened.value("id:conv-profile-role")).toBe("撰写和编辑文本");
     expect(reopened.value("id:conv-profile-persona")).toBe("用清晰的短句表达。读者不明确时先询问。");
   });
@@ -158,7 +157,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       storage: { priceConvention: "red_up" },
       modules: settingsShell(calls),
     });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
     await app.waitFor("text:Red up, green down");
     await app.press("id:settings-price-convention");
     await app.press("text:Follow language");
@@ -167,31 +166,48 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
 
   // Headless runs cannot send a Host state hint (a module stub gets the app's listener as data), so no test drives one;
   // the reads' source is the Host readiness and the Refresh count only.
-  test("loads device and settings only on section entry, and shows the device facts", async () => {
+  test("each page reads only what it shows, on entry, and Device shows the device facts", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: settingsShell(calls) });
     await app.waitUntil(() => count(calls, "k8.view") === 1);
     expect(count(calls, "settings.device")).toBe(0);
     expect(count(calls, "settings.get")).toBe(0);
 
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
+    await app.waitUntil(() => count(calls, "settings.get") === 1);
+    expect(count(calls, "settings.device")).toBe(0);
+
+    await app.press("id:settings-nav-device");
     await app.waitFor("id:settings-device");
-    expect(app.shows("text:Running, connected")).toBe(true);
+    expect(app.shows("id:settings-device-status >> text:Running, connected")).toBe(true);
+    // The device's facts stay under Technical details until the user opens it.
+    expect(app.shows("text:Not measured: no observation yet")).toBe(false);
+    expect(app.accessibility("id:settings-device-details")?.expanded).toBe(false);
+    await app.press("id:settings-device-details");
     expect(app.shows("text:Not measured: no observation yet")).toBe(true);
-    expect(app.accessibility("id:settings-runtime-pi-verdict")?.label).toBe("allow");
-    expect(app.accessibility("id:settings-runtime-codex-verdict")?.label).toBe("none reported");
-    expect(app.shows("text:Not installed")).toBe(true);
+    expect(app.shows("text:dev-1")).toBe(true);
+    // Agents on this device use the shared status glyphs; a missing CLI is quiet, not a warning.
+    expect(app.shows("text:Agents on this device")).toBe(true);
+    expect(app.accessibility("id:settings-runtime-pi-status")?.label).toBe("not checked");
+    expect(app.shows("id:settings-runtime-pi >> text:Pi · 1.3.0")).toBe(true);
+    expect(app.accessibility("id:settings-runtime-codex-status")?.label).toBe("not installed");
+    expect(app.shows("id:settings-runtime-codex-status >> text:■")).toBe(true);
+    expect(app.shows("id:settings-attention")).toBe(false);
     expect(app.texts().join(" ")).not.toContain("not on PATH");
-    expect(app.accessibility("id:settings-doctor-worst")?.label).toBe("warn");
-    expect(app.shows("text:Runtimes")).toBe(true);
+    // Health checks: a count of the passed checks, then each check that did not pass.
+    expect(app.shows("id:settings-doctor-summary >> text:1 of 2 checks passed")).toBe(true);
+    expect(app.accessibility("id:settings-check-runtimes-status")?.label).toBe("Warning");
+    expect(app.shows("id:settings-check-config")).toBe(false);
     expect(app.texts().join(" ")).not.toContain("codex not found");
 
     await app.wait(50);
     expect(count(calls, "settings.device")).toBe(1);
     expect(count(calls, "settings.get")).toBe(1);
 
-    await app.press("id:nav-keys");
-    await app.press("id:nav-settings");
+    await app.press("id:settings-nav-general");
+    await app.waitUntil(() => count(calls, "settings.get") === 2);
+    expect(count(calls, "settings.device")).toBe(1);
+    await app.press("id:settings-nav-device");
     await app.waitUntil(() => count(calls, "settings.device") === 2);
     expect(count(calls, "settings.get")).toBe(2);
   });
@@ -230,12 +246,24 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
         },
       },
     });
-    await app.press("id:nav-settings");
-    await app.waitFor("text:Registry revision revision-1");
-    expect(app.shows("text:Claude Code and Codex also load your own MCP settings.")).toBe(true);
-    expect(app.shows("text:Ready")).toBe(true);
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-mcp");
+    await app.waitFor("id:mcp-toolset-docs");
+    expect(app.shows("id:mcp-own-settings >> text:Claude Code and Codex also load the MCP servers you set up for them yourself.")).toBe(true);
+    expect(app.shows("id:mcp-toolset-docs-status >> text:●")).toBe(true);
+    expect(app.accessibility("id:mcp-toolset-docs-status")?.label).toBe("Ready");
+    expect(app.accessibility("id:mcp-toolset-docs")?.selected).toBe(true);
+    expect(app.shows("id:mcp-detail-exposure >> text:Show all tools")).toBe(true);
+    expect(app.shows("id:mcp-detail-approved >> text:read")).toBe(true);
+    // The servers, commands and revisions stay under Technical details.
+    expect(app.shows("text:/^\\/opt\\/mcp\\/docs$/")).toBe(false);
+    await app.press("id:mcp-detail-details");
+    expect(app.shows("text:/^\\/opt\\/mcp\\/docs$/")).toBe(true);
+    expect(app.shows("text:revision-1")).toBe(true);
 
-    await app.press("text:Edit");
+    await app.press("id:mcp-edit");
+    expect(app.shows("id:mcp-detail")).toBe(false);
+    expect(app.shows("id:mcp-editor")).toBe(true);
     expect(app.value("id:mcp-server-command-0")).toBe("/opt/mcp/docs");
     await app.press("id:mcp-pick-executable-0");
     expect(app.value("id:mcp-server-command-0")).toBe("/opt/mcp/docs");
@@ -252,12 +280,13 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     });
 
     await app.press("id:mcp-reload");
-    await app.waitFor("text:Registry revision revision-2");
+    await app.waitFor("id:mcp-detail");
+    await app.waitFor("text:revision-2");
     expect(count(calls, "settings.reloadToolsets")).toBe(1);
     expect(app.shows("id:mcp-error")).toBe(false);
-    await app.press("text:Edit");
+    await app.press("id:mcp-edit");
     await app.press("id:mcp-save");
-    await app.waitFor("text:Registry revision revision-3");
+    await app.waitFor("id:mcp-empty");
     const savedParams = calls.filter((call) => call.method === "settings.saveToolset").at(-1)?.params;
     expect(savedParams?.expectedRevision).toBe("revision-2");
     expect(Object.hasOwn(savedParams, "botAdmitted")).toBe(false);
@@ -283,7 +312,8 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
         },
       },
     });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-skills");
     return app;
   }
 
@@ -307,20 +337,21 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       library = { revision: "r3", skills: [] };
       return { ok: true, library };
     });
-    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Missing"));
+    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Folder missing"));
 
     await app.press("id:skill-review-remove");
     await app.waitFor("id:skills-remove-dialog");
     library = { revision: "r2", skills: [invalid] };
     await app.press("id:skills-remove-confirm");
-    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Invalid"));
+    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Can’t be used"));
     await app.waitFor("id:skills-remove-dialog", { state: "gone" });
     expect(skillParams(calls, "settings.removeSkill")).toEqual([{ id: "review", expectedRevision: "r1" }]);
     expect(app.shows(`id:skills-error >> text:${SKILLS_CONFLICT}`)).toBe(true);
+    await app.press("id:skill-review-details");
     expect(app.shows("id:skill-review >> text:entry_missing: no SKILL.md")).toBe(true);
 
     await app.press("id:skill-review-remove");
-    await app.waitUntil(() => app.shows("id:skills-remove-entry >> text:entry_missing: no SKILL.md"));
+    await app.waitUntil(() => app.shows("id:skills-remove-entry-status >> text:Can’t be used"));
     await app.press("id:skills-remove-confirm");
     await app.waitUntil(() => !app.shows("id:skill-review"));
     expect(skillParams(calls, "settings.removeSkill")).toEqual([
@@ -390,10 +421,11 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
         },
       },
     });
-    await app.press("id:nav-settings");
-    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Missing"));
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-skills");
+    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Folder missing"));
     await app.press("id:skills-reload");
-    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Invalid"));
+    await app.waitUntil(() => app.shows("id:skill-review-status >> text:Can’t be used"));
     expect(count(calls, "settings.reloadSkills")).toBe(1);
 
     const { en } = skillsTranslations;
@@ -404,7 +436,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
   test("Refresh reads again and resets the draft; the models come from the shared k8.view", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: settingsShell(calls) });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-dreaming-form");
     expect(app.accessibility("id:settings-dreaming-switch")?.checked).toBe("true");
 
@@ -417,7 +449,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.waitUntil(() => count(calls, "settings.get") === 2);
     await app.waitUntil(() => app.accessibility("id:settings-dreaming-switch")?.checked === "true");
     expect(app.accessibility("id:settings-dreaming-model-m2")?.label).toBe("Model Two");
-    expect(count(calls, "settings.device")).toBe(2);
+    expect(count(calls, "settings.device")).toBe(0);
     expect(count(calls, "k8.view")).toBe(1);
   });
 
@@ -429,7 +461,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       height: 900,
       modules: settingsShell(calls, { dreaming: () => ({ enabled: true, models: ["gone"] }) }),
     });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-dreaming-model-gone");
     expect(app.accessibility("id:settings-dreaming-model-gone")?.label).toBe("gone (#1, no longer in the catalog)");
 
@@ -473,7 +505,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
           ),
       }),
     });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-dreaming-form");
     await app.press("id:settings-dreaming-model-m2");
     await app.press("id:settings-dreaming-save");
@@ -484,7 +516,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.enabled("id:settings-refresh")).toBe(true);
   });
 
-  test("a save that outlives a section switch keeps Refresh disabled and holds the remounted read until it settles", async () => {
+  test("a save that outlives a page switch keeps Refresh disabled and holds the remounted read until it settles", async () => {
     const calls: Call[] = [];
     let stored: DreamingSetting = { enabled: true, models: ["m1"] };
     let checkedWhileSaving: Promise<void> | undefined;
@@ -505,18 +537,18 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       }),
     });
 
-    // The handler drives the section switch before replying, even if waitUntil serves the save.
+    // The handler drives the page switch before replying, even if waitUntil serves the save.
     async function checkWhileSaving(): Promise<void> {
-      await app.press("id:nav-keys");
-      await app.press("id:nav-settings");
+      await app.press("id:settings-nav-device");
+      await app.waitUntil(() => count(calls, "settings.device") === 1);
+      await app.press("id:settings-nav-general");
       await app.waitFor("id:settings-refresh");
       expect(app.enabled("id:settings-refresh")).toBe(false);
       expect(app.shows("id:settings-dreaming-form")).toBe(false);
-      await app.waitUntil(() => count(calls, "settings.device") === 2);
       expect(count(calls, "settings.get")).toBe(1);
     }
 
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-dreaming-form");
     await app.press("id:settings-dreaming-model-m2");
     await app.press("id:settings-dreaming-save");
@@ -547,14 +579,14 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     });
 
     async function checkWhileSaving(): Promise<void> {
-      await app.press("id:nav-keys");
-      await app.press("id:nav-settings");
+      await app.press("id:settings-nav-mcp");
+      await app.press("id:settings-nav-general");
       await app.waitFor("id:settings-refresh");
-      await app.press("id:nav-keys");
+      await app.press("id:settings-back");
       await app.waitFor("id:settings-section", { state: "gone" });
     }
 
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-dreaming-form");
     await app.press("id:settings-dreaming-model-m2");
     await app.press("id:settings-dreaming-save");
@@ -579,7 +611,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       return answer(method, params);
     };
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, clock: {}, modules });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-dreaming-form");
     expect(app.enabled("id:settings-dreaming-save")).toBe(true);
 
@@ -593,17 +625,27 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(count(calls, "settings.setDreaming")).toBe(1);
   });
 
-  test("while the Host does not run, nothing loads and diagnostics export is disabled with its note", async () => {
+  test("while no Host runs (the start refused), nothing loads and diagnostics export is disabled with its note", async () => {
     const calls: Call[] = [];
+    // A starting, restarting, stopped or failed Host takes the whole window (#2701); Settings stays reachable only
+    // when no supervisor runs at all.
     const app = await open("../../../App.tsx", {
       platform: "macos",
       width: 1280,
       height: 900,
-      modules: settingsShell(calls, { host: { state: "starting" } }),
+      modules: {
+        "byok-nsh-adapter": {
+          ...settingsShell(calls)["byok-nsh-adapter"],
+          "ByokShell.start": () => {
+            throw Object.assign(new Error("No packaged Host binary"), { code: "host_exited" });
+          },
+        },
+      },
     });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-device");
     await app.waitFor("id:settings-diagnostics-note");
-    expect(app.shows("text:Start or restart the Host to export diagnostics.")).toBe(true);
+    expect(app.shows("id:settings-diagnostics-note >> text:Diagnostics can be exported once the app is running.")).toBe(true);
     expect(app.enabled("id:settings-diagnostics-btn")).toBe(false);
     expect(app.enabled("id:settings-refresh")).toBe(false);
     await app.wait(50);
@@ -612,23 +654,27 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(count(calls, "settings.exportDiagnostics")).toBe(0);
   });
 
-  test("at the 840 px minimum window width, the version policy and agent status badges stay inside their rows", async () => {
+  test("at the 840 px minimum window width, the agent status badges stay inside their rows", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", { platform: "linux", width: 840, height: 560, modules: settingsShell(calls) });
-    await app.press("id:nav-settings");
-    await app.waitFor("id:settings-runtime-codex-verdict");
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-device");
+    await app.waitFor("id:settings-runtime-codex-status");
     for (const id of ["pi", "codex"]) {
       const row = app.layout(`id:settings-runtime-${id}`)!;
-      const badge = app.layout(`id:settings-runtime-${id}-verdict`)!;
+      const badge = app.layout(`id:settings-runtime-${id}-status`)!;
       expect(badge.x + badge.width <= row.x + row.width).toBe(true);
-
-      const agentRow = app.layout(`id:settings-agent-${id}`)!;
-      const agentBadge = app.layout(`id:settings-agent-${id}-status`)!;
+    }
+    await app.press("id:settings-nav-agents");
+    await app.waitFor("id:settings-agent-codex-status");
+    for (const [row, badge] of [["settings-agents-pi", "settings-agent-pi-status"], ["settings-agent-codex", "settings-agent-codex-status"]]) {
+      const agentRow = app.layout(`id:${row}`)!;
+      const agentBadge = app.layout(`id:${badge}`)!;
       expect(agentBadge.x + agentBadge.width <= agentRow.x + agentRow.width).toBe(true);
     }
   });
 
-  test("AgentsPanel renders every runtime state, sign-in guidance without copy buttons, and Check again sends checkAuth: true", async () => {
+  test("AgentsPanel renders every runtime state, sign-in guidance with a Copy button only for a known command, and Check again sends checkAuth: true", async () => {
     const calls: Call[] = [];
     const initialRuntimes: RuntimeView[] = [
       {
@@ -707,51 +753,233 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       }),
     });
 
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-agents");
     await app.waitFor("id:settings-agents");
 
-    expect(app.accessibility("id:settings-agent-claude-status")?.label).toBe("signed out");
-    expect(app.shows("id:settings-agent-claude-signin-cmd")).toBe(true);
-    expect(app.shows("text:claude auth login")).toBe(true);
-    expect(app.shows("text:Executable (PATH)")).toBe(true);
-    expect(app.shows("id:settings-agent-claude-executable")).toBe(true);
-    expect(app.accessibility("id:settings-agent-claude-executable")?.label).toBe("Executable (PATH): /usr/local/bin/claude");
-    expect(app.shows("text:Copy")).toBe(false);
-
-    expect(app.accessibility("id:settings-agent-codex-status")?.label).toBe("signed out");
-    expect(app.shows("text:codex login")).toBe(true);
-    expect(app.shows("id:settings-agent-codex-qualified")).toBe(true);
-    expect(app.shows("id:settings-agent-codex-upgrade")).toBe(true);
-
-    expect(app.accessibility("id:settings-agent-opencode-status")?.label).toBe("not checked");
-    expect(app.shows("id:settings-agent-opencode-signin-cmd")).toBe(false);
-    expect(app.shows("text:Sign in with the CLI's own command")).toBe(true);
-
-    expect(app.accessibility("id:settings-agent-grok-status")?.label).toBe("check timed out");
-    expect(app.accessibility("id:settings-agent-dsh-status")?.label).toBe("version blocked");
-    expect(app.accessibility("id:settings-agent-agy-status")?.label).toBe("not installed");
-    expect(app.accessibility("id:settings-agent-pi-status")?.label).toBe("can't run");
-    expect(app.shows("text:The runtime’s environment could not be loaded.")).toBe(true);
+    // Each status shows the glyph and label of runtimeStatus.ts (StatusGlyphs board), and only warn and bad ones are
+    // coloured: the label never depends on colour alone.
+    const glyphs = [
+      ["claude", "▲", "signed out"],
+      ["codex", "▲", "signed out"],
+      ["opencode", "?", "not checked"],
+      ["grok", "◐", "check timed out"],
+      ["dsh", "⊘", "version blocked"],
+      ["agy", "■", "not installed"],
+      ["pi", "✕", "can't run"],
+    ] as const;
+    for (const [id, symbol, label] of glyphs) {
+      expect(app.accessibility(`id:settings-agent-${id}-status`)?.label).toBe(label);
+      expect(app.shows(`id:settings-agent-${id}-status >> text:${symbol}`)).toBe(true);
+    }
+    // The CLIs use the person's own sign-in; Pi is the one agent that uses API keys, and opens them.
+    expect(app.shows("id:settings-agent-pi")).toBe(false);
+    expect(app.shows("id:settings-agents-pi")).toBe(true);
     expect(app.texts().join(" ")).not.toContain("runtime_environment_unavailable");
+
+    // The first CLI is selected: a signed-out agent says so, and shows its known login command as selectable text with
+    // a Copy button beside it (ADR-055 D3).
+    expect(app.accessibility("id:settings-agent-claude")?.selected).toBe(true);
+    expect(app.accessibility("id:settings-agent-detail-status")?.label).toBe("signed out");
+    expect(app.shows("id:settings-agent-claude-notice")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-signin-cmd >> text:claude auth login")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-signin-copy >> text:Copy")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-check-again")).toBe(false);
+    expect(app.shows("text:/^\\/usr\\/local\\/bin\\/claude$/")).toBe(false);
+    await app.press("id:settings-agent-claude-details");
+    expect(app.accessibility("id:settings-agent-claude-details")?.expanded).toBe(true);
+    expect(app.shows("text:/^\\/usr\\/local\\/bin\\/claude$/")).toBe(true);
+
+    await app.press("id:settings-agent-codex");
+    expect(app.accessibility("id:settings-agent-codex")?.selected).toBe(true);
+    expect(app.shows("id:settings-agent-codex-signin-cmd >> text:codex login")).toBe(true);
+    expect(app.shows("id:settings-agent-codex-upgrade")).toBe(true);
+    expect(app.shows("text:0.49.0")).toBe(false);
+    await app.press("id:settings-agent-codex-details");
+    expect(app.shows("text:0.49.0")).toBe(true);
+
+    // A CLI without a known login command shows no command, only its note and Check again.
+    for (const id of ["opencode", "grok", "dsh", "agy"]) {
+      await app.press(`id:settings-agent-${id}`);
+      expect(app.shows(`id:settings-agent-${id}-signin-cmd`)).toBe(false);
+      expect(app.shows(`id:settings-agent-${id}-signin-copy`)).toBe(false);
+      expect(app.shows(`id:settings-agent-${id}-signin-note`)).toBe(true);
+      expect(app.enabled(`id:settings-agent-${id}-check-again`)).toBe(true);
+    }
+    expect(app.shows("id:settings-agent-agy-signin-note >> text:Install Antigravity, then choose Check again.")).toBe(true);
+    await app.press("id:settings-agent-opencode");
+    expect(app.shows("id:settings-agent-opencode-signin-note >> text:Sign in with OpenCode itself, then choose Check again.")).toBe(true);
+    expect(app.shows("id:settings-agent-opencode-notice")).toBe(false);
 
     // Initial load sends default (no checkAuth: true).
     const initialCalls = calls.filter((call) => call.method === "settings.device");
     expect(initialCalls).toHaveLength(1);
     expect(initialCalls[0]?.params).toBeNull();
 
-    // Check again sends { checkAuth: true } without reloading settings.get.
-    await app.press("id:settings-agents-check-again");
+    // Check again sends { checkAuth: true } without reading settings.get again (General read it once on the way).
+    await app.press("id:settings-agent-opencode-check-again");
     await app.waitUntil(() => checked && app.accessibility("id:settings-agent-claude-status")?.label === "signed in");
-    expect(app.shows("id:settings-agent-claude-signin")).toBe(false);
+    expect(app.shows("id:settings-agent-claude-status >> text:✓")).toBe(true);
     expect(count(calls, "settings.get")).toBe(1);
     const deviceCalls = calls.filter((call) => call.method === "settings.device");
     expect(deviceCalls).toHaveLength(2);
     expect(deviceCalls[1]?.params).toEqual({ checkAuth: true });
+    await app.press("id:settings-agent-claude");
+    expect(app.shows("id:settings-agent-claude-notice")).toBe(false);
 
-    // Refresh stays on the default no-probe call.
-    await app.press("id:settings-refresh");
+    // Device's Check again stays on the default no-probe call.
+    await app.press("id:settings-nav-device");
     await app.waitUntil(() => count(calls, "settings.device") === 3);
-    expect(calls.filter((call) => call.method === "settings.device")[2]?.params).toBeNull();
+    await app.press("id:settings-refresh");
+    await app.waitUntil(() => count(calls, "settings.device") === 4);
+    expect(calls.filter((call) => call.method === "settings.device").slice(2).map((call) => call.params)).toEqual([null, null]);
+  });
+
+  test("Recovery explains the snapshot and Start fresh while the app runs, and offers no action or update content", async () => {
+    const calls: Call[] = [];
+    const base = settingsShell(calls)["byok-nsh-adapter"];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      modules: {
+        "byok-nsh-adapter": {
+          ...base,
+          "ByokShell.call": (method: string, params: any) => {
+            if (method === "shell.state") return { host: { state: "running", pid: 1, activeWork: 0 }, restore: { version: "0.45.0" }, restoreError: null };
+            return base["ByokShell.call"](method, params);
+          },
+        },
+      },
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-recovery");
+    await app.waitFor("id:settings-recovery-snapshot-version >> text:Snapshot from version 0.45.0");
+    expect(app.shows("id:settings-recovery-fresh")).toBe(true);
+    expect(app.shows("id:settings-recovery-aside")).toBe(true);
+    for (const id of ["recovery-restore", "recovery-start-fresh", "update-card", "update-check"]) {
+      expect(app.shows(`id:${id}`)).toBe(false);
+    }
+    for (const word of ["Host", "daemon", "precheck", "verdict", "sha256"]) {
+      expect(app.shows(`id:settings-recovery >> text:/${word}/`)).toBe(false);
+    }
+  });
+
+  test("Copy puts the exact login command on the clipboard, says Copied, and is reachable by keyboard and screen reader (ADR-055 D3)", async () => {
+    const calls: Call[] = [];
+    const runtimes: RuntimeView[] = [
+      { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: false },
+      { id: "codex", present: true, outcome: "available", version: "0.50.0", verdict: "allow", authPresent: false },
+    ];
+    const writes: string[] = [];
+    let answer: "written" | "failed" | "requested" = "written";
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      modules: {
+        ...settingsShell(calls, { device: () => ({ ...DEVICE, runtimes }) }),
+        nsh: {
+          "Clipboard.writeText": (text: string) => {
+            writes.push(text);
+            return answer;
+          },
+        },
+      },
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-agents");
+    await app.waitFor("id:settings-agent-claude-signin-copy");
+
+    // Screen readers hear what the button copies; the command itself stays selectable text next to it.
+    const copy = app.accessibility("id:settings-agent-claude-signin-copy");
+    expect(copy?.role).toBe("button");
+    expect(copy?.label).toBe("Copy sign-in command");
+    expect(app.shows("id:settings-agent-claude-signin-cmd >> text:claude auth login")).toBe(true);
+    expect(writes).toEqual([]);
+
+    // Keyboard only: Copy is the page's last Tab stop, so Shift+Tab from the window reaches it, and Space presses it.
+    await app.keyboard.press("shift+tab");
+    await app.keyboard.press("space");
+    await app.waitUntil(() => writes.length === 1);
+    expect(writes).toEqual(["claude auth login"]);
+    await app.waitFor("id:settings-agent-claude-signin-copy >> text:Copied");
+    expect(app.accessibility("id:settings-agent-claude-signin-copy")?.label).toBe("Copied");
+    expect(app.shows("id:settings-agent-claude-signin-copy-error")).toBe(false);
+
+    // Codex copies its own command.
+    await app.press("id:settings-agent-codex");
+    await app.press("id:settings-agent-codex-signin-copy");
+    await app.waitUntil(() => writes.length === 2);
+    expect(writes[1]).toBe("codex login");
+    await app.waitFor("id:settings-agent-codex-signin-copy >> text:Copied");
+
+    // A refused write says so and points to the selectable text; it never claims Copied.
+    answer = "failed";
+    await app.press("id:settings-agent-claude");
+    await app.press("id:settings-agent-claude-signin-copy");
+    await app.waitFor("id:settings-agent-claude-signin-copy-error");
+    expect(app.accessibility("id:settings-agent-claude-signin-copy-error")?.role).toBe("alert");
+    expect(app.shows("text:Couldn’t copy. Select the text and copy it yourself.")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-signin-copy >> text:Copied")).toBe(false);
+
+    // A platform that does not report the write (Linux: "requested") changes nothing on screen.
+    answer = "requested";
+    await app.press("id:settings-agent-claude-signin-copy");
+    await app.waitUntil(() => writes.length === 4);
+    await app.waitUntil(() => !app.shows("id:settings-agent-claude-signin-copy-error"));
+    expect(app.shows("id:settings-agent-claude-signin-copy >> text:Copy")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-signin-copy >> text:Copied")).toBe(false);
+  });
+
+  test("Copy writes the headless clipboard itself, without a stand-in (ADR-055 D3)", async () => {
+    const calls: Call[] = [];
+    const runtimes: RuntimeView[] = [
+      { id: "codex", present: true, outcome: "available", version: "0.50.0", verdict: "allow", authPresent: true },
+    ];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      modules: settingsShell(calls, { device: () => ({ ...DEVICE, runtimes }) }),
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-agents");
+    await app.press("id:settings-agent-codex-signin-copy");
+    await app.waitUntil(() => app.clipboard() === "codex login");
+  });
+
+  test("Device lists what needs attention first, and its Open Agents shows that agent", async () => {
+    const calls: Call[] = [];
+    const signedOut: RuntimeView = { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: false };
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      modules: settingsShell(calls, {
+        device: () => ({
+          ...DEVICE,
+          runtimes: [...DEVICE.runtimes, signedOut],
+          doctor: { ...DEVICE.doctor, worst: "fail", checks: [...DEVICE.doctor.checks, { id: "journal", status: "fail", summary: "x" }] },
+        }),
+      }),
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-device");
+    await app.waitFor("id:settings-attention");
+    expect(app.shows("id:settings-attention-claude >> text:Claude Code is signed out")).toBe(true);
+    expect(app.shows("id:settings-attention-journal >> text:Journal check failed")).toBe(true);
+    // A missing CLI is quiet: it waits on nothing.
+    expect(app.shows("id:settings-attention-codex")).toBe(false);
+    expect(app.shows("id:settings-doctor-summary >> text:1 of 3 checks passed")).toBe(true);
+    const attention = app.layout("id:settings-attention")!;
+    const checks = app.layout("id:settings-checks")!;
+    expect(attention.y < checks.y || attention.x < checks.x).toBe(true);
+
+    await app.press("id:settings-attention-claude-open");
+    await app.waitFor("id:settings-agent-detail");
+    expect(app.accessibility("id:settings-agent-claude")?.selected).toBe(true);
+    expect(app.shows("id:settings-agent-claude-notice")).toBe(true);
   });
 
   test("a Host that restarts while Settings stays mounted gets the default read without replaying checkAuth", async () => {
@@ -798,7 +1026,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
 });
 
 describe("in-app updates (#2462)", () => {
-  /** App.tsx on Settings, with `update` answering the check; every updater call lands in the returned list. */
+  /** App.tsx on Settings › Updates, with `update` answering the check; every updater call lands in the returned list. */
   async function openUpdates(update: unknown) {
     const updates: string[] = [];
     const answer = (name: string, result: unknown) => () => {
@@ -817,7 +1045,8 @@ describe("in-app updates (#2462)", () => {
         },
       },
     });
-    await app.press("id:nav-settings");
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-updates");
     await app.waitFor("id:update-check");
     return { app, updates };
   }
@@ -833,7 +1062,7 @@ describe("in-app updates (#2462)", () => {
     expect(app.shows("id:update-download")).toBe(false);
   });
 
-  test("check, download and install run in order, the staged update survives a section switch, and only the confirmation installs", async () => {
+  test("check, download and install run in order, the staged update survives a page switch, and only the confirmation installs", async () => {
     const { app, updates } = await openUpdates(INSTALLABLE);
     await app.press("id:update-check");
     await app.waitFor("id:update-available");
@@ -841,9 +1070,9 @@ describe("in-app updates (#2462)", () => {
     await app.waitFor("id:update-install");
     expect(app.shows("id:update-check")).toBe(false);
 
-    await app.press("id:nav-keys");
+    await app.press("id:settings-nav-general");
     await app.waitFor("id:update-card", { state: "gone" });
-    await app.press("id:nav-settings");
+    await app.press("id:settings-nav-updates");
     await app.waitFor("id:update-install");
 
     await app.press("id:update-install");
@@ -934,6 +1163,17 @@ describe("in-app updates (#2462)", () => {
 
 describe("runtimeStatus shared vocabulary (#2543)", () => {
   test("maps every runtime state to its unique vocabulary entry with symbol and label", () => {
+    const GLYPHS: Readonly<Record<string, readonly [symbol: string, attention: boolean]>> = {
+      "signed-in": ["✓", false],
+      "signed-out": ["▲", true],
+      "not-checked": ["?", false],
+      "check-timed-out": ["◐", false],
+      "untested-version": ["!", true],
+      "version-blocked": ["⊘", true],
+      "not-installed": ["■", false],
+      "cant-run": ["✕", true],
+      "rejected-during-turn": ["▲", true],
+    };
     const cases: Array<[Parameters<typeof runtimeStatus>[0], Parameters<typeof runtimeStatus>[1], string, string]> = [
       [{ outcome: "available", verdict: "allow", authPresent: true }, undefined, "signed-in", "signed in"],
       [{ outcome: "available", verdict: "allow", authPresent: false }, undefined, "signed-out", "signed out"],
@@ -949,7 +1189,10 @@ describe("runtimeStatus shared vocabulary (#2543)", () => {
       const meta = runtimeStatus(input, options);
       expect(meta.key).toBe(expectedKey);
       expect(meta.label).toBe(expectedLabel);
-      expect(meta.symbol.length).toBeGreaterThan(0);
+      expect(meta.symbol).toBe(GLYPHS[meta.key]![0]);
+      // Only a status that waits on the user is coloured (StatusGlyphs board); the others are quiet.
+      expect(runtimeStatusNeedsAttention(meta)).toBe(GLYPHS[meta.key]![1]);
+      expect(meta.variant === "quiet").toBe(!GLYPHS[meta.key]![1]);
       expect(runtimeStatusMeta(meta.key)).toEqual(meta);
     }
   });

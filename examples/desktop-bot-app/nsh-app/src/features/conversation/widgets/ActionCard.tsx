@@ -209,7 +209,7 @@ export interface WidgetConfirmationProps extends Pick<ActionProps, "draft" | "st
 }
 
 /**
- * The confirmation of one widget's action. The owner mounts it outside the List, like `WidgetPanel`, and only once: a
+ * The confirmation of one widget's action. The owner mounts it outside the List, like `WidgetDetailSheet`, and only once: a
  * second one with another item would clear the request.
  */
 export function WidgetConfirmation(props: WidgetConfirmationProps) {

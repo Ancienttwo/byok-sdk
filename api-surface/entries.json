@@ -2757,7 +2757,7 @@
     "kind": "exports",
     "policy": {
       "purpose": "Package metadata",
-      "budgetBytes": 1800,
+      "budgetBytes": 2086,
       "zod": false,
       "codegen": false,
       "nodeBuiltins": {
@@ -2770,6 +2770,94 @@
       "target": "packages/protocol/package.json",
       "conditions": [],
       "types": [],
+      "bareImports": [],
+      "lazyImports": [],
+      "thirdParty": [],
+      "unavailableOptional": [],
+      "opaqueImports": [],
+      "nodeBuiltins": {
+        "workspace": [],
+        "thirdParty": []
+      },
+      "codegen": []
+    }
+  },
+  "@byok-sdk/protocol/report-layout": {
+    "kind": "exports",
+    "policy": {
+      "purpose": "Report layout layer (dynamic_report.v1): spec, limits, validator, retry, envelope",
+      "budgetBytes": 18397,
+      "zod": true,
+      "codegen": true,
+      "nodeBuiltins": {
+        "workspace": false,
+        "thirdParty": false
+      },
+      "thirdParty": [
+        "zod"
+      ]
+    },
+    "facts": {
+      "target": "packages/protocol/dist/report-layout.js",
+      "conditions": [
+        "import"
+      ],
+      "types": [
+        "packages/protocol/dist/report-layout.d.ts"
+      ],
+      "bareImports": [
+        "zod"
+      ],
+      "lazyImports": [],
+      "thirdParty": [
+        "zod"
+      ],
+      "unavailableOptional": [],
+      "opaqueImports": [],
+      "nodeBuiltins": {
+        "workspace": [],
+        "thirdParty": []
+      },
+      "codegen": [
+        {
+          "file": "zod/v4/core/compile.js",
+          "line": 180,
+          "rule": "Function reference"
+        },
+        {
+          "file": "zod/v4/core/doc.js",
+          "line": 33,
+          "rule": "Function reference"
+        },
+        {
+          "file": "zod/v4/core/util.js",
+          "line": 228,
+          "rule": "Function reference"
+        }
+      ]
+    }
+  },
+  "@byok-sdk/protocol/report-layout/testing": {
+    "kind": "exports",
+    "policy": {
+      "purpose": "Test-only golden fixtures for dynamic_report.v1 (report-layout); never imported by runtime code",
+      "budgetBytes": 12511,
+      "zod": false,
+      "codegen": false,
+      "nodeBuiltins": {
+        "workspace": false,
+        "thirdParty": false
+      },
+      "thirdParty": []
+    },
+    "facts": {
+      "target": "packages/protocol/dist/report-layout-testing.js",
+      "conditions": [
+        "import"
+      ],
+      "types": [
+        "packages/protocol/dist/report-layout-testing.d.ts"
+      ],
       "bareImports": [],
       "lazyImports": [],
       "thirdParty": [],

@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "0227b94d5638d29f3fb9204e3a2c247dc2a441ca7702f7db5cdbd51be33a4af6"
+    "snapshotSha256": "1ee1658468262ab4b28b3066fed059ceb9df16f988ab3f62c789962bde14be80"
   },
   "configFields": {
     "status": "tracked",
@@ -203,6 +203,82 @@
         "export:@byok-sdk/client#ExpiringClassId",
         "export:@byok-sdk/client#resolveStorageConfig"
       ]
+    },
+    {
+      "id": "report-layout-entry",
+      "impact": "additive",
+      "summary": "The new @byok-sdk/protocol/report-layout entry publishes the dynamic_report.v1 report layout layer (#2704): the spec, payload and envelope schemas, REPORT_LIMITS, validateReportLayout and its rule list, the number allow-list, composeReportPayload, single-block retryReportBlock with its pre-check canRetryReportBlock and buildReportEnvelope. It depends only on zod. Nothing existing changes.",
+      "migration": "docs/spec.md#dynamic-report-layout-2704",
+      "items": [
+        "entry:@byok-sdk/protocol/report-layout",
+        "export:@byok-sdk/protocol/report-layout#REPORT_ERROR_CODES",
+        "export:@byok-sdk/protocol/report-layout#REPORT_LAYOUT_SCHEMA_VERSION",
+        "export:@byok-sdk/protocol/report-layout#REPORT_LIMITS",
+        "export:@byok-sdk/protocol/report-layout#REPORT_RETRY_RULES",
+        "export:@byok-sdk/protocol/report-layout#REPORT_SPEC_RULES",
+        "export:@byok-sdk/protocol/report-layout#ReportBlockAttempt",
+        "export:@byok-sdk/protocol/report-layout#ReportBlockRecord",
+        "export:@byok-sdk/protocol/report-layout#ReportBlockSpec",
+        "export:@byok-sdk/protocol/report-layout#ReportBlockStatus",
+        "export:@byok-sdk/protocol/report-layout#ReportEnvelope",
+        "export:@byok-sdk/protocol/report-layout#ReportErrorCode",
+        "export:@byok-sdk/protocol/report-layout#ReportEvidenceNumber",
+        "export:@byok-sdk/protocol/report-layout#ReportEvidenceUnit",
+        "export:@byok-sdk/protocol/report-layout#ReportLayoutElement",
+        "export:@byok-sdk/protocol/report-layout#ReportLayoutElementType",
+        "export:@byok-sdk/protocol/report-layout#ReportLayoutError",
+        "export:@byok-sdk/protocol/report-layout#ReportLayoutSpec",
+        "export:@byok-sdk/protocol/report-layout#ReportNumberContext",
+        "export:@byok-sdk/protocol/report-layout#ReportNumberToken",
+        "export:@byok-sdk/protocol/report-layout#ReportPayload",
+        "export:@byok-sdk/protocol/report-layout#ReportResult",
+        "export:@byok-sdk/protocol/report-layout#ReportRetryRule",
+        "export:@byok-sdk/protocol/report-layout#ReportSpecRule",
+        "export:@byok-sdk/protocol/report-layout#ReportTokenUnit",
+        "export:@byok-sdk/protocol/report-layout#ReportValidationHooks",
+        "export:@byok-sdk/protocol/report-layout#blockFailureCode",
+        "export:@byok-sdk/protocol/report-layout#buildReportEnvelope",
+        "export:@byok-sdk/protocol/report-layout#canRetryReportBlock",
+        "export:@byok-sdk/protocol/report-layout#canonicalReportJson",
+        "export:@byok-sdk/protocol/report-layout#composeReportPayload",
+        "export:@byok-sdk/protocol/report-layout#currentReadyAttempt",
+        "export:@byok-sdk/protocol/report-layout#extractReportNumbers",
+        "export:@byok-sdk/protocol/report-layout#findUnsupportedReportNumber",
+        "export:@byok-sdk/protocol/report-layout#reportBlockAttempt",
+        "export:@byok-sdk/protocol/report-layout#reportBlockId",
+        "export:@byok-sdk/protocol/report-layout#reportBlockKind",
+        "export:@byok-sdk/protocol/report-layout#reportBlockRecord",
+        "export:@byok-sdk/protocol/report-layout#reportBlockSpec",
+        "export:@byok-sdk/protocol/report-layout#reportBlockStatus",
+        "export:@byok-sdk/protocol/report-layout#reportDigest",
+        "export:@byok-sdk/protocol/report-layout#reportElementId",
+        "export:@byok-sdk/protocol/report-layout#reportEnvelope",
+        "export:@byok-sdk/protocol/report-layout#reportLayoutElement",
+        "export:@byok-sdk/protocol/report-layout#reportLayoutSpec",
+        "export:@byok-sdk/protocol/report-layout#reportNumberMatches",
+        "export:@byok-sdk/protocol/report-layout#reportPayload",
+        "export:@byok-sdk/protocol/report-layout#retryReportBlock",
+        "export:@byok-sdk/protocol/report-layout#utf8Bytes",
+        "export:@byok-sdk/protocol/report-layout#validateReportLayout"
+      ]
+    },
+    {
+      "id": "report-layout-testing-entry",
+      "impact": "additive",
+      "summary": "The new @byok-sdk/protocol/report-layout/testing entry publishes the dynamic_report.v1 golden fixtures (#2704), the single copy every L1 host runs unchanged. Test use only: import it from test code, never from runtime code; no runtime entry imports it. Nothing existing changes.",
+      "migration": "docs/spec.md#dynamic-report-layout-2704",
+      "items": [
+        "entry:@byok-sdk/protocol/report-layout/testing",
+        "export:@byok-sdk/protocol/report-layout/testing#EVIDENCE",
+        "export:@byok-sdk/protocol/report-layout/testing#INVALID_CASES",
+        "export:@byok-sdk/protocol/report-layout/testing#InvalidCase",
+        "export:@byok-sdk/protocol/report-layout/testing#NO_READY_ATTEMPTS",
+        "export:@byok-sdk/protocol/report-layout/testing#NUMBER_CASES",
+        "export:@byok-sdk/protocol/report-layout/testing#NumberCase",
+        "export:@byok-sdk/protocol/report-layout/testing#RETRY_SCENARIO",
+        "export:@byok-sdk/protocol/report-layout/testing#SUBJECT_CODES",
+        "export:@byok-sdk/protocol/report-layout/testing#VALID_SPEC"
+      ]
     }
   ],
   "changes": [
@@ -238,6 +314,16 @@
       "before": "optional schema-sha256=0044d659c81fe859",
       "after": "optional schema-sha256=03dd86d7c3bf50b8",
       "entry": "cursor-session-store-retention"
+    },
+    {
+      "item": "entry:@byok-sdk/protocol/report-layout",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "entry:@byok-sdk/protocol/report-layout/testing",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration#BotCollaboration",
@@ -598,6 +684,296 @@
       "item": "export:@byok-sdk/protocol/constants#collidingMcpToolsetServerName",
       "change": "added",
       "entry": "mcp-toolset-server-name-collision"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#REPORT_ERROR_CODES",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#REPORT_LAYOUT_SCHEMA_VERSION",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#REPORT_LIMITS",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#REPORT_RETRY_RULES",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#REPORT_SPEC_RULES",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportBlockAttempt",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportBlockRecord",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportBlockSpec",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportBlockStatus",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportEnvelope",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportErrorCode",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportEvidenceNumber",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportEvidenceUnit",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportLayoutElement",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportLayoutElementType",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportLayoutError",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportLayoutSpec",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportNumberContext",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportNumberToken",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportPayload",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportResult",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportRetryRule",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportSpecRule",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportTokenUnit",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportValidationHooks",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#blockFailureCode",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#buildReportEnvelope",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#canRetryReportBlock",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#canonicalReportJson",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#composeReportPayload",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#currentReadyAttempt",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#extractReportNumbers",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#findUnsupportedReportNumber",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#reportBlockAttempt",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#reportBlockId",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#reportBlockKind",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#reportBlockRecord",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#reportBlockSpec",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#reportBlockStatus",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#reportDigest",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#reportElementId",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#reportEnvelope",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#reportLayoutElement",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#reportLayoutSpec",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#reportNumberMatches",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#reportPayload",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#retryReportBlock",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#utf8Bytes",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#validateReportLayout",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#EVIDENCE",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#INVALID_CASES",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#InvalidCase",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#NO_READY_ATTEMPTS",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#NUMBER_CASES",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#NumberCase",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#RETRY_SCENARIO",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#SUBJECT_CODES",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#VALID_SPEC",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
     }
   ]
 }

@@ -1,47 +1,133 @@
 import { colorScheme, mount, signal, Text, token, View } from "nsh";
 import { appearance, setAppearance } from "../store.ts";
-import { Badge, Button, Card, HostStateBadge, ListItem, Surface, Switch, Tab, Tabs } from "./index.ts";
+import {
+  Badge,
+  Bubble,
+  Button,
+  Card,
+  HostStateBadge,
+  Input,
+  ListItem,
+  MarkdownView,
+  Notice,
+  SettingsGroup,
+  SettingsRow,
+  Surface,
+  Switch,
+  Tab,
+  Tabs,
+  Textarea,
+} from "./index.ts";
+import {
+  accentClass,
+  focusRingClass,
+  noticeLook,
+  platformLook,
+  platformTextFont,
+  radiusClass,
+  setPlatformLookPreview,
+  settingsLook,
+  switchLook,
+  windowBackdrop,
+  type RadiusRole,
+} from "./tokens.ts";
 
 const switchChecked = signal(false);
+const settingSwitch = signal(true);
 const activeTab = signal<"a" | "b">("a");
 
+/** Every semantic token the UI layer reads, resolved in the appearance shown (`#rrggbbaa` or points). */
+const SNAPSHOT_TOKENS = [
+  "radius",
+  "radius-control",
+  "radius-inner",
+  "radius-composer",
+  "windows-radius",
+  "windows-radius-control",
+  "windows-radius-inner",
+  "windows-radius-composer",
+  "windows-primary",
+  "windows-primary-foreground",
+  "windows-bubble-user",
+  "windows-bubble-user-foreground",
+  "background",
+  "foreground",
+  "card",
+  "card-foreground",
+  "popover",
+  "popover-foreground",
+  "primary",
+  "primary-foreground",
+  "bubble-user",
+  "bubble-user-foreground",
+  "secondary",
+  "secondary-foreground",
+  "muted",
+  "muted-foreground",
+  "tertiary-foreground",
+  "accent",
+  "accent-foreground",
+  "success",
+  "warning",
+  "destructive",
+  "destructive-foreground",
+  "border",
+  "border-subtle",
+  "input",
+  "segmented-thumb",
+  "sidebar",
+  "sidebar-foreground",
+  "badge-primary",
+  "badge-success",
+  "badge-warning",
+  "badge-danger",
+  "host-starting",
+  "host-starting-foreground",
+  "host-running",
+  "host-running-foreground",
+  "host-restarting",
+  "host-restarting-foreground",
+  "host-stopped",
+  "host-stopped-foreground",
+  "host-failed",
+  "host-failed-foreground",
+] as const;
+
 function tokenSnapshot(): string {
+  const tokens: Record<string, string | number> = {};
+  for (const name of SNAPSHOT_TOKENS) {
+    tokens[name] = token(name);
+  }
+  return JSON.stringify({ appearance: appearance(), colorScheme: colorScheme(), tokens });
+}
+
+/**
+ * What the UI layer picked for the platform: the radius class of every role, the accent fill, the focus ring, the
+ * switch, the success notice and the settings rows, the text font and the window backdrop.
+ */
+function platformSnapshot(): string {
+  const roles: readonly RadiusRole[] = ["card", "control", "inner", "composer"];
+  const radius: Record<string, string> = {};
+  for (const role of roles) {
+    radius[role] = radiusClass(role);
+  }
   return JSON.stringify({
-    appearance: appearance(),
-    colorScheme: colorScheme(),
-    radius: token("radius"),
-    background: token("background"),
-    foreground: token("foreground"),
-    card: token("card"),
-    popover: token("popover"),
-    primary: token("primary"),
-    primaryForeground: token("primary-foreground"),
-    secondary: token("secondary"),
-    muted: token("muted"),
-    mutedForeground: token("muted-foreground"),
-    tertiaryForeground: token("tertiary-foreground"),
-    success: token("success"),
-    warning: token("warning"),
-    destructive: token("destructive"),
-    border: token("border"),
-    segmentedThumb: token("segmented-thumb"),
-    sidebar: token("sidebar"),
-    hostStarting: token("host-starting"),
-    hostStartingFg: token("host-starting-foreground"),
-    hostRunning: token("host-running"),
-    hostRunningFg: token("host-running-foreground"),
-    hostRestarting: token("host-restarting"),
-    hostRestartingFg: token("host-restarting-foreground"),
-    hostStopped: token("host-stopped"),
-    hostStoppedFg: token("host-stopped-foreground"),
-    hostFailed: token("host-failed"),
-    hostFailedFg: token("host-failed-foreground"),
+    look: platformLook(),
+    radius,
+    accent: accentClass("fill"),
+    focusRing: focusRingClass(),
+    switchWord: switchLook().stateWord,
+    notice: noticeLook("success").frame,
+    settingsIcon: settingsLook().icon,
+    textFont: platformTextFont(),
+    backdrop: windowBackdrop(),
   });
 }
 
 mount(() => (
   <View testID="theme-root" class="flex-1 bg-background p-4 gap-3">
     <Text testID="token-snapshot">{tokenSnapshot()}</Text>
+    <Text testID="platform-snapshot">{platformSnapshot()}</Text>
 
     <Card testID="grouped-card">
       <ListItem testID="grouped-row" title="Grouped Row" description="44 pt iOS row" />
@@ -49,6 +135,12 @@ mount(() => (
     <Surface testID="muted-surface" tone="muted" class="p-2">
       <Text class="text-xs text-foreground">Muted Surface</Text>
     </Surface>
+
+    <View class="flex-row items-end gap-2">
+      <Input testID="field-input" accessibilityLabel="Field" placeholder="Field" />
+      <Bubble testID="user-bubble">User message</Bubble>
+    </View>
+    <Textarea testID="composer-input" variant="composer" accessibilityLabel="Message" placeholder="Message" />
 
     <View class="flex-row gap-2">
       <Button testID="btn-primary" variant="primary">Primary</Button>
@@ -84,6 +176,12 @@ mount(() => (
       <Button testID="mode-system" size="sm" variant="ghost" onPress={() => setAppearance("system")}>
         Mode System
       </Button>
+      <Button testID="look-windows" size="sm" variant="ghost" onPress={() => setPlatformLookPreview("windows")}>
+        Look Windows
+      </Button>
+      <Button testID="look-os" size="sm" variant="ghost" onPress={() => setPlatformLookPreview(null)}>
+        Look OS
+      </Button>
     </View>
 
     <View class="flex-row flex-wrap gap-2">
@@ -105,5 +203,26 @@ mount(() => (
       <Badge testID="badge-warning" variant="warning" symbol="!" label="Warning" />
       <Badge testID="badge-danger" variant="danger" symbol="×" label="Danger" />
     </View>
+
+    <SettingsGroup testID="settings-group" title="Settings Group">
+      <SettingsRow
+        testID="settings-row"
+        icon="monitor"
+        title="Setting Row"
+        description="Row description"
+        control={
+          <Switch
+            testID="settings-switch"
+            checked={settingSwitch()}
+            accessibilityLabel="Setting Row"
+            onChange={(next) => settingSwitch.set(next)}
+          />
+        }
+      />
+    </SettingsGroup>
+    <Notice testID="notice-success" tone="success" title="Notice Title" description="Notice description" />
+
+    <MarkdownView testID="cjk-markdown" markdown="中文测试" />
+    <Input testID="cjk-input" accessibilityLabel="CJK" placeholder="CJK" />
   </View>
 ));
