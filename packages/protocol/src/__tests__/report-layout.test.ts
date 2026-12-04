@@ -9,6 +9,7 @@ import {
   findUnsupportedReportNumber,
   reportBlockStatus,
   reportEnvelope,
+  reportEnvelopeFits,
   reportLayoutSpec,
   retryReportBlock,
   utf8Bytes,
@@ -169,5 +170,52 @@ describe("limits", () => {
     };
     expect(utf8Bytes(JSON.stringify(envelope))).toBeGreaterThan(REPORT_LIMITS.maxEnvelopeBytes);
     expect(reportEnvelope.safeParse(envelope).success).toBe(false);
+  });
+});
+
+describe("reportEnvelopeFits", () => {
+  /** The golden report with its ready block's `staleDatasets` replaced. */
+  function goldenWithStale(staleDatasets: readonly string[]) {
+    const attempts = { ...RETRY_SCENARIO.firstAttempts, b_revenue: { ...RETRY_SCENARIO.firstAttempts.b_revenue, staleDatasets: [...staleDatasets] } };
+    const formed = composeReportPayload(RETRY_SCENARIO.reportId, VALID_SPEC, attempts);
+    if (!formed.ok) throw new Error(JSON.stringify(formed.error));
+    return formed.value;
+  }
+  // Each value passes the attempt's 48-character cap; a control character costs six bytes in JSON, so together they
+  // outgrow the 2 KiB envelope.
+  const overflowing = Array.from({ length: 8 }, (_, i) => `${i}${"\u0001".repeat(47)}`);
+
+  it("fits the golden report, and the built envelope has the size it checked", async () => {
+    const formed = composeReportPayload(RETRY_SCENARIO.reportId, VALID_SPEC, RETRY_SCENARIO.firstAttempts);
+    if (!formed.ok) throw new Error(JSON.stringify(formed.error));
+    expect(reportEnvelopeFits(formed.value, SUBJECT_CODES)).toBe(true);
+    const envelope = await buildReportEnvelope(formed.value, SUBJECT_CODES);
+    expect(utf8Bytes(JSON.stringify(envelope))).toBeLessThanOrEqual(REPORT_LIMITS.maxEnvelopeBytes);
+  });
+
+  it("does not fit a payload whose staleDatasets overflow the envelope, and buildReportEnvelope throws for it", async () => {
+    const payload = goldenWithStale(overflowing);
+    expect(reportEnvelopeFits(payload, SUBJECT_CODES)).toBe(false);
+    await expect(buildReportEnvelope(payload, SUBJECT_CODES)).rejects.toThrow();
+  });
+
+  it("agrees with buildReportEnvelope on every size across the 2 KiB boundary", async () => {
+    // Grow the stale datasets one value at a time across the limit: the check and the build agree at every size.
+    const sizes: { fits: boolean; bytes: number | null }[] = [];
+    for (let count = 0; count <= overflowing.length; count++) {
+      const payload = goldenWithStale(overflowing.slice(0, count));
+      const fits = reportEnvelopeFits(payload, SUBJECT_CODES);
+      const built = await buildReportEnvelope(payload, SUBJECT_CODES).then(
+        (envelope) => envelope,
+        () => null,
+      );
+      expect(built !== null).toBe(fits);
+      sizes.push({ fits, bytes: built === null ? null : utf8Bytes(JSON.stringify(built)) });
+    }
+    expect(sizes.some(({ fits }) => fits)).toBe(true);
+    expect(sizes.some(({ fits }) => !fits)).toBe(true);
+    // Every envelope that fits stays within the limit, and fitting is monotonic in the number of stale datasets.
+    expect(sizes.map(({ fits }) => fits)).toEqual([...sizes].map(({ fits }) => fits).sort((a, b) => Number(b) - Number(a)));
+    for (const { fits, bytes } of sizes) if (fits) expect(bytes!).toBeLessThanOrEqual(REPORT_LIMITS.maxEnvelopeBytes);
   });
 });

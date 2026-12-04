@@ -5134,7 +5134,7 @@ block, 16 KiB spec, 64 KiB payload, 2 KiB envelope. Bytes are UTF-8 bytes of
 | --- | --- |
 | `REPORT_SPEC_INVALID` | `{ field, rule }`; `rule` is one of `REPORT_SPEC_RULES` and `field` is a path such as `elements[5].props.markdown` |
 | `REPORT_NARRATIVE_UNSUPPORTED_NUMBER` | `{ field, token }`: a number in model text that no evidence supports |
-| `REPORT_PAYLOAD_LIMIT` | the payload exceeds `maxPayloadBytes` |
+| `REPORT_PAYLOAD_LIMIT` | the payload exceeds `maxPayloadBytes`; a Host also refuses a payload whose envelope does not fit (`reportEnvelopeFits`) with it |
 | `REPORT_NO_READY_BLOCK` | no block is `ready` |
 | `REPORT_RETRY_REJECTED` | `{ rule }`; `rule` is one of `REPORT_RETRY_RULES` |
 
@@ -5158,7 +5158,15 @@ owns its closed list.
   `REPORT_SPEC_INVALID` with rule `forbidden_term`.
 - Storage: where `ReportPayload` is kept. The envelope is derived from the
   payload with `buildReportEnvelope`, so a Host may store it or build it on
-  read; the desktop app builds it on read.
+  read; the desktop app builds it on read. Field limits count characters, so
+  a payload can pass every one and still have an envelope over 2 KiB (for
+  example eight `staleDatasets` of escaped or multibyte characters), and
+  `buildReportEnvelope` then throws. `reportEnvelopeFits(payload, subjects)`
+  answers synchronously whether it would succeed: it checks the same envelope
+  with a stand-in digest of the same length. A Host asks it after
+  `composeReportPayload` or `retryReportBlock` accepts and before it stores
+  the payload, and refuses a payload that does not fit as
+  `REPORT_PAYLOAD_LIMIT` (the report is too large), storing nothing.
 
 **Retry model.** `composeReportPayload` forms the payload from a validated
 spec and each block's first attempt. A report forms when at least one block

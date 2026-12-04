@@ -620,6 +620,7 @@
 //   reportDigest -> dist/report-layout.d.ts
 //   reportElementId -> dist/report-layout.d.ts
 //   reportEnvelope -> dist/report-layout.d.ts
+//   reportEnvelopeFits -> dist/report-layout.d.ts
 //   reportLayoutElement -> dist/report-layout.d.ts
 //   reportLayoutSpec -> dist/report-layout.d.ts
 //   reportNumberMatches -> dist/report-layout-numbers.d.ts
@@ -7618,6 +7619,7 @@ export declare function retryReportBlock(payload: ReportPayload, blockId: string
 }>;
 export declare function canonicalReportJson(value: unknown): string;
 export declare function reportDigest(payload: ReportPayload): Promise<string>;
+export declare function reportEnvelopeFits(payload: ReportPayload, subjects: readonly string[]): boolean;
 export declare function buildReportEnvelope(payload: ReportPayload, subjects: readonly string[]): Promise<ReportEnvelope>;
 export declare function utf8Bytes(value: string): number;
 // ==== @byok-sdk/protocol dist/result-schema.d.ts ====
