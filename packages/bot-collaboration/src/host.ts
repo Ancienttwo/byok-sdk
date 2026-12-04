@@ -50,6 +50,10 @@ import { supersededDeliveryIds } from './delivery-superseded.js';
 import { cleanReplyTokens, deliveryRoute, echoCandidates, enablePush, promoteStaged, queueDelivery, refuseRoute, rememberFilteredInbound, rememberInbound,
   resendUnknown, revokePush } from './delivery-routing.js';
 import { inboundDispositionsOf } from './inbound.js';
+import { settleWatchCardInLedger, watchContext, watchOptions, type WatchOptions } from './watches.js';
+import { liveWatches, materializeWatchTurns, recordWatchHits, settleWatchCheck, type Watch, type WatchContext, type WatchesState } from './rules/watches.js';
+import { SYSTEM_PROMPT_MAX } from './rules/schema.js';
+import type { WatchInboxHit } from '@byok-sdk/protocol/watch';
 import type { InboundDisposition } from './rules/inbound.js';
 export interface BotOptions {
   botId: string; execution: ExecutionTemplate; now?: () => number;
@@ -164,6 +168,12 @@ export interface BotOptions {
    */
   outcome?: OutcomeOffer;
   /**
+   * Watches (ADR-059), for a Topology L Host bound to a watch Worker. Absent: no watch section, guidance or `watch_*` branch,
+   * and `recordWatchHits` refuses. Construction checks the catalog and that the `watch_*` branches fit the outcome budget at
+   * the Bot limit.
+   */
+  watches?: WatchOptions;
+  /**
    * The concurrent task limit of each device (#1229 item 1), as the daemon's `maxConcurrentTasks`. Default 8.
    * The Host leaves one slot free for user-source work; submitted work is never cancelled to make room.
    */
@@ -230,6 +240,15 @@ function turnOf(result: CommitResult): string {
   if (result.disposition.outcome !== 'accepted' || typeof result.disposition.value !== 'string') throw new Error('Input command has no Turn id');
   return result.disposition.value;
 }
+/** A state with `BOT_WATCH_MAX` live watches of `botId`: the largest `watch_*` enums, for the construction budget check. */
+function watchBudgetState(botId: string): CollaborationState {
+  const rows: WatchesState['rows'] = {};
+  for (let i = 0; i < 8; i += 1) {
+    const id = hash(['watch-budget', i]);
+    rows[id] = { id, botId, threadId: id, version: 1, state: 'active', createdAt: 0, config: undefined as never };
+  }
+  return { ...stateOf({}), watches: { rows, hits: {}, checks: {}, cursors: {} } };
+}
 /** The local K8 Host. Use one instance per ledger tenant. */
 export class BotCollaboration {
   readonly core: HostExecutionCore;
@@ -250,6 +269,7 @@ export class BotCollaboration {
   private readonly timers: DelegationTimers;
   private readonly coalesce?: CoalescePolicy;
   private readonly offer: CheckedOffer;
+  private readonly watch?: WatchOptions;
   /** The default principal of the owner APIs: the caller that the Host authenticated as the owner. */
   private readonly owner: Principal;
   /** History mode: Turns whose history read failed in this pass. The timer reads them again. */
@@ -323,9 +343,16 @@ export class BotCollaboration {
     this.offer = outcomeOffer(options.outcome ?? {});
     // Compose once, so a Host draft outside the protocol limits fails here and not at each Turn.
     outcomeSchema(options.botId, stateOf({}), undefined, Object.keys(this.models()), [], this.offer);
+    if (options.watches) {
+      this.watch = watchOptions(options.watches);
+      // ADR-059 D9: the `watch_*` branches at the Bot limit, with every catalog source, must fit beside the Host's own.
+      outcomeSchema(options.botId, watchBudgetState(options.botId), undefined, Object.keys(this.models()), [], this.offer,
+        { connection: 'connected', secrets: {}, catalog: this.watch.catalog });
+    }
     this.instructionMaxBytes = time(options.instructionMaxBytes ?? DEFAULT_INSTRUCTION_MAX_BYTES);
-    // A narrowed prompt (#881) keeps a subset of the SYSTEM_PROMPT sentences, so this minimum bounds it too.
-    const minimum = minimumInstructionBytes(SYSTEM_PROMPT);
+    // A narrowed prompt (#881) keeps a subset of the SYSTEM_PROMPT sentences, so this minimum bounds it too. A Host with
+    // watches adds the watch guidance (ADR-059 D9), so its longest prompt is SYSTEM_PROMPT_MAX.
+    const minimum = minimumInstructionBytes(this.watch ? SYSTEM_PROMPT_MAX : SYSTEM_PROMPT);
     if (this.instructionMaxBytes < minimum) throw new Error(`instructionMaxBytes must be at least ${minimum}`);
     this.dreaming = dreamPolicy(options.dreaming);
     if (this.dreaming) checkDreamInstruction(this.instructionMaxBytes);
@@ -522,11 +549,57 @@ export class BotCollaboration {
       return turnOf(result);
     });
   }
-  /** ADR-057 D6: the status of one thread, computed from the ledger each time. Nothing stores it. */
+  /**
+   * ADR-057 D6: the status of one thread, computed from the ledger each time. Nothing stores it. A watch thread with nothing
+   * else to show reads the Host's last status (ADR-059 D7).
+   */
   threadStatus(threadId: string, viewer = this.owner.id): ThreadStatus {
     const ledger = this.ledger.snapshot();
-    return threadStatus(threadOf(stateOf(ledger.application), threadId), threadFacts(ledger, threadId, viewer, botRoutines(Object.values(ledger.routines))));
+    return threadStatus(threadOf(stateOf(ledger.application), threadId), threadFacts(ledger, threadId, viewer, botRoutines(Object.values(ledger.routines)),
+      this.watch?.facts()));
   }
+  /**
+   * ADR-059 D6, D13: commits one `watch-inbox.v1` page of this Host's binding, before the Host acks it. This is the only way a
+   * hit enters K8. A resent hit (at or below the generation's committed seq) is a no-op, so a lost ack is safe. Each new hit
+   * of a watch's current version joins that watch's one open `watch` Turn, or waits for it to end (D7). Resolves with the
+   * number of new hits once they are committed; the Turns run in the next pass.
+   */
+  recordWatchHits(bindingId: string, hits: readonly WatchInboxHit[]): Promise<number> {
+    return this.exclusive(async () => {
+      const options = this.watchOrThrow();
+      const added = this.write(s => recordWatchHits(stateOf(s.application), bindingId, hits,
+        { hasIntent: turnId => !!s.intents[hash(turnId)], catalog: options.catalog }, (key, value) => project(s, key, value)));
+      if (added) this.schedulePass();
+      return added;
+    });
+  }
+  /** ADR-059: the watches of one Bot, or of every Bot, removed ones included. The Host rewrites its Worker from these (D5). */
+  watchRows(botId?: string): Watch[] {
+    return Object.values(this.snapshot().watches?.rows ?? {}).filter(row => botId === undefined || row.botId === botId);
+  }
+  /** ADR-059 D1: the Bot's watches that count against `BOT_WATCH_MAX`. */
+  liveWatches(botId: string): Watch[] { return liveWatches(this.snapshot(), botId); }
+  /**
+   * ADR-059 D9: the owner paused, resumed or removed a watch in Activity. Call it after the Host's custody write of the same
+   * Worker copy succeeded; the owner's press is the confirmation. A remove closes the watch's thread.
+   */
+  setWatchState(watchId: string, state: Watch['state'], ...by: PrincipalArg): Promise<void> {
+    return this.exclusive(async () => {
+      this.ownerOnly(by, 'setWatchState', watchId);
+      const result = this.commitOwner(randomUUID(), { kind: 'set_watch_state', watchId, state }, s => ({
+        submitted: turnId => { const intent = s.intents[hash(turnId)]; return !!intent && !(intent.phase === 'queued' && intent.attempts === 0); },
+      }));
+      const { cancel } = valueOf<{ cancel: string[]; deliver: boolean }>(result);
+      for (const key of cancel) await this.core.cancel(key);
+      await this.settleChain(result);
+    });
+  }
+  private watchOrThrow(): WatchOptions {
+    if (!this.watch) throw new Error('This Host has no watches');
+    return this.watch;
+  }
+  /** The watch context of this moment, or undefined for a Host without watches. */
+  private watchContext(): WatchContext | undefined { return watchContext(this.watch); }
   /**
    * Read-only (#1407): the id that `input` returned for this key, from its command record, or `undefined` when the
    * input is not committed. It runs no `process()` and changes no ledger state, so a caller can tell whether an `input`
@@ -659,6 +732,7 @@ export class BotCollaboration {
         committed: { intent: key => intentRows(this.ledger.snapshot()).intent(key) },
         ...botOutcomePorts({ taskId, routines: tx.routines, roomPosts: !!this.options.roomHistory,
           manage: (turn, outcome, managed) => applyManagement(state, turn.botId, taskId, outcome, this.models(), managed, this.now(), this.options.readOnlyToolsets) }),
+        ...(this.watch ? { watch: this.watchContext() } : {}),
       },
     });
   }
@@ -1248,11 +1322,14 @@ export class BotCollaboration {
     syncHead(state, this.coalesce, this.now());
     reconcileDreamRoutines(s, this.dreaming, this.models(), this.now());
     const routines = botRoutines(Object.values(s.routines));
+    const watch = this.watchContext();
+    // ADR-059 D7: hits that waited for their watch's open Turn to end join a new one, before the Turn steps freeze it.
+    if (watch) materializeWatchTurns(state, { hasIntent: turnId => !!s.intents[hash(turnId)], catalog: watch.catalog });
     const limits = { turnLimit: this.contextTurnLimit, contextMaxBytes: this.contextMaxBytes, instructionMaxBytes: this.instructionMaxBytes, handoff: this.handoff };
     const materialized = advanceRoomsAndTurns(s, state, this.now(), turn => syncTurnInLedger(this.ledger, s, rows, turn, { now: this.now(),
       models: Object.keys(this.models()), readOnlyToolsets: this.options.readOnlyToolsets ?? [], limits, historyMode: !!this.options.history,
       history: injected?.turns.get(turn.id), roomHistoryMode: !!this.options.roomHistory, roomHistory: injected?.rooms.get(turn.id), routines,
-      offer: this.offer }), (key, value) => project(s, key, value));
+      offer: this.offer, ...(watch ? { watch } : {}) }), (key, value) => project(s, key, value));
     // After the Turns of this pass, so a dream queues behind them.
     const dreamed = syncDreams(s, { tenant: this.ledger.tenant, policy: this.dreaming, models: this.models(), instructionMaxBytes: this.instructionMaxBytes,
       now: this.now(), refused: botId => botDeviceRefusal(state, botId) !== undefined, history: injected?.dreams, historyMode: !!this.options.history });
@@ -1297,7 +1374,35 @@ export class BotCollaboration {
     } finally { clearTimeout(timer); }
   }
   private async flushCards(): Promise<void> {
-    await callCardsInLedger(this.ledger, card => this.callConnector(card));
+    await callCardsInLedger(this.ledger, card => this.callConnector(card), (s, card) => settleWatchCardInLedger(s, card, this.now()));
+  }
+  /**
+   * ADR-059 D9: each `watch_create` and `watch_update` proposal runs its dry run on the Worker outside any transaction, then
+   * one transaction makes its card or records `watch_dry_run_failed:<code>` in the proposing thread.
+   */
+  private async flushWatchChecks(): Promise<void> {
+    const options = this.watch;
+    if (!options) return;
+    for (const check of Object.values(this.snapshot().watches?.checks ?? {})) {
+      let result: Parameters<typeof settleWatchCheck>[2];
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        result = await Promise.race([
+          Promise.resolve().then(() => options.dryRun(check.config, controller.signal)),
+          new Promise<never>((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(new Error('watch_dry_run_timeout')); }, options.dryRunTimeoutMs!); }),
+        ]);
+      } catch (error) {
+        const code = (error as { code?: unknown } | null)?.code;
+        result = { ok: false, code: typeof code === 'string' && /^[a-z_]{1,64}$/.test(code) ? code
+          : error instanceof Error && error.message === 'watch_dry_run_timeout' ? 'watch_dry_run_timeout' : 'watch_unreachable' };
+      } finally { clearTimeout(timer); }
+      this.write(s => {
+        const state = stateOf(s.application);
+        const card = settleWatchCheck(state, check.id, result, this.watchContext(), this.now(), (key, value) => project(s, key, value));
+        if (card) this.deliverPort(state, check.taskId).deliver?.(state.turns[card.turnId]!, `card:${card.id}`, card.action.summary, false);
+      });
+    }
   }
   private async flushDeliveries(): Promise<void> {
     const port = this.options.channel?.port;
@@ -1409,6 +1514,7 @@ export class BotCollaboration {
       let materialized = await this.syncWithHistory();
       await this.refreshDevices();
       await this.flushCards();
+      await this.flushWatchChecks();
       materialized = await this.syncWithHistory() || materialized;
       await this.flushReplies();
       materialized = await this.syncWithHistory() || materialized;
