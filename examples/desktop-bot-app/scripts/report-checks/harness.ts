@@ -172,7 +172,11 @@ export interface McpCall {
   readonly outcome: 'ok' | 'refused' | 'error' | 'no_result' | 'payload_omitted';
   readonly value?: unknown;
   readonly refusal?: Refusal;
+  /** For `error`: the result's text when it carries no Host refusal body, at most {@link ERROR_TEXT_MAX} characters. */
+  readonly errorText?: string;
 }
+
+export const ERROR_TEXT_MAX = 500;
 
 export interface Refusal {
   readonly tool: string;
@@ -200,6 +204,15 @@ function decodeOutput(output: unknown): unknown {
   }
 }
 
+/** The text items of a tool result, joined: what an engine shows the model for an error that is not a Host refusal. */
+function errorTextOf(output: unknown): string | undefined {
+  if (typeof output !== 'object' || output === null) return undefined;
+  const { content } = output as { content?: unknown };
+  if (!Array.isArray(content)) return undefined;
+  const text = content.flatMap(item => (typeof item === 'object' && item !== null && typeof (item as { text?: unknown }).text === 'string' ? [(item as { text: string }).text] : [])).join('\n');
+  return text === '' ? undefined : text.slice(0, ERROR_TEXT_MAX);
+}
+
 function refusalOf(tool: string, body: unknown): Refusal | undefined {
   if (typeof body !== 'object' || body === null || typeof (body as { error?: unknown }).error !== 'string') return undefined;
   const { error, reason, issues } = body as { error: string; reason?: unknown; issues?: { pointer?: unknown; message?: unknown }[] };
@@ -212,6 +225,11 @@ function refusalOf(tool: string, body: unknown): Refusal | undefined {
     ...(token === undefined ? {} : { token }),
     ...(message === undefined ? {} : { message }),
   };
+}
+
+function errorFields(output: unknown, body: unknown): Pick<McpCall, 'outcome' | 'value' | 'errorText'> {
+  const errorText = body === undefined ? errorTextOf(output) : undefined;
+  return { outcome: 'error', ...(body === undefined ? {} : { value: body }), ...(errorText === undefined ? {} : { errorText }) };
 }
 
 /** Pairs each `tool_use` with its `tool_result` by call id, in call order. */
@@ -229,9 +247,10 @@ export function mcpCalls(entries: readonly DaemonTaskMcpObservation[]): McpCall[
     if (server === WIDGET_TOOLSET_ID) {
       const refusal = result.isError === true ? refusalOf(tool, body) : undefined;
       if (refusal) return [{ ...base, outcome: 'refused', refusal }];
-      return [{ ...base, outcome: result.isError === true ? 'error' : 'ok', ...(body === undefined ? {} : { value: body }) }];
+      if (result.isError === true) return [{ ...base, ...errorFields(result.output, body) }];
+      return [{ ...base, outcome: 'ok', ...(body === undefined ? {} : { value: body }) }];
     }
-    return [{ ...base, outcome: result.isError === true ? 'error' : 'ok' }];
+    return [result.isError === true ? { ...base, ...errorFields(result.output, undefined) } : { ...base, outcome: 'ok' }];
   });
 }
 
