@@ -1,7 +1,7 @@
 // `TaskRunner.handleOffer`: one offer from redelivery guard to active task
 // (see ./support.ts for how a member module runs).
 import type { ExecutionScratch } from '../retention/scratch.js';
-import { offerSelectionViolation, type PreparedAgentMemoryMode } from '@byok-sdk/protocol';
+import { offerSelectionViolation, unknownSdkResultContract, type PreparedAgentMemoryMode } from '@byok-sdk/protocol';
 import { type AgentHomeExecutionBinding, type AgentRef } from '../../agent-home.js';
 import type { OfferPhaseContext } from './support.js';
 import { outboundErrorMessage } from '../outbound-error.js';
@@ -186,6 +186,13 @@ export async function handleOffer(
     return;
   }
   if (terminalProjection?.mode === 'result-document') {
+    // Fail closed: a `bot-turn-outcome.*` contract this build does not implement would run without its rules, so the
+    // daemon declines it before any claim instead of checking the schema alone.
+    if (unknownSdkResultContract(terminalProjection.contract)) {
+      decline({ reason: `offer requires result contract ${terminalProjection.contract}, which this daemon does not implement`,
+        retryable: false, code: 'result_contract_unknown' });
+      return;
+    }
     if (this['deps'].tenantId === undefined || this['deps'].agentResultMcpBin === undefined) {
       decline({ reason: 'offer requires a result document but this daemon cannot host the submit_result channel: it needs an Agent offer, an enrolled tenant and the SDK result helper', retryable: false });
       return;

@@ -16,3 +16,7 @@ export { DEVICE_NOT_BOUND, DEVICE_SWITCHING, OFFER_WAIT_MS, syncTurn, type Seale
   type SyncStep } from './sync.js';
 export { admitBotToolsets, inactive, requireMain } from './team.js';
 export { addTurn } from './turn.js';
+export { BOT_THREAD_OPEN_MAX, delegationThreadId, FORWARD_TARGETS_MAX, forwardRefs, forwardTargets, mainThreadId, ownerThreadId, routineThreadId, THREAD_BACKGROUND_TURNS,
+  THREAD_OPEN_LIMIT, THREAD_STATUSES, THREAD_TITLE_MAX_LENGTH, threadStatus, type QueueItem, type ThreadErrorCode, type ThreadFacts, type ThreadStatus,
+  type ThreadStatusReason, type ThreadStatusValue } from './threads.js';
+export { addRoutineThread } from './thread-actions.js';

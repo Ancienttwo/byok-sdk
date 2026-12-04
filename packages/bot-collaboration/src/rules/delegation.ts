@@ -1,9 +1,10 @@
 import type { BotTurnOutcome } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
-import { addTurn, json, type Json, type Rejection, type ReplyEntry, type Turn, type TurnsState, type Verdict } from './turn.js';
+import { addTurn, json, newBudget, type Json, type Rejection, type ReplyEntry, type Turn, type TurnsState, type Verdict } from './turn.js';
 import { frame, REPLY_META_MAX_BYTES } from './frame.js';
 import { observes, type AutonomyGate } from './autonomy.js';
 import { inactive } from './team.js';
+import { addThread, delegationThreadId, ThreadError } from './threads.js';
 
 /**
  * Cross-Bot delegation as pure rules (#739 D1): budget units, the batch join, verdicts, cancel arbitration and
@@ -30,8 +31,11 @@ export interface Delegation {
   claimed?: { turnId: string; at: number };
   /** A chain Turn still open at the verdict. Its later terminal goes to audit only. */
   lateTurnId?: string;
-  /** The verdict has no reply Turn because the initiator is archived (§8.5) or suspended (#1319). */
-  undelivered?: 'initiator_archived' | 'initiator_suspended';
+  /**
+   * The verdict has no reply Turn because the initiator is archived (§8.5) or suspended (#1319), or because the owner closed
+   * the thread that started the delegation (ADR-057 D4a).
+   */
+  undelivered?: 'initiator_archived' | 'initiator_suspended' | 'thread_closed';
 }
 /**
  * One A outcome. `slots` are the prepaid A reply units of this batch.
@@ -65,6 +69,8 @@ export interface DelegationState extends TurnsState {
 export interface DelegationView {
   team: { bots: Readonly<Record<string, { readonly name: string }>> };
   delegations: Record<string, Delegation>; replies: Record<string, AcceptedReply>;
+  /** The thread of a delegation is the thread of the Turn that started it (`fromTurnId`). */
+  turns: Readonly<Record<string, Pick<Turn, 'botId' | 'threadId'>>>;
 }
 /** The same values as the K4 intent `Conclusion`. Rules do not import K4 types. */
 export type Conclusion = 'succeeded' | 'failed' | 'declined' | 'cancelled' | 'expired' | 'superseded';
@@ -125,7 +131,7 @@ const cut = (text: string, codePoints: number) => [...text].slice(0, codePoints)
 
 // Unit ledger (§6.2). Each unit moves once: reserved -> spent, or reserved -> released.
 function budget(state: DelegationState, root: string) {
-  return state.budgets[root] ??= { continuation: 0, delegation: 0 };
+  return state.budgets[root] ??= newBudget();
 }
 function freeUnits(state: DelegationState, root: string): number {
   const row = budget(state, root);
@@ -173,10 +179,13 @@ function report(state: DelegationState, batch: Batch, rows: Delegation[], id: st
   if (initiator) {
     // §8.5: the verdict stays in the ledger, with no reply Turn. The projection shows why.
     for (const row of rows) row.undelivered = `initiator_${initiator}`;
+  } else if (origin.threadId !== undefined && state.threads[origin.threadId]?.state === 'closed') {
+    // ADR-057 D4a: a reply to a closed thread is recorded, and starts no Turn.
+    for (const row of rows) row.undelivered = 'thread_closed';
   } else {
     const slot = batch.slots.find(unit => state.units[unit]!.state === 'reserved' && !state.units[unit]!.turnId);
     const replies = rows.map(entry);
-    const turn = addTurn(state, { id, root: origin.root, source: 'bot_reply', botId: origin.botId, hop: origin.hop,
+    const turn = addTurn(state, { id, root: origin.root, source: 'bot_reply', botId: origin.botId, threadId: origin.threadId!, hop: origin.hop,
       authority: origin.authority ?? 'bot', replies, ...(refusalReport ? { refusalReport } : {}), ...(slot ? { unit: slot } : {}),
       request: `Delegation replies: ${replies.map(r => `${r.from} ${r.verdict}${r.reason ? ` (${r.reason})` : ''}`).join('; ')}` });
     if (slot) state.units[slot]!.turnId = id;
@@ -184,7 +193,7 @@ function report(state: DelegationState, batch: Batch, rows: Delegation[], id: st
     for (const row of rows) row.replyTurnId = id;
   }
   // The batch keeps one free slot for each accepted delegation that is not reported yet (§6.2).
-  const open = initiator === 'archived' ? 0 : batch.delegationIds.filter(key => {
+  const open = initiator === 'archived' || rows[0]!.undelivered === 'thread_closed' ? 0 : batch.delegationIds.filter(key => {
     const row = state.delegations[key]!;
     return row.requestTurnId && !row.replyTurnId && !row.undelivered;
   }).length;
@@ -238,6 +247,12 @@ export function applyDelegate(state: DelegationState, turn: Turn, taskId: string
   let successor = false;
   const rows: Delegation[] = [];
   const accepted: Delegation[] = [];
+  const titles = new Map<string, string>();
+  // ADR-057 D4a: a Turn of a closed thread delegates nothing.
+  if (outcome.delegate?.length && turn.threadId !== undefined && state.threads[turn.threadId]?.state === 'closed') {
+    for (const _ of outcome.delegate) accept('delegate', () => { throw new ThreadError('thread_closed', 'The thread is closed'); });
+    return { successor };
+  }
   outcome.delegate?.forEach((action, index) => {
     const id = hash([taskId, 'delegate', index]);
     if (action.to === turn.botId) {
@@ -246,8 +261,8 @@ export function applyDelegate(state: DelegationState, turn: Turn, taskId: string
         const limits = budget(state, turn.root);
         if (limits.continuation >= 4) throw new Error('Continuation budget is 4');
         limits.continuation++;
-        // A continuation keeps hop, authority and the open delegation of its parent.
-        addTurn(state, { id, root: turn.root, source: 'continuation', request: action.request, botId: turn.botId, hop: turn.hop,
+        // A continuation keeps the thread, hop, authority and the open delegation of its parent.
+        addTurn(state, { id, root: turn.root, source: 'continuation', request: action.request, botId: turn.botId, threadId: turn.threadId!, hop: turn.hop,
           authority: turn.authority ?? 'bot', ...(turn.delegationId ? { delegationId: turn.delegationId } : {}) });
         if (turn.delegationId) state.delegations[turn.delegationId]!.chainTurnIds.push(id);
         successor = true;
@@ -259,6 +274,7 @@ export function applyDelegate(state: DelegationState, turn: Turn, taskId: string
     const target = inactive(state.team.bots[action.to]);
     const row: Delegation = { id, root: turn.root, fromBotId: turn.botId, fromTurnId: turn.id, fromTaskId: taskId, index,
       toBotId: action.to, request: action.request, hop: turn.hop + 1, chainTurnIds: [], batch: taskId, status: 'queued', revision: 0 };
+    titles.set(id, action.title);
     const reason = seat ? 'room_seat' : target ? `target_${target}` : row.hop > HOP_LIMIT ? 'hop_limit' : undefined;
     state.delegations[id] = row;
     rows.push(row);
@@ -277,13 +293,17 @@ export function applyDelegate(state: DelegationState, turn: Turn, taskId: string
     reserve(state, turn.root, slot);
     batch.slots.push(slot);
   }
-  for (const row of rows) if (row.verdict) state.rejected.push({ botId: turn.botId, taskId, action: 'delegate', reason: row.reason! });
+  for (const row of rows) {
+    if (row.verdict) state.rejected.push({ botId: turn.botId, ...(turn.threadId === undefined ? {} : { threadId: turn.threadId }), taskId, action: 'delegate', reason: row.reason! });
+  }
   for (const row of accepted) {
     const target = state.team.bots[row.toBotId]!, unit = hash([row.id, 'B']);
     reserve(state, turn.root, unit);
     Object.assign(row, { toAgentRef: { ...target.execution.payload.agentRef },
       toDeviceId: target.execution.deviceId, requestTurnId: row.id, chainTurnIds: [row.id] });
-    addTurn(state, { id: row.id, root: turn.root, source: 'bot_request', request: row.request, botId: target.id,
+    // ADR-057 D5: on B, the delegation is a thread named by the delegate title. A's side opens no thread.
+    const thread = addThread(state, { id: delegationThreadId(row.id), botId: target.id, title: titles.get(row.id)!, origin: 'delegation', createdAt: now });
+    addTurn(state, { id: row.id, root: turn.root, source: 'bot_request', request: row.request, botId: target.id, threadId: thread.id,
       hop: row.hop, authority: 'bot', delegationId: row.id, unit });
     state.units[unit]!.turnId = row.id;
   }
@@ -415,16 +435,20 @@ export function turnCancelAnswer(state: DelegationState & { inputs?: Record<stri
 /** A delegation status that a cancel can act on (§8.8). The owner cancel refuses another one with a code before it commits (#1405). */
 export function cancellable(status: Delegation['status']): boolean { return CANCELLABLE.has(status); }
 /**
- * Open delegations that a Main Bot can cancel (§8.8): no verdict, no cancel yet,
- * and a state that a cancel can act on. Newest first; the rest are only counted.
+ * Open delegations that a Main Bot can cancel (§8.8): no verdict, no cancel yet, and a state that a cancel can act on.
+ * ADR-057 D4a: of the Turn's own Bot, only those the Turn's thread started. Newest first; the rest are only counted.
  */
-export function openDelegations(state: Pick<DelegationView, 'delegations'>): { items: Delegation[]; omitted: number } {
-  const open = Object.values(state.delegations).filter(d => !d.verdict && !d.cancel && CANCELLABLE.has(d.status)).reverse();
+export function openDelegations(state: Pick<DelegationView, 'delegations' | 'turns'>, turn: Pick<Turn, 'botId' | 'threadId'>): { items: Delegation[]; omitted: number } {
+  // ADR-057 D4a: of the Bot's own delegations, only those its thread started. Another Bot's delegations are team work, which
+  // the Main Bot manages from any of its threads (§8.8).
+  const scoped = (d: Delegation) => d.fromBotId !== turn.botId
+    || (Object.hasOwn(state.turns, d.fromTurnId) && state.turns[d.fromTurnId]!.threadId === turn.threadId);
+  const open = Object.values(state.delegations).filter(d => !d.verdict && !d.cancel && CANCELLABLE.has(d.status) && scoped(d)).reverse();
   return { items: open.slice(0, OPEN_DELEGATIONS_MAX_ITEMS), omitted: Math.max(0, open.length - OPEN_DELEGATIONS_MAX_ITEMS) };
 }
 /** ContextPack view of the cancel enum. The enum is never cut without this notice. */
-export function openDelegationsContext(state: Pick<DelegationView, 'delegations'>) {
-  const { items, omitted } = openDelegations(state);
+export function openDelegationsContext(state: Pick<DelegationView, 'delegations' | 'turns'>, turn: Pick<Turn, 'botId' | 'threadId'>) {
+  const { items, omitted } = openDelegations(state, turn);
   return { items: items.map(d => ({ id: d.id, from: d.fromBotId, to: d.toBotId, status: d.status, request: cut(d.request, OPEN_REQUEST_MAX_CODE_POINTS) })),
     omitted, notice: omitted ? `${omitted} more open delegations are not listed. The owner can cancel them.` : null };
 }

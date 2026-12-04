@@ -23,6 +23,7 @@ import { checkReply, replyCheckDue, type Conclusion, type ReplyCheck } from './r
 import { template } from './k4-fixtures.test-support';
 import { writeSnapshotBot } from './team';
 import { botOutcomePorts } from './adapter-steps';
+import { mainThreadId } from './rules/threads';
 
 /** The intent fact fields that the memory store keeps. */
 const pick = (row: { conclusion?: Conclusion; cancelReason?: 'cancelled' }) =>
@@ -42,7 +43,7 @@ afterAll(() => {
 
 function ports(state: CollaborationState, publish: CommandPorts['publish'], command?: Command): CommandPorts {
   return { now: () => VECTOR_NOW, publish, admitInput: fields => admitUserInput(state, fields, undefined, VECTOR_NOW),
-    teamBot: row => writeSnapshotBot(state, row, { default: template('device', 'main') }),
+    teamBot: row => writeSnapshotBot(state, row, { default: template('device', 'main') }, VECTOR_NOW),
     ...(command?.kind === 'outcome' ? { outcome: { committed: { intent: () => undefined },
       ...botOutcomePorts({ taskId: command.taskId, manage: () => {}, roomPosts: false,
         routines: { create: () => {}, update: () => {}, lifecycle: () => {}, list: () => [] } }) } } : {}) };
@@ -175,7 +176,7 @@ it('L: a projection identity conflict in a decision leaves the ledger unchanged'
 
 it('L: records owner commands only; K4 deduplicates the callbacks', () => {
   const subject = ledgerSubject();
-  subject.commit({ scope: subject.scope, commandId: 'i1', command: { kind: 'input', botId: 'main', key: 'k1', request: 'Hello', sender: 'owner' } });
+  subject.commit({ scope: subject.scope, commandId: 'i1', command: { kind: 'input', threadId: mainThreadId('main'), key: 'k1', request: 'Hello', sender: 'owner' } });
   subject.commit({ scope: subject.scope, commandId: 'task-1', command: { kind: 'outcome', turnId: 't1', taskId: 'task-1', document: {} } });
   const state = stateOf(subject.ledger.snapshot().application);
   expect(state.revision).toBe(2);
@@ -211,7 +212,7 @@ it('records the root of the input itself when the input also seals an earlier du
   const policy = coalescePolicy({ windowMs: 1000 }, 64_000);
   let now = 0;
   const run = (commandId: string, key: string) => commitCommand(state, { scope: 's', commandId,
-    command: { kind: 'input', botId: 'main', key, request: key, sender: 'owner' } }, { scope: 's', recordCallbacks: true, archived: () => undefined, admitted: () => {} },
+    command: { kind: 'input', threadId: mainThreadId('main'), key, request: key, sender: 'owner' } }, { scope: 's', recordCallbacks: true, archived: () => undefined, admitted: () => {} },
   { ...ports(state, () => {}), now: () => now, admitInput: fields => admitUserInput(state, fields, policy, now) });
   const first = run('c1', 'k1');
   now = 5000;

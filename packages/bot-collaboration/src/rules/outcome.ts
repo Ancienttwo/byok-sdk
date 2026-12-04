@@ -5,6 +5,8 @@ import { applyDelegate, arbitrateCancel, endChain, observeStart, type Delegation
 import { applySpeech, memberPresent, roomMessageProjection, type RoomsState } from './rooms.js';
 import { inactive, requireMain } from './team.js';
 import { autonomyGate, observes, type Autonomy, type AutonomyState } from './autonomy.js';
+import { ThreadError, type ThreadsState } from './threads.js';
+import { addRoutineThread, applyBotForward, applyOpenThread, refuseClosedThread } from './thread-actions.js';
 
 /**
  * The outcome of one Bot Turn as pure rules (#739 D1): the frozen-schema check, the audit-only cases,
@@ -13,9 +15,9 @@ import { autonomyGate, observes, type Autonomy, type AutonomyState } from './aut
  */
 export type Accept = (action: string, work: () => void) => void;
 type Action<K extends 'create_routine' | 'update_routine' | 'cancel_routine'> = NonNullable<BotTurnOutcome[K]>[number];
-export interface OutcomeState extends DelegationState, AutonomyState {
+export interface OutcomeState extends DelegationState, AutonomyState, ThreadsState {
   team: { bots: Readonly<Record<string, DelegationBot & { readonly mainBot: boolean; readonly autonomy?: Autonomy }>> } & RoomsState;
-  schemas: Record<string, ResultSchema>; cards: Record<string, Card>; questions: Record<string, Question>;
+  schemas: Record<string, ResultSchema>; cards: Record<string, Card>; questions: Record<string, Question>; sequence: number;
 }
 export interface OutcomePorts {
   /** The Host clock. Each action reads it when it runs. */
@@ -25,7 +27,8 @@ export interface OutcomePorts {
   committed: Pick<IntentFacts, 'intent'>;
   /** Team management actions. Run each one through `managed`. */
   manage(turn: Turn, outcome: BotTurnOutcome, managed: Accept): void;
-  createRoutine(turn: Turn, action: Action<'create_routine'>, index: number): void;
+  /** Returns the new routine's id: the rules open its `routine` thread (ADR-057 D8). */
+  createRoutine(turn: Turn, action: Action<'create_routine'>, index: number): string;
   updateRoutine(turn: Turn, action: Action<'update_routine'>): void;
   cancelRoutine(turn: Turn, action: Action<'cancel_routine'>): void;
   /** Capability: queue one channel message. Absent: skipped, the Host has no channel. */
@@ -47,9 +50,11 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
   if (delegation && (delegation.verdict || delegation.cancel)) { state.audit.push(`Outcome audit only: ${taskId}`); return; }
   const outcome = document as BotTurnOutcome;
   turn.outcome = json(document);
+  // A refused action is visible to the next Turn of the same thread only (ADR-057 D4). A thread refusal records its code.
   const accept: Accept = (action, work) => {
     try { work(); } catch (error) {
-      state.rejected.push({ botId: turn.botId, taskId, action, reason: String(error instanceof Error ? error.message : error) });
+      state.rejected.push({ botId: turn.botId, ...(turn.threadId === undefined ? {} : { threadId: turn.threadId }), taskId, action,
+        reason: error instanceof ThreadError ? error.code : String(error instanceof Error ? error.message : error) });
     }
   };
   const bot = state.team.bots[turn.botId];
@@ -91,11 +96,19 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
   // #1229: an observing Bot records the routine it would have created. No routine row, wake or occurrence is written.
   outcome.create_routine?.forEach((action, index) => {
     if (observes(gate)) { gate.record('create_routine', index, json(action)); return; }
-    accept('create_routine', () => ports.createRoutine(turn, action, index));
+    accept('create_routine', () => addRoutineThread(state, turn.botId, ports.createRoutine(turn, action, index), action.prompt, ports.now()));
   });
   outcome.update_routine?.forEach(action => accept('update_routine', () => ports.updateRoutine(turn, action)));
   outcome.cancel_routine?.forEach(action => accept('cancel_routine', () => ports.cancelRoutine(turn, action)));
+  // ADR-057 D4a: a Turn of a closed thread still finishes, but it opens no card, question, thread or forward there.
+  // Only the thread refusal is a rejected action; a projection conflict still aborts the whole commit.
+  const closed = (action: string) => {
+    if (turn.threadId === undefined || state.threads[turn.threadId]?.state !== 'closed') return false;
+    accept(action, () => refuseClosedThread(state, turn));
+    return true;
+  };
   outcome.confirmable_action?.forEach((action, index) => {
+    if (closed('confirmable_action')) return;
     const id = hash([taskId, 'confirmable_action', index]);
     state.cards[id] = { id, turnId: turn.id, action: { action: action.action, summary: action.summary, draft: json(action.draft) },
       state: 'pending', expiresAt: ports.now() + 86_400_000 };
@@ -103,12 +116,16 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
     ports.deliver?.(turn, `card:${id}`, action.summary);
   });
   if (outcome.ask_user) accept('ask_user', () => {
+    refuseClosedThread(state, turn);
     const question = outcome.ask_user!;
     const id = hash([taskId, 'ask_user']);
     state.questions[id] = { id, turnId: turn.id, value: question };
     ports.publish(`question:${id}`, json(state.questions[id]));
     ports.deliver?.(turn, `question:${id}`, question.question);
   });
+  // D3, D4b: new threads and forwards, then delegation. Each spends the root's budgets in index order.
+  applyOpenThread(state, turn, taskId, outcome, ports.now(), accept, gate);
+  applyBotForward(state, turn, outcome, accept);
   const { successor } = applyDelegate(state, turn, taskId, outcome, !!seat, ports.now(), ports.publish, accept, gate);
   if (turn.delegationId) {
     // A device terminal proves that this chain Turn ran.

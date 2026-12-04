@@ -16,7 +16,7 @@ export const vectorClock = (): number => VECTOR_NOW;
  * the outcome ports of a callback command, with a team management port that does nothing.
  */
 export function callbackPorts(state: CollaborationState, publish: CommandPorts['publish'], taskId: string | undefined): CommandPorts {
-  return { now: vectorClock, publish, teamBot: row => writeSnapshotBot(state, row, testHostConfig().models),
+  return { now: vectorClock, publish, teamBot: row => writeSnapshotBot(state, row, testHostConfig().models, VECTOR_NOW),
     admitInput: fields => admitUserInput(state, fields, undefined, VECTOR_NOW),
     ...(taskId === undefined ? {} : { outcome: { committed: { intent: () => undefined },
       ...botOutcomePorts({ taskId, routines: VECTOR_ROUTINES, manage: () => {}, roomPosts: false }) } }) };

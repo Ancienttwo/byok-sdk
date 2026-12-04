@@ -25,15 +25,15 @@
  */
 import { Validator, type OutputUnit } from '@cfworker/json-schema';
 import { canonicalizePlainJson, type BoundedPlainJsonCheck } from './plain-json.js';
-import { BOT_TURN_OUTCOME_CONTRACT, botTurnOutcomeRuleIssues } from './bot-turn-outcome-contract.js';
+import { BOT_TURN_OUTCOME_CONTRACT, botTurnOutcomeRuleIssues, unknownSdkResultContract } from './bot-turn-outcome-contract.js';
 
 /** Maximum canonical JSON UTF-8 size of a result-document schema. */
-export const RESULT_SCHEMA_MAX_BYTES = 16_384;
+export const RESULT_SCHEMA_MAX_BYTES = 32_768;
 /** Maximum canonical JSON UTF-8 size of a submitted outcome document. */
-export const RESULT_OUTCOME_MAX_BYTES = 65_536;
+export const RESULT_OUTCOME_MAX_BYTES = 131_072;
 /**
  * Maximum subschema nesting below the root (each `properties` member, `items`
- * and `oneOf` branch is one level). With the 16 KiB cap this bounds how much
+ * and `oneOf` branch is one level). With the 32 KiB cap this bounds how much
  * schema structure one validation walks.
  */
 export const RESULT_SCHEMA_MAX_DEPTH = 32;
@@ -108,7 +108,7 @@ export interface ResultSchema {
  * keyword at fault, or a document-level code: `not-serializable`,
  * `not-plain-json`, `over-cap`, `too-deep` (JSON nesting), `schema` (a
  * subschema that is not an object) or `depth` (subschema nesting). A contract
- * rule issue (reason `contract-mismatch`) uses its bot-turn-outcome.v1
+ * rule issue (reason `contract-mismatch`) uses its bot-turn-outcome.v2
  * rule code, for example `blank-text`, `duplicate-target` or `empty-update`.
  */
 export interface ResultIssue {
@@ -137,7 +137,7 @@ export type ResultSchemaCheck =
 
 export type ResultOutcomeCheck =
   | { readonly ok: true; readonly bytes: number; readonly canonical: unknown }
-  | ResultFailure<'schema-not-admitted' | ResultDocumentFailureReason | 'schema-mismatch' | 'contract-mismatch'>;
+  | ResultFailure<'contract-unknown' | 'schema-not-admitted' | ResultDocumentFailureReason | 'schema-mismatch' | 'contract-mismatch'>;
 
 const KEYWORDS = new Set<string>(RESULT_SCHEMA_KEYWORDS);
 const INSTANCE_TYPES = new Set<string>(RESULT_SCHEMA_INSTANCE_TYPES);
@@ -345,13 +345,18 @@ function fragmentToPointer(location: string): string {
  * ({@link checkResultSchema}) always runs first; a schema it refuses is
  * `schema-not-admitted` and never reaches the library. The outcome must be
  * plain JSON data of at most {@link RESULT_OUTCOME_MAX_BYTES} canonical UTF-8
- * bytes, checked before validation. When `projection.contract` is an
+ * bytes, checked before validation. A contract id in the SDK namespace that
+ * this build does not implement ({@link unknownSdkResultContract}) is
+ * `contract-unknown` before any other check. When `projection.contract` is an
  * SDK-defined contract (only BOT_TURN_OUTCOME_CONTRACT today), its rules run
  * after the schema passes; a rule failure is `contract-mismatch`. Any other
  * contract id gets the schema check only. On success, `canonical` is the
  * snapshot a sender stages and puts on the wire.
  */
 export function validateResultOutcome(projection: { readonly contract: string; readonly schema: unknown }, outcome: unknown): ResultOutcomeCheck {
+  if (unknownSdkResultContract(projection.contract)) {
+    return { ok: false, reason: 'contract-unknown', issues: [{ pointer: '', keyword: 'contract', message: 'Unknown SDK result contract' }], truncated: false };
+  }
   const admitted = checkResultSchema(projection.schema);
   if (!admitted.ok) {
     return { ok: false, reason: 'schema-not-admitted', bytes: admitted.bytes, issues: admitted.issues, truncated: admitted.truncated };

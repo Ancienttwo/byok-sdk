@@ -11,12 +11,12 @@ const t = crossBot(() => fixture);
 it('A delegates to B on the same device: queued -> running -> answered, one reply Turn, three events', async () => {
   fixture = await openTeam({ routeMessages: true });
   const [a, b] = await t.createBots(2) as [string, string];
-  const root = await t.host().input('ask-b', 'Ask Bot 2 to check the numbers', a);
+  const root = await t.host().input('ask-b', 'Ask Bot 2 to check the numbers', { threadId: t.host().mainThreadId(a) });
   const offer = t.host().snapshot().schemas[root]!;
   // Security: a normal Bot schema lists Bot ids only, and offers no management.
   expect(offer.properties!.delegate!.items!.properties!.to!.enum).toEqual([a, 'main', b]);
   for (const kind of ['create_bot', 'update_bot', 'delete_bot', 'create_room', 'update_room', 'team_note']) expect(offer.properties).not.toHaveProperty(kind);
-  await t.finish(root, { delegate: [{ to: b, request: 'Check the numbers "Q3"\n' }] });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Check the numbers "Q3"\n' }] });
   const rootTask = t.taskOf(root);
   const d = t.delegationOf(rootTask);
   expect(d).toMatchObject({ fromBotId: a, toBotId: b, hop: 1, status: 'queued', root, batch: rootTask, chainTurnIds: [d.id] });
@@ -52,8 +52,8 @@ it('A delegates to B on the same device: queued -> running -> answered, one repl
 it('fan-out of 2: both targets run, one batch reply Turn carries both verdicts, and the join releases one A slot', async () => {
   fixture = await openTeam({ routeMessages: true });
   const [a, b] = await t.createBots(2) as [string, string];
-  const root = await t.host().input('fan-out', 'Ask two Bots', a);
-  await t.finish(root, { delegate: [{ to: b, request: 'first' }, { to: 'main', request: 'second' }] });
+  const root = await t.host().input('fan-out', 'Ask two Bots', { threadId: t.host().mainThreadId(a) });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'first' }, { to: 'main', title: 'Task', request: 'second' }] });
   const task = t.taskOf(root);
   const first = t.delegationOf(task, 0), second = t.delegationOf(task, 1);
   expect([first, second].map(d => [d.toBotId, d.status, d.batch])).toEqual([[b, 'queued', task], ['main', 'queued', task]]);
@@ -86,11 +86,11 @@ it('fan-out of 2: both targets run, one batch reply Turn carries both verdicts, 
 it('delivers all refused items of one outcome in one refusal report Turn whose schema has no delegate', async () => {
   fixture = await openTeam({ routeMessages: true });
   const [a, b, c] = await t.createBots(3) as [string, string, string];
-  const root = await t.host().input('stale-offer', 'Ask Bots 2 and 3', a);
+  const root = await t.host().input('stale-offer', 'Ask Bots 2 and 3', { threadId: t.host().mainThreadId(a) });
   await t.running(root);
   expect(t.host().snapshot().schemas[root]!.properties!.delegate!.items!.properties!.to!.enum).toEqual(expect.arrayContaining([b, c]));
-  for (const botId of [b, c]) await t.finish(await t.host().input(`archive-${botId}`, 'Archive a Bot'), { delete_bot: [{ botId }] });
-  await t.finish(root, { delegate: [{ to: b, request: 'one' }, { to: c, request: 'two' }] });
+  for (const botId of [b, c]) await t.finish(await t.host().input(`archive-${botId}`, 'Archive a Bot', { threadId: t.host().mainThreadId() }), { delete_bot: [{ botId }] });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'one' }, { to: c, title: 'Task', request: 'two' }] });
   const task = t.taskOf(root);
   expect([t.delegationOf(task, 0), t.delegationOf(task, 1)].map(d => [d.verdict, d.reason])).toEqual([
     ['refused', 'target_archived'], ['refused', 'target_archived']]);
@@ -104,7 +104,7 @@ it('delivers all refused items of one outcome in one refusal report Turn whose s
   expect(Object.values(t.host().snapshot().turns).filter(turn => turn.source === 'bot_reply')).toEqual([expect.objectContaining({ id: reportId })]);
   expect(t.host().snapshot().budgets[root]).toMatchObject({ delegation: 1, reserved: 0 });
   // A newer schema drops the archived Bot from the enum.
-  const next = await t.host().input('after-archive', 'Ask again', a);
+  const next = await t.host().input('after-archive', 'Ask again', { threadId: t.host().mainThreadId(a) });
   expect(t.host().snapshot().schemas[next]!.properties!.delegate!.items!.properties!.to!.enum).toEqual([a, 'main']);
   await t.finish(next);
 });

@@ -1,5 +1,5 @@
 /**
- * Rules of the bot-turn-outcome.v1 contract that the K7 schema subset cannot
+ * Rules of the bot-turn-outcome.v2 contract that the K7 schema subset cannot
  * express. `validateResultOutcome` runs them after the schema check when the
  * projection names this contract. Only type imports from result-schema, so
  * result-schema can dispatch here without an import cycle.
@@ -7,7 +7,18 @@
 import type { ResultIssue } from './result-schema.js';
 import { checkRoutineSchedule, type RoutineSchedule } from './routine-schedule.js';
 
-export const BOT_TURN_OUTCOME_CONTRACT = 'bot-turn-outcome.v1';
+export const BOT_TURN_OUTCOME_CONTRACT = 'bot-turn-outcome.v2';
+/** Every version of the SDK Bot Turn outcome contract shares this prefix. */
+export const BOT_TURN_OUTCOME_CONTRACT_PREFIX = 'bot-turn-outcome.';
+
+/**
+ * A result contract id in the SDK's `bot-turn-outcome.` namespace that this build does not implement. A party refuses such
+ * an offer before it claims or validates anything: its rules would not run, so the outcome could pass the schema alone.
+ * Any other contract id is opaque to the SDK and gets the schema check only.
+ */
+export function unknownSdkResultContract(contract: string): boolean {
+  return contract.startsWith(BOT_TURN_OUTCOME_CONTRACT_PREFIX) && contract !== BOT_TURN_OUTCOME_CONTRACT;
+}
 
 const token = (key: string | number): string => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -59,7 +70,8 @@ function emptyUpdates(outcome: Record<string, unknown>, kind: string, id: string
  *   confirmable_action[*].draft.
  * - `duplicate-option-id`: an option id repeated within ask_user.
  * - `duplicate-target`: a delegate `to` repeated, this Bot included.
- * - `duplicate-local-id`: a create_bot localId repeated.
+ * - `duplicate-local-id`: a create_bot or open_thread localId repeated.
+ * - `duplicate-forward`: a forward_to_thread item that repeats the messageRef and threadId of an earlier one.
  * - `duplicate-id`: a cancel_routine routineId or cancel_delegation
  *   delegationId repeated.
  * - `duplicate-member`: a member repeated within room_call, or within one
@@ -82,6 +94,10 @@ export function botTurnOutcomeRuleIssues(outcome: unknown): ResultIssue[] {
   }
   repeatedField(outcome, 'delegate', 'to', 'duplicate-target', 'Duplicate delegation target', issues);
   repeatedField(outcome, 'create_bot', 'localId', 'duplicate-local-id', 'Duplicate localId', issues);
+  repeatedField(outcome, 'open_thread', 'localId', 'duplicate-local-id', 'Duplicate localId', issues);
+  repeats(items(outcome.forward_to_thread).map(([item, index]) => [
+    typeof item.messageRef === 'string' && typeof item.threadId === 'string' ? JSON.stringify([item.messageRef, item.threadId]) : undefined,
+    `/forward_to_thread/${index}`]), 'duplicate-forward', 'Duplicate forward', issues);
   repeatedField(outcome, 'cancel_routine', 'routineId', 'duplicate-id', 'Duplicate routineId', issues);
   repeatedField(outcome, 'cancel_delegation', 'delegationId', 'duplicate-id', 'Duplicate delegationId', issues);
   if (isObject(outcome.room_call)) repeatedMember(outcome.room_call.members, '/room_call/members', issues);

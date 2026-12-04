@@ -3,15 +3,15 @@ import { json, type Json } from './turn.js';
 
 /**
  * Bot autonomy as pure rules (#1229, owner ruling of 2026-10-31). A Bot starts in `observe`: its autonomous actions
- * (`create_routine`, a cross-Bot `delegate` and `room_call`) are recorded as would-do rows instead of being applied.
+ * (`create_routine`, a cross-Bot `delegate`, `room_call` and `open_thread`, ADR-057 D3) are recorded as would-do rows instead of being applied.
  * `messageEgress`, `confirmable_action` and `ask_user` are not autonomous actions and are never gated here.
  * Only the owner principal switches a Bot, and only for outcomes recorded after the switch (no replay).
  */
 export type Autonomy = 'observe' | 'auto';
 /** The default of a new Bot, and of a Bot row that has no autonomy field (an older ledger). */
 export const DEFAULT_AUTONOMY: Autonomy = 'observe';
-/** The three actions that observe records instead of applying. */
-export type WouldDoAction = 'create_routine' | 'delegate' | 'room_call';
+/** The actions that observe records instead of applying. */
+export type WouldDoAction = 'create_routine' | 'delegate' | 'room_call' | 'open_thread';
 /**
  * One action that an observing Bot would have taken. `id` is stable for the outcome that proposed it, so applying the
  * same outcome twice records one row. `detail` is the frozen-schema action, never a summary written by the model.

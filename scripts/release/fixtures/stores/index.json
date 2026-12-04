@@ -247,7 +247,7 @@
         "client-journal": "accepted",
         "pi-durable": "accepted",
         "keys-profile-store": "new-path-repair",
-        "bot-collaboration-ledger": "accepted"
+        "bot-collaboration-ledger": "rejected"
       }
     },
     "0.44.1": {
@@ -266,7 +266,7 @@
         "client-journal": "accepted",
         "pi-durable": "accepted",
         "keys-profile-store": "new-path-repair",
-        "bot-collaboration-ledger": "accepted"
+        "bot-collaboration-ledger": "rejected"
       }
     },
     "0.45.0": {
@@ -285,7 +285,7 @@
         "client-journal": "accepted",
         "pi-durable": "accepted",
         "keys-profile-store": "accepted",
-        "bot-collaboration-ledger": "accepted"
+        "bot-collaboration-ledger": "rejected"
       }
     },
     "0.45.1": {
@@ -304,7 +304,7 @@
         "client-journal": "accepted",
         "pi-durable": "accepted",
         "keys-profile-store": "accepted",
-        "bot-collaboration-ledger": "accepted"
+        "bot-collaboration-ledger": "rejected"
       }
     },
     "0.46.0": {
@@ -323,7 +323,7 @@
         "client-journal": "accepted",
         "pi-durable": "accepted",
         "keys-profile-store": "accepted",
-        "bot-collaboration-ledger": "accepted"
+        "bot-collaboration-ledger": "rejected"
       }
     },
     "0.46.1": {
@@ -342,7 +342,7 @@
         "client-journal": "accepted",
         "pi-durable": "accepted",
         "keys-profile-store": "accepted",
-        "bot-collaboration-ledger": "accepted"
+        "bot-collaboration-ledger": "rejected"
       }
     },
     "0.47.0": {
@@ -361,7 +361,7 @@
         "client-journal": "accepted",
         "pi-durable": "accepted",
         "keys-profile-store": "accepted",
-        "bot-collaboration-ledger": "accepted"
+        "bot-collaboration-ledger": "rejected"
       }
     },
     "0.47.1": {
@@ -380,7 +380,7 @@
         "client-journal": "accepted",
         "pi-durable": "accepted",
         "keys-profile-store": "accepted",
-        "bot-collaboration-ledger": "accepted"
+        "bot-collaboration-ledger": "rejected"
       }
     },
     "0.48.0": {
@@ -399,7 +399,7 @@
         "client-journal": "accepted",
         "pi-durable": "accepted",
         "keys-profile-store": "accepted",
-        "bot-collaboration-ledger": "accepted"
+        "bot-collaboration-ledger": "rejected"
       }
     },
     "main": {

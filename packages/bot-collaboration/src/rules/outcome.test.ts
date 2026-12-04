@@ -3,6 +3,7 @@ import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { addTurn, type Turn } from './turn';
 import { applyTurnOutcome, type OutcomePorts, type OutcomeState } from './outcome';
 import { outcomeSchema, type ContextState } from './schema';
+import { addMainThread, mainThreadId } from './threads';
 
 /** A plain slice with one Main Bot Turn and its frozen schema. The ports record what the Host would store. */
 function setup(authority: 'owner' | 'bot', channel = true) {
@@ -10,9 +11,10 @@ function setup(authority: 'owner' | 'bot', channel = true) {
     execution: { deviceId: 'device', payload: { agentRef: { agentId: 'main', profileRevision: '1' } } } };
   const state: OutcomeState & ContextState = {
     team: { bots: { main: bot }, rooms: {}, rounds: {}, seats: {}, roots: {}, notes: [], homeOperations: [] },
-    turns: {}, budgets: {}, delegations: {}, batches: {}, units: {}, replies: {}, rejected: [], audit: [], schemas: {}, cards: {}, questions: {},
+    turns: {}, budgets: {}, delegations: {}, batches: {}, units: {}, replies: {}, rejected: [], audit: [], schemas: {}, cards: {}, questions: {}, threads: {}, threadViews: {}, sequence: 0,
   };
-  const turn = addTurn(state, { id: 't1', root: 't1', source: 'user', request: 'Work', botId: 'main', hop: 0, authority });
+  addMainThread(state, 'main', 0);
+  const turn = addTurn(state, { id: 't1', root: 't1', source: 'user', request: 'Work', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority });
   // The schema is frozen for an owner Turn, so it offers management even when the stored Turn has another authority.
   state.schemas.t1 = outcomeSchema('main', state, { ...turn, authority: 'owner' });
   const log: string[] = [];
@@ -42,7 +44,7 @@ it('refuses management without owner authority, and queues no delivery without a
   const { state, ports, log } = setup('bot', false);
   applyTurnOutcome(state, 't1', 'task', { team_note: { text: 'Note' }, confirmable_action: [action] }, ports);
   expect(log).toEqual([`publish card:${hash(['task', 'confirmable_action', 0])}`]);
-  expect(state.rejected).toEqual([{ botId: 'main', taskId: 'task', action: 'team_note', reason: 'Management needs owner authority' }]);
+  expect(state.rejected).toEqual([{ botId: 'main', threadId: mainThreadId('main'), taskId: 'task', action: 'team_note', reason: 'Management needs owner authority' }]);
 });
 
 it('records an archived Bot outcome as audit only, and refuses a document outside the frozen schema', () => {

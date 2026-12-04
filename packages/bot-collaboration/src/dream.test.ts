@@ -15,6 +15,7 @@ import { TENANT_A, createHarness } from '../../../packages/cloud/src/__tests__/s
 import { seedCollaboration } from './commit-vectors.test-support';
 import { historyRowFromTurn } from './rules/context';
 import { OFFER_WAIT_MS } from './rules/sync';
+import { mainThreadId } from './rules/threads';
 
 let fixture: TestHost | undefined, bot: BotCollaboration | undefined, clock = 0;
 afterEach(async () => { await bot?.close(); await fixture?.close(); bot = fixture = undefined; });
@@ -110,7 +111,7 @@ async function finish(key: string, document: unknown = {}) {
 }
 /** One completed Turn of the Main Bot. */
 async function completedTurn(text: string) {
-  const turn = await bot!.input(text, text);
+  const turn = await bot!.input(text, text, { threadId: bot!.mainThreadId() });
   await finish(turn, {});
   await vi.waitFor(async () => { await bot!.drain(); expect(bot!.snapshot().turns[turn]?.status).toBe('succeeded'); }, { timeout: 5000 });
 }
@@ -203,13 +204,13 @@ it('offers a fresh writer with agentMemory none, keeps the Host out of its inten
   expect(Object.values(bot!.ledger.snapshot().occurrences).at(-1)).toMatchObject({ conclusion: 'cancelled' });
 
   // A Turn that user input overtook stays ahead of the mark until it ends, so no dream loses it.
-  const busy = await bot!.input('busy', 'Busy fact');
+  const busy = await bot!.input('busy', 'Busy fact', { threadId: bot!.mainThreadId() });
   await session(busy);
   const routine = await seedRoutine(bot!, 'late-routine', 'Late routine fact', { minute: 0, hour: 2, tz: ZONE });
   clock = routineOf(bot!, routine).next!.availableAt;
   await deliverRoutine(bot!, routine, clock);
   const late = Object.values(bot!.snapshot().turns).find(turn => turn.source === 'routine')!.id;
-  const user = await bot!.input('user', 'User fact');
+  const user = await bot!.input('user', 'User fact', { threadId: bot!.mainThreadId() });
   await finish(busy, {});
   await finish(user, {});
   await session(late);
@@ -272,10 +273,10 @@ it('takes the first listed template on the Bot device, falls back to the Bot tem
 it('queues behind user Turns, and a newer slot supersedes a queued dream', async () => {
   await open();
   await completedTurn('history');
-  const running = await bot!.input('busy', 'busy');
+  const running = await bot!.input('busy', 'busy', { threadId: bot!.mainThreadId() });
   await session(running);
   const dream = await due();
-  const later = await bot!.input('later', 'later');
+  const later = await bot!.input('later', 'later', { threadId: bot!.mainThreadId() });
   const sequence = (key: string) => bot!.core.intent(key)!.sequence;
   expect(sequence(later)).toBeLessThan(sequence(dream));
   expect(bot!.core.intent(dream)).toMatchObject({ phase: 'queued' });
@@ -293,7 +294,7 @@ it('queues behind user Turns, and a newer slot supersedes a queued dream', async
 
 it('reads an external history with the dream key, fits the instruction limit, and skips a day whose read fails', async () => {
   const reads: string[] = [];
-  const row = { id: 'cloud-1', root: 'cloud-1', source: 'user' as const, request: `Injected fact ${'x'.repeat(100_000)}`, hop: 0, status: 'succeeded' as const, outcomeSummary: [] };
+  const row = { id: 'cloud-1', root: 'cloud-1', threadId: mainThreadId('main'), source: 'user' as const, request: `Injected fact ${'x'.repeat(100_000)}`, hop: 0, status: 'succeeded' as const, outcomeSummary: [] };
   let fail = false;
   await open({ history: async ({ turnId }) => {
     if (!turnId.startsWith('occurrence:')) return [];
@@ -345,11 +346,11 @@ it.each(['lagging', 'empty', 'failed'] as const)('advances the dream mark only t
 it('a Turn frozen behind a submitted dream also waits out its time limit, and only then (#2334)', async () => {
   await open({ dreaming: { timeZone: ZONE, maxDurationMs: 60_000 } });
   await completedTurn('history');
-  const plain = await bot!.input('plain', 'plain');
+  const plain = await bot!.input('plain', 'plain', { threadId: bot!.mainThreadId() });
   expect(bot!.core.intent(plain)!.waitUntil).toBe(clock + OFFER_WAIT_MS);
   await finish(plain, {});
   await session(await due());
-  const behind = await bot!.input('behind', 'behind');
+  const behind = await bot!.input('behind', 'behind', { threadId: bot!.mainThreadId() });
   expect(bot!.core.intent(behind)!.waitUntil).toBe(clock + 60_000 + OFFER_WAIT_MS);
 });
 
@@ -364,7 +365,7 @@ async function unclaimedDream() {
 }
 it('user input makes a dream that no device claimed yield, keeps its window and counts it (#2334)', async () => {
   const { since } = await unclaimedDream();
-  await bot!.input('urgent', 'urgent');
+  await bot!.input('urgent', 'urgent', { threadId: bot!.mainThreadId() });
   await vi.waitFor(async () => { await bot!.drain(); expect(record()?.last).toMatchObject({ outcome: 'cancelled', reason: 'user_input' }); }, { timeout: 5000 });
   expect(record()).toMatchObject({ since, userInputCancels: 1 });
 });
@@ -378,7 +379,7 @@ it('a claim that wins against the yield is not interrupted, and the dream ends a
     await vi.waitFor(() => expect(fixture!.adapter.sessions.has(id)).toBe(true), { timeout: 5000 });
     return cancel(id, reason, options);
   });
-  await bot!.input('urgent', 'urgent');
+  await bot!.input('urgent', 'urgent', { threadId: bot!.mainThreadId() });
   await finish(key, undefined);
   expect(calls).toEqual([[taskId, 'user_input', { ifUnclaimed: true }]]);
   expect(record()?.last).toMatchObject({ outcome: 'succeeded' });

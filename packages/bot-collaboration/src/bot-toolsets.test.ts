@@ -48,13 +48,13 @@ it('keeps per-Bot toolsets on a shared Pi model after refresh and persona edits,
   await bot.applyTeam({ revision: 1, bots: [main, peer] });
   await bot.personaReady('main', '1');
   await bot.personaReady('peer', '1');
-  const frozen = await bot.input('before', 'Read quotes', 'main');
+  const frozen = await bot.input('before', 'Read quotes', { threadId: bot.mainThreadId('main') });
   const earlier = bot.core.intent(frozen)?.execution;
   expect(earlier?.payload).toMatchObject({ requiredSkills: ['review'], requiredToolsets: ['quotes.read'] });
 
   const assertNextOffers = async (key: string) => {
-    const selected = await bot.input(`${key}-main`, 'Read quotes', 'main');
-    const unselected = await bot.input(`${key}-peer`, 'Write a summary', 'peer');
+    const selected = await bot.input(`${key}-main`, 'Read quotes', { threadId: bot.mainThreadId('main') });
+    const unselected = await bot.input(`${key}-peer`, 'Write a summary', { threadId: bot.mainThreadId('peer') });
     expect(bot.core.intent(selected)?.execution.payload.requiredToolsets).toEqual(['quotes.read']);
     expect(bot.core.intent(unselected)?.execution.payload).toBeDefined();
     expect(bot.core.intent(unselected)?.execution.payload).not.toHaveProperty('requiredToolsets');

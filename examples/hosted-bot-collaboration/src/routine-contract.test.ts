@@ -1,3 +1,5 @@
+import { addRoutineThread } from '@byok-sdk/bot-collaboration/rules';
+import { withMainThread } from './threads.test-support';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, it, expect } from 'vitest';
 import type { DeviceTerminal, TaskAttempt } from '@byok-sdk/cloud';
@@ -11,6 +13,7 @@ import { openStore, POSTGRES_URL } from './postgres.test-support';
 import type { TaskEvidence } from './reconcile';
 import { hostedRoutineCommands, loadSlice, writeSlice } from './routines';
 import { inSchema, lockScope } from './transaction';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
 let opened: Awaited<ReturnType<typeof openStore>> | undefined;
 const store = () => opened!.store;
@@ -43,6 +46,7 @@ async function hostedSubject(): Promise<RoutineSubject> {
       revision, readyRevision: revision, execution: structuredClone(execution),
       // The routine vectors run the autonomous action itself, and a new Bot starts in `observe` (#1229).
       autonomy: 'auto' };
+    withMainThread(state, 'main');
   });
   await store().bindDevice(scope, 'device');
   const submitter = new HostedSubmitter(opened!.pool, store().schema, { port: () => fakePort(), now: () => clock, leaseMs: 60_000, backoffMs: 1000 });
@@ -61,17 +65,22 @@ async function hostedSubject(): Promise<RoutineSubject> {
     at: now => { clock = now; },
     change: edit => store().seed(scope, edit),
     retire: async turnId => { await query(`INSERT INTO ${table('retired_identity')} (scope, kind, identity) VALUES ($1, 'row', $2)`, [storedKey(scope), hash(['turn', turnId])]); },
-    addRoutine: (owner, schedule) => inSchema(opened!.pool, store().schema, async client => {
-      await lockScope(client, storedKey(scope));
-      const slice = await loadSlice(client, storedKey(scope)), commands = hostedRoutineCommands(slice, clock);
-      const definition = createDefinition(commands.list(), owner, taskId(`seed:${owner}`, 0), 0, { localId: 'new_routine_1', schedule, prompt: 'Daily report' }, 'bot');
-      commands.create(definition);
-      await writeSlice(client, storedKey(scope), slice);
-      return definition.id;
-    }),
+    addRoutine: async (owner, schedule) => {
+      const id = await inSchema(opened!.pool, store().schema, async client => {
+        await lockScope(client, storedKey(scope));
+        const slice = await loadSlice(client, storedKey(scope)), commands = hostedRoutineCommands(slice, clock);
+        const definition = createDefinition(commands.list(), owner, taskId(`seed:${owner}`, 0), 0, { localId: 'new_routine_1', schedule, prompt: 'Daily report' }, 'bot');
+        commands.create(definition);
+        await writeSlice(client, storedKey(scope), slice);
+        return definition.id;
+      });
+      // D8: a routine has its thread from creation, as the store's own create paths add it.
+      await store().seed(scope, state => { addRoutineThread(state, owner, id, 'Daily report', clock); });
+      return id;
+    },
     input: async (key, request) => {
-      const result = await store().commit(scope, { scope, commandId: hash(['input', 'main', key]),
-        command: { kind: 'input', botId: 'main', key, request, sender: 'owner' } }, hostClock);
+      const result = await store().commit(scope, { scope, commandId: hash(['input', mainThreadId('main'), key]),
+        command: { kind: 'input', threadId: mainThreadId('main'), key, request, sender: 'owner' } }, hostClock);
       await run();
       return turnOf(result);
     },

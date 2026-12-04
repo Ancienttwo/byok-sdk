@@ -4,14 +4,15 @@ import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/t
 import { template } from './k4-fixtures.test-support';
 import { BotCollaboration } from './host';
 import type { ContextTurn } from './schema';
+import { mainThreadId } from './rules/threads';
 import { botLedgerOptions } from './compaction';
 
 let fixture: TestHost | undefined, bot: BotCollaboration | undefined;
 afterEach(async () => { await bot?.close(); await fixture?.close(); bot = fixture = undefined; });
 
 const INJECTED: ContextTurn[] = [
-  { id: 'cloud-1', root: 'cloud-1', source: 'user', request: 'Injected earlier request', hop: 0, status: 'succeeded', conclusion: 'succeeded', outcomeSummary: [] },
-  { id: 'cloud-2', root: 'cloud-2', source: 'user', request: 'Injected later request', hop: 0, status: 'succeeded', outcomeSummary: ['ask_user'], reply: 'Injected reply text' },
+  { id: 'cloud-1', root: 'cloud-1', threadId: mainThreadId('main'), source: 'user', request: 'Injected earlier request', hop: 0, status: 'succeeded', conclusion: 'succeeded', outcomeSummary: [] },
+  { id: 'cloud-2', root: 'cloud-2', threadId: mainThreadId('main'), source: 'user', request: 'Injected later request', hop: 0, status: 'succeeded', outcomeSummary: ['ask_user'], reply: 'Injected reply text' },
 ];
 /** Real SQLite HostLedger, embedded server, HTTP and daemon. The history authority is a scripted function. */
 const PACKED = INJECTED.map(({ id, root, source, request, hop, status, conclusion, outcomeSummary, reply }) => ({
@@ -31,8 +32,8 @@ function contextOf(host: BotCollaboration, turnId: string): { history: { recent:
 it('#606 acceptance 4: the ContextPack has the injected history, and the collaboration state stores none of it', async () => {
   const reads: Array<{ botId: string; turnId: string }> = [];
   const { fixture, bot } = await open(async input => { reads.push(input); return INJECTED; });
-  const first = await bot.input('k1', 'First');
-  expect(reads).toEqual([{ botId: 'main', turnId: first }]);
+  const first = await bot.input('k1', 'First', { threadId: bot.mainThreadId() });
+  expect(reads).toEqual([{ botId: 'main', threadId: mainThreadId('main'), turnId: first }]);
   expect(contextOf(bot, first).history.recent).toEqual(PACKED);
   expect(bot.snapshot().turns[first]!.historyDigest).toBe(hash(canonical(INJECTED)));
   // #1318: the digest covers the reply text.
@@ -47,7 +48,7 @@ it('#606 acceptance 4: the ContextPack has the injected history, and the collabo
   await vi.waitFor(async () => { await bot.drain(); expect(fixture.adapter.sessions.has(bot.core.intent(first)!.taskId)).toBe(true); });
   fixture.adapter.sessions.get(bot.core.intent(first)!.taskId)!.finish({});
   await vi.waitFor(async () => { await bot.drain(); expect(bot.snapshot().turns[first]!.status).toBe('succeeded'); });
-  const second = await bot.input('k2', 'Second');
+  const second = await bot.input('k2', 'Second', { threadId: bot.mainThreadId() });
   expect(contextOf(bot, second).history.recent.map(row => (row as { meta: { id: string } }).meta.id)).toEqual(['cloud-1', 'cloud-2']);
 });
 
@@ -58,7 +59,7 @@ it('leaves a Turn queued while its history read fails or returns another shape, 
     if (mode === 'offline') throw new Error('authority offline');
     return (mode === 'bad' ? [{ id: 'bad' }] : mode === 'badReply' ? [INJECTED[0], { ...INJECTED[1], reply: 1 }] : INJECTED) as readonly ContextTurn[];
   });
-  const turnId = await bot.input('k1', 'First');
+  const turnId = await bot.input('k1', 'First', { threadId: bot.mainThreadId() });
   expect(bot.core.intent(turnId)).toBeUndefined();
   expect(bot.snapshot().turns[turnId]).toMatchObject({ status: 'queued' });
   for (const bad of ['bad', 'badReply'] as const) {
@@ -74,11 +75,11 @@ it('leaves a Turn queued while its history read fails or returns another shape, 
 it('counts a history read still open after historyTimeoutMs as failed, so the Turn stays queued and the Host keeps working', async () => {
   let stall = true;
   const { bot } = await open(async () => stall ? new Promise<never>(() => {}) : INJECTED, 50);
-  const turnId = await bot.input('k1', 'First');
+  const turnId = await bot.input('k1', 'First', { threadId: bot.mainThreadId() });
   expect(bot.core.intent(turnId)).toBeUndefined();
   expect(bot.snapshot().turns[turnId]).toMatchObject({ status: 'queued' });
   // The exclusive queue is free: another input still commits while the authority stalls.
-  const other = await bot.input('k2', 'Second');
+  const other = await bot.input('k2', 'Second', { threadId: bot.mainThreadId() });
   expect(bot.core.intent(other)).toBeUndefined();
   stall = false;
   await bot.drain();

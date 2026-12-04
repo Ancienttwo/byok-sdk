@@ -13,6 +13,7 @@ import { TeamModeError, type TeamSnapshot, type TeamSnapshotBot } from './rules/
 import { outcomeSchema, type ContextTurn } from './schema';
 import { roomFields } from './rules/rooms';
 import { applyManagement } from './team';
+import { mainThreadId } from './rules/threads';
 import { openTeam, type TestTeam } from './__tests__/team.test-support';
 import { seedCollaboration } from './commit-vectors.test-support';
 
@@ -26,7 +27,7 @@ afterEach(async () => {
 });
 
 const INJECTED: ContextTurn[] = [
-  { id: 'cloud-1', root: 'cloud-1', source: 'user', request: 'Injected request', hop: 0, status: 'succeeded', conclusion: 'succeeded', outcomeSummary: [] },
+  { id: 'cloud-1', root: 'cloud-1', threadId: mainThreadId('main'), source: 'user', request: 'Injected request', hop: 0, status: 'succeeded', conclusion: 'succeeded', outcomeSummary: [] },
 ];
 const bot = (id: string, fields: Partial<TeamSnapshotBot> = {}): TeamSnapshotBot =>
   ({ id, name: id, role: 'Helper', persona: `Persona ${id}`, model: 'default', mainBot: false, ...fields });
@@ -52,7 +53,7 @@ it('#739 Q4c: runs with an external team and an external history, and keeps no l
   await host.applyTeam(snapshot(1, MAIN, bot('helper')));
   expect(host.snapshot().team.homeOperations.map(op => op.botId).sort()).toEqual(['helper', 'main']);
   await ready(host, ['main', 'helper']);
-  const turnId = await host.input('k1', 'Hello');
+  const turnId = await host.input('k1', 'Hello', { threadId: host.mainThreadId() });
   await vi.waitFor(async () => { await host.drain(); expect(host.core.intent(turnId)).toBeDefined(); }, { timeout: 5000 });
   const instruction = host.core.intent(turnId)!.execution.payload.instruction;
   if (typeof instruction !== 'string') throw new Error('Expected an inline instruction');
@@ -111,7 +112,7 @@ it('refuses create_bot, update_bot and delete_bot from an outcome in external te
     update_bot: [{ botId: 'main', persona: 'Other' }], delete_bot: [{ botId: 'main' }], team_note: { text: 'Note' } } as unknown as BotTurnOutcome;
   applyManagement(state, 'main', 'task-1', outcome, { default: template('device', 'main') }, (kind, work) => {
     try { work(); } catch (cause) { refused[kind] = (cause as Error).message; }
-  });
+  }, 0);
   expect(refused).toEqual(Object.fromEntries(['create_bot', 'update_bot', 'delete_bot'].map(kind => [kind, `external_team: ${kind} is owned by the team authority`])));
   expect(state.team.bots.main).toMatchObject({ archived: false, persona: '', revision: '1' });
   expect(state.team.notes.map(note => note.text)).toEqual(['Note']);
@@ -146,9 +147,9 @@ it('#1357: setModels re-projects the templates, a later freeze uses them, a froz
   const host = personaHost({ default: OLD });
   await host.applyTeam(snapshot(1, HOST_MAIN));
   await host.personaReady('main', '5');
-  const before = profile(host, 'main'), first = await host.input('k1', 'Hello'), queued = await host.input('k2', 'Queued');
+  const before = profile(host, 'main'), first = await host.input('k1', 'Hello', { threadId: host.mainThreadId() }), queued = await host.input('k2', 'Queued', { threadId: host.mainThreadId() });
   await host.setModels({ default: NEW });
-  const later = await host.input('k3', 'Later');
+  const later = await host.input('k3', 'Later', { threadId: host.mainThreadId() });
   const agentRef = { agentId: 'main', profileRevision: '5' };
   for (const turnId of [first, queued]) {
     const execution = frozen(host, turnId);
@@ -170,7 +171,7 @@ it('#1357: refuses setModels with a template outside the read-only toolsets, and
   await expect(host.setModels({ default: NEW, other: bad })).rejects.toThrow('not declared read-only by the Host: write');
   expect(host.snapshot()).toEqual(before);
   // The models still name `spare`, so the helper freezes with its old template.
-  const turnId = await host.input('k1', 'Hello', 'helper');
+  const turnId = await host.input('k1', 'Hello', { threadId: host.mainThreadId('helper') });
   const execution = frozen(host, turnId);
   expect(execution).toMatchObject({ deviceId: 'device', payload: { agentRef: { agentId: 'helper', profileRevision: '1' } } });
   expect(execution?.payload).not.toHaveProperty('requiredToolsets');
@@ -189,7 +190,7 @@ it('#1357: a missing template holds only that Bot, a suspended one too, across s
   expect(host.snapshot().team.bots.helper?.execution).toEqual(previous);
   expect(previous.payload).not.toHaveProperty('requiredToolsets');
   await host.applyTeam(snapshot(3, HOST_MAIN, HELPER));
-  const held = await host.input('k1', 'Hello', 'helper'), other = await host.input('k2', 'Hello');
+  const held = await host.input('k1', 'Hello', { threadId: host.mainThreadId('helper') }), other = await host.input('k2', 'Hello', { threadId: host.mainThreadId() });
   expect(host.snapshot().turns[held]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable model: spare' });
   expect(frozen(host, held)).toBeUndefined();
   expect(frozen(host, other)).toBeDefined();
@@ -220,7 +221,7 @@ it('refuses create_room and update_room from an outcome in the external rooms mo
   const outcome = { create_room: [{ localId: 'new_room_1', name: 'New', members: ['main'] }], update_room: [{ roomId: 'r', name: 'S' }] } as unknown as BotTurnOutcome;
   applyManagement(state, 'main', 'task-1', outcome, { default: template('device', 'main') }, (kind, work) => {
     try { work(); } catch (cause) { refused[kind] = (cause as Error).message; }
-  });
+  }, 0);
   expect(refused).toEqual(Object.fromEntries(['create_room', 'update_room'].map(kind => [kind, `external_rooms: ${kind} is owned by the team authority`])));
   expect(Object.values(state.team.rooms).map(room => room.name)).toEqual(['R']);
   const schema = JSON.stringify(outcomeSchema('main', state, state.turns.t1));
