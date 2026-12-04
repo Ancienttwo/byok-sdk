@@ -224,6 +224,28 @@ describe('WatchHub checks and the inbox (ADR-059 D2, D5, D6)', () => {
   });
 });
 
+describe('WatchHub generations (ADR-059 D5)', () => {
+  it('retires the previous hub after an upgrade instead of letting it keep checking', async () => {
+    const h = harness(SOURCES, hkt('2026-12-24', '10:02'));
+    await h.put('w1', put(1, quoteConfig()));
+    const old = h.state();
+    expect(old.alarm).toBe(hkt('2026-12-24', '10:05'));
+    // cloudflare_upgrade_template redeploys with the next generation; the vars of every instance change with it.
+    h.env['BYOK_WATCH_GENERATION'] = '2';
+    h.now = hkt('2026-12-24', '10:05');
+    old.alarm = null;
+    await h.hub().alarm();
+    expect(h.calls).toHaveLength(0);
+    expect(old.alarm).toBeNull();
+    expect(old.db.prepare('SELECT COUNT(*) AS n FROM watches').get()).toEqual({ n: 0 });
+    // The Worker now routes to the generation 2 hub, which starts empty.
+    const status = await h.status();
+    expect(status.body.generation).toBe(2);
+    expect(status.body.watches).toEqual([]);
+    expect(h.gets.at(-1)).toBe(`${h.env['BYOK_WATCH_BINDING_ID']}:2`);
+  });
+});
+
 describe('WatchHub admin writes (ADR-059 D1, D5)', () => {
   it('refuses stale versions and a changed config under the same version', async () => {
     const h = harness(SOURCES, Date.UTC(2026, 11, 24, 0, 0, 30));

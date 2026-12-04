@@ -55,7 +55,7 @@ interface WatchRow {
   readonly run: string;
   [column: string]: SqlValue;
 }
-interface MetaRow { readonly day: string; readonly checks: number; readonly row_writes: number; readonly alarms: number; readonly last_seq: number; [column: string]: SqlValue }
+interface MetaRow { readonly generation: number; readonly day: string; readonly checks: number; readonly row_writes: number; readonly alarms: number; readonly last_seq: number; [column: string]: SqlValue }
 interface InboxRow { readonly seq: number; readonly watch_id: string; readonly version: number; readonly checked_at: number; readonly as_of: number; readonly value: number; readonly previous: number | null; [column: string]: SqlValue }
 
 /**
@@ -66,15 +66,15 @@ interface InboxRow { readonly seq: number; readonly watch_id: string; readonly v
  *   schedulable. No secondary index: an index would add a billed row write to
  *   every check, and at most {@link WATCH_HUB_ROWS_MAX} rows are scanned.
  * - `inbox`: unacknowledged hits by `seq`.
- * - `meta`: one row; the UTC day's counters and `last_seq`, the issuer of
- *   `seq`, so seqs stay monotonic within a generation even after an ack
- *   drained the inbox.
+ * - `meta`: one row; the binding generation this instance serves, the UTC
+ *   day's counters and `last_seq`, the issuer of `seq`, so seqs stay
+ *   monotonic within a generation even after an ack drained the inbox.
  */
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS watches (id TEXT PRIMARY KEY, version INTEGER NOT NULL, config TEXT NOT NULL, state TEXT NOT NULL, next_check_at INTEGER, run TEXT NOT NULL) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS inbox (seq INTEGER PRIMARY KEY, watch_id TEXT NOT NULL, version INTEGER NOT NULL, checked_at INTEGER NOT NULL, as_of INTEGER NOT NULL, value REAL NOT NULL, previous REAL)`,
-  `CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK (id = 1), day TEXT NOT NULL, checks INTEGER NOT NULL, row_writes INTEGER NOT NULL, alarms INTEGER NOT NULL, last_seq INTEGER NOT NULL)`,
-  `INSERT OR IGNORE INTO meta (id, day, checks, row_writes, alarms, last_seq) VALUES (1, '', 0, 0, 0, 0)`,
+  `CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK (id = 1), generation INTEGER NOT NULL, day TEXT NOT NULL, checks INTEGER NOT NULL, row_writes INTEGER NOT NULL, alarms INTEGER NOT NULL, last_seq INTEGER NOT NULL)`,
+  `INSERT OR IGNORE INTO meta (id, generation, day, checks, row_writes, alarms, last_seq) VALUES (1, 0, '', 0, 0, 0, 0)`,
 ];
 
 const utcDay = (instant: number): string => new Date(instant).toISOString().slice(0, 10);
@@ -119,6 +119,7 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
       const url = new URL(request.url);
       const match = matchWatchRoute(request.method, url.pathname);
       if ('miss' in match) return match.miss === 404 ? routeError(404, 'not_found', 'no such route') : routeError(405, 'method_not_allowed', 'method not allowed');
+      if (!(await this.#current(deployment.generation))) return routeError(404, 'not_found', 'this hub belongs to a retired generation');
       switch (match.route) {
         case 'inbox': return this.#inbox(url, deployment);
         case 'ack': return this.#ack(request);
@@ -139,6 +140,8 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
      * the reads were in flight keeps that change and drops its reading.
      */
     async alarm(): Promise<void> {
+      const deployment = readDeployment(this.#env);
+      if (!deployment || !(await this.#current(deployment.generation))) return;
       const now = deps.now();
       const due = this.#sql.exec<WatchRow>(
         `SELECT * FROM watches WHERE next_check_at IS NOT NULL AND next_check_at <= ? ORDER BY next_check_at, id LIMIT ?`,
@@ -348,6 +351,32 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
     }
 
     // -- storage ---------------------------------------------------------------
+
+    /**
+     * Whether this instance serves the deployed generation (D5). The first
+     * request claims the generation it was addressed with (the Worker names
+     * the instance by it). After an upgrade the vars carry the next generation
+     * and the Worker routes to a new hub; this one, already drained by the
+     * Host, retires at its next alarm or request: it deletes its watches and
+     * inbox and its alarm, so an old generation never keeps checking.
+     */
+    async #current(generation: number): Promise<boolean> {
+      const claimed = this.#meta().generation;
+      if (claimed === generation) return true;
+      if (claimed === 0) {
+        this.#sql.exec(`UPDATE meta SET generation = ? WHERE id = 1`, generation).toArray();
+        return true;
+      }
+      this.#ctx.storage.transactionSync(() => {
+        this.#sql.exec(`DELETE FROM watches`).toArray();
+        this.#sql.exec(`DELETE FROM inbox`).toArray();
+      });
+      await this.#ctx.storage.deleteAlarm();
+      for (const socket of this.#ctx.getWebSockets()) {
+        try { socket.close(1000, 'retired'); } catch { /* already closed */ }
+      }
+      return false;
+    }
 
     #row(id: string): WatchRow | undefined {
       return this.#sql.exec<WatchRow>(`SELECT * FROM watches WHERE id = ?`, id).toArray()[0];

@@ -186,6 +186,34 @@ describe('nextWatchCheck cost and DST', () => {
     // 2026-11-01 01:00-02:00 repeats: points move forward by one minute through it.
     expect(iso(nextWatchCheck(everyMinute, NY, Date.parse('2026-11-01T05:30:00Z')))).toBe('2026-11-01T05:31:00.000Z');
   });
+  it('keeps the gap-shifted points of a session inside a spring-forward gap', () => {
+    // A Sunday session 02:00-03:00 on 2027-03-14: 02:01-02:59 do not exist and resolve to 03:01-03:59 EDT,
+    // after the 03:00 EDT point (07:00Z). Wall-clock order is not instant order here.
+    const gap: WatchSourceDescriptor = { ...NY, id: 'gap', calendar: { ...NY.calendar, sessions: [{ from: '02:00', to: '03:00' }] } };
+    const config = { ...everyMinute, source: { id: 'gap', params: {} } };
+    expect(iso(nextWatchCheck(config, gap, Date.parse('2027-03-14T06:00:00Z')))).toBe('2027-03-14T07:00:00.000Z');
+    expect(iso(nextWatchCheck(config, gap, Date.parse('2027-03-14T07:00:00Z')))).toBe('2027-03-14T07:01:00.000Z');
+    expect(iso(nextWatchCheck(config, gap, Date.parse('2027-03-14T07:58:00Z')))).toBe('2027-03-14T07:59:00.000Z');
+    expect(iso(nextWatchCheck(config, gap, Date.parse('2027-03-14T07:59:00Z')))).toBe('2027-03-15T06:00:00.000Z');
+  });
+  it('matches resolving every point one by one on DST days', () => {
+    const shown = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const wallOf = (instant: number) => shown.format(instant).replace(', ', 'T');
+    for (const day of ['2026-03-08', '2026-11-01', '2027-03-14']) {
+      const midnight = Date.parse(`${day}T00:00:00Z`);
+      // The routine rule, minute by minute: the earliest valid instant; a skipped minute moves later by the gap (EST offset).
+      const instants: number[] = [];
+      for (let m = 0; m < 1440; m += 1) {
+        const wall = new Date(midnight + m * 60_000).toISOString().slice(0, 16);
+        const valid = [4, 5].map(h => midnight + m * 60_000 + h * 3_600_000).filter(i => wallOf(i) === wall);
+        instants.push(valid.length ? Math.min(...valid) : midnight + m * 60_000 + 5 * 3_600_000);
+      }
+      for (let t = Date.parse(`${day}T05:00:00Z`); t < Date.parse(`${day}T08:30:00Z`); t += 3 * 60_000 + 17_000) {
+        const best = Math.min(...instants.filter(i => i > t));
+        expect([new Date(t).toISOString(), iso(nextWatchCheck(everyMinute, NY, t))]).toEqual([new Date(t).toISOString(), new Date(best).toISOString()]);
+      }
+    }
+  });
   it('stays far inside the 10 ms per-invocation CPU budget', () => {
     const start = performance.now();
     let after = Date.parse('2026-12-03T10:00:30Z');

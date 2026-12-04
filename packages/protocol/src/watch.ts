@@ -470,29 +470,44 @@ export function nextWatchCheck(config: WatchConfig, source: WatchSourceDescripto
 }
 
 /**
- * The first of one day's check points that resolves after `after`, or null.
+ * The earliest of one day's check points that resolves after `after`, or null.
  * CPU matters here: the Worker calls this once per check inside a 10 ms
  * invocation budget (ADR-059 D5), and each zone resolution costs several Intl
- * calls. Resolution is monotonic in wall time, so: resolve the day's first and
- * last points; when they are exactly their wall-clock distance apart the day
- * has no offset change between them and every point is arithmetic; otherwise
- * (a DST day) binary-search with real resolutions. At most about 2 + log2(1440)
- * resolutions per day.
+ * calls, so a day costs at most about 2 + log2(1440) resolutions.
+ *
+ * Within a day a point resolves with the offset in force before the day's
+ * offset change or with the one after it, and which one is monotonic in wall
+ * time: a point inside a spring-forward gap moves later by the gap (still the
+ * earlier offset), a repeated time takes the earlier instant (still the
+ * earlier offset). So: read the two offsets from the first and last points;
+ * when equal every point is arithmetic; otherwise binary-search the first
+ * point that resolves with the later offset, and take the earliest qualifying
+ * instant of each arithmetic run. Instants need not be monotonic across the
+ * two runs (gap points resolve after the gap's end), hence the minimum.
  */
 function firstPointAfter(tz: string, midnight: number, minutes: readonly number[], after: number): number | null {
-  const first = minutes[0]!, last = minutes.at(-1)!;
-  const lastAt = zonedInstant(tz, midnight + last * MINUTE_MS).instant;
-  if (lastAt <= after) return null;
-  const firstAt = zonedInstant(tz, midnight + first * MINUTE_MS).instant;
-  if (firstAt > after) return firstAt;
-  const linear = lastAt - firstAt === (last - first) * MINUTE_MS;
-  const resolve = (i: number) => linear ? firstAt + (minutes[i]! - first) * MINUTE_MS : zonedInstant(tz, midnight + minutes[i]! * MINUTE_MS).instant;
-  let lo = 0, hi = minutes.length - 1; // invariant: resolve(lo) <= after < resolve(hi)
+  const local = (i: number) => midnight + minutes[i]! * MINUTE_MS;
+  const n = minutes.length;
+  const before = local(0) - zonedInstant(tz, local(0)).instant;
+  const later = local(n - 1) - zonedInstant(tz, local(n - 1)).instant;
+  /** Earliest instant `local(i) - offset > after` over i in [from, n_to); arithmetic, so monotonic. */
+  const earliest = (from: number, to: number, offset: number): number | null => {
+    if (from >= to || local(to - 1) - offset <= after) return null;
+    let lo = from - 1, hi = to - 1; // local(hi) - offset > after; lo is below the run or does not qualify
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (local(mid) - offset > after) hi = mid; else lo = mid;
+    }
+    return local(hi) - offset;
+  };
+  if (before === later) return earliest(0, n, before);
+  let lo = 0, hi = n - 1; // point lo resolves with `before`, point hi with `later`
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1;
-    if (resolve(mid) > after) hi = mid; else lo = mid;
+    if (local(mid) - zonedInstant(tz, local(mid)).instant === later) hi = mid; else lo = mid;
   }
-  return hi === minutes.length - 1 ? lastAt : resolve(hi);
+  const a = earliest(0, hi, before), b = earliest(hi, n, later);
+  return a === null ? b : b === null ? a : Math.min(a, b);
 }
 
 /** The local trading date (`YYYY-MM-DD`) of an instant in the source's zone: the key of the `pctMove` day base (D2). */
