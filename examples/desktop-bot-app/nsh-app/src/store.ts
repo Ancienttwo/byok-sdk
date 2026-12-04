@@ -725,22 +725,49 @@ export function noteWidgetDetailFocus(inside: boolean): void {
 }
 
 /**
- * The one way the detail panel closes. The focus goes back to its card's Expand button (`RestoreFocus`, if that is
- * still mounted) when `handBack` is set, and when the focus was inside the panel, whose focused control unmounts with
- * it (DESIGN.md §12, #2702 D11). A close the user started elsewhere leaves the focus where it is.
+ * What closed the detail panel: its own Close button or the `Sheet`'s dismissal (`"close"`), closing the inspector it
+ * showed in (`"hide"`), or another inspector tab that replaced it (`{ tab }`).
  */
-function endWidgetDetail(handBack: boolean): void {
+type WidgetDetailEnd = "close" | "hide" | { readonly tab: InspectorTab };
+
+/**
+ * A request for the keyboard focus on an inspector tab: the tab that replaced the detail panel while the focus was
+ * inside it. The tab claims it once it mounts (`claimInspectorTabFocus`); a new request is a new object.
+ */
+const inspectorTabFocusSignal = signal<{ readonly tab: InspectorTab } | null>(null);
+let inspectorTabFocusClaimed: { readonly tab: InspectorTab } | null = null;
+
+/**
+ * True once per focus request for `tab`: the inspector tab that sees it (tracked, so a tab mounted after the request
+ * sees it too) takes the focus.
+ */
+export function claimInspectorTabFocus(tab: InspectorTab): boolean {
+  const request = inspectorTabFocusSignal();
+  if (request === null || request === inspectorTabFocusClaimed || request.tab !== tab) return false;
+  inspectorTabFocusClaimed = request;
+  return true;
+}
+
+/**
+ * The one way the detail panel closes (DESIGN.md §12, §22, #2702 D11). Its own Close gives the focus back to its
+ * card's opener (Expand, Open report: `RestoreFocus`, if that is still mounted). A close the user started elsewhere
+ * moves the focus only when it was inside the panel, whose focused control unmounts with it: closing the inspector
+ * gives it back to the opener, and another inspector tab takes it itself, as a tab list does (ARIA tabs pattern).
+ * Otherwise the focus stays where it is.
+ */
+function endWidgetDetail(end: WidgetDetailEnd): void {
   const current = untracked(() => widgetDetailSignal());
   if (current === null || !current.open) return;
   const focused = widgetDetailFocused;
   widgetDetailFocused = false;
   widgetDetailSignal.set({ ...current, open: false });
-  if (handBack || focused) current.restoreFocus();
+  if (end === "close" || (focused && end === "hide")) current.restoreFocus();
+  else if (focused && typeof end === "object") inspectorTabFocusSignal.set({ tab: end.tab });
 }
 
 /** The panel's Close button and the `Sheet`'s dismissal: closes the detail panel and gives the focus back to Expand. */
 export function closeWidgetDetail(): void {
-  endWidgetDetail(true);
+  endWidgetDetail("close");
 }
 
 /** Forgets the detail panel: its widget left the transcript, or the transcript unmounted. */
@@ -749,12 +776,13 @@ export function dropWidgetDetail(): void {
 }
 
 /**
- * Another inspector tab (`mod+alt+1..3`), or closing the inspector (`mod+alt+i`, Hide Inspector), replaces a detail
- * panel that shows there; with the focus inside it, the focus goes back to Expand, as from its Close button.
+ * Another inspector tab (`mod+alt+1..3`, the inspector's tabs), or closing the inspector (`mod+alt+i`, Hide
+ * Inspector), replaces a detail panel that shows there; with the focus inside it, the focus goes to that tab, or back
+ * to Expand as from its Close button when the inspector closes.
  */
-function leaveWidgetDetailInInspector(): void {
+function leaveWidgetDetailInInspector(end: Exclude<WidgetDetailEnd, "close">): void {
   if (!untracked(widgetDetailInInspector)) return;
-  endWidgetDetail(false);
+  endWidgetDetail(end);
 }
 
 /** Dismisses the first-run agent picker for the rest of the current session. */
@@ -862,7 +890,7 @@ export function toggleInspector(): void {
       return;
     }
     const open = untracked(inspector) !== null;
-    leaveWidgetDetailInInspector();
+    leaveWidgetDetailInInspector("hide");
     inspectorSignal.set(open ? null : "activity");
   });
 }
@@ -871,7 +899,7 @@ export function toggleInspector(): void {
 export function showInspectorTab(tab: InspectorTab): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
-    leaveWidgetDetailInInspector();
+    leaveWidgetDetailInInspector({ tab });
     inspectorSignal.set(tab);
   });
 }

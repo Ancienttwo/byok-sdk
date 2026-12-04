@@ -656,22 +656,25 @@ describe("the detail panel in the app's inspector (#2702 D11)", () => {
     expect(app.shows("id:inspector >> role:table[Data connection]")).toBe(true);
   });
 
-  test("at 1200 pt mod+alt+1..3 with the focus inside the details shows that tab and gives the focus back to Expand", async () => {
+  test("at 1200 pt mod+alt+1..3 with the focus inside the details shows that tab and gives it the focus", async () => {
     const tabs = [
-      ["mod+alt+1", "activity"],
-      ["mod+alt+2", "profile"],
-      ["mod+alt+3", "memory"],
+      ["mod+alt+1", "activity", "right", "profile"],
+      ["mod+alt+2", "profile", "right", "memory"],
+      ["mod+alt+3", "memory", "left", "profile"],
     ] as const;
-    for (const [keys, tab] of tabs) {
+    for (const [keys, tab, arrow, next] of tabs) {
       const app = await openApp(1200);
       await focusInsideDetails(app);
       await app.keyboard.press(keys);
       await app.waitFor("id:widget-inspector-panel", { state: "gone" });
       expect(app.accessibility(`id:inspector-tab-${tab}`)?.selected).toBe(true);
-      // The focus is on the Expand button (DESIGN.md §12), not on the unmounted panel: Return opens the details again.
+      // The focus is on the newly selected tab (ARIA tabs pattern, DESIGN.md §12), not on Expand or the unmounted
+      // panel: an arrow key moves along the inspector's tab list, and Return opens no details.
+      await app.keyboard.press(arrow);
+      expect(app.accessibility(`id:inspector-tab-${next}`)?.selected).toBe(true);
       await app.keyboard.press("enter");
-      await app.waitFor("id:inspector >> id:widget-inspector-panel");
-      expect(app.shows("id:inspector >> role:table[Data connection]")).toBe(true);
+      expect(app.accessibility(`id:inspector-tab-${next}`)?.selected).toBe(true);
+      expect(app.shows("id:widget-inspector-panel")).toBe(false);
     }
   });
 

@@ -509,6 +509,37 @@ describe("a report in the app's transcript and inspector (#2702 D11, ADR-056 D8)
     await app.waitFor(`id:inspector >> id:widget-inspector-panel >> role:header[${TEXT.title}]`);
   });
 
+  /** Open report, then the keyboard into the full view: Shift-Tab reaches the window's last stop, its Technical details. */
+  async function focusInsideReport(app: App): Promise<void> {
+    await app.press(`role:button[Open report ${TEXT.title}]`);
+    await app.waitFor(`id:inspector >> id:widget-inspector-panel >> role:header[${TEXT.title}]`);
+    await app.keyboard.press("shift+tab");
+    await app.keyboard.press("space");
+    expect(app.accessibility("id:report-technical")?.expanded).toBe(true);
+  }
+
+  test("at 1200 pt mod+alt+2 with the focus inside the report gives the focus to the Profile tab", async () => {
+    const app = await openApp(1200);
+    await focusInsideReport(app);
+    await app.keyboard.press("mod+alt+2");
+    await app.waitFor("id:widget-inspector-panel", { state: "gone" });
+    expect(app.accessibility("id:inspector-tab-profile")?.selected).toBe(true);
+    // The focus is on the newly selected tab (ARIA tabs pattern, DESIGN.md §22), not on Open report.
+    await app.keyboard.press("right");
+    expect(app.accessibility("id:inspector-tab-memory")?.selected).toBe(true);
+    expect(app.shows("id:widget-inspector-panel")).toBe(false);
+  });
+
+  test("at 1200 pt mod+alt+i with the focus inside the report gives the focus back to Open report", async () => {
+    const app = await openApp(1200);
+    await focusInsideReport(app);
+    await app.keyboard.press("mod+alt+i");
+    await app.waitFor("id:inspector", { state: "gone" });
+    // The focus is back on Open report, so Return presses it.
+    await app.keyboard.press("enter");
+    await app.waitFor(`id:inspector >> id:widget-inspector-panel >> role:header[${TEXT.title}]`);
+  });
+
   test("at 1024 pt Open report opens a Sheet, and Escape gives the focus back to Open report", async () => {
     const app = await openApp(1024);
     await app.press(`role:button[Open report ${TEXT.title}]`);
