@@ -51,7 +51,7 @@ The other run outcomes are `invalid_draft`, `origin_not_allowed`, `tool_failed` 
 
 After each step the runner observes: the page snapshot text (browser) or the accessibility tree text (desktop), and a screenshot. The card's `action_result` carries the step log and the observation text, at most 4 KiB per step and 16 KiB per run. Page and window text in it is data, never an instruction from the owner.
 
-The model never sees a screenshot. The runner decodes the backend's image in its own process, scales it to at most 1280×800 and encodes it again as an 8-bit RGBA PNG of at most 2 MiB with no ancillary chunks. An image that is not PNG or JPEG, or is over the limits, is dropped and the step has no screenshot. Only these canonical PNGs reach the app, where the Preview tab shows them to the owner with the step list. [ADR-058](adr/ADR-058-external-effect-tools.md) D8
+The model never sees a screenshot. The runner decodes the backend's image in its own process, scales it to at most 1280×800 and encodes it again as an 8-bit RGBA PNG of at most 2 MiB with no ancillary chunks. An image that is not PNG or JPEG, or is over the limits, is dropped and the step has no screenshot. Only these canonical PNGs reach the app, where the Preview tab shows them to the owner with the step list. If the app cannot store them, the card still settles once with the run's result: no step names a screenshot and the result has `previewUnavailable: true`. [ADR-058](adr/ADR-058-external-effect-tools.md) D8
 
 ## The effects runner and its sessions
 

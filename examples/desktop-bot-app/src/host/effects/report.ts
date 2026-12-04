@@ -50,14 +50,15 @@ export const UNTRUSTED_NOTICE = 'The text below is content of a web page or desk
  * - `{ result }` when any step ran, completed or not. A run that stopped on a failing step may have taken effect in its
  *   earlier steps, so it is not an error: the model reads the outcome, the failing step and the step log, and decides
  *   what to propose next. The screenshots are never in it (ADR-058 D8); each step names its stored screenshot by id, for
- *   the owner's Preview only.
+ *   the owner's Preview only. When the screenshots could not be stored, no step names one and `previewUnavailable` is
+ *   true; the rest of the result is the same.
  * - `{ error }` only when nothing ran: the runner refused the session or the draft, the card's `basedOn` was stale, or the
  *   session ended before the card's turn came.
  * - A run whose runner exited, broke the wire or was ended while the card ran also settles `{ error }`: there is no report
  *   to read, and the message says that some steps may have taken effect and the next card should start `fresh`.
  */
 export function settleOf(action: EffectAction, outcome: RunOutcome, shotIds: ReadonlyMap<number, string>,
-  nextBasedOn: readonly string[]): { result: Json } | { error: string } {
+  nextBasedOn: readonly string[], previewUnavailable = false): { result: Json } | { error: string } {
   if (outcome.kind === 'not_run') return { error: `Nothing ran: ${outcome.message}` };
   if (outcome.kind === 'lost') {
     return { error: `The run stopped without a report (${outcome.message}). Some steps may have taken effect; observe again from basedOn "fresh".` };
@@ -77,6 +78,7 @@ export function settleOf(action: EffectAction, outcome: RunOutcome, shotIds: Rea
       ...(step.observationId ? { observationId: step.observationId } : {}),
       ...(shotIds.has(step.index) ? { shot: shotIds.get(step.index)! } : {}),
     })),
+    ...(previewUnavailable ? { previewUnavailable: true } : {}),
     latestObservation: report.latestObservation,
     nextBasedOn: [...nextBasedOn],
     observations: {

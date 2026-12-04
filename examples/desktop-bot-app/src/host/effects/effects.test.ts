@@ -33,6 +33,7 @@ interface Fixture {
 }
 let fixtures: Fixture[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const f of fixtures) {
     await f.service.close();
     f.store.close();
@@ -92,6 +93,23 @@ const resultOf = (outcome: { result: unknown } | { error: string }) => {
   if (!('result' in outcome)) throw new Error(`Expected a result, got the error ${outcome.error}`);
   return outcome.result as Record<string, unknown> & { steps: Record<string, unknown>[]; nextBasedOn: string[] };
 };
+
+it('settles a run with its report once when its screenshots cannot be stored, naming no screenshot', async () => {
+  const f = await open();
+  const recordShots = vi.spyOn(f.store, 'recordShots').mockImplementation(() => { throw new Error('database or disk is full'); });
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft('fresh', [{ op: 'open', url: 'https://example.com/' }, { op: 'observe' }]));
+  const result = resultOf(await settled(f, 'c1'));
+  expect(recordShots).toHaveBeenCalledTimes(1);
+  expect(result).toMatchObject({
+    action: BROWSER_RUN, outcome: 'completed', previewUnavailable: true, latestObservation: 'obs-0000000000000002',
+    nextBasedOn: ['obs-0000000000000002', 'fresh'], observations: { untrusted: true, items: [{ step: 0 }, { step: 1 }] },
+  });
+  expect(result.steps.map(step => step.shot)).toEqual([undefined, undefined]);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(f.settles.filter(row => row.cardId === 'c1')).toHaveLength(1);
+  expect(logged).toHaveBeenCalledWith(expect.stringContaining('could not be stored'), expect.any(Error));
+});
 
 it('checks registered paths: absolute, existing, a regular executable file, and a native .exe on Windows', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'effects-paths-'));
