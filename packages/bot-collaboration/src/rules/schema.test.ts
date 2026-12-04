@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import { addTurn } from './turn';
-import { NEW_BOTS, outcomeSchema, SYSTEM_PROMPT, systemPrompt, type ContextState } from './schema';
+import type { ResultSchema } from '@byok-sdk/protocol';
+import { applyDraftChoices, DEFAULT_CONFIRMABLE, DRAFT_CHOICE_MAX_LENGTH, DRAFT_CHOICE_VALUES_MAX, NEW_BOTS, outcomeOffer, outcomeSchema, SYSTEM_PROMPT,
+  systemPrompt, type ContextState, type DraftChoices } from './schema';
 
 type RoomAction = { items: { properties: { members: { items: { enum: string[] } }; admin: { enum: string[] } } } };
 
@@ -64,4 +66,53 @@ it('#953: never offers update_routine for a sealed routine, and still offers can
   const only = actions([sealed]);
   expect(only.update_routine).toBeUndefined();
   expect(JSON.stringify(only.cancel_routine)).toContain('"sealed-1"');
+});
+
+/** ADR-058 D2: a browser draft whose `basedOn` the Host narrows per Bot, and a field that it never names. */
+const BROWSER_DRAFT: ResultSchema = { type: 'object', additionalProperties: false, required: ['basedOn', 'mode', 'url'], properties: {
+  basedOn: { enum: ['fresh'] }, mode: { enum: ['read', 'write'] }, url: { type: 'string', minLength: 1, maxLength: 200 } } };
+const BROWSER_OFFER = outcomeOffer({ confirmable: [{ action: 'browser_run', draft: BROWSER_DRAFT, runDeadlineMs: 60_000 },
+  { action: 'send_message', draft: DEFAULT_CONFIRMABLE[0].draft, runDeadlineMs: 30_000 }] });
+
+it('ADR-058 D2: replaces only the named draft enums with the choices, and leaves the offer as it was', () => {
+  const offerCopy = structuredClone(BROWSER_OFFER);
+  const [browser, message] = applyDraftChoices(BROWSER_OFFER, { browser_run: { basedOn: ['obs-7', 'fresh'] } });
+  expect(browser!.draft.properties).toEqual({ ...BROWSER_DRAFT.properties, basedOn: { enum: ['obs-7', 'fresh'] } });
+  expect(browser).toMatchObject({ action: 'browser_run', runDeadlineMs: 60_000, draft: { required: ['basedOn', 'mode', 'url'] } });
+  expect(message).toBe(BROWSER_OFFER.confirmable![1]);
+  expect(BROWSER_OFFER).toEqual(offerCopy);
+  // No named action: the offered branches as they are. No offer: the default branch.
+  expect(applyDraftChoices(BROWSER_OFFER, {})).toEqual(BROWSER_OFFER.confirmable);
+  expect(applyDraftChoices(undefined, {})).toEqual(DEFAULT_CONFIRMABLE);
+  const max = Array.from({ length: DRAFT_CHOICE_VALUES_MAX }, (_, n) => `${n}`.padEnd(DRAFT_CHOICE_MAX_LENGTH, 'x'));
+  expect(applyDraftChoices(BROWSER_OFFER, { browser_run: { basedOn: max as [string, ...string[]] } })[0]!.draft.properties!.basedOn!.enum).toEqual(max);
+});
+
+it.each<[string, unknown, string]>([
+  ['an action that the offer lacks', { desktop_run: { basedOn: ['fresh'] } }, 'Draft choices name desktop_run, which the offer has no branch for'],
+  ['a property that the draft does not declare', { browser_run: { origin: ['fresh'] } }, 'The browser_run draft declares no top-level string enum origin'],
+  ['a property that is not an enum', { browser_run: { url: ['https://example.com'] } }, 'The browser_run draft declares no top-level string enum url'],
+  ['an inherited property name', { browser_run: { toString: ['fresh'] } }, 'The browser_run draft declares no top-level string enum toString'],
+  ['no value', { browser_run: { basedOn: [] } }, `Draft choices of browser_run.basedOn have 1 to ${DRAFT_CHOICE_VALUES_MAX} values`],
+  ['too many values', { browser_run: { basedOn: Array.from({ length: DRAFT_CHOICE_VALUES_MAX + 1 }, (_, n) => `obs-${n}`) } },
+    `Draft choices of browser_run.basedOn have 1 to ${DRAFT_CHOICE_VALUES_MAX} values`],
+  ['a value list that is not an array', { browser_run: { basedOn: 'fresh' } }, 'Draft choices of browser_run.basedOn have 1 to'],
+  ['a duplicate value', { browser_run: { basedOn: ['fresh', 'fresh'] } }, 'Each draft choice of browser_run.basedOn must be distinct'],
+  ['an empty value', { browser_run: { basedOn: [''] } }, `Each draft choice of browser_run.basedOn is a string of 1 to ${DRAFT_CHOICE_MAX_LENGTH} characters`],
+  ['a long value', { browser_run: { basedOn: ['x'.repeat(DRAFT_CHOICE_MAX_LENGTH + 1)] } }, 'Each draft choice of browser_run.basedOn is a string'],
+  ['a value that is not a string', { browser_run: { basedOn: [7] } }, 'Each draft choice of browser_run.basedOn is a string'],
+  ['choices of an action that are not an object', { browser_run: ['fresh'] }, 'Draft choices of browser_run must be a plain object'],
+  ['choices that are a promise', Promise.resolve({}), 'Draft choices must be a plain object'],
+])('ADR-058 D2: refuses %s', (_name, choices, message) => {
+  expect(() => applyDraftChoices(BROWSER_OFFER, choices as DraftChoices)).toThrow(message);
+});
+
+it('ADR-058 D2: a Turn schema takes the choices in the confirmable_action draft, and keeps the static enum without them', () => {
+  const state = { team: { bots: { main: { id: 'main', name: 'Main', role: 'Owner', mainBot: true, archived: false, readyRevision: '1' } }, notes: [],
+    homeOperations: [], rounds: {}, seats: {}, rooms: {} }, delegations: {}, replies: {} } as unknown as ContextState;
+  const basedOn = (choices?: DraftChoices) => outcomeSchema('main', state, undefined, ['default'], [], BROWSER_OFFER, choices)
+    .properties!.confirmable_action!.items!.oneOf![0]!.properties!.draft!.properties!.basedOn!.enum;
+  expect(basedOn({ browser_run: { basedOn: ['obs-7', 'fresh'] } })).toEqual(['obs-7', 'fresh']);
+  expect(basedOn()).toEqual(['fresh']);
+  expect(() => basedOn({ browser_run: { basedOn: [] as never } })).toThrow('have 1 to');
 });

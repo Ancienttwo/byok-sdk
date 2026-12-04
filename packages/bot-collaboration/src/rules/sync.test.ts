@@ -4,7 +4,7 @@ import { DEVICE_NOT_BOUND, DEVICE_SWITCHING, syncTurn, type DeviceRefusal, type 
   type SyncRefusal, type SyncState } from './sync';
 import type { Json, Rejection, Turn } from './turn';
 import type { IntentFact } from './delegation';
-import { outcomeOffer, SYSTEM_PROMPT, systemPrompt, type CheckedOffer } from './schema';
+import { outcomeOffer, SYSTEM_PROMPT, systemPrompt, type CheckedOffer, type DraftChoices } from './schema';
 import { canonical } from '@byok-sdk/server/execution-core/canonical';
 
 const OPTIONS: SyncOptions<never> = { now: 1000, models: ['default'], readOnlyToolsets: [],
@@ -201,6 +201,59 @@ describe('syncTurn', () => {
       expect(prompt(external)).toBe(SYSTEM_PROMPT);
       expect(prompt(external, outcomeOffer({ timeZones: ['Asia/Shanghai'] }))).toBe(SYSTEM_PROMPT);
     }
+  });
+});
+
+describe('draft choices (ADR-058 D2)', () => {
+  const offer = outcomeOffer({ confirmable: [{ action: 'browser_run', runDeadlineMs: 60_000, draft: { type: 'object', additionalProperties: false,
+    required: ['basedOn', 'url'], properties: { basedOn: { enum: ['fresh'] }, url: { type: 'string', minLength: 1, maxLength: 200 } } } }] });
+  const basedOn = (s: SyncState<FreezeExecution>, turnId: string) =>
+    s.schemas[turnId]!.properties!.confirmable_action!.items!.properties!.draft!.properties!.basedOn!.enum;
+  /** The state with a second ready Bot `helper`, and a queued Turn of each Bot. */
+  function twoBots() {
+    const s = state();
+    (s.team.bots as Record<string, unknown>).helper = { ...s.team.bots.main!, id: 'helper', name: 'Helper', mainBot: false };
+    return { s, main: turn(s, { status: 'queued' }), helper: turn(s, { id: 't2', root: 't2', botId: 'helper', status: 'queued' }) };
+  }
+
+  it('freezes each Turn with the choices of its own Bot, and the static enum without a callback', () => {
+    const choices: Record<string, DraftChoices> = { main: { browser_run: { basedOn: ['obs-main-3', 'fresh'] } }, helper: {} };
+    const asked: string[] = [];
+    const { s, main, helper } = twoBots();
+    const options = { ...OPTIONS, offer, draftChoices: (botId: string) => { asked.push(botId); return choices[botId]!; } };
+    expect(syncTurn(s, main, facts(), options, () => {})?.kind).toBe('freeze');
+    expect(syncTurn(s, helper, facts(), options, () => {})?.kind).toBe('freeze');
+    expect(asked).toEqual(['main', 'helper']);
+    expect({ main: basedOn(s, 't1'), helper: basedOn(s, 't2') }).toEqual({ main: ['obs-main-3', 'fresh'], helper: ['fresh'] });
+    const model = { contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema: s.schemas.t1! };
+    const card = (value: string) => ({ confirmable_action: [{ action: 'browser_run', summary: 'Open', draft: { basedOn: value, url: 'https://example.com' } }] });
+    expect(protocol.validateResultOutcome(model, card('obs-main-3')).ok).toBe(true);
+    expect(protocol.validateResultOutcome(model, card('obs-main-2')).ok).toBe(false);
+
+    const plain = twoBots();
+    syncTurn(plain.s, plain.main, facts(), { ...OPTIONS, offer }, () => {});
+    expect(basedOn(plain.s, 't1')).toEqual(['fresh']);
+  });
+
+  it('fails the sync on choices the offer cannot take, and freezes nothing', () => {
+    const { s, main } = twoBots();
+    const options = { ...OPTIONS, offer, draftChoices: () => ({ desktop_run: { basedOn: ['fresh'] } }) as DraftChoices };
+    expect(() => syncTurn(s, main, facts(), options, () => {})).toThrow('Draft choices name desktop_run, which the offer has no branch for');
+    expect([main.status, s.schemas.t1]).toEqual(['queued', undefined]);
+  });
+
+  it('freezes a sealed routine Turn with the choices of its Bot', () => {
+    const s = state(), agentRef = { agentId: 'main', profileRevision: '1' };
+    const bot = s.team.bots.main!;
+    (s.team.bots as Record<string, typeof bot>).main = { ...bot, execution: { payload: { agentRef } } };
+    const ref = { routineId: 'r-1', definitionVersion: 1 };
+    const row = turn(s, { id: 'occurrence:o1', root: 'occurrence:o1', source: 'routine', request: '', status: 'queued', sealedRoutine: ref });
+    const sealedTemplate = { sealing: { scopeId: 'scope-1', epoch: 1, categories: ['task-input'] }, agentRef, notAfter: '2099-01-01T00:00:00.000Z',
+      template: { ciphertext: 'c' } } as unknown as SealedRoutineTemplate;
+    const step = syncTurn(s, row, facts(), { ...OPTIONS, offer, sealedTemplate: () => sealedTemplate,
+      draftChoices: () => ({ browser_run: { basedOn: ['obs-1', 'fresh'] } }) }, () => {});
+    expect(step?.kind).toBe('routine');
+    expect(basedOn(s, 'occurrence:o1')).toEqual(['obs-1', 'fresh']);
   });
 });
 

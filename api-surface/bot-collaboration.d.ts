@@ -58,6 +58,8 @@
 //   DEFAULT_INSTRUCTION_MAX_BYTES -> dist/rules/delegation.d.ts
 //   DEFAULT_MEMBER_MENTIONS -> dist/rules/rooms.d.ts
 //   DEVICE_CONCURRENCY -> dist/rules/priority.d.ts
+//   DRAFT_CHOICE_MAX_LENGTH -> dist/rules/schema.d.ts
+//   DRAFT_CHOICE_VALUES_MAX -> dist/rules/schema.d.ts
 //   DREAM_WAIT_MS -> dist/dream.d.ts
 //   Delegation -> dist/rules/delegation.d.ts
 //   DelegationCancelResult -> dist/rules/delegation.d.ts
@@ -68,6 +70,7 @@
 //   DeviceSwitchingError -> dist/migration.d.ts
 //   DeviceTopology -> dist/topology.d.ts
 //   Disposition -> dist/rules/commit.d.ts
+//   DraftChoices -> dist/rules/schema.d.ts
 //   DreamBot -> dist/dream.d.ts
 //   DreamRecord -> dist/dream.d.ts
 //   DreamSkip -> dist/dream.d.ts
@@ -149,6 +152,7 @@
 //   WouldDoAction -> dist/rules/autonomy.d.ts
 //   acceptDeliveryEcho -> dist/delivery.d.ts
 //   admitUserInput -> dist/coalesce.d.ts
+//   applyDraftChoices -> dist/rules/schema.d.ts
 //   applyHomeTerminal -> dist/team.d.ts
 //   applyManagement -> dist/team.d.ts
 //   applyModels -> dist/team.d.ts
@@ -758,8 +762,8 @@ export { contextTurns, historyRowFromTurn, type ContextTurn } from './rules/cont
 export { classifyInbound, inboundKey } from './channel.js';
 export type { ChannelOptions, ChannelPort, Conversation, Delivery, DeliveryState, InboundClass, InboundMessage, Principal, PushRoute, ReplyRoute } from './channel.js';
 export { BOT_REPLY_MAX_BYTES, DEFAULT_INSTRUCTION_MAX_BYTES, minimumInstructionBytes } from './delegation.js';
-export { SYSTEM_PROMPT, contextPack, outcomeOffer, outcomeSchema, runDeadlineOf, DEFAULT_CONTEXT_MAX_BYTES, DEFAULT_CONTEXT_TURN_LIMIT, DEFAULT_HANDOFF_BUDGETS } from './schema.js';
-export type { CheckedOffer, ConfirmableSpec, MainAction, OutcomeOffer, TurnAction } from './schema.js';
+export { SYSTEM_PROMPT, applyDraftChoices, contextPack, outcomeOffer, outcomeSchema, runDeadlineOf, DEFAULT_CONTEXT_MAX_BYTES, DEFAULT_CONTEXT_TURN_LIMIT, DEFAULT_HANDOFF_BUDGETS, DRAFT_CHOICE_MAX_LENGTH, DRAFT_CHOICE_VALUES_MAX } from './schema.js';
+export type { CheckedOffer, ConfirmableSpec, DraftChoices, MainAction, OutcomeOffer, TurnAction } from './schema.js';
 export type { Card, CollaborationState, Delegation, InputBatch, ReplyEntry, SealReason, Turn, UserInput } from './model.js';
 export { BOT_DREAM, BOT_ROUTINE, botRoutines } from './routines.js';
 export { DEFAULT_DREAM_MAX_DURATION_MS, DREAM_WAIT_MS, type DreamBot, type DreamingOptions, type DreamRecord, type DreamSkip, type DreamState, type OpenDream } from './dream.js';
@@ -794,7 +798,7 @@ import type { HostJobHandler, Routine } from '@byok-sdk/server/execution-core';
 import { HostLedger, type Conclusion } from '@byok-sdk/server/execution-core';
 import { type ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { type CollaborationState } from './model.js';
-import { type ContextTurn, type OutcomeOffer } from './schema.js';
+import { type ContextTurn, type DraftChoices, type OutcomeOffer } from './schema.js';
 import { type DelegationCancelResult, type IntentCancelResult, type TurnCancelResult } from './rules/delegation.js';
 import { type MessageDisposition } from './rules/message.js';
 import { type CardConnector } from './commit.js';
@@ -848,6 +852,7 @@ export interface BotOptions {
     persona?: 'external';
     rooms?: 'external';
     outcome?: OutcomeOffer;
+    draftChoices?: (botId: string) => DraftChoices;
     deviceConcurrency?: number;
 }
 export type HostIntentHandler = (document: unknown, transaction: OutcomeTransaction) => void;
@@ -882,7 +887,7 @@ export declare class BotCollaboration {
     private readonly deviceConcurrency;
     private readonly timers;
     private readonly coalesce?;
-    private readonly offer;
+    private offer;
     private readonly owner;
     private unread;
     private readonly hostIntentHandlers;
@@ -894,6 +899,7 @@ export declare class BotCollaboration {
     private admitReadOnlyToolsets;
     setReadOnlyToolsets(ids: readonly string[]): Promise<void>;
     setModels(models: Readonly<Record<string, ExecutionTemplate>>): Promise<void>;
+    setOffer(offer: OutcomeOffer): Promise<void>;
     snapshot(): CollaborationState;
     private write;
     private exclusive;
@@ -2340,6 +2346,10 @@ export type CheckedOffer = OutcomeOffer & {
     readonly [checked]: true;
 };
 export declare function outcomeOffer(offer: OutcomeOffer): CheckedOffer;
+export declare const DRAFT_CHOICE_VALUES_MAX = 8;
+export declare const DRAFT_CHOICE_MAX_LENGTH = 64;
+export type DraftChoices = Readonly<Record<string, Readonly<Record<string, readonly [string, ...string[]]>>>>;
+export declare function applyDraftChoices(offer: CheckedOffer | undefined, choices: DraftChoices): readonly ConfirmableSpec[];
 // support
 export interface ContextRoutine {
     readonly id: string;
@@ -2350,12 +2360,12 @@ export interface ContextRoutine {
     };
 }
 export declare const SYSTEM_PROMPT: string;
-export declare function outcomeSchema(botId: string, state: ContextState, turn?: Turn, models?: readonly string[], routines?: readonly ContextRoutine[], offer?: CheckedOffer): ResultSchema;
+export declare function outcomeSchema(botId: string, state: ContextState, turn?: Turn, models?: readonly string[], routines?: readonly ContextRoutine[], offer?: CheckedOffer, choices?: DraftChoices): ResultSchema;
 // ==== @byok-sdk/bot-collaboration dist/rules/sync.d.ts ====
 import { type AgentMemorySelection, type AgentRef, type ResultSchema, type TaskOfferSealedPayload, type TaskSealing } from '@byok-sdk/protocol';
 import { type SealedRoutineRef, type Turn } from './turn.js';
 import { type IntentFacts, type Publish } from './delegation.js';
-import { type ContextBot, type ContextRoutine, type ContextState, type CheckedOffer } from './schema.js';
+import { type ContextBot, type ContextRoutine, type ContextState, type CheckedOffer, type DraftChoices } from './schema.js';
 import { type BotHistoryState, type ContextTurn, type InstructionLimits } from './context.js';
 import { type RoomMessage, type Seat } from './rooms.js';
 export declare const OFFER_WAIT_MS = 300000;
@@ -2440,6 +2450,7 @@ export interface SyncOptions<R extends ContextRoutine> {
     };
     routines: readonly R[];
     offer?: CheckedOffer;
+    draftChoices?(botId: string): DraftChoices;
     sealedTemplate?(routine: SealedRoutineRef): SealedRoutineTemplate | undefined;
 }
 export type SyncStep<E> = {
@@ -2631,7 +2642,7 @@ export declare function addTurn(state: TurnsState, fields: TurnFields): Turn;
 import type { HandoffPackBudgets } from '@byok-sdk/protocol';
 import type { CollaborationState } from './model.js';
 import type { BotRoutine } from './routines.js';
-export { outcomeOffer, outcomeSchema, runDeadlineOf, SYSTEM_PROMPT, type CheckedOffer, type ConfirmableSpec, type MainAction, type OutcomeOffer, type TurnAction } from './rules/schema.js';
+export { applyDraftChoices, DRAFT_CHOICE_MAX_LENGTH, DRAFT_CHOICE_VALUES_MAX, outcomeOffer, outcomeSchema, runDeadlineOf, SYSTEM_PROMPT, type CheckedOffer, type ConfirmableSpec, type DraftChoices, type MainAction, type OutcomeOffer, type TurnAction } from './rules/schema.js';
 export { DEFAULT_CONTEXT_MAX_BYTES, DEFAULT_CONTEXT_TURN_LIMIT, DEFAULT_HANDOFF_BUDGETS, type ContextTurn } from './rules/context.js';
 export declare function contextPack<T extends object = Record<never, never>>(state: CollaborationState, turnLimit?: number, currentTurnId?: string, maxBytes?: number, separateRequest?: boolean, shared?: T, fit?: {
     request?: string;

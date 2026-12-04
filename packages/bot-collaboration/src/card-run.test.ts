@@ -2,6 +2,8 @@ import { afterEach, expect, it } from 'vitest';
 import { openTeam, type TestTeam } from './__tests__/team.test-support';
 import { crossBot } from './__tests__/cross-bot.test-support';
 import type { CardStart } from './commit';
+import type { Card } from './model';
+import { DEFAULT_CONFIRMABLE } from './schema';
 
 // ADR-058 D4 acceptance: a long external effect does not hold the Host pass.
 let fixture: TestTeam;
@@ -42,4 +44,26 @@ it('a 3-minute card runs while another Bot\'s input becomes a Turn and its messa
   expect(result).toMatchObject({ botId: 'main', root });
   expect(JSON.parse(result.request)).toEqual({ cardId: card.id, state: 'confirmed', conclusion: 'succeeded', result: { observed: 'Example Domain' } });
   await t.finish(result.id);
+});
+
+it('a confirmed card whose action the Host offer no longer has fails with no start, and a later offer starts its cards again', async () => {
+  const now = Date.now(), started: CardStart[] = [];
+  fixture = await openTeam({ routeMessages: true, now: () => now, bot: {
+    outcome: { confirmable: [BROWSER_RUN] }, connector: { start: card => { started.push(card); } },
+  } });
+  for (const page of [1, 2]) {
+    const turn = await t.host().input(`effect-${page}`, `Open page ${page}`);
+    await t.finish(turn, { confirmable_action: [{ action: 'browser_run', summary: `Open page ${page}`, draft: { url: `https://example.com/${page}` } }] });
+  }
+  const [first, second] = Object.values(t.host().snapshot().cards) as [Card, Card];
+  // The Host loses the browser backend, so its offer drops browser_run, and then the owner confirms the first card.
+  await t.host().setOffer({ confirmable: [...DEFAULT_CONFIRMABLE] });
+  await t.host().decide(first.id, 'confirmed');
+  expect(started).toEqual([]);
+  expect(t.host().snapshot().cards[first.id]).toMatchObject({ state: 'confirmed', conclusion: 'failed', error: 'The Host no longer offers browser_run' });
+  expect(t.host().snapshot().cards[first.id]!.run).toBeUndefined();
+  // The backend comes back: the second card starts under the run deadline of the current offer.
+  await t.host().setOffer({ confirmable: [{ ...BROWSER_RUN, runDeadlineMs: 60_000 }] });
+  await t.host().decide(second.id, 'confirmed');
+  expect(started).toEqual([{ id: second.id, action: 'browser_run', draft: { url: 'https://example.com/2' }, deadlineAt: now + 60_000 }]);
 });
