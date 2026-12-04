@@ -6,7 +6,7 @@ import { admitUserInput, COALESCE_DEFAULTS, type BotFacts, type InputFields } fr
 import type { AutonomyGate } from './autonomy';
 import { outcomeSchema, type ContextState } from './schema';
 import { applyBotForward, applyOpenThread, closeThread, markThreadViewed, openOwnerThread, ownerForward, reopenThread, type ThreadActionState } from './thread-actions';
-import { addMainThread, addThread, BOT_THREAD_OPEN_MAX, mainThreadId, routineThreadId, THREAD_OPEN_LIMIT, ThreadError, threadStatus,
+import { addMainThread, addThread, BOT_THREAD_OPEN_MAX, cutTitle, mainThreadId, routineThreadId, THREAD_OPEN_LIMIT, ThreadError, threadStatus,
   type ThreadFacts, type ThreadStatus } from './threads';
 
 /** ADR-057 acceptance on plain rows: two Bots with their main threads, and an owner Turn of `main` in its main thread. */
@@ -215,4 +215,10 @@ it('D6: threadStatus gives each fixture vector its status and reason, in priorit
   for (const [name, thread, input, expected] of STATUS_VECTORS) {
     expect(threadStatus({ ...OPEN, ...thread } as never, input), name).toEqual({ threadId: 't', ...expected });
   }
+});
+
+it('derives a single-line thread title from the first line of a routine prompt (#2713)', () => {
+  expect(cutTitle('  Summarise the news\nKeep it short')).toBe('Summarise the news');
+  expect(cutTitle('x'.repeat(100))).toHaveLength(80);
+  expect(cutTitle('\n  \n')).toBe('Untitled');
 });

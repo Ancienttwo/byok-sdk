@@ -9,20 +9,23 @@ import { BASE_PROPS, FINANCE_SNAPSHOTS, isPlainObject, type ModelArgs } from '..
 import type { BaseItem, FinanceItem, HostItem, RenderWidgetResult, ReportToolOutcome, ToolFailure, WidgetOutcome } from '../../widgets/types.ts';
 import { buildWidgetItem } from '../../widgets/validate.ts';
 import type {
-  BotProfile, BotRow, InputEntry, ReportItemCopy, ReportItemId, ReportRecord, Roster, StagedReport, TranscriptEntry, TurnProjection, TurnRecord,
-  WidgetActionSubmission, WidgetCaller, WidgetRecord, WidgetSource,
+  BotProfile, BotRow, InputEntry, ReportItemCopy, ReportItemId, ReportRecord, RoomMentions, RoomMessageRecord, RoomProfile, RoomRow, Roster,
+  StagedReport, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission, WidgetCaller, WidgetRecord, WidgetSource,
 } from './types.ts';
 
 /**
- * Version 7 records every transcript row, widget and report under its K8 thread (ADR-057). There are no upgrade steps:
- * a store of another version pairs with a K8 ledger of another format, which K8 refuses (ADR-057 D9), so this Host
- * refuses the store too and the owner starts fresh.
+ * Version 8 records every transcript row, widget and report under its K8 thread (ADR-057), and the rooms and their
+ * messages (#2713). There are no upgrade steps: a store of another version pairs with a K8 ledger of another format,
+ * which K8 refuses (ADR-057 D9), so this Host refuses the store too and the owner starts fresh.
  */
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 /**
  * `entries.thread_id`: an input or a clear names its thread, a reply has its Turn's. `entries.refused`: K8's refusal code
  * of an input it will never take (its thread closed, ADR-057 D4a). `turns.thread_id` is null exactly for a room seat Turn,
  * which K8 places in no thread.
+ *
+ * Rooms (#2713) are part of the roster (its revision covers them), with each member's first visible message, and the
+ * room transcript: owner posts keyed by action id, Bot posts keyed by K8's seat id.
  */
 const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT;
@@ -51,6 +54,14 @@ CREATE TABLE reports (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TE
   payload TEXT NOT NULL, subjects TEXT NOT NULL, items TEXT NOT NULL) STRICT;
 CREATE INDEX reports_bot ON reports (bot_id, id);
 CREATE INDEX reports_turn ON reports (turn_id);
+CREATE TABLE rooms (id TEXT PRIMARY KEY, name TEXT NOT NULL, announcement TEXT NOT NULL DEFAULT '',
+  archived INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL) STRICT;
+CREATE TABLE room_members (room_id TEXT NOT NULL REFERENCES rooms (id), bot_id TEXT NOT NULL REFERENCES bots (id),
+  position INTEGER NOT NULL, visible_from INTEGER NOT NULL, PRIMARY KEY (room_id, bot_id)) STRICT;
+CREATE TABLE room_messages (seq INTEGER PRIMARY KEY AUTOINCREMENT, room_id TEXT NOT NULL REFERENCES rooms (id), id TEXT NOT NULL UNIQUE,
+  sender TEXT NOT NULL, text TEXT NOT NULL, late INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL,
+  action_id TEXT UNIQUE, mentions TEXT, round_id TEXT) STRICT;
+CREATE INDEX room_messages_room ON room_messages (room_id, seq);
 `;
 
 /**
@@ -125,6 +136,26 @@ function profileOf(row: BotRecord): BotProfile {
 
 function sameList(left: readonly string[] = [], right: readonly string[] = []): boolean {
   return left.length === right.length && left.every((id, index) => id === right[index]);
+}
+
+interface RoomRecord { id: string; name: string; announcement: string; archived: number; created: number }
+interface RoomMessageRow {
+  seq: number; room_id: string; id: string; sender: string; text: string; late: number; at: number;
+  action_id: string | null; mentions: string | null; round_id: string | null;
+}
+
+function roomMessageOf(row: RoomMessageRow): RoomMessageRecord {
+  let mentions: RoomMentions | undefined;
+  if (row.mentions !== null) {
+    const value: unknown = JSON.parse(row.mentions);
+    if (value !== 'all' && !(Array.isArray(value) && value.every(id => typeof id === 'string'))) throw new StoreFormatError(`Invalid mentions of room message ${row.id}`);
+    mentions = value as RoomMentions;
+  }
+  return {
+    seq: row.seq, roomId: row.room_id, id: row.id, from: row.sender, text: row.text, late: row.late === 1, at: row.at,
+    ...(row.action_id === null ? {} : { actionId: row.action_id }), ...(mentions === undefined ? {} : { mentions }),
+    ...(row.round_id === null ? {} : { roundId: row.round_id }),
+  };
 }
 
 interface EntryRow {
@@ -281,7 +312,7 @@ export class HostStore {
   roster(): Roster {
     const { value } = this.db.prepare(`SELECT value FROM meta WHERE key = 'team_revision'`).get() as { value: number };
     const rows = this.db.prepare(`SELECT * FROM bots WHERE archived = 0 ORDER BY created, id`).all() as BotRecord[];
-    return { revision: value, bots: rows.map(profileOf) };
+    return { revision: value, bots: rows.map(profileOf), rooms: this.rooms().filter(room => !room.archived).map(({ archived: _, ...room }) => room) };
   }
 
   /** Every Bot, archived ones included, for the UI. */
@@ -308,7 +339,7 @@ export class HostStore {
       const next = { ...base, ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}) };
       const current = this.roster();
       const bots = prior ? current.bots.map(bot => bot.id === next.id ? next : bot) : [...current.bots, next];
-      admit({ revision: current.revision + 1, bots }, prior);
+      admit({ revision: current.revision + 1, bots, rooms: current.rooms }, prior);
       this.db.prepare(`INSERT INTO bots (id, name, role, persona, model, created, toolsets, skills, dreaming) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (id) DO UPDATE SET name = excluded.name, role = excluded.role, persona = excluded.persona, model = excluded.model,
           toolsets = excluded.toolsets, skills = excluded.skills, dreaming = excluded.dreaming`)
@@ -326,6 +357,8 @@ export class HostStore {
       if (!row) throw new StoreConflictError(`Unknown Bot ${id}`);
       if (row.archived === 1) return this.roster();
       this.db.prepare(`UPDATE bots SET archived = 1 WHERE id = ?`).run(id);
+      // A snapshot lists only unarchived Bots, so the archived Bot leaves every room in the same revision.
+      this.db.prepare(`DELETE FROM room_members WHERE bot_id = ?`).run(id);
       this.bumpRevision();
       return this.roster();
     });
@@ -692,5 +725,136 @@ export class HostStore {
 
   markRetained(root: string): void {
     this.db.prepare(`UPDATE turns SET retained = 1 WHERE root = ?`).run(root);
+  }
+
+  /** Every room, archived ones included, oldest first, each with its members in the owner's order. */
+  rooms(): RoomRow[] {
+    const rows = this.db.prepare(`SELECT * FROM rooms ORDER BY created, id`).all() as unknown as RoomRecord[];
+    const members = this.db.prepare(`SELECT room_id, bot_id FROM room_members ORDER BY room_id, position`).all() as Array<{ room_id: string; bot_id: string }>;
+    return rows.map(row => ({
+      id: row.id, name: row.name, members: members.filter(member => member.room_id === row.id).map(member => member.bot_id),
+      ...(row.announcement === '' ? {} : { announcement: row.announcement }), archived: row.archived === 1,
+    }));
+  }
+
+  /**
+   * Creates or edits a room and bumps the team revision. Its members are unarchived Bots; a member that joins sees the
+   * room's messages from now on, one that stays keeps what it saw, and one that leaves and comes back starts again from
+   * now. An archived room cannot be edited, and an unchanged room writes nothing. `admit` sees the candidate roster first.
+   */
+  saveRoom(room: RoomProfile, admit: (candidate: Roster) => void): Roster {
+    return this.transaction(() => {
+      const row = this.db.prepare(`SELECT archived FROM rooms WHERE id = ?`).get(room.id) as { archived: number } | undefined;
+      if (row?.archived === 1) throw new StoreConflictError(`Room ${room.id} is archived`);
+      for (const botId of room.members) this.requireBot(botId);
+      const current = this.roster();
+      const prior = current.rooms.find(entry => entry.id === room.id);
+      const next: RoomProfile = { id: room.id, name: room.name, members: [...room.members], ...(room.announcement ? { announcement: room.announcement } : {}) };
+      if (prior && prior.name === next.name && (prior.announcement ?? '') === (next.announcement ?? '') && sameList(prior.members, next.members)) return current;
+      admit({ ...current, revision: current.revision + 1, rooms: prior ? current.rooms.map(entry => entry.id === room.id ? next : entry) : [...current.rooms, next] });
+      this.db.prepare(`INSERT INTO rooms (id, name, announcement, created) VALUES (?, ?, ?, ?)
+        ON CONFLICT (id) DO UPDATE SET name = excluded.name, announcement = excluded.announcement`)
+        .run(next.id, next.name, next.announcement ?? '', this.now());
+      const from = (this.db.prepare(`SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM room_messages`).get() as { seq: number }).seq;
+      const stay = new Set(prior?.members ?? []);
+      this.db.prepare(`DELETE FROM room_members WHERE room_id = ? AND bot_id NOT IN (SELECT value FROM json_each(?))`).run(room.id, JSON.stringify(next.members));
+      next.members.forEach((botId, position) => {
+        if (stay.has(botId)) this.db.prepare(`UPDATE room_members SET position = ? WHERE room_id = ? AND bot_id = ?`).run(position, room.id, botId);
+        else this.db.prepare(`INSERT INTO room_members (room_id, bot_id, position, visible_from) VALUES (?, ?, ?, ?)`).run(room.id, botId, position, from);
+      });
+      this.bumpRevision();
+      return this.roster();
+    });
+  }
+
+  /** Archives a room for good and bumps the team revision. Its messages stay. */
+  archiveRoom(id: string): Roster {
+    return this.transaction(() => {
+      const row = this.db.prepare(`SELECT archived FROM rooms WHERE id = ?`).get(id) as { archived: number } | undefined;
+      if (!row) throw new StoreConflictError(`Unknown room ${id}`);
+      if (row.archived === 1) return this.roster();
+      this.db.prepare(`UPDATE rooms SET archived = 1 WHERE id = ?`).run(id);
+      this.db.prepare(`DELETE FROM room_members WHERE room_id = ?`).run(id);
+      this.bumpRevision();
+      return this.roster();
+    });
+  }
+
+  /**
+   * Writes an owner post keyed by its action id before K8 sees it, so the next seat reads it (K8 `roomHistory`). A retry
+   * with the same arguments returns the first record. The mentions must be members of the room.
+   */
+  recordRoomInput(actionId: string, roomId: string, text: string, mentions: RoomMentions): RoomMessageRecord {
+    return this.transaction(() => {
+      const prior = this.db.prepare(`SELECT * FROM room_messages WHERE action_id = ?`).get(actionId) as RoomMessageRow | undefined;
+      if (prior) {
+        if (prior.room_id !== roomId || prior.text !== text || prior.mentions !== JSON.stringify(mentions)) {
+          throw new StoreConflictError(`Action ${actionId} was committed with other arguments`);
+        }
+        return roomMessageOf(prior);
+      }
+      const room = this.rooms().find(entry => entry.id === roomId);
+      if (!room) throw new StoreConflictError(`Unknown room ${roomId}`);
+      if (room.archived) throw new StoreConflictError(`Room ${roomId} is archived`);
+      if (mentions !== 'all' && mentions.some(botId => !room.members.includes(botId))) throw new StoreConflictError(`A mention is not a member of room ${roomId}`);
+      const row = this.db.prepare(`INSERT INTO room_messages (room_id, id, sender, text, at, action_id, mentions) VALUES (?, ?, 'user', ?, ?, ?, ?) RETURNING *`)
+        .get(roomId, `input:${actionId}`, text, this.now(), actionId, JSON.stringify(mentions)) as unknown as RoomMessageRow;
+      return roomMessageOf(row);
+    });
+  }
+
+  /** Records the round K8 committed for an owner post. */
+  bindRoomInput(actionId: string, roundId: string): void {
+    const row = this.db.prepare(`SELECT round_id FROM room_messages WHERE action_id = ?`).get(actionId) as { round_id: string | null } | undefined;
+    if (!row) throw new StoreConflictError(`Unknown room input ${actionId}`);
+    if (row.round_id !== null && row.round_id !== roundId) throw new StoreConflictError(`Room input ${actionId} is bound to round ${row.round_id}`);
+    this.db.prepare(`UPDATE room_messages SET round_id = ? WHERE action_id = ?`).run(roundId, actionId);
+  }
+
+  /** Owner posts whose K8 commit is not recorded yet: a restart gives them to K8 again under the same key. */
+  unboundRoomInputs(): RoomMessageRecord[] {
+    return (this.db.prepare(`SELECT * FROM room_messages WHERE action_id IS NOT NULL AND round_id IS NULL ORDER BY seq`).all() as unknown as RoomMessageRow[])
+      .map(roomMessageOf);
+  }
+
+  /**
+   * Writes one Bot post from K8's `room-message:` projection. K8 delivers it at least once, so a repeat with the same body
+   * writes nothing; another body under the same id is refused.
+   */
+  recordRoomMessage(message: { readonly roomId: string; readonly id: string; readonly from: string; readonly text: string; readonly late: boolean }): void {
+    this.transaction(() => {
+      const prior = this.db.prepare(`SELECT * FROM room_messages WHERE id = ?`).get(message.id) as RoomMessageRow | undefined;
+      if (prior) {
+        if (prior.room_id !== message.roomId || prior.sender !== message.from || prior.text !== message.text || (prior.late === 1) !== message.late) {
+          throw new StoreConflictError(`Room message ${message.id} was written with another body`);
+        }
+        return;
+      }
+      if (!this.db.prepare(`SELECT 1 FROM rooms WHERE id = ?`).get(message.roomId)) throw new StoreConflictError(`Unknown room ${message.roomId}`);
+      this.db.prepare(`INSERT INTO room_messages (room_id, id, sender, text, late, at) VALUES (?, ?, ?, ?, ?, ?)`)
+        .run(message.roomId, message.id, message.from, message.text, message.late ? 1 : 0, this.now());
+    });
+  }
+
+  /** The room's whole transcript in commit order. */
+  roomMessages(roomId: string): RoomMessageRecord[] {
+    return (this.db.prepare(`SELECT * FROM room_messages WHERE room_id = ? ORDER BY seq`).all(roomId) as unknown as RoomMessageRow[]).map(roomMessageOf);
+  }
+
+  /** Each room's latest message time, epoch ms. */
+  roomTimes(): Map<string, number> {
+    const rows = this.db.prepare(`SELECT room_id, MAX(at) AS at FROM room_messages GROUP BY room_id`).all() as Array<{ room_id: string; at: number }>;
+    return new Map(rows.map(row => [row.room_id, row.at]));
+  }
+
+  /**
+   * K8 `roomHistory` (#883): the last `limit` messages of the room that member `botId` can see, oldest first, from the
+   * message it joined at. A Bot that is not a member sees nothing.
+   */
+  roomHistory(roomId: string, botId: string, limit: number): RoomMessageRecord[] {
+    const member = this.db.prepare(`SELECT visible_from FROM room_members WHERE room_id = ? AND bot_id = ?`).get(roomId, botId) as { visible_from: number } | undefined;
+    if (!member) return [];
+    return (this.db.prepare(`SELECT * FROM (SELECT * FROM room_messages WHERE room_id = ? AND seq >= ? ORDER BY seq DESC LIMIT ?) ORDER BY seq`)
+      .all(roomId, member.visible_from, limit) as unknown as RoomMessageRow[]).map(roomMessageOf);
   }
 }

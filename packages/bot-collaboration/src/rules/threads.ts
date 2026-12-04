@@ -72,9 +72,9 @@ export function threadTitle(title: unknown): string {
   }
   return title;
 }
-/** The first `max` code points of `text`, for a title that a Host derives (a routine prompt). */
+/** The first `max` code points of the first line of `text`, for a title that a Host derives (a routine prompt). */
 export function cutTitle(text: string, max = THREAD_TITLE_MAX_LENGTH): string {
-  const cut = [...text.trim()].slice(0, max).join('');
+  const cut = [...text.trim().split('\n')[0]!.trim()].slice(0, max).join('');
   return cut || 'Untitled';
 }
 /** Idempotent by id: an existing thread is returned as it is. */

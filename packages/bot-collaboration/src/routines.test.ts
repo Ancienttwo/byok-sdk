@@ -13,6 +13,7 @@ import { DAILY, deliverRoutine, routineOf, routineRow, seedRoutine } from './rou
 import { settleOutsideK8 } from './__tests__/team.test-support';
 import { outcomeSchema } from './schema';
 import { botLedgerOptions } from './compaction';
+import { routineThreadId } from './rules/threads';
 
 const action = (prompt: string, schedule = DAILY) => ({ localId: 'new_routine_1', schedule, prompt });
 const hostJob = (id: string, schedule = DAILY): HostJobRoutineDefinition => ({ id, version: 1, timeZone: schedule.tz, rule: json(schedule),
@@ -157,7 +158,7 @@ it('holds a due undelivered slot on update, runs it with the old version, and sw
   const id = await seedRoutine(bot!, 'task-1', 'old prompt', schedule);
   const slot = routineOf(bot!, id).next!;
   clock = slot.availableAt + 1;
-  await bot!.updateRoutine({ routineId: id, prompt: 'new prompt' });
+  await bot!.updateRoutine('main', { routineId: id, prompt: 'new prompt' });
   expect(view(id)).toMatchObject({ current: 1, pending: 2 });
   expect(routineOf(bot!, id).next).toEqual(slot);
   await due(id, 120_000);
@@ -177,13 +178,31 @@ it('resumes the current version while pending work is unsettled', async () => {
   const id = await seedRoutine(bot!, 'task-1', 'report', schedule);
   await due(id);
   await running(turns()[0]!.id);
-  await bot!.updateRoutine({ routineId: id, prompt: 'pending' });
-  await bot!.setRoutineLifecycle(id, 'paused');
+  await bot!.updateRoutine('main', { routineId: id, prompt: 'pending' });
+  await bot!.setRoutineLifecycle('main', id, 'paused');
   expect(routineOf(bot!, id).next).toBeNull();
-  await bot!.setRoutineLifecycle(id, 'active');
+  await bot!.setRoutineLifecycle('main', id, 'active');
   expect(view(id)).toMatchObject({ current: 1, pending: 2, lifecycle: 'active' });
   expect(routineOf(bot!, id).next!.dedupKey).toMatch(new RegExp(`^${id}:1:`));
   expect(occurrences(id).filter(row => !row.conclusion)).toHaveLength(1);
+});
+
+it('lists the owner view of a Bot routine with its thread and next run, and addresses routines by Bot', async () => {
+  await setup();
+  const id = await seedRoutine(bot!, 'task-1', 'report', schedule);
+  const slot = routineOf(bot!, id).next!;
+  expect(bot!.routines('main')).toEqual([{ ...view(id), threadId: routineThreadId('main', id), nextRunAt: slot.availableAt }]);
+  expect(bot!.routines('other')).toEqual([]);
+  expect(bot!.routines()).toHaveLength(1);
+  expect(bot!.threadStatus(routineThreadId('main', id))).toMatchObject({ status: 'idle', reason: { kind: 'scheduled', nextRunAt: slot.availableAt } });
+  await expect(bot!.setRoutineLifecycle('other', id, 'paused')).rejects.toThrow('Routine is unavailable to this Bot');
+  await expect(bot!.updateRoutine('other', { routineId: id, prompt: 'x' })).rejects.toThrow('Routine is unavailable to this Bot');
+  await bot!.setRoutineLifecycle('main', id, 'paused');
+  expect(bot!.routines('main')[0]).not.toHaveProperty('nextRunAt');
+  expect(bot!.routines('main')[0]).toMatchObject({ lifecycle: 'paused' });
+  await bot!.setRoutineLifecycle('main', id, 'completed');
+  expect(bot!.routines('main')[0]).toMatchObject({ lifecycle: 'completed' });
+  expect(bot!.routines('main')[0]).not.toHaveProperty('nextRunAt');
 });
 
 it('cancels new occurrences on completion and retains unsettled work', async () => {
@@ -193,7 +212,7 @@ it('cancels new occurrences on completion and retains unsettled work', async () 
   const [turn] = turns();
   await running(turn!.id);
   const successor = routineOf(bot!, id).next!;
-  await bot!.setRoutineLifecycle(id, 'completed');
+  await bot!.setRoutineLifecycle('main', id, 'completed');
   expect(routineOf(bot!, id)).toMatchObject({ lifecycle: 'completed', next: null });
   expect((await fixture!.server.wakes.pending()).map(wake => wake.dedupKey)).not.toContain(successor.dedupKey);
   clock = successor.availableAt;
@@ -201,15 +220,15 @@ it('cancels new occurrences on completion and retains unsettled work', async () 
   expect(fixture!.ledger.snapshot().ignoredWakes!.at(-1)).toMatchObject({ reason: 'inactive_routine', wakeKeyHash: hash(successor.dedupKey) });
   expect(turns()).toEqual([bot!.snapshot().turns[turn!.id]]);
   expect(turns()[0]!.conclusion).toBeUndefined();
-  await expect(bot!.setRoutineLifecycle(id, 'active')).rejects.toThrow('Routine is unavailable to this Bot');
+  await expect(bot!.setRoutineLifecycle('main', id, 'active')).rejects.toThrow('Routine is unavailable to this Bot');
 });
 
 it('switches at once when idle, ignores a late wake of the old version, and refuses an invalid update without a change', async () => {
   await setup();
   const id = await seedRoutine(bot!, 'task-1', 'old prompt', schedule);
   const old = routineOf(bot!, id).next!;
-  await bot!.updateRoutine({ routineId: id, prompt: 'v2' });
-  await bot!.updateRoutine({ routineId: id, prompt: 'v3' });
+  await bot!.updateRoutine('main', { routineId: id, prompt: 'v2' });
+  await bot!.updateRoutine('main', { routineId: id, prompt: 'v3' });
   expect(view(id)).toMatchObject({ current: 3, pending: null, definition: { prompt: 'v3' } });
   clock = old.availableAt;
   await redeliver(old, 1);
@@ -217,7 +236,7 @@ it('switches at once when idle, ignores a late wake of the old version, and refu
   expect(occurrences(id)).toEqual([]);
   expect(turns()).toEqual([]);
   const before = routineOf(bot!, id);
-  await expect(bot!.updateRoutine({ routineId: id, schedule: { ...schedule, dayOfMonth: 31, month: 4 } })).rejects.toThrow('schedule_unreachable');
+  await expect(bot!.updateRoutine('main', { routineId: id, schedule: { ...schedule, dayOfMonth: 31, month: 4 } })).rejects.toThrow('schedule_unreachable');
   expect(routineOf(bot!, id)).toEqual(before);
 });
 
@@ -267,7 +286,7 @@ it('runs a Host job routine and a Bot routine on one Bot Host core, and keeps th
   expect(routines.map(row => row.id)).toEqual([id]);
   const enums = outcomeSchema('main', bot!.snapshot(), undefined, ['default'], routines).properties!;
   expect([enums.update_routine!.items!.properties!.routineId!.enum, enums.cancel_routine!.items!.properties!.routineId!.enum]).toEqual([[id], [id]]);
-  await expect(bot!.setRoutineLifecycle('nightly', 'paused')).rejects.toThrow('Routine is unavailable to this Bot');
+  await expect(bot!.setRoutineLifecycle('main', 'nightly', 'paused')).rejects.toThrow('Routine is unavailable to this Bot');
   await due('nightly');
   await deliverRoutine(bot!, id, clock);
   await vi.waitFor(async () => { await bot!.drain(); expect(occurrences('nightly')[0]?.conclusion).toBe('succeeded'); }, { timeout: 5000 });

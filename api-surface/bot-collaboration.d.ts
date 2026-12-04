@@ -9,10 +9,12 @@
 //   BotOptions -> dist/host.d.ts
 //   BotPersonaProjectionContext -> dist/persona.d.ts
 //   BotPersonaProjectionOptions -> dist/persona.d.ts
+//   BotRoutine -> dist/routines.d.ts
 //   HostIntentCancelResult -> dist/host.d.ts
 //   HostIntentHandler -> dist/host.d.ts
 //   HostIntentMessageHandler -> dist/host.d.ts
 //   MessageServer -> dist/host.d.ts
+//   RoutineSummary -> dist/routines.d.ts
 //   TEAM_ROOM_LIMIT -> dist/rules/team.d.ts
 //   TeamModeCode -> dist/rules/team.d.ts
 //   TeamModeError -> dist/rules/team.d.ts
@@ -120,6 +122,7 @@
 //   RoomMessage -> dist/rules/rooms.d.ts
 //   Round -> dist/rules/rooms.d.ts
 //   RoutineRecord -> dist/migration.d.ts
+//   RoutineSummary -> dist/routines.d.ts
 //   SWITCH_EXPORT_VERSION -> dist/migration.d.ts
 //   SWITCH_SECTIONS -> dist/migration.d.ts
 //   SYSTEM_PROMPT -> dist/rules/schema.d.ts
@@ -815,7 +818,7 @@ export { BOT_DREAM, BOT_ROUTINE, botRoutines } from './routines.js';
 export { DEFAULT_DREAM_MAX_DURATION_MS, DREAM_WAIT_MS, type DreamBot, type DreamingOptions, type DreamRecord, type DreamSkip, type DreamState, type OpenDream } from './dream.js';
 export { CommitConflict, commitInLedger, retainInLedger, revisionOf, type CardConnector, type CardStart } from './commit.js';
 export type { Command, CommandPorts, CommitRequest, CommitResult, Disposition, OutboxIntent } from './commit.js';
-export type { BotRoutine, BotRoutineInput } from './routines.js';
+export type { BotRoutine, BotRoutineInput, RoutineSummary } from './routines.js';
 export type { BotProfile, Room, Round, Seat, TeamState } from './team-model.js';
 export { DEFAULT_MEMBER_MENTIONS, ROOM_GRACE_MS, ROOM_CONTEXT_BYTES, ROOM_CONTEXT_MESSAGES, memberMentions, type MemberMentions, type RoomMessage } from './rooms.js';
 export { TEAM_NOTE_LIMIT } from './team.js';
@@ -851,6 +854,7 @@ import { type MessageDisposition } from './rules/message.js';
 import { type CardConnector } from './commit.js';
 import type { CardSettle, CardSettleResult } from './rules/cards.js';
 import type { RetentionInput, RetentionResult } from './retention.js';
+import { type RoutineSummary } from './routines.js';
 import { type DreamingOptions } from './dream.js';
 import { type Autonomy, type WouldDo } from './rules/autonomy.js';
 import { type TeamSnapshot } from './rules/team.js';
@@ -1032,9 +1036,10 @@ export declare class BotCollaboration {
     updateRoom(roomId: string, update: Partial<RoomFields>): Promise<void>;
     answer(id: string, answer: string, ...by: PrincipalArg): Promise<void>;
     decide(id: string, decision: 'confirmed' | 'rejected', ...by: PrincipalArg): Promise<void>;
-    setRoutineLifecycle(id: string, value: Routine['lifecycle']): Promise<void>;
+    routines(botId?: string): RoutineSummary[];
+    setRoutineLifecycle(botId: string, id: string, value: Routine['lifecycle'], ...by: PrincipalArg): Promise<void>;
     endRoutine(id: string): Promise<void>;
-    updateRoutine(action: UpdateRoutineAction): Promise<void>;
+    updateRoutine(botId: string, action: UpdateRoutineAction, ...by: PrincipalArg): Promise<void>;
     private routineRows;
     readonly consume: (wake: DueWake, signal: AbortSignal) => Promise<void>;
     drain(): Promise<void>;
@@ -1082,6 +1087,7 @@ export { BotCollaboration } from './host.js';
 export { botCompactVeto, botLedgerOptions } from './compaction.js';
 export type { AgentMessageInput, BotOptions, HostIntentCancelResult, HostIntentHandler, HostIntentMessageHandler, MessageServer } from './host.js';
 export type { WatchOptions } from './watches.js';
+export type { BotRoutine, RoutineSummary } from './routines.js';
 export { TEAM_ROOM_LIMIT, TeamModeError, teamSnapshot, type TeamModeCode, type TeamSnapshot, type TeamSnapshotBot, type TeamSnapshotRoom } from './rules/team.js';
 export { createBotPersonaProjection, type BotPersonaProjectionContext, type BotPersonaProjectionOptions } from './persona.js';
 // ==== @byok-sdk/bot-collaboration dist/k4-fixtures.test-support.d.ts ====
@@ -1530,6 +1536,10 @@ export interface BotRoutine {
         message: string;
         wakeKey?: string;
     };
+}
+export interface RoutineSummary extends BotRoutine {
+    threadId: string;
+    nextRunAt?: number;
 }
 export declare const routineCalendar: NextOccurrence;
 export declare function botRoutines(routines: Iterable<Routine>): BotRoutine[];
