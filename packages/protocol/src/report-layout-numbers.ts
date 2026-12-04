@@ -71,11 +71,12 @@ const EN_MONTH = String.raw`(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|
 // An English day 1–31, optionally a range (`18–19`, `18-19`, `18 to 19`), not followed by more digits.
 const EN_DAYS = String.raw`(?:3[01]|[12]\d|0?[1-9])(?:\s*(?:[-–—~]|to)\s*(?:3[01]|[12]\d|0?[1-9]))?(?!\d)`;
 
-// Removed before scanning: full dates, year-month, Chinese dates and day ranges, English month-name dates
-// (`Oct 12`, `Nov 18–19`, `12 Oct`, `18–19 November`), `<0.01%` display floors.
+// Removed before scanning: full dates, year-month, month/day (`9/7`, month 1–12, day 1–31), Chinese dates and day
+// ranges, English month-name dates (`Oct 12`, `Nov 18–19`, `12 Oct`, `18–19 November`), `<0.01%` display floors.
 const DATE_PATTERNS: readonly RegExp[] = [
   /\d{4}-\d{1,2}-\d{1,2}/g,
   /\d{4}\/\d{1,2}(?:\/\d{1,2})?/g,
+  /(?<![\d/.,])(?:1[0-2]|0?[1-9])\/(?:3[01]|[12]\d|0?[1-9])(?![\d/.,%])/g,
   new RegExp(String.raw`\d{4}\s*年(?:\s*${ZH_MONTH}(?:\s*${ZH_DAYS})?)?`, "g"),
   new RegExp(String.raw`(?<!\d)${ZH_MONTH}\s*${ZH_DAYS}`, "g"),
   new RegExp(String.raw`\b${EN_MONTH}\s+${EN_DAYS}`, "g"),
@@ -91,14 +92,18 @@ const TOKEN = /([+\-−]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:\s*(万亿|亿|
 const ORDINAL_BEFORE = /(?:第|前|Top\s?|TOP\s?|No\.\s?|#)$/;
 const COUNT_AFTER = /^\s*(?:只|家)/;
 // A count of periods: `60 sessions`, `60-session`, `30 trading days`, `近 60 个交易日`, `12 个月`.
-const PERIOD_AFTER = /^(?:\s*|-)(?:(?:sessions?|trading[\s-]days?|days?|weeks?|months?|quarters?|years?)(?![A-Za-z])|个交易日|交易日|个季度|季度|个月|日|天|周|月|年)/;
+const PERIOD_AFTER = /^(?:\s*|-)(?:(?:sessions?|trading[\s-](?:days?|sessions?)|days?|weeks?|months?|quarters?|years?)(?![A-Za-z])|个交易日|交易日|个季度|季度|个月|日|天|周|月|年)/;
 const LIST_MARKER_LINE = /^\s*$/;
-// Between two numbers of one list or chain: `13,900、14,870`, `13,900, 14,870`, `14.87 → 15.42`, `18–19`, `13.9 to 17.5`.
-const RUN_SEPARATOR = /^\s*(?:[、,，→~～–—]|to|至|到)\s*$/;
+// Between two numbers of one list or chain: `13,900、14,870`, `13,900, 14,870`, `14.87 → 15.42`, `18–19`, `13.9 to 17.5`,
+// `980 增至 1520`.
+const RUN_SEPARATOR = /^\s*(?:[、,，→~～–—]|to|[增降升减涨跌]?[至到])\s*$/;
+// Markdown emphasis around a number (`**13,900**`, `*5%*`, `__7__`) is not part of it.
+const EMPHASIS = /\*{1,3}|_{2,3}/g;
 
 /** Extract the numbers that need evidence, after exemptions. */
 export function extractReportNumbers(text: string, context: Pick<ReportNumberContext, "subjectCodes" | "subjectCount" | "cited">): ReportNumberToken[] {
   let scrubbed = text;
+  scrubbed = scrubbed.replace(EMPHASIS, (match) => " ".repeat(match.length));
   for (const pattern of DATE_PATTERNS) scrubbed = scrubbed.replace(pattern, (match) => " ".repeat(match.length));
   const codes = new Set(context.subjectCodes.map(codeDigits).filter((code) => code.length > 0));
   const found: { token: ReportNumberToken; start: number; end: number }[] = [];
