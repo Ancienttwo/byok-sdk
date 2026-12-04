@@ -116,7 +116,7 @@ it.each<[string, unknown, string]>([
 it('ADR-058 D2: a Turn schema takes the choices in the confirmable_action draft, and keeps the static enum without them', () => {
   const state = { team: { bots: { main: { id: 'main', name: 'Main', role: 'Owner', mainBot: true, archived: false, readyRevision: '1' } }, notes: [],
     homeOperations: [], rounds: {}, seats: {}, rooms: {} }, delegations: {}, replies: {} } as unknown as ContextState;
-  const basedOn = (choices?: DraftChoices) => outcomeSchema('main', state, undefined, ['default'], [], BROWSER_OFFER, choices)
+  const basedOn = (choices?: DraftChoices) => outcomeSchema('main', state, undefined, ['default'], [], BROWSER_OFFER, undefined, choices)
     .properties!.confirmable_action!.items!.oneOf![0]!.properties!.draft!.properties!.basedOn!.enum;
   expect(basedOn({ browser_run: { basedOn: ['obs-7', 'fresh'] } })).toEqual(['obs-7', 'fresh']);
   expect(basedOn()).toEqual(['fresh']);

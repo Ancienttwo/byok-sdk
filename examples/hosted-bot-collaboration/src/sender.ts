@@ -176,12 +176,11 @@ export class HostedOutboxSender {
     const late = new Promise<'late'>(resolve => { timer = setTimeout(() => resolve('late'), this.connectorStartTimeoutMs); });
     let failure: CardStartFailure | undefined;
     try {
-      if (await Promise.race([Promise.resolve().then(() => connector.start(claim.card, controller.signal)), late]) === 'late') {
-        controller.abort(new Error(CONNECTOR_OUTCOME_UNKNOWN));
-        failure = { end: 'start_timeout' };
-      }
+      if (await Promise.race([Promise.resolve().then(() => connector.start(claim.card, controller.signal)), late]) === 'late') failure = { end: 'start_timeout' };
     } catch (error) { failure = { error }; } finally { clearTimeout(timer); }
     if (failure && await this.store.failCardStart(scope, cardId, failure, this.now)) changed.add(scope);
+    // The start timeout commits before the abort, so a settle that the abort triggers finds the run ended and is refused.
+    if (failure && 'end' in failure) controller.abort(new Error(CONNECTOR_OUTCOME_UNKNOWN));
     return true;
   }
 

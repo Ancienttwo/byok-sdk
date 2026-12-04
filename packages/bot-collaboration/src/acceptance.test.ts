@@ -57,9 +57,11 @@ it('keeps an expired card in the next ContextPack without creating a model turn'
 });
 
 it('ADR-058 D4: a start that outlasts its timeout holds no Host call, ends the card as start_timeout, and refuses its late settle', async () => {
-  let signal: AbortSignal | undefined;
-  await setup({ connectorStartTimeoutMs: 50, connector: { start: (_card, startSignal) => {
+  let signal: AbortSignal | undefined, abortSettle: Promise<unknown> | undefined;
+  await setup({ connectorStartTimeoutMs: 50, connector: { start: (started, startSignal) => {
     signal = startSignal;
+    // A connector that reports from its abort handler: the timeout committed first, so this settle is refused.
+    startSignal.addEventListener('abort', () => { abortSettle = bot!.settleCard(started.id, { result: { externalId: 'from-abort' } }); });
     return new Promise<void>(() => {});
   } } });
   const root = await bot!.input('hung-connector', 'Send', { threadId: bot!.mainThreadId() });
@@ -77,6 +79,7 @@ it('ADR-058 D4: a start that outlasts its timeout holds no Host call, ends the c
   expect(fixture!.ledger.snapshot().ignoredWakes).toContainEqual(expect.objectContaining({ reason: 'unknown_key', wakeKeyHash: hash('malformed') }));
   await vi.waitFor(() => expect(bot!.snapshot().cards[card.id]).toMatchObject({ error: CONNECTOR_OUTCOME_UNKNOWN, conclusion: 'failed', runEnd: 'start_timeout' }));
   expect(signal?.aborted).toBe(true);
+  expect(await abortSettle).toMatchObject({ outcome: 'refused', reasonCode: 'card_not_running' });
   expect(await bot!.settleCard(card.id, { result: { externalId: 'late-result' } })).toMatchObject({ outcome: 'refused', reasonCode: 'card_not_running' });
   expect(bot!.snapshot().cards[card.id]!.result).toBeUndefined();
   expect(Object.values(bot!.snapshot().turns).find(t => t.source === 'action_result')!.request).toContain(CONNECTOR_OUTCOME_UNKNOWN);

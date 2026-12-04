@@ -9,6 +9,7 @@ import { botTurnInstruction, type BotHistoryState, type ContextTurn, type Instru
 import { admitBotToolsets, inactive } from './team.js';
 import { publishSettled, seatSettled, type RoomMessage, type Seat } from './rooms.js';
 import { isAutonomous } from './priority.js';
+import type { WatchContext } from './watches.js';
 
 /**
  * The per-Turn step of a Host sync as a pure rule (#793 D2b Q2). L and H run the same step, so a frozen offer is the same in both.
@@ -130,6 +131,11 @@ export interface SyncOptions<R extends ContextRoutine> {
   draftChoices?(botId: string): DraftChoices;
   /** Capability: the template of a sealed routine version (#953). Absent: refused, the Host keeps no sealed routine, so a sealed Turn fails. */
   sealedTemplate?(routine: SealedRoutineRef): SealedRoutineTemplate | undefined;
+  /**
+   * Capability: the Host's watch context, read once per sync (ADR-059 D9): the ContextPack `watches` section, the watch
+   * guidance and, while connected, the `watch_*` branches. Absent: the Host has no watches.
+   */
+  watch?: WatchContext;
 }
 /**
  * What the store writes for one Turn:
@@ -250,9 +256,9 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   if (options.roomHistoryMode && turn.source === 'room_slot' && !room) return undefined;
   let schema: ResultSchema, frozen: ReturnType<typeof botTurnInstruction>;
   try {
-    schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.draftChoices?.(turn.botId));
-    frozen = botTurnInstruction(state, turn, options.limits, options.routines, history?.rows, room?.rows, promptActions(schema, options.offer),
-      history?.background);
+    schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, options.draftChoices?.(turn.botId));
+    frozen = botTurnInstruction(state, turn, options.limits, options.routines, history?.rows, room?.rows, promptActions(schema, options.offer, turn),
+      history?.background, options.watch);
   } catch (error) {
     if (error instanceof BotTurnOutcomeSchemaError && error.code === 'schema-over-budget') {
       blockTurn(state, turn, 'schema_over_budget', `Outcome schema over budget: ${error.message}`, publish);
@@ -309,7 +315,7 @@ function freezeSealed<E extends FreezeExecution, R extends ContextRoutine>(state
   if (!template) return fail(SEALED_ROUTINE_TEMPLATE_MISSING);
   if (template.agentRef.agentId !== current?.agentId || template.agentRef.profileRevision !== current.profileRevision) return fail(SEALED_ROUTINE_AGENT_CHANGED);
   let schema: ResultSchema;
-  try { schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.draftChoices?.(turn.botId)); }
+  try { schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, options.draftChoices?.(turn.botId)); }
   catch (error) {
     if (!(error instanceof BotTurnOutcomeSchemaError) || error.code !== 'schema-over-budget') throw error;
     blockTurn(state, turn, 'schema_over_budget', `Outcome schema over budget: ${error.message}`, publish);

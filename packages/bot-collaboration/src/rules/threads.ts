@@ -1,5 +1,6 @@
 import { BOT_TURN_OUTCOME_LIMITS } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
+import type { WatchHealth } from '@byok-sdk/protocol/watch';
 import type { MessageRef, Turn } from './turn.js';
 
 /**
@@ -7,7 +8,7 @@ import type { MessageRef, Turn } from './turn.js';
  * writer queue (D2). Every Turn outside a room seat belongs to exactly one thread, set at insert (D1). The thread record
  * holds no status: `threadStatus` derives it each time (D6).
  */
-export type ThreadOrigin = 'main' | 'owner' | 'bot' | 'delegation' | 'routine';
+export type ThreadOrigin = 'main' | 'owner' | 'bot' | 'delegation' | 'routine' | 'watch';
 export interface Thread {
   id: string; botId: string;
   /** At most `THREAD_TITLE_MAX_LENGTH` code points, never blank. */
@@ -18,7 +19,10 @@ export interface Thread {
   parentThreadId?: string;
   createdAt: number; closedAt?: number;
 }
-/** The thread rows. Each Bot has its `main` thread from creation, and each Bot routine its `routine` thread (D9). */
+/**
+ * The thread rows. Each Bot has its `main` thread from creation, each Bot routine its `routine` thread (D9), and each watch
+ * its `watch` thread (ADR-059 D1).
+ */
 export interface ThreadsState {
   threads: Record<string, Thread>;
   /**
@@ -41,7 +45,7 @@ export const FORWARD_TARGETS_MAX = BOT_TURN_OUTCOME_LIMITS.forwardTargetsMaxItem
 export const NEW_THREADS = ['new_thread_1', 'new_thread_2', 'new_thread_3', 'new_thread_4'] as const;
 
 export type ThreadErrorCode = 'thread_not_found' | 'thread_closed' | 'thread_open' | 'main_thread' | 'routine_open' | 'invalid_title'
-  | 'thread_bot_mismatch' | 'message_not_found' | 'content_mismatch' | 'not_forwardable' | 'thread_budget_exhausted' | 'bot_thread_limit';
+  | 'thread_bot_mismatch' | 'message_not_found' | 'content_mismatch' | 'not_forwardable' | 'thread_budget_exhausted' | 'bot_thread_limit' | 'watch_open';
 /**
  * A refused thread command or action. `code` is stable; the message names no model text. A refused outcome action records
  * `code` as its rejection reason.
@@ -155,7 +159,11 @@ export type ThreadStatusReason =
   | { kind: 'delegation'; delegationIds: string[] }
   | { kind: 'reply'; turnId: string; seq: number }
   | { kind: 'scheduled'; nextRunAt: number }
-  | { kind: 'checked'; lastCheckedAt: number };
+  /**
+   * ADR-059 D7: a watch thread with nothing else to show. `health` and the times come from the Host's last status read,
+   * passed in as facts; a paused watch shows `paused`.
+   */
+  | { kind: 'watch'; state: 'active' | 'paused'; health?: WatchHealth; lastCheckedAt?: number; nextCheckAt?: number };
 /** One item of the Bot's writer queue ahead of a thread's work: another thread's Turn, an open batch, or a dream. */
 export interface QueueItem { kind: 'turn' | 'batch' | 'dream'; id: string; threadId?: string }
 /**
@@ -179,8 +187,10 @@ export interface ThreadFacts {
   actions: readonly string[];
   /** The items of the Bot's writer queue ahead of this thread's first queued Turn, nearest first. */
   ahead: readonly QueueItem[];
-  /** A routine thread: its next run time, or its last check time. */
-  nextRunAt?: number; lastCheckedAt?: number;
+  /** A routine thread: its next run time. */
+  nextRunAt?: number;
+  /** A watch thread: its watch's state and last status read (ADR-059 D7). */
+  watch?: { readonly state: 'active' | 'paused'; readonly health?: WatchHealth; readonly lastCheckedAt?: number; readonly nextCheckAt?: number };
   /** The owner's last viewed position, in `sequence` values. */
   lastViewedSeq?: number;
 }
@@ -212,7 +222,7 @@ export function threadStatus(thread: Thread, facts: ThreadFacts): ThreadStatus {
     (latest, turn) => turn.endSeq !== undefined && (latest === undefined || turn.endSeq > latest.endSeq!) ? turn : latest, undefined);
   if (ended && ended.endSeq! > (facts.lastViewedSeq ?? -1)) return of('ready_for_review', { kind: 'reply', turnId: ended.id, seq: ended.endSeq! });
   if (facts.nextRunAt !== undefined) return of('idle', { kind: 'scheduled', nextRunAt: facts.nextRunAt });
-  if (facts.lastCheckedAt !== undefined) return of('idle', { kind: 'checked', lastCheckedAt: facts.lastCheckedAt });
+  if (facts.watch !== undefined) return of('idle', { kind: 'watch', ...facts.watch });
   const note = ended?.statusNote;
   return { ...of('idle'), ...(note ? { note } : {}) };
 }
