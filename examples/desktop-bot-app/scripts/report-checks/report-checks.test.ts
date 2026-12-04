@@ -192,7 +192,9 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
       for (const start of adapter.starts) {
         const { taskId } = start.manifest;
         const session = adapter.sessions.get(taskId);
-        if (played.has(taskId) || session === undefined) continue;
+        // The daemon registers the task (and its observation index) only after it durably records the session
+        // handoff, which on a loaded machine lands after start() resolves; a call before then finds no snapshot.
+        if (played.has(taskId) || session === undefined || host.daemon.readTaskMcpObservations(taskId).status !== 'active') continue;
         const script = SCRIPTS[played.size];
         played.add(taskId);
         if (script === undefined) {
