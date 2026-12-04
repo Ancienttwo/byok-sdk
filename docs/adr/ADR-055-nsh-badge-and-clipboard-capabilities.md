@@ -94,5 +94,5 @@ ADR-052 D2 把 `nsh.json` 的 `capabilities` 固定为 `application` 加只允�
 
 ## 5. 后果
 
-- 残余风险：TSX VM 拿到剪贴板读取能力。与 ADR-052 D2 已承接的同进程攻击面一样，只能靠代码约束（§2 D4 的 release bundle 检查）而不能靠能力层阻止；被攻破的 VM 可以读剪贴板。Owner 于 2026-12-04 知悉这一点后确认开启 `clipboard`，接受该残余风险（[#2704 决议](https://github.com/Ancienttwo/byok-sdk/issues/2704)）。
+- 残余风险：TSX VM 拿到剪贴板读取能力。与 ADR-052 D2 已承接的同进程攻击面一样，只能靠代码约束（§2 D4 的 release bundle 检查）而不能靠能力层阻止；被攻破的 VM 可以读剪贴板。Owner 于 2026-12-04 知悉这一点后确认开启 `clipboard`，接受该残余风险（[#2704 决议](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399706040)）。
 - 角标在 macOS 不需要系统授权；在 Windows 小任务栏按钮或多数 Linux 桌面上看不到，Bot 列表与托盘仍显示同一个数。
