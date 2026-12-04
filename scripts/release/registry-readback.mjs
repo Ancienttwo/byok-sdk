@@ -38,6 +38,7 @@ const packages = [
   '@byok-sdk/cloud-dataplane',
   '@byok-sdk/ui-runtime',
   '@byok-sdk/bot-collaboration',
+  '@byok-sdk/watch-worker',
   '@byok-sdk/keys',
 ];
 const expectedPackageVersions = Object.fromEntries(

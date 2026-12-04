@@ -18,6 +18,7 @@ const dispatchPackages = [
   ['packages/cloud-dataplane', '@byok-sdk/cloud-dataplane'],
   ['packages/ui-runtime', '@byok-sdk/ui-runtime'],
   ['packages/bot-collaboration', '@byok-sdk/bot-collaboration'],
+  ['packages/watch-worker', '@byok-sdk/watch-worker'],
 ];
 const keys = ['packages/keys', '@byok-sdk/keys'];
 const alignedPackages = [...dispatchPackages];

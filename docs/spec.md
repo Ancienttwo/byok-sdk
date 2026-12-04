@@ -1003,9 +1003,12 @@ earlier instant. Resolution uses offsets within one day. It assumes a gap of
 at most one day and at most one offset change in that window. The functions
 read no clock and need full ICU time-zone data.
 
-No SDK runtime component interprets recurring schedules. The daemon, the
-embedded server, the wake queue and the hosted cloud never call these
-functions. Host code calls them, on the device in Topology L, and passes only
+K4, the daemon, the embedded server, the wake queue and the hosted cloud do
+not interpret recurring schedules; they never call these functions. The one
+component that interprets a check calendar is `@byok-sdk/watch-worker`, inside
+the user's own Cloudflare Worker, for numeric watches under the rules of
+[Numeric watches](#numeric-watches-adr-059) (ADR-059). Host code calls the
+routine functions, on the device in Topology L, and passes only
 instants to `server.wakes.schedule`. They never pass null to it. Recommended wake key:
 `<routineId>:<version>:<t>`, where `version` and `t` are canonical decimal safe
 integers parsed from the right. An occurrence is identified by
@@ -1049,6 +1052,111 @@ later promotion settle as `superseded`. `OutcomeTransaction.routines` runs
 `create`, `update` and `lifecycle` in the outcome commit with the same rules as
 the core methods. See
 [K4 Host occurrences](host-execution-core.md#host-occurrences).
+
+### Numeric watches (ADR-059)
+
+A watch tells the owner when one number meets one condition, without spending
+model tokens and while the device is off. Checks run only in a Worker deployed
+to the user's own Cloudflare account; there is no local polling path and no
+"run on this device" option. A user who does not connect Cloudflare uses an
+ordinary scheduled routine instead.
+
+`@byok-sdk/protocol/watch` is the single source of the contract:
+
+- `WatchConfig`: `title` (≤ 80 code points; the standing thread's title),
+  `source { id, params }`, `condition`, `every`, `window`, `sustain` (1–10)
+  and `cooldown` (15m–7d). There is no `kind` and no text condition. Conditions
+  are `lt`/`lte`/`gt`/`gte` (edge-triggered, re-armed after `sustain`
+  unsatisfied checks), `crosses` (`direction` up/down; starts disarmed, so a
+  value already past the threshold at creation does not fire), `changes`
+  (`minDelta > 0` against the previous check) and `pctMove` (`pct > 0`, against
+  the previous check or the first check of the local trading day).
+  `every` and `cooldown` are closed vocabularies (`WATCH_INTERVALS`,
+  `WATCH_COOLDOWNS`); `every` is never below the source's `cadence`, and a
+  `daily` source takes only `"release"`.
+- The data-source catalog (`WatchSourceDescriptor`) declares each source's
+  closed `params`, `cadence`, calendar (IANA zone, trading weekdays, up to four
+  local sessions, a holiday table with its last covered year), `release` for
+  daily sources, the Worker secret names it reads and its response byte cap.
+  Zones, trading days and holidays come only from the catalog.
+- `checkWatchConfig(config, catalog)` is the only config validator: the Host
+  calls it when it builds a card and when it applies an outcome, and the
+  Worker calls it on every admin write. `watchDraftSchemas` derives the
+  `watch_create` / `watch_update` / `watch_pause` / `watch_resume` /
+  `watch_remove` draft schemas from the same catalog.
+- `nextWatchCheck` is the only rule for when a watch checks: on trading days
+  only, inside the sessions (narrowed by a configured window), at points
+  aligned every `every` from the first session start, once after `release` for
+  a daily source. After the holiday table's last year it answers `expired`:
+  the watch stops with `calendar_expired` and nothing guesses holidays.
+- `projectWatchUsage` is the deterministic usage estimate for one full trading
+  day: checks, hit bound, alarms, Durable Object row writes and requests, and
+  their share of Cloudflare's published free tier (`CLOUDFLARE_FREE_TIER`),
+  warning at 80 %. It is a declaration, not a measurement.
+
+`@byok-sdk/watch-worker` is the Worker template. `createWatchWorker({ sources })`
+returns the Worker handler and the `WatchHub` Durable Object class (SQLite
+backend; tables `watches`, `inbox`, `meta`; no KV). `jsonNumberSource` is the
+reference source: an HTTPS GET of a URL fixed by the template builder, a JSON
+Pointer to one finite number, and optionally one named data secret sent as a
+header; configuration params only fill URL placeholders. Downstream templates
+add their own sources. One Worker and one `WatchHub` instance serve one Host
+binding; the instance is named by the binding id and its `generation`.
+
+- **Scheduling.** The hub keeps one Durable Object alarm at the earliest next
+  check of its active watches and deletes it when none is due, so an idle
+  account spends no invocations and no Cron Trigger. One alarm runs at most
+  `WATCH_CHECKS_PER_ALARM` (40) due checks and immediately re-arms for the rest.
+  A check is one external subrequest and one row write; a hit adds one inbox
+  row. A failed read records its error on the watch row and is not retried in
+  the same invocation.
+- **Inbox.** Hits wait in the inbox until the Host acknowledges them. Each
+  watch holds at most `WATCH_INBOX_PER_WATCH` (16) unacknowledged hits; at that
+  count it stops checking with `inbox_full` and resumes after an ack. A hit is
+  identified by `(bindingId, generation, seq)`; `seq` is monotonic within a
+  generation even after the inbox empties.
+- **`watch-inbox.v1`.** `GET /v1/inbox?after=<seq>` (≤ 64 hits, ascending,
+  each with its `generation`), `POST /v1/inbox/ack { through }` and
+  `GET /v1/status` (`inboxProtocol: 1`, `templateDigest`, daily counters and
+  each watch's run status) are a fixed wire contract that does not change with
+  the template; changing them is a new contract version and a new ADR.
+  `POST /v1/dry-run { config }` fetches and evaluates once and stores nothing.
+  `GET /v1/doorbell` is a hibernating WebSocket that only carries
+  `{ latestSeq }`; hits move only through the inbox read.
+- **Credentials.** The Host holds one credential, its inbox key, which it
+  generates; the Worker stores only its SHA-256. The inbox key reaches only the
+  five routes above. Admin writes (`PUT` / `DELETE /v1/watches/<id>`) need the
+  admin key, which the `byok-cloudflare-custody` role generates and keeps; an
+  inbox key on an admin route is refused.
+
+The Host reads hits outbound only (`@byok-sdk/watch-worker/inbox`): it reads on
+start, on every doorbell and after every reconnect (backoff 1 s to 5 min),
+commits the hits in its own write transaction and only then acknowledges them.
+A lost ack makes a re-read that deduplicates on the hit identity. A page from
+another binding or generation is refused whole. When `/v1/status` reports a
+template digest other than the one the Host ships, the connection is
+`upgrade_needed`: the Host reads and acknowledges the inbox and reads status,
+and refuses dry runs and watch changes. There is no webhook in any topology,
+and Topology H is not supported in v1.
+
+The custody operations (`@byok-sdk/watch-worker/custody`) run inside the
+`byok-cloudflare-custody` role (ADR-058 D7). `connectWatchWorker` uses a
+one-time account-level Workers Admin token to create the Worker; the role then
+deletes that token, and every later operation (`upgradeWatchTemplate`,
+`putWatchSecret`, `rotateWatchInboxKey`, admin writes) uses a resident
+Individual Workers Editor token scoped to this one Worker. Every receipt is
+free of secrets. A template upgrade drains the old inbox, deploys with the
+next `generation` (a new, empty hub), and rewrites every non-removed watch
+from the Host's ledger; Durable Object state is never migrated.
+
+Usage disclaimer, shown on the connect card, on every create and update card
+and under the watches heading: usage is estimated from Cloudflare's published
+free tier, not measured, and Cloudflare may change it; the binding limits are
+per-invocation CPU (10 ms), 50 external subrequests per invocation and the
+Durable Object daily 100,000 row writes and 100,000 requests; over the free
+tier Cloudflare stops the service until the daily reset at 00:00 UTC, and hits
+already in the inbox are kept; whether to subscribe to a paid plan is the
+user's decision. The Bot never suggests subscribing.
 
 ### K4 Host reply transaction
 
