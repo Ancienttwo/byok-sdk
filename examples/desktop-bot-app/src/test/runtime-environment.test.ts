@@ -23,6 +23,7 @@ it.runIf(process.env.CI === 'true')('starts the Host daemon with the suite snaps
       productId: 'byok-desktop-env-test',
       productName: 'BYOK Desktop Environment Test',
       releaseVersion: '0.0.1',
+      effectsRunner: { command: process.execPath, args: ['-e', '0'] },
       storeDir: path.join(root, 'store'),
       hostStorageRoot: path.join(root, 'home'),
       deviceCredentials: new InMemoryDeviceCredentialBackend(),

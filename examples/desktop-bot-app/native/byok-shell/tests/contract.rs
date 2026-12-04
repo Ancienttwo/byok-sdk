@@ -12,7 +12,7 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
 
     assert_eq!(contract.schema_version, EXPECTED_SCHEMA_VERSION);
     assert_eq!(contract.bridge_version, EXPECTED_BRIDGE_VERSION);
-    assert_eq!(contract.bridge_version, 8);
+    assert_eq!(contract.bridge_version, 9);
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.loginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.setLoginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.pickExecutable"));
@@ -42,6 +42,9 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
     assert!(contract.allows_renderer_forwarded_host_method("status"));
     assert!(contract.allows_renderer_forwarded_host_method("k8.view"));
     assert!(contract.allows_renderer_forwarded_host_method("k8.memory"));
+    for method in ["k8.cancelCard", "effects.settings", "effects.saveSettings", "effects.closeSession", "effects.shot"] {
+        assert!(contract.allows_renderer_forwarded_host_method(method), "{method} must reach the Host");
+    }
     assert!(!contract.allows_renderer_forwarded_host_method("keys.submit"));
     assert!(!contract.allows_renderer_forwarded_host_method("settings.pickSkillFolder"));
 

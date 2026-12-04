@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { SQLITE_USER_OBJECT, sqliteOpenPath } from '@byok-sdk/core/sqlite-node';
@@ -7,9 +8,9 @@ import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import { BASE_PROPS, FINANCE_SNAPSHOTS, isPlainObject, type ModelArgs } from '../../widgets/spec.ts';
 import type { BaseItem, FinanceItem, HostItem, RenderWidgetResult, WidgetErrorCode, WidgetFailure, WidgetOutcome } from '../../widgets/types.ts';
 import { buildWidgetItem } from '../../widgets/validate.ts';
-import type { BotProfile, BotRow, InputEntry, Roster, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission, WidgetCaller, WidgetRecord } from './types.ts';
+import type { BotProfile, BotRow, EffectShot, EffectShotOwner, InputEntry, Roster, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission, WidgetCaller, WidgetRecord } from './types.ts';
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const WIDGETS = `
 INSERT INTO meta (key, value) VALUES ('widget_seq', 0);
 CREATE TABLE widgets (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL,
@@ -24,6 +25,13 @@ CREATE TABLE widget_actions (
   PRIMARY KEY (widget_id, action)
 ) STRICT;
 `;
+/** The canonical screenshots of external-operation runs (ADR-058 D8), stored as products of the card's Turn. */
+const EFFECT_SHOTS = `
+CREATE TABLE effect_shots (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL, card_id TEXT NOT NULL,
+  step INTEGER NOT NULL CHECK (step >= 0), png BLOB NOT NULL, width INTEGER NOT NULL CHECK (width > 0),
+  height INTEGER NOT NULL CHECK (height > 0), created INTEGER NOT NULL) STRICT;
+CREATE INDEX effect_shots_bot ON effect_shots (bot_id);
+`;
 const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT;
 CREATE TABLE bots (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, persona TEXT NOT NULL, model TEXT NOT NULL,
@@ -36,7 +44,8 @@ CREATE TABLE turns (turn_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, root TEXT NO
 CREATE INDEX turns_bot ON turns (bot_id, seq);
 INSERT INTO meta (key, value) VALUES ('schema', ${SCHEMA_VERSION}), ('team_revision', 0);
 ${WIDGETS}
-${WIDGET_ACTIONS}`;
+${WIDGET_ACTIONS}
+${EFFECT_SHOTS}`;
 /** Each step upgrades from its key to the next version. */
 const MIGRATIONS = {
   1: `
@@ -54,7 +63,13 @@ const MIGRATIONS = {
     ALTER TABLE bots ADD COLUMN dreaming INTEGER NOT NULL DEFAULT 1;
     UPDATE meta SET value = 5 WHERE key = 'schema';
   `,
+  5: `${EFFECT_SHOTS}
+    UPDATE meta SET value = 6 WHERE key = 'schema';
+  `,
 } as const;
+
+/** The newest screenshots a Bot keeps; an older one is deleted when a newer one is written, so the store stays bounded. */
+export const EFFECT_SHOTS_PER_BOT = 240;
 
 /**
  * Desktop's own limit on the MCP toolsets a user selects for one Bot. It is fixed, not derived from the Host-reserved
@@ -94,8 +109,9 @@ function assertSupportedStore(db: DatabaseSync, file: string): 'empty' | keyof t
   const meta = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).get();
   if (meta === undefined) throw new StoreFormatError(`Host store ${file} holds tables but no schema version`);
   const version = db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value: number } | undefined;
-  if (version?.value !== 1 && version?.value !== 2 && version?.value !== 3 && version?.value !== 4 && version?.value !== SCHEMA_VERSION) {
-    throw new StoreFormatError(`Host store ${file} has schema ${String(version?.value)}; this Host reads 1, 2, 3, 4 or ${SCHEMA_VERSION}`);
+  if (version?.value !== 1 && version?.value !== 2 && version?.value !== 3 && version?.value !== 4 && version?.value !== 5
+    && version?.value !== SCHEMA_VERSION) {
+    throw new StoreFormatError(`Host store ${file} has schema ${String(version?.value)}; this Host reads 1, 2, 3, 4, 5 or ${SCHEMA_VERSION}`);
   }
   return version.value;
 }
@@ -540,5 +556,38 @@ export class HostStore {
 
   markRetained(root: string): void {
     this.db.prepare(`UPDATE turns SET retained = 1 WHERE root = ?`).run(root);
+  }
+
+  /**
+   * Writes one run's screenshots under opaque random ids, in step order, and returns the ids. The Bot then keeps its
+   * EFFECT_SHOTS_PER_BOT newest, so a run that pushes older ones out deletes them in the same transaction.
+   */
+  recordShots(owner: EffectShotOwner, shots: readonly EffectShot[]): string[] {
+    if (!shots.length) return [];
+    return this.transaction(() => {
+      const insert = this.db.prepare(`INSERT INTO effect_shots (id, bot_id, turn_id, card_id, step, png, width, height, created)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      const ids = shots.map(shot => {
+        const id = `shot-${randomBytes(16).toString('hex')}`;
+        insert.run(id, owner.botId, owner.turnId, owner.cardId, shot.step, shot.png, shot.width, shot.height, this.now());
+        return id;
+      });
+      this.db.prepare(`DELETE FROM effect_shots WHERE bot_id = ? AND rowid NOT IN (
+        SELECT rowid FROM effect_shots WHERE bot_id = ? ORDER BY rowid DESC LIMIT ?)`).run(owner.botId, owner.botId, EFFECT_SHOTS_PER_BOT);
+      return ids;
+    });
+  }
+
+  /** One screenshot by id, or undefined once it was deleted. */
+  shot(id: string): (EffectShotOwner & EffectShot) | undefined {
+    const row = this.db.prepare(`SELECT * FROM effect_shots WHERE id = ?`).get(id) as {
+      bot_id: string; turn_id: string; card_id: string; step: number; png: Uint8Array; width: number; height: number;
+    } | undefined;
+    return row && { botId: row.bot_id, turnId: row.turn_id, cardId: row.card_id, step: row.step, png: row.png, width: row.width, height: row.height };
+  }
+
+  /** Deletes every screenshot of a Bot, as when it is archived. */
+  deleteShots(botId: string): void {
+    this.db.prepare(`DELETE FROM effect_shots WHERE bot_id = ?`).run(botId);
   }
 }

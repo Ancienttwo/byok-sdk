@@ -10,6 +10,9 @@ import { createBotPersonaProjection } from '@byok-sdk/bot-collaboration';
 import { createByokServer, listenLoopback, type LoopbackPortStore } from '@byok-sdk/server';
 import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
+import type { RunnerCommand } from './effects/runner-process.ts';
+import { EffectsService } from './effects/service.ts';
+import { EffectsSettingsDamagedError, effectsSettingsFile, effectsSettingsStore } from './effects/settings.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
 import { McpToolsetsController, reservedToolsetConflict } from './settings/domain.ts';
@@ -37,6 +40,8 @@ export interface HostCompositionOptions {
    * widget route does not exist.
    */
   readonly widgetServer?: WidgetServerCommand;
+  /** How to start the external-operations runner (ADR-058 D5): this Host's executable under `byok-effects-runner`. */
+  readonly effectsRunner: RunnerCommand;
   /** Enrollment custody; omitted, the daemon uses this product's OS credential store. */
   readonly deviceCredentials?: DeviceCredentialBackend;
   /** Called when a bridge domain's views changed (`HostContext.changed`). */
@@ -219,6 +224,11 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     if (error instanceof SkillsDamagedError) throw new HostStoppedError(DAMAGED_SKILLS_MESSAGE, { cause: error });
     throw error;
   });
+  const effectsStore = effectsSettingsStore(effectsSettingsFile(options.hostStorageRoot));
+  const effectsSettings = await effectsStore.read().catch((error: unknown) => {
+    if (error instanceof EffectsSettingsDamagedError) throw new HostStoppedError(error.message, { cause: error });
+    throw error;
+  });
   await mkdir(hostDir, { recursive: true, mode: 0o700 });
 
   const widgets = options.widgetServer && lateWidgetRoute();
@@ -306,6 +316,10 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       consumers: { bind: late.bind },
       ...(widgets ? { widgets } : {}),
       mcpToolsets, skills,
+      effects: new EffectsService({
+        hostStorageRoot: options.hostStorageRoot, runner: options.effectsRunner, store: effectsStore, settings: effectsSettings,
+        changed: options.onChanged,
+      }),
       changed: options.onChanged,
     });
     return { daemon: started, domains, close };

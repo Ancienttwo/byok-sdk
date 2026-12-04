@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "bridgeVersion": 8,
+  "bridgeVersion": 9,
   "ipcChannel": "byok:bridge",
   "stateHintChannel": "byok:state-changed",
   "coreMethods": [
@@ -16,6 +16,7 @@
     "k8.send",
     "k8.clear",
     "k8.cancel",
+    "k8.cancelCard",
     "k8.act",
     "k8.memory",
     "activity.cards",
@@ -34,6 +35,10 @@
     "settings.addSkillFolder",
     "settings.removeSkill",
     "settings.reloadSkills",
+    "effects.settings",
+    "effects.saveSettings",
+    "effects.closeSession",
+    "effects.shot",
     "settings.loginItem",
     "settings.setLoginItem",
     "settings.pickExecutable",
@@ -62,6 +67,7 @@
     "k8.send",
     "k8.clear",
     "k8.cancel",
+    "k8.cancelCard",
     "k8.act",
     "k8.memory",
     "activity.cards",
@@ -80,6 +86,10 @@
     "settings.addSkillFolder",
     "settings.removeSkill",
     "settings.reloadSkills",
+    "effects.settings",
+    "effects.saveSettings",
+    "effects.closeSession",
+    "effects.shot",
     "keys.profilesChanged"
   ],
   "shellToHostMethods": [
