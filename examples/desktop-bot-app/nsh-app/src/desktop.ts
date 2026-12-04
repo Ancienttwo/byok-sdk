@@ -1,6 +1,6 @@
 import { HOST_STATE_META, windowBackdrop } from "./ui/tokens.ts";
 import { t, tCount } from "./i18n.ts";
-import { effect, platform, type Bounds } from "nsh";
+import { effect, Notifications, platform, type Bounds } from "nsh";
 import {
   Application,
   isAvailable,
@@ -298,7 +298,27 @@ export function shortcutLabel(shortcut: string, os: string = platform.os): strin
   return [...modifiers.map((part) => caps.modifiers[part] ?? part), caps.keys[key] ?? key.toUpperCase()].join(caps.join);
 }
 
-/** Synchronizes the desktop system tray and application menu from reactive store state. */
+/** The count the app icon shows now, so a resync that does not change the total leaves the badge alone. */
+let badgeShown: number | null = null;
+
+/**
+ * The app-icon badge (Dock on macOS, taskbar button on Windows; ADR-055 D2): the pending approvals total that the Bot
+ * list badges and the tray line show, cleared at 0. The badge only repeats that number, so a platform that refuses it
+ * or has none is ignored without a message.
+ */
+export function syncAppBadge(pendingApprovals: number): void {
+  if (badgeShown === pendingApprovals) {
+    return;
+  }
+  badgeShown = pendingApprovals;
+  try {
+    void Notifications.setBadge(pendingApprovals).catch(() => undefined);
+  } catch {
+    // A runtime without the badge: the Bot list and the tray carry the count.
+  }
+}
+
+/** Synchronizes the desktop system tray, application menu and app-icon badge from reactive store state. */
 export function syncDesktopChrome(options: Omit<ApplicationMenuBuildOptions, "productName">): void {
   if (!isAvailable) {
     return;
@@ -314,6 +334,7 @@ export function syncDesktopChrome(options: Omit<ApplicationMenuBuildOptions, "pr
     onClick: options.onShow,
   });
   Menu.setApplicationMenu(buildApplicationMenuItems(fullOptions));
+  syncAppBadge(fullOptions.pendingApprovals);
 }
 
 /**
