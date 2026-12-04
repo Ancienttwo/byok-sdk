@@ -208,9 +208,9 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
     await app.waitFor(`id:thread-row-${ASKING.id}`);
-    // The sidebar's New Bot and search field, All, the two Bots, Settings, then the board: the inspector toggle and
-    // the first row (Needs you).
-    for (let i = 0; i < 8; i += 1) await app.keyboard.press("tab");
+    // The sidebar's New Bot and search field, All, the two Bots, New Room, Settings, then the board: the inspector
+    // toggle and the first row (Needs you).
+    for (let i = 0; i < 9; i += 1) await app.keyboard.press("tab");
     await app.keyboard.press("return");
     await app.waitFor("id:conv-thread-row");
     expect(lastView(calls)).toEqual({ botId: "r", threadId: ASKING.id });

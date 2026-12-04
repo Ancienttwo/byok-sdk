@@ -6,6 +6,15 @@
 import type { RoomSummary, RoomView } from '../../host/rooms/view.ts';
 import type { BridgeDomain } from '../domain.ts';
 
+/** A room name has at most this many code points, as a thread title (ADR-057 D1). */
+export const ROOM_NAME_MAX = 80;
+/** An announcement has at most this many code points: every member seat reads it. */
+export const ROOM_ANNOUNCEMENT_MAX = 1000;
+/** K8's member bound of a room. */
+export const ROOM_MEMBERS_MAX = 12;
+/** `room.view` shows at most this many messages, the latest. */
+export const ROOM_VIEW_MESSAGES = 200;
+
 export interface RoomMethods {
   /** The rooms that are not archived, the most recently active first. */
   'room.list': { params: undefined; result: RoomSummary[] };

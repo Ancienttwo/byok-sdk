@@ -1,15 +1,7 @@
 import type { CollaborationState } from '@byok-sdk/bot-collaboration/host-kit';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { RoomMentions, RoomMessageRecord, RoomProfile, RoomRow } from '../store/types.ts';
-
-/** A room name has at most this many code points, as a thread title (ADR-057 D1). */
-export const ROOM_NAME_MAX = 80;
-/** An announcement has at most this many code points: every member seat reads it. */
-export const ROOM_ANNOUNCEMENT_MAX = 1000;
-/** K8's member bound of a room. */
-export const ROOM_MEMBERS_MAX = 12;
-/** `room.view` shows at most this many messages, the latest. */
-export const ROOM_VIEW_MESSAGES = 200;
+import { ROOM_ANNOUNCEMENT_MAX, ROOM_MEMBERS_MAX, ROOM_NAME_MAX, ROOM_VIEW_MESSAGES } from '../../bridge/domains/room.ts';
 
 /** One room in the rail. */
 export interface RoomSummary {

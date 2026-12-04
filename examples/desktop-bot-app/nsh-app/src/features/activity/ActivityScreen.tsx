@@ -14,17 +14,24 @@ import {
 import { Button, Empty, Spinner, Surface } from "../../ui/index.ts";
 import { NeedsYouCard, TaskCard } from "./ActivityCardView.tsx";
 import { botTasks, type BotTask } from "./tasks.ts";
+import { SuggestedGroup } from "./AutonomySection.tsx";
+import { ScheduledGroup } from "./ScheduledGroup.tsx";
 
 /**
  * The Activity section of the right panel's Profile tab (DESIGN.md §17, §23): the selected Bot's tasks from the store's one `activity.cards` load —
- * Needs you (its pending approvals) over Tasks — and the device card. A refused load shows its error instead of the
+ * Needs you (its pending approvals) over Tasks — then its Scheduled routines and Suggested actions (#2713), and the
+ * device card. A refused load shows its error instead of the
  * last cards.
  */
 export function ActivityScreen() {
   return (
     <View testID="activity-section" class="gap-4">
       <If when={selectedBot()} else={<Text class="text-xs text-muted-foreground">{t("shell.noBot")}</Text>}>
-        <SelectedBotActivity />
+        <View class="gap-4">
+          <SelectedBotActivity />
+          <ScheduledGroup />
+          <SuggestedGroup />
+        </View>
       </If>
       <DeviceSummary />
     </View>
