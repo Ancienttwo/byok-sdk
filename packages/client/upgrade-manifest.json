@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "ed122a735917981dda2574ca8cc415b04f32df659fb7d495fd4e562f925a8fef"
+    "snapshotSha256": "f2675c1b581d8e2e600f32b88a9744ba2216728e8a8d5d14ba504ab3ea0efec6"
   },
   "configFields": {
     "status": "tracked",
@@ -404,6 +404,7 @@
         "export:@byok-sdk/watch-worker/custody#rotateWatchInboxKey",
         "export:@byok-sdk/watch-worker/custody#upgradeWatchTemplate",
         "export:@byok-sdk/watch-worker/custody#verifyWatchEditorToken",
+        "export:@byok-sdk/watch-worker/custody#watchScriptName",
         "export:@byok-sdk/watch-worker/custody#watchTemplateDigest",
         "export:@byok-sdk/watch-worker/custody#writeWatch",
         "export:@byok-sdk/watch-worker/inbox#WATCH_DOORBELL_BACKOFF_MAX_MS",
@@ -2445,6 +2446,11 @@
     },
     {
       "item": "export:@byok-sdk/watch-worker/custody#verifyWatchEditorToken",
+      "change": "added",
+      "entry": "watch-worker-package"
+    },
+    {
+      "item": "export:@byok-sdk/watch-worker/custody#watchScriptName",
       "change": "added",
       "entry": "watch-worker-package"
     },
