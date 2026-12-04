@@ -3,8 +3,8 @@
  * `k8.report` read. Only the extension points (`extensions.ts`) vary between builds; this order does not.
  */
 import {
-  canRetryReportBlock, composeReportPayload, reportEnvelopeFits, retryReportBlock, validateReportLayout,
-  type ReportLayoutError, type ReportLayoutSpec, type ReportRetryRule, type ReportValidationHooks,
+  canRetryReportBlock, composeReportPayload, REPORT_LIMITS, reportEnvelopeFits, retryReportBlock, validateReportLayout,
+  type ReportLayoutError, type ReportLayoutSpec, type ReportRetryRule, type ReportSpecRule, type ReportValidationHooks,
 } from '@byok-sdk/protocol/report-layout';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { ReportToolOutcome } from '../../widgets/types.ts';
@@ -29,10 +29,36 @@ const BLOCK_REF_MESSAGES: Readonly<Record<BlockRefRule, string>> = {
   block_ref_duplicate: 'Another block already cites this widget',
 };
 
+/**
+ * What each L1 layout rule asks for, so the model can correct the field the pointer names. A forbidden-term refusal
+ * does not repeat the term (ADR-056 D11).
+ */
+const LAYOUT_RULE_MESSAGES: Readonly<Record<ReportSpecRule, string>> = {
+  schema: 'This field does not match the compose_report input schema',
+  spec_bytes: `The report is larger than ${REPORT_LIMITS.maxSpecBytes} bytes; shorten the text or use fewer elements`,
+  duplicate_id: 'Another element already has this id',
+  root_not_report_root: 'root must be the id of the one report_root element',
+  multiple_report_root: 'A report has exactly one report_root element',
+  unknown_child: 'children may list only ids of elements in this report',
+  multiple_parents: 'An element may be the child of only one parent',
+  cycle: 'An element may not contain itself or the report_root',
+  orphan: 'Every element must be reachable from the report_root through children',
+  depth: `The report may nest at most ${REPORT_LIMITS.maxDepth} levels, counting the report_root`,
+  tabs_child_not_tab_panel: 'Every child of tabs must be a tab_panel',
+  tab_panel_outside_tabs: 'A tab_panel must be a child of tabs',
+  default_tab_missing: 'defaultTabId must be the id of one of the tabs children',
+  grid_nested_container: 'A grid cell may not hold a section, grid or tabs',
+  duplicate_block_id: 'Another block already has this blockId',
+  unknown_block: 'This is not a blockId of the blocks list',
+  block_not_mounted: 'Every block must be shown by a data_block element',
+  raw_html: 'Markdown may not contain HTML',
+  forbidden_term: 'This text contains a term the app does not allow; rephrase it',
+};
+
 const specInvalid = (field: string, rule: string, message: string) => refuseCall('REPORT_SPEC_INVALID', rule, fieldPointer(field), message);
 
 function layoutFailure(error: ReportLayoutError) {
-  if (error.code === 'REPORT_SPEC_INVALID') return specInvalid(error.field, error.rule, `The report layout breaks the ${error.rule} rule`);
+  if (error.code === 'REPORT_SPEC_INVALID') return specInvalid(error.field, error.rule, LAYOUT_RULE_MESSAGES[error.rule]);
   // The token is the model's own text, and it needs it to correct the field. Nothing logs it.
   return refuseCall('REPORT_NARRATIVE_UNSUPPORTED_NUMBER', 'unsupported_number', fieldPointer(error.field),
     `No cited block shows the number ${error.token}; write only numbers that the cited blocks display`);

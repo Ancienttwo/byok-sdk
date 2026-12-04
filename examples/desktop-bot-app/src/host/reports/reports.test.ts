@@ -97,6 +97,22 @@ describe('compose_report over the L1 golden fixtures', () => {
     expect(store.reports(WRITER.id)).toEqual([]);
   });
 
+  it('tells the model what each L1 spec rule asks for, one message per rule', async () => {
+    const { store } = await openStore();
+    const messages = new Map<string, string>();
+    for (const testCase of INVALID_CASES) {
+      if (testCase.expected.code !== 'REPORT_SPEC_INVALID') continue;
+      const extensions = goldenExtensions(store, { ...testCase.evidence && { evidence: testCase.evidence }, ...testCase.forbidden && { forbidden: testCase.forbidden } });
+      const [issue] = failureOf(composeReport(testCase.build(VALID_SPEC), turn('t1'), extensions)).issues;
+      messages.set(testCase.expected.rule, issue!.message);
+    }
+    expect([...messages.keys()].sort()).toEqual([...REPORT_SPEC_RULES].sort());
+    expect(new Set(messages.values()).size).toBe(messages.size);
+    expect(messages.get('root_not_report_root')).toBe('root must be the id of the one report_root element');
+    expect(messages.get('depth')).toBe('The report may nest at most 4 levels, counting the report_root');
+    for (const message of messages.values()) expect(message).not.toMatch(/breaks the/);
+  });
+
   it('covers every L1 spec rule and every Host block rule with its own case', () => {
     const l1 = new Set(INVALID_CASES.flatMap(({ expected }) => expected.code === 'REPORT_SPEC_INVALID' ? [expected.rule] : []));
     expect(REPORT_SPEC_RULES.filter(rule => !l1.has(rule))).toEqual([]);
