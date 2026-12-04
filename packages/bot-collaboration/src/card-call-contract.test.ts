@@ -5,13 +5,14 @@ import { afterAll, expect, it, describe } from 'vitest';
 import { canonical, hash, HostLedger, MIN_TOMBSTONE_RETENTION_MS, project, type LedgerState } from '@byok-sdk/server/execution-core';
 import { stateOf } from './model';
 import { admitUserInput } from './coalesce';
-import { callCardsInLedger, commitInLedger, retainInLedger, syncTurnInLedger } from './commit';
+import { claimCardRuns, commitInLedger, retainInLedger, syncTurnInLedger, writeLedger } from './commit';
+import { outcomeOffer } from './schema';
 import { intentRows } from './delegation';
-import { CONNECTOR_OUTCOME_UNKNOWN, expireCards, reportCardDecisions, type CommandPorts } from './rules/commands';
+import { cardRunning, CONNECTOR_OUTCOME_UNKNOWN, expireCardRuns, expireCards, reportCardDecisions, settleCardCall, settleCardRun, type CommandPorts } from './rules/commands';
 import { SwitchExportedError } from './migration';
 import { cardCallVectors, seedCollaboration, SYNC_OPTIONS, VECTOR_NOW, type CardCallSubject, type SyncIntentRecord } from './commit-vectors.test-support';
 
-// #793 S12: the shared card call vectors on the L ledger, with L's card call step (K8 host.ts `flushCards`).
+// ADR-058 D4: the shared card run vectors on the L ledger, with L's card step (K8 host.ts `flushCards` and `startCard`).
 const roots: string[] = [], ledgers: HostLedger[] = [];
 afterAll(() => {
   for (const ledger of ledgers) ledger.close();
@@ -19,15 +20,17 @@ afterAll(() => {
 });
 
 /**
- * A real SQLite HostLedger with L's card sync order (K8 host.ts `sync`: `expireCards`, the Turn steps, then
- * `reportCardDecisions`) and L's card call step, `callCardsInLedger`, which K8 host.ts `flushCards` runs.
+ * A real SQLite HostLedger with L's card sync order (K8 host.ts `sync`: `expireCards` and `expireCardRuns`, the Turn steps,
+ * then `reportCardDecisions`) and L's card step: `claimCardRuns` with the runs this Host started as `live`, then each start,
+ * whose throw fails its card. `restart` forgets those runs, as a new Host process does.
  */
-function cardCallSubject(): CardCallSubject & { ledger: HostLedger } {
+function cardCallSubject(): CardCallSubject & { ledger: HostLedger; restart(): void } {
   const root = mkdtempSync(join(tmpdir(), 'k8-card-call-'));
   roots.push(root);
   const ledger = new HostLedger(join(root, 'host.sqlite'), 'product:card-call');
   ledgers.push(ledger);
   ledger.transaction(s => { seedCollaboration(stateOf(s.application)); });
+  const offer = outcomeOffer({}), live = new Set<string>();
   const ports = (s: LedgerState): CommandPorts => {
     const state = stateOf(s.application);
     return { now: () => VECTOR_NOW, publish: (id, value) => project(s, id, value), admitInput: fields => admitUserInput(state, fields, undefined, VECTOR_NOW),
@@ -44,6 +47,7 @@ function cardCallSubject(): CardCallSubject & { ledger: HostLedger } {
       ledger.transaction((s, rows) => {
         const state = stateOf(s.application);
         expireCards(state, now);
+        expireCardRuns(state, now);
         for (const turn of Object.values(state.turns)) syncTurnInLedger(ledger, s, rows, turn, { ...SYNC_OPTIONS, now });
         reportCardDecisions(state, (id, value) => project(s, id, value));
       });
@@ -54,8 +58,17 @@ function cardCallSubject(): CardCallSubject & { ledger: HostLedger } {
     },
     concludeIntent: (id, conclusion) => { ledger.transaction(s => { Object.assign(s.intents[hash(id)]!, { phase: 'settled', conclusion }); }); },
     projection: id => Object.values(ledger.snapshot().outbox).flatMap(row => row.kind === 'projection' && row.id === id ? [row.value] : []),
-    callCards: connector => callCardsInLedger(ledger, card => connector(card.id, card.action.action, card.action.draft, new AbortController().signal)),
+    startCards: async (start, now) => {
+      for (const card of claimCardRuns(ledger, offer, now, id => live.has(id))) {
+        live.add(card.id);
+        try { await start(card); } catch (error) {
+          writeLedger(ledger, s => { const row = stateOf(s.application).cards[card.id]!; if (cardRunning(row)) settleCardCall(row, { error }); });
+        }
+      }
+    },
+    settleCard: async (cardId, outcome, now) => writeLedger(ledger, s => settleCardRun(stateOf(s.application).cards[cardId], outcome, now)),
     ledger,
+    restart: () => live.clear(),
   };
 }
 
@@ -73,38 +86,43 @@ async function confirmed() {
   return subject;
 }
 
-it('#958: claims the card call in the ledger before the connector runs, and drops the claim at the settle', async () => {
+it('ADR-058 D4: claims the run in the ledger before the start runs', async () => {
   const subject = await confirmed();
   const seen: unknown[] = [];
-  await subject.callCards(async () => { seen.push(stateOf(subject.ledger.snapshot().application).cardCalls); return { sent: true }; });
-  expect(seen).toEqual([{ c1: true }]);
-  expect(stateOf(subject.ledger.snapshot().application).cardCalls).toEqual({});
-  expect((await subject.state()).cards.c1).toMatchObject({ result: { sent: true }, conclusion: 'succeeded' });
+  await subject.startCards(() => { seen.push(stateOf(subject.ledger.snapshot().application).cards.c1!.run); }, VECTOR_NOW);
+  expect(seen).toEqual([{ deadlineAt: VECTOR_NOW + 30_000 }]);
 });
 
-it('#958: ends a card whose claim never settled with the unknown outcome, and never calls the connector again', async () => {
+it('ADR-058 D4: a Host that finds a run it did not start (a restart) ends it with the unknown outcome and never starts it again', async () => {
   const subject = await confirmed();
-  // A crash after the call: the claim is stored and the card has no result or error.
-  subject.ledger.transaction(s => { stateOf(s.application).cardCalls = { c1: true }; });
-  const calls: string[] = [];
-  await subject.callCards(async id => { calls.push(id); return { sent: true }; });
-  expect(calls).toEqual([]);
-  expect((await subject.state()).cards.c1).toMatchObject({ error: CONNECTOR_OUTCOME_UNKNOWN, conclusion: 'failed' });
-  expect((await subject.state()).cards.c1).not.toHaveProperty('result');
-  expect(stateOf(subject.ledger.snapshot().application).cardCalls).toEqual({});
-  await subject.callCards(async id => { calls.push(id); return { sent: true }; });
-  expect(calls).toEqual([]);
-  await subject.sync(VECTOR_NOW);
+  const starts: string[] = [];
+  await subject.startCards(card => { starts.push(card.id); }, VECTOR_NOW);
+  subject.restart();
+  await subject.startCards(card => { starts.push(card.id); }, VECTOR_NOW + 1);
+  expect(starts).toEqual(['c1']);
+  expect((await subject.state()).cards.c1).toMatchObject({ error: CONNECTOR_OUTCOME_UNKNOWN, conclusion: 'failed', runEnd: 'restart' });
+  expect(await subject.settleCard('c1', { result: { sent: true } }, VECTOR_NOW + 2)).toMatchObject({ outcome: 'refused', reasonCode: 'card_not_running' });
+  await subject.sync(VECTOR_NOW + 2);
   expect((await subject.state()).turns[hash(['action_result', 'c1'])]).toMatchObject({ source: 'action_result',
-    request: JSON.stringify({ cardId: 'c1', state: 'confirmed', conclusion: 'failed', error: CONNECTOR_OUTCOME_UNKNOWN }) });
+    request: JSON.stringify({ cardId: 'c1', state: 'confirmed', conclusion: 'failed', error: CONNECTOR_OUTCOME_UNKNOWN, runEnd: 'restart' }) });
 });
 
-it('#975: a ledger with an uncommitted switch import refuses the card call before the connector runs, a command, a sync step and retention', async () => {
+it('ADR-058 D4: fails a card whose branch the offer no longer has, with no start', async () => {
+  const subject = await confirmed();
+  const starts: string[] = [];
+  const offer = outcomeOffer({ confirmable: [{ action: 'place_order', draft: { type: 'object', additionalProperties: false, properties: {} }, runDeadlineMs: 60_000 }] });
+  expect(claimCardRuns(subject.ledger, offer, VECTOR_NOW, () => false)).toEqual([]);
+  expect(starts).toEqual([]);
+  expect((await subject.state()).cards.c1).toMatchObject({ error: 'The Host no longer offers send_message', conclusion: 'failed' });
+  expect((await subject.state()).cards.c1).not.toHaveProperty('run');
+});
+
+it('#975: a ledger with an uncommitted switch import refuses the card claim before the start runs, a command, a sync step and retention', async () => {
   const subject = await confirmed();
   subject.change(state => { state.switchImport = { digest: 'd', devices: ['d1'] }; });
   const before = subject.stored(), refusal = 'The domain holds the switch import d; commit it or discard it first';
   let calls = 0;
-  await expect(subject.callCards(async () => { calls++; return { sent: true }; })).rejects.toThrow(refusal);
+  await expect(subject.startCards(() => { calls++; }, VECTOR_NOW)).rejects.toThrow(refusal);
   expect(calls).toBe(0);
   expect(() => subject.commit({ scope: subject.scope, commandId: 'cancel', command: { kind: 'cancel_turn', turnId: 't1' } })).toThrow(refusal);
   expect(() => subject.sync(VECTOR_NOW)).toThrow(refusal);
@@ -113,12 +131,12 @@ it('#975: a ledger with an uncommitted switch import refuses the card call befor
   expect(subject.stored()).toBe(before);
 });
 
-it('#975: an exported ledger refuses the card call before the connector runs, a command, a sync step and retention', async () => {
+it('#975: an exported ledger refuses the card claim before the start runs, a command, a sync step and retention', async () => {
   const subject = await confirmed();
   subject.change(state => { state.switchExport = { digest: 'd', exportedAt: VECTOR_NOW, devices: [{ deviceId: 'd1', frozenRevision: 1 }] }; });
   const before = subject.stored();
   let calls = 0;
-  await expect(subject.callCards(async () => { calls++; return { sent: true }; })).rejects.toBeInstanceOf(SwitchExportedError);
+  await expect(subject.startCards(() => { calls++; }, VECTOR_NOW)).rejects.toBeInstanceOf(SwitchExportedError);
   expect(calls).toBe(0);
   expect(() => subject.commit({ scope: subject.scope, commandId: 'cancel', command: { kind: 'cancel_turn', turnId: 't1' } }))
     .toThrow(SwitchExportedError);

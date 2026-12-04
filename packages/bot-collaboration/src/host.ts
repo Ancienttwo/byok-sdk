@@ -15,11 +15,12 @@ import { DEFAULT_CANCEL_GRACE_MS, DEFAULT_INSTRUCTION_MAX_BYTES,
   intentRows, minimumInstructionBytes, observeDevices, REPLY_UNCERTAIN_AFTER_MS, settleDelegations, type DelegationTimers } from './delegation.js';
 import { delegationCancelAnswer, hostIntentCancelAnswer, HostIntentError, turnCancelAnswer, type DelegationCancelResult, type IntentCancelResult,
   type TurnCancelResult } from './rules/delegation.js';
-import { checkReply, collaborationDue, CONNECTOR_OUTCOME_UNKNOWN, replyCheckDue, reportCardDecisions,
+import { cardRunning, checkReply, collaborationDue, CONNECTOR_OUTCOME_UNKNOWN, endCardRun, replyCheckDue, reportCardDecisions, settleCardCall, settleCardRun,
   commandBots, type Command, type CommandPorts, type KeylessCommand, type ReplyCheck } from './rules/commands.js';
 import type { CommandRecord } from './rules/commit.js';
 import { hostMessageDisposition, type MessageDisposition } from './rules/message.js';
-import { callCardsInLedger, CommitConflict, commitInLedger, commitInRows, retainInLedger, syncTurnInLedger, writeLedger, type CommitResult } from './commit.js';
+import { claimCardRuns, CommitConflict, commitInLedger, commitInRows, retainInLedger, syncTurnInLedger, writeLedger, type CardConnector, type CardStart, type CommitResult } from './commit.js';
+import type { CardSettle, CardSettleResult } from './rules/cards.js';
 import type { RetentionInput, RetentionResult } from './retention.js';
 import { BOT_DREAM, BOT_ROUTINE, botRoutines, endable, owned, routineCalendar, routineTurn,
   ownerRoutineUpdate, updateDefinition, type BotRoutineInput } from './routines.js';
@@ -62,10 +63,16 @@ export interface BotOptions {
   models?: Record<string, ExecutionTemplate>;
   /** Host-owned read-only toolset IDs. Default empty. The Host's local tool server must enforce read-only behavior. */
   readOnlyToolsets?: readonly string[];
-  /** Must deduplicate by id. A committed confirmation can be replayed after a crash. */
-  connector: (id: string, action: string, draft: Json, signal: AbortSignal) => Promise<Json>;
-  /** The Host also enforces this limit when a connector ignores cancellation. */
-  connectorTimeoutMs?: number;
+  /**
+   * The connector of confirmed cards (ADR-058 D4). The Host claims each card's one `start` in the ledger before it calls it,
+   * outside the Host queue, so a long effect never holds the pass. `start` returns once the connector has taken the card over;
+   * a throw means it did not, and the card fails with that error. The connector reports the end of the effect with
+   * `settleCard`. `signal` aborts when the start outlasts `connectorStartTimeoutMs`, the owner cancels the card, its run
+   * deadline passes, or the Host closes; each of these ends the card with `CONNECTOR_OUTCOME_UNKNOWN`.
+   */
+  connector: CardConnector;
+  /** How long `start` may take before the card ends as `start_timeout`. Default 5_000. */
+  connectorStartTimeoutMs?: number;
   contextMaxBytes?: number;
   contextTurnLimit?: number;
   /**
@@ -234,7 +241,9 @@ export class BotCollaboration {
   private closed = false;
   private passQueued = false;
   private readonly now: () => number;
-  private readonly connectorTimeoutMs: number;
+  private readonly connectorStartTimeoutMs: number;
+  /** The card runs this Host started, by card id. A running card that is not here started before a restart. */
+  private readonly runs = new Map<string, AbortController>();
   private readonly deliveryTimeoutMs: number;
   private readonly historyTimeoutMs: number;
   private readonly contextMaxBytes: number;
@@ -304,8 +313,8 @@ export class BotCollaboration {
     this.owner = { id: options.owner ?? 'owner', kind: 'human' };
     if (!verified(this.owner)) throw new Error('Invalid owner principal');
     this.now = () => time((options.now ?? Date.now)());
-    this.connectorTimeoutMs = time(options.connectorTimeoutMs ?? 30_000);
-    if (this.connectorTimeoutMs < 1 || this.connectorTimeoutMs > 2_147_483_647) throw new Error('Invalid connector timeout');
+    this.connectorStartTimeoutMs = time(options.connectorStartTimeoutMs ?? 5_000);
+    if (this.connectorStartTimeoutMs < 1 || this.connectorStartTimeoutMs > 2_147_483_647) throw new Error('Invalid connector start timeout');
     this.deliveryTimeoutMs = time(options.channel?.sendTimeoutMs ?? 15_000);
     if (this.deliveryTimeoutMs < 1 || this.deliveryTimeoutMs > 2_147_483_647) throw new Error('Invalid delivery timeout');
     this.historyTimeoutMs = time(options.historyTimeoutMs ?? 10_000);
@@ -1204,25 +1213,68 @@ export class BotCollaboration {
       });
     }
   }
-  private async callConnector(card: CollaborationState['cards'][string]): Promise<unknown> {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        const error = new Error(CONNECTOR_OUTCOME_UNKNOWN);
-        controller.abort(error);
-        reject(error);
-      }, this.connectorTimeoutMs);
-    });
-    try {
-      return await Promise.race([
-        Promise.resolve().then(() => this.options.connector(card.id, card.action.action, card.action.draft, controller.signal)),
-        deadline,
-      ]);
-    } finally { clearTimeout(timer); }
+  /**
+   * The card step of a pass (ADR-058 D4). It drops the runs whose card has its outcome, aborting the ones that ended unknown
+   * (deadline or cancel), claims the due cards in one transaction, and starts each claimed card without awaiting it.
+   */
+  private flushCards(): void {
+    this.reapRuns();
+    const starts = claimCardRuns(this.ledger, this.offer, this.now(), id => this.runs.has(id));
+    for (const card of starts) this.startCard(card);
   }
-  private async flushCards(): Promise<void> {
-    await callCardsInLedger(this.ledger, card => this.callConnector(card));
+  private reapRuns(): void {
+    const cards = this.snapshot().cards;
+    for (const [id, controller] of this.runs) {
+      const card = cards[id];
+      if (card && cardRunning(card)) continue;
+      this.runs.delete(id);
+      if (!card || card.runEnd) controller.abort(new Error(CONNECTOR_OUTCOME_UNKNOWN));
+    }
+  }
+  private startCard(card: CardStart): void {
+    const controller = new AbortController();
+    this.runs.set(card.id, controller);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<'late'>(resolve => { timer = setTimeout(() => resolve('late'), this.connectorStartTimeoutMs); });
+    void Promise.race([Promise.resolve().then(() => this.options.connector.start(card, controller.signal)), late]).then(
+      value => value === 'late' ? { end: 'start_timeout' as const } : undefined, (error: unknown) => ({ error })).then(failure => {
+      clearTimeout(timer);
+      if (!failure || this.closed) return;
+      if ('end' in failure) controller.abort(new Error(CONNECTOR_OUTCOME_UNKNOWN));
+      return this.exclusive(async () => {
+        this.write(s => {
+          const row = stateOf(s.application).cards[card.id];
+          if (!row || !cardRunning(row)) return;
+          if ('end' in failure) endCardRun(row, failure.end); else settleCardCall(row, { error: failure.error });
+        });
+        await this.process();
+      });
+    }).catch(() => {});
+  }
+  /**
+   * Connector API (ADR-058 D4): the end of a card's effect. A running card commits its result or error in one write
+   * transaction, and the pass adds its `action_result` Turn. A card that is not running refuses: an unknown or unstarted
+   * card, one that already has its outcome, or one whose run ended (deadline, cancel, restart, start timeout). A settle at
+   * or after the run deadline ends the card as `deadline` and refuses.
+   */
+  settleCard(cardId: string, outcome: CardSettle): Promise<CardSettleResult> {
+    return this.exclusive(async () => {
+      const result = this.write(s => settleCardRun(stateOf(s.application).cards[cardId], outcome, this.now()));
+      await this.process();
+      return result;
+    });
+  }
+  /**
+   * Owner API (ADR-058 D4). A running card ends with `CONNECTOR_OUTCOME_UNKNOWN` as `cancelled`, its start signal aborts, and
+   * a later `settleCard` refuses. A confirmed card that has not started fails with no start. Any other card throws.
+   */
+  async cancelCard(cardId: string, ...by: PrincipalArg): Promise<void> {
+    await this.exclusive(async () => {
+      this.ownerOnly(by, 'cancelCard', cardId);
+      this.commitKeyless({ kind: 'cancel_card', cardId });
+      this.reapRuns();
+      await this.process();
+    });
   }
   private async flushDeliveries(): Promise<void> {
     const port = this.options.channel?.port;
@@ -1327,7 +1379,7 @@ export class BotCollaboration {
       await this.deliverCancels().catch(() => {});
       let materialized = await this.syncWithHistory();
       await this.refreshDevices();
-      await this.flushCards();
+      this.flushCards();
       materialized = await this.syncWithHistory() || materialized;
       await this.flushReplies();
       materialized = await this.syncWithHistory() || materialized;
@@ -1376,7 +1428,11 @@ export class BotCollaboration {
     this.write(s => observeDevices(s, stateOf(s.application), new Map(devices.map(d => [d.deviceId, d.connected])),
       (key, value) => project(s, key, value)));
   }
+  /** A running card stays running in the ledger; the next Host ends it as `restart`. Its start signal aborts here. */
   async close(): Promise<void> {
-    this.closed = true; clearTimeout(this.timer); await this.chain; clearTimeout(this.timer); await this.core.close();
+    this.closed = true; clearTimeout(this.timer); await this.chain; clearTimeout(this.timer);
+    for (const controller of this.runs.values()) controller.abort(new Error('Bot Host is closed'));
+    this.runs.clear();
+    await this.core.close();
   }
 }

@@ -132,7 +132,7 @@ function personaHost(models: Record<string, ExecutionTemplate>): BotCollaboratio
     persona = { root, ledger: new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions) };
   }
   persona.host = undefined;
-  return persona.host = new BotCollaboration(FAKE as never, persona.ledger, { botId: 'main', execution: OLD, connector: async () => null,
+  return persona.host = new BotCollaboration(FAKE as never, persona.ledger, { botId: 'main', execution: OLD, connector: { start: () => {} },
     team: 'external', persona: 'external', models, readOnlyToolsets: ['docs'] });
 }
 async function restart(models: Record<string, ExecutionTemplate>): Promise<BotCollaboration> {

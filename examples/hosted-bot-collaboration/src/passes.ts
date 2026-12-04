@@ -18,7 +18,7 @@ export interface HostedPassTimings {
   due?: Omit<DueSchedulerOptions, 'sync'>;
   replies?: Omit<ReplyCheckerOptions, 'port'>;
   devices?: Omit<DeviceObserverOptions, 'port'>;
-  sender?: Omit<SenderOptions, 'projections' | 'channel' | 'connector' | 'homes' | 'changed'>;
+  sender?: Omit<SenderOptions, 'projections' | 'channel' | 'connector' | 'homes' | 'changed' | 'offer'>;
 }
 
 /** The ports of one Host. Each required port is a pass's input, so a deployment cannot leave a pass without it. */
@@ -87,6 +87,7 @@ export class HostedPasses {
     const { pool, store, ports } = this, timings = ports.timings ?? {};
     const changed = new Set<string>(), concluded = new Set<string>(), sentChanged = new Set<string>();
     const sender = new HostedOutboxSender(pool, store, { ...timings.sender, projections: ports.projections, homes: ports.homes,
+      ...(ports.sync.offer ? { offer: ports.sync.offer } : {}),
       ...(ports.channel ? { channel: ports.channel } : {}), ...(ports.connector ? { connector: ports.connector } : {}),
       changed: scope => { sentChanged.add(scope); } });
     const routines = new HostedRoutineScheduler(pool, store, { ...timings.routines, intervalMs: ports.intervalMs, changed: scope => { changed.add(scope); } });

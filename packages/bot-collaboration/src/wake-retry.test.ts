@@ -28,7 +28,7 @@ async function setup(wrap: (server: ExecutionServer) => ExecutionServer, options
     projectionOutboxLimits: projectionLimit === undefined ? undefined : { maxCount: projectionLimit } });
   server = createByokServer({ productId: 'wake-retry', storage: { kind: 'sqlite', path: path.join(root, 'server.sqlite') },
     wake: { consume: async () => {} } });
-  bot = new BotCollaboration(wrap(server), ledger, { botId: 'main', execution: template('device'), connector: async () => null, dreaming: false, ...options });
+  bot = new BotCollaboration(wrap(server), ledger, { botId: 'main', execution: template('device'), connector: { start: () => {} }, dreaming: false, ...options });
 }
 const pending = async () => (await server.wakes.pending()).map(wake => wake.dedupKey).filter(key => !key.startsWith('host-scan:'));
 /** An SDK schedule that fails for the routine that `taskId` creates, and counts its calls. */

@@ -36,6 +36,8 @@
 //   BotRoutineInput -> dist/routines.d.ts
 //   BotTurnInstructionOptions -> dist/host-kit.d.ts
 //   Card -> dist/rules/turn.d.ts
+//   CardConnector -> dist/commit.d.ts
+//   CardStart -> dist/commit.d.ts
 //   ChannelOptions -> dist/channel.d.ts
 //   ChannelPort -> dist/channel.d.ts
 //   CheckedOffer -> dist/rules/schema.d.ts
@@ -208,6 +210,7 @@
 //   routineCalendar -> dist/routines.d.ts
 //   routineOccurrence -> dist/routines.d.ts
 //   routineTurn -> dist/routines.d.ts
+//   runDeadlineOf -> dist/rules/schema.d.ts
 //   runHostIntentHandler -> dist/adapter-steps.d.ts
 //   sealLedger -> dist/switch.d.ts
 //   sealSwitchExport -> dist/migration.d.ts
@@ -229,8 +232,12 @@
 //   wouldDoRows -> dist/rules/autonomy.d.ts
 //   writeSnapshotBot -> dist/team.d.ts
 // entry @byok-sdk/bot-collaboration/rules
+//   CARD_CANCELLED_BEFORE_START -> dist/rules/cards.d.ts
 //   COALESCE_DEFAULTS -> dist/rules/coalesce.d.ts
 //   CONNECTOR_OUTCOME_UNKNOWN -> dist/rules/cards.d.ts
+//   CardRunEnd -> dist/rules/turn.d.ts
+//   CardSettle -> dist/rules/cards.d.ts
+//   CardSettleResult -> dist/rules/cards.d.ts
 //   CoalescePolicy -> dist/rules/coalesce.d.ts
 //   CommandRecord -> dist/rules/commit.d.ts
 //   DEVICE_NOT_BOUND -> dist/rules/sync.d.ts
@@ -241,6 +248,8 @@
 //   IntentCancelResult -> dist/rules/delegation.d.ts
 //   KeylessCommand -> dist/rules/commands.d.ts
 //   OFFER_WAIT_MS -> dist/rules/sync.d.ts
+//   RUN_DEADLINE_MAX_MS -> dist/rules/cards.d.ts
+//   RUN_DEADLINE_MIN_MS -> dist/rules/cards.d.ts
 //   ReplyCheck -> dist/rules/delegation.d.ts
 //   ReplyReadback -> dist/rules/delegation.d.ts
 //   SealedRoutineTemplate -> dist/rules/sync.d.ts
@@ -254,7 +263,9 @@
 //   admitDeviceSlot -> dist/rules/priority.d.ts
 //   advanceRoomSeats -> dist/rules/rooms.d.ts
 //   autonomousIntentIds -> dist/rules/priority.d.ts
+//   cancelCardRun -> dist/rules/cards.d.ts
 //   cardCallDue -> dist/rules/cards.d.ts
+//   cardRunning -> dist/rules/cards.d.ts
 //   checkReply -> dist/rules/delegation.d.ts
 //   coalescePolicy -> dist/rules/coalesce.d.ts
 //   collaborationDue -> dist/rules/due.d.ts
@@ -262,6 +273,7 @@
 //   commitCommand -> dist/rules/commands.d.ts
 //   compactVeto -> dist/rules/compaction.d.ts
 //   delegationCancelAnswer -> dist/rules/delegation.d.ts
+//   endCardRun -> dist/rules/cards.d.ts
 //   hostIntentCancelAnswer -> dist/rules/delegation.d.ts
 //   hostMessageDisposition -> dist/rules/message.d.ts
 //   inactive -> dist/rules/team.d.ts
@@ -271,7 +283,9 @@
 //   requireMain -> dist/rules/team.d.ts
 //   seatTurn -> dist/rules/rooms.d.ts
 //   settleCardCall -> dist/rules/cards.d.ts
+//   settleCardRun -> dist/rules/cards.d.ts
 //   settleDelegations -> dist/rules/delegation.d.ts
+//   startCardRun -> dist/rules/cards.d.ts
 //   syncTurn -> dist/rules/sync.d.ts
 //   turnCancelAnswer -> dist/rules/delegation.d.ts
 //   userFirst -> dist/rules/priority.d.ts
@@ -300,6 +314,7 @@
 //   SyncIntentRecord -> dist/commit-vectors.test-support.d.ts
 //   SyncSubject -> dist/commit-vectors.test-support.d.ts
 //   VECTOR_NOW -> dist/commit-vectors.test-support.d.ts
+//   VectorCardStart -> dist/commit-vectors.test-support.d.ts
 //   VectorMatchers -> dist/vector-test-api.d.ts
 //   VectorTestApi -> dist/vector-test-api.d.ts
 //   cardCallVectors -> dist/commit-vectors.test-support.d.ts
@@ -453,6 +468,8 @@ import { type ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import type { CollaborationState } from './model.js';
 import { type CommitRequest, type CommitResult } from './rules/commit.js';
 import type { Command } from './rules/commands.js';
+import { type CardSettle, type CardSettleResult } from './rules/cards.js';
+import type { CardStart } from './commit.js';
 import { type SyncOptions, type SyncStep } from './rules/sync.js';
 import type { Conclusion, DelegationTimers, ReplyReadback } from './rules/delegation.js';
 import type { Json } from './rules/turn.js';
@@ -515,10 +532,10 @@ export interface DeviceSubject extends SettlementSubject {
     deliver(turnId: string, status?: 'offered' | 'running'): void | Promise<void>;
 }
 export declare function deviceVectors({ describe, it, expect }: VectorTestApi, name: string, open: () => DeviceSubject | Promise<DeviceSubject>): void;
-// support
-export type CardConnector = (id: string, action: string, draft: Json, signal: AbortSignal) => Promise<unknown>;
+export type VectorCardStart = (card: CardStart) => void | Promise<void>;
 export interface CardCallSubject extends CardSubject {
-    callCards(connector: CardConnector): void | Promise<void>;
+    startCards(start: VectorCardStart, now: number): Promise<void>;
+    settleCard(cardId: string, outcome: CardSettle, now: number): Promise<CardSettleResult>;
 }
 export declare function cardCallVectors({ describe, it, expect }: VectorTestApi, name: string, open: () => CardCallSubject | Promise<CardCallSubject>): void;
 export interface HomeCalls {
@@ -530,7 +547,7 @@ export interface HomeSubject extends SyncSubject {
 }
 export declare function homeVectors({ describe, it, expect }: VectorTestApi, name: string, open: () => HomeSubject | Promise<HomeSubject>): void;
 // ==== @byok-sdk/bot-collaboration dist/commit.d.ts ====
-import { type HostLedger, type LedgerState } from '@byok-sdk/server/execution-core';
+import { type HostLedger, type Json, type LedgerState } from '@byok-sdk/server/execution-core';
 import { type Command, type CommandPorts } from './rules/commands.js';
 import type { CommitRequest, CommitResult } from './rules/commit.js';
 import { type RetentionInput, type RetentionLimits, type RetentionResult } from './retention.js';
@@ -538,6 +555,15 @@ export { CommitConflict, revisionOf, type CommitRequest, type CommitResult, type
 export type { Command, CommandPorts } from './rules/commands.js';
 export declare function commitInLedger(ledger: HostLedger, request: CommitRequest<Command>, ports: (s: LedgerState) => CommandPorts): CommitResult;
 export declare function retainInLedger(ledger: HostLedger, input: RetentionInput, limits: RetentionLimits): RetentionResult;
+export interface CardStart {
+    readonly id: string;
+    readonly action: string;
+    readonly draft: Json;
+    readonly deadlineAt: number;
+}
+export interface CardConnector {
+    start(card: CardStart, signal: AbortSignal): Promise<void> | void;
+}
 // ==== @byok-sdk/bot-collaboration dist/compaction.d.ts ====
 import { type CompactVeto, type HostLedgerOptions } from '@byok-sdk/server/execution-core';
 export declare const botCompactVeto: CompactVeto;
@@ -732,12 +758,12 @@ export { contextTurns, historyRowFromTurn, type ContextTurn } from './rules/cont
 export { classifyInbound, inboundKey } from './channel.js';
 export type { ChannelOptions, ChannelPort, Conversation, Delivery, DeliveryState, InboundClass, InboundMessage, Principal, PushRoute, ReplyRoute } from './channel.js';
 export { BOT_REPLY_MAX_BYTES, DEFAULT_INSTRUCTION_MAX_BYTES, minimumInstructionBytes } from './delegation.js';
-export { SYSTEM_PROMPT, contextPack, outcomeOffer, outcomeSchema, DEFAULT_CONTEXT_MAX_BYTES, DEFAULT_CONTEXT_TURN_LIMIT, DEFAULT_HANDOFF_BUDGETS } from './schema.js';
+export { SYSTEM_PROMPT, contextPack, outcomeOffer, outcomeSchema, runDeadlineOf, DEFAULT_CONTEXT_MAX_BYTES, DEFAULT_CONTEXT_TURN_LIMIT, DEFAULT_HANDOFF_BUDGETS } from './schema.js';
 export type { CheckedOffer, ConfirmableSpec, MainAction, OutcomeOffer, TurnAction } from './schema.js';
 export type { Card, CollaborationState, Delegation, InputBatch, ReplyEntry, SealReason, Turn, UserInput } from './model.js';
 export { BOT_DREAM, BOT_ROUTINE, botRoutines } from './routines.js';
 export { DEFAULT_DREAM_MAX_DURATION_MS, DREAM_WAIT_MS, type DreamBot, type DreamingOptions, type DreamRecord, type DreamSkip, type DreamState, type OpenDream } from './dream.js';
-export { CommitConflict, commitInLedger, retainInLedger, revisionOf } from './commit.js';
+export { CommitConflict, commitInLedger, retainInLedger, revisionOf, type CardConnector, type CardStart } from './commit.js';
 export type { Command, CommandPorts, CommitRequest, CommitResult, Disposition, OutboxIntent } from './commit.js';
 export type { BotRoutine, BotRoutineInput } from './routines.js';
 export type { BotProfile, Room, Round, Seat, TeamState } from './team-model.js';
@@ -766,11 +792,13 @@ import type { ByokServer, CreateByokServerOptions, DueWake } from '@byok-sdk/ser
 import { HostExecutionCore, type ExecutionServer, type HostOptions, type Intent, type IntentInput, type OutcomeTransaction, type MessageTransaction } from '@byok-sdk/server/execution-core';
 import type { HostJobHandler, Routine } from '@byok-sdk/server/execution-core';
 import { HostLedger, type Conclusion } from '@byok-sdk/server/execution-core';
-import { type ExecutionTemplate, type Json } from '@byok-sdk/server/execution-core';
+import { type ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { type CollaborationState } from './model.js';
 import { type ContextTurn, type OutcomeOffer } from './schema.js';
 import { type DelegationCancelResult, type IntentCancelResult, type TurnCancelResult } from './rules/delegation.js';
 import { type MessageDisposition } from './rules/message.js';
+import { type CardConnector } from './commit.js';
+import type { CardSettle, CardSettleResult } from './rules/cards.js';
 import type { RetentionInput, RetentionResult } from './retention.js';
 import { type DreamingOptions } from './dream.js';
 import { type Autonomy, type WouldDo } from './rules/autonomy.js';
@@ -791,8 +819,8 @@ export interface BotOptions {
     channel?: ChannelOptions;
     models?: Record<string, ExecutionTemplate>;
     readOnlyToolsets?: readonly string[];
-    connector: (id: string, action: string, draft: Json, signal: AbortSignal) => Promise<Json>;
-    connectorTimeoutMs?: number;
+    connector: CardConnector;
+    connectorStartTimeoutMs?: number;
     contextMaxBytes?: number;
     contextTurnLimit?: number;
     handoff?: HandoffPackBudgets;
@@ -842,7 +870,8 @@ export declare class BotCollaboration {
     private closed;
     private passQueued;
     private readonly now;
-    private readonly connectorTimeoutMs;
+    private readonly connectorStartTimeoutMs;
+    private readonly runs;
     private readonly deliveryTimeoutMs;
     private readonly historyTimeoutMs;
     private readonly contextMaxBytes;
@@ -949,8 +978,11 @@ export declare class BotCollaboration {
     recover(): Promise<void>;
     private sync;
     private flushReplies;
-    private callConnector;
     private flushCards;
+    private reapRuns;
+    private startCard;
+    settleCard(cardId: string, outcome: CardSettle): Promise<CardSettleResult>;
+    cancelCard(cardId: string, ...by: PrincipalArg): Promise<void>;
     private flushDeliveries;
     private syncWithHistory;
     private readHistory;
@@ -1216,7 +1248,6 @@ export interface CollaborationState extends AutonomyState {
     hostIntents?: Record<string, {
         handler: string;
     }>;
-    cardCalls?: Record<string, true>;
     topology?: Record<string, DeviceTopology>;
     switchExport?: SwitchExportMark;
     switchImport?: SwitchImport;
@@ -1447,10 +1478,30 @@ export declare function autonomyOf(bot: {
 } | undefined): Autonomy;
 export declare function wouldDoRows(state: AutonomyState, botId?: string): WouldDo[];
 // ==== @byok-sdk/bot-collaboration dist/rules/cards.d.ts ====
-import { type Card, type TurnsState } from './turn.js';
+import { type Card, type CardRunEnd, type Json, type TurnsState } from './turn.js';
 import type { Publish } from './delegation.js';
-export declare const CONNECTOR_OUTCOME_UNKNOWN = "Connector timed out; external outcome is unknown";
+export declare const CONNECTOR_OUTCOME_UNKNOWN = "Connector run ended with no settle; external outcome is unknown";
+export declare const CARD_CANCELLED_BEFORE_START = "Cancelled by the owner before the connector started";
+export declare const RUN_DEADLINE_MIN_MS = 1000;
+export declare const RUN_DEADLINE_MAX_MS = 900000;
 export declare function cardCallDue(card: Card): boolean;
+export declare function cardRunning(card: Card): boolean;
+export declare function startCardRun(card: Card, now: number, runDeadlineMs: number): void;
+export declare function endCardRun(card: Card, end: CardRunEnd): void;
+export type CardSettle = {
+    result: Json;
+} | {
+    error: string;
+};
+export type CardSettleResult = {
+    outcome: 'settled';
+} | {
+    outcome: 'refused';
+    reasonCode: 'card_not_running';
+    reason: string;
+};
+export declare function settleCardRun(card: Card | undefined, outcome: CardSettle, now: number): CardSettleResult;
+export declare function cancelCardRun(card: Card | undefined, now: number): boolean;
 export declare function settleCardCall(card: Card, outcome: {
     result: unknown;
 } | {
@@ -1627,6 +1678,10 @@ export type KeylessCommand = {
  | {
     kind: 'cancel_turn';
     turnId: string;
+}
+ | {
+    kind: 'cancel_card';
+    cardId: string;
 }
  | {
     kind: 'end_routine';
@@ -2057,7 +2112,7 @@ export interface InboundState {
 export declare function inboundDisposition(state: InboundState, row: InboundRow): InboundDisposition;
 export declare function inboundDispositions(state: InboundState): InboundDisposition[];
 // ==== @byok-sdk/bot-collaboration dist/rules/index.d.ts ====
-export { cardCallDue, CONNECTOR_OUTCOME_UNKNOWN, reportCardDecisions, settleCardCall } from './cards.js';
+export { CARD_CANCELLED_BEFORE_START, cancelCardRun, cardCallDue, cardRunning, CONNECTOR_OUTCOME_UNKNOWN, endCardRun, reportCardDecisions, RUN_DEADLINE_MAX_MS, RUN_DEADLINE_MIN_MS, settleCardCall, settleCardRun, startCardRun, type CardSettle, type CardSettleResult } from './cards.js';
 export { COALESCE_DEFAULTS, coalescePolicy, type CoalescePolicy, type InputFields } from './coalesce.js';
 export { commandBots, commitCommand, type KeylessCommand } from './commands.js';
 export type { CommandRecord } from './commit.js';
@@ -2069,7 +2124,7 @@ export { admitDeviceSlot, autonomousIntentIds, userFirst, type DispatchIntent } 
 export { advanceRoomSeats, seatTurn, type SeatFacts } from './rooms.js';
 export { DEVICE_NOT_BOUND, DEVICE_SWITCHING, OFFER_WAIT_MS, syncTurn, type SealedRoutineTemplate, type SyncFacts, type SyncOptions, type SyncRefusal, type SyncStep } from './sync.js';
 export { admitBotToolsets, inactive, requireMain } from './team.js';
-export { addTurn } from './turn.js';
+export { addTurn, type CardRunEnd } from './turn.js';
 // ==== @byok-sdk/bot-collaboration dist/rules/message.d.ts ====
 // support
 export interface MessageFields {
@@ -2268,7 +2323,9 @@ export type MainAction = typeof MAIN_ACTIONS[number];
 export interface ConfirmableSpec {
     readonly action: string;
     readonly draft: ResultSchema;
+    readonly runDeadlineMs: number;
 }
+export declare function runDeadlineOf(offer: CheckedOffer | undefined, action: string): number | undefined;
 export interface OutcomeOffer {
     readonly actions?: {
         readonly turn?: readonly TurnAction[];
@@ -2510,16 +2567,21 @@ export interface ReplyEntry {
     continuationRefused?: true;
     partial?: true;
 }
+export type CardRunEnd = 'deadline' | 'cancelled' | 'restart' | 'start_timeout';
 export interface Card {
     id: string;
     turnId: string;
     action: ConfirmableAction<Json>;
     state: 'pending' | 'confirmed' | 'rejected' | 'expired';
     expiresAt: number;
+    run?: {
+        deadlineAt: number;
+    };
     result?: Json;
     error?: string;
     conclusion?: 'succeeded' | 'failed';
     decisionReported?: boolean;
+    runEnd?: CardRunEnd;
 }
 // support
 export interface Question {
@@ -2569,7 +2631,7 @@ export declare function addTurn(state: TurnsState, fields: TurnFields): Turn;
 import type { HandoffPackBudgets } from '@byok-sdk/protocol';
 import type { CollaborationState } from './model.js';
 import type { BotRoutine } from './routines.js';
-export { outcomeOffer, outcomeSchema, SYSTEM_PROMPT, type CheckedOffer, type ConfirmableSpec, type MainAction, type OutcomeOffer, type TurnAction } from './rules/schema.js';
+export { outcomeOffer, outcomeSchema, runDeadlineOf, SYSTEM_PROMPT, type CheckedOffer, type ConfirmableSpec, type MainAction, type OutcomeOffer, type TurnAction } from './rules/schema.js';
 export { DEFAULT_CONTEXT_MAX_BYTES, DEFAULT_CONTEXT_TURN_LIMIT, DEFAULT_HANDOFF_BUDGETS, type ContextTurn } from './rules/context.js';
 export declare function contextPack<T extends object = Record<never, never>>(state: CollaborationState, turnLimit?: number, currentTurnId?: string, maxBytes?: number, separateRequest?: boolean, shared?: T, fit?: {
     request?: string;
@@ -2683,7 +2745,7 @@ export declare function applyModels(state: CollaborationState, models: Readonly<
 export declare function applyManagement(state: CollaborationState, actor: string, taskId: string, outcome: BotTurnOutcome, models: Record<string, ExecutionTemplate>, accept: (action: string, work: () => void) => void, readOnlyToolsets?: readonly string[]): void;
 // ==== @byok-sdk/bot-collaboration dist/testing.d.ts ====
 export type { VectorTestApi, VectorMatchers } from './vector-test-api.js';
-export { cardCallVectors, cardVectors, coalesceVectors, commitVectors, deviceVectors, homeVectors, replyVectors, roomVectors, seedCollaboration, seedRoom, settlementVectors, SYNC_OPTIONS, syncVectors, VECTOR_NOW, type CardCallSubject, type CardSubject, type CoalesceSubject, type CommitSubject, type DeviceSubject, type HomeCalls, type HomeSubject, type ReplySubject, type RoomSubject, type SeedTeam, type SettlementSubject, type SyncIntentRecord, type SyncSubject } from './commit-vectors.test-support.js';
+export { cardCallVectors, cardVectors, coalesceVectors, commitVectors, deviceVectors, homeVectors, replyVectors, roomVectors, seedCollaboration, seedRoom, settlementVectors, SYNC_OPTIONS, syncVectors, VECTOR_NOW, type CardCallSubject, type CardSubject, type CoalesceSubject, type VectorCardStart, type CommitSubject, type DeviceSubject, type HomeCalls, type HomeSubject, type ReplySubject, type RoomSubject, type SeedTeam, type SettlementSubject, type SyncIntentRecord, type SyncSubject } from './commit-vectors.test-support.js';
 export { deliveryVectors, FINAL_BODY, replyToken, type DeliverySubject } from './delivery-vectors.test-support.js';
 export { policy, template } from './k4-fixtures.test-support.js';
 export { openLTestHost, ResultStubAdapter, ResultStubSession, type LTestHost } from './l-test-host.test-support.js';

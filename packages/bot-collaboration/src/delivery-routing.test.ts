@@ -197,7 +197,7 @@ it('keeps persisted pending deliveries dormant when the channel is not configure
   vi.useFakeTimers();
   const server = createByokServer({ productId: 'm3-disabled' });
   const db = new HostLedger(':memory:', 'product:m3-disabled', botLedgerOptions);
-  const bot = new BotCollaboration(server, db, { botId: 'main', execution: template('unused-device'), connector: async () => null, dreaming: false });
+  const bot = new BotCollaboration(server, db, { botId: 'main', execution: template('unused-device'), connector: { start: () => {} }, dreaming: false });
   try {
     db.transaction(s => {
       const state = stateOf(s.application);

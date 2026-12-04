@@ -1,5 +1,5 @@
-import { enqueue, hash, project, promoteOccurrence, type ApplicationRows, type HostLedger, type Intent, type LedgerState } from '@byok-sdk/server/execution-core';
-import { stateOf, type Card, type CollaborationState, type Turn } from './model.js';
+import { enqueue, hash, project, promoteOccurrence, type ApplicationRows, type HostLedger, type Intent, type Json, type LedgerState } from '@byok-sdk/server/execution-core';
+import { stateOf, type CollaborationState, type Turn } from './model.js';
 import { admitLedgerWouldDo } from './ledger-compatibility.js';
 import { intentFacts } from './delegation.js';
 import { turnIntentRetired } from './compaction.js';
@@ -7,8 +7,9 @@ import { concludeRoutineTurn, routineOccurrence, type BotRoutine } from './routi
 import { dreamHolds, dreamIntentIds } from './dream.js';
 import { syncTurn, type SyncFacts, type SyncOptions } from './rules/sync.js';
 import { autonomousIntentIds, userFirst } from './rules/priority.js';
-import { cardCallDue, commitCommand, CONNECTOR_OUTCOME_UNKNOWN, refuseRetired, retiredIdentity, settleCardCall, type AdmittedIds, type Command,
+import { cardCallDue, cardRunning, commitCommand, endCardRun, refuseRetired, retiredIdentity, settleCardCall, startCardRun, type AdmittedIds, type Command,
   type CommandPorts } from './rules/commands.js';
+import { runDeadlineOf, type CheckedOffer } from './rules/schema.js';
 import type { CommandRecord, CommitRequest, CommitResult } from './rules/commit.js';
 import { botDeviceRefusal } from './topology.js';
 import { retainRoots, type RetentionInput, type RetentionLimits, type RetentionResult } from './retention.js';
@@ -112,30 +113,30 @@ export function syncTurnInLedger(ledger: HostLedger, s: LedgerState, rows: Appli
     }
   }
 }
+/** What a connector's `start` receives (ADR-058 D4): the card id, the confirmed branch and draft, and the run deadline. */
+export interface CardStart { readonly id: string; readonly action: string; readonly draft: Json; readonly deadlineAt: number }
 /**
- * L's card call step (#958): at most one connector call per card, as H. For each due card, one transaction claims the call
- * before it runs, and one transaction settles it and drops the claim. A claim that a later pass finds with no settle (a crash
- * or a failed settle after the call) ends the card with `CONNECTOR_OUTCOME_UNKNOWN`, with no second call.
+ * The two-phase card connector of L and H (ADR-058 D4). `start` returns once it has taken the card over; a throw means it
+ * did not. The effect ends with the Host's `settleCard`. `signal` aborts when the Host gives the run up.
  */
-export async function callCardsInLedger(ledger: HostLedger, call: (card: Card) => Promise<unknown>): Promise<void> {
-  for (const old of Object.values(stateOf(ledger.snapshot().application).cards)) {
-    if (!cardCallDue(old)) continue;
-    const claimed = writeLedger(ledger, s => {
-      const state = stateOf(s.application), card = state.cards[old.id];
-      if (!card || !cardCallDue(card)) return false;
-      const calls = state.cardCalls ??= {};
-      if (!calls[card.id]) return calls[card.id] = true;
-      delete calls[card.id];
-      settleCardCall(card, { error: new Error(CONNECTOR_OUTCOME_UNKNOWN) });
-      return false;
-    });
-    if (!claimed) continue;
-    let outcome: Parameters<typeof settleCardCall>[1];
-    try { outcome = { result: await call(old) }; } catch (error) { outcome = { error }; }
-    writeLedger(ledger, s => {
-      const state = stateOf(s.application);
-      delete state.cardCalls![old.id];
-      settleCardCall(state.cards[old.id]!, outcome);
-    });
-  }
+export interface CardConnector { start(card: CardStart, signal: AbortSignal): Promise<void> | void }
+/**
+ * L's card claim step (ADR-058 D4). One transaction ends each running card that `live` does not own (a run from before a
+ * Host restart: its effects process ended with the Host) as `restart`, and claims each due card's one `start` with the run
+ * deadline of its branch in `offer`. A card whose branch the offer no longer has fails with no start. The caller starts the
+ * returned cards after the commit, so a claim always precedes its call and a crash leaves a run that the next Host ends.
+ */
+export function claimCardRuns(ledger: HostLedger, offer: CheckedOffer, now: number, live: (cardId: string) => boolean): CardStart[] {
+  return writeLedger(ledger, s => {
+    const starts: CardStart[] = [];
+    for (const card of Object.values(stateOf(s.application).cards)) {
+      if (cardRunning(card) && !live(card.id)) endCardRun(card, 'restart');
+      if (!cardCallDue(card)) continue;
+      const runDeadlineMs = runDeadlineOf(offer, card.action.action);
+      if (runDeadlineMs === undefined) { settleCardCall(card, { error: new Error(`The Host no longer offers ${card.action.action}`) }); continue; }
+      startCardRun(card, now, runDeadlineMs);
+      starts.push({ id: card.id, action: card.action.action, draft: card.action.draft, deadlineAt: card.run!.deadlineAt });
+    }
+    return starts;
+  });
 }

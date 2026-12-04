@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "1ee1658468262ab4b28b3066fed059ceb9df16f988ab3f62c789962bde14be80"
+    "snapshotSha256": "37657d5286d362c0b9efc7abdcc0a984483e6ec3e7597f0bd094e706f9c8768f"
   },
   "configFields": {
     "status": "tracked",
@@ -279,6 +279,38 @@
         "export:@byok-sdk/protocol/report-layout/testing#SUBJECT_CODES",
         "export:@byok-sdk/protocol/report-layout/testing#VALID_SPEC"
       ]
+    },
+    {
+      "id": "k8-two-phase-connector",
+      "impact": "breaking",
+      "acceptance": "reject",
+      "summary": "@byok-sdk/bot-collaboration BotOptions.connector is now { start(card, signal) } and the effect ends with BotCollaboration.settleCard; connectorTimeoutMs is removed (connectorStartTimeoutMs, default 5 s), owners cancel with cancelCard, and each ConfirmableSpec needs runDeadlineMs (1 s to 15 min). The K8 ledger format is 5: a ledger of format 3 is refused at open and created again, with no migrator.",
+      "migration": "docs/spec.md#k8-confirmation-card-connector-adr-058-d4",
+      "items": [
+        "export:@byok-sdk/bot-collaboration#BotOptions",
+        "export:@byok-sdk/bot-collaboration/host-kit#Card",
+        "export:@byok-sdk/bot-collaboration/host-kit#CardConnector",
+        "export:@byok-sdk/bot-collaboration/host-kit#CardStart",
+        "export:@byok-sdk/bot-collaboration/host-kit#CollaborationState",
+        "export:@byok-sdk/bot-collaboration/host-kit#ConfirmableSpec",
+        "export:@byok-sdk/bot-collaboration/host-kit#runDeadlineOf",
+        "export:@byok-sdk/bot-collaboration/rules#CARD_CANCELLED_BEFORE_START",
+        "export:@byok-sdk/bot-collaboration/rules#CONNECTOR_OUTCOME_UNKNOWN",
+        "export:@byok-sdk/bot-collaboration/rules#CardRunEnd",
+        "export:@byok-sdk/bot-collaboration/rules#CardSettle",
+        "export:@byok-sdk/bot-collaboration/rules#CardSettleResult",
+        "export:@byok-sdk/bot-collaboration/rules#KeylessCommand",
+        "export:@byok-sdk/bot-collaboration/rules#RUN_DEADLINE_MAX_MS",
+        "export:@byok-sdk/bot-collaboration/rules#RUN_DEADLINE_MIN_MS",
+        "export:@byok-sdk/bot-collaboration/rules#cancelCardRun",
+        "export:@byok-sdk/bot-collaboration/rules#cardRunning",
+        "export:@byok-sdk/bot-collaboration/rules#endCardRun",
+        "export:@byok-sdk/bot-collaboration/rules#settleCardRun",
+        "export:@byok-sdk/bot-collaboration/rules#startCardRun",
+        "export:@byok-sdk/bot-collaboration/testing#CardCallSubject",
+        "export:@byok-sdk/bot-collaboration/testing#VectorCardStart",
+        "store:bot-collaboration-ledger"
+      ]
     }
   ],
   "changes": [
@@ -331,6 +363,11 @@
       "entry": "bot-profile-toolsets"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration#BotOptions",
+      "change": "changed",
+      "entry": "k8-two-phase-connector"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration#TeamSnapshotBot",
       "change": "changed",
       "entry": "bot-profile-toolsets"
@@ -339,6 +376,111 @@
       "item": "export:@byok-sdk/bot-collaboration/host-kit#BotProfile",
       "change": "changed",
       "entry": "bot-profile-toolsets"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#Card",
+      "change": "changed",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#CardConnector",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#CardStart",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#CollaborationState",
+      "change": "changed",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#ConfirmableSpec",
+      "change": "changed",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#runDeadlineOf",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#CARD_CANCELLED_BEFORE_START",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#CONNECTOR_OUTCOME_UNKNOWN",
+      "change": "changed",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#CardRunEnd",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#CardSettle",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#CardSettleResult",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#KeylessCommand",
+      "change": "changed",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#RUN_DEADLINE_MAX_MS",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#RUN_DEADLINE_MIN_MS",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#cancelCardRun",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#cardRunning",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#endCardRun",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#settleCardRun",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#startCardRun",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/testing#CardCallSubject",
+      "change": "changed",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/testing#VectorCardStart",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
     },
     {
       "item": "export:@byok-sdk/client#AgyAdapter",
@@ -974,6 +1116,13 @@
       "item": "export:@byok-sdk/protocol/report-layout/testing#VALID_SPEC",
       "change": "added",
       "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "store:bot-collaboration-ledger",
+      "change": "changed",
+      "before": "k4=1 k8=3 ddl-sha256=10c5abc21474e995",
+      "after": "k4=1 k8=5 ddl-sha256=10c5abc21474e995",
+      "entry": "k8-two-phase-connector"
     }
   ]
 }

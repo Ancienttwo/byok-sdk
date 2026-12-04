@@ -1,10 +1,11 @@
 import type { Pool } from 'pg';
 import { validateJson, type Json } from '@byok-sdk/server/execution-core';
-import { type ChannelPort, checkHomeReadback, type HomeReadback, homeRequests, SwitchExportedError } from '@byok-sdk/bot-collaboration/host-kit';
 import { CONNECTOR_OUTCOME_UNKNOWN } from '@byok-sdk/bot-collaboration/rules';
+import { type CardConnector, type ChannelPort, type CheckedOffer, checkHomeReadback, type HomeReadback, homeRequests, outcomeOffer,
+  SwitchExportedError } from '@byok-sdk/bot-collaboration/host-kit';
 import { STORE_VERSION } from './ddl';
 import { inSchema, lockScope } from './transaction';
-import { errorText, HOST_JOB_EXECUTION_UNSUPPORTED, type DeliveryTimes, type HomeClaim, type HomeStep,
+import { type CardStartFailure, errorText, HOST_JOB_EXECUTION_UNSUPPORTED, type DeliveryTimes, type HomeClaim, type HomeStep,
   type HostedCollaborationStore, type HostJobOutcome } from './store';
 
 /**
@@ -23,16 +24,20 @@ export interface HostedHomePort {
   read(request: HomeRequest): Promise<HomeReadback | undefined>;
   enqueue(request: HomeRequest): Promise<unknown>;
 }
-/** The Host connector of a confirmed card (#793 S12). */
-export type CardConnector = (id: string, action: string, draft: Json, signal: AbortSignal) => Promise<unknown>;
+export type { CardConnector };
 export interface SenderOptions {
   projections: ProjectionPort;
   /** The channel of the K8 deliveries. Absent: the Host has no channel, and a delivery row fails. */
   channel?: ChannelPort;
-  /** The connector of the confirmed cards. Absent: the Host has no connector, and a card row fails. */
+  /**
+   * The two-phase connector of the confirmed cards (ADR-058 D4). Absent: the Host has no connector, and a card row fails.
+   * It reports each effect's end with the store's `settleCard`.
+   */
   connector?: CardConnector;
-  /** The deadline of one connector call. Default 30 s. With a connector, `leaseMs` must be longer. */
-  connectorTimeoutMs?: number;
+  /** How long `start` may take before the card ends as `start_timeout`; its signal aborts then. Default 5 s. */
+  connectorStartTimeoutMs?: number;
+  /** The outcome offer of the sync (`HostedSyncOptions.offer`): the run deadline of each branch. Absent: the default offer. */
+  offer?: CheckedOffer;
   /**
    * The deadline of one Host job handler run (#793 S14); its signal aborts then. Default 30 s. With Host job handlers in the
    * store, `leaseMs` must be longer.
@@ -76,9 +81,10 @@ type DueRow = { scope: string; key: string; kind: 'projection' | 'delivery' | 'c
  *   with no lock, and the settle is fenced by that `tries`. A sent projection keeps its row, with `settled_at`.
  * - A delivery runs the K8 delivery rules through the store (`claimDelivery`, `finishDelivery`, `readDelivery`):
  *   the claim commits before the send, and a claim whose lease passed becomes `unknown`.
- * - A card calls its connector at most once (#793 S12): the claim (`claimCard`) takes a try and a lease before the call, the
- *   call runs with no lock and `connectorTimeoutMs`, and the settle (`settleCard`) is fenced by that try. A claim whose lease
- *   passed with no settle ends the card with `CONNECTOR_OUTCOME_UNKNOWN` and never calls again (owner Q3 A).
+ * - A card starts its connector at most once (ADR-058 D4): the claim (`claimCard`) commits the card's run before the
+ *   `start`, which runs with no lock and `connectorStartTimeoutMs`. A start that throws fails the card, and one that times out
+ *   ends it as `start_timeout` (`failCardStart`). The effect ends with the store's `settleCard`, or with the unknown outcome
+ *   at the run deadline, which the sync applies.
  * - An Agent home operation runs L's `flushHomes` step (#793 S13): the claim (`claimHome`) checks that it is its Bot's head
  *   and takes a lease, the readbacks and the enqueue run with no lock, and each settle is fenced by the operation's retry
  *   count. The operation is the authority: its `retryAt` is the row's `next_at`, so H enqueues at `retryAt` where L enqueues
@@ -91,7 +97,8 @@ export class HostedOutboxSender {
   private readonly now: () => number;
   private readonly times: DeliveryTimes;
   private readonly sendTimeoutMs: number;
-  private readonly connectorTimeoutMs: number;
+  private readonly connectorStartTimeoutMs: number;
+  private readonly offer: CheckedOffer;
   private readonly hostJobTimeoutMs: number;
   private readonly backoffMs: number;
   private readonly batch: number;
@@ -107,11 +114,11 @@ export class HostedOutboxSender {
     if (![this.backoffMs, this.times.readbackMs, this.batch].every(value => Number.isSafeInteger(value) && value >= 1)) {
       throw new Error('The outbox backoff, readback wait and batch must be positive integers');
     }
-    this.connectorTimeoutMs = options.connectorTimeoutMs ?? 30_000;
-    if (!Number.isSafeInteger(this.connectorTimeoutMs) || this.connectorTimeoutMs < 1 || this.connectorTimeoutMs > 2_147_483_647
-      || options.connector && this.times.leaseMs <= this.connectorTimeoutMs) {
-      throw new Error('The outbox lease must be longer than the connector timeout');
+    this.connectorStartTimeoutMs = options.connectorStartTimeoutMs ?? 5_000;
+    if (!Number.isSafeInteger(this.connectorStartTimeoutMs) || this.connectorStartTimeoutMs < 1 || this.connectorStartTimeoutMs > 2_147_483_647) {
+      throw new Error('Invalid connector start timeout');
     }
+    this.offer = options.offer ?? outcomeOffer({});
     this.hostJobTimeoutMs = options.hostJobTimeoutMs ?? 30_000;
     if (!Number.isSafeInteger(this.hostJobTimeoutMs) || this.hostJobTimeoutMs < 1 || this.hostJobTimeoutMs > 2_147_483_647
       || store.hostJobs.size > 0 && this.times.leaseMs <= this.hostJobTimeoutMs) {
@@ -159,13 +166,22 @@ export class HostedOutboxSender {
   private async call(scope: string, cardId: string, changed: Set<string>): Promise<boolean> {
     const connector = this.options.connector;
     if (!connector) throw new Error('The Host has no connector for a card call');
-    const claim = await this.store.claimCard(scope, cardId, this.now, this.times.leaseMs);
-    if (claim.kind === 'none') return false;
-    if (claim.kind === 'ended') { changed.add(scope); return true; }
-    let outcome: Parameters<HostedCollaborationStore['settleCard']>[3];
-    try { outcome = { result: await this.callDeadline(signal => connector(cardId, claim.action, claim.draft, signal)) }; }
-    catch (error) { outcome = { error }; }
-    if (await this.store.settleCard(scope, cardId, claim.tries, outcome, this.now)) changed.add(scope);
+    const claim = await this.store.claimCard(scope, cardId, this.offer, this.now);
+    if (claim.kind === 'none') {
+      if (claim.changed) changed.add(scope);
+      return claim.changed;
+    }
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<'late'>(resolve => { timer = setTimeout(() => resolve('late'), this.connectorStartTimeoutMs); });
+    let failure: CardStartFailure | undefined;
+    try {
+      if (await Promise.race([Promise.resolve().then(() => connector.start(claim.card, controller.signal)), late]) === 'late') {
+        controller.abort(new Error(CONNECTOR_OUTCOME_UNKNOWN));
+        failure = { end: 'start_timeout' };
+      }
+    } catch (error) { failure = { error }; } finally { clearTimeout(timer); }
+    if (failure && await this.store.failCardStart(scope, cardId, failure, this.now)) changed.add(scope);
     return true;
   }
 
@@ -233,10 +249,6 @@ export class HostedOutboxSender {
     return outcome.unsupported ? { error: new Error(HOST_JOB_EXECUTION_UNSUPPORTED) } : true;
   }
 
-  /** A connector call with an abort signal, which rejects with L's timeout error after `connectorTimeoutMs`. */
-  private callDeadline<T>(call: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    return this.within(this.connectorTimeoutMs, CONNECTOR_OUTCOME_UNKNOWN, call);
-  }
   /** Runs `call` with an abort signal, and aborts it and rejects with `Error(timeout)` after `ms`. */
   private async within<T>(ms: number, timeout: string, call: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const controller = new AbortController();

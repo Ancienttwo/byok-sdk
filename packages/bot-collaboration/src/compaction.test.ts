@@ -30,7 +30,7 @@ afterEach(async () => {
 function open(now: () => number) {
   const root = mkdtempSync(join(tmpdir(), 'k8-compact-')); roots.push(root);
   const file = join(root, 'host.sqlite'), ledger = new HostLedger(file, 'tenant', botLedgerOptions);
-  const bot = new BotCollaboration(server as never, ledger, { botId: 'main', execution: template, now, connector: async () => ({}), dreaming: false });
+  const bot = new BotCollaboration(server as never, ledger, { botId: 'main', execution: template, now, connector: { start: () => {} }, dreaming: false });
   closers.push(() => ledger.close(), () => bot.close());
   /** A maintenance writer that opens the same file without the veto. */
   const unguarded = () => {
@@ -114,7 +114,7 @@ it('refuses a ledger opened without the K8 compact veto or k8 format, and a ledg
   };
   for (const ledger of [opened('host.sqlite'), opened('other.sqlite', { ...botLedgerOptions, compactVeto: (state, key) => botCompactVeto(state, key) }),
     opened('veto-only.sqlite', { compactVeto: botCompactVeto })]) {
-    expect(() => new BotCollaboration(server as never, ledger, { botId: 'main', execution: template, connector: async () => ({}) }))
+    expect(() => new BotCollaboration(server as never, ledger, { botId: 'main', execution: template, connector: { start: () => {} } }))
       .toThrow('Open the Host ledger with botLedgerOptions');
   }
   new HostLedger(join(root, 'k8.sqlite'), 'tenant', botLedgerOptions).close();

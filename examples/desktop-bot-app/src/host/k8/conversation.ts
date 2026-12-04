@@ -77,7 +77,7 @@ export class Conversation {
         team: 'external', dreaming: options.dreaming, readOnlyToolsets: options.readOnlyToolsets,
         // The template has no connectors, so no Turn is offered `confirmable_action` and no routine actions (#1499 s1.4).
         outcome: { actions: { turn: ['delegate', 'ask_user'] } },
-        connector: async () => { throw new Error('This Host has no connectors'); },
+        connector: { start: () => { throw new Error('This Host has no connectors'); } },
         history: input => bound().history(input),
         onOutbox: signal => bound().settle(signal),
         ...(options.now ? { now: options.now } : {}),

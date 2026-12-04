@@ -10,6 +10,8 @@ import { CONNECTOR_OUTCOME_UNKNOWN } from './rules/commands';
 import { botRoutines } from './routines';
 import { deliverRoutine, routineOf, seedRoutine } from './routines.test-support';
 import { botLedgerOptions } from './compaction';
+import { settlingConnector } from './card-connector.test-support';
+import type { CardStart } from './commit';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jFJ0AAAAASUVORK5CYII=', 'base64');
 
@@ -25,7 +27,7 @@ async function setup(rest: Partial<BotOptions> = {}, wrap?: (server: ExecutionSe
   const base = template(fixture.deviceId);
   const options: BotOptions = { botId: 'main', execution: { ...base, agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'k8a' }, payload: {
     ...base.payload, messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 },
-  } }, connector: async id => ({ ok: true, externalId: id }), dreaming: false, ...rest };
+  } }, connector: settlingConnector(() => bot), dreaming: false, ...rest };
   bot = new BotCollaboration(wrap?.(fixture.server) ?? fixture.server, fixture.ledger, options);
   // Test fixture: the Main Bot applies its autonomous actions; the product default is observe (#1229).
   fixture.ledger.transaction(s => { stateOf(s.application).team.bots.main!.autonomy = 'auto'; });
@@ -89,7 +91,8 @@ it('settles a collected image on recovery and continues with the next Turn in th
 });
 
 it('runs submit_result -> self delegation -> confirmation -> connector -> action_result through the real SDK and daemon', async () => {
-  const connector = vi.fn(async (id: string) => ({ ok: true, externalId: id }));
+  const run = vi.fn((card: CardStart) => ({ ok: true, externalId: card.id }));
+  const connector = settlingConnector(() => bot, run);
   const options = await setup({ connector });
   const root = await bot.input('long-task', 'Prepare a message');
   await finish(root, { delegate: [{ to: 'main', request: 'Prepare the final draft' }] });
@@ -99,7 +102,7 @@ it('runs submit_result -> self delegation -> confirmation -> connector -> action
   await finish(child.id, { confirmable_action: [{ action: 'send_message', summary: 'Send draft', draft: { text: 'Hello' } }] });
   const card = Object.values(bot.snapshot().cards)[0]!;
   expect(card.state).toBe('pending');
-  expect(connector).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
   const offer = await fixture.server.tasks.offer(bot.core.intent(child.id)!.taskId);
   expect(offer?.payload).toMatchObject({ terminalProjection: { contract: 'bot-turn-outcome.v1' } });
   if (!offer || !('instruction' in offer.payload)) throw new Error('Expected an instruction offer');
@@ -107,6 +110,8 @@ it('runs submit_result -> self delegation -> confirmation -> connector -> action
   expect(String(offer?.payload.instruction)).toContain('four continuations');
   expect(offer?.payload).not.toHaveProperty('requiredToolsets');
   await bot.decide(card.id, 'confirmed');
+  await connector.idle();
+  expect(connector.started).toEqual([{ id: card.id, action: 'send_message', draft: { text: 'Hello' }, deadlineAt: expect.any(Number) }]);
   expect(bot.snapshot().cards[card.id]).toMatchObject({ state: 'confirmed', result: { ok: true, externalId: card.id } });
   const result = Object.values(bot.snapshot().turns).find(t => t.source === 'action_result')!;
   await finish(result.id);
@@ -115,15 +120,15 @@ it('runs submit_result -> self delegation -> confirmation -> connector -> action
   extra = new HostLedger(`${fixture.root}/host.sqlite`, fixture.ledger.tenant, botLedgerOptions);
   bot = new BotCollaboration(fixture.server, extra, options);
   await bot.recover();
-  expect(connector).toHaveBeenCalledTimes(1);
+  expect(run).toHaveBeenCalledTimes(1);
   expect(fixture.adapter.starts).toHaveLength(3);
   expect(Object.keys(fixture.ledger.snapshot().applied)).toHaveLength(3);
 });
 
 it('returns ask_user answers and keeps rejected and expired cards free of connector calls', async () => {
   let now = Date.now();
-  const connector = vi.fn(async () => ({ ok: true }));
-  await setup({ now: () => now, connector });
+  const run = vi.fn(() => ({ ok: true }));
+  await setup({ now: () => now, connector: settlingConnector(() => bot, run) });
   const root = await bot.input('questions', 'Ask me');
   await finish(root, { ask_user: { question: 'Choose', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] },
     confirmable_action: [{ action: 'send_message', summary: 'Reject this', draft: { text: 'a' } }] });
@@ -138,7 +143,7 @@ it('returns ask_user answers and keeps rejected and expired cards free of connec
   await expect(bot.decide(cards[1]!.id, 'confirmed')).rejects.toThrow('Card expired');
   expect(bot.snapshot().cards[cards[0]!.id]!.state).toBe('rejected');
   expect(bot.snapshot().cards[cards[1]!.id]!.state).toBe('expired');
-  expect(connector).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
 });
 
 it('caps self continuations at four and includes policy rejection in the next frozen ContextPack', async () => {
@@ -160,7 +165,8 @@ it('caps self continuations at four and includes policy rejection in the next fr
 });
 
 it('reports a failed continuation and a failed confirmed connector result', async () => {
-  await setup({ connector: async () => { throw new Error('provider refused'); } });
+  // A start that throws did not take the card over, so the card fails with its error (ADR-058 D4).
+  await setup({ connector: { start: () => { throw new Error('provider refused'); } } });
   const root = await bot.input('failure', 'Work');
   await finish(root, { delegate: [{ to: 'main', request: 'continue' }], confirmable_action: [{ action: 'send_message', summary: 'send', draft: { text: 'x' } }] });
   const child = Object.values(bot.snapshot().turns).find(t => t.source === 'continuation')!;
@@ -170,6 +176,7 @@ it('reports a failed continuation and a failed confirmed connector result', asyn
   expect(projections).toContainEqual(expect.objectContaining({ id: `bot-turn:${child.id}`, value: expect.objectContaining({ status: 'failed' }) }));
   const card = Object.values(bot.snapshot().cards)[0]!;
   await bot.decide(card.id, 'confirmed');
+  await vi.waitFor(() => expect(Object.values(bot.snapshot().turns).some(t => t.source === 'action_result')).toBe(true));
   const result = Object.values(bot.snapshot().turns).find(t => t.source === 'action_result')!;
   expect(result.request).toContain('provider refused');
   await finish(result.id);
@@ -250,17 +257,18 @@ it('puts a refused action in ContextPack and still applies a valid self delegati
 
 it('replays a committed confirmation with the same connector key after restart', async () => {
   const keys: string[] = [];
-  const options = await setup({ connector: async id => { keys.push(id); return { externalId: id }; } });
+  const options = await setup({ connector: settlingConnector(() => bot, card => { keys.push(card.id); return { externalId: card.id }; }) });
   const root = await bot.input('replay', 'Send');
   await finish(root, { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] });
   const card = Object.values(bot.snapshot().cards)[0]!;
   await bot.close();
   // Crash boundary: confirmation committed, connector result not committed.
   fixture.ledger.transaction(s => { stateOf(s.application).cards[card.id]!.state = 'confirmed'; });
-  options.connector = async id => { keys.push(id); return { externalId: id }; };
+  const connector = options.connector = settlingConnector(() => bot, card => { keys.push(card.id); return { externalId: card.id }; });
   extra = new HostLedger(`${fixture.root}/host.sqlite`, fixture.ledger.tenant, botLedgerOptions);
   bot = new BotCollaboration(fixture.server, extra, options);
   await bot.recover();
+  await connector.idle();
   const result = Object.values(bot.snapshot().turns).find(t => t.source === 'action_result')!;
   await finish(result.id);
   await bot.recover();
@@ -386,14 +394,13 @@ it('gives a user answer a new stable continuation budget', async () => {
   await finish(child.id);
 });
 
-it('#958: ends the card with an unknown outcome after an external effect and a failed SQLite result commit, with no second call', async () => {
+it('ADR-058 D4: a run whose settle never committed ends as restart with the unknown outcome at the next Host, with no second start', async () => {
   const effects = new Map<string, string>();
-  const calls: string[] = [];
-  const options = await setup({ connector: async id => {
-    calls.push(id);
-    if (!effects.has(id)) effects.set(id, `external-${effects.size + 1}`);
-    return { externalId: effects.get(id)! };
-  } });
+  const connector = settlingConnector(() => bot, card => {
+    if (!effects.has(card.id)) effects.set(card.id, `external-${effects.size + 1}`);
+    return { externalId: effects.get(card.id)! };
+  });
+  const options = await setup({ connector });
   const root = await bot.input('effect-before-crash', 'Send');
   await finish(root, { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] });
   const card = Object.values(bot.snapshot().cards)[0]!;
@@ -403,22 +410,27 @@ it('#958: ends the card with an unknown outcome after an external effect and a f
     if (stateOf(state.application).cards[card.id]?.result !== undefined) throw new Error('result commit lost');
     return value;
   }));
-  await expect(bot.decide(card.id, 'confirmed')).rejects.toThrow('result commit lost');
+  await bot.decide(card.id, 'confirmed');
+  await connector.idle();
   fault.mockRestore();
   expect(effects.size).toBe(1);
-  expect(bot.snapshot().cards[card.id]).toMatchObject({ state: 'confirmed' });
+  // The claim committed before the start, and the settle did not, so the card is still running.
+  expect(bot.snapshot().cards[card.id]).toMatchObject({ state: 'confirmed', run: { deadlineAt: expect.any(Number) } });
   expect(bot.snapshot().cards[card.id]!.result).toBeUndefined();
   await bot.close();
   extra = new HostLedger(`${fixture.root}/host.sqlite`, fixture.ledger.tenant, botLedgerOptions);
+  const next = options.connector = settlingConnector(() => bot);
   bot = new BotCollaboration(fixture.server, extra, options);
   await bot.recover();
-  // The call was claimed before it ran, and its settle never committed, so its outcome is unknown and it is not called again.
-  expect(calls).toEqual([card.id]);
-  expect(effects.size).toBe(1);
-  expect(bot.snapshot().cards[card.id]).toMatchObject({ state: 'confirmed', error: CONNECTOR_OUTCOME_UNKNOWN, conclusion: 'failed' });
+  expect(connector.started.map(c => c.id)).toEqual([card.id]);
+  expect(next.started).toEqual([]);
+  expect(bot.snapshot().cards[card.id]).toMatchObject({ state: 'confirmed', error: CONNECTOR_OUTCOME_UNKNOWN, conclusion: 'failed', runEnd: 'restart' });
   const result = Object.values(bot.snapshot().turns).find(t => t.source === 'action_result')!;
   expect(result.request).toContain(CONNECTOR_OUTCOME_UNKNOWN);
   await finish(result.id);
+  // A settle that arrives after the restart is late and refused.
+  await expect(bot.settleCard(card.id, { result: { externalId: 'late' } })).resolves.toMatchObject({ outcome: 'refused', reasonCode: 'card_not_running' });
+  expect(bot.snapshot().cards[card.id]!.result).toBeUndefined();
 });
 
 it('delivers rejected feedback to the Bot once while preserving the first frozen ContextPack', async () => {

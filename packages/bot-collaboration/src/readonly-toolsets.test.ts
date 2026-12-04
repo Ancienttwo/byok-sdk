@@ -12,7 +12,7 @@ it('allows a Host-declared read-only toolset on a chat turn and owns its policy/
   execution.payload.requiredToolsets = ['market.read'];
   const policy = ['market.read'];
   bot = new BotCollaboration(fixture.server, fixture.ledger, { botId: 'main', execution,
-    readOnlyToolsets: policy, connector: async () => ({}) });
+    readOnlyToolsets: policy, connector: { start: () => {} } });
   policy.push('market.trade');
   execution.payload.requiredToolsets.push('market.trade');
   const id = await bot.input('market', 'Read market quotes');
@@ -23,7 +23,7 @@ it('rejects undeclared toolsets in model templates, and replaces a persisted Bot
   fixture = await openHost({ ledgerOptions: botLedgerOptions });
   const execution = template(fixture.deviceId);
   const unsafe = structuredClone(execution); unsafe.payload.requiredToolsets = ['market.trade'];
-  const options = { botId: 'main', execution, connector: async () => ({}), readOnlyToolsets: ['market.read'] };
+  const options = { botId: 'main', execution, connector: { start: () => {} }, readOnlyToolsets: ['market.read'] };
   expect(() => new BotCollaboration(fixture!.server, fixture!.ledger, { ...options, models: { unsafe } })).toThrow('not declared read-only');
   bot = new BotCollaboration(fixture.server, fixture.ledger, options);
   await bot.close(); bot = undefined;
@@ -71,14 +71,14 @@ it('refuses recovery of outstanding frozen toolsets after the Bot changes models
   await fixture.offline();
   const execution = template(fixture.deviceId);
   execution.payload.requiredToolsets = ['market.read'];
-  bot = new BotCollaboration(fixture.server, fixture.ledger, { botId: 'main', execution, readOnlyToolsets: ['market.read'], connector: async () => ({}) });
+  bot = new BotCollaboration(fixture.server, fixture.ledger, { botId: 'main', execution, readOnlyToolsets: ['market.read'], connector: { start: () => {} } });
   const id = await bot.input('frozen', 'Read quotes');
   const taskId = bot.core.intent(id)!.taskId;
   await bot.close(); bot = undefined;
   const safe = template(fixture.deviceId);
   fixture.ledger.transaction(s => { stateOf(s.application).team.bots.main!.execution = safe; });
   const submit = vi.spyOn(fixture.server.executions, 'submit');
-  const options = { botId: 'main', execution: safe, connector: async () => ({}) };
+  const options = { botId: 'main', execution: safe, connector: { start: () => {} } };
   expect(() => new BotCollaboration(fixture!.server, fixture!.ledger, options)).toThrow('not declared read-only');
   expect(submit).not.toHaveBeenCalled();
   // A frozen execution input must also be checked independently of its intent template.
@@ -105,15 +105,15 @@ it('refuses an initial template with required toolsets when the Host declares no
   fixture = await openHost({ ledgerOptions: botLedgerOptions });
   const execution = template(fixture.deviceId);
   execution.payload.requiredToolsets = ['market.read'];
-  expect(() => new BotCollaboration(fixture!.server, fixture!.ledger, { botId: 'main', execution, connector: async () => ({}) }))
+  expect(() => new BotCollaboration(fixture!.server, fixture!.ledger, { botId: 'main', execution, connector: { start: () => {} } }))
     .toThrow('not declared read-only');
-  expect(() => new BotCollaboration(fixture!.server, fixture!.ledger, { botId: 'main', execution, readOnlyToolsets: [], connector: async () => ({}) }))
+  expect(() => new BotCollaboration(fixture!.server, fixture!.ledger, { botId: 'main', execution, readOnlyToolsets: [], connector: { start: () => {} } }))
     .toThrow('not declared read-only');
 });
 
 it('re-projects only non-archived Bot templates on reopen', async () => {
   fixture = await openHost({ ledgerOptions: botLedgerOptions });
-  const options = { botId: 'main', execution: template(fixture.deviceId), connector: async () => ({}), readOnlyToolsets: ['market.read'] };
+  const options = { botId: 'main', execution: template(fixture.deviceId), connector: { start: () => {} }, readOnlyToolsets: ['market.read'] };
   bot = new BotCollaboration(fixture.server, fixture.ledger, options);
   const main = bot.snapshot().team.bots.main!;
   await bot.close(); bot = undefined;
@@ -138,7 +138,7 @@ it('keeps both Host execution and unused model toolsets admitted during updates'
   const unused = template(fixture.deviceId);
   unused.payload.requiredToolsets = ['unused.read'];
   bot = new BotCollaboration(fixture.server, fixture.ledger, { botId: 'main', execution,
-    models: { default: template(fixture.deviceId), unused }, readOnlyToolsets: ['host.read', 'unused.read'], connector: async () => null });
+    models: { default: template(fixture.deviceId), unused }, readOnlyToolsets: ['host.read', 'unused.read'], connector: { start: () => {} } });
   await expect(bot.setReadOnlyToolsets(['unused.read'])).rejects.toThrow('host.read');
   await expect(bot.setReadOnlyToolsets(['host.read'])).rejects.toThrow('unused.read');
 });
@@ -146,7 +146,7 @@ it('keeps both Host execution and unused model toolsets admitted during updates'
 it('owns runtime policy updates and refuses removal until the Bot clears its toolsets and the frozen Turn settles', async () => {
   fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions });
   await fixture.offline();
-  const options = { botId: 'main', execution: template(fixture.deviceId), connector: async () => null,
+  const options = { botId: 'main', execution: template(fixture.deviceId), connector: { start: () => {} },
     team: 'external', persona: 'external', dreaming: false } as const;
   const main = { id: 'main', name: 'Main', role: 'Owner', persona: '', model: 'default', mainBot: true };
   bot = new BotCollaboration(fixture.server, fixture.ledger, options);
@@ -180,7 +180,7 @@ it('checks missing-model Bot selections and stored executions independently, and
   const execution = template(fixture.deviceId);
   const spare = template(fixture.deviceId);
   spare.payload.requiredToolsets = ['base.read'];
-  const options = { botId: 'main', execution, connector: async () => null, team: 'external', persona: 'external', dreaming: false,
+  const options = { botId: 'main', execution, connector: { start: () => {} }, team: 'external', persona: 'external', dreaming: false,
     models: { default: execution }, readOnlyToolsets: ['base.read', 'market.read'] } as const;
   const main = { id: 'main', name: 'Main', role: 'Owner', persona: '', model: 'default', mainBot: true, profileRevision: '1' };
   const peer = { ...main, id: 'peer', model: 'spare', mainBot: false };

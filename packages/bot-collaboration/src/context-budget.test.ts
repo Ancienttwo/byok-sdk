@@ -29,7 +29,7 @@ async function setup(options: Partial<BotOptions> = {}) {
   root = await mkdtemp(path.join(tmpdir(), 'bot-context-'));
   ledger = new HostLedger(path.join(root, 'host.sqlite'), 'context-test', botLedgerOptions);
   server = createByokServer({ productId: 'context-test', storage: { kind: 'sqlite', path: path.join(root, 'server.sqlite') }, wake: { consume: async () => {} } });
-  bot = new BotCollaboration(server, ledger, { botId: 'main', execution: template('device'), connector: async () => null, ...options });
+  bot = new BotCollaboration(server, ledger, { botId: 'main', execution: template('device'), connector: { start: () => {} }, ...options });
 }
 
 it('selects a declared recent window, summarizes outcomes and includes only current routine definitions', () => {
@@ -232,7 +232,7 @@ it('settles a blocked routine occurrence on cancellation so a pending version ca
 
 async function reopen(options: Partial<BotOptions>) {
   await bot!.close();
-  bot = new BotCollaboration(server!, ledger!, { botId: 'main', execution: template('device'), connector: async () => null, ...options });
+  bot = new BotCollaboration(server!, ledger!, { botId: 'main', execution: template('device'), connector: { start: () => {} }, ...options });
   await bot.recover();
 }
 

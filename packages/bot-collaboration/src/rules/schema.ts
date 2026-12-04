@@ -5,6 +5,7 @@ import type { RoomsState } from './rooms.js';
 import { inactive } from './team.js';
 import type { Autonomy } from './autonomy.js';
 import { openDelegations, type DelegationView } from './delegation.js';
+import { RUN_DEADLINE_MAX_MS, RUN_DEADLINE_MIN_MS } from './cards.js';
 
 /**
  * The frozen Bot Turn prompts and result schema as pure rules (#739 D1). The functions read only the
@@ -43,11 +44,22 @@ export const TIME_ZONES_MAX = 8;
  * of one branch: a heavier list fails at construction, or blocks each Turn whose schema it puts over budget.
  */
 export const CONFIRMABLE_MAX = 16;
-/** One `confirmable_action` branch. The Host connector receives `action` and the confirmed draft. */
-export interface ConfirmableSpec { readonly action: string; readonly draft: ResultSchema }
+/**
+ * One `confirmable_action` branch. The Host connector's `start` receives `action` and the confirmed draft (ADR-058 D4).
+ * `runDeadlineMs` (RUN_DEADLINE_MIN_MS to RUN_DEADLINE_MAX_MS) bounds one run from its claim: a card with no settle by then
+ * ends with `CONNECTOR_OUTCOME_UNKNOWN`. The Host reads it from its offer when it claims the card.
+ */
+export interface ConfirmableSpec { readonly action: string; readonly draft: ResultSchema; readonly runDeadlineMs: number }
 export const DEFAULT_CONFIRMABLE: readonly [ConfirmableSpec] = [{ action: 'send_message', draft: {
   type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string', minLength: 1, maxLength: 1000 } },
-} }];
+}, runDeadlineMs: 30_000 }];
+/** The protocol fragment of the offered branches. The run deadline is Host policy and never enters the schema. */
+const confirmableFragment = (specs: readonly ConfirmableSpec[]) =>
+  f.confirmableAction({ actions: specs.map(({ action, draft }) => ({ action, draft })) as [{ action: string; draft: ResultSchema }, ...{ action: string; draft: ResultSchema }[]] });
+/** The run deadline of `action` in a checked offer, or undefined when the offer has no such branch. */
+export function runDeadlineOf(offer: CheckedOffer | undefined, action: string): number | undefined {
+  return (offer?.confirmable ?? DEFAULT_CONFIRMABLE).find(spec => spec.action === action)?.runDeadlineMs;
+}
 /**
  * The Host's outcome offer (#881). Each field only narrows the default: absent, a Turn offers every action of its kind,
  * the default time zones and `send_message`. A frozen schema never changes, so an offer applies to Turns frozen after it.
@@ -86,8 +98,13 @@ export function outcomeOffer(offer: OutcomeOffer): CheckedOffer {
     if (!Array.isArray(confirmable) || !confirmable.length) throw new Error('An offer has at least one confirmable action');
     if (confirmable.length > CONFIRMABLE_MAX) throw new Error(`An offer has at most ${CONFIRMABLE_MAX} confirmable actions`);
     distinct(confirmable.map(spec => spec.action), 'confirmable action');
+    for (const { action, runDeadlineMs } of confirmable) {
+      if (!Number.isSafeInteger(runDeadlineMs) || runDeadlineMs < RUN_DEADLINE_MIN_MS || runDeadlineMs > RUN_DEADLINE_MAX_MS) {
+        throw new Error(`Confirmable action ${action} needs runDeadlineMs from ${RUN_DEADLINE_MIN_MS} to ${RUN_DEADLINE_MAX_MS}`);
+      }
+    }
     // The protocol checks each draft: the K7 subset and a finite bound.
-    composeBotTurnOutcomeSchema({ confirmable_action: f.confirmableAction({ actions: confirmable as [ConfirmableSpec, ...ConfirmableSpec[]] }) });
+    composeBotTurnOutcomeSchema({ confirmable_action: confirmableFragment(confirmable) });
   }
   return structuredClone({
     ...(actions === undefined ? {} : { actions: {
@@ -173,7 +190,7 @@ export function outcomeSchema(botId: string, state: ContextState, turn?: Turn, m
     ...(turn?.refusalReport ? {} : { delegate: f.delegate({ to: [botId, ...Object.values(state.team.bots)
       .filter(b => b.id !== botId && !inactive(b) && personaApplied(state, b)).map(b => b.id)] }) }),
     ask_user: f.askUser(),
-    confirmable_action: f.confirmableAction({ actions: (offer?.confirmable ?? DEFAULT_CONFIRMABLE) as [ConfirmableSpec, ...ConfirmableSpec[]] }),
+    confirmable_action: confirmableFragment(offer?.confirmable ?? DEFAULT_CONFIRMABLE),
     create_routine: f.createRoutine({ localIds: ['new_routine_1'], timeZones }),
     ...(updatable.length ? { update_routine: f.updateRoutine({ routineIds: updatable as unknown as NonEmptyIds, timeZones }) } : {}),
     ...(ids.length ? { cancel_routine: f.cancelRoutine({ routineIds: ids as unknown as NonEmptyIds }) } : {}),

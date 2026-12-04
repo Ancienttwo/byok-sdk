@@ -32,7 +32,7 @@ afterEach(async () => {
 function open(options: Partial<BotOptions> = { team: 'external', persona: 'external' }): BotCollaboration {
   root ??= mkdtempSync(join(tmpdir(), 'k8-persona-'));
   ledger ??= new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions);
-  return new BotCollaboration(server as never, ledger, { botId: 'main', execution: template('device'), connector: async () => null, ...options });
+  return new BotCollaboration(server as never, ledger, { botId: 'main', execution: template('device'), connector: { start: () => {} }, ...options });
 }
 const MAIN = (profileRevision?: string, persona = 'Main persona'): TeamSnapshotBot => ({ id: 'main', name: 'Main', role: 'Team owner', persona,
   model: 'default', mainBot: true, ...(profileRevision === undefined ? {} : { profileRevision }) });

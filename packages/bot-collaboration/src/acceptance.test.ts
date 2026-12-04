@@ -3,9 +3,11 @@ import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/t
 import { template } from './k4-fixtures.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { stateOf } from './model';
-import { hash, type Json } from '@byok-sdk/server/execution-core';
+import { hash } from '@byok-sdk/server/execution-core';
 import { botLedgerOptions } from './compaction';
 import { seedRoutine } from './routines.test-support';
+import { settlingConnector } from './card-connector.test-support';
+import { CONNECTOR_OUTCOME_UNKNOWN } from './rules/cards';
 
 let fixture: TestHost | undefined;
 let bot: BotCollaboration | undefined;
@@ -17,7 +19,7 @@ async function setup(rest: Partial<BotOptions> = {}) {
   const options: BotOptions = { botId: 'main', execution: { ...base,
     agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'acceptance' }, payload: { ...base.payload,
       messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 },
-    } }, connector: async id => ({ externalId: id }), dreaming: false, ...rest };
+    } }, connector: settlingConnector(() => bot, card => ({ externalId: card.id })), dreaming: false, ...rest };
   bot = new BotCollaboration(fixture.server, fixture.ledger, options);
   // Test fixture: these cases exercise the actions the Main Bot applies. The product default is observe (#1229);
   // autonomy.test.ts owns that default.
@@ -33,8 +35,8 @@ const action = { action: 'send_message', summary: 'Send', draft: { text: 'hello'
 
 it('keeps an expired card in the next ContextPack without creating a model turn', async () => {
   let now = Date.now();
-  const connector = vi.fn(async () => ({ ok: true }));
-  await setup({ now: () => now, connector });
+  const run = vi.fn(() => ({ ok: true }));
+  await setup({ now: () => now, connector: settlingConnector(() => bot, run) });
   const root = await bot!.input('ignored-card', 'Prepare a draft');
   await finish(root, { confirmable_action: [action] });
   const card = Object.values(bot!.snapshot().cards)[0]!;
@@ -45,7 +47,7 @@ it('keeps an expired card in the next ContextPack without creating a model turn'
   expect(Object.values(bot!.snapshot().turns)).toHaveLength(1);
   expect(fixture!.adapter.starts).toHaveLength(starts);
   await expect(bot!.decide(card.id, 'confirmed')).rejects.toThrow('Card expired');
-  expect(connector).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
   const next = await bot!.input('after-expiry', 'What changed?');
   const offer = await fixture!.server.tasks.offer(bot!.core.intent(next)!.taskId);
   if (!offer || !('instruction' in offer.payload)) throw new Error('Expected an instruction offer');
@@ -54,13 +56,12 @@ it('keeps an expired card in the next ContextPack without creating a model turn'
   await finish(next);
 });
 
-it('bounds an uncooperative connector and releases queued input, answer, decision and wake calls', async () => {
+it('ADR-058 D4: a start that outlasts its timeout holds no Host call, ends the card as start_timeout, and refuses its late settle', async () => {
   let signal: AbortSignal | undefined;
-  let complete!: (value: Json) => void;
-  await setup({ connectorTimeoutMs: 50, connector: async (_id, _action, _draft, inputSignal) => {
-    signal = inputSignal;
-    return new Promise<Json>(resolve => { complete = resolve; });
-  } });
+  await setup({ connectorStartTimeoutMs: 50, connector: { start: (_card, startSignal) => {
+    signal = startSignal;
+    return new Promise<void>(() => {});
+  } } });
   const root = await bot!.input('hung-connector', 'Send');
   await finish(root, { confirmable_action: [action], ask_user: { question: 'Continue?', answerKind: 'text' } });
   const card = Object.values(bot!.snapshot().cards)[0]!;
@@ -71,16 +72,52 @@ it('bounds an uncooperative connector and releases queued input, answer, decisio
   const conflict = expect(bot!.decide(card.id, 'rejected')).rejects.toThrow('Card already confirmed');
   const wake = bot!.consume({ wakeId: 'malformed', dedupKey: 'malformed', availableAt: Date.now(), deliveredAt: Date.now(), delivery: 1 }, new AbortController().signal);
   const [, inputId] = await Promise.all([decision, input, answer, conflict, wake]);
-  expect(signal?.aborted).toBe(true);
   expect(bot!.snapshot().turns[inputId!]).toBeDefined();
   expect(Object.values(bot!.snapshot().questions)[0]!.answer).toBe('Yes');
   expect(fixture!.ledger.snapshot().ignoredWakes).toContainEqual(expect.objectContaining({ reason: 'unknown_key', wakeKeyHash: hash('malformed') }));
-  expect(bot!.snapshot().cards[card.id]!.error).toContain('Connector timed out');
-  expect(bot!.snapshot().cards[card.id]!.conclusion).toBe('failed');
-  complete({ externalId: 'late-result' });
-  await bot!.drain();
+  await vi.waitFor(() => expect(bot!.snapshot().cards[card.id]).toMatchObject({ error: CONNECTOR_OUTCOME_UNKNOWN, conclusion: 'failed', runEnd: 'start_timeout' }));
+  expect(signal?.aborted).toBe(true);
+  expect(await bot!.settleCard(card.id, { result: { externalId: 'late-result' } })).toMatchObject({ outcome: 'refused', reasonCode: 'card_not_running' });
   expect(bot!.snapshot().cards[card.id]!.result).toBeUndefined();
-  expect(Object.values(bot!.snapshot().turns).find(t => t.source === 'action_result')!.request).toContain('Connector timed out');
+  expect(Object.values(bot!.snapshot().turns).find(t => t.source === 'action_result')!.request).toContain(CONNECTOR_OUTCOME_UNKNOWN);
+});
+
+it('ADR-058 D4: cancelCard aborts a running card, ends it as cancelled and refuses its later settle; only the owner cancels', async () => {
+  let signal: AbortSignal | undefined;
+  await setup({ connector: { start: (_card, startSignal) => { signal = startSignal; } } });
+  const root = await bot!.input('cancel-run', 'Send');
+  await finish(root, { confirmable_action: [action] });
+  const card = Object.values(bot!.snapshot().cards)[0]!;
+  await bot!.decide(card.id, 'confirmed');
+  expect(bot!.snapshot().cards[card.id]).toMatchObject({ run: { deadlineAt: expect.any(Number) } });
+  expect(signal?.aborted).toBe(false);
+  await expect(bot!.cancelCard(card.id, { id: 'im:member', kind: 'human' })).rejects.toThrow('not_owner');
+  expect(signal?.aborted).toBe(false);
+  await bot!.cancelCard(card.id);
+  expect(signal?.aborted).toBe(true);
+  expect(bot!.snapshot().cards[card.id]).toMatchObject({ error: CONNECTOR_OUTCOME_UNKNOWN, conclusion: 'failed', runEnd: 'cancelled' });
+  expect(await bot!.settleCard(card.id, { result: { externalId: 'late' } })).toMatchObject({ outcome: 'refused', reasonCode: 'card_not_running' });
+  await expect(bot!.cancelCard(card.id)).rejects.toThrow(`Card ${card.id} is not running`);
+  const result = Object.values(bot!.snapshot().turns).find(t => t.source === 'action_result')!;
+  expect(JSON.parse(result.request)).toMatchObject({ runEnd: 'cancelled', error: CONNECTOR_OUTCOME_UNKNOWN });
+  await finish(result.id);
+});
+
+it('ADR-058 D4: ends a running card at its run deadline with the unknown outcome and aborts its signal', async () => {
+  let now = Date.now(), signal: AbortSignal | undefined;
+  await setup({ now: () => now, connector: { start: (_card, startSignal) => { signal = startSignal; } } });
+  const root = await bot!.input('deadline-run', 'Send');
+  await finish(root, { confirmable_action: [action] });
+  const card = Object.values(bot!.snapshot().cards)[0]!;
+  await bot!.decide(card.id, 'confirmed');
+  const { deadlineAt } = bot!.snapshot().cards[card.id]!.run!;
+  // The default send_message branch runs for at most 30 s.
+  expect(deadlineAt).toBe(now + 30_000);
+  now = deadlineAt;
+  await bot!.drain();
+  expect(bot!.snapshot().cards[card.id]).toMatchObject({ error: CONNECTOR_OUTCOME_UNKNOWN, runEnd: 'deadline' });
+  expect(signal?.aborted).toBe(true);
+  expect(await bot!.settleCard(card.id, { result: { externalId: 'late' } })).toMatchObject({ outcome: 'refused' });
 });
 
 it('does not restore an uploaded decision projection after sync or restart', async () => {

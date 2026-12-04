@@ -27,7 +27,7 @@ function open(options: Partial<BotOptions> = {}): BotCollaboration {
   ledger ??= new HostLedger(':memory:', 'tenant', botLedgerOptions);
   host = new BotCollaboration(server, ledger, {
     botId: 'main', execution: template(device), team: 'external', persona: 'external',
-    connector: async () => null, dreaming: false, readOnlyToolsets: ['quotes.read'], ...options,
+    connector: { start: () => {} }, dreaming: false, readOnlyToolsets: ['quotes.read'], ...options,
   });
   return host;
 }

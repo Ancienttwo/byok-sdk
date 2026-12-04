@@ -5,6 +5,8 @@ import { template } from './k4-fixtures.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { inboundKey, type InboundMessage, type Principal } from './channel';
 import { botLedgerOptions } from './compaction';
+import { settlingConnector } from './card-connector.test-support';
+import type { CardStart } from './commit';
 
 let fixture: TestHost;
 let bot: BotCollaboration;
@@ -16,7 +18,7 @@ async function setup(rest: Partial<BotOptions> = {}): Promise<BotOptions> {
   const options: BotOptions = { botId: 'main', execution: { ...base,
     agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'channel' }, payload: { ...base.payload,
       messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 } } },
-    connector: async id => ({ ok: true, externalId: id }), dreaming: false, ...rest };
+    connector: settlingConnector(() => bot), dreaming: false, ...rest };
   bot = new BotCollaboration(fixture.server, fixture.ledger, options);
   return options;
 }
@@ -71,7 +73,8 @@ it('refuses an unverified sender and a non-owner human in 1:1, and keeps a 1:1 b
 });
 
 it('refuses a non-owner approval, answer and cancel with an audit row, and the owner then acts', async () => {
-  const connector = vi.fn(async (id: string) => ({ ok: true, externalId: id }));
+  const run = vi.fn((card: CardStart) => ({ ok: true, externalId: card.id }));
+  const connector = settlingConnector(() => bot, run);
   await setup({ connector });
   const root = await bot.input('setup', 'Ask me and draft a message');
   await finish(root, { ask_user: { question: 'Continue?', answerKind: 'text' },
@@ -87,7 +90,7 @@ it('refuses a non-owner approval, answer and cancel with an audit row, and the o
   expect(state.cards[card.id]!.state).toBe('pending');
   expect(state.questions[question.id]!.answer).toBeUndefined();
   expect(Object.values(state.turns).map(turn => turn.source)).toEqual(['user']);
-  expect(connector).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
   expect(state.audit).toEqual([
     `Action refused not_owner: decide ${card.id} human:im:member`,
     `Action refused not_owner: decide ${card.id} bot:owner`,
@@ -96,15 +99,17 @@ it('refuses a non-owner approval, answer and cancel with an audit row, and the o
     'Action refused not_owner: decide missing human:im:member',
   ]);
   await bot.decide(card.id, 'confirmed', owner);
+  await connector.idle();
   await bot.answer(question.id, 'Yes', owner);
   state = bot.snapshot();
   expect(state.cards[card.id]).toMatchObject({ state: 'confirmed', result: { ok: true, externalId: card.id } });
-  expect(connector).toHaveBeenCalledTimes(1);
+  expect(run).toHaveBeenCalledTimes(1);
   expect(Object.values(state.turns).map(turn => turn.source).sort()).toEqual(['action_result', 'answer', 'user']);
 });
 
 it('refuses a given undefined, null or malformed principal as unverified, while an omitted principal is the owner', async () => {
-  const connector = vi.fn(async (id: string) => ({ ok: true, externalId: id }));
+  const run = vi.fn((card: CardStart) => ({ ok: true, externalId: card.id }));
+  const connector = settlingConnector(() => bot, run);
   await setup({ connector });
   const root = await bot.input('setup', 'Draft a message');
   await finish(root, { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] });
@@ -116,12 +121,12 @@ it('refuses a given undefined, null or malformed principal as unverified, while 
   await expect(bot.input('given-undefined', 'Run this', 'main', undefined)).rejects.toThrow('unverified_sender');
   const state = bot.snapshot();
   expect(state.cards[card.id]!.state).toBe('pending');
-  expect(connector).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
   expect(Object.keys(state.turns)).toEqual([root]);
   expect(state.audit).toEqual([...Array(4).fill(`Action refused unverified_sender: decide ${card.id}`), 'Action refused unverified_sender: input main']);
   await bot.decide(card.id, 'confirmed');
   expect(bot.snapshot().cards[card.id]!.state).toBe('confirmed');
-  expect(connector).toHaveBeenCalledTimes(1);
+  expect(run).toHaveBeenCalledTimes(1);
 });
 
 it('uses BotOptions.owner for the owner checks, the default principal and the input sender', async () => {

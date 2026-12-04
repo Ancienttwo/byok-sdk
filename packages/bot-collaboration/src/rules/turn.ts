@@ -49,10 +49,19 @@ export interface ReplyEntry {
   /** The reply was accepted before a cancel. The cancel stopped the rest of the execution. */
   partial?: true;
 }
+/** Why a started card ended with `CONNECTOR_OUTCOME_UNKNOWN` (ADR-058 D4). */
+export type CardRunEnd = 'deadline' | 'cancelled' | 'restart' | 'start_timeout';
 export interface Card {
   id: string; turnId: string; action: ConfirmableAction<Json>;
   state: 'pending' | 'confirmed' | 'rejected' | 'expired'; expiresAt: number;
+  /**
+   * The connector run (ADR-058 D4): written in the transaction that claims the card's one `start`, before the call. A card
+   * with a run and no outcome is running until its settle, its cancel, or `deadlineAt`.
+   */
+  run?: { deadlineAt: number };
   result?: Json; error?: string; conclusion?: 'succeeded' | 'failed'; decisionReported?: boolean;
+  /** Set when the run ended with `CONNECTOR_OUTCOME_UNKNOWN`. */
+  runEnd?: CardRunEnd;
 }
 export interface Question { id: string; turnId: string; value: AskUserAction; answer?: string }
 export interface Rejection { botId: string; taskId: string; action: string; reason: string; consumedBy?: string }

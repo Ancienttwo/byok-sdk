@@ -5018,6 +5018,39 @@ annotations are not authorization. External effects retain owner-confirmed Host
 connector execution. This additive slice does not qualify external-authority
 storage, Windows persona persistence or two-process relay.
 
+## K8 confirmation card connector (ADR-058 D4)
+
+A confirmed `confirmable_action` card reaches the Host connector in two steps,
+so an external effect of unknown length never holds the K8 pass
+([ADR-058](adr/ADR-058-external-effect-tools.md) D4, #2720).
+
+- Each `ConfirmableSpec` carries a required `runDeadlineMs`, 1 second to 15
+  minutes. It is Host policy and never enters the frozen schema. The default
+  `send_message` branch runs for at most 30 seconds.
+- The Host claims a confirmed card's one connector start in a ledger write
+  (`Card.run.deadlineAt` is the claim time plus the branch's `runDeadlineMs`),
+  then calls `connector.start(card, signal)` outside that write and outside the
+  Host queue. `start` returns within `connectorStartTimeoutMs` (default 5
+  seconds) once it has taken the card over; a throw fails the card with its
+  error.
+- The connector reports the effect's end with the Host's `settleCard(cardId,
+  { result } | { error })`. One write transaction commits it, and the next sync
+  adds the `action_result` Turn under the root of the card's Turn.
+- The owner's `cancelCard(cardId)` (keyless `cancel_card` command) ends a
+  running card. A confirmed card that has not started fails with no start.
+- A running card ends with `CONNECTOR_OUTCOME_UNKNOWN` and a `runEnd` of
+  `deadline`, `cancelled`, `start_timeout` or, on the local Host, `restart`:
+  the first pass of a new Host process ends every running card it did not
+  start, because the effects process ended with the old one. The start signal
+  aborts at each end. A settle after any end, or at or after the deadline, is
+  refused with `card_not_running`.
+- A card starts at most once; no exactly-once external effect is claimed. The
+  synchronous `connector(id, action, draft, signal)` contract and
+  `connectorTimeoutMs` are removed in the local Host and the hosted example.
+- The card run fields are K8 ledger format 5. A ledger of an earlier format is
+  refused at open (`host_store_format_unsupported`) and created again; there is
+  no migrator. The hosted example's store version is 4 for the same change.
+
 ## K8 Bot dreaming (#1475)
 
 A dream is a background writer task that checks and tidies an Agent's memory

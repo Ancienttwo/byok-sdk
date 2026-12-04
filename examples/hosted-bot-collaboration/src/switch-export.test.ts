@@ -1,3 +1,4 @@
+import { outcomeOffer } from '@byok-sdk/bot-collaboration/host-kit';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceTerminal, TaskAttempt } from '@byok-sdk/cloud';
@@ -179,7 +180,8 @@ const entries: Array<[string, (scope: string, digest: string) => Promise<unknown
   ['intent compaction', scope => store().compactIntents(scope, { acknowledgedTurnIds: ['h1'] }), 'exported'],
   ['a device observation', scope => store().observeDevices(scope, new Map([['device', true]]), clock), 'exported'],
   ['a reply check', scope => store().settleReplyCheck(scope, 'none', { nextCheckAt: 0 }, { kind: 'none' } as never, clock), 'exported'],
-  ['a card claim', scope => store().claimCard(scope, 'c1', clock, 1000), 'exported'],
+  ['a card claim', scope => store().claimCard(scope, 'c1', outcomeOffer({}), clock), 'exported'],
+  ['a card settle', scope => store().settleCard(scope, 'c1', { result: {} }, clock), 'exported'],
   ['a home claim', scope => store().claimHome(scope, 1, clock, 1000, 1000), 'exported'],
   ['an outbox deferral', scope => store().deferOutbox(scope, ['card', 'c1'], clock, 1000), 'exported'],
   ['a device revoke', scope => store().revokeDevice(scope, 'device', NOW), 'exported'],
@@ -264,12 +266,14 @@ describe.skipIf(POSTGRES_URL === undefined)('H switch export on real Postgres (#
     await expect(store().exportScope(scope, [{ deviceId: 'device', expectedRevision: 2 }], clock))
       .rejects.toMatchObject({ name: 'SwitchExportError', reason: 'projection_pending' });
     await query(`UPDATE ${table('outbox')} SET settled_at = 1 WHERE scope = $1 AND key = '"p1"'`, [storedKey(scope)]);
-    // A card connector call in flight: a card row with a try and no settle.
-    await query(`INSERT INTO ${table('outbox')} (scope, key, ordinal, kind, tries) SELECT $1, $2, coalesce(max(ordinal) + 1, 0), 'card', 1
-      FROM ${table('outbox')} WHERE scope = $1`, [storedKey(scope), JSON.stringify(['card', 'c1'])]);
+    // A running card (ADR-058 D4): its settle can reach only this Host.
+    await store().seed(scope, state => {
+      state.cards.c9 = { id: 'c9', turnId: 't1', action: { action: 'send_message', summary: 's', draft: { text: 'x' } }, state: 'confirmed', expiresAt: 1,
+        run: { deadlineAt: NOW + 60_000 } };
+    });
     await expect(store().exportScope(scope, [{ deviceId: 'device', expectedRevision: 2 }], clock))
       .rejects.toMatchObject({ name: 'SwitchExportError', reason: 'card_call' });
-    await query(`UPDATE ${table('outbox')} SET settled_at = 1 WHERE scope = $1 AND kind = 'card'`, [storedKey(scope)]);
+    await store().seed(scope, state => { delete state.cards.c9; });
     // An intent that queues under another scope's agent key.
     await query(`UPDATE ${table('intent')} SET agent = 'other' WHERE scope = $1`, [storedKey(scope)]);
     await expect(store().exportScope(scope, [{ deviceId: 'device', expectedRevision: 2 }], clock))

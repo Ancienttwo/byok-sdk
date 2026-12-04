@@ -44,7 +44,7 @@ connector. Route the embedded server's `wake.consume` to `bot.consume`.
 Route its `agentMessage.consume` to `bot.consumeMessage`.
 Call `bot.recover()` after startup. Call `bot.close()` before closing the SDK
 server or the ledger. Do not call the K4 core's mutation methods directly.
-Use `input`, `answer`, `decide`, `cancelTurn`, `enqueueHostIntent`, `cancelHostIntent`, `updateRoutine`, `setRoutineLifecycle`, `endRoutine`, `cancelDelegation`, and `abandonDelegation`.
+Use `input`, `answer`, `decide`, `cancelCard`, `cancelTurn`, `enqueueHostIntent`, `cancelHostIntent`, `updateRoutine`, `setRoutineLifecycle`, `endRoutine`, `cancelDelegation`, and `abandonDelegation`.
 Use `receive` for IM messages ([IM channel input](#im-channel-input)).
 Use `autonomy`, `wouldDoRecords` and `setBotAutonomy` for the owner's observe/auto switch
 ([Bot autonomy](#bot-autonomy-observe-and-auto-1229)).
@@ -322,8 +322,10 @@ actions, `team_note` and `cancel_delegation`. A list only removes actions, and
 an empty list removes all of that kind. `timeZones` holds 1 to 8 IANA zones for
 `create_routine` and `update_routine`, checked by the `@byok-sdk/protocol` routine
 calendar. The default is `UTC` and `America/New_York`. `confirmable` holds 1 to
-16 `confirmable_action` branches, each an action name and its draft schema. The
-default is `send_message`, and the connector receives only the offered names.
+16 `confirmable_action` branches, each an action name, its draft schema and its
+`runDeadlineMs` (1 second to 15 minutes, required; ADR-058 D4). The run deadline
+is Host policy and never enters the frozen schema. The default is `send_message`
+with a 30-second deadline, and the connector receives only the offered names.
 Sixteen branches with the `send_message` draft and 64-byte names fit both
 bounds with eight long time zones at the eight-routine limit, with room for
 heavier drafts (`CONFIRMABLE_MAX`).
@@ -358,16 +360,31 @@ Late and conflicting decisions return an error. Replaying the same completed
 decision is idempotent. Decision projections are committed once, so uploading
 them does not cause later syncs to publish them again.
 
-The connector receives an AbortSignal and must deduplicate by the card id.
-The Host enforces `connectorTimeoutMs` (default 30 seconds), even if the
-connector ignores cancellation. A timeout releases the serial chain and
-commits a failed action_result with an unknown external outcome. A late connector
-result cannot overwrite that committed result. The Host calls the connector at
-most once per card (#958): one transaction claims the call before it runs, and
-the transaction that commits its result or error drops the claim. A claim found
-with no result at a later pass (a crash after the call, or a failed result
-commit) ends the card the same way as a timeout, with no second call. No
-exactly-once external effect is claimed.
+The connector has two steps (ADR-058 D4), because an external effect can run
+for minutes and the Host pass must not wait for it:
+
+- `connector.start(card, signal)` takes a confirmed card over. `card` holds the
+  card id, the branch name, the confirmed draft and `deadlineAt`. `start` must
+  return within `connectorStartTimeoutMs` (default 5 seconds). A throw means the
+  connector did not take the card over, and the card fails with that error.
+- `bot.settleCard(cardId, { result } | { error })` reports the end of the
+  effect. One write transaction commits the result or error, and the pass adds
+  the `action_result` Turn. A short action such as `send_message` calls it right
+  after its work, from `start` or after it.
+- `bot.cancelCard(cardId)` is the owner's cancel. It ends a running card and
+  aborts its signal. A confirmed card that has not started fails with no start.
+
+The Host claims each card's one `start` in the ledger before it calls it, and
+calls it outside the Host queue, so other Bots' input, drain and delivery go on
+while the effect runs. Each branch's `runDeadlineMs` counts from the claim. A
+running card ends with `CONNECTOR_OUTCOME_UNKNOWN` and a `runEnd` reason when its
+deadline passes (`deadline`), the owner cancels it (`cancelled`), `start`
+outlasts its timeout (`start_timeout`), or the Host restarted while it ran
+(`restart`: the effects process ended with the Host, and the first pass of the
+new Host ends every running card it did not start). `signal` aborts at each of
+these and when the Host closes. A settle after any of them is refused with
+`card_not_running`, so a late result cannot overwrite the outcome. The Host
+starts a card at most once; no exactly-once external effect is claimed.
 
 The system rules are in `src/rules/schema.ts`. K4 carries them in the instruction.
 They require an acknowledgement and self delegation for long work. Final text
@@ -1674,7 +1691,7 @@ H-owned device still gets its device refusal. A refusal the write raises first
 also comes before the export's: a replayed command id (also on a frozen
 device), an id conflict, `stale_revision` and `RetentionRefused`. Each refusal
 writes nothing. That holds for the root entries a product calls directly too: `commitInLedger`, `retainInLedger`,
-`callCardsInLedger` (before the connector runs) and `syncTurnInLedger`. The
+and `syncTurnInLedger`; the card claim refuses before the connector starts. The
 passes and the timer run nothing, the K4 hooks and the routine lifecycle and
 update entries refuse, and the compact veto (`botCompactVeto`) refuses every
 intent with `switch_exported`. The mark stays after the commit, so the old
