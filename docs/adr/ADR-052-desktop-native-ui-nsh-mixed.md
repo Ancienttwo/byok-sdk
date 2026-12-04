@@ -146,7 +146,7 @@ appliesTo:
 ## 4. 不在本 ADR 内
 
 - 消除或重构 `resources/host/` 约 `144–173 MiB` Node SEA 体积地板与解除 `pi_background_unavailable`（归属独立的 `templates/packaging/bun` 或 Host 打包工作流）。
-- 向 `packages/*` 导出或发布任何 NSH / GPUI UI 框架公共 npm 包（所有桌面壳与 `byok-shell` 保持为私有示例资产，遵守 `#1499` 所有权边界）。
+- 向 `packages/*` 放入任何 UI 或渲染代码，包括 NSH / GPUI UI 框架的公共 npm 包（所有桌面壳、`byok-shell` 与 nsh-app 保持为私有示例资产，遵守 `#1499` 所有权边界）。不含 UI 的 schema 或校验器不属于此列：有不止一个消费者时放进 `@byok-sdk/protocol` 的子路径，否则留在唯一的消费者里（2026-12-04 修订，[ADR-056](./ADR-056-desktop-dynamic-reports.md) D2）。
 - 移动端（iOS / Android）应用方案与远程云端部署模型调整。
 - Electron renderer 到 NSH 页面的逐项移植对照（属实现设计，写入 [#2461](https://github.com/Ancienttwo/byok-sdk/issues/2461) 正文）。
 
@@ -170,3 +170,9 @@ appliesTo:
 - D1、§3：以 `ext/byok-nsh-adapter/Cargo.toml` 直接钉死 `git` + `rev`（匹配 `scripts/nsh-pin.json`）加 `scripts/nsh.mjs verify-lock`（`cargo metadata --locked`，拒绝 `path+` 与多来源）替换原 nightly semver 依赖措辞，保留同一 PR 同步更新 `scripts/nsh-pin.json`、`Cargo.toml` 与 `Cargo.lock` 的单一来源规则。
 - D2、§3：明确 `openUrl: { schemes: ["https"] }` 原生能力层仅保证 HTTPS-only，精确 origin allowlist 由 TSX `nsh-app/src/links.ts` 守卫（禁 `TextView` `links="open"` 与越过 `links.ts` 直调 `openUrl`，不新增 Rust URL broker，并标注 gallery 回退 origin 与 `links.ts` 旧注释待 `#2461` 清理）；同步整包更新定案至 D5，禁止 TSX 直接 import `nsh/updater`。
 - D5：唯一选定由 Rust 接入层编排的 `nsh/updater` 整包更新并记录否决 `cargo-packager-updater` 与首个版本无更新器的理由；明确 `BYOK_UPDATE_PUBLIC_KEY` 为新增打包输入、`BYOK_UPDATE_FEED_URL → .../latest.json` 映射、`nsh package` 生成 `nsh-updater.json` 与以 `Config::package_roots().is_empty()` 验证 `.nshpkg` 禁用；按安装形态 + 可写性判定应用内替换准入，不可替换时使用白名单发布页 URL 手动下载；补齐按安装实例串行化准备/暂存与 `<part>.lock` / 受控陈旧残留清理、基于归档布局的交换前校验与 `program_path()` 捕获、如实界定 NSH `install.rs:466-506` 非崩溃原子交换保障与三态结果（`Swapped` / `RolledBackVerified` / `InstallCorrupted`）、持续持有 `MaintenanceGuard` 的维护窗内旧 Host 恢复（含退出竞态与 `update_host_recovery_failed`）、重装旧版后执行 `shell.restore` 的回滚路径，以及 `#2462` 故障注入与 fake installer 门禁；明确禁止在 `on_app_quit` / `installOnQuit` 中执行交棒；记录 Electron（`io.byok-sdk.byok-desktop-bots`）零数据迁移（含 Windows Credential Manager）的一次性手工升级路径；登记更新清单 Ed25519 签名密钥归属为 `owner decision pending`（I1）。ADR 保持 `status: proposed`。
+
+## 修订（2026-12-04，[#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704) `packages/*` 归属规则）
+
+依据：Owner 2026-12-04 对 D13 的决定（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399706040)）与 [ADR-056](./ADR-056-desktop-dynamic-reports.md) D2。
+
+- §4 第二条：原文只排除「NSH / GPUI UI 框架公共 npm 包」。改为写出它保护的不变量：UI 与渲染代码不进 `packages/*`；不含 UI 的 schema 或校验器，有不止一个消费者时放进 `@byok-sdk/protocol` 的子路径（第一例是 ADR-056 的研报布局层 `@byok-sdk/protocol/report-layout`）。桌面壳、`byok-shell` 与 nsh-app 仍是私有示例资产。
