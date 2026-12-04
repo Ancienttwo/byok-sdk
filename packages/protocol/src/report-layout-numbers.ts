@@ -55,6 +55,7 @@ const SCALES: Readonly<Record<string, number>> = {
   million: 1e6,
   thousand: 1e3,
   bn: 1e9,
+  mn: 1e6,
   b: 1e9,
   m: 1e6,
   k: 1e3,
@@ -65,19 +66,27 @@ const SCALES: Readonly<Record<string, number>> = {
 const ZH_MONTH = String.raw`(?:1[0-2]|0?[1-9])\s*月`;
 const ZH_DAYS = String.raw`(?:3[01]|[12]\d|0?[1-9])(?:\s*日?\s*[-–—~～至到]\s*(?:3[01]|[12]\d|0?[1-9]))?\s*日`;
 
-// Removed before scanning: full dates, year-month, Chinese dates and day ranges, `<0.01%` display floors.
+// English month names, full or abbreviated (`Oct`, `Oct.`, `October`, `Sept`).
+const EN_MONTH = String.raw`(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?`;
+// An English day 1–31, optionally a range (`18–19`, `18-19`, `18 to 19`), not followed by more digits.
+const EN_DAYS = String.raw`(?:3[01]|[12]\d|0?[1-9])(?:\s*(?:[-–—~]|to)\s*(?:3[01]|[12]\d|0?[1-9]))?(?!\d)`;
+
+// Removed before scanning: full dates, year-month, Chinese dates and day ranges, English month-name dates
+// (`Oct 12`, `Nov 18–19`, `12 Oct`, `18–19 November`), `<0.01%` display floors.
 const DATE_PATTERNS: readonly RegExp[] = [
   /\d{4}-\d{1,2}-\d{1,2}/g,
   /\d{4}\/\d{1,2}(?:\/\d{1,2})?/g,
   new RegExp(String.raw`\d{4}\s*年(?:\s*${ZH_MONTH}(?:\s*${ZH_DAYS})?)?`, "g"),
   new RegExp(String.raw`(?<!\d)${ZH_MONTH}\s*${ZH_DAYS}`, "g"),
+  new RegExp(String.raw`\b${EN_MONTH}\s+${EN_DAYS}`, "g"),
+  new RegExp(String.raw`(?<![\d.,])${EN_DAYS}\s+${EN_MONTH}(?![A-Za-z])`, "g"),
   /<0\.0*1%/g,
 ];
 
 // sign, digits with optional thousands separators and decimals, optional unit.
 // The space before a unit belongs to the unit, so a bare number never swallows the space before the next word.
 // A unit word is whole: `millions` and `millionaire` are not `million`.
-const TOKEN = /([+\-−]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:\s*(万亿|亿|百万|万|(?:billion|million|thousand)(?![A-Za-z])|bn|%|倍|x|X|b|m|k))?/g;
+const TOKEN = /([+\-−]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:\s*(万亿|亿|百万|万|(?:billion|million|thousand)(?![A-Za-z])|bn|mn|%|倍|x|X|b|m|k))?/g;
 
 const ORDINAL_BEFORE = /(?:第|前|Top\s?|TOP\s?|No\.\s?|#)$/;
 const COUNT_AFTER = /^\s*(?:只|家)/;
@@ -97,10 +106,10 @@ export function extractReportNumbers(text: string, context: Pick<ReportNumberCon
     let rawUnit = match[4];
     let end = start + match[0].length;
     // A letter unit that runs into a word is the word's first letter: `5 months`, `3 kinds`. The number stands alone.
-    if (rawUnit !== undefined && /^[bmkx]$/i.test(rawUnit) && /^[A-Za-z_]/.test(scrubbed.slice(end))) {
+    if (rawUnit !== undefined && /^(?:[bmkx]|mn)$/i.test(rawUnit) && /^[A-Za-z_]/.test(scrubbed.slice(end))) {
       const spaced = /\s$/.test(match[0].slice(0, -rawUnit.length));
+      end = start + match[0].length - rawUnit.length;
       rawUnit = undefined;
-      end = start + match[0].length - 1;
       while (spaced && /\s/.test(scrubbed[end - 1] ?? "")) end -= 1;
       // Written against the word (`5months`, `3kinds`): still part of an identifier.
       if (!spaced) continue;

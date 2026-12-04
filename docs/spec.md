@@ -5159,14 +5159,17 @@ owns its closed list.
   block, or null when it has none. Every non-exempt number in a `narrative`
   or `callout` must equal the evidence of a block it cites, as displayed at
   the number's precision and unit. Units are `%`, the multiples `倍` and
-  `x`, and the scale words `万`, `亿`, `万亿`, `百万`, `k`, `m`, `b`, `bn`
-  and the whole words `thousand`, `million`, `billion` (`13,900 百万` and
-  `13,900 million` both match 1.39e10). Text without citations (the report
+  `x`, and the scale words `万`, `亿`, `万亿`, `百万`, `k`, `m`, `mn`, `b`,
+  `bn` and the whole words `thousand`, `million`, `billion` (`13,900 百万`,
+  `13,900mn` and `13,900 million` all match 1.39e10). Text without citations (the report
   title and subtitle, section headings and descriptions, tab labels) may use
   any block's evidence. Exempt everywhere: dates (`2025-06-30`, `2025/06`,
   `2025年6月`, and Chinese month-day dates with or without spaces, month 1–12
   and day 1–31, including day ranges such as `11 月 18–19 日` and
-  `11月18日至19日`), years, subject codes, ordinals, list markers and subject
+  `11月18日至19日`; English month-name dates, the month full or abbreviated
+  before or after a day 1–31 or a day range, such as `Oct 12`, `Nov 18–19`,
+  `October 30` and `3 December`, where a year written after them is exempt
+  as a year), years, subject codes, ordinals, list markers and subject
   counts. Exempt only in text without citations: an integer count of periods
   with no sign, decimals or unit, followed by `sessions`, `trading days`,
   `days`, `weeks`, `months`, `quarters` or `years` (singular, or joined by a

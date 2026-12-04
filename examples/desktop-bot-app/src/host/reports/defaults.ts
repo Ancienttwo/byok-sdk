@@ -79,7 +79,8 @@ function textEvidence(text: string): ReportEvidenceNumber[] {
  * The numbers a finance widget shows, as the model saw them in the data tool result: every figure of its snapshot.
  * A percent figure is a percentage (1.23 is 1.23%). An amount in a scaled unit counts as written and at its full value,
  * so `6,602.6亿` and `660.3bn` both match 6602.57 hundred millions. Dates are not numbers here. Labels are not
- * either, except a timeline event's title, terms and link label, which are the text its card shows.
+ * either, except a timeline event's title and terms, which are the event text its card shows (a link label names a
+ * source, not event data).
  */
 export function financeEvidence(item: FinanceItem): ReportEvidenceNumber[] {
   const out: ReportEvidenceNumber[] = [];
@@ -132,7 +133,7 @@ export function financeEvidence(item: FinanceItem): ReportEvidenceNumber[] {
     }
     case 'event_timeline':
       for (const event of item.snapshot.events) {
-        for (const text of [event.title, event.terms, event.link?.label]) if (text !== undefined) out.push(...textEvidence(text));
+        for (const text of [event.title, event.terms]) if (text !== undefined) out.push(...textEvidence(text));
       }
       break;
     case 'change_list':

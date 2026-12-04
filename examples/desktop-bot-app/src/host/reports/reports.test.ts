@@ -658,6 +658,12 @@ describe('the default number evidence', () => {
     // The event date and the year in a title are dates, not figures.
     expect(actions).not.toContainEqual({ value: 2026, unit: 'plain' });
     expect(actions).not.toContainEqual({ value: 2025, unit: 'plain' });
+    // A link label names a source; its numbers are not event data.
+    const w11 = fixture('w11').item as Extract<FinanceItem, { component: 'event_timeline' }>;
+    const labelled = { ...w11, snapshot: { ...w11.snapshot, events: w11.snapshot.events.map((event) => ({ ...event, link: { label: 'Circular 7731, page 46', url: 'https://www.hkexnews.hk/index.htm' } })) } };
+    const fromLabel = financeEvidence(labelled);
+    expect(fromLabel).not.toContainEqual({ value: 7731, unit: 'plain' });
+    expect(fromLabel).not.toContainEqual({ value: 46, unit: 'plain' });
   });
 });
 

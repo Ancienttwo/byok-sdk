@@ -221,6 +221,15 @@ export const NUMBER_CASES: readonly NumberCase[] = [
   // A unit word is whole: `millions` is a word after a bare number.
   { text: "Used by 5 millions of users", evidence: [{ value: 5, unit: "plain" }], cited: true, unsupported: null },
   { text: "Used by 5 millions of users", evidence: [{ value: 5_000_000, unit: "plain" }], cited: true, unsupported: "5" },
+  // English month-name dates and day ranges.
+  { text: "Shares fell on Oct 12 and Nov 18–19, then on 3 December and 18-19 Sept.", evidence: [], cited: true, unsupported: null },
+  { text: "Results on October 30, 2025 and Mar. 5 to 6", evidence: [], cited: true, unsupported: null },
+  { text: "Oct 32 is not a date", evidence: [], cited: true, unsupported: "32" },
+  { text: "May 2025 guidance of 12", evidence: [], cited: true, unsupported: "12" },
+  // `mn` is a scale word like `m`.
+  { text: "Revenue of HKD 13,900mn", evidence: [{ value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "Revenue of HKD 13,901 mn", evidence: [{ value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: "13,901 mn" },
+  { text: "The 5 mnemonic rules", evidence: [], cited: true, unsupported: "5" },
   // A count of periods is exempt only in text that cites no block; integers only.
   { text: "60-session share-price performance", evidence: [], cited: false, unsupported: null },
   { text: "近 60 个交易日，30 days, 12 个月, 4 quarters, 5 years, 2 周", evidence: [], cited: false, unsupported: null },

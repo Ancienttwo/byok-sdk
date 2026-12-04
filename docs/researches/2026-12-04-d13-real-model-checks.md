@@ -150,9 +150,9 @@ Fixed in #2704: the claude adapter projects an MCP result with a payload and no 
 
 ### 9.3 Product bugs: evidence and comparator gaps (7 of 11 pi refusals)
 
-- `event_timeline` contributes no evidence: `snapshotEvidence` in `examples/desktop-bot-app/src/host/reports/defaults.ts` has `case 'event_timeline': break`. A narrative that cites the corporate-actions block cannot state the dividend that block displays (`HK$0.35 per share` in `terms`). Fixed in #2704: the default evidence reads the numbers in each event's `title`, `terms` and link label (ADR-056 D3).
-- L1's date exemption (`packages/protocol/src/report-layout-numbers.ts`, `/\d{1,2}月\d{1,2}日/`) does not match dates with spaces (`10 月 12 日`) or day ranges (`11 月 18–19 日`); both leave the month and day as numbers that need evidence. Fixed in #2704 (L1 date exemption, `docs/spec.md`).
-- L1 has no `百万` (or English `million`) scale word: `13,900 百万港元` and `HKD 13,900 million` are refused against evidence `1.39e10`, while `13,900m` and `139亿` pass. Fixed in #2704: `百万`, `thousand`, `million` and `billion` are scale words.
+- `event_timeline` contributes no evidence: `snapshotEvidence` in `examples/desktop-bot-app/src/host/reports/defaults.ts` has `case 'event_timeline': break`. A narrative that cites the corporate-actions block cannot state the dividend that block displays (`HK$0.35 per share` in `terms`). Fixed in #2704: the default evidence reads the numbers in each event's `title` and `terms`; the link label names a source and is not evidence (ADR-056 D3).
+- L1's date exemption (`packages/protocol/src/report-layout-numbers.ts`, `/\d{1,2}月\d{1,2}日/`) does not match dates with spaces (`10 月 12 日`) or day ranges (`11 月 18–19 日`); both leave the month and day as numbers that need evidence. Fixed in #2704 (L1 date exemption, `docs/spec.md`), together with English month-name dates and day ranges (`Oct 12`, `Nov 18–19`, `3 December`).
+- L1 has no `百万` (or English `million`) scale word: `13,900 百万港元` and `HKD 13,900 million` are refused against evidence `1.39e10`, while `13,900m` and `139亿` pass. Fixed in #2704: `百万`, `mn`, `thousand`, `million` and `billion` are scale words.
 - A count of periods in uncited text (`60 sessions`, `近 60 个交易日`) is not exempt and is not evidence: the price chart shows 60 points, not the number. The exemptions cover the count of subjects only. Fixed in #2704: an integer count of periods is exempt in text that cites no block (the Owner kept it evidence-bound in narratives and callouts).
 
 ### 9.4 Other observations
