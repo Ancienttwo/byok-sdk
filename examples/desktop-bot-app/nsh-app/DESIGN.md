@@ -642,6 +642,9 @@ tokens, and reduced motion.
   (`openSettings("updates")`), the hint says "Update the app to see this report.", and the title falls back to
   "Report" when the envelope's own cannot be read. The card reads only the envelope, which names no nodes, so an
   unknown node type shows `upgrade_required` in the full view (below), never a guessed drawing.
+- **No envelope on the card** (ADR-056 D5): a report that the Host placed with `envelope: null` keeps the same frame and
+  height; the title falls back to "Report", the body is one line "This report can’t be shown." in `muted-foreground`,
+  the hint is blank, and **Open report** is disabled, so its payload is never read.
 - **Full view**: the widget detail route (§12, #2702 D11) with `store.ts` `WidgetDetail.itemKey` = `r<n>`: the inspector
   column at a window at least `1100` pt wide, a right `Sheet` when narrower, and the focus back on **Open report**
   (`RestoreFocus`) after Close, Escape, a backdrop press, or an inspector shortcut that replaces it while the focus was
@@ -677,7 +680,7 @@ tokens, and reduced motion.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
-| Summary card state changes (all ready, some not loaded, `upgrade_required`) | Instant swap inside the fixed-height body and hint line; the frame, the header lines and **Open report** stay mounted, so the card keeps its height and the next row its Y | Identical |
+| Summary card state changes (all ready, some not loaded, `upgrade_required`, no envelope) | Instant swap inside the fixed-height body and hint line; the frame, the header lines and **Open report** stay mounted, so the card keeps its height and the next row its Y | Identical |
 | A newer rev replaces the card (a block retry) | Instant: the envelope's lines draw again in place; the List replaces the row under the same `r<n>` key | Identical |
 | **Open report**, **Check for updates…** and **Retry**: hover, press and focus | `Button` `MOTION_CLASSES.buttonPress` (`duration-150`, scale `0.97`), `FOCUS_RING_CLASS` | Press scale and transitions are off |
 | Full view opening or closing, window at least `1100` pt wide | As §12: instant conditional mount in the inspector column in place of its header and tabs; no slide | Identical |

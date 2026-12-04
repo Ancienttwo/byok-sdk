@@ -102,7 +102,11 @@ export interface ReportItem {
   readonly key: ReportItemId;
   readonly rev: number;
   readonly schemaVersion: typeof REPORT_LAYOUT_SCHEMA_VERSION;
-  readonly envelope: ReportEnvelope;
+  /**
+   * Null when L1 refuses to build the envelope of the stored payload (ADR-056 D5). Compose and retry check it before
+   * they write, so only a damaged store or a stricter L1 gets here; the rest of the conversation is still shown.
+   */
+  readonly envelope: ReportEnvelope | null;
   readonly folded: boolean;
 }
 

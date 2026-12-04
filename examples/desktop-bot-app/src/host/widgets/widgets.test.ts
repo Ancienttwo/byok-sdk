@@ -19,6 +19,8 @@ import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { requestTaskAssertion } from '@byok-sdk/client/assertion-client';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import type { JsonValue } from '@byok-sdk/core';
+import { composeReportPayload, reportEnvelopeFits } from '@byok-sdk/protocol/report-layout';
+import { RETRY_SCENARIO, VALID_SPEC } from '@byok-sdk/protocol/report-layout/testing';
 import * as sdkServer from '@byok-sdk/server';
 import { Transcript } from '../../renderer/conversation/transcript.tsx';
 import { ADDED, CHANGE_LIST_BYTE_ARGS, changeListSnapshotOfSize, GOLDEN, HOST_REFUSED, LIVE_UPDATES, type HostSituation } from '../../widgets/fixtures.ts';
@@ -508,6 +510,38 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     expect(after.items.map(({ ref }) => ref)).toEqual(['w1@1', 'w2@2']);
     await expect(settle(() => handlers['k8.report']({ botId: WRITER.id, itemKey: 'r2' }))).rejects.toMatchObject({ code: 'invalid_params' });
     await expect(handlers['k8.retryReportBlock']({ botId: WRITER.id, itemKey: 'r1', blockId: 'b_ghost' })).rejects.toMatchObject({ code: 'invalid_params' });
+  });
+
+  it('k8.view still answers when one stored report has no envelope that L1 builds: that report alone is placed without one', async () => {
+    const { handlers, first, store } = await openHost({ reportExtensions: progressReports });
+    const task = mcpClient(first.launch);
+    expect((await task.call(JSON.stringify(progress(80)))).result).toMatchObject({ structuredContent: { id: 'w1', rev: 1 } });
+    expect((await task.call(JSON.stringify(progress(10)))).result).toMatchObject({ structuredContent: { id: 'w2', rev: 1 } });
+    expect((await task.call(progressReport('w1', 'w2'), 'compose_report')).result).toMatchObject({ structuredContent: { id: 'r1' } });
+    const items = async () => (await handlers['k8.view']({ botId: WRITER.id })).conversation!.items;
+    const before = await items();
+
+    // A row that compose would refuse, written past it: a damaged store, or one that a stricter L1 reads.
+    const damaged: WidgetCaller = { activeTurn: () => ({ id: 'damaged', botId: WRITER.id, source: 'answer' }), inputRoot: () => undefined };
+    const stale = Array.from({ length: 8 }, (_, index) => `${index}${'\u0001'.repeat(47)}`);
+    const written = store.writeReport(damaged, id => {
+      const attempts = { ...RETRY_SCENARIO.firstAttempts, b_revenue: { ...RETRY_SCENARIO.firstAttempts.b_revenue, staleDatasets: stale } };
+      const payload = composeReportPayload(id, VALID_SPEC, attempts);
+      if (!payload.ok) throw new Error(JSON.stringify(payload.error));
+      expect(reportEnvelopeFits(payload.value, [])).toBe(false);
+      return { ok: true, value: { payload: payload.value, subjects: [], items: [] } };
+    });
+    expect(written).toEqual({ ok: true, value: { id: 'r2' } });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const after = await items();
+    expect(after.find(item => item.key === 'r2')).toEqual({
+      kind: 'report', key: 'r2', rev: 1, schemaVersion: 'dynamic_report.v1', envelope: null, folded: false,
+    });
+    // Every other row, the good report and its envelope among them, is the one the view showed before.
+    expect(after.filter(item => item.key !== 'r2')).toEqual(before);
+    expect(before.find(item => item.key === 'r1')).toMatchObject({ envelope: { reportId: 'r1', status: 'completed', title: 'Backfill' } });
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('Report r2 of Bot writer'), expect.any(Error));
   });
 
   it('refuses a base widget as a block with the public registry, and answers an ended task as inactive', async () => {

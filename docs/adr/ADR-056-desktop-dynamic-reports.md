@@ -82,8 +82,8 @@ L1 不替换今天存在的任何东西：公版没有多块研报，所以没�
        L1 只在最后的数字步骤读 `evidence` 与 `subjectCodes`，此时参数已通过 schema 检查，所以 Host 在第一次读这两个钩子时解析全部块。L1 返回结构或文字错误时先报它；否则块引用错误先于数字错误报告。这样，块引用写错的研报报的是引用本身，而不是因缺证据而起的数字错误。（Host 切片按此顺序实现，就地修正了原文「解析不了的块没有证据（null），所以引用它的数字先报 `REPORT_NARRATIVE_UNSUPPORTED_NUMBER`」。）
      - 每个块的第一次尝试由注册表写出（D5）。默认注册表只写 `ready`（O3）。`composeReportPayload` 组装 L1 载荷：
        - `REPORT_NO_READY_BLOCK` 只会来自把第一次尝试写成 `failed` 或 `unavailable` 的注册表，默认注册表不会产生它。
-       - `REPORT_PAYLOAD_LIMIT` 在组成时到不了：布局不超过 16 KiB，8 个按 L1 字段上限写满的第一次尝试经 JSON 转义后约 35 KiB，合计低于 64 KiB（Host 测试按上限构造并断言了这一点）。Host 仍按 L1 的返回值映射它。重试追加尝试时它可以出现（D4、D7）。
-     - 信封不在这一步生成，见 D5。
+       - L1 的载荷上限在组成时到不了：布局不超过 16 KiB，8 个按 L1 字段上限写满的第一次尝试经 JSON 转义后约 35 KiB，合计低于 64 KiB（Host 测试按上限构造并断言了这一点）。Host 仍按 L1 的返回值映射它。重试追加尝试时它可以出现（D4、D7）。
+     - 信封不在这一步生成（D5），但它的大小在这一步检查：`composeReportPayload` 接受后、写入之前，Host 用 L1 的 `reportEnvelopeFits(payload, subjects)` 同步判断 `buildReportEnvelope` 能否成功（同一个信封，摘要用等长的占位值）。信封放不下（例如各写满 48 个需要转义字符的 8 项 `staleDatasets` 超过 2 KiB）时报 `REPORT_PAYLOAD_LIMIT`（研报过大），正文与载荷超限相同，什么都不写，不消耗 `r<n>` 编号。组成时的 `REPORT_PAYLOAD_LIMIT` 只来自这一项检查。
      - 每个 Turn 至多 1 份研报（O9，`WIDGET_LIMITS.reportsPerTurn`）：在 store 事务里、K8 活跃检查之后检查，第二次调用报 `REPORT_TURN_LIMIT`（`reason` 为 `reports-per-turn`，`pointer` 为空）。这一条也挡住了引擎传输重试造成的重复研报（`compose_report` 没有 actionKey）。被拒绝的调用不消耗 `r<n>` 编号。
      - 经存储出口写入（D5、D12）。
 - **数字白名单的默认证据**：被引用块中 finance 条目的快照数值。这些快照按 ADR-053 D5 从本 Turn 自己的 MCP 观测中复制而来，正是模型看过的工具结果被 `pointer` 选中的部分，也是用户在该块里能核对的数字。不取整份工具结果：那样叙述里会出现任何块都没显示的数字，用户无从核对。模型写进 base widget 的数字不是证据（O4），base 组件也不能做数据块（O11），所以模型不能先把编造的数字写进 `key_value`，再在叙述里引用它。豁免项（日期、年份、期间标签、标的代码、序号、列表编号、标的个数）、四舍五入与单位换算都按 L1 比较器，公版不另写规则。没有引用的文字（研报标题与副标题、节标题与说明、标签页名）可以用任何块的证据。
@@ -110,7 +110,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 - **Host 的重试流程**（`src/host/reports/service.ts` 的 `ReportService`）：
   1. 读已存研报，调 `canRetryReportBlock`。`block_ready` 返回当前 `rev`；其他拒绝按 D7 映射，不重跑。
   2. 调注册表的 `rerun(block, "a<n+1>", { botId, turnId })`，这一步可以等待。
-  3. 在 store 事务内，对当时最新的已存研报调 `retryReportBlock(payload, blockId, attempt 或 null)`。接受时写入新载荷，追加 `ready` 尝试的条目副本，`rev` 加 1。拒绝时什么都不写。
+  3. 在 store 事务内，对当时最新的已存研报调 `retryReportBlock(payload, blockId, attempt 或 null)`。接受后再用 L1 的 `reportEnvelopeFits` 按该研报的 `subjects` 检查新载荷的信封，放不下时按载荷超限拒绝（D7 的 `method_failed`）。都通过时写入新载荷，追加 `ready` 尝试的条目副本，`rev` 加 1。拒绝时什么都不写，研报保持原来的 `rev` 与载荷。
 - **研报 `rev`**：接受时为 1，每次被接受的重试加 1。每块至多 4 次尝试、至多 8 块（D6），所以 `rev` 有界，不另设 rev 上限。
 - **配额**：重试是 Host 的动作，不是模型的工具调用，不经模型，不经 K8，不产生输入条目，不计入 ADR-053 的 `widgetsPerTurn`。被重试的块原先没有证据，叙述的白名单不可能依赖它，所以重试后不重做白名单检查。
 - **并发**：同一块同时只有一次重试在跑；第二次请求等同一结果。L1 报 `block_ready`（块已有成功尝试）时 Host 返回当前 `rev`，所以重复点击是幂等的。不同块的重试各自在事务内基于最新研报追加，互不覆盖。
@@ -137,8 +137,9 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
   - `summary.asOf`：L1 取各 `ready` 尝试 `asOf` 中最早的一个。摘要卡只显示一个日期，它不能让研报看起来比最旧的数据新；各块自己的日期仍在块上显示（AiphaBee 与本 ADR 一致，2026-12-04 由 L1 统一改正）。
   - `summary.staleDatasets`：L1 取各 `ready` 尝试 `staleDatasets` 的并集。默认注册表不判过期，所以为空列表；过期数据照常显示。
   - `digest`：L1 的 `reportDigest`，即载荷规范 JSON 的 SHA-256，用来发现损坏，不防篡改。
-  - 2 KiB 上限：默认注册表写出的研报信封不超过 2 KiB（Host 测试按 80 字符的控制字符标题、8 个 24 字符标的与 8 个块断言）。L1 的字段上限按字符计，本身并不保证这一点（例如 8 项 `staleDatasets` 各写满 48 个需要转义或多字节的字符），所以 L1 的 `reportEnvelope` 另外检查序列化后的 UTF-8 字节数，超过即拒绝。自定义注册表写出这样的尝试时，`k8.view` 构建信封时被拒，按 Host 缺陷报内部错误。
+  - 2 KiB 上限：默认注册表写出的研报信封不超过 2 KiB（Host 测试按 80 字符的控制字符标题、8 个 24 字符标的与 8 个块断言）。L1 的字段上限按字符计，本身并不保证这一点（例如 8 项 `staleDatasets` 各写满 48 个需要转义或多字节的字符），所以 L1 的 `reportEnvelope` 另外检查序列化后的 UTF-8 字节数，超过即拒绝。自定义注册表写出这样的尝试时，组成与重试在写入前用 L1 的 `reportEnvelopeFits` 发现它，按 `REPORT_PAYLOAD_LIMIT` 拒绝，什么都不写（D3、D4）。
 - **`k8.view`**：每份研报在 transcript 中是一个条目，`kind: 'report'`，key 为 `r<n>`（Host 计数器的十进制值，不补零，与 `e`、`t`、`q`、`w` 前缀互不相交），带 Host 盖章的 `rev`、L1 `schemaVersion` 与信封，`folded` 与 widget 同规则。条目不带载荷：`k8.view` 每次返回整份快照（ADR-053 D6），完整研报经 D7 的 `k8.report` 按需读取。新 rev 以新对象、同一 key 下发，List 原位替换。
+  - 构建不出信封的研报：组成与重试只写信封放得下的载荷，所以 `buildReportEnvelope` 在 `k8.view` 中被拒只来自损坏的 store 或更严的 L1，是 Host 缺陷。Host 记录错误日志，并照常放置这一份研报的条目，只是 `envelope` 为 `null`；其他条目与其他研报不受影响，`k8.view` 照常返回。摘要卡对它显示「This report can’t be shown.」（`muted-foreground`，三种语言），不显示计数，「Open report」不可用（D8）。读出时连 L1 载荷 schema 都通不过的行仍按 store 格式错误拒绝（见上文 `payload`）。
 - **锚点**：基数的确定方式同 ADR-053 D2（第一次写入时固定，没有 input 条目时取当时该 Bot 最大的 entry `seq`），位置为 `seq + 0.6875`：在本 Turn 所有 widget（`seq + 0.625`）之后，question（`seq + 0.75`）与 reply 之前。
 - **被引用的 widget 仍留在 transcript**（O5）：每个 widget 照 ADR-053 显示自己的卡片，研报摘要卡跟在后面。把被引用的卡片折叠进研报会在 Turn 进行中移除视口内的行，违背 ADR-053 D2 的「不移动阅读位置」。
 
@@ -167,7 +168,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 - 方法类型在 `src/bridge/domains/k8.ts`；`ReportRead` 是 `src/host/store/types.ts` 中的纯类型，与 `ReportRecord` 同处，所以 nsh-app 的 `import type` 不会牵入 Host 的运行时模块。`items` 每项是 `{ ref, item }`，`ref` 等于某个 `ready` 尝试的 `snapshot.ref`。（Host 切片就地把原文的 `payload: Json; items: Json[]` 改成了实际的形状。）
 - 错误码沿用 `BridgeErrorCode`，不新增：
   - `invalid_params`：参数不是对象或缺字段；未知条目，包括其他 Bot 的条目（「Unknown report for this Bot」）；L1 的 `unknown_block`、`binding_unavailable`。
-  - `method_failed`：L1 的 `attempt_limit`；重试后载荷超过 `maxPayloadBytes`（`retryReportBlock` 返回 `REPORT_PAYLOAD_LIMIT`）。
+  - `method_failed`：L1 的 `attempt_limit`；重试后载荷超过 `maxPayloadBytes`（`retryReportBlock` 返回 `REPORT_PAYLOAD_LIMIT`），或新载荷的信封放不下（`reportEnvelopeFits` 为假，D4），二者同为「The report is over the payload limit」。
   - `block_ready` 不是错误，返回当前 `rev`（D4）。
   - `attempt_invalid` 与 `duplicate_attempt` 表示 Host 自己写错了尝试，按内部错误处理。
 - `bridgeVersion` 从 8 升到 9，`schemaVersion` 不变（文件结构没变）。Host 切片同时改了 `BRIDGE_VERSION`、生成的 `bridge-contract.json`、Rust `EXPECTED_BRIDGE_VERSION`、byok-shell 与 byok-nsh-adapter 测试里的假 Host、nsh-app 的版本断言，并通过 bridge 契约测试。
@@ -176,7 +177,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 
 先在 `nsh-app/DESIGN.md` 写好研报摘要卡与完整视图的 motion inventory，再写页面代码（ADR-052 D6）。
 
-- **摘要卡（transcript）**：一张 `Card`，所有状态下总高度相同（ADR-053 D2），只读信封、不读载荷：标题与副标题各一行（截断；信封没有副标题，副标题行是研报类型与 `subjects` 代码），一行计数（块数、就绪块数、未加载块数，文字加符号；信封只有 `degradedBlockCount`，分不出 `failed` 与 `unavailable`，所以合为「未加载」，读屏读文字），一行报告级「Data as of」，一个固定高度的提示行（有未加载块、有 `staleDatasets` 或需要升级时各一句），页脚是「Open report」按钮。卡片不显示叙述文字和图表。验收照 ADR-053 D2：在真 NSH List 中让视口内的摘要卡换 rev，卡片与下一行的 Y 坐标不变。
+- **摘要卡（transcript）**：一张 `Card`，所有状态下总高度相同（ADR-053 D2），只读信封、不读载荷：标题与副标题各一行（截断；信封没有副标题，副标题行是研报类型与 `subjects` 代码），一行计数（块数、就绪块数、未加载块数，文字加符号；信封只有 `degradedBlockCount`，分不出 `failed` 与 `unavailable`，所以合为「未加载」，读屏读文字），一行报告级「Data as of」，一个固定高度的提示行（有未加载块、有 `staleDatasets` 或需要升级时各一句），页脚是「Open report」按钮。Host 放置的不带信封的研报（D5）保持同一框架与高度，正文只有一行 `muted-foreground` 的「This report can’t be shown.」，「Open report」不可用。卡片不显示叙述文字和图表。验收照 ADR-053 D2：在真 NSH List 中让视口内的摘要卡换 rev，卡片与下一行的 Y 坐标不变。
 - **完整视图**：复用 P7 的 detail 路由（#2702 D11）：窗口至少 1100 pt 时在 inspector 列，较窄时在右侧 `Sheet`，关闭后焦点回到「Open report」（`RestoreFocus`）。`store.ts` 的 `WidgetDetail.widgetId` 改为 `itemKey`（`w<n>` 或 `r<n>`），所有用处在同一个 PR 改完，不保留旧字段。视图有「Report」与「Data」两个标签页，`Technical details`（`Disclosure`）里放 `r<n> · revision <r>`、`dynamic_report.v1`、各块的 `w<n>` 与尝试次数（Owner D12 的做法）。载荷经 `k8.report` 读取，按 `(itemKey, rev)` 存在 `store.ts`，rev 变化时重读。
 - **节点映射**（只组合 `src/ui`，缺的外观在 `src/ui` 加 variant）：
   - `report_root`：视图头部（标题、副标题、报告级 Data as of）与纵向堆叠。

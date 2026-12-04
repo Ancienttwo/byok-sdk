@@ -42,18 +42,24 @@ export const isSupportedReport = (item: ReportItem): boolean =>
 
 /** The title of a report, also of one whose envelope this renderer cannot read. */
 export function reportTitle(item: ReportItem): string {
-  const title = (item.envelope as { title?: unknown } | undefined)?.title;
+  const title = (item.envelope as { title?: unknown } | null)?.title;
   return typeof title === "string" && title !== "" ? title : t("report.untitled");
 }
 
 /** The report-level "Data as of": the envelope's earliest ready date (L1 `buildReportEnvelope`), blank without one. */
 export const reportAsOf = (item: ReportItem): string => {
-  const asOf = item.envelope.summary.asOf;
+  const asOf = item.envelope?.summary.asOf ?? null;
   return asOf === null ? "" : t("report.dataAsOf", { date: asOf });
 };
 
+/**
+ * What the card draws: the envelope (`ready`), `upgrade_required` for an envelope of another version (D10), or
+ * `unavailable` for a report the Host could place but not summarize (no envelope, ADR-056 D5), which cannot be opened.
+ */
+export type ReportCardState = "ready" | "upgrade" | "unavailable";
+
 export interface ReportCardModel {
-  readonly supported: boolean;
+  readonly state: ReportCardState;
   readonly title: string;
   readonly subtitle: string;
   /** Each count with its symbol, as shown. */
@@ -67,8 +73,9 @@ export interface ReportCardModel {
 /** What the summary card shows, from the envelope alone (ADR-056 D8; the card never reads the payload). */
 export function reportCard(item: ReportItem): ReportCardModel {
   const title = reportTitle(item);
+  if (item.envelope === null) return { state: "unavailable", title, subtitle: "", counts: "", countsLabel: "", asOf: "", hint: "" };
   if (!isSupportedReport(item)) {
-    return { supported: false, title, subtitle: "", counts: "", countsLabel: "", asOf: "", hint: t("report.notice.upgradeRequired") };
+    return { state: "upgrade", title, subtitle: "", counts: "", countsLabel: "", asOf: "", hint: t("report.notice.upgradeRequired") };
   }
   const { layout, summary } = item.envelope;
   const counts = [
@@ -77,7 +84,7 @@ export function reportCard(item: ReportItem): ReportCardModel {
     ...(summary.degradedBlockCount > 0 ? [["○", tCount("report.count.notLoaded", summary.degradedBlockCount)]] : []),
   ] as const;
   return {
-    supported: true,
+    state: "ready",
     title,
     subtitle: [t(`report.layout.${layout}`), ...summary.subjects].join(" · "),
     counts: counts.map(([symbol, text]) => `${symbol} ${text}`).join(" · "),

@@ -184,14 +184,17 @@ export const NEWER_SCHEMA: ReportFixture = {
     ...READY.item,
     key: "r7",
     schemaVersion: "dynamic_report.v2" as typeof VERSION,
-    envelope: { ...READY.item.envelope, schemaVersion: "dynamic_report.v2" as typeof VERSION, reportId: "r7" },
+    envelope: { ...READY.item.envelope!, schemaVersion: "dynamic_report.v2" as typeof VERSION, reportId: "r7" },
   },
   read: null,
 };
 
+/** r10: a report the Host placed without an envelope (ADR-056 D5); it cannot be opened, so its payload is never read. */
+export const NO_ENVELOPE: ReportFixture = { item: { ...READY.item, key: "r10", envelope: null }, read: null };
+
 /**
- * One report in the states its card takes across revs (ADR-053 D2): ready, a block not loaded, stale data, and a
- * newer schema. Each is the same key `r8` at a new rev.
+ * One report in the states its card takes across revs (ADR-053 D2): ready, a block not loaded, stale data, a newer
+ * schema, and no envelope. Each is the same key `r8` at a new rev.
  */
 const STALE_WATCHLIST: ReadyAttempt = { ...ready(WATCHLIST), staleDatasets: ["quotes"] };
 export const CARD_STATES: readonly ReportItem[] = [
@@ -205,6 +208,7 @@ export const CARD_STATES: readonly ReportItem[] = [
     ]), ALL_COPIES).item,
   },
   { ...NEWER_SCHEMA.item, key: "r8", rev: 4 },
+  { ...NO_ENVELOPE.item, key: "r8", rev: 5 },
 ];
 
 /** r9: the compare block draws a single period, so its earlier figures and changes are missing (ADR-056 O7). */

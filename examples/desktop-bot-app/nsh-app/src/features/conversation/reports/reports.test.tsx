@@ -72,7 +72,7 @@ describe("the report fixtures are reports that L1 accepts", () => {
       expect(validateReportLayout(read.payload.spec, { evidence: () => [], subjectCodes: SUBJECTS }).ok).toBe(true);
       expect(reportPayload.safeParse(read.payload).success).toBe(true);
       const built = await buildReportEnvelope(read.payload, SUBJECTS);
-      expect({ ...built, digest: fixture.item.envelope.digest }).toEqual(fixture.item.envelope);
+      expect({ ...built, digest: fixture.item.envelope!.digest }).toEqual(fixture.item.envelope);
       expect(fixture.item.schemaVersion).toBe(REPORT_LAYOUT_SCHEMA_VERSION);
     }
   });
@@ -86,7 +86,7 @@ describe("the report summary card (ADR-056 D8)", () => {
     expect(app.shows("id:report-r1 >> text:Report · HBLH")).toBe(true);
     expect(cardShows(app, "r1", "▤ 3 blocks · ✓ 3 ready")).toBe(true);
     expect(app.accessibility("id:report-r1-counts")?.label).toBe("3 blocks, 3 ready");
-    expect(shown(app, "report-r1-as-of")).toBe(`Data as of ${READY.item.envelope.summary.asOf}`);
+    expect(shown(app, "report-r1-as-of")).toBe(`Data as of ${READY.item.envelope!.summary.asOf}`);
     expect(shown(app, "report-r1-notice")).toBe("");
     expect(app.shows(`text:${TEXT.reading}`)).toBe(false);
     expect(app.count("id:report-r1 >> role:image")).toBe(0);
@@ -101,6 +101,7 @@ describe("the report summary card (ADR-056 D8)", () => {
       () => cardShows(app, "r8", "▤ 3 blocks · ✓ 2 ready · ○ 1 not loaded") && shown(app, "report-r8-notice") === "Some blocks could not be loaded.",
       () => cardShows(app, "r8", "▤ 3 blocks · ✓ 3 ready") && shown(app, "report-r8-notice") === "Some data may be out of date.",
       () => app.shows("id:report-r8-check-updates") && shown(app, "report-r8-notice") === "Update the app to see this report.",
+      () => app.shows("id:report-r8-unavailable") && shown(app, "report-r8-notice") === "",
     ];
     await app.press("id:state-0");
     expect(states[0]!()).toBe(true);
@@ -113,6 +114,33 @@ describe("the report summary card (ADR-056 D8)", () => {
       expect(app.layout("id:report-r8")?.height).toBe(card!.height);
       expect(app.layout("id:report-r8")?.y).toBe(card!.y);
       expect(app.layout("id:state-next")?.y).toBe(next!.y);
+    }
+  });
+});
+
+describe("a report the Host placed without an envelope (ADR-056 D5)", () => {
+  test("its card keeps the frame, says in muted text that it can't be shown, cannot be opened, and reads no payload", async () => {
+    for (const [locale, body, title] of [
+      ["en-US", "This report can’t be shown.", "Report"],
+      ["zh-Hans-CN", "此研报无法显示。", "研报"],
+      ["zh-Hant-TW", "此研報無法顯示。", "研報"],
+    ] as const) {
+      const calls: Call[] = [];
+      const app = await launch({ calls, locale });
+      // The muted text color: the ready card's Data as of line.
+      await show(app, "ready");
+      const muted = app.spanStyle(`id:report-r1-as-of >> text:${shown(app, "report-r1-as-of")}`).color;
+      await show(app, "no envelope");
+      expect(app.shows(`id:report-r10 >> role:header[${title}]`)).toBe(true);
+      expect(shown(app, "report-r10-unavailable")).toBe(body);
+      expect(app.spanStyle(`id:report-r10-unavailable >> text:${body}`).color).toBe(muted);
+      expect(muted).not.toBe(token("light", "destructive"));
+      expect(app.shows("id:report-r10-counts")).toBe(false);
+      expect(app.shows("id:report-r10-check-updates")).toBe(false);
+      expect(shown(app, "report-r10-notice")).toBe("");
+      expect(app.accessibility("id:report-r10-open")?.disabled).toBe(true);
+      expect(app.shows("id:widget-inspector-details")).toBe(false);
+      expect(reads(calls, "r10")).toBe(0);
     }
   });
 });
@@ -362,7 +390,7 @@ describe("the four visual invariants (ADR-056 D8), light and dark", () => {
   test("3. the report and each block show their Data as of, and stale data is shown, not hidden", async () => {
     const app = await launch();
     await show(app, "ready");
-    const asOf = `Data as of ${READY.item.envelope.summary.asOf}`;
+    const asOf = `Data as of ${READY.item.envelope!.summary.asOf}`;
     expect(shown(app, "report-r1-as-of")).toBe(asOf);
     await openReport(app, "r1");
     expect(shown(app, "report-as-of")).toBe(asOf);
@@ -372,7 +400,7 @@ describe("the four visual invariants (ADR-056 D8), light and dark", () => {
     await show(app, "states in a list");
     await app.press("id:state-2");
     expect(shown(app, "report-r8-notice")).toBe("Some data may be out of date.");
-    expect(shown(app, "report-r8-as-of")).toBe(`Data as of ${CARD_STATES[2]!.envelope.summary.asOf}`);
+    expect(shown(app, "report-r8-as-of")).toBe(`Data as of ${CARD_STATES[2]!.envelope!.summary.asOf}`);
   });
 });
 

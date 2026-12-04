@@ -13,7 +13,8 @@ export type OpenReport = (restoreFocus: RestoreFocus) => void;
 /**
  * A report in the transcript (ADR-056 D8, DESIGN.md §22): its envelope as a card of one total height in every state and
  * rev, so a retry never moves the rows below it (ADR-053 D2). No narrative and no chart: Open report shows the report.
- * An envelope this renderer cannot read keeps the frame and says what to do (`upgrade_required`, D10).
+ * An envelope this renderer cannot read keeps the frame and says what to do (`upgrade_required`, D10). A report that the
+ * Host placed without an envelope (ADR-056 D5) keeps it too, says it can't be shown, and cannot be opened.
  */
 export function ReportCard(props: { item: ReportItem; onOpen: OpenReport }) {
   const model = () => reportCard(props.item);
@@ -37,9 +38,16 @@ export function ReportCard(props: { item: ReportItem; onOpen: OpenReport }) {
       </CardHeader>
       <View testID={`report-${key()}-body`} class="h-11 gap-1">
         <If
-          when={model().supported}
+          when={model().state === "ready"}
           else={
-            <>
+            <If
+              when={model().state === "upgrade"}
+              else={
+                <View class="h-4">
+                  <Text testID={`report-${key()}-unavailable`} class="text-xs text-muted-foreground truncate">{t("report.unavailable.body")}</Text>
+                </View>
+              }
+            >
               <View class="h-4">
                 <Text class="text-xs text-foreground truncate">{t("report.upgrade.body", { app: brand.productName })}</Text>
               </View>
@@ -48,7 +56,7 @@ export function ReportCard(props: { item: ReportItem; onOpen: OpenReport }) {
                   {t("widget.upgrade.check")}
                 </Button>
               </View>
-            </>
+            </If>
           }
         >
           <View class="h-4">
@@ -72,6 +80,7 @@ export function ReportCard(props: { item: ReportItem; onOpen: OpenReport }) {
             variant="ghost"
             size="sm"
             accessibilityLabel={t("report.openNamed", { title: model().title })}
+            disabled={model().state === "unavailable"}
             ref={(node) => {
               opener = node;
             }}

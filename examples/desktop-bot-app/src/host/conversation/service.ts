@@ -270,12 +270,16 @@ export class ConversationService {
   }
 
   /**
-   * The Bot's reports with their L1 envelopes, built from the stored payloads. L1 refuses an envelope over its 2 KiB
-   * serialized limit; that refusal is a Host defect (ADR-056 D5).
+   * The Bot's reports with their L1 envelopes, built from the stored payloads (ADR-056 D5). Compose and retry store only
+   * a payload whose envelope L1 builds, so a refusal here is a Host defect: it is logged, and that one report is placed
+   * without an envelope so that the rest of the conversation is still shown.
    */
   async #reports(botId: string): Promise<ReportPlacement[]> {
     return Promise.all(this.#store.reports(botId).map(async report => {
-      const envelope = await buildReportEnvelope(report.payload, report.subjects);
+      const envelope = await buildReportEnvelope(report.payload, report.subjects).catch((error: unknown) => {
+        console.error(`Report ${report.id} of Bot ${botId} is stored with a payload whose envelope L1 refuses; it is shown without one.`, error);
+        return null;
+      });
       return { anchor: report.anchor, item: { kind: 'report' as const, key: report.id, rev: report.rev, schemaVersion: REPORT_LAYOUT_SCHEMA_VERSION, envelope } };
     }));
   }

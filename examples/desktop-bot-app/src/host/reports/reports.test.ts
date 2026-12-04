@@ -4,7 +4,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  buildReportEnvelope, composeReportPayload, REPORT_LAYOUT_SCHEMA_VERSION, REPORT_LIMITS, REPORT_SPEC_RULES, reportBlockStatus, utf8Bytes,
+  buildReportEnvelope, composeReportPayload, REPORT_LAYOUT_SCHEMA_VERSION, REPORT_LIMITS, REPORT_SPEC_RULES, reportBlockStatus, reportEnvelopeFits,
+  retryReportBlock, utf8Bytes,
   type ReportBlockAttempt, type ReportBlockSpec, type ReportEvidenceNumber, type ReportLayoutError, type ReportLayoutSpec,
 } from '@byok-sdk/protocol/report-layout';
 import { EVIDENCE, INVALID_CASES, NO_READY_ATTEMPTS, RETRY_SCENARIO, SUBJECT_CODES, VALID_SPEC } from '@byok-sdk/protocol/report-layout/testing';
@@ -284,41 +285,73 @@ describe('single-block retry (RETRY_SCENARIO)', () => {
     expect(store.report(WRITER.id, 'r1')!.payload.blocks.map(reportBlockStatus)).toEqual(['ready', 'ready', 'ready']);
   });
 
-  it('refuses a retry past the 64 KiB payload as method_failed and keeps the report', async () => {
-    // Control characters cost six bytes each in JSON, so attempts at L1's field caps outgrow the payload.
-    const wide = (length: number) => '\u0001'.repeat(length);
-    const ready = (attemptId: string): ReportBlockAttempt => ({
-      attemptId, status: 'ready', ref: wide(160), snapshot: { ref: `${attemptId}${wide(150)}`, digest: 'c'.repeat(64) }, asOf: '2026-11-28',
-      staleDatasets: Array.from({ length: 8 }, (_, index) => `${index}${wide(47)}`),
-    });
-    const failed = (attemptId: string): ReportBlockAttempt => ({ attemptId, status: 'failed', ref: wide(160), code: 'WIDGET_SOURCE_NOT_FOUND' });
-    const ids = Array.from({ length: REPORT_LIMITS.maxBlocks }, (_, index) => `b_${index}`);
-    const spec = {
-      schemaVersion: REPORT_LAYOUT_SCHEMA_VERSION, root: 'root',
-      elements: [
-        { id: 'root', type: 'report_root', props: { title: 'Wide', layout: 'report' }, children: ['one', 'two', 'reading'] },
-        { id: 'one', type: 'section', props: { heading: 'One' }, children: ids.slice(0, 4).map(id => `d${id}`) },
-        { id: 'two', type: 'section', props: { heading: 'Two' }, children: ids.slice(4).map(id => `d${id}`) },
-        ...ids.map(id => ({ id: `d${id}`, type: 'data_block', props: { blockId: id, emphasis: 'compact' } })),
-        { id: 'reading', type: 'narrative', props: { markdown: wide(1990), citations: [ids[0]] } },
-      ],
-      blocks: ids.map(blockId => ({ blockId, kind: 'statement_chart', binding: null })),
-    } as unknown as ReportLayoutSpec;
+  // A wide report: eight blocks, two sections and a long narrative, with attempts at L1's field caps. Control characters
+  // cost six bytes each in JSON, so these attempts outgrow the payload, and distinct stale datasets the envelope.
+  const wide = (length: number) => '\u0001'.repeat(length);
+  const WIDE_IDS = Array.from({ length: REPORT_LIMITS.maxBlocks }, (_, index) => `b_${index}`);
+  const WIDE_SPEC = {
+    schemaVersion: REPORT_LAYOUT_SCHEMA_VERSION, root: 'root',
+    elements: [
+      { id: 'root', type: 'report_root', props: { title: 'Wide', layout: 'report' }, children: ['one', 'two', 'reading'] },
+      { id: 'one', type: 'section', props: { heading: 'One' }, children: WIDE_IDS.slice(0, 4).map(id => `d${id}`) },
+      { id: 'two', type: 'section', props: { heading: 'Two' }, children: WIDE_IDS.slice(4).map(id => `d${id}`) },
+      ...WIDE_IDS.map(id => ({ id: `d${id}`, type: 'data_block', props: { blockId: id, emphasis: 'compact' } })),
+      { id: 'reading', type: 'narrative', props: { markdown: wide(1990), citations: [WIDE_IDS[0]] } },
+    ],
+    blocks: WIDE_IDS.map(blockId => ({ blockId, kind: 'statement_chart', binding: null })),
+  } as unknown as ReportLayoutSpec;
+  /** Eight stale datasets at the 48-character cap: equal ones, which the envelope lists once, or distinct ones, which overflow it. */
+  const STALE = {
+    same: Array.from({ length: 8 }, () => wide(48)),
+    distinct: Array.from({ length: 8 }, (_, index) => `${index}${wide(47)}`),
+  };
+  const wideReady = (attemptId: string, staleDatasets: readonly string[] = STALE.same): ReportBlockAttempt => ({
+    attemptId, status: 'ready', ref: wide(160), snapshot: { ref: `${attemptId}${wide(150)}`, digest: 'c'.repeat(64) }, asOf: '2026-11-28',
+    staleDatasets: [...staleDatasets],
+  });
+  const wideFailed = (attemptId: string): ReportBlockAttempt => ({ attemptId, status: 'failed', ref: wide(160), code: 'WIDGET_SOURCE_NOT_FOUND' });
+
+  it('refuses at compose a report whose envelope would pass 2 KiB as REPORT_PAYLOAD_LIMIT, and writes nothing', async () => {
     const { store } = await openStore();
+    const attempts = (staleDatasets: readonly string[]) =>
+      Object.fromEntries(WIDE_IDS.map((id, index) => [id, index === 0 ? wideReady('a1', staleDatasets) : wideFailed('a1')]));
+    // The payload itself fits 64 KiB; only its envelope is over L1's limit.
+    const payload = composeReportPayload('r1', WIDE_SPEC, attempts(STALE.distinct));
+    if (!payload.ok) throw new Error(JSON.stringify(payload.error));
+    expect(reportEnvelopeFits(payload.value, SUBJECT_CODES)).toBe(false);
+    await expect(buildReportEnvelope(payload.value, SUBJECT_CODES)).rejects.toThrow();
+
+    expect(composeReport(WIDE_SPEC, turn('t1'), goldenExtensions(store, { attempts: attempts(STALE.distinct), evidence: {} }))).toEqual({ ok: false, failure: {
+      error: 'REPORT_PAYLOAD_LIMIT', reason: 'payload_limit', issues: [{ pointer: '', keyword: 'payload_limit', message: 'The report is over the payload limit' }], truncated: false,
+    } });
+    expect(store.reports(WRITER.id)).toEqual([]);
+    // No id and no turn quota were spent: the same Turn composes the report whose envelope fits, as r1.
+    expect(composeReport(WIDE_SPEC, turn('t1'), goldenExtensions(store, { attempts: attempts(STALE.same), evidence: {} }))).toEqual({ ok: true, value: { id: 'r1' } });
+    const [stored] = store.reports(WRITER.id);
+    expect(utf8Bytes(JSON.stringify(await buildReportEnvelope(stored!.payload, stored!.subjects)))).toBeLessThanOrEqual(REPORT_LIMITS.maxEnvelopeBytes);
+  });
+
+  it('refuses a retry past the 64 KiB payload as method_failed and keeps the report', async () => {
+    const { store } = await openStore();
+    const rerun = (attemptId: string) => attemptId === 'a4' ? wideReady(attemptId) : wideFailed(attemptId);
     const extensions = goldenExtensions(store, {
-      attempts: Object.fromEntries(ids.map((id, index) => [id, index === 0 ? ready('a1') : failed('a1')])), evidence: {},
-      rerun: (_block, attemptId) => attemptId === 'a4' ? pinned(ready(attemptId)) : { attempt: failed(attemptId) },
+      attempts: Object.fromEntries(WIDE_IDS.map((id, index) => [id, index === 0 ? wideReady('a1') : wideFailed('a1')])), evidence: {},
+      rerun: (_block, attemptId) => attemptId === 'a4' ? pinned(rerun(attemptId)) : { attempt: rerun(attemptId) },
     });
-    expect(composeReport(spec, turn('t1'), extensions)).toEqual({ ok: true, value: { id: 'r1' } });
+    expect(composeReport(WIDE_SPEC, turn('t1'), extensions)).toEqual({ ok: true, value: { id: 'r1' } });
     const service = new ReportService({ store, extensions, changed: () => {} });
     let refusal: unknown;
-    outer: for (const blockId of ids.slice(1)) {
+    outer: for (const blockId of WIDE_IDS.slice(1)) {
       for (let attempt = 2; attempt <= REPORT_LIMITS.maxAttemptsPerBlock; attempt++) {
         const before = store.report(WRITER.id, 'r1')!;
+        // Every stored rev has an envelope that fits: the stale datasets are equal, so the envelope lists them once.
+        expect(reportEnvelopeFits(before.payload, before.subjects)).toBe(true);
         refusal = await service.retryBlock({ botId: WRITER.id, itemKey: 'r1', blockId }).then(() => undefined, (error: unknown) => error);
         if (refusal !== undefined) {
           expect(store.report(WRITER.id, 'r1')).toEqual(before);
           expect(utf8Bytes(JSON.stringify(before.payload))).toBeLessThanOrEqual(REPORT_LIMITS.maxPayloadBytes);
+          // The refusal is L1's payload limit, not the envelope check.
+          expect(retryReportBlock(before.payload, blockId, rerun(`a${attempt}`))).toEqual({ ok: false, error: { code: 'REPORT_PAYLOAD_LIMIT' } });
           break outer;
         }
       }
@@ -326,9 +359,27 @@ describe('single-block retry (RETRY_SCENARIO)', () => {
     expect(refusal).toMatchObject({ name: 'BridgeError', code: 'method_failed', message: 'The report is over the payload limit' });
   });
 
-  it('cannot reach REPORT_PAYLOAD_LIMIT at compose: first attempts at L1 caps over a full spec fit 64 KiB', () => {
-    // So `compose_report` maps the code, but no registry can produce it (ADR-056 D3).
-    const wide = (length: number) => '\u0001'.repeat(length);
+  it('refuses a retry whose envelope would pass 2 KiB as method_failed, and keeps the old rev and payload', async () => {
+    const overflowing = (attemptId: string) => pinned(wideReady(attemptId, STALE.distinct));
+    const rerun = vi.fn((_block: ReportBlockSpec, attemptId: string) => overflowing(attemptId));
+    const { retry, stored, changed } = await composed({ rerun });
+    const before = stored();
+    // L1 accepts the retry and its payload fits 64 KiB; only its envelope does not fit.
+    const next = retryReportBlock(before.payload, 'b_margin', overflowing('a2').attempt);
+    if (!next.ok) throw new Error(JSON.stringify(next.error));
+    expect(reportEnvelopeFits(next.value, before.subjects)).toBe(false);
+
+    await expect(retry('b_margin')).rejects.toMatchObject({ name: 'BridgeError', code: 'method_failed', message: 'The report is over the payload limit' });
+    expect(rerun).toHaveBeenCalledOnce();
+    expect(stored()).toEqual(before);
+    expect(stored()).toMatchObject({ rev: 1, payload: before.payload, items: before.items });
+    expect(changed).not.toHaveBeenCalled();
+    expect(reportEnvelopeFits(stored().payload, stored().subjects)).toBe(true);
+  });
+
+  it('cannot reach the payload limit at compose: first attempts at L1 caps over a full spec fit 64 KiB', () => {
+    // So `compose_report` maps L1's code, but no registry can produce it; at compose, REPORT_PAYLOAD_LIMIT comes only
+    // from the envelope check (ADR-056 D3).
     const ids = Array.from({ length: REPORT_LIMITS.maxBlocks }, (_, index) => `b_${index}`);
     const specWith = (pad: number) => ({
       schemaVersion: REPORT_LAYOUT_SCHEMA_VERSION, root: 'root',

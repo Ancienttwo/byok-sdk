@@ -3,7 +3,7 @@
  * `k8.report` read. Only the extension points (`extensions.ts`) vary between builds; this order does not.
  */
 import {
-  canRetryReportBlock, composeReportPayload, retryReportBlock, validateReportLayout,
+  canRetryReportBlock, composeReportPayload, reportEnvelopeFits, retryReportBlock, validateReportLayout,
   type ReportLayoutError, type ReportLayoutSpec, type ReportRetryRule, type ReportValidationHooks,
 } from '@byok-sdk/protocol/report-layout';
 import { BridgeError } from '../../bridge/protocol.ts';
@@ -58,6 +58,9 @@ function resolveBlocks(spec: Pick<ReportLayoutSpec, 'blocks'>, scope: ReportScop
   return { ok: true, blocks, subjects: evidence.subjects([...blocks.values()]) };
 }
 
+/** A payload over L1's `maxPayloadBytes`, or one whose envelope `reportEnvelopeFits` refuses: the report is too large. */
+const payloadLimit = () => refuseCall('REPORT_PAYLOAD_LIMIT', 'payload_limit', '', 'The report is over the payload limit');
+
 const KIND_RULES: ReadonlySet<BlockRefRule> = new Set(['block_ref_unknown_kind', 'block_ref_model_filled', 'block_ref_kind_mismatch']);
 
 /** The copies that a payload's ready attempts pin, from the outcomes that made them. */
@@ -74,8 +77,9 @@ function copiesOf(outcomes: readonly ReportBlockOutcome[]): ReportItemCopy[] {
  * other commit of this process lands between the checks and the write. The order: K8's check; L1's
  * `validateReportLayout` through raw HTML and forbidden terms; the registry's `block_ref_*` checks of every block; L1's
  * number allow-list; then, in the store's transaction, K8's check again, `REPORT_TURN_LIMIT`, the payload and its
- * limit, and the write. Every block reference resolves before any number is judged, so a bad reference is reported as
- * itself and not as an unsupported number.
+ * limit, L1's envelope check (`reportEnvelopeFits`, refused as `REPORT_PAYLOAD_LIMIT`), and the write. Every block
+ * reference resolves before any number is judged, so a bad reference is reported as itself and not as an unsupported
+ * number.
  */
 export function composeReport(args: unknown, caller: WidgetCaller, extensions: ReportExtensions): ReportToolOutcome<{ id: ReportItemId }> {
   const turn = caller.activeTurn();
@@ -109,12 +113,16 @@ export function composeReport(args: unknown, caller: WidgetCaller, extensions: R
   return extensions.outlet.write(caller, id => {
     const firstAttempts = Object.fromEntries(spec.blocks.map(block => [block.blockId, blocks.blocks.get(block.blockId)!.attempt]));
     const payload = composeReportPayload(id, spec, firstAttempts);
-    if (payload.ok) return { ok: true, value: { payload: payload.value, subjects: blocks.subjects, items: copiesOf(outcomes) } };
+    if (payload.ok) {
+      // `k8.view` builds the envelope on every read, so a payload whose envelope L1 refuses is never stored.
+      if (!reportEnvelopeFits(payload.value, blocks.subjects)) return payloadLimit();
+      return { ok: true, value: { payload: payload.value, subjects: blocks.subjects, items: copiesOf(outcomes) } };
+    }
     switch (payload.error.code) {
       case 'REPORT_NO_READY_BLOCK':
         return refuseCall('REPORT_NO_READY_BLOCK', 'no_ready_block', '/blocks', 'No block of the report has data');
       case 'REPORT_PAYLOAD_LIMIT':
-        return refuseCall('REPORT_PAYLOAD_LIMIT', 'payload_limit', '', 'The report is over the payload limit');
+        return payloadLimit();
       default:
         // The spec passed L1 already, so only an attempt that the registry made can fail here: a Host defect.
         throw new Error(`The block registry made an invalid first attempt at ${payload.error.field}`);
@@ -201,6 +209,8 @@ export class ReportService {
       // `null` asks L1 to refuse it as `binding_unavailable`, after the rules that the stored report decides.
       const next = retryReportBlock(latest.payload, blockId, rerun?.attempt ?? null);
       if (!next.ok) return { ok: false, refusal: next.error.code === 'REPORT_PAYLOAD_LIMIT' ? 'payload_limit' as const : next.error.rule };
+      // As at compose: an envelope that L1 would refuse on read is too large to store.
+      if (!reportEnvelopeFits(next.value, latest.subjects)) return { ok: false, refusal: 'payload_limit' as const };
       return { ok: true, value: { payload: next.value, items: [...latest.items, ...copiesOf(rerun ? [rerun] : [])] } };
     });
     if (written === undefined) throw unknownReport();

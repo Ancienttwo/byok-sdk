@@ -4,7 +4,7 @@ import { dropWidgetDetail, inspector, noteWindowWidth, openWidgetDetail } from "
 import { Button } from "../../../ui/index.ts";
 import { loadWidgetTranslations, type PanelTab } from "../widgets/catalog.ts";
 import { WidgetDetailPane, WidgetDetailSheet } from "../widgets/WidgetCard.tsx";
-import { BLANKS, CARD_STATES, FAILED, NEWER_KIND, NEWER_NODE, NEWER_SCHEMA, NOT_DRAWN, READY, UNAVAILABLE } from "./fixtures.ts";
+import { BLANKS, CARD_STATES, FAILED, NEWER_KIND, NEWER_NODE, NEWER_SCHEMA, NO_ENVELOPE, NOT_DRAWN, READY, UNAVAILABLE } from "./fixtures.ts";
 import { ReportCard } from "./ReportCard.tsx";
 import { ReportDetails } from "./ReportDetails.tsx";
 
@@ -113,6 +113,7 @@ const CASES: Readonly<Record<string, () => JSX.Element>> = {
   "newer node": () => <Stage item={NEWER_NODE.item} />,
   "newer kind": () => <Stage item={NEWER_KIND.item} />,
   "newer schema": () => <Stage item={NEWER_SCHEMA.item} />,
+  "no envelope": () => <Stage item={NO_ENVELOPE.item} />,
   blanks: () => <Stage item={BLANKS.item} />,
   "states in a list": () => <StateList />,
   wide: () => <Standalone width="w-140" />,

@@ -737,6 +737,7 @@
   "report.technical.attempts.other": "%{count} 次嘗試",
   "report.tone.caution": "注意",
   "report.tone.info": "提示",
+  "report.unavailable.body": "此研報無法顯示。",
   "report.untitled": "研報",
   "report.upgrade.block": "此資料區塊需要較新版本的 %{app}。",
   "report.upgrade.body": "此研報需要較新版本的 %{app}。",
