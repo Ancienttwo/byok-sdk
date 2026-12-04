@@ -142,7 +142,7 @@ appliesTo:
 ## 4. 不在本 ADR 内
 
 - 消除或重构 `resources/host/` 约 `144–173 MiB` Node SEA 体积地板与解除 `pi_background_unavailable`（归属独立的 `templates/packaging/bun` 或 Host 打包工作流）。
-- 向 `packages/*` 导出或发布任何 NSH / GPUI UI 框架公共 npm 包（所有桌面壳与 `byok-shell` 保持为私有示例资产，遵守 `#1499` 所有权边界）。
+- 向 `packages/*` 放入任何 UI 或渲染代码，包括 NSH / GPUI UI 框架的公共 npm 包（所有桌面壳、`byok-shell` 与 nsh-app 保持为私有示例资产，遵守 `#1499` 所有权边界）。不含 UI 的 schema 或校验器不属于此列：有不止一个消费者时放进 `@byok-sdk/protocol` 的子路径，否则留在唯一的消费者里（2026-12-04 修订，[ADR-056](./ADR-056-desktop-dynamic-reports.md) D2）。
 - 移动端（iOS / Android）应用方案与远程云端部署模型调整。
 - Electron renderer 到 NSH 页面的逐项移植对照（属实现设计，写入 [#2461](https://github.com/Ancienttwo/byok-sdk/issues/2461) 正文）。
 
@@ -172,3 +172,9 @@ appliesTo:
 依据：Owner 2026-12-04 书面决定（[#2694 决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2694#issuecomment-7398988782)）第 1、2 项与 [ADR-055](./ADR-055-nsh-badge-and-clipboard-capabilities.md)。
 
 - D2「TSX VM 权限边界」、§3：`capabilities` 预期集合移到 ADR-055 §2 D1 作为唯一来源，新增 `notifications`（只用于应用图标角标 `Notifications.setBadge`）与 `clipboard`（只在 `src/ui/CopyButton.tsx` 的按下处理中 `Clipboard.writeText`，从不读取；NSH 的 `clipboard` 能力同时放行读取且无法细分，见 ADR-055 §1）。本 ADR 其余 D2 条款（永久禁止 `process` / `fs` / `network` / `webview` / `host`、signed package、release 隔离验收）不变。
+
+## 修订（2026-12-04，[#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704) `packages/*` 归属规则）
+
+依据：Owner 2026-12-04 对 D13 与 L1 归属的决定（[D13 决议](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399706040)、[D8 决议](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399718666)）与 [ADR-056](./ADR-056-desktop-dynamic-reports.md) D2。
+
+- §4 第二条：原文只排除「NSH / GPUI UI 框架公共 npm 包」。改为写出它保护的不变量：UI 与渲染代码不进 `packages/*`；不含 UI 的 schema 或校验器，有不止一个消费者时放进 `@byok-sdk/protocol` 的子路径（第一例是 ADR-056 的研报布局层 `@byok-sdk/protocol/report-layout`）。桌面壳、`byok-shell` 与 nsh-app 仍是私有示例资产。

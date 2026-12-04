@@ -43,10 +43,10 @@ appliesTo:
 
 - 规格类型、尺寸上限与校验器放在 `examples/desktop-bot-app/src/widgets/`，用 zod 编写。同一份 schema 产出 Host 校验器与工具对外公布的 JSON Schema（`z.toJSONSchema`）。桌面应用把 `zod` 列为直接依赖，版本跟随工作区现有的 `^4.6.6`（`packages/client/package.json:120`）。该依赖已经随 `@byok-sdk/client` 进入 Host bundle。
 - 校验器只在 Host 运行。nsh-app 与 Electron renderer 只用 `import type` 引用类型，与 nsh-app 现在引用 Host 类型的方式一致（`nsh-app/src/store.ts:4-7`），QuickJS bundle 不含校验代码（ADR-052 D3）。
-- 否决 `@byok-sdk/ui-runtime`：它是公开包，api-surface 预算是精确上限（`api-surface/entries.json:3011-3015`），每次规格变化都会成为 SDK 包的 semver 变化，而且 ADR-052 §4 把桌面 UI 材料留在 `packages/*` 之外。否决新建 `packages/widget-spec`：唯一的消费者是桌面应用。Electron renderer 在 #2462 cutover 时删除，gpui-kit renderer 只是 ADR-052 D1 的回退选项，达不到「第二个独立发布的消费者」这一建包条件。
+- 归属规则（2026-12-04 修订，见文末）：UI 与渲染代码不进 `packages/*`；不含 UI 的 schema 或校验器，有不止一个消费者时放进 `@byok-sdk/protocol` 的子路径，否则留在唯一的消费者里（ADR-056 D2）。widget 规格不含 UI，但目前唯一的消费者是桌面应用：Electron renderer 在 #2462 cutover 时删除，gpui-kit renderer 只是 ADR-052 D1 的回退选项，nsh-app 是同一应用的渲染层。所以规格留在应用内。出现第二个消费者时，按同一规则迁到 `@byok-sdk/protocol` 的子路径，不新建包，也不放进 `@byok-sdk/ui-runtime`。
 - 规格不引用任何 NSH 类型、class 或 Plot prop，保证与渲染器无关。
 
-### D4. Bridge 契约：`k8.act` 取代 `k8.answer`，`schemaVersion` 不变，`bridgeVersion` 升到 3
+### D4. Bridge 契约：`k8.act` 取代 `k8.answer`，`schemaVersion` 不变，`bridgeVersion` 升一版（当时 6 → 7）
 
 - `widget` 条目 kind 是 `view.ts` 的类型变化。`bridge-contract.json` 只列方法名，因此这一项没有 JSON diff（调研 §4）。
 - 新增一个方法，同时删除 `k8.answer`，两者不并存：
@@ -533,13 +533,13 @@ O5 原位更新的 fixture：
 | 约束 | 保护的不变量 | 下游怎么在约束内做同一件事 |
 |---|---|---|
 | 图表只用 `nsh/base/plot` 的 mark 或 `Canvas` 绘制；目录中不出现 `Image`、`data:` 或 SVG 来源；每个 widget 都有 Data 表 | 模型输出到不了 resvg 与 HTML 解析器；三端原生绘制且不新增能力；数值不依赖 hover | 线、面、柱、虚线、坐标轴与标注用 Plot 的 mark 与 `strokeDasharray`；Plot 不覆盖的小图用 `Canvas` `draw`；图标取 `ui/Icon` 的固定集合 |
-| 规格类型与校验器只在 `examples/desktop-bot-app/src/widgets/`；TSX 只 `import type`；规格不进入 `packages/*` | Host 边界只校验一次；QuickJS bundle 保持轻量（ADR-052 D3）；公开包 API surface 与发布图不变（ADR-052 §4） | 渲染器按 `component` 分派，遇到未实现的组件或更高的 `specVersion` 显示 `upgrade_required` 卡片；出现第二个独立发布的消费者时，以新 ADR 迁移归属 |
+| 规格类型与校验器只有一份：只有桌面应用消费时在 `examples/desktop-bot-app/src/widgets/`；TSX 只 `import type`；渲染代码不进入 `packages/*` | Host 边界只校验一次；QuickJS bundle 保持轻量（ADR-052 D3）；UI 与渲染留在 `packages/*` 之外（ADR-052 §4），共享的 schema 只有一个来源 | 渲染器按 `component` 分派，遇到未实现的组件或更高的 `specVersion` 显示 `upgrade_required` 卡片；出现第二个消费者时，把规格与校验器原样迁到 `@byok-sdk/protocol` 的子路径（ADR-056 D2），应用直接引用该子路径，不留副本 |
 | 规格只携带语义：`variant`、`size`、布局提示、`{label, url}` 链接；模型定义的 `form` 只含 `select`、`toggle` 这类预设选项字段；没有颜色、字体、样式、图片、HTML、表达式、自由输入、掩码或秘密字段 | I1：模型生成的 widget 收集不到凭据；外链只经 `links.ts`；外观由 `ui` 层 token 决定（ADR-052 D6） | 需要强调就用 `variant`；需要用户选择就给预设选项；确需自由输入时，由 Host 拥有的非秘密表单定义提供，模型按 id 引用；凭据只走 Keys 流程；需要链接就给 `{label, url}`，渲染前用 `parseAllowedExternalUrl` 判定，被拒的显示为纯文本；`text` 用 markdown 子集，渲染时 `html`、`images`、`links` 均为 `false` |
 | finance 数值只来自同一 task 中嵌入式 Host 经同进程 daemon 有界索引读取的根 agent、`exposure: 'direct'` Host MCP 数据工具结果且须显式 `isError === false`（`tasks.activity` 仅用于展示）；finance props 不含数值；Host 不按 adapter 解码；索引溢出或不可用、存在无法排除相等的同 `{server, tool}` 候选 `tool_use`、载荷省略（含已带 `spill`）、信封非规范或 `isError` 为 `true`/缺省时拒绝；不宣称并行兄弟调用因果边界 | 每个数字可追溯到一次明确成功（`isError === false`）的数据工具输出；观测源与投影各自单一权威；数据不出本进程且不污染密封任务；校验时已记录条目内无法证明唯一或结果未确立成功时 fail closed，不静默清除、不猜测 | 嵌入式 Host 经 `Daemon` 进程内同步读/等待方法解析；数据工具设为 `direct` 暴露、由根 agent 调用，返回规范 `CallToolResult`，每次只带一个组件的一份合法快照（D7.6）。整个事件须小于 64 KiB，选取子对象的 `pointer` 不减少事件字节数；模型以 `{server, tool, input}` 引用，遇索引溢出、重启或校验时已记录重复调用（`snapshot_ref_ambiguous`）在下一 Turn 的新 task 重试；`search` 暴露、缺 `mcp` 身份的引擎与成功时固定省略 `isError` 的引擎不靠重试恢复（须改 `direct` 或补 adapter 规范投影/显式成功标志）；远程 SaaS Host 须另立协议 ADR |
 | widget 条目的唯一权威是 Host 的 widget 记录；工具结果不另存表；UI 草稿只在 `store.ts`，按 widgetId 存放 | 单一事实来源；List 回收单元格时草稿不丢失 | 需要旧 snapshot 时读 widget 记录；需要表单状态时读 store 中按 widgetId 存放的草稿 |
 | 每个组件在所有状态下总高度相同：提示行在每种状态都占位，`loading` 与 `ready` 的主体等高；锚点基数在第一个 rev 写入时确定 | 视口内的状态切换与 rev 替换不移动阅读位置（NSH List 只补偿视口上方的行）；没有 input 条目的 Turn 也有稳定位置 | 状态差异放在固定高度的提示行与主体内部，不改变卡片高度；验收在真 NSH List 中比较切换前后卡片与下一行的 Y 坐标 |
 | spec v1 的封闭词表（D7）：`MetricKind` 封闭且必填，指标 id 由快照声明。finance 快照必带 `asOf`，固定成员对象不接受多余的键。报告期与报表类型随报表快照提供，finance props 没有 `asOf`，`metric_compare` props 没有 `period`、`against`。tabs 子块不含 `choice`、`form`、`confirm_action` | 指标只按其显式 kind 格式化，缺失或未知的 kind 被拒绝，始终不从 id 推断。数字的日期和报表期间只来自数据工具。快照原样复制，只含声明的成员。每个 widget 只有一个操作面，草稿按 widgetId 存放（D2） | 数据工具新增指标时直接返回唯一的 id、label 和合法的 kind，并填齐对应的值映射。数据工具在快照中返回 `asOf` 和组件需要的报表类型及期间，模型按 id 选指标。数据工具直接返回快照形状，或用 `pointer` 指向形状正确的子对象。需要交互时把操作放进单独的 widget |
-| 交互只经 `k8.act`，带 UI 生成并复用的 actionKey；`k8.answer` 删除并把 `bridgeVersion` 升到 3；同一 `(widgetId, action)` 只接受一次，由 Host 在同一事务中绑定；不可逆动作先在 UI 确认；审批仍走 `activity.*` | 一条交互路径，重试幂等；新旧 shell 与 Host 互相拒绝；审批保留独立的安全路径 | 回答 question 用 `k8.act`（`itemKey: q<id>`、`action: 'answer'`）；widget 动作用 `k8.act`（`itemKey: w<id>`），不可逆的先弹 `alertdialog`；Turn 进行中提交的动作排队成为下一个 Turn |
+| 交互只经 `k8.act`，带 UI 生成并复用的 actionKey；`k8.answer` 删除并把 `bridgeVersion` 升一版；同一 `(widgetId, action)` 只接受一次，由 Host 在同一事务中绑定；不可逆动作先在 UI 确认；审批仍走 `activity.*` | 一条交互路径，重试幂等；新旧 shell 与 Host 互相拒绝；审批保留独立的安全路径 | 回答 question 用 `k8.act`（`itemKey: q<id>`、`action: 'answer'`）；widget 动作用 `k8.act`（`itemKey: w<id>`），不可逆的先弹 `alertdialog`；Turn 进行中提交的动作排队成为下一个 Turn |
 | `render_widget` 只经 `DaemonConfig.hostReservedToolsets` 登记为 task-scoped host toolset，不写逐 adapter 代码，不为不支持 `mcpToolsets` 的引擎回退；每次调用与重试都用新断言，经 #2559 的单一验证入口核对冻结的 offer | 一种工具声明机制；每次调用都绑定到仍被授权的 task；cancel 或 End 之后不再接纳调用 | 新引擎声明 `mcpToolsets` 即可获得该工具；audience 固定为 `byok-desktop-widgets`；task 绑定经 [#2559](https://github.com/Ancienttwo/byok-sdk/issues/2559) 的 `host-mcp-task-context` 通道落地 |
 
 ## 4. 不在本 ADR 内
@@ -548,6 +548,7 @@ O5 原位更新的 fixture：
 - #2462 的打包与 Electron cutover 本身。
 - 新增 D2 能力。
 - 对话回复 `MarkdownView` 的默认 `html`、`images` 选项。它早于本 ADR 存在（`nsh-app/src/ui/MarkdownView.tsx:24-39`），回复中可以出现 `data:` 图片，ADR-052 D2 已承接该解析面。是否同样关闭，由 NSH UI 层另行决定（调研 §7）。
+- 多块研报（引用本 ADR widget 的布局、叙述与单块重试）：见 [ADR-056](./ADR-056-desktop-dynamic-reports.md)。
 
 ## 5. Owner 问题与裁定
 
@@ -563,3 +564,10 @@ O1–O4 已由 Owner 于 2026-11-27 裁定（[决议记录](https://github.com/A
 - **D7（已裁定）**：spec v1 初版依据 Owner 的 artifact 导出，在 [#2613](https://github.com/Ancienttwo/byok-sdk/pull/2613) 落地，见 D7。
 - **Finance 快照（已裁定，2026-12-01）**：Owner 在 [#2554 的决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2554#issuecomment-7311327435) 确认 D7.4 的快照形状，取代 Q9 原裁定。`specVersion` 保持 1。#2554 S2a（[#2638](https://github.com/Ancienttwo/byok-sdk/pull/2638)）先合并，只启用 base 目录，因此 S2b 启用 finance 前无需迁移。决议要求本 ADR 修订（[#2648](https://github.com/Ancienttwo/byok-sdk/pull/2648)）另经 Owner 授权后合并，S2b 随后推进。S2b 按本修订更新 schema 与 fixture，Host 沿用 D5 与 O4 校验并原样复制快照。S2b 合并前可直接回退本 ADR 修订；S2b 合并后须先回退 S2b。
 - **OQ1（D5 观测源，已裁定：进程内观测索引，2026-11-30）**：在 [#2554](https://github.com/Ancienttwo/byok-sdk/issues/2554) 裁定以同进程 daemon 有界 per-task MCP 观测索引为 `snapshotRef` 唯一来源，`server.tasks.activity` 仅用于展示，取代 `8362a3928` 版 D5 原「记录位置」（`server.tasks.activity`）规则（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2554#issuecomment-7276962355)）。仅适用于嵌入式 Host；溢出或重启使索引不完整/不可用，报 `snapshot_ref_unavailable`；接受「仅覆盖已被索引记录的事件、不证明并行兄弟调用边界」的限制，取代 `#2558` R2 进度边界。SDK 侧拆为 [#2626](https://github.com/Ancienttwo/byok-sdk/issues/2626)（`packages/**`），与本修订共同阻塞 `#2554` S2b。
+
+## 修订（2026-12-04，[#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704) 规格归属规则）
+
+依据：Owner 2026-12-04 对 D13 与 L1 归属的决定（[D13 决议](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399706040)、[D8 决议](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399718666)）与 [ADR-056](./ADR-056-desktop-dynamic-reports.md) D2。
+
+- D3、§3 第二行：原文否决 `packages/widget-spec` 的理由是「达不到『第二个独立发布的消费者』这一建包条件」，并写「出现第二个独立发布的消费者时，以新 ADR 迁移归属」。改为一条不变量：UI 与渲染代码不进 `packages/*`；不含 UI 的 schema 或校验器，有不止一个消费者时放进 `@byok-sdk/protocol` 的子路径，不新建包。widget 规格目前只有桌面应用一个消费者，仍留在 `examples/desktop-bot-app/src/widgets/`；其余条款不变。
+- §4：新增指向 ADR-056 的一行。
