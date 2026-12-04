@@ -1,6 +1,7 @@
 import type { AskUserAction, ConfirmableAction, InputImageBlobRef } from '@byok-sdk/protocol';
 import { sealAtBoundary, validateInputImages, type Authority, type BatchTurn, type CoalesceState } from './coalesce.js';
 import { ThreadError, type ThreadsState } from './threads.js';
+import type { WatchCard } from './watches.js';
 
 /**
  * Turn rows and the rows that a Turn makes, as pure rules (#739 D1). The functions change only the rows
@@ -12,12 +13,13 @@ export function json(value: unknown): Json { return JSON.parse(JSON.stringify(va
 
 /**
  * Where a Turn comes from. `thread_open` is the first Turn of a thread that an `open_thread` action opened; `forward` is a
- * Turn that a Bot's `forward_to_thread` action made (ADR-057 D3, D4b). An owner forward is a `user` Turn.
+ * Turn that a Bot's `forward_to_thread` action made (ADR-057 D3, D4b). An owner forward is a `user` Turn. `watch` reports the
+ * hits of one watch in its standing thread (ADR-059 D7).
  */
 export type TurnSource = 'user' | 'continuation' | 'answer' | 'action_result' | 'routine' | 'room_slot' | 'bot_request' | 'bot_reply'
-  | 'thread_open' | 'forward';
+  | 'thread_open' | 'forward' | 'watch';
 export const TURN_SOURCES: readonly TurnSource[] = ['user', 'continuation', 'answer', 'action_result', 'routine', 'room_slot', 'bot_request',
-  'bot_reply', 'thread_open', 'forward'];
+  'bot_reply', 'thread_open', 'forward', 'watch'];
 /** The message a forward Turn quotes (D4b): an owner input (`inputId`) or the Bot reply of Turn `turnId`. Never a copy of it. */
 export interface MessageRef { turnId: string; inputId?: string }
 export interface Turn {
@@ -87,6 +89,8 @@ export interface Card {
   threadClosed?: true;
   /** Set when the run ended with `CONNECTOR_OUTCOME_UNKNOWN`. */
   runEnd?: CardRunEnd;
+  /** ADR-059 D9: a `watch_*` card. The connector writes this Worker copy; its success writes the ledger's watch row. */
+  watch?: WatchCard;
 }
 /** `closed`: the owner closed the question's thread before an answer (D4a). A later answer refuses with `thread_closed`. */
 export interface Question { id: string; turnId: string; value: AskUserAction; answer?: string; closed?: true }

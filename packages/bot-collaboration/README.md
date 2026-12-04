@@ -259,16 +259,17 @@ await bot.closeThread(trip);
 
 - `threads(botId)` lists a Bot's threads. `origin` is `main` (one per Bot,
   never closed), `owner` (`openThread`), `bot` (the `open_thread` action),
-  `delegation` (the delegate's side of a cross-Bot request) or `routine` (one
-  per routine).
+  `delegation` (the delegate's side of a cross-Bot request), `routine` (one
+  per routine) or `watch` (one per watch).
 - `openThread` creates the thread only and returns its id; the same
   `requestId` returns the same thread. The first message is an ordinary
   `input`.
 - Each thread is a mailbox. Inputs coalesce per thread. A Turn's ContextPack,
   refused actions, questions, cards and `cancel_delegation` choices come from
   its own thread. An `answer` stays in its question's thread.
-- `closeThread` refuses `main` (`main_thread`) and an active routine's thread
-  (`routine_open`). Queued Turns are cancelled, the running Turn finishes but
+- `closeThread` refuses `main` (`main_thread`), an active routine's thread
+  (`routine_open`) and a watch's thread until the watch is removed
+  (`watch_open`). Queued Turns are cancelled, the running Turn finishes but
   its new Turns, threads and forwards are refused with `thread_closed`, cards
   expire, questions close, the thread's delegations are cancelled and its open
   batch is dropped. `reopenThread` restores only the thread. An input to a
@@ -288,6 +289,42 @@ await bot.closeThread(trip);
   `threadStatus(thread, facts)` and the host-kit `threadFacts`.
 - IM carries only `main`. Pass `threadLink` in `ChannelOptions` to send a
   notice with the thread's title and link for the other threads.
+
+## Watches (ADR-059)
+
+A watch tells the owner when one number meets one condition. The checks run on
+a Worker in the owner's Cloudflare account (`@byok-sdk/watch-worker`); K8 keeps
+the watch rows, the hit Turns and the cards. The spec chapter is
+[K8 watches](../../docs/spec.md#k8-watches-adr-059).
+
+```ts
+const bot = new BotCollaboration(server, ledger, {
+  ...options,
+  watches: {
+    catalog,                       // the template's WatchCatalog
+    facts: () => ({ connection, secrets, status }), // kept in memory by the Host
+    dryRun: config => reader.dryRun(config),
+  },
+});
+// @byok-sdk/watch-worker/inbox acknowledges a page only after commit resolves.
+const reader = createWatchInboxReader({ binding, inboxKey, commit: async hits => { await bot.recordWatchHits(binding.bindingId, hits); } });
+```
+
+- While `facts().connection` is `connected`, the Bot can propose
+  `watch_create`, `watch_update`, `watch_pause`, `watch_resume` and
+  `watch_remove`. A create or update is dry-run on the Worker before the owner
+  sees its card, and the card shows the preview and the usage estimate. A
+  confirmed card writes the watch row; the Host makes the Worker admin write
+  through its custody role.
+- A Bot has at most 8 watches. Each has its own `watch` thread named by its
+  title. `setWatchState(watchId, state)` pauses, resumes or removes one
+  without a Turn; removing it closes its thread.
+- `recordWatchHits` is the only entry for hits and is idempotent per
+  `(bindingId, generation, seq)`. Each watch has at most one open hit Turn,
+  which can only reply, ask the owner and set a status note.
+- A Turn's ContextPack carries a `watches` section with the connection, the
+  sources and the Bot's watches. A Topology H switch export is refused with
+  `watch_topology_unsupported` while a watch is live.
 
 ## Reply visibility
 
@@ -330,8 +367,9 @@ example when the daemon stops before its outcome commits.
 
 ## Ledger compatibility
 
-The K8 ledger is format 4 (`K8_FORMAT`, #2712): every Bot has its `main`
-thread and every Turn its `threadId`. A format 3 ledger is refused at open with
+The K8 ledger is format 6 (`K8_FORMAT`): every Bot has its `main` thread and
+every Turn its `threadId` (#2712), collaboration state may hold watches
+(ADR-059), and a confirmed card holds its connector run (ADR-058 D4). A ledger of an earlier format is refused at open with
 `HostStoreFormatError` and left unchanged; there is no migrator. Open a new
 ledger file at a new path.
 

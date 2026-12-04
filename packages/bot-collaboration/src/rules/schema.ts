@@ -7,6 +7,7 @@ import type { Autonomy } from './autonomy.js';
 import { openDelegations, type DelegationView } from './delegation.js';
 import { RUN_DEADLINE_MAX_MS, RUN_DEADLINE_MIN_MS } from './cards.js';
 import { forwardRefs, forwardTargets, NEW_THREADS, type Thread } from './threads.js';
+import { isWatchAction, WATCH_RUN_DEADLINE_MS, watchBranches, type WatchConnection, type WatchContext, type WatchesState } from './watches.js';
 
 /**
  * The frozen Bot Turn prompts and result schema as pure rules (#739 D1). The functions read only the
@@ -25,6 +26,8 @@ export interface ContextBot {
  */
 export interface ContextState extends DelegationView {
   readonly threads: Readonly<Record<string, Thread>>;
+  /** ADR-059: the watch rows. A Bot's live watches are the `watch_*` enums and the ContextPack `watches` list. */
+  readonly watches?: WatchesState;
   readonly turns: Readonly<Record<string, Pick<Turn, 'botId' | 'threadId'>>>;
   team: Pick<RoomsState, 'rooms' | 'rounds' | 'seats'> & {
     bots: Readonly<Record<string, ContextBot>>; notes: Array<{ id: string; text: string }>;
@@ -63,8 +66,12 @@ export const DEFAULT_CONFIRMABLE: readonly [ConfirmableSpec] = [{ action: 'send_
 /** The protocol fragment of the offered branches. The run deadline is Host policy and never enters the schema. */
 const confirmableFragment = (specs: readonly ConfirmableSpec[]) =>
   f.confirmableAction({ actions: specs.map(({ action, draft }) => ({ action, draft })) as [{ action: string; draft: ResultSchema }, ...{ action: string; draft: ResultSchema }[]] });
-/** The run deadline of `action` in a checked offer, or undefined when the offer has no such branch. */
+/**
+ * The run deadline of `action` in a checked offer, or undefined when the offer has no such branch. K8's own `watch_*`
+ * branches (ADR-059 D9) are never in an offer and always run for `WATCH_RUN_DEADLINE_MS`.
+ */
 export function runDeadlineOf(offer: CheckedOffer | undefined, action: string): number | undefined {
+  if (isWatchAction(action)) return WATCH_RUN_DEADLINE_MS;
   return (offer?.confirmable ?? DEFAULT_CONFIRMABLE).find(spec => spec.action === action)?.runDeadlineMs;
 }
 /**
@@ -110,6 +117,8 @@ export function outcomeOffer(offer: OutcomeOffer): CheckedOffer {
         throw new Error(`Confirmable action ${action} needs runDeadlineMs from ${RUN_DEADLINE_MIN_MS} to ${RUN_DEADLINE_MAX_MS}`);
       }
     }
+    // ADR-059 D9: K8 declares the `watch_*` branches itself from the Host's watch facts.
+    for (const spec of confirmable) if (isWatchAction(spec.action)) throw new Error(`The confirmable action ${spec.action} is K8's own watch branch`);
     // The protocol checks each draft: the K7 subset and a finite bound.
     composeBotTurnOutcomeSchema({ confirmable_action: confirmableFragment(confirmable) });
   }
@@ -156,18 +165,55 @@ const PROMPT_LINES: ReadonlyArray<ReadonlyArray<readonly [readonly string[] | nu
   [[['speech'], 'In a room, speak only with speech: post or pass. Never infer calls from text.']],
   [[['room_call'], 'Use room_call only for a structured request to room members.']],
 ];
-/** The Bot Turn prompt. Given `actions`, it keeps only the sentences for every Bot Turn and for those actions. */
-export function systemPrompt(actions?: readonly string[]): string {
-  return PROMPT_LINES.map(line => line.filter(([names]) => !actions || !names || names.some(name => actions.includes(name)))
+/**
+ * ADR-059 D9: the one source of how a Bot sets up watches. It is part of the prompt of every Bot Turn of a Host with watches
+ * except a hit Turn, on every runtime; there is no skill pack and no watch tool. `connected` lines go with the `watch_*`
+ * branches, the others with any other connection state.
+ */
+const WATCH_PROMPT: Readonly<Record<'any' | 'connected' | 'other', readonly string[]>> = {
+  any: [
+    'Watches: when the owner wants to hear when a number reaches a condition, prefer a watch to a scheduled routine.',
+    "A watch checks on the owner's own Cloudflare Worker, also while this computer is off, and costs no model tokens until it hits.",
+    'ContextPack.watches lists the connection, the data sources with their cadence, sessions and secrets, and your watches.',
+    'Never ask for, accept or repeat a Cloudflare token or an API key. If one is pasted, do not use it and point to Settings.',
+  ],
+  connected: [
+    'Propose watch_create, watch_update, watch_pause, watch_resume or watch_remove. Use only the listed sources and their params.',
+    'Set every from how often the source really changes and what the owner needs, never below the source cadence; a daily source uses release.',
+    'Prefer the source sessions as window. Use sustain 2 or more for prices, and always a cooldown.',
+    'Ask one question when the level, the instrument or the scope is unclear. Never guess a level.',
+    'A source secret that is not in_worker blocks the watch: ask the owner to add it in Settings when missing, or propose cloudflare_put_secret when in_custody.',
+    'The Host dry-runs each create and update before the owner sees a card. A failed dry run comes back as a rejected action with its code.',
+    "Usage figures are estimates from Cloudflare's published free tier, not measurements. Do not suggest a paid plan unless the owner asks.",
+  ],
+  other: [
+    'With connection none, say in one sentence what connecting gives and point the owner to the Cloudflare card in Settings.',
+    'If the owner does not connect, offer a scheduled routine instead, and say that each run is a model call that costs tokens.',
+    'With connection upgrade_needed, watches cannot change until the owner upgrades the Worker in Settings.',
+    'With connection unsupported, this Host cannot run watches: offer a scheduled routine.',
+  ],
+};
+/**
+ * The Bot Turn prompt. Given `actions`, it keeps only the sentences for every Bot Turn and for those actions. Given `watch`,
+ * the connection state of a Host with watches, it adds the watch guidance (ADR-059 D9).
+ */
+export function systemPrompt(actions?: readonly string[], watch?: WatchConnection): string {
+  const base = PROMPT_LINES.map(line => line.filter(([names]) => !actions || !names || names.some(name => actions.includes(name)))
     .map(([, sentence]) => sentence).join(' ')).filter(Boolean).join('\n');
+  if (watch === undefined) return base;
+  return [base, ...WATCH_PROMPT.any, ...(watch === 'connected' ? WATCH_PROMPT.connected : WATCH_PROMPT.other)].join('\n');
 }
 export const SYSTEM_PROMPT = systemPrompt();
+/** The longest Bot Turn prompt: the instruction minimum (`minimumInstructionBytes`) of a Host with watches bounds it. */
+export const SYSTEM_PROMPT_MAX = [systemPrompt(undefined, 'connected'), systemPrompt(undefined, 'none')]
+  .reduce((a, b) => Buffer.byteLength(a, 'utf8') >= Buffer.byteLength(b, 'utf8') ? a : b);
 /**
- * The actions that a Bot Turn prompt names (#881). When the offer narrows the Turn actions, the prompt names only the
- * actions of the Turn's frozen schema, in both team modes. Otherwise it is `SYSTEM_PROMPT`.
+ * The actions that a Bot Turn prompt names (#881). When the offer narrows the Turn actions, or the Turn is a watch hit whose
+ * schema has only replies and questions (ADR-059 D7), the prompt names only the actions of the Turn's frozen schema, in both
+ * team modes. Otherwise it is `SYSTEM_PROMPT`.
  */
-export function promptActions(schema: ResultSchema, offer?: CheckedOffer): readonly string[] | undefined {
-  return offer?.actions?.turn ? Object.keys(schema.properties ?? {}) : undefined;
+export function promptActions(schema: ResultSchema, offer?: CheckedOffer, turn?: Pick<Turn, 'source'>): readonly string[] | undefined {
+  return offer?.actions?.turn || turn?.source === 'watch' ? Object.keys(schema.properties ?? {}) : undefined;
 }
 
 export const ROOM_SYSTEM_PROMPT = `You are a room member. Use submit_result for this seat.
@@ -192,13 +238,19 @@ function forwardFragment(state: ContextState, turn: Turn | undefined): BotTurnOu
   return refs.length && targets.length
     ? { forward_to_thread: f.forwardToThread({ messageRefs: refs as unknown as NonEmptyIds, threadIds: targets as unknown as NonEmptyIds }) } : {};
 }
-/** `routines` are the Bot routine views of the K4 routine rows. */
+/**
+ * `routines` are the Bot routine views of the K4 routine rows. `watch` is the Host's watch context: while connected, it adds
+ * the `watch_*` branches (ADR-059 D9). A `watch` Turn gets only `ask_user` and `status_note` (D7).
+ */
 export function outcomeSchema(botId: string, state: ContextState, turn?: Turn, models: readonly string[] = ['default'], routines: readonly ContextRoutine[] = [],
-  offer?: CheckedOffer) {
+  offer?: CheckedOffer, watch?: WatchContext) {
   const owned = routines.filter(r => r.owner === botId && r.lifecycle !== 'completed'), ids = owned.map(r => r.id);
   const updatable = owned.filter(r => !r.definition?.sealed).map(r => r.id);
   const timeZones = (offer?.timeZones ?? DEFAULT_TIME_ZONES) as unknown as NonEmptyIds;
-  const fragments: BotTurnOutcomeFragments = turn?.source === 'room_slot' ? (() => {
+  const confirmable = [...offer?.confirmable ?? DEFAULT_CONFIRMABLE, ...watchBranches(state, botId, watch, turn)];
+  if (confirmable.length > CONFIRMABLE_MAX) throw new Error(`An offer with its watch branches has at most ${CONFIRMABLE_MAX} confirmable actions`);
+  // ADR-059 D7: a hit Turn only replies and asks, whatever the offer allows. Its data can never drive an effect.
+  const fragments: BotTurnOutcomeFragments = turn?.source === 'watch' ? allow({ ask_user: f.askUser() }, offer?.actions?.turn) : turn?.source === 'room_slot' ? (() => {
     const seat = state.team.seats[turn.id]!, room = state.team.rooms[state.team.rounds[seat.roundId]!.roomId]!;
     const members = room.members.filter(id => !inactive(state.team.bots[id]));
     return { speech: f.speech(), ...(members.length ? { room_call: f.roomCall({ members: members as unknown as NonEmptyIds }) } : {}) };
@@ -208,7 +260,7 @@ export function outcomeSchema(botId: string, state: ContextState, turn?: Turn, m
     ...(turn?.refusalReport ? {} : { delegate: f.delegate({ to: [botId, ...Object.values(state.team.bots)
       .filter(b => b.id !== botId && !inactive(b) && personaApplied(state, b)).map(b => b.id)] }) }),
     ask_user: f.askUser(),
-    confirmable_action: confirmableFragment(offer?.confirmable ?? DEFAULT_CONFIRMABLE),
+    confirmable_action: confirmableFragment(confirmable),
     create_routine: f.createRoutine({ localIds: ['new_routine_1'], timeZones }),
     ...(updatable.length ? { update_routine: f.updateRoutine({ routineIds: updatable as unknown as NonEmptyIds, timeZones }) } : {}),
     ...(ids.length ? { cancel_routine: f.cancelRoutine({ routineIds: ids as unknown as NonEmptyIds }) } : {}),

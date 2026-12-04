@@ -3,12 +3,14 @@ import { stateOf } from './model.js';
 import { cardCallDue, cardRunning } from './rules/cards.js';
 import type { BotRoutine } from './routines.js';
 import { routineThreadId, type QueueItem, type ThreadFacts } from './rules/threads.js';
+import { watchThreadFact, type WatchFacts } from './rules/watches.js';
 
 /**
  * The facts of `threadStatus` (ADR-057 D6) from one ledger snapshot: the K8 rows of the thread and the K4 intents of its
- * Bot's writer queue. A Host builds them here and never stores the status.
+ * Bot's writer queue. A Host builds them here and never stores the status. `watches` are the Host's watch facts: a watch
+ * thread's idle reason reads its last status read (ADR-059 D7).
  */
-export function threadFacts(ledger: LedgerState, threadId: string, viewer: string, routines: readonly BotRoutine[]): ThreadFacts {
+export function threadFacts(ledger: LedgerState, threadId: string, viewer: string, routines: readonly BotRoutine[], watches?: WatchFacts): ThreadFacts {
   const state = stateOf(ledger.application), thread = state.threads[threadId]!;
   const turns = Object.values(state.turns).filter(turn => turn.threadId === threadId);
   const inThread = (turnId: string) => Object.hasOwn(state.turns, turnId) && state.turns[turnId]!.threadId === threadId;
@@ -38,6 +40,7 @@ export function threadFacts(ledger: LedgerState, threadId: string, viewer: strin
   const nextRunAt = routine && routine.lifecycle !== 'completed'
     ? Object.values(ledger.routines).find(row => row.definition.id === routine.id)?.next?.availableAt : undefined;
   const viewed = state.threadViews[threadId]?.[viewer];
+  const watch = thread.origin === 'watch' ? watchThreadFact(state, threadId, watches) : undefined;
   return {
     turns: turns.map(turn => ({ id: turn.id, status: turn.status, ...(turn.conclusion === undefined ? {} : { conclusion: turn.conclusion }),
       ...(turn.blockedReason === undefined ? {} : { blockedReason: turn.blockedReason }), ...(turn.endSeq === undefined ? {} : { endSeq: turn.endSeq }),
@@ -50,6 +53,7 @@ export function threadFacts(ledger: LedgerState, threadId: string, viewer: strin
     ...(running ? { running: running.id } : {}),
     ahead,
     ...(typeof nextRunAt === 'number' ? { nextRunAt } : {}),
+    ...(watch ? { watch } : {}),
     ...(viewed === undefined ? {} : { lastViewedSeq: viewed }),
   };
 }

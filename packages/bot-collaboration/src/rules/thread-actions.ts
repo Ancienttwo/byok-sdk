@@ -18,6 +18,8 @@ export type ThreadAccept = (action: string, work: () => void) => void;
 /** The rows that the thread actions read and change. */
 export interface ThreadActionState extends DelegationState, ThreadsState {
   cards: Record<string, Card>; questions: Record<string, Question>; sequence: number;
+  /** ADR-059: a watch's thread closes only with its removal. */
+  watches?: { readonly rows: Readonly<Record<string, { readonly threadId: string; readonly state: string }>> };
 }
 
 /** A Turn whose thread the owner closed takes no new Turn, thread, forward, question or card (D4a). */
@@ -143,8 +145,10 @@ export interface CloseFacts {
  * D4a: closes a thread and disposes of what is open in it. Queued Turns go through the cancel arbitration: one with no K4
  * intent ends `cancelled` here, and one whose intent was not submitted is in `cancel` for the Host's K4 cancel. A Turn
  * already running finishes. Pending cards expire, the external action of a confirmed card ends as cancelled (ADR-058 D4),
- * open questions close, the thread's open batch is discarded, and the open delegations that this thread started are cancelled; `deliver` asks the Host to deliver those cancels. `main`
- * refuses, and so does a routine thread whose routine is open (`routineOpen`). A closed thread is a no-op.
+ * open questions close, the thread's open batch is discarded, and the open delegations that this thread started are
+ * cancelled; `deliver` asks the Host to deliver those cancels. `main` refuses, and so does a routine thread whose routine
+ * is open (`routineOpen`) and a watch thread whose watch is not removed (ADR-059 D1: removing the watch closes it). A closed
+ * thread is a no-op.
  */
 export function closeThread(state: ThreadActionState, threadId: string, now: number, facts: CloseFacts, publish: Publish, routineOpen: boolean):
   { cancel: string[]; deliver: boolean } {
@@ -152,6 +156,9 @@ export function closeThread(state: ThreadActionState, threadId: string, now: num
   if (thread.origin === 'main') throw new ThreadError('main_thread', 'The main thread never closes');
   if (thread.state === 'closed') return { cancel: [], deliver: false };
   if (thread.origin === 'routine' && routineOpen) throw new ThreadError('routine_open', 'End the routine before its thread closes');
+  if (thread.origin === 'watch' && Object.values(state.watches?.rows ?? {}).some(row => row.threadId === threadId && row.state !== 'removed')) {
+    throw new ThreadError('watch_open', 'Remove the watch before its thread closes');
+  }
   thread.state = 'closed'; thread.closedAt = now;
   discardThreadBatch(state, threadId);
   const inThread = (turnId: string) => Object.hasOwn(state.turns, turnId) && state.turns[turnId]!.threadId === threadId;

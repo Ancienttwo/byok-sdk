@@ -1158,6 +1158,70 @@ tier Cloudflare stops the service until the daily reset at 00:00 UTC, and hits
 already in the inbox are kept; whether to subscribe to a paid plan is the
 user's decision. The Bot never suggests subscribing.
 
+### K8 watches (ADR-059)
+
+In `@byok-sdk/bot-collaboration` a watch is a K8 record, not a K4 routine. A
+Topology L Host passes `BotOptions.watches` (`WatchOptions`): its template's
+`catalog` (checked with `checkWatchCatalog`), a synchronous `facts()` that
+returns the connection (`none`, `connected` or `upgrade_needed`), each catalog
+secret's state (`in_worker`, `in_custody` or `missing`) and the last validated
+`/v1/status`, and `dryRun(config, signal)` on the bound Worker
+(`dryRunTimeoutMs`, default 30 s). A Topology L Host that reports the
+connection `unsupported` is refused with `watch_topology_unsupported`.
+
+- **Records.** `Watch { id, botId, threadId, version, config, state, createdAt }`
+  with `state` `active`, `paused` or `removed`. Each watch has one standing
+  thread with origin `watch` (`watchThreadId(botId, watchId)`), titled by
+  `config.title`; an update renames it. A Bot has at most `BOT_WATCH_MAX` (8)
+  watches that are not removed, counting creates waiting for their dry run or
+  their owner's decision (`watch_limit`). A removed row stays removed; a write
+  with a version below the row's is ignored. K8 does not store the Worker's
+  run status: `facts()` supplies it at each read.
+- **Proposals.** The `watch_create`, `watch_update`, `watch_pause`,
+  `watch_resume` and `watch_remove` confirmable branches are K8's own. A Host
+  offer that names one is refused at construction. They are offered only while
+  the connection is `connected`, never on a watch or room Turn, and their draft
+  schemas come from `watchDraftSchemas`. When a Turn proposes one, K8 runs
+  `checkWatchConfig`, refuses `watch_secret_missing:<name>` for a source secret
+  that is not `in_worker`, and refuses `watch_not_found` for a watch the Bot
+  does not own. A create or an update is then dry-run once on the Worker
+  outside the transaction; the card carries the config, the preview (value,
+  data time, whether the condition holds, next check) and the
+  `projectWatchUsage` estimate. A failed dry run records
+  `watch_dry_run_failed:<code>` (`watch_dry_run_timeout`, `watch_unreachable`
+  without a code) as a rejected action. A pause, a resume or a remove gets its
+  card at once. A confirmed card writes the watch row in its settle
+  transaction; the Worker admin write runs through the custody role.
+- **Owner changes.** `watchRows(botId?)` and `liveWatches(botId)` read the
+  rows. `setWatchState(watchId, state, ...by)` pauses, resumes or removes a
+  watch without a Turn; the Host then makes the Worker admin write. Removing a watch closes its thread with the
+  ADR-057 D4a disposition; `closeThread` refuses a watch thread with
+  `watch_open` until its watch is removed.
+- **Hits.** `recordWatchHits(bindingId, hits)` is the only entry for inbox
+  hits; the Host calls it with each page and acknowledges the page only after
+  it resolves. K8 keeps a cursor per binding and generation, so a resent hit
+  and a hit of an older generation change nothing; a newer generation starts
+  its own cursor. A hit of a removed, superseded (older version) or unknown
+  watch, or of an inactive Bot, is audited and dropped. Each watch has at most
+  one open hit Turn (`source: 'watch'`, Bot authority, autonomous priority) in
+  its thread: hits join it while it has not been submitted and holds hits of
+  the same version, and otherwise wait for the next one. A waiting hit is
+  checked again before it joins a Turn; once its watch is paused, removed or
+  at another version, or its Bot is inactive, it is audited and dropped. A hit row is dropped when its Turn concludes. The Turn's
+  request is rendered by the Host from the confirmed config, the catalog and
+  the numbers only, with each value's data time and check time in the source
+  zone. A hit Turn offers only `reply`, `ask_user` and `status_note`.
+- **ContextPack.** A Turn other than a room seat gets a `watches` section:
+  the connection, the catalog sources (label, unit, params, cadence, sessions,
+  release and secret states) and the Bot's watches with their config and,
+  when the status reports the same version, their run status. The system
+  prompt adds the watch guidance for the connection; a hit Turn gets none.
+- **Status.** An idle watch thread's reason is
+  `{ kind: 'watch', state, health?, lastCheckedAt?, nextCheckAt? }` from the
+  row and the Host's status.
+- **Topology H.** The owner switch export refuses a ledger with a live watch,
+  a pending hit or a pending dry run with `watch_topology_unsupported`.
+
 ### K4 Host reply transaction
 
 The Host execution core exposes `consumeMessage` for the server's
@@ -2977,7 +3041,8 @@ threads and keeps one Agent, one home and one writer queue: the threads of a
 Bot run one Turn at a time, and parallel work happens between Bots.
 
 - **Thread record.** `Thread { id, botId, title, origin, state, parentThreadId?, createdAt, closedAt? }`,
-  with `origin` one of `main`, `owner`, `bot`, `delegation` and `routine` and
+  with `origin` one of `main`, `owner`, `bot`, `delegation`, `routine` and
+  `watch` and
   `state` `open` or `closed`. Every Turn except a room seat carries a
   `threadId` set at insert. Each Bot has exactly one `main` thread
   (`mainThreadId(botId)`), created with the Bot and never closed. Each routine
@@ -2991,7 +3056,8 @@ Bot run one Turn at a time, and parallel work happens between Bots.
   expire, a confirmed card's external action ends as `cancelled` (ADR-058 D4),
   questions close, the thread's own delegations are cancelled, the open
   batch is dropped). `main` refuses with `main_thread`; a routine's thread
-  refuses with `routine_open` while the routine is active. `reopenThread`
+  refuses with `routine_open` while the routine is active, and a watch's thread
+  refuses with `watch_open` until the watch is removed. `reopenThread`
   restores only the thread. `markThreadViewed` records the ledger sequence that
   `ready_for_review` compares with. `forward(ref, { botId, threadId, note?, body? })`
   quotes one message into a thread as a new root, once per `(ref, thread)`; a
@@ -3020,9 +3086,11 @@ Bot run one Turn at a time, and parallel work happens between Bots.
   external action has not ended makes its thread `working` with reason
   `{ kind: 'action', cardId }` (ADR-058 D4). `status_note` shows only when
   no structural reason applies.
-- **Format.** Threads arrived with `K8_FORMAT = 4`; a format 3 ledger is refused with
-  `HostStoreFormatError` and is not migrated. The current format is 5
-  ([card connector](#k8-confirmation-card-connector-adr-058-d4)). The owner switch export is
+- **Format.** The ledger is `K8_FORMAT = 6` (threads, the watches of
+  [K8 watches](#k8-watches-adr-059), and the card runs of the
+  [card connector](#k8-confirmation-card-connector-adr-058-d4)); a ledger of an
+  earlier format is refused with `HostStoreFormatError` and is not migrated.
+  The owner switch export is
   version 3 and an import refuses version 2.
 
 ## Task-scoped host MCP toolsets
@@ -5213,7 +5281,10 @@ so an external effect of unknown length never holds the K8 pass
 
 - Each `ConfirmableSpec` carries a required `runDeadlineMs`, 1 second to 15
   minutes. It is Host policy and never enters the frozen schema. The default
-  `send_message` branch runs for at most 30 seconds.
+  `send_message` branch runs for at most 30 seconds. K8's own `watch_*`
+  branches ([K8 watches](#k8-watches-adr-059)) run for 60 seconds
+  (`WATCH_RUN_DEADLINE_MS`), and a watch card's successful `settleCard` writes
+  its watch row in the same transaction.
 - The Host claims a confirmed card's one connector start in a ledger write
   (`Card.run.deadlineAt` is the claim time plus the branch's `runDeadlineMs`),
   then calls `connector.start(card, signal)` outside that write and outside the
@@ -5237,7 +5308,7 @@ so an external effect of unknown length never holds the K8 pass
 - A card starts at most once; no exactly-once external effect is claimed. The
   synchronous `connector(id, action, draft, signal)` contract and
   `connectorTimeoutMs` are removed in the local Host and the hosted example.
-- The card run fields are K8 ledger format 5. A ledger of an earlier format is
+- The card run fields are K8 ledger format 6. A ledger of an earlier format is
   refused at open (`host_store_format_unsupported`) and created again; there is
   no migrator. The hosted example's store version is 5 for the same change.
 
