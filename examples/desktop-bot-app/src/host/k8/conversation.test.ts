@@ -743,7 +743,7 @@ it.each([
   ['a future Host store', (file: string) => {
     HostStore.open(file).close();
     const next = new DatabaseSync(file);
-    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 8 WHERE key = 'schema';`);
+    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 9 WHERE key = 'schema';`);
     next.close();
   }],
   // `_` is a LIKE wildcard: NOT LIKE 'sqlite_%' would count this file as new (#2318).
@@ -984,7 +984,7 @@ it('lets a Bot schedule a routine in its own thread, and the owner pause and end
   await fx.conversation.saveBot(WRITER);
   // A Bot starts in observe (#1229): its create_routine is only a would-do until the owner lets it act.
   await fx.conversation.bot.setBotAutonomy(WRITER.id, 'auto');
-  const turnId = await fx.conversation.send('r1', WRITER.id, 'Every day, summarise the news');
+  const turnId = await fx.conversation.send('r1', WRITER.id, mainThreadId(WRITER.id), 'Every day, summarise the news');
   await (await running(fx, turnId)).finish({ create_routine: [{ localId: 'new_routine_1', schedule: ROUTINE_SCHEDULE, prompt: 'Summarise the news\nKeep it short' }] },
     true, 'Scheduled');
   await ended(fx, turnId);
@@ -1014,7 +1014,7 @@ it('shows an observing Bot\'s routine as a suggestion until the owner turns on a
     return autonomyView(autonomyOf(state.team.bots[WRITER.id]!), wouldDoRows(state, WRITER.id));
   };
   expect(view()).toEqual({ autonomy: 'observe', suggested: [] });
-  const turnId = await fx.conversation.send('o1', WRITER.id, 'Every day, summarise the news');
+  const turnId = await fx.conversation.send('o1', WRITER.id, mainThreadId(WRITER.id), 'Every day, summarise the news');
   await (await running(fx, turnId)).finish({ create_routine: [{ localId: 'new_routine_1', schedule: ROUTINE_SCHEDULE, prompt: 'Summarise the news' }] },
     true, 'Would schedule');
   await ended(fx, turnId);
