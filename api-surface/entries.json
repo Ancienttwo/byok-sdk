@@ -2841,7 +2841,7 @@
     "kind": "exports",
     "policy": {
       "purpose": "Test-only golden fixtures for dynamic_report.v1 (report-layout); never imported by runtime code",
-      "budgetBytes": 15893,
+      "budgetBytes": 17913,
       "zod": false,
       "codegen": false,
       "nodeBuiltins": {

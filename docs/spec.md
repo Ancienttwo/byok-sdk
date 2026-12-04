@@ -5161,7 +5161,11 @@ owns its closed list.
   the number's precision and unit. Units are `%`, the multiples `倍` and
   `x`, and the scale words `万`, `亿`, `万亿`, `百万`, `k`, `m`, `mn`, `b`,
   `bn` and the whole words `thousand`, `million`, `billion` (`13,900 百万`,
-  `13,900mn` and `13,900 million` all match 1.39e10). Text without citations (the report
+  `13,900mn` and `13,900 million` all match 1.39e10). A scale word written
+  once after a list or chain applies to every bare number in it, where the
+  numbers are joined only by `、`, `,`, `，`, `→`, `~`, `～`, `–`, `—`, `to`,
+  `至` or `到` (`13,900、14,870、17,480 百万` and `14.87 → 16.21bn`); a unit
+  stated elsewhere, such as in a heading, does not. Text without citations (the report
   title and subtitle, section headings and descriptions, tab labels) may use
   any block's evidence. Exempt everywhere: dates (`2025-06-30`, `2025/06`,
   `2025年6月`, and Chinese month-day dates with or without spaces, month 1–12

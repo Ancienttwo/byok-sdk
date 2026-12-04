@@ -93,13 +93,15 @@ const COUNT_AFTER = /^\s*(?:只|家)/;
 // A count of periods: `60 sessions`, `60-session`, `30 trading days`, `近 60 个交易日`, `12 个月`.
 const PERIOD_AFTER = /^(?:\s*|-)(?:(?:sessions?|trading[\s-]days?|days?|weeks?|months?|quarters?|years?)(?![A-Za-z])|个交易日|交易日|个季度|季度|个月|日|天|周|月|年)/;
 const LIST_MARKER_LINE = /^\s*$/;
+// Between two numbers of one list or chain: `13,900、14,870`, `13,900, 14,870`, `14.87 → 15.42`, `18–19`, `13.9 to 17.5`.
+const RUN_SEPARATOR = /^\s*(?:[、,，→~～–—]|to|至|到)\s*$/;
 
 /** Extract the numbers that need evidence, after exemptions. */
 export function extractReportNumbers(text: string, context: Pick<ReportNumberContext, "subjectCodes" | "subjectCount" | "cited">): ReportNumberToken[] {
   let scrubbed = text;
   for (const pattern of DATE_PATTERNS) scrubbed = scrubbed.replace(pattern, (match) => " ".repeat(match.length));
   const codes = new Set(context.subjectCodes.map(codeDigits).filter((code) => code.length > 0));
-  const tokens: ReportNumberToken[] = [];
+  const found: { token: ReportNumberToken; start: number; end: number }[] = [];
   for (const match of scrubbed.matchAll(TOKEN)) {
     const start = match.index;
     const [, sign = "", whole = "", fraction] = match;
@@ -137,16 +139,26 @@ export function extractReportNumbers(text: string, context: Pick<ReportNumberCon
     if (integer && COUNT_AFTER.test(after) && value <= context.subjectCount) continue;
     // Period counts, in text that cites no block.
     if (integer && sign === "" && !context.cited && PERIOD_AFTER.test(after)) continue;
-    tokens.push({
+    const token: ReportNumberToken = {
       text: text.slice(start, end).trim(),
       value: sign === "-" || sign === "−" ? -value : value,
       decimals,
       signed: sign !== "",
       unit,
       scale: rawUnit === undefined ? 1 : (SCALES[rawUnit] ?? 1),
-    });
+    };
+    found.push({ token, start, end });
   }
-  return tokens;
+  // A scale word written once after a list or chain applies to every bare number in it:
+  // `13,900、14,870、17,480 百万` and `14.87 → 15.42 → 16.21bn` are all scaled.
+  for (let i = found.length - 2; i >= 0; i -= 1) {
+    const current = found[i]!;
+    const next = found[i + 1]!;
+    if (current.token.unit !== "none" || next.token.unit !== "scaled") continue;
+    if (!RUN_SEPARATOR.test(scrubbed.slice(current.end, next.start))) continue;
+    current.token = { ...current.token, unit: "scaled", scale: next.token.scale };
+  }
+  return found.map(({ token }) => token);
 }
 
 function tokenUnit(raw: string | undefined): ReportTokenUnit {

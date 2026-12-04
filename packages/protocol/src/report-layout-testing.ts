@@ -230,6 +230,14 @@ export const NUMBER_CASES: readonly NumberCase[] = [
   { text: "Revenue of HKD 13,900mn", evidence: [{ value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: null },
   { text: "Revenue of HKD 13,901 mn", evidence: [{ value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: "13,901 mn" },
   { text: "The 5 mnemonic rules", evidence: [], cited: true, unsupported: "5" },
+  // A scale word written once after a list or chain applies to every bare number in it.
+  { text: "FY2021 至 FY2025 分别为 13,900、14,870、17,480 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 14_870_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "Revenue rose from 13.90 → 14.87 → 17.48bn", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 14_870_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "Revenue of 13.9 to 17.48bn", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "分别为 13,901、17,480 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }], cited: true, unsupported: "13,901" },
+  { text: "Revenue 13,900 and 17,480 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }], cited: true, unsupported: "13,900" },
+  { text: "单位：百万港元；营收 13,900", evidence: [{ value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: "13,900" },
+  { text: "Margin 37.93% → 39.29 and 13,900 百万", evidence: [{ value: 37.93, unit: "percent" }, { value: 39.29, unit: "percent" }, { value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: null },
   // A count of periods is exempt only in text that cites no block; integers only.
   { text: "60-session share-price performance", evidence: [], cited: false, unsupported: null },
   { text: "近 60 个交易日，30 days, 12 个月, 4 quarters, 5 years, 2 周", evidence: [], cited: false, unsupported: null },
