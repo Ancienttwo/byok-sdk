@@ -178,3 +178,11 @@ appliesTo:
 依据：Owner 2026-12-04 对 D13 与 L1 归属的决定（[D13 决议](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399706040)、[D8 决议](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399718666)）与 [ADR-056](./ADR-056-desktop-dynamic-reports.md) D2。
 
 - §4 第二条：原文只排除「NSH / GPUI UI 框架公共 npm 包」。改为写出它保护的不变量：UI 与渲染代码不进 `packages/*`；不含 UI 的 schema 或校验器，有不止一个消费者时放进 `@byok-sdk/protocol` 的子路径（第一例是 ADR-056 的研报布局层 `@byok-sdk/protocol/report-layout`）。桌面壳、`byok-shell` 与 nsh-app 仍是私有示例资产。
+
+## 修订（2026-12-04，[#2709](https://github.com/Ancienttwo/byok-sdk/issues/2709) 外部操作截图）
+
+依据：Owner 2026-12-04 签核 [ADR-058](./ADR-058-external-effect-tools.md) D8（[决议记录](https://github.com/Ancienttwo/byok-sdk/pull/2718#issuecomment-7412075351)）。
+
+- D2 的 Shell 进程内解析面在文本（Markdown / TextView）之外加一项：外部操作执行进程编码的规范 PNG（8 位 RGBA、不带辅助块、不超过 1280×800、单张不超过 2 MiB），只经 `EffectShot` 组件、由 Host 经 Bridge 按 id 交来的字节显示。
+- 保护的不变量不变：Shell 不解析模型、网页或第三方二进制产生的容器格式。页面能控制的只有像素，PNG 结构由我们的编码器生成。SVG、模型产生的图片和 markdown 图片仍到不了 Shell（ADR-053 D8、ADR-056 `images: false` 不变）。
+- `capabilities` 不变，`fs.read` 仍为空，仍禁止 `webview`。
