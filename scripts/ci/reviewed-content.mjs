@@ -153,7 +153,11 @@ const REGISTERED_PRIVATE_ADDITIONS = Object.freeze({
       package: 'bun run build && node scripts/package/build.mjs',
       'test:keys-browser': 'node --test scripts/keys-submit.browser.mjs',
     }),
-    dependencies: Object.freeze({ 'electron-updater': '6.8.11' }),
+    dependencies: Object.freeze({
+      'electron-updater': '6.8.11',
+      // #2714 (ADR-058 D8): the pure-JS, BSD-3-Clause JPEG decoder the effects runner normalises screenshots with.
+      'jpeg-js': '0.4.4',
+    }),
     devDependencies: Object.freeze({
       electron: '45.3.0', '@electron/fuses': '2.1.3', 'electron-builder': '26.18.0',
       react: '19.3.1', 'react-dom': '19.3.1', '@types/react': '19.3.0', '@types/react-dom': '19.3.0',
