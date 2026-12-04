@@ -45,7 +45,7 @@ it('prints an allowlist policy, and the JSON report carries it with the base spe
     runtimeEnvironment: unknown; effective: { runtimes: { id: string; runtimeEnvironment: unknown }[] };
   };
   expect(scoped.runtimeEnvironment).toEqual({ base: 'login-shell', pass: ['ACME_TOKEN_FILE'] });
-  expect(scoped.effective.runtimes).toHaveLength(3);
+  expect(scoped.effective.runtimes.map((runtime) => runtime.id)).toEqual(['pi', 'claude', 'codex', 'agy']);
   for (const runtime of scoped.effective.runtimes) {
     expect(runtime.runtimeEnvironment, runtime.id).toEqual({ base: 'login-shell', pass: [runtime.id === 'claude' ? 'ACME_CLAUDE_KEY' : 'ACME_TOKEN_FILE'] });
   }

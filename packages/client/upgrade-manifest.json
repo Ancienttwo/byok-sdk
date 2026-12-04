@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "599f73d15e68ac100134b9fa1c9e28f0b99daf0f9dfb1aae0ae4e1d83754fcac"
+    "snapshotSha256": "3b24299a7e81fedde7c205649aa212f5846d5f1ee9e13bd02e5fc3eb462238a0"
   },
   "configFields": {
     "status": "tracked",
@@ -330,8 +330,6 @@
         "export:@byok-sdk/protocol/watch#WatchDryRunRequest",
         "export:@byok-sdk/protocol/watch#WatchDryRunResult",
         "export:@byok-sdk/protocol/watch#WatchEvery",
-        "export:@byok-sdk/protocol/watch#WatchGenerationRequest",
-        "export:@byok-sdk/protocol/watch#WatchGenerationState",
         "export:@byok-sdk/protocol/watch#WatchHealth",
         "export:@byok-sdk/protocol/watch#WatchInboxAck",
         "export:@byok-sdk/protocol/watch#WatchInboxAckResult",
@@ -358,7 +356,6 @@
         "export:@byok-sdk/protocol/watch#nextWatchCheck",
         "export:@byok-sdk/protocol/watch#parseWatchDoorbell",
         "export:@byok-sdk/protocol/watch#parseWatchDryRunResult",
-        "export:@byok-sdk/protocol/watch#parseWatchGenerationState",
         "export:@byok-sdk/protocol/watch#parseWatchInboxAckResult",
         "export:@byok-sdk/protocol/watch#parseWatchInboxPage",
         "export:@byok-sdk/protocol/watch#parseWatchStatus",
@@ -404,9 +401,7 @@
         "export:@byok-sdk/watch-worker/custody#connectWatchWorker",
         "export:@byok-sdk/watch-worker/custody#putWatchSecret",
         "export:@byok-sdk/watch-worker/custody#removeWatch",
-        "export:@byok-sdk/watch-worker/custody#resumeWatchGeneration",
         "export:@byok-sdk/watch-worker/custody#rotateWatchInboxKey",
-        "export:@byok-sdk/watch-worker/custody#sealWatchGeneration",
         "export:@byok-sdk/watch-worker/custody#upgradeWatchTemplate",
         "export:@byok-sdk/watch-worker/custody#verifyWatchEditorToken",
         "export:@byok-sdk/watch-worker/custody#watchTemplateDigest",
@@ -558,6 +553,17 @@
         "export:@byok-sdk/bot-collaboration/host-kit#watchRequest",
         "export:@byok-sdk/bot-collaboration/host-kit#watchThreadId"
       ]
+    },
+    {
+      "id": "default-agy-detection",
+      "impact": "additive",
+      "summary": "@byok-sdk/client builds Antigravity (agy) by default beside Pi, Claude Code and Codex. AgyAdapterOptions.home and resolveKey, and runtimes.agy.home and resolveKey, are optional and set together; without them AgyAdapter only detects the installation in a temporary home, declares no selection mode, and the daemon reports it present with runtime_not_configured. Listing agy without runtimes.agy is no longer a config error, and JSON configuration may set runtimes.agy except its resolveKey.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#default-agy-detection-2738",
+      "items": [
+        "export:@byok-sdk/client#AgyAdapterOptions",
+        "export:@byok-sdk/client/adapters#AgyAdapterOptions",
+        "export:@byok-sdk/client/adapters#RuntimeAdaptersRuntimes"
+      ]
     }
   ],
   "changes": [
@@ -578,7 +584,7 @@
       "item": "config:runtimes",
       "change": "changed",
       "before": "optional schema-sha256=553ef9189423bdfc",
-      "after": "optional schema-sha256=fb27e242dffbfffc",
+      "after": "optional schema-sha256=750cbf90f48270a7",
       "entry": "task-scoped-skills-pi-cutover"
     },
     {
@@ -1065,6 +1071,11 @@
       "entry": "antigravity-print-mode-removed"
     },
     {
+      "item": "export:@byok-sdk/client#AgyAdapterOptions",
+      "change": "changed",
+      "entry": "default-agy-detection"
+    },
+    {
       "item": "export:@byok-sdk/client#ControlSkillEntryStatus",
       "change": "added",
       "entry": "task-scoped-skills-registry"
@@ -1310,6 +1321,11 @@
       "entry": "antigravity-print-mode-removed"
     },
     {
+      "item": "export:@byok-sdk/client/adapters#AgyAdapterOptions",
+      "change": "changed",
+      "entry": "default-agy-detection"
+    },
+    {
       "item": "export:@byok-sdk/client/adapters#PiAdapterOptions",
       "change": "changed",
       "entry": "task-scoped-skills-pi-cutover"
@@ -1333,6 +1349,11 @@
       "item": "export:@byok-sdk/client/adapters#RuntimeAdapter",
       "change": "changed",
       "entry": "antigravity-print-mode-removed"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAdaptersRuntimes",
+      "change": "changed",
+      "entry": "default-agy-detection"
     },
     {
       "item": "export:@byok-sdk/client/adapters#RuntimeCapabilities",
@@ -1992,12 +2013,12 @@
     {
       "item": "export:@byok-sdk/protocol/watch#WatchGenerationRequest",
       "change": "added",
-      "entry": "watch-protocol-contract"
+      "entry": null
     },
     {
       "item": "export:@byok-sdk/protocol/watch#WatchGenerationState",
       "change": "added",
-      "entry": "watch-protocol-contract"
+      "entry": null
     },
     {
       "item": "export:@byok-sdk/protocol/watch#WatchHealth",
@@ -2132,7 +2153,7 @@
     {
       "item": "export:@byok-sdk/protocol/watch#parseWatchGenerationState",
       "change": "added",
-      "entry": "watch-protocol-contract"
+      "entry": null
     },
     {
       "item": "export:@byok-sdk/protocol/watch#parseWatchInboxAckResult",
@@ -2302,7 +2323,7 @@
     {
       "item": "export:@byok-sdk/watch-worker/custody#resumeWatchGeneration",
       "change": "added",
-      "entry": "watch-worker-package"
+      "entry": null
     },
     {
       "item": "export:@byok-sdk/watch-worker/custody#rotateWatchInboxKey",
@@ -2312,7 +2333,7 @@
     {
       "item": "export:@byok-sdk/watch-worker/custody#sealWatchGeneration",
       "change": "added",
-      "entry": "watch-worker-package"
+      "entry": null
     },
     {
       "item": "export:@byok-sdk/watch-worker/custody#upgradeWatchTemplate",
