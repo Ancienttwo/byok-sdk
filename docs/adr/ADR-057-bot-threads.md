@@ -19,6 +19,7 @@ appliesTo:
 > - 账本迁移要 fail-closed；
 > - 下游要先改 spec。
 > **修订**：2026-12-04 按 Owner 在 PR #2717 的评审意见，D3 增加按 root 的线程预算。
+> **修订**：2026-12-04 按 Owner 要求按「唯一事实来源、禁止兼容、第一性原理」复核，见 §2a。
 > **状态说明**：`proposed`。§6 的三个问题 Owner 已于 2026-12-04 裁定，ADR 整体待 Owner 书面签核。签核前不改 `docs/spec.md` 和代码；spec 的改动随阶段 2 的 PR 一起落地。
 
 ## 1. 背景
@@ -38,7 +39,7 @@ appliesTo:
 - `Thread` 有这些字段：`id`、`botId`、`title`（≤ 80 个码位）、`origin`、`state`（`open` | `closed`）、`createdAt`、`closedAt?`。
 - `origin` 取 `main` | `owner` | `bot` | `delegation` | `routine`。
 - `Turn` 新增 `threadId`，插入时设定，之后不再改。continuation、answer、action_result 继承所在 Turn 的线程。
-- 每个 Bot 恰有一个 `main` 线程，它就是今天的那段对话，不能关闭。IM 适配器的入站、room 之外的普通输入，都默认进 `main`。
+- 每个 Bot 恰有一个 `main` 线程，它就是今天的那段对话，不能关闭。没有缺省线程：每条输入都必须写明 `threadId`。IM 适配器的入站由 Host 的路由表明确写到 `main`，桌面端的输入框也明确带上当前线程。
 - Room 的发言不进线程。Room 仍是群聊，本 ADR 不改。
 
 **D2. 一个 Bot 仍对一个 Agent。所有线程共用这个 Agent 的 home 和它唯一的 writer 队列。**
@@ -50,7 +51,7 @@ appliesTo:
 
 **D3. 新增 outcome 动作 `open_thread`，不重载 `delegate`。**
 
-- `@byok-sdk/protocol` 的 `bot-turn-outcome.v1` 加一个片段 `openThread`：可选数组 `open_thread`，1–4 项（`BOT_TURN_OUTCOME_LIMITS.openThreadMaxItems = 4`）。每项是封闭对象 `{ localId, title, request }`，`localId` 来自 Host 提供的槽位。
+- 合约升为 `bot-turn-outcome.v2`，v1 一并删除，不同时支持两版。v2 加一个片段 `openThread`：可选数组 `open_thread`，1–4 项（`BOT_TURN_OUTCOME_LIMITS.openThreadMaxItems = 4`）。每项是封闭对象 `{ localId, title, request }`，`localId` 来自 Host 提供的槽位。
 - 合约规则拒绝空白的 `title`/`request` 和重复的 `localId`。
 - Host 应用时在本 Bot 下建一个 `origin: 'bot'` 的线程，再插入它的第一个 Turn。这个 Turn 的 `source` 是新值 `'thread_open'`，`authority` 和 `hop` 继承开线程的那个 Turn。
 - **按 root 限额。** 新线程的第一个 Turn 沿用开线程那个 Turn 的 `root`，线程里后续的 Turn 也属于同一个 root。所以子线程再开线程，扣的是最初那条请求的预算。
@@ -60,8 +61,8 @@ appliesTo:
   - 单 writer 只保证不并行，这个上限保证派生会停。
   - owner 用 `openThread` 开的线程是新 root，不受这个上限约束。
 - `delegate` 及其「指向自己即 continuation」的语义完全不变，系统提示里续跑的教法也不变。
-- **设备能力位。** 合约规则在设备上运行，所以新增能力位 `bot-thread-outcome`，做法同 `skill-selection`（`packages/protocol/src/capability-constants.ts:141`）。Host 只向声明了这个能力位的设备提供 `openThread` 片段。不论设备是否声明，Host 应用时都再查一遍。
-- **委派标题。** `delegate` 每项加可选的 `title`（≤ 80 个码位）。B 侧据此给它的 `delegation` 线程命名；缺省时 Host 取 request 的前 80 个码位。
+- **不加能力位，也不做片段协商。** 今天 daemon 遇到不认识的合约名时只做 schema 校验、不跑规则（`packages/protocol/src/result-schema.ts:367`）。这一版改为：凡是 `bot-turn-outcome.` 开头、而 daemon 不认识的合约名，claim 之前就拒绝（fail-closed）。Host 在应用 outcome 时重跑全部规则，它是状态检查的唯一权威；设备上的规则只用于让模型在同一轮内自行改正。
+- **委派标题。** `delegate` 每项加必填的 `title`（≤ 80 个码位），B 侧用它给 `delegation` 线程命名。没有缺省值，也不由 Host 截取 request 来补。
 
 **D4. 合并、准入和历史都按线程分开。**
 
@@ -92,13 +93,13 @@ owner 会同时和同一个 Bot 开几个话题。线程就是这些话题的信
 
 转发把一条已有的消息放进另一个信箱，界面上显示为「转发自 main」或「转发自 某线程」。它分两种：
 
-- **owner 转发。** 新增 owner API `forward(messageRef, { botId, threadId? })`。被转发的可以是 owner 自己的输入，也可以是 Bot 的回复；目标可以是同一个 Bot 的别的线程，也可以是另一个 Bot（缺省进它的 `main`）。转发在目标信箱里算一条 owner 输入，`authority` 是 owner，按 D4a 排队和合并。
+- **owner 转发。** 新增 owner API `forward(messageRef, { botId, threadId })`，目标线程必填，界面可以预选 `main`。被转发的可以是 owner 自己的输入，也可以是 Bot 的回复；目标可以是同一个 Bot 的别的线程，也可以是另一个 Bot 的某个线程。转发在目标信箱里算一条 owner 输入，`authority` 是 owner，按 D4a 排队和合并。
 - **Bot 转发。** 新增 outcome 动作 `forward_to_thread`，1–4 项，每项是 `{ messageRef, threadId, note? }`。
   - 典型用法：协调者在 `main` 里收到一条属于某个已开线程的话，就把它转过去。
   - `messageRef` 取自 Host 提供的枚举，只含当前线程里 owner 最近的输入。`threadId` 取自本 Bot 已打开的线程。
   - Bot 只能引用，不能改写原文，所以转发出去的内容就是 owner 原话，带原作者和原 authority。Bot 附的 `note` 单独显示，authority 是 bot。
   - Bot 不能转发给别的 Bot；跨 Bot 仍用 `delegate`（D5）。
-- **来源。** 每条转发记 `forwardedFrom { botId, threadId, turnId, author }`。ContextPack 里把它标成转发内容。Bot 的回复被转发时按数据处理，不当作指令，原文的 authority 不随转发提升。
+- **来源。** 每条转发只记 `forwardedFrom { turnId, inputId? }`，即被引用的那条消息。来源的 Bot、线程、作者和 authority 都从被引用的记录推导，不另存一份。ContextPack 里把它标成转发内容。Bot 的回复被转发时按数据处理，不当作指令，原文的 authority 不随转发提升。
 - **防循环。** 同一条消息转进同一个线程只算一次，按 `(messageRef, 目标线程)` 去重。被转发的内容再转发时，来源仍指向最初那条消息。
 - **预算。** Bot 转发和 `open_thread` 扣同一个 root 预算（D3）。owner 转发不扣。
 - 验收用例包括：
@@ -122,6 +123,7 @@ owner 会同时和同一个 Bot 开几个话题。线程就是这些话题的信
   - routine 的下次时间；
   - owner 对该线程的最后查看时间。
 - 返回值是 `needs_you` | `working` | `ready_for_review` | `waiting` | `idle` | `resolved`，加一个结构化原因，如等哪个问题、哪个委派、排在哪个线程之后。
+- 状态不存储，每次都由 `threadStatus` 算出。`resolved` 当且仅当 `Thread.state` 是 `closed`；线程记录里不另存状态字段，Board 和界面也不缓存。
 - `ready_for_review` 的判定：线程最近一次结束的 Turn 晚于 owner 最后一次查看该线程。为此新增 Host 事实 `lastViewedAt`，按线程和 owner 记录。
 - 已定时的线程和常驻监察线程在没有别的原因时是 `idle`，原因里写下次运行时间或最后检查时间。
 - outcome 新增可选 `status_note`（≤ 120 个码位），只在没有结构原因时显示。模型不能设置状态。
@@ -132,11 +134,11 @@ owner 会同时和同一个 Bot 开几个话题。线程就是这些话题的信
 
 - `BotCollaboration` 新增五个方法：
   - `openThread(botId, { title, request })`：建 `owner` 线程并插入第一个 Turn，source 为 `user`。
-  - `input(..., { threadId })`：缺省发往 `main`。
+  - `input(..., { threadId })`：`threadId` 必填。
   - `closeThread(threadId)`：排队中的 Turn 走现有的取消仲裁，`main` 拒绝关闭。
   - `reopenThread(threadId)`。
   - `markThreadViewed(threadId, at)`。
-  - `forward(messageRef, { botId, threadId? })`（D4b）。
+  - `forward(messageRef, { botId, threadId })`（D4b），`threadId` 必填。
 - `isAutonomous` 增加 `source === 'thread_open'` 及其后续 Turn（`priority.ts:5-7`）。这样 Bot 自己开的线程不会挡在 owner 输入前面；owner 开的线程按普通用户输入排队。
 
 **D8. routine 的线程。**
@@ -159,7 +161,7 @@ owner 会同时和同一个 Bot 开几个话题。线程就是这些话题的信
 
 **D10. 版本与发布。**
 
-- protocol（新片段、能力位）、bot-collaboration（线程、迁移、规则）和 client（daemon 的合约规则）在同一个 train 发布，K8 包 MINOR 升级。
+- protocol（`bot-turn-outcome.v2`）、bot-collaboration（线程、迁移、规则）和 client（daemon 的 v2 规则和 fail-closed 规则）在同一个 train 发布，K8 包 MINOR 升级。
 - `check:api-surface` 和 `check:version-authority` 都必须通过，升级清单（`check:upgrade-manifest`）写明账本单向迁移。
 
 **D11. 下游。**
@@ -169,8 +171,32 @@ owner 会同时和同一个 Bot 开几个话题。线程就是这些话题的信
   - 状态只能取 `threadStatus`。
 - 这两条保护的是「线程状态只有一个权威」这个不变量。下游要做自己的展示，就读 `threadStatus` 的结果和原因，再按自己的界面映射，不要另算一套。
 - AiphaBee 的 spec 目前写的是每个 Bot 一段对话（`aiphabee/docs/spec.md` 约 1348 行），要在升级前先改。
-- 升级前 AiphaBee 照常工作：`main` 线程就是它今天的对话，只用 `main` 的下游行为不变。
+- 不提供「只有一段对话」的模式。AiphaBee 在同一次升级里改用线程：输入写明 `threadId`，界面读 `threadStatus`。
 - 升级走 AiphaBee 的 `update:byok` 和 `LOCAL_BOT_MIN_AGENT_BUILD`。
+
+## 2a. 原则核对（唯一事实来源、禁止兼容、第一性原理）
+
+**唯一事实来源。**
+
+- 线程状态只由 `threadStatus` 算出，不存储、不缓存；`resolved` 由 `Thread.state` 推出（D6）。
+- outcome 规则的权威是 Host 应用时的检查；设备上的同一套规则只帮模型在本轮自行改正，两处调用的是 `@byok-sdk/protocol` 的同一个 `validateResultOutcome`（`packages/bot-collaboration/src/rules/outcome.ts:44`），预算这类账本相关的检查只在 Host（D3）。
+- 转发只存引用 `forwardedFrom { turnId, inputId? }`，作者、线程和 authority 从原记录推导（D4b）。
+- 线程归属只有 `Turn.threadId` 一处，不可变；合并键和历史都从它推出（D1、D4）。
+- 线程运行在 K8 账本里；Board 只读投影，不另存线程（D11）。
+
+**删掉的兼容路径。**
+
+| 原设计 | 为什么是兼容路径 | 现在 |
+|---|---|---|
+| 设备能力位 `bot-thread-outcome`，老设备不给 `openThread` 片段 | 新老 daemon 长期并存，同一合约两种形态 | 删除。合约升 v2、删 v1；daemon 遇到不认识的 `bot-turn-outcome.*` 在 claim 前拒绝 |
+| `delegate.title` 可选，缺省截 request 前 80 个码位 | 为旧 outcome 留的回退，标题有两个来源 | 删除。`title` 必填 |
+| `input`、`forward` 不带 `threadId` 就进 `main` | 为「一段对话」时代的调用方保留的隐式路由 | 删除。`threadId` 必填，IM 入站由 Host 路由表显式写 `main` |
+| AiphaBee 升级后可以只用 `main` | 下游长期保留单对话模式，界面要两套 | 删除。AiphaBee 同一次升级改用线程 |
+| `forwardedFrom` 冗存 Bot、线程、作者 | 同一事实存两份，会漂移 | 删除冗余，只存引用 |
+
+保留的一项：账本从 `K8_FORMAT = 3` 到 `4` 的迁移（D9）。它在打开账本时一次性执行，失败就拒绝打开，迁移后没有任何读旧格式的路径，所以不是常态兼容。
+
+**第一性原理。** 用户要的是「同时聊几个话题不串」。最小的必要改动是给 Turn 一个不可变的线程归属，让合并、历史和回信都按它分开。Agent 仍是一个，写队列仍是一条，Owner 已裁定同一 Bot 不并行（§6），所以不引入多 Agent、多 writer 或线程级记忆，这些都不是这个需求所必需的。
 
 ## 3. 为什么不违反 ADR-046
 
@@ -185,7 +211,7 @@ ADR-046 D3 把「单 Bot + Channel」映射为「每个会话一个 Agent」（1
 - **好处。** owner 能按线程看工作，Bot 能把一件大事拆成几个有名字、有状态的线程，跨 Bot 委派在对方那里也有自己的线程。记忆仍然统一。
 - **代价。** 同一个 Bot 的线程不能并行。Bot 自开的线程排在 owner 输入后面，但会挡住同一个 Bot 的其他后台线程。界面必须显示排队原因（D2），这是阶段 1 和阶段 2 的验收项。
 - **规模。** 线程数不增加 Agent 数，所以 ADR-046 §3 列的 home 回收和 N 次 persona 投影问题不会出现。线程只增加账本行数，按现有保留规则（`src/retention.ts`）回收；关闭超过保留期的线程随 Turn 一起归档。
-- **改动范围。** 涉及 protocol 片段和能力位、daemon 合约规则、K8 的模型、合并、准入、历史、优先级、迁移、切换导出、`./rules` 和 README，以及 spec 的 K8 和 outcome 章节。
+- **改动范围。** 涉及 protocol 合约 v2、daemon 合约规则和 fail-closed 规则、K8 的模型、合并、准入、历史、优先级、迁移、切换导出、`./rules` 和 README，以及 spec 的 K8 和 outcome 章节。
 
 ## 5. 不采用的方案
 
