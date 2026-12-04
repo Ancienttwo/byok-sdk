@@ -218,9 +218,9 @@ it('settles old work before switching pending version, including pause and resum
   await deliverRoutine(bot, routineId, now);
   const old = Object.values(bot.snapshot().turns).find(t => t.source === 'routine')!;
   await running(old.id);
-  await bot.updateRoutine({ routineId, prompt: 'v2 prompt' });
-  await bot.setRoutineLifecycle(routineId, 'paused');
-  await bot.setRoutineLifecycle(routineId, 'active');
+  await bot.updateRoutine('main', { routineId, prompt: 'v2 prompt' });
+  await bot.setRoutineLifecycle('main', routineId, 'paused');
+  await bot.setRoutineLifecycle('main', routineId, 'active');
   expect(botRoutines([routineOf(bot, routineId)])[0]).toMatchObject({ current: 1, pending: 2 });
   expect(routineOf(bot, routineId).next!.dedupKey).toMatch(new RegExp(`^${routineId}:1:`));
   await finish(old.id);
@@ -287,9 +287,9 @@ it('serializes a blocked cancel before resume schedules the same future key', as
   await bot.drain();
   const original = routineOf(bot, id).next!;
   intercept = true;
-  const pause = bot.setRoutineLifecycle(id, 'paused');
+  const pause = bot.setRoutineLifecycle('main', id, 'paused');
   await cancelled;
-  const resume = bot.setRoutineLifecycle(id, 'active');
+  const resume = bot.setRoutineLifecycle('main', id, 'active');
   expect(calls).toEqual(['schedule', 'cancel']);
   release(); await Promise.all([pause, resume]);
   expect(calls).toEqual(['schedule', 'cancel', 'schedule']);

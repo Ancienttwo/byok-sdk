@@ -572,8 +572,12 @@ completed and stops new occurrences. Accepted work finishes with its old
 version. To stop an execution too, use K4 cancellation explicitly. Routine
 results are owner turns with source `routine`.
 
-`updateRoutine` and `setRoutineLifecycle` change only the routines of this
-Host's Bot. `endRoutine(id)` runs the keyless `end_routine` command (§55c): the
+`routines(botId?)` is the owner view of the Bot routines: the ContextPack view
+of each, its `routine` thread (`threadId`) and `nextRunAt`, the epoch ms of its
+next reserved occurrence (absent while paused, completed or between versions).
+`updateRoutine(botId, action)` and `setRoutineLifecycle(botId, id, value)` are
+owner APIs for the routines of Bot `botId`; a routine of another Bot is refused
+as unavailable. `endRoutine(id)` runs the keyless `end_routine` command (§55c): the
 Main Bot completes any open Bot routine, an archived owner's too, as cancel
 does. Without it, the routine of an archived Bot would fire at every slot. The
 command needs the Main Bot role and gets the K4 rows through the
