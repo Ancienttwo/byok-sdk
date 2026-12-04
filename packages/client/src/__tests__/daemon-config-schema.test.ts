@@ -190,7 +190,6 @@ describe('static toolAuthorization and runtimes (#1094)', () => {
     ['a bad grok compatInstructions value', { runtimeAllowlist: ['grok'], toolAuthorization: { default: 'all' }, runtimes: { grok: { compatInstructions: 'off' } } }, 'invalid_value', 'runtimes.grok.compatInstructions'],
     ['a bad grok isolation value', { runtimeAllowlist: ['grok'], toolAuthorization: { default: 'all' }, runtimes: { grok: { agentUserMcpServers: 'none' } } }, 'invalid_value', 'runtimes.grok.agentUserMcpServers'],
     ['a grok prefix without a component boundary', { runtimeAllowlist: ['grok'], toolAuthorization: { default: 'all' }, runtimes: { grok: { versionPolicy: { qualifiedVersion: '0.2.3', unqualified: 'warn', block: [{ kind: 'prefix', prefix: '0.2' }] } } } }, 'invalid_version_policy', 'runtimes.grok.versionPolicy.block[0].prefix'],
-    ['an agy allowlist without runtimes.agy', { runtimeAllowlist: ['agy'], toolAuthorization: { default: 'all' } }, 'missing_required', 'runtimes.agy'],
     ['a dsh allowlist without runtimes.dsh', { runtimeAllowlist: ['dsh'], toolAuthorization: { default: 'all' } }, 'missing_required', 'runtimes.dsh'],
     ['a prefix without a component boundary', { runtimeAllowlist: ['codex'], runtimes: { codex: { versionPolicy: { qualifiedVersion: '0.169.0', unqualified: 'warn', block: [{ kind: 'prefix', prefix: '0.16' }] } } } }, 'invalid_version_policy', 'runtimes.codex.versionPolicy.block[0].prefix'],
     ['an empty exact version', { runtimeAllowlist: ['codex'], runtimes: { codex: { versionPolicy: { qualifiedVersion: '0.169.0', unqualified: 'warn', block: [{ kind: 'exact', version: '' }] } } } }, 'invalid_version_policy', 'runtimes.codex.versionPolicy.block[0].version'],
@@ -208,8 +207,9 @@ describe('static toolAuthorization and runtimes (#1094)', () => {
     const model = id === 'dsh' ? { model: { provider: 'deepseek', model: 'deepseek-v4-flash' } } : {};
     const config = await bundled({ runtimeAllowlist: [id], toolAuthorization: { default: 'all' } });
     const jsonConfig = { ...cliInput(config), runtimes: { [id]: { home, ...model } } };
+    // JSON can carry agy's home but never its resolver, so only a detection-only agy starts from JSON.
     expect(checkDaemonConfig(jsonConfig, { source: 'cli', localAgentRelease: OFFICIAL_LOCAL_AGENT_RELEASE }).issues)
-      .toEqual([expect.objectContaining({ code: 'embedded_only', path: `runtimes.${id}` })]);
+      .toEqual([expect.objectContaining(id === 'dsh' ? { code: 'embedded_only', path: 'runtimes.dsh' } : { code: 'invalid_value', path: 'runtimes.agy.resolveKey' })]);
     for (const resolveKey of [undefined, 'fixture-key']) {
       const embedded = { ...config, runtimes: { [id]: { home, ...model, resolveKey } } };
       const result = checkDaemonConfig(embedded, { source: 'embedded' });
@@ -273,13 +273,13 @@ describe('static toolAuthorization and runtimes (#1094)', () => {
     const home = await tmpDir('byok-agy-ttl-home-');
     const agy = { home, resolveKey: async () => 'fixture-key' };
 
-    // agy configured but not listed builds no adapter, so it holds no session store either.
-    const withoutAgy = await bundled({ storage: storage(), runtimes: { agy } });
+    // The default detection-only agy has no owned home, so it holds no session store either.
+    const withoutAgy = await bundled({ storage: storage() });
     expect(checkDaemonConfig(withoutAgy, { source: 'embedded' }).ok).toBe(true);
     expect(() => createDaemon(withoutAgy)).not.toThrow();
 
     const message = "DaemonConfig.storage.retention.ttlMs.agy-session-store must be at least retention.ttlMs['session-ledger'] plus one day";
-    const withAgy = await bundled({ storage: storage(), runtimeAllowlist: ['agy'], toolAuthorization: { default: 'all' }, runtimes: { agy } });
+    const withAgy = await bundled({ storage: storage(), runtimes: { agy } });
     expect(checkDaemonConfig(withAgy, { source: 'embedded' }).issues).toEqual([expect.objectContaining({ code: 'invalid_value', message })]);
     expect(() => createDaemon(withAgy)).toThrow(message);
   });
@@ -429,7 +429,7 @@ describe('byok-agent config check: Salesko-shaped CLI config (#1094 acceptance)'
       toolAuthorization: { mode: 'all', localToolApproval: 'host-only' },
     });
     expect(report.effective.runtimes.map((runtime: { id: string; source: string }) => [runtime.id, runtime.source]))
-      .toEqual([['pi', 'sdk-built'], ['claude', 'sdk-built'], ['codex', 'sdk-built']]);
+      .toEqual([['pi', 'sdk-built'], ['claude', 'sdk-built'], ['codex', 'sdk-built'], ['agy', 'sdk-built']]);
     expect(report.effective.runtimes[2].isolation).toEqual({ agentUserMcpServers: 'inherit', agentUserContext: 'inherit', sandbox: 'danger-full-access' });
   });
 });

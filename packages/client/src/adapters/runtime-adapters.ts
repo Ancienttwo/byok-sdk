@@ -1,6 +1,5 @@
 import { CursorAdapter, type CursorAdapterOptions } from './cursor/cursor-adapter.js';
 import { OpenCodeAdapter, type OpenCodeAdapterOptions } from './opencode/opencode-adapter.js';
-import type { RuntimeId } from '@byok-sdk/protocol';
 import { isAbsolute } from 'node:path';
 import type { RuntimeAdapter, RuntimeVersionPolicy } from '../types.js';
 import { assertRuntimeEnvironmentPolicy, type RuntimeEnvironmentPolicy } from '../runtime/environment.js';
@@ -110,13 +109,16 @@ export interface RuntimeAdaptersRuntimes {
     versionPolicy?: RuntimeVersionPolicy;
     runtimeEnvironment?: RuntimeEnvironmentPolicy;
   };
-  /** Required when `runtimeAllowlist` lists `agy`, and applies only then. */
+  /**
+   * agy is built by default. Without `home` and `resolveKey` it only detects
+   * the installation: the daemon reports it present and `runtime_not_configured`.
+   */
   agy?: {
-    /** `AgyAdapterOptions.home`: the absolute OS home the SDK owns for agy and its tools. It must persist across executions and must not be the user's home. */
-    home: AgyAdapterOptions['home'];
-    /** Per-spawn Gemini API key resolver for an embedded Host. */
-    resolveKey: AgyAdapterOptions['resolveKey'];
-    /** `AgyAdapterOptions.model`: the model id of every session. Default: the CLI's own. */
+    /** `AgyAdapterOptions.home`: the absolute OS home the SDK owns for agy and its tools. It must persist across executions and must not be the user's home. Set with `resolveKey` to run agy. */
+    home?: AgyAdapterOptions['home'];
+    /** Per-spawn Gemini API key resolver for an embedded Host. Set with `home` to run agy. */
+    resolveKey?: AgyAdapterOptions['resolveKey'];
+    /** `AgyAdapterOptions.model`: the model id of every session. Default: the CLI's own. Requires `home` and `resolveKey`. */
     model?: AgyAdapterOptions['model'];
     /** A complete version policy that replaces the adapter default wholesale; `block` is allowed here because it is Host configuration (#1103). */
     versionPolicy?: RuntimeVersionPolicy;
@@ -138,7 +140,7 @@ export interface RuntimeAdaptersConfig {
   nativeAssetRoot?: string;
   /** Re-enter the product's single-file/SEA executable for SDK helpers and every Pi launch. */
   sdkHelperHost?: SdkHelperHostConfig;
-  /** Runtimes to build: unset = pi, claude and codex; set = exactly the listed ids (unknown ids ignored). Custom harnesses such as `cursor` are built only when listed. */
+  /** Runtimes to build: unset = pi, claude, codex and agy (`DEFAULT_RUNTIME_IDS`); set = exactly the listed ids (unknown ids ignored). The other custom harnesses, such as `cursor`, are built only when listed. */
   runtimeAllowlist?: string[];
   runtimes?: RuntimeAdaptersRuntimes;
   /** The environment a built runtime gives its children (#1095) when `runtimes.<id>.runtimeEnvironment` is unset; Pi's policy must not pass `PI_PACKAGE_DIR`. The default `login-shell` base gives children the daemon's live `HOME`, not the snapshot's (#2084). */
@@ -165,32 +167,17 @@ export interface DaemonRuntimeAdaptersConfig extends RuntimeAdaptersConfig {
   runtimes?: DaemonRuntimesConfig;
 }
 
-/**
- * Canonical construction/identity order for `createDaemon`'s bundled adapter
- * set (`buildRuntimeAdapters` below) and for `conn.hello.runtimes`
- * reporting order (`detectRuntimes`) — this is NOT the auto-select priority
- * order.
- *
- * M5 batch-3 (workstream 1): auto-select priority now lives entirely in
- * `task-runner.ts`, as its own explicit order independent of this one — see
- * `DEFAULT_RUNTIME_PREFERENCE`/`TaskRunner.pickAdapter`, overridable
- * per-daemon via `DaemonConfig.runtimePreference` above. Before this change,
- * `pickAdapter`'s no-runtime branch walked `deps.adapters` directly (this
- * array's own construction order), so listing pi first here silently made
- * it the de-facto DEFAULT auto-selected runtime whenever present — the
- * opposite of the product decision that pi is the FALLBACK runtime (tried
- * only once nothing better is available/capable), not the default. That
- * conflation is why this constant's order and the auto-select order are now
- * two independent things: this one stays `['pi', 'claude', 'codex']`
- * (unchanged — still a perfectly fine construction/reporting order, and
- * changing it would needlessly reshuffle `conn.hello.runtimes` for no
- * reason), while `DEFAULT_RUNTIME_PREFERENCE` states the actual selection
- * priority explicitly (`['claude', 'codex', 'pi']`, pi last) instead of
- * leaving it as an implicit side effect of this list's order.
- */
-export const ALL_RUNTIME_IDS: readonly RuntimeId[] = ['pi', 'claude', 'codex'];
-
 type SdkBuiltRuntimeId = keyof RuntimeAdaptersRuntimes;
+
+/**
+ * The runtimes `createDaemon` and `createRuntimeAdapters` build when
+ * `runtimeAllowlist` is unset, in construction and `conn.hello` reporting
+ * order. Each one detects its own installation, so the daemon finds whichever
+ * of them the device has. This is not the auto-select order: that is
+ * `DEFAULT_RUNTIME_PREFERENCE` in the task runner (`claude`, `codex`, `pi`),
+ * and agy, a custom harness, is reached only by an explicit `harnessId`.
+ */
+export const DEFAULT_RUNTIME_IDS: readonly SdkBuiltRuntimeId[] = ['pi', 'claude', 'codex', 'agy'];
 
 /** The enumerated runtime options and their admitted values. */
 const RUNTIME_OPTION_VALUES: Readonly<Record<keyof RuntimeAdaptersRuntimes, Readonly<Record<string, readonly string[]>>>> = {
@@ -205,9 +192,9 @@ const RUNTIME_OPTION_VALUES: Readonly<Record<keyof RuntimeAdaptersRuntimes, Read
 };
 
 /**
- * Every runtime the SDK can build, in construction order. `grok`, `dsh` and
- * `agy` are custom harnesses, not wire runtime ids, so each is built only when
- * `runtimeAllowlist` lists it; an unset allowlist keeps `ALL_RUNTIME_IDS`.
+ * Every runtime the SDK can build, in construction order. An unset
+ * `runtimeAllowlist` builds `DEFAULT_RUNTIME_IDS`; the others (`grok`, `dsh`,
+ * `opencode`, `cursor`) are built only when `runtimeAllowlist` lists them.
  */
 const SDK_BUILT_RUNTIME_IDS = Object.keys(RUNTIME_OPTION_VALUES) as SdkBuiltRuntimeId[];
 
@@ -240,7 +227,7 @@ export function buildRuntimeAdapters(config: DaemonRuntimeAdaptersConfig, piByok
   if (issues.length > 0) throw new DaemonConfigInvalidError(issues);
   const ids = config.runtimeAllowlist
     ? SDK_BUILT_RUNTIME_IDS.filter((id) => config.runtimeAllowlist?.includes(id))
-    : ALL_RUNTIME_IDS;
+    : DEFAULT_RUNTIME_IDS;
   return ids.map((id) => buildAdapter(id, config, piByokLauncher));
 }
 
@@ -396,15 +383,17 @@ function buildDshAdapter(config: DaemonRuntimeAdaptersConfig, environment: Pick<
   }
 }
 
-/** The `AgyAdapter` constructor is the one authority on `home` and `model`. */
+/**
+ * The `AgyAdapter` constructor is the one authority on `home`, `resolveKey`
+ * and `model`; without `home` and `resolveKey` it builds a detection-only agy.
+ */
 function buildAgyAdapter(config: DaemonRuntimeAdaptersConfig, environment: Pick<AgyAdapterOptions, 'runtimeEnvironment'>): AgyAdapter {
-  const agy = config.runtimes?.agy;
-  if (agy === undefined) {
-    throw new DaemonConfigInvalidError([{ code: 'missing_required', path: 'runtimes.agy', message: 'DaemonConfig.runtimes.agy is required when runtimeAllowlist lists agy' }]);
-  }
+  const agy = config.runtimes?.agy ?? {};
   try {
     return new AgyAdapter({
-      home: agy.home, resolveKey: agy.resolveKey, nativeAssetRoot: config.nativeAssetRoot, ...environment,
+      nativeAssetRoot: config.nativeAssetRoot, ...environment,
+      ...(agy.home === undefined ? {} : { home: agy.home }),
+      ...(agy.resolveKey === undefined ? {} : { resolveKey: agy.resolveKey }),
       ...(agy.model === undefined ? {} : { model: agy.model }),
       ...(agy.versionPolicy === undefined ? {} : { versionPolicy: agy.versionPolicy }),
     });
@@ -481,7 +470,7 @@ function runtimeAdaptersConfigIssues(config: RuntimeAdaptersConfig): DaemonConfi
     }
     const agy = record.agy;
     if (isObject(agy)) {
-      expect(isString(agy.home), 'runtimes.agy.home', 'a string');
+      expect(optional(agy.home, isString), 'runtimes.agy.home', 'a string');
       expect(optional(agy.model, isString), 'runtimes.agy.model', 'a string');
     }
     const pi = record.pi as Record<string, unknown> | undefined;
@@ -494,7 +483,7 @@ function runtimeAdaptersConfigIssues(config: RuntimeAdaptersConfig): DaemonConfi
   return issues;
 }
 
-/** JSON schema marks these runtime objects as opaque in an embedded Host. */
+/** The key resolvers JSON cannot carry. agy's is required only with its `home`: without both, agy only detects. */
 function providerKeyResolverIssues(runtimes: RuntimeAdaptersRuntimes | undefined): DaemonConfigIssue[] {
   const issues: DaemonConfigIssue[] = [];
   for (const id of ['dsh', 'agy'] as const) {
@@ -502,7 +491,7 @@ function providerKeyResolverIssues(runtimes: RuntimeAdaptersRuntimes | undefined
     if (runtime === undefined) continue;
     if (!isObject(runtime)) {
       issues.push(invalid(`runtimes.${id}`, `DaemonConfig.runtimes.${id} must be an object`));
-    } else if (typeof runtime.resolveKey !== 'function') {
+    } else if ((id === 'dsh' || runtime.home !== undefined || runtime.resolveKey !== undefined) && typeof runtime.resolveKey !== 'function') {
       issues.push(invalid(`runtimes.${id}.resolveKey`, `DaemonConfig.runtimes.${id}.resolveKey must be a function`));
     }
   }

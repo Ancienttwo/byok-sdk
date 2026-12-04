@@ -8,9 +8,9 @@ import type { DaemonConfig } from '../daemon/create-daemon';
 const BASE_CONFIG: DaemonConfig = { localAgentRelease: { version: '0.0.0-test' }, productName: 'Test Product', productId: 'test-product', serverUrl: 'ws://127.0.0.1:1' };
 
 describe('adapters/runtime-adapters: createRuntimeAdapters', () => {
-  it('with no allowlist, returns all three bundled runtimes in canonical order', () => {
+  it('with no allowlist, returns the default runtimes in canonical order', () => {
     const adapters = createRuntimeAdapters(BASE_CONFIG);
-    expect(adapters.map((a) => a.descriptor.id)).toEqual(['pi', 'claude', 'codex']);
+    expect(adapters.map((a) => a.descriptor.id)).toEqual(['pi', 'claude', 'codex', 'agy']);
   });
 
   it('with an allowlist, returns exactly (and only) those runtimes', () => {
