@@ -752,7 +752,7 @@ describe.skipIf(!RUN)('two device processes against one Worker H Host (#794 D3)'
     const { turnId: root } = await response.json() as { turnId: string };
     const rootTask = taskId(root, 0);
     await one.waitForStart(rootTask);
-    await one.finish(rootTask, { delegate: [{ to: 'agent-b', request: 'Check the totals' }] });
+    await one.finish(rootTask, { delegate: [{ to: 'agent-b', title: 'Totals', request: 'Check the totals' }] });
 
     const delegationId = hash([rootTask, 'delegate', 0]), request = taskId(delegationId, 0);
     await until(async () => (await pass(), two.started.some(entry => entry.taskId === request) || undefined));
