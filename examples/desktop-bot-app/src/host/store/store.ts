@@ -185,7 +185,7 @@ export function refuseWidget(error: WidgetErrorCode, keyword: string, pointer: s
   return { ok: false, failure: { error, reason: keyword, issues: [{ pointer, keyword, message }], truncated: false } };
 }
 
-export const widgetTaskInactive = () => refuseWidget('widget_task_inactive', 'task-inactive', '', 'This task can no longer render widgets');
+export const widgetTaskInactive = () => refuseWidget('WIDGET_TASK_INACTIVE', 'task-inactive', '', 'This task can no longer render widgets');
 
 /**
  * The Host store (#1499 s1.4): the app's own SQLite with the roster and its revision, the transcript, the
@@ -470,7 +470,7 @@ export class HostStore {
   private addWidget(args: ModelArgs, turn: { id: string; botId: string }, unboundSeq: number | undefined, payload: unknown): WidgetOutcome<RenderWidgetResult> {
     const { n } = this.db.prepare(`SELECT count(*) AS n FROM widgets WHERE turn_id = ?`).get(turn.id) as { n: number };
     if (n >= WIDGET_LIMITS.widgetsPerTurn) {
-      return refuseWidget('widget_turn_limit', 'widgets-per-turn', '', `This turn already has ${WIDGET_LIMITS.widgetsPerTurn} widgets`);
+      return refuseWidget('WIDGET_TURN_LIMIT', 'widgets-per-turn', '', `This turn already has ${WIDGET_LIMITS.widgetsPerTurn} widgets`);
     }
     const { value } = this.db.prepare(`SELECT value FROM meta WHERE key = 'widget_seq'`).get() as { value: number };
     const id = value + 1;
@@ -486,14 +486,14 @@ export class HostStore {
   private replaceWidget(args: ModelArgs, botId: string, id: number, payload: unknown): WidgetOutcome<RenderWidgetResult> {
     const row = this.db.prepare(`SELECT * FROM widgets WHERE id = ? AND bot_id = ?`).get(id, botId) as WidgetRow | undefined;
     if (!row || row.anchor < this.clearSeq(botId)) {
-      return refuseWidget('widget_not_found', 'not-found', '/replaces', 'No widget that this Bot can replace has this id');
+      return refuseWidget('WIDGET_NOT_FOUND', 'not-found', '/replaces', 'No widget that this Bot can replace has this id');
     }
     const { item } = widgetOf(row);
     if (item.component !== args.component) {
-      return refuseWidget('widget_invalid', 'component-mismatch', '/component', `The replaced widget is a ${item.component}`);
+      return refuseWidget('WIDGET_INVALID', 'component-mismatch', '/component', `The replaced widget is a ${item.component}`);
     }
     if (item.rev >= WIDGET_LIMITS.revsPerWidget) {
-      return refuseWidget('widget_turn_limit', 'revs-per-widget', '/replaces', `This widget already has ${WIDGET_LIMITS.revsPerWidget} revs`);
+      return refuseWidget('WIDGET_TURN_LIMIT', 'revs-per-widget', '/replaces', `This widget already has ${WIDGET_LIMITS.revsPerWidget} revs`);
     }
     const built = buildWidgetItem(args, { id: item.id, rev: item.rev + 1 }, payload);
     if (!built.ok) return built;

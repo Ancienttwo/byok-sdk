@@ -45,22 +45,22 @@ export interface RenderWidgetResult {
 }
 
 export type WidgetErrorCode =
-  | 'widget_invalid'
-  | 'widget_too_large'
-  | 'widget_unknown_component'
-  | 'widget_turn_limit'
-  | 'widget_not_found'
-  | 'widget_task_inactive'
-  | 'snapshot_ref_unresolved'
-  | 'snapshot_ref_ambiguous'
-  | 'snapshot_ref_unavailable'
-  | 'snapshot_invalid';
+  | 'WIDGET_INVALID'
+  | 'WIDGET_TOO_LARGE'
+  | 'WIDGET_UNKNOWN_COMPONENT'
+  | 'WIDGET_TURN_LIMIT'
+  | 'WIDGET_NOT_FOUND'
+  | 'WIDGET_TASK_INACTIVE'
+  | 'SNAPSHOT_REF_UNRESOLVED'
+  | 'SNAPSHOT_REF_AMBIGUOUS'
+  | 'SNAPSHOT_REF_UNAVAILABLE'
+  | 'SNAPSHOT_INVALID';
 
 /** The body of a refused call, returned with `isError: true`; the shape of a `submit_result` rejection. */
 export interface WidgetFailure {
   error: WidgetErrorCode;
   reason: string;
-  /** Pointers go into the arguments, except for `snapshot_invalid`, where they go into the referenced tool result. */
+  /** Pointers go into the arguments, except for `SNAPSHOT_INVALID`, where they go into the referenced tool result. */
   issues: ResultIssue[];
   /** True when issues beyond the limit were dropped. */
   truncated: boolean;

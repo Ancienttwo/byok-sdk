@@ -158,8 +158,8 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     expect(changed).toHaveBeenCalled();
     // The Host spends each assertion once, so a second success needs a new one.
     expect((await task.call(JSON.stringify(progress(50, 'w1')))).result).toMatchObject({ structuredContent: { id: 'w1', rev: 2 } });
-    expect(failureOf(await task.call('{"component":"price_chart","props":{},"snapshotRef":{"server":"s","tool":"t","input":{}}}')).error).toBe('snapshot_ref_unresolved');
-    expect(failureOf(await task.call('{"component":"progress","props":{"label":"","value":1e999}}')).error).toBe('widget_invalid');
+    expect(failureOf(await task.call('{"component":"price_chart","props":{},"snapshotRef":{"server":"s","tool":"t","input":{}}}')).error).toBe('SNAPSHOT_REF_UNRESOLVED');
+    expect(failureOf(await task.call('{"component":"progress","props":{"label":"","value":1e999}}')).error).toBe('WIDGET_INVALID');
     expect(store.widgets(WRITER.id)).toMatchObject([{ anchor: 1, item: { id: 'w1', rev: 2, props: { value: 50 } } }]);
     expect((await handlers['k8.view']({ botId: WRITER.id })).conversation!.items.filter(item => item.kind === 'widget'))
       .toMatchObject([{ key: 'w1', rev: 2, folded: false }]);
@@ -227,14 +227,14 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     expect(await status(await first.mint(first.launch, OTHER_AUDIENCE))).toBe(401);
     expect(await status('forged')).toBe(401);
     const spent = await first.mint();
-    expect(await render(spent, { component: 'nope' })).toMatchObject({ failure: { error: 'widget_unknown_component' } });
+    expect(await render(spent, { component: 'nope' })).toMatchObject({ failure: { error: 'WIDGET_UNKNOWN_COMPONENT' } });
     expect(await status(spent)).toBe(401);
     const caller = (taskId: string, agentRef = first.agentRef) => conversation.widgetCaller(taskId, agentRef).activeTurn()?.id;
     expect([caller(first.taskId), caller('another-task'), caller(first.taskId, { ...first.agentRef, agentId: 'critic' }),
       caller(first.taskId, { ...first.agentRef, profileRevision: '99' })]).toEqual([first.turnId, undefined, undefined, undefined]);
 
     // A user toolset that also takes assertions for this audience still names itself in them.
-    const inactive = { ok: false, failure: { error: 'widget_task_inactive' } };
+    const inactive = { ok: false, failure: { error: 'WIDGET_TASK_INACTIVE' } };
     const { revision } = await handlers['settings.toolsets'](undefined);
     const own = { mcpServers: { own: { command: widgetServer.command, args: [...widgetServer.args, 'http://127.0.0.1:9'], taskContext: true as const } } };
     const saved = await handlers['settings.saveToolset']({ id: 'own', config: own, botAdmitted: true, expectedRevision: revision });
@@ -267,7 +267,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     const over = structuredClone(table);
     over.props.rows[35]!.h += 'x';
     expect((await post(JSON.stringify({ assertion: 'forged', arguments: over }))).status).toBe(401);
-    expect(await render(await first.mint(), over)).toMatchObject({ failure: { error: 'widget_too_large' } });
+    expect(await render(await first.mint(), over)).toMatchObject({ failure: { error: 'WIDGET_TOO_LARGE' } });
     expect(await render(await first.mint(), table)).toEqual({ ok: true, value: { id: 'w1', rev: 1 } });
 
     const canary = 'canary-5f1c';
@@ -285,7 +285,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
   it('rechecks K8 and the target in the write, after any wait', async () => {
     const { handlers, store, conversation, first, render, beforeNextWrite } = await openHost();
     const { ledger } = conversation.bot;
-    const inactive = { ok: false, failure: { error: 'widget_task_inactive' } };
+    const inactive = { ok: false, failure: { error: 'WIDGET_TASK_INACTIVE' } };
     /** The call's last read still says that the task is active, and `act` lands after it. */
     const duringWait = async (act: () => unknown, args: BaseModelArgs) => {
       const acted = vi.fn(act);
@@ -321,17 +321,17 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     for (let rev = 2; rev <= 99; rev++) store.writeWidget(progress(rev, 'w1'), caller);
     const updates = await Promise.all([render(await first.mint(), progress(1, 'w1')), render(await first.mint(), progress(2, 'w1'))]);
     expect(updates.filter(({ ok }) => ok)).toEqual([{ ok: true, value: { id: 'w1', rev: 100 } }]);
-    expect(updates.find(({ ok }) => !ok)).toMatchObject({ failure: { error: 'widget_turn_limit' } });
+    expect(updates.find(({ ok }) => !ok)).toMatchObject({ failure: { error: 'WIDGET_TURN_LIMIT' } });
 
     const before = store.widgets(WRITER.id);
     const clear = () => handlers['k8.clear']({ actionId: 'c1', botId: WRITER.id });
-    expect(await duringWait(clear, progress(9, 'w2'))).toMatchObject({ failure: { error: 'widget_not_found' } });
+    expect(await duringWait(clear, progress(9, 'w2'))).toMatchObject({ failure: { error: 'WIDGET_NOT_FOUND' } });
     expect(store.widgets(WRITER.id)).toEqual(before);
     // The Turn's input is before the clear, so its next widget starts folded and cannot be replaced.
     expect(await render(await first.mint(), progress(3))).toEqual({ ok: true, value: { id: 'w3', rev: 1 } });
     expect((await handlers['k8.view']({ botId: WRITER.id })).conversation!.items.filter(item => item.kind === 'widget').map(item => item.folded))
       .toEqual([true, true, true]);
-    expect(await render(await first.mint(), progress(4, 'w3'))).toMatchObject({ failure: { error: 'widget_not_found' } });
+    expect(await render(await first.mint(), progress(4, 'w3'))).toMatchObject({ failure: { error: 'WIDGET_NOT_FOUND' } });
 
     // Once K8 has recorded the start, an archive does not cancel the Turn, so it can still add a widget. Before that,
     // the archive cancels it.
@@ -458,26 +458,26 @@ const overflow = hostFixture('observation index overflowed');
 describe('finance observation resolution', () => {
   const cases = [
     ['overflow', { status: 'incomplete' }, overflow.error, overflow.args.snapshotRef],
-    ['unavailable index', { status: 'unavailable' }, 'snapshot_ref_unavailable'],
-    ['search exposure', observations([], 'search'), 'snapshot_ref_unavailable'],
-    ['server outside frozen toolsets', observations([]), 'snapshot_ref_unresolved', { ...priceRef, server: 'other' }],
+    ['unavailable index', { status: 'unavailable' }, 'SNAPSHOT_REF_UNAVAILABLE'],
+    ['search exposure', observations([], 'search'), 'SNAPSHOT_REF_UNAVAILABLE'],
+    ['server outside frozen toolsets', observations([]), 'SNAPSHOT_REF_UNRESOLVED', { ...priceRef, server: 'other' }],
     ['same arguments with an uncertain candidate', observations([omittedUse, priceUse, toolUse(priceRef, 'another-call')]), duplicate.error, duplicate.args.snapshotRef],
-    ['omitted input despite a proven match', observations([priceUse, priceResult, omittedUse]), 'snapshot_ref_unavailable'],
-    ['missing input', observations([{ type: priceUse.type, mcp: priceUse.mcp, toolCallId: priceUse.toolCallId }]), 'snapshot_ref_unavailable'],
-    ['input outside the JSON object shape', observations([{ ...priceUse, input: [priceUse.input] }]), 'snapshot_ref_unavailable'],
-    ['use without a call ID', observations([{ type: priceUse.type, mcp: priceUse.mcp, input: priceUse.input }]), 'snapshot_ref_unavailable'],
-    ['result without a call ID', observations([priceUse, { type: 'tool_result', mcp: priceUse.mcp, isError: false, output: priceResult.output }]), 'snapshot_ref_unavailable'],
-    ['repeated use call ID', observations([priceUse, { ...priceUse, input: {} }, priceResult]), 'snapshot_ref_unavailable'],
-    ['repeated result call ID', observations([priceUse, priceResult, priceResult]), 'snapshot_ref_unavailable'],
-    ['different result identity', observations([priceUse, { ...priceResult, mcp: { ...priceUse.mcp, tool: 'get_other_data' } }]), 'snapshot_ref_unavailable'],
+    ['omitted input despite a proven match', observations([priceUse, priceResult, omittedUse]), 'SNAPSHOT_REF_UNAVAILABLE'],
+    ['missing input', observations([{ type: priceUse.type, mcp: priceUse.mcp, toolCallId: priceUse.toolCallId }]), 'SNAPSHOT_REF_UNAVAILABLE'],
+    ['input outside the JSON object shape', observations([{ ...priceUse, input: [priceUse.input] }]), 'SNAPSHOT_REF_UNAVAILABLE'],
+    ['use without a call ID', observations([{ type: priceUse.type, mcp: priceUse.mcp, input: priceUse.input }]), 'SNAPSHOT_REF_UNAVAILABLE'],
+    ['result without a call ID', observations([priceUse, { type: 'tool_result', mcp: priceUse.mcp, isError: false, output: priceResult.output }]), 'SNAPSHOT_REF_UNAVAILABLE'],
+    ['repeated use call ID', observations([priceUse, { ...priceUse, input: {} }, priceResult]), 'SNAPSHOT_REF_UNAVAILABLE'],
+    ['repeated result call ID', observations([priceUse, priceResult, priceResult]), 'SNAPSHOT_REF_UNAVAILABLE'],
+    ['different result identity', observations([priceUse, { ...priceResult, mcp: { ...priceUse.mcp, tool: 'get_other_data' } }]), 'SNAPSHOT_REF_UNAVAILABLE'],
     ['explicit tool error', observations([unverifiedUse, { ...unverifiedResult, isError: true }]), unverified.error, unverified.args.snapshotRef],
-    ['unknown tool success', observations([priceUse, { type: 'tool_result', mcp: priceUse.mcp, toolCallId: priceUse.toolCallId, output: priceResult.output }]), 'snapshot_ref_unavailable'],
-    ['missing envelope', observations([priceUse, { ...priceResult, output: undefined }]), 'snapshot_ref_unavailable'],
-    ['non-object envelope', observations([priceUse, { ...priceResult, output: [] }]), 'snapshot_ref_unavailable'],
-    ['envelope without an array of content', observations([priceUse, { ...priceResult, output: { content: null, structuredContent: price.payload } }]), 'snapshot_ref_unavailable'],
-    ['multiple content items', observations([priceUse, { ...priceResult, output: { content: [textContent('{}'), textContent('{}')] } }]), 'snapshot_invalid'],
-    ['non-text content', observations([priceUse, { ...priceResult, output: { content: [{ type: 'resource', resource: {} }] } }]), 'snapshot_invalid'],
-    ['unparseable text', observations([priceUse, { ...priceResult, output: { content: [textContent('not JSON')] } }]), 'snapshot_invalid'],
+    ['unknown tool success', observations([priceUse, { type: 'tool_result', mcp: priceUse.mcp, toolCallId: priceUse.toolCallId, output: priceResult.output }]), 'SNAPSHOT_REF_UNAVAILABLE'],
+    ['missing envelope', observations([priceUse, { ...priceResult, output: undefined }]), 'SNAPSHOT_REF_UNAVAILABLE'],
+    ['non-object envelope', observations([priceUse, { ...priceResult, output: [] }]), 'SNAPSHOT_REF_UNAVAILABLE'],
+    ['envelope without an array of content', observations([priceUse, { ...priceResult, output: { content: null, structuredContent: price.payload } }]), 'SNAPSHOT_REF_UNAVAILABLE'],
+    ['multiple content items', observations([priceUse, { ...priceResult, output: { content: [textContent('{}'), textContent('{}')] } }]), 'SNAPSHOT_INVALID'],
+    ['non-text content', observations([priceUse, { ...priceResult, output: { content: [{ type: 'resource', resource: {} }] } }]), 'SNAPSHOT_INVALID'],
+    ['unparseable text', observations([priceUse, { ...priceResult, output: { content: [textContent('not JSON')] } }]), 'SNAPSHOT_INVALID'],
   ] satisfies Array<[string, Observations, WidgetErrorCode, SnapshotRef?]>;
 
   it.each(cases)('refuses %s', (_name, index, error, ref = priceRef) => {
@@ -595,7 +595,7 @@ describe('render_widget with task observations', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(wait).toHaveBeenCalledOnce();
     shutdown.abort();
-    expect(await response).toMatchObject({ ok: false, failure: { error: 'snapshot_ref_unavailable' } });
+    expect(await response).toMatchObject({ ok: false, failure: { error: 'SNAPSHOT_REF_UNAVAILABLE' } });
     expect(store.widgets(WRITER.id)).toEqual([]);
   });
 
@@ -603,7 +603,7 @@ describe('render_widget with task observations', () => {
     const { store, render } = openSnapshotService();
     const pointer = '/missing-from-tool-result';
     const result = await render({ ...price.args, snapshotRef: { ...priceRef, pointer } });
-    expect(result).toMatchObject({ ok: false, failure: { error: 'snapshot_invalid' } });
+    expect(result).toMatchObject({ ok: false, failure: { error: 'SNAPSHOT_INVALID' } });
     expect(JSON.stringify(result)).not.toContain(pointer);
     expect(store.widgets(WRITER.id)).toEqual([]);
   });
@@ -633,12 +633,12 @@ describe('render_widget with task observations', () => {
     expect(bytes(record!.item)).toBeLessThanOrEqual(WIDGET_LIMITS.itemBytes);
 
     indexes.set(taskId, observations([toolUse(snapshotRef), indexed(doubled)]));
-    expect(await render(args)).toMatchObject({ ok: false, failure: { error: 'snapshot_ref_unavailable' } });
+    expect(await render(args)).toMatchObject({ ok: false, failure: { error: 'SNAPSHOT_REF_UNAVAILABLE' } });
 
     indexes.set(taskId, initial);
     const props = { title: 'x'.repeat(WIDGET_LIMITS.labelChars) };
     expect(bytes({ ...record!.item, props })).toBeGreaterThan(WIDGET_LIMITS.itemBytes);
-    expect(await render({ ...args, props })).toMatchObject({ ok: false, failure: { error: 'widget_too_large' } });
+    expect(await render({ ...args, props })).toMatchObject({ ok: false, failure: { error: 'WIDGET_TOO_LARGE' } });
     expect(store.widgets(WRITER.id)).toEqual([record]);
   });
 });
@@ -663,13 +663,13 @@ describe('the widget store', () => {
     expect(store.widgets(WRITER.id)[0]?.anchor).toBe(0);
     for (let rev = 2; rev <= WIDGET_LIMITS.revsPerWidget; rev++) expect(store.writeWidget(progress(1, 'w1'), t1)).toEqual({ ok: true, value: { id: 'w1', rev } });
     expect(error(store.writeWidget(progress(1, 'w1'), t1))).toBe(situations.get('target at rev 100'));
-    expect(error(store.writeWidget({ component: 'text', props: { markdown: '' }, replaces: 'w1' }, t1))).toBe('widget_invalid');
+    expect(error(store.writeWidget({ component: 'text', props: { markdown: '' }, replaces: 'w1' }, t1))).toBe('WIDGET_INVALID');
     expect(error(store.writeWidget(progress(1, 'w99'), t1))).toBe(situations.get('no replaces target'));
-    expect(error(store.writeWidget(progress(1, 'w1'), turn('t2', 'critic')))).toBe('widget_not_found');
+    expect(error(store.writeWidget(progress(1, 'w1'), turn('t2', 'critic')))).toBe('WIDGET_NOT_FOUND');
 
     // The argument caps keep a base item below its cap, so this one skips them. The refusal comes before any write.
     const oversized = { component: 'text', props: { markdown: 'x'.repeat(WIDGET_LIMITS.itemBytes) } } as BaseModelArgs;
-    expect(error(store.writeWidget(oversized, t1))).toBe('widget_too_large');
+    expect(error(store.writeWidget(oversized, t1))).toBe('WIDGET_TOO_LARGE');
     const ids = Array.from({ length: WIDGET_LIMITS.widgetsPerTurn - 1 }, () => store.writeWidget(progress(1), t1)).map(outcome => outcome.ok && outcome.value.id);
     expect(ids).toEqual(['w2', 'w3', 'w4', 'w5', 'w6', 'w7', 'w8']);
     expect(error(store.writeWidget(progress(1), t1))).toBe(situations.get('eight widgets in this turn'));
@@ -681,7 +681,7 @@ describe('the widget store', () => {
     expect(store.writeWidget(progress(2, 'w9'), turn('t4'))).toEqual({ ok: true, value: { id: 'w9', rev: 2 } });
     expect(store.widgets(WRITER.id).slice(-2).map(({ anchor, item }) => [anchor, item.id, item.rev])).toEqual([[1, 'w9', 2], [1, 'w10', 1]]);
     store.recordClear('c1', WRITER.id);
-    expect(error(store.writeWidget(progress(1, 'w9'), turn('t4')))).toBe('widget_not_found');
+    expect(error(store.writeWidget(progress(1, 'w9'), turn('t4')))).toBe('WIDGET_NOT_FOUND');
   });
 
   it('refuses a malformed stored item on a read and on a replace, and keeps its row', () => {

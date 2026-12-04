@@ -623,7 +623,7 @@ export const ADDED: readonly AcceptedFixture[] = [
 ];
 
 function invalidSnapshot(name: string, args: FinanceModelArgs, payload: unknown, ...pointers: string[]): RefusedFixture {
-  return { name, args: { ...args }, payload, error: 'snapshot_invalid', pointers };
+  return { name, args: { ...args }, payload, error: 'SNAPSHOT_INVALID', pointers };
 }
 
 /** Mock and edge cases refused by the spec itself. */
@@ -665,13 +665,13 @@ export const REFUSED: readonly RefusedFixture[] = [
         ],
       },
     },
-    error: 'widget_invalid',
+    error: 'WIDGET_INVALID',
     pointers: ['/props/tabs/0/blocks/0/props/rows/0'],
   },
   {
     name: 'w27',
     args: { component: 'options_chain', props: { title: 'Option chain, December', code: 'HBLH' }, snapshotRef: at(C_OPT, '/chain') },
-    error: 'widget_unknown_component',
+    error: 'WIDGET_UNKNOWN_COMPONENT',
     pointers: ['/component'],
   },
   {
@@ -680,28 +680,28 @@ export const REFUSED: readonly RefusedFixture[] = [
       specVersion: 2, component: 'price_chart', props: { title: 'Close with event markers', code: 'HBLH', markers: 'corporate_actions' },
       snapshotRef: at(C_BARS_SERIES, '/series'),
     },
-    error: 'widget_invalid',
+    error: 'WIDGET_INVALID',
     pointers: ['/specVersion', '/props/markers'],
   },
   {
     name: 'w29',
     args: { component: 'price_chart', props: { title: 'Daily close', code: 'TMSQ' }, snapshotRef: at(C_TMSQ, '/series') },
     payload: C_TMSQ.payload,
-    error: 'snapshot_invalid',
+    error: 'SNAPSHOT_INVALID',
     pointers: ['/series'],
   },
   {
     name: 'w30',
     args: { component: 'financial_trend', props: { title: 'Revenue and net income, five years', code: 'KWNE' }, snapshotRef: at(C_KWNE, '/trend') },
     payload: C_KWNE.payload,
-    error: 'snapshot_invalid',
+    error: 'SNAPSHOT_INVALID',
     pointers: ['/trend/periods/2/revenue'],
   },
   {
     name: 'w31',
     args: { component: 'statement_chart', props: { title: 'Statement lines, FY2025 vs FY2024', code: 'PRLR' }, snapshotRef: at(C_PRLR, '/statement') },
     payload: C_PRLR.payload,
-    error: 'snapshot_invalid',
+    error: 'SNAPSHOT_INVALID',
     pointers: ['/statement'],
   },
   invalidSnapshot('duplicate declared metric', compareArgs, { ...compare, metrics: [...compare.metrics, compare.metrics[0]!] }, '/metrics/4/id'),
@@ -765,24 +765,24 @@ export const HOST_REFUSED: readonly HostFixture[] = [
     name: 'w10',
     args: { component: 'metric_table', props: { title: 'Trailing-twelve-month metrics', code: 'HBLH' }, snapshotRef: at(C_TTM) },
     situation: 'no result within the wait',
-    error: 'snapshot_ref_unresolved',
+    error: 'SNAPSHOT_REF_UNRESOLVED',
   },
   {
     name: 'a call of an earlier task',
     args: { component: 'price_chart', props: { title: 'Close with event markers', code: 'HBLH' }, snapshotRef: at(C_BARS_SERIES, '/series') },
     situation: 'called only in an earlier task',
-    error: 'snapshot_ref_unresolved',
+    error: 'SNAPSHOT_REF_UNRESOLVED',
   },
-  { name: 'two calls with the same input', args: newPriceChart, situation: 'called twice with the same input', error: 'snapshot_ref_ambiguous' },
-  { name: 'an evicted activity tail', args: newPriceChart, situation: 'observation index overflowed', error: 'snapshot_ref_unavailable' },
+  { name: 'two calls with the same input', args: newPriceChart, situation: 'called twice with the same input', error: 'SNAPSHOT_REF_AMBIGUOUS' },
+  { name: 'an evicted activity tail', args: newPriceChart, situation: 'observation index overflowed', error: 'SNAPSHOT_REF_UNAVAILABLE' },
   {
     name: 'w29 with an error result',
     args: { component: 'price_chart', props: { title: 'Daily close', code: 'TMSQ' }, snapshotRef: at(C_TMSQ, '/series') },
     situation: 'result is an error',
-    error: 'snapshot_ref_unavailable',
+    error: 'SNAPSHOT_REF_UNAVAILABLE',
   },
-  { name: 'a call after cancel or End', args: newPriceChart, situation: 'task cancelled or ended', error: 'widget_task_inactive' },
-  { name: 'the ninth widget of a turn', args: { component: 'progress', props: backfill }, situation: 'eight widgets in this turn', error: 'widget_turn_limit' },
-  { name: 'rev 101', args: { component: 'progress', props: backfill, replaces: 'w22' }, situation: 'target at rev 100', error: 'widget_turn_limit' },
-  { name: 'a missing replaces target', args: { ...newPriceChart, replaces: 'w99' }, situation: 'no replaces target', error: 'widget_not_found' },
+  { name: 'a call after cancel or End', args: newPriceChart, situation: 'task cancelled or ended', error: 'WIDGET_TASK_INACTIVE' },
+  { name: 'the ninth widget of a turn', args: { component: 'progress', props: backfill }, situation: 'eight widgets in this turn', error: 'WIDGET_TURN_LIMIT' },
+  { name: 'rev 101', args: { component: 'progress', props: backfill, replaces: 'w22' }, situation: 'target at rev 100', error: 'WIDGET_TURN_LIMIT' },
+  { name: 'a missing replaces target', args: { ...newPriceChart, replaces: 'w99' }, situation: 'no replaces target', error: 'WIDGET_NOT_FOUND' },
 ];
