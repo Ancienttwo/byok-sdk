@@ -45,6 +45,14 @@ export interface BotRoutine {
   lastError?: { at: number; message: string; wakeKey?: string };
 }
 
+/** The owner view of one Bot routine (`BotCollaboration.routines`): the ContextPack view, its thread and its next reserved run. */
+export interface RoutineSummary extends BotRoutine {
+  /** The routine's `routine` thread (ADR-057 D8). */
+  threadId: string;
+  /** Epoch ms of the next reserved occurrence; absent while paused, completed or between versions. */
+  nextRunAt?: number;
+}
+
 export const dreamTable = (state: CollaborationState): DreamState => state.dreams ??= { bots: {}, open: {} };
 /** The K4 calendar of the Bot Host core. A rule is a `RoutineSchedule` whose `tz` is the definition time zone. */
 export const routineCalendar: NextOccurrence = (definition, after) => {

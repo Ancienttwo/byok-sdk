@@ -17,6 +17,7 @@ import {
 import type { BotView } from "../../../../src/host/conversation/view.ts";
 import { Button, Separator, Tab, Tabs } from "../../ui/index.ts";
 import { ActivityScreen } from "../activity/ActivityScreen.tsx";
+import { AutonomySwitch } from "../activity/AutonomySection.tsx";
 import { BotMemorySummary } from "../conversation/BotMemoryPanel.tsx";
 import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
 import { NewThread } from "../threads/NewThread.tsx";
@@ -179,6 +180,7 @@ function ProfileTab(props: { bot: BotView }) {
             <Text class="text-xs text-muted-foreground">{t("shell.profile.hint")}</Text>
           </View>
         </If>
+        <AutonomySwitch botId={props.bot.id} archived={props.bot.archived} />
       </View>
       <Separator />
       <View class="gap-2">

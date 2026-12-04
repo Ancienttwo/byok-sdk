@@ -25,6 +25,7 @@ import {
   SETTINGS_PAGES,
   type SettingsPage,
 } from "../../store.ts";
+import { RoomList } from "../rooms/RoomList.tsx";
 import { Avatar, Badge, HostStateBadge, Icon, IconButton, Input, ListItem, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
 
 type RowGlyph = { symbol: string; tone: string; label: string };
@@ -63,8 +64,8 @@ function rowLabel(bot: BotView): string {
 }
 
 /**
- * The sidebar of the window (DESIGN.md §16, §23): All and the Bot list in Bots mode, the settings pages in Settings
- * mode. Rooms join the list in phase 3 (#2707).
+ * The sidebar of the window (DESIGN.md §16, §23): All, the Bot list and the Rooms (#2713) in Bots mode, the settings
+ * pages in Settings mode.
  */
 export function ShellSidebar(props: { appMenu: () => readonly DesktopMenuItem[] }) {
   return (
@@ -203,6 +204,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
           />
         )}
       </List>
+      <RoomList />
       <StatusFooter>
         <IconButton
           testID="open-settings"

@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "09a0294712096c9410a5ce67274fcfdb02bd03096a61be290f24dce25c3ae001"
+    "snapshotSha256": "e7d8fabc8e6b2677b2b78a4b21ba896f85512f1632cdfc44fb00d3924d8c5b23"
   },
   "configFields": {
     "status": "tracked",
@@ -207,7 +207,7 @@
     {
       "id": "report-layout-entry",
       "impact": "additive",
-      "summary": "The new @byok-sdk/protocol/report-layout entry publishes the dynamic_report.v1 report layout layer (#2704): the spec, payload and envelope schemas, REPORT_LIMITS, validateReportLayout with its rule list and the field list of a schema refusal, the number allow-list, composeReportPayload, single-block retryReportBlock with its pre-check canRetryReportBlock, buildReportEnvelope and its synchronous pre-write check reportEnvelopeFits. It depends only on zod. Nothing existing changes.",
+      "summary": "The new @byok-sdk/protocol/report-layout entry publishes the dynamic_report.v1 report layout layer (#2704): the spec, payload and envelope schemas, REPORT_LIMITS, validateReportLayout and its rule list, the number allow-list, composeReportPayload, single-block retryReportBlock with its pre-check canRetryReportBlock, buildReportEnvelope and its synchronous pre-write check reportEnvelopeFits. It depends only on zod. Nothing existing changes.",
       "migration": "docs/spec.md#dynamic-report-layout-2704",
       "items": [
         "entry:@byok-sdk/protocol/report-layout",
@@ -260,10 +260,7 @@
         "export:@byok-sdk/protocol/report-layout#reportPayload",
         "export:@byok-sdk/protocol/report-layout#retryReportBlock",
         "export:@byok-sdk/protocol/report-layout#utf8Bytes",
-        "export:@byok-sdk/protocol/report-layout#validateReportLayout",
-        "export:@byok-sdk/protocol/report-layout#REPORT_SCHEMA_PROBLEMS",
-        "export:@byok-sdk/protocol/report-layout#ReportSchemaIssue",
-        "export:@byok-sdk/protocol/report-layout#ReportSchemaProblem"
+        "export:@byok-sdk/protocol/report-layout#validateReportLayout"
       ]
     },
     {
@@ -567,6 +564,17 @@
         "export:@byok-sdk/client/adapters#AgyAdapterOptions",
         "export:@byok-sdk/client/adapters#RuntimeAdaptersRuntimes"
       ]
+    },
+    {
+      "id": "bot-routine-owner-apis",
+      "impact": "breaking",
+      "summary": "@byok-sdk/bot-collaboration owner routine APIs address a Bot: setRoutineLifecycle(botId, id, value) and updateRoutine(botId, action) are owner-only and refuse a routine of another Bot. New routines(botId?) lists each Bot routine as a RoutineSummary with its routine thread and nextRunAt; BotRoutine and RoutineSummary are exported. Pass the owning Bot's id on every routine owner call.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#owner-routine-apis-2713",
+      "items": [
+        "export:@byok-sdk/bot-collaboration#BotRoutine",
+        "export:@byok-sdk/bot-collaboration#RoutineSummary",
+        "export:@byok-sdk/bot-collaboration/host-kit#RoutineSummary"
+      ]
     }
   ],
   "changes": [
@@ -649,6 +657,16 @@
       "entry": "bot-threads"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration#BotRoutine",
+      "change": "added",
+      "entry": "bot-routine-owner-apis"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration#RoutineSummary",
+      "change": "added",
+      "entry": "bot-routine-owner-apis"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration#TeamSnapshotBot",
       "change": "changed",
       "entry": "bot-profile-toolsets"
@@ -712,6 +730,11 @@
       "item": "export:@byok-sdk/bot-collaboration/host-kit#MessageRef",
       "change": "added",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#RoutineSummary",
+      "change": "added",
+      "entry": "bot-routine-owner-apis"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION",
@@ -1529,11 +1552,6 @@
       "entry": "report-layout-entry"
     },
     {
-      "item": "export:@byok-sdk/protocol/report-layout#REPORT_SCHEMA_PROBLEMS",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
       "item": "export:@byok-sdk/protocol/report-layout#REPORT_SPEC_RULES",
       "change": "added",
       "entry": "report-layout-entry"
@@ -1620,16 +1638,6 @@
     },
     {
       "item": "export:@byok-sdk/protocol/report-layout#ReportRetryRule",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportSchemaIssue",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportSchemaProblem",
       "change": "added",
       "entry": "report-layout-entry"
     },
