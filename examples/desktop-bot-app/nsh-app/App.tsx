@@ -5,6 +5,7 @@ import { currentWindow, isAvailable } from "nsh/desktop";
 import brand from "../brand.config.ts";
 import {
   buildApplicationMenuItems,
+  drawsOwnTitleBar,
   fitFirstWindow,
   installDesktopShell,
   syncDesktopChrome,
@@ -59,7 +60,7 @@ import {
   type Route,
 } from "./src/store.ts";
 import { toBridgeCallError } from "./src/bridge.ts";
-import { overlayOpen, Spinner, ToastRegion, type ToastNotice } from "./src/ui/index.ts";
+import { overlayOpen, Spinner, ToastRegion, WindowTitleBar, type ToastNotice } from "./src/ui/index.ts";
 
 function routeTitle(current: Route): string {
   if (current.mode === "settings") return t(`settings.page.${current.page}`);
@@ -247,6 +248,11 @@ export function App() {
   };
   return (
     <View class="flex-1 bg-background">
+      {/* Windows: the app's own title bar row, so no Win32 menu bar duplicates the sidebar's `…` (DESIGN.md §20). */}
+      <If when={drawsOwnTitleBar()}>
+        <WindowTitleBar title={windowTitle()} />
+      </If>
+
       {/* While the Host does not run, its state takes the whole window (#2701); route and selection wait in the store. */}
       <If when={hostGate()}>{(gate) => <HostStateScreen gate={gate()} />}</If>
 
