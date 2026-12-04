@@ -564,6 +564,17 @@
         "export:@byok-sdk/client/adapters#AgyAdapterOptions",
         "export:@byok-sdk/client/adapters#RuntimeAdaptersRuntimes"
       ]
+    },
+    {
+      "id": "bot-routine-owner-apis",
+      "impact": "breaking",
+      "summary": "@byok-sdk/bot-collaboration owner routine APIs address a Bot: setRoutineLifecycle(botId, id, value) and updateRoutine(botId, action) are owner-only and refuse a routine of another Bot. New routines(botId?) lists each Bot routine as a RoutineSummary with its routine thread and nextRunAt; BotRoutine and RoutineSummary are exported. Pass the owning Bot's id on every routine owner call.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#owner-routine-apis-2713",
+      "items": [
+        "export:@byok-sdk/bot-collaboration#BotRoutine",
+        "export:@byok-sdk/bot-collaboration#RoutineSummary",
+        "export:@byok-sdk/bot-collaboration/host-kit#RoutineSummary"
+      ]
     }
   ],
   "changes": [
