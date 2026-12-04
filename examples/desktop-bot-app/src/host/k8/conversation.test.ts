@@ -564,6 +564,7 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
     ended: [ended('t1', 1, 'succeeded', 'reply one'), ended('t2', 4, 'succeeded'), ended('t3', 5, 'cancelled'), ended('t4', 6, 'succeeded')],
     open: [turn('t5')], questions: [{ id: 'q1', turnId: 't4', value: { question: 'Which?', answerKind: 'text' } }],
     drafts: new Map([['t5', { text: 'typing', state: 'open' as const }]]), taskReasons: new Map(), widgets: [], reports: [], cards: [], prompts: new Map(), forwardTargets: [],
+    liveTurns: new Set(['t2', 't3', 't4', 't5']),
     tasks: new Map([['t5', { taskId: 'k5', deviceId: 'dev', startedAt: 1_000, approvals: [{ approvalId: 'ap-1', summary: 'Merge #1?' }] }]]),
   });
   expect(view.items.map(item => [item.kind, 'folded' in item ? item.folded : undefined])).toEqual([
@@ -571,6 +572,9 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
     ['input', false], ['question', undefined], ['input', false], ['working', undefined],
   ]);
   expect(view.items.filter(item => item.kind === 'ended').map(item => item.end.conclusion)).toEqual(['no_reply', 'cancelled']);
+  // A message whose Turn K8 retained out of its live state (t1) cannot be quoted, so it offers no Forward (D4b).
+  expect(view.items.filter(item => item.kind === 'input' || item.kind === 'reply').map(item => [item.key, item.forwardable]))
+    .toEqual([['e1', false], ['e2', false], ['e4', true], ['e5', true], ['e6', true], ['e7', true]]);
   // #2697 D3/D4: the working row carries its Turn's current task, device, start time and inline approvals.
   expect(view.items.at(-1)).toEqual({ kind: 'working', key: 'tt5', turnId: 't5', draft: { text: 'typing', state: 'open' }, taskId: 'k5', deviceId: 'dev',
     startedAt: 1_000, approvals: [{ approvalId: 'ap-1', summary: 'Merge #1?' }] });
@@ -591,7 +595,7 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
       { seq: 5, kind: 'reply', botId: 'b', threadId: mainB.id, turnId: 't2', taskId: 'k2', text: 'reply two', at: 0 },
     ],
     ended: [ended('t9', 4, 'succeeded')], open: [turn('t2')], questions: [{ id: 'q9', turnId: 't9', value: { question: 'Which?', answerKind: 'text' } }],
-    drafts: new Map(), taskReasons: new Map(), tasks: new Map(), cards: [], prompts: new Map(), forwardTargets: [],
+    drafts: new Map(), taskReasons: new Map(), tasks: new Map(), cards: [], prompts: new Map(), forwardTargets: [], liveTurns: new Set(),
     widgets: [widget('w1', 0), widget('w2', 1), widget('w9', 4, rev), widget('w10', 4)], reports: [report('r1', 1), report('r2', 4, rev)],
   }).items.map(item => [item.key, 'folded' in item ? item.folded : undefined, 'rev' in item ? item.rev : undefined]);
   expect(withWidgets(1)).toEqual([
@@ -844,7 +848,7 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
       expect(texts(fx, topic)).toEqual(['In topic', 'Topic answer', 'Again', 'Again answer']);
 
       const view = await service.view({ botId: WRITER.id, threadId: topic });
-      expect(view.thread).toMatchObject({ threadId: topic, thread: { origin: 'owner', title: 'Topic', state: 'open', status: 'ready_for_review' } });
+      expect(view.thread).toMatchObject({ threadId: topic, thread: { origin: 'owner', title: 'Topic', state: 'open', status: 'ready_for_review', reviewSeq: expect.any(Number) } });
       expect(view.thread!.items.filter(item => item.kind === 'input' || item.kind === 'reply').map(item => 'text' in item && item.text))
         .toEqual(['In topic', 'Topic answer', 'Again', 'Again answer']);
       expect(view.thread!.forwardTargets).toEqual([{ botId: WRITER.id, threadId: main, title: null }]);

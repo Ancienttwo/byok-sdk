@@ -101,9 +101,12 @@ export interface PromptItem {
 }
 
 export type ConversationItem =
-  /** `forwardable`: K8 took the input, so `thread.forward` can quote it. `refused`: K8's code for an input it never took. */
+  /**
+   * `forwardable`: K8 still holds the message's Turn, so `thread.forward` can quote it; a Turn that K8 retained out of
+   * its live state, or an input it never took, cannot be quoted (D4b). `refused`: K8's code for an input it never took.
+   */
   | { readonly kind: 'input'; readonly key: string; readonly text: string; readonly at: number; readonly folded: boolean; readonly forwardable: boolean; readonly refused?: string }
-  | { readonly kind: 'reply'; readonly key: string; readonly text: string; readonly at: number; readonly folded: boolean; readonly forwardable: true }
+  | { readonly kind: 'reply'; readonly key: string; readonly text: string; readonly at: number; readonly folded: boolean; readonly forwardable: boolean }
   | PromptItem
   | { readonly kind: 'clear'; readonly key: string; readonly at: number }
   | ({ readonly kind: 'working'; readonly key: string; readonly turnId: string; readonly draft?: Draft; readonly blocked?: string }
@@ -256,6 +259,8 @@ export interface ConversationSources {
   /** The requests of the thread's Turns that no owner input of the thread wrote, by Turn id. */
   readonly prompts: ReadonlyMap<string, Omit<PromptItem, 'key' | 'folded'>>;
   readonly forwardTargets: readonly ForwardTarget[];
+  /** The Turns K8's live state holds: only their messages can be forwarded. */
+  readonly liveTurns: ReadonlySet<string>;
 }
 
 /**
@@ -274,10 +279,13 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
     const folded = entry.seq < epoch;
     if (entry.kind === 'input') {
       placed.push({ at: entry.seq, item: {
-        kind: 'input', key: `e${entry.seq}`, text: entry.text, at: entry.at, folded, forwardable: entry.turnId !== undefined,
+        kind: 'input', key: `e${entry.seq}`, text: entry.text, at: entry.at, folded,
+        forwardable: entry.turnId !== undefined && sources.liveTurns.has(entry.turnId),
         ...(entry.refused === undefined ? {} : { refused: entry.refused }),
       } });
-    } else if (entry.kind === 'reply') placed.push({ at: entry.seq, item: { kind: 'reply', key: `e${entry.seq}`, text: entry.text, at: entry.at, folded, forwardable: true } });
+    } else if (entry.kind === 'reply') placed.push({ at: entry.seq, item: {
+      kind: 'reply', key: `e${entry.seq}`, text: entry.text, at: entry.at, folded, forwardable: sources.liveTurns.has(entry.turnId),
+    } });
     else placed.push({ at: entry.seq, item: { kind: 'clear', key: `e${entry.seq}`, at: entry.at } });
   }
   // A status row sits just after its anchor entry, before the next one.
