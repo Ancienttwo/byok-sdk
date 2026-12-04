@@ -3,7 +3,7 @@
 - **Date**: 2026-12-04
 - **Baseline**: byok-sdk `claude/hopeful-darwin-lo5l1n @ 888704059`.
 - **Tracking**: D13 on [#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704). Acceptance item: [ADR-056](../adr/ADR-056-desktop-dynamic-reports.md) D14 slice 4.
-- **Status**: the harness, the `tools/list` measurement and a scripted dry run are done. First real runs on 2026-12-04 (§6, §9): pi ran the full set; claude was blocked by a product bug (§9.2); codex did not run (expired OpenAI key). Rerun after the slice-4 fixes (§10): claude and pi ran the full set and formed a report in 16 of 16 Turns; codex still did not run (same expired key). Neither engine used its vendor's own model: both ran z.ai's `glm-5.4` (§6.1). Final run with `glm-5.3-flash` (§11): claude and pi formed a report in 16 of 16 Turns; codex and Anthropic models are out of scope by the user's decision.
+- **Status**: the harness, the `tools/list` measurement and a scripted dry run are done. First real runs on 2026-12-04 (§6, §9): pi ran the full set; claude was blocked by a product bug (§9.2); codex did not run (expired OpenAI key). Rerun after the slice-4 fixes (§10): claude and pi ran the full set and formed a report in 16 of 16 Turns; codex still did not run (same expired key). Neither engine used its vendor's own model: both ran z.ai's `glm-5.4` (§6.1). Final run with `glm-5.3-flash` (§11): claude and pi formed a report in 16 of 16 Turns; codex and Anthropic models are out of scope by the user's decision. Confirming run after the §11.3 fixes (§12): claude and pi formed a report in 16 of 16 Turns; no §11.3 a–d refusal recurred.
 
 ## 1. Method
 
@@ -285,3 +285,64 @@ Fixed in #2704 after this run, per the Owner: a–d. L1 now reads a direction ve
 - Allow-list refusal rate: claude 7 of 24 (0.29), pi 8 of 35 (0.23). Excluding the four comparator gaps (a–d): claude 5 of 24, pi 6 of 35. Also excluding cited period counts (e): claude 2 of 24 (0.08), pi 4 of 35 (0.11), all model errors the rule is meant to catch.
 - With `glm-5.3-flash`, schema refusals outnumber allow-list refusals on both engines: claude 17 `WIDGET_INVALID` + 9 `REPORT_SPEC_INVALID`, pi 11 + 10, against 7 and 8 allow-list refusals. Both engines still formed every report.
 - O4: the records still do not argue for reopening it.
+
+## 12. Confirming run after the §11.3 fixes
+
+Runner at `claude/d13-slice4-real-model-runs @ f001f09`. It has the comparator fixes a–d (`cac9975`), the rule kept for e, the per-rule `compose_report` layout messages (`c7ac8dc`), and the runner keeping the text of an `error` result (`bd74c35`). Same model (`glm-5.3-flash`), scenarios, locales, isolation and Turn timeout as §11, one pass per engine.
+
+### 12.1 Results
+
+| Engine | Turns | Reports formed | Calls per report | `render_widget` ok / refused / error | `compose_report` ok / refused / error | Allow-list refusals | Other refusals |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| claude (Claude Code 2.1.336) | 8 (8 `replied`) | 8 / 8 Turns | 11.5 (3.5 data, 5.0 `render_widget`, 3.0 `compose_report`) | 28 / 12 / 0 | 8 / 16 / 0 | 5 of 24 `compose_report` calls (0.21) | `WIDGET_INVALID` `schema-mismatch` 12 (`/props/asOf` 11, `/props/metrics` 1); `REPORT_SPEC_INVALID` 11 (`schema` 10, `root_not_report_root` 1) |
+| pi 1.7.0 | 8 (6 `replied`, 2 `failed`) | 8 / 8 Turns | 13.0 (3.5 data, 6.38 `render_widget`, 3.13 `compose_report`) | 30 / 10 / 11 | 8 / 11 / 6 | 8 of 25 `compose_report` calls (0.32) | `WIDGET_INVALID` `schema-mismatch` 8 (`/props/metrics` 4, `/props/action` 3, `/props/asOf` 1); `SNAPSHOT_REF_UNRESOLVED` 2; `REPORT_SPEC_INVALID` 3 (`unknown_child`, `block_ref_kind_mismatch`, `root_not_report_root`, 1 each) |
+
+The two failed pi Turns (`single-subject` en and zh-Hans) formed their report and then ended with `result_not_submitted`: the model did not call `submit_result`, which the Turn contract `bot-turn-outcome.v1` requires (§10.1 saw the same once on claude).
+
+Per Turn, elapsed and the report formed (ready / total blocks):
+
+| Scenario | Locale | Turn | claude | pi |
+| --- | --- | --- | --- | --- |
+| single-subject | en | 1 | 115 s, `report` 3/3 | 238 s, **failed** `result_not_submitted`, `report` 3/3 |
+| single-subject | zh-Hans | 1 | 87 s, `report` 3/3 | 267 s, **failed** `result_not_submitted`, `report` 3/3 |
+| two-subjects | en | 1 | 164 s, `report` 4/4 | 249 s, `report` 4/4 |
+| two-subjects | zh-Hans | 1 | 336 s, `report` 4/4 | 258 s, `report` 4/4 |
+| dashboard-extension | en | 1 | 91 s, `report` 2/2 | 441 s, `report` 2/2 |
+| dashboard-extension | en | 2 | 81 s, `dashboard` 5/5 | 411 s, `dashboard` 5/5 |
+| dashboard-extension | zh-Hans | 1 | 356 s, `report` 2/2 | 155 s, `report` 2/2 |
+| dashboard-extension | zh-Hans | 2 | 111 s, `dashboard` 5/5 | 179 s, `dashboard` 5/5 |
+
+**The `error` outcomes, now with their text.** All 17 (pi only) are Pi's own argument validation against the tool's `inputSchema`, before the call reaches the Host: `Validation failed for tool "mcp__byok-desktop-widgets__render_widget"` (11) and `… compose_report` (6). For `render_widget`, Pi reports `props.description: missing` and `props.action: missing` (with `props.metrics: unknown field` in 4), which are fields of another component than the one the model named. For `compose_report`, it reports an unknown element `type`, `citations` or `columns` outside `props`, and similar.
+
+### 12.2 Remaining allow-list refusals
+
+| Engine | Token | Text | Where | Classification |
+| --- | --- | --- | --- | --- |
+| claude | `13,900` | "收入自 13,900 逐年增至 17,480 百万港元" | narrative | Product gap: an adverb before `增至` (§12.3) |
+| claude | `48%` | "trading at a ~48% P/E premium" | narrative | Model error: a computed ratio |
+| claude | `60` | "The 60-session tape agrees with the fundamentals" | narrative (cited) | Kept rule: a period count in cited text needs evidence |
+| claude | `+0.4` | "毛利率 31.4%（同比 +0.4 个百分点）" | narrative | Model error: a computed difference |
+| claude | `60` | "近 60 个交易日：HBLH 收盘价由期初 33.66 升至 36.91" | narrative (cited) | Kept rule |
+| pi | `60` | "the last 60 trading sessions" | narrative (cited) | Kept rule |
+| pi | `-2.2%` | "closed at HK$14.38 on 2026-11-27, -2.2% over the window" | narrative | Model error: a computed change |
+| pi | `13.4%` | "经营现金流 19.3 亿港元、同比增长约 13.4%" | narrative | Model error: a computed change |
+| pi | `4.4%` | "Operating cash flow slipped 4.4% to HKD 8,904m" | narrative | Model error: a computed change |
+| pi | `11.3%` | "毛利与经营利润分别增长约 11.3% 与 13.6%" | narrative | Model error: a computed change |
+| pi | `60` | "Over the 60 sessions to 27 Nov 2026" | narrative (cited) | Kept rule |
+| pi | `2.1 倍` | "约为 KWNE（22,650 百万港元）的 2.1 倍" | narrative | Model error: a computed ratio |
+| pi | `60` | "近 60 个交易日，HBLH 由 33.66 港元升至 36.91 港元" | narrative (cited) | Kept rule |
+
+Totals: claude 5 = 2 model errors, 2 under the kept rule, 1 product gap; pi 8 = 5 model errors, 3 under the kept rule. No refusal from §11.3 a–d recurred. No refused token appears in a model-written base widget of its Turn.
+
+### 12.3 Product gaps (not fixed)
+
+- **An adverb before a verb of change breaks the chain.** `收入自 13,900 逐年增至 17,480 百万港元` refuses `13,900`: the separator accepts one direction verb before `至`/`到` (`[增降升减涨跌]?[至到]`), not `逐年增至`, `逐步升至` or `大幅降至`.
+- **A `schema` refusal names one field and no reason.** L1 reports only the first zod issue's path, and the Host's message for `schema` is generic ("does not match the compose_report input schema"). In `dashboard-extension`/zh-Hans Turn 1, claude made 9 refused `compose_report` calls in a row: 8 `schema` (`/elements/1/props/citations` 5 times, `/elements/1/type`, `/elements/3/props/emphasis` 2 times) and 1 allow-list. It moved `citations` and `emphasis` between the element and its `props` and dropped `type` once, before one call passed. The issue list (which fields are missing, which are unknown) never reached the model. Pi's own validation shows that list (§12.1) and pi did not loop like this.
+- **Pi's validation of `render_widget` names fields of another component.** `render_widget`'s `inputSchema` is one union over components; Pi's validator reports the missing fields of one branch (`description`, `action`) for a call that named a finance component. These 11 calls never reached the Host's own validator, whose messages name the component's own fields.
+
+### 12.4 Findings
+
+- Allow-list refusal rate: claude 5 of 24 (0.21), pi 8 of 25 (0.32). Under the kept rule, 5 of the 13 are a true period count (`60`) written in a cited narrative; the Host's message for them names the token, and the models still repeat the form across runs. Without those and the one adverb gap: claude 2 of 24 (0.08), pi 5 of 25 (0.20), all model-computed numbers.
+- O4: none of the 13 tokens is in a model-written base widget. The records do not argue for reopening it.
+- Layout and argument errors now cost more calls than the allow-list: claude spent 10 of its 16 refused `compose_report` calls on `schema`, 8 of them in one Turn. Pi had 17 calls stopped by its own validation. A `schema` refusal that carries the full issue list is the change these records point to (§12.3), alongside the open `props.asOf` item in #2722.
+- `result_not_submitted` after a formed report: pi 2 of 8 Turns here, claude 1 of 8 in §10. The report path is not involved; the Turn's result contract is.
