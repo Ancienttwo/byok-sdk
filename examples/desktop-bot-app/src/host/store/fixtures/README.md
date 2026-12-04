@@ -29,4 +29,4 @@ store.archiveBot('critic');
 store.close();
 ```
 
-The v3-to-v6 tests in `../../k8/conversation.test.ts` build schema 3 from fixed SQL and seed an existing widget. The v3 step adds the widget action binding table, the v4 step adds the dreaming column of a Bot, and the v5 step adds the `effect_shots` table of external-operation screenshots (ADR-058 D8; `../../effects/effects.test.ts` checks it from v5). The v1 and v2 SQLite fixtures retain their original bytes.
+The v3-to-v7 tests in `../../k8/conversation.test.ts` build schema 3 from fixed SQL and seed an existing widget. The v3 step adds the widget action binding table, the v4 step adds the dreaming column of a Bot, the v5 step adds the reports table and its counter, and the v6 step adds the `effect_shots` table of external-operation screenshots (ADR-058 D8). `../../reports/reports.test.ts` checks the v5 step on its own: it removes exactly what that step adds from a current store and reopens it; `../../effects/effects.test.ts` checks the v6 step from v6. The v1 and v2 SQLite fixtures retain their original bytes.

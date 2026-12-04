@@ -1,10 +1,11 @@
 import type { Daemon } from '@byok-sdk/client';
 import { HostMcpTaskAssertionError, verifyHostMcpTaskAssertion, type ByokServer } from '@byok-sdk/server';
-import type { RenderWidgetResult, WidgetOutcome } from '../../widgets/types.ts';
+import type { RenderWidgetResult, ReportToolOutcome, ToolOutcome, WidgetOutcome } from '../../widgets/types.ts';
 import { validateWidgetArgs } from '../../widgets/validate.ts';
 import type { Conversation } from '../k8/conversation.ts';
-import { refuseWidget, widgetTaskInactive, type HostStore } from '../store/store.ts';
-import { WIDGET_CATALOG, WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID } from './protocol.ts';
+import { refuseCall, widgetTaskInactive, type HostStore } from '../store/store.ts';
+import type { ReportItemId, WidgetCaller } from '../store/types.ts';
+import { REPORT_ROUTE, WIDGET_CATALOG, WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID } from './protocol.ts';
 import { resolveSnapshot, snapshotRefUnavailable, snapshotRefUnresolved } from './snapshot.ts';
 
 const SNAPSHOT_WAIT_MS = 5_000;
@@ -14,17 +15,25 @@ export type WidgetHandler = (request: Request) => Promise<Response>;
 /** A refusal outside the tool result. The child maps 401 to one JSON-RPC error and every other status to another. */
 const refused = (status: number, error: string): Response => Response.json({ error }, { status });
 
+/** The handler of each tool's route. */
+export interface WidgetToolsetHandlers {
+  readonly render: WidgetHandler;
+  readonly compose: WidgetHandler;
+}
+
 /**
- * The widget route of the loopback listener. The k8 domain binds its handler once the conversation is open. Until
- * then, the route answers 503 at once: the listener waits for its requests when it closes, so a waiting one could
- * block the cleanup of a failed start.
+ * The widget toolset's routes on the loopback listener: `render_widget` and `compose_report`. The k8 domain binds
+ * their handlers once the conversation is open. Until then, both answer 503 at once: the listener waits for its
+ * requests when it closes, so a waiting one could block the cleanup of a failed start.
  */
-export function lateWidgetRoute(): { readonly matches: (request: Request) => boolean; readonly handle: WidgetHandler; bind(handler: WidgetHandler): void } {
-  let bound: WidgetHandler = async () => refused(503, 'unavailable');
+export function lateWidgetRoute(): { readonly matches: (request: Request) => boolean; readonly handle: WidgetHandler; bind(handlers: WidgetToolsetHandlers): void } {
+  const unavailable: WidgetHandler = async () => refused(503, 'unavailable');
+  let bound: WidgetToolsetHandlers = { render: unavailable, compose: unavailable };
+  const pathOf = (request: Request) => new URL(request.url).pathname;
   return {
-    matches: request => request.method === 'POST' && new URL(request.url).pathname === WIDGET_ROUTE,
-    handle: request => bound(request),
-    bind: handler => { bound = handler; },
+    matches: request => request.method === 'POST' && (pathOf(request) === WIDGET_ROUTE || pathOf(request) === REPORT_ROUTE),
+    handle: request => pathOf(request) === REPORT_ROUTE ? bound.compose(request) : bound.render(request),
+    bind: handlers => { bound = handlers; },
   };
 }
 
@@ -44,15 +53,18 @@ export interface WidgetServiceOptions {
   readonly serverUrl: string;
   readonly conversation: Pick<Conversation, 'widgetCaller'>;
   readonly store: Pick<HostStore, 'writeWidget'>;
+  /** Validates and writes one `compose_report` call, synchronously (`reports/service.ts`). */
+  readonly composeReport: (args: unknown, caller: WidgetCaller) => ReportToolOutcome<{ id: ReportItemId }>;
   readonly changed: () => void;
   /** Aborts when the Host starts to shut down, which can be long before `close()`. */
   readonly shutdownSignal?: AbortSignal | undefined;
 }
 
 /**
- * Authorizes, validates and writes `render_widget` calls. It never logs, and an error never echoes an assertion, a
- * nonce, a context path, a raw body or an argument value. A schema refusal returns the structured issues of
- * `validateWidgetArgs`, whose JSON Pointers can contain keys from the arguments.
+ * Authorizes, validates and writes the calls of the widget toolset, `render_widget` and `compose_report`. It never
+ * logs, and an error never echoes an assertion, a nonce, a context path, a raw body or an argument value. A schema
+ * refusal returns the structured issues of `validateWidgetArgs`, whose JSON Pointers can contain keys from the
+ * arguments; a report's unsupported number returns the model's own token (ADR-056 D3).
  */
 export class WidgetService {
   readonly #options: WidgetServiceOptions;
@@ -63,12 +75,17 @@ export class WidgetService {
     this.#options = options;
   }
 
-  readonly handle: WidgetHandler = request => {
+  /** `render_widget`. */
+  readonly handle: WidgetHandler = request => this.#admit(request, envelope => this.#render(envelope));
+  /** `compose_report`. */
+  readonly compose: WidgetHandler = request => this.#admit(request, envelope => this.#compose(envelope));
+
+  #admit<T, E extends string>(request: Request, run: (envelope: Envelope) => Promise<ToolOutcome<T, E>>): Promise<Response> {
     if (this.#closing || this.#options.shutdownSignal?.aborted) return Promise.resolve(refused(503, 'unavailable'));
-    const call = this.#answer(request).catch(() => refused(500, 'internal'));
+    const call = this.#answer(request, run).catch(() => refused(500, 'internal'));
     this.#calls.add(call);
     return call.finally(() => this.#calls.delete(call));
-  };
+  }
 
   /** Refuses new calls and waits for the admitted ones, so the conversation and the store can close after it. */
   async close(): Promise<void> {
@@ -76,32 +93,54 @@ export class WidgetService {
     await Promise.all(this.#calls);
   }
 
-  async #answer(request: Request): Promise<Response> {
+  async #answer<T, E extends string>(request: Request, run: (envelope: Envelope) => Promise<ToolOutcome<T, E>>): Promise<Response> {
     const envelope = await envelopeOf(request);
     if (!envelope) return refused(400, 'bad_envelope');
-    let outcome: WidgetOutcome<RenderWidgetResult>;
+    let outcome: ToolOutcome<T, E | 'WIDGET_TASK_INACTIVE'>;
     try {
-      outcome = await this.#render(envelope);
+      outcome = await run(envelope);
     } catch (error) {
       if (!(error instanceof HostMcpTaskAssertionError)) throw error;
       if (error.code !== 'task_inactive' && error.code !== 'toolset_not_offered') return refused(401, 'unauthorized');
       outcome = widgetTaskInactive();
     }
     if (outcome.ok) this.#options.changed();
-    else if (outcome.failure.error === 'snapshot_invalid') {
-      // A validator issue can include the supplied pointer or a key from the data tool result.
-      const { reason, truncated } = outcome.failure;
-      const safe = refuseWidget('snapshot_invalid', reason, '', 'The data tool result did not provide a valid snapshot');
-      outcome = { ...safe, failure: { ...safe.failure, truncated } };
-    }
     return Response.json(outcome);
   }
 
-  async #render(envelope: Envelope): Promise<WidgetOutcome<RenderWidgetResult>> {
-    const { server, serverUrl, conversation, store, daemon, shutdownSignal } = this.#options;
-    const { taskId, agentRef } = await verifyHostMcpTaskAssertion(server, {
+  /** The task and Agent of a call: one new assertion, spent once. */
+  #verify(envelope: Envelope) {
+    const { server, serverUrl } = this.#options;
+    return verifyHostMcpTaskAssertion(server, {
       assertion: envelope.assertion, issuer: new URL(serverUrl).origin, audience: WIDGET_TOOLSET_AUDIENCE, toolset: WIDGET_TOOLSET_ID,
     });
+  }
+
+  /**
+   * ADR-056 D3: the attempt read is the only wait. The composition's checks, K8's transactional check and the write
+   * then run in one synchronous step.
+   */
+  async #compose(envelope: Envelope): Promise<ReportToolOutcome<{ id: ReportItemId }>> {
+    const { server, conversation, composeReport } = this.#options;
+    const { taskId, agentRef } = await this.#verify(envelope);
+    const caller = conversation.widgetCaller(taskId, agentRef);
+    const attempt = await server.tasks.attempt(taskId);
+    if (!attempt || attempt.cancellation !== undefined || (attempt.status !== 'claimed' && attempt.status !== 'running')) return widgetTaskInactive();
+    return composeReport(envelope.arguments, caller);
+  }
+
+  async #render(envelope: Envelope): Promise<WidgetOutcome<RenderWidgetResult>> {
+    const outcome = await this.#renderChecked(envelope);
+    if (outcome.ok || outcome.failure.error !== 'SNAPSHOT_INVALID') return outcome;
+    // A validator issue can include the supplied pointer or a key from the data tool result.
+    const { reason, truncated } = outcome.failure;
+    const safe = refuseCall('SNAPSHOT_INVALID', reason, '', 'The data tool result did not provide a valid snapshot');
+    return { ...safe, failure: { ...safe.failure, truncated } };
+  }
+
+  async #renderChecked(envelope: Envelope): Promise<WidgetOutcome<RenderWidgetResult>> {
+    const { server, conversation, store, daemon, shutdownSignal } = this.#options;
+    const { taskId, agentRef } = await this.#verify(envelope);
     const args = validateWidgetArgs(envelope.arguments, WIDGET_CATALOG);
     if (!args.ok) return args;
     const caller = conversation.widgetCaller(taskId, agentRef);

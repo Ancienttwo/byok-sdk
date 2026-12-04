@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "c530d3f8ad26e6f05654fcdfb110126aeb07e8e7cb53b79cffdaba20d16258e8"
+    "snapshotSha256": "7819a16856399f3142011f6f09e891169bde2ebd9a5c67d4a39cc0f9cfac7a75"
   },
   "configFields": {
     "status": "tracked",
@@ -207,7 +207,7 @@
     {
       "id": "report-layout-entry",
       "impact": "additive",
-      "summary": "The new @byok-sdk/protocol/report-layout entry publishes the dynamic_report.v1 report layout layer (#2704): the spec, payload and envelope schemas, REPORT_LIMITS, validateReportLayout and its rule list, the number allow-list, composeReportPayload, single-block retryReportBlock with its pre-check canRetryReportBlock and buildReportEnvelope. It depends only on zod. Nothing existing changes.",
+      "summary": "The new @byok-sdk/protocol/report-layout entry publishes the dynamic_report.v1 report layout layer (#2704): the spec, payload and envelope schemas, REPORT_LIMITS, validateReportLayout and its rule list, the number allow-list, composeReportPayload, single-block retryReportBlock with its pre-check canRetryReportBlock, buildReportEnvelope and its synchronous pre-write check reportEnvelopeFits. It depends only on zod. Nothing existing changes.",
       "migration": "docs/spec.md#dynamic-report-layout-2704",
       "items": [
         "entry:@byok-sdk/protocol/report-layout",
@@ -253,6 +253,7 @@
         "export:@byok-sdk/protocol/report-layout#reportDigest",
         "export:@byok-sdk/protocol/report-layout#reportElementId",
         "export:@byok-sdk/protocol/report-layout#reportEnvelope",
+        "export:@byok-sdk/protocol/report-layout#reportEnvelopeFits",
         "export:@byok-sdk/protocol/report-layout#reportLayoutElement",
         "export:@byok-sdk/protocol/report-layout#reportLayoutSpec",
         "export:@byok-sdk/protocol/report-layout#reportNumberMatches",
@@ -1078,6 +1079,11 @@
     },
     {
       "item": "export:@byok-sdk/protocol/report-layout#reportEnvelope",
+      "change": "added",
+      "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#reportEnvelopeFits",
       "change": "added",
       "entry": "report-layout-entry"
     },

@@ -15,6 +15,8 @@ import { EffectsService } from './effects/service.ts';
 import { EffectsSettingsDamagedError, effectsSettingsFile, effectsSettingsStore } from './effects/settings.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
+import { defaultReportExtensions } from './reports/defaults.ts';
+import type { ReportExtensionsFactory } from './reports/extensions.ts';
 import { McpToolsetsController, reservedToolsetConflict } from './settings/domain.ts';
 import { externalEffectRefusal } from './settings/mcp-identify.ts';
 import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore } from './settings/mcp-store.ts';
@@ -43,6 +45,12 @@ export interface HostCompositionOptions {
   readonly widgetServer?: WidgetServerCommand;
   /** How to start the external-operations runner (ADR-058 D5): this Host's executable under `byok-effects-runner`. */
   readonly effectsRunner: RunnerCommand;
+  /**
+   * The four report extension points (ADR-056 D12): block registry, number evidence, forbidden terms and storage
+   * outlet. Omitted, the public app's defaults (`reports/defaults.ts`). A custom build replaces them here and changes no
+   * caller.
+   */
+  readonly reportExtensions?: ReportExtensionsFactory;
   /** Enrollment custody; omitted, the daemon uses this product's OS credential store. */
   readonly deviceCredentials?: DeviceCredentialBackend;
   /** Called when a bridge domain's views changed (`HostContext.changed`). */
@@ -321,6 +329,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       daemon: started, daemonConfig, adapters, shutdownSignal: shutdown.signal, server, storeDir: options.storeDir, hostStorageRoot: options.hostStorageRoot,
       consumers: { bind: late.bind },
       ...(widgets ? { widgets } : {}),
+      reportExtensions: options.reportExtensions ?? defaultReportExtensions,
       mcpToolsets, skills,
       effects: new EffectsService({
         hostStorageRoot: options.hostStorageRoot, runner: options.effectsRunner, store: effectsStore, settings: effectsSettings,

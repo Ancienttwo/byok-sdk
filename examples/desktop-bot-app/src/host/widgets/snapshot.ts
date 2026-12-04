@@ -2,17 +2,17 @@ import { isDeepStrictEqual } from 'node:util';
 import type { DaemonTaskMcpObservation, DaemonTaskMcpObservations } from '@byok-sdk/client';
 import { isPlainObject, type SnapshotRef } from '../../widgets/spec.ts';
 import type { WidgetOutcome } from '../../widgets/types.ts';
-import { refuseWidget } from '../store/store.ts';
+import { refuseCall } from '../store/store.ts';
 
-export const snapshotRefUnavailable = () => refuseWidget(
-  'snapshot_ref_unavailable', 'unavailable', '/snapshotRef', 'The task cannot supply this snapshot',
+export const snapshotRefUnavailable = () => refuseCall(
+  'SNAPSHOT_REF_UNAVAILABLE', 'unavailable', '/snapshotRef', 'The task cannot supply this snapshot',
 );
-export const snapshotRefUnresolved = () => refuseWidget(
-  'snapshot_ref_unresolved', 'unresolved', '/snapshotRef', 'No matching data tool result was found in this task',
+export const snapshotRefUnresolved = () => refuseCall(
+  'SNAPSHOT_REF_UNRESOLVED', 'unresolved', '/snapshotRef', 'No matching data tool result was found in this task',
 );
 
-const invalidPayload = () => refuseWidget(
-  'snapshot_invalid', 'invalid-payload', '', 'The data tool result must provide a structured payload or one JSON text item',
+const invalidPayload = () => refuseCall(
+  'SNAPSHOT_INVALID', 'invalid-payload', '', 'The data tool result must provide a structured payload or one JSON text item',
 );
 
 type ToolUse = Extract<DaemonTaskMcpObservation, { type: 'tool_use' }>;
@@ -31,7 +31,7 @@ function matchingUse(entries: readonly DaemonTaskMcpObservation[], ref: Snapshot
       uncertain = true;
     } else if (isDeepStrictEqual(entry.input, ref.input)) {
       if (matched !== undefined) {
-        return refuseWidget('snapshot_ref_ambiguous', 'ambiguous', '/snapshotRef', 'More than one data tool call matches this reference');
+        return refuseCall('SNAPSHOT_REF_AMBIGUOUS', 'ambiguous', '/snapshotRef', 'More than one data tool call matches this reference');
       }
       matched = entry;
     }

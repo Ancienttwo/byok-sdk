@@ -1,4 +1,4 @@
-import { Text, type JSX } from "nsh";
+import { Text, type JSX, type ViewRef } from "nsh";
 import { Tab as BaseTab, Tabs as BaseTabs } from "nsh/base";
 import { MOTION_CLASSES } from "./motion.ts";
 import { cx, focusRingClass, radiusClass } from "./tokens.ts";
@@ -38,6 +38,7 @@ export interface UiTabProps {
   testID?: string;
   /** Shares the track's width equally with the other growing tabs (a full-width segmented control). */
   grow?: boolean;
+  ref?: ViewRef | ((node: ViewRef) => void);
   onPress?: () => void;
   children?: JSX.Element | string;
 }
@@ -50,6 +51,7 @@ export function Tab(props: UiTabProps) {
       selected={Boolean(props.selected)}
       disabled={Boolean(props.disabled)}
       accessibilityLabel={props.accessibilityLabel}
+      ref={props.ref}
       onPress={props.onPress}
       class={cx(
         "h-7 px-2.5 items-center justify-center disabled:opacity-40",

@@ -19,7 +19,8 @@ import { keysDbPath } from './keys/launcher.ts';
 import { createSettingsDomain, type McpToolsetsController } from './settings/domain.ts';
 import type { SkillsController } from './settings/skills-controller.ts';
 import { TaskLinks } from './task-links.ts';
-import type { WidgetHandler } from './widgets/service.ts';
+import type { ReportExtensionsFactory } from './reports/extensions.ts';
+import type { WidgetToolsetHandlers } from './widgets/service.ts';
 
 /** The embedded server's wake and Agent message consumers. */
 export interface ServerConsumers {
@@ -40,8 +41,10 @@ export interface HostContext {
   readonly hostStorageRoot: string;
   /** The server exists before any domain, so its deliveries wait until the k8 domain binds the consumers, once. */
   readonly consumers: { bind(consumers: ServerConsumers): void };
-  /** The widget route, when this Host has a widget toolset. It answers 503 until the k8 domain binds its handler. */
-  readonly widgets?: { bind(handler: WidgetHandler): void };
+  /** The widget toolset's routes, when this Host has the toolset. They answer 503 until the k8 domain binds them. */
+  readonly widgets?: { bind(handlers: WidgetToolsetHandlers): void };
+  /** The report extension points (ADR-056 D12), made once the k8 domain has opened the Host store. */
+  readonly reportExtensions: ReportExtensionsFactory;
   /** A domain's views changed: the Host pushes its state again, so main hints the renderer to pull. */
   changed(): void;
   /** The keys store's profiles: the keys domain reports custody receipts, the k8 domain builds its catalog from them. */

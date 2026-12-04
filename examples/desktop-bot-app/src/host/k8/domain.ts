@@ -6,6 +6,7 @@ import { agentHomesDir } from '../../recovery/stores.ts';
 import { executionCatalog } from '../conversation/catalog.ts';
 import { ConversationService } from '../conversation/service.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
+import { composeReport, ReportService } from '../reports/service.ts';
 import { dreamingOption, settingsFile, settingsStore } from '../settings/store.ts';
 import { HostStore } from '../store/store.ts';
 import { WidgetService } from '../widgets/service.ts';
@@ -79,11 +80,14 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<K
       return result;
     },
   });
+  const reportExtensions = context.reportExtensions(store);
+  const reports = new ReportService({ store, extensions: reportExtensions, changed: () => service.changed() });
   const widgets = new WidgetService({
     server: context.server, serverUrl: context.daemonConfig.serverUrl, conversation, store, changed: () => service.changed(),
+    composeReport: (args, caller) => composeReport(args, caller, reportExtensions),
     daemon: context.daemon, shutdownSignal: context.shutdownSignal,
   });
-  context.widgets?.bind(widgets.handle);
+  context.widgets?.bind({ render: widgets.handle, compose: widgets.compose });
   return {
     handlers: {
       'k8.view': params => service.view(params),
@@ -96,6 +100,8 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<K
       'k8.cancelCard': params => service.cancelCard(params),
       'k8.act': params => service.act(params),
       'k8.memory': params => service.memory(params),
+      'k8.report': params => reports.read(params),
+      'k8.retryReportBlock': params => reports.retryBlock(params),
     },
     close: async () => {
       unsubscribe();

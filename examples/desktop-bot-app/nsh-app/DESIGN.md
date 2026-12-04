@@ -79,6 +79,9 @@ All colors below are declared once in `nsh.json` (`theme.cssVars`) as static `li
 | `border-subtle` | black / white `8%` | 1 px hairline frame of cards and text inputs | `rgba(0, 0, 0, 0.08)` | `rgba(255, 255, 255, 0.08)` |
 | `shadow-raised` (`nsh.json` `"tailwind"` `"shadow"`) | very light lift | Text inputs in light mode only (`shadow-raised dark:shadow-none`) | `0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.04)` | none |
 | `segmented-thumb` | `secondarySystemGroupedBackground` / `systemGray2` | Native segmented-control sliding thumb | `#ffffff` | `#636366` |
+| `ai-narrative` | `systemIndigo` 8% (dark 16%) over `card` | Background of model-written report text (`AiNarrative`: `narrative`, `callout`; ADR-056 D9). Its difference from `card` is carried by the rule, so it has no contrast gate | `#f2f1fc` | `#34344b` |
+| `ai-narrative-foreground` | `label` | Narrative body, callout title and the "AI interpretation" label text on `ai-narrative` | `#000000` | `#ffffff` |
+| `ai-narrative-rule` | `systemIndigo` | The left rule of `AiNarrative` and its label symbol (non-text) | `#5856d6` | `#7d7aff` |
 | `chart-1` .. `chart-5` | `systemBlue` / `systemGreen` / `systemOrange` / `systemRed` / `secondaryLabel` | Data series tokens (iOS semantic) | `#007aff` / `#34c759` / `#ff9500` / `#ff3b30` / `rgba(60, 60, 67, 0.6)` | `#0a84ff` / `#30d158` / `#ff9f0a` / `#ff453a` / `rgba(235, 235, 245, 0.6)` |
 | `sidebar*` | `secondarySystemGroupedBackground` (dark: `systemGroupedBackground`) / `label` / `systemBlue` / `systemFill` / `separator` | Persistent sidebar chrome & active item | `#ffffff` / `#000000` / `#007aff` / `rgba(120, 120, 128, 0.2)` / `rgba(60, 60, 67, 0.29)` | `#1c1c1e` / `#ffffff` / `#0a84ff` / `rgba(120, 120, 128, 0.36)` / `rgba(84, 84, 88, 0.6)` |
 | `badge-primary` / `-success` / `-warning` / `-danger` | `systemBlue` / `systemGreen` / `systemOrange` / `systemRed` tint | Generic status pills paired with `foreground` (`label`) text | `color-mix(in srgb, var(--primary\|success\|warning\|destructive) 16%, transparent)` | `color-mix(in srgb, var(--primary\|success\|warning\|destructive) 24%, transparent)` |
@@ -88,9 +91,9 @@ All colors below are declared once in `nsh.json` (`theme.cssVars`) as static `li
 | `host-stopped` / `-foreground` | `systemFill` / `label` | Host `stopped` state (`■ Stopped`) | `rgba(120, 120, 128, 0.2)` / `#000000` | `rgba(120, 120, 128, 0.36)` / `#ffffff` |
 | `host-failed` / `-foreground` | `systemRed` tint / `label` | Host `failed` state (`▲ Failed`) | `var(--badge-danger)` / `#000000` | `var(--badge-danger)` / `#ffffff` |
 
-There is no `attention` token: an item that waits on the user uses `warning` (same value and meaning); a separate token is added only when a downstream needs the two apart (#2694 D10). `ai-surface` is not a token yet either (#2694 D13).
+There is no `attention` token: an item that waits on the user uses `warning` (same value and meaning); a separate token is added only when a downstream needs the two apart (#2694 D10). The #2694 D13 answer to an AI surface is the `ai-narrative*` set above (ADR-056 D9): its three names are a contract shared with downstream builds, which override only the values and meet the same gates; `src/ui/AiNarrative.tsx` is the only component that names them.
 
-**Contrast gate**: `src/ui/theme.test.tsx` resolves the tokens in both appearances and fails when a body-text pair drops below WCAG `4.5:1` (`foreground` on `background`, `card-foreground` on `card`, `popover-foreground` on `popover`, `sidebar-foreground` on `sidebar`, the `-foreground` of the `secondary` / `accent` / `muted` fills on a card or popover, and `muted-foreground` on `background` / `card` / `popover`) or a status pill (`Badge` and `host-*` label on its tint over a card) drops below `3:1`. The accepted trade-offs below are held at a `3:1` floor so an override cannot push them further down. The Windows set has no trade-off: `windows-primary-foreground` on `windows-primary`, `windows-bubble-user-foreground` on `windows-bubble-user`, and `windows-primary` as link text on `background` / `card` are held at `4.5:1`, as is `foreground` on each `Notice` InfoBar tint (`badge-success` / `badge-warning` / `badge-danger` / `muted` over `background`).
+**Contrast gate**: `src/ui/theme.test.tsx` resolves the tokens in both appearances and fails when a body-text pair drops below WCAG `4.5:1` (`foreground` on `background`, `card-foreground` on `card`, `popover-foreground` on `popover`, `sidebar-foreground` on `sidebar`, the `-foreground` of the `secondary` / `accent` / `muted` fills on a card or popover, and `muted-foreground` on `background` / `card` / `popover`) or a status pill (`Badge` and `host-*` label on its tint over a card) drops below `3:1`. The AI narrative set (ADR-056 D9) is gated too: `ai-narrative-foreground` and `muted-foreground` (cited block titles) on `ai-narrative` at `4.5:1`, and `ai-narrative-rule` as a non-text mark on `ai-narrative` and on `card` at `3:1`. The accepted trade-offs below are held at a `3:1` floor so an override cannot push them further down. The Windows set has no trade-off: `windows-primary-foreground` on `windows-primary`, `windows-bubble-user-foreground` on `windows-bubble-user`, and `windows-primary` as link text on `background` / `card` are held at `4.5:1`, as is `foreground` on each `Notice` InfoBar tint (`badge-success` / `badge-warning` / `badge-danger` / `muted` over `background`).
 
 **Accepted contrast trade-off (#2540)**: Using the iOS system values as-is leaves white labels on `systemBlue` filled buttons below WCAG 4.5:1 (`4.0:1` light `#007aff`, `3.65:1` dark `#0a84ff`) and on `systemRed` danger buttons (`3.55:1` light, `3.41:1` dark), `bubble-user-foreground` on `bubble-user` likewise (it defaults to `primary`), and `systemOrange` / `systemGreen` status text is lighter on light backgrounds. This is accepted to match iOS: status never relies on color alone (glyph + label), and status pills (`Badge` and `host-*`) use `label` text (`#000000` / `#ffffff`) on a system-color tint. If a target later requires WCAG AA, adopt Apple's iOS Increase Contrast variants rather than custom hexes.
 
@@ -226,7 +229,7 @@ sidebar and fact columns size proportionally, and action rows can wrap. Windows 
 Written before `src/features/conversation/widgets/` implementation. It covers the read-only cards (S1) and the `choice`, `form` and `confirm_action` cards (S2); the polish of #2702 (owner decisions D11 and D12 on #2694) was written here before its code. Every state change accounts for tool, tokens, and reduced motion.
 
 - **Card anatomy**: a `Card` (card radius from `radiusClass("card")`, 1 px `border-subtle` hairline): a two-line header (title, then code and as-of), a body of one fixed height per component, a notice line that keeps its height when it is blank, and a footer under a `border-subtle` hairline (`Separator tone="subtle"`). The footer shows only the data source label (blank for a widget without a snapshot) and Expand. Every card, `upgrade_required` included, has Expand.
-- **Detail panel**: title and as-of line, the Chart / Data tabs (`Chart` only for a finance widget), the content, and a **Technical details** `Disclosure` with `w<n> · revision <r>` and `<component> · spec v<n> · <state>`. The panel is the only place these show. It opens in the inspector column when the window is at least `1100` pt wide (`store.ts` `widgetDetail()`, the inspector shows it instead of its tabs; it opens a closed inspector, and closing the panel returns the inspector to the tab it showed before, or closes it again), and in a right `Sheet` when the window is narrower. Closing either gives the focus back to the card's Expand button (`RestoreFocus`). An inspector command that replaces the panel in the inspector column (`mod+alt+1..3`, `mod+alt+i`, Hide Inspector) unmounts the control that had the focus, so while the focus is inside the panel (the pane's `onFocusIn` / `onFocusOut`) it gives the focus to the same Expand button, through the same hand-off as Close (`store.ts` `endWidgetDetail()`); a tab switch does not move it to the newly selected tab: the reader goes back to the card they expanded, and the tab is one `mod+alt+1..3` or Tab away. Pressed with the focus elsewhere (the message field, the Bot list), the command leaves the focus where it is.
+- **Detail panel**: title and as-of line, the Chart / Data tabs (`Chart` only for a finance widget), the content, and a **Technical details** `Disclosure` with `w<n> · revision <r>` and `<component> · spec v<n> · <state>`. The panel is the only place these show. It opens in the inspector column when the window is at least `1100` pt wide (`store.ts` `widgetDetail()`, whose `itemKey` names a widget `w<n>` or a report `r<n>` (§22); the inspector shows it instead of its tabs; it opens a closed inspector, and closing the panel returns the inspector to the tab it showed before, or closes it again), and in a right `Sheet` when the window is narrower. Closing either gives the focus back to the card's Expand button (`RestoreFocus`). An inspector command that replaces the panel in the inspector column (`mod+alt+1..3`, `mod+alt+i`, Hide Inspector) unmounts the control that had the focus, so while the focus is inside the panel (the pane's `onFocusIn` / `onFocusOut`) it moves the focus through the same close as Close (`store.ts` `endWidgetDetail()`): a tab switch (`mod+alt+1..3`) gives it to the newly selected tab in the inspector's tab list, as a tab list does (ARIA tabs pattern; the tab claims it once it mounts, `claimInspectorTabFocus`), and closing the inspector (`mod+alt+i`, Hide Inspector) gives it back to the card's Expand button. Pressed with the focus elsewhere (the message field, the Bot list), the command leaves the focus where it is.
 - **`upgrade_required`**: the body says "This widget needs a newer version of {app}." with a "Check for updates…" button that opens Settings › Updates (`openSettings("updates")`); the notice line stays "Update the app to see this widget."; the component id and spec version are only in Technical details.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
@@ -237,7 +240,7 @@ Written before `src/features/conversation/widgets/` implementation. It covers th
 | `Progress` without a value (indeterminate) | The indicator keeps a fixed third of the track and pulses (`animate-pulse`); text says that the work is in progress | `motion-reduce:animate-none`: the indicator stays still, and the text stays |
 | Tab selection in a `tabs` card | `Tabs` sliding `segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`); the blocks swap at once inside the fixed-height body | `motion-reduce:transition-none` on the label color; selection stays explicit via `accessibilityState={{ selected }}` and the semibold label |
 | Expand and link hover, press and focus | `Button` `MOTION_CLASSES.buttonPress`; `LinkText` hover opacity; both show `FOCUS_RING_CLASS` | Button transitions and press scale are off; the link's hover change is instant |
-| Detail panel opening or closing, window at least `1100` pt wide | Instant conditional mount in the inspector column (`w-70`), in place of the inspector's header and tabs; an inspector that was closed mounts with it and the conversation column takes the width back in the same layout pass; no slide. The panel's Close button closes it, and an inspector tab, Hide Inspector or `mod+alt+i` replaces it; the focus goes back to Expand after Close, and after a replacement while it was inside the panel | Identical |
+| Detail panel opening or closing, window at least `1100` pt wide | Instant conditional mount in the inspector column (`w-70`), in place of the inspector's header and tabs; an inspector that was closed mounts with it and the conversation column takes the width back in the same layout pass; no slide. The panel's Close button closes it, and an inspector tab, Hide Inspector or `mod+alt+i` replaces it; the focus goes back to Expand after Close, and after Hide Inspector or `mod+alt+i` while it was inside the panel; after a tab switch while it was inside, it goes to the newly selected tab | Identical |
 | Detail panel opening or closing, window narrower than `1100` pt | `Sheet` from the right, with Escape and backdrop dismissal | The native `Sheet` settles at once |
 | The window crosses `1100` pt while the detail panel is open | Instant: the panel moves between the inspector column and the `Sheet`, keeping its tab | Identical; the `Sheet` settles at once |
 | Detail panel Chart / Data tab switch | `Tabs` sliding `segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor`; the content swaps at once | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
@@ -253,11 +256,11 @@ Written before `src/features/conversation/widgets/` implementation. It covers th
 
 ## 13. Motion Inventory — App Updates (Settings › Updates, #2677)
 
-Covers `src/features/settings/UpdateSettings.tsx` and its backing `store.ts` updater state (`updateView()`). Every updater call runs only on an explicit button press (never on mount, a Host hint, or quit). A refused step's text (`update-error`: the failure, then the repair, recovered or recovery-failed line) has one presentation, `UpdateFailure.tsx` `UpdateFailureText`, which this page and the Host state screen (§18) both mount:
+Covers `src/features/settings/UpdateSettings.tsx` and its backing `store.ts` updater state (`updateView()`). Every updater call runs only on an explicit button press (never on mount, a Host hint, or quit). A refused step's text (`update-error`: the failure, then the repair, recovered or recovery-failed line) has one presentation, `UpdateFailure.tsx` `UpdateFailureText`, which this page and the Host state screen (§18) both mount. A failure whose recovery left the app stopped clears, with its recovery code, once the app runs again (§18), so this page then shows no Restart app either:
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
-| Status, update-available, failure, and manual download swaps (`update-none`, `update-available`, `update-error`, `update-repair`, `update-recovered`, `update-recovery-failed`, `update-manual-link` / `update-manual-text`) | Instant conditional `<If>` mounts inside `Card` (`testID="update-card"`) with zero enter/exit animation; `update-error` uses `role="alert"`; `ManualDownload` mounts `LinkText` (`hover:opacity-80`, `cursor-pointer`) only when `parseAllowedExternalUrl` accepts `releasePageUrl`, else plain text | Identical instant swap; status, repair, and recovery guidance remain explicit in text |
+| Status, update-available, failure, and manual download swaps (`update-none`, `update-available`, `update-error`, `update-repair`, `update-recovered`, `update-recovery-failed`, `update-manual-link` / `update-manual-text`) | Instant conditional `<If>` mounts inside `Card` (`testID="update-card"`) with zero enter/exit animation; `update-error` uses `role="alert"`; `ReleasePageLink` (`ReleasePageLink.tsx`, shared with the Host state screen, §18) mounts `LinkText` (`hover:opacity-80`, `cursor-pointer`) only when `parseAllowedExternalUrl` accepts `brand.releasePageUrl`, else plain text | Identical instant swap; status, repair, and recovery guidance remain explicit in text |
 | Action button presses & busy states (`update-restart-host`, `update-download`, `update-install`, `update-discard`, `update-check`) | `Button` (`size="sm"`, `MOTION_CLASSES.buttonPress`) in a `flex-row flex-wrap items-center gap-2` row; `loading` matches active `"restart"`, `"stage"`, `"install"`, `"discard"`, or `"check"` step (inline `spinner` `Icon` + `busy={true}`) while `disabled` blocks concurrent presses (plus `isQuitting()` or `isRecoveryBusy()` on `update-restart-host` and `update-install`) without layout shift | `motion-reduce:transition-none motion-reduce:active:scale-100`; spinner motion stops while busy and disabled states stay explicit |
 | Install confirmation (`update-install-dialog`) | `Dialog` (`role="alertdialog"`, `animation={dialogAnimation()}`, `closeOnEscape`, `closeOnBackdropPress`); `update-install-cancel`, close, Escape, and backdrop dismiss without installing; `update-install-confirm` (disabled on `isQuitting()` or `isRecoveryBusy()`) closes the dialog and triggers `installUpdate()` | `dialogAnimation()` resolves to `"none"`: the alert dialog opens and closes at once |
 | Drag / swipe / throw | None in Settings › Updates | N/A |
@@ -318,7 +321,7 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   transcript and composer, with the Bot sheet (§14) over them. Right: the inspector (`w-70`), closed by default, toggled with `mod+alt+i`;
   `mod+alt+1..3` open its Activity / Profile / Memory tab. It closes by itself when the window becomes narrower than
   `1100` pt and can still be opened at any width. At `1100` pt and wider a widget's Expand shows its detail panel in
-  the inspector instead of the tabs (§12, #2702 D11); `inspector()` then reads `widget`.
+  the inspector instead of the tabs (§12, #2702 D11), and a report's Open report its full view the same way (§22); `inspector()` then reads `widget`.
 - **Settings mode**: the sidebar becomes the settings navigation (Back to Bots, then General · Device · Agents ·
   Skills · MCP · Updates · Recovery, and the status pill); each page follows its Settings board (§21). Agents links to
   `agents/pi` (the Pi API keys screen).
@@ -418,7 +421,15 @@ HostState, Win-HostState, FirstRun.
   that failure under its title in every gated state, as the same `role="alert"` text Settings › Updates shows (§13,
   `UpdateFailureText`, centered): what failed, then "The current version did not start again." or the repair. Its
   copy says "the app" or names it, never Host. Other update refusals (a failed check, an install whose app came back)
-  stay off this screen. The screen adds no Updates action: its one primary action already starts the app again.
+  stay off this screen. The screen adds no Updates action: its one primary action already starts the app again. Once
+  the app runs again (`hostReady()`: the start succeeded and the Host serves), that failure and its recovery code
+  clear in the store (`store.ts` `mirrorHost`), so neither this screen nor Settings › Updates shows them any more; a
+  start that fails again keeps them on this screen. A damaged app folder keeps its repair line in Settings › Updates.
+- **Download link**: while the app cannot start (the screens labelled "Couldn't start": a store this version cannot
+  read, and a Host that failed for good), the screen ends with "Download the latest version", a link to the brand's
+  release page (`brand.releasePageUrl`; `ReleasePageLink`, the same one as Settings › Updates, §13), opened through
+  `links.ts` only when its origin is in `brand.externalOrigins`; with no allowed page there is no link. It is the last
+  Tab stop, after Technical details. Starting, restarting and a daemon halt (Try again is its answer) show no link.
 - **First run**: "Choose where your Bots run", one `RadioGroup` of the installed agents (not-installed and unreported
   ones are left out and named in the footer), each row with its status glyph + label; signed-out, blocked,
   timed-out and can't-run rows are disabled with their reason as the row's second line; Pi with your own key is the
@@ -429,13 +440,14 @@ HostState, Win-HostState, FirstRun.
 | --- | --- | --- |
 | App ↔ Host state screen (gate opens or closes) | Instant swap of the whole window, zero hidden trees; the screen's text column is a polite live region, so the new state is announced | Identical |
 | Starting ↔ restarting ↔ stopped / failed on the screen | Mark glyph, tint, label, title and body swap in place; the progress block and the recovery block mount by instant `<If>` | Identical; glyph and label always shown |
-| An update failure behind the gate appears or clears | Instant `<If>` mount of `UpdateFailureText` (`role="alert"`, so it is announced) under the text column; it clears with the next update step | Identical |
+| An update failure behind the gate appears or clears | Instant `<If>` mount of `UpdateFailureText` (`role="alert"`, so it is announced) under the text column; it clears with the next update step, or once the app runs again (the gate then unmounts the screen, and Settings › Updates no longer shows it either) | Identical |
 | Indeterminate progress (starting, restarting) | `Progress` (no `value`): `w-1/3` indicator `animate-pulse`; restart countdown in its value text | `motion-reduce:animate-none`: the bar stays still, value text keeps the state |
 | Snapshot read while stopped | `Spinner` (label "Checking for a snapshot…") until `shell.state` answers, then the actions mount at once, so the primary never changes under the pointer | Spinner stops; label kept |
 | Primary button, Start fresh…, Export diagnostics, Try again | `Button` `primary` / `link` (`MOTION_CLASSES.buttonPress`, `interactiveColor`); `loading` while restart or export runs; all disable on `recoveryBusy` / quitting | `motion-reduce:transition-none motion-reduce:active:scale-100`; busy and disabled states stay explicit |
 | Restore / Start fresh confirmation | `Dialog role="alertdialog"` `animation={dialogAnimation()}`; focus starts on Cancel and returns to the action that opened it | `dialogAnimation()` resolves to `"none"` |
 | Export result or refusal | Path line (`accessibilityLiveRegion="polite"`) or `role="alert"` text mounts under the links | Identical |
 | Technical details | `Disclosure` (`Collapsible reveal={!reduceMotion()}`), closed by default | `reveal={false}`: opens at once |
+| Download link (refused store, failed Host) | `ReleasePageLink` (`host-state-download`): `LinkText` (`hover:opacity-80`, `cursor-pointer`, `FOCUS_RING_CLASS`), centered under the recovery block; instant `<If>` mount with the state, none without an allowed `brand.releasePageUrl` | The hover change is instant |
 | First-run radio selection (click, Space, arrow keys) | `RadioRow` on `nsh/base` `Radio` in a `RadioGroup` card: `MOTION_CLASSES.interactiveColor` hover wash; the dot swaps at once; the primary button's label follows the choice | `motion-reduce:transition-none`; checked state explicit via the radio role |
 | First-run Check again, device read, Continue | `Button` `loading` (Check again while the sign-in probe runs, Continue while `k8.saveBot` runs); `Spinner` while the first `settings.device` read runs; errors mount as `role="alert"` text | Spinner stops; busy, disabled and alert states stay explicit |
 | Drag / swipe / throw | None | N/A |
@@ -616,3 +628,81 @@ the app's name comes from `brand.productName` (`%{product}`).
 | Switches, segmented theme control, selects, checkboxes | Their `src/ui` motion (`switchThumb`, `Tabs` sliding thumb, `popupTransition`, checkbox wash) | Each control's own reduced-motion rule |
 | Confirmations (Remove skill, Restart and update) | `Dialog role="alertdialog"` with `animation={dialogAnimation()}`; focus starts on the safe button and returns to the opener | `dialogAnimation()` resolves to `"none"` |
 | Drag / swipe / throw | None on these pages (the dreaming model order is set by choosing, not dragging) | N/A |
+
+---
+
+## 22. Motion Inventory — Dynamic report summary card and full view (#2704, ADR-056 D8)
+
+Written before `src/features/conversation/reports/` and `src/ui/AiNarrative.tsx`. A report is one transcript row
+(`kind: 'report'`, key `r<n>`) that carries only its envelope; the full view reads the payload with `k8.report`. The
+widget cards that the report cites stay in the transcript above it (ADR-056 O5). Every state change accounts for tool,
+tokens, and reduced motion.
+
+- **Summary card anatomy** (`ReportCard`): a `Card` (card radius, 1 px `border-subtle` hairline, `max-w-xl`) of one total
+  height in every state (ADR-053 D2), drawn from the envelope alone: a title line (`h-5`, truncated) and a subtitle line
+  (`h-4`, truncated: the kind, Report or Dashboard, and the subject codes; the envelope carries no subtitle); a body of
+  fixed height (`h-11`) with the counts line (`▤ N blocks`, `✓ N ready`, and `○ N not loaded` while a block is not
+  ready: symbol and text, never color alone) and the report-level `Data as of` line (the earliest date of the ready
+  blocks, blank when there is none); a hint line (`h-4`, polite live region) that is blank when every block is ready and
+  keeps its height when blank; and a footer under `Separator tone="subtle"` with the **Open report** button. No
+  narrative and no chart on the card. Its id and rev are only in the full view's Technical details.
+- **`upgrade_required` on the card** (ADR-056 D10): an envelope whose `schemaVersion` this renderer does not draw keeps
+  the same frame; the body says "This report needs a newer version of {app}." with **Check for updates…**
+  (`openSettings("updates")`), the hint says "Update the app to see this report.", and the title falls back to
+  "Report" when the envelope's own cannot be read. The card reads only the envelope, which names no nodes, so an
+  unknown node type shows `upgrade_required` in the full view (below), never a guessed drawing.
+- **No envelope on the card** (ADR-056 D5): a report that the Host placed with `envelope: null` keeps the same frame and
+  height; the title falls back to "Report", the body is one line "This report can’t be shown." in `muted-foreground`,
+  the hint is blank, and **Open report** is disabled, so its payload is never read.
+- **Full view**: the widget detail route (§12, #2702 D11) with `store.ts` `WidgetDetail.itemKey` = `r<n>`: the inspector
+  column at a window at least `1100` pt wide, a right `Sheet` when narrower, and the focus back on **Open report**
+  (`RestoreFocus`) after Close, Escape, a backdrop press, or closing the inspector (`mod+alt+i`, Hide Inspector) while
+  the focus was inside; an inspector tab switch (`mod+alt+1..3`) while the focus was inside gives it to the newly
+  selected tab (§12). Content: the header (title, subtitle, report-level `Data as of`), the **Report** / **Data** tabs, and
+  **Technical details** (`Disclosure`, closed by default) with `r<n> · revision <r>`, the schema version and one line per
+  block (`<blockId> · <kind> · w<n> · <attempts>`, and its failure code when it is not ready). The payload is read with
+  `k8.report` and kept in `store.ts` by `(botId, itemKey, rev)`; a new rev reads it again. An unknown payload
+  `schemaVersion` or node type shows the view's `upgrade_required` body in place of both tabs' content; the header and
+  Technical details stay.
+- **Node mapping** (only `src/ui`): `report_root` is the header and a vertical stack (`gap-4`); `section` is its heading
+  (`role="header"`), its description in `muted-foreground`, and `Separator tone="subtle"` between sections; `grid` lays
+  its children in `columns` columns while its measured width holds two of `240` pt, else one (the inspector's `w-70`
+  and the `Sheet`'s `w-80` are always one); `tabs` / `tab_panel` are `ui/Tabs` with the widget `tabs` look and keys, the
+  selected panel kept in the store with the detail (it survives the move between inspector and `Sheet`); `narrative`
+  and `callout` are `AiNarrative`; `data_block` is the block's title, its body drawn by the widget body dispatch
+  (`FinanceBody`, `WidgetBody`) with no Expand footer (`emphasis: "primary"` at the component's full body height,
+  `"compact"` with `layout: "compact"` at the compact body height `h-32`) and, under it, the block's source and its
+  own `Data as of`.
+- **`AiNarrative`** (`src/ui`): `bg-ai-narrative` with a `border-l-2 border-ai-narrative-rule` rule and no radius (a
+  quote, not a card). It always starts with the label "AI interpretation" (`AI 解读` / `AI 解讀`) in
+  `text-ai-narrative-foreground` after a `✦` in `text-ai-narrative-rule`; that row is for the eye, and a screen reader
+  hears the same label as the name of the view's `role="group"`. A callout adds its
+  tone symbol (`info` ⓘ, `caution` ▲ in `text-warning`, `neutral` none) and title. The body is `MarkdownView` with
+  `html: false, images: false, links: false` (ADR-053 D8 `text`), and the cited blocks' titles are listed under it in
+  `muted-foreground`. It is never `Notice`: a notice's tint means the app's own state.
+- **Block states** (ADR-056 D8 invariant 4): `failed`, `unavailable` and a block body that throws while drawing are a
+  `Surface tone="muted"` with symbol and text in `muted-foreground` (`✕` failed or not drawn, `○` unavailable), never
+  `destructive`. **Retry** shows only when L1's `canRetryReportBlock` allows it; the default block registry never
+  writes a block that is not ready, so the public build shows none (ADR-056 D4). An unknown block kind is that block's
+  own `upgrade_required` surface; the rest of the report is drawn.
+- **Missing values** (ADR-056 O7): a missing number shows as nothing, in reports and in widget cards, and its
+  `accessibilityLabel` reads "No value"; stale data shows as usual, with its date. A value that has a label of its own
+  shows label first, in one format whether it is blank or not: a `metric_compare` tile's earlier value is
+  "FY 2024-12-31: 37.93%", or "Previous:" with nothing after it, read "Previous: No value" (`finance/labels.ts`
+  `labelled`, a full-width colon in Chinese).
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Summary card state changes (all ready, some not loaded, `upgrade_required`, no envelope) | Instant swap inside the fixed-height body and hint line; the frame, the header lines and **Open report** stay mounted, so the card keeps its height and the next row its Y | Identical |
+| A newer rev replaces the card (a block retry) | Instant: the envelope's lines draw again in place; the List replaces the row under the same `r<n>` key | Identical |
+| **Open report**, **Check for updates…** and **Retry**: hover, press and focus | `Button` `MOTION_CLASSES.buttonPress` (`duration-150`, scale `0.97`), `FOCUS_RING_CLASS` | Press scale and transitions are off |
+| Full view opening or closing, window at least `1100` pt wide | As §12: instant conditional mount in the inspector column in place of its header and tabs; no slide | Identical |
+| Full view opening or closing, window narrower than `1100` pt | `Sheet` from the right, with Escape and backdrop dismissal | The native `Sheet` settles at once |
+| The window crosses `1100` pt while the full view is open | Instant: the view moves between the inspector column and the `Sheet`, keeping its Report / Data tab and its selected report tabs | Identical; the `Sheet` settles at once |
+| Payload loading, failing, or a new rev arriving | Instant: a "Loading report…" line with `Spinner` in place of the tab content, then the content; a failure is `role="alert"` text with **Retry** (`refetch`); the header and Technical details stay | `Spinner` is static under `reduceMotion()`; the text stays |
+| Report / Data tab switch, and a `tabs` node's tab switch | `Tabs` sliding `segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor`; the content swaps at once | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
+| A `grid` reflows between its columns and one column | Instant, on its measured width (`onLayout`); no layout animation | Identical |
+| Technical details open or close | `Disclosure` (`Collapsible reveal`), chevron icon swap | `reveal={false}`: the lines appear and leave at once |
+| A block retry (a block registry that can run a block again) | `Button` `loading` while `k8.retryReportBlock` runs; the block swaps at once when the new rev's payload lands; a refusal is muted text under the block | The spinner is static; the swap is instant |
+| `AiNarrative` and data block bodies | Static; finance bodies keep their own chart behavior (§12, §15) | Identical |
+| Drag / swipe / throw | None in the card or the view | N/A |

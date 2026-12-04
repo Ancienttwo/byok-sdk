@@ -2786,7 +2786,7 @@
     "kind": "exports",
     "policy": {
       "purpose": "Report layout layer (dynamic_report.v1): spec, limits, validator, retry, envelope",
-      "budgetBytes": 18397,
+      "budgetBytes": 19941,
       "zod": true,
       "codegen": true,
       "nodeBuiltins": {
@@ -2841,7 +2841,7 @@
     "kind": "exports",
     "policy": {
       "purpose": "Test-only golden fixtures for dynamic_report.v1 (report-layout); never imported by runtime code",
-      "budgetBytes": 12511,
+      "budgetBytes": 17913,
       "zod": false,
       "codegen": false,
       "nodeBuiltins": {

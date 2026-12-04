@@ -2440,7 +2440,15 @@ The first protocol slice adds only additive optional observability fields:
 Bundled adapters map native IDs and outcome flags only from their pinned runtime
 contracts. If a bundled runtime contract requires a field and the frame omits or
 malforms it, that is a typed adapter authority failure, not an `unpaired`
-fallback. The BYOK fields remain optional so older wire peers and honest custom
+fallback. Anthropic's `tool_result` block defines `is_error` as optional with a
+default of `false`, and Claude Code omits it on a successful MCP call, so the
+claude adapter projects an MCP `tool_result` that carries a payload (`content`
+or `structuredContent`) and no `is_error` as `isError: false`. It projects
+`true` for `is_error: true`, for `tool_use_result.isError: true`, or for an MCP
+result with no payload. A non-MCP claude `tool_result` keeps `is_error` as
+observed, so its absence stays absent; the claude `result` frame is a Claude
+Code contract field and a missing `is_error` there stays a fail-closed terminal
+failure. The BYOK fields remain optional so older wire peers and honest custom
 adapters can omit observations they do not have. A reader that receives no
 `toolCallId` renders an explicit `unpaired-use` or `unpaired-result`; it never
 pairs by FIFO, tool name, payload content, or time proximity.
@@ -5187,7 +5195,7 @@ block, 16 KiB spec, 64 KiB payload, 2 KiB envelope. Bytes are UTF-8 bytes of
 | --- | --- |
 | `REPORT_SPEC_INVALID` | `{ field, rule }`; `rule` is one of `REPORT_SPEC_RULES` and `field` is a path such as `elements[5].props.markdown` |
 | `REPORT_NARRATIVE_UNSUPPORTED_NUMBER` | `{ field, token }`: a number in model text that no evidence supports |
-| `REPORT_PAYLOAD_LIMIT` | the payload exceeds `maxPayloadBytes` |
+| `REPORT_PAYLOAD_LIMIT` | the payload exceeds `maxPayloadBytes`; a Host also refuses a payload whose envelope does not fit (`reportEnvelopeFits`) with it |
 | `REPORT_NO_READY_BLOCK` | no block is `ready` |
 | `REPORT_RETRY_REJECTED` | `{ rule }`; `rule` is one of `REPORT_RETRY_RULES` |
 
@@ -5203,13 +5211,46 @@ owns its closed list.
 - Evidence: `hooks.evidence(blockId)` returns the numbers the model saw for a
   block, or null when it has none. Every non-exempt number in a `narrative`
   or `callout` must equal the evidence of a block it cites, as displayed at
-  the number's precision and unit. Text without citations (the report title
-  and subtitle, section headings and descriptions, tab labels) may use any
-  block's evidence. Dates, years, subject codes, ordinals, list markers and
-  subject counts are exempt. The model may not derive numbers.
+  the number's precision and unit. Units are `%`, the multiples `倍` and
+  `x`, and the scale words `万`, `亿`, `万亿`, `百万`, `k`, `m`, `mn`, `b`,
+  `bn` and the whole words `thousand`, `million`, `billion` (`13,900 百万`,
+  `13,900mn` and `13,900 million` all match 1.39e10). A scale word written
+  once after a list or chain applies to every bare number in it, where the
+  numbers are joined only by `、`, `,`, `，`, `→`, `~`, `～`, `–`, `—`, `to`,
+  or `至` / `到` with an optional direction verb (`增`, `降`, `升`, `减`, `涨`,
+  `跌`) before it (`13,900、14,870、17,480 百万`, `14.87 → 16.21bn`,
+  `980 增至 1,520 百万`); a unit stated elsewhere, such as in a heading, does
+  not. Markdown emphasis around a number (`**13,900**`) is not part of it. Text without citations (the report
+  title and subtitle, section headings and descriptions, tab labels) may use
+  any block's evidence. Exempt everywhere: dates (`2025-06-30`, `2025/06`,
+  month/day with a slash such as `9/7` (month 1–12, day 1–31; a fraction
+  in that range, such as `2/3`, is exempt too),
+  `2025年6月`, and Chinese month-day dates with or without spaces, month 1–12
+  and day 1–31, including day ranges such as `11 月 18–19 日` and
+  `11月18日至19日`; English month-name dates, the month full or abbreviated
+  before or after a day 1–31 or a day range, such as `Oct 12`, `Nov 18–19`,
+  `October 30` and `3 December`, where a year written after them is exempt
+  as a year), years, subject codes, ordinals, list markers and subject
+  counts. Exempt only in text without citations: an integer count of periods
+  with no sign, decimals or unit, followed by `sessions`, `trading sessions`,
+  `trading days`,
+  `days`, `weeks`, `months`, `quarters` or `years` (singular, or joined by a
+  hyphen as in `60-session`), or by `个交易日`, `交易日`, `日`, `天`, `周`,
+  `个月`, `月`, `个季度`, `季度` or `年`. `ReportNumberContext.cited` tells the
+  comparator which kind of text it reads. The model may not derive numbers.
 - Forbidden terms: the optional `hooks.forbiddenTerm(text)`; a hit is
   `REPORT_SPEC_INVALID` with rule `forbidden_term`.
-- Storage: where `ReportPayload` and `ReportEnvelope` are kept.
+- Storage: where `ReportPayload` is kept. The envelope is derived from the
+  payload with `buildReportEnvelope`, so a Host may store it or build it on
+  read; the desktop app builds it on read. Field limits count characters, so
+  a payload can pass every one and still have an envelope over 2 KiB (for
+  example eight `staleDatasets` of escaped or multibyte characters), and
+  `buildReportEnvelope` then throws. `reportEnvelopeFits(payload, subjects)`
+  answers synchronously whether it would succeed: it checks the same envelope
+  with a stand-in digest of the same length. A Host asks it after
+  `composeReportPayload` or `retryReportBlock` accepts and before it stores
+  the payload, and refuses a payload that does not fit as
+  `REPORT_PAYLOAD_LIMIT` (the report is too large), storing nothing.
 
 **Retry model.** `composeReportPayload` forms the payload from a validated
 spec and each block's first attempt. A report forms when at least one block

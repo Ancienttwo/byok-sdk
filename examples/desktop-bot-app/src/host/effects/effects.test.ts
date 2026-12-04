@@ -347,13 +347,13 @@ it('gives a runner only allowlisted environment variables', () => {
   expect(runnerEnvironment({ Path: 'C:\\Windows', SYSTEMROOT: 'C:\\Windows', OPENAI_API_KEY: 'k' }, 'win32')).toEqual({ Path: 'C:\\Windows', SYSTEMROOT: 'C:\\Windows' });
 });
 
-it('keeps each Bot\'s newest screenshots and upgrades a v5 store with the screenshot table', async () => {
+it('keeps each Bot\'s newest screenshots and upgrades a v6 store with the screenshot table', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'effects-store-'));
   try {
     const file = path.join(root, 'store.sqlite');
     HostStore.open(file).close();
     const old = new DatabaseSync(file);
-    old.exec(`DROP TABLE effect_shots; UPDATE meta SET value = 5 WHERE key = 'schema';`);
+    old.exec(`DROP TABLE effect_shots; UPDATE meta SET value = 6 WHERE key = 'schema';`);
     old.close();
     const store = HostStore.open(file);
     try {
@@ -369,7 +369,7 @@ it('keeps each Bot\'s newest screenshots and upgrades a v5 store with the screen
       expect(store.shot(other)).toMatchObject({ botId: 'critic' });
     } finally { store.close(); }
     const db = new DatabaseSync(file, { readOnly: true });
-    expect(db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()).toEqual({ value: 6 });
+    expect(db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()).toEqual({ value: 7 });
     db.close();
   } finally { await rm(root, { recursive: true, force: true }); }
 });

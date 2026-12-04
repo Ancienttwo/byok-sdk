@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { t } from "../../i18n.ts";
 import { errorText } from "../../statusCopy.ts";
-import type { UpdateFailure as Failure } from "../../store.ts";
+import { isCorruptedInstall, type UpdateFailure as Failure } from "../../store.ts";
 
 const UPDATE_ERROR_CODES: ReadonlySet<string> = new Set([
   "maintenance_busy",
@@ -20,9 +20,6 @@ const UPDATE_ERROR_CODES: ReadonlySet<string> = new Set([
 function updateErrorText(code: string): string {
   return UPDATE_ERROR_CODES.has(code) ? t(`update.error.${code}`) : errorText(code);
 }
-
-/** A corrupted install can come with recovery fields too. It must never offer a restart. */
-export const isCorruptedInstall = (failure: Failure) => failure.code === "update_install_corrupted";
 
 /** The failed recovery of a refused update step, while it still says something: never for a corrupted install. */
 export const recoveryFailureCode = (failure: Failure): string | null =>

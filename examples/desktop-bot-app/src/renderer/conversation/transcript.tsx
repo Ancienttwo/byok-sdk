@@ -62,6 +62,8 @@ function Row({ botId, item }: { botId: string; item: ConversationItem }) {
     case 'question': return <QuestionCard botId={botId} item={item} />;
     // This renderer draws no widget and shows none of its data (ADR-053 D9).
     case 'widget': return <p className="conv-muted" role="status">This app cannot show this widget.</p>;
+    // Nor a report (ADR-056 D8 is the NSH renderer's).
+    case 'report': return <p className="conv-muted" role="status">This app cannot show this report.</p>;
   }
 }
 

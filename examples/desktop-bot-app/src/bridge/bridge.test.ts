@@ -612,7 +612,7 @@ describe('desktop bridge', () => {
     const contract = buildBridgeContract();
     expect(committed).toBe(`${JSON.stringify(contract, null, 2)}\n`);
     expect(contract.schemaVersion).toBe(2);
-    expect(contract.bridgeVersion).toBe(9);
+    expect(contract.bridgeVersion).toBe(10);
     const toolsetMethods = ['settings.toolsets', 'settings.saveToolset', 'settings.removeToolset', 'settings.reloadToolsets'];
     expect(contract.rendererMethods).toEqual(expect.arrayContaining([...toolsetMethods, 'settings.pickExecutable']));
     expect(contract.hostMethods).toEqual(expect.arrayContaining(toolsetMethods));
@@ -634,6 +634,12 @@ describe('desktop bridge', () => {
     expect(contract.rendererMethods).toEqual(expect.arrayContaining(effectsMethods));
     expect(contract.hostMethods).toEqual(expect.arrayContaining(effectsMethods));
     expect(contract.mainMethods.filter(method => effectsMethods.includes(method))).toEqual([]);
+    // ADR-056 D7: the renderer reads a report and retries one of its blocks through the Host.
+    for (const method of ['k8.report', 'k8.retryReportBlock']) {
+      expect(contract.rendererMethods).toContain(method);
+      expect(contract.hostMethods).toContain(method);
+      expect(contract.mainMethods).not.toContain(method);
+    }
     expect(contract.shellToHostMethods).toEqual(['keys.profilesChanged']);
     expect(contract.hostMethods).toContain('keys.profilesChanged');
     expect(contract.rendererMethods).not.toContain('keys.profilesChanged');
