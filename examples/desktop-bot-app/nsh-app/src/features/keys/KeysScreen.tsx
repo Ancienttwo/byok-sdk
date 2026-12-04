@@ -26,7 +26,7 @@ import {
   type Refusal,
   type SubmitOutcome,
 } from "../../../../src/keys/submit.ts";
-import { bridge } from "../../bridge.ts";
+import { bridge, submitChange } from "../../bridge.ts";
 import { boardView, shellStart, startShell } from "../../store.ts";
 import {
   Badge,
@@ -265,7 +265,7 @@ export function KeysScreen(props: KeysScreenProps) {
         snapshotDraft,
         snapshotContext,
         snapshotStored,
-        (change) => bridge.call("keys.submit", change),
+        (change) => submitChange(change),
         (clearedDraft) => draft.set(clearedDraft),
       ),
     );
@@ -280,9 +280,7 @@ export function KeysScreen(props: KeysScreenProps) {
     // ADR-052 D2 Option A: clear reactive signal synchronously BEFORE handing secret across the bridge.
     replaceSecret.set("");
     void run(() =>
-      submitReplaceSecret(stored.profile_ref, typed, (change) =>
-        bridge.call("keys.submit", change),
-      ),
+      submitReplaceSecret(stored.profile_ref, typed, (change) => submitChange(change)),
     );
   };
 

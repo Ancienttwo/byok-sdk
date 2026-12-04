@@ -33,6 +33,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   let catalog: ReturnType<typeof executionCatalog>;
   let conversation: Conversation;
   const effects = context.effects;
+  const watches = context.watches;
   try {
     const connector = await effects.bind({
       store,
@@ -45,8 +46,25 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       server: context.server, productId: context.daemonConfig.productId, ledgerFile: path.join(hostDir, 'k8.sqlite'), store,
       execution: catalog.execution, models: catalog.models, dreaming: dreamingOption(settings.dreaming),
       readOnlyToolsets: context.mcpToolsets.admittedToolsets(), effects: { offer: effects.offer, connector },
+      ...(watches ? { watches: {
+        options: watches.k8Options(), connected: () => watches.connected(), confirmable: () => watches.confirmable(),
+        connector: port => watches.connector(port),
+      } } : {}),
+    });
+    // ADR-059 D6: the inbox reader starts once K8 can commit what it reads.
+    await watches?.bind({
+      recordWatchHits: (bindingId, hits) => conversation.bot.recordWatchHits(bindingId, hits),
+      watchRows: () => conversation.bot.watchRows(),
+      setWatchState: (watchId, state) => conversation.bot.setWatchState(watchId, state),
+      watchCard: cardId => {
+        const card = conversation.bot.snapshot().cards[cardId];
+        return card?.watch && { watchId: card.watch.watchId, version: card.watch.version, config: card.watch.config as never, state: card.watch.state };
+      },
+      hitTurns: threadId => Object.values(conversation.bot.snapshot().turns).filter(turn => turn.source === 'watch' && turn.threadId === threadId).length,
+      offerChanged: () => conversation.offerChanged(),
     });
   } catch (error) {
+    await watches?.close();
     await effects.close();
     store.close();
     throw error;
@@ -118,7 +136,9 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       service.close();
       await widgets.close();
       try {
-        // Every runner ends before K8 closes; a card cut by it ends unknown at the next start (ADR-058 D4).
+        // Every runner ends before K8 closes; a card cut by it ends unknown at the next start (ADR-058 D4). The inbox reader
+        // stops first: an unacked page is read again at the next start and deduped (ADR-059 D6).
+        await watches?.close();
         await effects.close();
         await conversation.close();
       } finally {

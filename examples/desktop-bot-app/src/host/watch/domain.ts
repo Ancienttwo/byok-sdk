@@ -1,0 +1,54 @@
+/** The Host side of the watch bridge domain (`src/bridge/domains/watch.ts`). */
+import type { WatchMethods } from '../../bridge/domains/watch.ts';
+import { BridgeError } from '../../bridge/protocol.ts';
+import type { HostDomain, HostContext } from '../domains.ts';
+import { isRecord } from '../settings/mcp-store.ts';
+import type { WatchService } from './service.ts';
+
+const invalid = (message: string) => new BridgeError('invalid_params', message);
+const none = (method: string, params: unknown) => { if (params != null) throw invalid(`${method} takes no params`); };
+/** A refusal crosses the bridge as `invalid_params` whose message leads with the refusal code, as thread refusals do. */
+async function coded(run: () => Promise<void>): Promise<void> {
+  try {
+    await run();
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (typeof code === 'string' && !(error instanceof BridgeError)) throw invalid(`${code}: ${(error as Error).message}`);
+    throw error;
+  }
+}
+function only(params: unknown, keys: readonly string[], method: string): Record<string, unknown> {
+  if (!isRecord(params) || Object.keys(params).length !== keys.length || !keys.every(key => typeof params[key] === 'string')) {
+    throw invalid(`${method} needs { ${keys.map(key => `${key}: string`).join(', ')} }`);
+  }
+  return params;
+}
+
+export async function createWatchDomain(context: HostContext): Promise<HostDomain<WatchMethods>> {
+  const watches: WatchService | undefined = context.watches;
+  const service = (): WatchService => {
+    if (!watches) throw invalid('watch_unavailable: this build ships no watch Worker template');
+    return watches;
+  };
+  const act = async (run: (w: WatchService) => Promise<void>) => {
+    const w = service();
+    await coded(() => run(w));
+    return w.view();
+  };
+  return {
+    handlers: {
+      'watch.view': params => { none('watch.view', params); return watches?.view() ?? null; },
+      'watch.refresh': params => { none('watch.refresh', params); return act(w => w.refresh()); },
+      'watch.connect': params => act(w => w.connect(only(params, ['accountId'], 'watch.connect').accountId as string)),
+      'watch.verifyEditor': params => { none('watch.verifyEditor', params); return act(w => w.verifyEditor()); },
+      'watch.putSecret': params => act(w => w.putSecret(only(params, ['name'], 'watch.putSecret').name as string)),
+      'watch.rotateInboxKey': params => { none('watch.rotateInboxKey', params); return act(w => w.rotateInboxKey()); },
+      'watch.disconnect': params => { none('watch.disconnect', params); return act(w => w.disconnect()); },
+      'watch.setState': params => {
+        const { watchId, state } = only(params, ['watchId', 'state'], 'watch.setState');
+        if (state !== 'active' && state !== 'paused' && state !== 'removed') throw invalid('watch.setState state is active, paused or removed');
+        return act(w => w.setWatchState(watchId as string, state));
+      },
+    },
+  };
+}

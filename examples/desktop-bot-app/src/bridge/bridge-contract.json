@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "bridgeVersion": 12,
+  "bridgeVersion": 13,
   "ipcChannel": "byok:bridge",
   "stateHintChannel": "byok:state-changed",
   "coreMethods": [
@@ -46,6 +46,14 @@
     "effects.saveSettings",
     "effects.closeSession",
     "effects.shot",
+    "watch.view",
+    "watch.refresh",
+    "watch.connect",
+    "watch.verifyEditor",
+    "watch.putSecret",
+    "watch.rotateInboxKey",
+    "watch.disconnect",
+    "watch.setState",
     "settings.loginItem",
     "settings.setLoginItem",
     "settings.pickExecutable",
@@ -104,6 +112,14 @@
     "effects.saveSettings",
     "effects.closeSession",
     "effects.shot",
+    "watch.view",
+    "watch.refresh",
+    "watch.connect",
+    "watch.verifyEditor",
+    "watch.putSecret",
+    "watch.rotateInboxKey",
+    "watch.disconnect",
+    "watch.setState",
     "keys.profilesChanged"
   ],
   "shellToHostMethods": [

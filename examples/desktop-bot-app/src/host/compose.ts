@@ -22,6 +22,11 @@ import { externalEffectRefusal } from './settings/mcp-identify.ts';
 import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore } from './settings/mcp-store.ts';
 import { DAMAGED_SKILLS_MESSAGE, readSkillsLibrary, SkillsController } from './settings/skills-controller.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
+import type { WatchTemplate } from '@byok-sdk/watch-worker/custody';
+import { WATCH_CATALOG } from '../watch/sources.ts';
+import { WatchBindingDamagedError, watchBindingFile, watchBindingStore } from './watch/binding.ts';
+import { custodyProcess, type CustodyCommand } from './watch/custody-process.ts';
+import { WatchService } from './watch/service.ts';
 import { WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand } from './widgets/protocol.ts';
 import { lateWidgetRoute } from './widgets/service.ts';
 
@@ -45,6 +50,11 @@ export interface HostCompositionOptions {
   readonly widgetServer?: WidgetServerCommand;
   /** How to start the external-operations runner (ADR-058 D5): this Host's executable under `byok-effects-runner`. */
   readonly effectsRunner: RunnerCommand;
+  /**
+   * The watch Worker template this Host ships (ADR-059 D5) and how to start the `byok-cloudflare-custody` role (ADR-058
+   * D5). Omitted, the Host has no watches: K8 gets no watch section or branch, and Activity shows none.
+   */
+  readonly watches?: { readonly template: WatchTemplate; readonly custody: CustodyCommand };
   /**
    * The four report extension points (ADR-056 D12): block registry, number evidence, forbidden terms and storage
    * outlet. Omitted, the public app's defaults (`reports/defaults.ts`). A custom build replaces them here and changes no
@@ -120,6 +130,23 @@ function filePortStore(file: string): LoopbackPortStore {
 }
 
 type ServerOptions = Parameters<typeof createByokServer>[0];
+
+/** The Host's watches over the binding record it keeps. A damaged record does not stop the Host: Activity shows it and a disconnect clears it. */
+async function watchService(watches: NonNullable<HostCompositionOptions['watches']>, hostStorageRoot: string, changed: () => void): Promise<WatchService> {
+  const store = watchBindingStore(watchBindingFile(hostStorageRoot));
+  let binding = null;
+  let damaged: WatchBindingDamagedError | undefined;
+  try {
+    binding = await store.read();
+  } catch (error) {
+    if (!(error instanceof WatchBindingDamagedError)) throw error;
+    damaged = error;
+  }
+  return WatchService.create({
+    store, binding, template: watches.template, catalog: WATCH_CATALOG, custody: custodyProcess(watches.custody), changed,
+    ...(damaged ? { damaged: damaged.message } : {}),
+  });
+}
 
 /**
  * The embedded server's wake and Agent message consumers, bound later. The server delivers wakes from its creation (a
@@ -244,6 +271,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     throw error;
   });
   await mkdir(hostDir, { recursive: true, mode: 0o700 });
+  const watches = options.watches && await watchService(options.watches, options.hostStorageRoot, options.onChanged);
 
   const widgets = options.widgetServer && lateWidgetRoute();
   const late = lateServerConsumers();
@@ -335,6 +363,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         hostStorageRoot: options.hostStorageRoot, runner: options.effectsRunner, store: effectsStore, settings: effectsSettings,
         changed: options.onChanged,
       }),
+      ...(watches ? { watches } : {}),
       changed: options.onChanged,
     });
     return { daemon: started, domains, close };

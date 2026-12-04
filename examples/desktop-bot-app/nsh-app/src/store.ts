@@ -14,6 +14,7 @@ import type {
   SkillsMutationResult, ToolsetMutationResult, ToolsetRegistryView,
 } from "../../src/bridge/domains/settings.ts";
 import type { ShellView } from "../../src/bridge/domains/shell.ts";
+import type { WatchView } from "../../src/bridge/domains/watch.ts";
 import type { ConfirmationRequest } from "./features/conversation/widgets/actions.ts";
 import type { PanelTab } from "./features/conversation/widgets/catalog.ts";
 import type { BridgeMethods, SupervisedHostState } from "../../src/bridge/protocol.ts";
@@ -81,6 +82,7 @@ const k8BusyRereadSignal = signal(0);
 const botMemoryReloadSignal = signal(0);
 const unfoldedBotsSignal = signal<ReadonlySet<string>>(new Set());
 const activityReloadSignal = signal(0);
+const watchReloadSignal = signal(0);
 const expandedCardsSignal = signal<ReadonlySet<string>>(new Set());
 const approvalDecisionsSignal = signal<ReadonlyMap<string, ApprovalDecision>>(new Map());
 const dreamingSavingSignal = signal(false);
@@ -295,6 +297,24 @@ export const activityCards = resource(
       : false,
   async (): Promise<ActivityCard[]> => await bridge.call("activity.cards", undefined),
 );
+
+/**
+ * Events and watches (ADR-059 D9, D10): the one `watch.view` load, under the same conditions as the Activity cards and
+ * again on each Host state hint, so a hit, a status read or a custody result shows without a reload. Null: this build
+ * ships no watch Worker template.
+ */
+export const watchView = resource(
+  () =>
+    hostReady() && routeSignal().mode === "bots" && inspector() === "profile"
+      ? { tick: stateHintCount() + watchReloadSignal() }
+      : false,
+  async (): Promise<WatchView | null> => await bridge.call("watch.view", undefined),
+);
+
+/** Reads `watch.view` again (Retry, and after a credential was saved through keys custody). */
+export function reloadWatchView(): void {
+  watchReloadSignal.update((n) => n + 1);
+}
 
 /** Reads `activity.cards` again (Retry, and after an approval decision). */
 export function reloadActivityCards(): void {
