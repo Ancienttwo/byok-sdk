@@ -1,7 +1,7 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: 外部操作工具：浏览器、桌面控制与 Cloudflare 写操作只走 confirmable_action 卡片，由独立进程执行；工具不挂到模型运行时；connector 改为两段
-status: proposed
+status: accepted
 decidedAt: 2026-12-04
 appliesTo:
   - sdk-root
@@ -12,7 +12,7 @@ appliesTo:
 > **来源与追踪**：[#2709](https://github.com/Ancienttwo/byok-sdk/issues/2709)，总 issue [#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707) 第 4 阶段（门禁 G4）。Worker 模板、触发配置和命中送达由 [#2710](https://github.com/Ancienttwo/byok-sdk/issues/2710) 的 ADR-059 决定，本 ADR 只定它们写到用户 Cloudflare 账号时走的路径和凭据。
 > **承接**：[ADR-052](./ADR-052-desktop-native-ui-nsh-mixed.md)（禁止 WebView；Host 与 custody 是独立 OS 进程；凭据方案 A）、[ADR-057](./ADR-057-bot-threads.md)（线程、`threadStatus`）。[ADR-053](./ADR-053-chat-dynamic-widgets.md) D8 和 [ADR-056](./ADR-056-desktop-dynamic-reports.md) 的 `images: false` 不变。
 > **评审输入**：2026-12-04 四席 council 对改版方案的共同意见：外部效果和凭据必须走 `confirmable_action` 与 custody；agent-browser 的 session 不是隔离；不得借 `readOnlyToolsets` 放行；Pi 忽略 `approveTools`；截图解码不能扩大 Shell 的解析面而不修订 ADR-052 D2。
-> **状态说明**：`proposed`，待 Owner 书面签核。本 ADR 提出修订 ADR-052 D2 的一处（D8），该处要随本 ADR 一并签核。`docs/spec.md`、K8 README 和 `docs/host-browser-desktop-toolsets.md` 的改动随第 4 阶段的 PR 落地。
+> **状态说明**：`accepted`。Owner 于 2026-12-04 在项目对话中书面签核（「批准。」「其他按建议」，[决议记录](https://github.com/Ancienttwo/byok-sdk/pull/2718#issuecomment-7412075351)），范围是本文全文、§6 六项取舍，以及 D8 对 ADR-052 D2 的修订（已记入 ADR-052 修订一节）。D4 的 SDK 改动由 [#2720](https://github.com/Ancienttwo/byok-sdk/issues/2720) 跟进。`docs/spec.md`、K8 README 和 `docs/host-browser-desktop-toolsets.md` 的改动随第 4 阶段的 PR 落地。
 
 ## 1. 背景
 
@@ -144,7 +144,7 @@ appliesTo:
   - 模型产生的图片、网页里的图片和 markdown 里的图片都到不了这个组件。ADR-053 D8 和 ADR-056 的 `images: false` 不变。
 - **对 ADR-052 D2 的修订。** D2 签核的 Shell 进程内解析面是文本（Markdown / TextView）。本条把「执行进程编码的规范 PNG」加进这个解析面。
   - 理由：页面能控制的只是像素，PNG 的容器结构由我们自己的编码器生成，不由页面或模型生成。
-  - 这处修订需要 Owner 和本 ADR 一起签核。签核前，第 4 阶段的 Preview 只显示步骤文字。
+  - Owner 已于 2026-12-04 随本 ADR 一并签核这处修订。
 - 模型不看截图。`action_result` 只带观察文本：浏览器是页面快照，桌面是无障碍树。截图只给 owner 看。agent-desktop 本来就以无障碍树为主，文本模型也能用。把截图交给有视觉能力的模型是 deferred 项。
 
 **D9. 分发与许可。**
@@ -264,7 +264,7 @@ appliesTo:
 - **常驻 Admin token。** 账号级权限，可以删除用户所有 Worker，只为省去建第二枚 token 的一步。
 - **打包 Cua 的 `cua-perception`。** AGPL。
 
-## 6. 待 Owner 签核的取舍
+## 6. Owner 签核的取舍（2026-12-04，全部按建议）
 
 1. 删除「直接挂工具集」的 SDK 配方，三类工具只走卡片（D1）。
 2. 一张卡片最多 12 步，连续操作就要连续确认（D2、§3）。
