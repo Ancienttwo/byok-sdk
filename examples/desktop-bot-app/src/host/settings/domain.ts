@@ -13,6 +13,7 @@ import { type AddSkillFolderParams, type DeviceParams, type RemoveSkillParams, t
 } from '../../bridge/domains/settings.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
 import { deviceSettings, exportDiagnostics } from './device.ts';
+import { changedToolsets, externalEffectRefusal, McpToolsetExternalEffectError } from './mcp-identify.ts';
 import { daemonToolsets, isRecord, McpToolsetsDamagedError, mcpToolsetsStore } from './mcp-store.ts';
 import type { McpToolsetsFile, ToolsetBot, ToolsetReferenceRefusal } from './types.ts';
 import { DAMAGED_SKILLS_MESSAGE } from './skills-controller.ts';
@@ -274,7 +275,7 @@ export class McpToolsetsController {
         return { ok: false, code: error.code, message: error.message, bots: error.bots };
       }
       if (error instanceof McpToolsetValidationError || error instanceof McpToolsetRevisionConflictError
-        || error instanceof McpToolsetDefinitionRevisionConflictError) {
+        || error instanceof McpToolsetDefinitionRevisionConflictError || error instanceof McpToolsetExternalEffectError) {
         return { ok: false, code: error.code, message: error.message };
       }
       throw methodFailed(error);
@@ -290,6 +291,9 @@ export class McpToolsetsController {
     const bots = policy.bots();
     this.assertUnused(next, bots);
     this.assertSavedSelections(next, bots);
+    // Identify only what changed: every toolset already installed passed this check at start or when it was saved.
+    const externalEffect = await externalEffectRefusal(changedToolsets(this.current, next));
+    if (externalEffect) throw externalEffect;
     const previous = this.admittedToolsets();
     const admitted = this.admittedToolsets(next);
     const receipt = this.daemon.reloadMcpToolsets(daemonToolsets(next), sdkRevision);

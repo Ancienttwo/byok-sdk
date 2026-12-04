@@ -13,6 +13,7 @@ import { composeDomains, type ComposedDomains, type ServerConsumers } from './do
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
 import { McpToolsetsController, reservedToolsetConflict } from './settings/domain.ts';
+import { externalEffectRefusal } from './settings/mcp-identify.ts';
 import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore } from './settings/mcp-store.ts';
 import { DAMAGED_SKILLS_MESSAGE, readSkillsLibrary, SkillsController } from './settings/skills-controller.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
@@ -213,6 +214,11 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     if (conflict !== undefined) {
       throw new HostStoppedError(`MCP toolset ${JSON.stringify(conflict)} in ${toolsetStore.file} uses an id or a server name that this app reserves`);
     }
+  }
+  // The Host starts only with a registry it would admit today (ADR-058 D6): one rule for a saved file and a new save.
+  const externalEffect = await externalEffectRefusal(toolsets.toolsets);
+  if (externalEffect) {
+    throw new HostStoppedError(`${externalEffect.message} Remove the toolset from ${toolsetStore.file} to start the Host.`, { cause: externalEffect });
   }
   const skillStore = skillsStore(skillsFile(options.hostStorageRoot));
   const library = await readSkillsLibrary(skillStore).catch((error: unknown) => {
