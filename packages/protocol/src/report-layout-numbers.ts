@@ -22,6 +22,11 @@ export interface ReportEvidenceNumber {
 export interface ReportNumberContext {
   /** Evidence of the blocks the text may rely on. */
   readonly evidence: readonly ReportEvidenceNumber[];
+  /**
+   * Whether the text cites blocks (`narrative`, `callout`). Text that cites none (report title and subtitle, section
+   * headings and descriptions, tab labels) may state a count of periods, such as `60 sessions` or `近 60 个交易日`.
+   */
+  readonly cited: boolean;
   /** Security codes of the report's subjects, e.g. `00700`, `600519`; matched on digits without leading zeros. */
   readonly subjectCodes: readonly string[];
   /** Number of distinct subjects; an integer count of `只` / `家` up to this is exempt. */
@@ -66,13 +71,11 @@ const EN_MONTH = String.raw`(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|
 // An English day 1–31, optionally a range (`18–19`, `18-19`, `18 to 19`), not followed by more digits.
 const EN_DAYS = String.raw`(?:3[01]|[12]\d|0?[1-9])(?:\s*(?:[-–—~]|to)\s*(?:3[01]|[12]\d|0?[1-9]))?(?!\d)`;
 
-// Removed before scanning: full dates, year-month, month/day (`9/7`), Chinese dates and day ranges, English
-// month-name dates (`Oct 12`, `Nov 18–19`, `12 Oct`, `18–19 November`), `<0.01%` display floors.
+// Removed before scanning: full dates, year-month, Chinese dates and day ranges, English month-name dates
+// (`Oct 12`, `Nov 18–19`, `12 Oct`, `18–19 November`), `<0.01%` display floors.
 const DATE_PATTERNS: readonly RegExp[] = [
   /\d{4}-\d{1,2}-\d{1,2}/g,
   /\d{4}\/\d{1,2}(?:\/\d{1,2})?/g,
-  // Month/day: `9/7`, `10/2`, `11/27` (month 1–12, day 1–31), not part of a longer number or path.
-  /(?<![\d./,])(?:1[0-2]|0?[1-9])\/(?:3[01]|[12]\d|0?[1-9])(?![\d/.])/g,
   new RegExp(String.raw`\d{4}\s*年(?:\s*${ZH_MONTH}(?:\s*${ZH_DAYS})?)?`, "g"),
   new RegExp(String.raw`(?<!\d)${ZH_MONTH}\s*${ZH_DAYS}`, "g"),
   new RegExp(String.raw`\b${EN_MONTH}\s+${EN_DAYS}`, "g"),
@@ -82,22 +85,19 @@ const DATE_PATTERNS: readonly RegExp[] = [
 
 // sign, digits with optional thousands separators and decimals, optional unit.
 // The space before a unit belongs to the unit, so a bare number never swallows the space before the next word.
-// A unit word is whole: `millions` and `millionaire` are not `million`. Markdown emphasis may close between the number
-// and its unit: `**17,480** 百万`.
-const TOKEN = /([+\-−]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:\s*(?:\*{1,3}\s*)?(万亿|亿|百万|万|(?:billion|million|thousand)(?![A-Za-z])|bn|mn|%|倍|x|X|b|m|k))?/g;
+// A unit word is whole: `millions` and `millionaire` are not `million`.
+const TOKEN = /([+\-−]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:\s*(万亿|亿|百万|万|(?:billion|million|thousand)(?![A-Za-z])|bn|mn|%|倍|x|X|b|m|k))?/g;
 
 const ORDINAL_BEFORE = /(?:第|前|Top\s?|TOP\s?|No\.\s?|#)$/;
 const COUNT_AFTER = /^\s*(?:只|家)/;
-// A count of periods: `60 sessions`, `60-session`, `60 trading sessions`, `30 trading days`, `近 60 个交易日`, `12 个月`.
-const PERIOD_AFTER = /^(?:\s*|-)(?:(?:sessions?|trading[\s-](?:days?|sessions?)|days?|weeks?|months?|quarters?|years?)(?![A-Za-z])|个交易日|交易日|个季度|季度|个月|日|天|周|月|年)/;
+// A count of periods: `60 sessions`, `60-session`, `30 trading days`, `近 60 个交易日`, `12 个月`.
+const PERIOD_AFTER = /^(?:\s*|-)(?:(?:sessions?|trading[\s-]days?|days?|weeks?|months?|quarters?|years?)(?![A-Za-z])|个交易日|交易日|个季度|季度|个月|日|天|周|月|年)/;
 const LIST_MARKER_LINE = /^\s*$/;
-// Between two numbers of one list or chain: `13,900、14,870`, `13,900, 14,870`, `14.87 → 15.42`, `18–19`, `13.9 to 17.5`,
-// `13,900 增至 17,480` (a verb of change before 至). Markdown emphasis around the numbers is ignored.
-const RUN_SEPARATOR = /^\s*(?:[、,，→~～–—]|to|(?:增长|上升|下降|回落|回升|提升|攀升|下滑|增|升|降|跌|涨|减)?至|到)\s*$/;
-const EMPHASIS = /[*]+/g;
+// Between two numbers of one list or chain: `13,900、14,870`, `13,900, 14,870`, `14.87 → 15.42`, `18–19`, `13.9 to 17.5`.
+const RUN_SEPARATOR = /^\s*(?:[、,，→~～–—]|to|至|到)\s*$/;
 
 /** Extract the numbers that need evidence, after exemptions. */
-export function extractReportNumbers(text: string, context: Pick<ReportNumberContext, "subjectCodes" | "subjectCount">): ReportNumberToken[] {
+export function extractReportNumbers(text: string, context: Pick<ReportNumberContext, "subjectCodes" | "subjectCount" | "cited">): ReportNumberToken[] {
   let scrubbed = text;
   for (const pattern of DATE_PATTERNS) scrubbed = scrubbed.replace(pattern, (match) => " ".repeat(match.length));
   const codes = new Set(context.subjectCodes.map(codeDigits).filter((code) => code.length > 0));
@@ -118,7 +118,6 @@ export function extractReportNumbers(text: string, context: Pick<ReportNumberCon
     }
     const before = scrubbed.slice(0, start);
     const after = scrubbed.slice(end);
-    const word = after.replace(/^\*+/, "");
     // Part of an identifier: FY25, H1, 1H25, Q3, b_xxx, 0700.HK, v2.
     if (/[A-Za-z_]$/.test(before) && sign === "") continue;
     if (rawUnit === undefined && /^[A-Za-z_]/.test(after)) continue;
@@ -137,11 +136,11 @@ export function extractReportNumbers(text: string, context: Pick<ReportNumberCon
     const lineStart = before.slice(before.lastIndexOf("\n") + 1);
     if (integer && LIST_MARKER_LINE.test(lineStart) && /^[.)、]/.test(after)) continue;
     // Subject counts.
-    if (integer && COUNT_AFTER.test(word) && value <= context.subjectCount) continue;
-    // Period counts, in any text (Owner ruling, ADR-056 §5 O12).
-    if (integer && sign === "" && PERIOD_AFTER.test(word)) continue;
+    if (integer && COUNT_AFTER.test(after) && value <= context.subjectCount) continue;
+    // Period counts, in text that cites no block.
+    if (integer && sign === "" && !context.cited && PERIOD_AFTER.test(after)) continue;
     const token: ReportNumberToken = {
-      text: text.slice(start, end).replace(EMPHASIS, "").replace(/\s+/g, " ").trim(),
+      text: text.slice(start, end).trim(),
       value: sign === "-" || sign === "−" ? -value : value,
       decimals,
       signed: sign !== "",
@@ -156,7 +155,7 @@ export function extractReportNumbers(text: string, context: Pick<ReportNumberCon
     const current = found[i]!;
     const next = found[i + 1]!;
     if (current.token.unit !== "none" || next.token.unit !== "scaled") continue;
-    if (!RUN_SEPARATOR.test(scrubbed.slice(current.end, next.start).replace(EMPHASIS, ""))) continue;
+    if (!RUN_SEPARATOR.test(scrubbed.slice(current.end, next.start))) continue;
     current.token = { ...current.token, unit: "scaled", scale: next.token.scale };
   }
   return found.map(({ token }) => token);
