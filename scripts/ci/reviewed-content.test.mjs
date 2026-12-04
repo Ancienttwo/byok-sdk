@@ -617,6 +617,76 @@ test('#2704: protocol admits only the exact report-layout and report-layout/test
   assert.throws(() => selectImpact([path], f), /changes more than the reviewed fields/);
 });
 
+test('ADR-059 D12: protocol admits only the exact watch entry', t => {
+  const f = fixture(t), path = 'packages/protocol/package.json';
+  const manifest = { name: '@byok-sdk/protocol', version: '0.48.0', exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } } };
+  f.write(path, manifest); rebase(f, 'protocol before watch');
+  const watch = { types: './dist/watch.d.ts', import: './dist/watch.js' };
+  const write = (extra) => f.write(path, { ...manifest, exports: { ...manifest.exports, ...extra } });
+  write({ './watch': watch });
+  assert.ok(selectImpact([path], f).dirs.includes('packages/protocol'));
+  for (const invalid of [
+    { './watch': { ...watch, import: './dist/other.js' } },
+    { './watch': { ...watch, default: watch.import } },
+    { './watch': watch, './watch/testing': './dist/watch-testing.js' },
+  ]) {
+    write(invalid);
+    assert.throws(() => selectImpact([path], f), /changes more than the reviewed fields/);
+  }
+});
+
+function watchWorkerManifest() {
+  const dir = 'packages/watch-worker';
+  return { name: '@byok-sdk/watch-worker', version: '0.48.0', description: 'watch Worker template', type: 'module', license: 'MIT',
+    repository: { type: 'git', url: 'git+https://github.com/Ancienttwo/byok-sdk.git', directory: dir },
+    bugs: { url: 'https://github.com/Ancienttwo/byok-sdk/issues' }, homepage: 'https://github.com/Ancienttwo/byok-sdk#readme',
+    engines: { node: '>=24.22.3' }, sideEffects: false, main: './dist/index.js', module: './dist/index.js', types: './dist/index.d.ts',
+    exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' }, './inbox': { types: './dist/inbox.d.ts', import: './dist/inbox.js' },
+      './custody': { types: './dist/custody.d.ts', import: './dist/custody.js' }, './package.json': './package.json' },
+    files: ['dist', 'README.md', 'LICENSE'], publishConfig: { access: 'public' },
+    scripts: { build: 'rm -rf dist && tsup && tsc -p tsconfig.build.json', dev: 'rm -rf dist && tsup --watch',
+      test: 'vitest run', 'test:watch': 'vitest', typecheck: 'tsc --noEmit', clean: 'rm -rf dist' },
+    dependencies: { '@byok-sdk/protocol': 'workspace:*' }, devDependencies: { miniflare: '5.20261104.0-beta', wrangler: '4.158.0' } };
+}
+
+test('ADR-059 D12: the new public watch-worker manifest and lock rows are admitted only with the reviewed shape', t => {
+  const f = fixture(t);
+  const protocol = { name: '@byok-sdk/protocol', version: '0.48.0' };
+  f.write('packages/protocol/package.json', protocol); f.lock.workspaces['packages/protocol'] = protocol;
+  f.write('bun.lock', f.lock); rebase(f, 'base before watch-worker');
+  const dir = 'packages/watch-worker', path = `${dir}/package.json`, manifest = watchWorkerManifest();
+  f.write(path, manifest);
+  f.lock.workspaces[dir] = { name: manifest.name, version: manifest.version, dependencies: manifest.dependencies, devDependencies: manifest.devDependencies };
+  f.lock.packages[manifest.name] = [`${manifest.name}@workspace:${dir}`];
+  f.write('bun.lock', f.lock);
+  assert.ok(selectImpact([path], f).dirs.includes(dir));
+  assert.ok(selectImpact(['bun.lock'], f).dirs.includes(dir));
+  for (const [candidate, reason] of [
+    [{ ...manifest, private: true }, 'a private manifest'],
+    [{ ...manifest, dependencies: { ...manifest.dependencies, zod: '^4.6.6' } }, 'a second runtime dependency'],
+    [{ ...manifest, dependencies: { '@byok-sdk/protocol': '0.48.0' } }, 'a registry spec for the workspace edge'],
+    [{ ...manifest, devDependencies: { ...manifest.devDependencies, wrangler: '4.159.0' } }, 'a different wrangler'],
+    [{ ...manifest, exports: { ...manifest.exports, './testing': './dist/testing.js' } }, 'an unreviewed entry'],
+    [{ ...manifest, scripts: { ...manifest.scripts, postinstall: 'x' } }, 'an install script'],
+    [{ ...manifest, files: [...manifest.files, 'src'] }, 'unreviewed published files'],
+    [{ ...manifest, bin: { x: 'x.js' } }, 'an unreviewed field'],
+    [{ ...manifest, version: 'next' }, 'an invalid version'],
+  ]) {
+    f.write(path, candidate);
+    assert.throws(() => selectImpact([path], f), /Reviewed CI mapping required: the new watch-worker manifest/, reason);
+  }
+  f.write(path, manifest);
+  f.lock.workspaces[dir].devDependencies = { wrangler: '4.158.0' }; f.write('bun.lock', f.lock);
+  assert.throws(() => selectImpact(['bun.lock'], f), /watch-worker lock rows differ/, 'a lock record that differs from the manifest');
+  f.lock.workspaces[dir].devDependencies = manifest.devDependencies;
+  f.lock.packages[manifest.name] = [`${manifest.name}@workspace:packages/other`]; f.write('bun.lock', f.lock);
+  assert.throws(() => selectImpact(['bun.lock'], f), /watch-worker lock rows differ/, 'a package row for another path');
+  // Once the manifest is in the base, the generic comparison owns every later change.
+  f.lock.packages[manifest.name] = [`${manifest.name}@workspace:${dir}`]; f.write('bun.lock', f.lock); rebase(f, 'watch-worker in the base');
+  f.write(path, { ...manifest, exports: { ...manifest.exports, './testing': './dist/testing.js' } });
+  assert.throws(() => selectImpact([path], f), /changes more than the reviewed fields/);
+});
+
 test('the K4 example stays private', t => {
   const f = fixture(t), path = 'examples/host-execution-core/package.json';
   const manifest = { name: '@byok-sdk/example-host-execution-core', private: true, version: '0.0.1',
