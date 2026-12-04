@@ -59,6 +59,11 @@ export interface ThreadSummary {
   readonly parent?: { readonly threadId: string; readonly title: string | null };
   /** Pending tool approvals of the thread's running work. A fact beside the status, never a status of its own. */
   readonly approvals: number;
+  /**
+   * Ready for review: the end position (K8's `endSeq`) of the Turn that made it so. A later Turn end makes the thread
+   * ready again with a greater value, even when that Turn wrote no transcript row.
+   */
+  readonly reviewSeq?: number;
   /** The thread's latest transcript row, else its creation, epoch ms. */
   readonly at: number;
 }
@@ -155,7 +160,8 @@ export class ThreadIndex {
         ...(words === undefined ? {} : { reason: words }), ...(note === undefined ? {} : { note }),
         ...(delegator === undefined ? {} : { from: delegator }),
         ...(parent === undefined ? {} : { parent: { threadId: parent, title: titleOf(parent) } }),
-        approvals: approvals.get(thread.id) ?? 0, at: sources.times.get(thread.id) ?? thread.createdAt,
+        approvals: approvals.get(thread.id) ?? 0, ...(reason?.kind === 'reply' ? { reviewSeq: reason.seq } : {}),
+        at: sources.times.get(thread.id) ?? thread.createdAt,
       });
     }
   }

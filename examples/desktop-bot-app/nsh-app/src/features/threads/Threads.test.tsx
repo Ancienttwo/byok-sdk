@@ -223,8 +223,14 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
  * title of "Full" is refused as K8 refuses an open past the Bot's limit. Its views say busy, so the app reads them again
  * as it does after the Host's state hints.
  */
-function threadHost(calls: Call[], seed: { main?: Partial<ThreadSummary>; items?: Record<string, readonly ConversationItem[]> } = {}) {
+function threadHost(
+  calls: Call[],
+  seed: { main?: Partial<ThreadSummary>; items?: Record<string, readonly ConversationItem[]>; relapse?: boolean } = {},
+) {
   const threads = new Map<string, ThreadSummary>([[mainId("w"), mainSummary("w", seed.main)]]);
+  // `relapse`: once after the first mark, another Turn of `main` ends without a transcript row: its time stays, its
+  // review position moves on.
+  let relapsed = false;
   const targets = () => [...threads.values()].filter((thread) => thread.state === "open")
     .map((thread) => ({ botId: thread.botId, threadId: thread.id, title: thread.title }));
   const answer = (params: { botId: string | null; threadId: string | null }): BoardView => {
@@ -259,6 +265,10 @@ function threadHost(calls: Call[], seed: { main?: Partial<ThreadSummary>; items?
           case "bot.memory":
             return { resident: null, notes: null, lastDream: null, nextDream: null };
           case "board.view":
+            if (seed.relapse && !relapsed && threads.get(mainId("w"))!.status === "idle") {
+              relapsed = true;
+              update(mainId("w"), { status: "ready_for_review", reviewSeq: 12 });
+            }
             return answer(params);
           case "thread.open": {
             if (params.title === "Full") {
@@ -366,6 +376,13 @@ describe("Owner threads (#2712, ADR-057 D4a, D7)", () => {
     expect(commands(calls, "thread.markViewed")).toEqual([{ threadId: mainId("w") }]);
     await app.wait(300);
     expect(commands(calls, "thread.markViewed").length).toBe(1);
+  });
+
+  test("a thread ready for review again with the same time is marked again", async () => {
+    const calls: Call[] = [];
+    await openWriter(calls, { main: { status: "ready_for_review", reviewSeq: 9, at: 7 }, relapse: true }).then(async (app) => {
+      await app.waitUntil(() => commands(calls, "thread.markViewed").length === 2, { timeout: 8000 });
+    });
   });
 
   test("a queued thread names the thread it waits behind and how many are ahead", async () => {
