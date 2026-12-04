@@ -11,10 +11,13 @@ import type { SwitchExportMark } from './migration.js';
 import type { SwitchImport } from './switch.js';
 import type { AutonomyState, WouldDo } from './rules/autonomy.js';
 import type { DreamState } from './dream.js';
+import type { ThreadsState } from './rules/threads.js';
+import type { WatchesState } from './rules/watches.js';
 
 export type { Authority, InputBatch, SealReason, UserInput } from './rules/coalesce.js';
 export { addBatchTurns, addTurn, json } from './rules/turn.js';
-export type { Budget, Card, Question, Rejection, ReplyEntry, Turn, TurnFields, Verdict } from './rules/turn.js';
+export type { Budget, Card, MessageRef, Question, Rejection, ReplyEntry, Turn, TurnFields, TurnSource, Verdict } from './rules/turn.js';
+export type { Thread, ThreadOrigin } from './rules/threads.js';
 export type { AcceptedReply, Batch, Delegation, DelegationCancel, Unit } from './rules/delegation.js';
 
 /**
@@ -23,7 +26,7 @@ export type { AcceptedReply, Batch, Delegation, DelegationCancel, Unit } from '.
  * Retention keeps settled rows in K4 application rows (#798). Bot routines are K4 routines with the `bot-routine`
  * occurrence hook.
  */
-export interface CollaborationState extends AutonomyState {
+export interface CollaborationState extends AutonomyState, ThreadsState {
   team: TeamState; turns: Record<string, Turn>; budgets: Record<string, Budget>;
   delegations: Record<string, Delegation>; batches: Record<string, Batch>; units: Record<string, Unit>;
   replies: Record<string, AcceptedReply>;
@@ -69,11 +72,16 @@ export interface CollaborationState extends AutonomyState {
    * dream routine, so an older ledger reads none. Never in ContextPack or projections.
    */
   dreams?: DreamState;
+  /**
+   * Watches (ADR-059), from `rules/watches.ts`: watch rows, hits that wait for or sit in an open `watch` Turn, create and
+   * update proposals that wait for their dry run, and the per-generation inbox cursors. It appears at the first watch write.
+   */
+  watches?: WatchesState;
 }
 /** The K8 state of an application body, created empty at its first use. */
 export function stateOf(application: Record<string, Json>): CollaborationState {
   if (application.collaboration === undefined) application.collaboration = json({
-    team: emptyTeam(), turns: {}, budgets: {}, delegations: {}, batches: {}, units: {}, replies: {}, schemas: {}, questions: {}, cards: {},
+    team: emptyTeam(), threads: {}, threadViews: {}, turns: {}, budgets: {}, delegations: {}, batches: {}, units: {}, replies: {}, schemas: {}, questions: {}, cards: {},
     rejected: [], audit: [], sequence: 0,
   });
   // SAFETY: The store that holds this body admitted its format when it opened (a Host ledger's `k8` row), so the value is

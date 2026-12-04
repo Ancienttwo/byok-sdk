@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { EventEmitter, once } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,7 +30,7 @@ import { mcpToolsetsFile } from './settings/mcp-store.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
 import { HostStore } from './store/store.ts';
 import { WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID } from './widgets/protocol.ts';
-import { mainThreadId } from './threads/project.ts';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
 let root: string;
 const options = (): HostCompositionOptions => ({
@@ -56,6 +56,24 @@ const makeRoot = async () => {
 };
 
 const widgetServer = { command: process.execPath, args: ['-e', '0'] };
+const SEEDED_AT = 1795910400000;
+/**
+ * A Host store with two Bots and one retained exchange in the writer's `main`, and no K8 ledger beside it: what a
+ * restart reads when K8 already retained the exchange. `writer` may carry a toolset selection.
+ */
+function seedStore(file: string, writerToolsets?: readonly string[]): void {
+  const store = HostStore.open(file, () => SEEDED_AT);
+  try {
+    store.saveBot({ id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi', ...(writerToolsets ? { toolsets: writerToolsets } : {}) }, () => {});
+    store.saveBot({ id: 'reader', name: 'Reader', role: 'Reviews drafts', persona: 'Clear feedback.', model: 'pi' }, () => {});
+    const threadId = mainThreadId('writer');
+    store.recordInput('seeded-input', 'writer', threadId, 'A question from the seeded transcript.');
+    store.bindInput('seeded-input', 'seeded-turn');
+    store.recordTurn({ id: 'seeded-turn', root: 'seeded-turn', botId: 'writer', threadId, owner: 'writer', source: 'user',
+      request: 'A question from the seeded transcript.', hop: 0, status: 'succeeded', conclusion: 'succeeded' }, { taskId: 'seeded-task', text: 'An answer from the seeded transcript.' });
+    store.markRetained('seeded-turn');
+  } finally { store.close(); }
+}
 const toolsetsFile = (toolsets: Record<string, string>) => JSON.stringify({ schemaVersion: 1, toolsets: Object.fromEntries(
   Object.entries(toolsets).map(([id, server]) => [id, { config: { mcpServers: { [server]: { command: process.execPath } } }, botAdmitted: true }])) });
 const toolsetIds = (count: number) => Array.from({ length: count }, (_, index) => `t${String(index + 1).padStart(2, '0')}`);
@@ -192,9 +210,9 @@ describe('desktop Host composition', () => {
       .toEqual([['pi', 'Pi', 'pi'], ['claude', 'Claude Code', 'claude'], ['codex', 'Codex', 'codex'], ['pi:local', 'Local', 'pi']]);
     await second.close();
 
-    // A server that no longer lists this device refuses the pairing; nothing re-pairs.
+    // A server that no longer lists this device refuses the pairing; nothing re-pairs, and the window offers Start fresh.
     await rm(path.join(root, 'home', 'host', 'server.sqlite'));
-    await expect(composeHost(config)).rejects.toMatchObject({ name: 'HostStoppedError', message: 'Pairing with the embedded server refused: device_unknown' });
+    expect(await stoppedState(config)).toEqual({ state: 'stopped', pid: process.pid, storeRefused: true, reason: 'Pairing with the embedded server refused: device_unknown' });
   });
 
   it('persists MCP changes after SDK validation, rolls back failed writes, and reloads the Host file', { timeout: 120_000 }, async () => {
@@ -547,20 +565,15 @@ describe('desktop Host composition', () => {
     }
   });
 
-  it('upgrades a v2 store whose Bot has 16 user toolsets, and sends its Turn with 17 IDs', { timeout: 60_000 }, async () => {
+  it('opens a store whose Bot has 16 user toolsets, and sends its Turn with 17 IDs', { timeout: 60_000 }, async () => {
     await makeRoot();
     const config = { ...options(), widgetServer };
     const file = mcpToolsetsFile(config.hostStorageRoot);
     const store = path.join(path.dirname(file), 'store.sqlite');
     await mkdir(path.dirname(file), { recursive: true });
-    await copyFile(new URL('./store/fixtures/store-v2.sqlite', import.meta.url), store);
     const ids = toolsetIds(16);
     await writeFile(file, toolsetsFile(Object.fromEntries(ids.map(id => [id, id]))));
-    const v2 = new DatabaseSync(store);
-    v2.prepare(`UPDATE bots SET toolsets = ? WHERE id = 'writer'`).run(JSON.stringify(ids));
-    // There is no K8 ledger here, so no Turns either.
-    v2.exec('DELETE FROM entries; DELETE FROM turns');
-    v2.close();
+    seedStore(store, ids);
     const runtime = new ResultStubAdapter();
     Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
@@ -588,15 +601,15 @@ describe('desktop Host composition', () => {
       adapters.mockRestore();
       input.mockRestore();
     }
-    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(6);
+    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(7);
   });
 
-  it('migrates a v1 transcript and carries only the selected Bot toolsets into frozen executions', { timeout: 60_000 }, async () => {
+  it('reopens a retained transcript and carries only the selected Bot toolsets into frozen executions', { timeout: 60_000 }, async () => {
     await makeRoot();
     const config = options();
     const file = path.join(config.hostStorageRoot, 'host', 'store.sqlite');
     await mkdir(path.dirname(file), { recursive: true });
-    await copyFile(new URL('./store/fixtures/store-v1.sqlite', import.meta.url), file);
+    seedStore(file);
     const runtime = new ResultStubAdapter(), withoutMcp = new ResultStubAdapter();
     Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
     Object.defineProperty(withoutMcp, 'descriptor', { value: {
@@ -614,11 +627,11 @@ describe('desktop Host composition', () => {
       const migrated = await first['board.view']({ botId: writer.id, threadId: null });
       const transcript = migrated.thread!.items;
       expect(migrated.bots).toMatchObject([{ id: 'reader', model: 'pi' }, writer]);
-      expect(transcript).toMatchObject([{ kind: 'input', text: 'A question from the v1 transcript.' }, { kind: 'reply', text: 'An answer from the v1 transcript.' }]);
+      expect(transcript).toMatchObject([{ kind: 'input', text: 'A question from the seeded transcript.' }, { kind: 'reply', text: 'An answer from the seeded transcript.' }]);
       expect(readSqliteFileUnchanged(file, db => ({
         schema: db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value,
         bots: db.prepare(`SELECT toolsets, skills FROM bots ORDER BY id`).all(),
-      }))).toEqual({ schema: 6, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
+      }))).toEqual({ schema: 7, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
 
       const toolset = { mcpServers: { docs: { command: process.execPath } } };
       const empty = await first['settings.toolsets'](undefined);
@@ -711,12 +724,12 @@ describe('desktop Host composition', () => {
     }
   });
 
-  it('upgrades a v1 Host through the bridge and persists and clears a skills-only Bot edit', { timeout: 60_000 }, async () => {
+  it('reopens a seeded Host through the bridge and persists and clears a skills-only Bot edit', { timeout: 60_000 }, async () => {
     await makeRoot();
     const config = options();
     const file = path.join(config.hostStorageRoot, 'host', 'store.sqlite');
     await mkdir(path.dirname(file), { recursive: true });
-    await copyFile(new URL('./store/fixtures/store-v1.sqlite', import.meta.url), file);
+    seedStore(file);
     const folder = await reviewSkillFolder();
     const runtime = skillTestRuntime('pi', true);
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime, skillTestRuntime('codex', false)]);
@@ -731,8 +744,8 @@ describe('desktop Host composition', () => {
       expect(view.bots.find(bot => bot.id === 'reader')).toBeDefined();
       expect(view.bots.find(bot => bot.id === writer.id)).toMatchObject(writer);
       transcript = view.thread!.items;
-      expect(transcript).toMatchObject([{ kind: 'input', text: 'A question from the v1 transcript.' }, { kind: 'reply', text: 'An answer from the v1 transcript.' }]);
-      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(6);
+      expect(transcript).toMatchObject([{ kind: 'input', text: 'A question from the seeded transcript.' }, { kind: 'reply', text: 'An answer from the seeded transcript.' }]);
+      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(7);
       const { revision } = await first.client.call('settings.skills', undefined);
       const added = await first.client.call('settings.addSkillFolder', { id: 'review', path: folder, expectedRevision: revision });
       if (!added.ok) throw new Error(added.message);
@@ -789,7 +802,7 @@ describe('desktop Host composition', () => {
     const config = options(), folder = await reviewSkillFolder();
     const file = path.join(config.hostStorageRoot, 'host', 'store.sqlite');
     await mkdir(path.dirname(file), { recursive: true });
-    await copyFile(new URL('./store/fixtures/store-v1.sqlite', import.meta.url), file);
+    seedStore(file);
     const libraryFile = skillsFile(config.hostStorageRoot);
     await skillsStore(libraryFile).write({ schemaVersion: 1, skills: { review: { path: folder } } });
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([skillTestRuntime('pi', true)]);

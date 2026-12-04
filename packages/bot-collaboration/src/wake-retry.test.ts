@@ -11,6 +11,7 @@ import { BotCollaboration, type BotOptions } from './host';
 import { stateOf } from './model';
 import { routineOf, seedRoutine } from './routines.test-support';
 import { botLedgerOptions } from './compaction';
+import { mainThreadId } from './rules/threads';
 
 let root: string;
 let ledger: HostLedger;
@@ -45,7 +46,7 @@ const outbox = () => Object.values(ledger.snapshot().outbox).filter(row => row.k
 it('reports pending wake dispatch for committed cancel and switch abort', async () => {
   const probe = failingSchedule('failing');
   await setup(probe.wrap, { hostIntents: { research: () => {} } });
-  const turn = await bot.input('cancel-me', 'hello');
+  const turn = await bot.input('cancel-me', 'hello', { threadId: bot.mainThreadId() });
   await bot.enqueueHostIntent({ key: 'host', source: 'user', execution: template('device'), waitUntil: Date.now() + 60_000 }, 'research');
   await bot.freezeForSwitch('device', 0);
   await expect(seedRoutine(bot, 'failing', 'failing')).rejects.toThrow('Wake dispatch failed');
@@ -64,7 +65,7 @@ it.each(['cancel', 'abort'] as const)('reports mixed drain failures after commit
   let failJob = true;
   const handler = vi.fn(() => { if (failJob) throw jobError; return { summary: 'recovered' }; });
   await setup(probe.wrap, { hostJobs: { watch: handler } });
-  const turn = await bot.input('cancel-me', 'hello');
+  const turn = await bot.input('cancel-me', 'hello', { threadId: bot.mainThreadId() });
   await bot.freezeForSwitch('device', 0);
   await expect(seedRoutine(bot, 'failing', 'failing')).rejects.toThrow('Wake dispatch failed');
   const at = Date.now() + 100;
@@ -92,7 +93,7 @@ it.each(['cancel', 'abort'] as const)('reports mixed drain failures after commit
 
 it.each([undefined, new OutboxFullError(), { reason: 'transient' }])('preserves a transient drain rejection after commit: %j', async error => {
   await setup(server => server, { hostIntents: { research: () => {} } });
-  const turn = await bot.input('cancel-me', 'hello');
+  const turn = await bot.input('cancel-me', 'hello', { threadId: bot.mainThreadId() });
   const drain = vi.spyOn(HostExecutionCore.prototype, 'drain').mockRejectedValueOnce(error);
   const cancelled = await bot.cancelTurn(turn);
   expect(cancelled).toHaveProperty('drainError');
@@ -117,7 +118,7 @@ it.each(['job', 'capacity', 'mixed'] as const)('reports committed Host-intent %s
   let failJob = true;
   const handler = vi.fn(() => { if (failJob) throw jobError; return { summary: 'recovered' }; });
   await setup(probe.wrap, { hostJobs: { watch: handler }, hostIntents: { research: () => {} } }, kind === 'capacity' ? 1 : undefined);
-  await bot.input('head', 'hold the FIFO');
+  await bot.input('head', 'hold the FIFO', { threadId: bot.mainThreadId() });
   await bot.enqueueHostIntent({ key: 'host', source: 'user', execution: template('device'), waitUntil: Date.now() + 60_000 }, 'research');
   if (kind === 'mixed') await expect(seedRoutine(bot, 'failing', 'failing')).rejects.toThrow('Wake dispatch failed');
   ledger.transaction(state => {
@@ -243,9 +244,9 @@ it('keeps other timer work on time while a routine wake call keeps failing', asy
   await setup(probe.wrap, { coalesce: {} });
   await expect(seedRoutine(bot, 'failing', 'failing')).rejects.toThrow('Wake dispatch failed');
   // The first input makes the Bot busy, so the second one opens a batch that seals at its window end.
-  await expect(bot.input('first', 'Long task')).rejects.toThrow('Wake dispatch failed');
-  await expect(bot.input('second', 'One more thing')).rejects.toThrow('Wake dispatch failed');
-  const batch = hash(['user', 'main', 'second']);
+  await expect(bot.input('first', 'Long task', { threadId: bot.mainThreadId() })).rejects.toThrow('Wake dispatch failed');
+  await expect(bot.input('second', 'One more thing', { threadId: bot.mainThreadId() })).rejects.toThrow('Wake dispatch failed');
+  const batch = hash(['user', mainThreadId('main'), 'second']);
   expect(bot.snapshot().inputBatches![batch]).toMatchObject({ state: 'open' });
   await vi.advanceTimersByTimeAsync(10_000);
   expect(bot.snapshot().inputBatches![batch]).toMatchObject({ state: 'sealed', sealReason: 'window' });

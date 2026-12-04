@@ -21,7 +21,7 @@ import { SETTINGS_DOMAIN, type SettingsMethods } from './domains/settings.ts';
 import { SHELL_DOMAIN, type ShellMethods } from './domains/shell.ts';
 import { THREAD_DOMAIN, type ThreadMethods } from './domains/thread.ts';
 
-export const BRIDGE_VERSION = 10;
+export const BRIDGE_VERSION = 11;
 
 /** The ipcRenderer.invoke channel the preload forwards renderer calls on. */
 export const BRIDGE_IPC_CHANNEL = 'byok:bridge';
@@ -35,8 +35,9 @@ export const STATE_HINT_CHANNEL = 'byok:state-changed';
 /**
  * What the Host is doing. `stopped` is final for this Host process: a store
  * refused at start or a daemon halt, with its reason; main does not restart it.
- * `storeRefused` marks a store the Host's precheck refused, the one stop the
- * window offers to start fresh from.
+ * `storeRefused` marks stores the Host refused to open as they are: a store
+ * its precheck refused, or a device enrollment the embedded server refused.
+ * It is the one stop the window offers to start fresh from.
  */
 export type HostState =
   | { readonly state: 'starting'; readonly pid: number }

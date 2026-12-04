@@ -165,6 +165,17 @@ describe('submit_result: admission (R6, R8)', () => {
   });
 });
 
+describe('submit_result: unknown SDK outcome contract (ADR-057 D3)', () => {
+  it.each(['bot-turn-outcome.v1', 'bot-turn-outcome.v3'])('declines %s before claim, with no runtime start', async (contract) => {
+    const { adapter, runner, sent } = await harness();
+    const schema = composeBotTurnOutcomeSchema({ ask_user: botTurnOutcomeFragments.askUser() });
+    await offerResult(runner, 'unknown-contract-task', { mode: 'result-document', contract, schema });
+    expect(adapter.startCalls).toHaveLength(0);
+    expect(sent.some((e) => e.type === 'task.claim')).toBe(false);
+    expect(sent.find((e) => e.type === 'task.decline')).toMatchObject({ payload: { retryable: false, code: 'result_contract_unknown' } });
+  });
+});
+
 describe('submit_result: stage, ack and turn_end', () => {
   it('stages a valid outcome, returns the same receipt for the same content and delivers it as the document', async () => {
     const { adapter, runner, sent, hostStorageRoot } = await harness();
@@ -224,7 +235,7 @@ describe('submit_result: stage, ack and turn_end', () => {
     expect(rejected.issues.length).toBeGreaterThan(0);
     expect(rejected.issues.length).toBeLessThanOrEqual(RESULT_ISSUES_MAX_COUNT);
     for (const issue of rejected.issues) expect(issue).toEqual({ pointer: expect.any(String), keyword: expect.any(String), message: expect.any(String) });
-    const tooBig = await runner.submitAgentResult({ contextToken, outcome: { verdict: 'pass', score: 1, notes: ['x'.repeat(70_000)] } });
+    const tooBig = await runner.submitAgentResult({ contextToken, outcome: { verdict: 'pass', score: 1, notes: ['x'.repeat(140_000)] } });
     expect(tooBig).toMatchObject({ state: 'rejected', reason: 'over-cap' });
     expect(await stagedOnDisk(hostStorageRoot, 'invalid-task')).toBeUndefined();
     const home = path.join(await fs.realpath(hostStorageRoot), 'agents', AGENT_REF.agentId, AGENT_RESULT_DIRECTORY);
@@ -234,7 +245,7 @@ describe('submit_result: stage, ack and turn_end', () => {
     expect((await waitForTerminal(sent, 'invalid-task')).payload).toMatchObject({ document: { verdict: 'fail', score: 0 } });
   });
 
-  it('rejects a bot-turn-outcome.v1 duplicate option id with contract-mismatch and stages the corrected resubmit', async () => {
+  it('rejects a bot-turn-outcome.v2 duplicate option id with contract-mismatch and stages the corrected resubmit', async () => {
     const { adapter, runner, hostStorageRoot } = await harness();
     const schema = composeBotTurnOutcomeSchema({ ask_user: botTurnOutcomeFragments.askUser() });
     await offerResult(runner, 'contract-task', { mode: 'result-document', contract: BOT_TURN_OUTCOME_CONTRACT, schema });

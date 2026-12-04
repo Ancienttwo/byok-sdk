@@ -1,3 +1,4 @@
+import { withMainThread } from './threads.test-support';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, expectTypeOf, it } from 'vitest';
 import type { DeviceTerminal, TaskAttempt } from '@byok-sdk/cloud';
@@ -11,6 +12,7 @@ import { storedKey } from './layout';
 import { TEST_HOST } from './memory-subject.test-support';
 import { openStore, POSTGRES_URL } from './postgres.test-support';
 import { HostedCollaborationStore } from './store';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
 // #793 S10: the authenticated product command entry, L's owner API for requests.
 let opened: Awaited<ReturnType<typeof openStore>> | undefined;
@@ -47,9 +49,9 @@ async function scoped(bound = true, coalesce = false) {
 /** A scope where the Main Bot's owner Turn delegated to Bot `b` on the same device, and a sync froze B's request Turn. */
 async function delegated() {
   const scope = await scoped();
-  await store().seed(scope.scope, state => { state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') }; });
-  const root = await scope.entry.input(scope.as(), 'main', 'r1', 'Ask b');
-  const evidence = { terminal: { envelope: { task_id: taskId(root, 0), type: 'task.complete', payload: { document: { delegate: [{ to: 'b', request: 'Check' }] } } } } as unknown as DeviceTerminal,
+  await store().seed(scope.scope, state => { withMainThread(state, 'b'); state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') }; });
+  const root = await scope.entry.input(scope.as(), mainThreadId('main'), 'r1', 'Ask b');
+  const evidence = { terminal: { envelope: { task_id: taskId(root, 0), type: 'task.complete', payload: { document: { delegate: [{ to: 'b', title: 'Check', request: 'Check' }] } } } } as unknown as DeviceTerminal,
     attempt: { taskId: taskId(root, 0) } as unknown as TaskAttempt };
   await store().finish(scope.scope, root, evidence, () => VECTOR_NOW);
   await store().sync(scope.scope, { ...SYNC_OPTIONS, now: VECTOR_NOW, history: undefined });
@@ -62,32 +64,32 @@ describe.skipIf(POSTGRES_URL === undefined)('H authenticated command entry on re
 
   it('commits owner input under L\'s command id, syncs the scope, and replays a retry with nothing written', async () => {
     const { scope, entry, as, synced, commandKeys } = await scoped();
-    const id = await entry.input(as(), 'main', 'k1', 'Hello');
-    expect(id).toBe(hash(['user', 'main', 'k1']));
-    expect(await commandKeys()).toEqual([hash(['input', 'main', 'k1'])]);
+    const id = await entry.input(as(), mainThreadId('main'), 'k1', 'Hello');
+    expect(id).toBe(hash(['user', mainThreadId('main'), 'k1']));
+    expect(await commandKeys()).toEqual([hash(['input', mainThreadId('main'), 'k1'])]);
     expect(synced).toEqual([scope]);
     // The sync froze the Turn's intent.
     const intent = await opened!.pool.query(`SELECT 1 FROM "${store().schema}".intent WHERE scope = $1 AND key = $2`, [storedKey(scope), storedKey(id)]);
     expect(intent.rows).toHaveLength(1);
     const before = await store().dump(scope);
-    expect(await entry.input(as(), 'main', 'k1', 'Hello')).toBe(id);
+    expect(await entry.input(as(), mainThreadId('main'), 'k1', 'Hello')).toBe(id);
     expect(await store().dump(scope)).toBe(before);
   });
 
   it.each([['no session', undefined], ['a session check that throws', 'throw'], ['an empty scope', { scope: '', principal: OWNER }]] as const)(
     'refuses %s with UnauthenticatedError, and writes and syncs nothing', async (_name, credential) => {
       const { scope, entry, synced } = await scoped(), before = await store().dump(scope);
-      await expect(entry.input(credential as never, 'main', 'k1', 'Hello')).rejects.toBeInstanceOf(UnauthenticatedError);
+      await expect(entry.input(credential as never, mainThreadId('main'), 'k1', 'Hello')).rejects.toBeInstanceOf(UnauthenticatedError);
       expect(await store().dump(scope)).toBe(before);
       expect(synced).toEqual([]);
     });
 
   it('refuses a bot principal and a non-owner human on an owner command after their audit lines, and adds no Turn', async () => {
     const { scope, entry, as, synced } = await scoped();
-    await expect(entry.input(as({ id: 'own-bot', kind: 'bot' }), 'main', 'k1', 'Hello')).rejects.toMatchObject({ code: 'not_owner' });
+    await expect(entry.input(as({ id: 'own-bot', kind: 'bot' }), mainThreadId('main'), 'k1', 'Hello')).rejects.toMatchObject({ code: 'not_owner' });
     await expect(entry.cancelTurn(as({ id: 'mallory', kind: 'human' }), 't1')).rejects.toBeInstanceOf(EntryRefusedError);
     const state = await store().read(scope);
-    expect(state.audit).toEqual(['Action refused not_owner: input main bot:own-bot', 'Action refused not_owner: cancelTurn t1 human:mallory']);
+    expect(state.audit).toEqual([`Action refused not_owner: input ${mainThreadId('main')} bot:own-bot`, 'Action refused not_owner: cancelTurn t1 human:mallory']);
     expect(Object.keys(state.turns)).toEqual(['t1']);
     expect(synced).toEqual([]);
   });
@@ -130,7 +132,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H authenticated command entry on re
       const { scope, entry, as, synced } = await scoped(bound);
       if (reason === 'revoked') await store().revokeDevice(scope, 'device', VECTOR_NOW);
       const before = await store().dump(scope);
-      await expect(entry.input(as(), 'main', 'k1', 'Hello')).rejects.toMatchObject({ name: DeviceBindingError.name, reason });
+      await expect(entry.input(as(), mainThreadId('main'), 'k1', 'Hello')).rejects.toMatchObject({ name: DeviceBindingError.name, reason });
       await expect(entry.roomInput(as(), 'r1', 'k1', 'Main?', ['main'])).rejects.toBeInstanceOf(DeviceBindingError);
       expect(await store().dump(scope)).toBe(before);
       expect(synced).toEqual([]);
@@ -145,17 +147,17 @@ describe.skipIf(POSTGRES_URL === undefined)('H authenticated command entry on re
 
   it('refuses an input that joins an open batch of a Bot whose device was revoked, and writes nothing', async () => {
     const { scope, entry, as } = await scoped(true, true);
-    const batch = await entry.input(as(), 'main', 'k1', 'First');
+    const batch = await entry.input(as(), mainThreadId('main'), 'k1', 'First');
     expect((await store().read(scope)).inputBatches?.[batch]).toMatchObject({ state: 'open', inputIds: [expect.any(String)] });
     await store().revokeDevice(scope, 'device', VECTOR_NOW);
     const before = await store().dump(scope);
-    await expect(entry.input(as(), 'main', 'k2', 'Second')).rejects.toMatchObject({ name: DeviceBindingError.name, reason: 'revoked' });
+    await expect(entry.input(as(), mainThreadId('main'), 'k2', 'Second')).rejects.toMatchObject({ name: DeviceBindingError.name, reason: 'revoked' });
     expect(await store().dump(scope)).toBe(before);
   });
 
   it('cancels an open batch of a Bot whose device was revoked: the Turn that the cancel seals is concluded, so it needs no device', async () => {
     const { scope, entry, as } = await scoped(true, true);
-    const batch = await entry.input(as(), 'main', 'k1', 'First');
+    const batch = await entry.input(as(), mainThreadId('main'), 'k1', 'First');
     const inputId = (await store().read(scope)).inputBatches![batch]!.inputIds[0]!;
     await store().revokeDevice(scope, 'device', VECTOR_NOW);
     await entry.cancelTurn(as(), inputId);
@@ -195,7 +197,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H authenticated command entry on re
 
   it('answers a repeated Turn cancel: cancelled once, then already_settled with the conclusion and nothing written', async () => {
     const { scope, entry, as, synced } = await scoped();
-    const id = await entry.input(as(), 'main', 'k1', 'Hello');
+    const id = await entry.input(as(), mainThreadId('main'), 'k1', 'Hello');
     await expect(entry.cancelTurn(as(), id)).resolves.toEqual({ turnId: id, result: 'cancelled' });
     const before = await store().dump(scope), syncs = synced.length;
     await expect(entry.cancelTurn(as(), id)).resolves.toEqual({ turnId: id, result: 'already_settled', conclusion: 'cancelled' });

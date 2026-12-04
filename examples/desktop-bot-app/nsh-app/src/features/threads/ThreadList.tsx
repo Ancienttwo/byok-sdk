@@ -3,7 +3,7 @@ import { Text, View } from "nsh";
 import type { ThreadGroup, ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { openThread, resolvedOpen, setResolvedOpen } from "../../store.ts";
 import { captionTextClass, cx, Disclosure, ListItem } from "../../ui/index.ts";
-import { reasonText, STATUS_GLYPHS, statusText, threadBotName, threadLabel, threadName } from "./copy.ts";
+import { detailText, STATUS_GLYPHS, statusText, threadBotName, threadLabel, threadName } from "./copy.ts";
 
 export interface ThreadListProps {
   /** The Host's groups, in its order; a group is present only with threads. */
@@ -68,9 +68,9 @@ function GroupRows(props: { group: ThreadGroup; list: ThreadListProps }) {
   );
 }
 
-/** The row's second line: "Bot · reason" on All, the reason (else the status) in a Bot's Threads tab. */
+/** The row's second line: "Bot · reason" on All, the reason or note (else the status) in a Bot's Threads tab. */
 function rowDescription(thread: ThreadSummary, withBot: boolean): string {
-  const reason = thread.reason === undefined ? undefined : reasonText(thread.reason);
+  const reason = detailText(thread);
   if (!withBot) return reason ?? statusText(thread.status);
   return reason === undefined ? threadBotName(thread.botId) : `${threadBotName(thread.botId)} · ${reason}`;
 }

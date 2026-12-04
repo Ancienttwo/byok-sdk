@@ -17,8 +17,8 @@ it('B success terminal without a Host record -> reply_pending -> answered by the
   // with the real received payload. This simulates a Host record that commits after the terminal.
   fixture = await openTeam();
   const [a, b] = await t.createBots(2) as [string, string];
-  const root = await t.host().input('pending', 'Ask Bot 2', a);
-  await t.finish(root, { delegate: [{ to: b, request: 'Answer later' }] });
+  const root = await t.host().input('pending', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Answer later' }] });
   const d = t.delegationOf(t.taskOf(root));
   await t.finish(d.id);
   const task = t.taskOf(d.id);
@@ -42,8 +42,8 @@ it('held readback -> reply_held -> End -> abandoned; no message -> failed (no_re
   fixture = await openTeam({ wrapServer: server => ({ ...server, tasks: { ...server.tasks,
     agentMessage: async (...args) => readback(await server.tasks.agentMessage(...args)) } }) });
   const [a, b] = await t.createBots(2) as [string, string];
-  const root = await t.host().input('held', 'Ask Bot 2', a);
-  await t.finish(root, { delegate: [{ to: b, request: 'Reply' }] });
+  const root = await t.host().input('held', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Reply' }] });
   const d = t.delegationOf(t.taskOf(root));
   await t.finish(d.id);
   expect(t.delegation(d.id)).toMatchObject({ status: 'reply_pending', checks: 1 });
@@ -57,8 +57,8 @@ it('held readback -> reply_held -> End -> abandoned; no message -> failed (no_re
   await t.finish(hash(['bot_reply', d.id]));
 
   readback = () => undefined;
-  const second = await t.host().input('no-message', 'Ask again', a);
-  await t.finish(second, { delegate: [{ to: b, request: 'Reply again' }] });
+  const second = await t.host().input('no-message', 'Ask again', { threadId: t.host().mainThreadId(a) });
+  await t.finish(second, { delegate: [{ to: b, title: 'Task', request: 'Reply again' }] });
   const d2 = t.delegationOf(t.taskOf(second));
   await t.finish(d2.id);
   expect(t.delegation(d2.id)).toMatchObject({ verdict: 'failed', reason: 'no_reply' });
@@ -73,8 +73,8 @@ it('recovers B after a crash between the delegation write and submit, then ignor
   } } }) });
   const [a, b] = await t.createBots(2) as [string, string];
   blocked = b;
-  const root = await t.host().input('crash', 'Ask Bot 2', a);
-  await t.finish(root, { delegate: [{ to: b, request: 'Survive the crash' }] });
+  const root = await t.host().input('crash', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Survive the crash' }] });
   const d = t.delegationOf(t.taskOf(root));
   const task = t.taskOf(d.id);
   const frozen = structuredClone(fixture.ledger.snapshot().executions[task]!.input);
@@ -102,13 +102,13 @@ it('recovers B after a crash between the delegation write and submit, then ignor
 it.each(['failure', 'missing outcome', 'outcome outside the schema'] as const)('B %s -> failed, one report, B unit spent', async cause => {
   fixture = await openTeam({ routeMessages: true });
   const [a, b] = await t.createBots(2) as [string, string];
-  const root = await t.host().input('b-fails', 'Ask Bot 2', a);
-  await t.finish(root, { delegate: [{ to: b, request: 'Try' }] });
+  const root = await t.host().input('b-fails', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Try' }] });
   const d = t.delegationOf(t.taskOf(root));
   const session = await t.running(d.id);
   if (cause === 'failure') session.fail();
   else if (cause === 'missing outcome') session.finish({}, false);
-  else session.finish({ delegate: [{ to: 'not-a-team-bot', request: 'x' }] });
+  else session.finish({ delegate: [{ to: 'not-a-team-bot', title: 'Task', request: 'x' }] });
   await vi.waitFor(async () => { await t.host().drain(); expect(t.delegation(d.id).verdict).toBe('failed'); }, { timeout: 5000 });
   expect(t.host().snapshot().turns[d.id]!.status).toBe('failed');
   expect(Object.values(t.host().snapshot().turns).filter(turn => turn.source === 'bot_reply')).toEqual([
@@ -119,10 +119,10 @@ it.each(['failure', 'missing outcome', 'outcome outside the schema'] as const)('
 it('B runs in its own conversation: the bot_request waits in B\'s FIFO', async () => {
   fixture = await openTeam({ routeMessages: true });
   const [a, b] = await t.createBots(2) as [string, string];
-  const own = await t.host().input('b-own', 'Own work', b);
+  const own = await t.host().input('b-own', 'Own work', { threadId: t.host().mainThreadId(b) });
   await t.running(own);
-  const root = await t.host().input('ask-busy-b', 'Ask Bot 2', a);
-  await t.finish(root, { delegate: [{ to: b, request: 'After your own work' }] });
+  const root = await t.host().input('ask-busy-b', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'After your own work' }] });
   const d = t.delegationOf(t.taskOf(root));
   await t.host().drain();
   expect(t.host().core.intent(d.id)?.phase).toBe('queued');
@@ -136,17 +136,17 @@ it('B runs in its own conversation: the bot_request waits in B\'s FIFO', async (
 it('Main Bot changes B\'s profile during a delegation: the running execution keeps its revision, the next one waits for readback', async () => {
   fixture = await openTeam({ routeMessages: true });
   const [a, b] = await t.createBots(2) as [string, string];
-  const first = await t.host().input('profile-1', 'Ask Bot 2', a);
-  await t.finish(first, { delegate: [{ to: b, request: 'Old profile' }] });
+  const first = await t.host().input('profile-1', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
+  await t.finish(first, { delegate: [{ to: b, title: 'Task', request: 'Old profile' }] });
   const d1 = t.delegationOf(t.taskOf(first));
   await t.running(d1.id);
-  const update = await t.host().input('update-b', 'Update Bot 2');
+  const update = await t.host().input('update-b', 'Update Bot 2', { threadId: t.host().mainThreadId() });
   await t.finish(update, { update_bot: [{ botId: b, persona: 'New persona' }] });
   expect(t.host().core.intent(d1.id)!.execution.payload.agentRef.profileRevision).toBe('1');
   await t.finish(d1.id);
   await t.finish(hash(['bot_reply', d1.id]));
-  const second = await t.host().input('profile-2', 'Ask Bot 2 again', a);
-  await t.finish(second, { delegate: [{ to: b, request: 'New profile' }] });
+  const second = await t.host().input('profile-2', 'Ask Bot 2 again', { threadId: t.host().mainThreadId(a) });
+  await t.finish(second, { delegate: [{ to: b, title: 'Task', request: 'New profile' }] });
   const d2 = t.delegationOf(t.taskOf(second));
   await t.running(d2.id);
   expect(t.host().core.intent(d2.id)!.execution.payload.agentRef.profileRevision).toBe('2');
@@ -157,26 +157,26 @@ it('Main Bot changes B\'s profile during a delegation: the running execution kee
 it('spent 11: the refusal report starts with the last unit; free balance 0: the report is delivery only', async () => {
   fixture = await openTeam({ routeMessages: true });
   const [a, b] = await t.createBots(2) as [string, string];
-  const root = await t.host().input('budget-11', 'Ask Bot 2', a);
+  const root = await t.host().input('budget-11', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
   await t.running(root);
   fixture.ledger.transaction(s => { stateOf(s.application).budgets[root]!.delegation = 11; });
-  await t.finish(root, { delegate: [{ to: b, request: 'Over budget' }] });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Over budget' }] });
   expect(t.delegationOf(t.taskOf(root))).toMatchObject({ verdict: 'refused', reason: 'budget_exhausted' });
   const report = hash(['bot_reply', t.taskOf(root)]);
   expect(t.host().snapshot().budgets[root]).toMatchObject({ delegation: 11, reserved: 1 });
   await t.finish(report);
   expect(t.host().snapshot().budgets[root]).toMatchObject({ delegation: 12, reserved: 0 });
 
-  const full = await t.host().input('budget-12', 'Ask Bot 2 again', a);
+  const full = await t.host().input('budget-12', 'Ask Bot 2 again', { threadId: t.host().mainThreadId(a) });
   await t.running(full);
   fixture.ledger.transaction(s => { stateOf(s.application).budgets[full]!.delegation = 12; });
-  await t.finish(full, { delegate: [{ to: b, request: 'No unit left' }] });
+  await t.finish(full, { delegate: [{ to: b, title: 'Task', request: 'No unit left' }] });
   const delivered = t.host().snapshot().turns[hash(['bot_reply', t.taskOf(full)])]!;
   expect(delivered).toMatchObject({ status: 'delivered', conclusion: 'delivered', refusalReport: true });
   expect(delivered.unit).toBeUndefined();
   expect(t.host().core.intent(delivered.id)).toBeUndefined();
   expect(t.host().snapshot().budgets[full]).toMatchObject({ delegation: 12, reserved: 0 });
-  const next = await t.host().input('after-delivery', 'What happened?', a);
+  const next = await t.host().input('after-delivery', 'What happened?', { threadId: t.host().mainThreadId(a) });
   await t.running(next);
   expect(t.context(next).history.recent).toContainEqual(expect.objectContaining({ meta: expect.objectContaining({ id: delivered.id, status: 'delivered' }),
     lines: [expect.objectContaining({ text: expect.stringContaining('budget_exhausted') })] }));
@@ -196,11 +196,11 @@ it('keeps spent + reserved <= 12 inside every ledger transaction of a delegation
     checked++;
     return value;
   }));
-  const root = await t.host().input('invariant', 'Ask Bot 2', a);
+  const root = await t.host().input('invariant', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
   fixture.ledger.transaction(s => { stateOf(s.application).budgets[root]!.delegation = 9; });
-  await t.finish(root, { delegate: [{ to: b, request: 'Within budget' }] });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Within budget' }] });
   const d = t.delegationOf(t.taskOf(root));
-  await t.finish(d.id, { delegate: [{ to: a, request: 'Ask back' }] });
+  await t.finish(d.id, { delegate: [{ to: a, title: 'Task', request: 'Ask back' }] });
   const back = t.delegationOf(t.taskOf(d.id));
   expect(back).toMatchObject({ verdict: 'refused', reason: 'budget_exhausted' });
   expect(t.host().snapshot().budgets[root]).toMatchObject({ delegation: 10, reserved: 2 });
@@ -225,13 +225,13 @@ it('keeps a target with a pending newer profile in the enum; its bot_request wai
   fixture = await openTeam({ routeMessages: true, holdProjection: () => hold ?? Promise.resolve() });
   const [a, b] = await t.createBots(2) as [string, string];
   hold = new Promise(resolve => { release = resolve; });
-  const update = await t.host().input('pending-profile', 'Update Bot 2');
+  const update = await t.host().input('pending-profile', 'Update Bot 2', { threadId: t.host().mainThreadId() });
   await t.finish(update, { update_bot: [{ botId: b, persona: 'Pending persona' }] });
   expect(t.host().snapshot().team.bots[b]).toMatchObject({ revision: '2', readyRevision: null });
-  const root = await t.host().input('ask-pending', 'Ask Bot 2', a);
+  const root = await t.host().input('ask-pending', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
   await t.running(root);
   expect(t.host().snapshot().schemas[root]!.properties!.delegate!.items!.properties!.to!.enum).toEqual([a, 'main', b]);
-  await t.finish(root, { delegate: [{ to: b, request: 'After your new profile' }] });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'After your new profile' }] });
   const d = t.delegationOf(t.taskOf(root));
   expect(d).toMatchObject({ status: 'queued', toAgentRef: { agentId: b, profileRevision: '2' } });
   await t.host().drain();

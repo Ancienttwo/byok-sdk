@@ -1219,6 +1219,8 @@ const OFFER_ADMISSION_DECLINE_CODES = [
   'tool_authorization_unsupported',
   'file_scope_conflicts_with_all',
   'file_scope_unsupported',
+  /** The offer names a `bot-turn-outcome.*` result contract that this build does not implement (`unknownSdkResultContract`). */
+  'result_contract_unknown',
 ] as const;
 /**
  * Every `task.decline` code this version knows (wire v7). The input

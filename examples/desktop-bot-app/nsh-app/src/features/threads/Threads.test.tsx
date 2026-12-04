@@ -17,15 +17,16 @@ function bot(id: string, name: string, overrides: Partial<BotView> = {}): BotVie
 
 // Writer delegated two pieces of work to Researcher: one runs, one asks the owner a question; an older one is resolved.
 const RUNNING: ThreadSummary = {
-  id: "delegation:d1", botId: "r", origin: "delegation", title: "Find sources", from: "w", status: "working", at: 3,
+  id: "delegation:d1", botId: "r", origin: "delegation", title: "Find sources", from: "w", state: "open", status: "working",
+  approvals: 2, at: 3,
 };
 const ASKING: ThreadSummary = {
-  id: "delegation:d2", botId: "r", origin: "delegation", title: "Check the quote", from: "w", status: "needs_you",
-  reason: { kind: "question", question: "Which year?" }, at: 4,
+  id: "delegation:d2", botId: "r", origin: "delegation", title: "Check the quote", from: "w", state: "open",
+  status: "needs_you", reason: { kind: "question", question: "Which year?" }, approvals: 0, at: 4,
 };
 const DONE: ThreadSummary = {
-  id: "delegation:d0", botId: "r", origin: "delegation", title: "Old task", from: "w", status: "resolved",
-  reason: { kind: "verdict", verdict: "answered" }, at: 1,
+  id: "delegation:d0", botId: "r", origin: "delegation", title: "Old task", from: "w", state: "closed", status: "resolved",
+  approvals: 0, at: 1,
 };
 const WRITER_MAIN = mainSummary("w", {
   status: "waiting", reason: { kind: "delegation", botId: "r", threadId: RUNNING.id, count: 2 }, at: 5,
@@ -51,7 +52,7 @@ function groups(threads: readonly ThreadSummary[]): ThreadGroup[] {
   });
 }
 
-const input = (key: string, text: string): ConversationItem => ({ kind: "input", key, text, at: 1, folded: false });
+const input = (key: string, text: string): ConversationItem => ({ kind: "input", key, text, at: 1, folded: false, forwardable: false });
 
 /** Each thread's transcript: Writer's `main` sent the delegations, so it shows their cards. */
 function items(threadId: string): readonly ConversationItem[] {
@@ -80,7 +81,7 @@ function view(params: { botId: string | null; threadId: string | null }): BoardV
     bot: { botId: params.botId, groups: groups(threads) },
     ...(thread === undefined
       ? {}
-      : { thread: { botId: params.botId, threadId: thread.id, thread, items: items(thread.id), cancellable: [] } }),
+      : { thread: { botId: params.botId, threadId: thread.id, thread, items: items(thread.id), cancellable: [], forwardTargets: [] } }),
   };
 }
 
@@ -123,7 +124,7 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     const asking = app.accessibility(`id:thread-row-${ASKING.id}`)!;
     expect(asking.role).toBe("button");
     expect(asking.label).toBe("Researcher: Check the quote, Needs you · Asks: Which year?");
-    expect(app.accessibility(`id:thread-row-${WRITER_MAIN.id}`)?.label).toBe("Writer: Main, Waiting · Waiting on Researcher");
+    expect(app.accessibility(`id:thread-row-${WRITER_MAIN.id}`)?.label).toBe("Writer: Main, Waiting · Waiting on Researcher and 1 more");
     expect(app.shows(`id:thread-row-${RUNNING.id} >> text:Researcher`)).toBe(true);
     // Idle threads stay off All.
     expect(app.shows(`id:thread-row-${RESEARCHER_MAIN.id}`)).toBe(false);
@@ -132,10 +133,10 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     expect(app.shows(`id:thread-row-${DONE.id}`)).toBe(false);
     await app.press("id:board-threads-resolved");
     await app.waitFor(`id:thread-row-${DONE.id}`);
-    expect(app.accessibility(`id:thread-row-${DONE.id}`)?.label).toBe("Researcher: Old task, Resolved · Answered");
+    expect(app.accessibility(`id:thread-row-${DONE.id}`)?.label).toBe("Researcher: Old task, Resolved");
   });
 
-  test("a row opens its thread under its Bot: a delegation thread names who delegated it instead of a composer", async () => {
+  test("a row opens its thread under its Bot: a delegation thread names who delegated it above its composer", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
     await app.press(`id:thread-row-${RUNNING.id}`);
@@ -144,15 +145,16 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     expect(app.accessibility("id:conv-bot-r")?.selected).toBe(true);
     expect(app.accessibility("id:shell-all")?.selected).toBe(false);
     expect(app.shows("id:conv-thread-row >> text:Find sources")).toBe(true);
-    expect(app.shows("id:conv-thread-row >> text:Working")).toBe(true);
+    // Pending tool approvals are a fact beside the status, never a status of their own.
+    expect(app.shows("id:conv-thread-row >> text:Working · 2 approvals pending")).toBe(true);
     expect(app.shows("id:conv-thread-from")).toBe(true);
-    expect(app.shows("text:Writer delegated this thread. To change the work, write to Writer.")).toBe(true);
-    expect(app.shows("id:conv-composer-input")).toBe(false);
+    expect(app.shows("text:Writer delegated this thread.")).toBe(true);
+    await app.waitFor("id:conv-composer-input");
 
-    // Back to Main returns to the Bot's `main`, which takes the owner's input.
+    // Back to Main returns to the Bot's `main`.
     expect(app.accessibility("id:conv-thread-back")?.label).toBe("Back to Main");
     await app.press("id:conv-thread-back");
-    await app.waitFor("id:conv-composer-input");
+    await app.waitUntil(() => !app.shows("id:conv-thread-row"));
     expect(lastView(calls)).toEqual({ botId: "r", threadId: null });
     expect(app.shows("id:conv-thread-row")).toBe(false);
 
@@ -169,7 +171,7 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     await app.waitFor("id:conv-row-dd1");
     const card = app.accessibility("id:conv-row-dd1")!;
     expect(card.role).toBe("button");
-    expect(card.label).toBe("Researcher: Find sources, Working");
+    expect(card.label).toBe("Researcher: Find sources, Working · 2 approvals pending");
     expect(app.accessibility("id:conv-row-dd2")?.label).toBe("Researcher: Check the quote, Needs you · Asks: Which year?");
     expect(app.accessibility("id:conv-activity-pill")?.label).toBe("Waiting · Main");
 
@@ -212,5 +214,216 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     await app.keyboard.press("return");
     await app.waitFor("id:conv-thread-row");
     expect(lastView(calls)).toEqual({ botId: "r", threadId: ASKING.id });
+  });
+});
+
+/**
+ * A Host for one Bot whose threads the owner opens, closes and reopens (#2712): `thread.open` adds an open owner thread,
+ * `thread.close` and `thread.reopen` change its state, and `thread.markViewed` turns ready for review into idle. A
+ * title of "Full" is refused as K8 refuses an open past the Bot's limit. Its views say busy, so the app reads them again
+ * as it does after the Host's state hints.
+ */
+function threadHost(
+  calls: Call[],
+  seed: { main?: Partial<ThreadSummary>; items?: Record<string, readonly ConversationItem[]>; relapse?: boolean } = {},
+) {
+  const threads = new Map<string, ThreadSummary>([[mainId("w"), mainSummary("w", seed.main)]]);
+  // `relapse`: once after the first mark, another Turn of `main` ends without a transcript row: its time stays, its
+  // review position moves on.
+  let relapsed = false;
+  const targets = () => [...threads.values()].filter((thread) => thread.state === "open")
+    .map((thread) => ({ botId: thread.botId, threadId: thread.id, title: thread.title }));
+  const answer = (params: { botId: string | null; threadId: string | null }): BoardView => {
+    const all = [...threads.values()];
+    const base = {
+      bots: [bot("w", "Writer")], roles: [], models: MODELS, groups: groups(all.filter((thread) => thread.status !== "idle")),
+      needsYou: 0, busy: true,
+    };
+    if (params.botId === null) return base;
+    const thread = threads.get(params.threadId ?? mainId("w"));
+    return {
+      ...base,
+      bot: { botId: "w", groups: groups(all) },
+      ...(thread === undefined ? {} : {
+        thread: {
+          botId: "w", threadId: thread.id, thread, items: seed.items?.[thread.id] ?? [], cancellable: [],
+          forwardTargets: targets().filter((target) => target.threadId !== thread.id),
+        },
+      }),
+    };
+  };
+  const update = (id: string, change: Partial<ThreadSummary>) => threads.set(id, { ...threads.get(id)!, ...change });
+  return {
+    "byok-nsh-adapter": {
+      "ByokShell.start": { started: true, alreadyStarted: false, state: { state: "running", pid: 1, activeWork: 0 } },
+      "ByokShell.call": (method: string, params: any) => {
+        calls.push({ method, params });
+        switch (method) {
+          case "keys.list":
+          case "activity.cards":
+            return [];
+          case "bot.memory":
+            return { resident: null, notes: null, lastDream: null, nextDream: null };
+          case "board.view":
+            if (seed.relapse && !relapsed && threads.get(mainId("w"))!.status === "idle") {
+              relapsed = true;
+              update(mainId("w"), { status: "ready_for_review", reviewSeq: 12 });
+            }
+            return answer(params);
+          case "thread.open": {
+            if (params.title === "Full") {
+              throw Object.assign(new Error("bot_thread_limit: A Bot has at most 32 open threads"), { code: "invalid_params" });
+            }
+            const id = `owner:${params.requestId}`;
+            threads.set(id, {
+              id, botId: "w", origin: "owner", title: params.title, state: "open", status: "idle", approvals: 0, at: 9,
+            });
+            return { threadId: id };
+          }
+          case "thread.close":
+            if (params.threadId === mainId("w")) throw Object.assign(new Error("main_thread: main stays open"), { code: "invalid_params" });
+            update(params.threadId, { state: "closed", status: "resolved" });
+            return null;
+          case "thread.reopen":
+            update(params.threadId, { state: "open", status: "idle" });
+            return null;
+          case "thread.markViewed":
+            update(params.threadId, { status: "idle" });
+            return null;
+          case "thread.forward":
+            return { turnId: "t-forward" };
+          default:
+            return null;
+        }
+      },
+    },
+  };
+}
+
+async function openWriter(calls: Call[], seed?: Parameters<typeof threadHost>[1]) {
+  const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: threadHost(calls, seed) });
+  await app.waitFor("id:board-section");
+  await app.press("id:conv-bot-w");
+  await app.waitFor("id:conv-composer-input");
+  return app;
+}
+
+const commands = (calls: Call[], method: string) => calls.filter((call) => call.method === method).map((call) => call.params);
+
+describe("Owner threads (#2712, ADR-057 D4a, D7)", () => {
+  test("New thread opens an owner thread under the Bot and shows it, ready for its first message", async () => {
+    const calls: Call[] = [];
+    const app = await openWriter(calls);
+    await app.keyboard.press("mod+alt+1");
+    await app.waitFor("id:thread-new-start");
+    await app.press("id:thread-new-start");
+    await app.waitFor("id:thread-new-title");
+    expect(app.enabled("id:thread-new-create")).toBe(false);
+    await app.type("id:thread-new-title", "  Q3 plan  ");
+    await app.press("id:thread-new-create");
+    await app.waitFor("id:conv-thread-row >> text:Q3 plan");
+    const [opened] = commands(calls, "thread.open");
+    expect(opened).toEqual({ requestId: opened.requestId, botId: "w", title: "Q3 plan" });
+    expect(typeof opened.requestId).toBe("string");
+    expect(lastView(calls)).toEqual({ botId: "w", threadId: `owner:${opened.requestId}` });
+    expect(app.shows("id:conv-composer-input")).toBe(true);
+    expect(app.shows("id:thread-new-title")).toBe(false);
+    await app.waitFor(`id:thread-row-owner:${opened.requestId}`);
+  });
+
+  test("a refused open shows its failure and keeps the title, and a retry reuses its request id", async () => {
+    const calls: Call[] = [];
+    const app = await openWriter(calls);
+    await app.keyboard.press("mod+alt+1");
+    await app.press("id:thread-new-start");
+    await app.type("id:thread-new-title", "Full");
+    await app.press("id:thread-new-create");
+    await app.waitFor("id:thread-new-error");
+    expect(app.accessibility("id:thread-new-error")?.role).toBe("alert");
+    expect(app.value("id:thread-new-title")).toBe("Full");
+    await app.press("id:thread-new-create");
+    await app.waitUntil(() => commands(calls, "thread.open").length === 2);
+    const [first, second] = commands(calls, "thread.open");
+    expect(second.requestId).toBe(first.requestId);
+  });
+
+  test("Close takes the composer away and offers Reopen; Reopen brings it back", async () => {
+    const calls: Call[] = [];
+    const app = await openWriter(calls);
+    await app.keyboard.press("mod+alt+1");
+    await app.press("id:thread-new-start");
+    await app.type("id:thread-new-title", "Draft");
+    await app.press("id:thread-new-create");
+    await app.waitFor("id:conv-thread-close");
+    const id = lastView(calls).threadId;
+    await app.press("id:conv-thread-close");
+    await app.waitFor("id:conv-thread-closed");
+    expect(commands(calls, "thread.close")).toEqual([{ threadId: id }]);
+    expect(app.shows("id:conv-composer-input")).toBe(false);
+    expect(app.shows("id:conv-thread-row >> text:Resolved")).toBe(true);
+    expect(app.shows("text:This thread is closed, and the work open in it was stopped. Reopen it to write here.")).toBe(true);
+
+    await app.press("id:conv-thread-closed-reopen");
+    await app.waitFor("id:conv-composer-input");
+    expect(commands(calls, "thread.reopen")).toEqual([{ threadId: id }]);
+    expect(app.shows("id:conv-thread-close")).toBe(true);
+  });
+
+  test("showing a thread that is ready for review marks it viewed once", async () => {
+    const calls: Call[] = [];
+    const app = await openWriter(calls, { main: { status: "ready_for_review", at: 7 } });
+    await app.waitUntil(() => commands(calls, "thread.markViewed").length === 1);
+    expect(commands(calls, "thread.markViewed")).toEqual([{ threadId: mainId("w") }]);
+    await app.wait(300);
+    expect(commands(calls, "thread.markViewed").length).toBe(1);
+  });
+
+  test("a thread ready for review again with the same time is marked again", async () => {
+    const calls: Call[] = [];
+    await openWriter(calls, { main: { status: "ready_for_review", reviewSeq: 9, at: 7 }, relapse: true }).then(async (app) => {
+      await app.waitUntil(() => commands(calls, "thread.markViewed").length === 2, { timeout: 8000 });
+    });
+  });
+
+  test("a queued thread names the thread it waits behind and how many are ahead", async () => {
+    const calls: Call[] = [];
+    const app = await openWriter(calls, {
+      main: { status: "waiting", reason: { kind: "queued", after: { kind: "thread", threadId: "owner:x", title: "Report" }, ahead: 2 } },
+    });
+    await app.keyboard.press("mod+alt+1");
+    await app.waitFor(`id:thread-row-${mainId("w")}`);
+    expect(app.accessibility(`id:thread-row-${mainId("w")}`)?.label).toBe("Main, Waiting · After “Report”, 2 ahead");
+  });
+
+  test("Forward sends a reply to another thread and opens it; a forwarded request shows quoted with its note", async () => {
+    const calls: Call[] = [];
+    const prompt: ConversationItem = {
+      kind: "prompt", key: "pt1", origin: "forward", text: "Ship on Friday",
+      forward: { author: "owner", from: { botId: "w", threadId: mainId("w"), title: null }, note: "Check this" }, folded: false,
+    };
+    const app = await openWriter(calls, {
+      items: {
+        [mainId("w")]: [prompt, { kind: "reply", key: "e2", text: "Ship on Friday", at: 2, folded: false, forwardable: true }],
+      },
+    });
+    await app.waitFor("id:conv-row-pt1");
+    expect(app.shows("id:conv-row-pt1 >> text:Forwarded from “Main”, written by you")).toBe(true);
+    expect(app.shows("id:conv-row-pt1 >> text:Note: Check this")).toBe(true);
+    // A second open thread to forward to.
+    await app.keyboard.press("mod+alt+1");
+    await app.press("id:thread-new-start");
+    await app.type("id:thread-new-title", "Release");
+    await app.press("id:thread-new-create");
+    await app.waitFor("id:conv-thread-row >> text:Release");
+    const target = lastView(calls).threadId;
+    await app.press("id:conv-thread-back");
+    await app.waitFor("id:conv-forward-e2-open");
+    await app.press("id:conv-forward-e2-open");
+    await app.press(`id:conv-forward-e2-${target}`);
+    await app.waitUntil(() => commands(calls, "thread.forward").length === 1);
+    expect(commands(calls, "thread.forward")).toEqual([
+      { botId: "w", threadId: mainId("w"), itemKey: "e2", toBotId: "w", toThreadId: target },
+    ]);
+    await app.waitUntil(() => lastView(calls)?.threadId === target);
   });
 });

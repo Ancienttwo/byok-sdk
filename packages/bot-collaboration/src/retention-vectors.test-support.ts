@@ -7,6 +7,7 @@ import { roomContext, type RoomMessage } from './rules/rooms.js';
 import { RetentionRefused, type RetentionInput, type RetentionLimits, type RetentionResult } from './retention.js';
 import type { CommitSubject } from './commit-vectors.test-support.js';
 import type { WouldDo, WouldDoAction } from './rules/autonomy.js';
+import { mainThreadId } from './rules/threads.js';
 
 /**
  * #798 retention vectors. Each store runs the same cases: the memory rules and the K8 L ledger now, the H adapter in D2.
@@ -22,11 +23,11 @@ export interface RetentionSubject extends CommitSubject {
 export const RETENTION_NOW = 10_000;
 /** The pack of these vectors holds one turn: two `settledRoot` Turns are over `recentBytes`. */
 const LIMITS: RetentionLimits = { contextTurnLimit: 1, handoff: { recentBytes: 200, earlyBytes: 0, totalBytes: 1024 } };
-const input = (key: string): Extract<Command, { kind: 'input' }> => ({ kind: 'input', botId: 'main', key, request: 'Hello', sender: 'owner' });
+const input = (key: string): Extract<Command, { kind: 'input' }> => ({ kind: 'input', threadId: mainThreadId('main'), key, request: 'Hello', sender: 'owner' });
 /** A settled Turn `id` of Bot `main` that is its own root, with an answered question and a reported card. */
 function settledRoot(state: CollaborationState, id: string): void {
-  state.turns[id] = { id, root: id, botId: 'main', source: 'user', request: id, hop: 0, status: 'succeeded', conclusion: 'succeeded', reported: true, authority: 'owner' };
-  state.budgets[id] = { continuation: 0, delegation: 0 };
+  state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), source: 'user', request: id, hop: 0, status: 'succeeded', conclusion: 'succeeded', reported: true, authority: 'owner' };
+  state.budgets[id] = { continuation: 0, delegation: 0, thread: 0 };
   state.questions[`${id}:q`] = { id: `${id}:q`, turnId: id, value: { question: 'Go?', answerKind: 'text' }, answer: 'yes' };
   state.cards[`${id}:c`] = { id: `${id}:c`, turnId: id, action: { action: 'send_message', summary: 'Send', draft: { text: 'hi' } },
     state: 'expired', expiresAt: 0, decisionReported: true };
@@ -41,7 +42,7 @@ function clearSeed(state: CollaborationState): void {
 const settle = async <T>(work: () => T | Promise<T>): Promise<T> => work();
 const delegation = (): CollaborationState['delegations'][string] => ({ id: 'd', root: 'r1', fromBotId: 'main', fromTurnId: 'r1', fromTaskId: 'r1:task',
   index: 0, toBotId: 'main', request: '', hop: 1, chainTurnIds: [], batch: 'b', status: 'running', revision: 0 });
-const inputBatch = (state: 'open' | 'sealed') => ({ id: 'r1', botId: 'main', key: 'k', inputIds: [], bytes: 0, openedAt: 0, sealAt: 0, state, revision: 2 as const });
+const inputBatch = (state: 'open' | 'sealed') => ({ id: 'r1', botId: 'main', threadId: mainThreadId('main'), key: 'k', inputIds: [], bytes: 0, openedAt: 0, sealAt: 0, state, revision: 2 as const });
 function room(state: CollaborationState, round: { closed: boolean }, seat: { released: boolean }): void {
   state.team.rooms.room = { id: 'room', name: 'Room', members: ['main'], visibleFrom: { main: 0 }, mode: 'mention', announcement: '', messages: [] };
   state.team.rounds.round = { id: 'round', root: 'r1', roomId: 'room', input: '{}', seats: ['seat'], limit: 5, counts: { main: 1 }, ...round };
@@ -218,7 +219,7 @@ export function retentionVectors({ describe, it, expect }: VectorTestApi, name: 
     it('replays a moved command record, and refuses a retired Turn id at admission until the end', async () => {
       const subject = await opened();
       const first = await subject.commit(request(subject, 'i1', input('k1')));
-      const turnId = hash(['user', 'main', 'k1']);
+      const turnId = hash(['user', mainThreadId('main'), 'k1']);
       await subject.change(state => {
         Object.assign(state.turns[turnId]!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
         settledRoot(state, 'r3');
@@ -240,7 +241,7 @@ export function retentionVectors({ describe, it, expect }: VectorTestApi, name: 
     it('keeps the pack without the Turns that can still freeze, and not more', async () => {
       const queued = (status: 'queued' | 'blocked' | 'processing') => (state: CollaborationState) => {
         state.cards = {}; state.questions = {};
-        state.turns.q = { id: 'q', root: 'q', botId: 'main', source: 'user', request: 'later', hop: 0, status, authority: 'owner' };
+        state.turns.q = { id: 'q', root: 'q', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'later', hop: 0, status, authority: 'owner' };
       };
       // q can still freeze, so the pack leaves it out and holds r2, which q will read.
       for (const status of ['queued', 'blocked'] as const) {
@@ -266,7 +267,7 @@ export function retentionVectors({ describe, it, expect }: VectorTestApi, name: 
           state.cards = {}; state.questions = {};
           state.turns[id]!.request = 'x'.repeat(size);
         }
-        for (const id of ['q1', 'q2']) state.turns[id] = { id, root: id, botId: 'main', source: 'user', request: 'later', hop: 0, status: 'queued', authority: 'owner' };
+        for (const id of ['q1', 'q2']) state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'later', hop: 0, status: 'queued', authority: 'owner' };
       });
       await refused(subject, () => retain(subject, ['a9'], {}, { contextTurnLimit: 1, handoff }), error => expect((error as Error).message)
         .toBe('Retention refused: The root is in the ContextPack window of its Bot'));
@@ -275,8 +276,8 @@ export function retentionVectors({ describe, it, expect }: VectorTestApi, name: 
 
     it('refuses the id of a retired batch member when it returns as a Turn', async () => {
       const subject = await opened();
-      const first = hash(['user', 'main', 'kx']), member = hash(['user', 'main', 'ky']);
-      const row = (id: string, key: string) => ({ id, key, botId: 'main', request: key, bytes: 2, sender: 'owner', authority: 'owner' as const, receivedAt: 0, batchId: first });
+      const first = hash(['user', mainThreadId('main'), 'kx']), member = hash(['user', mainThreadId('main'), 'ky']);
+      const row = (id: string, key: string) => ({ id, key, botId: 'main', threadId: mainThreadId('main'), request: key, bytes: 2, sender: 'owner', authority: 'owner' as const, receivedAt: 0, batchId: first });
       // A batch Turn takes its first input's id. The later member's id is retired only as an input.
       await subject.change(state => {
         settledRoot(state, first);

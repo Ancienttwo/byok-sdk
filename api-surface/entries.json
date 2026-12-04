@@ -40,6 +40,7 @@
         "@byok-sdk/protocol",
         "@byok-sdk/protocol/agent-memory",
         "@byok-sdk/protocol/constants",
+        "@byok-sdk/protocol/watch",
         "@byok-sdk/server/execution-core",
         "@byok-sdk/server/execution-core/canonical",
         "@cfworker/json-schema",
@@ -150,7 +151,7 @@
     "kind": "exports",
     "policy": {
       "purpose": "K8 modules a Host adapter composes; Worker-loadable, no @byok-sdk/client",
-      "budgetBytes": 610998,
+      "budgetBytes": 695860,
       "zod": true,
       "codegen": true,
       "nodeBuiltins": {
@@ -180,6 +181,7 @@
         "@byok-sdk/protocol",
         "@byok-sdk/protocol/agent-memory",
         "@byok-sdk/protocol/constants",
+        "@byok-sdk/protocol/watch",
         "@byok-sdk/server/execution-core",
         "@byok-sdk/server/execution-core/canonical",
         "@cfworker/json-schema",
@@ -253,7 +255,7 @@
     "kind": "exports",
     "policy": {
       "purpose": "K8 pure rules; Worker-safe, no node:sqlite",
-      "budgetBytes": 273687,
+      "budgetBytes": 350778,
       "zod": true,
       "codegen": true,
       "nodeBuiltins": {
@@ -275,6 +277,7 @@
       ],
       "bareImports": [
         "@byok-sdk/protocol",
+        "@byok-sdk/protocol/watch",
         "@byok-sdk/server/execution-core/canonical",
         "@cfworker/json-schema",
         "crypto",
@@ -362,6 +365,7 @@
         "@byok-sdk/protocol",
         "@byok-sdk/protocol/agent-memory",
         "@byok-sdk/protocol/constants",
+        "@byok-sdk/protocol/watch",
         "@byok-sdk/server",
         "@byok-sdk/server/execution-core",
         "@byok-sdk/server/execution-core/canonical",

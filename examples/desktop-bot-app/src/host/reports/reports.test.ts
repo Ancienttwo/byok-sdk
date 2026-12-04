@@ -1,3 +1,4 @@
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,7 +42,7 @@ async function openStore(): Promise<{ store: HostStore; file: string; close: () 
 }
 
 const turn = (id: string, botId = WRITER.id): WidgetCaller => ({
-  activeTurn: () => ({ id, botId, source: 'answer' }), inputRoot: () => { throw new Error('Only a user Turn looks up its input'); },
+  activeTurn: () => ({ id, botId, source: 'answer', threadId: mainThreadId(botId) }), inputRoot: () => { throw new Error('Only a user Turn looks up its input'); },
 });
 const ended: WidgetCaller = { activeTurn: () => undefined, inputRoot: () => undefined };
 
@@ -147,7 +148,7 @@ describe('compose_report over the L1 golden fixtures', () => {
     const extensions = goldenExtensions(store);
     expect(failureOf(composeReport({ not: 'a spec' }, ended, extensions)).error).toBe('WIDGET_TASK_INACTIVE');
     let calls = 0;
-    const late: WidgetCaller = { ...turn('t1'), activeTurn: () => calls++ === 0 ? { id: 't1', botId: WRITER.id, source: 'answer' } : undefined };
+    const late: WidgetCaller = { ...turn('t1'), activeTurn: () => calls++ === 0 ? { id: 't1', botId: WRITER.id, source: 'answer', threadId: mainThreadId(WRITER.id) } : undefined };
     expect(failureOf(composeReport(VALID_SPEC, late, extensions)).error).toBe('WIDGET_TASK_INACTIVE');
     expect(store.reports(WRITER.id)).toEqual([]);
   });
@@ -538,7 +539,7 @@ describe('the default block registry', () => {
     const { store } = await openStore();
     const t1 = turn('t1');
     const compare = renderFixture(store, t1, 'w01');
-    store.recordClear('c1', WRITER.id);
+    store.recordClear('c1', WRITER.id, mainThreadId(WRITER.id));
     expect(failureOf(composeReport(reportOver([cite('b_x', 'metric_compare', compare)]), t1, defaultReportExtensions(store))))
       .toMatchObject({ error: 'REPORT_SPEC_INVALID', reason: 'block_ref_folded', issues: [{ pointer: '/blocks/0/binding' }] });
   });
@@ -718,50 +719,24 @@ describe('the report envelope', () => {
   });
 });
 
-describe('the store\'s reports table (schema 6)', () => {
-  const userObjects = (db: DatabaseSync) => (db.prepare('SELECT name FROM sqlite_master ORDER BY name').all() as { name: string }[])
-    .map(({ name }) => name).filter(name => !name.startsWith('sqlite_'));
-
-  it('migrates a v5 store to v6, keeps every row, and writes reports after it', async () => {
-    const { store, file, close } = await openStore();
+describe('the store\'s reports table (schema 7)', () => {
+  it('keeps a report under its Turn\'s thread', async () => {
+    const { store } = await openStore();
     const t1 = turn('t1');
-    store.recordInput('a1', WRITER.id, 'one');
+    store.recordInput('a1', WRITER.id, mainThreadId(WRITER.id), 'one');
     const compare = renderFixture(store, t1, 'w01');
-    close();
-    // v6 is v5 plus the reports table, its indexes and its counter.
-    const v5 = new DatabaseSync(file);
-    v5.exec(`DROP TABLE reports; DELETE FROM meta WHERE key = 'report_seq'; UPDATE meta SET value = 5 WHERE key = 'schema';`);
-    const rows = (db: DatabaseSync) => ({
-      meta: db.prepare("SELECT * FROM meta WHERE key != 'schema' AND key != 'report_seq' ORDER BY key").all(),
-      bots: db.prepare('SELECT * FROM bots ORDER BY id').all(), entries: db.prepare('SELECT * FROM entries ORDER BY seq').all(),
-      widgets: db.prepare('SELECT * FROM widgets ORDER BY id').all(),
-    });
-    const before = { rows: rows(v5), objects: userObjects(v5) };
-    v5.close();
-
-    const reopened = HostStore.open(file);
-    cleanups.push(() => { reopened.close(); });
-    const after = new DatabaseSync(file, { readOnly: true });
-    try {
-      expect(rows(after)).toEqual(before.rows);
-      expect(userObjects(after)).toEqual([...before.objects, 'reports', 'reports_bot', 'reports_turn'].sort());
-      expect(after.prepare("SELECT key, value FROM meta WHERE key IN ('schema', 'report_seq') ORDER BY key").all()).toEqual([
-        { key: 'report_seq', value: 0 }, { key: 'schema', value: 6 },
-      ]);
-    } finally { after.close(); }
-    expect(reopened.reports(WRITER.id)).toEqual([]);
-    expect(composeReport(reportOver([cite('b_compare', 'metric_compare', compare)]), t1, defaultReportExtensions(reopened))).toEqual({ ok: true, value: { id: 'r1' } });
-    expect(reopened.reports(WRITER.id)).toMatchObject([{ id: 'r1', anchor: 1, rev: 1 }]);
+    expect(composeReport(reportOver([cite('b_compare', 'metric_compare', compare)]), t1, defaultReportExtensions(store))).toEqual({ ok: true, value: { id: 'r1' } });
+    expect(store.reports(WRITER.id)).toMatchObject([{ id: 'r1', threadId: mainThreadId(WRITER.id), anchor: 1, rev: 1 }]);
   });
 
-  it('refuses a store of schema 7 and names the schemas it reads', async () => {
+  it('refuses a store of schema 6 and says to start fresh', async () => {
     const { file, close } = await openStore();
     close();
-    const next = new DatabaseSync(file);
-    next.exec(`UPDATE meta SET value = 7 WHERE key = 'schema';`);
-    next.close();
+    const old = new DatabaseSync(file);
+    old.exec(`UPDATE meta SET value = 6 WHERE key = 'schema';`);
+    old.close();
     expect(() => HostStore.open(file)).toThrow(StoreFormatError);
-    expect(() => HostStore.open(file)).toThrow(/schema 7; this Host reads 1, 2, 3, 4, 5 or 6/);
+    expect(() => HostStore.open(file)).toThrow(/schema 6; this Host reads only schema 7\. Start fresh/);
   });
 
   it('refuses a stored report that is not an L1 payload under its own id', async () => {

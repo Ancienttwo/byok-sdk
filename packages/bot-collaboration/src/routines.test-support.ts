@@ -2,6 +2,8 @@ import type { RoutineScheduleFields } from '@byok-sdk/protocol';
 import { hash, type Routine, type RoutineDefinition } from '@byok-sdk/server/execution-core';
 import type { BotCollaboration } from './host.js';
 import { botRoutines, createDefinition, type BotRoutine } from './routines.js';
+import { stateOf } from './model.js';
+import { addRoutineThread } from './rules/thread-actions.js';
 
 export const DAILY: RoutineScheduleFields = { minute: 0, hour: 9, tz: 'UTC' };
 /** A K4 routine row without a ledger, for schema and ContextPack tests. */
@@ -17,6 +19,8 @@ export function routineViews(owner: string, count: number, prompt = 'r'): BotRou
 export async function seedRoutine(bot: BotCollaboration, taskId: string, prompt: string, schedule = DAILY): Promise<string> {
   const definition = createDefinition(Object.values(bot.ledger.snapshot().routines), 'main', taskId, 0,
     { localId: 'new_routine_1', schedule, prompt }, 'bot');
+  // An applied `create_routine` opens the routine's thread in the same commit (ADR-057 D9).
+  bot.ledger.transaction(state => { addRoutineThread(stateOf(state.application), 'main', definition.id, prompt, 0); });
   await bot.core.addRoutine(definition);
   return definition.id;
 }

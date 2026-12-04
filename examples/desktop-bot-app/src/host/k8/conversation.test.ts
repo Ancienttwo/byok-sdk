@@ -4,7 +4,7 @@ import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node
 import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createDaemonWithAdapters, type AgentEgressPolicy, type Daemon, type RuntimeAdapter } from '@byok-sdk/client';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import { createByokServer, listenLoopback, type ByokServer, type LoopbackListener } from '@byok-sdk/server';
@@ -22,7 +22,7 @@ import { botViews, conversationItems, turnEnd } from '../conversation/view.ts';
 import { HostStore, StoreConflictError, StoreFormatError, WidgetActionInputError } from '../store/store.ts';
 import type { WidgetActionSubmission } from '../store/types.ts';
 import type { PendingApprovals } from '../task-links.ts';
-import { mainThreadId } from '../threads/project.ts';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { Conversation } from './conversation.ts';
 
 const productId = 'desktop-k8-test';
@@ -116,20 +116,20 @@ function historyOf(fx: Fixture, turnId: string): Array<{ lines: Array<{ speaker:
 it('writes the reply after the outcome, carries it into the next history, and clears the epoch', async () => {
   const fx = await open();
   await fx.conversation.saveBot(WRITER);
-  const first = await fx.conversation.send('a1', WRITER.id, 'Hello');
-  expect(await fx.conversation.send('a1', WRITER.id, 'Hello')).toBe(first);
+  const first = await fx.conversation.send('a1', WRITER.id, mainThreadId(WRITER.id), 'Hello');
+  expect(await fx.conversation.send('a1', WRITER.id, mainThreadId(WRITER.id), 'Hello')).toBe(first);
   await (await running(fx, first)).finish({}, true, 'Hi there');
   expect(await ended(fx, first)).toMatchObject({ reply: 'Hi there', projection: { status: 'succeeded' } });
-  expect(fx.store.transcript(WRITER.id).map(entry => [entry.kind, 'text' in entry ? entry.text : ''])).toEqual([['input', 'Hello'], ['reply', 'Hi there']]);
+  expect(fx.store.transcript(mainThreadId(WRITER.id)).map(entry => [entry.kind, 'text' in entry ? entry.text : ''])).toEqual([['input', 'Hello'], ['reply', 'Hi there']]);
 
-  const second = await fx.conversation.send('a2', WRITER.id, 'Again');
+  const second = await fx.conversation.send('a2', WRITER.id, mainThreadId(WRITER.id), 'Again');
   await running(fx, second);
   expect(historyOf(fx, second).map(turn => turn.lines)).toEqual([[{ speaker: 'user', text: 'Hello' }, { speaker: 'bot', text: 'Hi there' }]]);
   await (await running(fx, second)).finish({}, true, 'Second answer');
   await ended(fx, second);
 
-  fx.conversation.clear('c1', WRITER.id);
-  const third = await fx.conversation.send('a3', WRITER.id, 'Fresh start');
+  fx.conversation.clear('c1', WRITER.id, mainThreadId(WRITER.id));
+  const third = await fx.conversation.send('a3', WRITER.id, mainThreadId(WRITER.id), 'Fresh start');
   await running(fx, third);
   expect(historyOf(fx, third)).toEqual([]);
 }, 30_000);
@@ -138,15 +138,15 @@ it('finishes sends at reopen: inputRoot for one K8 committed, input for one it n
   const fx = await open({ models: [] });
   await fx.conversation.saveBot(WRITER);
   // A crash after the store write and before K8's input.
-  fx.store.recordInput('unseen', WRITER.id, 'Never reached K8');
+  fx.store.recordInput('unseen', WRITER.id, mainThreadId(WRITER.id), 'Never reached K8');
   // A crash after K8's input and before the store recorded its Turn.
-  fx.store.recordInput('committed', WRITER.id, 'Reached K8');
-  const committed = await fx.conversation.bot.input('committed', 'Reached K8', WRITER.id);
+  fx.store.recordInput('committed', WRITER.id, mainThreadId(WRITER.id), 'Reached K8');
+  const committed = await fx.conversation.bot.input('committed', 'Reached K8', { threadId: fx.conversation.bot.mainThreadId(WRITER.id) });
   expect(openDreams(fx)).toHaveLength(1);
   // Dreaming turned off in settings: the next open ends the Bot's dream routine.
   await reopen(fx, false);
   expect(openDreams(fx)).toEqual([]);
-  const inputs = fx.store.transcript(WRITER.id).filter(entry => entry.kind === 'input');
+  const inputs = fx.store.transcript(mainThreadId(WRITER.id)).filter(entry => entry.kind === 'input');
   expect(inputs.map(entry => entry.turnId)).toEqual([expect.any(String), committed]);
   expect(Object.keys(fx.conversation.bot.snapshot().turns).sort()).toEqual(inputs.map(entry => entry.turnId).sort());
 });
@@ -158,7 +158,7 @@ const choiceText = 'Widget action "Choose" ("choose")\nPrompt: "Which?"\nSelecte
 
 function writeChoice(store: HostStore, props = choice, replaces?: WidgetItemId): WidgetItemId {
   const result = store.writeWidget({ component: 'choice', props, replaces }, {
-    activeTurn: () => ({ id: 'widget-turn', botId: WRITER.id, source: 'answer' }), inputRoot: () => undefined,
+    activeTurn: () => ({ id: 'widget-turn', botId: WRITER.id, source: 'answer', threadId: mainThreadId(WRITER.id) }), inputRoot: () => undefined,
   });
   if (!result.ok) throw new Error(result.failure.reason);
   return result.value.id;
@@ -200,13 +200,13 @@ it('sends a new action on a folded widget and projects acceptance only after bin
   const fx = await open();
   await fx.conversation.saveBot(WRITER);
   const submission = choiceSubmission(fx.store, 'choice-1');
-  fx.conversation.clear('clear-1', WRITER.id);
+  fx.conversation.clear('clear-1', WRITER.id, mainThreadId(WRITER.id));
   const promise = fx.conversation.submitWidgetAction(submission);
   expect(fx.store.unboundInputs()).toEqual([expect.objectContaining({ actionId: 'choice-1', text: choiceText })]);
   expect(fx.store.widgets(WRITER.id)[0]?.item).not.toHaveProperty('acceptedActions');
   const turnId = await promise;
   expect(fx.conversation.bot.snapshot().turns[turnId]?.request).toBe(choiceText);
-  expect(fx.store.transcript(WRITER.id).at(-1)).toMatchObject({ kind: 'input', actionId: 'choice-1', turnId, text: choiceText });
+  expect(fx.store.transcript(mainThreadId(WRITER.id)).at(-1)).toMatchObject({ kind: 'input', actionId: 'choice-1', turnId, text: choiceText });
   expect(fx.store.widgets(WRITER.id)[0]?.item).toMatchObject({ id: submission.widgetId, rev: 1, acceptedActions: ['choose'] });
 });
 
@@ -220,7 +220,7 @@ it('replays the original input after a revision removes the action and option', 
   try {
     await expect(fx.conversation.submitWidgetAction(submission)).resolves.toBe(turnId);
     expect(input).not.toHaveBeenCalled();
-    expect(fx.store.transcript(WRITER.id)).toEqual([expect.objectContaining({ turnId, text: choiceText })]);
+    expect(fx.store.transcript(mainThreadId(WRITER.id))).toEqual([expect.objectContaining({ turnId, text: choiceText })]);
     expect(fx.store.widgets(WRITER.id)[0]?.item).toMatchObject({ rev: 2, acceptedActions: ['choose'] });
   } finally { input.mockRestore(); }
 });
@@ -254,8 +254,8 @@ it('leaves an input pending after a K8 refusal and retries with its stored text'
     expect(fx.store.unboundInputs()).toEqual([expect.objectContaining({ actionId: 'choice-1', text: choiceText })]);
     expect(fx.store.widgets(WRITER.id)[0]?.item).not.toHaveProperty('acceptedActions');
     const turnId = await fx.conversation.submitWidgetAction({ ...submission, values: null });
-    expect(input).toHaveBeenNthCalledWith(2, 'choice-1', choiceText, WRITER.id);
-    expect(fx.store.transcript(WRITER.id)).toEqual([expect.objectContaining({ turnId, text: choiceText })]);
+    expect(input).toHaveBeenNthCalledWith(2, 'choice-1', choiceText, { threadId: fx.conversation.bot.mainThreadId(WRITER.id) });
+    expect(fx.store.transcript(mainThreadId(WRITER.id))).toEqual([expect.objectContaining({ turnId, text: choiceText })]);
     expect(fx.store.widgets(WRITER.id)[0]?.item.acceptedActions).toEqual(['choose']);
   } finally { input.mockRestore(); }
 });
@@ -265,7 +265,7 @@ it('recovers widget inputs that stopped before K8 or before bindInput and projec
   await fx.conversation.saveBot(WRITER);
   const unseen = fx.store.recordWidgetAction(choiceSubmission(fx.store, 'unseen'));
   const committed = fx.store.recordWidgetAction(choiceSubmission(fx.store, 'committed'));
-  const committedTurn = await fx.conversation.bot.input(committed.actionId, committed.text, committed.botId);
+  const committedTurn = await fx.conversation.bot.input(committed.actionId, committed.text, { threadId: fx.conversation.bot.mainThreadId(committed.botId) });
   expect(fx.store.unboundInputs()).toEqual([unseen, committed]);
   expect(fx.store.widgets(WRITER.id).map(({ item }) => Object.hasOwn(item, 'acceptedActions'))).toEqual([false, false]);
 
@@ -273,10 +273,10 @@ it('recovers widget inputs that stopped before K8 or before bindInput and projec
   fx.store.close();
   fx.store = HostStore.open(path.join(fx.root, 'host', 'store.sqlite'));
   fx.conversation = await openConversation(fx);
-  const unseenTurn = fx.conversation.bot.inputRoot(unseen.actionId, unseen.botId);
+  const unseenTurn = fx.conversation.bot.inputRoot(unseen.actionId, { threadId: fx.conversation.bot.mainThreadId(unseen.botId) });
   expect(unseenTurn).toEqual(expect.any(String));
   expect(fx.store.unboundInputs()).toEqual([]);
-  expect(fx.store.transcript(WRITER.id)).toEqual([{ ...unseen, turnId: unseenTurn }, { ...committed, turnId: committedTurn }]);
+  expect(fx.store.transcript(mainThreadId(WRITER.id))).toEqual([{ ...unseen, turnId: unseenTurn }, { ...committed, turnId: committedTurn }]);
   expect(Object.keys(fx.conversation.bot.snapshot().turns).sort()).toEqual([unseenTurn, committedTurn].sort());
   expect(fx.store.widgets(WRITER.id).map(({ item }) => [item.rev, item.acceptedActions])).toEqual([[1, ['choose']], [1, ['choose']]]);
 });
@@ -293,18 +293,18 @@ it('refuses a different action key for the same binding', () => {
   const submission = choiceSubmission(store, 'choice-1');
   const first = store.recordWidgetAction(submission);
   expect(() => store.recordWidgetAction({ ...submission, actionKey: 'choice-2' })).toThrow(StoreConflictError);
-  expect(store.transcript(WRITER.id)).toEqual([first]);
+  expect(store.transcript(mainThreadId(WRITER.id))).toEqual([first]);
   expect(store.recordWidgetAction(submission)).toEqual(first);
 });
 
 it.each(['input', 'clear'] as const)('refuses an action key already used by an ordinary %s', kind => {
   const store = actionStore();
   const submission = choiceSubmission(store, 'taken');
-  if (kind === 'input') store.recordInput('taken', WRITER.id, choiceText);
-  else store.recordClear('taken', WRITER.id);
-  const before = store.transcript(WRITER.id);
+  if (kind === 'input') store.recordInput('taken', WRITER.id, mainThreadId(WRITER.id), choiceText);
+  else store.recordClear('taken', WRITER.id, mainThreadId(WRITER.id));
+  const before = store.transcript(mainThreadId(WRITER.id));
   expect(() => store.recordWidgetAction(submission)).toThrow(StoreConflictError);
-  expect(store.transcript(WRITER.id)).toEqual(before);
+  expect(store.transcript(mainThreadId(WRITER.id))).toEqual(before);
   expect(store.recordWidgetAction({ ...submission, actionKey: 'unused' }).actionId).toBe('unused');
 });
 
@@ -336,7 +336,7 @@ it('uses the ordinary send admission rule for an archived Bot and preserves its 
 it('keeps a reply out of the transcript when the daemon stops between its acceptance and the outcome (R1)', async () => {
   const fx = await open();
   await fx.conversation.saveBot(WRITER);
-  const turnId = await fx.conversation.send('a1', WRITER.id, 'Hello');
+  const turnId = await fx.conversation.send('a1', WRITER.id, mainThreadId(WRITER.id), 'Hello');
   await running(fx, turnId);
   const intent = fx.conversation.bot.core.intent(turnId)!, body = 'Early reply';
   const message = { tenant: fx.conversation.bot.ledger.tenant, taskId: intent.taskId, deviceId: intent.execution.deviceId,
@@ -349,7 +349,7 @@ it('keeps a reply out of the transcript when the daemon stops between its accept
   await fx.daemon.start(); await ready(fx.daemon);
   expect(await ended(fx, turnId)).toMatchObject({ projection: { status: 'failed' } });
   expect(fx.store.turns(WRITER.id)[0]!.reply).toBeUndefined();
-  expect(fx.store.transcript(WRITER.id).map(entry => entry.kind)).toEqual(['input']);
+  expect(fx.store.transcript(mainThreadId(WRITER.id)).map(entry => entry.kind)).toEqual(['input']);
 });
 
 it('shows a failed Turn with the server\'s task reason, and marks a Pi background refusal (R2)', async () => {
@@ -369,10 +369,14 @@ it('shows a failed Turn with the server\'s task reason, and marks a Pi backgroun
   const { result } = (await fx.server.tasks.get(fx.conversation.bot.core.intent(turnId)!.taskId))!;
   const view = await service.view({ botId: WRITER.id, threadId: null });
   expect(view.bots).toMatchObject([{ id: WRITER.id, state: 'idle' }]);
-  expect(view.thread).toEqual({ botId: WRITER.id, threadId: mainThreadId(WRITER.id), thread: expect.objectContaining({ origin: 'main', status: 'idle' }), cancellable: [], items: [
-    expect.objectContaining({ kind: 'input', text: 'Run it in the background' }),
-    expect.objectContaining({ kind: 'ended', end: { turnId, conclusion: 'failed', reason: result!.reason } }),
-  ] });
+  // The ended Turn is newer than the owner's last view (ADR-057 D6).
+  expect(view.thread).toEqual({ botId: WRITER.id, threadId: mainThreadId(WRITER.id), thread: expect.objectContaining({ origin: 'main', status: 'ready_for_review' }),
+    cancellable: [], forwardTargets: [], items: [
+      expect.objectContaining({ kind: 'input', text: 'Run it in the background' }),
+      expect.objectContaining({ kind: 'ended', end: { turnId, conclusion: 'failed', reason: result!.reason } }),
+    ] });
+  await service.markViewed({ threadId: mainThreadId(WRITER.id) });
+  expect((await service.view({ botId: WRITER.id, threadId: null })).thread!.thread.status).toBe('idle');
   const refusal = 'pi_background_unavailable: Node SEA cannot run background Pi subagents or workflows.';
   expect(turnEnd(record, refusal)).toEqual({ turnId, conclusion: 'failed', reason: refusal, backgroundUnavailable: true });
   service.close();
@@ -471,7 +475,7 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
     const task = (await fx.server.tasks.get(fx.conversation.bot.core.intent(second)!.taskId))!;
     expect(last).toEqual({ kind: 'ended', conclusion: 'cancelled', at: Date.parse(task.updatedAt) });
 
-    fx.conversation.clear('c1', WRITER.id);
+    fx.conversation.clear('c1', WRITER.id, mainThreadId(WRITER.id));
     expect((await service.view({ botId: null, threadId: null })).bots.find(row => row.id === WRITER.id)!.last).toEqual({ kind: 'clear', at: expect.any(Number) });
   } finally { service.close(); }
 }, 30_000);
@@ -546,20 +550,21 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
   const turn = (id: string, fields: Record<string, unknown> = {}) => ({ id, root: id, botId: 'b', source: 'user', request: '', hop: 0, status: 'processing', ...fields }) as never;
   const ended = (id: string, seq: number, conclusion: string, reply?: string) => ({ turnId: id, botId: 'b', root: id, seq,
     projection: { ...turn(id, { status: conclusion === 'succeeded' ? 'succeeded' : 'failed', conclusion }) as object, owner: 'b' }, ...(reply ? { reply } : {}) }) as never;
-  const mainB = { id: mainThreadId('b'), botId: 'b', origin: 'main' as const, title: null, status: 'idle' as const };
+  const mainB = { id: mainThreadId('b'), botId: 'b', origin: 'main' as const, title: null, state: 'open' as const, status: 'idle' as const, approvals: 0, at: 0 };
   const view = conversationItems(mainB, {
     entries: [
-      { seq: 1, kind: 'input', botId: 'b', actionId: 'a1', text: 'one', turnId: 't1', at: 0 },
-      { seq: 2, kind: 'reply', botId: 'b', turnId: 't1', taskId: 'k1', text: 'reply one', at: 0 },
-      { seq: 3, kind: 'clear', botId: 'b', actionId: 'c1', at: 0 },
-      { seq: 4, kind: 'input', botId: 'b', actionId: 'a2', text: 'two', turnId: 't2', at: 0 },
-      { seq: 5, kind: 'input', botId: 'b', actionId: 'a3', text: 'three', turnId: 't3', at: 0 },
-      { seq: 6, kind: 'input', botId: 'b', actionId: 'a4', text: 'four', turnId: 't4', at: 0 },
-      { seq: 7, kind: 'input', botId: 'b', actionId: 'a5', text: 'five', turnId: 't5', at: 0 },
+      { seq: 1, kind: 'input', botId: 'b', threadId: mainB.id, actionId: 'a1', text: 'one', turnId: 't1', at: 0 },
+      { seq: 2, kind: 'reply', botId: 'b', threadId: mainB.id, turnId: 't1', taskId: 'k1', text: 'reply one', at: 0 },
+      { seq: 3, kind: 'clear', botId: 'b', threadId: mainB.id, actionId: 'c1', at: 0 },
+      { seq: 4, kind: 'input', botId: 'b', threadId: mainB.id, actionId: 'a2', text: 'two', turnId: 't2', at: 0 },
+      { seq: 5, kind: 'input', botId: 'b', threadId: mainB.id, actionId: 'a3', text: 'three', turnId: 't3', at: 0 },
+      { seq: 6, kind: 'input', botId: 'b', threadId: mainB.id, actionId: 'a4', text: 'four', turnId: 't4', at: 0 },
+      { seq: 7, kind: 'input', botId: 'b', threadId: mainB.id, actionId: 'a5', text: 'five', turnId: 't5', at: 0 },
     ],
     ended: [ended('t1', 1, 'succeeded', 'reply one'), ended('t2', 4, 'succeeded'), ended('t3', 5, 'cancelled'), ended('t4', 6, 'succeeded')],
     open: [turn('t5')], questions: [{ id: 'q1', turnId: 't4', value: { question: 'Which?', answerKind: 'text' } }],
-    drafts: new Map([['t5', { text: 'typing', state: 'open' as const }]]), taskReasons: new Map(), widgets: [], reports: [], cards: [],
+    drafts: new Map([['t5', { text: 'typing', state: 'open' as const }]]), taskReasons: new Map(), widgets: [], reports: [], cards: [], prompts: new Map(), forwardTargets: [],
+    liveTurns: new Set(['t2', 't3', 't4', 't5']),
     tasks: new Map([['t5', { taskId: 'k5', deviceId: 'dev', startedAt: 1_000, approvals: [{ approvalId: 'ap-1', summary: 'Merge #1?' }] }]]),
   });
   expect(view.items.map(item => [item.kind, 'folded' in item ? item.folded : undefined])).toEqual([
@@ -567,13 +572,16 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
     ['input', false], ['question', undefined], ['input', false], ['working', undefined],
   ]);
   expect(view.items.filter(item => item.kind === 'ended').map(item => item.end.conclusion)).toEqual(['no_reply', 'cancelled']);
+  // A message whose Turn K8 retained out of its live state (t1) cannot be quoted, so it offers no Forward (D4b).
+  expect(view.items.filter(item => item.kind === 'input' || item.kind === 'reply').map(item => [item.key, item.forwardable]))
+    .toEqual([['e1', false], ['e2', false], ['e4', true], ['e5', true], ['e6', true], ['e7', true]]);
   // #2697 D3/D4: the working row carries its Turn's current task, device, start time and inline approvals.
   expect(view.items.at(-1)).toEqual({ kind: 'working', key: 'tt5', turnId: 't5', draft: { text: 'typing', state: 'open' }, taskId: 'k5', deviceId: 'dev',
     startedAt: 1_000, approvals: [{ approvalId: 'ap-1', summary: 'Merge #1?' }] });
 
   // Widgets keep their anchor and key: after the status row and before the question, in numeric order, and folded by the anchor alone.
   // A report of the same anchor follows them (ADR-056 D5) and folds the same way.
-  const widget = (id: `w${number}`, anchor: number, rev = 1) => ({ anchor, turnId: 't', item: {
+  const widget = (id: `w${number}`, anchor: number, rev = 1) => ({ anchor, threadId: mainB.id, turnId: 't', item: {
     kind: 'widget' as const, specVersion: 1 as const, id, rev, state: 'ready' as const, component: 'progress' as const, props: { label: id }, snapshot: null,
   } });
   const report = (key: `r${number}`, anchor: number, rev = 1) => ({ anchor, item: {
@@ -581,13 +589,13 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
   } });
   const withWidgets = (rev: number) => conversationItems(mainB, {
     entries: [
-      { seq: 1, kind: 'input', botId: 'b', actionId: 'a1', text: 'one', turnId: 't1', at: 0 },
-      { seq: 3, kind: 'clear', botId: 'b', actionId: 'c1', at: 0 },
-      { seq: 4, kind: 'input', botId: 'b', actionId: 'a2', text: 'two', turnId: 't2', at: 0 },
-      { seq: 5, kind: 'reply', botId: 'b', turnId: 't2', taskId: 'k2', text: 'reply two', at: 0 },
+      { seq: 1, kind: 'input', botId: 'b', threadId: mainB.id, actionId: 'a1', text: 'one', turnId: 't1', at: 0 },
+      { seq: 3, kind: 'clear', botId: 'b', threadId: mainB.id, actionId: 'c1', at: 0 },
+      { seq: 4, kind: 'input', botId: 'b', threadId: mainB.id, actionId: 'a2', text: 'two', turnId: 't2', at: 0 },
+      { seq: 5, kind: 'reply', botId: 'b', threadId: mainB.id, turnId: 't2', taskId: 'k2', text: 'reply two', at: 0 },
     ],
     ended: [ended('t9', 4, 'succeeded')], open: [turn('t2')], questions: [{ id: 'q9', turnId: 't9', value: { question: 'Which?', answerKind: 'text' } }],
-    drafts: new Map(), taskReasons: new Map(), tasks: new Map(), cards: [],
+    drafts: new Map(), taskReasons: new Map(), tasks: new Map(), cards: [], prompts: new Map(), forwardTargets: [], liveTurns: new Set(),
     widgets: [widget('w1', 0), widget('w2', 1), widget('w9', 4, rev), widget('w10', 4)], reports: [report('r1', 1), report('r2', 4, rev)],
   }).items.map(item => [item.key, 'folded' in item ? item.folded : undefined, 'rev' in item ? item.rev : undefined]);
   expect(withWidgets(1)).toEqual([
@@ -663,131 +671,28 @@ it('catalog: refuses a Host whose composed adapters take no device-default selec
     .toThrow('The Host composed no runtime adapter that takes a device-default selection');
 });
 
-const storeFixture = (version: 1 | 2) => new URL(`../store/fixtures/store-v${version}.sqlite`, import.meta.url);
+const storeFixture = new URL('../store/fixtures/store-v2.sqlite', import.meta.url);
 
-/** Every row of the tables that v2 has, without the `meta` rows that the v3 and v6 migrations write. */
-const v2Rows = (db: DatabaseSync) => ({
-  meta: db.prepare("SELECT * FROM meta WHERE key NOT IN ('schema', 'widget_seq', 'report_seq') ORDER BY key").all(),
-  bots: db.prepare('SELECT * FROM bots ORDER BY id').all(),
-  entries: db.prepare('SELECT * FROM entries ORDER BY seq').all(),
-  turns: db.prepare('SELECT * FROM turns ORDER BY turn_id').all(),
-});
-
-/** The same rows with the column of the v5 migration: no Bot of an older store opted out. */
-const withDreaming = <T extends { bots: object[] }>(rows: T) => ({ ...rows, bots: rows.bots.map(bot => ({ ...bot, dreaming: 1 })) });
-
-const V3_SCHEMA = `
-CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT;
-CREATE TABLE bots (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, persona TEXT NOT NULL, model TEXT NOT NULL,
-  archived INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
-  toolsets TEXT NOT NULL DEFAULT '[]', skills TEXT NOT NULL DEFAULT '[]') STRICT;
-CREATE TABLE entries (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL CHECK (kind IN ('input', 'reply', 'clear')),
-  bot_id TEXT NOT NULL, action_id TEXT UNIQUE, text TEXT, turn_id TEXT, task_id TEXT UNIQUE, at INTEGER NOT NULL) STRICT;
-CREATE TABLE turns (turn_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, root TEXT NOT NULL, seq INTEGER NOT NULL, projection TEXT NOT NULL,
-  concluded INTEGER NOT NULL DEFAULT 0, retained INTEGER NOT NULL DEFAULT 0) STRICT;
-CREATE INDEX turns_bot ON turns (bot_id, seq);
-INSERT INTO meta (key, value) VALUES ('schema', 3), ('team_revision', 1), ('widget_seq', 1);
-CREATE TABLE widgets (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL,
-  anchor INTEGER NOT NULL CHECK (anchor >= 0), item TEXT NOT NULL) STRICT;
-CREATE INDEX widgets_bot ON widgets (bot_id, id);
-CREATE INDEX widgets_turn ON widgets (turn_id);
-INSERT INTO bots (id, name, role, persona, model, created) VALUES ('writer', 'Writer', 'Role', 'Persona', 'default', 0);
-INSERT INTO entries (seq, kind, bot_id, action_id, text, turn_id, at) VALUES (1, 'input', 'writer', 'old-input', 'Before upgrade', 'old-turn', 0);
-INSERT INTO turns (turn_id, bot_id, root, seq, projection, concluded, retained) VALUES ('old-turn', 'writer', 'old-turn', 1,
-  '{"id":"old-turn","root":"old-turn","botId":"writer","owner":"writer","source":"user","request":"Before upgrade","hop":0,"status":"succeeded","conclusion":"succeeded"}',
-  1, 1);
-`;
-
-function seedV3(file: string): void {
-  const db = new DatabaseSync(file);
-  try {
-    db.exec(V3_SCHEMA);
-    const item = { kind: 'widget', id: 'w1', rev: 1, specVersion: 1, component: 'choice', state: 'ready', snapshot: null,
-      props: choice };
-    db.prepare(`INSERT INTO widgets (id, bot_id, turn_id, anchor, item) VALUES (1, 'writer', 'old-turn', 1, ?)`).run(JSON.stringify(item));
-  } finally { db.close(); }
-}
-
-const v3Rows = (db: DatabaseSync) => ({ ...v2Rows(db),
-  widgetSeq: db.prepare("SELECT value FROM meta WHERE key = 'widget_seq'").get(),
-  widgets: db.prepare('SELECT * FROM widgets ORDER BY id').all(),
-});
-
-it('migrates fixed v3 SQL to v6, preserves existing data, and binds actions on existing widgets', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-v3-'));
-  try {
-    const file = path.join(root, 'store.sqlite');
-    seedV3(file);
-    const before = readSqliteFileUnchanged(file, v3Rows)!;
-    expect(before.widgets).toHaveLength(1);
-    const store = HostStore.open(file);
-    try {
-      expect(readSqliteFileUnchanged(file, v3Rows)).toEqual(withDreaming(before));
-      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(6);
-      expect(store.widgets(WRITER.id)[0]?.item).not.toHaveProperty('acceptedActions');
-      store.recordWidgetAction({ botId: WRITER.id, widgetId: 'w1', action: choice.submit.actionId, actionKey: 'widget-input', values: { choice: 'a' } });
-      store.bindInput('widget-input', 'widget-turn');
-      expect(store.widgets(WRITER.id)[0]?.item).toMatchObject({ id: 'w1', rev: 1, acceptedActions: ['choose'] });
-    } finally { store.close(); }
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-it('leaves the v3 rows, schema, and version unchanged when a migration step fails', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-v3-'));
-  try {
-    const file = path.join(root, 'store.sqlite');
-    seedV3(file);
-    const db = new DatabaseSync(file);
-    try {
-      db.exec(`CREATE TRIGGER refuse_upgrade BEFORE UPDATE OF value ON meta WHEN OLD.key = 'schema'
-        BEGIN SELECT RAISE(ABORT, 'Refused schema update'); END;`);
-    } finally { db.close(); }
-    const state = (from: DatabaseSync) => [v3Rows(from), from.prepare("SELECT value FROM meta WHERE key = 'schema'").get(),
-      from.prepare('SELECT name, sql FROM sqlite_master ORDER BY name').all()];
-    const before = readSqliteFileUnchanged(file, state);
-    expect(() => HostStore.open(file)).toThrow('Refused schema update');
-    const after = new DatabaseSync(file, { readOnly: true });
-    try { expect(state(after)).toEqual(before); } finally { after.close(); }
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-it('migrates a real v2 store to v6 and keeps every row', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-v2-'));
-  try {
-    const file = path.join(root, 'store.sqlite');
-    await copyFile(storeFixture(2), file);
-    const before = readSqliteFileUnchanged(file, v2Rows)!;
-    expect(before.entries).toHaveLength(5);
+/**
+ * ADR-057 D9: a store of an older schema pairs with a K8 ledger that K8 refuses, so the Host refuses it too. Nothing
+ * upgrades it and nothing is written; the owner starts fresh.
+ */
+it.each([
+  ['a real v2 store', async (file: string) => { await copyFile(storeFixture, file); }],
+  ['a v6 store, the last one without threads', async (file: string) => {
     HostStore.open(file).close();
-    expect(readSqliteFileUnchanged(file, v2Rows)).toEqual(withDreaming(before));
-    expect(readSqliteFileUnchanged(file, db => [
-      db.prepare("SELECT key, value FROM meta WHERE key IN ('schema', 'widget_seq', 'report_seq') ORDER BY key").all(),
-      db.prepare('SELECT * FROM widgets').all(), db.prepare('SELECT * FROM reports').all(),
-    ])).toEqual([[{ key: 'report_seq', value: 0 }, { key: 'schema', value: 6 }, { key: 'widget_seq', value: 0 }], [], []]);
-    const store = HostStore.open(file);
-    expect(store.widgets('writer')).toEqual([]);
-    store.close();
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-it.each([1, 2] as const)('leaves a v%i store at its version when a migration step fails', async version => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-v2-'));
+    const old = new DatabaseSync(file);
+    old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 6 WHERE key = 'schema';`);
+    old.close();
+  }],
+])('refuses %s with a start-fresh reason and leaves it unchanged', async (_label, write) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-old-'));
   try {
     const file = path.join(root, 'store.sqlite');
-    await copyFile(storeFixture(version), file);
-    const db = new DatabaseSync(file);
-    // The widget step fails at this index name, after it wrote the counter and the widgets table.
-    db.exec('CREATE INDEX widgets_turn ON turns (root)');
-    const state = (from: DatabaseSync) => [v2Rows(from), from.prepare("SELECT value FROM meta WHERE key = 'schema'").get(),
-      from.prepare('SELECT name, sql FROM sqlite_master ORDER BY name').all()];
-    const before = state(db);
-    db.close();
-    expect(() => HostStore.open(file)).toThrow(/widgets_turn/);
-    const after = new DatabaseSync(file, { readOnly: true });
-    expect(state(after)).toEqual(before);
-    after.close();
+    await write(file);
+    const before = await readFile(file);
+    expect(() => HostStore.open(file)).toThrow(/reads only schema 7\. Start fresh/);
+    expect(await readFile(file)).toEqual(before);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -802,15 +707,15 @@ it('refuses a newer committed WAL schema without checkpointing it', async () => 
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 7 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 8 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, file]);
     const version = (db: DatabaseSync) => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-    expect(readSqliteFileUnchanged(file, version)).toBe(6);
+    expect(readSqliteFileUnchanged(file, version)).toBe(7);
     const wal = `${file}-wal`;
     const mainBefore = await readFile(file);
     const walBefore = await readFile(wal);
-    expect(() => HostStore.open(file)).toThrow(/schema 7/);
+    expect(() => HostStore.open(file)).toThrow(/schema 8/);
     expect(await readFile(file)).toEqual(mainBefore);
     expect(await readFile(wal)).toEqual(walBefore);
   } finally {
@@ -828,7 +733,7 @@ it.each([
   ['a future Host store', (file: string) => {
     HostStore.open(file).close();
     const next = new DatabaseSync(file);
-    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 7 WHERE key = 'schema';`);
+    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 8 WHERE key = 'schema';`);
     next.close();
   }],
   // `_` is a LIKE wildcard: NOT LIKE 'sqlite_%' would count this file as new (#2318).
@@ -911,4 +816,153 @@ it('reads 16 saved user toolsets for a Bot and refuses 17', async () => {
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+describe('Bot threads on the desktop (ADR-057, #2712)', () => {
+  const serviceOf = (fx: Fixture) => new ConversationService({ pendingApprovals: noApprovals, checkToolsets, conversation: fx.conversation, store: fx.store,
+    server: fx.server, brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed: vi.fn() });
+  const main = mainThreadId(WRITER.id);
+  const texts = (fx: Fixture, threadId: string) => fx.store.transcript(threadId).map(entry => 'text' in entry ? entry.text : entry.kind);
+  async function topicOf(fx: Fixture, service: ConversationService, title = 'Topic'): Promise<string> {
+    await fx.conversation.saveBot(WRITER);
+    return (await service.openThread({ requestId: `open-${title}`, botId: WRITER.id, title })).threadId;
+  }
+
+  it('keeps two owner threads apart: transcript, history and clear', async () => {
+    const fx = await open(), service = serviceOf(fx);
+    try {
+      const topic = await topicOf(fx, service);
+      expect(await service.openThread({ requestId: 'open-Topic', botId: WRITER.id, title: 'Topic' })).toEqual({ threadId: topic });
+      const a = (await service.send({ actionId: 'a1', botId: WRITER.id, threadId: main, text: 'In main' })).turnId;
+      await (await running(fx, a)).finish({}, true, 'Main answer');
+      await ended(fx, a);
+      const b = (await service.send({ actionId: 'b1', botId: WRITER.id, threadId: topic, text: 'In topic' })).turnId;
+      expect(historyOf(fx, b)).toEqual([]);
+      await (await running(fx, b)).finish({}, true, 'Topic answer');
+      await ended(fx, b);
+      const c = (await service.send({ actionId: 'b2', botId: WRITER.id, threadId: topic, text: 'Again' })).turnId;
+      expect(historyOf(fx, c).map(turn => turn.lines)).toEqual([[{ speaker: 'user', text: 'In topic' }, { speaker: 'bot', text: 'Topic answer' }]]);
+      await (await running(fx, c)).finish({}, true, 'Again answer');
+      await ended(fx, c);
+      expect(texts(fx, main)).toEqual(['In main', 'Main answer']);
+      expect(texts(fx, topic)).toEqual(['In topic', 'Topic answer', 'Again', 'Again answer']);
+
+      const view = await service.view({ botId: WRITER.id, threadId: topic });
+      expect(view.thread).toMatchObject({ threadId: topic, thread: { origin: 'owner', title: 'Topic', state: 'open', status: 'ready_for_review', reviewSeq: expect.any(Number) } });
+      expect(view.thread!.items.filter(item => item.kind === 'input' || item.kind === 'reply').map(item => 'text' in item && item.text))
+        .toEqual(['In topic', 'Topic answer', 'Again', 'Again answer']);
+      expect(view.thread!.forwardTargets).toEqual([{ botId: WRITER.id, threadId: main, title: null }]);
+      expect(view.bot!.groups.flatMap(group => group.threads.map(thread => thread.id)).sort()).toEqual([main, topic].sort());
+
+      // A clear of the topic leaves main's history alone.
+      fx.conversation.clear('clear-topic', WRITER.id, topic);
+      const d = (await service.send({ actionId: 'b3', botId: WRITER.id, threadId: topic, text: 'Fresh' })).turnId;
+      expect(historyOf(fx, d)).toEqual([]);
+      await (await running(fx, d)).finish({}, true, 'Fresh answer');
+      await ended(fx, d);
+      const e = (await service.send({ actionId: 'a2', botId: WRITER.id, threadId: main, text: 'Main again' })).turnId;
+      expect(historyOf(fx, e).map(turn => turn.lines)).toEqual([[{ speaker: 'user', text: 'In main' }, { speaker: 'bot', text: 'Main answer' }]]);
+    } finally { service.close(); }
+  }, 60_000);
+
+  it('shows which thread a queued thread waits behind, and how many are ahead (D2, D4a)', async () => {
+    const fx = await open(), service = serviceOf(fx);
+    try {
+      const topic = await topicOf(fx, service);
+      const a = (await service.send({ actionId: 'a1', botId: WRITER.id, threadId: main, text: 'Long job' })).turnId;
+      const session = await running(fx, a);
+      await service.send({ actionId: 'b1', botId: WRITER.id, threadId: topic, text: 'Quick question' });
+      const view = await service.view({ botId: WRITER.id, threadId: topic });
+      expect(view.thread!.thread).toMatchObject({ status: 'waiting', reason: { kind: 'queued', after: { kind: 'thread', threadId: main, title: null }, ahead: 1 } });
+      expect(view.bot!.groups.find(group => group.status === 'working')!.threads.map(thread => thread.id)).toEqual([main]);
+      expect(view.bots[0]!.activity).toEqual({ status: 'working', threadId: main, title: null });
+      await session.finish({}, true, 'Done');
+    } finally { service.close(); }
+  }, 30_000);
+
+  it('closes a thread with its queued work, refuses input to it, and reopens it (D4a)', async () => {
+    const fx = await open(), service = serviceOf(fx);
+    try {
+      const topic = await topicOf(fx, service);
+      const a = (await service.send({ actionId: 'a1', botId: WRITER.id, threadId: main, text: 'Long job' })).turnId;
+      const session = await running(fx, a);
+      const queued = (await service.send({ actionId: 'b1', botId: WRITER.id, threadId: topic, text: 'Queued' })).turnId;
+      await service.closeThread({ threadId: topic });
+      await vi.waitFor(() => expect(fx.conversation.bot.snapshot().turns[queued]?.conclusion).toBe('cancelled'));
+      expect((await service.view({ botId: WRITER.id, threadId: topic })).thread!.thread).toMatchObject({ state: 'closed', status: 'resolved' });
+      const before = fx.store.transcript(topic);
+      await expect(service.send({ actionId: 'b2', botId: WRITER.id, threadId: topic, text: 'Too late' }))
+        .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^thread_closed/) });
+      expect(fx.store.transcript(topic)).toEqual(before);
+      await expect(service.closeThread({ threadId: main })).rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^main_thread/) });
+      await service.reopenThread({ threadId: topic });
+      expect((await service.view({ botId: WRITER.id, threadId: topic })).thread!.thread.state).toBe('open');
+      await expect(service.send({ actionId: 'b3', botId: WRITER.id, threadId: topic, text: 'Back' })).resolves.toEqual({ turnId: expect.any(String) });
+      await session.finish({}, true, 'Done');
+    } finally { service.close(); }
+  }, 30_000);
+
+  it('keeps an input that K8 refused after the store wrote it, and opens (D4a)', async () => {
+    const fx = await open(), service = serviceOf(fx);
+    try {
+      const topic = await topicOf(fx, service);
+      fx.store.recordInput('late', WRITER.id, topic, 'Written before the close');
+      await fx.conversation.closeThread(topic);
+      await reopen(fx);
+      expect(fx.store.unboundInputs()).toEqual([]);
+      expect(fx.store.transcript(topic)).toEqual([expect.objectContaining({ actionId: 'late', refused: 'thread_closed' })]);
+    } finally { service.close(); }
+  }, 30_000);
+
+  it('forwards an owner input and a Bot reply by reference, with the source thread and the note (D4b)', async () => {
+    const fx = await open(), service = serviceOf(fx);
+    try {
+      const topic = await topicOf(fx, service);
+      const a = (await service.send({ actionId: 'a1', botId: WRITER.id, threadId: main, text: 'Please research X' })).turnId;
+      await (await running(fx, a)).finish({}, true, 'X is large');
+      await ended(fx, a);
+      const items = (await service.view({ botId: WRITER.id, threadId: null })).thread!.items;
+      const input = items.find(item => item.kind === 'input')!, reply = items.find(item => item.kind === 'reply')!;
+      expect([input.kind === 'input' && input.forwardable, reply.kind === 'reply' && reply.forwardable]).toEqual([true, true]);
+      const forward = { botId: WRITER.id, threadId: main, toBotId: WRITER.id, toThreadId: topic };
+      const first = (await service.forward({ ...forward, itemKey: input.key, note: 'Do it here' })).turnId;
+      expect(await service.forward({ ...forward, itemKey: input.key, note: 'Do it here' })).toEqual({ turnId: first });
+      await (await running(fx, first)).finish({}, true, 'On it');
+      await ended(fx, first);
+      const second = (await service.forward({ ...forward, itemKey: reply.key })).turnId;
+      expect(fx.conversation.bot.snapshot().turns[second]).toMatchObject({ authority: 'bot', forwardedFrom: { turnId: a } });
+      const view = (await service.view({ botId: WRITER.id, threadId: topic })).thread!;
+      expect(view.items.filter(item => item.kind === 'prompt')).toEqual([
+        { kind: 'prompt', key: `p${first}`, origin: 'forward', text: 'Please research X', folded: false,
+          forward: { author: 'owner', from: { botId: WRITER.id, threadId: main, title: null }, note: 'Do it here' } },
+        { kind: 'prompt', key: `p${second}`, origin: 'forward', text: 'X is large', folded: false,
+          forward: { author: 'bot', from: { botId: WRITER.id, threadId: main, title: null } } },
+      ]);
+      // A clear is not a message.
+      fx.conversation.clear('clear-main', WRITER.id, main);
+      const clearKey = `e${fx.store.transcript(main).at(-1)!.seq}`;
+      await expect(service.forward({ ...forward, itemKey: clearKey })).rejects.toMatchObject({ code: 'invalid_params' });
+    } finally { service.close(); }
+  }, 60_000);
+
+  it('shows a thread the Bot opened as a card in its parent, with its first request (D3)', async () => {
+    const fx = await open(), service = serviceOf(fx);
+    try {
+      await fx.conversation.saveBot(WRITER);
+      // A Bot in K8's default observe mode only records an open_thread as would-do.
+      await fx.conversation.bot.setBotAutonomy(WRITER.id, 'auto');
+      const a = (await service.send({ actionId: 'a1', botId: WRITER.id, threadId: main, text: 'Big job' })).turnId;
+      await (await running(fx, a)).finish({ open_thread: [{ localId: 'new_thread_1', title: 'Part one', request: 'Do part one' }] }, true, 'Split it');
+      await ended(fx, a);
+      const child = fx.conversation.bot.threads(WRITER.id).find(thread => thread.origin === 'bot')!;
+      expect(child).toMatchObject({ title: 'Part one', parentThreadId: main });
+      const parent = (await service.view({ botId: WRITER.id, threadId: null })).thread!;
+      expect(parent.items.filter(item => item.kind === 'thread')).toEqual([
+        { kind: 'thread', key: `n${child.id}`, folded: false, thread: expect.objectContaining({ id: child.id, origin: 'bot', title: 'Part one' }) },
+      ]);
+      const opened = (await service.view({ botId: WRITER.id, threadId: child.id })).thread!;
+      expect(opened.thread.parent).toEqual({ threadId: main, title: null });
+      expect(opened.items.find(item => item.kind === 'prompt')).toMatchObject({ origin: 'thread_open', text: 'Do part one' });
+    } finally { service.close(); }
+  }, 30_000);
 });

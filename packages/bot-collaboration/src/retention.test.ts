@@ -12,6 +12,7 @@ import { RetentionRefused } from './retention';
 import { retainInLedger, writeLedger } from './commit';
 import { stateOf } from './model';
 import { inspectLedger } from './index';
+import { mainThreadId } from './rules/threads';
 
 // #798: the Host retention API on a real K4 ledger.
 const base = baseTemplate('device');
@@ -60,7 +61,7 @@ it('archives a settled root out of the window, replays its input, and refuses a 
   const ledger = new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions);
   const bot = new BotCollaboration(server as never, ledger, { botId: 'main', execution: template, now: () => now, dreaming: false, contextTurnLimit: 1, handoff: { recentBytes: 200, earlyBytes: 0, totalBytes: 1024 }, connector: async () => ({}) });
   closers.push(() => ledger.close(), () => bot.close());
-  const first = await bot.input('k1', 'hello');
+  const first = await bot.input('k1', 'hello', { threadId: bot.mainThreadId() });
   await bot.core.cancel(first);
   now += 1000; await bot.drain();
   expect(bot.snapshot().turns[first]).toMatchObject({ conclusion: 'cancelled', reported: true });
@@ -69,19 +70,19 @@ it('archives a settled root out of the window, replays its input, and refuses a 
   const before = ledger.snapshot();
   await expect(bot.retain({ acknowledgedRoots: [first], ...retention })).rejects.toThrow(RetentionRefused);
   expect(ledger.snapshot()).toEqual(before);
-  const second = await bot.input('k2', 'next');
+  const second = await bot.input('k2', 'next', { threadId: bot.mainThreadId() });
   await expect(bot.retain({ acknowledgedRoots: [second], ...retention })).rejects.toThrow('Retention refused: A Turn of the root is not concluded');
   expect(await bot.retain({ acknowledgedRoots: [first], ...retention })).toMatchObject({ archivedRoots: 1, archivedCommands: 1 });
   const state = bot.snapshot();
   expect(state.turns[first]).toBeUndefined();
-  expect(state.commands?.[hash(['input', 'main', 'k1'])]).toBeUndefined();
+  expect(state.commands?.[hash(['input', mainThreadId('main'), 'k1'])]).toBeUndefined();
   const revision = state.revision;
   // #1407: the moved record still answers inputRoot, and the read changes no ledger state.
   const archived = ledger.snapshot();
-  expect(bot.inputRoot('k1')).toBe(first);
+  expect(bot.inputRoot('k1', { threadId: bot.mainThreadId() })).toBe(first);
   expect(ledger.snapshot()).toEqual(archived);
   // A retry of the owner input replays its moved record.
-  expect(await bot.input('k1', 'hello')).toBe(first);
+  expect(await bot.input('k1', 'hello', { threadId: bot.mainThreadId() })).toBe(first);
   expect(bot.snapshot().revision).toBe(revision);
   expect(bot.snapshot().turns[first]).toBeUndefined();
   // K4 can still compact the archived Turn's intent: the veto sees no Turn.
@@ -98,13 +99,13 @@ it('reads the root of an input whose drain threw, without a drain or a write, al
     return { ledger, bot: new BotCollaboration(server as never, ledger, options) }; };
   const { ledger, bot } = open();
   const drain = vi.spyOn(bot as unknown as { process(): Promise<void> }, 'process').mockRejectedValueOnce(new Error('drain failed'));
-  await expect(bot.input('k1', 'hello')).rejects.toThrow('drain failed');
-  const before = ledger.snapshot(), turn = bot.inputRoot('k1');
-  expect([turn && bot.snapshot().turns[turn]?.source, bot.inputRoot('k2'), drain.mock.calls.length]).toEqual(['user', undefined, 1]);
+  await expect(bot.input('k1', 'hello', { threadId: bot.mainThreadId() })).rejects.toThrow('drain failed');
+  const before = ledger.snapshot(), turn = bot.inputRoot('k1', { threadId: bot.mainThreadId() });
+  expect([turn && bot.snapshot().turns[turn]?.source, bot.inputRoot('k2', { threadId: bot.mainThreadId() }), drain.mock.calls.length]).toEqual(['user', undefined, 1]);
   expect(ledger.snapshot()).toEqual(before);
   await bot.close(); ledger.close();
   const restarted = open(); closers.push(() => restarted.ledger.close(), () => restarted.bot.close());
-  expect([restarted.bot.inputRoot('k1'), restarted.bot.inputRoot('k2')]).toEqual([turn, undefined]);
+  expect([restarted.bot.inputRoot('k1', { threadId: restarted.bot.mainThreadId() }), restarted.bot.inputRoot('k2', { threadId: restarted.bot.mainThreadId() })]).toEqual([turn, undefined]);
 });
 
 it('L: refuses a Turn that still has its K4 intent and is not reported, and a routine Turn with an open occurrence', () => {
@@ -190,4 +191,21 @@ it('L: refuses old would-do rows without changing the ledger (#1756)', () => {
   expect(files()).toEqual(before2286);
   const damaged = join(root, 'damaged.sqlite'); writeFileSync(damaged, 'not sqlite');
   expect(inspectLedger(damaged, 'tenant').verdict).toBe('rejected');
+});
+
+it('L: a question closed with its thread no longer protects its root (ADR-057 D4a)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'k8-retain-')); roots.push(root);
+  const ledger = new HostLedger(join(root, 'host.sqlite'), 'tenant'); closers.push(() => ledger.close());
+  const settled = (id: string) => ({ id, root: id, botId: 'main', source: 'user' as const, request: id, hop: 0,
+    status: 'succeeded' as const, conclusion: 'succeeded', authority: 'owner' as const, reported: true });
+  ledger.transaction(s => {
+    const state = stateOf(s.application);
+    state.turns.a = settled('a');
+    state.turns.newest = settled('newest');
+    state.questions.q = { id: 'q', turnId: 'a', value: { question: 'Which?' } as never };
+  });
+  const retain = () => retainInLedger(ledger, { acknowledgedRoots: ['a'], now: 10_000, retentionMs: MIN_TOMBSTONE_RETENTION_MS }, { contextTurnLimit: 1, handoff: { recentBytes: 200, earlyBytes: 0, totalBytes: 1024 } });
+  expect(retain).toThrow('Retention refused: A question of the root is unanswered');
+  ledger.transaction(s => { stateOf(s.application).questions.q!.closed = true; });
+  expect(retain()).toMatchObject({ archivedRoots: 1 });
 });

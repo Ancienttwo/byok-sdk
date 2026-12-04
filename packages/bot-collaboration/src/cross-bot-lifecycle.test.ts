@@ -16,7 +16,7 @@ async function verdict(id: string) {
 }
 /** The Main Bot archives `botId` with delete_bot. */
 async function archive(key: string, botId: string) {
-  const id = await t.host().input(key, 'Archive a Bot');
+  const id = await t.host().input(key, 'Archive a Bot', { threadId: t.host().mainThreadId() });
   await t.finish(id, { delete_bot: [{ botId }] });
 }
 /**
@@ -39,10 +39,10 @@ it('§8.4 queued, no K4 intent (target waits for persona readback) -> refused, B
   fixture = await openTeam({ routeMessages: true, holdProjection: () => hold ?? Promise.resolve() });
   const [a, b] = await t.createBots(2) as [string, string];
   hold = new Promise(resolve => { release = resolve; });
-  const update = await t.host().input('pending-profile', 'Update Bot 2');
+  const update = await t.host().input('pending-profile', 'Update Bot 2', { threadId: t.host().mainThreadId() });
   await t.finish(update, { update_bot: [{ botId: b, persona: 'Pending persona' }] });
-  const root = await t.host().input('ask-pending', 'Ask Bot 2', a);
-  await t.finish(root, { delegate: [{ to: b, request: 'After your new profile' }] });
+  const root = await t.host().input('ask-pending', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'After your new profile' }] });
   const d = t.delegationOf(t.taskOf(root));
   expect(d.status).toBe('queued');
   expect(t.host().core.intent(d.id)).toBeUndefined();
@@ -61,10 +61,10 @@ it('§8.4 queued, no K4 intent (target waits for persona readback) -> refused, B
 it('§8.4 queued K4 intent behind B\'s own Turn -> cancelReason cancelled, refused, B\'s own Turn continues', async () => {
   fixture = await openTeam({ routeMessages: true });
   const [a, b] = await t.createBots(2) as [string, string];
-  const own = await t.host().input('b-own', 'Own work', b);
+  const own = await t.host().input('b-own', 'Own work', { threadId: t.host().mainThreadId(b) });
   const session = await t.running(own);
-  const root = await t.host().input('ask-busy', 'Ask Bot 2', a);
-  await t.finish(root, { delegate: [{ to: b, request: 'Wait in the FIFO' }] });
+  const root = await t.host().input('ask-busy', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Wait in the FIFO' }] });
   const d = t.delegationOf(t.taskOf(root));
   const intent = t.host().core.intent(d.id)!;
   expect(intent.phase).toBe('queued');
@@ -92,13 +92,13 @@ it('§8.4 submitted, not claimed -> tasks.cancel, attempt reads back cancelled, 
     tasks: { ...server.tasks, deviceTerminal: async id => id === hidden ? undefined : server.tasks.deviceTerminal(id) } }) });
   const [a, b] = await t.createBots(2) as [string, string];
   // The archive terminal reaches the server first. The Host reads it after B's submit.
-  const archiveTurn = await t.host().input('archive-later', 'Archive Bot 2');
+  const archiveTurn = await t.host().input('archive-later', 'Archive Bot 2', { threadId: t.host().mainThreadId() });
   hidden = t.taskOf(archiveTurn);
   (await t.running(archiveTurn)).finish({ delete_bot: [{ botId: b }] });
   await vi.waitFor(async () => expect(await fixture.server.tasks.deviceTerminal(hidden!)).toBeDefined(), { timeout: 5000 });
-  const root = await t.host().input('ask-unclaimed', 'Ask Bot 2', a);
+  const root = await t.host().input('ask-unclaimed', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
   offlineBefore = b;
-  await t.finish(root, { delegate: [{ to: b, request: 'Never claimed' }] });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Never claimed' }] });
   const d = t.delegationOf(t.taskOf(root));
   const task = t.taskOf(d.id);
   await vi.waitFor(async () => { await t.host().drain(); expect(await fixture.server.tasks.attempt(task)).toBeDefined(); }, { timeout: 5000 });
@@ -118,9 +118,9 @@ it('§8.4 submitted, not claimed -> tasks.cancel, attempt reads back cancelled, 
 it('§8.4 claimed and running -> tasks.cancel interrupts B, refused at the terminal; enums refresh', async () => {
   fixture = await openTeam({ routeMessages: true });
   const [a, b] = await t.createBots(2) as [string, string];
-  const root = await t.host().input('ask-running', 'Ask Bot 2', a);
+  const root = await t.host().input('ask-running', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
   expect(toEnum(root)).toEqual([a, 'main', b]);
-  await t.finish(root, { delegate: [{ to: b, request: 'Long work' }] });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Long work' }] });
   const d = t.delegationOf(t.taskOf(root));
   const session = await t.running(d.id);
   await archive('archive-running', b);
@@ -131,7 +131,7 @@ it('§8.4 claimed and running -> tasks.cancel interrupts B, refused at the termi
   expect(t.host().snapshot().turns[d.id]!.outcome).toBeUndefined();
   await refusedOnce(d.id, a);
   // Enum refresh (§2.4): the next schema and roster drop the archived Bot.
-  const next = await t.host().input('after-archive', 'Ask again', a);
+  const next = await t.host().input('after-archive', 'Ask again', { threadId: t.host().mainThreadId(a) });
   expect(toEnum(next)).toEqual([a, 'main']);
   expect(t.context(next).roster.map((bot: { id: string }) => bot.id)).not.toContain(b);
   await t.finish(next);
@@ -144,8 +144,8 @@ it('§8.4 claimed, reply accepted before the archive -> refused at the terminal,
     deviceTerminal: async id => id === watch?.task && !fixture.host.snapshot().delegations[watch.delegation]!.cancel
       ? undefined : server.tasks.deviceTerminal(id) } }) });
   const [a, b] = await t.createBots(2) as [string, string];
-  const root = await t.host().input('ask-replied', 'Ask Bot 2', a);
-  await t.finish(root, { delegate: [{ to: b, request: 'Reply then stop' }] });
+  const root = await t.host().input('ask-replied', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Reply then stop' }] });
   const d = t.delegationOf(t.taskOf(root));
   const session = await t.running(d.id);
   const task = t.taskOf(d.id);
@@ -174,12 +174,12 @@ async function archivedOffline(key: string) {
   fixture = await openTeam({ routeMessages: true, now: () => clock, wrapServer: server => ({ ...server, tasks: { ...server.tasks,
     deviceTerminal: async id => id === hidden ? undefined : server.tasks.deviceTerminal(id) } }) });
   const [a, b] = await t.createBots(2) as [string, string];
-  const root = await t.host().input(key, 'Ask Bot 2', a);
-  await t.finish(root, { delegate: [{ to: b, request: 'Run while I go away' }] });
+  const root = await t.host().input(key, 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Run while I go away' }] });
   const d = t.delegationOf(t.taskOf(root));
   const session = await t.running(d.id);
   await vi.waitFor(async () => { await t.host().drain(); expect(t.delegation(d.id).claimed?.turnId).toBe(d.id); }, { timeout: 5000 });
-  const archiveTurn = await t.host().input(`${key}-archive`, 'Archive Bot 2');
+  const archiveTurn = await t.host().input(`${key}-archive`, 'Archive Bot 2', { threadId: t.host().mainThreadId() });
   hidden = t.taskOf(archiveTurn);
   (await t.running(archiveTurn)).finish({ delete_bot: [{ botId: b }] });
   await vi.waitFor(async () => expect(await fixture.server.tasks.deviceTerminal(hidden!)).toBeDefined(), { timeout: 5000 });
@@ -188,7 +188,7 @@ async function archivedOffline(key: string) {
   await vi.waitFor(async () => { await t.host().drain(); expect(t.delegation(d.id).cancel?.delivered).toBe(true); }, { timeout: 5000 });
   expect(t.delegation(d.id)).toMatchObject({ status: 'running', cancel: { reason: 'target_archived' } });
   // The Main Bot cancel enum drops a delegation that the archive already cancelled.
-  const check = await t.host().input(`${key}-check`, 'List open work');
+  const check = await t.host().input(`${key}-check`, 'List open work', { threadId: t.host().mainThreadId() });
   expect(t.host().snapshot().schemas[check]!.properties).not.toHaveProperty('cancel_delegation');
   clock += DEFAULT_CANCEL_GRACE_MS; await t.host().drain();
   expect(t.delegation(d.id)).toMatchObject({ status: 'uncertain', uncertainSince: clock });
@@ -228,8 +228,8 @@ it('archive in reply_held (outside the user-cancellable states) -> refused at on
       return real && { ...real, disposition: { ...real.disposition!, outcome: 'held' } };
     } } }) });
   const [a, b] = await t.createBots(2) as [string, string];
-  const root = await t.host().input('ask-held', 'Ask Bot 2', a);
-  await t.finish(root, { delegate: [{ to: b, request: 'Reply' }] });
+  const root = await t.host().input('ask-held', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Reply' }] });
   const d = t.delegationOf(t.taskOf(root));
   await t.finish(d.id);
   await vi.waitFor(() => expect(t.delegation(d.id).status).toBe('reply_held'), { timeout: 5000 });
@@ -242,8 +242,8 @@ it('archive in reply_held (outside the user-cancellable states) -> refused at on
 it('§8.5 initiator archived -> B continues, the verdict is written, no reply Turn, the projection shows initiator_archived', async () => {
   fixture = await openTeam({ routeMessages: true });
   const [a, b] = await t.createBots(2) as [string, string];
-  const root = await t.host().input('ask-then-leave', 'Ask Bot 2', a);
-  await t.finish(root, { delegate: [{ to: b, request: 'Finish without me' }] });
+  const root = await t.host().input('ask-then-leave', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Finish without me' }] });
   const d = t.delegationOf(t.taskOf(root));
   const session = await t.running(d.id);
   await archive('archive-a', a);

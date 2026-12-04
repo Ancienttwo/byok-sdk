@@ -15,7 +15,7 @@ import { acceptDeliveryEcho, admitUserInput, applyHomeTerminal, applyManagement,
 import { addTurn, admitBotToolsets, advanceRoomSeats, cardCallDue, checkReply, coalescePolicy, type CoalescePolicy, collaborationDue, commandBots,
   CONNECTOR_OUTCOME_UNKNOWN, delegationCancelAnswer, type DelegationTimers, hostIntentCancelAnswer, inactive, type InputFields,
   type IntentCancelResult, observeDevices, type ReplyCheck, replyCheckDue, reportCardDecisions, requireMain, seatTurn, settleCardCall,
-  settleDelegations, type SyncOptions, type SyncStep, syncTurn, turnCancelAnswer } from '@byok-sdk/bot-collaboration/rules';
+  settleDelegations, type SyncOptions, type SyncStep, syncTurn, turnCancelAnswer, addRoutineThread } from '@byok-sdk/bot-collaboration/rules';
 /** A K8 `update_routine` action. */
 type UpdateRoutineAction = Parameters<typeof updateDefinition>[2];
 import { activeBinding, beginSwitch, refusesHomeWrites, requireBound, switchRefusal, bindDevice, deviceRefusals, endSwitch, openSwitch, revokeDevice, DeviceSwitchRefusedError, type DeviceBinding } from './binding';
@@ -444,13 +444,13 @@ export class HostedCollaborationStore {
     const { models, readOnlyToolsets = [] } = config;
     return { now, publish,
       updatePersona: (botId, persona) => updateBot(state, { botId, persona }, models, readOnlyToolsets),
-      teamBot: row => writeSnapshotBot(state, row, models, readOnlyToolsets),
+      teamBot: row => writeSnapshotBot(state, row, models, now(), readOnlyToolsets),
       ...(this.channel ? { routes: {
         enable: (conversation, channel, target, owner) => enablePush(state, conversation, channel, target, owner, now()).id,
         revoke: routeId => revokePush(state, routeId, now()),
         resend: deliveryId => resendUnknown(state, deliveryId, now()).id,
       } } : {}),
-      manage: taskId => (turn, outcome, managed) => applyManagement(state, turn.botId, taskId, outcome, models, managed, readOnlyToolsets) };
+      manage: taskId => (turn, outcome, managed) => applyManagement(state, turn.botId, taskId, outcome, models, managed, now(), readOnlyToolsets) };
   }
 
   /**
@@ -584,7 +584,12 @@ export class HostedCollaborationStore {
    * definition. A refusal writes nothing.
    */
   createSealedRoutine(scope: string, botId: string, action: SealedRoutineAction, now: number): Promise<void> {
-    return this.routineCommand(scope, botId, now, (commands, execution) => commands.create(sealedDefinition(commands.list(), botId, action, execution)));
+    return this.routineCommand(scope, botId, now, (commands, execution, state) => {
+      const definition = sealedDefinition(commands.list(), botId, action, execution);
+      commands.create(definition);
+      // D9: a routine has its sealed thread from creation. A sealed routine's prompt is sealed, so the thread has the default title.
+      addRoutineThread(state, botId, definition.id, undefined, now);
+    });
   }
   /**
    * Owner API (#953): stages version `max(current, pending) + 1` of a sealed routine of the Main Bot `botId` with a new
@@ -600,7 +605,7 @@ export class HostedCollaborationStore {
     return this.routineCommand(scope, botId, now, commands => commands.lifecycle(owned(commands.list(), botId, id).definition.id, lifecycle));
   }
   private async routineCommand(scope: string, botId: string, now: number,
-    run: (commands: ReturnType<typeof hostedRoutineCommands>, execution: ExecutionTemplate) => void): Promise<void> {
+    run: (commands: ReturnType<typeof hostedRoutineCommands>, execution: ExecutionTemplate, state: CollaborationState) => void): Promise<void> {
     const key = storedKey(scope), config = await this.host(scope);
     return this.change(scope, undefined, async (state, _publish, client) => {
       // H has no Host-wide Bot id, so the caller names the acting Bot. Only the Main Bot owns this API.
@@ -608,7 +613,7 @@ export class HostedCollaborationStore {
       // A sealed routine seals the re-projected template of the scope config (#1358).
       applyModels(state, config.models, config.readOnlyToolsets ?? []);
       const slice = await loadSlice(client, key);
-      run(hostedRoutineCommands(slice, now), state.team.bots[botId]!.execution);
+      run(hostedRoutineCommands(slice, now), state.team.bots[botId]!.execution, state);
       await writeSlice(client, key, slice);
       await switchDueVersions(client, key, now);
       return { value: undefined, outbox: [] };

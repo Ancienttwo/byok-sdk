@@ -59,7 +59,11 @@ export function botOutcomePorts({ taskId, routines, manage, roomPosts }: {
 }): Omit<OutcomePorts, 'committed'> {
   return {
     manage,
-    createRoutine: (turn, action, index) => routines.create(createDefinition(routines.list(), turn.botId, taskId, index, action, turn.authority ?? 'bot')),
+    createRoutine: (turn, action, index) => {
+      const definition = createDefinition(routines.list(), turn.botId, taskId, index, action, turn.authority ?? 'bot');
+      routines.create(definition);
+      return definition.id;
+    },
     updateRoutine: (turn, action) => routines.update(updateDefinition(routines.list(), turn.botId, action)),
     cancelRoutine: (turn, action) => routines.lifecycle(owned(routines.list(), turn.botId, action.routineId).definition.id, 'completed'),
     roomPosts,

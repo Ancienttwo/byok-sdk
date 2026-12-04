@@ -133,7 +133,7 @@ function DetailRow(props: { label: string; value: string; mono?: boolean; testID
 /**
  * The recovery block of the whole-window Host state screen (#2701) while the Host is stopped or failed: the "Your
  * data is safe" note, one primary action with the others as links (primary → Start fresh… → Export diagnostics), the
- * confirmations, and Technical details, the one place that names the Host, its precheck and its reason. Renders
+ * confirmations, and Technical details, the one place that names the Host, its store check and its reason. Renders
  * nothing while the Host runs, starts or restarts.
  */
 export function RecoveryPanel() {
@@ -326,8 +326,8 @@ export function RecoveryPanel() {
               {(stopped) => (
                 <>
                   <DetailRow
-                    label={t("recovery.detail.precheck")}
-                    value={stopped().storeRefused ? t("recovery.detail.precheckRefused") : t("recovery.detail.precheckPassed")}
+                    label={t("recovery.detail.storeCheck")}
+                    value={stopped().storeRefused ? t("recovery.detail.storeCheckRefused") : t("recovery.detail.storeCheckPassed")}
                   />
                   <DetailRow label={t("recovery.detail.snapshot")} value={snapshotDetail()} />
                 </>

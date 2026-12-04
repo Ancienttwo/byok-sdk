@@ -103,7 +103,7 @@ function parse(schedule: RoutineSchedule): Parsed {
   return p;
 }
 
-/** Validation only. The bot-turn-outcome.v1 contract runs it on every create_routine / update_routine schedule. */
+/** Validation only. The bot-turn-outcome.v2 contract runs it on every create_routine / update_routine schedule. */
 export function checkRoutineSchedule(schedule: RoutineSchedule): RoutineScheduleCheck {
   try { parse(schedule); return { ok: true }; } catch (e) {
     if (e instanceof ScheduleError) return { ok: false, code: e.code, message: e.message };

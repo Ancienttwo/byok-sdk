@@ -18,7 +18,7 @@ async function finish(id: string, document: unknown = {}) {
   await vi.waitFor(async () => { await host().drain(); expect(host().snapshot().turns[id]?.status).toBe('succeeded'); }, { timeout: 5000 });
 }
 async function createTeam() {
-  const id = await host().input('create-team', 'Create three Bots and one room');
+  const id = await host().input('create-team', 'Create three Bots and one room', { threadId: host().mainThreadId() });
   await finish(id, { create_bot: [1, 2, 3].map(i => ({ localId: `new_bot_${i}`, name: `Bot ${i}`, role: 'Reviewer', persona: `Persona ${i}`, model: 'default' })),
     create_room: [{ localId: 'new_room_1', name: 'Review room', members: ['new_bot_1', 'new_bot_2', 'new_bot_3'], admin: 'new_bot_1' }] });
   const profiles = Object.values(host().snapshot().team.bots).filter(bot => bot.id !== 'main');
@@ -35,7 +35,7 @@ const projections = () => Object.values(fixture.ledger.snapshot().outbox).filter
 it('starts a new Bot in observe: a routine outcome is recorded, with no routine, wake or replay after the owner switches to auto', async () => {
   fixture = await openTeam({ mainAutonomy: 'observe' });
   expect(host().autonomy('main')).toBe('observe');
-  const root = await host().input('routine', 'Create my daily routine');
+  const root = await host().input('routine', 'Create my daily routine', { threadId: host().mainThreadId() });
   await finish(root, { create_routine: [routine('Daily report')] });
   const taskId = host().core.intent(root)!.taskId;
   expect(host().wouldDoRecords('main')).toEqual([expect.objectContaining({ botId: 'main', taskId, action: 'create_routine', index: 0, detail: routine('Daily report') })]);
@@ -49,7 +49,7 @@ it('starts a new Bot in observe: a routine outcome is recorded, with no routine,
   // Switching does not replay the observe record.
   expect(host().wouldDoRecords()).toHaveLength(1);
   expect(botRoutines(Object.values(fixture.ledger.snapshot().routines))).toEqual([]);
-  const next = await host().input('routine-2', 'Create another routine');
+  const next = await host().input('routine-2', 'Create another routine', { threadId: host().mainThreadId() });
   await finish(next, { create_routine: [routine('Weekly report')] });
   expect(botRoutines(Object.values(fixture.ledger.snapshot().routines)).map(row => row.definition.prompt)).toEqual(['Weekly report']);
   expect(host().wouldDoRecords()).toHaveLength(1);
@@ -70,17 +70,17 @@ it('creates a new Bot in observe, and its cross-Bot delegate and routine are rec
   const reviewer = profiles.find(profile => host().snapshot().team.bots[profile.id]?.mainBot === false)!;
   for (const profile of profiles) expect(profile.autonomy).toBe('observe');
   await host().setBotAutonomy('main', 'auto');
-  const root = await host().input('delegate', 'Ask the reviewer');
-  await finish(root, { delegate: [{ to: reviewer.id, request: 'Plan the report' }] });
+  const root = await host().input('delegate', 'Ask the reviewer', { threadId: host().mainThreadId() });
+  await finish(root, { delegate: [{ to: reviewer.id, title: 'Task', request: 'Plan the report' }] });
   const delegation = Object.values(host().snapshot().delegations)[0]!;
   expect(delegation.toBotId).toBe(reviewer.id);
   const taskId = host().core.intent(delegation.requestTurnId!)!.taskId;
-  await finish(delegation.requestTurnId!, { create_routine: [routine('Reviewer report')], delegate: [{ to: 'main', request: 'Report back' }] });
+  await finish(delegation.requestTurnId!, { create_routine: [routine('Reviewer report')], delegate: [{ to: 'main', title: 'Task', request: 'Report back' }] });
   // One transaction records both rows; the read order of one instant is the stable row id, so compare as a set.
   expect(host().wouldDoRecords(reviewer.id)).toHaveLength(2);
   expect(host().wouldDoRecords(reviewer.id)).toEqual(expect.arrayContaining([
     expect.objectContaining({ taskId, action: 'create_routine', detail: routine('Reviewer report') }),
-    expect.objectContaining({ taskId, action: 'delegate', index: 0, detail: { to: 'main', request: 'Report back' } }),
+    expect.objectContaining({ taskId, action: 'delegate', index: 0, detail: { to: 'main', title: 'Task', request: 'Report back' } }),
   ]));
   // No routine, no second delegation, no bot_request Turn back to the Main Bot.
   expect(botRoutines(Object.values(fixture.ledger.snapshot().routines))).toEqual([]);
@@ -89,8 +89,8 @@ it('creates a new Bot in observe, and its cross-Bot delegate and routine are rec
   // In auto the same Bot applies its next outcome.
   await host().setBotAutonomy(reviewer.id, 'auto');
   expect(host().wouldDoRecords(reviewer.id)).toHaveLength(2);
-  const again = await host().input('delegate-2', 'Ask again');
-  await finish(again, { delegate: [{ to: reviewer.id, request: 'Plan again' }] });
+  const again = await host().input('delegate-2', 'Ask again', { threadId: host().mainThreadId() });
+  await finish(again, { delegate: [{ to: reviewer.id, title: 'Task', request: 'Plan again' }] });
   const second = Object.values(host().snapshot().delegations).find(row => row.id !== delegation.id)!;
   await finish(second.requestTurnId!, { create_routine: [routine('Applied report')] });
   expect(botRoutines(Object.values(fixture.ledger.snapshot().routines)).map(row => row.definition.prompt)).toEqual(['Applied report']);
@@ -118,7 +118,7 @@ it('records an observing seat room_call without a new seat, and applies one afte
 
 it('keeps messageEgress, confirmable_action and ask_user outside the autonomy gate', async () => {
   fixture = await openTeam({ routeMessages: true, mainAutonomy: 'observe' });
-  const root = await host().input('effects', 'Send and ask');
+  const root = await host().input('effects', 'Send and ask', { threadId: host().mainThreadId() });
   await finish(root, { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'Hello' } }],
     ask_user: { question: 'Go on?', answerKind: 'text' } });
   expect(Object.values(host().snapshot().cards)).toHaveLength(1);

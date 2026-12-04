@@ -1,3 +1,5 @@
+import { withMainThread } from './threads.test-support';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { template } from '@byok-sdk/example-host-execution-core/test-support';
@@ -25,7 +27,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H device hold on real Postgres (#95
   const dueAt = async (scope: string) => (await opened!.pool.query<{ due_at: string | null }>(`SELECT due_at::text FROM ${table('scope')} WHERE scope = $1`,
     [storedKey(scope)])).rows[0]!.due_at;
   const queued = (state: CollaborationState, id: string, botId: string) => {
-    state.turns[id] = { id, root: id, botId, source: 'user', request: 'Hello', hop: 0, status: 'queued', authority: 'owner' };
+    state.turns[id] = { id, root: id, botId, threadId: mainThreadId(botId), source: 'user', request: 'Hello', hop: 0, status: 'queued', authority: 'owner' };
   };
   /**
    * The seeded Main Bot on `other`, which has no binding, and a ready Bot `b2` on `device`, which is bound. Each has one
@@ -37,7 +39,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H device hold on real Postgres (#95
       seedCollaboration(state, team);
       Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
       state.team.bots.main!.execution = template('other', 'main');
-      state.team.bots.b2 = { ...structuredClone(state.team.bots.main!), id: 'b2', name: 'b2', role: 'Helper', mainBot: false,
+      withMainThread(state, 'b2'); state.team.bots.b2 = { ...structuredClone(state.team.bots.main!), id: 'b2', name: 'b2', role: 'Helper', mainBot: false,
         execution: template('device', 'b2') };
       queued(state, 'q1', 'main');
       queued(state, 'q2', 'b2');

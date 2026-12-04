@@ -15,7 +15,7 @@ const group = (roomId: string, platformMessageId: string, sender: Principal, tex
   ({ channel: 'fake', platformMessageId, conversation: { kind: 'group', id: roomId }, sender, text, mentions });
 /** Real persona readback for two new Bots and one room with both. */
 async function createRoom() {
-  const id = await t.host().input('create-room', 'Create two Bots and a room');
+  const id = await t.host().input('create-room', 'Create two Bots and a room', { threadId: t.host().mainThreadId() });
   await t.finish(id, { create_bot: [1, 2].map(i => ({ localId: `new_bot_${i}`, name: `Bot ${i}`, role: 'Reviewer', persona: `Persona ${i}`, model: 'default' })),
     create_room: [{ localId: 'new_room_1', name: 'Review room', members: ['new_bot_1', 'new_bot_2'] }] });
   const team = t.host().snapshot().team, bots = Object.keys(team.bots).filter(botId => botId !== 'main') as [string, string];
@@ -119,8 +119,8 @@ it('defaults a group to execute, lets only the owner change memberMentions, and 
 it('refuses a non-owner delegation cancel or end with an audit row, and the owner cancel resolves it', async () => {
   fixture = await openTeam();
   const [a, b] = await t.createBots(2) as [string, string];
-  const root = await t.host().input('delegate', 'Ask Bot 2', a);
-  await t.finish(root, { delegate: [{ to: b, request: 'Check the draft' }] });
+  const root = await t.host().input('delegate', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Check the draft' }] });
   const d = t.delegationOf(t.taskOf(root));
   await expect(t.host().cancelDelegation(d.id, member)).rejects.toThrow('not_owner');
   await expect(t.host().abandonDelegation(d.id, member)).rejects.toThrow('not_owner');

@@ -100,7 +100,7 @@ owner 会同时和同一个 Bot 开几个话题。线程就是这些话题的信
   | `action_result` | 记账，不再起 Turn |
 
   `reopenThread` 只恢复线程，不恢复上面任何一项。
-- **委派的作用域。** `cancel_delegation` 的可选项今天列出这个 Bot 所有打开的委派（`rules/schema.ts:199`），改为只列本线程发起的委派。
+- **委派的作用域。** `cancel_delegation` 的可选项今天列出这个 Bot 所有打开的委派（`rules/schema.ts:199`），改为本 Bot 自己的委派只列本线程发起的。其他 Bot 的委派不属于本 Bot 的任何线程，仍是 Main Bot 的团队管理范围（§8.8），从它的任一线程都可取消。
 - **模型只看本线程。** 一个 Turn 的 ContextPack 只含本线程的历史和待答事项（D4），所以模型不会把 A 话题的内容答到 B 话题里。共享的只有 Bot 的记忆。
 - **排队看得见。** 线程在排队时，`threadStatus` 返回 `waiting`，原因写明排在哪个线程之后、前面还有几个 Turn（D6），界面在线程列表和线程里都显示出来。
 - **在 `main` 里换话题。** owner 在 `main` 里提出一个新话题时，Bot 可以用 `open_thread` 把它分出去（D3），并在 `main` 里回一句链接。是否分出由模型判断，Host 不自动拆分。
@@ -162,7 +162,7 @@ owner 会同时和同一个 Bot 开几个话题。线程就是这些话题的信
 **D7. owner 线程 API 与后台线程的优先级。**
 
 - `BotCollaboration` 新增六个方法：
-  - `openThread(botId, { requestId, title, request })`：建 `owner` 线程并插入第一个 Turn，source 为 `user`。`requestId` 是幂等键，同一个键重复调用不会建第二个线程。
+  - `openThread(botId, { requestId, title })`：只建 `owner` 线程，不插 Turn；第一条消息和之后的一样经 `input(..., { threadId })` 进 K8。`requestId` 是幂等键，同一个键重复调用不会建第二个线程。这样线程可以在任何消息执行前建立、关闭、重开（离线时「新建 → 关闭 → 上线」不执行首条消息），只走模板或澄清分支、没有 Turn 进 K8 的线程也有 K8 线程和 `threadStatus`。2026-12-04 按 Owner 在 [aiphabee#2468](https://github.com/Ancienttwo/aiphabee/pull/2468) 的评审（P2）修订。
   - `input(..., { threadId })`：`threadId` 必填。
   - `closeThread(threadId)`：按 D4a 的处置表处理在途事项，`main` 拒绝关闭。
   - `reopenThread(threadId)`。

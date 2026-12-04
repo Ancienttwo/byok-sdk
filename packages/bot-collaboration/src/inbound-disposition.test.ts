@@ -67,7 +67,7 @@ it('gives every refused human message a filtered destination and keeps its audit
 
 it('reports a merged input as coalesced, then answered, and keeps the ledger order across a restart', async () => {
   fixture = await openTeam({ bot: { coalesce: {} } });
-  const busy = await host().input('busy', 'Long work');
+  const busy = await host().input('busy', 'Long work', { threadId: host().mainThreadId() });
   await running(busy);
   const first = direct('m1', owner, 'One'), second = direct('m2', owner, 'Two');
   const batch = (await host().receive(first)).id!;
@@ -90,7 +90,7 @@ it('reports a merged input as coalesced, then answered, and keeps the ledger ord
 
 it('reports a cancelled destination when the owner cancels the open batch', async () => {
   fixture = await openTeam({ bot: { coalesce: {} } });
-  const busy = await host().input('busy', 'Long work');
+  const busy = await host().input('busy', 'Long work', { threadId: host().mainThreadId() });
   await running(busy);
   const message = direct('m1', owner, 'One');
   const batch = (await host().receive(message)).id!;
@@ -100,7 +100,7 @@ it('reports a cancelled destination when the owner cancels the open batch', asyn
 
 it('reports a room input through its round root and the seat Turn that answers it', async () => {
   fixture = await openTeam();
-  const created = await host().input('create-team', 'Create three Bots and one room');
+  const created = await host().input('create-team', 'Create three Bots and one room', { threadId: host().mainThreadId() });
   await finish(created, { create_bot: [1, 2, 3].map(i => ({ localId: `new_bot_${i}`, name: `Bot ${i}`, role: 'Reviewer', persona: `Persona ${i}`, model: 'default' })),
     create_room: [{ localId: 'new_room_1', name: 'Review room', members: ['new_bot_1', 'new_bot_2', 'new_bot_3'] }] });
   const profiles = Object.values(host().snapshot().team.bots).filter(bot => bot.id !== 'main');

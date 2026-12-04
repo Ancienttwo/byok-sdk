@@ -4,18 +4,20 @@ import { template } from './k4-fixtures.test-support';
 import { addTurn, stateOf, type CollaborationState, type Delegation, type Turn, type Verdict } from './model';
 import { applyDelegate, claimUnit, endChain, releaseUnit, REPLY_UNCERTAIN_AFTER_MS, reserveUnits, resolveDelegation, retryReply, ROOT_BOT_BUDGET } from './delegation';
 import type { AutonomyGate } from './rules/autonomy';
+import { addMainThread } from './rules/threads';
+import { mainThreadId } from './rules/threads';
 /** These cases apply every autonomous action, as a Bot in `auto` does. */
 const auto: AutonomyGate = { autonomy: 'auto', record: () => { throw new Error('auto records nothing'); } };
 
 function setup(spent = 0) {
   const state = stateOf({});
-  for (const id of ['a', 'b', 'c']) state.team.bots[id] = { id, name: id, role: 'Member', persona: '', model: 'default',
-    mainBot: false, archived: false, revision: '1', readyRevision: '1', execution: template('device', id) };
-  const root = addTurn(state, { id: 'root', root: 'root', source: 'user', request: 'Ask', botId: 'a', hop: 0, authority: 'owner' });
+  for (const id of ['a', 'b', 'c']) { state.team.bots[id] = { id, name: id, role: 'Member', persona: '', model: 'default',
+    mainBot: false, archived: false, revision: '1', readyRevision: '1', execution: template('device', id) }; addMainThread(state, id, 0); }
+  const root = addTurn(state, { id: 'root', root: 'root', source: 'user', request: 'Ask', botId: 'a', threadId: mainThreadId('a'), hop: 0, authority: 'owner' });
   state.budgets.root!.delegation = spent;
   const emit = (_id: string, _value: Json) => {};
   const apply = (turn: Turn, task: string, to: string[]) => applyDelegate(state, turn, task,
-    { delegate: to.map(target => ({ to: target, request: `Ask ${target}` })) }, false, 0, emit, (_kind, work) => work(), auto);
+    { delegate: to.map(target => ({ to: target, title: 'Task', request: `Ask ${target}` })) }, false, 0, emit, (_kind, work) => work(), auto);
   return { state, root, emit, apply };
 }
 /** B ran (its unit is spent), reply_pending without a Host record, then no verdict for uncertainAfterMs (§3.3, §8.3). */
@@ -127,7 +129,7 @@ it('randomized interleaving of two batches keeps spent + reserved <= 12, and eve
   for (let seed = 1; seed <= 300; seed++) {
     const r = random(seed), initial = r.int(10);
     const { state, root, emit, apply } = setup(initial);
-    const origins = [root, addTurn(state, { id: 'second', root: 'root', source: 'continuation', request: 'Again', botId: 'a', hop: 0, authority: 'owner' })];
+    const origins = [root, addTurn(state, { id: 'second', root: 'root', source: 'continuation', request: 'Again', botId: 'a', threadId: mainThreadId('a'), hop: 0, authority: 'owner' })];
     const targets = () => r.pick([['b', 'c'], ['c', 'b'], ['b'], ['b', 'b']]);
     const applied: Array<{ turn: Turn; task: string; to: string[] }> = [];
     let now = 0;

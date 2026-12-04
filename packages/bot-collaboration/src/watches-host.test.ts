@@ -1,0 +1,224 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { hash } from '@byok-sdk/server/execution-core';
+import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
+import type { WatchCatalog, WatchConfig, WatchDryRunResult, WatchInboxHit } from '@byok-sdk/protocol/watch';
+import { template } from './k4-fixtures.test-support';
+import { BotCollaboration, type BotOptions } from './host';
+import { stateOf } from './model';
+import { botLedgerOptions } from './compaction';
+import { watchThreadId, type WatchFacts } from './rules/watches';
+
+/** ADR-059 on an L Host: the watch cards, the hit Turns and the ledger rows, through the real SDK and daemon. */
+
+const CATALOG: WatchCatalog = [{
+  id: 'hk-quote', label: 'HK quote', unit: 'HKD', params: { symbol: { type: 'string', maxLength: 8 } }, cadence: '1m',
+  calendar: { tz: 'Asia/Hong_Kong', days: ['mon', 'tue', 'wed', 'thu', 'fri'], sessions: [{ from: '09:30', to: '12:00' }, { from: '13:00', to: '16:00' }] },
+  secrets: ['QUOTE_KEY'],
+}];
+const CONFIG: WatchConfig = { title: 'Tencent below 380', source: { id: 'hk-quote', params: { symbol: '00700' } },
+  condition: { op: 'crosses', value: 380, direction: 'down' }, every: '5m', window: 'source', sustain: 2, cooldown: '2h' };
+const DRY_RUN: WatchDryRunResult = { ok: true, value: 392.4, asOf: 1_796_000_000_000, checkedAt: 1_796_000_005_000, satisfied: false, nextCheckAt: 1_796_000_300_000 };
+
+let fixture: TestHost;
+let bot: BotCollaboration;
+let facts: WatchFacts;
+afterEach(async () => { await bot?.close(); await fixture?.close(); vi.restoreAllMocks(); });
+
+async function setup(rest: Partial<BotOptions> = {}, dryRun = vi.fn(async (_config: WatchConfig) => DRY_RUN)) {
+  facts = { connection: 'connected', secrets: { QUOTE_KEY: 'in_worker' } };
+  fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions, consume: (wake, signal) => bot.consume(wake, signal),
+    agentMessage: { consume: async () => ({ outcome: 'accepted' }) } });
+  const base = template(fixture.deviceId);
+  const connector = vi.fn(async (id: string) => ({ ok: true, externalId: id }));
+  const options: BotOptions = { botId: 'main', execution: { ...base, agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'k8a' }, payload: {
+    ...base.payload, messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 },
+  } }, connector, dreaming: false, watches: { catalog: CATALOG, facts: () => facts, dryRun }, ...rest };
+  bot = new BotCollaboration(fixture.server, fixture.ledger, options);
+  fixture.ledger.transaction(s => { stateOf(s.application).team.bots.main!.autonomy = 'auto'; });
+  return { connector, dryRun };
+}
+const taskOf = (id: string) => bot.core.intent(id)!.taskId;
+async function running(id: string) {
+  await vi.waitFor(() => expect(fixture.adapter.sessions.has(taskOf(id))).toBe(true), { timeout: 5000 });
+  return fixture.adapter.sessions.get(taskOf(id))!;
+}
+async function finish(id: string, document: unknown = {}) {
+  (await running(id)).finish(document);
+  await vi.waitFor(async () => { await bot.drain(); expect(bot.snapshot().turns[id]?.conclusion).toBeDefined(); }, { timeout: 5000 });
+}
+const instruction = (id: string) => String(fixture.ledger.snapshot().executions[taskOf(id)]!.input.payload.instruction);
+const context = (id: string) => JSON.parse(instruction(id).split('\n\nContextPack:\n')[1]!);
+const schemaOf = (id: string) => bot.snapshot().schemas[id]!;
+type Branch = { properties: { action: { const: string } } };
+const branches = (id: string) => {
+  const items = (schemaOf(id).properties!.confirmable_action as { items: Branch & { oneOf?: Branch[] } }).items;
+  return (items.oneOf ?? [items]).map(branch => branch.properties.action.const);
+};
+function hit(seq: number, watchId: string, fields: Partial<WatchInboxHit> = {}): WatchInboxHit {
+  return { generation: 1, seq, watchId, version: 1, checkedAt: 1_796_001_000_000 + seq, asOf: 1_796_001_000_000, value: 379 - seq, previous: 381, ...fields };
+}
+/** A watch created through its card, as the Bot proposes it and the owner confirms it. */
+async function createWatch(): Promise<{ watchId: string; threadId: string }> {
+  const turn = await bot.input(`create-${Math.random()}`, 'Tell me when Tencent drops below 380', { threadId: bot.mainThreadId() });
+  await finish(turn, { confirmable_action: [{ action: 'watch_create', summary: 'Watch Tencent below 380', draft: { config: CONFIG } }] });
+  const card = await vi.waitFor(() => { const row = Object.values(bot.snapshot().cards).find(c => c.turnId === turn); expect(row).toBeDefined(); return row!; });
+  await bot.decide(card.id, 'confirmed');
+  await vi.waitFor(async () => { await bot.drain(); expect(bot.snapshot().cards[card.id]!.conclusion).toBe('succeeded'); });
+  // The card's result returns to the proposing thread as one Turn; the Bot's writer finishes it first.
+  await finish(hash(['action_result', card.id]));
+  return { watchId: card.watch!.watchId, threadId: card.watch!.threadId };
+}
+
+it('D9: a connected Bot sees its watches and the watch branches, and a dry-run card writes the watch and its thread only after the connector succeeds', async () => {
+  const { connector, dryRun } = await setup();
+  const turn = await bot.input('ask', 'Tell me when Tencent drops below 380', { threadId: bot.mainThreadId() });
+  await running(turn);
+  expect(branches(turn)).toEqual(['send_message', 'watch_create']);
+  expect(instruction(turn)).toContain('prefer a watch to a scheduled routine');
+  expect(instruction(turn)).toContain('Propose watch_create');
+  expect(context(turn).watches).toEqual({ connection: 'connected', watches: [], sources: [expect.objectContaining({ id: 'hk-quote', unit: 'HKD', cadence: '1m',
+    secrets: [{ name: 'QUOTE_KEY', state: 'in_worker' }] })] });
+  await finish(turn, { confirmable_action: [{ action: 'watch_create', summary: 'Watch Tencent below 380', draft: { config: CONFIG } }] });
+
+  // The card appears only after the dry run, with its reading and the usage estimate.
+  const card = await vi.waitFor(() => { const row = Object.values(bot.snapshot().cards).find(c => c.turnId === turn); expect(row).toBeDefined(); return row!; });
+  expect(dryRun).toHaveBeenCalledWith(CONFIG, expect.any(AbortSignal));
+  expect(card.watch).toMatchObject({ version: 1, state: 'active', config: CONFIG, preview: { value: 392.4, satisfied: false, usage: { checksPerDay: 68, warn: false } } });
+  expect(bot.snapshot().watches!.checks).toEqual({});
+  expect(bot.watchRows()).toEqual([]);
+
+  await bot.decide(card.id, 'confirmed');
+  await vi.waitFor(async () => { await bot.drain(); expect(bot.snapshot().cards[card.id]!.conclusion).toBe('succeeded'); });
+  expect(connector).toHaveBeenCalledTimes(1);
+  await finish(hash(['action_result', card.id]));
+  const [watch] = bot.watchRows();
+  expect(watch).toMatchObject({ id: card.watch!.watchId, botId: 'main', version: 1, state: 'active', config: CONFIG, threadId: watchThreadId('main', card.watch!.watchId) });
+  // The standing thread exists from the settle; its first Turn waits for the first hit.
+  expect(bot.threads('main').find(t => t.id === watch!.threadId)).toMatchObject({ origin: 'watch', title: 'Tencent below 380', state: 'open' });
+  expect(Object.values(bot.snapshot().turns).filter(t => t.threadId === watch!.threadId)).toEqual([]);
+  expect(fixture.ledger.snapshot().outbox[`projection:${hash(`watch:${watch!.id}:1:active`)}`]).toBeDefined();
+  facts = { ...facts, status: { readAt: 1_796_002_000_000, watches: [{ watchId: watch!.id, version: 1, state: 'active', health: 'ok', lastCheckedAt: 1_796_001_900_000,
+    nextCheckAt: 1_796_002_200_000, lastValue: 391, lastAsOf: 1_796_001_890_000, lastError: null, pendingHits: 0 }] } };
+  expect(bot.threadStatus(watch!.threadId)).toMatchObject({ status: 'idle', reason: { kind: 'watch', state: 'active', health: 'ok', lastCheckedAt: 1_796_001_900_000,
+    nextCheckAt: 1_796_002_200_000 } });
+  // The Bot now sees its watch and can update, pause, resume or remove it.
+  const next = await bot.input('next', 'And now?', { threadId: bot.mainThreadId() });
+  await running(next);
+  expect(branches(next)).toEqual(['send_message', 'watch_create', 'watch_update', 'watch_pause', 'watch_resume', 'watch_remove']);
+  expect(context(next).watches.watches).toEqual([expect.objectContaining({ id: watch!.id, title: 'Tencent below 380', version: 1, state: 'active',
+    status: expect.objectContaining({ lastValue: 391, readAt: 1_796_002_000_000 }) })]);
+});
+
+it('D7: hits become one ask-only watch Turn per watch, a resend is a no-op, and hits after the freeze wait for the next Turn', async () => {
+  await setup();
+  const { watchId, threadId } = await createWatch();
+  expect(await bot.recordWatchHits('bind1', [hit(1, watchId), hit(2, watchId)])).toBe(2);
+  // The ack was lost: the same page again changes nothing.
+  expect(await bot.recordWatchHits('bind1', [hit(1, watchId), hit(2, watchId)])).toBe(0);
+  const turns = () => Object.values(bot.snapshot().turns).filter(t => t.threadId === threadId);
+  await vi.waitFor(() => expect(turns()).toHaveLength(1));
+  const [first] = turns();
+  expect(first).toMatchObject({ source: 'watch', authority: 'bot', root: first!.id, threadId });
+  expect(first!.request).toContain('Watch hit: Tencent below 380');
+  expect(first!.request).toContain('data as of 2026-');
+  expect(first!.request).toContain('Asia/Hong_Kong');
+  expect(first!.request.match(/^- /gm)).toHaveLength(2);
+  await running(first!.id);
+  // Only replies and questions: no effect can follow from the hit's data, and the prompt names none.
+  expect(Object.keys(schemaOf(first!.id).properties!).sort()).toEqual(['ask_user', 'status_note']);
+  expect(instruction(first!.id)).not.toContain('confirmable_action');
+  expect(instruction(first!.id)).not.toContain('prefer a watch');
+  // A hit while the Turn runs waits; it does not change the frozen request.
+  expect(await bot.recordWatchHits('bind1', [hit(3, watchId)])).toBe(1);
+  expect(turns()).toHaveLength(1);
+  await finish(first!.id, { ask_user: { question: 'Sell?', answerKind: 'text' } });
+  await vi.waitFor(() => expect(turns()).toHaveLength(2));
+  expect(turns()[1]!.request.match(/^- /gm)).toHaveLength(1);
+  expect(bot.threadStatus(threadId)).toMatchObject({ status: 'needs_you' });
+  // Hit rows leave the ledger once their Turn ends; the projection stays.
+  expect(Object.values(bot.snapshot().watches!.hits).map(h => h.seq)).toEqual([3]);
+});
+
+it('D7: a hit of an older version or of an unknown watch starts no Turn', async () => {
+  await setup();
+  const { watchId, threadId } = await createWatch();
+  expect(await bot.recordWatchHits('bind1', [hit(1, watchId, { version: 0 + 2 }), hit(2, 'unknown')])).toBe(2);
+  await bot.drain();
+  expect(Object.values(bot.snapshot().turns).filter(t => t.threadId === threadId)).toEqual([]);
+  const outbox = fixture.ledger.snapshot().outbox;
+  const disposition = (seq: number) => (Object.values(outbox).find(row => (row as { value?: { seq?: number; disposition?: string } }).value?.seq === seq
+    && (row as { value?: { disposition?: string } }).value?.disposition) as { value: { disposition: string } } | undefined)?.value.disposition;
+  expect([disposition(1), disposition(2)]).toEqual(['superseded', 'unknown_watch']);
+});
+
+it('D9: a failed dry run or a missing secret makes no card, and the next Turn of the thread sees why', async () => {
+  const dryRun = vi.fn(async (): Promise<WatchDryRunResult> => ({ ok: false, code: 'source_http_error', message: 'HTTP 404' }));
+  await setup({}, dryRun);
+  const turn = await bot.input('ask', 'Watch it', { threadId: bot.mainThreadId() });
+  await finish(turn, { confirmable_action: [{ action: 'watch_create', summary: 'Watch', draft: { config: CONFIG } }] });
+  await vi.waitFor(() => expect(bot.snapshot().rejected.map(r => r.reason)).toEqual(['watch_dry_run_failed:source_http_error']));
+  expect(Object.values(bot.snapshot().cards)).toEqual([]);
+
+  facts = { connection: 'connected', secrets: { QUOTE_KEY: 'in_custody' } };
+  const second = await bot.input('again', 'Try again', { threadId: bot.mainThreadId() });
+  await running(second);
+  expect(context(second).rejectedActions.map((r: { reason: string }) => r.reason)).toEqual(['watch_dry_run_failed:source_http_error']);
+  expect(context(second).watches.sources[0].secrets).toEqual([{ name: 'QUOTE_KEY', state: 'in_custody' }]);
+  await finish(second, { confirmable_action: [{ action: 'watch_create', summary: 'Watch', draft: { config: CONFIG } }] });
+  expect(bot.snapshot().rejected.at(-1)).toMatchObject({ reason: 'watch_secret_missing:QUOTE_KEY', threadId: bot.mainThreadId() });
+  expect(dryRun).toHaveBeenCalledTimes(1);
+});
+
+it('D1: the ninth watch of a Bot is refused', async () => {
+  await setup();
+  fixture.ledger.transaction(s => {
+    const state = stateOf(s.application);
+    state.watches = { rows: {}, hits: {}, checks: {}, cursors: {} };
+    for (let i = 0; i < 8; i += 1) state.watches.rows[`w${i}`] = { id: `w${i}`, botId: 'main', threadId: `t${i}`, version: 1, config: CONFIG, state: 'paused', createdAt: 0 };
+  });
+  const turn = await bot.input('ask', 'One more', { threadId: bot.mainThreadId() });
+  await finish(turn, { confirmable_action: [{ action: 'watch_create', summary: 'Watch', draft: { config: CONFIG } }] });
+  expect(bot.snapshot().rejected.map(r => r.reason)).toEqual(['watch_limit']);
+});
+
+it('D9: removing a watch closes its thread, and its thread does not close while the watch is live', async () => {
+  await setup();
+  const { watchId, threadId } = await createWatch();
+  await expect(bot.closeThread(threadId)).rejects.toMatchObject({ code: 'watch_open' });
+  await bot.setWatchState(watchId, 'paused');
+  expect(bot.watchRows()[0]).toMatchObject({ state: 'paused', version: 1 });
+  expect(bot.threadStatus(threadId)).toMatchObject({ status: 'idle', reason: { kind: 'watch', state: 'paused' } });
+  await bot.setWatchState(watchId, 'removed');
+  expect(bot.watchRows()[0]).toMatchObject({ state: 'removed' });
+  expect(bot.threadStatus(threadId)).toMatchObject({ status: 'resolved' });
+  // A hit already in the inbox for the removed watch is recorded and starts no Turn.
+  expect(await bot.recordWatchHits('bind1', [hit(1, watchId)])).toBe(1);
+  await bot.drain();
+  expect(Object.values(bot.snapshot().turns).filter(t => t.threadId === threadId)).toEqual([]);
+  await expect(bot.setWatchState(watchId, 'active')).rejects.toMatchObject({ code: 'watch_not_found' });
+});
+
+it('D9: without a connection the Bot gets the guidance to connect and no watch branch', async () => {
+  await setup();
+  facts = { connection: 'none', secrets: {} };
+  const turn = await bot.input('ask', 'Watch Tencent', { threadId: bot.mainThreadId() });
+  await running(turn);
+  expect(branches(turn)).toEqual(['send_message']);
+  expect(instruction(turn)).toContain('With connection none');
+  expect(context(turn).watches.connection).toBe('none');
+});
+
+it('D6: a domain with a live watch does not move to Topology H', async () => {
+  await setup();
+  const { watchId } = await createWatch();
+  await bot.freezeForSwitch(fixture.deviceId, 0);
+  await bot.drain();
+  await bot.core.flushProjections(async () => {});
+  await expect(bot.exportForSwitch([{ deviceId: fixture.deviceId, expectedRevision: 1 }])).rejects.toMatchObject({ reason: 'watch_topology_unsupported' });
+  await bot.abortSwitch(fixture.deviceId, 1);
+  await bot.setWatchState(watchId, 'removed');
+  await bot.freezeForSwitch(fixture.deviceId, 2);
+  await bot.drain();
+  await bot.core.flushProjections(async () => {});
+  await expect(bot.exportForSwitch([{ deviceId: fixture.deviceId, expectedRevision: 3 }])).resolves.toMatchObject({ source: 'L' });
+});

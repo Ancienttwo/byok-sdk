@@ -35,7 +35,7 @@ it('keeps an expired card in the next ContextPack without creating a model turn'
   let now = Date.now();
   const connector = vi.fn(async () => ({ ok: true }));
   await setup({ now: () => now, connector });
-  const root = await bot!.input('ignored-card', 'Prepare a draft');
+  const root = await bot!.input('ignored-card', 'Prepare a draft', { threadId: bot!.mainThreadId() });
   await finish(root, { confirmable_action: [action] });
   const card = Object.values(bot!.snapshot().cards)[0]!;
   const starts = fixture!.adapter.starts.length;
@@ -46,7 +46,7 @@ it('keeps an expired card in the next ContextPack without creating a model turn'
   expect(fixture!.adapter.starts).toHaveLength(starts);
   await expect(bot!.decide(card.id, 'confirmed')).rejects.toThrow('Card expired');
   expect(connector).not.toHaveBeenCalled();
-  const next = await bot!.input('after-expiry', 'What changed?');
+  const next = await bot!.input('after-expiry', 'What changed?', { threadId: bot!.mainThreadId() });
   const offer = await fixture!.server.tasks.offer(bot!.core.intent(next)!.taskId);
   if (!offer || !('instruction' in offer.payload)) throw new Error('Expected an instruction offer');
   const context = JSON.parse(String(offer.payload.instruction).split('\n\nContextPack:\n')[1]!);
@@ -61,12 +61,12 @@ it('bounds an uncooperative connector and releases queued input, answer, decisio
     signal = inputSignal;
     return new Promise<Json>(resolve => { complete = resolve; });
   } });
-  const root = await bot!.input('hung-connector', 'Send');
+  const root = await bot!.input('hung-connector', 'Send', { threadId: bot!.mainThreadId() });
   await finish(root, { confirmable_action: [action], ask_user: { question: 'Continue?', answerKind: 'text' } });
   const card = Object.values(bot!.snapshot().cards)[0]!;
   const question = Object.values(bot!.snapshot().questions)[0]!;
   const decision = bot!.decide(card.id, 'confirmed');
-  const input = bot!.input('during-connector', 'New input');
+  const input = bot!.input('during-connector', 'New input', { threadId: bot!.mainThreadId() });
   const answer = bot!.answer(question.id, 'Yes');
   const conflict = expect(bot!.decide(card.id, 'rejected')).rejects.toThrow('Card already confirmed');
   const wake = bot!.consume({ wakeId: 'malformed', dedupKey: 'malformed', availableAt: Date.now(), deliveredAt: Date.now(), delivery: 1 }, new AbortController().signal);
@@ -85,7 +85,7 @@ it('bounds an uncooperative connector and releases queued input, answer, decisio
 
 it('does not restore an uploaded decision projection after sync or restart', async () => {
   const options = await setup();
-  const root = await bot!.input('projection', 'Prepare a draft');
+  const root = await bot!.input('projection', 'Prepare a draft', { threadId: bot!.mainThreadId() });
   await finish(root, { confirmable_action: [action] });
   const card = Object.values(bot!.snapshot().cards)[0]!;
   await bot!.decide(card.id, 'rejected');
@@ -106,7 +106,7 @@ it('does not restore an uploaded decision projection after sync or restart', asy
 
 it('rejects conflicting decisions and preserves same-decision replay', async () => {
   await setup();
-  const root = await bot!.input('decisions', 'Prepare a draft');
+  const root = await bot!.input('decisions', 'Prepare a draft', { threadId: bot!.mainThreadId() });
   await finish(root, { confirmable_action: [action] });
   const card = Object.values(bot!.snapshot().cards)[0]!;
   await bot!.decide(card.id, 'rejected');
@@ -118,13 +118,13 @@ it('rejects conflicting decisions and preserves same-decision replay', async () 
 it('applies routine policy before questions and delegation, and publishes cards before questions', async () => {
   await setup();
   for (let n = 0; n < 8; n++) await seedRoutine(bot!, `seed-${n}`, 'r');
-  const root = await bot!.input('ordered-actions', 'Prepare actions');
+  const root = await bot!.input('ordered-actions', 'Prepare actions', { threadId: bot!.mainThreadId() });
   fixture!.ledger.transaction(s => { stateOf(s.application).budgets[root]!.continuation = 4; });
   await finish(root, { create_routine: [{ localId: 'new_routine_1', schedule: { minute: 0, hour: 9, tz: 'UTC' }, prompt: 'over the limit' }],
     confirmable_action: [action], ask_user: { question: 'Choose', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] },
-    delegate: [{ to: 'main', request: 'continue' }] });
+    delegate: [{ to: 'main', title: 'Task', request: 'continue' }] });
   expect(bot!.snapshot().rejected.map(r => r.action)).toEqual(['create_routine', 'delegate']);
-  const next = await bot!.input('ordered-projections', 'Prepare cards');
+  const next = await bot!.input('ordered-projections', 'Prepare cards', { threadId: bot!.mainThreadId() });
   const prior = new Set(Object.keys(fixture!.ledger.snapshot().outbox));
   await finish(next, { confirmable_action: [action], ask_user: { question: 'Choose', answerKind: 'text' } });
   const projections = Object.entries(fixture!.ledger.snapshot().outbox).filter(([key, row]) => !prior.has(key) && row.kind === 'projection')
@@ -135,11 +135,11 @@ it('applies routine policy before questions and delegation, and publishes cards 
 it('refreshes expiry before freezing the next input without an intervening drain', async () => {
   let now = Date.now();
   await setup({ now: () => now });
-  const root = await bot!.input('expiry-race', 'Prepare a draft');
+  const root = await bot!.input('expiry-race', 'Prepare a draft', { threadId: bot!.mainThreadId() });
   await finish(root, { confirmable_action: [action] });
   const card = Object.values(bot!.snapshot().cards)[0]!;
   now += 86_400_001;
-  const next = await bot!.input('expiry-direct-input', 'What changed?');
+  const next = await bot!.input('expiry-direct-input', 'What changed?', { threadId: bot!.mainThreadId() });
   const offer = await fixture!.server.tasks.offer(bot!.core.intent(next)!.taskId);
   if (!offer || !('instruction' in offer.payload)) throw new Error('Expected an instruction offer');
   const context = JSON.parse(String(offer.payload.instruction).split('\n\nContextPack:\n')[1]!);

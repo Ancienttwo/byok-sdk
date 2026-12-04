@@ -502,6 +502,7 @@ export {
   BotTurnOutcomeSchemaError,
   botTurnOutcomeFragments,
   composeBotTurnOutcomeSchema,
+  unknownSdkResultContract,
 } from './bot-turn-outcome.js';
 export type {
   NonEmptyIds,
@@ -515,6 +516,9 @@ export type {
   UpdateBotAction,
   RoomFields,
   BotTurnOutcome,
+  DelegateAction,
+  OpenThreadAction,
+  ForwardToThreadAction,
 } from './bot-turn-outcome.js';
 export {
   ROUTINE_DAYS_OF_WEEK,
