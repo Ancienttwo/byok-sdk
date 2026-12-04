@@ -19,7 +19,7 @@ appliesTo:
 > - 账本迁移要 fail-closed；
 > - 下游要先改 spec。
 > **修订**：2026-12-04 按 Owner 在 PR #2717 的评审意见，D3 增加按 root 的线程预算。
-> **状态说明**：`proposed`，等 Owner 书面签核。签核前不改 `docs/spec.md` 和代码；spec 的改动随阶段 2 的 PR 一起落地。
+> **状态说明**：`proposed`。§6 的三个问题 Owner 已于 2026-12-04 裁定，ADR 整体待 Owner 书面签核。签核前不改 `docs/spec.md` 和代码；spec 的改动随阶段 2 的 PR 一起落地。
 
 ## 1. 背景
 
@@ -44,13 +44,13 @@ appliesTo:
 **D2. 一个 Bot 仍对一个 Agent。所有线程共用这个 Agent 的 home 和它唯一的 writer 队列。**
 
 - 线程只切分对话，不切分执行身份。所以 ADR-046 D2、D5 不变：K8 仍是 1:1 参考实现，也不新增模式开关，因为每个 Bot 都有线程，没有「无线程模式」。
-- 同一个 Bot 的线程依次执行，不并行。并行发生在 Bot 之间，靠跨 Bot 委派。
+- 同一个 Bot 的线程依次执行，不并行。并行发生在 Bot 之间：Bot 把可以同时做的工作委派给别的 Bot。同一 Bot 内不做并行（Owner 2026-12-04 裁定，见 §6）。
 - owner 输入仍插到排队中的后台工作（routine、bot_request、Bot 自开线程的 Turn）前面，见 D7；不打断正在执行的 Turn。
 - Host 投影要让 owner 看到排队原因，例如「排在『騰訊 Q3 業績摘要』之后」。这是阶段 1 和阶段 2 的界面验收项。
 
 **D3. 新增 outcome 动作 `open_thread`，不重载 `delegate`。**
 
-- `@byok-sdk/protocol` 的 `bot-turn-outcome.v1` 加一个片段 `openThread`：可选数组 `open_thread`，1–2 项。每项是封闭对象 `{ localId, title, request }`，`localId` 来自 Host 提供的槽位。
+- `@byok-sdk/protocol` 的 `bot-turn-outcome.v1` 加一个片段 `openThread`：可选数组 `open_thread`，1–4 项（`BOT_TURN_OUTCOME_LIMITS.openThreadMaxItems = 4`）。每项是封闭对象 `{ localId, title, request }`，`localId` 来自 Host 提供的槽位。
 - 合约规则拒绝空白的 `title`/`request` 和重复的 `localId`。
 - Host 应用时在本 Bot 下建一个 `origin: 'bot'` 的线程，再插入它的第一个 Turn。这个 Turn 的 `source` 是新值 `'thread_open'`，`authority` 和 `hop` 继承开线程的那个 Turn。
 - **按 root 限额。** 新线程的第一个 Turn 沿用开线程那个 Turn 的 `root`，线程里后续的 Turn 也属于同一个 root。所以子线程再开线程，扣的是最初那条请求的预算。
@@ -156,12 +156,12 @@ ADR-046 D3 把「单 Bot + Channel」映射为「每个会话一个 Agent」（1
 ## 5. 不采用的方案
 
 - **线程 = 独立 Agent（ADR-046 D3 的 1:N）。** 能并行，但记忆按 home 分裂，每个线程都要投影 persona，home 越积越多，正是 ADR-046 §3 列出的问题。它也需要 D6 要求的下游 issue。
-- **线程用 `memory-reader` Attempt 并行执行。** reader 在 `<home>/.byok/runs/<taskId>/` 下运行，可以和 writer 并行，最多 4 个（`docs/spec.md:3335-3345`）。但它不能写记忆，durable Pi 和部分 runtime 不支持，而且线程要在「能写记忆」和「能并行」之间二选一，规则会分叉。留作后续：等阶段 2 上线、有实际的并行需求时，另开 issue 评估「只读线程」。
+- **线程用 `memory-reader` Attempt 并行执行。** reader 在 `<home>/.byok/runs/<taskId>/` 下运行，可以和 writer 并行，最多 4 个（`docs/spec.md:3335-3345`）。但它不能写记忆，durable Pi 和部分 runtime 不支持，而且线程要在「能写记忆」和「能并行」之间二选一，规则会分叉。不做：Owner 2026-12-04 裁定并行靠委派给别的 Bot，同一 Bot 内不需要并行。
 - **重载 `delegate`（自委派即线程）。** 会改变 continuation 的语义和系统提示的教法，还受「重复目标」和「每 root 4 次」限制，council 四席都反对。
 - **只在桌面 Host 里投影线程，不改 SDK。** 线程身份进不了合并和历史，两个「线程」的输入仍会合并、历史仍混在一起，状态没有单一权威。
 
-## 6. 待 Owner 裁定
+## 6. Owner 裁定（2026-12-04）
 
-1. `bot` 线程的背景默认取最近 8 个 Turn（D4），是否合适。
-2. `open_thread` 每个 outcome 最多 2 个、每个 root 最多 4 个（D3），是否合适。
-3. 阶段 1 实测排队体验后，如果「同一个 Bot 不能并行」不可接受，是否提前评估 §5 的只读线程。
+1. `bot` 线程的背景取开它的线程最近 8 个 Turn（D4）：同意。
+2. 开线程的上限是 4：每个 outcome 最多 4 个，每个 root 最多 4 个（D3）。所以一次就能开满 4 个，之后这个 root 下不能再开。
+3. 同一个 Bot 内不做并行。需要并行时，Bot 把工作委派给别的 Bot（D2）；§5 的只读线程方案不做。
