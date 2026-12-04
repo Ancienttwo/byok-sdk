@@ -42,13 +42,18 @@ appliesTo:
 - 每个 `confirmable_action` 分支的 draft 是 Host 写的封闭 schema，模型只能在里面填值。卡片把 draft 逐项翻译成人话给 owner 看。owner 确认的就是将要执行的全部内容，执行进程不即兴发挥。
 - `browser_run`：
   - `origins`：1–4 个 https origin，卡片醒目显示。导航、重定向、新标签页落到列表以外的 origin 时，当前步骤失败，整段停止。
-  - `steps`：1–12 步，每步取封闭操作之一：`open { url }`、`click { ref }`、`fill { ref, text ≤ 500 }`、`press { key }`（枚举）、`select { ref, value }`、`scroll { direction }`、`wait { ms ≤ 10000 }`、`back`。
+  - `steps`：1–12 步，每步取封闭操作之一：`open { url }`、`click { ref }`、`fill { ref, text ≤ 500 }`、`press { key }`（枚举）、`select { ref, value }`、`scroll { direction }`、`wait { ms ≤ 10000 }`、`back`、`observe`（只观察，不操作）。
   - 没有 `eval`、session、namespace、profile、cookie、storage、上传、下载、标签页管理字段，也没有任意工具名。
 - `desktop_run`：
   - `app`：目标应用（macOS 的 bundle id 或 Windows 的可执行文件名），卡片显示应用名和图标。
-  - `steps`：1–12 步，封闭操作：`focus`、`click { ref }`、`type { text ≤ 500 }`、`press { chord }`（枚举）、`scroll { direction }`、`wait { ms ≤ 10000 }`。
+  - `steps`：1–12 步，封闭操作：`focus`、`click { ref }`、`type { text ≤ 500 }`、`press { chord }`（枚举）、`scroll { direction }`、`wait { ms ≤ 10000 }`、`observe`。
   - 没有启动任意命令、shell、文件或剪贴板操作。
-- `ref` 取自上一次观察（D5）的元素编号。编号过期或找不到，当前步骤失败，整段停止，不猜。
+- **卡片接着上一张卡片看到的页面做。** 两张卡片之间，浏览器和桌面会话保持存活（D5 的会话租约），所以模型在上一张卡片的 `action_result` 里看到的页面、表单和元素编号，下一张卡片还能用。
+  - 每个草稿带必填的 `basedOn`：取自 Host 给的枚举，只有两个值：本 Bot 会话的最新观察 id，或 `fresh`。
+  - `basedOn` 是观察 id 时，执行进程先核对会话还在、最新观察仍是这一个，不符就整张卡片以 `stale_observation` 失败，一步不做。
+  - `basedOn` 是 `fresh` 时，第一步必须是 `open`（浏览器）或 `observe`（桌面），之前的编号一律不可用。
+  - `ref` 只能取自 `basedOn` 那次观察，或本卡片内更早一步的观察。执行时找不到或已失效，当前步骤失败，整段停止，不猜。
+  - 会话没了（租约到期、Host 重启、owner 关闭），Host 给的枚举里就只剩 `fresh`，模型要从头观察。
 - Cloudflare 分支：`cloudflare_connect`、`cloudflare_upgrade_template`、`cloudflare_put_secret { name }`（`name` 取 Host 给的枚举，即 custody 里已有的数据密钥名，从不含值）、`cloudflare_disconnect`。触发配置的分支和 draft 由 ADR-059 定义，执行路径按本 ADR。
 - 这些分支都在现有上限内：一个 offer 最多 16 个分支（`CONFIRMABLE_MAX`，`rules/schema.ts:45`），每个 draft 的上界不超过 16 KiB（`docs/spec.md:919-921`）。
 - 每段步骤之后，模型从 `action_result` 里看到结果，再提下一张卡片。连续操作就是连续几张卡片，每张都由 owner 确认。这是有意的代价（§4）。
@@ -75,18 +80,23 @@ appliesTo:
 - `examples/hosted-bot-collaboration` 的 `claimCard` / `settleCard` 已经是两段（`src/sender.ts:78-81`），改为同一套 K8 规则，删掉它自己的 `connectorTimeoutMs`。
 - 验收：一张 3 分钟的浏览器卡片执行期间，另一个 Bot 的输入照常成 Turn、照常送达。
 
-**D5. 执行进程：Host 可执行文件的独立角色，与 Host 同生同灭。**
+**D5. 执行进程：Host 可执行文件的独立角色，按会话租约存活，不超过 Host。**
 
 - 沿用 Pi launcher 的做法（`src/host/keys/launcher.ts:8`、`keys/commands.ts`）：Host 可执行文件按 argv 选角色，参数只走 stdin。本 ADR 加两个角色：
   - `byok-effects-runner`：浏览器和桌面。它是 agent-browser、agent-desktop 唯一的 MCP 客户端。
   - `byok-cloudflare-custody`：Cloudflare 写操作（D7）。
-- connector 每接一张卡片就起一个执行进程，进程放在自己的进程组（Windows 上是 Job Object）里，卡片结算后整组结束。Host 退出时整组一起结束。
-- `byok-effects-runner` 做五件事：
+- **会话租约。** 每个 Bot 最多一个浏览器会话，整个 Host 最多一个桌面会话。会话就是一个执行进程加它启动的工具进程，放在自己的进程组（Windows 上是 Job Object）里。
+  - 第一张卡片启动会话，之后的卡片复用它，这样 D2 的 `basedOn` 才成立。
+  - 会话在这些情况下结束：最后一张卡片结算后空闲 10 分钟；owner 在 Preview 里关闭；Bot 被删除；Host 退出。结束时整组一起结束。
+  - Host 是进程组的父进程，所以会话活不过 Host。Host 重启后没有会话，枚举只剩 `fresh`。
+  - 会话空闲时不执行任何动作，只保持页面。它只接受经过确认的卡片。
+- `byok-effects-runner` 做六件事：
   1. 用 Host 写死的配置启动 MCP 服务器。浏览器的 session、namespace 和 profile 目录由 botId 推出（D6），可执行文件是 Settings 里登记的绝对路径。
   2. 启动后用 `tools/list` 核对 D2 用到的工具名都在。缺了就拒绝执行，错误写明工具版本不符。这替代版本号白名单。
   3. 把 D2 的每一步翻译成具体的工具调用。参数完全由它构造，草稿里没有、也传不进 session 一类的参数。
   4. 每步之后做一次观察：浏览器取页面快照文本，桌面取无障碍树文本，各截一张图。
-  5. 结束时显式关闭浏览器 session，再结束整个进程组。调研 P1 看到 daemon 和 Chrome 会在 MCP 退出后存活，所以「关 MCP」不算结束。
+  5. 每步观察都有一个 id，卡片结算时最后一个观察 id 交给 Host，作为下一张卡片的 `basedOn`。
+  6. 会话结束时显式关闭浏览器 session，再结束整个进程组。调研 P1 看到 daemon 和 Chrome 会在 MCP 退出后存活，所以「关 MCP」不算结束。
 - 执行进程交回 connector 的只有三样，都经 schema 校验：
   - 步骤日志：每步的操作、成功或失败、失败原因；
   - 有界的观察文本：每步最多 4 KiB，整段最多 16 KiB；
@@ -100,7 +110,7 @@ appliesTo:
 - 隔离靠「参数只由执行进程构造」和「每个 Bot 一个 profile 目录」，不靠命名约定。
 - profile 从空白开始：不导入用户 Chrome 的 cookie，不 auto-connect 用户浏览器，不预置任何登录。Bot 自己浏览留下的 cookie 留在它的 profile 里。删除 Bot 时删除这个目录。
 - 浏览器设置页写明：同一个 Bot 的各线程共享登录状态。
-- **同一个 profile 同时只跑一张卡片。** 同一个 Bot 的第二张卡片等前一张结算。不同 Bot 的浏览器卡片可以并行，上限是 Host 的 `deviceConcurrency` 余量。
+- **同一个会话同时只跑一张卡片。** 同一个 Bot 的第二张卡片等前一张结算。同一个 Bot 的两个线程共用这个会话，一个线程的卡片改变了页面，另一个线程基于旧观察的卡片就以 `stale_observation` 失败（D2），不会在别人的页面上点错。不同 Bot 的浏览器卡片可以并行，上限是 Host 的 `deviceConcurrency` 余量。
 - **桌面没有隔离可言。** 只有一个桌面，它就是用户的会话。所以整个 Host 同时最多一张 `desktop_run`，其余排队，卡片上显示排队原因。卡片写明「将以你的身份操作 <应用>」。
 - **桌面后端只有一个。** agent-desktop 是默认后端。Cua Driver 作为备选，在第 4 阶段用同一套 D2 草稿评估。评估通过且 Owner 选定后，它**替换** agent-desktop，不两个并存，也不由模型或用户在运行时切换。
 - **Settings › MCP 不能放行这些工具。** 桌面 Host 准入一个工具集时先做一次 `initialize`。`serverInfo.name` 是 `agent-browser`、`agent-desktop` 或 Cua Driver 的服务器一律拒绝，并提示改用「外部操作」设置页。
@@ -197,7 +207,7 @@ appliesTo:
   - session 覆盖、daemon 残留、Shell 解析面这三个已知问题都有了归属。
   - 卡片执行不再卡住 Host，`send_message` 也受益。
 - **代价（交互）。** 连续操作要连续确认，一张卡片最多 12 步。登录、填长表单这类任务要多次点头。这是「每次由你确认」的直接代价。若以后要放宽，比如某个 origin 允许一段时间内免确认，要另立 ADR，并且仍由 K8 卡片承载。
-- **代价（启动开销）。** 每张卡片起一次执行进程和浏览器，冷启动要几秒。
+- **代价（会话常驻）。** 两张卡片之间浏览器最多空闲存活 10 分钟，占内存；空闲超时后要从 `fresh` 重新开始，冷启动要几秒。
 - **代价（模型能力）。** 模型只看文本观察。页面结构靠快照文本，复杂的视觉页面可能不够。
 - **代价（SDK 变更）。** connector 签名变更，影响 K8 包、hosted 示例和 AiphaBee，并需要新建账本。
 - **范围。** 不涉及 protocol 合约：`confirmable_action` 片段和 draft 规则不变，新分支只是 Host 的 offer。
@@ -214,8 +224,10 @@ appliesTo:
    - 草稿以外的操作在 `submit_result` 时被拒。
    - 导航到 `origins` 以外时当前步骤失败、整段停止。
    - 过期的 `ref` 不被猜测。
+   - 第二张卡片能用第一张卡片观察到的编号，在同一个页面和半填的表单上继续。
+   - `basedOn` 不是最新观察时整张卡片以 `stale_observation` 失败、一步不做；会话结束后枚举只剩 `fresh`。
 4. **参数不可覆盖。** 执行进程发出的工具调用里，session、namespace 和 profile 与 botId 推出的值一致；两个 Bot 的 cookie 互不可见。
-5. **生命周期。** 卡片成功、失败、取消、超时以及 Host 被强杀之后，macOS 和 Windows 上都没有残留的 agent-browser daemon 或 Chrome 进程。
+5. **生命周期。** 会话空闲到期、owner 关闭、Bot 删除以及 Host 被强杀之后，macOS 和 Windows 上都没有残留的 agent-browser daemon 或 Chrome 进程。
 6. **两段 connector。**
    - 3 分钟的卡片执行期间，另一个 Bot 的输入正常成 Turn 并送达。
    - 到截止时刻按结果未知结算，迟到的 `settleCard` 被拒。
