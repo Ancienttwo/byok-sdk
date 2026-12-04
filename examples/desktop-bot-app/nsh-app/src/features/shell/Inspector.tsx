@@ -1,14 +1,16 @@
 import { t } from "../../i18n.ts";
-import { Scroll, Text, View } from "nsh";
+import { cleanup, effect, Scroll, Text, untracked, View, type ViewRef } from "nsh";
 import { shortcutLabel } from "../../desktop.ts";
 import {
   botModelLabel,
+  claimInspectorTabFocus,
   editSelectedBot,
   INSPECTOR_TABS,
   inspector,
   selectedBot,
   selectedBotThreads,
   selectedThread,
+  type InspectorTab,
   showInspectorTab,
   widgetDetailItem,
 } from "../../store.ts";
@@ -22,8 +24,8 @@ import { ThreadList } from "../threads/ThreadList.tsx";
 /**
  * The right panel (DESIGN.md §16, §23): Threads, Profile and Preview of the selected Bot, its tab bar always shown.
  * Closed by default; the store closes it below 1100 pt of window width. Threads lists the Bot's thread groups; Profile
- * holds its profile, its Activity (DESIGN.md §17) and its Workspace; Preview shows a widget's detail panel while one is
- * open (DESIGN.md §12, #2702 D11).
+ * holds its profile, its Activity (DESIGN.md §17) and its Workspace; Preview shows the detail panel of a widget or a
+ * report while one is open (DESIGN.md §12, §22, #2702 D11).
  */
 export function Inspector() {
   return (
@@ -46,16 +48,7 @@ export function Inspector() {
         </If>
         <Tabs testID="inspector-tabs" accessibilityLabel={t("shell.inspectorTabs")}>
           <Each of={INSPECTOR_TABS} key={(tab) => tab}>
-            {(tab, index) => (
-              <Tab
-                testID={`inspector-tab-${tab()}`}
-                selected={inspector() === tab()}
-                accessibilityLabel={`${t(`shell.tab.${tab()}`)} (${shortcutLabel(`mod+alt+${index() + 1}`)})`}
-                onPress={() => showInspectorTab(tab())}
-              >
-                {t(`shell.tab.${tab()}`)}
-              </Tab>
-            )}
+            {(tab, index) => <InspectorTabButton tab={tab()} index={index()} />}
           </Each>
         </Tabs>
       </View>
@@ -82,7 +75,7 @@ export function Inspector() {
   );
 }
 
-/** Preview: the open widget's detail panel, or one line on what shows here. */
+/** Preview: the open detail panel of a widget or a report, or one line on what shows here. */
 function PreviewTab() {
   return (
     <If
@@ -113,6 +106,34 @@ function ThreadsTab(props: { botId: string }) {
       selectedThreadId={current()}
     />
   );
+}
+
+/**
+ * One tab of the right panel. When it replaced a detail panel that had the focus (`mod+alt+1..2`, a press on it), it
+ * takes the focus once it mounts, as the newly selected tab of a tab list does (DESIGN.md §12, §22).
+ */
+function InspectorTabButton(props: { tab: InspectorTab; index: number }) {
+  let node: ViewRef | undefined;
+  cleanup(() => {
+    node = undefined;
+  });
+  const view = (
+    <Tab
+      testID={`inspector-tab-${props.tab}`}
+      selected={inspector() === props.tab}
+      accessibilityLabel={`${t(`shell.tab.${props.tab}`)} (${shortcutLabel(`mod+alt+${props.index + 1}`)})`}
+      ref={(next) => {
+        node = next;
+      }}
+      onPress={() => showInspectorTab(props.tab)}
+    >
+      {t(`shell.tab.${props.tab}`)}
+    </Tab>
+  );
+  effect(() => {
+    if (claimInspectorTabFocus(props.tab)) untracked(() => node?.focus());
+  });
+  return view;
 }
 
 function Row(props: { label: string; value: string; testID: string }) {

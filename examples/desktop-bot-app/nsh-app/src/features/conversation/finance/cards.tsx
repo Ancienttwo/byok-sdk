@@ -7,6 +7,7 @@ import { Badge, Button, cx, Surface } from "../../../ui/index.ts";
 import { priceClass, type PriceConvention } from "../../../ui/price.ts";
 import { DataTable } from "../widgets/DataTable.tsx";
 import { LinkRow } from "../widgets/LinkRow.tsx";
+import { noValueLabel, NO_VALUE } from "../noValue.ts";
 import { countText, metricFigure, metricTableModel, percentText, periodText } from "./data.ts";
 import { formatDifference, formatFigure, formatPercentChange, type Delta } from "./format.ts";
 import { LABELS } from "./labels.ts";
@@ -20,7 +21,11 @@ type CardProps<K extends keyof FinanceSnapshotMap> = {
 /** A delta's color follows the price convention; its symbol and sign say the same without color. */
 function DeltaText(props: { delta: Delta; locale: RoleLocale; convention?: PriceConvention; class?: string }) {
   const color = () => (props.delta.direction ? priceClass(props.delta.direction, props.locale, props.convention) : "text-muted-foreground");
-  return <Text class={cx("tabular-nums", color(), props.class)}>{props.delta.text}</Text>;
+  return (
+    <Text accessibilityLabel={noValueLabel(props.delta.text)} class={cx("tabular-nums", color(), props.class)}>
+      {props.delta.text}
+    </Text>
+  );
 }
 
 /** One tile per metric that the props pick, in their order, with its label as the data tool wrote it (Q9). */
@@ -49,14 +54,19 @@ export function MetricCompareCard(props: CardProps<"metric_compare">) {
             props.locale,
           );
           const earlier = formatFigure(metricFigure(metric, unit, before), props.locale);
+          const figure = formatFigure(metricFigure(metric, unit, current), props.locale);
+          const period = previous ? periodText(previous, props.locale) : labels().columns.previous;
           return (
             <Surface tone="muted" class="min-w-32 flex-1 items-start gap-1 p-3">
               <Text class="text-xs text-muted-foreground">{metric.label}</Text>
-              <Text class="text-lg font-semibold text-foreground tabular-nums">
-                {formatFigure(metricFigure(metric, unit, current), props.locale)}
+              <Text accessibilityLabel={noValueLabel(figure)} class="text-lg font-semibold text-foreground tabular-nums">
+                {figure}
               </Text>
-              <Text class="text-xs text-muted-foreground tabular-nums">
-                {labels().qualified(earlier, previous ? periodText(previous, props.locale) : labels().columns.previous)}
+              <Text
+                accessibilityLabel={earlier === NO_VALUE ? labels().labelled(period, noValueLabel(earlier)!) : undefined}
+                class="text-xs text-muted-foreground tabular-nums"
+              >
+                {labels().labelled(period, earlier)}
               </Text>
               <DeltaText delta={delta} locale={props.locale} convention={props.convention} class="text-xs" />
             </Surface>

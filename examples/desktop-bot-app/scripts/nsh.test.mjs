@@ -812,3 +812,17 @@ test('nsh-app reads platform.os only in src/ui/tokens.ts and src/desktop.ts', ()
   const readers = files.filter((file) => /\bplatform\s*\.\s*os\b/.test(withoutComments(readFileSync(new URL(file, appDir), 'utf8'))));
   assert.deepEqual(readers.sort(), ['src/desktop.ts', 'src/ui/tokens.ts']);
 });
+
+// ADR-056 D8 invariant 1 and D9: model-written text has one look, so only src/ui/AiNarrative.tsx names the
+// `ai-narrative*` tokens. A page shows model text by composing `AiNarrative`, never by borrowing its colors.
+test('nsh-app names the ai-narrative tokens only in src/ui/AiNarrative.tsx', () => {
+  const appDir = new URL('../nsh-app/', import.meta.url);
+  const files = [
+    'App.tsx',
+    ...readdirSync(new URL('src/', appDir), { recursive: true })
+      .map((file) => `src/${String(file).replaceAll('\\', '/')}`)
+      .filter((file) => /\.tsx?$/.test(file) && !/\.(test|fixture)\.tsx?$/.test(file)),
+  ];
+  const readers = files.filter((file) => /\bai-narrative/.test(withoutComments(readFileSync(new URL(file, appDir), 'utf8'))));
+  assert.deepEqual(readers, ['src/ui/AiNarrative.tsx']);
+});

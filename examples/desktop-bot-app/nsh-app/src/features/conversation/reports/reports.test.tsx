@@ -1,0 +1,555 @@
+import { buildReportEnvelope, REPORT_LAYOUT_SCHEMA_VERSION, reportPayload, validateReportLayout } from "@byok-sdk/protocol/report-layout";
+import { describe, expect, open, test, type App } from "nsh/test";
+import type { BotView, ConversationItem } from "../../../../../src/host/conversation/view.ts";
+import config from "../../../../nsh.json";
+import { BLANKS, CARD_STATES, FAILED, NEWER_KIND, NOT_DRAWN, READY, REPORTS, SPEC, SUBJECTS, TEXT, UNAVAILABLE, readOf } from "./fixtures.ts";
+import { mainThread } from "../../threads/testkit.ts";
+
+type Call = { readonly method: string; readonly params: { readonly botId?: string; readonly itemKey?: string; readonly blockId?: string } };
+
+/**
+ * The shell the fixture's store calls: `thread.report` answers the report at the rev the Host holds, and a retry of r2
+ * moves that rev on, as the Host's accepted retry does.
+ */
+function reportShell(calls: Call[]) {
+  const hostRev = new Map<string, number>([["r2", 1]]);
+  const latest = (itemKey: string) => Math.max(...REPORTS.filter((fixture) => fixture.item.key === itemKey).map((fixture) => fixture.item.rev));
+  return {
+    "byok-nsh-adapter": {
+      "ByokShell.call": (method: string, params: Call["params"]) => {
+        calls.push({ method, params });
+        if (method === "thread.report") {
+          const read = readOf(params.itemKey!, hostRev.get(params.itemKey!) ?? latest(params.itemKey!));
+          if (read === undefined) throw Object.assign(new Error("no such report"), { code: "invalid_params" });
+          return read;
+        }
+        if (method === "thread.retryReportBlock") {
+          hostRev.set(params.itemKey!, (hostRev.get(params.itemKey!) ?? 1) + 1);
+          return { rev: hostRev.get(params.itemKey!) };
+        }
+        return null;
+      },
+    },
+  };
+}
+
+/** At 1200 pt the full view opens in the inspector column; below 1100 pt in a Sheet (#2702 D11, ADR-056 D8). */
+async function launch(options: { width?: number; calls?: Call[]; locale?: string; colorScheme?: "light" | "dark" } = {}): Promise<App> {
+  return open("./reports.fixture.tsx", {
+    platform: "macos",
+    width: options.width ?? 1200,
+    height: 900,
+    locale: options.locale ?? "en-US",
+    colorScheme: options.colorScheme ?? "light",
+    modules: reportShell(options.calls ?? []),
+  });
+}
+
+async function show(app: App, name: string): Promise<void> {
+  await app.press(`id:show-${name}`);
+}
+
+/** Opens report `key` from its card and waits for its view in the inspector column. */
+async function openReport(app: App, key: string): Promise<void> {
+  await app.press(`id:report-${key}-open`);
+  await app.waitFor("id:inspector >> id:widget-inspector-details");
+}
+
+/** What a view shows: its texts, or its label when it has one. */
+const shown = (app: App, id: string) => app.accessibility(`id:${id}`)?.name ?? null;
+/** Whether the card's body shows `text` (the counts line's label is the counts in words). */
+const cardShows = (app: App, key: string, text: string) => app.shows(`id:report-${key}-body >> text:${text}`);
+
+const reads = (calls: Call[], itemKey: string) => calls.filter((call) => call.method === "thread.report" && call.params.itemKey === itemKey).length;
+
+/** A theme color as `viewStyle` reports it. */
+const token = (scheme: "light" | "dark", name: string) => `${(config.theme.cssVars[scheme] as Record<string, string>)[name]!.toLowerCase()}ff`;
+
+describe("the report fixtures are reports that L1 accepts", () => {
+  test("each spec but the newer node's validates, each payload parses, and each envelope is the one L1 builds", async () => {
+    expect(validateReportLayout(SPEC, { evidence: () => [], subjectCodes: SUBJECTS }).ok).toBe(true);
+    for (const fixture of [READY, ...FAILED, UNAVAILABLE, NOT_DRAWN, NEWER_KIND, BLANKS]) {
+      const read = fixture.read!;
+      expect(validateReportLayout(read.payload.spec, { evidence: () => [], subjectCodes: SUBJECTS }).ok).toBe(true);
+      expect(reportPayload.safeParse(read.payload).success).toBe(true);
+      const built = await buildReportEnvelope(read.payload, SUBJECTS);
+      expect({ ...built, digest: fixture.item.envelope!.digest }).toEqual(fixture.item.envelope);
+      expect(fixture.item.schemaVersion).toBe(REPORT_LAYOUT_SCHEMA_VERSION);
+    }
+  });
+});
+
+describe("the report summary card (ADR-056 D8)", () => {
+  test("it shows the title, kind and subjects, counts in symbols and words, and the report's Data as of, and no narrative", async () => {
+    const app = await launch();
+    await show(app, "ready");
+    expect(app.shows(`id:report-r1 >> text:${TEXT.title}`)).toBe(true);
+    expect(app.shows("id:report-r1 >> text:Report · HBLH")).toBe(true);
+    expect(cardShows(app, "r1", "▤ 3 blocks · ✓ 3 ready")).toBe(true);
+    expect(app.accessibility("id:report-r1-counts")?.label).toBe("3 blocks, 3 ready");
+    expect(shown(app, "report-r1-as-of")).toBe(`Data as of ${READY.item.envelope!.summary.asOf}`);
+    expect(shown(app, "report-r1-notice")).toBe("");
+    expect(app.shows(`text:${TEXT.reading}`)).toBe(false);
+    expect(app.count("id:report-r1 >> role:image")).toBe(0);
+    expect(app.shows("role:button[Open report Harbourline results review]")).toBe(true);
+  });
+
+  test("ADR-053 D2: in a real List, a new rev in any state keeps the card's height and the next row's Y", async () => {
+    const app = await launch();
+    await show(app, "states in a list");
+    const states: readonly (() => boolean)[] = [
+      () => cardShows(app, "r8", "▤ 3 blocks · ✓ 3 ready") && shown(app, "report-r8-notice") === "",
+      () => cardShows(app, "r8", "▤ 3 blocks · ✓ 2 ready · ○ 1 not loaded") && shown(app, "report-r8-notice") === "Some blocks could not be loaded.",
+      () => cardShows(app, "r8", "▤ 3 blocks · ✓ 3 ready") && shown(app, "report-r8-notice") === "Some data may be out of date.",
+      () => app.shows("id:report-r8-check-updates") && shown(app, "report-r8-notice") === "Update the app to see this report.",
+      () => app.shows("id:report-r8-unavailable") && shown(app, "report-r8-notice") === "",
+    ];
+    await app.press("id:state-0");
+    expect(states[0]!()).toBe(true);
+    const card = app.layout("id:report-r8");
+    const next = app.layout("id:state-next");
+    expect(card === null || next === null).toBe(false);
+    for (let index = 1; index < states.length; index += 1) {
+      await app.press(`id:state-${index}`);
+      expect(states[index]!()).toBe(true);
+      expect(app.layout("id:report-r8")?.height).toBe(card!.height);
+      expect(app.layout("id:report-r8")?.y).toBe(card!.y);
+      expect(app.layout("id:state-next")?.y).toBe(next!.y);
+    }
+  });
+});
+
+describe("a report the Host placed without an envelope (ADR-056 D5)", () => {
+  test("its card keeps the frame, says in muted text that it can't be shown, cannot be opened, and reads no payload", async () => {
+    for (const [locale, body, title] of [
+      ["en-US", "This report can’t be shown.", "Report"],
+      ["zh-Hans-CN", "此研报无法显示。", "研报"],
+      ["zh-Hant-TW", "此研報無法顯示。", "研報"],
+    ] as const) {
+      const calls: Call[] = [];
+      const app = await launch({ calls, locale });
+      // The muted text color: the ready card's Data as of line.
+      await show(app, "ready");
+      const muted = app.spanStyle(`id:report-r1-as-of >> text:${shown(app, "report-r1-as-of")}`).color;
+      await show(app, "no envelope");
+      expect(app.shows(`id:report-r10 >> role:header[${title}]`)).toBe(true);
+      expect(shown(app, "report-r10-unavailable")).toBe(body);
+      expect(app.spanStyle(`id:report-r10-unavailable >> text:${body}`).color).toBe(muted);
+      expect(muted).not.toBe(token("light", "destructive"));
+      expect(app.shows("id:report-r10-counts")).toBe(false);
+      expect(app.shows("id:report-r10-check-updates")).toBe(false);
+      expect(shown(app, "report-r10-notice")).toBe("");
+      expect(app.accessibility("id:report-r10-open")?.disabled).toBe(true);
+      expect(app.shows("id:widget-inspector-details")).toBe(false);
+      expect(reads(calls, "r10")).toBe(0);
+    }
+  });
+});
+
+describe("the report's full view (ADR-056 D8)", () => {
+  test("at 1200 pt Open report shows the report in the inspector column, and Close gives the focus back to Open report", async () => {
+    const app = await launch({ width: 1200 });
+    await show(app, "ready");
+    await openReport(app, "r1");
+    expect(app.shows("id:inspector >> role:header[Report]")).toBe(true);
+    expect(app.shows(`id:inspector >> role:header[${TEXT.title}]`)).toBe(true);
+    expect(app.shows("id:widget-sheet-details")).toBe(false);
+    await app.press("role:button[Close report]");
+    expect(app.shows("id:inspector")).toBe(false);
+    // The focus is back on Open report, so Return presses it.
+    await app.keyboard.press("enter");
+    await app.waitFor("id:inspector >> id:widget-inspector-details");
+  });
+
+  test("at 1024 pt Open report shows the report in a Sheet, and Escape gives the focus back to Open report", async () => {
+    const app = await launch({ width: 1024 });
+    await show(app, "ready");
+    await app.press("id:report-r1-open");
+    await app.waitFor(`id:widget-sheet-details >> role:header[${TEXT.title}]`);
+    expect(app.shows("id:inspector")).toBe(false);
+    await app.keyboard.press("escape");
+    await app.waitFor("id:widget-sheet-details", { state: "gone" });
+    await app.keyboard.press("enter");
+    await app.waitFor(`id:widget-sheet-details >> role:header[${TEXT.title}]`);
+  });
+
+  test("an open report moves between the inspector and the Sheet as the window crosses 1100 pt, on the same tabs", async () => {
+    const app = await launch({ width: 1200 });
+    await show(app, "ready");
+    await openReport(app, "r1");
+    await app.press("id:inspector >> role:tab[Notes]");
+    await app.setViewport(1024, 900);
+    await app.waitFor("id:widget-sheet-details");
+    await app.waitFor("id:inspector", { state: "gone" });
+    expect(app.accessibility("id:widget-sheet-details >> role:tab[Notes]")?.selected).toBe(true);
+    await app.press("id:widget-sheet-details >> role:tab[Data]");
+    await app.setViewport(1200, 900);
+    await app.waitFor("id:inspector >> id:widget-inspector-details");
+    await app.waitFor("id:widget-sheet-details", { state: "gone" });
+    expect(app.accessibility("id:widget-inspector-details >> role:tab[Data]")?.selected).toBe(true);
+  });
+
+  test("the Report tab maps every node, and the Data tab holds each block's table", async () => {
+    const app = await launch();
+    await show(app, "ready");
+    await openReport(app, "r1");
+    expect(app.shows("id:inspector >> text:Results and the watchlist")).toBe(true);
+    expect(app.shows("id:inspector >> role:header[Results]")).toBe(true);
+    for (const title of ["FY2025 vs FY2024", "Statement lines, FY2025 vs FY2024", "Watchlist, 2026-11-27"]) {
+      expect(app.shows(`id:inspector >> role:header[${title}]`)).toBe(true);
+    }
+    // The cited blocks' titles follow the text.
+    expect(app.shows("id:report-node-reading >> text:Based on: FY2025 vs FY2024, Statement lines, FY2025 vs FY2024")).toBe(true);
+    expect(app.shows("id:report-node-caution >> text:▲")).toBe(true);
+    expect(app.accessibility("id:report-node-caution >> label:Caution")).not.toBeNull();
+    // A data block has no Expand footer: the view is the expanded one.
+    expect(app.count("id:inspector >> role:button[Expand FY2025 vs FY2024]")).toBe(0);
+    // Root-level tabs show their default panel, and switch.
+    expect(app.shows("id:inspector >> text:Harbourline Holdings")).toBe(true);
+    await app.press("id:inspector >> role:tab[Notes]");
+    expect(app.shows("id:inspector >> text:Harbourline Holdings")).toBe(false);
+    expect(app.shows(`id:report-node-notes_callout >> text:${TEXT.notes}`)).toBe(true);
+    expect(app.shows("id:report-node-notes_callout >> text:ⓘ")).toBe(true);
+    expect(app.accessibility("id:report-node-notes_callout >> label:Note")).not.toBeNull();
+
+    await app.press("id:inspector >> role:tab[Data]");
+    expect(app.count("id:inspector >> role:table")).toBeGreaterThanOrEqual(3);
+    expect(app.shows(`text:${TEXT.reading}`)).toBe(false);
+  });
+
+  test("a grid keeps its two columns where they fit and is one column where they do not", async () => {
+    const app = await launch();
+    await show(app, "wide");
+    const compare = app.layout("id:report-block-b_compare")!;
+    const statement = app.layout("id:report-block-b_statement")!;
+    expect(statement.y).toBe(compare.y);
+    expect(statement.x).toBeGreaterThan(compare.x);
+    await show(app, "narrow");
+    const one = app.layout("id:report-block-b_compare")!;
+    const two = app.layout("id:report-block-b_statement")!;
+    expect(two.x).toBe(one.x);
+    expect(two.y).toBeGreaterThan(one.y);
+    // The inspector column is always one.
+    await show(app, "ready");
+    await openReport(app, "r1");
+    expect(app.layout("id:report-block-b_statement")!.y).toBeGreaterThan(app.layout("id:report-block-b_compare")!.y);
+  });
+
+  test("Technical details is a closed disclosure that names the report, rev, schema, and each block's widget and attempts", async () => {
+    const app = await launch();
+    await show(app, "unavailable");
+    await openReport(app, "r3");
+    expect(app.accessibility("id:report-technical")?.expanded).toBe(false);
+    expect(app.shows("text:r3 · revision 4")).toBe(false);
+    await app.press("id:report-technical");
+    for (const line of [
+      "r3 · revision 4",
+      "dynamic_report.v1",
+      "b_compare · metric_compare · w1 · 1 attempt",
+      "b_statement · statement_chart · w2 · 1 attempt",
+      "b_watch · change_list · 4 attempts · NO_DATA",
+    ]) {
+      expect(app.texts()).toContain(line);
+    }
+  });
+
+  test("the payload is read once for each (itemKey, rev), and again when a retry moves the rev", async () => {
+    const calls: Call[] = [];
+    const app = await launch({ calls });
+    await show(app, "failed");
+    await openReport(app, "r2");
+    expect(app.shows("id:report-block-b_statement >> text:✕ This block could not be loaded.")).toBe(true);
+    expect(reads(calls, "r2")).toBe(1);
+    // Closing and opening again at the same rev reads nothing.
+    await app.press("id:widget-inspector-close");
+    await openReport(app, "r2");
+    expect(reads(calls, "r2")).toBe(1);
+
+    await app.press("id:report-block-b_statement-retry");
+    await app.waitUntil(() => calls.some((call) => call.method === "thread.retryReportBlock"));
+    expect(calls.filter((call) => call.method === "thread.retryReportBlock").map((call) => call.params)).toEqual([
+      { botId: "fixture", itemKey: "r2", blockId: "b_statement" },
+    ]);
+    // The conversation reads the view again and the Host's item has rev 2: the view reads that rev's payload.
+    await app.press("id:next-rev");
+    await app.waitFor("id:report-block-b_statement-source");
+    expect(reads(calls, "r2")).toBe(2);
+    expect(app.shows("id:report-block-b_statement-retry")).toBe(false);
+    expect(app.shows("text:✕ This block could not be loaded.")).toBe(false);
+  });
+
+  test("a block at its attempt limit offers no retry (L1 canRetryReportBlock), and a ready block none either", async () => {
+    const app = await launch();
+    await show(app, "unavailable");
+    await openReport(app, "r3");
+    expect(app.shows("id:report-block-b_watch >> text:○ No data for this block.")).toBe(true);
+    expect(app.count("role:button[Try again]")).toBe(0);
+    await show(app, "ready");
+    await openReport(app, "r1");
+    expect(app.count("role:button[Try again]")).toBe(0);
+  });
+});
+
+describe("upgrade_required (ADR-056 D10)", () => {
+  test("an envelope of an unknown schemaVersion keeps the card's frame, says what to do, and reads no payload", async () => {
+    const calls: Call[] = [];
+    const app = await launch({ calls });
+    await show(app, "newer schema");
+    expect(app.texts().some((text) => /^This report needs a newer version of .+\.$/.test(text))).toBe(true);
+    expect(shown(app, "report-r7-notice")).toBe("Update the app to see this report.");
+    expect(app.shows("id:report-r7-counts")).toBe(false);
+    await openReport(app, "r7");
+    expect(app.shows("id:report-upgrade")).toBe(true);
+    expect(reads(calls, "r7")).toBe(0);
+    await app.press("id:report-technical");
+    expect(app.texts()).toContain("dynamic_report.v2 · upgrade_required");
+    expect(app.texts().some((text) => text.includes("dynamic_report") && !text.startsWith("dynamic_report"))).toBe(false);
+  });
+
+  test("a payload with an unknown node type is upgrade_required in the full view, and draws nothing of it", async () => {
+    const app = await launch();
+    await show(app, "newer node");
+    expect(cardShows(app, "r5", "▤ 3 blocks · ✓ 3 ready")).toBe(true);
+    await openReport(app, "r5");
+    expect(app.shows("id:report-upgrade")).toBe(true);
+    expect(app.shows("id:report-block-b_compare")).toBe(false);
+    await app.press("id:report-technical");
+    expect(app.texts()).toContain("dynamic_report.v1 · upgrade_required");
+  });
+
+  test("an unknown block kind is upgrade_required for that block only", async () => {
+    const app = await launch();
+    await show(app, "newer kind");
+    await openReport(app, "r6");
+    expect(app.shows("id:report-block-b_flow-upgrade")).toBe(true);
+    expect(app.texts().some((text) => /^This block needs a newer version of .+\.$/.test(text))).toBe(true);
+    expect(app.shows("id:report-block-b_flow >> role:header[Data block]")).toBe(true);
+    expect(app.shows("id:report-block-b_compare-source")).toBe(true);
+    expect(app.shows("id:report-block-b_statement-source")).toBe(true);
+    expect(app.shows("id:report-upgrade")).toBe(false);
+  });
+});
+
+describe("the four visual invariants (ADR-056 D8), light and dark", () => {
+  for (const scheme of ["light", "dark"] as const) {
+    test(`1. model text is apart from the data, labelled AI interpretation in text and symbol (${scheme})`, async () => {
+      const app = await launch({ colorScheme: scheme });
+      await show(app, "ready");
+      await openReport(app, "r1");
+      expect(app.count("role:group[AI interpretation]")).toBe(2);
+      for (const id of ["reading", "caution"]) {
+        expect(app.viewStyle(`id:report-node-${id}`)?.backgroundColor).toBe(token(scheme, "ai-narrative"));
+        expect(app.shows(`id:report-node-${id} >> text:✦`)).toBe(true);
+        expect(app.shows(`id:report-node-${id} >> text:AI interpretation`)).toBe(true);
+      }
+      expect(app.spanStyle(`id:report-node-reading >> text:${TEXT.reading}`).color).toBe(token(scheme, "ai-narrative-foreground"));
+      expect(app.spanStyle("id:report-node-reading >> text:✦").color).toBe(token(scheme, "ai-narrative-rule"));
+      // The caution symbol has the warning color, and a data block never the narrative's background.
+      expect(app.spanStyle("id:report-node-caution >> text:▲").color).toBe(token(scheme, "warning"));
+      expect(app.viewStyle("id:report-block-b_compare")?.backgroundColor ?? null).not.toBe(token(scheme, "ai-narrative"));
+    });
+
+    test(`4. a failed, unavailable or undrawn block is muted, never destructive (${scheme})`, async () => {
+      const app = await launch({ colorScheme: scheme });
+      const muted = () => app.spanStyle(`id:inspector >> text:${TEXT.subtitle}`).color;
+      const cases = [
+        ["failed", "r2", "b_statement", "✕ This block could not be loaded."],
+        ["unavailable", "r3", "b_watch", "○ No data for this block."],
+        ["not drawn", "r4", "b_watch", "✕ This block could not be drawn."],
+      ] as const;
+      for (const [name, key, blockId, text] of cases) {
+        await show(app, name);
+        await openReport(app, key);
+        expect(app.shows(`id:report-block-${blockId} >> text:${text}`)).toBe(true);
+        const color = app.spanStyle(`id:report-block-${blockId} >> text:${text}`).color;
+        expect(color).toBe(muted());
+        expect(color).not.toBe(token(scheme, "destructive"));
+        expect(app.viewStyle(`id:report-block-${blockId}`)?.backgroundColor ?? null).not.toBe(token(scheme, "destructive"));
+      }
+    });
+  }
+
+  test("1. the AI interpretation label is in each of the three languages", async () => {
+    for (const [locale, label] of [["en-US", "AI interpretation"], ["zh-Hans-CN", "AI 解读"], ["zh-Hant-TW", "AI 解讀"]] as const) {
+      const app = await launch({ locale });
+      await show(app, "ready");
+      await openReport(app, "r1");
+      expect(app.count(`role:group[${label}]`)).toBe(2);
+      expect(app.shows(`id:report-node-reading >> text:${label}`)).toBe(true);
+    }
+  });
+
+  test("2. a missing value shows nothing, and a screen reader hears No value", async () => {
+    const app = await launch();
+    await show(app, "blanks");
+    await openReport(app, "r9");
+    // A single period has no earlier figures: each tile's earlier line is its label alone, and is read as no value.
+    expect(app.count("id:report-block-b_compare >> text:Previous:")).toBe(2);
+    expect(app.count("id:report-block-b_compare >> label:Previous: No value")).toBe(2);
+    expect(app.texts().some((text) => text.includes("—"))).toBe(false);
+  });
+
+  test("3. the report and each block show their Data as of, and stale data is shown, not hidden", async () => {
+    const app = await launch();
+    await show(app, "ready");
+    const asOf = `Data as of ${READY.item.envelope!.summary.asOf}`;
+    expect(shown(app, "report-r1-as-of")).toBe(asOf);
+    await openReport(app, "r1");
+    expect(shown(app, "report-as-of")).toBe(asOf);
+    for (const blockId of ["b_compare", "b_statement", "b_watch"]) {
+      expect(app.accessibility(`id:report-block-${blockId}-source`)?.name).toMatch(/^findata · \S+ · Data as of \d{4}-\d{2}-\d{2}$/);
+    }
+    await show(app, "states in a list");
+    await app.press("id:state-2");
+    expect(shown(app, "report-r8-notice")).toBe("Some data may be out of date.");
+    expect(shown(app, "report-r8-as-of")).toBe(`Data as of ${CARD_STATES[2]!.envelope!.summary.asOf}`);
+  });
+});
+
+describe("keyboard and screen reader alone (ADR-056 D8)", () => {
+  for (const width of [1200, 1024]) {
+    test(`at ${width} pt the keyboard opens the report, switches its tabs, and gives the focus back on Escape or Close`, async () => {
+      const app = await launch({ width });
+      await show(app, "ready");
+      const view = width === 1200 ? "id:widget-inspector-details" : "id:widget-sheet-details";
+      // A press gives no control the focus: Shift-Tab reaches the window's last stop, Open report.
+      await app.keyboard.press("shift+tab");
+      await app.keyboard.press("enter");
+      await app.waitFor(`${view} >> role:header[${TEXT.title}]`);
+      // Close, then the panel's tab list: an arrow selects Data, and the other back.
+      await app.keyboard.press("tab");
+      await app.keyboard.press("tab");
+      await app.keyboard.press("right");
+      expect(app.accessibility(`${view} >> role:tab[Data]`)?.selected).toBe(true);
+      await app.keyboard.press("left");
+      expect(app.accessibility(`${view} >> role:tab[Report]`)?.selected).toBe(true);
+      // The next stop is the report's own tab list.
+      await app.keyboard.press("tab");
+      await app.keyboard.press("right");
+      expect(app.accessibility(`${view} >> role:tab[Notes]`)?.selected).toBe(true);
+      expect(app.shows(`${view} >> role:group[AI interpretation] >> role:header[${TEXT.notesTitle}]`)).toBe(true);
+      if (width === 1024) {
+        await app.keyboard.press("escape");
+        await app.waitFor(view, { state: "gone" });
+      } else {
+        // Shift-Tab back past both tab lists reaches Close.
+        await app.keyboard.press("shift+tab");
+        await app.keyboard.press("shift+tab");
+        await app.keyboard.press("enter");
+        await app.waitFor("id:inspector", { state: "gone" });
+      }
+      await app.keyboard.press("enter");
+      await app.waitFor(`${view} >> role:header[${TEXT.title}]`);
+    });
+  }
+
+  test("a screen reader finds Open report by name, the tabs, the AI interpretation groups, and each block's Data as of", async () => {
+    const app = await launch();
+    await show(app, "ready");
+    expect(app.accessibility("id:report-r1-counts")?.label).toBe("3 blocks, 3 ready");
+    await app.press(`role:button[Open report ${TEXT.title}]`);
+    await app.waitFor("id:inspector >> id:widget-inspector-details");
+    const panel = app.accessibility("id:widget-inspector-details")!;
+    const flat = (node: typeof panel): (typeof panel)[] => [node, ...node.children.flatMap(flat)];
+    const nodes = flat(panel);
+    expect(nodes.filter((node) => node.role === "tablist").map((node) => node.name)).toEqual(["Report", "Report sections"]);
+    expect(nodes.filter((node) => node.role === "group").map((node) => node.name)).toEqual(["AI interpretation", "AI interpretation"]);
+    expect(nodes.filter((node) => node.role === "header" && node.level === 5).map((node) => node.name)).toEqual([
+      "FY2025 vs FY2024",
+      "Statement lines, FY2025 vs FY2024",
+      "Watchlist, 2026-11-27",
+    ]);
+    for (const blockId of ["b_compare", "b_statement", "b_watch"]) {
+      expect(app.accessibility(`id:report-block-${blockId}-source`)?.name).toContain("Data as of ");
+    }
+    await app.press("role:tab[Notes]");
+    expect(app.count("role:group[AI interpretation]")).toBe(3);
+  });
+});
+
+describe("a report in the app's transcript and inspector (#2702 D11, ADR-056 D8)", () => {
+  const BOT: BotView = { id: "a", name: "Bot a", role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle", pendingApprovals: 0, mainThreadId: "main:a" };
+  const MODELS = [{ id: "zai-chat", label: "ZAI Chat", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: false }];
+  const row: ConversationItem = READY.item;
+
+  /** A started shell whose Host runs and shows Bot a with the r1 report. */
+  const shell = {
+    "byok-nsh-adapter": {
+      "ByokShell.start": { started: true, alreadyStarted: false, state: { state: "running", pid: 1, activeWork: 0 } },
+      "ByokShell.call": (method: string, params: { botId?: string | null; itemKey?: string }) => {
+        if (method === "keys.list") return [];
+        if (method === "board.view") {
+          const view = { bots: [BOT], roles: [{ id: "writer" }], models: MODELS, groups: [], needsYou: 0, busy: false };
+          return params.botId === "a" ? { ...view, ...mainThread("a", [row]) } : view;
+        }
+        if (method === "thread.report") return readOf(params.itemKey!, 1);
+        if (method === "activity.cards") return [];
+        if (method === "bot.memory") {
+          return { resident: { byteCount: 100, limitBytes: 8192, overLimit: false }, notes: null, lastDream: null, nextDream: null };
+        }
+        return null;
+      },
+    },
+  };
+
+  async function openApp(width: number): Promise<App> {
+    const app = await open("../../../../App.tsx", { platform: "macos", width, height: 900, modules: shell });
+    await app.waitFor("id:conv-bot-a");
+    await app.press("id:conv-bot-a");
+    await app.waitFor("id:report-r1");
+    return app;
+  }
+
+  test("at 1200 pt Open report takes the inspector, and closing gives the focus back to Open report", async () => {
+    const app = await openApp(1200);
+    await app.press(`role:button[Open report ${TEXT.title}]`);
+    await app.waitFor(`id:inspector >> id:widget-inspector-panel >> role:header[${TEXT.title}]`);
+    expect(app.shows("id:widget-sheet-details")).toBe(false);
+    await app.press("id:widget-inspector-close");
+    await app.waitFor("id:widget-inspector-panel", { state: "gone" });
+    await app.keyboard.press("enter");
+    await app.waitFor(`id:inspector >> id:widget-inspector-panel >> role:header[${TEXT.title}]`);
+  });
+
+  /** Open report, then the keyboard into the full view: Shift-Tab reaches the window's last stop, its Technical details. */
+  async function focusInsideReport(app: App): Promise<void> {
+    await app.press(`role:button[Open report ${TEXT.title}]`);
+    await app.waitFor(`id:inspector >> id:widget-inspector-panel >> role:header[${TEXT.title}]`);
+    await app.keyboard.press("shift+tab");
+    await app.keyboard.press("space");
+    expect(app.accessibility("id:report-technical")?.expanded).toBe(true);
+  }
+
+  test("at 1200 pt mod+alt+2 with the focus inside the report gives the focus to the Profile tab", async () => {
+    const app = await openApp(1200);
+    await focusInsideReport(app);
+    await app.keyboard.press("mod+alt+2");
+    await app.waitFor("id:widget-inspector-panel", { state: "gone" });
+    expect(app.accessibility("id:inspector-tab-profile")?.selected).toBe(true);
+    // The focus is on the newly selected tab (ARIA tabs pattern, DESIGN.md §22, §23), not on Open report.
+    await app.keyboard.press("left");
+    expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
+    expect(app.shows("id:widget-inspector-panel")).toBe(false);
+  });
+
+  test("at 1200 pt mod+alt+i with the focus inside the report gives the focus back to Open report", async () => {
+    const app = await openApp(1200);
+    await focusInsideReport(app);
+    await app.keyboard.press("mod+alt+i");
+    await app.waitFor("id:inspector", { state: "gone" });
+    // The focus is back on Open report, so Return presses it.
+    await app.keyboard.press("enter");
+    await app.waitFor(`id:inspector >> id:widget-inspector-panel >> role:header[${TEXT.title}]`);
+  });
+
+  test("at 1024 pt Open report opens a Sheet, and Escape gives the focus back to Open report", async () => {
+    const app = await openApp(1024);
+    await app.press(`role:button[Open report ${TEXT.title}]`);
+    await app.waitFor(`id:widget-sheet-details >> role:header[${TEXT.title}]`);
+    expect(app.shows("id:inspector")).toBe(false);
+    await app.keyboard.press("escape");
+    await app.waitFor("id:widget-sheet-details", { state: "gone" });
+    await app.keyboard.press("enter");
+    await app.waitFor(`id:widget-sheet-details >> role:header[${TEXT.title}]`);
+  });
+});

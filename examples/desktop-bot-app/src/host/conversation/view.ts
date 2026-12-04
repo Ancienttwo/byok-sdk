@@ -1,7 +1,8 @@
 import type { CollaborationState, Turn } from '@byok-sdk/bot-collaboration/host-kit';
+import type { REPORT_LAYOUT_SCHEMA_VERSION, ReportEnvelope } from '@byok-sdk/protocol/report-layout';
 import type { WidgetItemId } from '../../widgets/spec.ts';
 import type { HostItem } from '../../widgets/types.ts';
-import type { BotRow, TranscriptEntry, TurnRecord, WidgetRecord } from '../store/types.ts';
+import type { BotRow, ReportItemId, TranscriptEntry, TurnRecord, WidgetRecord } from '../store/types.ts';
 import type { InlineApproval } from '../task-links.ts';
 import type { BotActivity, ThreadCardRef, ThreadSummary } from '../threads/project.ts';
 
@@ -96,7 +97,31 @@ export type ConversationItem =
   /** The key is the widget's id. It stays the same when a `replaces` writes a new rev. */
   | (HostItem & { readonly key: WidgetItemId; readonly folded: boolean })
   /** A cross-Bot delegation this thread sent: the target Bot's thread, with its status (DESIGN.md §23). Key `d<delegation id>`. */
-  | { readonly kind: 'thread'; readonly key: string; readonly folded: boolean; readonly thread: ThreadSummary };
+  | { readonly kind: 'thread'; readonly key: string; readonly folded: boolean; readonly thread: ThreadSummary }
+  | ReportItem;
+
+/**
+ * One report (ADR-056 D5): its L1 envelope and the Host-stamped rev, under the report's `r<n>` key, which a retry keeps.
+ * The payload is not here: `thread.report` reads it.
+ */
+export interface ReportItem {
+  readonly kind: 'report';
+  readonly key: ReportItemId;
+  readonly rev: number;
+  readonly schemaVersion: typeof REPORT_LAYOUT_SCHEMA_VERSION;
+  /**
+   * Null when L1 refuses to build the envelope of the stored payload (ADR-056 D5). Compose and retry check it before
+   * they write, so only a damaged store or a stricter L1 gets here; the rest of the conversation is still shown.
+   */
+  readonly envelope: ReportEnvelope | null;
+  readonly folded: boolean;
+}
+
+/** A stored report as the view places it: its anchor base and the item without its fold state. */
+export interface ReportPlacement {
+  readonly anchor: number;
+  readonly item: Omit<ReportItem, 'folded'>;
+}
 
 /** One thread's conversation (`board.view`'s `thread`). */
 export interface ThreadView {
@@ -193,6 +218,8 @@ export interface ConversationSources {
   readonly questions: readonly Question[];
   /** The store's widgets of the Bot, in the order of their numeric ids. */
   readonly widgets: readonly WidgetRecord[];
+  /** The store's reports of the Bot, in the order of their numeric ids. */
+  readonly reports: readonly ReportPlacement[];
   readonly drafts: ReadonlyMap<string, Draft>;
   /** Server display reasons of ended Turns' tasks, by Turn id. */
   readonly taskReasons: ReadonlyMap<string, string>;
@@ -204,9 +231,10 @@ export interface ConversationSources {
 
 /**
  * One thread's transcript in commit order with each Turn's status at its place: after the input it answers, else at
- * the store position of its record, else at the end. A widget follows the status row at its stored anchor, then the
- * thread cards of the Turn, before a question or a reply. Rows above the latest clear are folded, never dropped: a
- * widget folds by its anchor, so one that an earlier input's Turn adds after the clear starts folded.
+ * the store position of its record, else at the end. A widget follows the status row at its stored anchor, a report
+ * follows the widgets at its anchor, then come the thread cards of the Turn, before a question or a reply. Rows above
+ * the latest clear are folded, never dropped: a widget or report folds by its anchor, so one that an earlier input's
+ * Turn adds after the clear starts folded.
  */
 export function conversationItems(thread: ThreadSummary, sources: ConversationSources): ThreadView {
   const inputSeq = new Map<string, number>();
@@ -250,6 +278,10 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
     placed.push({ at: after(seq ?? Number.MAX_SAFE_INTEGER) + 0.2, item: {
       kind: 'thread', key: `d${card.delegationId}`, folded: seq !== undefined && seq < epoch, thread: card.thread,
     } });
+  }
+  // A report follows every widget of its Turn and precedes its question and reply (ADR-056 D5).
+  for (const { anchor, item } of sources.reports) {
+    placed.push({ at: after(anchor) + 0.1875, item: { ...item, folded: anchor < epoch } });
   }
   return {
     botId: thread.botId,

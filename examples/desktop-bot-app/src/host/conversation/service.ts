@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { TurnCancelResult } from '@byok-sdk/bot-collaboration/host-kit';
 import { RequiredSkillsSchema } from '@byok-sdk/protocol';
+import { buildReportEnvelope, REPORT_LAYOUT_SCHEMA_VERSION } from '@byok-sdk/protocol/report-layout';
 import type { ByokServer } from '@byok-sdk/server';
 import type { BotSkillRefusal, BotToolsetRefusal } from '../../bridge/domains/bot.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
@@ -14,7 +15,9 @@ import { DraftFollowers, type DraftTarget } from './drafts.ts';
 import { readMemoryFiles } from './memory.ts';
 import { groupThreads, mainThreadId, ThreadIndex } from '../threads/project.ts';
 import type { BoardView, BotMemory } from './types.ts';
-import { botPreview, botViews, conversationItems, showsEnd, turnEnd, type BotPreview, type ThreadView, type WorkingTask } from './view.ts';
+import {
+  botPreview, botViews, conversationItems, showsEnd, turnEnd, type BotPreview, type ReportPlacement, type ThreadView, type WorkingTask,
+} from './view.ts';
 
 export type { BoardView };
 
@@ -174,6 +177,7 @@ export class ConversationService {
       const entries = this.#store.transcript(selected.id).filter(entry => entry.kind === 'reply' ? mine(entry.turnId) : main);
       view = conversationItems(thread, {
         entries, ended, open, widgets: this.#store.widgets(selected.id).filter(widget => mine(widget.turnId)),
+        reports: await this.#reports(selected.id, mine),
         questions: Object.values(state.questions).filter(question => state.turns[question.turnId]?.botId === selected.id && mine(question.turnId)),
         drafts: this.#drafts.drafts(), taskReasons, tasks, cards: index.cards(selected.id, thread.id),
       });
@@ -310,6 +314,22 @@ export class ConversationService {
       },
       nextDream: null,
     };
+  }
+
+  /**
+   * The Bot's reports with their L1 envelopes, built from the stored payloads (ADR-056 D5). Compose and retry store only
+   * a payload whose envelope L1 builds, so a refusal here is a Host defect: it is logged, and that one report is placed
+   * without an envelope so that the rest of the conversation is still shown. Only the reports of the shown thread's
+   * Turns are built.
+   */
+  async #reports(botId: string, keep: (turnId: string) => boolean): Promise<ReportPlacement[]> {
+    return Promise.all(this.#store.reports(botId).filter(report => keep(report.turnId)).map(async report => {
+      const envelope = await buildReportEnvelope(report.payload, report.subjects).catch((error: unknown) => {
+        console.error(`Report ${report.id} of Bot ${botId} is stored with a payload whose envelope L1 refuses; it is shown without one.`, error);
+        return null;
+      });
+      return { anchor: report.anchor, item: { kind: 'report' as const, key: report.id, rev: report.rev, schemaVersion: REPORT_LAYOUT_SCHEMA_VERSION, envelope } };
+    }));
   }
 
   /** Each Bot's rail preview: its latest entry, or a later Turn that ended with a status row once its end time is known. */

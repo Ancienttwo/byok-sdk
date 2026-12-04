@@ -559,7 +559,7 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
     ],
     ended: [ended('t1', 1, 'succeeded', 'reply one'), ended('t2', 4, 'succeeded'), ended('t3', 5, 'cancelled'), ended('t4', 6, 'succeeded')],
     open: [turn('t5')], questions: [{ id: 'q1', turnId: 't4', value: { question: 'Which?', answerKind: 'text' } }],
-    drafts: new Map([['t5', { text: 'typing', state: 'open' as const }]]), taskReasons: new Map(), widgets: [], cards: [],
+    drafts: new Map([['t5', { text: 'typing', state: 'open' as const }]]), taskReasons: new Map(), widgets: [], reports: [], cards: [],
     tasks: new Map([['t5', { taskId: 'k5', deviceId: 'dev', startedAt: 1_000, approvals: [{ approvalId: 'ap-1', summary: 'Merge #1?' }] }]]),
   });
   expect(view.items.map(item => [item.kind, 'folded' in item ? item.folded : undefined])).toEqual([
@@ -572,8 +572,12 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
     startedAt: 1_000, approvals: [{ approvalId: 'ap-1', summary: 'Merge #1?' }] });
 
   // Widgets keep their anchor and key: after the status row and before the question, in numeric order, and folded by the anchor alone.
+  // A report of the same anchor follows them (ADR-056 D5) and folds the same way.
   const widget = (id: `w${number}`, anchor: number, rev = 1) => ({ anchor, turnId: 't', item: {
     kind: 'widget' as const, specVersion: 1 as const, id, rev, state: 'ready' as const, component: 'progress' as const, props: { label: id }, snapshot: null,
+  } });
+  const report = (key: `r${number}`, anchor: number, rev = 1) => ({ anchor, item: {
+    kind: 'report' as const, key, rev, schemaVersion: 'dynamic_report.v1' as const, envelope: {} as never,
   } });
   const withWidgets = (rev: number) => conversationItems(mainB, {
     entries: [
@@ -584,13 +588,14 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
     ],
     ended: [ended('t9', 4, 'succeeded')], open: [turn('t2')], questions: [{ id: 'q9', turnId: 't9', value: { question: 'Which?', answerKind: 'text' } }],
     drafts: new Map(), taskReasons: new Map(), tasks: new Map(), cards: [],
-    widgets: [widget('w1', 0), widget('w2', 1), widget('w9', 4, rev), widget('w10', 4)],
+    widgets: [widget('w1', 0), widget('w2', 1), widget('w9', 4, rev), widget('w10', 4)], reports: [report('r1', 1), report('r2', 4, rev)],
   }).items.map(item => [item.key, 'folded' in item ? item.folded : undefined, 'rev' in item ? item.rev : undefined]);
   expect(withWidgets(1)).toEqual([
-    ['w1', true, 1], ['e1', true, undefined], ['w2', true, 1], ['e3', undefined, undefined],
-    ['e4', false, undefined], ['tt2', undefined, undefined], ['w9', false, 1], ['w10', false, 1], ['qq9', undefined, undefined], ['e5', false, undefined],
+    ['w1', true, 1], ['e1', true, undefined], ['w2', true, 1], ['r1', true, 1], ['e3', undefined, undefined],
+    ['e4', false, undefined], ['tt2', undefined, undefined], ['w9', false, 1], ['w10', false, 1], ['r2', false, 1], ['qq9', undefined, undefined],
+    ['e5', false, undefined],
   ]);
-  expect(withWidgets(2)).toEqual(withWidgets(1).map(([key, folded, rev]) => [key, folded, key === 'w9' ? 2 : rev]));
+  expect(withWidgets(2)).toEqual(withWidgets(1).map(([key, folded, rev]) => [key, folded, key === 'w9' || key === 'r2' ? 2 : rev]));
 
   const row = (id: string, archived = false) => ({ ...WRITER, id, archived });
   const ready = { revision: '1', readyRevision: '1' }, bots = { a: ready, b: { revision: '2', readyRevision: '1' }, c: ready, d: ready, e: ready, f: ready };
@@ -660,9 +665,9 @@ it('catalog: refuses a Host whose composed adapters take no device-default selec
 
 const storeFixture = (version: 1 | 2) => new URL(`../store/fixtures/store-v${version}.sqlite`, import.meta.url);
 
-/** Every row of the tables that v2 has, without the two `meta` rows that the v3 migration writes. */
+/** Every row of the tables that v2 has, without the `meta` rows that the v3 and v6 migrations write. */
 const v2Rows = (db: DatabaseSync) => ({
-  meta: db.prepare("SELECT * FROM meta WHERE key NOT IN ('schema', 'widget_seq') ORDER BY key").all(),
+  meta: db.prepare("SELECT * FROM meta WHERE key NOT IN ('schema', 'widget_seq', 'report_seq') ORDER BY key").all(),
   bots: db.prepare('SELECT * FROM bots ORDER BY id').all(),
   entries: db.prepare('SELECT * FROM entries ORDER BY seq').all(),
   turns: db.prepare('SELECT * FROM turns ORDER BY turn_id').all(),
@@ -708,7 +713,7 @@ const v3Rows = (db: DatabaseSync) => ({ ...v2Rows(db),
   widgets: db.prepare('SELECT * FROM widgets ORDER BY id').all(),
 });
 
-it('migrates fixed v3 SQL to v5, preserves existing data, and binds actions on existing widgets', async () => {
+it('migrates fixed v3 SQL to v6, preserves existing data, and binds actions on existing widgets', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-v3-'));
   try {
     const file = path.join(root, 'store.sqlite');
@@ -718,7 +723,7 @@ it('migrates fixed v3 SQL to v5, preserves existing data, and binds actions on e
     const store = HostStore.open(file);
     try {
       expect(readSqliteFileUnchanged(file, v3Rows)).toEqual(withDreaming(before));
-      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(5);
+      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(6);
       expect(store.widgets(WRITER.id)[0]?.item).not.toHaveProperty('acceptedActions');
       store.recordWidgetAction({ botId: WRITER.id, widgetId: 'w1', action: choice.submit.actionId, actionKey: 'widget-input', values: { choice: 'a' } });
       store.bindInput('widget-input', 'widget-turn');
@@ -746,7 +751,7 @@ it('leaves the v3 rows, schema, and version unchanged when a migration step fail
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-it('migrates a real v2 store to v5 and keeps every row', async () => {
+it('migrates a real v2 store to v6 and keeps every row', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-v2-'));
   try {
     const file = path.join(root, 'store.sqlite');
@@ -756,8 +761,9 @@ it('migrates a real v2 store to v5 and keeps every row', async () => {
     HostStore.open(file).close();
     expect(readSqliteFileUnchanged(file, v2Rows)).toEqual(withDreaming(before));
     expect(readSqliteFileUnchanged(file, db => [
-      db.prepare("SELECT value FROM meta WHERE key IN ('schema', 'widget_seq') ORDER BY key").all(), db.prepare('SELECT * FROM widgets').all(),
-    ])).toEqual([[{ value: 5 }, { value: 0 }], []]);
+      db.prepare("SELECT key, value FROM meta WHERE key IN ('schema', 'widget_seq', 'report_seq') ORDER BY key").all(),
+      db.prepare('SELECT * FROM widgets').all(), db.prepare('SELECT * FROM reports').all(),
+    ])).toEqual([[{ key: 'report_seq', value: 0 }, { key: 'schema', value: 6 }, { key: 'widget_seq', value: 0 }], [], []]);
     const store = HostStore.open(file);
     expect(store.widgets('writer')).toEqual([]);
     store.close();
@@ -796,15 +802,15 @@ it('refuses a newer committed WAL schema without checkpointing it', async () => 
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 6 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 7 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, file]);
     const version = (db: DatabaseSync) => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-    expect(readSqliteFileUnchanged(file, version)).toBe(5);
+    expect(readSqliteFileUnchanged(file, version)).toBe(6);
     const wal = `${file}-wal`;
     const mainBefore = await readFile(file);
     const walBefore = await readFile(wal);
-    expect(() => HostStore.open(file)).toThrow(/schema 6/);
+    expect(() => HostStore.open(file)).toThrow(/schema 7/);
     expect(await readFile(file)).toEqual(mainBefore);
     expect(await readFile(wal)).toEqual(walBefore);
   } finally {
@@ -822,7 +828,7 @@ it.each([
   ['a future Host store', (file: string) => {
     HostStore.open(file).close();
     const next = new DatabaseSync(file);
-    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 6 WHERE key = 'schema';`);
+    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 7 WHERE key = 'schema';`);
     next.close();
   }],
   // `_` is a LIKE wildcard: NOT LIKE 'sqlite_%' would count this file as new (#2318).

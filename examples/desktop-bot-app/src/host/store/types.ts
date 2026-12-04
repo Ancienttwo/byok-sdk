@@ -1,4 +1,6 @@
 import type { Turn } from '@byok-sdk/bot-collaboration/host-kit';
+import type { JsonValue } from '@byok-sdk/core';
+import type { ReportPayload } from '@byok-sdk/protocol/report-layout';
 import type { HostItem } from '../../widgets/types.ts';
 
 /** One Bot of the roster. The Host store is the team authority; K8 receives the roster as `applyTeam` snapshots. */
@@ -72,7 +74,46 @@ export interface WidgetRecord {
   readonly item: HostItem;
 }
 
-/** The K8 facts of one `render_widget` call. Both functions are synchronous, so no other commit of this process lands between them and the write. */
+/** A widget as a report block may cite it (ADR-056 D3). */
+export interface WidgetSource {
+  readonly turnId: string;
+  /** A clear above its anchor folded it (ADR-053 O5). */
+  readonly folded: boolean;
+  readonly item: HostItem;
+}
+
+/** `r` and the Host's report counter in decimal, without zero padding: the transcript key and the L1 `reportId`. */
+export type ReportItemId = `r${number}`;
+
+/** The copy that one ready attempt pins (ADR-056 D5). `ref` is that attempt's `snapshot.ref`. */
+export interface ReportItemCopy {
+  readonly ref: string;
+  readonly item: JsonValue;
+}
+
+/** What a composition hands the store once the report has its id. */
+export interface StagedReport {
+  readonly payload: ReportPayload;
+  /** The short subject codes of the report's envelope summary, chosen when it was composed. */
+  readonly subjects: readonly string[];
+  readonly items: readonly ReportItemCopy[];
+}
+
+/** One accepted report (ADR-056 D5): its L1 payload (spec and attempts, no block data), its rev and the pinned copies. */
+export interface ReportRecord extends StagedReport {
+  readonly id: ReportItemId;
+  readonly botId: string;
+  readonly turnId: string;
+  /** The anchor base of its Turn, as for a widget (ADR-053 D2). */
+  readonly anchor: number;
+  /** 1 when accepted, one more for each accepted single-block retry. */
+  readonly rev: number;
+}
+
+/** What `thread.report` answers (ADR-056 D7): the L1 payload and the copies that its ready attempts pin. */
+export type ReportRead = Pick<ReportRecord, 'rev' | 'payload' | 'items'>;
+
+/** The K8 facts of one call of the widget toolset (`render_widget`, `compose_report`). Both functions are synchronous, so no other commit of this process lands between them and the write. */
 export interface WidgetCaller {
   /** The Turn that the calling task runs, or `undefined` once K8 committed a cancel or an end. */
   activeTurn(): Pick<Turn, 'id' | 'botId' | 'source'> | undefined;

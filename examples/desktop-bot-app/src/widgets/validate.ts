@@ -76,7 +76,7 @@ function exceeds(value: unknown, cap: number): boolean {
 }
 
 function tooLarge(what: string, cap: number) {
-  return refuse('widget_too_large', 'over-cap', [{ pointer: '', keyword: 'over-cap', message: `The ${what} is over the cap of ${cap} bytes of JSON` }]);
+  return refuse('WIDGET_TOO_LARGE', 'over-cap', [{ pointer: '', keyword: 'over-cap', message: `The ${what} is over the cap of ${cap} bytes of JSON` }]);
 }
 
 /**
@@ -102,22 +102,22 @@ function jsonFault(value: unknown, base = '', path: readonly string[] = []): Res
 export function validateWidgetArgs<Args extends ModelArgs>(args: unknown, catalog: Catalog<Args>): WidgetOutcome<Args> {
   if (exceeds(args, WIDGET_LIMITS.argsBytes)) return tooLarge('arguments object', WIDGET_LIMITS.argsBytes);
   if (typeof args !== 'object' || args === null || Array.isArray(args)) {
-    return refuse('widget_invalid', 'schema-mismatch', [{ pointer: '', keyword: 'type', message: 'The arguments must be an object' }]);
+    return refuse('WIDGET_INVALID', 'schema-mismatch', [{ pointer: '', keyword: 'type', message: 'The arguments must be an object' }]);
   }
   const component = 'component' in args ? args.component : undefined;
   if (typeof component !== 'string') {
-    return refuse('widget_invalid', 'schema-mismatch', [{ pointer: '/component', keyword: 'type', message: 'component must be a string' }]);
+    return refuse('WIDGET_INVALID', 'schema-mismatch', [{ pointer: '/component', keyword: 'type', message: 'component must be a string' }]);
   }
   const schema = catalog.argsSchemas.get(component);
   if (!schema) {
-    return refuse('widget_unknown_component', 'unknown-component', [{ pointer: '/component', keyword: 'enum', message: 'Not a component of the Host catalog' }]);
+    return refuse('WIDGET_UNKNOWN_COMPONENT', 'unknown-component', [{ pointer: '/component', keyword: 'enum', message: 'Not a component of the Host catalog' }]);
   }
 
   const fault = jsonFault(args);
-  if (fault) return refuse('widget_invalid', fault.keyword, [fault]);
+  if (fault) return refuse('WIDGET_INVALID', fault.keyword, [fault]);
   const parsed = schema.safeParse(args);
   // A copy, because a record schema returns its input object. `structuredClone` keeps an own `__proto__` key as a key.
-  return parsed.success ? { ok: true, value: structuredClone(parsed.data) } : refuse('widget_invalid', 'schema-mismatch', issuesOf(parsed.error));
+  return parsed.success ? { ok: true, value: structuredClone(parsed.data) } : refuse('WIDGET_INVALID', 'schema-mismatch', issuesOf(parsed.error));
 }
 
 const isPointer = (pointer: string): boolean => (pointer === '' || pointer.startsWith('/')) && !/~(?![01])/.test(pointer);
@@ -138,23 +138,23 @@ function validateSnapshot(args: FinanceModelArgs, payload: unknown): WidgetOutco
   const base = args.snapshotRef.pointer ?? '';
   if (!isPointer(base)) {
     // The text is not echoed: a malformed pointer is not a valid issue pointer.
-    return refuse('snapshot_invalid', 'pointer-malformed', [{ pointer: '', keyword: 'pointer', message: 'snapshotRef.pointer is not a JSON Pointer' }]);
+    return refuse('SNAPSHOT_INVALID', 'pointer-malformed', [{ pointer: '', keyword: 'pointer', message: 'snapshotRef.pointer is not a JSON Pointer' }]);
   }
   const selected = select(payload, base);
   if (selected === undefined) {
-    return refuse('snapshot_invalid', 'pointer-not-found', [{ pointer: base, keyword: 'pointer', message: 'snapshotRef.pointer selects nothing in the tool result' }]);
+    return refuse('SNAPSHOT_INVALID', 'pointer-not-found', [{ pointer: base, keyword: 'pointer', message: 'snapshotRef.pointer selects nothing in the tool result' }]);
   }
   // Only the selected value, so a pointer can reach a valid part of a deep result. No snapshot schema nests deeper than 4.
   const fault = jsonFault(selected, base);
-  if (fault) return refuse('snapshot_invalid', fault.keyword, [fault]);
+  if (fault) return refuse('SNAPSHOT_INVALID', fault.keyword, [fault]);
   const parsed = FINANCE_SNAPSHOTS[args.component].safeParse(selected);
-  if (!parsed.success) return refuse('snapshot_invalid', 'schema-mismatch', issuesOf(parsed.error, base));
+  if (!parsed.success) return refuse('SNAPSHOT_INVALID', 'schema-mismatch', issuesOf(parsed.error, base));
   if (args.component === 'metric_compare') {
     const { metrics } = parsed.data as FinanceSnapshotMap['metric_compare'];
     const declared = new Set(metrics.map(({ id }) => id));
     const missing = args.props.metrics.filter(id => !declared.has(id));
     if (missing.length > 0) {
-      return refuse('snapshot_invalid', 'schema-mismatch', missing.map(metric => ({
+      return refuse('SNAPSHOT_INVALID', 'schema-mismatch', missing.map(metric => ({
         pointer: base + pointerOf(['values', metric]), keyword: 'missing-key', message: 'The props show this metric',
       })));
     }

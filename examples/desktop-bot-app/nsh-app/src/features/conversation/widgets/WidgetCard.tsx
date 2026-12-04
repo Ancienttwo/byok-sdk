@@ -1,10 +1,12 @@
 import { cleanup, ErrorBoundary, Scroll, Text, View } from "nsh";
 import brand from "../../../../../brand.config.ts";
+import type { ReportItem } from "../../../../../src/host/conversation/view.ts";
 import type { FinanceItem, HostItem } from "../../../../../src/widgets/types.ts";
 import { appLocale, priceConventionOverride, t } from "../../../i18n.ts";
 import {
   closeWidgetDetail,
   noteWidgetDetailFocus,
+  setReportTab,
   setWidgetDetailTab,
   setWidgetDetailTechnical,
   widgetDetail,
@@ -14,6 +16,8 @@ import { Disclosure, IconButton, Sheet, Tab, Tabs } from "../../../ui/index.ts";
 import type { PriceConvention } from "../../../ui/price.ts";
 import { financeTables } from "../finance/data.ts";
 import { FinanceBody } from "../finance/FinanceBody.tsx";
+import { REPORT_TABS } from "../reports/model.ts";
+import { ReportDetails } from "../reports/ReportDetails.tsx";
 import { ActionCard, actionItem, type ActionProps } from "./ActionCard.tsx";
 import { frameOf, isAction, isDrawn, isFinance, panelTabs, technicalDetails, type DrawnItem, type PanelTab } from "./catalog.ts";
 import { dataTables, type DataTableModel } from "./data.ts";
@@ -108,7 +112,7 @@ export function WidgetCard(props: WidgetCardProps) {
   );
 }
 
-const TAB_LABELS: Readonly<Record<PanelTab, string>> = { chart: "widget.chart", data: "widget.data" };
+const TAB_LABELS: Readonly<Record<PanelTab, string>> = { chart: "widget.chart", data: "widget.data", report: "report.tab.report" };
 
 export interface WidgetDetailsProps {
   /** Names the placement: the Sheet's or the inspector's. */
@@ -189,30 +193,59 @@ export function WidgetDetails(props: WidgetDetailsProps) {
   );
 }
 
-/** The detail panel bound to the store's one `widgetDetail()` (#2702 D11). */
-function StoredDetails(props: { testID: string; item: HostItem }) {
+/** What the detail panel shows: a widget (Expand) or a report (Open report, ADR-056 D8). */
+export type PanelItem = HostItem | ReportItem;
+
+const isReport = (item: PanelItem): item is ReportItem => item.kind === "report";
+
+/** The panel's heading and its Close button's label. */
+const panelTitle = (item: PanelItem) => t(isReport(item) ? "report.panel" : "widget.panel");
+const closeLabel = (item: PanelItem) => t(isReport(item) ? "report.closePanel" : "widget.closePanel");
+
+/** The detail panel bound to the store's one `widgetDetail()` (#2702 D11), for a widget or a report. */
+function StoredDetails(props: { testID: string; item: PanelItem }) {
   return (
-    <WidgetDetails
-      testID={props.testID}
-      item={props.item}
-      tab={widgetDetail()?.tab ?? panelTabs(props.item)[0]!}
-      onTabChange={setWidgetDetailTab}
-      technical={widgetDetail()?.technical === true}
-      onTechnicalChange={setWidgetDetailTechnical}
-      priceConvention={priceConventionOverride()}
-    />
+    // A widget and a report have their own view: switching between them mounts the other.
+    <Each of={[props.item]} key={(item) => item.kind}>
+      {(item) =>
+        isReport(item()) ? (
+          <ReportDetails
+            testID={props.testID}
+            botId={widgetDetail()?.botId ?? ""}
+            item={item() as ReportItem}
+            tab={widgetDetail()?.tab ?? REPORT_TABS[0]!}
+            onTabChange={setWidgetDetailTab}
+            technical={widgetDetail()?.technical === true}
+            onTechnicalChange={setWidgetDetailTechnical}
+            reportTabs={widgetDetail()?.reportTabs ?? {}}
+            onReportTabChange={setReportTab}
+            priceConvention={priceConventionOverride()}
+          />
+        ) : (
+          <WidgetDetails
+            testID={props.testID}
+            item={item() as HostItem}
+            tab={widgetDetail()?.tab ?? panelTabs(item() as HostItem)[0]!}
+            onTabChange={setWidgetDetailTab}
+            technical={widgetDetail()?.technical === true}
+            onTechnicalChange={setWidgetDetailTechnical}
+            priceConvention={priceConventionOverride()}
+          />
+        )
+      }
+    </Each>
   );
 }
 
 /**
  * The detail panel as a `Sheet`, while the window is narrower than 1100 pt (#2702 D11). The owner mounts it outside the
- * List, which unmounts the row that scrolls away, for as long as the store keeps the widget's detail.
+ * List, which unmounts the row that scrolls away, for as long as the store keeps the item's detail.
  */
-export function WidgetDetailSheet(props: { item: HostItem }) {
+export function WidgetDetailSheet(props: { item: PanelItem }) {
   return (
     <Sheet
       open={widgetDetail()?.open === true && !widgetDetailInInspector()}
-      title={t("widget.panel")}
+      title={panelTitle(props.item)}
       onOpenChange={(open) => {
         // The Sheet also closes when the panel moves to the inspector; only a dismissal closes the panel.
         if (!open && !widgetDetailInInspector()) closeWidgetDetail();
@@ -225,9 +258,10 @@ export function WidgetDetailSheet(props: { item: HostItem }) {
 
 /**
  * The detail panel in the inspector column, at a window width of 1100 pt and more (#2702 D11). It tells the store
- * where the keyboard focus is, so an inspector shortcut that replaces it gives the focus back to Expand (DESIGN.md §12).
+ * where the keyboard focus is, so an inspector shortcut that replaces it gives the focus back to its opener (DESIGN.md
+ * §12, §22).
  */
-export function WidgetDetailPane(props: { item: HostItem }) {
+export function WidgetDetailPane(props: { item: PanelItem }) {
   // A view removed with the focus inside it hears no `onFocusOut`.
   cleanup(() => noteWidgetDetailFocus(false));
   return (
@@ -239,13 +273,13 @@ export function WidgetDetailPane(props: { item: HostItem }) {
     >
       <View class="flex-row items-center justify-between gap-2">
         <Text role="header" accessibilityLevel={2} class="text-xs font-semibold text-muted-foreground">
-          {t("widget.panel")}
+          {panelTitle(props.item)}
         </Text>
         <IconButton
           testID="widget-inspector-close"
           icon="close"
           size="sm"
-          accessibilityLabel={t("widget.closePanel")}
+          accessibilityLabel={closeLabel(props.item)}
           onPress={closeWidgetDetail}
         />
       </View>

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "bridgeVersion": 9,
+  "bridgeVersion": 10,
   "ipcChannel": "byok:bridge",
   "stateHintChannel": "byok:state-changed",
   "coreMethods": [
@@ -18,6 +18,8 @@
     "thread.clear",
     "thread.cancel",
     "thread.act",
+    "thread.report",
+    "thread.retryReportBlock",
     "activity.cards",
     "activity.card",
     "activity.approve",
@@ -64,6 +66,8 @@
     "thread.clear",
     "thread.cancel",
     "thread.act",
+    "thread.report",
+    "thread.retryReportBlock",
     "activity.cards",
     "activity.card",
     "activity.approve",

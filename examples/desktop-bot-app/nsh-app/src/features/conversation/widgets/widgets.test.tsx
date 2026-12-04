@@ -138,6 +138,18 @@ describe("read-only widget cards (ADR-053)", () => {
     expect(notice(app, "widget-w40", "Missing values: 1")).toBe(true);
   });
 
+  test("ADR-056 O7: a missing value shows nothing on the card and in its Data table, and a screen reader hears No value", async () => {
+    const app = await launch();
+    await show(app, "new metrics in a single period");
+    // A single period has no earlier figures: each tile's earlier line is its label alone, read as no value.
+    expect(app.count("id:widget-w41 >> text:Previous:")).toBe(2);
+    expect(app.count("id:widget-w41 >> label:Previous: No value")).toBe(2);
+    await app.press("id:widget-w41-expand");
+    await app.press("id:inspector >> role:tab[Data]");
+    expect(app.count("id:inspector >> role:cell[No value]")).toBeGreaterThan(0);
+    expect(app.texts().some((text) => text.includes("—"))).toBe(false);
+  });
+
   test("a finance drawing that fails shows its Data table at the card's height", async () => {
     const app = await launch();
     await show(app, "w14");
@@ -646,7 +658,7 @@ describe("the detail panel in the app's inspector (#2702 D11)", () => {
     expect(app.shows("id:inspector >> role:table[Data connection]")).toBe(true);
   });
 
-  test("at 1200 pt mod+alt+3 keeps the details on Preview; mod+alt+1..2 with the focus inside them show that tab and give the focus back to Expand", async () => {
+  test("at 1200 pt mod+alt+3 keeps the details on Preview; mod+alt+1..2 with the focus inside them show that tab and give it the focus", async () => {
     const preview = await openApp(1200);
     await focusInsideDetails(preview);
     await preview.keyboard.press("mod+alt+3");
@@ -654,19 +666,22 @@ describe("the detail panel in the app's inspector (#2702 D11)", () => {
     expect(preview.accessibility("id:inspector-tab-preview")?.selected).toBe(true);
 
     const tabs = [
-      ["mod+alt+1", "threads"],
-      ["mod+alt+2", "profile"],
+      ["mod+alt+1", "threads", "right", "profile"],
+      ["mod+alt+2", "profile", "left", "threads"],
     ] as const;
-    for (const [keys, tab] of tabs) {
+    for (const [keys, tab, arrow, next] of tabs) {
       const app = await openApp(1200);
       await focusInsideDetails(app);
       await app.keyboard.press(keys);
       await app.waitFor("id:widget-inspector-panel", { state: "gone" });
       expect(app.accessibility(`id:inspector-tab-${tab}`)?.selected).toBe(true);
-      // The focus is on the Expand button (DESIGN.md §12), not on the unmounted panel: Return opens the details again.
+      // The focus is on the newly selected tab (ARIA tabs pattern, DESIGN.md §12), not on Expand or the unmounted
+      // panel: an arrow key moves along the inspector's tab list, and Return opens no details.
+      await app.keyboard.press(arrow);
+      expect(app.accessibility(`id:inspector-tab-${next}`)?.selected).toBe(true);
       await app.keyboard.press("enter");
-      await app.waitFor("id:inspector >> id:widget-inspector-panel");
-      expect(app.shows("id:inspector >> role:table[Data connection]")).toBe(true);
+      expect(app.accessibility(`id:inspector-tab-${next}`)?.selected).toBe(true);
+      expect(app.shows("id:widget-inspector-panel")).toBe(false);
     }
   });
 

@@ -1,6 +1,7 @@
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
 import type { AmountUnit, FinanceSnapshotMap, Metric } from "../../../../../src/widgets/spec.ts";
 import type { FinanceItem } from "../../../../../src/widgets/types.ts";
+import { NO_VALUE } from "../noValue.ts";
 import type { DataTableModel } from "../widgets/data.ts";
 import { formatDifference, formatFigure, formatPercentChange, type Delta, type Figure } from "./format.ts";
 import { LABELS } from "./labels.ts";
@@ -13,8 +14,6 @@ interface Column {
   /** Holds sentences. */
   readonly wide?: boolean;
 }
-
-const MISSING = "—";
 
 function table(title: string, columns: readonly Column[], rows: readonly (readonly string[])[]): DataTableModel {
   return {
@@ -261,7 +260,7 @@ export function financeTables(item: FinanceItem, locale: RoleLocale): readonly D
       return [table(
         title,
         [{ label: columns.date }, { label: columns.type }, { label: columns.event, wide: true }, { label: columns.terms, wide: true }],
-        item.snapshot.events.map((event) => [event.date, labels.events[event.type], event.title, event.terms ?? MISSING]),
+        item.snapshot.events.map((event) => [event.date, labels.events[event.type], event.title, event.terms ?? NO_VALUE]),
       )];
     case "change_list":
       return [table(

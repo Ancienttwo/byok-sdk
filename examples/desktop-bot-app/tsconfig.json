@@ -7,6 +7,6 @@
     "moduleResolution": "Bundler",
     "rewriteRelativeImportExtensions": true
   },
-  "include": ["brand.config.ts", "src"],
+  "include": ["brand.config.ts", "src", "scripts/report-checks"],
   "exclude": ["src/renderer"]
 }
