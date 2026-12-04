@@ -1,6 +1,7 @@
 import { ErrorBoundary, Scroll, Text, View } from "nsh";
 import { t } from "../../../i18n.ts";
 import { cx } from "../../../ui/index.ts";
+import { noValueLabel } from "../noValue.ts";
 import type { DataCell, DataTableModel } from "./data.ts";
 
 const cellClass = (cell: DataCell) =>
@@ -24,7 +25,11 @@ export function DataTable(props: { table: DataTableModel }) {
           {(row) => (
             <View role="row" class="flex-row gap-2">
               <Each of={row()} key="index">
-                {(cell) => <Text role="cell" class={cx(cellClass(cell()), "text-foreground")}>{cell().text}</Text>}
+                {(cell) => (
+                  <Text role="cell" accessibilityLabel={noValueLabel(cell().text)} class={cx(cellClass(cell()), "text-foreground")}>
+                    {cell().text}
+                  </Text>
+                )}
               </Each>
             </View>
           )}

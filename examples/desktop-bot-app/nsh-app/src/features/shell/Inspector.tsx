@@ -18,7 +18,8 @@ import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
 /**
  * The right pane (DESIGN.md §16): the selected Bot's Activity, Profile and Memory. Closed by default; the store closes
  * it below 1100 pt of window width. Activity shows the selected Bot's tasks (DESIGN.md §17); Profile and Memory
- * host the existing pieces. A widget's detail panel takes its place while one is open (DESIGN.md §12, #2702 D11).
+ * host the existing pieces. The detail panel of a widget or a report takes its place while one is open (DESIGN.md
+ * §12, §22).
  */
 export function Inspector() {
   const detailItem = () => (inspector() === "widget" ? widgetDetailItem() : null);

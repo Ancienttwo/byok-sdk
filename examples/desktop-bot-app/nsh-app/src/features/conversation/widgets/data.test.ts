@@ -34,7 +34,7 @@ test("each read-only component has a Data table", () => {
   expect(text({
     component: "list",
     props: { items: [{ title: "HBLH", detail: "16:02 HKT", status: { label: "Sent", variant: "positive" } }, { title: "KWNE" }] },
-  })).toEqual([["HBLH", "16:02 HKT", "Sent"], ["KWNE", "—", "—"]]);
+  })).toEqual([["HBLH", "16:02 HKT", "Sent"], ["KWNE", "", ""]]);
   expect(tables("w16")[0]!.slice(1, 3)).toEqual(["Label | Tone", "HK market closed | Muted"]);
   expect(tables("w17")).toEqual([["Data connection", "Status | Detail | Tone", "findata server reachable | Last check 2026-11-27 16:10 HKT | Positive"]]);
   expect(tables("w22")).toEqual([["Backfill", "Label | Progress | Detail", "Backfilling five years of daily bars | 35% | Step 2 of 4"]]);
@@ -45,8 +45,8 @@ test("each read-only component has a Data table", () => {
   ]);
   expect(tables("w12")[0]!.at(-1)).toBe("Open in app | javascript:alert(1)");
   expect(tables("tabs within the depth limit")).toEqual([
-    ["Summary: Status", "Status | Detail | Tone", "In-app card, 2 sections | — | Positive"],
-    ["Summary: Progress", "Label | Progress | Detail", "Building the first issue | In progress | —"],
+    ["Summary: Status", "Status | Detail | Tone", "In-app card, 2 sections |  | Positive"],
+    ["Summary: Progress", "Label | Progress | Detail", "Building the first issue | In progress | "],
     ["Notes: Text", "Text", "The report reuses the widgets in this chat."],
   ]);
 });
@@ -63,7 +63,7 @@ test("each action component has a Data table of what it asks", () => {
   const form = tables("w19")[0]!;
   expect(form[1]).toBe("Field | Options | Required | Default");
   expect(form[4]).toBe("Notify by | In-app\nDaily digest | Yes | In-app");
-  expect(form[5]).toBe("Include weekend digests | Yes\nNo | — | No");
+  expect(form[5]).toBe("Include weekend digests | Yes\nNo |  | No");
 });
 
 const ITEM = { kind: "widget", specVersion: 1, id: "w96", rev: 1, snapshot: null, state: "ready" } as const;
@@ -132,7 +132,7 @@ test("table cells keep their digits, and a null, left-out or inherited member sh
       ],
       rows: [{ n: 0.00012, p: 1.23, d: "2026-11-27" }, { n: null, p: -4 }, { n: 1e-21, p: 0.30000000000000004 }],
     },
-  })).toEqual([["0.00012", "1.23%", "2026-11-27", "—"], ["—", "-4%", "—", "—"], ["0.000000000000000000001", "0.30000000000000004%", "—", "—"]]);
+  })).toEqual([["0.00012", "1.23%", "2026-11-27", ""], ["", "-4%", "", ""], ["0.000000000000000000001", "0.30000000000000004%", "", ""]]);
 });
 
 test("a delta takes its sign from the direction and its unit from the spec", () => {
