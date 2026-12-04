@@ -3,7 +3,7 @@
 - **Date**: 2026-12-04
 - **Baseline**: byok-sdk `claude/hopeful-darwin-lo5l1n @ 888704059`.
 - **Tracking**: D13 on [#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704). Acceptance item: [ADR-056](../adr/ADR-056-desktop-dynamic-reports.md) D14 slice 4.
-- **Status**: the harness, the `tools/list` measurement and a scripted dry run are done. First real runs on 2026-12-04 (§6, §9): pi ran the full set; claude was blocked by a product bug (§9.2); codex did not run (expired OpenAI key). Rerun after the slice-4 fixes (§10): claude and pi ran the full set and formed a report in 16 of 16 Turns; codex still did not run (same expired key). Neither engine used its vendor's own model: both ran z.ai's `glm-5.4` (§6.1).
+- **Status**: the harness, the `tools/list` measurement and a scripted dry run are done. First real runs on 2026-12-04 (§6, §9): pi ran the full set; claude was blocked by a product bug (§9.2); codex did not run (expired OpenAI key). Rerun after the slice-4 fixes (§10): claude and pi ran the full set and formed a report in 16 of 16 Turns; codex still did not run (same expired key). Neither engine used its vendor's own model: both ran z.ai's `glm-5.4` (§6.1). Final run with `glm-5.3-flash` (§11): claude and pi formed a report in 16 of 16 Turns; codex and Anthropic models are out of scope by the user's decision.
 
 ## 1. Method
 
@@ -215,3 +215,71 @@ The failed claude Turn formed its report, then ended without the `submit_result`
 - **New product gap: a scale word written once for several numbers.** L1 reads a scale word only on the number it follows (`packages/protocol/src/report-layout-numbers.ts`, `TOKEN`). A unit written once for a list (`13,900、…、17,480 百万港元`) or a chain (`14.87 → 15.42 → 16.21bn`), or once in a heading (`单位：百万港元`), leaves the other numbers unscaled, and they fail against evidence in base units. This was 3 of the 8 refusals, on both engines, in zh and en. Fixed in #2704 for lists and chains: a scale word after the last number applies to every bare number joined to it by a list or chain separator, so the claude list and the pi chain now pass. A unit stated in a heading still does not apply to the text under it (Owner decision): the heading and the narrative are separate fields, and the pi zh `13,900` stays refused.
 - `WIDGET_INVALID` `schema-mismatch` is now the most common refusal on claude (9 of 47 `render_widget` calls: `/props/asOf` 4 in one Turn, `/props/metrics` 5) and occurs on pi (4 of 47, `/props/metrics`). Both models corrected the input on a later call in the same Turn.
 - `result_not_submitted` (claude, 1 of 8 Turns) is a model omission under the existing Turn contract, not a reporting-path failure: the report formed.
+
+## 11. Rerun with `glm-5.3-flash`
+
+The user ruled `glm-5.4` out and asked for the 5.3 flash model; codex and a real Anthropic model are out of scope for this slice. Runner at `claude/d13-slice4-real-model-runs @ f7021d0b0`, which adds the list/chain scale-word fix (a trailing scale word applies to every bare number joined by `、 , ， → ~ ～ – — to 至 到`; a heading unit still does not). Same scenarios, both locales, one pass per engine, default Turn timeout, same isolation as §6.1 (proxy address refreshed from the live session).
+
+Model id: `glm-5.3-flash`, listed by `GET api.z.ai/api/coding/paas/v4/models` (next to `glm-5.3`, `glm-5.3-flashx` and `glm-5.4`) and in Pi 1.7.0's `zai` catalog. It answered a probe on both the Anthropic-compatible and the OpenAI-compatible endpoint, and a standalone `claude -p --output-format json` in the isolated profile reported `modelUsage: {"glm-5.3-flash": ...}`.
+
+### 11.1 Results
+
+| Engine | Version | Model | Turns | Reports formed | Calls per report | `render_widget` ok / refused / error | `compose_report` ok / refused / error | Allow-list refusals | Other refusals |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| claude | Claude Code 2.1.336 | `glm-5.3-flash` (z.ai Anthropic endpoint) | 8 (8 `replied`) | 8 / 8 Turns | 12.38 (3.5 data, 5.88 `render_widget`, 3.0 `compose_report`) | 30 / 17 / 0 | 8 / 16 / 0 | 7 of 24 `compose_report` calls (0.29) | `WIDGET_INVALID` `schema-mismatch` 17 (`/props/asOf` 13, `/props/metrics` 4); `REPORT_SPEC_INVALID` 9 (`schema` 7, `root_not_report_root` 1, `unknown_child` 1) |
+| pi | 1.7.0 | `glm-5.3-flash` (Pi `zai` provider) | 8 (8 `replied`) | 8 / 8 Turns | 13.5 (3.5 data, 5.63 `render_widget`, 4.38 `compose_report`) | 28 / 11 / 6 | 8 / 18 / 9 | 8 of 35 `compose_report` calls (0.23) | `WIDGET_INVALID` 11 (`schema-mismatch` `/props/metrics` 6, `component-mismatch` 5); `REPORT_SPEC_INVALID` 10 (`unknown_child` 5, `block_ref_kind_mismatch` 3, `root_not_report_root` 2) |
+
+No `SNAPSHOT_*` refusal on either engine; every observation index was complete. claude's 13 `/props/asOf` mismatches are the model putting `props.asOf` on snapshot-bound finance widgets. The `error` outcomes (pi only) are `isError` results with no JSON body (§8).
+
+Per Turn, elapsed and the report formed (ready / total blocks):
+
+| Scenario | Locale | Turn | claude | pi |
+| --- | --- | --- | --- | --- |
+| single-subject | en | 1 | 62 s, `report` 3/3 | 237 s, `report` 3/3 |
+| single-subject | zh-Hans | 1 | 56 s, `report` 3/3 | 232 s, `report` 3/3 |
+| two-subjects | en | 1 | 168 s, `report` 4/4 | 237 s, `report` 4/4 |
+| two-subjects | zh-Hans | 1 | 145 s, `report` 4/4 | 306 s, `report` 4/4 |
+| dashboard-extension | en | 1 | 155 s, `report` 2/2 | 166 s, `report` 2/2 |
+| dashboard-extension | en | 2 | 194 s, `dashboard` 5/5 | 351 s, `dashboard` 5/5 |
+| dashboard-extension | zh-Hans | 1 | 314 s, `report` 3/3 | 226 s, `report` 2/2 |
+| dashboard-extension | zh-Hans | 2 | 271 s, `dashboard` 6/6 | 332 s, `dashboard` 5/5 |
+
+Every Turn concluded `replied`. Reports held 2–6 blocks, against 3–6 with `glm-5.4` (§10.1).
+
+### 11.2 Remaining allow-list refusals
+
+| Engine | Token | Text | Where | Classification |
+| --- | --- | --- | --- | --- |
+| claude | `5.9%` | "revenue compounded at roughly **5.9% a year**" | narrative | Model error: a computed growth rate |
+| claude | `13,900` | "收入自 **13,900** 增至 **17,480** 百万港元" | narrative | Product gap: `增至` and bold markdown (§11.3 a, b) |
+| claude | `13,900` | "收入 13,900→17,480、净利 980→1,520" | narrative | Model error: no unit; the trend block holds base units |
+| claude | `60` | "近 60 个交易日股价…" | narrative (cited) | Period count in cited text (§11.3 e) |
+| claude | `9` | "自 9/7 的 14.70 回落至 10/2 低点 13.63" | narrative | Product gap: month/day slash date (§11.3 d) |
+| claude | `60` | "Over the 60 sessions to 2026-11-27" | narrative (cited) | Period count in cited text (§11.3 e) |
+| claude | `60` | "的60个交易日里" | narrative (cited) | Period count in cited text (§11.3 e) |
+| pi | `+13.3%` | "HKD 1,930m from HKD 1,702m (+13.3%)" | narrative | Model error: a computed change |
+| pi | `60` | "close the 60-session window at HKD 14.38" | narrative (cited) | Period count in cited text (§11.3 e) |
+| pi | `1.27 倍` | "约为净利润的 1.27 倍" | narrative | Model error: a computed ratio |
+| pi | `980` | "净利润由 980 增至 1520 百万港元" | narrative | Product gap: `增至` (§11.3 a) |
+| pi | `13.6%` | "operating profit grew 13.6%" | narrative | Model error: a computed change |
+| pi | `60` | "60 trading sessions to 2026-11-27" | section description (uncited) | Product gap: `trading sessions` (§11.3 c) |
+| pi | `60` | "近 60 个交易日相对股价表现" | narrative (cited) | Period count in cited text (§11.3 e) |
+| pi | `9310` | "经营现金流由 9310 降至 8904" | callout citing the metric table and relative trend | Model error: no unit, and the figure is in a summary block the callout does not cite |
+
+Totals: claude 7 = 2 model errors, 2 product gaps, 3 cited period counts; pi 8 = 4 model errors, 2 product gaps, 2 cited period counts. No refused token appears in a model-written base widget of its Turn, so O4 would have changed nothing.
+
+### 11.3 New product gaps (not fixed)
+
+Each was checked against `findUnsupportedReportNumber` at `f7021d0b0` with the fixture evidence:
+
+- **a. A verb before 至 breaks the list.** `收入自 13,900 至 17,480 百万港元` passes; `收入自 13,900 增至 17,480 百万港元` and `净利润由 980 增至 1520 百万港元` refuse the first number. `增至`, `升至`, `降至`, `跌至` are the common zh forms of "rose/fell to".
+- **b. Bold markdown breaks the list.** `收入自 **13,900** 至 **17,480** 百万港元` refuses `13,900`, while the same text without `**` passes. Both models bold key figures.
+- **c. `trading sessions` is not a period word.** `PERIOD_AFTER` lists `sessions` and `trading days`, so `60 sessions` passes and `60 trading sessions` is refused in uncited text.
+- **d. Month/day slash dates are not exempt.** `9/7 的 14.70` refuses `9`. L1 exempts `YYYY/MM(/DD)`, `YYYY-MM-DD` and the zh forms, not `M/D`.
+- **e. Period counts in cited text.** The exemption applies only to uncited text (`cited: false`), by design in `f7021d0b0`. 5 of the 15 refusals are a period count in a cited narrative (`近 60 个交易日`, `the 60 sessions`). The number is true (60 price points) but no block displays it. Whether a cited narrative may state the window length is a decision for the Owner, not a defect in the comparator.
+
+### 11.4 Findings
+
+- Allow-list refusal rate: claude 7 of 24 (0.29), pi 8 of 35 (0.23). Excluding the four comparator gaps (a–d): claude 5 of 24, pi 6 of 35. Also excluding cited period counts (e): claude 2 of 24 (0.08), pi 4 of 35 (0.11), all model errors the rule is meant to catch.
+- With `glm-5.3-flash`, schema refusals outnumber allow-list refusals on both engines: claude 17 `WIDGET_INVALID` + 9 `REPORT_SPEC_INVALID`, pi 11 + 10, against 7 and 8 allow-list refusals. Both engines still formed every report.
+- O4: the records still do not argue for reopening it.
