@@ -5170,8 +5170,16 @@ the spec, every other block and every earlier attempt are unchanged, and the
 digest changes. There is no other patch operation.
 
 The golden fixtures (one valid report, one invalid sample per spec rule, the
-number cases and the single-block retry scenario) are in
-`packages/protocol/src/__tests__/report-layout.fixtures.ts`, and the
+number cases and the single-block retry scenario) are published as
+`@byok-sdk/protocol/report-layout/testing`
+(`packages/protocol/src/report-layout-testing.ts`). It is the only copy: every
+L1 host, including downstream ones, imports it and runs it unchanged rather
+than keeping its own. It is for test use only: import it from test code,
+never from runtime code. No runtime entry imports it, so it never reaches a
+runtime bundle, and `report-layout-testing-boundary.test.ts` fails if any
+workspace runtime source imports it. A downstream that resolves
+`@byok-sdk/protocol` only for tests should declare it in `devDependencies`;
+one that already depends on it at runtime needs nothing extra. The
 provider-facing JSON Schema is the golden
 `packages/protocol/src/__tests__/golden/report-layout.schema.json`.
 

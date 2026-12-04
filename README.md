@@ -572,8 +572,9 @@ Third-party dependencies and code-generation evidence follow static dependency e
 | `@byok-sdk/protocol` | Wire schemas and codecs; codegen negative control | `@cfworker/json-schema`, `zod` | allowed | 168860 B |
 | `@byok-sdk/protocol/agent-memory` | Agent memory Host contract; schema-free | — | forbidden | 1560 B |
 | `@byok-sdk/protocol/constants` | Schema-free protocol values | — | forbidden | 10048 B |
-| `@byok-sdk/protocol/package.json` | Package metadata | — | forbidden | 1800 B |
+| `@byok-sdk/protocol/package.json` | Package metadata | — | forbidden | 2086 B |
 | `@byok-sdk/protocol/report-layout` | Report layout layer (dynamic_report.v1): spec, limits, validator, retry, envelope | `zod` | allowed | 18397 B |
+| `@byok-sdk/protocol/report-layout/testing` | Test-only golden fixtures for dynamic_report.v1 (report-layout); never imported by runtime code | — | forbidden | 12511 B |
 | `@byok-sdk/server` | Resident Node server | `@cfworker/json-schema`, `@hono/node-server`, `hono`, `zod` | allowed | 808124 B |
 | `@byok-sdk/server/execution-core` | Host execution core: FIFO, ledger, routines, memory restore | `@cfworker/json-schema`, `zod` | allowed | 403223 B |
 | `@byok-sdk/server/execution-core/canonical` | Worker-safe canonical JSON hash | — | forbidden | 632 B |

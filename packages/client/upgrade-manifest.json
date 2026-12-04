@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "fccaccf178489d3d7088d023438caf627fe9e983ec8e2b04b596cd14e80255a1"
+    "snapshotSha256": "cf48b137a16932bb4262621541439387ffc5cb9e82164e914507a1b1c4ad0eee"
   },
   "configFields": {
     "status": "tracked",
@@ -260,6 +260,24 @@
         "export:@byok-sdk/protocol/report-layout#utf8Bytes",
         "export:@byok-sdk/protocol/report-layout#validateReportLayout"
       ]
+    },
+    {
+      "id": "report-layout-testing-entry",
+      "impact": "additive",
+      "summary": "The new @byok-sdk/protocol/report-layout/testing entry publishes the dynamic_report.v1 golden fixtures (#2704), the single copy every L1 host runs unchanged. Test use only: import it from test code, never from runtime code; no runtime entry imports it. Nothing existing changes.",
+      "migration": "docs/spec.md#dynamic-report-layout-2704",
+      "items": [
+        "entry:@byok-sdk/protocol/report-layout/testing",
+        "export:@byok-sdk/protocol/report-layout/testing#EVIDENCE",
+        "export:@byok-sdk/protocol/report-layout/testing#INVALID_CASES",
+        "export:@byok-sdk/protocol/report-layout/testing#InvalidCase",
+        "export:@byok-sdk/protocol/report-layout/testing#NO_READY_ATTEMPTS",
+        "export:@byok-sdk/protocol/report-layout/testing#NUMBER_CASES",
+        "export:@byok-sdk/protocol/report-layout/testing#NumberCase",
+        "export:@byok-sdk/protocol/report-layout/testing#RETRY_SCENARIO",
+        "export:@byok-sdk/protocol/report-layout/testing#SUBJECT_CODES",
+        "export:@byok-sdk/protocol/report-layout/testing#VALID_SPEC"
+      ]
     }
   ],
   "changes": [
@@ -300,6 +318,11 @@
       "item": "entry:@byok-sdk/protocol/report-layout",
       "change": "added",
       "entry": "report-layout-entry"
+    },
+    {
+      "item": "entry:@byok-sdk/protocol/report-layout/testing",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration#BotCollaboration",
@@ -900,6 +923,51 @@
       "item": "export:@byok-sdk/protocol/report-layout#validateReportLayout",
       "change": "added",
       "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#EVIDENCE",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#INVALID_CASES",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#InvalidCase",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#NO_READY_ATTEMPTS",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#NUMBER_CASES",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#NumberCase",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#RETRY_SCENARIO",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#SUBJECT_CODES",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#VALID_SPEC",
+      "change": "added",
+      "entry": "report-layout-testing-entry"
     }
   ]
 }

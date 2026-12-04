@@ -23,7 +23,7 @@ import {
   RETRY_SCENARIO,
   SUBJECT_CODES,
   VALID_SPEC,
-} from "./report-layout.fixtures";
+} from "../report-layout-testing";
 
 function hooks(evidence: Readonly<Record<string, readonly ReportEvidenceNumber[]>> = EVIDENCE, forbidden: readonly string[] = []): ReportValidationHooks {
   return {

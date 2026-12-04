@@ -1,8 +1,14 @@
 /**
- * Golden fixtures for `dynamic_report.v1`. Every host that implements L1 runs
- * these unchanged: one valid report, one invalid sample per spec rule, the
- * number allow-list cases, and the single-block retry scenario (one block
+ * Golden fixtures for `dynamic_report.v1` (L1), published as
+ * `@byok-sdk/protocol/report-layout/testing`. Every host that implements L1
+ * runs these unchanged: one valid report, one invalid sample per spec rule,
+ * the number allow-list cases, and the single-block retry scenario (one block
  * ready, one failed on its first attempt, retry only the failed one).
+ *
+ * TEST USE ONLY. Import this entry from test code, never from runtime code.
+ * It is a separate entry point that no runtime entry imports, so it never
+ * reaches a runtime bundle. This module is the single copy of the fixtures:
+ * hosts import it rather than keeping their own.
  */
 import type {
   ReportBlockAttempt,
@@ -10,7 +16,7 @@ import type {
   ReportLayoutError,
   ReportLayoutSpec,
   ReportRetryRule,
-} from "../report-layout";
+} from "./report-layout.js";
 
 const DIGEST_A = "a".repeat(64);
 const DIGEST_B = "b".repeat(64);

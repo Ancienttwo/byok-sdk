@@ -2757,7 +2757,7 @@
     "kind": "exports",
     "policy": {
       "purpose": "Package metadata",
-      "budgetBytes": 1800,
+      "budgetBytes": 2086,
       "zod": false,
       "codegen": false,
       "nodeBuiltins": {
@@ -2835,6 +2835,39 @@
           "rule": "Function reference"
         }
       ]
+    }
+  },
+  "@byok-sdk/protocol/report-layout/testing": {
+    "kind": "exports",
+    "policy": {
+      "purpose": "Test-only golden fixtures for dynamic_report.v1 (report-layout); never imported by runtime code",
+      "budgetBytes": 12511,
+      "zod": false,
+      "codegen": false,
+      "nodeBuiltins": {
+        "workspace": false,
+        "thirdParty": false
+      },
+      "thirdParty": []
+    },
+    "facts": {
+      "target": "packages/protocol/dist/report-layout-testing.js",
+      "conditions": [
+        "import"
+      ],
+      "types": [
+        "packages/protocol/dist/report-layout-testing.d.ts"
+      ],
+      "bareImports": [],
+      "lazyImports": [],
+      "thirdParty": [],
+      "unavailableOptional": [],
+      "opaqueImports": [],
+      "nodeBuiltins": {
+        "workspace": [],
+        "thirdParty": []
+      },
+      "codegen": []
     }
   },
   "@byok-sdk/server": {

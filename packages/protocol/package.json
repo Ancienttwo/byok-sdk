@@ -37,6 +37,10 @@
     "./report-layout": {
       "types": "./dist/report-layout.d.ts",
       "import": "./dist/report-layout.js"
+    },
+    "./report-layout/testing": {
+      "types": "./dist/report-layout-testing.d.ts",
+      "import": "./dist/report-layout-testing.js"
     }
   },
   "files": [

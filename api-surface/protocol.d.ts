@@ -626,6 +626,16 @@
 //   retryReportBlock -> dist/report-layout.d.ts
 //   utf8Bytes -> dist/report-layout.d.ts
 //   validateReportLayout -> dist/report-layout.d.ts
+// entry @byok-sdk/protocol/report-layout/testing
+//   EVIDENCE -> dist/report-layout-testing.d.ts
+//   INVALID_CASES -> dist/report-layout-testing.d.ts
+//   InvalidCase -> dist/report-layout-testing.d.ts
+//   NO_READY_ATTEMPTS -> dist/report-layout-testing.d.ts
+//   NUMBER_CASES -> dist/report-layout-testing.d.ts
+//   NumberCase -> dist/report-layout-testing.d.ts
+//   RETRY_SCENARIO -> dist/report-layout-testing.d.ts
+//   SUBJECT_CODES -> dist/report-layout-testing.d.ts
+//   VALID_SPEC -> dist/report-layout-testing.d.ts
 // ==== @byok-sdk/protocol dist/agent-egress.d.ts ====
 import { z } from 'zod';
 export declare const AGENT_MESSAGE_DRAFT_FRAME_MAX_BYTES: number;
@@ -7114,6 +7124,90 @@ export type ReportTokenUnit = "none" | "percent" | "multiple" | "scaled";
 export declare function extractReportNumbers(text: string, context: Pick<ReportNumberContext, "subjectCodes" | "subjectCount">): ReportNumberToken[];
 export declare function reportNumberMatches(token: ReportNumberToken, evidence: ReportEvidenceNumber): boolean;
 export declare function findUnsupportedReportNumber(text: string, context: ReportNumberContext): ReportNumberToken | null;
+// ==== @byok-sdk/protocol dist/report-layout-testing.d.ts ====
+import type { ReportBlockAttempt, ReportEvidenceNumber, ReportLayoutError, ReportLayoutSpec } from "./report-layout.js";
+export declare const VALID_SPEC: ReportLayoutSpec;
+export declare const SUBJECT_CODES: readonly ["00700"];
+export declare const EVIDENCE: Readonly<Record<string, readonly ReportEvidenceNumber[]>>;
+// support
+type Mutate = (spec: ReportLayoutSpec) => unknown;
+export interface InvalidCase {
+    name: string;
+    build: Mutate;
+    expected: ReportLayoutError;
+    forbidden?: readonly string[];
+    evidence?: Readonly<Record<string, readonly ReportEvidenceNumber[]>>;
+}
+export declare const INVALID_CASES: readonly InvalidCase[];
+export interface NumberCase {
+    text: string;
+    evidence: readonly ReportEvidenceNumber[];
+    unsupported: string | null;
+}
+export declare const NUMBER_CASES: readonly NumberCase[];
+export declare const RETRY_SCENARIO: {
+    readonly reportId: "report:turn_1:tool:3:call_compose";
+    readonly firstAttempts: {
+        b_revenue: {
+            attemptId: string;
+            status: "ready";
+            ref: string;
+            snapshot: {
+                ref: string;
+                digest: string;
+            };
+            asOf: string;
+        };
+        b_margin: {
+            attemptId: string;
+            status: "failed";
+            ref: string;
+            code: string;
+        };
+    };
+    readonly retry: {
+        readonly blockId: "b_margin";
+        readonly attempt: {
+            attemptId: string;
+            status: "ready";
+            ref: string;
+            snapshot: {
+                ref: string;
+                digest: string;
+            };
+            asOf: string;
+            staleDatasets: string[];
+        };
+    };
+    readonly expectedBefore: {
+        readonly status: "completed";
+        readonly readyBlockCount: 1;
+        readonly degradedBlockCount: 1;
+    };
+    readonly expectedAfter: {
+        readonly status: "completed";
+        readonly readyBlockCount: 2;
+        readonly degradedBlockCount: 0;
+    };
+    readonly rejected: ({
+        blockId: string;
+        attemptId: string;
+        rule: "block_ready";
+    } | {
+        blockId: string;
+        attemptId: string;
+        rule: "unknown_block";
+    } | {
+        blockId: string;
+        attemptId: string;
+        rule: "duplicate_attempt";
+    } | {
+        blockId: string;
+        attemptId: null;
+        rule: "binding_unavailable";
+    })[];
+};
+export declare const NO_READY_ATTEMPTS: Record<string, ReportBlockAttempt>;
 // ==== @byok-sdk/protocol dist/report-layout.d.ts ====
 import { z } from "zod";
 import { type ReportEvidenceNumber } from "./report-layout-numbers.js";
