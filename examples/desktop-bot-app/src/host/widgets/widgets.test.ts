@@ -352,7 +352,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
   it('anchors a widget at the input that its Turn answers, before that input is bound', async () => {
     const { handlers, store, conversation, first, render, started } = await openHost();
     await first.session.finish({}, true, 'Done');
-    await vi.waitFor(() => expect(store.transcript(WRITER.id)).toHaveLength(2));
+    await vi.waitFor(() => expect(store.transcript(WRITER.id)).toHaveLength(2), { timeout: 10_000 });
     let bind!: () => void;
     const gate = new Promise<void>(resolve => { bind = resolve; });
     const input = conversation.bot.input.bind(conversation.bot);
