@@ -2,14 +2,18 @@ import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { SQLITE_USER_OBJECT, sqliteOpenPath } from '@byok-sdk/core/sqlite-node';
 import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
+import { reportPayload } from '@byok-sdk/protocol/report-layout';
 import { checkWidgetAction, widgetActionText } from '../../widgets/actions.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import { BASE_PROPS, FINANCE_SNAPSHOTS, isPlainObject, type ModelArgs } from '../../widgets/spec.ts';
-import type { BaseItem, FinanceItem, HostItem, RenderWidgetResult, WidgetErrorCode, WidgetFailure, WidgetOutcome } from '../../widgets/types.ts';
+import type { BaseItem, FinanceItem, HostItem, RenderWidgetResult, ReportToolOutcome, ToolFailure, WidgetOutcome } from '../../widgets/types.ts';
 import { buildWidgetItem } from '../../widgets/validate.ts';
-import type { BotProfile, BotRow, InputEntry, Roster, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission, WidgetCaller, WidgetRecord } from './types.ts';
+import type {
+  BotProfile, BotRow, InputEntry, ReportItemCopy, ReportItemId, ReportRecord, Roster, StagedReport, TranscriptEntry, TurnProjection, TurnRecord,
+  WidgetActionSubmission, WidgetCaller, WidgetRecord, WidgetSource,
+} from './types.ts';
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const WIDGETS = `
 INSERT INTO meta (key, value) VALUES ('widget_seq', 0);
 CREATE TABLE widgets (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL,
@@ -24,6 +28,15 @@ CREATE TABLE widget_actions (
   PRIMARY KEY (widget_id, action)
 ) STRICT;
 `;
+/** ADR-056 D5: one row per accepted report. `payload` is the L1 `ReportPayload`; `items` the copies its ready attempts pin. */
+const REPORTS = `
+INSERT INTO meta (key, value) VALUES ('report_seq', 0);
+CREATE TABLE reports (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL,
+  anchor INTEGER NOT NULL CHECK (anchor >= 0), rev INTEGER NOT NULL CHECK (rev >= 1),
+  payload TEXT NOT NULL, subjects TEXT NOT NULL, items TEXT NOT NULL) STRICT;
+CREATE INDEX reports_bot ON reports (bot_id, id);
+CREATE INDEX reports_turn ON reports (turn_id);
+`;
 const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT;
 CREATE TABLE bots (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, persona TEXT NOT NULL, model TEXT NOT NULL,
@@ -36,7 +49,8 @@ CREATE TABLE turns (turn_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, root TEXT NO
 CREATE INDEX turns_bot ON turns (bot_id, seq);
 INSERT INTO meta (key, value) VALUES ('schema', ${SCHEMA_VERSION}), ('team_revision', 0);
 ${WIDGETS}
-${WIDGET_ACTIONS}`;
+${WIDGET_ACTIONS}
+${REPORTS}`;
 /** Each step upgrades from its key to the next version. */
 const MIGRATIONS = {
   1: `
@@ -53,6 +67,9 @@ const MIGRATIONS = {
   4: `
     ALTER TABLE bots ADD COLUMN dreaming INTEGER NOT NULL DEFAULT 1;
     UPDATE meta SET value = 5 WHERE key = 'schema';
+  `,
+  5: `${REPORTS}
+    UPDATE meta SET value = 6 WHERE key = 'schema';
   `,
 } as const;
 
@@ -93,11 +110,10 @@ function assertSupportedStore(db: DatabaseSync, file: string): 'empty' | keyof t
   if (objects.n === 0) return 'empty';
   const meta = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).get();
   if (meta === undefined) throw new StoreFormatError(`Host store ${file} holds tables but no schema version`);
-  const version = db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value: number } | undefined;
-  if (version?.value !== 1 && version?.value !== 2 && version?.value !== 3 && version?.value !== 4 && version?.value !== SCHEMA_VERSION) {
-    throw new StoreFormatError(`Host store ${file} has schema ${String(version?.value)}; this Host reads 1, 2, 3, 4 or ${SCHEMA_VERSION}`);
-  }
-  return version.value;
+  const version = (db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value: number } | undefined)?.value;
+  if (version === SCHEMA_VERSION || (version !== undefined && Object.hasOwn(MIGRATIONS, version))) return version as keyof typeof MIGRATIONS | typeof SCHEMA_VERSION;
+  const readable = [...Object.keys(MIGRATIONS), String(SCHEMA_VERSION)];
+  throw new StoreFormatError(`Host store ${file} has schema ${String(version)}; this Host reads ${readable.slice(0, -1).join(', ')} or ${readable.at(-1)}`);
 }
 
 type BotRecord = Omit<BotProfile, 'toolsets' | 'skills' | 'dreaming'> & { archived: number; toolsets: string; skills: string; dreaming: number };
@@ -180,12 +196,40 @@ function widgetOf(row: WidgetRow): WidgetRecord {
   return { anchor: row.anchor, item: item as unknown as HostItem };
 }
 
+interface ReportRow { id: number; bot_id: string; turn_id: string; anchor: number; rev: number; payload: string; subjects: string; items: string }
+
+const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every(entry => typeof entry === 'string');
+const isCopies = (value: unknown): value is ReportItemCopy[] => Array.isArray(value)
+  && value.every(copy => isPlainObject(copy) && typeof copy.ref === 'string' && Object.hasOwn(copy, 'item') && Object.keys(copy).length === 2);
+
+/** A stored report: its payload must be an L1 payload under this row's id. */
+function reportOf(row: ReportRow): ReportRecord {
+  let payload: unknown, subjects: unknown, items: unknown;
+  try {
+    [payload, subjects, items] = [JSON.parse(row.payload), JSON.parse(row.subjects), JSON.parse(row.items)];
+  } catch {
+    throw new StoreFormatError(`Invalid JSON for report ${row.id}`);
+  }
+  const parsed = reportPayload.safeParse(payload);
+  if (!parsed.success || parsed.data.reportId !== `r${row.id}` || !Number.isSafeInteger(row.rev) || row.rev < 1
+    || !isStrings(subjects) || !isCopies(items)) {
+    throw new StoreFormatError(`Invalid report ${row.id}`);
+  }
+  return { id: `r${row.id}`, botId: row.bot_id, turnId: row.turn_id, anchor: row.anchor, rev: row.rev, payload: parsed.data, subjects, items };
+}
+
+/** The row id of a well-formed `r<n>` key, or undefined. */
+function reportRowId(key: string): number | undefined {
+  const id = Number(key.slice(1));
+  return key.startsWith('r') && Number.isSafeInteger(id) && `r${id}` === key ? id : undefined;
+}
+
 /** A refusal that only Host state decides, in the shape of the validator's refusals. */
-export function refuseWidget(error: WidgetErrorCode, keyword: string, pointer: string, message: string): { ok: false; failure: WidgetFailure } {
+export function refuseCall<E extends string>(error: E, keyword: string, pointer: string, message: string): { ok: false; failure: ToolFailure<E> } {
   return { ok: false, failure: { error, reason: keyword, issues: [{ pointer, keyword, message }], truncated: false } };
 }
 
-export const widgetTaskInactive = () => refuseWidget('WIDGET_TASK_INACTIVE', 'task-inactive', '', 'This task can no longer render widgets');
+export const widgetTaskInactive = () => refuseCall('WIDGET_TASK_INACTIVE', 'task-inactive', '', 'This task can no longer use the widget toolset');
 
 /**
  * The Host store (#1499 s1.4): the app's own SQLite with the roster and its revision, the transcript, the
@@ -452,48 +496,59 @@ export class HostStore {
    * last check and this call.
    */
   writeWidget(args: ModelArgs, caller: WidgetCaller, payload?: unknown): WidgetOutcome<RenderWidgetResult> {
-    // `send` binds an input only after K8's drain, so a running Turn may have none yet. The lookup comes before BEGIN
-    // because it can wait for the `k8.sqlite` lock, and this way it does not hold the write lock of this store.
-    const asking = args.replaces === undefined ? caller.activeTurn() : undefined;
-    const unbound = asking?.source === 'user' && this.boundSeq(asking.id) === undefined
-      ? this.unboundInputs().find(input => input.botId === asking.botId && caller.inputRoot(input.actionId, input.botId) === asking.id)
-      : undefined;
+    const unboundSeq = args.replaces === undefined ? this.unboundSeq(caller) : undefined;
     return this.transaction(() => {
       const turn = caller.activeTurn();
       if (!turn) return widgetTaskInactive();
       return args.replaces === undefined
-        ? this.addWidget(args, turn, unbound?.seq, payload)
+        ? this.addWidget(args, turn, unboundSeq, payload)
         : this.replaceWidget(args, turn.botId, Number(args.replaces.slice(1)), payload);
     });
+  }
+
+  /**
+   * The `seq` of the input that the caller's user Turn answers while K8 has not bound it: `send` binds an input only
+   * after K8's drain, so a running Turn may have none yet. Call it before BEGIN: the lookup can wait for the
+   * `k8.sqlite` lock, and this way it does not hold the write lock of this store.
+   */
+  private unboundSeq(caller: WidgetCaller): number | undefined {
+    const asking = caller.activeTurn();
+    if (asking?.source !== 'user' || this.boundSeq(asking.id) !== undefined) return undefined;
+    return this.unboundInputs().find(input => input.botId === asking.botId && caller.inputRoot(input.actionId, input.botId) === asking.id)?.seq;
+  }
+
+  /** The anchor base of a Turn's widgets and report (ADR-053 D2): its input, else the Bot's latest entry. */
+  private turnAnchor(turn: { id: string; botId: string }, unboundSeq: number | undefined): number {
+    const last = this.db.prepare(`SELECT COALESCE(MAX(seq), 0) AS seq FROM entries WHERE bot_id = ?`).get(turn.botId) as { seq: number };
+    return this.boundSeq(turn.id) ?? unboundSeq ?? last.seq;
   }
 
   private addWidget(args: ModelArgs, turn: { id: string; botId: string }, unboundSeq: number | undefined, payload: unknown): WidgetOutcome<RenderWidgetResult> {
     const { n } = this.db.prepare(`SELECT count(*) AS n FROM widgets WHERE turn_id = ?`).get(turn.id) as { n: number };
     if (n >= WIDGET_LIMITS.widgetsPerTurn) {
-      return refuseWidget('WIDGET_TURN_LIMIT', 'widgets-per-turn', '', `This turn already has ${WIDGET_LIMITS.widgetsPerTurn} widgets`);
+      return refuseCall('WIDGET_TURN_LIMIT', 'widgets-per-turn', '', `This turn already has ${WIDGET_LIMITS.widgetsPerTurn} widgets`);
     }
     const { value } = this.db.prepare(`SELECT value FROM meta WHERE key = 'widget_seq'`).get() as { value: number };
     const id = value + 1;
     const built = buildWidgetItem(args, { id: `w${id}`, rev: 1 }, payload);
     if (!built.ok) return built;
-    const last = this.db.prepare(`SELECT COALESCE(MAX(seq), 0) AS seq FROM entries WHERE bot_id = ?`).get(turn.botId) as { seq: number };
     this.db.prepare(`UPDATE meta SET value = ? WHERE key = 'widget_seq'`).run(id);
     this.db.prepare(`INSERT INTO widgets (id, bot_id, turn_id, anchor, item) VALUES (?, ?, ?, ?, ?)`)
-      .run(id, turn.botId, turn.id, this.boundSeq(turn.id) ?? unboundSeq ?? last.seq, JSON.stringify(built.value));
+      .run(id, turn.botId, turn.id, this.turnAnchor(turn, unboundSeq), JSON.stringify(built.value));
     return { ok: true, value: { id: built.value.id, rev: 1 } };
   }
 
   private replaceWidget(args: ModelArgs, botId: string, id: number, payload: unknown): WidgetOutcome<RenderWidgetResult> {
     const row = this.db.prepare(`SELECT * FROM widgets WHERE id = ? AND bot_id = ?`).get(id, botId) as WidgetRow | undefined;
     if (!row || row.anchor < this.clearSeq(botId)) {
-      return refuseWidget('WIDGET_NOT_FOUND', 'not-found', '/replaces', 'No widget that this Bot can replace has this id');
+      return refuseCall('WIDGET_NOT_FOUND', 'not-found', '/replaces', 'No widget that this Bot can replace has this id');
     }
     const { item } = widgetOf(row);
     if (item.component !== args.component) {
-      return refuseWidget('WIDGET_INVALID', 'component-mismatch', '/component', `The replaced widget is a ${item.component}`);
+      return refuseCall('WIDGET_INVALID', 'component-mismatch', '/component', `The replaced widget is a ${item.component}`);
     }
     if (item.rev >= WIDGET_LIMITS.revsPerWidget) {
-      return refuseWidget('WIDGET_TURN_LIMIT', 'revs-per-widget', '/replaces', `This widget already has ${WIDGET_LIMITS.revsPerWidget} revs`);
+      return refuseCall('WIDGET_TURN_LIMIT', 'revs-per-widget', '/replaces', `This widget already has ${WIDGET_LIMITS.revsPerWidget} revs`);
     }
     const built = buildWidgetItem(args, { id: item.id, rev: item.rev + 1 }, payload);
     if (!built.ok) return built;
@@ -512,6 +567,77 @@ export class HostStore {
       const record = widgetOf(row);
       const acceptedActions = (JSON.parse(row.accepted_actions) as string[]).map(action => JSON.parse(action) as string);
       return acceptedActions.length === 0 ? record : { ...record, item: { ...record.item, acceptedActions } };
+    });
+  }
+
+  /**
+   * A widget as a report block may cite it (ADR-056 D3): its Turn, whether a clear folded it, and its current item.
+   * Undefined when the Bot has no widget with this id.
+   */
+  widgetSource(botId: string, widgetId: string): WidgetSource | undefined {
+    const id = Number(widgetId.slice(1));
+    if (!widgetId.startsWith('w') || !Number.isSafeInteger(id) || `w${id}` !== widgetId) return undefined;
+    const row = this.db.prepare(`SELECT * FROM widgets WHERE id = ? AND bot_id = ?`).get(id, botId) as (WidgetRow & { turn_id: string }) | undefined;
+    if (!row) return undefined;
+    return { turnId: row.turn_id, folded: row.anchor < this.clearSeq(botId), item: widgetOf(row).item };
+  }
+
+  /**
+   * Writes one accepted `compose_report` call (ADR-056 D3, D5): K8's check, the per-Turn quota, the report's id, then
+   * `stage`, which forms the payload under that id and may still refuse. A refusal writes nothing and uses no id. The
+   * caller must not await between its last check and this call.
+   */
+  writeReport(caller: WidgetCaller, stage: (id: ReportItemId) => ReportToolOutcome<StagedReport>): ReportToolOutcome<{ id: ReportItemId }> {
+    const unboundSeq = this.unboundSeq(caller);
+    return this.transaction(() => {
+      const turn = caller.activeTurn();
+      if (!turn) return widgetTaskInactive();
+      const { n } = this.db.prepare(`SELECT count(*) AS n FROM reports WHERE turn_id = ?`).get(turn.id) as { n: number };
+      if (n >= WIDGET_LIMITS.reportsPerTurn) {
+        return refuseCall('REPORT_TURN_LIMIT', 'reports-per-turn', '', `This turn already has ${WIDGET_LIMITS.reportsPerTurn} report`);
+      }
+      const { value } = this.db.prepare(`SELECT value FROM meta WHERE key = 'report_seq'`).get() as { value: number };
+      const id: ReportItemId = `r${value + 1}`;
+      const staged = stage(id);
+      if (!staged.ok) return staged;
+      const { payload, subjects, items } = staged.value;
+      if (payload.reportId !== id) throw new Error(`A staged report must carry its id ${id}`);
+      this.db.prepare(`UPDATE meta SET value = ? WHERE key = 'report_seq'`).run(value + 1);
+      this.db.prepare(`INSERT INTO reports (id, bot_id, turn_id, anchor, rev, payload, subjects, items) VALUES (?, ?, ?, ?, 1, ?, ?, ?)`)
+        .run(value + 1, turn.botId, turn.id, this.turnAnchor(turn, unboundSeq), JSON.stringify(payload), JSON.stringify(subjects), JSON.stringify(items));
+      return { ok: true, value: { id } };
+    });
+  }
+
+  /** One report of a Bot, or undefined when the Bot has no report under this key. */
+  report(botId: string, key: string): ReportRecord | undefined {
+    const id = reportRowId(key);
+    if (id === undefined) return undefined;
+    const row = this.db.prepare(`SELECT * FROM reports WHERE id = ? AND bot_id = ?`).get(id, botId) as ReportRow | undefined;
+    return row && reportOf(row);
+  }
+
+  /** The Bot's reports in the order of their numeric ids. */
+  reports(botId: string): ReportRecord[] {
+    return (this.db.prepare(`SELECT * FROM reports WHERE bot_id = ? ORDER BY id`).all(botId) as unknown as ReportRow[]).map(reportOf);
+  }
+
+  /**
+   * Replaces a report's payload and copies with what `stage` makes of the stored report, and adds one to its rev, in one
+   * transaction (ADR-056 D4). `stage` may refuse; then nothing changes. Undefined when the Bot has no such report.
+   */
+  updateReport<R>(botId: string, key: string, stage: (record: ReportRecord) => { ok: true; value: Pick<ReportRecord, 'payload' | 'items'> } | { ok: false; refusal: R }):
+    { ok: true; rev: number } | { ok: false; refusal: R } | undefined {
+    return this.transaction(() => {
+      const record = this.report(botId, key);
+      if (!record) return undefined;
+      const staged = stage(record);
+      if (!staged.ok) return staged;
+      if (staged.value.payload.reportId !== record.id) throw new Error(`A staged report must keep its id ${record.id}`);
+      const rev = record.rev + 1;
+      this.db.prepare(`UPDATE reports SET rev = ?, payload = ?, items = ? WHERE id = ?`)
+        .run(rev, JSON.stringify(staged.value.payload), JSON.stringify(staged.value.items), reportRowId(record.id)!);
+      return { ok: true, rev };
     });
   }
 

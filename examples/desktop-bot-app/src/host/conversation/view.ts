@@ -1,7 +1,8 @@
 import type { CollaborationState, Turn } from '@byok-sdk/bot-collaboration/host-kit';
+import type { REPORT_LAYOUT_SCHEMA_VERSION, ReportEnvelope } from '@byok-sdk/protocol/report-layout';
 import type { WidgetItemId } from '../../widgets/spec.ts';
 import type { HostItem } from '../../widgets/types.ts';
-import type { BotRow, TranscriptEntry, TurnRecord, WidgetRecord } from '../store/types.ts';
+import type { BotRow, ReportItemId, TranscriptEntry, TurnRecord, WidgetRecord } from '../store/types.ts';
 import type { InlineApproval } from '../task-links.ts';
 
 export type { InlineApproval };
@@ -89,7 +90,27 @@ export type ConversationItem =
   | { readonly kind: 'ended'; readonly key: string; readonly folded: boolean; readonly end: TurnEnd }
   | { readonly kind: 'question'; readonly key: string; readonly id: string; readonly question: Question['value']; readonly answer?: string }
   /** The key is the widget's id. It stays the same when a `replaces` writes a new rev. */
-  | (HostItem & { readonly key: WidgetItemId; readonly folded: boolean });
+  | (HostItem & { readonly key: WidgetItemId; readonly folded: boolean })
+  | ReportItem;
+
+/**
+ * One report (ADR-056 D5): its L1 envelope and the Host-stamped rev, under the report's `r<n>` key, which a retry keeps.
+ * The payload is not here: `k8.report` reads it.
+ */
+export interface ReportItem {
+  readonly kind: 'report';
+  readonly key: ReportItemId;
+  readonly rev: number;
+  readonly schemaVersion: typeof REPORT_LAYOUT_SCHEMA_VERSION;
+  readonly envelope: ReportEnvelope;
+  readonly folded: boolean;
+}
+
+/** A stored report as the view places it: its anchor base and the item without its fold state. */
+export interface ReportPlacement {
+  readonly anchor: number;
+  readonly item: Omit<ReportItem, 'folded'>;
+}
 
 export interface ConversationView {
   readonly botId: string;
@@ -176,6 +197,8 @@ export interface ConversationSources {
   readonly questions: readonly Question[];
   /** The store's widgets of the Bot, in the order of their numeric ids. */
   readonly widgets: readonly WidgetRecord[];
+  /** The store's reports of the Bot, in the order of their numeric ids. */
+  readonly reports: readonly ReportPlacement[];
   readonly drafts: ReadonlyMap<string, Draft>;
   /** Server display reasons of ended Turns' tasks, by Turn id. */
   readonly taskReasons: ReadonlyMap<string, string>;
@@ -186,8 +209,8 @@ export interface ConversationSources {
 /**
  * The transcript in commit order with each Turn's status at its place: after the input it answers, else at the store
  * position of its record, else at the end. A widget follows the status row at its stored anchor, before a question or
- * a reply. Rows above the latest clear are folded, never dropped: a widget folds by its anchor, so one that an earlier
- * input's Turn adds after the clear starts folded.
+ * a reply; a report follows the widgets at its anchor. Rows above the latest clear are folded, never dropped: a widget or
+ * report folds by its anchor, so one that an earlier input's Turn adds after the clear starts folded.
  */
 export function conversationItems(botId: string, sources: ConversationSources): ConversationView {
   const inputSeq = new Map<string, number>();
@@ -225,6 +248,10 @@ export function conversationItems(botId: string, sources: ConversationSources): 
   // The sort is stable, so widgets at one anchor keep their numeric order.
   for (const { anchor, item } of sources.widgets) {
     placed.push({ at: after(anchor) + 0.125, item: { ...item, key: item.id, folded: anchor < epoch } });
+  }
+  // A report follows every widget of its Turn and precedes its question and reply (ADR-056 D5).
+  for (const { anchor, item } of sources.reports) {
+    placed.push({ at: after(anchor) + 0.1875, item: { ...item, folded: anchor < epoch } });
   }
   return {
     botId,

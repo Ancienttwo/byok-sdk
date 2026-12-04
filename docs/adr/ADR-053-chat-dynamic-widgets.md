@@ -578,5 +578,5 @@ O1–O4 已由 Owner 于 2026-11-27 裁定（[决议记录](https://github.com/A
 
 依据：Owner 2026-12-04 对 ADR-056 §5 O2–O11 的决定（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7400089625)）中的 O7 与 O10。
 
-- D6（O10）：失败码只有一种格式，即 L1 的块失败格式 `/^[A-Z][A-Z0-9_]{2,63}$/`。D6 表中的十个码改为大写（`widget_invalid` → `WIDGET_INVALID`，`snapshot_ref_unavailable` → `SNAPSHOT_REF_UNAVAILABLE`，其余同理），本 ADR 各节对这些码的引用一并改为大写。写入研报块尝试时不做大小写映射。代码（`src/widgets/types.ts` 的 `WidgetErrorCode` 及其全部用处与 fixture）在 ADR-056 的 Host 切片中一次改完，在此之前代码仍是小写。
+- D6（O10）：失败码只有一种格式，即 L1 的块失败格式 `/^[A-Z][A-Z0-9_]{2,63}$/`。D6 表中的十个码改为大写（`widget_invalid` → `WIDGET_INVALID`，`snapshot_ref_unavailable` → `SNAPSHOT_REF_UNAVAILABLE`，其余同理），本 ADR 各节对这些码的引用一并改为大写。写入研报块尝试时不做大小写映射。代码（`src/widgets/types.ts` 的 `WidgetErrorCode` 及其全部用处与 fixture）已在 ADR-056 的 Host 切片中一次改完。
 - D7.2、D7.3、D7.4（O7）：缺失值显示为空，读屏读作「无数值」，取代原来的 `—`。widget 卡片与研报一致。渲染与测试（`nsh-app/src/features/conversation/widgets/data.ts:34`、`nsh-app/src/features/conversation/finance/format.ts:25`、`nsh-app/src/features/conversation/finance/data.ts:17` 及其测试）在 ADR-056 的 nsh-app 切片中修改。

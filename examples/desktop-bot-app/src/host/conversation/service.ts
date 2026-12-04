@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { TurnCancelResult } from '@byok-sdk/bot-collaboration/host-kit';
 import { RequiredSkillsSchema } from '@byok-sdk/protocol';
+import { buildReportEnvelope, REPORT_LIMITS, REPORT_LAYOUT_SCHEMA_VERSION, utf8Bytes } from '@byok-sdk/protocol/report-layout';
 import type { ByokServer } from '@byok-sdk/server';
 import type { BotSkillRefusal, BotToolsetRefusal } from '../../bridge/domains/k8.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
@@ -13,7 +14,9 @@ import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
 import { DraftFollowers, type DraftTarget } from './drafts.ts';
 import { readMemoryFiles } from './memory.ts';
 import type { BotMemory, ConversationSnapshot } from './types.ts';
-import { botPreview, botViews, conversationItems, openTurns, showsEnd, turnEnd, type BotPreview, type ConversationView, type WorkingTask } from './view.ts';
+import {
+  botPreview, botViews, conversationItems, openTurns, showsEnd, turnEnd, type BotPreview, type ConversationView, type ReportPlacement, type WorkingTask,
+} from './view.ts';
 
 export type { ConversationSnapshot };
 
@@ -130,7 +133,7 @@ export class ConversationService {
         });
       }
       conversation = conversationItems(selected.id, {
-        entries: this.#store.transcript(selected.id), ended, open, widgets: this.#store.widgets(selected.id),
+        entries: this.#store.transcript(selected.id), ended, open, widgets: this.#store.widgets(selected.id), reports: await this.#reports(selected.id),
         questions: Object.values(state.questions).filter(question => state.turns[question.turnId]?.botId === selected.id),
         drafts: this.#drafts.drafts(), taskReasons, tasks,
       });
@@ -264,6 +267,18 @@ export class ConversationService {
       },
       nextDream: null,
     };
+  }
+
+  /**
+   * The Bot's reports with their L1 envelopes, built from the stored payloads. An envelope over L1's 2 KiB is a Host
+   * defect (ADR-056 D3).
+   */
+  async #reports(botId: string): Promise<ReportPlacement[]> {
+    return Promise.all(this.#store.reports(botId).map(async report => {
+      const envelope = await buildReportEnvelope(report.payload, report.subjects);
+      if (utf8Bytes(JSON.stringify(envelope)) > REPORT_LIMITS.maxEnvelopeBytes) throw new Error(`The envelope of report ${report.id} is over ${REPORT_LIMITS.maxEnvelopeBytes} bytes`);
+      return { anchor: report.anchor, item: { kind: 'report' as const, key: report.id, rev: report.rev, schemaVersion: REPORT_LAYOUT_SCHEMA_VERSION, envelope } };
+    }));
   }
 
   /** Each Bot's rail preview: its latest entry, or a later Turn that ended with a status row once its end time is known. */

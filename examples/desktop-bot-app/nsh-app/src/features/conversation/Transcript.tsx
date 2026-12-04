@@ -239,6 +239,9 @@ function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner }) {
       return <QuestionRow item={props.item as () => Item<"question">} />;
     case "widget":
       return <WidgetRow item={props.item as () => Item<"widget">} owner={props.owner} />;
+    case "report":
+      // ADR-056 slice 3 renders a report from its envelope; until then the row is empty.
+      return null;
   }
 }
 

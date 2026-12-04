@@ -12,6 +12,8 @@ import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
+import { defaultReportExtensions } from './reports/defaults.ts';
+import type { ReportExtensionsFactory } from './reports/extensions.ts';
 import { McpToolsetsController, reservedToolsetConflict } from './settings/domain.ts';
 import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore } from './settings/mcp-store.ts';
 import { DAMAGED_SKILLS_MESSAGE, readSkillsLibrary, SkillsController } from './settings/skills-controller.ts';
@@ -37,6 +39,12 @@ export interface HostCompositionOptions {
    * widget route does not exist.
    */
   readonly widgetServer?: WidgetServerCommand;
+  /**
+   * The four report extension points (ADR-056 D12): block registry, number evidence, forbidden terms and storage
+   * outlet. Omitted, the public app's defaults (`reports/defaults.ts`). A custom build replaces them here and changes no
+   * caller.
+   */
+  readonly reportExtensions?: ReportExtensionsFactory;
   /** Enrollment custody; omitted, the daemon uses this product's OS credential store. */
   readonly deviceCredentials?: DeviceCredentialBackend;
   /** Called when a bridge domain's views changed (`HostContext.changed`). */
@@ -305,6 +313,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       daemon: started, daemonConfig, adapters, shutdownSignal: shutdown.signal, server, storeDir: options.storeDir, hostStorageRoot: options.hostStorageRoot,
       consumers: { bind: late.bind },
       ...(widgets ? { widgets } : {}),
+      reportExtensions: options.reportExtensions ?? defaultReportExtensions,
       mcpToolsets, skills,
       changed: options.onChanged,
     });
