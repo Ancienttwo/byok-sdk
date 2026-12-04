@@ -68,7 +68,7 @@ it('offers all ordinary Bot actions and rejects a target field', () => {
   const schema = outcomeSchema('main', stateOf({}), undefined, ['default'], routines);
   expect(Object.keys(schema.properties!)).toEqual(['delegate', 'ask_user', 'confirmable_action', 'create_routine', 'update_routine', 'cancel_routine']);
   expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, { create_routine: [{ localId: 'new_routine_1', schedule: DAILY, prompt: 'test', target: 'other' }] }).ok).toBe(false);
-  expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, { delegate: [{ to: 'other', request: 'test' }] }).ok).toBe(false);
+  expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, { delegate: [{ to: 'other', title: 'Task', request: 'test' }] }).ok).toBe(false);
   expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, { update_routine: [{ routineId: routines[0]!.id, prompt: 'new' }] }).ok).toBe(true);
 });
 
@@ -324,7 +324,7 @@ it('fails a promoted routine Turn whose intent a writer without the veto compact
   expect(state.audit.filter(line => line === `Turn result retired before sync: ${turn!.id}`)).toHaveLength(1);
   const reports = Object.values(fixture!.ledger.snapshot().outbox).filter(row => row.kind === 'projection' && row.id === `bot-turn:${turn!.id}`);
   expect(reports).toEqual([expect.objectContaining({ value: expect.objectContaining({ conclusion: 'failed', reason: 'result_retired' }) })]);
-  const next = await bot!.input('k2', 'next');
+  const next = await bot!.input('k2', 'next', { threadId: bot!.mainThreadId() });
   expect(fixture!.ledger.snapshot().intents[hash(next)]).toBeDefined();
 });
 

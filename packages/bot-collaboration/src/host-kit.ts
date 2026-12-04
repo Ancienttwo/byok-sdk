@@ -20,6 +20,7 @@ export function botTurnInstruction<R extends ContextRoutine>(options: BotTurnIns
 }
 export type { InstructionLimits } from './rules/context.js';
 export { DelegationError, HostIntentError } from './rules/delegation.js';
+export { ThreadError } from './rules/threads.js';
 export { IntentOutcomeError } from './adapter-steps.js';
 export { RetentionRefused, retainRoots } from './retention.js';
 export type { RetentionFacts, RetentionInput, RetentionRefusedCode, RetentionLimits, RetentionResult, RetentionStore } from './retention.js';
@@ -32,7 +33,8 @@ export type { ChannelOptions, ChannelPort, Conversation, Delivery, DeliveryState
 export { BOT_REPLY_MAX_BYTES, DEFAULT_INSTRUCTION_MAX_BYTES, minimumInstructionBytes } from './delegation.js';
 export { SYSTEM_PROMPT, contextPack, outcomeOffer, outcomeSchema, runDeadlineOf, DEFAULT_CONTEXT_MAX_BYTES, DEFAULT_CONTEXT_TURN_LIMIT, DEFAULT_HANDOFF_BUDGETS } from './schema.js';
 export type { CheckedOffer, ConfirmableSpec, MainAction, OutcomeOffer, TurnAction } from './schema.js';
-export type { Card, CollaborationState, Delegation, InputBatch, ReplyEntry, SealReason, Turn, UserInput } from './model.js';
+export type { Card, CollaborationState, Delegation, InputBatch, MessageRef, ReplyEntry, SealReason, Thread, ThreadOrigin, Turn, TurnSource, UserInput } from './model.js';
+export { threadFacts } from './thread-status.js';
 export { BOT_DREAM, BOT_ROUTINE, botRoutines } from './routines.js';
 export { DEFAULT_DREAM_MAX_DURATION_MS, DREAM_WAIT_MS, type DreamBot, type DreamingOptions, type DreamRecord, type DreamSkip, type DreamState, type OpenDream } from './dream.js';
 export { CommitConflict, commitInLedger, retainInLedger, revisionOf, type CardConnector, type CardStart } from './commit.js';

@@ -15,8 +15,8 @@ use byok_shell::{
 use nsh_core::JsonValue;
 use nsh_core::element::desktop::{launch_at_login, quit, restart, set_launch_at_login};
 use nsh_core::element::{
-    Dialog, DialogAnswer, DialogButton, DialogButtonStyle, DialogReply, Os, blocking, dialog, os,
-    pick_paths,
+    AlertDialogRequest, DialogAnswer, DialogButton, DialogButtonStyle, DialogReply, Os, blocking,
+    dialog, os, pick_paths,
 };
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
@@ -259,8 +259,8 @@ pub(crate) fn execute_start_fresh_sync(
 
 /// Builds the blocking native alert shown before `desktop::restart()` when a post-stop recovery
 /// refusal occurs so the coded refusal reaches the user across the relaunch.
-pub(crate) fn recovery_failure_dialog(err: &ShellRouteError) -> Dialog {
-    Dialog {
+pub(crate) fn recovery_failure_dialog(err: &ShellRouteError) -> AlertDialogRequest {
+    AlertDialogRequest {
         id: 0,
         title: Some("Recovery failed".to_owned()),
         message: Some(format!(
@@ -279,7 +279,9 @@ pub(crate) fn recovery_failure_dialog(err: &ShellRouteError) -> Dialog {
 
 /// Opens the native recovery refusal dialog and pairs its answer future with its [`DialogCloser`]
 /// so a pending quit request can dismiss the alert on the engine thread before calling `desktop::quit()`.
-pub(crate) fn open_recovery_failure_dialog(dlg: Dialog) -> (DialogAnswer, impl FnOnce()) {
+pub(crate) fn open_recovery_failure_dialog(
+    dlg: AlertDialogRequest,
+) -> (DialogAnswer, impl FnOnce()) {
     let answer = dialog(dlg);
     let closer = answer.closer();
     (answer, move || closer.close())
@@ -404,7 +406,7 @@ pub(crate) async fn finish_recovery_call<T, D, DFut, C, R, Q>(
 ) -> Result<JsonValue, JsError>
 where
     T: serde::Serialize,
-    D: FnOnce(Dialog) -> (DFut, C),
+    D: FnOnce(AlertDialogRequest) -> (DFut, C),
     DFut: Future<Output = DialogReply>,
     C: FnOnce(),
     R: FnOnce(),

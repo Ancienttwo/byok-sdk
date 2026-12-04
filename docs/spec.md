@@ -898,16 +898,20 @@ supported, and a v4 deployment starts from a new store (owner decision,
 
 ### Bot turn outcome fragments and routine time points
 
-`@byok-sdk/protocol` publishes the `bot-turn-outcome.v1` action fragments. Each
+`@byok-sdk/protocol` publishes the `bot-turn-outcome.v2` action fragments. Each
 fragment is a schema inside the result-document subset. The Host composes the
 final schema for one execution, fills every id `enum` (roster, slots, rooms,
 routines, models, time zones) and freezes it in the offer as
-`terminalProjection: { mode: 'result-document', contract: 'bot-turn-outcome.v1', schema }`.
+`terminalProjection: { mode: 'result-document', contract: 'bot-turn-outcome.v2', schema }`.
 The daemon validates the outcome against that frozen schema, as for every
-result document, and then runs the stateless rules of the `bot-turn-outcome.v1`
+result document, and then runs the stateless rules of the `bot-turn-outcome.v2`
 contract (#1374, #1375): a violation refuses `submit_result`, so the model
 corrects it in the same Turn. Checks that read Host state, and application,
-stay with the Host.
+stay with the Host. Only v2 exists; v1 is deleted (ADR-057, #2712). A contract
+id that starts with `bot-turn-outcome.` and that this build does not implement
+(`unknownSdkResultContract`) fails closed: the daemon declines the offer with
+`result_contract_unknown` before claim, and `validateResultOutcome` returns
+`contract-unknown`.
 
 The outcome root is a closed object. Each action kind is one optional property;
 `{}` means no actions. Every array has `maxItems` and every string has
@@ -935,6 +939,18 @@ refuses. Each issue names the rule and a JSON Pointer to the later repeat or
 the faulty item. The Host checks the rest, for example permissions, budgets,
 archived Bots and occupied slots, when it applies an outcome, and reports a
 refused action in the next ContextPack.
+
+v2 adds the thread actions of [K8 Bot threads](#k8-bot-threads-2712).
+`botTurnOutcomeFragments.openThread({ localIds })` adds `open_thread`, 1 to 4
+closed items `{ localId, title, request }` (title at most 80 code points,
+request at most 1 000). `forwardToThread({ messageRefs, threadIds })` adds
+`forward_to_thread`, 1 to 4 items `{ messageRef, threadId, note? }`: the
+`messageRef` enum is the Turn's own input ids and the `threadId` enum holds at
+most 8 of the Bot's most recently active open threads (note at most 300).
+`statusNote()` adds the optional `status_note`, at most 120 code points. Each
+`delegate` item carries a required `title` of at most 80 code points, which
+names the delegate's thread. The rules refuse a blank title, request or note,
+a repeated `open_thread` localId and a repeated `(messageRef, threadId)` pair.
 
 `botTurnOutcomeFragments.cancelDelegation({ delegationIds })` adds the optional
 `cancel_delegation` array. Each item has one required `delegationId` from the
@@ -2954,6 +2970,61 @@ model template's `requiredSkills` and the Bot's `skills` merge as a
 deduplicated union with template entries first; a merged list above 16 ids is
 refused.
 
+### K8 Bot threads (#2712)
+
+[ADR-057](adr/ADR-057-bot-threads.md) is the decision record. One Bot has many
+threads and keeps one Agent, one home and one writer queue: the threads of a
+Bot run one Turn at a time, and parallel work happens between Bots.
+
+- **Thread record.** `Thread { id, botId, title, origin, state, parentThreadId?, createdAt, closedAt? }`,
+  with `origin` one of `main`, `owner`, `bot`, `delegation` and `routine` and
+  `state` `open` or `closed`. Every Turn except a room seat carries a
+  `threadId` set at insert. Each Bot has exactly one `main` thread
+  (`mainThreadId(botId)`), created with the Bot and never closed. Each routine
+  has one `routine` thread, created with it. There is no default thread:
+  `input(key, input, { threadId })` and `inputRoot(key, { threadId })` name it.
+- **Owner API.** `openThread(botId, { requestId, title })` creates an `owner`
+  thread only and returns its id; the same `requestId` returns the same
+  thread, and the first message goes through `input`. `closeThread` applies the
+  ADR-057 D4a disposition (queued Turns cancelled, the running Turn finishes but
+  its new Turns, threads and forwards are refused with `thread_closed`, cards
+  expire, a confirmed card's external action ends as `cancelled` (ADR-058 D4),
+  questions close, the thread's own delegations are cancelled, the open
+  batch is dropped). `main` refuses with `main_thread`; a routine's thread
+  refuses with `routine_open` while the routine is active. `reopenThread`
+  restores only the thread. `markThreadViewed` records the ledger sequence that
+  `ready_for_review` compares with. `forward(ref, { botId, threadId, note?, body? })`
+  quotes one message into a thread as a new root, once per `(ref, thread)`; a
+  Bot reply needs its `body`, which must match the ledger `contentHash`.
+- **Bot actions.** `open_thread` creates a `bot` thread and its first Turn
+  (`source: 'thread_open'`), at most 4 per root (`THREAD_OPEN_LIMIT`,
+  `thread_budget_exhausted`) and at most 8 open `bot` threads per Bot
+  (`BOT_THREAD_OPEN_MAX`, `bot_thread_limit`). `forward_to_thread` is offered
+  only on an owner `user` Turn and quotes that Turn's own inputs. A forward
+  never raises authority: the new Turn takes the lower of the forwarder's and
+  the author's authority. Observe mode records a would-do for `open_thread`.
+  `thread_open` and Bot-forwarded Turns queue behind owner input.
+- **Mailboxes.** Coalescing keeps one open batch per Bot and thread. The
+  ContextPack, refused actions, questions, cards and `cancel_delegation`
+  choices of a Turn come from its own thread only; the Main Bot still sees the
+  other Bots' delegations as team scope. A `history` port reads
+  `{ botId, threadId, turnId }`, and a row of another thread refuses the whole
+  history. A new `bot` thread's first Turn carries the opener's last 8 Turns as
+  `background`. IM carries only `main`; a reply in another thread is audited
+  `thread_not_main` unless the Host passes `threadLink`, which sends a notice
+  with the thread's title and link instead.
+- **Status.** `threadStatus` (rules) and `Bot.threadStatus(threadId, viewer?)`
+  compute `resolved` > `needs_you` > `working` > `waiting` >
+  `ready_for_review` > `idle` with a structured reason; nothing stores it. A
+  `waiting` reason names the queue item ahead. A confirmed card whose
+  external action has not ended makes its thread `working` with reason
+  `{ kind: 'action', cardId }` (ADR-058 D4). `status_note` shows only when
+  no structural reason applies.
+- **Format.** Threads arrived with `K8_FORMAT = 4`; a format 3 ledger is refused with
+  `HostStoreFormatError` and is not migrated. The current format is 5
+  ([card connector](#k8-confirmation-card-connector-adr-058-d4)). The owner switch export is
+  version 3 and an import refuses version 2.
+
 ## Task-scoped host MCP toolsets
 
 A SaaS task may require one or more host-integrated tools without making the
@@ -4572,7 +4643,7 @@ status, is not evidence of mailbox delivery or physical Agent-home release.
 
 ### Explicit internal result projection under Agent egress
 
-A strict fresh Agent task selects `terminalProjection: { mode: 'result-document', contract, schema }` for a structured internal outcome, or `{mode:'none'}` when none is required. User-facing `messageEgress` is independent. The Host freezes the schema in the offer; SDK validates its restricted JSON Schema 2020-12 subset at Host submission and daemon admission. Schemas are at most 16 KiB and outcomes at most 64 KiB. The allowed keywords and rejection rules are in [PRD §8.3](researches/2026-10-13_bot-platform-prd.md#83-k7结构化-outcome-通道).
+A strict fresh Agent task selects `terminalProjection: { mode: 'result-document', contract, schema }` for a structured internal outcome, or `{mode:'none'}` when none is required. User-facing `messageEgress` is independent. The Host freezes the schema in the offer; SDK validates its restricted JSON Schema 2020-12 subset at Host submission and daemon admission. Schemas are at most 32 KiB (`RESULT_SCHEMA_MAX_BYTES`) and outcomes at most 128 KiB (`RESULT_OUTCOME_MAX_BYTES`, owner decision, #2712). The allowed keywords and rejection rules are in [PRD §8.3](researches/2026-10-13_bot-platform-prd.md#83-k7结构化-outcome-通道).
 
 The SDK-reserved `byokagentresult` MCP server advertises exactly one `submit_result` tool, with the offer's schema verbatim as its `inputSchema`. An authenticated task context binds it to one execution. The daemon validates the arguments and fsyncs the canonical outcome under the Agent home's `.byok/results/` before returning a staged receipt. Invalid arguments store nothing and return bounded issues for correction. Repeating the same outcome returns the same receipt; a different outcome for the same execution is refused. A staged receipt does not mean execution success.
 
@@ -5160,12 +5231,15 @@ so an external effect of unknown length never holds the K8 pass
   start, because the effects process ended with the old one. The start signal
   aborts at each end. A settle after any end, or at or after the deadline, is
   refused with `card_not_running`.
+- A running card makes its thread `working` (`{ kind: 'action', cardId }`), and
+  `closeThread` ends it as `cancelled` like `cancelCard`; the closed thread
+  starts no `action_result` Turn for it.
 - A card starts at most once; no exactly-once external effect is claimed. The
   synchronous `connector(id, action, draft, signal)` contract and
   `connectorTimeoutMs` are removed in the local Host and the hosted example.
 - The card run fields are K8 ledger format 5. A ledger of an earlier format is
   refused at open (`host_store_format_unsupported`) and created again; there is
-  no migrator. The hosted example's store version is 4 for the same change.
+  no migrator. The hosted example's store version is 5 for the same change.
 
 ## K8 Bot dreaming (#1475)
 

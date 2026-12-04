@@ -1,3 +1,4 @@
+import { withMainThread } from './threads.test-support';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hash, type FrozenInput } from '@byok-sdk/server/execution-core';
@@ -8,11 +9,12 @@ import { storedKey } from './layout';
 import { TEST_HOST, vectorClock } from './memory-subject.test-support';
 import { openStore, POSTGRES_URL } from './postgres.test-support';
 import { HostedCollaborationStore } from './store';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
 // #793 H batch seal: input coalescing in the H commit and sync, as L's.
 let opened: Awaited<ReturnType<typeof openStore>> | undefined;
 const table = (name: string) => `"${opened!.store.schema}".${name}`;
-const input = (key: string) => ({ kind: 'input' as const, botId: 'main', key, request: key, sender: 'owner' });
+const input = (key: string) => ({ kind: 'input' as const, threadId: mainThreadId('main'), key, request: key, sender: 'owner' });
 
 /** One H subject per call: a store with `policy`, and a new scope seeded like the memory subject, its Bot bound for a freeze. */
 async function hosted(policy?: CoalescePolicy): Promise<CoalesceSubject & { store: HostedCollaborationStore }> {
@@ -61,11 +63,11 @@ describe.skipIf(POSTGRES_URL === undefined)('H input coalescing on real Postgres
   });
 
   it('seals in each sync round: a later round of the same sync seals a batch whose Bot an earlier round made idle', async () => {
-    const subject = await hosted(coalescePolicy({}, 32_768)), batch = hash(['user', 'main', 'k1']);
+    const subject = await hosted(coalescePolicy({}, 32_768)), batch = hash(['user', mainThreadId('main'), 'k1']);
     await subject.change(state => {
       Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
-      state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
-      state.team.bots.helper = { ...structuredClone(state.team.bots.main!), id: 'helper', name: 'Helper', mainBot: false,
+      state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
+      withMainThread(state, 'helper'); state.team.bots.helper = { ...structuredClone(state.team.bots.main!), id: 'helper', name: 'Helper', mainBot: false,
         execution: template('device', 'helper') };
     });
     await subject.sync(VECTOR_NOW);
@@ -73,7 +75,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H input coalescing on real Postgres
     await subject.concludeIntent('q1', 'succeeded');
     // Round 1 ends q1 and freezes h1, so a round 2 runs. Only a seal at the start of round 2 sees the Bot idle.
     await subject.change(state => {
-      state.turns.h1 = { id: 'h1', root: 'h1', botId: 'helper', source: 'user', request: 'Help', hop: 0, status: 'queued', authority: 'owner' };
+      state.turns.h1 = { id: 'h1', root: 'h1', botId: 'helper', threadId: mainThreadId('helper'), source: 'user', request: 'Help', hop: 0, status: 'queued', authority: 'owner' };
     });
     await subject.sync(VECTOR_NOW);
     const state = await subject.state();

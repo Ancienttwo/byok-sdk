@@ -1,3 +1,4 @@
+import { withMainThread } from './threads.test-support';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FrozenInput } from '@byok-sdk/server/execution-core';
@@ -10,6 +11,7 @@ import { openHostedCloud, SKIP_HOSTED_CLOUD, type HostedCloud } from './hosted-c
 import { openStore, POSTGRES_URL } from './postgres.test-support';
 import { HostedOutboxSender, type HostedHomePort, type SenderOptions } from './sender';
 import { homeRowKey } from './store';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
 // #793 S13: the Agent home flush, through the H outbox sender.
 let opened: Awaited<ReturnType<typeof openStore>> | undefined;
@@ -21,7 +23,7 @@ type HomeRow = { next_at: string; tries: number; settled_at: string | null };
 function failedPersona(state: CollaborationState, deviceId = 'device'): void {
   seedCollaboration(state);
   state.team.bots.main!.execution = template(deviceId, 'main');
-  state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', mainBot: false, revision: '2', readyRevision: '1', execution: template(deviceId, 'b') };
+  withMainThread(state, 'b'); state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', mainBot: false, revision: '2', readyRevision: '1', execution: template(deviceId, 'b') };
   state.team.homeOperations.push({ sequence: ++state.sequence, botId: 'b', status: 'failed', error: 'conflict', retries: [], request: { deviceId,
     payload: { requestId: 'r-2', agentRef: { agentId: 'b', profileRevision: '2' }, projectionHash: 'sha256:2',
       projection: { schemaVersion: 'bot-profile.v1', name: 'B', role: 'Team owner', persona: '', model: 'default' } } } as never });
@@ -167,7 +169,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H Agent home flush on real Postgres
     const h = await retried();
     // Bot `b` runs at its current revision, so its Turn freezes while the operation is pending.
     await store().seed(h.scope, state => { state.team.bots.b!.readyRevision = state.team.bots.b!.revision; });
-    await store().commit(h.scope, { scope: h.scope, commandId: randomUUID(), command: { kind: 'input', botId: 'b', key: 'k', request: 'Work', sender: 'owner' } }, vectorClock);
+    await store().commit(h.scope, { scope: h.scope, commandId: randomUUID(), command: { kind: 'input', threadId: mainThreadId('b'), key: 'k', request: 'Work', sender: 'owner' } }, vectorClock);
     await store().sync(h.scope, { ...SYNC_OPTIONS, history: undefined });
     expect((await opened!.pool.query(`SELECT 1 FROM ${table('intent')} WHERE scope = $1 AND conclusion IS NULL
       AND input->'payload'->'agentRef'->>'agentId' = 'b'`, [storedKey(h.scope)])).rows).toHaveLength(1);
@@ -220,7 +222,7 @@ describe.skipIf(SKIP_HOSTED_CLOUD)('H Agent home flush on a real SDK server and 
     await expect.poll(async () => { clock += 3_600_000; await sender.run(); const b = await bot(); return b.readyRevision === b.revision; },
       { timeout: 20_000, interval: 200 }).toBe(true);
     expect(changed).toContain(scope);
-    const turn = await store().commit(scope, { scope, commandId: randomUUID(), command: { kind: 'input', botId: 'b', key: 'k', request: 'Work', sender: 'owner' } }, vectorClock);
+    const turn = await store().commit(scope, { scope, commandId: randomUUID(), command: { kind: 'input', threadId: mainThreadId('b'), key: 'k', request: 'Work', sender: 'owner' } }, vectorClock);
     await store().sync(scope, { ...SYNC_OPTIONS, history: undefined });
     const turnId = (turn.disposition as { value: string }).value;
     expect((await opened!.pool.query(`SELECT 1 FROM ${table('intent')} WHERE scope = $1 AND key = $2`, [storedKey(scope), storedKey(turnId)])).rows).toHaveLength(1);

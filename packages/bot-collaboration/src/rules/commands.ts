@@ -11,6 +11,9 @@ import { applyTurnOutcome, type OutcomePorts, type OutcomeState } from './outcom
 import { acceptMessage, type MessageDisposition, type MessageFields } from './message.js';
 import { cancelCardRun, expireCard } from './cards.js';
 import type { Autonomy } from './autonomy.js';
+import { mainThreadId, openThreadOf, ThreadError } from './threads.js';
+import { closeThread, markThreadViewed, openOwnerThread, ownerForward, reopenThread } from './thread-actions.js';
+import type { MessageRef } from './turn.js';
 import { commit, revisionOf, type CommandRecord, type CommitRequest, type CommitResult, type CommitState, type Disposition, type OutboxIntent } from './commit.js';
 
 // The collaboration commands and their decisions as pure rules (#739 D1). `commitCommand` runs one command
@@ -29,8 +32,8 @@ export { cancelCardRun, cardCallDue, cardRunning, CONNECTOR_OUTCOME_UNKNOWN, end
 
 /** Commands with a caller key or a K4 key. The store records them, so a retry replays the first result. */
 export type KeyedCommand =
-  /** Owner input to a Bot. The Turn id comes from the Bot and the caller key. */
-  | ({ kind: 'input' } & Pick<InputFields, 'botId' | 'key' | 'request' | 'images' | 'sender'>)
+  /** Owner input to a thread (ADR-057 D7). The thread names its Bot. The Turn id comes from the thread and the caller key. */
+  | ({ kind: 'input' } & Pick<InputFields, 'threadId' | 'key' | 'request' | 'images' | 'sender'>)
   /** A received IM message that the Host classified (docs/host-im-adapter.md §3). `key` is its inbound key. */
   | { kind: 'receive'; inbound: 'owner_input'; key: string; botId: string; request: string; sender: string }
   | { kind: 'receive'; inbound: 'room_input'; key: string; roomId: string; text: string; mentions: Mentions; from: string }
@@ -46,7 +49,14 @@ export type KeyedCommand =
   /** External team mode (#739 Q4c): the authority's team snapshot. The command id comes from its team revision. */
   | { kind: 'team_snapshot'; snapshot: TeamSnapshot }
   /** Owner room (#1321). The Host gives the room id, and the command id comes from it. */
-  | { kind: 'create_room'; roomId: string; fields: RoomFields };
+  | { kind: 'create_room'; roomId: string; fields: RoomFields }
+  /** ADR-057 D7: an owner thread of `botId` and its first Turn. `requestId` is the idempotency key. */
+  | { kind: 'open_thread'; botId: string; requestId: string; title: string }
+  /**
+   * ADR-057 D4b: an owner forward of `ref` to `threadId` of `botId`. A Bot reply is not stored, so `body` carries it and the
+   * rules check it against the reply's `contentHash`.
+   */
+  | { kind: 'forward'; ref: MessageRef; botId: string; threadId: string; note?: string; body?: string };
 /** The same shape as the channel `Conversation`. */
 export interface Conversation { kind: 'direct' | 'group'; id: string }
 /**
@@ -73,7 +83,12 @@ export type KeylessCommand =
   /** Main Bot `botId` completes any open Bot routine, an archived owner's too (§55c). */
   | { kind: 'end_routine'; botId: string; routineId: string }
   /** Owner switch of one Bot's autonomy (#1229). It applies to outcomes recorded after it; nothing replays. */
-  | { kind: 'set_autonomy'; botId: string; autonomy: Autonomy };
+  | { kind: 'set_autonomy'; botId: string; autonomy: Autonomy }
+  /** ADR-057 D4a: closes a thread and disposes of what is open in it. `main` refuses. */
+  | { kind: 'close_thread'; threadId: string }
+  | { kind: 'reopen_thread'; threadId: string }
+  /** ADR-057 D6: `viewer`'s last viewed position of the thread becomes the current `sequence` value. */
+  | { kind: 'mark_thread_viewed'; threadId: string; viewer: string };
 export type Command = KeyedCommand | KeylessCommand;
 /** The Bot and home rows that the team commands read and change. */
 interface TeamRows {
@@ -87,7 +102,7 @@ interface TeamRows {
 }
 export type CommandState = OutcomeState & CommitState & TeamRows;
 /** The state `commandBots` reads. */
-export type CommandScopeState = Pick<CommandState, 'turns' | 'questions' | 'cards' | 'team'>;
+export type CommandScopeState = Pick<CommandState, 'turns' | 'questions' | 'cards' | 'team' | 'threads'>;
 /**
  * The Bots on whose devices a new command would create work (#957, #975). A Host refuses the command in `CommandPorts.admit`
  * while one of their devices is frozen for an owner switch or owned by the other Host, so both Hosts refuse the same commands.
@@ -102,7 +117,8 @@ export function commandBots(state: CommandScopeState, command: Command): string[
   const turnBot = (turnId: string | undefined) => bots([turnId === undefined ? undefined : own(state.turns, turnId)?.botId]);
   const members = (roomId: string) => bots(own(state.team.rooms, roomId)?.members ?? []).filter(id => !inactive(state.team.bots[id]));
   switch (command.kind) {
-    case 'input': return bots([command.botId]);
+    case 'input': return bots([own(state.threads, command.threadId)?.botId]);
+    case 'open_thread': case 'forward': return bots([command.botId]);
     case 'receive': return command.inbound === 'owner_input' ? bots([command.botId]) : members(command.roomId);
     case 'room_input': return members(command.roomId);
     case 'answer': return turnBot(own(state.questions, command.questionId)?.turnId);
@@ -145,6 +161,15 @@ export interface CommandPorts {
   occurrence?(): void;
   /** Capability: the K4 intent rows by Turn id, read in the commit transaction. Absent: refused with `MissingPortError`. */
   intents?: Pick<IntentFacts, 'intent'>;
+  /**
+   * Capability: the K4 intent of this Turn was submitted or has attempt evidence, so `close_thread` lets it run to its end
+   * (ADR-057 D4a). Absent: `close_thread` is refused with `MissingPortError`.
+   */
+  submitted?(turnId: string): boolean;
+  /** Capability: the Bot routine whose thread is `threadId` is open (D8). Absent: `close_thread` of a routine thread is refused with `MissingPortError`. */
+  routineOpen?(threadId: string): boolean;
+  /** Capability: `sha256:` plus the hex SHA-256 of the UTF-8 bytes of `text`, the digest of an accepted reply. An owner forward of a Bot reply checks its body with it. */
+  contentDigest?(text: string): string;
   /**
    * Capability: advances the desired persona revision of a Bot with the Host models and toolset policy.
    * Absent: refused with `MissingPortError`.
@@ -216,12 +241,13 @@ export interface CommandStore {
 
 const CALLBACKS = new Set<Command['kind']>(['outcome', 'message', 'occurrence']);
 const KEYLESS = new Set<Command['kind']>(['set_main_bot', 'update_room', 'set_room_member_mentions', 'retry_persona', 'persona_ready', 'enable_push_route', 'revoke_push_route',
-  'resend_delivery', 'cancel_delegation', 'abandon_delegation', 'cancel_turn', 'cancel_card', 'end_routine', 'set_autonomy']);
+  'resend_delivery', 'cancel_delegation', 'abandon_delegation', 'cancel_turn', 'cancel_card', 'end_routine', 'set_autonomy', 'close_thread', 'reopen_thread',
+  'mark_thread_viewed']);
 export function isKeyless(command: Command): command is KeylessCommand { return KEYLESS.has(command.kind); }
 /** The fields that decide each command's effect: the fields that the existing identity checks compare. */
 export function commandEvidence(command: KeyedCommand): Json {
   switch (command.kind) {
-    case 'input': return { kind: command.kind, botId: command.botId, key: command.key, request: command.request,
+    case 'input': return { kind: command.kind, threadId: command.threadId, key: command.key, request: command.request,
       ...(command.images === undefined ? {} : { images: json(command.images) }) };
     case 'receive': return command.inbound === 'owner_input'
       ? { kind: command.kind, inbound: command.inbound, botId: command.botId, key: command.key, request: command.request }
@@ -237,6 +263,9 @@ export function commandEvidence(command: KeyedCommand): Json {
     case 'team_snapshot': return { kind: command.kind, snapshot: json(teamSnapshot(command.snapshot)) };
     case 'create_room': return { kind: command.kind, roomId: command.roomId, name: command.fields.name, members: [...command.fields.members],
       admin: command.fields.admin ?? null, announcement: command.fields.announcement ?? '' };
+    case 'open_thread': return { kind: command.kind, botId: command.botId, requestId: command.requestId, title: command.title };
+    case 'forward': return { kind: command.kind, ref: { turnId: command.ref.turnId, inputId: command.ref.inputId ?? null }, botId: command.botId,
+      threadId: command.threadId, note: command.note ?? null, body: command.body ?? null };
   }
 }
 const mentionsJson = (value: Mentions): Json => value === 'all' ? 'all' : Array.isArray(value) ? [...value] : null;
@@ -256,6 +285,8 @@ function conflictMessage(state: CommandState, command: KeyedCommand): string {
     case 'occurrence': return 'Occurrence identity conflict';
     case 'team_snapshot': return 'Team snapshot identity conflict';
     case 'create_room': return 'Room identity conflict';
+    case 'open_thread': return 'Thread identity conflict';
+    case 'forward': return 'Forward identity conflict';
   }
 }
 /** A command needs a capability port that the Host did not pass. The commit writes nothing. */
@@ -279,10 +310,12 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
   const stage = ports.deliver && ((turn: Turn, key: string, text: string) => { ports.deliver!(turn, key, text, true); });
   switch (command.kind) {
     case 'input': {
-      activeBot(state.team, command.botId);
-      refuseSuspended(state.team, command.botId);
-      return accepted(need(ports.admitInput, command.kind)({ id: hash(['user', command.botId, command.key]), key: command.key,
-        botId: command.botId, request: command.request, sender: command.sender, authority: 'owner',
+      // D4: admission records the target thread. A closed thread refuses; nothing moves to `main`.
+      const { botId } = openThreadOf(state, command.threadId);
+      activeBot(state.team, botId);
+      refuseSuspended(state.team, botId);
+      return accepted(need(ports.admitInput, command.kind)({ id: hash(['user', command.threadId, command.key]), key: command.key,
+        botId, threadId: command.threadId, request: command.request, sender: command.sender, authority: 'owner',
         ...(command.images === undefined ? {} : { images: command.images }) }));
     }
     case 'receive': {
@@ -290,8 +323,10 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
       if (command.inbound === 'owner_input') {
         activeBot(state.team, command.botId);
         refuseSuspended(state.team, command.botId);
-        root = need(ports.admitInput, command.kind)({ id: hash(['user', command.botId, command.key]), key: command.key,
-          botId: command.botId, request: command.request, sender: command.sender, authority: 'owner' });
+        // D4a: the IM channel carries only the Bot's `main` thread.
+        const threadId = mainThreadId(command.botId);
+        root = need(ports.admitInput, command.kind)({ id: hash(['user', threadId, command.key]), key: command.key,
+          botId: command.botId, threadId, request: command.request, sender: command.sender, authority: 'owner' });
       } else root = roomInput(state.team, command.key, command.roomId, command.text, command.mentions, publish, command.from);
       ports.remember?.(root);
       return accepted(root);
@@ -306,12 +341,14 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
       }
       const answer = command.answer;
       if (!answer.trim() || question.value.answerKind === 'single_choice' && !question.value.options.some(o => o.id === answer)) throw new Error('Invalid answer');
-      const botId = state.turns[question.turnId]!.botId;
+      // D4a: a question of a closed thread takes no answer. The answer Turn joins the question's thread.
+      if (question.closed) throw new ThreadError('thread_closed', 'The question\'s thread is closed');
+      const { botId, threadId } = state.turns[question.turnId]!;
       refuseSuspended(state.team, botId);
       question.answer = answer;
       const turnId = hash(['answer', command.questionId]);
       addTurn(state, { id: turnId, root: turnId, source: 'answer', request: JSON.stringify({ question: question.value, answer }),
-        botId, hop: 0, authority: 'owner' });
+        botId, threadId: threadId!, hop: 0, authority: 'owner' });
       return accepted();
     }
     case 'decide': {
@@ -410,6 +447,27 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
       requireMain(state.team, command.botId);
       need(ports.routines, command.kind).end(command.routineId);
       return accepted();
+    case 'open_thread': {
+      activeBot(state.team, command.botId);
+      refuseSuspended(state.team, command.botId);
+      return accepted(openOwnerThread(state, command.botId, command, ports.now()));
+    }
+    case 'forward': {
+      activeBot(state.team, command.botId);
+      refuseSuspended(state.team, command.botId);
+      return accepted(ownerForward(state, command.ref, { botId: command.botId, threadId: command.threadId,
+        ...(command.note === undefined ? {} : { note: command.note }), ...(command.body === undefined ? {} : { body: { text: command.body, digest: need(ports.contentDigest, command.kind)(command.body) } }) }));
+    }
+    case 'close_thread': {
+      const intents = need(ports.intents, command.kind), submitted = need(ports.submitted, command.kind);
+      const routine = state.threads[command.threadId]?.origin === 'routine' && need(ports.routineOpen, command.kind)(command.threadId);
+      const { cancel, deliver } = closeThread(state, command.threadId, ports.now(), { intent: id => intents.intent(id), submitted }, publish, routine);
+      return accepted({ cancel, deliver });
+    }
+    case 'reopen_thread':
+      reopenThread(state, command.threadId);
+      return accepted();
+    case 'mark_thread_viewed': return accepted(markThreadViewed(state, command.threadId, command.viewer));
     case 'set_autonomy': {
       if (command.autonomy !== 'observe' && command.autonomy !== 'auto') throw new Error('Invalid autonomy');
       const bot = activeBot(state.team, command.botId);

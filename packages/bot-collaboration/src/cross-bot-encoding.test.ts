@@ -15,6 +15,7 @@ import { outcomeSchema, SYSTEM_PROMPT } from './schema';
 import { botTurnInstruction } from './rules/context';
 import { BOT_REPLY_MAX_BYTES, DEFAULT_INSTRUCTION_MAX_BYTES, minimumInstructionBytes, OPEN_DELEGATION_ENTRY_MAX_BYTES, OPEN_DELEGATIONS_MAX_BYTES } from './delegation';
 import { botLedgerOptions } from './compaction';
+import { addMainThread, mainThreadId } from './rules/threads';
 
 let root: string | undefined;
 let fixture: TestTeam | undefined;
@@ -30,8 +31,8 @@ const bytes = (text: string) => Buffer.byteLength(text, 'utf8');
 function worstCase(request: string) {
   const state = stateOf({});
   const ids = Array.from({ length: 24 }, (_, i) => hash(['bot', i]));
-  for (const [i, id] of ids.entries()) state.team.bots[id] = { id, name: worst(40), role: worst(80), persona: '', model: 'default',
-    mainBot: i === 0, archived: false, revision: '1', readyRevision: '1', execution: template('device', id) };
+  for (const [i, id] of ids.entries()) { state.team.bots[id] = { id, name: worst(40), role: worst(80), persona: '', model: 'default',
+    mainBot: i === 0, archived: false, revision: '1', readyRevision: '1', execution: template('device', id) }; addMainThread(state, id, 0); }
   const [, a, b, c] = ids as [string, string, string, string];
   state.team.notes = Array.from({ length: 20 }, (_, i) => ({ id: `note-${i}`, text: worst(300) }));
   for (let r = 0; r < 6; r++) state.team.rooms[`room-${r}`] = { id: `room-${r}`, name: worst(40), members: ids.slice(0, 12), mode: 'mention',
@@ -39,11 +40,11 @@ function worstCase(request: string) {
   const routines = routineViews(a, 8, worst(500));
   for (const bot of [a, b]) for (let n = 0; n < 150; n++) {
     const id = `${bot}-old-${n}`;
-    state.turns[id] = { id, root: id, botId: bot, source: 'user', request: worst(1000), hop: 0, status: 'succeeded', authority: 'owner', outcome: { delegate: [] } };
+    state.turns[id] = { id, root: id, botId: bot, threadId: mainThreadId(bot), source: 'user', request: worst(1000), hop: 0, status: 'succeeded', authority: 'owner', outcome: { delegate: [] } };
     state.cards[id] = { id, turnId: id, state: n % 2 ? 'pending' : 'confirmed', expiresAt: Date.UTC(2027, 0, 1),
       action: { action: 'send_message', summary: worst(300), draft: { text: worst(1000) } } };
     state.questions[id] = { id, turnId: id, value: { question: worst(400), answerKind: 'text' } };
-    state.rejected.push({ botId: bot, taskId: id, action: 'delegate', reason: worst(200) });
+    state.rejected.push({ botId: bot, threadId: mainThreadId(bot), taskId: id, action: 'delegate', reason: worst(200) });
   }
   const delegation = (id: string, to: string) => state.delegations[id] = { id, root: 'root', fromBotId: a, fromTurnId: 'origin', fromTaskId: 'task',
     index: 0, toBotId: to, request: worst(1000), hop: 1, chainTurnIds: [id], batch: 'task', status: 'resolved', revision: 3, verdict: 'answered', reply: `${id}-task` };
@@ -51,9 +52,9 @@ function worstCase(request: string) {
   delegation(d1, b); delegation(d2, c);
   state.replies[`${d1}-task`] = { turnId: d1, messageId: 'm1', contentHash: 'h1', contentType: 'text/markdown', acceptedAt: 0, body: '😀'.repeat(BOT_REPLY_MAX_BYTES / 4) };
   state.replies[`${d2}-task`] = { turnId: d2, messageId: 'm2', contentHash: 'h2', contentType: 'text/markdown', acceptedAt: 0, body: '\n"'.repeat(BOT_REPLY_MAX_BYTES / 2) };
-  const reply: Turn = { id: hash(['bot_reply', 'task']), root: 'root', botId: a, source: 'bot_reply', request: 'Delegation replies', hop: 0, status: 'queued', authority: 'owner',
+  const reply: Turn = { id: hash(['bot_reply', 'task']), root: 'root', botId: a, threadId: mainThreadId(a), source: 'bot_reply', request: 'Delegation replies', hop: 0, status: 'queued', authority: 'owner',
     replies: [d1, d2].map((id, i) => ({ delegationId: id, from: i ? c : b, request: worst(1000), verdict: 'answered' as const, reason: 'continuation_refused', reply: `${id}-task`, continuationRefused: true as const })) };
-  const botRequest: Turn = { id: d1, root: 'root', botId: b, source: 'bot_request', request, hop: 1, status: 'queued', authority: 'bot', delegationId: d1 };
+  const botRequest: Turn = { id: d1, root: 'root', botId: b, threadId: mainThreadId(b), source: 'bot_request', request, hop: 1, status: 'queued', authority: 'bot', delegationId: d1 };
   state.turns[reply.id] = reply; state.turns[botRequest.id] = botRequest;
   return { state, turns: [reply, botRequest], routines };
 }
@@ -100,37 +101,38 @@ it('refuses an instructionMaxBytes below the computed minimum at construction', 
   } finally { await server.close(); ledger.close(); }
 });
 
-it('measures the Main Bot schema with 24 delegate ids: eight routines fit; rooms on top exceed the cap and block, never cut', () => {
+it('measures the Main Bot schema with 24 delegate ids: eight routines fit, and rooms on top fit the 32 KiB cap', () => {
   const { state } = worstCase('x');
   const main = Object.values(state.team.bots)[0]!;
   const routines = routineViews(main.id, 8);
-  const turn: Turn = { id: 'owner', root: 'owner', botId: main.id, source: 'user', request: 'x', hop: 0, status: 'queued', authority: 'owner' };
+  const turn: Turn = { id: 'owner', root: 'owner', botId: main.id, threadId: mainThreadId(main.id), source: 'user', request: 'x', hop: 0, status: 'queued', authority: 'owner' };
   const rooms = state.team.rooms;
   state.team.rooms = {};
   const schema = outcomeSchema(main.id, state, turn, ['default'], routines);
   expect(schema.properties!.delegate!.items!.properties!.to!.enum).toHaveLength(24);
   expect(schema.properties).toHaveProperty('create_bot');
-  expect(Buffer.byteLength(JSON.stringify(schema))).toBe(14_146);
+  expect(Buffer.byteLength(JSON.stringify(schema))).toBe(14_634);
   expect(Buffer.byteLength(JSON.stringify(schema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
   expect(protocol.resultOutcomeMaxBytes(schema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);
-  // update_room adds a room enum and members. The Host blocks such a Turn with a visible reason.
+  // update_room adds a room enum and members. The schema still fits; a schema over the cap blocks the Turn, never cuts it.
   state.team.rooms = { [Object.keys(rooms)[0]!]: Object.values(rooms)[0]! };
-  let error: unknown;
-  try { outcomeSchema(main.id, state, turn, ['default'], routines); } catch (cause) { error = cause; }
-  expect(error).toBeInstanceOf(protocol.BotTurnOutcomeSchemaError);
-  expect(error).toMatchObject({ code: 'schema-over-budget', message: expect.stringMatching(/^schema is 17\d{3} bytes; cap 16384$/) });
+  const withRoom = outcomeSchema(main.id, state, turn, ['default'], routines);
+  expect(Buffer.byteLength(JSON.stringify(withRoom))).toBe(18_337);
+  expect(Buffer.byteLength(JSON.stringify(withRoom))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
 });
 
 it('bounds a Main Bot reply Turn that lists 24 worst-case open delegations, with the rest only counted', () => {
   const { state, turns: [reply], routines } = worstCase(worst(1000));
   const main = Object.values(state.team.bots)[0]!;
   const template = state.delegations[reply!.replies![0]!.delegationId]!;
+  const turn: Turn = { ...reply!, id: hash(['bot_reply', 'main']), botId: main.id, threadId: mainThreadId(main.id) };
+  state.turns[turn.id] = turn;
+  // The Main Bot's own delegations, started in this thread (ADR-057 D4a).
   for (let n = 0; n < 25; n++) {
     const id = hash(['open', n]);
-    state.delegations[id] = { ...template, id, request: worst(1000), status: 'waiting_device', verdict: undefined, reply: undefined };
+    state.delegations[id] = { ...template, id, fromBotId: main.id, fromTurnId: turn.id, request: worst(1000), status: 'waiting_device', verdict: undefined,
+      reply: undefined };
   }
-  const turn: Turn = { ...reply!, id: hash(['bot_reply', 'main']), botId: main.id };
-  state.turns[turn.id] = turn;
   const minimum = minimumInstructionBytes(SYSTEM_PROMPT);
   check(state, turn, minimum, routines);
   const { context } = botTurnInstruction(state, turn, { turnLimit: 100, contextMaxBytes: 32_768, instructionMaxBytes: minimum }, routines);
@@ -143,7 +145,7 @@ it('bounds a Main Bot reply Turn that lists 24 worst-case open delegations, with
 it('#1446: a Cross-Bot Turn gives its history only the bytes left in instructionMaxBytes', () => {
   const { state, turns: [, botRequest], routines } = worstCase(worst(1000));
   for (let n = 0; n < 40; n++) {
-    state.turns[`old-${n}`] = { id: `old-${n}`, root: `old-${n}`, botId: botRequest!.botId, source: 'user', request: 'x'.repeat(4000), hop: 0, status: 'succeeded' };
+    state.turns[`old-${n}`] = { id: `old-${n}`, root: `old-${n}`, botId: botRequest!.botId, threadId: mainThreadId(botRequest!.botId), source: 'user', request: 'x'.repeat(4000), hop: 0, status: 'succeeded' };
   }
   const minimum = minimumInstructionBytes(SYSTEM_PROMPT);
   const frozen = (instructionMaxBytes: number) => {

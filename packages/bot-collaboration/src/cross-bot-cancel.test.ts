@@ -22,8 +22,8 @@ function messageGate(stage: 'before' | 'after') {
 }
 async function delegated(fixtureKey: string) {
   const [a, b] = await t.createBots(2) as [string, string];
-  const root = await t.host().input(fixtureKey, 'Ask Bot 2', a);
-  await t.finish(root, { delegate: [{ to: b, request: 'Check the draft' }] });
+  const root = await t.host().input(fixtureKey, 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Check the draft' }] });
   return { a, b, root, d: t.delegationOf(t.taskOf(root)) };
 }
 /** B's session runs and the Host has observed its claim. The §8.3 timer counts from that observation. */
@@ -87,10 +87,10 @@ it('cancel while the target waits for persona readback -> cancelled at once, no 
   const [a, b] = await t.createBots(2) as [string, string];
   hold = new Promise(resolve => { release = resolve; });
   try {
-    const update = await t.host().input('pending-profile', 'Update Bot 2');
+    const update = await t.host().input('pending-profile', 'Update Bot 2', { threadId: t.host().mainThreadId() });
     await t.finish(update, { update_bot: [{ botId: b, persona: 'Pending persona' }] });
-    const root = await t.host().input('ask-pending', 'Ask Bot 2', a);
-    await t.finish(root, { delegate: [{ to: b, request: 'After your new profile' }] });
+    const root = await t.host().input('ask-pending', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
+    await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'After your new profile' }] });
     const d = t.delegationOf(t.taskOf(root));
     expect(d.status).toBe('queued');
     expect(t.host().core.intent(d.id)).toBeUndefined();
@@ -249,7 +249,7 @@ it('B terminal reaches K4 after the cancel commit, without an SDK cancellation -
   const { b, d } = await delegated('terminal-first');
   const task = t.taskOf(d.id);
   watch = { task, delegation: d.id };
-  (await t.running(d.id)).finish({ delegate: [{ to: b, request: 'Continue alone' }] });
+  (await t.running(d.id)).finish({ delegate: [{ to: b, title: 'Task', request: 'Continue alone' }] });
   await vi.waitFor(async () => expect(await fixture.server.tasks.deviceTerminal(task)).toBeDefined(), { timeout: 5000 });
   expect(t.host().snapshot().replies[task]?.body).toBeDefined();
   expect(t.host().core.intent(d.id)!.conclusion).toBeUndefined();

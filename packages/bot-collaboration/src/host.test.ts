@@ -12,6 +12,7 @@ import { deliverRoutine, routineOf, seedRoutine } from './routines.test-support'
 import { botLedgerOptions } from './compaction';
 import { settlingConnector } from './card-connector.test-support';
 import type { CardStart } from './commit';
+import { mainThreadId } from './rules/threads';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jFJ0AAAAASUVORK5CYII=', 'base64');
 
@@ -47,22 +48,22 @@ it('submits the exact images and compares ordered refs on input replay', async (
   const images = await Promise.all([PNG, Buffer.concat([PNG, Buffer.of(1)])].map(bytes =>
     fixture.server.blobs.uploadInputImage({ bytes, contentType: 'image/png' })));
   const request = 'Compare these images';
-  const id = await bot.input('images', { request, images });
+  const id = await bot.input('images', { request, images }, { threadId: bot.mainThreadId() });
   const { taskId } = bot.core.intent(id)!;
   expect(bot.snapshot().turns[id]?.images).toEqual(images);
   expect((await fixture.server.tasks.offer(taskId))?.payload).toHaveProperty('images', images);
-  expect(await bot.input('images', { request, images: structuredClone(images) })).toBe(id);
-  await expect(bot.input('images', { request, images: [images[0]!] })).rejects.toThrow('Input identity conflict');
-  await expect(bot.input('images', { request, images: [...images].reverse() })).rejects.toThrow('Input identity conflict');
-  await expect(bot.input('images', request)).rejects.toThrow('Input identity conflict');
+  expect(await bot.input('images', { request, images: structuredClone(images) }, { threadId: bot.mainThreadId() })).toBe(id);
+  await expect(bot.input('images', { request, images: [images[0]!] }, { threadId: bot.mainThreadId() })).rejects.toThrow('Input identity conflict');
+  await expect(bot.input('images', { request, images: [...images].reverse() }, { threadId: bot.mainThreadId() })).rejects.toThrow('Input identity conflict');
+  await expect(bot.input('images', request, { threadId: bot.mainThreadId() })).rejects.toThrow('Input identity conflict');
   expect(Object.values(fixture.ledger.snapshot().intents).map(intent => intent.taskId)).toEqual([taskId]);
 });
 
 it('settles a collected image on recovery and continues with the next Turn in the FIFO', async () => {
   const options = await setup({ history: async () => { throw new Error('History is temporarily unavailable'); } });
   const image = await fixture.server.blobs.uploadInputImage({ bytes: PNG, contentType: 'image/png' });
-  const id = await bot.input('collected', { request: 'Describe the old image', images: [image] });
-  const next = await bot.input('successor', 'Continue with text');
+  const id = await bot.input('collected', { request: 'Describe the old image', images: [image] }, { threadId: bot.mainThreadId() });
+  const next = await bot.input('successor', 'Continue with text', { threadId: bot.mainThreadId() });
   expect(bot.core.intent(id)).toBeUndefined();
   expect(bot.core.intent(next)).toBeUndefined();
   await bot.close();
@@ -94,17 +95,17 @@ it('runs submit_result -> self delegation -> confirmation -> connector -> action
   const run = vi.fn((card: CardStart) => ({ ok: true, externalId: card.id }));
   const connector = settlingConnector(() => bot, run);
   const options = await setup({ connector });
-  const root = await bot.input('long-task', 'Prepare a message');
-  await finish(root, { delegate: [{ to: 'main', request: 'Prepare the final draft' }] });
+  const root = await bot.input('long-task', 'Prepare a message', { threadId: bot.mainThreadId() });
+  await finish(root, { delegate: [{ to: 'main', title: 'Task', request: 'Prepare the final draft' }] });
   const child = Object.values(bot.snapshot().turns).find(t => t.source === 'continuation')!;
-  expect(bot.snapshot().budgets[root]).toEqual({ continuation: 1, delegation: 0 });
+  expect(bot.snapshot().budgets[root]).toEqual({ continuation: 1, delegation: 0, thread: 0 });
   expect(child.hop).toBe(0);
   await finish(child.id, { confirmable_action: [{ action: 'send_message', summary: 'Send draft', draft: { text: 'Hello' } }] });
   const card = Object.values(bot.snapshot().cards)[0]!;
   expect(card.state).toBe('pending');
   expect(run).not.toHaveBeenCalled();
   const offer = await fixture.server.tasks.offer(bot.core.intent(child.id)!.taskId);
-  expect(offer?.payload).toMatchObject({ terminalProjection: { contract: 'bot-turn-outcome.v1' } });
+  expect(offer?.payload).toMatchObject({ terminalProjection: { contract: 'bot-turn-outcome.v2' } });
   if (!offer || !('instruction' in offer.payload)) throw new Error('Expected an instruction offer');
   expect(String(offer?.payload.instruction)).toContain('ContextPack:');
   expect(String(offer?.payload.instruction)).toContain('four continuations');
@@ -129,7 +130,7 @@ it('returns ask_user answers and keeps rejected and expired cards free of connec
   let now = Date.now();
   const run = vi.fn(() => ({ ok: true }));
   await setup({ now: () => now, connector: settlingConnector(() => bot, run) });
-  const root = await bot.input('questions', 'Ask me');
+  const root = await bot.input('questions', 'Ask me', { threadId: bot.mainThreadId() });
   await finish(root, { ask_user: { question: 'Choose', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] },
     confirmable_action: [{ action: 'send_message', summary: 'Reject this', draft: { text: 'a' } }] });
   const question = Object.values(bot.snapshot().questions)[0]!;
@@ -148,16 +149,16 @@ it('returns ask_user answers and keeps rejected and expired cards free of connec
 
 it('caps self continuations at four and includes policy rejection in the next frozen ContextPack', async () => {
   await setup();
-  const root = await bot.input('budget', 'Work');
+  const root = await bot.input('budget', 'Work', { threadId: bot.mainThreadId() });
   let id = root;
   for (let i = 0; i < 5; i++) {
-    await finish(id, { delegate: [{ to: 'main', request: `step ${i}` }] });
+    await finish(id, { delegate: [{ to: 'main', title: 'Task', request: `step ${i}` }] });
     if (i < 4) id = Object.values(bot.snapshot().turns).filter(t => t.source === 'continuation').at(-1)!.id;
   }
-  expect(bot.snapshot().budgets[root]).toEqual({ continuation: 4, delegation: 0 });
+  expect(bot.snapshot().budgets[root]).toEqual({ continuation: 4, delegation: 0, thread: 0 });
   expect(Object.values(bot.snapshot().turns)).toHaveLength(5);
   expect(contextPack(bot.snapshot()).rejectedActions).toContainEqual(expect.objectContaining({ action: 'delegate', reason: 'Continuation budget is 4' }));
-  const next = await bot.input('next', 'What happened?');
+  const next = await bot.input('next', 'What happened?', { threadId: bot.mainThreadId() });
   const offer = await fixture.server.tasks.offer(bot.core.intent(next)!.taskId);
   if (!offer || !('instruction' in offer.payload)) throw new Error('Expected an instruction offer');
   expect(String(offer?.payload.instruction)).toContain('Continuation budget is 4');
@@ -167,8 +168,8 @@ it('caps self continuations at four and includes policy rejection in the next fr
 it('reports a failed continuation and a failed confirmed connector result', async () => {
   // A start that throws did not take the card over, so the card fails with its error (ADR-058 D4).
   await setup({ connector: { start: () => { throw new Error('provider refused'); } } });
-  const root = await bot.input('failure', 'Work');
-  await finish(root, { delegate: [{ to: 'main', request: 'continue' }], confirmable_action: [{ action: 'send_message', summary: 'send', draft: { text: 'x' } }] });
+  const root = await bot.input('failure', 'Work', { threadId: bot.mainThreadId() });
+  await finish(root, { delegate: [{ to: 'main', title: 'Task', request: 'continue' }], confirmable_action: [{ action: 'send_message', summary: 'send', draft: { text: 'x' } }] });
   const child = Object.values(bot.snapshot().turns).find(t => t.source === 'continuation')!;
   (await running(child.id)).fail();
   await vi.waitFor(async () => { await bot.drain(); expect(bot.snapshot().turns[child.id]?.status).toBe('failed'); }, { timeout: 5000 });
@@ -189,7 +190,7 @@ it('runs a real scheduled wake and returns the routine result to its owner', asy
   const minute = Math.ceil(Date.now() / 60_000) * 60_000;
   vi.setSystemTime(minute - 30_000);
   await setup();
-  const root = await bot.input('routine', 'Create my daily routine');
+  const root = await bot.input('routine', 'Create my daily routine', { threadId: bot.mainThreadId() });
   const date = new Date(minute);
   await finish(root, { create_routine: [{ localId: 'new_routine_1', schedule: { hour: date.getUTCHours(), minute: date.getUTCMinutes(), tz: 'UTC' }, prompt: 'Daily report' }] });
   vi.setSystemTime(minute + 1);
@@ -203,11 +204,11 @@ it('runs a real scheduled wake and returns the routine result to its owner', asy
   expect(Object.values(fixture.ledger.snapshot().occurrences)[0]).toMatchObject({ routineId: routine!.id, definitionVersion: 1, conclusion: 'succeeded' });
   expect(routineTurn).toMatchObject({ botId: 'main', request: 'Daily report' });
   expect(Object.values(fixture.ledger.snapshot().outbox)).toContainEqual(expect.objectContaining({ kind: 'projection', id: `bot-turn:${routineTurn.id}`, value: expect.objectContaining({ owner: 'main', source: 'routine', status: 'succeeded' }) }));
-  const update = await bot.input('update-routine', 'Change the report');
+  const update = await bot.input('update-routine', 'Change the report', { threadId: bot.mainThreadId() });
   await finish(update, { update_routine: [{ routineId: routine!.id, prompt: 'New daily report' }] });
   expect(botRoutines([routineOf(bot, routine!.id)])[0]).toMatchObject({ current: 2, pending: null });
   expect(routineOf(bot, routine!.id).next!.dedupKey).toMatch(new RegExp(`^${routine!.id}:2:`));
-  const cancelTurn = await bot.input('cancel-routine', 'Stop the daily routine');
+  const cancelTurn = await bot.input('cancel-routine', 'Stop the daily routine', { threadId: bot.mainThreadId() });
   await finish(cancelTurn, { cancel_routine: [{ routineId: routine!.id }] });
   expect(routineOf(bot, routine!.id)).toMatchObject({ lifecycle: 'completed', next: null });
   expect((await fixture.server.wakes.pending()).filter(w => w.dedupKey.startsWith(routine!.id))).toEqual([]);
@@ -242,9 +243,9 @@ it('settles old work before switching pending version, including pause and resum
 
 it('puts a refused action in ContextPack and still applies a valid self delegation', async () => {
   await setup();
-  const root = await bot.input('full-notes', 'Add a note');
+  const root = await bot.input('full-notes', 'Add a note', { threadId: bot.mainThreadId() });
   fixture.ledger.transaction(s => { stateOf(s.application).team.notes = Array.from({ length: 20 }, (_, i) => ({ id: `note-${i}`, text: 'Note' })); });
-  await finish(root, { team_note: { text: 'One more' }, delegate: [{ to: 'main', request: 'Explain the refusal' }] });
+  await finish(root, { team_note: { text: 'One more' }, delegate: [{ to: 'main', title: 'Task', request: 'Explain the refusal' }] });
   expect(bot.snapshot().team.notes).toHaveLength(20);
   expect(bot.snapshot().rejected).toContainEqual(expect.objectContaining({ action: 'team_note', reason: 'Team note limit is 20' }));
   const child = Object.values(bot.snapshot().turns).find(t => t.source === 'continuation')!;
@@ -258,7 +259,7 @@ it('puts a refused action in ContextPack and still applies a valid self delegati
 it('replays a committed confirmation with the same connector key after restart', async () => {
   const keys: string[] = [];
   const options = await setup({ connector: settlingConnector(() => bot, card => { keys.push(card.id); return { externalId: card.id }; }) });
-  const root = await bot.input('replay', 'Send');
+  const root = await bot.input('replay', 'Send', { threadId: bot.mainThreadId() });
   await finish(root, { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] });
   const card = Object.values(bot.snapshot().cards)[0]!;
   await bot.close();
@@ -306,10 +307,10 @@ it('serializes a blocked cancel before resume schedules the same future key', as
 
 it('reports a missing outcome as failure and exposes cancellation through the serial Host entrypoint', async () => {
   await setup();
-  const missing = await bot.input('missing-outcome', 'Return a result');
+  const missing = await bot.input('missing-outcome', 'Return a result', { threadId: bot.mainThreadId() });
   (await running(missing)).finish({}, false);
   await vi.waitFor(async () => { await bot.drain(); expect(bot.snapshot().turns[missing]?.status).toBe('failed'); }, { timeout: 5000 });
-  const cancelled = await bot.input('cancel-turn', 'Stop this work');
+  const cancelled = await bot.input('cancel-turn', 'Stop this work', { threadId: bot.mainThreadId() });
   await running(cancelled);
   await vi.waitFor(async () => expect(await fixture.server.tasks.attempt(bot.core.intent(cancelled)!.taskId))
     .toMatchObject({ claimedExecutor: { id: 'pi' }, ownerDeviceId: fixture.deviceId }), { timeout: 5000 });
@@ -323,8 +324,8 @@ async function observed(id: string, turn: Record<string, unknown>) {
 }
 it('#2244: a K4 event settlement advances the Turn and freezes its successor with no K8 call', async () => {
   await setup();
-  const root = await bot.input('self-success', 'Work');
-  (await running(root)).finish({ delegate: [{ to: 'main', request: 'Continue' }] });
+  const root = await bot.input('self-success', 'Work', { threadId: bot.mainThreadId() });
+  (await running(root)).finish({ delegate: [{ to: 'main', title: 'Task', request: 'Continue' }] });
   await observed(root, { status: 'succeeded' });
   expect(Object.values(fixture.ledger.snapshot().outbox)).toContainEqual(expect.objectContaining({ id: `bot-turn:${root}` }));
   const child = Object.values(bot.snapshot().turns).find(t => t.source === 'continuation')!;
@@ -332,13 +333,13 @@ it('#2244: a K4 event settlement advances the Turn and freezes its successor wit
 });
 it('#2244: a K4 event failure ends the Turn with no K8 call', async () => {
   await setup();
-  const id = await bot.input('self-failure', 'Work');
+  const id = await bot.input('self-failure', 'Work', { threadId: bot.mainThreadId() });
   (await running(id)).fail();
   await observed(id, { status: 'failed' });
 });
 it('#2244: a cancel terminal found by the K4 probe ends the Turn with no further K8 call', async () => {
   await setup();
-  const id = await bot.input('self-cancel', 'Stop this work');
+  const id = await bot.input('self-cancel', 'Stop this work', { threadId: bot.mainThreadId() });
   await running(id);
   await vi.waitFor(async () => expect(await fixture.server.tasks.attempt(bot.core.intent(id)!.taskId))
     .toMatchObject({ claimedExecutor: { id: 'pi' }, ownerDeviceId: fixture.deviceId }), { timeout: 5000 });
@@ -347,7 +348,7 @@ it('#2244: a cancel terminal found by the K4 probe ends the Turn with no further
 });
 it('#2244: a terminal that lands while the Host closes is advanced by recover() alone', async () => {
   const options = await setup();
-  const id = await bot.input('close-race', 'Work');
+  const id = await bot.input('close-race', 'Work', { threadId: bot.mainThreadId() });
   (await running(id)).finish({});
   const task = bot.core.intent(id)!.taskId;
   await vi.waitFor(async () => expect(await fixture.server.tasks.deviceTerminal(task)).toBeDefined(), { timeout: 5000 });
@@ -362,14 +363,14 @@ it('drains immediate real SDK terminals to a fixed point without stranding a con
   await setup({}, server => ({ ...server, executions: { submit: async input => {
     const result = await server.executions.submit(input);
     await vi.waitFor(() => expect(fixture.adapter.sessions.has(input.taskId)).toBe(true), { timeout: 5000 });
-    fixture.adapter.sessions.get(input.taskId)!.finish({ delegate: [{ to: 'main', request: 'Continue this bounded chain' }] });
+    fixture.adapter.sessions.get(input.taskId)!.finish({ delegate: [{ to: 'main', title: 'Task', request: 'Continue this bounded chain' }] });
     await vi.waitFor(async () => expect(await server.tasks.deviceTerminal(input.taskId)).toBeDefined(), { timeout: 5000 });
     return result;
   } } }));
-  const root = await bot.input('immediate-chain', 'Work through this chain');
+  const root = await bot.input('immediate-chain', 'Work through this chain', { threadId: bot.mainThreadId() });
   expect(Object.values(bot.snapshot().turns)).toHaveLength(5);
   expect(Object.values(bot.snapshot().turns).every(turn => turn.status === 'succeeded')).toBe(true);
-  expect(bot.snapshot().budgets[root]).toEqual({ continuation: 4, delegation: 0 });
+  expect(bot.snapshot().budgets[root]).toEqual({ continuation: 4, delegation: 0, thread: 0 });
   expect(fixture.adapter.starts).toHaveLength(5);
   expect(bot.snapshot().rejected).toContainEqual(expect.objectContaining({ action: 'delegate', reason: 'Continuation budget is 4' }));
 });
@@ -377,7 +378,7 @@ it('drains immediate real SDK terminals to a fixed point without stranding a con
 
 it('gives a user answer a new stable continuation budget', async () => {
   await setup();
-  const root = await bot.input('answer-budget', 'Ask a question');
+  const root = await bot.input('answer-budget', 'Ask a question', { threadId: bot.mainThreadId() });
   await finish(root, { ask_user: { question: 'Continue?', answerKind: 'text' } });
   fixture.ledger.transaction(s => { stateOf(s.application).budgets[root]!.continuation = 4; });
   const question = Object.values(bot.snapshot().questions)[0]!;
@@ -386,7 +387,7 @@ it('gives a user answer a new stable continuation budget', async () => {
   const answer = Object.values(bot.snapshot().turns).find(t => t.source === 'answer')!;
   expect(answer.root).toBe(answer.id);
   expect(bot.core.intent(answer.id)?.source).toBe('user');
-  await finish(answer.id, { delegate: [{ to: 'main', request: 'Continue after the answer' }] });
+  await finish(answer.id, { delegate: [{ to: 'main', title: 'Task', request: 'Continue after the answer' }] });
   expect(bot.snapshot().budgets[root]!.continuation).toBe(4);
   expect(bot.snapshot().budgets[answer.id]!.continuation).toBe(1);
   expect(Object.values(bot.snapshot().turns).filter(t => t.source === 'answer')).toHaveLength(1);
@@ -401,7 +402,7 @@ it('ADR-058 D4: a run whose settle never committed ends as restart with the unkn
     return { externalId: effects.get(card.id)! };
   });
   const options = await setup({ connector });
-  const root = await bot.input('effect-before-crash', 'Send');
+  const root = await bot.input('effect-before-crash', 'Send', { threadId: bot.mainThreadId() });
   await finish(root, { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] });
   const card = Object.values(bot.snapshot().cards)[0]!;
   const transaction = fixture.ledger.transaction.bind(fixture.ledger);
@@ -435,9 +436,9 @@ it('ADR-058 D4: a run whose settle never committed ends as restart with the unkn
 
 it('delivers rejected feedback to the Bot once while preserving the first frozen ContextPack', async () => {
   await setup();
-  const root = await bot.input('feedback-root', 'Add a note');
+  const root = await bot.input('feedback-root', 'Add a note', { threadId: bot.mainThreadId() });
   fixture.ledger.transaction(s => { stateOf(s.application).team.notes = Array.from({ length: 20 }, (_, i) => ({ id: `note-${i}`, text: 'Note' })); });
-  await finish(root, { team_note: { text: 'One more' }, delegate: [{ to: 'main', request: 'Explain the refusal' }] });
+  await finish(root, { team_note: { text: 'One more' }, delegate: [{ to: 'main', title: 'Task', request: 'Explain the refusal' }] });
   const child = Object.values(bot.snapshot().turns).find(t => t.source === 'continuation')!;
   const task = bot.core.intent(child.id)!.taskId;
   const frozen = structuredClone(fixture.ledger.snapshot().executions[task]!.input);
@@ -446,8 +447,8 @@ it('delivers rejected feedback to the Bot once while preserving the first frozen
   expect(bot.snapshot().rejected[0]!.consumedBy).toBe(child.id);
   await finish(child.id);
   await vi.waitFor(() => expect(fixture.daemon.status().activeTaskCount).toBe(0), { timeout: 5000 });
-  fixture.ledger.transaction(s => { stateOf(s.application).rejected.push({ botId: 'main', taskId: 'new-policy', action: 'delegate', reason: 'new-feedback' }); });
-  const next = await bot.input('feedback-next', 'What changed?');
+  fixture.ledger.transaction(s => { stateOf(s.application).rejected.push({ botId: 'main', threadId: mainThreadId('main'), taskId: 'new-policy', action: 'delegate', reason: 'new-feedback' }); });
+  const next = await bot.input('feedback-next', 'What changed?', { threadId: bot.mainThreadId() });
   const input = fixture.ledger.snapshot().executions[bot.core.intent(next)!.taskId]!.input;
   const nextContext = JSON.parse(String(input.payload.instruction).split('\n\nContextPack:\n')[1]!);
   expect(nextContext.rejectedActions.map((r: { reason: string }) => r.reason)).toEqual(['new-feedback']);
@@ -463,9 +464,9 @@ it('recovers one self continuation from a durable pre-submit failure with the sa
     return server.executions.submit(input);
   } } }));
   const submit = vi.spyOn(fixture.server.executions, 'submit');
-  const root = await bot.input('pre-submit-parent', 'Continue this work');
+  const root = await bot.input('pre-submit-parent', 'Continue this work', { threadId: bot.mainThreadId() });
   failBeforeSubmit = true;
-  await finish(root, { delegate: [{ to: 'main', request: 'Recover this continuation' }] });
+  await finish(root, { delegate: [{ to: 'main', title: 'Task', request: 'Recover this continuation' }] });
   const child = Object.values(bot.snapshot().turns).find(turn => turn.source === 'continuation')!;
   const intent = bot.core.intent(child.id)!;
   const frozen = structuredClone(fixture.ledger.snapshot().executions[intent.taskId]!.input);

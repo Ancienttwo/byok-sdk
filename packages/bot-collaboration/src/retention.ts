@@ -61,30 +61,32 @@ const values = <T>(rows: Record<string, T> | undefined): T[] => Object.values(ro
 const own = <T>(rows: Record<string, T> | undefined, id: string): T | undefined => rows && Object.hasOwn(rows, id) ? rows[id] : undefined;
 
 /**
- * The ids that a Bot's next ContextPacks can still read: the turns of its handoff pack, up to its newest, and its last
- * cards and questions. The pack leaves out the Turns that can still freeze, and its total always gives `earlier` all of
+ * The ids that the next ContextPacks of each open thread can still read (ADR-057 §4): the turns of its handoff pack, up to
+ * its newest, and its last cards and questions. A room seat reads room messages, not Turns. A closed thread has no next ContextPack,
+ * so it keeps nothing here. The pack leaves out the Turns that can still freeze, and its total always gives `earlier` all of
  * `earlyBytes`. A freeze has no more than that, a Cross-Bot Turn often less, and its extra Turns only start `earlier` at a
  * newer turn. So no freeze reads a turn older than this pack.
  */
 function contextWindow(state: CollaborationState, limit: number, handoff: HandoffPackBudgets): Set<string> {
-  const kept = new Set<string>(), byBot = new Map<string, { turns: Turn[]; cards: string[]; questions: string[] }>();
-  const of = (botId: string) => {
-    let rows = byBot.get(botId);
-    if (!rows) byBot.set(botId, rows = { turns: [], cards: [], questions: [] });
+  const kept = new Set<string>(), byThread = new Map<string, { turns: Turn[]; cards: string[]; questions: string[] }>();
+  const of = (turn: Turn) => {
+    let rows = byThread.get(turn.threadId!);
+    if (!rows) byThread.set(turn.threadId!, rows = { turns: [], cards: [], questions: [] });
     return rows;
   };
+  const open = (turn: Turn) => turn.threadId !== undefined && state.threads[turn.threadId]?.state === 'open';
   // A frozen Turn is `processing` (its offer is in K4) or concluded. Queued and blocked Turns can still freeze.
-  for (const turn of values(state.turns)) if (turn.conclusion || turn.status === 'processing') of(turn.botId).turns.push(turn);
-  for (const card of values(state.cards)) { const turn = own(state.turns, card.turnId); if (turn) of(turn.botId).cards.push(card.turnId); }
-  for (const question of values(state.questions)) { const turn = own(state.turns, question.turnId); if (turn) of(turn.botId).questions.push(question.turnId); }
+  for (const turn of values(state.turns)) if ((turn.conclusion || turn.status === 'processing') && open(turn)) of(turn).turns.push(turn);
+  for (const card of values(state.cards)) { const turn = own(state.turns, card.turnId); if (turn && open(turn)) of(turn).cards.push(card.turnId); }
+  for (const question of values(state.questions)) { const turn = own(state.turns, question.turnId); if (turn && open(turn)) of(turn).questions.push(question.turnId); }
   const rows = Math.min(limit, DEFAULT_CONTEXT_TURN_LIMIT);
-  for (const bot of byBot.values()) {
-    const totalBytes = Math.max(handoff.totalBytes, handoff.recentBytes + handoff.earlyBytes + handoffFrameBytes(bot.turns.length));
-    const pack = buildHandoffPack(bot.turns.map(handoffTurn), { ...handoff, totalBytes });
+  for (const thread of byThread.values()) {
+    const totalBytes = Math.max(handoff.totalBytes, handoff.recentBytes + handoff.earlyBytes + handoffFrameBytes(thread.turns.length));
+    const pack = buildHandoffPack(thread.turns.map(handoffTurn), { ...handoff, totalBytes });
     // `omittedTurns` counts the older turns, and a newest turn that did not fit, which an empty `recent` shows.
     const oldest = pack.omittedTurns - (pack.recent.length ? 0 : 1);
-    for (const turn of bot.turns.slice(oldest)) kept.add(turn.id);
-    for (const id of [...bot.cards.slice(-rows), ...bot.questions.slice(-rows)]) kept.add(id);
+    for (const turn of thread.turns.slice(oldest)) kept.add(turn.id);
+    for (const id of [...thread.cards.slice(-rows), ...thread.questions.slice(-rows)]) kept.add(id);
   }
   return kept;
 }
@@ -132,7 +134,8 @@ function protection(state: CollaborationState, m: Members, facts: RetentionFacts
       return 'A card of the root is not settled';
     }
   }
-  if (m.questions.some(id => state.questions[id]!.answer === undefined)) return 'A question of the root is unanswered';
+  // A question closed with its thread (D4a) is settled: no answer can arrive.
+  if (m.questions.some(id => state.questions[id]!.answer === undefined && !state.questions[id]!.closed)) return 'A question of the root is unanswered';
   const batch = m.batch === undefined ? undefined : state.inputBatches![m.batch]!;
   if (batch && (batch.state === 'open' || batch.revision !== 2)) return 'The input batch of the root is not settled';
   if (m.rounds.some(id => !state.team.rounds[id]!.closed)) return 'A round of the root is open';

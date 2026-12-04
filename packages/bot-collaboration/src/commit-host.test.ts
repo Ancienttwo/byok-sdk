@@ -7,6 +7,7 @@ import { template } from './k4-fixtures.test-support';
 import { BotCollaboration, type AgentMessageInput } from './host';
 import { botLedgerOptions } from './compaction';
 import { stateOf } from './model';
+import { mainThreadId } from './rules/threads';
 
 let fixture: TestHost | undefined, bot: BotCollaboration | undefined;
 afterEach(async () => { await bot?.close(); await fixture?.close(); bot = fixture = undefined; });
@@ -25,8 +26,8 @@ async function open() {
 
 it('L: counts each owner command and each first K4 callback once; K4 replays commit nothing', async () => {
   const { fixture, bot, received } = await open();
-  const turnId = await bot.input('k1', 'Hello');
-  expect(await bot.input('k1', 'Hello')).toBe(turnId);
+  const turnId = await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() });
+  expect(await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() })).toBe(turnId);
   expect(bot.snapshot().revision).toBe(1);
   await vi.waitFor(async () => { await bot.drain(); expect(fixture.adapter.sessions.has(bot.core.intent(turnId)!.taskId)).toBe(true); });
   fixture.adapter.sessions.get(bot.core.intent(turnId)!.taskId)!.finish({});
@@ -42,12 +43,12 @@ it('L: counts each owner command and each first K4 callback once; K4 replays com
     .toEqual({ outcome: 'refused', reasonCode: 'message_conflict' });
   await bot.recover();
   expect(bot.snapshot().revision).toBe(3);
-  expect(Object.keys(bot.snapshot().commands ?? {})).toEqual([hash(['input', 'main', 'k1'])]);
+  expect(Object.keys(bot.snapshot().commands ?? {})).toEqual([hash(['input', mainThreadId('main'), 'k1'])]);
 });
 
 it('L: replays a refused message from its moved record, and refuses other content for its id as a conflict (#798)', async () => {
   const { fixture, bot } = await open();
-  const turnId = await bot.input('k1', 'Hello');
+  const turnId = await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() });
   await vi.waitFor(async () => { await bot.drain(); expect(fixture.adapter.sessions.has(bot.core.intent(turnId)!.taskId)).toBe(true); });
   const intent = bot.core.intent(turnId)!, message = (body: string): AgentMessageInput => ({ tenant: tenantId(fixture.ledger.tenant),
     taskId: intent.taskId, deviceId: fixture.deviceId, context: intent.execution.agentMessageContext!, payload: { agentRef: intent.execution.payload.agentRef,
@@ -76,11 +77,11 @@ it('L: counts one commit for each keyless owner call, with no record; a throw an
   await bot.drain();
   await bot.recover();
   expect(bot.snapshot().revision).toBe(2);
-  const turnId = await bot.input('k1', 'Hello');
+  const turnId = await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() });
   await bot.cancelTurn(turnId);
   expect(bot.snapshot().revision).toBe(4);
   await vi.waitFor(async () => { await bot.drain(); expect(bot.snapshot().turns[turnId]!.conclusion).toBe('cancelled'); });
   await bot.recover();
   expect(bot.snapshot().revision).toBe(4);
-  expect(Object.keys(bot.snapshot().commands ?? {})).toEqual([hash(['input', 'main', 'k1'])]);
+  expect(Object.keys(bot.snapshot().commands ?? {})).toEqual([hash(['input', mainThreadId('main'), 'k1'])]);
 });

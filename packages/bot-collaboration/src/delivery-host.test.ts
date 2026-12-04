@@ -225,7 +225,7 @@ it('requires owner opt-in, revokes push and gives a manual resend a new identity
   h = await openDeliveryHost({ send });
   await expect(h.bot.enablePushRoute(conversation, 'fake', 'target', outsider)).rejects.toThrow('not_owner');
   const route = await h.bot.enablePushRoute(conversation, 'fake', 'target');
-  const root = await h.bot.input('push', 'Send a reply');
+  const root = await h.bot.input('push', 'Send a reply', { threadId: h.bot.mainThreadId() });
   await h.finish(root);
   const old = h.rows()[0]!;
   expect(old).toMatchObject({ state: 'unknown', route: { kind: 'push', pushRouteId: route } });
@@ -240,13 +240,13 @@ it('requires owner opt-in, revokes push and gives a manual resend a new identity
   await expect(h.bot.revokePushRoute(route, outsider)).rejects.toThrow('not_owner');
   await h.bot.revokePushRoute(route);
   expect(h.bot.snapshot().channel!.pushRoutes[route]!.revokedAt).toEqual(expect.any(Number));
-  const nextRoot = await h.bot.input('revoked', 'No longer allowed');
+  const nextRoot = await h.bot.input('revoked', 'No longer allowed', { threadId: h.bot.mainThreadId() });
   await h.bot.consumeMessage(h.message(nextRoot)); await h.bot.drain();
   expect(send).toHaveBeenCalledTimes(2);
   expect(h.rows()).toHaveLength(2);
 });
 
-it('does not send a routine output without an opted-in push route', async () => {
+it('does not send a routine output: its routine thread is not main, and with no thread link it sends no notice (ADR-057 D4a)', async () => {
   const send = vi.fn<ChannelPort['send']>(async () => ({ result: 'accepted', platformMessageId: 'routine' }));
   h = await openDeliveryHost({ send });
   // Trigger a real routine wake through its scheduled server entry.
@@ -262,7 +262,7 @@ it('does not send a routine output without an opted-in push route', async () => 
   expect(h.bot.snapshot().replies[h.bot.core.intent(turn.id)!.taskId]).toBeDefined();
   expect(send).not.toHaveBeenCalled();
   expect(h.rows()).toEqual([]);
-  expect(h.bot.snapshot().audit).toContainEqual(expect.stringContaining('Delivery no_push_route:'));
+  expect(h.bot.snapshot().audit).toContainEqual(expect.stringContaining('Delivery thread_not_main:'));
 });
 
 it('keeps draft and typed activity out of the delivery outbox until a final message', async () => {
@@ -333,7 +333,7 @@ it('reloads a persisted sending claim as unknown without blindly sending after r
 it('selects the latest authenticated inbound route for a coalesced reply', async () => {
   const send = vi.fn<ChannelPort['send']>(async () => ({ result: 'accepted', platformMessageId: 'batch-final' }));
   h = await openDeliveryHost({ send }, { coalesce: {} });
-  const busy = await h.bot.input('busy', 'Work first');
+  const busy = await h.bot.input('busy', 'Work first', { threadId: h.bot.mainThreadId() });
   await h.running(busy);
   const first = await h.bot.receive(inbound('batch-1', h.options.now!() + 600_000));
   const second = await h.bot.receive(inbound('batch-2', h.options.now!() + 600_000));
@@ -393,7 +393,7 @@ it('delivers the final message, card summary and question through the received r
 it('delivers a real room speech post to its group reply route and sends nothing for pass', async () => {
   const send = vi.fn<ChannelPort['send']>(async input => ({ result: 'accepted', platformMessageId: `platform-${input.deliveryId}` }));
   h = await openDeliveryHost({ send });
-  const setup = await h.bot.input('create-delivery-room', 'Create a review room');
+  const setup = await h.bot.input('create-delivery-room', 'Create a review room', { threadId: h.bot.mainThreadId() });
   await h.finish(setup, { create_room: [{ localId: 'new_room_1', name: 'Delivery room', members: ['main'] }] });
   const room = Object.values(h.bot.snapshot().team.rooms)[0]!;
   expect(room).toMatchObject({ name: 'Delivery room', members: ['main'] });

@@ -5,6 +5,7 @@ import { json, type CollaborationState } from './model.js';
 import { ROUTINE_LATE_AFTER_MS, ROUTINE_WAIT_MS } from './routines.js';
 import { RetiredIdentityError } from './rules/commands.js';
 import { archiveBot } from './rules/team.js';
+import { addMainThread } from './rules/threads.js';
 
 /**
  * #793 D2f routine vectors. Each Host runs the same cases: the K8 L ledger now, and the H store in D2f-3.
@@ -242,7 +243,7 @@ export function routineVectors({ describe, it, expect }: VectorTestApi, name: st
     it('ends a routine of an archived owner only with Main Bot authority, and the ended routine has no later slot', async () => {
       const subject = await open(), at = subject.now();
       await subject.change(state => {
-        state.team.bots.helper = { ...structuredClone(state.team.bots.main!), id: 'helper', name: 'Helper', mainBot: false };
+        state.team.bots.helper = { ...structuredClone(state.team.bots.main!), id: 'helper', name: 'Helper', mainBot: false }; addMainThread(state, 'helper', 0);
       });
       const id = await subject.addRoutine('helper', daily(at)), slot = (await subject.routine(id))!.nextAt!;
       expect(await subject.reserved(id)).toEqual([slot]);

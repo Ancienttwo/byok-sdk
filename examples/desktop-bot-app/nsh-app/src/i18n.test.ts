@@ -1,6 +1,6 @@
-import { addTranslations, t as translate } from "nsh/i18n";
+import { addTranslations } from "nsh/i18n";
 import { expect, test } from "nsh/test";
-import { t, tCount } from "./i18n.ts";
+import { lookup, t, tCount } from "./i18n.ts";
 import en from "../locales/en.json";
 import hans from "../locales/zh-Hans.json";
 import hant from "../locales/zh-Hant.json";
@@ -25,7 +25,7 @@ test("each translation has the English dictionary's keys and interpolation argum
 
 test("a missing translation uses English and an unknown key stays visible in development", () => {
   addTranslations({ en: { "test.englishOnly": "English text" } });
-  expect(translate("test.englishOnly", { locale: "zh-Hans" })).toBe("English text");
+  expect(lookup("test.englishOnly", { locale: "zh-Hans" })).toBe("English text");
   expect(t("test.unknown")).toBe("en.test.unknown");
 });
 

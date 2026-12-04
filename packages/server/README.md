@@ -529,7 +529,7 @@ immutable execution input. Fresh Agent work uses `executions.submit(input)` and
 requires the Host-owned taskId. Its strict nested payload names runtime,
 AgentRef, egressPolicy and terminalProjection. A `result-document`
 terminalProjection carries its frozen outcome `schema` (the wire's JSON Schema
-subset, at most 16 KiB); a schema outside the subset is refused before any row
+subset, at most 32 KiB); a schema outside the subset is refused before any row
 is written. messageEgress is optional;
 selecting it requires agentMessageContext and a registered Agent message consumer.
 The return is EnqueuedOffer, with durable recovery through tasks.offer; no fresh

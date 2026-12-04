@@ -41,7 +41,7 @@ async function finish(id: string, document: unknown = {}) {
   await vi.waitFor(async () => { await host().drain(); expect(host().snapshot().turns[id]?.status).toBe('succeeded'); }, { timeout: 5000 });
 }
 async function createTeam() {
-  const id = await host().input('create-team', 'Create three Bots and one room');
+  const id = await host().input('create-team', 'Create three Bots and one room', { threadId: host().mainThreadId() });
   await finish(id, { create_bot: [1, 2, 3].map(i => ({ localId: `new_bot_${i}`, name: `Bot ${i}`, role: 'Reviewer', persona: `Persona ${i}`, model: 'default' })),
     create_room: [{ localId: 'new_room_1', name: 'Review room', members: ['new_bot_1', 'new_bot_2', 'new_bot_3'], admin: 'new_bot_1' }],
     team_note: { text: 'State the evidence.' },
@@ -122,7 +122,7 @@ it('continues after running grace, keeps the writer in FIFO, and writes a late t
   now += ROOM_GRACE_MS;
   await host().drain(); await running(second.id);
   expect(seats(round)[0]).toMatchObject({ status: 'late', released: true });
-  const own = await host().input('own-after-late', 'Own conversation', profiles[0]!.id);
+  const own = await host().input('own-after-late', 'Own conversation', { threadId: host().mainThreadId(profiles[0]!.id) });
   expect(host().core.intent(own)?.phase).toBe('queued');
   expect(fixture.adapter.sessions.has(host().core.intent(own)!.taskId)).toBe(false);
   await finish(second.id, { speech: { kind: 'pass' } });
@@ -137,7 +137,7 @@ it('continues after running grace, keeps the writer in FIFO, and writes a late t
 it('skips a queued busy member without starting it, then runs the next selected member', async () => {
   let now = Date.now(); fixture = await openTeam({ now: () => now });
   const { profiles, room } = await createTeam(); await ready(profiles);
-  const own = await host().input('busy-own', 'Keep working', profiles[0]!.id); await running(own);
+  const own = await host().input('busy-own', 'Keep working', { threadId: host().mainThreadId(profiles[0]!.id) }); await running(own);
   const round = await host().roomInput('busy-room', room.id, 'Review', [profiles[0]!.id, profiles[1]!.id]);
   const first = seats(round)[0]!, second = seats(round)[1]!;
   expect(host().core.intent(first.id)?.phase).toBe('queued');
@@ -188,12 +188,12 @@ it('invalidates waiting seats and audits running results after member removal', 
 it('freezes old profiles, applies update_bot and update_room, and archives delete_bot without deleting home', async () => {
   fixture = await openTeam();
   const { profiles, room } = await createTeam(); await ready(profiles);
-  const old = await host().input('old-profile', 'Old profile execution', profiles[0]!.id); await running(old);
-  const update = await host().input('update', 'Update the Bot and room');
+  const old = await host().input('old-profile', 'Old profile execution', { threadId: host().mainThreadId(profiles[0]!.id) }); await running(old);
+  const update = await host().input('update', 'Update the Bot and room', { threadId: host().mainThreadId() });
   await finish(update, { update_bot: [{ botId: profiles[0]!.id, name: 'Updated Bot', persona: 'Updated persona' }],
     update_room: [{ roomId: room.id, announcement: 'New announcement', members: profiles.map(b => b.id) }],
   });
-  const next = await host().input('new-profile', 'Next execution', profiles[0]!.id);
+  const next = await host().input('new-profile', 'Next execution', { threadId: host().mainThreadId(profiles[0]!.id) });
   expect(host().core.intent(old)?.execution.payload.agentRef.profileRevision).toBe('1');
   expect(host().core.intent(next)).toBeUndefined();
   await finish(old); await ready(profiles);
@@ -201,20 +201,20 @@ it('freezes old profiles, applies update_bot and update_room, and archives delet
   expect(host().core.intent(next)?.execution.payload.agentRef.profileRevision).toBe('2');
   expect(await readFile(join(fixture.root, 'homes', 'agents', profiles[0]!.id, 'AGENTS.md'), 'utf8')).toBe('Updated persona');
   expect(host().snapshot().team.rooms[room.id]!.announcement).toBe('New announcement');
-  const queued = await host().input('to-archive', 'Must not execute', profiles[0]!.id);
-  const remove = await host().input('delete', 'Archive the Bot');
+  const queued = await host().input('to-archive', 'Must not execute', { threadId: host().mainThreadId(profiles[0]!.id) });
+  const remove = await host().input('delete', 'Archive the Bot', { threadId: host().mainThreadId() });
   await finish(remove, { delete_bot: [{ botId: profiles[0]!.id }] });
   expect(host().snapshot().team.bots[profiles[0]!.id]!.archived).toBe(true);
   expect(host().core.intent(queued)?.conclusion).toBe('cancelled');
   await finish(next);
   expect(fixture.adapter.sessions.has(host().core.intent(queued)!.taskId)).toBe(false);
   expect((await stat(join(fixture.root, 'homes', 'agents', profiles[0]!.id))).isDirectory()).toBe(true);
-  await expect(host().input('archived', 'No', profiles[0]!.id)).rejects.toThrow('archived');
+  await expect(host().input('archived', 'No', { threadId: host().mainThreadId(profiles[0]!.id) })).rejects.toThrow('archived');
 });
 
 it('rechecks Main Bot role and lets a seat speak after history selection adds a truncation notice', async () => {
   fixture = await openTeam();
-  const stale = await host().input('stale-main', 'Write a note'); await running(stale);
+  const stale = await host().input('stale-main', 'Write a note', { threadId: host().mainThreadId() }); await running(stale);
   await host().setMainBot('main', false);
   await finish(stale, { team_note: { text: 'No authority now' } });
   expect(host().snapshot().team.notes).toEqual([]);
@@ -267,7 +267,7 @@ it('keeps background messages, persists join visibility, and freezes each select
   await host().updateRoom(room.id, { members: profiles.slice(0, 2).map(b => b.id) });
   const before = await host().roomInput('pre-join', room.id, 'PRE-JOIN-SECRET', []);
   expect(seats(before)).toEqual([]);
-  const join = await host().input('join-member', 'Add the member');
+  const join = await host().input('join-member', 'Add the member', { threadId: host().mainThreadId() });
   await finish(join, { update_room: [{ roomId: room.id, members: profiles.map(b => b.id) }] });
   const background = await host().roomInput('after-join', room.id, 'Visible background after join', []);
   expect(seats(background)).toEqual([]);
@@ -323,7 +323,7 @@ it('runs every seat of a round whose seat Turns all block in one pass, so no wai
   fixture = await openTeam();
   const { profiles: first } = await createTeam();
   // A Turn creates at most three Bots, so a second one adds a Bot and a room of all five, with the Main Bot.
-  const more = await host().input('create-more', 'Create one more Bot and a room of five');
+  const more = await host().input('create-more', 'Create one more Bot and a room of five', { threadId: host().mainThreadId() });
   await finish(more, { create_bot: [{ localId: 'new_bot_1', name: 'Bot 4', role: 'Reviewer', persona: 'Persona 4', model: 'default' }],
     create_room: [{ localId: 'new_room_1', name: 'Five', members: ['main', ...first.map(profile => profile.id), 'new_bot_1'] }] });
   const profiles = Object.values(host().snapshot().team.bots);

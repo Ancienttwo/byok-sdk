@@ -19,7 +19,7 @@ it('a 3-minute card runs while another Bot\'s input becomes a Turn and its messa
     connector: { start: (card, signal) => { started.push({ card, signal }); } },
   } });
   const [other] = await t.createBots(1) as [string];
-  const root = await t.host().input('effect', 'Open the page');
+  const root = await t.host().input('effect', 'Open the page', { threadId: t.host().mainThreadId() });
   await t.finish(root, { confirmable_action: [{ action: 'browser_run', summary: 'Open the page', draft: { url: 'https://example.com' } }] });
   const card = Object.values(t.host().snapshot().cards)[0]!;
   await t.host().decide(card.id, 'confirmed');
@@ -27,7 +27,7 @@ it('a 3-minute card runs while another Bot\'s input becomes a Turn and its messa
 
   // One minute into the effect, another Bot's input freezes, runs and delivers its message while the card still runs.
   now += 60_000;
-  const turn = await t.host().input('meanwhile', 'Answer while the page loads', other);
+  const turn = await t.host().input('meanwhile', 'Answer while the page loads', { threadId: t.host().mainThreadId(other) });
   await t.finish(turn);
   expect(t.host().snapshot().turns[turn]).toMatchObject({ botId: other, status: 'succeeded' });
   expect(fixture.received.some(message => message.taskId === t.taskOf(turn))).toBe(true);

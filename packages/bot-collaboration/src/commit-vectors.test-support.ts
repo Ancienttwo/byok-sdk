@@ -17,6 +17,7 @@ import type { CoalescePolicy } from './rules/coalesce.js';
 import { ROOM_GRACE_MS, roomFields, roomInput, type Seat } from './rules/rooms.js';
 import { projectionRequestId, type HomeReadback } from './team.js';
 import type { HomeOperation } from './team-model.js';
+import { mainThreadId, addMainThread } from './rules/threads.js';
 /** These cases do not read the room projections. */
 const noPublish = (): void => {};
 
@@ -43,16 +44,16 @@ export function seedCollaboration(state: CollaborationState, team: SeedTeam = 'l
   state.team.bots.main = { id: 'main', name: 'Main', role: 'Team owner', persona: '', model: 'default', mainBot: true, archived: false,
     revision: '1', readyRevision: '1', execution: template('device', 'main'),
     // A new Bot starts in `observe` (#1229); the vectors that run autonomous actions seed the Main Bot as `auto`.
-    autonomy: 'auto' };
-  state.turns.t1 = { id: 't1', root: 't1', botId: 'main', source: 'user', request: 'Work', hop: 0, status: 'processing', authority: 'owner' };
-  state.budgets.t1 = { continuation: 0, delegation: 0 };
+    autonomy: 'auto' }; addMainThread(state, 'main', 0);
+  state.turns.t1 = { id: 't1', root: 't1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'Work', hop: 0, status: 'processing', authority: 'owner' };
+  state.budgets.t1 = { continuation: 0, delegation: 0, thread: 0 };
   state.schemas.t1 = outcomeSchema('main', state, state.turns.t1);
   state.questions.q1 = { id: 'q1', turnId: 't1', value: { question: 'Go?', answerKind: 'text' } };
   state.cards.c1 = { id: 'c1', turnId: 't1', action: { action: 'send_message', summary: 'Send', draft: { text: 'hi' } }, state: 'pending', expiresAt: 0 };
   if (team === 'external') state.team.external = { revision: 1 };
   if (team === 'rooms') state.team.external = { revision: 1, rooms: true };
 }
-const input = (key: string, request = 'Hello'): Extract<Command, { kind: 'input' }> => ({ kind: 'input', botId: 'main', key, request, sender: 'owner' });
+const input = (key: string, request = 'Hello'): Extract<Command, { kind: 'input' }> => ({ kind: 'input', threadId: mainThreadId('main'), key, request, sender: 'owner' });
 
 /** Runs `work` so that a sync throw and a rejection both reject. */
 const settle = async <T>(work: () => T | Promise<T>): Promise<T> => work();
@@ -76,7 +77,7 @@ export function commitVectors({ describe, it, expect }: VectorTestApi, name: str
 
     it('commits a new command once and returns the same result to a replay', async () => {
       const subject = await open(), first = await subject.commit(request(subject, 'i1', input('k1')));
-      expect(first).toEqual({ revision: 1, disposition: { outcome: 'accepted', value: hash(['user', 'main', 'k1']) }, outbox: [] });
+      expect(first).toEqual({ revision: 1, disposition: { outcome: 'accepted', value: hash(['user', mainThreadId('main'), 'k1']) }, outbox: [] });
       const stored = await subject.stored();
       expect(await subject.commit(request(subject, 'i1', input('k1')))).toEqual(first);
       expect(await subject.stored()).toBe(stored);
@@ -110,7 +111,7 @@ export function commitVectors({ describe, it, expect }: VectorTestApi, name: str
 
     it('keeps no revision, record or outbox row when the decision throws', async () => {
       const subject = await open(), before = await subject.stored();
-      await expect(settle(() => subject.commit(request(subject, 'i1', { ...input('k1'), botId: 'absent' })))).rejects.toThrow('Bot is archived or absent');
+      await expect(settle(() => subject.commit(request(subject, 'i1', { ...input('k1'), threadId: mainThreadId('absent') })))).rejects.toThrow('thread_not_found');
       expect(await subject.stored()).toBe(before);
       expect((await subject.commit(request(subject, 'i1', input('k1')))).revision).toBe(1);
     });
@@ -325,8 +326,8 @@ export const SYNC_OPTIONS: SyncOptions<never> = { now: VECTOR_NOW, models: ['def
 function seedSync(state: CollaborationState): void {
   Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
   state.cards.c1!.expiresAt = Number.MAX_SAFE_INTEGER;
-  state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
-  state.turns.q2 = { id: 'q2', root: 'q1', botId: 'main', source: 'continuation', request: 'Next', hop: 0, status: 'queued', authority: 'owner' };
+  state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
+  state.turns.q2 = { id: 'q2', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'continuation', request: 'Next', hop: 0, status: 'queued', authority: 'owner' };
 }
 const NO_FACTS: SyncFacts = { intent: () => undefined, executionStarted: () => false, retired: () => undefined };
 export function syncVectors({ describe, it, expect }: VectorTestApi, name: string, open: () => SyncSubject | Promise<SyncSubject>): void {
@@ -393,8 +394,8 @@ export function staleTemplateSyncVectors({ describe, it, expect }: VectorTestApi
       await subject.change(state => {
         const base = template('device', 'b2');
         state.team.bots.b2 = { ...state.team.bots.main!, id: 'b2', name: 'B2', mainBot: false,
-          execution: { ...base, payload: { ...base.payload, requiredToolsets: ['github'] } } };
-        state.turns.q3 = { id: 'q3', root: 'q3', botId: 'b2', source: 'user', request: 'Tools', hop: 0, status: 'queued', authority: 'owner' };
+          execution: { ...base, payload: { ...base.payload, requiredToolsets: ['github'] } } }; addMainThread(state, 'b2', 0);
+        state.turns.q3 = { id: 'q3', root: 'q3', botId: 'b2', threadId: mainThreadId('b2'), source: 'user', request: 'Tools', hop: 0, status: 'queued', authority: 'owner' };
       });
       const before = await subject.stored();
       await expect(settle(() => subject.sync())).rejects.toThrow('not declared read-only by the Host: github');
@@ -441,7 +442,7 @@ function settlementSteps<Subject extends SettlementSubject>(expect: VectorTestAp
   };
   /** An owner Turn of the Main Bot that ends with `document` as its outcome. */
   const owner = async (subject: SettlementSubject, key: string, document: Json) => {
-    const turnId = await commit(subject, { kind: 'input', botId: 'main', key, request: key, sender: 'owner' }) as string;
+    const turnId = await commit(subject, { kind: 'input', threadId: mainThreadId('main'), key, request: key, sender: 'owner' }) as string;
     await settled(subject);
     await commit(subject, { kind: 'outcome', turnId, taskId: taskId(turnId, 0), document });
     await subject.terminal(turnId, 'task.complete', { document });
@@ -454,9 +455,9 @@ function settlementSteps<Subject extends SettlementSubject>(expect: VectorTestAp
     const subject = await open();
     await subject.change(state => {
       Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
-      state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') };
+      state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') }; addMainThread(state, 'b', 0);
     });
-    const root = await owner(subject, 'r1', { delegate: [{ to: 'b', request: 'Check' }] });
+    const root = await owner(subject, 'r1', { delegate: [{ to: 'b', title: 'Task', request: 'Check' }] });
     const id = hash([taskId(root, 0), 'delegate', 0]);
     expect(await subject.intent(id)).toMatchObject({ key: id });
     return { subject, root, id, delegation: async () => (await subject.state()).delegations[id]! };
@@ -535,13 +536,13 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
       const snapshot = (revision: number, b: Partial<TeamSnapshotBot>): Command => ({ kind: 'team_snapshot', snapshot: { revision, bots: [
         { id: 'main', name: 'Main', role: 'Team owner', persona: '', model: 'default', mainBot: true },
         { id: 'b', name: 'B', role: 'Reviewer', persona: '', model: 'default', mainBot: false, ...b }] } });
-      const input = (botId: string, key: string): Command => ({ kind: 'input', botId, key, request: key, sender: 'owner' });
+      const input = (botId: string, key: string): Command => ({ kind: 'input', threadId: mainThreadId(botId), key, request: key, sender: 'owner' });
       const targets = async (turnId: string) => ((await subject.state()).schemas[turnId] as {
         properties: { delegate: { items: { properties: { to: { enum: string[] } } } } } }).properties.delegate.items.properties.to.enum;
       await subject.change(state => {
         state.team.external = { revision: 1 };
         state.team.bots.b!.autonomy = 'auto';
-        state.turns.qb = { id: 'qb', root: 'qb', botId: 'b', source: 'user', request: 'Later', hop: 0, status: 'queued', authority: 'owner' };
+        state.turns.qb = { id: 'qb', root: 'qb', botId: 'b', threadId: mainThreadId('b'), source: 'user', request: 'Later', hop: 0, status: 'queued', authority: 'owner' };
         state.questions.qb = { id: 'qb', turnId: id, value: { question: 'Go?', answerKind: 'text' } };
         state.team.rooms.r = { id: 'r', ...roomFields(state.team, { name: 'Room', members: ['main', 'b'] }), messages: [] };
       });
@@ -597,7 +598,7 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
       await subject.change(state => {
         state.team.external = { revision: 1, rooms: true };
         Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
-        state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') };
+        state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') }; addMainThread(state, 'b', 0);
       });
       await commit(subject, snapshot(2, [room]));
       const round = await commit(subject, { kind: 'room_input', key: 'm1', roomId: 'r', text: 'Hello', mentions: ['b', 'main'] }) as string;
@@ -784,13 +785,13 @@ export interface CoalesceSubject extends Omit<SyncSubject, 'sync'> {
 const COALESCE_POLICY: CoalescePolicy = { windowMs: 1000, maxItems: 2, maxBytes: 8192 };
 export function coalesceVectors({ describe, it, expect }: VectorTestApi, name: string, open: (policy?: CoalescePolicy) => CoalesceSubject | Promise<CoalesceSubject>): void {
   describe(`coalesce contract: ${name}`, () => {
-    const user = (key: string) => hash(['user', 'main', key]);
+    const user = (key: string) => hash(['user', mainThreadId('main'), key]);
     /** `t1` is concluded and `q1` holds the Bot: it freezes at the first sync and stays open. */
     const busy = async (policy: CoalescePolicy | undefined) => {
       const subject = await open(policy);
       await subject.change(state => {
         Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
-        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
+        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
       });
       await subject.sync(VECTOR_NOW);
       return subject;
@@ -900,7 +901,7 @@ export function cardVectors({ describe, it, expect }: VectorTestApi, name: strin
       expect((await subject.state()).cards.c1).toMatchObject({ state: 'pending' });
       expect(await subject.projection('card:c1:expired')).toEqual([]);
       await subject.change(state => {
-        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
+        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
       });
       await subject.sync(VECTOR_NOW + 10);
       const state = await subject.state();
@@ -965,7 +966,7 @@ export { ROOM_GRACE_MS };
 export function seedRoom(state: CollaborationState): void {
   Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
   state.cards.c1!.expiresAt = Number.MAX_SAFE_INTEGER;
-  state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') };
+  state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') }; addMainThread(state, 'b', 0);
   state.team.rooms.r = { id: 'r', ...roomFields(state.team, { name: 'Room', members: ['main', 'b'] }), messages: [] };
   roomInput(state.team, 'm1', 'r', 'Hello', ['b', 'main'], noPublish);
 }
@@ -1326,7 +1327,7 @@ export function homeVectors({ describe, it, expect }: VectorTestApi, name: strin
     const HOUR = 3_600_000;
     /** Bot `bot` at profile revision 2, ready at 1, with a pending home operation for revision 2. Returns its sequence. */
     const pendingBot = (state: CollaborationState, bot: string): number => {
-      state.team.bots[bot] = { ...state.team.bots.main!, id: bot, name: bot, mainBot: false, revision: '2', readyRevision: '1', execution: template('device', bot) };
+      state.team.bots[bot] = { ...state.team.bots.main!, id: bot, name: bot, mainBot: false, revision: '2', readyRevision: '1', execution: template('device', bot) }; addMainThread(state, bot, 0);
       const sequence = ++state.sequence;
       state.team.homeOperations.push({ sequence, botId: bot, status: 'pending', retries: [], request: { deviceId: 'device', payload: {
         requestId: projectionRequestId([bot, '2']), agentRef: { agentId: bot, profileRevision: '2' }, projectionHash: `sha256:${bot}`,
@@ -1416,7 +1417,7 @@ export function homeVectors({ describe, it, expect }: VectorTestApi, name: strin
       const h = await opened();
       // Bot `b` runs at revision 2 already, so its Turn freezes; its operation for revision 2 is still pending.
       await h.subject.change(state => { state.team.bots.b!.readyRevision = '2'; });
-      const turn = await h.subject.commit({ scope: h.subject.scope, commandId: 'busy-b', command: { kind: 'input', botId: 'b', key: 'busy', request: 'Work', sender: 'owner' } });
+      const turn = await h.subject.commit({ scope: h.subject.scope, commandId: 'busy-b', command: { kind: 'input', threadId: mainThreadId('b'), key: 'busy', request: 'Work', sender: 'owner' } });
       const turnId = (turn.disposition as { value: string }).value;
       await h.subject.sync();
       expect(await h.subject.intent(turnId)).toBeDefined();

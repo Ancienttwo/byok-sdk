@@ -15,8 +15,8 @@ it.each(['missing', 'error', 'stalled'] as const)('completes a real delegation w
     } },
   }) });
   const [b] = await t.createBots(1);
-  const root = await t.host().input(`discovery-${mode}`, 'Ask another Bot');
-  await t.finish(root, { delegate: [{ to: b!, request: 'Answer without discovery' }] });
+  const root = await t.host().input(`discovery-${mode}`, 'Ask another Bot', { threadId: t.host().mainThreadId() });
+  await t.finish(root, { delegate: [{ to: b!, title: 'Task', request: 'Answer without discovery' }] });
   const d = t.delegationOf(t.taskOf(root));
   await t.finish(d.id);
   expect(t.delegation(d.id).verdict).toBe('answered');

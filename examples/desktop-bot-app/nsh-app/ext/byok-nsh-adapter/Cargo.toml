@@ -9,8 +9,8 @@ publish = false
 
 [dependencies]
 byok-shell = { path = "../../../native/byok-shell" }
-nsh-core = { git = "https://github.com/longbridge/nsh", rev = "2964346c285f57004f2531fb768cc9840b8d7ff5" }
-nsh-updater = { git = "https://github.com/longbridge/nsh", rev = "2964346c285f57004f2531fb768cc9840b8d7ff5" }
+nsh-core = "=0.8.1"
+nsh-updater = "=0.8.1"
 flate2 = "1"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
@@ -31,4 +31,4 @@ plist = "1"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
 
 [dev-dependencies]
-nsh-core = { git = "https://github.com/longbridge/nsh", rev = "2964346c285f57004f2531fb768cc9840b8d7ff5", features = ["declarations"] }
+nsh-core = { version = "=0.8.1", features = ["declarations"] }

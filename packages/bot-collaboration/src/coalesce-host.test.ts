@@ -6,6 +6,7 @@ import { BotCollaboration, type BotOptions } from './host';
 import { deliverRoutine, seedRoutine } from './routines.test-support';
 import { botLedgerOptions } from './compaction';
 import { settlingConnector } from './card-connector.test-support';
+import { mainThreadId } from './rules/threads';
 
 let fixture: TestHost;
 let bot: BotCollaboration;
@@ -20,7 +21,7 @@ async function setup(rest: Partial<BotOptions> = {}) {
     connector: settlingConnector(() => bot), coalesce: {}, dreaming: false, ...rest });
   return host;
 }
-const idOf = (key: string) => hash(['user', 'main', key]);
+const idOf = (key: string) => hash(['user', mainThreadId('main'), key]);
 const sequence = (id: string) => bot.core.intent(id)!.sequence;
 async function running(id: string) {
   await vi.waitFor(async () => { await bot.drain(); expect(fixture.adapter.sessions.has(bot.core.intent(id)?.taskId ?? '')).toBe(true); }, { timeout: 5000 });
@@ -36,9 +37,9 @@ function projection(id: string) {
 
 it('without coalesce keeps one Turn, intent and execution per input (S1)', async () => {
   const host = await setup({ coalesce: undefined });
-  const first = await bot.input('busy', 'Long task');
+  const first = await bot.input('busy', 'Long task', { threadId: bot.mainThreadId() });
   await running(first);
-  const ids = [await bot.input('o1', 'one'), await bot.input('o2', 'two')];
+  const ids = [await bot.input('o1', 'one', { threadId: bot.mainThreadId() }), await bot.input('o2', 'two', { threadId: bot.mainThreadId() })];
   expect(ids).toEqual([idOf('o1'), idOf('o2')]);
   expect(ids.map(id => bot.core.intent(id)?.source)).toEqual(['user', 'user']);
   for (const id of [first, ...ids]) await finish(id);
@@ -50,10 +51,10 @@ it('without coalesce keeps one Turn, intent and execution per input (S1)', async
 
 it('runs three inputs sent while the Bot is busy as one more execution whose instruction has three frames (S3)', async () => {
   const host = await setup();
-  const first = await bot.input('busy', 'Long task');
+  const first = await bot.input('busy', 'Long task', { threadId: bot.mainThreadId() });
   await running(first);
   const [a, b, c] = ['m1', 'm2', 'm3'].map(key => idOf(key)) as [string, string, string];
-  expect([await bot.input('m1', 'one'), await bot.input('m2', 'two'), await bot.input('m3', 'three')]).toEqual([a, a, a]);
+  expect([await bot.input('m1', 'one', { threadId: bot.mainThreadId() }), await bot.input('m2', 'two', { threadId: bot.mainThreadId() }), await bot.input('m3', 'three', { threadId: bot.mainThreadId() })]).toEqual([a, a, a]);
   expect(bot.snapshot().turns[a]).toBeUndefined();
   expect(bot.core.intent(a)).toBeUndefined();
   await finish(first);
@@ -72,18 +73,18 @@ it('runs three inputs sent while the Bot is busy as one more execution whose ins
 it('counts the window from the first input, puts later inputs in a new batch, and seals early when the Bot is idle (S4)', async () => {
   let now = Date.now();
   const host = await setup({ now: () => now });
-  const first = await bot.input('busy', 'Long task');
+  const first = await bot.input('busy', 'Long task', { threadId: bot.mainThreadId() });
   await running(first);
   const [a, b, c] = ['w1', 'w2', 'w3'].map(key => idOf(key)) as [string, string, string];
-  await bot.input('w1', 'one');
+  await bot.input('w1', 'one', { threadId: bot.mainThreadId() });
   now += 9_999;
-  expect(await bot.input('w2', 'two')).toBe(a);
+  expect(await bot.input('w2', 'two', { threadId: bot.mainThreadId() })).toBe(a);
   now += 1;
   await bot.drain();
   expect(bot.snapshot().inputBatches![a]).toMatchObject({ state: 'sealed', sealReason: 'window', inputIds: [a, b], sealAt: now });
   expect(bot.core.intent(a)?.phase).toBe('queued');
   // The batch is in K4 already, so a later input starts another batch.
-  expect(await bot.input('w3', 'three')).toBe(c);
+  expect(await bot.input('w3', 'three', { threadId: bot.mainThreadId() })).toBe(c);
   expect(bot.snapshot().inputBatches![c]).toMatchObject({ state: 'open', inputIds: [c], sealAt: now + 10_000 });
   await finish(first);
   expect(bot.snapshot().inputBatches![c]!.state).toBe('open');
@@ -97,23 +98,23 @@ it('counts the window from the first input, puts later inputs in a new batch, an
 
 it('seals the open batch before answer, action_result, routine and continuation Turns, in arrival order (S5)', async () => {
   await setup();
-  const setupTurn = await bot.input('setup', 'Ask me and draft a message');
+  const setupTurn = await bot.input('setup', 'Ask me and draft a message', { threadId: bot.mainThreadId() });
   await finish(setupTurn, { ask_user: { question: 'Continue?', answerKind: 'text' },
     confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] });
   const question = Object.values(bot.snapshot().questions)[0]!, card = Object.values(bot.snapshot().cards)[0]!;
   const routineId = await seedRoutine(bot, 'seed', 'Daily report');
   await bot.drain();
-  const first = await bot.input('busy', 'Long task');
+  const first = await bot.input('busy', 'Long task', { threadId: bot.mainThreadId() });
   await running(first);
   const [u1, u2, u3, u4] = ['u1', 'u2', 'u3', 'u4'].map(key => idOf(key)) as [string, string, string, string];
-  await bot.input('u1', 'before the answer');
+  await bot.input('u1', 'before the answer', { threadId: bot.mainThreadId() });
   await bot.answer(question.id, 'Yes');
-  await bot.input('u2', 'before the decision');
+  await bot.input('u2', 'before the decision', { threadId: bot.mainThreadId() });
   await bot.decide(card.id, 'rejected');
-  await bot.input('u3', 'before the routine');
+  await bot.input('u3', 'before the routine', { threadId: bot.mainThreadId() });
   await deliverRoutine(bot, routineId, Date.now());
-  await bot.input('u4', 'before the continuation');
-  await finish(first, { delegate: [{ to: 'main', request: 'Continue the long task' }] });
+  await bot.input('u4', 'before the continuation', { threadId: bot.mainThreadId() });
+  await finish(first, { delegate: [{ to: 'main', title: 'Task', request: 'Continue the long task' }] });
   const turns = Object.values(bot.snapshot().turns);
   const of = (source: string) => turns.find(turn => turn.source === source)!.id;
   // The boundary seal keeps every non-autonomous Turn in arrival order. #1229 item 1 then puts the user input u4,
@@ -128,19 +129,19 @@ it('seals the open batch before answer, action_result, routine and continuation 
 it('cancels a whole batch through a member id, before and after the batch reaches K4', async () => {
   let now = Date.now();
   const host = await setup({ now: () => now });
-  const first = await bot.input('busy', 'Long task');
+  const first = await bot.input('busy', 'Long task', { threadId: bot.mainThreadId() });
   await running(first);
   const [a, b, c, d] = ['c1', 'c2', 'c3', 'c4'].map(key => idOf(key)) as [string, string, string, string];
-  await bot.input('c1', 'one');
-  await bot.input('c2', 'two');
+  await bot.input('c1', 'one', { threadId: bot.mainThreadId() });
+  await bot.input('c2', 'two', { threadId: bot.mainThreadId() });
   await bot.cancelTurn(b);
   expect(bot.snapshot().inputBatches![a]).toMatchObject({ state: 'sealed', sealReason: 'cancel', inputIds: [a, b] });
   expect(bot.snapshot().turns[a]).toMatchObject({ status: 'failed', conclusion: 'cancelled', inputIds: [a, b] });
   expect(bot.core.intent(a)).toBeUndefined();
   expect(projection(`bot-turn:${a}`)?.value).toMatchObject({ conclusion: 'cancelled', inputIds: [a, b] });
-  expect(await bot.input('c2', 'two')).toBe(a);
-  await bot.input('c3', 'three');
-  await bot.input('c4', 'four');
+  expect(await bot.input('c2', 'two', { threadId: bot.mainThreadId() })).toBe(a);
+  await bot.input('c3', 'three', { threadId: bot.mainThreadId() });
+  await bot.input('c4', 'four', { threadId: bot.mainThreadId() });
   now += 10_000;
   await bot.drain();
   expect(bot.core.intent(c)?.phase).toBe('queued');

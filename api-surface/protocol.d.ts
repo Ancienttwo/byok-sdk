@@ -195,6 +195,7 @@
 //   DECLINE_CODES -> dist/messages.d.ts
 //   DEVICE_NOT_REGISTERED_CODE -> dist/http-api.d.ts
 //   DefaultModelSelectionMode -> dist/messages.d.ts
+//   DelegateAction -> dist/bot-turn-outcome.d.ts
 //   DeviceNotRegisteredResponse -> dist/http-api.d.ts
 //   DeviceNotRegisteredResponseSchema -> dist/http-api.d.ts
 //   DreamBudget -> dist/dream.d.ts
@@ -230,6 +231,7 @@
 //   EventsPollResponseSchema -> dist/http-api.d.ts
 //   ExecutionTarget -> dist/messages.d.ts
 //   ExecutionTargetSchema -> dist/messages.d.ts
+//   ForwardToThreadAction -> dist/bot-turn-outcome.d.ts
 //   HARNESS_SERVICE_TIER_CAPABILITY -> dist/capability-constants.d.ts
 //   HARNESS_SERVICE_TIER_MAX_LENGTH -> dist/capability-constants.d.ts
 //   HARNESS_SERVICE_TIER_TOKEN -> dist/capability-constants.d.ts
@@ -292,6 +294,7 @@
 //   OFFER_ADMISSION_MAX_DURATION_MS -> dist/messages.d.ts
 //   OUTBOUND_REFUSAL_REASONS -> dist/http-api.d.ts
 //   OfferAdmissionTimings -> dist/messages.d.ts
+//   OpenThreadAction -> dist/bot-turn-outcome.d.ts
 //   OutboundRefusalReason -> dist/http-api.d.ts
 //   PAIRING_CODE_INVALID_CODE -> dist/http-api.d.ts
 //   PAIRING_SUPERSEDED_CODE -> dist/http-api.d.ts
@@ -506,6 +509,7 @@
 //   steerRefusalEnvelopeId -> dist/steer-refusal.d.ts
 //   targetsPi -> dist/messages.d.ts
 //   truncateUtf8 -> dist/failure-reason.d.ts
+//   unknownSdkResultContract -> dist/bot-turn-outcome-contract.d.ts
 //   uuidFromSha256 -> dist/steer-refusal.d.ts
 //   validateResultOutcome -> dist/result-schema.d.ts
 // entry @byok-sdk/protocol/agent-memory
@@ -1953,15 +1957,24 @@ export declare const BlobRefSchema: z.ZodObject<{
 }, z.core.$strip>;
 export type BlobRef = z.infer<typeof BlobRefSchema>;
 // ==== @byok-sdk/protocol dist/bot-turn-outcome-contract.d.ts ====
-export declare const BOT_TURN_OUTCOME_CONTRACT = "bot-turn-outcome.v1";
+export declare const BOT_TURN_OUTCOME_CONTRACT = "bot-turn-outcome.v2";
+export declare function unknownSdkResultContract(contract: string): boolean;
 // ==== @byok-sdk/protocol dist/bot-turn-outcome.d.ts ====
 import { type ResultSchema } from './result-schema.js';
-import { BOT_TURN_OUTCOME_CONTRACT } from './bot-turn-outcome-contract.js';
+import { BOT_TURN_OUTCOME_CONTRACT, unknownSdkResultContract } from './bot-turn-outcome-contract.js';
 import { type RoutineDayOfWeek } from './routine-schedule.js';
-export { BOT_TURN_OUTCOME_CONTRACT };
+export { BOT_TURN_OUTCOME_CONTRACT, unknownSdkResultContract };
 export declare const BOT_TURN_OUTCOME_LIMITS: Readonly<{
     delegateMaxItems: 2;
     delegateRequestMaxLength: 1000;
+    delegateTitleMaxLength: 80;
+    openThreadMaxItems: 4;
+    threadTitleMaxLength: 80;
+    threadRequestMaxLength: 1000;
+    forwardToThreadMaxItems: 4;
+    forwardTargetsMaxItems: 8;
+    forwardNoteMaxLength: 300;
+    statusNoteMaxLength: 120;
     cancelDelegationMaxItems: 2;
     askUserQuestionMaxLength: 400;
     askUserOptionsMaxItems: 6;
@@ -2000,6 +2013,14 @@ export declare const botTurnOutcomeFragments: {
     delegate(o: {
         to: NonEmptyIds;
     }): ResultSchema;
+    openThread(o: {
+        localIds: NonEmptyIds;
+    }): ResultSchema;
+    forwardToThread(o: {
+        messageRefs: NonEmptyIds;
+        threadIds: NonEmptyIds;
+    }): ResultSchema;
+    statusNote(): ResultSchema;
     cancelDelegation(o: {
         delegationIds: NonEmptyIds;
     }): ResultSchema;
@@ -2051,13 +2072,23 @@ export declare const botTurnOutcomeFragments: {
     teamNote(): ResultSchema;
 };
 // support
-export type BotTurnOutcomeKind = 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine' | 'speech' | 'room_call' | 'create_bot' | 'update_bot' | 'delete_bot' | 'create_room' | 'update_room' | 'team_note';
+export type BotTurnOutcomeKind = 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine' | 'speech' | 'room_call' | 'create_bot' | 'update_bot' | 'delete_bot' | 'create_room' | 'update_room' | 'team_note' | 'open_thread' | 'forward_to_thread' | 'status_note';
 export declare function composeBotTurnOutcomeSchema(fragments: BotTurnOutcomeFragments, required?: readonly BotTurnOutcomeKind[]): ResultSchema;
 export type BotTurnOutcomeFragments = Partial<Readonly<Record<BotTurnOutcomeKind, ResultSchema>>>;
-// support
 export interface DelegateAction {
     readonly to: string;
+    readonly title: string;
     readonly request: string;
+}
+export interface OpenThreadAction {
+    readonly localId: string;
+    readonly title: string;
+    readonly request: string;
+}
+export interface ForwardToThreadAction {
+    readonly messageRef: string;
+    readonly threadId: string;
+    readonly note?: string;
 }
 // support
 export interface CancelDelegationAction {
@@ -2174,6 +2205,9 @@ export interface BotTurnOutcome {
     readonly create_room?: readonly CreateRoomAction[];
     readonly update_room?: readonly UpdateRoomAction[];
     readonly team_note?: TeamNoteAction;
+    readonly open_thread?: readonly OpenThreadAction[];
+    readonly forward_to_thread?: readonly ForwardToThreadAction[];
+    readonly status_note?: string;
 }
 // ==== @byok-sdk/protocol dist/capability-constants.d.ts ====
 export declare const INPUT_PREPARATION_WIRE_VERSION: 9;
@@ -3725,8 +3759,8 @@ export type { HarnessInfo, } from './messages.js';
 export { PreparedAgentMemoryModeSchema, type PreparedAgentMemoryMode } from './input-preparation.js';
 export { E2EE_MEMBER_CHAIN_APPEND_MAX_ENTRIES, E2EE_MEMBER_CHAIN_APPEND_OPERATION, E2EE_MEMBER_CHAIN_ENTRY_MAX_BYTES, E2EE_MEMBER_CHAIN_OPS, E2EE_MEMBER_CHAIN_READ_MAX_ENTRIES, E2EE_MEMBER_KEY_REGISTER_OPERATION, E2EE_SCOPE_ID_MAX_LENGTH, E2EE_SCOPE_KEY_PACKAGE_PAGE_MAX, E2EE_SCOPE_KEY_PACKAGE_PUT_MAX, E2EE_SCOPE_KEY_PACKAGE_PUT_OPERATION, E2eeClientPairingMacSchema, E2eeMemberChainEntrySchema, E2eeMemberKeyBundleSchema, E2eeMemberKeyRegisterRequestSchema, E2eeKeyPackageAvailablePayloadSchema, E2eeScopeKeyPackageSchema, } from './e2ee-member.js';
 export type { E2eeClientPairingMac, E2eeKeyPackageAvailablePayload, E2eeMemberChainEntry, E2eeMemberKeyBundle, E2eeScopeKeyPackage, } from './e2ee-member.js';
-export { BOT_TURN_OUTCOME_CONTRACT, BOT_TURN_OUTCOME_LIMITS, BotTurnOutcomeSchemaError, botTurnOutcomeFragments, composeBotTurnOutcomeSchema, } from './bot-turn-outcome.js';
-export type { NonEmptyIds, BotTurnOutcomeFragments, AskUserAction, ConfirmableAction, RoutineScheduleFields, CreateRoutineAction, UpdateRoutineAction, CreateBotAction, UpdateBotAction, RoomFields, BotTurnOutcome, } from './bot-turn-outcome.js';
+export { BOT_TURN_OUTCOME_CONTRACT, BOT_TURN_OUTCOME_LIMITS, BotTurnOutcomeSchemaError, botTurnOutcomeFragments, composeBotTurnOutcomeSchema, unknownSdkResultContract, } from './bot-turn-outcome.js';
+export type { NonEmptyIds, BotTurnOutcomeFragments, AskUserAction, ConfirmableAction, RoutineScheduleFields, CreateRoutineAction, UpdateRoutineAction, CreateBotAction, UpdateBotAction, RoomFields, BotTurnOutcome, DelegateAction, OpenThreadAction, ForwardToThreadAction, } from './bot-turn-outcome.js';
 export { ROUTINE_DAYS_OF_WEEK, ROUTINE_HORIZON_MS, checkRoutineSchedule, nextRoutineOccurrence, } from './routine-schedule.js';
 export type { RoutineDayOfWeek, RoutineSchedule, } from './routine-schedule.js';
 export { resultOutcomeMaxBytes } from './result-schema.js';
@@ -5817,7 +5851,7 @@ export declare const TaskClaimPayloadSchema: z.ZodObject<{
 export type TaskClaimPayload = z.infer<typeof TaskClaimPayloadSchema>;
 // support
 export declare const TaskStartedPayloadSchema: z.ZodObject<{}, z.core.$strip>;
-export declare const DECLINE_CODES: readonly ["agent_home_writer_busy", "agent_home_reader_busy", "sealed_key_unavailable", "sealed_open_failed", "sealed_content_mac_mismatch", "sealing_policy_mismatch", "native_sessions_unsupported", "agent_memory_selection_invalid", "native_sessions_selection_invalid", "invalid_request", "model_unavailable", "runtime_unavailable", "offer_capability_missing", "preparation_store_unavailable", "agent_memory_commit_unavailable", "agent_memory_unavailable", "tool_authorization_unsupported", "file_scope_conflicts_with_all", "file_scope_unsupported", "preparation_lane_unconfigured", "preparation_result_schema_mismatch", "preparation_not_found", "preparation_not_ready", "preparation_device_mismatch", "preparation_agent_mismatch", "preparation_profile_revision_mismatch", "preparation_policy_revision_mismatch", "preparation_request_digest_mismatch", "preparation_artifact_digest_mismatch", "agent_memory_mismatch", "preparation_runtime_identity_mismatch", "preparation_tool_set_mismatch", "preparation_tool_binding_digest_mismatch", "preparation_observation_digest_mismatch", "preparation_tool_surface_unfingerprintable", "preparation_already_pinned", ...("authority_unavailable" | "bad_request" | "cancelled" | "context_hash_mismatch" | "context_unresolvable" | "counter_interrupted" | "counter_unavailable" | "deadline_elapsed" | "durable_write_failed" | "input_preparation_record_log_unsupported" | "input_preparation_unconfigured" | "limit_exceeded" | "not_found" | "observation_drift" | "policy_revision_mismatch" | "request_conflict" | "rpc_frame_too_large" | "runtime_identity_unavailable" | "scope_denied" | "toolsets_unobservable" | "unsupported_input")[]];
+export declare const DECLINE_CODES: readonly ["agent_home_writer_busy", "agent_home_reader_busy", "sealed_key_unavailable", "sealed_open_failed", "sealed_content_mac_mismatch", "sealing_policy_mismatch", "native_sessions_unsupported", "agent_memory_selection_invalid", "native_sessions_selection_invalid", "invalid_request", "model_unavailable", "runtime_unavailable", "offer_capability_missing", "preparation_store_unavailable", "agent_memory_commit_unavailable", "agent_memory_unavailable", "tool_authorization_unsupported", "file_scope_conflicts_with_all", "file_scope_unsupported", "result_contract_unknown", "preparation_lane_unconfigured", "preparation_result_schema_mismatch", "preparation_not_found", "preparation_not_ready", "preparation_device_mismatch", "preparation_agent_mismatch", "preparation_profile_revision_mismatch", "preparation_policy_revision_mismatch", "preparation_request_digest_mismatch", "preparation_artifact_digest_mismatch", "agent_memory_mismatch", "preparation_runtime_identity_mismatch", "preparation_tool_set_mismatch", "preparation_tool_binding_digest_mismatch", "preparation_observation_digest_mismatch", "preparation_tool_surface_unfingerprintable", "preparation_already_pinned", ...("authority_unavailable" | "bad_request" | "cancelled" | "context_hash_mismatch" | "context_unresolvable" | "counter_interrupted" | "counter_unavailable" | "deadline_elapsed" | "durable_write_failed" | "input_preparation_record_log_unsupported" | "input_preparation_unconfigured" | "limit_exceeded" | "not_found" | "observation_drift" | "policy_revision_mismatch" | "request_conflict" | "rpc_frame_too_large" | "runtime_identity_unavailable" | "scope_denied" | "toolsets_unobservable" | "unsupported_input")[]];
 export type TaskDeclineCode = (typeof DECLINE_CODES)[number];
 export type TaskDeclineCodeReading = {
     readonly code: TaskDeclineCode;
@@ -6117,6 +6151,7 @@ export declare const TaskDeclinePayloadSchema: z.ZodUnion<readonly [z.ZodObject<
         preparation_tool_set_mismatch: "preparation_tool_set_mismatch";
         preparation_tool_surface_unfingerprintable: "preparation_tool_surface_unfingerprintable";
         request_conflict: "request_conflict";
+        result_contract_unknown: "result_contract_unknown";
         rpc_frame_too_large: "rpc_frame_too_large";
         runtime_identity_unavailable: "runtime_identity_unavailable";
         runtime_unavailable: "runtime_unavailable";
@@ -6234,6 +6269,7 @@ export declare const TaskDeclinePayloadSchema: z.ZodUnion<readonly [z.ZodObject<
         preparation_tool_set_mismatch: "preparation_tool_set_mismatch";
         preparation_tool_surface_unfingerprintable: "preparation_tool_surface_unfingerprintable";
         request_conflict: "request_conflict";
+        result_contract_unknown: "result_contract_unknown";
         rpc_frame_too_large: "rpc_frame_too_large";
         runtime_identity_unavailable: "runtime_identity_unavailable";
         runtime_unavailable: "runtime_unavailable";
@@ -7703,8 +7739,8 @@ export declare function reportEnvelopeFits(payload: ReportPayload, subjects: rea
 export declare function buildReportEnvelope(payload: ReportPayload, subjects: readonly string[]): Promise<ReportEnvelope>;
 export declare function utf8Bytes(value: string): number;
 // ==== @byok-sdk/protocol dist/result-schema.d.ts ====
-export declare const RESULT_SCHEMA_MAX_BYTES = 16384;
-export declare const RESULT_OUTCOME_MAX_BYTES = 65536;
+export declare const RESULT_SCHEMA_MAX_BYTES = 32768;
+export declare const RESULT_OUTCOME_MAX_BYTES = 131072;
 export declare const RESULT_ISSUES_MAX_COUNT = 20;
 // support
 export declare const RESULT_SCHEMA_INSTANCE_TYPES: readonly ["object", "array", "string", "number", "integer", "boolean", "null"];
@@ -7755,7 +7791,7 @@ export type ResultOutcomeCheck = {
     readonly ok: true;
     readonly bytes: number;
     readonly canonical: unknown;
-} | ResultFailure<'schema-not-admitted' | ResultDocumentFailureReason | 'schema-mismatch' | 'contract-mismatch'>;
+} | ResultFailure<'contract-unknown' | 'schema-not-admitted' | ResultDocumentFailureReason | 'schema-mismatch' | 'contract-mismatch'>;
 export declare function checkResultSchema(schema: unknown): ResultSchemaCheck;
 export declare function validateResultOutcome(projection: {
     readonly contract: string;

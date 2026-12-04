@@ -5,6 +5,7 @@ import { classifyInbound, inboundKey, isOwner, type InboundMessage, type Princip
 import { stateOf } from './model';
 import { advanceRooms, roomInput } from './rooms';
 import { roomFields } from './team';
+import { addMainThread } from './rules/threads';
 /** These cases do not read the room projections. */
 const noPublish = (): void => {};
 
@@ -62,8 +63,8 @@ it('derives the input key from channel, conversation and platform message id onl
 function room() {
   const ledger = { application: {}, intents: {}, executions: {} } as LedgerState;
   const state = stateOf(ledger.application);
-  for (const id of ['b0', 'b1']) state.team.bots[id] = { id, name: id, role: 'worker', persona: '', model: 'default', mainBot: id === 'b0',
-    archived: false, revision: '1', readyRevision: '1', execution: template('device', id) };
+  for (const id of ['b0', 'b1']) { state.team.bots[id] = { id, name: id, role: 'worker', persona: '', model: 'default', mainBot: id === 'b0',
+    archived: false, revision: '1', readyRevision: '1', execution: template('device', id) }; addMainThread(state, id, 0); }
   state.team.rooms.r = { id: 'r', ...roomFields(state.team, { name: 'Room', members: ['b0', 'b1'] }), messages: [] };
   const add = (id: string, botId: string, request: string) => { state.turns[id] = { id, root: id, botId, source: 'room_slot', request, hop: 0, status: 'queued' }; };
   return { state, advance: () => advanceRooms(ledger, state, 0, add, noPublish) };

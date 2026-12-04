@@ -17,6 +17,7 @@ import pg from 'pg';
 import { createPostgresCoreStores, createByokPool, migrate, migrationsDir } from '@byok-sdk/cloud-dataplane';
 import { HostedCollaborationStore, type HostConfig } from '@byok-sdk/example-hosted-bot-collaboration/src/index';
 import type { Principal } from '@byok-sdk/bot-collaboration/host-kit';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { seedCollaboration } from '@byok-sdk/bot-collaboration/testing';
 import { taskId } from '@byok-sdk/server/execution-core';
 import { template } from '@byok-sdk/example-host-execution-core/test-support';
@@ -138,7 +139,7 @@ export interface WorkerInstance {
   /** Fires the cron trigger through wrangler's `--test-scheduled` route: it arms the clock and runs no pass. */
   armClock(): Promise<void>;
   admin<T>(route: string, body: unknown): Promise<T>;
-  input(token: string, botId: string, key: string, request: string): Promise<Response>;
+  input(token: string, threadId: string, key: string, request: string): Promise<Response>;
 }
 
 export interface WorkerOptions {
@@ -232,7 +233,7 @@ async function startWorkerGeneration(substrate: Substrate, options: WorkerOption
       if (!response.ok) throw new Error(`/__scheduled: HTTP ${response.status} ${await response.text()}\n${output}`);
       await instance.waitForOutput('[h-clock] cron');
     },
-    input: (token, botId, key, request) => fetch(`${base}/host/input`, authorized({ botId, key, request }, token)),
+    input: (token, threadId, key, request) => fetch(`${base}/host/input`, authorized({ threadId, key, request }, token)),
   };
   try {
     const runtimePort = await new Promise<number>((resolve, reject) => {
@@ -390,7 +391,7 @@ export async function openHome(options: Omit<WorkerOptions, 'persist'> = {}, dre
     },
     /** The owner's input through the Worker's command entry. Returns the Turn id and its task id. */
     async input(token: string, request = 'Hello from the Worker') {
-      const response = await worker!.input(token, 'main', `k-${randomUUID()}`, request);
+      const response = await worker!.input(token, mainThreadId('main'), `k-${randomUUID()}`, request);
       if (response.status !== 200) throw new Error(`input: HTTP ${response.status} ${await response.text()}`);
       const { turnId } = await response.json() as { turnId: string };
       return { turnId, task: taskId(turnId, 0) };

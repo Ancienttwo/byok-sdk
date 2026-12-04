@@ -9,6 +9,8 @@ import { BOT_ROUTINE, botRoutines, resealDefinition, routineCalendar, routineTur
 import { SYSTEM_PROMPT } from './rules/schema';
 import { syncTurn } from './rules/sync';
 import { stateOf } from './model';
+import { addMainThread } from './rules/threads';
+import { addRoutineThread } from './rules/thread-actions';
 
 const sealedTestInstruction = (prompt: string) => `${SYSTEM_PROMPT}\n\nRequest:\n${prompt}`;
 const execution = template('device-1');
@@ -135,7 +137,8 @@ describe('sealed Bot routines (#953)', () => {
       deliveredAt: next.availableAt, delivery: 1 }, next.availableAt, routineCalendar)!;
     const collaboration = stateOf(state.application);
     collaboration.team.bots.main = { id: 'main', name: 'Main', role: 'Owner', persona: '', model: 'default', mainBot: true, archived: false,
-      revision: '1', readyRevision: '1', execution };
+      revision: '1', readyRevision: '1', execution }; addMainThread(collaboration, 'main', 0);
+    addRoutineThread(collaboration, 'main', 'r-1', undefined, 0);
     routineTurn(collaboration, { type: BOT_ROUTINE, input: commands.list()[0]!.definition.hostOccurrence!.input, occurrenceKey: occurrence.key,
       routineId: 'r-1', definitionVersion: 1, trigger: occurrence.trigger });
     const turn = collaboration.turns[`occurrence:${occurrence.key}`]!;
