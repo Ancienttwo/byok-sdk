@@ -15,7 +15,7 @@ import type { ReportPayload } from '@byok-sdk/protocol/report-layout';
 import type { ComposedDomains } from '../../src/host/domains.ts';
 import type { ConversationItem } from '../../src/host/conversation/view.ts';
 import type { RuntimeView } from '../../src/host/settings/types.ts';
-import { mainThreadId } from '../../src/host/threads/project.ts';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { COMPOSE_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOLSET_ID, type WidgetServerCommand } from '../../src/host/widgets/protocol.ts';
 import { FIXTURE_DATASET, FIXTURE_TOOLS, FIXTURE_TOOLSET_ID } from './fixture-data.ts';
 import scenarioFile from './scenarios.json' with { type: 'json' };

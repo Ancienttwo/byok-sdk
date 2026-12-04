@@ -1,11 +1,12 @@
 import path from 'node:path';
-import type { TurnCancelResult } from '@byok-sdk/bot-collaboration/host-kit';
+import { stateOf, ThreadError, type MessageRef, type Turn, type TurnCancelResult } from '@byok-sdk/bot-collaboration/host-kit';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { RequiredSkillsSchema } from '@byok-sdk/protocol';
 import { buildReportEnvelope, REPORT_LAYOUT_SCHEMA_VERSION } from '@byok-sdk/protocol/report-layout';
 import type { ByokServer } from '@byok-sdk/server';
 import type { BotSkillRefusal, BotToolsetRefusal } from '../../bridge/domains/bot.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
-import type { Conversation } from '../k8/conversation.ts';
+import { OWNER_PRINCIPAL, type Conversation } from '../k8/conversation.ts';
 import type { CheckBotSkills } from '../settings/skills-controller.ts';
 import { StoreConflictError, UserBotToolsetsSchema, WidgetActionInputError, type HostStore } from '../store/store.ts';
 import type { BotProfile, TurnRecord } from '../store/types.ts';
@@ -13,10 +14,12 @@ import type { PendingApprovals } from '../task-links.ts';
 import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
 import { DraftFollowers, type DraftTarget } from './drafts.ts';
 import { readMemoryFiles } from './memory.ts';
-import { groupThreads, mainThreadId, ThreadIndex } from '../threads/project.ts';
+import { forwardParts } from '../threads/forward.ts';
+import { groupThreads, ThreadIndex } from '../threads/project.ts';
 import type { BoardView, BotMemory } from './types.ts';
 import {
-  botPreview, botViews, conversationItems, showsEnd, turnEnd, type BotPreview, type ReportPlacement, type ThreadView, type WorkingTask,
+  botPreview, botViews, conversationItems, showsEnd, turnEnd, type BotPreview, type ForwardTarget, type PromptItem, type ReportPlacement, type ThreadView,
+  type WorkingTask,
 } from './view.ts';
 
 export type { BoardView };
@@ -44,16 +47,18 @@ function selectedSkills(input: unknown): readonly string[] {
   return result.data;
 }
 
-/**
- * The Bot of an owner command on one thread. Phase 1: only a Bot's `main` takes owner input and clears; a delegation
- * thread is answered by the Bot that delegated it (#2711). The thread is always named, never implied.
- */
-function ownerThread(value: Record<string, unknown>, method: string): string {
-  const botId = text(value.botId, 'botId');
-  const threadId = text(value.threadId, 'threadId');
-  if (threadId !== mainThreadId(botId)) throw new BridgeError('invalid_params', `${method}: thread ${threadId} takes no owner input`);
-  return botId;
+/** A K8 thread refusal (a closed thread, `main`, a budget) reaches the renderer with its stable code first. */
+async function threadCommand<T>(work: () => Promise<T> | T): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof ThreadError) throw new BridgeError('invalid_params', error.message);
+    throw error;
+  }
 }
+
+/** A forward target list keeps at most this many threads of the same Bot (K8 enumerates as many for a Bot's forward). */
+const FORWARD_SAME_BOT_MAX = 8;
 
 type CheckToolsets = (ids: readonly string[], revision?: string) => BotToolsetRefusal | undefined;
 
@@ -119,7 +124,8 @@ export class ConversationService {
     if ((botId !== null && typeof botId !== 'string') || (threadId !== null && typeof threadId !== 'string') || (botId === null && threadId !== null)) {
       throw new BridgeError('invalid_params', 'board.view needs { botId: string | null, threadId: string | null }, threadId null without a Bot');
     }
-    const state = this.#conversation.bot.snapshot();
+    const ledger = this.#conversation.bot.ledger.snapshot();
+    const state = stateOf(ledger.application);
     const asked = new Set(Object.values(state.questions).map(question => question.turnId));
     const approvals = await this.#pendingApprovals();
     const owners = this.#conversation.taskOwners();
@@ -130,7 +136,9 @@ export class ConversationService {
     }
     const rows = this.#store.bots();
     const records = new Map(rows.map(row => [row.id, this.#store.turns(row.id)] as const));
-    const index = new ThreadIndex({ bots: rows, state, records, times: this.#store.entryTimes(), approvals: approvalsByTurn });
+    const index = new ThreadIndex({
+      bots: rows, ledger, state, viewer: OWNER_PRINCIPAL, records, times: this.#store.threadTimes(), approvals: approvalsByTurn,
+    });
     const activities = new Map(rows.flatMap(row => {
       const activity = index.activity(row.id);
       return activity === undefined ? [] : [[row.id, activity] as const];
@@ -142,9 +150,9 @@ export class ConversationService {
     const listed = bots.filter(bot => !bot.archived).map(bot => bot.id);
     const groups = index.groups(listed, { omitIdle: true });
     const selected = bots.find(bot => bot.id === botId);
-    const thread = selected ? index.thread(threadId ?? selected.mainThreadId) : undefined;
-    const open = thread ? Object.values(state.turns).filter(turn =>
-      turn.botId === thread.botId && turn.conclusion === undefined && index.threadOf(turn.botId, turn.id) === thread.id) : [];
+    const shown = selected ? index.thread(threadId ?? selected.mainThreadId) : undefined;
+    const thread = shown?.botId === selected?.id ? shown : undefined;
+    const open = thread ? Object.values(state.turns).filter(turn => turn.threadId === thread.id && turn.conclusion === undefined) : [];
     const intents = open.flatMap(turn => {
       const intent = this.#conversation.bot.core.intent(turn.id);
       return intent ? [{ turn, intent }] : [];
@@ -156,10 +164,9 @@ export class ConversationService {
       return [target];
     }));
     let view: ThreadView | undefined;
-    if (selected && thread && thread.botId === selected.id) {
-      const mine = (turnId: string) => index.threadOf(selected.id, turnId) === thread.id;
-      const main = thread.origin === 'main';
-      const ended = (records.get(selected.id) ?? []).filter(turn => mine(turn.turnId));
+    if (selected && thread) {
+      const mine = (turnId: string) => index.threadOf(turnId) === thread.id;
+      const ended = (records.get(selected.id) ?? []).filter(turn => turn.threadId === thread.id);
       const taskReasons = new Map<string, string>();
       for (const { turnId } of ended.filter(turn => turn.projection.conclusion !== 'succeeded')) {
         const reason = (await this.#terminal(turnId))?.reason;
@@ -173,13 +180,14 @@ export class ConversationService {
           approvals: approvals.byTask.get(intent.taskId) ?? [],
         });
       }
-      // Owner input and clears are `main`'s in phase 1; a reply is its Turn's thread's.
-      const entries = this.#store.transcript(selected.id).filter(entry => entry.kind === 'reply' ? mine(entry.turnId) : main);
       view = conversationItems(thread, {
-        entries, ended, open, widgets: this.#store.widgets(selected.id).filter(widget => mine(widget.turnId)),
-        reports: await this.#reports(selected.id, mine),
-        questions: Object.values(state.questions).filter(question => state.turns[question.turnId]?.botId === selected.id && mine(question.turnId)),
-        drafts: this.#drafts.drafts(), taskReasons, tasks, cards: index.cards(selected.id, thread.id),
+        entries: this.#store.transcript(thread.id), ended, open,
+        widgets: this.#store.widgets(selected.id).filter(widget => widget.threadId === thread.id),
+        reports: await this.#reports(selected.id, thread.id),
+        questions: Object.values(state.questions).filter(question => mine(question.turnId)),
+        drafts: this.#drafts.drafts(), taskReasons, tasks, cards: index.cards(thread.id),
+        prompts: prompts([...ended.map(record => record.projection), ...open], index),
+        forwardTargets: forwardTargets(index, thread.id, selected.id, listed),
       });
     }
     return {
@@ -238,19 +246,85 @@ export class ConversationService {
     return null;
   }
 
+  /** One owner input to any open thread of the Bot (ADR-057 D7: the thread is always named, never implied). */
   async send(params: unknown): Promise<{ turnId: string }> {
     const value = record(params, 'thread.send');
-    const botId = ownerThread(value, 'thread.send');
-    const turnId = await this.#conversation.send(text(value.actionId, 'actionId'), botId, text(value.text, 'text'));
-    this.changed();
-    return { turnId };
+    const [actionId, botId, threadId, body] = [text(value.actionId, 'actionId'), text(value.botId, 'botId'), text(value.threadId, 'threadId'), text(value.text, 'text')];
+    try {
+      return { turnId: await threadCommand(() => this.#conversation.send(actionId, botId, threadId, body)) };
+    } finally {
+      this.changed();
+    }
   }
 
+  /** Advances one thread's context epoch: later Turns of that thread no longer see its rows above. */
   clear(params: unknown): null {
     const value = record(params, 'thread.clear');
-    this.#conversation.clear(text(value.actionId, 'actionId'), ownerThread(value, 'thread.clear'));
+    const botId = text(value.botId, 'botId');
+    const threadId = text(value.threadId, 'threadId');
+    if (this.#conversation.bot.snapshot().threads[threadId]?.botId !== botId) throw new BridgeError('invalid_params', 'thread.clear: the thread is not one of this Bot');
+    this.#conversation.clear(text(value.actionId, 'actionId'), botId, threadId);
     this.changed();
     return null;
+  }
+
+  /** Opens an owner thread under the renderer's request id (reused on retry). It starts no Turn. */
+  async openThread(params: unknown): Promise<{ threadId: string }> {
+    const value = record(params, 'thread.open');
+    const [requestId, botId, title] = [text(value.requestId, 'requestId'), text(value.botId, 'botId'), text(value.title, 'title')];
+    const threadId = await threadCommand(() => this.#conversation.openThread(botId, requestId, title));
+    this.changed();
+    return { threadId };
+  }
+
+  async closeThread(params: unknown): Promise<null> {
+    const threadId = text(record(params, 'thread.close').threadId, 'threadId');
+    await threadCommand(() => this.#conversation.closeThread(threadId));
+    this.changed();
+    return null;
+  }
+
+  async reopenThread(params: unknown): Promise<null> {
+    const threadId = text(record(params, 'thread.reopen').threadId, 'threadId');
+    await threadCommand(() => this.#conversation.reopenThread(threadId));
+    this.changed();
+    return null;
+  }
+
+  /** The owner saw the thread: K8 records the ledger position, which ends its `ready_for_review` (ADR-057 D6). */
+  async markViewed(params: unknown): Promise<null> {
+    const threadId = text(record(params, 'thread.markViewed').threadId, 'threadId');
+    await threadCommand(() => this.#conversation.markThreadViewed(threadId));
+    this.changed();
+    return null;
+  }
+
+  /**
+   * Forwards one input or reply of a thread to another thread (ADR-057 D4b). The item is the transcript's: an input K8
+   * took quotes by reference, a reply also sends its transcript body, which K8 checks against the reply's `contentHash`.
+   */
+  async forward(params: unknown): Promise<{ turnId: string }> {
+    const value = record(params, 'thread.forward');
+    const botId = text(value.botId, 'botId');
+    const threadId = text(value.threadId, 'threadId');
+    const itemKey = text(value.itemKey, 'itemKey');
+    const target = { botId: text(value.toBotId, 'toBotId'), threadId: text(value.toThreadId, 'toThreadId') };
+    if (value.note !== undefined && typeof value.note !== 'string') throw new BridgeError('invalid_params', 'note must be a string');
+    const note = typeof value.note === 'string' && value.note.trim() !== '' ? value.note : undefined;
+    const seq = Number(itemKey.slice(1));
+    const entry = itemKey.startsWith('e') && Number.isSafeInteger(seq) && `e${seq}` === itemKey ? this.#store.entry(seq) : undefined;
+    if (!entry || entry.botId !== botId || entry.threadId !== threadId || entry.kind === 'clear') {
+      throw new BridgeError('invalid_params', 'thread.forward: no input or reply of this thread has this key');
+    }
+    if (entry.turnId === undefined) throw new BridgeError('invalid_params', 'thread.forward: the input has no Turn yet');
+    const ref: MessageRef = entry.kind === 'input' ? { turnId: entry.turnId, inputId: entry.turnId } : { turnId: entry.turnId };
+    try {
+      return { turnId: await threadCommand(() => this.#conversation.forward(ref, {
+        ...target, ...(note === undefined ? {} : { note }), ...(entry.kind === 'reply' ? { body: entry.text } : {}),
+      })) };
+    } finally {
+      this.changed();
+    }
   }
 
   async cancel(params: unknown): Promise<TurnCancelResult & { drainError?: { message: string } }> {
@@ -282,7 +356,9 @@ export class ConversationService {
       if (action !== 'answer' || Object.keys(values).length !== 1) {
         throw new BridgeError('invalid_params', 'A question action must be answer with { answer }');
       }
-      await this.#conversation.bot.answer(text(itemKey.slice(1), 'questionId'), text(values.answer, 'answer'));
+      const questionId = text(itemKey.slice(1), 'questionId');
+      const answer = text(values.answer, 'answer');
+      await threadCommand(() => this.#conversation.bot.answer(questionId, answer));
       this.changed();
       return null;
     }
@@ -319,11 +395,10 @@ export class ConversationService {
   /**
    * The Bot's reports with their L1 envelopes, built from the stored payloads (ADR-056 D5). Compose and retry store only
    * a payload whose envelope L1 builds, so a refusal here is a Host defect: it is logged, and that one report is placed
-   * without an envelope so that the rest of the conversation is still shown. Only the reports of the shown thread's
-   * Turns are built.
+   * without an envelope so that the rest of the conversation is still shown. Only the shown thread's reports are built.
    */
-  async #reports(botId: string, keep: (turnId: string) => boolean): Promise<ReportPlacement[]> {
-    return Promise.all(this.#store.reports(botId).filter(report => keep(report.turnId)).map(async report => {
+  async #reports(botId: string, threadId: string): Promise<ReportPlacement[]> {
+    return Promise.all(this.#store.reports(botId).filter(report => report.threadId === threadId).map(async report => {
       const envelope = await buildReportEnvelope(report.payload, report.subjects).catch((error: unknown) => {
         console.error(`Report ${report.id} of Bot ${botId} is stored with a payload whose envelope L1 refuses; it is shown without one.`, error);
         return null;
@@ -375,4 +450,38 @@ export class ConversationService {
     this.#created.set(taskId, at);
     return at;
   }
+}
+
+/**
+ * The requests of a thread's Turns that no owner input of the thread wrote: a Bot-opened thread's first request, a
+ * forward (owner or Bot), a cross-Bot request and a routine run. A forward shows the quoted message, its author, its
+ * source thread and its note.
+ */
+function prompts(turns: readonly Turn[], index: ThreadIndex): Map<string, Omit<PromptItem, 'key' | 'folded'>> {
+  const result = new Map<string, Omit<PromptItem, 'key' | 'folded'>>();
+  for (const turn of turns) {
+    if (turn.forwardedFrom !== undefined) {
+      const parts = forwardParts(turn.request);
+      const source = index.thread(index.threadOf(turn.forwardedFrom.turnId) ?? '');
+      result.set(turn.id, {
+        kind: 'prompt', origin: 'forward', text: parts?.text ?? turn.request,
+        forward: {
+          author: parts?.author ?? (turn.authority === 'owner' ? 'owner' : 'bot'),
+          ...(source === undefined ? {} : { from: { botId: source.botId, threadId: source.id, title: source.title } }),
+          ...(parts?.note === undefined ? {} : { note: parts.note }),
+        },
+      });
+    } else if (turn.source === 'thread_open' || turn.source === 'bot_request' || turn.source === 'routine') {
+      result.set(turn.id, { kind: 'prompt', origin: turn.source, text: turn.request });
+    }
+  }
+  return result;
+}
+
+/** Where a message of `threadId` can go: the Bot's other open threads, most recent first, then every other listed Bot's `main`. */
+function forwardTargets(index: ThreadIndex, threadId: string, botId: string, listed: readonly string[]): ForwardTarget[] {
+  const same = index.threads(botId).filter(thread => thread.id !== threadId && thread.state === 'open')
+    .sort((a, b) => b.at - a.at).slice(0, FORWARD_SAME_BOT_MAX);
+  const mains = listed.filter(id => id !== botId).flatMap(id => index.threads(id).filter(thread => thread.origin === 'main'));
+  return [...same, ...mains].map(thread => ({ botId: thread.botId, threadId: thread.id, title: thread.title }));
 }

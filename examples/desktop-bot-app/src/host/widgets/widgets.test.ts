@@ -33,7 +33,7 @@ import type { WidgetCaller } from '../store/types.ts';
 import { encodeJson, REPORT_INPUT_SCHEMA, REPORT_ROUTE, WIDGET_CATALOG, WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset } from './protocol.ts';
 import { lateWidgetRoute, WidgetService } from './service.ts';
 import { resolveSnapshot } from './snapshot.ts';
-import { mainThreadId } from '../threads/project.ts';
+import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
 const OTHER_AUDIENCE = 'other-audience';
 const WRITER = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
@@ -351,7 +351,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
   it('anchors a widget at the input that its Turn answers, before that input is bound', async () => {
     const { handlers, store, conversation, first, render, started } = await openHost();
     await first.session.finish({}, true, 'Done');
-    await vi.waitFor(() => expect(store.transcript(WRITER.id)).toHaveLength(2));
+    await vi.waitFor(() => expect(store.transcript(mainThreadId(WRITER.id))).toHaveLength(2));
     let bind!: () => void;
     const gate = new Promise<void>(resolve => { bind = resolve; });
     const input = conversation.bot.input.bind(conversation.bot);
@@ -364,7 +364,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     const sending = handlers['thread.send']({ actionId: 'a2', botId: WRITER.id, threadId: mainThreadId(WRITER.id), text: 'Second' });
     await vi.waitFor(() => expect(turnId).toBeDefined(), { timeout: 10_000 });
     const second = await started(turnId!);
-    store.recordInput('a3', WRITER.id, 'Third');
+    store.recordInput('a3', WRITER.id, mainThreadId(WRITER.id), 'Third');
     const [unbound, later] = store.unboundInputs();
     expect([unbound?.actionId, later?.actionId]).toEqual(['a2', 'a3']);
     expect(await render(await second.mint(), progress(1))).toMatchObject({ ok: true });
@@ -520,7 +520,7 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     const before = await items();
 
     // A row that compose would refuse, written past it: a damaged store, or one that a stricter L1 reads.
-    const damaged: WidgetCaller = { activeTurn: () => ({ id: 'damaged', botId: WRITER.id, source: 'answer' }), inputRoot: () => undefined };
+    const damaged: WidgetCaller = { activeTurn: () => ({ id: 'damaged', botId: WRITER.id, source: 'answer', threadId: mainThreadId(WRITER.id) }), inputRoot: () => undefined };
     const stale = Array.from({ length: 8 }, (_, index) => `${index}${'\u0001'.repeat(47)}`);
     const written = store.writeReport(damaged, id => {
       const attempts = { ...RETRY_SCENARIO.firstAttempts, b_revenue: { ...RETRY_SCENARIO.firstAttempts.b_revenue, staleDatasets: stale } };
@@ -648,7 +648,7 @@ function openSnapshotService(index = observations([priceUse, priceResult])) {
   const store = HostStore.open(':memory:');
   cleanups.push(() => { store.close(); });
   store.saveBot(WRITER, () => {});
-  const activeTurn = vi.fn<WidgetCaller['activeTurn']>(() => ({ id: 'current-turn', botId: WRITER.id, source: 'answer' }));
+  const activeTurn = vi.fn<WidgetCaller['activeTurn']>(() => ({ id: 'current-turn', botId: WRITER.id, source: 'answer', threadId: mainThreadId(WRITER.id) }));
   const shutdown = new AbortController();
   const service = new WidgetService({
     server: { tasks: { attempt } } as unknown as sdkServer.ByokServer,
@@ -677,14 +677,14 @@ describe('render_widget with task observations', () => {
     expect(await render(price.args)).toEqual({ ok: true, value: created });
     expect(wait).toHaveBeenCalledExactlyOnceWith(taskId, 1, expect.any(AbortSignal));
     expect(read.mock.calls).toEqual([[taskId], [taskId]]);
-    expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, turnId: expect.any(String), item: { ...price.item, ...created } }]);
+    expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, turnId: expect.any(String), threadId: mainThreadId(WRITER.id), item: { ...price.item, ...created } }]);
 
     const updated = LIVE_UPDATES.find(fixture => fixture.name === 'w05 rev 2')!;
     const ref = financeArgs(updated.args).snapshotRef;
     indexes.set(taskId, observations([priceUse, priceResult, toolUse(ref, 'next-call'), { ...toolResult(ref, structured(updated.payload)), toolCallId: 'next-call' }]));
     const replaced = { id: 'w1', rev: 2 };
     expect(await render({ ...updated.args, replaces: created.id })).toEqual({ ok: true, value: replaced });
-    expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, turnId: expect.any(String), item: { ...updated.item, ...replaced } }]);
+    expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, turnId: expect.any(String), threadId: mainThreadId(WRITER.id), item: { ...updated.item, ...replaced } }]);
   });
 
   const missingResult = hostFixture('no result within the wait');
@@ -790,7 +790,7 @@ describe('render_widget with task observations', () => {
 
 describe('the widget store', () => {
   const turn = (id: string, botId = WRITER.id): WidgetCaller => ({
-    activeTurn: () => ({ id, botId, source: 'answer' }), inputRoot: () => { throw new Error('Only a user Turn looks up its input'); },
+    activeTurn: () => ({ id, botId, source: 'answer', threadId: mainThreadId(botId) }), inputRoot: () => { throw new Error('Only a user Turn looks up its input'); },
   });
   const open = () => {
     const store = HostStore.open(path.join(root, 'store.sqlite'));
@@ -820,12 +820,12 @@ describe('the widget store', () => {
     expect(error(store.writeWidget(progress(1), t1))).toBe(situations.get('eight widgets in this turn'));
 
     // Anchors of a Turn without an input: the Bot's latest entry, which a later entry does not move.
-    store.recordInput('a1', WRITER.id, 'one');
+    store.recordInput('a1', WRITER.id, mainThreadId(WRITER.id), 'one');
     for (const id of ['w9', 'w10']) expect(store.writeWidget(progress(1), turn('t3'))).toMatchObject({ value: { id } });
-    store.recordInput('a2', WRITER.id, 'two');
+    store.recordInput('a2', WRITER.id, mainThreadId(WRITER.id), 'two');
     expect(store.writeWidget(progress(2, 'w9'), turn('t4'))).toEqual({ ok: true, value: { id: 'w9', rev: 2 } });
     expect(store.widgets(WRITER.id).slice(-2).map(({ anchor, item }) => [anchor, item.id, item.rev])).toEqual([[1, 'w9', 2], [1, 'w10', 1]]);
-    store.recordClear('c1', WRITER.id);
+    store.recordClear('c1', WRITER.id, mainThreadId(WRITER.id));
     expect(error(store.writeWidget(progress(1, 'w9'), turn('t4')))).toBe('WIDGET_NOT_FOUND');
   });
 
@@ -862,7 +862,7 @@ describe('the widget store', () => {
     expect(finance.state).toBe('degraded');
     for (const item of [table, finance]) {
       put(item);
-      expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, turnId: 't1', item }]);
+      expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, turnId: 't1', threadId: mainThreadId(WRITER.id), item }]);
     }
   });
 
@@ -891,11 +891,11 @@ describe('the widget store', () => {
         } };
       };
       const store = HostStore.open(process.argv[2]);
-      const activeTurn = () => ({ id: 't1', botId: 'writer', source: 'user' });
+      const activeTurn = () => ({ id: 't1', botId: 'writer', source: 'user', threadId: process.argv[4] });
       store.writeWidget({ component: 'progress', props: { label: '', value: 1 } }, { activeTurn, inputRoot: () => undefined });
       process.exit(write ? 1 : 0);`;
     const seen = execFileSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', script,
-      pathToFileURL(path.resolve('src/host/store/store.ts')).href, path.join(root, 'store.sqlite'), write], { encoding: 'utf8' });
+      pathToFileURL(path.resolve('src/host/store/store.ts')).href, path.join(root, 'store.sqlite'), write, mainThreadId(WRITER.id)], { encoding: 'utf8' });
     expect(seen).toBe(expected ? JSON.stringify(expected) : '');
     // A stop before the commit keeps neither write.
     const store = open(), kept = expected ? 0 : 1;
