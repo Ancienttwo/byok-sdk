@@ -4,6 +4,7 @@ export { Bubble, type BubbleProps } from "./Bubble.tsx";
 export { Button, IconButton, type ButtonSize, type ButtonVariant, type IconButtonProps, type UiButtonProps } from "./Button.tsx";
 export { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Surface, type SurfaceProps } from "./Card.tsx";
 export { Checkbox, type UiCheckboxProps } from "./Checkbox.tsx";
+export { CopyButton, type CopyButtonProps } from "./CopyButton.tsx";
 export { confirmAlert, Dialog, type UiDialogProps } from "./Dialog.tsx";
 export { Disclosure, type DisclosureProps } from "./Disclosure.tsx";
 export { Empty, Skeleton, Spinner, type EmptyProps } from "./Feedback.tsx";

@@ -674,7 +674,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     }
   });
 
-  test("AgentsPanel renders every runtime state, sign-in guidance without copy buttons, and Check again sends checkAuth: true", async () => {
+  test("AgentsPanel renders every runtime state, sign-in guidance with a Copy button only for a known command, and Check again sends checkAuth: true", async () => {
     const calls: Call[] = [];
     const initialRuntimes: RuntimeView[] = [
       {
@@ -777,14 +777,14 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.shows("id:settings-agents-pi")).toBe(true);
     expect(app.texts().join(" ")).not.toContain("runtime_environment_unavailable");
 
-    // The first CLI is selected: a signed-out agent says so, and shows its known login command as text, never a copy
-    // button (ADR-052 D2: the app has no clipboard capability).
+    // The first CLI is selected: a signed-out agent says so, and shows its known login command as selectable text with
+    // a Copy button beside it (ADR-055 D3).
     expect(app.accessibility("id:settings-agent-claude")?.selected).toBe(true);
     expect(app.accessibility("id:settings-agent-detail-status")?.label).toBe("signed out");
     expect(app.shows("id:settings-agent-claude-notice")).toBe(true);
     expect(app.shows("id:settings-agent-claude-signin-cmd >> text:claude auth login")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-signin-copy >> text:Copy")).toBe(true);
     expect(app.shows("id:settings-agent-claude-check-again")).toBe(false);
-    expect(app.shows("text:Copy")).toBe(false);
     expect(app.shows("text:/^\\/usr\\/local\\/bin\\/claude$/")).toBe(false);
     await app.press("id:settings-agent-claude-details");
     expect(app.accessibility("id:settings-agent-claude-details")?.expanded).toBe(true);
@@ -802,6 +802,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     for (const id of ["opencode", "grok", "dsh", "agy"]) {
       await app.press(`id:settings-agent-${id}`);
       expect(app.shows(`id:settings-agent-${id}-signin-cmd`)).toBe(false);
+      expect(app.shows(`id:settings-agent-${id}-signin-copy`)).toBe(false);
       expect(app.shows(`id:settings-agent-${id}-signin-note`)).toBe(true);
       expect(app.enabled(`id:settings-agent-${id}-check-again`)).toBe(true);
     }
@@ -862,6 +863,90 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     for (const word of ["Host", "daemon", "precheck", "verdict", "sha256"]) {
       expect(app.shows(`id:settings-recovery >> text:/${word}/`)).toBe(false);
     }
+  });
+
+  test("Copy puts the exact login command on the clipboard, says Copied, and is reachable by keyboard and screen reader (ADR-055 D3)", async () => {
+    const calls: Call[] = [];
+    const runtimes: RuntimeView[] = [
+      { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: false },
+      { id: "codex", present: true, outcome: "available", version: "0.50.0", verdict: "allow", authPresent: false },
+    ];
+    const writes: string[] = [];
+    let answer: "written" | "failed" | "requested" = "written";
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      modules: {
+        ...settingsShell(calls, { device: () => ({ ...DEVICE, runtimes }) }),
+        nsh: {
+          "Clipboard.writeText": (text: string) => {
+            writes.push(text);
+            return answer;
+          },
+        },
+      },
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-agents");
+    await app.waitFor("id:settings-agent-claude-signin-copy");
+
+    // Screen readers hear what the button copies; the command itself stays selectable text next to it.
+    const copy = app.accessibility("id:settings-agent-claude-signin-copy");
+    expect(copy?.role).toBe("button");
+    expect(copy?.label).toBe("Copy sign-in command");
+    expect(app.shows("id:settings-agent-claude-signin-cmd >> text:claude auth login")).toBe(true);
+    expect(writes).toEqual([]);
+
+    // Keyboard only: Copy is the page's last Tab stop, so Shift+Tab from the window reaches it, and Space presses it.
+    await app.keyboard.press("shift+tab");
+    await app.keyboard.press("space");
+    await app.waitUntil(() => writes.length === 1);
+    expect(writes).toEqual(["claude auth login"]);
+    await app.waitFor("id:settings-agent-claude-signin-copy >> text:Copied");
+    expect(app.accessibility("id:settings-agent-claude-signin-copy")?.label).toBe("Copied");
+    expect(app.shows("id:settings-agent-claude-signin-copy-error")).toBe(false);
+
+    // Codex copies its own command.
+    await app.press("id:settings-agent-codex");
+    await app.press("id:settings-agent-codex-signin-copy");
+    await app.waitUntil(() => writes.length === 2);
+    expect(writes[1]).toBe("codex login");
+    await app.waitFor("id:settings-agent-codex-signin-copy >> text:Copied");
+
+    // A refused write says so and points to the selectable text; it never claims Copied.
+    answer = "failed";
+    await app.press("id:settings-agent-claude");
+    await app.press("id:settings-agent-claude-signin-copy");
+    await app.waitFor("id:settings-agent-claude-signin-copy-error");
+    expect(app.accessibility("id:settings-agent-claude-signin-copy-error")?.role).toBe("alert");
+    expect(app.shows("text:Couldn’t copy. Select the text and copy it yourself.")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-signin-copy >> text:Copied")).toBe(false);
+
+    // A platform that does not report the write (Linux: "requested") changes nothing on screen.
+    answer = "requested";
+    await app.press("id:settings-agent-claude-signin-copy");
+    await app.waitUntil(() => writes.length === 4);
+    await app.waitUntil(() => !app.shows("id:settings-agent-claude-signin-copy-error"));
+    expect(app.shows("id:settings-agent-claude-signin-copy >> text:Copy")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-signin-copy >> text:Copied")).toBe(false);
+  });
+
+  test("Copy writes the headless clipboard itself, without a stand-in (ADR-055 D3)", async () => {
+    const calls: Call[] = [];
+    const runtimes: RuntimeView[] = [
+      { id: "codex", present: true, outcome: "available", version: "0.50.0", verdict: "allow", authPresent: true },
+    ];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      modules: settingsShell(calls, { device: () => ({ ...DEVICE, runtimes }) }),
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-agents");
+    await app.press("id:settings-agent-codex-signin-copy");
+    await app.waitUntil(() => app.clipboard() === "codex login");
   });
 
   test("Device lists what needs attention first, and its Open Agents shows that agent", async () => {
