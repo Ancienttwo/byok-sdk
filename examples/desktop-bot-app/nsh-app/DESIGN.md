@@ -716,16 +716,16 @@ of §16 and moves §17's Activity tab under Profile. The design reference is the
 Bot > Thread: a Bot is a channel, a thread is one piece of its work. In phase 1 a Bot's threads are its `main` thread
 (the conversation it always had) and one thread per cross-Bot delegation it received (ADR-057 D5); a self-delegation
 is a continuation of the thread it runs in, never a thread. Rooms (group channels) arrive in phase 3 (#2707) and are
-not listed yet. The owner types only into `main`; a delegation thread is answered by the Bot that delegated it.
+not listed yet. §24 (#2712) makes a Bot's threads K8's `Thread` records: owner threads, threads a Bot opened, routine
+threads, and the owner writing into any open thread.
 
 - **Status is the Host's.** `board.view` returns every thread with its status and a structured reason, already
   grouped in the order Needs you → Working → Ready for review → Waiting → Idle → Resolved
-  (`src/host/threads/status.ts`, a pure function with fixture vectors). All omits Idle threads and archived Bots; a
+  (`src/host/threads/project.ts`, K8's `threadStatus` over one ledger snapshot, §24). All omits Idle threads and archived Bots; a
   Bot's Threads tab lists every group. The UI never derives a status; it maps a
   status to a glyph and words. Glyphs (StatusGlyphs board): Needs you `!` `warning`; Working `◐` muted; Ready for
   review `✓` `success`; Waiting `○` muted; Idle `○` muted; Resolved `✓` muted. The glyph is never read alone: every
-  row's accessible label says the status and its reason in words. Ready for review needs the per-thread last-viewed
-  fact of ADR-057 D6, which phase 2 adds; until then no thread is in that group, and the group is not drawn while empty.
+  row's accessible label says the status and its reason in words. A group is not drawn while empty.
 - **Selection** (`store.ts`): `selectedBotId()` and `selectedThreadId()` (null is the Bot's `main`), or the board
   (`boardShown()`). Choosing a Bot opens its `main`; a thread row or card opens that thread under its Bot.
 - **Left pane** (`w-60`, §16's frame): the `…` and `+` row, the search field, then **All** (`ListItem` with the
@@ -738,8 +738,8 @@ not listed yet. The owner types only into `main`; a delegation thread is answere
   (the thread that is working, else the first that needs the owner, else the first that waits), drawn as a `Badge`
   with the glyph and "Working · title" / "Needs you · title" / "Waiting · title"; none while every thread is idle. It
   is a polite live region and a button that opens that thread. Below the header, a thread other than `main` shows a
-  second row: a "Main" back button (`chevronLeft`), the thread's title and its status line. A delegation thread's
-  composer is replaced by one muted line naming the Bot that delegated it.
+  second row: a "Main" back button (`chevronLeft`), the thread's title, its status line and Close / Reopen (§24). A
+  delegation thread shows one muted line naming the Bot that delegated it above its composer.
 - **Thread cards** (`ThreadCard.tsx`): a cross-Bot delegation that a thread sent shows as one row in that thread's
   transcript, after the Turn that sent it, while K8 holds the delegation, then after the Bot reply that reported it.
   It is a pressable `Card` (card radius, `border-subtle` hairline, `max-w-xl`) of fixed height: the status glyph, the
@@ -768,3 +768,44 @@ not listed yet. The owner types only into `main`; a delegation thread is answere
 | Right panel tab switch (`mod+alt+1..3`, the tabs) | `Tabs` sliding `bg-segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor`; the body swaps at once | `motion-reduce:transition-none` |
 | Expand selects Preview; closing returns to the previous tab | Instant swap of the Preview body; focus rules of §12 | Identical |
 | Drag / swipe / throw | None | N/A |
+
+## 24. Bot threads — owner threads, close and reopen, forward, queue and review (#2712, ADR-057 phase 2)
+
+Written with the phase 2 page code (`NewThread.tsx`, `ConversationScreen.tsx`, `Transcript.tsx`, `copy.ts`,
+`store.ts`). A Bot's threads are K8's `Thread` records (ADR-057 D1): its `main`, threads the owner opens, threads the Bot
+opens with `open_thread`, routine threads and delegation threads. The Host keeps every transcript row, widget and
+report under its thread; the renderer never parses a thread id.
+
+- **Status and reason are K8's** (`threadStatus`, D6, D11). Reasons in words: a question ("Asks: …"), a confirmation
+  card, blocked ("Can't run: …"), queued ("After “title”, n ahead"; "After dreaming, n ahead"; "Queued, n ahead"), a
+  batch still collecting, delegations ("Waiting on Bot", "and n more"), a routine's next run, a watch's last check.
+  Without a reason the model's status note shows. Pending tool approvals of the thread's running work follow as a fact
+  ("2 approvals pending"); they are never a status.
+- **Ready for review** ends when the owner sees the thread: the centre marks the thread shown viewed
+  (`thread.markViewed`) once for each Turn end that made it ready; a failed mark is tried again on the next view.
+- **New thread**: the right panel's Threads tab starts with an `outline` `sm` "New thread" button; it turns into a title
+  `Input` (1 to 80 characters, K8's limit) with Create and Cancel. Create opens the thread (`thread.open`, keyed by a
+  request id kept until the Host answers, so a retry opens no second thread), shows it, and starts no Turn. A refusal
+  (the Bot's open-thread limit, an empty title) shows in words below as `role="alert"`, keeping the title.
+- **Composer**: every open thread takes the owner's input, `main` included. A closed thread shows, in place of the
+  composer, one muted line ("This thread is closed, and the work open in it was stopped. Reopen it to write here.") and
+  an `outline` `sm` Reopen. An input K8 refused at a later recovery shows "Not delivered: reason" under its bubble.
+- **Thread row**: `ghost` `sm` Close on an open thread, Reopen on a closed one; Close disposes of the thread's open
+  work (D4a): its queued Turns and unanswered questions end, and a question card then says "The thread closed before an
+  answer." A thread a Bot opened names its parent under the row ("Opened from" and a `link` button that opens it).
+  `main` has no row and no Close; a routine's thread refuses Close while its routine runs, in words.
+- **Clear context** (More menu) clears the thread shown.
+- **Forward** (D4b): an input K8 took and every reply carry a `sm` icon button (`external`) opening a `Menu` of the
+  thread's forward targets: the Bot's other open threads, then other Bots' `main` (Bot name first). Choosing one
+  forwards the message and opens the target thread. A failure shows once above the transcript as `role="alert"`.
+- **Prompts**: a Turn's request that no owner input of the thread wrote shows as a quoted block (`border-l-2`, muted
+  label, Markdown body): the Bot's opening request of a thread it opened, a forwarded message ("Forwarded from
+  “title”, written by you" and its note), another Bot's request, or a routine run.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| New thread form opens / closes | Instant swap of the button and the form; the title field takes the focus | Identical |
+| Close / Reopen | `Button` `ghost` `sm` with its spinner while the command runs; the composer and the closed line swap at once on the next view | `motion-reduce:` press scale `1.0`; identical swap |
+| Forward menu | `Menu` popover of §12's overlay rules; the target thread swaps in at once | Identical |
+| Ready for review clears on view | The status words and glyph swap in place on the next view | Identical |
+

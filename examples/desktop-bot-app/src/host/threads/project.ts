@@ -1,32 +1,66 @@
 /**
- * The Host's thread projection for phase 1 (#2711, ADR-057 D5): which thread each Turn belongs to, each thread's facts,
- * and its status through {@link threadStatus}. K8 has no thread record yet, so a Bot's threads are its `main` and one
- * thread per cross-Bot delegation it received; a self-delegation is a continuation and stays in its thread. Phase 2
- * replaces the derivation with K8's `Thread` records and `threadStatus`; the shapes below are the bridge's.
+ * The Host's thread projection (#2712, ADR-057). K8 holds every thread as a `Thread` record and is the one authority of
+ * its status: each status here is K8's `threadStatus` over `threadFacts` of one ledger snapshot (D6, D11). This file
+ * only maps K8's structural reason to the words the renderer needs (a question's text, a thread's title) and adds facts
+ * that are not a status: the thread's time, the delegating Bot, the thread it was opened from, and the pending tool
+ * approvals of its running work.
  */
-import type { CollaborationState, Delegation, Turn } from '@byok-sdk/bot-collaboration/host-kit';
+import { botRoutines, threadFacts, type CollaborationState, type Thread, type Turn } from '@byok-sdk/bot-collaboration/host-kit';
+import { delegationThreadId, threadStatus, type ThreadStatusReason } from '@byok-sdk/bot-collaboration/rules';
+import type { LedgerState } from '@byok-sdk/server/execution-core';
 import type { BotRow, TurnRecord } from '../store/types.ts';
-import { THREAD_STATUSES, threadStatus, type ThreadFacts, type ThreadReason, type ThreadStatus, type OpenTurnFact } from './status.ts';
 
-export type { ThreadReason, ThreadStatus };
+export type ThreadOrigin = Thread['origin'];
 
-/** Where a thread comes from. Phase 2 adds `owner`, `bot` and `routine` (ADR-057 D1). */
-export type ThreadOrigin = 'main' | 'delegation';
+/** K8's statuses, in the order the groups show (DESIGN.md §23). K8's own order is its priority order. */
+export const THREAD_STATUSES = ['needs_you', 'working', 'ready_for_review', 'waiting', 'idle', 'resolved'] as const;
+export type ThreadStatus = (typeof THREAD_STATUSES)[number];
 
-/** One thread as the board, the Threads tab and a thread card show it. */
+/** What a queued thread waits behind in the Bot's one writer queue: another thread's work, a dream, or nothing named. */
+export type QueueLead = { readonly kind: 'thread'; readonly threadId: string; readonly title: string | null } | { readonly kind: 'dream' };
+
+/**
+ * K8's structural reason, with the words it names. `running`, `reply` and `closed` need none: the status says it all.
+ */
+export type ThreadReason =
+  /** An unanswered `ask_user` of the thread: the first one's question. */
+  | { readonly kind: 'question'; readonly question: string }
+  /** A pending confirmation card of the thread. */
+  | { readonly kind: 'card' }
+  /** An open Turn that cannot run: K8's blocked code. */
+  | { readonly kind: 'blocked'; readonly code: string }
+  /** Its next Turn waits in the Bot's writer queue: what runs first, and how many items are ahead (ADR-057 D2, D4a). */
+  | { readonly kind: 'queued'; readonly after: QueueLead | null; readonly ahead: number }
+  /** Its inputs wait for their batch to seal. */
+  | { readonly kind: 'batch' }
+  /** It waits on cross-Bot delegations it sent: the first one's target thread, and how many are open. */
+  | { readonly kind: 'delegation'; readonly botId: string; readonly threadId: string; readonly count: number }
+  /** A routine thread's next run, epoch ms. */
+  | { readonly kind: 'scheduled'; readonly nextRunAt: number }
+  /** A watch thread's last check, epoch ms. */
+  | { readonly kind: 'checked'; readonly lastCheckedAt: number };
+
+/** One thread as the board, the Threads tab, a thread's header and a thread card show it. */
 export interface ThreadSummary {
-  /** Opaque to the renderer: it passes the id back and never parses it. */
+  /** K8's thread id. Opaque to the renderer: it passes the id back and never parses it. */
   readonly id: string;
   readonly botId: string;
   readonly origin: ThreadOrigin;
-  /** Null for `main`, which the renderer names. A delegation thread: its request's first line, at most 80 code points. */
+  /** Null for `main`, which the renderer names; K8's title for every other thread. */
   readonly title: string | null;
-  /** A delegation thread: the Bot that delegated it, while K8 holds the delegation. */
-  readonly from?: string;
+  readonly state: Thread['state'];
   readonly status: ThreadStatus;
   readonly reason?: ThreadReason;
-  /** The thread's latest transcript row, epoch ms; absent while it has none. */
-  readonly at?: number;
+  /** The model's `status_note`, which K8 gives only when no structural reason applies. */
+  readonly note?: string;
+  /** A delegation thread: the Bot that delegated it, while K8 or the transcript still knows. */
+  readonly from?: string;
+  /** A thread a Bot opened (`open_thread`): the thread it was opened from. */
+  readonly parent?: { readonly threadId: string; readonly title: string | null };
+  /** Pending tool approvals of the thread's running work. A fact beside the status, never a status of its own. */
+  readonly approvals: number;
+  /** The thread's latest transcript row, else its creation, epoch ms. */
+  readonly at: number;
 }
 
 /** One status group, only when it has threads. `total` counts the threads before {@link GROUP_LIMIT} cut them. */
@@ -43,207 +77,127 @@ export interface BotActivity {
   readonly title: string | null;
 }
 
-/** A cross-Bot delegation a thread sent, shown as a card in that thread after `anchorTurnId`. */
+/**
+ * A thread that this thread started, shown as a card after `anchorTurnId`: the target of a cross-Bot delegation it sent
+ * (key `d<delegation id>`), or a thread the Bot opened from it (key `n<thread id>`).
+ */
 export interface ThreadCardRef {
-  readonly delegationId: string;
-  readonly anchorTurnId: string;
+  readonly key: string;
+  /** Absent when the starting Turn is unknown: the card then follows the thread's last row. */
+  readonly anchorTurnId?: string;
   readonly thread: ThreadSummary;
 }
 
-/** A group lists at most this many threads (the most recent); Resolved grows with every finished delegation. */
+/** A group lists at most this many threads (the most recent). */
 export const GROUP_LIMIT = 50;
-/** ADR-057 D1: a thread title has at most 80 code points. */
-export const THREAD_TITLE_MAX = 80;
-
-export const mainThreadId = (botId: string): string => `main:${botId}`;
-const delegationThreadId = (delegationId: string): string => `delegation:${delegationId}`;
 
 export interface ThreadSources {
   /** Every roster Bot, archived ones too: a card can name an archived Bot's thread. */
   readonly bots: readonly BotRow[];
-  readonly state: Pick<CollaborationState, 'turns' | 'questions' | 'delegations'>;
+  /** One K4 ledger snapshot and K8's state in it: every status of one view comes from the same snapshot. */
+  readonly ledger: LedgerState;
+  readonly state: CollaborationState;
+  /** The owner principal whose last viewed position decides `ready_for_review`. */
+  readonly viewer: string;
   /** The store's Turn records of each Bot, in transcript order. */
   readonly records: ReadonlyMap<string, readonly TurnRecord[]>;
-  /** The latest transcript time of each Turn's rows, and of each Bot's rows bound to no Turn yet. */
-  readonly times: readonly { readonly botId: string; readonly turnId?: string; readonly at: number }[];
+  /** The latest transcript time of each thread, epoch ms. */
+  readonly times: ReadonlyMap<string, number>;
   /** Pending approvals by Turn id. */
   readonly approvals: ReadonlyMap<string, number>;
 }
 
-/** A delegation thread title: the request's first line, cut to {@link THREAD_TITLE_MAX} code points. */
-export function threadTitle(request: string): string {
-  const line = request.trim().split('\n')[0]!.replace(/\s+/g, ' ').trim();
-  const chars = [...line];
-  return chars.length <= THREAD_TITLE_MAX ? line : `${chars.slice(0, THREAD_TITLE_MAX - 1).join('').trimEnd()}…`;
-}
-
-const blockedCode = (turn: Turn): string | undefined =>
-  turn.status === 'blocked' || turn.held !== undefined || turn.profileFailure !== undefined
-    ? turn.profileFailure?.reason ?? turn.blockedReason ?? turn.held ?? 'blocked'
-    : undefined;
+const display = (thread: Thread): string | null => thread.origin === 'main' ? null : thread.title;
 
 /**
- * One delegation thread's sources: K8's live delegation while it holds it, the target's `bot_request` Turn (its root),
- * and the reply entry of the sender's `bot_reply` Turn that reported it (its sender and verdict once K8 retained it).
- */
-interface Chain {
-  readonly botId: string; readonly root?: string; readonly request?: string; readonly live?: Delegation;
-  /** The hop of the target's Turns in this thread: its sender's hop plus one, so never 0 (an owner-rooted Turn's). */
-  readonly hop?: number;
-  readonly reported?: { readonly from: string; readonly verdict: string };
-}
-
-/**
- * One projection of every thread, built once per `board.view`. Every status in it comes from {@link threadStatus}, so
- * the board, a Bot's Threads tab, a thread's header and a thread card always agree.
+ * One projection of every thread of the roster's Bots, built once per `board.view`. The board, a Bot's Threads tab, a
+ * thread's header, a thread card and the activity pill all read it, so they always agree.
  */
 export class ThreadIndex {
   readonly #summaries = new Map<string, ThreadSummary>();
-  readonly #turnThread = new Map<string, string>();
-  readonly #turns = new Map<string, Turn>();
-  readonly #botOf = new Map<string, string>();
+  /** Every Turn the Host knows by id: the store's records, then K8's live Turns over them. */
+  readonly #turns = new Map<string, Pick<Turn, 'id' | 'botId' | 'threadId' | 'root' | 'source' | 'replies' | 'delegationId'>>();
   readonly #sources: ThreadSources;
 
   constructor(sources: ThreadSources) {
     this.#sources = sources;
-    const { state, bots, records } = sources;
-    // Every Turn the Host knows: the store's records, then K8's live Turns over them.
+    const { state, ledger, bots, records } = sources;
     for (const list of records.values()) for (const record of list) this.#turns.set(record.turnId, record.projection);
     for (const turn of Object.values(state.turns)) this.#turns.set(turn.id, turn);
 
-    const chains = new Map<string, Chain>();
-    for (const delegation of Object.values(state.delegations)) {
-      if (delegation.toBotId === delegation.fromBotId) continue;
-      chains.set(delegation.id, { botId: delegation.toBotId, request: delegation.request, live: delegation });
-    }
+    // The delegating Bot of each delegation thread: K8's live delegation, else the reply entry that reported it.
+    const from = new Map<string, string>();
     for (const turn of this.#turns.values()) {
-      if (turn.delegationId === undefined || chains.get(turn.delegationId)?.root !== undefined) continue;
-      const known = chains.get(turn.delegationId);
-      const request = known?.request ?? (turn.source === 'bot_request' ? turn.request : undefined);
-      chains.set(turn.delegationId, { ...known, botId: turn.botId, root: turn.root, hop: turn.hop, ...(request === undefined ? {} : { request }) });
+      for (const entry of turn.replies ?? []) if (entry.from !== turn.botId) from.set(delegationThreadId(entry.delegationId), turn.botId);
     }
-    // The sender's report keeps every delegation it reported, also one refused at admission, which never had a
-    // `bot_request` Turn: after K8 retention it is the only record of that delegation's target, request and verdict.
-    for (const turn of this.#turns.values()) {
-      for (const entry of turn.replies ?? []) {
-        if (entry.from === turn.botId) continue;
-        const known = chains.get(entry.delegationId);
-        chains.set(entry.delegationId, {
-          botId: entry.from, request: entry.request, ...known, reported: { from: turn.botId, verdict: entry.verdict },
-        });
-      }
-    }
-    // A Turn of a delegation thread has the thread's root and hop. Matching both keeps an A -> B -> A chain apart: A's
-    // owner Turns (hop 0) and the replies they get stay in its `main`, the incoming thread's Turns have its hop.
-    const chainKey = (botId: string, root: string, hop: number) => `${botId}\n${root}\n${hop}`;
-    const chainsByRoot = new Map<string, string[]>();
-    for (const [id, chain] of chains) {
-      if (chain.root === undefined || chain.hop === undefined) continue;
-      const key = chainKey(chain.botId, chain.root, chain.hop);
-      chainsByRoot.set(key, [...(chainsByRoot.get(key) ?? []), id]);
-    }
+    for (const delegation of Object.values(state.delegations)) from.set(delegationThreadId(delegation.id), delegation.fromBotId);
 
-    const threadOfTurn = (turn: Turn, depth = 0): string => {
-      const known = this.#turnThread.get(turn.id);
-      if (known !== undefined) return known;
-      let thread = mainThreadId(turn.botId);
-      if (turn.delegationId !== undefined) thread = delegationThreadId(turn.delegationId);
-      else {
-        // A Bot reply belongs to the thread that sent the delegation it reports, while K8 holds that delegation.
-        const reported = turn.replies?.map(entry => state.delegations[entry.delegationId]?.fromTurnId).find(id => id !== undefined);
-        const origin = reported === undefined ? undefined : this.#turns.get(reported);
-        const sameRoot = chainsByRoot.get(chainKey(turn.botId, turn.root, turn.hop));
-        if (origin && origin.botId === turn.botId && depth < 8) thread = threadOfTurn(origin, depth + 1);
-        else if (sameRoot?.length === 1) thread = delegationThreadId(sameRoot[0]!);
-      }
-      this.#turnThread.set(turn.id, thread);
-      return thread;
-    };
-    for (const turn of this.#turns.values()) threadOfTurn(turn);
-
-    const times = new Map<string, number>();
-    const at = (thread: string, value: number) => times.set(thread, Math.max(times.get(thread) ?? 0, value));
-    for (const row of sources.times) at(row.turnId === undefined ? mainThreadId(row.botId) : this.threadOf(row.botId, row.turnId), row.at);
-
-    const facts = new Map<string, { -readonly [K in keyof ThreadFacts]: ThreadFacts[K] }>();
-    const factsOf = (thread: string): { -readonly [K in keyof ThreadFacts]: ThreadFacts[K] } => {
-      let entry = facts.get(thread);
-      if (!entry) facts.set(thread, entry = { closed: false, open: [], questions: [], approvals: 0, delegations: [] });
-      return entry;
-    };
-    const queues = new Map<string, Turn[]>();
+    const listed = new Set(bots.map(bot => bot.id));
+    const threads = Object.values(state.threads).filter(thread => listed.has(thread.botId));
+    const routines = botRoutines(Object.values(ledger.routines));
+    const approvals = new Map<string, number>();
     for (const turn of Object.values(state.turns)) {
-      if (turn.conclusion !== undefined) continue;
-      const fact: OpenTurnFact = { turnId: turn.id, ...(blockedCode(turn) === undefined ? {} : { blocked: blockedCode(turn)! }) };
-      const thread = factsOf(threadOfTurn(turn));
-      thread.open = [...thread.open, fact];
-      thread.approvals += sources.approvals.get(turn.id) ?? 0;
-      queues.set(turn.botId, [...(queues.get(turn.botId) ?? []), turn]);
+      if (turn.conclusion !== undefined || turn.threadId === undefined) continue;
+      approvals.set(turn.threadId, (approvals.get(turn.threadId) ?? 0) + (sources.approvals.get(turn.id) ?? 0));
     }
-    for (const question of Object.values(state.questions)) {
-      const turn = state.turns[question.turnId];
-      if (question.answer !== undefined || !turn) continue;
-      const thread = factsOf(threadOfTurn(turn));
-      thread.questions = [...thread.questions, question.value.question];
-    }
-    for (const delegation of Object.values(state.delegations)) {
-      if (delegation.status === 'resolved' || delegation.toBotId === delegation.fromBotId) continue;
-      const from = this.#turns.get(delegation.fromTurnId);
-      if (!from) continue;
-      const thread = factsOf(threadOfTurn(from));
-      thread.delegations = [...thread.delegations, { botId: delegation.toBotId, threadId: delegationThreadId(delegation.id) }];
-    }
-
-    const add = (botId: string, id: string, origin: ThreadOrigin, title: string | null, extra: { from?: string; closed: boolean; verdict?: string }) => {
-      const thread = factsOf(id);
-      thread.closed = extra.closed;
-      if (extra.verdict !== undefined) thread.verdict = extra.verdict;
-      const time = times.get(id);
-      this.#botOf.set(id, botId);
-      this.#summaries.set(id, {
-        id, botId, origin, title, ...(extra.from === undefined ? {} : { from: extra.from }),
-        status: 'idle', ...(time === undefined ? {} : { at: time }),
-      });
+    const statuses = new Map(threads.map(thread => [thread.id, threadStatus(thread, threadFacts(ledger, thread.id, sources.viewer, routines))] as const));
+    const titleOf = (id: string | undefined): string | null => {
+      const thread = id === undefined ? undefined : state.threads[id];
+      return thread === undefined ? null : display(thread);
     };
-    for (const bot of bots) add(bot.id, mainThreadId(bot.id), 'main', null, { closed: false });
-    for (const [id, chain] of chains) {
-      const live = chain.live;
-      const from = live?.fromBotId ?? chain.reported?.from;
-      const verdict = live === undefined ? chain.reported?.verdict : live.verdict;
-      add(chain.botId, delegationThreadId(id), 'delegation', threadTitle(chain.request ?? ''), {
-        ...(from === undefined ? {} : { from }),
-        closed: live === undefined || live.status === 'resolved',
-        ...(verdict === undefined ? {} : { verdict }),
+    for (const thread of threads) {
+      const { status, reason, note } = statuses.get(thread.id)!;
+      const words = reason === undefined ? undefined : this.#reason(reason, titleOf);
+      const parent = thread.parentThreadId;
+      const delegator = thread.origin === 'delegation' ? from.get(thread.id) : undefined;
+      this.#summaries.set(thread.id, {
+        id: thread.id, botId: thread.botId, origin: thread.origin, title: display(thread), state: thread.state, status,
+        ...(words === undefined ? {} : { reason: words }), ...(note === undefined ? {} : { note }),
+        ...(delegator === undefined ? {} : { from: delegator }),
+        ...(parent === undefined ? {} : { parent: { threadId: parent, title: titleOf(parent) } }),
+        approvals: approvals.get(thread.id) ?? 0, at: sources.times.get(thread.id) ?? thread.createdAt,
       });
-    }
-
-    // The Bot's one writer queue: another thread's open Turns that run before this thread's first.
-    for (const [id, summary] of this.#summaries) {
-      const thread = factsOf(id);
-      const queue = queues.get(summary.botId) ?? [];
-      const first = queue.findIndex(turn => this.#turnThread.get(turn.id) === id);
-      if (first >= 0) {
-        const others = queue.filter((turn, index) => this.#turnThread.get(turn.id) !== id && (index < first || turn.status === 'processing'));
-        const lead = others.find(turn => turn.status === 'processing') ?? others[0];
-        if (lead) {
-          const leadThread = this.#turnThread.get(lead.id)!;
-          thread.ahead = { threadId: leadThread, title: this.#summaries.get(leadThread)?.title ?? null, turns: others.length };
-        }
-      }
-      this.#summaries.set(id, { ...summary, ...threadStatus(thread) });
     }
   }
 
-  /** The thread of one of the Bot's Turns; `main` for a Turn the Host does not know. */
-  threadOf(botId: string, turnId: string): string {
-    return this.#turnThread.get(turnId) ?? mainThreadId(botId);
+  /** K8's reason in the renderer's words. */
+  #reason(reason: ThreadStatusReason, titleOf: (id: string | undefined) => string | null): ThreadReason | undefined {
+    const { state } = this.#sources;
+    switch (reason.kind) {
+      case 'question': {
+        const question = state.questions[reason.questionId];
+        return question === undefined ? undefined : { kind: 'question', question: question.value.question };
+      }
+      case 'card': return { kind: 'card' };
+      case 'blocked': return { kind: 'blocked', code: reason.reason };
+      case 'queued': {
+        const lead = reason.behind;
+        const after: QueueLead | null = lead === null ? null : lead.kind === 'dream' ? { kind: 'dream' }
+          : lead.threadId === undefined ? null : { kind: 'thread', threadId: lead.threadId, title: titleOf(lead.threadId) };
+        return { kind: 'queued', after, ahead: reason.ahead };
+      }
+      case 'batch': return { kind: 'batch' };
+      case 'delegation': {
+        const first = state.delegations[reason.delegationIds[0]!];
+        return first === undefined ? undefined
+          : { kind: 'delegation', botId: first.toBotId, threadId: delegationThreadId(first.id), count: reason.delegationIds.length };
+      }
+      case 'scheduled': return { kind: 'scheduled', nextRunAt: reason.nextRunAt };
+      case 'checked': return { kind: 'checked', lastCheckedAt: reason.lastCheckedAt };
+      case 'running': case 'reply': case 'closed': return undefined;
+    }
+  }
+
+  /** The thread of one Turn the Host knows; undefined for a room seat or an unknown Turn. */
+  threadOf(turnId: string): string | undefined {
+    return this.#turns.get(turnId)?.threadId;
   }
 
   thread(id: string): ThreadSummary | undefined {
     return this.#summaries.get(id);
   }
 
-  /** The Bot's threads, `main` first. */
+  /** The Bot's threads, `main` first, then in K8's creation order. */
   threads(botId: string): ThreadSummary[] {
     return [...this.#summaries.values()].filter(thread => thread.botId === botId);
   }
@@ -265,29 +219,40 @@ export class ThreadIndex {
   }
 
   /**
-   * The cross-Bot delegations `threadId` sent, each anchored after the Turn that sent it while K8 holds it, then after
-   * the Bot reply that reported it (the store keeps that record).
+   * The threads `threadId` started: each cross-Bot delegation it sent, after the Turn that sent it while K8 holds it, then
+   * after the Bot reply that reported it (the store keeps that record); and each thread the Bot opened from it, after the
+   * thread's last Turn of the opening root.
    */
-  cards(botId: string, threadId: string): ThreadCardRef[] {
+  cards(threadId: string): ThreadCardRef[] {
+    const { state, records } = this.#sources;
     const cards = new Map<string, ThreadCardRef>();
-    for (const delegation of Object.values(this.#sources.state.delegations)) {
-      if (delegation.fromBotId !== botId || delegation.toBotId === botId || this.#turnThread.get(delegation.fromTurnId) !== threadId) continue;
-      const thread = this.#summaries.get(delegationThreadId(delegation.id));
-      if (thread) cards.set(delegation.id, { delegationId: delegation.id, anchorTurnId: delegation.fromTurnId, thread });
+    const add = (key: string, target: string, anchorTurnId: string | undefined) => {
+      const thread = this.#summaries.get(target);
+      if (thread && !cards.has(key)) cards.set(key, { key, ...(anchorTurnId === undefined ? {} : { anchorTurnId }), thread });
+    };
+    for (const delegation of Object.values(state.delegations)) {
+      if (delegation.toBotId === delegation.fromBotId || this.threadOf(delegation.fromTurnId) !== threadId) continue;
+      add(`d${delegation.id}`, delegationThreadId(delegation.id), delegation.fromTurnId);
     }
-    for (const record of this.#sources.records.get(botId) ?? []) {
-      if (this.#turnThread.get(record.turnId) !== threadId) continue;
-      for (const entry of record.projection.replies ?? []) {
-        const thread = this.#summaries.get(delegationThreadId(entry.delegationId));
-        if (thread && !cards.has(entry.delegationId)) cards.set(entry.delegationId, { delegationId: entry.delegationId, anchorTurnId: record.turnId, thread });
-      }
+    const mine = [...this.#turns.values()].filter(turn => turn.threadId === threadId);
+    for (const turn of mine) {
+      for (const entry of turn.replies ?? []) if (entry.from !== turn.botId) add(`d${entry.delegationId}`, delegationThreadId(entry.delegationId), turn.id);
+    }
+    const order = new Map<string, number>();
+    for (const list of records.values()) for (const record of list) order.set(record.turnId, record.seq);
+    for (const child of Object.values(state.threads)) {
+      if (child.parentThreadId !== threadId) continue;
+      const opening = [...this.#turns.values()].find(turn => turn.threadId === child.id && turn.source === 'thread_open');
+      const opener = opening === undefined ? undefined : mine.filter(turn => turn.root === opening.root)
+        .sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER)).at(-1);
+      add(`n${child.id}`, child.id, opener?.id);
     }
     return [...cards.values()];
   }
 }
 
 const recent = (a: ThreadSummary, b: ThreadSummary): number =>
-  (b.at ?? -1) - (a.at ?? -1) || (a.origin === b.origin ? a.id.localeCompare(b.id) : a.origin === 'main' ? -1 : 1);
+  b.at - a.at || (a.origin === b.origin ? a.id.localeCompare(b.id) : a.origin === 'main' ? -1 : b.origin === 'main' ? 1 : a.id.localeCompare(b.id));
 
 /** Threads in status groups, in {@link THREAD_STATUSES} order, most recent first; empty groups are left out. */
 export function groupThreads(threads: readonly ThreadSummary[], options: { readonly omitIdle?: boolean } = {}): ThreadGroup[] {
