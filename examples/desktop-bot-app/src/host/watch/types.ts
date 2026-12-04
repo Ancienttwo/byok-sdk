@@ -4,8 +4,11 @@ import type { WatchSecretState, WatchState } from '@byok-sdk/bot-collaboration/h
 
 export type WatchConnectionView =
   | { readonly state: 'none' }
-  /** A connect began and has no receipt (the Host stopped during it): only a disconnect clears it. */
-  | { readonly state: 'interrupted'; readonly accountId: string }
+  /**
+   * A connect began and may have created the Worker `scriptName` (the Host stopped during it, or it failed after the
+   * upload): only a disconnect clears it, once the owner has deleted that Worker in the dashboard.
+   */
+  | { readonly state: 'interrupted'; readonly accountId: string; readonly scriptName: string }
   | {
     readonly state: 'connected' | 'upgrade_needed';
     readonly accountId: string;

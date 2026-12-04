@@ -198,6 +198,23 @@ describe("Events and watches (#2715, ADR-059 D9, D10)", () => {
     ]);
   });
 
+  test("an unfinished connect names the Worker that may exist, and only the owner's clear ends it", async () => {
+    const calls: Call[] = [];
+    let current = view({ connection: { state: "interrupted", accountId: ACCOUNT, scriptName: "byok-watch-1b2ecef6742da418" } });
+    const app = await openProfile(
+      watchShell(calls, () => current, (method) => {
+        if (method === "watch.disconnect") current = view();
+        return null;
+      }),
+    );
+    await app.waitFor("id:watches-interrupted");
+    expect(app.shows("text:byok-watch-1b2ecef6742da418")).toBe(true);
+    expect(app.shows("id:watches-connect-button")).toBe(false);
+    await app.press("id:watches-clear");
+    await app.waitFor("id:watches-connect-button");
+    expect(sent(calls, "watch.").map((call) => call.method)).toEqual(["watch.disconnect"]);
+  });
+
   test("a refused operation shows its message under the section", async () => {
     const calls: Call[] = [];
     const app = await openProfile(

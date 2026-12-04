@@ -84,11 +84,23 @@ function ConnectCard(props: { view: WatchView }) {
       <Text class="text-sm font-medium text-foreground">{t("watch.connect.title")}</Text>
       <Text class="text-xs text-muted-foreground">{t("watch.connect.benefit")}</Text>
       <Text class="text-xs text-muted-foreground">{t("watch.connect.scope")}</Text>
-      <If when={interrupted()}>
-        <Notice tone="warning" title={t("watch.connect.interrupted")} testID="watches-interrupted" />
-        <Button testID="watches-clear" variant="outline" size="sm" loading={busy()} onPress={() => void run(() => bridge.call("watch.disconnect", undefined))}>
-          {t("watch.disconnect")}
-        </Button>
+      <If when={props.view.connection.state === "interrupted" ? props.view.connection : null}>
+        {(pending) => (
+          <View class="gap-1.5">
+            <Notice tone="warning" title={t("watch.connect.interrupted", { name: pending().scriptName })} testID="watches-interrupted" />
+            <View class="flex-row items-center gap-2">
+              <View class="flex-1" selectable><Text testID="watches-interrupted-script" class="text-xs font-medium text-foreground">{pending().scriptName}</Text></View>
+              <CopyButton text={pending().scriptName} accessibilityLabel={t("watch.copyName")} />
+            </View>
+            <View class="flex-row items-center gap-2">
+              <View class="flex-1" selectable><Text class="text-xs text-muted-foreground">{props.view.links.workers}</Text></View>
+              <CopyButton text={props.view.links.workers} accessibilityLabel={t("watch.copyLink")} />
+            </View>
+            <Button testID="watches-clear" variant="outline" size="sm" loading={busy()} onPress={() => void run(() => bridge.call("watch.disconnect", undefined))}>
+              {t("watch.connect.interruptedClear")}
+            </Button>
+          </View>
+        )}
       </If>
       <If when={!interrupted()}>
         <Input

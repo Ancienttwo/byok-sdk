@@ -67,13 +67,13 @@ describe('connectWatchWorker', () => {
     expect(digest).toBe(await hex(new TextDecoder().decode(TEMPLATE.bytes)));
 
     expect(cf.requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+      `GET https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/workers/subdomain`,
       `PUT https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/workers/scripts/${SCRIPT}`,
       `POST https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/workers/scripts/${SCRIPT}/subdomain`,
-      `GET https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/workers/subdomain`,
     ]);
     expect(cf.requests.every((r) => r.headers.get('authorization') === `Bearer ${TOKEN}`)).toBe(true);
 
-    const upload = cf.requests[0]!;
+    const upload = cf.requests[1]!;
     const metadata = metadataOf(upload);
     expect(metadata).toEqual({
       main_module: 'worker.js',
@@ -92,7 +92,7 @@ describe('connectWatchWorker', () => {
     expect(module.type).toBe('application/javascript+module');
     expect(module.name).toBe('worker.js');
     expect(new Uint8Array(await module.arrayBuffer())).toEqual(TEMPLATE.bytes);
-    expect(JSON.parse(String(cf.requests[1]!.body))).toEqual({ enabled: true, previews_enabled: false });
+    expect(JSON.parse(String(cf.requests[2]!.body))).toEqual({ enabled: true, previews_enabled: false });
 
     expect(receipt).toEqual({ scriptName: SCRIPT, url: `https://${SCRIPT}.acme.workers.dev`, templateDigest: digest, generation: 1, deployedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
     expect(adminKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -111,10 +111,28 @@ describe('connectWatchWorker', () => {
     expect(cf.requests).toHaveLength(0);
   });
 
-  it('reports a missing workers.dev subdomain', async () => {
+  it('reports a missing workers.dev subdomain before it uploads anything', async () => {
     const cf = fakeCloudflare((r) => (r.url.endsWith('/workers/subdomain') ? failure(404, [{ code: 10007, message: 'workers.dev subdomain not found' }]) : undefined));
     await expect(connectWatchWorker({ accountId: ACCOUNT, apiToken: TOKEN, fetch: cf.fetch }, { bindingId: BINDING_ID, template: TEMPLATE, inboxKeyHash: 'c'.repeat(64) }))
       .rejects.toMatchObject({ code: 'cloudflare_subdomain_missing' });
+    expect(cf.requests.map((r) => r.method)).toEqual(['GET']);
+  });
+
+  it('keeps a 4xx upload refusal, which created nothing, and reports any failure that may follow a landed upload as connect_incomplete', async () => {
+    const run = (cf: ReturnType<typeof fakeCloudflare>) => connectWatchWorker({ accountId: ACCOUNT, apiToken: TOKEN, fetch: cf.fetch }, { bindingId: BINDING_ID, template: TEMPLATE, inboxKeyHash: 'c'.repeat(64) });
+    await expect(run(fakeCloudflare((r) => (r.method === 'PUT' ? failure(403, [{ code: 10000, message: 'Authentication error' }]) : undefined))))
+      .rejects.toMatchObject({ code: 'cloudflare_unauthorized', status: 403 });
+    const cases: [string, (r: Recorded) => Response | undefined][] = [
+      ['an upload with no answer', (r) => { if (r.method === 'PUT') throw new TypeError('socket hang up'); return undefined; }],
+      ['an upload answered 5xx', (r) => (r.method === 'PUT' ? failure(502, []) : undefined)],
+      ['a route that fails after the upload', (r) => (r.method === 'POST' ? failure(500, []) : undefined)],
+    ];
+    for (const [, respond] of cases) {
+      const error = await run(fakeCloudflare(respond)).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(WatchCustodyError);
+      expect(error).toMatchObject({ code: 'connect_incomplete' });
+      expect((error as Error).message).toContain(SCRIPT);
+    }
   });
 
   it('never echoes the token or the admin key in an error', async () => {

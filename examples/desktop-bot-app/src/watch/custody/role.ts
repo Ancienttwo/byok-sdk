@@ -82,9 +82,15 @@ export async function runCloudflareCustody(request: CloudflareCustodyRequest, de
         'Add the one-time Admin token in Settings first');
       const { receipt, adminKey: key } = await connectWatchWorker(access(deps, request, token),
         { bindingId: request.bindingId, template: deps.template, inboxKeyHash: request.inboxKeyHash });
-      await secrets.set(ADMIN_KEY_ENTRY, key);
-      // ADR-058 D7: the account-level Admin token is used once and never stays.
-      await secrets.delete(credentialEntry('cloudflare_admin_token'));
+      try {
+        await secrets.set(ADMIN_KEY_ENTRY, key);
+        // ADR-058 D7: the account-level Admin token is used once and never stays.
+        await secrets.delete(credentialEntry('cloudflare_admin_token'));
+      } catch (error) {
+        // The Worker exists; without its admin key on this device it cannot be used, so the owner deletes it.
+        throw new CloudflareCustodyError('connect_incomplete',
+          `Worker ${receipt.scriptName} was created, but this device could not keep its key: ${error instanceof Error ? error.message : String(error)}`);
+      }
       return receipt;
     }
     case 'verify_editor':

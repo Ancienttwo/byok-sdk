@@ -8,7 +8,7 @@ import type { WatchOptions } from '@byok-sdk/bot-collaboration';
 import type { CardConnector, CardStart, ConfirmableSpec, Watch, WatchFacts, WatchSecretState, WatchState } from '@byok-sdk/bot-collaboration/host-kit';
 import type { Json } from '@byok-sdk/server/execution-core';
 import { CLOUDFLARE_FREE_TIER, projectWatchUsage, WATCH_ACTIONS, type WatchCatalog, type WatchInboxHit, type WatchStatus } from '@byok-sdk/protocol/watch';
-import { CLOUDFLARE_DISCONNECT_LINKS, watchTemplateDigest, type WatchTemplate } from '@byok-sdk/watch-worker/custody';
+import { CLOUDFLARE_DISCONNECT_LINKS, watchScriptName, watchTemplateDigest, type WatchTemplate } from '@byok-sdk/watch-worker/custody';
 import { createWatchInboxReader, generateWatchInboxKey, watchInboxKeyHash, type WatchConnection as ReaderConnection, type WatchInboxReader,
   type WebSocketLike } from '@byok-sdk/watch-worker/inbox';
 import { ACCOUNT_ID, CloudflareCustodyError, type CredentialPresence } from '../../watch/custody/protocol.ts';
@@ -20,6 +20,12 @@ import type { WatchConnectionView, WatchRowView, WatchView } from './types.ts';
 /** The Bot's branch that writes a data-source secret from custody into the Worker (ADR-058 D2, ADR-059 D9). */
 export const CLOUDFLARE_PUT_SECRET = 'cloudflare_put_secret';
 /** One Cloudflare API call through the role. */
+/**
+ * Connect failures after which the Worker may exist: `connect_incomplete` from the deploy or the role, no receipt from
+ * the role, or a failure with no code of its own. Every other coded refusal came before anything was created.
+ */
+const CONNECT_OUTCOME_UNKNOWN: ReadonlySet<string> = new Set(['connect_incomplete', 'custody_timeout', 'custody_exited', 'custody_failed']);
+
 export const CLOUDFLARE_RUN_DEADLINE_MS = 120_000;
 
 /** K8's side, bound once K8 is open. */
@@ -172,7 +178,7 @@ export class WatchService {
     });
     const projected = projectWatchUsage(rows.filter(row => row.state === 'active').map(row => row.config), this.#options.catalog);
     const connection: WatchConnectionView = binding === null ? { state: 'none' }
-      : binding.state === 'connecting' ? { state: 'interrupted', accountId: binding.accountId }
+      : binding.state === 'connecting' ? { state: 'interrupted', accountId: binding.accountId, scriptName: watchScriptName(binding.bindingId) }
       : {
         state: facts.connection === 'upgrade_needed' ? 'upgrade_needed' : 'connected', accountId: binding.accountId, url: binding.url,
         scriptName: binding.scriptName, generation: binding.generation, editorVerified: binding.editorVerifiedAt !== undefined,
@@ -219,8 +225,11 @@ export class WatchService {
       try {
         receipt = await this.#options.custody({ op: 'connect', accountId, bindingId, inboxKeyHash: await watchInboxKeyHash(inboxKey) });
       } catch (error) {
-        // Nothing was deployed under a refusal that came before the upload; the record goes, so the owner can retry.
-        if (error instanceof CloudflareCustodyError && error.code !== 'custody_timeout' && error.code !== 'custody_exited') await this.#write(null);
+        // Only a refusal that proves nothing was created clears the record. When the Worker may exist, the record keeps
+        // the binding id: the owner sees its script name, deletes it in the dashboard and clears it with Disconnect, and
+        // no second connect can start meanwhile.
+        const code = (error as { code?: unknown } | null)?.code;
+        if (typeof code === 'string' && !CONNECT_OUTCOME_UNKNOWN.has(code)) await this.#write(null);
         throw error;
       } finally {
         await this.#refreshPresence();

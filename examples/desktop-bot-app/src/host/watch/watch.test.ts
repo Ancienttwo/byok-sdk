@@ -46,6 +46,8 @@ class World {
   events: string[] = [];
   watches = new Map<string, { version: number; state: string }>();
   tokens: string[] = [];
+  /** Answers (or throws for) a Cloudflare API call before the fake does: a failure the test injects. */
+  cloudflare: ((method: string, route: string) => Response | undefined) | undefined;
 
   readonly fetch = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input));
@@ -54,6 +56,9 @@ class World {
     if (url.hostname === 'api.cloudflare.com') {
       this.tokens.push(auth);
       const route = url.pathname.replace(`/client/v4/accounts/${ACCOUNT}`, '');
+      this.events.push(`${method} ${route}`);
+      const injected = this.cloudflare?.(method, route);
+      if (injected) return injected;
       if (method === 'PUT' && /^\/workers\/scripts\/[^/]+$/.test(route)) {
         const metadata = JSON.parse((init!.body as FormData).get('metadata') as string) as { bindings: { type: string; name: string; text?: string }[] };
         for (const binding of metadata.bindings) {
@@ -339,6 +344,50 @@ describe('WatchService', () => {
     await expect(watches.connect(ACCOUNT)).rejects.toMatchObject({ code: 'cloudflare_admin_token_missing' });
     expect(watches.view().connection).toEqual({ state: 'none' });
     expect(watches.view().lastError).toMatchObject({ code: 'cloudflare_admin_token_missing' });
+  });
+
+  it('keeps the binding id when the Worker was created but the connect failed after it, across a restart, and starts no second Worker', async () => {
+    await scoped().set(credentialEntry('cloudflare_admin_token'), ADMIN_TOKEN);
+    world.cloudflare = (method, route) => {
+      if (method === 'POST' && route.endsWith('/subdomain')) throw new TypeError('socket hang up');
+      return undefined;
+    };
+    const first = await service();
+    await expect(first.watches.connect(ACCOUNT)).rejects.toMatchObject({ code: 'connect_incomplete' });
+    const uploads = () => world.events.filter(event => /^PUT \/workers\/scripts\/[^/]+$/.test(event));
+    expect(uploads()).toHaveLength(1);
+    const scriptName = `byok-watch-${world.bindingId}`;
+    expect(uploads()[0]).toBe(`PUT /workers/scripts/${scriptName}`);
+    expect(first.watches.view().connection).toEqual({ state: 'interrupted', accountId: ACCOUNT, scriptName });
+    expect(first.watches.view().lastError?.message).toContain(scriptName);
+    await first.watches.close();
+
+    // The Host restarts: the record still names the Worker the owner has to find, and a connect is refused.
+    world.cloudflare = undefined;
+    const second = await service();
+    expect(second.watches.view().connection).toEqual({ state: 'interrupted', accountId: ACCOUNT, scriptName });
+    await expect(second.watches.connect(ACCOUNT)).rejects.toMatchObject({ code: 'watch_already_connected' });
+    expect(uploads()).toHaveLength(1);
+
+    // Once the owner deleted it, Disconnect clears the record and a new connect is a new binding.
+    await second.watches.disconnect();
+    expect(second.watches.view().connection).toEqual({ state: 'none' });
+    await scoped().set(credentialEntry('cloudflare_admin_token'), ADMIN_TOKEN);
+    await second.watches.connect(ACCOUNT);
+    expect(uploads()).toHaveLength(2);
+    expect(uploads()[1]).not.toBe(`PUT /workers/scripts/${scriptName}`);
+    await second.watches.close();
+  });
+
+  it('clears the record when Cloudflare refused the upload, which created nothing', async () => {
+    await scoped().set(credentialEntry('cloudflare_admin_token'), ADMIN_TOKEN);
+    world.cloudflare = (method, route) => (method === 'PUT' && /^\/workers\/scripts\/[^/]+$/.test(route)
+      ? new Response(JSON.stringify({ success: false, errors: [{ code: 10000, message: 'Authentication error' }] }), { status: 403 })
+      : undefined);
+    const { watches } = await service();
+    await expect(watches.connect(ACCOUNT)).rejects.toMatchObject({ code: 'cloudflare_unauthorized' });
+    expect(watches.view().connection).toEqual({ state: 'none' });
+    await watches.close();
   });
 });
 

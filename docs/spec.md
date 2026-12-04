@@ -1145,7 +1145,12 @@ one-time account-level Workers Admin token to create the Worker; the role then
 deletes that token, and every later operation (`upgradeWatchTemplate`,
 `putWatchSecret`, `rotateWatchInboxKey`, admin writes) uses a resident
 Individual Workers Editor token scoped to this one Worker. Every receipt is
-free of secrets. A template upgrade drains the old inbox, deploys with the
+free of secrets. A connect that fails after its upload may have landed is
+`connect_incomplete`, naming the script (`watchScriptName(bindingId)`); any
+other connect error created nothing. The Host keeps its pending binding record
+on `connect_incomplete` or when the role gave no receipt, shows that script
+name, and starts no second connect until the owner clears the record after
+deleting the Worker in the dashboard. A template upgrade drains the old inbox, deploys with the
 next `generation` (a new, empty hub), and rewrites every non-removed watch
 from the Host's ledger; Durable Object state is never migrated.
 
