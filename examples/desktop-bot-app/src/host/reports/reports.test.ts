@@ -736,7 +736,7 @@ describe('the store\'s reports table', () => {
     old.exec(`UPDATE meta SET value = 6 WHERE key = 'schema';`);
     old.close();
     expect(() => HostStore.open(file)).toThrow(StoreFormatError);
-    expect(() => HostStore.open(file)).toThrow(/schema 6; this Host reads only schema 8\. Start fresh/);
+    expect(() => HostStore.open(file)).toThrow(/schema 6; this Host reads only schema 9\. Start fresh/);
   });
 
   it('refuses a stored report that is not an L1 payload under its own id', async () => {

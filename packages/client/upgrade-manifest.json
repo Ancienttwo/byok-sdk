@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "4921c740ef056148fae70271d50a1eef8f9c2be5cca7ad5f7de8d9b6b17d74ad"
+    "snapshotSha256": "708f5c6c1f8ee1635e35856b951a528450aa97b89fe89cf5650931cbb52e48ba"
   },
   "configFields": {
     "status": "tracked",
@@ -566,6 +566,17 @@
       ]
     },
     {
+      "id": "bot-routine-owner-apis",
+      "impact": "breaking",
+      "summary": "@byok-sdk/bot-collaboration owner routine APIs address a Bot: setRoutineLifecycle(botId, id, value) and updateRoutine(botId, action) are owner-only and refuse a routine of another Bot. New routines(botId?) lists each Bot routine as a RoutineSummary with its routine thread and nextRunAt; BotRoutine and RoutineSummary are exported. Pass the owning Bot's id on every routine owner call.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#owner-routine-apis-2713",
+      "items": [
+        "export:@byok-sdk/bot-collaboration#BotRoutine",
+        "export:@byok-sdk/bot-collaboration#RoutineSummary",
+        "export:@byok-sdk/bot-collaboration/host-kit#RoutineSummary"
+      ]
+    },
+    {
       "id": "k8-two-phase-connector",
       "impact": "breaking",
       "summary": "@byok-sdk/bot-collaboration BotOptions.connector is now { start(card, signal) } and the effect ends with BotCollaboration.settleCard; connectorTimeoutMs is removed (connectorStartTimeoutMs, default 5 s), owners cancel with cancelCard, and each ConfirmableSpec needs runDeadlineMs (1 s to 15 min; K8's watch_* branches run for 60 s). A running card makes its thread working (reason action) and closeThread cancels it. The card run fields are part of K8 ledger format 6 (entry bot-collaboration-ledger-k8-format-6).",
@@ -685,6 +696,16 @@
       "entry": "bot-threads"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration#BotRoutine",
+      "change": "added",
+      "entry": "bot-routine-owner-apis"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration#RoutineSummary",
+      "change": "added",
+      "entry": "bot-routine-owner-apis"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration#TeamSnapshotBot",
       "change": "changed",
       "entry": "bot-profile-toolsets"
@@ -778,6 +799,11 @@
       "item": "export:@byok-sdk/bot-collaboration/host-kit#MessageRef",
       "change": "added",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#RoutineSummary",
+      "change": "added",
+      "entry": "bot-routine-owner-apis"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION",

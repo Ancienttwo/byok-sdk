@@ -18,11 +18,13 @@ import { BOARD_DOMAIN, type BoardMethods } from './domains/board.ts';
 import { BOT_DOMAIN, type BotMethods } from './domains/bot.ts';
 import { EFFECTS_DOMAIN, type EffectsMethods } from './domains/effects.ts';
 import { KEYS_DOMAIN, type KeysMethods } from './domains/keys.ts';
+import { ROOM_DOMAIN, type RoomMethods } from './domains/room.ts';
+import { ROUTINE_DOMAIN, type RoutineMethods } from './domains/routine.ts';
 import { SETTINGS_DOMAIN, type SettingsMethods } from './domains/settings.ts';
 import { SHELL_DOMAIN, type ShellMethods } from './domains/shell.ts';
 import { THREAD_DOMAIN, type ThreadMethods } from './domains/thread.ts';
 
-export const BRIDGE_VERSION = 12;
+export const BRIDGE_VERSION = 13;
 
 /** The ipcRenderer.invoke channel the preload forwards renderer calls on. */
 export const BRIDGE_IPC_CHANNEL = 'byok:bridge';
@@ -69,12 +71,12 @@ export interface CoreMethods {
  * fails to compile, so no two modules can declare one name.
  */
 export interface BridgeMethods extends CoreMethods, Prefixed<BoardMethods, 'board'>, Prefixed<BotMethods, 'bot'>,
-  Prefixed<ThreadMethods, 'thread'>, Prefixed<ActivityMethods, 'activity'>,
+  Prefixed<ThreadMethods, 'thread'>, Prefixed<RoutineMethods, 'routine'>, Prefixed<RoomMethods, 'room'>, Prefixed<ActivityMethods, 'activity'>,
   Prefixed<SettingsMethods, 'settings'>, Prefixed<KeysMethods, 'keys'>, Prefixed<ShellMethods, 'shell'>,
   Prefixed<EffectsMethods, 'effects'> {}
 export type BridgeMethod = keyof BridgeMethods;
 
-const DOMAINS = [BOARD_DOMAIN, BOT_DOMAIN, THREAD_DOMAIN, ACTIVITY_DOMAIN, SETTINGS_DOMAIN, KEYS_DOMAIN, SHELL_DOMAIN, EFFECTS_DOMAIN] as const;
+const DOMAINS = [BOARD_DOMAIN, BOT_DOMAIN, THREAD_DOMAIN, ROUTINE_DOMAIN, ROOM_DOMAIN, ACTIVITY_DOMAIN, SETTINGS_DOMAIN, KEYS_DOMAIN, SHELL_DOMAIN, EFFECTS_DOMAIN] as const;
 
 /** The methods the renderer may call. Main answers {@link MAIN_METHODS} itself and forwards the rest to the Host. */
 export const RENDERER_METHODS = ['status', ...DOMAINS.flatMap(domain => domain.renderer), ...DOMAINS.flatMap(domain => domain.main)] as const satisfies readonly BridgeMethod[];

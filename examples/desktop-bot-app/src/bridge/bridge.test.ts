@@ -610,7 +610,7 @@ describe('desktop bridge', () => {
     const contract = buildBridgeContract();
     expect(committed).toBe(`${JSON.stringify(contract, null, 2)}\n`);
     expect(contract.schemaVersion).toBe(2);
-    expect(contract.bridgeVersion).toBe(12);
+    expect(contract.bridgeVersion).toBe(13);
     const toolsetMethods = ['settings.toolsets', 'settings.saveToolset', 'settings.removeToolset', 'settings.reloadToolsets'];
     expect(contract.rendererMethods).toEqual(expect.arrayContaining([...toolsetMethods, 'settings.pickExecutable']));
     expect(contract.hostMethods).toEqual(expect.arrayContaining(toolsetMethods));

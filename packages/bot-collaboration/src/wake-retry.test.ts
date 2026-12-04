@@ -210,7 +210,7 @@ it('completes a routine whose wake cancel fails, and sends the cancel on a later
   const id = await seedRoutine(bot, 'cancel-recovery', 'report');
   const armed = routineOf(bot, id).next!;
   fail = true;
-  await expect(bot.setRoutineLifecycle(id, 'completed')).rejects.toThrow('Wake dispatch failed');
+  await expect(bot.setRoutineLifecycle('main', id, 'completed')).rejects.toThrow('Wake dispatch failed');
   expect(routineOf(bot, id)).toMatchObject({ lifecycle: 'completed', status: 'ok', next: null });
   expect(outbox()).toEqual([{ kind: 'cancel-wake', key: armed.dedupKey, lastError: 'cancel unavailable' }]);
   fail = false;
@@ -262,8 +262,8 @@ it('keeps one SDK wake when a resume of the same key follows a failed cancel', a
   const id = await seedRoutine(bot, 'resume', 'report');
   const armed = routineOf(bot, id).next!;
   fail = true;
-  await expect(bot.setRoutineLifecycle(id, 'paused')).rejects.toThrow('Wake dispatch failed');
-  await bot.setRoutineLifecycle(id, 'active');
+  await expect(bot.setRoutineLifecycle('main', id, 'paused')).rejects.toThrow('Wake dispatch failed');
+  await bot.setRoutineLifecycle('main', id, 'active');
   fail = false;
   await bot.drain();
   expect(routineOf(bot, id).next).toEqual(armed);

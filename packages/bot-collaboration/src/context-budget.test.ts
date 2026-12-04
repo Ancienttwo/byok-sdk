@@ -222,7 +222,7 @@ it('settles a blocked routine occurrence on cancellation so a pending version ca
   await deliverRoutine(bot!, id);
   const turn = Object.values(bot!.snapshot().turns)[0]!;
   expect(turn.status).toBe('blocked');
-  await bot!.updateRoutine({ routineId: id, prompt: 'short' });
+  await bot!.updateRoutine('main', { routineId: id, prompt: 'short' });
   expect(routineOf(bot!, id).pending!.version).toBe(2);
   await bot!.cancelTurn(turn.id);
   expect(Object.values(ledger!.snapshot().occurrences)[0]!.conclusion).toBe('cancelled');

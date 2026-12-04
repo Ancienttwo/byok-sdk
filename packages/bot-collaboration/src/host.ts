@@ -26,7 +26,7 @@ import { claimCardRuns, CommitConflict, commitInLedger, commitInRows, retainInLe
 import type { CardSettle, CardSettleResult } from './rules/cards.js';
 import type { RetentionInput, RetentionResult } from './retention.js';
 import { BOT_DREAM, BOT_ROUTINE, botRoutines, endable, owned, routineCalendar, routineTurn,
-  ownerRoutineUpdate, updateDefinition, type BotRoutineInput } from './routines.js';
+  ownerRoutineUpdate, updateDefinition, type BotRoutineInput, type RoutineSummary } from './routines.js';
 import { checkDreamInstruction, dreamPolicy, dreamReads, dreamYield, reconcileDreamRoutines, recordDream, syncDreams, type DreamPolicy, type DreamingOptions } from './dream.js';
 import { DEFAULT_AUTONOMY, autonomyOf, wouldDoRows, type Autonomy, type WouldDo } from './rules/autonomy.js';
 import { botOutcomePorts, IntentOutcomeError, outcomeFailure, routeTerminal, runHostIntentHandler, syncHead, syncTail } from './adapter-steps.js';
@@ -1158,12 +1158,24 @@ export class BotCollaboration {
       if (error) throw new Error(error);
     });
   }
-  /** Owner API for the Main Bot's own routines. */
-  async setRoutineLifecycle(id: string, value: Routine['lifecycle']): Promise<void> {
+  /**
+   * Owner view of the Bot routines of `botId`, or of every Bot, in K4 row order: the ContextPack view plus the routine's
+   * thread (ADR-057 D8) and its next reserved run, while it has one. A completed routine stays listed until K4 compacts it.
+   */
+  routines(botId?: string): RoutineSummary[] {
+    const rows = this.ledger.snapshot().routines;
+    return botRoutines(Object.values(rows)).filter(routine => botId === undefined || routine.owner === botId).map(routine => {
+      const next = routine.lifecycle === 'completed' ? undefined : rows[hash(routine.id)]?.next?.availableAt;
+      return { ...routine, threadId: routineThreadId(routine.owner, routine.id), ...(typeof next === 'number' ? { nextRunAt: next } : {}) };
+    });
+  }
+  /** Owner API: pauses, resumes or completes a routine of `botId`. Completing it stops new occurrences; accepted work finishes. */
+  async setRoutineLifecycle(botId: string, id: string, value: Routine['lifecycle'], ...by: PrincipalArg): Promise<void> {
     await this.exclusive(async () => {
+      this.ownerOnly(by, 'setRoutineLifecycle', id);
       // #975: the K4 core writes this itself, outside the K8 write fence.
       refuseExported(this.snapshot());
-      try { await this.core.lifecycle(owned(this.routineRows(), this.options.botId, id).definition.id, value); }
+      try { await this.core.lifecycle(owned(this.routineRows(), botId, id).definition.id, value); }
       finally { await this.process(); }
     });
   }
@@ -1176,10 +1188,12 @@ export class BotCollaboration {
       } finally { await this.process(); }
     });
   }
-  async updateRoutine(action: UpdateRoutineAction): Promise<void> {
+  /** Owner API: stages the next version of a routine of `botId`, with a new schedule or prompt. */
+  async updateRoutine(botId: string, action: UpdateRoutineAction, ...by: PrincipalArg): Promise<void> {
     await this.exclusive(async () => {
+      this.ownerOnly(by, 'updateRoutine', action.routineId);
       refuseExported(this.snapshot());
-      try { await this.core.updateRoutine(updateDefinition(this.routineRows(), this.options.botId, ownerRoutineUpdate(action))); }
+      try { await this.core.updateRoutine(updateDefinition(this.routineRows(), botId, ownerRoutineUpdate(action))); }
       finally { await this.process(); }
     });
   }
