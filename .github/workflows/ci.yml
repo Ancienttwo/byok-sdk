@@ -2735,11 +2735,16 @@ jobs:
               }
             }
           }
+      # #2462: NSH_VERBOSE streams nsh's captured cargo test output as it comes
+      # (non-TTY nsh otherwise prints it only at the end), and the step timeout
+      # (passing runs take at most 22 min) ends a hang before the job timeout.
       - name: NSH headless tests (QuickJS + Keys + 30-vector model-route parity)
         shell: bash
+        timeout-minutes: 30
         env:
           CARGO_INCREMENTAL: '0'
           CARGO_PROFILE_DEV_DEBUG: '0'
+          NSH_VERBOSE: '1'
         run: node examples/desktop-bot-app/scripts/nsh.mjs test
       - name: Verify single pinned NSH crate provenance (adapter and generated runner)
         run: node examples/desktop-bot-app/scripts/nsh.mjs verify-lock --all
