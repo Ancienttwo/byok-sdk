@@ -134,7 +134,8 @@ function protection(state: CollaborationState, m: Members, facts: RetentionFacts
       return 'A card of the root is not settled';
     }
   }
-  if (m.questions.some(id => state.questions[id]!.answer === undefined)) return 'A question of the root is unanswered';
+  // A question closed with its thread (D4a) is settled: no answer can arrive.
+  if (m.questions.some(id => state.questions[id]!.answer === undefined && !state.questions[id]!.closed)) return 'A question of the root is unanswered';
   const batch = m.batch === undefined ? undefined : state.inputBatches![m.batch]!;
   if (batch && (batch.state === 'open' || batch.revision !== 2)) return 'The input batch of the root is not settled';
   if (m.rounds.some(id => !state.team.rounds[id]!.closed)) return 'A round of the root is open';

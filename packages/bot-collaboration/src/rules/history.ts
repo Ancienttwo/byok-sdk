@@ -41,7 +41,7 @@ export function fitHistory<T extends { historyWindow: HistoryWindow; rejectedAct
   };
   const refusals = pool(context.rejectedActions, 'omittedRejections');
   const cards = pool(context.cards ?? [], 'omittedCards', row => (row as Card).state === 'pending', 'omittedPendingCards');
-  const questions = pool(context.questions ?? [], 'omittedQuestions', row => (row as Question).answer === undefined, 'omittedPendingQuestions');
+  const questions = pool(context.questions ?? [], 'omittedQuestions', row => (row as Question).answer === undefined && !(row as Question).closed, 'omittedPendingQuestions');
   const messages = pool(history, 'omittedMessages');
   const extras = background.map(values => pool(values, 'omittedBackground'));
   const first = leading.map(values => pool(values, 'omittedBackground'));

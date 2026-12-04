@@ -209,7 +209,7 @@ export function contextPack<T extends object = Record<never, never>, R = Context
   const rows = (separateRequest || !current ? earlier : [...earlier, current]).map(handoffTurn);
   const cards = [...history.cards], questions = [...history.questions];
   const pendingCard = (card: typeof cards[number]) => card.state === 'pending';
-  const pendingQuestion = (question: typeof questions[number]) => question.answer === undefined;
+  const pendingQuestion = (question: typeof questions[number]) => question.answer === undefined && !question.closed;
   // Pending work has priority. Each category retains the K8a recent-12 bound.
   const recent = <T>(rows: T[], pending: (row: T) => boolean) => [
     ...rows.filter(row => !pending(row)), ...rows.filter(pending),

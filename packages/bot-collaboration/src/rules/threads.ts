@@ -203,7 +203,9 @@ export function threadStatus(thread: Thread, facts: ThreadFacts): ThreadStatus {
   if (queued) return of('waiting', { kind: 'queued', turnId: queued.id, behind: facts.ahead[0] ?? null, ahead: facts.ahead.length });
   if (facts.batch) return of('waiting', { kind: 'batch', batchId: facts.batch.id, sealAt: facts.batch.sealAt });
   if (facts.delegations.length) return of('waiting', { kind: 'delegation', delegationIds: [...facts.delegations] });
-  const ended = facts.turns.filter(turn => turn.endSeq !== undefined).at(-1);
+  // The latest completion by ledger sequence: Turns can end out of insertion order (owner input overtakes queued background work).
+  const ended = facts.turns.reduce<ThreadFacts['turns'][number] | undefined>(
+    (latest, turn) => turn.endSeq !== undefined && (latest === undefined || turn.endSeq > latest.endSeq!) ? turn : latest, undefined);
   if (ended && ended.endSeq! > (facts.lastViewedSeq ?? -1)) return of('ready_for_review', { kind: 'reply', turnId: ended.id, seq: ended.endSeq! });
   if (facts.nextRunAt !== undefined) return of('idle', { kind: 'scheduled', nextRunAt: facts.nextRunAt });
   if (facts.lastCheckedAt !== undefined) return of('idle', { kind: 'checked', lastCheckedAt: facts.lastCheckedAt });

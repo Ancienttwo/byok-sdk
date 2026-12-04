@@ -192,3 +192,20 @@ it('L: refuses old would-do rows without changing the ledger (#1756)', () => {
   const damaged = join(root, 'damaged.sqlite'); writeFileSync(damaged, 'not sqlite');
   expect(inspectLedger(damaged, 'tenant').verdict).toBe('rejected');
 });
+
+it('L: a question closed with its thread no longer protects its root (ADR-057 D4a)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'k8-retain-')); roots.push(root);
+  const ledger = new HostLedger(join(root, 'host.sqlite'), 'tenant'); closers.push(() => ledger.close());
+  const settled = (id: string) => ({ id, root: id, botId: 'main', source: 'user' as const, request: id, hop: 0,
+    status: 'succeeded' as const, conclusion: 'succeeded', authority: 'owner' as const, reported: true });
+  ledger.transaction(s => {
+    const state = stateOf(s.application);
+    state.turns.a = settled('a');
+    state.turns.newest = settled('newest');
+    state.questions.q = { id: 'q', turnId: 'a', value: { question: 'Which?' } as never };
+  });
+  const retain = () => retainInLedger(ledger, { acknowledgedRoots: ['a'], now: 10_000, retentionMs: MIN_TOMBSTONE_RETENTION_MS }, { contextTurnLimit: 1, handoff: { recentBytes: 200, earlyBytes: 0, totalBytes: 1024 } });
+  expect(retain).toThrow('Retention refused: A question of the root is unanswered');
+  ledger.transaction(s => { stateOf(s.application).questions.q!.closed = true; });
+  expect(retain()).toMatchObject({ archivedRoots: 1 });
+});
