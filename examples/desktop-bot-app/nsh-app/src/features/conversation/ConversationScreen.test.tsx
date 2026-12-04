@@ -1349,8 +1349,8 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       expect(app.shows("id:conv-profile-model-status")).toBe(false);
       await app.press("id:conv-profile-model");
       expect(app.shows("text:Uses your existing sign-in")).toBe(true);
-      expect(item(app, "Codex · ✕ version blocked")?.disabled).toBe(true);
-      expect(item(app, "Claude Code · ○ signed out")?.disabled).toBe(true);
+      expect(item(app, "Codex · ⊘ version blocked")?.disabled).toBe(true);
+      expect(item(app, "Claude Code · ▲ signed out")?.disabled).toBe(true);
       expect(item(app, "Pi · ? not checked")?.disabled).toBe(false);
       expect(app.shows("label:grok · – not installed")).toBe(false);
       await app.keyboard.press("escape");
@@ -1374,7 +1374,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.press("id:conv-more");
       await app.press("id:conv-edit-profile");
       await app.waitFor("id:conv-profile-model-signin");
-      expect(app.shows("text:Claude Code · ○ signed out")).toBe(true);
+      expect(app.shows("text:Claude Code · ▲ signed out")).toBe(true);
       expect(app.accessibility("id:conv-profile-model-status-badge")?.label).toBe("signed out");
       expect(app.shows("text:claude auth login: Run this command in a terminal, then press Check again.")).toBe(true);
       await app.press("id:conv-profile-save");
@@ -1424,7 +1424,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.press("id:conv-edit-profile");
       await app.waitFor("id:conv-profile-model-status");
       expect(app.accessibility("id:conv-profile-model-status-badge")?.label).toBe("check timed out");
-      expect(app.shows("text:Codex · ◷ check timed out")).toBe(true);
+      expect(app.shows("text:Codex · ◐ check timed out")).toBe(true);
       expect(app.accessibility("id:conv-profile-save")?.disabled).toBe(false);
       timedOut = false;
       await app.press("id:conv-profile-check-again");
@@ -1451,7 +1451,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.waitFor("text:Work key · ✓ key set");
       await app.press("id:conv-profile-model");
       expect(app.shows("text:Uses your API keys")).toBe(true);
-      expect(item(app, "Pi · ○ signed out")?.disabled).toBe(true);
+      expect(item(app, "Pi · ▲ signed out")?.disabled).toBe(true);
       expect(item(app, "Work key · ✓ key set")?.disabled).toBe(false);
       await app.press("label:Work key · ✓ key set");
       expect(app.shows("id:conv-profile-model-status")).toBe(false);
@@ -1467,7 +1467,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await startNewBot(app);
       await app.waitFor("id:conv-profile-no-agent");
       await app.press("id:conv-profile-model");
-      expect(item(app, "Work key · ✕ version blocked")?.disabled).toBe(true);
+      expect(item(app, "Work key · ⊘ version blocked")?.disabled).toBe(true);
     });
   });
 });
