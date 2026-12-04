@@ -356,6 +356,8 @@ export async function runTurn({ handlers, daemon, botId, turn, prompt, timeoutMs
   const reports: ReportRecordSummary[] = [];
   for (const item of items) {
     if (item.kind !== 'report' || before.has(item.key)) continue;
+    // Compose refuses an envelope over L1's limit, so a stored report without one is a Host defect, not a model result.
+    if (item.envelope === null) throw new Error(`Report ${item.key} has no envelope (ADR-056 D5): a Host defect`);
     const read = await handlers['k8.report']({ botId, itemKey: item.key });
     reports.push(summarizeReport(item.key, read.rev, read.payload, item.envelope.summary.subjects));
   }

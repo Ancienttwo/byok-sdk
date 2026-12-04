@@ -7,5 +7,5 @@
     "rootDir": ".",
     "outDir": "dist"
   },
-  "exclude": ["src/**/*.test.ts", "src/renderer", "src/host/**", "src/bridge/server.ts", "src/bridge/stub-host.ts"]
+  "exclude": ["scripts/report-checks", "src/**/*.test.ts", "src/renderer", "src/host/**", "src/bridge/server.ts", "src/bridge/stub-host.ts"]
 }
