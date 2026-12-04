@@ -303,6 +303,14 @@ describe('static toolAuthorization and runtimes (#1094)', () => {
     })]);
   });
 
+  it('does not check the authorization mode of the default detection-only agy', async () => {
+    const config = await bundled({ toolAuthorization: { default: 'auto', byRuntime: { codex: 'all' } } });
+    expect(checkDaemonConfig(cliInput(config), { source: 'cli', localAgentRelease: OFFICIAL_LOCAL_AGENT_RELEASE })).toMatchObject({ ok: true, issues: [] });
+    expect(() => createDaemon(config)).not.toThrow();
+    const runnable = await bundled({ toolAuthorization: { default: 'auto', byRuntime: { codex: 'all' } }, runtimes: { agy: { home: await tmpDir('byok-agy-auth-home-'), resolveKey: async () => 'fixture-key' } } });
+    expect(constructionIssues(() => createDaemon(runnable))).toEqual([expect.objectContaining({ path: 'toolAuthorization.default', message: expect.stringContaining('runtime agy the auto mode') })]);
+  });
+
   it('rejects duplicate injected adapter ids at construction and preflight', async () => {
     const config = await bundled({});
     const adapters = [new StubRuntimeAdapter('pi'), new StubRuntimeAdapter('pi')];
