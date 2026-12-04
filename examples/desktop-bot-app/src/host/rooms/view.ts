@@ -89,9 +89,9 @@ export function roomProfile(params: unknown): RoomProfile {
 export function roomPost(params: unknown): { actionId: string; roomId: string; text: string; mentions: RoomMentions } {
   const value = record(params, 'room.send');
   const mentions = value.mentions;
-  if (mentions !== 'all' && !(Array.isArray(mentions) && mentions.length > 0 && mentions.every(id => typeof id === 'string' && id !== '')
+  if (mentions !== 'all' && !(Array.isArray(mentions) && mentions.every(id => typeof id === 'string' && id !== '')
     && new Set(mentions).size === mentions.length)) {
-    throw new BridgeError('invalid_params', 'mentions must be "all" or distinct member ids');
+    throw new BridgeError('invalid_params', 'mentions must be "all" or distinct member ids (none: a background post)');
   }
   return { actionId: text(value.actionId, 'actionId'), roomId: text(value.roomId, 'roomId'), text: text(value.text, 'text'), mentions };
 }

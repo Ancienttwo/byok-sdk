@@ -23,7 +23,7 @@ import { HostStore, StoreConflictError, StoreFormatError, WidgetActionInputError
 import type { WidgetActionSubmission } from '../store/types.ts';
 import type { PendingApprovals } from '../task-links.ts';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
-import { roomProfile, roomSummaries, roomView } from '../rooms/view.ts';
+import { roomPost, roomProfile, roomSummaries, roomView } from '../rooms/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
 import { autonomyOf, wouldDoRows } from '@byok-sdk/bot-collaboration/host-kit';
@@ -1067,6 +1067,13 @@ it('keeps rooms and their messages in the store, and seats read the posts their 
   await fx.conversation.archiveBot(READER.id);
   expect(fx.store.roster().rooms[0]!.members).toEqual([WRITER.id, LATE.id]);
   expect(fx.conversation.bot.snapshot().team.rooms.desk!.members).toEqual([WRITER.id, LATE.id]);
+
+  // A post that names nobody is background: it is kept and every member can read it, and no seat opens.
+  const seats = seatsOf(fx, 'desk').length;
+  const post = roomPost({ actionId: 'pb', roomId: 'desk', text: 'FYI: the index closed flat.', mentions: [] });
+  await fx.conversation.postToRoom(post.actionId, post.roomId, post.text, post.mentions);
+  expect(seatsOf(fx, 'desk')).toHaveLength(seats);
+  expect(fx.store.roomHistory('desk', WRITER.id, 10).at(-1)).toMatchObject({ from: 'user', text: 'FYI: the index closed flat.' });
 
   // A post the store holds but K8 never saw is given to K8 at the next open.
   fx.store.recordRoomInput('p2', 'desk', 'Anything else?', 'all');
