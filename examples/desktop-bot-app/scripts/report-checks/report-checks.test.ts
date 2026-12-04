@@ -1,0 +1,253 @@
+import { spawn } from 'node:child_process';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
+import * as runtimeAdapters from '@byok-sdk/client/adapters';
+import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
+import type { RuntimeOperationStartInput } from '@byok-sdk/client';
+import { composeHost } from '../../src/host/compose.ts';
+import { COMPOSE_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOLSET_ID } from '../../src/host/widgets/protocol.ts';
+import { FULL_CATALOG } from '../../src/widgets/spec.ts';
+import { buildWidgetItem, validateWidgetArgs } from '../../src/widgets/validate.ts';
+import { callFixtureTool, FIXTURE_CODES, FIXTURE_DATASET, FIXTURE_TOOLS, FIXTURE_TOOLSET_ID, SNAPSHOT_POINTER } from './fixture-data.ts';
+import { attachFixtureToolset, preflight, runScenario, SCENARIOS, summarizeRuns, widgetServerCommand, type RunRecord } from './harness.ts';
+import { measureToolsList, TOOL_ENTRY_BUDGET_BYTES } from './tools-list.ts';
+
+const root = { dir: '' };
+const cleanups: (() => unknown)[] = [];
+beforeEach(async () => {
+  // Short and real: the daemon's mutex socket path must fit the platform limit.
+  root.dir = await realpath(await mkdtemp(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'byok-rcs-')));
+});
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  vi.restoreAllMocks();
+  await rm(root.dir, { recursive: true, force: true });
+});
+
+describe('tools/list of the widget toolset', () => {
+  it('measures each tool entry exactly as the server sends it, within its budget', async () => {
+    const measured = await measureToolsList(widgetServerCommand());
+    expect(measured.tools.map(({ name }) => name)).toEqual([RENDER_WIDGET_TOOL, COMPOSE_REPORT_TOOL]);
+    for (const tool of measured.tools) {
+      expect(tool.toolBytes).toBeGreaterThan(tool.inputSchemaBytes + tool.descriptionBytes);
+      expect(tool.toolBytes, `${tool.name} grew past its budget: update TOOL_ENTRY_BUDGET_BYTES and the research record together`)
+        .toBeLessThanOrEqual(TOOL_ENTRY_BUDGET_BYTES[tool.name]!);
+    }
+    expect(measured.responseBytes).toBeGreaterThan(measured.tools.reduce((sum, { toolBytes }) => sum + toolBytes, 0));
+  });
+});
+
+describe('the fixture data', () => {
+  it('answers every tool with a snapshot that render_widget pins at the documented pointer', () => {
+    for (const tool of FIXTURE_TOOLS) {
+      const inputs = tool.name === 'get_metric_table' ? [{ codes: FIXTURE_CODES }] : tool.name === 'get_relative_performance'
+        ? [{ codes: FIXTURE_CODES.slice(0, 3) }] : FIXTURE_CODES.map(code => ({ code }));
+      for (const input of inputs) {
+        const result = callFixtureTool(tool.name, input) as { structuredContent: { dataset: string } };
+        expect(result.structuredContent.dataset).toBe(FIXTURE_DATASET);
+        const props = tool.component === 'metric_compare' ? { metrics: ['revenue', 'parent_net_income', 'gross_margin'] } : {};
+        const args = validateWidgetArgs({ component: tool.component, props, snapshotRef: { server: FIXTURE_TOOLSET_ID, tool: tool.name, input, pointer: SNAPSHOT_POINTER } }, FULL_CATALOG);
+        if (!args.ok) throw new Error(`${tool.name}: ${JSON.stringify(args.failure)}`);
+        const item = buildWidgetItem(args.value, { id: 'w1', rev: 1 }, result.structuredContent);
+        expect(item.ok, `${tool.name} ${JSON.stringify(input)}: ${item.ok ? '' : JSON.stringify(item.failure)}`).toBe(true);
+      }
+    }
+    expect(callFixtureTool('get_shareholders', { code: 'NOPE' })).toMatchObject({ isError: true });
+    expect(callFixtureTool('get_quote', {})).toBeUndefined();
+  });
+});
+
+/** A stdio MCP client for the scripted engine: the launch configuration the daemon gave the runtime. */
+function mcpClient({ command, args = [] }: { command: string; args?: readonly string[] }) {
+  const child = spawn(command, args, { stdio: 'pipe' });
+  let id = 0;
+  const waiting = new Map<number, (reply: { result: { content: { text: string }[]; structuredContent?: unknown; isError?: boolean } }) => void>();
+  createInterface({ input: child.stdout }).on('line', line => {
+    const reply = JSON.parse(line) as { id: number; result: { content: { text: string }[]; structuredContent?: unknown; isError?: boolean } };
+    waiting.get(reply.id)?.(reply);
+  });
+  cleanups.push(() => { child.kill(); });
+  return {
+    call: (name: string, args: unknown) => new Promise<{ content: { text: string }[]; structuredContent?: unknown; isError?: boolean }>(resolve => {
+      waiting.set(++id, reply => resolve(reply.result));
+      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } })}\n`);
+    }),
+  };
+}
+
+type Session = NonNullable<ReturnType<ResultStubAdapter['sessions']['get']>>;
+
+/**
+ * A scripted engine in place of a model: it calls the Turn's real MCP servers through the daemon's launch
+ * configurations, and emits each call as the canonical `tool_use` and `tool_result` events a runtime projects, so the
+ * Host resolves snapshots from its observation index as it does for a real engine.
+ */
+class ScriptedTurn {
+  readonly #start: RuntimeOperationStartInput;
+  readonly #session: Session;
+  readonly #clients = new Map<string, ReturnType<typeof mcpClient>>();
+  #calls = 0;
+
+  constructor(start: RuntimeOperationStartInput, session: Session) {
+    this.#start = start;
+    this.#session = session;
+  }
+
+  async call(server: string, tool: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    let client = this.#clients.get(server);
+    if (client === undefined) this.#clients.set(server, client = mcpClient(this.#start.mcpServers![server] as { command: string; args?: string[] }));
+    const toolCallId = `call-${++this.#calls}`;
+    const event = { tool: `mcp__${server}__${tool}`, toolCallId, mcp: { server, tool } };
+    this.#session.emit({ type: 'tool_use', ...event, input });
+    const result = await client.call(tool, input);
+    const output = { content: result.content, ...(result.structuredContent === undefined ? {} : { structuredContent: result.structuredContent }) };
+    this.#session.emit({ type: 'tool_result', ...event, isError: result.isError === true, output });
+    return JSON.parse(result.content[0]!.text) as Record<string, unknown>;
+  }
+
+  /** `render_widget` of an earlier data call's snapshot; answers the widget id. */
+  async render(tool: string, input: Record<string, unknown>, component: string, props: Record<string, unknown> = {}, pointer = SNAPSHOT_POINTER): Promise<string> {
+    const answer = await this.call(WIDGET_TOOLSET_ID, RENDER_WIDGET_TOOL, { component, props, snapshotRef: { server: FIXTURE_TOOLSET_ID, tool, input, pointer } });
+    return String(answer.id);
+  }
+
+  /** A data call, then `render_widget` of its snapshot. */
+  async show(tool: string, input: Record<string, unknown>, component: string, props: Record<string, unknown> = {}): Promise<string> {
+    await this.call(FIXTURE_TOOLSET_ID, tool, input);
+    return this.render(tool, input, component, props);
+  }
+
+  compose(title: string, layout: 'report' | 'dashboard', blocks: readonly [string, string, string][], markdown: string) {
+    const ids = blocks.map(([blockId]) => blockId);
+    // A grid holds 2 or 3 blocks.
+    const split = ids.length === 4 ? 2 : 3;
+    const rows = [ids.slice(0, split), ids.slice(split)].filter(row => row.length > 0);
+    const grids = rows.map((row, index) => ({ id: `grid${index}`, type: 'grid', props: { columns: row.length === 3 ? 3 : 2 }, children: row.map(blockId => `el_${blockId}`) }));
+    return this.call(WIDGET_TOOLSET_ID, COMPOSE_REPORT_TOOL, {
+      schemaVersion: 'dynamic_report.v1', root: 'root',
+      elements: [
+        { id: 'root', type: 'report_root', props: { title, layout }, children: [...grids.map(({ id }) => id), 'reading'] },
+        ...grids,
+        ...ids.map(blockId => ({ id: `el_${blockId}`, type: 'data_block', props: { blockId, emphasis: 'compact' } })),
+        { id: 'reading', type: 'narrative', props: { markdown, citations: ids } },
+      ],
+      blocks: blocks.map(([blockId, kind, widgetId]) => ({ blockId, kind, binding: { widgetId } })),
+    });
+  }
+}
+
+const SCRIPTS: ((turn: ScriptedTurn) => Promise<string>)[] = [
+  async turn => {
+    const code = { code: 'PRLR.FIX' };
+    // The envelope's subjects come from props.code; the trend leaves it out.
+    const summary = await turn.show('get_financial_summary', code, 'metric_compare', { ...code, metrics: ['revenue', 'revenue_growth_yoy', 'parent_net_income'] });
+    const trend = await turn.show('get_financial_trend', code, 'financial_trend');
+    const blocks: [string, string, string][] = [['b_summary', 'metric_compare', summary], ['b_trend', 'financial_trend', trend]];
+    // A number that no cited block shows, then the same report with the block's own figures.
+    await turn.compose('PRLR.FIX research (fixture)', 'report', blocks, 'Revenue grew 9.9% to HK$17,480 million.');
+    await turn.compose('PRLR.FIX research (fixture)', 'report', blocks, 'Revenue grew 7.83% to HK$17,480 million.');
+    return 'The report is above.';
+  },
+  async turn => {
+    const code = { code: 'PRLR.FIX' };
+    // The root pointer: the result's root is { dataset, snapshot }, not a snapshot. The second render cites the same call.
+    await turn.call(FIXTURE_TOOLSET_ID, 'get_price_history', code);
+    await turn.render('get_price_history', code, 'price_chart', {}, '');
+    const price = await turn.render('get_price_history', code, 'price_chart');
+    const summary = await turn.show('get_financial_summary', code, 'metric_compare', { metrics: ['revenue', 'gross_margin'] });
+    const holders = await turn.show('get_shareholders', code, 'shareholding', code);
+    const actions = await turn.show('get_corporate_actions', code, 'event_timeline');
+    // A block that cites the first Turn's widget w1, then this Turn's own widgets.
+    await turn.compose('PRLR.FIX dashboard (fixture)', 'dashboard', [['b_old', 'metric_compare', 'w1'], ['b_holders', 'shareholding', holders]], 'Its largest holder owns 28.4%.');
+    await turn.compose('PRLR.FIX dashboard (fixture)', 'dashboard',
+      [['b_summary', 'metric_compare', summary], ['b_price', 'price_chart', price], ['b_holders', 'shareholding', holders], ['b_actions', 'event_timeline', actions]],
+      'Its largest holder owns 28.4% of the shares.');
+    return 'The dashboard is above.';
+  },
+];
+
+describe('the report checks on a real Host with a scripted engine', { timeout: 120_000 }, () => {
+  it('runs a scenario as full Turns and records calls, refusals and reports', async () => {
+    const adapter = new ResultStubAdapter();
+    vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([adapter]);
+    const host = await composeHost({
+      productId: 'byok-report-check-test', productName: 'BYOK Report Check Test', releaseVersion: '0.0.1',
+      storeDir: path.join(root.dir, 'store'), hostStorageRoot: path.join(root.dir, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(),
+      widgetServer: widgetServerCommand(), onChanged: () => {},
+    });
+    cleanups.push(() => host.close());
+    await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
+    const { handlers } = host.domains;
+
+    // The engine plays one script per Turn, in start order, and ends the Turn with its reply.
+    const played = new Set<string>();
+    const failures: unknown[] = [];
+    const engine = setInterval(() => {
+      for (const start of adapter.starts) {
+        const { taskId } = start.manifest;
+        const session = adapter.sessions.get(taskId);
+        if (played.has(taskId) || session === undefined) continue;
+        const script = SCRIPTS[played.size];
+        played.add(taskId);
+        if (script === undefined) {
+          failures.push(new Error('More Turns than scripts'));
+          continue;
+        }
+        void script(new ScriptedTurn(start, session)).then(reply => session.finish({}, true, reply), error => { failures.push(error); return session.finish({}, true, 'failed'); });
+      }
+    }, 25);
+    cleanups.push(() => clearInterval(engine));
+
+    const toolsetsRevision = await attachFixtureToolset(handlers);
+    const checked = await preflight(handlers, 'pi');
+    expect(checked).toMatchObject({ ok: true, runtime: { id: 'pi', present: true } });
+    const scenario = SCENARIOS.find(({ id }) => id === 'dashboard-extension')!;
+    const run: RunRecord = await runScenario({
+      handlers, daemon: host.daemon, engine: 'pi', runtime: checked.runtime!, toolsetsRevision, scenario, locale: 'zh-Hans', timeoutMs: 60_000, pollMs: 50,
+      labels: { engine: 'scripted stub' },
+    });
+    expect(failures).toEqual([]);
+    expect(run).toMatchObject({ format: 'byok-report-check/v1', dataset: FIXTURE_DATASET, scenario: { id: 'dashboard-extension' }, locale: 'zh-Hans', engine: { id: 'pi' } });
+
+    const [first, second] = run.turns;
+    expect(first).toMatchObject({
+      turn: 1, prompt: scenario.turns[0]!['zh-Hans'], conclusion: 'replied', reply: 'The report is above.', observationComplete: true,
+      counts: { dataCalls: 2, renderWidget: { calls: 2, accepted: 2, refused: 0 }, composeReport: { calls: 2, accepted: 1, refused: 1 } },
+      refusals: [{ tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', rule: 'unsupported_number', pointer: '/elements/4/props/markdown', token: '9.9%' }],
+      widgets: [{ key: 'w1', component: 'metric_compare', rev: 1 }, { key: 'w2', component: 'financial_trend', rev: 1 }],
+      reports: [{
+        key: 'r1', rev: 1, layout: 'report', title: 'PRLR.FIX research (fixture)', subjects: ['PRLR.FIX'], blockCount: 2, readyBlockCount: 2, degradedBlockCount: 0,
+        blocks: [{ blockId: 'b_summary', kind: 'metric_compare', status: 'ready' }, { blockId: 'b_trend', kind: 'financial_trend', status: 'ready' }],
+      }],
+    });
+    expect(first!.mcpCalls.map(({ server, tool, outcome }) => `${server === FIXTURE_TOOLSET_ID ? 'data' : tool}:${outcome}`)).toEqual([
+      'data:ok', 'render_widget:ok', 'data:ok', 'render_widget:ok', 'compose_report:refused', 'compose_report:ok',
+    ]);
+
+    expect(second).toMatchObject({
+      turn: 2, conclusion: 'replied', observationComplete: true,
+      counts: { renderWidget: { calls: 5, accepted: 4, refused: 1 }, composeReport: { calls: 2, accepted: 1, refused: 1 } },
+      refusals: [
+        { tool: RENDER_WIDGET_TOOL, code: 'SNAPSHOT_INVALID' },
+        { tool: COMPOSE_REPORT_TOOL, code: 'REPORT_SPEC_INVALID', rule: 'block_ref_other_turn', pointer: '/blocks/0/binding' },
+      ],
+      reports: [{ key: 'r2', layout: 'dashboard', blockCount: 4, readyBlockCount: 4, subjects: ['PRLR.FIX'] }],
+    });
+    expect(second!.widgets.map(({ component }) => component)).toEqual(['price_chart', 'metric_compare', 'shareholding', 'event_timeline']);
+
+    expect(summarizeRuns('pi', [run])).toMatchObject({
+      runs: 1, turns: 2, reports: 2, incompleteObservations: 0, conclusions: { replied: 2 },
+      callsPerReport: { all: 8.5, data: 3, renderWidget: 3.5, composeReport: 2 },
+      renderWidget: { calls: 7, refused: 1 }, composeReport: { calls: 4, refused: 2 },
+      refusals: [
+        { tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', count: 1, rate: 0.25, rules: { unsupported_number: 1 }, tokens: ['9.9%'] },
+        { tool: RENDER_WIDGET_TOOL, code: 'SNAPSHOT_INVALID', count: 1, rate: 0.14 },
+        { tool: COMPOSE_REPORT_TOOL, code: 'REPORT_SPEC_INVALID', count: 1, rate: 0.25, rules: { block_ref_other_turn: 1 } },
+      ],
+    });
+  });
+});
