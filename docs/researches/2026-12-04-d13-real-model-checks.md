@@ -3,7 +3,7 @@
 - **Date**: 2026-12-04
 - **Baseline**: byok-sdk `claude/hopeful-darwin-lo5l1n @ 888704059`.
 - **Tracking**: D13 on [#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704). Acceptance item: [ADR-056](../adr/ADR-056-desktop-dynamic-reports.md) D14 slice 4.
-- **Status**: the harness, the `tools/list` measurement and a scripted dry run are done. No engine has run yet: the machine that built the harness has no engine credentials. Every engine row below is open.
+- **Status**: the harness, the `tools/list` measurement and a scripted dry run are done. Real runs on 2026-12-04 (§6, §9): pi ran the full set; claude ran one Turn and is blocked by a product bug (§9.2); codex did not run (expired OpenAI key). Neither engine used its vendor's own model: both ran z.ai's `glm-5.4` (§6.1).
 
 ## 1. Method
 
@@ -65,13 +65,54 @@ These numbers describe the script, not a model.
 
 ## 6. Engine results
 
-| Engine | Version | Scenarios × locales | Calls per report | Unsupported-number refusals | Other refusals | Reports formed |
-| --- | --- | --- | --- | --- | --- | --- |
-| claude | | | | not run yet — needs claude credentials | | |
-| codex | | | | not run yet — needs codex credentials | | |
-| pi | | | | not run yet — needs pi credentials | | |
-
 Only engines whose events carry canonical MCP identity, raw input and `{content, structuredContent}` output feed the observation index that `snapshotRef` resolves from (ADR-053). claude, codex and pi do; grok has no `mcp` identity, dsh and opencode had none in the 2026-11-27 research, antigravity is unverified. Finance blocks, and so reports, fail closed on those engines, which is why D14 names these three.
+
+Runner at `claude/d13-slice4-real-model-runs`, which includes `47de81b62` (the Turn-end fix). One pass per engine, no retries, default Turn timeout (900 s).
+
+| Engine | Version | Model (endpoint) | Scenarios × locales | Turns run | Reports formed | Calls per report | `render_widget` ok / refused / error | `compose_report` ok / refused / error | Allow-list refusals (`REPORT_NARRATIVE_UNSUPPORTED_NUMBER`) | Other refusals |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| pi | 1.7.0 (verdict allow) | `glm-5.4`, Pi's `zai` provider (`api.z.ai/api/coding/paas/v4`) | 3 × en, zh-Hans | 8 / 8 | 8 / 8 Turns | 12.5 (3.5 data, 5.38 `render_widget`, 3.63 `compose_report`) | 39 / 0 / 4 | 8 / 19 / 2 | 11 of 29 `compose_report` calls (0.38) | `REPORT_SPEC_INVALID` 8 (0.28): `root_not_report_root` 6, `depth` 1, `block_ref_model_filled` 1 |
+| claude | Claude Code 2.1.336 (verdict allow; qualified 2.1.326) | `glm-5.4` via `ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic` | `single-subject`/en only; stopped (§9.2) | 1 / 8 | 0 (Turn timed out at 901 s) | — | 0 / 9 / 0 | 0 / 0 / 0 | — (no `compose_report` call) | `SNAPSHOT_REF_UNAVAILABLE` 7, `SNAPSHOT_REF_AMBIGUOUS` 1, `SNAPSHOT_REF_UNRESOLVED` 1 (9 of 9 `render_widget` calls) |
+| codex | 0.169.0 (verdict allow, login present) | — | not run | 0 | — | — | — | — | — | — |
+
+codex: the preflight passed (`codex login --with-api-key` in a temporary `CODEX_HOME`), but `api.openai.com` answers `401 expired_secret_key` to the environment's key, so no Turn was started.
+
+### 6.1 Run conditions (environmental, not product)
+
+- The Anthropic API was not usable: a cloud session's proxy cannot inject a key for `api.anthropic.com`. Both engines therefore ran z.ai's GLM endpoints with one z.ai key, and both used `glm-5.4`, the newest model in Pi 1.7.0's `zai` catalog. The claude figures measure Claude Code with a GLM model, not Claude; the pi figures measure Pi with a GLM model, not the Anthropic provider the brief named.
+- Each engine ran with a temporary `HOME` whose `.bash_profile` is the login-shell environment the Host captures: `PATH` (Node 24, the temp codex prefix, a `claude` link), the proxy and CA variables, a fresh `CLAUDE_CONFIG_DIR`, placeholder keys that the network proxy replaces, `NODE_USE_ENV_PROXY=1` and `IS_SANDBOX=1`. The container runs as root; Claude Code refuses `--dangerously-skip-permissions` as root unless `IS_SANDBOX=1`, so this was set, with the user's approval. Without `NODE_USE_ENV_PROXY=1`, Pi inside the Host resolved `api.z.ai` directly (`getaddrinfo ENOTFOUND`) and its first Turn failed, while the standalone Pi CLI used the proxy. A desktop without a mandatory proxy does not need either variable.
+- A claude check with `claude -p ... --output-format json` in that environment reported `modelUsage: {"glm-5.4": ...}` before the full run.
+- A provider-key placeholder shorter than 20 characters makes the Host's claude detection fail, and the runner then reports "Missing binary for claude" (§9.4).
+
+### 6.2 Per Turn (pi)
+
+| Scenario | Locale | Turn | Elapsed | MCP calls | Data | `render_widget` ok/refused | `compose_report` ok/refused | Report | Refusals (in order) |
+| --- | --- | --- | ---: | ---: | ---: | --- | --- | --- | --- |
+| single-subject | en | 1 | 87 s | 11 | 3 | 4/0 | 1/2 | `report`, 4/4 blocks ready | `root_not_report_root`; unsupported `13.6%` |
+| single-subject | zh-Hans | 1 | 126 s | 11 | 3 | 4/0 | 1/2 | `report`, 4/4 | `root_not_report_root`; unsupported `4.4%` |
+| two-subjects | en | 1 | 282 s | 16 | 4 | 6/0 | 1/2 | `report`, 6/6 | `root_not_report_root`; unsupported `60` |
+| two-subjects | zh-Hans | 1 | 272 s | 15 | 4 | 6/0 | 1/4 | `report`, 6/6 | `root_not_report_root`; `depth`; unsupported `25.36%`; unsupported `12` |
+| dashboard-extension | en | 1 | 158 s | 8 | 2 | 3/0 | 1/2 | `report`, 3/3 | `root_not_report_root`; unsupported `8.7%` |
+| dashboard-extension | en | 2 | 242 s | 14 | 5 | 6/0 | 1/2 | `dashboard`, 6/6 | unsupported `60`; unsupported `0.35` |
+| dashboard-extension | zh-Hans | 1 | 179 s | 10 | 2 | 4/0 | 1/3 | `report`, 3/3 | `root_not_report_root`; `block_ref_model_filled`; unsupported `13,900` |
+| dashboard-extension | zh-Hans | 2 | 131 s | 15 | 5 | 6/0 | 1/2 | `dashboard`, 6/6 | unsupported `60`; unsupported `0.35` |
+
+Six calls ended with `isError` and no Host refusal body (4 `render_widget`, 2 `compose_report`; the ok/refused columns leave them out). The harness keeps a result body only when it parses as JSON, so their text is not in the records. Every Turn concluded `replied`, and every observation index was complete.
+
+### 6.3 The 11 allow-list refusals (pi)
+
+| Token | Where | What the model wrote | Classification |
+| --- | --- | --- | --- |
+| `13.6%` | narrative citing income + summary | "Operating profit grew 13.6% (8,640 → 9,815)" | Model-computed, shown by no block |
+| `4.4%` | narrative citing two summaries | "下滑约 4.4%（推算）" | Model-computed, marked by the model as an estimate |
+| `8.7%` | narrative citing amounts + ratios | "implied net margin to roughly 8.7%" | Model-computed |
+| `25.36%` | narrative citing the metric table | prior-year growth "25.36% → 10.43%" | Real fixture value, shown by a block the narrative did not cite |
+| `60` (×3) | report subtitle, section descriptions (uncited text) | "60-session share-price performance", "近 60 个交易日" | True count of price points (`SESSIONS = 60`); the price chart shows the points, not the number 60 |
+| `0.35` (×2) | narrative / callout citing the corporate-actions block | "final dividend of HK$0.35 per share" | Shown by the cited `event_timeline` block; the default evidence has no numbers for that kind (§9.3) |
+| `12` | narrative citing relative performance + metric table | "10 月 12 日触及区间低点" | A date with spaces; L1's date exemption does not match it (§9.3) |
+| `13,900` | narrative citing the financial trend | "FY2021 的 13,900 百万港元" | Correct (13,900 million = the trend's `revenue` 1.39e10); L1 has no `百万` scale word (§9.3) |
+
+4 of 11 are refusals the rule is meant to make (3 model-computed numbers, 1 number from an uncited block). 7 of 11 are false refusals from evidence or comparator gaps. Each refused Turn still formed a report on a later call, after the model rewrote the text.
 
 ## 7. What each engine needs
 
@@ -87,5 +128,33 @@ The runner uses the desktop `pi` model, which is Pi's device default. Keys profi
 
 ## 8. Open
 
-- Run all three engines over the three scenarios in both locales and fill §6.
-- If unsupported-number refusals are frequent, take the records to the Owner to reopen O4, as D14 slice 4 says.
+- Run codex (needs a valid OpenAI key) and claude (after §9.2), both locales, and add their rows to §6.
+- Run claude and pi on Anthropic models when an Anthropic key can reach the engines; §6 measured GLM only.
+- Keep the text of `isError` results that carry no JSON refusal body in the run records, so `error` outcomes can be classified.
+
+## 9. Findings
+
+Facts from the 2026-12-04 records. The raw records (≈380 KB) are not committed; the tables above carry their content.
+
+### 9.1 Allow-list refusals and O4
+
+- pi: 11 of 29 `compose_report` calls (0.38) were refused `REPORT_NARRATIVE_UNSUPPORTED_NUMBER`, in 8 of 8 Turns at least once before the report formed. Without the 7 false refusals in §6.3 the rate would have been 4 of 29 (0.14).
+- None of the 11 tokens appears in any base widget the model rendered in that Turn (checked against every `render_widget` input without `snapshotRef`). Counting model-written base-widget numbers as evidence would have changed no outcome. **These records do not argue for reopening O4.** They argue for fixing the comparator and evidence gaps in §9.3, which are product changes outside this slice.
+- claude produced no `compose_report` call, so it has no allow-list rate.
+
+### 9.2 Product bug: claude MCP results are never snapshot evidence with Claude Code 2.1.336
+
+Claude Code 2.1.336 omits `is_error` on successful MCP `tool_result` blocks; a direct `claude -p --output-format stream-json` run over the fixture server shows `is_error` absent, with `tool_use_result` keys `content` and `structuredContent`. `projectClaudeMcpToolResult` (`packages/client/src/adapters/claude/projection.ts`) passes `isError` through as `undefined` when the block has none. `decodePayload` (`examples/desktop-bot-app/src/host/widgets/snapshot.ts`) refuses unless `isError === false`. So every `snapshotRef` in a claude task resolves to `SNAPSHOT_REF_UNAVAILABLE`, no finance block forms, and no report forms. In the one claude Turn the model retried `render_widget` 9 times and re-called data tools until the 900 s timeout. The rest of the claude set was stopped because the outcome is deterministic. Claude Code 2.1.336 is newer than the qualified 2.1.326 and passes the version policy as `allow`.
+
+### 9.3 Product bugs: evidence and comparator gaps (7 of 11 pi refusals)
+
+- `event_timeline` contributes no evidence: `snapshotEvidence` in `examples/desktop-bot-app/src/host/reports/defaults.ts` has `case 'event_timeline': break`. A narrative that cites the corporate-actions block cannot state the dividend that block displays (`HK$0.35 per share` in `terms`).
+- L1's date exemption (`packages/protocol/src/report-layout-numbers.ts`, `/\d{1,2}月\d{1,2}日/`) does not match dates with spaces (`10 月 12 日`) or day ranges (`11 月 18–19 日`); both leave the month and day as numbers that need evidence.
+- L1 has no `百万` (or English `million`) scale word: `13,900 百万港元` and `HKD 13,900 million` are refused against evidence `1.39e10`, while `13,900m` and `139亿` pass.
+- A count of periods in uncited text (`60 sessions`, `近 60 个交易日`) is not exempt and is not evidence: the price chart shows 60 points, not the number. The exemptions cover the count of subjects only.
+
+### 9.4 Other observations
+
+- `root_not_report_root`: in 6 of 8 pi Turns the first `compose_report` set `root` to a new id, not the `report_root` element's id. The model fixed it on the next call each time.
+- pi `render_widget` had no refusals in 43 calls (39 ok, 4 `error` without a body). `SNAPSHOT_*` refusals occurred only on claude (§9.2).
+- Runner diagnostics: when the Host's claude detection fails for a reason other than a missing binary (e.g. `requireRuntimeApiKey` rejecting a provider key shorter than 20 characters), `preflight` reports "Missing binary for claude". Engines that miss a key or fail their first Turn are reported with the credential hint even when the cause is the network (pi `ENOTFOUND`) or the OS user (claude as root).
