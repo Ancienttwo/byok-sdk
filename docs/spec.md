@@ -5158,10 +5158,21 @@ owns its closed list.
 - Evidence: `hooks.evidence(blockId)` returns the numbers the model saw for a
   block, or null when it has none. Every non-exempt number in a `narrative`
   or `callout` must equal the evidence of a block it cites, as displayed at
-  the number's precision and unit. Text without citations (the report title
-  and subtitle, section headings and descriptions, tab labels) may use any
-  block's evidence. Dates, years, subject codes, ordinals, list markers and
-  subject counts are exempt. The model may not derive numbers.
+  the number's precision and unit. Units are `%`, the multiples `倍` and
+  `x`, and the scale words `万`, `亿`, `万亿`, `百万`, `k`, `m`, `b`, `bn`
+  and the whole words `thousand`, `million`, `billion` (`13,900 百万` and
+  `13,900 million` both match 1.39e10). Text without citations (the report
+  title and subtitle, section headings and descriptions, tab labels) may use
+  any block's evidence. Exempt everywhere: dates (`2025-06-30`, `2025/06`,
+  `2025年6月`, and Chinese month-day dates with or without spaces, month 1–12
+  and day 1–31, including day ranges such as `11 月 18–19 日` and
+  `11月18日至19日`), years, subject codes, ordinals, list markers and subject
+  counts. Exempt only in text without citations: an integer count of periods
+  with no sign, decimals or unit, followed by `sessions`, `trading days`,
+  `days`, `weeks`, `months`, `quarters` or `years` (singular, or joined by a
+  hyphen as in `60-session`), or by `个交易日`, `交易日`, `日`, `天`, `周`,
+  `个月`, `月`, `个季度`, `季度` or `年`. `ReportNumberContext.cited` tells the
+  comparator which kind of text it reads. The model may not derive numbers.
 - Forbidden terms: the optional `hooks.forbiddenTerm(text)`; a hit is
   `REPORT_SPEC_INVALID` with rule `forbidden_term`.
 - Storage: where `ReportPayload` is kept. The envelope is derived from the

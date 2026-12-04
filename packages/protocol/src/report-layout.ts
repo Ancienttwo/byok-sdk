@@ -307,12 +307,13 @@ export function validateReportLayout(input: unknown, hooks: ReportValidationHook
     if (hooks.forbiddenTerm?.(item.text) != null) return invalid(item.field, "forbidden_term");
   }
 
-  // 5. Numbers: cited blocks for narrative/callout; every block for titles and headings.
+  // 5. Numbers: cited blocks for narrative/callout; every block, and period counts, for titles and headings.
   const allBlocks = spec.blocks.map((block) => block.blockId);
   for (const item of texts) {
     const evidence = (item.citations ?? allBlocks).flatMap((blockId) => hooks.evidence(blockId) ?? []);
     const token = findUnsupportedReportNumber(item.text, {
       evidence,
+      cited: item.citations !== null,
       subjectCodes: hooks.subjectCodes,
       subjectCount: new Set(hooks.subjectCodes).size,
     });

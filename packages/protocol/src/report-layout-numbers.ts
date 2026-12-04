@@ -22,6 +22,11 @@ export interface ReportEvidenceNumber {
 export interface ReportNumberContext {
   /** Evidence of the blocks the text may rely on. */
   readonly evidence: readonly ReportEvidenceNumber[];
+  /**
+   * Whether the text cites blocks (`narrative`, `callout`). Text that cites none (report title and subtitle, section
+   * headings and descriptions, tab labels) may state a count of periods, such as `60 sessions` or `近 60 个交易日`.
+   */
+  readonly cited: boolean;
   /** Security codes of the report's subjects, e.g. `00700`, `600519`; matched on digits without leading zeros. */
   readonly subjectCodes: readonly string[];
   /** Number of distinct subjects; an integer count of `只` / `家` up to this is exempt. */
@@ -35,7 +40,7 @@ export interface ReportNumberToken {
   readonly decimals: number;
   readonly signed: boolean;
   readonly unit: ReportTokenUnit;
-  /** For `scaled`: the multiplier of the written unit (亿 = 1e8, bn = 1e9, …); 1 otherwise. */
+  /** For `scaled`: the multiplier of the written unit (亿 = 1e8, 百万 = 1e6, bn = 1e9, million = 1e6, …); 1 otherwise. */
   readonly scale: number;
 }
 
@@ -44,32 +49,44 @@ export type ReportTokenUnit = "none" | "percent" | "multiple" | "scaled";
 const SCALES: Readonly<Record<string, number>> = {
   万亿: 1e12,
   亿: 1e8,
+  百万: 1e6,
   万: 1e4,
+  billion: 1e9,
+  million: 1e6,
+  thousand: 1e3,
   bn: 1e9,
   b: 1e9,
   m: 1e6,
   k: 1e3,
 };
 
-// Removed before scanning: full dates, year-month, Chinese dates, `<0.01%` display floors.
+// Chinese month 1–12 and day 1–31, with optional spaces around 月 and 日, and an optional day range
+// (`11月18-19日`, `11 月 18–19 日`, `11月18日至19日`).
+const ZH_MONTH = String.raw`(?:1[0-2]|0?[1-9])\s*月`;
+const ZH_DAYS = String.raw`(?:3[01]|[12]\d|0?[1-9])(?:\s*日?\s*[-–—~～至到]\s*(?:3[01]|[12]\d|0?[1-9]))?\s*日`;
+
+// Removed before scanning: full dates, year-month, Chinese dates and day ranges, `<0.01%` display floors.
 const DATE_PATTERNS: readonly RegExp[] = [
   /\d{4}-\d{1,2}-\d{1,2}/g,
   /\d{4}\/\d{1,2}(?:\/\d{1,2})?/g,
-  /\d{4}年(?:\d{1,2}月(?:\d{1,2}日)?)?/g,
-  /\d{1,2}月\d{1,2}日/g,
+  new RegExp(String.raw`\d{4}\s*年(?:\s*${ZH_MONTH}(?:\s*${ZH_DAYS})?)?`, "g"),
+  new RegExp(String.raw`(?<!\d)${ZH_MONTH}\s*${ZH_DAYS}`, "g"),
   /<0\.0*1%/g,
 ];
 
 // sign, digits with optional thousands separators and decimals, optional unit.
 // The space before a unit belongs to the unit, so a bare number never swallows the space before the next word.
-const TOKEN = /([+\-−]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:\s*(万亿|亿|万|bn|%|倍|x|X|b|m|k))?/g;
+// A unit word is whole: `millions` and `millionaire` are not `million`.
+const TOKEN = /([+\-−]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:\s*(万亿|亿|百万|万|(?:billion|million|thousand)(?![A-Za-z])|bn|%|倍|x|X|b|m|k))?/g;
 
 const ORDINAL_BEFORE = /(?:第|前|Top\s?|TOP\s?|No\.\s?|#)$/;
 const COUNT_AFTER = /^\s*(?:只|家)/;
+// A count of periods: `60 sessions`, `60-session`, `30 trading days`, `近 60 个交易日`, `12 个月`.
+const PERIOD_AFTER = /^(?:\s*|-)(?:(?:sessions?|trading[\s-]days?|days?|weeks?|months?|quarters?|years?)(?![A-Za-z])|个交易日|交易日|个季度|季度|个月|日|天|周|月|年)/;
 const LIST_MARKER_LINE = /^\s*$/;
 
 /** Extract the numbers that need evidence, after exemptions. */
-export function extractReportNumbers(text: string, context: Pick<ReportNumberContext, "subjectCodes" | "subjectCount">): ReportNumberToken[] {
+export function extractReportNumbers(text: string, context: Pick<ReportNumberContext, "subjectCodes" | "subjectCount" | "cited">): ReportNumberToken[] {
   let scrubbed = text;
   for (const pattern of DATE_PATTERNS) scrubbed = scrubbed.replace(pattern, (match) => " ".repeat(match.length));
   const codes = new Set(context.subjectCodes.map(codeDigits).filter((code) => code.length > 0));
@@ -109,6 +126,8 @@ export function extractReportNumbers(text: string, context: Pick<ReportNumberCon
     if (integer && LIST_MARKER_LINE.test(lineStart) && /^[.)、]/.test(after)) continue;
     // Subject counts.
     if (integer && COUNT_AFTER.test(after) && value <= context.subjectCount) continue;
+    // Period counts, in text that cites no block.
+    if (integer && sign === "" && !context.cited && PERIOD_AFTER.test(after)) continue;
     tokens.push({
       text: text.slice(start, end).trim(),
       value: sign === "-" || sign === "−" ? -value : value,

@@ -27,7 +27,8 @@ export const VALID_SPEC: ReportLayoutSpec = {
   root: "root",
   elements: [
     { id: "root", type: "report_root", props: { title: "腾讯控股 FY25 盈利概览", layout: "report" }, children: ["profit"] },
-    { id: "profit", type: "section", props: { heading: "盈利" }, children: ["blocks", "reading"] },
+    // A count of periods in text that cites no block is exempt.
+    { id: "profit", type: "section", props: { heading: "盈利", description: "近 60 个交易日与 FY25 年报" }, children: ["blocks", "reading"] },
     { id: "blocks", type: "grid", props: { columns: 2 }, children: ["revenue", "margin"] },
     { id: "revenue", type: "data_block", props: { blockId: "b_revenue", emphasis: "primary" } },
     { id: "margin", type: "data_block", props: { blockId: "b_margin", emphasis: "compact" } },
@@ -163,6 +164,7 @@ export const INVALID_CASES: readonly InvalidCase[] = [
   { name: "number: wrong rounding", build: withElements((e) => (e[5].props.markdown = "营业额按年增长 12.4%。")), expected: { code: "REPORT_NARRATIVE_UNSUPPORTED_NUMBER", field: "elements[5].props.markdown", token: "12.4%" } },
   { name: "number: derived value", build: withElements((e) => (e[5].props.markdown = "毛利率比增长率高 33.4 个百分点。")), expected: { code: "REPORT_NARRATIVE_UNSUPPORTED_NUMBER", field: "elements[5].props.markdown", token: "33.4" } },
   { name: "number: block not cited", build: withElements((e) => (e[5].props = { markdown: "毛利率 45.7%。", citations: ["b_revenue"] })), expected: { code: "REPORT_NARRATIVE_UNSUPPORTED_NUMBER", field: "elements[5].props.markdown", token: "45.7%" } },
+  { name: "number: period count in cited text", build: withElements((e) => (e[5].props.markdown = "近 60 个交易日营业额按年增长 12.3%。")), expected: { code: "REPORT_NARRATIVE_UNSUPPORTED_NUMBER", field: "elements[5].props.markdown", token: "60" } },
   { name: "number: heading", build: withElements((e) => (e[1].props.heading = "增长 20%")), expected: { code: "REPORT_NARRATIVE_UNSUPPORTED_NUMBER", field: "elements[1].props.heading", token: "20%" } },
   { name: "number: failed block has no evidence", build: withElements((e) => (e[5].props.markdown = "毛利率 45.7%。")), evidence: { b_revenue: EVIDENCE.b_revenue!, b_margin: [] }, expected: { code: "REPORT_NARRATIVE_UNSUPPORTED_NUMBER", field: "elements[5].props.markdown", token: "45.7%" } },
 ];
@@ -170,37 +172,63 @@ export const INVALID_CASES: readonly InvalidCase[] = [
 export interface NumberCase {
   text: string;
   evidence: readonly ReportEvidenceNumber[];
+  /** Whether the text cites blocks (`narrative`, `callout`) or cites none (titles, headings, descriptions, tab labels). */
+  cited: boolean;
   /** The first unsupported token, or null when every number is supported or exempt. */
   unsupported: string | null;
 }
 
 export const NUMBER_CASES: readonly NumberCase[] = [
-  { text: "增长 12.3%", evidence: [{ value: 12.34, unit: "percent" }], unsupported: null },
-  { text: "增长 12%", evidence: [{ value: 12.34, unit: "percent" }], unsupported: null },
-  { text: "增长 12.35%", evidence: [{ value: 12.34, unit: "percent" }], unsupported: "12.35%" },
-  { text: "毛利率 45.7%", evidence: [{ value: 0.4567, unit: "ratio" }], unsupported: null },
-  { text: "下降 5.2%", evidence: [{ value: -5.21, unit: "percent" }], unsupported: null },
-  { text: "变动 -5.2%", evidence: [{ value: 5.21, unit: "percent" }], unsupported: "-5.2%" },
-  { text: "营业额 6,602.6亿", evidence: [{ value: 660_257_000_000, unit: "plain" }], unsupported: null },
-  { text: "营业额 660.3bn", evidence: [{ value: 660_257_000_000, unit: "plain" }], unsupported: null },
-  { text: "市盈率 18.2倍", evidence: [{ value: 18.24, unit: "plain" }], unsupported: null },
-  { text: "市盈率 18.2x", evidence: [{ value: 18.24, unit: "plain" }], unsupported: null },
-  { text: "FY25 与 1H25、Q3、H1 对比", evidence: [], unsupported: null },
-  { text: "2025-06-30 与 2025年6月 与 2024年", evidence: [], unsupported: null },
-  { text: "腾讯控股（00700，0700.HK）", evidence: [], unsupported: null },
-  { text: "第3名，前10大股东", evidence: [], unsupported: null },
-  { text: "1. 营业额\n2. 毛利", evidence: [], unsupported: null },
-  { text: "占比 <0.01%", evidence: [], unsupported: null },
-  { text: "1 只标的", evidence: [], unsupported: null },
-  { text: "共 5 只标的", evidence: [], unsupported: "5" },
-  { text: "增长率之差 3.1%", evidence: [{ value: 12.3, unit: "percent" }, { value: 9.2, unit: "percent" }], unsupported: "3.1%" },
+  { text: "增长 12.3%", evidence: [{ value: 12.34, unit: "percent" }], cited: true, unsupported: null },
+  { text: "增长 12%", evidence: [{ value: 12.34, unit: "percent" }], cited: true, unsupported: null },
+  { text: "增长 12.35%", evidence: [{ value: 12.34, unit: "percent" }], cited: true, unsupported: "12.35%" },
+  { text: "毛利率 45.7%", evidence: [{ value: 0.4567, unit: "ratio" }], cited: true, unsupported: null },
+  { text: "下降 5.2%", evidence: [{ value: -5.21, unit: "percent" }], cited: true, unsupported: null },
+  { text: "变动 -5.2%", evidence: [{ value: 5.21, unit: "percent" }], cited: true, unsupported: "-5.2%" },
+  { text: "营业额 6,602.6亿", evidence: [{ value: 660_257_000_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "营业额 660.3bn", evidence: [{ value: 660_257_000_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "市盈率 18.2倍", evidence: [{ value: 18.24, unit: "plain" }], cited: true, unsupported: null },
+  { text: "市盈率 18.2x", evidence: [{ value: 18.24, unit: "plain" }], cited: true, unsupported: null },
+  { text: "FY25 与 1H25、Q3、H1 对比", evidence: [], cited: true, unsupported: null },
+  { text: "2025-06-30 与 2025年6月 与 2024年", evidence: [], cited: true, unsupported: null },
+  { text: "腾讯控股（00700，0700.HK）", evidence: [], cited: true, unsupported: null },
+  { text: "第3名，前10大股东", evidence: [], cited: true, unsupported: null },
+  { text: "1. 营业额\n2. 毛利", evidence: [], cited: true, unsupported: null },
+  { text: "占比 <0.01%", evidence: [], cited: true, unsupported: null },
+  { text: "1 只标的", evidence: [], cited: true, unsupported: null },
+  { text: "共 5 只标的", evidence: [], cited: true, unsupported: "5" },
+  { text: "增长率之差 3.1%", evidence: [{ value: 12.3, unit: "percent" }, { value: 9.2, unit: "percent" }], cited: true, unsupported: "3.1%" },
   // English prose: a number followed by a word still needs evidence.
-  { text: "There were 999 customers", evidence: [], unsupported: "999" },
-  { text: "Revenue grew for 5 months", evidence: [], unsupported: "5" },
-  { text: "Revenue grew for 5 months", evidence: [{ value: 5, unit: "plain" }], unsupported: null },
-  { text: "Margins held at 45.7 percent", evidence: [], unsupported: "45.7" },
-  { text: "Sales of 3.2 m units", evidence: [{ value: 3_200_000, unit: "plain" }], unsupported: null },
-  { text: "The 5months and FY25 labels", evidence: [], unsupported: null },
+  { text: "There were 999 customers", evidence: [], cited: true, unsupported: "999" },
+  { text: "Revenue grew for 5 months", evidence: [], cited: true, unsupported: "5" },
+  { text: "Revenue grew for 5 months", evidence: [{ value: 5, unit: "plain" }], cited: true, unsupported: null },
+  { text: "Margins held at 45.7 percent", evidence: [], cited: true, unsupported: "45.7" },
+  { text: "Sales of 3.2 m units", evidence: [{ value: 3_200_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "The 5months and FY25 labels", evidence: [], cited: true, unsupported: null },
+  // Chinese dates with spaces, and day ranges (month 1–12, day 1–31).
+  { text: "10 月 12 日触及区间低点", evidence: [], cited: true, unsupported: null },
+  { text: "2025 年 10 月 12 日与 2025 年 6 月", evidence: [], cited: true, unsupported: null },
+  { text: "11 月 18–19 日、11月18-19日、11 月 18 至 19 日、11月18日至19日", evidence: [], cited: true, unsupported: null },
+  { text: "13 月 12 日", evidence: [], cited: true, unsupported: "13" },
+  { text: "10 月 32 日", evidence: [], cited: true, unsupported: "10" },
+  // 百万 and English scale words.
+  { text: "FY2021 的 13,900 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "Revenue of HKD 13,900 million", evidence: [{ value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "Revenue of HKD 13.9 billion", evidence: [{ value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "Volume of 2,150 thousand shares", evidence: [{ value: 2_150_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "FY2021 的 13,901 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: "13,901 百万" },
+  { text: "Revenue of HKD 13,900 million", evidence: [{ value: 13_900, unit: "plain" }], cited: true, unsupported: "13,900 million" },
+  // A unit word is whole: `millions` is a word after a bare number.
+  { text: "Used by 5 millions of users", evidence: [{ value: 5, unit: "plain" }], cited: true, unsupported: null },
+  { text: "Used by 5 millions of users", evidence: [{ value: 5_000_000, unit: "plain" }], cited: true, unsupported: "5" },
+  // A count of periods is exempt only in text that cites no block; integers only.
+  { text: "60-session share-price performance", evidence: [], cited: false, unsupported: null },
+  { text: "近 60 个交易日，30 days, 12 个月, 4 quarters, 5 years, 2 周", evidence: [], cited: false, unsupported: null },
+  { text: "近 60 个交易日", evidence: [], cited: true, unsupported: "60" },
+  { text: "Over 60 sessions", evidence: [], cited: true, unsupported: "60" },
+  { text: "Over 2.5 years", evidence: [], cited: false, unsupported: "2.5" },
+  { text: "Down -3 days", evidence: [], cited: false, unsupported: "-3" },
+  { text: "There were 60 customers", evidence: [], cited: false, unsupported: "60" },
 ];
 
 /** §3.5: one block ready, one failed on its first attempt; retry only the failed one. */
