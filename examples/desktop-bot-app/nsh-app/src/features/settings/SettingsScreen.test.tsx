@@ -140,7 +140,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await reopened.press("id:settings-back");
     await reopened.waitFor("text:Writer");
     expect(reopened.shows("text:Model One")).toBe(true);
-    await reopened.press("id:conv-new-by-role");
+    await reopened.press("id:conv-new-bot");
     await reopened.waitFor("text:新建 Bot");
     await reopened.press("id:conv-profile-start");
     await reopened.press("label:写作助手");

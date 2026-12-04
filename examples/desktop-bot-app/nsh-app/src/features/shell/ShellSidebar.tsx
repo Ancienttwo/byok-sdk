@@ -96,7 +96,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
           <AppMenuButton items={props.appMenu} />
         </If>
         <IconButton
-          testID="conv-new-by-role"
+          testID="conv-new-bot"
           icon="plus"
           size="sm"
           accessibilityLabel={t("shell.newBot")}

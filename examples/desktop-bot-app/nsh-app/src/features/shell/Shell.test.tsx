@@ -344,7 +344,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.press("id:conv-profile-close");
     await app.waitFor("id:conv-profile", { state: "gone" });
 
-    await app.press("id:conv-new-by-role");
+    await app.press("id:conv-new-bot");
     await app.waitFor("id:conv-profile-save");
     await app.press("id:conv-profile-close");
     await app.waitFor("id:conv-profile", { state: "gone" });

@@ -808,8 +808,8 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         },
       ),
     );
-    await app.waitFor("id:conv-new-by-role");
-    await app.press("id:conv-new-by-role");
+    await app.waitFor("id:conv-new-bot");
+    await app.press("id:conv-new-bot");
     await app.waitFor("id:conv-profile");
     expect(app.accessibility("id:conv-profile")?.role).toBe("dialog");
     expect(app.shows("text:New Bot")).toBe(true);
@@ -1150,7 +1150,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
   test("Memory: a new Bot's Memory tab reads nothing and says memory starts once it exists", async () => {
     const calls: Call[] = [];
     const app = await openConversation(conversationShell(calls, () => snapshot([])));
-    await app.press("id:conv-new-by-role");
+    await app.press("id:conv-new-bot");
     await app.press("id:conv-profile-tab-memory");
     await app.waitFor("id:conv-memory-new");
     expect(app.shows("id:conv-memory-dreaming")).toBe(true);
@@ -1325,7 +1325,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
 
     /** Opens a New Bot sheet and fills it from the Writer preset, so only the agent decides whether it saves. */
     const startNewBot = async (app: Awaited<ReturnType<typeof openConversation>>) => {
-      await app.press("id:conv-new-by-role");
+      await app.press("id:conv-new-bot");
       await app.press("id:conv-profile-start");
       await app.press("label:Writer");
       await app.type("id:conv-profile-name", "Writer");
