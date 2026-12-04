@@ -1,6 +1,7 @@
-import { t, tCount } from "../../i18n.ts";
+import { formatDate, formatNumber, t, tCount } from "../../i18n.ts";
+import type { ThreadRefusalCode } from "../../../../src/bridge/domains/thread.ts";
 import type { ThreadReason, ThreadStatus, ThreadSummary } from "../../../../src/host/threads/project.ts";
-import { failureText } from "../../statusCopy.ts";
+import { errorText, failureText } from "../../statusCopy.ts";
 import { botName } from "../../store.ts";
 
 /**
@@ -24,30 +25,80 @@ export const threadName = (thread: Pick<ThreadSummary, "title">): string => thre
 /** A Bot's name for a reason or a card; a Bot the rail no longer lists reads as its id. */
 const nameOf = (botId: string): string => botName(botId) ?? botId;
 
-const VERDICTS = new Set(["answered", "refused", "failed", "cancelled", "expired", "abandoned"]);
+/** What a queued thread waits behind: another thread of the Bot, the Bot's dream, or nothing K8 names. */
+function queueText(reason: Extract<ThreadReason, { kind: "queued" }>): string {
+  const ahead = formatNumber(reason.ahead);
+  if (reason.after === null) return t("threads.reason.queued", { ahead });
+  if (reason.after.kind === "dream") return t("threads.reason.queuedDream", { ahead });
+  return t("threads.reason.queuedAfter", { title: threadName(reason.after), ahead });
+}
 
-/** The words of a status reason (the Host's structured reason; the UI never derives one). */
+/** The words of a status reason (the Host's structured reason, from K8; the UI never derives one). */
 export function reasonText(reason: ThreadReason): string {
   switch (reason.kind) {
     case "question":
       return t("threads.reason.question", { question: reason.question });
-    case "approval":
-      return tCount("threads.reason.approval", reason.count);
+    case "card":
+      return t("threads.reason.card");
     case "blocked":
       return t("threads.reason.blocked", { code: failureText(reason.code) ?? reason.code });
     case "queued":
-      return t("threads.reason.queued", { title: threadName(reason.after), count: String(reason.ahead) });
+      return queueText(reason);
+    case "batch":
+      return t("threads.reason.batch");
     case "delegation":
-      return t("threads.reason.delegation", { bot: nameOf(reason.botId) });
-    case "verdict":
-      return VERDICTS.has(reason.verdict) ? t(`threads.verdict.${reason.verdict}`) : reason.verdict;
+      return reason.count > 1
+        ? t("threads.reason.delegations", { bot: nameOf(reason.botId), count: formatNumber(reason.count - 1) })
+        : t("threads.reason.delegation", { bot: nameOf(reason.botId) });
+    case "scheduled":
+      return t("threads.reason.scheduled", { at: formatDate(reason.nextRunAt) });
+    case "checked":
+      return t("threads.reason.checked", { at: formatDate(reason.lastCheckedAt) });
   }
 }
 
-/** The status and its reason in words, such as "Needs you · Asks: Which account?". */
-export function statusLine(thread: Pick<ThreadSummary, "status" | "reason">): string {
-  const status = statusText(thread.status);
-  return thread.reason === undefined ? status : `${status} · ${reasonText(thread.reason)}`;
+/** The reason's words, else the model's status note: K8 gives a note only when no structural reason applies. */
+export function detailText(thread: Pick<ThreadSummary, "reason" | "note">): string | undefined {
+  return thread.reason === undefined ? thread.note : reasonText(thread.reason);
+}
+
+/**
+ * The status, its reason or note, and pending tool approvals, such as "Working · 2 approvals pending". Approvals are a
+ * fact of the thread's running work beside its status, never a status of their own.
+ */
+export function statusLine(thread: Pick<ThreadSummary, "status" | "reason" | "note" | "approvals">): string {
+  const parts = [statusText(thread.status)];
+  const detail = detailText(thread);
+  if (detail !== undefined) parts.push(detail);
+  if (thread.approvals > 0) parts.push(tCount("threads.approvals", thread.approvals));
+  return parts.join(" · ");
+}
+
+/** The leading code of K8's thread refusal (`thread_closed: ...`), which the Host answers as `invalid_params`. */
+const REFUSAL_KEYS: Readonly<Record<ThreadRefusalCode, string>> = {
+  thread_not_found: "threads.refusal.thread_not_found",
+  thread_closed: "threads.refusal.thread_closed",
+  thread_open: "threads.refusal.thread_open",
+  main_thread: "threads.refusal.main_thread",
+  routine_open: "threads.refusal.routine_open",
+  invalid_title: "threads.refusal.invalid_title",
+  thread_bot_mismatch: "threads.refusal.thread_not_found",
+  message_not_found: "threads.refusal.message_not_found",
+  content_mismatch: "threads.refusal.message_not_found",
+  not_forwardable: "threads.refusal.not_forwardable",
+  thread_budget_exhausted: "threads.refusal.thread_budget_exhausted",
+  bot_thread_limit: "threads.refusal.bot_thread_limit",
+};
+
+/** K8's refusal of a thread command or input in words; a code this renderer does not know reads as a failed command. */
+export function refusalText(code: string): string {
+  return Object.hasOwn(REFUSAL_KEYS, code) ? t(REFUSAL_KEYS[code as ThreadRefusalCode]) : errorText("method_failed");
+}
+
+/** A thread command's failure in words: K8's refusal when the Host answered one, else the bridge error's text. */
+export function threadErrorText(error: { readonly code: string; readonly message: string }): string {
+  const code = error.code === "invalid_params" ? /^([a-z_]+): /.exec(error.message)?.[1] : undefined;
+  return code !== undefined && Object.hasOwn(REFUSAL_KEYS, code) ? refusalText(code) : errorText(error.code);
 }
 
 /** A thread row's or card's accessible label: its name, its Bot when asked for, then the status and reason. */

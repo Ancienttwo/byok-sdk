@@ -7,7 +7,7 @@ import type { ThreadSummary } from "../../../../src/host/threads/project.ts";
 export const mainId = (botId: string): string => `main:${botId}`;
 
 export function mainSummary(botId: string, overrides: Partial<ThreadSummary> = {}): ThreadSummary {
-  return { id: mainId(botId), botId, origin: "main", title: null, status: "idle", ...overrides };
+  return { id: mainId(botId), botId, origin: "main", title: null, state: "open", status: "idle", approvals: 0, at: 0, ...overrides };
 }
 
 /** The `bot` and `thread` fields of a `board.view` answer for a Bot's `main`. */
@@ -18,6 +18,6 @@ export function mainThread(
 ): { bot: { botId: string; groups: [] }; thread: ThreadView } {
   return {
     bot: { botId, groups: [] },
-    thread: { botId, threadId: mainId(botId), thread: mainSummary(botId), items, cancellable },
+    thread: { botId, threadId: mainId(botId), thread: mainSummary(botId), items, cancellable, forwardTargets: [] },
   };
 }

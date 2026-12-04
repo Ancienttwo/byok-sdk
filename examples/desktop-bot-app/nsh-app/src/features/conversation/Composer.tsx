@@ -3,11 +3,12 @@ import { cleanup, signal, Text, View } from "nsh";
 import { shortcutLabel } from "../../desktop.ts";
 import { headerCommand, sendMessage, setComposerFocused, stopSelectedTurn } from "../../store.ts";
 import { IconButton, Textarea } from "../../ui/index.ts";
+import { threadErrorText } from "../threads/copy.ts";
 import { createCommand } from "./command.ts";
 
 export interface ComposerProps {
   botId: string;
-  /** The thread the message goes to: the Bot's `main`, the one thread that takes owner input in phase 1. */
+  /** The open thread the message goes to. */
   threadId: string;
   /** Open Turns, oldest first: the oldest is the one running, later ones wait behind it. */
   cancellable: readonly string[];
@@ -26,7 +27,7 @@ export interface ComposerProps {
 export function Composer(props: ComposerProps) {
   const text = signal("");
   const pending = signal<{ actionId: string; text: string } | null>(null);
-  const command = createCommand();
+  const command = createCommand(threadErrorText);
   cleanup(() => setComposerFocused(false));
   const disabled = () => props.archived || !props.hostRunning;
   const running = () => props.cancellable.length > 0 && !props.archived;

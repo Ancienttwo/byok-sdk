@@ -1,5 +1,5 @@
 import { t } from "../../i18n.ts";
-import { cleanup, Scroll, Text, View, type ViewRef } from "nsh";
+import { cleanup, effect, Scroll, Text, untracked, View, type ViewRef } from "nsh";
 import { shortcutLabel } from "../../desktop.ts";
 import { bridgeErrorText, errorText } from "../../statusCopy.ts";
 import {
@@ -15,7 +15,10 @@ import {
   hostReady,
   inspector,
   boardView,
+  closeThread,
+  markThreadViewed,
   openThread,
+  reopenThread,
   reloadBoardView,
   requestArchiveSelectedBot,
   selectedBot,
@@ -26,9 +29,9 @@ import {
   selectedThreadId,
   toggleInspector,
 } from "../../store.ts";
-import type { BotView } from "../../../../src/host/conversation/view.ts";
+import type { BotView, ThreadView } from "../../../../src/host/conversation/view.ts";
 import { Badge, Button, cx, focusRingClass, Icon, IconButton, Menu, MenuItem, MenuSeparator, MOTION_CLASSES, Spinner } from "../../ui/index.ts";
-import { STATUS_GLYPHS, statusLine, statusText, threadBotName, threadName } from "../threads/copy.ts";
+import { STATUS_GLYPHS, statusLine, statusText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
 import { createCommand } from "./command.ts";
 import { Composer } from "./Composer.tsx";
 import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
@@ -38,9 +41,12 @@ import { Transcript } from "./Transcript.tsx";
 /**
  * The centre pane (DESIGN.md §16, §23): the selected Bot's header (name, agent, activity pill, More, inspector toggle),
  * a thread row while a thread other than `main` shows, then that thread's conversation and composer, with the Bot sheet
- * (DESIGN.md §14) over them. The owner writes only into `main`; a delegation thread names the Bot that delegated it.
+ * (DESIGN.md §14) over them. The owner writes into any open thread; a delegation thread names the Bot that delegated
+ * it, and a closed thread offers Reopen in place of the composer. Showing a thread that is ready for review marks it
+ * viewed (ADR-057 D6).
  */
 export function ConversationScreen() {
+  markShownThreadViewed();
   const snapshot = () => boardView();
   const failure = () => {
     const error = boardView.error();
@@ -139,16 +145,22 @@ export function ConversationScreen() {
                         <Each of={[current().threadId]} key={(id) => id}>
                           {() => (
                             <View class="gap-3">
-                              <Transcript botId={current().botId} items={current().items} />
+                              <Transcript
+                                botId={current().botId}
+                                threadId={current().threadId}
+                                items={current().items}
+                                forwardTargets={current().forwardTargets}
+                              />
+                              <If when={current().thread.origin === "delegation"}>
+                                <Text testID="conv-thread-from" class="px-4 text-xs text-muted-foreground">
+                                  {current().thread.from === undefined
+                                    ? t("threads.composer.fromUnknown")
+                                    : t("threads.composer.from", { bot: threadBotName(current().thread.from!) })}
+                                </Text>
+                              </If>
                               <If
-                                when={current().thread.origin === "main"}
-                                else={
-                                  <Text testID="conv-thread-from" class="px-4 text-xs text-muted-foreground">
-                                    {current().thread.from === undefined
-                                      ? t("threads.composer.fromUnknown")
-                                      : t("threads.composer.from", { bot: threadBotName(current().thread.from!) })}
-                                  </Text>
-                                }
+                                when={current().thread.state === "open"}
+                                else={<ClosedThread thread={current()} archived={selected().archived} />}
                               >
                                 <Composer
                                   botId={current().botId}
@@ -269,26 +281,7 @@ function ConversationHeader() {
         </View>
       </View>
       <If when={selectedThreadId() !== null ? selectedThread() : undefined}>
-        {(current) => (
-          <View testID="conv-thread-row" class="h-10 flex-row items-center gap-2 pl-2.5 pr-5 border-t border-border">
-            <Button
-              testID="conv-thread-back"
-              variant="ghost"
-              size="sm"
-              accessibilityLabel={t("threads.back")}
-              onPress={() => openThread(current().botId, null)}
-            >
-              <Icon name="chevronLeft" size="sm" class="text-primary" />
-              <Text class="text-xs font-medium text-foreground">{t("threads.main")}</Text>
-            </Button>
-            <Text role="header" accessibilityLevel={2} class="min-w-0 flex-1 text-sm font-medium text-foreground truncate">
-              {threadName(current().thread)}
-            </Text>
-            <Text testID="conv-thread-status" class="text-xs text-muted-foreground truncate">
-              {statusLine(current().thread)}
-            </Text>
-          </View>
-        )}
+        {(current) => <ThreadRow current={current()} />}
       </If>
       <If when={commandError()}>
         {(message) => (
@@ -335,6 +328,115 @@ function ActivityPill(props: { bot: BotView; activity: NonNullable<BotView["acti
         label={label()}
         accessibilityLabel={label()}
       />
+    </View>
+  );
+}
+
+/**
+ * Marks the thread shown viewed while it is ready for review (ADR-057 D6), once for each Turn end that made it so: the
+ * Host's next view says idle, and a later end makes it ready for review again with a newer time.
+ */
+function markShownThreadViewed(): void {
+  const marked = new Set<string>();
+  effect(() => {
+    const current = selectedThread();
+    if (current === undefined || current.thread.status !== "ready_for_review" || !hostReady()) return;
+    const key = `${current.threadId}:${current.thread.at}`;
+    if (marked.has(key)) return;
+    marked.add(key);
+    // A failed mark leaves the thread ready for review; the next view of it marks again.
+    untracked(() => void markThreadViewed(current.threadId).catch(() => marked.delete(key)));
+  });
+}
+
+/**
+ * The thread row under the header for a thread other than `main` (DESIGN.md §23): back to Main, the title, the status
+ * line, and Close or Reopen. A thread a Bot opened names the thread it was opened from, which pressing opens.
+ */
+function ThreadRow(props: { current: ThreadView }) {
+  const command = createCommand(threadErrorText);
+  const thread = () => props.current.thread;
+  const closed = () => thread().state === "closed";
+  const toggle = () => void command.run(() => (closed() ? reopenThread(thread().id) : closeThread(thread().id)));
+  return (
+    <View class="border-t border-border">
+      <View testID="conv-thread-row" class="h-10 flex-row items-center gap-2 pl-2.5 pr-2.5">
+        <Button
+          testID="conv-thread-back"
+          variant="ghost"
+          size="sm"
+          accessibilityLabel={t("threads.back")}
+          onPress={() => openThread(props.current.botId, null)}
+        >
+          <Icon name="chevronLeft" size="sm" class="text-primary" />
+          <Text class="text-xs font-medium text-foreground">{t("threads.main")}</Text>
+        </Button>
+        <Text role="header" accessibilityLevel={2} class="min-w-0 flex-1 text-sm font-medium text-foreground truncate">
+          {threadName(thread())}
+        </Text>
+        <Text testID="conv-thread-status" class="min-w-0 shrink text-xs text-muted-foreground truncate">
+          {statusLine(thread())}
+        </Text>
+        <Button
+          testID={closed() ? "conv-thread-reopen" : "conv-thread-close"}
+          variant="ghost"
+          size="sm"
+          loading={command.busy()}
+          disabled={!hostReady()}
+          onPress={toggle}
+        >
+          {t(closed() ? "threads.reopen" : "threads.close")}
+        </Button>
+      </View>
+      <If when={thread().parent}>
+        {(parent) => (
+          <View class="flex-row items-center gap-1 pl-5 pr-5 pb-2">
+            <Text class="text-xs text-muted-foreground">{t("threads.openedFrom")}</Text>
+            <Button
+              testID="conv-thread-parent"
+              variant="link"
+              size="sm"
+              onPress={() => openThread(props.current.botId, parent().threadId)}
+            >
+              {threadName(parent())}
+            </Button>
+          </View>
+        )}
+      </If>
+      <If when={command.error()}>
+        {(message) => (
+          <View testID="conv-thread-error" role="alert" class="px-5 pb-2">
+            <Text class="text-xs text-destructive">{message()}</Text>
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
+/** A closed thread's place for the composer: it takes no input until Reopen (ADR-057 D4a). */
+function ClosedThread(props: { thread: ThreadView; archived: boolean }) {
+  const command = createCommand(threadErrorText);
+  return (
+    <View testID="conv-thread-closed" class="gap-2 items-start px-4">
+      <Text class="text-sm text-muted-foreground">{t("threads.closedNotice")}</Text>
+      <Button
+        testID="conv-thread-closed-reopen"
+        variant="outline"
+        size="sm"
+        loading={command.busy()}
+        disabled={props.archived || !hostReady()}
+        onPress={() => void command.run(() => reopenThread(props.thread.threadId))}
+      >
+        {t("threads.reopen")}
+      </Button>
+      <If when={command.error()}>
+        {(message) => (
+          <View role="alert">
+            <Text class="text-xs text-destructive">{message()}</Text>
+          </View>
+        )}
+      </If>
     </View>
   );
 }
