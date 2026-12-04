@@ -13,7 +13,7 @@ import { COMPOSE_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOLSET_ID } from '../.
 import { FULL_CATALOG } from '../../src/widgets/spec.ts';
 import { buildWidgetItem, validateWidgetArgs } from '../../src/widgets/validate.ts';
 import { callFixtureTool, FIXTURE_CODES, FIXTURE_DATASET, FIXTURE_TOOLS, FIXTURE_TOOLSET_ID, SNAPSHOT_POINTER } from './fixture-data.ts';
-import { attachFixtureToolset, preflight, runScenario, runTurn, SCENARIOS, summarizeRuns, widgetServerCommand, type Handlers, type ObservationSource, type RunRecord } from './harness.ts';
+import { attachFixtureToolset, ERROR_TEXT_MAX, mcpCalls, preflight, runScenario, runTurn, SCENARIOS, summarizeRuns, widgetServerCommand, type Handlers, type ObservationSource, type RunRecord } from './harness.ts';
 import { measureToolsList, TOOL_ENTRY_BUDGET_BYTES } from './tools-list.ts';
 
 const root = { dir: '' };
@@ -271,5 +271,40 @@ describe('runTurn', () => {
     expect(cancel).not.toHaveBeenCalled();
     expect(record).toMatchObject({ turnId: 'turn-fast', conclusion: 'replied', reply: 'Done.', observationComplete: false, taskIds: [] });
     expect(record.elapsedMs).toBeLessThan(10_000);
+  });
+});
+
+describe('mcpCalls', () => {
+  const use = (id: string, server: string, tool: string) => ({ type: 'tool_use' as const, mcp: { server, tool }, toolCallId: id, input: {} });
+  const result = (id: string, server: string, tool: string, isError: boolean, output: unknown) => ({ type: 'tool_result' as const, mcp: { server, tool }, toolCallId: id, isError, output });
+
+  it('keeps the text of an error result that carries no Host refusal body, capped', () => {
+    const long = 'x'.repeat(ERROR_TEXT_MAX + 100);
+    const calls = mcpCalls([
+      use('a', WIDGET_TOOLSET_ID, RENDER_WIDGET_TOOL),
+      result('a', WIDGET_TOOLSET_ID, RENDER_WIDGET_TOOL, true, { content: [{ type: 'text', text: 'MCP error -32602: Invalid arguments for tool render_widget' }] }),
+      use('b', WIDGET_TOOLSET_ID, COMPOSE_REPORT_TOOL),
+      result('b', WIDGET_TOOLSET_ID, COMPOSE_REPORT_TOOL, true, { content: [{ type: 'text', text: long }] }),
+      use('c', FIXTURE_TOOLSET_ID, 'get_financial_summary'),
+      result('c', FIXTURE_TOOLSET_ID, 'get_financial_summary', true, { content: [{ type: 'text', text: 'unknown code' }] }),
+      use('d', WIDGET_TOOLSET_ID, RENDER_WIDGET_TOOL),
+      result('d', WIDGET_TOOLSET_ID, RENDER_WIDGET_TOOL, true, { content: [] }),
+    ]);
+    expect(calls.map(({ outcome, errorText }) => ({ outcome, errorText }))).toEqual([
+      { outcome: 'error', errorText: 'MCP error -32602: Invalid arguments for tool render_widget' },
+      { outcome: 'error', errorText: 'x'.repeat(ERROR_TEXT_MAX) },
+      { outcome: 'error', errorText: 'unknown code' },
+      { outcome: 'error', errorText: undefined },
+    ]);
+  });
+
+  it('keeps no error text for a Host refusal or an ok result', () => {
+    const calls = mcpCalls([
+      use('a', WIDGET_TOOLSET_ID, RENDER_WIDGET_TOOL),
+      result('a', WIDGET_TOOLSET_ID, RENDER_WIDGET_TOOL, true, { content: [{ type: 'text', text: JSON.stringify({ error: 'WIDGET_INVALID', reason: 'schema-mismatch', issues: [{ pointer: '/props/asOf', message: 'not allowed' }] }) }] }),
+      use('b', FIXTURE_TOOLSET_ID, 'get_financial_summary'),
+      result('b', FIXTURE_TOOLSET_ID, 'get_financial_summary', false, { content: [{ type: 'text', text: '{}' }] }),
+    ]);
+    expect(calls.map(call => [call.outcome, 'errorText' in call])).toEqual([['refused', false], ['ok', false]]);
   });
 });
