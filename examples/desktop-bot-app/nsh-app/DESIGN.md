@@ -226,7 +226,7 @@ sidebar and fact columns size proportionally, and action rows can wrap. Windows 
 Written before `src/features/conversation/widgets/` implementation. It covers the read-only cards (S1) and the `choice`, `form` and `confirm_action` cards (S2); the polish of #2702 (owner decisions D11 and D12 on #2694) was written here before its code. Every state change accounts for tool, tokens, and reduced motion.
 
 - **Card anatomy**: a `Card` (card radius from `radiusClass("card")`, 1 px `border-subtle` hairline): a two-line header (title, then code and as-of), a body of one fixed height per component, a notice line that keeps its height when it is blank, and a footer under a `border-subtle` hairline (`Separator tone="subtle"`). The footer shows only the data source label (blank for a widget without a snapshot) and Expand. Every card, `upgrade_required` included, has Expand.
-- **Detail panel**: title and as-of line, the Chart / Data tabs (`Chart` only for a finance widget), the content, and a **Technical details** `Disclosure` with `w<n> · revision <r>` and `<component> · spec v<n> · <state>`. The panel is the only place these show. It opens in the inspector column when the window is at least `1100` pt wide (`store.ts` `widgetDetail()`, the inspector shows it instead of its tabs; it opens a closed inspector, and closing the panel returns the inspector to the tab it showed before, or closes it again), and in a right `Sheet` when the window is narrower. Closing either gives the focus back to the card's Expand button (`RestoreFocus`).
+- **Detail panel**: title and as-of line, the Chart / Data tabs (`Chart` only for a finance widget), the content, and a **Technical details** `Disclosure` with `w<n> · revision <r>` and `<component> · spec v<n> · <state>`. The panel is the only place these show. It opens in the inspector column when the window is at least `1100` pt wide (`store.ts` `widgetDetail()`, the inspector shows it instead of its tabs; it opens a closed inspector, and closing the panel returns the inspector to the tab it showed before, or closes it again), and in a right `Sheet` when the window is narrower. Closing either gives the focus back to the card's Expand button (`RestoreFocus`). An inspector command that replaces the panel in the inspector column (`mod+alt+1..3`, `mod+alt+i`, Hide Inspector) unmounts the control that had the focus, so while the focus is inside the panel (the pane's `onFocusIn` / `onFocusOut`) it gives the focus to the same Expand button, through the same hand-off as Close (`store.ts` `endWidgetDetail()`); a tab switch does not move it to the newly selected tab: the reader goes back to the card they expanded, and the tab is one `mod+alt+1..3` or Tab away. Pressed with the focus elsewhere (the message field, the Bot list), the command leaves the focus where it is.
 - **`upgrade_required`**: the body says "This widget needs a newer version of {app}." with a "Check for updates…" button that opens Settings › Updates (`openSettings("updates")`); the notice line stays "Update the app to see this widget."; the component id and spec version are only in Technical details.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
@@ -237,7 +237,7 @@ Written before `src/features/conversation/widgets/` implementation. It covers th
 | `Progress` without a value (indeterminate) | The indicator keeps a fixed third of the track and pulses (`animate-pulse`); text says that the work is in progress | `motion-reduce:animate-none`: the indicator stays still, and the text stays |
 | Tab selection in a `tabs` card | `Tabs` sliding `segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`); the blocks swap at once inside the fixed-height body | `motion-reduce:transition-none` on the label color; selection stays explicit via `accessibilityState={{ selected }}` and the semibold label |
 | Expand and link hover, press and focus | `Button` `MOTION_CLASSES.buttonPress`; `LinkText` hover opacity; both show `FOCUS_RING_CLASS` | Button transitions and press scale are off; the link's hover change is instant |
-| Detail panel opening or closing, window at least `1100` pt wide | Instant conditional mount in the inspector column (`w-70`), in place of the inspector's header and tabs; an inspector that was closed mounts with it and the conversation column takes the width back in the same layout pass; no slide. The panel's Close button closes it, and an inspector tab, Hide Inspector or `mod+alt+i` replaces it | Identical |
+| Detail panel opening or closing, window at least `1100` pt wide | Instant conditional mount in the inspector column (`w-70`), in place of the inspector's header and tabs; an inspector that was closed mounts with it and the conversation column takes the width back in the same layout pass; no slide. The panel's Close button closes it, and an inspector tab, Hide Inspector or `mod+alt+i` replaces it; the focus goes back to Expand after Close, and after a replacement while it was inside the panel | Identical |
 | Detail panel opening or closing, window narrower than `1100` pt | `Sheet` from the right, with Escape and backdrop dismissal | The native `Sheet` settles at once |
 | The window crosses `1100` pt while the detail panel is open | Instant: the panel moves between the inspector column and the `Sheet`, keeping its tab | Identical; the `Sheet` settles at once |
 | Detail panel Chart / Data tab switch | `Tabs` sliding `segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor`; the content swaps at once | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
@@ -253,7 +253,7 @@ Written before `src/features/conversation/widgets/` implementation. It covers th
 
 ## 13. Motion Inventory — App Updates (Settings › Updates, #2677)
 
-Covers `src/features/settings/UpdateSettings.tsx` and its backing `store.ts` updater state (`updateView()`). Every updater call runs only on an explicit button press (never on mount, a Host hint, or quit):
+Covers `src/features/settings/UpdateSettings.tsx` and its backing `store.ts` updater state (`updateView()`). Every updater call runs only on an explicit button press (never on mount, a Host hint, or quit). A refused step's text (`update-error`: the failure, then the repair, recovered or recovery-failed line) has one presentation, `UpdateFailure.tsx` `UpdateFailureText`, which this page and the Host state screen (§18) both mount:
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -413,6 +413,12 @@ HostState, Win-HostState, FirstRun.
   A failed Host (restarts exhausted, the Host has exited) offers only Try again. "Technical details" (`Disclosure`,
   closed) holds the app version, Host state, store precheck result, Host reason and the snapshot read: the only place
   the words Host, precheck or a store path appear.
+- **After a failed update**: the gate unmounts Settings › Updates, so when the update's own recovery left the app not
+  running (`updateView().failure` carries a recovery code, or the install damaged the app folder), the screen shows
+  that failure under its title in every gated state, as the same `role="alert"` text Settings › Updates shows (§13,
+  `UpdateFailureText`, centered): what failed, then "The current version did not start again." or the repair. Its
+  copy says "the app" or names it, never Host. Other update refusals (a failed check, an install whose app came back)
+  stay off this screen. The screen adds no Updates action: its one primary action already starts the app again.
 - **First run**: "Choose where your Bots run", one `RadioGroup` of the installed agents (not-installed and unreported
   ones are left out and named in the footer), each row with its status glyph + label; signed-out, blocked,
   timed-out and can't-run rows are disabled with their reason as the row's second line; Pi with your own key is the
@@ -423,6 +429,7 @@ HostState, Win-HostState, FirstRun.
 | --- | --- | --- |
 | App ↔ Host state screen (gate opens or closes) | Instant swap of the whole window, zero hidden trees; the screen's text column is a polite live region, so the new state is announced | Identical |
 | Starting ↔ restarting ↔ stopped / failed on the screen | Mark glyph, tint, label, title and body swap in place; the progress block and the recovery block mount by instant `<If>` | Identical; glyph and label always shown |
+| An update failure behind the gate appears or clears | Instant `<If>` mount of `UpdateFailureText` (`role="alert"`, so it is announced) under the text column; it clears with the next update step | Identical |
 | Indeterminate progress (starting, restarting) | `Progress` (no `value`): `w-1/3` indicator `animate-pulse`; restart countdown in its value text | `motion-reduce:animate-none`: the bar stays still, value text keeps the state |
 | Snapshot read while stopped | `Spinner` (label "Checking for a snapshot…") until `shell.state` answers, then the actions mount at once, so the primary never changes under the pointer | Spinner stops; label kept |
 | Primary button, Start fresh…, Export diagnostics, Try again | `Button` `primary` / `link` (`MOTION_CLASSES.buttonPress`, `interactiveColor`); `loading` while restart or export runs; all disable on `recoveryBusy` / quitting | `motion-reduce:transition-none motion-reduce:active:scale-100`; busy and disabled states stay explicit |

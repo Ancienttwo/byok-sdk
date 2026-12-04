@@ -620,12 +620,33 @@ export function setWidgetDetailTechnical(technical: boolean): void {
   widgetDetailSignal.update((current) => (current === null ? null : { ...current, technical }));
 }
 
-/** Closes the detail panel and gives the focus back to its card's Expand button, if that is still mounted. */
-export function closeWidgetDetail(): void {
+/**
+ * Whether the keyboard focus is inside the detail panel in the inspector column (the pane's `onFocusIn` / `onFocusOut`,
+ * false again once the pane unmounts). Not a signal: nothing draws from it; only the panel's closing reads it.
+ */
+let widgetDetailFocused = false;
+
+export function noteWidgetDetailFocus(inside: boolean): void {
+  widgetDetailFocused = inside;
+}
+
+/**
+ * The one way the detail panel closes. The focus goes back to its card's Expand button (`RestoreFocus`, if that is
+ * still mounted) when `handBack` is set, and when the focus was inside the panel, whose focused control unmounts with
+ * it (DESIGN.md §12, #2702 D11). A close the user started elsewhere leaves the focus where it is.
+ */
+function endWidgetDetail(handBack: boolean): void {
   const current = untracked(() => widgetDetailSignal());
   if (current === null || !current.open) return;
+  const focused = widgetDetailFocused;
+  widgetDetailFocused = false;
   widgetDetailSignal.set({ ...current, open: false });
-  current.restoreFocus();
+  if (handBack || focused) current.restoreFocus();
+}
+
+/** The panel's Close button and the `Sheet`'s dismissal: closes the detail panel and gives the focus back to Expand. */
+export function closeWidgetDetail(): void {
+  endWidgetDetail(true);
 }
 
 /** Forgets the detail panel: its widget left the transcript, or the transcript unmounted. */
@@ -633,10 +654,13 @@ export function dropWidgetDetail(): void {
   widgetDetailSignal.set(null);
 }
 
-/** Another inspector tab, or closing the inspector, replaces a detail panel that shows there. */
+/**
+ * Another inspector tab (`mod+alt+1..3`), or closing the inspector (`mod+alt+i`, Hide Inspector), replaces a detail
+ * panel that shows there; with the focus inside it, the focus goes back to Expand, as from its Close button.
+ */
 function leaveWidgetDetailInInspector(): void {
   if (!untracked(widgetDetailInInspector)) return;
-  widgetDetailSignal.update((current) => (current === null ? null : { ...current, open: false }));
+  endWidgetDetail(false);
 }
 
 /** Dismisses the first-run agent picker for the rest of the current session. */
