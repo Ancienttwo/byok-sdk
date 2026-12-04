@@ -3,7 +3,7 @@
  * Turns in a new Bot through the k8 bridge handlers, and record what happened. The CLI (`cli.ts`) runs it on a Host
  * with the real runtime adapters; `report-checks.test.ts` runs it on a Host whose runtime is a scripted stub.
  *
- * Every fact comes from a product read: `k8.view` and `k8.report` for widgets and reports, the daemon's in-process task
+ * Every fact comes from a product read: `board.view` and `thread.report` for widgets and reports, the daemon's in-process task
  * MCP observation index for the widget and data tool calls with their MCP identity (the desktop egress policy keeps
  * only the latest activity value, so `activity.card` is no call record), and `settings.device` for the engine's version
  * and login state. Nothing here reads a credential.
@@ -15,6 +15,7 @@ import type { ReportPayload } from '@byok-sdk/protocol/report-layout';
 import type { ComposedDomains } from '../../src/host/domains.ts';
 import type { ConversationItem } from '../../src/host/conversation/view.ts';
 import type { RuntimeView } from '../../src/host/settings/types.ts';
+import { mainThreadId } from '../../src/host/threads/project.ts';
 import { COMPOSE_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOLSET_ID, type WidgetServerCommand } from '../../src/host/widgets/protocol.ts';
 import { FIXTURE_DATASET, FIXTURE_TOOLS, FIXTURE_TOOLSET_ID } from './fixture-data.ts';
 import scenarioFile from './scenarios.json' with { type: 'json' };
@@ -92,7 +93,7 @@ export async function preflight(handlers: Handlers, engine: EngineId): Promise<P
   const spec = ENGINES[engine];
   const device = await handlers['settings.device']({ checkAuth: true });
   const runtime = device.runtimes.find(({ id }) => id === engine);
-  const models = (await handlers['k8.view']({ botId: null })).models;
+  const models = (await handlers['board.view']({ botId: null, threadId: null })).models;
   const choice = models.find(({ id }) => id === spec.model);
   const problems: string[] = [];
   const unverified: string[] = [];
@@ -121,7 +122,7 @@ export async function attachFixtureToolset(handlers: Handlers): Promise<string> 
 /** A new Bot on the engine's device-default entry, with the fixture toolset selected. */
 export async function createCheckBot(handlers: Handlers, engine: EngineId, toolsetsRevision: string, label: string): Promise<string> {
   const id = `check-${randomUUID()}`;
-  const refused = await handlers['k8.saveBot']({
+  const refused = await handlers['bot.save']({
     id, name: `Report check ${label}`, role: 'Research analyst', persona: 'Writes concise research reports from the data tools.',
     model: ENGINES[engine].model, toolsets: [FIXTURE_TOOLSET_ID], toolsetsRevision,
   });
@@ -315,7 +316,7 @@ export interface TurnOptions {
   readonly turn: number;
   readonly prompt: string;
   readonly timeoutMs: number;
-  /** How often to read `k8.view` while the Turn runs. */
+  /** How often to read `board.view` while the Turn runs. */
   readonly pollMs?: number;
 }
 
@@ -324,10 +325,10 @@ const workingOf = (items: readonly ConversationItem[], turnId: string) =>
 
 /** Sends one prompt and waits until K8 ends its Turn, or cancels it at the deadline; then records it. */
 export async function runTurn({ handlers, daemon, botId, turn, prompt, timeoutMs, pollMs = 250 }: TurnOptions): Promise<TurnRecord> {
-  const itemsOf = async () => (await handlers['k8.view']({ botId })).conversation?.items ?? [];
+  const itemsOf = async () => (await handlers['board.view']({ botId, threadId: null })).thread?.items ?? [];
   const before = new Map((await itemsOf()).map(item => [item.key, item]));
   const started = Date.now();
-  const { turnId } = await handlers['k8.send']({ actionId: randomUUID(), botId, text: prompt });
+  const { turnId } = await handlers['thread.send']({ actionId: randomUUID(), botId, threadId: mainThreadId(botId), text: prompt });
   const stop = new AbortController();
   const followers = new Map<string, ReturnType<typeof followObservations>>();
   let items: readonly ConversationItem[] = [];
@@ -337,13 +338,13 @@ export async function runTurn({ handlers, daemon, botId, turn, prompt, timeoutMs
       items = await itemsOf();
       const working = workingOf(items, turnId);
       if (working?.taskId !== undefined && !followers.has(working.taskId)) followers.set(working.taskId, followObservations(daemon, working.taskId, stop.signal));
-      // K8 records the Turn before `k8.send` returns it, and the view keeps a `working` row for every Turn K8 has not
+      // K8 records the Turn before `thread.send` returns it, and the view keeps a `working` row for every Turn K8 has not
       // concluded. So no row for this Turn means it ended, even one that finished before the first read: a succeeded
       // Turn shows its reply, not an `ended` row (`showsEnd`).
       if (working === undefined) break;
       if (!timedOut && Date.now() > cancelAt) {
         timedOut = true;
-        await handlers['k8.cancel']({ turnId });
+        await handlers['thread.cancel']({ turnId });
       }
       if (Date.now() > giveUpAt) throw new Error(`Turn ${turnId} did not end within 60 s of its cancel`);
       await sleep(pollMs);
@@ -377,7 +378,7 @@ export async function runTurn({ handlers, daemon, botId, turn, prompt, timeoutMs
     if (item.kind !== 'report' || before.has(item.key)) continue;
     // Compose refuses an envelope over L1's limit, so a stored report without one is a Host defect, not a model result.
     if (item.envelope === null) throw new Error(`Report ${item.key} has no envelope (ADR-056 D5): a Host defect`);
-    const read = await handlers['k8.report']({ botId, itemKey: item.key });
+    const read = await handlers['thread.report']({ botId, itemKey: item.key });
     reports.push(summarizeReport(item.key, read.rev, read.payload, item.envelope.summary.subjects));
   }
   return {

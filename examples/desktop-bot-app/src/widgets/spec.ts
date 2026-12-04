@@ -446,7 +446,7 @@ export const FINANCE_PROPS = {
 
 // render_widget arguments (D7.1)
 
-/** `w` and the Host counter in decimal, without zero padding. Also the transcript key and the `k8.act` itemKey. */
+/** `w` and the Host counter in decimal, without zero padding. Also the transcript key and the `thread.act` itemKey. */
 export type WidgetItemId = `w${number}`;
 const widgetItemId = z.string().regex(/^w(?:0|[1-9][0-9]*)$/) as unknown as z.ZodType<WidgetItemId, WidgetItemId>;
 

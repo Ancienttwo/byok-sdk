@@ -27,7 +27,8 @@ export type IconName =
   | "edit"
   | "archive"
   | "send"
-  | "stop";
+  | "stop"
+  | "board";
 
 export type IconSize = "sm" | "md" | "lg";
 
@@ -58,6 +59,7 @@ const GLYPHS: Readonly<Record<IconName, string>> = {
   archive: "▤",
   send: "↑",
   stop: "■",
+  board: "▦",
 };
 
 const BOX_CLASSES: Readonly<Record<IconSize, string>> = {

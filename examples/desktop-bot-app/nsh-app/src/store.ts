@@ -4,10 +4,10 @@ import { errorText, restartSeconds } from "./statusCopy.ts";
 import { ByokShell } from "byok-nsh-adapter";
 import { appInfo, batch, resource, setColorScheme, signal, untracked } from "nsh";
 import type { WindowRef } from "nsh/desktop";
-import type { SaveBotParams } from "../../src/bridge/domains/k8.ts";
+import type { SaveBotParams } from "../../src/bridge/domains/bot.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { BotProfile, ReportRead } from "../../src/host/store/types.ts";
-import type { BotView, ConversationItem, ConversationView } from "../../src/host/conversation/view.ts";
+import type { BotView, ConversationItem, ThreadView } from "../../src/host/conversation/view.ts";
 import type { DeviceParams, DeviceView, DreamingSetting, HostSettings } from "../../src/host/settings/types.ts";
 import type {
   AddSkillFolderParams, LoginItemView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams, SkillsLibraryView,
@@ -20,9 +20,9 @@ import type { BridgeMethods, SupervisedHostState } from "../../src/bridge/protoc
 import { BridgeCallError, bridge, toBridgeCallError } from "./bridge.ts";
 
 export type AppearanceMode = "light" | "dark" | "system";
-export type InspectorTab = "activity" | "profile" | "memory";
-/** What the inspector shows: one of its tabs, or the detail panel of a widget or a report (DESIGN.md §12, §22, #2702 D11). */
-export type InspectorPane = InspectorTab | "widget";
+export type InspectorTab = "threads" | "profile" | "preview";
+/** What the right panel shows: one of its tabs; a widget's detail panel shows in Preview (DESIGN.md §12, §23). */
+export type InspectorPane = InspectorTab;
 export type SettingsPage = "general" | "device" | "agents" | "agents/pi" | "skills" | "mcp" | "updates" | "recovery";
 /** The window's one route (DESIGN.md §16). `gallery` exists in development builds only. */
 export type Route =
@@ -32,8 +32,8 @@ export type Route =
 
 /** The settings pages in navigation order (`agents/pi` is reached from Agents). */
 export const SETTINGS_PAGES: readonly SettingsPage[] = ["general", "device", "agents", "skills", "mcp", "updates", "recovery"];
-/** The inspector tabs in `mod+alt+1..3` order. */
-export const INSPECTOR_TABS: readonly InspectorTab[] = ["activity", "profile", "memory"];
+/** The right panel's tabs in `mod+alt+1..3` order (DESIGN.md §23). */
+export const INSPECTOR_TABS: readonly InspectorTab[] = ["threads", "profile", "preview"];
 /** Below this window width (points) the inspector closes by itself. */
 export const INSPECTOR_MIN_WINDOW_WIDTH = 1100;
 
@@ -70,6 +70,12 @@ const headerCommandSignal = signal<{ readonly running: "clear" | "stop" | null; 
 const onboardingDismissedSignal = signal(false);
 const shellStartSignal = signal<ShellStart>({ status: "pending" });
 const selectedBotIdSignal = signal<string | null>(null);
+/** The selected Bot's thread; null is its `main` (DESIGN.md §23). */
+const selectedThreadIdSignal = signal<string | null>(null);
+/** All (the board) shows in the centre instead of a Bot. */
+const boardShownSignal = signal(true);
+/** The Resolved groups shown open, by list key (`board`, or a Bot id). */
+const resolvedOpenSignal = signal<ReadonlySet<string>>(new Set());
 const k8ReloadSignal = signal(0);
 const k8BusyRereadSignal = signal(0);
 const botMemoryReloadSignal = signal(0);
@@ -94,7 +100,7 @@ export interface ApprovalDecision {
   readonly error: string | null;
 }
 
-/** How soon `k8.view` is read again while some Bot is busy: a runtime or profile catching up reaches no Host hint. */
+/** How soon `board.view` is read again while some Bot is busy: a runtime or profile catching up reaches no Host hint. */
 export const BUSY_REREAD_MS = 1500;
 let busyRereadTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -142,23 +148,25 @@ export const hostGate = (): HostGate | null => {
 };
 
 /**
- * The app's one `k8.view` load for the selected Bot: it starts once the Host runs and reloads on each Host state
- * hint, on a Bot switch, on `reloadK8View`, and after {@link BUSY_REREAD_MS} while the last read said `busy` and the
+ * The app's one `board.view` load for the selected Bot: it starts once the Host runs and reloads on each Host state
+ * hint, on a Bot switch, on `reloadBoardView`, and after {@link BUSY_REREAD_MS} while the last read said `busy` and the
  * Conversation section shows (`armBusyReread`).
  * Module-scoped, so a section switch neither drops nor repeats it and no screen polls on its own. The resource keeps
  * its last value while it loads again and after a failure, so a failed read leaves the last snapshot on screen.
  */
-export const k8View = resource(
-  () =>
-    hostReady()
-      ? {
-          botId: selectedBotIdSignal(),
-          tick: stateHintCount() + k8ReloadSignal() + k8BusyRereadSignal(),
-        }
-      : false,
+export const boardView = resource(
+  () => {
+    if (!hostReady()) return false;
+    const botId = selectedBotId();
+    return {
+      botId,
+      threadId: botId === null ? null : selectedThreadIdSignal(),
+      tick: stateHintCount() + k8ReloadSignal() + k8BusyRereadSignal(),
+    };
+  },
   async (source, info) => {
     clearTimeout(busyRereadTimer);
-    const snapshot = await bridge.call("k8.view", { botId: source.botId });
+    const snapshot = await bridge.call("board.view", { botId: source.botId, threadId: source.threadId });
     if (!info.signal.aborted) {
       armBusyReread(snapshot.busy);
       // Drop the Bots the snapshot no longer lists, so the set does not grow with every Bot ever seen.
@@ -173,8 +181,8 @@ export const k8View = resource(
 
 /**
  * Schedules the next busy reread, only while Bots mode shows: the Bot list and transcript are what follow a runtime or
- * profile catching up. Leaving it cancels it; the route stays out of `k8View`'s source, so a route change never reads
- * `k8.view` by itself.
+ * profile catching up. Leaving it cancels it; the route stays out of `boardView`'s source, so a route change never reads
+ * `board.view` by itself.
  */
 function armBusyReread(busy: boolean): void {
   clearTimeout(busyRereadTimer);
@@ -183,35 +191,78 @@ function armBusyReread(busy: boolean): void {
   }
 }
 
-/** The Bot whose conversation `k8View` reads (null: none selected). */
-export const selectedBotId = () => selectedBotIdSignal();
+/** The Bot whose thread `boardView` reads (null: none selected, or All shows). */
+export const selectedBotId = () => (boardShownSignal() ? null : selectedBotIdSignal());
 
-/** Selects the Bot whose conversation `k8View` reads. */
+/** The selected Bot's thread `boardView` reads; null is its `main`. */
+export const selectedThreadId = () => selectedThreadIdSignal();
+
+/** All (the board) shows in the centre (DESIGN.md §23). */
+export const boardShown = () => boardShownSignal();
+
+/** Selects the Bot whose `main` `boardView` reads. */
 export function selectBot(id: string | null): void {
-  selectedBotIdSignal.set(id);
+  batch(() => {
+    boardShownSignal.set(false);
+    selectedBotIdSignal.set(id);
+    selectedThreadIdSignal.set(null);
+  });
 }
 
-/** Reads `k8.view` again (the Retry of a failed read). */
-export function reloadK8View(): void {
+/** Shows All: every Bot's threads that are not idle, by status (DESIGN.md §23). */
+export function openBoard(): void {
+  batch(() => {
+    if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
+    botSheetSignal.set(null);
+    boardShownSignal.set(true);
+  });
+}
+
+/** Opens one thread of a Bot, from a thread row, a thread card or the activity pill; the Bot's `main` is null. */
+export function openThread(botId: string, threadId: string | null): void {
+  batch(() => {
+    if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
+    botSheetSignal.set(null);
+    boardShownSignal.set(false);
+    selectedBotIdSignal.set(botId);
+    const main = untracked(() => boardView()?.bots.find((bot) => bot.id === botId)?.mainThreadId);
+    selectedThreadIdSignal.set(threadId === main ? null : threadId);
+  });
+}
+
+/** Whether the Resolved group of list `key` (`board`, or a Bot id) shows its threads. */
+export const resolvedOpen = (key: string) => resolvedOpenSignal().has(key);
+
+export function setResolvedOpen(key: string, open: boolean): void {
+  resolvedOpenSignal.update((current) => {
+    const next = new Set(current);
+    if (open) next.add(key);
+    else next.delete(key);
+    return next;
+  });
+}
+
+/** Reads `board.view` again (the Retry of a failed read). */
+export function reloadBoardView(): void {
   k8ReloadSignal.update((n) => n + 1);
 }
 
 /**
- * The selected Bot's one `k8.memory` read. It runs only while Bots mode shows that Bot (the inspector's Memory tab, or
+ * The selected Bot's one `bot.memory` read. It runs only while Bots mode shows that Bot (the inspector's Memory tab, or
  * the Memory tab of its Bot sheet), and again on each Host state hint and on `reloadBotMemory`. The value names
  * its Bot: the resource keeps the last value while the next Bot's read runs.
  */
 export const botMemory = resource(
   () => {
-    const botId = selectedBotIdSignal();
+    const botId = selectedBotId();
     return hostReady() && routeSignal().mode === "bots" && botId !== null
       ? { botId, tick: stateHintCount() + botMemoryReloadSignal() }
       : false;
   },
-  async (source) => ({ botId: source.botId, memory: await bridge.call("k8.memory", { botId: source.botId }) }),
+  async (source) => ({ botId: source.botId, memory: await bridge.call("bot.memory", { botId: source.botId }) }),
 );
 
-/** Reads `k8.memory` again (the Retry of a failed read). */
+/** Reads `bot.memory` again (the Retry of a failed read). */
 export function reloadBotMemory(): void {
   botMemoryReloadSignal.update((n) => n + 1);
 }
@@ -239,7 +290,7 @@ export function setHistoryUnfolded(botId: string, unfolded: boolean): void {
  */
 export const activityCards = resource(
   () =>
-    hostReady() && routeSignal().mode === "bots" && inspector() === "activity"
+    hostReady() && routeSignal().mode === "bots" && inspector() === "profile"
       ? { tick: stateHintCount() + activityReloadSignal() }
       : false,
   async (): Promise<ActivityCard[]> => await bridge.call("activity.cards", undefined),
@@ -304,27 +355,27 @@ export async function decideApproval(taskId: string, approvalId: string, decisio
   }
   batch(() => {
     reloadActivityCards();
-    reloadK8View();
+    reloadBoardView();
   });
 }
 
-/** The task ids of the selected Bot's working rows, from the latest view: K8 gives a Turn a new one when it runs it again. */
+/** The task ids of the selected thread's working rows, from the latest view: K8 gives a Turn a new one when it runs it again. */
 const workingTaskIds = (): readonly string[] => {
-  const conversation = k8View()?.conversation;
-  if (conversation === undefined || conversation.botId !== selectedBotIdSignal()) return [];
+  const conversation = selectedThread();
+  if (conversation === undefined) return [];
   return conversation.items.flatMap((item) => (item.kind === "working" && item.taskId !== undefined ? [item.taskId] : []));
 };
 
 /**
  * The `activity.card` of each working row of the selected Bot (the work card's steps and commands, #2697 D4), by task
- * id. It loads while Bots mode shows a working row, and again with each `k8.view` read, Host state hint and decision.
+ * id. It loads while Bots mode shows a working row, and again with each `board.view` read, Host state hint and decision.
  * A failed read keeps the last cards; the work card then shows no steps.
  */
 export const workingCards = resource(
   () => {
     const ids = workingTaskIds();
     if (!hostReady() || routeSignal().mode !== "bots" || ids.length === 0) return false;
-    return { ids, view: k8View(), tick: stateHintCount() + activityReloadSignal() };
+    return { ids, view: boardView(), tick: stateHintCount() + activityReloadSignal() };
   },
   async (source): Promise<ReadonlyMap<string, ActivityCard>> => {
     const cards = await Promise.all(source.ids.map((taskId) => bridge.call("activity.card", { taskId })));
@@ -432,50 +483,51 @@ export async function dreamingSaveSettled(): Promise<void> {
   }
 }
 
-/** Creates (under a UI-made id, reused on retry) or edits a Bot (`k8.saveBot`). */
+/** Creates (under a UI-made id, reused on retry) or edits a Bot (`bot.save`). */
 export async function saveBot(profile: SaveBotParams): Promise<null> {
-  const refusal = await bridge.call("k8.saveBot", profile);
+  const refusal = await bridge.call("bot.save", profile);
   if (refusal !== null) throw new BridgeCallError(refusal.code, refusal.message);
   return null;
 }
 
-/** Archives a Bot for good (`k8.archiveBot`). */
+/** Archives a Bot for good (`bot.archive`). */
 export async function archiveBot(id: string): Promise<null> {
-  return await bridge.call("k8.archiveBot", { id });
+  return await bridge.call("bot.archive", { id });
 }
 
-/** One send keyed by the UI's action id, reused on retry (`k8.send`). */
+/** One send keyed by the UI's action id, reused on retry (`thread.send`); it names its thread. */
 export async function sendMessage(
-  params: BridgeMethods["k8.send"]["params"],
-): Promise<BridgeMethods["k8.send"]["result"]> {
-  return await bridge.call("k8.send", params);
+  params: BridgeMethods["thread.send"]["params"],
+): Promise<BridgeMethods["thread.send"]["result"]> {
+  return await bridge.call("thread.send", params);
 }
 
 const pendingClears = new Map<string, string>();
 
 /**
- * Clears the Bot's context: it no longer sees the messages above (`k8.clear`). The action id stays with the Bot until
- * the Host confirms the clear, so a retry after a lost reply, also after a Bot switch, adds no second clear.
+ * Clears the Bot's context: it no longer sees the messages above (`thread.clear` on its `main`). The action id stays
+ * with the Bot until the Host confirms the clear, so a retry after a lost reply, also after a Bot switch, adds no
+ * second clear.
  */
-export async function clearContext(botId: string): Promise<null> {
+export async function clearContext(botId: string, threadId: string): Promise<null> {
   let actionId = pendingClears.get(botId);
   if (actionId === undefined) {
     actionId = crypto.randomUUID();
     pendingClears.set(botId, actionId);
   }
-  await bridge.call("k8.clear", { actionId, botId });
+  await bridge.call("thread.clear", { actionId, botId, threadId });
   if (pendingClears.get(botId) === actionId) {
     pendingClears.delete(botId);
   }
   return null;
 }
 
-/** Cancels one open Turn (`k8.cancel`). */
-export async function cancelTurn(turnId: string): Promise<BridgeMethods["k8.cancel"]["result"]> {
-  return await bridge.call("k8.cancel", { turnId });
+/** Cancels one open Turn (`thread.cancel`). */
+export async function cancelTurn(turnId: string): Promise<BridgeMethods["thread.cancel"]["result"]> {
+  return await bridge.call("thread.cancel", { turnId });
 }
 
-type ActParams = BridgeMethods["k8.act"]["params"];
+type ActParams = BridgeMethods["thread.act"]["params"];
 /** What the reader entered: an answer's text, or a widget's choices and field values by id. */
 type ItemDraftValues = Readonly<Record<string, string | boolean>>;
 
@@ -548,7 +600,7 @@ export async function actOnItem(params: Omit<ActParams, "actionKey">): Promise<v
   const running: ItemActionDraft = { values: draft?.values ?? {}, running: true, error: null };
   setItemActionDraft(itemKey, running);
   try {
-    await bridge.call("k8.act", { ...params, actionKey });
+    await bridge.call("thread.act", { ...params, actionKey });
     retireActionKey(itemKey, action);
     setItemActionDraft(itemKey, null);
   } catch (cause) {
@@ -569,7 +621,7 @@ export const route = () => routeSignal();
  * {@link INSPECTOR_MIN_WINDOW_WIDTH} wide, else its open tab. The tab stays underneath the panel, so closing the panel
  * returns to it, or closes an inspector that the panel opened.
  */
-export const inspector = (): InspectorPane | null => (widgetDetailInInspector() ? "widget" : inspectorSignal());
+export const inspector = (): InspectorPane | null => (widgetDetailInInspector() ? "preview" : inspectorSignal());
 
 /** A transcript item that opens the detail panel: a widget (`w<n>`) or a report (`r<n>`). */
 export type DetailItem = Extract<ConversationItem, { kind: "widget" | "report" }>;
@@ -600,10 +652,10 @@ export const widgetDetailInInspector = () =>
   routeSignal().mode === "bots" &&
   windowWidthSignal() >= INSPECTOR_MIN_WINDOW_WIDTH;
 
-/** The item of the open detail panel, from the selected Bot's conversation (the inspector reads it here). */
+/** The item of the open detail panel, from the selected thread (the right panel's Preview reads it here). */
 export function widgetDetailItem(): DetailItem | null {
   const detail = widgetDetailSignal();
-  const conversation = k8View()?.conversation;
+  const conversation = selectedThread();
   if (detail === null || conversation === undefined || conversation.botId !== detail.botId) return null;
   return (
     conversation.items.find(
@@ -648,20 +700,20 @@ const sameReportRead = (a: ReportReadKey | null, b: ReportReadKey | null) =>
 /** The report whose payload the full view shows; a new rev of it, or another report, reads again. */
 const reportRequestSignal = signal<ReportReadKey | null>(null, { equals: sameReportRead });
 
-/** A `k8.report` answer under the key it was read for. */
+/** A `thread.report` answer under the key it was read for. */
 export interface KeyedReportRead extends ReportReadKey {
   readonly read: ReportRead;
 }
 
 /**
- * The one cached `k8.report` read, by `(botId, itemKey, rev)` (ADR-056 D8). The full view asks for its report with
+ * The one cached `thread.report` read, by `(botId, itemKey, rev)` (ADR-056 D8). The full view asks for its report with
  * `requestReport`; the value names its key, because the resource keeps the last value while the next one loads.
  */
 export const reportRead = resource(
   () => reportRequestSignal(),
   async (key): Promise<KeyedReportRead> => ({
     ...key,
-    read: await bridge.call("k8.report", { botId: key.botId, itemKey: key.itemKey }),
+    read: await bridge.call("thread.report", { botId: key.botId, itemKey: key.itemKey }),
   }),
 );
 
@@ -698,17 +750,17 @@ function setReportBlockRetry(key: string, state: ReportBlockRetry | null): void 
 }
 
 /**
- * Runs one failed or unavailable block again (`k8.retryReportBlock`, ADR-056 D4). The answer is the report's rev; the
- * conversation reads `k8.view` again, and its new rev reads the payload again.
+ * Runs one failed or unavailable block again (`thread.retryReportBlock`, ADR-056 D4). The answer is the report's rev; the
+ * conversation reads `board.view` again, and its new rev reads the payload again.
  */
 export async function retryReportBlock(botId: string, itemKey: string, blockId: string): Promise<void> {
   const key = `${itemKey}:${blockId}`;
   if (untracked(() => reportBlockRetriesSignal().get(key))?.running) return;
   setReportBlockRetry(key, { running: true, error: null });
   try {
-    await bridge.call("k8.retryReportBlock", { botId, itemKey, blockId });
+    await bridge.call("thread.retryReportBlock", { botId, itemKey, blockId });
     setReportBlockRetry(key, null);
-    reloadK8View();
+    reloadBoardView();
   } catch (cause) {
     setReportBlockRetry(key, { running: false, error: toBridgeCallError(cause).code });
   }
@@ -790,16 +842,16 @@ export function dismissOnboarding(): void {
   onboardingDismissedSignal.set(true);
 }
 
-/** True while the first `k8.view` is in flight so first launch does not flash Keys or read `keys.list` prematurely. */
+/** True while the first `board.view` is in flight so first launch does not flash Keys or read `keys.list` prematurely. */
 export const onboardingPending = () =>
-  hostReady() && !onboardingDismissedSignal() && k8View() === undefined && k8View.error() === undefined;
+  hostReady() && !onboardingDismissedSignal() && boardView() === undefined && boardView.error() === undefined;
 
 /** True on a first launch (no Bots ever created and no Pi key profile configured) until dismissed or settled. */
 export const showOnboarding = () => {
-  if (!hostReady() || onboardingDismissedSignal() || k8View.error() !== undefined) {
+  if (!hostReady() || onboardingDismissedSignal() || boardView.error() !== undefined) {
     return false;
   }
-  const view = k8View();
+  const view = boardView();
   return view !== undefined && view.bots.length === 0 && !view.models.some((model) => model.keyProfile);
 };
 
@@ -821,7 +873,7 @@ function navigate(next: Route): void {
     }
     routeSignal.set(next);
   });
-  armBusyReread(untracked(() => k8View()?.busy === true));
+  armBusyReread(untracked(() => boardView()?.busy === true));
 }
 
 /** Shows Bots mode (Back to Bots). */
@@ -881,24 +933,25 @@ export function openGallery(): void {
   if (process.env.NODE_ENV !== "production") navigate({ mode: "gallery" });
 }
 
-/** Opens or closes the inspector (Show inspector, `mod+alt+i`); it opens on its Activity tab. */
+/** Opens or closes the right panel (Show inspector, `mod+alt+i`); it opens on its Threads tab. */
 export function toggleInspector(): void {
   batch(() => {
     if (routeSignal().mode !== "bots") {
       navigate({ mode: "bots" });
-      inspectorSignal.set("activity");
+      inspectorSignal.set("threads");
       return;
     }
     const open = untracked(inspector) !== null;
     leaveWidgetDetailInInspector("hide");
-    inspectorSignal.set(open ? null : "activity");
+    inspectorSignal.set(open ? null : "threads");
   });
 }
 
-/** Opens the inspector on `tab` (`mod+alt+1..3`, and the inspector's tabs). */
+/** Opens the right panel on `tab` (`mod+alt+1..3`, and its tabs). Preview keeps an open detail panel; another tab replaces it. */
 export function showInspectorTab(tab: InspectorTab): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
+    if (tab === "preview" && untracked(widgetDetailInInspector)) return;
     leaveWidgetDetailInInspector({ tab });
     inspectorSignal.set(tab);
   });
@@ -924,7 +977,7 @@ export function setBotQuery(query: string): void {
 
 /** The model catalog label of a Bot's model (D1 interim: the list's second line). */
 export function botModelLabel(bot: BotView): string {
-  return k8View()?.models.find((choice) => choice.id === bot.model)?.label ?? bot.model;
+  return boardView()?.models.find((choice) => choice.id === bot.model)?.label ?? bot.model;
 }
 
 /**
@@ -949,35 +1002,45 @@ export function botPreviewTime(bot: BotView): string | null {
  * row's badge shows its share of. The tray reads it.
  */
 export function totalPendingApprovals(): number {
-  return (k8View()?.bots ?? []).reduce((sum, bot) => sum + bot.pendingApprovals, 0);
+  return (boardView()?.bots ?? []).reduce((sum, bot) => sum + bot.pendingApprovals, 0);
 }
 
-/** The tray's approvals line: shows the window and selects the first Bot, in `k8.view` order, with a pending approval. */
+/** The tray's approvals line: shows the window and selects the first Bot, in `board.view` order, with a pending approval. */
 export function showPendingApprovals(): void {
   showMainWindow();
-  const bot = untracked(() => k8View()?.bots.find((candidate) => candidate.pendingApprovals > 0));
+  const bot = untracked(() => boardView()?.bots.find((candidate) => candidate.pendingApprovals > 0));
   if (bot !== undefined) chooseBot(bot.id);
 }
 
-/** The selected Bot's conversation, when it is the one `k8View` loaded. */
-export function selectedConversation(): ConversationView | undefined {
-  const conversation = k8View()?.conversation;
-  return conversation !== undefined && conversation.botId === selectedBotIdSignal() ? conversation : undefined;
+/** The selected thread, when it is the one `boardView` loaded: the Bot's, and the chosen thread or its `main`. */
+export function selectedThread(): ThreadView | undefined {
+  const thread = boardView()?.thread;
+  const threadId = selectedThreadIdSignal();
+  if (thread === undefined || thread.botId !== selectedBotId()) return undefined;
+  return (threadId === null ? thread.thread.origin === "main" : thread.threadId === threadId) ? thread : undefined;
 }
+
+/** The selected Bot's thread groups (the Threads tab), when `boardView` loaded them for that Bot. */
+export function selectedBotThreads(): BoardThreads | undefined {
+  const groups = boardView()?.bot;
+  return groups !== undefined && groups.botId === selectedBotId() ? groups : undefined;
+}
+
+type BoardThreads = NonNullable<BridgeMethods["board.view"]["result"]["bot"]>;
 
 /**
  * The selected Bot's cards from the one `activity.cards` load (#2698 D2: a card names its Bot), newest first;
  * `undefined` until that load has a value or while no Bot is selected.
  */
 export function selectedBotActivity(): readonly ActivityCard[] | undefined {
-  const botId = selectedBotIdSignal();
+  const botId = selectedBotId();
   const cards = activityCards();
   return botId === null || cards === undefined ? undefined : cards.filter((card) => card.botId === botId);
 }
 
-/** The Bots the sidebar lists, in its order: `k8.view`'s, filtered by the search text (name, role or model). */
+/** The Bots the sidebar lists, in its order: `board.view`'s, filtered by the search text (name, role or model). */
 export function filteredBots(): readonly BotView[] {
-  const bots = k8View()?.bots ?? [];
+  const bots = boardView()?.bots ?? [];
   const query = botQuerySignal().trim().toLocaleLowerCase();
   if (query === "") return bots;
   return bots.filter((bot) =>
@@ -1008,8 +1071,16 @@ export function consumeBotSearchRequest(request: number): boolean {
   return true;
 }
 
+/** A Bot's name, from the current snapshot's rail; undefined for a Bot it does not list. */
+export function botName(id: string): string | undefined {
+  return boardView()?.bots.find((bot) => bot.id === id)?.name;
+}
+
 /** The selected Bot's row, when the current snapshot lists it. */
-export const selectedBot = (): BotView | undefined => k8View()?.bots.find((bot) => bot.id === selectedBotIdSignal());
+export const selectedBot = (): BotView | undefined => {
+  const botId = selectedBotId();
+  return botId === null ? undefined : boardView()?.bots.find((bot) => bot.id === botId);
+};
 
 /** The open Bot sheet, or null. Bots mode shows it over the conversation. */
 export const botSheet = () => botSheetSignal();
@@ -1029,7 +1100,7 @@ export function openBotSheet(request: BotSheetRequest): void {
   if (request.mode === "new") {
     profile = { id: crypto.randomUUID(), name: "", role: "", persona: "", model: "" };
   } else {
-    const bot = untracked(() => k8View()?.bots.find((candidate) => candidate.id === request.botId));
+    const bot = untracked(() => boardView()?.bots.find((candidate) => candidate.id === request.botId));
     if (bot === undefined || bot.archived) return;
     const { id, name, role, persona, model, toolsets, skills, dreaming } = bot;
     profile = {
@@ -1039,14 +1110,19 @@ export function openBotSheet(request: BotSheetRequest): void {
   }
   batch(() => {
     if (routeSignal().mode !== "bots" || showOnboarding()) navigate({ mode: "bots" });
-    if (request.mode === "edit") selectedBotIdSignal.set(request.botId);
+    // The sheet shows over the conversation: it leaves All. Edit also selects its Bot, on its `main` when that changes.
+    if (request.mode === "edit" && untracked(selectedBotId) !== request.botId) {
+      selectedBotIdSignal.set(request.botId);
+      selectedThreadIdSignal.set(null);
+    }
+    boardShownSignal.set(false);
     botSheetSignal.set({ creating: request.mode === "new", profile });
   });
 }
 
 /** Edit Bot… (`mod+e`, the More menu, the inspector): the Bot sheet on the selected Bot. */
 export function editSelectedBot(): void {
-  const botId = untracked(selectedBotIdSignal);
+  const botId = untracked(selectedBotId);
   if (botId !== null) openBotSheet({ mode: "edit", botId });
 }
 
@@ -1055,17 +1131,17 @@ export function closeBotSheet(entry: BotSheet, saved: string | undefined): void 
   if (untracked(botSheetSignal) !== entry) return;
   batch(() => {
     botSheetSignal.set(null);
-    if (saved !== undefined) selectedBotIdSignal.set(saved);
+    if (saved !== undefined && saved !== untracked(selectedBotId)) {
+      boardShownSignal.set(false);
+      selectedBotIdSignal.set(saved);
+      selectedThreadIdSignal.set(null);
+    }
   });
 }
 
-/** Selects a Bot from the list or `mod+1..9`: any open Bot sheet closes. */
+/** Selects a Bot from the list or `mod+1..9`, on its `main`: any open Bot sheet closes. */
 export function chooseBot(id: string): void {
-  batch(() => {
-    if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
-    botSheetSignal.set(null);
-    selectedBotIdSignal.set(id);
-  });
+  openThread(id, null);
 }
 
 /** The selected Bot can take commands (Clear context, Archive): listed, not archived, and the Host runs. */
@@ -1108,18 +1184,15 @@ async function runHeaderCommand(kind: "clear" | "stop", command: () => Promise<u
   }
 }
 
-/** Clears the selected Bot's context through the store's one `clearContext`. */
+/** Clears the selected Bot's context through the store's one `clearContext`, on its `main`. */
 export async function clearSelectedContext(): Promise<void> {
   const bot = untracked(selectedBot);
   if (bot === undefined || bot.archived || !untracked(hostReady)) return;
-  await runHeaderCommand("clear", () => clearContext(bot.id));
+  await runHeaderCommand("clear", () => clearContext(bot.id, bot.mainThreadId));
 }
 
-/** The selected Bot's open Turns, oldest first, when its conversation is the one loaded. */
-export const selectedCancellable = (): readonly string[] => {
-  const conversation = k8View()?.conversation;
-  return conversation !== undefined && conversation.botId === selectedBotIdSignal() ? conversation.cancellable : [];
-};
+/** The selected thread's open Turns, oldest first, when it is the one loaded. */
+export const selectedCancellable = (): readonly string[] => selectedThread()?.cancellable ?? [];
 
 /** Stop turn (Escape): cancels the selected Bot's running Turn. */
 export async function stopSelectedTurn(): Promise<void> {

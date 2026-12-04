@@ -3,7 +3,7 @@ import { Menu } from "nsh/desktop";
 import { ADDED, GOLDEN, LIVE_UPDATES } from "../../../../../src/widgets/fixtures.ts";
 import type { FinanceItem, HostItem } from "../../../../../src/widgets/types.ts";
 import { openAllowedExternalUrl } from "../../../links.ts";
-import { dropWidgetDetail, inspector, noteWindowWidth, openWidgetDetail, route } from "../../../store.ts";
+import { dropWidgetDetail, noteWindowWidth, openWidgetDetail, route, widgetDetailInInspector } from "../../../store.ts";
 import { Button, MarkdownView, Progress } from "../../../ui/index.ts";
 import type { PriceConvention } from "../../../ui/price.ts";
 import { WidgetConfirmation } from "./ActionCard.tsx";
@@ -111,7 +111,7 @@ function Stage(props: { item: HostItem; allowedOrigins?: readonly string[] }) {
         <StageCard item={props.item} allowedOrigins={props.allowedOrigins} />
         <WidgetDetailSheet item={props.item} />
       </View>
-      <If when={inspector() === "widget"}>
+      <If when={widgetDetailInInspector()}>
         <View testID="inspector" class="w-70 shrink-0">
           <WidgetDetailPane item={props.item} />
         </View>

@@ -8,23 +8,26 @@ import {
   INSPECTOR_TABS,
   inspector,
   selectedBot,
+  selectedBotThreads,
+  selectedThread,
   type InspectorTab,
   showInspectorTab,
   widgetDetailItem,
 } from "../../store.ts";
-import { Button, Tab, Tabs } from "../../ui/index.ts";
+import type { BotView } from "../../../../src/host/conversation/view.ts";
+import { Button, Separator, Tab, Tabs } from "../../ui/index.ts";
 import { ActivityScreen } from "../activity/ActivityScreen.tsx";
 import { BotMemorySummary } from "../conversation/BotMemoryPanel.tsx";
 import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
+import { ThreadList } from "../threads/ThreadList.tsx";
 
 /**
- * The right pane (DESIGN.md §16): the selected Bot's Activity, Profile and Memory. Closed by default; the store closes
- * it below 1100 pt of window width. Activity shows the selected Bot's tasks (DESIGN.md §17); Profile and Memory
- * host the existing pieces. The detail panel of a widget or a report takes its place while one is open (DESIGN.md
- * §12, §22).
+ * The right panel (DESIGN.md §16, §23): Threads, Profile and Preview of the selected Bot, its tab bar always shown.
+ * Closed by default; the store closes it below 1100 pt of window width. Threads lists the Bot's thread groups; Profile
+ * holds its profile, its Activity (DESIGN.md §17) and its Workspace; Preview shows the detail panel of a widget or a
+ * report while one is open (DESIGN.md §12, §22, #2702 D11).
  */
 export function Inspector() {
-  const detailItem = () => (inspector() === "widget" ? widgetDetailItem() : null);
   return (
     <View
       testID="inspector"
@@ -32,16 +35,6 @@ export function Inspector() {
       accessibilityLabel={t("shell.inspector")}
       class="w-70 shrink-0 border-l border-border bg-background"
     >
-      <If when={detailItem()} else={<InspectorTabs />}>
-        {(item) => <WidgetDetailPane item={item()} />}
-      </If>
-    </View>
-  );
-}
-
-function InspectorTabs() {
-  return (
-    <View class="flex-1">
       <View class="px-4 pt-3 pb-2 gap-2 border-b border-border">
         <If when={selectedBot()}>
           {(bot) => (
@@ -59,30 +52,65 @@ function InspectorTabs() {
           </Each>
         </Tabs>
       </View>
-      <Scroll testID="inspector-scroll" class="flex-1" contentClass="p-4 gap-4">
-        <If when={inspector() === "activity"}>
-          <ActivityScreen />
-        </If>
-        <If when={inspector() === "profile"}>
-          <ProfileSummary />
-        </If>
-        <If when={inspector() === "memory"}>
+      <If when={inspector() === "preview"}>
+        <PreviewTab />
+      </If>
+      <If when={inspector() !== "preview"}>
+        <Scroll testID="inspector-scroll" class="flex-1" contentClass="p-4 gap-4">
           <If when={selectedBot()} else={<Text class="text-xs text-muted-foreground">{t("shell.noBot")}</Text>}>
             {(bot) => (
-              <Each of={[bot().id]} key={(id) => id}>
-                {(id) => <BotMemorySummary botId={id()} />}
-              </Each>
+              <View class="gap-4">
+                <If when={inspector() === "threads"}>
+                  <ThreadsTab botId={bot().id} />
+                </If>
+                <If when={inspector() === "profile"}>
+                  <ProfileTab bot={bot()} />
+                </If>
+              </View>
             )}
           </If>
-        </If>
-      </Scroll>
+        </Scroll>
+      </If>
     </View>
   );
 }
 
+/** Preview: the open detail panel of a widget or a report, or one line on what shows here. */
+function PreviewTab() {
+  return (
+    <If
+      when={widgetDetailItem()}
+      else={
+        <View class="p-4">
+          <Text testID="inspector-preview-empty" class="text-xs text-muted-foreground">
+            {t("preview.empty")}
+          </Text>
+        </View>
+      }
+    >
+      {(item) => <WidgetDetailPane item={item()} />}
+    </If>
+  );
+}
+
+/** Threads: the Bot's groups as on All, without the Bot's name; the thread shown in the centre is selected. */
+function ThreadsTab(props: { botId: string }) {
+  const groups = () => selectedBotThreads()?.groups ?? [];
+  const current = () => selectedThread()?.threadId ?? null;
+  return (
+    <ThreadList
+      testID="inspector-threads"
+      groups={groups()}
+      listKey={props.botId}
+      withBot={false}
+      selectedThreadId={current()}
+    />
+  );
+}
+
 /**
- * One inspector tab. When it replaced a detail panel that had the focus (`mod+alt+1..3`, a press on it), it takes the
- * focus once it mounts, as the newly selected tab of a tab list does (DESIGN.md §12, §22).
+ * One tab of the right panel. When it replaced a detail panel that had the focus (`mod+alt+1..2`, a press on it), it
+ * takes the focus once it mounts, as the newly selected tab of a tab list does (DESIGN.md §12, §22).
  */
 function InspectorTabButton(props: { tab: InspectorTab; index: number }) {
   let node: ViewRef | undefined;
@@ -119,30 +147,53 @@ function Row(props: { label: string; value: string; testID: string }) {
   );
 }
 
-function ProfileSummary() {
+const names = (values: readonly string[] | undefined): string =>
+  values === undefined || values.length === 0 ? t("shell.profile.none") : values.join(", ");
+
+/** Profile: the profile summary and Edit Bot…, then Activity (DESIGN.md §17) and Workspace. */
+function ProfileTab(props: { bot: BotView }) {
   return (
-    <If when={selectedBot()} else={<Text class="text-xs text-muted-foreground">{t("shell.noBot")}</Text>}>
-      {(bot) => (
-        <View testID="inspector-profile" class="gap-3">
-          <Row testID="inspector-profile-role" label={t("shell.profile.role")} value={bot().role} />
-          <Row testID="inspector-profile-agent" label={t("shell.profile.agent")} value={botModelLabel(bot())} />
-          <Row testID="inspector-profile-persona" label={t("shell.profile.persona")} value={bot().persona} />
-          <If when={!bot().archived}>
-            <View class="gap-1.5 items-start">
-              <Button
-                testID="inspector-edit-bot"
-                variant="outline"
-                size="sm"
-                accessibilityHint={shortcutLabel("mod+e")}
-                onPress={editSelectedBot}
-              >
-                {t("menu.editBot")}
-              </Button>
-              <Text class="text-xs text-muted-foreground">{t("shell.profile.hint")}</Text>
-            </View>
-          </If>
+    <View testID="inspector-profile" class="gap-4">
+      <View class="gap-3">
+        <Row testID="inspector-profile-role" label={t("shell.profile.role")} value={props.bot.role} />
+        <Row testID="inspector-profile-agent" label={t("shell.profile.agent")} value={botModelLabel(props.bot)} />
+        <Row testID="inspector-profile-persona" label={t("shell.profile.persona")} value={props.bot.persona} />
+        <If when={!props.bot.archived}>
+          <View class="gap-1.5 items-start">
+            <Button
+              testID="inspector-edit-bot"
+              variant="outline"
+              size="sm"
+              accessibilityHint={shortcutLabel("mod+e")}
+              onPress={editSelectedBot}
+            >
+              {t("menu.editBot")}
+            </Button>
+            <Text class="text-xs text-muted-foreground">{t("shell.profile.hint")}</Text>
+          </View>
+        </If>
+      </View>
+      <Separator />
+      <View class="gap-2">
+        <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-muted-foreground">
+          {t("shell.profile.activity")}
+        </Text>
+        <ActivityScreen />
+      </View>
+      <Separator />
+      <View testID="inspector-workspace" class="gap-3">
+        <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-muted-foreground">
+          {t("shell.profile.workspace")}
+        </Text>
+        <Row testID="inspector-workspace-toolsets" label={t("shell.profile.toolsets")} value={names(props.bot.toolsets)} />
+        <Row testID="inspector-workspace-skills" label={t("shell.profile.skills")} value={names(props.bot.skills)} />
+        <View class="gap-1">
+          <Text class="text-xs text-muted-foreground">{t("shell.profile.memory")}</Text>
+          <Each of={[props.bot.id]} key={(id) => id}>
+            {(id) => <BotMemorySummary botId={id()} />}
+          </Each>
         </View>
-      )}
-    </If>
+      </View>
+    </View>
   );
 }
