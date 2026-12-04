@@ -592,6 +592,31 @@ test('#2419: core admits only the exact new provider-model entry', t => {
   assert.throws(() => selectImpact([path], f), /changes more than the reviewed fields/);
 });
 
+test('#2704: protocol admits only the exact report-layout and report-layout/testing entries', t => {
+  const f = fixture(t), path = 'packages/protocol/package.json';
+  const manifest = { name: '@byok-sdk/protocol', version: '0.48.0', exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } } };
+  f.write(path, manifest); rebase(f, 'protocol before report-layout');
+  const layout = { types: './dist/report-layout.d.ts', import: './dist/report-layout.js' };
+  const testing = { types: './dist/report-layout-testing.d.ts', import: './dist/report-layout-testing.js' };
+  const write = (extra) => f.write(path, { ...manifest, exports: { ...manifest.exports, ...extra } });
+  write({ './report-layout': layout, './report-layout/testing': testing });
+  assert.ok(selectImpact([path], f).dirs.includes('packages/protocol'));
+  write({ './report-layout': layout });
+  assert.ok(selectImpact([path], f).dirs.includes('packages/protocol'));
+  for (const invalid of [
+    { './report-layout': { ...layout, import: './dist/other.js' } },
+    { './report-layout': layout, './report-layout/testing': { ...testing, types: './dist/other.d.ts' } },
+    { './report-layout/testing': { ...testing, default: testing.import } },
+    { './report-layout': layout, './other': './dist/other.js' },
+  ]) {
+    write(invalid);
+    assert.throws(() => selectImpact([path], f), /changes more than the reviewed fields/);
+  }
+  write({ './report-layout': { ...layout, import: './dist/other.js' } }); rebase(f, 'protocol with a different report-layout entry');
+  write({ './report-layout': layout });
+  assert.throws(() => selectImpact([path], f), /changes more than the reviewed fields/);
+});
+
 test('the K4 example stays private', t => {
   const f = fixture(t), path = 'examples/host-execution-core/package.json';
   const manifest = { name: '@byok-sdk/example-host-execution-core', private: true, version: '0.0.1',
