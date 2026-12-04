@@ -448,7 +448,7 @@ export async function pickAdapter(
   // M5 batch-3: product decision — pi is the FALLBACK runtime, not the
   // default. Ordered independently of `deps.adapters`'s own construction
   // order (which stays whatever `buildRuntimeAdapters`/the embedder built
-  // it as — see `ALL_RUNTIME_IDS`'s doc comment, `create-daemon.ts`).
+  // it as — see `DEFAULT_RUNTIME_IDS`).
   const candidates = orderByPreference(skillCapable, this['deps'].runtimePreference ?? DEFAULT_RUNTIME_PREFERENCE);
   // Count candidates that pass the capability filters. A requirement no
   // candidate can meet is a capability mismatch, not runtime unavailability
