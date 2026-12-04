@@ -25,6 +25,8 @@ import type { PendingApprovals } from '../task-links.ts';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { roomProfile, roomSummaries, roomView } from '../rooms/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
+import { autonomyParams, autonomyView } from '../autonomy/view.ts';
+import { autonomyOf, wouldDoRows } from '@byok-sdk/bot-collaboration/host-kit';
 import { Conversation } from './conversation.ts';
 
 const productId = 'desktop-k8-test';
@@ -1002,6 +1004,27 @@ it('lets a Bot schedule a routine in its own thread, and the owner pause and end
   // An ended routine's thread can be closed.
   await fx.conversation.bot.closeThread(routine!.threadId);
   expect(() => lifecycleParams({ botId: WRITER.id, routineId: routine!.id, lifecycle: 'deleted' })).toThrow(BridgeError);
+}, 30_000);
+
+it('shows an observing Bot\'s routine as a suggestion until the owner turns on autonomy (#2713)', async () => {
+  const fx = await open();
+  await fx.conversation.saveBot(WRITER);
+  const view = () => {
+    const state = fx.conversation.bot.snapshot();
+    return autonomyView(autonomyOf(state.team.bots[WRITER.id]!), wouldDoRows(state, WRITER.id));
+  };
+  expect(view()).toEqual({ autonomy: 'observe', suggested: [] });
+  const turnId = await fx.conversation.send('o1', WRITER.id, 'Every day, summarise the news');
+  await (await running(fx, turnId)).finish({ create_routine: [{ localId: 'new_routine_1', schedule: ROUTINE_SCHEDULE, prompt: 'Summarise the news' }] },
+    true, 'Would schedule');
+  await ended(fx, turnId);
+  expect(fx.conversation.routines(WRITER.id)).toEqual([]);
+  expect(view()).toEqual({ autonomy: 'observe', suggested: [{
+    id: expect.any(String), turnId, at: expect.any(Number), action: 'create_routine', prompt: 'Summarise the news', schedule: ROUTINE_SCHEDULE,
+  }] });
+  await fx.conversation.bot.setBotAutonomy(WRITER.id, 'auto');
+  expect(view().autonomy).toBe('auto');
+  expect(() => autonomyParams({ botId: WRITER.id, autonomy: 'yolo' })).toThrow(BridgeError);
 }, 30_000);
 
 const READER = { id: 'reader', name: 'Reader', role: 'Reads sources', persona: 'Cites sources.', model: 'default' };

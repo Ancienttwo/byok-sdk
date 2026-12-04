@@ -16,6 +16,8 @@ import { ConversationService } from '../conversation/service.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
 import { composeReport, ReportService } from '../reports/service.ts';
 import { dreamingOption, settingsFile, settingsStore } from '../settings/store.ts';
+import { autonomyOf, wouldDoRows } from '@byok-sdk/bot-collaboration/host-kit';
+import { autonomyParams, autonomyView } from '../autonomy/view.ts';
 import { roomIdParam, roomPost, roomProfile, roomSummaries, roomView } from '../rooms/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { HostStore, StoreConflictError } from '../store/store.ts';
@@ -99,6 +101,20 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       'bot.save': params => toolsets.exclusive(() => skills.exclusive(check => service.saveBot(params, check))),
       'bot.archive': params => toolsets.exclusive(() => skills.exclusive(() => service.archiveBot(params))),
       'bot.memory': params => service.memory(params),
+      'bot.autonomy': params => {
+        const botId = typeof params === 'object' && params !== null ? (params as { botId?: unknown }).botId : undefined;
+        if (typeof botId !== 'string' || botId === '') throw new BridgeError('invalid_params', 'bot.autonomy needs { botId }');
+        const state = conversation.bot.snapshot();
+        const bot = state.team.bots[botId];
+        if (!bot) throw new StoreConflictError(`Unknown Bot ${botId}`);
+        return autonomyView(autonomyOf(bot), wouldDoRows(state, botId));
+      },
+      'bot.setAutonomy': async params => {
+        const { botId, autonomy } = autonomyParams(params);
+        await conversation.bot.setBotAutonomy(botId, autonomy);
+        service.changed();
+        return null;
+      },
       'thread.send': params => service.send(params),
       'thread.clear': params => service.clear(params),
       'thread.open': params => service.openThread(params),
