@@ -62,8 +62,11 @@ export const isDrawn = (item: HostItem): item is DrawnItem =>
 export const isFinance = (item: HostItem): item is FinanceItem =>
   item.specVersion <= SPEC_VERSION && isFinanceComponent(item.component);
 
-/** The tabs of the Expand panel. Every widget has Data (ADR-053 D1); only a finance widget has a chart. */
-export type PanelTab = "chart" | "data";
+/**
+ * The tabs of the detail panel. Every widget has Data (ADR-053 D1); only a finance widget has a chart. A report has
+ * Report and Data (ADR-056 D8).
+ */
+export type PanelTab = "chart" | "data" | "report";
 
 export const panelTabs = (item: HostItem): readonly PanelTab[] => (isFinance(item) ? ["chart", "data"] : ["data"]);
 

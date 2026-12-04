@@ -44,7 +44,7 @@ test("each finance component's Data table holds its snapshot's numbers", () => {
   expect(lines("w01").slice(2).map((cells) => cells.split(" | ")[0])).toEqual(["Revenue", "Net income attributable to parents", "Gross margin"]);
   expect(lines("w01")[4]).toBe(row("Gross margin", "39.29%", "37.93%", `▲ +1.36${L.points}`));
   expect(lines("new metrics in a single period").slice(1)).toEqual([
-    row(C.metric, FY2025, C.previous, C.change), row("EBITDA", "1M", "—", "—"), row("Headcount", "2", "—", "—"),
+    row(C.metric, FY2025, C.previous, C.change), row("EBITDA", "1M", "", ""), row("Headcount", "2", "", ""),
   ]);
 
   expect(lines("w02").slice(0, 2)).toEqual([
@@ -55,14 +55,14 @@ test("each finance component's Data table holds its snapshot's numbers", () => {
 
   expect(lines("w03").slice(0, 2)).toEqual([title("Revenue and net income, five years", "HKD"), row(C.periodEnd, C.revenue, C.parentNetIncome)]);
   expect(lines("w03")[3]).toBe(row("2022-12-31", "39.48B", "−1.24B"));
-  expect(lines("financial_trend with a gap").slice(2)).toEqual([row("2021-12-31", "36.12B", "—")]);
+  expect(lines("financial_trend with a gap").slice(2)).toEqual([row("2021-12-31", "36.12B", "")]);
 
   expect(lines("w04")[1]).toBe(row(C.date, C.open, C.high, C.low, C.close, C.volume, L.movingAverage("5"), L.movingAverage("20")));
   expect(lines("w04")).toHaveLength(122);
-  expect([cell("w04", 0, 6), cell("w04", 0, 7), cell("w04", 18, 7)]).toEqual(["—", "—", "—"]);
-  expect([cell("w04", 4, 6), cell("w04", 19, 7)].includes("—")).toBe(false);
-  expect(cell("price without open", 0, 1)).toBe("—");
-  expect(cell("price without volume", 0, 5)).toBe("—");
+  expect([cell("w04", 0, 6), cell("w04", 0, 7), cell("w04", 18, 7)]).toEqual(["", "", ""]);
+  expect([cell("w04", 4, 6), cell("w04", 19, 7)].includes("")).toBe(false);
+  expect(cell("price without open", 0, 1)).toBe("");
+  expect(cell("price without volume", 0, 5)).toBe("");
 
   expect(lines("w05").slice(0, 2)).toEqual([title("Daily close, nine months", "HKD"), row(C.date, C.close)]);
   expect(lines("w05")).toHaveLength(182);
@@ -70,7 +70,7 @@ test("each finance component's Data table holds its snapshot's numbers", () => {
 
   expect(lines("w06")[1]).toBe(row(C.date, "HBLH", "KWNE", L.qualified("Sample HK Composite", L.benchmark)));
   expect(lines("w06")[2]!.split(" | ").slice(1)).toEqual(["• ±0%", "• ±0%", "• ±0%"]);
-  expect(cell("w06", 41, 3)).toBe("—");
+  expect(cell("w06", 41, 3)).toBe("");
   expect(lines("six relative series")[3]!.split(" | ").slice(1)).toEqual(["• ±0%", "▲ +1%", "▲ +2%", "▲ +3%", "▲ +4%", "▲ +5%"]);
 
   expect(lines("w07").slice(1, 3)).toEqual([row(C.holder, C.heldPercent, C.heldShares), row("Harbour Family Trust", "32.15%", "1.29B")]);
@@ -82,7 +82,7 @@ test("each finance component's Data table holds its snapshot's numbers", () => {
   const peerHeader = row(C.company, "Return on equity", "P/E (TTM)", "Dividend yield");
   expect(lines("w08")[1]).toBe(peerHeader);
   expect(lines("w08")[2]).toBe(row(subject("HBLH · Harbourline Holdings"), "14.2%", "11.4×", "4.35%"));
-  expect(lines("w08")[5]).toBe(row("TMSQ · Tamsui Quay", "−2.4%", "—", "0%"));
+  expect(lines("w08")[5]).toBe(row("TMSQ · Tamsui Quay", "−2.4%", "", "0%"));
   expect(lines("peers without currency")[1]).toBe(peerHeader);
   expect(lines("per-share values without a unit").slice(1)).toEqual([
     row(C.company, L.qualified("Earnings per share", "HKD")), row(subject("HBLH · Harbourline Holdings"), "1.23"),
@@ -98,12 +98,12 @@ test("each finance component's Data table holds its snapshot's numbers", () => {
   expect(lines("new event types and optional terms").slice(2).map((cells) => cells.split(" | ")[1])).toEqual([
     L.events.consolidation, L.events.announcement, L.events.other,
   ]);
-  expect(lines("new event types and optional terms")[3]).toBe(row("2026-10-12", L.events.announcement, "Company announcement", "—"));
+  expect(lines("new event types and optional terms")[3]).toBe(row("2026-10-12", L.events.announcement, "Company announcement", ""));
   expect(lines("event_timeline without rows")).toHaveLength(2);
 
   expect(lines("w14")[2]).toBe(row("HBLH", "Harbourline Holdings", "▲ +2.31%", "Interim dividend declared"));
   expect(lines("w14")[6]).toBe(row("LNTU", "Lantau Utilities", "• ±0%", "No news"));
-  expect(cell("watchlist row without a sparkline", 0, 2)).toBe("—");
+  expect(cell("watchlist row without a sparkline", 0, 2)).toBe("");
   expect(lines("change_list without rows")).toHaveLength(2);
 });
 
@@ -123,7 +123,7 @@ test("a metric_table cell shows its own as-of date only when it differs from its
   expect(rows[1]).toBe(row(
     "Revenue", dated("48.21B", "2025-12-31"), dated("22.65B", "2025-12-31"), dated("17.48B", "2025-12-31"), dated("6.93B", "2025-06-30"),
   ));
-  expect(rows[5]).toBe(row("P/E (TTM)", "11.4×", "16.9×", "13.2×", "—"));
+  expect(rows[5]).toBe(row("P/E (TTM)", "11.4×", "16.9×", "13.2×", ""));
 });
 
 test("the gap count of price_trend leaves out the moving averages' warm-up, and the other rules stay", () => {

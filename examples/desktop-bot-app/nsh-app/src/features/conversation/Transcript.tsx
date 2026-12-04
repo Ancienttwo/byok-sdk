@@ -6,12 +6,13 @@ import {
   actOnItem, historyUnfolded, itemActionDraft, selectedBotId, setHistoryUnfolded, setItemActionValues, setWidgetConfirmation,
   widgetConfirmation,
 } from "../../store.ts";
-import { dropWidgetDetail, openWidgetDetail, widgetDetail } from "../../store.ts";
+import { dropWidgetDetail, openWidgetDetail, widgetDetail, type DetailItem } from "../../store.ts";
 import { Bubble, Button, Card, Input, MarkdownView, Separator } from "../../ui/index.ts";
 import type { HostItem } from "../../../../src/widgets/types.ts";
 import { actionItem, WidgetConfirmation } from "./widgets/ActionCard.tsx";
 import { isLocked, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./widgets/actions.ts";
 import { loadWidgetTranslations, type PanelTab } from "./widgets/catalog.ts";
+import { ReportCard } from "./reports/ReportCard.tsx";
 import { WidgetCard, WidgetDetailSheet } from "./widgets/WidgetCard.tsx";
 import { WorkingRow } from "./WorkCard.tsx";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
@@ -195,11 +196,11 @@ function widgetStatus(itemKey: string): SubmissionStatus {
   return draft.error === null ? IDLE : { state: "failed", message: errorText(draft.error) };
 }
 
-/** What the transcript keeps for its widget rows, by widget id. */
+/** What the transcript keeps for its widget and report rows, by item key (a widget's key is its id). */
 interface WidgetOwner {
   tab: (id: string) => number;
   setTab: (id: string, tab: number) => void;
-  expand: (id: string, restoreFocus: RestoreFocus, tab: PanelTab) => void;
+  expand: (itemKey: string, restoreFocus: RestoreFocus, tab: PanelTab) => void;
   confirm: (request: ConfirmationRequest, restoreFocus?: RestoreFocus) => void;
   submit: (id: string, submission: WidgetSubmission) => void;
 }
@@ -239,6 +240,10 @@ function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner }) {
       return <QuestionRow item={props.item as () => Item<"question">} />;
     case "widget":
       return <WidgetRow item={props.item as () => Item<"widget">} owner={props.owner} />;
+    case "report": {
+      const item = props.item as () => Item<"report">;
+      return <ReportCard item={item()} onOpen={(restoreFocus) => props.owner.expand(item().key, restoreFocus, "report")} />;
+    }
   }
 }
 
@@ -249,6 +254,8 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
   const visible = () => (unfolded() ? props.items : props.items.filter((item) => !isFolded(item)));
   const widget = (id: string) =>
     visible().find((item): item is Item<"widget"> => item.kind === "widget" && item.id === id) ?? null;
+  const detailItem = (itemKey: string) =>
+    visible().find((item): item is DetailItem => (item.kind === "widget" || item.kind === "report") && item.key === itemKey) ?? null;
 
   const tabs = signal<ReadonlyMap<string, number>>(new Map());
   // One confirmation for the whole conversation, kept in the store. Its item is derived from the request, so the two
@@ -257,10 +264,10 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
     const request = widgetConfirmation();
     return request === null ? null : widget(request.widgetId);
   };
-  // The store keeps the one detail panel (#2702 D11). It leaves with its widget, and with this transcript.
+  // The store keeps the one detail panel (#2702 D11). It leaves with its widget or report, and with this transcript.
   const expandedItem = () => {
     const detail = widgetDetail();
-    return detail === null || detail.botId !== props.botId ? null : widget(detail.widgetId);
+    return detail === null || detail.botId !== props.botId ? null : detailItem(detail.itemKey);
   };
   // The confirmation closes when its request clears, and returns focus to its Submit button if still mounted.
   let restoreConfirmationFocus: RestoreFocus | undefined;
@@ -270,7 +277,7 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
     restoreConfirmationFocus = undefined;
     restore?.();
   };
-  // A widget that a clear folds or the Host drops unmounts its overlay; its state goes too, so it does not reopen.
+  // An item that a clear folds or the Host drops unmounts its overlay; its state goes too, so it does not reopen.
   effect(() => {
     if (widgetConfirmation() !== null && askedItem() === null) untracked(closeConfirmation);
   });
@@ -288,7 +295,7 @@ export function Transcript(props: { botId: string; items: readonly ConversationI
   const owner: WidgetOwner = {
     tab: (id) => tabs().get(id) ?? 0,
     setTab: (id, tab) => tabs.update((current) => new Map(current).set(id, tab)),
-    expand: (id, restoreFocus, tab) => openWidgetDetail(props.botId, id, tab, restoreFocus),
+    expand: (itemKey, restoreFocus, tab) => openWidgetDetail(props.botId, itemKey, tab, restoreFocus),
     confirm: (request, restoreFocus) => {
       restoreConfirmationFocus = restoreFocus;
       setWidgetConfirmation(request);

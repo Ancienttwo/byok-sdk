@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "bridgeVersion": 8,
+  "bridgeVersion": 9,
   "ipcChannel": "byok:bridge",
   "stateHintChannel": "byok:state-changed",
   "coreMethods": [
@@ -18,6 +18,8 @@
     "k8.cancel",
     "k8.act",
     "k8.memory",
+    "k8.report",
+    "k8.retryReportBlock",
     "activity.cards",
     "activity.card",
     "activity.approve",
@@ -64,6 +66,8 @@
     "k8.cancel",
     "k8.act",
     "k8.memory",
+    "k8.report",
+    "k8.retryReportBlock",
     "activity.cards",
     "activity.card",
     "activity.approve",

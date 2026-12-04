@@ -1,12 +1,14 @@
 import { t } from "../../i18n.ts";
-import { Scroll, Text, View } from "nsh";
+import { cleanup, effect, Scroll, Text, untracked, View, type ViewRef } from "nsh";
 import { shortcutLabel } from "../../desktop.ts";
 import {
   botModelLabel,
+  claimInspectorTabFocus,
   editSelectedBot,
   INSPECTOR_TABS,
   inspector,
   selectedBot,
+  type InspectorTab,
   showInspectorTab,
   widgetDetailItem,
 } from "../../store.ts";
@@ -18,7 +20,8 @@ import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
 /**
  * The right pane (DESIGN.md §16): the selected Bot's Activity, Profile and Memory. Closed by default; the store closes
  * it below 1100 pt of window width. Activity shows the selected Bot's tasks (DESIGN.md §17); Profile and Memory
- * host the existing pieces. A widget's detail panel takes its place while one is open (DESIGN.md §12, #2702 D11).
+ * host the existing pieces. The detail panel of a widget or a report takes its place while one is open (DESIGN.md
+ * §12, §22).
  */
 export function Inspector() {
   const detailItem = () => (inspector() === "widget" ? widgetDetailItem() : null);
@@ -52,16 +55,7 @@ function InspectorTabs() {
         </If>
         <Tabs testID="inspector-tabs" accessibilityLabel={t("shell.inspectorTabs")}>
           <Each of={INSPECTOR_TABS} key={(tab) => tab}>
-            {(tab, index) => (
-              <Tab
-                testID={`inspector-tab-${tab()}`}
-                selected={inspector() === tab()}
-                accessibilityLabel={`${t(`shell.tab.${tab()}`)} (${shortcutLabel(`mod+alt+${index() + 1}`)})`}
-                onPress={() => showInspectorTab(tab())}
-              >
-                {t(`shell.tab.${tab()}`)}
-              </Tab>
-            )}
+            {(tab, index) => <InspectorTabButton tab={tab()} index={index()} />}
           </Each>
         </Tabs>
       </View>
@@ -84,6 +78,34 @@ function InspectorTabs() {
       </Scroll>
     </View>
   );
+}
+
+/**
+ * One inspector tab. When it replaced a detail panel that had the focus (`mod+alt+1..3`, a press on it), it takes the
+ * focus once it mounts, as the newly selected tab of a tab list does (DESIGN.md §12, §22).
+ */
+function InspectorTabButton(props: { tab: InspectorTab; index: number }) {
+  let node: ViewRef | undefined;
+  cleanup(() => {
+    node = undefined;
+  });
+  const view = (
+    <Tab
+      testID={`inspector-tab-${props.tab}`}
+      selected={inspector() === props.tab}
+      accessibilityLabel={`${t(`shell.tab.${props.tab}`)} (${shortcutLabel(`mod+alt+${props.index + 1}`)})`}
+      ref={(next) => {
+        node = next;
+      }}
+      onPress={() => showInspectorTab(props.tab)}
+    >
+      {t(`shell.tab.${props.tab}`)}
+    </Tab>
+  );
+  effect(() => {
+    if (claimInspectorTabFocus(props.tab)) untracked(() => node?.focus());
+  });
+  return view;
 }
 
 function Row(props: { label: string; value: string; testID: string }) {

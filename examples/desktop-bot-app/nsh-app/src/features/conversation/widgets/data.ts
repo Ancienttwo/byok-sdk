@@ -1,5 +1,6 @@
 import type { BasePropsMap, Block } from "../../../../../src/widgets/spec.ts";
 import { formatNumber, t } from "../../../i18n.ts";
+import { NO_VALUE } from "../noValue.ts";
 import { componentName, isBlock, type ActionContent, type Content } from "./catalog.ts";
 
 type Value = string | number | null | undefined;
@@ -28,10 +29,10 @@ export interface DataTableModel {
 
 /**
  * Keeps every digit: a number needs at most 17, and `Intl` rounds to three decimals by default. A `percent` is already
- * a percentage (Q11).
+ * a percentage (Q11). A missing value shows as nothing (ADR-056 O7).
  */
 export function formatValue(value: Value, type: ColumnType = "text"): string {
-  if (value === null || value === undefined) return "—";
+  if (value === null || value === undefined) return NO_VALUE;
   if (typeof value === "string") return value;
   const number = formatNumber(value, { maximumSignificantDigits: 17 });
   return type === "percent" ? `${number}%` : number;

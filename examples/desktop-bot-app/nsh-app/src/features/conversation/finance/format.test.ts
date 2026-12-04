@@ -30,14 +30,14 @@ test("the other kinds keep their digits and are never shortened", () => {
   expect(inEachLocale({ kind: "days", value: 45 })).toEqual(["45 d", "45 天", "45 天"]);
 });
 
-test("a missing value shows as a dash and has no direction", () => {
-  expect(inEachLocale({ kind: "amount", value: null, unit: "million" })).toEqual(["—", "—", "—"]);
-  expect(inEachLocale({ kind: "percent", value: undefined })).toEqual(["—", "—", "—"]);
+test("a missing value shows as nothing and has no direction (ADR-056 O7)", () => {
+  expect(inEachLocale({ kind: "amount", value: null, unit: "million" })).toEqual(["", "", ""]);
+  expect(inEachLocale({ kind: "percent", value: undefined })).toEqual(["", "", ""]);
   for (const locale of LOCALES) {
-    expect(formatDifference({ kind: "percent", current: null, previous: 1.1 }, locale)).toEqual({ direction: null, text: "—" });
-    expect(formatDifference({ kind: "percent", current: 1.2, previous: null }, locale)).toEqual({ direction: null, text: "—" });
+    expect(formatDifference({ kind: "percent", current: null, previous: 1.1 }, locale)).toEqual({ direction: null, text: "" });
+    expect(formatDifference({ kind: "percent", current: 1.2, previous: null }, locale)).toEqual({ direction: null, text: "" });
   }
-  expect(formatPercentChange(undefined)).toEqual({ direction: null, text: "—" });
+  expect(formatPercentChange(undefined)).toEqual({ direction: null, text: "" });
 });
 
 test("an unknown kind is refused, also when its value is missing", () => {

@@ -307,12 +307,13 @@ export function validateReportLayout(input: unknown, hooks: ReportValidationHook
     if (hooks.forbiddenTerm?.(item.text) != null) return invalid(item.field, "forbidden_term");
   }
 
-  // 5. Numbers: cited blocks for narrative/callout; every block for titles and headings.
+  // 5. Numbers: cited blocks for narrative/callout; every block, and period counts, for titles and headings.
   const allBlocks = spec.blocks.map((block) => block.blockId);
   for (const item of texts) {
     const evidence = (item.citations ?? allBlocks).flatMap((blockId) => hooks.evidence(blockId) ?? []);
     const token = findUnsupportedReportNumber(item.text, {
       evidence,
+      cited: item.citations !== null,
       subjectCodes: hooks.subjectCodes,
       subjectCount: new Set(hooks.subjectCodes).size,
     });
@@ -450,21 +451,21 @@ export async function reportDigest(payload: ReportPayload): Promise<string> {
   return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** Build the envelope for a stored report. `subjects` are short display codes chosen by the host. */
-export async function buildReportEnvelope(payload: ReportPayload, subjects: readonly string[]): Promise<ReportEnvelope> {
+/** The envelope of `payload` under `digest`, before the envelope schema judges it: the one place its fields are made. */
+function envelopeOf(payload: ReportPayload, subjects: readonly string[], digest: string): ReportEnvelope {
   const root = payload.spec.elements.find((element) => element.id === payload.spec.root);
   if (root?.type !== "report_root") throw new Error("payload spec has no report_root");
   const ready = payload.blocks.map(currentReadyAttempt).filter((attempt) => attempt !== null);
   // The earliest ready date: the one date on the summary never makes the report look newer than its oldest data.
   const asOf = ready.map((attempt) => attempt.asOf).sort()[0] ?? null;
   const stale = [...new Set(ready.flatMap((attempt) => attempt.staleDatasets ?? []))].sort().slice(0, 8);
-  const envelope: ReportEnvelope = {
+  return {
     schemaVersion: REPORT_LAYOUT_SCHEMA_VERSION,
     reportId: payload.reportId,
     status: ready.length > 0 ? "completed" : "failed",
     title: root.props.title,
     layout: root.props.layout,
-    digest: await reportDigest(payload),
+    digest,
     summary: {
       subjects: subjects.slice(0, 8),
       blockCount: payload.blocks.length,
@@ -475,7 +476,27 @@ export async function buildReportEnvelope(payload: ReportPayload, subjects: read
     },
     ...(ready.length > 0 ? {} : { error: { code: "REPORT_NO_READY_BLOCK" as const } }),
   };
-  return reportEnvelope.parse(envelope);
+}
+
+/** A SHA-256 hex digest always has 64 characters, so this stand-in gives the envelope its exact size. */
+const DIGEST_STAND_IN = "0".repeat(64);
+
+/**
+ * Whether `buildReportEnvelope(payload, subjects)` succeeds, decided synchronously so a host can ask in the step that
+ * writes: after `composeReportPayload` or `retryReportBlock` accepts and before the payload is stored. It checks the
+ * envelope that `buildReportEnvelope` builds, with a stand-in digest of the same length. A host refuses a payload whose
+ * envelope does not fit as `REPORT_PAYLOAD_LIMIT` (the report is too large) and stores nothing.
+ */
+export function reportEnvelopeFits(payload: ReportPayload, subjects: readonly string[]): boolean {
+  return reportEnvelope.safeParse(envelopeOf(payload, subjects, DIGEST_STAND_IN)).success;
+}
+
+/**
+ * Build the envelope for a stored report. `subjects` are short display codes chosen by the host. It throws for a
+ * payload whose envelope `reportEnvelopeFits` refuses; a host asks that before it stores the payload.
+ */
+export async function buildReportEnvelope(payload: ReportPayload, subjects: readonly string[]): Promise<ReportEnvelope> {
+  return reportEnvelope.parse(envelopeOf(payload, subjects, await reportDigest(payload)));
 }
 
 export function utf8Bytes(value: string): number {

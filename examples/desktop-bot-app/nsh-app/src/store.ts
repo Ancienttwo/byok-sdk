@@ -6,7 +6,7 @@ import { appInfo, batch, resource, setColorScheme, signal, untracked } from "nsh
 import type { WindowRef } from "nsh/desktop";
 import type { SaveBotParams } from "../../src/bridge/domains/k8.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
-import type { BotProfile } from "../../src/host/store/types.ts";
+import type { BotProfile, ReportRead } from "../../src/host/store/types.ts";
 import type { BotView, ConversationItem, ConversationView } from "../../src/host/conversation/view.ts";
 import type { DeviceParams, DeviceView, DreamingSetting, HostSettings } from "../../src/host/settings/types.ts";
 import type {
@@ -21,7 +21,7 @@ import { BridgeCallError, bridge, toBridgeCallError } from "./bridge.ts";
 
 export type AppearanceMode = "light" | "dark" | "system";
 export type InspectorTab = "activity" | "profile" | "memory";
-/** What the inspector shows: one of its tabs, or a widget's detail panel (DESIGN.md §12, #2702 D11). */
+/** What the inspector shows: one of its tabs, or the detail panel of a widget or a report (DESIGN.md §12, §22, #2702 D11). */
 export type InspectorPane = InspectorTab | "widget";
 export type SettingsPage = "general" | "device" | "agents" | "agents/pi" | "skills" | "mcp" | "updates" | "recovery";
 /** The window's one route (DESIGN.md §16). `gallery` exists in development builds only. */
@@ -571,16 +571,21 @@ export const route = () => routeSignal();
  */
 export const inspector = (): InspectorPane | null => (widgetDetailInInspector() ? "widget" : inspectorSignal());
 
+/** A transcript item that opens the detail panel: a widget (`w<n>`) or a report (`r<n>`). */
+export type DetailItem = Extract<ConversationItem, { kind: "widget" | "report" }>;
+
 /**
- * A widget's detail panel (#2702 D11): which widget and tab, whether Technical details is open, and the way back to the
- * card's Expand button. It closes through `open`, so its `Sheet` leaves with its opener still mounted; the transcript
- * forgets it when the widget leaves or the transcript unmounts.
+ * The detail panel of a widget or a report (#2702 D11, ADR-056 D8): which item (its transcript key, `w<n>` or `r<n>`)
+ * and tab, whether Technical details is open, the selected panel of each `tabs` node of a report by its element id,
+ * and the way back to the opener (Expand, Open report). It closes through `open`, so its `Sheet` leaves with its
+ * opener still mounted; the transcript forgets it when the item leaves or the transcript unmounts.
  */
 export interface WidgetDetail {
   readonly botId: string;
-  readonly widgetId: string;
+  readonly itemKey: string;
   readonly tab: PanelTab;
   readonly technical: boolean;
+  readonly reportTabs: Readonly<Record<string, string>>;
   readonly open: boolean;
   readonly restoreFocus: () => void;
 }
@@ -595,21 +600,24 @@ export const widgetDetailInInspector = () =>
   routeSignal().mode === "bots" &&
   windowWidthSignal() >= INSPECTOR_MIN_WINDOW_WIDTH;
 
-/** The widget item of the open detail panel, from the selected Bot's conversation (the inspector reads it here). */
-export function widgetDetailItem(): Extract<ConversationItem, { kind: "widget" }> | null {
+/** The item of the open detail panel, from the selected Bot's conversation (the inspector reads it here). */
+export function widgetDetailItem(): DetailItem | null {
   const detail = widgetDetailSignal();
   const conversation = k8View()?.conversation;
   if (detail === null || conversation === undefined || conversation.botId !== detail.botId) return null;
   return (
     conversation.items.find(
-      (item): item is Extract<ConversationItem, { kind: "widget" }> => item.kind === "widget" && item.id === detail.widgetId,
+      (item): item is DetailItem => (item.kind === "widget" || item.kind === "report") && item.key === detail.itemKey,
     ) ?? null
   );
 }
 
-/** Expand: opens the detail panel of `widgetId` on `tab`; `restoreFocus` gives the focus back to its opener on close. */
-export function openWidgetDetail(botId: string, widgetId: string, tab: PanelTab, restoreFocus: () => void): void {
-  widgetDetailSignal.set({ botId, widgetId, tab, technical: false, open: true, restoreFocus });
+/**
+ * Expand or Open report: opens the detail panel of the item `itemKey` on `tab`; `restoreFocus` gives the focus back to
+ * its opener on close.
+ */
+export function openWidgetDetail(botId: string, itemKey: string, tab: PanelTab, restoreFocus: () => void): void {
+  widgetDetailSignal.set({ botId, itemKey, tab, technical: false, reportTabs: {}, open: true, restoreFocus });
 }
 
 export function setWidgetDetailTab(tab: PanelTab): void {
@@ -618,6 +626,92 @@ export function setWidgetDetailTab(tab: PanelTab): void {
 
 export function setWidgetDetailTechnical(technical: boolean): void {
   widgetDetailSignal.update((current) => (current === null ? null : { ...current, technical }));
+}
+
+/** Selects the panel `panelId` of the report's `tabs` node `tabsId`. */
+export function setReportTab(tabsId: string, panelId: string): void {
+  widgetDetailSignal.update((current) =>
+    current === null ? null : { ...current, reportTabs: { ...current.reportTabs, [tabsId]: panelId } },
+  );
+}
+
+/** One report read (ADR-056 D7): which report at which rev the payload was asked for. */
+export interface ReportReadKey {
+  readonly botId: string;
+  readonly itemKey: string;
+  readonly rev: number;
+}
+
+const sameReportRead = (a: ReportReadKey | null, b: ReportReadKey | null) =>
+  a === b || (a !== null && b !== null && a.botId === b.botId && a.itemKey === b.itemKey && a.rev === b.rev);
+
+/** The report whose payload the full view shows; a new rev of it, or another report, reads again. */
+const reportRequestSignal = signal<ReportReadKey | null>(null, { equals: sameReportRead });
+
+/** A `k8.report` answer under the key it was read for. */
+export interface KeyedReportRead extends ReportReadKey {
+  readonly read: ReportRead;
+}
+
+/**
+ * The one cached `k8.report` read, by `(botId, itemKey, rev)` (ADR-056 D8). The full view asks for its report with
+ * `requestReport`; the value names its key, because the resource keeps the last value while the next one loads.
+ */
+export const reportRead = resource(
+  () => reportRequestSignal(),
+  async (key): Promise<KeyedReportRead> => ({
+    ...key,
+    read: await bridge.call("k8.report", { botId: key.botId, itemKey: key.itemKey }),
+  }),
+);
+
+/** Asks for the payload of `key`'s report; the same key again reads nothing. */
+export function requestReport(key: ReportReadKey): void {
+  reportRequestSignal.set(key);
+}
+
+/** The cached payload of `key`, or undefined while it loads, after a failure, or for another key. */
+export function reportPayloadOf(key: ReportReadKey): ReportRead | undefined {
+  const value = reportRead();
+  return value !== undefined && sameReportRead(value, key) ? value.read : undefined;
+}
+
+/** A block retry's state: running, or the bridge code of its refusal. */
+export interface ReportBlockRetry {
+  readonly running: boolean;
+  readonly error: string | null;
+}
+
+/** By `<itemKey>:<blockId>`. */
+const reportBlockRetriesSignal = signal<ReadonlyMap<string, ReportBlockRetry>>(new Map());
+
+export const reportBlockRetry = (itemKey: string, blockId: string): ReportBlockRetry | undefined =>
+  reportBlockRetriesSignal().get(`${itemKey}:${blockId}`);
+
+function setReportBlockRetry(key: string, state: ReportBlockRetry | null): void {
+  reportBlockRetriesSignal.update((current) => {
+    const next = new Map(current);
+    if (state === null) next.delete(key);
+    else next.set(key, state);
+    return next;
+  });
+}
+
+/**
+ * Runs one failed or unavailable block again (`k8.retryReportBlock`, ADR-056 D4). The answer is the report's rev; the
+ * conversation reads `k8.view` again, and its new rev reads the payload again.
+ */
+export async function retryReportBlock(botId: string, itemKey: string, blockId: string): Promise<void> {
+  const key = `${itemKey}:${blockId}`;
+  if (untracked(() => reportBlockRetriesSignal().get(key))?.running) return;
+  setReportBlockRetry(key, { running: true, error: null });
+  try {
+    await bridge.call("k8.retryReportBlock", { botId, itemKey, blockId });
+    setReportBlockRetry(key, null);
+    reloadK8View();
+  } catch (cause) {
+    setReportBlockRetry(key, { running: false, error: toBridgeCallError(cause).code });
+  }
 }
 
 /**
@@ -631,22 +725,49 @@ export function noteWidgetDetailFocus(inside: boolean): void {
 }
 
 /**
- * The one way the detail panel closes. The focus goes back to its card's Expand button (`RestoreFocus`, if that is
- * still mounted) when `handBack` is set, and when the focus was inside the panel, whose focused control unmounts with
- * it (DESIGN.md §12, #2702 D11). A close the user started elsewhere leaves the focus where it is.
+ * What closed the detail panel: its own Close button or the `Sheet`'s dismissal (`"close"`), closing the inspector it
+ * showed in (`"hide"`), or another inspector tab that replaced it (`{ tab }`).
  */
-function endWidgetDetail(handBack: boolean): void {
+type WidgetDetailEnd = "close" | "hide" | { readonly tab: InspectorTab };
+
+/**
+ * A request for the keyboard focus on an inspector tab: the tab that replaced the detail panel while the focus was
+ * inside it. The tab claims it once it mounts (`claimInspectorTabFocus`); a new request is a new object.
+ */
+const inspectorTabFocusSignal = signal<{ readonly tab: InspectorTab } | null>(null);
+let inspectorTabFocusClaimed: { readonly tab: InspectorTab } | null = null;
+
+/**
+ * True once per focus request for `tab`: the inspector tab that sees it (tracked, so a tab mounted after the request
+ * sees it too) takes the focus.
+ */
+export function claimInspectorTabFocus(tab: InspectorTab): boolean {
+  const request = inspectorTabFocusSignal();
+  if (request === null || request === inspectorTabFocusClaimed || request.tab !== tab) return false;
+  inspectorTabFocusClaimed = request;
+  return true;
+}
+
+/**
+ * The one way the detail panel closes (DESIGN.md §12, §22, #2702 D11). Its own Close gives the focus back to its
+ * card's opener (Expand, Open report: `RestoreFocus`, if that is still mounted). A close the user started elsewhere
+ * moves the focus only when it was inside the panel, whose focused control unmounts with it: closing the inspector
+ * gives it back to the opener, and another inspector tab takes it itself, as a tab list does (ARIA tabs pattern).
+ * Otherwise the focus stays where it is.
+ */
+function endWidgetDetail(end: WidgetDetailEnd): void {
   const current = untracked(() => widgetDetailSignal());
   if (current === null || !current.open) return;
   const focused = widgetDetailFocused;
   widgetDetailFocused = false;
   widgetDetailSignal.set({ ...current, open: false });
-  if (handBack || focused) current.restoreFocus();
+  if (end === "close" || (focused && end === "hide")) current.restoreFocus();
+  else if (focused && typeof end === "object") inspectorTabFocusSignal.set({ tab: end.tab });
 }
 
 /** The panel's Close button and the `Sheet`'s dismissal: closes the detail panel and gives the focus back to Expand. */
 export function closeWidgetDetail(): void {
-  endWidgetDetail(true);
+  endWidgetDetail("close");
 }
 
 /** Forgets the detail panel: its widget left the transcript, or the transcript unmounted. */
@@ -655,12 +776,13 @@ export function dropWidgetDetail(): void {
 }
 
 /**
- * Another inspector tab (`mod+alt+1..3`), or closing the inspector (`mod+alt+i`, Hide Inspector), replaces a detail
- * panel that shows there; with the focus inside it, the focus goes back to Expand, as from its Close button.
+ * Another inspector tab (`mod+alt+1..3`, the inspector's tabs), or closing the inspector (`mod+alt+i`, Hide
+ * Inspector), replaces a detail panel that shows there; with the focus inside it, the focus goes to that tab, or back
+ * to Expand as from its Close button when the inspector closes.
  */
-function leaveWidgetDetailInInspector(): void {
+function leaveWidgetDetailInInspector(end: Exclude<WidgetDetailEnd, "close">): void {
   if (!untracked(widgetDetailInInspector)) return;
-  endWidgetDetail(false);
+  endWidgetDetail(end);
 }
 
 /** Dismisses the first-run agent picker for the rest of the current session. */
@@ -768,7 +890,7 @@ export function toggleInspector(): void {
       return;
     }
     const open = untracked(inspector) !== null;
-    leaveWidgetDetailInInspector();
+    leaveWidgetDetailInInspector("hide");
     inspectorSignal.set(open ? null : "activity");
   });
 }
@@ -777,7 +899,7 @@ export function toggleInspector(): void {
 export function showInspectorTab(tab: InspectorTab): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
-    leaveWidgetDetailInInspector();
+    leaveWidgetDetailInInspector({ tab });
     inspectorSignal.set(tab);
   });
 }
@@ -1064,19 +1186,35 @@ function readPowerMessage(raw: unknown): string | null {
 }
 
 /**
+ * Every write of the mirrored Host state and the start's outcome goes through here. Once the app runs again
+ * (`hostReady`), an update failure whose recovery left it stopped is over: it clears with its recovery code, so Settings ›
+ * Updates and the Host state screen agree (#2704). A start that fails again leaves it; a corrupted install keeps its
+ * repair, which a running Host does not undo.
+ */
+function mirrorHost(write: () => void): void {
+  batch(() => {
+    write();
+    if (!untracked(hostReady)) return;
+    const view = untracked(updateViewSignal);
+    if (view.failure === null || view.failure.recoveryCode === null || isCorruptedInstall(view.failure)) return;
+    updateViewSignal.set({ ...view, failure: null });
+  });
+}
+
+/**
  * Subscribes the store's mirror signals to the Rust singleton supervisor and registers
  * native desktop quit hooks. Returns one idempotent cleanup callback.
  */
 export function connectShell(): () => void {
   const initialState = ByokShell.state() as SupervisedHostState | null;
   if (initialState !== null) {
-    liveHostStateSignal.set(initialState);
+    mirrorHost(() => liveHostStateSignal.set(initialState));
   }
   powerErrorSignal.set(readPowerMessage(ByokShell.powerError()));
 
   const stopHooks = ByokShell.installQuitHooks();
   const stopState = ByokShell.onState((next) => {
-    liveHostStateSignal.set((next as SupervisedHostState | null) ?? null);
+    mirrorHost(() => liveHostStateSignal.set((next as SupervisedHostState | null) ?? null));
   });
   const stopHint = ByokShell.onStateHint(() => {
     stateHintCountSignal.update((count) => count + 1);
@@ -1106,10 +1244,12 @@ export async function startShell(): Promise<void> {
   shellStartSignal.set({ status: "pending" });
   try {
     const result = (await ByokShell.start(appInfo().version)) as { readonly state: SupervisedHostState | null };
-    if (result.state !== null) {
-      liveHostStateSignal.set(result.state);
-    }
-    shellStartSignal.set({ status: "started" });
+    mirrorHost(() => {
+      if (result.state !== null) {
+        liveHostStateSignal.set(result.state);
+      }
+      shellStartSignal.set({ status: "started" });
+    });
   } catch (error) {
     shellStartSignal.set({ status: "failed", error: toBridgeCallError(error) });
   }
@@ -1235,6 +1375,9 @@ export interface UpdateFailure {
   readonly hostRecovered: boolean;
   readonly recoveryCode: string | null;
 }
+
+/** A corrupted install can come with recovery fields too. It must never offer a restart. */
+export const isCorruptedInstall = (failure: UpdateFailure) => failure.code === "update_install_corrupted";
 
 export type UpdateStep = "check" | "stage" | "discard" | "install" | "restart";
 
