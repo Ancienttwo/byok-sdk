@@ -78,7 +78,7 @@ ADR-052 D2 把 `nsh.json` 的 `capabilities` 固定为 `application` 加只允�
 
 | 约束 | 保护的不变量 | 下游怎么在约束内做同一件事 |
 |---|---|---|
-| `nsh.json` `capabilities` 必须等于 §2 D1 的集合；ADR-052 D2 的永久禁止项不变 | QuickJS VM 与 Shell 同进程，VM 的权限是进程内唯一的边界（ADR-052 D2）；每多一项能力都由 ADR 记录理由 | 需要新能力时先写修订本 ADR 的 ADR，同一个 PR 修改 `nsh.json`、`capabilities.expected.json` 与 `D2_DECLARED_CAPABILITIES` |
+| `nsh.json` `capabilities` 必须等于 §2 D1 的集合；ADR-052 D2 的永久禁止项不变 | QuickJS VM 与 Shell 同进程，VM 的权限是进程内唯一的边界（ADR-052 D2）；每多一项能力都由 ADR 记录理由 | 需要新能力时先写修订本 ADR 的 ADR，同一个 PR 修改 `nsh.json`、`capabilities.expected.json` 与 `scripts/nsh.mjs` 的 `DECLARED_CAPABILITIES` |
 | `Notifications` 只用 `setBadge`，不发系统通知、不请求通知权限、不听通知点击、不启用 `Push` | 应用内容（模型输出、审批摘要、Bot 名称）从不离开窗口出现在系统通知中心或锁屏上；应用从不弹系统授权框 | 需要提醒用户时用角标数字（以及 Bot 列表徽标、托盘待审批行），点开窗口再看内容；确需系统通知的下游另写 ADR，说明哪些文字可以出现在通知里 |
 | 角标数只来自 `totalPendingApprovals()`，0 时清除 | 一个数、三处显示（Bot 列表、托盘、角标）始终一致（DESIGN.md §17） | 改变「要你处理」的范围时改 Host 的 `BotView.pendingApprovals`（或 store 里这一个求和），三处一起变 |
 | `setBadge` 失败静默 | 角标是辅助；平台不支持（Linux 多数 dock、Windows 小任务栏按钮）时不打扰用户 | 关键信息放在窗口内（Bot 列表、托盘），不只依赖角标 |
@@ -94,5 +94,5 @@ ADR-052 D2 把 `nsh.json` 的 `capabilities` 固定为 `application` 加只允�
 
 ## 5. 后果
 
-- 残余风险：TSX VM 拿到剪贴板读取能力。与 ADR-052 D2 已承接的同进程攻击面一样，只能靠代码约束（§2 D4 的 release bundle 检查）而不能靠能力层阻止；被攻破的 VM 可以读剪贴板。
+- 残余风险：TSX VM 拿到剪贴板读取能力。与 ADR-052 D2 已承接的同进程攻击面一样，只能靠代码约束（§2 D4 的 release bundle 检查）而不能靠能力层阻止；被攻破的 VM 可以读剪贴板。Owner 于 2026-12-04 知悉这一点后确认开启 `clipboard`，接受该残余风险（[#2704 决议](https://github.com/Ancienttwo/byok-sdk/issues/2704)）。
 - 角标在 macOS 不需要系统授权；在 Windows 小任务栏按钮或多数 Linux 桌面上看不到，Bot 列表与托盘仍显示同一个数。
