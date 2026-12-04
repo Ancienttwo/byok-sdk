@@ -6,6 +6,7 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { CardConnector } from '@byok-sdk/bot-collaboration/host-kit';
 import type { SessionConfig } from '../../effects/protocol.ts';
+import { browserSessionName, runtimeRoot } from '../../effects/private-dir.ts';
 import type { HostStore } from '../store/store.ts';
 import { effectsConnector, type CardPort } from './connector.ts';
 import { effectsOffer, type EffectsOffer } from './offer.ts';
@@ -24,6 +25,11 @@ export function effectsLayout(hostStorageRoot: string) {
     profileDir: (botId: string) => path.join(bot(botId), 'profile'),
     browserStateDir: (botId: string) => path.join(bot(botId), 'run'),
     desktopStateDir: path.join(root, 'desktop', 'run'),
+    /** The browser's short socket and temp dir (protocol.ts `runtimeDir`): under `/tmp` on POSIX, removed with the session. */
+    browserRuntimeDir: (botId: string) => {
+      const short = runtimeRoot(hostStorageRoot);
+      return short === undefined ? path.join(bot(botId), 'run', 'rt') : path.join(short, browserSessionName(botId));
+    },
   };
 }
 
@@ -141,6 +147,7 @@ export class EffectsService {
   async #forget(botId: string): Promise<void> {
     await this.#sessions.end({ kind: 'browser', botId }, 'The Bot was archived');
     await rm(this.#layout.botDir(botId), { recursive: true, force: true });
+    await rm(this.#layout.browserRuntimeDir(botId), { recursive: true, force: true });
     this.#bound().store.deleteShots(botId);
   }
 
@@ -155,8 +162,9 @@ export class EffectsService {
       const browser = this.#settings.browser;
       if (!browser) throw new Error('Browser operations are not set up on this device');
       return {
-        backend: 'agent-browser', executable: browser.agentBrowser, chromeExecutable: browser.chrome, session: `bot-${key.botId}`,
+        backend: 'agent-browser', executable: browser.agentBrowser, chromeExecutable: browser.chrome, session: browserSessionName(key.botId),
         profileDir: this.#layout.profileDir(key.botId), stateDir: this.#layout.browserStateDir(key.botId),
+        runtimeDir: this.#layout.browserRuntimeDir(key.botId),
       };
     }
     const desktop = this.#settings.desktop;

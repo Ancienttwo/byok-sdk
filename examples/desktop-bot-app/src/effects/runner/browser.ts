@@ -15,6 +15,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { McpStdioClient, McpToolResult } from './mcp-client.ts';
 import { backendEnvironment, stateDirectories } from './environment.ts';
+import { ensurePrivateDir } from '../private-dir.ts';
 import { BROWSER_RUN, browserRunDraft, SESSION_IDLE_MS, type BrowserRunDraft, type BrowserSessionConfig, type BrowserStep } from '../protocol.ts';
 import { callTool, imageOf, startBackend, StepFailure, TOOL_TIMEOUT_MS, type EffectSession, type RawShot, type StartRefusal } from './session.ts';
 
@@ -86,13 +87,18 @@ function responseError(result: McpToolResult): string {
 export async function startBrowserSession(config: BrowserSessionConfig, platform: NodeJS.Platform = process.platform):
   Promise<EffectSession<BrowserRunDraft, BrowserStep> | StartRefusal> {
   if (!SESSION_NAME.test(config.session)) return { code: 'backend_failed', message: 'the session name is not one agent-browser accepts' };
-  const socketDir = path.join(config.stateDir, 's');
+  // The Host made runtimeDir private; check again before a socket goes there (POSIX: it sits under the shared /tmp).
+  try { ensurePrivateDir(config.runtimeDir, { platform }); } catch (error) {
+    return { code: 'backend_failed', message: `the runtime directory is unusable: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  const socketDir = path.join(config.runtimeDir, 's');
+  const tmpDir = path.join(config.runtimeDir, 't');
   // agent-browser puts the socket at <dir>/namespaces/<namespace>/run/<session>.sock; refuse up front rather than on the first open.
   const socketPath = path.join(socketDir, 'namespaces', config.session, 'run', `${config.session}.sock`);
   if (platform !== 'win32' && Buffer.byteLength(socketPath) > SOCKET_PATH_MAX_BYTES) {
     return { code: 'backend_failed', message: `the browser socket path would be ${Buffer.byteLength(socketPath)} bytes, over the ${SOCKET_PATH_MAX_BYTES}-byte limit` };
   }
-  for (const dir of [config.stateDir, config.profileDir, socketDir, ...stateDirectories(config.stateDir, platform)]) {
+  for (const dir of [config.stateDir, config.profileDir, socketDir, tmpDir, ...stateDirectories(config.stateDir, platform)]) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
   const configFile = path.join(config.stateDir, 'browser-config.json');
@@ -113,7 +119,7 @@ export async function startBrowserSession(config: BrowserSessionConfig, platform
     command: config.executable,
     args: ['mcp', '--config', configFile],
     cwd: config.stateDir,
-    env: backendEnvironment({ stateDir: config.stateDir, platform, set: { AGENT_BROWSER_SOCKET_DIR: socketDir } }),
+    env: backendEnvironment({ stateDir: config.stateDir, platform, set: { AGENT_BROWSER_SOCKET_DIR: socketDir, ...(platform === 'win32' ? {} : { TMPDIR: tmpDir }) } }),
   }, { name: 'agent-browser', tools: Object.values(BROWSER_TOOLS) });
   if ('code' in started) return started;
   return new BrowserSession(started.client, started.version, path.join(config.stateDir, 'shot.png'));

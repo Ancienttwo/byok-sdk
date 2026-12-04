@@ -49,6 +49,7 @@ export function browserConfig(backend: FakeBackend): BrowserSessionConfig {
   return {
     backend: 'agent-browser', executable: backend.executable, chromeExecutable: '/opt/chrome-for-testing/chrome',
     session: 'bot-b1', profileDir: path.join(backend.root, 'bot-b1', 'profile'), stateDir: path.join(backend.root, 'bot-b1', 'run'),
+    runtimeDir: path.join(backend.root, 'rt-b1'),
   };
 }
 

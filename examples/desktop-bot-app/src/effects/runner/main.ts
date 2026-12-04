@@ -20,7 +20,7 @@ const path = z.string().min(1).max(4_096);
 const sessionConfigSchema = z.discriminatedUnion('backend', [
   z.strictObject({
     backend: z.literal('agent-browser'), executable: path, chromeExecutable: path, session: z.string().min(1).max(64),
-    profileDir: path, stateDir: path,
+    profileDir: path, stateDir: path, runtimeDir: path,
   }),
   z.strictObject({ backend: z.literal('agent-desktop'), executable: path, stateDir: path }),
 ]) satisfies z.ZodType<SessionConfig>;

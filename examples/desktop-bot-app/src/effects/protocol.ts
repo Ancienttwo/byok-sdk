@@ -137,7 +137,7 @@ export function desktopRunDraft(basedOnChoices: readonly string[] = [BASED_ON_FR
     type: 'object', additionalProperties: false, required: ['basedOn', 'app', 'steps'],
     properties: {
       basedOn: basedOn(basedOnChoices),
-      app: str(APP_MAX_LENGTH, 'macOS bundle id or Windows executable name'),
+      app: str(APP_MAX_LENGTH, 'the application name, as the system shows it, for example Notes'),
       steps: { type: 'array', minItems: 1, maxItems: STEPS_MAX, items: { oneOf: [
         step('focus'), step('click', { ref }), step('type', { text: str(TEXT_MAX_LENGTH) }),
         step('press', { chord: { enum: DESKTOP_CHORDS } }), scroll, wait, step('observe'),
@@ -155,12 +155,22 @@ export interface BrowserSessionConfig {
   readonly executable: string;
   /** Absolute path of the registered Chrome for Testing executable. */
   readonly chromeExecutable: string;
-  /** `bot-<botId>`: the agent-browser session and namespace. */
+  /**
+   * `b` and the first 16 hex digits of sha256(botId): the agent-browser session and namespace. A hash, not the botId
+   * itself, so the daemon socket path below fits the platform limit whatever the botId's length.
+   */
   readonly session: string;
   /** `<hostStorageRoot>/host/effects/browser/bot-<botId>/profile`: one profile per Bot, deleted with the Bot. */
   readonly profileDir: string;
-  /** `<hostStorageRoot>/host/effects/browser/bot-<botId>/run`: HOME, TMPDIR and socket dir of the backend. */
+  /** `<hostStorageRoot>/host/effects/browser/bot-<botId>/run`: HOME, the config file and the cwd of the backend. */
   readonly stateDir: string;
+  /**
+   * The backend's socket dir and TMPDIR. A unix socket path must fit in 104 bytes on macOS (108 on Linux), and both the
+   * agent-browser daemon socket and Chrome's singleton socket live here, so on POSIX it is a short private directory:
+   * `/tmp/byok-<uid>-<8 hex of the Host storage root>/<session>`, mode 0700, owned by the user, never a symlink
+   * (`ensurePrivateDir`). On Windows (named pipes, no such limit) it is `<stateDir>/rt`.
+   */
+  readonly runtimeDir: string;
 }
 export interface DesktopSessionConfig {
   readonly backend: 'agent-desktop';

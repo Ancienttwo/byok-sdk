@@ -7,6 +7,7 @@
  * its backend's settings change, and when the Host closes; then its whole group ends. Nothing here outlives the Host.
  */
 import { mkdir } from 'node:fs/promises';
+import { ensurePrivateDir } from '../../effects/private-dir.ts';
 import { DEVICE_CONCURRENCY } from '@byok-sdk/bot-collaboration/host-kit';
 import {
   SESSION_IDLE_MS, type BrowserRunDraft, type DesktopRunDraft, type HostToRunner, type RunnerToHost, type RunReport, type SessionConfig,
@@ -218,7 +219,10 @@ export class EffectSessions {
     try {
       config = this.#options.config(session.key);
       await mkdir(config.stateDir, { recursive: true, mode: 0o700 });
-      if (config.backend === 'agent-browser') await mkdir(config.profileDir, { recursive: true, mode: 0o700 });
+      if (config.backend === 'agent-browser') {
+        await mkdir(config.profileDir, { recursive: true, mode: 0o700 });
+        ensurePrivateDir(config.runtimeDir, { parentToo: true });
+      }
     } catch (error) {
       await this.#finish(session, error instanceof Error ? error.message : String(error));
       return false;

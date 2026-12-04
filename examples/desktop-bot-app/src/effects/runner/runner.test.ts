@@ -84,7 +84,8 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner', () => {
       // Variables the platform's sh/node set for every process.
       && !['PWD', 'SHLVL', '_', 'OLDPWD'].includes(name))).toEqual([]);
     expect(env.HOME!.startsWith(config.stateDir)).toBe(true);
-    expect(env.AGENT_BROWSER_SOCKET_DIR!.startsWith(config.stateDir)).toBe(true);
+    expect(env.AGENT_BROWSER_SOCKET_DIR).toBe(path.join(config.runtimeDir, 's'));
+    expect(env.TMPDIR).toBe(path.join(config.runtimeDir, 't'));
     // No call ever names a session, namespace or any other per-call override.
     for (const call of backend.calls()) {
       expect(Object.keys(call.arguments).filter(key => !['url', 'selector', 'text', 'values', 'key', 'direction', 'path', 'interactive', 'compact', 'timeoutMs'].includes(key))).toEqual([]);

@@ -13,6 +13,7 @@ import type { HostContext } from '../domains.ts';
 import { createEffectsDomain } from './domain.ts';
 import { UNTRUSTED_NOTICE } from './report.ts';
 import { runnerEnvironment } from './runner-process.ts';
+import { browserSessionName } from '../../effects/private-dir.ts';
 import { EffectsService, effectsLayout, type EffectsServiceOptions } from './service.ts';
 import { checkExecutable, effectsSettingsFile, effectsSettingsStore, EffectsSettingsDamagedError, type ExecutableProbe } from './settings.ts';
 import type { EffectsSettings } from './types.ts';
@@ -175,8 +176,10 @@ it('runs a card from fresh, settles a model result with untrusted observations, 
   const layout = effectsLayout(f.root);
   expect((await events(f)).find(event => event.event === 'open')!.config).toEqual({
     backend: 'agent-browser', executable: SETTINGS.browser!.agentBrowser, chromeExecutable: SETTINGS.browser!.chrome,
-    session: 'bot-writer', profileDir: layout.profileDir('writer'), stateDir: layout.browserStateDir('writer'),
+    session: browserSessionName('writer'), profileDir: layout.profileDir('writer'), stateDir: layout.browserStateDir('writer'),
+    runtimeDir: layout.browserRuntimeDir('writer'),
   });
+  expect(browserSessionName('writer')).toMatch(/^b[0-9a-f]{16}$/);
   expect((await stat(layout.profileDir('writer'))).isDirectory()).toBe(true);
 
   // The second card continues on the same session from the first card's observation.
@@ -379,6 +382,13 @@ it('derives every session directory under the Host storage root', () => {
     path.join('/data/host-root', 'host', 'effects', 'browser', 'bot-writer', 'run'),
     path.join('/data/host-root', 'host', 'effects', 'desktop', 'run'),
   ]);
+  // The browser's sockets sit in a short private directory, so the daemon socket path fits macOS's 104-byte limit.
+  const runtime = layout.browserRuntimeDir('writer');
+  if (process.platform !== 'win32') {
+    expect(runtime).toMatch(/^\/tmp\/byok-\d+-[0-9a-f]{8}\/b[0-9a-f]{16}$/);
+    const session = browserSessionName('writer');
+    expect(Buffer.byteLength(path.join(runtime, 's', 'namespaces', session, 'run', `${session}.sock`))).toBeLessThanOrEqual(103);
+  }
 });
 
 it('serves the effects bridge methods and refuses malformed params', async () => {

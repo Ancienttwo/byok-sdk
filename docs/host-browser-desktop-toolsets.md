@@ -27,12 +27,12 @@ The Host offers two `confirmable_action` branches. Each draft is a closed schema
 | Field | Values |
 | --- | --- |
 | `basedOn` | The Host's latest desktop observation id, or `fresh`. |
-| `app` | The target app: a macOS bundle id or a Windows executable name, at most 100 characters. |
+| `app` | The target app by name, as agent-desktop matches it (`--app Finder`), at most 100 characters. agent-desktop matches an application name, not a macOS bundle id; ADR-058 D2's bundle id wording is superseded by what the backend accepts, and the Windows form is checked on hardware in the G4 acceptance. |
 | `steps` | 1 to 12 of: `focus`, `click { ref }`, `type { text }` (at most 150 characters), `press { chord }`, `scroll { direction }`, `wait { ms }` (at most 10,000), `observe`. |
 
 `chord` takes one of `enter`, `tab`, `shift+tab`, `escape`, `backspace`, `delete`, `space`, `up`, `down`, `left`, `right`, `home`, `end`, `page_up`, `page_down`, `select_all` and `undo`. The runner maps `select_all` and `undo` to Cmd on macOS and Ctrl on Windows. No chord reaches the clipboard, and no step starts a command or opens a file.
 
-A `ref` is the element id the backend printed in an observation, at most 16 characters, for example `e12` (browser) or `@s8f3k2p9:e1` (desktop). The text limits are this small because a draft's worst-case size must stay within K8's 16 KiB bound for a confirmable-action draft, which counts 6 bytes per code point, and a 12-step draft must fit. [Draft bound](spec.md#bot-turn-outcome-fragments-and-routine-time-points)
+A `ref` is the element id the backend printed in an observation, at most 32 characters, for example `e12` (browser) or `@s8f3k2p9:e1` (desktop; agent-desktop snapshot ids run to 13 base-36 digits). The text limits are this small because a draft's worst-case size must stay within K8's 16 KiB bound for a confirmable-action draft, which counts 6 bytes per code point, and a 12-step draft must fit. [Draft bound](spec.md#bot-turn-outcome-fragments-and-routine-time-points)
 
 Both branches have a 15-minute run deadline, counted from the claim, so it includes the wait behind an earlier card of the same session. One run has 5 minutes from its first step and stops with `run_budget` after that. To do more than 12 steps, the model proposes another card after reading the result of this one, and the owner confirms each card.
 
@@ -72,7 +72,7 @@ A session is one runner process and the tool processes it starts, in their own p
 
 ## Browser profiles
 
-Each Bot has its own browser profile under the Host storage root, and its agent-browser session and namespace are `bot-<botId>`. The isolation comes from the runner building these arguments and from the separate profile directory, not from a naming convention.
+Each Bot has its own browser profile under the Host storage root, and its agent-browser session and namespace are `b` followed by 16 hex digits of the SHA-256 of the botId. The ADR's `bot-<botId>` is hashed because the daemon socket path `<socket dir>/namespaces/<namespace>/run/<session>.sock` must fit in 104 bytes on macOS; for the same reason the socket dir and the browser's TMPDIR are a short private directory `/tmp/byok-<uid>-<8 hex>/<session>` (mode 0700, owned by the user, never a symlink, checked by both the Host and the runner). The isolation comes from the runner building these arguments and from the separate profile directory, not from a naming convention.
 
 - A profile starts empty. It imports no cookies from the user's Chrome, does not auto-connect to the user's browser and holds no saved login.
 - Cookies a Bot's own browsing leaves stay in that Bot's profile. Deleting the Bot deletes the profile.

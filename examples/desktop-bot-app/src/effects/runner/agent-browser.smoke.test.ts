@@ -22,7 +22,7 @@ describe.skipIf(!executable || !chromeExecutable)('byok-effects-runner with agen
     try {
       expect(await runner.open({
         backend: 'agent-browser', executable: executable!, chromeExecutable: chromeExecutable!, session: 'bot-smoke',
-        profileDir: path.join(root, 'profile'), stateDir: path.join(root, 'run'),
+        profileDir: path.join(root, 'profile'), stateDir: path.join(root, 'run'), runtimeDir: path.join(root, 'rt'),
       })).toMatchObject({ type: 'ready', backend: 'agent-browser' });
       const report = await runner.run('browser_run', { basedOn: 'fresh', origins: ['https://example.com'], steps: [{ op: 'open', url: 'https://example.com/' }, { op: 'observe' }] });
       expect(report.outcome, JSON.stringify(report.steps)).toBe('completed');
