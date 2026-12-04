@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "37657d5286d362c0b9efc7abdcc0a984483e6ec3e7597f0bd094e706f9c8768f"
+    "snapshotSha256": "c530d3f8ad26e6f05654fcdfb110126aeb07e8e7cb53b79cffdaba20d16258e8"
   },
   "configFields": {
     "status": "tracked",
@@ -311,6 +311,20 @@
         "export:@byok-sdk/bot-collaboration/testing#VectorCardStart",
         "store:bot-collaboration-ledger"
       ]
+    },
+    {
+      "id": "k8-offer-draft-choices",
+      "impact": "additive",
+      "summary": "@byok-sdk/bot-collaboration BotCollaboration.setOffer replaces the outcome offer for Turns frozen after it; a confirmed card whose action the new offer lacks fails with no start. BotOptions.draftChoices and SyncOptions.draftChoices give each Bot its own values of a top-level draft enum (ADR-058 D2 basedOn) in the schema its Turns freeze, checked by applyDraftChoices (1 to DRAFT_CHOICE_VALUES_MAX distinct strings of 1 to DRAFT_CHOICE_MAX_LENGTH characters); outcomeSchema takes them as its last argument.",
+      "migration": "docs/spec.md#k8-confirmation-card-connector-adr-058-d4",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#DRAFT_CHOICE_MAX_LENGTH",
+        "export:@byok-sdk/bot-collaboration/host-kit#DRAFT_CHOICE_VALUES_MAX",
+        "export:@byok-sdk/bot-collaboration/host-kit#DraftChoices",
+        "export:@byok-sdk/bot-collaboration/host-kit#applyDraftChoices",
+        "export:@byok-sdk/bot-collaboration/host-kit#outcomeSchema",
+        "export:@byok-sdk/bot-collaboration/rules#SyncOptions"
+      ]
     }
   ],
   "changes": [
@@ -403,6 +417,31 @@
       "entry": "k8-two-phase-connector"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#DRAFT_CHOICE_MAX_LENGTH",
+      "change": "added",
+      "entry": "k8-offer-draft-choices"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#DRAFT_CHOICE_VALUES_MAX",
+      "change": "added",
+      "entry": "k8-offer-draft-choices"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#DraftChoices",
+      "change": "added",
+      "entry": "k8-offer-draft-choices"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#applyDraftChoices",
+      "change": "added",
+      "entry": "k8-offer-draft-choices"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#outcomeSchema",
+      "change": "changed",
+      "entry": "k8-offer-draft-choices"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#runDeadlineOf",
       "change": "added",
       "entry": "k8-two-phase-connector"
@@ -446,6 +485,11 @@
       "item": "export:@byok-sdk/bot-collaboration/rules#RUN_DEADLINE_MIN_MS",
       "change": "added",
       "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#SyncOptions",
+      "change": "changed",
+      "entry": "k8-offer-draft-choices"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#cancelCardRun",

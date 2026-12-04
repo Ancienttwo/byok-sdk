@@ -5050,6 +5050,26 @@ so an external effect of unknown length never holds the K8 pass
 - The card run fields are K8 ledger format 5. A ledger of an earlier format is
   refused at open (`host_store_format_unsupported`) and created again; there is
   no migrator. The hosted example's store version is 4 for the same change.
+- The local Host replaces its outcome offer at run time with
+  `setOffer(offer)` (#2714), for example when the owner registers or removes
+  the backend of `browser_run` or `desktop_run`. It checks the offer as the
+  constructor does and refuses a bad one with no change. The offer applies to
+  Turns frozen after it; a frozen schema never changes. A card claims its run
+  deadline from the current offer, so a confirmed card whose action the offer
+  no longer has fails with no start.
+- Each browser and desktop draft has a required `basedOn` whose values differ
+  by Bot (ADR-058 D2), so the static offer declares it as `{ enum: ['fresh'] }`
+  and `BotOptions.draftChoices(botId)` gives each Bot's values: its session's
+  latest observation id and `fresh`, or only `fresh` (#2714). When a Turn's
+  outcome schema freezes, the sync reads the choices of the Turn's Bot and puts
+  each named top-level draft property's values in place of its static `enum`,
+  in that frozen schema only. A choice names an offered action and a
+  top-level property its draft declares as a string `enum`, with 1 to 8
+  distinct strings of 1 to 64 characters (`applyDraftChoices`); anything else
+  is a Host error that fails the pass. The frozen schema is composed with the
+  choices, so a draft over its 16 KiB cap is a Host error too, and a schema
+  over budget blocks its Turn with `schema_over_budget` as before. The hosted
+  example passes no choices.
 
 ## K8 Bot dreaming (#1475)
 

@@ -4,7 +4,7 @@ import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { json, type SealedRoutineRef, type Turn } from './turn.js';
 import { BOT_REPLY_MAX_BYTES, type IntentFacts, type Publish } from './delegation.js';
 import { CurrentRequestTooLargeError } from './history.js';
-import { outcomeSchema, promptActions, type ContextBot, type ContextRoutine, type ContextState, type CheckedOffer } from './schema.js';
+import { outcomeSchema, promptActions, type ContextBot, type ContextRoutine, type ContextState, type CheckedOffer, type DraftChoices } from './schema.js';
 import { botTurnInstruction, type BotHistoryState, type ContextTurn, type InstructionLimits } from './context.js';
 import { admitBotToolsets, inactive } from './team.js';
 import { publishSettled, seatSettled, type RoomMessage, type Seat } from './rooms.js';
@@ -118,6 +118,11 @@ export interface SyncOptions<R extends ContextRoutine> {
   routines: readonly R[];
   /** Policy: the Host's outcome offer (#881), checked by `outcomeOffer`. Absent: default, every action, the default time zones and `send_message`. */
   offer?: CheckedOffer;
+  /**
+   * Policy: the Bot's draft choices (ADR-058 D2), read when one of its Turns freezes and checked by `applyDraftChoices`.
+   * Synchronous; a throw or a bad value fails the sync. Absent: each draft keeps its static enums.
+   */
+  draftChoices?(botId: string): DraftChoices;
   /** Capability: the template of a sealed routine version (#953). Absent: refused, the Host keeps no sealed routine, so a sealed Turn fails. */
   sealedTemplate?(routine: SealedRoutineRef): SealedRoutineTemplate | undefined;
 }
@@ -239,7 +244,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   if (options.roomHistoryMode && turn.source === 'room_slot' && !room) return undefined;
   let schema: ResultSchema, frozen: ReturnType<typeof botTurnInstruction>;
   try {
-    schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer);
+    schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.draftChoices?.(turn.botId));
     frozen = botTurnInstruction(state, turn, options.limits, options.routines, history?.rows, room?.rows, promptActions(schema, options.offer));
   } catch (error) {
     if (error instanceof BotTurnOutcomeSchemaError && error.code === 'schema-over-budget') {
@@ -297,7 +302,7 @@ function freezeSealed<E extends FreezeExecution, R extends ContextRoutine>(state
   if (!template) return fail(SEALED_ROUTINE_TEMPLATE_MISSING);
   if (template.agentRef.agentId !== current?.agentId || template.agentRef.profileRevision !== current.profileRevision) return fail(SEALED_ROUTINE_AGENT_CHANGED);
   let schema: ResultSchema;
-  try { schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer); }
+  try { schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.draftChoices?.(turn.botId)); }
   catch (error) {
     if (!(error instanceof BotTurnOutcomeSchemaError) || error.code !== 'schema-over-budget') throw error;
     blockTurn(state, turn, 'schema_over_budget', `Outcome schema over budget: ${error.message}`, publish);
