@@ -260,7 +260,7 @@ AiphaBee D8（L1 由 byok-sdk 发布）已按 D2 落地；`REPORT_LIMITS` 已随
 
 1. **L1（`@byok-sdk/protocol/report-layout`）**（已完成）：`report-layout.ts` 与 `report-layout-numbers.ts`；AiphaBee 的黄金夹具与测试逐字放入 `src/__tests__`，加上冻结时商定的 `binding_unavailable`，全部通过；`z.toJSONSchema` 黄金文件测试；按 D2 更新 `exports`、`tsup` 入口、`api-surface/entries.json` 与 `protocol.d.ts`、README 入口表、`upgrade-manifest.json` 与 `docs/spec.md`；`check:api-surface`、`check:upgrade-manifest`、`check:version-authority`、`check:release-graph` 通过。
 2. **Host**（已完成）：`compose_report` 工具、四个扩展点接口与默认实现、store schema 6 迁移、`report` 条目投影、`k8.report` 与 `k8.retryReportBlock`、`bridgeVersion` 加 1。同一个切片把 ADR-053 的 `WidgetErrorCode`（`src/widgets/types.ts:46-56`）改为大写（O10），所有用处、fixture 与测试一次改完，不做映射。测试覆盖：`REPORT_SPEC_INVALID`、`REPORT_NARRATIVE_UNSUPPORTED_NUMBER`、`REPORT_PAYLOAD_LIMIT`、`REPORT_TURN_LIMIT`、`WIDGET_TASK_INACTIVE`；`block_ref_*` 的每种情形（其他 Turn、其他 Bot、已折叠、模型填写的种类、交互组件、`tabs`、`kind` 与组件不符、重复引用）；白名单（四舍五入、`%`、倍、x、万、亿、bn、m、k，豁免项）；跨 Turn `replaces` 后研报内容不变；载荷与信封上限；`maxBlocks` 不大于 `widgetsPerTurn`；D4 的 `RETRY_SCENARIO` 验收、尝试上限、并发与幂等；默认注册表的重试得到 `binding_unavailable`。测试位置：
-   - `src/host/reports/reports.test.ts`：L1 黄金夹具经 `compose_report` 与重试路径、各错误码、`block_ref_*`、白名单、禁词、上限、迁移与 schema 7 的拒绝，以及运行时代码不引用 `report-layout/testing` 的边界检查。
+   - `src/host/reports/reports.test.ts`：L1 黄金夹具经 `compose_report` 与重试路径、各错误码、`block_ref_*`、白名单、禁词、上限、迁移与 schema 7 的拒绝。运行时代码不引用 `report-layout/testing` 的边界检查只有一份，在 protocol 的 `report-layout-testing-boundary.test.ts`，它扫描全部 workspace，包括两个桌面运行时。
    - `src/host/widgets/widgets.test.ts`：经真实 Host 与 MCP 子进程调用 `compose_report`，`k8.view`、`k8.report` 与 `k8.retryReportBlock`。
    - `src/host/k8/conversation.test.ts`：研报条目的位置与折叠，以及迁移到 6。
    - `src/bridge/bridge.test.ts`：契约中的两个新方法与版本 9。

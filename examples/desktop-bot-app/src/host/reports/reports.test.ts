@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -684,22 +684,5 @@ describe('the store\'s reports table (schema 6)', () => {
     }
     db.prepare('UPDATE reports SET payload = ?, items = ? WHERE id = 1').run(payload, '[{"ref":"x"}]');
     expect(() => store.reports(WRITER.id)).toThrow(StoreFormatError);
-  });
-});
-
-describe('the L1 testing entry', () => {
-  it('is imported by tests only', async () => {
-    const offenders: string[] = [];
-    const visit = async (entry: string): Promise<void> => {
-      const children = await readdir(entry, { withFileTypes: true }).catch(() => undefined);
-      if (children === undefined) {
-        const runtime = /\.(?:ts|tsx|mts)$/.test(entry) && !/\.test\.tsx?$/.test(entry);
-        if (runtime && (await readFile(entry, 'utf8')).includes('report-layout/testing')) offenders.push(entry);
-        return;
-      }
-      for (const child of children) if (child.name !== 'node_modules') await visit(path.join(entry, child.name));
-    };
-    for (const entry of ['src', 'nsh-app/src', 'nsh-app/App.tsx']) await visit(path.resolve(entry));
-    expect(offenders).toEqual([]);
   });
 });
