@@ -137,7 +137,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
   - `summary.asOf`：L1 取各 `ready` 尝试 `asOf` 中最早的一个。摘要卡只显示一个日期，它不能让研报看起来比最旧的数据新；各块自己的日期仍在块上显示（AiphaBee 与本 ADR 一致，2026-12-04 由 L1 统一改正）。
   - `summary.staleDatasets`：L1 取各 `ready` 尝试 `staleDatasets` 的并集。默认注册表不判过期，所以为空列表；过期数据照常显示。
   - `digest`：L1 的 `reportDigest`，即载荷规范 JSON 的 SHA-256，用来发现损坏，不防篡改。
-  - 2 KiB 上限：默认注册表写出的研报信封不超过 2 KiB（Host 测试按 80 字符的控制字符标题、8 个 24 字符标的与 8 个块断言）。L1 的字段上限本身并不保证这一点：8 项 `staleDatasets` 若各写满 48 个需要转义的字符，JSON 后就超过 2 KiB。自定义注册表写出这样的尝试时，`k8.view` 构建信封后发现超限，按 Host 缺陷报内部错误。
+  - 2 KiB 上限：默认注册表写出的研报信封不超过 2 KiB（Host 测试按 80 字符的控制字符标题、8 个 24 字符标的与 8 个块断言）。L1 的字段上限按字符计，本身并不保证这一点（例如 8 项 `staleDatasets` 各写满 48 个需要转义或多字节的字符），所以 L1 的 `reportEnvelope` 另外检查序列化后的 UTF-8 字节数，超过即拒绝。自定义注册表写出这样的尝试时，`k8.view` 构建信封时被拒，按 Host 缺陷报内部错误。
 - **`k8.view`**：每份研报在 transcript 中是一个条目，`kind: 'report'`，key 为 `r<n>`（Host 计数器的十进制值，不补零，与 `e`、`t`、`q`、`w` 前缀互不相交），带 Host 盖章的 `rev`、L1 `schemaVersion` 与信封，`folded` 与 widget 同规则。条目不带载荷：`k8.view` 每次返回整份快照（ADR-053 D6），完整研报经 D7 的 `k8.report` 按需读取。新 rev 以新对象、同一 key 下发，List 原位替换。
 - **锚点**：基数的确定方式同 ADR-053 D2（第一次写入时固定，没有 input 条目时取当时该 Bot 最大的 entry `seq`），位置为 `seq + 0.6875`：在本 Turn 所有 widget（`seq + 0.625`）之后，question（`seq + 0.75`）与 reply 之前。
 - **被引用的 widget 仍留在 transcript**（O5）：每个 widget 照 ADR-053 显示自己的卡片，研报摘要卡跟在后面。把被引用的卡片折叠进研报会在 Turn 进行中移除视口内的行，违背 ADR-053 D2 的「不移动阅读位置」。

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import type { TurnCancelResult } from '@byok-sdk/bot-collaboration/host-kit';
 import { RequiredSkillsSchema } from '@byok-sdk/protocol';
-import { buildReportEnvelope, REPORT_LIMITS, REPORT_LAYOUT_SCHEMA_VERSION, utf8Bytes } from '@byok-sdk/protocol/report-layout';
+import { buildReportEnvelope, REPORT_LAYOUT_SCHEMA_VERSION } from '@byok-sdk/protocol/report-layout';
 import type { ByokServer } from '@byok-sdk/server';
 import type { BotSkillRefusal, BotToolsetRefusal } from '../../bridge/domains/k8.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
@@ -270,13 +270,12 @@ export class ConversationService {
   }
 
   /**
-   * The Bot's reports with their L1 envelopes, built from the stored payloads. An envelope over L1's 2 KiB is a Host
-   * defect (ADR-056 D3).
+   * The Bot's reports with their L1 envelopes, built from the stored payloads. L1 refuses an envelope over its 2 KiB
+   * serialized limit; that refusal is a Host defect (ADR-056 D5).
    */
   async #reports(botId: string): Promise<ReportPlacement[]> {
     return Promise.all(this.#store.reports(botId).map(async report => {
       const envelope = await buildReportEnvelope(report.payload, report.subjects);
-      if (utf8Bytes(JSON.stringify(envelope)) > REPORT_LIMITS.maxEnvelopeBytes) throw new Error(`The envelope of report ${report.id} is over ${REPORT_LIMITS.maxEnvelopeBytes} bytes`);
       return { anchor: report.anchor, item: { kind: 'report' as const, key: report.id, rev: report.rev, schemaVersion: REPORT_LAYOUT_SCHEMA_VERSION, envelope } };
     }));
   }
