@@ -141,9 +141,23 @@ describe('ThreadIndex', () => {
       records: new Map([['a', [record(1, turn('ta', 'a')), record(3, reply)]], ['b', [record(2, request)]]]),
       times: [{ botId: 'b', turnId: 'd1', at: 50 }, { botId: 'b', at: 10 }],
     }));
-    expect(index.thread('delegation:d1')).toEqual({ id: 'delegation:d1', botId: 'b', origin: 'delegation', title: 'Summarize open PRs', status: 'resolved', at: 50 });
+    expect(index.thread('delegation:d1')).toEqual({
+      id: 'delegation:d1', botId: 'b', origin: 'delegation', title: 'Summarize open PRs', from: 'a', status: 'resolved',
+      reason: { kind: 'verdict', verdict: 'answered' }, at: 50,
+    });
     expect(index.thread(mainThreadId('b'))).toMatchObject({ at: 10 });
     expect(index.cards('a', mainThreadId('a'))).toEqual([{ delegationId: 'd1', anchorTurnId: 'r1', thread: expect.objectContaining({ id: 'delegation:d1' }) }]);
+  });
+
+  it('keeps a delegation refused at admission from the sender\'s report once K8 retained it', () => {
+    // A refused delegation never had a bot_request Turn: only the reply entry names its target, request and verdict.
+    const reply = turn('r1', 'a', { source: 'bot_reply', root: 'ta', replies: [{ delegationId: 'd9', from: 'c', request: 'Check the budget', verdict: 'refused', reason: 'budget_exhausted' }] });
+    const index = new ThreadIndex(sources({}, { records: new Map([['a', [record(1, turn('ta', 'a')), record(2, reply)]]]) }));
+    expect(index.thread('delegation:d9')).toEqual({
+      id: 'delegation:d9', botId: 'c', origin: 'delegation', title: 'Check the budget', from: 'a', status: 'resolved',
+      reason: { kind: 'verdict', verdict: 'refused' },
+    });
+    expect(index.cards('a', mainThreadId('a'))).toEqual([{ delegationId: 'd9', anchorTurnId: 'r1', thread: expect.objectContaining({ id: 'delegation:d9' }) }]);
   });
 
   it('groups the board without idle threads or archived Bots, needs-you first', () => {

@@ -82,7 +82,14 @@ const blockedCode = (turn: Turn): string | undefined =>
     ? turn.profileFailure?.reason ?? turn.blockedReason ?? turn.held ?? 'blocked'
     : undefined;
 
-interface Chain { readonly botId: string; readonly root?: string; readonly request?: string; readonly live?: Delegation }
+/**
+ * One delegation thread's sources: K8's live delegation while it holds it, the target's `bot_request` Turn (its root),
+ * and the reply entry of the sender's `bot_reply` Turn that reported it (its sender and verdict once K8 retained it).
+ */
+interface Chain {
+  readonly botId: string; readonly root?: string; readonly request?: string; readonly live?: Delegation;
+  readonly reported?: { readonly from: string; readonly verdict: string };
+}
 
 /**
  * One projection of every thread, built once per `board.view`. Every status in it comes from {@link threadStatus}, so
@@ -112,6 +119,17 @@ export class ThreadIndex {
       const known = chains.get(turn.delegationId);
       const request = known?.request ?? (turn.source === 'bot_request' ? turn.request : undefined);
       chains.set(turn.delegationId, { ...known, botId: turn.botId, root: turn.root, ...(request === undefined ? {} : { request }) });
+    }
+    // The sender's report keeps every delegation it reported, also one refused at admission, which never had a
+    // `bot_request` Turn: after K8 retention it is the only record of that delegation's target, request and verdict.
+    for (const turn of this.#turns.values()) {
+      for (const entry of turn.replies ?? []) {
+        if (entry.from === turn.botId) continue;
+        const known = chains.get(entry.delegationId);
+        chains.set(entry.delegationId, {
+          botId: entry.from, request: entry.request, ...known, reported: { from: turn.botId, verdict: entry.verdict },
+        });
+      }
     }
     const chainsByRoot = new Map<string, string[]>();
     for (const [id, chain] of chains) {
@@ -185,10 +203,12 @@ export class ThreadIndex {
     for (const bot of bots) add(bot.id, mainThreadId(bot.id), 'main', null, { closed: false });
     for (const [id, chain] of chains) {
       const live = chain.live;
+      const from = live?.fromBotId ?? chain.reported?.from;
+      const verdict = live === undefined ? chain.reported?.verdict : live.verdict;
       add(chain.botId, delegationThreadId(id), 'delegation', threadTitle(chain.request ?? ''), {
-        ...(live === undefined ? {} : { from: live.fromBotId }),
+        ...(from === undefined ? {} : { from }),
         closed: live === undefined || live.status === 'resolved',
-        ...(live?.verdict === undefined ? {} : { verdict: live.verdict }),
+        ...(verdict === undefined ? {} : { verdict }),
       });
     }
 
