@@ -186,3 +186,13 @@ appliesTo:
 - D2 的 Shell 进程内解析面在文本（Markdown / TextView）之外加一项：外部操作执行进程编码的规范 PNG（8 位 RGBA、不带辅助块、不超过 1280×800、单张不超过 2 MiB），只经 `EffectShot` 组件、由 Host 经 Bridge 按 id 交来的字节显示。
 - 保护的不变量不变：Shell 不解析模型、网页或第三方二进制产生的容器格式。页面能控制的只有像素，PNG 结构由我们的编码器生成。SVG、模型产生的图片和 markdown 图片仍到不了 Shell（ADR-053 D8、ADR-056 `images: false` 不变）。
 - `capabilities` 不变，`fs.read` 仍为空，仍禁止 `webview`。
+
+## 修订（2026-12-04，NSH 生产 rev 升至正式版 v0.8.1）
+
+依据：上游 [v0.8.1](https://github.com/longbridge/nsh/releases/tag/v0.8.1)（2026-12-04 发布，tag commit `98b97b1cca7ee1a316e22747458d11c112b44c47`）是当日最新正式版；`git tag --contains 2964346` 含 v0.7.0 起的全部正式版，故 v0.8.1 严格领先原 nightly 生产 rev `2964346c285f57004f2531fb768cc9840b8d7ff5`，包含 D1 列出的 `#2338`/`#2497`/`#2701`/`#2760`/`#2829`/`#2978`/`#2992`/`#3024` 全部修复，满足 D1「或包含上述全部修复的首个正式版」的条件。
+
+- D1、§3：生产 rev 改为 `channel: "stable"` 的 v0.8.1。`scripts/nsh-pin.json` 记录版本、40 位 commit、`releaseTag: "v0.8.1"` 与六个平台 CLI 归档的 SHA-256（与上游每个归档附带的 `.sha256` 逐一比对一致）；`ext/byok-nsh-adapter/Cargo.toml` 的 `nsh-core`、`nsh-updater` 写精确版本 `=0.8.1`（crates.io），`verify-lock` 按 stable 规则断言全部 `nsh-*` 来自 crates.io 且版本等于 pin。nightly 的 `git` + `rev` 规则保留给今后再钉 nightly 的情形，两种模式仍只有 `scripts/nsh-pin.json` 一个来源。
+- crates.io 上的 `nsh-*` crate 都不带许可证文件，第三方声明改用 `scripts/package/rust-license-texts.mjs` 中经审阅的 v0.8.1 `LICENSE-APACHE` 原文，并按 `.cargo_vcs_info.json` 绑定 commit `98b97b1`（`notices.mjs` `WORKSPACE_NOTICES`）；再升 stable pin 时须在同一 PR 内复核该文本并更新这条 commit。
+- 接入层随上游 [#3890](https://github.com/longbridge/nsh/pull/3890) 把 `nsh_core::element::Dialog` 改名为 `AlertDialogRequest`，字段不变。
+- 上游 [#3620](https://github.com/longbridge/nsh/pull/3620) 起 Windows 把应用菜单显示为每个普通窗口的菜单栏，但标题栏归 app 时仍不显示（`chrome.rs` `shows_bar`），快捷键仍按所存菜单匹配，故 #2704 的隐藏标题栏方案不变。[#3842](https://github.com/longbridge/nsh/pull/3842) 起平台会补全应用菜单：本 app 的 macOS 首个菜单已含 About/Hide、File 含 Close 角色、Edit 已含编辑角色，故 macOS 不增补；Windows/Linux 在首个菜单末尾补一个无快捷键的 Exit 角色，只出现在不显示的菜单栏里，不改变任何快捷键。
+- 按 §3 的升级规则，`#2458` 的 Windows 实机验签与 P1 fixture、隔离验收需在 v0.8.1 上重跑；在此之前，`#2458` 已签的 `2964346` 证据不再与出货 rev 同源。
