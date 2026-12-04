@@ -1,7 +1,7 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: 监察触发：数值型 watch 只在用户 Cloudflare 的 Worker 里检查，Host 出站读收件箱，命中是常驻线程里一个只能回复和提问的 Turn
-status: proposed
+status: accepted
 decidedAt: 2026-12-04
 appliesTo:
   - sdk-root
@@ -20,7 +20,7 @@ appliesTo:
 > - v1 只做数值型 watch；外部自由文本不能驱动 Bot；
 > - `requiredSkills` 只在 Pi RPC 生效，工具名不能带点，桌面 Skills 库不装 pack。
 > **Owner 已定（2026-12-04，项目对话）**：v1 只做数值型监察；监察只在 Cloudflare 上跑，没有本地轮询回退，不连 Cloudflare 的用户改用普通定时 routine；桌面端主动拉取命中，不用 Tunnel 或 webhook；频率按数据源实际节奏；用量不实测，写清楚声明，是否订阅由用户决定，Bot 不主动推订阅。
-> **状态说明**：`proposed`，等 Owner 签核。§6 列出本 ADR 新提出的四点：第 1 点 Owner 已于 2026-12-04 在项目对话中确认，其余三点随签核一并确认。`docs/spec.md` 的改动随阶段 5 的实现 PR 一起落地。
+> **状态说明**：`accepted`。Owner 于 2026-12-04 在项目对话中书面签核（「批准。」「其他按建议」），签核范围是本文全文，含 §6 的四点：第 1 点之前已单独确认，第 2–4 点按本文建议定。`docs/spec.md` 的改动随阶段 5 的实现 PR 一起落地。
 
 ## 1. 背景
 
@@ -303,11 +303,11 @@ appliesTo:
 | Host 工具 `routines.*` 和技能包 | 确认卡加 ContextPack（D9） |
 | 「部署前在 Worker 试跑」 | 连接时就已部署，建卡时试跑（D9） |
 
-## 6. 需要 Owner 确认的四点
+## 6. Owner 裁定（2026-12-04）
 
 1. **不设云端 webhook，v1 不支持 Topology H。（Owner 2026-12-04 已确认：「取消 webhook，只出站读」。）** 理由见 D6：Turn 只在设备上执行，云端没有消费者；AiphaBee 的 Local Agent 和桌面一样出站读收件箱。#2707 目标里「Cloud Hosts receive a signed webhook」随之删除，G5 改为 §4 的用例。
-2. **用 DO alarm，不用 cron。** 符合「频率按源、不比需要的更频繁」的原意，而且空闲时零调用、不占 cron 名额。
-3. **技能包退役。** 教法写进 `confirmable_action` 分支的系统提示，Bot 不需要任何工具。
-4. **AiphaBee 的重叠由 AiphaBee 决定，在 aiphabee#2461 的后续 issue 里定。**
+2. **用 DO alarm，不用 cron。（已确认，按建议。）** 符合「频率按源、不比需要的更频繁」的原意，而且空闲时零调用、不占 cron 名额。
+3. **技能包退役。（已确认，按建议。）** 教法写进 `confirmable_action` 分支的系统提示，Bot 不需要任何工具。
+4. **AiphaBee 的重叠由 AiphaBee 决定，在 aiphabee#2461 的后续 issue 里定。（已确认，按建议。）**
    - **数据源从哪来。** AiphaBee 的港股 hosted 数据只经设备鉴权的 `/local/*` 路由给宿主，runtime 拿不到账户 API Key，也不为此新增渠道（`aiphabee/docs/spec.md:140`）。用户账号里的 Worker 取 AiphaBee 数据，就是一个新的数据权利渠道。也可以像 9.12 的 v1 模板那样只用公开来源。
    - **和既有提醒的关系。** AiphaBee 已经有两套提醒：云端每日站内提醒（`technical_cross`、`risk_flag_new`，`packages/watchlist-runtime/src/index.ts:23-25`），以及 Local Agent 的本机提醒规则和「后台变化检测」（`aiphabee/docs/spec.md:129,134`）。Bot 监察不应重复计算同一个条件。要定的是：Bot 监察取代哪一套，或者只覆盖哪类条件。
