@@ -27,7 +27,7 @@ import {
   type SubmitOutcome,
 } from "../../../../src/keys/submit.ts";
 import { bridge } from "../../bridge.ts";
-import { k8View, shellStart, startShell } from "../../store.ts";
+import { boardView, shellStart, startShell } from "../../store.ts";
 import {
   Badge,
   Button,
@@ -161,7 +161,7 @@ export interface KeysScreenProps {
 
 /**
  * Settings › Agents › Pi API keys (Settings-PiKeys board): the header row (`leading`, the page's breadcrumb) with Reload
- * and Add key; the stored providers (`keys.list`) and the models Bots get from them (the store's shared `k8View`) on the
+ * and Add key; the stored providers (`keys.list`) and the models Bots get from them (the store's shared `boardView`) on the
  * left; on the right the dynamic `@byok-sdk/keys/model-route` provider form and stored-profile key replacement
  * (`keys.submit` with ADR-052 D2 Option A pre-bridge secret signal clearing).
  */
@@ -310,8 +310,8 @@ export function KeysScreen(props: KeysScreenProps) {
     }
   };
 
-  const k8ViewRefusal = (): Refusal | null => {
-    const err = k8View.error();
+  const boardViewRefusal = (): Refusal | null => {
+    const err = boardView.error();
     return err ? refusalOf(err) : null;
   };
 
@@ -591,20 +591,20 @@ export function KeysScreen(props: KeysScreenProps) {
                 testID="keys-models-refresh-btn"
                 variant="ghost"
                 size="sm"
-                loading={k8View.loading()}
-                onPress={() => k8View.refetch()}
+                loading={boardView.loading()}
+                onPress={() => boardView.refetch()}
               >
                 {t("keys.refreshModels")}
               </Button>
             </View>
             <Surface class="p-1 gap-0.5">
-              <If when={k8View.loading() && k8View() === undefined}>
+              <If when={boardView.loading() && boardView() === undefined}>
                 <Spinner label={t("keys.modelsLoading")} />
               </If>
-              <If when={k8ViewRefusal()}>
+              <If when={boardViewRefusal()}>
                 {(refusal) => <RefusalBanner testID="keys-models-refusal" refusal={refusal()} />}
               </If>
-              <If when={k8View()}>
+              <If when={boardView()}>
                 {(data) => (
                   <If
                     when={data().models.length > 0}

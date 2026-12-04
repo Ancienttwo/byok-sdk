@@ -1,7 +1,7 @@
 import { cleanup, resource, signal } from "nsh";
 import type { SkillsMutationResult } from "../../../../src/host/settings/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
-import { addSkillFolder, k8View, pickSkillFolder, readSkills, reloadSkills, removeSkill } from "../../store.ts";
+import { addSkillFolder, boardView, pickSkillFolder, readSkills, reloadSkills, removeSkill } from "../../store.ts";
 import { SkillsPanel, type Skill } from "./SkillsPanel.tsx";
 
 type Refusal = Exclude<SkillsMutationResult, { readonly ok: true }>;
@@ -98,7 +98,7 @@ export function SkillsSettings() {
       library={library()}
       running={running()}
       failure={failure()}
-      agents={(k8View()?.models ?? []).map((model) => ({ id: model.id, name: model.label, takesBotSkills: model.skills }))}
+      agents={(boardView()?.models ?? []).map((model) => ({ id: model.id, name: model.label, takesBotSkills: model.skills }))}
       addDraft={addDraft()}
       removing={removal()?.skill ?? null}
       onAddFolder={addFolder}

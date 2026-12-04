@@ -7,11 +7,14 @@ import {
   botPreviewText,
   botPreviewTime,
   botQuery,
+  boardShown,
+  boardView,
   botSearchRequests,
   chooseBot,
   consumeBotSearchRequest,
   filteredBots,
   hostState,
+  openBoard,
   openBotSheet,
   openBots,
   openSettings,
@@ -59,7 +62,10 @@ function rowLabel(bot: BotView): string {
     : label;
 }
 
-/** The sidebar of the window (DESIGN.md §16): the Bot list in Bots mode, the settings pages in Settings mode. */
+/**
+ * The sidebar of the window (DESIGN.md §16, §23): All and the Bot list in Bots mode, the settings pages in Settings
+ * mode. Rooms join the list in phase 3 (#2707).
+ */
 export function ShellSidebar(props: { appMenu: () => readonly DesktopMenuItem[] }) {
   return (
     <View class="w-60 shrink-0 bg-sidebar border-r border-sidebar-border">
@@ -85,6 +91,7 @@ function StatusFooter(props: { children?: JSX.Element }) {
 function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
   let search: InputRef | undefined;
   const bots = () => filteredBots();
+  const needsYou = () => boardView()?.needsYou ?? 0;
   const emptyText = () => {
     const query = botQuery().trim();
     return query === "" ? t("conversation.empty") : t("shell.noMatch", { query });
@@ -119,6 +126,27 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
           />
         </View>
         <Text class="text-xs font-mono text-muted-foreground">{shortcutLabel("mod+f")}</Text>
+      </View>
+      <View class="px-2">
+        <ListItem
+          testID="shell-all"
+          title={t("shell.all")}
+          leading={<Icon name="board" size="md" class="text-muted-foreground" />}
+          selected={boardShown()}
+          accessibilityLabel={needsYou() > 0 ? `${t("shell.all")}, ${tCount("shell.needYou", needsYou())}` : t("shell.all")}
+          trailing={
+            <If when={needsYou() > 0}>
+              <Badge
+                testID="shell-all-need-you"
+                variant="warning"
+                symbol="!"
+                label={formatNumber(needsYou())}
+                accessibilityLabel={tCount("shell.needYou", needsYou())}
+              />
+            </If>
+          }
+          onPress={openBoard}
+        />
       </View>
       <Text role="header" accessibilityLevel={2} class="px-4 pt-2 pb-1 text-xs font-semibold text-muted-foreground">
         {t("shell.bots")}

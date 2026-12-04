@@ -179,7 +179,7 @@ Written before `src/features/conversation/` implementation. Every state change i
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
-| Bot rail selection & hover wash | `ListItem` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) on the selected `bg-sidebar-accent` row; the selected Bot's conversation swaps in only once its own `k8.view` read lands (no stale transcript under the new header) | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
+| Bot rail selection & hover wash | `ListItem` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) on the selected `bg-sidebar-accent` row; the selected Bot's conversation swaps in only once its own `board.view` read lands (no stale transcript under the new header) | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
 | Bot state badge changes (`Idle`, `Working`, `Waiting for you`, `Profile updating`, `Runtime unavailable`, `Archived`) | `Badge` pill swap: semantic tone plus symbol and label, so state never relies on color alone | Instant swap; symbol and label always shown |
 | New Bot / Edit profile | Opens the Bot sheet over the conversation, which stays mounted under it (§14) | See §14 |
 | Streaming reply (`working` row draft) | `MarkdownView streaming` (`TextView` `options={{ streaming: true }}`): only changed blocks re-render, with a static `▍` caret after the last block; no fade or typewriter effect | Same: text appears as it arrives; the caret is static, never blinking |
@@ -187,7 +187,7 @@ Written before `src/features/conversation/` implementation. Every state change i
 | Folded history toggle (rows above the latest clear) | `Button` label swap (`Show N earlier messages` / `Hide N earlier messages`); the open state lives in the store per Bot, so switching Bots or sections keeps it; a Bot that leaves the Host's snapshot drops it | Instant show/hide of the folded rows |
 | Answer | `Button loading` while the command runs; a failed command shows `role="alert"` text in flow without layout shift of the controls | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
 | Send ⇄ Stop, Clear context | See §19 (#2697): one round composer button; Clear context lives in the header More menu (§16) | See §19 |
-| `k8.view` failure | The last snapshot stays on screen; a `role="alert"` banner with Retry appears above it | Instant appearance |
+| `board.view` failure | The last snapshot stays on screen; a `role="alert"` banner with Retry appears above it | Instant appearance |
 | Drag / swipe / throw | None in this workspace | N/A |
 
 ---
@@ -308,7 +308,7 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
 - **Route** (`store.ts` `route()`): `{ mode: "bots" }` (the default) or `{ mode: "settings", page }` with `page` one of
   `general` · `device` · `agents` · `agents/pi` · `skills` · `mcp` · `updates` · `recovery`; development builds add
   `{ mode: "gallery" }`, reached only from the Debug menu. The selected Bot (`selectedBotId()`), the inspector tab
-  (`inspector()`: `activity` · `profile` · `memory`, or `null` when closed) and the Bot search text are separate store
+  (`inspector()`: `threads` · `profile` · `preview`, or `null` when closed; §23) and the Bot search text are separate store
   signals, so settings and back keep them.
 - **Bots mode**: left `BotList` sidebar (`w-60`): New Bot (`+`, `mod+n`: the Bot sheet, §14), Search field (`mod+f`; filters by Bot
   name, role and agent), the Bot rows (name; second line the Host's preview of the latest row — `You: …`, the reply, Context
@@ -316,9 +316,10 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   Linux, which show no global menu bar, a `…` button at the top of the sidebar opens the same application menu items
   (`appMenuSections`). Centre: the conversation header (Bot name, Agent pill, More menu, inspector toggle) over the
   transcript and composer, with the Bot sheet (§14) over them. Right: the inspector (`w-70`), closed by default, toggled with `mod+alt+i`;
-  `mod+alt+1..3` open its Activity / Profile / Memory tab. It closes by itself when the window becomes narrower than
+  `mod+alt+1..3` open its Threads / Profile / Preview tab (§23). It closes by itself when the window becomes narrower than
   `1100` pt and can still be opened at any width. At `1100` pt and wider a widget's Expand shows its detail panel in
-  the inspector instead of the tabs (§12, #2702 D11); `inspector()` then reads `widget`.
+  the inspector's Preview tab (§12, #2702 D11, §23); `inspector()` then reads `preview`. The All entry, threads, the
+  activity pill and thread cards are §23.
 - **Settings mode**: the sidebar becomes the settings navigation (Back to Bots, then General · Device · Agents ·
   Skills · MCP · Updates · Recovery, and the status pill); each page follows its Settings board (§21). Agents links to
   `agents/pi` (the Pi API keys screen).
@@ -336,14 +337,14 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
-| Bot row hover, press and selection | `ListItem` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) on the selected `bg-sidebar-accent` row; the conversation swaps in only once its own `k8.view` read lands | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
+| Bot row hover, press and selection | `ListItem` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) on the selected `bg-sidebar-accent` row; the conversation swaps in only once its own `board.view` read lands | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
 | Bot search filtering | Rows mount and unmount at once (`List` keyed by Bot id); a "no match" line appears in flow | Identical |
 | More menu | `Menu` popup chrome (`MOTION_CLASSES.popupTransition`, `duration-150` fade/scale); Escape and a press outside close it and focus returns to its trigger | `motion-reduce:transition-none`: opens and closes at once |
 | Inspector open / close (button, `mod+alt+i`, auto-collapse under `1100` pt) | Instant conditional mount of the `w-70` column; the conversation column takes the width back in the same layout pass; no slide | Identical |
 | Inspector tab switch | `Tabs` sliding `bg-segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor`; the tab body swaps at once | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
 | Bots ↔ Settings mode, settings page selection | Instant swap of sidebar and page (zero hidden trees); the settings nav row uses `ListItem` `interactiveColor`; the page scroll starts at the top | Identical |
 | Archive Bot… confirmation (More menu or Bot menu) | `Dialog role="alertdialog"` with `animation={dialogAnimation()}`; focus starts on Keep and returns to the More button | `dialogAnimation()` resolves to `"none"` |
-| Clear Context from the header, More menu or `mod+shift+k` | `Button loading` on the header button while `k8.clear` runs; a failure shows `role="alert"` text under the header | Spinner stops under `motion-reduce:`; error text appears at once |
+| Clear Context from the header, More menu or `mod+shift+k` | `Button loading` on the header button while `thread.clear` runs; a failure shows `role="alert"` text under the header | Spinner stops under `motion-reduce:`; error text appears at once |
 | Status pill (sidebar footer) | `HostStateBadge` swap: token tone plus symbol and label | Instant; symbol and label always shown |
 | Drag / swipe / throw | None in the shell (pane widths are fixed tokens) | N/A |
 
@@ -354,7 +355,7 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
 Written before the P3 Bot list, tray and inspector Activity changes (`ShellSidebar.tsx`, `desktop.ts`,
 `ActivityScreen.tsx`, `ActivityCardView.tsx`). One number, three places:
 
-- **The number**: `k8.view`'s `BotView.pendingApprovals` (#2698 D2), the sum of `summary.pendingApprovals` over the
+- **The number**: `board.view`'s `BotView.pendingApprovals` (#2698 D2), the sum of `summary.pendingApprovals` over the
   `activity.cards` whose `botId` is that Bot. Each Bot row shows its own; the store's `totalPendingApprovals()` sums them
   for the tray and the app-icon badge. Nothing else counts approvals.
 - **Bot row**: the second line starts with a status glyph (StatusGlyphs board): `!` in `warning` while the Bot has
@@ -363,7 +364,7 @@ Written before the P3 Bot list, tray and inspector Activity changes (`ShellSideb
   Under the time, a `warning` `Badge` with `!` and the count shows while the count is above 0. The row's accessible
   label adds the count in words (`2 approvals pending`), so neither the glyph nor the badge relies on color or shape.
 - **Tray**: below the status line, `1 approval needed` / `N approvals needed` while the total is above 0; choosing it
-  shows the window and selects the first Bot (in `k8.view` order) that has one.
+  shows the window and selects the first Bot (in `board.view` order) that has one.
 - **Dock / taskbar badge** (ADR-055 D2): the same total on the app icon through `Notifications.setBadge`, set by
   `syncDesktopChrome` in `desktop.ts` next to the tray from the same `totalPendingApprovals()`, and cleared at 0. The
   Dock on macOS (no permission asked), the taskbar button on Windows (up to `99+`; hidden with small taskbar buttons),
@@ -379,12 +380,12 @@ Written before the P3 Bot list, tray and inspector Activity changes (`ShellSideb
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
-| A Bot's pending count changes (a request arrives, either entry decides it) | The row's glyph and `Badge` swap in place on the next `k8.view` read (each Host state hint, the 1.5 s busy reread); the badge mounts and unmounts at once, without enter animation; the row keeps its height (the badge sits in the trailing column under the time) | Identical; glyph, count and the label's words always shown |
+| A Bot's pending count changes (a request arrives, either entry decides it) | The row's glyph and `Badge` swap in place on the next `board.view` read (each Host state hint, the 1.5 s busy reread); the badge mounts and unmounts at once, without enter animation; the row keeps its height (the badge sits in the trailing column under the time) | Identical; glyph, count and the label's words always shown |
 | Tray approvals line appears, changes or leaves | The native tray menu is rebuilt from the same store state as the application menu (`syncDesktopChrome`); the OS draws it | The OS menu follows the system's reduced-motion setting |
 | App-icon badge appears, changes or clears | `Notifications.setBadge(total)` only when the total changes, in the same `syncDesktopChrome` pass as the tray; the OS draws the badge (Dock bounce and toasts are never used) | The OS's own drawing; no app animation either way |
 | Activity tab cards arriving, updating or leaving | Two `List`s (`viewport="parent"`) keyed by `taskId`, Needs you and Tasks; each recycled cell mounts its card by the current `taskId`; rows insert and update without enter animation; a decided approval moves from Needs you to its task in the same reload | No animation either way; content is the same |
 | A task's steps expand / collapse | `Disclosure` (`Collapsible reveal={!reduceMotion()}`); the expanded set stays in the store by `taskId` | `reveal={false}`: expands and collapses at once |
-| Task status and running time | Glyph plus label swap (`◐ Working` → `✓ Done` / `▲ …` / `■ …`); the running time is text that follows each `k8.view` read, without a ticking animation | Identical; status never relies on color alone |
+| Task status and running time | Glyph plus label swap (`◐ Working` → `✓ Done` / `▲ …` / `■ …`); the running time is text that follows each `board.view` read, without a ticking animation | Identical; status never relies on color alone |
 | Approve / Reject from Needs you | As §10: native `confirmAlert`, `Button loading`, `role="alert"` refusal text, cards reload | As §10 |
 | Device card Details | `Button` `ghost` press (`MOTION_CLASSES.buttonPress`, `duration-150`, scale `0.97`); Settings › Device swaps in at once (§16 mode switch) | `motion-reduce:` press scale `1.0`; identical swap |
 | Drag / swipe / throw | None | N/A |
@@ -437,7 +438,7 @@ HostState, Win-HostState, FirstRun.
 | Export result or refusal | Path line (`accessibilityLiveRegion="polite"`) or `role="alert"` text mounts under the links | Identical |
 | Technical details | `Disclosure` (`Collapsible reveal={!reduceMotion()}`), closed by default | `reveal={false}`: opens at once |
 | First-run radio selection (click, Space, arrow keys) | `RadioRow` on `nsh/base` `Radio` in a `RadioGroup` card: `MOTION_CLASSES.interactiveColor` hover wash; the dot swaps at once; the primary button's label follows the choice | `motion-reduce:transition-none`; checked state explicit via the radio role |
-| First-run Check again, device read, Continue | `Button` `loading` (Check again while the sign-in probe runs, Continue while `k8.saveBot` runs); `Spinner` while the first `settings.device` read runs; errors mount as `role="alert"` text | Spinner stops; busy, disabled and alert states stay explicit |
+| First-run Check again, device read, Continue | `Button` `loading` (Check again while the sign-in probe runs, Continue while `bot.save` runs); `Spinner` while the first `settings.device` read runs; errors mount as `role="alert"` text | Spinner stops; busy, disabled and alert states stay explicit |
 | Drag / swipe / throw | None | N/A |
 
 ---
@@ -471,7 +472,7 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
 | --- | --- | --- |
 | New rows, a working row turning into an ended row or a reply | `List` keyed by the Host's item keys (§9); rows insert without enter animation; a row whose kind changes under the same key mounts its new renderer at once | Identical |
 | Elapsed time on the work card | Text replaced once a second by a store clock that runs only while a work card is mounted; `tabular-nums` keeps the width steady; not a live region, so screen readers are not interrupted | Identical (no animation; the text changes once a second) |
-| Step lines appearing or changing state (`◐` running → `✓` done / `✕` failed) | Instant text and glyph swap as `activity.card` reloads (with each `k8.view` read, Host hint and decision); glyph plus phrase, never color alone | Identical |
+| Step lines appearing or changing state (`◐` running → `✓` done / `✕` failed) | Instant text and glyph swap as `activity.card` reloads (with each `board.view` read, Host hint and decision); glyph plus phrase, never color alone | Identical |
 | "Show commands" / "Technical details" open and close | `Disclosure variant="inline"` (`Collapsible reveal={!reduceMotion()}`, `base` `duration-200`); the open state lives in the store per Turn / approval, so a recycled `List` cell keeps it | `reveal={false}`: opens and closes at once |
 | Approval card appears | Instant mount with its `warning` outline; the reject button takes the keyboard focus once per approval (not while the message field has it, so typing is never redirected), and a held Return can only reject | Identical |
 | Approve / reject running, refused, or decided | Both buttons disabled and the pressed one shows `Button loading`; a refusal shows `role="alert"` text in the card; the view and the cards reload, and a decided approval leaves the transcript at once | Spinner stops under `motion-reduce:`; states stay explicit in text |
@@ -616,3 +617,66 @@ the app's name comes from `brand.productName` (`%{product}`).
 | Switches, segmented theme control, selects, checkboxes | Their `src/ui` motion (`switchThumb`, `Tabs` sliding thumb, `popupTransition`, checkbox wash) | Each control's own reduced-motion rule |
 | Confirmations (Remove skill, Restart and update) | `Dialog role="alertdialog"` with `animation={dialogAnimation()}`; focus starts on the safe button and returns to the opener | `dialogAnimation()` resolves to `"none"` |
 | Drag / swipe / throw | None on these pages (the dreaming model order is set by choosing, not dragging) | N/A |
+
+---
+
+## 23. Workspace IA & Motion Inventory — All, threads, right panel tabs, thread cards (#2711, ADR-057 phase 1)
+
+Written before the phase 1 page code (`ShellSidebar.tsx`, `BoardScreen.tsx`, `ConversationScreen.tsx`,
+`ThreadCard.tsx`, `ThreadList.tsx`, `Inspector.tsx`, `store.ts`). It replaces the inspector tabs and the centre header
+of §16 and moves §17's Activity tab under Profile. The design reference is the "改版 v2" board (V2-Main). Board >
+Bot > Thread: a Bot is a channel, a thread is one piece of its work. In phase 1 a Bot's threads are its `main` thread
+(the conversation it always had) and one thread per cross-Bot delegation it received (ADR-057 D5); a self-delegation
+is a continuation of the thread it runs in, never a thread. Rooms (group channels) arrive in phase 3 (#2707) and are
+not listed yet. The owner types only into `main`; a delegation thread is answered by the Bot that delegated it.
+
+- **Status is the Host's.** `board.view` returns every thread with its status and a structured reason, already
+  grouped in the order Needs you → Working → Ready for review → Waiting → Idle → Resolved
+  (`src/host/threads/status.ts`, a pure function with fixture vectors). All omits Idle threads and archived Bots; a
+  Bot's Threads tab lists every group. The UI never derives a status; it maps a
+  status to a glyph and words. Glyphs (StatusGlyphs board): Needs you `!` `warning`; Working `◐` muted; Ready for
+  review `✓` `success`; Waiting `○` muted; Idle `○` muted; Resolved `✓` muted. The glyph is never read alone: every
+  row's accessible label says the status and its reason in words. Ready for review needs the per-thread last-viewed
+  fact of ADR-057 D6, which phase 2 adds; until then no thread is in that group, and the group is not drawn while empty.
+- **Selection** (`store.ts`): `selectedBotId()` and `selectedThreadId()` (null is the Bot's `main`), or the board
+  (`boardShown()`). Choosing a Bot opens its `main`; a thread row or card opens that thread under its Bot.
+- **Left pane** (`w-60`, §16's frame): the `…` and `+` row, the search field, then **All** (`ListItem` with the
+  `board` icon; trailing `warning` `Badge` `! n` while threads need the owner, its label "n need you"), then the
+  **Bots** header and the plain Bot list (§16, §17; no pinned avatar grid). The footer is unchanged.
+- **Centre, All**: header "All" (`role="header"`), then the board's groups. Each group has a level-2 header with its
+  count; each row is a `ListItem`: the status glyph, the thread title, and a second line "Bot · reason". Resolved is a
+  `Disclosure`, closed by default. Pressing a row opens that thread.
+- **Centre, a Bot**: the header row adds the **activity pill** after the Agent pill: the Host's `activity` for the Bot
+  (the thread that is working, else the first that needs the owner, else the first that waits), drawn as a `Badge`
+  with the glyph and "Working · title" / "Needs you · title" / "Waiting · title"; none while every thread is idle. It
+  is a polite live region and a button that opens that thread. Below the header, a thread other than `main` shows a
+  second row: a "Main" back button (`chevronLeft`), the thread's title and its status line. A delegation thread's
+  composer is replaced by one muted line naming the Bot that delegated it.
+- **Thread cards** (`ThreadCard.tsx`): a cross-Bot delegation that a thread sent shows as one row in that thread's
+  transcript, after the Turn that sent it, while K8 holds the delegation, then after the Bot reply that reported it.
+  It is a pressable `Card` (card radius, `border-subtle` hairline, `max-w-xl`) of fixed height: the status glyph, the
+  target Bot's name and the thread title on the first line (truncated), the status and reason on the second. Pressing
+  it opens the target Bot's thread. A status change swaps the glyph and text in place.
+- **Right panel** (`w-70`, closed by default, `mod+alt+i`; §16's width rule): `Tabs` **Threads** · **Profile** ·
+  **Preview**, `mod+alt+1..3`; the tab bar always shows.
+  - **Threads**: the selected Bot's groups, as on All but without the Bot name; the current thread's row is selected.
+  - **Profile**: the Bot's name and role, Role / Agent / Persona and Edit Bot… (§16), then **Activity** (§17's task
+    cards and Needs you, unchanged) and **Workspace**: the Bot's toolsets and skills by name (none: "None"), and its
+    memory (§14's `BotMemorySummary`). Library (the Bot's artifacts) arrives with per-thread artifacts in phase 2.
+  - **Preview**: a widget's detail panel (§12) or a report's full view (§22) shows here at `1100` pt and wider. Expand
+    selects Preview; closing the panel goes back to the tab shown before; another tab replaces the panel (§12's focus
+    rules). With nothing open, one muted line says what Preview shows. The browser is never embedded (ADR-052 D2).
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| All / Bot row hover, press and selection | `ListItem` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) on the selected `bg-sidebar-accent` row; the centre swaps at once once its `board.view` read lands | `motion-reduce:transition-none`; selection explicit via `accessibilityState={{ selected }}` |
+| All's need-you `Badge` appears, changes or leaves | Mounts and unmounts at once on the next `board.view` read; the row keeps its height | Identical; count and words always shown |
+| Board and Threads groups: a thread moves between groups | Rows re-render keyed by thread id; a row leaves one group and appears in another at once, with no enter or exit animation; a group with no rows is not drawn | Identical |
+| Resolved group open / close | `Disclosure` (`Collapsible reveal={!reduceMotion()}`), closed by default; the open state stays in `store.ts` | `reveal={false}`: opens and closes at once |
+| Thread row or card pressed | `ListItem` / `Card` press (`MOTION_CLASSES.interactiveColor`, `active:opacity-80`); the conversation of that thread swaps in at once when its read lands; the right panel's Threads row of that thread becomes selected | `motion-reduce:transition-none`; identical swap |
+| Thread card status change | Glyph and text swap in place; fixed height, no layout shift | Identical; status never relies on color alone |
+| Activity pill appears, changes or leaves | `Badge` mount and swap at once; polite live region announces the new text | Identical |
+| Main back button | `Button` `ghost` `sm` (`MOTION_CLASSES.buttonPress`); `main` swaps in at once | `motion-reduce:` press scale `1.0`; identical swap |
+| Right panel tab switch (`mod+alt+1..3`, the tabs) | `Tabs` sliding `bg-segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor`; the body swaps at once | `motion-reduce:transition-none` |
+| Expand selects Preview; closing returns to the previous tab | Instant swap of the Preview body; focus rules of §12 | Identical |
+| Drag / swipe / throw | None | N/A |

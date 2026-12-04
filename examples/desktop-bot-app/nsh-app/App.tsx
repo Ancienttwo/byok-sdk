@@ -18,8 +18,10 @@ import { SettingsScreen } from "./src/features/settings/SettingsScreen.tsx";
 import { Inspector } from "./src/features/shell/Inspector.tsx";
 import { HostStateScreen } from "./src/features/shell/HostStateScreen.tsx";
 import { ShellSidebar } from "./src/features/shell/ShellSidebar.tsx";
+import { BoardScreen } from "./src/features/threads/BoardScreen.tsx";
 import { errorText } from "./src/statusCopy.ts";
 import {
+  boardShown,
   chooseBot,
   clearSelectedContext,
   connectShell,
@@ -65,6 +67,7 @@ import { overlayOpen, Spinner, ToastRegion, WindowTitleBar, type ToastNotice } f
 function routeTitle(current: Route): string {
   if (current.mode === "settings") return t(`settings.page.${current.page}`);
   if (current.mode === "gallery") return process.env.NODE_ENV !== "production" ? t("gallery.title") : "";
+  if (boardShown()) return t("shell.all");
   return selectedBot()?.name ?? t("shell.bots");
 }
 
@@ -278,7 +281,10 @@ export function App() {
               </View>
             </If>
 
-            <If when={route().mode === "bots"}>
+            <If when={route().mode === "bots" && boardShown()}>
+              <BoardScreen />
+            </If>
+            <If when={route().mode === "bots" && !boardShown()}>
               <ConversationScreen />
             </If>
 

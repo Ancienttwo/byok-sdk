@@ -22,6 +22,7 @@ import { botViews, conversationItems, turnEnd } from '../conversation/view.ts';
 import { HostStore, StoreConflictError, StoreFormatError, WidgetActionInputError } from '../store/store.ts';
 import type { WidgetActionSubmission } from '../store/types.ts';
 import type { PendingApprovals } from '../task-links.ts';
+import { mainThreadId } from '../threads/project.ts';
 import { Conversation } from './conversation.ts';
 
 const productId = 'desktop-k8-test';
@@ -359,16 +360,16 @@ it('shows a failed Turn with the server\'s task reason, and marks a Pi backgroun
   await service.saveBot(WRITER, checkSkills);
   // A command the view reads signals the Host's view change.
   expect(changed).toHaveBeenCalled();
-  const { turnId } = await service.send({ actionId: 'a1', botId: WRITER.id, text: 'Run it in the background' });
-  expect((await service.view({ botId: WRITER.id })).conversation!.cancellable).toEqual([turnId]);
+  const { turnId } = await service.send({ actionId: 'a1', botId: WRITER.id, threadId: mainThreadId(WRITER.id), text: 'Run it in the background' });
+  expect((await service.view({ botId: WRITER.id, threadId: null })).thread!.cancellable).toEqual([turnId]);
   const session = await running(fx, turnId);
   session.emit({ type: 'error', message: 'runtime refused' });
   await session.close();
   const record = await ended(fx, turnId);
   const { result } = (await fx.server.tasks.get(fx.conversation.bot.core.intent(turnId)!.taskId))!;
-  const view = await service.view({ botId: WRITER.id });
+  const view = await service.view({ botId: WRITER.id, threadId: null });
   expect(view.bots).toMatchObject([{ id: WRITER.id, state: 'idle' }]);
-  expect(view.conversation).toEqual({ botId: WRITER.id, cancellable: [], items: [
+  expect(view.thread).toEqual({ botId: WRITER.id, threadId: mainThreadId(WRITER.id), thread: expect.objectContaining({ origin: 'main', status: 'idle' }), cancellable: [], items: [
     expect.objectContaining({ kind: 'input', text: 'Run it in the background' }),
     expect.objectContaining({ kind: 'ended', end: { turnId, conclusion: 'failed', reason: result!.reason } }),
   ] });
@@ -425,10 +426,10 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
   try {
     await service.saveBot(WRITER, checkSkills);
     await service.saveBot(other, checkSkills);
-    expect((await service.view({ botId: null })).bots.map(bot => [bot.id, bot.last, bot.pendingApprovals])).toEqual([[WRITER.id, undefined, 0], ['other', undefined, 0]]);
+    expect((await service.view({ botId: null, threadId: null })).bots.map(bot => [bot.id, bot.last, bot.pendingApprovals])).toEqual([[WRITER.id, undefined, 0], ['other', undefined, 0]]);
 
     const long = `First line\n\n${'x'.repeat(200)}`;
-    const { turnId } = await service.send({ actionId: 'a1', botId: WRITER.id, text: long });
+    const { turnId } = await service.send({ actionId: 'a1', botId: WRITER.id, threadId: mainThreadId(WRITER.id), text: long });
     await running(fx, turnId);
     const intent = fx.conversation.bot.core.intent(turnId)!;
     // D3: the Turn id and the task id are different ids; the activity methods take the task id.
@@ -436,7 +437,7 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
     expect(fx.conversation.taskOwners().get(intent.taskId)).toEqual({ botId: WRITER.id, turnId });
     approvals = { byBot: new Map([[WRITER.id, 2]]), byTask: new Map([[intent.taskId, [{ approvalId: 'ap-1', summary: 'Merge #7?' }]]]) };
 
-    const view = await service.view({ botId: WRITER.id });
+    const view = await service.view({ botId: WRITER.id, threadId: null });
     const writer = view.bots.find(bot => bot.id === WRITER.id)!;
     expect(writer.pendingApprovals).toBe(2);
     expect(view.bots.find(bot => bot.id === 'other')!.pendingApprovals).toBe(0);
@@ -445,7 +446,7 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
     expect([...preview.text]).toHaveLength(120);
     expect(preview.text).toMatch(/^First line x+…$/);
     const created = Date.parse((await fx.server.tasks.get(intent.taskId))!.createdAt);
-    expect(view.conversation!.items.find(item => item.kind === 'working')).toEqual({
+    expect(view.thread!.items.find(item => item.kind === 'working')).toEqual({
       kind: 'working', key: `t${turnId}`, turnId, taskId: intent.taskId, deviceId: intent.execution.deviceId, startedAt: created,
       approvals: [{ approvalId: 'ap-1', summary: 'Merge #7?' }],
     });
@@ -453,17 +454,17 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
     approvals = { byBot: new Map(), byTask: new Map() };
     await (await running(fx, turnId)).finish({}, true, 'All done');
     await ended(fx, turnId);
-    const done = await service.view({ botId: WRITER.id });
+    const done = await service.view({ botId: WRITER.id, threadId: null });
     expect(done.bots.find(bot => bot.id === WRITER.id)!.last).toMatchObject({ kind: 'reply', text: 'All done' });
-    expect(done.conversation!.items.some(item => item.kind === 'working')).toBe(false);
+    expect(done.thread!.items.some(item => item.kind === 'working')).toBe(false);
 
     // A Turn that ends without a reply previews as `ended`, at its task's end.
-    const second = (await service.send({ actionId: 'a2', botId: WRITER.id, text: 'Stop this' })).turnId;
+    const second = (await service.send({ actionId: 'a2', botId: WRITER.id, threadId: mainThreadId(WRITER.id), text: 'Stop this' })).turnId;
     await running(fx, second);
     await service.cancel({ turnId: second });
     await ended(fx, second);
     const last = await vi.waitFor(async () => {
-      const bot = (await service.view({ botId: null })).bots.find(row => row.id === WRITER.id)!;
+      const bot = (await service.view({ botId: null, threadId: null })).bots.find(row => row.id === WRITER.id)!;
       if (bot.last?.kind !== 'ended') throw new Error('The ended Turn has no end time yet');
       return bot.last;
     }, { timeout: 10_000 });
@@ -471,7 +472,7 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
     expect(last).toEqual({ kind: 'ended', conclusion: 'cancelled', at: Date.parse(task.updatedAt) });
 
     fx.conversation.clear('c1', WRITER.id);
-    expect((await service.view({ botId: null })).bots.find(row => row.id === WRITER.id)!.last).toEqual({ kind: 'clear', at: expect.any(Number) });
+    expect((await service.view({ botId: null, threadId: null })).bots.find(row => row.id === WRITER.id)!.last).toEqual({ kind: 'clear', at: expect.any(Number) });
   } finally { service.close(); }
 }, 30_000);
 
@@ -545,7 +546,8 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
   const turn = (id: string, fields: Record<string, unknown> = {}) => ({ id, root: id, botId: 'b', source: 'user', request: '', hop: 0, status: 'processing', ...fields }) as never;
   const ended = (id: string, seq: number, conclusion: string, reply?: string) => ({ turnId: id, botId: 'b', root: id, seq,
     projection: { ...turn(id, { status: conclusion === 'succeeded' ? 'succeeded' : 'failed', conclusion }) as object, owner: 'b' }, ...(reply ? { reply } : {}) }) as never;
-  const view = conversationItems('b', {
+  const mainB = { id: mainThreadId('b'), botId: 'b', origin: 'main' as const, title: null, status: 'idle' as const };
+  const view = conversationItems(mainB, {
     entries: [
       { seq: 1, kind: 'input', botId: 'b', actionId: 'a1', text: 'one', turnId: 't1', at: 0 },
       { seq: 2, kind: 'reply', botId: 'b', turnId: 't1', taskId: 'k1', text: 'reply one', at: 0 },
@@ -557,7 +559,7 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
     ],
     ended: [ended('t1', 1, 'succeeded', 'reply one'), ended('t2', 4, 'succeeded'), ended('t3', 5, 'cancelled'), ended('t4', 6, 'succeeded')],
     open: [turn('t5')], questions: [{ id: 'q1', turnId: 't4', value: { question: 'Which?', answerKind: 'text' } }],
-    drafts: new Map([['t5', { text: 'typing', state: 'open' as const }]]), taskReasons: new Map(), widgets: [],
+    drafts: new Map([['t5', { text: 'typing', state: 'open' as const }]]), taskReasons: new Map(), widgets: [], cards: [],
     tasks: new Map([['t5', { taskId: 'k5', deviceId: 'dev', startedAt: 1_000, approvals: [{ approvalId: 'ap-1', summary: 'Merge #1?' }] }]]),
   });
   expect(view.items.map(item => [item.kind, 'folded' in item ? item.folded : undefined])).toEqual([
@@ -570,10 +572,10 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
     startedAt: 1_000, approvals: [{ approvalId: 'ap-1', summary: 'Merge #1?' }] });
 
   // Widgets keep their anchor and key: after the status row and before the question, in numeric order, and folded by the anchor alone.
-  const widget = (id: `w${number}`, anchor: number, rev = 1) => ({ anchor, item: {
+  const widget = (id: `w${number}`, anchor: number, rev = 1) => ({ anchor, turnId: 't', item: {
     kind: 'widget' as const, specVersion: 1 as const, id, rev, state: 'ready' as const, component: 'progress' as const, props: { label: id }, snapshot: null,
   } });
-  const withWidgets = (rev: number) => conversationItems('b', {
+  const withWidgets = (rev: number) => conversationItems(mainB, {
     entries: [
       { seq: 1, kind: 'input', botId: 'b', actionId: 'a1', text: 'one', turnId: 't1', at: 0 },
       { seq: 3, kind: 'clear', botId: 'b', actionId: 'c1', at: 0 },
@@ -581,7 +583,7 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
       { seq: 5, kind: 'reply', botId: 'b', turnId: 't2', taskId: 'k2', text: 'reply two', at: 0 },
     ],
     ended: [ended('t9', 4, 'succeeded')], open: [turn('t2')], questions: [{ id: 'q9', turnId: 't9', value: { question: 'Which?', answerKind: 'text' } }],
-    drafts: new Map(), taskReasons: new Map(), tasks: new Map(),
+    drafts: new Map(), taskReasons: new Map(), tasks: new Map(), cards: [],
     widgets: [widget('w1', 0), widget('w2', 1), widget('w9', 4, rev), widget('w10', 4)],
   }).items.map(item => [item.key, 'folded' in item ? item.folded : undefined, 'rev' in item ? item.rev : undefined]);
   expect(withWidgets(1)).toEqual([
@@ -597,6 +599,7 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
   }, turns: { ta: turn('ta', { botId: 'a', status: 'blocked', blockedReason: 'model_unavailable' }), tc: turn('tc', { botId: 'c', status: 'succeeded', conclusion: 'succeeded' }),
     td: turn('td', { botId: 'd' }) } }, {
     previews: new Map([['a', { kind: 'reply' as const, text: 'Done', at: 5 }]]), pendingApprovals: new Map([['d', 2], ['z', 1]]),
+    mainThreadIds: new Map(['z', 'a', 'b', 'c', 'd', 'e'].map(id => [id, mainThreadId(id)])), activities: new Map(),
   });
   expect(states.map(bot => [bot.id, bot.state, bot.reason])).toEqual([['z', 'archived', undefined], ['a', 'runtime_unavailable', 'model_unavailable'],
     ['b', 'profile_updating', undefined], ['c', 'waiting', undefined], ['d', 'working', undefined], ['e', 'idle', undefined]]);

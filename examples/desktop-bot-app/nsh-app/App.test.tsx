@@ -3,6 +3,7 @@ import { describe, expect, open, test, type App } from "nsh/test";
 import config from "./nsh.json";
 import { createBridge, submitSecret } from "./src/bridge.ts";
 import { parseAllowedExternalUrl } from "./src/links.ts";
+import { mainThread } from "./src/features/threads/testkit.ts";
 
 const RUNNING_HOST = { state: "running", pid: 1, activeWork: 0 };
 const RETURNING_BOT = {
@@ -14,6 +15,7 @@ const RETURNING_BOT = {
   archived: false,
   state: "idle",
   pendingApprovals: 0,
+  mainThreadId: "main:bot-1",
 };
 
 /** The dev-only Debug menu's Component Gallery item (DESIGN.md §16); nothing else in the shell reaches it. */
@@ -143,8 +145,8 @@ describe("BYOK NSH Foundations Gallery", () => {
           if (method === "keys.list") {
             return [];
           }
-          if (method === "k8.view") {
-            return { bots: [], roles: [], models: [], busy: false };
+          if (method === "board.view") {
+            return { bots: [], roles: [], models: [], groups: [], needsYou: 0, busy: false };
           }
           return {
             profile_ref: "foundations-demo",
@@ -197,8 +199,8 @@ describe("BYOK NSH Foundations Gallery", () => {
             if (method === "keys.list") {
               return [];
             }
-            if (method === "k8.view") {
-              return { bots: [RETURNING_BOT], roles: [], models: [], busy: false };
+            if (method === "board.view") {
+              return { bots: [RETURNING_BOT], roles: [], models: [], groups: [], needsYou: 0, busy: false };
             }
             return null;
           },
@@ -206,7 +208,7 @@ describe("BYOK NSH Foundations Gallery", () => {
       },
     });
 
-    await app.waitUntil(() => calls.includes("k8.view"));
+    await app.waitUntil(() => calls.includes("board.view"));
     expect(calls[0]).toBe("start");
     expect(versions).toEqual([config.version]);
     await openPiKeys(app);
@@ -263,7 +265,7 @@ describe("BYOK NSH Foundations Gallery", () => {
   });
 
   test("real ByokShell adapter enforces bridge contract allowlist and exposes Stop listeners", async () => {
-    expect(ByokShell.bridgeVersion()).toBe(8);
+    expect(ByokShell.bridgeVersion()).toBe(9);
 
     for (const forbidden of ["hello", "shutdown", "keys.profilesChanged", "unknown.op"]) {
       await expect(ByokShell.call(forbidden, null)).rejects.toMatchObject({ code: "unknown_method" });
@@ -415,7 +417,7 @@ describe("BYOK NSH Foundations Gallery", () => {
     await app.waitFor("id:toast-stack", { state: "gone" });
   });
 
-  test("each Settings page starts at the top of its scroll, stays put on k8.view refresh, and the Tools tab's MCP link opens Settings › MCP", async () => {
+  test("each Settings page starts at the top of its scroll, stays put on board.view refresh, and the Tools tab's MCP link opens Settings › MCP", async () => {
     let k8Calls = 0;
     // Short enough that the Pi API keys page (providers beside the form) scrolls.
     const height = 420;
@@ -427,14 +429,14 @@ describe("BYOK NSH Foundations Gallery", () => {
         "ByokShell.start": { started: true, alreadyStarted: false, state: RUNNING_HOST },
         "ByokShell.call": (method: string, params: { botId?: string | null }) => {
           if (method === "keys.list") return [];
-          if (method === "k8.view") {
+          if (method === "board.view") {
             k8Calls += 1;
             return {
               bots: [RETURNING_BOT],
               roles: [{ id: "writer" }],
               models: [{ id: "claude", label: "Claude", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: true }],
-              busy: false,
-              ...(params?.botId ? { conversation: { botId: params.botId, items: [], cancellable: [] } } : {}),
+              groups: [], needsYou: 0, busy: false,
+              ...(params?.botId ? mainThread(params.botId) : {}),
             };
           }
           if (method === "settings.device") {
@@ -453,7 +455,7 @@ describe("BYOK NSH Foundations Gallery", () => {
           if (method === "settings.loginItem") return { supported: true, enabled: false };
           if (method === "settings.toolsets") return { revision: "r1", toolsets: [] };
           if (method === "settings.skills") return { revision: "s1", skills: [] };
-          if (method === "k8.memory") {
+          if (method === "bot.memory") {
             return {
               resident: { byteCount: 100, limitBytes: 8192, overLimit: false },
               notes: { count: 2, bytes: 30 },

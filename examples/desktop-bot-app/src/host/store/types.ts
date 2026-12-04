@@ -67,6 +67,8 @@ export interface TurnRecord {
 /** One widget: its current item, and the transcript position that its first rev fixed (ADR-053 D2). */
 export interface WidgetRecord {
   readonly anchor: number;
+  /** The Turn that rendered its first rev: the widget shows in that Turn's thread. */
+  readonly turnId: string;
   readonly item: HostItem;
 }
 

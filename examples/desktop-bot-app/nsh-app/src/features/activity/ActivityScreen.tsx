@@ -9,14 +9,14 @@ import {
   reloadActivityCards,
   selectedBot,
   selectedBotActivity,
-  selectedConversation,
+  selectedThread,
 } from "../../store.ts";
 import { Button, Empty, Spinner, Surface } from "../../ui/index.ts";
 import { NeedsYouCard, TaskCard } from "./ActivityCardView.tsx";
 import { botTasks, type BotTask } from "./tasks.ts";
 
 /**
- * The inspector's Activity tab (DESIGN.md §17): the selected Bot's tasks from the store's one `activity.cards` load —
+ * The Activity section of the right panel's Profile tab (DESIGN.md §17, §23): the selected Bot's tasks from the store's one `activity.cards` load —
  * Needs you (its pending approvals) over Tasks — and the device card. A refused load shows its error instead of the
  * last cards.
  */
@@ -38,7 +38,7 @@ function SelectedBotActivity() {
   };
   const tasks = () => {
     const cards = selectedBotActivity();
-    return cards === undefined ? undefined : botTasks(cards, selectedConversation()?.items ?? []);
+    return cards === undefined ? undefined : botTasks(cards, selectedThread()?.items ?? []);
   };
   return (
     <If

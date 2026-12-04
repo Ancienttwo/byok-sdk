@@ -8,8 +8,6 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BotCollaboration } from '@byok-sdk/bot-collaboration';
 import { stateOf } from '@byok-sdk/bot-collaboration/host-kit';
@@ -19,7 +17,6 @@ import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { requestTaskAssertion } from '@byok-sdk/client/assertion-client';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import * as sdkServer from '@byok-sdk/server';
-import { Transcript } from '../../renderer/conversation/transcript.tsx';
 import { ADDED, CHANGE_LIST_BYTE_ARGS, changeListSnapshotOfSize, GOLDEN, HOST_REFUSED, LIVE_UPDATES, type HostSituation } from '../../widgets/fixtures.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import type { BaseModelArgs, FinanceModelArgs, ModelArgs, SnapshotRef, WidgetItemId } from '../../widgets/spec.ts';
@@ -31,6 +28,7 @@ import type { WidgetCaller } from '../store/types.ts';
 import { encodeJson, WIDGET_CATALOG, WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset } from './protocol.ts';
 import { lateWidgetRoute, WidgetService } from './service.ts';
 import { resolveSnapshot } from './snapshot.ts';
+import { mainThreadId } from '../threads/project.ts';
 
 const OTHER_AUDIENCE = 'other-audience';
 const WRITER = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
@@ -106,7 +104,7 @@ async function openHost() {
   const server = createServerSpy.mock.results[0]!.value as sdkServer.ByokServer;
   const store = openStore.mock.results[0]!.value as HostStore;
   const conversation = await (openConversation.mock.results[0]!.value as Promise<Conversation>);
-  await handlers['k8.saveBot'](WRITER);
+  await handlers['bot.save'](WRITER);
 
   // K8 reads task attempts too (`HostExecutionCore.reconcile`), so the hook takes only the widget service's read.
   const attempt = server.tasks.attempt;
@@ -134,7 +132,7 @@ async function openHost() {
     };
     return { turnId, taskId, launch, server, mint, agentRef: start.manifest.agentRef!, session: adapter.sessions.get(taskId)! };
   }, { timeout: 15_000 });
-  const send = async (actionId: string) => started((await handlers['k8.send']({ actionId, botId: WRITER.id, text: actionId })).turnId);
+  const send = async (actionId: string) => started((await handlers['thread.send']({ actionId, botId: WRITER.id, threadId: mainThreadId(WRITER.id), text: actionId })).turnId);
   const first = await send('a1');
   const serverUrl = first.launch.args!.at(-2)!;
   const post = (body: string) => fetch(new URL(WIDGET_ROUTE, serverUrl), { method: 'POST', body });
@@ -161,7 +159,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     expect(failureOf(await task.call('{"component":"price_chart","props":{},"snapshotRef":{"server":"s","tool":"t","input":{}}}')).error).toBe('snapshot_ref_unresolved');
     expect(failureOf(await task.call('{"component":"progress","props":{"label":"","value":1e999}}')).error).toBe('widget_invalid');
     expect(store.widgets(WRITER.id)).toMatchObject([{ anchor: 1, item: { id: 'w1', rev: 2, props: { value: 50 } } }]);
-    expect((await handlers['k8.view']({ botId: WRITER.id })).conversation!.items.filter(item => item.kind === 'widget'))
+    expect((await handlers['board.view']({ botId: WRITER.id, threadId: null })).thread!.items.filter(item => item.kind === 'widget'))
       .toMatchObject([{ key: 'w1', rev: 2, folded: false }]);
 
     const policy = vi.spyOn(conversation.bot, 'setReadOnlyToolsets');
@@ -244,11 +242,11 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     await vi.waitFor(() => expect(conversation.bot.core.intent(first.turnId)?.conclusion).toBe('succeeded'));
     expect(await render(late, progress(1))).toMatchObject(inactive);
 
-    expect(await handlers['k8.saveBot']({ ...WRITER, toolsets: ['own'], toolsetsRevision: saved.registry.revision })).toBeNull();
+    expect(await handlers['bot.save']({ ...WRITER, toolsets: ['own'], toolsetsRevision: saved.registry.revision })).toBeNull();
     const second = await send('a2');
     expect(await render(await second.mint(second.server('own')), progress(1))).toMatchObject(inactive);
     const cancelled = await second.mint();
-    await handlers['k8.cancel']({ turnId: second.turnId });
+    await handlers['thread.cancel']({ turnId: second.turnId });
     expect(await render(cancelled, progress(1))).toMatchObject(inactive);
     expect(writeWidget).not.toHaveBeenCalled();
     expect(store.widgets(WRITER.id)).toEqual([]);
@@ -324,21 +322,21 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     expect(updates.find(({ ok }) => !ok)).toMatchObject({ failure: { error: 'widget_turn_limit' } });
 
     const before = store.widgets(WRITER.id);
-    const clear = () => handlers['k8.clear']({ actionId: 'c1', botId: WRITER.id });
+    const clear = () => handlers['thread.clear']({ actionId: 'c1', botId: WRITER.id, threadId: mainThreadId(WRITER.id) });
     expect(await duringWait(clear, progress(9, 'w2'))).toMatchObject({ failure: { error: 'widget_not_found' } });
     expect(store.widgets(WRITER.id)).toEqual(before);
     // The Turn's input is before the clear, so its next widget starts folded and cannot be replaced.
     expect(await render(await first.mint(), progress(3))).toEqual({ ok: true, value: { id: 'w3', rev: 1 } });
-    expect((await handlers['k8.view']({ botId: WRITER.id })).conversation!.items.filter(item => item.kind === 'widget').map(item => item.folded))
+    expect((await handlers['board.view']({ botId: WRITER.id, threadId: null })).thread!.items.filter(item => item.kind === 'widget').map(item => item.folded))
       .toEqual([true, true, true]);
     expect(await render(await first.mint(), progress(4, 'w3'))).toMatchObject({ failure: { error: 'widget_not_found' } });
 
     // Once K8 has recorded the start, an archive does not cancel the Turn, so it can still add a widget. Before that,
     // the archive cancels it.
     await vi.waitFor(() => expect(ledger.snapshot().executions[first.taskId]?.started).toBe(true), { timeout: 10_000 });
-    await handlers['k8.archiveBot']({ id: WRITER.id });
+    await handlers['bot.archive']({ id: WRITER.id });
     expect(await render(await first.mint(), progress(5))).toMatchObject({ ok: true, value: { id: 'w4' } });
-    expect(await duringWait(() => handlers['k8.cancel']({ turnId: first.turnId }), progress(6))).toMatchObject(inactive);
+    expect(await duringWait(() => handlers['thread.cancel']({ turnId: first.turnId }), progress(6))).toMatchObject(inactive);
     expect(store.widgets(WRITER.id)).toHaveLength(4);
   });
 
@@ -355,7 +353,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
       await gate;
       return turnId;
     });
-    const sending = handlers['k8.send']({ actionId: 'a2', botId: WRITER.id, text: 'Second' });
+    const sending = handlers['thread.send']({ actionId: 'a2', botId: WRITER.id, threadId: mainThreadId(WRITER.id), text: 'Second' });
     await vi.waitFor(() => expect(turnId).toBeDefined(), { timeout: 10_000 });
     const second = await started(turnId!);
     store.recordInput('a3', WRITER.id, 'Third');
@@ -532,14 +530,14 @@ describe('render_widget with task observations', () => {
     expect(await render(price.args)).toEqual({ ok: true, value: created });
     expect(wait).toHaveBeenCalledExactlyOnceWith(taskId, 1, expect.any(AbortSignal));
     expect(read.mock.calls).toEqual([[taskId], [taskId]]);
-    expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, item: { ...price.item, ...created } }]);
+    expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, turnId: expect.any(String), item: { ...price.item, ...created } }]);
 
     const updated = LIVE_UPDATES.find(fixture => fixture.name === 'w05 rev 2')!;
     const ref = financeArgs(updated.args).snapshotRef;
     indexes.set(taskId, observations([priceUse, priceResult, toolUse(ref, 'next-call'), { ...toolResult(ref, structured(updated.payload)), toolCallId: 'next-call' }]));
     const replaced = { id: 'w1', rev: 2 };
     expect(await render({ ...updated.args, replaces: created.id })).toEqual({ ok: true, value: replaced });
-    expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, item: { ...updated.item, ...replaced } }]);
+    expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, turnId: expect.any(String), item: { ...updated.item, ...replaced } }]);
   });
 
   const missingResult = hostFixture('no result within the wait');
@@ -717,7 +715,7 @@ describe('the widget store', () => {
     expect(finance.state).toBe('degraded');
     for (const item of [table, finance]) {
       put(item);
-      expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, item }]);
+      expect(store.widgets(WRITER.id)).toEqual([{ anchor: 0, turnId: 't1', item }]);
     }
   });
 
@@ -784,14 +782,4 @@ it('encodes parsed JSON without changing it', () => {
   const text = `{"__proto__":{"a\\n\\"":[1e999,-1e999,-0,1.5,true,null,{},[]]},"deep":${'['.repeat(12_000)}${']'.repeat(12_000)}}`;
   const encoded = encodeJson(JSON.parse(text));
   expect(encoded).toBe(text);
-});
-
-it('says in the Electron transcript that it cannot show a widget, and shows none of its data', () => {
-  const html = renderToStaticMarkup(createElement(Transcript, { botId: WRITER.id, items: [
-    { kind: 'widget', key: 'w1', id: 'w1', rev: 1, specVersion: 1, folded: false, state: 'ready', snapshot: null, component: 'progress', props: { label: 'Backfill canary', value: 35 } },
-    { kind: 'reply', key: 'e2', text: 'Done', at: 2, folded: false },
-  ] }));
-  expect(html).toContain('This app cannot show this widget.');
-  expect(html).not.toContain('Backfill canary');
-  expect(html).toContain('Done');
 });

@@ -20,6 +20,7 @@ const RETURNING_BOT = {
   archived: false,
   state: "idle",
   pendingApprovals: 0,
+  mainThreadId: "main:bot-1",
 };
 
 /** App.tsx on Settings › Agents › Pi provider keys, reached from the keyboard as a person does. */
@@ -98,12 +99,12 @@ describe("KeysScreen (#2461 Slice 2)", () => {
         if (method === "keys.list") {
           return [stored];
         }
-        if (method === "k8.view") {
+        if (method === "board.view") {
           return {
             bots: [],
             roles: [],
             models: [{ id: "zai-chat", label: "ZAI Chat", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: true }],
-            busy: false,
+            groups: [], needsYou: 0, busy: false,
           };
         }
         return null;
@@ -223,8 +224,8 @@ describe("KeysScreen (#2461 Slice 2)", () => {
           secretAtSubmit = app!.value("id:keys-field-secret");
           return savedStatus;
         }
-        if (method === "k8.view") {
-          return { bots: [RETURNING_BOT], roles: [], models: [], busy: false };
+        if (method === "board.view") {
+          return { bots: [RETURNING_BOT], roles: [], models: [], groups: [], needsYou: 0, busy: false };
         }
         return null;
       }),
@@ -290,8 +291,8 @@ describe("KeysScreen (#2461 Slice 2)", () => {
           err.code = "custody_timeout";
           throw err;
         }
-        if (method === "k8.view") {
-          return { bots: [RETURNING_BOT], roles: [], models: [], busy: false };
+        if (method === "board.view") {
+          return { bots: [RETURNING_BOT], roles: [], models: [], groups: [], needsYou: 0, busy: false };
         }
         return null;
       }),
@@ -356,8 +357,8 @@ describe("KeysScreen (#2461 Slice 2)", () => {
           secretAtSubmit = app!.value("id:keys-replace-secret");
           return existing;
         }
-        if (method === "k8.view") {
-          return { bots: [RETURNING_BOT], roles: [], models: [], busy: false };
+        if (method === "board.view") {
+          return { bots: [RETURNING_BOT], roles: [], models: [], groups: [], needsYou: 0, busy: false };
         }
         return null;
       }),
@@ -395,8 +396,8 @@ describe("KeysScreen (#2461 Slice 2)", () => {
         if (method === "keys.list") {
           return [];
         }
-        if (method === "k8.view") {
-          return { bots: [RETURNING_BOT], roles: [], models: [], busy: false };
+        if (method === "board.view") {
+          return { bots: [RETURNING_BOT], roles: [], models: [], groups: [], needsYou: 0, busy: false };
         }
         return null;
       }),
@@ -416,8 +417,8 @@ describe("KeysScreen (#2461 Slice 2)", () => {
         if (method === "keys.list") {
           return [];
         }
-        if (method === "k8.view") {
-          return { bots: [RETURNING_BOT], roles: [], models: [], busy: false };
+        if (method === "board.view") {
+          return { bots: [RETURNING_BOT], roles: [], models: [], groups: [], needsYou: 0, busy: false };
         }
         return null;
       }),

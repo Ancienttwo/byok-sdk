@@ -1,7 +1,12 @@
-/** The Host side of the k8 bridge domain (`src/bridge/domains/k8.ts`). Owned by A2b #1806; handlers by A3 #1807. */
+/**
+ * The Host side of the board, bot and thread bridge domains (`src/bridge/domains/{board,bot,thread}.ts`, #2711): one K8
+ * conversation answers all three. Owned by A2b #1806; handlers by A3 #1807.
+ */
 import path from 'node:path';
 import brand from '../../../brand.config.ts';
-import type { K8Methods } from '../../bridge/domains/k8.ts';
+import type { BoardMethods } from '../../bridge/domains/board.ts';
+import type { BotMethods } from '../../bridge/domains/bot.ts';
+import type { ThreadMethods } from '../../bridge/domains/thread.ts';
 import { agentHomesDir } from '../../recovery/stores.ts';
 import { executionCatalog } from '../conversation/catalog.ts';
 import { ConversationService } from '../conversation/service.ts';
@@ -17,7 +22,7 @@ import { Conversation } from './conversation.ts';
  * custody receipt (`ProviderProfiles`).
  * Closing first drains the widget calls, then closes the conversation (and its K8 ledger) before the store; the daemon stops after every domain closed.
  */
-export async function createK8Domain(context: HostContext): Promise<HostDomain<K8Methods>> {
+export async function createK8Domain(context: HostContext): Promise<HostDomain<BoardMethods & BotMethods & ThreadMethods>> {
   const { deviceId } = context.daemon.status();
   if (deviceId === undefined) throw new Error('The daemon has no device id after start');
   const hostDir = path.join(context.hostStorageRoot, 'host');
@@ -80,15 +85,15 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<K
   context.widgets?.bind(widgets.handle);
   return {
     handlers: {
-      'k8.view': params => service.view(params),
+      'board.view': params => service.view(params),
       // Roster mutations take the toolset lock before the skills lock.
-      'k8.saveBot': params => toolsets.exclusive(() => skills.exclusive(check => service.saveBot(params, check))),
-      'k8.archiveBot': params => toolsets.exclusive(() => skills.exclusive(() => service.archiveBot(params))),
-      'k8.send': params => service.send(params),
-      'k8.clear': params => service.clear(params),
-      'k8.cancel': params => service.cancel(params),
-      'k8.act': params => service.act(params),
-      'k8.memory': params => service.memory(params),
+      'bot.save': params => toolsets.exclusive(() => skills.exclusive(check => service.saveBot(params, check))),
+      'bot.archive': params => toolsets.exclusive(() => skills.exclusive(() => service.archiveBot(params))),
+      'bot.memory': params => service.memory(params),
+      'thread.send': params => service.send(params),
+      'thread.clear': params => service.clear(params),
+      'thread.cancel': params => service.cancel(params),
+      'thread.act': params => service.act(params),
     },
     close: async () => {
       unsubscribe();

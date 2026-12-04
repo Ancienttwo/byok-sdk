@@ -14,7 +14,6 @@ import { coalesceStateHints } from '../main/state-hint.ts';
 import { offerInstall } from '../main/updater.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
 import { BridgeClient, type HostChild } from './client.ts';
-import { rendererBridge } from '../renderer/bridge.ts';
 import { BRIDGE_VERSION, BridgeError, buildBridgeContract, encodeMessage, type BridgeIpc, type SupervisedHostState } from './protocol.ts';
 import { CustodyError } from '../custody/protocol.ts';
 import { createRendererRouter, isAppRefusal, settleCall } from './route.ts';
@@ -167,7 +166,7 @@ describe('desktop bridge', () => {
     expect(await route('test.echo', { text: 'hi' })).toEqual({ method: 'test.echo', params: { text: 'hi' } });
   });
 
-  it('delivers a refused call to the renderer as an error with the refusing handler\'s code', async () => {
+  it('settles a refused call across IPC with the refusing handler\'s code', async () => {
     const route = createRendererRouter<TestMethods, never>({ allowed: ['test.echo', 'test.boom'], main: {}, host: async (method, params) => {
       if (method === 'test.boom') throw params;
       if ((params as { text?: unknown }).text === undefined) throw new BridgeError('invalid_params', 'test.echo needs a text');
@@ -175,13 +174,12 @@ describe('desktop bridge', () => {
     } });
     // Main's IPC handler and the preload, without Electron: every call crosses as a BridgeOutcome.
     const ipc: BridgeIpc = { invoke: (method, params) => settleCall(() => route(method, params), isAppRefusal), onStateChanged: () => () => {} };
-    const bridge = rendererBridge(ipc) as unknown as { call(method: string, params: unknown): Promise<unknown> };
-    expect(await bridge.call('test.echo', { text: 'hi' })).toEqual({ text: 'hi' });
-    await expect(bridge.call('test.echo', {})).rejects.toMatchObject({ name: 'BridgeCallError', code: 'invalid_params', message: 'test.echo needs a text' });
-    await expect(bridge.call('test.boom', new CustodyError('keys_store_refused', 'store refused'))).rejects.toMatchObject({ code: 'keys_store_refused' });
+    expect(await ipc.invoke('test.echo', { text: 'hi' })).toEqual({ ok: true, value: { text: 'hi' } });
+    expect(await ipc.invoke('test.echo', {})).toEqual({ ok: false, code: 'invalid_params', message: 'test.echo needs a text' });
+    expect(await ipc.invoke('test.boom', new CustodyError('keys_store_refused', 'store refused'))).toMatchObject({ ok: false, code: 'keys_store_refused' });
     // Only the app's own codes cross: a Node error's code, or a thrown non-error, is method_failed.
-    await expect(bridge.call('test.boom', Object.assign(new Error('no such file'), { code: 'ENOENT' }))).rejects.toMatchObject({ code: 'method_failed', message: 'no such file' });
-    await expect(bridge.call('test.boom', null)).rejects.toMatchObject({ code: 'method_failed', message: 'null' });
+    expect(await ipc.invoke('test.boom', Object.assign(new Error('no such file'), { code: 'ENOENT' }))).toEqual({ ok: false, code: 'method_failed', message: 'no such file' });
+    expect(await ipc.invoke('test.boom', null)).toEqual({ ok: false, code: 'method_failed', message: 'null' });
   });
 
   it('turns a burst of Host state changes into one renderer hint, after which status reads the new state', async () => {
@@ -612,7 +610,7 @@ describe('desktop bridge', () => {
     const contract = buildBridgeContract();
     expect(committed).toBe(`${JSON.stringify(contract, null, 2)}\n`);
     expect(contract.schemaVersion).toBe(2);
-    expect(contract.bridgeVersion).toBe(8);
+    expect(contract.bridgeVersion).toBe(9);
     const toolsetMethods = ['settings.toolsets', 'settings.saveToolset', 'settings.removeToolset', 'settings.reloadToolsets'];
     expect(contract.rendererMethods).toEqual(expect.arrayContaining([...toolsetMethods, 'settings.pickExecutable']));
     expect(contract.hostMethods).toEqual(expect.arrayContaining(toolsetMethods));
@@ -623,13 +621,13 @@ describe('desktop bridge', () => {
     expect(contract.hostMethods).toEqual(expect.arrayContaining(skillMethods));
     expect(contract.mainMethods).toContain('settings.pickSkillFolder');
     expect(contract.hostMethods).not.toContain('settings.pickSkillFolder');
-    expect(contract.rendererMethods).toContain('k8.act');
-    expect(contract.hostMethods).toContain('k8.act');
+    expect(contract.rendererMethods).toContain('thread.act');
+    expect(contract.hostMethods).toContain('thread.act');
     expect(contract.rendererMethods).not.toContain('k8.answer');
     expect(contract.hostMethods).not.toContain('k8.answer');
-    expect(contract.rendererMethods).toContain('k8.memory');
-    expect(contract.hostMethods).toContain('k8.memory');
-    expect(contract.mainMethods).not.toContain('k8.memory');
+    expect(contract.rendererMethods).toContain('bot.memory');
+    expect(contract.hostMethods).toContain('bot.memory');
+    expect(contract.mainMethods).not.toContain('bot.memory');
     expect(contract.shellToHostMethods).toEqual(['keys.profilesChanged']);
     expect(contract.hostMethods).toContain('keys.profilesChanged');
     expect(contract.rendererMethods).not.toContain('keys.profilesChanged');

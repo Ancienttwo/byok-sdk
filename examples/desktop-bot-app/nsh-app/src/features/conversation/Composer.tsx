@@ -7,6 +7,8 @@ import { createCommand } from "./command.ts";
 
 export interface ComposerProps {
   botId: string;
+  /** The thread the message goes to: the Bot's `main`, the one thread that takes owner input in phase 1. */
+  threadId: string;
   /** Open Turns, oldest first: the oldest is the one running, later ones wait behind it. */
   cancellable: readonly string[];
   /** The Bot is archived. */
@@ -34,7 +36,7 @@ export function Composer(props: ComposerProps) {
     const action = current !== null && current.text === text() ? current : { actionId: crypto.randomUUID(), text: text() };
     pending.set(action);
     const sent = await command.run(() =>
-      sendMessage({ actionId: action.actionId, botId: props.botId, text: action.text }),
+      sendMessage({ actionId: action.actionId, botId: props.botId, threadId: props.threadId, text: action.text }),
     );
     if (sent) {
       pending.set(null);

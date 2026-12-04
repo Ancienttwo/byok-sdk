@@ -30,6 +30,7 @@ import { mcpToolsetsFile } from './settings/mcp-store.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
 import { HostStore } from './store/store.ts';
 import { WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID } from './widgets/protocol.ts';
+import { mainThreadId } from './threads/project.ts';
 
 let root: string;
 const options = (): HostCompositionOptions => ({
@@ -183,11 +184,11 @@ describe('desktop Host composition', () => {
     }));
     await keys.close();
     const bot = { id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'pi:local' };
-    await expect(second.domains.handlers['k8.saveBot'](bot)).rejects.toThrow('Unavailable model: pi:local');
+    await expect(second.domains.handlers['bot.save'](bot)).rejects.toThrow('Unavailable model: pi:local');
     await second.domains.handlers['keys.profilesChanged'](undefined);
-    await second.domains.handlers['k8.saveBot'](bot);
+    await second.domains.handlers['bot.save'](bot);
     // Every composed runtime is a choice whatever this machine's detection says, then the profile's Pi entry.
-    expect((await second.domains.handlers['k8.view']({ botId: null })).models.map(model => [model.id, model.label, model.runtime]))
+    expect((await second.domains.handlers['board.view']({ botId: null, threadId: null })).models.map(model => [model.id, model.label, model.runtime]))
       .toEqual([['pi', 'Pi', 'pi'], ['claude', 'Claude Code', 'claude'], ['codex', 'Codex', 'codex'], ['pi:local', 'Local', 'pi']]);
     await second.close();
 
@@ -384,8 +385,8 @@ describe('desktop Host composition', () => {
       expect(await handlers['settings.toolsets'](undefined)).toEqual(before);
 
       const writer = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
-      await expect(handlers['k8.saveBot']({ ...writer, toolsets: ids, toolsetsRevision: before.revision })).resolves.toBeNull();
-      expect((await handlers['k8.view']({ botId: writer.id })).bots).toMatchObject([{ id: writer.id, toolsets: ids }]);
+      await expect(handlers['bot.save']({ ...writer, toolsets: ids, toolsetsRevision: before.revision })).resolves.toBeNull();
+      expect((await handlers['board.view']({ botId: writer.id, threadId: null })).bots).toMatchObject([{ id: writer.id, toolsets: ids }]);
     } finally {
       await host.close();
       adapters.mockRestore();
@@ -506,8 +507,8 @@ describe('desktop Host composition', () => {
     try {
       await call('hello', { bridgeVersion: BRIDGE_VERSION });
       await running;
-      await call('k8.saveBot', { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' });
-      await call('k8.send', { actionId: 'a1', botId: 'writer', text: 'Hello' });
+      await call('bot.save', { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' });
+      await call('thread.send', { actionId: 'a1', botId: 'writer', threadId: mainThreadId('writer'), text: 'Hello' });
       const [serverUrl, contextFile] = await vi.waitFor(() => {
         const args = runtime.starts[0]?.mcpServers?.[WIDGET_TOOLSET_ID]?.args;
         if (!args) throw new Error('The task has not started');
@@ -528,7 +529,7 @@ describe('desktop Host composition', () => {
       await reading;
       const shutdown = call('shutdown');
       // The Host removes its methods and aborts the signal in one step, so this answer shows that the shutdown has started.
-      expect((await call('k8.view', { botId: null })).error?.code).toBe('unknown_method');
+      expect((await call('board.view', { botId: null, threadId: null })).error?.code).toBe('unknown_method');
       expect((await render(late)).status).toBe(503);
       expect(write).toHaveBeenCalledOnce();
 
@@ -569,8 +570,8 @@ describe('desktop Host composition', () => {
       try {
         await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
         const { handlers } = host.domains;
-        expect((await handlers['k8.view']({ botId: 'writer' })).bots.find(({ id }) => id === 'writer')?.toolsets).toEqual(ids);
-        const { turnId } = await handlers['k8.send']({ actionId: 'a1', botId: 'writer', text: 'Hello' });
+        expect((await handlers['board.view']({ botId: 'writer', threadId: null })).bots.find(({ id }) => id === 'writer')?.toolsets).toEqual(ids);
+        const { turnId } = await handlers['thread.send']({ actionId: 'a1', botId: 'writer', threadId: mainThreadId('writer'), text: 'Hello' });
         const servers = await vi.waitFor(() => {
           const started = runtime.starts[0]?.mcpServers;
           if (!started) throw new Error('The task has not started');
@@ -610,8 +611,8 @@ describe('desktop Host composition', () => {
       host = await composeHost(config);
       const first = host.domains.handlers;
       const writer = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
-      const migrated = await first['k8.view']({ botId: writer.id });
-      const transcript = migrated.conversation!.items;
+      const migrated = await first['board.view']({ botId: writer.id, threadId: null });
+      const transcript = migrated.thread!.items;
       expect(migrated.bots).toMatchObject([{ id: 'reader', model: 'pi' }, writer]);
       expect(transcript).toMatchObject([{ kind: 'input', text: 'A question from the v1 transcript.' }, { kind: 'reply', text: 'An answer from the v1 transcript.' }]);
       expect(readSqliteFileUnchanged(file, db => ({
@@ -625,20 +626,20 @@ describe('desktop Host composition', () => {
       if (!saved.ok) throw new Error(saved.message);
       const duplicate = await first['settings.saveToolset']({ id: 'copy', config: toolset, botAdmitted: true, expectedRevision: saved.registry.revision });
       if (!duplicate.ok) throw new Error(duplicate.message);
-      await expect(first['k8.saveBot']({ ...writer, toolsets: ['docs'], toolsetsRevision: saved.registry.revision }))
+      await expect(first['bot.save']({ ...writer, toolsets: ['docs'], toolsetsRevision: saved.registry.revision }))
         .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_revision_conflict' });
-      await expect(first['k8.saveBot']({ ...writer, toolsets: ['copy', 'docs'], toolsetsRevision: duplicate.registry.revision }))
+      await expect(first['bot.save']({ ...writer, toolsets: ['copy', 'docs'], toolsetsRevision: duplicate.registry.revision }))
         .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_server_name_collision' });
       const copy = { mcpServers: { backup: { command: process.execPath } } };
       const separated = await first['settings.saveToolset']({ id: 'copy', config: copy, expectedRevision: duplicate.registry.revision });
       if (!separated.ok) throw new Error(separated.message);
       const toolsetsRevision = separated.registry.revision;
-      await expect(first['k8.saveBot']({ ...writer, toolsets: ['absent'], toolsetsRevision })).rejects.toThrow('is not admitted for Bots');
+      await expect(first['bot.save']({ ...writer, toolsets: ['absent'], toolsetsRevision })).rejects.toThrow('is not admitted for Bots');
       const selection = ['copy', 'docs'];
       const unsupported = { ok: false, code: 'mcp_toolset_model_unsupported' };
-      await expect(first['k8.saveBot']({ ...writer, model: 'codex', toolsets: selection, toolsetsRevision })).resolves.toMatchObject(unsupported);
-      await expect(first['k8.saveBot']({ ...writer, toolsets: selection, toolsetsRevision })).resolves.toBeNull();
-      await expect(first['k8.saveBot']({ ...writer, model: 'codex' })).resolves.toMatchObject(unsupported);
+      await expect(first['bot.save']({ ...writer, model: 'codex', toolsets: selection, toolsetsRevision })).resolves.toMatchObject(unsupported);
+      await expect(first['bot.save']({ ...writer, toolsets: selection, toolsetsRevision })).resolves.toBeNull();
+      await expect(first['bot.save']({ ...writer, model: 'codex' })).resolves.toMatchObject(unsupported);
       const use = { id: 'writer', name: 'Writer' };
       const fileBefore = await readFile(mcpToolsetsFile(config.hostStorageRoot));
       const sdkBefore = host.daemon.status().toolsets;
@@ -655,10 +656,10 @@ describe('desktop Host composition', () => {
       host = await composeHost(config);
       await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
       const handlers = host.domains.handlers;
-      const reopened = await handlers['k8.view']({ botId: writer.id });
+      const reopened = await handlers['board.view']({ botId: writer.id, threadId: null });
       expect(reopened.bots.find(({ id }) => id === writer.id)?.toolsets).toEqual(selection);
-      expect(reopened.conversation?.items).toEqual(transcript);
-      const send = async (actionId: string, botId = writer.id) => (await handlers['k8.send']({ actionId, botId, text: actionId })).turnId;
+      expect(reopened.thread?.items).toEqual(transcript);
+      const send = async (actionId: string, botId = writer.id) => (await handlers['thread.send']({ actionId, botId, threadId: mainThreadId(botId), text: actionId })).turnId;
       const firstTurn = await send('with-tools');
       const k8 = input.mock.contexts.at(-1);
       if (!(k8 instanceof BotCollaboration)) throw new Error('The user send did not reach K8');
@@ -668,7 +669,7 @@ describe('desktop Host composition', () => {
         return found;
       }, { timeout: 10_000 });
       const cancel = async (turnId: string) => {
-        await handlers['k8.cancel']({ turnId });
+        await handlers['thread.cancel']({ turnId });
         await vi.waitFor(() => expect(k8.core.intent(turnId)?.conclusion).toBeDefined());
       };
       const frozen = (await intent(firstTurn)).execution;
@@ -676,14 +677,14 @@ describe('desktop Host composition', () => {
       await handlers['keys.profilesChanged'](undefined);
       expect(setModels).toHaveBeenCalledOnce();
       const edited = { ...writer, persona: 'Detailed answers.' };
-      await expect(handlers['k8.saveBot'](edited)).resolves.toBeNull();
+      await expect(handlers['bot.save'](edited)).resolves.toBeNull();
       expect((await intent(firstTurn)).execution).toEqual(frozen);
       await cancel(firstTurn);
 
       const nextTurn = await send('writer-next');
       expect((await intent(nextTurn)).execution.payload.requiredToolsets).toEqual(selection);
       expect((await intent(await send('reader-next', 'reader'))).execution.payload.requiredToolsets).toBeUndefined();
-      await handlers['k8.saveBot']({ ...edited, toolsets: [], toolsetsRevision });
+      await handlers['bot.save']({ ...edited, toolsets: [], toolsetsRevision });
       expect((await handlers['settings.toolsets'](undefined)).toolsets.find(({ id }) => id === 'docs')?.usedByBots).toEqual([]);
       await expect(handlers['settings.saveToolset']({ id: 'docs', config: toolset, botAdmitted: false, expectedRevision: toolsetsRevision }))
         .resolves.toMatchObject(toolsetInUse);
@@ -692,14 +693,14 @@ describe('desktop Host composition', () => {
       const removed = await handlers['settings.removeToolset']({ id: 'docs', expectedRevision: toolsetsRevision });
       if (!removed.ok) throw new Error(removed.message);
       expect(removed.registry.toolsets.map(({ id }) => id)).toEqual(['copy']);
-      expect((await handlers['k8.view']({ botId: writer.id })).conversation?.items.slice(0, transcript.length)).toEqual(transcript);
+      expect((await handlers['board.view']({ botId: writer.id, threadId: null })).thread?.items.slice(0, transcript.length)).toEqual(transcript);
 
       // When Pi disappears, K8 still admits the last composed Bot execution even after clearing the saved selection.
       const afterRemoval = removed.registry.revision;
-      await expect(handlers['k8.saveBot']({ ...edited, toolsets: ['copy'], toolsetsRevision: afterRemoval })).resolves.toBeNull();
+      await expect(handlers['bot.save']({ ...edited, toolsets: ['copy'], toolsetsRevision: afterRemoval })).resolves.toBeNull();
       const codex = setModels.mock.calls[0]![0].codex!;
       await k8.setModels({ codex });
-      await expect(handlers['k8.saveBot']({ ...edited, toolsets: [], toolsetsRevision: afterRemoval })).resolves.toBeNull();
+      await expect(handlers['bot.save']({ ...edited, toolsets: [], toolsetsRevision: afterRemoval })).resolves.toBeNull();
       expect((await handlers['settings.toolsets'](undefined)).toolsets[0]?.usedByBots).toEqual([]);
       await expect(handlers['settings.removeToolset']({ id: 'copy', expectedRevision: afterRemoval })).resolves.toMatchObject(toolsetInUse);
     } finally {
@@ -725,25 +726,25 @@ describe('desktop Host composition', () => {
     const first = await openHostBridge(config);
     let transcript;
     try {
-      const view = await first.client.call('k8.view', { botId: writer.id });
+      const view = await first.client.call('board.view', { botId: writer.id, threadId: null });
       expect(view.bots).toHaveLength(2);
       expect(view.bots.find(bot => bot.id === 'reader')).toBeDefined();
       expect(view.bots.find(bot => bot.id === writer.id)).toMatchObject(writer);
-      transcript = view.conversation!.items;
+      transcript = view.thread!.items;
       expect(transcript).toMatchObject([{ kind: 'input', text: 'A question from the v1 transcript.' }, { kind: 'reply', text: 'An answer from the v1 transcript.' }]);
       expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(5);
       const { revision } = await first.client.call('settings.skills', undefined);
       const added = await first.client.call('settings.addSkillFolder', { id: 'review', path: folder, expectedRevision: revision });
       if (!added.ok) throw new Error(added.message);
       const edit = { ...writer, skills: ['review'], skillsRevision: added.library.revision };
-      await expect(first.client.call('k8.saveBot', { ...edit, skillsRevision: revision }))
+      await expect(first.client.call('bot.save', { ...edit, skillsRevision: revision }))
         .resolves.toMatchObject({ ok: false, code: 'skill_library_revision_conflict' });
-      await expect(first.client.call('k8.saveBot', { ...edit, skills: ['missing'] }))
+      await expect(first.client.call('bot.save', { ...edit, skills: ['missing'] }))
         .resolves.toMatchObject({ ok: false, code: 'skill_not_verified', ids: ['missing'] });
-      await expect(first.client.call('k8.saveBot', { ...edit, model: 'codex' }))
+      await expect(first.client.call('bot.save', { ...edit, model: 'codex' }))
         .resolves.toMatchObject({ ok: false, code: 'skill_model_unsupported' });
-      expect((await first.client.call('k8.view', { botId: writer.id })).bots.find(bot => bot.id === writer.id)?.skills).toBeUndefined();
-      await expect(first.client.call('k8.saveBot', edit)).resolves.toBeNull();
+      expect((await first.client.call('board.view', { botId: writer.id, threadId: null })).bots.find(bot => bot.id === writer.id)?.skills).toBeUndefined();
+      await expect(first.client.call('bot.save', edit)).resolves.toBeNull();
     } finally { await first.close(); }
 
     const reopened = await openHostBridge(config);
@@ -751,16 +752,16 @@ describe('desktop Host composition', () => {
       const { client, daemon } = reopened;
       await daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
       expect(daemon.status().skills.configuredSkills).toEqual(['review']);
-      const { bots, conversation } = await client.call('k8.view', { botId: writer.id });
+      const { bots, thread: conversation } = await client.call('board.view', { botId: writer.id, threadId: null });
       expect(bots.find(bot => bot.id === writer.id)?.skills).toEqual(['review']);
       expect(conversation?.items).toEqual(transcript);
       const { revision, skills } = await client.call('settings.skills', undefined);
       const usedByBots = [{ id: writer.id, name: writer.name }];
       expect(skills).toMatchObject([{ id: 'review', status: 'verified', usedByBots }]);
-      await expect(client.call('k8.saveBot', { ...writer, model: 'codex' }))
+      await expect(client.call('bot.save', { ...writer, model: 'codex' }))
         .resolves.toMatchObject({ ok: false, code: 'skill_model_unsupported' });
 
-      const { turnId } = await client.call('k8.send', { actionId: 'with-skills', botId: writer.id, text: 'With skills' });
+      const { turnId } = await client.call('thread.send', { actionId: 'with-skills', botId: writer.id, threadId: mainThreadId(writer.id), text: 'With skills' });
       const k8 = input.mock.contexts.at(-1);
       if (!(k8 instanceof BotCollaboration)) throw new Error('The user send did not reach K8');
       const intent = (id: string) => vi.waitFor(() => {
@@ -770,16 +771,16 @@ describe('desktop Host composition', () => {
       }, { timeout: 10_000 });
       const frozen = (await intent(turnId)).execution;
       expect(frozen.payload.requiredSkills).toEqual(['review']);
-      await expect(client.call('k8.saveBot', { ...writer, skills: [], skillsRevision: revision })).resolves.toBeNull();
+      await expect(client.call('bot.save', { ...writer, skills: [], skillsRevision: revision })).resolves.toBeNull();
       expect((await client.call('settings.skills', undefined)).skills.find(skill => skill.id === 'review')?.usedByBots).toEqual([]);
       await expect(client.call('settings.removeSkill', { id: 'review', expectedRevision: revision }))
         .resolves.toMatchObject({ ok: false, code: 'skill_in_use', bots: usedByBots });
-      await client.call('k8.cancel', { turnId });
+      await client.call('thread.cancel', { turnId });
       await vi.waitFor(() => expect(k8.core.intent(turnId)?.conclusion).toBeDefined());
-      const next = await client.call('k8.send', { actionId: 'without-skills', botId: writer.id, text: 'Without skills' });
+      const next = await client.call('thread.send', { actionId: 'without-skills', botId: writer.id, threadId: mainThreadId(writer.id), text: 'Without skills' });
       expect((await intent(next.turnId)).execution.payload).not.toHaveProperty('requiredSkills');
       expect((await intent(turnId)).execution).toEqual(frozen);
-      expect((await client.call('k8.view', { botId: writer.id })).conversation?.items.slice(0, transcript.length)).toEqual(transcript);
+      expect((await client.call('board.view', { botId: writer.id, threadId: null })).thread?.items.slice(0, transcript.length)).toEqual(transcript);
     } finally { await reopened.close(); }
   });
 
@@ -798,8 +799,8 @@ describe('desktop Host composition', () => {
     let transcript;
     try {
       const { revision } = await first.client.call('settings.skills', undefined);
-      await expect(first.client.call('k8.saveBot', { ...writer, skills: ['review'], skillsRevision: revision })).resolves.toBeNull();
-      transcript = (await first.client.call('k8.view', { botId: writer.id })).conversation!.items;
+      await expect(first.client.call('bot.save', { ...writer, skills: ['review'], skillsRevision: revision })).resolves.toBeNull();
+      transcript = (await first.client.call('board.view', { botId: writer.id, threadId: null })).thread!.items;
       expect(transcript.length).toBeGreaterThan(0);
     } finally { await first.close(); }
     const libraryBytes = await readFile(libraryFile);
@@ -827,9 +828,9 @@ describe('desktop Host composition', () => {
       const k8 = v7.mock.contexts.at(-1);
       if (!(k8 instanceof BotCollaboration)) throw new Error('The v7 roster did not reach K8');
       expect(k8.snapshot().team.bots[writer.id]?.execution.payload).not.toHaveProperty('requiredSkills');
-      const view = await rolledBack.client.call('k8.view', { botId: writer.id });
+      const view = await rolledBack.client.call('board.view', { botId: writer.id, threadId: null });
       expect(view.bots.find(bot => bot.id === writer.id)?.skills).toEqual(['review']);
-      expect(view.conversation?.items).toEqual(transcript);
+      expect(view.thread?.items).toEqual(transcript);
       expect(await readFile(libraryFile)).toEqual(libraryBytes);
     } finally { await rolledBack.close(); }
 
@@ -883,7 +884,7 @@ describe('desktop Host composition', () => {
       await expect(client.call('settings.addSkillFolder', { id: 'file', path: entry, expectedRevision: before.revision }))
         .resolves.toMatchObject({ ok: false, code: 'unsupported_file_type' });
       const writer = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
-      await expect(client.call('k8.saveBot', { ...writer, skills: ['review'], skillsRevision: before.revision })).resolves.toBeNull();
+      await expect(client.call('bot.save', { ...writer, skills: ['review'], skillsRevision: before.revision })).resolves.toBeNull();
       await rm(entry);
       const reload = await client.call('settings.reloadSkills', undefined);
       if (!reload.ok) throw new Error(reload.message);
@@ -891,7 +892,7 @@ describe('desktop Host composition', () => {
       expect(reload.library.skills.find(skill => skill.id === 'pack')).toMatchObject({ status: 'missing', code: 'pack_not_installed' });
       expect(reload.library.skills.find(skill => skill.id === 'review')).toMatchObject({ status: 'invalid', code: 'entry_missing' });
       expect(daemon.status().skills.configuredSkills).toEqual([]);
-      const { turnId } = await client.call('k8.send', { actionId: 'broken-skill', botId: writer.id, text: 'Try to review' });
+      const { turnId } = await client.call('thread.send', { actionId: 'broken-skill', botId: writer.id, threadId: mainThreadId(writer.id), text: 'Try to review' });
       const k8 = input.mock.contexts.at(-1);
       if (!(k8 instanceof BotCollaboration)) throw new Error('The user send did not reach K8');
       await vi.waitFor(async () => {

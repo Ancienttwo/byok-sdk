@@ -13,6 +13,7 @@ import {
 } from "../../desktop.ts";
 import { BridgeCallError } from "../../bridge.ts";
 import { describeHostState, trayStatusLabel, type ShellStart } from "../../store.ts";
+import { mainThread } from "../threads/testkit.ts";
 
 const RUNNING_HOST: SupervisedHostState = { state: "running", pid: 4100, activeWork: 0 };
 const RETURNING_BOT = {
@@ -24,6 +25,7 @@ const RETURNING_BOT = {
   archived: false,
   state: "idle",
   pendingApprovals: 0,
+  mainThreadId: "main:bot-1",
 };
 const PENDING: ShellStart = { status: "pending" };
 const STARTED: ShellStart = { status: "started" };
@@ -83,11 +85,11 @@ function shellModules(
   };
 }
 
-const BOT_A = { ...RETURNING_BOT, id: "bot-a", name: "Writer" };
-const BOT_B = { ...RETURNING_BOT, id: "bot-b", name: "Reviewer", role: "Reviews", model: "zai/glm-4.7" };
+const BOT_A = { ...RETURNING_BOT, id: "bot-a", mainThreadId: "main:bot-a", name: "Writer" };
+const BOT_B = { ...RETURNING_BOT, id: "bot-b", mainThreadId: "main:bot-b", name: "Reviewer", role: "Reviews", model: "zai/glm-4.7" };
 const MODELS = [{ id: "zai/glm-4.7", label: "ZAI GLM-4.7", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: true }];
 
-/** A running shell listing `bots`; `conversation` answers `k8.view` per selected Bot, `command` the rest (null). */
+/** A running shell listing `bots`; `conversation` answers `board.view` per selected Bot, `command` the rest (null). */
 function botShell(
   calls: { method: string; params: any }[],
   bots: readonly unknown[] = [BOT_A, BOT_B],
@@ -97,16 +99,16 @@ function botShell(
   return shellModules(RUNNING_HOST, (method, params: any) => {
     calls.push({ method, params });
     if (method === "keys.list") return [];
-    if (method === "k8.view") {
+    if (method === "board.view") {
       return {
         bots,
         roles: [{ id: "writer" }],
         models: MODELS,
-        busy: false,
-        ...(params?.botId ? { conversation: { botId: params.botId, items: [], cancellable } } : {}),
+        groups: [], needsYou: 0, busy: false,
+        ...(params?.botId ? { ...mainThread(params.botId, [], cancellable) } : {}),
       };
     }
-    if (method === "k8.memory") {
+    if (method === "bot.memory") {
       return { resident: { byteCount: 100, limitBytes: 8192, overLimit: false }, notes: null, lastDream: null, nextDream: null };
     }
     if (method === "activity.cards") return [];
@@ -132,7 +134,11 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 820, modules: botShell(calls) });
 
     await app.waitFor("id:conv-bot-bot-a");
-    expect(app.shows("id:conversation-section")).toBe(true);
+    // It opens on All, above the Bot list; no Bot row is selected while All shows.
+    expect(app.shows("id:board-section")).toBe(true);
+    expect(app.shows("id:conversation-section")).toBe(false);
+    expect(app.accessibility("id:shell-all")?.selected).toBe(true);
+    expect(app.accessibility("id:conv-bot-bot-a")?.selected).toBe(false);
     expect(app.shows("id:conv-bot-bot-b")).toBe(true);
     expect(app.shows("text:ZAI GLM-4.7")).toBe(true);
     expect(app.shows("id:settings-section")).toBe(false);
@@ -151,8 +157,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.accessibility("id:conv-bot-bot-b")?.selected).toBe(true);
     await app.waitFor("id:conv-header-agent");
     expect(app.shows("text:Reviewer")).toBe(true);
-    // One store-owned k8.view load per Bot selection: nothing else in the shell reads it.
-    await app.waitUntil(() => calls.some((call) => call.method === "k8.view" && call.params?.botId === "bot-b"));
+    // One store-owned board.view load per Bot selection: nothing else in the shell reads it.
+    await app.waitUntil(() => calls.some((call) => call.method === "board.view" && call.params?.botId === "bot-b"));
   });
 
   test("each Bot row previews its latest row with its time, or names its agent while it has none (#2698 D1)", async () => {
@@ -209,7 +215,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
   test("the app-icon badge follows the Bot list's pending approvals total and clears at 0 (ADR-055 D2)", async () => {
     const calls: { method: string; params: any }[] = [];
-    // `k8.view` answers from these rows on each read, so changing them and reading again moves the total.
+    // `board.view` answers from these rows on each read, so changing them and reading again moves the total.
     const bots = [{ ...BOT_A }, { ...BOT_B }];
     const badges: number[] = [];
     const trays: unknown[] = [];
@@ -328,21 +334,24 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
     await app.press("id:inspector-toggle");
     await app.waitFor("id:inspector");
-    expect(app.accessibility("id:inspector-tab-activity")?.selected).toBe(true);
-    await app.waitFor("id:activity-section");
-    await app.waitUntil(() => calls.some((call) => call.method === "activity.cards"));
+    // It opens on Threads; the Bot's cards load only once Profile shows its Activity.
+    expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
     const inspector = app.layout("id:inspector")!;
     expect(inspector.width).toBe(280);
     expect(inspector.x + inspector.width).toBe(1280);
+    expect(calls.some((call) => call.method === "activity.cards")).toBe(false);
 
     await app.keyboard.press("mod+alt+2");
     await app.waitFor("id:inspector-profile");
     expect(app.shows("text:Writes")).toBe(true);
-    expect(app.shows("id:activity-section")).toBe(false);
+    await app.waitFor("id:activity-section");
+    await app.waitUntil(() => calls.some((call) => call.method === "activity.cards"));
+    await app.waitFor("id:conv-memory-summary");
 
     await app.keyboard.press("mod+alt+3");
-    await app.waitFor("id:conv-memory-summary");
-    expect(app.accessibility("id:inspector-tab-memory")?.selected).toBe(true);
+    await app.waitFor("id:inspector-preview-empty");
+    expect(app.accessibility("id:inspector-tab-preview")?.selected).toBe(true);
+    expect(app.shows("id:activity-section")).toBe(false);
 
     await app.keyboard.press("mod+alt+i");
     await app.waitFor("id:inspector", { state: "gone" });
@@ -417,7 +426,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.press("id:conv-profile-close");
 
     await app.keyboard.press("mod+shift+k");
-    await app.waitUntil(() => calls.some((call) => call.method === "k8.clear" && call.params.botId === "bot-a"));
+    await app.waitUntil(() => calls.some((call) => call.method === "thread.clear" && call.params.botId === "bot-a"));
   });
 
   test("the More menu edits, clears, toggles the inspector, and archives only after a confirmation", async () => {
@@ -432,7 +441,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
     await app.press("id:conv-more");
     await app.press("id:conv-more-clear");
-    await app.waitUntil(() => calls.some((call) => call.method === "k8.clear"));
+    await app.waitUntil(() => calls.some((call) => call.method === "thread.clear"));
 
     await app.press("id:conv-more");
     await app.press("id:conv-more-archive");
@@ -440,12 +449,12 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.accessibility("id:bot-archive-dialog")?.role).toBe("alertdialog");
     await app.keyboard.press("escape");
     await app.waitFor("id:bot-archive-dialog", { state: "gone" });
-    expect(calls.some((call) => call.method === "k8.archiveBot")).toBe(false);
+    expect(calls.some((call) => call.method === "bot.archive")).toBe(false);
 
     await app.press("id:conv-more");
     await app.press("id:conv-more-archive");
     await app.press("id:bot-archive-confirm");
-    await app.waitUntil(() => calls.some((call) => call.method === "k8.archiveBot" && call.params.id === "bot-a"));
+    await app.waitUntil(() => calls.some((call) => call.method === "bot.archive" && call.params.id === "bot-a"));
     await app.waitFor("id:bot-archive-dialog", { state: "gone" });
 
     await app.press("id:conv-more");
@@ -469,10 +478,10 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitFor("id:conv-more-clear");
     await app.keyboard.press("escape");
     await app.waitFor("id:conv-more-clear", { state: "gone" });
-    expect(calls.some((call) => call.method === "k8.cancel")).toBe(false);
+    expect(calls.some((call) => call.method === "thread.cancel")).toBe(false);
 
     await app.keyboard.press("escape");
-    await app.waitUntil(() => calls.some((call) => call.method === "k8.cancel" && call.params.turnId === "turn-1"));
+    await app.waitUntil(() => calls.some((call) => call.method === "thread.cancel" && call.params.turnId === "turn-1"));
   });
 
   test("close-to-tray hides main window and preserves active keys.submit lock across reopen", async () => {
@@ -497,8 +506,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
           await checkedWhileSubmitting;
           return updated;
         }
-        if (method === "k8.view") {
-          return { bots: [RETURNING_BOT], roles: [], models: [], busy: false };
+        if (method === "board.view") {
+          return { bots: [RETURNING_BOT], roles: [], models: [], groups: [], needsYou: 0, busy: false };
         }
         return null;
       }),
@@ -787,7 +796,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
         RUNNING_HOST,
         (method) => {
           if (method === "keys.list") return [];
-          if (method === "k8.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models: [], busy: false };
+          if (method === "board.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models: [], groups: [], needsYou: 0, busy: false };
           if (method === "shell.state") return { host: after, restore: null, restoreError: null };
           return null;
         },
@@ -1012,14 +1021,14 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
         if (method === "keys.list") {
           return [];
         }
-        if (method === "k8.view") {
-          return { bots: [RETURNING_BOT], roles: [], models: [], busy: false };
+        if (method === "board.view") {
+          return { bots: [RETURNING_BOT], roles: [], models: [], groups: [], needsYou: 0, busy: false };
         }
         return null;
       }),
     });
 
-    await app.waitFor("id:conversation-section");
+    await app.waitFor("id:board-section");
     expect(calls.some((entry) => entry.method === "settings.loginItem")).toBe(false);
 
     await app.keyboard.press("mod+,");
@@ -1046,8 +1055,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
         if (method === "keys.list") {
           return [];
         }
-        if (method === "k8.view") {
-          return { bots: [RETURNING_BOT], roles: [], models: [], busy: false };
+        if (method === "board.view") {
+          return { bots: [RETURNING_BOT], roles: [], models: [], groups: [], needsYou: 0, busy: false };
         }
         return null;
       }),
@@ -1164,7 +1173,7 @@ describe("Windows: no Win32 menu bar, every shortcut (#2704, Owner decision 4)",
     await app.waitFor("id:inspector", { state: "gone" });
 
     await app.keyboard.press("mod+shift+k");
-    await app.waitUntil(() => calls.some((call) => call.method === "k8.clear" && call.params.botId === "bot-a"));
+    await app.waitUntil(() => calls.some((call) => call.method === "thread.clear" && call.params.botId === "bot-a"));
 
     await app.keyboard.press("mod+2");
     expect(app.accessibility("id:conv-bot-bot-b")?.selected).toBe(true);
@@ -1303,17 +1312,17 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
     const view = submenu(items, "View");
     expect(shortcuts(view)).toEqual([
       "Hide Inspector mod+alt+i",
-      "Activity Tab mod+alt+1",
+      "Threads Tab mod+alt+1",
       "Profile Tab mod+alt+2",
-      "Memory Tab mod+alt+3",
+      "Preview Tab mod+alt+3",
       ...Array.from({ length: 9 }, (_, index) => `Bot ${index + 1} mod+${index + 1}`),
     ]);
     expect(view.find((entry) => entry.label === "Profile Tab")?.checked).toBe(true);
     expect(view.find((entry) => entry.label === "Bot 2")?.checked).toBe(true);
     view.find((entry) => entry.label === "Bot 3")?.onSelect?.();
-    view.find((entry) => entry.label === "Memory Tab")?.onSelect?.();
+    view.find((entry) => entry.label === "Preview Tab")?.onSelect?.();
     expect(selected).toEqual(["b3"]);
-    expect(tabs).toEqual(["memory"]);
+    expect(tabs).toEqual(["preview"]);
     expect(JSON.stringify(items)).not.toContain("Keys");
     expect(submenu(items, "Debug").map((entry) => entry.label)).toEqual(["Component Gallery", "Export diagnostics"]);
   });
