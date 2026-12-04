@@ -34,7 +34,7 @@ export interface WatchHit extends Omit<WatchInboxHit, 'previous'> {
   turnId?: string;
 }
 /** Why a committed hit starts no Turn (D7). */
-export type WatchHitDisposition = 'turn' | 'pending' | 'superseded' | 'removed' | 'unknown_watch' | 'bot_inactive';
+export type WatchHitDisposition = 'turn' | 'pending' | 'superseded' | 'removed' | 'paused' | 'unknown_watch' | 'bot_inactive';
 /** A `watch_create` or `watch_update` proposal waiting for its dry run (D9). Its card id is fixed already. */
 export interface WatchCheck {
   id: string; turnId: string; taskId: string; action: 'watch_create' | 'watch_update'; summary: string; draft: Json;
@@ -316,33 +316,50 @@ export function recordWatchHits(state: WatchStateRows, bindingId: string, hits: 
     }
     added += 1;
     const id = watchHitId(bindingId, hit.generation, hit.seq);
-    const row = Object.hasOwn(watches.rows, hit.watchId) ? watches.rows[hit.watchId] : undefined;
-    const bot = row && state.team.bots[row.botId];
-    const disposition: WatchHitDisposition = !row ? 'unknown_watch' : row.state === 'removed' ? 'removed' : hit.version !== row.version ? 'superseded'
-      : !bot || bot.archived || bot.participation === 'suspended' ? 'bot_inactive' : 'pending';
     const { previous, ...rest } = hit;
-    publish(`watch-hit:${id}`, json({ id, bindingId, ...rest, ...(previous === null ? {} : { previous }), disposition,
-      ...(row ? { owner: row.botId, threadId: row.threadId } : {}) }));
-    if (disposition === 'pending') watches.hits[id] = { id, bindingId, ...rest, ...(previous === null ? {} : { previous }) };
+    const row: WatchHit = { id, bindingId, ...rest, ...(previous === null ? {} : { previous }) };
+    const disposition = hitDisposition(state, row);
+    publishHit(state, row, disposition, publish);
+    if (disposition === 'pending') watches.hits[id] = row;
   }
-  materializeWatchTurns(state, facts);
+  materializeWatchTurns(state, facts, publish);
   return added;
 }
+/** Where a hit goes now: `pending` while its watch is active at the hit's version and its Bot is active. */
+function hitDisposition(state: WatchStateRows, hit: WatchHit): WatchHitDisposition {
+  const watches = watchesOf(state);
+  const row = Object.hasOwn(watches.rows, hit.watchId) ? watches.rows[hit.watchId] : undefined;
+  const bot = row && state.team.bots[row.botId];
+  return !row ? 'unknown_watch' : row.state === 'removed' ? 'removed' : hit.version !== row.version ? 'superseded' : row.state === 'paused' ? 'paused'
+    : !bot || bot.archived || bot.participation === 'suspended' ? 'bot_inactive' : 'pending';
+}
+function publishHit(state: WatchStateRows, hit: WatchHit, disposition: WatchHitDisposition, publish: Publish): void {
+  const row = Object.hasOwn(watchesOf(state).rows, hit.watchId) ? watchesOf(state).rows[hit.watchId] : undefined;
+  const { turnId: _turnId, ...fields } = hit;
+  publish(`watch-hit:${hit.id}`, json({ ...fields, disposition, ...(row ? { owner: row.botId, threadId: row.threadId } : {}) }));
+}
 /**
- * D7: at most one `watch` Turn per watch is open. Pending hits join the watch's open Turn while it has no intent; once it
- * froze, they wait for a new Turn after it ends. Runs at every commit of hits and at every sync. A hit whose Turn ended
- * leaves the ledger; its projection stays.
+ * D7: at most one `watch` Turn per watch is open. Pending hits join the watch's open Turn while it has no intent and holds
+ * hits of the same version; otherwise they wait for a new Turn after it ends. A waiting hit is checked again first: once its
+ * watch is paused, removed or at another version, or its Bot is inactive, it is published with that disposition and dropped,
+ * so a Turn never renders a hit with another version's config. Runs at every commit of hits and at every sync. A hit whose
+ * Turn ended leaves the ledger; its projection stays.
  */
-export function materializeWatchTurns(state: WatchStateRows, facts: WatchHitFacts): void {
+export function materializeWatchTurns(state: WatchStateRows, facts: WatchHitFacts, publish: Publish): void {
   const watches = state.watches;
   if (!watches) return;
   for (const hit of Object.values(watches.hits)) if (hit.turnId !== undefined && state.turns[hit.turnId]?.conclusion !== undefined) delete watches.hits[hit.id];
   const waiting = new Map<string, WatchHit[]>();
-  for (const hit of Object.values(watches.hits)) if (hit.turnId === undefined) waiting.set(hit.watchId, [...waiting.get(hit.watchId) ?? [], hit]);
+  for (const hit of Object.values(watches.hits)) {
+    if (hit.turnId !== undefined) continue;
+    const disposition = hitDisposition(state, hit);
+    if (disposition !== 'pending') { publishHit(state, hit, disposition, publish); delete watches.hits[hit.id]; continue; }
+    waiting.set(hit.watchId, [...waiting.get(hit.watchId) ?? [], hit]);
+  }
   for (const [watchId, hits] of waiting) {
     const watch = watches.rows[watchId]!;
     const open = Object.values(state.turns).find(turn => turn.threadId === watch.threadId && turn.source === 'watch' && turn.conclusion === undefined);
-    if (open && facts.hasIntent(open.id)) continue;
+    if (open && (facts.hasIntent(open.id) || Object.values(watches.hits).some(hit => hit.turnId === open.id && hit.version !== watch.version))) continue;
     const source = facts.catalog.find(row => row.id === watch.config.source.id);
     const sorted = [...hits].sort((a, b) => a.generation - b.generation || a.seq - b.seq);
     if (open) {

@@ -1204,8 +1204,10 @@ connection `unsupported` is refused with `watch_topology_unsupported`.
   its own cursor. A hit of a removed, superseded (older version) or unknown
   watch, or of an inactive Bot, is audited and dropped. Each watch has at most
   one open hit Turn (`source: 'watch'`, Bot authority, autonomous priority) in
-  its thread: hits join it while it has not been submitted, and otherwise wait
-  for the next one. A hit row is dropped when its Turn concludes. The Turn's
+  its thread: hits join it while it has not been submitted and holds hits of
+  the same version, and otherwise wait for the next one. A waiting hit is
+  checked again before it joins a Turn; once its watch is paused, removed or
+  at another version, or its Bot is inactive, it is audited and dropped. A hit row is dropped when its Turn concludes. The Turn's
   request is rendered by the Host from the confirmed config, the catalog and
   the numbers only, with each value's data time and check time in the source
   zone. A hit Turn offers only `reply`, `ask_user` and `status_note`.

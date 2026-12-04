@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { WatchCatalog, WatchConfig } from '@byok-sdk/protocol/watch';
-import { applyWatchWrite, recordWatchHits, watchesOf, watchRequest, watchThreadId, type Watch, type WatchStateRows } from './watches.js';
+import { applyWatchWrite, materializeWatchTurns, recordWatchHits, watchesOf, watchRequest, watchThreadId, type Watch, type WatchStateRows } from './watches.js';
 import { outcomeOffer, systemPrompt, SYSTEM_PROMPT, SYSTEM_PROMPT_MAX } from './schema.js';
 import { addMainThread } from './threads.js';
 
@@ -40,6 +40,36 @@ it('D6: a resend and an older generation are no-ops; a newer generation starts i
   expect(watchesOf(state).cursors).toEqual({ 'bind:2': 1 });
   // One open watch Turn, which has no intent yet, so it took all three hits.
   expect(Object.values(state.turns).map(turn => turn.request.match(/^- /gm)?.length)).toEqual([3]);
+});
+
+it('D7: a waiting hit is checked again, so a Turn never renders it with another version or a paused watch', () => {
+  const state = rows(), published: [string, unknown][] = [];
+  const record = (key: string, value: unknown) => { published.push([key, value]); };
+  applyWatchWrite(state, 'b', { watchId: 'w', version: 1, config: CONFIG, state: 'active' }, 0, publish, () => {});
+  const hit = (seq: number, version = 1) => ({ generation: 1, seq, watchId: 'w', version, checkedAt: 2, asOf: 1, value: 8, previous: null });
+  let frozen = false;
+  const facts = { hasIntent: () => frozen, catalog: CATALOG };
+  recordWatchHits(state, 'bind', [hit(1)], facts, record);
+  const [turn] = Object.values(state.turns);
+  frozen = true;
+  recordWatchHits(state, 'bind', [hit(2)], facts, record);
+  expect(Object.keys(watchesOf(state).hits)).toHaveLength(2);
+  // An update settles while hit 2 waits behind the frozen Turn: hit 2 is superseded, not rendered with the new config.
+  applyWatchWrite(state, 'b', { watchId: 'w', version: 2, config: { ...CONFIG, title: 'New peg' }, state: 'active' }, 3, publish, () => {});
+  materializeWatchTurns(state, facts, record);
+  expect(Object.values(watchesOf(state).hits).map(row => row.seq)).toEqual([1]);
+  expect(published.at(-1)).toEqual([expect.stringMatching(/^watch-hit:/), expect.objectContaining({ seq: 2, disposition: 'superseded' })]);
+  // A new-version hit does not join the unfrozen Turn that still holds a version 1 hit.
+  frozen = false;
+  recordWatchHits(state, 'bind', [hit(3, 2)], facts, record);
+  expect(Object.values(state.turns)).toHaveLength(1);
+  expect(turn!.request).toContain('Watch hit: Peg');
+  expect(watchesOf(state).hits[Object.keys(watchesOf(state).hits).find(id => watchesOf(state).hits[id]!.seq === 3)!]!.turnId).toBeUndefined();
+  // Pausing drops the waiting hit.
+  applyWatchWrite(state, 'b', { watchId: 'w', version: 2, config: { ...CONFIG, title: 'New peg' }, state: 'paused' }, 4, publish, () => {});
+  materializeWatchTurns(state, facts, record);
+  expect(Object.values(watchesOf(state).hits).map(row => row.seq)).toEqual([1]);
+  expect(published.at(-1)![1]).toMatchObject({ seq: 3, disposition: 'paused' });
 });
 
 it('D7: the hit request holds only confirmed config, catalog text and numbers, with the data time', () => {

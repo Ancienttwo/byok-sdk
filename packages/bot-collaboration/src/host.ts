@@ -1324,7 +1324,7 @@ export class BotCollaboration {
     const routines = botRoutines(Object.values(s.routines));
     const watch = this.watchContext();
     // ADR-059 D7: hits that waited for their watch's open Turn to end join a new one, before the Turn steps freeze it.
-    if (watch) materializeWatchTurns(state, { hasIntent: turnId => !!s.intents[hash(turnId)], catalog: watch.catalog });
+    if (watch) materializeWatchTurns(state, { hasIntent: turnId => !!s.intents[hash(turnId)], catalog: watch.catalog }, (key, value) => project(s, key, value));
     const limits = { turnLimit: this.contextTurnLimit, contextMaxBytes: this.contextMaxBytes, instructionMaxBytes: this.instructionMaxBytes, handoff: this.handoff };
     const materialized = advanceRoomsAndTurns(s, state, this.now(), turn => syncTurnInLedger(this.ledger, s, rows, turn, { now: this.now(),
       models: Object.keys(this.models()), readOnlyToolsets: this.options.readOnlyToolsets ?? [], limits, historyMode: !!this.options.history,

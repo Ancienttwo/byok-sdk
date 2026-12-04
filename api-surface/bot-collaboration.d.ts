@@ -2873,7 +2873,7 @@ export interface WatchHit extends Omit<WatchInboxHit, 'previous'> {
     previous?: number;
     turnId?: string;
 }
-export type WatchHitDisposition = 'turn' | 'pending' | 'superseded' | 'removed' | 'unknown_watch' | 'bot_inactive';
+export type WatchHitDisposition = 'turn' | 'pending' | 'superseded' | 'removed' | 'paused' | 'unknown_watch' | 'bot_inactive';
 export interface WatchCheck {
     id: string;
     turnId: string;
