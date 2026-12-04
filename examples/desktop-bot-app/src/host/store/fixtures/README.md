@@ -1,4 +1,4 @@
-`store-v1.sqlite` was created by `HostStore` at `b22d1223c` using `saveBot`, `recordInput`, `bindInput`, `recordTurn`, and `markRetained` to seed two Bots and an already retained transcript.
+This Host reads only store schema 8 (Bot threads, ADR-057 D9, with the external-operation screenshots of ADR-058 D8) and has no migrations. `store-v2.sqlite` stays as a store of an older schema that the Host must refuse unchanged.
 
 `store-v2.sqlite` was created by `HostStore` at `fa287bc6d` with Node 24.22.1 and the script below. It seeds two Bots, one with toolsets and one archived. The transcript has a retained Turn, a clear, a failed Turn and an unbound input. `close()` left no `-wal` or `-shm` file. SHA-256: `bd1945aa9da1a4b4b6eb1b12009e280ed8b5259adeb4040811e2281c3e0e400f`.
 
@@ -29,4 +29,4 @@ store.archiveBot('critic');
 store.close();
 ```
 
-The v3-to-v7 tests in `../../k8/conversation.test.ts` build schema 3 from fixed SQL and seed an existing widget. The v3 step adds the widget action binding table, the v4 step adds the dreaming column of a Bot, the v5 step adds the reports table and its counter, and the v6 step adds the `effect_shots` table of external-operation screenshots (ADR-058 D8). `../../reports/reports.test.ts` checks the v5 step on its own: it removes exactly what that step adds from a current store and reopens it; `../../effects/effects.test.ts` checks the v6 step from v6. The v1 and v2 SQLite fixtures retain their original bytes.
+`../../k8/conversation.test.ts` and `../../host.test.ts` check that a store of any other schema (this fixture, schema 6 and schema 7 from fixed SQL, a future schema) is refused with its file unchanged. The v2 SQLite fixture retains its original bytes.

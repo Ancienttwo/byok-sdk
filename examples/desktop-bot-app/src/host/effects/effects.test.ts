@@ -134,12 +134,12 @@ it('saves settings atomically, refuses a bad path naming its field, and stops on
 
 it('offers browser_run and desktop_run only for registered backends, and confirmable_action only with one of them', async () => {
   const f = await open([], { settings: {} });
-  expect(f.service.offer.offer()).toEqual({ actions: { turn: ['delegate', 'ask_user'] } });
+  expect(f.service.offer.offer()).toEqual({ actions: { turn: ['delegate', 'ask_user', 'open_thread', 'forward_to_thread'] } });
   expect(f.service.offer.choices('writer')).toEqual({});
 
   await f.service.saveSettings({ browser: SETTINGS.browser! });
   const browserOnly = f.service.offer.offer();
-  expect(browserOnly.actions).toEqual({ turn: ['delegate', 'ask_user', 'confirmable_action'] });
+  expect(browserOnly.actions).toEqual({ turn: ['delegate', 'ask_user', 'open_thread', 'forward_to_thread', 'confirmable_action'] });
   expect(browserOnly.confirmable?.map(spec => [spec.action, spec.runDeadlineMs])).toEqual([[BROWSER_RUN, EFFECT_RUN_DEADLINE_MS]]);
   expect(f.service.offer.choices('writer')).toEqual({ [BROWSER_RUN]: { basedOn: ['fresh'] } });
 
@@ -347,14 +347,10 @@ it('gives a runner only allowlisted environment variables', () => {
   expect(runnerEnvironment({ Path: 'C:\\Windows', SYSTEMROOT: 'C:\\Windows', OPENAI_API_KEY: 'k' }, 'win32')).toEqual({ Path: 'C:\\Windows', SYSTEMROOT: 'C:\\Windows' });
 });
 
-it('keeps each Bot\'s newest screenshots and upgrades a v6 store with the screenshot table', async () => {
+it('keeps each Bot\'s newest screenshots in a schema 8 store', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'effects-store-'));
   try {
     const file = path.join(root, 'store.sqlite');
-    HostStore.open(file).close();
-    const old = new DatabaseSync(file);
-    old.exec(`DROP TABLE effect_shots; UPDATE meta SET value = 6 WHERE key = 'schema';`);
-    old.close();
     const store = HostStore.open(file);
     try {
       const png = new Uint8Array([1, 2, 3]);
@@ -369,7 +365,7 @@ it('keeps each Bot\'s newest screenshots and upgrades a v6 store with the screen
       expect(store.shot(other)).toMatchObject({ botId: 'critic' });
     } finally { store.close(); }
     const db = new DatabaseSync(file, { readOnly: true });
-    expect(db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()).toEqual({ value: 7 });
+    expect(db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()).toEqual({ value: 8 });
     db.close();
   } finally { await rm(root, { recursive: true, force: true }); }
 });

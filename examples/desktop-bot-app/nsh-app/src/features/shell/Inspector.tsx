@@ -19,6 +19,7 @@ import { Button, Separator, Tab, Tabs } from "../../ui/index.ts";
 import { ActivityScreen } from "../activity/ActivityScreen.tsx";
 import { BotMemorySummary } from "../conversation/BotMemoryPanel.tsx";
 import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
+import { NewThread } from "../threads/NewThread.tsx";
 import { ThreadList } from "../threads/ThreadList.tsx";
 
 /**
@@ -61,7 +62,7 @@ export function Inspector() {
             {(bot) => (
               <View class="gap-4">
                 <If when={inspector() === "threads"}>
-                  <ThreadsTab botId={bot().id} />
+                  <ThreadsTab botId={bot().id} archived={bot().archived} />
                 </If>
                 <If when={inspector() === "profile"}>
                   <ProfileTab bot={bot()} />
@@ -93,18 +94,24 @@ function PreviewTab() {
   );
 }
 
-/** Threads: the Bot's groups as on All, without the Bot's name; the thread shown in the centre is selected. */
-function ThreadsTab(props: { botId: string }) {
+/**
+ * Threads: New thread, then the Bot's groups as on All, without the Bot's name; the thread shown in the centre is
+ * selected.
+ */
+function ThreadsTab(props: { botId: string; archived: boolean }) {
   const groups = () => selectedBotThreads()?.groups ?? [];
   const current = () => selectedThread()?.threadId ?? null;
   return (
-    <ThreadList
-      testID="inspector-threads"
-      groups={groups()}
-      listKey={props.botId}
-      withBot={false}
-      selectedThreadId={current()}
-    />
+    <View class="gap-3">
+      <NewThread botId={props.botId} archived={props.archived} />
+      <ThreadList
+        testID="inspector-threads"
+        groups={groups()}
+        listKey={props.botId}
+        withBot={false}
+        selectedThreadId={current()}
+      />
+    </View>
   );
 }
 

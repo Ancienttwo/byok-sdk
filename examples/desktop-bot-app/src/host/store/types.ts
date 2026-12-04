@@ -30,15 +30,20 @@ export interface Roster {
 }
 
 /**
- * One transcript entry, in commit order (`seq`).
- * - `input`: a user send, keyed by the renderer's action id. `turnId` is absent until K8 committed the input.
- * - `reply`: an accepted reply body, written only after its Turn's outcome committed `succeeded` (#1499 R1).
- * - `clear`: a context epoch marker, keyed by its action id. Later ContextPacks omit every row before it.
+ * One transcript entry, in commit order (`seq`), under its K8 thread (ADR-057).
+ * - `input`: a user send to the thread it names, keyed by the renderer's action id. `turnId` is absent until K8 committed the input.
+ * - `reply`: an accepted reply body, written only after its Turn's outcome committed `succeeded` (#1499 R1); its Turn's thread.
+ * - `clear`: the thread's context epoch marker, keyed by its action id. Later ContextPacks of the thread omit every row before it.
  */
 export type TranscriptEntry =
-  | { readonly seq: number; readonly kind: 'input'; readonly botId: string; readonly actionId: string; readonly text: string; readonly turnId?: string; readonly at: number }
-  | { readonly seq: number; readonly kind: 'reply'; readonly botId: string; readonly turnId: string; readonly taskId: string; readonly text: string; readonly at: number }
-  | { readonly seq: number; readonly kind: 'clear'; readonly botId: string; readonly actionId: string; readonly at: number };
+  | {
+    readonly seq: number; readonly kind: 'input'; readonly botId: string; readonly threadId: string; readonly actionId: string; readonly text: string;
+    readonly turnId?: string; readonly at: number;
+    /** K8's refusal code: K8 never took the input, and no restart sends it again. */
+    readonly refused?: string;
+  }
+  | { readonly seq: number; readonly kind: 'reply'; readonly botId: string; readonly threadId: string; readonly turnId: string; readonly taskId: string; readonly text: string; readonly at: number }
+  | { readonly seq: number; readonly kind: 'clear'; readonly botId: string; readonly threadId: string; readonly actionId: string; readonly at: number };
 
 export type InputEntry = Extract<TranscriptEntry, { kind: 'input' }>;
 
@@ -58,6 +63,8 @@ export type TurnProjection = Turn & { readonly owner: string; readonly reason?: 
 export interface TurnRecord {
   readonly turnId: string;
   readonly botId: string;
+  /** The Turn's K8 thread; absent exactly for a room seat Turn. */
+  readonly threadId?: string;
   readonly root: string;
   /** Position in the transcript order: the input's `seq` for an input Turn. History after a clear compares it with the epoch. */
   readonly seq: number;
@@ -69,6 +76,8 @@ export interface TurnRecord {
 /** One widget: its current item, and the transcript position that its first rev fixed (ADR-053 D2). */
 export interface WidgetRecord {
   readonly anchor: number;
+  /** The thread of the Turn that rendered its first rev: it shows, folds and is replaced only there (ADR-057). */
+  readonly threadId: string;
   /** The Turn that rendered its first rev: the widget shows in that Turn's thread. */
   readonly turnId: string;
   readonly item: HostItem;
@@ -103,6 +112,8 @@ export interface StagedReport {
 export interface ReportRecord extends StagedReport {
   readonly id: ReportItemId;
   readonly botId: string;
+  /** Its Turn's thread, as for a widget. */
+  readonly threadId: string;
   readonly turnId: string;
   /** The anchor base of its Turn, as for a widget (ADR-053 D2). */
   readonly anchor: number;
@@ -115,10 +126,13 @@ export type ReportRead = Pick<ReportRecord, 'rev' | 'payload' | 'items'>;
 
 /** The K8 facts of one call of the widget toolset (`render_widget`, `compose_report`). Both functions are synchronous, so no other commit of this process lands between them and the write. */
 export interface WidgetCaller {
-  /** The Turn that the calling task runs, or `undefined` once K8 committed a cancel or an end. */
-  activeTurn(): Pick<Turn, 'id' | 'botId' | 'source'> | undefined;
+  /**
+   * The Turn that the calling task runs, or `undefined` once K8 committed a cancel or an end, or for a room seat Turn,
+   * which has no thread to own a widget.
+   */
+  activeTurn(): (Pick<Turn, 'id' | 'botId' | 'source'> & { readonly threadId: string }) | undefined;
   /** K8's `inputRoot`: the Turn that an input committed. It can open a `k8.sqlite` transaction and wait for its lock. */
-  inputRoot(actionId: string, botId: string): string | undefined;
+  inputRoot(actionId: string, threadId: string): string | undefined;
 }
 
 /** The card a screenshot belongs to: the Bot, the Turn that proposed the card, and the card (ADR-058 D8). */

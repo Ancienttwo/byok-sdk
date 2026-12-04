@@ -505,21 +505,62 @@ export async function sendMessage(
 const pendingClears = new Map<string, string>();
 
 /**
- * Clears the Bot's context: it no longer sees the messages above (`thread.clear` on its `main`). The action id stays
- * with the Bot until the Host confirms the clear, so a retry after a lost reply, also after a Bot switch, adds no
+ * Clears one thread's context: its later Turns no longer see the messages above (`thread.clear`). The action id stays
+ * with the thread until the Host confirms the clear, so a retry after a lost reply, also after a thread switch, adds no
  * second clear.
  */
 export async function clearContext(botId: string, threadId: string): Promise<null> {
-  let actionId = pendingClears.get(botId);
+  let actionId = pendingClears.get(threadId);
   if (actionId === undefined) {
     actionId = crypto.randomUUID();
-    pendingClears.set(botId, actionId);
+    pendingClears.set(threadId, actionId);
   }
   await bridge.call("thread.clear", { actionId, botId, threadId });
-  if (pendingClears.get(botId) === actionId) {
-    pendingClears.delete(botId);
+  if (pendingClears.get(threadId) === actionId) {
+    pendingClears.delete(threadId);
   }
   return null;
+}
+
+const pendingOpens = new Map<string, string>();
+
+/**
+ * Opens an owner thread of the Bot (`thread.open`, ADR-057 D7) and shows it. The request id stays with the Bot and title
+ * until the Host answers, so a retry after a lost reply opens no second thread.
+ */
+export async function openNewThread(botId: string, title: string): Promise<string> {
+  const key = JSON.stringify([botId, title]);
+  let requestId = pendingOpens.get(key);
+  if (requestId === undefined) {
+    requestId = crypto.randomUUID();
+    pendingOpens.set(key, requestId);
+  }
+  const { threadId } = await bridge.call("thread.open", { requestId, botId, title });
+  pendingOpens.delete(key);
+  openThread(botId, threadId);
+  return threadId;
+}
+
+/** Closes a thread (`thread.close`): K8 disposes of the work still open in it (ADR-057 D4a). */
+export async function closeThread(threadId: string): Promise<null> {
+  return await bridge.call("thread.close", { threadId });
+}
+
+/** Reopens a closed thread (`thread.reopen`); nothing its close disposed of comes back. */
+export async function reopenThread(threadId: string): Promise<null> {
+  return await bridge.call("thread.reopen", { threadId });
+}
+
+/** The owner saw a thread now (`thread.markViewed`, ADR-057 D6): it stops being ready for review. */
+export async function markThreadViewed(threadId: string): Promise<null> {
+  return await bridge.call("thread.markViewed", { threadId });
+}
+
+/** Forwards an input or reply of a thread to another thread (`thread.forward`, ADR-057 D4b), then shows that thread. */
+export async function forwardItem(params: BridgeMethods["thread.forward"]["params"]): Promise<string> {
+  const { turnId } = await bridge.call("thread.forward", params);
+  openThread(params.toBotId, params.toThreadId);
+  return turnId;
 }
 
 /** Cancels one open Turn (`thread.cancel`). */
@@ -1184,11 +1225,14 @@ async function runHeaderCommand(kind: "clear" | "stop", command: () => Promise<u
   }
 }
 
-/** Clears the selected Bot's context through the store's one `clearContext`, on its `main`. */
+/** Clears the context of the thread shown (the Bot's `main` until its view loads) through the store's one `clearContext`. */
 export async function clearSelectedContext(): Promise<void> {
   const bot = untracked(selectedBot);
   if (bot === undefined || bot.archived || !untracked(hostReady)) return;
-  await runHeaderCommand("clear", () => clearContext(bot.id, bot.mainThreadId));
+  const shown = untracked(selectedThread);
+  if (shown !== undefined && shown.thread.state === "closed") return;
+  const threadId = shown?.threadId ?? (untracked(selectedThreadIdSignal) ?? bot.mainThreadId);
+  await runHeaderCommand("clear", () => clearContext(bot.id, threadId));
 }
 
 /** The selected thread's open Turns, oldest first, when it is the one loaded. */

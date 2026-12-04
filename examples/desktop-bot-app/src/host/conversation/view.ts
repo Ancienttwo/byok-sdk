@@ -85,18 +85,36 @@ export interface TurnEnd {
   readonly backgroundUnavailable?: true;
 }
 
+/**
+ * The request of a Turn that no owner input of this thread wrote (ADR-057): a thread's opening request from the Bot
+ * (`thread_open`), a forwarded message (`forward`, D4b), a cross-Bot request (`bot_request`) or a routine run.
+ */
+export interface PromptItem {
+  readonly kind: 'prompt';
+  readonly key: string;
+  readonly origin: 'thread_open' | 'forward' | 'bot_request' | 'routine';
+  /** The request; for a forward, the quoted message. */
+  readonly text: string;
+  /** A forward: who wrote the quoted message, the thread it was in, and the forwarder's note. */
+  readonly forward?: { readonly author: 'owner' | 'bot'; readonly from?: { readonly botId: string; readonly threadId: string; readonly title: string | null }; readonly note?: string };
+  readonly folded: boolean;
+}
+
 export type ConversationItem =
-  | { readonly kind: 'input'; readonly key: string; readonly text: string; readonly at: number; readonly folded: boolean }
-  | { readonly kind: 'reply'; readonly key: string; readonly text: string; readonly at: number; readonly folded: boolean }
+  /** `forwardable`: K8 took the input, so `thread.forward` can quote it. `refused`: K8's code for an input it never took. */
+  | { readonly kind: 'input'; readonly key: string; readonly text: string; readonly at: number; readonly folded: boolean; readonly forwardable: boolean; readonly refused?: string }
+  | { readonly kind: 'reply'; readonly key: string; readonly text: string; readonly at: number; readonly folded: boolean; readonly forwardable: true }
+  | PromptItem
   | { readonly kind: 'clear'; readonly key: string; readonly at: number }
   | ({ readonly kind: 'working'; readonly key: string; readonly turnId: string; readonly draft?: Draft; readonly blocked?: string }
     /** Present once K8 holds an execution for the Turn; see {@link WorkingTask}. */
     & Partial<WorkingTask>)
   | { readonly kind: 'ended'; readonly key: string; readonly folded: boolean; readonly end: TurnEnd }
-  | { readonly kind: 'question'; readonly key: string; readonly id: string; readonly question: Question['value']; readonly answer?: string }
+  /** `closed`: its thread closed before an answer, so K8 takes none (ADR-057 D4a). */
+  | { readonly kind: 'question'; readonly key: string; readonly id: string; readonly question: Question['value']; readonly answer?: string; readonly closed?: true }
   /** The key is the widget's id. It stays the same when a `replaces` writes a new rev. */
   | (HostItem & { readonly key: WidgetItemId; readonly folded: boolean })
-  /** A cross-Bot delegation this thread sent: the target Bot's thread, with its status (DESIGN.md §23). Key `d<delegation id>`. */
+  /** A thread this thread started, with its status (DESIGN.md §23): a delegation's target `d<id>`, or a Bot-opened thread `n<id>`. */
   | { readonly kind: 'thread'; readonly key: string; readonly folded: boolean; readonly thread: ThreadSummary }
   | ReportItem;
 
@@ -123,6 +141,13 @@ export interface ReportPlacement {
   readonly item: Omit<ReportItem, 'folded'>;
 }
 
+/** A thread `thread.forward` can send a message of this thread to: an open thread of this Bot, or another Bot's `main`. */
+export interface ForwardTarget {
+  readonly botId: string;
+  readonly threadId: string;
+  readonly title: string | null;
+}
+
 /** One thread's conversation (`board.view`'s `thread`). */
 export interface ThreadView {
   readonly botId: string;
@@ -131,6 +156,7 @@ export interface ThreadView {
   readonly items: readonly ConversationItem[];
   /** The thread's Turns the composer may cancel: queued, processing or blocked, oldest first. */
   readonly cancellable: readonly string[];
+  readonly forwardTargets: readonly ForwardTarget[];
 }
 
 const PI_BACKGROUND_UNAVAILABLE = 'pi_background_unavailable';
@@ -207,7 +233,7 @@ export function turnEnd(record: TurnRecord, taskReason: string | undefined): Tur
   };
 }
 
-/** One thread's rows. Each list holds only the thread's own: the caller filters by {@link ThreadIndex.threadOf}. */
+/** One thread's rows. Each list holds only the thread's own: the caller filters by the Turn's K8 thread. */
 export interface ConversationSources {
   readonly entries: readonly TranscriptEntry[];
   /** The store's Turn records of the Bot (ended Turns: K8 publishes a `bot-turn:` projection at the end). */
@@ -225,8 +251,11 @@ export interface ConversationSources {
   readonly taskReasons: ReadonlyMap<string, string>;
   /** The executions of open Turns, by Turn id. */
   readonly tasks: ReadonlyMap<string, WorkingTask>;
-  /** The cross-Bot delegations the thread sent. */
+  /** The threads this thread started. */
   readonly cards: readonly ThreadCardRef[];
+  /** The requests of the thread's Turns that no owner input of the thread wrote, by Turn id. */
+  readonly prompts: ReadonlyMap<string, Omit<PromptItem, 'key' | 'folded'>>;
+  readonly forwardTargets: readonly ForwardTarget[];
 }
 
 /**
@@ -243,8 +272,12 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
   const placed: Array<{ at: number; item: ConversationItem }> = [];
   for (const entry of sources.entries) {
     const folded = entry.seq < epoch;
-    if (entry.kind === 'input') placed.push({ at: entry.seq, item: { kind: 'input', key: `e${entry.seq}`, text: entry.text, at: entry.at, folded } });
-    else if (entry.kind === 'reply') placed.push({ at: entry.seq, item: { kind: 'reply', key: `e${entry.seq}`, text: entry.text, at: entry.at, folded } });
+    if (entry.kind === 'input') {
+      placed.push({ at: entry.seq, item: {
+        kind: 'input', key: `e${entry.seq}`, text: entry.text, at: entry.at, folded, forwardable: entry.turnId !== undefined,
+        ...(entry.refused === undefined ? {} : { refused: entry.refused }),
+      } });
+    } else if (entry.kind === 'reply') placed.push({ at: entry.seq, item: { kind: 'reply', key: `e${entry.seq}`, text: entry.text, at: entry.at, folded, forwardable: true } });
     else placed.push({ at: entry.seq, item: { kind: 'clear', key: `e${entry.seq}`, at: entry.at } });
   }
   // A status row sits just after its anchor entry, before the next one.
@@ -264,9 +297,15 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
     } });
   }
   const turnSeq = new Map(sources.ended.map(record => [record.turnId, inputSeq.get(record.turnId) ?? record.seq]));
+  // A prompt precedes its Turn's status row.
+  for (const [turnId, prompt] of sources.prompts) {
+    const seq = turnSeq.get(turnId);
+    placed.push({ at: after(seq ?? Number.MAX_SAFE_INTEGER) - 0.25, item: { ...prompt, key: `p${turnId}`, folded: seq !== undefined && seq < epoch } });
+  }
   for (const question of sources.questions) {
     placed.push({ at: after(turnSeq.get(question.turnId) ?? Number.MAX_SAFE_INTEGER) + 0.25, item: {
       kind: 'question', key: `q${question.id}`, id: question.id, question: question.value, ...(question.answer === undefined ? {} : { answer: question.answer }),
+      ...(question.closed && question.answer === undefined ? { closed: true as const } : {}),
     } });
   }
   // The sort is stable, so widgets at one anchor keep their numeric order.
@@ -274,9 +313,9 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
     placed.push({ at: after(anchor) + 0.125, item: { ...item, key: item.id, folded: anchor < epoch } });
   }
   for (const card of sources.cards) {
-    const seq = turnSeq.get(card.anchorTurnId) ?? inputSeq.get(card.anchorTurnId);
+    const seq = card.anchorTurnId === undefined ? undefined : turnSeq.get(card.anchorTurnId) ?? inputSeq.get(card.anchorTurnId);
     placed.push({ at: after(seq ?? Number.MAX_SAFE_INTEGER) + 0.2, item: {
-      kind: 'thread', key: `d${card.delegationId}`, folded: seq !== undefined && seq < epoch, thread: card.thread,
+      kind: 'thread', key: card.key, folded: seq !== undefined && seq < epoch, thread: card.thread,
     } });
   }
   // A report follows every widget of its Turn and precedes its question and reply (ADR-056 D5).
@@ -289,5 +328,6 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
     thread,
     items: placed.sort((a, b) => a.at - b.at).map(row => row.item),
     cancellable: sources.open.map(turn => turn.id),
+    forwardTargets: sources.forwardTargets,
   };
 }

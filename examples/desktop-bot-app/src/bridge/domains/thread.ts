@@ -1,17 +1,39 @@
 /**
- * The thread bridge domain (#2711, ADR-057 D7): owner commands on one thread of a Bot. Methods are named
- * `thread.<verb>`, a report of a thread's transcript included; the Host handlers live in `src/host/k8/domain.ts`. Every input names its thread; none is implied.
- * In phase 1 only a Bot's `main` takes owner input and clears.
+ * The thread bridge domain (#2711, #2712, ADR-057 D7): owner commands on one thread of a Bot. Methods are named
+ * `thread.<verb>`, a report of a thread's transcript included; the Host handlers live in `src/host/k8/domain.ts`. Every
+ * input names its thread; none is implied. K8's thread refusals ({@link ThreadRefusalCode}) answer `invalid_params` with
+ * K8's message, which starts with the code and a colon (`thread_closed: ...`).
  */
 import type { TurnCancelResult } from '@byok-sdk/bot-collaboration/host-kit';
+import type { ThreadErrorCode } from '@byok-sdk/bot-collaboration/rules';
 import type { JsonValue as Json } from '@byok-sdk/core';
 import type { ReportRead } from '../../host/store/types.ts';
 import type { BridgeDomain } from '../domain.ts';
 
+/** K8's thread refusal codes, which lead the message of an `invalid_params` answer of a thread method. */
+export type ThreadRefusalCode = ThreadErrorCode;
+
 export interface ThreadMethods {
-  /** One send keyed by the renderer's action id, reused on retry. */
+  /** One send to an open thread of the Bot, keyed by the renderer's action id, reused on retry. */
   'thread.send': { params: { actionId: string; botId: string; threadId: string; text: string }; result: { turnId: string } };
+  /** Advances one thread's context epoch. */
   'thread.clear': { params: { actionId: string; botId: string; threadId: string }; result: null };
+  /** Opens an owner thread (1 to 80 code points of title) under the renderer's request id, reused on retry. It starts no Turn. */
+  'thread.open': { params: { requestId: string; botId: string; title: string }; result: { threadId: string } };
+  /** Closes a thread; K8 disposes of what is open in it (ADR-057 D4a). `main` and an open routine's thread refuse. */
+  'thread.close': { params: { threadId: string }; result: null };
+  /** Reopens a closed thread; nothing its close disposed of comes back. */
+  'thread.reopen': { params: { threadId: string }; result: null };
+  /** The owner saw the thread now (ADR-057 D6): its `ready_for_review` ends until another Turn of it ends. */
+  'thread.markViewed': { params: { threadId: string }; result: null };
+  /**
+   * Forwards the input or reply `itemKey` (`e<n>`) of thread `threadId` to thread `toThreadId` of Bot `toBotId`, with an
+   * optional note (ADR-057 D4b). A repeat to the same thread is the same Turn.
+   */
+  'thread.forward': {
+    params: { botId: string; threadId: string; itemKey: string; toBotId: string; toThreadId: string; note?: string };
+    result: { turnId: string };
+  };
   'thread.cancel': { params: { turnId: string }; result: TurnCancelResult };
   /**
    * The owner cancels a confirmed card (ADR-058 D4): a running card's run is aborted and the card ends with an unknown
@@ -37,7 +59,8 @@ export interface ThreadMethods {
 }
 
 export const THREAD_DOMAIN = {
-  renderer: ['thread.send', 'thread.clear', 'thread.cancel', 'thread.cancelCard', 'thread.act', 'thread.report', 'thread.retryReportBlock'],
+  renderer: ['thread.send', 'thread.clear', 'thread.open', 'thread.close', 'thread.reopen', 'thread.markViewed', 'thread.forward', 'thread.cancel',
+    'thread.cancelCard', 'thread.act', 'thread.report', 'thread.retryReportBlock'],
   main: [],
   shellToHost: [],
 } as const satisfies BridgeDomain<ThreadMethods>;

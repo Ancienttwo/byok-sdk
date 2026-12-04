@@ -11,8 +11,11 @@ import {
 import type { SessionKey } from './sessions.ts';
 import type { EffectsSettings } from './types.ts';
 
-/** The Turn actions every Bot Turn of this Host has; neither needs a connector. */
-export const BASE_TURN_ACTIONS: readonly TurnAction[] = ['delegate', 'ask_user'];
+/**
+ * The Turn actions every Bot Turn of this Host has; none needs a connector. A Bot splits work into its own threads and
+ * forwards owner input between them (ADR-057 D3, D4b).
+ */
+export const BASE_TURN_ACTIONS: readonly TurnAction[] = ['delegate', 'ask_user', 'open_thread', 'forward_to_thread'];
 
 export interface EffectsOffer {
   /** The offer for Turns frozen from now on. */

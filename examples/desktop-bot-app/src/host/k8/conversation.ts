@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { BotCollaboration, botLedgerOptions, TeamModeError, teamSnapshot as checkTeamSnapshot, type AgentMessageInput, type MessageServer,
   type TeamSnapshot } from '@byok-sdk/bot-collaboration';
-import { historyRowFromTurn, RetentionRefused, type CardConnector, type ContextTurn, type OutcomeOffer } from '@byok-sdk/bot-collaboration/host-kit';
+import { historyRowFromTurn, RetentionRefused, ThreadError, type CardConnector, type ContextTurn, type MessageRef, type OutcomeOffer } from '@byok-sdk/bot-collaboration/host-kit';
 import type { DueWake } from '@byok-sdk/server';
 import { HostLedger, type ExecutionTemplate, type Json } from '@byok-sdk/server/execution-core';
 import type { CardPort } from '../effects/connector.ts';
@@ -11,6 +11,9 @@ import type { TaskOwner } from '../task-links.ts';
 import type { BotProfile, InputEntry, Roster, TurnProjection, WidgetActionSubmission, WidgetCaller } from '../store/types.ts';
 
 type BotServer = ConstructorParameters<typeof BotCollaboration>[0] & MessageServer;
+
+/** The principal of every owner command of this Host: the one person at this device. Its last viewed positions decide `ready_for_review`. */
+export const OWNER_PRINCIPAL = 'owner';
 
 /** Retention keeps moved command records for K8's replay window, which K8 requires to be at least seven days. */
 const RETENTION_MS = 7 * 86_400_000;
@@ -95,9 +98,10 @@ export class Conversation {
     let bot: BotCollaboration;
     try {
       bot = new BotCollaboration(options.server, ledger, {
-        botId: options.execution.payload.agentRef.agentId, execution: options.execution, models: { ...options.models },
+        botId: options.execution.payload.agentRef.agentId, owner: OWNER_PRINCIPAL, execution: options.execution, models: { ...options.models },
         team: 'external', dreaming: options.dreaming, readOnlyToolsets: options.readOnlyToolsets,
         // No routine actions (#1499 s1.4); `confirmable_action` only with the external operations the settings register.
+        // Threads: `open_thread` and `forward_to_thread` in every Turn (ADR-057 D3, D4b), see BASE_TURN_ACTIONS.
         outcome: offer,
         draftChoices: botId => {
           const offered = bound().offered;
@@ -121,9 +125,12 @@ export class Conversation {
       await conversation.applyRoster(options.store.roster());
       await bot.recover();
       for (const input of options.store.unboundInputs()) {
-        const turnId = bot.inputRoot(input.actionId, { threadId: bot.mainThreadId(input.botId) })
-          ?? await bot.input(input.actionId, input.text, { threadId: bot.mainThreadId(input.botId) });
-        options.store.bindInput(input.actionId, turnId);
+        try {
+          await conversation.sendInput(input);
+        } catch (error) {
+          // The entry now keeps the refusal; the Host opens.
+          if (!(error instanceof ThreadError)) throw error;
+        }
       }
       await conversation.settle();
     } catch (error) {
@@ -139,11 +146,16 @@ export class Conversation {
   consumeMessage(input: AgentMessageInput): ReturnType<BotCollaboration['consumeMessage']> { return this.bot.consumeMessage(input); }
 
   /**
-   * One user send, keyed by the renderer's action id (reused on retry). The transcript entry commits before K8 sees the
-   * input; an input whose K8 commit is unknown is finished at the next open through `inputRoot`. Returns the Turn id.
+   * One user send to a thread, keyed by the renderer's action id (reused on retry). The transcript entry commits before
+   * K8 sees the input; an input whose K8 commit is unknown is finished at the next open through `inputRoot`. Returns the
+   * Turn id. A thread that is not the Bot's, or is closed, refuses before the store writes; one that closes after the
+   * write refuses in K8, and the entry keeps K8's code (ADR-057 D4a: nothing moves to `main`).
    */
-  async send(actionId: string, botId: string, text: string): Promise<string> {
-    return this.sendInput(this.options.store.recordInput(actionId, botId, text));
+  async send(actionId: string, botId: string, threadId: string, text: string): Promise<string> {
+    const thread = Object.hasOwn(this.bot.snapshot().threads, threadId) ? this.bot.snapshot().threads[threadId] : undefined;
+    if (thread?.botId !== botId) throw new ThreadError('thread_bot_mismatch', 'The thread is not one of this Bot');
+    if (thread.state !== 'open') throw new ThreadError('thread_closed', 'The thread is closed');
+    return this.sendInput(this.options.store.recordInput(actionId, botId, threadId, text));
   }
 
   /** The store returns the original input on replay, even if the action is gone from the current widget. */
@@ -151,16 +163,43 @@ export class Conversation {
     return this.sendInput(this.options.store.recordWidgetAction(submission));
   }
 
-  private async sendInput({ actionId, botId, text, turnId: bound }: InputEntry): Promise<string> {
+  /** Sends a stored input to K8 once; a refusal of its thread is recorded on the entry and thrown. */
+  private async sendInput({ actionId, threadId, text, turnId: bound, refused }: InputEntry): Promise<string> {
     if (bound !== undefined) return bound;
-    // Threads come to the desktop with #2711; until then every input goes to the Bot's main thread.
-    const turnId = await this.bot.input(actionId, text, { threadId: this.bot.mainThreadId(botId) });
+    if (refused !== undefined) throw new ThreadError(refused as ThreadError['code'], 'K8 refused this input');
+    const target = { threadId };
+    let turnId: string;
+    try {
+      turnId = this.bot.inputRoot(actionId, target) ?? await this.bot.input(actionId, text, target);
+    } catch (error) {
+      if (error instanceof ThreadError) this.options.store.refuseInput(actionId, error.code);
+      throw error;
+    }
     this.options.store.bindInput(actionId, turnId);
     return turnId;
   }
 
-  /** Advances the Bot's context epoch. Frozen Turns, K8 cards and questions are untouched. */
-  clear(actionId: string, botId: string): void { this.options.store.recordClear(actionId, botId); }
+  /** Advances one thread's context epoch. Frozen Turns, K8 cards and questions are untouched. */
+  clear(actionId: string, botId: string, threadId: string): void { this.options.store.recordClear(actionId, botId, threadId); }
+
+  /** ADR-057 D7: opens an owner thread under the renderer's request id (reused on retry). It starts no Turn. */
+  openThread(botId: string, requestId: string, title: string): Promise<string> { return this.bot.openThread(botId, { requestId, title }); }
+
+  /** ADR-057 D4a: K8 disposes of what is open in the thread. `main` and an open routine's thread refuse. */
+  closeThread(threadId: string): Promise<void> { return this.bot.closeThread(threadId); }
+
+  reopenThread(threadId: string): Promise<void> { return this.bot.reopenThread(threadId); }
+
+  /** ADR-057 D6: the owner saw the thread up to now; its `ready_for_review` ends until another Turn ends. */
+  markThreadViewed(threadId: string): Promise<number> { return this.bot.markThreadViewed(threadId); }
+
+  /**
+   * ADR-057 D4b: forwards an owner input or a Bot reply to a thread of any Bot. A Bot reply's body is the transcript's,
+   * which K8 checks against the reply's `contentHash`. A repeat of the same message to the same thread is the same Turn.
+   */
+  forward(ref: MessageRef, target: { botId: string; threadId: string; note?: string; body?: string }): Promise<string> {
+    return this.bot.forward(ref, target);
+  }
 
   /**
    * Creates or edits a Bot: the store commits the roster, then K8 receives it. The candidate passes K8's own snapshot check
@@ -184,13 +223,15 @@ export class Conversation {
         if (frozen.agentId !== agentRef.agentId || frozen.profileRevision !== agentRef.profileRevision) return undefined;
         const { turns, delegations } = this.bot.snapshot();
         const turn = turns[intent.key];
-        if (!turn || turn.conclusion !== undefined || turn.botId !== agentRef.agentId) return undefined;
-        if (turn.delegationId === undefined) return turn;
+        // A room seat Turn is in no thread, so nothing owns a widget it would render.
+        if (!turn || turn.conclusion !== undefined || turn.botId !== agentRef.agentId || turn.threadId === undefined) return undefined;
+        const active = { ...turn, threadId: turn.threadId };
+        if (turn.delegationId === undefined) return active;
         // K8 records a delegation's cancel before the intent's.
         const delegation = delegations[turn.delegationId];
-        return delegation && !delegation.cancel && !delegation.verdict ? turn : undefined;
+        return delegation && !delegation.cancel && !delegation.verdict ? active : undefined;
       },
-      inputRoot: (actionId, botId) => this.bot.inputRoot(actionId, { threadId: this.bot.mainThreadId(botId) }),
+      inputRoot: (actionId, threadId) => this.bot.inputRoot(actionId, { threadId }),
     };
   }
 
@@ -276,14 +317,12 @@ export class Conversation {
   }
 
   /**
-   * K8 `history`: the thread's ended Turns after the Bot's clear epoch, with the reply the user saw; `threadId: null` (a dream)
-   * reads every thread. A Turn recorded without a thread (a room seat, or one from before threads) is no thread's history.
-   * Projections flush first.
+   * K8 `history`: the thread's ended Turns after the thread's clear epoch, with the reply the user saw; `threadId: null`
+   * (a dream) reads every thread. A room seat Turn is in no thread and so in no history. Projections flush first.
    */
   private async history({ botId, threadId, turnId }: { botId: string; threadId: string | null; turnId: string }): Promise<readonly ContextTurn[]> {
     await this.bot.core.flushProjections((id, value) => this.deliver(id, value));
-    return this.options.store.history(botId, turnId)
-      .filter(turn => turn.projection.threadId !== undefined && (threadId === null || turn.projection.threadId === threadId))
+    return this.options.store.history(botId, threadId, turnId)
       .map(turn => historyRowFromTurn({ ...turn.projection, ...(turn.reply === undefined ? {} : { reply: turn.reply }) }));
   }
 
