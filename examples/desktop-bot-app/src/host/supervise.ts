@@ -21,6 +21,8 @@ import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH
 import { HostStoreRefusedError } from './precheck.ts';
 import { runWidgetMcpServer } from './widgets/mcp-server.ts';
 import { WIDGET_MCP_COMMAND } from './widgets/protocol.ts';
+import { EFFECTS_RUNNER_COMMAND } from '../effects/protocol.ts';
+import { runEffectsRunner } from '../effects/runner/main.ts';
 
 /**
  * Composes the Host after main's hello and pushes its state on every change,
@@ -127,13 +129,17 @@ export function keysNativeAssetRoot(
   return targetPlatform === 'win32' ? path.join(assetRoot, sdkPackagingAssetLayout.native) : undefined;
 }
 
-/** Runs this process as the SDK helper, widget MCP server or keys command its argv names; otherwise as the Host, exiting 0 once it closed. */
+/** Runs this process as the SDK helper, widget MCP server, effects runner or keys command its argv names; otherwise as the Host, exiting 0 once it closed. */
 async function main(exit: (code: number) => void): Promise<void> {
   if (await runSdkReservedHelperCommand()) return;
   const args = process.argv.slice(2);
-  // The widget MCP server needs no Host layout.
+  // The widget MCP server and the effects runner need no Host layout: the runner's paths arrive in its `open` message.
   if (args[0] === WIDGET_MCP_COMMAND) {
     exit(await runWidgetMcpServer(args.slice(1)));
+    return;
+  }
+  if (args[0] === EFFECTS_RUNNER_COMMAND) {
+    exit(await runEffectsRunner(args.slice(1)));
     return;
   }
   const layout = resolveHostLayout({ productId: brand.productId, productName: brand.productName });

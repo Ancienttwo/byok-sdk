@@ -27,8 +27,11 @@ export const ORIGIN_MAX_LENGTH = 80;
 export const URL_MAX_LENGTH = 180;
 export const TEXT_MAX_LENGTH = 150;
 export const WAIT_MS_MAX = 10_000;
-/** A ref as the backend prints it, for example `e12` (browser) or `@s8f3k2p9:e1` (desktop). */
-export const REF_MAX_LENGTH = 16;
+/**
+ * A ref as the backend prints it, for example `e12` (browser) or `@s8f3k2p9:e1` (desktop). agent-desktop 1.4.0 names a
+ * snapshot `s` plus up to 13 base-36 digits and an element up to 10 digits, so its longest ref is 27 characters.
+ */
+export const REF_MAX_LENGTH = 32;
 export const SELECT_VALUE_MAX_LENGTH = 100;
 export const APP_MAX_LENGTH = 100;
 /** An observation id the runner assigns (`obs-` and 16 hex digits). */

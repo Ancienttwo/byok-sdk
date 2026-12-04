@@ -1,0 +1,112 @@
+/** Test harness: a fake backend executable and the real runner role as a child process speaking the JSON-lines wire. */
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import { EFFECTS_RUNNER_COMMAND, runnerToHostSchema, type BrowserSessionConfig, type DesktopSessionConfig, type HostToRunner, type RunnerToHost, type RunReport } from '../../protocol.ts';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ENTRY = path.join(here, 'entry.ts');
+const FAKE = path.join(here, 'fake-backend.mjs');
+
+export interface LogEntry {
+  readonly kind: 'start' | 'message' | 'eof';
+  readonly argv?: readonly string[];
+  readonly cwd?: string;
+  readonly env?: Record<string, string>;
+  readonly message?: { readonly method?: string; readonly params?: { readonly name?: string; readonly arguments?: Record<string, unknown> } };
+}
+
+export interface FakeBackend {
+  readonly root: string;
+  readonly executable: string;
+  log(): LogEntry[];
+  calls(): { readonly name: string; readonly arguments: Record<string, unknown> }[];
+}
+
+/** A temp root with a shell wrapper that runs the fake server on `scenario`, as a native executable would be run. */
+export function fakeBackend(scenario: Record<string, unknown>): FakeBackend {
+  const root = mkdtempSync(path.join(tmpdir(), 'byok-fx-'));
+  const scenarioPath = path.join(root, 'scenario.json');
+  const logPath = path.join(root, 'backend.jsonl');
+  writeFileSync(scenarioPath, JSON.stringify(scenario));
+  const executable = path.join(root, scenario.server === 'agent-desktop' ? 'agent-desktop' : 'agent-browser');
+  writeFileSync(executable, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE)} ${JSON.stringify(scenarioPath)} ${JSON.stringify(logPath)} "$@"\n`);
+  chmodSync(executable, 0o755);
+  const log = () => existsSync(logPath)
+    ? readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as LogEntry)
+    : [];
+  return {
+    root, executable, log,
+    calls: () => log().filter(entry => entry.message?.method === 'tools/call')
+      .map(entry => ({ name: entry.message!.params!.name!, arguments: entry.message!.params!.arguments ?? {} })),
+  };
+}
+
+export function browserConfig(backend: FakeBackend): BrowserSessionConfig {
+  return {
+    backend: 'agent-browser', executable: backend.executable, chromeExecutable: '/opt/chrome-for-testing/chrome',
+    session: 'bot-b1', profileDir: path.join(backend.root, 'bot-b1', 'profile'), stateDir: path.join(backend.root, 'bot-b1', 'run'),
+  };
+}
+
+export function desktopConfig(backend: FakeBackend): DesktopSessionConfig {
+  return { backend: 'agent-desktop', executable: backend.executable, stateDir: path.join(backend.root, 'desktop', 'run') };
+}
+
+/** A variable the runner must never hand to a backend. */
+export const HOST_SECRET = 'BYOK_TEST_HOST_SECRET';
+
+export class Runner {
+  readonly child: ChildProcessWithoutNullStreams;
+  readonly exited: Promise<number | null>;
+  readonly #lines: string[] = [];
+  readonly #waiters: ((line: string | undefined) => void)[] = [];
+  #closed = false;
+  stderr = '';
+
+  constructor(args: readonly string[] = []) {
+    this.child = spawn(process.execPath, ['--no-warnings', ENTRY, EFFECTS_RUNNER_COMMAND, ...args], {
+      stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, [HOST_SECRET]: 'host-only' },
+    });
+    this.child.stderr.on('data', chunk => { this.stderr += chunk; });
+    createInterface({ input: this.child.stdout }).on('line', line => {
+      const waiter = this.#waiters.shift();
+      if (waiter) waiter(line);
+      else this.#lines.push(line);
+    }).on('close', () => {
+      this.#closed = true;
+      for (const waiter of this.#waiters.splice(0)) waiter(undefined);
+    });
+    this.exited = new Promise(resolve => this.child.once('exit', code => resolve(code)));
+  }
+
+  send(message: HostToRunner | Record<string, unknown>): void {
+    this.child.stdin.write(`${JSON.stringify(message)}\n`);
+  }
+
+  async next(): Promise<RunnerToHost> {
+    const line = this.#lines.shift() ?? (this.#closed ? undefined : await new Promise<string | undefined>(resolve => this.#waiters.push(resolve)));
+    if (line === undefined) throw new Error(`the runner closed stdout; stderr: ${this.stderr}`);
+    return runnerToHostSchema.parse(JSON.parse(line)) as RunnerToHost;
+  }
+
+  async open(config: BrowserSessionConfig | DesktopSessionConfig): Promise<RunnerToHost> {
+    this.send({ type: 'open', config });
+    return this.next();
+  }
+
+  async run(action: 'browser_run' | 'desktop_run', draft: unknown, runId = `run-${Math.random().toString(36).slice(2)}`): Promise<RunReport> {
+    this.send({ type: 'run', runId, action, draft } as HostToRunner);
+    const message = await this.next();
+    if (message.type !== 'report') throw new Error(`expected a report, got ${message.type}`);
+    return message.report;
+  }
+
+  async close(): Promise<number | null> {
+    this.send({ type: 'close' });
+    return this.exited;
+  }
+}
