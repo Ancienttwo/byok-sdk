@@ -2285,9 +2285,12 @@ jobs:
     if: ${{ contains(fromJSON(needs.select.outputs.families), 'desktop') }}
     # #1811: the same lane packages the app on all three platforms; the D0 and
     # Host bundle steps stay on Linux. One job timeout bounds every wait in it.
+    # Windows passes in 50-66 min since the NSH installer smoke and headless tests
+    # grew (main 94093ba, d253ca4); 90 leaves room, and the NSH headless step keeps
+    # its own 30-min bound so a hang still fails fast.
     name: desktop app (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       CSC_FOR_PULL_REQUEST: 'true'
     strategy:
