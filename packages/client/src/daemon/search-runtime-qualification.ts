@@ -58,8 +58,8 @@ export function searchMcpEnvironmentFor(config: DaemonConfig): NonNullable<Searc
   const dsh = config.runtimes?.dsh;
   const dshHome = dsh === undefined ? undefined : path.resolve(dsh.home);
   const dshSandbox = dsh?.sandbox ?? 'danger-full-access';
-  const agy = config.runtimes?.agy;
-  const agyHome = agy === undefined ? undefined : path.resolve(agy.home);
+  const agyConfiguredHome = config.runtimes?.agy?.home;
+  const agyHome = agyConfiguredHome === undefined ? undefined : path.resolve(agyConfiguredHome);
   return (runtimeId, env) => {
     if (runtimeId === 'dsh' && dshHome !== undefined) {
       return dshEnvironment(env, dshHome, dshSandbox);

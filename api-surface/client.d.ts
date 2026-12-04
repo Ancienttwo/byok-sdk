@@ -829,8 +829,8 @@ import { type RuntimeAdapter, type RuntimeAdapterPrepareInput, type RuntimeAdapt
 import { type RuntimeEnvironment, type RuntimeEnvironmentPolicy } from '../../runtime/environment.js';
 import type { ResolvedBin } from '../codex/resolve-bin.js';
 export interface AgyAdapterOptions {
-    home: string;
-    resolveKey: () => Promise<string>;
+    home?: string;
+    resolveKey?: () => Promise<string>;
     model?: string;
     nativeAssetRoot?: string;
     runtimeEnvironment?: RuntimeEnvironmentPolicy;
@@ -845,14 +845,15 @@ export declare class AgyAdapter implements RuntimeAdapter {
     private get readers();
     listModels(options?: RuntimeListModelsOptions): Promise<RuntimeModelCatalog>;
     accountUsage(options?: RuntimeReadOptions): Promise<RuntimeAccountUsage>;
-    private readonly root;
+    private readonly execution;
     private readonly options;
     private readonly environmentPolicy;
     private readonly effectiveVersionPolicy;
     private readonly interruptTimeoutMs;
     private readonly maxRetainedBytes;
     get descriptor(): import("../index.js").RuntimeAdapterDescriptor;
-    constructor(options: AgyAdapterOptions);
+    constructor(options?: AgyAdapterOptions);
+    private configured;
     runtimeEnvironment(): Promise<RuntimeEnvironment>;
     private authenticatedEnvironment;
     detect(signal?: AbortSignal): Promise<RuntimeDetectResult>;
@@ -1337,8 +1338,8 @@ export interface RuntimeAdaptersRuntimes {
         runtimeEnvironment?: RuntimeEnvironmentPolicy;
     };
     agy?: {
-        home: AgyAdapterOptions['home'];
-        resolveKey: AgyAdapterOptions['resolveKey'];
+        home?: AgyAdapterOptions['home'];
+        resolveKey?: AgyAdapterOptions['resolveKey'];
         model?: AgyAdapterOptions['model'];
         versionPolicy?: RuntimeVersionPolicy;
         runtimeEnvironment?: RuntimeEnvironmentPolicy;
