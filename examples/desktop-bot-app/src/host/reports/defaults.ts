@@ -69,8 +69,7 @@ const UNIT_SCALE: Readonly<Record<AmountUnit, number>> = {
  * exempts in a narrative (dates, years, ordinals, list markers, identifiers such as `FY2025`) gives nothing.
  */
 function textEvidence(text: string): ReportEvidenceNumber[] {
-  // Read as cited text, so a count such as `over 6 sessions` stays a number that a narrative quoting it can match.
-  return extractReportNumbers(text, { subjectCodes: [], subjectCount: 0, cited: true }).map(token => (
+  return extractReportNumbers(text, { subjectCodes: [], subjectCount: 0 }).map(token => (
     token.unit === 'percent' ? { value: token.value, unit: 'percent' } : { value: token.value * token.scale, unit: 'plain' }
   ));
 }

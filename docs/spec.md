@@ -5164,22 +5164,26 @@ owns its closed list.
   `13,900mn` and `13,900 million` all match 1.39e10). A scale word written
   once after a list or chain applies to every bare number in it, where the
   numbers are joined only by `、`, `,`, `，`, `→`, `~`, `～`, `–`, `—`, `to`,
-  `至` or `到` (`13,900、14,870、17,480 百万` and `14.87 → 16.21bn`); a unit
-  stated elsewhere, such as in a heading, does not. Text without citations (the report
+  `至` (alone or after a verb of change: `增至`, `升至`, `降至`, `跌至`, `涨至`,
+  `减至`, `增长至`, `上升至`, `下降至`, `回落至`, `回升至`, `提升至`, `攀升至`,
+  `下滑至`) or `到` (`13,900、14,870、17,480 百万`, `14.87 → 16.21bn`,
+  `由 980 增至 1520 百万`); Markdown emphasis (`*`) around the numbers, and
+  between a number and its unit, is ignored (`**13,900** 至 **17,480** 百万`).
+  A unit stated elsewhere, such as in a heading, does not apply. Text without citations (the report
   title and subtitle, section headings and descriptions, tab labels) may use
   any block's evidence. Exempt everywhere: dates (`2025-06-30`, `2025/06`,
-  `2025年6月`, and Chinese month-day dates with or without spaces, month 1–12
+  `2025年6月`, month/day dates `M/D` with month 1–12 and day 1–31 such as
+  `9/7`, and Chinese month-day dates with or without spaces, month 1–12
   and day 1–31, including day ranges such as `11 月 18–19 日` and
   `11月18日至19日`; English month-name dates, the month full or abbreviated
   before or after a day 1–31 or a day range, such as `Oct 12`, `Nov 18–19`,
   `October 30` and `3 December`, where a year written after them is exempt
   as a year), years, subject codes, ordinals, list markers and subject
-  counts. Exempt only in text without citations: an integer count of periods
-  with no sign, decimals or unit, followed by `sessions`, `trading days`,
+  counts, and (ADR-056 §5 O12) an integer count of periods with no sign,
+  decimals or unit, followed by `sessions`, `trading sessions`, `trading days`,
   `days`, `weeks`, `months`, `quarters` or `years` (singular, or joined by a
   hyphen as in `60-session`), or by `个交易日`, `交易日`, `日`, `天`, `周`,
-  `个月`, `月`, `个季度`, `季度` or `年`. `ReportNumberContext.cited` tells the
-  comparator which kind of text it reads. The model may not derive numbers.
+  `个月`, `月`, `个季度`, `季度` or `年`. The model may not derive numbers.
 - Forbidden terms: the optional `hooks.forbiddenTerm(text)`; a hit is
   `REPORT_SPEC_INVALID` with rule `forbidden_term`.
 - Storage: where `ReportPayload` is kept. The envelope is derived from the

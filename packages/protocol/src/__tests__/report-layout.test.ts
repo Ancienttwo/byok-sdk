@@ -59,8 +59,8 @@ describe("validateReportLayout", () => {
 
 describe("number allow-list", () => {
   for (const testCase of NUMBER_CASES)
-    it(`${testCase.text.replace(/\n/g, " / ")} (${testCase.cited ? "cited" : "uncited"})`, () => {
-      const token = findUnsupportedReportNumber(testCase.text, { evidence: testCase.evidence, cited: testCase.cited, subjectCodes: SUBJECT_CODES, subjectCount: 1 });
+    it(testCase.text.replace(/\n/g, " / "), () => {
+      const token = findUnsupportedReportNumber(testCase.text, { evidence: testCase.evidence, subjectCodes: SUBJECT_CODES, subjectCount: 1 });
       expect(token?.text ?? null).toBe(testCase.unsupported);
     });
 });

@@ -7111,7 +7111,6 @@ export interface ReportEvidenceNumber {
 }
 export interface ReportNumberContext {
     readonly evidence: readonly ReportEvidenceNumber[];
-    readonly cited: boolean;
     readonly subjectCodes: readonly string[];
     readonly subjectCount: number;
 }
@@ -7124,7 +7123,7 @@ export interface ReportNumberToken {
     readonly scale: number;
 }
 export type ReportTokenUnit = "none" | "percent" | "multiple" | "scaled";
-export declare function extractReportNumbers(text: string, context: Pick<ReportNumberContext, "subjectCodes" | "subjectCount" | "cited">): ReportNumberToken[];
+export declare function extractReportNumbers(text: string, context: Pick<ReportNumberContext, "subjectCodes" | "subjectCount">): ReportNumberToken[];
 export declare function reportNumberMatches(token: ReportNumberToken, evidence: ReportEvidenceNumber): boolean;
 export declare function findUnsupportedReportNumber(text: string, context: ReportNumberContext): ReportNumberToken | null;
 // ==== @byok-sdk/protocol dist/report-layout-testing.d.ts ====
@@ -7145,7 +7144,6 @@ export declare const INVALID_CASES: readonly InvalidCase[];
 export interface NumberCase {
     text: string;
     evidence: readonly ReportEvidenceNumber[];
-    cited: boolean;
     unsupported: string | null;
 }
 export declare const NUMBER_CASES: readonly NumberCase[];
