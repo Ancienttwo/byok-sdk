@@ -1,9 +1,10 @@
-import { ErrorBoundary, Scroll, Text, View } from "nsh";
+import { cleanup, ErrorBoundary, Scroll, Text, View } from "nsh";
 import brand from "../../../../../brand.config.ts";
 import type { FinanceItem, HostItem } from "../../../../../src/widgets/types.ts";
 import { appLocale, priceConventionOverride, t } from "../../../i18n.ts";
 import {
   closeWidgetDetail,
+  noteWidgetDetailFocus,
   setWidgetDetailTab,
   setWidgetDetailTechnical,
   widgetDetail,
@@ -222,10 +223,20 @@ export function WidgetDetailSheet(props: { item: HostItem }) {
   );
 }
 
-/** The detail panel in the inspector column, at a window width of 1100 pt and more (#2702 D11). */
+/**
+ * The detail panel in the inspector column, at a window width of 1100 pt and more (#2702 D11). It tells the store
+ * where the keyboard focus is, so an inspector shortcut that replaces it gives the focus back to Expand (DESIGN.md §12).
+ */
 export function WidgetDetailPane(props: { item: HostItem }) {
+  // A view removed with the focus inside it hears no `onFocusOut`.
+  cleanup(() => noteWidgetDetailFocus(false));
   return (
-    <View testID="widget-inspector-panel" class="flex-1 p-4 gap-3">
+    <View
+      testID="widget-inspector-panel"
+      class="flex-1 p-4 gap-3"
+      onFocusIn={() => noteWidgetDetailFocus(true)}
+      onFocusOut={() => noteWidgetDetailFocus(false)}
+    >
       <View class="flex-row items-center justify-between gap-2">
         <Text role="header" accessibilityLevel={2} class="text-xs font-semibold text-muted-foreground">
           {t("widget.panel")}
