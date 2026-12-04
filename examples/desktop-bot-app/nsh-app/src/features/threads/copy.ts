@@ -88,7 +88,6 @@ const REFUSAL_KEYS: Readonly<Record<ThreadRefusalCode, string>> = {
   not_forwardable: "threads.refusal.not_forwardable",
   thread_budget_exhausted: "threads.refusal.thread_budget_exhausted",
   bot_thread_limit: "threads.refusal.bot_thread_limit",
-  watch_open: "threads.refusal.watch_open",
 };
 
 /** K8's refusal of a thread command or input in words; a code this renderer does not know reads as a failed command. */

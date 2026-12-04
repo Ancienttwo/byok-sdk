@@ -924,7 +924,6 @@
   "threads.refusal.message_not_found": "那条消息已不在了。",
   "threads.refusal.not_forwardable": "这条消息不能转发。",
   "threads.refusal.routine_open": "这个线程属于一个定时任务，停掉定时任务后才能关闭。",
-  "threads.refusal.watch_open": "这个线程属于一项监察，删除监察后才能关闭。",
   "threads.refusal.thread_budget_exhausted": "这段对话开的线程和转发已到上限。",
   "threads.refusal.thread_closed": "这个线程已关闭，请先重新打开。",
   "threads.refusal.thread_not_found": "这个线程已不在了。",
