@@ -96,7 +96,7 @@ async function openHost() {
   const changed = vi.fn();
   const host: ComposedHost = await composeHost({
     productId: 'byok-widget-test', productName: 'BYOK Widget Test', releaseVersion: '0.0.1', storeDir: path.join(root, 'store'),
-    hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(), widgetServer, onChanged: changed,
+    hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(), widgetServer, effectsRunner: { command: process.execPath, args: ['-e', '0'] }, onChanged: changed,
   });
   let closed: Promise<void> | undefined;
   const close = () => closed ??= host.close();
@@ -378,7 +378,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     });
     await expect(composeHost({
       productId: 'byok-widget-test', productName: 'BYOK Widget Test', releaseVersion: '0.0.1', storeDir: path.join(root, 'store'),
-      hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(), widgetServer, onChanged: () => {},
+      hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(), widgetServer, effectsRunner: { command: process.execPath, args: ['-e', '0'] }, onChanged: () => {},
     })).rejects.toThrow('K8 did not open');
     await expect(fetch(url!, { method: 'POST', body: '{}' })).rejects.toThrow();
   });

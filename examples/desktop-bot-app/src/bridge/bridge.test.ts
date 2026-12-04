@@ -612,7 +612,7 @@ describe('desktop bridge', () => {
     const contract = buildBridgeContract();
     expect(committed).toBe(`${JSON.stringify(contract, null, 2)}\n`);
     expect(contract.schemaVersion).toBe(2);
-    expect(contract.bridgeVersion).toBe(8);
+    expect(contract.bridgeVersion).toBe(9);
     const toolsetMethods = ['settings.toolsets', 'settings.saveToolset', 'settings.removeToolset', 'settings.reloadToolsets'];
     expect(contract.rendererMethods).toEqual(expect.arrayContaining([...toolsetMethods, 'settings.pickExecutable']));
     expect(contract.hostMethods).toEqual(expect.arrayContaining(toolsetMethods));
@@ -630,6 +630,10 @@ describe('desktop bridge', () => {
     expect(contract.rendererMethods).toContain('k8.memory');
     expect(contract.hostMethods).toContain('k8.memory');
     expect(contract.mainMethods).not.toContain('k8.memory');
+    const effectsMethods = ['effects.settings', 'effects.saveSettings', 'effects.closeSession', 'effects.shot', 'k8.cancelCard'];
+    expect(contract.rendererMethods).toEqual(expect.arrayContaining(effectsMethods));
+    expect(contract.hostMethods).toEqual(expect.arrayContaining(effectsMethods));
+    expect(contract.mainMethods.filter(method => effectsMethods.includes(method))).toEqual([]);
     expect(contract.shellToHostMethods).toEqual(['keys.profilesChanged']);
     expect(contract.hostMethods).toContain('keys.profilesChanged');
     expect(contract.rendererMethods).not.toContain('keys.profilesChanged');

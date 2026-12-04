@@ -37,6 +37,11 @@ export interface K8Methods {
   'k8.send': { params: { actionId: string; botId: string; text: string }; result: { turnId: string } };
   'k8.clear': { params: { actionId: string; botId: string }; result: null };
   'k8.cancel': { params: { turnId: string }; result: TurnCancelResult };
+  /**
+   * The owner cancels a confirmed card (ADR-058 D4): a running card's run is aborted and the card ends with an unknown
+   * outcome, and a card whose connector has not started fails with nothing run. Any other card is refused.
+   */
+  'k8.cancelCard': { params: { cardId: string }; result: null };
   'k8.act': {
     params: { botId: string; itemKey: string; action: string; actionKey: string; values: Json };
     result: { turnId: string } | null;
@@ -46,7 +51,7 @@ export interface K8Methods {
 }
 
 export const K8_DOMAIN = {
-  renderer: ['k8.view', 'k8.saveBot', 'k8.archiveBot', 'k8.send', 'k8.clear', 'k8.cancel', 'k8.act', 'k8.memory'],
+  renderer: ['k8.view', 'k8.saveBot', 'k8.archiveBot', 'k8.send', 'k8.clear', 'k8.cancel', 'k8.cancelCard', 'k8.act', 'k8.memory'],
   main: [],
   shellToHost: [],
 } as const satisfies BridgeDomain<K8Methods>;

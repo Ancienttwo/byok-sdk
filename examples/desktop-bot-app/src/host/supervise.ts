@@ -18,6 +18,7 @@ import { exportDiagnostics } from './settings/device.ts';
 import { isKeysCommand, runKeysCommand } from './keys/commands.ts';
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand } from './recovery.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
+import { EFFECTS_RUNNER_COMMAND } from '../effects/protocol.ts';
 import { HostStoreRefusedError } from './precheck.ts';
 import { runWidgetMcpServer } from './widgets/mcp-server.ts';
 import { WIDGET_MCP_COMMAND } from './widgets/protocol.ts';
@@ -176,6 +177,8 @@ async function main(exit: (code: number) => void): Promise<void> {
     hostStorageRoot: layout.hostStorageRoot,
     sdkHosting,
     widgetServer: { command: executable, args: [...(entry === undefined ? [] : [entry]), WIDGET_MCP_COMMAND] },
+    // TODO(#2714-merge): `main` dispatches EFFECTS_RUNNER_COMMAND to the runner role (src/effects/runner/) before the Host layout.
+    effectsRunner: { command: executable, args: [...(entry === undefined ? [] : [entry]), EFFECTS_RUNNER_COMMAND] },
   });
   exit(0);
 }

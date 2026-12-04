@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { BotCollaboration, botLedgerOptions, TeamModeError, teamSnapshot as checkTeamSnapshot, type AgentMessageInput, type MessageServer,
   type TeamSnapshot } from '@byok-sdk/bot-collaboration';
-import { historyRowFromTurn, RetentionRefused, type ContextTurn } from '@byok-sdk/bot-collaboration/host-kit';
+import { historyRowFromTurn, RetentionRefused, type CardConnector, type ContextTurn, type OutcomeOffer } from '@byok-sdk/bot-collaboration/host-kit';
 import type { DueWake } from '@byok-sdk/server';
 import { HostLedger, type ExecutionTemplate, type Json } from '@byok-sdk/server/execution-core';
+import type { CardPort } from '../effects/connector.ts';
+import type { EffectsOffer } from '../effects/offer.ts';
 import type { HostStore } from '../store/store.ts';
 import type { TaskOwner } from '../task-links.ts';
 import type { BotProfile, InputEntry, Roster, TurnProjection, WidgetActionSubmission, WidgetCaller } from '../store/types.ts';
@@ -27,6 +29,11 @@ export interface ConversationOptions {
   readonly readOnlyToolsets: readonly string[];
   /** K8's `dreaming` from the user's settings (`dreamingOption`): `false` turns dreaming off and ends open dream routines. */
   readonly dreaming: { readonly models: readonly string[] } | false;
+  /**
+   * The Host's external operations (ADR-058): what K8 offers a Bot Turn, and the connector of its confirmed cards, given
+   * K8's side of it. K8 may start a card while it recovers, so the port answers from the moment K8 exists.
+   */
+  readonly effects: { readonly offer: EffectsOffer; connector(port: CardPort): CardConnector };
   readonly now?: () => number;
 }
 
@@ -43,6 +50,15 @@ export class ReplyReadbackError extends Error {
 function teamSnapshot(roster: Roster): TeamSnapshot {
   return { revision: roster.revision, bots: roster.bots.map(bot => ({ ...bot, mainBot: false })) };
 }
+const confirmableActions = (offer: OutcomeOffer): ReadonlySet<string> => new Set(offer.confirmable?.map(spec => spec.action));
+/** The Bot and Turn of a card, while its Bot is not archived. */
+function cardOwner(bot: BotCollaboration, cardId: string): { botId: string; turnId: string } | undefined {
+  const { cards, turns, team } = bot.snapshot();
+  const card = cards[cardId];
+  const turn = card && turns[card.turnId];
+  if (!turn || team.bots[turn.botId]?.archived) return undefined;
+  return { botId: turn.botId, turnId: turn.id };
+}
 function sha256(text: string): string {
   return `sha256:${createHash('sha256').update(text).digest('hex')}`;
 }
@@ -56,6 +72,11 @@ export class Conversation {
   readonly bot: BotCollaboration;
   /** K8's current `models`: `options.models` until {@link setModels} replaces them. */
   private models: Readonly<Record<string, ExecutionTemplate>>;
+  /**
+   * The confirmable actions of the offer K8 holds. K8 refuses a draft choice for an action its offer lacks, and the
+   * settings change before the offer does, so the choices name only these.
+   */
+  private offered: ReadonlySet<string> = new Set();
   private constructor(options: ConversationOptions, bot: BotCollaboration) {
     this.options = options;
     this.bot = bot;
@@ -69,15 +90,23 @@ export class Conversation {
       if (!conversation) throw new Error('Conversation is not open yet');
       return conversation;
     };
+    const offer = options.effects.offer.offer();
     const ledger = new HostLedger(options.ledgerFile, `product:${options.productId}`, botLedgerOptions);
     let bot: BotCollaboration;
     try {
       bot = new BotCollaboration(options.server, ledger, {
         botId: options.execution.payload.agentRef.agentId, execution: options.execution, models: { ...options.models },
         team: 'external', dreaming: options.dreaming, readOnlyToolsets: options.readOnlyToolsets,
-        // The template has no connectors, so no Turn is offered `confirmable_action` and no routine actions (#1499 s1.4).
-        outcome: { actions: { turn: ['delegate', 'ask_user'] } },
-        connector: { start: () => { throw new Error('This Host has no connectors'); } },
+        // No routine actions (#1499 s1.4); `confirmable_action` only with the external operations the settings register.
+        outcome: offer,
+        draftChoices: botId => {
+          const offered = bound().offered;
+          return Object.fromEntries(Object.entries(options.effects.offer.choices(botId)).filter(([action]) => offered.has(action)));
+        },
+        connector: options.effects.connector({
+          owner: cardId => cardOwner(bound().bot, cardId),
+          settle: (cardId, outcome) => bound().bot.settleCard(cardId, outcome),
+        }),
         history: input => bound().history(input),
         onOutbox: signal => bound().settle(signal),
         ...(options.now ? { now: options.now } : {}),
@@ -87,6 +116,7 @@ export class Conversation {
       throw error;
     }
     conversation = new Conversation(options, bot);
+    conversation.offered = confirmableActions(offer);
     try {
       await conversation.applyRoster(options.store.roster());
       await bot.recover();
@@ -212,6 +242,13 @@ export class Conversation {
   async setModels(models: Readonly<Record<string, ExecutionTemplate>>): Promise<void> {
     await this.bot.setModels(models);
     this.models = models;
+  }
+
+  /** The Host's offer changed (external operations settings): Turns frozen from now on take it. */
+  async offerChanged(): Promise<void> {
+    const offer = this.options.effects.offer.offer();
+    await this.bot.setOffer(offer);
+    this.offered = confirmableActions(offer);
   }
 
   /** Archives a Bot for good: the store commits the roster, then K8 receives it. */
