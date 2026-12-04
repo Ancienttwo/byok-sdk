@@ -622,31 +622,71 @@ describe("the detail panel in the app's inspector (#2702 D11)", () => {
     expect(app.shows("id:inspector-profile")).toBe(true);
   });
 
-  test("at 1200 pt a shortcut that replaces the details gives the focus back to Expand (#2702 D11)", async () => {
+  /**
+   * Expand, then the keyboard into the details: a press gives no control the focus, so Shift-Tab reaches the window's
+   * last stop, the panel's Technical details, and Space opens it, which shows that the focus is there.
+   */
+  async function focusInsideDetails(app: App): Promise<void> {
+    await app.press("label:Expand Data connection");
+    await app.waitFor("id:inspector >> id:widget-inspector-panel");
+    await app.keyboard.press("shift+tab");
+    await app.keyboard.press("space");
+    expect(app.accessibility("id:widget-technical")?.expanded).toBe(true);
+  }
+
+  test("at 1200 pt mod+alt+i with the focus inside the details closes them and gives the focus back to Expand", async () => {
+    const app = await openApp(1200);
+    await focusInsideDetails(app);
+    await app.keyboard.press("mod+alt+i");
+    await app.waitFor("id:inspector", { state: "gone" });
+    // The focus is back on the Expand button, so Return presses it.
+    await app.keyboard.press("enter");
+    await app.waitFor("id:inspector >> id:widget-inspector-panel");
+    expect(app.shows("id:inspector >> role:table[Data connection]")).toBe(true);
+  });
+
+  test("at 1200 pt mod+alt+1..3 with the focus inside the details shows that tab and gives the focus back to Expand", async () => {
+    const tabs = [
+      ["mod+alt+1", "activity"],
+      ["mod+alt+2", "profile"],
+      ["mod+alt+3", "memory"],
+    ] as const;
+    for (const [keys, tab] of tabs) {
+      const app = await openApp(1200);
+      await focusInsideDetails(app);
+      await app.keyboard.press(keys);
+      await app.waitFor("id:widget-inspector-panel", { state: "gone" });
+      expect(app.accessibility(`id:inspector-tab-${tab}`)?.selected).toBe(true);
+      // The focus is on the Expand button (DESIGN.md §12), not on the unmounted panel: Return opens the details again.
+      await app.keyboard.press("enter");
+      await app.waitFor("id:inspector >> id:widget-inspector-panel");
+      expect(app.shows("id:inspector >> role:table[Data connection]")).toBe(true);
+    }
+  });
+
+  test("at 1200 pt an inspector shortcut leaves the focus where it is when it was outside the details", async () => {
     const app = await openApp(1200);
     await app.press("label:Expand Data connection");
     await app.waitFor("id:inspector >> id:widget-inspector-panel");
-    await app.press("id:widget-technical");
+    // The message field takes the focus while the details stay open.
+    await app.type("id:conv-composer-input", "Hi");
+    await app.keyboard.press("mod+alt+2");
+    await app.waitFor("id:widget-inspector-panel", { state: "gone" });
+    expect(app.shows("id:inspector-profile")).toBe(true);
+    // The keys still reach the message field: Shift-Return adds a line there, and nothing presses Expand.
+    await app.keyboard.press("shift+enter");
+    expect(app.value("id:conv-composer-input")).toBe("Hi\n");
+    expect(app.shows("id:widget-inspector-panel")).toBe(false);
 
-    // Show inspector closes the inspector and the details with it; Return then presses Expand again.
-    await app.keyboard.press("mod+alt+i");
-    expect(app.shows("id:inspector")).toBe(false);
-    await app.keyboard.press("enter");
+    // The same with mod+alt+i, which closes the inspector the details were in.
+    await app.press("label:Expand Data connection");
     await app.waitFor("id:inspector >> id:widget-inspector-panel");
-
-    // Each inspector tab shortcut replaces the details; the focus is back on Expand.
-    for (const [keys, shown] of [
-      ["mod+alt+1", "id:inspector-tab-activity"],
-      ["mod+alt+2", "id:inspector-profile"],
-      ["mod+alt+3", "id:inspector-tab-memory"],
-    ] as const) {
-      await app.press("id:widget-technical");
-      await app.keyboard.press(keys);
-      expect(app.shows("id:widget-inspector-panel")).toBe(false);
-      expect(app.shows(shown)).toBe(true);
-      await app.keyboard.press("enter");
-      await app.waitFor("id:inspector >> id:widget-inspector-panel");
-    }
+    await app.type("id:conv-composer-input", "there");
+    await app.keyboard.press("mod+alt+i");
+    await app.waitFor("id:inspector", { state: "gone" });
+    await app.keyboard.press("shift+enter");
+    expect(app.value("id:conv-composer-input")).toBe("Hi\nthere\n");
+    expect(app.shows("id:widget-inspector-panel")).toBe(false);
   });
 
   test("at 1024 pt the details open in a Sheet and the inspector stays closed", async () => {

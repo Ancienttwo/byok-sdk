@@ -772,20 +772,84 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitUntil(() => restartCalls === 1);
   });
 
-  test("an update whose Host recovery failed keeps its explanation on the Host state screen", async () => {
-    const app = await open("./HostStateScreen.fixture.tsx", {
+  /**
+   * The app on Settings › Updates installs an update that Rust refuses with `refusal` after it stopped the Host, which
+   * then reports `after` (`updateFailure.fixture.tsx`): the window ends on the Host state screen.
+   */
+  async function failUpdateInto(after: SupervisedHostState, refusal: { code: string; hostRecovered: boolean; recoveryCode?: string }) {
+    let starts = 0;
+    const app = await open("./updateFailure.fixture.tsx", {
       platform: "macos",
       width: 1200,
       height: 820,
       locale: "en-US",
+      modules: shellModules(
+        RUNNING_HOST,
+        (method) => {
+          if (method === "keys.list") return [];
+          if (method === "k8.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models: [], busy: false };
+          if (method === "shell.state") return { host: after, restore: null, restoreError: null };
+          return null;
+        },
+        {
+          "ByokShell.start": () => {
+            starts += 1;
+            return { started: true, alreadyStarted: starts > 1, state: starts === 1 ? RUNNING_HOST : after };
+          },
+          "ByokShell.checkUpdate": { canInstall: true, version: "2.0.0", notes: null, releasePageUrl: null },
+          "ByokShell.stageUpdate": null,
+          "ByokShell.discardUpdate": null,
+          "ByokShell.installUpdate": refusal,
+        },
+      ),
     });
-    expect(app.shows("id:host-state-update-error")).toBe(false);
-    await app.press("id:fail-install");
-    await app.waitFor("id:host-state-update-error");
-    expect(app.accessibility("id:host-state-update-error")?.role).toBe("alert");
-    expect(app.shows("id:host-state-update-recovery-failed")).toBe(true);
-    expect(app.shows("id:host-state-update-recovered")).toBe(false);
-    expect(app.texts()).toContain("The current version did not start again.");
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-updates");
+    await app.press("id:update-check");
+    await app.waitFor("id:update-download");
+    await app.press("id:update-download");
+    await app.waitFor("id:update-install");
+    await app.press("id:update-install");
+    await app.press("id:update-install-confirm");
+    await app.waitFor("id:host-state-screen");
+    return app;
+  }
+
+  test("an update whose recovery failed explains itself on the Host state screen, in the app's words", async () => {
+    const cases: readonly SupervisedHostState[] = [
+      { state: "stopped", pid: 4100, reason: "Host exited during update recovery", storeRefused: false },
+      { state: "failed", reason: "Host exited during update recovery" },
+      { state: "restarting", inMs: 1200, reason: "Host exited during update recovery" },
+    ];
+    for (const after of cases) {
+      const app = await failUpdateInto(after, {
+        code: "update_install_failed",
+        hostRecovered: false,
+        recoveryCode: "update_host_recovery_failed",
+      });
+      // Settings and its Updates page are gone with the rest of the window; the failure is on the screen instead.
+      expect(app.shows("id:update-card")).toBe(false);
+      expect(app.accessibility("id:host-state-screen >> id:update-error")?.role).toBe("alert");
+      expect(app.shows("id:update-error >> text:The update could not be installed. The current version is still in place.")).toBe(true);
+      expect(app.shows("id:update-error >> text:The current version did not start again.")).toBe(true);
+      expect(app.shows("id:update-recovery-failed")).toBe(true);
+      expect(app.shows("id:update-recovered")).toBe(false);
+      // The screen's own copy still names the app, and the word Host stays inside Technical details.
+      expect(app.shows("text:Native text")).toBe(false);
+      expect(app.texts().join(" ")).not.toContain("Host");
+    }
+  });
+
+  test("the Host state screen shows no update text when no update failure stopped the app", async () => {
+    // An install whose Host recovered says nothing about a Host that stops later.
+    const app = await failUpdateInto(
+      { state: "stopped", pid: 4100, reason: "Daemon halted: lease lost", storeRefused: false },
+      { code: "update_install_failed", hostRecovered: true },
+    );
+    await app.waitFor("id:recovery-actions");
+    expect(app.shows("id:update-error")).toBe(false);
+    expect(app.accessibility("role:header")?.name).toBe("BYOK Bots stopped");
+    expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual(["Try again", "Export diagnostics"]);
   });
 
   test("the Host state screen's diagnostics export turns off once the app starts quitting", async () => {

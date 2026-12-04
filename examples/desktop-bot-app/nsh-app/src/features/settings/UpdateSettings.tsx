@@ -2,7 +2,6 @@ import { appInfo, cleanup, signal, Text, View, type ViewRef } from "nsh";
 import brand from "../../../../brand.config.ts";
 import { t } from "../../i18n.ts";
 import { openAllowedExternalUrl, parseAllowedExternalUrl } from "../../links.ts";
-import { errorText } from "../../statusCopy.ts";
 import {
   checkForUpdate,
   discardUpdate,
@@ -15,59 +14,7 @@ import {
 } from "../../store.ts";
 import { Button, Dialog, LinkText } from "../../ui/index.ts";
 import { Row, Section } from "./SettingsLayout.tsx";
-
-const UPDATE_ERROR_CODES: ReadonlySet<string> = new Set([
-  "maintenance_busy",
-  "update_in_progress",
-  "update_check_failed",
-  "update_verify_failed",
-  "update_download_failed",
-  "update_stage_failed",
-  "update_host_stop_failed",
-  "update_snapshot_failed",
-  "update_install_failed",
-  "update_install_corrupted",
-  "update_host_recovery_failed",
-]);
-
-function updateErrorText(code: string): string {
-  return UPDATE_ERROR_CODES.has(code) ? t(`update.error.${code}`) : errorText(code);
-}
-
-/**
- * The last update failure: its error, and what its Host recovery did. Settings › Updates shows it, and so does the
- * whole-window Host state screen, which takes Settings' place when that recovery left the Host stopped or failed.
- */
-/** `prefix` names its test ids: `<prefix>-error`, `-repair`, `-recovered` and `-recovery-failed`. */
-export function UpdateFailureNotice(props: { prefix: string }) {
-  const failure = () => updateView().failure;
-  // A corrupted install can come with recovery fields too. It must never offer a restart.
-  const corrupted = () => failure()?.code === "update_install_corrupted";
-  const recovered = () => !corrupted() && failure()?.hostRecovered === true;
-  const recoveryCode = () => (corrupted() ? null : (failure()?.recoveryCode ?? null));
-  return (
-    <If when={failure()}>
-      {(failed) => (
-        <View testID={`${props.prefix}-error`} role="alert" class="gap-1">
-          <Text class="text-xs text-destructive">{updateErrorText(failed().code)}</Text>
-          <If when={corrupted()}>
-            <Text testID={`${props.prefix}-repair`} class="text-xs text-foreground">{t("update.repair")}</Text>
-          </If>
-          <If when={recovered()}>
-            <Text testID={`${props.prefix}-recovered`} class="text-xs text-foreground">{t("update.recovered")}</Text>
-          </If>
-          <If when={recoveryCode()}>
-            {(code) => (
-              <Text testID={`${props.prefix}-recovery-failed`} class="text-xs text-destructive">
-                {updateErrorText(code())}
-              </Text>
-            )}
-          </If>
-        </View>
-      )}
-    </If>
-  );
-}
+import { isCorruptedInstall, recoveryFailureCode, UpdateFailureText } from "./UpdateFailure.tsx";
 
 /** Never a link from the update feed: its URLs are archives for the updater (ADR-052 D5). */
 function ManualDownload(props: { releasePageUrl: string | undefined; allowedOrigins: readonly string[] }) {
@@ -107,9 +54,14 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
   const staged = () => updateView().staged;
   const installable = () => available()?.canInstall === true;
   const failure = () => updateView().failure;
-  // A corrupted install can come with recovery fields too. It must never offer a restart.
-  const corrupted = () => failure()?.code === "update_install_corrupted";
-  const recoveryCode = () => (corrupted() ? null : (failure()?.recoveryCode ?? null));
+  const corrupted = () => {
+    const current = failure();
+    return current !== null && isCorruptedInstall(current);
+  };
+  const recoveryCode = () => {
+    const current = failure();
+    return current === null ? null : recoveryFailureCode(current);
+  };
   const manual = () => corrupted() || available()?.canInstall === false;
 
   return (
@@ -142,7 +94,7 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
             )}
           </If>
           <Text class="text-xs text-muted-foreground">{t("update.description")}</Text>
-          <UpdateFailureNotice prefix="update" />
+          <If when={failure()}>{(failed) => <UpdateFailureText failure={failed()} />}</If>
           <If when={manual()}>
             <ManualDownload releasePageUrl={props.releasePageUrl} allowedOrigins={props.allowedOrigins} />
           </If>
