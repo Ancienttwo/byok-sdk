@@ -1285,12 +1285,17 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       botEditable: true,
       botActionable: true,
       canStopTurn: false,
+      boardShown: false,
+      canOpenMain: false,
+      canPreviousThread: false,
+      canNextThread: false,
       onShow: () => {},
       onShowApprovals: () => {},
       onOpenSettings: () => {},
       onQuit: () => {},
       onRestartHost: () => {},
       onNewBot: () => {},
+      onNewThread: () => {},
       onFindBot: () => {},
       onEditBot: () => {},
       onClearContext: () => {},
@@ -1298,6 +1303,10 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       onArchiveBot: () => {},
       onToggleInspector: () => {},
       onShowInspectorTab: () => {},
+      onShowAll: () => {},
+      onMainThread: () => {},
+      onPreviousThread: () => {},
+      onNextThread: () => {},
       onSelectBot: () => {},
       onOpenGallery: () => {},
       onExportDiagnostics: () => {},
@@ -1393,7 +1402,7 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       ...(platform.os === "macos" ? [] : ["Quit BYOK Bots mod+q"]),
     ]);
     expect(submenu(items, "BYOK Bots").some((entry) => entry.label === "Check for Updates…")).toBe(true);
-    expect(shortcuts(submenu(items, "File"))).toEqual(["New Bot… mod+n", "Find Bot mod+f"]);
+    expect(shortcuts(submenu(items, "File"))).toEqual(["New Bot… mod+n", "New Thread… mod+t", "Find Bot mod+f"]);
     expect(shortcuts(submenu(items, "Bot"))).toEqual(["Edit Bot… mod+e", "Clear Context mod+shift+k", "Stop Turn escape"]);
     expect(submenu(items, "Bot").find((entry) => entry.label === "Archive Bot…")?.shortcut).toBeUndefined();
     const view = submenu(items, "View");
@@ -1402,6 +1411,10 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       "Threads Tab mod+alt+1",
       "Profile Tab mod+alt+2",
       "Preview Tab mod+alt+3",
+      "Show All mod+0",
+      "Back to Main mod+[",
+      "Previous Thread mod+shift+[",
+      "Next Thread mod+shift+]",
       ...Array.from({ length: 9 }, (_, index) => `Bot ${index + 1} mod+${index + 1}`),
     ]);
     expect(view.find((entry) => entry.label === "Profile Tab")?.checked).toBe(true);
@@ -1416,6 +1429,18 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
 
   test("each Bot item disables with its predicate, so its shortcut chooses nothing", () => {
     const idle = buildApplicationMenuItems(menuOptions({ botEditable: false, botActionable: false, canStopTurn: false }));
+    expect(submenu(idle, "File").find((entry) => entry.label === "New Thread…")?.disabled).toBe(true);
+    // Thread navigation follows what shows: Back to Main off `main`, Previous / Next while the Threads tab has a row there.
+    expect(
+      submenu(idle, "View")
+        .filter((entry) => ["Back to Main", "Previous Thread", "Next Thread"].includes(entry.label ?? ""))
+        .map((entry) => entry.disabled),
+    ).toEqual([true, true, true]);
+    const threaded = submenu(buildApplicationMenuItems(menuOptions({ canOpenMain: true, canNextThread: true, boardShown: true })), "View");
+    expect(threaded.find((entry) => entry.label === "Back to Main")?.disabled).toBe(false);
+    expect(threaded.find((entry) => entry.label === "Previous Thread")?.disabled).toBe(true);
+    expect(threaded.find((entry) => entry.label === "Next Thread")?.disabled).toBe(false);
+    expect(threaded.find((entry) => entry.label === "Show All")?.checked).toBe(true);
     const bot = submenu(idle, "Bot");
     expect(bot.filter((entry) => entry.label).map((entry) => [entry.label, entry.disabled])).toEqual([
       ["Edit Bot…", true],
@@ -1456,6 +1481,10 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
     expect(shortcutLabel("escape", "windows")).toBe("Esc");
     expect(shortcutLabel("enter", "windows")).toBe("Enter");
     expect(shortcutLabel("enter", "macos")).toBe("Return");
+    expect(shortcutLabel("mod+shift+]", "macos")).toBe("⇧⌘]");
+    expect(shortcutLabel("mod+shift+[", "windows")).toBe("Ctrl+Shift+[");
+    expect(shortcutLabel("mod+[", "macos")).toBe("⌘[");
+    expect(shortcutLabel("mod+0", "windows")).toBe("Ctrl+0");
   });
 
   test("fitIntoWorkArea moves and shrinks a first window that overflows the work area, and leaves one that fits", () => {

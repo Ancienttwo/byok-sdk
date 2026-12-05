@@ -327,10 +327,11 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   Skills · MCP · Updates · Recovery, and the status pill); each page follows its Settings board (§21). Agents links to
   `agents/pi` (the Pi API keys screen).
 - **Menus** (`desktop.ts`, Shortcuts board, D15; `mod` is Command on macOS and Ctrl elsewhere, `alt` is Option):
-  app menu Settings… `mod+,`, Check for Updates…, Restart Host `mod+shift+r`, Quit; File New Bot… `mod+n`, Find Bot
-  `mod+f`, Close Window; Bot Edit Bot… `mod+e`, Clear Context `mod+shift+k`, Stop Turn `escape`, Archive Bot…
-  (always confirms, no shortcut); View Show/Hide Inspector `mod+alt+i`, the three tab items `mod+alt+1..3`, and the
-  first nine Bots in the sidebar's filtered order `mod+1..9`; Debug (development builds only). The tray shows the
+  app menu Settings… `mod+,`, Check for Updates…, Restart Host `mod+shift+r`, Quit; File New Bot… `mod+n`, New
+  Thread… `mod+t` (§25), Find Bot `mod+f`, Close Window; Bot Edit Bot… `mod+e`, Clear Context `mod+shift+k`, Stop Turn
+  `escape`, Archive Bot… (always confirms, no shortcut); View Show/Hide Inspector `mod+alt+i`, the three tab items
+  `mod+alt+1..3`, Show All `mod+0`, Back to Main `mod+[`, Previous / Next Thread `mod+shift+[` / `mod+shift+]` (§25), and
+  the first nine Bots in the sidebar's filtered order `mod+1..9`; Debug (development builds only). The tray shows the
   status, the pending approvals line while there are any (§17), Open, Settings… and Quit. Stop Turn is disabled while any overlay (`Dialog`, `Sheet`, `Menu`, `Popover`)
   is open, so Escape first closes the topmost overlay and stops the turn only when none is open.
 - **Full-window states**: the Host state screen (§18) takes the whole window while the Host is not running, and
@@ -809,3 +810,48 @@ report under its thread; the renderer never parses a thread id.
 | Forward menu | `Menu` popover of §12's overlay rules; the target thread swaps in at once | Identical |
 | Ready for review clears on view | The status words and glyph swap in place on the next view | Identical |
 
+
+## 25. Composer `@thread` and thread shortcuts (#2716, ADR-057 phase 6)
+
+Written with the phase 6 code (`Composer.tsx`, `mention.ts`, `NewThread.tsx`, `store.ts`, `desktop.ts`). The V2-Main
+board's composer reads "Message …, or @ a thread": `@` writes to one of the Bot's threads directly, without going
+through the thread shown (often `main`, the coordinator).
+
+- **What `@` offers**: the Bot's other open threads, `main` included when another thread shows, most recent first. They
+  are the same-Bot entries of the thread's forward targets (`board.view`'s `forwardTargets`, §24), so the composer and
+  Forward offer one list; the Host caps it at the 8 most recent. Other Bots' threads are not offered: writing to another
+  Bot is Forward's (§24) or a room's (§23). A Bot with no other open thread offers nothing, and its placeholder stays
+  "Message".
+- **When the list shows**: while the field has the focus and its text ends with an `@` at the start of a word (the
+  text's start, or after a space or an opening bracket) followed by at most 80 characters on one line (K8's title
+  limit; titles hold spaces). It lists the threads whose name starts with the query, then those that contain it, case
+  ignored; an empty query lists every one. `bo@example.com` is no mention. With no match the list does not show, so an
+  `@` that names no thread is plain text.
+- **The list**: rows above the field (`ListItem`, the highlighted one `selected`), labelled "Write to …", in a polite
+  live region; the field's hint names the keys. While it shows it takes Up and Down (move the highlight, wrapping),
+  Return and Tab (choose), and Escape (close it until the text changes) from the field (`keymap.bind` with
+  `overFocused`), and counts as an overlay, so Escape closes it before Stop Turn can act (§16).
+- **Choosing** removes the `@query` from the text and makes the thread the message's target: a `primary` `Badge`
+  "To …" above the field with a × `IconButton` ("Don’t send to …"); Backspace in an empty field drops it too. The
+  placeholder and the field's label read "Message “…”". Return sends to the target (`thread.send` with its thread id;
+  a retry of the same text to the same thread keeps its action id). The centre stays on the thread shown; a muted line
+  "Sent to “…”." with an Open link (polite live region) confirms it until the next text is typed.
+- **Shortcuts** (Shortcuts board, D15; `mod` is Command on macOS and Ctrl elsewhere, labels through `shortcutLabel`):
+  File › **New Thread…** `mod+t` (the selected Bot can take commands): opens the right panel's Threads tab with the New
+  thread form open and its title focused (an open form keeps its title and takes the focus). View, after the panel
+  tabs: **Show All** `mod+0` (checked while All shows), **Back to Main** `mod+[` (while another thread shows), **Previous
+  Thread** `mod+shift+[` and **Next Thread** `mod+shift+]` (the tab-switching keys of macOS apps), which walk the
+  Threads tab's rows in its order (Resolved only while its group is open), stop at either end, and step from a thread
+  the tab does not list to its first or last row. All are `when: "auto"`, so they work while the composer has the focus; the `…` menu on Windows and Linux lists
+  them with the same labels (`⇧⌘]`, `Ctrl+Shift+]`). Option-Command-Up and Down were tried first and dropped: text
+  fields keep them (they move the caret), so they did nothing while the composer had the focus.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Completion list appears, filters, leaves | Rows mount and unmount at once above the field (no popup chrome, no slide); the field keeps the focus | Identical |
+| Highlight moves (Up / Down) | `ListItem` `selected` fill swaps with `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) | `motion-reduce:transition-none`; the selection stays in `accessibilityState` |
+| Target chosen or dropped | The "To …" `Badge` mounts or unmounts at once; the placeholder swaps | Identical |
+| "Sent to …" line | Mounts at once in a polite live region; leaves when the next text is typed | Identical |
+| New Thread… (`mod+t`) | The right panel opens on Threads (§23's instant mount) and the form swaps in with its field focused | Identical |
+| Back to Main, Previous / Next Thread, Show All | The centre swaps at once when the next `board.view` read lands (§23) | Identical |
+| Drag / swipe / throw | None | N/A |
