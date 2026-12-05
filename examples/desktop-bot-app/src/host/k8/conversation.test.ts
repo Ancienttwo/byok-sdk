@@ -30,7 +30,7 @@ import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { roomPost, roomProfile, roomSummaries, roomView } from '../rooms/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
-import { autonomyOf, wouldDoRows } from '@byok-sdk/bot-collaboration/host-kit';
+import { autonomyOf, stateOf, watchThreadId, wouldDoRows, type Watch, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
 import { Conversation } from './conversation.ts';
 
 const productId = 'desktop-k8-test';
@@ -952,7 +952,7 @@ it('reads 16 saved user toolsets for a Bot and refuses 17', async () => {
 });
 
 describe('Bot threads on the desktop (ADR-057, #2712)', () => {
-  const serviceOf = (fx: Fixture) => new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store,
+  const serviceOf = (fx: Pick<Fixture, 'root' | 'conversation' | 'store' | 'server'>, watchFacts?: () => WatchFacts) => new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, watchFacts,
     server: fx.server, brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed: vi.fn() });
   const main = mainThreadId(WRITER.id);
   const texts = (fx: Fixture, threadId: string) => fx.store.transcript(threadId).map(entry => 'text' in entry ? entry.text : entry.kind);
@@ -960,6 +960,61 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
     await fx.conversation.saveBot(WRITER);
     return (await service.openThread({ requestId: `open-${title}`, botId: WRITER.id, title })).threadId;
   }
+
+  async function watchOf() {
+    const watchId = 'a'.repeat(64), threadId = watchThreadId(WRITER.id, watchId);
+    const facts: WatchFacts = { connection: 'connected', secrets: {}, status: { readAt: 1_800_000_000_000, watches: [{
+      watchId, version: 1, state: 'active', health: 'ok', lastCheckedAt: 1_799_999_940_000, nextCheckAt: 1_800_000_060_000,
+      lastValue: 8, lastAsOf: 1_799_999_940_000, lastError: null, pendingHits: 0,
+    }] } };
+    const watchFacts = () => facts;
+    const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-watch-view-'));
+    const server = createByokServer({ productId, storage: { kind: 'sqlite', path: path.join(root, 'server.sqlite') } });
+    const store = HostStore.open(path.join(root, 'store.sqlite'));
+    const execution: ExecutionTemplate = { deviceId: 'watch-view-device', payload: {
+      target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } }, session: { mode: 'fresh' },
+      instruction: 'Answer the user.', agentRef: { agentId: 'host', profileRevision: '1' }, egressPolicy: policy,
+      terminalProjection: { mode: 'result-document', contract: 'desktop-test-v1', schema: { type: 'object' } },
+    } };
+    const conversation = await Conversation.open({ server, productId, ledgerFile: path.join(root, 'k8.sqlite'), store, execution,
+      models: { default: execution }, dreaming: false, readOnlyToolsets: [], effects: noEffects, timeZones: ['UTC'], watches: {
+        options: { catalog: [{ id: 'fx', label: 'USD/HKD', unit: 'HKD', params: {}, cadence: '1m', secrets: [],
+          calendar: { tz: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] } }],
+          facts: watchFacts, dryRun: async () => { throw new Error('No watch proposal'); } },
+        connected: () => true, confirmable: () => [], connector: () => () => false,
+      } });
+    onTestFinished(async () => { await conversation.close(); await server.close(); store.close(); await rm(root, { recursive: true, force: true }); });
+    const fx = { root, server, store, conversation };
+    await fx.conversation.saveBot(WRITER);
+    const watch: Watch = { id: watchId, botId: WRITER.id, threadId, version: 1, state: 'active', createdAt: 0,
+      config: { title: 'Peg', source: { id: 'fx', params: {} }, condition: { op: 'gt', value: 7.85 }, every: '1m', window: 'source', sustain: 1, cooldown: '15m' } };
+    fx.conversation.bot.ledger.transaction(ledger => {
+      const state = stateOf(ledger.application);
+      state.threads[threadId] = { id: threadId, botId: WRITER.id, title: watch.config.title, origin: 'watch', state: 'open', createdAt: 0 };
+      state.watches = { rows: { [watchId]: watch }, hits: {}, checks: {}, cursors: {} };
+    });
+    const service = serviceOf(fx, watchFacts);
+    onTestFinished(() => service.close());
+    return { fx, service, watchId, threadId };
+  }
+
+  it('shows a watch hit Turn request as a prompt in its standing thread (ADR-059)', async () => {
+    const { fx, service, watchId, threadId } = await watchOf();
+    await fx.conversation.bot.recordWatchHits('binding', [{ generation: 1, seq: 1, watchId, version: 1,
+      checkedAt: 1_799_999_940_000, asOf: 1_799_999_940_000, value: 8, previous: 7.8 }]);
+    const turn = Object.values(fx.conversation.bot.snapshot().turns).find(turn => turn.source === 'watch')!;
+    const view = (await service.view({ botId: WRITER.id, threadId })).thread!;
+    expect(view.items.find(item => item.kind === 'prompt')).toMatchObject({ origin: 'watch', text: turn.request });
+    expect(turn.request).toContain('Data as of ');
+  });
+
+  it('preserves K8 watch health and next check time in the thread list (ADR-059)', async () => {
+    const { fx, service, threadId } = await watchOf();
+    const view = await service.view({ botId: WRITER.id, threadId });
+    const thread = view.bot!.groups.flatMap(group => group.threads).find(thread => thread.id === threadId)!;
+    expect(thread.reason).toEqual({ kind: 'watch', state: 'active', health: 'ok', lastCheckedAt: 1_799_999_940_000, nextCheckAt: 1_800_000_060_000 });
+    expect({ threadId: thread.id, status: thread.status, reason: thread.reason }).toEqual(fx.conversation.bot.threadStatus(threadId));
+  });
 
   it('keeps two owner threads apart: transcript, history and clear', async () => {
     const fx = await open(), service = serviceOf(fx);

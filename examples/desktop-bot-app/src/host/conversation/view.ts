@@ -89,12 +89,12 @@ export interface TurnEnd {
 
 /**
  * The request of a Turn that no owner input of this thread wrote (ADR-057): a thread's opening request from the Bot
- * (`thread_open`), a forwarded message (`forward`, D4b), a cross-Bot request (`bot_request`) or a routine run.
+ * (`thread_open`), a forwarded message (`forward`, D4b), a cross-Bot request (`bot_request`), a routine run or a watch hit.
  */
 export interface PromptItem {
   readonly kind: 'prompt';
   readonly key: string;
-  readonly origin: 'thread_open' | 'forward' | 'bot_request' | 'routine';
+  readonly origin: 'thread_open' | 'forward' | 'bot_request' | 'routine' | 'watch';
   /** The request; for a forward, the quoted message. */
   readonly text: string;
   /** A forward: who wrote the quoted message, the thread it was in, and the forwarder's note. */

@@ -57,6 +57,8 @@ export function reasonText(reason: ThreadReason): string {
       return t("threads.reason.scheduled", { at: formatDate(reason.nextRunAt) });
     case "watch":
       if (reason.state === "paused") return t("threads.reason.watchPaused");
+      if (reason.health !== undefined && reason.health !== "ok") return t(`watch.health.${reason.health}`);
+      if (reason.nextCheckAt !== undefined) return t("threads.reason.nextCheck", { at: formatDate(reason.nextCheckAt) });
       return reason.lastCheckedAt === undefined
         ? t("threads.reason.watching")
         : t("threads.reason.checked", { at: formatDate(reason.lastCheckedAt) });
