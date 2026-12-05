@@ -378,6 +378,13 @@ impl Frame {
 
 /// Produces a [`Readout`] (OHLCV, change vs previous close, and active indicator values) for `bar_index`.
 ///
+impl Frame {
+    /// The date of bar `index` as the source wrote it; `None` past the bars.
+    pub fn date(&self, index: usize) -> Option<&str> {
+        self.bars_snapshot.get(index).map(|bar| bar.date.as_str())
+    }
+}
+
 /// Returns `None` if `bar_index >= frame.bar_count()`.
 pub fn readout(frame: &Frame, bar_index: usize) -> Option<Readout> {
     let bar = frame.bars_snapshot.get(bar_index)?;

@@ -9,7 +9,7 @@ mod view;
 
 use nsh_core::prelude::*;
 
-pub use crate::view::{KLine, KLineProps};
+pub use crate::view::{KLine, KLineIndicator, KLineOverlay, KLineProps};
 
 /// The crate's set: what TSX imports from `nsh-kline`.
 #[native_module("nsh-kline")]
