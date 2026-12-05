@@ -133,6 +133,14 @@
       "types": "./dist/bin/mcp-hub-runtime.d.ts",
       "default": "./dist/bin/mcp-hub-runtime.js"
     },
+    "#byok-mcp-server": {
+      "types": "./dist/mcp-server/index.d.ts",
+      "default": "./dist/mcp-server/index.js"
+    },
+    "#byok-mcp-server-http": {
+      "types": "./dist/mcp-server/http.d.ts",
+      "default": "./dist/mcp-server/http.js"
+    },
     "#byok-oar-readers": {
       "types": "./dist/runtime/oar-readers.d.ts",
       "default": "./dist/runtime/oar-readers.js"

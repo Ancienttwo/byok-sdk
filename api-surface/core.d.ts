@@ -286,8 +286,11 @@
 //   SQLITE_USER_OBJECT -> dist/sqlite-node.d.ts
 //   SqliteReadOnlyOpenError -> dist/sqlite-node.d.ts
 //   SqliteSnapshotError -> dist/sqlite-node.d.ts
+//   closeSqliteOnInitFailure -> dist/sqlite-node.d.ts
+//   copySqliteStoreFiles -> dist/sqlite-node.d.ts
 //   readSqliteFileUnchanged -> dist/sqlite-node.d.ts
 //   readSqliteSnapshot -> dist/sqlite-node.d.ts
+//   secureSqliteFiles -> dist/sqlite-node.d.ts
 //   sqliteFileUri -> dist/sqlite-node.d.ts
 //   sqliteOpenPath -> dist/sqlite-node.d.ts
 // entry @byok-sdk/core/system-tool
@@ -2006,6 +2009,18 @@ export declare class SqliteSnapshotError extends Error {
         cause: unknown;
     });
 }
+export declare function copySqliteStoreFiles(file: string, directory: string, options?: {
+    readonly expectedMain?: {
+        readonly size: number;
+        readonly mtimeMs: number;
+        readonly ino: number;
+    };
+    readonly checkWalHeader?: boolean;
+    readonly label?: string;
+    readonly fs?: Pick<typeof import('node:fs'), 'copyFileSync' | 'statSync'>;
+}): string;
+export declare function closeSqliteOnInitFailure(db: DatabaseSync, error: unknown, message: string, close?: (db: DatabaseSync) => void): never;
+export declare function secureSqliteFiles(dbPath: string, realpath?: boolean): void;
 export declare function readSqliteSnapshot<T>(path: string, read: (db: DatabaseSync, copyPath: string) => T): T | undefined;
 export declare function sqliteOpenPath(path: string, platform?: NodeJS.Platform): string;
 export declare function sqliteFileUri(path: string, platform?: NodeJS.Platform): string;

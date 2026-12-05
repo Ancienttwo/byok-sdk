@@ -371,7 +371,7 @@ describe('requestTaskAssertion', () => {
     );
     await server.waitFor((envelope) => envelope.type === 'task.started');
     const entry = adapter.startCalls[0]?.ctx.mcpServers?.[SERVER_NAME];
-    const contextFile = entry?.args?.at(-1);
+    const contextFile = entry !== undefined && !('url' in entry) ? entry.args?.at(-1) : undefined;
     if (contextFile === undefined) throw new Error('expected the daemon to append a host toolset context file');
     return { storeDir, productId, contextFile, contextToken: reservedMcpContext(entry).contextToken!, adapter };
   }

@@ -5,8 +5,8 @@ import {
   MCP_OBSERVATION_MAX_STDOUT_BYTES,
   McpAuthorityError,
   McpStdioClient,
+  type McpServerSpec,
   type McpStdioClientOptions,
-  type McpStdioServerSpec,
 } from './client.js';
 import { describeMcpServer, diffMcpObservation, type McpServerObservation } from './observation.js';
 
@@ -23,7 +23,7 @@ interface ServerConnection {
 }
 
 interface ServerLaunch extends McpStdioClientOptions {
-  readonly spec: McpStdioServerSpec;
+  readonly spec: McpServerSpec;
   readonly frozen?: McpServerObservation;
 }
 

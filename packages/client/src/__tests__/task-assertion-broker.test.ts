@@ -289,15 +289,16 @@ describe('task assertion broker: task_assertion.issue', () => {
 
     const call = built.adapter.startCalls[0]!;
     const readServer = call.ctx.mcpServers?.[READ_SERVER];
-    expect(readServer?.command).toBe('/opt/salesko/read');
+    if (!readServer || 'url' in readServer) throw new Error('expected stdio READ_SERVER');
+    expect(readServer.command).toBe('/opt/salesko/read');
     // The configured argv, then the context file. The entry carries no env.
-    expect(readServer?.args).toEqual(['--stdio', expect.stringContaining('host-toolset-')]);
-    expect(readServer?.env).toBeUndefined();
+    expect(readServer.args).toEqual(['--stdio', expect.stringContaining('host-toolset-')]);
+    expect(readServer.env).toBeUndefined();
     expect(reservedMcpContext(readServer)).toEqual({
       storeDir: built.storeDir, productId: built.config.productId, contextToken: tokens[READ_SERVER],
     });
     if (process.platform !== 'win32') {
-      expect((await fs.stat(readServer!.args!.at(-1)!)).mode & 0o777).toBe(0o600);
+      expect((await fs.stat(readServer.args!.at(-1)!)).mode & 0o777).toBe(0o600);
     }
     // SDK-reserved servers may also be present; only the host toolset servers
     // ever carry the host authority.
@@ -859,8 +860,10 @@ describe('task assertion broker: task_assertion.issue', () => {
     for (const definition of Object.values(servers)) {
       expect(hostToolsetToken(definition)).toBeUndefined();
     }
-    expect(servers[READ_SERVER]?.args).toEqual(['--stdio', expect.stringContaining('host-toolset-')]);
-    await expect(requestTaskAssertion({ contextFile: servers[READ_SERVER]!.args!.at(-1)!, audience: ALLOWED_AUDIENCE }))
+    const readServer = servers[READ_SERVER];
+    if (!readServer || 'url' in readServer) throw new Error('expected stdio READ_SERVER');
+    expect(readServer.args).toEqual(['--stdio', expect.stringContaining('host-toolset-')]);
+    await expect(requestTaskAssertion({ contextFile: readServer.args!.at(-1)!, audience: ALLOWED_AUDIENCE }))
       .resolves.toEqual({ ok: false, code: 'context_token_invalid', reason: expect.any(String) });
 
     // And the RPC says so in its own right, ahead of the params check — a

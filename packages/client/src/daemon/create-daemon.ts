@@ -11,6 +11,7 @@ import type {
 } from '@byok-sdk/protocol';
 import type {
   RuntimeAdapter,
+  HostReservedToolsetConfig,
   McpToolsetConfig,
   McpToolsetObservation,
   McpToolsetRegistryStatus,
@@ -363,7 +364,7 @@ export interface DaemonConfig {
    * by id. They are excluded from discovery, status, reload and the configured
    * toolset limit. Their ids and server names must be disjoint from mcpToolsets.
    */
-  hostReservedToolsets?: Record<string, McpToolsetConfig>;
+  hostReservedToolsets?: Record<string, HostReservedToolsetConfig>;
   /**
    * Device-local skill registry behind wire-level `requiredSkills` ids. Only
    * logical ids cross the SaaS wire; local paths, installed pack names, and

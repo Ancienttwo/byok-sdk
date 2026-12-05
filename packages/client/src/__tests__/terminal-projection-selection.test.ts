@@ -112,6 +112,7 @@ describe('submit_result: injection and describe', () => {
     const { adapter, runner, preflight, storeDir } = await harness();
     await offerResult(runner, 'describe-task');
     const server = adapter.startCalls[0]!.ctx.mcpServers!.byokagentresult!;
+    if ('url' in server) throw new Error('expected stdio result helper');
     expect(server).toMatchObject({ command: process.execPath, args: ['/sdk/byok-agent-result-mcp.js', expect.any(String)] });
     expect(server.env).toBeUndefined();
     const contextFile = server.args!.at(-1)!;

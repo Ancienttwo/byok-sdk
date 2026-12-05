@@ -23,20 +23,23 @@ import {
   type RuntimeVersionPolicy,
   type Session,
 } from '../../types.js';
-import { RuntimeExecutionFailure, RuntimeStartupDisposalFailure, isRuntimeDisposalFailure, isRuntimeExecutionFailure } from '../../runtime-failure.js';
+import { RuntimeExecutionFailure } from '../../runtime-failure.js';
 import { assertRuntimeEnvironmentPolicy, buildRuntimeEnvironment, type RuntimeEnvironment, type RuntimeEnvironmentPolicy } from '../../runtime/environment.js';
 import { dshMcpConfigs, dshSession, type DshRecord, type RawDshSession } from '../../runtime/dsh-session-runtime.js';
 import { createOwnedLineProcessSpawn } from '../../runtime/owned-line-process.js';
 import { sessionCredentialRedactor } from '../../runtime/claude-session-runtime.js';
 import { resolveRuntimeApiKey } from '../resolve-runtime-api-key.js';
 import { resolveRuntimeVersionPolicy, runtimeNativeVersionRefusal, runtimeVersionDetectionFields, runtimeVersionFloorRefusal } from '../../runtime-version-policy.js';
-import { AsyncQueue } from '../../util/async-queue.js';
 import { comparablePath } from '../../util/comparable-path.js';
 import { classifyDetectError, probeRuntimeVersion, runDetectCommand } from '../detect-outcome.js';
 import { bindVerifiedDetection, takeVerifiedDetection } from '../../runtime-detection.js';
 import { resolveRuntimeCommand, runtimeExecutableFields } from '../runtime-executable.js';
 import { resolveManagedRuntime } from '../managed-runtime-path.js';
 import type { ResolvedBin } from '../codex/resolve-bin.js';
+import { mcpEventIdentities, type McpEventIdentities } from '../../mcp/event-identity.js';
+import { AcpBaseSession, startSessionWithCleanup } from '../acp-dialect.js';
+import { haltGate } from '../session-kit.js';
+import { toOarMcpServers } from '../shared-rules.js';
 import { agentPersona } from '../agent-persona.js';
 import { DSH_RUNTIME_CAPABILITIES } from './dsh-capabilities.js';
 import { assertDshModelSelection, assertDshSandboxMode, dshAgentsHome, dshEnvironment, dshPatch, dshRoute, DSH_PROVIDER_KEY_ENV } from './dsh-profile.js';
@@ -197,6 +200,8 @@ export class DshAdapter implements RuntimeAdapter {
       // dsh ships no win32 build of its native addon (docs/researches/2026-11-01-dsh-adapter.md §1.9).
       platforms: ['darwin', 'linux'],
       capabilities: DSH_RUNTIME_CAPABILITIES,
+      requiresMcpToolsetToolObservation: true,
+      mcpLoopbackGateway: true,
       // Each `progress` is one committed assistant message.
       progressMessageBoundary: 'event',
       ...(this.effectiveVersionPolicy === undefined ? {} : { versionPolicy: this.effectiveVersionPolicy }),
@@ -290,7 +295,7 @@ export class DshAdapter implements RuntimeAdapter {
       return { kind: 'reject', code: 'invalid_request', reason: 'DSH requires a model ID when no default is configured', retryable: false };
     }
     try {
-      dshMcpConfigs(Object.entries(input.mcpServers ?? {}).map(([name, server]) => ({ name, ...server })), '.');
+      dshMcpConfigs(toOarMcpServers(input.mcpServers), '.');
     } catch (error) {
       return { kind: 'reject', reason: `dsh cannot attach the task MCP servers: ${(error as Error).message}`, retryable: false };
     }
@@ -342,15 +347,16 @@ export class DshAdapter implements RuntimeAdapter {
     const session = new DshSession(
       input.scratch,
       this.interruptTimeoutMs,
+      mcpEventIdentities(input.mcpToolsetTools, input.mcpServers),
     );
-    try {
+    return startSessionWithCleanup(session, async () => {
       // dsh compares the canonical workspace on resume.
       const workspace = await fs.realpath(cwd);
       await this.ensureRoot();
       const patch = path.join(input.scratch.sdkDir, PATCH_FILE);
       await fs.writeFile(patch, dshPatch(selection), { mode: 0o600 });
       const env = dshEnvironment({ ...input.env, ...input.scratch.env }, this.root, this.sandbox);
-      const mcpServers = Object.entries(input.mcpServers ?? {}).map(([name, server]) => ({ name, ...server }));
+      const mcpServers = toOarMcpServers(input.mcpServers);
       const key = await resolveRuntimeApiKey('dsh', this.options.resolveKey, input.signal);
       env[DSH_PROVIDER_KEY_ENV] = key;
       // The shared redactor registers the credential-shaped MCP env and header values and their JSON escaping; the provider
@@ -363,7 +369,7 @@ export class DshAdapter implements RuntimeAdapter {
           const child = spawnAgent(bin, args, options);
           session.own(child);
           void child.exited.then(() => session.exited(), (error) => session.fail(redactor.redactValue(error)));
-          return session.gate(child);
+          return haltGate(child, () => session.halted !== undefined);
         },
         // The version admits OAR's session-log switch, which it refuses on a DSH that predates the plugin.
         { kind: 'available', via: 'executable', ...installation },
@@ -394,68 +400,33 @@ export class DshAdapter implements RuntimeAdapter {
       if (input.signal?.aborted) throw infrastructure('dsh start was aborted');
       requireImageInput(input.images, raw.capabilities.images === true);
       await session.prompt(input.instruction);
-      return session;
-    } catch (thrown) {
-      try {
-        await session.close();
-      } catch (disposal) {
-        throw new RuntimeStartupDisposalFailure(() => session.close(), { cause: disposal });
-      }
+    }, (thrown) => {
       throw runtimeStartFailure(session.halted ?? thrown, { classify: oarStartClassifier(dshRuntime), exitedOnItsOwn: session.exitedOnItsOwn, runtime: 'dsh' });
-    }
+    });
   }
 }
 
-class DshSession implements Session {
-  sessionRef = '';
-  private raw?: RawDshSession;
-  private child?: { dispose(): Promise<void>; kill(): void; observeDescendants(): void; readonly exitedOnItsOwn: boolean };
-  private exitedNaturally = false;
+class DshSession extends AcpBaseSession<AgentEvent, RawDshSession> {
   private projection?: DshProjection;
-  private readonly queue = new AsyncQueue<AgentEvent>();
-  private failure?: RuntimeExecutionFailure;
-  private active = false;
-  private readonly interruptWaiters = new Set<() => void>();
-  private stopping = false;
-  private stopAttempt?: Promise<void>;
-  private closeAttempt?: Promise<void>;
   private turnClosed = false;
-  /** Set when the record consumer failed: no later line reaches the ACP stream, so the kernel retains no more of them. */
-  halted?: RuntimeExecutionFailure;
+  override get capabilities() { return dshRuntime.dshSessionCapabilities(); }
 
   constructor(
-    private readonly scratch: ExecutionScratch,
-    private readonly interruptMs: number,
-  ) {}
+    scratch: ExecutionScratch,
+    interruptMs: number,
+    private readonly identities: McpEventIdentities,
+  ) {
+    super('dsh', scratch, interruptMs);
+  }
 
-  own(child: { dispose(): Promise<void>; kill(): void; observeDescendants(): void; readonly exitedOnItsOwn: boolean }): void {
-    this.child = child;
-  }
-  get exitedOnItsOwn(): boolean {
-    return this.child?.exitedOnItsOwn ?? this.exitedNaturally;
-  }
-  /** The agent's lines stop at the transport once the record stream halted. */
-  gate<T extends { onLine(handler: (line: string) => void): void }>(child: T): T {
-    return {
-      ...child,
-      onLine: (handler: (line: string) => void) => child.onLine((line) => {
-        if (this.halted === undefined) handler(line);
-      }),
-    };
-  }
   ready(id: string): void {
     this.sessionRef = id;
-    this.projection = new DshProjection(id);
+    this.projection = new DshProjection(id, this.identities);
   }
   refuseRoute(): void {
     if (this.turnClosed || this.halted !== undefined) return;
-    this.fail(new RuntimeExecutionFailure({
-      phase: 'run', retry: 'non-retryable', reason: 'dsh session does not run the configured provider route and model',
-    }));
+    this.fail(this.runError('dsh session does not run the configured provider route and model'));
     this.halted = this.failure;
-  }
-  bind(raw: RawDshSession): void {
-    this.raw = raw;
   }
   record(record: DshRecord): void {
     if (this.halted !== undefined || this.turnClosed) return;
@@ -489,53 +460,15 @@ class DshSession implements Session {
         this.queue.push({ type: 'turn_end' });
       }
     }, (error: unknown) => this.fail(error)).finally(() => {
-      for (const resolve of this.interruptWaiters) resolve();
+      this.turnWaiters.settleAll();
     });
   }
-  /** OAR asks dsh to dispose its sessions and flush its log before it releases the process. */
-  private stopRuntime(): Promise<void> {
-    this.stopping = true;
-    this.stopAttempt ??= Promise.resolve().then(async () => {
-      try {
-        try {
-          // A background job that left its group has no parent to be found under once dsh ends.
-          this.child?.observeDescendants();
-        } finally {
-          await this.raw?.dispose();
-        }
-      } catch (error) {
-        if (!this.failure || isRuntimeDisposalFailure(error)) throw error;
-      } finally {
-        await this.child?.dispose();
-      }
-    }).catch((error: unknown) => {
-      this.stopAttempt = undefined;
-      throw error;
-    });
-    return this.stopAttempt;
+  protected override beforeQueueEnd(): void {
+    const usage = this.projection?.takePendingUsage();
+    if (usage) this.queue.push(usage);
   }
-  fail(error: unknown): void {
-    this.failure ??= isRuntimeExecutionFailure(error)
-      ? error
-      : infrastructure(error instanceof Error ? error.message : 'dsh runtime failed');
-    this.flushPendingUsage();
-    this.queue.end();
-    void this.close().catch(() => {});
-  }
-  exited(): void {
-    if (!this.stopping) this.fail(infrastructure('dsh acp exited', { class: this.exitedOnItsOwn ? 'runtime_exited' : 'unknown' }));
-  }
-  get events(): AsyncIterable<AgentEvent> {
-    const self = this;
-    return (async function* () {
-      try {
-        for await (const event of self.queue) yield event;
-      } catch (error) {
-        self.fail(error);
-        throw self.failure;
-      }
-      if (self.failure) throw self.failure;
-    })();
+  protected override onCloseReset(): void {
+    this.projection = undefined;
   }
   async prompt(input: string): Promise<void> {
     if (!this.raw) throw infrastructure('dsh session is not open');
@@ -552,68 +485,12 @@ class DshSession implements Session {
   async followUp(): Promise<void> {
     throw new PolicyUnsupportedError('dsh runs one turn per process; a later turn resumes the session');
   }
-  readonly capabilities = dshRuntime.dshSessionCapabilities();
-
   async steer(text: string, options?: RuntimeInputOptions): Promise<void> {
     requireImageInput(options?.images, this.capabilities.images);
     const result = await this.raw?.steer(text);
     if (result?.response.body.kind !== 'accepted') throw infrastructure(result?.response.body.reason ?? 'dsh steer refused');
   }
   async interrupt(): Promise<void> {
-    if (!this.raw || !this.active) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let resolveTurn!: () => void;
-    const turnSettled = new Promise<void>(resolve => { resolveTurn = resolve; });
-    this.interruptWaiters.add(resolveTurn);
-    try {
-      await Promise.race([
-        // The accepted cancel only asks; the native turn end carries the outcome.
-        this.raw.abort().then(async ({ response: { body } }) => {
-          if (body.kind === 'accepted') await turnSettled;
-          // A turn that already ended is a normal race. Any other refusal sent no cancel: fail as an unanswered cancel does.
-          else if (body.kind === 'rejected' && body.code !== 'no_active_turn') throw infrastructure(`dsh interrupt refused: ${body.reason}`);
-        }),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(infrastructure('dsh interrupt timed out')), this.interruptMs);
-        }),
-      ]);
-    } catch (error) {
-      this.fail(error);
-      throw error;
-    } finally {
-      clearTimeout(timer);
-      this.interruptWaiters.delete(resolveTurn);
-    }
-  }
-  async close(): Promise<void> {
-    this.stopping = true;
-    if (!this.closeAttempt) {
-      const promise = Promise.resolve().then(async () => {
-        try {
-          try {
-            await this.stopRuntime();
-          } finally {
-            await this.scratch.release();
-          }
-        } finally {
-          // The turn end can follow the cancel; end the consumer only after disposal drained stdout.
-          this.flushPendingUsage();
-          this.queue.end();
-        }
-        this.raw = undefined;
-        this.projection = undefined;
-        this.exitedNaturally = this.exitedOnItsOwn;
-        this.child = undefined;
-      });
-      this.closeAttempt = promise.catch((error) => {
-        this.closeAttempt = undefined;
-        throw error;
-      });
-    }
-    await this.closeAttempt;
-  }
-  private flushPendingUsage(): void {
-    const usage = this.projection?.takePendingUsage();
-    if (usage) this.queue.push(usage);
+    return this.interruptActive();
   }
 }

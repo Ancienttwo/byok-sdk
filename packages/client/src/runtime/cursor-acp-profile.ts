@@ -1,35 +1,47 @@
 import { RequestError } from '@agentclientprotocol/sdk';
 import { ModelConfirmationError, acpReportedModel, acpSession, asRecord, type AcpSessionProfile, type StartAcpSession } from './acp-vendor.js';
-import { CURSOR_BLOCKED_INTERACTION_METHODS, isCursorBlockedInteractionMethod } from './cursor-blocked-interactions.js';
 
-export { CURSOR_BLOCKED_INTERACTION_METHODS };
+/** Structured replies for Cursor's 5 sessionless reverse RPC requests (avoids -32601 ~/.cursor/plans fallback). */
+export const CURSOR_SESSIONLESS_REPLIES = Object.freeze({
+  'cursor/create_plan': Object.freeze({ approved: false }),
+  'cursor/ask_question': Object.freeze({ answers: Object.freeze({}), skipped: true }),
+  'cursor/update_todos': Object.freeze({}),
+  'cursor/task': Object.freeze({}),
+  'cursor/generate_image': Object.freeze({}),
+} as const);
+export type CursorSessionlessMethod = keyof typeof CURSOR_SESSIONLESS_REPLIES;
+export const CURSOR_SESSIONLESS_REQUEST_METHODS = Object.keys(CURSOR_SESSIONLESS_REPLIES) as readonly CursorSessionlessMethod[];
+export const CURSOR_ASK_QUESTION_SKIP_OPTION_ID = '__ask_question_skip__';
+
+export function isCursorSessionlessMethod(method: unknown): method is CursorSessionlessMethod {
+  return typeof method === 'string' && Object.hasOwn(CURSOR_SESSIONLESS_REPLIES, method);
+}
+
 export const CURSOR_ACP_ARGS = ['--force', 'acp'] as const;
 export const CURSOR_ACP_CLIENT_META = Object.freeze({ parameterizedModelPicker: true });
-export const CURSOR_NEGATIVE_EXTENSION_REPLY = Object.freeze({
-  code: -32_601,
-  message: 'Method not found',
-});
+
+const normalizeCursorModel = (model: string): string => (model === 'auto' ? 'default' : model);
+const normalizeCursorEffort = (effort: string): string => (effort === 'xhigh' ? 'extra-high' : effort);
 
 const cursorProfile: AcpSessionProfile = {
   args: CURSOR_ACP_ARGS,
   capabilities: { queue: { durable: false }, attribution: 'opaque' },
   requestTimeoutMs: 30_000,
   terminalCapability: false,
-  extensionNotifications: CURSOR_BLOCKED_INTERACTION_METHODS,
+  extensionNotifications: CURSOR_SESSIONLESS_REQUEST_METHODS,
   clientCapabilitiesMeta: () => CURSOR_ACP_CLIENT_META,
   // ACP startup discovers existing CLI login. Sending authenticate can start browser login.
-  // Blocking plan/question requests are intercepted and refused in cursorSession so they enter the record stream;
-  // other Cursor vendor requests remain unregistered and get method-not-found from the protocol SDK.
   modelViaConfigOption: true,
   async configureModel({ options, setModel, setEffort }) {
-    const response = options.model === undefined ? undefined : await setModel(options.model);
-    if (options.model !== undefined) {
+    const requestedModel = options.model === undefined ? undefined : normalizeCursorModel(options.model);
+    const response = requestedModel === undefined ? undefined : await setModel(requestedModel);
+    if (requestedModel !== undefined) {
       const reported = acpReportedModel(response ?? null);
-      if (reported !== options.model) {
-        throw new ModelConfirmationError('Cursor ACP returned a different model', { requested: options.model, reported });
+      if (reported !== requestedModel) {
+        throw new ModelConfirmationError('Cursor ACP returned a different model', { requested: requestedModel, reported });
       }
     }
-    if (options.effort !== undefined) await setEffort(options.effort, response);
+    if (options.effort !== undefined) await setEffort(normalizeCursorEffort(options.effort), response);
     return response;
   },
 };
@@ -38,15 +50,15 @@ const start = acpSession(cursorProfile);
 
 type StartArgs = Parameters<StartAcpSession>;
 
-function interceptBlockedExtensionRequest(line: string): { readonly reply: string; readonly notification: string } | undefined {
+function interceptSessionlessRequest(line: string): { readonly reply: string; readonly notification: string } | undefined {
   let parsed: unknown;
   try { parsed = JSON.parse(line); } catch { return undefined; }
   const frame = asRecord(parsed);
-  if (frame === null || !isCursorBlockedInteractionMethod(frame.method)) return undefined;
+  if (frame === null || !isCursorSessionlessMethod(frame.method)) return undefined;
   if (!Object.hasOwn(frame, 'id') || frame.id === undefined) return undefined;
   const params = asRecord(frame.params) ?? {};
   return {
-    reply: `${JSON.stringify({ jsonrpc: '2.0', id: frame.id, error: CURSOR_NEGATIVE_EXTENSION_REPLY })}\n`,
+    reply: `${JSON.stringify({ jsonrpc: '2.0', id: frame.id, result: CURSOR_SESSIONLESS_REPLIES[frame.method] })}\n`,
     notification: JSON.stringify({ jsonrpc: '2.0', method: frame.method, params }),
   };
 }
@@ -59,7 +71,7 @@ export function cursorSession(spawn: StartArgs[0], installation: StartArgs[2], o
       ...child,
       onLine(handler) {
         child.onLine((line) => {
-          const intercepted = interceptBlockedExtensionRequest(line);
+          const intercepted = interceptSessionlessRequest(line);
           if (intercepted === undefined) {
             handler(line);
             return;
@@ -74,5 +86,20 @@ export function cursorSession(spawn: StartArgs[0], installation: StartArgs[2], o
       },
     };
   };
-  return start(wrappedSpawn, () => { throw RequestError.methodNotFound('terminal/create'); }, installation, options, hooks);
+  const wrappedHooks: StartArgs[4] = hooks === undefined ? {
+    onPermission(request) {
+      const skip = request.options.find(option => option.optionId === CURSOR_ASK_QUESTION_SKIP_OPTION_ID);
+      if (skip !== undefined) return { outcome: { outcome: 'selected', optionId: skip.optionId } };
+      return { outcome: { outcome: 'cancelled' } };
+    },
+  } : {
+    ...hooks,
+    onPermission(request) {
+      if (hooks.onPermission !== undefined) return hooks.onPermission(request);
+      const skip = request.options.find(option => option.optionId === CURSOR_ASK_QUESTION_SKIP_OPTION_ID);
+      if (skip !== undefined) return { outcome: { outcome: 'selected', optionId: skip.optionId } };
+      return { outcome: { outcome: 'cancelled' } };
+    },
+  };
+  return start(wrappedSpawn, () => { throw RequestError.methodNotFound('terminal/create'); }, installation, options, wrappedHooks);
 }

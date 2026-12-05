@@ -29,6 +29,8 @@
         "packages/bot-collaboration/dist/index.d.ts"
       ],
       "bareImports": [
+        "#byok-mcp-server",
+        "#byok-mcp-server-http",
         "#byok-runtime-detection",
         "#byok-runtime-environment",
         "@byok-sdk/client",
@@ -353,6 +355,8 @@
       ],
       "bareImports": [
         "#byok-embedded-blob-storage",
+        "#byok-mcp-server",
+        "#byok-mcp-server-http",
         "#byok-runtime-detection",
         "#byok-runtime-environment",
         "@byok-sdk/client",
@@ -400,6 +404,7 @@
         "os",
         "path",
         "readline",
+        "util",
         "zod"
       ],
       "lazyImports": [
@@ -458,7 +463,8 @@
           "node:zlib",
           "os",
           "path",
-          "readline"
+          "readline",
+          "util"
         ],
         "thirdParty": [
           "node:crypto",
@@ -521,6 +527,8 @@
         "packages/client/dist/index.d.ts"
       ],
       "bareImports": [
+        "#byok-mcp-server",
+        "#byok-mcp-server-http",
         "#byok-runtime-detection",
         "#byok-runtime-environment",
         "@byok-sdk/core",
@@ -1270,6 +1278,78 @@
       ]
     }
   },
+  "@byok-sdk/client#byok-mcp-server": {
+    "kind": "imports",
+    "policy": {
+      "purpose": "Private subpath sharing the tools-only MCP server core across root and gateway entries",
+      "budgetBytes": 14970,
+      "zod": false,
+      "codegen": false,
+      "nodeBuiltins": {
+        "workspace": true,
+        "thirdParty": true
+      },
+      "thirdParty": []
+    },
+    "facts": {
+      "target": "packages/client/dist/mcp-server/index.js",
+      "conditions": [
+        "default"
+      ],
+      "types": [
+        "packages/client/dist/mcp-server/index.d.ts"
+      ],
+      "bareImports": [],
+      "lazyImports": [],
+      "thirdParty": [],
+      "unavailableOptional": [],
+      "opaqueImports": [],
+      "nodeBuiltins": {
+        "workspace": [],
+        "thirdParty": []
+      },
+      "codegen": []
+    }
+  },
+  "@byok-sdk/client#byok-mcp-server-http": {
+    "kind": "imports",
+    "policy": {
+      "purpose": "Private subpath sharing the MCP Streamable HTTP framing with the loopback gateway",
+      "budgetBytes": 31804,
+      "zod": false,
+      "codegen": false,
+      "nodeBuiltins": {
+        "workspace": true,
+        "thirdParty": false
+      },
+      "thirdParty": []
+    },
+    "facts": {
+      "target": "packages/client/dist/mcp-server/http.js",
+      "conditions": [
+        "default"
+      ],
+      "types": [
+        "packages/client/dist/mcp-server/http.d.ts"
+      ],
+      "bareImports": [
+        "node:crypto",
+        "node:stream"
+      ],
+      "lazyImports": [],
+      "thirdParty": [],
+      "unavailableOptional": [],
+      "opaqueImports": [],
+      "nodeBuiltins": {
+        "workspace": [
+          "node:crypto",
+          "node:stream"
+        ],
+        "thirdParty": []
+      },
+      "codegen": []
+    }
+  },
   "@byok-sdk/client#byok-oar-readers": {
     "kind": "imports",
     "policy": {
@@ -1441,7 +1521,8 @@
         "@earendil-works/pi-ai/api/openai-responses",
         "@earendil-works/pi-coding-agent",
         "@earendil-works/pi-durable/storage/sqlite",
-        "@earendil-works/pi-durable/storage/sqlite/node"
+        "@earendil-works/pi-durable/storage/sqlite/node",
+        "koffi"
       ],
       "thirdParty": [
         "@cfworker/json-schema",
@@ -2942,12 +3023,15 @@
         "@byok-sdk/protocol",
         "@cfworker/json-schema",
         "@hono/node-server",
+        "child_process",
         "crypto",
         "fs",
+        "fs/promises",
         "hono",
         "http",
         "os",
         "path",
+        "util",
         "zod"
       ],
       "lazyImports": [
@@ -2963,11 +3047,14 @@
       "opaqueImports": [],
       "nodeBuiltins": {
         "workspace": [
+          "child_process",
           "crypto",
           "fs",
+          "fs/promises",
           "http",
           "os",
-          "path"
+          "path",
+          "util"
         ],
         "thirdParty": [
           "node:http",
@@ -3442,6 +3529,8 @@
       "conditions": [],
       "types": [],
       "bareImports": [
+        "#byok-mcp-server",
+        "#byok-mcp-server-http",
         "#byok-runtime-detection",
         "#byok-runtime-environment",
         "@byok-sdk/core",

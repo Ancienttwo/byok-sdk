@@ -86,7 +86,7 @@ export function parseSources(root, files) {
 }
 
 const allowed = {
-  core: [], protocol: [], 'cloud-do': [], cloud: ['core', 'protocol'],
+  core: [], protocol: [], cloud: ['core', 'protocol'],
   server: ['core', 'protocol', 'cloud'], 'cloud-dataplane': ['core', 'protocol', 'cloud'],
   'ui-runtime': ['core', 'protocol', 'cloud'], client: ['core', 'protocol'], keys: ['core'],
   conformance: ['core', 'protocol', 'cloud', 'testkit'], testkit: ['core', 'protocol'],

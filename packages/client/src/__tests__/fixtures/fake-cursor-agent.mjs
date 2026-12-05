@@ -32,7 +32,7 @@ const sessionId = 'cursor-fixture-session';
 let model = 'default';
 let effort = 'medium';
 const effortOption = () => ({ id: 'reasoning_effort', name: 'Effort', category: 'thought_level', type: 'select',
-  currentValue: effort, options: [{ value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }] });
+  currentValue: effort, options: [{ value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }, { value: 'extra-high', name: 'Extra High' }] });
 const configOptions = () => [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model,
   options: ['default', 'fixture-model'].map(value => ({ value, name: value })) }, effortOption()];
 const send = message => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
@@ -68,22 +68,24 @@ async function prompt({ id, params }) {
   if (instruction === 'extensions') {
     const names = ['cursor/update_todos', 'cursor/task', 'cursor/generate_image'];
     const replies = await Promise.all(names.map(method => ask(method, { sessionId })));
-    log({ refusals: replies.map(reply => reply.error?.code) });
-    if (replies.some(reply => reply.error?.code !== -32601)) throw new Error('the client did not refuse the Cursor extensions');
+    log({ extensionReplies: replies.map(reply => reply.result) });
+    if (replies.some(reply => reply.error !== undefined || reply.result === undefined)) throw new Error('the client did not answer the Cursor extensions');
   }
   if (instruction === 'plan' || instruction === 'plan-on-cancel') {
     const reply = await ask('cursor/create_plan', { sessionId, title: 'Fixture plan' });
-    log({ planRefusal: reply.error?.code });
-    if (reply.error?.code !== -32601) throw new Error('the client did not refuse cursor/create_plan');
+    log({ planReply: reply.result });
+    if (reply.error !== undefined || reply.result?.approved !== false) throw new Error('the client did not decline cursor/create_plan');
     if (instruction === 'plan-on-cancel') return;
   }
   if (instruction === 'question') {
     const reply = await ask('cursor/ask_question', { sessionId, prompt: 'Choose one' });
-    log({ questionRefusal: reply.error?.code });
-    if (reply.error?.code !== -32601) throw new Error('the client did not refuse cursor/ask_question');
+    log({ questionReply: reply.result });
+    if (reply.error !== undefined || reply.result?.skipped !== true) throw new Error('the client did not skip cursor/ask_question');
     if (process.env.FAKE_CURSOR_QUESTION_PERMISSION_FALLBACK) {
-      const fallback = await ask('session/request_permission', { sessionId, toolCall: { toolCallId: 'question', kind: 'other' },
-        options: [{ optionId: 'option-1', name: 'Option 1', kind: 'allow_once' }] });
+      const options = process.env.FAKE_CURSOR_QUESTION_SKIP_OPTION
+        ? [{ optionId: 'option-1', name: 'Option 1', kind: 'allow_once' }, { optionId: '__ask_question_skip__', name: 'Skip', kind: 'reject_once' }]
+        : [{ optionId: 'option-1', name: 'Option 1', kind: 'allow_once' }];
+      const fallback = await ask('session/request_permission', { sessionId, toolCall: { toolCallId: 'question', kind: 'other' }, options });
       log({ permission: fallback.result });
       result(id, { stopReason: 'cancelled' });
       active = undefined;
@@ -156,9 +158,9 @@ for await (const line of rl) {
       process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result: {} }) + '\n', () => process.exit(0));
       break;
     case 'session/set_config_option':
-      if (params.configId === 'model' && params.value === 'fixture-model') {
+      if (params.configId === 'model' && (params.value === 'fixture-model' || params.value === 'default')) {
         model = process.env.FAKE_CURSOR_WRONG_MODEL ? 'default' : params.value;
-      } else if (params.configId === 'reasoning_effort' && params.value === 'high') {
+      } else if (params.configId === 'reasoning_effort' && (params.value === 'high' || params.value === 'extra-high')) {
         effort = process.env.FAKE_CURSOR_WRONG_EFFORT ? 'medium' : params.value;
       } else { error(id, -32602, 'Invalid params'); break; }
       result(id, { configOptions: configOptions() });

@@ -4,7 +4,8 @@ import path from 'node:path';
 import { expect, vi } from 'vitest';
 import type { AgentEvent } from '@byok-sdk/protocol';
 import type { MessageDraftDelta } from '../../types';
-import { object, OpenCodeProjection } from '../../adapters/opencode/projection';
+import { AcpProjection } from '../../adapters/acp-dialect';
+import { objectRecord as object } from '../../adapters/shared-rules';
 import { OpenCodeAdapter } from '../../adapters/opencode/opencode-adapter';
 import { startPreparedOperation } from '../fixtures/prepared-operation';
 import { egressCheck, fileEgress, skip, type RuntimeCases } from './contract';
@@ -64,8 +65,8 @@ export function openCodeChildCases(contract: ReturnType<typeof openCodeContract>
           const spawned = new Set<number>();
           const events: Array<AgentEvent | MessageDraftDelta> = [];
           const turns: Array<{ sessionId: string; agentPath: readonly unknown[] }> = [];
-          const consume = OpenCodeProjection.prototype.consume;
-          const projection = vi.spyOn(OpenCodeProjection.prototype, 'consume').mockImplementation(function (this: OpenCodeProjection, record, emit, end) {
+          const consume = AcpProjection.prototype.consume;
+          const projection = vi.spyOn(AcpProjection.prototype, 'consume').mockImplementation(function (this: AcpProjection, record, emit, end) {
             const projected = object(record.body)?.events;
             if (Array.isArray(projected) && projected.some(event => object(event)?.kind === 'turn_ended'))
               turns.push({ sessionId: record.sessionId, agentPath: record.agentPath });

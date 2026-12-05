@@ -75,6 +75,19 @@ export default defineConfig({
         }
         return undefined;
       });
+      // Non-mcp-server bundles (e.g. root index, byok-agent) reach mcp-server/http
+      // through package subpath imports so dist/index.js and dist/bin/* share the
+      // same McpServerToolError identity and never inherit http.ts's relative ./index.js.
+      build.onResolve({ filter: /^\.\.\/mcp-server\/(?:http|index)\.js$/ }, args => {
+        if (args.importer.replace(/\\/g, '/').endsWith('/src/mcp/loopback-gateway.ts')) {
+          return {
+            path: args.path.endsWith('/http.js') ? '#byok-mcp-server-http' : '#byok-mcp-server',
+            external: true,
+            sideEffects: false,
+          };
+        }
+        return undefined;
+      });
     },
   }, {
     name: 'shared-runtime-entries',

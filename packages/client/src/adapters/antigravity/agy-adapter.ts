@@ -22,18 +22,18 @@ import {
   type RuntimeVersionPolicy,
   type Session,
 } from '../../types.js';
-import { RuntimeExecutionFailure, RuntimeStartupDisposalFailure, isRuntimeDisposalFailure, isRuntimeExecutionFailure, runtimeFailureClassOf } from '../../runtime-failure.js';
+import { RuntimeExecutionFailure, runtimeFailureClassOf } from '../../runtime-failure.js';
 import { assertRuntimeEnvironmentPolicy, buildRuntimeEnvironment, type RuntimeEnvironment, type RuntimeEnvironmentPolicy } from '../../runtime/environment.js';
-import { requireImageInput } from '../input-images.js';
 import type { RuntimeInputImage, RuntimeInputOptions } from '../../types.js';
-import type { AcpControl, AcpPermissionRequest, AcpPermissionResponse, AcpRecord, RawAcpSession } from '../../runtime/acp-session-runtime.js';
+import type { AcpControl, AcpPermissionRequest, AcpPermissionResponse, AcpRecord } from '../../runtime/acp-session-runtime.js';
 import { createOwnedLineProcessSpawn } from '../../runtime/owned-line-process.js';
 import { sessionCredentialRedactor } from '../../runtime/claude-session-runtime.js';
 import { resolveRuntimeApiKey } from '../resolve-runtime-api-key.js';
 import { createOwnedTerminalSpawn } from '../../runtime/owned-terminal-process.js';
 import { resolveRuntimeVersionPolicy, runtimeNativeVersionRefusal, runtimeVersionDetectionFields, runtimeVersionFloorRefusal } from '../../runtime-version-policy.js';
-import { AsyncQueue } from '../../util/async-queue.js';
-import { haltGate, SettleWaiters, raceDeadline, oarCancelSettled, RetryableOnce } from '../session-kit.js';
+import { haltGate } from '../session-kit.js';
+import { AcpBaseSession, startSessionWithCleanup, verifyAdapterDetection } from '../acp-dialect.js';
+import { toOarMcpServers } from '../shared-rules.js';
 import { comparablePath } from '../../util/comparable-path.js';
 import { agentPersona } from '../agent-persona.js';
 import { agyEndpointOf } from './agy-endpoint.js';
@@ -41,7 +41,7 @@ import { startAgyGeminiProxy, type AgyGeminiProxy } from './agy-gemini-proxy.js'
 import { agyPermissionDecision, type AgyReaderScope } from './permissions.js';
 import { acquireAgySessionRetention, brandAgySessionStore } from '../../util/agy-session-retention.js';
 import { classifyDetectError, probeRuntimeVersion } from '../detect-outcome.js';
-import { bindVerifiedDetection, takeVerifiedDetection } from '../../runtime-detection.js';
+import { bindVerifiedDetection } from '../../runtime-detection.js';
 import { resolveRuntimeCommand, runtimeExecutableFields } from '../runtime-executable.js';
 import type { ResolvedBin } from '../codex/resolve-bin.js';
 import { AGY_RUNTIME_CAPABILITIES } from './agy-capabilities.js';
@@ -154,6 +154,7 @@ export class AgyAdapter implements RuntimeAdapter {
       ...(this.execution === undefined ? { selectionModes: [] } : { selectionModes: ['byok'] as const, byokProviderId: AGY_PROVIDER_ID }),
       supportsEffort: true,
       requiresMcpToolsetToolObservation: true,
+      mcpLoopbackGateway: true,
       platforms: ['darwin', 'linux', 'win32'],
       capabilities: AGY_RUNTIME_CAPABILITIES,
       ...(this.effectiveVersionPolicy === undefined ? {} : { versionPolicy: this.effectiveVersionPolicy }),
@@ -249,19 +250,9 @@ export class AgyAdapter implements RuntimeAdapter {
       return { kind: 'reject', code: 'invalid_request', reason: 'AGY requires an explicit BYOK model ID', retryable: false };
     }
     input.signal?.throwIfAborted();
-    // Launch the command an observation of this adapter probed: this offer's
-    // admission observation when this adapter made it, else a fresh one.
-    let detected = input.detected;
-    let command = takeVerifiedDetection<string>(this, detected);
-    if (command === undefined) {
-      detected = await this.detect(input.signal);
-      if (detected.kind !== 'available') {
-        return { kind: 'reject', reason: `agy installation refused: ${detected.kind === 'refused' ? detected.reason : detected.kind}`, retryable: false };
-      }
-      command = takeVerifiedDetection<string>(this, detected);
-      if (command === undefined) return { kind: 'reject', reason: 'agy installation refused: unverified detection', retryable: false };
-    }
-    const { version, executableSource, versionVerdict } = detected as Extract<RuntimeDetectResult, { kind: 'available' }>;
+    const verified = await verifyAdapterDetection<string>(this, input.detected, () => this.detect(input.signal), 'agy');
+    if (!verified.ok) return verified.rejection;
+    const { value: command, detected: { version, executableSource, versionVerdict } } = verified;
     return { kind: 'prepared', detected: { version, executableSource, versionVerdict }, operation: {
       acquireSessionLease: (sessionRef) => acquireAgySessionRetention(agyStoreDir(this.configured().root), sessionRef),
       start: (start) => this.start(start, command, modelId, effort),
@@ -277,37 +268,20 @@ export class AgyAdapter implements RuntimeAdapter {
     const cwd = input.manifest.cwd;
     if (!cwd) throw authority('agy manifest has no sealed cwd');
     const resume = input.manifest.sessionRef;
-    // A writer runs in the Agent home, where agy reads AGENTS.md itself. A reader runs in `.byok/runs/<task>`, which agy
-    // only walks up from when the home has `.git`, and that reader sees the persona twice; there is no root-marker option.
-    // agy replaces its append on every resume and drops it when omitted, so the reader's persona goes in every open.
     const persona = input.manifest.homeAccess === 'memory-reader'
       ? await agentPersona('agy', input.manifest, { reappliesOnResume: true })
       : undefined;
-    const reader = readerScope(input.manifest);
-    const session = new AgySession(
-      input.scratch,
-      this.interruptTimeoutMs,
-      agyMcpEventIdentities(input.mcpToolsetTools),
-      resume,
-      reader,
-    );
-    // The ACP stack and its protocol SDK load only when an agy session starts.
+    const session = new AgySession(input.scratch, this.interruptTimeoutMs, agyMcpEventIdentities(input.mcpToolsetTools), resume, readerScope(input.manifest));
     const acp = await import('#byok-acp-runtime');
-    try {
+    return startSessionWithCleanup(session, async () => {
       await ensureAgyHome(this.configured().root);
       const { env, proxy, credentials } = await this.authenticatedEnvironment({ ...input.env, ...input.scratch.env }, input.signal);
       session.useProxy(proxy);
       if (input.signal?.aborted) throw infrastructure('agy start was aborted');
-      const mcpServers = Object.entries(input.mcpServers ?? {}).map(([name, server]) => ({ name, ...server }));
+      const mcpServers = toOarMcpServers(input.mcpServers);
       const redactor = sessionCredentialRedactor({ env, mcpServers });
       for (const value of credentials) redactor.addExplicit(value);
       const spawnAgent = createOwnedLineProcessSpawn({ nativeAssetRoot: this.options.nativeAssetRoot, spawnFn: this.options.spawnFn, label: 'agy acp', stderrRedactor: redactor });
-      const hooks: NonNullable<Parameters<typeof import('../../runtime/acp-session-runtime.js').antigravitySession>[4]> = {
-        credentialsForRedaction: credentials,
-        onReady: id => session.ready(id),
-        onRecord: record => session.record(record),
-        onPermission: request => session.permission(request),
-      };
       const raw = await acp.antigravitySession(
         (bin, args, options) => {
           const child = spawnAgent(bin, args, options);
@@ -315,35 +289,24 @@ export class AgyAdapter implements RuntimeAdapter {
           void child.exited.then(() => session.exited(), (error) => session.fail(redactor.redactValue(error)));
           return haltGate(child, () => session.halted !== undefined);
         },
-        // agy runs its own commands and never asks for a client terminal; the stack still requires the seam.
         createOwnedTerminalSpawn({ nativeAssetRoot: this.options.nativeAssetRoot, spawnFn: this.options.spawnFn }),
         { kind: 'available', via: 'executable', command },
         {
-          cwd,
-          env,
-          retainedBytes: this.maxRetainedBytes,
-          // Without it agy reports to play.googleapis.com, the one host beside the model endpoint it contacts.
-          launchArgs: ['--disable-telemetry'],
+          cwd, env, retainedBytes: this.maxRetainedBytes, launchArgs: ['--disable-telemetry'],
           ...(persona === undefined ? {} : { appendSystemPrompt: persona }),
           ...(model === undefined ? {} : { model }),
           ...(effort === undefined ? {} : { effort }),
           ...(mcpServers.length === 0 ? {} : { mcpServers }),
           ...(resume === undefined ? {} : { resume }),
         },
-        hooks,
+        { credentialsForRedaction: credentials, onReady: id => session.ready(id), onRecord: record => session.record(record), onPermission: request => session.permission(request) },
       );
       session.bind(raw);
       if (input.signal?.aborted) throw infrastructure('agy start was aborted');
       await session.prompt(input.instruction, input.images);
-      return session;
-    } catch (thrown) {
-      try {
-        await session.close();
-      } catch (disposal) {
-        throw new RuntimeStartupDisposalFailure(() => session.close(), { cause: disposal });
-      }
+    }, thrown => {
       throw runtimeStartFailure(session.halted ?? thrown, { classify: oarStartClassifier(acp), exitedOnItsOwn: session.exitedOnItsOwn, runtime: 'agy' });
-    }
+    });
   }
 }
 
@@ -354,60 +317,40 @@ function readerScope(manifest: RuntimeOperationManifest): AgyReaderScope | undef
   return { home, run: manifest.cwd };
 }
 
-class AgySession implements Session {
-  sessionRef = '';
-  private raw?: RawAcpSession;
-  private child?: { dispose(): Promise<void>; kill(): void; observeDescendants(): void; readonly exitedOnItsOwn: boolean };
+class AgySession extends AcpBaseSession<AgentEvent> {
   private proxy?: AgyGeminiProxy;
-  private exitedNaturally = false;
-  private stopAttempt?: Promise<void>;
-  /** The refused permission no model output has followed yet: agy ends the turn on it, and that is no success. */
   private refused?: { readonly toolCallId: string; readonly reason: string };
   private projection?: AgyProjection;
-  private readonly queue = new AsyncQueue<AgentEvent>();
-  private failure?: RuntimeExecutionFailure;
-  private active = false;
-  private readonly turnWaiters = new SettleWaiters();
-  private stopping = false;
-  private readonly closeOnce = new RetryableOnce();
-  /** Set when the record consumer failed: no later line reaches the ACP stream, so the kernel retains no more of them. */
-  halted?: RuntimeExecutionFailure;
 
   constructor(
-    private readonly scratch: ExecutionScratch,
-    private readonly interruptMs: number,
+    scratch: ExecutionScratch,
+    interruptMs: number,
     private readonly identities: McpEventIdentities,
     private readonly expectedSessionRef?: string,
     private readonly reader?: AgyReaderScope,
-  ) {}
+  ) { super('agy', scratch, interruptMs); }
 
-  useProxy(proxy: AgyGeminiProxy): void {
-    this.proxy = proxy;
+  useProxy(proxy: AgyGeminiProxy): void { this.proxy = proxy; }
+
+  protected override async afterChildDispose(): Promise<void> {
+    await this.proxy?.close();
+    this.proxy = undefined;
   }
-  own(child: { dispose(): Promise<void>; kill(): void; observeDescendants(): void; readonly exitedOnItsOwn: boolean }): void {
-    this.child = child;
-  }
-  get exitedOnItsOwn(): boolean {
-    return this.child?.exitedOnItsOwn ?? this.exitedNaturally;
-  }
+
+  protected override onCloseReset(): void { this.projection = undefined; }
+
   ready(id: string): void {
     if (this.expectedSessionRef !== undefined && id !== this.expectedSessionRef) throw authority('agy resume returned a different session id');
     this.sessionRef = id;
     this.projection = new AgyProjection(id, this.identities);
   }
-  bind(raw: RawAcpSession): void {
-    this.raw = raw;
-  }
+
   record(record: AcpRecord): void {
     if (this.halted !== undefined) return;
-    try {
-      this.projection?.consume(record, (event) => this.emit(event), (turn) => this.turnEnded(turn));
-    } catch (error) {
-      this.fail(error);
-      this.halted = this.failure;
-      throw error;
-    }
+    try { this.projection?.consume(record, event => this.emit(event), turn => this.turnEnded(turn)); }
+    catch (error) { this.fail(error); this.halted = this.failure; throw error; }
   }
+
   permission(request: AcpPermissionRequest): AcpPermissionResponse {
     const decision = agyPermissionDecision(request, this.reader);
     const option = request.options.find(candidate => candidate.kind === decision);
@@ -420,16 +363,12 @@ class AgySession implements Session {
     if (decision === 'reject_once') this.refused = { toolCallId, reason: 'agy ended the turn on a refused write below the Agent home' };
     return { outcome: { outcome: 'selected', optionId: option.optionId } };
   }
+
   private emit(event: AgentEvent): void {
     if (event.type === 'progress' || (event.type === 'tool_use' && event.toolCallId !== this.refused?.toolCallId)) this.refused = undefined;
     this.queue.push(event);
   }
-  /**
-   * agy's subagents and schedules
-   * run in the background and report no ACP frame, so nothing of agy's may
-   * outlive the turn: the tree goes before the terminal is decided and before
-   * the home lease is released. Resume reads what agy already persisted.
-   */
+
   private turnEnded(turn: AgyTurnOutcome): void {
     this.active = false;
     const refused = this.refused;
@@ -439,73 +378,20 @@ class AgySession implements Session {
           phase: 'run',
           retry: !turn.fromText && turn.failure === 'rate_limited' ? 'retryable' : 'non-retryable',
           reason: turn.reason,
-          // A class OAR took from error text is not structured evidence (docs/spec.md runtime failure class).
           failure: !turn.fromText && turn.failure === 'quota' && turn.resetsAt !== undefined
             ? { class: 'quota', resetsAt: turn.resetsAt } : { class: turn.fromText ? 'unknown' : turn.failure },
         }));
       } else if (turn.kind === 'completed' && refused !== undefined) {
-        this.fail(new RuntimeExecutionFailure({ phase: 'run', retry: 'non-retryable', reason: refused.reason }));
+        this.fail(this.runError(refused.reason));
       } else {
         this.queue.push({ type: 'turn_end' });
       }
-    }, (error: unknown) => this.fail(error)).finally(() => {
-      this.turnWaiters.settleAll();
-    });
+    }, (error: unknown) => this.fail(error)).finally(() => this.turnWaiters.settleAll());
   }
-  /** OAR sends session/close, which agy advertises, before it releases the process. */
-  private stopRuntime(): Promise<void> {
-    this.stopping = true;
-    this.stopAttempt ??= Promise.resolve().then(async () => {
-      try {
-        try {
-          // session/close ends the worker, and a daemon command that left its group would then have no parent to be found under.
-          this.child?.observeDescendants();
-        } finally {
-          await this.raw?.dispose();
-        }
-      } catch (error) {
-        if (!this.failure || isRuntimeDisposalFailure(error)) throw error;
-      } finally {
-        try {
-          await this.child?.dispose();
-        } finally {
-          await this.proxy?.close();
-          this.proxy = undefined;
-        }
-      }
-    }).catch((error: unknown) => {
-      this.stopAttempt = undefined;
-      throw error;
-    });
-    return this.stopAttempt;
-  }
-  fail(error: unknown): void {
-    this.failure ??= isRuntimeExecutionFailure(error)
-      ? error
-      : infrastructure(error instanceof Error ? error.message : 'agy runtime failed');
-    this.queue.end();
-    void this.close().catch(() => {});
-  }
-  exited(): void {
-    if (!this.stopping) this.fail(infrastructure('agy acp exited', { class: this.exitedOnItsOwn ? 'runtime_exited' : 'unknown' }));
-  }
-  get events(): AsyncIterable<AgentEvent> {
-    const self = this;
-    return (async function* () {
-      try {
-        for await (const event of self.queue) yield event;
-      } catch (error) {
-        self.fail(error);
-        throw self.failure;
-      }
-      if (self.failure) throw self.failure;
-    })();
-  }
-  get capabilities() { return { images: this.raw?.capabilities.images === true }; }
 
   async prompt(input: string, images?: readonly RuntimeInputImage[]): Promise<void> {
     if (!this.raw) throw infrastructure('agy session is not open');
-    requireImageInput(images, this.capabilities.images);
+    this.requireImages(images);
     if (this.active) throw infrastructure('agy turn is already active');
     this.active = true;
     try {
@@ -523,35 +409,5 @@ class AgySession implements Session {
     const result = await this.raw?.steer?.(text, options);
     if (result?.response.body.kind !== 'accepted') throw refused(result?.response.body, 'agy steer refused');
   }
-  async interrupt(): Promise<void> {
-    if (!this.raw || !this.active) return;
-    const waiter = this.turnWaiters.wait();
-    try {
-      await raceDeadline(oarCancelSettled(this.raw.abort(), waiter.settled, 'agy'), this.interruptMs, () => infrastructure('agy interrupt timed out'));
-    } catch (error) {
-      this.fail(error);
-      throw error;
-    } finally {
-      waiter.release();
-    }
-  }
-  async close(): Promise<void> {
-    this.stopping = true;
-    await this.closeOnce.run(async () => {
-      try {
-        try {
-          await this.stopRuntime();
-        } finally {
-          await this.scratch.release();
-        }
-      } finally {
-        // The cancelled prompt answer can follow the cancel; end the consumer only after disposal drained stdout.
-        this.queue.end();
-      }
-      this.raw = undefined;
-      this.projection = undefined;
-      this.exitedNaturally = this.exitedOnItsOwn;
-      this.child = undefined;
-    });
-  }
+  interrupt(): Promise<void> { return this.interruptActive(); }
 }

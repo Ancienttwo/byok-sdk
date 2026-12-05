@@ -212,6 +212,8 @@ export type McpServerCloseReason =
 export interface McpServerOptions {
   readonly serverInfo: { readonly name: string; readonly version: string };
   readonly tools: readonly McpServerToolDefinition[];
+  /** Opt-in: allow serving an empty tool list (e.g. a filtered gateway view). */
+  readonly allowEmptyTools?: boolean;
   readonly callTool: McpServerToolHandler;
   /**
    * Opt-in only. Supplying a real emitter makes the core advertise
@@ -255,7 +257,7 @@ const IN_FLIGHT_EXHAUSTED = -32000;
  * connects, then every `tools/call` fails on its side.
  */
 export function serveMcpOverStdio(options: McpServerOptions): McpServerHandle {
-  if (options.tools.length === 0) {
+  if (options.tools.length === 0 && !options.allowEmptyTools) {
     throw new Error('serveMcpOverStdio requires at least one tool: a tools-only server with no tools is unreachable');
   }
   const names = new Set<string>();

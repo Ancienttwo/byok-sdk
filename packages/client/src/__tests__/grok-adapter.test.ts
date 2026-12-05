@@ -193,7 +193,7 @@ describe('GrokAdapter sessions', () => {
   it('declares resume and MCP toolsets, no steer, no approvals and no dispatch selection', async () => {
     const a = adapter();
     expect(a.descriptor).toEqual({
-      id: 'grok', selectionModes: ['device-default', 'adapter-model'], supportsEffort: true, requiresMcpToolsetToolObservation: false, platforms: ['darwin', 'linux'],
+      id: 'grok', selectionModes: ['device-default', 'adapter-model'], supportsEffort: true, requiresMcpToolsetToolObservation: true, mcpLoopbackGateway: true, platforms: ['darwin', 'linux'],
       versionPolicy: { minimumVersion: '1.0.100' },
       capabilities: {
         steer: false, resume: true, approvalInteractive: false, mcpToolsets: true, skills: false, messageDraft: true, preparedLane: false,

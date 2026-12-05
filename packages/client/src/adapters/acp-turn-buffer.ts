@@ -29,6 +29,32 @@ function unwrapAcpContentItems(items: readonly unknown[]): unknown[] {
   });
 }
 
+function unwrapGrokMcpRawOutput(
+  rawOutput: Record<string, unknown> | undefined,
+): { readonly content: unknown[]; readonly structuredContent?: unknown; readonly isError: boolean } | undefined {
+  if (rawOutput?.type !== 'MCP') return undefined;
+  const out = record(rawOutput.output);
+  if (out === undefined) return undefined;
+  if (Object.hasOwn(out, 'Error')) {
+    const err = out.Error;
+    const text = typeof err === 'string' ? err : JSON.stringify(err);
+    return { content: text === undefined ? [] : [{ type: 'text', text }], isError: true };
+  }
+  if (!Object.hasOwn(out, 'OkayOutput')) return undefined;
+  const ok = out.OkayOutput;
+  const okRecord = record(ok);
+  if (okRecord !== undefined && (Array.isArray(okRecord.content) || okRecord.structuredContent !== undefined)) {
+    return {
+      content: Array.isArray(okRecord.content) ? okRecord.content : [],
+      ...(okRecord.structuredContent === undefined ? {} : { structuredContent: okRecord.structuredContent }),
+      isError: okRecord.isError === true,
+    };
+  }
+  if (Array.isArray(ok)) return { content: unwrapAcpContentItems(ok), isError: false };
+  if (typeof ok === 'string') return { content: [{ type: 'text', text: ok }], isError: false };
+  return { content: [{ type: 'text', text: JSON.stringify(ok) }], ...(okRecord === undefined ? {} : { structuredContent: okRecord }), isError: false };
+}
+
 function projectAcpToolResult(
   event: Record<string, unknown>,
   update: Record<string, unknown> | undefined,
@@ -36,14 +62,18 @@ function projectAcpToolResult(
 ): { output: Record<string, unknown>; isError: boolean | undefined } {
   const rawOutput = record(update?.rawOutput);
   const { status } = update ?? {};
-  const failed = event.result === 'failed' || status === 'failed' || status === 'cancelled' || rawOutput?.isError === true;
-  const completed = event.result === 'ok' || status === 'completed';
+  const grokMcp = mcp === undefined ? undefined : unwrapGrokMcpRawOutput(rawOutput);
+  const failed = event.result === 'failed' || status === 'failed' || status === 'cancelled' || rawOutput?.isError === true || grokMcp?.isError === true;
+  const completed = event.result === 'ok' || status === 'completed' || grokMcp?.isError === false;
   const isError = failed ? true : completed ? false : undefined;
   if (mcp === undefined) {
     return {
       output: { ...(event.content === undefined ? {} : { content: event.content }), ...(event.exitCode === undefined ? {} : { exitCode: event.exitCode }) },
       isError,
     };
+  }
+  if (grokMcp !== undefined) {
+    return { output: mcpCallToolResultOutput(grokMcp.content, grokMcp.structuredContent), isError };
   }
 
   const rawIsCallResult = rawOutput !== undefined
@@ -79,17 +109,26 @@ export class AcpTurnBuffer {
 
   consume(events: readonly unknown[], update: Record<string, unknown> | undefined, emit: Emit, options: {
     readonly input?: (tool: string, raw: Record<string, unknown>) => Record<string, unknown>;
-    readonly mcp?: (tool: string) => { server: string; tool: string } | undefined;
+    readonly mcp?: (tool: string, rawInput?: Record<string, unknown>) => McpIdentity | undefined;
+    readonly normalizeToolCall?: (tool: string, rawInput: Record<string, unknown> | undefined) => { readonly mcp?: McpIdentity; readonly input?: Record<string, unknown> } | undefined;
     readonly draft?: (text: string) => void;
+    readonly qualifyId?: (id: string) => string;
+    readonly streamText?: boolean;
+    readonly rawNonMcpResult?: boolean;
+    readonly byokChildPath?: (childId: string) => readonly string[];
   } = {}): Record<string, unknown> | undefined {
     const at = this.attribution;
-    const qualify = (id: string) => at.agentPath === undefined ? id : JSON.stringify([at.agentPath, id]);
+    const qualify = options.qualifyId ?? ((id: string) => at.agentPath === undefined ? id : JSON.stringify([at.agentPath, id]));
     const updateId = typeof update?.toolCallId === 'string' ? qualify(update.toolCallId) : undefined;
     const observe = () => {
       if (updateId === undefined) return;
       const raw = record(update?.rawInput);
-      const tool = this.tools.get(updateId)?.tool;
-      const input = raw === undefined || tool === undefined || options.input === undefined ? raw : options.input(tool, raw);
+      const tracked = this.tools.get(updateId);
+      const tool = tracked?.tool;
+      const normalized = tool === undefined ? undefined : options.normalizeToolCall?.(tool, raw);
+      if (tracked !== undefined && tracked.mcp === undefined && normalized?.mcp !== undefined) tracked.mcp = normalized.mcp;
+      const baseInput = normalized?.input ?? raw;
+      const input = baseInput === undefined || tool === undefined || options.input === undefined ? baseInput : options.input(tool, baseInput);
       this.buffered.observe(updateId, input, update?.rawInput !== undefined, events.some(value => record(value)?.kind === 'tool_call_input') || ['in_progress', 'completed', 'failed', 'cancelled'].includes(String(update?.status)), emit);
     };
     if (!events.some(value => record(value)?.kind === 'tool_call_ended')) observe();
@@ -99,14 +138,25 @@ export class AcpTurnBuffer {
       switch (event?.kind) {
         case 'text_delta':
           if (typeof event.text !== 'string') break;
-          this.text += event.text;
-          options.draft?.(event.text);
+          if (options.streamText) {
+            if (event.text.length > 0) {
+              const textAt = typeof event.byokChildId === 'string' && options.byokChildPath !== undefined
+                ? { agentPath: [...options.byokChildPath(event.byokChildId)] }
+                : at;
+              emit({ type: 'progress', text: event.text, ...textAt });
+            }
+          } else {
+            this.text += event.text;
+            options.draft?.(event.text);
+          }
           break;
         case 'tool_call_started': {
           if (typeof event.callId !== 'string' || typeof event.tool !== 'string') break;
           this.flushText(emit);
           const toolCallId = qualify(event.callId);
-          const mcp = options.mcp?.(event.tool);
+          const rawInput = updateId === toolCallId ? record(update?.rawInput) : undefined;
+          const normalized = options.normalizeToolCall?.(event.tool, rawInput);
+          const mcp = normalized?.mcp ?? options.mcp?.(event.tool, rawInput);
           this.tools.set(toolCallId, { tool: event.tool, ...(mcp === undefined ? {} : { mcp }) });
           this.buffered.start({ type: 'tool_use', tool: event.tool, toolCallId, ...at, ...(mcp === undefined ? {} : { mcp }) });
           observe();
@@ -118,10 +168,18 @@ export class AcpTurnBuffer {
           observe();
           const toolCallId = qualify(event.callId);
           const tracked = this.tools.get(toolCallId);
+          if (options.rawNonMcpResult && tracked === undefined) break;
           const tool = tracked?.tool ?? 'tool';
           this.buffered.finish(toolCallId, emit);
           this.tools.delete(toolCallId);
           const mcp = tracked?.mcp ?? options.mcp?.(tool);
+          if (options.rawNonMcpResult && mcp === undefined) {
+            emit({
+              type: 'tool_result', tool, toolCallId, ...at, output: event.content,
+              ...(event.result === 'failed' ? { isError: true } : {}),
+            });
+            break;
+          }
           const { output, isError } = projectAcpToolResult(event, updateId === toolCallId ? update : undefined, mcp);
           emit({
             type: 'tool_result', tool, toolCallId, ...at, output,
@@ -131,7 +189,21 @@ export class AcpTurnBuffer {
           break;
         }
         case 'usage':
-          this.usage(record(event.usage));
+          if (options.streamText) {
+            const report = record(event.usage);
+            const tokens = record(report?.tokens);
+            const context = record(report?.context);
+            const usage: Usage = {
+              type: 'usage',
+              ...(typeof tokens?.input === 'number' ? { inputTokens: tokens.input } : {}),
+              ...(typeof tokens?.output === 'number' ? { outputTokens: tokens.output } : {}),
+              ...(typeof context?.tokens === 'number' ? { contextTokens: context.tokens } : {}),
+              ...(typeof context?.contextWindow === 'number' ? { contextWindow: context.contextWindow } : {}),
+            };
+            if (Object.keys(usage).length > 1) emit({ ...usage, ...at });
+          } else {
+            this.usage(record(event.usage));
+          }
           break;
         case 'turn_ended':
           ended = record(event.outcome) ?? {};

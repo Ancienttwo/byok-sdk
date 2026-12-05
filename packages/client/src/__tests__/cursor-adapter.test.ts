@@ -13,7 +13,7 @@ import { compareCursorCalVer, parseCursorCalVer } from '../runtime-version-order
 import { resolveCursorBin } from '../adapters/cursor/resolve-bin';
 import { CURSOR_AUTH_ENV_NAMES, isCursorAuthEnvironmentName } from '../adapters/provider-credential-environment';
 import { createRuntimeAdapters } from '../adapters/runtime-adapters';
-import { CURSOR_NEGATIVE_EXTENSION_REPLY, cursorSession } from '../runtime/cursor-acp-profile';
+import { CURSOR_ASK_QUESTION_SKIP_OPTION_ID, CURSOR_SESSIONLESS_REPLIES, cursorSession } from '../runtime/cursor-acp-profile';
 import { buildAllowlistedEnv } from '../runtime/environment';
 import { observeAdmissionDetection } from '../runtime-detection';
 import { RuntimeExecutionFailure } from '../runtime-failure';
@@ -51,9 +51,9 @@ interface Fact {
   params?: unknown;
   descendant?: number;
   permission?: unknown;
-  planRefusal?: number;
-  questionRefusal?: number;
-  refusals?: number[];
+  planReply?: unknown;
+  questionReply?: unknown;
+  extensionReplies?: unknown[];
   terminal?: { result?: unknown; error?: { code: number } };
 }
 
@@ -260,7 +260,7 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
     await box.adapter.detect();
     expect(await box.adapter.listModels()).toEqual({ kind: 'ok', models: [
       { id: 'default', displayName: 'Auto' },
-      { id: 'fixture-model', displayName: 'Fixture', effortLevels: ['medium', 'high'], defaultEffort: 'medium' },
+      { id: 'fixture-model', displayName: 'Fixture', effortLevels: ['medium', 'high', 'extra-high'], defaultEffort: 'medium' },
     ] });
     await box.start({}, { env: { ...box.env, ...malformed } });
     const launches = box.facts().filter(({ argv }) => argv !== undefined);
@@ -433,28 +433,51 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
     expect(box.facts().some(({ method }) => method === 'authenticate')).toBe(false);
   });
 
-  it('answers non-blocking vendor extension requests method-not-found and finishes the turn', async () => {
+  it('answers non-blocking sessionless vendor extension requests structurally and finishes the turn', async () => {
     const box = setup();
     const session = await box.start({ instruction: 'extensions' });
     expect(await turn(session)).toContainEqual({ type: 'turn_end' });
-    expect(box.facts()).toContainEqual({ refusals: [-32601, -32601, -32601] });
+    expect(box.facts()).toContainEqual({
+      extensionReplies: [
+        CURSOR_SESSIONLESS_REPLIES['cursor/update_todos'],
+        CURSOR_SESSIONLESS_REPLIES['cursor/task'],
+        CURSOR_SESSIONLESS_REPLIES['cursor/generate_image'],
+      ],
+    });
   });
 
-  it('refuses cursor/create_plan and cursor/ask_question with policy code and fails closed even if the turn returns end_turn', async () => {
+  it('normalizes auto model and xhigh effort in Cursor ACP dialect config options', async () => {
+    const box = setup();
+    const session = await box.start({
+      target: { lane: 'harness', harnessId: 'cursor', selection: { mode: 'adapter-model', modelId: 'auto' } },
+      effort: 'xhigh',
+    });
+    expect(await turn(session)).toContainEqual({ type: 'turn_end' });
+    const configCalls = box.facts().filter(({ method }) => method === 'session/set_config_option').map(({ params }) => params);
+    expect(configCalls).toContainEqual(expect.objectContaining({ configId: 'model', value: 'default' }));
+    expect(configCalls).toContainEqual(expect.objectContaining({ configId: 'reasoning_effort', value: 'extra-high' }));
+  });
+
+  it('answers cursor/create_plan and cursor/ask_question structurally, selects __ask_question_skip__ fallback, and fails closed', async () => {
     const box = setup();
     const planSession = await box.start({ instruction: 'plan' });
     await expect(turn(planSession)).rejects.toMatchObject({ phase: 'run', retry: 'non-retryable' });
-    expect(box.facts()).toContainEqual({ planRefusal: CURSOR_NEGATIVE_EXTENSION_REPLY.code });
+    expect(box.facts()).toContainEqual({ planReply: CURSOR_SESSIONLESS_REPLIES['cursor/create_plan'] });
 
     const questionSession = await box.start({ instruction: 'question' });
     await expect(turn(questionSession)).rejects.toMatchObject({ phase: 'run', retry: 'non-retryable' });
-    expect(box.facts()).toContainEqual({ questionRefusal: CURSOR_NEGATIVE_EXTENSION_REPLY.code });
+    expect(box.facts()).toContainEqual({ questionReply: CURSOR_SESSIONLESS_REPLIES['cursor/ask_question'] });
 
     const fallbackBox = setup({ FAKE_CURSOR_QUESTION_PERMISSION_FALLBACK: '1' });
     const fallbackSession = await fallbackBox.start({ instruction: 'question' });
     await expect(turn(fallbackSession)).rejects.toMatchObject({ phase: 'run', retry: 'non-retryable' });
-    expect(fallbackBox.facts()).toContainEqual({ questionRefusal: CURSOR_NEGATIVE_EXTENSION_REPLY.code });
+    expect(fallbackBox.facts()).toContainEqual({ questionReply: CURSOR_SESSIONLESS_REPLIES['cursor/ask_question'] });
     expect(fallbackBox.facts()).toContainEqual({ permission: { outcome: { outcome: 'cancelled' } } });
+
+    const skipBox = setup({ FAKE_CURSOR_QUESTION_PERMISSION_FALLBACK: '1', FAKE_CURSOR_QUESTION_SKIP_OPTION: '1' });
+    const skipSession = await skipBox.start({ instruction: 'question' });
+    await expect(turn(skipSession)).rejects.toMatchObject({ phase: 'run', retry: 'non-retryable' });
+    expect(skipBox.facts()).toContainEqual({ permission: { outcome: { outcome: 'selected', optionId: CURSOR_ASK_QUESTION_SKIP_OPTION_ID } } });
   });
 
   it('refuses a reverse terminal request without spawning a terminal', async () => {
@@ -469,7 +492,7 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
   it('fails closed if end_turn follows a blocked interaction even while interrupting, while native cancelled turns stay clean', async () => {
     const boxEndTurn = setup({ FAKE_CURSOR_END_TURN_ON_CANCEL: '1' });
     const endTurnSession = await boxEndTurn.start({ instruction: 'plan-on-cancel' });
-    await vi.waitFor(() => expect(boxEndTurn.facts()).toContainEqual({ planRefusal: CURSOR_NEGATIVE_EXTENSION_REPLY.code }));
+    await vi.waitFor(() => expect(boxEndTurn.facts()).toContainEqual({ planReply: CURSOR_SESSIONLESS_REPLIES['cursor/create_plan'] }));
     await endTurnSession.interrupt();
     await expect(turn(endTurnSession)).rejects.toMatchObject({
       phase: 'run', retry: 'non-retryable', message: expect.stringContaining('cursor/create_plan'),
@@ -477,7 +500,7 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
 
     const boxCancel = setup();
     const cancelSession = await boxCancel.start({ instruction: 'plan-on-cancel' });
-    await vi.waitFor(() => expect(boxCancel.facts()).toContainEqual({ planRefusal: CURSOR_NEGATIVE_EXTENSION_REPLY.code }));
+    await vi.waitFor(() => expect(boxCancel.facts()).toContainEqual({ planReply: CURSOR_SESSIONLESS_REPLIES['cursor/create_plan'] }));
     await cancelSession.interrupt();
     expect(await turn(cancelSession)).toContainEqual({ type: 'turn_end' });
   });
@@ -594,8 +617,8 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
         }));
         expect(promptDoneCount()).toBe(2);
       });
-      expect(box.facts()).toContainEqual({ planRefusal: CURSOR_NEGATIVE_EXTENSION_REPLY.code });
-      expect(box.facts()).toContainEqual({ questionRefusal: CURSOR_NEGATIVE_EXTENSION_REPLY.code });
+      expect(box.facts()).toContainEqual({ planReply: CURSOR_SESSIONLESS_REPLIES['cursor/create_plan'] });
+      expect(box.facts()).toContainEqual({ questionReply: CURSOR_SESSIONLESS_REPLIES['cursor/ask_question'] });
     } finally {
       await raw.dispose();
       await scratch.release();

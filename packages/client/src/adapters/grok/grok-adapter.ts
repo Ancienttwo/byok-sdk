@@ -26,16 +26,17 @@ import {
   type RuntimeOperationStartInput,
   type Session,
 } from '../../types.js';
-import { RuntimeExecutionFailure, RuntimeStartupDisposalFailure, isRuntimeDisposalFailure, isRuntimeExecutionFailure } from '../../runtime-failure.js';
+import { RuntimeExecutionFailure } from '../../runtime-failure.js';
 import { assertRuntimeEnvironmentPolicy, buildRuntimeEnvironment, type RuntimeEnvironment, type RuntimeEnvironmentPolicy } from '../../runtime/environment.js';
 import { classifyDetectError, probeRuntimeVersion, runDetectCommand } from '../detect-outcome.js';
-import { bindVerifiedDetection, takeVerifiedDetection } from '../../runtime-detection.js';
+import { bindVerifiedDetection } from '../../runtime-detection.js';
 import { sessionCredentialRedactor } from '../../runtime/claude-session-runtime.js';
 import { createOwnedLineProcessSpawn } from '../../runtime/owned-line-process.js';
 import { createOwnedTerminalSpawn } from '../../runtime/owned-terminal-process.js';
 import type { AcpRecord, RawAcpSession } from '../../runtime/acp-session-runtime.js';
-import { AsyncQueue } from '../../util/async-queue.js';
-import { haltGate, SettleWaiters, raceDeadline, oarCancelSettled, RetryableOnce } from '../session-kit.js';
+import { haltGate, oarCancelSettled } from '../session-kit.js';
+import { AcpBaseSession, startSessionWithCleanup, verifyAdapterDetection } from '../acp-dialect.js';
+import { toOarMcpServers } from '../shared-rules.js';
 import type { ResolvedBin } from '../codex/resolve-bin.js';
 import { agentPersona } from '../agent-persona.js';
 import { GROK_INSPECT_FAILED, GROK_USER_MCP_SERVERS_OFF, grokInspectRefusal } from './agent-user-mcp-servers.js';
@@ -161,7 +162,7 @@ export class GrokAdapter implements RuntimeAdapter {
     id: 'grok',
     selectionModes: ['device-default', 'adapter-model'],
     ...(this.options.model === undefined ? {} : { defaultModelModes: ['adapter-model'] }),
-    supportsEffort: true,
+    supportsEffort: true, requiresMcpToolsetToolObservation: true, mcpLoopbackGateway: true,
     // Windows has no Grok evidence (`docs/adapter-capabilities.md`).
     platforms: ['darwin', 'linux'],
     capabilities: {
@@ -245,22 +246,9 @@ export class GrokAdapter implements RuntimeAdapter {
       return { kind: 'reject', code: 'invalid_request', reason: 'Grok requires a model ID when no default is configured', retryable: false };
     }
     input.signal?.throwIfAborted();
-    // Launch the command an observation of this adapter probed: this offer's
-    // admission observation when this adapter made it, else a fresh one.
-    let detected = input.detected;
-    let command = takeVerifiedDetection<string>(this, detected);
-    if (command === undefined) {
-      detected = await this.detect(input.signal);
-      if (detected.kind !== 'available')
-        return {
-          kind: 'reject',
-          reason: `grok installation refused: ${detected.kind === 'refused' ? detected.reason : detected.kind}`,
-          retryable: false,
-        };
-      command = takeVerifiedDetection<string>(this, detected);
-      if (command === undefined) return { kind: 'reject', reason: 'grok installation refused: unverified detection', retryable: false };
-    }
-    const { version, executableSource, versionVerdict } = detected as Extract<RuntimeDetectResult, { kind: 'available' }>;
+    const verified = await verifyAdapterDetection<string>(this, input.detected, () => this.detect(input.signal), 'grok');
+    if (!verified.ok) return verified.rejection;
+    const { value: command, detected: { version, executableSource, versionVerdict } } = verified;
     return { kind: 'prepared', detected: { version, executableSource, versionVerdict }, operation: { start: start => {
       const actual = start.manifest.selection;
       if (actual?.mode !== selection?.mode || (actual?.mode === 'adapter-model' && actual.modelId !== offeredModel) || start.manifest.effort !== effort) {
@@ -275,7 +263,6 @@ export class GrokAdapter implements RuntimeAdapter {
       throw authority('grok requires a resolved instruction');
     const cwd = input.manifest.cwd;
     if (!cwd) throw authority('grok manifest has no sealed cwd');
-    // Every Grok task shares the user's login, which may be stale while a refreshed one is held.
     const held = await heldLogins(input.scratch.sdkDir);
     if (held.length > 0) {
       throw authority(`grok start refused: a login Grok wrote over the linked auth.json is held at ${held[0]}${held.length > 1 ? ` and ${held.length - 1} more` : ''}; ${HELD_LOGIN_RESOLUTION}; until then every Grok task on this device refuses`);
@@ -285,7 +272,6 @@ export class GrokAdapter implements RuntimeAdapter {
     const agentTask = input.manifest.agentRef !== undefined;
     const excludeUserMcp = this.options.agentUserMcpServers === 'excluded' && agentTask;
     const excludeUserContext = this.options.agentUserContext === 'excluded' && agentTask;
-    // Set on the agent; its own children may inherit them. Hosted terminal commands keep the task env.
     const agentEnv = {
       ...(this.options.compatInstructions === 'disabled' || excludeUserContext ? COMPAT_INSTRUCTIONS_OFF : {}),
       ...(excludeUserMcp ? GROK_USER_MCP_SERVERS_OFF : {}),
@@ -293,7 +279,6 @@ export class GrokAdapter implements RuntimeAdapter {
       ...AUTO_UPDATE_OFF,
     };
     if (excludeUserMcp || excludeUserContext) {
-      // One inspect judges both options, with the environment the agent gets.
       const inspected = await runGrokInspect(this.options.spawnFn ?? spawn, command, cwd, { ...env, ...agentEnv });
       if (excludeUserContext) {
         const refusal = inspected === undefined ? GROK_USER_CONTEXT_INSPECT_FAILED : await grokUserInstructionsRefusal(inspected);
@@ -304,62 +289,41 @@ export class GrokAdapter implements RuntimeAdapter {
         if (refusal !== undefined) throw authority(refusal);
       }
     }
-    // As OAR: the servers go in the ACP mcpServers of session/new or session/resume.
-    const mcpServers = Object.entries(input.mcpServers ?? {}).map(([name, server]) => ({ name, ...server }));
+    const mcpServers = toOarMcpServers(input.mcpServers);
     const redactor = sessionCredentialRedactor({ env: { ...env, ...agentEnv }, mcpServers });
     const spawnAgent = createOwnedLineProcessSpawn({ nativeAssetRoot: this.options.nativeAssetRoot, spawnFn: this.options.spawnFn, label: 'grok agent', stderrRedactor: redactor });
     const spawnTerminal = createOwnedTerminalSpawn({ nativeAssetRoot: this.options.nativeAssetRoot, spawnFn: this.options.spawnFn });
-    // The ACP stack and its protocol SDK load only when a Grok session starts.
     const acp = await import('#byok-acp-runtime');
-    const session = new GrokSession(
-      input.scratch,
-      model,
-      effort,
-      this.interruptTimeoutMs,
-      input.manifest.sessionRef,
-    );
-    try {
+    const session = new GrokSession(input.scratch, model, effort, this.interruptTimeoutMs, input.manifest.sessionRef, input.mcpToolsetTools, input.mcpServers);
+    return startSessionWithCleanup(session, async () => {
       const raw = await acp.grokSession(
         (bin, args, options) => {
           const child = spawnAgent(bin, args, { ...options, env: { ...options.env, ...agentEnv } });
           session.own(child);
-          void child.exited.then(() => session.exited(), (error) => session.fail(error));
+          void child.exited.then(() => session.exited('grok agent exited'), (error) => session.fail(error));
           return haltGate(child, () => session.halted !== undefined);
         },
         spawnTerminal,
         { kind: 'available', via: 'executable', command },
         {
-          cwd,
+          cwd, env, retainedBytes: this.maxRetainedBytes,
           ...(persona === undefined ? {} : { appendSystemPrompt: persona }),
-          env,
-          retainedBytes: this.maxRetainedBytes,
           ...(model === undefined ? {} : { model }),
           ...(effort === undefined ? {} : { effort }),
           ...(mcpServers.length === 0 ? {} : { mcpServers }),
           ...(input.manifest.sessionRef === undefined ? {} : { resume: input.manifest.sessionRef }),
         },
-        {
-          onReady: (id) => session.ready(id),
-          // A kernel observer: the kernel swallows its errors, so record() fails the session itself.
-          onRecord: (record) => session.record(record),
-        },
+        { onReady: (id) => session.ready(id), onRecord: (record) => session.record(record) },
       );
       session.bind(raw);
       if (input.signal?.aborted) throw infrastructure('grok start was aborted');
       await session.prompt(input.instruction, input.images);
-      return session;
-    } catch (thrown) {
-      try {
-        await session.close();
-      } catch (disposal) {
-        throw new RuntimeStartupDisposalFailure(() => session.close(), { cause: disposal });
-      }
+    }, thrown => {
       throw runtimeStartFailure(session.halted ?? thrown, { classify: oarStartClassifier(acp), exitedOnItsOwn: session.exitedOnItsOwn, runtime: 'grok' });
-    }
+    });
   }
 }
 
-/** Grok's own login file. Existence only. */
 function grokAuthPresent(env: NodeJS.ProcessEnv): boolean {
   const home = env.GROK_HOME || path.join(homedir(), '.grok');
   return existsSync(path.join(home, 'auth.json'));
@@ -370,142 +334,85 @@ const authority = (reason: string) =>
 const infrastructure = (reason: string, failure?: TaskFailure) =>
   new RuntimeExecutionFailure({ phase: 'run', retry: 'non-retryable', reason, failure });
 
-class GrokSession implements Session {
-  sessionRef = '';
-  private raw?: RawAcpSession;
-  private child?: { dispose(): Promise<void>; kill(): void };
-  private exit?: { readonly exitedOnItsOwn: boolean };
+class GrokSession extends AcpBaseSession<AgentEvent | MessageDraftDelta> {
   private projection?: GrokProjection;
-  private readonly queue = new AsyncQueue<AgentEvent | MessageDraftDelta>();
-  private failure?: RuntimeExecutionFailure;
-  private active = false;
-  /** The input id of the SDK prompt OAR holds until Grok's own turn closes. */
   private held?: string;
-  /** The prompt in flight, its queue request included; an interrupt waits for its answer so it can take the input back. */
   private sending?: Promise<void>;
-  /** The SDK asked for the active turn's cancel. Grok also ends a turn as cancelled on its own, on a permission request answered `cancelled`. */
   private interruptRequested = false;
-  private readonly turnWaiters = new SettleWaiters();
-  private stopping = false;
-  private readonly closeOnce = new RetryableOnce();
-  /** Set when the record consumer failed: no later line reaches the ACP stream, so the kernel retains no more of them. */
-  halted?: RuntimeExecutionFailure;
 
   constructor(
-    private readonly scratch: ExecutionScratch,
+    scratch: ExecutionScratch,
     private readonly model: string | undefined,
     private readonly effort: string | undefined,
-    private readonly interruptMs: number,
+    interruptMs: number,
     private readonly expectedSessionRef?: string,
-  ) {}
+    private readonly observation?: RuntimeOperationStartInput['mcpToolsetTools'],
+    private readonly servers?: RuntimeOperationStartInput['mcpServers'],
+  ) { super('grok', scratch, interruptMs); }
 
-  own(child: { dispose(): Promise<void>; kill(): void; readonly exitedOnItsOwn: boolean }): void {
-    this.child = child;
-    this.exit = child;
+  protected override beforeQueueEnd(): void {
+    this.projection?.flushChildren(event => this.queue.push(event));
+    const usage = this.projection?.takePendingUsage();
+    if (usage) this.queue.push(usage);
   }
-  get exitedOnItsOwn(): boolean {
-    return this.exit?.exitedOnItsOwn === true;
-  }
+  protected override onCloseReset(): void { this.projection = undefined; }
+
   ready(id: string): void {
     if (this.expectedSessionRef !== undefined && id !== this.expectedSessionRef) throw authority('grok resume returned a different session id');
     this.sessionRef = id;
-    this.projection = new GrokProjection(id);
+    this.projection = new GrokProjection(id, this.observation, this.servers);
   }
-  bind(raw: RawAcpSession): void {
-    this.raw = raw;
-  }
+
   record(record: AcpRecord): void {
     if (this.halted !== undefined) return;
-    try {
-      this.projection?.consume(record, (event) => this.queue.push(event), (turn) => this.turnEnded(turn));
-    } catch (error) {
-      this.fail(error);
-      this.halted = this.failure;
-      throw error;
-    }
+    try { this.projection?.consume(record, event => this.queue.push(event), turn => this.turnEnded(turn)); }
+    catch (error) { this.fail(error); this.halted = this.failure; throw error; }
   }
+
   private turnEnded(turn: GrokTurnOutcome): void {
-    if (!this.active) {
-      this.fail(infrastructure('grok reported a turn end with no turn open'));
-      return;
-    }
+    if (!this.active) { this.fail(infrastructure('grok reported a turn end with no turn open')); return; }
     this.held = undefined;
     this.projection?.endSdkTurn();
     const cancelledBySdk = this.interruptRequested || this.stopping;
     this.active = false;
     this.interruptRequested = false;
     this.turnWaiters.settleAll();
-    if (turn.kind === 'failed')
+    if (turn.kind === 'failed') {
       this.fail(new RuntimeExecutionFailure({
-        phase: 'run',
-        retry: turn.failure === 'rate_limited' ? 'retryable' : 'non-retryable',
-        reason: turn.reason,
-        // A class OAR took from error text is not structured evidence (docs/spec.md runtime failure class).
-        failure: { class: turn.fromText ? 'unknown' : turn.failure },
+        phase: 'run', retry: turn.failure === 'rate_limited' ? 'retryable' : 'non-retryable',
+        reason: turn.reason, failure: { class: turn.fromText ? 'unknown' : turn.failure },
       }));
-    // Grok 1.0.52 calls no model after the refusal, so the turn did not do the work. A `reject_once` answer ends it the same way.
-    else if (turn.kind === 'aborted' && !cancelledBySdk)
-      this.fail(new RuntimeExecutionFailure({ phase: 'run', retry: 'non-retryable', reason: PERMISSION_STOP_REASON }));
-    else this.queue.push({ type: 'turn_end' });
-  }
-  fail(error: unknown): void {
-    this.failure ??= isRuntimeExecutionFailure(error)
-      ? error
-      : infrastructure(error instanceof Error ? error.message : 'grok runtime failed');
-    this.flushPendingUsage();
-    this.queue.end();
-    void this.close().catch(() => {});
-  }
-  exited(): void {
-    if (!this.stopping) {
-      this.fail(infrastructure('grok agent exited', { class: this.exitedOnItsOwn ? 'runtime_exited' : 'unknown' }));
+    } else if (turn.kind === 'aborted' && !cancelledBySdk) {
+      this.fail(this.runError(PERMISSION_STOP_REASON));
+    } else {
+      this.queue.push({ type: 'turn_end' });
     }
   }
-  get events(): AsyncIterable<AgentEvent | MessageDraftDelta> {
-    const self = this;
-    return (async function* () {
-      try {
-        for await (const event of self.queue) yield event;
-      } catch (error) {
-        self.fail(error);
-        throw self.failure;
-      }
-      if (self.failure) throw self.failure;
-    })();
-  }
-  get capabilities() { return { images: this.raw?.capabilities.images === true }; }
 
   async prompt(input: string, images?: readonly RuntimeInputImage[]): Promise<void> {
     if (!this.raw) throw infrastructure('grok session is not open');
-    requireImageInput(images, this.capabilities.images);
+    this.requireImages(images);
     if (this.active) throw infrastructure('grok turn is already active');
     this.active = true;
     const inputId = randomUUID();
     this.projection?.beginSdkTurn(inputId);
-    // Marked from the first await: an interrupt in the same tick must not cancel a Grok turn OAR adopted meanwhile.
     const sending = this.send(this.raw, input, { inputId, images });
     this.sending = sending;
-    try {
-      await sending;
-    } catch (error) {
-      this.active = false;
-      this.projection?.endSdkTurn();
-      throw error;
-    } finally {
-      this.sending = undefined;
-    }
+    try { await sending; }
+    catch (error) { this.active = false; this.projection?.endSdkTurn(); throw error; }
+    finally { this.sending = undefined; }
   }
+
   private async send(raw: RawAcpSession, input: string, options: RuntimeInputOptions & { inputId: string }): Promise<void> {
     const grokTurnsClosed = this.projection?.grokTurnsClosed;
     let result = await raw.prompt(input, options);
-    // OAR adopted a turn Grok runs on its own and refuses the prompt as busy: hold it until that turn closes.
-    // A Grok turn that closed while the busy answer was in flight still holds: the drain then sends it at once.
     if (result.response.body.code === 'busy' && (this.projection?.grokTurnOpen === true || this.projection?.grokTurnsClosed !== grokTurnsClosed)) {
       result = await raw.queue(input, options);
       if (result.response.body.kind === 'accepted') this.held = options.inputId;
     }
     if (result.response.body.kind !== 'accepted') throw infrastructure(result.response.body.reason ?? 'grok prompt refused');
   }
+
   async followUp(task: RuntimeTaskInput): Promise<void> {
     if (typeof task.instruction !== 'string') throw new PolicyUnsupportedError('grok requires a string instruction');
     if ((task.modelId !== undefined && task.modelId !== this.model) || (task.effort !== undefined && task.effort !== this.effort)) {
@@ -517,71 +424,27 @@ class GrokSession implements Session {
     }
     await this.prompt(task.instruction, task.images);
   }
-  async steer(): Promise<void> {
-    // The bridge exposes no Grok steer: OAR's `_x.ai/interject` steer is not qualified for the SDK.
-    throw new SteerUnsupportedError('grok', 'grok cannot inject into an active turn');
-  }
+
+  async steer(): Promise<void> { throw new SteerUnsupportedError('grok', 'grok cannot inject into an active turn'); }
+
   async interrupt(): Promise<void> {
     if (!this.raw || !this.active) return;
     this.interruptRequested = true;
     if (this.sending !== undefined) {
       await this.sending.catch(() => {});
-      // A refused prompt opened no turn; a directly accepted one may already have ended.
-      if (!this.active) {
-        this.interruptRequested = false;
-        return;
-      }
+      if (!this.active) { this.interruptRequested = false; return; }
     }
     if (this.held !== undefined) {
-      // Taken back before the drain sends it, no prompt for this task reaches Grok; once sent, it is cancelled below.
       if (!this.raw.withdraw) throw infrastructure('grok session cannot take held input back');
       const withdrawn = await this.raw.withdraw(this.held);
-      if (withdrawn.response.body.kind === 'accepted') {
-        this.turnEnded({ kind: 'aborted' });
-        return;
-      }
+      if (withdrawn.response.body.kind === 'accepted') { this.turnEnded({ kind: 'aborted' }); return; }
       this.held = undefined;
-      // The drained turn may already have ended; an abort now would reach a Grok turn adopted after it.
       if (!this.active) return;
     }
     const waiter = this.turnWaiters.wait();
-    // Grok already ended the task's prompt and runs another one; the session-wide cancel would stop that one instead (#1942).
-    const ended = this.projection?.sdkPromptSuperseded === true ? waiter.settled : oarCancelSettled(this.raw.abort(), waiter.settled, 'grok');
     try {
-      await raceDeadline(ended, this.interruptMs, () => infrastructure('grok interrupt timed out'));
-    } catch (error) {
-      this.fail(error);
-      throw error;
-    } finally {
-      waiter.release();
-    }
-  }
-  async close(): Promise<void> {
-    this.stopping = true;
-    await this.closeOnce.run(async () => {
-      try {
-        try {
-          await this.raw?.dispose();
-        } catch (error) {
-          // A failed reap of Grok's terminal trees is always reported: a later close retries it.
-          if (!this.failure || isRuntimeDisposalFailure(error)) throw error;
-        } finally {
-          await this.child?.dispose();
-          await this.scratch.release();
-        }
-      } finally {
-        // The cancelled prompt answer can follow the cancel; end the consumer only after disposal drained stdout.
-        this.flushPendingUsage();
-        this.queue.end();
-      }
-      this.raw = undefined;
-      this.projection = undefined;
-      this.child = undefined;
-    });
-  }
-  private flushPendingUsage(): void {
-    this.projection?.flushChildren(event => this.queue.push(event));
-    const usage = this.projection?.takePendingUsage();
-    if (usage) this.queue.push(usage);
+      const ended = this.projection?.sdkPromptSuperseded === true ? waiter.settled : oarCancelSettled(this.raw.abort(), waiter.settled, 'grok');
+      await this.interruptActive(ended);
+    } finally { waiter.release(); }
   }
 }

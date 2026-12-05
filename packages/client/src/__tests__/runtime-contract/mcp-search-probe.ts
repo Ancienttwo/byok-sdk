@@ -331,7 +331,8 @@ async function probe(options: ProbeOptions, scenario: Scenario) {
       // Capture the SDK's real per-Attempt context without substituting its liveness authority.
       const prepare = adapter.prepare.bind(adapter);
       vi.spyOn(adapter, 'prepare').mockImplementation(async input => {
-        const args = input.mcpServers?.[MCP_HUB_SERVER_NAME]?.args;
+        const hubServer = input.mcpServers?.[MCP_HUB_SERVER_NAME];
+        const args = hubServer !== undefined && !('url' in hubServer) ? hubServer.args : undefined;
         if (args?.[0] === hubTrace || args?.[0] === hubBin) helperArgs = args;
         const prepared = await prepare(input);
         if (prepared.kind !== 'prepared' || args === undefined || args !== helperArgs) return prepared;

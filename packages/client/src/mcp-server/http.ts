@@ -80,7 +80,7 @@ export function createMcpHttpServer(options: McpHttpServerOptions): McpHttpServe
   const idleTimeoutMs = positiveInteger(options.idleTimeoutMs ?? 15 * 60_000, 'idleTimeoutMs');
   const maxInFlight = positiveInteger(options.maxInFlight ?? 64, 'maxInFlight');
   positiveInteger(options.maxOutboundFrameBytes ?? MCP_MAX_FRAME_BYTES, 'maxOutboundFrameBytes');
-  if (options.tools.length === 0 || new Set(options.tools.map(tool => tool.name)).size !== options.tools.length) {
+  if ((options.tools.length === 0 && !options.allowEmptyTools) || new Set(options.tools.map(tool => tool.name)).size !== options.tools.length) {
     throw new TypeError('HTTP MCP requires a nonempty list of uniquely named tools');
   }
   const sessions = new Map<string, Session>();

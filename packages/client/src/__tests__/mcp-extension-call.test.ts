@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { observeMcpServer, type McpToolsetServerObservation } from '../mcp';
+import { observeMcpServer, type McpToolsetServerObservation } from '../mcp/observation';
 import { BYOK_PI_MCP_CONFIG_PATH } from '../adapters/pi/mcp-config';
 
 /**

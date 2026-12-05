@@ -9,7 +9,7 @@ import {
   preparedToolSurfaceObservationDigest,
   type InputPreparationToolV1,
 } from '../input-preparation.js';
-import type { McpStdioServerConfig } from '../types.js';
+import { isMcpHttpServerConfig, type McpStdioServerConfig } from '../types.js';
 import type { McpToolsetServerObservation } from '../mcp/observation.js';
 import { bindMcpToolsetServerObservation } from '../mcp/observation.js';
 import { projectMcpTools, qualifiedMcpToolName, type McpToolProjection } from '../mcp/projection.js';
@@ -214,6 +214,13 @@ export async function resolvePreparedToolBinding(
       );
     }
     for (const [serverName, server] of Object.entries(toolset.mcpServers)) {
+      if (isMcpHttpServerConfig(server)) {
+        return refuse(
+          'unsupported_input',
+          'required_toolset_http_server',
+          `prepared inputs require stdio MCP servers for MCP toolset ${JSON.stringify(toolsetId)}`,
+        );
+      }
       servers.set(serverName, {
         toolsetId,
         // Reduced to `{command, args}`, exactly as `TaskRunner` projects it:

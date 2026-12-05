@@ -138,7 +138,8 @@ function setup(adapters: RuntimeAdapter[] = [new FixtureAdapter()], extra: Parti
   return { runner, startControl, connectControl, proof, daemonState, registry, mixed, storeDir, configure, receipts, sent, probe, offer, cancel };
 }
 
-async function connectHub(spec: McpStdioServerConfig) {
+async function connectHub(spec: import('../types').McpServerConfig) {
+  if ('url' in spec) throw new Error('expected stdio hub server');
   const transport = new StdioClientTransport({ command: spec.command, args: [...spec.args!], stderr: 'pipe' });
   let stderr = '';
   transport.stderr?.on('data', chunk => { stderr += String(chunk); });
@@ -154,7 +155,8 @@ async function connectHub(spec: McpStdioServerConfig) {
   };
 }
 
-async function readContext(server: McpStdioServerConfig): Promise<McpHubContext> {
+async function readContext(server: import('../types').McpServerConfig): Promise<McpHubContext> {
+  if ('url' in server) throw new Error('expected stdio hub server');
   const file = server.args!.at(-1)!;
   if (process.platform !== 'win32') expect((await stat(file)).mode & 0o777).toBe(0o600);
   return JSON.parse(await readFile(file, 'utf8'));
@@ -185,9 +187,11 @@ it('projects mixed tools and proves the sealed cwd, filtered env, inner authoriz
     expect(mcpToolApprovals).toEqual({ native: ['other'] });
     expect(mcpToolsetTools?.byoktools?.tools.map(tool => tool.name)).toEqual(['tool_search', 'call_tool']);
     const spec = mcpServers!.byoktools!;
+    if ('url' in spec) throw new Error('expected stdio hub server');
     const context = await readContext(spec);
     expect(spec.args).toEqual([hubBin, expect.stringContaining('byoktools-context.json')]);
     const innerSpec = context.binding.mcpServers.inner!;
+    if ('url' in innerSpec) throw new Error('expected stdio inner server');
     const innerFile = innerSpec.args!.at(-1)!;
     if (process.platform !== 'win32') expect((await stat(innerFile)).mode & 0o777).toBe(0o600);
     const innerNonce = reservedMcpToken(innerSpec);
@@ -298,7 +302,8 @@ it('freezes the catalog across hub restart and reload, then uses a fresh snapsho
   const changed = path.join(storeDir, 'changed.json');
   await writeFile(changed, JSON.stringify({ pages: [[replyTool]] }));
   const { inner: old } = mixed.get('host')!.mcpServers;
-  registry.reload({ ...Object.fromEntries(mixed), host: { exposure: 'search', mcpServers: { inner: { ...old!, args: [inner, changed, old!.args![2]!] } } } }, registry.status().revision);
+  if (!old || 'url' in old) throw new Error('expected stdio inner server');
+  registry.reload({ ...Object.fromEntries(mixed) as Record<string, import('../types').McpToolsetConfig>, host: { exposure: 'search', mcpServers: { inner: { ...old, args: [inner, changed, old.args![2]!] } } } }, registry.status().revision);
   const restarted = await connectHub(spec);
   expect(JSON.stringify(await restarted.search())).toContain('inner');
   expect((await receipts()).filter(entry => entry.method === 'tools/list')).toHaveLength(1);
@@ -309,7 +314,8 @@ it('freezes the catalog across hub restart and reload, then uses a fresh snapsho
   await retiring;
   await offer('new-attempt');
   const next = await readContext(adapter.input!.mcpServers!.byoktools!);
-  expect(next.binding.mcpServers.inner?.args?.[1]).toBe(changed);
+  const nextInner = next.binding.mcpServers.inner;
+  expect(nextInner && !('url' in nextInner) ? nextInner.args?.[1] : undefined).toBe(changed);
   expect(next.binding.attemptId).not.toBe(firstContext.binding.attemptId);
   expect(await active(firstContext.contextToken)).toBe(false);
   expect(await active(next.contextToken)).toBe(true);
@@ -353,7 +359,7 @@ it('retires the spilled token before retrying the same task ID after a claim jou
   const adapter = new FixtureAdapter();
   let previous: McpHubContext | undefined;
   const prepare = adapter.prepare.bind(adapter);
-  let helper: McpStdioServerConfig;
+  let helper: import('../types').McpServerConfig;
   vi.spyOn(adapter, 'prepare').mockImplementation(input => {
     helper = input.mcpServers!.byoktools!;
     return prepare(input);
@@ -507,7 +513,8 @@ it('skips version mismatches and the durable lane in auto, and admits a direct-o
   expect(sent.at(-1)?.payload).toMatchObject({ reason: expect.stringContaining('conflicts with the search hub name') });
   expect(probe).not.toHaveBeenCalled();
   await offer();
-  expect(selected.input?.mcpServers?.byoktools?.args?.[0]).toBe(hubBin);
+  const byoktools = selected.input?.mcpServers?.byoktools;
+  expect(byoktools && !('url' in byoktools) ? byoktools.args?.[0] : undefined).toBe(hubBin);
   expect(old.startCalls).toHaveLength(0);
   expect(detectDurable).not.toHaveBeenCalled();
   await cancel();

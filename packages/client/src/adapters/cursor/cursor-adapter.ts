@@ -1,13 +1,14 @@
 import type { spawn as nodeSpawn } from 'node:child_process';
-import { bindVerifiedDetection, registerAdmissionDetect, takeVerifiedDetection } from '../../runtime-detection.js';
-import { RuntimeExecutionFailure, RuntimeStartupDisposalFailure } from '../../runtime-failure.js';
+import { bindVerifiedDetection, registerAdmissionDetect } from '../../runtime-detection.js';
+import { RuntimeExecutionFailure } from '../../runtime-failure.js';
 import { assertRuntimeEnvironmentPolicy, buildRuntimeEnvironment, type RuntimeEnvironmentPolicy } from '../../runtime/environment.js';
 import { createRuntimeReaders } from '../../runtime/runtime-readers.js';
 import type { RuntimeListModelsOptions, RuntimeModelCatalog } from '../../runtime/runtime-reader-types.js';
 import { resolveRuntimeVersionPolicy, runtimeVersionDetectionFields, runtimeVersionFloorRefusal } from '../../runtime-version-policy.js';
-import { freezeRuntimeAdapterDescriptor, offerSelection, type RuntimeAdapter, type RuntimeAdapterPrepareInput,
+import { freezeRuntimeAdapterDescriptor, isMcpHttpServerConfig, offerSelection, type RuntimeAdapter, type RuntimeAdapterPrepareInput,
   type RuntimeAdapterPrepareResult, type RuntimeDetectResult, type RuntimeOperationStartInput, type RuntimeVersionPolicy, type Session } from '../../types.js';
 import type { ResolvedBin } from '../codex/resolve-bin.js';
+import { startSessionWithCleanup, verifyAdapterDetection } from '../acp-dialect.js';
 import { classifyDetectError, probeRuntimeVersion, runDetectCommand } from '../detect-outcome.js';
 import { withoutProviderCredentials } from '../provider-credential-environment.js';
 import { resolveRuntimeCommand, runtimeExecutableFields } from '../runtime-executable.js';
@@ -46,7 +47,12 @@ const reject = (reason: string) => ({ kind: 'reject' as const, reason, retryable
 function mcpRefusal(servers: RuntimeAdapterPrepareInput['mcpServers']): string | undefined {
   for (const [name, server] of Object.entries(servers ?? {})) {
     if (cursorMcpHasCredentials(server)) return CREDENTIALED_MCP;
-    if (!name || typeof server.command !== 'string' || !server.command.trim() || server.args?.some(arg => typeof arg !== 'string')) {
+    if (!name) return 'invalid Cursor Host MCP server';
+    if (isMcpHttpServerConfig(server)) {
+      if (!server.url.trim()) return 'invalid Cursor Host MCP server';
+      continue;
+    }
+    if (typeof server.command !== 'string' || !server.command.trim() || server.args?.some(arg => typeof arg !== 'string')) {
       return 'invalid Cursor Host MCP server';
     }
   }
@@ -82,7 +88,7 @@ export class CursorAdapter implements RuntimeAdapter {
   get descriptor() {
     return freezeRuntimeAdapterDescriptor({ id: 'cursor', selectionModes: ['device-default', 'adapter-model'],
       ...(this.options.model === undefined ? {} : { defaultModelModes: ['adapter-model'] }),
-      supportsEffort: true, platforms: PLATFORMS, capabilities: CURSOR_RUNTIME_CAPABILITIES,
+      supportsEffort: true, requiresMcpToolsetToolObservation: true, mcpLoopbackGateway: true, platforms: PLATFORMS, capabilities: CURSOR_RUNTIME_CAPABILITIES,
       ...(this.policy === undefined ? {} : { versionPolicy: this.policy }),
     });
   }
@@ -153,13 +159,9 @@ export class CursorAdapter implements RuntimeAdapter {
     }
     const refusal = mcpRefusal(input.mcpServers);
     if (refusal !== undefined) return reject(refusal);
-    const observed = takeVerifiedDetection<string>(this, input.detected);
-    const detected = observed === undefined ? await this.probe(false, input.signal) : input.detected;
-    if (detected === undefined) return reject('cursor installation refused: unverified detection');
-    if (detected.kind !== 'available') return reject(`cursor installation refused: ${detected.kind === 'refused' ? detected.reason : detected.kind}`);
-    const command = observed ?? takeVerifiedDetection<string>(this, detected);
-    if (command === undefined) return reject('cursor installation refused: unverified detection');
-    const { version, executableSource, versionVerdict } = detected;
+    const verified = await verifyAdapterDetection<string>(this, input.detected, () => this.probe(false, input.signal), 'cursor');
+    if (!verified.ok) return verified.rejection;
+    const { value: command, detected: { version, executableSource, versionVerdict } } = verified;
     return { kind: 'prepared', detected: { version, executableSource, versionVerdict }, operation: { start: start => {
       const actual = start.manifest.selection;
       if (actual?.mode !== selection?.mode || (actual?.mode === 'adapter-model' && actual.modelId !== offeredModel) || start.manifest.effort !== effort) {
@@ -181,15 +183,12 @@ export class CursorAdapter implements RuntimeAdapter {
     if (refusal !== undefined) throw authority(refusal);
     const acp = await import('#byok-acp-runtime');
     const session = new CursorSession(input, input.manifest.cwd, model, effort, this.interruptTimeoutMs);
-    try {
+    return startSessionWithCleanup(session, async () => {
       await session.open(acp.cursorSession, command, this.options, this.maxRetainedBytes);
       await session.prompt(input.instruction, input.images);
-      return session;
-    } catch (error) {
-      try { await session.close(); }
-      catch (disposal) { throw new RuntimeStartupDisposalFailure(() => session.close(), { cause: disposal }); }
+    }, error => {
       if (error instanceof acp.RuntimeFailureError && error.failure === 'auth') throw cursorAuthFailure();
       throw runtimeStartFailure(error, { classify: oarStartClassifier(acp), exitedOnItsOwn: session.exitedOnItsOwn, runtime: 'cursor' });
-    }
+    });
   }
 }
