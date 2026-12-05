@@ -143,7 +143,7 @@ describe("Events and watches (#2715, ADR-059 D9, D10)", () => {
     let current = view({
       connection: CONNECTED,
       credentials: { adminToken: false, editorToken: true },
-      secrets: [{ name: "FINNHUB_API_KEY", state: "missing" }],
+      secrets: [{ name: "DATA_API_KEY", state: "missing" }],
       watches: [watchRow()],
       usage: {
         projected: { checksPerDay: 79, rowWritesPerDay: 158, requestsPerDay: 79, rowWritesShare: 0.00158, requestsShare: 0.00079, warn: false },
@@ -154,11 +154,11 @@ describe("Events and watches (#2715, ADR-059 D9, D10)", () => {
     const app = await openProfile(
       watchShell(calls, () => current, (method, params) => {
         if (method === "keys.submit") {
-          current = { ...current, secrets: [{ name: "FINNHUB_API_KEY", state: "in_custody" }] };
+          current = { ...current, secrets: [{ name: "DATA_API_KEY", state: "in_custody" }] };
           return { credential: params.credential, stored: true };
         }
         if (method === "watch.putSecret") {
-          current = { ...current, secrets: [{ name: "FINNHUB_API_KEY", state: "in_worker" }] };
+          current = { ...current, secrets: [{ name: "DATA_API_KEY", state: "in_worker" }] };
           return null;
         }
         if (method === "watch.setState") {
@@ -173,17 +173,17 @@ describe("Events and watches (#2715, ADR-059 D9, D10)", () => {
     expect(app.shows("id:watches-usage-today")).toBe(true);
     expect(app.shows("id:watch-w-1 >> text:2 hits")).toBe(true);
 
-    await app.type("id:watches-secret-input-FINNHUB_API_KEY", "finnhub-secret");
+    await app.type("id:watches-secret-input-DATA_API_KEY", "data-secret");
     calls.length = 0;
-    await app.press("id:watches-secret-save-FINNHUB_API_KEY");
-    await app.waitFor("id:watches-secret-put-FINNHUB_API_KEY");
+    await app.press("id:watches-secret-save-DATA_API_KEY");
+    await app.waitFor("id:watches-secret-put-DATA_API_KEY");
     expect(sent(calls, "keys.")).toEqual([
-      { method: "keys.submit", params: { op: "watch_credential", credential: "source:FINNHUB_API_KEY", secret: "finnhub-secret" } },
+      { method: "keys.submit", params: { op: "watch_credential", credential: "source:DATA_API_KEY", secret: "data-secret" } },
     ]);
-    expect(app.shows("text:finnhub-secret")).toBe(false);
+    expect(app.shows("text:data-secret")).toBe(false);
 
-    await app.press("id:watches-secret-put-FINNHUB_API_KEY");
-    await app.waitFor("id:watches-secret-put-FINNHUB_API_KEY", { state: "gone" });
+    await app.press("id:watches-secret-put-DATA_API_KEY");
+    await app.waitFor("id:watches-secret-put-DATA_API_KEY", { state: "gone" });
 
     await app.press("id:watch-w-1-pause");
     await app.waitFor("id:watch-w-1-resume");
@@ -193,7 +193,7 @@ describe("Events and watches (#2715, ADR-059 D9, D10)", () => {
     await app.press("id:watch-w-1-remove-confirm");
     await app.waitFor("id:watch-w-1", { state: "gone" });
     expect(sent(calls, "watch.").filter((call) => call.method !== "watch.refresh")).toEqual([
-      { method: "watch.putSecret", params: { name: "FINNHUB_API_KEY" } },
+      { method: "watch.putSecret", params: { name: "DATA_API_KEY" } },
       { method: "watch.setState", params: { watchId: "w-1", state: "paused" } },
       { method: "watch.setState", params: { watchId: "w-1", state: "removed" } },
     ]);

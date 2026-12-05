@@ -10,7 +10,8 @@ import { watchTemplateDigest, type WatchTemplate } from '@byok-sdk/watch-worker/
 import { runCustody } from '../../custody/child.ts';
 import { credentialEntry, ADMIN_KEY_ENTRY, WATCH_CREDENTIAL_NAMESPACE, type CloudflareCustodyRequest } from '../../watch/custody/protocol.ts';
 import { parseCloudflareCustodyRequest, runCloudflareCustody, runCloudflareCustodyCommand } from '../../watch/custody/role.ts';
-import { FINNHUB_SECRET, WATCH_CATALOG } from '../../watch/sources.ts';
+import { jsonNumberSource } from '@byok-sdk/watch-worker';
+import { WATCH_CATALOG } from '../../watch/sources.ts';
 import { hostOffer, type ConversationWatches } from '../k8/conversation.ts';
 import { watchBindingFile, watchBindingStore, type ConnectedBinding } from './binding.ts';
 import type { AskCustody } from './custody-process.ts';
@@ -19,7 +20,16 @@ import { CLOUDFLARE_PUT_SECRET, WatchService, type WatchK8Port } from './service
 const ACCOUNT = '0123456789abcdef0123456789abcdef';
 const ADMIN_TOKEN = 'cf-admin-token-value-0123456789';
 const EDITOR_TOKEN = 'cf-editor-token-value-0123456789';
-const FINNHUB_KEY = 'finnhub-key-value-0123456789';
+const DATA_KEY = 'data-key-value-0123456789';
+/** A keyed source beside the shipped keyless one: the data-key flow a fork's own sources use. */
+const DATA_SECRET = 'DATA_API_KEY';
+const KEYED = jsonNumberSource(
+  { id: 'keyed', label: 'Keyed quote', unit: 'USD', params: { symbol: { type: 'string', maxLength: 12, description: 'Symbol' } },
+    cadence: '1m', calendar: { tz: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri'], sessions: [{ from: '00:00', to: '24:00' }], holidays: { through: 2027, dates: [] } },
+    secrets: [DATA_SECRET] },
+  { url: 'https://data.example.com/quote?symbol={symbol}', pointer: '/c', secretHeader: { header: 'X-Key', secret: DATA_SECRET } },
+);
+const CATALOG = [...WATCH_CATALOG, KEYED.descriptor];
 const TEMPLATE: WatchTemplate = { bytes: new TextEncoder().encode('export default {};'), compatibilityDate: '2026-11-25' };
 const CONFIG: WatchConfig = {
   title: 'EUR/USD above 1.2', source: { id: 'fx-rate', params: { base: 'EUR', quote: 'USD' } }, condition: { op: 'gt', value: 1.2 },
@@ -157,7 +167,7 @@ const custody: AskCustody = async request => {
   const checked = parseCloudflareCustodyRequest(JSON.parse(JSON.stringify(request)));
   requests.push(checked);
   return runCloudflareCustody(checked, {
-    secrets: secrets.scope(WATCH_CREDENTIAL_NAMESPACE), template: TEMPLATE, sourceSecrets: [FINNHUB_SECRET], fetch: world.fetch,
+    secrets: secrets.scope(WATCH_CREDENTIAL_NAMESPACE), template: TEMPLATE, sourceSecrets: [DATA_SECRET], fetch: world.fetch,
   }) as never;
 };
 const scoped = () => secrets.scope(WATCH_CREDENTIAL_NAMESPACE);
@@ -180,7 +190,7 @@ function fakeK8(rows: Watch[] = []) {
 async function service(k8 = fakeK8()) {
   const store = watchBindingStore(watchBindingFile(root));
   const watches = await WatchService.create({
-    store, binding: await store.read(), template: TEMPLATE, catalog: WATCH_CATALOG, custody, changed: () => {}, fetch: world.fetch,
+    store, binding: await store.read(), template: TEMPLATE, catalog: CATALOG, custody, changed: () => {}, fetch: world.fetch,
     // The doorbell never rings here: the reader drains when it starts and on `drain()`.
     openDoorbell: () => ({ addEventListener: () => {}, close: () => {} }),
   });
@@ -196,9 +206,11 @@ async function connected(k8 = fakeK8()) {
 }
 
 describe('catalog', () => {
-  it('is a valid catalog whose secrets are catalog secret names', () => {
+  it('ships one valid, keyless example source', () => {
     expect(checkWatchCatalog(WATCH_CATALOG)).toBe(WATCH_CATALOG);
-    expect(WATCH_CATALOG.flatMap(source => source.secrets)).toEqual([FINNHUB_SECRET]);
+    expect(WATCH_CATALOG.map(source => source.id)).toEqual(['fx-rate']);
+    expect(WATCH_CATALOG.flatMap(source => source.secrets)).toEqual([]);
+    expect(checkWatchCatalog(CATALOG)).toBe(CATALOG);
   });
 });
 
@@ -218,7 +230,7 @@ describe('Cloudflare custody role', () => {
   it('refuses to write a secret the catalog does not name, and one custody does not hold', async () => {
     await scoped().set(credentialEntry('cloudflare_editor_token'), EDITOR_TOKEN);
     await expect(custody({ op: 'put_secret', accountId: ACCOUNT, bindingId: 'abcd1234', name: 'OTHER_KEY' })).rejects.toMatchObject({ code: 'custody_request_invalid' });
-    await expect(custody({ op: 'put_secret', accountId: ACCOUNT, bindingId: 'abcd1234', name: FINNHUB_SECRET })).rejects.toMatchObject({ code: 'watch_secret_missing' });
+    await expect(custody({ op: 'put_secret', accountId: ACCOUNT, bindingId: 'abcd1234', name: DATA_SECRET })).rejects.toMatchObject({ code: 'watch_secret_missing' });
   });
 
   it('refuses requests with any field it does not know', () => {
@@ -241,10 +253,10 @@ describe('Cloudflare custody role', () => {
 describe('keys custody child', () => {
   it('stores a watch credential where the Cloudflare role reads it, and answers with its name only', async () => {
     const input = new PassThrough();
-    input.end(JSON.stringify({ op: 'watch_credential', credential: `source:${FINNHUB_SECRET}`, secret: ` ${FINNHUB_KEY} ` }));
+    input.end(JSON.stringify({ op: 'watch_credential', credential: `source:${DATA_SECRET}`, secret: ` ${DATA_KEY} ` }));
     const result = await runCustody(input, path.join(root, 'keys.db'), secrets as never);
-    expect(result).toEqual({ status: { credential: `source:${FINNHUB_SECRET}`, stored: true } });
-    expect(await scoped().get(credentialEntry(`source:${FINNHUB_SECRET}`))).toBe(FINNHUB_KEY);
+    expect(result).toEqual({ status: { credential: `source:${DATA_SECRET}`, stored: true } });
+    expect(await scoped().get(credentialEntry(`source:${DATA_SECRET}`))).toBe(DATA_KEY);
   });
 
   it('refuses a credential name outside the watch credentials', async () => {
@@ -257,7 +269,7 @@ describe('keys custody child', () => {
 describe('WatchService', () => {
   it('has no connection, no branch and no secret in the Worker before connecting', async () => {
     const { watches } = await service();
-    expect(watches.facts()).toEqual({ connection: 'none', secrets: { [FINNHUB_SECRET]: 'missing' } });
+    expect(watches.facts()).toEqual({ connection: 'none', secrets: { [DATA_SECRET]: 'missing' } });
     expect(watches.confirmable()).toEqual([]);
     expect(watches.view().connection).toEqual({ state: 'none' });
   });
@@ -283,15 +295,15 @@ describe('WatchService', () => {
 
   it('moves a data secret from missing to in_custody to in_worker, offering cloudflare_put_secret only in between', async () => {
     const { watches } = await connected();
-    expect(watches.facts().secrets[FINNHUB_SECRET]).toBe('missing');
-    await scoped().set(credentialEntry(`source:${FINNHUB_SECRET}`), FINNHUB_KEY);
+    expect(watches.facts().secrets[DATA_SECRET]).toBe('missing');
+    await scoped().set(credentialEntry(`source:${DATA_SECRET}`), DATA_KEY);
     await scoped().set(credentialEntry('cloudflare_editor_token'), EDITOR_TOKEN);
     await watches.credentialsChanged();
-    expect(watches.facts().secrets[FINNHUB_SECRET]).toBe('in_custody');
+    expect(watches.facts().secrets[DATA_SECRET]).toBe('in_custody');
     expect(watches.confirmable().map(spec => spec.action)).toEqual([CLOUDFLARE_PUT_SECRET]);
-    await watches.putSecret(FINNHUB_SECRET);
-    expect(world.workerSecrets.get(FINNHUB_SECRET)).toBe(FINNHUB_KEY);
-    expect(watches.facts().secrets[FINNHUB_SECRET]).toBe('in_worker');
+    await watches.putSecret(DATA_SECRET);
+    expect(world.workerSecrets.get(DATA_SECRET)).toBe(DATA_KEY);
+    expect(watches.facts().secrets[DATA_SECRET]).toBe('in_worker');
     expect(watches.confirmable()).toEqual([]);
     await watches.close();
   });
@@ -445,13 +457,13 @@ describe('WatchService', () => {
   it('disconnects: custody deletes the tokens and the admin key, the Host deletes its record and inbox key', async () => {
     const { watches, k8 } = await connected();
     await scoped().set(credentialEntry('cloudflare_editor_token'), EDITOR_TOKEN);
-    await scoped().set(credentialEntry(`source:${FINNHUB_SECRET}`), FINNHUB_KEY);
+    await scoped().set(credentialEntry(`source:${DATA_SECRET}`), DATA_KEY);
     await watches.disconnect();
     await expect(readFile(watchBindingFile(root))).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await scoped().has(ADMIN_KEY_ENTRY)).toBe(false);
     expect(await scoped().has(credentialEntry('cloudflare_editor_token'))).toBe(false);
     // The owner's data secret stays theirs for the next connection.
-    expect(await scoped().has(credentialEntry(`source:${FINNHUB_SECRET}`))).toBe(true);
+    expect(await scoped().has(credentialEntry(`source:${DATA_SECRET}`))).toBe(true);
     expect(watches.facts().connection).toBe('none');
     expect(k8.offers).toBeGreaterThan(1);
     await watches.close();
