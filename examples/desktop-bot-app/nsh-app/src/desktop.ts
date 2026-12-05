@@ -334,18 +334,24 @@ const KEYCAPS: Readonly<Record<"macos" | "other", Keycaps>> = {
  */
 export const showsInWindowAppMenu = (): boolean => platform.os !== "macos";
 
+/** The height of the window's title bar where the app draws it on macOS: the column tops' 52 pt (`h-13`). */
+export const MAC_TITLE_BAR_HEIGHT = 52;
+
 /**
- * The main window's title bar attributes (Owner decision 4, #2704). On Windows the title bar is hidden and the app
- * draws its own row (`WindowTitleBar`) under NSH's caption buttons: NSH `2964346` attaches no Win32 menu bar to a
- * window whose caption is the app's (nsh-platform-windows `chrome.rs` `show_menu_bar`), yet still matches every
- * application menu shortcut against the menu it keeps (`chrome.rs` `shortcut`), Ctrl+Q and Ctrl+W included
- * (docs/researches/2026-12-04-nsh-windows-menu-bar.md). macOS and Linux keep the system title bar.
+ * The main window's title bar attributes (#2704 Owner decision 4; unified title bar, owner 2026-12-05). On macOS and
+ * Windows the title bar is hidden and the column tops are the window's title bar (`ColumnHeader`): on macOS the traffic
+ * lights sit inline at the sidebar's top, centered in its 52 pt row; on Windows NSH's caption buttons sit at the top
+ * right and NSH `2964346` attaches no Win32 menu bar to a window whose caption is the app's (nsh-platform-windows
+ * `chrome.rs` `show_menu_bar`), yet still matches every application menu shortcut against the menu it keeps
+ * (`chrome.rs` `shortcut`), Ctrl+Q and Ctrl+W included (docs/researches/2026-12-04-nsh-windows-menu-bar.md). Linux
+ * keeps the system title bar.
  */
 export function mainWindowChrome(os: string = platform.os): Partial<WindowAttributes> {
+  if (os === "macos") return { titleBar: { style: "hidden", height: MAC_TITLE_BAR_HEIGHT } };
   return os === "windows" ? { titleBar: { style: "hidden" } } : {};
 }
 
-/** Whether the app draws the main window's title bar row itself (Windows). Components ask this, never `platform`. */
+/** Whether the app draws the main window's title bar itself (macOS, Windows). Components ask this, never `platform`. */
 export const drawsOwnTitleBar = (): boolean => mainWindowChrome().titleBar?.style === "hidden";
 
 /** A keystroke as the platform writes it: `⇧⌘K` on macOS, `Ctrl+Shift+K` elsewhere. */
@@ -448,7 +454,7 @@ export function installDesktopShell(win: WindowRef | null): () => void {
     minSize: { width: 840, height: 560 },
     // Mica on Windows (DESIGN.md §20). Set before the first window opens: only a window being made takes a backdrop.
     backdrop: windowBackdrop(),
-    // Windows: the app's own title bar row, so no Win32 menu bar duplicates the sidebar's `…` (#2704).
+    // macOS and Windows: the column tops are the title bar (`ColumnHeader`); on Windows no Win32 menu bar (#2704).
     ...mainWindowChrome(),
   });
   const stopClose = win.on("closePress", () => {

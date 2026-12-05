@@ -432,6 +432,8 @@ test('a platform family is selected only by a path it owns', () => {
     'nsh-app/assets/tray/tray.png',
     'nsh-app/assets/tray/trayTemplate@2x.png',
     'nsh-app/assets/tray/trayTemplate.svg',
+    'nsh-app/assets/icons/settings.svg',
+    'nsh-app/assets/icons/LICENSE',
     'nsh-app/ext/byok-nsh-adapter/Cargo.toml',
     'nsh-app/ext/byok-nsh-adapter/Cargo.lock',
     'nsh-app/ext/byok-nsh-adapter/rust-toolchain.toml',
@@ -439,6 +441,8 @@ test('a platform family is selected only by a path it owns', () => {
     'scripts/nsh-pin.json',
     'scripts/nsh.mjs',
     'scripts/nsh.test.mjs',
+    'scripts/sync-icons.mjs',
+    'scripts/sync-icons.test.mjs',
   ]) {
     const impact = selectImpact([`examples/desktop-bot-app/${path}`]);
     assert.deepEqual(impact.families, ['desktop'], path);
@@ -448,6 +452,7 @@ test('a platform family is selected only by a path it owns', () => {
     'examples/desktop-bot-app/nsh-app/ext/other/x.rs',
     'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/build.rs',
     'examples/desktop-bot-app/nsh-app/assets/tray/other.svg',
+    'examples/desktop-bot-app/nsh-app/assets/icons/Other.png',
     'examples/desktop-bot-app/nsh-app/other.json',
     'examples/desktop-bot-app/scripts/other.json',
   ]) {

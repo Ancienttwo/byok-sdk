@@ -143,6 +143,19 @@ export function focusRingClass(): string {
   return FOCUS_RING_CLASSES[platformLook()];
 }
 
+const FOCUS_WITHIN_BORDER_CLASSES: Readonly<Record<PlatformLook, string>> = {
+  macos: "focus-within:border-ring",
+  windows: "focus-within:border-foreground",
+};
+
+/**
+ * A box whose text or button has the focus takes the focus color on its own border, without a ring around it: the
+ * composer's box, which the caret already marks, as in the Claude app.
+ */
+export function focusWithinBorderClass(): string {
+  return FOCUS_WITHIN_BORDER_CLASSES[platformLook()];
+}
+
 /** A toggle switch's parts, and whether the state word (On / Off) sits before the track. */
 export interface SwitchLook {
   readonly track: string;

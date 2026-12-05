@@ -7,16 +7,16 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
 ## 1. Target Platforms & Interaction Posture
 
 - **Supported targets**: Desktop only — **macOS** (AppKit), **Windows**, **Linux** (GTK4). Mobile and TUI targets are out of scope for this app.
-- **Window constraints**: Minimum comfortable content baseline `840 × 560` pt. The shell (§16) is a `240` pt sidebar (`w-60`), the conversation (absorbs surplus), and a `280` pt inspector (`w-70`) that collapses when the window narrows below `1100` pt.
+- **Window constraints**: Minimum comfortable content baseline `840 × 560` pt. The shell (§16) is a sidebar (`240` pt at first, dragged between `200` and `400`), the conversation (absorbs surplus, at least `360`), and an inspector (`360` pt at first, dragged between `320` and `640`; its Widen button sets `640` and back) that collapses when the window narrows below `1100` pt. The columns are NSH `ResizablePanelGroup` panels (`App.tsx`); a drag of a column's inner edge resizes it, and the widths are kept on the device (`src/features/shell/paneWidths.ts`, `Storage` key `pane-widths`).
 - **Input & focus**: Pointer and keyboard first.
   - Every clickable control shows an intentional hover wash and pressed response without layout shift.
   - Every focusable control exposes a clear `focus-visible:` ring using `ring-ring` / `ring-offset-background`.
   - Default cursor on buttons (never `cursor-pointer` on application action buttons); `cursor-pointer` is reserved strictly for URL links.
   - Dialogs, alert dialogs, sheets, menus, and popovers dismiss on `Escape` and manage focus cleanly.
 - **Desktop density scale**:
-  - `sm` (compact toolbars / inline badges): `24` pt height (`h-6`), compact horizontal padding (`px-2.5`), `12` pt text (`text-xs`), `14` pt icons.
-  - `md` (default desktop controls): `32` pt height (`h-8`), `px-3`, `14` pt body text (`text-sm`), `16` pt icons.
-  - `lg` (prominent actions / primary composers): `36` pt height (`h-9`), `px-4`, `14`–`16` pt text, `16` pt icons.
+  - `sm` (compact toolbars / inline badges): `24` pt height (`h-6`), compact horizontal padding (`px-2.5`), `12` pt text (`text-xs`), `16` pt icons; an `sm` icon button is `28` pt square.
+  - `md` (default desktop controls): `32` pt height (`h-8`), `px-3`, `14` pt body text (`text-sm`), `20` pt icons.
+  - `lg` (prominent actions / primary composers): `36` pt height (`h-9`), `px-4`, `14`–`16` pt text, `24` pt icons. The icons are Lucide's (ISC) stroke SVGs, vendored in `assets/icons` because NSH ships only files inside the app and kept byte-equal to the pinned `lucide-static` devDependency (`bun run icons:sync`, checked by `scripts/sync-icons.test.mjs`). `Icon` draws one as a template `Image` tinted by the caller's `text-*` classes (turned into `tint-*`), so an icon always takes the color of the label beside it (owner 2026-12-05: text glyphs such as ⚙ were too small and blurry to read). Status marks inside text (`Badge`, runtime and task status) stay text glyphs: they are part of the label.
   - List rows: `28`–`36` pt comfortable desktop rhythm.
 
 ---
@@ -32,7 +32,7 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
   | `card` | `radius` `14` pt | `windows-radius` `8` pt | `Card`, `Surface`, `Disclosure`, `Empty`, `Dialog`, `Popover`, `Menu`, `Select` popup, `Toast` |
   | `control` | `radius-control` `10` pt | `windows-radius-control` `4` pt | `md` / `lg` buttons and icon buttons, `Input`, `Textarea`, `Select` trigger, segmented-control track |
   | `inner` | `radius-inner` `8` pt | `windows-radius-inner` `4` pt | compact `sm` buttons, segmented-control thumb and tabs, `ListItem`, menu / select rows, `Disclosure` trigger, `Tooltip` |
-  | `composer` | `radius-composer` `20` pt | `windows-radius-composer` `12` pt | message input (`Textarea variant="composer"`), message bubbles (`Bubble`) |
+  | `composer` | `radius-composer` `20` pt | `windows-radius-composer` `12` pt | message input frame (`Textarea variant="composer"`, its Send / Stop inside), message bubbles (`Bubble`) |
 
   The `windows-*` tokens are the Windows platform-default layer, held in the semantic file only until NSH themes take per-platform values (ADR-054 interim); `src/ui/tokens.ts` is the single place that picks a set by `platform.os`. Circular switches, badges, avatars, and progress bars use `rounded-full`; the checkbox box and skeleton bars keep `rounded-sm`.
 - **Windows (Fluent) set beyond radii** (§20): the accent (`windows-primary`, `accentClass(role)`), the focus visual
@@ -241,7 +241,7 @@ Written before `src/features/conversation/widgets/` implementation. It covers th
 | `Progress` without a value (indeterminate) | The indicator keeps a fixed third of the track and pulses (`animate-pulse`); text says that the work is in progress | `motion-reduce:animate-none`: the indicator stays still, and the text stays |
 | Tab selection in a `tabs` card | `Tabs` sliding `segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`); the blocks swap at once inside the fixed-height body | `motion-reduce:transition-none` on the label color; selection stays explicit via `accessibilityState={{ selected }}` and the semibold label |
 | Expand and link hover, press and focus | `Button` `MOTION_CLASSES.buttonPress`; `LinkText` hover opacity; both show `FOCUS_RING_CLASS` | Button transitions and press scale are off; the link's hover change is instant |
-| Detail panel opening or closing, window at least `1100` pt wide | Instant conditional mount in the inspector's Preview tab (`w-70`, §23), under its header and tabs; an inspector that was closed mounts with it and the conversation column takes the width back in the same layout pass; no slide. The panel's Close button closes it, and an inspector tab, Hide Inspector or `mod+alt+i` replaces it; the focus goes back to Expand after Close, and after Hide Inspector or `mod+alt+i` while it was inside the panel; after a tab switch while it was inside, it goes to the newly selected tab | Identical |
+| Detail panel opening or closing, window at least `1100` pt wide | Instant conditional mount in the inspector's Preview tab (§23), under its header and tabs; an inspector that was closed mounts with it and the conversation column takes the width back in the same layout pass; no slide. The panel's Close button closes it, and an inspector tab, Hide Inspector or `mod+alt+i` replaces it; the focus goes back to Expand after Close, and after Hide Inspector or `mod+alt+i` while it was inside the panel; after a tab switch while it was inside, it goes to the newly selected tab | Identical |
 | Detail panel opening or closing, window narrower than `1100` pt | `Sheet` from the right, with Escape and backdrop dismissal | The native `Sheet` settles at once |
 | The window crosses `1100` pt while the detail panel is open | Instant: the panel moves between the inspector column and the `Sheet`, keeping its tab | Identical; the `Sheet` settles at once |
 | Detail panel Chart / Data tab switch | `Tabs` sliding `segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor`; the content swaps at once | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
@@ -315,11 +315,11 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   (`inspector()`: `threads` · `profile` · `preview`, or `null` when closed; §23) and the Bot search text are separate store
   signals, so settings and back keep them.
 - **Bots mode**: left `BotList` sidebar (`w-60`): New Bot (`+`, `mod+n`: the Bot sheet, §14), Search field (`mod+f`; filters by Bot
-  name, role and agent), the Bot rows (name; second line the Host's preview of the latest row — `You: …`, the reply, Context
+  name, role and agent), the Bot rows (name on one line; then at most two lines, ending in an ellipsis, of the Host's preview of the latest row — `You: …`, the reply, Context
   cleared, Turn ended — with its time, or the Agent/model label while there is none, #2698 D1; its status glyph and pending-approvals badge, §17), and a footer with the live status pill (`HostStateBadge`) and the Settings gear (`mod+,`). On Windows and
   Linux, which show no global menu bar, a `…` button at the top of the sidebar opens the same application menu items
   (`appMenuSections`). Centre: the conversation header (Bot name, Agent pill, More menu, inspector toggle) over the
-  transcript and composer, with the Bot sheet (§14) over them. Right: the inspector (`w-70`), closed by default, toggled with `mod+alt+i`;
+  transcript, which fills the column, and the composer pinned at the column's bottom, with the Bot sheet (§14) over them. Right: the inspector, closed by default, toggled with `mod+alt+i`;
   `mod+alt+1..3` open its Threads / Profile / Preview tab (§23). It closes by itself when the window becomes narrower than
   `1100` pt and can still be opened at any width. At `1100` pt and wider a widget's Expand shows its detail panel in
   the inspector's Preview tab (§12, #2702 D11, §23), and a report's Open report its full view the same way (§22);
@@ -345,7 +345,7 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
 | Bot row hover, press and selection | `ListItem` `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`) on the selected `bg-sidebar-accent` row; the conversation swaps in only once its own `board.view` read lands | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
 | Bot search filtering | Rows mount and unmount at once (`List` keyed by Bot id); a "no match" line appears in flow | Identical |
 | More menu | `Menu` popup chrome (`MOTION_CLASSES.popupTransition`, `duration-150` fade/scale); Escape and a press outside close it and focus returns to its trigger | `motion-reduce:transition-none`: opens and closes at once |
-| Inspector open / close (button, `mod+alt+i`, auto-collapse under `1100` pt) | Instant conditional mount of the `w-70` column; the conversation column takes the width back in the same layout pass; no slide | Identical |
+| Inspector open / close (button, `mod+alt+i`, auto-collapse under `1100` pt) | Instant conditional mount of the inspector column; the conversation column takes the width back in the same layout pass; no slide | Identical |
 | Inspector tab switch | `Tabs` sliding `bg-segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor`; the tab body swaps at once | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
 | Bots ↔ Settings mode, settings page selection | Instant swap of sidebar and page (zero hidden trees); the settings nav row uses `ListItem` `interactiveColor`; the page scroll starts at the top | Identical |
 | Archive Bot… confirmation (More menu or Bot menu) | `Dialog role="alertdialog"` with `animation={dialogAnimation()}`; focus starts on Keep and returns to the More button | `dialogAnimation()` resolves to `"none"` |
@@ -435,6 +435,10 @@ HostState, Win-HostState, FirstRun.
   release page (`brand.releasePageUrl`; `ReleasePageLink`, the same one as Settings › Updates, §13), opened through
   `links.ts` only when its origin is in `brand.externalOrigins`; with no allowed page there is no link. It is the last
   Tab stop, after Technical details. Starting, restarting and a daemon halt (Try again is its answer) show no link.
+- **Gallery preview** (#2704): the screen takes the Host state it shows (`host`) and what its recovery presses call
+  (`RecoveryCalls`) as props. The app passes the live state and `LIVE_RECOVERY`; the dev Gallery's "Host State Screen"
+  card shows it for the Gallery's preview state (Starting, Restarting, Stopped, Store refused, Failed) with stand-in
+  calls, so its buttons show a notice and never restart, restore or move anything.
 - **First run**: "Choose where your Bots run", one `RadioGroup` of the installed agents (not-installed and unreported
   ones are left out and named in the footer), each row with its status glyph + label; signed-out, blocked,
   timed-out and can't-run rows are disabled with their reason as the row's second line; Pi with your own key is the
@@ -479,7 +483,9 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
   own summary, device id, task id), and "Don’t …" (reject) before the approve action. A `warning` 1 px outline marks it (`Surface tone="warningOutline"`).
   The decision runs through the same store state and `activity.approve` / `activity.reject` call as the inspector's
   Activity card (`decision.ts`), without the inspector's extra OS alert: the card is the question.
-- **Composer**: `Textarea variant="composer"` (56 pt, composer radius) and one round button that is Send (filled
+- **Composer**: `Textarea variant="composer"` (56 pt, composer radius) with one round button inside its frame at the
+  trailing bottom corner (the Textarea's `action`, #2704): the frame is a view around the borderless text and the
+  button, and rings (`focus-within:`) while either has the keyboard focus. The button is Send (filled
   `primary`, `↑`) while no Turn runs and Stop (`secondary`, `■`) while one does; Return sends (also while a Turn runs:
   the message queues), Shift-Return adds a line; a hint line under the field names the keys. Stop and Escape both cancel
   the oldest open Turn through the store's `stopSelectedTurn`; Escape first closes the topmost overlay (§16).
@@ -527,18 +533,21 @@ the real OS.
   - Surfaces (`background`, `card`, `popover`, `sidebar`) keep the semantic values on Windows: Fluent's `#f3f3f3` /
     `#202020` / `#2b2b2b` are within a few units of them, and page surfaces are named by `App.tsx` and feature pages,
     which never pick by platform.
-- **Window chrome (Windows, #2704 Owner decision 4)**: the title bar is hidden (`src/desktop.ts` `mainWindowChrome`
-  returns `titleBar: { style: "hidden" }` on Windows only; `installDesktopShell` sets it with the backdrop before the
-  first window opens). The app draws its own title bar row (`src/ui/TitleBar.tsx` `WindowTitleBar`, NSH `TitleBar`,
-  rendered by `App.tsx` while `drawsOwnTitleBar()`): as tall as the system caption (`titleBar().height`, 32 pt), the
-  window title in `text-xs text-muted-foreground` (hidden from screen readers, which hear the system's window title),
-  padded clear of the three caption buttons NSH draws at its end in Windows 11's style (138 pt, snap layouts on
-  maximize). Dragging the row moves the window, a double click maximizes it, a right click opens the window menu.
-  `installDesktopShell` keeps `backdrop: windowBackdrop()` (`"window"`, Mica, `DWMSBT_MAINWINDOW`, on Windows 11
-  22H2+); the app root and its title row are opaque `bg-background`, so Mica no longer shows (a see-through title row
-  needs the root's fill moved below it: a follow-up). No new `nsh.json` capability: the main window's attributes are
-  not gated (`nsh-core` `access.rs` `deny_window_attributes` gates only `level` and `pointerEvents`). macOS and Linux
-  keep the system title bar.
+- **Window chrome: unified title bar (macOS and Windows; #2704 Owner decision 4, owner 2026-12-05)**: the title bar is
+  hidden (`src/desktop.ts` `mainWindowChrome`: `titleBar: { style: "hidden", height: 52 }` on macOS, `{ style:
+  "hidden" }` on Windows; `installDesktopShell` sets it with the backdrop before the first window opens). Over the
+  shell there is no separate title row: the top row of each column (sidebar, page header, inspector header) is NSH's
+  `TitleBar` (`src/features/shell/ColumnHeader.tsx`), so the column tops together are the window's title bar, as in a
+  unified toolbar. On macOS the traffic lights sit inline in the sidebar's 52 pt top row (centred in it); on Windows
+  NSH's caption buttons sit at the top right of the rightmost column, with no Win32 menu bar. The bar pads itself clear
+  of the window controls it overlaps; `ColumnHeader` puts the row's own padding on a view inside it, so that padding
+  never overrides the bar's. Dragging any column top moves the window, a double click does what the system's title bar
+  does, a right click opens the window menu (Windows). A whole-window screen (Host state, onboarding) keeps one title
+  row of its own (`src/ui/TitleBar.tsx` `WindowTitleBar`, the window title in `text-xs text-muted-foreground`, hidden
+  from screen readers, which hear the system's window title). `installDesktopShell` keeps `backdrop: windowBackdrop()`
+  (`"window"`, Mica, `DWMSBT_MAINWINDOW`, on Windows 11 22H2+); the app root is opaque `bg-background`, so Mica no
+  longer shows (a follow-up). No new `nsh.json` capability: the main window's attributes are not gated (`nsh-core`
+  `access.rs` `deny_window_attributes` gates only `level` and `pointerEvents`). Linux keeps the system title bar.
 - **Menus and shortcuts (Windows)**: one table in `desktop.ts` (`KEYCAPS`, read by `shortcutLabel`) and one menu
   builder (`buildApplicationMenuItems`) map the Shortcuts board: `mod` is Ctrl, `alt` is Alt, labels read
   `Ctrl+Shift+K`, `Ctrl+Alt+I`, `Ctrl+,`, `Ctrl+Q`, `Enter` (macOS `⇧⌘K`, `⌥⌘I`, `⌘,`, `Return`). Close Window is
@@ -563,7 +572,8 @@ the real OS.
 | Notice appearing (Host state turns failed) | Mounts in flow with its screen, no slide (`none`); the screen announces it | Identical |
 | Platform-look preview switch (Gallery) | Every `tokens.ts` table swaps in place with no transition (`none`) | Identical |
 | Window backdrop | Mica stays set but the opaque app root and title row cover it; nothing animates in the app | N/A |
-| Title bar row (Windows) | Static (`none`): the title text swaps at once with the route; the caption buttons' hover and press are NSH's own | Identical |
+| Title bar (column tops; title row on whole-window screens) | Static (`none`): the title text swaps at once with the route; the window controls' hover and press are NSH's own; the traffic lights' move in and out of full screen is NSH's animation | Identical |
+| Column resize | The drag moves the columns in NSH's core frame by frame; the handle's 2 pt indicator shows `bg-ring` while hovered or dragged | Identical |
 | Drag / swipe / throw | None | N/A |
 
 ---
@@ -675,7 +685,7 @@ tokens, and reduced motion.
   Technical details stay.
 - **Node mapping** (only `src/ui`): `report_root` is the header and a vertical stack (`gap-4`); `section` is its heading
   (`role="header"`), its description in `muted-foreground`, and `Separator tone="subtle"` between sections; `grid` lays
-  its children in `columns` columns while its measured width holds two of `240` pt, else one (the inspector's `w-70`
+  its children in `columns` columns while its measured width holds two of `240` pt, else one (the inspector at its first `360` pt
   and the `Sheet`'s `w-80` are always one); `tabs` / `tab_panel` are `ui/Tabs` with the widget `tabs` look and keys, the
   selected panel kept in the store with the detail (it survives the move between inspector and `Sheet`); `narrative`
   and `callout` are `AiNarrative`; `data_block` is the block's title, its body drawn by the widget body dispatch
@@ -753,8 +763,11 @@ threads, and the owner writing into any open thread.
   It is a pressable `Card` (card radius, `border-subtle` hairline, `max-w-xl`) of fixed height: the status glyph, the
   target Bot's name and the thread title on the first line (truncated), the status and reason on the second. Pressing
   it opens the target Bot's thread. A status change swaps the glyph and text in place.
-- **Right panel** (`w-70`, closed by default, `mod+alt+i`; §16's width rule): `Tabs` **Threads** · **Profile** ·
-  **Preview**, `mod+alt+1..3`; the tab bar always shows.
+- **Right panel** (§2's widths, closed by default, `mod+alt+i`; §16's width rule): a browser-style strip in the
+  title-bar row, as the Claude app's side panel (owner 2026-12-05): `BrowserTabs` **Threads** · **Profile** · **Preview**
+  (icon + label; Threads carries the count of threads that need the user or wait for review), `mod+alt+1..3`, then
+  Widen / Narrow and Close at the right. The panel opens from the conversation or board header's panel button, which
+  hides while the panel shows; Close returns the focus to it. The Bot's name heads the Profile tab.
   - **Threads**: the shown thread's artifact carousel (§29), then the selected Bot's groups, as on All but without the
     Bot name; the current thread's row is selected.
   - **Profile**: the Bot's name and role, Role / Agent / Persona and Edit Bot… (§16), then **Activity** (§17's task
@@ -782,7 +795,8 @@ threads, and the owner writing into any open thread.
 | Thread card status change | Glyph and text swap in place; fixed height, no layout shift | Identical; status never relies on color alone |
 | Activity pill appears, changes or leaves | `Badge` mount and swap at once; polite live region announces the new text | Identical |
 | Main back button | `Button` `ghost` `sm` (`MOTION_CLASSES.buttonPress`); `main` swaps in at once | `motion-reduce:` press scale `1.0`; identical swap |
-| Right panel tab switch (`mod+alt+1..3`, the tabs) | `Tabs` sliding `bg-segmented-thumb` indicator and `Tab` `MOTION_CLASSES.interactiveColor`; the body swaps at once | `motion-reduce:transition-none` |
+| Right panel tab switch (`mod+alt+1..3`, the tabs) | `BrowserTabs` sliding raised `bg-card` indicator and `BrowserTab` `MOTION_CLASSES.interactiveColor`; the body swaps at once | `motion-reduce:transition-none` |
+| Right panel widen / narrow | The column jumps between its width and `640` pt in one layout pass; the width is kept like a drag | Identical |
 | Expand selects Preview; closing returns to the previous tab | Instant swap of the Preview body; focus rules of §12 | Identical |
 | Drag / swipe / throw | None | N/A |
 
