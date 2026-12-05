@@ -44,6 +44,12 @@ export function Composer(props: ComposerProps) {
   /** The text an Escape closed the list at: it stays closed until the text changes. */
   const dismissedAt = signal<string | null>(null);
   const pending = signal<{ actionId: string; text: string; threadId: string } | null>(null);
+  /** Counts each change of the draft (its text or target), so a send that ends late leaves a newer draft alone. */
+  let draftRevision = 0;
+  const setDraftTarget = (next: MentionTarget | null) => {
+    draftRevision += 1;
+    target.set(next);
+  };
   const command = createCommand(threadErrorText);
   cleanup(() => {
     setComposerFocused(false);
@@ -69,7 +75,7 @@ export function Composer(props: ComposerProps) {
   const choose = (chosen: MentionTarget) => {
     const current = query();
     if (current === null) return;
-    target.set(chosen);
+    setDraftTarget(chosen);
     sentTo.set(null);
     text.set(text().slice(0, current.start));
     field?.focus();
@@ -94,6 +100,7 @@ export function Composer(props: ComposerProps) {
 
   const send = async () => {
     const to = target();
+    const revision = draftRevision;
     const threadId = to?.threadId ?? props.threadId;
     const current = pending();
     const action =
@@ -110,10 +117,11 @@ export function Composer(props: ComposerProps) {
       if (text() === action.text) {
         text.set("");
       }
-      if (to !== null && target()?.threadId === to.threadId) {
+      // Only the draft that was sent loses its target: one chosen since then keeps it.
+      if (to !== null && draftRevision === revision) {
         target.set(null);
-        sentTo.set(to);
       }
+      if (to !== null) sentTo.set(to);
     }
   };
   const trySend = () => {
@@ -165,7 +173,7 @@ export function Composer(props: ComposerProps) {
               size="sm"
               accessibilityLabel={t("conversation.mention.clear", { thread: to().name })}
               onPress={() => {
-                target.set(null);
+                setDraftTarget(null);
                 field?.focus();
               }}
             />
@@ -187,13 +195,14 @@ export function Composer(props: ComposerProps) {
             disabled={disabled()}
             submitBehavior="submit"
             onChange={(e) => {
+              draftRevision += 1;
               text.set(e.value);
               if (e.value !== "") sentTo.set(null);
             }}
             onSubmit={trySend}
             onKeyPress={(e) => {
               // Backspace in an empty field takes the target away, as it would a character before the caret.
-              if (e.key === "Backspace" && text() === "" && target() !== null) target.set(null);
+              if (e.key === "Backspace" && text() === "" && target() !== null) setDraftTarget(null);
             }}
             onFocus={() => {
               focused.set(true);
