@@ -1168,6 +1168,10 @@ order, and Durable Object state is never migrated:
    Host writes the new generation into its binding record on the receipt.
 4. **Restore.** The role rewrites every non-removed watch from the Host's
    ledger, and the Host starts a reader for the new generation at cursor 0.
+   The binding record names each watch still to write together with the new
+   generation, so a failed write is retried (on refresh and on restart) and
+   never switches again. A new connection after a disconnect starts the same
+   way: its empty hub is filled from the ledger's non-removed watches.
 
 After the switch the old hub never checks again; it deletes its watch rows
 only when it is sealed with an empty inbox, and otherwise deletes nothing, so

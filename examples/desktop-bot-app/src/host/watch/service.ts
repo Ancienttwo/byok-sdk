@@ -149,6 +149,8 @@ export class WatchService {
     if (this.#port) throw new Error('Watches are already bound');
     this.#port = port;
     await this.#refreshPresence();
+    // K8 built its offer before this presence was read: a secret waiting in custody adds `cloudflare_put_secret` now.
+    await port.offerChanged();
     this.#startReader();
     // A restart after a template switch finishes writing its watches back (D5 step 4).
     if (this.#binding?.state === 'connected' && this.#binding.restoring) void this.restoreWatches().catch(() => {});
@@ -244,10 +246,15 @@ export class WatchService {
       } finally {
         await this.#refreshPresence();
       }
+      // A new Worker starts with an empty hub; the ledger still holds the watches of an earlier connection, and they are
+      // written back exactly as after a template switch (D5 step 4), so a failed write is retried on refresh and restart.
+      const ids = this.#port?.watchRows().filter(row => row.state !== 'removed').map(row => row.id) ?? [];
       await this.#write({
         state: 'connected', accountId, bindingId, url: receipt.url, scriptName: receipt.scriptName, generation: receipt.generation,
-        inboxKey, secretsInWorker: [],
+        inboxKey, secretsInWorker: [], ...(ids.length ? { restoring: ids } : {}),
       });
+      const failures = this.#port ? await this.#restore() : [];
+      if (failures.length) this.#failed(restoreFailed(failures));
       this.#startReader();
       await this.#port?.offerChanged();
     });

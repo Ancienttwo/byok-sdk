@@ -469,6 +469,36 @@ describe('WatchService', () => {
     await watches.close();
   });
 
+  it('fills a new Worker from the ledger when the owner connects again after a disconnect', async () => {
+    const rows: Watch[] = [
+      { id: WATCH_ID, botId: 'b', threadId: 'th', version: 3, config: CONFIG, state: 'active', createdAt: 1 },
+      { id: 'b'.repeat(64), botId: 'b', threadId: 'th2', version: 2, config: CONFIG, state: 'removed', createdAt: 2 },
+    ];
+    const { watches, store } = await connected(fakeK8(rows));
+    await watches.disconnect();
+    // The owner deleted the old Worker; the new one starts with an empty hub.
+    world.watches.clear();
+    await scoped().set(credentialEntry('cloudflare_admin_token'), ADMIN_TOKEN);
+    await watches.connect(ACCOUNT);
+    expect(world.watches.get(WATCH_ID)).toMatchObject({ version: 3, state: 'active' });
+    expect(world.watches.has('b'.repeat(64))).toBe(false);
+    expect(((await store.read()) as ConnectedBinding).restoring).toBeUndefined();
+    expect(watches.view().watches.every(watch => !watch.restoring)).toBe(true);
+    await watches.close();
+  });
+
+  it('offers cloudflare_put_secret after a restart when custody still holds a data secret', async () => {
+    const first = await connected();
+    await scoped().set(credentialEntry(`source:${DATA_SECRET}`), DATA_KEY);
+    await first.watches.close();
+    const k8 = fakeK8();
+    const { watches } = await service(k8);
+    expect(watches.confirmable().map(spec => spec.action)).toEqual([CLOUDFLARE_PUT_SECRET]);
+    // K8 built its offer before bind read the presence; bind asks it to rebuild.
+    expect(k8.offers).toBeGreaterThan(0);
+    await watches.close();
+  });
+
   it('keeps a refused connect from leaving a record, so the owner can retry', async () => {
     const { watches } = await service();
     await expect(watches.connect(ACCOUNT)).rejects.toMatchObject({ code: 'cloudflare_admin_token_missing' });
