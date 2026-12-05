@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "7dd4501537028d4f41c032453c2b36eb523515e7262f9b01feaef1f330b165aa"
+    "snapshotSha256": "dfa890566b89aea7c5ee943219c4e01f6586afb07dd19960fbaf56b267f5d09c"
   },
   "configFields": {
     "status": "tracked",
@@ -181,7 +181,7 @@
     {
       "id": "antigravity-print-mode-removed",
       "impact": "breaking",
-      "summary": "@byok-sdk/client AgyAdapter.accountUsage and RuntimeAdapter.accountUsage take RuntimeReadOptions again. RuntimeAccountUsageOptions, its allowPrintMode field and the print_mode_disabled reason are removed, so Antigravity quota reads always run. The local runtimes.usage request refuses an allowPrintMode field as bad_request. The qualified Antigravity CLI is 1.5.20 and the qualified Grok CLI is 1.0.97.",
+      "summary": "@byok-sdk/client AgyAdapter.accountUsage and RuntimeAdapter.accountUsage take RuntimeReadOptions again. RuntimeAccountUsageOptions, its allowPrintMode field and the print_mode_disabled reason are removed, so Antigravity quota reads always run. The local runtimes.usage request refuses an allowPrintMode field as bad_request.",
       "migration": "docs/releases/host-upgrade-next-minor.md#oar-01420-2660",
       "items": [
         "export:@byok-sdk/client#AgyAdapter",
@@ -618,6 +618,17 @@
         "export:@byok-sdk/bot-collaboration/host-kit#DRAFT_CHOICE_VALUES_MAX",
         "export:@byok-sdk/bot-collaboration/host-kit#DraftChoices",
         "export:@byok-sdk/bot-collaboration/host-kit#applyDraftChoices"
+      ]
+    },
+    {
+      "id": "pi-180-closure",
+      "impact": "breaking",
+      "acceptance": "reject",
+      "summary": "Re-prepare Pi inputs and rebind Host accounting rulings for the 1.8.0 closure. Replace removed model IDs in the pinned keys catalog. pi-durable 1.8.0 writes SQLite schema 3, so a replica written by 0.48.x or earlier (schema 2) is refused with DurableReplicaFormatError and left unchanged; it is not migrated. Settle or abandon in-flight durable executions before upgrading.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#oar-01440-and-pi-180-2748",
+      "items": [
+        "export:@byok-sdk/keys/pi-catalog#PI_MODEL_CATALOG_PI_AI_VERSION",
+        "store:pi-durable"
       ]
     }
   ],
@@ -1574,6 +1585,11 @@
       "item": "export:@byok-sdk/client/testing#setWindowsLogonRegistrySource",
       "change": "added",
       "entry": "runtime-environment-test-sources"
+    },
+    {
+      "item": "export:@byok-sdk/keys/pi-catalog#PI_MODEL_CATALOG_PI_AI_VERSION",
+      "change": "changed",
+      "entry": "pi-180-closure"
     },
     {
       "item": "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_CONTRACT",
@@ -2611,6 +2627,13 @@
       "before": "k4=1 k8=3 ddl-sha256=10c5abc21474e995",
       "after": "k4=1 k8=6 ddl-sha256=10c5abc21474e995",
       "entry": "bot-collaboration-ledger-k8-format-6"
+    },
+    {
+      "item": "store:pi-durable",
+      "change": "changed",
+      "before": "@earendil-works/pi-durable@1.7.0",
+      "after": "@earendil-works/pi-durable@1.8.0",
+      "entry": "pi-180-closure"
     }
   ]
 }

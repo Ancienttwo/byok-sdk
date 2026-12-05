@@ -2,29 +2,29 @@
   "format": "byok.vendor-source",
   "version": 1,
   "package": "@botiverse/oar",
-  "packageVersion": "0.142.0",
+  "packageVersion": "0.144.0",
   "repository": "https://github.com/botiverse/oar",
-  "commit": "7f685a68b4f8c8d9ddf3b57d8c6d3edb50546f26",
+  "commit": "a62affa10d3b56f9e1b97333830a11aa3199872f",
   "fork": {
     "repository": "https://github.com/Ancienttwo/oar",
-    "branch": "byok/0.142.0",
-    "commit": "db8df94c474a142ae8365503a205ca424ccbbf37"
+    "branch": "byok/0.144.0",
+    "commit": "da6d8306f8cfbc5ce70b4a9919a60fe77face0e7"
   },
   "release": {
     "ecosystem": "npm",
     "name": "@botiverse/oar",
-    "version": "0.142.0",
-    "integrity": "sha512-sJh+7rZ8GkDq62wPg7tTgSB8Fzszh3o9lQzvDMnbPBIBovZU+0FKSWaTrVZMePhGD/5UwoWFezjnGpvWEUWZ6A==",
-    "gitCommit": "7f685a68b4f8c8d9ddf3b57d8c6d3edb50546f26",
-    "provenance": "https://registry.npmjs.org/-/npm/v1/attestations/@botiverse%2foar@0.142.0"
+    "version": "0.144.0",
+    "integrity": "sha512-d0yzIOJgde/PdsHnvOM1lJgawWFDde0vvJVEkYDm/lPawzaF+vYQhmF/W/PmEObMA5YMYVfZMt2ZjtnfqOiiKw==",
+    "gitCommit": "a62affa10d3b56f9e1b97333830a11aa3199872f",
+    "provenance": "https://registry.npmjs.org/-/npm/v1/attestations/@botiverse%2foar@0.144.0"
   },
   "license": "Apache-2.0",
   "files": [
     {
       "path": ".github/runtime-versions.json",
       "sourcePath": ".github/runtime-versions.json",
-      "upstreamSha256": "752eb90410f220fb014dceca856ce57e54546d35dd4cf5b2802b34b97b44fe3c",
-      "vendoredSha256": "752eb90410f220fb014dceca856ce57e54546d35dd4cf5b2802b34b97b44fe3c"
+      "upstreamSha256": "48c61399b53774bed9f5503f2033b1cee1b8b6d6dae8557876e84d853d511246",
+      "vendoredSha256": "48c61399b53774bed9f5503f2033b1cee1b8b6d6dae8557876e84d853d511246"
     },
     {
       "path": "LICENSE",
@@ -169,8 +169,8 @@
     {
       "path": "contracts/records.ts",
       "sourcePath": "packages/oar/src/contracts/records.ts",
-      "upstreamSha256": "df03a13ed08b63591905dc11206e572b1645b85c5ae0c253e1b3c6516a85d283",
-      "vendoredSha256": "26545af99758d4ed0fc20e8dbec8d05c24a74897434e6f4c840760b4569e2758",
+      "upstreamSha256": "55cc1d466611c5c654738661012883d1f7c8588a735f91204ea3ca28540c405f",
+      "vendoredSha256": "ea04fa86285a1ba13e3420c4cdb443dafba4773a55a2c5d03a4ddda4efe09bc3",
       "delta": "Type only: the native RequestBody variant and the accepted, rejected and answered ResponseBody variants take an optional elided: true, set when retainedBytes removed their native payload. Comment only (#2056): FrameBody.elided and Event.elided also cover text and reasoning text emptied by the text limit."
     },
     {
@@ -188,8 +188,8 @@
     {
       "path": "contracts/runtime.ts",
       "sourcePath": "packages/oar/src/contracts/runtime.ts",
-      "upstreamSha256": "0f95993c56a2a7fac4340c57c0aeb9885da30c10e052fe1db92ff97a1d9aaa2e",
-      "vendoredSha256": "0f95993c56a2a7fac4340c57c0aeb9885da30c10e052fe1db92ff97a1d9aaa2e"
+      "upstreamSha256": "b564fc3d4fcbebf78e50008caa01e3adba89c10d1ac4dc868181a1f811bc5a90",
+      "vendoredSha256": "b564fc3d4fcbebf78e50008caa01e3adba89c10d1ac4dc868181a1f811bc5a90"
     },
     {
       "path": "contracts/session-not-found-error.ts",
@@ -200,8 +200,8 @@
     {
       "path": "contracts/session-options.ts",
       "sourcePath": "packages/oar/src/contracts/session-options.ts",
-      "upstreamSha256": "09c676849003073508f1d45b328ed7c856390d262f8ef7c2ed2c07f2a185f8a7",
-      "vendoredSha256": "53913b38256046cf9f16a015803df8743d7bc7ebcd42c2ac7ee3b56529ce66c4",
+      "upstreamSha256": "ac775e83948d23b9462dde35c54d9c829aa6c545c1dbbd67a89c92eda93da92d",
+      "vendoredSha256": "22cfd124cb242976cf1ed5e972386899c845b740cf1e16869958eee8d3f2436a",
       "delta": "Comment only (#2056): retainedBytes says text and reasoning text have their own 16 MiB retained limit, past which the oldest frames lose them; the newest frame is always whole."
     },
     {
@@ -331,8 +331,8 @@
     {
       "path": "runtimes/antigravity/options.ts",
       "sourcePath": "packages/oar/src/runtimes/antigravity/options.ts",
-      "upstreamSha256": "64f3549d811ca8eb50d72431a431b9613a662bfe6ca524c6feeeef4e6bbfa6cc",
-      "vendoredSha256": "64f3549d811ca8eb50d72431a431b9613a662bfe6ca524c6feeeef4e6bbfa6cc"
+      "upstreamSha256": "4dc2d6e4b0d4d52a849a30571782339ec7308ef17698313737c3c043fa8c12d4",
+      "vendoredSha256": "4dc2d6e4b0d4d52a849a30571782339ec7308ef17698313737c3c043fa8c12d4"
     },
     {
       "path": "runtimes/antigravity/quota.ts",
@@ -383,8 +383,8 @@
     {
       "path": "runtimes/claude/environment.ts",
       "sourcePath": "packages/oar/src/runtimes/claude/environment.ts",
-      "upstreamSha256": "8c4a1563e48181721485a9a51e8f33f854f0e0c0822b0311a43fb0fa662b6c28",
-      "vendoredSha256": "45cf7209f34a04385cf6c9aa97dad82143a5268b1338b6573e590777603f77ab",
+      "upstreamSha256": "cb52d83bb8a0e79ea9a6360e931b2b4283036a5f76ab1e3f0c889427e8ba0710",
+      "vendoredSha256": "cd93a180f43289e8e8abf19179490aca2511879cf7a2a1ef48bb6983b5ddbdff",
       "delta": "Caller-owned reader processes and explicit filtered environments. Upstream: draft D1."
     },
     {
@@ -526,8 +526,8 @@
     {
       "path": "runtimes/codex/options.ts",
       "sourcePath": "packages/oar/src/runtimes/codex/options.ts",
-      "upstreamSha256": "de000030ce8d4bd165382bf83abe424b07a4ecd97216e3755b7b67228ca03121",
-      "vendoredSha256": "de000030ce8d4bd165382bf83abe424b07a4ecd97216e3755b7b67228ca03121"
+      "upstreamSha256": "3330ba084d0952faebe98d580b2122b538bbfd7ae9e3afddfb0fb2cc5ae7ceb5",
+      "vendoredSha256": "3330ba084d0952faebe98d580b2122b538bbfd7ae9e3afddfb0fb2cc5ae7ceb5"
     },
     {
       "path": "runtimes/codex/projection.ts",
@@ -684,8 +684,8 @@
     {
       "path": "runtimes/dsh/options.ts",
       "sourcePath": "packages/oar/src/runtimes/dsh/options.ts",
-      "upstreamSha256": "cb1a9b1e7e64977ba26bdbb8e36dc9efdaaf2ff227b1c60036b4ab6dfb837cc5",
-      "vendoredSha256": "0214dda1f26fb92bdbdcf7b6fe624a7dc1cfd65c2344a7338b4113184e69bea3",
+      "upstreamSha256": "11a5608b28e9ebf83c066706f23f152dbba8f53fe70caedb947c1902c6d981bb",
+      "vendoredSha256": "b0f3a694a88260c9d43a7f6a5ab8b60eb894704b39437ff90653868ab5d90188",
       "delta": "Report the required provider/model form without echoing the rejected model value (#2408)."
     },
     {
@@ -771,8 +771,8 @@
     {
       "path": "runtimes/grok/options.ts",
       "sourcePath": "packages/oar/src/runtimes/grok/options.ts",
-      "upstreamSha256": "6c5cadaadd34626d072ab0ed79f53f911fed0dd6d037b57a64afdd06bcf7c939",
-      "vendoredSha256": "6c5cadaadd34626d072ab0ed79f53f911fed0dd6d037b57a64afdd06bcf7c939"
+      "upstreamSha256": "15dc63397a42a4eaafb528f2185a3eea91f81c41b8788e3fad8871d20c46c7e0",
+      "vendoredSha256": "15dc63397a42a4eaafb528f2185a3eea91f81c41b8788e3fad8871d20c46c7e0"
     },
     {
       "path": "runtimes/grok/session.ts",
@@ -835,8 +835,8 @@
     {
       "path": "runtimes/opencode/options.ts",
       "sourcePath": "packages/oar/src/runtimes/opencode/options.ts",
-      "upstreamSha256": "f95d183e4ad489c7a5490c589455c3079ac629f6c018de4b106991749c17ed23",
-      "vendoredSha256": "f95d183e4ad489c7a5490c589455c3079ac629f6c018de4b106991749c17ed23"
+      "upstreamSha256": "da4df85ee1050dee44fecf3e40179bd414f6785d8fdb0dfbbdb45122136bbdf3",
+      "vendoredSha256": "da4df85ee1050dee44fecf3e40179bd414f6785d8fdb0dfbbdb45122136bbdf3"
     },
     {
       "path": "runtimes/opencode/prompt-config-v2.ts",
@@ -1287,8 +1287,8 @@
     {
       "path": "shared/private-temp.ts",
       "sourcePath": "packages/oar/src/shared/private-temp.ts",
-      "upstreamSha256": "08cfbca95f8cec40afc04dfd08b3693e8d8af9c1b4124f15dbe5f08b566b66df",
-      "vendoredSha256": "08cfbca95f8cec40afc04dfd08b3693e8d8af9c1b4124f15dbe5f08b566b66df"
+      "upstreamSha256": "29f8c05c4374e7400fce34805fceebb8095a1d80fa1c0b0b67ab520d84c86823",
+      "vendoredSha256": "29f8c05c4374e7400fce34805fceebb8095a1d80fa1c0b0b67ab520d84c86823"
     },
     {
       "path": "shared/record-retention.ts",
@@ -1331,8 +1331,8 @@
     {
       "path": "shared/session-options.ts",
       "sourcePath": "packages/oar/src/shared/session-options.ts",
-      "upstreamSha256": "c69358f6d4e275065861db431f147dc288950f98cd9ff7399a683ddf89733b4a",
-      "vendoredSha256": "c69358f6d4e275065861db431f147dc288950f98cd9ff7399a683ddf89733b4a"
+      "upstreamSha256": "6111ec6c42f3186a6bc1fb0b49e6c6408b9dedcea6782c5c0e0459f39f2c9e81",
+      "vendoredSha256": "6111ec6c42f3186a6bc1fb0b49e6c6408b9dedcea6782c5c0e0459f39f2c9e81"
     },
     {
       "path": "shared/stream-json/compaction.ts",

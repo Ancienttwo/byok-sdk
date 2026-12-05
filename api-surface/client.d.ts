@@ -5964,14 +5964,14 @@ declare const RUNTIME_RELEASES: {
     };
     readonly agy: {
         readonly kind: 'vendor';
-        readonly qualifiedVersion: "1.5.20";
+        readonly qualifiedVersion: "1.5.22";
         readonly token: typeof agyVersionToken;
         readonly command: 'agy update';
         readonly reason: 'Use the Antigravity vendor installer to update the standalone CLI.';
     };
     readonly grok: {
         readonly kind: 'vendor';
-        readonly qualifiedVersion: "1.0.97";
+        readonly qualifiedVersion: "1.0.100";
         readonly token: typeof grokVersionToken;
         readonly command: 'npm install -g @xai-official/grok';
         readonly reason: 'The Grok installer writes to the user’s global Grok directory.';

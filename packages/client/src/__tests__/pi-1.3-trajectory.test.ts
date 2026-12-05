@@ -79,13 +79,13 @@ async function coreRecord(scenario: 'normal' | 'tool-error' | 'abort-tool' | 'ab
   return { events, execute, providerFrames };
 }
 
-describe('Octop T0: fixed Pi 1.7.0 emitter with synthetic model responses', () => {
+describe('Octop T0: fixed Pi 1.8.0 emitter with synthetic model responses', () => {
   it('binds the trajectory checks to the reviewed closure and installed emitter bytes', () => {
-    expect(OFFICIAL_PI_PROVENANCE).toMatchObject({ packageVersion: '1.7.0',
-      upstreamCommit: 'fb0fe823539f6d04850f6e34748c01f01f212e1f',
-      closureDigest: 'e5b5a4a2899b9aaeff0b9e27b43910f7a14bc0a365ffc9538a9288b14c6a6bc5' });
+    expect(OFFICIAL_PI_PROVENANCE).toMatchObject({ packageVersion: '1.8.0',
+      upstreamCommit: '867444aa64f64a5dd69efe74a620530fa5fd37ea',
+      closureDigest: 'c576e150e80009fd1b6d3ba0d06bdaecdb53ad26e264d469ef95aee341158c8c' });
     const root = new URL('../../node_modules/@earendil-works/pi-agent-core/', import.meta.url);
-    expect(JSON.parse(readFileSync(new URL('package.json', root), 'utf8')).version).toBe('1.7.0');
+    expect(JSON.parse(readFileSync(new URL('package.json', root), 'utf8')).version).toBe('1.8.0');
     expect(createHash('sha256').update(readFileSync(new URL('dist/agent-loop.js', root))).digest('hex'))
       .toBe('804c6b15e67f265cb1fe5f09b4e0c7a3fd502e3e5f086ae0378ca6864436b75e');
   });

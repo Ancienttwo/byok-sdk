@@ -94,7 +94,7 @@ describe('GrokAdapter detection', () => {
       kind: 'available', version: 'grok 1.0.62 (fixture)', authPresent: false,
       sessionCapabilities: { images: true, steer: false },
       executablePath: fixture, executableSource: 'config',
-      versionVerdict: { state: 'warn', qualifiedVersion: '1.0.97' },
+      versionVerdict: { state: 'warn', qualifiedVersion: '1.0.100' },
     });
   });
 
@@ -102,12 +102,12 @@ describe('GrokAdapter detection', () => {
     const home = await tempDir();
     vi.stubEnv('XAI_API_KEY', '');
     vi.stubEnv('GROK_HOME', home);
-    vi.stubEnv('FAKE_ACP_VERSION', 'grok 1.0.97 (fixture)');
+    vi.stubEnv('FAKE_ACP_VERSION', 'grok 1.0.100 (fixture)');
     expect(await adapter().detect()).toEqual({
-      kind: 'available', version: 'grok 1.0.97 (fixture)', authPresent: false,
+      kind: 'available', version: 'grok 1.0.100 (fixture)', authPresent: false,
       sessionCapabilities: { images: true, steer: false },
       executablePath: fixture, executableSource: 'config',
-      versionVerdict: { state: 'allow', qualifiedVersion: '1.0.97' },
+      versionVerdict: { state: 'allow', qualifiedVersion: '1.0.100' },
     });
     await fs.writeFile(path.join(home, 'auth.json'), 'not read');
     await fs.chmod(path.join(home, 'auth.json'), 0o000);
@@ -188,7 +188,7 @@ describe('GrokAdapter sessions', () => {
     const a = adapter();
     expect(a.descriptor).toEqual({
       id: 'grok', selectionModes: ['device-default', 'adapter-model'], supportsEffort: true, requiresMcpToolsetToolObservation: false, platforms: ['darwin', 'linux'],
-      versionPolicy: { qualifiedVersion: '1.0.97', unqualified: 'warn' },
+      versionPolicy: { qualifiedVersion: '1.0.100', unqualified: 'warn' },
       capabilities: {
         steer: false, resume: true, approvalInteractive: false, mcpToolsets: true, skills: false, messageDraft: true, preparedLane: false,
         isolation: { userInstructions: false, userOutputStyle: false, userMemory: false, userSkills: false, userHookContext: false, userMcpServers: false, sessionPersistence: false },

@@ -3,4 +3,4 @@ export {
   suggestedVersions as suggestedRuntimeVersions,
   parseSuggestedVersions as parseSuggestedRuntimeVersions,
   checkSuggestedVersion,
-} from '../../vendor/oar/7f685a6/suggested-versions.js';
+} from '../../vendor/oar/a62affa/suggested-versions.js';

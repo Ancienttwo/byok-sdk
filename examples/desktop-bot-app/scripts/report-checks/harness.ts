@@ -41,17 +41,17 @@ export const SCENARIO_REVISION: number = scenarioFile.revision;
 export const ENGINES = {
   claude: {
     model: 'claude', binEnv: 'BYOK_CLAUDE_BIN',
-    binary: 'the claude CLI (Claude Code) on the login-shell PATH, or BYOK_CLAUDE_BIN; qualified 2.1.326',
+    binary: 'the claude CLI (Claude Code) on the login-shell PATH, or BYOK_CLAUDE_BIN; qualified 2.1.336',
     credential: 'a Claude Code login (claude auth login), or ANTHROPIC_API_KEY exported by the login shell',
   },
   codex: {
     model: 'codex', binEnv: 'BYOK_CODEX_BIN',
-    binary: 'the codex CLI 0.48.0 or later on the login-shell PATH, or BYOK_CODEX_BIN; qualified 0.169.0',
+    binary: 'the codex CLI 0.48.0 or later on the login-shell PATH, or BYOK_CODEX_BIN; qualified 0.174.0',
     credential: 'a Codex login (codex login), or OPENAI_API_KEY exported by the login shell',
   },
   pi: {
     model: 'pi', binEnv: 'BYOK_PI_BIN',
-    binary: '@earendil-works/pi-coding-agent 1.7.0, installed with @byok-sdk/client, or BYOK_PI_BIN',
+    binary: '@earendil-works/pi-coding-agent 1.8.0, installed with @byok-sdk/client, or BYOK_PI_BIN',
     credential: "Pi's own provider login: ~/.pi/agent/auth.json or the provider key exported by the login shell, and defaultProvider and defaultModel in ~/.pi/agent/settings.json",
   },
 } as const;
