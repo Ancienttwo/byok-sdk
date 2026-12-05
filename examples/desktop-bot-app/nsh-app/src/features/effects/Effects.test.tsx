@@ -140,7 +140,8 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
     await app.waitFor("id:conv-card-c2");
     expect(app.shows("text:Operate Notes")).toBe(true);
     expect(app.shows("text:It acts as you in Notes, on your own screen.")).toBe(true);
-    expect(app.shows("text:Continues on the page it last saw.")).toBe(true);
+    expect(app.shows("text:Continues from the window it last saw.")).toBe(true);
+    expect(app.shows("text:Continues on the page it last saw.")).toBe(false);
     expect(app.shows("id:conv-card-c2-steps >> text:Bring Notes to the front")).toBe(true);
     expect(app.shows("text:◐ Running")).toBe(true);
     expect(app.shows("id:conv-card-c2-confirm")).toBe(false);
@@ -173,7 +174,8 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
     };
     const app = await openBot(calls, host);
     await app.waitFor("id:conv-card-c1-run");
-    expect(app.shows("text:✓ Stopped on a step")).toBe(true);
+    expect(app.shows("text:✕ Stopped on a step")).toBe(true);
+    expect(app.shows("text:✓ Stopped on a step")).toBe(false);
     expect(app.accessibility("label:Done: Open https://shop.example.com/cart")).not.toBeNull();
     expect(app.accessibility("label:Stopped here: Type “2” into e5")).not.toBeNull();
     expect(app.accessibility("label:Not run: Click element e9")).not.toBeNull();
