@@ -16,6 +16,9 @@ type BotServer = ConstructorParameters<typeof BotCollaboration>[0] & MessageServ
 /** The principal of every owner command of this Host: the one person at this device. Its last viewed positions decide `ready_for_review`. */
 export const OWNER_PRINCIPAL = 'owner';
 
+/** The HostLedger tenant this Host opens its K8 ledger under. */
+export const k8LedgerTenant = (productId: string): string => `product:${productId}`;
+
 /** The routine actions every Bot Turn is offered (#2713): a Bot schedules, edits and cancels its own routines. */
 const ROUTINE_ACTIONS = ['create_routine', 'update_routine', 'cancel_routine'] as const;
 
@@ -146,7 +149,7 @@ export class Conversation {
       return conversation;
     };
     const offer = hostOffer(options);
-    const ledger = new HostLedger(options.ledgerFile, `product:${options.productId}`, botLedgerOptions);
+    const ledger = new HostLedger(options.ledgerFile, k8LedgerTenant(options.productId), botLedgerOptions);
     let bot: BotCollaboration;
     try {
       bot = new BotCollaboration(options.server, ledger, {

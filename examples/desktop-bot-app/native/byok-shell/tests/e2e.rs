@@ -594,6 +594,187 @@ fn real_host_s1_snapshot_status_restore_roundtrip_under_temp_home() {
 }
 
 #[test]
+fn real_host_old_store_stops_once_with_store_refused_while_transient_exit_restarts() {
+    let contract = BridgeContract::load().expect("contract loads");
+
+    // 1. Real Host with a temp old-schema Host store starts once, reports stopped/storeRefused,
+    //    never enters Restarting, and leaves the old store file untouched (#2761).
+    if let Some(bundle) = try_real_host_bundle() {
+        let tmp = TempDir::new("byok-old-host-store");
+        let home = tmp.path();
+        let host_dir = host_storage_root_for(home).join("host");
+        fs::create_dir_all(&host_dir).expect("create host dir");
+        let store_path = host_dir.join("store.sqlite");
+        let fixture = app_root().join("src/host/store/fixtures/store-v2.sqlite");
+        fs::copy(&fixture, &store_path).expect("copy old-schema Host store fixture");
+        let bytes_before = fs::read(&store_path).expect("read fixture bytes");
+
+        let observed = Arc::new(Mutex::new(Vec::<SupervisedHostState>::new()));
+        let observed_ref = Arc::clone(&observed);
+        let mut cfg = HostSupervisorConfig::new(
+            real_host_spec_with_temp_home(&bundle, home),
+            contract.clone(),
+        );
+        cfg.initial_backoff = Duration::from_millis(50);
+        cfg.max_backoff = Duration::from_millis(100);
+        cfg.shutdown_grace = Duration::from_secs(5);
+
+        let supervisor =
+            HostSupervisor::new(cfg, move |s| observed_ref.lock().unwrap().push(s), || {});
+        supervisor.start();
+
+        assert!(
+            wait_until(Duration::from_secs(15), || {
+                matches!(
+                    supervisor.last_state(),
+                    Some(SupervisedHostState::Stopped {
+                        store_refused: true,
+                        ..
+                    })
+                )
+            }),
+            "real Host with old store must reach Stopped(storeRefused=true); states={:?}",
+            observed.lock().unwrap()
+        );
+
+        // Wait well past backoff to confirm no restart loop occurs.
+        thread::sleep(Duration::from_millis(300));
+
+        let history = observed.lock().unwrap().clone();
+        assert!(
+            !history
+                .iter()
+                .any(|s| matches!(s, SupervisedHostState::Restarting { .. })),
+            "refused Host store must not enter Restarting; history={history:?}"
+        );
+        let (stopped_pid, reason) = match supervisor.last_state() {
+            Some(SupervisedHostState::Stopped {
+                pid,
+                reason,
+                store_refused: true,
+            }) => (pid, reason),
+            other => panic!("expected Stopped(storeRefused=true), got {other:?}"),
+        };
+        assert!(
+            reason.contains("host-store") && reason.contains("reads only schema"),
+            "stopped reason must name host-store schema refusal, got {reason:?}"
+        );
+        for state in &history {
+            match state {
+                SupervisedHostState::Starting { pid }
+                | SupervisedHostState::Running { pid, .. }
+                | SupervisedHostState::Stopped { pid, .. } => {
+                    assert_eq!(
+                        *pid, stopped_pid,
+                        "old Host store must trigger exactly one Host start; history={history:?}"
+                    );
+                }
+                SupervisedHostState::Restarting { .. } | SupervisedHostState::Failed { .. } => {
+                    panic!("unexpected supervisor state for refused store: {state:?}");
+                }
+            }
+        }
+
+        let status = supervisor
+            .call_renderer_forwarded("status", Value::Null)
+            .expect("status RPC must succeed while stopped on refused store");
+        assert_eq!(status["state"], "stopped");
+        assert_eq!(status["storeRefused"], true);
+
+        supervisor
+            .stop()
+            .expect("stopped Host must shut down cleanly");
+
+        assert_eq!(
+            fs::read(&store_path).expect("read store after refusal"),
+            bytes_before,
+            "old Host store bytes must remain unchanged"
+        );
+        let mut entries: Vec<String> = fs::read_dir(&host_dir)
+            .expect("read host dir")
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        entries.sort();
+        assert_eq!(
+            entries,
+            vec!["store.sqlite".to_owned()],
+            "refusal must not create server.sqlite, WAL, SHM, or other files beside store.sqlite"
+        );
+    }
+
+    // 2. An ordinary transient Host exit (unexpected non-zero exit without stopped/storeRefused)
+    //    still takes the backoff restart path and spawns a replacement Host.
+    let tmp = TempDir::new("byok-transient-restart");
+    let spawns_log = tmp.path().join("spawns.log");
+    let flag = tmp.path().join("fail-once");
+    fs::write(&flag, b"1").expect("write fail-once flag");
+    let script = format!(
+        r#"
+import fs from 'node:fs';
+import readline from 'node:readline';
+fs.appendFileSync({spawns_log}, String(process.pid) + '\n');
+const flag = {flag};
+const rl = readline.createInterface({{ input: process.stdin }});
+rl.on('close', () => process.exit(0));
+rl.on('line', line => {{
+  const msg = JSON.parse(line);
+  if (msg.method === 'hello') {{
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 17 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ event: 'state', state: {{ state: 'starting', pid: process.pid }} }}) + '\n');
+    if (fs.existsSync(flag)) {{
+      fs.unlinkSync(flag);
+      setTimeout(() => process.exit(1), 20);
+      return;
+    }}
+    process.stdout.write(JSON.stringify({{ event: 'state', state: {{ state: 'running', pid: process.pid, activeWork: 0 }} }}) + '\n');
+    return;
+  }}
+  if (msg.method === 'shutdown') {{
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: null }}) + '\n');
+    process.exit(0);
+  }}
+}});
+"#,
+        spawns_log = serde_json::to_string(&spawns_log.to_string_lossy().into_owned()).unwrap(),
+        flag = serde_json::to_string(&flag.to_string_lossy().into_owned()).unwrap(),
+    );
+    let spec = write_node_script(tmp.path(), "transient-host.mjs", &script);
+    let observed = Arc::new(Mutex::new(Vec::<SupervisedHostState>::new()));
+    let observed_ref = Arc::clone(&observed);
+    let mut cfg = HostSupervisorConfig::new(spec, contract);
+    cfg.initial_backoff = Duration::from_millis(50);
+    cfg.max_backoff = Duration::from_millis(100);
+    cfg.shutdown_grace = Duration::from_secs(5);
+    let supervisor = HostSupervisor::new(cfg, move |s| observed_ref.lock().unwrap().push(s), || {});
+    supervisor.start();
+
+    assert!(
+        wait_until(Duration::from_secs(5), || {
+            matches!(
+                supervisor.last_state(),
+                Some(SupervisedHostState::Running { .. })
+            )
+        }),
+        "transient Host exit must restart and reach Running; states={:?}",
+        observed.lock().unwrap()
+    );
+    let history = observed.lock().unwrap().clone();
+    assert!(
+        history
+            .iter()
+            .any(|s| matches!(s, SupervisedHostState::Restarting { .. })),
+        "transient exit must transition through Restarting; history={history:?}"
+    );
+    let spawn_count = fs::read_to_string(&spawns_log)
+        .expect("read spawns log")
+        .lines()
+        .filter(|line| !line.is_empty())
+        .count();
+    assert_eq!(spawn_count, 2, "transient exit must spawn a replacement Host");
+    supervisor.stop().expect("clean shutdown after restart");
+}
+
+#[test]
 fn real_host_rejects_hello_version_mismatch_and_malformed_json_fail_closed() {
     let Some(bundle) = try_real_host_bundle() else {
         return;

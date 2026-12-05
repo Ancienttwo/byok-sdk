@@ -68,9 +68,9 @@ first, so the SDK can re-enter the same executable for its helpers, then serves 
 bridge and composes the Host after the shell's hello (`src/host/compose.ts`):
 
 - Before any store opens, `src/host/precheck.ts` runs `inspectDaemonStores`,
-  `inspectSqliteStore` and `inspectProviderProfileStore`. A verdict other than
-  `accepted` or `absent` stops the Host with the store and its reason.
-  Nothing is repaired automatically.
+  `inspectSqliteStore`, `inspectProviderProfileStore`, `inspectHostStore` and
+  `inspectLedger`. A verdict other than `accepted` or `absent` stops the Host
+  with the store and its reason. Nothing is repaired automatically.
 - The embedded server runs on SQLite (`<hostStorageRoot>/host/server.sqlite`) behind
   `listenLoopback`; its port is claimed once in `<hostStorageRoot>/host/loopback-port`.
 - The daemon comes from `createDaemonWithAdapters` with `createRuntimeAdapters`. Each
