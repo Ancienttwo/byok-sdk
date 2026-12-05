@@ -239,7 +239,7 @@ function choiceSubmission(store: HostStore, actionKey: string) {
 
 it('routes item actions to the question answer or widget submit path', async () => {
   const fx = await open();
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed: vi.fn() });
   const answer = vi.spyOn(fx.conversation.bot, 'answer').mockResolvedValueOnce(undefined);
   const submit = vi.spyOn(fx.conversation, 'submitWidgetAction').mockResolvedValueOnce('widget-turn');
@@ -256,7 +256,7 @@ it('routes item actions to the question answer or widget submit path', async () 
 
 it('refuses an unknown item kind or widget with invalid_params', async () => {
   const fx = await open();
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed: vi.fn() });
   const action = { botId: WRITER.id, action: 'choose', actionKey: 'choice-1', values: { choice: 'a' } };
   try {
@@ -424,7 +424,7 @@ it('keeps a reply out of the transcript when the daemon stops between its accept
 it('shows a failed Turn with the server\'s task reason, and marks a Pi background refusal (R2)', async () => {
   const fx = await open();
   const changed = vi.fn();
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }], changed });
   await service.saveBot(WRITER, checkSkills);
   // A command the view reads signals the Host's view change.
@@ -438,6 +438,7 @@ it('shows a failed Turn with the server\'s task reason, and marks a Pi backgroun
   const { result } = (await fx.server.tasks.get(fx.conversation.bot.core.intent(turnId)!.taskId))!;
   const view = await service.view({ botId: WRITER.id, threadId: null });
   expect(view.bots).toMatchObject([{ id: WRITER.id, state: 'idle' }]);
+  expect(view.deviceName).toBe('test-mac');
   // The ended Turn is newer than the owner's last view (ADR-057 D6).
   expect(view.thread).toEqual({ botId: WRITER.id, threadId: mainThreadId(WRITER.id), thread: expect.objectContaining({ origin: 'main', status: 'ready_for_review' }),
     cancellable: [], forwardTargets: [], items: [
@@ -461,7 +462,7 @@ it.each([
   const result = { turnId: 'cancelled-turn', result: 'cancelled' as const, conclusion: 'cancelled', wakePending: true as const, drainError };
   const cancel = vi.spyOn(fx.conversation.bot, 'cancelTurn').mockResolvedValueOnce(result);
   const report = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed });
   try {
     const reply = await service.cancel({ turnId: result.turnId });
@@ -480,7 +481,7 @@ it('returns the cancellation outcome without a warning when the drain succeeds',
   const result = { turnId: 'cancelled-turn', result: 'cancelled' as const };
   const cancel = vi.spyOn(fx.conversation.bot, 'cancelTurn').mockResolvedValueOnce(result);
   const report = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed });
   try {
     expect(await service.cancel({ turnId: result.turnId })).toEqual(result);
@@ -493,7 +494,7 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
   const fx = await open();
   const other = { ...WRITER, id: 'other', name: 'Other' };
   let approvals: PendingApprovals = { byBot: new Map(), byTask: new Map() };
-  const service = new ConversationService({ pendingApprovals: async () => approvals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: async () => approvals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store,
     server: fx.server, brand: { roles: [] }, agentHomes: path.join(fx.root, 'homes'), changed: vi.fn(),
     models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }] });
   try {
@@ -551,7 +552,7 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
 
 it('reads a Bot\'s memory files and last dream, and marks a MEMORY.md over the SDK limit', async () => {
   const fx = await open(), homes = path.join(fx.root, 'homes'), home = path.join(homes, WRITER.id);
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: homes, models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }], changed: vi.fn() });
   await service.saveBot(WRITER, checkSkills);
   await mkdir(path.join(home, 'notes', 'people'), { recursive: true });
@@ -576,7 +577,7 @@ it('reads a Bot\'s memory files and last dream, and marks a MEMORY.md over the S
 
 it('saves a Bot\'s dreaming opt-out, keeps it when a save omits it, and clears it (#2549)', async () => {
   const fx = await open({ models: [] });
-  const serviceOf = () => new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const serviceOf = () => new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: path.join(fx.root, 'homes'), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }], changed: vi.fn() });
   let service = serviceOf();
   try {
@@ -606,7 +607,7 @@ it('saves a Bot\'s dreaming opt-out, keeps it when a save omits it, and clears i
 
 it('answers a Bot without a home or a dream as unavailable, and refuses an unknown Bot', async () => {
   const fx = await open();
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: path.join(fx.root, 'homes'), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }], changed: vi.fn() });
   try {
     await service.saveBot(WRITER, checkSkills);
@@ -849,7 +850,7 @@ it('accepts 16 user toolsets for a Bot and refuses 17', async () => {
   // All 17 candidates are read-only for this Host, so K8 admits either selection and only the desktop limit can refuse 17.
   const candidates = Array.from({ length: 17 }, (_, index) => `toolset-${index}`);
   const fx = await open(false, candidates);
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets: () => undefined, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets: () => undefined, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }),
     models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: true, skills: false, resources: false, keyProfile: false }], changed: vi.fn() });
   try {
@@ -864,7 +865,7 @@ it('accepts 16 user toolsets for a Bot and refuses 17', async () => {
 
 it('rejects malformed skills and a missing revision on an explicit clear before checking the library', async () => {
   const fx = await open();
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }),
     models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: true, resources: false, keyProfile: false }], changed: vi.fn() });
   try {
@@ -883,7 +884,7 @@ it('keeps a Bot with resources on a model that can take them (#2713)', async () 
     { id: 'codex', label: 'Codex', runtime: 'codex', mcpToolsets: false, skills: false, resources: false, keyProfile: false },
   ];
   let has = false;
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => has, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => has, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models, changed: vi.fn() });
   try {
     expect(await service.saveBot(WRITER, checkSkills)).toBeNull();
@@ -926,7 +927,7 @@ it('reads 16 saved user toolsets for a Bot and refuses 17', async () => {
 });
 
 describe('Bot threads on the desktop (ADR-057, #2712)', () => {
-  const serviceOf = (fx: Fixture) => new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store,
+  const serviceOf = (fx: Fixture) => new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store,
     server: fx.server, brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed: vi.fn() });
   const main = mainThreadId(WRITER.id);
   const texts = (fx: Fixture, threadId: string) => fx.store.transcript(threadId).map(entry => 'text' in entry ? entry.text : entry.kind);

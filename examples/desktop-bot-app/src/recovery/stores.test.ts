@@ -38,7 +38,7 @@ it('refuses an occupied second destination before moving any source', async () =
 });
 
 it('refuses an inaccessible restore staging directory before copying or moving stores', async () => {
-  vi.mocked(readFile).mockResolvedValue('{"version":"2"}');
+  vi.mocked(readFile).mockResolvedValue('{"version":"2","at":"2026-12-01T08:30:00.000Z"}');
   vi.mocked(lstat).mockRejectedValue(Object.assign(new Error('denied'), { code: 'EACCES' }));
   await expect(restoreSnapshot({ storeDir: '/store', scratchRoot: { path: '/tmp' }, hostStorageRoot: '/app' }, '2', 's'))
     .rejects.toThrow('Cannot inspect /store.restore-s: denied');

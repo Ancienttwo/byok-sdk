@@ -3,6 +3,7 @@ import { List, Text, View } from "nsh";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import {
   activityCards,
+  boardView,
   hostReady,
   hostState,
   openSettings,
@@ -147,8 +148,8 @@ function BotActivity(props: { tasks: readonly BotTask[] }) {
 }
 
 /**
- * The device card at the bottom of the tab: the app's status and running task count from the supervisor's state (no
- * read of its own), and Details, which opens Settings › Device.
+ * The device card at the bottom of the tab: the computer's name from the board view (#2704), the app's status and
+ * running task count from the supervisor's state (no read of its own), and Details, which opens Settings › Device.
  */
 function DeviceSummary() {
   const status = () => {
@@ -162,7 +163,9 @@ function DeviceSummary() {
       <GroupHeading>{t("settings.page.device")}</GroupHeading>
       <Surface testID="activity-device" class="px-3 py-2.5 flex-row items-center gap-2.5">
         <View class="gap-0.5 flex-1">
-          <Text class="text-sm font-medium text-foreground">{t("shell.device.title")}</Text>
+          <Text class="text-sm font-medium text-foreground">
+            {boardView()?.deviceName ?? t("shell.device.title")}
+          </Text>
           <Text testID="activity-device-status" class="text-xs text-muted-foreground">
             {status()}
           </Text>

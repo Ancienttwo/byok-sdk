@@ -1,4 +1,4 @@
-import { t } from "../../i18n.ts";
+import { formatDate, t } from "../../i18n.ts";
 import { errorText } from "../../statusCopy.ts";
 import { appInfo, cleanup, resource, signal, Text, View, type ViewRef } from "nsh";
 import type { SupervisedHostState } from "../../../../src/bridge/protocol.ts";
@@ -102,7 +102,7 @@ export type RecoveryAction = "restore" | "startFresh" | "restart";
  * of this version when there is one, else by starting fresh; a daemon halt is first tried again. A failed Host has
  * exited after its restarts, and main offers restore and start fresh only while a Host is stopped.
  */
-export function recoveryActions(host: SupervisedHostState, snapshot: { readonly version: string } | null): readonly RecoveryAction[] {
+export function recoveryActions(host: SupervisedHostState, snapshot: { readonly version: string; readonly at: string } | null): readonly RecoveryAction[] {
   if (host.state === "failed") {
     return ["restart"];
   }
@@ -211,8 +211,8 @@ export function RecoveryPanel() {
 
   const actionLabel = (action: RecoveryAction): string => {
     if (action === "restore") {
-      // D6 interim: the snapshot carries its version only, not the date it was saved.
-      return t("recovery.restoreSnapshot", { version: snapshot()?.version ?? "" });
+      const kept = snapshot();
+      return kept ? t("recovery.restoreSnapshot", { date: formatDate(kept.at), version: kept.version }) : "";
     }
     return action === "startFresh" ? t("recovery.startFresh") : t("recovery.tryAgain");
   };
@@ -249,7 +249,7 @@ export function RecoveryPanel() {
 
   const snapshotDetail = (): string => {
     const view = shellView();
-    if (view?.restore) return view.restore.version;
+    if (view?.restore) return t("recovery.detail.snapshotKept", { date: formatDate(view.restore.at), version: view.restore.version });
     if (view?.restoreError) return t("recovery.detail.snapshotUnreadable", { error: view.restoreError });
     const code = shellViewError();
     if (code !== null) return t("recovery.detail.snapshotUnreadable", { error: code });
@@ -342,7 +342,7 @@ export function RecoveryPanel() {
             role="alertdialog"
             title={t("recovery.confirmRestore")}
             description={
-              snapshot() ? t("recovery.confirmRestoreDetail", { version: snapshot()!.version }) : undefined
+              snapshot() ? t("recovery.confirmRestoreDetail", { date: formatDate(snapshot()!.at), version: snapshot()!.version }) : undefined
             }
             onOpenChange={(open) => {
               if (!open && !isRecoveryBusy()) {

@@ -8,8 +8,8 @@
 import { randomUUID } from 'node:crypto';
 import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { stampOf } from './protocol.ts';
-import type { Move } from './types.ts';
+import { stampOf, stampTime } from './protocol.ts';
+import type { AsideSet, Move } from './types.ts';
 
 export { stampOf, type Move };
 
@@ -27,13 +27,19 @@ export const hostStoresDir = (layout: StoreLayout): string => path.join(layout.h
 export const agentHomesDir = (layout: Pick<StoreLayout, 'hostStorageRoot'>): string => path.join(layout.hostStorageRoot, 'agents');
 export const snapshotsDir = (layout: StoreLayout): string => path.join(hostStoresDir(layout), 'snapshots');
 
-/** Marks the snapshot in `target` complete, after every store in it was copied. */
-export async function markSnapshotComplete(target: string, version: string): Promise<void> {
-  await writeFile(path.join(target, COMPLETE_MARKER), `${JSON.stringify({ version })}\n`, { flag: 'wx', mode: 0o600 });
+/** Marks the snapshot in `target` complete, after every store in it was copied, with the time it was taken. */
+export async function markSnapshotComplete(target: string, version: string, at: Date): Promise<void> {
+  await writeFile(path.join(target, COMPLETE_MARKER), `${JSON.stringify({ version, at: at.toISOString() })}\n`, { flag: 'wx', mode: 0o600 });
 }
 
-/** The snapshot directory of `version` when its marker names that version; undefined for a missing or partial one. */
-export async function completeSnapshot(layout: StoreLayout, version: string): Promise<string | undefined> {
+/** A complete snapshot: its directory and when it was taken (ISO 8601). */
+export interface CompleteSnapshot {
+  readonly directory: string;
+  readonly at: string;
+}
+
+/** The snapshot of `version` when its marker names that version and its time; undefined for a missing or partial one. */
+export async function completeSnapshot(layout: StoreLayout, version: string): Promise<CompleteSnapshot | undefined> {
   const directory = path.join(snapshotsDir(layout), version);
   let text: string;
   try {
@@ -42,7 +48,9 @@ export async function completeSnapshot(layout: StoreLayout, version: string): Pr
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;
   }
-  return (JSON.parse(text) as { version?: unknown }).version === version ? directory : undefined;
+  const marker = JSON.parse(text) as { version?: unknown; at?: unknown };
+  if (marker.version !== version || typeof marker.at !== 'string' || Number.isNaN(Date.parse(marker.at))) return undefined;
+  return { directory, at: marker.at };
 }
 
 /** Only ENOENT means absent; access and other inspection errors must refuse recovery. */
@@ -108,7 +116,7 @@ export async function moveBack(done: readonly Move[], cause: unknown): Promise<n
  * same version intact; superseded entries in `snapshots/` are removed only
  * after `<version>` is in place. Returns the snapshot directory.
  */
-export async function snapshotStores(layout: StoreLayout, version: string): Promise<string> {
+export async function snapshotStores(layout: StoreLayout, version: string, now: () => Date = () => new Date()): Promise<string> {
   const hostDir = hostStoresDir(layout);
   const snapshots = snapshotsDir(layout);
   const target = path.join(snapshots, version);
@@ -121,7 +129,7 @@ export async function snapshotStores(layout: StoreLayout, version: string): Prom
     for (const entry of await readdir(hostDir)) {
       if (entry !== 'snapshots') await cp(path.join(hostDir, entry), path.join(staging, 'host', entry), { recursive: true });
     }
-    await markSnapshotComplete(staging, version);
+    await markSnapshotComplete(staging, version, now());
     const previous = path.join(snapshots, `.${version}.previous-${randomUUID()}`);
     const done = await moveAll([{ from: target, to: previous }]);
     try {
@@ -151,7 +159,7 @@ export async function snapshotStores(layout: StoreLayout, version: string): Prom
  * removes the staged copies. Returns the Host stores' aside path.
  */
 export async function restoreSnapshot(layout: StoreLayout, version: string, stamp: string): Promise<string> {
-  const snapshot = await completeSnapshot(layout, version);
+  const snapshot = (await completeSnapshot(layout, version))?.directory;
   if (snapshot === undefined) throw new Error(`No complete snapshot of version ${version} to restore`);
   const host = hostStoresDir(layout);
   const staged = { store: `${layout.storeDir}.restore-${stamp}`, host: `${host}.restore-${stamp}` };
@@ -185,6 +193,30 @@ export async function restoreSnapshot(layout: StoreLayout, version: string, stam
     throw error;
   }
   return hostAside;
+}
+
+/**
+ * The stores that restore and start fresh moved aside (`<store>.aside-<stamp>` beside each store), grouped by stamp,
+ * newest first. A name whose stamp no action wrote is not listed. Nothing here removes them.
+ */
+export async function asideSets(layout: StoreLayout): Promise<AsideSet[]> {
+  const sets = new Map<string, string[]>();
+  for (const store of [layout.storeDir, hostStoresDir(layout), agentHomesDir(layout)]) {
+    const parent = path.dirname(store);
+    const prefix = `${path.basename(store)}.aside-`;
+    let names: string[];
+    try {
+      names = await readdir(parent);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw error;
+    }
+    for (const name of names) {
+      const at = name.startsWith(prefix) ? stampTime(name.slice(prefix.length)) : undefined;
+      if (at !== undefined) sets.set(at, [...sets.get(at) ?? [], path.join(parent, name)]);
+    }
+  }
+  return [...sets].sort(([a], [b]) => b.localeCompare(a)).map(([at, paths]) => ({ at, paths: paths.sort() }));
 }
 
 /** The moves of start fresh: the SDK store, the Host stores with their snapshots, and the Agent homes, each beside itself. */

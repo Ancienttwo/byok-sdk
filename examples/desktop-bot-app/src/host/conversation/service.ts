@@ -84,6 +84,7 @@ export class ConversationService {
   readonly #agentHomes: string;
   readonly #checkToolsets: CheckToolsets;
   readonly #archived: (botId: string) => Promise<void>;
+  readonly #deviceName: string;
 
   constructor(options: {
     conversation: Conversation; store: HostStore; server: Pick<ByokServer, 'tasks'>; brand: Pick<ConversationBrand, 'roles'>;
@@ -98,9 +99,12 @@ export class ConversationService {
     hasResources: (botId: string) => boolean;
     /** After a Bot's archive committed: its Host-side leftovers go (the external-operations session, profile and screenshots). */
     archived: (botId: string) => Promise<void>;
+    /** The computer's name, which {@link BoardView} carries. */
+    deviceName: string;
   }) {
     this.#hasResources = options.hasResources;
     this.#archived = options.archived;
+    this.#deviceName = options.deviceName;
     this.#pendingApprovals = options.pendingApprovals;
     this.#changed = options.changed;
     this.#agentHomes = options.agentHomes;
@@ -205,6 +209,7 @@ export class ConversationService {
       ...(selected ? { bot: { botId: selected.id, groups: groupThreads(index.threads(selected.id)) } } : {}),
       ...(view ? { thread: view } : {}),
       busy: bots.some(bot => bot.state === 'working' || bot.state === 'profile_updating' || bot.state === 'runtime_unavailable'),
+      deviceName: this.#deviceName,
     };
   }
 
