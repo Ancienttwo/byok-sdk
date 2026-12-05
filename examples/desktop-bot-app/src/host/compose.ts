@@ -13,6 +13,7 @@ import { composeDomains, type ComposedDomains, type ServerConsumers } from './do
 import type { RunnerCommand } from './effects/runner-process.ts';
 import { EffectsService } from './effects/service.ts';
 import { EffectsSettingsDamagedError, effectsSettingsFile, effectsSettingsStore } from './effects/settings.ts';
+import { k8LedgerTenant } from './k8/conversation.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
 import { restoreBotFileScopes } from './resources/service.ts';
@@ -262,7 +263,16 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
   const hosting = hostingOf(options.sdkHosting);
   const hostDir = path.join(options.hostStorageRoot, 'host');
   const serverDb = path.join(hostDir, 'server.sqlite');
-  await precheckHostStores({ storeDir: options.storeDir, serverDb, keysDb: keysDbPath(options.hostStorageRoot) });
+  const hostStoreDb = path.join(hostDir, 'store.sqlite');
+  const k8LedgerDb = path.join(hostDir, 'k8.sqlite');
+  await precheckHostStores({
+    storeDir: options.storeDir,
+    serverDb,
+    keysDb: keysDbPath(options.hostStorageRoot),
+    hostStoreDb,
+    k8LedgerDb,
+    k8LedgerTenant: k8LedgerTenant(options.productId),
+  });
   const toolsetStore = mcpToolsetsStore(mcpToolsetsFile(options.hostStorageRoot));
   const toolsets = await toolsetStore.read().catch((error: unknown) => {
     if (error instanceof McpToolsetsDamagedError) throw new HostStoppedError(error.message, { cause: error });
@@ -371,7 +381,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       Object.keys(daemonConfig.hostReservedToolsets ?? {}));
     const skills = new SkillsController(started, skillStore, library, options.onChanged);
     // #2713: Bot file scopes live in daemon memory; restore them before the daemon admits or resumes any Turn.
-    const hostStore = HostStore.open(path.join(hostDir, 'store.sqlite'));
+    const hostStore = HostStore.open(hostStoreDb);
     try {
       restoreBotFileScopes(hostStore, started, options.hostStorageRoot);
     } finally {

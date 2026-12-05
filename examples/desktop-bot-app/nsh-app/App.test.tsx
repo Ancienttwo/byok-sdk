@@ -265,7 +265,7 @@ describe("BYOK NSH Foundations Gallery", () => {
   });
 
   test("real ByokShell adapter enforces bridge contract allowlist and exposes Stop listeners", async () => {
-    expect(ByokShell.bridgeVersion()).toBe(17);
+    expect(ByokShell.bridgeVersion()).toBe(18);
 
     for (const forbidden of ["hello", "shutdown", "keys.profilesChanged", "unknown.op"]) {
       await expect(ByokShell.call(forbidden, null)).rejects.toMatchObject({ code: "unknown_method" });
@@ -455,6 +455,7 @@ describe("BYOK NSH Foundations Gallery", () => {
           if (method === "settings.loginItem") return { supported: true, enabled: false };
           if (method === "settings.toolsets") return { revision: "r1", toolsets: [] };
           if (method === "settings.skills") return { revision: "s1", skills: [] };
+          if (method === "bot.library") return { botId: params?.botId, threads: [] };
           if (method === "bot.memory") {
             return {
               resident: { byteCount: 100, limitBytes: 8192, overLimit: false },

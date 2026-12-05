@@ -484,6 +484,7 @@ describe("a report in the app's transcript and inspector (#2702 D11, ADR-056 D8)
         }
         if (method === "thread.report") return readOf(params.itemKey!, 1);
         if (method === "activity.cards") return [];
+        if (method === "bot.library") return { botId: params?.botId, threads: [] };
         if (method === "bot.memory") {
           return { resident: { byteCount: 100, limitBytes: 8192, overLimit: false }, notes: null, lastDream: null, nextDream: null };
         }

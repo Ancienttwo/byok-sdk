@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "bridgeVersion": 17,
+  "bridgeVersion": 18,
   "coreMethods": [
     "hello",
     "status",
@@ -12,6 +12,7 @@
     "bot.save",
     "bot.archive",
     "bot.memory",
+    "bot.library",
     "bot.autonomy",
     "bot.setAutonomy",
     "bot.resources",
@@ -96,6 +97,7 @@
     "bot.save",
     "bot.archive",
     "bot.memory",
+    "bot.library",
     "bot.autonomy",
     "bot.setAutonomy",
     "bot.resources",

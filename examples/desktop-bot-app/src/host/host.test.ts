@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { EventEmitter, once } from 'node:events';
@@ -8,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { BotCollaboration } from '@byok-sdk/bot-collaboration';
+import { BotCollaboration, botLedgerOptions } from '@byok-sdk/bot-collaboration';
 import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
 import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { requestDeviceAssertion, requestTaskAssertion } from '@byok-sdk/client/assertion-client';
@@ -19,10 +20,12 @@ import { contentHash, skillPackContentHashInput } from '@byok-sdk/core';
 import { readSqliteFileUnchanged } from '@byok-sdk/core/sqlite-node';
 import { inspectProviderProfileStore, parseModelProviderProfile, SqliteProviderProfileStore } from '@byok-sdk/keys';
 import { createByokServer } from '@byok-sdk/server';
+import { HostLedger } from '@byok-sdk/server/execution-core';
 import { BridgeClient, type HostChild } from '../bridge/client.ts';
 import { BRIDGE_VERSION, encodeMessage, type HostMethods, type HostState } from '../bridge/protocol.ts';
 import { serveBridge } from '../bridge/server.ts';
 import { composeHost, lateServerConsumers, stoppedDaemonConfig, type HostCompositionOptions } from './compose.ts';
+import { k8LedgerTenant } from './k8/conversation.ts';
 import { precheckHostStores } from './precheck.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand, startFresh } from './recovery.ts';
@@ -30,7 +33,7 @@ import { superviseHost } from './supervise.ts';
 import { McpToolsetsController } from './settings/domain.ts';
 import { mcpToolsetsFile } from './settings/mcp-store.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
-import { HostStore } from './store/store.ts';
+import { HostStore, inspectHostStore } from './store/store.ts';
 import { WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID } from './widgets/protocol.ts';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
@@ -1026,9 +1029,138 @@ describe('desktop Host composition', () => {
     await mkdir(path.dirname(keysDb()), { recursive: true });
     await createKeysStore041(keysDb());
     const before = await readFile(keysDb());
-    await expect(precheckHostStores({ storeDir: path.join(root, 'store'), serverDb: path.join(root, 'home', 'host', 'server.sqlite'), keysDb: keysDb() }))
-      .rejects.toMatchObject({ store: { verdict: 'new-path-repair', code: 'PROVIDER_STORE_SCHEMA_STALE' } });
+    await expect(precheckHostStores({
+      storeDir: path.join(root, 'store'),
+      serverDb: path.join(root, 'home', 'host', 'server.sqlite'),
+      keysDb: keysDb(),
+      hostStoreDb: path.join(root, 'home', 'host', 'store.sqlite'),
+      k8LedgerDb: path.join(root, 'home', 'host', 'k8.sqlite'),
+      k8LedgerTenant: k8LedgerTenant('byok-desktop-test'),
+    })).rejects.toMatchObject({ store: { verdict: 'new-path-repair', code: 'PROVIDER_STORE_SCHEMA_STALE' } });
     expect(await readFile(keysDb())).toEqual(before);
+  });
+
+  it('prechecks the Host store across absent, accepted, older, newer WAL, invalid and corrupt files without changing them (#2761)', async () => {
+    await makeRoot();
+    const dir = path.join(root, 'inspect');
+    await mkdir(dir, { recursive: true });
+    const file = path.join(dir, 'store.sqlite');
+
+    expect(inspectHostStore(file)).toMatchObject({ store: 'host-store', verdict: 'absent' });
+
+    await writeFile(file, '');
+    expect(inspectHostStore(file)).toMatchObject({ store: 'host-store', verdict: 'accepted' });
+
+    HostStore.open(file).close();
+    expect(inspectHostStore(file)).toMatchObject({ store: 'host-store', verdict: 'accepted' });
+
+    const downgrade = new DatabaseSync(file);
+    downgrade.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 6 WHERE key = 'schema';`);
+    downgrade.close();
+    const olderBefore = await hostFiles(dir);
+    expect(inspectHostStore(file)).toMatchObject({
+      store: 'host-store', verdict: 'new-path-repair', code: 'host_store_schema_unsupported',
+      reason: expect.stringMatching(/schema 6; this Host reads only schema 10\. Start fresh/),
+    });
+    expect(await hostFiles(dir)).toEqual(olderBefore);
+
+    const walDir = path.join(root, 'inspect-wal');
+    await mkdir(walDir, { recursive: true });
+    const walFile = path.join(walDir, 'store.sqlite');
+    HostStore.open(walFile).close();
+    execFileSync(process.execPath, ['-e', `
+      const { DatabaseSync } = require('node:sqlite');
+      const db = new DatabaseSync(process.argv[1]);
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 11 WHERE key = 'schema'; COMMIT;");
+      process.exit(0);
+    `, walFile]);
+    expect(readSqliteFileUnchanged(walFile, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(10);
+    const walBefore = await hostFiles(walDir);
+    expect(inspectHostStore(walFile)).toMatchObject({
+      store: 'host-store', verdict: 'rejected', code: 'host_store_schema_unsupported',
+      reason: expect.stringMatching(/schema 11; this Host reads only schema 10/),
+    });
+    expect(await hostFiles(walDir)).toEqual(walBefore);
+
+    const noMeta = path.join(dir, 'no-meta.sqlite');
+    const rawNoMeta = new DatabaseSync(noMeta);
+    rawNoMeta.exec('CREATE TABLE other (v TEXT)');
+    rawNoMeta.close();
+    expect(inspectHostStore(noMeta)).toMatchObject({ store: 'host-store', verdict: 'rejected', code: 'host_store_schema_invalid' });
+
+    const corrupt = path.join(dir, 'corrupt.sqlite');
+    await writeFile(corrupt, 'not a database');
+    expect(inspectHostStore(corrupt)).toMatchObject({ store: 'host-store', verdict: 'rejected' });
+    expect(await readFile(corrupt, 'utf8')).toBe('not a database');
+
+    const asDir = path.join(dir, 'dir.sqlite');
+    await mkdir(asDir);
+    expect(inspectHostStore(asDir)).toMatchObject({ store: 'host-store', verdict: 'rejected' });
+  });
+
+  it('stops with storeRefused on an old Host store before any store opens, leaving files unchanged, while unexpected errors still reject (#2761)', async () => {
+    await makeRoot();
+    const hostDir = path.join(root, 'home', 'host');
+    const hostStoreDb = path.join(hostDir, 'store.sqlite');
+    await mkdir(hostDir, { recursive: true });
+    HostStore.open(hostStoreDb).close();
+    const old = new DatabaseSync(hostStoreDb);
+    old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 6 WHERE key = 'schema';`);
+    old.close();
+    const before = await hostFiles(hostDir);
+
+    const stopped = await stoppedState(options());
+    expect(stopped).toMatchObject({
+      state: 'stopped', pid: process.pid, storeRefused: true,
+      reason: expect.stringMatching(/^Store host-store at .* is new-path-repair \(host_store_schema_unsupported\): Host store .* has schema 6; this Host reads only schema 10\. Start fresh/),
+    });
+    expect(await hostFiles(hostDir)).toEqual(before);
+    await expect(stat(path.join(root, 'store'))).rejects.toMatchObject({ code: 'ENOENT' });
+
+    // An unexpected non-refusal error (e.g. a non-directory parent blocking stat) still rejects so the supervisor restarts it.
+    const blockedRoot = path.join(root, 'blocked');
+    await mkdir(blockedRoot, { recursive: true });
+    await writeFile(path.join(blockedRoot, 'host'), 'not a directory');
+    const input = new PassThrough(), output = new PassThrough();
+    const crashed = superviseHost({ ...options(), hostStorageRoot: blockedRoot }, { input, output });
+    input.write(encodeMessage({ id: 1, method: 'hello', params: { bridgeVersion: BRIDGE_VERSION } }));
+    await expect(crashed).rejects.toThrow();
+  });
+
+  it('stops with storeRefused on an old K8 ledger even when the Host store is current, leaving files unchanged (#2761)', async () => {
+    await makeRoot();
+    const config = options();
+    const hostDir = path.join(root, 'home', 'host');
+    const hostStoreDb = path.join(hostDir, 'store.sqlite');
+    const k8LedgerDb = path.join(hostDir, 'k8.sqlite');
+    await mkdir(hostDir, { recursive: true });
+    HostStore.open(hostStoreDb).close();
+    new HostLedger(k8LedgerDb, k8LedgerTenant(config.productId), { ...botLedgerOptions, expectedFormats: { k8: 6 } }).close();
+    const before = await hostFiles(hostDir);
+
+    const stopped = await stoppedState(config);
+    expect(stopped).toMatchObject({
+      state: 'stopped', pid: process.pid, storeRefused: true,
+      reason: expect.stringMatching(/^Store bot-collaboration-ledger at .* is rejected \(host_store_format_unsupported\): This Host ledger holds k8 format 6; this build reads \d+/),
+    });
+    expect(await hostFiles(hostDir)).toEqual(before);
+    await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    // Tenant-scoped K8 ledger refusals use the same tenant the Host opens the ledger under.
+    await rm(k8LedgerDb);
+    const imported = new HostLedger(k8LedgerDb, k8LedgerTenant(config.productId), botLedgerOptions);
+    try {
+      imported.transaction(s => { s.application.collaboration = { switchImport: { digest: 'pending', devices: ['device'] } }; });
+    } finally {
+      imported.close();
+    }
+    const beforeImport = await hostFiles(hostDir);
+    expect(await stoppedState(config)).toMatchObject({
+      state: 'stopped', pid: process.pid, storeRefused: true,
+      reason: expect.stringMatching(/^Store bot-collaboration-ledger at .* is rejected \(switch_imported\): /),
+    });
+    expect(await hostFiles(hostDir)).toEqual(beforeImport);
+    await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('stops with the refused store and its reason, migrating and opening nothing', async () => {

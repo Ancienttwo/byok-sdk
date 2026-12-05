@@ -1,6 +1,6 @@
 import { BASE_CONTENT_TYPES as contentTypes, mcpCallToolResultOutput, objectRecord as record, projectedServiceTier } from '../shared-rules.js';
 import path from 'node:path';
-import type { AgentEvent } from '@byok-sdk/protocol';
+import type { AgentEvent, HarnessTodoTool } from '@byok-sdk/protocol';
 import { RuntimeExecutionFailure } from '../../runtime-failure.js';
 import type { MessageDraftDelta } from '../../types.js';
 
@@ -36,6 +36,37 @@ const failure = (reason: string) =>
     retry: 'non-retryable',
     reason,
   });
+const UPDATE_PLAN_TOOL: HarnessTodoTool = 'update_plan';
+
+function projectPlanStepStatus(status: unknown): 'pending' | 'in_progress' | 'completed' | undefined {
+  switch (status) {
+    case 'pending': return 'pending';
+    case 'inProgress': return 'in_progress';
+    case 'completed': return 'completed';
+    default: return undefined;
+  }
+}
+
+/**
+ * Codex app-server v2 reports accepted `update_plan` calls via `turn/plan/updated` with camelCase step statuses
+ * (`TurnPlanStepStatus`). Translate to `update_plan`'s snake_case tool-input shape for `todoProgress`.
+ */
+function projectTurnPlan(
+  params: Record<string, unknown>,
+): { readonly explanation?: string; readonly plan: readonly { readonly step: string; readonly status: 'pending' | 'in_progress' | 'completed' }[] } | undefined {
+  if (!Array.isArray(params.plan)) return undefined;
+  const plan: Array<{ readonly step: string; readonly status: 'pending' | 'in_progress' | 'completed' }> = [];
+  for (const entry of params.plan) {
+    const row = record(entry);
+    const status = projectPlanStepStatus(row?.status);
+    if (typeof row?.step !== 'string' || status === undefined) return undefined;
+    plan.push({ step: row.step, status });
+  }
+  return typeof params.explanation === 'string'
+    ? { explanation: params.explanation, plan }
+    : { plan };
+}
+
 const idOf = (item: Record<string, unknown>): string => {
   if (typeof item.id !== 'string' || item.id.trim().length === 0)
     throw failure('codex tool item had no authoritative tool call id');
@@ -107,11 +138,12 @@ export class CodexProjection {
       typeof params.threadId === 'string' ? params.threadId : input.sessionId;
     const isRoot = input.agentPath.length === 0 && (typeof body.byokRoot === 'boolean'
       ? body.byokRoot : sessionId === this.rootThreadId);
-    // Child terminal/usage cannot complete or charge the parent; child tool identities are qualified below.
+    // Child terminal/usage/plan belong to the child thread, not the parent task; child tool identities are qualified below.
     if (
       !isRoot &&
       (method === 'turn/completed' ||
         method === 'thread/tokenUsage/updated' ||
+        method === 'turn/plan/updated' ||
         method === 'error')
     )
       return [];
@@ -128,6 +160,15 @@ export class CodexProjection {
       const startsMessage = params.itemId !== state.draftItem && params.delta.trim() !== '';
       if (startsMessage) state.draftItem = params.itemId;
       return [{ type: 'message_draft_delta', text: params.delta, startsMessage }];
+    }
+    if (method === 'turn/plan/updated') {
+      const planInput = projectTurnPlan(params);
+      if (planInput === undefined) return [];
+      const toolCallId = `codex:${UPDATE_PLAN_TOOL}:${input.seq}`;
+      return [
+        { type: 'tool_use', tool: UPDATE_PLAN_TOOL, toolCallId, input: planInput },
+        { type: 'tool_result', tool: UPDATE_PLAN_TOOL, toolCallId, isError: false, output: { status: 'completed' } },
+      ];
     }
     if (method === 'thread/tokenUsage/updated') {
       // total is thread-cumulative; a boundary delta includes every model call in this turn.
