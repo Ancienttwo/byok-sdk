@@ -159,6 +159,11 @@ function ConnectedCard(props: { view: WatchView }) {
       </View>
       <If when={connection().state === "upgrade_needed"}>
         <Notice tone="warning" title={t("watch.upgradeNeeded")} testID="watches-upgrade-needed" />
+        <Text class="text-xs text-muted-foreground">{t(connection().editorVerified ? "watch.upgradeDetail" : "watch.upgradeNeedsEditor")}</Text>
+        <Button testID="watches-upgrade" size="sm" disabled={!connection().editorVerified} loading={busy()}
+          onPress={() => void run(() => bridge.call("watch.upgradeTemplate", undefined))}>
+          {t("watch.upgrade")}
+        </Button>
       </If>
       <If
         when={connection().editorVerified}

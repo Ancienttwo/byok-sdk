@@ -5,7 +5,7 @@
  * hold one: the Host passes only ids, URLs, hashes and versions, and gets back script names, URLs, digests, numbers and
  * times. Main imports nothing from here; the Host imports types only.
  */
-import type { WatchAdminPut } from '@byok-sdk/protocol/watch';
+import type { WatchAdminPut, WatchGenerationState } from '@byok-sdk/protocol/watch';
 
 /** The argv command under which the Host executable re-enters as the Cloudflare custody role. */
 export const CLOUDFLARE_CUSTODY_COMMAND = 'byok-cloudflare-custody';
@@ -52,6 +52,12 @@ export type CloudflareCustodyRequest =
   /** A watch card: the Worker copy of the ledger's `(watchId, version)` (ADR-059 D1). */
   | { readonly op: 'write_watch'; readonly url: string; readonly watchId: string; readonly put: WatchAdminPut }
   | { readonly op: 'remove_watch'; readonly url: string; readonly watchId: string }
+  /** ADR-059 D5 step 1: the old generation's hub stops checking; its answer's `latestSeq` is final. */
+  | { readonly op: 'seal_generation'; readonly url: string; readonly generation: number }
+  /** D5 step 3, with the Editor token: deploys the embedded template as `generation` once the previous one is drained. */
+  | ({ readonly op: 'upgrade_template'; readonly url: string; readonly generation: number } & BindingRef)
+  /** A switch that did not happen: the sealed generation checks again. */
+  | { readonly op: 'resume_generation'; readonly url: string; readonly generation: number }
   /** `cloudflare_disconnect`: deletes both tokens and the admin key; the data secrets stay the owner's. */
   | { readonly op: 'disconnect' };
 
@@ -74,6 +80,9 @@ export interface CloudflareCustodyResults {
   rotate_inbox_key: { scriptName: string; rotatedAt: string };
   write_watch: { watchId: string; version: number; state: string };
   remove_watch: { watchId: string; removed: true };
+  seal_generation: WatchGenerationState;
+  upgrade_template: { scriptName: string; templateDigest: string; generation: number; deployedAt: string };
+  resume_generation: WatchGenerationState;
   disconnect: { deleted: readonly string[] };
 }
 

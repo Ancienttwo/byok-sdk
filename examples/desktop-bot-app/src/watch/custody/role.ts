@@ -7,8 +7,8 @@ import type { Readable } from 'node:stream';
 import { z } from 'zod';
 import type { SecretStore } from '@byok-sdk/keys';
 import {
-  connectWatchWorker, putWatchSecret, removeWatch, rotateWatchInboxKey, verifyWatchEditorToken, WatchCustodyError, writeWatch,
-  type CloudflareAccess, type WatchTemplate,
+  connectWatchWorker, putWatchSecret, removeWatch, resumeWatchGeneration, rotateWatchInboxKey, sealWatchGeneration, upgradeWatchTemplate,
+  verifyWatchEditorToken, WatchCustodyError, writeWatch, type CloudflareAccess, type WatchTemplate, type WatchWorkerAdmin,
 } from '@byok-sdk/watch-worker/custody';
 import {
   ACCOUNT_ID, ADMIN_KEY_ENTRY, CloudflareCustodyError, credentialEntry,
@@ -27,6 +27,9 @@ const requestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('write_watch'), url: z.string().max(256), watchId: z.string().max(128),
     put: z.strictObject({ version: z.number().int().min(1), config: z.record(z.string(), z.unknown()), state: z.enum(['active', 'paused']) }) }),
   z.strictObject({ op: z.literal('remove_watch'), url: z.string().max(256), watchId: z.string().max(128) }),
+  z.strictObject({ op: z.literal('seal_generation'), url: z.string().max(256), generation: z.number().int().min(1) }),
+  z.strictObject({ op: z.literal('upgrade_template'), ...binding, url: z.string().max(256), generation: z.number().int().min(2) }),
+  z.strictObject({ op: z.literal('resume_generation'), url: z.string().max(256), generation: z.number().int().min(1) }),
   z.strictObject({ op: z.literal('disconnect') }),
 ]);
 
@@ -62,6 +65,11 @@ const editorToken = (deps: CloudflareCustodyDeps) => required(deps.secrets, cred
   'Add the Editor token for this Worker in Settings first');
 const adminKey = (deps: CloudflareCustodyDeps) => required(deps.secrets, ADMIN_KEY_ENTRY, 'watch_admin_key_missing',
   'This device holds no admin key for the Worker; disconnect Cloudflare and connect again');
+
+/** The deployed Worker's admin routes, with the admin key only this role reads. */
+async function worker(deps: CloudflareCustodyDeps, url: string): Promise<WatchWorkerAdmin> {
+  return { url, adminKey: await adminKey(deps), ...(deps.fetch ? { fetch: deps.fetch } : {}) };
+}
 
 /** Runs one request. Throws a coded error; never puts a credential in a result or a message. */
 export async function runCloudflareCustody(request: CloudflareCustodyRequest, deps: CloudflareCustodyDeps): Promise<CloudflareCustodyResults[CloudflareCustodyRequest['op']]> {
@@ -103,10 +111,18 @@ export async function runCloudflareCustody(request: CloudflareCustodyRequest, de
     case 'rotate_inbox_key':
       return rotateWatchInboxKey(access(deps, request, await editorToken(deps)), { bindingId: request.bindingId, inboxKeyHash: request.inboxKeyHash });
     case 'write_watch':
-      return writeWatch({ url: request.url, adminKey: await adminKey(deps), ...(deps.fetch ? { fetch: deps.fetch } : {}) }, request.watchId,
-        request.put as Parameters<typeof writeWatch>[2]);
+      return writeWatch(await worker(deps, request.url), request.watchId, request.put as Parameters<typeof writeWatch>[2]);
     case 'remove_watch':
-      return removeWatch({ url: request.url, adminKey: await adminKey(deps), ...(deps.fetch ? { fetch: deps.fetch } : {}) }, request.watchId);
+      return removeWatch(await worker(deps, request.url), request.watchId);
+    case 'seal_generation':
+      return sealWatchGeneration(await worker(deps, request.url), { generation: request.generation });
+    case 'upgrade_template': {
+      if (!deps.template) throw new CloudflareCustodyError('watch_template_missing', 'This app build carries no watch Worker template');
+      return upgradeWatchTemplate(access(deps, request, await editorToken(deps)), await worker(deps, request.url),
+        { bindingId: request.bindingId, template: deps.template, generation: request.generation });
+    }
+    case 'resume_generation':
+      return resumeWatchGeneration(await worker(deps, request.url), { generation: request.generation });
     case 'disconnect': {
       const deleted: string[] = [];
       for (const entry of [credentialEntry('cloudflare_admin_token'), credentialEntry('cloudflare_editor_token'), ADMIN_KEY_ENTRY]) {

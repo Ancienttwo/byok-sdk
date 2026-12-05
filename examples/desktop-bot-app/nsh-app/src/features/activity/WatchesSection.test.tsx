@@ -215,6 +215,25 @@ describe("Events and watches (#2715, ADR-059 D9, D10)", () => {
     expect(sent(calls, "watch.").map((call) => call.method)).toEqual(["watch.disconnect"]);
   });
 
+  test("a Worker on another template offers Update once the Editor token is checked, and the press is the confirmation", async () => {
+    const calls: Call[] = [];
+    let current = view({ connection: { ...CONNECTED, state: "upgrade_needed", editorVerified: false }, credentials: { adminToken: false, editorToken: true } });
+    const app = await openProfile(
+      watchShell(calls, () => current, (method) => {
+        if (method === "watch.verifyEditor") current = view({ connection: { ...CONNECTED, state: "upgrade_needed" }, credentials: { adminToken: false, editorToken: true } });
+        if (method === "watch.upgradeTemplate") current = view({ connection: { ...CONNECTED, generation: 2 }, credentials: { adminToken: false, editorToken: true } });
+        return null;
+      }),
+    );
+    await app.waitFor("id:watches-upgrade-needed");
+    expect(app.accessibility("id:watches-upgrade")?.disabled).toBe(true);
+    await app.press("id:watches-editor-verify");
+    await app.waitUntil(() => app.accessibility("id:watches-upgrade")?.disabled === false);
+    await app.press("id:watches-upgrade");
+    await app.waitFor("id:watches-upgrade-needed", { state: "gone" });
+    expect(sent(calls, "watch.").map((call) => call.method)).toEqual(["watch.verifyEditor", "watch.upgradeTemplate"]);
+  });
+
   test("a refused operation shows its message under the section", async () => {
     const calls: Call[] = [];
     const app = await openProfile(

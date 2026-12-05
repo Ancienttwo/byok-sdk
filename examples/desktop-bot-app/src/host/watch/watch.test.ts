@@ -46,6 +46,8 @@ class World {
   events: string[] = [];
   watches = new Map<string, { version: number; state: string }>();
   tokens: string[] = [];
+  generation = 1;
+  sealed = false;
   /** Answers (or throws for) a Cloudflare API call before the fake does: a failure the test injects. */
   cloudflare: ((method: string, route: string) => Response | undefined) | undefined;
 
@@ -65,6 +67,13 @@ class World {
           if (binding.name === 'BYOK_WATCH_INBOX_KEY_SHA256') this.inboxKeyHash = binding.text!;
           if (binding.name === 'BYOK_WATCH_ADMIN_KEY_SHA256') this.adminKeyHash = binding.text!;
           if (binding.name === 'BYOK_WATCH_BINDING_ID') this.bindingId = binding.text!;
+          if (binding.name === 'BYOK_WATCH_GENERATION' && Number(binding.text) !== this.generation) {
+            // A template switch: the next generation is a new, empty hub (ADR-059 D5).
+            this.generation = Number(binding.text);
+            this.sealed = false;
+            this.watches.clear();
+            this.inbox = [];
+          }
         }
         this.digest = await watchTemplateDigest(TEMPLATE.bytes);
         return envelope({ id: route });
@@ -81,6 +90,14 @@ class World {
       return json({ success: false, errors: [{ code: 10000, message: 'unexpected' }], messages: [], result: null }, 404);
     }
     const hash = await hex(auth);
+    if (url.pathname.startsWith('/v1/generation/')) {
+      if (hash !== this.adminKeyHash) return json({ error: 'unauthorized', message: 'no' }, 401);
+      const { generation } = JSON.parse(String(init!.body)) as { generation: number };
+      const route = url.pathname.split('/').pop();
+      this.events.push(`${route} ${generation}`);
+      if (generation === this.generation) this.sealed = route === 'seal';
+      return json({ generation: this.generation, sealed: this.sealed, latestSeq: this.latestSeq, pending: this.inbox.length });
+    }
     if (url.pathname.startsWith('/v1/watches/')) {
       if (hash !== this.adminKeyHash) return json({ error: 'unauthorized', message: 'no' }, 401);
       const watchId = url.pathname.split('/').pop()!;
@@ -92,12 +109,12 @@ class World {
     }
     if (hash !== this.inboxKeyHash) return json({ error: 'unauthorized', message: 'no' }, 401);
     if (url.pathname === '/v1/status') {
-      return json({ inboxProtocol: 1, templateDigest: this.digest, bindingId: this.bindingId, generation: 1, day: '2026-12-04',
+      return json({ inboxProtocol: 1, templateDigest: this.digest, bindingId: this.bindingId, generation: this.generation, day: '2026-12-04',
         usage: { checks: 3, rowWrites: 4, alarms: 3 }, watches: [...this.watches.keys()].map(id => this.run(id)) });
     }
     if (url.pathname === '/v1/inbox') {
       const after = Number(url.searchParams.get('after'));
-      return json({ inboxProtocol: 1, bindingId: this.bindingId, generation: 1, hits: this.inbox.filter(hit => hit.seq > after), latestSeq: this.latestSeq });
+      return json({ inboxProtocol: 1, bindingId: this.bindingId, generation: this.generation, hits: this.inbox.filter(hit => hit.seq > after), latestSeq: this.latestSeq });
     }
     if (url.pathname === '/v1/inbox/ack') {
       const { through } = JSON.parse(String(init!.body)) as { through: number };
@@ -116,7 +133,7 @@ class World {
   }
 
   hit(seq: number): WatchInboxHit {
-    const hit = { generation: 1, seq, watchId: WATCH_ID, version: 1, checkedAt: 1_764_850_000_000, asOf: 1_764_806_400_000, value: 1.21, previous: 1.19 };
+    const hit = { generation: this.generation, seq, watchId: WATCH_ID, version: 1, checkedAt: 1_764_850_000_000, asOf: 1_764_806_400_000, value: 1.21, previous: 1.19 };
     this.inbox.push(hit);
     this.latestSeq = seq;
     return hit;
@@ -308,6 +325,68 @@ describe('WatchService', () => {
     expect(watches.facts().connection).toBe('upgrade_needed');
     expect(watches.view().connection).toMatchObject({ state: 'upgrade_needed' });
     await expect(watches.setWatchState(WATCH_ID, 'active')).rejects.toMatchObject({ code: 'watch_upgrade_needed' });
+    await watches.close();
+  });
+
+  it('updates the template in D5 order: seal, final drain with commit before ack, deploy the next generation, rewrite the watches', async () => {
+    const row: Watch = { id: WATCH_ID, botId: 'b', threadId: 'th', version: 3, config: CONFIG, state: 'paused', createdAt: 1 };
+    const k8 = fakeK8([row]);
+    const { watches, store } = await connected(k8);
+    await scoped().set(credentialEntry('cloudflare_editor_token'), EDITOR_TOKEN);
+    await watches.verifyEditor();
+    world.watches.set(WATCH_ID, { version: 3, state: 'paused' });
+    world.digest = 'e'.repeat(64);
+    await watches.refresh();
+    expect(watches.view().connection).toMatchObject({ state: 'upgrade_needed', generation: 1 });
+    world.hit(7);
+    world.events.length = 0;
+
+    await watches.upgradeTemplate();
+    // The deploy seals again and switches only from a sealed, drained generation; the watches follow on the new hub.
+    expect(world.events).toEqual(['seal 1', 'commit 7', 'ack 7', 'seal 1', `PUT /workers/scripts/byok-watch-${world.bindingId}`, `PUT watch ${WATCH_ID}`]);
+    expect(world.generation).toBe(2);
+    expect(world.watches.get(WATCH_ID)).toMatchObject({ version: 3, state: 'paused' });
+    expect(((await store.read()) as ConnectedBinding).generation).toBe(2);
+    await watches.refresh();
+    expect(watches.view().connection).toMatchObject({ state: 'connected', generation: 2 });
+    // The next generation's seqs start again at 1; its reader (here, after a restart) reads it from cursor 0.
+    await watches.close();
+    world.hit(1);
+    const restarted = await service(k8);
+    await vi.waitFor(() => expect(k8.committed.flat().map(hit => `${hit.generation}:${hit.seq}`)).toEqual(['1:7', '2:1']));
+    await restarted.watches.close();
+  });
+
+  it('resumes the old generation when the deploy is refused, and finishes a switch whose receipt was lost', async () => {
+    const { watches, store } = await connected();
+    await scoped().set(credentialEntry('cloudflare_editor_token'), EDITOR_TOKEN);
+    await watches.verifyEditor();
+    world.digest = 'e'.repeat(64);
+    await watches.refresh();
+    world.cloudflare = (method, route) => (method === 'PUT' && /^\/workers\/scripts\/[^/]+$/.test(route)
+      ? json({ success: false, errors: [{ code: 10000, message: 'Authentication error' }], messages: [], result: null }, 403)
+      : undefined);
+    await expect(watches.upgradeTemplate()).rejects.toMatchObject({ code: 'cloudflare_unauthorized' });
+    expect(world.events).toContain('resume 1');
+    expect(world.sealed).toBe(false);
+    expect(world.generation).toBe(1);
+    expect(((await store.read()) as ConnectedBinding).generation).toBe(1);
+
+    // The upload lands but its answer is lost: the Host still names generation 1, the Worker serves 2.
+    let lost = true;
+    world.cloudflare = (method, route) => {
+      if (lost && method === 'PUT' && /^\/workers\/scripts\/[^/]+$/.test(route)) {
+        lost = false;
+        world.generation = 2; world.sealed = false; world.watches.clear(); world.inbox = [];
+        throw new TypeError('socket hang up');
+      }
+      return undefined;
+    };
+    await watches.upgradeTemplate();
+    expect(world.generation).toBe(2);
+    expect(((await store.read()) as ConnectedBinding).generation).toBe(2);
+    await watches.refresh();
+    expect(watches.view().connection).toMatchObject({ state: 'connected', generation: 2 });
     await watches.close();
   });
 

@@ -61,6 +61,7 @@
     "watch.verifyEditor",
     "watch.putSecret",
     "watch.rotateInboxKey",
+    "watch.upgradeTemplate",
     "watch.disconnect",
     "watch.setState",
     "settings.loginItem",
@@ -136,6 +137,7 @@
     "watch.verifyEditor",
     "watch.putSecret",
     "watch.rotateInboxKey",
+    "watch.upgradeTemplate",
     "watch.disconnect",
     "watch.setState",
     "keys.profilesChanged"

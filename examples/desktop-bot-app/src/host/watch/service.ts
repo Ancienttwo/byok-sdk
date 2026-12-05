@@ -11,7 +11,7 @@ import { CLOUDFLARE_FREE_TIER, projectWatchUsage, WATCH_ACTIONS, type WatchCatal
 import { CLOUDFLARE_DISCONNECT_LINKS, watchScriptName, watchTemplateDigest, type WatchTemplate } from '@byok-sdk/watch-worker/custody';
 import { createWatchInboxReader, generateWatchInboxKey, watchInboxKeyHash, type WatchConnection as ReaderConnection, type WatchInboxReader,
   type WebSocketLike } from '@byok-sdk/watch-worker/inbox';
-import { ACCOUNT_ID, CloudflareCustodyError, type CredentialPresence } from '../../watch/custody/protocol.ts';
+import { ACCOUNT_ID, CloudflareCustodyError, type CloudflareCustodyResults, type CredentialPresence } from '../../watch/custody/protocol.ts';
 import type { CardPort } from '../effects/connector.ts';
 import type { ConnectedBinding, WatchBinding, WatchBindingStore } from './binding.ts';
 import type { AskCustody } from './custody-process.ts';
@@ -76,6 +76,11 @@ export class WatchService {
   #presence: CredentialPresence | undefined;
   #status: { readonly status: WatchStatus; readonly connection: ReaderConnection; readonly readAt: number } | undefined;
   #reader: WatchInboxReader | undefined;
+  /**
+   * The Worker serves a later generation than the binding record names: a switch landed and its receipt was lost. Until
+   * an upgrade writes the record, the Host is `upgrade_needed`, so the owner's Update finishes that switch (D5).
+   */
+  #aheadOfRecord = false;
   #port: WatchK8Port | undefined;
   #lastError: { readonly code: string; readonly message: string; readonly at: number } | undefined;
   #closed = false;
@@ -117,7 +122,7 @@ export class WatchService {
       secrets[name] = connected && binding.secretsInWorker.includes(name) ? 'in_worker' : this.#presence?.sources[name] ? 'in_custody' : 'missing';
     }
     return {
-      connection: !connected ? 'none' : this.#status?.connection === 'upgrade_needed' ? 'upgrade_needed' : 'connected',
+      connection: !connected ? 'none' : this.#status?.connection === 'upgrade_needed' || this.#aheadOfRecord ? 'upgrade_needed' : 'connected',
       secrets,
       ...(this.#status ? { status: { readAt: this.#status.readAt, watches: this.#status.status.watches } } : {}),
     };
@@ -264,6 +269,74 @@ export class WatchService {
     });
   }
 
+  /**
+   * `cloudflare_upgrade_template` on the owner's press, in ADR-059 D5's order: seal the old generation, read its inbox
+   * until a page is empty, deploy this app's template as the next generation, write the record, rewrite every watch from
+   * the ledger, then read the new generation from cursor 0. A switch that did not happen resumes the old generation; a
+   * Worker already serving the next generation (a lost receipt) skips straight to the deploy, which answers again.
+   */
+  upgradeTemplate(): Promise<void> {
+    return this.#serial(async () => {
+      const binding = this.#connected();
+      const port = this.#bound();
+      if (this.facts().connection !== 'upgrade_needed') throw new CloudflareCustodyError('watch_upgrade_not_needed', 'The Worker already runs this app version\'s template');
+      if (binding.editorVerifiedAt === undefined) throw new CloudflareCustodyError('cloudflare_editor_token_unverified', 'Check the Editor token for this Worker first');
+      const next = binding.generation + 1;
+      let receipt: CloudflareCustodyResults['upgrade_template'];
+      try {
+        await this.#sealAndDrain(binding);
+        receipt = await this.#options.custody({ op: 'upgrade_template', accountId: binding.accountId, bindingId: binding.bindingId, url: binding.url, generation: next });
+      } catch (error) {
+        receipt = await this.#unswitch(binding, next, error);
+      }
+      await this.#stopReader();
+      const current = this.#connected();
+      await this.#write({ ...current, generation: receipt.generation });
+      this.#status = undefined;
+      this.#aheadOfRecord = false;
+      // D5 step 4: the new hub starts empty; the ledger is the source of every watch it runs.
+      const failures: string[] = [];
+      for (const row of port.watchRows()) {
+        if (row.state === 'removed') continue;
+        try {
+          await this.#options.custody({ op: 'write_watch', url: current.url, watchId: row.id, put: { version: row.version, config: row.config, state: row.state } });
+        } catch (error) {
+          failures.push(`${row.config.title}: ${errorText(error)}`);
+        }
+      }
+      this.#startReader();
+      await port.offerChanged();
+      if (failures.length) throw new CloudflareCustodyError('watch_restore_failed', `The Worker was updated, but ${failures.length} watch(es) were not written back: ${failures.join('; ')}`);
+    });
+  }
+
+  /** D5 steps 1 and 2. A Worker that already serves a later generation has nothing to seal here. */
+  async #sealAndDrain(binding: ConnectedBinding): Promise<void> {
+    try {
+      await this.#options.custody({ op: 'seal_generation', url: binding.url, generation: binding.generation });
+    } catch (error) {
+      if (errorCode(error) === 'generation_mismatch') return;
+      throw error;
+    }
+    if (!this.#reader) this.#startReader();
+    await this.#reader?.drain();
+  }
+
+  /**
+   * The switch failed. If the old generation can resume, it checks again and the owner may retry. If it cannot because
+   * the Worker already serves the next generation, the upload landed: the deploy is asked again for its receipt.
+   */
+  async #unswitch(binding: ConnectedBinding, next: number, error: unknown): Promise<CloudflareCustodyResults['upgrade_template']> {
+    try {
+      await this.#options.custody({ op: 'resume_generation', url: binding.url, generation: binding.generation });
+    } catch (resumeError) {
+      if (errorCode(resumeError) === 'generation_mismatch') {
+        return this.#options.custody({ op: 'upgrade_template', accountId: binding.accountId, bindingId: binding.bindingId, url: binding.url, generation: next });
+      }
+    }
+    throw error;
+  }
+
   /** The owner's press writes a data secret from custody into the Worker; the same write as the Bot's card. */
   putSecret(name: string): Promise<void> {
     return this.#serial(() => this.#putSecret(name).then(() => undefined));
@@ -352,6 +425,7 @@ export class WatchService {
       onStatus: (status, connection) => {
         const was = this.facts().connection;
         this.#status = { status, connection, readAt: this.#now() };
+        this.#aheadOfRecord = false;
         this.#lastError = undefined;
         if (this.facts().connection !== was) void port.offerChanged().catch(error => this.#failed(error));
         this.#options.changed();
@@ -386,7 +460,12 @@ export class WatchService {
   }
 
   #failed(error: unknown): void {
-    this.#lastError = { code: errorCode(error), message: errorText(error), at: this.#now() };
+    const code = errorCode(error);
+    if (code === 'watch_inbox_generation_mismatch' && !this.#aheadOfRecord) {
+      this.#aheadOfRecord = true;
+      void this.#port?.offerChanged().catch(() => {});
+    }
+    this.#lastError = { code, message: errorText(error), at: this.#now() };
     this.#options.changed();
   }
 
