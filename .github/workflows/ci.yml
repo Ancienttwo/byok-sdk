@@ -2314,23 +2314,24 @@ jobs:
         run: bun ci
       - name: Build
         run: bun run build
-      # The packaged asset root holds the Agent memory helper on macOS and Windows.
+      # The Host asset root holds the Agent memory helper on macOS and Windows.
       - name: Setup Go for the Agent memory helper
-        if: matrix.lane != 'nsh-test' && runner.os != 'Linux'
+        if: runner.os != 'Linux'
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: packages/client/native/agent-memory-fs/go.mod
       - name: Build the Agent memory helper release assets
-        if: matrix.lane != 'nsh-test' && runner.os != 'Linux'
+        if: runner.os != 'Linux'
         shell: bash
         run: bun run --filter @byok-sdk/client build:agent-memory-helper
       - name: Desktop Vitest suite
         if: matrix.lane == 'app' && runner.os == 'Linux'
         run: bun run --filter @byok-sdk/example-desktop-bot-app test
       # #1803 D0 Linux row: the keys store against a real Secret Service. The
-      # session also serves the live-Host byok-shell E2E and the packaged Host smoke.
+      # session also serves the live-Host byok-shell E2E, the packaged Host smoke
+      # and the adapter's D5 update test, so every lane starts it.
       - name: D0 Linux - Secret Service session (xvfb, dbus, gnome-keyring)
-        if: matrix.lane != 'nsh-test' && runner.os == 'Linux'
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq gnome-keyring libsecret-tools dbus-x11 xvfb
@@ -2370,8 +2371,9 @@ jobs:
           bun run --filter @byok-sdk/example-desktop-bot-app build:host
           HOME="$RUNNER_TEMP/host-home" node examples/desktop-bot-app/scripts/package/host-smoke.mjs node examples/desktop-bot-app/dist/host/host.cjs
       # #2457 / #2460: build dist/host/host.cjs on all three OSes and run the full UI-agnostic Rust shell E2E suite.
+      # The adapter's D5 update test (cargo test here, and again inside nsh test) runs this real Host bundle.
       - name: Build the desktop Host bundle (build:host)
-        if: matrix.lane == 'app'
+        if: matrix.lane != 'package'
         run: bun run --filter @byok-sdk/example-desktop-bot-app build:host
       - name: Rust byok-shell tests (cargo test --locked)
         if: matrix.lane == 'app'
