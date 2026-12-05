@@ -36,6 +36,8 @@ export interface WatchRowView {
   readonly pendingHits: number;
   /** Hit Turns in the watch's thread. */
   readonly hitTurns: number;
+  /** The ledger holds it but the Worker's current generation does not yet: it gets no check until it is written back (D5). */
+  readonly restoring: boolean;
   readonly unit: string;
 }
 

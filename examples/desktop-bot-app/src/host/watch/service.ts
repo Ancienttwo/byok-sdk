@@ -65,6 +65,8 @@ export function platformDoorbell(url: string, headers: Record<string, string>): 
   return new Socket(url, { headers });
 }
 
+const restoreFailed = (failures: readonly string[]) => new CloudflareCustodyError('watch_restore_failed',
+  `${failures.length} watch(es) are not in the Worker yet; retry to write them back: ${failures.join('; ')}`);
 const errorCode = (error: unknown): string => (error as { code?: unknown } | null)?.code as string ?? 'watch_failed';
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error)).slice(0, 500);
 
@@ -148,6 +150,8 @@ export class WatchService {
     this.#port = port;
     await this.#refreshPresence();
     this.#startReader();
+    // A restart after a template switch finishes writing its watches back (D5 step 4).
+    if (this.#binding?.state === 'connected' && this.#binding.restoring) void this.restoreWatches().catch(() => {});
   }
 
   /** The connector of watch cards and `cloudflare_put_secret` (ADR-058 D4): it takes the card over and settles it later. */
@@ -178,6 +182,7 @@ export class WatchService {
         health: run?.health ?? null, lastCheckedAt: run?.lastCheckedAt ?? null, nextCheckAt: run?.nextCheckAt ?? null,
         lastValue: run?.lastValue ?? null, lastAsOf: run?.lastAsOf ?? null, lastError: run?.lastError ?? null,
         pendingHits: run?.pendingHits ?? 0, hitTurns: this.#port?.hitTurns(row.threadId) ?? 0,
+        restoring: binding?.state === 'connected' && binding.restoring?.includes(row.id) === true,
         unit: this.#options.catalog.find(source => source.id === row.config.source.id)?.unit ?? '',
       };
     });
@@ -290,24 +295,54 @@ export class WatchService {
         receipt = await this.#unswitch(binding, next, error);
       }
       await this.#stopReader();
-      const current = this.#connected();
-      await this.#write({ ...current, generation: receipt.generation });
+      // D5 step 4: the new hub starts empty; the ledger is the source of every watch it runs. The record names each watch
+      // still to write together with the new generation, so a failed write is retried and never switches again.
+      const ids = port.watchRows().filter(row => row.state !== 'removed').map(row => row.id);
+      const { restoring: _previous, ...current } = this.#connected();
+      await this.#write({ ...current, generation: receipt.generation, ...(ids.length ? { restoring: ids } : {}) });
       this.#status = undefined;
       this.#aheadOfRecord = false;
-      // D5 step 4: the new hub starts empty; the ledger is the source of every watch it runs.
-      const failures: string[] = [];
-      for (const row of port.watchRows()) {
-        if (row.state === 'removed') continue;
-        try {
-          await this.#options.custody({ op: 'write_watch', url: current.url, watchId: row.id, put: { version: row.version, config: row.config, state: row.state } });
-        } catch (error) {
-          failures.push(`${row.config.title}: ${errorText(error)}`);
-        }
-      }
+      const failures = await this.#restore();
       this.#startReader();
       await port.offerChanged();
-      if (failures.length) throw new CloudflareCustodyError('watch_restore_failed', `The Worker was updated, but ${failures.length} watch(es) were not written back: ${failures.join('; ')}`);
+      if (failures.length) throw restoreFailed(failures);
     });
+  }
+
+  /** Writes back the ledger watches the current generation's hub still lacks (D5 step 4): the owner's retry. */
+  restoreWatches(): Promise<void> {
+    return this.#serial(async () => {
+      const failures = await this.#restore();
+      await this.#refreshStatus();
+      if (failures.length) throw restoreFailed(failures);
+    });
+  }
+
+  /** One pass over the record's `restoring` ids; each written id leaves the record at once. Returns what failed. */
+  async #restore(): Promise<string[]> {
+    const port = this.#bound();
+    const failures: string[] = [];
+    for (const watchId of this.#binding?.state === 'connected' ? this.#binding.restoring ?? [] : []) {
+      const binding = this.#connected();
+      const row = port.watchRows().find(watch => watch.id === watchId);
+      try {
+        if (row && row.state !== 'removed') {
+          await this.#options.custody({ op: 'write_watch', url: binding.url, watchId, put: { version: row.version, config: row.config, state: row.state } });
+        }
+        await this.#restored(watchId);
+      } catch (error) {
+        failures.push(`${row?.config.title ?? watchId}: ${errorText(error)}`);
+      }
+    }
+    return failures;
+  }
+
+  /** The current hub holds the ledger's copy of `watchId` (or the ledger removed it): it leaves `restoring`. */
+  async #restored(watchId: string): Promise<void> {
+    const { restoring, ...binding } = this.#connected();
+    if (!restoring?.includes(watchId)) return;
+    const left = restoring.filter(id => id !== watchId);
+    await this.#write({ ...binding, ...(left.length ? { restoring: left } : {}) });
   }
 
   /** D5 steps 1 and 2. A Worker that already serves a later generation has nothing to seal here. */
@@ -365,15 +400,26 @@ export class WatchService {
       if (!row || row.state === 'removed') throw new CloudflareCustodyError('watch_not_found', 'No such watch');
       const binding = this.#connected();
       if (this.facts().connection !== 'connected') throw new CloudflareCustodyError('watch_upgrade_needed', 'Upgrade the Worker before changing watches');
-      if (state === 'removed') await this.#options.custody({ op: 'remove_watch', url: binding.url, watchId });
+      // A watch still to be written back is not in this generation's hub: removing it there is nothing to do.
+      const absent = binding.restoring?.includes(watchId) === true;
+      if (state === 'removed') { if (!absent) await this.#options.custody({ op: 'remove_watch', url: binding.url, watchId }); }
       else await this.#options.custody({ op: 'write_watch', url: binding.url, watchId, put: { version: row.version, config: row.config, state } });
+      await this.#restored(watchId);
       await port.setWatchState(watchId, state);
       await this.#refreshStatus();
     });
   }
 
   /** Reads `/v1/status` now (the Activity refresh). */
-  refresh(): Promise<void> { return this.#serial(() => this.#refreshStatus()); }
+  refresh(): Promise<void> {
+    return this.#serial(async () => {
+      if (this.#binding?.state === 'connected' && this.#binding.restoring && this.#port) {
+        const failures = await this.#restore();
+        if (failures.length) this.#failed(restoreFailed(failures));
+      }
+      await this.#refreshStatus();
+    });
+  }
 
   async close(): Promise<void> {
     this.#closed = true;
@@ -387,9 +433,12 @@ export class WatchService {
     const binding = this.#connected();
     if (this.facts().connection !== 'connected') throw new CloudflareCustodyError('watch_upgrade_needed', 'Upgrade the Worker before changing watches');
     const result = write.state === 'removed'
-      ? await this.#options.custody({ op: 'remove_watch', url: binding.url, watchId: write.watchId })
+      ? binding.restoring?.includes(write.watchId)
+        ? { watchId: write.watchId, removed: true as const }
+        : await this.#options.custody({ op: 'remove_watch', url: binding.url, watchId: write.watchId })
       : await this.#options.custody({ op: 'write_watch', url: binding.url, watchId: write.watchId,
         put: { version: write.version, config: write.config as never, state: write.state } });
+    await this.#serial(() => this.#restored(write.watchId));
     void this.refresh().catch(() => {});
     return result as unknown as Json;
   }

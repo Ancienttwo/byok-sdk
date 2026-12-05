@@ -5,6 +5,7 @@
  */
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { isWatchId } from '@byok-sdk/protocol/watch';
 import { isRecord } from '../settings/mcp-store.ts';
 import { writeJsonAtomically } from '../settings/atomic-json.ts';
 
@@ -32,6 +33,11 @@ export interface ConnectedBinding {
   readonly editorVerifiedAt?: string;
   /** Data-source secrets the role wrote into this Worker. A new binding starts with none. */
   readonly secretsInWorker: readonly string[];
+  /**
+   * Ledger watches this generation's hub does not hold yet: a template switch starts an empty hub and the Host writes
+   * them back one by one (ADR-059 D5 step 4). Absent when none is left; a retry writes only these, never switches again.
+   */
+  readonly restoring?: readonly string[];
 }
 
 export type WatchBinding = PendingBinding | ConnectedBinding;
@@ -55,16 +61,18 @@ function shape(value: unknown): WatchBinding {
   if (typeof bindingId !== 'string' || !BINDING_ID.test(bindingId)) throw new Error('bindingId');
   if (value.state === 'connecting') return { state: 'connecting', accountId, bindingId };
   if (value.state !== 'connected') throw new Error('state');
-  const { url, scriptName, generation, inboxKey, editorVerifiedAt, secretsInWorker } = value;
+  const { url, scriptName, generation, inboxKey, editorVerifiedAt, secretsInWorker, restoring } = value;
   if (typeof url !== 'string' || !url.startsWith('https://')) throw new Error('url');
   if (typeof scriptName !== 'string' || !scriptName) throw new Error('scriptName');
   if (!Number.isSafeInteger(generation) || (generation as number) < 1) throw new Error('generation');
   if (typeof inboxKey !== 'string' || !KEY.test(inboxKey)) throw new Error('inboxKey');
   if (editorVerifiedAt !== undefined && typeof editorVerifiedAt !== 'string') throw new Error('editorVerifiedAt');
   if (!Array.isArray(secretsInWorker) || !secretsInWorker.every(name => typeof name === 'string' && SECRET.test(name))) throw new Error('secretsInWorker');
+  if (restoring !== undefined && (!Array.isArray(restoring) || restoring.length === 0 || !restoring.every(id => typeof id === 'string' && isWatchId(id)))) throw new Error('restoring');
   return {
     state: 'connected', accountId, bindingId, url, scriptName, generation: generation as number, inboxKey,
     ...(editorVerifiedAt === undefined ? {} : { editorVerifiedAt }), secretsInWorker: [...secretsInWorker as string[]],
+    ...(restoring === undefined ? {} : { restoring: [...restoring as string[]] }),
   };
 }
 

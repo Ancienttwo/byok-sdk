@@ -33,6 +33,7 @@ function watchRow(overrides: Partial<WatchRowView> = {}): WatchRowView {
     pendingHits: 0,
     hitTurns: 2,
     unit: "USD",
+    restoring: false,
     ...overrides,
   };
 }
@@ -232,6 +233,22 @@ describe("Events and watches (#2715, ADR-059 D9, D10)", () => {
     await app.press("id:watches-upgrade");
     await app.waitFor("id:watches-upgrade-needed", { state: "gone" });
     expect(sent(calls, "watch.").map((call) => call.method)).toEqual(["watch.verifyEditor", "watch.upgradeTemplate"]);
+  });
+
+  test("a watch not written back after an update says so, and Write them back retries only that", async () => {
+    const calls: Call[] = [];
+    let current = view({ connection: { ...CONNECTED, generation: 2 }, credentials: { adminToken: false, editorToken: true }, watches: [watchRow({ restoring: true })] });
+    const app = await openProfile(
+      watchShell(calls, () => current, (method) => {
+        if (method === "watch.restoreWatches") current = { ...current, watches: [watchRow()] };
+        return null;
+      }),
+    );
+    await app.waitFor("id:watches-restoring");
+    expect(app.shows("id:watch-w-1 >> text:Not in the Worker")).toBe(true);
+    await app.press("id:watches-restore");
+    await app.waitFor("id:watches-restoring", { state: "gone" });
+    expect(sent(calls, "watch.").map((call) => call.method)).toEqual(["watch.restoreWatches"]);
   });
 
   test("a refused operation shows its message under the section", async () => {

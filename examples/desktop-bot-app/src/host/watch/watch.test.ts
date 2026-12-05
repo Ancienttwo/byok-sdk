@@ -357,6 +357,45 @@ describe('WatchService', () => {
     await restarted.watches.close();
   });
 
+  it('keeps a watch that failed to write back after a switch in the record, and writes only it again after a restart', async () => {
+    const rows: Watch[] = [
+      { id: WATCH_ID, botId: 'b', threadId: 'th', version: 1, config: CONFIG, state: 'active', createdAt: 1 },
+      { id: 'b'.repeat(64), botId: 'b', threadId: 'th2', version: 2, config: CONFIG, state: 'paused', createdAt: 2 },
+    ];
+    const k8 = fakeK8(rows);
+    const { watches, store } = await connected(k8);
+    await scoped().set(credentialEntry('cloudflare_editor_token'), EDITOR_TOKEN);
+    await watches.verifyEditor();
+    world.digest = 'e'.repeat(64);
+    await watches.refresh();
+    // The first watch's write back to the new hub fails once.
+    const realFetch = world.fetch;
+    let failing = true;
+    (world as { fetch: typeof fetch }).fetch = (async (input, init) => {
+      if (failing && String(input).endsWith(`/v1/watches/${WATCH_ID}`)) throw new TypeError('socket hang up');
+      return realFetch(input, init);
+    }) as typeof fetch;
+    await expect(watches.upgradeTemplate()).rejects.toMatchObject({ code: 'watch_restore_failed' });
+    expect(world.generation).toBe(2);
+    expect(world.watches.has('b'.repeat(64))).toBe(true);
+    expect(world.watches.has(WATCH_ID)).toBe(false);
+    expect(((await store.read()) as ConnectedBinding)).toMatchObject({ generation: 2, restoring: [WATCH_ID] });
+    expect(watches.view().watches.find(watch => watch.id === WATCH_ID)?.restoring).toBe(true);
+    expect(watches.view().connection).toMatchObject({ generation: 2 });
+    await watches.close();
+
+    // After a restart the Host writes back only the missing watch; it does not switch again.
+    failing = false;
+    world.events.length = 0;
+    const restarted = await service(k8);
+    await vi.waitFor(async () => expect(((await store.read()) as ConnectedBinding).restoring).toBeUndefined());
+    expect(world.watches.get(WATCH_ID)).toMatchObject({ version: 1, state: 'active' });
+    expect(world.events.filter(event => !event.startsWith('commit') && !event.startsWith('ack'))).toEqual([`PUT watch ${WATCH_ID}`]);
+    expect(world.generation).toBe(2);
+    expect(restarted.watches.view().watches.every(watch => !watch.restoring)).toBe(true);
+    await restarted.watches.close();
+  });
+
   it('resumes the old generation when the deploy is refused, and finishes a switch whose receipt was lost', async () => {
     const { watches, store } = await connected();
     await scoped().set(credentialEntry('cloudflare_editor_token'), EDITOR_TOKEN);

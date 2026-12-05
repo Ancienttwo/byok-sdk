@@ -315,6 +315,12 @@ function UsageCard(props: { view: WatchView }) {
 function WatchList(props: { view: WatchView }) {
   return (
     <View testID="watches-list" class="gap-2">
+      <If when={props.view.watches.some((watch) => watch.restoring)}>
+        <Notice tone="warning" title={t("watch.restoring")} testID="watches-restoring" />
+        <Button testID="watches-restore" variant="secondary" size="sm" loading={busy()} onPress={() => void run(() => bridge.call("watch.restoreWatches", undefined))}>
+          {t("watch.restore")}
+        </Button>
+      </If>
       <If when={props.view.watches.length > 0} else={<Text class="px-1 text-xs text-muted-foreground">{t("watch.empty")}</Text>}>
         <Each of={props.view.watches} key={(watch) => watch.id}>
           {(watch) => <WatchRow watch={watch()} />}
@@ -328,12 +334,12 @@ function WatchRow(props: { watch: WatchRowView }) {
   const confirmingRemove = signal(false);
   const watch = () => props.watch;
   const set = (state: "active" | "paused" | "removed") => void run(() => bridge.call("watch.setState", { watchId: watch().id, state }));
-  const health = () => (watch().state === "paused" ? t("watch.state.paused") : watch().health === null ? t("watch.health.unknown") : t(`watch.health.${watch().health}`));
+  const health = () => (watch().restoring ? t("watch.state.restoring") : watch().state === "paused" ? t("watch.state.paused") : watch().health === null ? t("watch.health.unknown") : t(`watch.health.${watch().health}`));
   return (
     <Surface testID={`watch-${watch().id}`} class="px-3 py-2.5 gap-1">
       <View class="flex-row items-center gap-2">
         <Text class="text-sm font-medium text-foreground flex-1">{watch().title}</Text>
-        <Badge size="sm" variant={watch().state === "active" && (watch().health ?? "ok") === "ok" ? "success" : "warning"} label={health()} />
+        <Badge size="sm" variant={!watch().restoring && watch().state === "active" && (watch().health ?? "ok") === "ok" ? "success" : "warning"} label={health()} />
       </View>
       <Text testID={`watch-${watch().id}-checked`} class="text-xs text-muted-foreground">
         {watch().lastCheckedAt === null

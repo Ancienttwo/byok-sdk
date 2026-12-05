@@ -22,13 +22,15 @@ export interface WatchMethods {
   'watch.rotateInboxKey': { params: undefined; result: WatchView };
   /** `cloudflare_upgrade_template` (ADR-059 D5): seal, drain, deploy this app's template as the next generation, rewrite the watches. */
   'watch.upgradeTemplate': { params: undefined; result: WatchView };
+  /** Writes back the watches a template switch has not restored yet; never switches again. */
+  'watch.restoreWatches': { params: undefined; result: WatchView };
   'watch.disconnect': { params: undefined; result: WatchView };
   /** The owner's press is the confirmation (ADR-059 D9). */
   'watch.setState': { params: { watchId: string; state: 'active' | 'paused' | 'removed' }; result: WatchView };
 }
 
 export const WATCH_DOMAIN = {
-  renderer: ['watch.view', 'watch.refresh', 'watch.connect', 'watch.verifyEditor', 'watch.putSecret', 'watch.rotateInboxKey', 'watch.upgradeTemplate', 'watch.disconnect', 'watch.setState'],
+  renderer: ['watch.view', 'watch.refresh', 'watch.connect', 'watch.verifyEditor', 'watch.putSecret', 'watch.rotateInboxKey', 'watch.upgradeTemplate', 'watch.restoreWatches', 'watch.disconnect', 'watch.setState'],
   main: [],
   shellToHost: [],
 } as const satisfies BridgeDomain<WatchMethods>;
