@@ -221,14 +221,14 @@ export class McpToolsetsController {
     if (live.revision === this.committedStatus.revision) this.committedStatus = live;
     return {
       revision: this.registryRevision(),
-      toolsets: this.committedStatus.toolsets.map(({ id, definitionRevision, observation }) => {
+      toolsets: this.committedStatus.toolsets.map(({ id, definitionRevision, observation, observedTools }) => {
         const { config, botAdmitted } = this.current.toolsets[id]!;
         const { state, ...details } = observation ?? { state: 'unobserved' as const };
         return {
           id, definitionRevision, lifecycle: state, ...details, botAdmitted,
           exposure: config.exposure ?? 'direct',
           servers: Object.entries(config.mcpServers).map(([name, { command, args = [], approveTools = [] }]) => ({ name, command, args, approveTools })),
-          observedTools: null,
+          observedTools: observedTools ?? null,
           usedByBots: bots.filter(bot => bot.toolsets?.includes(id)).map(({ id, name }) => ({ id, name })),
         };
       }),

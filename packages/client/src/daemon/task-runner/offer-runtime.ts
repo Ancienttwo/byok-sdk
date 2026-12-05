@@ -13,6 +13,7 @@ import type { McpStdioServerConfig } from '../../types.js';
 import type { ExecutionScratch } from '../retention/scratch.js';
 import { AGENT_MESSAGE_MCP_SERVER_NAME, AGENT_RESULT_MCP_SERVER_NAME } from '../../sdk-reserved-mcp.js';
 import { McpAuthorityError, MCP_TOOLSET_PROBE_ADMISSION_TIMEOUT_MS, probeMcpServer } from '../mcp-tools-probe.js';
+import { recordProbedToolsets } from '../toolset-registry.js';
 import { bindMcpToolsetServerObservation, type McpToolsetServerObservation } from '../../mcp/observation.js';
 import type { PickResult, OfferPhaseContext, OfferRuntimeInput, RuntimeRequirements } from './support.js';
 import { outboundErrorMessage } from '../outbound-error.js';
@@ -261,13 +262,23 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
       return bindMcpToolsetServerObservation(observation, toolsetId);
     })));
     const observed: Record<string, McpToolsetServerObservation> = {};
+    const failedToolsets = new Set<string>();
     let failure: { serverName: string; error: unknown } | undefined;
     for (let index = 0; index < entries.length; index += 1) {
       const serverName = entries[index]![0];
       const result = settled[index]!;
-      if (result.status === 'fulfilled') observed[serverName] = result.value;
-      else if (failure === undefined) failure = { serverName, error: result.reason };
+      if (result.status === 'fulfilled') {
+        observed[serverName] = result.value;
+        continue;
+      }
+      const toolsetId = resolvedMcp!.toolsetIdByServer.get(serverName);
+      if (toolsetId !== undefined) failedToolsets.add(toolsetId);
+      if (failure === undefined) failure = { serverName, error: result.reason };
     }
+    // Every toolset whose servers all answered is recorded, even when another
+    // toolset of the same offer fails and the offer declines.
+    const record = this['deps'].recordMcpToolsetObservedTools;
+    if (record) recordProbedToolsets(observed, resolvedMcp!.definitionRevisions, failedToolsets, record);
     if (failure !== undefined) {
       decline({
         reason: `required MCP toolset server "${failure.serverName}" could not be observed: ${outboundErrorMessage(failure.error)}`,

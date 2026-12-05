@@ -46,6 +46,7 @@ export function composeStartRunnerDeps(daemonScope: DaemonScope, run: Pick<Start
     ...(agentSessionHandoffs === undefined ? {} : { agentSessionHandoffs }),
     deviceId: record.deviceId,
     getMcpToolsetSnapshot: () => toolsetRegistry.snapshot(),
+    recordMcpToolsetObservedTools: (...args) => toolsetRegistry.recordObservedTools(...args),
     getSkillSnapshot: () => skillRegistry.snapshot(),
     // The prepared-Execution lane, present only on a daemon whose input
     // preparation service actually constructed — which is also the only

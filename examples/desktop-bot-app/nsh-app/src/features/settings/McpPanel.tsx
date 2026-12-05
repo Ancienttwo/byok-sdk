@@ -2,7 +2,7 @@ import { cleanup, computed, resource, signal, Text, View } from "nsh";
 import type {
   DesktopMcpToolsetRefusalCode, ToolsetMutationResult, ToolsetView,
 } from "../../../../src/bridge/domains/settings.ts";
-import { t } from "../../i18n.ts";
+import { formatDate, t, tCount } from "../../i18n.ts";
 import { bridgeErrorText, toolsetRefusalText } from "../../statusCopy.ts";
 import {
   hostReady, isQuitting, pickFile, readToolsets, reloadToolsets, removeToolset, saveToolset, selectSettingsToolset,
@@ -109,6 +109,42 @@ function toolsetFacts(toolset: ToolsetView, registryRevision: string): readonly 
   return facts;
 }
 
+/**
+ * What the toolset's servers listed the last time a task probed them (#2704). A toolset with one server
+ * shows its tools; with more, each server's tools under its name. Before a task uses it, nothing is listed.
+ */
+function ObservedTools(props: { toolset: ToolsetView }) {
+  const servers = () => Object.entries(props.toolset.observedTools?.servers ?? {});
+  const count = () => servers().reduce((sum, [, tools]) => sum + tools.length, 0);
+  return (
+    <If when={props.toolset.observedTools} else={
+      <View testID="mcp-detail-tools-none" class="flex-1 min-w-40">
+        <Text class="text-sm text-muted-foreground">{t("mcp.toolsNotListed")}</Text>
+      </View>
+    }>
+      {(observed) => (
+        <View testID="mcp-detail-tools" class="flex-1 min-w-40 gap-1">
+          <Each of={servers()} key={([name]) => name}>
+            {(entry) => (
+              <View testID={`mcp-detail-tools-${entry()[0]}`} selectable class="gap-0.5">
+                <If when={servers().length > 1}>
+                  <Text class="text-xs font-medium text-foreground">{entry()[0]}</Text>
+                </If>
+                <Text class="text-sm text-muted-foreground">{entry()[1].join(", ")}</Text>
+              </View>
+            )}
+          </Each>
+          <View testID="mcp-detail-tools-listed">
+            <Text class="text-xs text-muted-foreground">
+              {t("mcp.toolsListed", { tools: tCount("mcp.toolsCount", count()), date: formatDate(observed().observedAt) })}
+            </Text>
+          </View>
+        </View>
+      )}
+    </If>
+  );
+}
+
 function ToolsetDetail(props: { toolset: ToolsetView; revision: string; disabled: boolean; onEdit: () => void; onRemove: () => void }) {
   const approved = () => props.toolset.servers.flatMap((server) => server.approveTools);
   const bots = () => props.toolset.usedByBots.map(({ name }) => name).join(", ");
@@ -123,6 +159,9 @@ function ToolsetDetail(props: { toolset: ToolsetView; revision: string; disabled
           <View testID="mcp-detail-exposure">
             <Text class="text-sm text-muted-foreground">{t(`mcp.exposure.${props.toolset.exposure}`)}</Text>
           </View>
+        </Row>
+        <Row label={t("mcp.tools")} start>
+          <ObservedTools toolset={props.toolset} />
         </Row>
         <Row label={t("mcp.approveTools")}>
           <View testID="mcp-detail-approved" selectable class="shrink min-w-0">
