@@ -1,0 +1,18 @@
+{
+  "about": "Six HKEX daily sessions around Christmas 2026: 12-24 is a half day and 12-25 to 12-27 are closed. Shared acceptance case for nsh-kline and AiphaBee web (byok-sdk#2790).",
+  "source": "https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/HKSCC/2026/ce_HKSCC_CLR_047_2026.pdf#page=3",
+  "bars": [
+    { "date": "2026-12-22", "open": 9.5, "high": 11, "low": 9, "close": 10, "volume": 100 },
+    { "date": "2026-12-23", "open": 10.5, "high": 12, "low": 10, "close": 11, "volume": 200 },
+    { "date": "2026-12-24", "open": 11.5, "high": 13, "low": 11, "close": 12, "volume": 300 },
+    { "date": "2026-12-28", "open": 12.5, "high": 14, "low": 12, "close": 13, "volume": 400 },
+    { "date": "2026-12-29", "open": 13.5, "high": 15, "low": 13, "close": 14, "volume": 500 },
+    { "date": "2026-12-30", "open": 14.5, "high": 16, "low": 14, "close": 15, "volume": 600 }
+  ],
+  "expected": {
+    "sessions": 6,
+    "after": { "2026-12-24": "2026-12-28" },
+    "ma5": { "2026-12-29": 12, "2026-12-30": 13 },
+    "volMa5": { "2026-12-29": 300, "2026-12-30": 400 }
+  }
+}
