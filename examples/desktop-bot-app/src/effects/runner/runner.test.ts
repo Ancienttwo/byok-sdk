@@ -87,7 +87,7 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner', () => {
     expect(env[HOST_SECRET]).toBeUndefined();
     expect(Object.keys(env).filter(name => !['PATH', 'LANG', 'LC_ALL', 'TZ', 'HOME', 'TMPDIR', 'AGENT_BROWSER_SOCKET_DIR'].includes(name)
       // Variables the platform's sh/node set for every process.
-      && !['PWD', 'SHLVL', '_', 'OLDPWD'].includes(name))).toEqual([]);
+      && !['PWD', 'SHLVL', '_', 'OLDPWD', ...(process.platform === 'darwin' ? ['__CF_USER_TEXT_ENCODING'] : [])].includes(name))).toEqual([]);
     expect(env.HOME!.startsWith(config.stateDir)).toBe(true);
     expect(env.AGENT_BROWSER_SOCKET_DIR).toBe(path.join(config.runtimeDir, 's'));
     expect(env.TMPDIR).toBe(path.join(config.runtimeDir, 't'));
