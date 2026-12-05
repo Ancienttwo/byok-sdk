@@ -70,8 +70,9 @@ export function contractMode(): ContractMode {
 export interface ContractTarget {
   readonly runtime: ContractRuntime;
   readonly mode: ContractMode;
+  /** The adapter's default policy minimum, which every detect verdict names. */
   readonly minimumVersion: string;
-  /** The version this run installed: the minimum one, or the latest one the workflow resolved. */
+  /** The version this run installed: the leg's floor release, or the latest one the workflow resolved. */
   readonly expectedVersion: string;
   /** Absolute path of the installed runtime executable. */
   readonly bin: string;
@@ -81,12 +82,14 @@ export interface ContractTarget {
  * The installed runtime under test. A selected runtime without its
  * executable fails the run; it is never a skip.
  */
-export function contractTarget(runtime: Exclude<ContractRuntime, 'pi'>, minimumVersion: string): ContractTarget {
+export function contractTarget(
+  runtime: Exclude<ContractRuntime, 'pi'>, minimumVersion: string, floorVersion: string = minimumVersion,
+): ContractTarget {
   const mode = contractMode();
   const key = runtime.toUpperCase();
   const bin = process.env[`BYOK_CONTRACT_${key}_BIN`] ?? '';
   if (!path.isAbsolute(bin) || !existsSync(bin)) throw new Error(`BYOK_CONTRACT_${key}_BIN must name the installed ${runtime} executable (got ${JSON.stringify(bin)})`);
-  const expectedVersion = mode === 'minimum' ? minimumVersion : process.env[`BYOK_CONTRACT_${key}_VERSION`] ?? '';
+  const expectedVersion = mode === 'minimum' ? floorVersion : process.env[`BYOK_CONTRACT_${key}_VERSION`] ?? '';
   if (expectedVersion === '') throw new Error(`BYOK_CONTRACT_${key}_VERSION must name the latest ${runtime} version this run installed`);
   return { runtime, mode, minimumVersion, expectedVersion, bin };
 }

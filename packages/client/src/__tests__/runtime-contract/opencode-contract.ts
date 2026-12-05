@@ -7,6 +7,7 @@ import { captureProcessIdentity, isProcessLive } from '../support/process-livene
 import { isCwdRefusal } from '../../../../../scripts/qualification/opencode-native-canary';
 import { startPreparedOperation } from '../fixtures/prepared-operation';
 import { OpenCodeAdapter } from '../../adapters/opencode/opencode-adapter';
+import { MINIMUM_OPENCODE_VERSION } from '../../adapters/opencode/opencode-version';
 import {
   baseEnv, check, contractTarget, createSandbox, detectWith, egressCheck, expectDetectedVersion,
   fileEgress, notAdvertised, once, readReceipt, runTurn, skip, writeSubmitResultServer, type ContractPlan, type ContractRuntime, type DeclaredHost, type Sandbox,
@@ -27,9 +28,10 @@ const PROJECT_MARKER = 'BYOK-CONTRACT-OPENCODE-PROJECT-3e91';
  * points a custom OpenAI-compatible provider at the loopback model (#1593).
  */
 export function openCodeContract(
-  runtime: Extract<ContractRuntime, 'opencode1' | 'opencode2'>, line: string, minimumVersion: string, declaredHosts: readonly DeclaredHost[] = [],
+  runtime: Extract<ContractRuntime, 'opencode1' | 'opencode2'>, line: string, floorVersion: string, declaredHosts: readonly DeclaredHost[] = [],
 ) {
-  const target = contractTarget(runtime, minimumVersion);
+  // Both lines run under the default policy; each leg installs its own line's floor release.
+  const target = contractTarget(runtime, MINIMUM_OPENCODE_VERSION, floorVersion);
   const resolveBin = () => ({ command: target.bin, source: 'env' as const });
   const adapter = () => new OpenCodeAdapter({ resolveBin, models: [`loopback/${MODEL}`] });
   const identifies = (version: string, expected: string) => version === expected;
