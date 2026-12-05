@@ -4,11 +4,11 @@ import { promises as fs, realpathSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEnvelope, type Envelope } from '@byok-sdk/protocol';
 import {
-  FileScopePolicyError, parseToolAuthorizationPolicy, toolAuthorizationResolver,
-  type ToolAuthorizationResolver, type ToolAuthorizationTask,
+  agentScopedToolAuthorizationResolver, FileScopePolicyError, parseToolAuthorizationPolicy, toolAuthorizationResolver,
+  type ToolAuthorizationResolver, type ToolAuthorizationTask, type ToolFileScope,
 } from '../tool-authorization';
 import { fileScopeAdmission } from '../daemon/task-runner/file-scope-admission';
-import type { FileScopeAudit } from '../file-scope-guard';
+import { resolveFileScopeTarget, type FileScopeAudit } from '../file-scope-guard';
 import { fileScopeGateBinding } from '../file-scope-gate-binding';
 import { toolAuthorizationIssues } from '../daemon/config-schema/static-tool-authorization';
 import { describeEffectiveDaemonConfig } from '../daemon/config-schema/effective';
@@ -502,5 +502,89 @@ describe('fileScope for memory-reader attempts (#1422)', () => {
     await readerOffer('reader-resume', { session: { mode: 'resume' as const, sessionRef: adapter.sessions[0]!.sessionRef } });
     expect(declineReason(sent)).toBeUndefined();
     expect(fileScopeGateBinding(adapter.inputs[1]!.toolAuthorization!)!.grant.run!.path).toBe(fresh.run!.path);
+  });
+});
+
+describe('per-Agent file scope (#2713)', () => {
+  const task = (agentId: string | undefined, runtimeId = 'pi'): ToolAuthorizationTask => ({
+    taskId: 't', runtimeId, lane: 'rpc', homeAccess: 'writer',
+    ...(agentId === undefined ? {} : { agentRef: { agentId, profileRevision: 'rev-1' } }),
+  });
+  const docs: ToolFileScope = { mode: 'workspaces', roots: [{ id: 'docs', path: ws('docs'), access: 'read' }] };
+
+  it('runs a scoped Agent auto with its scope and the static rules; every other offer keeps the static policy', () => {
+    const rules = { allowWithoutAsking: [{ id: 'widgets', match: { mcpServer: 'widgets' } }] };
+    const base = toolAuthorizationResolver(parseToolAuthorizationPolicy({ default: 'all', byRuntime: { claude: 'all' }, rules }));
+    const resolve = agentScopedToolAuthorizationResolver(base, (agentId) => agentId === 'scoped' ? docs : undefined);
+    expect(resolve(task('scoped'))).toEqual({ default: 'auto', rules, fileScope: docs });
+    expect(Object.isFrozen(resolve(task('scoped')))).toBe(true);
+    expect(resolve(task('other'))).toEqual({ default: 'all', rules });
+    expect(resolve(task(undefined))).toEqual({ default: 'all', rules });
+    const bare = agentScopedToolAuthorizationResolver(undefined, () => docs);
+    expect(bare(task(undefined))).toEqual({ default: 'all' });
+    expect(bare(task('any'))).toEqual({ default: 'auto', fileScope: docs });
+  });
+
+  it('declines a scoped Agent on a runtime without file scope as file_scope_unsupported, before claim', async () => {
+    const adapter = new GateCapturingAdapter(AUTO_CAPABLE, 'claude');
+    const sent: Envelope[] = [];
+    await offer(makeRunner(adapter, sent, agentScopedToolAuthorizationResolver(undefined, () => ({ mode: 'home' }))), 'agent-scope-claude');
+    expect(sent.find((envelope) => envelope.type === 'task.decline')?.payload).toMatchObject({ code: 'file_scope_unsupported' });
+    expect(sent.some((envelope) => envelope.type === 'task.claim')).toBe(false);
+    expect(adapter.inputs).toEqual([]);
+  });
+
+  it('scopes only that Agent over an all policy, and its reads refuse paths outside scope and symlink escapes', async () => {
+    const root = await canonicalTmpDir('byok-agent-scope-root-');
+    const outside = await canonicalTmpDir('byok-agent-scope-outside-');
+    await fs.writeFile(path.join(root, 'notes.md'), 'inside');
+    await fs.writeFile(path.join(outside, 'secret.txt'), 'outside');
+    await fs.symlink(outside, path.join(root, 'escape'), 'dir');
+    const scoped = freshTestAgentRef();
+    const scopes = new Map<string, ToolFileScope>([[scoped.agentId, { mode: 'workspaces', roots: [{ id: 'docs', path: root, access: 'read' }] }]]);
+    const adapter = new GateCapturingAdapter(AUTO_CAPABLE);
+    const sent: Envelope[] = [];
+    const runner = makeRunner(adapter, sent, agentScopedToolAuthorizationResolver(
+      toolAuthorizationResolver({ default: 'all' }), (agentId) => scopes.get(agentId)));
+    const offerAs = (taskId: string, agentRef: typeof scoped) => runner.handleEnvelope(createEnvelope(
+      'task.offer', { target: { lane: 'auto' }, agentRef, ...FRESH_OFFER, instruction: 'do work' }, { taskId, seq: 1 }));
+    await offerAs('agent-scoped', scoped);
+    expect(declineReason(sent)).toBeUndefined();
+    const grant = fileScopeGateBinding(adapter.inputs[0]!.toolAuthorization!)!.grant;
+    expect(grant.roots).toEqual([expect.objectContaining({ id: 'docs', path: root, access: 'read' })]);
+    await expect(resolveFileScopeTarget({ grant, path: path.join(root, 'notes.md'), access: 'read', cwd: grant.home.path }))
+      .resolves.toMatchObject({ exists: true });
+    await expect(resolveFileScopeTarget({ grant, path: path.join(outside, 'secret.txt'), access: 'read', cwd: grant.home.path }))
+      .rejects.toMatchObject({ code: 'file_scope_denied', reason: 'outside_scope' });
+    await expect(resolveFileScopeTarget({ grant, path: path.join(root, 'escape', 'secret.txt'), access: 'read', cwd: grant.home.path }))
+      .rejects.toMatchObject({ code: 'file_scope_denied', reason: 'symlink', rootId: 'docs' });
+    await expect(resolveFileScopeTarget({ grant, path: path.join(root, 'notes.md'), access: 'write', cwd: grant.home.path }))
+      .rejects.toMatchObject({ code: 'file_scope_denied' });
+    // Another Agent on the same daemon stays unscoped.
+    adapter.sessions[0]!.emit({ type: 'turn_end' });
+    await vi.waitFor(() => expect(runner.activeTaskCount).toBe(0));
+    await offerAs('agent-unscoped', freshTestAgentRef());
+    expect(adapter.inputs).toHaveLength(2);
+    expect(fileScopeGateBinding(adapter.inputs[1]!.toolAuthorization!)).toBeUndefined();
+    // Clearing the scope applies from the next offer.
+    scopes.clear();
+    adapter.sessions[1]!.emit({ type: 'turn_end' });
+    await vi.waitFor(() => expect(runner.activeTaskCount).toBe(0));
+    await offerAs('agent-cleared', scoped);
+    expect(fileScopeGateBinding(adapter.inputs[2]!.toolAuthorization!)).toBeUndefined();
+  });
+
+  it('Daemon.setAgentFileScope validates and copies the scope, and needs agentHome', async () => {
+    const daemon = createDaemonWithAdapters(await configWith({}), [new GateCapturingAdapter(AUTO_CAPABLE)]);
+    expect(() => daemon.setAgentFileScope('bot', { mode: 'workspaces', roots: [{ id: 'home', path: ws('a'), access: 'read' }] }))
+      .toThrow(FileScopePolicyError);
+    expect(() => daemon.setAgentFileScope('bot', { mode: 'workspaces', roots: [{ id: 'docs', path: 'relative', access: 'read' }] }))
+      .toThrow(FileScopePolicyError);
+    expect(() => daemon.setAgentFileScope('', { mode: 'home' })).toThrow(TypeError);
+    expect(() => daemon.setAgentFileScope('bot', docs)).not.toThrow();
+    expect(() => daemon.setAgentFileScope('bot', undefined)).not.toThrow();
+    const { agentHome: _home, ...withoutHome } = await configWith({});
+    const homeless = createDaemonWithAdapters(withoutHome, [new GateCapturingAdapter(AUTO_CAPABLE)]);
+    expect(() => homeless.setAgentFileScope('bot', docs)).toThrow(/requires DaemonConfig.agentHome/);
   });
 });
