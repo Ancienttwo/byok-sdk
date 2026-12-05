@@ -81,7 +81,7 @@ export async function resolveStagedResult(
 ): Promise<{ deliver: true; document?: unknown; failure?: ResultReplyFailure } | { deliver: false }> {
   const selection = active.terminalProjection;
   if (selection?.mode !== 'result-document') return { deliver: true };
-  const submitRejected = this['resultContextByTask'].get(active.taskId)?.rejected === true;
+  const submitAttempted = this['resultContextByTask'].get(active.taskId)?.submitAttempted === true;
   this['revokeAgentResultContext'](active.taskId);
   let record: AgentResultRecord | undefined;
   try {
@@ -95,10 +95,11 @@ export async function resolveStagedResult(
   }
   if (this['tasks'].get(active.taskId) !== active || taskTearingDown(this, active.taskId)) return { deliver: false };
   if (record === undefined) {
-    // An unsubmitted outcome is the empty one when the frozen schema admits `{}` and the Agent never had an outcome
-    // rejected: it had nothing to record (a Bot Turn that only replied dispatches nothing). A rejected attempt the
-    // Agent did not correct, or a schema that requires content, fails the task.
-    const empty = submitRejected ? undefined : validateResultOutcome({ contract: selection.contract, schema: selection.schema }, {});
+    // An unsubmitted outcome is the empty one when the frozen schema admits `{}` and the Agent never called
+    // submit_result: it had nothing to record (a Bot Turn that only replied dispatches nothing). An attempt that staged
+    // nothing (rejected, or failed before the store wrote it) and was not retried, or a schema that requires content,
+    // fails the task.
+    const empty = submitAttempted ? undefined : validateResultOutcome({ contract: selection.contract, schema: selection.schema }, {});
     if (empty?.ok === true) return { deliver: true, document: empty.canonical };
     if (active.messageRequirement !== undefined) return { deliver: true, failure: 'required-reply-result-missing' };
     await this['fail'](

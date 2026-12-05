@@ -111,6 +111,57 @@ describe('required Agent message completion gate', () => {
     } finally { await runner.shutdownActiveTasks('test cleanup'); }
   });
 
+  it('a submit_result whose stage failed and was not retried fails the task even when the schema admits {}', async () => {
+    const { runner, adapter, sent, deps } = await cancellationFixture();
+    deps.agentResultMcpBin = { command: process.execPath, args: ['/sdk/byok-agent-result-mcp.js'] };
+    deps.agentResultMcpPreflight = async () => {};
+    deps.recordResultReplyFailure = vi.fn(async () => {});
+    vi.spyOn(AgentResultStore.prototype, 'stage').mockRejectedValueOnce(new Error('fake write failure'));
+    const taskId = 'stage-failed-turn';
+    try {
+      await runner.handleEnvelope(createEnvelope('task.offer', {
+        instruction: 'reply', target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } }, agentRef: { agentId: 'stage-failed-agent', profileRevision: '1' }, session: { mode: 'fresh' }, egressPolicy: DEFAULT_AGENT_EGRESS_POLICY,
+        messageEgress: { mode: 'required', contract: 'chat.v1', contentType: 'text/markdown', maxBytes: 1000 },
+        terminalProjection: { mode: 'result-document', contract: 'outcome.v1', schema: { type: 'object', additionalProperties: false, properties: { done: { type: 'boolean' } } } },
+      }, { taskId, seq: 1 }));
+      const contextToken = reservedMcpToken(adapter.startCalls[0]!.ctx.mcpServers!.byokagentresult);
+      await expect(runner.submitAgentResult({ contextToken, outcome: { done: true } })).rejects.toThrow('fake write failure');
+      adapter.sessions[0]!.emit({ type: 'progress', text: 'I dispatched it.' });
+      adapter.sessions[0]!.emit({ type: 'turn_end' });
+      await vi.waitFor(() => expect(deps.recordResultReplyFailure).toHaveBeenCalledWith(taskId, 'required-reply-result-missing'));
+      expect(sent.some(e => e.type === 'task.complete')).toBe(false);
+    } finally { await runner.shutdownActiveTasks('test cleanup'); }
+  });
+
+  it('a submit_result retried after a failed stage completes with the staged outcome', async () => {
+    const { runner, adapter, sent, deps } = await cancellationFixture();
+    deps.agentResultMcpBin = { command: process.execPath, args: ['/sdk/byok-agent-result-mcp.js'] };
+    deps.agentResultMcpPreflight = async () => {};
+    vi.spyOn(AgentResultStore.prototype, 'stage').mockRejectedValueOnce(new Error('fake write failure'));
+    const taskId = 'stage-retried-turn';
+    try {
+      await runner.handleEnvelope(createEnvelope('task.offer', {
+        instruction: 'reply', target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } }, agentRef: { agentId: 'stage-retried-agent', profileRevision: '1' }, session: { mode: 'fresh' }, egressPolicy: DEFAULT_AGENT_EGRESS_POLICY,
+        messageEgress: { mode: 'required', contract: 'chat.v1', contentType: 'text/markdown', maxBytes: 1000 },
+        terminalProjection: { mode: 'result-document', contract: 'outcome.v1', schema: { type: 'object', additionalProperties: false, properties: { done: { type: 'boolean' } } } },
+      }, { taskId, seq: 1 }));
+      const contextToken = reservedMcpToken(adapter.startCalls[0]!.ctx.mcpServers!.byokagentresult);
+      await expect(runner.submitAgentResult({ contextToken, outcome: { done: true } })).rejects.toThrow('fake write failure');
+      expect(await runner.submitAgentResult({ contextToken, outcome: { done: true } })).toMatchObject({ state: 'staged' });
+      adapter.sessions[0]!.emit({ type: 'progress', text: 'Dispatched.' });
+      adapter.sessions[0]!.emit({ type: 'turn_end' });
+      await vi.waitFor(() => expect(sent.some(e => e.type === 'agent.message.publish')).toBe(true));
+      const message = sent.find(e => e.type === 'agent.message.publish');
+      if (message?.type !== 'agent.message.publish' || message.payload.sealed !== undefined) throw Error('missing reply');
+      const { sessionRef, contract, messageId, cursor, contentHash } = message.payload;
+      await runner.handleEnvelope(createEnvelope('agent.message.disposition', {
+        agentRef: { agentId: 'stage-retried-agent', profileRevision: '1' }, sessionRef, contract, messageId, cursor, contentHash,
+        outcome: 'accepted', receiptId: '10000000-0000-4000-8000-000000000004',
+      }, { taskId, seq: 2 }));
+      await vi.waitFor(() => expect(sent.find(e => e.type === 'task.complete')).toMatchObject({ payload: { document: { done: true } } }));
+    } finally { await runner.shutdownActiveTasks('test cleanup'); }
+  });
+
   it.each(['missing', 'unreadable'] as const)('delivers the closing required reply before a %s result failure', async kind => {
     const { runner, adapter, sent, deps } = await cancellationFixture();
     deps.agentResultMcpBin = { command: process.execPath, args: ['/sdk/byok-agent-result-mcp.js'] };

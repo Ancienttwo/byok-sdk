@@ -123,8 +123,8 @@ arguments unvalidated. The daemon validates them against that schema, stages
 the canonical outcome in the Agent home (`.byok/results/`, fsynced before the
 tool returns its `staged` receipt) and sends it as `task.complete.document` at
 the end of the turn. A turn that ends with nothing staged completes with
-the empty outcome `{}` when the schema admits it and no `submit_result` call was
-rejected, and otherwise fails with
+the empty outcome `{}` when the schema admits it and the Agent never called
+`submit_result`, and otherwise fails with
 `result_not_submitted` (`retryable: false`); failure, cancellation and restart
 never deliver a staged outcome. Result-document offers need an Agent home;
 `DaemonConfig.resultDocument` no longer exists and is

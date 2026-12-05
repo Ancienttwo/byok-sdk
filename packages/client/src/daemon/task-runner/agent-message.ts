@@ -85,6 +85,7 @@ export async function submitAgentResult(this: TaskRunner, input: AgentResultSubm
     return current === undefined ? active === undefined : (active === undefined || current === active) && this['canPublishAgentMessage'](current);
   };
   if (!isCurrent()) throw new Error('invalid or expired Agent result task context');
+  context.submitAttempted = true;
   const { store, agentRef } = context;
   const tenantId = this['deps'].tenantId;
   if (store === undefined || agentRef === undefined || tenantId === undefined) {
@@ -92,7 +93,6 @@ export async function submitAgentResult(this: TaskRunner, input: AgentResultSubm
   }
   const check = validateResultOutcome({ contract: context.contract, schema: context.schema }, input.outcome);
   if (!check.ok) {
-    context.rejected = true;
     return {
       state: 'rejected',
       reason: check.reason,
