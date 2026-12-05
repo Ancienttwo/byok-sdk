@@ -65,6 +65,18 @@ describe('Agent egress goes to the Host as is', () => {
     expect(controller.status().latestValue).toMatchObject({ replaced: 1, dropped: 0 });
   });
 
+  it('keeps the latest successful todo tool pair in a batch alongside ordinary progress (#2751)', () => {
+    const controller = new AgentEgressController({ policy: DEFAULT_AGENT_EGRESS_POLICY, tenantId: 'tenant-egress' });
+    const use1 = { type: 'tool_use', tool: 'todo', toolCallId: 'c1', input: { action: 'create' } } as const;
+    const res1 = { type: 'tool_result', tool: 'todo', toolCallId: 'c1', isError: false, output: { result: { details: { tasks: [] } } } } as const;
+    const use2 = { type: 'tool_use', tool: 'todo', toolCallId: 'c2', input: { action: 'update' } } as const;
+    const res2 = { type: 'tool_result', tool: 'todo', toolCallId: 'c2', isError: false, output: { result: { details: { tasks: [{ id: 1, status: 'completed' }] } } } } as const;
+    const progress = { type: 'progress', text: 'continuing' } as const;
+    expect(controller.projectLatestValue({ agentRef, taskId: 'task-todo', events: [use1, res1, use2, res2, progress] }))
+      .toEqual([use2, res2, progress]);
+    expect(controller.status().latestValue).toMatchObject({ replaced: 2, dropped: 0 });
+  });
+
   it('counts as coalesced only the accepted events it does not send', () => {
     const controller = new AgentEgressController({ policy: DEFAULT_AGENT_EGRESS_POLICY, tenantId: 'tenant-egress' });
     const first = { type: 'error', message: 'first failure' } as const;

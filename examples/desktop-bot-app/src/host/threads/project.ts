@@ -6,9 +6,13 @@
  * approvals of its running work.
  */
 import { botRoutines, threadFacts, type CollaborationState, type Thread, type Turn } from '@byok-sdk/bot-collaboration/host-kit';
-import { delegationThreadId, threadStatus, type ThreadStatusReason } from '@byok-sdk/bot-collaboration/rules';
+import { delegationThreadId, threadStatus, type ThreadFacts, type ThreadStatusReason } from '@byok-sdk/bot-collaboration/rules';
 import type { LedgerState } from '@byok-sdk/server/execution-core';
+import type { TodoProgress } from '@byok-sdk/ui-runtime';
 import type { BotRow, TurnRecord } from '../store/types.ts';
+import type { CardActivity } from '../conversation/card-types.ts';
+
+export type { TodoProgress };
 
 export type ThreadOrigin = Thread['origin'];
 
@@ -27,6 +31,8 @@ export type ThreadReason =
   | { readonly kind: 'question'; readonly question: string }
   /** A pending confirmation card of the thread. */
   | { readonly kind: 'card' }
+  /** A confirmed card of the thread runs (ADR-058 D3): what it does and where, and whether it waits behind another. */
+  | ({ readonly kind: 'action' } & CardActivity)
   /** An open Turn that cannot run: K8's blocked code. */
   | { readonly kind: 'blocked'; readonly code: string }
   /** Its next Turn waits in the Bot's writer queue: what runs first, and how many items are ahead (ADR-057 D2, D4a). */
@@ -60,6 +66,11 @@ export interface ThreadSummary {
   /** Pending tool approvals of the thread's running work. A fact beside the status, never a status of its own. */
   readonly approvals: number;
   /**
+   * The Bot's own todo list of the thread's newest Turn (running, else last ended; see `progressTurn`), while its
+   * activity timeline is retained. A fact beside the status: never a status and never affects grouping.
+   */
+  readonly progress?: TodoProgress;
+  /**
    * Ready for review: the end position (K8's `endSeq`) of the Turn that made it so. A later Turn end makes the thread
    * ready again with a greater value, even when that Turn wrote no transcript row.
    */
@@ -80,6 +91,7 @@ export interface BotActivity {
   readonly status: 'working' | 'needs_you' | 'waiting';
   readonly threadId: string;
   readonly title: string | null;
+  readonly progress?: TodoProgress;
 }
 
 /**
@@ -110,6 +122,22 @@ export interface ThreadSources {
   readonly times: ReadonlyMap<string, number>;
   /** Pending approvals by Turn id. */
   readonly approvals: ReadonlyMap<string, number>;
+  /** What a running card does and where, for its thread's status (ADR-058 D3); undefined for a card K8 no longer holds. */
+  readonly cardActivity: (cardId: string) => CardActivity | undefined;
+  /** Todo progress by Turn id, folded from retained task activity timelines. */
+  readonly progress: ReadonlyMap<string, TodoProgress>;
+}
+
+/**
+ * The Turn whose todo list is a thread's progress: its running Turn, else its most recently ended one (K8's `endSeq`).
+ * Only that Turn's plan counts, so a new Turn shows none until it writes its own. Shared by `ThreadIndex` and the Host's
+ * activity reader, so both read the same Turn.
+ */
+export function progressTurn(facts: Pick<ThreadFacts, 'running' | 'turns'>): string | undefined {
+  if (facts.running !== undefined) return facts.running;
+  let latest: { readonly id: string; readonly endSeq: number } | undefined;
+  for (const turn of facts.turns) if (turn.endSeq !== undefined && (latest === undefined || turn.endSeq > latest.endSeq)) latest = { id: turn.id, endSeq: turn.endSeq };
+  return latest?.id;
 }
 
 const display = (thread: Thread): string | null => thread.origin === 'main' ? null : thread.title;
@@ -145,22 +173,26 @@ export class ThreadIndex {
       if (turn.conclusion !== undefined || turn.threadId === undefined) continue;
       approvals.set(turn.threadId, (approvals.get(turn.threadId) ?? 0) + (sources.approvals.get(turn.id) ?? 0));
     }
-    const statuses = new Map(threads.map(thread => [thread.id, threadStatus(thread, threadFacts(ledger, thread.id, sources.viewer, routines))] as const));
+    const factsByThread = new Map(threads.map(thread => [thread.id, threadFacts(ledger, thread.id, sources.viewer, routines)] as const));
     const titleOf = (id: string | undefined): string | null => {
       const thread = id === undefined ? undefined : state.threads[id];
       return thread === undefined ? null : display(thread);
     };
     for (const thread of threads) {
-      const { status, reason, note } = statuses.get(thread.id)!;
+      const facts = factsByThread.get(thread.id)!;
+      const { status, reason, note } = threadStatus(thread, facts);
       const words = reason === undefined ? undefined : this.#reason(reason, titleOf);
       const parent = thread.parentThreadId;
       const delegator = thread.origin === 'delegation' ? from.get(thread.id) : undefined;
+      const progressOf = progressTurn(facts);
+      const progress = progressOf === undefined ? undefined : sources.progress.get(progressOf);
       this.#summaries.set(thread.id, {
         id: thread.id, botId: thread.botId, origin: thread.origin, title: display(thread), state: thread.state, status,
         ...(words === undefined ? {} : { reason: words }), ...(note === undefined ? {} : { note }),
         ...(delegator === undefined ? {} : { from: delegator }),
         ...(parent === undefined ? {} : { parent: { threadId: parent, title: titleOf(parent) } }),
-        approvals: approvals.get(thread.id) ?? 0, ...(reason?.kind === 'reply' ? { reviewSeq: reason.seq } : {}),
+        approvals: approvals.get(thread.id) ?? 0, ...(progress === undefined ? {} : { progress }),
+        ...(reason?.kind === 'reply' ? { reviewSeq: reason.seq } : {}),
         at: sources.times.get(thread.id) ?? thread.createdAt,
       });
     }
@@ -190,8 +222,11 @@ export class ThreadIndex {
       }
       case 'scheduled': return { kind: 'scheduled', nextRunAt: reason.nextRunAt };
       case 'watch': return { kind: 'watch', state: reason.state, ...(reason.lastCheckedAt === undefined ? {} : { lastCheckedAt: reason.lastCheckedAt }) };
-      // This Host has no connectors (conversation.ts), so no card of it runs an external action (ADR-058 D4).
-      case 'running': case 'reply': case 'closed': case 'action': return undefined;
+      case 'action': {
+        const activity = this.#sources.cardActivity(reason.cardId);
+        return activity === undefined ? undefined : { kind: 'action', ...activity };
+      }
+      case 'running': case 'reply': case 'closed': return undefined;
     }
   }
 
@@ -220,7 +255,7 @@ export class ThreadIndex {
     const threads = this.threads(botId);
     for (const status of ['working', 'needs_you', 'waiting'] as const) {
       const thread = threads.find(candidate => candidate.status === status);
-      if (thread) return { status, threadId: thread.id, title: thread.title };
+      if (thread) return { status, threadId: thread.id, title: thread.title, ...(thread.progress === undefined ? {} : { progress: thread.progress }) };
     }
     return undefined;
   }

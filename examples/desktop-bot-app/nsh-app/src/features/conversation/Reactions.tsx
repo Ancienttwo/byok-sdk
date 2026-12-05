@@ -10,7 +10,7 @@ import { popoverSurfaceClass, radiusClass } from "../../ui/tokens.ts";
 import type { Command } from "./command.ts";
 
 /**
- * The reactions offered (#2751). NSH's `EmojiPicker` is left out until `nsh test`'s runner links it (DESIGN.md §27).
+ * The reactions offered (#2751). NSH's `EmojiPicker` is left out until `nsh test`'s runner links it (DESIGN.md §28).
  */
 export const QUICK_REACTIONS = [
   { emoji: "👍", name: "like" },
@@ -50,7 +50,7 @@ function toggle(reacting: Reacting, item: Reactable, emoji: string): void {
 }
 
 /**
- * A message row that opens the reaction menu on a secondary click, a held finger or Shift+F10 (DESIGN.md §27). The menu
+ * A message row that opens the reaction menu on a secondary click, a held finger or Shift+F10 (DESIGN.md §28). The menu
  * lists the reactions, checked when the owner has one; choosing it again takes it away. A message K8 no longer holds has
  * no menu.
  */

@@ -1,6 +1,6 @@
 import { formatNumber, t } from "../i18n.ts";
 import { restartSeconds } from "../statusCopy.ts";
-import { Text, View } from "nsh";
+import { Text, View, type JSX } from "nsh";
 import type { SupervisedHostState } from "../../../src/bridge/protocol.ts";
 import { cx, HOST_STATE_META, type BadgeVariant, type HostStateKey } from "./tokens.ts";
 
@@ -36,6 +36,8 @@ export interface BadgeProps {
   variant?: BadgeVariant;
   size?: "sm" | "md";
   symbol?: string;
+  /** Drawn before the label in place of `symbol`: a glyph that is not text (the working dots). */
+  leading?: JSX.Element;
   label: string;
   /** What a screen reader reads instead of `label`, when the label alone (a bare count) does not say what it counts. */
   accessibilityLabel?: string;
@@ -63,10 +65,14 @@ export function Badge(props: BadgeProps) {
         VARIANT_CLASSES[variant()],
       )}
     >
-      <If when={Boolean(props.symbol)}>
-        <Text class={textClass()}>
-          {props.symbol}
-        </Text>
+      <If when={Boolean(props.leading)} else={
+        <If when={Boolean(props.symbol)}>
+          <Text class={textClass()}>
+            {props.symbol}
+          </Text>
+        </If>
+      }>
+        {props.leading}
       </If>
       <Text class={textClass()}>
         {props.label}

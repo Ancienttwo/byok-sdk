@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { AgentEgressReliablePayloadSchema, type AgentEvent } from '@byok-sdk/protocol';
+import { AgentEgressReliablePayloadSchema, HARNESS_TODO_TOOLS, type AgentEvent } from '@byok-sdk/protocol';
 import type { AgentRef } from '../agent-home.js';
 import { sameAgentRef } from './agent-ref-equality.js';
 import {
@@ -67,6 +67,9 @@ function emptyLane(): AgentEgressLaneStatus {
   return { pendingEvents: 0, pendingBytes: 0, replaced: 0, dropped: 0 };
 }
 
+/** Harness todo tools whose latest call survives `latest-value` batch coalescing for `@byok-sdk/ui-runtime` `todoProgress`. */
+const TODO_TOOL_NAMES: ReadonlySet<string> = new Set(HARNESS_TODO_TOOLS);
+
 /**
  * The one daemon-owned policy consumer. Reliable and latest-value retain
  * distinct types and stores; retries are sends, and only exact acknowledgments
@@ -106,8 +109,10 @@ export class AgentEgressController {
   /**
    * Coalesce to the latest value before TaskRunner builds a `task.progress`
    * envelope. Events go to the Host as the runtime produced them. An `error`
-   * reports a failure, so every accepted `error` is sent. The applied tier
-   * and ordinary progress each coalesce to their own latest value.
+   * reports a failure, so every accepted `error` is sent. The applied tier,
+   * the latest todo tool call (so a fast todo pair is not split or dropped in
+   * a 250 ms batch), and ordinary progress each coalesce to their own latest
+   * value.
    */
   projectLatestValue(input: AgentEgressProgressInput): readonly AgentEvent[] {
     if (!this.active) {
@@ -118,8 +123,12 @@ export class AgentEgressController {
 
     const accepted: number[] = [];
     const errors = new Set<number>();
+    const pendingTodoUses = new Map<string, number>();
     let latest = -1;
     let latestTier = -1;
+    let latestTodoUse = -1;
+    let latestTodoResult = -1;
+    let latestTodoResultUse = -1;
     for (const [index, event] of input.events.entries()) {
       const offered = this.latest.offer({ agentRef: input.agentRef, tenantId: this.options.tenantId, event }, this.options.policy);
       if (!offered.accepted) {
@@ -127,11 +136,36 @@ export class AgentEgressController {
         continue;
       }
       accepted.push(index);
-      if (event.type === 'error') errors.add(index);
-      else if (event.type === 'service_tier') latestTier = index;
-      else latest = index;
+      if (event.type === 'error') {
+        errors.add(index);
+      } else if (event.type === 'service_tier') {
+        latestTier = index;
+      } else if (event.type === 'tool_use' && TODO_TOOL_NAMES.has(event.tool)) {
+        if (event.toolCallId !== undefined) pendingTodoUses.set(event.toolCallId, index);
+        latestTodoUse = index;
+      } else if (event.type === 'tool_result' && TODO_TOOL_NAMES.has(event.tool)) {
+        const useIndex = event.toolCallId === undefined ? undefined : pendingTodoUses.get(event.toolCallId);
+        if (useIndex !== undefined) {
+          pendingTodoUses.delete(event.toolCallId!);
+          if (latestTodoUse === useIndex) latestTodoUse = [...pendingTodoUses.values()].at(-1) ?? -1;
+        }
+        const useEvent = useIndex === undefined ? undefined : input.events[useIndex];
+        const spilled = event.tool === 'todo'
+          ? event.spill !== undefined
+          : useEvent?.type === 'tool_use' && useEvent.spill !== undefined;
+        if (event.isError === false && !spilled) {
+          latestTodoResult = index;
+          latestTodoResultUse = useIndex ?? -1;
+        } else {
+          latest = index;
+        }
+      } else {
+        latest = index;
+      }
     }
-    const sent = (index: number): boolean => index === latest || index === latestTier || errors.has(index);
+    const sent = (index: number): boolean =>
+      index === latest || index === latestTier || index === latestTodoResult || index === latestTodoResultUse
+      || index === latestTodoUse || errors.has(index);
     for (const index of accepted) {
       if (sent(index)) continue;
       this.latestStatus.replaced += 1;

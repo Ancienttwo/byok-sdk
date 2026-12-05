@@ -156,7 +156,7 @@ it('runs a confirmed browser_run card on the runner and commits its result as th
   let effects: EffectsService | undefined;
   const fx = await open(false, [], async (store, root) => {
     effects = new EffectsService({
-      hostStorageRoot: root, runner: { command: process.execPath, args: [fileURLToPath(new URL('../effects/fake-runner.mjs', import.meta.url)), runnerLog] },
+      hostStorageRoot: root, runner: { command: process.execPath, args: [fileURLToPath(new URL('../effects/fake-runner.mjs', import.meta.url)), runnerLog, 'delay=400'] },
       store: effectsSettingsStore(effectsSettingsFile(root)), changed: () => {}, runtimeBase: root,
       settings: { browser: { agentBrowser: '/opt/agent-browser', chrome: '/opt/chrome' } },
       probe: { platform: 'linux', stat: async () => ({ isFile: () => true }), executable: async () => {} },
@@ -176,7 +176,28 @@ it('runs a confirmed browser_run card on the runner and commits its result as th
   }, { timeout: 10_000 });
   expect(card).toMatchObject({ state: 'pending', action: { action: 'browser_run', draft } });
 
-  await fx.conversation.bot.decide(card.id, 'confirmed');
+  // The owner sees the card after the reply of its Turn, parsed, and its thread needs the owner (DESIGN.md §26).
+  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive,
+    queuedCards: () => effects!.queuedCards(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+    brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed: vi.fn() });
+  onTestFinished(() => service.close());
+  const shown = async () => (await service.view({ botId: WRITER.id, threadId: null })).thread!;
+  const cardOf = async () => (await shown()).items.find(item => item.kind === 'card');
+  expect((await shown()).items.map(item => item.kind)).toEqual(['input', 'reply', 'card']);
+  expect(await cardOf()).toMatchObject({
+    key: `k${card.id}`, id: card.id, phase: 'pending', summary: 'Open example.com', subject: { kind: 'browser', draft }, folded: false,
+  });
+  expect((await shown()).thread).toMatchObject({ status: 'needs_you', reason: { kind: 'card' } });
+  await expect(service.decideCard({ cardId: 'nope', decision: 'confirmed' })).rejects.toThrow(/^card_not_found: /);
+  await expect(service.decideCard({ cardId: card.id, decision: 'maybe' })).rejects.toBeInstanceOf(BridgeError);
+
+  await service.decideCard({ cardId: card.id, decision: 'confirmed' });
+  await expect(service.decideCard({ cardId: card.id, decision: 'rejected' })).rejects.toThrow(/^card_decided: /);
+  // While it runs, the thread's status says what runs and where (ADR-058 D3).
+  await vi.waitFor(async () => expect((await shown()).thread).toMatchObject({
+    status: 'working', reason: { kind: 'action', subject: 'browser', target: 'example.com', queued: false },
+  }), { timeout: 10_000 });
+  expect(await cardOf()).toMatchObject({ phase: 'running', deadlineAt: expect.any(Number) });
   const result = await vi.waitFor(() => {
     const found = Object.values(fx.conversation.bot.snapshot().turns).find(row => row.source === 'action_result');
     if (!found) throw new Error('No action_result Turn yet');
@@ -189,6 +210,10 @@ it('runs a confirmed browser_run card on the runner and commits its result as th
     observations: { untrusted: true, items: [{ step: 0 }] },
   } });
   expect(effects!.shot(request.result.steps[0].shot)).toMatchObject({ width: 2, height: 1 });
+  expect(await cardOf()).toMatchObject({ phase: 'succeeded', run: {
+    outcome: 'completed', previewUnavailable: false, steps: [{ index: 0, op: 'open', ok: true, shot: request.result.steps[0].shot }],
+  } });
+  await expect(service.cancelCard({ cardId: card.id })).rejects.toThrow(/^card_not_running: /);
 
   // The action_result Turn froze with the Bot's draft choices: its session's latest observation, then fresh.
   await running(fx, result.id);
@@ -239,7 +264,7 @@ function choiceSubmission(store: HostStore, actionKey: string) {
 
 it('routes item actions to the question answer or widget submit path', async () => {
   const fx = await open();
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed: vi.fn() });
   const answer = vi.spyOn(fx.conversation.bot, 'answer').mockResolvedValueOnce(undefined);
   const submit = vi.spyOn(fx.conversation, 'submitWidgetAction').mockResolvedValueOnce('widget-turn');
@@ -256,7 +281,7 @@ it('routes item actions to the question answer or widget submit path', async () 
 
 it('refuses an unknown item kind or widget with invalid_params', async () => {
   const fx = await open();
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed: vi.fn() });
   const action = { botId: WRITER.id, action: 'choose', actionKey: 'choice-1', values: { choice: 'a' } };
   try {
@@ -424,7 +449,7 @@ it('keeps a reply out of the transcript when the daemon stops between its accept
 it('shows a failed Turn with the server\'s task reason, and marks a Pi background refusal (R2)', async () => {
   const fx = await open();
   const changed = vi.fn();
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }], changed });
   await service.saveBot(WRITER, checkSkills);
   // A command the view reads signals the Host's view change.
@@ -461,7 +486,7 @@ it.each([
   const result = { turnId: 'cancelled-turn', result: 'cancelled' as const, conclusion: 'cancelled', wakePending: true as const, drainError };
   const cancel = vi.spyOn(fx.conversation.bot, 'cancelTurn').mockResolvedValueOnce(result);
   const report = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed });
   try {
     const reply = await service.cancel({ turnId: result.turnId });
@@ -480,7 +505,7 @@ it('returns the cancellation outcome without a warning when the drain succeeds',
   const result = { turnId: 'cancelled-turn', result: 'cancelled' as const };
   const cancel = vi.spyOn(fx.conversation.bot, 'cancelTurn').mockResolvedValueOnce(result);
   const report = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed });
   try {
     expect(await service.cancel({ turnId: result.turnId })).toEqual(result);
@@ -493,7 +518,7 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
   const fx = await open();
   const other = { ...WRITER, id: 'other', name: 'Other' };
   let approvals: PendingApprovals = { byBot: new Map(), byTask: new Map() };
-  const service = new ConversationService({ pendingApprovals: async () => approvals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store,
+  const service = new ConversationService({ pendingApprovals: async () => approvals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store,
     server: fx.server, brand: { roles: [] }, agentHomes: path.join(fx.root, 'homes'), changed: vi.fn(),
     models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }] });
   try {
@@ -551,7 +576,7 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
 
 it('reads a Bot\'s memory files and last dream, and marks a MEMORY.md over the SDK limit', async () => {
   const fx = await open(), homes = path.join(fx.root, 'homes'), home = path.join(homes, WRITER.id);
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: homes, models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }], changed: vi.fn() });
   await service.saveBot(WRITER, checkSkills);
   await mkdir(path.join(home, 'notes', 'people'), { recursive: true });
@@ -576,7 +601,7 @@ it('reads a Bot\'s memory files and last dream, and marks a MEMORY.md over the S
 
 it('saves a Bot\'s dreaming opt-out, keeps it when a save omits it, and clears it (#2549)', async () => {
   const fx = await open({ models: [] });
-  const serviceOf = () => new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const serviceOf = () => new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: path.join(fx.root, 'homes'), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }], changed: vi.fn() });
   let service = serviceOf();
   try {
@@ -606,7 +631,7 @@ it('saves a Bot\'s dreaming opt-out, keeps it when a save omits it, and clears i
 
 it('answers a Bot without a home or a dream as unavailable, and refuses an unknown Bot', async () => {
   const fx = await open();
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: path.join(fx.root, 'homes'), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }], changed: vi.fn() });
   try {
     await service.saveBot(WRITER, checkSkills);
@@ -632,7 +657,7 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
     ],
     ended: [ended('t1', 1, 'succeeded', 'reply one'), ended('t2', 4, 'succeeded'), ended('t3', 5, 'cancelled'), ended('t4', 6, 'succeeded')],
     open: [turn('t5')], questions: [{ id: 'q1', turnId: 't4', value: { question: 'Which?', answerKind: 'text' } }],
-    drafts: new Map([['t5', { text: 'typing', state: 'open' as const }]]), taskReasons: new Map(), widgets: [], reports: [], cards: [], prompts: new Map(), forwardTargets: [],
+    drafts: new Map([['t5', { text: 'typing', state: 'open' as const }]]), taskReasons: new Map(), widgets: [], reports: [], cards: [], confirmations: [], prompts: new Map(), forwardTargets: [],
     liveTurns: new Set(['t2', 't3', 't4', 't5']),
     reactions: new Map([
       [reactionMessageKey({ turnId: 't1', inputId: 't1' }), ['👍']],
@@ -675,7 +700,7 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
       { seq: 5, kind: 'reply', botId: 'b', threadId: mainB.id, turnId: 't2', taskId: 'k2', text: 'reply two', at: 0 },
     ],
     ended: [ended('t9', 4, 'succeeded')], open: [turn('t2')], questions: [{ id: 'q9', turnId: 't9', value: { question: 'Which?', answerKind: 'text' } }],
-    drafts: new Map(), taskReasons: new Map(), tasks: new Map(), cards: [], prompts: new Map(), forwardTargets: [], liveTurns: new Set(),
+    drafts: new Map(), taskReasons: new Map(), tasks: new Map(), cards: [], confirmations: [], prompts: new Map(), forwardTargets: [], liveTurns: new Set(),
     widgets: [widget('w1', 0), widget('w2', 1), widget('w9', 4, rev), widget('w10', 4)], reports: [report('r1', 1), report('r2', 4, rev)],
   }).items.map(item => [item.key, 'folded' in item ? item.folded : undefined, 'rev' in item ? item.rev : undefined]);
   expect(withWidgets(1)).toEqual([
@@ -860,7 +885,7 @@ it('accepts 16 user toolsets for a Bot and refuses 17', async () => {
   // All 17 candidates are read-only for this Host, so K8 admits either selection and only the desktop limit can refuse 17.
   const candidates = Array.from({ length: 17 }, (_, index) => `toolset-${index}`);
   const fx = await open(false, candidates);
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets: () => undefined, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets: () => undefined, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }),
     models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: true, skills: false, resources: false, keyProfile: false }], changed: vi.fn() });
   try {
@@ -875,7 +900,7 @@ it('accepts 16 user toolsets for a Bot and refuses 17', async () => {
 
 it('rejects malformed skills and a missing revision on an explicit clear before checking the library', async () => {
   const fx = await open();
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }),
     models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: true, resources: false, keyProfile: false }], changed: vi.fn() });
   try {
@@ -894,7 +919,7 @@ it('keeps a Bot with resources on a model that can take them (#2713)', async () 
     { id: 'codex', label: 'Codex', runtime: 'codex', mcpToolsets: false, skills: false, resources: false, keyProfile: false },
   ];
   let has = false;
-  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => has, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ pendingApprovals: noApprovals, hasResources: () => has, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models, changed: vi.fn() });
   try {
     expect(await service.saveBot(WRITER, checkSkills)).toBeNull();
@@ -937,7 +962,7 @@ it('reads 16 saved user toolsets for a Bot and refuses 17', async () => {
 });
 
 describe('Bot threads on the desktop (ADR-057, #2712)', () => {
-  const serviceOf = (fx: Fixture) => new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store,
+  const serviceOf = (fx: Fixture) => new ConversationService({ pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store,
     server: fx.server, brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed: vi.fn() });
   const main = mainThreadId(WRITER.id);
   const texts = (fx: Fixture, threadId: string) => fx.store.transcript(threadId).map(entry => 'text' in entry ? entry.text : entry.kind);
@@ -1153,6 +1178,96 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
       expect(opened.items.find(item => item.kind === 'prompt')).toMatchObject({ origin: 'thread_open', text: 'Do part one' });
     } finally { service.close(); }
   }, 30_000);
+
+  it('projects thread todo progress from the newest Turn: the running one live, else the last ended one while retained (#2751)', async () => {
+    const fx = await open(), service = serviceOf(fx);
+    const emitPiTodo = (session: Awaited<ReturnType<typeof running>>, callId: string, tasks: readonly { id: number; subject: string; status: string }[]) => {
+      session.emit({ type: 'tool_use', tool: 'todo', toolCallId: callId, input: { action: 'update' } });
+      session.emit({
+        type: 'tool_result',
+        tool: 'todo',
+        toolCallId: callId,
+        isError: false,
+        output: { result: { content: [{ type: 'text', text: 'Updated' }], details: { action: 'update', params: {}, tasks, nextId: tasks.length + 1 } } },
+      });
+    };
+    try {
+      const topic = await topicOf(fx, service, 'No todos');
+      // Thread with no Turns has no progress.
+      const initial = await service.view({ botId: WRITER.id, threadId: topic });
+      expect(Object.hasOwn(initial.thread!.thread, 'progress')).toBe(false);
+
+      // Running Turn live: 1/3 (deleted item excluded), then 2/3.
+      const first = (await service.send({ actionId: 'p1', botId: WRITER.id, threadId: main, text: 'Multi-step job' })).turnId;
+      const firstSession = await running(fx, first);
+      expect(Object.hasOwn((await service.view({ botId: WRITER.id, threadId: null })).thread!.thread, 'progress')).toBe(false);
+
+      emitPiTodo(firstSession, 'todo-1', [
+        { id: 1, subject: 'Step 1', status: 'completed' },
+        { id: 2, subject: 'Step 2', status: 'in_progress' },
+        { id: 3, subject: 'Step 3', status: 'pending' },
+        { id: 4, subject: 'Removed', status: 'deleted' },
+      ]);
+      await vi.waitFor(async () => {
+        const view = await service.view({ botId: WRITER.id, threadId: null });
+        expect(view.thread!.thread).toMatchObject({ status: 'working', progress: { done: 1, total: 3 } });
+        expect(view.groups.find(group => group.status === 'working')!.threads[0]!.progress).toEqual({ done: 1, total: 3 });
+        expect(view.bot!.groups.find(group => group.status === 'working')!.threads[0]!.progress).toEqual({ done: 1, total: 3 });
+        expect(view.bots[0]!.activity).toEqual({ status: 'working', threadId: main, title: null, progress: { done: 1, total: 3 } });
+      }, { timeout: 10_000 });
+
+      emitPiTodo(firstSession, 'todo-2', [
+        { id: 1, subject: 'Step 1', status: 'completed' },
+        { id: 2, subject: 'Step 2', status: 'completed' },
+        { id: 3, subject: 'Step 3', status: 'in_progress' },
+        { id: 4, subject: 'Removed', status: 'deleted' },
+      ]);
+      await vi.waitFor(async () => {
+        const view = await service.view({ botId: WRITER.id, threadId: null });
+        expect(view.thread!.thread.progress).toEqual({ done: 2, total: 3 });
+      }, { timeout: 10_000 });
+
+      // Ended Turn keeps its retained progress and stays in ready_for_review (then idle after markViewed).
+      await firstSession.finish({}, true, 'Finished first pass');
+      await ended(fx, first);
+      const afterEnd = await service.view({ botId: WRITER.id, threadId: null });
+      expect(afterEnd.thread!.thread).toMatchObject({ status: 'ready_for_review', progress: { done: 2, total: 3 } });
+      expect(afterEnd.groups.find(group => group.status === 'ready_for_review')!.threads.map(thread => [thread.id, thread.progress]))
+        .toEqual([[main, { done: 2, total: 3 }]]);
+      await service.markViewed({ threadId: main });
+      const idleView = await service.view({ botId: WRITER.id, threadId: null });
+      expect(idleView.thread!.thread).toMatchObject({ status: 'idle', progress: { done: 2, total: 3 } });
+      // Idle threads stay omitted from the board groups even when they carry retained progress.
+      expect(idleView.groups).toEqual([]);
+
+      // Only the newest Turn's plan counts: a new running Turn shows none until it writes its own list.
+      const second = (await service.send({ actionId: 'p2', botId: WRITER.id, threadId: main, text: 'Second pass' })).turnId;
+      const secondSession = await running(fx, second);
+      const before = (await service.view({ botId: WRITER.id, threadId: null })).thread!.thread;
+      expect(before.status).toBe('working');
+      expect(Object.hasOwn(before, 'progress')).toBe(false);
+      emitPiTodo(secondSession, 'todo-3', [
+        { id: 1, subject: 'New step 1', status: 'in_progress' },
+        { id: 2, subject: 'New step 2', status: 'pending' },
+      ]);
+      await vi.waitFor(async () => {
+        const view = await service.view({ botId: WRITER.id, threadId: null });
+        expect(view.thread!.thread.progress).toEqual({ done: 0, total: 2 });
+        expect(view.bots[0]!.activity).toEqual({ status: 'working', threadId: main, title: null, progress: { done: 0, total: 2 } });
+      }, { timeout: 10_000 });
+      await secondSession.finish({}, true, 'Second pass done');
+      await ended(fx, second);
+      expect((await service.view({ botId: WRITER.id, threadId: null })).thread!.thread.progress).toEqual({ done: 0, total: 2 });
+
+      // A Turn in another thread that never emits a todo leaves progress absent.
+      const plain = (await service.send({ actionId: 't1', botId: WRITER.id, threadId: topic, text: 'Quick reply' })).turnId;
+      await (await running(fx, plain)).finish({}, true, 'Sure');
+      await ended(fx, plain);
+      const topicView = await service.view({ botId: WRITER.id, threadId: topic });
+      expect(topicView.thread!.thread.status).toBe('ready_for_review');
+      expect(Object.hasOwn(topicView.thread!.thread, 'progress')).toBe(false);
+    } finally { service.close(); }
+  }, 60_000);
 });
 
 const ROUTINE_SCHEDULE = { minute: 0, hour: (new Date().getUTCHours() + 12) % 24, tz: 'UTC' };

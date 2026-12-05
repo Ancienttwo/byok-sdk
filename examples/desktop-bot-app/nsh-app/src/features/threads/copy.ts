@@ -3,6 +3,7 @@ import type { ThreadRefusalCode } from "../../../../src/bridge/domains/thread.ts
 import type { ThreadReason, ThreadStatus, ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { errorText, failureText } from "../../statusCopy.ts";
 import { botName } from "../../store.ts";
+import { actionReasonText } from "../effects/copy.ts";
 
 /**
  * Each thread status's glyph (StatusGlyphs board, DESIGN.md §23). Only Needs you is coloured; the glyph is never read
@@ -40,6 +41,8 @@ export function reasonText(reason: ThreadReason): string {
       return t("threads.reason.question", { question: reason.question });
     case "card":
       return t("threads.reason.card");
+    case "action":
+      return actionReasonText(reason);
     case "blocked":
       return t("threads.reason.blocked", { code: failureText(reason.code) ?? reason.code });
     case "queued":
@@ -107,10 +110,20 @@ export function threadErrorText(error: { readonly code: string; readonly message
   return code !== undefined && Object.hasOwn(REFUSAL_KEYS, code) ? refusalText(code) : errorText(error.code);
 }
 
-/** A thread row's or card's accessible label: its name, its Bot when asked for, then the status and reason. */
+type Progress = NonNullable<ThreadSummary["progress"]>;
+
+/** The Bot's todo progress as drawn: "done/total" (#2751). */
+export const progressText = (progress: Progress): string => `${formatNumber(progress.done)}/${formatNumber(progress.total)}`;
+
+/** The Bot's todo progress in words, for a screen reader: "3 of 6 steps done". */
+export const progressLabel = (progress: Progress): string =>
+  t("threads.progress", { done: formatNumber(progress.done), total: formatNumber(progress.total) });
+
+/** A thread row's or card's accessible label: its name, its Bot when asked for, the status and reason, then its progress. */
 export function threadLabel(thread: ThreadSummary, withBot: boolean): string {
   const name = threadName(thread);
-  return [withBot ? `${nameOf(thread.botId)}: ${name}` : name, statusLine(thread)].join(", ");
+  return [withBot ? `${nameOf(thread.botId)}: ${name}` : name, statusLine(thread),
+    ...(thread.progress === undefined ? [] : [progressLabel(thread.progress)])].join(", ");
 }
 
 export { nameOf as threadBotName };

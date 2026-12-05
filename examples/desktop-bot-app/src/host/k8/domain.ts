@@ -99,7 +99,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   const service = new ConversationService({
     conversation, store, server: context.server, brand, models: () => catalog.choices, changed: context.changed,
     agentHomes: agentHomesDir(context), checkToolsets: (ids, revision) => toolsets.checkBotToolsets(ids, revision),
-    pendingApprovals: () => context.tasks.approvals(), archived: botId => effects.botArchived(botId),
+    pendingApprovals: () => context.tasks.approvals(), archived: botId => effects.botArchived(botId), queuedCards: () => effects.queuedCards(),
     hasResources: botId => resources.has(botId),
   });
   context.tasks.bindOwners(() => conversation.taskOwners());
@@ -185,6 +185,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       'thread.forward': params => service.forward(params),
       'thread.react': params => service.react(params),
       'thread.cancel': params => service.cancel(params),
+      'thread.decideCard': params => service.decideCard(params),
       'thread.cancelCard': params => service.cancelCard(params),
       'thread.act': params => service.act(params),
       'thread.report': params => reports.read(params),

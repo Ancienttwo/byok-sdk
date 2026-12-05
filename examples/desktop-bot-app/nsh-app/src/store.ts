@@ -18,6 +18,7 @@ import type { BotAutonomyView } from "../../src/host/autonomy/view.ts";
 import type { RoomSummary, RoomView } from "../../src/host/rooms/view.ts";
 import type { RoutineView } from "../../src/host/routines/view.ts";
 import type { WatchView } from "../../src/bridge/domains/watch.ts";
+import type { CloseSessionParams, EffectShotView, EffectsSaveResult, EffectsSettings, EffectsView } from "../../src/host/effects/types.ts";
 import type { ConfirmationRequest } from "./features/conversation/widgets/actions.ts";
 import type { PanelTab } from "./features/conversation/widgets/catalog.ts";
 import type { BridgeMethods, SupervisedHostState } from "../../src/bridge/protocol.ts";
@@ -27,7 +28,7 @@ export type AppearanceMode = "light" | "dark" | "system";
 export type InspectorTab = "threads" | "profile" | "preview";
 /** What the right panel shows: one of its tabs; a widget's detail panel shows in Preview (DESIGN.md §12, §23). */
 export type InspectorPane = InspectorTab;
-export type SettingsPage = "general" | "device" | "agents" | "agents/pi" | "skills" | "mcp" | "updates" | "recovery";
+export type SettingsPage = "general" | "device" | "agents" | "agents/pi" | "skills" | "mcp" | "effects" | "updates" | "recovery";
 /** The window's one route (DESIGN.md §16). `gallery` exists in development builds only. */
 export type Route =
   | { readonly mode: "bots" }
@@ -35,7 +36,7 @@ export type Route =
   | { readonly mode: "gallery" };
 
 /** The settings pages in navigation order (`agents/pi` is reached from Agents). */
-export const SETTINGS_PAGES: readonly SettingsPage[] = ["general", "device", "agents", "skills", "mcp", "updates", "recovery"];
+export const SETTINGS_PAGES: readonly SettingsPage[] = ["general", "device", "agents", "skills", "mcp", "effects", "updates", "recovery"];
 /** The right panel's tabs in `mod+alt+1..3` order (DESIGN.md §23). */
 export const INSPECTOR_TABS: readonly InspectorTab[] = ["threads", "profile", "preview"];
 /** Below this window width (points) the inspector closes by itself. */
@@ -87,6 +88,7 @@ const botMemoryReloadSignal = signal(0);
 const unfoldedBotsSignal = signal<ReadonlySet<string>>(new Set());
 const activityReloadSignal = signal(0);
 const watchReloadSignal = signal(0);
+const effectsReloadSignal = signal(0);
 const expandedCardsSignal = signal<ReadonlySet<string>>(new Set());
 const approvalDecisionsSignal = signal<ReadonlyMap<string, ApprovalDecision>>(new Map());
 const dreamingSavingSignal = signal(false);
@@ -329,6 +331,54 @@ export const watchView = resource(
       : false,
   async (): Promise<WatchView | null> => await bridge.call("watch.view", undefined),
 );
+
+/**
+ * External operations (ADR-058, DESIGN.md §26): the one `effects.settings` load, while the right panel shows Preview or
+ * Settings › External operations shows, and again on each Host state hint and on `reloadEffectsView`. It carries the
+ * registered paths and the open sessions.
+ */
+export const effectsView = resource(
+  () => {
+    if (!hostReady()) return false;
+    const route = routeSignal();
+    const shows = route.mode === "settings" ? route.page === "effects" : route.mode === "bots" && inspector() === "preview";
+    return shows ? { tick: stateHintCount() + effectsReloadSignal() } : false;
+  },
+  async (): Promise<EffectsView> => await bridge.call("effects.settings", undefined),
+);
+
+/** Reads `effects.settings` again (Retry, and after a save or a session close). */
+export function reloadEffectsView(): void {
+  effectsReloadSignal.update((n) => n + 1);
+}
+
+/** Saves the registered paths (`effects.saveSettings`); a refusal names its field. */
+export async function saveEffectsSettings(settings: EffectsSettings): Promise<EffectsSaveResult> {
+  const result = await bridge.call("effects.saveSettings", settings);
+  if (result.ok) effectsView.mutate(result.view);
+  return result;
+}
+
+/** Ends one session (`effects.closeSession`): its next card starts fresh (ADR-058 D5). */
+export async function closeEffectsSession(params: CloseSessionParams): Promise<void> {
+  await bridge.call("effects.closeSession", params);
+  reloadEffectsView();
+}
+
+/** One canonical screenshot (`effects.shot`, ADR-058 D8). */
+export async function readEffectShot(id: string): Promise<EffectShotView | null> {
+  return await bridge.call("effects.shot", { id });
+}
+
+/** The owner confirms or declines a pending card (`thread.decideCard`, ADR-058 D1). */
+export async function decideCard(cardId: string, decision: "confirmed" | "rejected"): Promise<null> {
+  return await bridge.call("thread.decideCard", { cardId, decision });
+}
+
+/** The owner stops a confirmed card (`thread.cancelCard`, ADR-058 D4). */
+export async function cancelCard(cardId: string): Promise<null> {
+  return await bridge.call("thread.cancelCard", { cardId });
+}
 
 /** Reads `watch.view` again (Retry, and after a credential was saved through keys custody). */
 export function reloadWatchView(): void {
@@ -1045,6 +1095,18 @@ export function toggleInspector(): void {
 }
 
 /** Opens the right panel on `tab` (`mod+alt+1..3`, and its tabs). Preview keeps an open detail panel; another tab replaces it. */
+/**
+ * A settled card's Show in Preview: the thread's external operations (DESIGN.md §26). Preview shows a detail panel's
+ * item first, so the card ends the panel (the focus goes to the tab as from another inspector tab) and forgets its item.
+ */
+export function showEffectsPreview(): void {
+  batch(() => {
+    endWidgetDetail({ tab: "preview" });
+    widgetDetailSignal.set(null);
+    showInspectorTab("preview");
+  });
+}
+
 export function showInspectorTab(tab: InspectorTab): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
