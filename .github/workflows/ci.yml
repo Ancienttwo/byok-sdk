@@ -2288,8 +2288,9 @@ jobs:
     # the OS package and its Host; nsh-test runs the NSH headless tests. Each NSH
     # lane builds its own Rust profile, so each keeps its own target cache. On
     # Windows one serial job took 40-66 min (main 94093ba, d253ca4); a cold
-    # package lane, the longest, compiles about 17 min of Rust. The NSH headless
-    # step keeps its own 30-min bound so a hang still fails fast.
+    # Windows package or nsh-test lane takes about 33 min and a warm one rebuilds
+    # only the app's own crates. The NSH headless step keeps its own 45-min bound
+    # so a hang still fails before the job timeout.
     name: desktop ${{ matrix.lane }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -2598,11 +2599,12 @@ jobs:
         run: node examples/desktop-bot-app/scripts/package/nsh-package-host-smoke.mjs "$RUNNER_TEMP/nsh-package"
       # #2462: NSH_VERBOSE streams nsh's captured cargo test output as it comes
       # (non-TTY nsh otherwise prints it only at the end), and the step timeout
-      # (passing runs take at most 22 min) ends a hang before the job timeout.
+      # ends a hang before the job timeout. A cold target cache is the slow case:
+      # Windows compiled for 31 min before its tests ran (run 47492034590).
       - name: NSH headless tests (QuickJS + Keys + 30-vector model-route parity)
         if: matrix.lane == 'nsh-test'
         shell: bash
-        timeout-minutes: 30
+        timeout-minutes: 45
         env:
           CARGO_INCREMENTAL: '0'
           CARGO_PROFILE_DEV_DEBUG: '0'
