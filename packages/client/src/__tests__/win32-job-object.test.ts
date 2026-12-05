@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { adoptOwnedProcessTree, disposeOwnedProcessTree } from '../adapters/process-tree';
 import {
-  assignOwnedProcessToJob,
+  assignOwnedProcessToJobWithBindings,
   Win32JobObjectFailure,
   type JobObjectBindings,
   type Win32Handle,
@@ -104,7 +104,7 @@ describe('win32 kill-on-close job object', () => {
   it('creates the tree job with the kill-on-close extended limit and assigns the process', async () => {
     const { bindings, calls } = fakeBindings();
 
-    const treeJob = await assignOwnedProcessToJob(4242, { bindings });
+    const treeJob = await assignOwnedProcessToJobWithBindings(4242, bindings);
 
     expect(names(calls)).toEqual([
       'CreateJobObjectW',
@@ -144,8 +144,8 @@ describe('win32 kill-on-close job object', () => {
   it('creates a fresh job per tree, and releasing one tree closes only its own job', async () => {
     const { bindings, calls } = fakeBindings();
 
-    const first = await assignOwnedProcessToJob(11, { bindings });
-    const second = await assignOwnedProcessToJob(22, { bindings });
+    const first = await assignOwnedProcessToJobWithBindings(11, bindings);
+    const second = await assignOwnedProcessToJobWithBindings(22, bindings);
 
     expect(names(calls).filter((name) => name === 'CreateJobObjectW')).toHaveLength(2);
     expect(names(calls).filter((name) => name === 'SetInformationJobObject')).toHaveLength(2);
@@ -173,7 +173,7 @@ describe('win32 kill-on-close job object', () => {
   ])('fails closed at $step carrying the Win32 error code', async ({ step, win32Code }) => {
     const { bindings } = fakeBindings({ step, win32Code });
 
-    const error = await assignOwnedProcessToJob(7, { bindings }).then(
+    const error = await assignOwnedProcessToJobWithBindings(7, bindings).then(
       () => undefined,
       (cause: unknown) => cause,
     );
@@ -185,7 +185,7 @@ describe('win32 kill-on-close job object', () => {
   it('closes the empty job and the process handle when the assignment itself fails', async () => {
     const { bindings, calls } = fakeBindings({ step: 'AssignProcessToJobObject', win32Code: 5 });
 
-    await expect(assignOwnedProcessToJob(7, { bindings })).rejects.toThrow();
+    await expect(assignOwnedProcessToJobWithBindings(7, bindings)).rejects.toThrow();
 
     expect(names(calls)).toEqual([
       'CreateJobObjectW',
@@ -203,7 +203,7 @@ describe('win32 kill-on-close job object', () => {
   it('closes the empty job when the process cannot be opened', async () => {
     const { bindings, calls } = fakeBindings({ step: 'OpenProcess', win32Code: 87 });
 
-    await expect(assignOwnedProcessToJob(7, { bindings })).rejects.toThrow();
+    await expect(assignOwnedProcessToJobWithBindings(7, bindings)).rejects.toThrow();
 
     expect(names(calls)).toEqual(['CreateJobObjectW', 'SetInformationJobObject', 'OpenProcess', 'CloseHandle']);
     expect(calls.at(-1)?.args).toEqual([JOB_HANDLE]);
@@ -212,12 +212,12 @@ describe('win32 kill-on-close job object', () => {
   it('closes and never caches a job whose kill-on-close limit could not be set', async () => {
     const { bindings, calls } = fakeBindings({ step: 'SetInformationJobObject', win32Code: 87 });
 
-    await expect(assignOwnedProcessToJob(7, { bindings })).rejects.toThrow();
+    await expect(assignOwnedProcessToJobWithBindings(7, bindings)).rejects.toThrow();
     expect(calls.at(-1)).toEqual({ name: 'CloseHandle', args: [JOB_HANDLE] });
 
     // A cached unlimited job would be a silent downgrade to no backstop at all,
     // so the next attempt must start over rather than reuse it.
-    await expect(assignOwnedProcessToJob(8, { bindings })).rejects.toThrow();
+    await expect(assignOwnedProcessToJobWithBindings(8, bindings)).rejects.toThrow();
     expect(names(calls).filter((name) => name === 'CreateJobObjectW')).toHaveLength(2);
   });
 });
@@ -350,28 +350,28 @@ describe('per-tree jobs survive a first root that nested its job under a private
     // job — the cold `koffi` load measured 44.6 ms on windows-latest.
     kernel.spawn(101);
     kernel.rootSpawnsItsFirstChild(101);
-    const first = await assignOwnedProcessToJob(101, { bindings: kernel.bindings });
+    const first = await assignOwnedProcessToJobWithBindings(101, kernel.bindings);
     kernel.rootExits(101);
     first.release();
 
     for (const pid of [102, 103, 104]) {
       kernel.spawn(pid);
-      const job = await assignOwnedProcessToJob(pid, { bindings: kernel.bindings });
+      const job = await assignOwnedProcessToJobWithBindings(pid, kernel.bindings);
       job.release();
     }
 
     // And a live root assigned late — already in its private job — is still taken.
     kernel.spawn(105);
     kernel.rootSpawnsItsFirstChild(105);
-    await expect(assignOwnedProcessToJob(105, { bindings: kernel.bindings })).resolves.toBeDefined();
+    await expect(assignOwnedProcessToJobWithBindings(105, kernel.bindings)).resolves.toBeDefined();
   });
 
   it('releasing one tree leaves another tree\'s job open and assignable', async () => {
     const kernel = nestingKernel();
     kernel.spawn(201);
     kernel.spawn(202);
-    const a = await assignOwnedProcessToJob(201, { bindings: kernel.bindings });
-    await assignOwnedProcessToJob(202, { bindings: kernel.bindings });
+    const a = await assignOwnedProcessToJobWithBindings(201, kernel.bindings);
+    await assignOwnedProcessToJobWithBindings(202, kernel.bindings);
 
     a.release();
 

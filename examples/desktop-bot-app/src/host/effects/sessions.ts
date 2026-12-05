@@ -59,7 +59,7 @@ export interface EffectSessionsOptions {
   readonly lineMaxBytes?: number;
   readonly platform?: NodeJS.Platform;
   readonly env?: NodeJS.ProcessEnv;
-  /** Grace for leftover browser daemon socket close before SIGKILL on POSIX; tests shorten this. */
+  /** Bounded wait for `agent-browser` CLI `close` and socket removal on POSIX; tests shorten this. */
   readonly cleanupGraceMs?: number;
   /** Windows: SDK native asset root holding koffi.node (`resolveSdkHosting().daemon.nativeAssetRoot`). */
   readonly nativeAssetRoot?: string;
@@ -238,9 +238,10 @@ export class EffectSessions {
           await cleanupBrowserSession({
             session: config.session,
             runtimeDir: config.runtimeDir,
-            profileDir: config.profileDir,
+            executable: config.executable,
             stateDir: config.stateDir,
             platform,
+            ...(this.#options.env === undefined ? {} : { env: this.#options.env }),
             ...(this.#options.cleanupGraceMs === undefined ? {} : { graceMs: this.#options.cleanupGraceMs }),
           });
         }
@@ -394,9 +395,10 @@ export class EffectSessions {
           await cleanupBrowserSession({
             session: browser.session,
             runtimeDir: browser.runtimeDir,
-            profileDir: browser.profileDir,
+            executable: browser.executable,
             stateDir: browser.stateDir,
             platform,
+            ...(this.#options.env === undefined ? {} : { env: this.#options.env }),
             ...(this.#options.cleanupGraceMs === undefined ? {} : { graceMs: this.#options.cleanupGraceMs }),
           }).catch((error: unknown) => {
             console.error(`Could not clean up leftover browser session ${browser.session}:`, error);

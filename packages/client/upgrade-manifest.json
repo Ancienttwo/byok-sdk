@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "d88f8f1433d07a06e48768f4aff06a0b69774a35ff323c8e12e09adf5dbfb471"
+    "snapshotSha256": "ce5dc38e8f606f31a7fe36350b46d92c76266c0c2428813f0ceddff6b774d0ba"
   },
   "configFields": {
     "status": "tracked",
@@ -683,17 +683,12 @@
     {
       "id": "win32-owned-process-job-object",
       "impact": "additive",
-      "summary": "@byok-sdk/client exports assignOwnedProcessToJob, Win32JobObjectFailure and their types (AssignOwnedProcessToJobOptions, JobObjectBindings, OwnedTreeJob, Win32Handle, Win32JobObjectFailureInput, Win32JobObjectStep) so Hosts can place their own Windows child process trees (such as ADR-058 external-effect runners) in a kill-on-close Job Object without duplicating native bindings. Existing exports are unchanged.",
+      "summary": "@byok-sdk/client/adapters exports assignOwnedProcessToJob, OwnedTreeJob and Win32JobObjectFailure so Hosts can place their own Windows child process trees (such as ADR-058 external-effect runners) in a kill-on-close Job Object without duplicating native bindings. Existing exports are unchanged.",
       "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2714",
       "items": [
-        "export:@byok-sdk/client#AssignOwnedProcessToJobOptions",
-        "export:@byok-sdk/client#JobObjectBindings",
-        "export:@byok-sdk/client#OwnedTreeJob",
-        "export:@byok-sdk/client#Win32Handle",
-        "export:@byok-sdk/client#Win32JobObjectFailure",
-        "export:@byok-sdk/client#Win32JobObjectFailureInput",
-        "export:@byok-sdk/client#Win32JobObjectStep",
-        "export:@byok-sdk/client#assignOwnedProcessToJob"
+        "export:@byok-sdk/client/adapters#OwnedTreeJob",
+        "export:@byok-sdk/client/adapters#Win32JobObjectFailure",
+        "export:@byok-sdk/client/adapters#assignOwnedProcessToJob"
       ]
     }
   ],
@@ -1367,11 +1362,6 @@
       "entry": "default-agy-detection"
     },
     {
-      "item": "export:@byok-sdk/client#AssignOwnedProcessToJobOptions",
-      "change": "added",
-      "entry": "win32-owned-process-job-object"
-    },
-    {
       "item": "export:@byok-sdk/client#ControlSkillEntryStatus",
       "change": "added",
       "entry": "task-scoped-skills-registry"
@@ -1442,11 +1432,6 @@
       "entry": "cursor-session-store-retention"
     },
     {
-      "item": "export:@byok-sdk/client#JobObjectBindings",
-      "change": "added",
-      "entry": "win32-owned-process-job-object"
-    },
-    {
       "item": "export:@byok-sdk/client#MCP_TOOLSET_VALIDATION_ERROR_CODES",
       "change": "added",
       "entry": "mcp-toolset-refusal-codes"
@@ -1490,11 +1475,6 @@
       "item": "export:@byok-sdk/client#McpToolsetValidationErrorCode",
       "change": "added",
       "entry": "mcp-toolset-refusal-codes"
-    },
-    {
-      "item": "export:@byok-sdk/client#OwnedTreeJob",
-      "change": "added",
-      "entry": "win32-owned-process-job-object"
     },
     {
       "item": "export:@byok-sdk/client#PiAdapterOptions",
@@ -1622,31 +1602,6 @@
       "entry": "antigravity-print-mode-removed"
     },
     {
-      "item": "export:@byok-sdk/client#Win32Handle",
-      "change": "added",
-      "entry": "win32-owned-process-job-object"
-    },
-    {
-      "item": "export:@byok-sdk/client#Win32JobObjectFailure",
-      "change": "added",
-      "entry": "win32-owned-process-job-object"
-    },
-    {
-      "item": "export:@byok-sdk/client#Win32JobObjectFailureInput",
-      "change": "added",
-      "entry": "win32-owned-process-job-object"
-    },
-    {
-      "item": "export:@byok-sdk/client#Win32JobObjectStep",
-      "change": "added",
-      "entry": "win32-owned-process-job-object"
-    },
-    {
-      "item": "export:@byok-sdk/client#assignOwnedProcessToJob",
-      "change": "added",
-      "entry": "win32-owned-process-job-object"
-    },
-    {
       "item": "export:@byok-sdk/client#projectSkillPack",
       "change": "removed",
       "entry": "task-scoped-skills-pi-cutover"
@@ -1665,6 +1620,11 @@
       "item": "export:@byok-sdk/client/adapters#AgyAdapterOptions",
       "change": "changed",
       "entry": "default-agy-detection"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#OwnedTreeJob",
+      "change": "added",
+      "entry": "win32-owned-process-job-object"
     },
     {
       "item": "export:@byok-sdk/client/adapters#PiAdapterOptions",
@@ -1710,6 +1670,16 @@
       "item": "export:@byok-sdk/client/adapters#RuntimeOperationStartInput",
       "change": "changed",
       "entry": "task-scoped-skills-runtime-capability"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#Win32JobObjectFailure",
+      "change": "added",
+      "entry": "win32-owned-process-job-object"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#assignOwnedProcessToJob",
+      "change": "added",
+      "entry": "win32-owned-process-job-object"
     },
     {
       "item": "export:@byok-sdk/client/testing#LoginShellSnapshot",

@@ -109,7 +109,7 @@ const adapters = await import(new URL('../dist/adapters/index.js', import.meta.u
 const root = await import(new URL('../dist/index.js', import.meta.url));
 assert.deepEqual(
   Object.keys(adapters).sort(),
-  ['AgyAdapter', 'ClaudeAdapter', 'CodexAdapter', 'CursorAdapter', 'DshAdapter', 'GrokAdapter', 'NativeInteractionController', 'NativeInteractionError', 'OpenCodeAdapter', 'PI_PACKAGE_NAME', 'PiAdapter', 'RuntimeDisposalFailure', 'RuntimeEnvironmentUnavailableError', 'RuntimeExecutionFailure', 'RuntimeStartupDisposalFailure', 'ScratchRootPathError', 'buildRuntimeEnvironment', 'createExecutionScratch', 'createRuntimeAdapters', 'delegateAdmissionDetection', 'isWireRuntimeId', 'observeRuntimeDetection', 'projectRuntimeObservation', 'taskRuntimeTarget', 'validateRuntimeDetectResult'],
+  ['AgyAdapter', 'ClaudeAdapter', 'CodexAdapter', 'CursorAdapter', 'DshAdapter', 'GrokAdapter', 'NativeInteractionController', 'NativeInteractionError', 'OpenCodeAdapter', 'PI_PACKAGE_NAME', 'PiAdapter', 'RuntimeDisposalFailure', 'RuntimeEnvironmentUnavailableError', 'RuntimeExecutionFailure', 'RuntimeStartupDisposalFailure', 'ScratchRootPathError', 'Win32JobObjectFailure', 'assignOwnedProcessToJob', 'buildRuntimeEnvironment', 'createExecutionScratch', 'createRuntimeAdapters', 'delegateAdmissionDetection', 'isWireRuntimeId', 'observeRuntimeDetection', 'projectRuntimeObservation', 'taskRuntimeTarget', 'validateRuntimeDetectResult'],
 );
 assert.equal(new adapters.CursorAdapter().descriptor.id, 'cursor');
 assert.equal(new root.CursorAdapter().descriptor.id, 'cursor');

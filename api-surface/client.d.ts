@@ -87,7 +87,6 @@
 //   AgyAdapterOptions -> dist/adapters/antigravity/agy-adapter.d.ts
 //   ApprovalKind -> dist/daemon/approvals.d.ts
 //   ArchiveAgentTerminalMessagesInput -> dist/diagnostics/operator-actions.d.ts
-//   AssignOwnedProcessToJobOptions -> dist/adapters/win32-job-object.d.ts
 //   AuthResponseInvalidError -> dist/daemon/auth-manager.d.ts
 //   BYOK_SDK_HELPER_SUBCOMMAND -> dist/sdk-reserved-helper-host.d.ts
 //   BlobClient -> dist/daemon/blob-client.d.ts
@@ -277,7 +276,6 @@
 //   InstalledSkillPack -> dist/daemon/skill-pack-installer.d.ts
 //   JOURNAL_DB_FILENAME -> dist/daemon/journal/sqlite-journal.d.ts
 //   JOURNAL_QUARANTINE_DIRNAME -> dist/daemon/journal/sqlite-journal.d.ts
-//   JobObjectBindings -> dist/adapters/win32-job-object.d.ts
 //   JournalClosedError -> dist/daemon/journal/journal.d.ts
 //   JournalCorruptError -> dist/daemon/journal/journal.d.ts
 //   JournalIdentity -> dist/daemon/journal/journal.d.ts
@@ -341,7 +339,6 @@
 //   OperationalHealthState -> dist/daemon/operational-health.d.ts
 //   OutboundRejection -> dist/daemon/outbound-settlement.d.ts
 //   OutboundStatus -> dist/daemon/outbound-settlement.d.ts
-//   OwnedTreeJob -> dist/adapters/win32-job-object.d.ts
 //   PI_PACKAGE_NAME -> dist/adapters/pi/resolve-bin.d.ts
 //   PROVIDER_PROVISIONING_NOTICE_FAILURE_REASONS -> dist/daemon/provider-provisioning.d.ts
 //   PairingAttemptRefusedError -> dist/daemon/daemon-errors.d.ts
@@ -553,17 +550,12 @@
 //   UpgradeFromReport -> dist/lifecycle/upgrade-from.d.ts
 //   UpgradeTrainPackage -> dist/lifecycle/upgrade-from.d.ts
 //   UpgradeableRuntimeId -> dist/runtime/runtime-releases.d.ts
-//   Win32Handle -> dist/adapters/win32-job-object.d.ts
-//   Win32JobObjectFailure -> dist/adapters/win32-job-object.d.ts
-//   Win32JobObjectFailureInput -> dist/adapters/win32-job-object.d.ts
-//   Win32JobObjectStep -> dist/adapters/win32-job-object.d.ts
 //   WithheldOfferRecord -> dist/daemon/journal/journal.d.ts
 //   WithheldOfferTask -> dist/daemon/journal/journal.d.ts
 //   agentServiceDefinition -> dist/lifecycle/agent-service.d.ts
 //   agentServiceInstallation -> dist/lifecycle/agent-service.d.ts
 //   applyLoginShellEnvironment -> dist/lifecycle/service-environment.d.ts
 //   archiveAgentTerminalMessages -> dist/diagnostics/operator-actions.d.ts
-//   assignOwnedProcessToJob -> dist/adapters/win32-job-object.d.ts
 //   buildIcaclsArgs -> dist/util/secure-dir.d.ts
 //   buildRuntimeEnvironment -> dist/runtime/environment.d.ts
 //   bundledSdkHelperHost -> dist/sdk-reserved-helper-host.d.ts
@@ -688,6 +680,7 @@
 //   NativeQuestionAnswer -> dist/native-interactions.d.ts
 //   OpenCodeAdapter -> dist/adapters/opencode/opencode-adapter.d.ts
 //   OpenCodeAdapterOptions -> dist/adapters/opencode/opencode-adapter.d.ts
+//   OwnedTreeJob -> dist/adapters/win32-job-object.d.ts
 //   PI_PACKAGE_NAME -> dist/adapters/pi/resolve-bin.d.ts
 //   PiAdapter -> dist/adapters/pi/pi-adapter.d.ts
 //   PiAdapterOptions -> dist/adapters/pi/pi-adapter.d.ts
@@ -734,6 +727,8 @@
 //   RuntimeStartupDisposalFailure -> dist/runtime-failure.d.ts
 //   RuntimeUnsupportedVersion -> dist/runtime/runtime-reader-types.d.ts
 //   ScratchRootPathError -> dist/daemon/retention/scratch.d.ts
+//   Win32JobObjectFailure -> dist/adapters/win32-job-object.d.ts
+//   assignOwnedProcessToJob -> dist/adapters/win32-job-object.d.ts
 //   buildRuntimeEnvironment -> dist/runtime/environment.d.ts
 //   createExecutionScratch -> dist/daemon/retention/scratch.d.ts
 //   createRuntimeAdapters -> dist/adapters/runtime-adapters.d.ts
@@ -1123,6 +1118,8 @@ export { createExecutionScratch, ScratchRootPathError } from '../daemon/retentio
 export type { ExecutionScratch } from '../daemon/retention/scratch.js';
 export { OpenCodeAdapter, type OpenCodeAdapterOptions } from './opencode/opencode-adapter.js';
 export { CursorAdapter, type CursorAdapterOptions } from './cursor/cursor-adapter.js';
+export { assignOwnedProcessToJob, Win32JobObjectFailure } from './win32-job-object.js';
+export type { OwnedTreeJob } from './win32-job-object.js';
 // ==== @byok-sdk/client dist/adapters/managed-runtime-path.d.ts ====
 export type ManagedRuntimeId = 'claude' | 'codex' | 'dsh' | 'opencode';
 // ==== @byok-sdk/client dist/adapters/opencode/opencode-adapter.d.ts ====
@@ -1374,8 +1371,9 @@ export interface DaemonRuntimesConfig extends RuntimeAdaptersRuntimes {
 }
 export declare function createRuntimeAdapters(config: RuntimeAdaptersConfig): RuntimeAdapter[];
 // ==== @byok-sdk/client dist/adapters/win32-job-object.d.ts ====
-export type Win32Handle = unknown;
+// support
 export type Win32JobObjectStep = 'loadKoffi' | 'CreateJobObjectW' | 'SetInformationJobObject' | 'OpenProcess' | 'AssignProcessToJobObject';
+// support
 export interface Win32JobObjectFailureInput {
     step: Win32JobObjectStep;
     reason: string;
@@ -1386,22 +1384,12 @@ export declare class Win32JobObjectFailure extends Error {
     readonly win32Code: number | undefined;
     constructor(input: Win32JobObjectFailureInput, options?: ErrorOptions);
 }
-export interface JobObjectBindings {
-    createJobObjectW(attributes: Win32Handle, name: string | null): Win32Handle;
-    setInformationJobObject(job: Win32Handle, infoClass: number, info: Buffer, infoLength: number): number;
-    openProcess(desiredAccess: number, inheritHandle: number, pid: number): Win32Handle;
-    assignProcessToJobObject(job: Win32Handle, process: Win32Handle): number;
-    closeHandle(handle: Win32Handle): number;
-    getLastError(): number;
-}
 export interface OwnedTreeJob {
     release(): void;
 }
-export interface AssignOwnedProcessToJobOptions {
-    nativeAssetRoot?: string;
-    bindings?: JobObjectBindings;
-}
-export declare function assignOwnedProcessToJob(pid: number, options?: AssignOwnedProcessToJobOptions): Promise<OwnedTreeJob>;
+export declare function assignOwnedProcessToJob(pid: number, options?: {
+    readonly nativeAssetRoot?: string;
+}): Promise<OwnedTreeJob>;
 // ==== @byok-sdk/client dist/agent-home-readers.d.ts ====
 export type AgentHomeAccessMode = 'memory-writer' | 'memory-reader';
 // ==== @byok-sdk/client dist/agent-home-writer.d.ts ====
@@ -4710,8 +4698,6 @@ export { classifyToolCall, createAutoToolAuthorizationGate, FileScopePolicyError
 export type { ToolAuthorizationDenialCode, ToolAuthorizationGate, ToolAuthorizationHomeAccess, ToolAuthorizationLane, ToolAuthorizationMode, ToolAuthorizationTask, ToolAuthorizationVerdict, ToolCall, ToolFileAccess, ToolFileScope, ToolFileScopeRoot, ToolReminder, ToolRisk, ToolRiskReason, ToolAuthorizationDecision, ToolAuthorizationPolicy, ToolAuthorizationReason, ToolAuthorizationRules, ToolRule, } from './tool-authorization.js';
 export { OpenCodeAdapter, type OpenCodeAdapterOptions } from './adapters/opencode/opencode-adapter.js';
 export { CursorAdapter, type CursorAdapterOptions } from './adapters/cursor/cursor-adapter.js';
-export { assignOwnedProcessToJob, Win32JobObjectFailure } from './adapters/win32-job-object.js';
-export type { AssignOwnedProcessToJobOptions, JobObjectBindings, OwnedTreeJob, Win32Handle, Win32JobObjectFailureInput, Win32JobObjectStep, } from './adapters/win32-job-object.js';
 // ==== @byok-sdk/client dist/input-preparation.d.ts ====
 import type { PreparedAgentMemoryMode, TerminalProjectionSelection } from '@byok-sdk/protocol';
 export declare const INPUT_PREPARATION_REQUEST_FORMAT = "byok.input-preparation.request";

@@ -8,7 +8,7 @@ import type { CardConnector } from '@byok-sdk/bot-collaboration/host-kit';
 import type { SessionConfig } from '../../effects/protocol.ts';
 import { browserSessionName, runtimeRoot } from '../../effects/private-dir.ts';
 import type { HostStore } from '../store/store.ts';
-import { cleanupLeftoverBrowserSessions } from './browser-cleanup.ts';
+import { cleanupBrowserSession, cleanupLeftoverBrowserSessions, removeEmptyPrivateRuntimeRoot } from './browser-cleanup.ts';
 import { effectsConnector, type CardPort } from './connector.ts';
 import { effectsOffer, type EffectsOffer } from './offer.ts';
 import type { RunnerCommand } from './runner-process.ts';
@@ -24,7 +24,6 @@ export function effectsLayout(hostStorageRoot: string, runtimeBase?: string, pla
   return {
     /** Everything of one Bot's browser: deleted when the Bot is archived. */
     botDir: bot,
-    browserRoot: path.join(root, 'browser'),
     profileDir: (botId: string) => path.join(bot(botId), 'profile'),
     browserStateDir: (botId: string) => path.join(bot(botId), 'run'),
     desktopStateDir: path.join(root, 'desktop', 'run'),
@@ -89,16 +88,18 @@ export class EffectsService {
   }
 
   /**
-   * Binds the store and K8's offer hook, and returns the connector K8 takes once it gives its side of it. Ends any
-   * leftover `agent-browser` daemons/Chrome from a killed previous Host run first, then removes leftovers of archived Bots.
+   * Binds the store and K8's offer hook, and returns the connector K8 takes once it gives its side of it. Asks
+   * `agent-browser` CLI to close any leftover sessions under this Host's verified `runtimeRoot` first, then removes
+   * leftovers of archived Bots.
    */
   async bind(binding: EffectsBinding, archived: readonly string[]): Promise<(port: CardPort) => CardConnector> {
     if (this.#binding) throw new Error('External operations are already bound');
     this.#binding = binding;
     await cleanupLeftoverBrowserSessions({
       runtimeRoot: this.#layout.runtimeRoot,
-      browserRoot: this.#layout.browserRoot,
+      ...(this.#settings.browser ? { executable: this.#settings.browser.agentBrowser } : {}),
       ...(this.#options.sessions?.platform === undefined ? {} : { platform: this.#options.sessions.platform }),
+      ...(this.#options.sessions?.env === undefined ? {} : { env: this.#options.sessions.env }),
       ...(this.#options.sessions?.cleanupGraceMs === undefined ? {} : { graceMs: this.#options.sessions.cleanupGraceMs }),
     }).catch((error: unknown) => {
       console.error('Could not clean up leftover external browser sessions:', error);
@@ -164,14 +165,23 @@ export class EffectsService {
   async close(): Promise<void> {
     this.#closed = true;
     await this.#sessions.close();
-    // No session is left, so no socket or browser temp file is in use.
-    if (this.#layout.runtimeRoot !== undefined) await rm(this.#layout.runtimeRoot, { recursive: true, force: true });
+    // Remove `runtimeRoot` only if verified private and empty (a session whose daemon did not answer keeps its dir).
+    await removeEmptyPrivateRuntimeRoot(this.#layout.runtimeRoot, this.#options.sessions?.platform);
   }
 
   async #forget(botId: string): Promise<void> {
     await this.#sessions.end({ kind: 'browser', botId }, 'The Bot was archived');
     await rm(this.#layout.botDir(botId), { recursive: true, force: true });
-    await rm(this.#layout.browserRuntimeDir(botId), { recursive: true, force: true });
+    if (this.#layout.runtimeRoot !== undefined) {
+      await cleanupBrowserSession({
+        session: browserSessionName(botId),
+        runtimeDir: this.#layout.browserRuntimeDir(botId),
+        ...(this.#settings.browser ? { executable: this.#settings.browser.agentBrowser } : {}),
+        ...(this.#options.sessions?.platform === undefined ? {} : { platform: this.#options.sessions.platform }),
+        ...(this.#options.sessions?.env === undefined ? {} : { env: this.#options.sessions.env }),
+        ...(this.#options.sessions?.cleanupGraceMs === undefined ? {} : { graceMs: this.#options.sessions.cleanupGraceMs }),
+      }).catch(() => undefined);
+    }
     this.#bound().store.deleteShots(botId);
   }
 

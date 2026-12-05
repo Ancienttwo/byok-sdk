@@ -88,7 +88,7 @@ appliesTo:
 - **会话租约。** 每个 Bot 最多一个浏览器会话，整个 Host 最多一个桌面会话。会话就是一个执行进程加它启动的工具进程，放在自己的进程组（Windows 上是 Job Object）里。
   - 第一张卡片启动会话，之后的卡片复用它，这样 D2 的 `basedOn` 才成立。
   - 会话在这些情况下结束：最后一张卡片结算后空闲 10 分钟；owner 在 Preview 里关闭；Bot 被删除；Host 退出。结束时整组一起结束。
-  - Host 是进程组的父进程，所以会话活不过 Host。Host 重启后没有会话，枚举只剩 `fresh`。
+  - Host 是进程组（Windows 上是 Job Object）的父进程，执行进程本身活不过 Host；Host 重启后没有会话，枚举只剩 `fresh`。Windows 上由 kill-on-close Job Object 在内核直接结束整棵会话进程树；POSIX 上 `agent-browser` 的 daemon 会 `setsid()` 脱离进程组并由 `agent-browser` 自己管理生命周期，Host 在启动（`bind`）、开新会话前和会话结束后通过 `agent-browser` 自己的 CLI `close` 请求关闭归属本 Host 私有 `0700` `runtimeRoot` 的残留 session，等 socket 消失后再删目录；Host 不扫描进程表也不强杀 daemon，未响应的 daemon（或 Host 被强杀后尚未重启前的残留）交由其 `idleTimeout`（≤ 11 分钟）自行退出。
   - 会话空闲时不执行任何动作，只保持页面。它只接受经过确认的卡片。
 - `byok-effects-runner` 做六件事：
   1. 用 Host 写死的配置启动 MCP 服务器。浏览器的 session、namespace 和 profile 目录由 botId 推出（D6），可执行文件是 Settings 里登记的绝对路径。
@@ -228,7 +228,7 @@ appliesTo:
    - 第二张卡片能用第一张卡片观察到的编号，在同一个页面和半填的表单上继续。
    - `basedOn` 不是最新观察时整张卡片以 `stale_observation` 失败、一步不做；会话结束后枚举只剩 `fresh`。
 4. **参数不可覆盖。** 执行进程发出的工具调用里，session、namespace 和 profile 与 botId 推出的值一致；两个 Bot 的 cookie 互不可见。
-5. **生命周期。** 会话空闲到期、owner 关闭、Bot 删除以及 Host 被强杀之后，macOS 和 Windows 上都没有残留的 agent-browser daemon 或 Chrome 进程。
+5. **生命周期。** 会话空闲到期、owner 关闭、Bot 删除以及正常退出后，macOS 和 Windows 上都没有残留的 agent-browser daemon 或 Chrome 进程；Host 被强杀后，Windows 由 Job Object 立即结束整棵树，POSIX 在下次 Host 启动时通过 `agent-browser` CLI `close` 关闭归属本 Host 私有 `runtimeRoot` 的残留会话（未响应的 daemon 交由 `idleTimeout` ≤ 11 分钟自行退出，Host 不直接向其发信号）。
 6. **两段 connector。**
    - 3 分钟的卡片执行期间，另一个 Bot 的输入正常成 Turn 并送达。
    - 到截止时刻按结果未知结算，迟到的 `settleCard` 被拒。
