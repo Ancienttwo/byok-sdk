@@ -2,21 +2,21 @@ import brand from "../../../../brand.config.ts";
 import { t } from "../../i18n.ts";
 import { restartSeconds } from "../../statusCopy.ts";
 import { Scroll, Text, View } from "nsh";
-import { hostState, updateView, type HostGate } from "../../store.ts";
+import type { SupervisedHostState } from "../../../../src/bridge/protocol.ts";
+import { updateView, type HostGate } from "../../store.ts";
 import { captionTextClass, cx, HostStateMark, Progress } from "../../ui/index.ts";
 import { ReleasePageLink } from "../settings/ReleasePageLink.tsx";
 import { stoppedTheApp, UpdateFailureText } from "../settings/UpdateFailure.tsx";
-import { RecoveryPanel } from "./RecoveryPanel.tsx";
+import { RecoveryPanel, type RecoveryCalls } from "./RecoveryPanel.tsx";
 
 /** The screen's copy: a refused store and a daemon halt are both a stopped Host, told apart for the user. */
 type HostScreenKind = "starting" | "restarting" | "refused" | "halted" | "failed";
 
-function screenKind(gate: HostGate): HostScreenKind {
+function screenKind(gate: HostGate, host: SupervisedHostState | null): HostScreenKind {
   if (gate !== "stopped") {
     return gate;
   }
-  const current = hostState();
-  return current?.state === "stopped" && current.storeRefused ? "refused" : "halted";
+  return host?.state === "stopped" && host.storeRefused ? "refused" : "halted";
 }
 
 /**
@@ -27,9 +27,12 @@ function screenKind(gate: HostGate): HostScreenKind {
  * unmounts) says what happened under it, as an alert, until the app runs again (`store.ts` `mirrorHost` clears it).
  * While the app cannot start (its data needs another version, or it failed for good), the brand's release page closes
  * the screen as a link, when `links.ts` allows it.
+ *
+ * `host` is the Host state it shows and `recovery` what the recovery block's presses call: the live state and
+ * `LIVE_RECOVERY` in the app, a preview state and stand-ins in the Foundations Gallery.
  */
-export function HostStateScreen(props: { gate: HostGate }) {
-  const kind = () => screenKind(props.gate);
+export function HostStateScreen(props: { gate: HostGate; host: SupervisedHostState | null; recovery: RecoveryCalls }) {
+  const kind = () => screenKind(props.gate, props.host);
   const updateFailure = () => {
     const failure = updateView().failure;
     return failure !== null && stoppedTheApp(failure) ? failure : null;
@@ -38,7 +41,7 @@ export function HostStateScreen(props: { gate: HostGate }) {
   const cannotStart = () => kind() === "refused" || kind() === "failed";
   const copy = (part: "label" | "title" | "body") => t(`startup.${kind()}.${part}`, { product: brand.productName });
   const progressValue = () => {
-    const current = hostState();
+    const current = props.host;
     return current?.state === "restarting"
       ? t("startup.retryIn", { seconds: restartSeconds(current) })
       : t("startup.working");
@@ -64,7 +67,7 @@ export function HostStateScreen(props: { gate: HostGate }) {
           </View>
         </If>
         <If when={!busy()}>
-          <RecoveryPanel />
+          <RecoveryPanel host={props.host} calls={props.recovery} />
         </If>
         <If when={cannotStart()}>
           <ReleasePageLink

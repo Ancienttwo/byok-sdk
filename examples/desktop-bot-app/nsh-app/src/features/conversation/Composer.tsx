@@ -180,47 +180,48 @@ export function Composer(props: ComposerProps) {
           </View>
         )}
       </If>
-      <View class="flex-row items-end gap-2">
-        <View class="flex-1 min-w-0">
-          <Textarea
-            testID="conv-composer-input"
-            ref={(node) => {
-              field = node;
-            }}
-            variant="composer"
-            accessibilityLabel={target() === null ? t("conversation.message") : t("conversation.messageThread", { thread: target()!.name })}
-            accessibilityHint={completionHint()}
-            placeholder={placeholder()}
-            value={text()}
-            disabled={disabled()}
-            submitBehavior="submit"
-            onChange={(e) => {
-              draftRevision += 1;
-              text.set(e.value);
-              if (e.value !== "") sentTo.set(null);
-            }}
-            onSubmit={trySend}
-            onKeyPress={(e) => {
-              // Backspace in an empty field takes the target away, as it would a character before the caret.
-              if (e.key === "Backspace" && text() === "" && target() !== null) setDraftTarget(null);
-            }}
-            onFocus={() => {
-              focused.set(true);
-              setComposerFocused(true);
-            }}
-            onBlur={() => {
-              focused.set(false);
-              setComposerFocused(false);
-            }}
-          />
-        </View>
-        <View class="pb-2.5">
-          {/* One button whose role follows the Turn, so a keyboard focus on it stays across the swap. */}
+      <Textarea
+        testID="conv-composer-input"
+        ref={(node) => {
+          field = node;
+        }}
+        variant="composer"
+        accessibilityLabel={target() === null ? t("conversation.message") : t("conversation.messageThread", { thread: target()!.name })}
+        accessibilityHint={completionHint()}
+        placeholder={placeholder()}
+        value={text()}
+        disabled={disabled()}
+        submitBehavior="submit"
+        onChange={(e) => {
+          draftRevision += 1;
+          text.set(e.value);
+          if (e.value !== "") sentTo.set(null);
+        }}
+        onSubmit={trySend}
+        onKeyPress={(e) => {
+          // Backspace in an empty field takes the target away, as it would a character before the caret.
+          if (e.key === "Backspace" && text() === "" && target() !== null) setDraftTarget(null);
+        }}
+        onFocus={() => {
+          focused.set(true);
+          setComposerFocused(true);
+        }}
+        onBlur={() => {
+          focused.set(false);
+          setComposerFocused(false);
+        }}
+        hint={
+          <Text testID="conv-composer-hint" class={cx(captionTextClass(), "truncate text-muted-foreground")}>
+            {running() ? t("conversation.composerHintRunning", keys()) : t("conversation.composerHint", keys())}
+          </Text>
+        }
+        action={
+          // One button whose role follows the Turn, so a keyboard focus on it stays across the swap.
           <IconButton
             testID="conv-send-stop"
             icon={running() ? "stop" : "send"}
             variant={running() ? "secondary" : "primary"}
-            size="lg"
+            size="md"
             round
             accessibilityLabel={running() ? t("conversation.stop") : t("conversation.send")}
             accessibilityHint={running() ? keys().stop : keys().send}
@@ -228,8 +229,8 @@ export function Composer(props: ComposerProps) {
             disabled={running() ? !props.hostRunning || headerCommand().running !== null : disabled() || text() === ""}
             onPress={() => (running() ? void stopSelectedTurn() : trySend())}
           />
-        </View>
-      </View>
+        }
+      />
       <If when={command.error()}>
         <View role="alert" testID="conv-composer-error" class="px-4">
           <Text class={cx(captionTextClass(), "text-destructive")}>{command.error()}</Text>
@@ -252,9 +253,6 @@ export function Composer(props: ComposerProps) {
           )}
         </If>
       </View>
-      <Text testID="conv-composer-hint" class={cx(captionTextClass(), "px-4 text-muted-foreground")}>
-        {running() ? t("conversation.composerHintRunning", keys()) : t("conversation.composerHint", keys())}
-      </Text>
     </View>
   );
 }

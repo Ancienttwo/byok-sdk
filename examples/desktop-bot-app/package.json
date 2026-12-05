@@ -10,7 +10,8 @@
     "dev": "bun run build:host && node scripts/nsh.mjs run",
     "package": "node scripts/nsh.mjs package",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "icons:sync": "node scripts/sync-icons.mjs"
   },
   "dependencies": {
     "@byok-sdk/client": "workspace:*",
@@ -27,6 +28,7 @@
   "devDependencies": {
     "@types/node": "^24",
     "esbuild": "0.28.1",
+    "lucide-static": "1.88.0",
     "postject": "1.0.0-alpha.6",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0"

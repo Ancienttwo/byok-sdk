@@ -17,6 +17,7 @@ import type { RoomMessageView, RoomView } from "../../../../src/host/rooms/view.
 import { Avatar, Badge, Bubble, Button, captionTextClass, confirmAlert, cx, IconButton, MarkdownView, Menu, MenuItem, Spinner, Textarea } from "../../ui/index.ts";
 import { createCommand } from "../conversation/command.ts";
 import { roomMentions, withMention, type RoomMember } from "./mentions.ts";
+import { ColumnHeader } from "../shell/ColumnHeader.tsx";
 
 const nameOf = (id: string) => botName(id) ?? id;
 
@@ -33,7 +34,7 @@ export function RoomScreen() {
   return (
     <View testID="room-section" class="flex-1">
       <If when={selectedRoomView()}>{(view) => <RoomHeader view={view()} />}</If>
-      <Scroll testID="room-scroll" class="flex-1" contentClass="p-6 gap-4 max-w-3xl w-full self-center">
+      <Scroll testID="room-scroll" class="flex-1" contentClass="p-6 gap-4 max-w-4xl w-full self-center">
         <If when={failure()}>
           <View role="alert" testID="room-view-error" class="flex-row items-center gap-3">
             <Text class="text-sm text-destructive flex-1">{t("rooms.unavailable", { error: failure() ?? "" })}</Text>
@@ -86,7 +87,7 @@ function RoomHeader(props: { view: RoomView }) {
   };
   return (
     <View class="shrink-0 border-b border-border">
-      <View class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
+      <ColumnHeader testID="room-header" class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
         <View class="flex-1 min-w-0 flex-row items-center gap-2">
           <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
             {props.view.room.name}
@@ -104,7 +105,7 @@ function RoomHeader(props: { view: RoomView }) {
           <MenuItem testID="room-edit" icon="edit" label={t("rooms.edit")} onSelect={() => openRoomSheet({ mode: "edit", roomId: props.view.room.id })} />
           <MenuItem testID="room-archive" icon="archive" label={t("rooms.archive")} destructive disabled={archiving.busy()} onSelect={() => void archive()} />
         </Menu>
-      </View>
+      </ColumnHeader>
       <If when={archiving.error()}>
         <View role="alert" testID="room-archive-error" class="px-5 pb-2">
           <Text class={cx(captionTextClass(), "text-destructive")}>{archiving.error()}</Text>
@@ -226,26 +227,27 @@ function RoomComposer(props: { roomId: string; members: readonly string[] }) {
           )}
         </Each>
       </View>
-      <View class="flex-row items-end gap-2">
-        <View class="flex-1 min-w-0">
-          <Textarea
-            testID="room-composer-input"
-            variant="composer"
-            accessibilityLabel={t("rooms.message")}
-            placeholder={hostReady() ? t("rooms.message") : t("conversation.hostOffline")}
-            value={text()}
-            disabled={disabled()}
-            submitBehavior="submit"
-            onChange={(e) => text.set(e.value)}
-            onSubmit={() => void send()}
-          />
-        </View>
-        <View class="pb-2.5">
+      <Textarea
+        testID="room-composer-input"
+        variant="composer"
+        accessibilityLabel={t("rooms.message")}
+        placeholder={hostReady() ? t("rooms.message") : t("conversation.hostOffline")}
+        value={text()}
+        disabled={disabled()}
+        submitBehavior="submit"
+        onChange={(e) => text.set(e.value)}
+        onSubmit={() => void send()}
+        hint={
+          <Text testID="room-composer-hint" class={cx(captionTextClass(), "line-clamp-2 text-muted-foreground")}>
+            {t("rooms.composerHint", { to: addressed(), ...keys() })}
+          </Text>
+        }
+        action={
           <IconButton
             testID="room-send"
             icon="send"
             variant="primary"
-            size="lg"
+            size="md"
             round
             accessibilityLabel={t("conversation.send")}
             accessibilityHint={keys().send}
@@ -253,16 +255,13 @@ function RoomComposer(props: { roomId: string; members: readonly string[] }) {
             disabled={disabled() || text().trim() === ""}
             onPress={() => void send()}
           />
-        </View>
-      </View>
+        }
+      />
       <If when={command.error()}>
         <View role="alert" testID="room-composer-error" class="px-4">
           <Text class={cx(captionTextClass(), "text-destructive")}>{command.error()}</Text>
         </View>
       </If>
-      <Text testID="room-composer-hint" class={cx(captionTextClass(), "px-4 text-muted-foreground")}>
-        {t("rooms.composerHint", { to: addressed(), ...keys() })}
-      </Text>
     </View>
   );
 }

@@ -1,11 +1,15 @@
-import type { InputRef, SubmitBehavior, ViewRef } from "nsh";
+import { View, type InputRef, type JSX, type SubmitBehavior, type ViewRef } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, focusRingClass, platformTextFont, radiusClass, RAISED_CLASS } from "./tokens.ts";
+import { cx, focusRingClass, focusWithinBorderClass, platformTextFont, radiusClass, RAISED_CLASS } from "./tokens.ts";
 
 export type InputVariant = "default" | "masked";
 export type InputSize = "sm" | "md" | "lg";
-/** `composer` is the message input: composer radius and roomier padding (DESIGN.md §2). */
+/**
+ * `composer` is the message input (DESIGN.md §2, §19): one rounded box, as the Claude app's, with the text on top and a
+ * bottom row inside the box holding the Textarea's `hint` and its `action` (the round Send / Stop button) at the trailing
+ * corner.
+ */
 export type TextareaVariant = "default" | "composer";
 
 const SIZE_CLASSES: Readonly<Record<InputSize, string>> = {
@@ -35,17 +39,25 @@ export interface UiInputProps {
   onBlur?: () => void;
 }
 
-/** Text frame shared by Input and Textarea: hairline, light-mode lift, invalid and disabled states. */
-function fieldFrameClass(invalid: boolean | undefined, disabled: boolean | undefined): string {
+/** The frame of a text field: hairline, light-mode lift, invalid and disabled states. */
+function frameClass(invalid: boolean | undefined, disabled: boolean | undefined): string {
   return cx(
-    "border bg-card text-foreground placeholder:text-tertiary-foreground",
+    "border bg-card",
     invalid ? "border-destructive" : "border-border-subtle",
     RAISED_CLASS,
     MOTION_CLASSES.interactiveColor,
-    focusRingClass(),
     disabled ? "opacity-50 bg-muted" : "",
-    platformTextFont(),
   );
+}
+
+/** The text of a field: its colors and the platform's font (Windows `font-cjk`). */
+function fieldTextClass(): string {
+  return cx("text-foreground placeholder:text-tertiary-foreground", platformTextFont());
+}
+
+/** Text frame shared by Input and the plain Textarea: the frame and the text in one native view. */
+function fieldFrameClass(invalid: boolean | undefined, disabled: boolean | undefined): string {
+  return cx(frameClass(invalid, disabled), fieldTextClass(), focusRingClass());
 }
 
 /** Single-line native input with centralized Windows `font-cjk` token enforcement. */
@@ -102,11 +114,23 @@ export interface UiTextareaProps {
   onKeyPress?: (e: { key: string }) => void;
   onFocus?: () => void;
   onBlur?: () => void;
+  /**
+   * `composer` only: the control inside the box at its trailing bottom corner (the round Send / Stop button). The box's
+   * border takes the focus color while the text or the control has the keyboard focus.
+   */
+  action?: JSX.Element;
+  /** `composer` only: what the bottom row shows before the action (the keys hint). */
+  hint?: JSX.Element;
 }
 
-/** Multi-line native input with centralized Windows `font-cjk` token enforcement. */
+/**
+ * Multi-line native input with centralized Windows `font-cjk` token enforcement. The `composer` variant draws its frame
+ * as a view around the borderless text and its `action`, so the button sits inside the field (#2704).
+ */
 export function Textarea(props: UiTextareaProps) {
-  return (
+  // The variant is fixed for a field's life: it picks the tree once.
+  const composer = props.variant === "composer";
+  const field = (
     <BaseInput
       ref={props.ref}
       multiline
@@ -131,11 +155,27 @@ export function Textarea(props: UiTextareaProps) {
       onKeyPress={props.onKeyPress}
       onFocus={props.onFocus}
       onBlur={props.onBlur}
-      class={cx(
-        "text-sm",
-        props.variant === "composer" ? cx("min-h-14 px-4 py-2.5", radiusClass("composer")) : cx("min-h-20 p-2.5", radiusClass("control")),
-        fieldFrameClass(props.invalid, props.disabled),
-      )}
+      class={
+        composer
+          ? cx("self-stretch min-h-12 max-h-60 px-4 pt-3 pb-1 text-sm bg-transparent", fieldTextClass())
+          : cx("min-h-20 p-2.5 text-sm", radiusClass("control"), fieldFrameClass(props.invalid, props.disabled))
+      }
     />
+  );
+  if (!composer) return field;
+  // Read once: a JSX prop builds its element each time it is read.
+  const action = props.action;
+  const hint = props.hint;
+  return (
+    <View
+      testID={props.testID === undefined ? undefined : `${props.testID}-frame`}
+      class={cx(radiusClass("composer"), frameClass(props.invalid, props.disabled), focusWithinBorderClass())}
+    >
+      {field}
+      <View class="flex-row items-center gap-2 min-h-11 pl-4 pr-2 pb-2">
+        <View class="flex-1 min-w-0">{hint ?? null}</View>
+        {action ?? null}
+      </View>
+    </View>
   );
 }

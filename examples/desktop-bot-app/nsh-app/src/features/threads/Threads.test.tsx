@@ -342,6 +342,23 @@ describe("Owner threads (#2712, ADR-057 D4a, D7)", () => {
     await app.waitFor(`id:thread-row-owner:${opened.requestId}`);
   });
 
+  test("Return in the title field creates the thread, as the Create button does", async () => {
+    const calls: Call[] = [];
+    const app = await openWriter(calls);
+    await app.keyboard.press("mod+alt+1");
+    await app.press("id:thread-new-start");
+    await app.waitFor("id:thread-new-title");
+    // An empty title opens nothing.
+    await app.keyboard.press("enter");
+    expect(commands(calls, "thread.open")).toEqual([]);
+    await app.type("id:thread-new-title", "Launch notes");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:conv-thread-row >> text:Launch notes");
+    const [opened] = commands(calls, "thread.open");
+    expect(opened).toEqual({ requestId: opened.requestId, botId: "w", title: "Launch notes" });
+    expect(app.shows("id:thread-new-title")).toBe(false);
+  });
+
   test("a refused open shows its failure and keeps the title, and a retry reuses its request id", async () => {
     const calls: Call[] = [];
     const app = await openWriter(calls);
@@ -440,57 +457,25 @@ describe("Owner threads (#2712, ADR-057 D4a, D7)", () => {
 });
 
 describe("Message reactions (#2751, DESIGN.md §28)", () => {
-  const reactable = {
-    items: {
-      [mainId("w")]: [
-        { kind: "input", key: "i1", text: "Ship it", at: 1, folded: false, forwardable: true, reactable: true, reactions: ["👀"] },
-        { kind: "reply", key: "e2", text: "Shipped", at: 2, folded: false, forwardable: true, reactable: true, reactions: [] },
-        { kind: "reply", key: "e3", text: "Old news", at: 3, folded: false, forwardable: false, reactable: false, reactions: [] },
-      ] as ConversationItem[],
-    },
-  };
-
-  test("the React button's row adds a reaction; a pill takes the owner's away", async () => {
+  test("the Bot's reactions show under the owner's message; the owner has no control to add or take one", async () => {
     const calls: Call[] = [];
-    const app = await openWriter(calls, reactable);
-    await app.waitFor("id:conv-react-e2-open");
-    expect(app.accessibility("id:conv-react-e2-open")?.label).toBe("React");
-    await app.press("id:conv-react-e2-open");
-    await app.waitFor("id:conv-react-e2-like");
-    expect(app.accessibility("id:conv-react-e2-like")?.label).toBe("Thumbs up");
-    await app.press("id:conv-react-e2-like");
-    await app.waitUntil(() => commands(calls, "thread.react").length === 1);
-    expect(commands(calls, "thread.react")).toEqual([{ botId: "w", threadId: mainId("w"), itemKey: "e2", emoji: "👍", on: true }]);
-    await app.waitUntil(() => !app.shows("id:conv-react-e2-like"));
-
-    expect(app.accessibility("id:conv-reactions-i1-👀")?.label).toBe("Remove reaction Eyes");
-    await app.press("id:conv-reactions-i1-👀");
-    await app.waitUntil(() => commands(calls, "thread.react").length === 2);
-    expect(commands(calls, "thread.react")[1]).toEqual({ botId: "w", threadId: mainId("w"), itemKey: "i1", emoji: "👀", on: false });
-  });
-
-  test("a message K8 no longer holds offers no reaction: no React button and no menu", async () => {
-    const calls: Call[] = [];
-    const app = await openWriter(calls, reactable);
-    await app.waitFor("id:conv-row-e3");
-    expect(app.shows("id:conv-react-e3-open")).toBe(false);
-    expect(app.shows("id:conv-reactions-e3")).toBe(false);
-    await app.rightClick("id:conv-row-e3");
-    await app.wait(200);
-    expect(app.shows("id:conv-react-menu-e3-like")).toBe(false);
-  });
-
-  test("a secondary click on a message opens the reaction menu; a checked reaction toggles off", async () => {
-    const calls: Call[] = [];
-    const app = await openWriter(calls, reactable);
-    await app.waitFor("id:conv-row-i1");
+    const app = await openWriter(calls, {
+      items: {
+        [mainId("w")]: [
+          { kind: "input", key: "i1", text: "Ship it", at: 1, folded: false, forwardable: true, reactable: true, reactions: ["👀", "👍"] },
+          { kind: "reply", key: "e2", text: "Shipped", at: 2, folded: false, forwardable: true, reactable: true, reactions: [] },
+        ] as ConversationItem[],
+      },
+    });
+    await app.waitFor("id:conv-reactions-i1");
+    expect(app.accessibility("id:conv-reactions-i1")?.label).toBe("The Bot reacted 👀 👍");
+    expect(app.shows("id:conv-reactions-i1 >> text:👀")).toBe(true);
+    expect(app.shows("id:conv-reactions-i1 >> text:👍")).toBe(true);
+    expect(app.count("label:React")).toBe(0);
     await app.rightClick("id:conv-row-i1");
-    await app.waitFor("id:conv-react-menu-i1-looking");
-    expect(app.accessibility("id:conv-react-menu-i1-looking")?.checked).toBe("true");
-    expect(app.accessibility("id:conv-react-menu-i1-like")?.checked).toBe("false");
-    await app.press("id:conv-react-menu-i1-looking");
-    await app.waitUntil(() => commands(calls, "thread.react").length === 1);
-    expect(commands(calls, "thread.react")).toEqual([{ botId: "w", threadId: mainId("w"), itemKey: "i1", emoji: "👀", on: false }]);
+    await app.wait(200);
+    expect(app.texts()).not.toContain("Thumbs up");
+    expect(commands(calls, "thread.react")).toEqual([]);
   });
 });
 

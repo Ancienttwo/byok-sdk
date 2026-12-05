@@ -1,7 +1,8 @@
 import { cleanup, effect, mount } from "nsh";
 import brand from "../../../../brand.config.ts";
-import { connectShell, hostGate, startShell } from "../../store.ts";
+import { connectShell, hostGate, hostState, startShell } from "../../store.ts";
 import { HostStateScreen } from "./HostStateScreen.tsx";
+import { LIVE_RECOVERY } from "./RecoveryPanel.tsx";
 
 /**
  * Test entry: the Host state screen as the app gates it, under a brand with a release page (`brand.releasePageUrl`)
@@ -14,7 +15,7 @@ function ReleasePageFixture() {
     cleanup(connectShell());
     void startShell();
   });
-  return <If when={hostGate()}>{(gate) => <HostStateScreen gate={gate()} />}</If>;
+  return <If when={hostGate()}>{(gate) => <HostStateScreen gate={gate()} host={hostState()} recovery={LIVE_RECOVERY} />}</If>;
 }
 
 mount(() => <ReleasePageFixture />);
