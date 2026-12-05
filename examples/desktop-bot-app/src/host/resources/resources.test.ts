@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createDaemonWithAdapters, type ToolFileScope } from '@byok-sdk/client';
 import { BOT_FOLDERS_MAX } from '../../bridge/domains/bot.ts';
 import { HostStore } from '../store/store.ts';
-import { BotResources, botFilesDir, FILES_ROOT_ID } from './service.ts';
+import { BotResources, botFilesDir, FILES_ROOT_ID, restoreBotFileScopes } from './service.ts';
 
 const dirs: string[] = [];
 const tmp = (prefix: string): string => {
@@ -159,7 +159,7 @@ describe('Bot resources (#2713)', () => {
     const folder = tmp('byok-resources-folder-');
     await fx.resources.linkFolder({ botId: 'pi-bot', resourceId: 'r1', path: folder, access: 'write' });
     const restarted = scopes();
-    new BotResources({ store: fx.store, daemon: restarted.daemon, hostStorageRoot: fx.hostStorageRoot, supports: fx.supports }).applyAll();
+    restoreBotFileScopes(fx.store, restarted.daemon, fx.hostStorageRoot);
     expect(restarted.set.get('pi-bot')).toEqual(fx.scopes.get('pi-bot'));
     await rm(folder, { recursive: true });
     expect((await fx.resources.view({ botId: 'pi-bot' })).resources[0]).toMatchObject({ id: 'r1', available: false });
@@ -168,7 +168,7 @@ describe('Bot resources (#2713)', () => {
     fx.resources.clear('pi-bot');
     expect(fx.scopes.has('pi-bot')).toBe(false);
     restarted.set.clear();
-    new BotResources({ store: fx.store, daemon: restarted.daemon, hostStorageRoot: fx.hostStorageRoot, supports: fx.supports }).applyAll();
+    restoreBotFileScopes(fx.store, restarted.daemon, fx.hostStorageRoot);
     expect(restarted.set.size).toBe(0);
   });
 });

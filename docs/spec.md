@@ -5855,7 +5855,7 @@ file scope declines before claim as `file_scope_unsupported`, checked before
 the `auto` capability, and a root that fails revalidation fails the claimed
 task as `file_scope_unavailable`. A running task keeps the scope it was
 admitted with. Scopes live in daemon memory, so the Host sets them again after
-each construction. Every other Agent keeps the static policy.
+each construction and before `start()`, which admits and resumes work. Every other Agent keeps the static policy.
 
 A scoped session may offer native pi-subagents children only with the same
 boundary. The host writes the serialized grant and digest into the child gate

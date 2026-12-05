@@ -64,7 +64,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     bots: () => store.bots(),
     active: () => conversation.activeSkillUses(),
   });
-  // #2713: each Bot's resources are its file scope on the daemon, which holds scopes in memory: set them all now.
+  // #2713: each Bot's resources are its file scope on the daemon; the Host restored them before the daemon started.
   const resources = new BotResources({
     store, daemon: context.daemon, hostStorageRoot: context.hostStorageRoot,
     supports: botId => {
@@ -72,13 +72,6 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       return catalog.choices.some(choice => choice.id === model && choice.resources);
     },
   });
-  try {
-    resources.applyAll();
-  } catch (error) {
-    await conversation.close();
-    store.close();
-    throw error;
-  }
   const service = new ConversationService({
     conversation, store, server: context.server, brand, models: () => catalog.choices, changed: context.changed,
     agentHomes: agentHomesDir(context), checkToolsets: (ids, revision) => toolsets.checkBotToolsets(ids, revision),
@@ -131,16 +124,18 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         return autonomyView(autonomyOf(bot), wouldDoRows(state, botId));
       },
       'bot.resources': params => resources.view(params),
-      'bot.linkFolder': async params => {
+      // Adding a resource checks the Bot's model, so it takes the roster locks: a concurrent bot.save cannot move the
+      // Bot to a model without a file scope between that check and the store commit.
+      'bot.linkFolder': params => toolsets.exclusive(() => skills.exclusive(async () => {
         const result = await resources.linkFolder(params);
         service.changed();
         return result;
-      },
-      'bot.addFile': async params => {
+      })),
+      'bot.addFile': params => toolsets.exclusive(() => skills.exclusive(async () => {
         const result = await resources.addFile(params);
         service.changed();
         return result;
-      },
+      })),
       'bot.removeResource': async params => {
         const result = await resources.remove(params);
         service.changed();

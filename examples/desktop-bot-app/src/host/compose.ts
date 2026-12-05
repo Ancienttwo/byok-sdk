@@ -12,12 +12,14 @@ import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
+import { restoreBotFileScopes } from './resources/service.ts';
 import { defaultReportExtensions } from './reports/defaults.ts';
 import type { ReportExtensionsFactory } from './reports/extensions.ts';
 import { McpToolsetsController, reservedToolsetConflict } from './settings/domain.ts';
 import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore } from './settings/mcp-store.ts';
 import { DAMAGED_SKILLS_MESSAGE, readSkillsLibrary, SkillsController } from './settings/skills-controller.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
+import { HostStore } from './store/store.ts';
 import { WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand } from './widgets/protocol.ts';
 import { lateWidgetRoute } from './widgets/service.ts';
 
@@ -324,6 +326,13 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, options.onChanged,
       Object.keys(daemonConfig.hostReservedToolsets ?? {}));
     const skills = new SkillsController(started, skillStore, library, options.onChanged);
+    // #2713: Bot file scopes live in daemon memory; restore them before the daemon admits or resumes any Turn.
+    const hostStore = HostStore.open(path.join(hostDir, 'store.sqlite'));
+    try {
+      restoreBotFileScopes(hostStore, started, options.hostStorageRoot);
+    } finally {
+      hostStore.close();
+    }
     await started.pairEmbedded(server);
     await started.start();
     domains = await composeDomains({

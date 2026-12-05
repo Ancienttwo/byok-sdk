@@ -11,6 +11,7 @@ import { BotCollaboration } from '@byok-sdk/bot-collaboration';
 import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
 import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { requestDeviceAssertion, requestTaskAssertion } from '@byok-sdk/client/assertion-client';
+import * as client from '@byok-sdk/client';
 import { SkillRegistry, type DeviceCredentialBackend } from '@byok-sdk/client';
 import { fakeRuntimeAdapter, InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import { contentHash, skillPackContentHashInput } from '@byok-sdk/core';
@@ -563,6 +564,46 @@ describe('desktop Host composition', () => {
       await host.catch(() => {});
       for (const spy of [adapters, write, toolsets]) spy.mockRestore();
     }
+  });
+
+  it('restores each Bot\'s file scope from the store before the daemon starts (#2713)', { timeout: 60_000 }, async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const config = options();
+    const notes = path.join(root, 'notes');
+    await mkdir(notes);
+    await mkdir(path.join(config.hostStorageRoot, 'host'), { recursive: true });
+    const file = path.join(config.hostStorageRoot, 'host', 'store.sqlite');
+    seedStore(file);
+    const seeded = HostStore.open(file);
+    try {
+      seeded.addResource('writer', { id: 'r1', kind: 'folder', name: 'notes', path: notes, access: 'write' });
+    } finally { seeded.close(); }
+    const order: string[] = [];
+    const create = client.createDaemonWithAdapters;
+    const daemons = vi.spyOn(client, 'createDaemonWithAdapters').mockImplementation((...args) => {
+      const daemon = create(...args);
+      const setScope = daemon.setAgentFileScope, start = daemon.start;
+      daemon.setAgentFileScope = (agentId, scope) => {
+        order.push(`scope:${agentId}:${JSON.stringify(scope)}`);
+        setScope(agentId, scope);
+      };
+      daemon.start = (...startArgs) => {
+        order.push('start');
+        return start(...startArgs);
+      };
+      return daemon;
+    });
+    try {
+      const host = await composeHost(config);
+      await host.close();
+    } finally {
+      daemons.mockRestore();
+    }
+    expect(order).toEqual([
+      `scope:writer:${JSON.stringify({ mode: 'workspaces', roots: [{ id: 'r1', path: notes, access: 'write' }] })}`,
+      'start',
+    ]);
   });
 
   it('opens a store whose Bot has 16 user toolsets, and sends its Turn with 17 IDs', { timeout: 60_000 }, async () => {

@@ -82,6 +82,16 @@ async function stat(file: string): Promise<Stats | undefined> {
   }
 }
 
+/**
+ * Sets every unarchived Bot's file scope from the Host store. The daemon holds scopes in memory, so the Host runs this
+ * at each start before the daemon starts: a Turn admitted or resumed before its Bot's scope would run unscoped.
+ */
+export function restoreBotFileScopes(store: HostStore, daemon: Pick<Daemon, 'setAgentFileScope'>, hostStorageRoot: string): void {
+  for (const [botId, resources] of store.allResources()) {
+    daemon.setAgentFileScope(botId, botFileScope(resources, botFilesDir(hostStorageRoot, botId)));
+  }
+}
+
 export interface BotResourcesOptions {
   readonly store: HostStore;
   readonly daemon: Pick<Daemon, 'setAgentFileScope'>;
@@ -103,11 +113,6 @@ export class BotResources {
     this.#daemon = options.daemon;
     this.#hostStorageRoot = options.hostStorageRoot;
     this.#supports = options.supports;
-  }
-
-  /** Sets every Bot's file scope from the store; the daemon holds them in memory, so this runs at each Host start. */
-  applyAll(): void {
-    for (const [botId, resources] of this.#store.allResources()) this.#apply(botId, resources);
   }
 
   /** An archived Bot runs no more Turns; its scope is cleared and its files stay with its store. */
