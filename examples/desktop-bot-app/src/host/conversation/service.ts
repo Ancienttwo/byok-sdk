@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { botRoutines, stateOf, threadFacts, ThreadError, type CollaborationState, type MessageRef, type Turn, type TurnCancelResult } from '@byok-sdk/bot-collaboration/host-kit';
+import { botRoutines, stateOf, threadFacts, ThreadError, type CollaborationState, type MessageRef, type Turn, type TurnCancelResult, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { RequiredSkillsSchema } from '@byok-sdk/protocol';
 import { buildReportEnvelope, REPORT_LAYOUT_SCHEMA_VERSION } from '@byok-sdk/protocol/report-layout';
@@ -89,6 +89,7 @@ export class ConversationService {
   readonly #archived: (botId: string) => Promise<void>;
   readonly #deviceName: string;
   readonly #queuedCards: () => ReadonlySet<string>;
+  readonly #watchFacts?: () => WatchFacts;
 
   constructor(options: {
     conversation: Conversation; store: HostStore; server: Pick<ByokServer, 'tasks'>; brand: Pick<ConversationBrand, 'roles'>;
@@ -107,7 +108,10 @@ export class ConversationService {
     deviceName: string;
     /** The confirmed browser and desktop cards that wait behind another card of their session (ADR-058 D6). */
     queuedCards: () => ReadonlySet<string>;
+    /** The same Host watch facts K8 reads (ADR-059 D7). */
+    watchFacts?: () => WatchFacts;
   }) {
+    this.#watchFacts = options.watchFacts;
     this.#queuedCards = options.queuedCards;
     this.#hasResources = options.hasResources;
     this.#archived = options.archived;
@@ -159,7 +163,7 @@ export class ConversationService {
     const queuedCards = this.#queuedCards();
     const index = new ThreadIndex({
       bots: rows, ledger, state, viewer: OWNER_PRINCIPAL, records, times: this.#store.threadTimes(),
-      approvals: approvalsByTurn, progress: progressByTurn,
+      approvals: approvalsByTurn, progress: progressByTurn, watches: this.#watchFacts?.(),
       cardActivity: cardId => Object.hasOwn(state.cards, cardId) ? cardActivity(state.cards[cardId]!, queuedCards) : undefined,
     });
     const activities = new Map(rows.flatMap(row => {
@@ -582,7 +586,7 @@ export class ConversationService {
 
 /**
  * The requests of a thread's Turns that no owner input of the thread wrote: a Bot-opened thread's first request, a
- * forward (owner or Bot), a cross-Bot request and a routine run. A forward shows the quoted message, its author, its
+ * forward (owner or Bot), a cross-Bot request, a routine run and a watch hit. A forward shows the quoted message, its author, its
  * source thread and its note.
  */
 function prompts(turns: readonly Turn[], index: ThreadIndex): Map<string, Omit<PromptItem, 'key' | 'folded'>> {
@@ -599,7 +603,7 @@ function prompts(turns: readonly Turn[], index: ThreadIndex): Map<string, Omit<P
           ...(parts?.note === undefined ? {} : { note: parts.note }),
         },
       });
-    } else if (turn.source === 'thread_open' || turn.source === 'bot_request' || turn.source === 'routine') {
+    } else if (turn.source === 'thread_open' || turn.source === 'bot_request' || turn.source === 'routine' || turn.source === 'watch') {
       result.set(turn.id, { kind: 'prompt', origin: turn.source, text: turn.request });
     }
   }

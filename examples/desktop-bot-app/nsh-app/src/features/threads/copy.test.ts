@@ -23,3 +23,11 @@ test("the status line adds the reason, else the note, and pending approvals as a
     reason: { kind: "queued", after: { kind: "dream" }, ahead: 1 },
   })).toBe("Waiting · After dreaming, 1 ahead · 2 approvals pending");
 });
+
+test("a watch thread reads K8's health first, then its next check (ADR-059 D7)", () => {
+  const idle = { status: "idle", approvals: 0 } as const;
+  expect(statusLine({ ...idle, reason: { kind: "watch", state: "paused" } })).toBe("Idle · Watch paused");
+  expect(statusLine({ ...idle, reason: { kind: "watch", state: "active", health: "source_error", nextCheckAt: 0 } }))
+    .toBe("Idle · Source error");
+  expect(statusLine({ ...idle, reason: { kind: "watch", state: "active" } })).toBe("Idle · Watching");
+});
