@@ -142,6 +142,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         return result;
       })),
       'bot.memory': params => service.memory(params),
+      'bot.library': params => service.library(params),
       'bot.autonomy': params => {
         const botId = typeof params === 'object' && params !== null ? (params as { botId?: unknown }).botId : undefined;
         if (typeof botId !== 'string' || botId === '') throw new BridgeError('invalid_params', 'bot.autonomy needs { botId }');

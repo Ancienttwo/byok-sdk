@@ -17,6 +17,9 @@ import { financeTables } from "../finance/data.ts";
 import { componentName, isAction, isDrawn, isFinance, type ActionItem, type DrawnItem, type PanelTab } from "../widgets/catalog.ts";
 import { dataTables, type DataTableModel } from "../widgets/data.ts";
 
+/** What the card model reads of a report: its item without the transcript's fold state, so the Library's copies pass too. */
+export type ReportShape = Omit<ReportItem, "folded">;
+
 /** The detail panel's tabs of a report (ADR-056 D8). */
 export const REPORT_TABS: readonly PanelTab[] = ["report", "data"];
 
@@ -36,18 +39,18 @@ const NODE_TYPES: Readonly<Record<ReportLayoutElementType, true>> = {
  * True when this renderer draws the report's envelope. The item's type names the one version the Host writes; a
  * renderer built before a newer L1 receives other values all the same (ADR-056 D10), so the value is compared.
  */
-export const isSupportedReport = (item: ReportItem): boolean =>
+export const isSupportedReport = (item: ReportShape): boolean =>
   (item.schemaVersion as string) === REPORT_LAYOUT_SCHEMA_VERSION &&
   (item.envelope?.schemaVersion as string | undefined) === REPORT_LAYOUT_SCHEMA_VERSION;
 
 /** The title of a report, also of one whose envelope this renderer cannot read. */
-export function reportTitle(item: ReportItem): string {
+export function reportTitle(item: ReportShape): string {
   const title = (item.envelope as { title?: unknown } | null)?.title;
   return typeof title === "string" && title !== "" ? title : t("report.untitled");
 }
 
 /** The report-level "Data as of": the envelope's earliest ready date (L1 `buildReportEnvelope`), blank without one. */
-export const reportAsOf = (item: ReportItem): string => {
+export const reportAsOf = (item: ReportShape): string => {
   const asOf = item.envelope?.summary.asOf ?? null;
   return asOf === null ? "" : t("report.dataAsOf", { date: asOf });
 };
@@ -71,7 +74,7 @@ export interface ReportCardModel {
 }
 
 /** What the summary card shows, from the envelope alone (ADR-056 D8; the card never reads the payload). */
-export function reportCard(item: ReportItem): ReportCardModel {
+export function reportCard(item: ReportShape): ReportCardModel {
   const title = reportTitle(item);
   if (item.envelope === null) return { state: "unavailable", title, subtitle: "", counts: "", countsLabel: "", asOf: "", hint: "" };
   if (!isSupportedReport(item)) {

@@ -11,7 +11,8 @@ import { BridgeError } from '../../bridge/protocol.ts';
 import { OWNER_PRINCIPAL, type Conversation } from '../k8/conversation.ts';
 import type { CheckBotSkills } from '../settings/skills-controller.ts';
 import { StoreConflictError, UserBotToolsetsSchema, WidgetActionInputError, type HostStore } from '../store/store.ts';
-import type { BotProfile, TranscriptEntry, TurnRecord } from '../store/types.ts';
+import type { BotProfile, ReportRecord, TranscriptEntry, TurnRecord } from '../store/types.ts';
+import { compareNewestFirst, newestFirst, type ArtifactPlace } from '../threads/artifacts.ts';
 import type { PendingApprovals } from '../task-links.ts';
 import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
 import { DraftFollowers, type DraftTarget } from './drafts.ts';
@@ -21,8 +22,8 @@ import { cardActivity, cardItem } from './cards.ts';
 import { groupThreads, progressTurn, ThreadIndex } from '../threads/project.ts';
 import type { BoardView, BotMemory } from './types.ts';
 import {
-  botPreview, botViews, conversationItems, showsEnd, turnEnd, type BotPreview, type ForwardTarget, type PromptItem, type ReportPlacement, type ThreadView,
-  type WorkingTask,
+  botPreview, botViews, conversationItems, showsEnd, turnEnd, type ArtifactItem, type BotLibrary, type BotPreview, type ForwardTarget, type PromptItem,
+  type ReportPlacement, type ThreadView, type WorkingTask,
 } from './view.ts';
 
 export type { BoardView };
@@ -215,7 +216,7 @@ export class ConversationService {
       view = conversationItems(thread, {
         entries: this.#store.transcript(thread.id), ended, open,
         widgets: this.#store.widgets(selected.id).filter(widget => widget.threadId === thread.id),
-        reports: await this.#reports(selected.id, thread.id),
+        reports: (await this.#placeReports(selected.id, this.#store.reports(selected.id).filter(report => report.threadId === thread.id))).map(({ placement }) => placement),
         questions: Object.values(state.questions).filter(question => mine(question.turnId)),
         drafts: this.#drafts.drafts(), taskReasons, tasks, cards: index.cards(thread.id),
         confirmations: Object.values(state.cards).filter(card => mine(card.turnId))
@@ -505,18 +506,48 @@ export class ConversationService {
   }
 
   /**
-   * The Bot's reports with their L1 envelopes, built from the stored payloads (ADR-056 D5). Compose and retry store only
-   * a payload whose envelope L1 builds, so a refusal here is a Host defect: it is logged, and that one report is placed
-   * without an envelope so that the rest of the conversation is still shown. Only the shown thread's reports are built.
+   * Reports with their L1 envelopes, built from the stored payloads (ADR-056 D5). Compose and retry store only a payload
+   * whose envelope L1 builds, so a refusal here is a Host defect: it is logged, and that one report is placed without an
+   * envelope so that the rest of the conversation is still shown. Callers pass only the reports they show.
    */
-  async #reports(botId: string, threadId: string): Promise<ReportPlacement[]> {
-    return Promise.all(this.#store.reports(botId).filter(report => report.threadId === threadId).map(async report => {
+  async #placeReports(botId: string, reports: readonly ReportRecord[]): Promise<{ readonly threadId: string; readonly placement: ReportPlacement }[]> {
+    return Promise.all(reports.map(async report => {
       const envelope = await buildReportEnvelope(report.payload, report.subjects).catch((error: unknown) => {
         console.error(`Report ${report.id} of Bot ${botId} is stored with a payload whose envelope L1 refuses; it is shown without one.`, error);
         return null;
       });
-      return { anchor: report.anchor, item: { kind: 'report' as const, key: report.id, rev: report.rev, schemaVersion: REPORT_LAYOUT_SCHEMA_VERSION, envelope } };
+      return {
+        threadId: report.threadId,
+        placement: { anchor: report.anchor, item: { kind: 'report' as const, key: report.id, rev: report.rev, schemaVersion: REPORT_LAYOUT_SCHEMA_VERSION, envelope } },
+      };
     }));
+  }
+
+  /**
+   * A Bot's Library (`bot.library`, #2733): its widgets and reports by thread, each thread's newest first, the thread
+   * with the newest artifact first. Only threads K8 knows are listed, since only they open. An archived Bot answers too.
+   */
+  async library(params: unknown): Promise<BotLibrary> {
+    const botId = text(record(params, 'bot.library').botId, 'botId');
+    if (!this.#store.bots().some(bot => bot.id === botId)) throw new StoreConflictError(`Unknown Bot ${botId}`);
+    const threads = stateOf(this.#conversation.bot.ledger.snapshot().application).threads;
+    const byThread = new Map<string, (ArtifactPlace & { readonly item: ArtifactItem })[]>();
+    const add = (threadId: string, anchor: number, item: ArtifactItem) => {
+      const thread = Object.hasOwn(threads, threadId) ? threads[threadId] : undefined;
+      if (thread?.botId !== botId) return;
+      byThread.set(threadId, [...(byThread.get(threadId) ?? []), { anchor, key: item.key, item }]);
+    };
+    for (const widget of this.#store.widgets(botId)) add(widget.threadId, widget.anchor, { ...widget.item, key: widget.item.id });
+    for (const { threadId, placement } of await this.#placeReports(botId, this.#store.reports(botId))) add(threadId, placement.anchor, placement.item);
+    const listed = [...byThread].map(([threadId, artifacts]) => ({ threadId, artifacts: newestFirst(artifacts) }))
+      .sort((a, b) => compareNewestFirst(a.artifacts[0]!, b.artifacts[0]!));
+    return {
+      botId,
+      threads: listed.map(({ threadId, artifacts }) => {
+        const thread = threads[threadId]!;
+        return { threadId, title: thread.origin === 'main' ? null : thread.title, artifacts: artifacts.map(({ item }) => item) };
+      }),
+    };
   }
 
   /** Each Bot's rail preview: its latest entry, or a later Turn that ended with a status row once its end time is known. */
