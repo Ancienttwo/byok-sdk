@@ -19,6 +19,7 @@ import { ThreadCard } from "../threads/ThreadCard.tsx";
 import { ConfirmCard } from "../effects/ConfirmCard.tsx";
 import { refusalText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
 import { createCommand, type Command } from "./command.ts";
+import { ReactionButton, ReactionContextMenu, ReactionPills, type Reacting } from "./Reactions.tsx";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
 
 type Item<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind: K }>;
@@ -94,17 +95,23 @@ function ForwardMenu(props: { itemKey: string; forwarding: Forwarding }) {
   );
 }
 
-function InputRow(props: { item: () => Item<"input">; forwarding: Forwarding }) {
+function InputRow(props: { item: () => Item<"input">; forwarding: Forwarding; reacting: Reacting }) {
   return (
     <View class="items-end gap-1">
       <View class="flex-row items-start gap-1 max-w-xl">
+        <If when={props.item().reactable}>
+          <ReactionButton item={props.item} reacting={props.reacting} />
+        </If>
         <If when={props.item().forwardable}>
           <ForwardMenu itemKey={props.item().key} forwarding={props.forwarding} />
         </If>
-        <Bubble testID={`conv-row-${props.item().key}`} class="max-w-xl">
-          {props.item().text}
-        </Bubble>
+        <ReactionContextMenu item={props.item} reacting={props.reacting}>
+          <Bubble testID={`conv-row-${props.item().key}`} class="max-w-xl">
+            {props.item().text}
+          </Bubble>
+        </ReactionContextMenu>
       </View>
+      <ReactionPills item={props.item} reacting={props.reacting} align="end" />
       <If when={props.item().refused}>
         {(code) => (
           <Text testID={`conv-row-${props.item().key}-refused`} class={cx(captionTextClass(), "text-destructive")}>
@@ -116,13 +123,21 @@ function InputRow(props: { item: () => Item<"input">; forwarding: Forwarding }) 
   );
 }
 
-function ReplyRow(props: { item: () => Item<"reply">; forwarding: Forwarding }) {
+function ReplyRow(props: { item: () => Item<"reply">; forwarding: Forwarding; reacting: Reacting }) {
   return (
     <View class="gap-1">
-      <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable />
-      <If when={props.item().forwardable}>
+      <ReactionContextMenu item={props.item} reacting={props.reacting}>
+        <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable />
+      </ReactionContextMenu>
+      <ReactionPills item={props.item} reacting={props.reacting} align="start" />
+      <If when={props.item().forwardable || props.item().reactable}>
         <View class="flex-row">
-          <ForwardMenu itemKey={props.item().key} forwarding={props.forwarding} />
+          <If when={props.item().reactable}>
+            <ReactionButton item={props.item} reacting={props.reacting} />
+          </If>
+          <If when={props.item().forwardable}>
+            <ForwardMenu itemKey={props.item().key} forwarding={props.forwarding} />
+          </If>
         </View>
       </If>
     </View>
@@ -331,12 +346,12 @@ function WidgetRow(props: { item: () => Item<"widget">; owner: WidgetOwner }) {
 }
 
 /** One mounted row: its branch is chosen once, and it reads `item()` as the same key and kind update (a streaming draft). */
-function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner; forwarding: Forwarding }) {
+function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner; forwarding: Forwarding; reacting: Reacting }) {
   switch (props.item().kind) {
     case "input":
-      return <InputRow item={props.item as () => Item<"input">} forwarding={props.forwarding} />;
+      return <InputRow item={props.item as () => Item<"input">} forwarding={props.forwarding} reacting={props.reacting} />;
     case "reply":
-      return <ReplyRow item={props.item as () => Item<"reply">} forwarding={props.forwarding} />;
+      return <ReplyRow item={props.item as () => Item<"reply">} forwarding={props.forwarding} reacting={props.reacting} />;
     case "prompt":
       return <PromptRow item={props.item as () => PromptItem} />;
     case "clear":
@@ -377,6 +392,11 @@ export function Transcript(props: TranscriptProps) {
     get botId() { return props.botId; },
     get threadId() { return props.threadId; },
     get targets() { return props.forwardTargets; },
+    command: createCommand(threadErrorText),
+  };
+  const reacting: Reacting = {
+    get botId() { return props.botId; },
+    get threadId() { return props.threadId; },
     command: createCommand(threadErrorText),
   };
   const folded = () => props.items.filter(isFolded).length;
@@ -452,6 +472,13 @@ export function Transcript(props: TranscriptProps) {
           </View>
         )}
       </If>
+      <If when={reacting.command.error()}>
+        {(message) => (
+          <View testID="conv-react-error" role="alert">
+            <Text class={cx(captionTextClass(), "text-destructive")}>{message()}</Text>
+          </View>
+        )}
+      </If>
       <List
         testID="conv-transcript"
         role="list"
@@ -470,7 +497,7 @@ export function Transcript(props: TranscriptProps) {
           // A List cell outlives its item: scrolling recycles it for another key, and the Host keeps `t<turnId>` when a
           // working Turn ends. Mounting per key and kind gives each row its own renderer and local state.
           <Each of={[item()]} key={(current) => `${current.key}:${current.kind}`}>
-            {(current) => <RowFor item={current} owner={owner} forwarding={forwarding} />}
+            {(current) => <RowFor item={current} owner={owner} forwarding={forwarding} reacting={reacting} />}
           </Each>
         )}
       </List>

@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "0c481ec2e335f5e97e2a6f1f78a2f103be2f6b07a361e85788c427363f951726"
+    "snapshotSha256": "49ff366550f267b0d725ce2f0882e719b5583139f6c649dc5945453c35b81a72"
   },
   "configFields": {
     "status": "tracked",
@@ -526,10 +526,10 @@
       ]
     },
     {
-      "id": "bot-collaboration-ledger-k8-format-6",
+      "id": "bot-collaboration-ledger-k8-format-7",
       "impact": "breaking",
       "acceptance": "reject",
-      "summary": "@byok-sdk/bot-collaboration records K8 ledger format 6: collaboration state holds threads and every Turn a threadId (ADR-057), may hold watches, their pending hits and dry runs (ADR-059), and a confirmed card holds its connector run (ADR-058 D4). A K8 ledger of an earlier format (0.48.x and earlier write format 3) is refused at open with HostStoreFormatError and left unchanged; it is not migrated. Finish or abandon in-flight Bot collaboration work, then open a new ledger file at a new path.",
+      "summary": "@byok-sdk/bot-collaboration records K8 ledger format 7: collaboration state holds threads and every Turn a threadId (ADR-057), message reactions (#2751), may hold watches, their pending hits and dry runs (ADR-059), and a confirmed card holds its connector run (ADR-058 D4). A K8 ledger of an earlier format (0.48.x and earlier write format 3) is refused at open with HostStoreFormatError and left unchanged; it is not migrated. Finish or abandon in-flight Bot collaboration work, then open a new ledger file at a new path.",
       "migration": "docs/releases/host-upgrade-next-minor.md#bot-threads-2712",
       "items": [
         "store:bot-collaboration-ledger"
@@ -538,7 +538,7 @@
     {
       "id": "k8-watches",
       "impact": "breaking",
-      "summary": "@byok-sdk/bot-collaboration adds numeric watches (ADR-059): BotOptions.watches (catalog, facts, dryRun), BotCollaboration.recordWatchHits, watchRows, liveWatches and setWatchState, the K8-owned watch_* confirmable branches, the ContextPack watches section, watch threads and hit Turns. SwitchExportRefusal gains watch_topology_unsupported, so an exhaustive switch over it needs the new case. Watch rows are part of K8 ledger format 6 (entry bot-collaboration-ledger-k8-format-6).",
+      "summary": "@byok-sdk/bot-collaboration adds numeric watches (ADR-059): BotOptions.watches (catalog, facts, dryRun), BotCollaboration.recordWatchHits, watchRows, liveWatches and setWatchState, the K8-owned watch_* confirmable branches, the ContextPack watches section, watch threads and hit Turns. SwitchExportRefusal gains watch_topology_unsupported, so an exhaustive switch over it needs the new case. Watch rows are part of K8 ledger format 7 (entry bot-collaboration-ledger-k8-format-7).",
       "migration": "docs/spec.md#k8-watches-adr-059",
       "items": [
         "export:@byok-sdk/bot-collaboration#WatchOptions",
@@ -588,7 +588,7 @@
     {
       "id": "k8-two-phase-connector",
       "impact": "breaking",
-      "summary": "@byok-sdk/bot-collaboration BotOptions.connector is now { start(card, signal) } and the effect ends with BotCollaboration.settleCard; connectorTimeoutMs is removed (connectorStartTimeoutMs, default 5 s), owners cancel with cancelCard, and each ConfirmableSpec needs runDeadlineMs (1 s to 15 min; K8's watch_* branches run for 60 s). A running card makes its thread working (reason action) and closeThread cancels it. The card run fields are part of K8 ledger format 6 (entry bot-collaboration-ledger-k8-format-6).",
+      "summary": "@byok-sdk/bot-collaboration BotOptions.connector is now { start(card, signal) } and the effect ends with BotCollaboration.settleCard; connectorTimeoutMs is removed (connectorStartTimeoutMs, default 5 s), owners cancel with cancelCard, and each ConfirmableSpec needs runDeadlineMs (1 s to 15 min; K8's watch_* branches run for 60 s). A running card makes its thread working (reason action) and closeThread cancels it. The card run fields are part of K8 ledger format 7 (entry bot-collaboration-ledger-k8-format-7).",
       "migration": "docs/spec.md#k8-confirmation-card-connector-adr-058-d4",
       "items": [
         "export:@byok-sdk/bot-collaboration/host-kit#CardConnector",
@@ -633,6 +633,20 @@
       "items": [
         "export:@byok-sdk/keys/pi-catalog#PI_MODEL_CATALOG_PI_AI_VERSION",
         "store:pi-durable"
+      ]
+    },
+    {
+      "id": "k8-message-reactions",
+      "impact": "breaking",
+      "summary": "@byok-sdk/bot-collaboration adds owner emoji reactions on thread messages (#2751, ADR-057 §7): keyless command set_reaction, BotCollaboration.setReaction, ThreadsState.reactions (keyed by reactionMessageKey(ref)), ContextPack reactions lines (since the previous ended Turn's endSeq, up to 16 newest first), and retention cleanup with the message's Turn. ThreadErrorCode gains invalid_emoji and reaction_limit. Reactions are part of K8 ledger format 7 (entry bot-collaboration-ledger-k8-format-7).",
+      "migration": "docs/releases/host-upgrade-next-minor.md#bot-threads-2712",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/rules#MessageReaction",
+        "export:@byok-sdk/bot-collaboration/rules#REACTION_CONTEXT_MAX",
+        "export:@byok-sdk/bot-collaboration/rules#REACTION_EMOJI_MAX_BYTES",
+        "export:@byok-sdk/bot-collaboration/rules#REACTION_EXCERPT_MAX_CHARS",
+        "export:@byok-sdk/bot-collaboration/rules#REACTION_MAX_PER_VIEWER",
+        "export:@byok-sdk/bot-collaboration/rules#reactionMessageKey"
       ]
     },
     {
@@ -1092,9 +1106,34 @@
       "entry": "bot-threads"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration/rules#MessageReaction",
+      "change": "added",
+      "entry": "k8-message-reactions"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration/rules#QueueItem",
       "change": "added",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#REACTION_CONTEXT_MAX",
+      "change": "added",
+      "entry": "k8-message-reactions"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#REACTION_EMOJI_MAX_BYTES",
+      "change": "added",
+      "entry": "k8-message-reactions"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#REACTION_EXCERPT_MAX_CHARS",
+      "change": "added",
+      "entry": "k8-message-reactions"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#REACTION_MAX_PER_VIEWER",
+      "change": "added",
+      "entry": "k8-message-reactions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#RUN_DEADLINE_MAX_MS",
@@ -1240,6 +1279,11 @@
       "item": "export:@byok-sdk/bot-collaboration/rules#ownerThreadId",
       "change": "added",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#reactionMessageKey",
+      "change": "added",
+      "entry": "k8-message-reactions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#reportCardDecisions",
@@ -2715,8 +2759,8 @@
       "item": "store:bot-collaboration-ledger",
       "change": "changed",
       "before": "k4=1 k8=3 ddl-sha256=10c5abc21474e995",
-      "after": "k4=1 k8=6 ddl-sha256=10c5abc21474e995",
-      "entry": "bot-collaboration-ledger-k8-format-6"
+      "after": "k4=1 k8=7 ddl-sha256=10c5abc21474e995",
+      "entry": "bot-collaboration-ledger-k8-format-7"
     },
     {
       "item": "store:pi-durable",

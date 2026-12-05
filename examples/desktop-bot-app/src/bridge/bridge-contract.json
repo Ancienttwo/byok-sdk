@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "bridgeVersion": 16,
+  "bridgeVersion": 17,
   "coreMethods": [
     "hello",
     "status",
@@ -26,6 +26,7 @@
     "thread.reopen",
     "thread.markViewed",
     "thread.forward",
+    "thread.react",
     "thread.cancel",
     "thread.decideCard",
     "thread.cancelCard",
@@ -109,6 +110,7 @@
     "thread.reopen",
     "thread.markViewed",
     "thread.forward",
+    "thread.react",
     "thread.cancel",
     "thread.decideCard",
     "thread.cancelCard",

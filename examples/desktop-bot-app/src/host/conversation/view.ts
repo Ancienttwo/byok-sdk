@@ -1,4 +1,5 @@
 import type { CollaborationState, Turn } from '@byok-sdk/bot-collaboration/host-kit';
+import { reactionMessageKey } from '@byok-sdk/bot-collaboration/rules';
 import type { REPORT_LAYOUT_SCHEMA_VERSION, ReportEnvelope } from '@byok-sdk/protocol/report-layout';
 import type { WidgetItemId } from '../../widgets/spec.ts';
 import type { HostItem } from '../../widgets/types.ts';
@@ -104,11 +105,13 @@ export interface PromptItem {
 
 export type ConversationItem =
   /**
-   * `forwardable`: K8 still holds the message's Turn, so `thread.forward` can quote it; a Turn that K8 retained out of
-   * its live state, or an input it never took, cannot be quoted (D4b). `refused`: K8's code for an input it never took.
+   * `forwardable` / `reactable`: K8 still holds the message's Turn, so `thread.forward` can quote it and `thread.react`
+   * can toggle owner reactions on it; a Turn that K8 retained out of its live state, or an input it never took, cannot
+   * be quoted or reacted to (D4b, #2751). `reactions`: the owner's emoji on this message, in K8's order. `refused`: K8's
+   * code for an input it never took.
    */
-  | { readonly kind: 'input'; readonly key: string; readonly text: string; readonly at: number; readonly folded: boolean; readonly forwardable: boolean; readonly refused?: string }
-  | { readonly kind: 'reply'; readonly key: string; readonly text: string; readonly at: number; readonly folded: boolean; readonly forwardable: boolean }
+  | { readonly kind: 'input'; readonly key: string; readonly text: string; readonly at: number; readonly folded: boolean; readonly forwardable: boolean; readonly reactable: boolean; readonly reactions: readonly string[]; readonly refused?: string }
+  | { readonly kind: 'reply'; readonly key: string; readonly text: string; readonly at: number; readonly folded: boolean; readonly forwardable: boolean; readonly reactable: boolean; readonly reactions: readonly string[] }
   | PromptItem
   | { readonly kind: 'clear'; readonly key: string; readonly at: number }
   | ({ readonly kind: 'working'; readonly key: string; readonly turnId: string; readonly draft?: Draft; readonly blocked?: string }
@@ -265,8 +268,10 @@ export interface ConversationSources {
   /** The requests of the thread's Turns that no owner input of the thread wrote, by Turn id. */
   readonly prompts: ReadonlyMap<string, Omit<PromptItem, 'key' | 'folded'>>;
   readonly forwardTargets: readonly ForwardTarget[];
-  /** The Turns K8's live state holds: only their messages can be forwarded. */
+  /** The Turns K8's live state holds: only their messages can be forwarded or reacted to. */
   readonly liveTurns: ReadonlySet<string>;
+  /** K8's owner reactions on live messages, keyed by `reactionMessageKey(ref)` (#2751). */
+  readonly reactions?: ReadonlyMap<string, readonly string[]>;
 }
 
 /**
@@ -285,14 +290,23 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
   for (const entry of sources.entries) {
     const folded = entry.seq < epoch;
     if (entry.kind === 'input') {
+      const live = entry.turnId !== undefined && sources.liveTurns.has(entry.turnId);
       placed.push({ at: entry.seq, item: {
         kind: 'input', key: `e${entry.seq}`, text: entry.text, at: entry.at, folded,
-        forwardable: entry.turnId !== undefined && sources.liveTurns.has(entry.turnId),
+        forwardable: live,
+        reactable: live,
+        reactions: live ? (sources.reactions?.get(reactionMessageKey({ turnId: entry.turnId!, inputId: entry.turnId! })) ?? []) : [],
         ...(entry.refused === undefined ? {} : { refused: entry.refused }),
       } });
-    } else if (entry.kind === 'reply') placed.push({ at: entry.seq, item: {
-      kind: 'reply', key: `e${entry.seq}`, text: entry.text, at: entry.at, folded, forwardable: sources.liveTurns.has(entry.turnId),
-    } });
+    } else if (entry.kind === 'reply') {
+      const live = sources.liveTurns.has(entry.turnId);
+      placed.push({ at: entry.seq, item: {
+        kind: 'reply', key: `e${entry.seq}`, text: entry.text, at: entry.at, folded,
+        forwardable: live,
+        reactable: live,
+        reactions: live ? (sources.reactions?.get(reactionMessageKey({ turnId: entry.turnId })) ?? []) : [],
+      } });
+    }
     else placed.push({ at: entry.seq, item: { kind: 'clear', key: `e${entry.seq}`, at: entry.at } });
   }
   // A status row sits just after its anchor entry, before the next one.

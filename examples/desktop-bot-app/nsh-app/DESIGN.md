@@ -962,3 +962,36 @@ runs, a check when it is done, and the plan's `done/total`.
 | A thread starts or stops working | The glyph slot (16 pt) swaps between dots and the static glyph at once; no layout shift | Identical |
 | Progress appears or changes | Text mounts or its digits swap at once on the next `board.view` read; `tabular-nums` keeps the width | Identical |
 | Drag / swipe / throw | None | N/A |
+
+## 28. Message reactions (#2751)
+
+Written with the code (`conversation/Reactions.tsx`, `Transcript.tsx`, `store.ts`). The owner reacts to an input of
+theirs or a Bot reply with an emoji. Reactions are K8 facts (`set_reaction`): the Bot reads them in its next Turn of the
+thread, and no reaction starts a Turn. Only the owner reacts; the Host maps the row's key to K8's message, the renderer
+never builds one. A message K8 no longer holds (`reactable` false, the same rule as Forward) has no reaction controls,
+and no pills: K8 drops a message's reactions with its Turn.
+
+- **React button**: a `sm` `IconButton` (`☺`, "React") before Forward: before the bubble on an input, under the text on
+  a reply. It opens a `Popover` (top, start) holding a toolbar of the five reactions, 👍 ❤️ ⚠️ 🎉 👀, as 36 pt cells
+  (one the owner has is filled `badge-primary` and `selected`). Choosing one closes the popover. One popover at a time;
+  its state lives in the store, as recycled `List` cells lose theirs.
+- **No full picker yet.** NSH's `EmojiPicker` ships in the release runners, which link the parts the app imports, but
+  `nsh test`'s headless runner is built without the `emoji-picker` part, so any import of it fails every NSH test of the
+  app. "Add Reaction…" with the picker comes once NSH's test runner links it.
+- **Context menu**: a secondary click on the bubble or the reply, a held finger, Shift+F10 or the Menu key, or a screen
+  reader's "show menu" opens NSH's `ContextMenu`: the five reactions as checkable rows ("👍 Thumbs up", checked while
+  the owner has it). Selectable reply text keeps its own text menu where the pointer is on the text; the React button is
+  always there.
+- **Pills**: under the message (trailing for an input, leading for a reply) one `h-6` `badge-primary` pill per
+  reaction, in K8's order, the emoji alone; its label reads "Remove reaction Thumbs up" and a press takes it away.
+- **Toggle**: choosing a reaction the owner has takes it away; K8's command is an idempotent toggle, so a retry adds or
+  removes nothing twice. A refusal (a closed thread, too many reactions, a message K8 no longer holds) shows once above
+  the transcript as `role="alert"`, in the words of its K8 code, as Forward's does.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| React popover opens / closes | `Popover` `MOTION_CLASSES.popupTransition` from `popupStarting` (`opacity-0 scale-95`), as §12's overlays; counts as an overlay for Escape (§16) | `motion-reduce:transition-none`: appears at once |
+| Context menu opens / closes | `ContextMenu` with `Menu`'s popup classes (§24's Forward menu); counts as an overlay for Escape | `motion-reduce:transition-none` |
+| Reaction cell hover / press | `MOTION_CLASSES.interactiveColor`, `active:scale-[0.95]` | `motion-reduce:active:scale-100` |
+| A pill appears or leaves | Mounts or unmounts at once on the next `board.view` read; the row grows or shrinks by one pill row | Identical |
+| Drag / swipe / throw | None | N/A |

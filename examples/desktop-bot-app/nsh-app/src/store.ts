@@ -652,6 +652,23 @@ export async function forwardItem(params: BridgeMethods["thread.forward"]["param
   return turnId;
 }
 
+/**
+ * Adds or takes away the owner's reaction on a message (`thread.react`, #2751). K8 keeps it; the next `board.view` read
+ * shows it.
+ */
+export async function reactItem(params: BridgeMethods["thread.react"]["params"]): Promise<BridgeMethods["thread.react"]["result"]> {
+  return await bridge.call("thread.react", params);
+}
+
+/**
+ * The item key of the row whose React popover is open; one at a time. It lives here, not in the row, because a
+ * recycled `List` cell loses its signals.
+ */
+const reactionPopoverSignal = signal<string | null>(null);
+export const reactionPopover = () => reactionPopoverSignal();
+export const setReactionPopover = (key: string) => reactionPopoverSignal.set(key);
+export const closeReactionPopover = () => reactionPopoverSignal.set(null);
+
 /** Cancels one open Turn (`thread.cancel`). */
 export async function cancelTurn(turnId: string): Promise<BridgeMethods["thread.cancel"]["result"]> {
   return await bridge.call("thread.cancel", { turnId });

@@ -15,7 +15,7 @@ function setup(autonomy?: Autonomy, taskId = 'task') {
   const helper = { ...main, id: 'helper', name: 'Helper', mainBot: false };
   const state: OutcomeState & ContextState & AutonomyState = {
     team: { bots: { main, helper }, rooms: {}, rounds: {}, seats: {}, roots: {}, notes: [], homeOperations: [] },
-    turns: {}, budgets: {}, delegations: {}, batches: {}, units: {}, replies: {}, rejected: [], audit: [], schemas: {}, cards: {}, questions: {}, threads: {}, threadViews: {}, sequence: 0,
+    turns: {}, budgets: {}, delegations: {}, batches: {}, units: {}, replies: {}, rejected: [], audit: [], schemas: {}, cards: {}, questions: {}, threads: {}, threadViews: {}, reactions: {}, sequence: 0,
   };
   addMainThread(state, 'main', 0); addMainThread(state, 'helper', 0);
   const turn = addTurn(state, { id: 't1', root: 't1', source: 'user', request: 'Work', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' });

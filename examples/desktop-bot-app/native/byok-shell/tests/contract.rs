@@ -12,7 +12,7 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
 
     assert_eq!(contract.schema_version, EXPECTED_SCHEMA_VERSION);
     assert_eq!(contract.bridge_version, EXPECTED_BRIDGE_VERSION);
-    assert_eq!(contract.bridge_version, 16);
+    assert_eq!(contract.bridge_version, 17);
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.loginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.setLoginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.pickFile"));
@@ -43,7 +43,7 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
     assert!(contract.allows_renderer_forwarded_host_method("bot.setAutonomy"));
     assert!(contract.allows_renderer_forwarded_host_method("bot.linkFolder"));
     assert!(contract.allows_renderer_forwarded_host_method("bot.addFile"));
-    for method in ["thread.cancelCard", "effects.settings", "effects.saveSettings", "effects.closeSession", "effects.shot"] {
+    for method in ["thread.react", "thread.cancelCard", "effects.settings", "effects.saveSettings", "effects.closeSession", "effects.shot"] {
         assert!(contract.allows_renderer_forwarded_host_method(method), "{method} must reach the Host");
     }
     assert!(!contract.allows_renderer_forwarded_host_method("keys.submit"));

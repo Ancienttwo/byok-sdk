@@ -1,6 +1,7 @@
 import { buildHandoffPack, type HandoffPackBudgets } from '@byok-sdk/protocol';
 import { hash, MIN_TOMBSTONE_RETENTION_MS, time, type Json } from '@byok-sdk/server/execution-core';
 import { DEFAULT_CONTEXT_TURN_LIMIT, handoffFrameBytes, handoffTurn } from './rules/context.js';
+import { reactionMessageKey, turnReactionRefs } from './rules/threads.js';
 import type { CollaborationState, Turn } from './model.js';
 import { refuseUnmigratedWouldDo } from './rules/autonomy.js';
 import { supersededDeliveryIds } from './delivery-superseded.js';
@@ -91,7 +92,7 @@ function contextWindow(state: CollaborationState, limit: number, handoff: Handof
   return kept;
 }
 interface Members {
-  turns: Turn[]; roots: Set<string>; delegations: string[]; batches: string[]; units: string[]; replies: string[];
+  turns: Turn[]; roots: Set<string>; delegations: string[]; batches: string[]; units: string[]; replies: string[]; reactions: string[];
   cards: string[]; questions: string[]; inputs: string[]; batch?: string; rounds: string[]; seats: string[]; inbounds: string[]; deliveries: string[]; wouldDo: string[];
 }
 /** Every row of root `root`. A round's seat Turns have their own root, so they join the round's root. */
@@ -101,9 +102,11 @@ function members(state: CollaborationState, root: string): Members {
   const turns = values(state.turns).filter(turn => roots.has(turn.root)), ids = new Set(turns.map(turn => turn.id));
   const delegations = values(state.delegations).filter(d => roots.has(d.root)).map(d => d.id), chained = new Set(delegations);
   const replies = Object.entries(state.replies).filter(([, reply]) => ids.has(reply.turnId)).map(([taskId]) => taskId);
+  // #2751: reactions live as long as K8's live state holds their message's Turn.
+  const reactions = [...new Set(turns.flatMap(turn => turnReactionRefs(turn).map(reactionMessageKey)))].filter(key => own(state.reactions, key) !== undefined);
   const batch = own(state.inputBatches, root);
   return {
-    turns, roots, delegations, replies, rounds: rounds.map(round => round.id), seats,
+    turns, roots, delegations, replies, reactions, rounds: rounds.map(round => round.id), seats,
     batches: values(state.batches).filter(row => row.delegationIds.some(id => chained.has(id))).map(row => row.id),
     units: values(state.units).filter(unit => roots.has(unit.root)).map(unit => unit.id),
     cards: values(state.cards).filter(card => ids.has(card.turnId)).map(card => card.id),
@@ -192,6 +195,7 @@ export function retainRoots(state: CollaborationState, input: RetentionInput, li
       + move(store, 'budgets', state.budgets, [...m.roots].filter(id => own(state.budgets, id)))
       + move(store, 'delegations', state.delegations, m.delegations) + move(store, 'batches', state.batches, m.batches)
       + move(store, 'units', state.units, m.units) + move(store, 'replies', state.replies, m.replies)
+      + move(store, 'reactions', state.reactions, m.reactions)
       + move(store, 'cards', state.cards, m.cards) + move(store, 'questions', state.questions, m.questions)
       + move(store, 'inputs', state.inputs, m.inputs) + move(store, 'inputBatches', state.inputBatches, m.batch === undefined ? [] : [m.batch])
       + move(store, 'rounds', state.team.rounds, m.rounds) + move(store, 'seats', state.team.seats, m.seats)

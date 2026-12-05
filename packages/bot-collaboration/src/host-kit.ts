@@ -10,12 +10,14 @@ import type { Turn } from './rules/turn.js';
 export interface BotTurnInstructionOptions<R extends ContextRoutine = ContextRoutine> {
   state: ContextState & BotHistoryState; turn: Turn; limits: InstructionLimits; models: readonly string[];
   routines?: readonly R[]; injected?: readonly ContextTurn[]; room?: readonly RoomMessage[]; offer?: CheckedOffer;
+  owner?: string;
 }
 /** Compute the instruction sync freezes, with the same history, routines and offer. */
 export function botTurnInstruction<R extends ContextRoutine>(options: BotTurnInstructionOptions<R>): { instruction: string } {
   const routines = options.routines ?? [];
   const schema = outcomeSchema(options.turn.botId, options.state, options.turn, options.models, routines, options.offer);
-  const { instruction } = buildBotTurnInstruction(options.state, options.turn, options.limits, routines, options.injected, options.room, promptActions(schema, options.offer));
+  const { instruction } = buildBotTurnInstruction(options.state, options.turn, options.limits, routines, options.injected, options.room, promptActions(schema, options.offer),
+    undefined, undefined, options.owner);
   return { instruction };
 }
 export type { InstructionLimits } from './rules/context.js';

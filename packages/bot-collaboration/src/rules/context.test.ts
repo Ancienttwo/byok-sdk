@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import type { HandoffPack } from '@byok-sdk/protocol';
 import { hash, canonical } from '@byok-sdk/server/execution-core/canonical';
-import { contextPack, contextTurns, historyRowFromTurn, turnInstruction, type ContextHistory } from './context';
+import { botHistory, botTurnInstruction, contextPack, contextTurns, historyRowFromTurn, turnInstruction, type BotHistoryState, type ContextHistory } from './context';
+import { REACTION_CONTEXT_MAX, reactionMessageKey } from './threads';
 import type { ContextState } from './schema';
 import type { Turn } from './turn';
 
@@ -94,4 +95,53 @@ it('#1318: builds a history row from a bot-turn projection and its reply, which 
   expect(hash(canonical(contextTurns([row], 'thread')))).toBe(hash(canonical([row])));
   const { reply: _reply, ...plain } = projection;
   expect(historyRowFromTurn(plain)).not.toHaveProperty('reply');
+});
+
+it('#2751: botHistory includes only this thread\'s owner reactions newer than the previous ended Turn, newest first and capped at 16', () => {
+  const other = { id: 'other', botId: 'main', title: 'Other', origin: 'owner' as const, state: 'open' as const, createdAt: 0 };
+  const t1: Turn = { ...turn('t1', 'First\n\nmessage   ' + 'a'.repeat(100)), endSeq: 5 };
+  const t2: Turn = { ...turn('t2', 'Second message'), endSeq: 10 };
+  const tOther: Turn = { ...turn('to', 'Other thread message'), threadId: 'other', endSeq: 1 };
+  const current = turn('t3', 'Next question', 'queued');
+  const reactions: NonNullable<BotHistoryState['reactions']> = {
+    // Old reaction at seq <= prevEndSeq (10) must be excluded.
+    [reactionMessageKey({ turnId: 't1' })]: { owner: { emoji: ['👀'], seq: 10 } },
+    // Newer owner input reaction on t1 (seq 11) and reply reaction on t2 (seq 12).
+    [reactionMessageKey({ turnId: 't1', inputId: 't1' })]: { owner: { emoji: ['❤️'], seq: 11 } },
+    [reactionMessageKey({ turnId: 't2' })]: { owner: { emoji: ['👍', '🎉'], seq: 12 }, someoneElse: { emoji: ['🔥'], seq: 13 } },
+    // Another thread's reaction must not leak.
+    [reactionMessageKey({ turnId: 'to', inputId: 'to' })]: { owner: { emoji: ['🔥'], seq: 99 } },
+  };
+  const state: ContextState & BotHistoryState = {
+    team: authority().team, delegations: {}, replies: {},
+    threads: { ...authority().threads, other },
+    turns: { t1, t2, to: tOther, t3: current },
+    cards: {}, questions: {}, rejected: [], reactions,
+  };
+  const injected = contextTurns([
+    { id: 't1', root: 't1', threadId: 'thread', source: 'user', request: t1.request, hop: 0, status: 'succeeded', conclusion: 'succeeded', outcomeSummary: [], reply: 'Old reply' },
+    { id: 't2', root: 't2', threadId: 'thread', source: 'user', request: t2.request, hop: 0, status: 'succeeded', conclusion: 'succeeded', outcomeSummary: [], reply: 'Here is\nthe plan' },
+  ], 'thread');
+  const { context } = botTurnInstruction(state, current, limits, [], injected, undefined, undefined, undefined, undefined, 'owner');
+  if (!('reactions' in context) || !context.reactions) throw new Error('Expected reactions in ContextPack');
+  expect(context.reactions).toEqual([
+    'Owner reacted 👍 🎉 to your reply: "Here is the plan"',
+    `Owner reacted ❤️ to their message: "${'First message ' + 'a'.repeat(65)}…"`,
+  ]);
+  expect(context.reactions[1]!.split(': "')[1]!.slice(0, -1)).toHaveLength(80);
+  // Without injected reply text or stored reply body, a reply reaction still renders without inventing text.
+  const ledgerOnly = botHistory(state, current, undefined, undefined, undefined, 'owner');
+  expect(ledgerOnly.reactions?.[0]).toBe('Owner reacted 👍 🎉 to your reply');
+  // Cap at 16 newest lines when more than 16 messages have newer reactions.
+  const manyTurns: Record<string, Turn> = { prev: { ...turn('prev', 'Prev'), endSeq: 1 }, now: current };
+  const manyReactions: Record<string, Record<string, { emoji: string[]; seq: number }>> = {};
+  for (let i = 0; i < 20; i++) {
+    const id = `m${i}`;
+    manyTurns[id] = { ...turn(id, `Msg ${i}`), endSeq: 1 };
+    manyReactions[reactionMessageKey({ turnId: id, inputId: id })] = { owner: { emoji: ['👍'], seq: 2 + i } };
+  }
+  const capped = botHistory({ ...state, turns: manyTurns, reactions: manyReactions }, current, undefined, undefined, undefined, 'owner');
+  expect(capped.reactions).toHaveLength(REACTION_CONTEXT_MAX);
+  expect(capped.reactions![0]).toBe('Owner reacted 👍 to their message: "Msg 19"');
+  expect(capped.reactions!.at(-1)).toBe('Owner reacted 👍 to their message: "Msg 4"');
 });

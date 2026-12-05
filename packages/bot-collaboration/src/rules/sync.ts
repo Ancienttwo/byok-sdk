@@ -50,7 +50,7 @@ const ROOM_AGENT_MEMORY: Readonly<Record<AgentMemorySelection, AgentMemorySelect
   'read-if-admitted': 'read-if-admitted', 'read-write': 'read', 'read-write-if-admitted': 'read-if-admitted' };
 export interface SyncBot<E extends FreezeExecution> extends ContextBot { readonly revision: string; readonly model: string; readonly execution: E }
 /** The rows that the sync step reads and changes. */
-export interface SyncState<E extends FreezeExecution> extends ContextState, BotHistoryState {
+export interface SyncState<E extends FreezeExecution> extends ContextState, Omit<BotHistoryState, 'replies'> {
   readonly turns: Readonly<Record<string, Turn>>;
   team: Omit<ContextState['team'], 'bots' | 'homeOperations'> & {
     bots: Readonly<Record<string, SyncBot<E>>>; seats: Record<string, Seat>;
@@ -136,6 +136,8 @@ export interface SyncOptions<R extends ContextRoutine> {
    * guidance and, while connected, the `watch_*` branches. Absent: the Host has no watches.
    */
   watch?: WatchContext;
+  /** Owner principal id (#2751): selects the owner's reactions for each Turn's ContextPack. Absent: reads all viewers. */
+  owner?: string;
 }
 /**
  * What the store writes for one Turn:
@@ -258,7 +260,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   try {
     schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, options.draftChoices?.(turn.botId));
     frozen = botTurnInstruction(state, turn, options.limits, options.routines, history?.rows, room?.rows, promptActions(schema, options.offer, turn),
-      history?.background, options.watch);
+      history?.background, options.watch, options.owner);
   } catch (error) {
     if (error instanceof BotTurnOutcomeSchemaError && error.code === 'schema-over-budget') {
       blockTurn(state, turn, 'schema_over_budget', `Outcome schema over budget: ${error.message}`, publish);

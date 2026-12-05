@@ -19,6 +19,8 @@ export interface Thread {
   parentThreadId?: string;
   createdAt: number; closedAt?: number;
 }
+/** One viewer's emoji reactions on a message (#2751). `seq` is the K8 `sequence` value of the last change. */
+export interface MessageReaction { emoji: string[]; seq: number }
 /**
  * The thread rows. Each Bot has its `main` thread from creation, each Bot routine its `routine` thread (D9), and each watch
  * its `watch` thread (ADR-059 D1).
@@ -30,6 +32,11 @@ export interface ThreadsState {
    * of the K8 `sequence` counter, never a time: Turns have no time field.
    */
   threadViews: Record<string, Record<string, number>>;
+  /**
+   * #2751: emoji reactions on live thread messages, keyed by `reactionMessageKey(ref)` and then viewer principal id.
+   * Empty viewer entries and empty message entries are removed.
+   */
+  reactions: Record<string, Record<string, MessageReaction>>;
 }
 
 /** D3: `open_thread` items of one root. A `thread_open` Turn inherits its root, so a child thread spends the same budget. */
@@ -44,8 +51,18 @@ export const FORWARD_TARGETS_MAX = BOT_TURN_OUTCOME_LIMITS.forwardTargetsMaxItem
 /** Host slots of `open_thread.localId`. */
 export const NEW_THREADS = ['new_thread_1', 'new_thread_2', 'new_thread_3', 'new_thread_4'] as const;
 
+/** #2751: maximum UTF-8 bytes of one RGI emoji grapheme reaction. */
+export const REACTION_EMOJI_MAX_BYTES = 32;
+/** #2751: maximum distinct emoji one viewer may keep on one message. */
+export const REACTION_MAX_PER_VIEWER = 8;
+/** #2751: maximum reaction lines a Turn's ContextPack carries, newest first. */
+export const REACTION_CONTEXT_MAX = 16;
+/** #2751: maximum code points of a message excerpt in a ContextPack reaction line. */
+export const REACTION_EXCERPT_MAX_CHARS = 80;
+
 export type ThreadErrorCode = 'thread_not_found' | 'thread_closed' | 'thread_open' | 'main_thread' | 'routine_open' | 'invalid_title'
-  | 'thread_bot_mismatch' | 'message_not_found' | 'content_mismatch' | 'not_forwardable' | 'thread_budget_exhausted' | 'bot_thread_limit' | 'watch_open';
+  | 'thread_bot_mismatch' | 'message_not_found' | 'content_mismatch' | 'not_forwardable' | 'thread_budget_exhausted' | 'bot_thread_limit' | 'watch_open'
+  | 'invalid_emoji' | 'reaction_limit';
 /**
  * A refused thread command or action. `code` is stable; the message names no model text. A refused outcome action records
  * `code` as its rejection reason.
@@ -139,6 +156,37 @@ export function forwardTargets(state: Pick<ThreadsState, 'threads'> & { readonly
 /** The forward Turn id: one per (quoted message, target thread), so a repeat forward is the same Turn (D4b). */
 export function forwardTurnId(ref: MessageRef, threadId: string): string {
   return hash(['forward', ref.turnId, ref.inputId ?? null, threadId]);
+}
+/** Stable key of a message's reaction bucket in `ThreadsState.reactions` (#2751). */
+export function reactionMessageKey(ref: MessageRef): string {
+  return hash(['reaction', ref.turnId, ref.inputId ?? null]);
+}
+/** Every canonical `MessageRef` that can point to `turn`: its Bot reply, and its owner input(s) if it is a direct `user` Turn. */
+export function turnReactionRefs(turn: Pick<Turn, 'id' | 'source' | 'inputIds' | 'forwardedFrom'>): MessageRef[] {
+  const refs: MessageRef[] = [{ turnId: turn.id }];
+  if (turn.source === 'user' && !turn.forwardedFrom) {
+    if (turn.inputIds) for (const inputId of turn.inputIds) refs.push({ turnId: turn.id, inputId });
+    else refs.push({ turnId: turn.id, inputId: turn.id });
+  }
+  return refs;
+}
+const GRAPHEME_SEGMENTER = new Intl.Segmenter('en', { granularity: 'grapheme' });
+const RGI_EMOJI = new RegExp('^\\p{RGI_Emoji}$', 'v');
+const UTF8 = new TextEncoder();
+/** Validates one RGI emoji grapheme of at most `REACTION_EMOJI_MAX_BYTES` UTF-8 bytes (#2751). */
+export function reactionEmoji(emoji: unknown): string {
+  if (typeof emoji !== 'string' || !emoji || UTF8.encode(emoji).byteLength > REACTION_EMOJI_MAX_BYTES) {
+    throw new ThreadError('invalid_emoji', `A reaction must be one RGI emoji grapheme of at most ${REACTION_EMOJI_MAX_BYTES} UTF-8 bytes`);
+  }
+  let segments = 0;
+  for (const _ of GRAPHEME_SEGMENTER.segment(emoji)) {
+    segments += 1;
+    if (segments > 1) break;
+  }
+  if (segments !== 1 || !RGI_EMOJI.test(emoji)) {
+    throw new ThreadError('invalid_emoji', `A reaction must be one RGI emoji grapheme of at most ${REACTION_EMOJI_MAX_BYTES} UTF-8 bytes`);
+  }
+  return emoji;
 }
 /** The lower of two authorities: `bot` is below `owner` (D4b). */
 export function lowerAuthority(a: 'owner' | 'bot', b: 'owner' | 'bot'): 'owner' | 'bot' { return a === 'owner' && b === 'owner' ? 'owner' : 'bot'; }

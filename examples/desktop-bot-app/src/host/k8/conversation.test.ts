@@ -26,7 +26,7 @@ import { botViews, conversationItems, turnEnd } from '../conversation/view.ts';
 import { HostStore, StoreConflictError, StoreFormatError, WidgetActionInputError } from '../store/store.ts';
 import type { WidgetActionSubmission } from '../store/types.ts';
 import type { PendingApprovals } from '../task-links.ts';
-import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
+import { mainThreadId, reactionMessageKey } from '@byok-sdk/bot-collaboration/rules';
 import { roomPost, roomProfile, roomSummaries, roomView } from '../rooms/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
@@ -660,6 +660,10 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
     open: [turn('t5')], questions: [{ id: 'q1', turnId: 't4', value: { question: 'Which?', answerKind: 'text' } }],
     drafts: new Map([['t5', { text: 'typing', state: 'open' as const }]]), taskReasons: new Map(), widgets: [], reports: [], cards: [], confirmations: [], prompts: new Map(), forwardTargets: [],
     liveTurns: new Set(['t2', 't3', 't4', 't5']),
+    reactions: new Map([
+      [reactionMessageKey({ turnId: 't1', inputId: 't1' }), ['👍']],
+      [reactionMessageKey({ turnId: 't2', inputId: 't2' }), ['👍', '🎉']],
+    ]),
     tasks: new Map([['t5', { taskId: 'k5', deviceId: 'dev', startedAt: 1_000, approvals: [{ approvalId: 'ap-1', summary: 'Merge #1?' }] }]]),
   });
   expect(view.items.map(item => [item.kind, 'folded' in item ? item.folded : undefined])).toEqual([
@@ -667,9 +671,16 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
     ['input', false], ['question', undefined], ['input', false], ['working', undefined],
   ]);
   expect(view.items.filter(item => item.kind === 'ended').map(item => item.end.conclusion)).toEqual(['no_reply', 'cancelled']);
-  // A message whose Turn K8 retained out of its live state (t1) cannot be quoted, so it offers no Forward (D4b).
-  expect(view.items.filter(item => item.kind === 'input' || item.kind === 'reply').map(item => [item.key, item.forwardable]))
-    .toEqual([['e1', false], ['e2', false], ['e4', true], ['e5', true], ['e6', true], ['e7', true]]);
+  // A message whose Turn K8 retained out of its live state (t1) cannot be quoted or reacted to (D4b, #2751).
+  expect(view.items.filter(item => item.kind === 'input' || item.kind === 'reply').map(item => [item.key, item.forwardable, item.reactable, item.reactions]))
+    .toEqual([
+      ['e1', false, false, []],
+      ['e2', false, false, []],
+      ['e4', true, true, ['👍', '🎉']],
+      ['e5', true, true, []],
+      ['e6', true, true, []],
+      ['e7', true, true, []],
+    ]);
   // #2697 D3/D4: the working row carries its Turn's current task, device, start time and inline approvals.
   expect(view.items.at(-1)).toEqual({ kind: 'working', key: 'tt5', turnId: 't5', draft: { text: 'typing', state: 'open' }, taskId: 'k5', deviceId: 'dev',
     startedAt: 1_000, approvals: [{ approvalId: 'ap-1', summary: 'Merge #1?' }] });
@@ -1130,6 +1141,76 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
       fx.conversation.clear('clear-main', WRITER.id, main);
       const clearKey = `e${fx.store.transcript(main).at(-1)!.seq}`;
       await expect(service.forward({ ...forward, itemKey: clearKey })).rejects.toMatchObject({ code: 'invalid_params' });
+    } finally { service.close(); }
+  }, 60_000);
+
+  it('toggles owner reactions through thread.react, projects them from K8, passes them to the next Turn, and forwards K8 refusals (#2751)', async () => {
+    const fx = await open(), service = serviceOf(fx);
+    try {
+      const topic = await topicOf(fx, service);
+      const first = (await service.send({ actionId: 'r1', botId: WRITER.id, threadId: topic, text: 'Draft the release note' })).turnId;
+      await (await running(fx, first)).finish({}, true, 'Release note ready for review');
+      await ended(fx, first);
+
+      const initial = (await service.view({ botId: WRITER.id, threadId: topic })).thread!.items;
+      const input = initial.find(item => item.kind === 'input')!;
+      const reply = initial.find(item => item.kind === 'reply')!;
+      expect(input.kind === 'input' && [input.reactable, input.reactions]).toEqual([true, []]);
+      expect(reply.kind === 'reply' && [reply.reactable, reply.reactions]).toEqual([true, []]);
+
+      const turnsBefore = Object.keys(fx.conversation.bot.snapshot().turns).length;
+      expect(await service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: '👍', on: true })).toEqual({ reactions: ['👍'] });
+      expect(await service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: '🎉', on: true })).toEqual({ reactions: ['👍', '🎉'] });
+      expect(await service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: '👍', on: true })).toEqual({ reactions: ['👍', '🎉'] });
+      expect(await service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: '👍', on: false })).toEqual({ reactions: ['🎉'] });
+      expect(await service.react({ botId: WRITER.id, threadId: topic, itemKey: input.key, emoji: '❤️', on: true })).toEqual({ reactions: ['❤️'] });
+      expect(Object.keys(fx.conversation.bot.snapshot().turns)).toHaveLength(turnsBefore);
+
+      const projected = (await service.view({ botId: WRITER.id, threadId: topic })).thread!.items;
+      expect(projected.find(item => item.key === input.key)).toMatchObject({ kind: 'input', reactable: true, reactions: ['❤️'] });
+      expect(projected.find(item => item.key === reply.key)).toMatchObject({ kind: 'reply', reactable: true, reactions: ['🎉'] });
+
+      // Next Turn in this thread sees both reactions with their message excerpts (including the Bot reply from Host history).
+      const second = (await service.send({ actionId: 'r2', botId: WRITER.id, threadId: topic, text: 'Publish it' })).turnId;
+      const session = await running(fx, second);
+      const intent = fx.conversation.bot.core.intent(second)!;
+      const instruction = String(fx.conversation.bot.ledger.snapshot().executions[intent.taskId]!.input.payload.instruction);
+      const context = JSON.parse(instruction.split('\n\nContextPack:\n')[1]!) as { reactions?: string[] };
+      expect(context.reactions).toEqual([
+        'Owner reacted ❤️ to their message: "Draft the release note"',
+        'Owner reacted 🎉 to your reply: "Release note ready for review"',
+      ]);
+      await session.finish({}, true, 'Published.');
+      await ended(fx, second);
+
+      // Refusal code passthroughs: invalid_emoji, reaction_limit, thread_closed, clear item.
+      await expect(service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: 'not-emoji', on: true }))
+        .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^invalid_emoji: /) });
+      await expect(service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: '', on: true }))
+        .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^invalid_emoji: /) });
+      for (const emoji of ['👍', '❤️', '⚠️', '👀', '🔥', '🚀', '✅']) {
+        await service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji, on: true });
+      }
+      await expect(service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: '✨', on: true }))
+        .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^reaction_limit: /) });
+
+      fx.conversation.clear('clear-topic', WRITER.id, topic);
+      const clearKey = `e${fx.store.transcript(topic).at(-1)!.seq}`;
+      await expect(service.react({ botId: WRITER.id, threadId: topic, itemKey: clearKey, emoji: '👍', on: true }))
+        .rejects.toMatchObject({ code: 'invalid_params' });
+
+      await service.closeThread({ threadId: topic });
+      await expect(service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: '👍', on: false }))
+        .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^thread_closed: /) });
+
+      // Retention on the closed thread drops the Turn and its reactions; reopening leaves those rows unreactable.
+      await fx.conversation.bot.retain({ acknowledgedRoots: [first], now: Date.now(), retentionMs: 7 * 86_400_000 });
+      await service.reopenThread({ threadId: topic });
+      const afterRetain = (await service.view({ botId: WRITER.id, threadId: topic })).thread!.items;
+      expect(afterRetain.find(item => item.key === input.key)).toMatchObject({ kind: 'input', reactable: false, reactions: [] });
+      expect(afterRetain.find(item => item.key === reply.key)).toMatchObject({ kind: 'reply', reactable: false, reactions: [] });
+      await expect(service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: '👍', on: true }))
+        .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^message_not_found: /) });
     } finally { service.close(); }
   }, 60_000);
 

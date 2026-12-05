@@ -650,6 +650,10 @@ describe('desktop Host composition', () => {
         const { handlers } = host.domains;
         expect((await handlers['board.view']({ botId: 'writer', threadId: null })).bots.find(({ id }) => id === 'writer')?.toolsets).toEqual(ids);
         const { turnId } = await handlers['thread.send']({ actionId: 'a1', botId: 'writer', threadId: mainThreadId('writer'), text: 'Hello' });
+        const inputItem = (await handlers['board.view']({ botId: 'writer', threadId: null })).thread!.items.find(item => item.kind === 'input' && item.text === 'Hello')!;
+        expect(await handlers['thread.react']({ botId: 'writer', threadId: mainThreadId('writer'), itemKey: inputItem.key, emoji: '👍', on: true })).toEqual({ reactions: ['👍'] });
+        await expect(handlers['thread.react']({ botId: 'writer', threadId: mainThreadId('writer'), itemKey: inputItem.key, emoji: 'not-emoji', on: true }))
+          .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^invalid_emoji: /) });
         const servers = await vi.waitFor(() => {
           const started = runtime.starts[0]?.mcpServers;
           if (!started) throw new Error('The task has not started');

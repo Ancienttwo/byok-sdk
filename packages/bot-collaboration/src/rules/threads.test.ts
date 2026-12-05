@@ -5,9 +5,10 @@ import { addTurn, type Turn } from './turn';
 import { admitUserInput, COALESCE_DEFAULTS, type BotFacts, type InputFields } from './coalesce';
 import type { AutonomyGate } from './autonomy';
 import { outcomeSchema, type ContextState } from './schema';
-import { applyBotForward, applyOpenThread, closeThread, markThreadViewed, openOwnerThread, ownerForward, reopenThread, type ThreadActionState } from './thread-actions';
-import { addMainThread, addThread, BOT_THREAD_OPEN_MAX, cutTitle, mainThreadId, routineThreadId, THREAD_OPEN_LIMIT, ThreadError, threadStatus,
+import { applyBotForward, applyOpenThread, closeThread, markThreadViewed, openOwnerThread, ownerForward, reopenThread, setReaction, type ThreadActionState } from './thread-actions';
+import { addMainThread, addThread, BOT_THREAD_OPEN_MAX, cutTitle, mainThreadId, REACTION_MAX_PER_VIEWER, reactionMessageKey, routineThreadId, THREAD_OPEN_LIMIT, ThreadError, threadStatus,
   type ThreadFacts, type ThreadStatus } from './threads';
+import { commitCommand, isKeyless, type CommandState } from './commands';
 
 /** ADR-057 acceptance on plain rows: two Bots with their main threads, and an owner Turn of `main` in its main thread. */
 const auto: AutonomyGate = { autonomy: 'auto', record: () => { throw new Error('auto records nothing'); } };
@@ -17,7 +18,7 @@ function setup() {
     execution: { deviceId: 'device', payload: { agentRef: { agentId: id, profileRevision: '1' } } } });
   const state = {
     team: { bots: { main: bot('main'), helper: bot('helper') }, rooms: {}, rounds: {}, seats: {}, roots: {}, notes: [], homeOperations: [] },
-    threads: {}, threadViews: {}, turns: {}, budgets: {}, delegations: {}, batches: {}, units: {}, replies: {}, rejected: [], audit: [],
+    threads: {}, threadViews: {}, reactions: {}, turns: {}, budgets: {}, delegations: {}, batches: {}, units: {}, replies: {}, rejected: [], audit: [],
     cards: {}, questions: {}, sequence: 0, inputs: {}, inputBatches: {},
   } as unknown as ThreadActionState & ContextState;
   addMainThread(state, 'main', 0); addMainThread(state, 'helper', 0);
@@ -221,4 +222,83 @@ it('derives a single-line thread title from the first line of a routine prompt (
   expect(cutTitle('  Summarise the news\nKeep it short')).toBe('Summarise the news');
   expect(cutTitle('x'.repeat(100))).toHaveLength(80);
   expect(cutTitle('\n  \n')).toBe('Untitled');
+});
+
+it('#2751: set_reaction toggles idempotently, cleans up empty entries, and checks every refusal code', () => {
+  const { state, owner } = setup();
+  const inputRef = { turnId: owner.id, inputId: owner.id };
+  const replyRef = { turnId: owner.id };
+  const inputKey = reactionMessageKey(inputRef);
+  const replyKey = reactionMessageKey(replyRef);
+
+  // Keyless command commits cleanly and toggles on/off idempotently.
+  const cmd = (ref: typeof inputRef | typeof replyRef, emoji: string, on: boolean, viewer = 'owner') => {
+    const command = { kind: 'set_reaction' as const, ref, viewer, emoji, on };
+    expect(isKeyless(command)).toBe(true);
+    return commitCommand(state as unknown as CommandState, { scope: 's', commandId: 'c', command },
+      { scope: 's', recordCallbacks: false, archived: () => undefined, admitted: () => {} },
+      { now: () => 0, publish: () => {} });
+  };
+
+  expect(cmd(inputRef, '👍', true).disposition).toEqual({ outcome: 'accepted', value: ['👍'] });
+  expect(state.reactions[inputKey]).toEqual({ owner: { emoji: ['👍'], seq: 1 } });
+  // Idempotent no-op add commits cleanly without advancing seq or sequence.
+  const seqAfterFirst = state.sequence;
+  expect(cmd(inputRef, '👍', true).disposition).toEqual({ outcome: 'accepted', value: ['👍'] });
+  expect(state.sequence).toBe(seqAfterFirst);
+  expect(state.reactions[inputKey]).toEqual({ owner: { emoji: ['👍'], seq: 1 } });
+
+  // Valid RGI emoji variants: variation selector, skin tone, flag, keycap, ZWJ family (<=32 UTF-8 bytes).
+  for (const emoji of ['❤️', '⚠️', '🎉', '👀', '👍🏽', '🇺🇸', '1️⃣']) {
+    expect(setReaction(state, inputRef, 'owner', emoji, true)).toContain(emoji);
+  }
+  expect(state.reactions[inputKey]!.owner!.emoji).toHaveLength(REACTION_MAX_PER_VIEWER);
+  // Adding a 9th distinct emoji refuses with reaction_limit; re-adding an existing one stays a no-op.
+  expect(() => setReaction(state, inputRef, 'owner', '🔥', true)).toThrow(expect.objectContaining({ code: 'reaction_limit' }));
+  expect(setReaction(state, inputRef, 'owner', '👍', true)).toHaveLength(REACTION_MAX_PER_VIEWER);
+  // Another viewer has an independent budget, and removing all of a viewer's emoji removes its entry.
+  expect(setReaction(state, inputRef, 'other', '👨‍👩‍👧‍👦', true)).toEqual(['👨‍👩‍👧‍👦']);
+  expect(setReaction(state, inputRef, 'other', '🔥', false)).toEqual(['👨‍👩‍👧‍👦']); // no-op off
+  expect(setReaction(state, inputRef, 'other', '👨‍👩‍👧‍👦', false)).toEqual([]);
+  expect(state.reactions[inputKey]!.other).toBeUndefined();
+  // Removing all of owner's emoji removes the message bucket too.
+  for (const emoji of ['👍', '❤️', '⚠️', '🎉', '👀', '👍🏽', '🇺🇸', '1️⃣']) setReaction(state, inputRef, 'owner', emoji, false);
+  expect(Object.hasOwn(state.reactions, inputKey)).toBe(false);
+  expect(setReaction(state, inputRef, 'owner', '👍', false)).toEqual([]);
+
+  // Bot reply requires a succeeded Turn with an accepted reply.
+  expect(() => setReaction(state, replyRef, 'owner', '👍', true)).toThrow(expect.objectContaining({ code: 'message_not_found' }));
+  owner.status = 'succeeded'; owner.conclusion = 'succeeded';
+  expect(() => setReaction(state, replyRef, 'owner', '👍', true)).toThrow(expect.objectContaining({ code: 'message_not_found' }));
+  state.replies.t1 = { turnId: owner.id, messageId: 'm1', contentHash: 'sha256:0', contentType: 'text/markdown', acceptedAt: 0 };
+  expect(setReaction(state, replyRef, 'owner', '🎉', true)).toEqual(['🎉']);
+  expect(state.reactions[replyKey]!.owner!.emoji).toEqual(['🎉']);
+
+  // Invalid refs refuse with message_not_found (unknown turn, wrong inputId, non-user turn, room seat without threadId).
+  expect(() => setReaction(state, { turnId: 'missing' }, 'owner', '👍', true)).toThrow(expect.objectContaining({ code: 'message_not_found' }));
+  expect(() => setReaction(state, { turnId: owner.id, inputId: 'other' }, 'owner', '👍', true)).toThrow(expect.objectContaining({ code: 'message_not_found' }));
+  addTurn(state, { id: 'cont', root: owner.id, source: 'continuation', request: 'more', botId: 'main', threadId: MAIN, hop: 0, authority: 'owner' });
+  expect(() => setReaction(state, { turnId: 'cont', inputId: 'cont' }, 'owner', '👍', true)).toThrow(expect.objectContaining({ code: 'message_not_found' }));
+  addTurn(state, { id: 'seat', root: 'seat', source: 'room_slot', request: 'hi', botId: 'main', hop: 0, authority: 'bot' });
+  expect(() => setReaction(state, { turnId: 'seat' }, 'owner', '👍', true)).toThrow(expect.objectContaining({ code: 'message_not_found' }));
+
+  // Coalesced batch Turn inputs react by individual inputId, and a forwarded Turn's input resolves to its source message.
+  const batchTurn = addTurn(state, { id: 'b1', root: 'b1', source: 'user', request: 'm1\nm2', botId: 'main', threadId: MAIN, hop: 0, authority: 'owner', inputIds: ['i1', 'i2'] });
+  state.inputs = {
+    i1: { id: 'i1', key: 'k1', botId: 'main', threadId: MAIN, request: 'First', sender: 'owner', authority: 'owner', bytes: 5, receivedAt: 0, batchId: 'b1' },
+    i2: { id: 'i2', key: 'k2', botId: 'main', threadId: MAIN, request: 'Second', sender: 'owner', authority: 'owner', bytes: 6, receivedAt: 0, batchId: 'b1' },
+  };
+  expect(setReaction(state, { turnId: batchTurn.id, inputId: 'i2' }, 'owner', '👀', true)).toEqual(['👀']);
+  expect(() => setReaction(state, { turnId: batchTurn.id, inputId: 'b1' }, 'owner', '👀', true)).toThrow(expect.objectContaining({ code: 'message_not_found' }));
+
+  // Invalid emoji refuse with invalid_emoji (empty, plain text, multi-grapheme, non-RGI presentation, >32 UTF-8 bytes).
+  for (const bad of ['', ' ', 'a', '1', '#', '©', '👍👎', '👍 ', '❤', '⚠', '👨‍👩‍👧‍👦‍👧', '👩🏻‍❤️‍💋‍👨🏽', 'x'.repeat(33)]) {
+    expect(() => setReaction(state, inputRef, 'owner', bad, true), JSON.stringify(bad)).toThrow(expect.objectContaining({ code: 'invalid_emoji' }));
+  }
+
+  // Closed thread refuses with thread_closed.
+  const topic = openOwnerThread(state, 'main', { requestId: 'r-closed', title: 'Topic' }, 1);
+  const topicTurn = addTurn(state, { id: 'tt', root: 'tt', source: 'user', request: 'Hi', botId: 'main', threadId: topic, hop: 0, authority: 'owner' });
+  state.threads[topic]!.state = 'closed';
+  expect(() => setReaction(state, { turnId: topicTurn.id, inputId: topicTurn.id }, 'owner', '👍', true)).toThrow(expect.objectContaining({ code: 'thread_closed' }));
 });

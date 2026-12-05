@@ -426,7 +426,7 @@ function checkReferences(content: SwitchContent): void {
  * The K8 state keys (`model.ts`). The source's owner records (`topology`, `hostIntents`) and L's switch records
  * (`switchExport`, `switchImport`) are refused as `owner_record`.
  */
-const COLLABORATION_KEYS = ['team', 'threads', 'threadViews', 'turns', 'budgets', 'delegations', 'batches', 'units', 'replies', 'schemas', 'questions', 'cards',
+const COLLABORATION_KEYS = ['team', 'threads', 'threadViews', 'reactions', 'turns', 'budgets', 'delegations', 'batches', 'units', 'replies', 'schemas', 'questions', 'cards',
   'rejected', 'audit', 'sequence'];
 const COLLABORATION_OPTIONAL = ['inputs', 'inputBatches', 'channel', 'revision', 'commands', 'wouldDo', 'dreams', 'watches'];
 
@@ -455,7 +455,7 @@ function checkCollaboration(content: SwitchContent): void {
   'collaboration state');
   for (const bot of Object.values(state.team.bots)) ensure(object(bot) && object(bot.execution) && text(bot.execution.deviceId), 'bot');
   // ADR-057 D1, D9: every Bot has its main thread, and every Turn but a room seat names a thread of its own Bot.
-  ensure(object(state.threads) && object(state.threadViews), 'threads');
+  ensure(object(state.threads) && object(state.threadViews) && object(state.reactions), 'threads');
   for (const thread of Object.values(state.threads)) {
     ensure(object(thread) && text(thread.id) && text(thread.botId) && text(thread.title) && oneOf(['open', 'closed'])(thread.state), 'thread');
   }

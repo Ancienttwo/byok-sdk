@@ -76,7 +76,7 @@ export interface CollaborationState extends AutonomyState, ThreadsState {
 /** The K8 state of an application body, created empty at its first use. */
 export function stateOf(application: Record<string, Json>): CollaborationState {
   if (application.collaboration === undefined) application.collaboration = json({
-    team: emptyTeam(), threads: {}, threadViews: {}, turns: {}, budgets: {}, delegations: {}, batches: {}, units: {}, replies: {}, schemas: {}, questions: {}, cards: {},
+    team: emptyTeam(), threads: {}, threadViews: {}, reactions: {}, turns: {}, budgets: {}, delegations: {}, batches: {}, units: {}, replies: {}, schemas: {}, questions: {}, cards: {},
     rejected: [], audit: [], sequence: 0,
   });
   // SAFETY: The store that holds this body admitted its format when it opened (a Host ledger's `k8` row), so the value is

@@ -11,7 +11,7 @@ import { BridgeError } from '../../bridge/protocol.ts';
 import { OWNER_PRINCIPAL, type Conversation } from '../k8/conversation.ts';
 import type { CheckBotSkills } from '../settings/skills-controller.ts';
 import { StoreConflictError, UserBotToolsetsSchema, WidgetActionInputError, type HostStore } from '../store/store.ts';
-import type { BotProfile, TurnRecord } from '../store/types.ts';
+import type { BotProfile, TranscriptEntry, TurnRecord } from '../store/types.ts';
 import type { PendingApprovals } from '../task-links.ts';
 import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
 import { DraftFollowers, type DraftTarget } from './drafts.ts';
@@ -207,6 +207,11 @@ export class ConversationService {
           approvals: approvals.byTask.get(intent.taskId) ?? [],
         });
       }
+      const reactions = new Map<string, readonly string[]>();
+      for (const [key, byViewer] of Object.entries(state.reactions)) {
+        const own = Object.hasOwn(byViewer, OWNER_PRINCIPAL) ? byViewer[OWNER_PRINCIPAL] : undefined;
+        if (own && own.emoji.length > 0) reactions.set(key, [...own.emoji]);
+      }
       view = conversationItems(thread, {
         entries: this.#store.transcript(thread.id), ended, open,
         widgets: this.#store.widgets(selected.id).filter(widget => widget.threadId === thread.id),
@@ -218,6 +223,7 @@ export class ConversationService {
         prompts: prompts([...ended.map(record => record.projection), ...open], index),
         forwardTargets: forwardTargets(index, thread.id, selected.id, listed),
         liveTurns: new Set(Object.keys(state.turns)),
+        reactions,
       });
     }
     return {
@@ -335,6 +341,21 @@ export class ConversationService {
     return null;
   }
 
+  /** Maps a transcript item key (`e<n>`) of `(botId, threadId)` to its K8 `MessageRef`; the renderer never builds refs. */
+  #messageEntry(botId: string, threadId: string, itemKey: string, method: string): {
+    entry: Extract<TranscriptEntry, { kind: 'input' | 'reply' }>;
+    ref: MessageRef;
+  } {
+    const seq = Number(itemKey.slice(1));
+    const entry = itemKey.startsWith('e') && Number.isSafeInteger(seq) && `e${seq}` === itemKey ? this.#store.entry(seq) : undefined;
+    if (!entry || entry.botId !== botId || entry.threadId !== threadId || entry.kind === 'clear') {
+      throw new BridgeError('invalid_params', `${method}: no input or reply of this thread has this key`);
+    }
+    if (entry.turnId === undefined) throw new BridgeError('invalid_params', `${method}: the input has no Turn yet`);
+    const ref: MessageRef = entry.kind === 'input' ? { turnId: entry.turnId, inputId: entry.turnId } : { turnId: entry.turnId };
+    return { entry, ref };
+  }
+
   /**
    * Forwards one input or reply of a thread to another thread (ADR-057 D4b). The item is the transcript's: an input K8
    * took quotes by reference, a reply also sends its transcript body, which K8 checks against the reply's `contentHash`.
@@ -347,13 +368,7 @@ export class ConversationService {
     const target = { botId: text(value.toBotId, 'toBotId'), threadId: text(value.toThreadId, 'toThreadId') };
     if (value.note !== undefined && typeof value.note !== 'string') throw new BridgeError('invalid_params', 'note must be a string');
     const note = typeof value.note === 'string' && value.note.trim() !== '' ? value.note : undefined;
-    const seq = Number(itemKey.slice(1));
-    const entry = itemKey.startsWith('e') && Number.isSafeInteger(seq) && `e${seq}` === itemKey ? this.#store.entry(seq) : undefined;
-    if (!entry || entry.botId !== botId || entry.threadId !== threadId || entry.kind === 'clear') {
-      throw new BridgeError('invalid_params', 'thread.forward: no input or reply of this thread has this key');
-    }
-    if (entry.turnId === undefined) throw new BridgeError('invalid_params', 'thread.forward: the input has no Turn yet');
-    const ref: MessageRef = entry.kind === 'input' ? { turnId: entry.turnId, inputId: entry.turnId } : { turnId: entry.turnId };
+    const { entry, ref } = this.#messageEntry(botId, threadId, itemKey, 'thread.forward');
     try {
       return { turnId: await threadCommand(() => this.#conversation.forward(ref, {
         ...target, ...(note === undefined ? {} : { note }), ...(entry.kind === 'reply' ? { body: entry.text } : {}),
@@ -361,6 +376,23 @@ export class ConversationService {
     } finally {
       this.changed();
     }
+  }
+
+  /**
+   * Toggles one owner emoji reaction on an input or reply of a thread (#2751). Idempotent; never starts a Turn. K8 is
+   * the authority, so refusals cross as `invalid_params` with K8's `ThreadError` message (`<code>: ...`).
+   */
+  async react(params: unknown): Promise<{ reactions: readonly string[] }> {
+    const value = record(params, 'thread.react');
+    const botId = text(value.botId, 'botId');
+    const threadId = text(value.threadId, 'threadId');
+    const itemKey = text(value.itemKey, 'itemKey');
+    if (typeof value.emoji !== 'string') throw new BridgeError('invalid_params', 'emoji must be a string');
+    if (typeof value.on !== 'boolean') throw new BridgeError('invalid_params', 'on must be a boolean');
+    const { ref } = this.#messageEntry(botId, threadId, itemKey, 'thread.react');
+    const reactions = await threadCommand(() => this.#conversation.setReaction(ref, value.emoji as string, value.on as boolean));
+    this.changed();
+    return { reactions };
   }
 
   async cancel(params: unknown): Promise<TurnCancelResult & { drainError?: { message: string } }> {
