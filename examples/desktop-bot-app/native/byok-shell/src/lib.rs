@@ -10,6 +10,7 @@ pub mod contract;
 pub mod custody;
 pub mod env;
 pub mod host;
+pub mod macos_tcc_clone;
 pub mod maintenance;
 pub mod power;
 #[doc(hidden)]
@@ -32,6 +33,7 @@ pub use custody::{
 };
 pub use env::{FOREIGN_RUNTIME_VARIABLES, filter_env_pairs, filtered_host_env};
 pub use host::{HostSupervisor, HostSupervisorConfig, StateHintCoalescer};
+pub use macos_tcc_clone::stage_macos_packaged_host;
 pub use maintenance::{
     CustodyGuard, DEFAULT_CUSTODY_QUIT_WAIT, HandoverState, MaintenanceBusyError, MaintenanceGuard,
     MaintenanceLock, QuitOutcome,

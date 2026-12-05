@@ -4,6 +4,7 @@ import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { sdkNativeAssetTargets, sdkPackagingAssetLayout } from '@byok-sdk/client';
+import { rewriteMachoLcUuidFile } from './macho-uuid.mjs';
 import { NOTICES_FILE } from './notices.mjs';
 
 const win32 = sdkNativeAssetTargets['win32-x64'];
@@ -60,12 +61,19 @@ async function notarizeAndStaple({ submission, target, notaryProfile, run, sleep
  * Signed builds notarize and staple the app before copying it into the DMG (and before the caller tars
  * it for updates), then sign, notarize and staple the DMG.
  */
-export async function finishMac({ app, host, dmg, dmgRoot, appZip, appEntitlements, signing, run, sleep = setTimeout }) {
+export async function finishMac({ app, host, runner, bundleId, dmg, dmgRoot, appZip, appEntitlements, signing, run, sleep = setTimeout }) {
+  if (Boolean(runner) !== Boolean(bundleId)) {
+    throw new Error('finishMac requires both runner and bundleId together when rewriting Mach-O LC_UUID');
+  }
   const identity = signing?.identity ?? '-';
   const signingArgs = ['--force', '--sign', identity, ...(signing ? ['--options', 'runtime', '--timestamp'] : [])];
   const sign = (file, plist) => run('codesign', [...signingArgs, ...(plist ? ['--entitlements', plist] : []), file]);
   sign(path.join(host, 'host'), fileURLToPath(entitlements));
   for (const file of nativeTools(host, sdkNativeAssetTargets.darwin.files)) sign(file);
+  if (runner && bundleId) {
+    run('codesign', ['--remove-signature', runner]);
+    rewriteMachoLcUuidFile(runner, { bundleId, executableName: path.basename(runner) });
+  }
   sign(app, appEntitlements);
   run('codesign', ['--verify', '--deep', '--strict', app]);
   if (signing) {
