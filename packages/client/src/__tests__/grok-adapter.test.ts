@@ -87,14 +87,20 @@ afterEach(async () => {
 });
 
 describe('GrokAdapter detection', () => {
-  it('reports the version and unqualified-version warning without using a Host API key as a login signal', async () => {
+  it('refuses a version below minimum and allows >= minimum without using a Host API key as a login signal', async () => {
     vi.stubEnv('XAI_API_KEY', 'xai-fixture-key');
     vi.stubEnv('GROK_HOME', await tempDir());
+    vi.stubEnv('FAKE_ACP_VERSION', 'grok 1.0.62 (fixture)');
     expect(await adapter().detect()).toEqual({
-      kind: 'available', version: 'grok 1.0.62 (fixture)', authPresent: false,
+      kind: 'refused', reason: 'version_unsupported',
+      unsupportedVersion: { installedVersion: '1.0.62', requiredVersion: '1.0.100' },
+    });
+    vi.stubEnv('FAKE_ACP_VERSION', 'grok 1.0.105 (fixture)');
+    expect(await adapter().detect()).toEqual({
+      kind: 'available', version: 'grok 1.0.105 (fixture)', authPresent: false,
       sessionCapabilities: { images: true, steer: false },
       executablePath: fixture, executableSource: 'config',
-      versionVerdict: { state: 'warn', qualifiedVersion: '1.0.100' },
+      versionVerdict: { state: 'allow', minimumVersion: '1.0.100' },
     });
   });
 
@@ -107,7 +113,7 @@ describe('GrokAdapter detection', () => {
       kind: 'available', version: 'grok 1.0.100 (fixture)', authPresent: false,
       sessionCapabilities: { images: true, steer: false },
       executablePath: fixture, executableSource: 'config',
-      versionVerdict: { state: 'allow', qualifiedVersion: '1.0.100' },
+      versionVerdict: { state: 'allow', minimumVersion: '1.0.100' },
     });
     await fs.writeFile(path.join(home, 'auth.json'), 'not read');
     await fs.chmod(path.join(home, 'auth.json'), 0o000);
@@ -188,7 +194,7 @@ describe('GrokAdapter sessions', () => {
     const a = adapter();
     expect(a.descriptor).toEqual({
       id: 'grok', selectionModes: ['device-default', 'adapter-model'], supportsEffort: true, requiresMcpToolsetToolObservation: false, platforms: ['darwin', 'linux'],
-      versionPolicy: { qualifiedVersion: '1.0.100', unqualified: 'warn' },
+      versionPolicy: { minimumVersion: '1.0.100' },
       capabilities: {
         steer: false, resume: true, approvalInteractive: false, mcpToolsets: true, skills: false, messageDraft: true, preparedLane: false,
         isolation: { userInstructions: false, userOutputStyle: false, userMemory: false, userSkills: false, userHookContext: false, userMcpServers: false, sessionPersistence: false },
@@ -806,14 +812,14 @@ describe('AgyAdapter', () => {
   });
 
   it('#2469: detect(signal) rethrows a pre-aborted reason before writing the home', async () => {
-    const home = await agyVersion('1.5.0');
+    const home = await agyVersion('1.5.22');
     const reason = new Error('offer cancelled');
     await expect(agy(home).detect(AbortSignal.abort(reason))).rejects.toBe(reason);
     expect(existsSync(path.join(home, '.gemini'))).toBe(false);
   });
 
   it('#2469: prepare() launches the command its observation probed, even when the resolver now answers another', async () => {
-    const home = await agyVersion('1.5.18');
+    const home = await agyVersion('1.5.22');
     let calls = 0;
     const resolveBin = () => ({ command: calls++ % 2 === 0 ? fixture : path.join(os.tmpdir(), 'byok-no-such-agy-b'), source: 'path' as const });
     const runtime = agy(home, { resolveBin });
@@ -828,12 +834,12 @@ describe('AgyAdapter', () => {
 
   it('#2469: a plain object never skips the version refusal', async () => {
     const home = await agyVersion('1.4.9');
-    expect(await agy(home).prepare({ offer: { target: AGY_TARGET, instruction: 'x' }, descriptor: agy(home).descriptor, requiredToolsetIds: [], detected: { kind: 'available', version: '1.5.18' } }))
-      .toEqual({ kind: 'reject', reason: 'agy installation refused: acp_unavailable', retryable: false });
+    expect(await agy(home).prepare({ offer: { target: AGY_TARGET, instruction: 'x' }, descriptor: agy(home).descriptor, requiredToolsetIds: [], detected: { kind: 'available', version: '1.5.22' } }))
+      .toEqual({ kind: 'reject', reason: 'agy installation refused: version_unsupported', retryable: false });
   });
 
   it('#2469: prepare() reuses the admission observation of the same executable and otherwise probes afresh', async () => {
-    const home = await agyVersion('1.5.0');
+    const home = await agyVersion('1.5.22');
     const log = path.join(await tempDir(), 'probes');
     vi.stubEnv('FAKE_ACP_PROBE_LOG', log);
     const runtime = agy(home);
@@ -847,17 +853,19 @@ describe('AgyAdapter', () => {
     expect(await readProbes(log)).toEqual(['--version']);
   });
 
-  it('detect refuses a CLI without native ACP, a prerelease and an extra notice, and writes the native settings', async () => {
+  it('detect refuses below-minimum, prerelease, and extra-notice versions with version_unsupported, and writes the native settings', async () => {
     const home = await agyVersion('1.4.9');
-    expect(await agy(home).detect()).toEqual({ kind: 'refused', reason: 'acp_unavailable', unsupportedVersion: { installedVersion: '1.4.9', requiredVersion: '1.5.0' } });
-    vi.stubEnv('FAKE_ACP_VERSION', '1.5.0-rc.1');
-    expect(await agy(home).detect()).toEqual({ kind: 'refused', reason: 'acp_unavailable', unsupportedVersion: { installedVersion: '1.5.0-rc.1', requiredVersion: '1.5.0' } });
-    vi.stubEnv('FAKE_ACP_VERSION', '1.5.0\nupdate available');
-    expect(await agy(home).detect()).toEqual({ kind: 'refused', reason: 'acp_unavailable', unsupportedVersion: { requiredVersion: '1.5.0' } });
-    vi.stubEnv('FAKE_ACP_VERSION', '1.5.0');
+    expect(await agy(home).detect()).toEqual({ kind: 'refused', reason: 'version_unsupported', unsupportedVersion: { installedVersion: '1.4.9', requiredVersion: '1.5.22' } });
+    vi.stubEnv('FAKE_ACP_VERSION', '1.5.21');
+    expect(await agy(home).detect()).toEqual({ kind: 'refused', reason: 'version_unsupported', unsupportedVersion: { installedVersion: '1.5.21', requiredVersion: '1.5.22' } });
+    vi.stubEnv('FAKE_ACP_VERSION', '1.5.22-rc.1');
+    expect(await agy(home).detect()).toEqual({ kind: 'refused', reason: 'version_unsupported', unsupportedVersion: { installedVersion: '1.5.22-rc.1', requiredVersion: '1.5.22' } });
+    vi.stubEnv('FAKE_ACP_VERSION', '1.5.22\nupdate available');
+    expect(await agy(home).detect()).toEqual({ kind: 'refused', reason: 'version_unsupported', unsupportedVersion: { requiredVersion: '1.5.22' } });
+    vi.stubEnv('FAKE_ACP_VERSION', '1.5.25');
     const resolveKey = vi.fn(async () => 'agy-task-resolver-key-fixture');
     const result = await agy(home, { resolveKey }).detect();
-    expect(result).toMatchObject({ kind: 'available', version: '1.5.0' });
+    expect(result).toMatchObject({ kind: 'available', version: '1.5.25', versionVerdict: { state: 'allow', minimumVersion: '1.5.22' } });
     expect(result).not.toHaveProperty('authPresent');
     expect(resolveKey).not.toHaveBeenCalled();
     expect(JSON.parse(readFileSync(path.join(home, '.gemini', 'antigravity-cli', 'settings.json'), 'utf8')))
@@ -865,14 +873,14 @@ describe('AgyAdapter', () => {
   });
 
   it('without home and resolveKey only detects, in a temporary home it removes, and runs nothing', async () => {
-    vi.stubEnv('FAKE_ACP_VERSION', '1.5.18');
+    vi.stubEnv('FAKE_ACP_VERSION', '1.5.22');
     const runtime = agyAdapterWithEndpoint(new AgyAdapter({ resolveBin: () => ({ command: fixture, source: 'path' }), runtimeEnvironment: { base: 'allowlist', pass: ['FAKE_ACP_*'] } }), GEMINI_URL);
     expect(runtime.descriptor.selectionModes).toEqual([]);
     expect(runtime.descriptor).not.toHaveProperty('byokProviderId');
     expect(agySessionStoreOf(runtime)).toBeUndefined();
     const probeHomes = () => readdirSync(os.tmpdir()).filter(name => name.startsWith('byok-agy-detect-'));
     const before = new Set(probeHomes());
-    expect(await runtime.detect()).toMatchObject({ kind: 'available', version: '1.5.18' });
+    expect(await runtime.detect()).toMatchObject({ kind: 'available', version: '1.5.22' });
     expect(probeHomes().filter(name => !before.has(name))).toEqual([]);
     expect(await runtime.prepare({ offer: { target: AGY_TARGET, instruction: 'x' }, descriptor: runtime.descriptor, requiredToolsetIds: [] }))
       .toEqual({ kind: 'reject', reason: expect.stringMatching(/not configured/), retryable: false });
@@ -880,7 +888,7 @@ describe('AgyAdapter', () => {
   });
 
   it('projects the native Antigravity quota reset into the runtime failure', async () => {
-    const adapter = agy(await agyVersion('1.5.18'));
+    const adapter = agy(await agyVersion('1.5.22'));
     const before = Date.now();
     const error = await failureOf(await open(adapter, { target: AGY_TARGET, instruction: 'agy-quota' }, await agyCtx()));
     expect(error).toBeInstanceOf(RuntimeExecutionFailure);
@@ -893,7 +901,7 @@ describe('AgyAdapter', () => {
   });
 
   it('runs agy on the owned home behind the local proxy, with a session token in place of the key', async () => {
-    const home = await agyVersion('1.5.18');
+    const home = await agyVersion('1.5.22');
     vi.stubEnv('GEMINI_API_KEY', 'host-key');
     vi.stubEnv('GOOGLE_API_KEY', 'host-key-2');
     vi.stubEnv('GOOGLE_GEMINI_BASE_URL', 'https://elsewhere.test');
@@ -922,7 +930,7 @@ describe('AgyAdapter', () => {
   });
 
   it('projects native tool names, the classified command and path keys, and an exact MCP identity', async () => {
-    const home = await agyVersion('1.5.18');
+    const home = await agyVersion('1.5.22');
     const s = await open(agy(home), { target: AGY_TARGET, instruction: 'agy-tools' }, { ...await agyCtx(), mcpToolsetTools: { 'market.feed': mcpServer('market.feed', 'quote') } });
     const events = await turn(s);
     expect(events.find(event => event.type === 'tool_use' && event.tool === 'run_command')).toMatchObject({ input: { command: 'rm -rf build', CommandLine: 'rm -rf build' } });
@@ -944,14 +952,14 @@ describe('AgyAdapter', () => {
   });
 
   it('refuses an MCP entry carrying env as a non-retryable authority failure', async () => {
-    const home = await agyVersion('1.5.18');
+    const home = await agyVersion('1.5.22');
     const failure = await open(agy(home), { target: AGY_TARGET, instruction: 'hello' }, { ...await agyCtx(), mcpServers: { host: { command: 'server', env: { TOKEN: 'x' } } } }).catch(error => error);
     expect(failure).toMatchObject({ phase: 'start', retry: 'non-retryable' });
     expect(String(failure.message)).toContain('it attaches no entry with env or headers');
   });
 
   it.each([undefined, 'fake-grok-session'])('uses the per-task Antigravity model and effort (resume=%s)', async sessionRef => {
-    const home = await agyVersion('1.5.18');
+    const home = await agyVersion('1.5.22');
     const resources = await agyCtx({ FAKE_ACP_MODEL_CATALOG: 'boot-model,task-model', FAKE_ACP_EFFORT_MENU: '1' });
     resources.env.FAKE_ACP_LISTED_CWD = resources.workspaceDir;
     const runtime = agy(home, { model: 'boot-model' });
@@ -961,7 +969,7 @@ describe('AgyAdapter', () => {
   });
 
   it('resumes only on a listed saved cwd', async () => {
-    const home = await agyVersion('1.5.18');
+    const home = await agyVersion('1.5.22');
     const unlisted = await open(agy(home), { target: AGY_TARGET, instruction: 'again', sessionRef: 'fake-grok-session' }, await agyCtx()).catch(error => error);
     expect(unlisted).toMatchObject({ phase: 'start', retry: 'non-retryable' });
     const resources = await agyCtx();
@@ -971,7 +979,7 @@ describe('AgyAdapter', () => {
   });
 
   it('appends the persona only for a reader, and again on resume, because agy replaces its append on every open', async () => {
-    const home = await agyVersion('1.5.18');
+    const home = await agyVersion('1.5.22');
     const agentHome = await fs.realpath(await tempDir('byok-agy-home-'));
     await fs.writeFile(path.join(agentHome, 'AGENTS.md'), 'Persona rules');
     const run = path.join(agentHome, '.byok', 'runs', 'run-1');
@@ -987,7 +995,7 @@ describe('AgyAdapter', () => {
   });
 
   it('fails a task without a key as authority, and one whose proxy cannot start as retryable, before agy runs', async () => {
-    const home = await agyVersion('1.5.18');
+    const home = await agyVersion('1.5.22');
     const resources = await agyCtx();
     expect(await open(agy(home, { resolveKey: async () => '' }), { target: AGY_TARGET, instruction: 'hello' }, resources).catch(error => error)).toMatchObject({
       phase: 'start', retry: 'non-retryable', failure: { class: 'auth' }, message: expect.stringContaining('at least 20 characters'),
@@ -1003,7 +1011,7 @@ describe('AgyAdapter', () => {
   });
 
   it('rejects a key Node cannot send as an HTTP header before allocating the proxy', async () => {
-    const home = await agyVersion('1.5.18');
+    const home = await agyVersion('1.5.22');
     const resources = await agyCtx();
     const listen = vi.spyOn(Server.prototype, 'listen');
     try {
@@ -1018,7 +1026,7 @@ describe('AgyAdapter', () => {
   });
 
   it('closes a proxy whose listener opens after startup is cancelled', async () => {
-    const home = await agyVersion('1.5.18');
+    const home = await agyVersion('1.5.22');
     const resources = await agyCtx();
     const controller = new AbortController();
     const closing = vi.spyOn(Server.prototype, 'close');
@@ -1039,13 +1047,13 @@ describe('AgyAdapter', () => {
 
   it('closes the proxy when agy exits', async () => {
     const resources = await agyCtx();
-    await turn(await open(agy(await agyVersion('1.5.18')), { target: AGY_TARGET, instruction: 'hello' }, resources));
+    await turn(await open(agy(await agyVersion('1.5.22')), { target: AGY_TARGET, instruction: 'hello' }, resources));
     const start = facts(resources.log).find(fact => fact.kind === 'start')!;
     await expect(fetch(start.env.GOOGLE_GEMINI_BASE_URL)).rejects.toThrow();
   });
 
   it('still sends session/close and disposes the process and proxy when the process table cannot be read at the stop, and stops again on the close', async () => {
-    const home = await agyVersion('1.5.18');
+    const home = await agyVersion('1.5.22');
     const observe = vi.spyOn(processTree, 'rememberOwnedDescendants').mockImplementation(() => { throw new Error('Process table ps: timeout after 5000 ms'); });
     const resources = await agyCtx();
     const s = await open(agy(home), { target: AGY_TARGET, instruction: 'hello' }, resources);
@@ -1059,7 +1067,7 @@ describe('AgyAdapter', () => {
   });
 
   it('leases a resumed session against the store sweep, and only that session', async () => {
-    const adapter = agy(await agyVersion('1.5.18'));
+    const adapter = agy(await agyVersion('1.5.22'));
     const store = agySessionStoreOf(adapter)!;
     const prepared = await adapter.prepare({ offer: { target: AGY_TARGET, instruction: 'x' } } as never);
     if (prepared.kind !== 'prepared') throw new Error('agy did not prepare');
@@ -1070,7 +1078,7 @@ describe('AgyAdapter', () => {
   });
 
   it('kills a daemon that left the process group before it reports turn_end', async () => {
-    const home = await agyVersion('1.5.18');
+    const home = await agyVersion('1.5.22');
     const resources = await agyCtx();
     const pidFile = path.join(resources.workspaceDir, 'daemon.pid');
     const remember = processTree.rememberOwnedDescendants;
@@ -1091,7 +1099,7 @@ describe('AgyAdapter', () => {
   });
 
   it('answers a writer with allow_once, and fails a reader the model never answered after a reject_once', async () => {
-    const home = await agyVersion('1.5.18');
+    const home = await agyVersion('1.5.22');
     const outside = path.join(os.tmpdir(), 'byok-agy-outside.txt');
     const writer = await agyCtx();
     await turn(await open(agy(home), { target: AGY_TARGET, instruction: `agy-ask:edit:${outside}` }, writer));
@@ -1110,7 +1118,7 @@ describe('AgyAdapter', () => {
   });
 
   it('steers the active turn through ACP', async () => {
-    const home = await agyVersion('1.5.18');
+    const home = await agyVersion('1.5.22');
     const resources = await agyCtx();
     const s = await open(agy(home), { target: AGY_TARGET, instruction: 'steer-first' }, resources);
     await s.steer('steer-second');
@@ -1121,7 +1129,7 @@ describe('AgyAdapter', () => {
   it('refuses an input past agy\'s 185,000-byte bound before the call, with OAR\'s input_too_large class', async () => {
     const resources = await agyCtx();
     const instruction = 'x'.repeat(185_001);
-    await expect(startPreparedOperation(agy(await agyVersion('1.5.18')), { target: AGY_TARGET, instruction }, resources)).rejects.toMatchObject({
+    await expect(startPreparedOperation(agy(await agyVersion('1.5.22')), { target: AGY_TARGET, instruction }, resources)).rejects.toMatchObject({
       phase: 'start', retry: 'non-retryable', failure: { class: 'input_too_large' },
       message: "input is 185001 bytes, over OAR's 185000-byte bound for one input to this runtime, which cuts a longer one without saying so",
     });
@@ -1129,7 +1137,7 @@ describe('AgyAdapter', () => {
   });
 
   it('refuses a steer after the turn ends as an infrastructure failure', async () => {
-    const s = await open(agy(await agyVersion('1.5.18')), { target: AGY_TARGET, instruction: 'hello' }, await agyCtx());
+    const s = await open(agy(await agyVersion('1.5.22')), { target: AGY_TARGET, instruction: 'hello' }, await agyCtx());
     await turn(s);
     await expect(s.steer('late')).rejects.toMatchObject({ message: 'runtime exited' });
   });

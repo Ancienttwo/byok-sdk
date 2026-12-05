@@ -57,7 +57,7 @@ function processTree(roots: ReadonlySet<number>): ProcessRow[] {
 export function openCodeChildCases(contract: ReturnType<typeof openCodeContract>): RuntimeCases {
   return {
     'opencode.child': ['child_update tools retain session ids; root completion disposes a running background child',
-      process.env.BYOK_RUNTIME_CONTRACT === 'qualified' && process.env.BYOK_CONTRACT_OPENCODE2_CHILD === '1' && process.platform === 'darwin'
+      process.env.BYOK_RUNTIME_CONTRACT === 'minimum' && process.env.BYOK_CONTRACT_OPENCODE2_CHILD === '1' && process.platform === 'darwin'
         ? egressCheck(async () => {
           const recorder = await fileEgress();
           const wire: Array<{ direction: 'in' | 'out'; frame: Frame }> = [];
@@ -170,6 +170,6 @@ export function openCodeChildCases(contract: ReturnType<typeof openCodeContract>
             }
           }
         }, contract.declaredHosts)
-        : skip('opt in on macOS with qualified mode and BYOK_CONTRACT_OPENCODE2_CHILD=1; real 2.3 binary, local scripted provider')],
+        : skip('opt in on macOS with minimum mode and BYOK_CONTRACT_OPENCODE2_CHILD=1; real 2.3 binary, local scripted provider')],
   };
 }

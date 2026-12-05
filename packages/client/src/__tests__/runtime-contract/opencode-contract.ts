@@ -7,7 +7,7 @@ import { captureProcessIdentity, isProcessLive } from '../support/process-livene
 import { isCwdRefusal } from '../../../../../scripts/qualification/opencode-native-canary';
 import { startPreparedOperation } from '../fixtures/prepared-operation';
 import { OpenCodeAdapter } from '../../adapters/opencode/opencode-adapter';
-import { QUALIFIED_OPENCODE_VERSION } from '../../adapters/opencode/opencode-version';
+import { MINIMUM_OPENCODE_VERSION } from '../../adapters/opencode/opencode-version';
 import {
   baseEnv, check, contractTarget, createSandbox, detectWith, egressCheck, expectDetectedVersion,
   fileEgress, notAdvertised, once, readReceipt, runTurn, skip, writeSubmitResultServer, type ContractPlan, type ContractRuntime, type DeclaredHost, type Sandbox,
@@ -28,9 +28,10 @@ const PROJECT_MARKER = 'BYOK-CONTRACT-OPENCODE-PROJECT-3e91';
  * points a custom OpenAI-compatible provider at the loopback model (#1593).
  */
 export function openCodeContract(
-  runtime: Extract<ContractRuntime, 'opencode1' | 'opencode2'>, line: string, qualifiedVersion: string, declaredHosts: readonly DeclaredHost[] = [],
+  runtime: Extract<ContractRuntime, 'opencode1' | 'opencode2'>, line: string, floorVersion: string, declaredHosts: readonly DeclaredHost[] = [],
 ) {
-  const target = contractTarget(runtime, qualifiedVersion);
+  // Both lines run under the default policy; each leg installs its own line's floor release.
+  const target = contractTarget(runtime, MINIMUM_OPENCODE_VERSION, floorVersion);
   const resolveBin = () => ({ command: target.bin, source: 'env' as const });
   const adapter = () => new OpenCodeAdapter({ resolveBin, models: [`loopback/${MODEL}`] });
   const identifies = (version: string, expected: string) => version === expected;
@@ -148,7 +149,7 @@ export function openCodeContract(
   const plan: ContractPlan = {
     'detect.version': check(async () => {
       const { env } = await openCodeEnv(`${runtime}-version`, 'http://127.0.0.1:1/v1');
-      expectDetectedVersion(await detectWith(adapter(), env), { expectedVersion: target.expectedVersion, qualifiedVersion: QUALIFIED_OPENCODE_VERSION }, identifies, true);
+      expectDetectedVersion(await detectWith(adapter(), env), target, identifies);
     }),
     'detect.auth.absent': skip('the OpenCode adapter does not report authPresent; credentials live in OpenCode\'s own store, which the SDK never reads'),
     'detect.auth.apiKey': skip('the OpenCode adapter does not report authPresent; credentials live in OpenCode\'s own store, which the SDK never reads'),

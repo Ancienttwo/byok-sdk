@@ -5,7 +5,7 @@ import { expect } from 'vitest';
 import { captureProcessIdentity, expectProcessNotLive, type ProcessIdentity } from '../support/process-liveness';
 import { AgyAdapter } from '../../adapters/antigravity/agy-adapter';
 import { agyAdapterWithEndpoint } from '../../adapters/antigravity/agy-endpoint';
-import { QUALIFIED_AGY_VERSION } from '../../adapters/antigravity/agy-version';
+import { MINIMUM_AGY_VERSION } from '../../adapters/antigravity/agy-version';
 import { agyEnvironment } from '../../adapters/antigravity/agy-profile';
 import { AGY_ABSENT_ISOLATION_SOURCES } from '../../adapters/antigravity/agy-capabilities';
 import type { Session } from '../../types';
@@ -18,7 +18,7 @@ import { CONTRACT_REPLY_CHUNKS, callOnceThenReply, mcpTool, startLoopbackProvide
 import { defineMcpSearchProbes } from './mcp-search-probe';
 
 const AGY_TARGET = { lane: 'harness', harnessId: 'agy', selection: { mode: 'byok', providerId: 'google', modelId: 'gemini-3.8-flash' } } as const;
-const target = contractTarget('agy', QUALIFIED_AGY_VERSION);
+const target = contractTarget('agy', MINIMUM_AGY_VERSION);
 const resolveBin = () => ({ command: target.bin, source: 'env' as const });
 const PROJECT_MARKER = 'BYOK-CONTRACT-AGY-PROJECT-3d71';
 const USER_MARKER = 'BYOK-CONTRACT-AGY-USER-c92e';
@@ -158,7 +158,7 @@ defineMcpSearchProbes({
   projectEnvironment: (env, box) => agyEnvironment(env, path.join(box.root, 'agy')),
 });
 
-if (target.mode === 'qualified' && process.env.BYOK_SEARCH_RECEIPT_DIR !== undefined) {
+if (target.mode === 'minimum' && process.env.BYOK_SEARCH_RECEIPT_DIR !== undefined) {
   const receiptDir = process.env.BYOK_SEARCH_RECEIPT_DIR;
   defineRuntimeCases('agy MCP search qualification', {
     'mcp.alwaysLoad': ['probe visible schema size and the installed CLI’s alwaysLoad marker', check(async () => {
@@ -198,7 +198,7 @@ const descriptor = new AgyAdapter({ home: path.resolve('/agy-descriptor-only'), 
 defineRuntimeContract(`agy runtime contract (${target.mode} ${target.expectedVersion})`, descriptor, {
   'detect.version': check(async () => {
     const box = await createSandbox('agy-version');
-    expectDetectedVersion(await detectWith(await detectAdapter(), baseEnv(box.home)), target, (version, expected) => version.trim() === expected, true);
+    expectDetectedVersion(await detectWith(await detectAdapter(), baseEnv(box.home)), target, (version, expected) => version.trim() === expected);
   }),
   'detect.auth.absent': check(async () => {
     const box = await createSandbox('agy-auth-absent');

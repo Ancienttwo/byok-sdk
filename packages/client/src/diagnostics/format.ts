@@ -260,14 +260,17 @@ export function formatUnsupportedRuntimeVersion(runtime: Pick<RuntimeObservation
 
 export function formatRuntimeUpgrade(runtime: Pick<RuntimeObservation, 'upgrade'>): string | undefined {
   const advice = runtime.upgrade;
-  return advice === undefined ? undefined : `upgrade=${advice.state} target=${advice.qualifiedVersion} action=${quote(advice.command)}`;
+  return advice === undefined ? undefined : `upgrade=${advice.state} minimum=${advice.minimumVersion} action=${quote(advice.command)}`;
 }
 
 export function formatRuntimeLines(runtimes: readonly RuntimeObservation[]): string[] {
   if (runtimes.length === 0) return ['(no runtimes configured — check runtimeAllowlist)'];
   return runtimes.map((r) => {
     const upgrade = formatRuntimeUpgrade(r);
-    if (!r.present) return [`${r.id}: ${r.outcome}${r.outcome === 'refused' ? `:${refusalText(r)}` : ''}`, upgrade].filter(Boolean).join(' ');
+    if (!r.present) {
+      const unsupported = formatUnsupportedRuntimeVersion(r);
+      return [`${r.id}: ${r.outcome}${r.outcome === 'refused' ? `:${refusalText(r)}` : ''}`, unsupported, upgrade].filter(Boolean).join(' ');
+    }
     const caps: string[] = [];
     if (r.steer) caps.push('steer');
     if (r.resume) caps.push('resume');
@@ -275,10 +278,9 @@ export function formatRuntimeLines(runtimes: readonly RuntimeObservation[]): str
     const parts = [
       'present',
       r.version ? `version=${r.version}` : undefined,
-      r.qualifiedVersion !== undefined ? `warning=unqualified-version(qualified=${r.qualifiedVersion})` : undefined,
       verdict !== undefined ? `versionVerdict=${verdict.state}` : undefined,
       verdict?.state === 'block'
-        ? `blockedBy=device-version-policy(matched=${verdict.matched},qualified=${verdict.qualifiedVersion})`
+        ? `blockedBy=device-version-policy(matched=${verdict.matched},minimum=${verdict.minimumVersion})`
         : undefined,
       r.versionChange !== undefined
         ? `versionChange=${r.versionChange.direction}(${r.versionChange.fromVersion}->${r.versionChange.toVersion})`
@@ -395,8 +397,8 @@ function refusalText(runtime: RuntimeObservation): string {
 function formatRuntimeObservations(runtimes: readonly RuntimeObservation[]): string {
   return runtimes.map(runtime => {
     const outcome = runtime.outcome === 'refused' ? `refused:${refusalText(runtime)}` : runtime.outcome;
-    // #1103: a blocked runtime is still "present", so the compact status line
-    // must badge the one verdict that changes admission. allow/warn keep the
+    // #1103, #2772: a blocked runtime is still "present", so the compact status
+    // line must badge the verdict that changes admission; allow keeps the
     // existing shape (the detailed `runtimes` lines carry every state).
     const change = runtime.versionChange === undefined
       ? ''

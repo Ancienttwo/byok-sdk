@@ -1690,18 +1690,19 @@ write to its home is reported by `agentHomeMemoryChange`.
 `RuntimeDetectResult` has one required `kind`: `available`, `not-found`,
 `not-executable`, `timeout`, `probe-failed`, or `refused`. Only `available` may carry the
 existing optional `version` and `authPresent` facts, plus an optional
-`versionVerdict: { state: 'allow' | 'warn' | 'block', qualifiedVersion, matched? }`
+`versionVerdict: { state: 'allow', minimumVersion } | { state: 'block', minimumVersion, matched }`
 from the effective version policy. Custom adapters must author
-this shape; old `present` shapes, mixed authorities, unknown kinds, and malformed
+this shape; old `present` shapes, mixed authorities, unknown kinds, removed `warn` verdicts, and malformed
 metadata are rejected. There is no compatibility translation.
 
-`refused` requires exactly `kind` and `reason`. Its reasons are
+`refused` requires `kind` and `reason`. Its reasons are
 `app_server_unavailable` (Codex has no `app-server`), `acp_unavailable`
 (an ACP runtime such as Grok has no stdio ACP mode), `platform_unsupported`
-(the host `process.platform` is not in the descriptor's `platforms`) and
+(the host `process.platform` is not in the descriptor's `platforms`),
 `agent_user_context_unavailable` (the adapter has `agentUserContext:
 'excluded'`, but this account cannot create the symbolic links its SDK-owned
-home needs). The one
+home needs), and `version_unsupported` (the installed runtime is below its
+minimum version, carrying optional `unsupportedVersion: { installedVersion?, requiredVersion }`). The one
 exception is `runtime_environment_unavailable`, which carries exactly one more
 field, `code`: the login-shell capture failure code (see Runtime environment
 below). No other arm accepts `reason`; arbitrary error text
@@ -1723,25 +1724,33 @@ paths, raw error messages, stdout or stderr. Existing authentication observation
 semantics and credential custody remain unchanged.
 
 Runtime version policy is one pure data object on an adapter descriptor
-(`versionPolicy`: a `qualifiedVersion`, an `unqualified` behavior, and optional
-`exact`/`prefix` allow/warn/block lists). A descriptor default, an adapter
-constructor option and `DaemonConfig.runtimes.<id>.versionPolicy` are complete
-objects that replace one another wholesale through one resolver; fields are
-never merged. The default policy preserves today's behavior exactly: Codex,
-Grok, dsh and agy warn on an unqualified version, Claude and Pi do not warn, and
-no default policy blocks. Only a Host layer may configure a block; a descriptor
-default that carries one is rejected as `invalid_version_policy`
-(`block_requires_host`). A block is enforced locally before claim and produces
-`task.decline.code: runtime_unavailable`, `runtimeUnavailable.cause:
-version_blocked` and `retryable: false`.
+(`versionPolicy`: a semver `minimumVersion` and an optional Host-only `block`
+list of `exact`/`prefix` specs; [ADR-060](adr/ADR-060-runtime-minimum-versions.md)).
+A descriptor default, an adapter constructor option and
+`DaemonConfig.runtimes.<id>.versionPolicy` are complete objects that replace one
+another wholesale through one resolver; fields are never merged. Any readable
+version `>= minimumVersion` is allowed (`state: 'allow'`) without a notice unless
+matched by Host `block`. A token `compareRuntimeSemver` cannot order yields
+`state: 'block'` with `matched: 'unreadable'`; a token below `minimumVersion`
+yields `state: 'block'` with `matched: '<' + minimumVersion` in verdict
+evaluation and is refused during built-in detection as `refused` /
+`version_unsupported` with `unsupportedVersion: { installedVersion,
+requiredVersion: minimumVersion }`. Only a Host layer may configure `block`; a
+descriptor default that carries one is rejected as `invalid_version_policy`
+(`block_requires_host`). Both a Host `block` and a `version_unsupported` refusal
+are enforced locally before claim and produce `task.decline.code:
+runtime_unavailable`, `runtimeUnavailable.cause: version_blocked` and
+`retryable: false`.
 
-Compatibility floors apply independently of the Host's version policy. AGY
-requires 1.5.0, DSH requires 0.2.1-rc.5, and OpenCode requires 1.18.35 on v1 or
-2.0.26 on v2. Below these floors, detection reports `acp_unavailable` with
-`unsupportedVersion`. Codex requires 0.48.0 for toolset selection. Local status
-and doctor show a required upgrade for a compatibility refusal, or an available
-upgrade when the installed version is usable and below the qualified release.
-At and above the qualified release, the Host version policy still applies.
+Vendored OAR native compatibility floors (AGY 1.5.0, DSH 0.2.1-rc.5, OpenCode
+1.18.35 on v1 / 2.0.26 on v2) stay inside OAR and apply even if a Host lowers
+`versionPolicy.minimumVersion`; under the default policy, each SDK minimum is at
+or above the OAR floor, so the SDK `minimumVersion` is the single floor a Host
+sees. Codex also requires 0.48.0 for toolset selection and 0.107.0 for
+`nativeInteractions`. Local status and doctor attach `upgrade: { state:
+'required', installedVersion?, minimumVersion, command }` only for a
+`version_unsupported` refusal; there is no `'available'` upgrade state when the
+installed version already meets the minimum.
 
 Hosts can check OAR's suggested minimums for recent model support with
 `checkSuggestedRuntimeVersion`. The check accepts and returns SDK runtime IDs,
@@ -1754,20 +1763,22 @@ The SDK computes this advice offline. The suggestion is informational and
 carries no authority over admission or local upgrade state.
 
 The Host can call `upgradeRuntime` explicitly against the SDK install root.
-The operation stages the exact qualified CLI release, probes its version and
-liveness, and publishes the result atomically. The daemon checks this managed
-copy before consulting PATH. AGY and Grok provide vendor upgrade instructions.
-Pi is distributed with the SDK.
+For managed runtimes (Claude, Codex, DSH, OpenCode v2), the operation stages
+the npm `latest` release, probes its version and liveness, refuses to publish
+unless the probed version is `>= minimumVersion`, and publishes the result
+atomically. The daemon checks this managed copy before consulting PATH. AGY and
+Grok provide vendor upgrade instructions. Pi is distributed with the SDK.
 
-Claude Code, Codex and Antigravity are qualified at `2.1.336`, `0.174.0`
-and `1.5.22`, respectively. `check:version-authority` maps SDK adapter pins
-explicitly to entries in the vendored OAR `.github/runtime-versions.json`.
-For each mapped entry marked `accepted` or `minimum`, the SDK qualified
-version must be at least the OAR version. This lets SDK qualification follow
-OAR upgrades while keeping pins that are already ahead.
-Every SDK qualified pin must have a mapping. OAR runtimes without a BYOK
-adapter are outside the check. The BYOK loopback runtime contracts qualify SDK
-behavior and isolation against the vendored OAR native adapters.
+Minimum versions for Claude Code, Codex, Antigravity, DSH, Grok and OpenCode
+are `2.1.336`, `0.174.0`, `1.5.22`, `0.2.2-rc.1`, `1.0.100` and `1.19.5`,
+respectively (`MINIMUM_<X>_VERSION`; Pi uses `byok.piRuntimePin`).
+`check:version-authority` maps SDK adapter minimums explicitly to entries in
+the vendored OAR `.github/runtime-versions.json`. For each mapped entry marked
+`accepted` or `minimum`, the SDK minimum version must be at least the OAR
+version. Every SDK minimum must have a mapping. OAR runtimes without a BYOK
+adapter are outside the check. The BYOK loopback runtime contracts verify SDK
+behavior and isolation against the vendored OAR native adapters at the minimum
+floor in PR CI and against `latest` nightly.
 
 Pi `authPresent` is pi's own login state, on the installed and `sdkHelperHost`
 paths alike. It is `true` when Pi's agent directory (`PI_CODING_AGENT_DIR`,
@@ -1809,11 +1820,10 @@ selected adapter before preparing a launch.
 
 `DaemonStatus` and control `status` carry `runtimes: RuntimeObservation[]`,
 including unavailable outcomes, plus the closed `environment` projection.
-An observation carries the optional local `versionVerdict` and
-`versionChange` (#1103) inline in both. The verdict is the one warning
-authority; an observation's `qualifiedVersion` is only its `warn` projection,
-which audit keeps while it drops the verdict. A runtime detection result that
-still carries the removed `advisory` field is invalid. The CLI and the daemon
+An observation carries the optional local `versionVerdict`, `versionChange`,
+`unsupportedVersion` and `upgrade` (#1103, #2772) inline in both; audit drops
+all of them. A runtime detection result that carries the removed `warn` state
+or `advisory` field is invalid. The CLI and the daemon
 must be the same release: a reader parses only this inline shape.
 `environment-resolved` is emitted once after ownership is acquired and before
 runtime detection; audit uses the same content-free flat shape as #409.
@@ -1860,7 +1870,7 @@ lifecycle facts, IDs, closed codes, configured identifiers, byte sizes, counts
 and timestamps. Progress is aggregated per turn, with an unfinished turn flushed
 before its terminal record or on shutdown. Artifact names, runtime version text,
 approval/completion summaries and free-form reasons never enter these sinks.
-A warning's configured qualified version remains, and offline observations show
+Offline observations retain only closed outcomes and refusal reasons with
 their timestamp. Full events remain on the authenticated control socket;
 `tasks --follow` requires that socket. Support-bundle kinds come from
 `DAEMON_RECORD_KINDS`.
@@ -2962,7 +2972,7 @@ names its member context, native thread UUID, explicit loopback WebSocket or
 Unix endpoint, and starting notification sequence. The operator must configure
 each native session with that same member's Team MCP grant; the relay does not
 infer or establish that mapping. The relay reads the Codex version and warns
-when it is not the qualified `codex-cli 0.174.0`; it does not refuse, and the
+when it is below the minimum `codex-cli 0.174.0`; it does not refuse, and the
 receipt parser still fails closed on a changed receipt shape. This remains
 warn-only and is not affected by a Host-configured version block, because the
 relay is not TaskRunner admission. This is a client CLI binding,
@@ -5304,10 +5314,12 @@ requests or native identity drift dispose the process. Opt-in launches Claude wi
 `--dangerously-skip-permissions`; the pass-through above keeps that mode from
 becoming a second permission system.
 
-Codex is qualified against CLI 0.174.0. As in OAR, the version is read and by
-default other versions receive a `warn` verdict. Detection probes for the
-app-server subcommand. A Host-configured version block declines the offer
-before claim with
+Codex requires CLI 0.174.0 or later (`MINIMUM_CODEX_VERSION`). Versions below
+the minimum are refused during detection as `version_unsupported` with a
+required upgrade command; versions at or above the minimum are allowed without
+a notice unless matched by Host `block`. Detection also probes for the
+app-server subcommand. A Host-configured version block or below-minimum refusal
+declines the offer before claim with
 `runtime_unavailable` / `version_blocked`, non-retryably. Offers that require
 MCP toolsets also need [CLI 0.48.0 or later](#task-scoped-host-mcp-toolsets).
 Managed installation requires an explicit Host operation. Each session,
@@ -6059,16 +6071,17 @@ that called it uses `resolveHostLayout(...).storeDir`.
 
 ### Runtime version policy
 
-`DaemonConfig.runtimes.<id>.versionPolicy` (pi/claude/codex/grok; other
-adapters take it as a constructor option) is a complete `RuntimeVersionPolicy` object:
-`qualifiedVersion`, `unqualified` (`allow`/`warn`/`block`), and optional
-`allow`/`warn`/`block` lists of `exact` or component-boundary `prefix` specs.
+`DaemonConfig.runtimes.<id>.versionPolicy` (pi/claude/codex/grok/dsh/agy/opencode/cursor;
+adapters also take it as a constructor option) is a complete `RuntimeVersionPolicy` object:
+a valid semver `minimumVersion` and an optional Host-only `block` list of `exact`
+or component-boundary `prefix` specs ([ADR-060](adr/ADR-060-runtime-minimum-versions.md)).
 It **replaces** the adapter's descriptor default and any constructor option
 wholesale through `resolveRuntimeVersionPolicy`; fields are never merged.
-`block` and `unqualified: 'block'` are Host-only: a descriptor default carrying
-either is rejected with `invalid_version_policy` (`block_requires_host`), as
-are an empty spec, a prefix that does not end in `.`, a duplicate spec, or a
-missing `qualifiedVersion`/`unqualified`. `config check` reports the issue;
+`block` is Host-only: a descriptor default carrying a non-empty `block` is
+rejected with `invalid_version_policy` (`block_requires_host`), as
+are an empty spec, a prefix that does not end in `.`, a duplicate spec, an
+invalid or missing `minimumVersion`, or removed legacy keys (`qualifiedVersion`,
+`unqualified`, `allow`, `warn`). `config check` reports the issue;
 adapter construction fails rather than silently dropping the policy.
 `DaemonEffectiveConfig.runtimes[].versionPolicy` reports the effective policy
 only — the installed version and verdict belong to `status`/`doctor`, because
@@ -6077,5 +6090,6 @@ only — the installed version and verdict belong to `status`/`doctor`, because
 generated field table and error catalog are in
 [device setup](device-setup.md#configuration).
 
-The default policy changes no behavior, so migration needs no action; only a
-Host that deliberately configures a block changes admission.
+Versions below `minimumVersion` are refused as `version_unsupported`; versions
+at or above `minimumVersion` are admitted without a warning unless matched by
+Host `block`.

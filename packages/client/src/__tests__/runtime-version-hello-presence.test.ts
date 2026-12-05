@@ -12,9 +12,9 @@ import { TestServer } from './fixtures/test-server';
 import { testScratchRoot } from './fixtures/execution-scratch';
 import * as timerDelay from '../util/timer-delay';
 
-const ALLOW = { state: 'allow' as const, qualifiedVersion: '1.4.0' };
-const WARN = { state: 'warn' as const, qualifiedVersion: '1.0.52' };
-const BLOCK = { state: 'block' as const, qualifiedVersion: '0.174.0', matched: '0.16.' };
+const ALLOW = { state: 'allow' as const, minimumVersion: '1.8.0' };
+const ALLOW_GROK = { state: 'allow' as const, minimumVersion: '1.0.100' };
+const BLOCK = { state: 'block' as const, minimumVersion: '0.174.0', matched: '0.174.1' };
 
 it('bounds concurrent probes and reports every unavailable executor in scan order', async () => {
   const adapters = Array.from({ length: 64 }, (_, index) => new StubRuntimeAdapter(`test-${index}`));
@@ -78,11 +78,11 @@ describe('conn.hello / presence version-policy and runtime-unavailable projectio
         storeDir,
       },
       [
-        new StubRuntimeAdapter('pi', { kind: 'available', version: '1.4.0', versionVerdict: ALLOW }),
+        new StubRuntimeAdapter('pi', { kind: 'available', version: '1.8.0', versionVerdict: ALLOW }),
         new StubRuntimeAdapter('claude', { kind: 'not-found' }),
-        new StubRuntimeAdapter('codex', { kind: 'available', version: '0.174.0', versionVerdict: BLOCK }),
-        new StubRuntimeAdapter('grok', { kind: 'available', version: '1.0.62', versionVerdict: WARN }),
-        new StubRuntimeAdapter('dsh', { kind: 'refused', reason: 'acp_unavailable' }),
+        new StubRuntimeAdapter('codex', { kind: 'available', version: '0.174.1', versionVerdict: BLOCK }),
+        new StubRuntimeAdapter('grok', { kind: 'available', version: '1.0.105', versionVerdict: ALLOW_GROK }),
+        new StubRuntimeAdapter('dsh', { kind: 'refused', reason: 'version_unsupported', unsupportedVersion: { installedVersion: '0.2.1-rc.5', requiredVersion: '0.2.2-rc.1' } }),
         // No policy: the projection must omit the field instead of inventing allow.
         new StubRuntimeAdapter('zeta', { kind: 'available', version: '2.0.0' }),
       ],
@@ -101,18 +101,18 @@ describe('conn.hello / presence version-policy and runtime-unavailable projectio
     expect(runtimes.get('pi')?.versionPolicy).toEqual(ALLOW);
     expect(runtimes.has('codex')).toBe(false);
     expect(runtimes.has('claude')).toBe(false);
-    // A matched spec stays local; the wire carries state + qualified token only.
+    // A matched spec stays local; the wire carries state + minimumVersion only.
     expect(JSON.stringify(hello.payload)).not.toContain('"matched"');
 
     const harnesses = new Map((hello.payload.harnesses ?? []).map((harness) => [harness.id, harness]));
-    expect(harnesses.get('grok')?.versionPolicy).toEqual(WARN);
+    expect(harnesses.get('grok')?.versionPolicy).toEqual(ALLOW_GROK);
     expect(harnesses.get('zeta')).not.toHaveProperty('versionPolicy');
     expect(harnesses.has('dsh')).toBe(false);
 
     expect(hello.payload.runtimeUnavailable).toEqual([
       { id: 'claude', cause: 'not_installed', retryable: true },
       { id: 'codex', cause: 'version_blocked', retryable: false },
-      { id: 'dsh', cause: 'acp_unavailable', retryable: true },
+      { id: 'dsh', cause: 'version_blocked', retryable: false },
     ]);
   });
 
@@ -231,7 +231,7 @@ describe('conn.hello / presence version-policy and runtime-unavailable projectio
     expect(bodies).toHaveLength(1);
     const body = bodies[0]!;
     expect((body.harnesses as Array<{ id: string; versionPolicy?: unknown }>).map((runtime) => [runtime.id, runtime.versionPolicy]))
-      .toEqual([['pi', ALLOW], ['grok', WARN], ['zeta', undefined]]);
+      .toEqual([['pi', ALLOW], ['grok', ALLOW_GROK], ['zeta', undefined]]);
     // Presence runtimes stay built-in; runtimeUnavailable is the conn.hello list, harness ids included.
     expect(body.runtimeUnavailable).toEqual(hello.payload.runtimeUnavailable);
   });

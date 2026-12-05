@@ -47,7 +47,7 @@ import { resolveRuntimeCommand, runtimeExecutableFields } from '../runtime-execu
 import { withoutProviderCredentials } from '../provider-credential-environment.js';
 import { GROK_RUNTIME_CAPABILITIES } from './grok-capabilities.js';
 import { GROK_VERSION_POLICY, grokVersionToken } from './grok-version.js';
-import { resolveRuntimeVersionPolicy, runtimeVersionDetectionFields } from '../../runtime-version-policy.js';
+import { resolveRuntimeVersionPolicy, runtimeVersionDetectionFields, runtimeVersionFloorRefusal } from '../../runtime-version-policy.js';
 
 const DETECT_TIMEOUT_MS = 5000;
 const PERMISSION_STOP_REASON = 'grok ended the turn as cancelled without an SDK cancel (a permission request answered cancelled)';
@@ -213,6 +213,9 @@ export class GrokAdapter implements RuntimeAdapter {
       const version = await probeRuntimeVersion(command, DETECT_TIMEOUT_MS, env, [], signal);
       if (version.kind !== 'available') return version;
       const text = version.stdout.trim() || version.stderr.trim();
+      const token = grokVersionToken(text);
+      const floorRefusal = runtimeVersionFloorRefusal(this.effectiveVersionPolicy, token);
+      if (floorRefusal !== undefined) return floorRefusal;
       const help = await runDetectCommand(command, ['agent', 'stdio', '--help'], { timeoutMs: DETECT_TIMEOUT_MS, env, signal });
       if (help.kind === 'aborted') throw help.reason;
       if (help.kind !== 'ok') return { kind: 'refused', reason: 'acp_unavailable' };
@@ -222,7 +225,7 @@ export class GrokAdapter implements RuntimeAdapter {
         version: text,
         authPresent: grokAuthPresent(env),
         ...runtimeExecutableFields(resolved, command),
-        ...runtimeVersionDetectionFields(this.effectiveVersionPolicy, grokVersionToken(text)),
+        ...runtimeVersionDetectionFields(this.effectiveVersionPolicy, token),
       }, command);
     } catch (error) {
       signal?.throwIfAborted();

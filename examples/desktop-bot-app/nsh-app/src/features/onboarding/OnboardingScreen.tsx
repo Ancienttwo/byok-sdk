@@ -81,8 +81,8 @@ function entryDetail(entry: OnboardingCliEntry): string | undefined {
       return t("runtime.signInTimedOut");
     case "cant-run":
       return runtimeOutcomeText(runtime);
-    case "untested-version":
-      return runtime.qualifiedVersion !== undefined ? t("runtime.qualified", { version: runtime.qualifiedVersion }) : undefined;
+    case "needs-update":
+      return runtime.minimumVersion !== undefined ? t("runtime.minimum", { version: runtime.minimumVersion }) : runtimeOutcomeText(runtime);
     case "not-checked":
       return t("onboarding.signInWhenNeeded");
     default:

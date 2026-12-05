@@ -462,10 +462,10 @@ it.skipIf(process.platform === 'win32')('keeps native version floor evidence loc
   const adapter = new AgyAdapter({ home: path.join(dir, 'owned'), resolveKey: async () => 'fixture-key', resolveBin: () => ({ command: executable, source: 'env' }),
     runtimeEnvironment: { base: 'allowlist' } });
   const { observations, ...hello } = await detectRuntimes([adapter]);
-  const versions = { installedVersion: '1.4.9', requiredVersion: '1.5.0' };
+  const versions = { installedVersion: '1.4.9', requiredVersion: '1.5.22' };
   expect(parseControlStatusRuntimes({ runtimes: observations })?.[0]).toMatchObject({
     unsupportedVersion: versions,
-    upgrade: { state: 'required', installedVersion: '1.4.9', minimumVersion: '1.5.0', command: 'agy update' },
+    upgrade: { state: 'required', installedVersion: '1.4.9', minimumVersion: '1.5.22', command: 'agy update' },
   });
   const lines = formatLiveStatusLines({
     pid: 1, uptimeMs: 1, paired: true, lifecycle: { phase: 'running', connection: 'open' }, runtimes: observations,
@@ -474,9 +474,9 @@ it.skipIf(process.platform === 'win32')('keeps native version floor evidence loc
     operationalHealth: { availability: 'available', state: 'healthy', failureCount: 0, failureThreshold: 1, windowMs: 1000, crashCount: 0 },
     activeTasks: [], approvals: [], approvalsPending: 0, queueWatermarks: [], storage: unmeasuredRetentionSnapshot(),
   });
-  expect(lines).toContain('live-runtimes: agy=refused:version_unsupported(installedVersion=1.4.9 requiredVersion=1.5.0)');
+  expect(lines).toContain('live-runtimes: agy=refused:version_unsupported(installedVersion=1.4.9 requiredVersion=1.5.22)');
   const audit = createDaemonRecordProjector().project({ kind: 'runtimes-detected', ts: new Date().toISOString(), runtimes: observations });
   for (const projection of [hello, audit]) {
-    expect(JSON.stringify(projection)).not.toMatch(/installedVersion|requiredVersion|1\.4\.9|1\.5\.0/);
+    expect(JSON.stringify(projection)).not.toMatch(/installedVersion|requiredVersion|1\.4\.9|1\.5\.22/);
   }
 });

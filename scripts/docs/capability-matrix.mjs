@@ -1,6 +1,6 @@
 import { CURSOR_RUNTIME_CAPABILITIES } from '../../packages/client/src/adapters/cursor/cursor-capabilities.ts';
 import { OPENCODE_RUNTIME_CAPABILITIES } from '../../packages/client/src/adapters/opencode/opencode-capabilities.ts';
-import { QUALIFIED_OPENCODE_VERSION } from '../../packages/client/src/adapters/opencode/opencode-version.ts';
+import { MINIMUM_OPENCODE_VERSION } from '../../packages/client/src/adapters/opencode/opencode-version.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -10,11 +10,11 @@ import { CODEX_ABSENT_ISOLATION_SOURCES, CODEX_RUNTIME_CAPABILITIES } from '../.
 import { DSH_ABSENT_ISOLATION_SOURCES, DSH_RUNTIME_CAPABILITIES } from '../../packages/client/src/adapters/dsh/dsh-capabilities.ts';
 import { GROK_ABSENT_ISOLATION_SOURCES, GROK_RUNTIME_CAPABILITIES } from '../../packages/client/src/adapters/grok/grok-capabilities.ts';
 import { PI_ABSENT_ISOLATION_SOURCES, PI_DURABLE_RUNTIME_CAPABILITIES, PI_RUNTIME_CAPABILITIES } from '../../packages/client/src/adapters/pi/pi-capabilities.ts';
-import { QUALIFIED_AGY_VERSION } from '../../packages/client/src/adapters/antigravity/agy-version.ts';
-import { QUALIFIED_CLAUDE_VERSION } from '../../packages/client/src/adapters/claude/claude-version.ts';
-import { QUALIFIED_CODEX_VERSION } from '../../packages/client/src/adapters/codex/codex-version.ts';
-import { QUALIFIED_DSH_VERSION } from '../../packages/client/src/adapters/dsh/dsh-version.ts';
-import { QUALIFIED_GROK_VERSION } from '../../packages/client/src/adapters/grok/grok-version.ts';
+import { MINIMUM_AGY_VERSION } from '../../packages/client/src/adapters/antigravity/agy-version.ts';
+import { MINIMUM_CLAUDE_VERSION } from '../../packages/client/src/adapters/claude/claude-version.ts';
+import { MINIMUM_CODEX_VERSION } from '../../packages/client/src/adapters/codex/codex-version.ts';
+import { MINIMUM_DSH_VERSION } from '../../packages/client/src/adapters/dsh/dsh-version.ts';
+import { MINIMUM_GROK_VERSION } from '../../packages/client/src/adapters/grok/grok-version.ts';
 
 // #1103: the capability matrix table in docs/adapter-capabilities.md is a
 // projection of the adapter capability constants, which are also what each
@@ -26,13 +26,13 @@ const DOC = 'docs/adapter-capabilities.md';
 const piPin = JSON.parse(readFileSync(path.join(root, 'packages/client/package.json'), 'utf8')).byok.piRuntimePin;
 
 export const COLUMNS = [
-  ['agy', AGY_RUNTIME_CAPABILITIES, QUALIFIED_AGY_VERSION, AGY_ABSENT_ISOLATION_SOURCES],
-  ['Claude', CLAUDE_RUNTIME_CAPABILITIES, QUALIFIED_CLAUDE_VERSION, CLAUDE_ABSENT_ISOLATION_SOURCES],
-  ['Codex', CODEX_RUNTIME_CAPABILITIES, QUALIFIED_CODEX_VERSION, CODEX_ABSENT_ISOLATION_SOURCES],
-  ['dsh', DSH_RUNTIME_CAPABILITIES, QUALIFIED_DSH_VERSION, DSH_ABSENT_ISOLATION_SOURCES],
-  ['Grok', GROK_RUNTIME_CAPABILITIES, QUALIFIED_GROK_VERSION, GROK_ABSENT_ISOLATION_SOURCES],
-  ['Cursor', CURSOR_RUNTIME_CAPABILITIES, 'unqualified (fake-CLI)', {}],
-  ['OpenCode', OPENCODE_RUNTIME_CAPABILITIES, QUALIFIED_OPENCODE_VERSION, {}],
+  ['agy', AGY_RUNTIME_CAPABILITIES, MINIMUM_AGY_VERSION, AGY_ABSENT_ISOLATION_SOURCES],
+  ['Claude', CLAUDE_RUNTIME_CAPABILITIES, MINIMUM_CLAUDE_VERSION, CLAUDE_ABSENT_ISOLATION_SOURCES],
+  ['Codex', CODEX_RUNTIME_CAPABILITIES, MINIMUM_CODEX_VERSION, CODEX_ABSENT_ISOLATION_SOURCES],
+  ['dsh', DSH_RUNTIME_CAPABILITIES, MINIMUM_DSH_VERSION, DSH_ABSENT_ISOLATION_SOURCES],
+  ['Grok', GROK_RUNTIME_CAPABILITIES, MINIMUM_GROK_VERSION, GROK_ABSENT_ISOLATION_SOURCES],
+  ['Cursor', CURSOR_RUNTIME_CAPABILITIES, 'none (fake-CLI)', {}],
+  ['OpenCode', OPENCODE_RUNTIME_CAPABILITIES, MINIMUM_OPENCODE_VERSION, {}],
   ['Pi', PI_RUNTIME_CAPABILITIES, piPin, PI_ABSENT_ISOLATION_SOURCES],
   ['Pi (`durableLane`)', PI_DURABLE_RUNTIME_CAPABILITIES, piPin, PI_ABSENT_ISOLATION_SOURCES],
 ];
@@ -69,7 +69,7 @@ export function matrixTable() {
   return [
     row(['Capability', 'Wire field', ...COLUMNS.map(([name]) => name)]),
     row(['---', '---', ...COLUMNS.map(() => '---')]),
-    row(['Qualified version (PR CI)', '—', ...COLUMNS.map(([, , version]) => `\`${version}\``)]),
+    row(['Minimum version', '—', ...COLUMNS.map(([, , version]) => `\`${version}\``)]),
     ...ROWS.map(([label, field, read]) => row([label, `\`${field}\``, ...COLUMNS.map(([, capabilities, , absentSources]) => matrixCell(field, capabilities, absentSources, read))])),
   ].join('\n');
 }

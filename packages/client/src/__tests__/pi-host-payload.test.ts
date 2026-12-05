@@ -767,7 +767,7 @@ describe('official Pi in a host payload (sdkHelperHost + copyPiRuntimeAssets)', 
       // The default provider's models.json apiKey is pi's login (#345).
       expect(report.detect).toEqual({
         kind: 'available', version: '1.8.0', authPresent: true,
-        versionVerdict: { state: 'allow', qualifiedVersion: '1.8.0' },
+        versionVerdict: { state: 'allow', minimumVersion: '1.8.0' },
       });
       expect(report.pathPreserved).toBe(true);
       if (!background) {

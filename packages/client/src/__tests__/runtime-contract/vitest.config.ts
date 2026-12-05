@@ -7,8 +7,8 @@ import base from '../../../vitest.config';
 // run (`bun run test:runtime-contract`), never part of `bun run test`. It has
 // no skip-everything default: without a mode the run refuses to start.
 const mode = process.env.BYOK_RUNTIME_CONTRACT;
-if (mode !== 'qualified' && mode !== 'latest') {
-  throw new Error('BYOK_RUNTIME_CONTRACT must be qualified or latest; see docs/runtime-contract.md');
+if (mode !== 'minimum' && mode !== 'latest') {
+  throw new Error('BYOK_RUNTIME_CONTRACT must be minimum or latest; see docs/runtime-contract.md');
 }
 
 // Read before the shared globalSetup points TMPDIR at /tmp; see createSandbox.

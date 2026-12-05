@@ -6,7 +6,7 @@ import { managedBinaryPath, npmInstallInvocation, uninstallManagedRuntime, upgra
 import { runtimeUpgradeAdvice } from '../runtime/runtime-releases';
 import { managedRuntimeDirectory, resolveManagedRuntime } from '../adapters/managed-runtime-path';
 import { resolveRuntimeCommand } from '../adapters/runtime-executable';
-import { QUALIFIED_CLAUDE_VERSION } from '../adapters/claude/claude-version';
+import { MINIMUM_CLAUDE_VERSION } from '../adapters/claude/claude-version';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -57,10 +57,10 @@ set -eu
 [ "$2" = --prefix ]
 [ "$3" = "$PWD" ]
 [ "$4" = --ignore-scripts ]
-[ "$9" = @anthropic-ai/claude-code@${QUALIFIED_CLAUDE_VERSION} ]
+[ "$9" = @anthropic-ai/claude-code@latest ]
 mkdir -p node_modules/@anthropic-ai/claude-code/bin "$(dirname '${native}')"
 printf '#!/bin/sh\\nexit 23\\n' > node_modules/@anthropic-ai/claude-code/bin/claude.exe
-printf '#!/bin/sh\\nprintf "%%s\\\\n" "${QUALIFIED_CLAUDE_VERSION} (Claude Code)"\\n' > '${native}'
+printf '#!/bin/sh\\nprintf "%%s\\\\n" "${MINIMUM_CLAUDE_VERSION} (Claude Code)"\\n' > '${native}'
 chmod +x '${native}'
 `;
     await writeFile(npm, installScript, { mode: 0o700 });
@@ -68,26 +68,33 @@ chmod +x '${native}'
     const options = { installRoot: path.join(root, 'sdk'), runtimeId: 'claude' as const };
     expect(resolveManagedRuntime(options.installRoot, 'claude')).toBeUndefined();
     const first = await upgradeRuntime(options);
-    expect(first).toMatchObject({ kind: 'installed', version: QUALIFIED_CLAUDE_VERSION });
+    expect(first).toMatchObject({ kind: 'installed', version: MINIMUM_CLAUDE_VERSION });
     if (first.kind !== 'installed' && first.kind !== 'current') throw new Error('managed fixture did not install');
     expect(first.executable.endsWith(native)).toBe(true);
-    expect(await upgradeRuntime(options)).toEqual({ kind: 'current', version: QUALIFIED_CLAUDE_VERSION, executable: first.executable });
+    expect(await upgradeRuntime(options)).toEqual({ kind: 'current', version: MINIMUM_CLAUDE_VERSION, executable: first.executable });
+    // Newer latest releases (>= minimum) are installed and published atomically.
+    const newerVersion = '2.9.0';
+    await writeFile(npm, installScript.replace(`${MINIMUM_CLAUDE_VERSION} (Claude Code)`, `${newerVersion} (Claude Code)`));
+    const upgraded = await upgradeRuntime(options);
+    expect(upgraded).toMatchObject({ kind: 'installed', version: newerVersion });
+    if (upgraded.kind !== 'installed') throw new Error('managed fixture did not upgrade to newer latest');
     const pointer = path.join(managedRuntimeDirectory(options.installRoot, 'claude'), 'current.json');
     const current = resolveManagedRuntime(options.installRoot, 'claude');
-    expect(current).toMatchObject({ command: first.executable, version: QUALIFIED_CLAUDE_VERSION });
+    expect(current).toMatchObject({ command: upgraded.executable, version: newerVersion });
     const before = await readFile(pointer, 'utf8');
-    await writeFile(npm, installScript.replace(`${QUALIFIED_CLAUDE_VERSION} (Claude Code)`, '2.0.0 (Claude Code)'));
+    // A latest release below the minimum floor is refused before publish.
+    await writeFile(npm, installScript.replace(`${MINIMUM_CLAUDE_VERSION} (Claude Code)`, '2.0.0 (Claude Code)'));
     const empty = { ...options, installRoot: path.join(root, 'empty-sdk') };
     expect(await upgradeRuntime(empty)).toEqual({ kind: 'failed', reason: 'version_mismatch' });
     expect(resolveManagedRuntime(empty.installRoot, 'claude')).toBeUndefined();
-    await writeFile(first.executable, `#!/bin/sh\n[ "$1" = --version ] || exit 17\nprintf '%s\\n' '${QUALIFIED_CLAUDE_VERSION} (Claude Code)'\n`);
+    await writeFile(upgraded.executable, `#!/bin/sh\n[ "$1" = --version ] || exit 17\nprintf '%s\\n' '${newerVersion} (Claude Code)'\n`);
     await writeFile(npm, '#!/bin/sh\nexit 19\n');
     expect(await upgradeRuntime(options)).toEqual({ kind: 'failed', reason: 'install_failed' });
     expect(await readFile(pointer, 'utf8')).toBe(before);
-    expect(await readFile(first.executable, 'utf8')).toContain(QUALIFIED_CLAUDE_VERSION);
+    expect(await readFile(upgraded.executable, 'utf8')).toContain(newerVersion);
     expect(resolveRuntimeCommand(undefined, () => ({ command: 'claude', source: 'path' as const }), () =>
-      resolveManagedRuntime(options.installRoot, 'claude'))).toMatchObject({ source: 'managed', bin: { command: first.executable } });
-    await rm(first.executable);
+      resolveManagedRuntime(options.installRoot, 'claude'))).toMatchObject({ source: 'managed', bin: { command: upgraded.executable } });
+    await rm(upgraded.executable);
     expect(() => resolveManagedRuntime(options.installRoot, 'claude')).toThrow('managed runtime installation is unusable');
   });
 });
@@ -149,15 +156,23 @@ describe('managed runtime uninstall', () => {
 });
 
 describe('runtime upgrade advice', () => {
-  it('requires an upgrade when a proven ACP floor refuses the version', () => {
-    expect(runtimeUpgradeAdvice('opencode', '1.18.34', '1.18.35')).toMatchObject({ state: 'required', minimumVersion: '1.18.35' });
+  it('requires an upgrade when a minimum floor refuses the version', () => {
+    expect(runtimeUpgradeAdvice('opencode', '1.18.34', '1.18.35')).toEqual({
+      state: 'required',
+      installedVersion: '1.18.34',
+      minimumVersion: '1.18.35',
+      command: "upgradeRuntime({ installRoot, runtimeId: 'opencode' })",
+    });
+    expect(runtimeUpgradeAdvice('claude', '2.1.100 (Claude Code)', MINIMUM_CLAUDE_VERSION)).toEqual({
+      state: 'required',
+      installedVersion: '2.1.100',
+      minimumVersion: MINIMUM_CLAUDE_VERSION,
+      command: "upgradeRuntime({ installRoot, runtimeId: 'claude' })",
+    });
   });
-  it('offers an upgrade at the floor and below the qualified version, including allow-policy Claude', () => {
-    expect(runtimeUpgradeAdvice('opencode', '2.0.26')).toMatchObject({ state: 'available' });
-    expect(runtimeUpgradeAdvice('claude', '2.1.100 (Claude Code)')).toMatchObject({ state: 'available', qualifiedVersion: QUALIFIED_CLAUDE_VERSION });
-  });
-  it('omits an upgrade at and above the qualified version', () => {
-    expect(runtimeUpgradeAdvice('claude', QUALIFIED_CLAUDE_VERSION)).toBeUndefined();
+  it('omits upgrade advice when no floor refusal is present', () => {
+    expect(runtimeUpgradeAdvice('opencode', '2.0.26')).toBeUndefined();
+    expect(runtimeUpgradeAdvice('claude', MINIMUM_CLAUDE_VERSION)).toBeUndefined();
     expect(runtimeUpgradeAdvice('claude', '99.1.0 (Claude Code)')).toBeUndefined();
   });
   it.each([

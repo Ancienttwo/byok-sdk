@@ -35,8 +35,8 @@ jobs:
           echo "$RUNNER_TEMP/bun-darwin-aarch64" >> "$GITHUB_PATH"
       - run: bun ci
       - run: bun run build
-      - name: Install the qualified Codex CLI
-        run: node scripts/ci/runtime-contract-install.mjs codex qualified
+      - name: Install the minimum Codex CLI
+        run: node scripts/ci/runtime-contract-install.mjs codex minimum
       - name: Install native Host tools and Chrome for Testing
         shell: bash
         run: |
@@ -60,7 +60,7 @@ jobs:
         shell: bash
         env:
           BYOK_HOST_TOOLSET_QUALIFICATION: '1'
-          BYOK_RUNTIME_CONTRACT: qualified
+          BYOK_RUNTIME_CONTRACT: minimum
           BYOK_RUNTIME_CONTRACT_TMP: ${{ runner.temp }}
         run: |
           echo "Tested SHA $(git rev-parse HEAD)"

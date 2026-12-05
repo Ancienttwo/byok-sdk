@@ -680,7 +680,7 @@ function assessReceipt(runtime: ContractRuntime, result: Awaited<ReturnType<type
 }
 
 export function defineMcpSearchProbes(options: ProbeOptions): void {
-  if (outputDir === undefined || contractMode() !== 'qualified') return;
+  if (outputDir === undefined || contractMode() !== 'minimum') return;
   const requested = process.env.BYOK_SEARCH_SCENARIOS;
   const selected = requested === '*' ? scenarios : requested?.split(',') ?? ['mixed'];
   if (selected.some(entry => !scenarios.includes(entry as Scenario))) throw new Error(`Unknown MCP search scenario: ${selected.join(', ')}`);

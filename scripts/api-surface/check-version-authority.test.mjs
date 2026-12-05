@@ -93,12 +93,12 @@ function makeRoot(t, {
     },
   }));
   for (const [file, definitions] of Object.entries({
-    'claude/claude-version.ts': { QUALIFIED_CLAUDE_VERSION: claude },
-    'codex/codex-version.ts': { QUALIFIED_CODEX_VERSION: codex },
-    'grok/grok-version.ts': { QUALIFIED_GROK_VERSION: '1.0.77' },
-    'antigravity/agy-version.ts': { QUALIFIED_AGY_VERSION: agy },
-    'dsh/dsh-version.ts': { QUALIFIED_DSH_VERSION: dsh },
-    'opencode/opencode-version.ts': { CONTRACT_OPENCODE_V1_VERSION: '1.19.5', QUALIFIED_OPENCODE_VERSION: '2.3.0' },
+    'claude/claude-version.ts': { MINIMUM_CLAUDE_VERSION: claude },
+    'codex/codex-version.ts': { MINIMUM_CODEX_VERSION: codex },
+    'grok/grok-version.ts': { MINIMUM_GROK_VERSION: '1.0.77' },
+    'antigravity/agy-version.ts': { MINIMUM_AGY_VERSION: agy },
+    'dsh/dsh-version.ts': { MINIMUM_DSH_VERSION: dsh },
+    'opencode/opencode-version.ts': { MINIMUM_OPENCODE_VERSION: '1.19.5', CONTRACT_OPENCODE_V2_VERSION: '2.3.0' },
   })) {
     const target = path.join(root, 'packages/client/src/adapters', file);
     mkdirSync(path.dirname(target), { recursive: true });
@@ -116,31 +116,31 @@ test('passes when README and spec agree with the release train', (t) => {
   assert.match(result.stdout, /release train 0\.12\.0 \(packages\/core\/package\.json\)$/m);
 });
 
-test('allows equal and newer qualified pins, and skips other policies and unsupported runtimes', (t) => {
+test('allows equal and newer minimum versions, and skips other policies and unsupported runtimes', (t) => {
   const result = runCheck(makeRoot(t));
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /SDK qualified versions meet the mapped OAR accepted and minimum versions/);
+  assert.match(result.stdout, /SDK minimum versions meet the mapped OAR accepted and minimum versions/);
 });
 
 for (const [runtime, drifted, policy, floor] of [
   ['agy', '1.5.9', 'accepted', '1.5.18'],
   ['dsh', '0.2.1-rc.4', 'minimum', '0.2.1-rc.5'],
 ]) {
-  test(`reports both versions when the ${runtime} pin is below the OAR ${policy} version`, (t) => {
+  test(`reports both versions when the ${runtime} minimum is below the OAR ${policy} version`, (t) => {
     const result = runCheck(makeRoot(t, { [runtime]: drifted }));
     assert.equal(result.status, 1);
-    assert.ok(result.stderr.includes(`${runtime} SDK qualified version ${drifted} is below OAR ${policy} version ${floor}`), result.stderr);
+    assert.ok(result.stderr.includes(`${runtime} SDK minimum version ${drifted} is below OAR ${policy} version ${floor}`), result.stderr);
   });
 }
 
-test('rejects qualified pins missing from the explicit OAR mapping', async (t) => {
+test('rejects minimum versions missing from the explicit OAR mapping', async (t) => {
   const errors = [];
   const mapping = {
     'claude-aimock': 'claude', 'codex-aimock': 'codex', 'grok-aimock': 'grok',
     'dsh-aimock': 'dsh', 'pi-rpc-minimum': 'pi', 'opencode-aimock': 'opencode1', 'opencode-cleanup': 'opencode2',
   };
   await checkOarVersions(errors, makeRoot(t), mapping);
-  assert.deepEqual(errors, ['agy: SDK qualified pin has no OAR runtime mapping']);
+  assert.deepEqual(errors, ['agy: SDK minimum version has no OAR runtime mapping']);
 });
 
 test('a stale README version on any published train package is reported with file:line', (t) => {
@@ -257,7 +257,7 @@ test('checkOarVersions accepts explicit scheme objects and rejects unknown schem
   });
   assert.equal(errors.length, 2);
   assert.match(errors[0], /OAR mapping opencode-cleanup: version scheme must be "semver" or "calver"/);
-  assert.match(errors[1], /opencode2: SDK qualified pin has no OAR runtime mapping/);
+  assert.match(errors[1], /opencode2: SDK minimum version has no OAR runtime mapping/);
 });
 
 function writeCursorAuthorityFixture(root, { version, researchFile, researchContent }) {
@@ -265,7 +265,7 @@ function writeCursorAuthorityFixture(root, { version, researchFile, researchCont
     const cursorVersionPath = path.join(root, 'packages/client/src/adapters/cursor/cursor-version.ts');
     mkdirSync(path.dirname(cursorVersionPath), { recursive: true });
     writeFileSync(path.join(path.dirname(cursorVersionPath), 'package.json'), '{"type":"module"}\n');
-    writeFileSync(cursorVersionPath, `export const QUALIFIED_CURSOR_VERSION = ${JSON.stringify(version)};\n`);
+    writeFileSync(cursorVersionPath, `export const MINIMUM_CURSOR_VERSION = ${JSON.stringify(version)};\n`);
   }
   if (researchFile !== undefined && researchContent !== undefined) {
     const researchPath = path.join(root, researchFile);
@@ -295,13 +295,13 @@ test('checkNonOarVersions fails closed on missing mapping, missing/uncited resea
   const research = 'docs/researches/2026-11-30-cursor-agent-macos-arm64.md';
   const authority = { scheme: 'calver', policy: 'accepted', version: '2026.11.22-e9042b2', research };
 
-  // Unmapped qualified non-OAR pin
+  // Unmapped non-OAR minimum version
   {
     const root = makeRoot(t);
     writeCursorAuthorityFixture(root, { version: '2026.11.22-e9042b2' });
     const errors = [];
     await checkNonOarVersions(errors, root, {});
-    assert.deepEqual(errors, ['cursor: SDK qualified pin has no non-OAR version authority mapping']);
+    assert.deepEqual(errors, ['cursor: SDK minimum version has no non-OAR version authority mapping']);
   }
 
   // Missing or mismatched scheme

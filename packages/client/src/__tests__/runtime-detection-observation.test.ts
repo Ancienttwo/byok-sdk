@@ -349,7 +349,7 @@ describe.skipIf(process.platform === 'win32')('observeAdmissionDetection (#2468)
     delegateAdmissionDetection(first, second);
     expect(() => delegateAdmissionDetection(second, first)).toThrow(TypeError);
     expect(() => delegateAdmissionDetection(first, first)).toThrow(TypeError);
-    const policy = { ...inner.descriptor.versionPolicy!, qualifiedVersion: '0.0.1' };
+    const policy = { ...inner.descriptor.versionPolicy!, minimumVersion: '0.0.1' };
     expect(() => delegateAdmissionDetection(decorate(inner, { ...inner.descriptor, versionPolicy: policy }), inner)).toThrow(TypeError);
     expect(() => delegateAdmissionDetection(decorate(inner, { ...inner.descriptor, platforms: [...inner.descriptor.platforms!, 'aix'] }), inner)).toThrow(TypeError);
   });
@@ -380,18 +380,20 @@ describe('one runtime detection authoring contract', () => {
     expect(JSON.stringify(results)).not.toContain(secret);
   });
 
-  it('validates the version verdict as the one warning authority', () => {
+  it('validates the version verdict as the one policy authority', () => {
     expect(validateRuntimeDetectResult({
-      kind: 'available', version: '2.0.0', versionVerdict: { state: 'warn', qualifiedVersion: '1.0.0' },
-    })).toEqual({ kind: 'available', version: '2.0.0', versionVerdict: { state: 'warn', qualifiedVersion: '1.0.0' } });
+      kind: 'available', version: '2.0.0', versionVerdict: { state: 'allow', minimumVersion: '1.0.0' },
+    })).toEqual({ kind: 'available', version: '2.0.0', versionVerdict: { state: 'allow', minimumVersion: '1.0.0' } });
     expect(validateRuntimeDetectResult({
       kind: 'available', version: '2.0.0',
-      versionVerdict: { state: 'block', qualifiedVersion: '1.0.0', matched: '2.0.0' },
-    })).toEqual(expect.objectContaining({ versionVerdict: { state: 'block', qualifiedVersion: '1.0.0', matched: '2.0.0' } }));
+      versionVerdict: { state: 'block', minimumVersion: '1.0.0', matched: '2.0.0' },
+    })).toEqual(expect.objectContaining({ versionVerdict: { state: 'block', minimumVersion: '1.0.0', matched: '2.0.0' } }));
     for (const value of [
-      // A block names its match.
-      { kind: 'available', versionVerdict: { state: 'block', qualifiedVersion: '1.0.0' } },
-      { kind: 'available', versionVerdict: { state: 'invented', qualifiedVersion: '1.0.0' } },
+      // A block names its match, and allow forbids matched; warn is removed.
+      { kind: 'available', versionVerdict: { state: 'block', minimumVersion: '1.0.0' } },
+      { kind: 'available', versionVerdict: { state: 'allow', minimumVersion: '1.0.0', matched: '1.0.0' } },
+      { kind: 'available', versionVerdict: { state: 'warn', minimumVersion: '1.0.0' } },
+      { kind: 'available', versionVerdict: { state: 'invented', minimumVersion: '1.0.0' } },
     ]) {
       expect(() => validateRuntimeDetectResult(value)).toThrow('invalid runtime detection result');
     }

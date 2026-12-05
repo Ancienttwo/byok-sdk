@@ -49,7 +49,7 @@ import { resolveRuntimeApiKey } from '../resolve-runtime-api-key.js';
 import { PI_PROVIDER_ENV_KEYS } from '../pi/pi-provider-env.generated.js';
 import { servedModelName } from '../served-model.js';
 import { CLAUDE_VERSION_POLICY, claudeVersionToken } from './claude-version.js';
-import { resolveRuntimeVersionPolicy, runtimeVersionDetectionFields } from '../../runtime-version-policy.js';
+import { resolveRuntimeVersionPolicy, runtimeVersionDetectionFields, runtimeVersionFloorRefusal } from '../../runtime-version-policy.js';
 
 
 /** Bounds a hung `claude --version` so it cannot block daemon startup or a task offer. */
@@ -345,6 +345,9 @@ export class ClaudeAdapter implements RuntimeAdapter {
       const probe = await probeRuntimeVersion(invocation.command, claudeProbeTimeouts.of(this).version, env, invocation.args, signal);
       if (probe.kind !== 'available') return probe;
       const version = probe.stdout.trim();
+      const token = claudeVersionToken(version);
+      const floorRefusal = runtimeVersionFloorRefusal(this.effectiveVersionPolicy, token);
+      if (floorRefusal !== undefined) return floorRefusal;
       let authPresent: boolean | undefined;
       if (checkAuth) {
         const auth = await this.#readAuthStatus(invocation, env, undefined, signal);
@@ -355,7 +358,7 @@ export class ClaudeAdapter implements RuntimeAdapter {
         kind: 'available', version, ...(authPresent === undefined ? {} : { authPresent }),
         sessionCapabilities: { ...claudeSessionCapabilities(), steer: this.descriptor.capabilities.steer },
         ...runtimeExecutableFields(resolved, invocation.executable),
-        ...runtimeVersionDetectionFields(this.effectiveVersionPolicy, claudeVersionToken(version)),
+        ...runtimeVersionDetectionFields(this.effectiveVersionPolicy, token),
       }, invocation);
     } catch (error) {
       signal?.throwIfAborted();

@@ -84,6 +84,8 @@ export function runtimeUnavailableForDetection(
       return { cause: 'platform_unsupported' };
     case 'agent_user_context_unavailable':
       return { cause: 'agent_user_context_unavailable' };
+    case 'version_unsupported':
+      return { cause: 'version_blocked' };
     case 'runtime_environment_unavailable':
       return { cause: 'environment_unavailable', code: result.code };
   }

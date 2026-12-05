@@ -7,7 +7,7 @@ import { ClaudeAdapter, type ClaudeAdapterOptions } from '../../adapters/claude/
 import { ClaudeStreamSession } from '../../adapters/claude/stream-session';
 import { sessionCredentialRedactor } from '../../runtime/claude-session-runtime';
 import { memoryClaude } from '../fixtures/memory-claude';
-import { QUALIFIED_CLAUDE_VERSION } from '../../adapters/claude/claude-version';
+import { MINIMUM_CLAUDE_VERSION } from '../../adapters/claude/claude-version';
 import { CLAUDE_ABSENT_ISOLATION_SOURCES } from '../../adapters/claude/claude-capabilities';
 import { objectRecord } from '../../adapters/shared-rules';
 import { createAutoToolAuthorizationGate } from '../../tool-authorization';
@@ -26,7 +26,7 @@ const CLAUDE_BYOK = { providerId: 'anthropic', resolveKey: async () => CLAUDE_KE
 const CLAUDE_TARGET = { lane: 'harness', harnessId: 'claude', selection: { mode: 'byok', providerId: CLAUDE_BYOK.providerId, modelId: CLAUDE_MODEL } } as const;
 
 import { defineMcpSearchProbes } from './mcp-search-probe';
-const target = contractTarget('claude', QUALIFIED_CLAUDE_VERSION);
+const target = contractTarget('claude', MINIMUM_CLAUDE_VERSION);
 const resolveBin = () => ({ command: target.bin, source: 'env' as const });
 const adapter = (options: ClaudeAdapterOptions = {}) => new ClaudeAdapter({ resolveBin, byok: CLAUDE_BYOK, ...options });
 const PROJECT_MARKER = 'BYOK-CONTRACT-CLAUDE-PROJECT-3a9d';
@@ -122,7 +122,7 @@ async function turn(mode: 'inherit' | 'excluded', agentStyle = false) {
     await fs.writeFile(path.join(box.root, 'CLAUDE.md'), `# Ancestor\n\n${ANCESTOR_MARKER}\n`);
     const nativeToolResults: Record<string, unknown>[] = [];
     const options: ClaudeAdapterOptions = mode === 'excluded' ? { agentUserContext: 'excluded', agentSessionPersistence: 'disabled' } : {};
-    if (target.mode === 'qualified' && mode === 'excluded' && !agentStyle) options.spawnFn = captureToolResults(nativeToolResults);
+    if (target.mode === 'minimum' && mode === 'excluded' && !agentStyle) options.spawnFn = captureToolResults(nativeToolResults);
     const events = await runTurn(adapter(options), 'Call the submit_result tool, then finish.', {
       workspaceDir: box.workspace, agentHome: box.workspace, env: runtimeEnv(box.home, config, provider.origin, recorder.env),
       mcpServers: { host },
@@ -179,7 +179,7 @@ const descriptor = adapter({ agentUserContext: 'excluded', agentSessionPersisten
 
 defineRuntimeContract(`claude runtime contract (${target.mode} ${target.expectedVersion})`, descriptor, {
   'detect.version': check(async () => {
-    expectDetectedVersion(await detectWith(adapter(), await detectEnv('claude-version')), target, identifies, false);
+    expectDetectedVersion(await detectWith(adapter(), await detectEnv('claude-version')), target, identifies);
   }),
   'detect.auth.absent': check(async () => {
     expectAuth(await detectWith(adapter(), await detectEnv('claude-auth-absent')), false);
@@ -202,7 +202,7 @@ defineRuntimeContract(`claude runtime contract (${target.mode} ${target.expected
     const { calls, events, nativeToolResults } = await excluded();
     expect(events.at(-1)?.type).toBe('turn_end');
     expect(calls).toEqual([expect.objectContaining({ name: 'submit_result', arguments: { summary: 'runtime contract' } })]);
-    if (target.mode !== 'qualified') return;
+    if (target.mode !== 'minimum') return;
     const result = events.find(event => event.type === 'tool_result' && event.mcp?.server === 'host' && event.mcp.tool === 'submit_result');
     if (result?.type !== 'tool_result' || result.toolCallId === undefined) throw new Error('Missing correlated host.submit_result tool_result');
     const native = nativeToolResults.find(block => block.tool_use_id === result.toolCallId);

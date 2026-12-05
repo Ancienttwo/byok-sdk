@@ -1165,6 +1165,7 @@ export interface PresenceHarnessFact {
     readonly capabilities: PresenceRuntimeCapabilities;
     readonly versionPolicy?: {
         readonly state: 'allow' | 'warn' | 'block';
+        readonly minimumVersion?: string;
         readonly qualifiedVersion?: string;
     };
 }
