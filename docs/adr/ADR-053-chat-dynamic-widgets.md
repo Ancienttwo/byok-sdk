@@ -311,7 +311,7 @@ interface FinanceSnapshotMap {
   metric_compare:  { asOf: ISODate; currency: CurrencyCode; unit: AmountUnit; reportKind: ReportKind; current: Period; previous: Period | null; metrics: Metric[]; values: Record<MetricId, { current: number | null; previous: number | null }> };
   statement_chart: { asOf: ISODate; currency: CurrencyCode; unit: AmountUnit; reportKind: Exclude<ReportKind, 'ratios'>; metrics: Metric[]; periods: (Period & { metrics: Record<MetricId, number | null> })[] };
   price_chart:     { asOf: ISODate; currency: CurrencyCode; points: [ISODate, number][] };
-  price_trend:     { asOf: ISODate; currency: CurrencyCode; bars: { date: ISODate; open: number | null; high: number | null; low: number | null; close: number; volume: number | null }[]; movingAverages: { window: number; values: (number | null)[] }[] };
+  price_trend:     { asOf: ISODate; currency: CurrencyCode; bars: { date: ISODate; open: number | null; high: number | null; low: number | null; close: number; volume: number | null }[] };  // ADR-061 D5: OHLCV only; overlay and indicator are props
   relative_trend:  { asOf: ISODate; dates: ISODate[]; series: { name: string; role: 'subject' | 'benchmark'; values: (number | null)[] }[] };
   financial_trend: { asOf: ISODate; currency: CurrencyCode; periods: { periodEnd: ISODate; revenue: number | null; parentNetIncome: number | null }[] };
   shareholding:    { asOf: ISODate; holders: { name: string; heldPercent: number; heldShares: number }[]; totalHolders: number; freeFloatPercent?: number };

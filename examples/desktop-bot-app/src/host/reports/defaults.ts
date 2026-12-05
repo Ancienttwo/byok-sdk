@@ -108,7 +108,6 @@ export function financeEvidence(item: FinanceItem): ReportEvidenceNumber[] {
       break;
     case 'price_trend':
       for (const bar of item.snapshot.bars) for (const value of [bar.open, bar.high, bar.low, bar.close, bar.volume]) plain(value);
-      for (const average of item.snapshot.movingAverages) average.values.forEach(plain);
       break;
     case 'relative_trend':
       for (const series of item.snapshot.series) series.values.forEach(plain);

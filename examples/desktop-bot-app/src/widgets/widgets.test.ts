@@ -160,6 +160,8 @@ describe('arguments', () => {
     ['a finance widget without snapshotRef', { component: 'price_chart', props: {} }, ['/snapshotRef type']],
     ['a base widget with snapshotRef', { component: 'text', props: { markdown: '' }, snapshotRef: ref }, ['/snapshotRef additionalProperties']],
     ['a number in finance props', { component: 'price_chart', props: { price: 1 }, snapshotRef: ref }, ['/props/price additionalProperties']],
+    ['an indicator price_trend does not draw', { component: 'price_trend', props: { indicator: 'cci' }, snapshotRef: ref }, ['/props/indicator enum']],
+    ['an indicator on another chart', { component: 'price_chart', props: { indicator: 'macd' }, snapshotRef: ref }, ['/props/indicator additionalProperties']],
     ['a padded replaces id', { component: 'text', props: { markdown: '' }, replaces: 'w05' }, ['/replaces pattern']],
     ['an overlong metric ID', { component: 'metric_compare', props: { metrics: ['roe', 'x'.repeat(65)] }, snapshotRef: ref }, ['/props/metrics/1 maxLength']],
     ['a repeated metric ID', { component: 'metric_compare', props: { metrics: ['roe', 'roe'] }, snapshotRef: ref }, ['/props/metrics/1 duplicate']],
@@ -236,13 +238,8 @@ describe('snapshots', () => {
     ['a series over 250 points', 'change_list', {
       asOf, items: [{ code: '', name: '', changePercent: null, note: '', series: Array.from({ length: 251 }, () => 1) }],
     }, ['/items/0/series maxItems']],
-    ['a moving average that does not line up', 'price_trend', { ...priced, bars: [bar], movingAverages: [{ window: 5, values: [] }] }, ['/movingAverages/0/values misaligned']],
-    ['a gap after the warm-up', 'price_trend', {
-      ...priceTrend, movingAverages: [{ window: 2, values: priceTrend.bars.map((_, index) => index < 2 ? null : 1) }],
-    }, ['/movingAverages/0/values/1 gap']],
-    ['five moving averages plus close', 'price_trend', {
-      ...priceTrend, movingAverages: Array.from({ length: 5 }, () => priceTrend.movingAverages[0]),
-    }, ['/movingAverages maxItems']],
+    // ADR-061 D5: the chart computes its indicators, so the snapshot holds OHLCV only.
+    ['precomputed moving averages', 'price_trend', { ...priceTrend, movingAverages: [] }, ['/movingAverages additionalProperties']],
     ['a relative series that does not line up', 'relative_trend', withSeries([1]), ['/series/0/values misaligned']],
     ['a relative series without a base', 'relative_trend', withSeries(relativeTrend.dates.map((_, index) => index === 0 ? null : 1)), ['/series/0/values/0 base']],
     ['periods out of order', 'financial_trend', { ...priced, periods: [period('2025-12-31'), period('2024-12-31')] }, ['/periods/1/periodEnd order']],

@@ -22,3 +22,9 @@ const CLASSES: Readonly<Record<PriceConvention, Readonly<Record<PriceDirection, 
 export function priceClass(direction: PriceDirection, locale: RoleLocale, override?: PriceConvention): string {
   return CLASSES[override ?? LOCALE_CONVENTIONS[locale]][direction];
 }
+
+/** The fill and stroke classes of a price move, for drawn marks such as candles. Same convention as `priceClass`. */
+export function priceMarkClass(direction: PriceDirection, locale: RoleLocale, override?: PriceConvention): string {
+  const color = priceClass(direction, locale, override).replace(/^text-/, "");
+  return `fill-${color} stroke-${color}`;
+}

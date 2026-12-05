@@ -6,6 +6,12 @@
       "version": "0.1.0",
       "path": "ext/byok-nsh-adapter",
       "module": "byok-nsh-adapter"
+    },
+    {
+      "name": "nsh-kline",
+      "version": "0.1.0",
+      "path": "../native/nsh-kline",
+      "module": "nsh-kline"
     }
   ]
 }

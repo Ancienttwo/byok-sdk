@@ -83,14 +83,6 @@ function bars(seed: number, length: number, start: number, volatility: number, d
   });
 }
 
-function average(values: readonly number[], window: number) {
-  return {
-    window,
-    values: values.map((_, index) => index < window - 1 ? null
-      : round(values.slice(index - window + 1, index + 1).reduce((sum, value) => sum + value, 0) / window)),
-  };
-}
-
 function spark(seed: number, start: number, drift: number): number[] {
   const random = rng(seed);
   let last = start;
@@ -162,7 +154,7 @@ const C_TREND = call('get_financial_trend', { code: 'HBLH', years: 5 }, { trend:
 
 const BARS_INPUT = { code: 'HBLH', start: HBLH[0]!.date, end: END, adjust: 'forward' };
 const closes = { asOf: END, currency: 'HKD', points: HBLH.map(bar => [bar.date, bar.close] as [string, number]) };
-export const priceTrend = { asOf: END, currency: 'HKD', bars: HBLH_120, movingAverages: [average(CLOSES, 5), average(CLOSES, 20)] };
+export const priceTrend = { asOf: END, currency: 'HKD', bars: HBLH_120 };
 const C_BARS_TREND = call('get_daily_bars', { ...BARS_INPUT, start: HBLH_120[0]!.date, view: 'trend' }, { trend: priceTrend });
 const C_BARS_SERIES = call('get_daily_bars', BARS_INPUT, { series: closes });
 
@@ -620,6 +612,8 @@ export const ADDED: readonly AcceptedFixture[] = [
     ...statement,
     periods: [statement.periods[0]!, { ...statement.periods[1]!, periodEnd: FY2025.periodEnd, periodType: 'H1' }],
   }, 'w48'),
+  // ADR-061 D5: the Bot picks the chart's indicators in props; the snapshot stays OHLCV.
+  fromSnapshot('price_trend with bollinger and macd', { ...trendArgs, props: { overlay: 'boll', indicator: 'macd' } }, priceTrend, 'w49'),
 ];
 
 function invalidSnapshot(name: string, args: FinanceModelArgs, payload: unknown, ...pointers: string[]): RefusedFixture {

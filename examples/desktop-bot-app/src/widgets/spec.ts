@@ -343,15 +343,9 @@ export const FINANCE_SNAPSHOTS = {
     bars: z.array(z.strictObject({
       date: isoDate, open: nullableNumber, high: nullableNumber, low: nullableNumber, close: z.number(), volume: count.nullable(),
     })).min(1).max(L.seriesPoints),
-    // The close line is one of the chart's series.
-    movingAverages: z.array(z.strictObject({ window: z.int().min(2), values: seriesValues })).max(L.seriesPerChart - 1),
+    // OHLCV only: the chart computes its indicators from the bars (ADR-061 D5).
   }).superRefine((snapshot, ctx) => {
     ordered(ctx, snapshot.bars.map(bar => bar.date), 'strictly ascending', index => ['bars', index, 'date']);
-    snapshot.movingAverages.forEach(({ window, values }, index) => {
-      aligned(ctx, values, snapshot.bars.length, ['movingAverages', index, 'values']);
-      const gap = values.findIndex((value, at) => value === null && at >= window - 1);
-      if (gap !== -1) rule(ctx, ['movingAverages', index, 'values', gap], 'gap', 'Only the first window - 1 values may be null');
-    });
   }),
   relative_trend: z.strictObject({
     ...dated,
@@ -438,7 +432,16 @@ export const FINANCE_PROPS = {
   }).superRefine((props, ctx) => unique(ctx, props.metrics, index => ['metrics', index])),
   statement_chart: financeCommon,
   price_chart: financeCommon,
-  price_trend: financeCommon,
+  // The indicators that the chart computes from the bars (ADR-061 D5).
+  price_trend: z.strictObject({
+    ...common,
+    overlay: z.enum(['ma', 'ema', 'boll', 'none']).optional().describe(
+      'price_trend only: the line drawn over the candles: ma (5, 10, 20, 60; the default), ema (6, 12, 20), boll (20, 2) or none.',
+    ),
+    indicator: z.enum(['none', 'macd', 'rsi', 'kdj']).optional().describe(
+      'price_trend only: the indicator pane under the volume: none (the default), macd (12, 26, 9), rsi (6, 12, 24) or kdj (9, 3, 3).',
+    ),
+  }),
   relative_trend: financeCommon,
   financial_trend: financeCommon,
   shareholding: financeCommon,
@@ -498,7 +501,7 @@ function catalogOf<Args extends ModelArgs>(components: readonly Component[]): Ca
       ...envelope,
       replaces: envelope.replaces.describe('The id of an existing widget of the same component to update in place.'),
       component: z.enum(components.map(({ name }) => name)),
-      props: z.union(propsBranches).describe(`The props of the chosen component; each schema is titled with its components.${finance.length === 0 ? '' : ` Snapshot-bound components (those taking snapshotRef) have no asOf and no figures: their date and figures come from the snapshot. Only metric_compare takes props.metrics (${L.compareMetrics.min} to ${L.compareMetrics.max} unique metric id strings from the snapshot); all other snapshotRef components take only optional title, code, size, layout (never metrics or asOf).`}`),
+      props: z.union(propsBranches).describe(`The props of the chosen component; each schema is titled with its components.${finance.length === 0 ? '' : ` Snapshot-bound components (those taking snapshotRef) have no asOf and no figures: their date and figures come from the snapshot. Only metric_compare takes props.metrics (${L.compareMetrics.min} to ${L.compareMetrics.max} unique metric id strings from the snapshot); price_trend also takes optional overlay and indicator; all other snapshotRef components take only optional title, code, size, layout (never metrics or asOf).`}`),
       ...(finance.length === 0 ? {} : {
         snapshotRef: snapshotRef.optional().describe(
           `Where the figures come from: the exact server, tool and input of a data tool call made earlier in this task, and an optional JSON Pointer into its result. Required for ${finance.join(', ')}; not allowed for any other component.`,
