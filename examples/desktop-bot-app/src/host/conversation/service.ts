@@ -85,6 +85,7 @@ export class ConversationService {
   readonly #agentHomes: string;
   readonly #checkToolsets: CheckToolsets;
   readonly #archived: (botId: string) => Promise<void>;
+  readonly #deviceName: string;
   readonly #queuedCards: () => ReadonlySet<string>;
   readonly #watchFacts?: () => WatchFacts;
 
@@ -101,6 +102,8 @@ export class ConversationService {
     hasResources: (botId: string) => boolean;
     /** After a Bot's archive committed: its Host-side leftovers go (the external-operations session, profile and screenshots). */
     archived: (botId: string) => Promise<void>;
+    /** The computer's name, which {@link BoardView} carries. */
+    deviceName: string;
     /** The confirmed browser and desktop cards that wait behind another card of their session (ADR-058 D6). */
     queuedCards: () => ReadonlySet<string>;
     /** The same Host watch facts K8 reads (ADR-059 D7). */
@@ -110,6 +113,7 @@ export class ConversationService {
     this.#queuedCards = options.queuedCards;
     this.#hasResources = options.hasResources;
     this.#archived = options.archived;
+    this.#deviceName = options.deviceName;
     this.#pendingApprovals = options.pendingApprovals;
     this.#changed = options.changed;
     this.#agentHomes = options.agentHomes;
@@ -219,6 +223,7 @@ export class ConversationService {
       ...(selected ? { bot: { botId: selected.id, groups: groupThreads(index.threads(selected.id)) } } : {}),
       ...(view ? { thread: view } : {}),
       busy: bots.some(bot => bot.state === 'working' || bot.state === 'profile_updating' || bot.state === 'runtime_unavailable'),
+      deviceName: this.#deviceName,
     };
   }
 
@@ -506,8 +511,8 @@ export class ConversationService {
     const intent = this.#conversation.bot.core.intent(turnId);
     if (!intent) return undefined;
     const task = await this.#server.tasks.get(intent.taskId);
-    if (task?.result === undefined) return undefined;
-    const terminal = { ...(task.result.reason === undefined ? {} : { reason: task.result.reason }), at: Date.parse(task.updatedAt) };
+    if (task?.result === undefined || task.terminalAt === undefined) return undefined;
+    const terminal = { ...(task.result.reason === undefined ? {} : { reason: task.result.reason }), at: Date.parse(task.terminalAt) };
     this.#terminals.set(turnId, terminal);
     return terminal;
   }

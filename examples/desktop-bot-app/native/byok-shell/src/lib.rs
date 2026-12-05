@@ -41,7 +41,8 @@ pub use power::{
     LinuxInhibitBackend, PowerError, SystemKeepAwakeBackend, select_linux_backend,
 };
 pub use recovery::{
-    MovedEntry, RecoveryError, RestoreSuccess, ShellView, SnapshotInfo, SnapshotVersionView,
+    AsideSet, MovedEntry, RecoveryError, RestoreSuccess, ShellView, SnapshotInfo, SnapshotStatus,
+    SnapshotVersionView,
     StartFreshSuccess, host_is_stopped, run_restore, run_snapshot, run_snapshot_status,
     run_start_fresh, shell_restore, shell_start_fresh, shell_state,
 };

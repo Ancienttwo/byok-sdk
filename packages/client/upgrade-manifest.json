@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "0ac235e11c15125f77f2b95a90f93dc8fbc4770e649f74803f59ea7a05a43bd2"
+    "snapshotSha256": "18eb5e9089392519d0ccf3787c941a684e971117b1898629f6104bb5b8e56620"
   },
   "configFields": {
     "status": "tracked",
@@ -633,6 +633,15 @@
       "items": [
         "export:@byok-sdk/keys/pi-catalog#PI_MODEL_CATALOG_PI_AI_VERSION",
         "store:pi-durable"
+      ]
+    },
+    {
+      "id": "server-task-terminal-at",
+      "impact": "additive",
+      "summary": "@byok-sdk/server TaskSnapshot.terminalAt is the attempt's write-once terminal time (first entry into Complete, Failed or Cancelled), absent until then and for attempts stored before it was recorded. Read it as the task's end time; updatedAt keeps moving with later record writes.",
+      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2704",
+      "items": [
+        "export:@byok-sdk/server#TaskSnapshot"
       ]
     }
   ],
@@ -2419,6 +2428,11 @@
       "item": "export:@byok-sdk/protocol/watch#watchLocalDate",
       "change": "added",
       "entry": "watch-protocol-contract"
+    },
+    {
+      "item": "export:@byok-sdk/server#TaskSnapshot",
+      "change": "changed",
+      "entry": "server-task-terminal-at"
     },
     {
       "item": "export:@byok-sdk/watch-worker#JsonNumberSourceSpec",

@@ -3,7 +3,7 @@ import { BridgeError } from '../../bridge/protocol.ts';
 import type { ActivityMethods } from '../../bridge/domains/activity.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
 import type { InlineApproval, PendingApprovals } from '../task-links.ts';
-import { activityCard, foldApprovals, inlineApprovals, pendingApprovals } from './cards.ts';
+import { activityCard, foldApprovals, inlineApprovals, pendingApprovals, taskTimes } from './cards.ts';
 
 /** How many tasks `activity.cards` lists; the oldest leaves the list, and stops being followed, first. */
 const TRACKED_LIMIT = 50;
@@ -62,8 +62,12 @@ export async function createActivityDomain(context: HostContext): Promise<HostDo
     }
   })().catch(fail);
 
-  const card = async (taskId: string, owners = tasks.owners()) =>
-    activityCard(taskId, await server.tasks.activity(taskId), await server.tasks.approvalTimeline(taskId), owners.get(taskId));
+  const card = async (taskId: string, owners = tasks.owners()) => {
+    const [activity, approvalTail, record] = await Promise.all([
+      server.tasks.activity(taskId), server.tasks.approvalTimeline(taskId), server.tasks.get(taskId),
+    ]);
+    return activityCard(taskId, activity, approvalTail, owners.get(taskId), taskTimes(record));
+  };
   // The per-Bot counts read the tracked tasks, the same set `activity.cards` lists, and fold each with the cards' rule.
   tasks.bindApprovals(async (): Promise<PendingApprovals> => {
     const owners = tasks.owners();

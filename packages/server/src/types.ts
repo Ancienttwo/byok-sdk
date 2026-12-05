@@ -465,6 +465,12 @@ export interface TaskSnapshot {
    */
   createdAt: string;
   updatedAt: string;
+  /**
+   * When the attempt first reached a terminal status (complete, failed or
+   * cancelled). Written once: later record updates move `updatedAt`, never
+   * this, so it is the task's end time.
+   */
+  terminalAt?: string;
   result?: TaskResult;
   /**
    * M5 (approval targeting, docs/protocol.md §5.3): the daemon-reported

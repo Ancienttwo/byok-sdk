@@ -19,6 +19,8 @@ export interface BoardView {
   readonly thread?: ThreadView;
   /** Some Bot has open work or a profile catching up: the renderer reads again while this holds. */
   readonly busy: boolean;
+  /** The computer the Host runs on, by its network name without `.local` (#2704: Activity's device card). */
+  readonly deviceName: string;
 }
 
 /** One Bot's memory (`bot.memory`): its Agent home's files and K8's dream record. `null` marks a value the Host cannot read. */
