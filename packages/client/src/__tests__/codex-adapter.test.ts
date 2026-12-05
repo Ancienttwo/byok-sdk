@@ -1161,6 +1161,78 @@ describe('Codex persistent app-server adapter', () => {
     const s = await open(adapter(), task, resources);
     await turn(s);
   });
+  it('projects turn/plan/updated notifications as update_plan tool_use/tool_result pairs (#2763)', async () => {
+    const resources = await ctx({
+      FAKE_CODEX_PLAN_UPDATES: JSON.stringify([
+        {
+          explanation: 'Break down the fix',
+          plan: [
+            { step: 'Read adapter', status: 'completed' },
+            { step: 'Project update_plan', status: 'inProgress' },
+            { step: 'Verify tests', status: 'pending' },
+          ],
+        },
+        { turnId: 'stale-turn', explanation: null, plan: [{ step: 'Stale', status: 'completed' }] },
+        { threadId: 'child-thread', turnId: 'child-turn', explanation: null, plan: [{ step: 'Child', status: 'completed' }] },
+        {
+          explanation: null,
+          plan: [
+            { step: 'Read adapter', status: 'completed' },
+            { step: 'Project update_plan', status: 'completed' },
+            { step: 'Verify tests', status: 'completed' },
+          ],
+        },
+      ]),
+    });
+    const s = await open(adapter(), task, resources);
+    const events = await turn(s);
+    const planEvents = events.filter((event) => (event.type === 'tool_use' || event.type === 'tool_result') && event.tool === 'update_plan');
+    expect(planEvents).toEqual([
+      {
+        type: 'tool_use',
+        tool: 'update_plan',
+        toolCallId: expect.stringMatching(/^codex:update_plan:\d+$/),
+        input: {
+          explanation: 'Break down the fix',
+          plan: [
+            { step: 'Read adapter', status: 'completed' },
+            { step: 'Project update_plan', status: 'in_progress' },
+            { step: 'Verify tests', status: 'pending' },
+          ],
+        },
+      },
+      {
+        type: 'tool_result',
+        tool: 'update_plan',
+        toolCallId: expect.stringMatching(/^codex:update_plan:\d+$/),
+        isError: false,
+        output: { status: 'completed' },
+      },
+      {
+        type: 'tool_use',
+        tool: 'update_plan',
+        toolCallId: expect.stringMatching(/^codex:update_plan:\d+$/),
+        input: {
+          plan: [
+            { step: 'Read adapter', status: 'completed' },
+            { step: 'Project update_plan', status: 'completed' },
+            { step: 'Verify tests', status: 'completed' },
+          ],
+        },
+      },
+      {
+        type: 'tool_result',
+        tool: 'update_plan',
+        toolCallId: expect.stringMatching(/^codex:update_plan:\d+$/),
+        isError: false,
+        output: { status: 'completed' },
+      },
+    ]);
+    const [u1, r1, u2, r2] = planEvents as Array<Extract<AgentEvent, { type: 'tool_use' | 'tool_result' }>>;
+    expect(u1!.toolCallId).toBe(r1!.toolCallId);
+    expect(u2!.toolCallId).toBe(r2!.toolCallId);
+    expect(u1!.toolCallId).not.toBe(u2!.toolCallId);
+  });
 });
 
 describe('CodexAdapter agentUserMcpServers (#935)', () => {
