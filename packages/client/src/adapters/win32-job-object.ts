@@ -84,11 +84,10 @@ export interface Win32JobObjectFailureInput {
 /**
  * Start-time precondition failure of the win32 job-object backstop.
  *
- * Module-local by design. `RuntimeExecutionFailure` is the adapter boundary's
- * terminal control value and is frozen, so it cannot carry `win32Code`; this
- * failure is a transport-level precondition that each client folds into its
- * OWN existing exit-error channel, which is what the adapter boundary already
- * classifies. Nothing new is exported from the package index.
+ * `RuntimeExecutionFailure` is the adapter boundary's terminal control value
+ * and is frozen, so it cannot carry `win32Code`; inside adapters this failure
+ * is folded into each client's own exit-error channel, while Host callers of
+ * {@link assignOwnedProcessToJob} catch it directly.
  */
 export class Win32JobObjectFailure extends Error {
   readonly step: Win32JobObjectStep;

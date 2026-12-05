@@ -388,6 +388,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       effects: new EffectsService({
         hostStorageRoot: options.hostStorageRoot, runner: options.effectsRunner, store: effectsStore, settings: effectsSettings,
         changed: options.onChanged,
+        ...(hosting?.daemon.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: hosting.daemon.nativeAssetRoot }),
       }),
       ...(watches ? { watches } : {}),
       changed: options.onChanged,

@@ -679,3 +679,10 @@ export type {
 
 export { OpenCodeAdapter, type OpenCodeAdapterOptions } from './adapters/opencode/opencode-adapter.js';
 export { CursorAdapter, type CursorAdapterOptions } from './adapters/cursor/cursor-adapter.js';
+
+// ADR-058 D5: Windows kill-on-close Job Object ownership for Host-spawned process trees (such as external-effect runners).
+export { assignOwnedProcessToJob, Win32JobObjectFailure } from './adapters/win32-job-object.js';
+export type {
+  AssignOwnedProcessToJobOptions, JobObjectBindings, OwnedTreeJob,
+  Win32Handle, Win32JobObjectFailureInput, Win32JobObjectStep,
+} from './adapters/win32-job-object.js';
