@@ -2,7 +2,7 @@ import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts
 import type { AmountUnit } from "../../../../../src/widgets/spec.ts";
 import { formatNumber } from "../../../i18n.ts";
 import { NO_VALUE } from "../noValue.ts";
-import type { PriceDirection } from "../../../ui/price.ts";
+import type { PriceDirection } from "../../../components/price.ts";
 import { LABELS } from "./labels.ts";
 
 type FigureValue = number | null | undefined;

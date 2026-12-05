@@ -460,7 +460,7 @@ test('verifyBundle rejects Gallery modules and text, openUrl outside src/links.t
     };
     const linksSource = 'import { openUrl } from "nsh";\nexport const open = (url: string) => openUrl(url);';
     const markdown = 'export const M = () => <TextView links="report" onLinkPress={open} />;';
-    write('import{openUrl as o}from"nsh";export const a=o;', { 'src/links.ts': linksSource, 'src/ui/MarkdownView.tsx': markdown });
+    write('import{openUrl as o}from"nsh";export const a=o;', { 'src/links.ts': linksSource, 'src/components/markdown-view.tsx': markdown });
     verifyBundle(bundle, { repoRoot: root, appDir: root });
 
     write('export const t="Foundations Gallery";', { 'App.tsx': 'export {};' });
@@ -473,43 +473,43 @@ test('verifyBundle rejects Gallery modules and text, openUrl outside src/links.t
     assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), /no sourcesContent/);
     write('export {};', { 'src/features/conversation/Composer.tsx': 'import { openUrl as go } from "nsh";\nexport const x = go;' });
     assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), /openUrl in src\/features\/conversation\/Composer\.tsx/);
-    write('export {};', { 'src/ui/MarkdownView.tsx': markdown.replace('"report"', '"open"') });
-    assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), /links="open" in src\/ui\/MarkdownView\.tsx/);
+    write('export {};', { 'src/components/markdown-view.tsx': markdown.replace('"report"', '"open"') });
+    assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), /links="open" in src\/components\/markdown-view\.tsx/);
 
     // ADR-055: the Copy button only writes the clipboard, and only the badge uses Notifications, each in its one module.
     const copyButton = 'import { Clipboard } from "nsh";\nexport const copy = (text: string) => Clipboard.writeText(text);';
     const badge = 'import { Notifications } from "nsh";\nexport const badge = (n: number) => Notifications.setBadge(n);';
-    write('export {};', { 'src/ui/CopyButton.tsx': copyButton, 'src/desktop.ts': badge });
+    write('export {};', { 'src/components/copy-button.tsx': copyButton, 'src/desktop.ts': badge });
     verifyBundle(bundle, { repoRoot: root, appDir: root });
     const rejects = (sources, pattern) => {
       write('export {};', sources);
       assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), pattern);
     };
     rejects({ 'src/features/settings/AgentsPanel.tsx': copyButton }, /import Clipboard in src\/features\/settings\/AgentsPanel\.tsx/);
-    rejects({ 'src/ui/CopyButton.tsx': copyButton.replace('writeText(text)', 'readText()') }, /Clipboard\.readText in src\/ui\/CopyButton\.tsx/);
-    rejects({ 'src/ui/CopyButton.tsx': copyButton.replace('{ Clipboard }', '{ Clipboard as C }') }, /: Clipboard in src\/ui\/CopyButton\.tsx/);
-    rejects({ 'src/ui/CopyButton.tsx': `${copyButton}\nexport const board = Clipboard;` }, /: Clipboard in src\/ui\/CopyButton\.tsx/);
+    rejects({ 'src/components/copy-button.tsx': copyButton.replace('writeText(text)', 'readText()') }, /Clipboard\.readText in src\/components\/copy-button\.tsx/);
+    rejects({ 'src/components/copy-button.tsx': copyButton.replace('{ Clipboard }', '{ Clipboard as C }') }, /: Clipboard in src\/components\/copy-button\.tsx/);
+    rejects({ 'src/components/copy-button.tsx': `${copyButton}\nexport const board = Clipboard;` }, /: Clipboard in src\/components\/copy-button\.tsx/);
     rejects({ 'src/store.ts': 'import * as nsh from "nsh";\nexport const x = nsh["Clipboard"];' }, /: Clipboard in src\/store\.ts/);
     rejects({ 'src/desktop.ts': badge.replace('setBadge(n)', 'show({ id: "a", title: "b" })') }, /Notifications\.show in src\/desktop\.ts/);
     rejects({ 'App.tsx': badge }, /import Notifications in App\.tsx/);
-    write('export {};', { 'src/ui/MarkdownView.tsx': markdown.replace('"report"', '{mode}') });
+    write('export {};', { 'src/components/markdown-view.tsx': markdown.replace('"report"', '{mode}') });
     assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), /links prop without a static value/);
     // A spread can supply links, alone or after links="report": a TextView needs links="report" after its last spread.
     const spreadOpen = 'import { TextView as T } from "nsh/base";\nexport const M = () => <T {...{ links: "open" as const }} />;';
-    write('export {};', { 'src/ui/MarkdownView.tsx': spreadOpen });
+    write('export {};', { 'src/components/markdown-view.tsx': spreadOpen });
     assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), /TextView spread without a later links="report"/);
-    write('export {};', { 'src/ui/MarkdownView.tsx': markdown.replace('links="report"', 'links="report" {...{ links: "open" as const }}') });
+    write('export {};', { 'src/components/markdown-view.tsx': markdown.replace('links="report"', 'links="report" {...{ links: "open" as const }}') });
     assert.throws(() => verifyBundle(bundle, { repoRoot: root, appDir: root }), /TextView spread without a later links="report"/);
-    write('export {};', { 'src/ui/MarkdownView.tsx': markdown.replace('links="report"', '{...rest} links="report"') });
+    write('export {};', { 'src/components/markdown-view.tsx': markdown.replace('links="report"', '{...rest} links="report"') });
     verifyBundle(bundle, { repoRoot: root, appDir: root });
 
     // A map's sourcesContent must be the file on disk under the app: lowered output cannot stand in for the source.
-    mkdirSync(join(root, 'app', 'src', 'ui'), { recursive: true });
-    writeFileSync(join(root, 'app', 'src', 'ui', 'MarkdownView.tsx'), markdown.replace('"report"', '"open"'));
-    write('export {};', { 'src/ui/MarkdownView.tsx': 'export const M = (p) => h(TextView, { links: p.mode });' });
+    mkdirSync(join(root, 'app', 'src', 'components'), { recursive: true });
+    writeFileSync(join(root, 'app', 'src', 'components', 'markdown-view.tsx'), markdown.replace('"report"', '"open"'));
+    write('export {};', { 'src/components/markdown-view.tsx': 'export const M = (p) => h(TextView, { links: p.mode });' });
     assert.throws(
       () => verifyBundle(bundle, { repoRoot: root, appDir: join(root, 'app') }),
-      /sourcesContent for src\/ui\/MarkdownView\.tsx differs from .*MarkdownView\.tsx/,
+      /sourcesContent for src\/components\/markdown-view\.tsx differs from .*markdown-view\.tsx/,
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -742,7 +742,7 @@ test('desktop CI workflow runs the full 3-OS S2.5 NSH verification and test lane
   );
 });
 
-// ADR-052 D6 / ADR-054: feature pages read semantic tokens through src/ui only.
+// ADR-052 D6: feature pages and app components read semantic tokens through the kit (src/ui) only.
 const STYLE_LITERALS = [
   { what: 'hex color', pattern: /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|(?=[0-9]{0,2}[a-fA-F])[0-9a-fA-F]{3})\b/ },
   { what: 'color function', pattern: /\b(?:rgba?|hsla?|oklch|oklab|lab|lch|color-mix)\(/ },
@@ -761,13 +761,15 @@ function withoutComments(source) {
   return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
 }
 
-test('nsh-app feature pages carry no color, radius or font-size literals', () => {
+test('nsh-app feature pages and app components carry no color, radius or font-size literals', () => {
   const appDir = new URL('../nsh-app/', import.meta.url);
   const files = [
     'App.tsx',
-    ...readdirSync(new URL('src/features/', appDir), { recursive: true })
-      .map((file) => `src/features/${String(file).replaceAll('\\', '/')}`)
-      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file)),
+    ...['features', 'components'].flatMap((dir) =>
+      readdirSync(new URL(`src/${dir}/`, appDir), { recursive: true })
+        .map((file) => `src/${dir}/${String(file).replaceAll('\\', '/')}`)
+        .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file)),
+    ),
   ];
   assert.ok(files.length > 10, 'expected the feature pages to be scanned');
   const found = [];
@@ -783,9 +785,10 @@ test('nsh-app feature pages carry no color, radius or font-size literals', () =>
   assert.deepEqual(found, []);
 });
 
-// ADR-054 D3 (#2703): the look is picked by platform only in src/ui/tokens.ts; src/desktop.ts picks the platform's
-// menu roles, tray icon, keycaps and main window title bar. No component, page or App.tsx reads `platform.os`.
-test('nsh-app reads platform.os only in src/ui/tokens.ts and src/desktop.ts', () => {
+// One look on every platform (src/ui/README.md): the kit reads `platform.os` only for the Windows CJK font
+// (src/ui/utils.tsx, ADR-052 D4); src/desktop.ts picks the platform's menu roles, tray icon, keycaps and main window
+// title bar. No component, page or App.tsx reads `platform.os`.
+test('nsh-app reads platform.os only in src/ui/utils.tsx and src/desktop.ts', () => {
   const appDir = new URL('../nsh-app/', import.meta.url);
   const files = [
     'App.tsx',
@@ -794,12 +797,12 @@ test('nsh-app reads platform.os only in src/ui/tokens.ts and src/desktop.ts', ()
       .filter((file) => /\.tsx?$/.test(file) && !/\.(test|fixture)\.tsx?$/.test(file)),
   ];
   const readers = files.filter((file) => /\bplatform\s*\.\s*os\b/.test(withoutComments(readFileSync(new URL(file, appDir), 'utf8'))));
-  assert.deepEqual(readers.sort(), ['src/desktop.ts', 'src/ui/tokens.ts']);
+  assert.deepEqual(readers.sort(), ['src/desktop.ts', 'src/ui/utils.tsx']);
 });
 
-// ADR-056 D8 invariant 1 and D9: model-written text has one look, so only src/ui/AiNarrative.tsx names the
+// ADR-056 D8 invariant 1 and D9: model-written text has one look, so only src/components/ai-narrative.tsx names the
 // `ai-narrative*` tokens. A page shows model text by composing `AiNarrative`, never by borrowing its colors.
-test('nsh-app names the ai-narrative tokens only in src/ui/AiNarrative.tsx', () => {
+test('nsh-app names the ai-narrative tokens only in src/components/ai-narrative.tsx', () => {
   const appDir = new URL('../nsh-app/', import.meta.url);
   const files = [
     'App.tsx',
@@ -807,6 +810,6 @@ test('nsh-app names the ai-narrative tokens only in src/ui/AiNarrative.tsx', () 
       .map((file) => `src/${String(file).replaceAll('\\', '/')}`)
       .filter((file) => /\.tsx?$/.test(file) && !/\.(test|fixture)\.tsx?$/.test(file)),
   ];
-  const readers = files.filter((file) => /\bai-narrative/.test(withoutComments(readFileSync(new URL(file, appDir), 'utf8'))));
-  assert.deepEqual(readers, ['src/ui/AiNarrative.tsx']);
+  const readers = files.filter((file) => /-ai-narrative/.test(withoutComments(readFileSync(new URL(file, appDir), 'utf8'))));
+  assert.deepEqual(readers, ['src/components/ai-narrative.tsx']);
 });

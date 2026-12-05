@@ -1,5 +1,5 @@
 import { describe, expect, open, test, type App } from "nsh/test";
-import config from "../../../../nsh.json";
+import { RESOLVED_TOKENS } from "../../../ui/resolved-tokens.fixture.ts";
 import { FINANCE_FIXTURES } from "./goldens.ts";
 
 const launch = () => open("./finance.fixture.tsx", { platform: "macos", width: 1200, height: 900 });
@@ -7,7 +7,7 @@ const launch = () => open("./finance.fixture.tsx", { platform: "macos", width: 1
 const show = (app: App, name: string) => app.press(`id:show-${name}`);
 
 /** A theme color as `spanStyle` reports it. */
-const color = (scheme: "light" | "dark", name: "price-up" | "price-down") => `${config.theme.cssVars[scheme][name].toLowerCase()}ff`;
+const color = (scheme: "light" | "dark", name: "price-up" | "price-down") => RESOLVED_TOKENS[scheme][name];
 
 describe("finance widget bodies (ADR-053 D1, D7.4, D7.7)", () => {
   test("every finance fixture draws in each locale, light and dark", async () => {

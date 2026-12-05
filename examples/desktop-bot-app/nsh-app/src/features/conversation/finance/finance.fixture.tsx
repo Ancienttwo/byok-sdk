@@ -1,9 +1,9 @@
 import { ErrorBoundary, mount, Scroll, signal, Text, View } from "nsh";
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
-import { Button } from "../../../ui/index.ts";
-import type { PriceConvention } from "../../../ui/price.ts";
 import { FINANCE_BODY_HEIGHTS, FinanceBody } from "./FinanceBody.tsx";
 import { FINANCE_FIXTURES, financeFixture } from "./goldens.ts";
+import { Button } from "../../../ui/index.ts";
+import { type PriceConvention } from "../../../components/index.ts";
 
 /** Test entry: one finance fixture at a time, in the locale, price convention and link allowlist that the buttons set. */
 const ALLOWED = ["https://www.hkexnews.hk"];

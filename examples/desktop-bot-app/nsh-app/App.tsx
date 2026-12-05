@@ -74,7 +74,8 @@ import {
   type Route,
 } from "./src/store.ts";
 import { toBridgeCallError } from "./src/bridge.ts";
-import { overlayOpen, Spinner, ToastRegion, WindowTitleBar, type ToastNotice } from "./src/ui/index.ts";
+import { overlayOpen, setUiStrings, Spinner, Toaster, type ToastData, type ToastNotify } from "./src/ui/index.ts";
+import { WindowTitleBar } from "./src/components/index.ts";
 
 function routeTitle(current: Route): string {
   if (current.mode === "settings") return t(`settings.page.${current.page}`);
@@ -93,6 +94,13 @@ const MAX_VISIBLE_TOASTS = 4;
 
 export function App() {
   if (process.env.NODE_ENV !== "production") loadGalleryTranslations();
+  // The kit's own words (src/ui/README.md), read through `t` so a language change follows.
+  setUiStrings(() => ({
+    close: t("common.close"),
+    loading: t("common.loading"),
+    select: t("common.select"),
+    dismiss: (title) => t("toast.dismiss", { title }),
+  }));
   const language = resource(() => true, loadLanguagePreference);
   const prices = resource(() => true, loadPriceConventionPreference);
   void loadPaneWidths();
@@ -128,10 +136,10 @@ export function App() {
     noteWindowWidth(windowSize().width);
   });
 
-  const notices = signal<ToastNotice[]>([]);
+  const notices = signal<ToastData[]>([]);
   const toastsExpanded = signal(false);
   const toastManager = new ToastManager();
-  const noticeMap = new Map<string, ToastNotice>();
+  const noticeMap = new Map<string, ToastData>();
   const activeToastIds: string[] = [];
   let nextToastSeq = 0;
   let toastTimer: number | undefined;
@@ -157,7 +165,7 @@ export function App() {
   };
 
   const syncToasts = () => {
-    const visible: ToastNotice[] = [];
+    const visible: ToastData[] = [];
     for (const entry of toastManager.visible(MAX_VISIBLE_TOASTS)) {
       const notice = noticeMap.get(entry.id);
       if (notice) visible.push({ ...notice, status: entry.status });
@@ -183,9 +191,9 @@ export function App() {
     }, TOAST_TICK_MS);
   };
 
-  const pushToast = (tone: ToastNotice["tone"], title: ToastNotice["title"], description?: ToastNotice["description"]) => {
+  const pushToast: ToastNotify = (type, title, description) => {
     const id = `${Date.now()}-${nextToastSeq++}`;
-    noticeMap.set(id, { id, tone, title, description });
+    noticeMap.set(id, { id, type, title, description });
     activeToastIds.push(id);
     toastManager.push(id, null, { timeout: TOAST_TIMEOUT_MS });
     while (activeToastIds.length > MAX_VISIBLE_TOASTS) {
@@ -215,7 +223,7 @@ export function App() {
       const { path } = await exportDiagnostics();
       pushToast("success", t("recovery.exported", { path }));
     } catch (error) {
-      pushToast("danger", t("recovery.exportError", { error: errorText(toBridgeCallError(error).code) }));
+      pushToast("error", t("recovery.exportError", { error: errorText(toBridgeCallError(error).code) }));
     }
   };
 
@@ -392,8 +400,8 @@ export function App() {
         </ResizablePanelGroup>
       </If>
 
-      <ToastRegion
-        notices={notices()}
+      <Toaster
+        toasts={notices()}
         onDismiss={dismissToast}
         onClearAll={clearToasts}
         onExpandedChange={(expanded) => toastsExpanded.set(expanded)}

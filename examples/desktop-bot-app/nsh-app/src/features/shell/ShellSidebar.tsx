@@ -26,8 +26,9 @@ import {
   type SettingsPage,
 } from "../../store.ts";
 import { RoomList } from "../rooms/RoomList.tsx";
-import { Avatar, Badge, captionTextClass, cx, HostStateBadge, Icon, IconButton, Input, ListItem, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
 import { ColumnHeader } from "./ColumnHeader.tsx";
+import { Avatar, Badge, Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSeparator, Icon, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, cn } from "../../ui/index.ts";
+import { HostStateBadge } from "../../components/index.ts";
 
 type RowGlyph = { symbol: string; tone: string; label: string };
 
@@ -104,14 +105,16 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
         <If when={showsInWindowAppMenu()} else={<View />}>
           <AppMenuButton items={props.appMenu} />
         </If>
-        <IconButton
+        <Button
+          variant="ghost"
           testID="conv-new-bot"
-          icon="plus"
-          size="sm"
+          size="icon-sm"
           accessibilityLabel={t("shell.newBot")}
           accessibilityHint={shortcutLabel("mod+n")}
           onPress={() => openBotSheet({ mode: "new" })}
-        />
+        >
+          <Icon name="plus" />
+        </Button>
       </ColumnHeader>
       <View class="px-3 pb-2 flex-row items-center gap-2">
         <View class="flex-1">
@@ -127,30 +130,36 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
             onChange={(e) => setBotQuery(e.value)}
           />
         </View>
-        <Text class={cx(captionTextClass(), "font-mono text-muted-foreground")}>{shortcutLabel("mod+f")}</Text>
+        <Text class={cn("text-xs", "font-mono text-muted-foreground")}>{shortcutLabel("mod+f")}</Text>
       </View>
       <View class="px-2">
-        <ListItem
+        <Item
+          size="sm"
           testID="shell-all"
-          title={t("shell.all")}
-          leading={<Icon name="board" size="md" class="text-muted-foreground" />}
           selected={boardShown()}
           accessibilityLabel={needsYou() > 0 ? `${t("shell.all")}, ${tCount("shell.needYou", needsYou())}` : t("shell.all")}
-          trailing={
+          onPress={openBoard}
+          class="px-3 py-2"
+        >
+          <ItemMedia><Icon name="layout-grid" class="size-5 text-muted-foreground" /></ItemMedia>
+          <ItemContent class="gap-0.5">
+            <ItemTitle>{t("shell.all")}</ItemTitle>
+          </ItemContent>
+          <ItemActions>
             <If when={needsYou() > 0}>
               <Badge
                 testID="shell-all-need-you"
                 variant="warning"
-                symbol="!"
-                label={formatNumber(needsYou())}
                 accessibilityLabel={tCount("shell.needYou", needsYou())}
-              />
+              >
+                !
+                {formatNumber(needsYou())}
+              </Badge>
             </If>
-          }
-          onPress={openBoard}
-        />
+</ItemActions>
+        </Item>
       </View>
-      <Text role="header" accessibilityLevel={2} class={cx(captionTextClass(), "px-4 pt-2 pb-1 font-semibold text-muted-foreground")}>
+      <Text role="header" accessibilityLevel={2} class={cn("text-xs", "px-4 pt-2 pb-1 font-semibold text-muted-foreground")}>
         {t("shell.bots")}
       </Text>
       <List
@@ -162,30 +171,37 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
         each={bots()}
         keyExtractor={(bot) => bot.id}
         estimatedItemSize={52}
-        empty={<Text class={cx(captionTextClass(), "px-2 py-2 text-muted-foreground")}>{emptyText()}</Text>}
+        empty={<Text class={cn("text-xs", "px-2 py-2 text-muted-foreground")}>{emptyText()}</Text>}
       >
         {(bot) => (
-          <ListItem
+          <Item
+            size="sm"
             testID={`conv-bot-${bot().id}`}
-            title={bot().name}
-            description={botPreviewText(bot())}
-            descriptionLeading={
+            selected={bot().id === selectedBotId()}
+            accessibilityLabel={rowLabel(bot())}
+            onPress={() => chooseBot(bot().id)}
+            class="px-3 py-2"
+          >
+            <ItemMedia><Avatar name={bot().name} accessibilityLabel="" /></ItemMedia>
+            <ItemContent class="gap-0.5">
+              <ItemTitle>{bot().name}</ItemTitle>
+              <If when={botPreviewText(bot())}>
+                <ItemDescription>{
               <If when={rowGlyph(bot())}>
                 {(glyph) => (
                   <View testID={`conv-bot-${bot().id}-state`} accessible accessibilityLabel={glyph().label}>
-                    <Text class={`${captionTextClass()} font-semibold ${glyph().tone}`}>{glyph().symbol}</Text>
+                    <Text class={`${"text-xs"} font-semibold ${glyph().tone}`}>{glyph().symbol}</Text>
                   </View>
                 )}
               </If>
-            }
-            selected={bot().id === selectedBotId()}
-            leading={<Avatar name={bot().name} size="md" accessibilityLabel="" />}
-            accessibilityLabel={rowLabel(bot())}
-            trailing={
+            }{botPreviewText(bot())}</ItemDescription>
+              </If>
+            </ItemContent>
+            <ItemActions>
               <View class="items-end gap-0.5">
                 <If when={botPreviewTime(bot())}>
                   {(time) => (
-                    <Text testID={`conv-bot-${bot().id}-time`} class={cx(captionTextClass(), "text-muted-foreground")}>
+                    <Text testID={`conv-bot-${bot().id}-time`} class={cn("text-xs", "text-muted-foreground")}>
                       {time()}
                     </Text>
                   )}
@@ -194,27 +210,29 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
                   <Badge
                     testID={`conv-bot-${bot().id}-approvals`}
                     variant="warning"
-                    symbol="!"
-                    label={formatNumber(bot().pendingApprovals)}
                     accessibilityLabel={tCount("shell.approvals", bot().pendingApprovals)}
-                  />
+                  >
+                    !
+                    {formatNumber(bot().pendingApprovals)}
+                  </Badge>
                 </If>
               </View>
-            }
-            onPress={() => chooseBot(bot().id)}
-          />
+</ItemActions>
+          </Item>
         )}
       </List>
       <RoomList />
       <StatusFooter>
-        <IconButton
+        <Button
+          variant="ghost"
           testID="open-settings"
-          icon="settings"
-          size="sm"
+          size="icon-sm"
           accessibilityLabel={t("shell.settings")}
           accessibilityHint={shortcutLabel("mod+,")}
           onPress={() => openSettings()}
-        />
+        >
+          <Icon name="settings" />
+        </Button>
       </StatusFooter>
     </View>
   );
@@ -232,31 +250,44 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
 function AppMenuButton(props: { items: () => readonly DesktopMenuItem[] }) {
   const sections = () => appMenuSections(props.items());
   return (
-    <Menu
+    <DropdownMenu
       testID="app-menu"
-      trigger={<IconButton testID="app-menu-btn" icon="more" size="sm" accessibilityLabel={t("shell.appMenu")} />}
+      trigger={<Button variant="ghost" testID="app-menu-btn" size="icon-sm" accessibilityLabel={t("shell.appMenu")}><Icon name="ellipsis" /></Button>}
     >
       <Each of={sections()} key={(section) => section[0]?.label ?? ""}>
         {(section, index) => (
           <View>
             <If when={index() > 0}>
-              <MenuSeparator />
+              <DropdownMenuSeparator />
             </If>
             <Each of={section()} key={(entry) => entry.label}>
-              {(entry) => (
-                <MenuItem
-                  label={entry().label}
-                  checked={entry().checked ?? null}
-                  disabled={entry().disabled}
-                  shortcut={entry().shortcut === undefined ? undefined : shortcutLabel(entry().shortcut!)}
-                  onSelect={entry().onSelect}
-                />
-              )}
+              {(entry) => {
+                const shortcut = () => (entry().shortcut === undefined ? undefined : shortcutLabel(entry().shortcut!));
+                return (
+                  <If
+                    when={entry().checked !== undefined}
+                    else={
+                      <DropdownMenuItem disabled={entry().disabled} shortcut={shortcut()} onSelect={entry().onSelect}>
+                        {entry().label}
+                      </DropdownMenuItem>
+                    }
+                  >
+                    <DropdownMenuCheckboxItem
+                      checked={entry().checked === true}
+                      disabled={entry().disabled}
+                      shortcut={shortcut()}
+                      onSelect={entry().onSelect}
+                    >
+                      {entry().label}
+                    </DropdownMenuCheckboxItem>
+                  </If>
+                );
+              }}
             </Each>
           </View>
         )}
       </Each>
-    </Menu>
+    </DropdownMenu>
   );
 }
 
@@ -280,17 +311,34 @@ function SettingsNav() {
   return (
     <View role="navigation" accessibilityLabel={t("shell.settingsPages")} class="flex-1">
       <ColumnHeader testID="settings-nav-header" class="h-13 flex-row items-center px-2">
-        <ListItem testID="settings-back" title={t("shell.backToBots")} leading={<Icon name="chevronLeft" size="sm" class="text-primary" />} onPress={openBots} />
+        <Item
+          size="sm"
+          testID="settings-back"
+          onPress={openBots}
+          accessibilityLabel={t("shell.backToBots")}
+          class="px-3 py-2"
+        >
+          <ItemMedia><Icon name="chevron-left" class="text-primary" /></ItemMedia>
+          <ItemContent class="gap-0.5">
+            <ItemTitle>{t("shell.backToBots")}</ItemTitle>
+          </ItemContent>
+        </Item>
       </ColumnHeader>
       <View class="flex-1 px-2 gap-0.5">
         <Each of={SETTINGS_PAGES} key={(page) => page}>
           {(page) => (
-            <ListItem
+            <Item
+              size="sm"
               testID={PAGE_TEST_IDS[page()]}
-              title={t(`settings.page.${page()}`)}
               selected={current() === page()}
               onPress={() => openSettings(page())}
-            />
+              accessibilityLabel={t(`settings.page.${page()}`)}
+              class="px-3 py-2"
+            >
+              <ItemContent class="gap-0.5">
+                <ItemTitle>{t(`settings.page.${page()}`)}</ItemTitle>
+              </ItemContent>
+            </Item>
           )}
         </Each>
       </View>

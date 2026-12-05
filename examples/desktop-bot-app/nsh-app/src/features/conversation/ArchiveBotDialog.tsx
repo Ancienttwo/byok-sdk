@@ -1,6 +1,6 @@
 import { t } from "../../i18n.ts";
 import { cleanup, Text, View, type ViewRef } from "nsh";
-import { Button, captionTextClass, cx, Dialog } from "../../ui/index.ts";
+import { Button, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, cn } from "../../ui/index.ts";
 
 export interface ArchiveBotDialogProps {
   /** Test ids are `<idPrefix>-dialog`, `-keep`, `-confirm` and `-error`. */
@@ -29,14 +29,22 @@ export function ArchiveBotDialog(props: ArchiveBotDialogProps) {
       testID={`${props.idPrefix}-dialog`}
       role="alertdialog"
       open={props.open}
-      title={t("profile.archive")}
-      description={t("profile.archiveDescription")}
       onOpenChange={(open) => {
         if (!open && !props.busy) props.onKeep();
       }}
       initialFocusRef={() => keepButton}
       onReturnFocus={() => props.returnFocus()?.focus()}
-      footer={
+    >
+      <DialogHeader>
+        <DialogTitle>{t("profile.archive")}</DialogTitle>
+        <DialogDescription>{t("profile.archiveDescription")}</DialogDescription>
+      </DialogHeader>
+      <If when={props.error}>
+        <View role="alert" testID={`${props.idPrefix}-error`}>
+          <Text class={cn("text-xs", "text-destructive")}>{props.error}</Text>
+        </View>
+      </If>
+      <DialogFooter>
         <View class="flex-row flex-wrap items-center gap-2">
           <Button
             testID={`${props.idPrefix}-keep`}
@@ -51,7 +59,7 @@ export function ArchiveBotDialog(props: ArchiveBotDialogProps) {
           </Button>
           <Button
             testID={`${props.idPrefix}-confirm`}
-            variant="danger"
+            variant="destructive"
             loading={props.busy}
             disabled={props.busy}
             onPress={() => props.onConfirm()}
@@ -59,13 +67,7 @@ export function ArchiveBotDialog(props: ArchiveBotDialogProps) {
             {t("profile.archivePermanently")}
           </Button>
         </View>
-      }
-    >
-      <If when={props.error}>
-        <View role="alert" testID={`${props.idPrefix}-error`}>
-          <Text class={cx(captionTextClass(), "text-destructive")}>{props.error}</Text>
-        </View>
-      </If>
+      </DialogFooter>
     </Dialog>
   );
 }

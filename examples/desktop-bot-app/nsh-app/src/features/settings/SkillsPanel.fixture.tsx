@@ -1,8 +1,8 @@
 import { mount, Scroll, signal, Text, View } from "nsh";
 import type { SkillsLibraryView } from "../../../../src/host/settings/types.ts";
-import { Button } from "../../ui/index.ts";
 import { loadSkillsTranslations } from "./skillsLabels.ts";
 import { SkillsPanel, type SkillsPanelProps } from "./SkillsPanel.tsx";
+import { Button } from "../../ui/index.ts";
 
 /** Test entry: each `show-<name>` button sets the props of one case, and `calls` lists the callbacks that ran. */
 type Skill = SkillsLibraryView["skills"][number];

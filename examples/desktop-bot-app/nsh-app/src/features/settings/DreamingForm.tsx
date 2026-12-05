@@ -4,8 +4,8 @@ import { cleanup, signal, Text, untracked, View } from "nsh";
 import type { ModelChoice } from "../../../../src/host/conversation/catalog.ts";
 import type { DreamingSetting, HostSettings } from "../../../../src/host/settings/types.ts";
 import { toBridgeCallError } from "../../bridge.ts";
-import { Button, captionTextClass, Checkbox, cx, Switch } from "../../ui/index.ts";
 import { Row } from "./SettingsLayout.tsx";
+import { Button, Checkbox, Switch, cn } from "../../ui/index.ts";
 
 /**
  * The rows of Settings › General's Dreaming section: the global switch and the preferred models, in the order picked;
@@ -101,13 +101,13 @@ export function DreamingForm(props: {
         <View class="flex-1 min-w-40">
           <If when={saved()}>
             <View testID="settings-dreaming-result" role="region" accessibilityLiveRegion="polite">
-              <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("dreaming.saved")}</Text>
+              <Text class={cn("text-xs", "text-muted-foreground")}>{t("dreaming.saved")}</Text>
             </View>
           </If>
           <If when={saveError()}>
             {(message) => (
               <View testID="settings-dreaming-error" role="alert">
-                <Text class={cx(captionTextClass(), "text-destructive")}>{t("dreaming.saveError", { error: errorText(message()) })}</Text>
+                <Text class={cn("text-xs", "text-destructive")}>{t("dreaming.saveError", { error: errorText(message()) })}</Text>
               </View>
             )}
           </If>

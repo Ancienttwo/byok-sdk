@@ -14,10 +14,11 @@ import {
   selectedRoomView,
 } from "../../store.ts";
 import type { RoomMessageView, RoomView } from "../../../../src/host/rooms/view.ts";
-import { Avatar, Badge, Bubble, Button, captionTextClass, confirmAlert, cx, IconButton, MarkdownView, Menu, MenuItem, Spinner, Textarea } from "../../ui/index.ts";
 import { createCommand } from "../conversation/command.ts";
 import { roomMentions, withMention, type RoomMember } from "./mentions.ts";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
+import { Avatar, Badge, Button, DropdownMenu, DropdownMenuItem, Icon, InputGroup, InputGroupAddon, InputGroupTextarea, Spinner, cn, showAlertDialog } from "../../ui/index.ts";
+import { Bubble, MarkdownView } from "../../components/index.ts";
 
 const nameOf = (id: string) => botName(id) ?? id;
 
@@ -74,7 +75,7 @@ export function RoomScreen() {
 function RoomHeader(props: { view: RoomView }) {
   const archiving = createCommand();
   const archive = async () => {
-    const answer = await confirmAlert({
+    const answer = await showAlertDialog({
       title: t("rooms.confirmArchive"),
       description: t("rooms.confirmArchiveDetail", { name: props.view.room.name }),
       actions: [
@@ -93,22 +94,24 @@ function RoomHeader(props: { view: RoomView }) {
             {props.view.room.name}
           </Text>
           <Badge
+            variant="secondary"
             testID="room-header-members"
-            label={formatNumber(props.view.room.members.length)}
             accessibilityLabel={tCount("rooms.members", props.view.room.members.length)}
-          />
+          >
+            {formatNumber(props.view.room.members.length)}
+          </Badge>
         </View>
-        <Menu
+        <DropdownMenu
           testID="room-more-menu"
-          trigger={<IconButton testID="room-more" icon="more" size="sm" accessibilityLabel={t("shell.moreActions")} />}
+          trigger={<Button variant="ghost" testID="room-more" size="icon-sm" accessibilityLabel={t("shell.moreActions")}><Icon name="ellipsis" /></Button>}
         >
-          <MenuItem testID="room-edit" icon="edit" label={t("rooms.edit")} onSelect={() => openRoomSheet({ mode: "edit", roomId: props.view.room.id })} />
-          <MenuItem testID="room-archive" icon="archive" label={t("rooms.archive")} destructive disabled={archiving.busy()} onSelect={() => void archive()} />
-        </Menu>
+          <DropdownMenuItem testID="room-edit" icon="pencil" onSelect={() => openRoomSheet({ mode: "edit", roomId: props.view.room.id })}>{t("rooms.edit")}</DropdownMenuItem>
+          <DropdownMenuItem testID="room-archive" icon="archive" disabled={archiving.busy()} onSelect={() => void archive()} variant="destructive">{t("rooms.archive")}</DropdownMenuItem>
+        </DropdownMenu>
       </ColumnHeader>
       <If when={archiving.error()}>
         <View role="alert" testID="room-archive-error" class="px-5 pb-2">
-          <Text class={cx(captionTextClass(), "text-destructive")}>{archiving.error()}</Text>
+          <Text class={cn("text-xs", "text-destructive")}>{archiving.error()}</Text>
         </View>
       </If>
     </View>
@@ -122,13 +125,13 @@ function RoomTranscript(props: { view: RoomView }) {
       <If when={props.view.room.announcement}>
         {(text) => (
           <View testID="room-announcement" class="gap-0.5 px-1">
-            <Text class={cx(captionTextClass(), "font-semibold text-muted-foreground")}>{t("rooms.announcement")}</Text>
+            <Text class={cn("text-xs", "font-semibold text-muted-foreground")}>{t("rooms.announcement")}</Text>
             <Text class="text-sm text-foreground">{text()}</Text>
           </View>
         )}
       </If>
       <If when={props.view.earlier > 0}>
-        <Text testID="room-earlier" class={cx(captionTextClass(), "px-1 text-muted-foreground")}>
+        <Text testID="room-earlier" class={cn("text-xs", "px-1 text-muted-foreground")}>
           {tCount("rooms.earlier", props.view.earlier)}
         </Text>
       </If>
@@ -143,7 +146,7 @@ function RoomTranscript(props: { view: RoomView }) {
         <If when={replying().length > 0}>
           <View testID="room-replying" class="flex-row items-center gap-2 px-1">
             <Spinner />
-            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("rooms.replying", { bots: replying().join(", ") })}</Text>
+            <Text class={cn("text-xs", "text-muted-foreground")}>{t("rooms.replying", { bots: replying().join(", ") })}</Text>
           </View>
         </If>
       </View>
@@ -161,18 +164,18 @@ function RoomMessage(props: { message: RoomMessageView }) {
           <Bubble testID={testID()} class="max-w-xl">
             {props.message.text}
           </Bubble>
-          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{formatListTime(props.message.at)}</Text>
+          <Text class={cn("text-xs", "text-muted-foreground")}>{formatListTime(props.message.at)}</Text>
         </View>
       }
     >
       <View testID={testID()} class="flex-row gap-2.5">
-        <Avatar name={nameOf(props.message.from)} size="md" accessibilityLabel="" />
+        <Avatar name={nameOf(props.message.from)} accessibilityLabel="" />
         <View class="flex-1 min-w-0 gap-0.5">
           <View class="flex-row items-center gap-2">
             <Text class="text-sm font-semibold text-foreground">{nameOf(props.message.from)}</Text>
-            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{formatListTime(props.message.at)}</Text>
+            <Text class={cn("text-xs", "text-muted-foreground")}>{formatListTime(props.message.at)}</Text>
             <If when={props.message.late}>
-              <Badge testID={`${testID()}-late`} label={t("rooms.late")} />
+              <Badge variant="secondary" testID={`${testID()}-late`}>{t("rooms.late")}</Badge>
             </If>
           </View>
           <MarkdownView markdown={props.message.text} selectable />
@@ -227,39 +230,38 @@ function RoomComposer(props: { roomId: string; members: readonly string[] }) {
           )}
         </Each>
       </View>
-      <Textarea
-        testID="room-composer-input"
-        variant="composer"
-        accessibilityLabel={t("rooms.message")}
-        placeholder={hostReady() ? t("rooms.message") : t("conversation.hostOffline")}
-        value={text()}
-        disabled={disabled()}
-        submitBehavior="submit"
-        onChange={(e) => text.set(e.value)}
-        onSubmit={() => void send()}
-        hint={
-          <Text testID="room-composer-hint" class={cx(captionTextClass(), "line-clamp-2 text-muted-foreground")}>
+      <InputGroup class="rounded-2xl" disabled={disabled()}>
+        <InputGroupTextarea
+          testID="room-composer-input"
+          accessibilityLabel={t("rooms.message")}
+          placeholder={hostReady() ? t("rooms.message") : t("conversation.hostOffline")}
+          value={text()}
+          disabled={disabled()}
+          submitBehavior="submit"
+          onChange={(e) => text.set(e.value)}
+          onSubmit={() => void send()}
+        />
+        <InputGroupAddon>
+          <Text testID="room-composer-hint" class="min-w-0 flex-1 text-xs text-muted-foreground line-clamp-2">
             {t("rooms.composerHint", { to: addressed(), ...keys() })}
           </Text>
-        }
-        action={
-          <IconButton
+          <Button
             testID="room-send"
-            icon="send"
-            variant="primary"
-            size="md"
-            round
+            size="icon-sm"
             accessibilityLabel={t("conversation.send")}
             accessibilityHint={keys().send}
             loading={command.busy()}
             disabled={disabled() || text().trim() === ""}
             onPress={() => void send()}
-          />
-        }
-      />
+            class="rounded-full"
+          >
+            <Icon name="arrow-up" />
+          </Button>
+        </InputGroupAddon>
+      </InputGroup>
       <If when={command.error()}>
         <View role="alert" testID="room-composer-error" class="px-4">
-          <Text class={cx(captionTextClass(), "text-destructive")}>{command.error()}</Text>
+          <Text class={cn("text-xs", "text-destructive")}>{command.error()}</Text>
         </View>
       </If>
     </View>

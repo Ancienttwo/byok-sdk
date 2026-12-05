@@ -1,0 +1,105 @@
+# `src/ui` — the app's shadcn/ui kit for NSH
+
+`src/ui` is the one UI standard of the desktop app (owner 2026-12-05): the components of
+[shadcn/ui](https://ui.shadcn.com) (new-york v4, on Radix / Base UI) rebuilt on NSH's unstyled `nsh/base` primitives,
+with shadcn/ui's names, props, variants and class recipes, its **zinc** tokens and **Lucide** icons. A person who knows
+shadcn/ui reads a screen here without a glossary; a screen that needs a control asks the kit for it and styles nothing
+of its own.
+
+## Layers
+
+| Layer | Where | What it may import | Rule |
+| --- | --- | --- | --- |
+| Behavior | `nsh/base` (NSH) | — | Focus, keyboard, accessibility, overlays, anchoring. Unstyled. |
+| Kit | `src/ui/` | `nsh`, `nsh/base`, its own files, `assets/icons` | Every color, radius, size and motion class. No app import, no i18n, no `store`. |
+| App components | `src/components/` | the kit, `nsh`, the app | App-only pieces composed from the kit: `Bubble`, `MarkdownView`, `AiNarrative`, `CopyButton`, `HostStateBadge`, `WindowTitleBar`, `WorkingDots`, price formatting. |
+| Screens | `src/features/`, `App.tsx` | the kit, app components, `nsh` layout (`View`, `Text`, `Scroll`, `List`) | Layout classes only (`flex-*`, `gap-*`, `p-*`, `w-*`) and the semantic text colors. No `nsh/base` control, no hex or palette class, no arbitrary radius or font size (`scripts/nsh.test.mjs` guards the literals). |
+
+The kit is self-contained so it can be lifted out whole (a community NSH kit upstream). It reads `platform.os` once:
+`textFont()` puts CJK text in `font-cjk` on Windows (ADR-052 D4). There is no per-platform look: one set of tokens and
+recipes on macOS, Windows and Linux.
+
+## Tokens
+
+`nsh.json` `theme.cssVars` holds the shadcn/ui v4 **zinc** theme verbatim (oklch), light and dark: `background`,
+`foreground`, `card`, `popover`, `primary`, `secondary`, `muted`, `accent`, `destructive`, `border`, `input`, `ring`,
+`chart-1`..`chart-5`, `sidebar*`, each with its `-foreground` where shadcn/ui has one. `radius` is `0.625rem`, and
+`tailwind.radius` gives `rounded-sm` / `md` / `lg` / `xl` the shadcn/ui steps `6` / `8` / `10` / `14` pt.
+
+The app adds only what shadcn/ui has no token for:
+
+| Token | Light | Dark | Used by |
+| --- | --- | --- | --- |
+| `success` | `oklch(0.448 0.119 151.328)` (green-800) | `oklch(0.792 0.209 151.711)` (green-400) | `Badge` / `Alert` `success`, runtime and Host "running" |
+| `warning` | `oklch(0.473 0.137 46.201)` (amber-800) | `oklch(0.828 0.189 84.429)` (amber-400) | `Badge` / `Alert` `warning`, "needs you" |
+| `bubble-user` / `-foreground` | `var(--secondary)` / `var(--secondary-foreground)` | same | the user's own message bubble |
+| `ai-narrative` / `-foreground` / `-rule` | indigo-50 / `foreground` / indigo-600 | indigo-950 / `foreground` / indigo-400 | model-written report text (ADR-056 D9, `AiNarrative` only) |
+| `price-up` / `price-down` | `#008932` / `#d70015` | `#30db5b` / `#ff6961` | price colors (convention-aware) |
+
+A brand overrides values here and nowhere else. `src/ui/theme.test.tsx` holds the resolved values and the WCAG gates:
+body text `4.5:1` on every surface, `success` / `warning` / `destructive` text `4.5:1` on `background` and `card` and
+on their own `/15` tint, focus ring and AI rule `3:1` as non-text marks.
+
+## Components
+
+Names follow shadcn/ui. Files are kebab-case as in a shadcn/ui project (`button.tsx`), and `index.ts` exports them all.
+
+| shadcn/ui | Kit | Built on | Notes |
+| --- | --- | --- | --- |
+| Button | `Button`, `buttonVariants()` | `nsh/base` `Button` | variants `default` `destructive` `outline` `secondary` `ghost` `link`; sizes `default` `xs` `sm` `lg` `icon` `icon-xs` `icon-sm` `icon-lg`; `loading` shows a `Spinner` |
+| Badge | `Badge` | `View` | + `success`, `warning` (kit extension) |
+| Card | `Card`, `CardHeader`, `CardTitle`, `CardDescription`, `CardAction`, `CardContent`, `CardFooter` | `View` | + `size` `sm` / `xs` and `variant` `muted` / `warning` for dense panels |
+| Alert | `Alert`, `AlertTitle`, `AlertDescription` | `View` | + `success`, `warning`; `live` announces it |
+| Input, Textarea, Label | `Input`, `Textarea`, `Label` | `nsh/base` `Input` | `invalid` draws the destructive ring |
+| Field | `Field`, `FieldLabel`, `FieldDescription`, `FieldError`, `FieldSet`, `FieldLegend`, `FieldGroup`, `FieldContent` | `View` | `FieldError` renders only with text, as `role="alert"` |
+| Input Group | `InputGroup`, `InputGroupTextarea`, `InputGroupAddon`, `InputGroupButton` | `View` + `nsh/base` `Input` | the chat composer (`rounded-2xl`, round Send / Stop) |
+| Select | `Select` | `nsh/base` `Select` | takes `items` (see Deviations) |
+| Checkbox, Switch, Radio Group | `Checkbox`, `Switch`, `RadioGroup`, `RadioGroupItem` | `nsh/base` | `RadioGroupItem` takes `label` / `description` and trailing children |
+| Tabs | `Tabs`, `TabsList`, `TabsTrigger`, `TabsContent` | `nsh/base` `Tabs` | `TabsList` variants `default` (segmented), `line`, `chips` (a panel's tab strip, kit extension) |
+| Toggle, Toggle Group | `Toggle`, `ToggleGroup` | `nsh/base` `Toggle` | |
+| Dropdown Menu, Context Menu | `DropdownMenu`, `DropdownMenuItem`, `…CheckboxItem`, `…Label`, `…Separator`, `…Shortcut`, `…Sub`; `ContextMenu*` | `nsh/base` `Menu`, `ContextMenu` | `ContextMenu` opens on right click, Ctrl-click, Shift+F10 and a held finger |
+| Popover, Hover Card, Tooltip | `Popover`, `HoverCard`, `Tooltip` | `nsh/base` | `Tooltip` is inverted (`bg-foreground text-background`) |
+| Dialog, Alert Dialog | `Dialog`, `DialogHeader`, `DialogTitle`, `DialogDescription`, `DialogFooter`, `DialogBody`; `showAlertDialog()` | `nsh/base` `Dialog`, `AlertDialog` | the title and description name the dialog for screen readers |
+| Sheet | `Sheet`, `SheetHeader`, `SheetTitle`, `SheetDescription`, `SheetContent`, `SheetFooter` | `nsh/base` `Sheet` | |
+| Sonner | `Toaster`, `Toast` | `nsh/base` `ToastStack`, `Toast` | the app owns the queue (`App.tsx`); types `info` `success` `warning` `error` |
+| Sidebar | `Sidebar`, `SidebarHeader`, `SidebarContent`, `SidebarFooter`, `SidebarGroup`, `SidebarGroupLabel`, `SidebarMenu`, `SidebarMenuButton`, `SidebarMenuBadge`, `SidebarSeparator` | `View` + `Button` | no provider or collapse state: the app's columns are `ResizablePanelGroup` |
+| Item | `Item`, `ItemMedia`, `ItemContent`, `ItemTitle`, `ItemDescription`, `ItemActions`, `ItemGroup`, `ItemSeparator`, `ItemHeader` | `View` | pressable when it has `onPress` |
+| Empty | `Empty`, `EmptyHeader`, `EmptyMedia`, `EmptyTitle`, `EmptyDescription`, `EmptyContent` | `View` | |
+| Collapsible | `Collapsible`, `CollapsibleTrigger` | `nsh/base` `Collapsible` | |
+| Progress, Spinner, Skeleton | `Progress`, `Spinner`, `Skeleton` | `nsh/base` `Progress` | + `label` on `Progress` and `Spinner` (kit extension) |
+| Avatar, Kbd, Separator | `Avatar`, `Kbd`, `Separator` | `nsh/base` `Avatar` | `Avatar` takes `name` for its initials |
+| Resizable, Scroll Area | `ResizablePanelGroup`, `ResizablePanel`, `ScrollArea`, `scrollbarTheme` | `nsh/base` | |
+| (lucide-react) | `Icon` | `Image` template | `name` is the Lucide name; color follows the control's text (`Foreground` context) unless a `text-*` class is given |
+
+## Deviations from shadcn/ui, and why
+
+NSH has no DOM, no `asChild` and no CSS cascade, so a few shapes differ. Each keeps shadcn/ui's names.
+
+- **Triggers are a prop** (`DropdownMenu`, `ContextMenu`, `Popover`, `HoverCard`, `Select`): `nsh/base` anchors the
+  popup to the element it renders, so there is no `…Trigger` child and no `…Content` wrapper.
+- **`Dialog` is root and content in one**: `nsh/base`'s dialog is the panel. Open it from state; there is no
+  `DialogTrigger`.
+- **`Select` takes `items`** (`{ value, title }[]`) instead of `SelectItem` children: NSH's select draws the list
+  itself.
+- **`Tooltip` takes `content`** (a string), the trigger as its child.
+- **No inherited text color**: NSH text does not inherit from a parent view, so a control passes its foreground to
+  its children through the `Foreground` context, and `renderContent()` wraps a bare string child in a styled `Text`.
+- **Kit extensions** (marked above): `Badge` / `Alert` `success` and `warning`, `Card` `size` / `variant`, `TabsList`
+  `chips`, `Progress` / `Spinner` `label`.
+
+## The kit's own words
+
+The kit says a few words itself (a close button's label, a spinner's "Loading", a select placeholder, a toast's
+"Dismiss"). They are English until the app calls `setUiStrings(() => ({ … }))` once with its translations (`App.tsx`),
+so the kit stays free of the app's i18n.
+
+## Adding to the kit
+
+1. Start from the shadcn/ui component's source (new-york v4): keep its name, props, variants and classes; replace
+   Radix / Base UI with the matching `nsh/base` primitive.
+2. Use only theme tokens (`bg-primary`, `text-muted-foreground`, `border-input`, `ring-ring/50`), Tailwind steps and
+   `focusRing` / `motion` from `utils.tsx`; no hex, palette class or arbitrary size.
+3. Export it from `index.ts`, show every variant in the Component Gallery (`src/features/gallery`), and cover new
+   tokens in `theme.test.tsx`.
+4. Icons: copy the SVG from `lucide-static/icons` into `assets/icons`; `icon.tsx` lists every file there
+   (`node scripts/sync-icons.mjs --check` keeps the copies byte-equal; `bun run icons:sync` refreshes them).

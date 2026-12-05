@@ -983,6 +983,7 @@ export function selectImpact(paths, context = {}) {
     if (/^(?:README|AGENTS|CLAUDE)\.md$/.test(relative)) continue;
     if (path === 'examples/desktop-bot-app/FORKING.md') continue;
     if (path === 'examples/desktop-bot-app/nsh-app/DESIGN.md') continue;
+    if (path === 'examples/desktop-bot-app/nsh-app/src/ui/README.md') continue;
     if (/^(?:tsconfig(?:\.[a-z-]+)?\.json|vitest\.config\.[cm]?ts)$/.test(relative)) { dirs.add(dir); continue; }
     if (dir === 'packages/client' && /^native\/agent-memory-fs\/.+\.(?:go|mod|sum)$/.test(relative)) {
       dirs.add(dir); families.add('npm-release-pack'); continue;

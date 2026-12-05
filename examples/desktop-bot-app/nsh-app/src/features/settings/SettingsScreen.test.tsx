@@ -1249,7 +1249,7 @@ describe("runtimeStatus shared vocabulary (#2543)", () => {
       expect(meta.symbol).toBe(GLYPHS[meta.key]![0]);
       // Only a status that waits on the user is coloured (StatusGlyphs board); the others are quiet.
       expect(runtimeStatusNeedsAttention(meta)).toBe(GLYPHS[meta.key]![1]);
-      expect(meta.variant === "quiet").toBe(!GLYPHS[meta.key]![1]);
+      expect(meta.variant === "ghost").toBe(!GLYPHS[meta.key]![1]);
       expect(runtimeStatusMeta(meta.key)).toEqual(meta);
     }
   });

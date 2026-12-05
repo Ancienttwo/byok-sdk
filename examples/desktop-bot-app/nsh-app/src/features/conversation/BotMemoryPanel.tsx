@@ -3,8 +3,8 @@ import { Text, View } from "nsh";
 import type { BotMemory } from "../../../../src/host/conversation/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { botMemory, reloadBotMemory } from "../../store.ts";
-import { Button, captionTextClass, cx, Progress, Spinner, Surface, Switch } from "../../ui/index.ts";
 import { SheetSection } from "./SheetSection.tsx";
+import { Button, Card, Progress, Spinner, Switch, cn } from "../../ui/index.ts";
 
 type MemoryRead =
   | { readonly state: "loading" }
@@ -81,10 +81,10 @@ function Resident(props: { resident: NonNullable<BotMemory["resident"]> }) {
       <Progress testID="conv-memory-resident" label={t("memory.file")} value={percent()} valueText={residentText(props.resident)} />
       <If when={props.resident.overLimit}>
         <View role="alert" testID="conv-memory-over-limit">
-          <Text class={cx(captionTextClass(), "text-destructive")}>{overLimitText(props.resident)}</Text>
+          <Text class={cn("text-xs", "text-destructive")}>{overLimitText(props.resident)}</Text>
         </View>
       </If>
-      <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("memory.residentHint", { limit: formatBytes(props.resident.limitBytes) })}</Text>
+      <Text class={cn("text-xs", "text-muted-foreground")}>{t("memory.residentHint", { limit: formatBytes(props.resident.limitBytes) })}</Text>
     </View>
   );
 }
@@ -128,35 +128,35 @@ export function BotMemoryPanel(props: {
       </If>
       <If when={props.creating}>
         <SheetSection title={t("memory.alwaysRemembered")}>
-          <Surface class="p-3">
+          <Card size="xs">
             <Text testID="conv-memory-new" class="text-sm text-muted-foreground">{t("memory.newBot")}</Text>
-          </Surface>
+          </Card>
         </SheetSection>
       </If>
       <If when={ready()}>
         {(memory) => (
           <View class="gap-4">
             <SheetSection title={t("memory.alwaysRemembered")}>
-              <Surface>
+              <Card size="xs" class="p-0">
                 <If
                   when={memory().resident}
                   else={<Row testID="conv-memory-resident" label={t("memory.file")} value={t("common.unavailable")} />}
                 >
                   {(resident) => <Resident resident={resident()} />}
                 </If>
-              </Surface>
+              </Card>
             </SheetSection>
             <SheetSection title={t("memory.notes")}>
-              <Surface>
+              <Card size="xs" class="p-0">
                 <Row testID="conv-memory-notes" label={t("memory.notesFolder")} value={notesText(memory().notes)} />
-              </Surface>
-              <Text class={cx(captionTextClass(), "px-1 text-muted-foreground")}>{t("memory.notesHint")}</Text>
+              </Card>
+              <Text class={cn("text-xs", "px-1 text-muted-foreground")}>{t("memory.notesHint")}</Text>
             </SheetSection>
           </View>
         )}
       </If>
       <SheetSection title={t("memory.dreamingSection")}>
-        <Surface>
+        <Card size="xs" class="p-0">
           <If when={ready()}>
             {(memory) => (
               <View>
@@ -173,11 +173,11 @@ export function BotMemoryPanel(props: {
               disabled={props.disabled}
               onChange={props.onDreamingChange}
             />
-            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("memory.dreamingHint")}</Text>
+            <Text class={cn("text-xs", "text-muted-foreground")}>{t("memory.dreamingHint")}</Text>
           </View>
-        </Surface>
+        </Card>
         <View class="px-1 flex-row flex-wrap items-center gap-1">
-          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("memory.dreamingAbout")}</Text>
+          <Text class={cn("text-xs", "text-muted-foreground")}>{t("memory.dreamingAbout")}</Text>
           <Button testID="conv-memory-dreaming-settings" variant="link" size="sm" onPress={props.onDreamingSettings}>
             {t("memory.dreamingSettings")}
           </Button>
@@ -209,7 +209,7 @@ export function BotMemorySummary(props: { botId: string }) {
   };
   return (
     <View testID="conv-memory-summary" role={summary().alert ? "alert" : undefined}>
-      <Text class={summary().alert ? cx(captionTextClass(), "text-destructive") : cx(captionTextClass(), "text-muted-foreground")}>{summary().text}</Text>
+      <Text class={summary().alert ? cn("text-xs", "text-destructive") : cn("text-xs", "text-muted-foreground")}>{summary().text}</Text>
     </View>
   );
 }

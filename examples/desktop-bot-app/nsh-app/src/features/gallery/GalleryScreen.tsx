@@ -8,50 +8,8 @@ import { openAllowedExternalUrl } from "../../links.ts";
 import { previewHostState, setPreviewHostState, type HostGate } from "../../store.ts";
 import { HostStateScreen } from "../shell/HostStateScreen.tsx";
 import type { RecoveryCalls } from "../shell/RecoveryPanel.tsx";
-import {
-  Avatar,
-  Badge,
-  Bubble,
-  Button,
-  captionTextClass,
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-  Checkbox,
-  cx,
-  Dialog,
-  Disclosure,
-  Empty,
-  Field,
-  IconButton,
-  Input,
-  LinkText,
-  ListItem,
-  Menu,
-  MenuItem,
-  MenuSeparator,
-  Notice,
-  platformLook,
-  Popover,
-  Select,
-  Separator,
-  setPlatformLookPreview,
-  SettingsGroup,
-  SettingsRow,
-  Sheet,
-  Skeleton,
-  Spinner,
-  Surface,
-  Switch,
-  Tab,
-  Tabs,
-  Textarea,
-  Tooltip,
-  type ToastNotice,
-} from "../../ui/index.ts";
+import { Alert, AlertDescription, AlertTitle, Avatar, Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Checkbox, Collapsible, CollapsibleTrigger, ContextMenu, ContextMenuItem, ContextMenuSeparator, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Field, FieldDescription, FieldError, FieldLabel, HoverCard, Icon, Input, InputGroup, InputGroupAddon, InputGroupTextarea, Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSeparator, ItemTitle, Kbd, Label, Popover, Progress, RadioGroup, RadioGroupItem, Select, Separator, Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, Sidebar, SidebarContent, SidebarGroup, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, Skeleton, Spinner, Switch, Tabs, TabsList, TabsTrigger, Textarea, type ToastNotify, Toggle, ToggleGroup, Tooltip, cn } from "../../ui/index.ts";
+import { Bubble, LinkText } from "../../components/index.ts";
 
 const BLOCKED_EXTERNAL_URL = "https://evil.example/phish";
 
@@ -66,7 +24,7 @@ export function loadGalleryTranslations(): void {
 }
 
 export interface GalleryScreenProps {
-  onNotify: (tone: ToastNotice["tone"], title: ToastNotice["title"], description?: ToastNotice["description"]) => void;
+  onNotify: ToastNotify;
 }
 
 /**
@@ -107,8 +65,10 @@ export function GalleryScreen(props: GalleryScreenProps) {
   const linkStatus = signal<() => string>(() => t("gallery.linkReady"));
   const composerInput = signal("");
   const settingsRowOn = signal(true);
-  // The platform-look preview is global UI-layer state: leaving the Gallery draws with the OS's set again.
-  cleanup(() => setPlatformLookPreview(null));
+  const density = signal("comfortable");
+  const boldOn = signal(true);
+  const italicOn = signal(false);
+  const activeNav = signal("inbox");
 
   // The Host state screen preview answers the preview state: the screen shows for any state but running.
   const previewGate = (): HostGate | null => {
@@ -166,7 +126,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
   return (
     <View testID="gallery-section" class="gap-6">
       {/* Actions & Semantic Status */}
-      <Card>
+      <Card size="sm">
         <CardHeader>
           <CardTitle>{t("gallery.actions")}</CardTitle>
           <CardDescription>
@@ -175,37 +135,38 @@ export function GalleryScreen(props: GalleryScreenProps) {
         </CardHeader>
         <CardContent>
           <View class="flex-row flex-wrap items-center gap-2">
-            <Button variant="primary" size="md" onPress={() => props.onNotify("info", () => t("gallery.primaryAction"))}>
+            <Button onPress={() => props.onNotify("info", () => t("gallery.primaryAction"))}>
               {t("gallery.primary")}
             </Button>
-            <Button variant="secondary" size="md">{t("gallery.secondary")}</Button>
-            <Button variant="outline" size="md">{t("gallery.outline")}</Button>
-            <Button variant="ghost" size="md">{t("gallery.ghost")}</Button>
-            <Button variant="danger" size="md">{t("gallery.danger")}</Button>
-            <Button variant="primary" size="sm" loading>
+            <Button variant="secondary">{t("gallery.secondary")}</Button>
+            <Button variant="outline">{t("gallery.outline")}</Button>
+            <Button variant="ghost">{t("gallery.ghost")}</Button>
+            <Button variant="destructive">{t("gallery.danger")}</Button>
+            <Button size="sm" loading>
               {t("gallery.loading")}
             </Button>
             <Button variant="outline" size="sm" disabled>
               {t("gallery.disabled")}
             </Button>
-            <IconButton
-              icon="refresh"
+            <Button
               variant="outline"
-              size="md"
+              size="icon-sm"
               accessibilityLabel={t("gallery.refresh")}
               onPress={() => props.onNotify("info", () => t("gallery.refreshed"))}
-            />
+            >
+              <Icon name="refresh-cw" />
+            </Button>
           </View>
           <Separator />
           <View class="flex-row flex-wrap items-center gap-2">
-            <Badge variant="neutral" label={t("gallery.neutral")} />
-            <Badge variant="primary" label={t("gallery.primary")} />
-            <Badge variant="success" symbol="✓" label={t("gallery.success")} />
-            <Badge variant="warning" symbol="!" label={t("gallery.warning")} />
-            <Badge variant="danger" symbol="×" label={t("gallery.danger")} />
+            <Badge variant="secondary">{t("gallery.neutral")}</Badge>
+            <Badge variant="default">{t("gallery.primary")}</Badge>
+            <Badge variant="success" accessibilityLabel={t("gallery.success")}>✓{t("gallery.success")}</Badge>
+            <Badge variant="warning" accessibilityLabel={t("gallery.warning")}>!{t("gallery.warning")}</Badge>
+            <Badge variant="destructive" accessibilityLabel={t("gallery.danger")}>×{t("gallery.danger")}</Badge>
           </View>
           <View class="flex-row flex-wrap items-center gap-2">
-            <Text class={cx(captionTextClass(), "font-medium text-muted-foreground")}>{t("gallery.hostPreview")}</Text>
+            <Text class={cn("text-xs", "font-medium text-muted-foreground")}>{t("gallery.hostPreview")}</Text>
             <Button
               testID="host-preview-starting"
               size="sm"
@@ -273,7 +234,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
       </Card>
 
       {/* The whole-window Host state screen (#2701) for the preview state above, with stand-in recovery calls. */}
-      <Card testID="gallery-host-screen">
+      <Card size="sm" testID="gallery-host-screen">
         <CardHeader>
           <CardTitle>{t("gallery.hostScreen")}</CardTitle>
           <CardDescription>{t("gallery.hostScreenDescription")}</CardDescription>
@@ -281,19 +242,26 @@ export function GalleryScreen(props: GalleryScreenProps) {
         <CardContent>
           <If
             when={previewGate()}
-            else={<Empty title={t("gallery.hostScreenRunning")} description={t("gallery.hostScreenPick")} />}
+            else={<Empty>
+              <EmptyHeader>
+                <EmptyTitle>{t("gallery.hostScreenRunning")}</EmptyTitle>
+                <If when={t("gallery.hostScreenPick")}>
+                  <EmptyDescription>{t("gallery.hostScreenPick")}</EmptyDescription>
+                </If>
+              </EmptyHeader>
+            </Empty>}
           >
             {(gate) => (
-              <Surface testID="gallery-host-screen-frame" class="h-150 overflow-hidden">
+              <Card size="xs" testID="gallery-host-screen-frame" class="h-150 overflow-hidden">
                 <HostStateScreen gate={gate()} host={previewHostState()} recovery={previewRecovery} />
-              </Surface>
+              </Card>
             )}
           </If>
         </CardContent>
       </Card>
 
       {/* Inputs & Option A Secret Boundary */}
-      <Card>
+      <Card size="sm">
         <CardHeader>
           <CardTitle>{t("gallery.inputs")}</CardTitle>
           <CardDescription>
@@ -301,10 +269,8 @@ export function GalleryScreen(props: GalleryScreenProps) {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <Field
-            label={t("gallery.workspaceLabel")}
-            description={t("gallery.workspaceFont")}
-          >
+          <Field>
+            <FieldLabel>{t("gallery.workspaceLabel")}</FieldLabel>
             <Input
               testID="text-input"
               value={standardInput()}
@@ -312,11 +278,17 @@ export function GalleryScreen(props: GalleryScreenProps) {
               accessibilityLabel={t("gallery.workspaceName")}
               onChange={(e) => standardInput.set(e.value)}
             />
+            <If when={t("gallery.workspaceFont")}>
+              <FieldDescription>{t("gallery.workspaceFont")}</FieldDescription>
+            </If>
           </Field>
-          <Field label={t("gallery.validation")} error={t("gallery.validationError")}>
+          <Field>
+            <FieldLabel>{t("gallery.validation")}</FieldLabel>
             <Input value="bad/path" invalid accessibilityLabel={t("gallery.invalidExample")} />
+            <FieldError>{t("gallery.validationError")}</FieldError>
           </Field>
-          <Field label={t("gallery.notesLabel")}>
+          <Field>
+            <FieldLabel>{t("gallery.notesLabel")}</FieldLabel>
             <Textarea
               testID="text-area"
               value={notesInput()}
@@ -326,26 +298,22 @@ export function GalleryScreen(props: GalleryScreenProps) {
             />
           </Field>
           <Separator />
-          <Field
-            label={t("gallery.secretLabel")}
-            required
-            description={t("gallery.secretDescription")}
-          >
+          <Field>
+            <FieldLabel required>{t("gallery.secretLabel")}</FieldLabel>
             <View class="flex-row items-center gap-2">
               <View class="flex-1">
                 <Input
                   testID="secret-input"
-                  variant="masked"
                   value={secretValue()}
                   placeholder="sk-..."
                   accessibilityLabel={t("gallery.secretName")}
                   onChange={(e) => secretValue.set(e.value)}
                   onSubmit={handleSubmitSecret}
+                  type="password"
                 />
               </View>
               <Button
                 testID="secret-submit"
-                variant="primary"
                 loading={secretSubmitting()}
                 disabled={!secretValue()}
                 onPress={handleSubmitSecret}
@@ -353,15 +321,18 @@ export function GalleryScreen(props: GalleryScreenProps) {
                 {t("gallery.submitKey")}
               </Button>
             </View>
+            <If when={t("gallery.secretDescription")}>
+              <FieldDescription>{t("gallery.secretDescription")}</FieldDescription>
+            </If>
           </Field>
-          <Text testID="secret-status" class={cx(captionTextClass(), "text-muted-foreground")}>
+          <Text testID="secret-status" class={cn("text-xs", "text-muted-foreground")}>
             {t("gallery.secretStatus", { status: secretStatus()() })}
           </Text>
         </CardContent>
       </Card>
 
       {/* Selection & Disclosure */}
-      <Card>
+      <Card size="sm">
         <CardHeader>
           <CardTitle>{t("gallery.controls")}</CardTitle>
           <CardDescription>
@@ -397,65 +368,69 @@ export function GalleryScreen(props: GalleryScreenProps) {
                 items={RUNTIME_ITEMS}
                 value={selectedRuntime()}
                 accessibilityLabel={t("gallery.runtime")}
-                onChange={(value) => selectedRuntime.set(value)}
+                onValueChange={(value) => selectedRuntime.set(value)}
               />
             </View>
-            <Tabs accessibilityLabel={t("gallery.sections")}>
-              <Tab
-                testID="tab-overview"
-                selected={activeTab() === "overview"}
-                onPress={() => activeTab.set("overview")}
-              >
-                {t("gallery.tab.overview")}
-              </Tab>
-              <Tab
-                testID="tab-tokens"
-                selected={activeTab() === "tokens"}
-                onPress={() => activeTab.set("tokens")}
-              >
-                {t("gallery.tab.tokens")}
-              </Tab>
-              <Tab
-                testID="tab-states"
-                selected={activeTab() === "states"}
-                onPress={() => activeTab.set("states")}
-              >
-                {t("gallery.tab.states")}
-              </Tab>
+            <Tabs value={activeTab()} onValueChange={(value) => activeTab.set(value as "overview" | "tokens" | "states")}>
+              <TabsList accessibilityLabel={t("gallery.sections")}>
+                <TabsTrigger testID="tab-overview" value="overview">
+                  {t("gallery.tab.overview")}
+                </TabsTrigger>
+                <TabsTrigger testID="tab-tokens" value="tokens">
+                  {t("gallery.tab.tokens")}
+                </TabsTrigger>
+                <TabsTrigger testID="tab-states" value="states">
+                  {t("gallery.tab.states")}
+                </TabsTrigger>
+              </TabsList>
             </Tabs>
           </View>
-          <Text testID="tab-selection-label" class={cx(captionTextClass(), "text-muted-foreground")}>
+          <Text testID="tab-selection-label" class={cn("text-xs", "text-muted-foreground")}>
             {t("gallery.selection", { tab: t(`gallery.tab.${activeTab()}`), runtime: selectedRuntime() ?? t("gallery.none") })}
           </Text>
-          <Disclosure
-            testID="disclosure-trigger"
-            open={disclosureOpen()}
-            title={t("gallery.invariants")}
-            summary={disclosureOpen() ? t("gallery.expanded") : t("gallery.collapsed")}
-            onToggle={(nextOpen) => disclosureOpen.set(nextOpen)}
-          >
-            <Text class={cx(captionTextClass(), "text-foreground")}>
-              {t("gallery.invariantsDetail")}
-            </Text>
-          </Disclosure>
+          <Card size="xs">
+            <Collapsible
+              open={disclosureOpen()}
+              trigger={
+                <View class="flex-row items-center justify-between gap-2">
+                  <CollapsibleTrigger testID="disclosure-trigger" open={disclosureOpen()} onOpenChange={(nextOpen) => disclosureOpen.set(nextOpen)}>{t("gallery.invariants")}</CollapsibleTrigger>
+                  <Text class="text-xs text-muted-foreground">{disclosureOpen() ? t("gallery.expanded") : t("gallery.collapsed")}</Text>
+                </View>
+              }
+            >
+              <View class="gap-2 border-t border-border pt-2">
+              <Text class={cn("text-xs", "text-foreground")}>
+                {t("gallery.invariantsDetail")}
+              </Text>
+              </View>
+            </Collapsible>
+          </Card>
         </CardContent>
       </Card>
 
       {/* Surfaces, Lists & Feedback */}
-      <Card>
+      <Card size="sm">
         <CardHeader>
           <CardTitle>{t("gallery.surfaces")}</CardTitle>
         </CardHeader>
         <CardContent>
-          <ListItem
+          <Item
+            size="sm"
             testID="list-item-demo"
-            title="Writer Bot"
-            description={t("gallery.readyOnPi")}
-            leading={<Avatar name="Writer Bot" size="sm" />}
-            trailing={<Badge variant="hostRunning" symbol="●" label={t("conversation.state.idle")} />}
             selected
             onPress={() => props.onNotify("info", () => t("gallery.selectedWriter"))}
-          />
+            accessibilityLabel="Writer Bot"
+            class="px-3 py-2"
+          >
+            <ItemMedia><Avatar name="Writer Bot" class="size-6" /></ItemMedia>
+            <ItemContent class="gap-0.5">
+              <ItemTitle>Writer Bot</ItemTitle>
+              <If when={t("gallery.readyOnPi")}>
+                <ItemDescription>{t("gallery.readyOnPi")}</ItemDescription>
+              </If>
+            </ItemContent>
+            <ItemActions><Badge variant="success" accessibilityLabel={t("conversation.state.idle")}>●{t("conversation.state.idle")}</Badge></ItemActions>
+          </Item>
           <View class="flex-row flex-wrap items-center gap-4">
             <Spinner label={t("gallery.syncing")} />
             <View class="w-40 gap-1.5">
@@ -463,100 +438,221 @@ export function GalleryScreen(props: GalleryScreenProps) {
               <Skeleton class="w-28" />
             </View>
           </View>
-          <Empty
-            title={t("gallery.empty")}
-            description={t("gallery.emptyDescription")}
-          />
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>{t("gallery.empty")}</EmptyTitle>
+              <If when={t("gallery.emptyDescription")}>
+                <EmptyDescription>{t("gallery.emptyDescription")}</EmptyDescription>
+              </If>
+            </EmptyHeader>
+          </Empty>
         </CardContent>
       </Card>
 
       {/* Texture & Platform Look (ADR-054) */}
-      <Card testID="gallery-texture">
+      <Card size="sm" testID="gallery-texture">
         <CardHeader>
           <CardTitle>{t("gallery.texture")}</CardTitle>
           <CardDescription>{t("gallery.textureDescription")}</CardDescription>
         </CardHeader>
         <CardContent>
-          <Tabs testID="platform-look" accessibilityLabel={t("gallery.platformLook")}>
-            <Tab
-              testID="platform-look-macos"
-              selected={platformLook() === "macos"}
-              onPress={() => setPlatformLookPreview("macos")}
-            >
-              {t("gallery.platformMacos")}
-            </Tab>
-            <Tab
-              testID="platform-look-windows"
-              selected={platformLook() === "windows"}
-              onPress={() => setPlatformLookPreview("windows")}
-            >
-              {t("gallery.platformWindows")}
-            </Tab>
-          </Tabs>
           <View class="items-end">
             <Bubble testID="gallery-bubble" class="max-w-xl">{t("gallery.bubbleSample")}</Bubble>
           </View>
-          <Textarea
-            testID="gallery-composer"
-            variant="composer"
-            value={composerInput()}
-            placeholder={t("gallery.composerPlaceholder")}
-            accessibilityLabel={t("gallery.composerLabel")}
-            onChange={(e) => composerInput.set(e.value)}
-            action={
-              <IconButton
+          <InputGroup testID="gallery-composer-frame" class="rounded-2xl">
+            <InputGroupTextarea
+              testID="gallery-composer"
+              value={composerInput()}
+              placeholder={t("gallery.composerPlaceholder")}
+              accessibilityLabel={t("gallery.composerLabel")}
+              onChange={(e) => composerInput.set(e.value)}
+            />
+            <InputGroupAddon>
+              <View class="flex-1" />
+              <Button
                 testID="gallery-composer-send"
-                icon="send"
-                variant="primary"
-                size="md"
-                round
+                size="icon-sm"
                 accessibilityLabel={t("gallery.composerSend")}
                 disabled={composerInput().trim() === ""}
                 onPress={() => composerInput.set("")}
-              />
-            }
-          />
-          <SettingsGroup testID="gallery-settings-group" title={t("gallery.settingsGroup")}>
-            <SettingsRow
-              testID="gallery-settings-row"
-              icon="monitor"
-              title={t("gallery.settingsRowTitle")}
-              description={t("gallery.settingsRowDescription")}
-              control={
+                class="rounded-full"
+              >
+                <Icon name="arrow-up" />
+              </Button>
+            </InputGroupAddon>
+          </InputGroup>
+          <ItemGroup testID="gallery-settings-group" class="rounded-xl border border-border">
+            <Item testID="gallery-settings-row">
+              <ItemMedia variant="icon">
+                <Icon name="monitor" />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>{t("gallery.settingsRowTitle")}</ItemTitle>
+                <ItemDescription>{t("gallery.settingsRowDescription")}</ItemDescription>
+              </ItemContent>
+              <ItemActions>
                 <Switch
                   testID="gallery-settings-switch"
                   checked={settingsRowOn()}
                   accessibilityLabel={t("gallery.settingsRowTitle")}
                   onChange={(checked) => settingsRowOn.set(checked)}
                 />
-              }
-            />
-            <SettingsRow
-              testID="gallery-settings-row-plain"
-              icon="sun"
-              title={t("gallery.settingsRowPlain")}
-              description={t("gallery.settingsRowPlainDescription")}
-            />
-          </SettingsGroup>
+              </ItemActions>
+            </Item>
+            <ItemSeparator />
+            <Item testID="gallery-settings-row-plain">
+              <ItemMedia variant="icon">
+                <Icon name="sun" />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>{t("gallery.settingsRowPlain")}</ItemTitle>
+                <ItemDescription>{t("gallery.settingsRowPlainDescription")}</ItemDescription>
+              </ItemContent>
+            </Item>
+          </ItemGroup>
           <View class="gap-3">
-            <Notice
+            <Alert
+              variant="success"
               testID="gallery-notice-success"
-              tone="success"
-              title={t("gallery.noticeSafeTitle")}
-              description={t("gallery.noticeSafeDescription")}
-            />
+            >
+              <AlertTitle>{t("gallery.noticeSafeTitle")}</AlertTitle>
+              <If when={t("gallery.noticeSafeDescription")}>
+                <AlertDescription>{t("gallery.noticeSafeDescription")}</AlertDescription>
+              </If>
+            </Alert>
             <View class="flex-row">
-              <Button testID="gallery-notice-action" variant="primary">{t("gallery.noticeAction")}</Button>
+              <Button testID="gallery-notice-action">{t("gallery.noticeAction")}</Button>
             </View>
-            <Notice testID="gallery-notice-info" tone="info" title={t("gallery.noticeInfo")} />
-            <Notice testID="gallery-notice-warning" tone="warning" title={t("gallery.noticeWarning")} />
-            <Notice testID="gallery-notice-danger" tone="danger" title={t("gallery.noticeDanger")} />
+            <Alert variant="default" testID="gallery-notice-info">
+              <AlertTitle>{t("gallery.noticeInfo")}</AlertTitle>
+            </Alert>
+            <Alert variant="warning" testID="gallery-notice-warning">
+              <AlertTitle>{t("gallery.noticeWarning")}</AlertTitle>
+            </Alert>
+            <Alert variant="destructive" testID="gallery-notice-danger">
+              <AlertTitle>{t("gallery.noticeDanger")}</AlertTitle>
+            </Alert>
+          </View>
+        </CardContent>
+      </Card>
+
+      {/* The rest of the kit (src/ui/README.md): sizes, toggles, keys, progress, radios, cards, menus, sidebar. */}
+      <Card size="sm" testID="gallery-kit">
+        <CardHeader>
+          <CardTitle>{t("gallery.kit")}</CardTitle>
+          <CardDescription>{t("gallery.kitDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <View class="flex-row flex-wrap items-center gap-2">
+            <Button size="xs">{t("gallery.size.xs")}</Button>
+            <Button size="sm">{t("gallery.size.sm")}</Button>
+            <Button>{t("gallery.size.default")}</Button>
+            <Button size="lg">{t("gallery.size.lg")}</Button>
+            <Button variant="link">{t("gallery.link")}</Button>
+            <Button variant="outline" size="icon-xs" accessibilityLabel={t("gallery.refreshXs")}>
+              <Icon name="refresh-cw" />
+            </Button>
+            <Button variant="outline" size="icon" accessibilityLabel={t("gallery.refreshIcon")}>
+              <Icon name="refresh-cw" />
+            </Button>
+            <Button variant="secondary">
+              <Icon name="plus" />
+              {t("gallery.withIcon")}
+            </Button>
+          </View>
+          <View class="flex-row flex-wrap items-center gap-2">
+            <Badge variant="outline">{t("gallery.outline")}</Badge>
+            <Badge variant="ghost">{t("gallery.ghost")}</Badge>
+            <Kbd>⌘K</Kbd>
+            <Kbd>⇧⌘G</Kbd>
+            <ToggleGroup>
+              <Toggle variant="outline" size="sm" pressed={boldOn()} onPressedChange={(next) => boldOn.set(next)} accessibilityLabel={t("gallery.bold")}>
+                <Icon name="bold" />
+              </Toggle>
+              <Toggle variant="outline" size="sm" pressed={italicOn()} onPressedChange={(next) => italicOn.set(next)} accessibilityLabel={t("gallery.italic")}>
+                <Icon name="italic" />
+              </Toggle>
+            </ToggleGroup>
+            <HoverCard trigger={<Button variant="link">{t("gallery.hoverCard")}</Button>}>
+              <View class="flex-row gap-3">
+                <Avatar name="Writer Bot" />
+                <View class="flex-1 gap-1">
+                  <Text class="text-sm font-semibold text-popover-foreground">Writer Bot</Text>
+                  <Text class="text-sm text-muted-foreground">{t("gallery.readyOnPi")}</Text>
+                </View>
+              </View>
+            </HoverCard>
+          </View>
+          <Separator />
+          <View class="flex-row flex-wrap items-start gap-6">
+            <View class="w-64 gap-3">
+              <Label>{t("gallery.density")}</Label>
+              <RadioGroup accessibilityLabel={t("gallery.density")} value={density()} onValueChange={(value) => density.set(value)}>
+                <RadioGroupItem value="compact" label={t("gallery.density.compact")} />
+                <RadioGroupItem value="comfortable" label={t("gallery.density.comfortable")} />
+                <RadioGroupItem value="spacious" label={t("gallery.density.spacious")} disabled />
+              </RadioGroup>
+              <Progress value={0.66} label={t("gallery.progress")} valueText="66%" />
+              <View class="flex-row items-center gap-2">
+                <Avatar name="Ada" class="size-6" />
+                <Avatar name="Grace Hopper" />
+                <Avatar name="Linus" class="size-10" />
+              </View>
+            </View>
+            <View class="min-w-64 flex-1 gap-3">
+              <Card size="xs" variant="muted">
+                <CardHeader>
+                  <CardTitle>{t("gallery.cardMuted")}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <Text class="text-sm text-muted-foreground">{t("gallery.cardMutedDescription")}</Text>
+                </CardContent>
+              </Card>
+              <Card size="xs" variant="warning">
+                <CardHeader>
+                  <CardTitle>{t("gallery.cardWarning")}</CardTitle>
+                </CardHeader>
+              </Card>
+              <ContextMenu
+                trigger={
+                  <View class="h-16 items-center justify-center rounded-lg border border-dashed border-border">
+                    <Text class="text-sm text-muted-foreground">{t("gallery.contextHint")}</Text>
+                  </View>
+                }
+              >
+                <ContextMenuItem icon="copy" shortcut="⌘C" onSelect={() => menuSelection.set("Logs")}>
+                  {t("gallery.copy")}
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+                <ContextMenuItem icon="trash-2" variant="destructive" onSelect={() => menuSelection.set("Reset")}>
+                  {t("gallery.reset")}
+                </ContextMenuItem>
+              </ContextMenu>
+            </View>
+            <Sidebar class="h-56 w-56 rounded-lg border border-border">
+              <SidebarContent>
+                <SidebarGroup>
+                  <SidebarGroupLabel>{t("gallery.sidebar")}</SidebarGroupLabel>
+                  <SidebarMenu>
+                    <SidebarMenuButton icon="inbox" isActive={activeNav() === "inbox"} onPress={() => activeNav.set("inbox")}>
+                      {t("gallery.nav.inbox")}
+                    </SidebarMenuButton>
+                    <SidebarMenuButton icon="message-square" isActive={activeNav() === "threads"} onPress={() => activeNav.set("threads")}>
+                      {t("gallery.nav.threads")}
+                    </SidebarMenuButton>
+                    <SidebarMenuButton icon="archive" isActive={activeNav() === "archive"} onPress={() => activeNav.set("archive")}>
+                      {t("gallery.nav.archive")}
+                    </SidebarMenuButton>
+                  </SidebarMenu>
+                </SidebarGroup>
+              </SidebarContent>
+            </Sidebar>
           </View>
         </CardContent>
       </Card>
 
       {/* Overlays & External Link UI Allowlist */}
-      <Card>
+      <Card size="sm">
         <CardHeader>
           <CardTitle>{t("gallery.overlays")}</CardTitle>
           <CardDescription>
@@ -585,7 +681,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
             >
               {t("gallery.showToast")}
             </Button>
-            <Tooltip text={t("gallery.shortcuts")}>
+            <Tooltip content={t("gallery.shortcuts")}>
               <Popover
                 open={popoverOpen()}
                 onOpenChange={(next) => popoverOpen.set(next)}
@@ -596,12 +692,12 @@ export function GalleryScreen(props: GalleryScreenProps) {
                 }
               >
                 <View class="gap-1">
-                  <Text class={cx(captionTextClass(), "font-medium text-popover-foreground")}>{t("gallery.inspector")}</Text>
-                  <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("gallery.inspectorDescription")}</Text>
+                  <Text class={cn("text-xs", "font-medium text-popover-foreground")}>{t("gallery.inspector")}</Text>
+                  <Text class={cn("text-xs", "text-muted-foreground")}>{t("gallery.inspectorDescription")}</Text>
                 </View>
               </Popover>
             </Tooltip>
-            <Menu
+            <DropdownMenu
               open={menuOpen()}
               onOpenChange={(next) => menuOpen.set(next)}
               trigger={
@@ -610,20 +706,18 @@ export function GalleryScreen(props: GalleryScreenProps) {
                 </Button>
               }
             >
-              <MenuItem
-                label={t("gallery.inspectLogs")}
-                icon="info"
+              <DropdownMenuLabel>{t("gallery.commandMenu")}</DropdownMenuLabel>
+              <DropdownMenuCheckboxItem
                 checked={menuSelection() === "Logs"}
                 onSelect={() => menuSelection.set("Logs")}
-              />
-              <MenuSeparator />
-              <MenuItem
-                label={t("gallery.reset")}
-                icon="refresh"
-                destructive
+              >{t("gallery.inspectLogs")}</DropdownMenuCheckboxItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                icon="refresh-cw"
                 onSelect={() => menuSelection.set("Reset")}
-              />
-            </Menu>
+                variant="destructive"
+              >{t("gallery.reset")}</DropdownMenuItem>
+            </DropdownMenu>
           </View>
           <Separator />
           <View class="flex-row flex-wrap items-center gap-4">
@@ -641,13 +735,13 @@ export function GalleryScreen(props: GalleryScreenProps) {
             >
               {t("gallery.blockedLink")}
             </Button>
-            <Text testID="link-status" class={cx(captionTextClass(), "text-muted-foreground")}>
+            <Text testID="link-status" class={cn("text-xs", "text-muted-foreground")}>
               {t("gallery.linkStatus", { status: linkStatus()() })}
             </Text>
           </View>
         </CardContent>
         <CardFooter>
-          <Text class={cx(captionTextClass(), "text-muted-foreground")}>
+          <Text class={cn("text-xs", "text-muted-foreground")}>
             {t("gallery.capabilities", { item: t(`gallery.menu.${menuSelection()}`) })}
           </Text>
         </CardFooter>
@@ -656,16 +750,20 @@ export function GalleryScreen(props: GalleryScreenProps) {
       <Dialog
         testID="demo-dialog"
         open={dialogOpen()}
-        title={t("gallery.dialog")}
-        description={t("gallery.dialogDescription")}
         onOpenChange={(open) => dialogOpen.set(open)}
         initialFocusRef={() => doneDialogButton}
         onReturnFocus={() => openDialogButton?.focus()}
-        footer={
+      >
+        <DialogHeader>
+          <DialogTitle>{t("gallery.dialog")}</DialogTitle>
+          <DialogDescription>{t("gallery.dialogDescription")}</DialogDescription>
+        </DialogHeader>
+        <Text class="text-sm text-foreground">
+          {t("gallery.dialogDetail")}
+        </Text>
+        <DialogFooter>
           <Button
             testID="dialog-close-confirm"
-            variant="primary"
-            size="sm"
             ref={(node) => {
               doneDialogButton = node;
             }}
@@ -673,27 +771,25 @@ export function GalleryScreen(props: GalleryScreenProps) {
           >
             {t("gallery.done")}
           </Button>
-        }
-      >
-        <Text class="text-sm text-foreground">
-          {t("gallery.dialogDetail")}
-        </Text>
+        </DialogFooter>
       </Dialog>
 
-      <Sheet
-        testID="demo-sheet"
-        open={sheetOpen()}
-        title={t("gallery.sheet")}
-        onOpenChange={(open) => sheetOpen.set(open)}
-        footer={
-          <Button variant="secondary" size="sm" onPress={() => sheetOpen.set(false)}>
+      <Sheet testID="demo-sheet" open={sheetOpen()} accessibilityLabel={t("gallery.sheet")} onOpenChange={(open) => sheetOpen.set(open)}>
+        <SheetHeader>
+          <SheetTitle>{t("gallery.sheet")}</SheetTitle>
+          <SheetDescription>{t("gallery.sheetDescription")}</SheetDescription>
+        </SheetHeader>
+        <SheetContent>
+          <Field>
+            <FieldLabel>{t("gallery.workspaceLabel")}</FieldLabel>
+            <Input value={standardInput()} accessibilityLabel={t("gallery.workspaceName")} onChange={(e) => standardInput.set(e.value)} />
+          </Field>
+        </SheetContent>
+        <SheetFooter>
+          <Button variant="outline" onPress={() => sheetOpen.set(false)}>
             {t("common.close")}
           </Button>
-        }
-      >
-        <Text class="text-sm text-foreground">
-          {t("gallery.sheetDescription")}
-        </Text>
+        </SheetFooter>
       </Sheet>
     </View>
   );

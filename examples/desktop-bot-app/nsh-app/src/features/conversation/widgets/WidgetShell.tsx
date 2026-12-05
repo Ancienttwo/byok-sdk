@@ -3,11 +3,11 @@ import brand from "../../../../../brand.config.ts";
 import type { HostItem } from "../../../../../src/widgets/types.ts";
 import { t } from "../../../i18n.ts";
 import { openSettings } from "../../../store.ts";
-import { Button, captionTextClass, Card, CardHeader, cx, Empty, Separator } from "../../../ui/index.ts";
 import type { SubmissionNotice } from "./actions.ts";
 import { bodyHeight, frameOf, isActionComponent, panelTabs, stateNotice, type PanelTab } from "./catalog.ts";
 import type { DataTableModel } from "./data.ts";
 import { DataView } from "./DataTable.tsx";
+import { Button, Card, CardHeader, Empty, EmptyHeader, EmptyTitle, Separator, Sheet, cn } from "../../../ui/index.ts";
 
 /**
  * Gives the focus back to an Expand button while its card frame is mounted; afterwards it does nothing. The owner calls
@@ -32,7 +32,7 @@ function Frame(props: { item: HostItem; onExpand: ExpandPanel; body: (expand: (t
   const restoreFocus: RestoreFocus = () => opener?.focus();
   const expand = (tab: PanelTab) => props.onExpand(restoreFocus, tab);
   return (
-    <Card testID={`widget-${props.item.id}`} class={cx("w-full", frame().width)}>
+    <Card size="sm" testID={`widget-${props.item.id}`} class={cn("w-full", frame().width)}>
       <CardHeader>
         <View class="h-5">
           <Text role="header" accessibilityLevel={2} class="text-sm font-semibold text-card-foreground truncate">
@@ -40,14 +40,14 @@ function Frame(props: { item: HostItem; onExpand: ExpandPanel; body: (expand: (t
           </Text>
         </View>
         <View class="h-4">
-          <Text class={cx(captionTextClass(), "text-muted-foreground truncate")}>{frame().meta}</Text>
+          <Text class={cn("text-xs", "text-muted-foreground truncate")}>{frame().meta}</Text>
         </View>
       </CardHeader>
       {props.body(expand)}
       <View class="gap-1.5">
-        <Separator tone="subtle" />
+        <Separator />
         <View class="h-6 flex-row items-center gap-2">
-          <Text testID={`widget-${props.item.id}-source`} class={cx(captionTextClass(), "flex-1 text-muted-foreground truncate")}>
+          <Text testID={`widget-${props.item.id}-source`} class={cn("text-xs", "flex-1 text-muted-foreground truncate")}>
             {frame().source}
           </Text>
           <Button
@@ -82,7 +82,7 @@ function Body(props: { item: HostItem; notice: string; failed?: boolean; action?
         <View class="h-8 flex-row items-center">{props.action}</View>
       </If>
       <View testID={`widget-${props.item.id}-notice`} accessibilityLiveRegion="polite" class="h-4">
-        <Text class={cx(captionTextClass(), "truncate", props.failed ? "text-destructive" : "text-muted-foreground")}>{props.notice}</Text>
+        <Text class={cn("text-xs", "truncate", props.failed ? "text-destructive" : "text-muted-foreground")}>{props.notice}</Text>
       </View>
     </View>
   );
@@ -128,7 +128,11 @@ export function WidgetShell<T extends HostItem>(props: WidgetShellProps<T>) {
                 failed={props.notice?.(item()).failed}
                 action={props.action?.(item)}
               >
-                <If when={item().state !== "empty"} else={<Empty title={t("widget.empty")} />}>
+                <If when={item().state !== "empty"} else={<Empty>
+                  <EmptyHeader>
+                    <EmptyTitle>{t("widget.empty")}</EmptyTitle>
+                  </EmptyHeader>
+                </Empty>}>
                   {props.draw(item, expand)}
                 </If>
               </Body>

@@ -2,9 +2,9 @@ import { formatNumber, t } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import type { ThreadGroup, ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { openThread, resolvedOpen, setResolvedOpen } from "../../store.ts";
-import { captionTextClass, cx, Disclosure, ListItem } from "../../ui/index.ts";
 import { detailText, statusText, threadBotName, threadLabel, threadName } from "./copy.ts";
 import { ProgressCount, StatusGlyph } from "./StatusGlyph.tsx";
+import { Collapsible, CollapsibleTrigger, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, cn } from "../../ui/index.ts";
 
 export interface ThreadListProps {
   /** The Host's groups, in its order; a group is present only with threads. */
@@ -32,22 +32,22 @@ export function ThreadList(props: ThreadListProps) {
             when={group().status === "resolved"}
             else={
               <View testID={`${props.testID}-${group().status}`} class="gap-1">
-                <Text role="header" accessibilityLevel={2} class={cx(captionTextClass(), "px-3 font-semibold text-muted-foreground")}>
+                <Text role="header" accessibilityLevel={2} class={cn("text-xs", "px-3 font-semibold text-muted-foreground")}>
                   {`${statusText(group().status)} · ${formatNumber(group().total)}`}
                 </Text>
                 <GroupRows group={group()} list={props} />
               </View>
             }
           >
-            <Disclosure
-              testID={`${props.testID}-resolved`}
-              variant="inline"
+            <Collapsible
               open={resolvedOpen(props.listKey)}
-              title={`${statusText("resolved")} · ${formatNumber(group().total)}`}
-              onToggle={(open) => setResolvedOpen(props.listKey, open)}
+              class="gap-1"
+              trigger={<CollapsibleTrigger testID={`${props.testID}-resolved`} open={resolvedOpen(props.listKey)} onOpenChange={(open) => setResolvedOpen(props.listKey, open)}>{`${statusText("resolved")} · ${formatNumber(group().total)}`}</CollapsibleTrigger>}
             >
+              <View class="gap-1 pl-6">
               <GroupRows group={group()} list={props} />
-            </Disclosure>
+              </View>
+            </Collapsible>
           </If>
         )}
       </Each>
@@ -63,7 +63,7 @@ function GroupRows(props: { group: ThreadGroup; list: ThreadListProps }) {
         {(thread) => <ThreadRow thread={thread()} list={props.list} />}
       </Each>
       <If when={more() > 0}>
-        <Text class={cx(captionTextClass(), "px-3 py-1 text-muted-foreground")}>{t("threads.more", { count: formatNumber(more()) })}</Text>
+        <Text class={cn("text-xs", "px-3 py-1 text-muted-foreground")}>{t("threads.more", { count: formatNumber(more()) })}</Text>
       </If>
     </View>
   );
@@ -78,16 +78,23 @@ function rowDescription(thread: ThreadSummary, withBot: boolean): string {
 
 function ThreadRow(props: { thread: ThreadSummary; list: ThreadListProps }) {
   return (
-    <ListItem
+    <Item
+      size="sm"
       testID={`thread-row-${props.thread.id}`}
-      title={threadName(props.thread)}
-      description={rowDescription(props.thread, props.list.withBot)}
-      leading={<StatusGlyph status={props.thread.status} testID={`thread-row-${props.thread.id}-working`} />}
-      trailing={props.thread.progress === undefined ? undefined
-        : <ProgressCount progress={props.thread.progress} testID={`thread-row-${props.thread.id}-progress`} />}
       selected={props.list.selectedThreadId === props.thread.id}
       accessibilityLabel={threadLabel(props.thread, props.list.withBot)}
       onPress={() => openThread(props.thread.botId, props.thread.id)}
-    />
+      class="px-3 py-2"
+    >
+      <ItemMedia><StatusGlyph status={props.thread.status} testID={`thread-row-${props.thread.id}-working`} /></ItemMedia>
+      <ItemContent class="gap-0.5">
+        <ItemTitle>{threadName(props.thread)}</ItemTitle>
+        <If when={rowDescription(props.thread, props.list.withBot)}>
+          <ItemDescription>{rowDescription(props.thread, props.list.withBot)}</ItemDescription>
+        </If>
+      </ItemContent>
+      <ItemActions>{props.thread.progress === undefined ? undefined
+        : <ProgressCount progress={props.thread.progress} testID={`thread-row-${props.thread.id}-progress`} />}</ItemActions>
+    </Item>
   );
 }

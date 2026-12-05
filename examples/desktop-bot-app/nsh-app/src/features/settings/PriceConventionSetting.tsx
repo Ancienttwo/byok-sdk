@@ -1,7 +1,7 @@
 import { signal, Text, View } from "nsh";
 import { priceConventionOptions, priceConventionPreference, savePriceConventionPreference, t } from "../../i18n.ts";
-import { captionTextClass, cx, Select } from "../../ui/index.ts";
 import { Row } from "./SettingsLayout.tsx";
+import { Select, cn } from "../../ui/index.ts";
 
 /**
  * The up and down colors of finance widgets: the app language's, or one the user picks (ADR-053 D1). Always shown: the
@@ -33,14 +33,14 @@ export function PriceConventionSetting(props: { loadFailed: boolean }) {
           items={priceConventionOptions()}
           value={priceConventionPreference() ?? "system"}
           disabled={saving() || (priceConventionPreference() === undefined && !props.loadFailed)}
-          onChange={(value) => void change(value)}
+          onValueChange={(value) => void change(value)}
         />
       </Row>
       <If when={props.loadFailed && priceConventionPreference() === undefined}>
-        <Text role="alert" class={cx(captionTextClass(), "px-4 pb-2 text-destructive")}>{t("priceConvention.loadError")}</Text>
+        <Text role="alert" class={cn("text-xs", "px-4 pb-2 text-destructive")}>{t("priceConvention.loadError")}</Text>
       </If>
       <If when={saveFailed()}>
-        <Text role="alert" class={cx(captionTextClass(), "px-4 pb-2 text-destructive")}>{t("priceConvention.saveError")}</Text>
+        <Text role="alert" class={cn("text-xs", "px-4 pb-2 text-destructive")}>{t("priceConvention.saveError")}</Text>
       </If>
     </View>
   );

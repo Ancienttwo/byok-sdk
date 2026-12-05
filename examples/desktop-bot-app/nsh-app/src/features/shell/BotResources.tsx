@@ -5,8 +5,8 @@ import {
   addBotFile, botResources, hostReady, linkBotFolder, reloadBotResources, removeBotResource, selectedBotResources, setBotFolderAccess,
 } from "../../store.ts";
 import type { BotResourceView } from "../../../../src/bridge/domains/bot.ts";
-import { Badge, Button, captionTextClass, confirmAlert, cx, Surface, Switch } from "../../ui/index.ts";
 import { createCommand } from "../conversation/command.ts";
+import { Badge, Button, Card, Switch, cn, showAlertDialog } from "../../ui/index.ts";
 
 /**
  * Profile › Workspace › Folders and files (#2713): the folders linked to the Bot and the files uploaded to it. The Bot's
@@ -23,7 +23,7 @@ export function BotResourcesSection(props: { botId: string; archived: boolean })
   };
   return (
     <View testID="inspector-resources" class="gap-1.5">
-      <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("resources.title")}</Text>
+      <Text class={cn("text-xs", "text-muted-foreground")}>{t("resources.title")}</Text>
       <If
         when={failure()}
         else={
@@ -39,7 +39,7 @@ export function BotResourcesSection(props: { botId: string; archived: boolean })
                 </If>
                 <If
                   when={current().supported}
-                  else={<Text testID="inspector-resources-unsupported" class={cx(captionTextClass(), "text-muted-foreground")}>{t("resources.unsupported")}</Text>}
+                  else={<Text testID="inspector-resources-unsupported" class={cn("text-xs", "text-muted-foreground")}>{t("resources.unsupported")}</Text>}
                 >
                   <View class="flex-row gap-2">
                     <Button
@@ -61,7 +61,7 @@ export function BotResourcesSection(props: { botId: string; archived: boolean })
                       {t("resources.addFile")}
                     </Button>
                   </View>
-                  <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("resources.hint")}</Text>
+                  <Text class={cn("text-xs", "text-muted-foreground")}>{t("resources.hint")}</Text>
                 </If>
               </View>
             )}
@@ -79,7 +79,7 @@ export function BotResourcesSection(props: { botId: string; archived: boolean })
       </If>
       <If when={command.error()}>
         <View role="alert" testID="inspector-resources-error">
-          <Text class={cx(captionTextClass(), "text-destructive")}>{command.error()}</Text>
+          <Text class={cn("text-xs", "text-destructive")}>{command.error()}</Text>
         </View>
       </If>
     </View>
@@ -91,7 +91,7 @@ function ResourceRow(props: { botId: string; resource: BotResourceView; archived
   const id = () => `inspector-resource-${props.resource.id}`;
   const folder = () => props.resource.kind === "folder";
   const remove = async () => {
-    const answer = await confirmAlert({
+    const answer = await showAlertDialog({
       title: t(folder() ? "resources.confirmUnlink" : "resources.confirmRemove"),
       description: t(folder() ? "resources.confirmUnlinkDetail" : "resources.confirmRemoveDetail", { name: props.resource.name }),
       actions: [
@@ -103,21 +103,22 @@ function ResourceRow(props: { botId: string; resource: BotResourceView; archived
     if (answer.action === "remove") await command.run(() => removeBotResource(props.botId, props.resource.id));
   };
   return (
-    <Surface testID={id()} class="px-2.5 py-2 gap-1">
+    <Card size="xs" testID={id()} class="gap-1">
       <View class="flex-row items-center gap-2">
         <Text class="flex-1 min-w-0 text-sm text-foreground truncate">
           {props.resource.name}
         </Text>
         <Badge
           testID={`${id()}-kind`}
-          variant="quiet"
-          label={t(folder() ? "resources.folder" : "resources.file")}
-        />
+          variant="outline"
+        >
+          {t(folder() ? "resources.folder" : "resources.file")}
+        </Badge>
         <If when={!props.resource.available}>
-          <Badge testID={`${id()}-missing`} variant="warning" label={t("resources.missing")} />
+          <Badge testID={`${id()}-missing`} variant="warning">{t("resources.missing")}</Badge>
         </If>
       </View>
-      <Text testID={`${id()}-path`} class={cx(captionTextClass(), "text-muted-foreground truncate")}>
+      <Text testID={`${id()}-path`} class={cn("text-xs", "text-muted-foreground truncate")}>
         {props.resource.path}
       </Text>
       <View class="flex-row items-center gap-2">
@@ -133,7 +134,7 @@ function ResourceRow(props: { botId: string; resource: BotResourceView; archived
           </View>
         </If>
         <If when={!folder()}>
-          <Text class={cx(captionTextClass(), "flex-1 min-w-0 text-muted-foreground")}>{t("resources.readOnly")}</Text>
+          <Text class={cn("text-xs", "flex-1 min-w-0 text-muted-foreground")}>{t("resources.readOnly")}</Text>
         </If>
         <Button
           testID={`${id()}-remove`}
@@ -147,9 +148,9 @@ function ResourceRow(props: { botId: string; resource: BotResourceView; archived
       </View>
       <If when={command.error()}>
         <View role="alert" testID={`${id()}-error`}>
-          <Text class={cx(captionTextClass(), "text-destructive")}>{command.error()}</Text>
+          <Text class={cn("text-xs", "text-destructive")}>{command.error()}</Text>
         </View>
       </If>
-    </Surface>
+    </Card>
   );
 }

@@ -1,7 +1,7 @@
 import { batch, locale, localeSettings, signal, Storage } from "nsh";
 import { availableLocales, setLocale, t as translate } from "nsh/i18n";
 import type { RoleLocale } from "../../src/host/conversation/catalog.ts";
-import type { PriceConvention } from "./ui/price.ts";
+import type { PriceConvention } from "./components/price.ts";
 
 const STORAGE_KEY = "language";
 const LANGUAGE_NAMES: Record<RoleLocale, string> = {

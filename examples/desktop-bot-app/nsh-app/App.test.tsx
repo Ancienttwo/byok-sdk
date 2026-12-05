@@ -532,8 +532,23 @@ describe("BYOK NSH Foundations Gallery", () => {
     await app.waitFor("id:settings-mcp-card");
     expect(app.accessibility("id:settings-nav-mcp")?.selected).toBe(true);
 
+    // MCP opens at the top of its page: its first line shows, and the page scrolls from there.
     const mcpCard = app.layout("id:settings-mcp-card")!;
-    expect(mcpCard.y + mcpCard.height).toBeLessThanOrEqual(height);
+    expect(mcpCard.y).toBeGreaterThanOrEqual(settingsTopY);
+    expect(mcpCard.y).toBeLessThan(height);
     expect(app.layout("id:settings-section")!.y).toBe(settingsTopY);
+  });
+
+  test("cold start in OS dark mode selects System Appearance on Settings › General and follows OS switches", async () => {
+    const app = await open("./App.tsx", { platform: "macos", width: 1200, height: 820, colorScheme: "dark", modules: headlessShell() });
+
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:appearance-tabs");
+    expect(app.accessibility("id:theme-system")?.selected).toBe(true);
+    expect(app.accessibility("id:theme-light")?.selected).toBe(false);
+    expect(app.accessibility("id:theme-dark")?.selected).toBe(false);
+
+    await app.setColorScheme("light");
+    expect(app.accessibility("id:theme-system")?.selected).toBe(true);
   });
 });

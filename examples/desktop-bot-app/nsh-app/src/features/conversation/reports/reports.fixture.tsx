@@ -1,12 +1,12 @@
 import { effect, List, mount, signal, Text, View, windowSize, type JSX } from "nsh";
 import type { ReportItem } from "../../../../../src/host/conversation/view.ts";
 import { dropWidgetDetail, noteWindowWidth, openWidgetDetail, widgetDetailInInspector } from "../../../store.ts";
-import { Button } from "../../../ui/index.ts";
 import { loadWidgetTranslations, type PanelTab } from "../widgets/catalog.ts";
 import { WidgetDetailPane, WidgetDetailSheet } from "../widgets/WidgetCard.tsx";
 import { BLANKS, CARD_STATES, FAILED, NEWER_KIND, NEWER_NODE, NEWER_SCHEMA, NO_ENVELOPE, NOT_DRAWN, READY, UNAVAILABLE } from "./fixtures.ts";
 import { ReportCard } from "./ReportCard.tsx";
 import { ReportDetails } from "./ReportDetails.tsx";
+import { Button, Sheet } from "../../../ui/index.ts";
 
 /** Test entry for reports (ADR-056 D14 item 3): one case at a time, chosen by its `show-<name>` button. */
 const BOT = "fixture";

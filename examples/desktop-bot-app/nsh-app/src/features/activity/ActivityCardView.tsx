@@ -2,9 +2,9 @@ import { formatNumber, t, tCount } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import type { ActivityCard } from "../../../../src/host/activity/cards.ts";
 import { cardExpanded, setCardExpanded } from "../../store.ts";
-import { Badge, Button, captionTextClass, Card, confirmAlert, cx, Disclosure, type BadgeVariant } from "../../ui/index.ts";
 import { approvalDecisionControl } from "./decision.ts";
 import { taskMeta, taskStatus, taskTitle, type BotTask } from "./tasks.ts";
+import { Badge, type BadgeVariant, Button, Card, Collapsible, CollapsibleTrigger, cn, showAlertDialog, type AlertDialogOptions } from "../../ui/index.ts";
 
 type Timeline = NonNullable<ActivityCard["timeline"]>;
 type TimelineItem = Timeline["items"][number];
@@ -13,7 +13,7 @@ type ApprovalItem = NonNullable<ActivityCard["approvals"]>["items"][number];
 const APPROVAL_STATUS: Readonly<Record<ApprovalItem["status"], { variant: BadgeVariant; symbol: string }>> = {
   pending: { variant: "warning", symbol: "◐" },
   approved: { variant: "success", symbol: "✓" },
-  rejected: { variant: "danger", symbol: "✕" },
+  rejected: { variant: "destructive", symbol: "✕" },
 };
 
 function itemText(item: TimelineItem): string {
@@ -48,7 +48,7 @@ export function approvalConfirmOptions(
   kind: "approve" | "reject",
   title: string,
   taskId: string,
-): Parameters<typeof confirmAlert>[0] {
+): AlertDialogOptions {
   const label = kind === "approve" ? t("activity.approve") : t("activity.reject");
   return {
     title: t(kind === "approve" ? "activity.confirmApprove" : "activity.confirmReject"),
@@ -74,7 +74,7 @@ function ApprovalRow(props: { taskId: string; item: () => ApprovalItem }) {
       const approvalId = props.item().approvalId;
       return approvalId === undefined ? undefined : { taskId: props.taskId, approvalId };
     },
-    async (kind) => (await confirmAlert(approvalConfirmOptions(kind, title(), props.taskId))).action === kind,
+    async (kind) => (await showAlertDialog(approvalConfirmOptions(kind, title(), props.taskId))).action === kind,
   );
   const running = decision.running;
   const decide = decision.decide;
@@ -82,9 +82,9 @@ function ApprovalRow(props: { taskId: string; item: () => ApprovalItem }) {
     <View testID={testID()} class="gap-1.5">
       <View class="flex-row flex-wrap items-center gap-2">
         <Text class="text-sm text-foreground">{title()}</Text>
-        <Badge testID={`${testID()}-status`} variant={status().variant} symbol={status().symbol} label={t(`activity.status.${props.item().status}`)} />
+        <Badge testID={`${testID()}-status`} variant={status().variant} accessibilityLabel={t(`activity.status.${props.item().status}`)}>{status().symbol}{t(`activity.status.${props.item().status}`)}</Badge>
         <If when={props.item().resolvedBy}>
-          {(by) => <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("activity.resolvedBy", { name: by() })}</Text>}
+          {(by) => <Text class={cn("text-xs", "text-muted-foreground")}>{t("activity.resolvedBy", { name: by() })}</Text>}
         </If>
       </View>
       <If when={props.item().status === "pending"}>
@@ -92,7 +92,7 @@ function ApprovalRow(props: { taskId: string; item: () => ApprovalItem }) {
           when={props.item().approvalId !== undefined}
           else={
             <View testID={`${testID()}-no-id`} role="alert">
-              <Text class={cx(captionTextClass(), "text-destructive")}>
+              <Text class={cn("text-xs", "text-destructive")}>
                 {t("activity.noApprovalId")}
               </Text>
             </View>
@@ -126,7 +126,7 @@ function ApprovalRow(props: { taskId: string; item: () => ApprovalItem }) {
       <If when={decision.error()}>
         {(error) => (
           <View testID={`${testID()}-error`} role="alert">
-            <Text class={cx(captionTextClass(), "text-destructive")}>{error()}</Text>
+            <Text class={cn("text-xs", "text-destructive")}>{error()}</Text>
           </View>
         )}
       </If>
@@ -140,14 +140,14 @@ export function NeedsYouCard(props: { task: () => BotTask }) {
   const taskId = () => card().taskId;
   const pending = () => (card().approvals?.items ?? []).filter((item) => item.status === "pending");
   return (
-    <Card>
+    <Card size="sm">
       <View testID={`activity-needs-${taskId()}`} class="gap-3">
         <View class="flex-row items-center gap-2">
           <Text class="text-sm font-semibold text-warning">!</Text>
           <Text role="header" accessibilityLevel={3} class="text-sm font-medium text-foreground flex-1">
             {tCount("activity.needs.pending", card().summary.pendingApprovals)}
           </Text>
-          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{taskTitle(props.task())}</Text>
+          <Text class={cn("text-xs", "text-muted-foreground")}>{taskTitle(props.task())}</Text>
         </View>
         <Each of={pending()} key={(item) => String(item.firstRevision)}>
           {(item) => <ApprovalRow taskId={taskId()} item={item} />}
@@ -168,14 +168,14 @@ export function TaskCard(props: { task: () => BotTask }) {
   const status = () => taskStatus(props.task());
   const decided = () => (card().approvals?.items ?? []).filter((item) => item.status !== "pending");
   return (
-    <Card>
+    <Card size="sm">
       <View testID={`activity-card-${taskId()}`} class="gap-2">
         <View class="flex-row items-start justify-between gap-2">
           <View class="gap-0.5 flex-1">
             <Text role="header" accessibilityLevel={3} class="text-sm font-medium text-foreground">
               {taskTitle(props.task())}
             </Text>
-            <Text testID={`activity-card-${taskId()}-meta`} class={cx(captionTextClass(), "text-muted-foreground tabular-nums")}>
+            <Text testID={`activity-card-${taskId()}-meta`} class={cn("text-xs", "text-muted-foreground tabular-nums")}>
               {taskMeta(props.task())}
             </Text>
           </View>
@@ -185,45 +185,47 @@ export function TaskCard(props: { task: () => BotTask }) {
             accessibilityLabel={status().label}
             class="flex-row items-center gap-1"
           >
-            <Text class={`${captionTextClass()} font-semibold ${status().tone}`}>{status().symbol}</Text>
-            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{status().label}</Text>
+            <Text class={`${"text-xs"} font-semibold ${status().tone}`}>{status().symbol}</Text>
+            <Text class={cn("text-xs", "text-muted-foreground")}>{status().label}</Text>
           </View>
         </View>
-        <Disclosure
-          testID={`activity-card-${taskId()}-toggle`}
-          title={t("activity.steps")}
-          open={cardExpanded(taskId())}
-          onToggle={(open) => setCardExpanded(taskId(), open)}
-        >
-          <If
-            when={card().timeline}
-            else={<Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("activity.noTimeline")}</Text>}
+        <Card size="xs">
+          <Collapsible
+            open={cardExpanded(taskId())}
+            trigger={<CollapsibleTrigger testID={`activity-card-${taskId()}-toggle`} open={cardExpanded(taskId())} onOpenChange={(open) => setCardExpanded(taskId(), open)}>{t("activity.steps")}</CollapsibleTrigger>}
           >
-            {(timeline) => (
-              <View class="gap-1.5">
-                <View
-                  role="list"
-                  accessibilityLabel={t("activity.timeline", { task: taskTitle(props.task()) })}
-                  class="gap-1"
-                  selectable
-                >
-                  <Each of={timeline().items} key={itemKey}>
-                    {(item) => (
-                      <Text testID={`activity-item-${taskId()}-${item().kind}`} class={cx(captionTextClass(), "text-foreground")}>
-                        {itemText(item())}
-                      </Text>
-                    )}
-                  </Each>
+            <View class="gap-2 border-t border-border pt-2">
+            <If
+              when={card().timeline}
+              else={<Text class={cn("text-xs", "text-muted-foreground")}>{t("activity.noTimeline")}</Text>}
+            >
+              {(timeline) => (
+                <View class="gap-1.5">
+                  <View
+                    role="list"
+                    accessibilityLabel={t("activity.timeline", { task: taskTitle(props.task()) })}
+                    class="gap-1"
+                    selectable
+                  >
+                    <Each of={timeline().items} key={itemKey}>
+                      {(item) => (
+                        <Text testID={`activity-item-${taskId()}-${item().kind}`} class={cn("text-xs", "text-foreground")}>
+                          {itemText(item())}
+                        </Text>
+                      )}
+                    </Each>
+                  </View>
+                  <If when={lostEvents(timeline()) > 0}>
+                    <Text class={cn("text-xs", "text-muted-foreground")}>
+                      {t("activity.lostEvents", { count: formatNumber(lostEvents(timeline())) })}
+                    </Text>
+                  </If>
                 </View>
-                <If when={lostEvents(timeline()) > 0}>
-                  <Text class={cx(captionTextClass(), "text-muted-foreground")}>
-                    {t("activity.lostEvents", { count: formatNumber(lostEvents(timeline())) })}
-                  </Text>
-                </If>
-              </View>
-            )}
-          </If>
-        </Disclosure>
+              )}
+            </If>
+            </View>
+          </Collapsible>
+        </Card>
         <If when={decided().length > 0}>
           <View class="gap-2">
             <Each of={decided()} key={(item) => String(item.firstRevision)}>

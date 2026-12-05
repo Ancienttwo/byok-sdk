@@ -1,7 +1,8 @@
 import { Text, View } from "nsh";
 import type { LinkValue } from "../../../../../src/widgets/spec.ts";
 import { openAllowedExternalUrl, parseAllowedExternalUrl } from "../../../links.ts";
-import { captionTextClass, cx, LinkText } from "../../../ui/index.ts";
+import { cn } from "../../../ui/index.ts";
+import { LinkText } from "../../../components/index.ts";
 
 /** A link control only for a URL that `links.ts` allows. A refused URL is plain text (ADR-053 D8). */
 export function LinkRow(props: { link: LinkValue; allowedOrigins: readonly string[] }) {
@@ -11,7 +12,7 @@ export function LinkRow(props: { link: LinkValue; allowedOrigins: readonly strin
       else={
         <View>
           <Text class="text-sm text-foreground">{props.link.label}</Text>
-          <Text class={cx(captionTextClass(), "text-muted-foreground truncate")}>{props.link.url}</Text>
+          <Text class={cn("text-xs", "text-muted-foreground truncate")}>{props.link.url}</Text>
         </View>
       }
     >

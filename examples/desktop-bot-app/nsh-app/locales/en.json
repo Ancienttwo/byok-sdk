@@ -1189,8 +1189,6 @@
   "ui.copy.copied": "Copied",
   "ui.copy.copy": "Copy",
   "ui.copy.failed": "Couldn’t copy. Select the text and copy it yourself.",
-  "ui.switch.off": "Off",
-  "ui.switch.on": "On",
   "update.appVersion": "%{product} %{version}",
   "update.available": "Version %{version} is available.",
   "update.check": "Check for updates",

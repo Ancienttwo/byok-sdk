@@ -10,10 +10,10 @@ import {
   type ArtifactPlace,
   type DetailItem,
 } from "../../store.ts";
-import { Button, captionTextClass, cx, focusRingClass, Icon, MOTION_CLASSES, Spinner, Surface } from "../../ui/index.ts";
 import { reportCard } from "../conversation/reports/model.ts";
 import { componentName, frameOf, panelTabs, type PanelTab } from "../conversation/widgets/catalog.ts";
 import { threadName } from "./copy.ts";
+import { Button, Card, Icon, Spinner, cn, focusRing, motion } from "../../ui/index.ts";
 
 /** What a tile shows of an artifact, and the detail panel's tab that opens it. */
 interface Tile {
@@ -57,15 +57,15 @@ function ArtifactTile(props: { item: ArtifactItem | DetailItem; botId: string; t
         if (tile().disabled) return;
         openArtifact({ botId: props.botId, threadId: props.threadId, key: props.item.key, tab: tile().tab }, props.place);
       }}
-      class={cx("w-32 shrink-0 active:opacity-80", MOTION_CLASSES.interactiveColor, focusRingClass(), tile().disabled && "opacity-60")}
+      class={cn("w-32 shrink-0 active:opacity-80", motion.color, focusRing, tile().disabled && "opacity-60")}
     >
-      <Surface class="h-20 px-2.5 py-2 gap-1 hover:bg-accent">
-        <Icon name={props.item.kind === "report" ? "report" : "widget"} size="sm" class="text-muted-foreground" />
+      <Card size="xs" class="h-20 gap-1 hover:bg-accent">
+        <Icon name={props.item.kind === "report" ? "file-text" : "layout-dashboard"} class="text-muted-foreground" />
         <Text class="text-sm font-medium text-foreground line-clamp-2">
           {tile().title}
         </Text>
-        <Text class={cx(captionTextClass(), "text-muted-foreground truncate")}>{tile().kind}</Text>
-      </Surface>
+        <Text class={cn("text-xs", "text-muted-foreground truncate")}>{tile().kind}</Text>
+      </Card>
     </View>
   );
   effect(() => {
@@ -76,7 +76,7 @@ function ArtifactTile(props: { item: ArtifactItem | DetailItem; botId: string; t
 
 function SectionHeader(props: { text: string }) {
   return (
-    <Text role="header" accessibilityLevel={3} class={cx(captionTextClass(), "font-semibold text-muted-foreground")}>
+    <Text role="header" accessibilityLevel={3} class={cn("text-xs", "font-semibold text-muted-foreground")}>
       {props.text}
     </Text>
   );
@@ -133,12 +133,12 @@ export function LibrarySection(props: { botId: string }) {
     <View testID="inspector-library" class="gap-3">
       <SectionHeader text={t("shell.profile.library")} />
       <If when={read().state === "loading"}>
-        <Spinner size="sm" label={t("artifacts.loading")} />
+        <Spinner label={t("artifacts.loading")} />
       </If>
       <If when={read().state === "failed" ? (read() as Extract<LibraryRead, { state: "failed" }>) : null}>
         {(failed) => (
           <View class="gap-1.5 items-start">
-            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{failed().message}</Text>
+            <Text class={cn("text-xs", "text-muted-foreground")}>{failed().message}</Text>
             <Button testID="inspector-library-retry" variant="outline" size="sm" onPress={reloadBotLibrary}>
               {t("common.retry")}
             </Button>
@@ -149,7 +149,7 @@ export function LibrarySection(props: { botId: string }) {
         {(threads) => (
           <If
             when={threads().length > 0}
-            else={<Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("artifacts.libraryEmpty")}</Text>}
+            else={<Text class={cn("text-xs", "text-muted-foreground")}>{t("artifacts.libraryEmpty")}</Text>}
           >
             <Each of={threads()} key={(thread) => thread.threadId}>
               {(thread) => (

@@ -1,14 +1,14 @@
 import { describe, expect, open, test, type App } from "nsh/test";
 import type { BotView, ConversationItem } from "../../../../../src/host/conversation/view.ts";
 import { GOLDEN } from "../../../../../src/widgets/fixtures.ts";
-import config from "../../../../nsh.json";
+import { RESOLVED_TOKENS } from "../../../ui/resolved-tokens.fixture.ts";
 import { mainThread } from "../../threads/testkit.ts";
 
 /** At 1200 pt the detail panel opens in the inspector column; below 1100 pt in a Sheet (#2702 D11). */
 const launch = (width = 1200) => open("./widgets.fixture.tsx", { platform: "macos", width, height: 900 });
 
 /** A light theme color as `spanStyle` reports it. */
-const color = (name: "price-up" | "price-down") => `${config.theme.cssVars.light[name].toLowerCase()}ff`;
+const color = (name: "price-up" | "price-down") => RESOLVED_TOKENS.light[name];
 
 async function show(app: App, name: string): Promise<void> {
   await app.press(`id:show-${name}`);

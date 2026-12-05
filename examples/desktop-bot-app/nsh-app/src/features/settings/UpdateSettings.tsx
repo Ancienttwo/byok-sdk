@@ -12,10 +12,10 @@ import {
   stageUpdate,
   updateView,
 } from "../../store.ts";
-import { Button, captionTextClass, cx, Dialog } from "../../ui/index.ts";
 import { ReleasePageLink } from "./ReleasePageLink.tsx";
 import { Row, Section } from "./SettingsLayout.tsx";
 import { recoveryFailureCode, UpdateFailureText } from "./UpdateFailure.tsx";
+import { Button, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, cn } from "../../ui/index.ts";
 
 /**
  * Settings › Updates (Settings-Updates board, #2694 D7): this version, the update status with its actions, and Check for
@@ -68,12 +68,12 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
                   {t(staged() ? "update.staged" : "update.available", { version: update().version })}
                 </Text>
                 <If when={update().notes}>
-                  {(notes) => <Text class={cx(captionTextClass(), "text-muted-foreground")}>{notes()}</Text>}
+                  {(notes) => <Text class={cn("text-xs", "text-muted-foreground")}>{notes()}</Text>}
                 </If>
               </View>
             )}
           </If>
-          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("update.description")}</Text>
+          <Text class={cn("text-xs", "text-muted-foreground")}>{t("update.description")}</Text>
           <If when={failure()}>{(failed) => <UpdateFailureText failure={failed()} />}</If>
           <If when={manual()}>
             <ReleasePageLink
@@ -81,7 +81,7 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
               label={t("update.releasePage")}
               releasePageUrl={props.releasePageUrl}
               allowedOrigins={props.allowedOrigins}
-              fallback={<Text testID="update-manual-text" class={cx(captionTextClass(), "text-muted-foreground")}>{t("update.manual")}</Text>}
+              fallback={<Text testID="update-manual-text" class={cn("text-xs", "text-muted-foreground")}>{t("update.manual")}</Text>}
             />
           </If>
         </View>
@@ -155,19 +155,22 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
         testID="update-install-dialog"
         role="alertdialog"
         open={confirming()}
-        title={t("update.confirmTitle")}
-        description={t("update.confirmDetail", { version: available()?.version ?? "" })}
         onOpenChange={(open) => {
           if (!open) confirming.set(false);
         }}
         initialFocusRef={() => cancelInstallButton}
         onReturnFocus={() => installButton?.focus()}
-        footer={
+      >
+        <DialogHeader>
+          <DialogTitle>{t("update.confirmTitle")}</DialogTitle>
+          <DialogDescription>{t("update.confirmDetail", { version: available()?.version ?? "" })}</DialogDescription>
+        </DialogHeader>
+        <Text class={cn("text-xs", "text-muted-foreground")}>{t("update.confirmTasks")}</Text>
+        <DialogFooter>
           <View class="flex-row flex-wrap items-center gap-2">
             <Button
               testID="update-install-cancel"
               variant="outline"
-              size="sm"
               ref={(node) => {
                 cancelInstallButton = node;
               }}
@@ -177,7 +180,6 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
             </Button>
             <Button
               testID="update-install-confirm"
-              size="sm"
               disabled={isQuitting() || isRecoveryBusy()}
               onPress={() => {
                 confirming.set(false);
@@ -187,9 +189,7 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
               {t("update.install")}
             </Button>
           </View>
-        }
-      >
-        <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("update.confirmTasks")}</Text>
+        </DialogFooter>
       </Dialog>
     </Section>
   );

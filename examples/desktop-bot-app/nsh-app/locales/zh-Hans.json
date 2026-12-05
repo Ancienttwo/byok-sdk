@@ -1189,8 +1189,6 @@
   "ui.copy.copied": "已复制",
   "ui.copy.copy": "复制",
   "ui.copy.failed": "无法复制。请选中文本后自行复制。",
-  "ui.switch.off": "关",
-  "ui.switch.on": "开",
   "update.appVersion": "%{product} %{version}",
   "update.available": "版本 %{version} 可用。",
   "update.check": "检查更新",

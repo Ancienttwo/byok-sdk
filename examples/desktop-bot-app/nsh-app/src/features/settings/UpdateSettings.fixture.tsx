@@ -1,7 +1,7 @@
 import { mount, Scroll, signal, Text, View } from "nsh";
 import { updater, type AvailableUpdate } from "../../store.ts";
-import { Button } from "../../ui/index.ts";
 import { UpdateSettings } from "./UpdateSettings.tsx";
+import { Button } from "../../ui/index.ts";
 
 /** Test entry: each `show-<name>` button sets the updater and the release page of one case, and `calls` lists its calls. */
 interface Case {

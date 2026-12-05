@@ -12,12 +12,12 @@ import {
   selectedBotActivity,
   selectedThread,
 } from "../../store.ts";
-import { Button, captionTextClass, cx, Empty, Spinner, Surface } from "../../ui/index.ts";
 import { NeedsYouCard, TaskCard } from "./ActivityCardView.tsx";
 import { botTasks, type BotTask } from "./tasks.ts";
 import { SuggestedGroup } from "./AutonomySection.tsx";
 import { ScheduledGroup } from "./ScheduledGroup.tsx";
 import { WatchesSection } from "./WatchesSection.tsx";
+import { Button, Card, Empty, EmptyHeader, EmptyTitle, Spinner, cn } from "../../ui/index.ts";
 
 /**
  * The Activity section of the right panel's Profile tab (DESIGN.md §17, §23): the selected Bot's tasks from the store's one `activity.cards` load —
@@ -28,7 +28,7 @@ import { WatchesSection } from "./WatchesSection.tsx";
 export function ActivityScreen() {
   return (
     <View testID="activity-section" class="gap-4">
-      <If when={selectedBot()} else={<Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("shell.noBot")}</Text>}>
+      <If when={selectedBot()} else={<Text class={cn("text-xs", "text-muted-foreground")}>{t("shell.noBot")}</Text>}>
         <View class="gap-4">
           <SelectedBotActivity />
           <ScheduledGroup />
@@ -90,7 +90,7 @@ function SelectedBotActivity() {
 /** A small section heading over a group (Main board): Needs you, Tasks, Device. */
 function GroupHeading(props: { children: string }) {
   return (
-    <Text role="header" accessibilityLevel={3} class={cx(captionTextClass(), "px-1 font-semibold text-muted-foreground")}>
+    <Text role="header" accessibilityLevel={3} class={cn("text-xs", "px-1 font-semibold text-muted-foreground")}>
       {props.children}
     </Text>
   );
@@ -134,7 +134,11 @@ function BotActivity(props: { tasks: readonly BotTask[] }) {
           each={props.tasks}
           keyExtractor={(task) => task.card.taskId}
           estimatedItemSize={96}
-          empty={<Empty title={t("activity.empty")} />}
+          empty={<Empty>
+            <EmptyHeader>
+              <EmptyTitle>{t("activity.empty")}</EmptyTitle>
+            </EmptyHeader>
+          </Empty>}
         >
           {(task) => (
             <Each of={[task()]} key={(current) => current.card.taskId}>
@@ -161,12 +165,12 @@ function DeviceSummary() {
   return (
     <View class="gap-1.5">
       <GroupHeading>{t("settings.page.device")}</GroupHeading>
-      <Surface testID="activity-device" class="px-3 py-2.5 flex-row items-center gap-2.5">
+      <Card size="xs" testID="activity-device" class="flex-row items-center gap-2.5">
         <View class="gap-0.5 flex-1">
           <Text class="text-sm font-medium text-foreground">
             {boardView()?.deviceName ?? t("shell.device.title")}
           </Text>
-          <Text testID="activity-device-status" class={cx(captionTextClass(), "text-muted-foreground")}>
+          <Text testID="activity-device-status" class={cn("text-xs", "text-muted-foreground")}>
             {status()}
           </Text>
         </View>
@@ -179,7 +183,7 @@ function DeviceSummary() {
         >
           {t("shell.device.details")}
         </Button>
-      </Surface>
+      </Card>
     </View>
   );
 }

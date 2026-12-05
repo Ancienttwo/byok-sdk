@@ -68,7 +68,7 @@ const GALLERY_SOURCE_SEGMENT = 'src/features/gallery/';
 /** The one module that may reach `openUrl` (`nsh-app/src/links.ts`), as the bundle's source map names it. */
 const LINKS_SOURCE = 'src/links.ts';
 /** ADR-055 D3: the one module that touches `Clipboard`, the Copy button, which only writes. */
-const CLIPBOARD_SOURCE = 'src/ui/CopyButton.tsx';
+const CLIPBOARD_SOURCE = 'src/components/copy-button.tsx';
 /** ADR-055 D2: the one module that touches `Notifications`, next to the tray, which only sets the badge. */
 const BADGE_SOURCE = 'src/desktop.ts';
 /**

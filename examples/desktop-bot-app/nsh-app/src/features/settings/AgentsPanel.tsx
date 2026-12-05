@@ -3,7 +3,6 @@ import { t } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import type { RuntimeView } from "../../../../src/host/settings/types.ts";
 import { openSettings, selectSettingsAgent, settingsAgent } from "../../store.ts";
-import { Badge, Button, captionTextClass, CopyButton, cx, Empty, Icon, ListItem, Notice, SettingsGroup, Surface } from "../../ui/index.ts";
 import {
   runtimeDisplayName,
   runtimeOutcomeText,
@@ -12,7 +11,9 @@ import {
   runtimeStatusNeedsAttention,
   type RuntimeStatusMeta,
 } from "./runtimeStatus.ts";
-import { Row, Section, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
+import { Row, Section, SettingsGroup, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
+import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Icon, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, cn } from "../../ui/index.ts";
+import { CopyButton } from "../../components/index.ts";
 
 export interface AgentsPanelProps {
   /** The last device read's runtimes; undefined before the first read, so only the Pi entry shows. */
@@ -100,17 +101,20 @@ function AgentDetail(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "o
     <View testID="settings-agent-detail" class="gap-4">
       <View class="flex-row flex-wrap items-center gap-2.5">
         <Text role="header" accessibilityLevel={2} class="text-lg font-semibold text-foreground">{agent()}</Text>
-        <Badge testID="settings-agent-detail-status" variant={status().variant} symbol={status().symbol} label={status().label} />
+        <Badge testID="settings-agent-detail-status" variant={status().variant} accessibilityLabel={status().label}>{status().symbol}{status().label}</Badge>
       </View>
 
       <If when={notice(props.runtime, status())}>
         {(shown) => (
-          <Notice
+          <Alert
+            variant={status().variant === "destructive" ? "destructive" : "warning"}
             testID={`settings-agent-${id()}-notice`}
-            tone={status().variant === "danger" ? "danger" : "warning"}
-            title={shown().title}
-            description={shown().body}
-          />
+          >
+            <AlertTitle>{shown().title}</AlertTitle>
+            <If when={shown().body}>
+              <AlertDescription>{shown().body}</AlertDescription>
+            </If>
+          </Alert>
         )}
       </If>
 
@@ -159,11 +163,11 @@ function AgentDetail(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "o
                   <Text class="text-sm text-foreground">{t("agents.signInCommand")}</Text>
                 </View>
                 <View class="flex-row flex-wrap items-start gap-2">
-                  <Surface tone="muted" class="px-2.5 py-1">
+                  <Card size="xs" variant="muted">
                     <View testID={`settings-agent-${id()}-signin-cmd`} selectable>
-                      <Text class={cx(captionTextClass(), "font-mono text-foreground")}>{known()}</Text>
+                      <Text class={cn("text-xs", "font-mono text-foreground")}>{known()}</Text>
                     </View>
-                  </Surface>
+                  </Card>
                   <CopyButton
                     testID={`settings-agent-${id()}-signin-copy`}
                     text={known()}
@@ -175,7 +179,7 @@ function AgentDetail(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "o
           )}
         </If>
       </SettingsGroup>
-      <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("agents.neverReads", { product: brand.productName })}</Text>
+      <Text class={cn("text-xs", "text-muted-foreground")}>{t("agents.neverReads", { product: brand.productName })}</Text>
     </View>
   );
 }
@@ -202,24 +206,33 @@ export function AgentsPanel(props: AgentsPanelProps) {
             <View role="list" accessibilityLabel={t("agents.usesSignIn")} class="p-1 gap-0.5">
               <Each of={clis()} key={(runtime) => runtime.id}>
                 {(runtime) => (
-                  <ListItem
+                  <Item
+                    size="sm"
                     testID={`settings-agent-${runtime().id}`}
-                    title={runtimeDisplayName(runtime().id)}
-                    description={runtime().version ?? runtimeOutcomeText(runtime())}
                     selected={selected()?.id === runtime().id}
                     accessibilityLabel={statusLine(runtime(), runtimeStatus(runtime()))}
                     onPress={() => selectSettingsAgent(runtime().id)}
-                    trailing={
+                    class="px-3 py-2"
+                  >
+                    <ItemContent class="gap-0.5">
+                      <ItemTitle>{runtimeDisplayName(runtime().id)}</ItemTitle>
+                      <If when={runtime().version ?? runtimeOutcomeText(runtime())}>
+                        <ItemDescription>{runtime().version ?? runtimeOutcomeText(runtime())}</ItemDescription>
+                      </If>
+                    </ItemContent>
+                    <ItemActions>
                       <View class="shrink-0">
                         <Badge
                           testID={`settings-agent-${runtime().id}-status`}
                           variant={runtimeStatus(runtime()).variant}
-                          symbol={runtimeStatus(runtime()).symbol}
-                          label={runtimeStatus(runtime()).label}
-                        />
+                          accessibilityLabel={runtimeStatus(runtime()).label}
+                        >
+                          {runtimeStatus(runtime()).symbol}
+                          {runtimeStatus(runtime()).label}
+                        </Badge>
                       </View>
-                    }
-                  />
+</ItemActions>
+                  </Item>
                 )}
               </Each>
             </View>
@@ -227,23 +240,30 @@ export function AgentsPanel(props: AgentsPanelProps) {
         </If>
         <Section kind="card" title={t("agents.usesKeys")}>
           <View class="p-1">
-            <ListItem
+            <Item
+              size="sm"
               testID="settings-agents-pi"
-              title={runtimeDisplayName("pi")}
-              description={t("agents.piDescription")}
               accessibilityLabel={t("agents.piOpen")}
               onPress={() => openSettings("agents/pi")}
-              trailing={
+              class="px-3 py-2"
+            >
+              <ItemContent class="gap-0.5">
+                <ItemTitle>{runtimeDisplayName("pi")}</ItemTitle>
+                <If when={t("agents.piDescription")}>
+                  <ItemDescription>{t("agents.piDescription")}</ItemDescription>
+                </If>
+              </ItemContent>
+              <ItemActions>
                 <View class="flex-row items-center gap-2">
                   <If when={piStatus()}>
                     {(status) => (
-                      <Badge testID="settings-agent-pi-status" variant={status().variant} symbol={status().symbol} label={status().label} />
+                      <Badge testID="settings-agent-pi-status" variant={status().variant} accessibilityLabel={status().label}>{status().symbol}{status().label}</Badge>
                     )}
                   </If>
-                  <Icon name="chevronRight" size="sm" class="text-muted-foreground" />
+                  <Icon name="chevron-right" class="text-muted-foreground" />
                 </View>
-              }
-            />
+</ItemActions>
+            </Item>
           </View>
         </Section>
       </View>
@@ -252,7 +272,14 @@ export function AgentsPanel(props: AgentsPanelProps) {
           when={selected()}
           else={
             <If when={props.runtimes !== undefined}>
-              <Empty title={t("runtime.empty")} description={t("runtime.emptyDetail")} />
+              <Empty>
+                <EmptyHeader>
+                  <EmptyTitle>{t("runtime.empty")}</EmptyTitle>
+                  <If when={t("runtime.emptyDetail")}>
+                    <EmptyDescription>{t("runtime.emptyDetail")}</EmptyDescription>
+                  </If>
+                </EmptyHeader>
+              </Empty>
             </If>
           }
         >

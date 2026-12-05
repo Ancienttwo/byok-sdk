@@ -1189,8 +1189,6 @@
   "ui.copy.copied": "已複製",
   "ui.copy.copy": "複製",
   "ui.copy.failed": "無法複製。請選取文字後自行複製。",
-  "ui.switch.off": "關",
-  "ui.switch.on": "開",
   "update.appVersion": "%{product} %{version}",
   "update.available": "版本 %{version} 可供使用。",
   "update.check": "檢查更新",

@@ -16,7 +16,6 @@ import {
   widgetDetailItem,
 } from "../../store.ts";
 import type { BotView } from "../../../../src/host/conversation/view.ts";
-import { BrowserTab, BrowserTabs, Button, captionTextClass, cx, IconButton, Separator, type IconName } from "../../ui/index.ts";
 import { ActivityScreen } from "../activity/ActivityScreen.tsx";
 import { AutonomySwitch } from "../activity/AutonomySection.tsx";
 import { BotMemorySummary } from "../conversation/BotMemoryPanel.tsx";
@@ -29,6 +28,7 @@ import { ThreadList } from "../threads/ThreadList.tsx";
 import { ColumnHeader } from "./ColumnHeader.tsx";
 import { InspectorHideButton } from "./InspectorToggle.tsx";
 import { inspectorWide, toggleInspectorWide } from "./paneWidths.ts";
+import { Badge, Button, Icon, type IconName, Separator, Tabs, TabsList, TabsTrigger, cn } from "../../ui/index.ts";
 
 /**
  * The right panel (DESIGN.md §16, §23): Threads, Profile and Preview of the selected Bot, its tab bar always shown.
@@ -48,18 +48,22 @@ export function Inspector() {
     >
       {/* A browser-like strip in the window's title bar row: the tabs, then Widen and Hide (DESIGN.md §23). */}
       <ColumnHeader testID="inspector-header" class="h-13 flex-row items-center gap-1 pl-2 pr-2" frameClass="border-b border-border">
-        <BrowserTabs testID="inspector-tabs" accessibilityLabel={t("shell.inspectorTabs")} class="flex-1">
-          <Each of={INSPECTOR_TABS} key={(tab) => tab}>
-            {(tab, index) => <InspectorTabButton tab={tab()} index={index()} />}
-          </Each>
-        </BrowserTabs>
-        <IconButton
+        <Tabs value={inspector() ?? undefined} onValueChange={(tab) => showInspectorTab(tab as InspectorTab)} class="min-w-0 flex-1">
+          <TabsList variant="chips" testID="inspector-tabs" accessibilityLabel={t("shell.inspectorTabs")}>
+            <Each of={INSPECTOR_TABS} key={(tab) => tab}>
+              {(tab, index) => <InspectorTabButton tab={tab()} index={index()} />}
+            </Each>
+          </TabsList>
+        </Tabs>
+        <Button
+          variant="ghost"
           testID="inspector-widen"
-          icon={inspectorWide() ? "shrink" : "expand"}
-          size="sm"
+          size="icon-sm"
           accessibilityLabel={t(inspectorWide() ? "shell.narrowInspector" : "shell.widenInspector")}
           onPress={toggleInspectorWide}
-        />
+        >
+          <Icon name={inspectorWide() ? "minimize-2" : "maximize-2"} />
+        </Button>
         <InspectorHideButton />
       </ColumnHeader>
       <If when={inspector() === "preview"}>
@@ -67,7 +71,7 @@ export function Inspector() {
       </If>
       <If when={inspector() !== "preview"}>
         <Scroll testID="inspector-scroll" class="flex-1" contentClass="p-4 gap-4">
-          <If when={selectedBot()} else={<Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("shell.noBot")}</Text>}>
+          <If when={selectedBot()} else={<Text class={cn("text-xs", "text-muted-foreground")}>{t("shell.noBot")}</Text>}>
             {(bot) => (
               <View class="gap-4">
                 <If when={inspector() === "threads"}>
@@ -119,7 +123,7 @@ function ThreadsTab(props: { botId: string; archived: boolean }) {
   );
 }
 
-const TAB_ICONS: Readonly<Record<InspectorTab, IconName>> = { threads: "threads", profile: "profile", preview: "preview" };
+const TAB_ICONS: Readonly<Record<InspectorTab, IconName>> = { threads: "messages-square", profile: "circle-user-round", preview: "app-window" };
 
 /** The selected Bot's threads that wait on the owner: they need you, or are ready for review. */
 function threadsWaiting(): number {
@@ -143,18 +147,20 @@ function InspectorTabButton(props: { tab: InspectorTab; index: number }) {
     node = undefined;
   });
   const view = (
-    <BrowserTab
+    <TabsTrigger
       testID={`inspector-tab-${props.tab}`}
-      icon={TAB_ICONS[props.tab]}
-      label={t(`shell.tab.${props.tab}`)}
-      count={props.tab === "threads" ? threadsWaiting() : 0}
-      selected={inspector() === props.tab}
+      value={props.tab}
       accessibilityLabel={tabLabel()}
       ref={(next) => {
         node = next;
       }}
-      onPress={() => showInspectorTab(props.tab)}
-    />
+    >
+      <Icon name={TAB_ICONS[props.tab]} />
+      {t(`shell.tab.${props.tab}`)}
+      <If when={props.tab === "threads" && threadsWaiting() > 0}>
+        <Badge>{String(threadsWaiting())}</Badge>
+      </If>
+    </TabsTrigger>
   );
   effect(() => {
     if (claimInspectorTabFocus(props.tab)) untracked(() => node?.focus());
@@ -165,7 +171,7 @@ function InspectorTabButton(props: { tab: InspectorTab; index: number }) {
 function Row(props: { label: string; value: string; testID: string }) {
   return (
     <View class="gap-0.5">
-      <Text class={cx(captionTextClass(), "text-muted-foreground")}>{props.label}</Text>
+      <Text class={cn("text-xs", "text-muted-foreground")}>{props.label}</Text>
       <Text testID={props.testID} class="text-sm text-foreground">
         {props.value}
       </Text>
@@ -198,14 +204,14 @@ function ProfileTab(props: { bot: BotView }) {
             >
               {t("menu.editBot")}
             </Button>
-            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("shell.profile.hint")}</Text>
+            <Text class={cn("text-xs", "text-muted-foreground")}>{t("shell.profile.hint")}</Text>
           </View>
         </If>
         <AutonomySwitch botId={props.bot.id} archived={props.bot.archived} />
       </View>
       <Separator />
       <View class="gap-2">
-        <Text role="header" accessibilityLevel={3} class={cx(captionTextClass(), "font-semibold text-muted-foreground")}>
+        <Text role="header" accessibilityLevel={3} class={cn("text-xs", "font-semibold text-muted-foreground")}>
           {t("shell.profile.activity")}
         </Text>
         <ActivityScreen />
@@ -216,7 +222,7 @@ function ProfileTab(props: { bot: BotView }) {
       </Each>
       <Separator />
       <View testID="inspector-workspace" class="gap-3">
-        <Text role="header" accessibilityLevel={3} class={cx(captionTextClass(), "font-semibold text-muted-foreground")}>
+        <Text role="header" accessibilityLevel={3} class={cn("text-xs", "font-semibold text-muted-foreground")}>
           {t("shell.profile.workspace")}
         </Text>
         <Row testID="inspector-workspace-toolsets" label={t("shell.profile.toolsets")} value={names(props.bot.toolsets)} />
@@ -225,7 +231,7 @@ function ProfileTab(props: { bot: BotView }) {
           {(id) => <BotResourcesSection botId={id()} archived={props.bot.archived} />}
         </Each>
         <View class="gap-1">
-          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("shell.profile.memory")}</Text>
+          <Text class={cn("text-xs", "text-muted-foreground")}>{t("shell.profile.memory")}</Text>
           <Each of={[props.bot.id]} key={(id) => id}>
             {(id) => <BotMemorySummary botId={id()} />}
           </Each>

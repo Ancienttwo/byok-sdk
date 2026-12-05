@@ -14,9 +14,9 @@ import {
   readHostSettings,
   saveDreaming,
   setAppearance,
+  type AppearanceMode,
   type SettingsPage,
 } from "../../store.ts";
-import { Button, captionTextClass, cx, Spinner, Tab, Tabs } from "../../ui/index.ts";
 import { KeysScreen, type KeysScreenProps } from "../keys/KeysScreen.tsx";
 import { LoginItemControl } from "../shell/LoginItemControl.tsx";
 import { DiagnosticsExportButton } from "../shell/RecoveryPanel.tsx";
@@ -32,6 +32,7 @@ import { PageIntro, Row, Section } from "./SettingsLayout.tsx";
 import { loadSkillsTranslations } from "./skillsLabels.ts";
 import { SkillsSettings } from "./SkillsSettings.tsx";
 import { UpdateSettings } from "./UpdateSettings.tsx";
+import { Button, Spinner, Tabs, TabsList, TabsTrigger, cn } from "../../ui/index.ts";
 
 loadSkillsTranslations();
 
@@ -47,7 +48,7 @@ export interface SettingsScreenProps {
 function Alert(props: { testID: string; text: string }) {
   return (
     <View testID={props.testID} role="alert">
-      <Text class={cx(captionTextClass(), "text-destructive")}>{props.text}</Text>
+      <Text class={cn("text-xs", "text-destructive")}>{props.text}</Text>
     </View>
   );
 }
@@ -115,16 +116,18 @@ export function SettingsScreen(props: SettingsScreenProps) {
           <Section title={t("settings.appearance")}>
             <LanguageSetting loadFailed={props.languageLoadFailed ?? false} />
             <Row label={t("settings.theme")}>
-              <Tabs testID="appearance-tabs" accessibilityLabel={t("settings.theme")}>
-                <Tab testID="theme-light" selected={appearance() === "light"} onPress={() => setAppearance("light")}>
-                  {t("app.light")}
-                </Tab>
-                <Tab testID="theme-dark" selected={appearance() === "dark"} onPress={() => setAppearance("dark")}>
-                  {t("app.dark")}
-                </Tab>
-                <Tab testID="theme-system" selected={appearance() === "system"} onPress={() => setAppearance("system")}>
-                  {t("app.system")}
-                </Tab>
+              <Tabs value={appearance()} onValueChange={(value) => setAppearance(value as AppearanceMode)}>
+                <TabsList testID="appearance-tabs" accessibilityLabel={t("settings.theme")}>
+                  <TabsTrigger testID="theme-light" value="light">
+                    {t("app.light")}
+                  </TabsTrigger>
+                  <TabsTrigger testID="theme-dark" value="dark">
+                    {t("app.dark")}
+                  </TabsTrigger>
+                  <TabsTrigger testID="theme-system" value="system">
+                    {t("app.system")}
+                  </TabsTrigger>
+                </TabsList>
               </Tabs>
             </Row>
           </Section>
@@ -162,7 +165,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
             </If>
             <If when={!ready()}>
               <Row>
-                <Text class={cx(captionTextClass(), "flex-1 text-muted-foreground")}>{t("settings.wait")}</Text>
+                <Text class={cn("text-xs", "flex-1 text-muted-foreground")}>{t("settings.wait")}</Text>
               </Row>
             </If>
             <If when={models()}>
@@ -226,7 +229,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
             </Row>
             <If when={!ready()}>
               <Row testID="settings-diagnostics-note">
-                <Text class={cx(captionTextClass(), "flex-1 min-w-0 text-muted-foreground")}>{t("settings.diagnosticsOffline")}</Text>
+                <Text class={cn("text-xs", "flex-1 min-w-0 text-muted-foreground")}>{t("settings.diagnosticsOffline")}</Text>
               </Row>
             </If>
           </Section>
@@ -283,7 +286,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
 
       <If when={props.page === "skills"}>
         <View testID="settings-page-skills" class="gap-6">
-          <If when={ready()} else={<Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("settings.wait")}</Text>}>
+          <If when={ready()} else={<Text class={cn("text-xs", "text-muted-foreground")}>{t("settings.wait")}</Text>}>
             <SkillsSettings />
           </If>
         </View>

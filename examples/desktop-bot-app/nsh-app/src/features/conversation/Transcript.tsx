@@ -7,7 +7,6 @@ import {
   widgetConfirmation,
 } from "../../store.ts";
 import { dropWidgetDetail, openWidgetDetail, widgetDetail, type DetailItem } from "../../store.ts";
-import { Bubble, Button, captionTextClass, Card, cx, IconButton, Input, MarkdownView, Menu, MenuItem, Separator } from "../../ui/index.ts";
 import type { HostItem } from "../../../../src/widgets/types.ts";
 import { actionItem, WidgetConfirmation } from "./widgets/ActionCard.tsx";
 import { isLocked, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./widgets/actions.ts";
@@ -21,6 +20,8 @@ import { refusalText, threadBotName, threadErrorText, threadName } from "../thre
 import { createCommand, type Command } from "./command.ts";
 import { BotReactions } from "./Reactions.tsx";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
+import { Button, Card, DropdownMenu, DropdownMenuItem, Icon, Input, Separator, cn } from "../../ui/index.ts";
+import { Bubble, MarkdownView } from "../../components/index.ts";
 
 type Item<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind: K }>;
 
@@ -69,28 +70,29 @@ function ForwardMenu(props: { itemKey: string; forwarding: Forwarding }) {
     );
   return (
     <If when={props.forwarding.targets.length > 0}>
-      <Menu
+      <DropdownMenu
         testID={`conv-forward-${props.itemKey}`}
         trigger={
-          <IconButton
+          <Button
+            variant="ghost"
             testID={`conv-forward-${props.itemKey}-open`}
-            icon="external"
-            size="sm"
+            size="icon-sm"
             accessibilityLabel={t("conversation.forward")}
             disabled={props.forwarding.command.busy() || !hostReady()}
-          />
+          >
+            <Icon name="external-link" />
+          </Button>
         }
       >
         <Each of={props.forwarding.targets} key={(target) => target.threadId}>
           {(target) => (
-            <MenuItem
+            <DropdownMenuItem
               testID={`conv-forward-${props.itemKey}-${target().threadId}`}
-              label={t("conversation.forwardTo", { thread: label(target()) })}
               onSelect={() => forward(target())}
-            />
+            >{t("conversation.forwardTo", { thread: label(target()) })}</DropdownMenuItem>
           )}
         </Each>
-      </Menu>
+      </DropdownMenu>
     </If>
   );
 }
@@ -107,7 +109,7 @@ function InputRow(props: { item: () => Item<"input">; forwarding: Forwarding }) 
       <BotReactions itemKey={props.item().key} reactions={props.item().reactions} />
       <If when={props.item().refused}>
         {(code) => (
-          <Text testID={`conv-row-${props.item().key}-refused`} class={cx(captionTextClass(), "text-destructive")}>
+          <Text testID={`conv-row-${props.item().key}-refused`} class={cn("text-xs", "text-destructive")}>
             {t("conversation.inputRefused", { reason: refusalText(code()) })}
           </Text>
         )}
@@ -146,10 +148,10 @@ function promptLabel(item: PromptItem): string {
 function PromptRow(props: { item: () => PromptItem }) {
   return (
     <View testID={`conv-row-${props.item().key}`} class="gap-1 border-l-2 border-border pl-3">
-      <Text class={cx(captionTextClass(), "text-muted-foreground")}>{promptLabel(props.item())}</Text>
+      <Text class={cn("text-xs", "text-muted-foreground")}>{promptLabel(props.item())}</Text>
       <MarkdownView markdown={props.item().text} selectable />
       <If when={props.item().forward?.note}>
-        {(note) => <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.prompt.note", { note: note() })}</Text>}
+        {(note) => <Text class={cn("text-xs", "text-muted-foreground")}>{t("conversation.prompt.note", { note: note() })}</Text>}
       </If>
     </View>
   );
@@ -168,7 +170,7 @@ function ClearRow(props: { item: () => Item<"clear"> }) {
       <View class="flex-1">
         <Separator />
       </View>
-      <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.cleared", { at: at() })}</Text>
+      <Text class={cn("text-xs", "text-muted-foreground")}>{t("conversation.cleared", { at: at() })}</Text>
       <View class="flex-1">
         <Separator />
       </View>
@@ -188,9 +190,9 @@ function EndedRow(props: { item: () => Item<"ended"> }) {
       accessibilityLabel={detail() === undefined ? endLabel(props.item().end) : `${endLabel(props.item().end)}. ${detail()}`}
       class="gap-0.5"
     >
-      <Text class={cx(captionTextClass(), "text-muted-foreground")}>{`${glyph()} ${endLabel(props.item().end)}`}</Text>
+      <Text class={cn("text-xs", "text-muted-foreground")}>{`${glyph()} ${endLabel(props.item().end)}`}</Text>
       <If when={detail()}>
-        <Text class={cx(captionTextClass(), "text-muted-foreground")}>{detail()}</Text>
+        <Text class={cn("text-xs", "text-muted-foreground")}>{detail()}</Text>
       </If>
     </View>
   );
@@ -216,12 +218,12 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
   };
   const submit = (value: string) => void actOnItem({ botId, itemKey: itemKey(), action: "answer", values: { answer: value } });
   return (
-    <Card>
+    <Card size="sm">
       <Text class="text-sm text-foreground">{question().question}</Text>
       <If
         when={props.item().answer === undefined && props.item().closed !== true}
         else={
-          <Text class={cx(captionTextClass(), "text-muted-foreground")}>
+          <Text class={cn("text-xs", "text-muted-foreground")}>
             {props.item().answer === undefined
               ? t("conversation.questionClosed")
               : t("conversation.answered", { answer: props.item().answer ?? "" })}
@@ -275,7 +277,7 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
       </If>
       <If when={error()}>
         <View role="alert" testID={`conv-answer-${props.item().id}-error`}>
-          <Text class={cx(captionTextClass(), "text-destructive")}>{error()}</Text>
+          <Text class={cn("text-xs", "text-destructive")}>{error()}</Text>
         </View>
       </If>
     </Card>
@@ -448,7 +450,7 @@ export function Transcript(props: TranscriptProps) {
       <If when={forwarding.command.error()}>
         {(message) => (
           <View testID="conv-forward-error" role="alert">
-            <Text class={cx(captionTextClass(), "text-destructive")}>{message()}</Text>
+            <Text class={cn("text-xs", "text-destructive")}>{message()}</Text>
           </View>
         )}
       </If>
