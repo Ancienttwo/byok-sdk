@@ -543,7 +543,7 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
       return bot.last;
     }, { timeout: 10_000 });
     const task = (await fx.server.tasks.get(fx.conversation.bot.core.intent(second)!.taskId))!;
-    expect(last).toEqual({ kind: 'ended', conclusion: 'cancelled', at: Date.parse(task.updatedAt) });
+    expect(last).toEqual({ kind: 'ended', conclusion: 'cancelled', at: Date.parse(task.terminalAt!) });
 
     fx.conversation.clear('c1', WRITER.id, mainThreadId(WRITER.id));
     expect((await service.view({ botId: null, threadId: null })).bots.find(row => row.id === WRITER.id)!.last).toEqual({ kind: 'clear', at: expect.any(Number) });

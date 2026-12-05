@@ -459,8 +459,8 @@ export class ConversationService {
     const intent = this.#conversation.bot.core.intent(turnId);
     if (!intent) return undefined;
     const task = await this.#server.tasks.get(intent.taskId);
-    if (task?.result === undefined) return undefined;
-    const terminal = { ...(task.result.reason === undefined ? {} : { reason: task.result.reason }), at: Date.parse(task.updatedAt) };
+    if (task?.result === undefined || task.terminalAt === undefined) return undefined;
+    const terminal = { ...(task.result.reason === undefined ? {} : { reason: task.result.reason }), at: Date.parse(task.terminalAt) };
     this.#terminals.set(turnId, terminal);
     return terminal;
   }

@@ -308,7 +308,7 @@ describe('store-aggregated stats()', () => {
     expect(reads.readApprovalTimeline).toBe(3);
   });
 
-  it('keeps immutable offer facts after terminal cleanup and SQLite restart', async () => {
+  it('keeps immutable offer facts and the terminal time after terminal cleanup and SQLite restart', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const openedAt = '2026-10-13T00:00:00.000Z';
     vi.setSystemTime(new Date(openedAt));
@@ -325,13 +325,15 @@ describe('store-aggregated stats()', () => {
     await claimAndStart(first.byok, daemon, handle);
     expect(await sendOne(daemon, createEnvelope('task.fail', { executor: TEST_CLAIMED_EXECUTOR, agentRef: TEST_AGENT_REF, reason: 'failed', retryable: false }, { taskId: handle.taskId })))
       .toMatchObject({ status: 200, body: { accepted: 1 } });
-    expect(await first.byok.tasks.get(handle.taskId)).toMatchObject({ state: 'Failed', createdAt: openedAt, sessionRef: 'requested-session' });
+    const failedAt = '2026-10-13T00:00:02.000Z';
+    expect(await first.byok.tasks.get(handle.taskId)).toMatchObject({ state: 'Failed', createdAt: openedAt, terminalAt: failedAt, sessionRef: 'requested-session' });
 
+    vi.setSystemTime(new Date('2026-10-13T00:05:00.000Z'));
     await stopServer(server!);
     server = undefined;
     await first.byok.close();
     byok = undefined;
     const second = await start(storage);
-    expect(await second.byok.tasks.get(handle.taskId)).toMatchObject({ state: 'Failed', createdAt: openedAt, sessionRef: 'requested-session' });
+    expect(await second.byok.tasks.get(handle.taskId)).toMatchObject({ state: 'Failed', createdAt: openedAt, terminalAt: failedAt, sessionRef: 'requested-session' });
   });
 });

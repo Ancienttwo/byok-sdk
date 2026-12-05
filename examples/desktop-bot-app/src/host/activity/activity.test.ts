@@ -58,8 +58,8 @@ const timeline = (taskId: string, events: readonly ApprovalEvent[]) => ({
 }) as unknown as Awaited<ReturnType<Tasks['approvalTimeline']>>;
 const approvals = timeline('task-1', [{ type: 'approval_requested', approvalId: 'ap-1', summary: 'Write?' }]);
 /** The server's task records: task-1 has ended, task-2 still runs, and the server no longer holds the others. */
-const records: Record<string, { createdAt: string; updatedAt: string; result?: unknown }> = {
-  'task-1': { createdAt: NOW, updatedAt: '2026-11-12T00:02:30.000Z', result: { status: 'succeeded' } },
+const records: Record<string, { createdAt: string; updatedAt: string; terminalAt?: string; result?: unknown }> = {
+  'task-1': { createdAt: NOW, terminalAt: '2026-11-12T00:02:30.000Z', updatedAt: '2026-11-12T00:09:00.000Z', result: { status: 'succeeded' } },
   'task-2': { createdAt: NOW, updatedAt: '2026-11-12T00:01:00.000Z' },
 };
 

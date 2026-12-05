@@ -54,10 +54,10 @@ export function inlineApprovals(approvals: TaskApprovalSnapshot | null): InlineA
 export const foldApprovals = (approvalTail: ApprovalTail | undefined): TaskApprovalSnapshot | null =>
   approvalTail ? replayApprovalTimeline(approvalTail) : null;
 
-/** The task's start and end times from its server record: the end is the record's last update once it has a result. */
-export function taskTimes(task: Pick<TaskRecord, 'createdAt' | 'updatedAt' | 'result'> | undefined): Pick<ActivityCard, 'startedAt' | 'endedAt'> {
+/** The task's start and end times from its server record: the offer time and the write-once terminal time. */
+export function taskTimes(task: Pick<TaskRecord, 'createdAt' | 'terminalAt'> | undefined): Pick<ActivityCard, 'startedAt' | 'endedAt'> {
   if (!task) return {};
-  return { startedAt: Date.parse(task.createdAt), ...(task.result === undefined ? {} : { endedAt: Date.parse(task.updatedAt) }) };
+  return { startedAt: Date.parse(task.createdAt), ...(task.terminalAt === undefined ? {} : { endedAt: Date.parse(task.terminalAt) }) };
 }
 
 export function activityCard(taskId: string, activity: ActivityTail | undefined, approvalTail: ApprovalTail | undefined, owner?: TaskOwner,
