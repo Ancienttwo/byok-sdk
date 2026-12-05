@@ -204,10 +204,16 @@ const REGISTERED_PRIVATE_ADDITIONS = Object.freeze({
       dev: 'bun run build:host && node scripts/nsh.mjs run',
       // #2462: the NSH Mixed platform packages.
       package: 'node scripts/nsh.mjs package',
+      // #2704: refreshes the vendored Lucide icons in nsh-app/assets/icons from lucide-static.
+      'icons:sync': 'node scripts/sync-icons.mjs',
     }),
     dependencies: Object.freeze({
       // #2714 (ADR-058 D8): the pure-JS, BSD-3-Clause JPEG decoder the effects runner normalises screenshots with.
       'jpeg-js': '0.4.4',
+    }),
+    devDependencies: Object.freeze({
+      // #2704: the ISC Lucide SVGs the app's icons are copied from (NSH ships only files inside the app); never bundled.
+      'lucide-static': '1.88.0',
     }),
   }),
 });

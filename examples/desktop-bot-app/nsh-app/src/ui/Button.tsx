@@ -59,7 +59,7 @@ const SIZE_CLASSES: Readonly<Record<ButtonSize, string>> = {
 };
 
 const ICON_BTN_SIZES: Readonly<Record<ButtonSize, string>> = {
-  sm: "w-6 h-6",
+  sm: "w-7 h-7",
   md: "w-8 h-8",
   lg: "w-9 h-9",
 };
@@ -182,7 +182,7 @@ export function IconButton(props: IconButtonProps) {
     >
       <Icon
         name={props.loading ? "spinner" : props.icon}
-        size={size() === "lg" ? "md" : "sm"}
+        size={size()}
         class={textClass(variant())}
       />
     </BaseButton>

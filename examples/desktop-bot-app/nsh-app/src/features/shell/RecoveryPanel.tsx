@@ -1,11 +1,11 @@
 import { formatDate, t } from "../../i18n.ts";
 import { errorText } from "../../statusCopy.ts";
 import { appInfo, cleanup, resource, signal, Text, View, type ViewRef } from "nsh";
+import type { ShellView } from "../../../../src/bridge/domains/shell.ts";
 import type { SupervisedHostState } from "../../../../src/bridge/protocol.ts";
 import { toBridgeCallError } from "../../bridge.ts";
 import {
   exportDiagnostics,
-  hostState,
   isQuitting,
   isRecoveryBusy,
   readShellView,
@@ -16,8 +16,29 @@ import {
 } from "../../store.ts";
 import { Button, captionTextClass, cx, Dialog, Disclosure, Spinner, Surface, type ButtonVariant } from "../../ui/index.ts";
 
+/**
+ * What the recovery block calls: the shell's bridge methods in the app ({@link LIVE_RECOVERY}), stand-ins in the
+ * Foundations Gallery's preview of the Host state screen, so a press there never restarts or restores the real Host.
+ */
+export interface RecoveryCalls {
+  readonly readShellView: () => Promise<ShellView>;
+  readonly restartHost: () => Promise<void>;
+  readonly restore: () => Promise<unknown>;
+  readonly startFresh: () => Promise<unknown>;
+  readonly exportDiagnostics: () => Promise<{ path: string }>;
+}
+
+/** The app's recovery calls: `shell.state`, the supervised restart, `shell.restore`, `shell.startFresh`, the export. */
+export const LIVE_RECOVERY: RecoveryCalls = {
+  readShellView,
+  restartHost,
+  restore: runShellRestore,
+  startFresh: runShellStartFresh,
+  exportDiagnostics,
+};
+
 /** One `settings.exportDiagnostics` run at a time, with the path it wrote or the code it was refused with. */
-function createDiagnosticsExport() {
+function createDiagnosticsExport(exportCall: RecoveryCalls["exportDiagnostics"]) {
   const busy = signal(false);
   const path = signal<string | null>(null);
   const errorCode = signal<string | null>(null);
@@ -29,7 +50,7 @@ function createDiagnosticsExport() {
     path.set(null);
     errorCode.set(null);
     try {
-      const out = await exportDiagnostics();
+      const out = await exportCall();
       path.set(out.path);
     } catch (error) {
       errorCode.set(toBridgeCallError(error).code);
@@ -74,7 +95,7 @@ function DiagnosticsExportStatus(props: { testID: string; state: DiagnosticsExpo
 
 /** Triggers `settings.exportDiagnostics` and announces the output path via a polite live region. */
 export function DiagnosticsExportButton(props: { testID: string; disabled?: boolean }) {
-  const diagnostics = createDiagnosticsExport();
+  const diagnostics = createDiagnosticsExport(exportDiagnostics);
   return (
     <View class="gap-1.5">
       <View class="flex-row items-center gap-2">
@@ -134,15 +155,15 @@ function DetailRow(props: { label: string; value: string; mono?: boolean; testID
  * The recovery block of the whole-window Host state screen (#2701) while the Host is stopped or failed: the "Your
  * data is safe" note, one primary action with the others as links (primary → Start fresh… → Export diagnostics), the
  * confirmations, and Technical details, the one place that names the Host, its store check and its reason. Renders
- * nothing while the Host runs, starts or restarts.
+ * nothing while the Host runs, starts or restarts. `host` is the state it answers and `calls` what its presses run.
  */
-export function RecoveryPanel() {
+export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: RecoveryCalls }) {
   const stoppedHost = (): StoppedHost | null => {
-    const current = hostState();
+    const current = props.host;
     return current?.state === "stopped" ? current : null;
   };
   const failedHost = (): FailedHost | null => {
-    const current = hostState();
+    const current = props.host;
     return current?.state === "failed" ? current : null;
   };
   const shownHost = (): StoppedHost | FailedHost | null => stoppedHost() ?? failedHost();
@@ -150,7 +171,7 @@ export function RecoveryPanel() {
   // Only a stopped Host can be restored: a failed one has exited, so main is not asked about a snapshot.
   const shellView = resource(
     () => (stoppedHost() !== null ? stateHintCount() + 1 : false),
-    async () => await readShellView(),
+    async () => await props.calls.readShellView(),
   );
   const shellViewError = (): string | null => {
     const err = shellView.error();
@@ -168,7 +189,7 @@ export function RecoveryPanel() {
   const recoveryError = signal<{ action: "restore" | "startFresh"; code: string } | null>(null);
   const restarting = signal(false);
   const detailsOpen = signal(false);
-  const diagnostics = createDiagnosticsExport();
+  const diagnostics = createDiagnosticsExport(props.calls.exportDiagnostics);
   let restoreTrigger: ViewRef | undefined;
   let restoreCancelButton: ViewRef | undefined;
   let startFreshTrigger: ViewRef | undefined;
@@ -190,9 +211,9 @@ export function RecoveryPanel() {
     recoveryError.set(null);
     try {
       if (action === "restore") {
-        await runShellRestore();
+        await props.calls.restore();
       } else {
-        await runShellStartFresh();
+        await props.calls.startFresh();
       }
     } catch (error) {
       recoveryError.set({ action, code: toBridgeCallError(error).code });
@@ -204,7 +225,7 @@ export function RecoveryPanel() {
       return;
     }
     restarting.set(true);
-    void restartHost().finally(() => {
+    void props.calls.restartHost().finally(() => {
       restarting.set(false);
     });
   };
