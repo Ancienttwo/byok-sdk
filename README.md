@@ -573,8 +573,8 @@ Third-party dependencies and code-generation evidence follow static dependency e
 | `@byok-sdk/protocol/agent-memory` | Agent memory Host contract; schema-free | — | forbidden | 1560 B |
 | `@byok-sdk/protocol/constants` | Schema-free protocol values | — | forbidden | 10048 B |
 | `@byok-sdk/protocol/package.json` | Package metadata | — | forbidden | 2086 B |
-| `@byok-sdk/protocol/report-layout` | Report layout layer (dynamic_report.v1): spec, limits, validator, retry, envelope | `zod` | allowed | 19941 B |
-| `@byok-sdk/protocol/report-layout/testing` | Test-only golden fixtures for dynamic_report.v1 (report-layout); never imported by runtime code | — | forbidden | 17913 B |
+| `@byok-sdk/protocol/report-layout` | Report layout layer (dynamic_report.v1): spec, limits, validator, retry, envelope | `zod` | allowed | 23334 B |
+| `@byok-sdk/protocol/report-layout/testing` | Test-only golden fixtures for dynamic_report.v1 (report-layout); never imported by runtime code | — | forbidden | 21579 B |
 | `@byok-sdk/protocol/watch` | Watch config, catalog, check calendar, usage projection and watch-inbox.v1 contract; schema-free | — | forbidden | 30088 B |
 | `@byok-sdk/server` | Resident Node server | `@cfworker/json-schema`, `@hono/node-server`, `hono`, `zod` | allowed | 808124 B |
 | `@byok-sdk/server/execution-core` | Host execution core: FIFO, ledger, routines, memory restore | `@cfworker/json-schema`, `zod` | allowed | 403223 B |

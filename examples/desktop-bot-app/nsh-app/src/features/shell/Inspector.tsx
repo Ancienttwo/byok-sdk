@@ -19,6 +19,7 @@ import { Button, Separator, Tab, Tabs } from "../../ui/index.ts";
 import { ActivityScreen } from "../activity/ActivityScreen.tsx";
 import { AutonomySwitch } from "../activity/AutonomySection.tsx";
 import { BotMemorySummary } from "../conversation/BotMemoryPanel.tsx";
+import { BotResourcesSection } from "./BotResources.tsx";
 import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
 import { NewThread } from "../threads/NewThread.tsx";
 import { ThreadList } from "../threads/ThreadList.tsx";
@@ -196,6 +197,9 @@ function ProfileTab(props: { bot: BotView }) {
         </Text>
         <Row testID="inspector-workspace-toolsets" label={t("shell.profile.toolsets")} value={names(props.bot.toolsets)} />
         <Row testID="inspector-workspace-skills" label={t("shell.profile.skills")} value={names(props.bot.skills)} />
+        <Each of={[props.bot.id]} key={(id) => id}>
+          {(id) => <BotResourcesSection botId={id()} archived={props.bot.archived} />}
+        </Each>
         <View class="gap-1">
           <Text class="text-xs text-muted-foreground">{t("shell.profile.memory")}</Text>
           <Each of={[props.bot.id]} key={(id) => id}>

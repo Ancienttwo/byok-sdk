@@ -5481,7 +5481,7 @@ block, 16 KiB spec, 64 KiB payload, 2 KiB envelope. Bytes are UTF-8 bytes of
 
 | Code | Detail |
 | --- | --- |
-| `REPORT_SPEC_INVALID` | `{ field, rule }`; `rule` is one of `REPORT_SPEC_RULES` and `field` is a path such as `elements[5].props.markdown` |
+| `REPORT_SPEC_INVALID` | `{ field, rule }`; `rule` is one of `REPORT_SPEC_RULES` and `field` is a path such as `elements[5].props.markdown`. Rule `schema` has `issues` in place of `field`: every field the schema refuses, each `{ pointer, problem, expected? }` (see below), where `pointer` is an RFC 6901 JSON Pointer such as `/elements/5/props/citations` |
 | `REPORT_NARRATIVE_UNSUPPORTED_NUMBER` | `{ field, token }`: a number in model text that no evidence supports |
 | `REPORT_PAYLOAD_LIMIT` | the payload exceeds `maxPayloadBytes`; a Host also refuses a payload whose envelope does not fit (`reportEnvelopeFits`) with it |
 | `REPORT_NO_READY_BLOCK` | no block is `ready` |
@@ -5489,7 +5489,16 @@ block, 16 KiB spec, 64 KiB payload, 2 KiB envelope. Bytes are UTF-8 bytes of
 
 `validateReportLayout(input, hooks)` checks spec bytes, the schema, the tree,
 nesting, block references, raw HTML and forbidden terms, then numbers, in that
-order, and returns the first failure so the model fixes one field at a time.
+order, and returns the first failing rule. Every rule but `schema` names one
+field. A `schema` failure lists every field the schema refuses, in schema
+order, so the model fixes them in one call: `problem` is one of
+`REPORT_SCHEMA_PROBLEMS` (`missing` for an absent required field, `unknown`
+for a field the object does not have, one issue per field, or `type`,
+`value`, `format`, `too_small`, `too_big` for a present field), and
+`expected` says what the schema takes there (`array`, `"primary" |
+"compact"`, `at most 80 characters`; absent for `unknown`). A Host passes the
+list on; the desktop Host returns one issue per field, up to its tool-failure
+issue limit.
 Block failure codes have one format, `/^[A-Z][A-Z0-9_]{2,63}$/`; each Host
 owns its closed list.
 
@@ -5506,9 +5515,12 @@ owns its closed list.
   once after a list or chain applies to every bare number in it, where the
   numbers are joined only by `、`, `,`, `，`, `→`, `~`, `～`, `–`, `—`, `to`,
   or `至` / `到` with an optional direction verb (`增`, `降`, `升`, `减`, `涨`,
-  `跌`) before it (`13,900、14,870、17,480 百万`, `14.87 → 16.21bn`,
-  `980 增至 1,520 百万`); a unit stated elsewhere, such as in a heading, does
-  not. Markdown emphasis around a number (`**13,900**`) is not part of it. Text without citations (the report
+  `跌`) before it, which may itself follow one trend adverb from the closed
+  list `逐年`, `逐步`, `逐季`, `逐月`, `大幅`, `小幅`, `稳步`, `持续`,
+  `进一步`, `再`, `续`, `回` (`13,900、14,870、17,480 百万`,
+  `14.87 → 16.21bn`, `980 增至 1,520 百万`, `13,900 逐年增至 17,480 百万`,
+  `大幅降至`, `进一步升至`); any other text or punctuation between the
+  numbers, such as a new subject (`13,900 而利润增至 1,520`), ends the chain. A unit stated elsewhere, such as in a heading, does not apply. Markdown emphasis around a number (`**13,900**`) is not part of it. Text without citations (the report
   title and subtitle, section headings and descriptions, tab labels) may use
   any block's evidence. Exempt everywhere: dates (`2025-06-30`, `2025/06`,
   month/day with a slash such as `9/7` (month 1–12, day 1–31; a fraction
@@ -5933,6 +5945,19 @@ directory they present. An 8.3-form name with no long owner is an ordinary
 new name. `O_NOFOLLOW` is undefined on win32; the post-open fstat check and a
 write that truncates only after it refuse a replaced final segment.
 
+`Daemon.setAgentFileScope(agentId, fileScope)` (#2713) gives one Agent its
+own file scope, set and cleared at runtime by an embedded Host. It applies from
+that Agent's next offer: the offer runs `auto` with that scope in place of any
+static `fileScope`, keeping the static `rules`, because only the `auto` gate
+can enforce a scope. The scope is parsed exactly like the static one (an invalid
+scope throws `FileScopePolicyError` and changes nothing), requires `agentHome`,
+and is admitted and enforced by the same steps: a runtime or lane without a
+file scope declines before claim as `file_scope_unsupported`, checked before
+the `auto` capability, and a root that fails revalidation fails the claimed
+task as `file_scope_unavailable`. A running task keeps the scope it was
+admitted with. Scopes live in daemon memory, so the Host sets them again after
+each construction and before `start()`, which admits and resumes work. Every other Agent keeps the static policy.
+
 A scoped session may offer native pi-subagents children only with the same
 boundary. The host writes the serialized grant and digest into the child gate
 config and marks the child scope-required; the required child scope extension
@@ -5953,9 +5978,10 @@ validation, effective-value readback, field tiers and operator workflows.
 `DaemonConfig` remains the field authority; its generated JSON schema and
 upgrade manifest track the public contract. A CLI config file and an embedded
 Host supply the same static `toolAuthorization` policy (including
-`fileScope`) and the same bundled-runtime isolation options; the embedded path
-may pass a `toolAuthorization` function instead, and
-`createDaemonWithAdapters` configures injected adapters directly.
+`fileScope`) and the same bundled-runtime isolation options;
+`createDaemonWithAdapters` configures injected adapters directly. An embedded
+Host may also give one Agent its own file scope at runtime with
+`Daemon.setAgentFileScope` (#2713, ADR-043 §11).
 
 ### Recommended host layout
 

@@ -12,18 +12,14 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
 
     assert_eq!(contract.schema_version, EXPECTED_SCHEMA_VERSION);
     assert_eq!(contract.bridge_version, EXPECTED_BRIDGE_VERSION);
-    assert_eq!(contract.bridge_version, 13);
+    assert_eq!(contract.bridge_version, 14);
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.loginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.setLoginItem"));
-    assert!(!HANDLED_MAIN_METHODS.contains(&"settings.pickExecutable"));
-    assert!(!HANDLED_MAIN_METHODS.contains(&"settings.pickSkillFolder"));
-    let mut expected_main_methods: Vec<&str> = vec![
-        "settings.loginItem",
-        "settings.setLoginItem",
-        "settings.pickExecutable",
-        "settings.pickSkillFolder",
-    ];
+    assert!(!HANDLED_MAIN_METHODS.contains(&"shell.pickFile"));
+    assert!(!HANDLED_MAIN_METHODS.contains(&"shell.pickFolder"));
+    let mut expected_main_methods: Vec<&str> = vec!["settings.loginItem", "settings.setLoginItem"];
     expected_main_methods.extend_from_slice(HANDLED_MAIN_METHODS);
+    expected_main_methods.extend_from_slice(&["shell.pickFile", "shell.pickFolder"]);
     assert_eq!(
         expected_main_methods.as_slice(),
         contract
@@ -45,11 +41,13 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
     assert!(contract.allows_renderer_forwarded_host_method("routine.setLifecycle"));
     assert!(contract.allows_renderer_forwarded_host_method("room.send"));
     assert!(contract.allows_renderer_forwarded_host_method("bot.setAutonomy"));
+    assert!(contract.allows_renderer_forwarded_host_method("bot.linkFolder"));
+    assert!(contract.allows_renderer_forwarded_host_method("bot.addFile"));
     for method in ["thread.cancelCard", "effects.settings", "effects.saveSettings", "effects.closeSession", "effects.shot"] {
         assert!(contract.allows_renderer_forwarded_host_method(method), "{method} must reach the Host");
     }
     assert!(!contract.allows_renderer_forwarded_host_method("keys.submit"));
-    assert!(!contract.allows_renderer_forwarded_host_method("settings.pickSkillFolder"));
+    assert!(!contract.allows_renderer_forwarded_host_method("shell.pickFolder"));
 
     for cmd in [
         contract.host_commands.custody.as_str(),

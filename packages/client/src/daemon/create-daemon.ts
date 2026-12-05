@@ -79,7 +79,9 @@ import { composeDaemonWorkspaces } from './create-daemon/workspaces.js';
 import type { DaemonScope } from './create-daemon/scope.js';
 import { bindDaemonFunctions } from './create-daemon/functions.js';
 import { createControlMethods } from './create-daemon/control-methods.js';
-import type { ToolAuthorizationPolicy } from '../tool-authorization.js';
+import {
+  agentScopedToolAuthorizationResolver, FileScopePolicyError, parseToolFileScope, type ToolAuthorizationPolicy, type ToolFileScope,
+} from '../tool-authorization.js';
 import { describeEffectiveDaemonConfig, type DaemonEffectiveConfig } from './config-schema/effective.js';
 import { DaemonConfigInvalidError } from '../daemon-config-invalid-error.js';
 import { toolAuthorizationIssues } from './config-schema/static-tool-authorization.js';
@@ -823,6 +825,20 @@ export interface Daemon {
     expectedRevision: string,
   ): SkillReloadReceipt;
   /**
+   * Set or clear the file scope of one Agent (#2713), effective from its
+   * next offer; a running task keeps the scope it was admitted with. While
+   * set, that Agent's offers run `auto` with this scope in place of any
+   * `toolAuthorization.fileScope`, keeping `toolAuthorization.rules`; the
+   * scope is enforced exactly like the static one (ADR-043), so an offer to
+   * a runtime or lane that cannot carry it declines before claim as
+   * `file_scope_unsupported` and a root that fails revalidation fails the
+   * task as `file_scope_unavailable`. `undefined` clears it. The scope is
+   * copied, validated and frozen here; an invalid one throws
+   * `FileScopePolicyError` and changes nothing. Requires `agentHome`. The
+   * scopes live in memory: a Host sets them again after each construction.
+   */
+  setAgentFileScope(agentId: string, fileScope: ToolFileScope | undefined): void;
+  /**
    * M3-2a: local observability — subscribe to live `DaemonEvent`s (task
    * feed, connection/pairing state changes, runtime-detection results) as
    * they happen on THIS daemon, no SaaS-side polling required. Returns an
@@ -963,8 +979,20 @@ function buildDaemon(
   const {
     agentMemoryMcpEnabled, resolveAgentMemoryFilesystemHelperBin, agentMemoryMcpBin,
     agentMemoryDescribeBin, agentMemoryMcpAdmission, localAgentRelease, toolsetRegistry, piByokLauncher,
-    memoryHelper, toolAuthorizationResolver,
+    memoryHelper, toolAuthorizationResolver: staticToolAuthorization,
   } = resolveDaemonConfig({ overrides, config });
+  // #2713: per-Agent file scopes over the static policy, read once per offer.
+  const agentFileScopes = new Map<string, ToolFileScope>();
+  const toolAuthorizationResolver = agentScopedToolAuthorizationResolver(staticToolAuthorization, agentId => agentFileScopes.get(agentId));
+  const setAgentFileScope = (agentId: string, fileScope: ToolFileScope | undefined): void => {
+    if (typeof agentId !== 'string' || agentId.length === 0) throw new TypeError('setAgentFileScope needs a nonempty agentId');
+    if (fileScope === undefined) {
+      agentFileScopes.delete(agentId);
+      return;
+    }
+    if (!config.agentHome) throw new FileScopePolicyError('setAgentFileScope requires DaemonConfig.agentHome for the canonical Agent home root');
+    agentFileScopes.set(agentId, parseToolFileScope(fileScope));
+  };
   const adapters = buildAdapters(piByokLauncher);
   const agySessionStore = adapters.map(agySessionStoreOf).find(store => store !== undefined);
   // The durable worker's lease and journal barriers live in the Agent home.
@@ -1175,6 +1203,7 @@ function buildDaemon(
     reloadMcpToolsets,
     reportMcpToolsetObservation,
     reloadSkills,
+    setAgentFileScope,
     subscribe,
     tasks,
     readTaskMcpObservations,
