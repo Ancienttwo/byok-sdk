@@ -2,7 +2,7 @@ import { cleanup, effect, signal, Text, untracked, View, type ViewRef } from "ns
 import { formatDate, formatNumber, t } from "../../i18n.ts";
 import type { CardItem, CardSubject, EffectRunView, WatchSubject } from "../../../../src/host/conversation/view.ts";
 import {
-  cancelCard, claimApprovalFocus, decideCard, detailsShown, hostReady, setDetailsShown, showInspectorTab,
+  cancelCard, claimApprovalFocus, decideCard, detailsShown, hostReady, setDetailsShown, showEffectsPreview,
 } from "../../store.ts";
 import { Button, Disclosure, Surface } from "../../ui/index.ts";
 import { createCommand } from "../conversation/command.ts";
@@ -137,7 +137,7 @@ export function ConfirmCard(props: { item: () => CardItem }) {
         </If>
         <If when={item().run !== undefined && (item().subject.kind === "browser" || item().subject.kind === "desktop")}>
           <View class="flex-row">
-            <Button testID={`${testID()}-preview`} variant="link" size="sm" onPress={() => showInspectorTab("preview")}>
+            <Button testID={`${testID()}-preview`} variant="link" size="sm" onPress={showEffectsPreview}>
               {t("effects.card.showPreview")}
             </Button>
           </View>

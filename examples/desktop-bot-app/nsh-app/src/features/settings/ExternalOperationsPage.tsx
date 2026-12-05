@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { signal, Text, untracked, View, type Signal } from "nsh";
 import { t } from "../../i18n.ts";
 import type { EffectsSettings, EffectsSettingsField, EffectsView } from "../../../../src/host/effects/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
@@ -13,9 +13,11 @@ type Backend = "browser" | "desktop";
 /**
  * Settings › External operations (DESIGN.md §26, ADR-058 D6, D9): the registered paths of agent-browser, Chrome for
  * Testing and agent-desktop, and the open sessions. The app ships none of these programs; Settings › MCP refuses them
- * and points here. A save replaces the whole document, so each section saves the other one as it is.
+ * and points here. A save replaces the whole document, so each section saves the other one as it is, and one save
+ * runs at a time: a second section's save built beside the first's would drop it.
  */
 export function ExternalOperationsPage() {
+  const saving = signal<Backend | null>(null);
   const failure = () => {
     const error = effectsView.error();
     return error === undefined ? null : bridgeErrorText(error);
@@ -37,8 +39,8 @@ export function ExternalOperationsPage() {
       <If when={effectsView()} else={<If when={hostReady() && failure() === null}><Spinner label={t("effects.settings.loading")} /></If>}>
         {(view) => (
           <View class="gap-6">
-            <BackendSection backend="browser" view={view()} />
-            <BackendSection backend="desktop" view={view()} />
+            <BackendSection backend="browser" view={view()} saving={saving} />
+            <BackendSection backend="desktop" view={view()} saving={saving} />
             <Sessions view={view()} />
           </View>
         )}
@@ -71,7 +73,7 @@ function nextSettings(saved: EffectsSettings, backend: Backend, paths: Record<st
 }
 
 /** One backend: its paths, each with Choose…, then Save and Remove; a refusal names its field. */
-function BackendSection(props: { backend: Backend; view: EffectsView }) {
+function BackendSection(props: { backend: Backend; view: EffectsView; saving: Signal<Backend | null> }) {
   const testID = `settings-effects-${props.backend}`;
   const saved = () => savedPaths(props.view.settings, props.backend);
   const edits = signal<Record<string, string>>({});
@@ -83,16 +85,20 @@ function BackendSection(props: { backend: Backend; view: EffectsView }) {
   const registered = () => Object.keys(saved()).length > 0;
 
   const save = async (paths: Record<string, string> | null, which: "save" | "remove") => {
+    if (untracked(props.saving) !== null) return;
+    props.saving.set(props.backend);
     busy.set(which);
     error.set(null);
     try {
-      const result = await saveEffectsSettings(nextSettings(props.view.settings, props.backend, paths));
+      const latest = untracked(effectsView)?.settings ?? props.view.settings;
+      const result = await saveEffectsSettings(nextSettings(latest, props.backend, paths));
       if (result.ok) edits.set({});
       else error.set(pathRefusalText(result));
     } catch (cause) {
       error.set(bridgeErrorText(cause));
     } finally {
       busy.set(null);
+      props.saving.set(null);
     }
   };
   const choose = async (field: EffectsSettingsField) => {
@@ -150,7 +156,7 @@ function BackendSection(props: { backend: Backend; view: EffectsView }) {
               variant="dangerGhost"
               size="sm"
               loading={busy() === "remove"}
-              disabled={busy() !== null || !hostReady()}
+              disabled={busy() !== null || props.saving() !== null || !hostReady()}
               onPress={() => void save(null, "remove")}
             >
               {t("effects.settings.remove")}
@@ -160,7 +166,7 @@ function BackendSection(props: { backend: Backend; view: EffectsView }) {
             testID={`${testID}-save`}
             size="sm"
             loading={busy() === "save"}
-            disabled={busy() !== null || !hostReady() || !complete() || !changed()}
+            disabled={busy() !== null || props.saving() !== null || !hostReady() || !complete() || !changed()}
             onPress={() => void save(Object.fromEntries(FIELDS[props.backend].map((field) => [field, value(field)])), "save")}
           >
             {t("effects.settings.save")}

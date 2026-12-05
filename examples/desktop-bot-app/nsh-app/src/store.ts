@@ -1078,6 +1078,18 @@ export function toggleInspector(): void {
 }
 
 /** Opens the right panel on `tab` (`mod+alt+1..3`, and its tabs). Preview keeps an open detail panel; another tab replaces it. */
+/**
+ * A settled card's Show in Preview: the thread's external operations (DESIGN.md §26). Preview shows a detail panel's
+ * item first, so the card ends the panel (the focus goes to the tab as from another inspector tab) and forgets its item.
+ */
+export function showEffectsPreview(): void {
+  batch(() => {
+    endWidgetDetail({ tab: "preview" });
+    widgetDetailSignal.set(null);
+    showInspectorTab("preview");
+  });
+}
+
 export function showInspectorTab(tab: InspectorTab): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });

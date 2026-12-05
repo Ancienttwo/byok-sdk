@@ -198,7 +198,7 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
       items: [], summary: mainSummary("w"),
       effects: { settings: {}, browserSessions: {}, desktopSession: { state: "ready", running: "c9", queued: ["c10"], latestObservation: null } },
       answer: (method, params) => {
-        if (method === "shell.pickFile") return { path: ++picks === 1 ? "/opt/agent-browser" : "/opt/chrome" };
+        if (method === "shell.pickFile") return { path: ["/opt/agent-browser", "/opt/chrome", "/opt/agent-desktop"][picks++] };
         if (method === "effects.saveSettings") {
           if (sent(calls, "effects.saveSettings").length === 1) {
             return { ok: false, code: "effects_path_missing", field: "browser.chrome", message: "missing" };
@@ -230,6 +230,16 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
     await app.waitUntil(() => sent(calls, "effects.saveSettings").length === 2);
     expect(sent(calls, "effects.saveSettings").at(-1)).toEqual({ browser: { agentBrowser: "/opt/agent-browser", chrome: "/opt/chrome" } });
     await app.waitFor("id:settings-effects-browser-remove");
+
+    // A save replaces the whole document, so the desktop section's save keeps the browser paths just saved.
+    await app.press("id:settings-effects-desktop-desktop.agentDesktop-pick");
+    await app.waitUntil(() => app.accessibility("id:settings-effects-desktop-save")?.disabled === false);
+    await app.press("id:settings-effects-desktop-save");
+    await app.waitUntil(() => sent(calls, "effects.saveSettings").length === 3);
+    expect(sent(calls, "effects.saveSettings").at(-1)).toEqual({
+      browser: { agentBrowser: "/opt/agent-browser", chrome: "/opt/chrome" },
+      desktop: { agentDesktop: "/opt/agent-desktop" },
+    });
 
     expect(app.shows("text:Running an operation, 1 waiting")).toBe(true);
   });
