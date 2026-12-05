@@ -69,10 +69,11 @@ it('offers the Host time zones in create_routine and update_routine', () => {
 });
 
 it('offers the Host confirmable actions, so the connector gets only those', () => {
-  const schema = outcomeSchema('main', stateOf({}), undefined, ['default'], [], outcomeOffer({ confirmable: [{ action: 'place_order', draft: DRAFT }] }));
+  const schema = outcomeSchema('main', stateOf({}), undefined, ['default'], [], outcomeOffer({ confirmable: [{ action: 'place_order', draft: DRAFT, runDeadlineMs: 60_000 }] }));
   const action = (name: string) => ({ confirmable_action: [{ action: name, summary: 'Buy', draft: { symbol: 'ACME' } }] });
   expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema }, action('place_order')).ok).toBe(true);
-  expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema }, action('send_message')).ok).toBe(false);
+  expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema }, action('send_message')).ok).toBe(false);  // The run deadline is Host policy: it never enters the frozen schema.
+  expect(JSON.stringify(schema)).not.toContain('runDeadlineMs');
 });
 
 it.each<[string, OutcomeOffer, string]>([
@@ -85,10 +86,13 @@ it.each<[string, OutcomeOffer, string]>([
     `An offer has 1 to ${TIME_ZONES_MAX} time zones`],
   ['a duplicate time zone', { timeZones: ['UTC', 'UTC'] }, 'Each time zone must be distinct'],
   ['no confirmable action', { confirmable: [] }, 'An offer has at least one confirmable action'],
-  ['too many confirmable actions', { confirmable: Array.from({ length: CONFIRMABLE_MAX + 1 }, (_, n) => ({ action: `a${n}`, draft: DRAFT })) },
+  ['too many confirmable actions', { confirmable: Array.from({ length: CONFIRMABLE_MAX + 1 }, (_, n) => ({ action: `a${n}`, draft: DRAFT, runDeadlineMs: 60_000 })) },
     `An offer has at most ${CONFIRMABLE_MAX} confirmable actions`],
-  ['a duplicate confirmable action', { confirmable: [{ action: 'a', draft: DRAFT }, { action: 'a', draft: DRAFT }] }, 'Each confirmable action must be distinct'],
-  ['an unbounded draft', { confirmable: [{ action: 'a', draft: { type: 'string' } }] }, 'draft for a is unbounded'],
+  ['a duplicate confirmable action', { confirmable: [{ action: 'a', draft: DRAFT, runDeadlineMs: 60_000 }, { action: 'a', draft: DRAFT, runDeadlineMs: 60_000 }] }, 'Each confirmable action must be distinct'],
+  ['an unbounded draft', { confirmable: [{ action: 'a', draft: { type: 'string' }, runDeadlineMs: 60_000 }] }, 'draft for a is unbounded'],
+  ['no run deadline', { confirmable: [{ action: 'a', draft: DRAFT } as never] }, 'Confirmable action a needs runDeadlineMs from 1000 to 900000'],
+  ['a run deadline under 1 s', { confirmable: [{ action: 'a', draft: DRAFT, runDeadlineMs: 999 }] }, 'Confirmable action a needs runDeadlineMs'],
+  ['a run deadline over 15 min', { confirmable: [{ action: 'a', draft: DRAFT, runDeadlineMs: 900_001 }] }, 'Confirmable action a needs runDeadlineMs'],
 ])('refuses %s', (_name, offer, message) => {
   expect(() => outcomeOffer(offer)).toThrow(message);
 });
@@ -107,7 +111,7 @@ it('keeps both bounds with eight long time zones at the eight-routine limit', ()
 
 it('keeps both bounds with the most confirmable actions, eight long time zones and the eight-routine limit', () => {
   // `send_message` drafts with 64-byte action names, the frame of the CONFIRMABLE_MAX comment.
-  const confirmable = Array.from({ length: CONFIRMABLE_MAX }, (_, n) => ({ action: `confirm_${n}`.padEnd(64, '_'), draft: DEFAULT_CONFIRMABLE[0].draft }));
+  const confirmable = Array.from({ length: CONFIRMABLE_MAX }, (_, n) => ({ action: `confirm_${n}`.padEnd(64, '_'), draft: DEFAULT_CONFIRMABLE[0].draft, runDeadlineMs: 60_000 }));
   const schema = outcomeSchema('main', stateOf({}), undefined, ['default'], routineViews('main', 8, 'report'), outcomeOffer({ timeZones: LONG_ZONES, confirmable }));
   expect(Buffer.byteLength(JSON.stringify(schema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
   // The figure of the CONFIRMABLE_MAX comment.
@@ -130,12 +134,12 @@ afterEach(async () => {
 function open(outcome?: OutcomeOffer): BotCollaboration {
   root ??= mkdtempSync(join(tmpdir(), 'k8-outcome-'));
   ledger ??= new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions);
-  return new BotCollaboration(server as never, ledger, { botId: 'main', execution: template('device'), connector: async () => null, ...(outcome ? { outcome } : {}) });
+  return new BotCollaboration(server as never, ledger, { botId: 'main', execution: template('device'), connector: { start: () => {} }, ...(outcome ? { outcome } : {}) });
 }
 
 it('freezes the offer of BotOptions.outcome, and a new offer changes only Turns frozen after it', async () => {
   expect(() => open({ timeZones: ['Mars/Olympus'] })).toThrow('Invalid time zone Mars/Olympus');
-  expect(() => open({ confirmable: [{ action: 'a', draft: { type: 'object' } }] })).toThrow(protocol.BotTurnOutcomeSchemaError);
+  expect(() => open({ confirmable: [{ action: 'a', draft: { type: 'object' }, runDeadlineMs: 60_000 }] })).toThrow(protocol.BotTurnOutcomeSchemaError);
   bot = open({ actions: { turn: ['delegate', 'ask_user'], main: [] } });
   const first = await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() });
   expect(keys(bot.snapshot().schemas[first]!)).toEqual(['delegate', 'ask_user', 'status_note']);

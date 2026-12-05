@@ -95,7 +95,7 @@ it('refuses an instructionMaxBytes below the computed minimum at construction', 
   const server = createByokServer({ productId: 'minimum', storage: { kind: 'sqlite', path: path.join(root, 'server.sqlite') }, wake: { consume: async () => {} } });
   try {
     const minimum = minimumInstructionBytes(SYSTEM_PROMPT);
-    const options = { botId: 'main', execution: template('device'), connector: async () => null };
+    const options = { botId: 'main', execution: template('device'), connector: { start: () => {} } };
     expect(() => new BotCollaboration(server, ledger, { ...options, instructionMaxBytes: minimum - 1 })).toThrow(`instructionMaxBytes must be at least ${minimum}`);
     await new BotCollaboration(server, ledger, { ...options, instructionMaxBytes: minimum }).close();
   } finally { await server.close(); ledger.close(); }

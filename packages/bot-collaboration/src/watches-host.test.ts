@@ -6,7 +6,9 @@ import { template } from './k4-fixtures.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { stateOf } from './model';
 import { botLedgerOptions } from './compaction';
-import { watchThreadId, type WatchFacts } from './rules/watches';
+import { WATCH_RUN_DEADLINE_MS, watchThreadId, type WatchFacts } from './rules/watches';
+import { settlingConnector } from './card-connector.test-support';
+import type { CardStart } from './commit';
 
 /** ADR-059 on an L Host: the watch cards, the hit Turns and the ledger rows, through the real SDK and daemon. */
 
@@ -29,13 +31,14 @@ async function setup(rest: Partial<BotOptions> = {}, dryRun = vi.fn(async (_conf
   fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions, consume: (wake, signal) => bot.consume(wake, signal),
     agentMessage: { consume: async () => ({ outcome: 'accepted' }) } });
   const base = template(fixture.deviceId);
-  const connector = vi.fn(async (id: string) => ({ ok: true, externalId: id }));
+  const run = vi.fn((card: CardStart) => ({ ok: true, externalId: card.id }));
+  const connector = settlingConnector(() => bot, run);
   const options: BotOptions = { botId: 'main', execution: { ...base, agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'k8a' }, payload: {
     ...base.payload, messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 },
   } }, connector, dreaming: false, watches: { catalog: CATALOG, facts: () => facts, dryRun }, ...rest };
   bot = new BotCollaboration(fixture.server, fixture.ledger, options);
   fixture.ledger.transaction(s => { stateOf(s.application).team.bots.main!.autonomy = 'auto'; });
-  return { connector, dryRun };
+  return { connector, run, dryRun };
 }
 const taskOf = (id: string) => bot.core.intent(id)!.taskId;
 async function running(id: string) {
@@ -70,7 +73,7 @@ async function createWatch(): Promise<{ watchId: string; threadId: string }> {
 }
 
 it('D9: a connected Bot sees its watches and the watch branches, and a dry-run card writes the watch and its thread only after the connector succeeds', async () => {
-  const { connector, dryRun } = await setup();
+  const { connector, run, dryRun } = await setup();
   const turn = await bot.input('ask', 'Tell me when Tencent drops below 380', { threadId: bot.mainThreadId() });
   await running(turn);
   expect(branches(turn)).toEqual(['send_message', 'watch_create']);
@@ -89,7 +92,11 @@ it('D9: a connected Bot sees its watches and the watch branches, and a dry-run c
 
   await bot.decide(card.id, 'confirmed');
   await vi.waitFor(async () => { await bot.drain(); expect(bot.snapshot().cards[card.id]!.conclusion).toBe('succeeded'); });
-  expect(connector).toHaveBeenCalledTimes(1);
+  expect(run).toHaveBeenCalledTimes(1);
+  // ADR-058 D4: K8's watch branches run under their own deadline.
+  expect(connector.started).toEqual([expect.objectContaining({ id: card.id, action: 'watch_create' })]);
+  expect(connector.started[0]!.deadlineAt).toBeLessThanOrEqual(Date.now() + WATCH_RUN_DEADLINE_MS);
+  expect(connector.started[0]!.deadlineAt).toBeGreaterThan(Date.now() + WATCH_RUN_DEADLINE_MS - 10_000);
   await finish(hash(['action_result', card.id]));
   const [watch] = bot.watchRows();
   expect(watch).toMatchObject({ id: card.watch!.watchId, botId: 'main', version: 1, state: 'active', config: CONFIG, threadId: watchThreadId('main', card.watch!.watchId) });

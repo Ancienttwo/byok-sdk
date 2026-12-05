@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "f0d5960ee9b2b5b0a071c17d0c4f548f7cfc118c617bb009612a1d5b901d6b3b"
+    "snapshotSha256": "b1e4161c396231d9a4406b28f543dd719706c86e544995afe88d6cb03c8dcb74"
   },
   "configFields": {
     "status": "tracked",
@@ -207,7 +207,7 @@
     {
       "id": "report-layout-entry",
       "impact": "additive",
-      "summary": "The new @byok-sdk/protocol/report-layout entry publishes the dynamic_report.v1 report layout layer (#2704): the spec, payload and envelope schemas, REPORT_LIMITS, validateReportLayout with its rule list and the field list of a schema refusal, the number allow-list, composeReportPayload, single-block retryReportBlock with its pre-check canRetryReportBlock, buildReportEnvelope and its synchronous pre-write check reportEnvelopeFits. It depends only on zod. Nothing existing changes.",
+      "summary": "The new @byok-sdk/protocol/report-layout entry publishes the dynamic_report.v1 report layout layer (#2704): the spec, payload and envelope schemas, REPORT_LIMITS, validateReportLayout and its rule list, the number allow-list, composeReportPayload, single-block retryReportBlock with its pre-check canRetryReportBlock, buildReportEnvelope and its synchronous pre-write check reportEnvelopeFits. It depends only on zod. Nothing existing changes.",
       "migration": "docs/spec.md#dynamic-report-layout-2704",
       "items": [
         "entry:@byok-sdk/protocol/report-layout",
@@ -260,10 +260,7 @@
         "export:@byok-sdk/protocol/report-layout#reportPayload",
         "export:@byok-sdk/protocol/report-layout#retryReportBlock",
         "export:@byok-sdk/protocol/report-layout#utf8Bytes",
-        "export:@byok-sdk/protocol/report-layout#validateReportLayout",
-        "export:@byok-sdk/protocol/report-layout#REPORT_SCHEMA_PROBLEMS",
-        "export:@byok-sdk/protocol/report-layout#ReportSchemaIssue",
-        "export:@byok-sdk/protocol/report-layout#ReportSchemaProblem"
+        "export:@byok-sdk/protocol/report-layout#validateReportLayout"
       ]
     },
     {
@@ -520,10 +517,10 @@
       ]
     },
     {
-      "id": "bot-collaboration-ledger-k8-format-5",
+      "id": "bot-collaboration-ledger-k8-format-6",
       "impact": "breaking",
       "acceptance": "reject",
-      "summary": "@byok-sdk/bot-collaboration records K8 ledger format 5: collaboration state holds threads and every Turn a threadId (ADR-057), and may hold watches, their pending hits and dry runs (ADR-059). A K8 ledger of an earlier format (0.48.x and earlier write format 3) is refused at open with HostStoreFormatError and left unchanged; it is not migrated. Finish or abandon in-flight Bot collaboration work, then open a new ledger file at a new path.",
+      "summary": "@byok-sdk/bot-collaboration records K8 ledger format 6: collaboration state holds threads and every Turn a threadId (ADR-057), may hold watches, their pending hits and dry runs (ADR-059), and a confirmed card holds its connector run (ADR-058 D4). A K8 ledger of an earlier format (0.48.x and earlier write format 3) is refused at open with HostStoreFormatError and left unchanged; it is not migrated. Finish or abandon in-flight Bot collaboration work, then open a new ledger file at a new path.",
       "migration": "docs/releases/host-upgrade-next-minor.md#bot-threads-2712",
       "items": [
         "store:bot-collaboration-ledger"
@@ -532,7 +529,7 @@
     {
       "id": "k8-watches",
       "impact": "breaking",
-      "summary": "@byok-sdk/bot-collaboration adds numeric watches (ADR-059): BotOptions.watches (catalog, facts, dryRun), BotCollaboration.recordWatchHits, watchRows, liveWatches and setWatchState, the K8-owned watch_* confirmable branches, the ContextPack watches section, watch threads and hit Turns. SwitchExportRefusal gains watch_topology_unsupported, so an exhaustive switch over it needs the new case. Watch rows are part of K8 ledger format 5 (entry bot-collaboration-ledger-k8-format-5).",
+      "summary": "@byok-sdk/bot-collaboration adds numeric watches (ADR-059): BotOptions.watches (catalog, facts, dryRun), BotCollaboration.recordWatchHits, watchRows, liveWatches and setWatchState, the K8-owned watch_* confirmable branches, the ContextPack watches section, watch threads and hit Turns. SwitchExportRefusal gains watch_topology_unsupported, so an exhaustive switch over it needs the new case. Watch rows are part of K8 ledger format 6 (entry bot-collaboration-ledger-k8-format-6).",
       "migration": "docs/spec.md#k8-watches-adr-059",
       "items": [
         "export:@byok-sdk/bot-collaboration#WatchOptions",
@@ -577,6 +574,33 @@
         "export:@byok-sdk/bot-collaboration#BotRoutine",
         "export:@byok-sdk/bot-collaboration#RoutineSummary",
         "export:@byok-sdk/bot-collaboration/host-kit#RoutineSummary"
+      ]
+    },
+    {
+      "id": "k8-two-phase-connector",
+      "impact": "breaking",
+      "summary": "@byok-sdk/bot-collaboration BotOptions.connector is now { start(card, signal) } and the effect ends with BotCollaboration.settleCard; connectorTimeoutMs is removed (connectorStartTimeoutMs, default 5 s), owners cancel with cancelCard, and each ConfirmableSpec needs runDeadlineMs (1 s to 15 min; K8's watch_* branches run for 60 s). A running card makes its thread working (reason action) and closeThread cancels it. The card run fields are part of K8 ledger format 6 (entry bot-collaboration-ledger-k8-format-6).",
+      "migration": "docs/spec.md#k8-confirmation-card-connector-adr-058-d4",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#CardConnector",
+        "export:@byok-sdk/bot-collaboration/host-kit#CardStart",
+        "export:@byok-sdk/bot-collaboration/host-kit#ConfirmableSpec",
+        "export:@byok-sdk/bot-collaboration/host-kit#WATCH_RUN_DEADLINE_MS",
+        "export:@byok-sdk/bot-collaboration/host-kit#runDeadlineOf",
+        "export:@byok-sdk/bot-collaboration/rules#CARD_CANCELLED_BEFORE_START",
+        "export:@byok-sdk/bot-collaboration/rules#CONNECTOR_OUTCOME_UNKNOWN",
+        "export:@byok-sdk/bot-collaboration/rules#CardRunEnd",
+        "export:@byok-sdk/bot-collaboration/rules#CardSettle",
+        "export:@byok-sdk/bot-collaboration/rules#CardSettleResult",
+        "export:@byok-sdk/bot-collaboration/rules#RUN_DEADLINE_MAX_MS",
+        "export:@byok-sdk/bot-collaboration/rules#RUN_DEADLINE_MIN_MS",
+        "export:@byok-sdk/bot-collaboration/rules#cancelCardRun",
+        "export:@byok-sdk/bot-collaboration/rules#cardRunning",
+        "export:@byok-sdk/bot-collaboration/rules#endCardRun",
+        "export:@byok-sdk/bot-collaboration/rules#settleCardRun",
+        "export:@byok-sdk/bot-collaboration/rules#startCardRun",
+        "export:@byok-sdk/bot-collaboration/testing#CardCallSubject",
+        "export:@byok-sdk/bot-collaboration/testing#VectorCardStart"
       ]
     }
   ],
@@ -695,6 +719,16 @@
       "entry": "bot-threads"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#CardConnector",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#CardStart",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#ChannelOptions",
       "change": "changed",
       "entry": "bot-threads"
@@ -713,6 +747,11 @@
       "item": "export:@byok-sdk/bot-collaboration/host-kit#CommandPorts",
       "change": "changed",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#ConfirmableSpec",
+      "change": "changed",
+      "entry": "k8-two-phase-connector"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#ContextTurn",
@@ -783,6 +822,11 @@
       "item": "export:@byok-sdk/bot-collaboration/host-kit#TurnSource",
       "change": "added",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WATCH_RUN_DEADLINE_MS",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#WATCH_TOPOLOGY_UNSUPPORTED",
@@ -890,6 +934,11 @@
       "entry": "bot-threads"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#runDeadlineOf",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#threadFacts",
       "change": "added",
       "entry": "bot-threads"
@@ -920,6 +969,31 @@
       "entry": "bot-threads"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration/rules#CARD_CANCELLED_BEFORE_START",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#CONNECTOR_OUTCOME_UNKNOWN",
+      "change": "changed",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#CardRunEnd",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#CardSettle",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#CardSettleResult",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration/rules#FORWARD_TARGETS_MAX",
       "change": "added",
       "entry": "bot-threads"
@@ -938,6 +1012,16 @@
       "item": "export:@byok-sdk/bot-collaboration/rules#QueueItem",
       "change": "added",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#RUN_DEADLINE_MAX_MS",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#RUN_DEADLINE_MIN_MS",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#SyncOptions",
@@ -1005,6 +1089,16 @@
       "entry": "bot-threads"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration/rules#cancelCardRun",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#cardRunning",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration/rules#checkReply",
       "change": "changed",
       "entry": "bot-threads"
@@ -1033,6 +1127,11 @@
       "item": "export:@byok-sdk/bot-collaboration/rules#delegationThreadId",
       "change": "added",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#endCardRun",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#forwardRefs",
@@ -1075,9 +1174,19 @@
       "entry": "bot-threads"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration/rules#settleCardRun",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration/rules#settleDelegations",
       "change": "changed",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#startCardRun",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#syncTurn",
@@ -1093,6 +1202,16 @@
       "item": "export:@byok-sdk/bot-collaboration/rules#turnCancelAnswer",
       "change": "changed",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/testing#CardCallSubject",
+      "change": "changed",
+      "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/testing#VectorCardStart",
+      "change": "added",
+      "entry": "k8-two-phase-connector"
     },
     {
       "item": "export:@byok-sdk/client#AgyAdapter",
@@ -1555,11 +1674,6 @@
       "entry": "report-layout-entry"
     },
     {
-      "item": "export:@byok-sdk/protocol/report-layout#REPORT_SCHEMA_PROBLEMS",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
       "item": "export:@byok-sdk/protocol/report-layout#REPORT_SPEC_RULES",
       "change": "added",
       "entry": "report-layout-entry"
@@ -1646,16 +1760,6 @@
     },
     {
       "item": "export:@byok-sdk/protocol/report-layout#ReportRetryRule",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportSchemaIssue",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportSchemaProblem",
       "change": "added",
       "entry": "report-layout-entry"
     },
@@ -2443,8 +2547,8 @@
       "item": "store:bot-collaboration-ledger",
       "change": "changed",
       "before": "k4=1 k8=3 ddl-sha256=10c5abc21474e995",
-      "after": "k4=1 k8=5 ddl-sha256=10c5abc21474e995",
-      "entry": "bot-collaboration-ledger-k8-format-5"
+      "after": "k4=1 k8=6 ddl-sha256=10c5abc21474e995",
+      "entry": "bot-collaboration-ledger-k8-format-6"
     }
   ]
 }

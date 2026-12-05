@@ -1,5 +1,6 @@
 import { hash, occurrenceIntentKey, type LedgerState } from '@byok-sdk/server/execution-core';
 import { stateOf } from './model.js';
+import { cardCallDue, cardRunning } from './rules/cards.js';
 import type { BotRoutine } from './routines.js';
 import { routineThreadId, type QueueItem, type ThreadFacts } from './rules/threads.js';
 import { watchThreadFact, type WatchFacts } from './rules/watches.js';
@@ -46,6 +47,7 @@ export function threadFacts(ledger: LedgerState, threadId: string, viewer: strin
       ...(statusNote(turn.outcome) === undefined ? {} : { statusNote: statusNote(turn.outcome)! }) })),
     questions: Object.values(state.questions).filter(q => q.answer === undefined && !q.closed && inThread(q.turnId)).map(q => q.id),
     cards: Object.values(state.cards).filter(card => card.state === 'pending' && inThread(card.turnId)).map(card => card.id),
+    actions: Object.values(state.cards).filter(card => (cardCallDue(card) || cardRunning(card)) && inThread(card.turnId)).map(card => card.id),
     delegations: Object.values(state.delegations).filter(d => !d.verdict && inThread(d.fromTurnId)).map(d => d.id),
     ...(batch ? { batch: { id: batch.id, sealAt: batch.sealAt } } : {}),
     ...(running ? { running: running.id } : {}),

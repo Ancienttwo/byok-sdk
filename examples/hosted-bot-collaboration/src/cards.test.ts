@@ -7,15 +7,16 @@ import { storedKey } from './layout';
 import { vectorClock } from './memory-subject.test-support';
 import { openStore, POSTGRES_URL } from './postgres.test-support';
 import { HostedOutboxSender, type CardConnector, type SenderOptions } from './sender';
+import { outcomeOffer } from '@byok-sdk/bot-collaboration/host-kit';
 import { cardRowKey } from './store';
 
-// #793 S12: the connector call of a confirmed card, through the H outbox sender.
+// ADR-058 D4: the connector start of a confirmed card, through the H outbox sender, and the store's settle.
 let opened: Awaited<ReturnType<typeof openStore>> | undefined;
 const store = () => opened!.store;
 const table = (name: string) => `"${store().schema}".${name}`;
 type CardRow = { next_at: string; tries: number; settled_at: string | null };
 
-describe.skipIf(POSTGRES_URL === undefined)('H card calls on real Postgres (#793 S12)', () => {
+describe.skipIf(POSTGRES_URL === undefined)('H card runs on real Postgres (ADR-058 D4)', () => {
   // One schema for each test, because a sender pass covers the whole schema.
   beforeEach(async () => { opened = await openStore(); });
   afterEach(async () => { await opened?.close(); });
@@ -23,11 +24,11 @@ describe.skipIf(POSTGRES_URL === undefined)('H card calls on real Postgres (#793
   let clock = VECTOR_NOW;
   beforeEach(() => { clock = VECTOR_NOW; });
   const sender = (options: Partial<SenderOptions> = {}) => new HostedOutboxSender(opened!.pool, store(), { projections: { deliver: async () => {} },
-    now: () => clock, leaseMs: 20_000, sendTimeoutMs: 10_000, connectorTimeoutMs: 10_000, backoffMs: 5_000, ...options });
+    now: () => clock, leaseMs: 20_000, sendTimeoutMs: 10_000, connectorStartTimeoutMs: 10_000, backoffMs: 5_000, ...options });
 
   /**
-   * The H card subject in a new scope: `sync` is `store.sync` at a given time, and `callCards` is one sender pass with
-   * `connector`, as L's `flushCards`.
+   * The H card subject in a new scope: `sync` is `store.sync` at a given time, `startCards` is one sender pass at a given time
+   * with `start` as the connector, as L's `flushCards`, and `settleCard` is the store's settle.
    */
   async function cardSubject(): Promise<CardCallSubject> {
     const scope = `tenant:${randomUUID()}`, pool = opened!.pool;
@@ -52,7 +53,8 @@ describe.skipIf(POSTGRES_URL === undefined)('H card calls on real Postgres (#793
       },
       projection: async id => (await pool.query<{ body: never }>(`SELECT body FROM ${table('outbox')} WHERE scope = $1 AND key = $2 AND kind = 'projection'`,
         [storedKey(scope), storedKey(id)])).rows.map(row => row.body),
-      callCards: async connector => { await sender({ connector }).run(); },
+      startCards: async (start, now) => { clock = now; await sender({ connector: { start } }).run(); },
+      settleCard: (cardId, outcome, now) => store().settleCard(scope, cardId, outcome, () => now),
     };
   }
 
@@ -72,15 +74,18 @@ describe.skipIf(POSTGRES_URL === undefined)('H card calls on real Postgres (#793
     return { subject, row, card };
   }
 
-  it('indexes a confirmed card with a due card row, claims it before the call, and settles it with the card', async () => {
+  it('indexes a confirmed card with a due card row; the claim commits the run and settles the row before the start', async () => {
     const h = await confirmed();
     expect(await h.row()).toEqual([{ next_at: '0', tries: 0, settled_at: null }]);
-    let during: CardRow[] | undefined;
+    let during: { row: CardRow[]; run: unknown } | undefined;
     const changed: string[] = [];
-    await sender({ connector: async () => { during = await h.row(); return { sent: true }; }, changed: scope => { changed.push(scope); } }).run();
-    expect(during).toEqual([{ next_at: String(VECTOR_NOW + 20_000), tries: 1, settled_at: null }]);
-    expect(await h.row()).toEqual([{ next_at: String(VECTOR_NOW + 20_000), tries: 1, settled_at: String(VECTOR_NOW) }]);
-    expect(changed).toEqual([h.subject.scope]);
+    await sender({ connector: { start: async () => { during = { row: await h.row(), run: (await h.card()).run }; } },
+      changed: scope => { changed.push(scope); } }).run();
+    expect(during).toEqual({ row: [{ next_at: '0', tries: 0, settled_at: String(VECTOR_NOW) }], run: { deadlineAt: VECTOR_NOW + 30_000 } });
+    // A start that took the card over changes nothing more: the effect ends with the store's settle.
+    expect(changed).toEqual([]);
+    // The scope is due at the run deadline, so the due scheduler's sync ends a run that never settles.
+    expect(await store().sync(h.subject.scope, { ...SYNC_OPTIONS, now: VECTOR_NOW, history: undefined })).toEqual({ dueAt: VECTOR_NOW + 30_000 });
   });
 
   it('indexes no row for a pending or rejected card', async () => {
@@ -89,58 +94,45 @@ describe.skipIf(POSTGRES_URL === undefined)('H card calls on real Postgres (#793
     expect((await opened!.pool.query(`SELECT 1 FROM ${table('outbox')} WHERE kind = 'card'`)).rows).toEqual([]);
   });
 
-  it('calls once when two senders run on one card: the lease holds the second', async () => {
+  it('starts once when two senders run on one card: the first claim settles the row', async () => {
     const h = await confirmed();
     let release!: () => void, calls = 0;
-    const slow: CardConnector = () => { calls++; return new Promise(resolve => { release = () => resolve({ sent: true }); }); };
+    const slow: CardConnector = { start: () => { calls++; return new Promise<void>(resolve => { release = resolve; }); } };
     const first = sender({ connector: slow }).run();
     await expect.poll(() => calls).toBe(1);
     expect(await sender({ connector: slow }).run()).toEqual({ steps: 0, failed: [] });
     release();
     expect(await first).toEqual({ steps: 1, failed: [] });
     expect(calls).toBe(1);
-    expect(await h.card()).toMatchObject({ result: { sent: true }, conclusion: 'succeeded' });
+    expect(await h.card()).toMatchObject({ run: { deadlineAt: VECTOR_NOW + 30_000 } });
   });
 
-  it('ends the card as a timeout when the connector outlasts connectorTimeoutMs, and aborts its signal', async () => {
+  it('ends the card as start_timeout when the start outlasts connectorStartTimeoutMs, and aborts its signal', async () => {
     const h = await confirmed();
-    let signal: AbortSignal | undefined;
-    await sender({ connectorTimeoutMs: 20, connector: (_id, _action, _draft, given) => { signal = given; return new Promise(() => {}); } }).run();
-    expect(signal?.aborted).toBe(true);
-    expect(await h.card()).toMatchObject({ error: CONNECTOR_OUTCOME_UNKNOWN, conclusion: 'failed' });
-  });
-
-  it('ends the card as a timeout, with no call, when an earlier claim\'s lease passed with no settle (owner Q3 A)', async () => {
-    const h = await confirmed();
-    // The state after a crash between the claim and the settle: the claim committed, the settle never ran.
-    await opened!.pool.query(`UPDATE ${table('outbox')} SET tries = 1, next_at = $3 WHERE scope = $1 AND key = $2`,
-      [storedKey(h.subject.scope), cardRowKey('c1'), VECTOR_NOW + 20_000]);
-    let calls = 0;
-    const connector: CardConnector = async () => { calls++; return {}; };
-    expect(await sender({ connector }).run()).toEqual({ steps: 0, failed: [] });
-    clock = VECTOR_NOW + 20_000;
+    let signal: AbortSignal | undefined, abortSettle: Promise<unknown> | undefined;
     const changed: string[] = [];
-    expect(await sender({ connector, changed: scope => { changed.push(scope); } }).run()).toEqual({ steps: 1, failed: [] });
-    expect(calls).toBe(0);
-    expect(await h.card()).toMatchObject({ error: CONNECTOR_OUTCOME_UNKNOWN, conclusion: 'failed' });
-    expect(await h.row()).toEqual([{ next_at: String(VECTOR_NOW + 40_000), tries: 2, settled_at: String(VECTOR_NOW + 20_000) }]);
+    await sender({ connectorStartTimeoutMs: 20, connector: { start: (card, given) => {
+      signal = given;
+      // A connector that reports from its abort handler: the timeout committed first, so this settle is refused.
+      given.addEventListener('abort', () => { abortSettle = store().settleCard(h.subject.scope, card.id, { result: { sent: true } }, () => VECTOR_NOW + 1); });
+      return new Promise<void>(() => {});
+    } }, changed: scope => { changed.push(scope); } }).run();
+    expect(signal?.aborted).toBe(true);
+    expect(await abortSettle).toMatchObject({ outcome: 'refused', reasonCode: 'card_not_running' });
+    expect(await h.card()).toMatchObject({ error: CONNECTOR_OUTCOME_UNKNOWN, conclusion: 'failed', runEnd: 'start_timeout' });
     expect(changed).toEqual([h.subject.scope]);
+    expect(await store().settleCard(h.subject.scope, 'c1', { result: { sent: true } }, () => VECTOR_NOW + 1)).toMatchObject({ outcome: 'refused' });
   });
 
-  it('ignores the settle of a claim that another sender ended after its lease', async () => {
+  it('fails a card whose branch the sync offer no longer has, with no start', async () => {
     const h = await confirmed();
-    let release!: () => void, calls = 0;
-    const slow: CardConnector = () => { calls++; return new Promise(resolve => { release = () => resolve({ sent: true }); }); };
-    const first = sender({ connector: slow }).run();
-    await expect.poll(() => calls).toBe(1);
-    clock = VECTOR_NOW + 20_000;
-    await sender({ connector: slow }).run();
-    expect(await h.card()).toMatchObject({ error: CONNECTOR_OUTCOME_UNKNOWN });
-    release();
-    await first;
-    expect(calls).toBe(1);
-    expect(await h.card()).toMatchObject({ error: CONNECTOR_OUTCOME_UNKNOWN, conclusion: 'failed' });
-    expect(await h.card()).not.toHaveProperty('result');
+    let calls = 0;
+    const offer = outcomeOffer({ confirmable: [{ action: 'place_order', draft: { type: 'object', additionalProperties: false, properties: {} }, runDeadlineMs: 60_000 }] });
+    const changed: string[] = [];
+    expect(await sender({ offer, connector: { start: () => { calls++; } }, changed: scope => { changed.push(scope); } }).run()).toEqual({ steps: 1, failed: [] });
+    expect(calls).toBe(0);
+    expect(await h.card()).toMatchObject({ error: 'The Host no longer offers send_message', conclusion: 'failed' });
+    expect(changed).toEqual([h.subject.scope]);
   });
 
   it('fails a card row in a Host with no connector, and waits backoffMs before it looks again', async () => {
@@ -150,20 +142,17 @@ describe.skipIf(POSTGRES_URL === undefined)('H card calls on real Postgres (#793
     expect(await h.row()).toEqual([{ next_at: String(VECTOR_NOW + 5_000), tries: 0, settled_at: null }]);
   });
 
-  it('settles the row of a card that is gone, with no call', async () => {
+  it('settles the row of a card that is gone, with no start', async () => {
     const h = await confirmed();
     await store().seed(h.subject.scope, state => { delete state.cards.c1; });
     let calls = 0;
-    expect(await sender({ connector: async () => { calls++; return {}; } }).run()).toEqual({ steps: 0, failed: [] });
+    expect(await sender({ connector: { start: () => { calls++; } } }).run()).toEqual({ steps: 0, failed: [] });
     expect(calls).toBe(0);
     expect(await h.row()).toEqual([{ next_at: '0', tries: 0, settled_at: String(VECTOR_NOW) }]);
   });
 
-  it('refuses a connector timeout that is not a positive integer, and, with a connector, a lease that is not longer', () => {
-    const connector: CardConnector = async () => ({});
-    for (const bad of [0, -1, 1.5, Number.NaN]) expect(() => sender({ connectorTimeoutMs: bad })).toThrow('The outbox lease must be longer than the connector timeout');
-    expect(() => sender({ connector, connectorTimeoutMs: 20_000 })).toThrow('The outbox lease must be longer than the connector timeout');
-    expect(() => sender({ connector, connectorTimeoutMs: 19_999 })).not.toThrow();
-    expect(() => sender({ connectorTimeoutMs: 20_000 })).not.toThrow();
+  it('refuses a connector start timeout that is not a positive integer', () => {
+    for (const bad of [0, -1, 1.5, Number.NaN]) expect(() => sender({ connectorStartTimeoutMs: bad })).toThrow('Invalid connector start timeout');
+    expect(() => sender({ connectorStartTimeoutMs: 1 })).not.toThrow();
   });
 });
