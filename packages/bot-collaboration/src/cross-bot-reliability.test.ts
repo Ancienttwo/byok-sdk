@@ -99,7 +99,7 @@ it('recovers B after a crash between the delegation write and submit, then ignor
   expect(t.events(d.id)).toHaveLength(3);
 });
 
-it.each(['failure', 'missing outcome', 'outcome outside the schema'] as const)('B %s -> failed, one report, B unit spent', async cause => {
+it.each(['failure', 'outcome outside the schema'] as const)('B %s -> failed, one report, B unit spent', async cause => {
   fixture = await openTeam({ routeMessages: true });
   const [a, b] = await t.createBots(2) as [string, string];
   const root = await t.host().input('b-fails', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
@@ -107,7 +107,6 @@ it.each(['failure', 'missing outcome', 'outcome outside the schema'] as const)('
   const d = t.delegationOf(t.taskOf(root));
   const session = await t.running(d.id);
   if (cause === 'failure') session.fail();
-  else if (cause === 'missing outcome') session.finish({}, false);
   else session.finish({ delegate: [{ to: 'not-a-team-bot', title: 'Task', request: 'x' }] });
   await vi.waitFor(async () => { await t.host().drain(); expect(t.delegation(d.id).verdict).toBe('failed'); }, { timeout: 5000 });
   expect(t.host().snapshot().turns[d.id]!.status).toBe('failed');

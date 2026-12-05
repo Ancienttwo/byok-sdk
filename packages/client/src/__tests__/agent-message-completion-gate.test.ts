@@ -54,7 +54,63 @@ async function cancellationFixture() {
     return { runner: new TaskRunner(deps), adapter, sent, deps };
 }
 
+/** A result schema that `{}` does not satisfy, so an unsubmitted outcome is a failure. */
+const REQUIRED_OUTCOME = { type: 'object', required: ['done'], properties: { done: { type: 'boolean' } } } as const;
+
 describe('required Agent message completion gate', () => {
+  it('an unsubmitted outcome is the empty one when the schema admits {}: the closing reply completes the task', async () => {
+    const { runner, adapter, sent, deps } = await cancellationFixture();
+    deps.agentResultMcpBin = { command: process.execPath, args: ['/sdk/byok-agent-result-mcp.js'] };
+    deps.agentResultMcpPreflight = async () => {};
+    const marker = vi.fn(async () => {});
+    deps.recordResultReplyFailure = marker;
+    const taskId = 'chat-only-turn';
+    const agentRef = { agentId: 'chat-only-agent', profileRevision: '1' };
+    try {
+      await runner.handleEnvelope(createEnvelope('task.offer', {
+        instruction: 'reply', target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } }, agentRef, session: { mode: 'fresh' }, egressPolicy: DEFAULT_AGENT_EGRESS_POLICY,
+        messageEgress: { mode: 'required', contract: 'chat.v1', contentType: 'text/markdown', maxBytes: 1000 },
+        terminalProjection: { mode: 'result-document', contract: 'outcome.v1', schema: { type: 'object', properties: { done: { type: 'boolean' } } } },
+      }, { taskId, seq: 1 }));
+      adapter.sessions[0]!.emit({ type: 'progress', text: 'Just a chat reply.' });
+      adapter.sessions[0]!.emit({ type: 'turn_end' });
+      await vi.waitFor(() => expect(sent.some(e => e.type === 'agent.message.publish')).toBe(true));
+      const message = sent.find(e => e.type === 'agent.message.publish');
+      expect(message).toMatchObject({ payload: { body: 'Just a chat reply.' } });
+      if (message?.type !== 'agent.message.publish' || message.payload.sealed !== undefined) throw Error('missing reply');
+      const { sessionRef, contract, messageId, cursor, contentHash } = message.payload;
+      await runner.handleEnvelope(createEnvelope('agent.message.disposition', {
+        agentRef, sessionRef, contract, messageId, cursor, contentHash,
+        outcome: 'accepted', receiptId: '10000000-0000-4000-8000-000000000003',
+      }, { taskId, seq: 2 }));
+      await vi.waitFor(() => expect(sent.some(e => e.type === 'task.complete' || e.type === 'task.fail')).toBe(true));
+      expect(sent.some(e => e.type === 'task.fail')).toBe(false);
+      expect(sent.find(e => e.type === 'task.complete')).toMatchObject({ payload: { document: {} } });
+      expect(marker).not.toHaveBeenCalled();
+    } finally { await runner.shutdownActiveTasks('test cleanup'); }
+  });
+
+  it('a rejected submit_result the Agent never corrected fails the task even when the schema admits {}', async () => {
+    const { runner, adapter, sent, deps } = await cancellationFixture();
+    deps.agentResultMcpBin = { command: process.execPath, args: ['/sdk/byok-agent-result-mcp.js'] };
+    deps.agentResultMcpPreflight = async () => {};
+    deps.recordResultReplyFailure = vi.fn(async () => {});
+    const taskId = 'rejected-result-turn';
+    try {
+      await runner.handleEnvelope(createEnvelope('task.offer', {
+        instruction: 'reply', target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } }, agentRef: { agentId: 'rejected-agent', profileRevision: '1' }, session: { mode: 'fresh' }, egressPolicy: DEFAULT_AGENT_EGRESS_POLICY,
+        messageEgress: { mode: 'required', contract: 'chat.v1', contentType: 'text/markdown', maxBytes: 1000 },
+        terminalProjection: { mode: 'result-document', contract: 'outcome.v1', schema: { type: 'object', additionalProperties: false, properties: { done: { type: 'boolean' } } } },
+      }, { taskId, seq: 1 }));
+      const contextToken = reservedMcpToken(adapter.startCalls[0]!.ctx.mcpServers!.byokagentresult);
+      expect(await runner.submitAgentResult({ contextToken, outcome: { dispatch: 'lost' } })).toMatchObject({ state: 'rejected' });
+      adapter.sessions[0]!.emit({ type: 'progress', text: 'I dispatched it.' });
+      adapter.sessions[0]!.emit({ type: 'turn_end' });
+      await vi.waitFor(() => expect(deps.recordResultReplyFailure).toHaveBeenCalledWith(taskId, 'required-reply-result-missing'));
+      expect(sent.some(e => e.type === 'task.complete')).toBe(false);
+    } finally { await runner.shutdownActiveTasks('test cleanup'); }
+  });
+
   it.each(['missing', 'unreadable'] as const)('delivers the closing required reply before a %s result failure', async kind => {
     const { runner, adapter, sent, deps } = await cancellationFixture();
     deps.agentResultMcpBin = { command: process.execPath, args: ['/sdk/byok-agent-result-mcp.js'] };
@@ -68,7 +124,7 @@ describe('required Agent message completion gate', () => {
       await runner.handleEnvelope(createEnvelope('task.offer', {
         instruction: 'reply', target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } }, agentRef, session: { mode: 'fresh' }, egressPolicy: DEFAULT_AGENT_EGRESS_POLICY,
         messageEgress: { mode: 'required', contract: 'chat.v1', contentType: 'text/markdown', maxBytes: 1000 },
-        terminalProjection: { mode: 'result-document', contract: 'outcome.v1', schema: { type: 'object' } },
+        terminalProjection: { mode: 'result-document', contract: 'outcome.v1', schema: REQUIRED_OUTCOME },
       }, { taskId, seq: 1 }));
       expect(adapter.sessions).toHaveLength(1);
       adapter.sessions[0]!.emit({ type: 'progress', text: 'Visible reply without actions.' });
@@ -109,7 +165,7 @@ describe('required Agent message completion gate', () => {
       await runner.handleEnvelope(createEnvelope('task.offer', {
         instruction: 'reply', target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } }, agentRef: { agentId: 'missing-result-agent', profileRevision: '1' }, session: { mode: 'fresh' }, egressPolicy: DEFAULT_AGENT_EGRESS_POLICY,
         messageEgress: { mode: 'required', contract: 'chat.v1', contentType: 'text/markdown', maxBytes: 1000 },
-        terminalProjection: { mode: 'result-document', contract: 'outcome.v1', schema: { type: 'object' } },
+        terminalProjection: { mode: 'result-document', contract: 'outcome.v1', schema: REQUIRED_OUTCOME },
       }, { taskId, seq: 1 }));
       if (mode !== 'empty') adapter.sessions[0]!.emit({ type: 'progress', text: 'Do not publish this reply.' });
       adapter.sessions[0]!.emit({ type: 'turn_end' });

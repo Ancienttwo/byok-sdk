@@ -92,6 +92,7 @@ export async function submitAgentResult(this: TaskRunner, input: AgentResultSubm
   }
   const check = validateResultOutcome({ contract: context.contract, schema: context.schema }, input.outcome);
   if (!check.ok) {
+    context.rejected = true;
     return {
       state: 'rejected',
       reason: check.reason,

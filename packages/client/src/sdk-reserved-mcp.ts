@@ -12,7 +12,7 @@ export const TEAM_ACK_TOOL_NAME = 'ack_team_messages';
 export const AGENT_RESULT_MCP_SERVER_NAME = 'byokagentresult';
 /** Its one tool; the `inputSchema` it advertises is the offer's frozen result schema. */
 export const AGENT_RESULT_TOOL_NAME = 'submit_result';
-export const AGENT_RESULT_TOOL_DESCRIPTION = 'Submit the structured outcome required by this execution. Call it once before the turn ends, even when there is nothing to report; a turn that ends without it fails. A staged receipt confirms durable storage, not execution success.';
+export const AGENT_RESULT_TOOL_DESCRIPTION = 'Submit the structured outcome of this execution, at most once. When the schema accepts an empty outcome, not calling it records an empty outcome. A staged receipt confirms durable storage, not execution success.';
 
 /**
  * Every MCP server name the SDK owns. A server under one of these names is

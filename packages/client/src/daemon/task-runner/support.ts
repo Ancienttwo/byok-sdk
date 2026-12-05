@@ -276,6 +276,8 @@ export interface AgentResultContext {
   readonly schema: unknown;
   store?: AgentResultStore;
   agentRef?: AgentRef;
+  /** Set when the Agent called `submit_result` and the outcome was rejected: an unsubmitted outcome then fails. */
+  rejected?: true;
 }
 
 export interface PendingMessageTask {
