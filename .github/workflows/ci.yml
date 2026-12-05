@@ -2282,18 +2282,23 @@ jobs:
   desktop:
     needs: select
     if: ${{ contains(fromJSON(needs.select.outputs.families), 'desktop') }}
-    # #1811: the same lane packages the NSH app on all three platforms; the D0 and
-    # Host bundle steps stay on Linux. One job timeout bounds every wait in it.
-    # Windows passes in 50-66 min since the NSH installer smoke and headless tests
-    # grew (main 94093ba, d253ca4); 90 leaves room, and the NSH headless step keeps
-    # its own 30-min bound so a hang still fails fast.
-    name: desktop app (${{ matrix.os }})
+    # #1811: the desktop lanes run on all three platforms, in parallel. app holds
+    # the Vitest suite, the D0 rows, the Host bundle and the byok-shell and adapter
+    # crate tests; package builds the NSH Mixed release, runs its gates and smokes
+    # the OS package and its Host; nsh-test runs the NSH headless tests. Each NSH
+    # lane builds its own Rust profile, so each keeps its own target cache. On
+    # Windows one serial job took 40-66 min (main 94093ba, d253ca4); a cold
+    # Windows package or nsh-test lane takes about 33 min and a warm one rebuilds
+    # only the app's own crates. The NSH headless step keeps its own 45-min bound
+    # so a hang still fails before the job timeout.
+    name: desktop ${{ matrix.lane }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        lane: [app, package, nsh-test]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2310,7 +2315,7 @@ jobs:
         run: bun ci
       - name: Build
         run: bun run build
-      # The packaged asset root holds the Agent memory helper on macOS and Windows.
+      # The Host asset root holds the Agent memory helper on macOS and Windows.
       - name: Setup Go for the Agent memory helper
         if: runner.os != 'Linux'
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
@@ -2321,10 +2326,11 @@ jobs:
         shell: bash
         run: bun run --filter @byok-sdk/client build:agent-memory-helper
       - name: Desktop Vitest suite
-        if: runner.os == 'Linux'
+        if: matrix.lane == 'app' && runner.os == 'Linux'
         run: bun run --filter @byok-sdk/example-desktop-bot-app test
       # #1803 D0 Linux row: the keys store against a real Secret Service. The
-      # session also serves the live-Host byok-shell E2E and the packaged Host smoke.
+      # session also serves the live-Host byok-shell E2E, the packaged Host smoke
+      # and the adapter's D5 update test, so every lane starts it.
       - name: D0 Linux - Secret Service session (xvfb, dbus, gnome-keyring)
         if: runner.os == 'Linux'
         run: |
@@ -2335,7 +2341,7 @@ jobs:
           echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> "$GITHUB_ENV"
           dpkg -s libsecret-tools gnome-keyring | grep -E '^(Package|Version)'
       - name: D0 Linux - LinuxSecretServiceSecretStore round trip and fail-closed
-        if: runner.os == 'Linux'
+        if: matrix.lane == 'app' && runner.os == 'Linux'
         shell: node {0}
         run: |
           const assert = require('node:assert/strict');
@@ -2361,14 +2367,17 @@ jobs:
       # #1811: the one Host bundle that dev runs under Node (a package runs it as
       # a SEA), started through the bridge as byok-shell starts it, with a throwaway HOME.
       - name: Bundle the Host (build:host) and start it through the bridge (hello, running, shutdown)
-        if: runner.os == 'Linux'
+        if: matrix.lane == 'app' && runner.os == 'Linux'
         run: |
           bun run --filter @byok-sdk/example-desktop-bot-app build:host
           HOME="$RUNNER_TEMP/host-home" node examples/desktop-bot-app/scripts/package/host-smoke.mjs node examples/desktop-bot-app/dist/host/host.cjs
-      # #2457 / #2460: build dist/host/host.cjs on all three OSes and run the full UI-agnostic Rust shell E2E suite after packaging smokes.
+      # #2457 / #2460: build dist/host/host.cjs on all three OSes and run the full UI-agnostic Rust shell E2E suite.
+      # The adapter's D5 update test (cargo test here, and again inside nsh test) runs this real Host bundle.
       - name: Build the desktop Host bundle (build:host)
+        if: matrix.lane != 'package'
         run: bun run --filter @byok-sdk/example-desktop-bot-app build:host
       - name: Rust byok-shell tests (cargo test --locked)
+        if: matrix.lane == 'app'
         working-directory: examples/desktop-bot-app/native/byok-shell
         shell: bash
         env:
@@ -2379,23 +2388,25 @@ jobs:
           cargo test --locked
       # #2457 / #2461 S2.5: 3-OS NSH Mixed build, verification gates, and headless QuickJS tests.
       - name: NSH pin script tests
-        if: runner.os == 'Linux'
+        if: matrix.lane == 'app' && runner.os == 'Linux'
         run: node examples/desktop-bot-app/scripts/nsh.test.mjs
       - name: Rust byok-nsh-adapter tests (cargo test --locked)
+        if: matrix.lane == 'app'
         working-directory: examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter
         env:
           RUSTFLAGS: '-D warnings'
         run: cargo test --locked
       - name: Install Linux libclang for NSH QuickJS test runner
-        if: runner.os == 'Linux'
+        if: matrix.lane != 'app' && runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libclang-dev pkg-config
       - name: Configure Windows NSH build environment
-        if: runner.os == 'Windows'
+        if: matrix.lane != 'app' && runner.os == 'Windows'
         shell: bash
         run: |
           echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
           echo 'RUST_MIN_STACK=268435456' >> "$GITHUB_ENV"
       - name: Read pinned NSH metadata
+        if: matrix.lane != 'app'
         id: nsh-pin
         shell: bash
         run: |
@@ -2403,12 +2414,14 @@ jobs:
           test -n "$commit"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - name: Restore pinned NSH CLI cache
+        if: matrix.lane != 'app'
         id: nsh-cli-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: _ops/nsh-pinned/${{ steps.nsh-pin.outputs.commit }}
           key: nsh-cli-${{ runner.os }}-${{ runner.arch }}-${{ steps.nsh-pin.outputs.commit }}-${{ hashFiles('examples/desktop-bot-app/scripts/nsh.mjs') }}
       - name: Ensure pinned NSH CLI
+        if: matrix.lane != 'app'
         shell: bash
         run: |
           if ! node examples/desktop-bot-app/scripts/nsh.mjs ensure; then
@@ -2421,12 +2434,24 @@ jobs:
             fi
           fi
       - name: Save pinned NSH CLI cache
-        if: steps.nsh-cli-cache.outputs.cache-hit != 'true'
+        if: matrix.lane != 'app' && steps.nsh-cli-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: _ops/nsh-pinned/${{ steps.nsh-pin.outputs.commit }}
           key: ${{ steps.nsh-cli-cache.outputs.cache-primary-key }}
+      # The lane's NSH target directory (the generated workspace builds in nsh-app/target),
+      # keyed by everything that resolves its crates: the NSH pin, the adapter manifest and
+      # lock, the Rust toolchain and nsh.json. A changed key builds cold once, so no stale
+      # crates pile up. The app's own crates rebuild from source on every run.
+      - name: Restore the NSH Rust target cache
+        if: matrix.lane != 'app'
+        id: nsh-target-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: examples/desktop-bot-app/nsh-app/target
+          key: nsh-target-${{ matrix.lane }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.nsh-pin.outputs.commit }}-${{ hashFiles('examples/desktop-bot-app/nsh-app/nsh.json', 'examples/desktop-bot-app/nsh-app/nsh.lock', 'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/Cargo.toml', 'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/Cargo.lock', 'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/rust-toolchain.toml') }}
       - name: NSH check, release build, and capability/bundle gates
+        if: matrix.lane == 'package'
         shell: bash
         env:
           CARGO_INCREMENTAL: '0'
@@ -2440,14 +2465,14 @@ jobs:
           node examples/desktop-bot-app/scripts/nsh.mjs verify-bundle
       # #2462 Lane 3a: assemble and verify NSH Mixed packages in runner-local storage.
       - name: Install Linux NSH packaging dependencies
-        if: runner.os == 'Linux'
+        if: matrix.lane == 'package' && runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             desktop-file-utils file squashfs-tools
       - name: Prepare the dynamically linked AppImage runtime and packager
-        if: runner.os == 'Linux'
+        if: matrix.lane == 'package' && runner.os == 'Linux'
         shell: bash
         run: |
           tools="$RUNNER_TEMP/nsh-appimage-tools"
@@ -2498,7 +2523,7 @@ jobs:
             cat squashfuse/LICENSE
           } > runtime-notice.txt
       - name: Smoke the NSH Mixed deb and AppImage
-        if: runner.os == 'Linux'
+        if: matrix.lane == 'package' && runner.os == 'Linux'
         shell: bash
         env:
           CARGO_INCREMENTAL: '0'
@@ -2510,7 +2535,7 @@ jobs:
             --runtime-file "$runtime" --runtime-notice "$tools/runtime-notice.txt"
           node examples/desktop-bot-app/scripts/package/nsh-package-smoke.mjs "$out" "$runtime"
       - name: Smoke the ad-hoc signed NSH Mixed app and DMG
-        if: runner.os == 'macOS'
+        if: matrix.lane == 'package' && runner.os == 'macOS'
         shell: bash
         env:
           CARGO_INCREMENTAL: '0'
@@ -2519,7 +2544,7 @@ jobs:
           node examples/desktop-bot-app/scripts/nsh.mjs package --out "$out"
           node examples/desktop-bot-app/scripts/package/nsh-package-smoke.mjs "$out"
       - name: Smoke the NSH Mixed installer with throwaway Windows signing
-        if: runner.os == 'Windows'
+        if: matrix.lane == 'package' && runner.os == 'Windows'
         shell: pwsh
         env:
           CARGO_INCREMENTAL: '0'
@@ -2564,27 +2589,37 @@ jobs:
           }
       # The packaged Host's own checks keep a device credential in the OS store, so they are a CI
       # step of their own; the package smoke above writes none and also serves a physical baseline.
+      # This lane pairs no other Host first, so the packaged Host pairs a new device (on Linux in
+      # the D0 Secret Service session).
       - name: Smoke the packaged NSH Mixed Host (bridge, widgets, Pi, memory)
+        if: matrix.lane == 'package'
         shell: bash
         env:
           CARGO_INCREMENTAL: '0'
-        run: |
-          # On Linux the packaged Host resumes the device that the Host bundle step paired under this HOME.
-          if [ "$RUNNER_OS" = Linux ]; then export HOME="$RUNNER_TEMP/host-home"; fi
-          node examples/desktop-bot-app/scripts/package/nsh-package-host-smoke.mjs "$RUNNER_TEMP/nsh-package"
+        run: node examples/desktop-bot-app/scripts/package/nsh-package-host-smoke.mjs "$RUNNER_TEMP/nsh-package"
       # #2462: NSH_VERBOSE streams nsh's captured cargo test output as it comes
       # (non-TTY nsh otherwise prints it only at the end), and the step timeout
-      # (passing runs take at most 22 min) ends a hang before the job timeout.
+      # ends a hang before the job timeout. A cold target cache is the slow case:
+      # Windows compiled for 31 min before its tests ran (run 47492034590).
       - name: NSH headless tests (QuickJS + Keys + 30-vector model-route parity)
+        if: matrix.lane == 'nsh-test'
         shell: bash
-        timeout-minutes: 30
+        timeout-minutes: 45
         env:
           CARGO_INCREMENTAL: '0'
           CARGO_PROFILE_DEV_DEBUG: '0'
           NSH_VERBOSE: '1'
         run: node examples/desktop-bot-app/scripts/nsh.mjs test
       - name: Verify single pinned NSH crate provenance (adapter and generated runner)
+        if: matrix.lane == 'package'
         run: node examples/desktop-bot-app/scripts/nsh.mjs verify-lock --all
+      # Saved after a failed test too, so the next push of a fix starts warm; never after a cancel.
+      - name: Save the NSH Rust target cache
+        if: ${{ !cancelled() && matrix.lane != 'app' && steps.nsh-target-cache.outputs.cache-primary-key != '' && steps.nsh-target-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: examples/desktop-bot-app/nsh-app/target
+          key: ${{ steps.nsh-target-cache.outputs.cache-primary-key }}
 
   ci-required:
     name: CI required
