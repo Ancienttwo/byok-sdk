@@ -7,7 +7,9 @@ use nsh_core::{
     prelude::*,
 };
 
-use crate::core::{Candle, Direction, Frame, bars_from_columns, candles};
+use crate::core::{
+    Candle, Direction, LayoutOptions, Size as ChartSize, Viewport, bars_from_columns, layout,
+};
 
 /// The props of [`KLine`].
 #[derive(Debug, Clone, PartialEq, Props)]
@@ -47,7 +49,24 @@ pub fn KLine(props: KLineProps, _cx: Scope<NoEvent>) -> impl IntoElement {
             &column("volume"),
         );
         let s = size.get();
-        candles(&bars, Frame { width: s.width.0, height: s.height.0 })
+        let viewport = Viewport::fit_all(bars.len(), s.width.0);
+        let options = LayoutOptions {
+            date_axis_height: 0.0,
+            right_axis_padding: 0.0,
+            ..Default::default()
+        };
+        layout(
+            &bars,
+            &viewport,
+            &[],
+            ChartSize {
+                width: s.width.0,
+                height: s.height.0,
+            },
+            &options,
+            &|_| 0.0,
+        )
+        .candles
     });
     let layer = move |which: Option<Direction>, class: Prop<Option<SharedString>>| {
         view().absolute().inset_0().app_class(class).child(
@@ -80,10 +99,19 @@ fn layer_of(candle: &Candle) -> Option<Direction> {
 fn paint<'a>(p: Painter, candles: impl Iterator<Item = &'a Candle>) -> Painter {
     candles.fold(p, |p, c| {
         let p = match c.wick {
-            Some((top, bottom)) => p.begin_path().move_to(px(c.x), px(top)).line_to(px(c.x), px(bottom)).stroke(),
+            Some((top, bottom)) => p
+                .begin_path()
+                .move_to(px(c.x), px(top))
+                .line_to(px(c.x), px(bottom))
+                .stroke(),
             None => p,
         };
         let height = (c.body.1 - c.body.0).max(1.0);
-        p.fill_rect(px(c.x - c.width / 2.0), px(c.body.0), px(c.width), px(height))
+        p.fill_rect(
+            px(c.x - c.width / 2.0),
+            px(c.body.0),
+            px(c.width),
+            px(height),
+        )
     })
 }

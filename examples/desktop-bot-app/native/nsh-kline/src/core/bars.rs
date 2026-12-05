@@ -6,18 +6,26 @@
 pub struct Bar {
     /// The session's date as the source writes it (`2026-12-04`).
     pub date: String,
+    /// Session opening price in quote currency, if available.
     pub open: Option<f64>,
+    /// Session highest price in quote currency, if available.
     pub high: Option<f64>,
+    /// Session lowest price in quote currency, if available.
     pub low: Option<f64>,
+    /// Session closing price in quote currency.
     pub close: f64,
+    /// Session traded volume (shares/contracts), if available.
     pub volume: Option<f64>,
 }
 
 /// Which way a session moved, open to close.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
+    /// Closing price strictly above opening price.
     Up,
+    /// Closing price strictly below opening price.
     Down,
+    /// Closing price equal to opening price.
     Flat,
 }
 
@@ -72,7 +80,14 @@ mod tests {
     fn nan_is_missing_and_a_row_without_close_is_left_out() {
         let dates = ["a", "b", "c"].map(String::from);
         let nan = f64::NAN;
-        let bars = bars_from_columns(&dates, &[1.0, nan, 3.0], &[2.0, nan, 4.0], &[0.5, nan, 2.5], &[1.5, 2.0, nan], &[10.0, nan, 30.0]);
+        let bars = bars_from_columns(
+            &dates,
+            &[1.0, nan, 3.0],
+            &[2.0, nan, 4.0],
+            &[0.5, nan, 2.5],
+            &[1.5, 2.0, nan],
+            &[10.0, nan, 30.0],
+        );
         assert_eq!(bars.len(), 2);
         assert!(bars[0].is_ohlc());
         assert_eq!(bars[0].direction(), Some(Direction::Up));
