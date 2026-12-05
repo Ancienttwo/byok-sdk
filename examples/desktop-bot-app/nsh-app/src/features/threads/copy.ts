@@ -89,6 +89,8 @@ const REFUSAL_KEYS: Readonly<Record<ThreadRefusalCode, string>> = {
   message_not_found: "threads.refusal.message_not_found",
   content_mismatch: "threads.refusal.message_not_found",
   not_forwardable: "threads.refusal.not_forwardable",
+  invalid_emoji: "threads.refusal.invalid_emoji",
+  reaction_limit: "threads.refusal.reaction_limit",
   thread_budget_exhausted: "threads.refusal.thread_budget_exhausted",
   bot_thread_limit: "threads.refusal.bot_thread_limit",
   watch_open: "threads.refusal.watch_open",
