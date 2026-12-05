@@ -5,10 +5,7 @@ import { HISTORY_MAX_ITEMS, HISTORY_MAX_BYTES, HISTORY_OMITTED_NOTICE, historyWi
 import { crossBotRequest, delegationBlock, instructionOverhead, isCrossBot, openDelegationsContext } from './delegation.js';
 import { ownerMainTurn, ROOM_SYSTEM_PROMPT, systemPrompt, type ContextRoutine, type ContextState } from './schema.js';
 import { autonomyOf } from './autonomy.js';
-import { forwardRefs, forwardTargets, REACTION_CONTEXT_MAX, REACTION_EXCERPT_MAX_CHARS, reactionMessageKey, THREAD_BACKGROUND_TURNS, turnReactionRefs,
-  type ThreadsState } from './threads.js';
-import type { UserInput } from './coalesce.js';
-import type { AcceptedReply } from './delegation.js';
+import { forwardRefs, forwardTargets, reactionMessageKey, THREAD_BACKGROUND_TURNS, type ThreadsState } from './threads.js';
 import { watchContextPack, type WatchContext } from './watches.js';
 
 /**
@@ -30,10 +27,10 @@ export interface ContextHistory {
    */
   readonly background?: readonly unknown[];
   /**
-   * #2751: the owner's reactions on this thread's messages changed since the previous ended Turn, newest first,
-   * bounded to `REACTION_CONTEXT_MAX`.
+   * #2751: brief suffix showing the Bot's own past reactions on human input Turns in this thread, keyed by Turn id.
+   * Appended to the message line in `handoffTurn` so the Bot sees what it already reacted to without a separate section.
    */
-  readonly reactions?: readonly string[];
+  readonly turnReactions?: Readonly<Record<string, string>>;
 }
 /**
  * One history row of a ContextPack. An external history authority gives its rows in this shape (#739 Q4a).
@@ -82,10 +79,29 @@ function contextTurn(turn: Turn | ContextTurn): ContextTurn & { conclusion: stri
       : turn.outcome && typeof turn.outcome === 'object' && !Array.isArray(turn.outcome) ? Object.keys(turn.outcome) : [],
     ...('reply' in turn && turn.reply !== undefined ? { reply: turn.reply } : {}) };
 }
+/** Brief inline suffix of the Bot's own past reactions on a human input Turn, or undefined when none exist (#2751). */
+export function turnReactionNote(
+  turn: Pick<Turn, 'id' | 'source' | 'inputIds'>,
+  reactions: Readonly<ThreadsState['reactions']> | undefined,
+): string | undefined {
+  if (!reactions || turn.source !== 'user') return undefined;
+  if (turn.inputIds) {
+    const parts = turn.inputIds.flatMap(inputId => {
+      const key = reactionMessageKey({ turnId: turn.id, inputId });
+      const emoji = Object.hasOwn(reactions, key) ? reactions[key] : undefined;
+      return emoji?.length ? [`${inputId}=${emoji.join(' ')}`] : [];
+    });
+    return parts.length ? `[reacted: ${parts.join(', ')}]` : undefined;
+  }
+  const key = reactionMessageKey({ turnId: turn.id, inputId: turn.id });
+  const emoji = Object.hasOwn(reactions, key) ? reactions[key] : undefined;
+  return emoji?.length ? `[reacted: ${emoji.join(' ')}]` : undefined;
+}
 /** One history row as a turn of the handoff pack. Its text goes in `lines`, and the rest stays whole in `meta`. */
-export function handoffTurn(turn: Turn | ContextTurn): HandoffTurn {
+export function handoffTurn(turn: Turn | ContextTurn, reactions?: string): HandoffTurn {
   const { id, root, threadId: _thread, source, request, hop, status, conclusion, outcomeSummary, reply } = contextTurn(turn);
-  return { lines: [{ speaker: source, text: request }, ...(reply === undefined ? [] : [{ speaker: 'bot', text: reply }])],
+  const text = reactions ? `${request} ${reactions}` : request;
+  return { lines: [{ speaker: source, text }, ...(reply === undefined ? [] : [{ speaker: 'bot', text: reply }])],
     meta: { id, root, hop, status, ...(conclusion === undefined ? {} : { conclusion }), outcomeSummary } };
 }
 /** The bytes of a pack of `turns` turns with nothing in it. */
@@ -125,8 +141,10 @@ export function turnContext<R extends ContextRoutine>(state: ContextState, histo
 function threadContext(state: ContextState, turn: Turn) {
   const thread = turn.threadId === undefined ? undefined : state.threads[turn.threadId];
   if (!thread) return {};
-  const targets = forwardRefs(turn).length ? forwardTargets(state, turn) : [];
+  const refs = forwardRefs(turn);
+  const targets = refs.length ? forwardTargets(state, turn) : [];
   return { thread: { id: thread.id, title: thread.title, origin: thread.origin },
+    ...(refs.length ? { messageRefs: refs } : {}),
     ...(targets.length ? { forwardTargets: targets.map(id => ({ id, title: state.threads[id]!.title })) } : {}) };
 }
 /** Reply convention of a `delegation` thread's first Turn (D4): the background of a `bot_request`. */
@@ -160,53 +178,6 @@ export interface BotHistoryState {
   readonly threads: Readonly<ThreadsState['threads']>; readonly turns: Readonly<Record<string, Turn>>; readonly cards: Readonly<Record<string, Card>>;
   readonly questions: Readonly<Record<string, Question>>; readonly rejected: readonly Rejection[];
   readonly reactions?: Readonly<ThreadsState['reactions']>;
-  readonly inputs?: Readonly<Record<string, Pick<UserInput, 'request'>>>;
-  readonly replies?: Readonly<Record<string, Pick<AcceptedReply, 'turnId' | 'body'>>>;
-}
-function reactionExcerpt(text: string): string {
-  const collapsed = text.replace(/\s+/g, ' ').trim();
-  const chars = [...collapsed];
-  return chars.length <= REACTION_EXCERPT_MAX_CHARS ? collapsed : `${chars.slice(0, REACTION_EXCERPT_MAX_CHARS - 1).join('').trimEnd()}…`;
-}
-/**
- * #2751: owner reaction lines on `turn`'s thread whose `seq` is greater than the previous ended Turn's `endSeq`, newest
- * first, bounded to `REACTION_CONTEXT_MAX`. Reply excerpts come from `injected` (external history) or stored reply bodies.
- */
-function threadReactions(state: BotHistoryState, turn: Turn, threadTurns: readonly Turn[], injected?: readonly ContextTurn[], viewer?: string): string[] {
-  if (turn.threadId === undefined || !state.reactions) return [];
-  let prevEndSeq = -1;
-  for (const row of threadTurns) {
-    if (row.id !== turn.id && row.endSeq !== undefined && row.endSeq > prevEndSeq) prevEndSeq = row.endSeq;
-  }
-  const replyBodies = new Map<string, string>();
-  for (const reply of Object.values(state.replies ?? {})) if (reply.body !== undefined) replyBodies.set(reply.turnId, reply.body);
-  for (const row of injected ?? []) if (row.reply !== undefined) replyBodies.set(row.id, row.reply);
-  const items: Array<{ seq: number; order: number; line: string }> = [];
-  for (const row of threadTurns) {
-    for (const ref of turnReactionRefs(row)) {
-      const key = reactionMessageKey(ref);
-      const byViewer = Object.hasOwn(state.reactions, key) ? state.reactions[key] : undefined;
-      if (!byViewer) continue;
-      const entries = viewer !== undefined ? (Object.hasOwn(byViewer, viewer) ? [byViewer[viewer]!] : []) : Object.values(byViewer);
-      for (const entry of entries) {
-        if (entry.seq <= prevEndSeq || entry.emoji.length === 0) continue;
-        const emojis = entry.emoji.join(' ');
-        if (ref.inputId !== undefined) {
-          const raw = row.inputIds ? state.inputs?.[ref.inputId]?.request : row.request;
-          const excerpt = raw === undefined ? '' : reactionExcerpt(raw);
-          items.push({ seq: entry.seq, order: items.length,
-            line: excerpt ? `Owner reacted ${emojis} to their message: "${excerpt}"` : `Owner reacted ${emojis} to their message` });
-        } else {
-          const raw = replyBodies.get(row.id);
-          const excerpt = raw === undefined ? '' : reactionExcerpt(raw);
-          items.push({ seq: entry.seq, order: items.length,
-            line: excerpt ? `Owner reacted ${emojis} to your reply: "${excerpt}"` : `Owner reacted ${emojis} to your reply` });
-        }
-      }
-    }
-  }
-  items.sort((a, b) => b.seq - a.seq || b.order - a.order);
-  return items.slice(0, REACTION_CONTEXT_MAX).map(item => item.line);
 }
 /**
  * The thread that a Turn's background reads (D4): the parent thread of a `bot` thread's first Turn. Any other Turn reads
@@ -222,7 +193,7 @@ export function backgroundThread(state: Pick<ThreadsState, 'threads'>, turn: Pic
  * `injected` and `injectedBackground` are rows from an external authority; a row of another thread refuses the history.
  */
 export function botHistory(state: BotHistoryState, turn: Turn, injected?: readonly ContextTurn[], room?: readonly RoomMessage[],
-  injectedBackground?: readonly ContextTurn[], viewer?: string): ContextHistory {
+  injectedBackground?: readonly ContextTurn[]): ContextHistory {
   const mine = (row: Pick<Turn, 'botId' | 'threadId'> | undefined) => row?.botId === turn.botId && row.threadId === turn.threadId;
   const own = <T extends { turnId: string }>(rows: Readonly<Record<string, T>>) => Object.values(rows).filter(row => mine(state.turns[row.turnId]));
   if (injected?.some(row => row.threadId !== turn.threadId)) throw new Error('Invalid injected history');
@@ -231,14 +202,20 @@ export function botHistory(state: BotHistoryState, turn: Turn, injected?: readon
   const threadTurns = Object.values({ ...Object.fromEntries(Object.entries(state.turns).filter(([, row]) => mine(row))), [turn.id]: turn });
   const background = parent === undefined ? turn.source === 'bot_request' ? [DELEGATION_BACKGROUND] : undefined
     : (injectedBackground ?? Object.values(state.turns).filter(row => row.botId === turn.botId && row.threadId === parent))
-      .slice(-THREAD_BACKGROUND_TURNS).map(handoffTurn);
-  const reactions = threadReactions(state, turn, threadTurns, injected, viewer);
+      .slice(-THREAD_BACKGROUND_TURNS).map(row => handoffTurn(row));
+  const turnReactions: Record<string, string> = {};
+  if (state.reactions) {
+    for (const row of threadTurns) {
+      const note = turnReactionNote(row, state.reactions);
+      if (note) turnReactions[row.id] = note;
+    }
+  }
   return {
     // Injected rows replace the stored Turns. The current Turn always comes from this ledger.
     turns: injected ? [...injected.filter(row => row.id !== turn.id), turn] : threadTurns,
     cards: own(state.cards), questions: own(state.questions),
     rejected: state.rejected.filter(rejection => rejection.botId === turn.botId && rejection.threadId === turn.threadId && !rejection.consumedBy),
-    ...(room ? { room } : {}), ...(background ? { background } : {}), ...(reactions.length ? { reactions } : {}),
+    ...(room ? { room } : {}), ...(background ? { background } : {}), ...(Object.keys(turnReactions).length ? { turnReactions } : {}),
   };
 }
 /**
@@ -248,8 +225,8 @@ export function botHistory(state: BotHistoryState, turn: Turn, injected?: readon
  */
 export function botTurnInstruction<R extends ContextRoutine>(state: ContextState & BotHistoryState, turn: Turn, limits: InstructionLimits,
   routines: readonly R[] = [], injected?: readonly ContextTurn[], room?: readonly RoomMessage[], actions?: readonly string[],
-  injectedBackground?: readonly ContextTurn[], watch?: WatchContext, viewer?: string) {
-  return turnInstruction(state, botHistory(state, turn, injected, room, injectedBackground, viewer), turn, limits, routines, actions, watch);
+  injectedBackground?: readonly ContextTurn[], watch?: WatchContext) {
+  return turnInstruction(state, botHistory(state, turn, injected, room, injectedBackground), turn, limits, routines, actions, watch);
 }
 export const DEFAULT_CONTEXT_MAX_BYTES = HISTORY_MAX_BYTES;
 export const DEFAULT_CONTEXT_TURN_LIMIT = 12;
@@ -269,7 +246,8 @@ export function contextPack<T extends object = Record<never, never>, R = Context
   const current = currentTurnId === undefined ? turns.at(-1) : turns.find(turn => turn.id === currentTurnId);
   if (currentTurnId !== undefined && !current) throw new Error('Missing ContextPack candidate');
   const earlier = turns.filter(turn => turn.id !== current?.id);
-  const rows = (separateRequest || !current ? earlier : [...earlier, current]).map(handoffTurn);
+  const rows = (separateRequest || !current ? earlier : [...earlier, current])
+    .map(row => handoffTurn(row, history.turnReactions?.[row.id]));
   const cards = [...history.cards], questions = [...history.questions];
   const pendingCard = (card: typeof cards[number]) => card.state === 'pending';
   const pendingQuestion = (question: typeof questions[number]) => question.answer === undefined && !question.closed;
@@ -278,10 +256,8 @@ export function contextPack<T extends object = Record<never, never>, R = Context
     ...rows.filter(row => !pending(row)), ...rows.filter(pending),
   ].slice(-Math.min(turnLimit, DEFAULT_CONTEXT_TURN_LIMIT));
   const selectedCards = recent(cards, pendingCard), selectedQuestions = recent(questions, pendingQuestion);
-  const reactions = history.reactions?.length ? [...history.reactions] : undefined;
   const context = {
     ...shared,
-    ...(reactions ? { reactions } : {}),
     historyWindow: { ...historyWindow('turns', 0, turnLimit, maxBytes),
       omittedCards: cards.length - selectedCards.length, omittedQuestions: questions.length - selectedQuestions.length,
       omittedPendingCards: cards.filter(pendingCard).length - selectedCards.filter(pendingCard).length,
@@ -298,7 +274,7 @@ export function contextPack<T extends object = Record<never, never>, R = Context
   // The notice that `history` can add counts in `maxBytes`. A Cross-Bot Turn holds the `history` key and frame there too.
   const notice = utf8(`${HISTORY_OMITTED_NOTICE} `), key = utf8(',"history":');
   const fitted = fitHistory(context, [], fit.request ?? (separateRequest ? current!.request : ''), fit.background && [...fit.background, context.routines],
-    notice + (cross ? key + frame : 0), fit.leading, reactions ? [reactions] : undefined);
+    notice + (cross ? key + frame : 0), fit.leading);
   const window = fitted.historyWindow;
   // Required metadata can leave less than the frame. `metadataOverBudget` reports that, and it does not block.
   const totalBytes = cross ? Math.max(frame, Math.min(handoff.totalBytes, maxBytes - window.currentRequestBytes - utf8(JSON.stringify(fitted)) - notice - key))

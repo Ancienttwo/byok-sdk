@@ -3,7 +3,7 @@ import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { addTurn, type Turn } from './turn';
 import { applyTurnOutcome, type OutcomePorts, type OutcomeState } from './outcome';
 import { outcomeSchema, type ContextState } from './schema';
-import { addMainThread, mainThreadId } from './threads';
+import { addMainThread, mainThreadId, reactionMessageKey } from './threads';
 
 /** A plain slice with one Main Bot Turn and its frozen schema. The ports record what the Host would store. */
 function setup(authority: 'owner' | 'bot', channel = true) {
@@ -58,4 +58,15 @@ it('records an archived Bot outcome as audit only, and refuses a document outsid
   const duplicate = { ask_user: { question: 'Choose', answerKind: 'single_choice', options: [{ id: 'same', label: 'A' }, { id: 'same', label: 'B' }] } };
   expect(() => applyTurnOutcome(invalid.state, 't1', 'task', duplicate, invalid.ports)).toThrow('Outcome differs from the frozen schema');
   expect(() => applyTurnOutcome(invalid.state, 'missing', 'task', {}, invalid.ports)).toThrow('Missing Bot turn');
+});
+
+it('#2751: applies react at Turn end with the other outcome actions and refuses invalid emoji via the frozen contract', () => {
+  const { state, ports } = setup('owner');
+  const key = reactionMessageKey({ turnId: 't1', inputId: 't1' });
+  applyTurnOutcome(state, 't1', 'task', { react: [{ messageRef: 't1', emoji: '👍' }, { messageRef: 't1', emoji: '🎉' }] }, ports);
+  expect(state.reactions[key]).toEqual(['👍', '🎉']);
+  expect(state.rejected).toEqual([]);
+  const bad = setup('owner');
+  expect(() => applyTurnOutcome(bad.state, 't1', 'task', { react: [{ messageRef: 't1', emoji: 'not-emoji' }] }, bad.ports))
+    .toThrow('Outcome differs from the frozen schema');
 });
