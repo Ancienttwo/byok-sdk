@@ -31,7 +31,7 @@ import { createOwnedLineProcessSpawn } from '../../runtime/owned-line-process.js
 import { sessionCredentialRedactor } from '../../runtime/claude-session-runtime.js';
 import { resolveRuntimeApiKey } from '../resolve-runtime-api-key.js';
 import { createOwnedTerminalSpawn } from '../../runtime/owned-terminal-process.js';
-import { resolveRuntimeVersionPolicy, runtimeVersionDetectionFields } from '../../runtime-version-policy.js';
+import { resolveRuntimeVersionPolicy, runtimeNativeVersionRefusal, runtimeVersionDetectionFields, runtimeVersionFloorRefusal } from '../../runtime-version-policy.js';
 import { AsyncQueue } from '../../util/async-queue.js';
 import { haltGate, SettleWaiters, raceDeadline, oarCancelSettled, RetryableOnce } from '../session-kit.js';
 import { comparablePath } from '../../util/comparable-path.js';
@@ -219,11 +219,10 @@ export class AgyAdapter implements RuntimeAdapter {
       const version = await probeRuntimeVersion(command, VERSION_TIMEOUT_MS, agyEnvironment(base, home), [], signal);
       if (version.kind !== 'available') return version;
       const token = agyVersionToken(version.stdout);
+      const floorRefusal = runtimeVersionFloorRefusal(this.effectiveVersionPolicy, token);
+      if (floorRefusal !== undefined) return floorRefusal;
       const unsupported = antigravityVersionRefusal(token);
-      if (unsupported !== null) {
-        const { installedVersion, requiredVersion } = unsupported;
-        return { kind: 'refused', reason: 'acp_unavailable', unsupportedVersion: { installedVersion, requiredVersion } };
-      }
+      if (unsupported !== null) return runtimeNativeVersionRefusal(this.effectiveVersionPolicy, unsupported);
       return bindVerifiedDetection(this, {
         kind: 'available' as const,
         sessionCapabilities: (await import('#byok-acp-runtime')).antigravitySessionCapabilities(),

@@ -187,13 +187,28 @@ describe('ClaudeAdapter against the fake-claude fixture', () => {
     }
   });
 
-  it('detect() reports present + version + authPresent from the fake binary', async () => {
+  it('detect() reports present + version + authPresent from the fake binary and refuses below minimum', async () => {
     const adapter = fakeClaudeAdapter();
     const result = await adapter.detect();
     expect(result.kind).toBe('available');
     if (result.kind !== 'available') throw new Error('expected available runtime');
-    expect(result.version).toBe('2.0.0-fake');
+    expect(result.version).toBe('2.1.336');
+    expect(result.versionVerdict).toEqual({ state: 'allow', minimumVersion: '2.1.336' });
     expect(result.authPresent).toBe(true);
+    const oldAdapter = new ClaudeAdapter({
+      resolveBin: () => ({ command: FIXTURE_PATH, source: 'path' }),
+      runtimeEnvironment: { base: 'allowlist', pass: ['FAKE_CLAUDE_*'] },
+    });
+    vi.stubEnv('FAKE_CLAUDE_VERSION', '2.1.335 (Claude Code)');
+    try {
+      expect(await oldAdapter.detect()).toEqual({
+        kind: 'refused',
+        reason: 'version_unsupported',
+        unsupportedVersion: { installedVersion: '2.1.335', requiredVersion: '2.1.336' },
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('detect() reports authPresent:false when the fake `auth status --json` fails, without affecting present', async () => {

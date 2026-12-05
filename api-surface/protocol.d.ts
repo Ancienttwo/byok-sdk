@@ -3088,6 +3088,7 @@ export declare const PresencePublishRequestSchema: z.ZodObject<{
                 block: "block";
                 warn: "warn";
             }>;
+            minimumVersion: z.ZodOptional<z.ZodString>;
             qualifiedVersion: z.ZodOptional<z.ZodString>;
         }, z.core.$strip>>;
     }, z.core.$strip>>>;
@@ -4305,6 +4306,7 @@ export declare const RuntimeVersionPolicyProjectionSchema: z.ZodObject<{
         block: "block";
         warn: "warn";
     }>;
+    minimumVersion: z.ZodOptional<z.ZodString>;
     qualifiedVersion: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
 export type RuntimeVersionPolicyProjection = z.infer<typeof RuntimeVersionPolicyProjectionSchema>;
@@ -4372,6 +4374,7 @@ export declare const HarnessInfoSchema: z.ZodObject<{
             block: "block";
             warn: "warn";
         }>;
+        minimumVersion: z.ZodOptional<z.ZodString>;
         qualifiedVersion: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>>;
 }, z.core.$strip>;
@@ -4423,6 +4426,7 @@ export declare const HarnessInventorySchema: z.ZodArray<z.ZodObject<{
             block: "block";
             warn: "warn";
         }>;
+        minimumVersion: z.ZodOptional<z.ZodString>;
         qualifiedVersion: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>>;
 }, z.core.$strip>>;
@@ -4519,6 +4523,7 @@ export declare const ConnHelloPayloadSchema: z.ZodObject<{
                 block: "block";
                 warn: "warn";
             }>;
+            minimumVersion: z.ZodOptional<z.ZodString>;
             qualifiedVersion: z.ZodOptional<z.ZodString>;
         }, z.core.$strip>>;
     }, z.core.$strip>>;

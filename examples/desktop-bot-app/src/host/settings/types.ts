@@ -17,9 +17,11 @@ export interface RuntimeView {
   readonly reason?: string;
   readonly version?: string;
   /** The effective version policy's verdict; absent when the SDK reported none, never inferred as `allow`. */
-  readonly verdict?: 'allow' | 'warn' | 'block';
-  /** The qualified version of a `warn` verdict; absent otherwise. */
-  readonly qualifiedVersion?: string;
+  readonly verdict?: 'allow' | 'block';
+  /** The effective minimum version from the verdict or version_unsupported refusal; absent when none. */
+  readonly minimumVersion?: string;
+  /** Installed and required versions when detection refused the runtime as below minimum. */
+  readonly unsupportedVersion?: RuntimeObservation['unsupportedVersion'];
   /** Upgrade advice from the SDK's release table, when present. */
   readonly upgrade?: RuntimeObservation['upgrade'];
   /** Native non-secret login-state probe result; absent when not measured, never inferred. */

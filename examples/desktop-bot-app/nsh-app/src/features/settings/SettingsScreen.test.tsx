@@ -741,15 +741,14 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       {
         id: "codex",
         present: true,
-        outcome: "available",
-        version: "0.50.0",
-        verdict: "warn",
-        qualifiedVersion: "0.49.0",
-        authPresent: false,
+        outcome: "refused",
+        reason: "version_unsupported",
+        minimumVersion: "0.174.0",
+        unsupportedVersion: { installedVersion: "0.50.0", requiredVersion: "0.174.0" },
         upgrade: {
-          state: "available",
+          state: "required",
           installedVersion: "0.50.0",
-          qualifiedVersion: "0.51.0",
+          minimumVersion: "0.174.0",
           command: "upgradeRuntime({ installRoot, runtimeId: 'codex' })",
         },
       },
@@ -812,7 +811,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     // coloured: the label never depends on colour alone.
     const glyphs = [
       ["claude", "▲", "signed out"],
-      ["codex", "▲", "signed out"],
+      ["codex", "↑", "needs update"],
       ["opencode", "?", "not checked"],
       ["grok", "◐", "check timed out"],
       ["dsh", "⊘", "version blocked"],
@@ -843,11 +842,14 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
 
     await app.press("id:settings-agent-codex");
     expect(app.accessibility("id:settings-agent-codex")?.selected).toBe(true);
-    expect(app.shows("id:settings-agent-codex-signin-cmd >> text:codex login")).toBe(true);
-    expect(app.shows("id:settings-agent-codex-upgrade")).toBe(true);
-    expect(app.shows("text:0.49.0")).toBe(false);
+    // Below its minimum version (#2772) the agent can't run: no login command, the notice and the update to make.
+    expect(app.accessibility("id:settings-agent-detail-status")?.label).toBe("needs update");
+    expect(app.shows("id:settings-agent-codex-signin-cmd")).toBe(false);
+    expect(app.shows("id:settings-agent-codex-notice")).toBe(true);
+    expect(app.shows("id:settings-agent-codex-upgrade >> text:Update to 0.174.0 or newer")).toBe(true);
+    expect(app.shows("text:Minimum version")).toBe(false);
     await app.press("id:settings-agent-codex-details");
-    expect(app.shows("text:0.49.0")).toBe(true);
+    expect(app.shows("text:Minimum version")).toBe(true);
 
     // A CLI without a known login command shows no command, only its note and Check again.
     for (const id of ["opencode", "grok", "dsh", "agy"]) {
@@ -1228,7 +1230,7 @@ describe("runtimeStatus shared vocabulary (#2543)", () => {
       "signed-out": ["▲", true],
       "not-checked": ["?", false],
       "check-timed-out": ["◐", false],
-      "untested-version": ["!", true],
+      "needs-update": ["↑", true],
       "version-blocked": ["⊘", true],
       "not-installed": ["■", false],
       "cant-run": ["✕", true],
@@ -1239,7 +1241,7 @@ describe("runtimeStatus shared vocabulary (#2543)", () => {
       [{ outcome: "available", verdict: "allow", authPresent: false }, undefined, "signed-out", "signed out"],
       [{ outcome: "available", verdict: "allow", authPresent: undefined }, undefined, "not-checked", "not checked"],
       [{ outcome: "timeout" }, undefined, "check-timed-out", "check timed out"],
-      [{ outcome: "available", verdict: "warn", authPresent: true }, undefined, "untested-version", "untested version"],
+      [{ outcome: "refused", reason: "version_unsupported" }, undefined, "needs-update", "needs update"],
       [{ outcome: "available", verdict: "block", authPresent: true }, undefined, "version-blocked", "version blocked"],
       [{ outcome: "not-found" }, undefined, "not-installed", "not installed"],
       [{ outcome: "refused" }, undefined, "cant-run", "can't run"],

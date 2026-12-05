@@ -4,7 +4,7 @@ import { RuntimeExecutionFailure, RuntimeStartupDisposalFailure } from '../../ru
 import { assertRuntimeEnvironmentPolicy, buildRuntimeEnvironment, type RuntimeEnvironmentPolicy } from '../../runtime/environment.js';
 import { createRuntimeReaders } from '../../runtime/runtime-readers.js';
 import type { RuntimeListModelsOptions, RuntimeModelCatalog } from '../../runtime/runtime-reader-types.js';
-import { resolveRuntimeVersionPolicy, runtimeVersionDetectionFields } from '../../runtime-version-policy.js';
+import { resolveRuntimeVersionPolicy, runtimeVersionDetectionFields, runtimeVersionFloorRefusal } from '../../runtime-version-policy.js';
 import { freezeRuntimeAdapterDescriptor, offerSelection, type RuntimeAdapter, type RuntimeAdapterPrepareInput,
   type RuntimeAdapterPrepareResult, type RuntimeDetectResult, type RuntimeOperationStartInput, type RuntimeVersionPolicy, type Session } from '../../types.js';
 import type { ResolvedBin } from '../codex/resolve-bin.js';
@@ -25,7 +25,7 @@ export interface CursorAdapterOptions {
   /** Default Host model. If absent, device-default uses the CLI's current model. */
   model?: string;
   runtimeEnvironment?: RuntimeEnvironmentPolicy;
-  /** Host version policy for Cursor's CalVer token. Phase 1 has no qualified pin. */
+  /** Host version policy for Cursor's CalVer token. Phase 1 has no default minimum version. */
   versionPolicy?: RuntimeVersionPolicy;
   resolveBin?: () => ResolvedBin;
   nativeAssetRoot?: string;
@@ -119,6 +119,8 @@ export class CursorAdapter implements RuntimeAdapter {
       if (version.kind !== 'available') return version;
       const token = cursorVersionToken(version.stdout) ?? cursorVersionToken(version.stderr);
       if (token === undefined) return { kind: 'refused', reason: 'acp_unavailable' };
+      const floorRefusal = runtimeVersionFloorRefusal(this.policy, token);
+      if (floorRefusal !== undefined) return floorRefusal;
       const help = await runDetectCommand(command, [...args, 'acp', '--help'], { timeoutMs: DETECT_TIMEOUT_MS, env, signal });
       if (help.kind === 'aborted') throw help.reason;
       if (help.kind !== 'ok') return { kind: 'refused', reason: 'acp_unavailable' };

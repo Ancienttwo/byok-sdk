@@ -14,7 +14,7 @@ import { SteerUnsupportedError } from '../../types.js';
 import type { AcpRecord, RawAcpSession } from '../../runtime/acp-session-runtime.js';
 import { freezeRuntimeAdapterDescriptor, PolicyUnsupportedError, type RuntimeAdapter, type RuntimeAdapterPrepareInput,
   type RuntimeAdapterPrepareResult, type RuntimeDetectResult, type RuntimeOperationStartInput, type RuntimeVersionPolicy, type Session } from '../../types.js';
-import { resolveRuntimeVersionPolicy, runtimeVersionDetectionFields } from '../../runtime-version-policy.js';
+import { resolveRuntimeVersionPolicy, runtimeVersionDetectionFields, runtimeVersionFloorRefusal } from '../../runtime-version-policy.js';
 import { classifyDetectError, probeRuntimeVersion } from '../detect-outcome.js';
 import { bindVerifiedDetection, takeVerifiedDetection } from '../../runtime-detection.js';
 import { resolveRuntimeCommand, runtimeExecutableFields } from '../runtime-executable.js';
@@ -40,7 +40,7 @@ export interface OpenCodeAdapterOptions {
   /** Ordered Host model IDs. Without a list, each offer selects a model explicitly. */
   models?: readonly string[];
   runtimeEnvironment?: RuntimeEnvironmentPolicy;
-  /** No default qualification policy exists until native OS/line canaries pass. */
+  /** A complete Host version policy that replaces the descriptor default wholesale (#1103, #2772). */
   versionPolicy?: RuntimeVersionPolicy;
   resolveBin?: () => ResolvedBin;
   nativeAssetRoot?: string;
@@ -111,8 +111,10 @@ export class OpenCodeAdapter implements RuntimeAdapter {
       if (version.kind !== 'available') return { detected: version };
       const token = opencodeVersionToken(version.stdout.trim() || version.stderr);
       if (token === undefined) return { detected: { kind: 'refused', reason: 'acp_unavailable' } };
+      const floorRefusal = runtimeVersionFloorRefusal(this.policy, token);
+      if (floorRefusal !== undefined) return { detected: floorRefusal };
       const unsupportedVersion = opencodeVersionUnsupported(token);
-      if (unsupportedVersion !== undefined) return { detected: { kind: 'refused', reason: 'acp_unavailable', unsupportedVersion } };
+      if (unsupportedVersion !== undefined) return { detected: { kind: 'refused', reason: 'version_unsupported', unsupportedVersion } };
       const command = resolved.bin.command;
       return { command, version: token, detected: bindVerifiedDetection(this, {
         kind: 'available' as const, version: token, rawVersion: version.stdout,

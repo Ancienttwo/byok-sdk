@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { expect, test } from 'vitest';
 import { createEnvelope } from '../../packages/protocol/dist/index.js';
 import { readClientPiRuntimePin } from '../../packages/client/src/adapters/pi/client-manifest';
-import { QUALIFIED_CODEX_VERSION } from '../../packages/client/src/adapters/codex/codex-version';
+import { MINIMUM_CODEX_VERSION } from '../../packages/client/src/adapters/codex/codex-version';
 import { createDaemon } from '../../packages/client/src/daemon/create-daemon';
 import { testScratchRoot } from '../../packages/client/src/__tests__/fixtures/execution-scratch';
 import { FRESH_DAEMON_EGRESS, FRESH_OFFER } from '../../packages/client/src/__tests__/fixtures/fresh-offer';
@@ -95,7 +95,7 @@ async function withDaemon(runtime, box, provider, mcpToolsets, run) {
         await daemon.start();
         await server.waitFor(event => event.type === 'conn.hello');
         const observed = daemon.status().runtimes.find(item => item.id === runtime);
-        const expected = runtime === 'pi' ? readClientPiRuntimePin() : QUALIFIED_CODEX_VERSION;
+        const expected = runtime === 'pi' ? readClientPiRuntimePin() : MINIMUM_CODEX_VERSION;
         expect(observed?.present, JSON.stringify(observed)).toBe(true);
         expect(observed.version?.trim().replace(/^codex-cli /, '')).toBe(expected);
         console.log(`${runtime} ${expected} on ${process.platform}/${process.arch}`);

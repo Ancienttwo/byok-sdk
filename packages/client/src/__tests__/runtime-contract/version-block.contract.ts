@@ -27,10 +27,9 @@ import { FRESH_OFFER } from '../fixtures/fresh-offer';
  * adapter constructors use.
  */
 
-const DESCRIPTOR_DEFAULT = Object.freeze({ qualifiedVersion: '1.4.0', unqualified: 'warn' as const });
+const DESCRIPTOR_DEFAULT = Object.freeze({ minimumVersion: '1.4.0' });
 const HOST_POLICY: RuntimeVersionPolicy = Object.freeze({
-  qualifiedVersion: '1.4.0',
-  unqualified: 'warn',
+  minimumVersion: '1.4.0',
   block: Object.freeze([{ kind: 'prefix' as const, prefix: '1.5.' }]),
 });
 
@@ -56,7 +55,7 @@ describe('runtime contract: synthetic Host version block (#1103)', () => {
     const policy = resolveRuntimeVersionPolicy(DESCRIPTOR_DEFAULT, HOST_POLICY);
     expect(policy).toEqual(HOST_POLICY);
     expect(runtimeVersionVerdict(policy, '1.5.2')).toEqual({
-      state: 'block', qualifiedVersion: '1.4.0', matched: '1.5.',
+      state: 'block', minimumVersion: '1.4.0', matched: '1.5.',
     });
 
     const stub = new StubRuntimeAdapter('codex', {
@@ -90,7 +89,7 @@ describe('runtime contract: synthetic Host version block (#1103)', () => {
     // The block is discoverable locally before any task arrives.
     expect(daemon.status().runtimes).toMatchObject([{
       id: 'codex', present: true, outcome: 'available', version: '1.5.2',
-      versionVerdict: { state: 'block', qualifiedVersion: '1.4.0', matched: '1.5.' },
+      versionVerdict: { state: 'block', minimumVersion: '1.4.0', matched: '1.5.' },
     }]);
 
     const taskId = 'task-contract-version-block';

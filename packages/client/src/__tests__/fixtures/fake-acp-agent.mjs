@@ -31,7 +31,7 @@ import { createInterface } from 'node:readline';
 const args = process.argv.slice(2);
 if (process.env.FAKE_ACP_PROBE_LOG && (args[0] === '--version' || args.includes('--help'))) appendFileSync(process.env.FAKE_ACP_PROBE_LOG, `${args.join(' ')}\n`);
 if (args[0] === '--version') {
-  process.stdout.write(`${process.env.FAKE_ACP_VERSION ?? 'grok 1.0.62 (fixture)'}\n`);
+  process.stdout.write(`${process.env.FAKE_ACP_VERSION ?? 'grok 1.0.100 (fixture)'}\n`);
   process.exit(0);
 }
 if (args.includes('--help')) {

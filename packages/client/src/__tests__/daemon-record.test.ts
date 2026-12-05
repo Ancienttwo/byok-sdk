@@ -85,17 +85,18 @@ describe('daemon-record: createDaemonRecordProjector', () => {
       authorization: { source: 'floor', ruleIds: [] }, reasons: ['sensitive-path'], summaryBytes: Buffer.byteLength(SENTINEL) });
     expect(JSON.stringify(reminder)).not.toContain(SENTINEL);
   });
-  it('keeps the configured unqualified-version warning without persisting actual runtime version text', () => {
+  it('strips actual runtime version text and local version verdicts from audit records', () => {
     const [record] = createDaemonRecordProjector().project({
       kind: 'runtimes-detected', ts: 'T',
       runtimes: [{
-        id: 'codex', present: true, outcome: 'available', version: SENTINEL, qualifiedVersion: '0.101.0',
-        versionVerdict: { state: 'warn', qualifiedVersion: '0.101.0' }, steer: true, resume: true,
+        id: 'codex', present: true, outcome: 'available', version: SENTINEL,
+        versionVerdict: { state: 'allow', minimumVersion: '0.174.0' }, steer: true, resume: true,
       }],
     });
     if (record?.kind !== 'runtimes-detected') throw new Error('expected a runtime record');
-    expect(record.runtimes).toEqual([{ id: 'codex', present: true, outcome: 'available', qualifiedVersion: '0.101.0', steer: true, resume: true }]);
+    expect(record.runtimes).toEqual([{ id: 'codex', present: true, outcome: 'available', steer: true, resume: true }]);
     expect(JSON.stringify(record)).not.toContain('versionVerdict');
+    expect(JSON.stringify(record)).not.toContain(SENTINEL);
     expect(parseRuntimeObservations(record.runtimes, 'audit')).toEqual(record.runtimes);
   });
   it('a turn of 30 deltas and 3 tool calls is ONE turn record with correct counts', () => {

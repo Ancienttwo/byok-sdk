@@ -65,7 +65,7 @@ vi.mock('../adapters/dsh/dsh-adapter', async (importOriginal) => {
 
 afterEach(() => { constructed.splice(0); });
 
-const versionPolicy = { qualifiedVersion: '1.0.0', unqualified: 'warn' } as const;
+const versionPolicy = { minimumVersion: '1.0.0' } as const;
 const DSH = { home: path.join(os.tmpdir(), 'byok-dsh-home'), model: { provider: 'deepseek', model: 'deepseek-v4-flash' }, resolveKey: async () => 'fixture-dsh-key' };
 const AGY = { home: path.join(os.tmpdir(), 'byok-agy-home'), resolveKey: async () => 'fixture-agy-key' };
 const FACTORY_CONFIG: RuntimeAdaptersConfig = {

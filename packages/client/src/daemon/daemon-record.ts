@@ -314,11 +314,10 @@ function recordOf(event: Exclude<DaemonEvent, { kind: 'progress' }>): DaemonReco
     case 'unpaired':
       return { kind: 'unpaired', ts };
     case 'runtimes-detected':
-      // Actual runtime output is untrusted text; a warning's qualified
-      // version is adapter configuration and preserves the warning offline.
-      // The policy verdict, restart comparison and executable are local
-      // status/doctor evidence (#1103): like the installed version, none
-      // enters audit or support sinks.
+      // Actual runtime output is untrusted text. The policy verdict, restart
+      // comparison, executable and upgrade advice are local status/doctor
+      // evidence (#1103, #2772): like the installed version, none enters audit
+      // or support sinks.
       return {
         kind: 'runtimes-detected', ts,
         runtimes: event.runtimes.map(({ version: _version, versionVerdict: _versionVerdict, versionChange: _versionChange, executablePath: _executablePath, executableSource: _executableSource, unsupportedVersion: _unsupportedVersion, upgrade: _upgrade, ...observation }) => observation),

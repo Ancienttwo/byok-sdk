@@ -8,7 +8,7 @@ import { runtimeStatus, runtimeStatusMeta, type RuntimeStatusKey, type RuntimeSt
  * again; a missing runtime, a failed or timed-out check and a blocked version take none either. First run disables the
  * same set.
  */
-const SELECTABLE: ReadonlySet<RuntimeStatusKey> = new Set(["signed-in", "untested-version", "not-checked"]);
+const SELECTABLE: ReadonlySet<RuntimeStatusKey> = new Set(["signed-in", "not-checked"]);
 
 export interface ChoiceAvailability {
   /** Null for a keys-profile choice whose runtime is present at an allowed version: it has no status to report. */

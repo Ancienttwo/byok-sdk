@@ -1,16 +1,14 @@
 import type { RuntimeVersionPolicy } from '../../types.js';
 
 /**
- * Antigravity CLI version policy, as for Grok: the CLI updates itself on a
- * user's machine, so another version is an advisory; a block is Host-only.
- * This is the release the runtime contract suite qualified.
+ * Minimum Antigravity CLI version accepted by default (#2772). Any CLI >= this
+ * version is accepted without a notice; a known-bad release block is Host-only.
  */
-export const QUALIFIED_AGY_VERSION = '1.5.22';
+export const MINIMUM_AGY_VERSION = '1.5.22';
 
-/** The adapter's default policy (#1103). */
+/** The adapter's default policy (#2772). */
 export const AGY_VERSION_POLICY: RuntimeVersionPolicy = Object.freeze({
-  qualifiedVersion: QUALIFIED_AGY_VERSION,
-  unqualified: 'warn',
+  minimumVersion: MINIMUM_AGY_VERSION,
 });
 
 /** `agy --version` prints the bare release. */

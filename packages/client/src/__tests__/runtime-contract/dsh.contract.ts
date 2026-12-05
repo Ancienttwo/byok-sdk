@@ -8,7 +8,7 @@ import { DshAdapter, type DshAdapterOptions, type DshModelSelection } from '../.
 import { OWNED_TREE_OBSERVE_MS } from '../../adapters/process-tree';
 import { classifyToolCall } from '../../tool-authorization';
 import { dshAgentsHome, dshEnvironment } from '../../adapters/dsh/dsh-profile';
-import { QUALIFIED_DSH_VERSION } from '../../adapters/dsh/dsh-version';
+import { MINIMUM_DSH_VERSION } from '../../adapters/dsh/dsh-version';
 import { DSH_ABSENT_ISOLATION_SOURCES } from '../../adapters/dsh/dsh-capabilities';
 import { setLoginShellSnapshotSource } from '../../login-shell-environment';
 import { TEST_LOGIN_SHELL_SNAPSHOT } from '../fixtures/runtime-env';
@@ -22,7 +22,7 @@ import { CONTRACT_REPLY_CHUNKS, mcpTool, startLoopbackProvider, type ProviderReq
 import { defineMcpSearchProbes } from './mcp-search-probe';
 import { searchMcpEnvironmentFor } from '../../daemon/search-runtime-qualification';
 import type { DaemonConfig } from '../../daemon/create-daemon';
-const target = contractTarget('dsh', QUALIFIED_DSH_VERSION);
+const target = contractTarget('dsh', MINIMUM_DSH_VERSION);
 const resolveBin = () => ({ command: target.bin, source: 'env' as const });
 const MODEL = 'contract-model';
 const DSH_TARGET = { lane: 'harness', harnessId: 'dsh', selection: { mode: 'byok', providerId: 'openai', modelId: `byok-custom/${MODEL}` } } as const;
@@ -527,7 +527,7 @@ const descriptor = new DshAdapter({ home: path.resolve('/dsh-descriptor-only'), 
 defineRuntimeContract(`dsh runtime contract (${target.mode} ${target.expectedVersion})`, descriptor, {
   'detect.version': check(async () => {
     const box = await createSandbox('dsh-version');
-    expectDetectedVersion(await detectWith(await adapter(detectModel), baseEnv(box.home)), target, identifies, true);
+    expectDetectedVersion(await detectWith(await adapter(detectModel), baseEnv(box.home)), target, identifies);
   }),
   'detect.auth.absent': check(async () => {
     const box = await createSandbox('dsh-auth-absent');

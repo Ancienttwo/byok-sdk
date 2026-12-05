@@ -29,7 +29,7 @@ import { dshMcpConfigs, dshSession, type DshRecord, type RawDshSession } from '.
 import { createOwnedLineProcessSpawn } from '../../runtime/owned-line-process.js';
 import { sessionCredentialRedactor } from '../../runtime/claude-session-runtime.js';
 import { resolveRuntimeApiKey } from '../resolve-runtime-api-key.js';
-import { resolveRuntimeVersionPolicy, runtimeVersionDetectionFields } from '../../runtime-version-policy.js';
+import { resolveRuntimeVersionPolicy, runtimeNativeVersionRefusal, runtimeVersionDetectionFields, runtimeVersionFloorRefusal } from '../../runtime-version-policy.js';
 import { AsyncQueue } from '../../util/async-queue.js';
 import { comparablePath } from '../../util/comparable-path.js';
 import { classifyDetectError, probeRuntimeVersion, runDetectCommand } from '../detect-outcome.js';
@@ -248,11 +248,10 @@ export class DshAdapter implements RuntimeAdapter {
       const version = await probeRuntimeVersion(command, VERSION_TIMEOUT_MS, env, [], signal);
       if (version.kind !== 'available') return version;
       const token = dshVersionToken(version.stdout);
+      const floorRefusal = runtimeVersionFloorRefusal(this.effectiveVersionPolicy, token);
+      if (floorRefusal !== undefined) return floorRefusal;
       const unsupported = dshVersionUnsupported(token);
-      if (unsupported !== null) {
-        const { installedVersion, requiredVersion } = unsupported;
-        return { kind: 'refused', reason: 'acp_unavailable', unsupportedVersion: { installedVersion, requiredVersion } };
-      }
+      if (unsupported !== null) return runtimeNativeVersionRefusal(this.effectiveVersionPolicy, unsupported);
       if (!await probeAcpProfile(command, this.root, env, signal)) return { kind: 'refused', reason: 'acp_unavailable' };
       const fields = runtimeExecutableFields(resolved, command);
       const installation: DshInstallation = { command, version: token, executableSource: fields.executableSource };
@@ -308,6 +307,10 @@ export class DshAdapter implements RuntimeAdapter {
       installation = { command, version: dshVersionToken(version.stdout), executableSource: runtimeExecutableFields(resolved, command).executableSource };
     }
     const { command, version: token, executableSource } = installation;
+    const floorRefusal = runtimeVersionFloorRefusal(this.effectiveVersionPolicy, token);
+    if (floorRefusal !== undefined) {
+      return { kind: 'reject', reason: `dsh installation refused: ${floorRefusal.reason}`, retryable: false };
+    }
     const unsupported = dshVersionUnsupported(token);
     if (unsupported !== null) {
       return { kind: 'reject', reason: `dsh installation refused: ${unsupported.reason}`, retryable: false };

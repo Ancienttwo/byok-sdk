@@ -56,7 +56,7 @@ import { resolveManagedRuntime } from '../managed-runtime-path.js';
 import { CODEX_RUNTIME_CAPABILITIES } from './codex-capabilities.js';
 import { CODEX_VERSION_POLICY, codexVersionToken } from './codex-version.js';
 import { compareRuntimeSemver } from '../../runtime/compare-runtime-semver.js';
-import { resolveRuntimeVersionPolicy, runtimeVersionDetectionFields } from '../../runtime-version-policy.js';
+import { resolveRuntimeVersionPolicy, runtimeVersionDetectionFields, runtimeVersionFloorRefusal } from '../../runtime-version-policy.js';
 import { codexUserMcpServerNames, verifyCodexUserMcpServersExcluded, withCodexUserMcpServersExcluded } from './agent-user-mcp-servers.js';
 import { assertCodexFileCredentials, createCodexAgentHome } from './agent-user-context.js';
 import { ownedRuntimeHomeLinksAvailable } from '../owned-runtime-home.js';
@@ -270,6 +270,9 @@ export class CodexAdapter implements RuntimeAdapter {
       const version = await probeRuntimeVersion(command, timeouts.version, env, args, signal);
       if (version.kind !== 'available') return { detected: version };
       const text = version.stdout.trim() || version.stderr.trim();
+      const token = codexVersionToken(text);
+      const floorRefusal = runtimeVersionFloorRefusal(this.effectiveVersionPolicy, token);
+      if (floorRefusal !== undefined) return { detected: floorRefusal };
       const appServer = await runDetectCommand(command, [...args, 'app-server', '--help'], { timeoutMs: timeouts.appServerHelp, env, signal });
       if (appServer.kind === 'aborted') throw appServer.reason;
       if (appServer.kind === 'timeout') return { detected: { kind: 'timeout' } };
@@ -300,7 +303,7 @@ export class CodexAdapter implements RuntimeAdapter {
         version: text,
         ...(authPresent === undefined ? {} : { authPresent }),
         ...runtimeExecutableFields(resolved, host.platform === 'win32' ? executable : named),
-        ...runtimeVersionDetectionFields(this.effectiveVersionPolicy, codexVersionToken(text)),
+        ...runtimeVersionDetectionFields(this.effectiveVersionPolicy, token),
       }, verified) };
     } catch (error) {
       signal?.throwIfAborted();

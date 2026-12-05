@@ -193,12 +193,31 @@ describe('diagnostics/format: formatRuntimeLines', () => {
     ]);
   });
 
-  it('renders an unqualified-version warning', () => {
+  it('renders a below-minimum refusal with required upgrade advice and a Host block verdict', () => {
     const runtimes: RuntimeObservation[] = [
-      { id: 'codex', present: true, outcome: 'available', version: 'codex-cli 0.161.0', qualifiedVersion: '0.174.0', steer: true, resume: true },
+      {
+        id: 'codex',
+        present: false,
+        outcome: 'refused',
+        reason: 'version_unsupported',
+        unsupportedVersion: { installedVersion: '0.161.0', requiredVersion: '0.174.0' },
+        upgrade: { state: 'required', installedVersion: '0.161.0', minimumVersion: '0.174.0', command: 'byok-agent runtime upgrade codex' },
+        steer: true,
+        resume: true,
+      },
+      {
+        id: 'claude',
+        present: true,
+        outcome: 'available',
+        version: '2.1.340',
+        versionVerdict: { state: 'block', minimumVersion: '2.1.336', matched: '2.1.340' },
+        steer: true,
+        resume: true,
+      },
     ];
     expect(formatRuntimeLines(runtimes)).toEqual([
-      'codex: present version=codex-cli 0.161.0 warning=unqualified-version(qualified=0.174.0) capabilities=steer,resume',
+      'codex: refused:version_unsupported installedVersion=0.161.0 requiredVersion=0.174.0 upgrade=required minimum=0.174.0 action="byok-agent runtime upgrade codex"',
+      'claude: present version=2.1.340 versionVerdict=block blockedBy=device-version-policy(matched=2.1.340,minimum=2.1.336) capabilities=steer,resume',
     ]);
   });
 

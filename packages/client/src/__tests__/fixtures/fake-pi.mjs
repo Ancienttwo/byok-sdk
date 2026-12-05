@@ -115,7 +115,7 @@ import { spawnProcessTreeDescendant } from './process-tree-receipt.mjs';
 const argv = process.argv.slice(2);
 
 if (argv.includes('--version')) {
-  process.stdout.write(`${process.env.FAKE_PI_VERSION ?? '0.0.0-fake'}\n`);
+  process.stdout.write(`${process.env.FAKE_PI_VERSION ?? '1.8.0'}\n`);
   process.exit(0);
 }
 

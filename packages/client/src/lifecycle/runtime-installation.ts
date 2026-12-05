@@ -10,6 +10,7 @@ import { withoutProviderCredentials } from '../adapters/provider-credential-envi
 import { findRuntimeCommandOnPath, resolveRuntimeInvocation, runtimeInvocationHost, type RuntimeInvocationHost } from '../adapters/runtime-invocation.js';
 import { acquirePathMutationGate } from '../util/path-mutation-gate.js';
 import { ensureOwnedPrivateDirectory } from '../util/private-unix-socket.js';
+import { compareRuntimeSemver } from '../runtime/compare-runtime-semver.js';
 import { runtimeRelease, type UpgradeableRuntimeId } from '../runtime/runtime-releases.js';
 
 const run = promisify(execFile);
@@ -104,7 +105,11 @@ const PROBE_ARGS: Readonly<Record<ManagedRuntimeId, readonly string[]>> = {
   claude: ['--help'], codex: ['app-server', '--help'], dsh: ['--profile', 'acp', '--help'], opencode: ['acp', '--help'],
 };
 
-/** Explicit Host operation. Installs and probes a new generation before publishing it. */
+function meetsMinimumVersion(version: string | undefined, minimumVersion: string): version is string {
+  return version !== undefined && (compareRuntimeSemver(version, minimumVersion) ?? -1) >= 0;
+}
+
+/** Explicit Host operation. Installs npm `latest`, probes version >= minimum and liveness, and publishes atomically (#2772). */
 export async function upgradeRuntime(options: RuntimeUpgradeOptions): Promise<RuntimeUpgradeResult> {
   const { installRoot, runtimeId } = options;
   const release = runtimeRelease(runtimeId);
@@ -124,16 +129,13 @@ export async function upgradeRuntime(options: RuntimeUpgradeOptions): Promise<Ru
     try { current = resolveManagedRuntime(installRoot, id); } catch (error) {
       if (!(error instanceof ManagedRuntimeUnavailableError)) throw error;
     }
-    if (current?.version === release.qualifiedVersion && await validateInstallation(id, current.command, directory, env) === release.qualifiedVersion) {
-      return { kind: 'current', version: current.version, executable: current.command };
-    }
     const generation = `generation-${randomUUID()}`;
     staging = path.join(directory, generation);
     await fs.mkdir(staging, { mode: 0o700 });
     await fs.writeFile(path.join(staging, 'package.json'), '{"private":true}\n', { mode: 0o600 });
     reason = 'install_failed';
     const npm = npmInstallInvocation(runtimeInvocationHost(env));
-    await runLocal(npm.command, [...npm.args, 'install', '--prefix', staging, '--ignore-scripts', '--include=optional', '--no-audit', '--no-fund', '--no-progress', `${release.package}@${release.qualifiedVersion}`], staging, env, 180_000);
+    await runLocal(npm.command, [...npm.args, 'install', '--prefix', staging, '--ignore-scripts', '--include=optional', '--no-audit', '--no-fund', '--no-progress', `${release.package}@latest`], staging, env, 180_000);
     reason = 'binary_unavailable';
     const platform = nativePlatform();
     if (id === 'dsh') await restoreDshSpawnHelper(staging, platform);
@@ -142,7 +144,12 @@ export async function upgradeRuntime(options: RuntimeUpgradeOptions): Promise<Ru
     await fs.access(command, process.platform === 'win32' ? constants.F_OK : constants.X_OK);
     reason = 'probe_failed';
     const installed = await validateInstallation(id, command, staging, env);
-    if (installed !== release.qualifiedVersion) return { kind: 'failed', reason: installed === undefined ? 'probe_failed' : 'version_mismatch' };
+    if (!meetsMinimumVersion(installed, release.minimumVersion)) {
+      return { kind: 'failed', reason: installed === undefined ? 'probe_failed' : 'version_mismatch' };
+    }
+    if (current?.version === installed && await validateInstallation(id, current.command, directory, env) === installed) {
+      return { kind: 'current', version: current.version, executable: current.command };
+    }
     reason = 'mutation_failed';
     const pointer: ManagedRuntimePointer = { generation, executable, version: installed };
     next = path.join(directory, `.current-${randomUUID()}.json`);
@@ -168,7 +175,7 @@ async function validateInstallation(id: ManagedRuntimeId, command: string, cwd: 
     const probe = await probeRuntimeVersion(invocation.command, 15_000, env, invocation.args);
     if (probe.kind !== 'available') return undefined;
     const version = release.token(probe.stdout.trim() || probe.stderr.trim());
-    if (version !== release.qualifiedVersion) return version;
+    if (!meetsMinimumVersion(version, release.minimumVersion)) return version;
     await runLocal(command, PROBE_ARGS[id], cwd, { ...env, ...(id === 'dsh' ? { DSH_HOME: path.join(cwd, '.dsh-probe') } : {}) }, 35_000);
     return version;
   } catch { return undefined; }

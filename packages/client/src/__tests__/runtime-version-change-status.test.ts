@@ -62,7 +62,7 @@ describe('#1103 restart version change notices', () => {
     const started = createDaemonWithAdapters(config, [
       new StubRuntimeAdapter('pi', {
         kind: 'available', version: input.version,
-        versionVerdict: { state: 'allow', qualifiedVersion: '1.0.0' },
+        versionVerdict: { state: 'allow', minimumVersion: '1.0.0' },
       }),
     ]);
     if (input.events !== undefined && input.appender !== undefined && input.projector !== undefined) {

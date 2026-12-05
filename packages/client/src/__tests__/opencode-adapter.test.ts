@@ -40,13 +40,17 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   vi.unstubAllEnvs();
 });
-function setup(version = '1.18.35', extra: Record<string, string> = {}) {
+function setup(version = '1.18.35', extra: Record<string, string> = {}, options: { versionPolicy?: import('../types').RuntimeVersionPolicy | null } = {}) {
   const cwd = mkdtempSync(path.join(os.tmpdir(), 'oc-'));
   dirs.push(cwd);
   const log = path.join(cwd, 'log');
   const env: Record<string, string> = { PATH: process.env.PATH ?? '', FAKE_ACP_VERSION: version, FAKE_ACP_OPENCODE: '1', FAKE_ACP_SESSION_ID: 'ses_opencode_fixture', FAKE_ACP_LOG: log, FAKE_ACP_LISTED_CWD: cwd, ...extra };
   for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
-  const adapter = new OpenCodeAdapter({ models, resolveBin: () => ({ command: fake, source: 'env' }), runtimeEnvironment: { base: 'allowlist', pass: ['FAKE_ACP_*'] } });
+  const versionPolicy = options.versionPolicy === null ? undefined : (options.versionPolicy ?? { minimumVersion: '1.18.35' });
+  const adapter = new OpenCodeAdapter({
+    models, resolveBin: () => ({ command: fake, source: 'env' }), runtimeEnvironment: { base: 'allowlist', pass: ['FAKE_ACP_*'] },
+    ...(versionPolicy === undefined ? {} : { versionPolicy }),
+  });
   const facts = (): Array<Record<string, any>> => readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
   const start = async (instruction: string, sessionRef?: string, mcpServers?: { host: { command: string } }) => {
     const session = await startPreparedOperation(adapter, { target: OPENCODE_TARGET, instruction, ...(sessionRef === undefined ? {} : { sessionRef }) }, { workspaceDir: cwd, env, ...(mcpServers === undefined ? {} : { mcpServers }) });
@@ -128,14 +132,28 @@ it.each([
 
 it.each([
   ['1.18.34', '1.18.35'], ['2.0.25', '2.0.26'], ['2.0.26-rc.1', '2.0.26'],
-])('reports %s below the ACP floor %s', async (installedVersion, requiredVersion) => {
-  const { adapter } = setup(installedVersion);
+])('reports %s below the native ACP floor %s when Host lowers versionPolicy', async (installedVersion, requiredVersion) => {
+  const { adapter } = setup(installedVersion, {}, { versionPolicy: { minimumVersion: '1.0.0' } });
   await expect(adapter.detect()).resolves.toEqual({
-    kind: 'refused', reason: 'acp_unavailable', unsupportedVersion: { installedVersion, requiredVersion },
+    kind: 'refused', reason: 'version_unsupported', unsupportedVersion: { installedVersion, requiredVersion },
   });
 });
 
-it.each(['1.18.35', '2.0.26'])('detects %s at its ACP floor', async version => {
+it.each(['1.19.4', '1.18.35'])('refuses %s below the default SDK minimum 1.19.5', async installedVersion => {
+  const { adapter } = setup(installedVersion, {}, { versionPolicy: null });
+  await expect(adapter.detect()).resolves.toEqual({
+    kind: 'refused', reason: 'version_unsupported', unsupportedVersion: { installedVersion, requiredVersion: '1.19.5' },
+  });
+});
+
+it.each(['1.19.5', '2.2.6', '2.3.0'])('allows %s at or above the default SDK minimum 1.19.5', async version => {
+  const { adapter } = setup(version, {}, { versionPolicy: null });
+  await expect(adapter.detect()).resolves.toMatchObject({
+    kind: 'available', version, versionVerdict: { state: 'allow', minimumVersion: '1.19.5' },
+  });
+});
+
+it.each(['1.18.35', '2.0.26'])('detects %s at its ACP floor under a Host-lowered versionPolicy', async version => {
   const { adapter } = setup(version);
   await expect(adapter.detect()).resolves.toMatchObject({ kind: 'available', version });
 });
@@ -317,7 +335,7 @@ it('distinguishes declared v1 steering from v2 negotiation', async () => {
 it('registers an opt-in adapter with truthful capabilities', async () => {
   const box = setup();
   const [adapter] = createRuntimeAdapters({ runtimeAllowlist: ['opencode'], runtimes: { opencode: { models, executable: fake } } });
-  expect(adapter!.descriptor).toEqual(expect.objectContaining({ id: 'opencode', platforms: ['darwin', 'win32'], capabilities: OPENCODE_RUNTIME_CAPABILITIES, versionPolicy: { qualifiedVersion: '2.3.0', unqualified: 'warn' } }));
+  expect(adapter!.descriptor).toEqual(expect.objectContaining({ id: 'opencode', platforms: ['darwin', 'win32'], capabilities: OPENCODE_RUNTIME_CAPABILITIES, versionPolicy: { minimumVersion: '1.19.5' } }));
   expect(validateRuntimeDetectResult(await box.adapter.detect())).toMatchObject({ kind: 'available', version: '1.18.35', rawVersion: '1.18.35\n', executableSource: 'config' });
   expect(OPENCODE_RUNTIME_CAPABILITIES.mcpToolsets).toBe(true);
 });
@@ -325,7 +343,7 @@ it('registers an opt-in adapter with truthful capabilities', async () => {
 it.each([undefined, 'ses_opencode_fixture'])('applies OpenCode task options and never falls back from a task model (resume=%s)', async sessionRef => {
   const box = setup('1.19.5', { FAKE_ACP_EFFORT_MENU: '1', OPENAI_API_KEY: 'host-key' });
   const adapter = new OpenCodeAdapter({ models: [...models, 'fixture/task'], resolveBin: () => ({ command: fake, source: 'env' }),
-    runtimeEnvironment: { base: 'allowlist', pass: ['FAKE_ACP_*'] } });
+    runtimeEnvironment: { base: 'allowlist', pass: ['FAKE_ACP_*'] }, versionPolicy: { minimumVersion: '1.18.35' } });
   const session = await startPreparedOperation(adapter, { target: TASK_MODEL_TARGET, effort: 'high',
     instruction: 'opencode-limit-always', sessionRef }, { workspaceDir: box.cwd, env: box.env });
   sessions.push(session);
@@ -336,7 +354,7 @@ it.each([undefined, 'ses_opencode_fixture'])('applies OpenCode task options and 
 });
 
 it('uses an explicit model without a configured list and keeps native model refusal typed', async () => {
-  const box = setup('1.19.5', { FAKE_ACP_REFUSE_MODEL: 'fixture/task' });
+  const box = setup('opencode v2.3.0', { FAKE_ACP_REFUSE_MODEL: 'fixture/task' });
   const [adapter] = createRuntimeAdapters({ runtimeAllowlist: ['opencode'], runtimes: { opencode: { executable: fake,
     runtimeEnvironment: { base: 'allowlist', pass: ['FAKE_ACP_*'] } } } });
   expect(adapter!.descriptor.selectionModes).toEqual(['adapter-model']);
@@ -439,7 +457,7 @@ it('refuses to start when the manifest changes the admitted model', async () => 
 });
 
 it('reports native model refusal after claim as task.fail', async () => {
-  const box = setup('1.19.5', { FAKE_ACP_REFUSE_MODEL: 'fixture/task' });
+  const box = setup('opencode v2.3.0', { FAKE_ACP_REFUSE_MODEL: 'fixture/task' });
   const adapter = new OpenCodeAdapter({ resolveBin: () => ({ command: fake, source: 'env' }),
     runtimeEnvironment: { base: 'allowlist', pass: ['FAKE_ACP_*'] } });
   const descriptor = adapter.descriptor;
@@ -572,7 +590,7 @@ it('normalizes startup failures to start while retaining native classification',
 it('reports a refused abort without sending native cancel', async () => {
   const box = setup();
   const adapter = new OpenCodeAdapter({ models, interruptTimeoutMs: 1_000, resolveBin: () => ({ command: fake, source: 'env' }),
-    runtimeEnvironment: { base: 'allowlist', pass: ['FAKE_ACP_*'] } });
+    runtimeEnvironment: { base: 'allowlist', pass: ['FAKE_ACP_*'] }, versionPolicy: { minimumVersion: '1.18.35' } });
   const session = await startPreparedOperation(adapter, { target: OPENCODE_TARGET, instruction: 'hold' }, { workspaceDir: box.cwd, env: box.env });
   sessions.push(session);
   await vi.waitFor(() => expect(box.facts().some(fact => fact.kind === 'prompt')).toBe(true));
@@ -643,7 +661,7 @@ it.each(['1.18.35', 'opencode v2.0.26'])('does not start fallback after interrup
 
 it('disposes the native session after running with a small retained-record budget', async () => {
   const box = setup();
-  const adapter = new OpenCodeAdapter({ models, maxRetainedBytes: 1, resolveBin: () => ({ command: fake, source: 'env' }) });
+  const adapter = new OpenCodeAdapter({ models, maxRetainedBytes: 1, resolveBin: () => ({ command: fake, source: 'env' }), versionPolicy: { minimumVersion: '1.18.35' } });
   const session = await startPreparedOperation(adapter, { target: OPENCODE_TARGET, instruction: 'hello' }, { workspaceDir: box.cwd, env: box.env });
   sessions.push(session);
   expect((await collect(session)).at(-1)).toEqual({ type: 'turn_end' });

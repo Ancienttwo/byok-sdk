@@ -592,7 +592,7 @@ information in runtime/harness discovery and the claim snapshot; absence means
 unknown. See the
 [Agent message draft lane](spec.md#agent-message-draft-lane).
 
-**Landed additive minor: version policy and `runtime_unavailable` on hello/presence (#1103 B2b).** `conn.hello.runtimes[]` and `conn.hello.harnesses[]` gain an OPTIONAL `versionPolicy: { state: 'allow' | 'warn' | 'block', qualifiedVersion? }`, the effective policy verdict reduced to discovery data (`matched` and the policy's spec lists stay local). `conn.hello` and `PUT /byok/presence` gain an OPTIONAL top-level `runtimeUnavailable[]` of `{ id, cause, retryable }` for non-available runtimes; presence `runtimeUnavailable[].id` accepts `RuntimeId | HarnessId`, the same domain as `conn.hello.runtimeUnavailable` (v6, #1573; v5 presence kept `RuntimeId` only), while a custom harness's `versionPolicy` still travels only on `conn.hello.harnesses[]`. The capability flag `runtime-unavailable-cause` announced the typed cause; v6 retired it. Every field is optional: absence means unknown — never `allow` or `available`. See §11.4.1.
+**Landed additive minor: version policy and `runtime_unavailable` on hello/presence (#1103 B2b, updated #2772).** `conn.hello.harnesses[]` and `PUT /byok/presence` `harnesses[]` carry an OPTIONAL `versionPolicy: { state: 'allow' | 'block', minimumVersion }` projection from current daemons (`matched` and the policy's `block` list stay local; under the wire v8 Freeze Rule, the v8 decoder still accepts `state: 'warn'` and `qualifiedVersion?` from published 0.45.0–0.48.0 peers until wire v9 removes them). `conn.hello` and `PUT /byok/presence` carry an OPTIONAL top-level `runtimeUnavailable[]` of `{ id, cause, retryable }` for non-available runtimes; presence `runtimeUnavailable[].id` accepts `HarnessId`, the same domain as `conn.hello.runtimeUnavailable` (v6, #1573). The capability flag `runtime-unavailable-cause` announced the typed cause; v6 retired it. Every field is optional: absence means unknown — never `allow` or `available`. See §11.4.1.
 
 **Landed additive minor: `task.fail.failure` (#869).** `task.fail`, and so
 its sealed branch, gains an OPTIONAL strict `failure: { class, resetsAt? }`.
@@ -4382,19 +4382,20 @@ steer gating (§11.2) reads `task.claim.capabilities` (§11.5) instead.
 ### 11.4.1 Runtime version policy and `runtime_unavailable` on hello/presence
 
 Two optional discovery projections accompany the capability matrix (#1103
-B2b):
+B2b, updated #2772):
 
 ```
-HarnessInfo.versionPolicy?: { state: 'allow' | 'warn' | 'block', qualifiedVersion? }
+HarnessInfo.versionPolicy?: { state: 'allow' | 'block', minimumVersion } // wire v8 decoder still accepts 'warn' and qualifiedVersion? from 0.45.0-0.48.0 peers until v9
 ConnHelloPayload.runtimeUnavailable?: Array<{ id, cause, retryable }>
 PresencePublishRequest.harnesses?: HarnessInfo[]
 PresencePublishRequest.runtimeUnavailable?: Array<{ id, cause, retryable }>
 ```
 
 `state` is the effective Host version policy verdict for the installed
-version. `qualifiedVersion` comes from that policy. `matched` and the policy's
-spec lists stay local. A blocked runtime appears in `runtimeUnavailable`
-with `cause: 'version_blocked'` and `retryable: false`.
+version. `minimumVersion` comes from that policy (ADR-060). `matched` and the
+policy's `block` list stay local. A blocked or below-minimum (`version_unsupported`)
+runtime appears in `runtimeUnavailable` with `cause: 'version_blocked'` and
+`retryable: false`.
 
 `runtimeUnavailable` carries failure types from `RUNTIME_UNAVAILABLE_CAUSES`
 (§3.2) and the corresponding retryability reported by `task.decline`.

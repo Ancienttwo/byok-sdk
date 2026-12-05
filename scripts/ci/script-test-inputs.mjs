@@ -59,6 +59,7 @@ export const scriptTestInputs = Object.freeze({
   ] },
   'scripts/api-surface/check-version-authority.test.mjs': { inputs: [
     /^packages\/client\/src\/adapters\/cursor\/cursor-version\.ts$/,
+    /^packages\/client\/src\/runtime-version-order\.ts$/,
     /^packages\/client\/src\/runtime\/oar-runtime-ids\.ts$/,
     /^scripts\/ci\/runtime-contract-install\.mjs$/,
     /^scripts\/api-surface\/check-version-authority\.mjs$/,

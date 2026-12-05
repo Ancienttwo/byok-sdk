@@ -18,7 +18,7 @@ import { startEgressRecorder, type EgressAttempt, type EgressRecorder } from './
  * a skip that hides a capability the adapter descriptor advertises.
  */
 export const CONTRACT_CASES = Object.freeze({
-  'detect.version': 'detect() is available and names the expected version, with a warn verdict exactly when it is not the qualified one',
+  'detect.version': 'detect() is available and names the expected version, with an allow verdict for >= minimumVersion',
   'detect.auth.absent': 'detect() reports the expected authentication evidence without an ambient key',
   'detect.auth.apiKey': 'detect() reports the expected authentication evidence for the provider key source',
   'detect.auth.login': 'detect() reports authPresent true for the runtime\'s own stored login',
@@ -58,20 +58,21 @@ export const ISOLATION_SOURCE_CASES: Readonly<Record<RuntimeIsolationSource, Con
 });
 
 export type ContractRuntime = 'pi' | 'claude' | 'codex' | 'grok' | 'dsh' | 'agy' | 'opencode1' | 'opencode2';
-export type ContractMode = 'qualified' | 'latest';
+export type ContractMode = 'minimum' | 'latest';
 
 /** The run mode. The suite's own vitest config refuses to start without it, so this never defaults. */
 export function contractMode(): ContractMode {
   const mode = process.env.BYOK_RUNTIME_CONTRACT;
-  if (mode !== 'qualified' && mode !== 'latest') throw new Error('BYOK_RUNTIME_CONTRACT must be qualified or latest');
+  if (mode !== 'minimum' && mode !== 'latest') throw new Error('BYOK_RUNTIME_CONTRACT must be minimum or latest');
   return mode;
 }
 
 export interface ContractTarget {
   readonly runtime: ContractRuntime;
   readonly mode: ContractMode;
-  readonly qualifiedVersion: string;
-  /** The version this run installed: the qualified one, or the latest one the workflow resolved. */
+  /** The adapter's default policy minimum, which every detect verdict names. */
+  readonly minimumVersion: string;
+  /** The version this run installed: the leg's floor release, or the latest one the workflow resolved. */
   readonly expectedVersion: string;
   /** Absolute path of the installed runtime executable. */
   readonly bin: string;
@@ -81,14 +82,16 @@ export interface ContractTarget {
  * The installed runtime under test. A selected runtime without its
  * executable fails the run; it is never a skip.
  */
-export function contractTarget(runtime: Exclude<ContractRuntime, 'pi'>, qualifiedVersion: string): ContractTarget {
+export function contractTarget(
+  runtime: Exclude<ContractRuntime, 'pi'>, minimumVersion: string, floorVersion: string = minimumVersion,
+): ContractTarget {
   const mode = contractMode();
   const key = runtime.toUpperCase();
   const bin = process.env[`BYOK_CONTRACT_${key}_BIN`] ?? '';
   if (!path.isAbsolute(bin) || !existsSync(bin)) throw new Error(`BYOK_CONTRACT_${key}_BIN must name the installed ${runtime} executable (got ${JSON.stringify(bin)})`);
-  const expectedVersion = mode === 'qualified' ? qualifiedVersion : process.env[`BYOK_CONTRACT_${key}_VERSION`] ?? '';
+  const expectedVersion = mode === 'minimum' ? floorVersion : process.env[`BYOK_CONTRACT_${key}_VERSION`] ?? '';
   if (expectedVersion === '') throw new Error(`BYOK_CONTRACT_${key}_VERSION must name the latest ${runtime} version this run installed`);
-  return { runtime, mode, qualifiedVersion, expectedVersion, bin };
+  return { runtime, mode, minimumVersion, expectedVersion, bin };
 }
 
 /**
@@ -279,33 +282,29 @@ export async function detectWith(adapter: Pick<RuntimeAdapter, 'detect'>, env: N
 /**
  * The version case. `identifies` is this file's own reading of the version
  * text, independent of the adapter's parser, so a broken adapter parser fails
- * here. `warns` says whether the adapter's default policy warns on an
- * unqualified version at all.
+ * here.
  */
 export function expectDetectedVersion(
   result: RuntimeDetectResult,
-  target: Pick<ContractTarget, 'expectedVersion' | 'qualifiedVersion'>,
+  target: Pick<ContractTarget, 'expectedVersion' | 'minimumVersion'>,
   identifies: (version: string, expected: string) => boolean,
-  warns: boolean,
 ): void {
   if (result.kind !== 'available') expect.fail(`detect(): ${JSON.stringify(result)}`);
   expect(typeof result.version).toBe('string');
   expect(identifies(result.version!, target.expectedVersion), `detected ${JSON.stringify(result.version)}, expected ${target.expectedVersion}`).toBe(true);
-  const qualified = identifies(result.version!, target.qualifiedVersion);
-  // #1103: every bundled adapter reports the effective policy verdict. A
-  // qualified token is an allow; an unqualified one is a warn exactly where the
-  // adapter's default policy warns (Codex/Grok), and an allow for
-  // Claude/Pi whose default policy admits everything. A Host block never
-  // applies to these fixture adapters.
-  expect(result.versionVerdict, 'detect() must report the effective version policy verdict').toBeDefined();
-  expect(result.versionVerdict?.qualifiedVersion).toBe(target.qualifiedVersion);
-  const state = qualified || !warns ? 'allow' : 'warn';
-  expect(result.versionVerdict?.state).toBe(state);
-  // #1103 B2b: the hello/presence projection is the same verdict, reduced to
-  // state + qualified token. A regression that invents allow, drops the
-  // projectable field or carries a local `matched` spec fails here for every
-  // bundled adapter.
-  expect(runtimeVersionPolicyProjection(result.versionVerdict)).toEqual({ state, qualifiedVersion: target.qualifiedVersion });
+  // #1103, #2772: every bundled adapter reports the effective policy verdict.
+  // Both minimum and latest runs are >= minimumVersion, so the verdict is
+  // `allow` without a notice. A Host block never applies to these fixtures.
+  expect(result.versionVerdict, 'detect() must report the effective version policy verdict').toEqual({
+    state: 'allow',
+    minimumVersion: target.minimumVersion,
+  });
+  // #1103 B2b, #2772: the hello/presence projection is the same verdict,
+  // reduced to state + minimumVersion.
+  expect(runtimeVersionPolicyProjection(result.versionVerdict)).toEqual({
+    state: 'allow',
+    minimumVersion: target.minimumVersion,
+  });
 }
 
 export function expectAuth(result: RuntimeDetectResult, authPresent: boolean): void {

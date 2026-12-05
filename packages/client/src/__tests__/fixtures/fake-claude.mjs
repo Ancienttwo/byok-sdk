@@ -417,7 +417,7 @@ function runProbeOrTurnFlow() {
   }
 
   if (argv.includes('--version')) {
-    process.stdout.write(`${process.env.FAKE_CLAUDE_VERSION ?? '2.0.0-fake'}\n`);
+    process.stdout.write(`${process.env.FAKE_CLAUDE_VERSION ?? '2.1.336'}\n`);
     process.exit(0);
   }
 

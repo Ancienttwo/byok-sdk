@@ -50,7 +50,7 @@ import {
 import { RuntimeExecutionFailure, RuntimeStartupDisposalFailure, isRuntimeStartupDisposalFailure, isRuntimeExecutionFailure } from '../../runtime-failure.js';
 import { clientPackageRoot, readClientPiRuntimePin } from './client-manifest.js';
 import { PI_VERSION_POLICY } from './pi-version.js';
-import { resolveRuntimeVersionPolicy, runtimeVersionDetectionFields } from '../../runtime-version-policy.js';
+import { resolveRuntimeVersionPolicy, runtimeVersionDetectionFields, runtimeVersionFloorRefusal } from '../../runtime-version-policy.js';
 import { locateBundledPiAssets } from './todo-locale-assets.js';
 import { BYOK_SDK_HELPER_SUBCOMMAND, resolveSdkReservedHelperBin, type SdkHelperHostConfig } from '../../sdk-reserved-helper-host.js';
 import { resolvePiBin, type ResolvedBin } from './resolve-bin.js';
@@ -375,6 +375,8 @@ export class PiAdapter implements RuntimeAdapter {
         } catch {
           return { kind: 'not-found' };
         }
+        const floorRefusal = runtimeVersionFloorRefusal(this.effectiveVersionPolicy, version);
+        if (floorRefusal !== undefined) return floorRefusal;
         const authPresent = await probePiAuthPresent(env, signal);
         return {
           kind: 'available', version, authPresent,
@@ -387,6 +389,8 @@ export class PiAdapter implements RuntimeAdapter {
         invocation.entry === undefined ? [] : [invocation.entry], signal);
       if (probe.kind !== 'available') return probe;
       const version = probe.stdout.trim() || probe.stderr.trim();
+      const floorRefusal = runtimeVersionFloorRefusal(this.effectiveVersionPolicy, version);
+      if (floorRefusal !== undefined) return floorRefusal;
       const authPresent = await probePiAuthPresent(env, signal);
       return {
         kind: 'available', version, authPresent,

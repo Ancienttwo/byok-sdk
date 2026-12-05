@@ -72,7 +72,7 @@ describe('Claude native interactions through prepared process transport', () => 
   it('passes a tool permission request through at once: permission is the SDK auto|all decision, never a Host prompt', async () => {
     const requests: NativeInteractionRequest[] = [];
     const { adapter, session, frames } = await start('permission', { onRequest: request => { requests.push(request); } });
-    expect(await adapter.detect()).toMatchObject({ kind: 'available', version: '2.1.0-native-fixture', authPresent: true });
+    expect(await adapter.detect()).toMatchObject({ kind: 'available', version: '2.1.336', authPresent: true });
     expect(adapter.descriptor.capabilities.nativeInteractions).toEqual({ approvalDecisions: [], structuredQuestions: true });
     expect(adapter.descriptor.capabilities.approvalInteractive).toBe(false);
     expect((await takeTurn(session)).map(event => event.type)).toContain('turn_end');

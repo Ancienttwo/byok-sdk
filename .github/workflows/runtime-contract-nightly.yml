@@ -1,7 +1,7 @@
 name: Runtime contract nightly
 
 # #1103: the runtime contract suite against each runtime CLI's latest release.
-# PR CI runs the same suite against the qualified versions (ci.yml
+# PR CI runs the same suite against the minimum versions (ci.yml
 # runtime-contract). A failure here updates one tracking issue; it never gates
 # a PR. Pi is bundled at byok.piRuntimePin, so its leg reports every case as
 # skipped with that reason. See docs/runtime-contract.md.
