@@ -21,8 +21,8 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { compareCursorCalVer, parseCursorCalVer } from '../../packages/client/src/adapters/cursor/cursor-version.ts';
+import { fileURLToPath } from 'node:url';
+import { compareCursorCalVer, parseCursorCalVer } from '../../packages/client/src/runtime-version-order.ts';
 import { OAR_RUNTIME_IDS } from '../../packages/client/src/runtime/oar-runtime-ids.ts';
 import { minimumVersions } from '../ci/runtime-contract-install.mjs';
 
@@ -264,16 +264,21 @@ export async function checkOarVersions(errors, root, mapping = minimumPins) {
   }
 }
 
+// The pin is read as source text: the adapter module may import SDK code that only the bundler resolves.
+const CURSOR_PIN = /^export const MINIMUM_CURSOR_VERSION = (?:'([^'\n]*)'|"([^"\n]*)");$/m;
+
 async function readNonOarPins(errors, root) {
   const pins = {};
   const cursorVersionFile = path.join(root, 'packages/client/src/adapters/cursor/cursor-version.ts');
   if (existsSync(cursorVersionFile)) {
-    const mod = await import(pathToFileURL(cursorVersionFile).href);
-    if (Object.hasOwn(mod, 'MINIMUM_CURSOR_VERSION') && mod.MINIMUM_CURSOR_VERSION !== undefined) {
-      if (typeof mod.MINIMUM_CURSOR_VERSION !== 'string' || mod.MINIMUM_CURSOR_VERSION.length === 0) {
-        errors.push('cursor: MINIMUM_CURSOR_VERSION must be a non-empty string');
+    const source = readFileSync(cursorVersionFile, 'utf8');
+    if (/\bMINIMUM_CURSOR_VERSION\b/.test(source)) {
+      const match = CURSOR_PIN.exec(source);
+      const pin = match?.[1] ?? match?.[2];
+      if (pin === undefined || pin.length === 0) {
+        errors.push('cursor: MINIMUM_CURSOR_VERSION must be a non-empty string literal');
       } else {
-        pins.cursor = mod.MINIMUM_CURSOR_VERSION;
+        pins.cursor = pin;
       }
     }
   }

@@ -1,6 +1,5 @@
 import type { RuntimeVersionPolicyProjection } from '@byok-sdk/protocol';
-import { compareRuntimeSemver } from './runtime/compare-runtime-semver.js';
-import { compareCursorCalVer } from './adapters/cursor/cursor-version.js';
+import { compareRuntimeVersionTokens } from './runtime-version-order.js';
 import type {
   RuntimeDetectResult,
   RuntimeVersionPolicy,
@@ -31,19 +30,6 @@ export class InvalidRuntimeVersionPolicyError extends Error {
     super(issues.map((issue) => issue.message).join('; '));
     this.name = 'InvalidRuntimeVersionPolicyError';
   }
-}
-
-/**
- * The one ordering of runtime version tokens for minimum-version policies (#2772): SemVer, or Cursor's
- * `YYYY.MM.DD-<sha>` CalVer when both tokens are CalVer (two builds of one day meet each other's minimum).
- * `null` when the tokens cannot be ordered.
- */
-export function compareRuntimeVersionTokens(left: string, right: string): number | null {
-  const semver = compareRuntimeSemver(left, right);
-  if (semver !== null) return semver;
-  const calver = compareCursorCalVer(left, right);
-  if (calver === undefined) return null;
-  return calver === 'same-day-different-build' ? 0 : calver;
 }
 
 const ALLOWED_POLICY_KEYS: ReadonlySet<string> = new Set(['minimumVersion', 'block']);
