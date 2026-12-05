@@ -7,22 +7,22 @@ const helloBase = {
 };
 const capabilities = { selectionModes: ['device-default'], effort: false };
 const harnesses = [
-  { id: 'claude', version: '2.1.312', capabilities, versionPolicy: { state: 'allow', qualifiedVersion: '2.1.312' } },
-  { id: 'codex', version: '0.160.0', capabilities, versionPolicy: { state: 'warn' } },
-  { id: 'grok', version: '1.0.52', capabilities, authPresent: true },
+  { id: 'claude', version: '2.1.336', capabilities, versionPolicy: { state: 'allow', minimumVersion: '2.1.336' } },
+  { id: 'codex', version: '0.174.0', capabilities, versionPolicy: { state: 'block', minimumVersion: '0.174.0' } },
+  { id: 'grok', version: '1.0.100', capabilities, authPresent: true },
 ];
 const unavailable = Array.from({ length: 65 }, (_, index) => ({
   id: HarnessIdSchema.parse(`harness-${index}`), cause: 'not_installed', retryable: true,
 }));
 
 describe('executor discovery on conn.hello and presence', () => {
-  it('retains observed versions, policies and authentication fields', () => {
+  it('retains observed versions, minimum-version policies and authentication fields', () => {
     expect(ConnHelloPayloadSchema.parse({ ...helloBase, harnesses }).harnesses).toEqual(harnesses);
     expect(PresencePublishRequestSchema.parse({ level: 'online', harnesses }).harnesses).toEqual(harnesses);
   });
 
-  it('keeps a block verdict as diagnostic evidence', () => {
-    expect(RuntimeVersionPolicyProjectionSchema.parse({ state: 'block', qualifiedVersion: '1.2.3' })).toEqual({ state: 'block', qualifiedVersion: '1.2.3' });
+  it('keeps a block verdict with minimumVersion as diagnostic evidence', () => {
+    expect(RuntimeVersionPolicyProjectionSchema.parse({ state: 'block', minimumVersion: '1.2.3' })).toEqual({ state: 'block', minimumVersion: '1.2.3' });
   });
 
   it('retains an unrecognized unavailable cause', () => {
