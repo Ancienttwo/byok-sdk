@@ -77,6 +77,19 @@ describe('Agent egress goes to the Host as is', () => {
     expect(controller.status().latestValue).toMatchObject({ replaced: 2, dropped: 0 });
   });
 
+  it('keeps a TodoWrite pair whose result omits isError, but not a Pi todo result without explicit success (#2751)', () => {
+    const controller = new AgentEgressController({ policy: DEFAULT_AGENT_EGRESS_POLICY, tenantId: 'tenant-egress' });
+    const use = { type: 'tool_use', tool: 'TodoWrite', toolCallId: 'w1', input: { todos: [{ content: 'a', status: 'completed' }] } } as const;
+    const res = { type: 'tool_result', tool: 'TodoWrite', toolCallId: 'w1', output: 'ok' } as const;
+    const progress = { type: 'progress', text: 'continuing' } as const;
+    expect(controller.projectLatestValue({ agentRef, taskId: 'task-todowrite', events: [use, res, progress] }))
+      .toEqual([use, res, progress]);
+    const piUse = { type: 'tool_use', tool: 'todo', toolCallId: 'p1', input: { action: 'update' } } as const;
+    const piRes = { type: 'tool_result', tool: 'todo', toolCallId: 'p1', output: { result: { details: { tasks: [] } } } } as const;
+    expect(controller.projectLatestValue({ agentRef, taskId: 'task-pi-unknown', events: [piUse, piRes, progress] }))
+      .toEqual([progress]);
+  });
+
   it('counts as coalesced only the accepted events it does not send', () => {
     const controller = new AgentEgressController({ policy: DEFAULT_AGENT_EGRESS_POLICY, tenantId: 'tenant-egress' });
     const first = { type: 'error', message: 'first failure' } as const;

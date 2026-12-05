@@ -153,7 +153,10 @@ export class AgentEgressController {
         const spilled = event.tool === 'todo'
           ? event.spill !== undefined
           : useEvent?.type === 'tool_use' && useEvent.spill !== undefined;
-        if (event.isError === false && !spilled) {
+        // Pi's `todo` list is its output, so only an explicit success counts; an input-list tool (TodoWrite,
+        // update_plan) counts unless it failed, as todoProgress folds an unknown outcome (#2751).
+        const counts = event.tool === 'todo' ? event.isError === false : event.isError !== true;
+        if (counts && !spilled) {
           latestTodoResult = index;
           latestTodoResultUse = useIndex ?? -1;
         } else {
