@@ -9,7 +9,7 @@ import {
 import { describe, expect, open, test, type App, type OpenOptions } from "nsh/test";
 import type { CustodyChange } from "../../../../src/custody/protocol.ts";
 import { refusalOf, storedProfile, submitModelRoute } from "../../../../src/keys/submit.ts";
-import { createBridge } from "../../bridge.ts";
+import { createBridge, submitChange } from "../../bridge.ts";
 
 const RETURNING_BOT = {
   id: "bot-1",
@@ -187,7 +187,7 @@ describe("KeysScreen (#2461 Slice 2)", () => {
       currentDraft,
       ctx,
       null,
-      (change) => directBridge.call("keys.submit", change),
+      (change) => submitChange(change, directBridge),
       (cleared) => {
         currentDraft = cleared;
       },
@@ -327,7 +327,7 @@ describe("KeysScreen (#2461 Slice 2)", () => {
       createModelRouteDraft(ctx),
       ctx,
       existing,
-      (change) => refusalBridge.call("keys.submit", change),
+      (change) => submitChange(change, refusalBridge),
       () => {},
     );
     expect(refusedOutcome).toEqual({

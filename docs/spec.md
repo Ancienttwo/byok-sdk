@@ -1148,7 +1148,12 @@ one-time account-level Workers Admin token to create the Worker; the role then
 deletes that token, and every later operation (`upgradeWatchTemplate`,
 `putWatchSecret`, `rotateWatchInboxKey`, admin writes) uses a resident
 Individual Workers Editor token scoped to this one Worker. Every receipt is
-free of secrets. A template upgrade hands one generation to the next in this
+free of secrets. A connect that fails after its upload may have landed is
+`connect_incomplete`, naming the script (`watchScriptName(bindingId)`); any
+other connect error created nothing. The Host keeps its pending binding record
+on `connect_incomplete` or when the role gave no receipt, shows that script
+name, and starts no second connect until the owner clears the record after
+deleting the Worker in the dashboard. A template upgrade hands one generation to the next in this
 order, and Durable Object state is never migrated:
 
 1. **Seal.** `sealWatchGeneration` seals the old generation: its hub deletes
@@ -1163,6 +1168,10 @@ order, and Durable Object state is never migrated:
    Host writes the new generation into its binding record on the receipt.
 4. **Restore.** The role rewrites every non-removed watch from the Host's
    ledger, and the Host starts a reader for the new generation at cursor 0.
+   The binding record names each watch still to write together with the new
+   generation, so a failed write is retried (on refresh and on restart) and
+   never switches again. A new connection after a disconnect starts the same
+   way: its empty hub is filled from the ledger's non-removed watches.
 
 After the switch the old hub never checks again; it deletes its watch rows
 only when it is sealed with an empty inbox, and otherwise deletes nothing, so

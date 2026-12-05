@@ -59,6 +59,8 @@ import { scrub, WatchCustodyError } from './custody/errors.js';
 import { KEY_SHAPE, randomKey, sha256Hex, workerOrigin } from './host/keys.js';
 
 export { WatchCustodyError, type CloudflareErrorDetail, type WatchCustodyErrorCode } from './custody/errors.js';
+/** The script name a binding id deploys as: the name the owner finds in the dashboard. */
+export { watchScriptName } from './env.js';
 
 /** Lowercase hex SHA-256 of the template bytes: the `templateDigest` a Host ships and `/v1/status` reports (ADR-059 D5). */
 export function watchTemplateDigest(bytes: Uint8Array): Promise<string> {
@@ -122,11 +124,17 @@ function digestOf(value: string, what: string): string {
  * migration (`new_sqlite_classes: [WatchHub]`), the vars (binding id,
  * generation 1, template digest) and both secrets (the Host's inbox key hash
  * and the hash of an admin key generated here), so the Worker never runs
- * without its credentials. Then it enables the workers.dev route and resolves
- * the URL.
+ * without its credentials. It reads the account's workers.dev subdomain first,
+ * then uploads, then enables the workers.dev route.
  *
  * `bindingId` must be fresh: a reconnect is a new binding and a new generation
  * (ADR-059 D5), and the upload of an existing script fails on its migration tag.
+ *
+ * Any other error means nothing was created: it came before the upload, or
+ * Cloudflare refused the upload with a 4xx. A failure whose upload may have
+ * landed (no answer, a 5xx, an unreadable 2xx, or any step after it) is
+ * `connect_incomplete`, naming the script, so the caller keeps the binding id
+ * for the owner to find that Worker.
  *
  * The returned `adminKey` stays in the role, which stores it in the OS
  * credential store; it is never forwarded. After this resolves, the role
@@ -145,14 +153,33 @@ export async function connectWatchWorker(
   const adminKeyHash = await sha256Hex(adminKey);
   const templateDigest = await watchTemplateDigest(template.bytes);
   const generation = 1;
-  await cloudflareRequest(call, 'PUT', `/workers/scripts/${scriptName}`, scriptUploadForm({
+  // Read before the upload, so an account without a workers.dev subdomain is refused with nothing created.
+  const subdomain = await accountSubdomain(call);
+  const form = scriptUploadForm({
     bindingId: input.bindingId, generation, templateDigest, ...template,
     secrets: { [WATCH_SECRETS.inboxKeyHash]: inboxKeyHash, [WATCH_SECRETS.adminKeyHash]: adminKeyHash },
-  }), [adminKey]);
-  const deployedAt = new Date().toISOString();
-  await cloudflareRequest(call, 'POST', `/workers/scripts/${scriptName}/subdomain`, { enabled: true, previews_enabled: false });
-  const url = `https://${scriptName}.${await accountSubdomain(call)}.workers.dev`;
-  return { receipt: { scriptName, url, templateDigest, generation, deployedAt }, adminKey };
+  });
+  try {
+    await cloudflareRequest(call, 'PUT', `/workers/scripts/${scriptName}`, form, [adminKey]);
+  } catch (error) {
+    if (error instanceof WatchCustodyError && error.status !== undefined && error.status >= 400 && error.status < 500) throw error;
+    throw incomplete(scriptName, error);
+  }
+  try {
+    const deployedAt = new Date().toISOString();
+    await cloudflareRequest(call, 'POST', `/workers/scripts/${scriptName}/subdomain`, { enabled: true, previews_enabled: false });
+    const url = `https://${scriptName}.${subdomain}.workers.dev`;
+    return { receipt: { scriptName, url, templateDigest, generation, deployedAt }, adminKey };
+  } catch (error) {
+    throw incomplete(scriptName, error);
+  }
+}
+
+function incomplete(scriptName: string, cause: unknown): WatchCustodyError {
+  const detail = cause instanceof WatchCustodyError ? cause : undefined;
+  return new WatchCustodyError('connect_incomplete',
+    `Worker ${scriptName} may exist in the account: ${detail ? `${detail.code}: ${detail.message}` : 'the connect stopped after its upload'}`,
+    { ...(detail?.status === undefined ? {} : { status: detail.status }), cloudflareErrors: detail?.cloudflareErrors ?? [] });
 }
 
 async function accountSubdomain(call: CloudflareCall): Promise<string> {

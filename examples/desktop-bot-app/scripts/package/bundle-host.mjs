@@ -21,6 +21,7 @@ import postject from 'postject';
 import { PI_PACKAGE_NAME, sdkNativeAssetTargets, sdkPackagingAssetLayout } from '@byok-sdk/client';
 import { byokSdkPackaging, copySdkPackagingAssets, sdkBundleImportMetaExemptions } from '@byok-sdk/client/packaging';
 import { licenseInventory } from './license-gate.mjs';
+import { watchTemplateDefine } from './watch-template.mjs';
 
 const SEA_FUSE = 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2';
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -69,10 +70,12 @@ export async function buildHostExecutable({ entry, format, executable }) {
   const work = mkdtempSync(path.join(tmpdir(), 'byok-desktop-host-'));
   try {
     const bundle = format === 'cjs' ? executable : path.join(work, 'host.cjs');
+    // The watch Worker template the Host and its custody role deploy (ADR-059 D5), embedded as bytes.
+    const template = await watchTemplateDefine();
     // The entry is the bundle's main module; esbuild empties import.meta in CommonJS,
     // and the plugin refuses every empty import.meta outside its reviewed exemptions.
     const result = await build({ absWorkingDir: root, metafile: true, entryPoints: [entry], bundle: true, platform: 'node',
-      format: 'cjs', target: 'node24', outfile: bundle, logLevel: 'silent', define: { 'import.meta.main': 'true' },
+      format: 'cjs', target: 'node24', outfile: bundle, logLevel: 'silent', define: { 'import.meta.main': 'true', ...template.define },
       plugins: [byokSdkPackaging({ format })] });
     for (const warning of result.warnings) {
       const file = warning.location?.file.replaceAll('\\', '/') ?? '';
@@ -80,7 +83,7 @@ export async function buildHostExecutable({ entry, format, executable }) {
       if (!exempt) throw new Error(`unexpected build warning: ${warning.id} ${file}: ${warning.text}`);
     }
     if (format === 'sea') await injectSea(bundle, work, executable);
-    return result.metafile;
+    return { ...result.metafile, inputs: { ...template.metafile.inputs, ...result.metafile.inputs } };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
