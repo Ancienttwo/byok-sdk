@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "bridgeVersion": 12,
+  "bridgeVersion": 13,
   "ipcChannel": "byok:bridge",
   "stateHintChannel": "byok:state-changed",
   "coreMethods": [
@@ -24,6 +24,7 @@
     "thread.markViewed",
     "thread.forward",
     "thread.cancel",
+    "thread.cancelCard",
     "thread.act",
     "thread.report",
     "thread.retryReportBlock",
@@ -50,6 +51,10 @@
     "settings.addSkillFolder",
     "settings.removeSkill",
     "settings.reloadSkills",
+    "effects.settings",
+    "effects.saveSettings",
+    "effects.closeSession",
+    "effects.shot",
     "settings.loginItem",
     "settings.setLoginItem",
     "settings.pickExecutable",
@@ -86,6 +91,7 @@
     "thread.markViewed",
     "thread.forward",
     "thread.cancel",
+    "thread.cancelCard",
     "thread.act",
     "thread.report",
     "thread.retryReportBlock",
@@ -112,6 +118,10 @@
     "settings.addSkillFolder",
     "settings.removeSkill",
     "settings.reloadSkills",
+    "effects.settings",
+    "effects.saveSettings",
+    "effects.closeSession",
+    "effects.shot",
     "keys.profilesChanged"
   ],
   "shellToHostMethods": [

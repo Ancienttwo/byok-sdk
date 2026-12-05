@@ -82,6 +82,7 @@ export class ConversationService {
   readonly #changed: () => void;
   readonly #agentHomes: string;
   readonly #checkToolsets: CheckToolsets;
+  readonly #archived: (botId: string) => Promise<void>;
 
   constructor(options: {
     conversation: Conversation; store: HostStore; server: Pick<ByokServer, 'tasks'>; brand: Pick<ConversationBrand, 'roles'>;
@@ -92,7 +93,10 @@ export class ConversationService {
     checkToolsets: CheckToolsets;
     /** The pending approvals of the activity domain's tracked tasks (`TaskLinks.approvals`). */
     pendingApprovals: () => Promise<PendingApprovals>;
+    /** After a Bot's archive committed: its Host-side leftovers go (the external-operations session, profile and screenshots). */
+    archived: (botId: string) => Promise<void>;
   }) {
+    this.#archived = options.archived;
     this.#pendingApprovals = options.pendingApprovals;
     this.#changed = options.changed;
     this.#agentHomes = options.agentHomes;
@@ -242,7 +246,9 @@ export class ConversationService {
   }
 
   async archiveBot(params: unknown): Promise<null> {
-    await this.#conversation.archiveBot(text(record(params, 'bot.archive').id, 'id'));
+    const id = text(record(params, 'bot.archive').id, 'id');
+    await this.#conversation.archiveBot(id);
+    await this.#archived(id);
     this.changed();
     return null;
   }
@@ -340,6 +346,12 @@ export class ConversationService {
       ...(result.conclusion === undefined ? {} : { conclusion: result.conclusion }),
       ...('drainError' in result ? { drainError: { message: 'Cancellation completed. Some background work will be retried.' } } : {}),
     };
+  }
+
+  async cancelCard(params: unknown): Promise<null> {
+    await this.#conversation.bot.cancelCard(text(record(params, 'thread.cancelCard').cardId, 'cardId'));
+    this.changed();
+    return null;
   }
 
   async act(params: unknown): Promise<{ turnId: string } | null> {

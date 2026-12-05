@@ -1,0 +1,155 @@
+/**
+ * One `byok-effects-runner` child (ADR-058 D5): the Host executable re-entered under the runner's argv command, in a
+ * process group of its own, speaking the JSON-lines wire of `src/effects/protocol.ts`. This file frames and checks the
+ * lines and ends the group; the session (`sessions.ts`) owns what each message means.
+ */
+import { spawn, type ChildProcess } from 'node:child_process';
+import { runnerToHostSchema, RUNNER_LINE_MAX_BYTES, type HostToRunner, type RunnerToHost } from '../../effects/protocol.ts';
+
+/** How the Host starts the runner: its own executable (and entry, in dev), then the runner's argv command. */
+export interface RunnerCommand {
+  readonly command: string;
+  readonly args: readonly string[];
+}
+
+/**
+ * The only variables a runner inherits. The runner holds no key (ADR-058 D5, D7), so this is an allowlist, not the Host's
+ * `FOREIGN_RUNTIME_VARIABLES` denylist: a provider key or token in the Host environment never reaches it. What is left
+ * is what a process needs to find system libraries, a display and a temp dir; the runner points the backend's own HOME
+ * and TMPDIR at the session's `stateDir`.
+ */
+export const RUNNER_ENVIRONMENT = [
+  'PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TMPDIR',
+  'DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR',
+  'SystemRoot', 'windir', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'PATHEXT', 'ComSpec',
+] as const;
+
+/** The runner's environment: the allowlisted variables of `source`. Windows names match case-insensitively. */
+export function runnerEnvironment(source: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
+  const allowed = new Set<string>(platform === 'win32' ? RUNNER_ENVIRONMENT.map(name => name.toUpperCase()) : RUNNER_ENVIRONMENT);
+  return Object.fromEntries(Object.entries(source).filter(([name, value]) =>
+    value !== undefined && allowed.has(platform === 'win32' ? name.toUpperCase() : name)));
+}
+
+export interface RunnerProcessOptions {
+  /** One checked message from the runner. */
+  onMessage(message: RunnerToHost): void;
+  /** A line that is not JSON, not a runner message, or longer than `lineMaxBytes`. The session ends the runner. */
+  onMalformed(reason: string): void;
+  /** The runner process exited (its group may still hold backend processes until {@link RunnerProcess.kill}). */
+  onExit(reason: string): void;
+  /** Defaults to RUNNER_LINE_MAX_BYTES; the tests lower it. */
+  readonly lineMaxBytes?: number;
+  readonly platform?: NodeJS.Platform;
+  readonly env?: NodeJS.ProcessEnv;
+}
+
+const NEWLINE = 0x0a;
+
+/** Splits stdout into lines without holding more than `max` bytes of one line. */
+function lineReader(max: number, line: (text: string) => void, overflow: () => void): (chunk: Buffer) => void {
+  let pending: Buffer[] = [];
+  let size = 0;
+  let broken = false;
+  return chunk => {
+    if (broken) return;
+    let start = 0;
+    for (let index = chunk.indexOf(NEWLINE); index !== -1; index = chunk.indexOf(NEWLINE, start)) {
+      const piece = chunk.subarray(start, index);
+      if (size + piece.length > max) { broken = true; overflow(); return; }
+      const text = (pending.length ? Buffer.concat([...pending, piece]) : piece).toString('utf8');
+      pending = [];
+      size = 0;
+      start = index + 1;
+      line(text);
+      if (broken) return;
+    }
+    const rest = chunk.subarray(start);
+    if (size + rest.length > max) { broken = true; overflow(); return; }
+    if (rest.length) { pending.push(Buffer.from(rest)); size += rest.length; }
+  };
+}
+
+/**
+ * A spawned runner. On POSIX it leads its own process group (`detached`), so {@link kill} ends the runner and every
+ * backend process it started, the agent-browser daemon and Chrome included, which outlive their MCP client (ADR-058 D5,
+ * research P1). On Windows {@link kill} ends the process tree with `taskkill /T /F`; a Job Object would also hold
+ * processes that left the tree, but it needs native code and is a follow-up.
+ */
+export class RunnerProcess {
+  readonly #child: ChildProcess;
+  readonly #platform: NodeJS.Platform;
+  readonly exited: Promise<void>;
+  #alive = true;
+
+  constructor(command: RunnerCommand, options: RunnerProcessOptions) {
+    this.#platform = options.platform ?? process.platform;
+    const child = spawn(command.command, [...command.args], {
+      stdio: ['pipe', 'pipe', 'inherit'], detached: this.#platform !== 'win32', windowsHide: true,
+      env: options.env ?? runnerEnvironment(process.env, this.#platform),
+    });
+    this.#child = child;
+    let failed = false;
+    const malformed = (reason: string) => {
+      if (failed) return;
+      failed = true;
+      options.onMalformed(reason);
+    };
+    child.stdout!.on('data', lineReader(options.lineMaxBytes ?? RUNNER_LINE_MAX_BYTES, text => {
+      if (failed) return;
+      let value: unknown;
+      try {
+        value = JSON.parse(text);
+      } catch {
+        malformed('The runner wrote a line that is not JSON');
+        return;
+      }
+      const parsed = runnerToHostSchema.safeParse(value);
+      if (!parsed.success) {
+        malformed(`The runner wrote an unknown message: ${parsed.error.issues[0]?.message ?? 'invalid'}`);
+        return;
+      }
+      options.onMessage(parsed.data as RunnerToHost);
+    }, () => malformed('The runner wrote a line over the byte limit')));
+    // A write to a runner that already exited fails here; the exit reports it.
+    child.stdin!.on('error', () => {});
+    this.exited = new Promise(resolve => {
+      const done = (reason: string) => {
+        if (!this.#alive) return;
+        this.#alive = false;
+        options.onExit(reason);
+        resolve();
+      };
+      child.once('error', error => done(`The runner did not start: ${error.message}`));
+      child.once('exit', (code, signal) => done(signal ? `The runner ended on ${signal}` : `The runner exited with code ${code}`));
+    });
+  }
+
+  get alive(): boolean { return this.#alive; }
+  get pid(): number | undefined { return this.#child.pid; }
+
+  send(message: HostToRunner): void {
+    if (this.#alive && this.#child.stdin!.writable) this.#child.stdin!.write(`${JSON.stringify(message)}\n`);
+  }
+
+  /** Ends the runner and its whole group or tree. Safe to call after it exited: a POSIX group may outlive its leader. */
+  async kill(): Promise<void> {
+    const pid = this.#child.pid;
+    if (pid === undefined) return;
+    if (this.#platform === 'win32') {
+      if (!this.#alive) return;
+      await new Promise<void>(resolve => {
+        const killer = spawn('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true });
+        killer.once('error', () => resolve());
+        killer.once('exit', () => resolve());
+      });
+    } else {
+      try {
+        process.kill(-pid, 'SIGKILL');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+      }
+    }
+    await this.exited;
+  }
+}

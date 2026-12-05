@@ -23,6 +23,7 @@
     "@byok-sdk/server": "workspace:*",
     "@byok-sdk/ui-runtime": "workspace:*",
     "electron-updater": "6.8.11",
+    "jpeg-js": "0.4.4",
     "zod": "^4.6.6"
   },
   "devDependencies": {

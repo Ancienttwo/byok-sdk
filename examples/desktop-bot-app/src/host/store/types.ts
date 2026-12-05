@@ -173,3 +173,18 @@ export interface WidgetCaller {
   /** K8's `inputRoot`: the Turn that an input committed. It can open a `k8.sqlite` transaction and wait for its lock. */
   inputRoot(actionId: string, threadId: string): string | undefined;
 }
+
+/** The card a screenshot belongs to: the Bot, the Turn that proposed the card, and the card (ADR-058 D8). */
+export interface EffectShotOwner {
+  readonly botId: string;
+  readonly turnId: string;
+  readonly cardId: string;
+}
+
+/** One canonical PNG the runner encoded (ADR-058 D8). The Host stores and serves the bytes and never decodes them. */
+export interface EffectShot {
+  readonly step: number;
+  readonly png: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+}

@@ -28,7 +28,7 @@ import { Conversation, routineTimeZones } from './conversation.ts';
  * Opens the Host store and the K8 conversation on this device's catalog, then binds the server's consumers to it. The
  * catalog takes the Host's composed runtime adapters and the keys profiles read at Host start, and is rebuilt on every
  * custody receipt (`ProviderProfiles`).
- * Closing first drains the widget calls, then closes the conversation (and its K8 ledger) before the store; the daemon stops after every domain closed.
+ * Closing first drains the widget calls, then ends the external-operation sessions, then closes the conversation (and its K8 ledger) before the store; the daemon stops after every domain closed.
  */
 export async function createK8Domain(context: HostContext): Promise<HostDomain<BoardMethods & BotMethods & ThreadMethods & RoutineMethods & RoomMethods>> {
   const { deviceId } = context.daemon.status();
@@ -39,16 +39,22 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     executionCatalog(brand, deviceId, context.adapters, profiles, context.mcpToolsets.reservedIds);
   let catalog: ReturnType<typeof executionCatalog>;
   let conversation: Conversation;
+  const effects = context.effects;
   try {
+    const connector = await effects.bind({
+      store,
+      offerChanged: () => conversation.offerChanged(),
+    }, store.bots().filter(bot => bot.archived).map(bot => bot.id));
     catalog = catalogOf(await context.profiles.load());
     // The dreaming setting applies from this start on; a damaged settings file stops the Host here.
     const settings = await settingsStore(settingsFile(context.hostStorageRoot)).read();
     conversation = await Conversation.open({
       server: context.server, productId: context.daemonConfig.productId, ledgerFile: path.join(hostDir, 'k8.sqlite'), store,
       execution: catalog.execution, models: catalog.models, dreaming: dreamingOption(settings.dreaming),
-      readOnlyToolsets: context.mcpToolsets.admittedToolsets(), timeZones: routineTimeZones(),
+      readOnlyToolsets: context.mcpToolsets.admittedToolsets(), timeZones: routineTimeZones(), effects: { offer: effects.offer, connector },
     });
   } catch (error) {
+    await effects.close();
     store.close();
     throw error;
   }
@@ -66,7 +72,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   const service = new ConversationService({
     conversation, store, server: context.server, brand, models: () => catalog.choices, changed: context.changed,
     agentHomes: agentHomesDir(context), checkToolsets: (ids, revision) => toolsets.checkBotToolsets(ids, revision),
-    pendingApprovals: () => context.tasks.approvals(),
+    pendingApprovals: () => context.tasks.approvals(), archived: botId => effects.botArchived(botId),
   });
   context.tasks.bindOwners(() => conversation.taskOwners());
   const unsubscribe = context.profiles.subscribe(async profiles => {
@@ -123,6 +129,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       'thread.markViewed': params => service.markViewed(params),
       'thread.forward': params => service.forward(params),
       'thread.cancel': params => service.cancel(params),
+      'thread.cancelCard': params => service.cancelCard(params),
       'thread.act': params => service.act(params),
       'thread.report': params => reports.read(params),
       'thread.retryReportBlock': params => reports.retryBlock(params),
@@ -168,6 +175,8 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       service.close();
       await widgets.close();
       try {
+        // Every runner ends before K8 closes; a card cut by it ends unknown at the next start (ADR-058 D4).
+        await effects.close();
         await conversation.close();
       } finally {
         store.close();

@@ -53,7 +53,10 @@ export interface HostSettings { readonly dreaming: DreamingSetting }
 
 export interface DesktopMcpToolsetEntry {
   readonly config: McpToolsetConfig;
-  /** Explicit Host admission as a read-only toolset for Bots. Presence alone grants nothing. */
+  /**
+   * Explicit Host admission for Bots: the user's declaration that the toolset is read-only, which the Host cannot verify.
+   * Presence alone grants nothing.
+   */
   readonly botAdmitted: boolean;
 }
 
@@ -89,7 +92,11 @@ export interface ToolsetRegistryView {
   readonly toolsets: readonly ToolsetView[];
 }
 
-export type DesktopMcpToolsetRefusalCode = McpToolsetRefusalCode | 'mcp_toolset_server_name_collision' | 'mcp_toolset_in_use';
+/** Refused before the SDK sees the config: a server that reports itself as an external-effect server (ADR-058 D6). */
+export type ExternalEffectRefusalCode = 'mcp_toolset_external_effect_server';
+
+export type DesktopMcpToolsetRefusalCode = McpToolsetRefusalCode | ExternalEffectRefusalCode
+  | 'mcp_toolset_server_name_collision' | 'mcp_toolset_in_use';
 
 export type ToolsetReferenceRefusal = {
   readonly code: 'mcp_toolset_in_use' | 'mcp_toolset_server_name_collision';
@@ -98,7 +105,7 @@ export type ToolsetReferenceRefusal = {
 
 export type ToolsetMutationRefusal = { readonly ok: false; readonly message: string } & (
   | ToolsetReferenceRefusal
-  | { readonly code: McpToolsetRefusalCode }
+  | { readonly code: McpToolsetRefusalCode | ExternalEffectRefusalCode }
 );
 
 export type ToolsetMutationResult =
