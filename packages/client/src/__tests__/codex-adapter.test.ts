@@ -106,7 +106,7 @@ describe('Codex persistent app-server adapter', () => {
       sessionCapabilities: { images: true, steer: true },
       executablePath: fixture,
       executableSource: 'config',
-      versionVerdict: { state: 'allow', qualifiedVersion: '0.174.0' },
+      versionVerdict: { state: 'allow', minimumVersion: '0.174.0' },
     });
   });
   it('keeps not-logged-in detection honest', async () => {
@@ -117,8 +117,8 @@ describe('Codex persistent app-server adapter', () => {
     });
   });
   it.each([
-    ['codex-cli 0.160.0', 'Logged in using an API key - sk-placeholder'],
-    ['codex-cli 0.164.0', 'API key configured - sk-placeholder\nAuthentication is checked when you send a request.'],
+    ['codex-cli 0.174.0', 'Logged in using an API key - sk-placeholder'],
+    ['codex-cli 0.175.0', 'API key configured - sk-placeholder\nAuthentication is checked when you send a request.'],
   ])('detects configured API-key auth for %s from the successful status exit', async (version, output) => {
     vi.stubEnv('FAKE_CODEX_VERSION', version);
     vi.stubEnv('FAKE_CODEX_LOGIN_STATUS_OUTPUT', output);
@@ -150,12 +150,30 @@ describe('Codex persistent app-server adapter', () => {
     // Codex reads MCP tools itself; the daemon takes no tools/list observation for it.
     expect(adapter().descriptor.requiresMcpToolsetToolObservation).not.toBe(true);
   });
-  it.each(['codex-cli 0.161.0', 'codex-cli 1.0.0', 'codex-cli 0.159.1', 'codex-cli 0.174.0-alpha.1', 'codex 0.161.0'])('detect admits unqualified version %j with a warn verdict, never a refusal', async (output) => {
+  it.each([
+    ['codex-cli 0.161.0', '0.161.0'],
+    ['codex-cli 0.159.1', '0.159.1'],
+    ['codex-cli 0.174.0-alpha.1', '0.174.0-alpha.1'],
+  ])('detect refuses version %j below the minimum with version_unsupported', async (output, installedVersion) => {
     vi.stubEnv('FAKE_CODEX_VERSION', output);
+    expect(await adapter().detect()).toEqual({
+      kind: 'refused',
+      reason: 'version_unsupported',
+      unsupportedVersion: { installedVersion, requiredVersion: '0.174.0' },
+    });
+  });
+  it('detect blocks an unreadable version token and allows versions above the minimum', async () => {
+    vi.stubEnv('FAKE_CODEX_VERSION', 'codex 0.161.0');
     expect(await adapter().detect()).toMatchObject({
       kind: 'available',
-      version: output,
-      versionVerdict: { state: 'warn', qualifiedVersion: '0.174.0' },
+      version: 'codex 0.161.0',
+      versionVerdict: { state: 'block', minimumVersion: '0.174.0', matched: 'unreadable' },
+    });
+    vi.stubEnv('FAKE_CODEX_VERSION', 'codex-cli 1.0.0');
+    expect(await adapter().detect()).toMatchObject({
+      kind: 'available',
+      version: 'codex-cli 1.0.0',
+      versionVerdict: { state: 'allow', minimumVersion: '0.174.0' },
     });
   });
   it.each([
@@ -165,7 +183,7 @@ describe('Codex persistent app-server adapter', () => {
     ['0.48.0', ['host-tools'], 'prepared'],
   ] as const)('applies the toolset floor to Codex %s with required toolsets %j', async (version, requiredToolsetIds, kind) => {
     vi.stubEnv('FAKE_CODEX_VERSION', `codex-cli ${version}`);
-    const runtime = adapter();
+    const runtime = adapter({ versionPolicy: { minimumVersion: '0.47.0' } });
     const result = await runtime.prepare({
       offer: { target: CODEX_TARGET, instruction: 'hello' },
       descriptor: runtime.descriptor,
@@ -174,25 +192,23 @@ describe('Codex persistent app-server adapter', () => {
     expect(result.kind).toBe(kind);
     if (result.kind === 'reject') expect(result.reason).toContain('codex_mcp_tool_allowlist_unsupported: task MCP tools require Codex CLI 0.48.0 or later');
   });
-  it('detect admits the qualified version with an allow verdict', async () => {
+  it('detect admits the minimum version with an allow verdict', async () => {
     expect(await adapter().detect()).toMatchObject({
       kind: 'available', version: 'codex-cli 0.174.0',
-      versionVerdict: { state: 'allow', qualifiedVersion: '0.174.0' },
+      versionVerdict: { state: 'allow', minimumVersion: '0.174.0' },
     });
   });
   it('keeps the Host policy as the whole effective descriptor policy, replacing the default', async () => {
     const versionPolicy = {
-      qualifiedVersion: '0.174.0',
-      unqualified: 'allow' as const,
-      block: [{ kind: 'exact' as const, version: '0.161.0' }],
+      minimumVersion: '0.174.0',
+      block: [{ kind: 'exact' as const, version: '0.174.1' }],
     };
     const host = adapter({ versionPolicy });
     expect(host.descriptor.versionPolicy).toEqual(versionPolicy);
-    expect(host.descriptor.versionPolicy).not.toHaveProperty('warn');
-    expect(adapter().descriptor.versionPolicy).toEqual({ qualifiedVersion: '0.174.0', unqualified: 'warn' });
-    vi.stubEnv('FAKE_CODEX_VERSION', 'codex-cli 0.161.0');
+    expect(adapter().descriptor.versionPolicy).toEqual({ minimumVersion: '0.174.0' });
+    vi.stubEnv('FAKE_CODEX_VERSION', 'codex-cli 0.174.1');
     expect(await host.detect()).toMatchObject({
-      versionVerdict: { state: 'block', qualifiedVersion: '0.174.0', matched: '0.161.0' },
+      versionVerdict: { state: 'block', minimumVersion: '0.174.0', matched: '0.174.1' },
     });
   });
   it.each([
@@ -202,7 +218,7 @@ describe('Codex persistent app-server adapter', () => {
     ['codex-cli development', 'reject'],
   ])('applies the MCP allowlist floor at prepare for %s', async (version, kind) => {
     vi.stubEnv('FAKE_CODEX_VERSION', version);
-    const runtime = adapter();
+    const runtime = adapter({ versionPolicy: { minimumVersion: '0.47.0' } });
     const prepare = { offer: task, descriptor: runtime.descriptor };
     const required = await runtime.prepare({ ...prepare, requiredToolsetIds: ['receipt'] });
     expect(required.kind).toBe(kind);
@@ -244,7 +260,7 @@ describe('Codex persistent app-server adapter', () => {
     ['', 'could not be confirmed'],
   ])('refuses native interactions during prepare for version output %j', async (version, detail) => {
     vi.stubEnv('FAKE_CODEX_VERSION', version);
-    const runtime = adapter({ nativeInteractions: { onRequest: vi.fn() } });
+    const runtime = adapter({ versionPolicy: { minimumVersion: '0.100.0' }, nativeInteractions: { onRequest: vi.fn() } });
     const detected = await observeAdmissionDetection(runtime);
     expect(detected).toMatchObject({ kind: 'available', version });
     const refusal = {
@@ -254,12 +270,16 @@ describe('Codex persistent app-server adapter', () => {
     expect(await runtime.prepare({ ...prepareInput(runtime), detected })).toEqual(refusal);
     expect(await runtime.prepare({ ...prepareInput(runtime), detected: { kind: 'available', version: 'codex-cli 0.174.0' } })).toEqual(refusal);
   });
-  it.each(['codex-cli 0.105.0', 'codex-cli 0.106.0', 'codex-cli development'])(
-    'keeps warn-only admission and starts with native interactions unset for %j', async version => {
+  it.each([
+    ['codex-cli 0.105.0', { state: 'allow', minimumVersion: '0.100.0' }],
+    ['codex-cli 0.106.0', { state: 'allow', minimumVersion: '0.100.0' }],
+    ['codex-cli development', { state: 'block', minimumVersion: '0.100.0', matched: 'unreadable' }],
+  ] as const)(
+    'starts with native interactions unset under a Host-lowered floor for %j', async (version, versionVerdict) => {
       vi.stubEnv('FAKE_CODEX_VERSION', version);
-      const runtime = adapter();
+      const runtime = adapter({ versionPolicy: { minimumVersion: '0.100.0' } });
       const detected = await observeAdmissionDetection(runtime);
-      expect(detected).toMatchObject({ kind: 'available', version, versionVerdict: { state: 'warn' } });
+      expect(detected).toMatchObject({ kind: 'available', version, versionVerdict });
       const session = await open(runtime, task, { ...await ctx(), detected });
       expect(session.interactions).toBeUndefined();
       expect((await turn(session)).at(-1)).toEqual({ type: 'turn_end' });
@@ -361,7 +381,7 @@ describe('Codex persistent app-server adapter', () => {
     // A forged observation cannot skip the version floor a fresh probe applies.
     vi.stubEnv('FAKE_CODEX_VERSION', 'codex-cli 0.47.0');
     expect(await runtime.prepare({ ...prepareInput(runtime), requiredToolsetIds: ['receipt'], detected: { kind: 'available', version: 'codex-cli 0.174.0' } }))
-      .toMatchObject({ kind: 'reject', reason: expect.stringContaining('codex_mcp_tool_allowlist_unsupported') });
+      .toMatchObject({ kind: 'reject', reason: 'codex installation refused: version_unsupported' });
     vi.stubEnv('FAKE_CODEX_VERSION', 'codex-cli 0.174.0');
     await probes();
     expect(await runtime.prepare(prepareInput(runtime))).toMatchObject({ kind: 'prepared' });

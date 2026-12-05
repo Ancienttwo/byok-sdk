@@ -7,7 +7,7 @@ import { ClaudeAdapter } from '../adapters/claude/claude-adapter';
 import { CodexAdapter } from '../adapters/codex/codex-adapter';
 import { DshAdapter } from '../adapters/dsh/dsh-adapter';
 import { AgyAdapter } from '../adapters/antigravity/agy-adapter';
-import { QUALIFIED_AGY_VERSION } from '../adapters/antigravity/agy-version';
+import { MINIMUM_AGY_VERSION } from '../adapters/antigravity/agy-version';
 import { resolveAgyBin } from '../adapters/antigravity/resolve-bin';
 import { resolveOpenCodeBin } from '../adapters/opencode/resolve-bin';
 import { GrokAdapter } from '../adapters/grok/grok-adapter';
@@ -77,7 +77,7 @@ const CASES: readonly Case[] = [
   {
     id: 'agy', envName: 'BYOK_AGY_BIN', fixture: fixture('fake-acp-agent.mjs'),
     create: async () => {
-      vi.stubEnv('FAKE_ACP_VERSION', QUALIFIED_AGY_VERSION);
+      vi.stubEnv('FAKE_ACP_VERSION', MINIMUM_AGY_VERSION);
       return new AgyAdapter({ resolveKey: async () => 'fixture-key', home: await tempDir('ba-'), runtimeEnvironment: { ...allowlist, pass: ['FAKE_ACP_*'] } });
     },
   },

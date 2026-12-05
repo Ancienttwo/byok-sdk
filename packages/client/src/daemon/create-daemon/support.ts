@@ -141,9 +141,6 @@ export async function detectRuntimes(adapters: RuntimeAdapter[], allowlist?: rea
       }
       continue;
     }
-    if (signal === undefined && detected.versionVerdict?.state === 'warn') {
-      console.warn(`[byok/client] ${adapter.descriptor.id} ${detected.version ?? '(unknown version)'} is not the qualified ${detected.versionVerdict.qualifiedVersion}; continuing`);
-    }
     // Absence of a verdict means the adapter declares no policy: omit the
     // field rather than inventing `allow` (#1103 D8/D9).
     const versionPolicy = runtimeVersionPolicyProjection(detected.versionVerdict);

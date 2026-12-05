@@ -320,7 +320,7 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   }
   const detected = prepared.detected;
   if (detected?.versionVerdict?.state === 'block') {
-    const token = (detected.version ?? detected.versionVerdict.qualifiedVersion).replace(/[\r\n\t]/g, ' ').slice(0, 256);
+    const token = (detected.version ?? detected.versionVerdict.minimumVersion).replace(/[\r\n\t]/g, ' ').slice(0, 256);
     decline({
       reason: `runtime "${pick.descriptor.id}" version ${token} is blocked by the device version policy`,
       retryable: runtimeUnavailableRetryable('version_blocked'),
@@ -420,7 +420,7 @@ export async function pickAdapter(
     // A Host-configured block is the one diagnostic verdict that changes
     // admission (#1103): decline this runtime non-retryably before claim.
     if (detected.kind === 'available' && detected.versionVerdict?.state === 'block') {
-      const token = (detected.version ?? detected.versionVerdict.qualifiedVersion).replace(/[\r\n\t]/g, ' ').slice(0, 256);
+      const token = (detected.version ?? detected.versionVerdict.minimumVersion).replace(/[\r\n\t]/g, ' ').slice(0, 256);
       return {
         ok: false,
         reason: `runtime "${requestedRuntime}" version ${token} is blocked by the device version policy`,
@@ -439,7 +439,9 @@ export async function pickAdapter(
           ? `platform_unsupported: runtime "${requestedRuntime}" does not support ${process.platform}`
           : detected.kind === 'refused' && detected.reason === 'agent_user_context_unavailable'
             ? `agent_user_context_unavailable: runtime "${requestedRuntime}" cannot keep user context out on this device. ${AGENT_USER_CONTEXT_WINDOWS_REMEDY}`
-            : `runtime "${requestedRuntime}" is not installed/available on this device`,
+            : detected.kind === 'refused' && detected.reason === 'version_unsupported'
+              ? `version_unsupported: runtime "${requestedRuntime}" version ${detected.unsupportedVersion?.installedVersion ?? '(unknown)'} is below minimum ${detected.unsupportedVersion?.requiredVersion ?? 'required'}`
+              : `runtime "${requestedRuntime}" is not installed/available on this device`,
         retryable: runtimeUnavailableRetryable(runtimeUnavailable.cause),
         runtimeUnavailable,
       };

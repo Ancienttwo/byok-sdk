@@ -7,7 +7,7 @@ import type { AgentEvent } from '@byok-sdk/protocol';
 import { DshAdapter, type DshAdapterOptions, type DshModelSelection } from '../adapters/dsh/dsh-adapter';
 import { dshPatch, DSH_PROVIDER_KEY_ENV } from '../adapters/dsh/dsh-profile';
 import { DSH_RUNTIME_CAPABILITIES } from '../adapters/dsh/dsh-capabilities';
-import { QUALIFIED_DSH_VERSION } from '../adapters/dsh/dsh-version';
+import { MINIMUM_DSH_VERSION } from '../adapters/dsh/dsh-version';
 import { PolicyUnsupportedError, type MessageDraftDelta, type RuntimeTaskInput, type Session } from '../types';
 import { RuntimeExecutionFailure } from '../runtime-failure';
 import { UnsupportedOptionError } from '../runtime/dsh-session-runtime';
@@ -99,7 +99,7 @@ describe('DshAdapter construction and descriptor', () => {
     const descriptor = new DshAdapter({ resolveKey: async () => 'sdk-test-dsh-resolver-key', home: '/tmp/byok-dsh-x', model: MODEL }).descriptor;
     expect(descriptor).toMatchObject({ id: 'dsh', selectionModes: ['byok'], byokProviderId: 'openai', platforms: ['darwin', 'linux'], progressMessageBoundary: 'event' });
     expect(descriptor.capabilities).toEqual(DSH_RUNTIME_CAPABILITIES);
-    expect(descriptor.versionPolicy).toEqual({ qualifiedVersion: QUALIFIED_DSH_VERSION, unqualified: 'warn' });
+    expect(descriptor.versionPolicy).toEqual({ minimumVersion: MINIMUM_DSH_VERSION });
   });
 });
 
@@ -133,16 +133,26 @@ describe('DshAdapter detect and prepare', () => {
   it('reads the version, resolves the acp profile in the SDK root, without reading the key', async () => {
     const resolveKey = vi.fn(async () => 'sdk-test-dsh-resolver-key');
     const { adapter, root } = await setup({ resolveKey });
-    expect(await adapter.detect()).toEqual({ kind: 'available', version: QUALIFIED_DSH_VERSION, sessionCapabilities: { images: false }, executablePath: fixture, executableSource: 'config', versionVerdict: { state: 'allow', qualifiedVersion: QUALIFIED_DSH_VERSION } });
+    expect(await adapter.detect()).toEqual({ kind: 'available', version: MINIMUM_DSH_VERSION, sessionCapabilities: { images: false }, executablePath: fixture, executableSource: 'config', versionVerdict: { state: 'allow', minimumVersion: MINIMUM_DSH_VERSION } });
     await expect(fs.stat(path.join(root, 'profiles', 'acp'))).resolves.toBeDefined();
     await expect(fs.readdir(path.join(root, 'byok-agents-home'))).resolves.toEqual([]);
     expect(resolveKey).not.toHaveBeenCalled();
   });
 
-  it('reports an unqualified version', async () => {
+  it('refuses a version below the minimum and allows newer versions without a warning', async () => {
     const { adapter } = await setup();
     setAmbient('FAKE_DSH_VERSION', '0.2.2-alpha.2');
-    expect(await adapter.detect()).toMatchObject({ kind: 'available', version: '0.2.2-alpha.2', versionVerdict: { state: 'warn', qualifiedVersion: QUALIFIED_DSH_VERSION } });
+    expect(await adapter.detect()).toEqual({
+      kind: 'refused',
+      reason: 'version_unsupported',
+      unsupportedVersion: { installedVersion: '0.2.2-alpha.2', requiredVersion: MINIMUM_DSH_VERSION },
+    });
+    setAmbient('FAKE_DSH_VERSION', '0.2.2');
+    expect(await adapter.detect()).toMatchObject({
+      kind: 'available',
+      version: '0.2.2',
+      versionVerdict: { state: 'allow', minimumVersion: MINIMUM_DSH_VERSION },
+    });
   });
 
   it('refuses an installation whose acp profile does not resolve', async () => {
@@ -193,12 +203,12 @@ describe('DshAdapter detect and prepare', () => {
     if (detected.kind !== 'available') throw new Error('fixture dsh is unavailable');
     expect(await probes()).toEqual(['--version', '--profile acp --help']);
     const input = { offer: { target: DSH_TARGET, instruction: 'x' }, descriptor: adapter.descriptor, requiredToolsetIds: [] };
-    expect(await adapter.prepare({ ...input, detected })).toMatchObject({ kind: 'prepared', detected: { version: QUALIFIED_DSH_VERSION } });
+    expect(await adapter.prepare({ ...input, detected })).toMatchObject({ kind: 'prepared', detected: { version: MINIMUM_DSH_VERSION } });
     expect(await probes()).toEqual([]);
-    expect(await adapter.prepare(input)).toMatchObject({ kind: 'prepared', detected: { version: QUALIFIED_DSH_VERSION } });
+    expect(await adapter.prepare(input)).toMatchObject({ kind: 'prepared', detected: { version: MINIMUM_DSH_VERSION } });
     expect(await probes()).toEqual(['--version']);
     // A copy or a plain object carries no verified installation.
-    for (const forged of [{ ...detected }, { kind: 'available', version: QUALIFIED_DSH_VERSION } as const]) {
+    for (const forged of [{ ...detected }, { kind: 'available', version: MINIMUM_DSH_VERSION } as const]) {
       expect(await adapter.prepare({ ...input, detected: forged })).toMatchObject({ kind: 'prepared' });
       expect(await probes()).toEqual(['--version']);
     }
@@ -389,7 +399,7 @@ describe('DshAdapter sessions', () => {
     const spawnProcess = vi.fn(() => { throw new Error('no spawn expected'); });
     const controller = new AbortController();
     const listing = dshListModels(
-      { kind: 'available', via: 'executable', command: 'dsh', version: QUALIFIED_DSH_VERSION },
+      { kind: 'available', via: 'executable', command: 'dsh', version: MINIMUM_DSH_VERSION },
       { env: { DSH_HOME: root }, timeoutMs: 60_000, signal: controller.signal, spawn: spawnProcess, run: vi.fn(), redact: (text: string) => text },
       { directory, patches: [], env: { DSH_HOME: root } },
     ).then(() => 'listed', (error: unknown) => error);

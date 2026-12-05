@@ -4,17 +4,14 @@ import { compareRuntimeSemver } from '../../runtime/compare-runtime-semver.js';
 export const CODEX_TOOLSET_MINIMUM_VERSION = '0.48.0';
 
 /**
- * Codex CLI version policy, as in OAR: the version is read, never gated by
- * default. The local Codex updates itself, so a version other than the one
- * this SDK was qualified against is an advisory. Native contracts the adapter
- * depends on are probed directly (app-server presence).
+ * Minimum Codex CLI version accepted by default (#2772). Any version >= this
+ * floor is accepted without a notice; a known-bad release block is Host-only.
  */
-export const QUALIFIED_CODEX_VERSION = '0.174.0';
+export const MINIMUM_CODEX_VERSION = '0.174.0';
 
-/** The adapter's default policy (#1103). A block is Host-only, so none is declared here. */
+/** The adapter's default policy (#2772). A block is Host-only, so none is declared here. */
 export const CODEX_VERSION_POLICY: RuntimeVersionPolicy = Object.freeze({
-  qualifiedVersion: QUALIFIED_CODEX_VERSION,
-  unqualified: 'warn',
+  minimumVersion: MINIMUM_CODEX_VERSION,
 });
 
 /**
@@ -30,7 +27,7 @@ export function supportsCodexToolsetSelection(output: string | undefined): boole
   return (compareRuntimeSemver(codexVersionToken(output), CODEX_TOOLSET_MINIMUM_VERSION) ?? -1) >= 0;
 }
 
-/** Whether `codex --version` output names the qualified release exactly (used by the warn-only team relay). */
-export function isQualifiedCodexVersion(output: string): boolean {
-  return codexVersionToken(output) === QUALIFIED_CODEX_VERSION;
+/** Whether `codex --version` output meets the minimum Codex release (used by the warn-only team relay). */
+export function meetsMinimumCodexVersion(output: string): boolean {
+  return (compareRuntimeSemver(codexVersionToken(output), MINIMUM_CODEX_VERSION) ?? -1) >= 0;
 }

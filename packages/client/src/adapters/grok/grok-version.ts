@@ -1,21 +1,18 @@
 import type { RuntimeVersionPolicy } from '../../types.js';
 
 /**
- * Grok version policy, as for Codex: the version is read, never gated by
- * default. Grok updates itself, so another version is an advisory. 1.0.100 is
- * the version OAR 0.144.0 accepts for its native ACP contracts, at or above
- * the 1.0.70 that gates Grok's own turns. The runtime contract runs on it, its
- * own-turn case included (docs/adapter-capabilities.md, Grok).
+ * Minimum Grok CLI version accepted by default (#2772). 1.0.100 matches OAR
+ * 0.144.0's native ACP floor and is the floor PR CI tests. Any version >= this
+ * is accepted without a notice; a known-bad release block is Host-only.
  */
-export const QUALIFIED_GROK_VERSION = '1.0.100';
+export const MINIMUM_GROK_VERSION = '1.0.100';
 
-/** The adapter's default policy (#1103). A block is Host-only, so none is declared here. */
+/** The adapter's default policy (#2772). A block is Host-only, so none is declared here. */
 export const GROK_VERSION_POLICY: RuntimeVersionPolicy = Object.freeze({
-  qualifiedVersion: QUALIFIED_GROK_VERSION,
-  unqualified: 'warn',
+  minimumVersion: MINIMUM_GROK_VERSION,
 });
 
-/** The normalized token the policy matches: `grok 1.0.62 (1474f9cbdd91)` -> `1.0.62`. */
+/** The normalized token the policy matches: `grok 1.0.100 (1474f9cbdd91)` -> `1.0.100`. */
 export function grokVersionToken(output: string): string {
   return /^grok\s+(\S+)/.exec(output.trim())?.[1] ?? output.trim();
 }

@@ -4,7 +4,7 @@ import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 const args = process.argv.slice(2);
-if (args.includes('--version')) { console.log('2.1.0-native-fixture'); process.exit(0); }
+if (args.includes('--version')) { console.log('2.1.336'); process.exit(0); }
 if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true })); process.exit(0); }
 const scenario = process.env.CLAUDE_NATIVE_SCENARIO ?? 'questions';
 const transcript = process.env.CLAUDE_NATIVE_TRANSCRIPT;

@@ -27,19 +27,14 @@ export interface RuntimeObservation {
   /** With `reason: 'runtime_environment_unavailable'`: why the login-shell capture or, on win32, the logon registry read failed. */
   code?: ServiceEnvironmentUnavailableCode;
   version?: string;
-  /** Native release floor refusal, for local status and doctor only. */
+  /** Minimum version refusal, for local status and doctor only. */
   unsupportedVersion?: RuntimeUnsupportedVersion;
-  /** Upgrade advice derived independently of the runtime version policy. */
+  /** Required upgrade advice when detection refused a version below the minimum. */
   upgrade?: RuntimeUpgradeAdvice;
   /**
-   * The qualified version of a `warn` verdict, and only of one. Audit keeps
-   * this projection of the warning while it drops the verdict itself.
-   */
-  qualifiedVersion?: string;
-  /**
-   * The effective version policy's verdict (#1103). Local-only:
+   * The effective version policy's verdict (#1103, #2772). Local-only:
    * `Daemon.status()` and control `status` carry it inline; the wire carries
-   * only the protocol's `RuntimeInfo` fields. Optional: an adapter without a
+   * only the protocol's `HarnessInfo` fields. Optional: an adapter without a
    * policy has no verdict, and a reader must not infer `allow` from its absence.
    */
   versionVerdict?: RuntimeVersionVerdict;
@@ -70,11 +65,18 @@ export interface RuntimeObservation {
 export function projectRuntimeObservation(descriptor: RuntimeAdapterDescriptor, detected: RuntimeDetectResult): RuntimeObservation {
   const bounded = (value: string, max: number): string => value.replace(/[\r\n\t]/g, ' ').slice(0, max);
   const verdict = detected.kind === 'available' && detected.versionVerdict !== undefined
-    ? Object.freeze({
-        state: detected.versionVerdict.state,
-        qualifiedVersion: bounded(detected.versionVerdict.qualifiedVersion, 256),
-        ...(detected.versionVerdict.matched === undefined ? {} : { matched: bounded(detected.versionVerdict.matched, 256) }),
-      }) as RuntimeVersionVerdict
+    ? Object.freeze(
+        detected.versionVerdict.state === 'block'
+          ? {
+              state: 'block' as const,
+              minimumVersion: bounded(detected.versionVerdict.minimumVersion, 256),
+              matched: bounded(detected.versionVerdict.matched, 256),
+            }
+          : {
+              state: 'allow' as const,
+              minimumVersion: bounded(detected.versionVerdict.minimumVersion, 256),
+            },
+      )
     : undefined;
   const capabilities = detectedRuntimeCapabilities(descriptor, detected);
   return {
@@ -82,11 +84,10 @@ export function projectRuntimeObservation(descriptor: RuntimeAdapterDescriptor, 
     present: detected.kind === 'available',
     outcome: detected.kind,
     ...(detected.kind === 'refused' ? { reason: detected.reason } : {}),
-    ...(detected.kind === 'refused' && detected.reason === 'acp_unavailable' && detected.unsupportedVersion !== undefined
+    ...(detected.kind === 'refused' && detected.reason === 'version_unsupported' && detected.unsupportedVersion !== undefined
       ? { unsupportedVersion: detected.unsupportedVersion } : {}),
     ...(detected.kind === 'refused' && detected.reason === 'runtime_environment_unavailable' ? { code: detected.code } : {}),
     ...(detected.kind === 'available' && detected.version !== undefined ? { version: bounded(detected.version, 256) } : {}),
-    ...(verdict?.state === 'warn' ? { qualifiedVersion: verdict.qualifiedVersion } : {}),
     ...(verdict === undefined ? {} : { versionVerdict: verdict }),
     ...(detected.kind === 'available' && detected.executablePath !== undefined ? { executablePath: detected.executablePath } : {}),
     ...(detected.kind === 'available' && detected.executableSource !== undefined ? { executableSource: detected.executableSource } : {}),
@@ -98,7 +99,7 @@ export function projectRuntimeObservation(descriptor: RuntimeAdapterDescriptor, 
 }
 
 /** Keys of the redacted audit observation; see `DaemonRecord` `runtimes-detected`. */
-const AUDIT_OBSERVATION_KEYS: readonly string[] = Object.freeze(['id', 'present', 'outcome', 'reason', 'code', 'version', 'qualifiedVersion', 'authPresent', 'steer', 'resume', 'images']);
+const AUDIT_OBSERVATION_KEYS: readonly string[] = Object.freeze(['id', 'present', 'outcome', 'reason', 'code', 'version', 'authPresent', 'steer', 'resume', 'images']);
 /** Live status adds the local-only evidence audit never holds. */
 const STATUS_OBSERVATION_KEYS: readonly string[] = Object.freeze([...AUDIT_OBSERVATION_KEYS, 'versionVerdict', 'versionChange', 'executablePath', 'executableSource', 'unsupportedVersion', 'upgrade']);
 
@@ -139,7 +140,6 @@ export function parseRuntimeObservations(value: unknown, source: 'audit' | 'stat
       || (r.images !== undefined && typeof r.images !== 'boolean')
       || r.present !== (r.outcome === 'available')
       || (r.version !== undefined && (typeof r.version !== 'string' || r.version.length > 256 || /[\r\n\t]/.test(r.version)))
-      || (r.qualifiedVersion !== undefined && (typeof r.qualifiedVersion !== 'string' || r.qualifiedVersion.length > 256 || /[\r\n\t]/.test(r.qualifiedVersion)))
       || (r.versionChange !== undefined && !isVersionChange(r.versionChange))) return undefined;
     let detected: RuntimeDetectResult;
     try {
@@ -155,12 +155,7 @@ export function parseRuntimeObservations(value: unknown, source: 'audit' | 'stat
         ...(r.executableSource === undefined ? {} : { executableSource: r.executableSource }),
       });
     } catch { return undefined; }
-    if (r.qualifiedVersion !== undefined && detected.kind !== 'available') return undefined;
     const verdict = detected.kind === 'available' ? detected.versionVerdict : undefined;
-    // With the verdict present, `qualifiedVersion` must be exactly its warning projection.
-    if (verdict !== undefined
-      && (verdict.state === 'warn' ? r.qualifiedVersion !== verdict.qualifiedVersion : r.qualifiedVersion !== undefined)) return undefined;
-    if (source === 'status' && verdict === undefined && r.qualifiedVersion !== undefined) return undefined;
     if (r.upgrade !== undefined && !isRuntimeUpgradeAdvice(r.upgrade)) return undefined;
     const change = r.versionChange as RuntimeVersionChange | undefined;
     // SAFETY: the preceding checks validate every allowed observation field.
@@ -180,7 +175,7 @@ export function parseRuntimeObservations(value: unknown, source: 'audit' | 'stat
   return observations;
 }
 
-const REFUSAL_REASONS: readonly RuntimeDetectionRefusalReason[] = Object.freeze(['app_server_unavailable', 'acp_unavailable', 'platform_unsupported', 'agent_user_context_unavailable']);
+const REFUSAL_REASONS: readonly RuntimeDetectionRefusalReason[] = Object.freeze(['app_server_unavailable', 'acp_unavailable', 'platform_unsupported', 'agent_user_context_unavailable', 'version_unsupported']);
 const ENVIRONMENT_CODES: readonly string[] = SERVICE_ENVIRONMENT_UNAVAILABLE_CODES;
 const MAX_VERSION_CHARS = 256;
 const MAX_EXECUTABLE_PATH_CHARS = 4096;
@@ -202,11 +197,11 @@ function isVersionText(value: unknown): value is string {
 function isRuntimeUpgradeAdvice(value: unknown): value is RuntimeUpgradeAdvice {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   const advice = value as Record<string, unknown>;
-  return Object.keys(advice).every(key => ['state', 'installedVersion', 'qualifiedVersion', 'minimumVersion', 'command'].includes(key))
-    && (advice.state === 'required'
-      ? isVersionText(advice.minimumVersion) && (advice.installedVersion === undefined || isVersionText(advice.installedVersion))
-      : advice.state === 'available' && advice.minimumVersion === undefined && isVersionText(advice.installedVersion))
-    && isVersionText(advice.qualifiedVersion) && isVersionText(advice.command) && !/[\r\n\0]/u.test(advice.command);
+  return Object.keys(advice).every(key => ['state', 'installedVersion', 'minimumVersion', 'command'].includes(key))
+    && advice.state === 'required'
+    && isVersionText(advice.minimumVersion)
+    && (advice.installedVersion === undefined || isVersionText(advice.installedVersion))
+    && isVersionText(advice.command) && !/[\r\n\0]/u.test(advice.command);
 }
 
 function isVersionChange(value: unknown): value is RuntimeVersionChange {
@@ -223,12 +218,11 @@ function isVersionChange(value: unknown): value is RuntimeVersionChange {
 function isVersionVerdict(value: unknown): value is RuntimeVersionVerdict {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   const verdict = value as Record<string, unknown>;
-  if (Object.keys(verdict).some((key) => !['state', 'qualifiedVersion', 'matched'].includes(key))) return false;
-  if (verdict.state !== 'allow' && verdict.state !== 'warn' && verdict.state !== 'block') return false;
-  if (!isVersionText(verdict.qualifiedVersion)) return false;
-  if (verdict.matched !== undefined && !isVersionText(verdict.matched)) return false;
-  // A block verdict always names what decided it; allow/warn may carry the matched spec.
-  return verdict.state !== 'block' || verdict.matched !== undefined;
+  if (Object.keys(verdict).some((key) => !['state', 'minimumVersion', 'matched'].includes(key))) return false;
+  if (verdict.state !== 'allow' && verdict.state !== 'block') return false;
+  if (!isVersionText(verdict.minimumVersion)) return false;
+  if (verdict.state === 'allow') return verdict.matched === undefined;
+  return isVersionText(verdict.matched);
 }
 
 /** Reject legacy/mixed authoring shapes; copy only validated, known facts. */
@@ -301,11 +295,11 @@ function validateRuntimeDetectResultShape(value: unknown): RuntimeDetectResult {
       ...(executablePath === undefined ? {} : { executablePath: executablePath as string }),
       ...(executableSource === undefined ? {} : { executableSource: executableSource as RuntimeExecutableSource }),
       ...(verdict === undefined ? {} : {
-        versionVerdict: Object.freeze({
-          state: verdict.state,
-          qualifiedVersion: verdict.qualifiedVersion,
-          ...(verdict.matched === undefined ? {} : { matched: verdict.matched }),
-        }) as RuntimeVersionVerdict,
+        versionVerdict: Object.freeze(
+          verdict.state === 'block'
+            ? { state: 'block' as const, minimumVersion: verdict.minimumVersion, matched: verdict.matched }
+            : { state: 'allow' as const, minimumVersion: verdict.minimumVersion },
+        ),
       }),
     });
   }
@@ -313,14 +307,14 @@ function validateRuntimeDetectResultShape(value: unknown): RuntimeDetectResult {
     if (Object.keys(result).length !== 3 || !ENVIRONMENT_CODES.includes(result.code as string)) throw new TypeError('invalid runtime detection result');
     return Object.freeze({ kind, reason: 'runtime_environment_unavailable', code: result.code as ServiceEnvironmentUnavailableCode });
   }
-  if (kind === 'refused' && result.reason === 'acp_unavailable' && result.unsupportedVersion !== undefined) {
+  if (kind === 'refused' && result.reason === 'version_unsupported' && result.unsupportedVersion !== undefined) {
     const fields = result.unsupportedVersion as Partial<RuntimeUnsupportedVersion> | null;
     if (Object.keys(result).length !== 3 || !fields || typeof fields !== 'object'
       || Object.keys(fields).some(key => key !== 'installedVersion' && key !== 'requiredVersion')
       || !isVersionText(fields.requiredVersion) || (fields.installedVersion !== undefined && !isVersionText(fields.installedVersion))) {
       throw new TypeError('invalid runtime detection result');
     }
-    return Object.freeze({ kind, reason: 'acp_unavailable', unsupportedVersion: Object.freeze({ requiredVersion: fields.requiredVersion,
+    return Object.freeze({ kind, reason: 'version_unsupported', unsupportedVersion: Object.freeze({ requiredVersion: fields.requiredVersion,
       ...(fields.installedVersion === undefined ? {} : { installedVersion: fields.installedVersion }) }) });
   }
   if (kind === 'refused') {

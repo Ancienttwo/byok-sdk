@@ -1,10 +1,9 @@
-import { QUALIFIED_AGY_VERSION, agyVersionToken } from '../adapters/antigravity/agy-version.js';
-import { QUALIFIED_CLAUDE_VERSION, claudeVersionToken } from '../adapters/claude/claude-version.js';
-import { QUALIFIED_CODEX_VERSION, codexVersionToken } from '../adapters/codex/codex-version.js';
-import { QUALIFIED_DSH_VERSION, dshVersionToken } from '../adapters/dsh/dsh-version.js';
-import { QUALIFIED_GROK_VERSION, grokVersionToken } from '../adapters/grok/grok-version.js';
-import { QUALIFIED_OPENCODE_VERSION, opencodeVersionToken } from '../adapters/opencode/opencode-version.js';
-import { compareRuntimeSemver } from './compare-runtime-semver.js';
+import { MINIMUM_AGY_VERSION, agyVersionToken } from '../adapters/antigravity/agy-version.js';
+import { MINIMUM_CLAUDE_VERSION, claudeVersionToken } from '../adapters/claude/claude-version.js';
+import { MINIMUM_CODEX_VERSION, codexVersionToken } from '../adapters/codex/codex-version.js';
+import { MINIMUM_DSH_VERSION, dshVersionToken } from '../adapters/dsh/dsh-version.js';
+import { MINIMUM_GROK_VERSION, grokVersionToken } from '../adapters/grok/grok-version.js';
+import { MINIMUM_OPENCODE_VERSION, opencodeVersionToken } from '../adapters/opencode/opencode-version.js';
 import { OAR_RUNTIME_IDS } from './oar-runtime-ids.js';
 import { checkSuggestedVersion, type SuggestedRuntimeVersionAdvice, type SuggestedRuntimeVersionsManifest } from './oar-suggested-versions.js';
 import { projectRuntimeObservation, type RuntimeObservation } from '../runtime-detection.js';
@@ -32,23 +31,23 @@ export function checkSuggestedRuntimeVersion(
 }
 
 interface RuntimeRelease {
-  readonly qualifiedVersion: string;
+  readonly minimumVersion: string;
   readonly token: (output: string) => string | undefined;
 }
 
-function managed(packageName: string, qualifiedVersion: string, token: RuntimeRelease['token']): RuntimeRelease & {
+function managed(packageName: string, minimumVersion: string, token: RuntimeRelease['token']): RuntimeRelease & {
   readonly kind: 'managed'; readonly package: string;
 } {
-  return { kind: 'managed', package: packageName, qualifiedVersion, token };
+  return { kind: 'managed', package: packageName, minimumVersion, token };
 }
 
 const RUNTIME_RELEASES = {
-  claude: managed('@anthropic-ai/claude-code', QUALIFIED_CLAUDE_VERSION, claudeVersionToken),
-  codex: managed('@openai/codex', QUALIFIED_CODEX_VERSION, codexVersionToken),
-  dsh: managed('@deepseek-ai/dsh', QUALIFIED_DSH_VERSION, dshVersionToken),
-  opencode: managed('@opencode/cli', QUALIFIED_OPENCODE_VERSION, opencodeVersionToken),
-  agy: { kind: 'vendor', qualifiedVersion: QUALIFIED_AGY_VERSION, token: agyVersionToken, command: 'agy update', reason: 'Use the Antigravity vendor installer to update the standalone CLI.' },
-  grok: { kind: 'vendor', qualifiedVersion: QUALIFIED_GROK_VERSION, token: grokVersionToken, command: 'npm install -g @xai-official/grok', reason: 'The Grok installer writes to the user’s global Grok directory.' },
+  claude: managed('@anthropic-ai/claude-code', MINIMUM_CLAUDE_VERSION, claudeVersionToken),
+  codex: managed('@openai/codex', MINIMUM_CODEX_VERSION, codexVersionToken),
+  dsh: managed('@deepseek-ai/dsh', MINIMUM_DSH_VERSION, dshVersionToken),
+  opencode: managed('@opencode/cli', MINIMUM_OPENCODE_VERSION, opencodeVersionToken),
+  agy: { kind: 'vendor', minimumVersion: MINIMUM_AGY_VERSION, token: agyVersionToken, command: 'agy update', reason: 'Use the Antigravity vendor installer to update the standalone CLI.' },
+  grok: { kind: 'vendor', minimumVersion: MINIMUM_GROK_VERSION, token: grokVersionToken, command: 'npm install -g @xai-official/grok', reason: 'The Grok installer writes to the user’s global Grok directory.' },
 } as const;
 
 export type UpgradeableRuntimeId = keyof typeof RUNTIME_RELEASES;
@@ -58,33 +57,32 @@ export function runtimeRelease(id: string): (typeof RUNTIME_RELEASES)[Upgradeabl
 }
 
 export interface RuntimeUpgradeAdvice {
-  readonly state: 'required' | 'available';
+  readonly state: 'required';
   readonly installedVersion?: string;
-  readonly qualifiedVersion: string;
-  readonly minimumVersion?: string;
+  readonly minimumVersion: string;
   /** A Host SDK call for managed runtimes or the vendor's command. */
   readonly command: string;
 }
 
-/** Project local upgrade advice for the installation that detection observed. */
+/** Project local upgrade advice when detection refused a version below the minimum (#2772). */
 export function projectRuntimeObservationWithUpgrade(descriptor: RuntimeAdapterDescriptor, detected: RuntimeDetectResult): RuntimeObservation {
   const observation = projectRuntimeObservation(descriptor, detected);
   const unsupported = observation.unsupportedVersion;
-  const version = detected.kind === 'available' && observation.versionVerdict?.state !== 'block' ? detected.version : unsupported?.installedVersion;
-  const upgrade = runtimeUpgradeAdvice(descriptor.id, version, unsupported?.requiredVersion);
+  if (unsupported === undefined) return observation;
+  const upgrade = runtimeUpgradeAdvice(descriptor.id, unsupported.installedVersion, unsupported.requiredVersion);
   return upgrade === undefined ? observation : { ...observation, upgrade };
 }
 
-/** Compare version direction independently of the Host version policy's verdict. */
+/** Build required upgrade advice for a runtime below its minimum version (#2772). */
 export function runtimeUpgradeAdvice(id: string, output: string | undefined, minimumVersion?: string): RuntimeUpgradeAdvice | undefined {
   const release = runtimeRelease(id);
-  if (release === undefined) return undefined;
+  if (release === undefined || minimumVersion === undefined) return undefined;
   const installedVersion = output === undefined ? undefined : release.token(output);
   const command = release.kind === 'vendor' ? release.command : `upgradeRuntime({ installRoot, runtimeId: '${id}' })`;
-  if (minimumVersion !== undefined) {
-    return { state: 'required', ...(installedVersion === undefined ? {} : { installedVersion }),
-      qualifiedVersion: release.qualifiedVersion, minimumVersion, command };
-  }
-  if (installedVersion === undefined || (compareRuntimeSemver(installedVersion, release.qualifiedVersion) ?? 0) >= 0) return undefined;
-  return { state: 'available', installedVersion, qualifiedVersion: release.qualifiedVersion, command };
+  return {
+    state: 'required',
+    ...(installedVersion === undefined ? {} : { installedVersion }),
+    minimumVersion,
+    command,
+  };
 }

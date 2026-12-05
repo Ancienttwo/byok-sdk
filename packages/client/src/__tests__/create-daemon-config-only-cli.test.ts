@@ -119,8 +119,8 @@ describe('Salesko-shaped CLI config sets isolation and static auto from the file
     const daemon = createDaemon(config);
     const effective = daemon.status().config;
     expect(effective.runtimes).toEqual([
-      { id: 'pi', source: 'sdk-built', toolAuthorizationAuto: true, isolation: { agentUserContext: 'excluded' }, versionPolicy: { qualifiedVersion: '1.8.0', unqualified: 'allow' }, runtimeEnvironment: { base: 'login-shell' } },
-      { id: 'claude', source: 'sdk-built', toolAuthorizationAuto: true, isolation: { agentUserContext: 'excluded', agentSessionPersistence: 'disabled' }, versionPolicy: { qualifiedVersion: '2.1.336', unqualified: 'allow' }, runtimeEnvironment: { base: 'login-shell' } },
+      { id: 'pi', source: 'sdk-built', toolAuthorizationAuto: true, isolation: { agentUserContext: 'excluded' }, versionPolicy: { minimumVersion: '1.8.0' }, runtimeEnvironment: { base: 'login-shell' } },
+      { id: 'claude', source: 'sdk-built', toolAuthorizationAuto: true, isolation: { agentUserContext: 'excluded', agentSessionPersistence: 'disabled' }, versionPolicy: { minimumVersion: '2.1.336' }, runtimeEnvironment: { base: 'login-shell' } },
     ]);
     expect(effective.toolAuthorization).toEqual({
       mode: 'static',
@@ -170,7 +170,7 @@ describe('Salesko-shaped CLI config sets isolation and static auto from the file
   });
 
   it('builds the Grok adapter from the file alone when runtimeAllowlist lists grok', async () => {
-    const versionPolicy = { qualifiedVersion: '0.2.3', unqualified: 'warn' as const, block: [{ kind: 'exact' as const, version: '0.2.1' }] };
+    const versionPolicy = { minimumVersion: '1.0.100', block: [{ kind: 'exact' as const, version: '1.0.101' }] };
     const { file } = await salesko((input) => {
       input.runtimeAllowlist = ['grok'];
       input.runtimes = { grok: { compatInstructions: 'disabled', agentUserMcpServers: 'excluded', agentUserContext: 'excluded', versionPolicy } };

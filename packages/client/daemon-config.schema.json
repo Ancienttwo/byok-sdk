@@ -848,97 +848,9 @@
             "versionPolicy": {
               "type": "object",
               "properties": {
-                "qualifiedVersion": {
+                "minimumVersion": {
                   "type": "string",
-                  "description": "The normalized token this SDK was qualified against, for example `0.160.0`."
-                },
-                "unqualified": {
-                  "enum": [
-                    "allow",
-                    "block",
-                    "warn"
-                  ],
-                  "description": "What an unmatched token means. A descriptor default may not use `block`; only a Host layer may."
-                },
-                "allow": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "description": "Explicitly known-good versions outside the qualified range."
-                },
-                "warn": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "description": "Versions that must stay a warning even where `unqualified` is `allow`."
+                  "description": "The lowest normalized semver token accepted, for example `0.174.0`; any token >= this is accepted unless listed in `block`."
                 },
                 "block": {
                   "type": "array",
@@ -978,12 +890,11 @@
                       }
                     ]
                   },
-                  "description": "Versions this Host refuses before claim. Host layer only."
+                  "description": "Known-bad releases this Host refuses before claim. Host layer only."
                 }
               },
               "required": [
-                "qualifiedVersion",
-                "unqualified"
+                "minimumVersion"
               ],
               "additionalProperties": false,
               "description": "A complete version policy that replaces the adapter default wholesale; `block` is allowed here because it is Host configuration (#1103)."
@@ -1064,97 +975,9 @@
             "versionPolicy": {
               "type": "object",
               "properties": {
-                "qualifiedVersion": {
+                "minimumVersion": {
                   "type": "string",
-                  "description": "The normalized token this SDK was qualified against, for example `0.160.0`."
-                },
-                "unqualified": {
-                  "enum": [
-                    "allow",
-                    "block",
-                    "warn"
-                  ],
-                  "description": "What an unmatched token means. A descriptor default may not use `block`; only a Host layer may."
-                },
-                "allow": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "description": "Explicitly known-good versions outside the qualified range."
-                },
-                "warn": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "description": "Versions that must stay a warning even where `unqualified` is `allow`."
+                  "description": "The lowest normalized semver token accepted, for example `0.174.0`; any token >= this is accepted unless listed in `block`."
                 },
                 "block": {
                   "type": "array",
@@ -1194,12 +1017,11 @@
                       }
                     ]
                   },
-                  "description": "Versions this Host refuses before claim. Host layer only."
+                  "description": "Known-bad releases this Host refuses before claim. Host layer only."
                 }
               },
               "required": [
-                "qualifiedVersion",
-                "unqualified"
+                "minimumVersion"
               ],
               "additionalProperties": false,
               "description": "A complete version policy that replaces the adapter default wholesale; `block` is allowed here because it is Host configuration (#1103)."
@@ -1271,97 +1093,9 @@
             "versionPolicy": {
               "type": "object",
               "properties": {
-                "qualifiedVersion": {
+                "minimumVersion": {
                   "type": "string",
-                  "description": "The normalized token this SDK was qualified against, for example `0.160.0`."
-                },
-                "unqualified": {
-                  "enum": [
-                    "allow",
-                    "block",
-                    "warn"
-                  ],
-                  "description": "What an unmatched token means. A descriptor default may not use `block`; only a Host layer may."
-                },
-                "allow": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "description": "Explicitly known-good versions outside the qualified range."
-                },
-                "warn": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "description": "Versions that must stay a warning even where `unqualified` is `allow`."
+                  "description": "The lowest normalized semver token accepted, for example `0.174.0`; any token >= this is accepted unless listed in `block`."
                 },
                 "block": {
                   "type": "array",
@@ -1401,12 +1135,11 @@
                       }
                     ]
                   },
-                  "description": "Versions this Host refuses before claim. Host layer only."
+                  "description": "Known-bad releases this Host refuses before claim. Host layer only."
                 }
               },
               "required": [
-                "qualifiedVersion",
-                "unqualified"
+                "minimumVersion"
               ],
               "additionalProperties": false,
               "description": "A complete version policy that replaces the adapter default wholesale; `block` is allowed here because it is Host configuration (#1103)."
@@ -1485,97 +1218,9 @@
             "versionPolicy": {
               "type": "object",
               "properties": {
-                "qualifiedVersion": {
+                "minimumVersion": {
                   "type": "string",
-                  "description": "The normalized token this SDK was qualified against, for example `0.160.0`."
-                },
-                "unqualified": {
-                  "enum": [
-                    "allow",
-                    "block",
-                    "warn"
-                  ],
-                  "description": "What an unmatched token means. A descriptor default may not use `block`; only a Host layer may."
-                },
-                "allow": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "description": "Explicitly known-good versions outside the qualified range."
-                },
-                "warn": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "description": "Versions that must stay a warning even where `unqualified` is `allow`."
+                  "description": "The lowest normalized semver token accepted, for example `0.174.0`; any token >= this is accepted unless listed in `block`."
                 },
                 "block": {
                   "type": "array",
@@ -1615,12 +1260,11 @@
                       }
                     ]
                   },
-                  "description": "Versions this Host refuses before claim. Host layer only."
+                  "description": "Known-bad releases this Host refuses before claim. Host layer only."
                 }
               },
               "required": [
-                "qualifiedVersion",
-                "unqualified"
+                "minimumVersion"
               ],
               "additionalProperties": false,
               "description": "A complete version policy that replaces the adapter default wholesale; `block` is allowed here because it is Host configuration (#1103)."
@@ -1694,97 +1338,9 @@
             "versionPolicy": {
               "type": "object",
               "properties": {
-                "qualifiedVersion": {
+                "minimumVersion": {
                   "type": "string",
-                  "description": "The normalized token this SDK was qualified against, for example `0.160.0`."
-                },
-                "unqualified": {
-                  "enum": [
-                    "allow",
-                    "block",
-                    "warn"
-                  ],
-                  "description": "What an unmatched token means. A descriptor default may not use `block`; only a Host layer may."
-                },
-                "allow": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "description": "Explicitly known-good versions outside the qualified range."
-                },
-                "warn": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "description": "Versions that must stay a warning even where `unqualified` is `allow`."
+                  "description": "The lowest normalized semver token accepted, for example `0.174.0`; any token >= this is accepted unless listed in `block`."
                 },
                 "block": {
                   "type": "array",
@@ -1824,12 +1380,11 @@
                       }
                     ]
                   },
-                  "description": "Versions this Host refuses before claim. Host layer only."
+                  "description": "Known-bad releases this Host refuses before claim. Host layer only."
                 }
               },
               "required": [
-                "qualifiedVersion",
-                "unqualified"
+                "minimumVersion"
               ],
               "additionalProperties": false
             },
@@ -1895,97 +1450,9 @@
             "versionPolicy": {
               "type": "object",
               "properties": {
-                "qualifiedVersion": {
+                "minimumVersion": {
                   "type": "string",
-                  "description": "The normalized token this SDK was qualified against, for example `0.160.0`."
-                },
-                "unqualified": {
-                  "enum": [
-                    "allow",
-                    "block",
-                    "warn"
-                  ],
-                  "description": "What an unmatched token means. A descriptor default may not use `block`; only a Host layer may."
-                },
-                "allow": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "description": "Explicitly known-good versions outside the qualified range."
-                },
-                "warn": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "description": "Versions that must stay a warning even where `unqualified` is `allow`."
+                  "description": "The lowest normalized semver token accepted, for example `0.174.0`; any token >= this is accepted unless listed in `block`."
                 },
                 "block": {
                   "type": "array",
@@ -2025,12 +1492,11 @@
                       }
                     ]
                   },
-                  "description": "Versions this Host refuses before claim. Host layer only."
+                  "description": "Known-bad releases this Host refuses before claim. Host layer only."
                 }
               },
               "required": [
-                "qualifiedVersion",
-                "unqualified"
+                "minimumVersion"
               ],
               "additionalProperties": false
             },
@@ -2100,97 +1566,9 @@
             "versionPolicy": {
               "type": "object",
               "properties": {
-                "qualifiedVersion": {
+                "minimumVersion": {
                   "type": "string",
-                  "description": "The normalized token this SDK was qualified against, for example `0.160.0`."
-                },
-                "unqualified": {
-                  "enum": [
-                    "allow",
-                    "block",
-                    "warn"
-                  ],
-                  "description": "What an unmatched token means. A descriptor default may not use `block`; only a Host layer may."
-                },
-                "allow": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "description": "Explicitly known-good versions outside the qualified range."
-                },
-                "warn": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "description": "Versions that must stay a warning even where `unqualified` is `allow`."
+                  "description": "The lowest normalized semver token accepted, for example `0.174.0`; any token >= this is accepted unless listed in `block`."
                 },
                 "block": {
                   "type": "array",
@@ -2230,12 +1608,11 @@
                       }
                     ]
                   },
-                  "description": "Versions this Host refuses before claim. Host layer only."
+                  "description": "Known-bad releases this Host refuses before claim. Host layer only."
                 }
               },
               "required": [
-                "qualifiedVersion",
-                "unqualified"
+                "minimumVersion"
               ],
               "additionalProperties": false,
               "description": "A complete version policy that replaces the adapter default wholesale; `block` is allowed here because it is Host configuration (#1103)."

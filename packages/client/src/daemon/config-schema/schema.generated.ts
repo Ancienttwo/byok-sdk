@@ -804,93 +804,8 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
             "versionPolicy": {
               "type": "object",
               "properties": {
-                "qualifiedVersion": {
+                "minimumVersion": {
                   "type": "string"
-                },
-                "unqualified": {
-                  "enum": [
-                    "allow",
-                    "block",
-                    "warn"
-                  ]
-                },
-                "allow": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  }
-                },
-                "warn": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  }
                 },
                 "block": {
                   "type": "array",
@@ -933,8 +848,7 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
                 }
               },
               "required": [
-                "qualifiedVersion",
-                "unqualified"
+                "minimumVersion"
               ],
               "additionalProperties": false
             },
@@ -1009,93 +923,8 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
             "versionPolicy": {
               "type": "object",
               "properties": {
-                "qualifiedVersion": {
+                "minimumVersion": {
                   "type": "string"
-                },
-                "unqualified": {
-                  "enum": [
-                    "allow",
-                    "block",
-                    "warn"
-                  ]
-                },
-                "allow": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  }
-                },
-                "warn": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  }
                 },
                 "block": {
                   "type": "array",
@@ -1138,8 +967,7 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
                 }
               },
               "required": [
-                "qualifiedVersion",
-                "unqualified"
+                "minimumVersion"
               ],
               "additionalProperties": false
             },
@@ -1207,93 +1035,8 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
             "versionPolicy": {
               "type": "object",
               "properties": {
-                "qualifiedVersion": {
+                "minimumVersion": {
                   "type": "string"
-                },
-                "unqualified": {
-                  "enum": [
-                    "allow",
-                    "block",
-                    "warn"
-                  ]
-                },
-                "allow": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  }
-                },
-                "warn": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  }
                 },
                 "block": {
                   "type": "array",
@@ -1336,8 +1079,7 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
                 }
               },
               "required": [
-                "qualifiedVersion",
-                "unqualified"
+                "minimumVersion"
               ],
               "additionalProperties": false
             },
@@ -1411,93 +1153,8 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
             "versionPolicy": {
               "type": "object",
               "properties": {
-                "qualifiedVersion": {
+                "minimumVersion": {
                   "type": "string"
-                },
-                "unqualified": {
-                  "enum": [
-                    "allow",
-                    "block",
-                    "warn"
-                  ]
-                },
-                "allow": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  }
-                },
-                "warn": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  }
                 },
                 "block": {
                   "type": "array",
@@ -1540,8 +1197,7 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
                 }
               },
               "required": [
-                "qualifiedVersion",
-                "unqualified"
+                "minimumVersion"
               ],
               "additionalProperties": false
             },
@@ -1610,93 +1266,8 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
             "versionPolicy": {
               "type": "object",
               "properties": {
-                "qualifiedVersion": {
+                "minimumVersion": {
                   "type": "string"
-                },
-                "unqualified": {
-                  "enum": [
-                    "allow",
-                    "block",
-                    "warn"
-                  ]
-                },
-                "allow": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  }
-                },
-                "warn": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  }
                 },
                 "block": {
                   "type": "array",
@@ -1739,8 +1310,7 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
                 }
               },
               "required": [
-                "qualifiedVersion",
-                "unqualified"
+                "minimumVersion"
               ],
               "additionalProperties": false
             },
@@ -1802,93 +1372,8 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
             "versionPolicy": {
               "type": "object",
               "properties": {
-                "qualifiedVersion": {
+                "minimumVersion": {
                   "type": "string"
-                },
-                "unqualified": {
-                  "enum": [
-                    "allow",
-                    "block",
-                    "warn"
-                  ]
-                },
-                "allow": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  }
-                },
-                "warn": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  }
                 },
                 "block": {
                   "type": "array",
@@ -1931,8 +1416,7 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
                 }
               },
               "required": [
-                "qualifiedVersion",
-                "unqualified"
+                "minimumVersion"
               ],
               "additionalProperties": false
             },
@@ -1998,93 +1482,8 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
             "versionPolicy": {
               "type": "object",
               "properties": {
-                "qualifiedVersion": {
+                "minimumVersion": {
                   "type": "string"
-                },
-                "unqualified": {
-                  "enum": [
-                    "allow",
-                    "block",
-                    "warn"
-                  ]
-                },
-                "allow": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  }
-                },
-                "warn": {
-                  "type": "array",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "exact"
-                          },
-                          "version": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "version"
-                        ],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "const": "prefix"
-                          },
-                          "prefix": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "prefix"
-                        ],
-                        "additionalProperties": false
-                      }
-                    ]
-                  }
                 },
                 "block": {
                   "type": "array",
@@ -2127,8 +1526,7 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
                 }
               },
               "required": [
-                "qualifiedVersion",
-                "unqualified"
+                "minimumVersion"
               ],
               "additionalProperties": false
             },

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
-import { isQualifiedCodexVersion, QUALIFIED_CODEX_VERSION } from '../adapters/codex/codex-version.js';
+import { meetsMinimumCodexVersion, MINIMUM_CODEX_VERSION } from '../adapters/codex/codex-version.js';
 import { decodeTeamMemberContext, type TeamMemberLease } from '../daemon/team-workspace.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -74,9 +74,9 @@ export function codexTeamNotification(workspaceId: string, throughSeq: number): 
 }
 
 /**
- * The native queue receipt contract was qualified against
- * `QUALIFIED_CODEX_VERSION`. Another version only warns: the receipt parser
- * below still fails closed if the receipt shape changed.
+ * The native queue receipt contract expects at least `MINIMUM_CODEX_VERSION`.
+ * A version below the minimum only warns here: the receipt parser below still
+ * fails closed if the receipt shape changed.
  */
 export async function preflightCodexRelay(
   codexBin: string,
@@ -88,8 +88,8 @@ export async function preflightCodexRelay(
     execFile(codexBin, ['--version'], { timeout: 10_000, maxBuffer: 1024, signal }, (error, stdout) => {
       if (error) { reject(new Error('team relay could not run codex --version')); return; }
       const version = stdout.trim().replace(/[\r\n\t]/g, ' ').slice(0, 256);
-      if (!isQualifiedCodexVersion(version)) {
-        warn(`team relay: ${JSON.stringify(version)} is not the qualified codex-cli ${QUALIFIED_CODEX_VERSION}; continuing`);
+      if (!meetsMinimumCodexVersion(version)) {
+        warn(`team relay: ${JSON.stringify(version)} is below minimum codex-cli ${MINIMUM_CODEX_VERSION}; continuing`);
       }
       resolve(version);
     });

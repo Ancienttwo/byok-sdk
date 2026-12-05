@@ -70,39 +70,31 @@ export type { AgentEgressPolicy } from '@byok-sdk/protocol';
 export const RUNTIME_DETECTION_FAILURE_KINDS = ['not-found', 'not-executable', 'timeout', 'probe-failed', 'refused'] as const;
 
 /**
- * One version predicate (#1103). Only an exact token or a component-boundary
- * prefix: no range, no minimum/maximum, no regular expression and no semver
- * dependency, so the policy can never become a second version comparator.
+ * One version predicate (#1103, #2772) for Host-configured known-bad release
+ * blocks. Exact token or component-boundary prefix only.
  */
 export type RuntimeVersionSpec =
   | { readonly kind: 'exact'; readonly version: string }
   | { readonly kind: 'prefix'; readonly prefix: string };
 
 /**
- * Pure, serializable version policy (#1103). The descriptor default and the
+ * Pure, serializable version policy (#2772). The descriptor default and the
  * Host policy (the adapter option; `createDaemon` passes
  * `DaemonConfig.runtimes.<id>.versionPolicy` as that option) are complete
  * objects that replace one another wholesale through
  * `resolveRuntimeVersionPolicy`; a field is never merged across them.
  */
 export interface RuntimeVersionPolicy {
-  /** The normalized token this SDK was qualified against, for example `0.160.0`. */
-  readonly qualifiedVersion: string;
-  /** What an unmatched token means. A descriptor default may not use `block`; only a Host layer may. */
-  readonly unqualified: 'allow' | 'warn' | 'block';
-  /** Explicitly known-good versions outside the qualified range. */
-  readonly allow?: readonly RuntimeVersionSpec[];
-  /** Versions that must stay a warning even where `unqualified` is `allow`. */
-  readonly warn?: readonly RuntimeVersionSpec[];
-  /** Versions this Host refuses before claim. Host layer only. */
+  /** The lowest normalized semver token accepted, for example `0.174.0`; any token >= this is accepted unless listed in `block`. */
+  readonly minimumVersion: string;
+  /** Known-bad releases this Host refuses before claim. Host layer only. */
   readonly block?: readonly RuntimeVersionSpec[];
 }
 
-/** The one policy verdict for an installed runtime token (#1103). `matched` names the spec that decided a non-qualified verdict. */
+/** The one policy verdict for an installed runtime token (#2772). `matched` names the block spec, `<${minimumVersion}`, or `'unreadable'`. */
 export type RuntimeVersionVerdict =
-  | { readonly state: 'allow'; readonly qualifiedVersion: string; readonly matched?: string }
-  | { readonly state: 'warn'; readonly qualifiedVersion: string; readonly matched?: string }
-  | { readonly state: 'block'; readonly qualifiedVersion: string; readonly matched: string };
+  | { readonly state: 'allow'; readonly minimumVersion: string }
+  | { readonly state: 'block'; readonly minimumVersion: string; readonly matched: string };
 
 /**
  * Who chose the runtime executable (#1103 O10): `config` the adapter's Host
@@ -131,8 +123,8 @@ export type RuntimeDetectResult =
     readonly executableSource?: RuntimeExecutableSource;
   }
   | { readonly kind: Exclude<typeof RUNTIME_DETECTION_FAILURE_KINDS[number], 'refused'> }
-  | { readonly kind: 'refused'; readonly reason: Exclude<RuntimeDetectionRefusalReason, 'runtime_environment_unavailable' | 'acp_unavailable'> }
-  | { readonly kind: 'refused'; readonly reason: 'acp_unavailable'; readonly unsupportedVersion?: RuntimeUnsupportedVersion }
+  | { readonly kind: 'refused'; readonly reason: Exclude<RuntimeDetectionRefusalReason, 'runtime_environment_unavailable' | 'version_unsupported'> }
+  | { readonly kind: 'refused'; readonly reason: 'version_unsupported'; readonly unsupportedVersion?: RuntimeUnsupportedVersion }
   | { readonly kind: 'refused'; readonly reason: 'runtime_environment_unavailable'; readonly code: ServiceEnvironmentUnavailableCode };
 
 /**
@@ -140,8 +132,9 @@ export type RuntimeDetectResult =
  * `platform_unsupported`: the host platform is not in {@link RuntimeAdapterDescriptor.platforms}; no probe ran.
  * `runtime_environment_unavailable`: the login-shell capture or, on win32, the logon registry read failed (`code`), so the runtime has no environment to start in (#1095, #1317).
  * `agent_user_context_unavailable`: the adapter has `agentUserContext: 'excluded'` and this account may not create the symbolic links its SDK-owned runtime home needs (win32 without Developer Mode or an administrator daemon, #2241). Every task of the runtime is refused on this device, Agent task or not.
+ * `version_unsupported`: the installed runtime is below the effective minimum version (#2772).
  */
-export type RuntimeDetectionRefusalReason = 'app_server_unavailable' | 'acp_unavailable' | 'platform_unsupported' | 'runtime_environment_unavailable' | 'agent_user_context_unavailable';
+export type RuntimeDetectionRefusalReason = 'app_server_unavailable' | 'acp_unavailable' | 'platform_unsupported' | 'runtime_environment_unavailable' | 'agent_user_context_unavailable' | 'version_unsupported';
 
 /**
  * Each `true` is a guarantee the runtime contract suite checks; `false` means
