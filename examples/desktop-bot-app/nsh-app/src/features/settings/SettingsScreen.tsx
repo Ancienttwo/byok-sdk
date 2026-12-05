@@ -23,6 +23,7 @@ import { DiagnosticsExportButton } from "../shell/RecoveryPanel.tsx";
 import { AgentsPanel } from "./AgentsPanel.tsx";
 import { DevicePanel } from "./DevicePanel.tsx";
 import { DreamingForm } from "./DreamingForm.tsx";
+import { ExternalOperationsPage } from "./ExternalOperationsPage.tsx";
 import { LanguageSetting } from "./LanguageSetting.tsx";
 import { McpPanel } from "./McpPanel.tsx";
 import { PriceConventionSetting } from "./PriceConventionSetting.tsx";
@@ -291,6 +292,12 @@ export function SettingsScreen(props: SettingsScreenProps) {
       <If when={props.page === "mcp"}>
         <View testID="settings-page-mcp" class="gap-6">
           <McpPanel />
+        </View>
+      </If>
+
+      <If when={props.page === "effects"}>
+        <View testID="settings-page-effects" class="gap-6">
+          <ExternalOperationsPage />
         </View>
       </If>
 

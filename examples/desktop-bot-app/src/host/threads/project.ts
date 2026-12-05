@@ -9,6 +9,7 @@ import { botRoutines, threadFacts, type CollaborationState, type Thread, type Tu
 import { delegationThreadId, threadStatus, type ThreadStatusReason } from '@byok-sdk/bot-collaboration/rules';
 import type { LedgerState } from '@byok-sdk/server/execution-core';
 import type { BotRow, TurnRecord } from '../store/types.ts';
+import type { CardActivity } from '../conversation/card-types.ts';
 
 export type ThreadOrigin = Thread['origin'];
 
@@ -27,6 +28,8 @@ export type ThreadReason =
   | { readonly kind: 'question'; readonly question: string }
   /** A pending confirmation card of the thread. */
   | { readonly kind: 'card' }
+  /** A confirmed card of the thread runs (ADR-058 D3): what it does and where, and whether it waits behind another. */
+  | ({ readonly kind: 'action' } & CardActivity)
   /** An open Turn that cannot run: K8's blocked code. */
   | { readonly kind: 'blocked'; readonly code: string }
   /** Its next Turn waits in the Bot's writer queue: what runs first, and how many items are ahead (ADR-057 D2, D4a). */
@@ -110,6 +113,8 @@ export interface ThreadSources {
   readonly times: ReadonlyMap<string, number>;
   /** Pending approvals by Turn id. */
   readonly approvals: ReadonlyMap<string, number>;
+  /** What a running card does and where, for its thread's status (ADR-058 D3); undefined for a card K8 no longer holds. */
+  readonly cardActivity: (cardId: string) => CardActivity | undefined;
 }
 
 const display = (thread: Thread): string | null => thread.origin === 'main' ? null : thread.title;
@@ -190,8 +195,11 @@ export class ThreadIndex {
       }
       case 'scheduled': return { kind: 'scheduled', nextRunAt: reason.nextRunAt };
       case 'watch': return { kind: 'watch', state: reason.state, ...(reason.lastCheckedAt === undefined ? {} : { lastCheckedAt: reason.lastCheckedAt }) };
-      // This Host has no connectors (conversation.ts), so no card of it runs an external action (ADR-058 D4).
-      case 'running': case 'reply': case 'closed': case 'action': return undefined;
+      case 'action': {
+        const activity = this.#sources.cardActivity(reason.cardId);
+        return activity === undefined ? undefined : { kind: 'action', ...activity };
+      }
+      case 'running': case 'reply': case 'closed': return undefined;
     }
   }
 

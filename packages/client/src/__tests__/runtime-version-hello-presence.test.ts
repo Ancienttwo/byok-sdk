@@ -14,7 +14,7 @@ import * as timerDelay from '../util/timer-delay';
 
 const ALLOW = { state: 'allow' as const, qualifiedVersion: '1.4.0' };
 const WARN = { state: 'warn' as const, qualifiedVersion: '1.0.52' };
-const BLOCK = { state: 'block' as const, qualifiedVersion: '0.169.0', matched: '0.16.' };
+const BLOCK = { state: 'block' as const, qualifiedVersion: '0.174.0', matched: '0.16.' };
 
 it('bounds concurrent probes and reports every unavailable executor in scan order', async () => {
   const adapters = Array.from({ length: 64 }, (_, index) => new StubRuntimeAdapter(`test-${index}`));
@@ -80,7 +80,7 @@ describe('conn.hello / presence version-policy and runtime-unavailable projectio
       [
         new StubRuntimeAdapter('pi', { kind: 'available', version: '1.4.0', versionVerdict: ALLOW }),
         new StubRuntimeAdapter('claude', { kind: 'not-found' }),
-        new StubRuntimeAdapter('codex', { kind: 'available', version: '0.169.0', versionVerdict: BLOCK }),
+        new StubRuntimeAdapter('codex', { kind: 'available', version: '0.174.0', versionVerdict: BLOCK }),
         new StubRuntimeAdapter('grok', { kind: 'available', version: '1.0.62', versionVerdict: WARN }),
         new StubRuntimeAdapter('dsh', { kind: 'refused', reason: 'acp_unavailable' }),
         // No policy: the projection must omit the field instead of inventing allow.

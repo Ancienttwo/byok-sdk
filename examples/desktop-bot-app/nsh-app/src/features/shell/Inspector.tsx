@@ -21,6 +21,7 @@ import { AutonomySwitch } from "../activity/AutonomySection.tsx";
 import { BotMemorySummary } from "../conversation/BotMemoryPanel.tsx";
 import { BotResourcesSection } from "./BotResources.tsx";
 import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
+import { EffectPreview } from "../effects/EffectPreview.tsx";
 import { NewThread } from "../threads/NewThread.tsx";
 import { ThreadList } from "../threads/ThreadList.tsx";
 
@@ -78,19 +79,13 @@ export function Inspector() {
   );
 }
 
-/** Preview: the open detail panel of a widget or a report, or one line on what shows here. */
+/**
+ * Preview: the open detail panel of a widget or a report; else the shown thread's external operations (DESIGN.md §26),
+ * or one line on what shows here.
+ */
 function PreviewTab() {
   return (
-    <If
-      when={widgetDetailItem()}
-      else={
-        <View class="p-4">
-          <Text testID="inspector-preview-empty" class={cx(captionTextClass(), "text-muted-foreground")}>
-            {t("preview.empty")}
-          </Text>
-        </View>
-      }
-    >
+    <If when={widgetDetailItem()} else={<EffectPreview emptyText={t("preview.empty")} />}>
       {(item) => <WidgetDetailPane item={item()} />}
     </If>
   );

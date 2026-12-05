@@ -16,6 +16,7 @@ import { ReportCard } from "./reports/ReportCard.tsx";
 import { WidgetCard, WidgetDetailSheet } from "./widgets/WidgetCard.tsx";
 import { WorkingRow } from "./WorkCard.tsx";
 import { ThreadCard } from "../threads/ThreadCard.tsx";
+import { ConfirmCard } from "../effects/ConfirmCard.tsx";
 import { refusalText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
 import { createCommand, type Command } from "./command.ts";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
@@ -354,6 +355,8 @@ function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner; forwa
       const item = props.item as () => Item<"report">;
       return <ReportCard item={item()} onOpen={(restoreFocus) => props.owner.expand(item().key, restoreFocus, "report")} />;
     }
+    case "card":
+      return <ConfirmCard item={props.item as () => Item<"card">} />;
   }
 }
 

@@ -1,17 +1,16 @@
 // The license gate of the packaged app (#1499 3.1): every npm package the app
 // ships declares a permissive license. What ships is every package esbuild
-// bundled (main, renderer, Host), Electron itself, and every package copied into
-// resources/host/ (the Pi asset root). A copied file outside those packages fails
+// bundled into the Host and every package copied into resources/host/ (the Pi
+// asset root). A copied file outside those packages fails
 // the gate unless the caller names it as a reviewed file without a package
 // manifest. A reviewed file that carries third-party code names the package it
-// comes from, which joins the inventory; the others are first-party. Chromium's notices
-// ship as electron-builder writes them.
+// comes from, which joins the inventory; the others are first-party.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
-// #1499 3.1's list, plus BlueOak-1.0.0 and Unlicense for the packages Pi and electron-updater ship (joint decision on #1916).
+// #1499 3.1's list, plus BlueOak-1.0.0 and Unlicense for the packages Pi ships (joint decision on #1916).
 // A further permissive OSI-approved id enters by joint decision on the PR that needs it; anything else goes to the owner.
 // Being an allowlist, the gate is also ADR-058 D9's license scan: an AGPL or any other GPL-family package fails the package build.
 const PERMISSIVE = new Set(['MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'ISC', 'BlueOak-1.0.0', 'Unlicense']);

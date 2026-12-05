@@ -12,7 +12,7 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
 
     assert_eq!(contract.schema_version, EXPECTED_SCHEMA_VERSION);
     assert_eq!(contract.bridge_version, EXPECTED_BRIDGE_VERSION);
-    assert_eq!(contract.bridge_version, 15);
+    assert_eq!(contract.bridge_version, 16);
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.loginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.setLoginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.pickFile"));
@@ -64,13 +64,13 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
 fn contract_parser_fails_closed_on_version_schema_and_invariant_drift() {
     let valid = VALID_CONTRACT_JSON.replace("\r\n", "\n");
 
-    let wrong_schema = valid.replace("\"schemaVersion\": 2", "\"schemaVersion\": 1");
+    let wrong_schema = valid.replace("\"schemaVersion\": 3", "\"schemaVersion\": 2");
     assert_ne!(wrong_schema, valid);
     assert_eq!(
         BridgeContract::parse_str(&wrong_schema),
         Err(ContractError::UnsupportedSchemaVersion {
             expected: EXPECTED_SCHEMA_VERSION,
-            actual: 1,
+            actual: 2,
         })
     );
 

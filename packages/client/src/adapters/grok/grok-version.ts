@@ -2,12 +2,12 @@ import type { RuntimeVersionPolicy } from '../../types.js';
 
 /**
  * Grok version policy, as for Codex: the version is read, never gated by
- * default. Grok updates itself, so another version is an advisory. 1.0.97 is
- * the version OAR 0.142.0 accepts for its native ACP contracts, at or above
+ * default. Grok updates itself, so another version is an advisory. 1.0.100 is
+ * the version OAR 0.144.0 accepts for its native ACP contracts, at or above
  * the 1.0.70 that gates Grok's own turns. The runtime contract runs on it, its
  * own-turn case included (docs/adapter-capabilities.md, Grok).
  */
-export const QUALIFIED_GROK_VERSION = '1.0.97';
+export const QUALIFIED_GROK_VERSION = '1.0.100';
 
 /** The adapter's default policy (#1103). A block is Host-only, so none is declared here. */
 export const GROK_VERSION_POLICY: RuntimeVersionPolicy = Object.freeze({

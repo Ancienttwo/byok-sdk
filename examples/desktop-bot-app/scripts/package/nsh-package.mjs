@@ -120,7 +120,7 @@ async function assemble({ root, config, target, platform, signing, runtime, runt
   const layout = packageLayout(platform, config, shellDir);
   const { app, resources, nsh, runner, stem } = layout;
   const receipt = path.join(work, 'cargo-artifacts.json');
-  const icon = path.join(root, 'assets', 'tray', 'tray.png');
+  const icon = path.join(root, 'nsh-app', 'assets', 'tray', 'tray.png');
   const crates = await packageShell({ config, target, out: shellDir, receipt, icon });
   assert.ok(statSync(runner).isFile(), `NSH release executable missing from ${app}`);
   verifyShellMetadata(nsh, config);

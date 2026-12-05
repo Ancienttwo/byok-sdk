@@ -207,6 +207,8 @@ package_out="$(mktemp -d)/package"
 node examples/desktop-bot-app/scripts/nsh.mjs package --out "$package_out"
 
 # 4) 执行打包 smoke 并记录字节数（DMG 作 ad-hoc 签名后测量）
+#    打包 smoke 只查布局、签名、安装包和更新归档，不写凭证，本机可跑。
+#    要写设备凭证的 Host/Pi smoke（nsh-package-host-smoke.mjs）只在 CI 的单独步骤跑（#2747）。
 node examples/desktop-bot-app/scripts/package/nsh-package-smoke.mjs "$package_out"
 du -sk "$package_out/BYOK Bots.app"
 ```

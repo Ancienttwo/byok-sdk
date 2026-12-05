@@ -13,7 +13,7 @@
       "expected": {
         "server-sqlite": "new-path-repair",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "new-path-repair"
       }
     },
@@ -29,7 +29,7 @@
       "expected": {
         "server-sqlite": "new-path-repair",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "new-path-repair"
       }
     },
@@ -45,7 +45,7 @@
       "expected": {
         "server-sqlite": "new-path-repair",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "new-path-repair"
       }
     },
@@ -61,7 +61,7 @@
       "expected": {
         "server-sqlite": "new-path-repair",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "new-path-repair"
       }
     },
@@ -77,7 +77,7 @@
       "expected": {
         "server-sqlite": "new-path-repair",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "new-path-repair"
       }
     },
@@ -93,7 +93,7 @@
       "expected": {
         "server-sqlite": "new-path-repair",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "new-path-repair"
       }
     },
@@ -109,7 +109,7 @@
       "expected": {
         "server-sqlite": "new-path-repair",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "new-path-repair"
       }
     },
@@ -125,7 +125,7 @@
       "expected": {
         "server-sqlite": "new-path-repair",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "new-path-repair"
       }
     },
@@ -141,7 +141,7 @@
       "expected": {
         "server-sqlite": "new-path-repair",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "new-path-repair"
       }
     },
@@ -157,7 +157,7 @@
       "expected": {
         "server-sqlite": "new-path-repair",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "new-path-repair"
       }
     },
@@ -173,7 +173,7 @@
       "expected": {
         "server-sqlite": "new-path-repair",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "new-path-repair"
       }
     },
@@ -189,7 +189,7 @@
       "expected": {
         "server-sqlite": "new-path-repair",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "new-path-repair"
       }
     },
@@ -207,7 +207,7 @@
       "expected": {
         "server-sqlite": "new-path-repair",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "new-path-repair",
         "bot-collaboration-ledger": "rejected"
       }
@@ -226,7 +226,7 @@
       "expected": {
         "server-sqlite": "new-path-repair",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "new-path-repair",
         "bot-collaboration-ledger": "rejected"
       }
@@ -245,7 +245,7 @@
       "expected": {
         "server-sqlite": "new-path-repair",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "new-path-repair",
         "bot-collaboration-ledger": "rejected"
       }
@@ -264,7 +264,7 @@
       "expected": {
         "server-sqlite": "new-path-repair",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "new-path-repair",
         "bot-collaboration-ledger": "rejected"
       }
@@ -283,7 +283,7 @@
       "expected": {
         "server-sqlite": "accepted",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "accepted",
         "bot-collaboration-ledger": "rejected"
       }
@@ -302,7 +302,7 @@
       "expected": {
         "server-sqlite": "accepted",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "accepted",
         "bot-collaboration-ledger": "rejected"
       }
@@ -321,7 +321,7 @@
       "expected": {
         "server-sqlite": "accepted",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "accepted",
         "bot-collaboration-ledger": "rejected"
       }
@@ -340,7 +340,7 @@
       "expected": {
         "server-sqlite": "accepted",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "accepted",
         "bot-collaboration-ledger": "rejected"
       }
@@ -359,7 +359,7 @@
       "expected": {
         "server-sqlite": "accepted",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "accepted",
         "bot-collaboration-ledger": "rejected"
       }
@@ -378,7 +378,7 @@
       "expected": {
         "server-sqlite": "accepted",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "accepted",
         "bot-collaboration-ledger": "rejected"
       }
@@ -397,25 +397,28 @@
       "expected": {
         "server-sqlite": "accepted",
         "client-journal": "accepted",
-        "pi-durable": "accepted",
+        "pi-durable": "rejected",
         "keys-profile-store": "accepted",
         "bot-collaboration-ledger": "rejected"
       }
     },
     "main": {
-      "source": "workspace at 332d54dd2b89c841abb1358f94d62b4f92c83e30",
-      "piDurable": "1.4.0",
+      "source": "workspace at 7e207b7b745f240aea25e0642afcb3438f40d86e",
+      "piDurable": "1.8.0",
+      "ledgerTenant": "store-fixture",
       "stores": {
         "server-sqlite": "main/server-sqlite.db",
         "client-journal": "main/daemon-store/daemon.db",
         "pi-durable": "main/daemon-store/durable-replicas/fixture/durable-fixture.sqlite",
-        "keys-profile-store": "main/keys-profile-store.db"
+        "keys-profile-store": "main/keys-profile-store.db",
+        "bot-collaboration-ledger": "main/bot-collaboration-ledger.sqlite"
       },
       "expected": {
-        "server-sqlite": "new-path-repair",
+        "server-sqlite": "accepted",
         "client-journal": "accepted",
         "pi-durable": "accepted",
-        "keys-profile-store": "new-path-repair"
+        "keys-profile-store": "accepted",
+        "bot-collaboration-ledger": "accepted"
       }
     }
   }

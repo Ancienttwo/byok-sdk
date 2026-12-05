@@ -2,11 +2,19 @@
 
 This checklist starts after the published 0.48.0 release. Hosts on an earlier
 release first follow the [0.48.0 checklist](host-upgrade-0.48.0.md) and its predecessors.
+AiphaBee follows the [0.49.0 AiphaBee checklist](host-upgrade-0.49.0-aiphabee.md) for the Board > Bot > Thread work (#2707): threads, `bot-turn-outcome.v2`, `K8_FORMAT = 6`, watches, the two-phase connector and per-Bot file scope.
 
 ## OAR 0.142.0 (#2660)
 
 - Remove `allowPrintMode` from `AgyAdapter.accountUsage()` and `RuntimeAdapter.accountUsage()` calls and from `runtimes.usage` control requests. Use `RuntimeReadOptions` where code named `RuntimeAccountUsageOptions`. Antigravity quota reads no longer need an opt-in, and `print_mode_disabled` is no longer returned. The SDK-owned reader first runs `agy models`. It returns `reauth_required` when agy reports a signed-out account, and runs `/usage` only after a confirmed login. A `runtimes.usage` request that still sends `allowPrintMode` fails with `bad_request`. agy runs in the SDK-owned home, so these commands do not start the stdio MCP servers in the user's own `~/.gemini/config/mcp_config.json`.
-- Antigravity CLI 1.5.20 and Grok CLI 1.0.97 are the qualified versions. Update to clear the default advisory for an older supported version.
+
+## OAR 0.144.0 and Pi 1.8.0 (#2748)
+
+- **Durable replicas are refused.** pi-durable 1.8.0 writes SQLite schema 3. A durable replica written by 0.48.x or earlier holds schema 2 and is refused at open with `DurableReplicaFormatError` (`DURABLE_REPLICA_FORMAT`); `byok-agent upgrade check --store` reports it `rejected`. The file is left unchanged and is not migrated. Replicas are per execution, so settle or abandon in-flight durable Pi executions before upgrading, then remove the refused replicas under `<storeDir>/durable-replicas/`.
+- **Pi 1.8.0 closure.** Re-prepare Pi inputs bound to the 1.7.0 closure; they decline with `preparation_runtime_identity_mismatch`. Rebind Host accounting rulings to the new runtime identity string to avoid `accounting_policy_inapplicable`.
+- **Keys catalog.** The pinned keys catalog follows pi-ai 1.8.0 and drops 69 model IDs, among them `anthropic/claude-sonnet-4-5`, `anthropic/claude-sonnet-4-5-20250929`, `openrouter/google/gemini-2.5-pro`, `openrouter/google/gemini-2.5-flash` and `opencode-go/kimi-k2.7-code`. Review `ModelRoutePolicy.default_models` and saved profiles against `PI_MODEL_CATALOG` and select replacements.
+- **Qualified native CLIs.** Claude Code 2.1.336, Codex 0.174.0, Antigravity CLI 1.5.22 and Grok CLI 1.0.100 are the qualified versions, the `accepted` versions of OAR 0.144.0. Update Codex, Antigravity and Grok to clear the default advisory for an older version.
+- **OpenCode temporary directory.** When the configured `TMPDIR` is missing, the OpenCode prompt configuration directory (vendored OAR `privateTempDir`) creates it; when it is unusable on POSIX it falls back to `/tmp` and write one `[oar] privateTempDir: ...` line to the daemon's stderr per directory and error.
 
 ## Default agy detection (#2738)
 

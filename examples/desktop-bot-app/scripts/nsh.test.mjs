@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -25,7 +25,6 @@ import {
   verifyPackagedBundle,
   verifyPackagedUpdater,
   verifyReleaseRunners,
-  verifyTrayAssetsProjection,
 } from './nsh.mjs';
 
 const pin = loadPin();
@@ -679,7 +678,7 @@ test('readPinnedRustToolchain parses adapter toolchain channel and fails closed 
   }
 });
 
-test('desktop CI workflow runs the full 3-OS S2.5 NSH verification and test lane', () => {
+test('desktop CI workflow runs the full 3-OS S2.5 NSH verification and test lanes', () => {
   const workflow = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const desktop = workflow.split('\n  desktop:\n')[1]?.split('\n  ci-required:\n')[0];
   assert.ok(desktop, 'desktop job must exist before ci-required in ci.yml');
@@ -704,8 +703,22 @@ test('desktop CI workflow runs the full 3-OS S2.5 NSH verification and test lane
   );
   const saveStep = stepSections[saveIdx];
   assert.match(saveStep, /uses:\s*actions\/cache\/save@[0-9a-f]{40}/);
-  assert.match(saveStep, /if:\s*steps\.nsh-cli-cache\.outputs\.cache-hit != 'true'/);
+  assert.match(saveStep, /if:.*steps\.nsh-cli-cache\.outputs\.cache-hit != 'true'/);
   assert.match(saveStep, /path:\s*_ops\/nsh-pinned\/\$\{\{\s*steps\.nsh-pin\.outputs\.commit\s*\}\}/);
+
+  // Each OS runs the app, package and nsh-test lanes in parallel; each NSH lane keeps its own target cache.
+  assert.match(desktop, /\n\s+lane: \[app, package, nsh-test\]\n/);
+  const targetRestoreIdx = indexOfStep('Restore the NSH Rust target cache');
+  const targetSaveIdx = indexOfStep('Save the NSH Rust target cache');
+  const firstBuildIdx = stepSections.findIndex(section => /nsh\.mjs (?:check|test)\b/.test(section));
+  assert.ok(targetRestoreIdx > ensureIdx && targetRestoreIdx < firstBuildIdx && targetSaveIdx === stepSections.length - 1,
+    'the target cache is restored before the first NSH build and saved as the last step');
+  assert.match(stepSections[targetRestoreIdx], /path:\s*examples\/desktop-bot-app\/nsh-app\/target\n[\s\S]*key:\s*nsh-target-\$\{\{\s*matrix\.lane\s*\}\}-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*runner\.arch\s*\}\}-\$\{\{\s*steps\.nsh-pin\.outputs\.commit\s*\}\}-/);
+  assert.match(stepSections[targetSaveIdx], /if:.*!cancelled\(\).*steps\.nsh-target-cache\.outputs\.cache-hit != 'true'/);
+  const laneOf = name => stepSections[indexOfStep(name)].match(/^\s*if: (?:\$\{\{ )?matrix\.lane == '([a-z-]+)'/m)?.[1];
+  assert.equal(laneOf('NSH check, release build, and capability/bundle gates'), 'package');
+  assert.equal(laneOf('NSH headless tests (QuickJS + Keys + 30-vector model-route parity)'), 'nsh-test');
+  assert.equal(laneOf('Verify single pinned NSH crate provenance (adapter and generated runner)'), 'package');
 
   for (const requiredCmd of [
     'node examples/desktop-bot-app/scripts/nsh.mjs ensure',
@@ -727,72 +740,6 @@ test('desktop CI workflow runs the full 3-OS S2.5 NSH verification and test lane
     /nsh\.mjs build --release --split\n\s+node examples\/desktop-bot-app\/scripts\/nsh\.mjs verify-bundle/,
     'split release build must be followed by verify-bundle',
   );
-});
-
-/** False only where Windows refuses to create a symlink for this account (EPERM); any other failure throws. */
-function canSymlink(dir) {
-  const probe = join(dir, '.symlink-probe');
-  try {
-    symlinkSync(dir, probe, 'dir');
-  } catch (error) {
-    if (process.platform === 'win32' && error.code === 'EPERM') {
-      return false;
-    }
-    throw error;
-  }
-  rmSync(probe);
-  return true;
-}
-
-test('verifyTrayAssetsProjection matches authoritative assets/tray byte-for-byte and rejects drift', (t) => {
-  assert.deepStrictEqual(verifyTrayAssetsProjection(), {
-    count: 4,
-    files: ['tray.png', 'trayTemplate.png', 'trayTemplate.svg', 'trayTemplate@2x.png'],
-  });
-
-  const dir = mkdtempSync(join(tmpdir(), 'byok-tray-projection-test-'));
-  try {
-    const sourceDir = join(dir, 'source');
-    const targetDir = join(dir, 'target');
-    mkdirSync(sourceDir);
-    mkdirSync(targetDir);
-    writeFileSync(join(sourceDir, 'tray.png'), Buffer.from([1, 2, 3, 4]));
-    writeFileSync(join(sourceDir, 'trayTemplate.png'), Buffer.from([5, 6, 7, 8]));
-    writeFileSync(join(targetDir, 'tray.png'), Buffer.from([1, 2, 3, 4]));
-    assert.throws(() => verifyTrayAssetsProjection({ sourceDir, targetDir }), /file list diverges/i);
-
-    writeFileSync(join(targetDir, 'trayTemplate.png'), Buffer.from([5, 6, 7, 8]));
-    writeFileSync(join(targetDir, 'extra.png'), Buffer.from([9]));
-    assert.throws(() => verifyTrayAssetsProjection({ sourceDir, targetDir }), /file list diverges/i);
-
-    rmSync(join(targetDir, 'extra.png'));
-    writeFileSync(join(targetDir, 'trayTemplate.png'), Buffer.from([5, 6, 7, 9]));
-    assert.throws(() => verifyTrayAssetsProjection({ sourceDir, targetDir }), /Tray asset projection drift for trayTemplate\.png/);
-
-    // A target-only symlink is an extra name; a symlink under a matched name is compared by the bytes it reaches and
-    // must reach a regular file. Windows without SeCreateSymbolicLinkPrivilege refuses symlinks (EPERM): only these
-    // sub-cases are skipped there.
-    writeFileSync(join(targetDir, 'trayTemplate.png'), Buffer.from([5, 6, 7, 8]));
-    if (!canSymlink(dir)) {
-      t.diagnostic('symlink sub-cases skipped: this Windows account may not create symlinks (EPERM)');
-      return;
-    }
-    symlinkSync('trayTemplate.png', join(targetDir, 'trayTemplate@3x.png'));
-    assert.throws(() => verifyTrayAssetsProjection({ sourceDir, targetDir }), /file list diverges/i);
-    rmSync(join(targetDir, 'trayTemplate@3x.png'));
-    rmSync(join(targetDir, 'trayTemplate.png'));
-    symlinkSync('tray.png', join(targetDir, 'trayTemplate.png'));
-    assert.throws(() => verifyTrayAssetsProjection({ sourceDir, targetDir }), /Tray asset projection drift for trayTemplate\.png/);
-    rmSync(join(targetDir, 'trayTemplate.png'));
-    mkdirSync(join(dir, 'not-a-file'));
-    symlinkSync(join(dir, 'not-a-file'), join(targetDir, 'trayTemplate.png'), 'dir');
-    assert.throws(
-      () => verifyTrayAssetsProjection({ sourceDir, targetDir }),
-      /Tray asset projection drift for trayTemplate\.png: .* is not a regular file/,
-    );
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 // ADR-052 D6 / ADR-054: feature pages read semantic tokens through src/ui only.

@@ -26,7 +26,7 @@ import * as processTree from '../adapters/process-tree';
 import { observationOf } from './fixtures/mcp-observation';
 import { captureProcessIdentity, expectProcessNotLive } from './support/process-liveness';
 import { CodexProjection } from '../adapters/codex/projection';
-import * as vendoredProjection from '../../vendor/oar/7f685a6/runtimes/codex/projection';
+import * as vendoredProjection from '../../vendor/oar/a62affa/runtimes/codex/projection';
 
 const CODEX_TARGET = { lane: 'harness', harnessId: 'codex', selection: { mode: 'device-default' } } as const;
 const SUBSCRIPTION_TARGET = { lane: 'harness', harnessId: 'codex', selection: { mode: 'subscription', modelId: 'wanted' } } as const;
@@ -101,12 +101,12 @@ describe('Codex persistent app-server adapter', () => {
   it('detects the pinned version, app-server and native auth', async () => {
     expect(await adapter().detect()).toEqual({
       kind: 'available',
-      version: 'codex-cli 0.169.0',
+      version: 'codex-cli 0.174.0',
       authPresent: true,
       sessionCapabilities: { images: true, steer: true },
       executablePath: fixture,
       executableSource: 'config',
-      versionVerdict: { state: 'allow', qualifiedVersion: '0.169.0' },
+      versionVerdict: { state: 'allow', qualifiedVersion: '0.174.0' },
     });
   });
   it('keeps not-logged-in detection honest', async () => {
@@ -150,12 +150,12 @@ describe('Codex persistent app-server adapter', () => {
     // Codex reads MCP tools itself; the daemon takes no tools/list observation for it.
     expect(adapter().descriptor.requiresMcpToolsetToolObservation).not.toBe(true);
   });
-  it.each(['codex-cli 0.161.0', 'codex-cli 1.0.0', 'codex-cli 0.159.1', 'codex-cli 0.169.0-alpha.1', 'codex 0.161.0'])('detect admits unqualified version %j with a warn verdict, never a refusal', async (output) => {
+  it.each(['codex-cli 0.161.0', 'codex-cli 1.0.0', 'codex-cli 0.159.1', 'codex-cli 0.174.0-alpha.1', 'codex 0.161.0'])('detect admits unqualified version %j with a warn verdict, never a refusal', async (output) => {
     vi.stubEnv('FAKE_CODEX_VERSION', output);
     expect(await adapter().detect()).toMatchObject({
       kind: 'available',
       version: output,
-      versionVerdict: { state: 'warn', qualifiedVersion: '0.169.0' },
+      versionVerdict: { state: 'warn', qualifiedVersion: '0.174.0' },
     });
   });
   it.each([
@@ -176,23 +176,23 @@ describe('Codex persistent app-server adapter', () => {
   });
   it('detect admits the qualified version with an allow verdict', async () => {
     expect(await adapter().detect()).toMatchObject({
-      kind: 'available', version: 'codex-cli 0.169.0',
-      versionVerdict: { state: 'allow', qualifiedVersion: '0.169.0' },
+      kind: 'available', version: 'codex-cli 0.174.0',
+      versionVerdict: { state: 'allow', qualifiedVersion: '0.174.0' },
     });
   });
   it('keeps the Host policy as the whole effective descriptor policy, replacing the default', async () => {
     const versionPolicy = {
-      qualifiedVersion: '0.169.0',
+      qualifiedVersion: '0.174.0',
       unqualified: 'allow' as const,
       block: [{ kind: 'exact' as const, version: '0.161.0' }],
     };
     const host = adapter({ versionPolicy });
     expect(host.descriptor.versionPolicy).toEqual(versionPolicy);
     expect(host.descriptor.versionPolicy).not.toHaveProperty('warn');
-    expect(adapter().descriptor.versionPolicy).toEqual({ qualifiedVersion: '0.169.0', unqualified: 'warn' });
+    expect(adapter().descriptor.versionPolicy).toEqual({ qualifiedVersion: '0.174.0', unqualified: 'warn' });
     vi.stubEnv('FAKE_CODEX_VERSION', 'codex-cli 0.161.0');
     expect(await host.detect()).toMatchObject({
-      versionVerdict: { state: 'block', qualifiedVersion: '0.169.0', matched: '0.161.0' },
+      versionVerdict: { state: 'block', qualifiedVersion: '0.174.0', matched: '0.161.0' },
     });
   });
   it.each([
@@ -252,7 +252,7 @@ describe('Codex persistent app-server adapter', () => {
       reason: expect.stringContaining(detail),
     };
     expect(await runtime.prepare({ ...prepareInput(runtime), detected })).toEqual(refusal);
-    expect(await runtime.prepare({ ...prepareInput(runtime), detected: { kind: 'available', version: 'codex-cli 0.169.0' } })).toEqual(refusal);
+    expect(await runtime.prepare({ ...prepareInput(runtime), detected: { kind: 'available', version: 'codex-cli 0.174.0' } })).toEqual(refusal);
   });
   it.each(['codex-cli 0.105.0', 'codex-cli 0.106.0', 'codex-cli development'])(
     'keeps warn-only admission and starts with native interactions unset for %j', async version => {
@@ -342,7 +342,7 @@ describe('Codex persistent app-server adapter', () => {
     if (detected.kind !== 'available') throw new Error('fixture codex is unavailable');
     expect(await probes()).toEqual(['--version', 'app-server --help']);
     expect(await runtime.prepare({ ...prepareInput(runtime), detected }))
-      .toMatchObject({ kind: 'prepared', detected: { version: 'codex-cli 0.169.0' } });
+      .toMatchObject({ kind: 'prepared', detected: { version: 'codex-cli 0.174.0' } });
     expect(await probes()).toEqual([]);
     // One observation serves one prepare(): the same object again probes afresh.
     expect(await runtime.prepare({ ...prepareInput(runtime), detected })).toMatchObject({ kind: 'prepared' });
@@ -360,9 +360,9 @@ describe('Codex persistent app-server adapter', () => {
     }
     // A forged observation cannot skip the version floor a fresh probe applies.
     vi.stubEnv('FAKE_CODEX_VERSION', 'codex-cli 0.47.0');
-    expect(await runtime.prepare({ ...prepareInput(runtime), requiredToolsetIds: ['receipt'], detected: { kind: 'available', version: 'codex-cli 0.169.0' } }))
+    expect(await runtime.prepare({ ...prepareInput(runtime), requiredToolsetIds: ['receipt'], detected: { kind: 'available', version: 'codex-cli 0.174.0' } }))
       .toMatchObject({ kind: 'reject', reason: expect.stringContaining('codex_mcp_tool_allowlist_unsupported') });
-    vi.stubEnv('FAKE_CODEX_VERSION', 'codex-cli 0.169.0');
+    vi.stubEnv('FAKE_CODEX_VERSION', 'codex-cli 0.174.0');
     await probes();
     expect(await runtime.prepare(prepareInput(runtime))).toMatchObject({ kind: 'prepared' });
     expect(await probes()).toEqual(['--version', 'app-server --help']);
