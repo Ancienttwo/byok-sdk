@@ -101,6 +101,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     agentHomes: agentHomesDir(context), checkToolsets: (ids, revision) => toolsets.checkBotToolsets(ids, revision),
     pendingApprovals: () => context.tasks.approvals(), archived: botId => effects.botArchived(botId), queuedCards: () => effects.queuedCards(),
     hasResources: botId => resources.has(botId),
+    watchFacts: watches ? () => watches.facts() : undefined,
   });
   context.tasks.bindOwners(() => conversation.taskOwners());
   const unsubscribe = context.profiles.subscribe(async profiles => {
