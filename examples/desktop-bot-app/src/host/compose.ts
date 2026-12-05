@@ -194,6 +194,9 @@ function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'p
     // K8 projects each Bot's persona into its Agent home; without it no Bot becomes ready.
     agentHome: { hostStorageRoot: options.hostStorageRoot, projection: createBotPersonaProjection() },
     agentEgress: { policy: AGENT_EGRESS_POLICY },
+    // Bots run `all` unless they have resources (#2713): then their file scope runs them `auto`, where every MCP call
+    // asks first. The Host's own widget toolset is trusted, so it never asks.
+    toolAuthorization: { default: 'all', rules: { allowWithoutAsking: [{ id: 'desktop-widgets', match: { mcpServer: WIDGET_TOOLSET_ID } }] } },
     deviceAssertion: { audiences: [WIDGET_TOOLSET_AUDIENCE] },
     localAgentRelease: { version: options.releaseVersion },
     ...hosting?.daemon,

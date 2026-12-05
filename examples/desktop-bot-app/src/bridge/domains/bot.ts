@@ -5,7 +5,7 @@
 import type { BotAutonomyView } from '../../host/autonomy/view.ts';
 import type { BotMemory } from '../../host/conversation/types.ts';
 import type { SkillRefusal, SkillsSelectionRefusal } from '../../host/settings/types.ts';
-import type { BotProfile } from '../../host/store/types.ts';
+import type { BotProfile, BotResource } from '../../host/store/types.ts';
 import type { BridgeDomain } from '../domain.ts';
 
 export interface SaveBotParams extends Omit<BotProfile, 'dreaming'> {
@@ -25,9 +25,37 @@ export type BotToolsetRefusal = {
 
 export type BotSkillRefusal = SkillsSelectionRefusal | SkillRefusal<'skill_model_unsupported'>;
 
+/** A Bot that has resources keeps a model that can take them (#2713). */
+export type BotResourceModelRefusal = { readonly ok: false; readonly code: 'resource_model_unsupported'; readonly message: string };
+
+/** #2713: at most this many linked folders and uploaded files per Bot, and this many bytes per uploaded file. */
+export const BOT_FOLDERS_MAX = 16;
+export const BOT_FILES_MAX = 64;
+export const BOT_FILE_MAX_BYTES = 25 * 1024 * 1024;
+
+/** One resource as Profile › Workspace shows it: `available` is false when the folder or the copy is gone or replaced. */
+export interface BotResourceView extends BotResource {
+  readonly available: boolean;
+}
+
+/**
+ * A Bot's resources (#2713). `supported` is whether the Bot's model can take them: only a runtime that enforces a file
+ * scope can (Pi), so on another model the list is shown but the Bot cannot use it and nothing can be added.
+ */
+export interface BotResourcesView {
+  readonly supported: boolean;
+  readonly resources: readonly BotResourceView[];
+}
+
+export type BotResourceRefusal = {
+  readonly ok: false;
+  readonly code: 'resource_model_unsupported' | 'resource_path_refused' | 'resource_limit' | 'resource_exists';
+  readonly message: string;
+};
+
 export interface BotMethods {
   /** Creates (under a renderer-made id, reused on retry) or edits a Bot. */
-  'bot.save': { params: SaveBotParams; result: null | BotToolsetRefusal | BotSkillRefusal };
+  'bot.save': { params: SaveBotParams; result: null | BotToolsetRefusal | BotSkillRefusal | BotResourceModelRefusal };
   /** Archives a Bot for good. */
   'bot.archive': { params: { id: string }; result: null };
   /** One Bot's memory: `MEMORY.md` against its limit, its notes and its last dream. Read-only; an unknown Bot is refused. */
@@ -42,10 +70,30 @@ export interface BotMethods {
    * and new threads. It applies to the Bot's next outcomes; a suggestion already recorded is not applied.
    */
   'bot.setAutonomy': { params: { botId: string; autonomy: 'observe' | 'auto' }; result: null };
+  /** #2713: the Bot's linked folders and uploaded files (Profile › Workspace). An unknown or archived Bot is refused. */
+  'bot.resources': { params: { botId: string }; result: BotResourcesView };
+  /**
+   * Links a folder the owner picked, read-only or editable, under a renderer-made id (reused on retry). The Host links
+   * its canonical path; a symbolic link, a folder that is not a directory, or one that holds or lies in this app's own
+   * data is refused. The Bot's file tools reach it from its next Turn.
+   */
+  'bot.linkFolder': { params: { botId: string; resourceId: string; path: string; access: 'read' | 'write' }; result: null | BotResourceRefusal };
+  /**
+   * Copies a file the owner picked into the Bot's files, read-only, under a renderer-made id (reused on retry). A symbolic
+   * link, a file over {@link BOT_FILE_MAX_BYTES} or a name the Bot already has is refused.
+   */
+  'bot.addFile': { params: { botId: string; resourceId: string; path: string }; result: null | BotResourceRefusal };
+  /** Removes a resource; an uploaded file's copy is deleted. Running Turns keep the scope they started with. */
+  'bot.removeResource': { params: { botId: string; resourceId: string }; result: null };
+  /** Lets the Bot edit a linked folder (`write`) or only read it. */
+  'bot.setFolderAccess': { params: { botId: string; resourceId: string; access: 'read' | 'write' }; result: null };
 }
 
 export const BOT_DOMAIN = {
-  renderer: ['bot.save', 'bot.archive', 'bot.memory', 'bot.autonomy', 'bot.setAutonomy'],
+  renderer: [
+    'bot.save', 'bot.archive', 'bot.memory', 'bot.autonomy', 'bot.setAutonomy',
+    'bot.resources', 'bot.linkFolder', 'bot.addFile', 'bot.removeResource', 'bot.setFolderAccess',
+  ],
   main: [],
   shellToHost: [],
 } as const satisfies BridgeDomain<BotMethods>;

@@ -43,6 +43,22 @@ export interface RoomProfile {
   readonly announcement?: string;
 }
 
+/**
+ * One Bot resource (#2713): a linked folder or an uploaded file the Bot's file tools may reach. A folder is the owner's
+ * own directory at its canonical path; a file is the Host's copy in the Bot's files directory and is read-only.
+ */
+export interface BotResource {
+  readonly id: string;
+  readonly kind: 'folder' | 'file';
+  /** The folder's or the uploaded file's own name, for display. */
+  readonly name: string;
+  /** Canonical absolute path: the linked folder, or the Host's copy of the file. */
+  readonly path: string;
+  /** `write` lets the Bot edit a linked folder; a file is always `read`. */
+  readonly access: 'read' | 'write';
+  readonly added: number;
+}
+
 /** A room row: archived rooms included, for the UI. */
 export interface RoomRow extends RoomProfile {
   readonly archived: boolean;

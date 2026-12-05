@@ -20,6 +20,7 @@ import { autonomyOf, wouldDoRows } from '@byok-sdk/bot-collaboration/host-kit';
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
 import { roomIdParam, roomPost, roomProfile, roomSummaries, roomView } from '../rooms/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
+import { BotResources } from '../resources/service.ts';
 import { HostStore, StoreConflictError } from '../store/store.ts';
 import { WidgetService } from '../widgets/service.ts';
 import { Conversation, routineTimeZones } from './conversation.ts';
@@ -63,10 +64,26 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     bots: () => store.bots(),
     active: () => conversation.activeSkillUses(),
   });
+  // #2713: each Bot's resources are its file scope on the daemon, which holds scopes in memory: set them all now.
+  const resources = new BotResources({
+    store, daemon: context.daemon, hostStorageRoot: context.hostStorageRoot,
+    supports: botId => {
+      const model = store.bots().find(bot => bot.id === botId)?.model;
+      return catalog.choices.some(choice => choice.id === model && choice.resources);
+    },
+  });
+  try {
+    resources.applyAll();
+  } catch (error) {
+    await conversation.close();
+    store.close();
+    throw error;
+  }
   const service = new ConversationService({
     conversation, store, server: context.server, brand, models: () => catalog.choices, changed: context.changed,
     agentHomes: agentHomesDir(context), checkToolsets: (ids, revision) => toolsets.checkBotToolsets(ids, revision),
     pendingApprovals: () => context.tasks.approvals(),
+    hasResources: botId => resources.has(botId),
   });
   context.tasks.bindOwners(() => conversation.taskOwners());
   const unsubscribe = context.profiles.subscribe(async profiles => {
@@ -99,7 +116,11 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       'board.view': params => service.view(params),
       // Roster mutations take the toolset lock before the skills lock.
       'bot.save': params => toolsets.exclusive(() => skills.exclusive(check => service.saveBot(params, check))),
-      'bot.archive': params => toolsets.exclusive(() => skills.exclusive(() => service.archiveBot(params))),
+      'bot.archive': params => toolsets.exclusive(() => skills.exclusive(async () => {
+        const result = await service.archiveBot(params);
+        resources.clear((params as { id: string }).id);
+        return result;
+      })),
       'bot.memory': params => service.memory(params),
       'bot.autonomy': params => {
         const botId = typeof params === 'object' && params !== null ? (params as { botId?: unknown }).botId : undefined;
@@ -108,6 +129,27 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         const bot = state.team.bots[botId];
         if (!bot) throw new StoreConflictError(`Unknown Bot ${botId}`);
         return autonomyView(autonomyOf(bot), wouldDoRows(state, botId));
+      },
+      'bot.resources': params => resources.view(params),
+      'bot.linkFolder': async params => {
+        const result = await resources.linkFolder(params);
+        service.changed();
+        return result;
+      },
+      'bot.addFile': async params => {
+        const result = await resources.addFile(params);
+        service.changed();
+        return result;
+      },
+      'bot.removeResource': async params => {
+        const result = await resources.remove(params);
+        service.changed();
+        return result;
+      },
+      'bot.setFolderAccess': async params => {
+        const result = await resources.setFolderAccess(params);
+        service.changed();
+        return result;
       },
       'bot.setAutonomy': async params => {
         const { botId, autonomy } = autonomyParams(params);
