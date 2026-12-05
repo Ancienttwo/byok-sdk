@@ -2,7 +2,7 @@ import { describe, expect, open, test } from "nsh/test";
 import type { BoardView } from "../../../../src/host/conversation/types.ts";
 import type { BotView, ConversationItem } from "../../../../src/host/conversation/view.ts";
 import type { ThreadGroup, ThreadStatus, ThreadSummary } from "../../../../src/host/threads/project.ts";
-import { mainId, mainSummary } from "./testkit.ts";
+import { artifactsOf, mainId, mainSummary } from "./testkit.ts";
 
 type Call = { method: string; params: any };
 
@@ -81,7 +81,7 @@ function view(params: { botId: string | null; threadId: string | null }): BoardV
     bot: { botId: params.botId, groups: groups(threads) },
     ...(thread === undefined
       ? {}
-      : { thread: { botId: params.botId, threadId: thread.id, thread, items: items(thread.id), cancellable: [], forwardTargets: [] } }),
+      : { thread: { botId: params.botId, threadId: thread.id, thread, items: items(thread.id), artifacts: artifactsOf(items(thread.id)), cancellable: [], forwardTargets: [] } }),
   };
 }
 
@@ -93,6 +93,7 @@ function shell(calls: Call[]) {
         calls.push({ method, params });
         if (method === "keys.list") return [];
         if (method === "board.view") return view(params);
+        if (method === "bot.library") return { botId: params?.botId, threads: [] };
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         if (method === "activity.cards") return [];
         return null;
@@ -254,7 +255,7 @@ function threadHost(
       bot: { botId: "w", groups: groups(all) },
       ...(thread === undefined ? {} : {
         thread: {
-          botId: "w", threadId: thread.id, thread, items: seed.items?.[thread.id] ?? [], cancellable: [],
+          botId: "w", threadId: thread.id, thread, items: seed.items?.[thread.id] ?? [], artifacts: artifactsOf(seed.items?.[thread.id] ?? []), cancellable: [],
           forwardTargets: targets().filter((target) => target.threadId !== thread.id),
         },
       }),
@@ -270,6 +271,8 @@ function threadHost(
           case "keys.list":
           case "activity.cards":
             return [];
+          case "bot.library":
+            return { botId: params.botId, threads: [] };
           case "bot.memory":
             return { resident: null, notes: null, lastDream: null, nextDream: null };
           case "board.view":

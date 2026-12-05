@@ -1,5 +1,6 @@
 import { requestTaskAssertion } from '@byok-sdk/client/assertion-client';
 import { McpServerToolError, serveMcpOverStdio, type McpServerToolCall } from '@byok-sdk/client/mcp-server';
+import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import type { ToolOutcome } from '../../widgets/types.ts';
 import {
   COMPOSE_REPORT_TOOL, encodeJson, RENDER_WIDGET_TOOL, REPORT_INPUT_SCHEMA, REPORT_ROUTE, WIDGET_CATALOG, WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE,
@@ -44,7 +45,7 @@ export async function runWidgetMcpServer(args: readonly string[]): Promise<numbe
       serverInfo: { name: WIDGET_TOOLSET_ID, version: '1' },
       tools: [{
         name: RENDER_WIDGET_TOOL,
-        description: 'Shows a widget to the user in this conversation. Returns its id and rev; pass the id as replaces to update that widget in place.',
+        description: `Shows a widget to the user in this conversation. For data components that take snapshotRef, props carry no asOf or figures (only optional title, code, size, layout); only metric_compare takes props.metrics (${WIDGET_LIMITS.compareMetrics.min} to ${WIDGET_LIMITS.compareMetrics.max} unique metric ids from the snapshot), and no other component accepts props.metrics. Returns its id and rev; pass the id as replaces to update that widget in place.`,
         inputSchema: WIDGET_CATALOG.inputSchema,
       }, {
         name: COMPOSE_REPORT_TOOL,

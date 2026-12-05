@@ -3,7 +3,7 @@ import type { BoardView } from "../../../../src/host/conversation/types.ts";
 import type { BotView, CardItem, ConversationItem } from "../../../../src/host/conversation/view.ts";
 import type { EffectsView } from "../../../../src/host/effects/types.ts";
 import type { ThreadSummary } from "../../../../src/host/threads/project.ts";
-import { mainId, mainSummary } from "../threads/testkit.ts";
+import { artifactsOf, mainId, mainSummary } from "../threads/testkit.ts";
 
 type Call = { method: string; params: any };
 
@@ -46,7 +46,7 @@ function board(host: Host, params: { botId: string | null; threadId: string | nu
   return {
     ...base,
     bot: { botId: BOT.id, groups: [{ status: host.summary.status, threads: [host.summary], total: 1 }] },
-    thread: { botId: BOT.id, threadId: host.summary.id, thread: host.summary, items: host.items, cancellable: [], forwardTargets: [] },
+    thread: { botId: BOT.id, threadId: host.summary.id, thread: host.summary, items: host.items, artifacts: artifactsOf(host.items), cancellable: [], forwardTargets: [] },
   };
 }
 
@@ -58,6 +58,7 @@ function shell(calls: Call[], host: Host) {
         calls.push({ method, params });
         if (method === "keys.list") return [];
         if (method === "board.view") return board(host, params);
+        if (method === "bot.library") return { botId: params?.botId, threads: [] };
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         if (method === "activity.cards") return [];
         if (method === "effects.settings") return host.effects;

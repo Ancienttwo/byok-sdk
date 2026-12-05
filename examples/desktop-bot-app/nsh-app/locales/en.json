@@ -1290,5 +1290,12 @@
   "watch.usage.projected": "Estimate for a full trading day: %{checks} checks, %{writes} row writes, %{share} of the free tier.",
   "watch.usage.title": "Cloudflare usage",
   "watch.usage.today": "Today (UTC) so far: %{checks} checks, %{writes} row writes, %{share} of the free row writes.",
-  "watch.usage.warn": "These watches would use more than 80% of a free daily limit."
+  "watch.usage.warn": "These watches would use more than 80% of a free daily limit.",
+  "artifacts.title": "Artifacts · %{count}",
+  "artifacts.carousel": "Artifacts of this thread",
+  "artifacts.open": "Open %{kind}: %{title}",
+  "artifacts.report": "Report",
+  "artifacts.loading": "Loading the Library",
+  "artifacts.libraryEmpty": "No widgets or reports yet.",
+  "shell.profile.library": "Library"
 }

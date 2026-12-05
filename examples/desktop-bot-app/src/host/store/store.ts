@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { statSync } from 'node:fs';
+import { statSync, type Stats } from 'node:fs';
+import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { SQLITE_USER_OBJECT, sqliteOpenPath } from '@byok-sdk/core/sqlite-node';
+import type { StoreCompatibilityVerdict } from '@byok-sdk/core';
+import { readSqliteSnapshot, SQLITE_USER_OBJECT, sqliteOpenPath, SqliteSnapshotError } from '@byok-sdk/core/sqlite-node';
 import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
 import { reportPayload } from '@byok-sdk/protocol/report-layout';
 import { checkWidgetAction, widgetActionText } from '../../widgets/actions.ts';
@@ -104,11 +106,19 @@ export class WidgetActionInputError extends Error {
   }
 }
 
+export type StoreFormatErrorCode = 'host_store_schema_unsupported' | 'host_store_schema_invalid';
+
 /** A file in another format than this Host's store. It is refused before any write and left as it is. */
 export class StoreFormatError extends Error {
-  constructor(message: string) {
+  readonly code?: StoreFormatErrorCode;
+  readonly foundVersion?: number;
+  constructor(message: string, details?: { readonly code: StoreFormatErrorCode; readonly foundVersion?: number }) {
     super(message);
     this.name = 'StoreFormatError';
+    if (details) {
+      this.code = details.code;
+      if (details.foundVersion !== undefined) this.foundVersion = details.foundVersion;
+    }
   }
 }
 
@@ -117,10 +127,72 @@ function assertSupportedStore(db: DatabaseSync, file: string): 'empty' | typeof 
   const objects = db.prepare(`SELECT count(*) AS n FROM sqlite_master WHERE ${SQLITE_USER_OBJECT}`).get() as { n: number };
   if (objects.n === 0) return 'empty';
   const meta = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).get();
-  if (meta === undefined) throw new StoreFormatError(`Host store ${file} holds tables but no schema version`);
-  const version = (db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value: number } | undefined)?.value;
+  if (meta === undefined) throw new StoreFormatError(`Host store ${file} holds tables but no schema version`, { code: 'host_store_schema_invalid' });
+  const version = (db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value: unknown } | undefined)?.value;
   if (version === SCHEMA_VERSION) return version;
-  throw new StoreFormatError(`Host store ${file} has schema ${String(version)}; this Host reads only schema ${SCHEMA_VERSION}. Start fresh with a new store and K8 ledger (ADR-057 D9)`);
+  throw new StoreFormatError(
+    `Host store ${file} has schema ${String(version)}; this Host reads only schema ${SCHEMA_VERSION}. Start fresh with a new store and K8 ledger (ADR-057 D9)`,
+    { code: 'host_store_schema_unsupported', ...(typeof version === 'number' && Number.isInteger(version) ? { foundVersion: version } : {}) },
+  );
+}
+
+/** Compatibility precheck result for this Host's own SQLite store (`<hostStorageRoot>/host/store.sqlite`). */
+export interface HostStoreCompatibility {
+  readonly store: 'host-store';
+  readonly path: string;
+  readonly verdict: StoreCompatibilityVerdict;
+  readonly code?: string;
+  readonly reason: string;
+}
+
+function statOrUndefined(file: string): Stats | undefined {
+  try {
+    return statSync(file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
+function hostStoreRefusal(file: string, error: unknown): HostStoreCompatibility {
+  const reason = error instanceof Error ? error.message : String(error);
+  if (error instanceof StoreFormatError) {
+    const older = error.code === 'host_store_schema_unsupported'
+      && error.foundVersion !== undefined && error.foundVersion >= 0 && error.foundVersion < SCHEMA_VERSION;
+    return {
+      store: 'host-store', path: file, verdict: older ? 'new-path-repair' : 'rejected',
+      ...(error.code ? { code: error.code } : {}), reason,
+    };
+  }
+  const code = (error as { code?: unknown } | null)?.code;
+  return { store: 'host-store', path: file, verdict: 'rejected', ...(typeof code === 'string' ? { code } : {}), reason };
+}
+
+/**
+ * Read-only compatibility precheck for the Host store. Runs {@link assertSupportedStore} on a private snapshot copy
+ * (including any WAL or rollback journal) so the original files are never opened or written by SQLite.
+ */
+export function inspectHostStore(storePath: string): HostStoreCompatibility {
+  const file = path.resolve(storePath);
+  const stat = statOrUndefined(file);
+  if (stat === undefined) return { store: 'host-store', path: file, verdict: 'absent', reason: 'No store file at this path' };
+  if (!stat.isFile()) return { store: 'host-store', path: file, verdict: 'rejected', reason: 'The store path is not a regular file' };
+  try {
+    return readSqliteSnapshot(file, db => {
+      try {
+        assertSupportedStore(db, file);
+        return { store: 'host-store', path: file, verdict: 'accepted' as const, reason: 'This build opens the store' };
+      } catch (error) {
+        return hostStoreRefusal(file, error);
+      }
+    }) ?? { store: 'host-store', path: file, verdict: 'accepted', reason: 'This build opens the store' };
+  } catch (error) {
+    if ((error instanceof SqliteSnapshotError && error.reason === 'hot-journal')
+      || (error as { code?: unknown } | null)?.code === 'ERR_SQLITE_ERROR') {
+      return hostStoreRefusal(file, error);
+    }
+    throw error;
+  }
 }
 
 type BotRecord = Omit<BotProfile, 'toolsets' | 'skills' | 'dreaming'> & { archived: number; toolsets: string; skills: string; dreaming: number };

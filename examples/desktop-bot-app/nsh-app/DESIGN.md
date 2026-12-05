@@ -768,11 +768,12 @@ threads, and the owner writing into any open thread.
   (icon + label; Threads carries the count of threads that need the user or wait for review), `mod+alt+1..3`, then
   Widen / Narrow and Close at the right. The panel opens from the conversation or board header's panel button, which
   hides while the panel shows; Close returns the focus to it. The Bot's name heads the Profile tab.
-  - **Threads**: the selected Bot's groups, as on All but without the Bot name; the current thread's row is selected.
+  - **Threads**: the shown thread's artifact carousel (§29), then the selected Bot's groups, as on All but without the
+    Bot name; the current thread's row is selected.
   - **Profile**: the Bot's name and role, Role / Agent / Persona and Edit Bot… (§16), then **Activity** (§17's task
     cards and Needs you, unchanged) and **Workspace**: the Bot's toolsets and skills by name (none: "None"), its
-    **Folders and files** (#2713), and its memory (§14's `BotMemorySummary`). Library (the Bot's artifacts) arrives
-    with per-thread artifacts in phase 2.
+    **Folders and files** (#2713), and its memory (§14's `BotMemorySummary`). **Library** (the Bot's artifacts by
+    thread) sits between Activity and Workspace (§29).
     - **Folders and files**: one `Surface` row per resource, oldest first: the name (truncated), a quiet Folder / File
       `Badge`, a warning Missing `Badge` when the folder or the Bot's copy is gone, and the path (muted, truncated). A
       folder row has a Bot can edit `Switch` (off: read only); a file row says Read only. Unlink / Remove asks through
@@ -1008,4 +1009,38 @@ and no pills: K8 drops a message's reactions with its Turn.
 | Context menu opens / closes | `ContextMenu` with `Menu`'s popup classes (§24's Forward menu); counts as an overlay for Escape | `motion-reduce:transition-none` |
 | Reaction cell hover / press | `MOTION_CLASSES.interactiveColor`, `active:scale-[0.95]` | `motion-reduce:active:scale-100` |
 | A pill appears or leaves | Mounts or unmounts at once on the next `board.view` read; the row grows or shrinks by one pill row | Identical |
+| Drag / swipe / throw | None | N/A |
+
+## 29. Artifact carousel and Library (#2733)
+
+Written with the code (`threads/Artifacts.tsx`, `shell/Inspector.tsx`, `store.ts`; Host `threads/artifacts.ts`). An
+artifact is a widget (`w<n>`) or a report (`r<n>`) of a thread; each belongs to the thread of the Turn that made it
+(#2732). One order, owned by the Host, serves the transcript, the carousel and the Library: a Turn's artifacts sit after
+its anchor entry, its widgets by id, then its report; newest first is the reverse.
+
+- **Carousel** (right panel › Threads, above New Thread): header "Artifacts · n" (level 3), then one row of tiles that
+  scrolls sideways, newest first, folded ones included. `board.view`'s `thread.artifacts` lists their keys; the items
+  are the thread's own (`thread.items`), so the renderer never filters the transcript. Not drawn while the thread has
+  none.
+- **Tile**: a pressable `Surface` of fixed size (`w-32`, `h-20`): the kind glyph (`◫` widget, `≣` report), the title
+  on up to two lines (the card's title: `frameOf` for a widget, the envelope's for a report) and the kind (the
+  component's name, or Report). Its accessible label reads "Open <kind>: <title>". A report the Host placed without an
+  envelope (ADR-056 D5) is disabled, as its card's Open report is.
+- **Opening**: a tile opens the detail panel (§12, §22) in the Preview tab, on the tab its card's Expand or Open report
+  would (the right panel shows only at `1100` pt and wider, §16). A folded artifact shows the earlier rows first, so the transcript keeps
+  the panel's item. Closing the panel gives the focus back to the tile that opened it (the tab that holds it mounts it
+  again and the tile claims the focus once, as §12's inspector tabs do).
+- **Library** (right panel › Profile, between Activity and Workspace): `bot.library` answers the Bot's artifacts by
+  thread, the thread with the newest artifact first, each thread's newest first; it is read only while Profile shows,
+  and again on each Host state hint. Each thread is a level-4 header (its title; `main` reads "Main") over its tiles in a
+  wrapping row. A tile of the shown thread opens at once; one of another thread opens that thread, then its panel once
+  that thread's `board.view` read lands. Empty: one muted line. A failed read shows its words and Retry.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Tile hover / press | `Surface` `hover:bg-accent`, `MOTION_CLASSES.interactiveColor`, `active:opacity-80` | `motion-reduce:transition-none` |
+| An artifact appears, changes rev or leaves | Tiles re-render keyed by item key on the next `board.view` / `bot.library` read; a new one enters at the start at once | Identical |
+| Carousel scroll | `Scroll horizontal`; platform scrolling | Identical |
+| Tile opens the detail panel | §12's instant mount in Preview | As §12 |
+| Library tile of another thread | The centre swaps to that thread when its read lands (§23), then the panel mounts | Identical |
 | Drag / swipe / throw | None | N/A |

@@ -111,6 +111,7 @@ function botShell(
         ...(params?.botId ? { ...mainThread(params.botId, [], cancellable) } : {}),
       };
     }
+    if (method === "bot.library") return { botId: params?.botId, threads: [] };
     if (method === "bot.memory") {
       return { resident: { byteCount: 100, limitBytes: 8192, overLimit: false }, notes: null, lastDream: null, nextDream: null };
     }

@@ -5,6 +5,7 @@ import type { WidgetItemId } from '../../widgets/spec.ts';
 import type { HostItem } from '../../widgets/types.ts';
 import type { BotRow, ReportItemId, TranscriptEntry, TurnRecord, WidgetRecord } from '../store/types.ts';
 import type { InlineApproval } from '../task-links.ts';
+import { ARTIFACT_SLOT, newestFirst, type ArtifactKey } from '../threads/artifacts.ts';
 import type { BotActivity, ThreadCardRef, ThreadSummary } from '../threads/project.ts';
 import type { CardItem } from './card-types.ts';
 
@@ -145,6 +146,22 @@ export interface ReportItem {
   readonly folded: boolean;
 }
 
+/** An artifact as the Library lists it (#2733): a widget or a report item, without the transcript's fold state. */
+export type ArtifactItem = (HostItem & { readonly key: WidgetItemId }) | Omit<ReportItem, 'folded'>;
+
+/** One thread of a Bot's Library: its K8 id and title (null for `main`, which the renderer names), its artifacts newest first. */
+export interface LibraryThread {
+  readonly threadId: string;
+  readonly title: string | null;
+  readonly artifacts: readonly ArtifactItem[];
+}
+
+/** A Bot's Library (`bot.library`, #2733): every thread that has an artifact, the thread with the newest one first. */
+export interface BotLibrary {
+  readonly botId: string;
+  readonly threads: readonly LibraryThread[];
+}
+
 /** A stored report as the view places it: its anchor base and the item without its fold state. */
 export interface ReportPlacement {
   readonly anchor: number;
@@ -164,6 +181,11 @@ export interface ThreadView {
   readonly threadId: string;
   readonly thread: ThreadSummary;
   readonly items: readonly ConversationItem[];
+  /**
+   * The thread's artifacts, newest first (#2733, DESIGN.md §29): the keys of its widget and report items in `items`,
+   * folded ones too. The right panel's carousel reads them; the items stay in `items`.
+   */
+  readonly artifacts: readonly ArtifactKey[];
   /** The thread's Turns the composer may cancel: queued, processing or blocked, oldest first. */
   readonly cancellable: readonly string[];
   readonly forwardTargets: readonly ForwardTarget[];
@@ -339,7 +361,7 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
   }
   // The sort is stable, so widgets at one anchor keep their numeric order.
   for (const { anchor, item } of sources.widgets) {
-    placed.push({ at: after(anchor) + 0.125, item: { ...item, key: item.id, folded: anchor < epoch } });
+    placed.push({ at: after(anchor) + ARTIFACT_SLOT.widget, item: { ...item, key: item.id, folded: anchor < epoch } });
   }
   for (const card of sources.cards) {
     const seq = card.anchorTurnId === undefined ? undefined : turnSeq.get(card.anchorTurnId) ?? inputSeq.get(card.anchorTurnId);
@@ -356,13 +378,17 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
   }
   // A report follows every widget of its Turn and precedes its question and reply (ADR-056 D5).
   for (const { anchor, item } of sources.reports) {
-    placed.push({ at: after(anchor) + 0.1875, item: { ...item, folded: anchor < epoch } });
+    placed.push({ at: after(anchor) + ARTIFACT_SLOT.report, item: { ...item, folded: anchor < epoch } });
   }
   return {
     botId: thread.botId,
     threadId: thread.id,
     thread,
     items: placed.sort((a, b) => a.at - b.at).map(row => row.item),
+    artifacts: newestFirst([
+      ...sources.widgets.map(({ anchor, item }) => ({ anchor, key: item.id })),
+      ...sources.reports.map(({ anchor, item }) => ({ anchor, key: item.key })),
+    ]).map(artifact => artifact.key),
     cancellable: sources.open.map(turn => turn.id),
     forwardTargets: sources.forwardTargets,
   };

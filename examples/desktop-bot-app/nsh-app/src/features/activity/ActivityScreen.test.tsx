@@ -100,6 +100,7 @@ function activityShell(
           };
         }
         if (method === "activity.cards") return cards();
+        if (method === "bot.library") return { botId: params?.botId, threads: [] };
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         // Selecting the Bot reads its other panes too; only the decisions reach `decide`.
         return method === "activity.approve" || method === "activity.reject" ? decide(method, params) : null;

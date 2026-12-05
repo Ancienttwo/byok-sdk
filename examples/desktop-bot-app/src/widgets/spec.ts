@@ -424,13 +424,17 @@ export const FINANCE_SNAPSHOTS = {
   }),
 };
 
-/** No number and no `asOf`: a finance widget's figures and their date come only from its snapshot. */
-const financeCommon = z.strictObject(common);
+/** No number, no `asOf` and no `metrics`: a finance widget's figures and their date come only from its snapshot. */
+const financeCommon = z.strictObject(common).describe(
+  'Display options only (optional title, code, size, layout); no asOf, no metrics, and no figures.',
+);
 
 export const FINANCE_PROPS = {
   metric_compare: z.strictObject({
     ...common,
-    metrics: z.array(identifier).min(L.compareMetrics.min).max(L.compareMetrics.max),
+    metrics: z.array(identifier).min(L.compareMetrics.min).max(L.compareMetrics.max).describe(
+      `Required for metric_compare only: ${L.compareMetrics.min} to ${L.compareMetrics.max} unique metric id strings from the snapshot's metrics list.`,
+    ),
   }).superRefine((props, ctx) => unique(ctx, props.metrics, index => ['metrics', index])),
   statement_chart: financeCommon,
   price_chart: financeCommon,
@@ -494,7 +498,7 @@ function catalogOf<Args extends ModelArgs>(components: readonly Component[]): Ca
       ...envelope,
       replaces: envelope.replaces.describe('The id of an existing widget of the same component to update in place.'),
       component: z.enum(components.map(({ name }) => name)),
-      props: z.union(propsBranches).describe(`The props of the chosen component; each schema is titled with its components.${finance.length === 0 ? '' : ' The props of a component that takes snapshotRef have no asOf: its date and figures come from the snapshot.'}`),
+      props: z.union(propsBranches).describe(`The props of the chosen component; each schema is titled with its components.${finance.length === 0 ? '' : ` Snapshot-bound components (those taking snapshotRef) have no asOf and no figures: their date and figures come from the snapshot. Only metric_compare takes props.metrics (${L.compareMetrics.min} to ${L.compareMetrics.max} unique metric id strings from the snapshot); all other snapshotRef components take only optional title, code, size, layout (never metrics or asOf).`}`),
       ...(finance.length === 0 ? {} : {
         snapshotRef: snapshotRef.optional().describe(
           `Where the figures come from: the exact server, tool and input of a data tool call made earlier in this task, and an optional JSON Pointer into its result. Required for ${finance.join(', ')}; not allowed for any other component.`,

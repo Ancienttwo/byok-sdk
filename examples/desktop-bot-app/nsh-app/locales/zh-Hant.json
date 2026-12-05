@@ -1290,5 +1290,12 @@
   "watch.usage.projected": "按一個完整交易日估算：%{checks} 次檢查，%{writes} 次行寫入，佔免費額度的 %{share}。",
   "watch.usage.title": "Cloudflare 用量",
   "watch.usage.today": "今天（UTC）到目前：%{checks} 次檢查，%{writes} 次行寫入，佔免費行寫入的 %{share}。",
-  "watch.usage.warn": "這些監察會用掉某項每日免費額度的 80% 以上。"
+  "watch.usage.warn": "這些監察會用掉某項每日免費額度的 80% 以上。",
+  "artifacts.title": "產出 · %{count}",
+  "artifacts.carousel": "本線程的產出",
+  "artifacts.open": "開啟%{kind}：%{title}",
+  "artifacts.report": "研報",
+  "artifacts.loading": "正在載入資料庫",
+  "artifacts.libraryEmpty": "還沒有元件或研報。",
+  "shell.profile.library": "資料庫"
 }

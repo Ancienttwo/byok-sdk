@@ -24,6 +24,7 @@ function profileShell(calls: Call[], resources: () => BotResourcesView, answer: 
           return { bots: [WRITER], roles: [], models: [], groups: [], needsYou: 0, busy: false, ...(params?.botId ? mainThread(params.botId) : {}) };
         }
         if (method === "activity.cards") return [];
+        if (method === "bot.library") return { botId: params?.botId, threads: [] };
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         if (method === "routine.list") return [];
         if (method === "bot.autonomy") return { autonomy: "observe", suggested: [] };

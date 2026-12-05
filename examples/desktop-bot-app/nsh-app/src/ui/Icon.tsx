@@ -10,9 +10,11 @@ import chevronRightSvg from "../../assets/icons/chevron-right.svg";
 import circleUserRoundSvg from "../../assets/icons/circle-user-round.svg";
 import ellipsisSvg from "../../assets/icons/ellipsis.svg";
 import externalLinkSvg from "../../assets/icons/external-link.svg";
+import fileTextSvg from "../../assets/icons/file-text.svg";
 import hashSvg from "../../assets/icons/hash.svg";
 import infoSvg from "../../assets/icons/info.svg";
 import keyRoundSvg from "../../assets/icons/key-round.svg";
+import layoutDashboardSvg from "../../assets/icons/layout-dashboard.svg";
 import layoutGridSvg from "../../assets/icons/layout-grid.svg";
 import loaderCircleSvg from "../../assets/icons/loader-circle.svg";
 import maximize2Svg from "../../assets/icons/maximize-2.svg";
@@ -69,7 +71,9 @@ export type IconName =
   | "profile"
   | "preview"
   | "expand"
-  | "shrink";
+  | "shrink"
+  | "widget"
+  | "report";
 
 export type IconSize = "sm" | "md" | "lg";
 
@@ -111,6 +115,8 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   preview: appWindowSvg,
   expand: maximize2Svg,
   shrink: minimize2Svg,
+  widget: layoutDashboardSvg,
+  report: fileTextSvg,
 };
 
 // 16 pt next to 13-14 pt text in rows and small buttons, 20 pt in regular buttons, 24 pt where an icon stands alone.
