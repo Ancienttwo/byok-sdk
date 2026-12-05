@@ -5,7 +5,7 @@ import { resource, signal, Text, View } from "nsh";
 import type { LoginItemView } from "../../../../src/bridge/domains/settings.ts";
 import { toBridgeCallError } from "../../bridge.ts";
 import { readLoginItem, updateLoginItem } from "../../store.ts";
-import { Spinner, Switch } from "../../ui/index.ts";
+import { captionTextClass, cx, Spinner, Switch } from "../../ui/index.ts";
 import { Row } from "../settings/SettingsLayout.tsx";
 
 /**
@@ -59,7 +59,7 @@ export function LoginItemControl() {
           <Spinner label={t("loginItem.loading")} />
         </If>
         <If when={unsupported()}>
-          <Text testID="login-item-unsupported" class="text-xs text-muted-foreground">
+          <Text testID="login-item-unsupported" class={cx(captionTextClass(), "text-muted-foreground")}>
             {t("loginItem.unsupported")}
           </Text>
         </If>
@@ -78,7 +78,7 @@ export function LoginItemControl() {
       <If when={loadError() ?? updateError()}>
         {(msg) => (
           <View testID="login-item-error" role="alert" class="px-4 pb-2">
-            <Text class="text-xs text-destructive">{t("loginItem.unavailable", { error: errorText(msg()) })}</Text>
+            <Text class={cx(captionTextClass(), "text-destructive")}>{t("loginItem.unavailable", { error: errorText(msg()) })}</Text>
           </View>
         )}
       </If>

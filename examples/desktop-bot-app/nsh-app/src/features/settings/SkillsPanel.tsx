@@ -3,8 +3,7 @@ import brand from "../../../../brand.config.ts";
 import type { SkillBot, SkillsLibraryView, SkillsMutationResult } from "../../../../src/host/settings/types.ts";
 import { t } from "../../i18n.ts";
 import {
-  Badge, Button, cx, Dialog, Field, Input, settingsLook, Spinner, Surface,
-  type BadgeVariant,
+  Badge, Button, captionTextClass, cx, Dialog, Field, Input, settingsLook, Spinner, Surface, type BadgeVariant,
 } from "../../ui/index.ts";
 import { PageIntro, Section, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
 
@@ -116,9 +115,9 @@ function SkillRow(props: {
         <View class="flex-1 min-w-40 gap-0.5">
           <Text class="text-sm font-medium text-foreground">{skillName(props.skill)}</Text>
           <View selectable>
-            <Text class="text-xs text-muted-foreground">{sourceLine(props.skill)}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{sourceLine(props.skill)}</Text>
           </View>
-          <Text class={cx("text-xs", blocked() ? "text-destructive" : "text-muted-foreground")}>{usageLine(props.skill)}</Text>
+          <Text class={cx(captionTextClass(), blocked() ? "text-destructive" : "text-muted-foreground")}>{usageLine(props.skill)}</Text>
         </View>
         <View class="shrink-0">
           <Badge
@@ -185,7 +184,7 @@ function AddDraft(props: Pick<SkillsPanelProps, "running" | "onAddIdChange" | "o
   return (
     <Surface testID="skills-add-draft" class="gap-3 p-4">
       <View selectable>
-        <Text class="text-xs text-muted-foreground">{t("skills.folder", { path: props.draft.path })}</Text>
+        <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("skills.folder", { path: props.draft.path })}</Text>
       </View>
       <Field label={t("skills.id")}>
         <Input

@@ -1,7 +1,7 @@
 import { Image, resource, Text, View } from "nsh";
 import { t } from "../../i18n.ts";
 import { readEffectShot } from "../../store.ts";
-import { Spinner } from "../../ui/index.ts";
+import { captionTextClass, cx, Spinner } from "../../ui/index.ts";
 
 /**
  * One screenshot of an external operation (ADR-058 D8, DESIGN.md §26): the canonical PNG the runner encoded, which the
@@ -32,7 +32,7 @@ export function EffectShot(props: { id: string; step: number; testID: string }) 
         )}
       </If>
       <If when={shot() === null || shot.error() !== undefined}>
-        <Text testID={`${props.testID}-missing`} class="text-xs text-muted-foreground">{t("effects.preview.noShot")}</Text>
+        <Text testID={`${props.testID}-missing`} class={cx(captionTextClass(), "text-muted-foreground")}>{t("effects.preview.noShot")}</Text>
       </If>
     </View>
   );

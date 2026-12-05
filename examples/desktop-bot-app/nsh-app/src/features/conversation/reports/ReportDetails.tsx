@@ -14,7 +14,7 @@ import {
   retryReportBlock,
   type ReportReadKey,
 } from "../../../store.ts";
-import { AiNarrative, Button, Disclosure, Separator, Spinner, Surface, Tab, Tabs } from "../../../ui/index.ts";
+import { AiNarrative, Button, captionTextClass, cx, Disclosure, Separator, Spinner, Surface, Tab, Tabs } from "../../../ui/index.ts";
 import type { PriceConvention } from "../../../ui/price.ts";
 import { FinanceBody } from "../finance/FinanceBody.tsx";
 import { bodyHeight, isFinance, type PanelTab } from "../widgets/catalog.ts";
@@ -105,10 +105,10 @@ export function ReportDetails(props: ReportDetailsProps) {
           {root()?.props.title ?? reportTitle(props.item)}
         </Text>
         <If when={root()?.props.subtitle}>
-          <Text class="text-xs text-muted-foreground">{root()?.props.subtitle}</Text>
+          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{root()?.props.subtitle}</Text>
         </If>
         <If when={supported() && reportAsOf(props.item) !== ""}>
-          <Text testID="report-as-of" class="text-xs text-muted-foreground">{reportAsOf(props.item)}</Text>
+          <Text testID="report-as-of" class={cx(captionTextClass(), "text-muted-foreground")}>{reportAsOf(props.item)}</Text>
         </If>
       </View>
       <Tabs accessibilityLabel={t("report.panel")}>
@@ -150,7 +150,7 @@ export function ReportDetails(props: ReportDetailsProps) {
       </Scroll>
       <Disclosure testID="report-technical" title={t("widget.technical")} open={props.technical} onToggle={props.onTechnicalChange}>
         <Each of={reportTechnical(props.item, read())}>
-          {(line) => <Text class="font-mono text-xs text-muted-foreground">{line()}</Text>}
+          {(line) => <Text class={cx(captionTextClass(), "font-mono text-muted-foreground")}>{line()}</Text>}
         </Each>
       </Disclosure>
     </View>
@@ -220,7 +220,7 @@ function Node(props: { context: ReportContext; id: string }) {
               {element.props.heading}
             </Text>
             <If when={element.props.description}>
-              <Text class="text-xs text-muted-foreground">{element.props.description}</Text>
+              <Text class={cx(captionTextClass(), "text-muted-foreground")}>{element.props.description}</Text>
             </If>
           </View>
           <Children context={props.context} ids={element.children} />
@@ -333,7 +333,7 @@ function DataBlock(props: { context: ReportContext; blockId: string; emphasis: "
   if (view === null) return null;
   return (
     <View testID={`report-block-${props.blockId}`} class="gap-1">
-      <Text role="header" accessibilityLevel={5} class="text-xs font-semibold text-foreground">
+      <Text role="header" accessibilityLevel={5} class={cx(captionTextClass(), "font-semibold text-foreground")}>
         {blockTitle(view)}
       </Text>
       <BlockBody context={props.context} view={view} emphasis={props.emphasis} />
@@ -369,7 +369,7 @@ function BlockBody(props: { context: ReportContext; view: BlockView; emphasis: "
               )}
             </Scroll>
           </ErrorBoundary>
-          <Text testID={`report-block-${view.spec.blockId}-source`} class="text-xs text-muted-foreground">
+          <Text testID={`report-block-${view.spec.blockId}-source`} class={cx(captionTextClass(), "text-muted-foreground")}>
             {blockSource(view)}
           </Text>
         </View>
@@ -396,7 +396,7 @@ function NotLoaded(props: { context: ReportContext; view: Extract<BlockView, { s
         </Button>
       </If>
       <If when={retry()?.error}>
-        {(code) => <Text class="text-xs text-muted-foreground">{errorText(code())}</Text>}
+        {(code) => <Text class={cx(captionTextClass(), "text-muted-foreground")}>{errorText(code())}</Text>}
       </If>
     </MutedState>
   );

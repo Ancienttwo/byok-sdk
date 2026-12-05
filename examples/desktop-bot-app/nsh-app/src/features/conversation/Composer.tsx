@@ -3,7 +3,7 @@ import { cleanup, effect, keymap, signal, Text, untracked, View, type InputRef }
 import { shortcutLabel } from "../../desktop.ts";
 import { headerCommand, openThread, sendMessage, setComposerFocused, stopSelectedTurn } from "../../store.ts";
 import { trackOverlay } from "../../ui/overlays.ts";
-import { Badge, Button, IconButton, ListItem, Textarea } from "../../ui/index.ts";
+import { Badge, Button, captionTextClass, cx, IconButton, ListItem, Textarea } from "../../ui/index.ts";
 import { threadErrorText } from "../threads/copy.ts";
 import { matchThreads, threadQuery, type MentionTarget } from "../threads/mention.ts";
 import { createCommand } from "./command.ts";
@@ -232,14 +232,14 @@ export function Composer(props: ComposerProps) {
       </View>
       <If when={command.error()}>
         <View role="alert" testID="conv-composer-error" class="px-4">
-          <Text class="text-xs text-destructive">{command.error()}</Text>
+          <Text class={cx(captionTextClass(), "text-destructive")}>{command.error()}</Text>
         </View>
       </If>
       <View accessibilityLiveRegion="polite">
         <If when={sentTo()}>
           {(to) => (
             <View testID="conv-composer-sent" class="flex-row items-center gap-1 px-4">
-              <Text class="text-xs text-muted-foreground">{t("conversation.mention.sent", { thread: to().name })}</Text>
+              <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.mention.sent", { thread: to().name })}</Text>
               <Button
                 testID="conv-composer-sent-open"
                 variant="link"
@@ -252,7 +252,7 @@ export function Composer(props: ComposerProps) {
           )}
         </If>
       </View>
-      <Text testID="conv-composer-hint" class="px-4 text-xs text-muted-foreground">
+      <Text testID="conv-composer-hint" class={cx(captionTextClass(), "px-4 text-muted-foreground")}>
         {running() ? t("conversation.composerHintRunning", keys()) : t("conversation.composerHint", keys())}
       </Text>
     </View>

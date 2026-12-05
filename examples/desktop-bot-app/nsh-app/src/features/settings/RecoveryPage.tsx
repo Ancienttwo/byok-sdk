@@ -4,7 +4,7 @@ import { toBridgeCallError } from "../../bridge.ts";
 import { formatDate, t } from "../../i18n.ts";
 import { errorText } from "../../statusCopy.ts";
 import { readShellView, stateHintCount } from "../../store.ts";
-import { Spinner } from "../../ui/index.ts";
+import { captionTextClass, cx, Spinner } from "../../ui/index.ts";
 import { Row, Section } from "./SettingsLayout.tsx";
 
 /**
@@ -34,7 +34,7 @@ export function RecoveryPage() {
       <If when={readError()}>
         {(code) => (
           <View testID="settings-recovery-error" role="alert">
-            <Text class="text-xs text-destructive">{t("recovery.shellError", { error: errorText(code()) })}</Text>
+            <Text class={cx(captionTextClass(), "text-destructive")}>{t("recovery.shellError", { error: errorText(code()) })}</Text>
           </View>
         )}
       </If>
@@ -66,7 +66,7 @@ export function RecoveryPage() {
                 <Row testID={`settings-recovery-aside-${set().at.replaceAll(":", "-")}`} label={t("recovery.asideMoved", { date: formatDate(set().at) })} start>
                   <View selectable class="flex-1 min-w-40 gap-0.5">
                     <Each of={set().paths} key={(folder) => folder}>
-                      {(folder) => <Text class="text-xs text-muted-foreground">{folder()}</Text>}
+                      {(folder) => <Text class={cx(captionTextClass(), "text-muted-foreground")}>{folder()}</Text>}
                     </Each>
                   </View>
                 </Row>

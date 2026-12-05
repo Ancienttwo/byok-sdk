@@ -1,6 +1,6 @@
 import { Text, View, type JSX } from "nsh";
 import { Icon, type IconName } from "./Icon.tsx";
-import { cx, settingsLook } from "./tokens.ts";
+import { captionTextClass, cx, settingsLook } from "./tokens.ts";
 
 export interface SettingsGroupProps {
   /** The group's heading, read as a level-2 header. */
@@ -48,7 +48,7 @@ export function SettingsRow(props: SettingsRowProps) {
       <View class="flex-1 min-w-0 gap-0.5">
         <Text class="text-sm text-foreground">{props.title}</Text>
         <If when={Boolean(props.description)}>
-          <Text class="text-xs text-muted-foreground">{props.description}</Text>
+          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{props.description}</Text>
         </If>
       </View>
       <If when={Boolean(props.control)}>

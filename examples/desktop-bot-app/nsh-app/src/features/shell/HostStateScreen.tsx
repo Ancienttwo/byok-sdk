@@ -3,7 +3,7 @@ import { t } from "../../i18n.ts";
 import { restartSeconds } from "../../statusCopy.ts";
 import { Scroll, Text, View } from "nsh";
 import { hostState, updateView, type HostGate } from "../../store.ts";
-import { HostStateMark, Progress } from "../../ui/index.ts";
+import { captionTextClass, cx, HostStateMark, Progress } from "../../ui/index.ts";
 import { ReleasePageLink } from "../settings/ReleasePageLink.tsx";
 import { stoppedTheApp, UpdateFailureText } from "../settings/UpdateFailure.tsx";
 import { RecoveryPanel } from "./RecoveryPanel.tsx";
@@ -49,7 +49,7 @@ export function HostStateScreen(props: { gate: HostGate }) {
       <View testID="host-state-screen" class="w-full max-w-lg items-center gap-5">
         <HostStateMark testID="host-state-mark" state={props.gate} />
         <View testID="host-state-text" accessibilityLiveRegion="polite" class="items-center gap-1.5">
-          <Text class="text-xs font-semibold text-muted-foreground">{copy("label")}</Text>
+          <Text class={cx(captionTextClass(), "font-semibold text-muted-foreground")}>{copy("label")}</Text>
           <Text role="header" accessibilityLevel={1} class="text-xl font-semibold text-foreground text-center">
             {copy("title")}
           </Text>

@@ -3,7 +3,7 @@ import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts
 import type { FinanceSnapshotMap } from "../../../../../src/widgets/spec.ts";
 import type { FinanceItem } from "../../../../../src/widgets/types.ts";
 import { formatNumber } from "../../../i18n.ts";
-import { Badge, Button, cx, Surface } from "../../../ui/index.ts";
+import { Badge, Button, captionTextClass, cx, Surface } from "../../../ui/index.ts";
 import { priceClass, type PriceConvention } from "../../../ui/price.ts";
 import { DataTable } from "../widgets/DataTable.tsx";
 import { LinkRow } from "../widgets/LinkRow.tsx";
@@ -41,7 +41,7 @@ export function MetricCompareCard(props: CardProps<"metric_compare">) {
   };
   return (
     <View class="gap-2">
-      <Text class="text-xs text-muted-foreground">{heading()}</Text>
+      <Text class={cx(captionTextClass(), "text-muted-foreground")}>{heading()}</Text>
       <View class="flex-row flex-wrap gap-2">
         {metrics().map((metric) => {
           const { unit, previous } = snapshot();
@@ -58,17 +58,17 @@ export function MetricCompareCard(props: CardProps<"metric_compare">) {
           const period = previous ? periodText(previous, props.locale) : labels().columns.previous;
           return (
             <Surface tone="muted" class="min-w-32 flex-1 items-start gap-1 p-3">
-              <Text class="text-xs text-muted-foreground">{metric.label}</Text>
+              <Text class={cx(captionTextClass(), "text-muted-foreground")}>{metric.label}</Text>
               <Text accessibilityLabel={noValueLabel(figure)} class="text-lg font-semibold text-foreground tabular-nums">
                 {figure}
               </Text>
               <Text
                 accessibilityLabel={earlier === NO_VALUE ? labels().labelled(period, noValueLabel(earlier)!) : undefined}
-                class="text-xs text-muted-foreground tabular-nums"
+                class={cx(captionTextClass(), "text-muted-foreground tabular-nums")}
               >
                 {labels().labelled(period, earlier)}
               </Text>
-              <DeltaText delta={delta} locale={props.locale} convention={props.convention} class="text-xs" />
+              <DeltaText delta={delta} locale={props.locale} convention={props.convention} class={captionTextClass()} />
             </Surface>
           );
         })}
@@ -88,7 +88,7 @@ export function ShareholdingCard(props: CardProps<"shareholding">) {
   };
   return (
     <View class="gap-2">
-      <Text class="text-xs text-muted-foreground tabular-nums">{summary()}</Text>
+      <Text class={cx(captionTextClass(), "text-muted-foreground tabular-nums")}>{summary()}</Text>
       <View role="list" class="gap-1">
         {props.item.snapshot.holders.map((holder) => (
           <View class="flex-row items-center gap-3 border-b border-border pb-1">
@@ -96,7 +96,7 @@ export function ShareholdingCard(props: CardProps<"shareholding">) {
             <Text class="w-16 shrink-0 text-right text-sm tabular-nums text-foreground">
               {percentText(holder.heldPercent, props.locale)}
             </Text>
-            <Text class="w-20 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+            <Text class={cx(captionTextClass(), "w-20 shrink-0 text-right tabular-nums text-muted-foreground")}>
               {countText(holder.heldShares, props.locale)}
             </Text>
           </View>
@@ -133,11 +133,11 @@ export function EventTimelineCard(
         {props.item.snapshot.events.slice(0, PREVIEW_EVENTS).map((event, index) => (
           <View testID={`finance-event-${index}`} class="items-start gap-1 border-b border-border pb-2">
             <View class="flex-row items-center gap-2">
-              <Text class="text-xs tabular-nums text-muted-foreground">{event.date}</Text>
+              <Text class={cx(captionTextClass(), "tabular-nums text-muted-foreground")}>{event.date}</Text>
               <Badge label={labels().events[event.type]} />
             </View>
             <Text class="text-sm font-medium text-foreground">{event.title}</Text>
-            {event.terms === undefined ? null : <Text class="text-xs text-muted-foreground">{event.terms}</Text>}
+            {event.terms === undefined ? null : <Text class={cx(captionTextClass(), "text-muted-foreground")}>{event.terms}</Text>}
             {event.link === undefined ? null : <LinkRow link={event.link} allowedOrigins={props.allowedOrigins} />}
           </View>
         ))}
@@ -185,7 +185,7 @@ export function ChangeListCard(props: CardProps<"change_list">) {
           <View class="flex-row items-center gap-3">
             <View class="min-w-0 flex-1">
               <Text class="text-sm font-medium text-foreground">{entry.code}</Text>
-              <Text class="text-xs text-muted-foreground truncate">{entry.name}</Text>
+              <Text class={cx(captionTextClass(), "text-muted-foreground truncate")}>{entry.name}</Text>
             </View>
             {/* The slot keeps its width without a sparkline, so the changes stay aligned. */}
             <View class="h-6 w-20 shrink-0">
@@ -198,7 +198,7 @@ export function ChangeListCard(props: CardProps<"change_list">) {
               class="w-24 shrink-0 text-right text-sm"
             />
           </View>
-          <Text class="text-xs text-muted-foreground">{entry.note}</Text>
+          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{entry.note}</Text>
         </View>
       ))}
     </View>

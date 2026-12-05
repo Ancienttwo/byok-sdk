@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { Progress as BaseProgress } from "nsh/base";
-import { accentClass, cx } from "./tokens.ts";
+import { accentClass, captionTextClass, cx } from "./tokens.ts";
 
 export interface UiProgressProps {
   label: string;
@@ -41,7 +41,7 @@ export function Progress(props: UiProgressProps) {
       </View>
       <View class="flex-row items-center gap-2">
         <Text class="flex-1 text-sm text-foreground">{props.label}</Text>
-        <Text class="text-xs text-muted-foreground tabular-nums">{props.valueText}</Text>
+        <Text class={cx(captionTextClass(), "text-muted-foreground tabular-nums")}>{props.valueText}</Text>
       </View>
     </View>
   );
