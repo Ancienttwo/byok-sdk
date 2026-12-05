@@ -5,7 +5,7 @@ import type { EffectsSessionView } from "../../../../src/host/effects/types.ts";
 import { closeEffectsSession, effectsView, hostReady, selectedThread } from "../../store.ts";
 import { Button, captionTextClass, cx, Surface } from "../../ui/index.ts";
 import { createCommand } from "../conversation/command.ts";
-import { cardTitle, failureCodeText, PHASE_GLYPHS, phaseText, stepText } from "./copy.ts";
+import { cardTitle, failureCodeText, phaseGlyph, phaseText, stepText } from "./copy.ts";
 import { EffectShot } from "./EffectShot.tsx";
 
 type EffectCard = CardItem & { readonly subject: Extract<CardItem["subject"], { kind: "browser" | "desktop" }> };
@@ -121,7 +121,7 @@ function RunPanel(props: { card: EffectCard }) {
     <Surface testID={testID()} class="p-3 gap-2">
       <Text role="header" accessibilityLevel={3} class="text-sm font-semibold text-foreground">{cardTitle(props.card.subject)}</Text>
       <Text accessibilityLiveRegion="polite" class={cx(captionTextClass(), "text-muted-foreground")}>
-        {`${PHASE_GLYPHS[props.card.phase]} ${phaseText(props.card)}`}
+        {`${phaseGlyph(props.card)} ${phaseText(props.card)}`}
       </Text>
       <View role="list" accessibilityLabel={t("effects.card.steps")} class="gap-3">
         <Each of={steps()} key={(step) => step.index}>

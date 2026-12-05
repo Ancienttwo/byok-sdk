@@ -8,7 +8,7 @@ import { Button, captionTextClass, cx, Disclosure, Surface } from "../../ui/inde
 import { createCommand } from "../conversation/command.ts";
 import {
   browserStepText, cardErrorText, cardTitle, conditionText, desktopStepText, everyText, expiresText, failureCodeText,
-  PHASE_GLYPHS, phaseText, sourceText, startText, stepText, windowText,
+  phaseGlyph, phaseText, sourceText, startText, stepText, windowText,
 } from "./copy.ts";
 
 /**
@@ -46,7 +46,7 @@ export function ConfirmCard(props: { item: () => CardItem }) {
       <View role="group" accessibilityLabel={cardTitle(item().subject)} class="gap-2.5">
         <View class="flex-row items-center gap-2">
           <View accessibilityElementsHidden class="w-4 items-center">
-            <Text class={`text-sm font-bold ${pending() ? "text-warning" : "text-muted-foreground"}`}>{PHASE_GLYPHS[item().phase]}</Text>
+            <Text class={`text-sm font-bold ${pending() ? "text-warning" : "text-muted-foreground"}`}>{phaseGlyph(item())}</Text>
           </View>
           <Text testID={`${testID()}-title`} role="header" accessibilityLevel={2} class="flex-1 min-w-0 text-sm font-semibold text-foreground">
             {cardTitle(item().subject)}
@@ -62,7 +62,7 @@ export function ConfirmCard(props: { item: () => CardItem }) {
         <If when={item().run}>{(result) => <RunSteps run={result()} subject={item().subject} testID={testID()} />}</If>
         <View accessibilityLiveRegion="polite" class="gap-0.5">
           <Text testID={`${testID()}-phase`} class={cx(captionTextClass(), "text-muted-foreground")}>
-            {`${PHASE_GLYPHS[item().phase]} ${phaseText(item())}`}
+            {`${phaseGlyph(item())} ${phaseText(item())}`}
           </Text>
           <If when={pending()}>
             <Text testID={`${testID()}-expires`} class={cx(captionTextClass(), "text-muted-foreground")}>{expiresText(item().expiresAt)}</Text>
@@ -165,7 +165,7 @@ function Subject(props: { subject: CardSubject; testID: string }) {
               </Each>
               <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("effects.card.sitesOnly")}</Text>
             </View>
-            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{startText(subject().draft.basedOn)}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{startText("browser", subject().draft.basedOn)}</Text>
             <Steps lines={subject().draft.steps.map((step) => browserStepText(step))} testID={props.testID} />
             <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("effects.card.sharedSignIn")}</Text>
           </View>
@@ -177,7 +177,7 @@ function Subject(props: { subject: CardSubject; testID: string }) {
             <Text testID={`${props.testID}-as-you`} class="text-sm text-warning font-medium">
               {t("effects.card.asYou", { app: subject().draft.app })}
             </Text>
-            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{startText(subject().draft.basedOn)}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{startText("desktop", subject().draft.basedOn)}</Text>
             <Steps lines={subject().draft.steps.map((step) => desktopStepText(step, subject().draft.app))} testID={props.testID} />
           </View>
         )}
