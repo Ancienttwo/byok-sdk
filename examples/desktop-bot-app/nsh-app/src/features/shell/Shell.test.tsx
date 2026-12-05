@@ -341,7 +341,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     // It opens on Threads; the Bot's cards load only once Profile shows its Activity.
     expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
     const inspector = app.layout("id:inspector")!;
-    expect(inspector.width).toBe(280);
+    expect(inspector.width).toBe(360);
     expect(inspector.x + inspector.width).toBe(1280);
     expect(calls.some((call) => call.method === "activity.cards")).toBe(false);
 
@@ -375,14 +375,14 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       width: 1400,
       height: 820,
       modules: botShell(calls),
-      storage: { "pane-widths": JSON.stringify({ sidebar: 260, inspector: 300 }) },
+      storage: { "pane-widths": JSON.stringify({ sidebar: 260, inspector: 400 }) },
     });
     await app.waitFor("id:conv-bot-bot-a");
     await app.press("id:conv-bot-bot-a");
     await app.keyboard.press("mod+alt+1");
     await app.waitFor("id:inspector");
     // The kept widths come back at launch.
-    await app.waitUntil(() => app.layout("id:inspector")?.width === 300);
+    await app.waitUntil(() => app.layout("id:inspector")?.width === 400);
     expect(app.layout("id:shell-sidebar-column")?.width).toBe(260);
 
     // The first handle is the sidebar's edge, the second the inspector's.
@@ -390,15 +390,45 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.drag("label:Resize columns >> nth=0", { x: 60 });
     await app.waitUntil(() => JSON.parse(app.storage()["pane-widths"] ?? "{}").sidebar === 320);
     expect(app.layout("id:shell-sidebar-column")?.width).toBe(320);
-    expect(JSON.parse(app.storage()["pane-widths"]!).inspector).toBe(300);
+    expect(JSON.parse(app.storage()["pane-widths"]!).inspector).toBe(400);
     // Past its maximum the sidebar stops at 400.
     await app.drag("label:Resize columns >> nth=0", { x: 300 });
     await app.waitUntil(() => JSON.parse(app.storage()["pane-widths"] ?? "{}").sidebar === 400);
     expect(app.layout("id:shell-sidebar-column")?.width).toBe(400);
     // The inspector grows when its edge moves left.
     await app.drag("label:Resize columns >> nth=1", { x: -80 });
-    await app.waitUntil(() => app.layout("id:inspector")?.width === 380);
-    expect(JSON.parse(app.storage()["pane-widths"]!).inspector).toBe(380);
+    await app.waitUntil(() => app.layout("id:inspector")?.width === 480);
+    expect(JSON.parse(app.storage()["pane-widths"]!).inspector).toBe(480);
+
+    // Widen takes the panel to its widest; pressed again, back to the width it had.
+    await app.press("id:inspector-widen");
+    await app.waitUntil(() => app.layout("id:inspector")?.width === 640);
+    expect(app.accessibility("id:inspector-widen")?.label).toBe("Narrow panel");
+    await app.press("id:inspector-widen");
+    await app.waitUntil(() => app.layout("id:inspector")?.width === 480);
+  });
+
+  test("the right panel is a browser-like strip in the title bar row: tabs with icons, Widen and Hide; Hide gives the focus back", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const app = await open("../../../App.tsx", { platform: "macos", width: 1400, height: 820, modules: botShell(calls) });
+    await app.waitFor("id:conv-bot-bot-a");
+    await app.press("id:conv-bot-bot-a");
+    await app.press("id:inspector-toggle");
+    await app.waitFor("id:inspector");
+    // The page's Show button leaves while the panel's own Hide shows; the strip shares the title bar row.
+    expect(app.shows("id:inspector-toggle")).toBe(false);
+    expect(app.layout("id:inspector-header")?.y).toBe(0);
+    expect(app.shows("id:inspector-tab-threads >> text:Threads")).toBe(true);
+    expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
+    await app.press("id:inspector-tab-profile");
+    expect(app.accessibility("id:inspector-tab-profile")?.selected).toBe(true);
+
+    await app.press("id:inspector-close");
+    await app.waitFor("id:inspector", { state: "gone" });
+    await app.waitFor("id:inspector-toggle");
+    // The focus came back to the page's Show button: Space presses it and the panel opens again.
+    await app.keyboard.press("space");
+    await app.waitFor("id:inspector");
   });
 
   test("the inspector collapses below 1100 pt of window width and can still be opened there", async () => {

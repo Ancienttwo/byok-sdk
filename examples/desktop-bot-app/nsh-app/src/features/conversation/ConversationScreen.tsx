@@ -40,6 +40,7 @@ import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
 import { ProfileEditor } from "./ProfileEditor.tsx";
 import { Transcript } from "./Transcript.tsx";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
+import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
 
 /**
  * The centre pane (DESIGN.md §16, §23): the selected Bot's header (name, agent, activity pill, More, inspector toggle),
@@ -226,7 +227,6 @@ function ConversationHeader() {
     mounted = false;
     moreButton = undefined;
   });
-  const inspectorLabel = () => t(inspector() === null ? "shell.showInspector" : "shell.hideInspector");
   const commandError = () => {
     const code = headerCommand().error;
     return code === null ? null : errorText(code);
@@ -299,15 +299,7 @@ function ConversationHeader() {
               onSelect={requestArchiveSelectedBot}
             />
           </Menu>
-          <IconButton
-            testID="inspector-toggle"
-            icon="inspector"
-            size="sm"
-            selected={inspector() !== null}
-            accessibilityLabel={inspectorLabel()}
-            accessibilityHint={shortcutLabel("mod+alt+i")}
-            onPress={toggleInspector}
-          />
+          <InspectorShowButton />
         </View>
       </ColumnHeader>
       <If when={selectedThreadId() !== null ? selectedThread() : undefined}>

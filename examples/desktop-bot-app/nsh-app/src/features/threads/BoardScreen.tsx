@@ -1,11 +1,11 @@
 import { t, tCount } from "../../i18n.ts";
 import { Scroll, Text, View } from "nsh";
-import { shortcutLabel } from "../../desktop.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
-import { boardView, hostReady, inspector, reloadBoardView, toggleInspector } from "../../store.ts";
-import { Badge, Button, IconButton, Spinner } from "../../ui/index.ts";
+import { boardView, hostReady, reloadBoardView } from "../../store.ts";
+import { Badge, Button, Spinner } from "../../ui/index.ts";
 import { ThreadList } from "./ThreadList.tsx";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
+import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
 
 /**
  * All (DESIGN.md §23): every listed Bot's threads that are not idle, in the Host's status groups. A row opens its
@@ -28,15 +28,7 @@ export function BoardScreen() {
             <Badge testID="board-need-you" variant="warning" symbol="!" label={tCount("shell.needYou", needsYou())} />
           </If>
         </View>
-        <IconButton
-          testID="inspector-toggle"
-          icon="inspector"
-          size="sm"
-          selected={inspector() !== null}
-          accessibilityLabel={t(inspector() === null ? "shell.showInspector" : "shell.hideInspector")}
-          accessibilityHint={shortcutLabel("mod+alt+i")}
-          onPress={toggleInspector}
-        />
+        <InspectorShowButton />
       </ColumnHeader>
       <Scroll testID="board-scroll" class="flex-1" contentClass="p-6 gap-4 max-w-3xl w-full self-center">
         <If when={failure()}>

@@ -6,7 +6,7 @@ import { signal, Storage } from "nsh";
  */
 export const PANE_LIMITS = {
   sidebar: { initial: 240, min: 200, max: 400 },
-  inspector: { initial: 280, min: 240, max: 520 },
+  inspector: { initial: 360, min: 320, max: 640 },
 } as const;
 
 export type PaneWidths = { readonly sidebar: number; readonly inspector: number };
@@ -53,4 +53,21 @@ export function setPaneWidths(next: Partial<PaneWidths>): void {
   if (widths.sidebar === current.sidebar && widths.inspector === current.inspector) return;
   widthsSignal.set(widths);
   void Storage.setItem(STORAGE_KEY, JSON.stringify(widths)).catch(() => undefined);
+}
+
+/** The inspector's width before Widen, to go back to. */
+let narrowInspector: number | null = null;
+
+/** The inspector is at its widest (Widen in its strip, DESIGN.md §23). */
+export const inspectorWide = () => widthsSignal().inspector >= PANE_LIMITS.inspector.max;
+
+/** Widen: the inspector takes its widest; pressed again, the width it had before (or its first width). */
+export function toggleInspectorWide(): void {
+  if (inspectorWide()) {
+    setPaneWidths({ inspector: narrowInspector ?? PANE_LIMITS.inspector.initial });
+    narrowInspector = null;
+  } else {
+    narrowInspector = widthsSignal().inspector;
+    setPaneWidths({ inspector: PANE_LIMITS.inspector.max });
+  }
 }

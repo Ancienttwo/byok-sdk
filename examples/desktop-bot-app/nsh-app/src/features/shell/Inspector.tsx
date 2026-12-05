@@ -1,4 +1,4 @@
-import { t } from "../../i18n.ts";
+import { t, tCount } from "../../i18n.ts";
 import { cleanup, effect, Scroll, Text, untracked, View, type ViewRef } from "nsh";
 import { shortcutLabel } from "../../desktop.ts";
 import {
@@ -15,7 +15,7 @@ import {
   widgetDetailItem,
 } from "../../store.ts";
 import type { BotView } from "../../../../src/host/conversation/view.ts";
-import { Button, captionTextClass, cx, Separator, Tab, Tabs } from "../../ui/index.ts";
+import { BrowserTab, BrowserTabs, Button, captionTextClass, cx, IconButton, Separator, type IconName } from "../../ui/index.ts";
 import { ActivityScreen } from "../activity/ActivityScreen.tsx";
 import { AutonomySwitch } from "../activity/AutonomySection.tsx";
 import { BotMemorySummary } from "../conversation/BotMemoryPanel.tsx";
@@ -25,6 +25,8 @@ import { EffectPreview } from "../effects/EffectPreview.tsx";
 import { NewThread } from "../threads/NewThread.tsx";
 import { ThreadList } from "../threads/ThreadList.tsx";
 import { ColumnHeader } from "./ColumnHeader.tsx";
+import { InspectorHideButton } from "./InspectorToggle.tsx";
+import { inspectorWide, toggleInspectorWide } from "./paneWidths.ts";
 
 /**
  * The right panel (DESIGN.md §16, §23): Threads, Profile and Preview of the selected Bot, its tab bar always shown.
@@ -40,22 +42,21 @@ export function Inspector() {
       accessibilityLabel={t("shell.inspector")}
       class="flex-1 border-l border-border bg-background"
     >
-      <ColumnHeader testID="inspector-header" class="px-4 pt-3 pb-2 gap-2" frameClass="border-b border-border">
-        <If when={selectedBot()}>
-          {(bot) => (
-            <View class="gap-0.5">
-              <Text role="header" accessibilityLevel={2} class="text-sm font-semibold text-foreground">
-                {bot().name}
-              </Text>
-              <Text class={cx(captionTextClass(), "text-muted-foreground")}>{bot().role}</Text>
-            </View>
-          )}
-        </If>
-        <Tabs testID="inspector-tabs" accessibilityLabel={t("shell.inspectorTabs")}>
+      {/* A browser-like strip in the window's title bar row: the tabs, then Widen and Hide (DESIGN.md §23). */}
+      <ColumnHeader testID="inspector-header" class="h-13 flex-row items-center gap-1 pl-2 pr-2" frameClass="border-b border-border">
+        <BrowserTabs testID="inspector-tabs" accessibilityLabel={t("shell.inspectorTabs")} class="flex-1">
           <Each of={INSPECTOR_TABS} key={(tab) => tab}>
             {(tab, index) => <InspectorTabButton tab={tab()} index={index()} />}
           </Each>
-        </Tabs>
+        </BrowserTabs>
+        <IconButton
+          testID="inspector-widen"
+          icon={inspectorWide() ? "shrink" : "expand"}
+          size="sm"
+          accessibilityLabel={t(inspectorWide() ? "shell.narrowInspector" : "shell.widenInspector")}
+          onPress={toggleInspectorWide}
+        />
+        <InspectorHideButton />
       </ColumnHeader>
       <If when={inspector() === "preview"}>
         <PreviewTab />
@@ -113,27 +114,42 @@ function ThreadsTab(props: { botId: string; archived: boolean }) {
   );
 }
 
+const TAB_ICONS: Readonly<Record<InspectorTab, IconName>> = { threads: "threads", profile: "profile", preview: "preview" };
+
+/** The selected Bot's threads that wait on the owner: they need you, or are ready for review. */
+function threadsWaiting(): number {
+  return (selectedBotThreads()?.groups ?? [])
+    .filter((group) => group.status === "needs_you" || group.status === "ready_for_review")
+    .reduce((sum, group) => sum + group.total, 0);
+}
+
 /**
  * One tab of the right panel. When it replaced a detail panel that had the focus (`mod+alt+1..2`, a press on it), it
  * takes the focus once it mounts, as the newly selected tab of a tab list does (DESIGN.md §12, §22).
  */
 function InspectorTabButton(props: { tab: InspectorTab; index: number }) {
   let node: ViewRef | undefined;
+  const tabLabel = () => {
+    const name = `${t(`shell.tab.${props.tab}`)} (${shortcutLabel(`mod+alt+${props.index + 1}`)})`;
+    const waiting = props.tab === "threads" ? threadsWaiting() : 0;
+    return waiting > 0 ? `${name}, ${tCount("shell.threadsWaiting", waiting)}` : name;
+  };
   cleanup(() => {
     node = undefined;
   });
   const view = (
-    <Tab
+    <BrowserTab
       testID={`inspector-tab-${props.tab}`}
+      icon={TAB_ICONS[props.tab]}
+      label={t(`shell.tab.${props.tab}`)}
+      count={props.tab === "threads" ? threadsWaiting() : 0}
       selected={inspector() === props.tab}
-      accessibilityLabel={`${t(`shell.tab.${props.tab}`)} (${shortcutLabel(`mod+alt+${props.index + 1}`)})`}
+      accessibilityLabel={tabLabel()}
       ref={(next) => {
         node = next;
       }}
       onPress={() => showInspectorTab(props.tab)}
-    >
-      {t(`shell.tab.${props.tab}`)}
-    </Tab>
+    />
   );
   effect(() => {
     if (claimInspectorTabFocus(props.tab)) untracked(() => node?.focus());
@@ -159,6 +175,9 @@ const names = (values: readonly string[] | undefined): string =>
 function ProfileTab(props: { bot: BotView }) {
   return (
     <View testID="inspector-profile" class="gap-4">
+      <Text role="header" accessibilityLevel={2} class="text-base font-semibold text-foreground">
+        {props.bot.name}
+      </Text>
       <View class="gap-3">
         <Row testID="inspector-profile-role" label={t("shell.profile.role")} value={props.bot.role} />
         <Row testID="inspector-profile-agent" label={t("shell.profile.agent")} value={botModelLabel(props.bot)} />
