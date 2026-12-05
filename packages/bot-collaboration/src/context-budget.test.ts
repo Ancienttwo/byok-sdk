@@ -286,3 +286,19 @@ it('leaves a turn with a missing Bot unadmitted without a fixed-point spin', asy
   expect(bot!.core.intent('orphan')).toBeUndefined();
   expect(bot!.snapshot().turns.orphan).toMatchObject({ status: 'queued', botId: 'missing' });
 });
+
+it('#2751: counts reaction lines in the ContextPack byte budget and trims oldest reactions first', () => {
+  const current = { id: 'now', root: 'now', threadId: mainThreadId('main'), source: 'user' as const, request: 'Check this', hop: 0, status: 'queued' as const, outcomeSummary: [] };
+  const reactions = Array.from({ length: 16 }, (_, n) => `Owner reacted 👍 to your reply: "newest-${n} ${'x'.repeat(65)}"`);
+  const { history: _history, ...rest } = historyPack(
+    { turns: [current], cards: [], questions: [], rejected: [], reactions },
+    12, 'now', 1200, true, {}, {}, [], { recentBytes: 1024, earlyBytes: 0, totalBytes: 2048 },
+  );
+  expect(Buffer.byteLength(JSON.stringify(rest), 'utf8') + rest.historyWindow.currentRequestBytes).toBeLessThanOrEqual(1200);
+  expect(rest.reactions!.length).toBeGreaterThan(0);
+  expect(rest.reactions!.length).toBeLessThan(16);
+  // Newest reactions stay; oldest (end of the newest-first array) are trimmed first.
+  expect(rest.reactions![0]).toContain('newest-0');
+  expect(rest.historyWindow.omittedBackground).toBe(16 - rest.reactions!.length);
+  expect(rest.historyWindow.notice).toContain('Earlier history was omitted.');
+});

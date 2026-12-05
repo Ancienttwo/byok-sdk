@@ -403,7 +403,7 @@
       }
     },
     "main": {
-      "source": "workspace at 7e207b7b745f240aea25e0642afcb3438f40d86e",
+      "source": "workspace at f217171256de4dd359ca7f4c44b2276c5d35234d",
       "piDurable": "1.8.0",
       "ledgerTenant": "store-fixture",
       "stores": {

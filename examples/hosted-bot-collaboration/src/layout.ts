@@ -7,7 +7,7 @@ import type { CollaborationState } from '@byok-sdk/bot-collaboration/host-kit';
 
 /** Each keyed map of the state and its entity kind. */
 export const MAPS = [
-  ['thread', ['threads']], ['thread_view', ['threadViews']], ['turn', ['turns']], ['budget', ['budgets']], ['delegation', ['delegations']], ['batch', ['batches']], ['unit', ['units']],
+  ['thread', ['threads']], ['thread_view', ['threadViews']], ['reaction', ['reactions']], ['turn', ['turns']], ['budget', ['budgets']], ['delegation', ['delegations']], ['batch', ['batches']], ['unit', ['units']],
   ['reply', ['replies']], ['schema', ['schemas']], ['question', ['questions']], ['card', ['cards']],
   ['input', ['inputs']], ['input_batch', ['inputBatches']],
   ['bot', ['team', 'bots']], ['room', ['team', 'rooms']], ['round', ['team', 'rounds']], ['seat', ['team', 'seats']], ['root', ['team', 'roots']],

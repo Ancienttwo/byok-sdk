@@ -46,3 +46,32 @@ it('ADR-057 on the Host: two owner threads share one writer queue, keep their ow
   await host.reopenThread(b);
   expect(host.threadStatus(b).status).not.toBe('resolved');
 });
+
+it('#2751 on the Host: reactions never start a Turn, appear once on the next Turn in that thread, and refuse non-owners', async () => {
+  fixture = await openTeam({ routeMessages: true });
+  const host = t.host();
+  const main = host.mainThreadId();
+  const first = await host.input('m1', 'Summarize Q3', { threadId: main });
+  await t.finish(first, {});
+
+  const turnsBefore = Object.keys(host.snapshot().turns).length;
+  expect(await host.setReaction({ turnId: first }, '👍', true)).toEqual(['👍']);
+  expect(await host.setReaction({ turnId: first, inputId: first }, '❤️', true)).toEqual(['❤️']);
+  // A reaction never starts or queues a Turn.
+  expect(Object.keys(host.snapshot().turns)).toHaveLength(turnsBefore);
+  expect(host.threadStatus(main).status).not.toBe('working');
+  await expect(host.setReaction({ turnId: first }, '🎉', true, { id: 'stranger', kind: 'human' })).rejects.toThrow('not_owner');
+
+  const second = await host.input('m2', 'Anything else?', { threadId: main });
+  await t.running(second);
+  expect(t.context(second).reactions).toEqual([
+    'Owner reacted ❤️ to their message: "Summarize Q3"',
+    'Owner reacted 👍 to your reply',
+  ]);
+  await t.finish(second, {});
+
+  // Once Turn 2 ends, those earlier reactions are not repeated on Turn 3.
+  const third = await host.input('m3', 'Thanks', { threadId: main });
+  await t.running(third);
+  expect(t.context(third).reactions).toBeUndefined();
+});

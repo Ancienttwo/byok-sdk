@@ -282,8 +282,13 @@
 //   InputFields -> dist/rules/coalesce.d.ts
 //   IntentCancelResult -> dist/rules/delegation.d.ts
 //   KeylessCommand -> dist/rules/commands.d.ts
+//   MessageReaction -> dist/rules/threads.d.ts
 //   OFFER_WAIT_MS -> dist/rules/sync.d.ts
 //   QueueItem -> dist/rules/threads.d.ts
+//   REACTION_CONTEXT_MAX -> dist/rules/threads.d.ts
+//   REACTION_EMOJI_MAX_BYTES -> dist/rules/threads.d.ts
+//   REACTION_EXCERPT_MAX_CHARS -> dist/rules/threads.d.ts
+//   REACTION_MAX_PER_VIEWER -> dist/rules/threads.d.ts
 //   RUN_DEADLINE_MAX_MS -> dist/rules/cards.d.ts
 //   RUN_DEADLINE_MIN_MS -> dist/rules/cards.d.ts
 //   ReplyCheck -> dist/rules/delegation.d.ts
@@ -329,6 +334,7 @@
 //   mainThreadId -> dist/rules/threads.d.ts
 //   observeDevices -> dist/rules/delegation.d.ts
 //   ownerThreadId -> dist/rules/threads.d.ts
+//   reactionMessageKey -> dist/rules/threads.d.ts
 //   replyCheckDue -> dist/rules/delegation.d.ts
 //   reportCardDecisions -> dist/rules/cards.d.ts
 //   requireMain -> dist/rules/team.d.ts
@@ -796,6 +802,7 @@ export interface BotTurnInstructionOptions<R extends ContextRoutine = ContextRou
     injected?: readonly ContextTurn[];
     room?: readonly RoomMessage[];
     offer?: CheckedOffer;
+    owner?: string;
 }
 export declare function botTurnInstruction<R extends ContextRoutine>(options: BotTurnInstructionOptions<R>): {
     instruction: string;
@@ -977,6 +984,7 @@ export declare class BotCollaboration {
     closeThread(threadId: string, ...by: PrincipalArg): Promise<void>;
     reopenThread(threadId: string, ...by: PrincipalArg): Promise<void>;
     markThreadViewed(threadId: string, ...by: PrincipalArg): Promise<number>;
+    setReaction(ref: MessageRef, emoji: string, on: boolean, ...by: PrincipalArg): Promise<string[]>;
     forward(ref: MessageRef, target: {
         botId: string;
         threadId: string;
@@ -1830,6 +1838,13 @@ export type KeylessCommand = {
     viewer: string;
 }
  | {
+    kind: 'set_reaction';
+    ref: MessageRef;
+    viewer: string;
+    emoji: string;
+    on: boolean;
+}
+ | {
     kind: 'set_watch_state';
     watchId: string;
     state: 'active' | 'paused' | 'removed';
@@ -1981,6 +1996,8 @@ export declare function compactVeto(state: CompactState, key: string, facts: Com
 import { type HandoffPackBudgets } from '@byok-sdk/protocol';
 import { type Card, type Question, type Rejection, type Turn } from './turn.js';
 import { type ThreadsState } from './threads.js';
+import type { UserInput } from './coalesce.js';
+import type { AcceptedReply } from './delegation.js';
 export interface ContextTurn {
     id: string;
     root: string;
@@ -2011,6 +2028,9 @@ export interface BotHistoryState {
     readonly cards: Readonly<Record<string, Card>>;
     readonly questions: Readonly<Record<string, Question>>;
     readonly rejected: readonly Rejection[];
+    readonly reactions?: Readonly<ThreadsState['reactions']>;
+    readonly inputs?: Readonly<Record<string, Pick<UserInput, 'request'>>>;
+    readonly replies?: Readonly<Record<string, Pick<AcceptedReply, 'turnId' | 'body'>>>;
 }
 export declare const DEFAULT_CONTEXT_MAX_BYTES: number;
 export declare const DEFAULT_CONTEXT_TURN_LIMIT = 12;
@@ -2273,7 +2293,7 @@ export { advanceRoomSeats, seatTurn, type SeatFacts } from './rooms.js';
 export { DEVICE_NOT_BOUND, DEVICE_SWITCHING, OFFER_WAIT_MS, syncTurn, type SealedRoutineTemplate, type SyncFacts, type SyncOptions, type SyncRefusal, type SyncStep } from './sync.js';
 export { admitBotToolsets, inactive, requireMain } from './team.js';
 export { addTurn, type CardRunEnd } from './turn.js';
-export { BOT_THREAD_OPEN_MAX, delegationThreadId, FORWARD_TARGETS_MAX, forwardRefs, forwardTargets, mainThreadId, ownerThreadId, routineThreadId, THREAD_BACKGROUND_TURNS, THREAD_OPEN_LIMIT, THREAD_STATUSES, THREAD_TITLE_MAX_LENGTH, threadStatus, type QueueItem, type ThreadErrorCode, type ThreadFacts, type ThreadStatus, type ThreadStatusReason, type ThreadStatusValue } from './threads.js';
+export { BOT_THREAD_OPEN_MAX, delegationThreadId, FORWARD_TARGETS_MAX, forwardRefs, forwardTargets, mainThreadId, ownerThreadId, REACTION_CONTEXT_MAX, REACTION_EMOJI_MAX_BYTES, REACTION_EXCERPT_MAX_CHARS, REACTION_MAX_PER_VIEWER, reactionMessageKey, routineThreadId, THREAD_BACKGROUND_TURNS, THREAD_OPEN_LIMIT, THREAD_STATUSES, THREAD_TITLE_MAX_LENGTH, threadStatus, type MessageReaction, type QueueItem, type ThreadErrorCode, type ThreadFacts, type ThreadStatus, type ThreadStatusReason, type ThreadStatusValue } from './threads.js';
 export { addRoutineThread } from './thread-actions.js';
 // ==== @byok-sdk/bot-collaboration dist/rules/message.d.ts ====
 // support
@@ -2554,7 +2574,7 @@ export interface SyncBot<E extends FreezeExecution> extends ContextBot {
     readonly execution: E;
 }
 // support
-export interface SyncState<E extends FreezeExecution> extends ContextState, BotHistoryState {
+export interface SyncState<E extends FreezeExecution> extends ContextState, Omit<BotHistoryState, 'replies'> {
     readonly turns: Readonly<Record<string, Turn>>;
     team: Omit<ContextState['team'], 'bots' | 'homeOperations'> & {
         bots: Readonly<Record<string, SyncBot<E>>>;
@@ -2610,6 +2630,7 @@ export interface SyncOptions<R extends ContextRoutine> {
     draftChoices?(botId: string): DraftChoices;
     sealedTemplate?(routine: SealedRoutineRef): SealedRoutineTemplate | undefined;
     watch?: WatchContext;
+    owner?: string;
 }
 export type SyncStep<E> = {
     kind: 'freeze';
@@ -2688,7 +2709,7 @@ import { type Thread, type ThreadsState } from './threads.js';
 export declare function addRoutineThread(state: Pick<ThreadsState, 'threads'>, botId: string, routineId: string, prompt: string | undefined, now: number): Thread;
 // ==== @byok-sdk/bot-collaboration dist/rules/threads.d.ts ====
 import type { WatchHealth } from '@byok-sdk/protocol/watch';
-import type { Turn } from './turn.js';
+import type { MessageRef, Turn } from './turn.js';
 export type ThreadOrigin = 'main' | 'owner' | 'bot' | 'delegation' | 'routine' | 'watch';
 export interface Thread {
     id: string;
@@ -2700,17 +2721,26 @@ export interface Thread {
     createdAt: number;
     closedAt?: number;
 }
+export interface MessageReaction {
+    emoji: string[];
+    seq: number;
+}
 // support
 export interface ThreadsState {
     threads: Record<string, Thread>;
     threadViews: Record<string, Record<string, number>>;
+    reactions: Record<string, Record<string, MessageReaction>>;
 }
 export declare const THREAD_OPEN_LIMIT = 4;
 export declare const BOT_THREAD_OPEN_MAX = 8;
 export declare const THREAD_BACKGROUND_TURNS = 8;
 export declare const THREAD_TITLE_MAX_LENGTH: 80;
 export declare const FORWARD_TARGETS_MAX: 8;
-export type ThreadErrorCode = 'thread_not_found' | 'thread_closed' | 'thread_open' | 'main_thread' | 'routine_open' | 'invalid_title' | 'thread_bot_mismatch' | 'message_not_found' | 'content_mismatch' | 'not_forwardable' | 'thread_budget_exhausted' | 'bot_thread_limit' | 'watch_open';
+export declare const REACTION_EMOJI_MAX_BYTES = 32;
+export declare const REACTION_MAX_PER_VIEWER = 8;
+export declare const REACTION_CONTEXT_MAX = 16;
+export declare const REACTION_EXCERPT_MAX_CHARS = 80;
+export type ThreadErrorCode = 'thread_not_found' | 'thread_closed' | 'thread_open' | 'main_thread' | 'routine_open' | 'invalid_title' | 'thread_bot_mismatch' | 'message_not_found' | 'content_mismatch' | 'not_forwardable' | 'thread_budget_exhausted' | 'bot_thread_limit' | 'watch_open' | 'invalid_emoji' | 'reaction_limit';
 export declare class ThreadError extends Error {
     readonly code: ThreadErrorCode;
     constructor(code: ThreadErrorCode, message: string);
@@ -2723,6 +2753,7 @@ export declare function forwardRefs(turn: Pick<Turn, 'id' | 'source' | 'authorit
 export declare function forwardTargets(state: Pick<ThreadsState, 'threads'> & {
     readonly turns: Readonly<Record<string, Pick<Turn, 'botId' | 'threadId'>>>;
 }, turn: Pick<Turn, 'botId' | 'threadId'>): string[];
+export declare function reactionMessageKey(ref: MessageRef): string;
 export declare const THREAD_STATUSES: readonly ['resolved', 'needs_you', 'working', 'waiting', 'ready_for_review', 'idle'];
 export type ThreadStatusValue = typeof THREAD_STATUSES[number];
 export type ThreadStatusReason = {
@@ -3033,6 +3064,7 @@ export declare function contextPack<T extends object = Record<never, never>>(sta
     request?: string;
     background?: unknown[][];
 }, routines?: readonly BotRoutine[], handoff?: HandoffPackBudgets): T & {
+    reactions?: string[] | undefined;
     historyWindow: {
         turnLimit: number;
         maxBytes: number;

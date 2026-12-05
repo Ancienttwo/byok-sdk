@@ -9,7 +9,7 @@ const CATALOG: WatchCatalog = [{ id: 'fx', label: 'USD/HKD', unit: 'HKD', params
 const CONFIG: WatchConfig = { title: 'Peg', source: { id: 'fx', params: {} }, condition: { op: 'gt', value: 7.85 }, every: '1m', window: 'source', sustain: 1, cooldown: '15m' };
 
 function rows(): WatchStateRows {
-  const state: WatchStateRows = { turns: {}, budgets: {}, threads: {}, threadViews: {}, cards: {}, rejected: [], team: { bots: { b: { archived: false } } } };
+  const state: WatchStateRows = { turns: {}, budgets: {}, threads: {}, threadViews: {}, reactions: {}, cards: {}, rejected: [], team: { bots: { b: { archived: false } } } };
   addMainThread(state, 'b', 0);
   return state;
 }

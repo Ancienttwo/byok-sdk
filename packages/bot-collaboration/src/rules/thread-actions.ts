@@ -7,7 +7,8 @@ import { arbitrateCancel, cancellable, type DelegationState, type IntentFact, ty
 import { observes, type AutonomyGate } from './autonomy.js';
 import { frame } from './frame.js';
 import { addThread, BOT_THREAD_OPEN_MAX, botThreadId, cutTitle, forwardRef, forwardTurnId, lowerAuthority, openBotThreads, openThreadOf,
-  ownerThreadId, routineThreadId, THREAD_OPEN_LIMIT, ThreadError, threadOf, threadTitle, type Thread, type ThreadsState } from './threads.js';
+  ownerThreadId, REACTION_MAX_PER_VIEWER, reactionEmoji, reactionMessageKey, routineThreadId, THREAD_OPEN_LIMIT, ThreadError, threadOf, threadTitle,
+  type Thread, type ThreadsState } from './threads.js';
 
 /**
  * The thread actions and owner thread commands of ADR-057 as pure rules: `open_thread` and `forward_to_thread` of an
@@ -59,28 +60,39 @@ export function applyOpenThread(state: ThreadActionState, turn: Turn, taskId: st
 export interface QuotedMessage { text: string; author: Authority; turn: Turn }
 /** A forwarded Bot reply: its body, and the `sha256:<hex>` digest of the body's UTF-8 bytes from the Host's `contentDigest` port. */
 export interface QuotedBody { text: string; digest: string }
+/** Shared message lookup for `quotedMessage` (forward) and `setReaction` (#2751). Resolves forward inputs to their first source. */
+function resolveMessage(state: Pick<ThreadActionState, 'turns' | 'inputs' | 'replies'>, ref: MessageRef):
+  | { kind: 'input'; ref: MessageRef; text: string; author: Authority; turn: Turn }
+  | { kind: 'reply'; ref: MessageRef; turn: Turn } {
+  const missing = () => new ThreadError('message_not_found', 'No message has this ref');
+  if (typeof ref !== 'object' || ref === null || typeof ref.turnId !== 'string' || (ref.inputId !== undefined && typeof ref.inputId !== 'string')) {
+    throw missing();
+  }
+  const turn = Object.hasOwn(state.turns, ref.turnId) ? state.turns[ref.turnId]! : undefined;
+  if (!turn || turn.threadId === undefined) throw missing();
+  if (ref.inputId !== undefined) {
+    if (turn.forwardedFrom && ref.inputId === turn.id) return resolveMessage(state, turn.forwardedFrom);
+    if (turn.source !== 'user') throw missing();
+    const text = turn.inputIds ? (turn.inputIds.includes(ref.inputId) ? state.inputs?.[ref.inputId]?.request : undefined)
+      : ref.inputId === turn.id ? turn.request : undefined;
+    if (text === undefined) throw missing();
+    return { kind: 'input', ref: { turnId: turn.id, inputId: ref.inputId }, text, author: turn.authority ?? 'bot', turn };
+  }
+  return { kind: 'reply', ref: { turnId: turn.id }, turn };
+}
 /**
  * The message that `ref` names. An owner input (`inputId`) is read from the ledger. A Bot reply (no `inputId`) is not
  * stored, so the caller gives `body`, and it must match the `contentHash` of a reply that the Turn's applied outcome made
  * visible. A forward Turn's input resolves to the message it quotes, so a forward of a forward keeps the first source.
  */
 export function quotedMessage(state: Pick<ThreadActionState, 'turns' | 'inputs' | 'replies'>, ref: MessageRef, body?: QuotedBody): { ref: MessageRef } & QuotedMessage {
-  const missing = () => new ThreadError('message_not_found', 'No message has this ref');
-  const turn = Object.hasOwn(state.turns, ref.turnId) ? state.turns[ref.turnId]! : undefined;
-  if (!turn || turn.threadId === undefined) throw missing();
-  if (ref.inputId !== undefined) {
-    if (turn.forwardedFrom && ref.inputId === turn.id) return quotedMessage(state, turn.forwardedFrom, body);
-    if (turn.source !== 'user') throw missing();
-    const text = turn.inputIds ? (turn.inputIds.includes(ref.inputId) ? state.inputs?.[ref.inputId]?.request : undefined)
-      : ref.inputId === turn.id ? turn.request : undefined;
-    if (text === undefined) throw missing();
-    return { ref: { turnId: turn.id, inputId: ref.inputId }, text, author: turn.authority ?? 'bot', turn };
-  }
+  const resolved = resolveMessage(state, ref);
+  if (resolved.kind === 'input') return { ref: resolved.ref, text: resolved.text, author: resolved.author, turn: resolved.turn };
   if (body === undefined || typeof body.text !== 'string') throw new ThreadError('content_mismatch', 'A forwarded Bot reply needs its body');
-  if (turn.conclusion !== 'succeeded' || !Object.values(state.replies).some(reply => reply.turnId === turn.id && reply.contentHash === body.digest)) {
+  if (resolved.turn.conclusion !== 'succeeded' || !Object.values(state.replies).some(reply => reply.turnId === resolved.turn.id && reply.contentHash === body.digest)) {
     throw new ThreadError('content_mismatch', 'The body does not match a reply of this Turn');
   }
-  return { ref: { turnId: turn.id }, text: body.text, author: 'bot', turn };
+  return { ref: resolved.ref, text: body.text, author: 'bot', turn: resolved.turn };
 }
 /**
  * The Request of a forward Turn: the quoted message and the optional note, each in its own frame with its author, so the
@@ -200,4 +212,52 @@ export function markThreadViewed(state: Pick<ThreadActionState, 'threads' | 'thr
   threadOf(state, threadId);
   (state.threadViews[threadId] ??= {})[viewer] = state.sequence;
   return state.sequence;
+}
+/**
+ * #2751: idempotent emoji reaction toggle on a live owner input or accepted Bot reply of an open thread. Adds `emoji` if
+ * absent (`on: true`), removes it if present (`on: false`), and leaves `seq` unchanged on a no-op. Removes empty viewer
+ * and message buckets. Returns `viewer`'s emoji on the message in K8 order.
+ */
+export function setReaction(
+  state: Pick<ThreadActionState, 'threads' | 'reactions' | 'turns' | 'inputs' | 'replies' | 'sequence'>,
+  ref: MessageRef, viewer: string, emoji: string, on: boolean,
+): string[] {
+  if (typeof viewer !== 'string' || !viewer) throw new Error('Invalid viewer');
+  if (typeof on !== 'boolean') throw new Error('Invalid reaction toggle');
+  const validEmoji = reactionEmoji(emoji);
+  const resolved = resolveMessage(state, ref);
+  if (resolved.kind === 'reply' && (resolved.turn.conclusion !== 'succeeded'
+    || !Object.values(state.replies).some(reply => reply.turnId === resolved.turn.id))) {
+    throw new ThreadError('message_not_found', 'No message has this ref');
+  }
+  openThreadOf(state, resolved.turn.threadId!);
+  const key = reactionMessageKey(resolved.ref);
+  const byViewer = Object.hasOwn(state.reactions, key) ? state.reactions[key] : undefined;
+  const current = byViewer && Object.hasOwn(byViewer, viewer) ? byViewer[viewer] : undefined;
+  if (on) {
+    if (current?.emoji.includes(validEmoji)) return [...current.emoji];
+    if ((current?.emoji.length ?? 0) >= REACTION_MAX_PER_VIEWER) {
+      throw new ThreadError('reaction_limit', `At most ${REACTION_MAX_PER_VIEWER} reactions per message`);
+    }
+    const seq = ++state.sequence;
+    const bucket = byViewer ?? (state.reactions[key] = {});
+    if (current) {
+      current.emoji.push(validEmoji);
+      current.seq = seq;
+      return [...current.emoji];
+    }
+    Object.defineProperty(bucket, viewer, { value: { emoji: [validEmoji], seq }, enumerable: true, writable: true, configurable: true });
+    return [validEmoji];
+  }
+  if (!current) return [];
+  const index = current.emoji.indexOf(validEmoji);
+  if (index === -1) return [...current.emoji];
+  current.emoji.splice(index, 1);
+  if (current.emoji.length === 0) {
+    delete byViewer![viewer];
+    if (Object.keys(byViewer!).length === 0) delete state.reactions[key];
+    return [];
+  }
+  current.seq = ++state.sequence;
+  return [...current.emoji];
 }

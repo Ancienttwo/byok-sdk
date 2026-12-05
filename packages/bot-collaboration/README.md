@@ -254,6 +254,7 @@ const trip = await bot.openThread(botId, { requestId: clientRequestId, title: 'T
 await bot.input(firstKey, 'Book the flights', { threadId: trip });
 bot.threadStatus(trip, viewer); // { threadId, status, reason?, note? }
 await bot.markThreadViewed(trip);
+await bot.setReaction({ turnId: firstTurn }, '👍', true);
 await bot.closeThread(trip);
 ```
 
@@ -287,6 +288,13 @@ await bot.closeThread(trip);
   Turn ended after `markThreadViewed`) or `idle`, with the Bot's `status_note`
   when no structural reason applies. `./rules` exports the same pure
   `threadStatus(thread, facts)` and the host-kit `threadFacts`.
+- `setReaction(ref, emoji, on)` idempotently toggles an owner emoji reaction on
+  a live owner input (`ref.inputId`) or accepted Bot reply (`ref` without
+  `inputId`) of an open thread. Each reaction is one RGI emoji grapheme (at most
+  32 UTF-8 bytes), at most 8 per `(message, viewer)`, and never starts or queues
+  a Turn. The thread's next Turn receives reactions changed since the previous
+  ended Turn (`seq > endSeq`, newest first, up to 16 lines) in its ContextPack.
+  Retention drops reactions when their Turn leaves live state.
 - IM carries only `main`. Pass `threadLink` in `ChannelOptions` to send a
   notice with the thread's title and link for the other threads.
 
@@ -367,8 +375,9 @@ example when the daemon stops before its outcome commits.
 
 ## Ledger compatibility
 
-The K8 ledger is format 6 (`K8_FORMAT`): every Bot has its `main` thread and
-every Turn its `threadId` (#2712), collaboration state may hold watches
+The K8 ledger is format 7 (`K8_FORMAT`): every Bot has its `main` thread and
+every Turn its `threadId` (#2712), collaboration state holds message reactions
+(#2751) and may hold watches
 (ADR-059), and a confirmed card holds its connector run (ADR-058 D4). A ledger of an earlier format is refused at open with
 `HostStoreFormatError` and left unchanged; there is no migrator. Open a new
 ledger file at a new path.
