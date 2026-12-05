@@ -157,7 +157,7 @@ function dreamInstruction(rows: readonly (Turn | ContextTurn)[], window: { fromM
   const budget = { maxDurationMs }, frame = { omittedTurns: 0, earlier: [], recent: [] };
   const fixed = Buffer.byteLength(buildDreamInstruction({ history: frame, window, budget }), 'utf8') - Buffer.byteLength(JSON.stringify(frame), 'utf8');
   const totalBytes = Math.max(instructionMaxBytes - fixed, handoffFrameBytes(rows.length));
-  const history = buildHandoffPack(rows.map(handoffTurn), { recentBytes: Math.floor(totalBytes / 4 * 3), earlyBytes: totalBytes, totalBytes });
+  const history = buildHandoffPack(rows.map(row => handoffTurn(row)), { recentBytes: Math.floor(totalBytes / 4 * 3), earlyBytes: totalBytes, totalBytes });
   return buildDreamInstruction({ history, window, budget });
 }
 /** Refuses an `instructionMaxBytes` that leaves a dream no room for history. */

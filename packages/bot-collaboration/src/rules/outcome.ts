@@ -6,7 +6,7 @@ import { applySpeech, memberPresent, roomMessageProjection, type RoomsState } fr
 import { inactive, requireMain } from './team.js';
 import { autonomyGate, observes, type Autonomy, type AutonomyState } from './autonomy.js';
 import { ThreadError, type ThreadsState } from './threads.js';
-import { addRoutineThread, applyBotForward, applyOpenThread, refuseClosedThread } from './thread-actions.js';
+import { addRoutineThread, applyBotForward, applyBotReact, applyOpenThread, refuseClosedThread } from './thread-actions.js';
 import { isWatchAction, proposeWatch, WatchError, type WatchContext, type WatchesState } from './watches.js';
 
 /**
@@ -139,9 +139,10 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
     ports.publish(`question:${id}`, json(state.questions[id]));
     ports.deliver?.(turn, `question:${id}`, question.question);
   });
-  // D3, D4b: new threads and forwards, then delegation. Each spends the root's budgets in index order.
+  // D3, D4b, §7: new threads, forwards and Bot reactions, then delegation.
   applyOpenThread(state, turn, taskId, outcome, ports.now(), accept, gate);
   applyBotForward(state, turn, outcome, accept);
+  applyBotReact(state, turn, outcome, accept);
   const { successor } = applyDelegate(state, turn, taskId, outcome, !!seat, ports.now(), ports.publish, accept, gate);
   if (turn.delegationId) {
     // A device terminal proves that this chain Turn ran.

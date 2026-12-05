@@ -5,6 +5,7 @@
  * result-schema can dispatch here without an import cycle.
  */
 import type { ResultIssue } from './result-schema.js';
+import { isReactionEmoji } from './reaction-emoji.js';
 import { checkRoutineSchedule, type RoutineSchedule } from './routine-schedule.js';
 
 export const BOT_TURN_OUTCOME_CONTRACT = 'bot-turn-outcome.v2';
@@ -72,6 +73,8 @@ function emptyUpdates(outcome: Record<string, unknown>, kind: string, id: string
  * - `duplicate-target`: a delegate `to` repeated, this Bot included.
  * - `duplicate-local-id`: a create_bot or open_thread localId repeated.
  * - `duplicate-forward`: a forward_to_thread item that repeats the messageRef and threadId of an earlier one.
+ * - `invalid-emoji`: a react emoji that is not one RGI emoji grapheme of at most REACTION_EMOJI_MAX_BYTES UTF-8 bytes.
+ * - `duplicate-reaction`: a react item that repeats the messageRef and emoji of an earlier one.
  * - `duplicate-id`: a cancel_routine routineId or cancel_delegation
  *   delegationId repeated.
  * - `duplicate-member`: a member repeated within room_call, or within one
@@ -98,6 +101,14 @@ export function botTurnOutcomeRuleIssues(outcome: unknown): ResultIssue[] {
   repeats(items(outcome.forward_to_thread).map(([item, index]) => [
     typeof item.messageRef === 'string' && typeof item.threadId === 'string' ? JSON.stringify([item.messageRef, item.threadId]) : undefined,
     `/forward_to_thread/${index}`]), 'duplicate-forward', 'Duplicate forward', issues);
+  for (const [item, index] of items(outcome.react)) {
+    if (typeof item.emoji === 'string' && !isReactionEmoji(item.emoji)) {
+      issues.push({ pointer: `/react/${index}/emoji`, keyword: 'invalid-emoji', message: 'Reaction must be one RGI emoji grapheme' });
+    }
+  }
+  repeats(items(outcome.react).map(([item, index]) => [
+    typeof item.messageRef === 'string' && typeof item.emoji === 'string' ? JSON.stringify([item.messageRef, item.emoji]) : undefined,
+    `/react/${index}`]), 'duplicate-reaction', 'Duplicate reaction', issues);
   repeatedField(outcome, 'cancel_routine', 'routineId', 'duplicate-id', 'Duplicate routineId', issues);
   repeatedField(outcome, 'cancel_delegation', 'delegationId', 'duplicate-id', 'Duplicate delegationId', issues);
   if (isObject(outcome.room_call)) repeatedMember(outcome.room_call.members, '/room_call/members', issues);

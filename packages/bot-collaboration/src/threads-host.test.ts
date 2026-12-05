@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { openTeam, type TestTeam } from './__tests__/team.test-support';
 import { crossBot } from './__tests__/cross-bot.test-support';
+import { reactionMessageKey } from './rules/threads';
 
 let fixture: TestTeam | undefined;
 afterEach(async () => { await fixture?.close(); fixture = undefined; });
@@ -47,31 +48,38 @@ it('ADR-057 on the Host: two owner threads share one writer queue, keep their ow
   expect(host.threadStatus(b).status).not.toBe('resolved');
 });
 
-it('#2751 on the Host: reactions never start a Turn, appear once on the next Turn in that thread, and refuse non-owners', async () => {
+it('#2751 on the Host: Bot reacts at Turn end via outcome react, sees past reactions on the history line, and cannot react across threads', async () => {
   fixture = await openTeam({ routeMessages: true });
   const host = t.host();
   const main = host.mainThreadId();
+  const topic = await host.openThread('main', { requestId: 'other', title: 'Other' });
+
   const first = await host.input('m1', 'Summarize Q3', { threadId: main });
-  await t.finish(first, {});
+  await t.running(first);
+  expect(host.snapshot().schemas[first]!.properties!.react!.items!.properties!.messageRef!.enum).toEqual([first]);
+  expect((t.context(first) as { messageRefs?: string[] }).messageRefs).toEqual([first]);
+  // No mid-Turn reaction write before outcome commits.
+  const firstKey = reactionMessageKey({ turnId: first, inputId: first });
+  expect(host.snapshot().reactions[firstKey]).toBeUndefined();
 
-  const turnsBefore = Object.keys(host.snapshot().turns).length;
-  expect(await host.setReaction({ turnId: first }, '👍', true)).toEqual(['👍']);
-  expect(await host.setReaction({ turnId: first, inputId: first }, '❤️', true)).toEqual(['❤️']);
-  // A reaction never starts or queues a Turn.
-  expect(Object.keys(host.snapshot().turns)).toHaveLength(turnsBefore);
-  expect(host.threadStatus(main).status).not.toBe('working');
-  await expect(host.setReaction({ turnId: first }, '🎉', true, { id: 'stranger', kind: 'human' })).rejects.toThrow('not_owner');
+  await t.finish(first, { react: [{ messageRef: first, emoji: '👍' }] });
+  expect(host.snapshot().reactions[firstKey]).toEqual(['👍']);
 
+  // Another thread's Turn never lists `first` in its react enum.
+  const other = await host.input('o1', 'Other topic', { threadId: topic });
+  await t.running(other);
+  expect(host.snapshot().schemas[other]!.properties!.react!.items!.properties!.messageRef!.enum).toEqual([other]);
+  await t.finish(other, {});
+
+  // Next Turn in `main` sees both human inputs in its react enum, and sees its own past reaction briefly on the message line.
   const second = await host.input('m2', 'Anything else?', { threadId: main });
   await t.running(second);
-  expect(t.context(second).reactions).toEqual([
-    'Owner reacted ❤️ to their message: "Summarize Q3"',
-    'Owner reacted 👍 to your reply',
-  ]);
-  await t.finish(second, {});
+  expect(host.snapshot().schemas[second]!.properties!.react!.items!.properties!.messageRef!.enum).toEqual([first, second]);
+  expect(t.context(second)).not.toHaveProperty('reactions');
+  expect(t.context(second).history.recent[0]!.lines[0]).toEqual({ speaker: 'user', text: 'Summarize Q3 [reacted: 👍]' });
 
-  // Once Turn 2 ends, those earlier reactions are not repeated on Turn 3.
-  const third = await host.input('m3', 'Thanks', { threadId: main });
-  await t.running(third);
-  expect(t.context(third).reactions).toBeUndefined();
+  // Idempotent repeat on `first` plus a new reaction on `second`.
+  await t.finish(second, { react: [{ messageRef: first, emoji: '👍' }, { messageRef: first, emoji: '🎉' }, { messageRef: second, emoji: '❤️' }] });
+  expect(host.snapshot().reactions[firstKey]).toEqual(['👍', '🎉']);
+  expect(host.snapshot().reactions[reactionMessageKey({ turnId: second, inputId: second })]).toEqual(['❤️']);
 });

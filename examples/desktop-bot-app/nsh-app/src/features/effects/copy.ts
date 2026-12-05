@@ -12,7 +12,7 @@ import type { ThreadReason } from "../../../../src/host/threads/project.ts";
  */
 
 /** Each phase's glyph; the glyph is never read alone, the phase's words follow it. */
-export const PHASE_GLYPHS: Readonly<Record<CardPhase, string>> = {
+const PHASE_GLYPHS: Readonly<Record<CardPhase, string>> = {
   pending: "!",
   rejected: "○",
   expired: "○",
@@ -45,9 +45,17 @@ export function cardTitle(subject: CardSubject): string {
 export const settledPhase = (phase: CardPhase): boolean =>
   phase !== "pending" && phase !== "starting" && phase !== "queued" && phase !== "running";
 
+/** A browser or desktop run that settled but stopped on a step: the card succeeded, the run did not finish. */
+const stoppedOnStep = (card: Pick<CardItem, "phase" | "run">): boolean =>
+  card.phase === "succeeded" && card.run !== undefined && card.run.outcome !== "completed";
+
+/** The card's glyph; a run that stopped on a step takes the failure glyph, never the done one. */
+export const phaseGlyph = (card: Pick<CardItem, "phase" | "run">): string =>
+  stoppedOnStep(card) ? PHASE_GLYPHS.failed : PHASE_GLYPHS[card.phase];
+
 /** A settled browser or desktop run that stopped on a step reads as stopped, not done. */
 export function phaseText(card: Pick<CardItem, "phase" | "run" | "subject" | "runEnd">): string {
-  if (card.phase === "succeeded" && card.run !== undefined && card.run.outcome !== "completed") return t("effects.phase.stopped");
+  if (stoppedOnStep(card)) return t("effects.phase.stopped");
   if (card.phase === "queued") return t(card.subject.kind === "desktop" ? "effects.phase.queuedDesktop" : "effects.phase.queuedBrowser");
   if (card.phase === "unknown") return t(card.runEnd === "cancelled" ? "effects.phase.stoppedByYou" : "effects.phase.unknown");
   return t(`effects.phase.${card.phase}`);
@@ -113,8 +121,9 @@ export function stepText(subject: CardSubject, index: number, op: string): strin
 /** Why a run stopped on a step (the runner's failure code). */
 export const failureCodeText = (code: RunFailureCode): string => t(`effects.failure.${code}`);
 
-/** Where the card's run starts (ADR-058 D2 `basedOn`). */
-export const startText = (basedOn: string): string => t(basedOn === "fresh" ? "effects.card.startFresh" : "effects.card.continues");
+/** Where the card's run starts (ADR-058 D2 `basedOn`): a browser run starts on a blank page, a desktop run on the app's window. */
+export const startText = (kind: "browser" | "desktop", basedOn: string): string =>
+  t(`effects.card.${basedOn === "fresh" ? "startFresh" : "continues"}.${kind}`);
 
 /** A watch condition in words (ADR-059 D9). */
 export function conditionText(subject: WatchSubject): string {

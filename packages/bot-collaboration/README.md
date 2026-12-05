@@ -254,7 +254,6 @@ const trip = await bot.openThread(botId, { requestId: clientRequestId, title: 'T
 await bot.input(firstKey, 'Book the flights', { threadId: trip });
 bot.threadStatus(trip, viewer); // { threadId, status, reason?, note? }
 await bot.markThreadViewed(trip);
-await bot.setReaction({ turnId: firstTurn }, '👍', true);
 await bot.closeThread(trip);
 ```
 
@@ -281,20 +280,23 @@ await bot.closeThread(trip);
   runs with bot authority and gets no management actions. Its `body` must match
   the reply's `contentHash`.
 - The Bot can `open_thread` (at most 4 per root and 8 open `bot` threads per
-  Bot) and `forward_to_thread` its current owner input to one of its 8 most
-  recently active open threads. These Turns queue behind owner input.
+  Bot), `forward_to_thread` its current owner input to one of its 8 most
+  recently active open threads, and `react` (at most 3 items per Turn) to live
+  human (owner `user`) input messages of the Turn's own thread (up to 16 most
+  recent `messageRef`s offered by the Host). `thread_open` and forwarded Turns
+  queue behind owner input.
 - `threadStatus` is the only status: `resolved`, `needs_you`, `working`,
   `waiting` (the reason names the queue item ahead), `ready_for_review` (a
   Turn ended after `markThreadViewed`) or `idle`, with the Bot's `status_note`
   when no structural reason applies. `./rules` exports the same pure
   `threadStatus(thread, facts)` and the host-kit `threadFacts`.
-- `setReaction(ref, emoji, on)` idempotently toggles an owner emoji reaction on
-  a live owner input (`ref.inputId`) or accepted Bot reply (`ref` without
-  `inputId`) of an open thread. Each reaction is one RGI emoji grapheme (at most
-  32 UTF-8 bytes), at most 8 per `(message, viewer)`, and never starts or queues
-  a Turn. The thread's next Turn receives reactions changed since the previous
-  ended Turn (`seq > endSeq`, newest first, up to 16 lines) in its ContextPack.
-  Retention drops reactions when their Turn leaves live state.
+- Bot reactions are applied at Turn end with the other outcome actions (never
+  mid-Turn) and stored in `ThreadsState.reactions[reactionMessageKey(ref)]` as
+  the Bot's emoji list in insertion order (one RGI emoji grapheme of at most 32
+  UTF-8 bytes each, idempotent add, at most 8 per message). Earlier human
+  messages in `ContextPack.history` show the Bot's past reactions briefly on
+  the message line (`[reacted: …]`). Retention drops reactions when their Turn
+  leaves live state.
 - IM carries only `main`. Pass `threadLink` in `ChannelOptions` to send a
   notice with the thread's title and link for the other threads.
 
@@ -375,9 +377,9 @@ example when the daemon stops before its outcome commits.
 
 ## Ledger compatibility
 
-The K8 ledger is format 7 (`K8_FORMAT`): every Bot has its `main` thread and
-every Turn its `threadId` (#2712), collaboration state holds message reactions
-(#2751) and may hold watches
+The K8 ledger is format 8 (`K8_FORMAT`): every Bot has its `main` thread and
+every Turn its `threadId` (#2712), collaboration state holds Bot message
+reactions (#2751, ADR-057 §7) and may hold watches
 (ADR-059), and a confirmed card holds its connector run (ADR-058 D4). A ledger of an earlier format is refused at open with
 `HostStoreFormatError` and left unchanged; there is no migrator. Open a new
 ledger file at a new path.
@@ -474,7 +476,7 @@ It is a new user input with its own stable budget root. Replaying the same
 answer does not reset that budget. The rules that read only the outcome are
 `bot-turn-outcome.v2` contract rules (#1374, #1375): blank model text after
 `trim()`, a repeated option id, delegate target, `create_bot` or `open_thread`
-localId, `forward_to_thread` item,
+localId, `forward_to_thread` item, `react` item or invalid emoji,
 cancel id, room member or weekday, a `create_room` admin outside its members,
 an update that changes nothing, and an invalid schedule. The device refuses
 such an outcome on `submit_result`, and the Host refuses it whole.

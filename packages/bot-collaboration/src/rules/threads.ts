@@ -1,4 +1,4 @@
-import { BOT_TURN_OUTCOME_LIMITS } from '@byok-sdk/protocol';
+import { BOT_TURN_OUTCOME_LIMITS, isReactionEmoji, REACTION_EMOJI_MAX_BYTES } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import type { WatchHealth } from '@byok-sdk/protocol/watch';
 import type { MessageRef, Turn } from './turn.js';
@@ -19,8 +19,6 @@ export interface Thread {
   parentThreadId?: string;
   createdAt: number; closedAt?: number;
 }
-/** One viewer's emoji reactions on a message (#2751). `seq` is the K8 `sequence` value of the last change. */
-export interface MessageReaction { emoji: string[]; seq: number }
 /**
  * The thread rows. Each Bot has its `main` thread from creation, each Bot routine its `routine` thread (D9), and each watch
  * its `watch` thread (ADR-059 D1).
@@ -33,10 +31,10 @@ export interface ThreadsState {
    */
   threadViews: Record<string, Record<string, number>>;
   /**
-   * #2751: emoji reactions on live thread messages, keyed by `reactionMessageKey(ref)` and then viewer principal id.
-   * Empty viewer entries and empty message entries are removed.
+   * #2751: the Bot's emoji reactions on live human input messages of its threads, keyed by `reactionMessageKey(ref)` in
+   * insertion order. Empty entries are never stored.
    */
-  reactions: Record<string, Record<string, MessageReaction>>;
+  reactions: Record<string, string[]>;
 }
 
 /** D3: `open_thread` items of one root. A `thread_open` Turn inherits its root, so a child thread spends the same budget. */
@@ -51,18 +49,14 @@ export const FORWARD_TARGETS_MAX = BOT_TURN_OUTCOME_LIMITS.forwardTargetsMaxItem
 /** Host slots of `open_thread.localId`. */
 export const NEW_THREADS = ['new_thread_1', 'new_thread_2', 'new_thread_3', 'new_thread_4'] as const;
 
-/** #2751: maximum UTF-8 bytes of one RGI emoji grapheme reaction. */
-export const REACTION_EMOJI_MAX_BYTES = 32;
-/** #2751: maximum distinct emoji one viewer may keep on one message. */
-export const REACTION_MAX_PER_VIEWER = 8;
-/** #2751: maximum reaction lines a Turn's ContextPack carries, newest first. */
-export const REACTION_CONTEXT_MAX = 16;
-/** #2751: maximum code points of a message excerpt in a ContextPack reaction line. */
-export const REACTION_EXCERPT_MAX_CHARS = 80;
+/** #2751: maximum human input messageRefs the Host offers in a Turn's `react` schema. */
+export const REACT_TARGETS_MAX = BOT_TURN_OUTCOME_LIMITS.reactTargetsMaxItems;
+/** #2751: maximum distinct emoji the Bot may keep on one human input message. */
+export const REACTION_MAX_PER_MESSAGE = 8;
 
 export type ThreadErrorCode = 'thread_not_found' | 'thread_closed' | 'thread_open' | 'main_thread' | 'routine_open' | 'invalid_title'
-  | 'thread_bot_mismatch' | 'message_not_found' | 'content_mismatch' | 'not_forwardable' | 'thread_budget_exhausted' | 'bot_thread_limit' | 'watch_open'
-  | 'invalid_emoji' | 'reaction_limit';
+  | 'thread_bot_mismatch' | 'message_not_found' | 'content_mismatch' | 'not_forwardable' | 'not_reactable' | 'thread_budget_exhausted'
+  | 'bot_thread_limit' | 'watch_open' | 'invalid_emoji' | 'reaction_limit';
 /**
  * A refused thread command or action. `code` is stable; the message names no model text. A refused outcome action records
  * `code` as its rejection reason.
@@ -126,13 +120,16 @@ export function openBotThreads(state: Pick<ThreadsState, 'threads'>, botId: stri
   return Object.values(state.threads).filter(thread => thread.botId === botId && thread.origin === 'bot' && thread.state === 'open').length;
 }
 
+function isHumanInputTurn(turn: Partial<Pick<Turn, 'source' | 'authority' | 'forwardedFrom'>>): boolean {
+  return turn.source === 'user' && turn.authority === 'owner' && !turn.forwardedFrom;
+}
 /**
  * D4b: the message refs that a Bot Turn may forward, as `forward_to_thread` enum values. Only an owner `user` Turn that is
  * not itself a forward offers any: its own inputs, so a Bot can never quote an earlier message, another thread's or another
  * author's. A batch Turn offers each input id; a Turn without a batch offers its own id.
  */
 export function forwardRefs(turn: Pick<Turn, 'id' | 'source' | 'authority' | 'forwardedFrom' | 'inputIds'>): string[] {
-  if (turn.source !== 'user' || turn.authority !== 'owner' || turn.forwardedFrom) return [];
+  if (!isHumanInputTurn(turn)) return [];
   return turn.inputIds ? [...turn.inputIds] : [turn.id];
 }
 /** The message that a `forward_to_thread` enum value of `turn` names. Refuses a value that `forwardRefs` does not offer. */
@@ -161,29 +158,66 @@ export function forwardTurnId(ref: MessageRef, threadId: string): string {
 export function reactionMessageKey(ref: MessageRef): string {
   return hash(['reaction', ref.turnId, ref.inputId ?? null]);
 }
-/** Every canonical `MessageRef` that can point to `turn`: its Bot reply, and its owner input(s) if it is a direct `user` Turn. */
-export function turnReactionRefs(turn: Pick<Turn, 'id' | 'source' | 'inputIds' | 'forwardedFrom'>): MessageRef[] {
-  const refs: MessageRef[] = [{ turnId: turn.id }];
-  if (turn.source === 'user' && !turn.forwardedFrom) {
-    if (turn.inputIds) for (const inputId of turn.inputIds) refs.push({ turnId: turn.id, inputId });
-    else refs.push({ turnId: turn.id, inputId: turn.id });
-  }
-  return refs;
+/** Every live human-input `MessageRef` of `turn` that can hold Bot reactions (#2751). */
+export function turnReactionRefs(turn: Pick<Turn, 'id' | 'source' | 'authority' | 'inputIds' | 'forwardedFrom'>): MessageRef[] {
+  if (!isHumanInputTurn(turn)) return [];
+  return turn.inputIds ? turn.inputIds.map(inputId => ({ turnId: turn.id, inputId })) : [{ turnId: turn.id, inputId: turn.id }];
 }
-const GRAPHEME_SEGMENTER = new Intl.Segmenter('en', { granularity: 'grapheme' });
-const RGI_EMOJI = new RegExp('^\\p{RGI_Emoji}$', 'v');
-const UTF8 = new TextEncoder();
-/** Validates one RGI emoji grapheme of at most `REACTION_EMOJI_MAX_BYTES` UTF-8 bytes (#2751). */
+type ReactTurnRow = Pick<Turn, 'botId' | 'threadId'> & Partial<Pick<Turn, 'id' | 'source' | 'authority' | 'forwardedFrom' | 'inputIds'>>;
+/**
+ * #2751: the human input messageRefs of `turn`'s own thread that a Bot Turn may react to, as `react` enum values: at most
+ * `REACT_TARGETS_MAX` most recent live owner `user` inputs of that Bot and thread (not forwarded). When `allowedTurnIds`
+ * is passed (external history mode), earlier turns outside that set are excluded so cleared messages are never offered.
+ */
+export function reactRefs(
+  state: { readonly turns: Readonly<Record<string, ReactTurnRow>> },
+  turn: Pick<Turn, 'id' | 'botId' | 'threadId' | 'source' | 'authority' | 'forwardedFrom' | 'inputIds'>,
+  allowedTurnIds?: ReadonlySet<string>,
+): string[] {
+  if (turn.threadId === undefined) return [];
+  const seen = new Set<string>();
+  const refs: string[] = [];
+  const pushTurn = (id: string, row: ReactTurnRow) => {
+    if (row.botId !== turn.botId || row.threadId !== turn.threadId || !isHumanInputTurn(row)) return;
+    if (allowedTurnIds !== undefined && id !== turn.id && !allowedTurnIds.has(id)) return;
+    for (const ref of row.inputIds ?? [id]) {
+      if (!seen.has(ref)) { seen.add(ref); refs.push(ref); }
+    }
+  };
+  let includedCurrent = false;
+  for (const [id, row] of Object.entries(state.turns)) {
+    if (id === turn.id) { pushTurn(turn.id, turn); includedCurrent = true; }
+    else pushTurn(id, row);
+  }
+  if (!includedCurrent) pushTurn(turn.id, turn);
+  return refs.slice(-REACT_TARGETS_MAX);
+}
+/** The human input message of `turn`'s own thread that a `react` `messageRef` names. Refuses any other message. */
+export function reactRef(
+  state: { readonly turns: Readonly<Record<string, ReactTurnRow>> },
+  turn: Pick<Turn, 'id' | 'botId' | 'threadId' | 'source' | 'authority' | 'forwardedFrom' | 'inputIds'>,
+  ref: string,
+): MessageRef {
+  if (turn.threadId !== undefined && typeof ref === 'string') {
+    const check = (id: string, row: ReactTurnRow): MessageRef | undefined => {
+      if (row.botId !== turn.botId || row.threadId !== turn.threadId || !isHumanInputTurn(row)) return undefined;
+      return (row.inputIds ?? [id]).includes(ref) ? { turnId: id, inputId: ref } : undefined;
+    };
+    let checkedCurrent = false;
+    for (const [id, row] of Object.entries(state.turns)) {
+      const found = id === turn.id ? (checkedCurrent = true, check(turn.id, turn)) : check(id, row);
+      if (found) return found;
+    }
+    if (!checkedCurrent) {
+      const found = check(turn.id, turn);
+      if (found) return found;
+    }
+  }
+  throw new ThreadError('not_reactable', 'A Bot reacts only to human input messages of its own thread');
+}
+/** Validates one RGI emoji grapheme of at most `REACTION_EMOJI_MAX_BYTES` UTF-8 bytes via the shared protocol rule (#2751). */
 export function reactionEmoji(emoji: unknown): string {
-  if (typeof emoji !== 'string' || !emoji || UTF8.encode(emoji).byteLength > REACTION_EMOJI_MAX_BYTES) {
-    throw new ThreadError('invalid_emoji', `A reaction must be one RGI emoji grapheme of at most ${REACTION_EMOJI_MAX_BYTES} UTF-8 bytes`);
-  }
-  let segments = 0;
-  for (const _ of GRAPHEME_SEGMENTER.segment(emoji)) {
-    segments += 1;
-    if (segments > 1) break;
-  }
-  if (segments !== 1 || !RGI_EMOJI.test(emoji)) {
+  if (!isReactionEmoji(emoji)) {
     throw new ThreadError('invalid_emoji', `A reaction must be one RGI emoji grapheme of at most ${REACTION_EMOJI_MAX_BYTES} UTF-8 bytes`);
   }
   return emoji;

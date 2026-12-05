@@ -13,7 +13,7 @@ import { cancelCardRun, expireCard } from './cards.js';
 import { admitWatchDecision, applyWatchWrite, WatchError } from './watches.js';
 import type { Autonomy } from './autonomy.js';
 import { mainThreadId, openThreadOf, ThreadError } from './threads.js';
-import { closeThread, markThreadViewed, openOwnerThread, ownerForward, reopenThread, setReaction } from './thread-actions.js';
+import { closeThread, markThreadViewed, openOwnerThread, ownerForward, reopenThread } from './thread-actions.js';
 import type { MessageRef } from './turn.js';
 import { commit, revisionOf, type CommandRecord, type CommitRequest, type CommitResult, type CommitState, type Disposition, type OutboxIntent } from './commit.js';
 
@@ -90,8 +90,6 @@ export type KeylessCommand =
   | { kind: 'reopen_thread'; threadId: string }
   /** ADR-057 D6: `viewer`'s last viewed position of the thread becomes the current `sequence` value. */
   | { kind: 'mark_thread_viewed'; threadId: string; viewer: string }
-  /** #2751: idempotent emoji reaction toggle on a live owner input or accepted Bot reply of an open thread. */
-  | { kind: 'set_reaction'; ref: MessageRef; viewer: string; emoji: string; on: boolean }
   /**
    * ADR-059 D9: the owner paused, resumed or removed a watch in Activity, and the Host's custody write of the same Worker
    * copy succeeded. The owner's press is the confirmation. A remove closes the watch's thread.
@@ -250,7 +248,7 @@ export interface CommandStore {
 const CALLBACKS = new Set<Command['kind']>(['outcome', 'message', 'occurrence']);
 const KEYLESS = new Set<Command['kind']>(['set_main_bot', 'update_room', 'set_room_member_mentions', 'retry_persona', 'persona_ready', 'enable_push_route', 'revoke_push_route',
   'resend_delivery', 'cancel_delegation', 'abandon_delegation', 'cancel_turn', 'cancel_card', 'end_routine', 'set_autonomy', 'close_thread', 'reopen_thread',
-  'mark_thread_viewed', 'set_reaction', 'set_watch_state']);
+  'mark_thread_viewed', 'set_watch_state']);
 export function isKeyless(command: Command): command is KeylessCommand { return KEYLESS.has(command.kind); }
 /** The fields that decide each command's effect: the fields that the existing identity checks compare. */
 export function commandEvidence(command: KeyedCommand): Json {
@@ -482,7 +480,6 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
       reopenThread(state, command.threadId);
       return accepted();
     case 'mark_thread_viewed': return accepted(markThreadViewed(state, command.threadId, command.viewer));
-    case 'set_reaction': return accepted(setReaction(state, command.ref, command.viewer, command.emoji, command.on));
     case 'set_watch_state': {
       const row = state.watches && Object.hasOwn(state.watches.rows, command.watchId) ? state.watches.rows[command.watchId] : undefined;
       if (!row || row.state === 'removed') throw new WatchError('watch_not_found');

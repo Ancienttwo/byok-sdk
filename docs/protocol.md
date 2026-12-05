@@ -3510,7 +3510,10 @@ cover what the K7 subset cannot express:
   inside a `confirmable_action[*].draft`, whose schema the Host defines.
 - `duplicate-local-id`: an `open_thread` (or `create_bot`) `localId` repeats
   an earlier one; `duplicate-forward`: a `forward_to_thread` item repeats the
-  `messageRef` and `threadId` of an earlier one.
+  `messageRef` and `threadId` of an earlier one; `invalid-emoji`: a `react`
+  `emoji` is not one RGI emoji grapheme of at most `REACTION_EMOJI_MAX_BYTES`
+  (32) UTF-8 bytes; `duplicate-reaction`: a `react` item repeats the
+  `messageRef` and `emoji` of an earlier one.
 
 Messages never echo the value. The K7 subset, the composed schema bytes and the
 wire are unchanged ([#1374](https://github.com/Ancienttwo/byok-sdk/issues/1374)).

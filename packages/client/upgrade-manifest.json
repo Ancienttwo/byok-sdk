@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "f4a2d2822fee52393eeddd0c908b35afcd90ce4769a1a6b60ab9fd83bada0aef"
+    "snapshotSha256": "0a0d8b96bd2362c9d205761da8348077b298c989b7e7a204331e735281813232"
   },
   "configFields": {
     "status": "tracked",
@@ -504,7 +504,7 @@
     {
       "id": "bot-turn-outcome-v2",
       "impact": "breaking",
-      "summary": "@byok-sdk/protocol BOT_TURN_OUTCOME_CONTRACT is bot-turn-outcome.v2: outcomes gain open_thread, forward_to_thread and status_note, and v1 is gone. validateResultOutcome fails with contract-unknown, and a device declines an offer with result_contract_unknown (DECLINE_CODES, TaskDeclinePayload), for any bot-turn-outcome.* contract this build does not implement (unknownSdkResultContract). RESULT_OUTCOME_MAX_BYTES rises to 128 KiB and RESULT_SCHEMA_MAX_BYTES to 32 KiB. Upgrade the Host and its devices together.",
+      "summary": "@byok-sdk/protocol BOT_TURN_OUTCOME_CONTRACT is bot-turn-outcome.v2: outcomes gain open_thread, forward_to_thread, react and status_note, and v1 is gone. validateResultOutcome fails with contract-unknown, and a device declines an offer with result_contract_unknown (DECLINE_CODES, TaskDeclinePayload), for any bot-turn-outcome.* contract this build does not implement (unknownSdkResultContract). RESULT_OUTCOME_MAX_BYTES rises to 128 KiB and RESULT_SCHEMA_MAX_BYTES to 32 KiB. Upgrade the Host and its devices together.",
       "migration": "docs/releases/host-upgrade-next-minor.md#bot-threads-2712",
       "items": [
         "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_CONTRACT",
@@ -526,10 +526,21 @@
       ]
     },
     {
-      "id": "bot-collaboration-ledger-k8-format-7",
+      "id": "protocol-turn-outcome-react",
+      "impact": "additive",
+      "summary": "@byok-sdk/protocol adds the Bot Turn outcome react action (#2751, ADR-057 §7): botTurnOutcomeFragments.react({ messageRefs }) admits 1 to 3 { messageRef, emoji } items (up to 16 Host-offered human input messageRefs) under bot-turn-outcome.v2, exporting ReactAction and the shared RGI emoji grapheme validator isReactionEmoji (at most REACTION_EMOJI_MAX_BYTES = 32 UTF-8 bytes). Contract rules refuse non-RGI emoji (invalid-emoji) and duplicate (messageRef, emoji) items (duplicate-reaction).",
+      "migration": "docs/releases/host-upgrade-next-minor.md#bot-threads-2712",
+      "items": [
+        "export:@byok-sdk/protocol#REACTION_EMOJI_MAX_BYTES",
+        "export:@byok-sdk/protocol#ReactAction",
+        "export:@byok-sdk/protocol#isReactionEmoji"
+      ]
+    },
+    {
+      "id": "bot-collaboration-ledger-k8-format-8",
       "impact": "breaking",
       "acceptance": "reject",
-      "summary": "@byok-sdk/bot-collaboration records K8 ledger format 7: collaboration state holds threads and every Turn a threadId (ADR-057), message reactions (#2751), may hold watches, their pending hits and dry runs (ADR-059), and a confirmed card holds its connector run (ADR-058 D4). A K8 ledger of an earlier format (0.48.x and earlier write format 3) is refused at open with HostStoreFormatError and left unchanged; it is not migrated. Finish or abandon in-flight Bot collaboration work, then open a new ledger file at a new path.",
+      "summary": "@byok-sdk/bot-collaboration records K8 ledger format 8: collaboration state holds threads and every Turn a threadId (ADR-057), Bot emoji reactions on human input messages keyed by reactionMessageKey(ref) as string[] (#2751, ADR-057 §7), may hold watches, their pending hits and dry runs (ADR-059), and a confirmed card holds its connector run (ADR-058 D4). A K8 ledger of an earlier format (0.48.x and earlier write format 3, and earlier pre-release format 7 owner reactions) is refused at open with HostStoreFormatError and left unchanged; it is not migrated. Finish or abandon in-flight Bot collaboration work, then open a new ledger file at a new path.",
       "migration": "docs/releases/host-upgrade-next-minor.md#bot-threads-2712",
       "items": [
         "store:bot-collaboration-ledger"
@@ -538,7 +549,7 @@
     {
       "id": "k8-watches",
       "impact": "breaking",
-      "summary": "@byok-sdk/bot-collaboration adds numeric watches (ADR-059): BotOptions.watches (catalog, facts with bots, the Bots that may use watches, hostBranches, dryRun; a Bot outside bots sees no watch guidance or branch and its proposal is refused watch_not_enabled, ADR-059 D14), BotCollaboration.recordWatchHits, watchRows, liveWatches and setWatchState, the K8-owned watch_* confirmable branches, the ContextPack watches section, watch threads and hit Turns. SwitchExportRefusal gains watch_topology_unsupported, so an exhaustive switch over it needs the new case. Watch rows are part of K8 ledger format 7 (entry bot-collaboration-ledger-k8-format-7).",
+      "summary": "@byok-sdk/bot-collaboration adds numeric watches (ADR-059): BotOptions.watches (catalog, facts with bots, the Bots that may use watches, hostBranches, dryRun; a Bot outside bots sees no watch guidance or branch and its proposal is refused watch_not_enabled, ADR-059 D14), BotCollaboration.recordWatchHits, watchRows, liveWatches and setWatchState, the K8-owned watch_* confirmable branches, the ContextPack watches section, watch threads and hit Turns. SwitchExportRefusal gains watch_topology_unsupported, so an exhaustive switch over it needs the new case. Watch rows are part of K8 ledger format 8 (entry bot-collaboration-ledger-k8-format-8).",
       "migration": "docs/spec.md#k8-watches-adr-059",
       "items": [
         "export:@byok-sdk/bot-collaboration#WatchOptions",
@@ -588,7 +599,7 @@
     {
       "id": "k8-two-phase-connector",
       "impact": "breaking",
-      "summary": "@byok-sdk/bot-collaboration BotOptions.connector is now { start(card, signal) } and the effect ends with BotCollaboration.settleCard; connectorTimeoutMs is removed (connectorStartTimeoutMs, default 5 s), owners cancel with cancelCard, and each ConfirmableSpec needs runDeadlineMs (1 s to 15 min; K8's watch_* branches run for 60 s). A running card makes its thread working (reason action) and closeThread cancels it. The card run fields are part of K8 ledger format 7 (entry bot-collaboration-ledger-k8-format-7).",
+      "summary": "@byok-sdk/bot-collaboration BotOptions.connector is now { start(card, signal) } and the effect ends with BotCollaboration.settleCard; connectorTimeoutMs is removed (connectorStartTimeoutMs, default 5 s), owners cancel with cancelCard, and each ConfirmableSpec needs runDeadlineMs (1 s to 15 min; K8's watch_* branches run for 60 s). A running card makes its thread working (reason action) and closeThread cancels it. The card run fields are part of K8 ledger format 8 (entry bot-collaboration-ledger-k8-format-8).",
       "migration": "docs/spec.md#k8-confirmation-card-connector-adr-058-d4",
       "items": [
         "export:@byok-sdk/bot-collaboration/host-kit#CardConnector",
@@ -638,14 +649,12 @@
     {
       "id": "k8-message-reactions",
       "impact": "breaking",
-      "summary": "@byok-sdk/bot-collaboration adds owner emoji reactions on thread messages (#2751, ADR-057 §7): keyless command set_reaction, BotCollaboration.setReaction, ThreadsState.reactions (keyed by reactionMessageKey(ref)), ContextPack reactions lines (since the previous ended Turn's endSeq, up to 16 newest first), and retention cleanup with the message's Turn. ThreadErrorCode gains invalid_emoji and reaction_limit. Reactions are part of K8 ledger format 7 (entry bot-collaboration-ledger-k8-format-7).",
+      "summary": "@byok-sdk/bot-collaboration adds Bot-side emoji reactions on human input messages (#2751, ADR-057 §7): Turn outcome action react applies at Turn end with the other outcome actions (up to 3 per Turn, 8 per message REACTION_MAX_PER_MESSAGE, idempotent add), enumerating up to 16 recent human inputs of the Turn's thread (REACT_TARGETS_MAX, reactRefs). Reactions live in ThreadsState.reactions[reactionMessageKey(ref)] as string[] in insertion order, appear briefly inline on past history lines ([reacted: ...]), and drop with their Turn on retention. TurnAction gains react and ThreadErrorCode gains not_reactable, invalid_emoji and reaction_limit. Reactions are part of K8 ledger format 8 (entry bot-collaboration-ledger-k8-format-8).",
       "migration": "docs/releases/host-upgrade-next-minor.md#bot-threads-2712",
       "items": [
-        "export:@byok-sdk/bot-collaboration/rules#MessageReaction",
-        "export:@byok-sdk/bot-collaboration/rules#REACTION_CONTEXT_MAX",
-        "export:@byok-sdk/bot-collaboration/rules#REACTION_EMOJI_MAX_BYTES",
-        "export:@byok-sdk/bot-collaboration/rules#REACTION_EXCERPT_MAX_CHARS",
-        "export:@byok-sdk/bot-collaboration/rules#REACTION_MAX_PER_VIEWER",
+        "export:@byok-sdk/bot-collaboration/rules#REACT_TARGETS_MAX",
+        "export:@byok-sdk/bot-collaboration/rules#REACTION_MAX_PER_MESSAGE",
+        "export:@byok-sdk/bot-collaboration/rules#reactRefs",
         "export:@byok-sdk/bot-collaboration/rules#reactionMessageKey"
       ]
     },
@@ -1140,32 +1149,17 @@
       "entry": "bot-threads"
     },
     {
-      "item": "export:@byok-sdk/bot-collaboration/rules#MessageReaction",
-      "change": "added",
-      "entry": "k8-message-reactions"
-    },
-    {
       "item": "export:@byok-sdk/bot-collaboration/rules#QueueItem",
       "change": "added",
       "entry": "bot-threads"
     },
     {
-      "item": "export:@byok-sdk/bot-collaboration/rules#REACTION_CONTEXT_MAX",
+      "item": "export:@byok-sdk/bot-collaboration/rules#REACTION_MAX_PER_MESSAGE",
       "change": "added",
       "entry": "k8-message-reactions"
     },
     {
-      "item": "export:@byok-sdk/bot-collaboration/rules#REACTION_EMOJI_MAX_BYTES",
-      "change": "added",
-      "entry": "k8-message-reactions"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#REACTION_EXCERPT_MAX_CHARS",
-      "change": "added",
-      "entry": "k8-message-reactions"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#REACTION_MAX_PER_VIEWER",
+      "item": "export:@byok-sdk/bot-collaboration/rules#REACT_TARGETS_MAX",
       "change": "added",
       "entry": "k8-message-reactions"
     },
@@ -1313,6 +1307,11 @@
       "item": "export:@byok-sdk/bot-collaboration/rules#ownerThreadId",
       "change": "added",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#reactRefs",
+      "change": "added",
+      "entry": "k8-message-reactions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#reactionMessageKey",
@@ -1865,6 +1864,11 @@
       "entry": "runtime-minimum-versions"
     },
     {
+      "item": "export:@byok-sdk/protocol#REACTION_EMOJI_MAX_BYTES",
+      "change": "added",
+      "entry": "protocol-turn-outcome-react"
+    },
+    {
       "item": "export:@byok-sdk/protocol#RESULT_OUTCOME_MAX_BYTES",
       "change": "changed",
       "entry": "bot-turn-outcome-v2"
@@ -1873,6 +1877,11 @@
       "item": "export:@byok-sdk/protocol#RESULT_SCHEMA_MAX_BYTES",
       "change": "changed",
       "entry": "bot-turn-outcome-v2"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#ReactAction",
+      "change": "added",
+      "entry": "protocol-turn-outcome-react"
     },
     {
       "item": "export:@byok-sdk/protocol#RuntimeVersionPolicyProjectionSchema",
@@ -1903,6 +1912,11 @@
       "item": "export:@byok-sdk/protocol#composeBotTurnOutcomeSchema",
       "change": "changed",
       "entry": "bot-turn-outcome-v2"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#isReactionEmoji",
+      "change": "added",
+      "entry": "protocol-turn-outcome-react"
     },
     {
       "item": "export:@byok-sdk/protocol#unknownSdkResultContract",
@@ -2883,8 +2897,8 @@
       "item": "store:bot-collaboration-ledger",
       "change": "changed",
       "before": "k4=1 k8=3 ddl-sha256=10c5abc21474e995",
-      "after": "k4=1 k8=7 ddl-sha256=10c5abc21474e995",
-      "entry": "bot-collaboration-ledger-k8-format-7"
+      "after": "k4=1 k8=8 ddl-sha256=10c5abc21474e995",
+      "entry": "bot-collaboration-ledger-k8-format-8"
     },
     {
       "item": "store:pi-durable",

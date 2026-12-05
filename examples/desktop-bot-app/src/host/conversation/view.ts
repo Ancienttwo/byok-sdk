@@ -106,13 +106,12 @@ export interface PromptItem {
 
 export type ConversationItem =
   /**
-   * `forwardable` / `reactable`: K8 still holds the message's Turn, so `thread.forward` can quote it and `thread.react`
-   * can toggle owner reactions on it; a Turn that K8 retained out of its live state, or an input it never took, cannot
-   * be quoted or reacted to (D4b, #2751). `reactions`: the owner's emoji on this message, in K8's order. `refused`: K8's
-   * code for an input it never took.
+   * `forwardable`: K8 still holds the message's Turn, so `thread.forward` can quote it; a Turn that K8 retained out of
+   * its live state, or an input it never took, cannot be quoted (D4b). `reactions`: the Bot's emoji on this input
+   * message, in K8's order (#2751, ADR-057 §7). `refused`: K8's code for an input it never took.
    */
-  | { readonly kind: 'input'; readonly key: string; readonly text: string; readonly at: number; readonly folded: boolean; readonly forwardable: boolean; readonly reactable: boolean; readonly reactions: readonly string[]; readonly refused?: string }
-  | { readonly kind: 'reply'; readonly key: string; readonly text: string; readonly at: number; readonly folded: boolean; readonly forwardable: boolean; readonly reactable: boolean; readonly reactions: readonly string[] }
+  | { readonly kind: 'input'; readonly key: string; readonly text: string; readonly at: number; readonly folded: boolean; readonly forwardable: boolean; readonly reactions: readonly string[]; readonly refused?: string }
+  | { readonly kind: 'reply'; readonly key: string; readonly text: string; readonly at: number; readonly folded: boolean; readonly forwardable: boolean }
   | PromptItem
   | { readonly kind: 'clear'; readonly key: string; readonly at: number }
   | ({ readonly kind: 'working'; readonly key: string; readonly turnId: string; readonly draft?: Draft; readonly blocked?: string }
@@ -290,9 +289,9 @@ export interface ConversationSources {
   /** The requests of the thread's Turns that no owner input of the thread wrote, by Turn id. */
   readonly prompts: ReadonlyMap<string, Omit<PromptItem, 'key' | 'folded'>>;
   readonly forwardTargets: readonly ForwardTarget[];
-  /** The Turns K8's live state holds: only their messages can be forwarded or reacted to. */
+  /** The Turns K8's live state holds: only their messages can be forwarded or still hold K8 Bot reactions. */
   readonly liveTurns: ReadonlySet<string>;
-  /** K8's owner reactions on live messages, keyed by `reactionMessageKey(ref)` (#2751). */
+  /** K8's Bot reactions on live human input messages, keyed by `reactionMessageKey(ref)` (#2751). */
   readonly reactions?: ReadonlyMap<string, readonly string[]>;
 }
 
@@ -316,7 +315,6 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
       placed.push({ at: entry.seq, item: {
         kind: 'input', key: `e${entry.seq}`, text: entry.text, at: entry.at, folded,
         forwardable: live,
-        reactable: live,
         reactions: live ? (sources.reactions?.get(reactionMessageKey({ turnId: entry.turnId!, inputId: entry.turnId! })) ?? []) : [],
         ...(entry.refused === undefined ? {} : { refused: entry.refused }),
       } });
@@ -325,8 +323,6 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
       placed.push({ at: entry.seq, item: {
         kind: 'reply', key: `e${entry.seq}`, text: entry.text, at: entry.at, folded,
         forwardable: live,
-        reactable: live,
-        reactions: live ? (sources.reactions?.get(reactionMessageKey({ turnId: entry.turnId })) ?? []) : [],
       } });
     }
     else placed.push({ at: entry.seq, item: { kind: 'clear', key: `e${entry.seq}`, at: entry.at } });

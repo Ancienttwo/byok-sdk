@@ -671,16 +671,20 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
     ['input', false], ['question', undefined], ['input', false], ['working', undefined],
   ]);
   expect(view.items.filter(item => item.kind === 'ended').map(item => item.end.conclusion)).toEqual(['no_reply', 'cancelled']);
-  // A message whose Turn K8 retained out of its live state (t1) cannot be quoted or reacted to (D4b, #2751).
-  expect(view.items.filter(item => item.kind === 'input' || item.kind === 'reply').map(item => [item.key, item.forwardable, item.reactable, item.reactions]))
+  // A message whose Turn K8 retained out of its live state (t1) cannot be quoted and holds no live Bot reactions (D4b, #2751).
+  expect(view.items.filter(item => item.kind === 'input').map(item => [item.key, item.forwardable, item.reactions]))
     .toEqual([
-      ['e1', false, false, []],
-      ['e2', false, false, []],
-      ['e4', true, true, ['👍', '🎉']],
-      ['e5', true, true, []],
-      ['e6', true, true, []],
-      ['e7', true, true, []],
+      ['e1', false, []],
+      ['e4', true, ['👍', '🎉']],
+      ['e5', true, []],
+      ['e6', true, []],
+      ['e7', true, []],
     ]);
+  expect(view.items.filter(item => item.kind === 'reply').map(item => [item.key, item.forwardable])).toEqual([['e2', false]]);
+  for (const item of view.items) {
+    expect(item).not.toHaveProperty('reactable');
+    if (item.kind === 'reply') expect(item).not.toHaveProperty('reactions');
+  }
   // #2697 D3/D4: the working row carries its Turn's current task, device, start time and inline approvals.
   expect(view.items.at(-1)).toEqual({ kind: 'working', key: 'tt5', turnId: 't5', draft: { text: 'typing', state: 'open' }, taskId: 'k5', deviceId: 'dev',
     startedAt: 1_000, approvals: [{ approvalId: 'ap-1', summary: 'Merge #1?' }] });
@@ -1154,73 +1158,61 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
     } finally { service.close(); }
   }, 60_000);
 
-  it('toggles owner reactions through thread.react, projects them from K8, passes them to the next Turn, and forwards K8 refusals (#2751)', async () => {
+  it('offers react on human input Turns, projects Bot reactions on input rows only, shows past reactions on history lines, and drops them on retention (#2751)', async () => {
     const fx = await open(), service = serviceOf(fx);
     try {
       const topic = await topicOf(fx, service);
       const first = (await service.send({ actionId: 'r1', botId: WRITER.id, threadId: topic, text: 'Draft the release note' })).turnId;
-      await (await running(fx, first)).finish({}, true, 'Release note ready for review');
+      const firstSession = await running(fx, first);
+      expect(fx.conversation.bot.snapshot().schemas[first]!.properties!.react!.items!.properties!.messageRef!.enum).toEqual([first]);
+
+      await firstSession.finish({ react: [{ messageRef: first, emoji: '👍' }, { messageRef: first, emoji: '🎉' }] }, true, 'Release note ready for review');
       await ended(fx, first);
 
-      const initial = (await service.view({ botId: WRITER.id, threadId: topic })).thread!.items;
-      const input = initial.find(item => item.kind === 'input')!;
-      const reply = initial.find(item => item.kind === 'reply')!;
-      expect(input.kind === 'input' && [input.reactable, input.reactions]).toEqual([true, []]);
-      expect(reply.kind === 'reply' && [reply.reactable, reply.reactions]).toEqual([true, []]);
-
-      const turnsBefore = Object.keys(fx.conversation.bot.snapshot().turns).length;
-      expect(await service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: '👍', on: true })).toEqual({ reactions: ['👍'] });
-      expect(await service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: '🎉', on: true })).toEqual({ reactions: ['👍', '🎉'] });
-      expect(await service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: '👍', on: true })).toEqual({ reactions: ['👍', '🎉'] });
-      expect(await service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: '👍', on: false })).toEqual({ reactions: ['🎉'] });
-      expect(await service.react({ botId: WRITER.id, threadId: topic, itemKey: input.key, emoji: '❤️', on: true })).toEqual({ reactions: ['❤️'] });
-      expect(Object.keys(fx.conversation.bot.snapshot().turns)).toHaveLength(turnsBefore);
-
       const projected = (await service.view({ botId: WRITER.id, threadId: topic })).thread!.items;
-      expect(projected.find(item => item.key === input.key)).toMatchObject({ kind: 'input', reactable: true, reactions: ['❤️'] });
-      expect(projected.find(item => item.key === reply.key)).toMatchObject({ kind: 'reply', reactable: true, reactions: ['🎉'] });
+      const input = projected.find(item => item.kind === 'input')!;
+      const reply = projected.find(item => item.kind === 'reply')!;
+      expect(input).toMatchObject({ kind: 'input', forwardable: true, reactions: ['👍', '🎉'] });
+      expect(input).not.toHaveProperty('reactable');
+      expect(reply).toMatchObject({ kind: 'reply', forwardable: true });
+      expect(reply).not.toHaveProperty('reactable');
+      expect(reply).not.toHaveProperty('reactions');
 
-      // Next Turn in this thread sees both reactions with their message excerpts (including the Bot reply from Host history).
+      // Next Turn in this thread offers both human inputs in react, carries no owner reactions section, and shows the Bot's past reactions inline on the history line.
       const second = (await service.send({ actionId: 'r2', botId: WRITER.id, threadId: topic, text: 'Publish it' })).turnId;
-      const session = await running(fx, second);
+      const secondSession = await running(fx, second);
+      expect(fx.conversation.bot.snapshot().schemas[second]!.properties!.react!.items!.properties!.messageRef!.enum).toEqual([first, second]);
       const intent = fx.conversation.bot.core.intent(second)!;
       const instruction = String(fx.conversation.bot.ledger.snapshot().executions[intent.taskId]!.input.payload.instruction);
-      const context = JSON.parse(instruction.split('\n\nContextPack:\n')[1]!) as { reactions?: string[] };
-      expect(context.reactions).toEqual([
-        'Owner reacted ❤️ to their message: "Draft the release note"',
-        'Owner reacted 🎉 to your reply: "Release note ready for review"',
-      ]);
-      await session.finish({}, true, 'Published.');
+      const context = JSON.parse(instruction.split('\n\nContextPack:\n')[1]!) as {
+        reactions?: unknown; messageRefs?: string[]; history: { recent: Array<{ lines: Array<{ speaker: string; text: string }> }> };
+      };
+      expect(context.reactions).toBeUndefined();
+      expect(context.messageRefs).toEqual([second]);
+      expect(context.history.recent[0]!.lines[0]).toEqual({ speaker: 'user', text: 'Draft the release note [reacted: 👍 🎉]' });
+
+      // Idempotent repeat on `first` plus a reaction on `second`.
+      await secondSession.finish({ react: [{ messageRef: first, emoji: '👍' }, { messageRef: second, emoji: '❤️' }] }, true, 'Published.');
       await ended(fx, second);
 
-      // Refusal code passthroughs: invalid_emoji, reaction_limit, thread_closed, clear item.
-      await expect(service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: 'not-emoji', on: true }))
-        .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^invalid_emoji: /) });
-      await expect(service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: '', on: true }))
-        .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^invalid_emoji: /) });
-      for (const emoji of ['👍', '❤️', '⚠️', '👀', '🔥', '🚀', '✅']) {
-        await service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji, on: true });
-      }
-      await expect(service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: '✨', on: true }))
-        .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^reaction_limit: /) });
+      const afterSecond = (await service.view({ botId: WRITER.id, threadId: topic })).thread!.items;
+      const inputs = afterSecond.filter(item => item.kind === 'input');
+      expect(inputs.map(item => item.reactions)).toEqual([['👍', '🎉'], ['❤️']]);
 
+      // After clear, earlier human inputs above the clear are not offered in react.
       fx.conversation.clear('clear-topic', WRITER.id, topic);
-      const clearKey = `e${fx.store.transcript(topic).at(-1)!.seq}`;
-      await expect(service.react({ botId: WRITER.id, threadId: topic, itemKey: clearKey, emoji: '👍', on: true }))
-        .rejects.toMatchObject({ code: 'invalid_params' });
+      const third = (await service.send({ actionId: 'r3', botId: WRITER.id, threadId: topic, text: 'Fresh start' })).turnId;
+      const thirdSession = await running(fx, third);
+      expect(fx.conversation.bot.snapshot().schemas[third]!.properties!.react!.items!.properties!.messageRef!.enum).toEqual([third]);
+      await thirdSession.finish({}, true, 'Ready.');
+      await ended(fx, third);
 
+      // Retention on the closed thread drops the Turn and its reactions; reopening shows empty reactions on the retained row.
       await service.closeThread({ threadId: topic });
-      await expect(service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: '👍', on: false }))
-        .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^thread_closed: /) });
-
-      // Retention on the closed thread drops the Turn and its reactions; reopening leaves those rows unreactable.
       await fx.conversation.bot.retain({ acknowledgedRoots: [first], now: Date.now(), retentionMs: 7 * 86_400_000 });
       await service.reopenThread({ threadId: topic });
       const afterRetain = (await service.view({ botId: WRITER.id, threadId: topic })).thread!.items;
-      expect(afterRetain.find(item => item.key === input.key)).toMatchObject({ kind: 'input', reactable: false, reactions: [] });
-      expect(afterRetain.find(item => item.key === reply.key)).toMatchObject({ kind: 'reply', reactable: false, reactions: [] });
-      await expect(service.react({ botId: WRITER.id, threadId: topic, itemKey: reply.key, emoji: '👍', on: true }))
-        .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^message_not_found: /) });
+      expect(afterRetain.find(item => item.key === input.key)).toMatchObject({ kind: 'input', forwardable: false, reactions: [] });
     } finally { service.close(); }
   }, 60_000);
 
