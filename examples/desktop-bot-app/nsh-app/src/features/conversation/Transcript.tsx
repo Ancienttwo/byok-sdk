@@ -1,5 +1,5 @@
 import { formatDate, formatNumber, priceConventionOverride, t } from "../../i18n.ts";
-import { errorText, failureText } from "../../statusCopy.ts";
+import { errorText, failureText, turnConclusionText } from "../../statusCopy.ts";
 import { cleanup, effect, List, signal, Text, untracked, View } from "nsh";
 import type { ConversationItem, ForwardTarget, PromptItem, TurnEnd } from "../../../../src/host/conversation/view.ts";
 import {
@@ -27,15 +27,6 @@ type Item<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind
 
 loadWidgetTranslations();
 
-const CONCLUSION_LABELS: Readonly<Record<string, string>> = {
-  failed: "conversation.end.failed",
-  cancelled: "conversation.end.cancelled",
-  expired: "conversation.end.expired",
-  declined: "conversation.end.declined",
-  superseded: "conversation.end.superseded",
-  no_reply: "conversation.end.no_reply",
-};
-
 /** A row the latest clear folds away; `clear`, `working` and `question` rows never fold. */
 const isFolded = (item: ConversationItem) => "folded" in item && item.folded;
 
@@ -43,7 +34,7 @@ function endLabel(end: TurnEnd): string {
   if (end.backgroundUnavailable) {
     return t("conversation.backgroundUnavailable");
   }
-  return t(Object.hasOwn(CONCLUSION_LABELS, end.conclusion) ? CONCLUSION_LABELS[end.conclusion]! : "conversation.end.other");
+  return turnConclusionText(end.conclusion);
 }
 
 /** Where a message of this thread can go (`thread.forward`): the thread's forward targets and the command that sends it. */

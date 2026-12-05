@@ -116,7 +116,7 @@ class ControlledSession implements Session {
           const connected = await connectControlClient({ storeDir: config.storeDir, productId: config.productId });
           if (!connected.ok) throw new Error(connected.reason);
           try {
-            await connected.client.request('agent_messages.publish', { contextToken: contextTokenOf(server), contentType: 'text/markdown', body: '**exact durable reply**' });
+            await connected.client.request('agent_messages.publish', { contextToken: contextTokenOf(server), body: '**exact durable reply**' });
             checkpoint('message-staged');
           } finally { connected.client.close(); }
         }

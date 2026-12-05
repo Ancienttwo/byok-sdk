@@ -1083,7 +1083,6 @@
   "shell.noBot": "Select a Bot to see its details.",
   "shell.noMatch": "No Bots match “%{query}”.",
   "shell.preview.clear": "Context cleared",
-  "shell.preview.ended": "Turn ended",
   "shell.preview.input": "You: %{text}",
   "shell.profile.activity": "Activity",
   "shell.profile.memory": "Memory",

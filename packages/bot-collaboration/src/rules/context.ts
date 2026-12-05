@@ -148,7 +148,7 @@ function threadContext(state: ContextState, turn: Turn) {
     ...(targets.length ? { forwardTargets: targets.map(id => ({ id, title: state.threads[id]!.title })) } : {}) };
 }
 /** Reply convention of a `delegation` thread's first Turn (D4): the background of a `bot_request`. */
-export const DELEGATION_BACKGROUND = 'This thread answers another Bot\'s delegation. Your messageEgress reply returns to that Bot as its delegation reply.';
+export const DELEGATION_BACKGROUND = 'This thread answers another Bot\'s delegation. Your final answer returns to that Bot as its delegation reply.';
 export interface InstructionLimits {
   turnLimit: number;
   /** The Request and the ContextPack without its Bot `history`. */

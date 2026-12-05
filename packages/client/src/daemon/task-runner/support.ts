@@ -276,6 +276,11 @@ export interface AgentResultContext {
   readonly schema: unknown;
   store?: AgentResultStore;
   agentRef?: AgentRef;
+  /**
+   * Set when the Agent called `submit_result` for this task, whatever came of the call: an attempt that staged nothing
+   * (rejected, or failed before the store wrote it) then fails the task instead of counting as no dispatch.
+   */
+  submitAttempted?: true;
 }
 
 export interface PendingMessageTask {

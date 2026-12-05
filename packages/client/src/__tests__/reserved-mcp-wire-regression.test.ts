@@ -273,6 +273,23 @@ const MIGRATION_DELTAS: Readonly<Record<string, (frozen: string) => { readonly b
   },
 };
 
+/**
+ * Intentional changes to one server's step after the migration, keyed `<server> <step>`; applied after
+ * {@link MIGRATION_DELTAS}. Each states what the frozen line was and what it must now be.
+ */
+const SERVER_DELTAS: Readonly<Record<string, (frozen: string) => { readonly before: string; readonly after: string }>> = {
+  // `send_agent_message` no longer offers `contentType`: the offer's message contract fixes it, and a choice the
+  // offer refuses made models send a refused reply first.
+  'byok-agent-message-mcp tools/list': (frozen) => {
+    const parsed = JSON.parse(frozen) as { result: { tools: [{ description: string; inputSchema: { properties: Record<string, unknown> } }] } };
+    const [tool] = parsed.result.tools;
+    expect(tool.inputSchema.properties.contentType, 'the baseline must show the contentType choice').toEqual({ type: 'string', enum: ['text/plain', 'text/markdown'] });
+    delete tool.inputSchema.properties.contentType;
+    tool.description = 'Send the single user-visible Agent reply for this exact task. Routing identity and the content type are supplied by the authenticated task context.';
+    return { before: frozen, after: JSON.stringify(parsed) };
+  },
+};
+
 describe('the three retained SDK-reserved MCP helpers on the wire', () => {
   it(`still emits the bytes frozen at ${BASELINE_CAPTURE_SHA}, except the declared migration deltas`, async () => {
     if (UPDATING) {
@@ -290,13 +307,15 @@ describe('the three retained SDK-reserved MCP helpers on the wire', () => {
       const emitted = await driveScript(server);
 
       const expected = server.steps.map((step, index) => {
-        const frozenLine = frozen?.responses[index] ?? null;
-        const delta = MIGRATION_DELTAS[step.label];
-        if (delta === undefined || frozenLine === null) return frozenLine;
-        const { before, after } = delta(frozenLine);
-        expect(frozenLine, `${server.name} ${step.label} baseline moved`).toBe(before);
-        expect(after, `${server.name} ${step.label} delta is not a change`).not.toBe(before);
-        return after;
+        let line = frozen?.responses[index] ?? null;
+        for (const delta of [MIGRATION_DELTAS[step.label], SERVER_DELTAS[`${server.name} ${step.label}`]]) {
+          if (delta === undefined || line === null) continue;
+          const { before, after } = delta(line);
+          expect(line, `${server.name} ${step.label} baseline moved`).toBe(before);
+          expect(after, `${server.name} ${step.label} delta is not a change`).not.toBe(before);
+          line = after;
+        }
+        return line;
       });
 
       expect(emitted, `${server.name} drifted from the frozen wire bytes`).toEqual(expected);

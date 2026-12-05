@@ -305,11 +305,11 @@ it('serializes a blocked cancel before resume schedules the same future key', as
   expect((await fixture.server.wakes.pending()).map(w => w.dedupKey)).toContain(original.dedupKey);
 });
 
-it('reports a missing outcome as failure and exposes cancellation through the serial Host entrypoint', async () => {
+it('a Turn that only replies, with no submit_result, succeeds and dispatches nothing; cancellation goes through the serial Host entrypoint', async () => {
   await setup();
-  const missing = await bot.input('missing-outcome', 'Return a result', { threadId: bot.mainThreadId() });
-  (await running(missing)).finish({}, false);
-  await vi.waitFor(async () => { await bot.drain(); expect(bot.snapshot().turns[missing]?.status).toBe('failed'); }, { timeout: 5000 });
+  const replyOnly = await bot.input('reply-only', 'Just say hello', { threadId: bot.mainThreadId() });
+  (await running(replyOnly)).finish({}, false);
+  await vi.waitFor(async () => { await bot.drain(); expect(bot.snapshot().turns[replyOnly]?.status).toBe('succeeded'); }, { timeout: 5000 });
   const cancelled = await bot.input('cancel-turn', 'Stop this work', { threadId: bot.mainThreadId() });
   await running(cancelled);
   await vi.waitFor(async () => expect(await fixture.server.tasks.attempt(bot.core.intent(cancelled)!.taskId))

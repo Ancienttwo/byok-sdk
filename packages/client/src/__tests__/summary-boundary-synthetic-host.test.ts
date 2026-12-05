@@ -200,7 +200,7 @@ it('synthetic Host: ContextPack turns cross Summary updates with CAS, replay, st
         const connected = await connectControlClient({ storeDir, productId: options.productId });
         if (!connected.ok) throw new Error(connected.reason);
         try {
-          await connected.client.request('agent_messages.publish', { contextToken: token, contentType: 'text/markdown', body: reply });
+          await connected.client.request('agent_messages.publish', { contextToken: token, body: reply });
         } finally { connected.client.close(); }
         await vi.waitFor(async () => expect(await sdk.tasks.agentMessage(taskId, deviceId, agentRef)).toMatchObject({
           payload: { body: reply }, disposition: { outcome: 'accepted' },

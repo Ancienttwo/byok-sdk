@@ -64,7 +64,7 @@ it.skipIf(process.platform === 'win32').each([
   await server.byok.executions.submit({ taskId, deviceId, payload: { target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } }, instruction: 'Reply without a result.', agentRef, session: { mode: 'fresh' },
     egressPolicy: DEFAULT_AGENT_EGRESS_POLICY,
     messageEgress: { mode: 'required', contract: 'reply.v1', contentType: 'text/plain', maxBytes: 1024 },
-    terminalProjection: { mode: 'result-document', contract: 'result.v1', schema: { type: 'object' } },
+    terminalProjection: { mode: 'result-document', contract: 'result.v1', schema: { type: 'object', required: ['done'], properties: { done: { type: 'boolean' } } } },
   }, agentMessageContext: { destinationBinding: 'chat' } });
   await vi.waitFor(() => expect(child!.signalCode, stderr).toBe('SIGKILL'), { timeout: 10_000 });
   expect(await fs.readFile(checkpoint, 'utf8')).toBe(checkpointMode);

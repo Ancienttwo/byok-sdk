@@ -354,7 +354,7 @@ function operationControlMethods(daemonScope: DaemonScope): ControlMethods['unar
     },
     'agent_messages.publish': (params) => {
       const parsed = parseAgentMessagePublishParams(params);
-      if (!parsed) throw new ControlError('bad_request', 'agent_messages.publish requires exactly {contextToken,contentType,body}');
+      if (!parsed) throw new ControlError('bad_request', 'agent_messages.publish requires exactly {contextToken,body}');
       if (!daemonState.runner) throw new ControlError('not_found', 'daemon is not started');
       return daemonState.runner.publishAgentMessage(parsed);
     },

@@ -376,7 +376,7 @@ describe('TaskRunner draft reconciliation before publish', () => {
     f.session.emit({ type: 'progress', text: 'runtime narration' });
     await vi.waitFor(() => expect(f.frames()).toHaveLength(1));
     const body = 'a'.repeat(frameMax - 1) + '🙂'.repeat(100) + '\ud800';
-    await f.runner.publishAgentMessage({ contextToken: f.contextToken, contentType: 'text/plain', body });
+    await f.runner.publishAgentMessage({ contextToken: f.contextToken, body });
     const { publish, lastFrames } = await f.published();
     expect(publish.payload.body).toBe(body);
     expect(lastFrames).toHaveLength(2);
