@@ -4,7 +4,7 @@ import { Toast as BaseToast, ToastStack as BaseToastStack, type ToastTransitionS
 import { IconButton } from "./Button.tsx";
 import { Icon } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
-import { accentClass, cx, popoverSurfaceClass } from "./tokens.ts";
+import { accentClass, captionTextClass, cx, popoverSurfaceClass } from "./tokens.ts";
 
 export interface ToastNotice {
   id: string;
@@ -62,7 +62,7 @@ export function Toast(props: UiToastProps) {
         <View class="gap-0.5 flex-1">
           <Text class="text-sm font-medium text-popover-foreground">{title()}</Text>
           <If when={Boolean(description())}>
-            <Text class="text-xs text-muted-foreground">{description()}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{description()}</Text>
           </If>
         </View>
       </View>

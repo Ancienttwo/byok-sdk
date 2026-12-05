@@ -2,6 +2,7 @@ import { cleanup, Clipboard, signal, Text, View } from "nsh";
 import { t } from "../i18n.ts";
 import { Button } from "./Button.tsx";
 import { Icon } from "./Icon.tsx";
+import { captionTextClass, cx } from "./tokens.ts";
 
 /** How long the button says Copied before it reads Copy again. */
 const COPIED_MS = 2000;
@@ -59,17 +60,17 @@ export function CopyButton(props: CopyButtonProps) {
           accessibilityLabel={status() === "copied" ? t("ui.copy.copied") : props.accessibilityLabel}
           onPress={() => void copy()}
         >
-          <If when={status() === "copied"} else={<Text class="text-xs font-medium text-foreground">{t("ui.copy.copy")}</Text>}>
+          <If when={status() === "copied"} else={<Text class={cx(captionTextClass(), "font-medium text-foreground")}>{t("ui.copy.copy")}</Text>}>
             <View class="flex-row items-center gap-1">
               <Icon name="check" size="sm" class="text-success" />
-              <Text class="text-xs font-medium text-foreground">{t("ui.copy.copied")}</Text>
+              <Text class={cx(captionTextClass(), "font-medium text-foreground")}>{t("ui.copy.copied")}</Text>
             </View>
           </If>
         </Button>
       </View>
       <If when={status() === "failed"}>
         <View testID={props.testID === undefined ? undefined : `${props.testID}-error`} role="alert">
-          <Text class="text-xs text-destructive">{t("ui.copy.failed")}</Text>
+          <Text class={cx(captionTextClass(), "text-destructive")}>{t("ui.copy.failed")}</Text>
         </View>
       </If>
     </View>

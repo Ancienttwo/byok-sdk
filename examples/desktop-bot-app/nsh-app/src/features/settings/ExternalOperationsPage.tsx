@@ -3,7 +3,7 @@ import { t } from "../../i18n.ts";
 import type { EffectsSettings, EffectsSettingsField, EffectsView } from "../../../../src/host/effects/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { closeEffectsSession, effectsView, hostReady, pickFile, reloadEffectsView, saveEffectsSettings, boardView } from "../../store.ts";
-import { Button, Field, Input, Spinner } from "../../ui/index.ts";
+import { Button, captionTextClass, cx, Field, Input, Spinner } from "../../ui/index.ts";
 import { SessionRow } from "../effects/EffectPreview.tsx";
 import { pathRefusalText } from "../effects/copy.ts";
 import { PageIntro, Section } from "./SettingsLayout.tsx";
@@ -32,7 +32,7 @@ export function ExternalOperationsPage() {
       <If when={failure()}>
         {(message) => (
           <View testID="settings-effects-error" role="alert">
-            <Text class="text-xs text-destructive">{t("effects.settings.loadError", { error: message() })}</Text>
+            <Text class={cx(captionTextClass(), "text-destructive")}>{t("effects.settings.loadError", { error: message() })}</Text>
           </View>
         )}
       </If>
@@ -145,7 +145,7 @@ function BackendSection(props: { backend: Backend; view: EffectsView; saving: Si
         <If when={error()}>
           {(message) => (
             <View testID={`${testID}-error`} role="alert">
-              <Text class="text-xs text-destructive">{message()}</Text>
+              <Text class={cx(captionTextClass(), "text-destructive")}>{message()}</Text>
             </View>
           )}
         </If>
@@ -185,7 +185,7 @@ function Sessions(props: { view: EffectsView }) {
     <Section testID="settings-effects-sessions" title={t("effects.settings.sessions")} kind="card">
       <View class="p-4 gap-3">
         <If when={browsers().length === 0 && props.view.desktopSession === null}>
-          <Text class="text-xs text-muted-foreground">{t("effects.settings.noSessions")}</Text>
+          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("effects.settings.noSessions")}</Text>
         </If>
         <Each of={browsers()} key={(entry) => entry[0]}>
           {(entry) => (

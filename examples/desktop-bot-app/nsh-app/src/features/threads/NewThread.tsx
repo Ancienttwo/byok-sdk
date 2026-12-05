@@ -1,7 +1,7 @@
 import { cleanup, effect, signal, Text, untracked, View, type InputRef } from "nsh";
 import { t } from "../../i18n.ts";
 import { consumeNewThreadRequest, hostReady, newThreadRequests, openNewThread } from "../../store.ts";
-import { Button, Input } from "../../ui/index.ts";
+import { Button, captionTextClass, cx, Input } from "../../ui/index.ts";
 import { createCommand } from "../conversation/command.ts";
 import { threadErrorText } from "./copy.ts";
 
@@ -87,7 +87,7 @@ export function NewThread(props: { botId: string; archived: boolean }) {
       <If when={command.error()}>
         {(message) => (
           <View testID="thread-new-error" role="alert">
-            <Text class="text-xs text-destructive">{message()}</Text>
+            <Text class={cx(captionTextClass(), "text-destructive")}>{message()}</Text>
           </View>
         )}
       </If>

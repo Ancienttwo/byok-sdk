@@ -171,6 +171,19 @@ export function switchLook(): SwitchLook {
   return SWITCH_LOOKS[platformLook()];
 }
 
+// Caption text (descriptions, hints, errors, section labels): 12 pt suits macOS's Retina default, but at
+// Windows' 100 % scale it reads too small beside 14 pt body text, so the Windows set draws it at 13 px.
+// Fixed-size chrome (badges, small buttons and inputs, segmented tabs, glyphs) keeps `text-xs` on both.
+const CAPTION_TEXT_CLASSES: Readonly<Record<PlatformLook, string>> = {
+  macos: "text-xs",
+  windows: "text-[13px]",
+};
+
+/** Font size of caption text in the current platform set. */
+export function captionTextClass(): string {
+  return CAPTION_TEXT_CLASSES[platformLook()];
+}
+
 export type NoticeTone = "info" | "success" | "warning" | "danger";
 
 /** A notice's frame, glyph and description text for a tone: the glyph sits in `glyphBox` when the set draws one. */

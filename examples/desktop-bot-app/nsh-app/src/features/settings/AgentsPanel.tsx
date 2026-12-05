@@ -3,7 +3,7 @@ import { t } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import type { RuntimeView } from "../../../../src/host/settings/types.ts";
 import { openSettings, selectSettingsAgent, settingsAgent } from "../../store.ts";
-import { Badge, Button, CopyButton, Empty, Icon, ListItem, Notice, SettingsGroup, Surface } from "../../ui/index.ts";
+import { Badge, Button, captionTextClass, CopyButton, cx, Empty, Icon, ListItem, Notice, SettingsGroup, Surface } from "../../ui/index.ts";
 import {
   runtimeDisplayName,
   runtimeOutcomeText,
@@ -161,7 +161,7 @@ function AgentDetail(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "o
                 <View class="flex-row flex-wrap items-start gap-2">
                   <Surface tone="muted" class="px-2.5 py-1">
                     <View testID={`settings-agent-${id()}-signin-cmd`} selectable>
-                      <Text class="font-mono text-xs text-foreground">{known()}</Text>
+                      <Text class={cx(captionTextClass(), "font-mono text-foreground")}>{known()}</Text>
                     </View>
                   </Surface>
                   <CopyButton
@@ -175,7 +175,7 @@ function AgentDetail(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "o
           )}
         </If>
       </SettingsGroup>
-      <Text class="text-xs text-muted-foreground">{t("agents.neverReads", { product: brand.productName })}</Text>
+      <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("agents.neverReads", { product: brand.productName })}</Text>
     </View>
   );
 }

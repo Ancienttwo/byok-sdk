@@ -1,6 +1,6 @@
 import { cleanup, reduceMotion, signal, Text, View, type JSX } from "nsh";
 import { Icon } from "./Icon.tsx";
-import { accentClass, cx, radiusClass } from "./tokens.ts";
+import { accentClass, captionTextClass, cx, radiusClass } from "./tokens.ts";
 
 export interface EmptyProps {
   title: string;
@@ -15,7 +15,7 @@ export function Empty(props: EmptyProps) {
       <Icon name="info" size="lg" class="text-muted-foreground" />
       <Text class="text-sm font-medium text-foreground">{props.title}</Text>
       <If when={Boolean(props.description)}>
-        <Text class="text-xs text-muted-foreground text-center">{props.description}</Text>
+        <Text class={cx(captionTextClass(), "text-muted-foreground text-center")}>{props.description}</Text>
       </If>
       <If when={Boolean(props.action)}>
         <View class="pt-1">{props.action}</View>
@@ -47,7 +47,7 @@ export function Spinner(props: { label?: string; size?: "sm" | "md" }) {
         <Icon name="spinner" size={props.size ?? "sm"} class={accentClass("text")} />
       </View>
       <If when={Boolean(props.label)}>
-        <Text class="text-xs text-muted-foreground">{props.label}</Text>
+        <Text class={cx(captionTextClass(), "text-muted-foreground")}>{props.label}</Text>
       </If>
     </View>
   );

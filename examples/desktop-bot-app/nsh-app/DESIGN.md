@@ -104,6 +104,7 @@ There is no `attention` token: an item that waits on the user uses `warning` (sa
 ## 4. Platform Typography & CJK Invariant (ADR-052 D4)
 
 - **Default UI font**: Platform native sans (`font-sans` omitted/default).
+- **Caption size**: text below body size (descriptions, hints, errors, section labels, chart ticks) takes `captionTextClass()` from `src/ui/tokens.ts`: `text-xs` (12 pt) on macOS, `text-[13px]` on Windows, where 12 px reads too small beside 14 px body text at 100 % scale. Fixed-size chrome keeps `text-xs` on both: `Badge`, small `Button` and `Input`, `Tabs`, `Icon` and `Avatar` initials, and notice glyphs.
 - **Monospace**: Used only for identifiers, bridge method names, shortcuts, and `tabular-nums` aligned numbers (`font-mono`).
 - **Windows CJK `<Input>` / `<Textarea>` invariant**:
   - `nsh.json` defines `"tailwind": { "fontFamily": { "cjk": "Microsoft YaHei UI" } }`.

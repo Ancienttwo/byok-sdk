@@ -1,6 +1,6 @@
 import { signal, Text, View } from "nsh";
 import { languageOptions, languagePreference, saveLanguagePreference, t } from "../../i18n.ts";
-import { Select } from "../../ui/index.ts";
+import { captionTextClass, cx, Select } from "../../ui/index.ts";
 import { Row } from "./SettingsLayout.tsx";
 
 export function LanguageSetting(props: { loadFailed: boolean }) {
@@ -33,10 +33,10 @@ export function LanguageSetting(props: { loadFailed: boolean }) {
         />
       </Row>
       <If when={props.loadFailed && languagePreference() === undefined}>
-        <Text role="alert" class="px-4 pb-2 text-xs text-destructive">{t("language.loadError")}</Text>
+        <Text role="alert" class={cx(captionTextClass(), "px-4 pb-2 text-destructive")}>{t("language.loadError")}</Text>
       </If>
       <If when={saveFailed()}>
-        <Text role="alert" class="px-4 pb-2 text-xs text-destructive">{t("language.saveError")}</Text>
+        <Text role="alert" class={cx(captionTextClass(), "px-4 pb-2 text-destructive")}>{t("language.saveError")}</Text>
       </If>
     </View>
   );

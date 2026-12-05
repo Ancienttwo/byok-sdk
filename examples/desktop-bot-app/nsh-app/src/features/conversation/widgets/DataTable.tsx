@@ -1,11 +1,11 @@
 import { ErrorBoundary, Scroll, Text, View } from "nsh";
 import { t } from "../../../i18n.ts";
-import { cx } from "../../../ui/index.ts";
+import { captionTextClass, cx } from "../../../ui/index.ts";
 import { noValueLabel } from "../noValue.ts";
 import type { DataCell, DataTableModel } from "./data.ts";
 
 const cellClass = (cell: DataCell) =>
-  cx(cell.wide ? "w-80" : "w-32", "shrink-0 text-xs", cell.numeric && "text-right tabular-nums");
+  cx(cell.wide ? "w-80" : "w-32", captionTextClass(), "shrink-0", cell.numeric && "text-right tabular-nums");
 
 /** A real table for screen readers. Fixed column widths keep the cells aligned; a wide table scrolls sideways. */
 export function DataTable(props: { table: DataTableModel }) {
@@ -46,7 +46,7 @@ export function DataView(props: { tables: () => readonly DataTableModel[] }) {
       <Each of={props.tables()} key="index">
         {(table) => (
           <View class="gap-1">
-            <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-foreground">{table().title}</Text>
+            <Text role="header" accessibilityLevel={3} class={cx(captionTextClass(), "font-semibold text-foreground")}>{table().title}</Text>
             <DataTable table={table()} />
           </View>
         )}

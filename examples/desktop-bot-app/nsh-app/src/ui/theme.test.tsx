@@ -16,6 +16,7 @@ interface PlatformSnapshot {
   switchWord: boolean;
   notice: string;
   settingsIcon: boolean;
+  caption: string;
   textFont: string;
   backdrop: string;
 }
@@ -161,9 +162,10 @@ const MAC_SET = {
   switchWord: false,
   notice: "rounded-(--radius) bg-card",
   settingsIcon: false,
+  caption: "text-xs",
 };
 
-/** What it picks for the Windows (Fluent) set: radii 8 / 4 / 4, composer 12, the accent, focus stroke and InfoBar. */
+/** What it picks for the Windows (Fluent) set: radii 8 / 4 / 4, composer 12, the accent, focus stroke, InfoBar and 13 px captions. */
 const WINDOWS_SET = {
   radius: {
     card: "rounded-(--windows-radius)",
@@ -176,6 +178,7 @@ const WINDOWS_SET = {
   switchWord: true,
   notice: "rounded-(--windows-radius-inner) bg-badge-success",
   settingsIcon: true,
+  caption: "text-[13px]",
 };
 
 // --- WCAG 2.x contrast over resolved tokens -------------------------------------------------------

@@ -1,5 +1,6 @@
 import { Text } from "nsh";
 import { TitleBar as BaseTitleBar } from "nsh/base";
+import { captionTextClass, cx } from "./tokens.ts";
 
 /**
  * The window's own title bar row, for a window whose title bar is hidden (`src/desktop.ts` `mainWindowChrome`,
@@ -11,7 +12,7 @@ import { TitleBar as BaseTitleBar } from "nsh/base";
 export function WindowTitleBar(props: { title: string }) {
   return (
     <BaseTitleBar testID="window-title-bar" class="bg-background px-3">
-      <Text class="text-xs text-muted-foreground line-clamp-1" accessibilityElementsHidden>
+      <Text class={cx(captionTextClass(), "text-muted-foreground line-clamp-1")} accessibilityElementsHidden>
         {props.title}
       </Text>
     </BaseTitleBar>

@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import { Bar, Grid, Line, Plot, PlotAxis, Rule } from "nsh/base/plot";
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
 import type { FinanceSnapshotMap } from "../../../../../src/widgets/spec.ts";
-import { cx } from "../../../ui/index.ts";
+import { captionTextClass, cx } from "../../../ui/index.ts";
 import { noValueLabel } from "../noValue.ts";
 import { priceClass, type PriceConvention, type PriceDirection } from "../../../ui/price.ts";
 import { currencyText, metricFigure, percentText, periodText, priceText, rebased, relativeChange } from "./data.ts";
@@ -17,9 +17,7 @@ type ChartProps<K extends keyof FinanceSnapshotMap> = {
   convention?: PriceConvention;
 };
 
-const TICK = "text-xs tabular-nums text-muted-foreground";
-const RIGHT_TICK = cx("pl-2", TICK);
-const BOTTOM_TICK = cx("pt-2", TICK);
+const tick = (...extra: string[]): string => cx(captionTextClass(), "tabular-nums text-muted-foreground", ...extra);
 /** One color per series, in order: the five chart tokens, then the foreground. A chart has at most six series (D6). */
 const SERIES = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5", "foreground"] as const;
 const stroke = (index: number) => `stroke-${SERIES[index % SERIES.length]}`;
@@ -86,9 +84,9 @@ export function Legend(props: { entries: readonly LegendEntry[] }) {
             <View class={cx("h-0.5 rounded-full", entry.dashed ? "w-1" : "w-3", swatch(entry.color))} />
             {entry.dashed ? <View class={cx("h-0.5 w-1 rounded-full", swatch(entry.color))} /> : null}
           </View>
-          <Text class="text-xs text-muted-foreground">{entry.label}</Text>
+          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{entry.label}</Text>
           {entry.delta ? (
-            <Text accessibilityLabel={noValueLabel(entry.delta.text)} class={cx("text-xs tabular-nums", entry.delta.class)}>
+            <Text accessibilityLabel={noValueLabel(entry.delta.text)} class={cx(captionTextClass(), "tabular-nums", entry.delta.class)}>
               {entry.delta.text}
             </Text>
           ) : null}
@@ -104,14 +102,14 @@ function DateAxis(props: { dates: readonly string[] }) {
     <PlotAxis
       tickValues={[0, props.dates.length - 1]}
       format={(index) => props.dates[index] ?? ""}
-      labelClass={BOTTOM_TICK}
+      labelClass={tick("pt-2")}
     />
   );
 }
 
 /** What the axis numbers are in: the currency, and for a statement its report. */
 function Caption(props: { text: string }) {
-  return <Text class="text-xs text-muted-foreground">{props.text}</Text>;
+  return <Text class={cx(captionTextClass(), "text-muted-foreground")}>{props.text}</Text>;
 }
 
 export function PriceChart(props: ChartProps<"price_chart">) {
@@ -122,7 +120,7 @@ export function PriceChart(props: ChartProps<"price_chart">) {
       <Plot data={rows()} y="close" interactive={false} accessibilityLabel={props.label} class="mr-14 mb-6 h-40">
         <Grid ticks={4} class="stroke-border" />
         <Line curve="linear" class="stroke-chart-1 stroke-2" />
-        <PlotAxis placement="right" ticks={4} format={(value) => priceText(value, props.locale)} labelClass={RIGHT_TICK} />
+        <PlotAxis placement="right" ticks={4} format={(value) => priceText(value, props.locale)} labelClass={tick("pl-2")} />
         <DateAxis dates={rows().map((row) => row.date)} />
       </Plot>
     </View>
@@ -179,7 +177,7 @@ export function PriceTrendChart(props: ChartProps<"price_trend">) {
         ))}
         <Line y="close" curve="linear" class="stroke-chart-1 stroke-2" />
         {props.snapshot.movingAverages.map(({ values }, index) => <GappedLine values={values} color={index + 1} />)}
-        <PlotAxis placement="right" ticks={4} format={(value) => priceText(value, props.locale)} labelClass={RIGHT_TICK} />
+        <PlotAxis placement="right" ticks={4} format={(value) => priceText(value, props.locale)} labelClass={tick("pl-2")} />
         <DateAxis dates={props.snapshot.bars.map((bar) => bar.date)} />
       </Plot>
       <Plot
@@ -228,7 +226,7 @@ export function RelativeTrendChart(props: ChartProps<"relative_trend">) {
         {props.snapshot.series.map(({ role, values }, index) => (
           <GappedLine values={changes(values)} color={index} dashed={role === "benchmark"} />
         ))}
-        <PlotAxis placement="right" ticks={4} format={(value) => percentText(value, props.locale)} labelClass={RIGHT_TICK} />
+        <PlotAxis placement="right" ticks={4} format={(value) => percentText(value, props.locale)} labelClass={tick("pl-2")} />
         <DateAxis dates={props.snapshot.dates} />
       </Plot>
     </View>
@@ -253,7 +251,7 @@ export function FinancialTrendChart(props: ChartProps<"financial_trend">) {
         <Grid y={[0]} class="stroke-muted-foreground" />
         <Bar value="revenue" class="fill-chart-1" />
         <Bar value="parentNetIncome" class="fill-chart-2" />
-        <PlotAxis placement="right" ticks={4} format={(value) => currencyText(value, props.locale)} labelClass={RIGHT_TICK} />
+        <PlotAxis placement="right" ticks={4} format={(value) => currencyText(value, props.locale)} labelClass={tick("pl-2")} />
         <DateAxis dates={props.snapshot.periods.map((period) => period.periodEnd)} />
       </Plot>
     </View>
@@ -284,7 +282,7 @@ export function StatementChart(props: ChartProps<"statement_chart">) {
         <View class="w-40 shrink-0">
           {rows().map((row) => (
             <View class="justify-center pr-2" style={{ height: LINE_HEIGHT }}>
-              <Text class="text-xs text-foreground truncate">{row.label}</Text>
+              <Text class={cx(captionTextClass(), "text-foreground truncate")}>{row.label}</Text>
             </View>
           ))}
         </View>
@@ -301,7 +299,7 @@ export function StatementChart(props: ChartProps<"statement_chart">) {
             <Bar
               value={index === 0 ? "p0" : "p1"}
               label={index === 0 ? "t0" : "t1"}
-              labelClass={cx("px-1", TICK)}
+              labelClass={tick("px-1")}
               class={fill(periodColor(index))}
             />
           ))}
@@ -337,7 +335,7 @@ export function PeerComparisonChart(props: ChartProps<"peer_comparison">) {
         };
         return (
           <View class="gap-1">
-            <Text class="text-xs font-medium text-foreground">{heading()}</Text>
+            <Text class={cx(captionTextClass(), "font-medium text-foreground")}>{heading()}</Text>
             <Plot
               data={rows}
               xScale={{ type: "band", paddingInner: 0.3, paddingOuter: 0.15, maxBandWidth: 48 }}
@@ -346,9 +344,9 @@ export function PeerComparisonChart(props: ChartProps<"peer_comparison">) {
               class="mt-4 mb-6 h-16"
             >
               <Grid y={[0]} class="stroke-muted-foreground" />
-              <Bar value="subject" stack="company" label="text" labelClass={cx("pb-1", TICK)} class="fill-chart-1" />
-              <Bar value="peer" stack="company" label="text" labelClass={cx("pb-1", TICK)} class="fill-muted-foreground/40" />
-              <PlotAxis format={(index) => rows[index]?.code ?? ""} labelClass={BOTTOM_TICK} />
+              <Bar value="subject" stack="company" label="text" labelClass={tick("pb-1")} class="fill-chart-1" />
+              <Bar value="peer" stack="company" label="text" labelClass={tick("pb-1")} class="fill-muted-foreground/40" />
+              <PlotAxis format={(index) => rows[index]?.code ?? ""} labelClass={tick("pt-2")} />
             </Plot>
           </View>
         );

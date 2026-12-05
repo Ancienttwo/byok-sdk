@@ -7,7 +7,7 @@ import {
 import { Icon, type IconName } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
 import { trackOverlay } from "./overlays.ts";
-import { accentClass, cx, focusRingClass, popoverSurfaceClass, radiusClass } from "./tokens.ts";
+import { accentClass, captionTextClass, cx, focusRingClass, popoverSurfaceClass, radiusClass } from "./tokens.ts";
 
 export interface UiMenuProps {
   open?: boolean | null;
@@ -86,7 +86,7 @@ export function MenuItem(props: UiMenuItemProps) {
         </Text>
       </View>
       <If when={Boolean(props.shortcut)}>
-        <Text class="text-xs font-mono text-muted-foreground">{props.shortcut}</Text>
+        <Text class={cx(captionTextClass(), "font-mono text-muted-foreground")}>{props.shortcut}</Text>
       </If>
     </BaseMenuItem>
   );

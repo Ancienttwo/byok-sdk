@@ -11,6 +11,7 @@ import {
   Badge,
   Bubble,
   Button,
+  captionTextClass,
   Card,
   CardContent,
   CardDescription,
@@ -18,6 +19,7 @@ import {
   CardHeader,
   CardTitle,
   Checkbox,
+  cx,
   Dialog,
   Disclosure,
   Empty,
@@ -182,7 +184,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
             <Badge variant="danger" symbol="×" label={t("gallery.danger")} />
           </View>
           <View class="flex-row flex-wrap items-center gap-2">
-            <Text class="text-xs font-medium text-muted-foreground">{t("gallery.hostPreview")}</Text>
+            <Text class={cx(captionTextClass(), "font-medium text-muted-foreground")}>{t("gallery.hostPreview")}</Text>
             <Button
               testID="host-preview-starting"
               size="sm"
@@ -296,7 +298,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
               </Button>
             </View>
           </Field>
-          <Text testID="secret-status" class="text-xs text-muted-foreground">
+          <Text testID="secret-status" class={cx(captionTextClass(), "text-muted-foreground")}>
             {t("gallery.secretStatus", { status: secretStatus()() })}
           </Text>
         </CardContent>
@@ -366,7 +368,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
               </Tab>
             </Tabs>
           </View>
-          <Text testID="tab-selection-label" class="text-xs text-muted-foreground">
+          <Text testID="tab-selection-label" class={cx(captionTextClass(), "text-muted-foreground")}>
             {t("gallery.selection", { tab: t(`gallery.tab.${activeTab()}`), runtime: selectedRuntime() ?? t("gallery.none") })}
           </Text>
           <Disclosure
@@ -376,7 +378,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
             summary={disclosureOpen() ? t("gallery.expanded") : t("gallery.collapsed")}
             onToggle={(nextOpen) => disclosureOpen.set(nextOpen)}
           >
-            <Text class="text-xs text-foreground">
+            <Text class={cx(captionTextClass(), "text-foreground")}>
               {t("gallery.invariantsDetail")}
             </Text>
           </Disclosure>
@@ -526,8 +528,8 @@ export function GalleryScreen(props: GalleryScreenProps) {
                 }
               >
                 <View class="gap-1">
-                  <Text class="text-xs font-medium text-popover-foreground">{t("gallery.inspector")}</Text>
-                  <Text class="text-xs text-muted-foreground">{t("gallery.inspectorDescription")}</Text>
+                  <Text class={cx(captionTextClass(), "font-medium text-popover-foreground")}>{t("gallery.inspector")}</Text>
+                  <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("gallery.inspectorDescription")}</Text>
                 </View>
               </Popover>
             </Tooltip>
@@ -571,13 +573,13 @@ export function GalleryScreen(props: GalleryScreenProps) {
             >
               {t("gallery.blockedLink")}
             </Button>
-            <Text testID="link-status" class="text-xs text-muted-foreground">
+            <Text testID="link-status" class={cx(captionTextClass(), "text-muted-foreground")}>
               {t("gallery.linkStatus", { status: linkStatus()() })}
             </Text>
           </View>
         </CardContent>
         <CardFooter>
-          <Text class="text-xs text-muted-foreground">
+          <Text class={cx(captionTextClass(), "text-muted-foreground")}>
             {t("gallery.capabilities", { item: t(`gallery.menu.${menuSelection()}`) })}
           </Text>
         </CardFooter>
