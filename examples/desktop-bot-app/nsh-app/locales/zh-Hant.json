@@ -1087,7 +1087,6 @@
   "shell.noBot": "選擇一個 Bot 查看詳情。",
   "shell.noMatch": "沒有與「%{query}」相符的 Bot。",
   "shell.preview.clear": "已清除上下文",
-  "shell.preview.ended": "本輪已結束",
   "shell.preview.input": "我：%{text}",
   "shell.profile.activity": "活動",
   "shell.profile.memory": "記憶",

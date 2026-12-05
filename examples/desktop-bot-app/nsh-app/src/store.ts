@@ -1,6 +1,6 @@
 import { formatListTime, formatNumber, t } from "./i18n.ts";
 import brand from "../../brand.config.ts";
-import { errorText, restartSeconds } from "./statusCopy.ts";
+import { errorText, restartSeconds, turnConclusionText } from "./statusCopy.ts";
 import { ByokShell } from "byok-nsh-adapter";
 import { appInfo, batch, resource, setColorScheme, signal, untracked } from "nsh";
 import type { WindowRef } from "nsh/desktop";
@@ -1329,7 +1329,7 @@ export function botPreviewText(bot: BotView): string {
   if (last === undefined) return botModelLabel(bot);
   if (last.kind === "input") return t("shell.preview.input", { text: last.text });
   if (last.kind === "reply") return last.text;
-  return t(last.kind === "clear" ? "shell.preview.clear" : "shell.preview.ended");
+  return last.kind === "clear" ? t("shell.preview.clear") : turnConclusionText(last.conclusion);
 }
 
 /** When the Bot's previewed row happened, as the list writes it; `null` while there is none. */

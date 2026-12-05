@@ -88,3 +88,16 @@ const FAILURE_KEYS: Readonly<Record<string, string>> = {
 export function failureText(code: string | undefined): string | undefined {
   return code !== undefined && Object.hasOwn(FAILURE_KEYS, code) ? t(FAILURE_KEYS[code]!) : undefined;
 }
+
+const TURN_CONCLUSIONS: Readonly<Record<string, string>> = {
+  failed: "conversation.end.failed",
+  cancelled: "conversation.end.cancelled",
+  expired: "conversation.end.expired",
+  declined: "conversation.end.declined",
+  superseded: "conversation.end.superseded",
+  no_reply: "conversation.end.no_reply",
+};
+
+/** How a Turn ended, in words: the transcript's end row and the Bot list's preview read the same conclusion. */
+export const turnConclusionText = (conclusion: string): string =>
+  t(Object.hasOwn(TURN_CONCLUSIONS, conclusion) ? TURN_CONCLUSIONS[conclusion]! : "conversation.end.other");
