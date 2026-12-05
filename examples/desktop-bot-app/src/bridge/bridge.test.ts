@@ -84,7 +84,7 @@ describe('desktop bridge', () => {
     const contract = buildBridgeContract();
     expect(committed).toBe(`${JSON.stringify(contract, null, 2)}\n`);
     expect(contract.schemaVersion).toBe(3);
-    expect(contract.bridgeVersion).toBe(15);
+    expect(contract.bridgeVersion).toBe(16);
     const toolsetMethods = ['settings.toolsets', 'settings.saveToolset', 'settings.removeToolset', 'settings.reloadToolsets'];
     expect(contract.rendererMethods).toEqual(expect.arrayContaining([...toolsetMethods, 'shell.pickFile']));
     expect(contract.hostMethods).toEqual(expect.arrayContaining(toolsetMethods));
@@ -97,6 +97,9 @@ describe('desktop bridge', () => {
     expect(contract.hostMethods).not.toContain('shell.pickFolder');
     expect(contract.rendererMethods).toContain('thread.act');
     expect(contract.hostMethods).toContain('thread.act');
+    expect(contract.rendererMethods).toContain('thread.react');
+    expect(contract.hostMethods).toContain('thread.react');
+    expect(contract.mainMethods).not.toContain('thread.react');
     expect(contract.rendererMethods).not.toContain('k8.answer');
     expect(contract.hostMethods).not.toContain('k8.answer');
     expect(contract.rendererMethods).toContain('bot.memory');

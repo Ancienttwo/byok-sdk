@@ -264,6 +264,11 @@ export class Conversation {
     return this.bot.forward(ref, target);
   }
 
+  /** #2751: idempotently toggles one owner emoji reaction on a live input or accepted Bot reply. Never starts a Turn. */
+  setReaction(ref: MessageRef, emoji: string, on: boolean): Promise<string[]> {
+    return this.bot.setReaction(ref, emoji, on);
+  }
+
   /**
    * Creates or edits a Bot: the store commits the roster, then K8 receives it. The candidate passes K8's own snapshot check
    * first, and a created or re-pointed Bot needs a catalog template, so K8 never refuses a committed roster at a later open.

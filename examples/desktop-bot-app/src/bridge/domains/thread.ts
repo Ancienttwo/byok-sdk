@@ -34,6 +34,14 @@ export interface ThreadMethods {
     params: { botId: string; threadId: string; itemKey: string; toBotId: string; toThreadId: string; note?: string };
     result: { turnId: string };
   };
+  /**
+   * Toggles one owner emoji reaction on the input or reply `itemKey` (`e<n>`) of thread `threadId` (#2751). Idempotent;
+   * never starts a Turn. Answers with the owner's emoji on that message in K8's order.
+   */
+  'thread.react': {
+    params: { botId: string; threadId: string; itemKey: string; emoji: string; on: boolean };
+    result: { reactions: readonly string[] };
+  };
   'thread.cancel': { params: { turnId: string }; result: TurnCancelResult };
   /**
    * The owner cancels a confirmed card (ADR-058 D4): a running card's run is aborted and the card ends with an unknown
@@ -59,8 +67,8 @@ export interface ThreadMethods {
 }
 
 export const THREAD_DOMAIN = {
-  renderer: ['thread.send', 'thread.clear', 'thread.open', 'thread.close', 'thread.reopen', 'thread.markViewed', 'thread.forward', 'thread.cancel',
-    'thread.cancelCard', 'thread.act', 'thread.report', 'thread.retryReportBlock'],
+  renderer: ['thread.send', 'thread.clear', 'thread.open', 'thread.close', 'thread.reopen', 'thread.markViewed', 'thread.forward', 'thread.react',
+    'thread.cancel', 'thread.cancelCard', 'thread.act', 'thread.report', 'thread.retryReportBlock'],
   main: [],
   shellToHost: [],
 } as const satisfies BridgeDomain<ThreadMethods>;
