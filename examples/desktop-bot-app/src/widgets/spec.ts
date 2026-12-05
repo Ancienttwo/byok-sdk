@@ -494,7 +494,7 @@ function catalogOf<Args extends ModelArgs>(components: readonly Component[]): Ca
       ...envelope,
       replaces: envelope.replaces.describe('The id of an existing widget of the same component to update in place.'),
       component: z.enum(components.map(({ name }) => name)),
-      props: z.union(propsBranches).describe('The props of the chosen component; each schema is titled with its components.'),
+      props: z.union(propsBranches).describe(`The props of the chosen component; each schema is titled with its components.${finance.length === 0 ? '' : ' The props of a component that takes snapshotRef have no asOf: its date and figures come from the snapshot.'}`),
       ...(finance.length === 0 ? {} : {
         snapshotRef: snapshotRef.optional().describe(
           `Where the figures come from: the exact server, tool and input of a data tool call made earlier in this task, and an optional JSON Pointer into its result. Required for ${finance.join(', ')}; not allowed for any other component.`,

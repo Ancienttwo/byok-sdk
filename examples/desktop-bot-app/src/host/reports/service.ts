@@ -4,9 +4,11 @@
  */
 import {
   canRetryReportBlock, composeReportPayload, REPORT_LIMITS, reportEnvelopeFits, retryReportBlock, validateReportLayout,
-  type ReportLayoutError, type ReportLayoutSpec, type ReportRetryRule, type ReportSpecRule, type ReportValidationHooks,
+  type ReportLayoutError, type ReportLayoutSpec, type ReportRetryRule, type ReportSchemaIssue, type ReportSchemaProblem, type ReportSpecRule,
+  type ReportValidationHooks,
 } from '@byok-sdk/protocol/report-layout';
 import { BridgeError } from '../../bridge/protocol.ts';
+import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import type { ReportToolOutcome } from '../../widgets/types.ts';
 import { refuseCall, widgetTaskInactive, type HostStore } from '../store/store.ts';
 import type { ReportItemCopy, ReportItemId, ReportRead, ReportRecord, WidgetCaller } from '../store/types.ts';
@@ -31,10 +33,9 @@ const BLOCK_REF_MESSAGES: Readonly<Record<BlockRefRule, string>> = {
 
 /**
  * What each L1 layout rule asks for, so the model can correct the field the pointer names. A forbidden-term refusal
- * does not repeat the term (ADR-056 D11).
+ * does not repeat the term (ADR-056 D11). A `schema` refusal lists every refused field (`SCHEMA_PROBLEM_MESSAGES`).
  */
-const LAYOUT_RULE_MESSAGES: Readonly<Record<ReportSpecRule, string>> = {
-  schema: 'This field does not match the compose_report input schema',
+const LAYOUT_RULE_MESSAGES: Readonly<Record<Exclude<ReportSpecRule, 'schema'>, string>> = {
   spec_bytes: `The report is larger than ${REPORT_LIMITS.maxSpecBytes} bytes; shorten the text or use fewer elements`,
   duplicate_id: 'Another element already has this id',
   root_not_report_root: 'root must be the id of the one report_root element',
@@ -55,10 +56,39 @@ const LAYOUT_RULE_MESSAGES: Readonly<Record<ReportSpecRule, string>> = {
   forbidden_term: 'This text contains a term the app does not allow; rephrase it',
 };
 
+/** What is wrong with one field of a `schema` refusal; L1's `expected` follows it. */
+const SCHEMA_PROBLEM_MESSAGES: Readonly<Record<ReportSchemaProblem, string>> = {
+  missing: 'This required field is missing',
+  unknown: 'This object has no such field in the compose_report input schema',
+  type: 'This field has the wrong type',
+  value: 'This value is not allowed',
+  format: 'This value does not match the pattern',
+  too_small: 'This value is too short or too small',
+  too_big: 'This value is too long or too large',
+};
+
 const specInvalid = (field: string, rule: string, message: string) => refuseCall('REPORT_SPEC_INVALID', rule, fieldPointer(field), message);
 
+/** Every field the schema refuses, up to the issue limit of a tool failure (ADR-053 D6), so the model fixes them in one call. */
+function schemaFailure(issues: readonly ReportSchemaIssue[]) {
+  return {
+    ok: false as const,
+    failure: {
+      error: 'REPORT_SPEC_INVALID' as const,
+      reason: 'schema',
+      issues: issues.slice(0, WIDGET_LIMITS.issues).map(({ pointer, problem, expected }) => ({
+        pointer, keyword: problem,
+        message: expected === undefined ? SCHEMA_PROBLEM_MESSAGES[problem] : `${SCHEMA_PROBLEM_MESSAGES[problem]}; expected ${expected}`,
+      })),
+      truncated: issues.length > WIDGET_LIMITS.issues,
+    },
+  };
+}
+
 function layoutFailure(error: ReportLayoutError) {
-  if (error.code === 'REPORT_SPEC_INVALID') return specInvalid(error.field, error.rule, LAYOUT_RULE_MESSAGES[error.rule]);
+  if (error.code === 'REPORT_SPEC_INVALID') {
+    return error.rule === 'schema' ? schemaFailure(error.issues) : specInvalid(error.field, error.rule, LAYOUT_RULE_MESSAGES[error.rule]);
+  }
   // The token is the model's own text, and it needs it to correct the field. Nothing logs it.
   return refuseCall('REPORT_NARRATIVE_UNSUPPORTED_NUMBER', 'unsupported_number', fieldPointer(error.field),
     `No cited block shows the number ${error.token}; write only numbers that the cited blocks display`);
@@ -151,7 +181,7 @@ export function composeReport(args: unknown, caller: WidgetCaller, extensions: R
         return payloadLimit();
       default:
         // The spec passed L1 already, so only an attempt that the registry made can fail here: a Host defect.
-        throw new Error(`The block registry made an invalid first attempt at ${payload.error.field}`);
+        throw new Error(`The block registry made an invalid first attempt: ${JSON.stringify(payload.error)}`);
     }
   });
 }
