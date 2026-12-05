@@ -262,7 +262,8 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
   const hosting = hostingOf(options.sdkHosting);
   const hostDir = path.join(options.hostStorageRoot, 'host');
   const serverDb = path.join(hostDir, 'server.sqlite');
-  await precheckHostStores({ storeDir: options.storeDir, serverDb, keysDb: keysDbPath(options.hostStorageRoot) });
+  const hostStoreDb = path.join(hostDir, 'store.sqlite');
+  await precheckHostStores({ storeDir: options.storeDir, serverDb, keysDb: keysDbPath(options.hostStorageRoot), hostStoreDb });
   const toolsetStore = mcpToolsetsStore(mcpToolsetsFile(options.hostStorageRoot));
   const toolsets = await toolsetStore.read().catch((error: unknown) => {
     if (error instanceof McpToolsetsDamagedError) throw new HostStoppedError(error.message, { cause: error });
@@ -371,7 +372,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       Object.keys(daemonConfig.hostReservedToolsets ?? {}));
     const skills = new SkillsController(started, skillStore, library, options.onChanged);
     // #2713: Bot file scopes live in daemon memory; restore them before the daemon admits or resumes any Turn.
-    const hostStore = HostStore.open(path.join(hostDir, 'store.sqlite'));
+    const hostStore = HostStore.open(hostStoreDb);
     try {
       restoreBotFileScopes(hostStore, started, options.hostStorageRoot);
     } finally {

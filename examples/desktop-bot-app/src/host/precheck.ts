@@ -1,14 +1,16 @@
 import { inspectDaemonStores } from '@byok-sdk/client';
 import { inspectProviderProfileStore } from '@byok-sdk/keys';
 import { inspectSqliteStore } from '@byok-sdk/server';
+import { inspectHostStore, type HostStoreCompatibility } from './store/store.ts';
 
-type StoreCompatibility = Awaited<ReturnType<typeof inspectSqliteStore>>;
+type StoreCompatibility = Awaited<ReturnType<typeof inspectSqliteStore>> | HostStoreCompatibility;
 
 /** The stores the Host checks before it opens any of them. */
 export interface HostStorePaths {
   readonly storeDir: string;
   readonly serverDb: string;
   readonly keysDb: string;
+  readonly hostStoreDb: string;
 }
 
 /** A store this build will not open as it is. The Host stops with this reason; nothing repairs the store. */
@@ -22,15 +24,16 @@ export class HostStoreRefusedError extends Error {
 }
 
 /**
- * Runs the SDK store inspectors before any store opens. Every store is checked
+ * Runs the SDK and Host store inspectors before any store opens. Every store is checked
  * before any store opens, so a refusal leaves every file as it was. Any
  * verdict other than `accepted` or `absent` refuses.
  */
 export async function precheckHostStores(paths: HostStorePaths): Promise<void> {
-  const stores = [
+  const stores: StoreCompatibility[] = [
     ...await inspectDaemonStores({ storeDir: paths.storeDir }),
     await inspectSqliteStore(paths.serverDb),
     await inspectProviderProfileStore(paths.keysDb),
+    inspectHostStore(paths.hostStoreDb),
   ];
   const refused = stores.find(store => store.verdict !== 'accepted' && store.verdict !== 'absent');
   if (refused) throw new HostStoreRefusedError(refused);
