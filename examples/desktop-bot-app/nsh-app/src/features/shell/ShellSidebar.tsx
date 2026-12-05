@@ -267,6 +267,7 @@ const PAGE_TEST_IDS: Readonly<Record<SettingsPage, string>> = {
   "agents/pi": "settings-nav-agents",
   skills: "settings-nav-skills",
   mcp: "settings-nav-mcp",
+  connectors: "settings-nav-connectors",
   effects: "settings-nav-effects",
   updates: "settings-nav-updates",
   recovery: "settings-nav-recovery",

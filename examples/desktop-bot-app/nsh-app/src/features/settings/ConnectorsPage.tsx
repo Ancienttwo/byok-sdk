@@ -1,30 +1,52 @@
 import { formatDate, formatNumber, t, tCount } from "../../i18n.ts";
 import { signal, Text, View } from "nsh";
 import { bridge, submitSecret, toBridgeCallError } from "../../bridge.ts";
-import { reloadWatchView, watchView } from "../../store.ts";
-import { Badge, Button, captionTextClass, CopyButton, cx, Input, Notice, Surface } from "../../ui/index.ts";
+import { bridgeErrorText } from "../../statusCopy.ts";
+import { botName, hostReady, reloadWatchView, watchView } from "../../store.ts";
+import { Badge, Button, captionTextClass, CopyButton, cx, Empty, Input, Notice, Spinner, Surface } from "../../ui/index.ts";
 import type { WatchRowView, WatchView } from "../../../../src/bridge/domains/watch.ts";
 import type { WatchCredential } from "../../../../src/watch/custody/protocol.ts";
+import { PageIntro, Section } from "./SettingsLayout.tsx";
 
 /**
- * Profile › Activity › Events and watches (ADR-059 D9, D10; ADR-058 D7). The owner connects their own Cloudflare account
- * (tokens and data keys go through key custody only, never through this page's state once submitted), sees each watch
- * with its last check and hits, and pauses, resumes or removes it; each press is the confirmation. The usage disclaimer
- * sits under the heading.
+ * Settings › Connectors (ADR-059 D9, D10, D14). A connector is connected once for this device, here; each Bot's Profile
+ * only turns it on or off for that Bot. Cloudflare: the owner connects their own account (tokens and data keys go through
+ * key custody only, never through this page's state once submitted), sees every Bot's watches with their last check and
+ * hits, and pauses, resumes or removes one; each press is the confirmation. The usage disclaimer sits under the heading.
  */
-export function WatchesSection() {
+export function ConnectorsPage() {
+  const failure = () => {
+    const error = watchView.error();
+    return error === undefined ? null : bridgeErrorText(error);
+  };
   return (
-    <If when={watchView()}>
-      {(view) => (
-        <View testID="watches-section" class="gap-1.5">
-          <Text role="header" accessibilityLevel={3} class={cx(captionTextClass(), "px-1 font-semibold text-muted-foreground")}>
-            {t("watch.heading")}
-          </Text>
-          <Text testID="watches-disclaimer" class={cx(captionTextClass(), "px-1 text-muted-foreground")}>{t("watch.disclaimer")}</Text>
-          <WatchesBody view={view()} />
-        </View>
-      )}
-    </If>
+    <View testID="connectors-page" class="gap-6">
+      <PageIntro text={hostReady() ? t("connectors.intro") : t("settings.wait")} />
+      <If when={failure()}>
+        {(message) => (
+          <View role="alert" testID="connectors-error" class="flex-row items-center gap-3">
+            <Text class={cx(captionTextClass(), "flex-1 text-destructive")}>{t("connectors.unavailable", { error: message() })}</Text>
+            <Button testID="connectors-retry" variant="outline" size="sm" loading={watchView.loading()} onPress={reloadWatchView}>
+              {t("common.retry")}
+            </Button>
+          </View>
+        )}
+      </If>
+      <If when={hostReady() && failure() === null && watchView() === undefined}>
+        <Spinner label={t("connectors.loading")} />
+      </If>
+      <If when={watchView() === null}>
+        <View testID="connectors-none"><Empty title={t("connectors.none")} /></View>
+      </If>
+      <If when={watchView()}>
+        {(view) => (
+          <Section testID="watches-section" title={t("connectors.cloudflare")} kind="bare">
+            <Text testID="watches-disclaimer" class={cx(captionTextClass(), "text-muted-foreground")}>{t("watch.disclaimer")}</Text>
+            <WatchesBody view={view()} />
+          </Section>
+        )}
+      </If>
+    </View>
   );
 }
 
@@ -315,6 +337,9 @@ function UsageCard(props: { view: WatchView }) {
 function WatchList(props: { view: WatchView }) {
   return (
     <View testID="watches-list" class="gap-2">
+      <Text role="header" accessibilityLevel={3} class={cx(captionTextClass(), "px-1 font-semibold text-muted-foreground")}>
+        {t("watch.heading")}
+      </Text>
       <If when={props.view.watches.some((watch) => watch.restoring)}>
         <Notice tone="warning" title={t("watch.restoring")} testID="watches-restoring" />
         <Button testID="watches-restore" variant="secondary" size="sm" loading={busy()} onPress={() => void run(() => bridge.call("watch.restoreWatches", undefined))}>
@@ -352,6 +377,9 @@ function WatchRow(props: { watch: WatchRowView }) {
       <If when={watch().nextCheckAt}>
         {(next) => <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("watch.nextCheck", { time: formatDate(next()) })}</Text>}
       </If>
+      <Text testID={`watch-${watch().id}-bot`} class={cx(captionTextClass(), "text-muted-foreground")}>
+        {t("connectors.watchBot", { bot: botName(watch().botId) ?? t("connectors.archivedBot") })}
+      </Text>
       <Text testID={`watch-${watch().id}-hits`} class={cx(captionTextClass(), "text-muted-foreground")}>{tCount("watch.hits", watch().hitTurns)}</Text>
       <View class="flex-row gap-2">
         <If

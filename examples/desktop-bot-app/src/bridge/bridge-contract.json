@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "bridgeVersion": 18,
+  "bridgeVersion": 19,
   "coreMethods": [
     "hello",
     "status",
@@ -20,6 +20,8 @@
     "bot.addFile",
     "bot.removeResource",
     "bot.setFolderAccess",
+    "bot.connectors",
+    "bot.setConnector",
     "thread.send",
     "thread.clear",
     "thread.open",
@@ -105,6 +107,8 @@
     "bot.addFile",
     "bot.removeResource",
     "bot.setFolderAccess",
+    "bot.connectors",
+    "bot.setConnector",
     "thread.send",
     "thread.clear",
     "thread.open",

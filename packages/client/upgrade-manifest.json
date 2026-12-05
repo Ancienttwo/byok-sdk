@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "ce5dc38e8f606f31a7fe36350b46d92c76266c0c2428813f0ceddff6b774d0ba"
+    "snapshotSha256": "e870025e0f7087ebfa8c6941b32d0c760e3733cb7f971d2a7d332c6c7060e919"
   },
   "configFields": {
     "status": "tracked",
@@ -538,7 +538,7 @@
     {
       "id": "k8-watches",
       "impact": "breaking",
-      "summary": "@byok-sdk/bot-collaboration adds numeric watches (ADR-059): BotOptions.watches (catalog, facts, dryRun), BotCollaboration.recordWatchHits, watchRows, liveWatches and setWatchState, the K8-owned watch_* confirmable branches, the ContextPack watches section, watch threads and hit Turns. SwitchExportRefusal gains watch_topology_unsupported, so an exhaustive switch over it needs the new case. Watch rows are part of K8 ledger format 7 (entry bot-collaboration-ledger-k8-format-7).",
+      "summary": "@byok-sdk/bot-collaboration adds numeric watches (ADR-059): BotOptions.watches (catalog, facts with bots, the Bots that may use watches, hostBranches, dryRun; a Bot outside bots sees no watch guidance or branch and its proposal is refused watch_not_enabled, ADR-059 D14), BotCollaboration.recordWatchHits, watchRows, liveWatches and setWatchState, the K8-owned watch_* confirmable branches, the ContextPack watches section, watch threads and hit Turns. SwitchExportRefusal gains watch_topology_unsupported, so an exhaustive switch over it needs the new case. Watch rows are part of K8 ledger format 7 (entry bot-collaboration-ledger-k8-format-7).",
       "migration": "docs/spec.md#k8-watches-adr-059",
       "items": [
         "export:@byok-sdk/bot-collaboration#WatchOptions",

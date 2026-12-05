@@ -494,7 +494,7 @@ export class BotCollaboration {
     outcomeSchema(this.options.botId, stateOf({}), undefined, models, [], checked);
     if (this.watch) {
       outcomeSchema(this.options.botId, watchBudgetState(this.options.botId), undefined, models, [], checked,
-        { connection: 'connected', secrets: {}, catalog: this.watch.catalog });
+        { connection: 'connected', secrets: {}, bots: [this.options.botId], catalog: this.watch.catalog, hostBranches: this.watch.hostBranches });
     }
     return checked;
   }
@@ -630,7 +630,7 @@ export class BotCollaboration {
   /** ADR-059 D1: the Bot's watches that count against `BOT_WATCH_MAX`. */
   liveWatches(botId: string): Watch[] { return liveWatches(this.snapshot(), botId); }
   /**
-   * ADR-059 D9: the owner paused, resumed or removed a watch in Activity. Call it after the Host's custody write of the same
+   * ADR-059 D9: the owner paused, resumed or removed a watch (desktop: Settings › Connectors). Call it after the Host's custody write of the same
    * Worker copy succeeded; the owner's press is the confirmation. A remove closes the watch's thread.
    */
   setWatchState(watchId: string, state: Watch['state'], ...by: PrincipalArg): Promise<void> {
