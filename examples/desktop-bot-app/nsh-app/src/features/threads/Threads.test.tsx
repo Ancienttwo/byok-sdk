@@ -52,7 +52,7 @@ function groups(threads: readonly ThreadSummary[]): ThreadGroup[] {
   });
 }
 
-const input = (key: string, text: string): ConversationItem => ({ kind: "input", key, text, at: 1, folded: false, forwardable: false, reactable: false, reactions: [] });
+const input = (key: string, text: string): ConversationItem => ({ kind: "input", key, text, at: 1, folded: false, forwardable: false, reactions: [] });
 
 /** Each thread's transcript: Writer's `main` sent the delegations, so it shows their cards. */
 function items(threadId: string): readonly ConversationItem[] {
@@ -431,7 +431,7 @@ describe("Owner threads (#2712, ADR-057 D4a, D7)", () => {
     };
     const app = await openWriter(calls, {
       items: {
-        [mainId("w")]: [prompt, { kind: "reply", key: "e2", text: "Ship on Friday", at: 2, folded: false, forwardable: true, reactable: true, reactions: [] }],
+        [mainId("w")]: [prompt, { kind: "reply", key: "e2", text: "Ship on Friday", at: 2, folded: false, forwardable: true }],
       },
     });
     await app.waitFor("id:conv-row-pt1");
@@ -462,8 +462,8 @@ describe("Message reactions (#2751, DESIGN.md §28)", () => {
     const app = await openWriter(calls, {
       items: {
         [mainId("w")]: [
-          { kind: "input", key: "i1", text: "Ship it", at: 1, folded: false, forwardable: true, reactable: true, reactions: ["👀", "👍"] },
-          { kind: "reply", key: "e2", text: "Shipped", at: 2, folded: false, forwardable: true, reactable: true, reactions: [] },
+          { kind: "input", key: "i1", text: "Ship it", at: 1, folded: false, forwardable: true, reactions: ["👀", "👍"] },
+          { kind: "reply", key: "e2", text: "Shipped", at: 2, folded: false, forwardable: true },
         ] as ConversationItem[],
       },
     });
