@@ -1,18 +1,22 @@
-import { Text, View } from "nsh";
+import { reduceMotion, Text, View } from "nsh";
 import type { ThreadStatus, ThreadSummary } from "../../../../src/host/threads/project.ts";
-import { captionTextClass, cx, WorkingDots } from "../../ui/index.ts";
-import { progressText, STATUS_GLYPHS } from "./copy.ts";
+import { progressText, STATUS_ICONS } from "./copy.ts";
+import { Icon } from "../../ui/index.ts";
 
 /**
- * A thread status's glyph in its fixed 16 pt slot (DESIGN.md §23, §27). Working moves (three dots lit in turn); every
- * other status is its static glyph. Decorative: the row's accessible label says the status in words.
+ * A thread status's icon in its fixed 16 pt slot (DESIGN.md §23, §27), in the status color: working turns (Lucide's
+ * spinner, still under reduced motion); every other status is its static icon. Decorative: the row's accessible label
+ * says the status in words. `testID` marks the turning spinner only.
  */
 export function StatusGlyph(props: { status: ThreadStatus; testID?: string }) {
-  const glyph = () => STATUS_GLYPHS[props.status];
+  const look = () => STATUS_ICONS[props.status];
+  const turning = () => props.status === "working" && !reduceMotion();
   return (
-    <View accessibilityElementsHidden class="w-4 h-4 items-center justify-center">
-      <If when={props.status === "working"} else={<Text class={`text-sm font-semibold ${glyph().tone}`}>{glyph().symbol}</Text>}>
-        <WorkingDots testID={props.testID} fallback={glyph().symbol} />
+    <View accessibilityElementsHidden class="size-4 items-center justify-center">
+      <If when={turning()} else={<Icon name={look().icon} class={look().tone} />}>
+        <View testID={props.testID} class="animate-spin">
+          <Icon name={look().icon} class={look().tone} />
+        </View>
       </If>
     </View>
   );
@@ -25,7 +29,7 @@ export function StatusGlyph(props: { status: ThreadStatus; testID?: string }) {
 export function ProgressCount(props: { progress: ThreadSummary["progress"]; testID?: string }) {
   return (
     <If when={props.progress !== undefined}>
-      <Text testID={props.testID} accessibilityElementsHidden class={cx(captionTextClass(), "shrink-0 tabular-nums text-muted-foreground")}>
+      <Text testID={props.testID} accessibilityElementsHidden class="text-xs shrink-0 tabular-nums text-muted-foreground">
         {progressText(props.progress!)}
       </Text>
     </If>

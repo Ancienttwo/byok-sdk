@@ -1,15 +1,15 @@
-import { formatNumber, t } from "../../i18n.ts";
+import { formatAgo, formatNumber, t, tCount } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import type { ThreadGroup, ThreadSummary } from "../../../../src/host/threads/project.ts";
-import { openThread, resolvedOpen, setResolvedOpen } from "../../store.ts";
-import { captionTextClass, cx, Disclosure, ListItem } from "../../ui/index.ts";
+import { groupOpen, openThread, setGroupOpen } from "../../store.ts";
 import { detailText, statusText, threadBotName, threadLabel, threadName } from "./copy.ts";
 import { ProgressCount, StatusGlyph } from "./StatusGlyph.tsx";
+import { Collapsible, CollapsibleTrigger, Icon, Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "../../ui/index.ts";
 
 export interface ThreadListProps {
   /** The Host's groups, in its order; a group is present only with threads. */
   groups: readonly ThreadGroup[];
-  /** Keeps the Resolved group's open state: `board`, or the Bot's id. */
+  /** Keeps each group's open state: `board`, or the Bot's id. */
   listKey: string;
   /** All names each row's Bot; a Bot's Threads tab does not. */
   withBot: boolean;
@@ -19,36 +19,31 @@ export interface ThreadListProps {
 }
 
 /**
- * Thread groups (DESIGN.md §23): a level-2 header with the count, then one row per thread, the most recent first. The
- * Host caps a group at its most recent threads; "and N more" says how many it left out. Resolved is a closed
- * `Disclosure` whose open state the store keeps.
+ * Thread groups (DESIGN.md §23), as the Claude app's Projects list them: a heading with the count that opens and closes
+ * the group (all open but Resolved; the store keeps the choice), then one row per thread, the most recent first. The Host
+ * caps a group at its most recent threads; "and N more" says how many it left out.
  */
 export function ThreadList(props: ThreadListProps) {
   return (
-    <View testID={props.testID} class="gap-4">
+    <View testID={props.testID} class="gap-3">
       <Each of={props.groups} key={(group) => group.status}>
         {(group) => (
-          <If
-            when={group().status === "resolved"}
-            else={
-              <View testID={`${props.testID}-${group().status}`} class="gap-1">
-                <Text role="header" accessibilityLevel={2} class={cx(captionTextClass(), "px-3 font-semibold text-muted-foreground")}>
-                  {`${statusText(group().status)} · ${formatNumber(group().total)}`}
-                </Text>
-                <GroupRows group={group()} list={props} />
-              </View>
+          <Collapsible
+            open={groupOpen(props.listKey, group().status)}
+            class="gap-1"
+            trigger={
+              <CollapsibleTrigger
+                look="heading"
+                testID={`${props.testID}-${group().status}`}
+                open={groupOpen(props.listKey, group().status)}
+                onOpenChange={(open) => setGroupOpen(props.listKey, group().status, open)}
+              >
+                {`${statusText(group().status)} · ${formatNumber(group().total)}`}
+              </CollapsibleTrigger>
             }
           >
-            <Disclosure
-              testID={`${props.testID}-resolved`}
-              variant="inline"
-              open={resolvedOpen(props.listKey)}
-              title={`${statusText("resolved")} · ${formatNumber(group().total)}`}
-              onToggle={(open) => setResolvedOpen(props.listKey, open)}
-            >
-              <GroupRows group={group()} list={props} />
-            </Disclosure>
-          </If>
+            <GroupRows group={group()} list={props} />
+          </Collapsible>
         )}
       </Each>
     </View>
@@ -63,31 +58,69 @@ function GroupRows(props: { group: ThreadGroup; list: ThreadListProps }) {
         {(thread) => <ThreadRow thread={thread()} list={props.list} />}
       </Each>
       <If when={more() > 0}>
-        <Text class={cx(captionTextClass(), "px-3 py-1 text-muted-foreground")}>{t("threads.more", { count: formatNumber(more()) })}</Text>
+        <Text class="text-xs px-3 py-1 text-muted-foreground">{t("threads.more", { count: formatNumber(more()) })}</Text>
       </If>
     </View>
   );
 }
 
-/** The row's second line: "Bot · reason" on All, the reason or note (else the status) in a Bot's Threads tab. */
+/** The row's second line, its latest status: "Bot · reason" on All, the reason or note (else the status) in a Bot's Threads tab. */
 function rowDescription(thread: ThreadSummary, withBot: boolean): string {
   const reason = detailText(thread);
   if (!withBot) return reason ?? statusText(thread.status);
   return reason === undefined ? threadBotName(thread.botId) : `${threadBotName(thread.botId)} · ${reason}`;
 }
 
+/**
+ * One thread: its status icon, the title with how long ago it last changed (and the blue unread dot while it is ready
+ * for review), the latest status under it, then what hangs off it (the Bot's todo progress, pending approvals) on a
+ * branch line below. The row's accessible label says all of it in words.
+ */
 function ThreadRow(props: { thread: ThreadSummary; list: ThreadListProps }) {
+  const facts = () => props.thread.progress !== undefined || props.thread.approvals > 0;
   return (
-    <ListItem
+    <Item
+      size="sm"
       testID={`thread-row-${props.thread.id}`}
-      title={threadName(props.thread)}
-      description={rowDescription(props.thread, props.list.withBot)}
-      leading={<StatusGlyph status={props.thread.status} testID={`thread-row-${props.thread.id}-working`} />}
-      trailing={props.thread.progress === undefined ? undefined
-        : <ProgressCount progress={props.thread.progress} testID={`thread-row-${props.thread.id}-progress`} />}
       selected={props.list.selectedThreadId === props.thread.id}
       accessibilityLabel={threadLabel(props.thread, props.list.withBot)}
       onPress={() => openThread(props.thread.botId, props.thread.id)}
-    />
+      class="px-3 py-2"
+    >
+      <ItemMedia><StatusGlyph status={props.thread.status} testID={`thread-row-${props.thread.id}-working`} /></ItemMedia>
+      <ItemContent class="gap-0.5">
+        <View class="flex-row items-center gap-2">
+          <View class="min-w-0 flex-1">
+            <ItemTitle>{threadName(props.thread)}</ItemTitle>
+          </View>
+          <Text accessibilityElementsHidden class="shrink-0 text-xs text-muted-foreground">{formatAgo(props.thread.at)}</Text>
+          <If when={props.thread.status === "ready_for_review"}>
+            <View testID={`thread-row-${props.thread.id}-unread`} accessibilityElementsHidden class="size-2 rounded-full bg-status-unread" />
+          </If>
+        </View>
+        <If when={rowDescription(props.thread, props.list.withBot)}>
+          <ItemDescription class="line-clamp-1">{rowDescription(props.thread, props.list.withBot)}</ItemDescription>
+        </If>
+        <If when={facts()}>
+          <View accessibilityElementsHidden class="flex-row items-center gap-2 pt-1">
+            <View class="ml-0.5 h-2.5 w-2.5 self-start rounded-bl-sm border-b border-l border-border" />
+            <If when={props.thread.progress}>
+              {(progress) => (
+                <View class="flex-row items-center gap-1">
+                  <Icon name="list-checks" class="size-3.5 text-muted-foreground" />
+                  <ProgressCount progress={progress()} testID={`thread-row-${props.thread.id}-progress`} />
+                </View>
+              )}
+            </If>
+            <If when={props.thread.approvals > 0}>
+              <View class="flex-row items-center gap-1">
+                <Icon name="circle-alert" class="size-3.5 text-status-attention" />
+                <Text class="text-xs text-muted-foreground">{tCount("threads.approvals", props.thread.approvals)}</Text>
+              </View>
+            </If>
+          </View>
+        </If>
+      </ItemContent>
+    </Item>
   );
 }

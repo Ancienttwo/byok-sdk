@@ -68,7 +68,7 @@ describe("BYOK NSH Foundations Gallery", () => {
 
     await openGallery(app);
     expect(app.shows("text:Foundations Gallery")).toBe(true);
-    expect(app.shows("id:host-state-badge")).toBe(true);
+    expect(app.shows("id:host-status")).toBe(true);
 
     await app.press("id:host-preview-running");
     expect(app.shows("text:Running (2 active)")).toBe(true);
@@ -267,7 +267,7 @@ describe("BYOK NSH Foundations Gallery", () => {
     const others = () => calls.filter((call) => call !== "settings.loginItem");
     expect(others()).toEqual(["start"]);
     // The status pill reads the same start refusal: no supervisor runs, so it never reports "Starting".
-    expect(app.accessibility("id:host-state-badge")?.label).toBe("Offline");
+    expect(app.accessibility("id:host-status")?.label).toBe("Offline");
     expect(app.texts().join(" ")).not.toContain("No packaged Host binary");
     expect(app.shows("text:Starting")).toBe(false);
 
@@ -532,8 +532,23 @@ describe("BYOK NSH Foundations Gallery", () => {
     await app.waitFor("id:settings-mcp-card");
     expect(app.accessibility("id:settings-nav-mcp")?.selected).toBe(true);
 
+    // MCP opens at the top of its page: its first line shows, and the page scrolls from there.
     const mcpCard = app.layout("id:settings-mcp-card")!;
-    expect(mcpCard.y + mcpCard.height).toBeLessThanOrEqual(height);
+    expect(mcpCard.y).toBeGreaterThanOrEqual(settingsTopY);
+    expect(mcpCard.y).toBeLessThan(height);
     expect(app.layout("id:settings-section")!.y).toBe(settingsTopY);
+  });
+
+  test("cold start in OS dark mode selects System Appearance on Settings › General and follows OS switches", async () => {
+    const app = await open("./App.tsx", { platform: "macos", width: 1200, height: 820, colorScheme: "dark", modules: headlessShell() });
+
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:appearance-tabs");
+    expect(app.accessibility("id:theme-system")?.selected).toBe(true);
+    expect(app.accessibility("id:theme-light")?.selected).toBe(false);
+    expect(app.accessibility("id:theme-dark")?.selected).toBe(false);
+
+    await app.setColorScheme("light");
+    expect(app.accessibility("id:theme-system")?.selected).toBe(true);
   });
 });

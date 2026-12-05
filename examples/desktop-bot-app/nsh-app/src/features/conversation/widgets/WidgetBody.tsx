@@ -1,24 +1,25 @@
 import { Scroll, Text, View } from "nsh";
 import type { BasePropsMap, Block, Variant } from "../../../../../src/widgets/spec.ts";
 import { t } from "../../../i18n.ts";
-import { Badge, captionTextClass, cx, MarkdownView, Progress, Surface, Tab, Tabs } from "../../../ui/index.ts";
 import { isBlock, metaText, toned, TONES, type ReadOnlyContent } from "./catalog.ts";
 import { blockTable, deltaText, formatValue, progressText } from "./data.ts";
 import { DataTable } from "./DataTable.tsx";
 import { LinkRow } from "./LinkRow.tsx";
+import { Badge, Card, Progress, Tabs, TabsList, TabsTrigger, cn } from "../../../ui/index.ts";
+import { MarkdownView } from "../../../components/index.ts";
 
 type Props<K extends keyof BasePropsMap> = { value: BasePropsMap[K] };
 
 const SENTIMENTS = { positive: "positive", negative: "negative", neutral: "default" } as const;
 
 function ToneBadge(props: { label: string; variant: Variant }) {
-  return <Badge variant={TONES[props.variant].badge} symbol={TONES[props.variant].symbol} label={props.label} />;
+  return <Badge variant={TONES[props.variant].badge} accessibilityLabel={props.label}>{TONES[props.variant].symbol}{props.label}</Badge>;
 }
 
 function Detail(props: { text?: string }) {
   return (
     <If when={props.text}>
-      <Text class={cx(captionTextClass(), "text-muted-foreground")}>{props.text}</Text>
+      <Text class="text-xs text-muted-foreground">{props.text}</Text>
     </If>
   );
 }
@@ -31,7 +32,7 @@ function KeyValueBody(props: Props<"key_value">) {
         return (
           <View class="flex-row gap-3">
             <Text class="flex-1 text-sm text-muted-foreground">{row().label}</Text>
-            <Text class={cx("flex-1 text-right text-sm tabular-nums", TONES[variant()].text)}>
+            <Text class={cn("flex-1 text-right text-sm tabular-nums", TONES[variant()].text)}>
               {toned(formatValue(row().value), variant())}
             </Text>
           </View>
@@ -72,7 +73,7 @@ function BadgeBody(props: Props<"badge">) {
 function StatusBody(props: Props<"status">) {
   return (
     <View class="gap-1">
-      <Text class={cx("text-sm font-medium", TONES[props.value.variant].text)}>
+      <Text class={cn("text-sm font-medium", TONES[props.value.variant].text)}>
         {toned(props.value.label, props.value.variant)}
       </Text>
       <Detail text={props.value.detail} />
@@ -94,14 +95,14 @@ function MetricTilesBody(props: Props<"metric_tiles">) {
     <View class="flex-row flex-wrap gap-2">
       <Each of={props.value.tiles} key="index">
         {(tile) => (
-          <Surface tone="muted" class="min-w-32 flex-1 items-start gap-1 p-3">
-            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{tile().label}</Text>
+          <Card size="xs" variant="muted" class="min-w-32 flex-1 items-start gap-1">
+            <Text class="text-xs text-muted-foreground">{tile().label}</Text>
             <Text class="text-lg font-semibold text-foreground tabular-nums">{tile().value}</Text>
             <If when={tile().delta}>
               {(delta) => <ToneBadge label={deltaText(delta())} variant={SENTIMENTS[delta().sentiment ?? "neutral"]} />}
             </If>
             <Detail text={tile().vs} />
-          </Surface>
+          </Card>
         )}
       </Each>
     </View>
@@ -155,14 +156,12 @@ function TabsBody(props: Omit<WidgetBodyProps, "content"> & Props<"tabs">) {
   return (
     <View class="gap-3">
       <Scroll horizontal>
-        <Tabs accessibilityLabel={props.value.title || t("widget.component.tabs")}>
-          <Each of={props.value.tabs} key="index">
-            {(tab, index) => (
-              <Tab selected={selected() === index()} onPress={() => props.onTabChange(index())}>
-                {tab().label}
-              </Tab>
-            )}
-          </Each>
+        <Tabs value={String(selected())} onValueChange={(value) => props.onTabChange(Number(value))}>
+          <TabsList variant="line" accessibilityLabel={props.value.title || t("widget.component.tabs")}>
+            <Each of={props.value.tabs} key="index">
+              {(tab, index) => <TabsTrigger value={String(index())}>{tab().label}</TabsTrigger>}
+            </Each>
+          </TabsList>
         </Tabs>
       </Scroll>
       <Each of={blocks()} key={(entry) => entry.key}>
@@ -173,7 +172,7 @@ function TabsBody(props: Omit<WidgetBodyProps, "content"> & Props<"tabs">) {
           >
             <View class="gap-1">
               <If when={entry().block.props.title}>
-                <Text role="header" accessibilityLevel={3} class={cx(captionTextClass(), "font-semibold text-foreground")}>
+                <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-foreground">
                   {entry().block.props.title}
                 </Text>
               </If>

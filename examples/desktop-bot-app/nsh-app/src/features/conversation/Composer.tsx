@@ -2,11 +2,10 @@ import { t } from "../../i18n.ts";
 import { cleanup, effect, keymap, signal, Text, untracked, View, type InputRef } from "nsh";
 import { shortcutLabel } from "../../desktop.ts";
 import { headerCommand, openThread, sendMessage, setComposerFocused, stopSelectedTurn } from "../../store.ts";
-import { trackOverlay } from "../../ui/overlays.ts";
-import { Badge, Button, captionTextClass, cx, IconButton, ListItem, Textarea } from "../../ui/index.ts";
 import { threadErrorText } from "../threads/copy.ts";
 import { matchThreads, threadQuery, type MentionTarget } from "../threads/mention.ts";
 import { createCommand } from "./command.ts";
+import { Badge, Button, Icon, InputGroup, InputGroupAddon, InputGroupTextarea, Item, ItemContent, ItemTitle, trackOverlay } from "../../ui/index.ts";
 
 export interface ComposerProps {
   botId: string;
@@ -152,13 +151,18 @@ export function Composer(props: ComposerProps) {
         >
           <Each of={matches()} key={(candidate) => candidate.threadId}>
             {(candidate, index) => (
-              <ListItem
+              <Item
+                size="sm"
                 testID={`conv-mention-${candidate().threadId}`}
-                title={candidate().name}
                 selected={index() === highlight()}
                 accessibilityLabel={t("conversation.mention.option", { thread: candidate().name })}
                 onPress={() => choose(candidate())}
-              />
+                class="px-3 py-2"
+              >
+                <ItemContent class="gap-0.5">
+                  <ItemTitle>{candidate().name}</ItemTitle>
+                </ItemContent>
+              </Item>
             )}
           </Each>
         </View>
@@ -166,81 +170,83 @@ export function Composer(props: ComposerProps) {
       <If when={target()}>
         {(to) => (
           <View testID="conv-composer-target" class="flex-row items-center gap-1 px-2">
-            <Badge variant="primary" label={t("conversation.mention.to", { thread: to().name })} />
-            <IconButton
+            <Badge variant="default">{t("conversation.mention.to", { thread: to().name })}</Badge>
+            <Button
+              variant="ghost"
               testID="conv-composer-target-clear"
-              icon="close"
-              size="sm"
+              size="icon-sm"
               accessibilityLabel={t("conversation.mention.clear", { thread: to().name })}
               onPress={() => {
                 setDraftTarget(null);
                 field?.focus();
               }}
-            />
+            >
+              <Icon name="x" />
+            </Button>
           </View>
         )}
       </If>
-      <Textarea
-        testID="conv-composer-input"
-        ref={(node) => {
-          field = node;
-        }}
-        variant="composer"
-        accessibilityLabel={target() === null ? t("conversation.message") : t("conversation.messageThread", { thread: target()!.name })}
-        accessibilityHint={completionHint()}
-        placeholder={placeholder()}
-        value={text()}
-        disabled={disabled()}
-        submitBehavior="submit"
-        onChange={(e) => {
-          draftRevision += 1;
-          text.set(e.value);
-          if (e.value !== "") sentTo.set(null);
-        }}
-        onSubmit={trySend}
-        onKeyPress={(e) => {
-          // Backspace in an empty field takes the target away, as it would a character before the caret.
-          if (e.key === "Backspace" && text() === "" && target() !== null) setDraftTarget(null);
-        }}
-        onFocus={() => {
-          focused.set(true);
-          setComposerFocused(true);
-        }}
-        onBlur={() => {
-          focused.set(false);
-          setComposerFocused(false);
-        }}
-        hint={
-          <Text testID="conv-composer-hint" class={cx(captionTextClass(), "truncate text-muted-foreground")}>
+      <InputGroup class="rounded-2xl" disabled={disabled()}>
+        <InputGroupTextarea
+          testID="conv-composer-input"
+          ref={(node) => {
+            field = node;
+          }}
+          accessibilityLabel={target() === null ? t("conversation.message") : t("conversation.messageThread", { thread: target()!.name })}
+          accessibilityHint={completionHint()}
+          placeholder={placeholder()}
+          value={text()}
+          disabled={disabled()}
+          submitBehavior="submit"
+          onChange={(e) => {
+            draftRevision += 1;
+            text.set(e.value);
+            if (e.value !== "") sentTo.set(null);
+          }}
+          onSubmit={trySend}
+          onKeyPress={(e) => {
+            // Backspace in an empty field takes the target away, as it would a character before the caret.
+            if (e.key === "Backspace" && text() === "" && target() !== null) setDraftTarget(null);
+          }}
+          onFocus={() => {
+            focused.set(true);
+            setComposerFocused(true);
+          }}
+          onBlur={() => {
+            focused.set(false);
+            setComposerFocused(false);
+          }}
+        />
+        <InputGroupAddon>
+          <Text testID="conv-composer-hint" class="min-w-0 flex-1 text-xs text-muted-foreground line-clamp-1">
             {running() ? t("conversation.composerHintRunning", keys()) : t("conversation.composerHint", keys())}
           </Text>
-        }
-        action={
-          // One button whose role follows the Turn, so a keyboard focus on it stays across the swap.
-          <IconButton
+          {/* One button whose role follows the Turn, so a keyboard focus on it stays across the swap. */}
+          <Button
             testID="conv-send-stop"
-            icon={running() ? "stop" : "send"}
-            variant={running() ? "secondary" : "primary"}
-            size="md"
-            round
+            variant={running() ? "secondary" : "default"}
+            size="icon-sm"
             accessibilityLabel={running() ? t("conversation.stop") : t("conversation.send")}
             accessibilityHint={running() ? keys().stop : keys().send}
             loading={running() ? stopping() : command.busy()}
             disabled={running() ? !props.hostRunning || headerCommand().running !== null : disabled() || text() === ""}
             onPress={() => (running() ? void stopSelectedTurn() : trySend())}
-          />
-        }
-      />
+            class="rounded-full"
+          >
+            <Icon name={running() ? "square" : "arrow-up"} />
+          </Button>
+        </InputGroupAddon>
+      </InputGroup>
       <If when={command.error()}>
         <View role="alert" testID="conv-composer-error" class="px-4">
-          <Text class={cx(captionTextClass(), "text-destructive")}>{command.error()}</Text>
+          <Text class="text-xs text-destructive">{command.error()}</Text>
         </View>
       </If>
       <View accessibilityLiveRegion="polite">
         <If when={sentTo()}>
           {(to) => (
             <View testID="conv-composer-sent" class="flex-row items-center gap-1 px-4">
-              <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.mention.sent", { thread: to().name })}</Text>
+              <Text class="text-xs text-muted-foreground">{t("conversation.mention.sent", { thread: to().name })}</Text>
               <Button
                 testID="conv-composer-sent-open"
                 variant="link"

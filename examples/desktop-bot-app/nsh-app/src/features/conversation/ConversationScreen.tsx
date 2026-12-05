@@ -21,6 +21,7 @@ import {
   reopenThread,
   reloadBoardView,
   requestArchiveSelectedBot,
+  requestNewThread,
   selectedBot,
   selectedBotActionable,
   selectedBotEditable,
@@ -30,9 +31,8 @@ import {
   toggleInspector,
 } from "../../store.ts";
 import type { BotView, ThreadView } from "../../../../src/host/conversation/view.ts";
-import { Badge, Button, captionTextClass, cx, focusRingClass, Icon, IconButton, Menu, MenuItem, MenuSeparator, MOTION_CLASSES, Spinner, WorkingDots } from "../../ui/index.ts";
 import { ProgressCount, StatusGlyph } from "../threads/StatusGlyph.tsx";
-import { progressLabel, progressText, STATUS_GLYPHS, statusLine, statusText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
+import { progressLabel, progressText, statusLine, statusText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
 import type { MentionTarget } from "../threads/mention.ts";
 import { createCommand } from "./command.ts";
 import { Composer } from "./Composer.tsx";
@@ -40,7 +40,9 @@ import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
 import { ProfileEditor } from "./ProfileEditor.tsx";
 import { Transcript } from "./Transcript.tsx";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
+import { NewThreadDialog } from "../threads/NewThread.tsx";
 import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
+import { Badge, Button, DropdownMenu, DropdownMenuItem, DropdownMenuSeparator, Icon, Spinner, cn, focusRing, motion } from "../../ui/index.ts";
 
 /**
  * The centre pane (DESIGN.md §16, §23): the selected Bot's header (name, agent, activity pill, More, inspector toggle),
@@ -130,7 +132,7 @@ export function ConversationScreen() {
                   {(selected) => (
                     <View class="gap-3">
                       <If when={selected().archived}>
-                        <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.archivedHint")}</Text>
+                        <Text class="text-xs text-muted-foreground">{t("conversation.archivedHint")}</Text>
                       </If>
                       <If
                         when={missing()}
@@ -170,7 +172,7 @@ export function ConversationScreen() {
               return (
                 <View testID="conversation-thread" class="flex-1 min-h-0 px-6 pt-4 pb-4 gap-3 max-w-4xl w-full self-center">
                   <If when={selected().archived}>
-                    <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.archivedHint")}</Text>
+                    <Text class="text-xs text-muted-foreground">{t("conversation.archivedHint")}</Text>
                   </If>
                   <Transcript
                     botId={current().botId}
@@ -180,7 +182,7 @@ export function ConversationScreen() {
                   />
                   <View class="shrink-0 gap-3">
                     <If when={current().thread.origin === "delegation"}>
-                      <Text testID="conv-thread-from" class={cx(captionTextClass(), "px-4 text-muted-foreground")}>
+                      <Text testID="conv-thread-from" class="text-xs px-4 text-muted-foreground">
                         {current().thread.from === undefined
                           ? t("threads.composer.fromUnknown")
                           : t("threads.composer.from", { bot: threadBotName(current().thread.from!) })}
@@ -246,59 +248,68 @@ function ConversationHeader() {
           <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
             {selectedBot()?.name ?? ""}
           </Text>
-          <Badge testID="conv-header-agent" label={selectedBot() ? botModelLabel(selectedBot()!) : ""} />
+          <Badge variant="secondary" testID="conv-header-agent">{selectedBot() ? botModelLabel(selectedBot()!) : ""}</Badge>
           <View accessibilityLiveRegion="polite">
             <If when={selectedBot()?.activity}>{(activity) => <ActivityPill bot={selectedBot()!} activity={activity()} />}</If>
           </View>
         </View>
         <View class="flex-row items-center gap-1">
-          <Menu
+          <Button
+            variant="ghost"
+            testID="thread-new-start"
+            size="icon-sm"
+            accessibilityLabel={t("threads.new")}
+            disabled={!selectedBotActionable() || !hostReady()}
+            onPress={requestNewThread}
+          >
+            <Icon name="square-pen" />
+          </Button>
+          <If when={selectedBot()}>{(bot) => <NewThreadDialog botId={bot().id} />}</If>
+          <DropdownMenu
             testID="conv-more-menu"
             trigger={
-              <IconButton
+              <Button
+                variant="ghost"
                 testID="conv-more"
-                icon="more"
-                size="sm"
+                size="icon-sm"
                 accessibilityLabel={t("shell.moreActions")}
                 ref={(node) => {
                   moreButton = node;
                 }}
-              />
+              >
+                <Icon name="ellipsis" />
+              </Button>
             }
           >
-            <MenuItem
+            <DropdownMenuItem
               testID="conv-edit-profile"
-              icon="edit"
-              label={t("menu.editBot")}
+              icon="pencil"
               shortcut={shortcutLabel("mod+e")}
               disabled={!selectedBotEditable()}
               onSelect={editSelectedBot}
-            />
-            <MenuItem
+            >{t("menu.editBot")}</DropdownMenuItem>
+            <DropdownMenuItem
               testID="conv-more-clear"
-              icon="refresh"
-              label={t("menu.clearContext")}
+              icon="refresh-cw"
               shortcut={shortcutLabel("mod+shift+k")}
               disabled={!selectedBotActionable() || headerCommand().running !== null}
               onSelect={() => void clearSelectedContext()}
-            />
-            <MenuItem
+            >{t("menu.clearContext")}</DropdownMenuItem>
+            <DropdownMenuItem
               testID="conv-more-inspector"
-              icon="inspector"
-              label={t(inspector() === null ? "menu.showInspector" : "menu.hideInspector")}
+              icon="panel-right"
               shortcut={shortcutLabel("mod+alt+i")}
               onSelect={toggleInspector}
-            />
-            <MenuSeparator />
-            <MenuItem
+            >{t(inspector() === null ? "menu.showInspector" : "menu.hideInspector")}</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
               testID="conv-more-archive"
               icon="archive"
-              label={t("menu.archiveBot")}
-              destructive
               disabled={!selectedBotActionable()}
               onSelect={requestArchiveSelectedBot}
-            />
-          </Menu>
+              variant="destructive"
+            >{t("menu.archiveBot")}</DropdownMenuItem>
+          </DropdownMenu>
           <InspectorShowButton />
         </View>
       </ColumnHeader>
@@ -308,7 +319,7 @@ function ConversationHeader() {
       <If when={commandError()}>
         {(message) => (
           <View testID="conv-header-error" role="alert" class="px-5 pb-2">
-            <Text class={cx(captionTextClass(), "text-destructive")}>{message()}</Text>
+            <Text class="text-xs text-destructive">{message()}</Text>
           </View>
         )}
       </If>
@@ -331,7 +342,6 @@ function ConversationHeader() {
  * reads a change out politely.
  */
 function ActivityPill(props: { bot: BotView; activity: NonNullable<BotView["activity"]> }) {
-  const glyph = () => STATUS_GLYPHS[props.activity.status];
   const progress = () => props.activity.progress;
   const label = () => [`${statusText(props.activity.status)} · ${threadName(props.activity)}`,
     ...(progress() === undefined ? [] : [progressText(progress()!)])].join(" · ");
@@ -346,15 +356,15 @@ function ActivityPill(props: { bot: BotView; activity: NonNullable<BotView["acti
       accessibilityLabel={spoken()}
       accessibilityHint={t("threads.open")}
       onPress={() => openThread(props.bot.id, props.activity.threadId)}
-      class={cx("min-w-0 shrink active:opacity-80", MOTION_CLASSES.interactiveColor, focusRingClass())}
+      class={cn("min-w-0 shrink active:opacity-80", motion.color, focusRing)}
     >
       <Badge
-        variant={props.activity.status === "needs_you" ? "warning" : "neutral"}
-        symbol={glyph().symbol}
-        leading={props.activity.status === "working" ? <WorkingDots testID="conv-activity-working" fallback={glyph().symbol} /> : undefined}
-        label={label()}
+        variant={props.activity.status === "needs_you" ? "warning" : "secondary"}
         accessibilityLabel={spoken()}
-      />
+      >
+        <StatusGlyph status={props.activity.status} testID="conv-activity-working" />
+        {label()}
+      </Badge>
     </View>
   );
 }
@@ -396,8 +406,8 @@ function ThreadRow(props: { current: ThreadView }) {
           accessibilityLabel={t("threads.back")}
           onPress={() => openThread(props.current.botId, null)}
         >
-          <Icon name="chevronLeft" size="sm" class="text-primary" />
-          <Text class={cx(captionTextClass(), "font-medium text-foreground")}>{t("threads.main")}</Text>
+          <Icon name="chevron-left" class="text-primary" />
+          <Text class="text-xs font-medium text-foreground">{t("threads.main")}</Text>
         </Button>
         <Text role="header" accessibilityLevel={2} class="min-w-0 flex-1 text-sm font-medium text-foreground truncate">
           {threadName(thread())}
@@ -406,7 +416,7 @@ function ThreadRow(props: { current: ThreadView }) {
         <Text
           testID="conv-thread-status"
           accessibilityLabel={[statusLine(thread()), ...(thread().progress === undefined ? [] : [progressLabel(thread().progress!)])].join(", ")}
-          class={cx(captionTextClass(), "min-w-0 shrink text-muted-foreground truncate")}
+          class="text-xs min-w-0 shrink text-muted-foreground truncate"
         >
           {statusLine(thread())}
         </Text>
@@ -425,7 +435,7 @@ function ThreadRow(props: { current: ThreadView }) {
       <If when={thread().parent}>
         {(parent) => (
           <View class="flex-row items-center gap-1 pl-5 pr-5 pb-2">
-            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("threads.openedFrom")}</Text>
+            <Text class="text-xs text-muted-foreground">{t("threads.openedFrom")}</Text>
             <Button
               testID="conv-thread-parent"
               variant="link"
@@ -440,7 +450,7 @@ function ThreadRow(props: { current: ThreadView }) {
       <If when={command.error()}>
         {(message) => (
           <View testID="conv-thread-error" role="alert" class="px-5 pb-2">
-            <Text class={cx(captionTextClass(), "text-destructive")}>{message()}</Text>
+            <Text class="text-xs text-destructive">{message()}</Text>
           </View>
         )}
       </If>
@@ -467,7 +477,7 @@ function ClosedThread(props: { thread: ThreadView; archived: boolean }) {
       <If when={command.error()}>
         {(message) => (
           <View role="alert">
-            <Text class={cx(captionTextClass(), "text-destructive")}>{message()}</Text>
+            <Text class="text-xs text-destructive">{message()}</Text>
           </View>
         )}
       </If>

@@ -1,4 +1,3 @@
-import { HOST_STATE_META, windowBackdrop } from "./ui/tokens.ts";
 import { t, tCount } from "./i18n.ts";
 import { effect, Notifications, platform, type Bounds } from "nsh";
 import {
@@ -26,6 +25,15 @@ import {
   type SettingsPage,
   type ShellStart,
 } from "./store.ts";
+import { HOST_STATE_META } from "./components/index.ts";
+
+/**
+ * The system material behind the window: Mica on Windows (NSH maps `"window"` to `DWMSBT_MAINWINDOW`, Windows 11 22H2+),
+ * none elsewhere.
+ */
+function windowBackdrop(): "window" | "none" {
+  return platform.os === "windows" ? "window" : "none";
+}
 
 export interface TrayMenuBuildOptions {
   readonly host: SupervisedHostState | null;

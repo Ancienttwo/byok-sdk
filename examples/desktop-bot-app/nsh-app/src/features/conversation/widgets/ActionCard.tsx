@@ -2,7 +2,6 @@ import { cleanup, effect, Text, untracked, View, type ViewRef } from "nsh";
 import type { BasePropsMap, FormField } from "../../../../../src/widgets/spec.ts";
 import type { HostItem } from "../../../../../src/widgets/types.ts";
 import { formatNumber, t } from "../../../i18n.ts";
-import { Button, captionTextClass, Checkbox, cx, Dialog, Field, Select, Switch } from "../../../ui/index.ts";
 import {
   actionOf, choiceRange, chosenIds, confirmationText, isDestructive, isLocked, needsConfirmation, NO_VALUE, selectValue,
   singleChoice, submissionNotice, submissionOf, toggleValue, withValue,
@@ -11,6 +10,7 @@ import {
 import { isAction, isDrawn, type ActionItem } from "./catalog.ts";
 import { dataTables } from "./data.ts";
 import { WidgetShell, type ExpandPanel } from "./WidgetShell.tsx";
+import { Button, Checkbox, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Field, FieldLabel, Select, Switch } from "../../../ui/index.ts";
 
 /** The owner keeps the draft and the status by widget id: a recycled List cell loses its signals (ADR-053 D2). */
 export interface ActionProps {
@@ -44,7 +44,7 @@ function ChoiceBody(props: ControlProps<BasePropsMap["choice"]>) {
         when={props.value.mode === "single"}
         else={
           <View role="group" accessibilityLabel={props.value.prompt} class="items-start gap-2">
-            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{rangeText()}</Text>
+            <Text class="text-xs text-muted-foreground">{rangeText()}</Text>
             <Each of={props.value.options} key="index">
               {(option) => (
                 <Checkbox
@@ -63,7 +63,7 @@ function ChoiceBody(props: ControlProps<BasePropsMap["choice"]>) {
           items={props.value.options.map((option) => ({ value: option.id, title: option.label }))}
           value={singleChoice(props.value, props.draft) ?? null}
           disabled={props.disabled}
-          onChange={(id) => props.onDraftChange(id === null ? {} : withValue({}, id, true))}
+          onValueChange={(id) => props.onDraftChange(id === null ? {} : withValue({}, id, true))}
         />
       </If>
     </View>
@@ -83,7 +83,8 @@ function FormBody(props: ControlProps<BasePropsMap["form"]>) {
           <View>
             <If when={selectField(field())}>
               {(select) => (
-                <Field label={select().label} required={select().required}>
+                <Field>
+                  <FieldLabel required={select().required}>{select().label}</FieldLabel>
                   <Select
                     accessibilityLabel={select().label}
                     items={[
@@ -92,7 +93,7 @@ function FormBody(props: ControlProps<BasePropsMap["form"]>) {
                     ]}
                     value={selectValue(select(), props.draft) ?? null}
                     disabled={props.disabled}
-                    onChange={(value) => change(select().id, value ?? NO_VALUE)}
+                    onValueChange={(value) => change(select().id, value ?? NO_VALUE)}
                   />
                 </Field>
               )}
@@ -146,7 +147,7 @@ function SubmitButton(props: Omit<ActionProps, "onDraftChange"> & { item: Action
   return (
     <Button
       testID={`widget-${props.item.id}-submit`}
-      variant={isDestructive(props.item) ? "danger" : "primary"}
+      variant={isDestructive(props.item) ? "destructive" : "default"}
       disabled={submission() === null}
       loading={props.status.state === "running"}
       ref={(node) => {
@@ -244,37 +245,36 @@ export function WidgetConfirmation(props: WidgetConfirmationProps) {
             testID="widget-confirmation"
             role="alertdialog"
             open={pending() !== null}
-            title={text().title}
-            description={text().body}
             onOpenChange={(open) => {
               if (!open) props.onClose();
             }}
             initialFocusRef={() => cancelButton}
             onReturnFocus={props.onReturnFocus}
-            footer={
-              <View class="flex-row items-center gap-2">
-                <Button
-                  testID="widget-confirmation-cancel"
-                  variant="outline"
-                  size="sm"
-                  ref={(node) => {
-                    cancelButton = node;
-                  }}
-                  onPress={props.onClose}
-                >
-                  {text().cancelLabel}
-                </Button>
-                <Button
-                  testID="widget-confirmation-submit"
-                  variant={isDestructive(item()) ? "danger" : "primary"}
-                  size="sm"
-                  onPress={confirm}
-                >
-                  {text().confirmLabel}
-                </Button>
-              </View>
-            }
-          />
+          >
+            <DialogHeader>
+              <DialogTitle>{text().title}</DialogTitle>
+              <DialogDescription>{text().body}</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button
+                testID="widget-confirmation-cancel"
+                variant="outline"
+                ref={(node) => {
+                  cancelButton = node;
+                }}
+                onPress={props.onClose}
+              >
+                {text().cancelLabel}
+              </Button>
+              <Button
+                testID="widget-confirmation-submit"
+                variant={isDestructive(item()) ? "destructive" : "default"}
+                onPress={confirm}
+              >
+                {text().confirmLabel}
+              </Button>
+            </DialogFooter>
+          </Dialog>
         );
       }}
     </If>

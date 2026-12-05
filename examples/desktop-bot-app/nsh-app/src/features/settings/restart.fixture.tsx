@@ -1,7 +1,7 @@
 import { effect, mount, View } from "nsh";
 import { startShell } from "../../store.ts";
-import { Button } from "../../ui/index.ts";
 import { SettingsScreen } from "./SettingsScreen.tsx";
+import { Button } from "../../ui/index.ts";
 
 /** Minimal test harness that exercises `SettingsScreen` across real `startShell()` hostReady transitions. */
 function SettingsRestartFixture() {

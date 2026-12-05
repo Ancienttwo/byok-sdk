@@ -416,6 +416,9 @@ test('a platform family is selected only by a path it owns', () => {
   assert.deepEqual(selectImpact(['examples/desktop-bot-app/nsh-app/DESIGN.md']), {
     dirs: [], files: ['examples/desktop-bot-app/nsh-app/DESIGN.md'], families: [], reason: 'docs-only',
   });
+  assert.deepEqual(selectImpact(['examples/desktop-bot-app/nsh-app/src/ui/README.md']), {
+    dirs: [], files: ['examples/desktop-bot-app/nsh-app/src/ui/README.md'], families: [], reason: 'docs-only',
+  });
   for (const path of [
     'nsh-app/nsh.json',
     'nsh-app/nsh.lock',

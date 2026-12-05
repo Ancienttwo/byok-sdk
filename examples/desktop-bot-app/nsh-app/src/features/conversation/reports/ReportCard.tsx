@@ -3,9 +3,9 @@ import brand from "../../../../../brand.config.ts";
 import type { ReportItem } from "../../../../../src/host/conversation/view.ts";
 import { t } from "../../../i18n.ts";
 import { openSettings } from "../../../store.ts";
-import { Button, captionTextClass, Card, CardHeader, cx, Separator } from "../../../ui/index.ts";
 import type { RestoreFocus } from "../widgets/WidgetShell.tsx";
 import { reportCard } from "./model.ts";
+import { Button, Card, CardHeader, Separator } from "../../../ui/index.ts";
 
 /** Opens the report's full view, with the way to give the focus back to the card's Open report button. */
 export type OpenReport = (restoreFocus: RestoreFocus) => void;
@@ -25,7 +25,7 @@ export function ReportCard(props: { item: ReportItem; onOpen: OpenReport }) {
   });
   const restoreFocus: RestoreFocus = () => opener?.focus();
   return (
-    <Card testID={`report-${key()}`} class="w-full max-w-xl">
+    <Card size="sm" testID={`report-${key()}`} class="w-full max-w-xl">
       <CardHeader>
         <View class="h-5">
           <Text role="header" accessibilityLevel={2} class="text-sm font-semibold text-card-foreground truncate">
@@ -33,7 +33,7 @@ export function ReportCard(props: { item: ReportItem; onOpen: OpenReport }) {
           </Text>
         </View>
         <View class="h-4">
-          <Text class={cx(captionTextClass(), "text-muted-foreground truncate")}>{model().subtitle}</Text>
+          <Text class="text-xs text-muted-foreground truncate">{model().subtitle}</Text>
         </View>
       </CardHeader>
       <View testID={`report-${key()}-body`} class="h-11 gap-1">
@@ -44,12 +44,12 @@ export function ReportCard(props: { item: ReportItem; onOpen: OpenReport }) {
               when={model().state === "upgrade"}
               else={
                 <View class="h-4">
-                  <Text testID={`report-${key()}-unavailable`} class={cx(captionTextClass(), "text-muted-foreground truncate")}>{t("report.unavailable.body")}</Text>
+                  <Text testID={`report-${key()}-unavailable`} class="text-xs text-muted-foreground truncate">{t("report.unavailable.body")}</Text>
                 </View>
               }
             >
               <View class="h-4">
-                <Text class={cx(captionTextClass(), "text-foreground truncate")}>{t("report.upgrade.body", { app: brand.productName })}</Text>
+                <Text class="text-xs text-foreground truncate">{t("report.upgrade.body", { app: brand.productName })}</Text>
               </View>
               <View class="flex-row">
                 <Button testID={`report-${key()}-check-updates`} variant="secondary" size="sm" onPress={() => openSettings("updates")}>
@@ -60,20 +60,20 @@ export function ReportCard(props: { item: ReportItem; onOpen: OpenReport }) {
           }
         >
           <View class="h-4">
-            <Text testID={`report-${key()}-counts`} accessibilityLabel={model().countsLabel} class={cx(captionTextClass(), "text-muted-foreground truncate")}>
+            <Text testID={`report-${key()}-counts`} accessibilityLabel={model().countsLabel} class="text-xs text-muted-foreground truncate">
               {model().counts}
             </Text>
           </View>
           <View class="h-4">
-            <Text testID={`report-${key()}-as-of`} class={cx(captionTextClass(), "text-muted-foreground truncate")}>{model().asOf}</Text>
+            <Text testID={`report-${key()}-as-of`} class="text-xs text-muted-foreground truncate">{model().asOf}</Text>
           </View>
         </If>
       </View>
       <View testID={`report-${key()}-notice`} accessibilityLiveRegion="polite" class="h-4">
-        <Text class={cx(captionTextClass(), "text-muted-foreground truncate")}>{model().hint}</Text>
+        <Text class="text-xs text-muted-foreground truncate">{model().hint}</Text>
       </View>
       <View class="gap-1.5">
-        <Separator tone="subtle" />
+        <Separator />
         <View class="h-6 flex-row items-center justify-end">
           <Button
             testID={`report-${key()}-open`}

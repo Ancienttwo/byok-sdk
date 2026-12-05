@@ -1,7 +1,7 @@
 import { buildReportEnvelope, REPORT_LAYOUT_SCHEMA_VERSION, reportPayload, validateReportLayout } from "@byok-sdk/protocol/report-layout";
 import { describe, expect, open, test, type App } from "nsh/test";
 import type { BotView, ConversationItem } from "../../../../../src/host/conversation/view.ts";
-import config from "../../../../nsh.json";
+import { RESOLVED_TOKENS } from "../../../ui/resolved-tokens.fixture.ts";
 import { BLANKS, CARD_STATES, FAILED, NEWER_KIND, NOT_DRAWN, READY, REPORTS, SPEC, SUBJECTS, TEXT, UNAVAILABLE, readOf } from "./fixtures.ts";
 import { mainThread } from "../../threads/testkit.ts";
 
@@ -63,7 +63,7 @@ const cardShows = (app: App, key: string, text: string) => app.shows(`id:report-
 const reads = (calls: Call[], itemKey: string) => calls.filter((call) => call.method === "thread.report" && call.params.itemKey === itemKey).length;
 
 /** A theme color as `viewStyle` reports it. */
-const token = (scheme: "light" | "dark", name: string) => `${(config.theme.cssVars[scheme] as Record<string, string>)[name]!.toLowerCase()}ff`;
+const token = (scheme: "light" | "dark", name: string) => RESOLVED_TOKENS[scheme][name];
 
 describe("the report fixtures are reports that L1 accepts", () => {
   test("each spec but the newer node's validates, each payload parses, and each envelope is the one L1 builds", async () => {
@@ -416,8 +416,9 @@ describe("keyboard and screen reader alone (ADR-056 D8)", () => {
       await app.keyboard.press("shift+tab");
       await app.keyboard.press("enter");
       await app.waitFor(`${view} >> role:header[${TEXT.title}]`);
-      // Close, then the panel's tab list: an arrow selects Data, and the other back.
-      await app.keyboard.press("tab");
+      // Close, then the panel's tab list: an arrow selects Data, and the other back. The Sheet gives its ✕ the focus as
+      // it opens, so there one Tab reaches the tab list.
+      if (width === 1200) await app.keyboard.press("tab");
       await app.keyboard.press("tab");
       await app.keyboard.press("right");
       expect(app.accessibility(`${view} >> role:tab[Data]`)?.selected).toBe(true);

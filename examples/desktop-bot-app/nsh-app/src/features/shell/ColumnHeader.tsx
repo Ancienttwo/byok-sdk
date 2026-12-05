@@ -1,7 +1,7 @@
 import { View, type JSX } from "nsh";
 import { TitleBar } from "nsh/base";
 import { drawsOwnTitleBar } from "../../desktop.ts";
-import { cx } from "../../ui/index.ts";
+import { cn } from "../../ui/index.ts";
 
 /**
  * The top row of a window column (sidebar, page, inspector) — DESIGN.md §16, §20. Where the app draws the window's
@@ -14,17 +14,17 @@ import { cx } from "../../ui/index.ts";
  * window controls is never overridden; `frameClass` is the bar's (a bottom border that runs under the controls).
  */
 export function ColumnHeader(props: { testID?: string; class: string; frameClass?: string; children?: JSX.Element }) {
-  const content = <View class={cx("flex-1 min-w-0", props.class)}>{props.children}</View>;
+  const content = <View class={cn("flex-1 min-w-0", props.class)}>{props.children}</View>;
   return (
     <If
       when={drawsOwnTitleBar()}
       else={
-        <View testID={props.testID} class={cx("shrink-0 flex-row", props.frameClass)}>
+        <View testID={props.testID} class={cn("shrink-0 flex-row", props.frameClass)}>
           {content}
         </View>
       }
     >
-      <TitleBar testID={props.testID} class={cx("shrink-0", props.frameClass)}>
+      <TitleBar testID={props.testID} class={cn("shrink-0", props.frameClass)}>
         {content}
       </TitleBar>
     </If>
