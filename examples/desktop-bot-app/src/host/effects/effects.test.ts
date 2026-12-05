@@ -939,3 +939,91 @@ it.skipIf(process.platform === 'win32')('leftover cleanup sends close only for v
     ownedServer.close();
   }
 });
+
+it.skipIf(process.platform === 'win32')('drains in-flight pre-open browser cleanup before session end so a replacement lease cannot overlap it', async () => {
+  const cli = await createFakeAgentBrowser();
+  const root = await mkdtemp(path.join(os.tmpdir(), 'effects-overlap-'));
+  extraDirs.push(root);
+  const log = path.join(root, 'runner.log');
+  await writeFile(log, '');
+  const layout = effectsLayout(root, '/tmp');
+  extraDirs.push(layout.runtimeRoot!);
+  const session = browserSessionName('writer');
+  const runtimeDir = layout.browserRuntimeDir('writer');
+  const paths = browserRuntimePaths(runtimeDir, session);
+  ensurePrivateDir(runtimeDir, { parentToo: true });
+  await mkdir(paths.runDir, { recursive: true, mode: 0o700 });
+
+  // Fake leftover daemon socket: unlinks its socket on CLI `close`, then holds the CLI open until released so
+  // session 1 stays inside pre-open `cleanupBrowserSession` while session 1 is closed and a replacement opens.
+  let notifyCloseReceived!: () => void;
+  const closeReceived = new Promise<void>(resolve => { notifyCloseReceived = resolve; });
+  let releaseClose!: () => void;
+  const closeReleased = new Promise<void>(resolve => { releaseClose = resolve; });
+  let notifyCliClosed!: () => void;
+  const cliClosed = new Promise<void>(resolve => { notifyCliClosed = resolve; });
+  const leftoverServer = net.createServer(conn => {
+    conn.once('data', () => {
+      void (async () => {
+        await rm(paths.socketPath, { force: true });
+        notifyCloseReceived();
+        await closeReleased;
+        conn.once('close', () => notifyCliClosed());
+        conn.end(`${JSON.stringify({ id: 'cli-close', success: true })}\n`, () => {
+          leftoverServer.close();
+        });
+      })();
+    });
+  });
+  await new Promise<void>(resolve => leftoverServer.listen(paths.socketPath, resolve));
+
+  const sessions = new EffectSessions({
+    runner: { command: process.execPath, args: [FAKE_RUNNER, log, 'touch-runtime'] },
+    config: () => ({
+      backend: 'agent-browser', executable: cli.executable, chromeExecutable: SETTINGS.browser!.chrome,
+      session, profileDir: layout.profileDir('writer'),
+      stateDir: layout.browserStateDir('writer'), runtimeDir,
+    }),
+    changed: () => {},
+    cleanupGraceMs: 5_000,
+  });
+
+  try {
+    const run1 = sessions.run({ kind: 'browser', botId: 'writer' }, {
+      runId: 'r1', signal: new AbortController().signal, action: BROWSER_RUN, draft: browserDraft() as never,
+    });
+    await closeReceived;
+
+    let closeDone = false;
+    const closing = sessions.end({ kind: 'browser', botId: 'writer' }, 'The owner closed the session')
+      .then(() => { closeDone = true; });
+    const run2 = sessions.run({ kind: 'browser', botId: 'writer' }, {
+      runId: 'r2', signal: new AbortController().signal, action: BROWSER_RUN, draft: browserDraft() as never,
+    });
+
+    await Promise.race([run2, new Promise(resolve => setTimeout(resolve, 250))]);
+    const closeResolvedBeforeDrain = closeDone;
+    const openedBeforeDrain = (await readFile(log, 'utf8')).trim().length > 0;
+
+    releaseClose();
+    await cliClosed;
+    await closing;
+    expect(await run1).toEqual({ kind: 'not_run', message: 'The owner closed the session' });
+    expect((await run2).kind).toBe('report');
+    // Allow any stray background cleanup from session 1 to finish if it was not drained before session 2 opened.
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    const openEvents = (await readFile(log, 'utf8')).split('\n').filter(Boolean)
+      .map(line => JSON.parse(line) as Record<string, unknown>)
+      .filter(event => event.event === 'open');
+    expect(openEvents).toHaveLength(1);
+    expect(await readFile(path.join(runtimeDir, 't', 'marker'), 'utf8')).toBe(String(openEvents[0]!.pid));
+    expect(closeResolvedBeforeDrain).toBe(false);
+    expect(openedBeforeDrain).toBe(false);
+    expect(await cli.invocations()).toHaveLength(1);
+  } finally {
+    releaseClose();
+    leftoverServer.close();
+    await sessions.close();
+  }
+});

@@ -81,6 +81,8 @@ class Session {
   config: SessionConfig | undefined;
   /** True once this session verified and took ownership of its POSIX browser `runtimeDir`. */
   runtimeReady = false;
+  /** In-flight pre-open POSIX browser cleanup that `#finish` drains before `ended` resolves. */
+  openingCleanup: Promise<unknown> | undefined;
   queue: Job[] = [];
   current: Job | undefined;
   latestObservation: string | null = null;
@@ -232,10 +234,12 @@ export class EffectSessions {
     try {
       config = this.#options.config(session.key);
       await mkdir(config.stateDir, { recursive: true, mode: 0o700 });
+      if (session.state !== 'opening') return false;
       if (config.backend === 'agent-browser') {
         await mkdir(config.profileDir, { recursive: true, mode: 0o700 });
+        if (session.state !== 'opening') return false;
         if (platform !== 'win32') {
-          await cleanupBrowserSession({
+          const cleanup = cleanupBrowserSession({
             session: config.session,
             runtimeDir: config.runtimeDir,
             executable: config.executable,
@@ -244,6 +248,13 @@ export class EffectSessions {
             ...(this.#options.env === undefined ? {} : { env: this.#options.env }),
             ...(this.#options.cleanupGraceMs === undefined ? {} : { graceMs: this.#options.cleanupGraceMs }),
           });
+          session.openingCleanup = cleanup;
+          try {
+            await cleanup;
+          } finally {
+            if (session.openingCleanup === cleanup) session.openingCleanup = undefined;
+          }
+          if (session.state !== 'opening') return false;
         }
         ensurePrivateDir(config.runtimeDir, { parentToo: true, platform });
         session.runtimeReady = true;
@@ -253,7 +264,6 @@ export class EffectSessions {
       await this.#finish(session, error instanceof Error ? error.message : String(error));
       return false;
     }
-    if (session.state !== 'opening') return false;
     const answer = new Promise<{ ready: true } | { ready: false; message: string }>(resolve => { session.handshake = resolve; });
     session.process = new RunnerProcess(this.#options.runner, {
       onMessage: message => this.#receive(session, message),
@@ -386,6 +396,7 @@ export class EffectSessions {
     current?.done({ kind: 'lost', message: reason });
     for (const job of queue) job.done({ kind: 'not_run', message: reason });
     try {
+      await session.openingCleanup?.catch(() => undefined);
       await session.process?.kill();
       if (session.runtimeReady && session.config?.backend === 'agent-browser') {
         session.runtimeReady = false;

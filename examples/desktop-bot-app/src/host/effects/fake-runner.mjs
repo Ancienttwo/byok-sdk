@@ -12,8 +12,9 @@
 //   daemon        `open` starts a long-lived child in the runner's process group
 //   setsid-daemon `open` starts a detached (setsid) fake agent-browser daemon + fake Chrome with its Unix socket
 //   setsid-daemon-hang          like setsid-daemon, but the daemon ignores socket `close`
+//   touch-runtime `open` writes a runtime marker file inside `config.runtimeDir/t` before sending `ready`
 import { spawn } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -152,6 +153,11 @@ createInterface({ input: process.stdin }).on('line', line => {
     if (has('daemon')) {
       const daemon = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
       note({ event: 'daemon', daemonPid: daemon.pid });
+    }
+    if (has('touch-runtime') && message.config.runtimeDir) {
+      const tmpDir = path.join(message.config.runtimeDir, 't');
+      mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
+      writeFileSync(path.join(tmpDir, 'marker'), String(process.pid));
     }
     const setsidMode = has('setsid-daemon-hang') ? 'hang'
       : has('setsid-daemon') ? 'close' : undefined;
