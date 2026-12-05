@@ -2508,8 +2508,7 @@ jobs:
           runtime="$tools/runtime-x86_64"
           PATH="$tools:$PATH" node examples/desktop-bot-app/scripts/nsh.mjs package --out "$out" \
             --runtime-file "$runtime" --runtime-notice "$tools/runtime-notice.txt"
-          # The packaged Host resumes the device that the Host bundle step paired under this HOME.
-          HOME="$RUNNER_TEMP/host-home" node examples/desktop-bot-app/scripts/package/nsh-package-smoke.mjs "$out" "$runtime"
+          node examples/desktop-bot-app/scripts/package/nsh-package-smoke.mjs "$out" "$runtime"
       - name: Smoke the ad-hoc signed NSH Mixed app and DMG
         if: runner.os == 'macOS'
         shell: bash
@@ -2563,6 +2562,16 @@ jobs:
               }
             }
           }
+      # The packaged Host's own checks keep a device credential in the OS store, so they are a CI
+      # step of their own; the package smoke above writes none and also serves a physical baseline.
+      - name: Smoke the packaged NSH Mixed Host (bridge, widgets, Pi, memory)
+        shell: bash
+        env:
+          CARGO_INCREMENTAL: '0'
+        run: |
+          # On Linux the packaged Host resumes the device that the Host bundle step paired under this HOME.
+          if [ "$RUNNER_OS" = Linux ]; then export HOME="$RUNNER_TEMP/host-home"; fi
+          node examples/desktop-bot-app/scripts/package/nsh-package-host-smoke.mjs "$RUNNER_TEMP/nsh-package"
       # #2462: NSH_VERBOSE streams nsh's captured cargo test output as it comes
       # (non-TTY nsh otherwise prints it only at the end), and the step timeout
       # (passing runs take at most 22 min) ends a hang before the job timeout.
