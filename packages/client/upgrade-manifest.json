@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "b24ec260799f5e0334666b0a14b299e59ee0c271f8e24ed946388d613998986f"
+    "snapshotSha256": "e7d8fabc8e6b2677b2b78a4b21ba896f85512f1632cdfc44fb00d3924d8c5b23"
   },
   "configFields": {
     "status": "tracked",
@@ -553,6 +553,28 @@
         "export:@byok-sdk/bot-collaboration/host-kit#watchRequest",
         "export:@byok-sdk/bot-collaboration/host-kit#watchThreadId"
       ]
+    },
+    {
+      "id": "default-agy-detection",
+      "impact": "additive",
+      "summary": "@byok-sdk/client builds Antigravity (agy) by default beside Pi, Claude Code and Codex. AgyAdapterOptions.home and resolveKey, and runtimes.agy.home and resolveKey, are optional and set together; without them AgyAdapter only detects the installation in a temporary home, declares no selection mode, and the daemon reports it present with runtime_not_configured. Listing agy without runtimes.agy is no longer a config error, and JSON configuration may set runtimes.agy except its resolveKey.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#default-agy-detection-2738",
+      "items": [
+        "export:@byok-sdk/client#AgyAdapterOptions",
+        "export:@byok-sdk/client/adapters#AgyAdapterOptions",
+        "export:@byok-sdk/client/adapters#RuntimeAdaptersRuntimes"
+      ]
+    },
+    {
+      "id": "bot-routine-owner-apis",
+      "impact": "breaking",
+      "summary": "@byok-sdk/bot-collaboration owner routine APIs address a Bot: setRoutineLifecycle(botId, id, value) and updateRoutine(botId, action) are owner-only and refuse a routine of another Bot. New routines(botId?) lists each Bot routine as a RoutineSummary with its routine thread and nextRunAt; BotRoutine and RoutineSummary are exported. Pass the owning Bot's id on every routine owner call.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#owner-routine-apis-2713",
+      "items": [
+        "export:@byok-sdk/bot-collaboration#BotRoutine",
+        "export:@byok-sdk/bot-collaboration#RoutineSummary",
+        "export:@byok-sdk/bot-collaboration/host-kit#RoutineSummary"
+      ]
     }
   ],
   "changes": [
@@ -573,7 +595,7 @@
       "item": "config:runtimes",
       "change": "changed",
       "before": "optional schema-sha256=553ef9189423bdfc",
-      "after": "optional schema-sha256=fb27e242dffbfffc",
+      "after": "optional schema-sha256=750cbf90f48270a7",
       "entry": "task-scoped-skills-pi-cutover"
     },
     {
@@ -633,6 +655,16 @@
       "item": "export:@byok-sdk/bot-collaboration#BotOptions",
       "change": "changed",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration#BotRoutine",
+      "change": "added",
+      "entry": "bot-routine-owner-apis"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration#RoutineSummary",
+      "change": "added",
+      "entry": "bot-routine-owner-apis"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration#TeamSnapshotBot",
@@ -698,6 +730,11 @@
       "item": "export:@byok-sdk/bot-collaboration/host-kit#MessageRef",
       "change": "added",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#RoutineSummary",
+      "change": "added",
+      "entry": "bot-routine-owner-apis"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION",
@@ -1060,6 +1097,11 @@
       "entry": "antigravity-print-mode-removed"
     },
     {
+      "item": "export:@byok-sdk/client#AgyAdapterOptions",
+      "change": "changed",
+      "entry": "default-agy-detection"
+    },
+    {
       "item": "export:@byok-sdk/client#ControlSkillEntryStatus",
       "change": "added",
       "entry": "task-scoped-skills-registry"
@@ -1305,6 +1347,11 @@
       "entry": "antigravity-print-mode-removed"
     },
     {
+      "item": "export:@byok-sdk/client/adapters#AgyAdapterOptions",
+      "change": "changed",
+      "entry": "default-agy-detection"
+    },
+    {
       "item": "export:@byok-sdk/client/adapters#PiAdapterOptions",
       "change": "changed",
       "entry": "task-scoped-skills-pi-cutover"
@@ -1328,6 +1375,11 @@
       "item": "export:@byok-sdk/client/adapters#RuntimeAdapter",
       "change": "changed",
       "entry": "antigravity-print-mode-removed"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAdaptersRuntimes",
+      "change": "changed",
+      "entry": "default-agy-detection"
     },
     {
       "item": "export:@byok-sdk/client/adapters#RuntimeCapabilities",
