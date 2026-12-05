@@ -23,7 +23,7 @@ export function iconCopies() {
   }));
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   const stale = iconCopies().filter((copy) => copy.vendored !== copy.upstream);
   if (process.argv.includes("--check")) {
     if (stale.length > 0) {
