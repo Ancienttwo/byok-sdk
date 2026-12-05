@@ -719,7 +719,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 17 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: {bridge} }} }}) + '\n');
     process.stdout.write(JSON.stringify({{ event: 'state', state: {{ state: 'starting', pid: process.pid }} }}) + '\n');
     if (fs.existsSync(flag)) {{
       fs.unlinkSync(flag);
@@ -737,6 +737,7 @@ rl.on('line', line => {{
 "#,
         spawns_log = serde_json::to_string(&spawns_log.to_string_lossy().into_owned()).unwrap(),
         flag = serde_json::to_string(&flag.to_string_lossy().into_owned()).unwrap(),
+        bridge = EXPECTED_BRIDGE_VERSION,
     );
     let spec = write_node_script(tmp.path(), "transient-host.mjs", &script);
     let observed = Arc::new(Mutex::new(Vec::<SupervisedHostState>::new()));
