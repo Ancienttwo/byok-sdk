@@ -33,6 +33,7 @@ interface Fixture {
 }
 let fixtures: Fixture[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const f of fixtures) {
     await f.service.close();
     f.store.close();
@@ -93,6 +94,23 @@ const resultOf = (outcome: { result: unknown } | { error: string }) => {
   return outcome.result as Record<string, unknown> & { steps: Record<string, unknown>[]; nextBasedOn: string[] };
 };
 
+it('settles a run with its report once when its screenshots cannot be stored, naming no screenshot', async () => {
+  const f = await open();
+  const recordShots = vi.spyOn(f.store, 'recordShots').mockImplementation(() => { throw new Error('database or disk is full'); });
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft('fresh', [{ op: 'open', url: 'https://example.com/' }, { op: 'observe' }]));
+  const result = resultOf(await settled(f, 'c1'));
+  expect(recordShots).toHaveBeenCalledTimes(1);
+  expect(result).toMatchObject({
+    action: BROWSER_RUN, outcome: 'completed', previewUnavailable: true, latestObservation: 'obs-0000000000000002',
+    nextBasedOn: ['obs-0000000000000002', 'fresh'], observations: { untrusted: true, items: [{ step: 0 }, { step: 1 }] },
+  });
+  expect(result.steps.map(step => step.shot)).toEqual([undefined, undefined]);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(f.settles.filter(row => row.cardId === 'c1')).toHaveLength(1);
+  expect(logged).toHaveBeenCalledWith(expect.stringContaining('could not be stored'), expect.any(Error));
+});
+
 it('checks registered paths: absolute, existing, a regular executable file, and a native .exe on Windows', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'effects-paths-'));
   try {
@@ -132,22 +150,20 @@ it('saves settings atomically, refuses a bad path naming its field, and stops on
   await expect(effectsSettingsStore(effectsSettingsFile(f.root)).read()).rejects.toBeInstanceOf(EffectsSettingsDamagedError);
 });
 
-it('offers browser_run and desktop_run only for registered backends, and confirmable_action only with one of them', async () => {
+it('offers browser_run and desktop_run only for registered backends', async () => {
   const f = await open([], { settings: {} });
-  expect(f.service.offer.offer()).toEqual({ actions: { turn: ['delegate', 'ask_user', 'open_thread', 'forward_to_thread'] } });
+  expect(f.service.offer.confirmable()).toEqual([]);
   expect(f.service.offer.choices('writer')).toEqual({});
 
   await f.service.saveSettings({ browser: SETTINGS.browser! });
-  const browserOnly = f.service.offer.offer();
-  expect(browserOnly.actions).toEqual({ turn: ['delegate', 'ask_user', 'open_thread', 'forward_to_thread', 'confirmable_action'] });
-  expect(browserOnly.confirmable?.map(spec => [spec.action, spec.runDeadlineMs])).toEqual([[BROWSER_RUN, EFFECT_RUN_DEADLINE_MS]]);
+  expect(f.service.offer.confirmable().map(spec => [spec.action, spec.runDeadlineMs])).toEqual([[BROWSER_RUN, EFFECT_RUN_DEADLINE_MS]]);
   expect(f.service.offer.choices('writer')).toEqual({ [BROWSER_RUN]: { basedOn: ['fresh'] } });
 
   await f.service.saveSettings(SETTINGS);
-  const both = f.service.offer.offer();
-  expect(both.confirmable?.map(spec => spec.action)).toEqual([BROWSER_RUN, DESKTOP_RUN]);
+  const confirmable = f.service.offer.confirmable();
+  expect(confirmable.map(spec => spec.action)).toEqual([BROWSER_RUN, DESKTOP_RUN]);
   // K8 takes it: each draft within the protocol's limits.
-  expect(() => outcomeOffer(both)).not.toThrow();
+  expect(() => outcomeOffer({ actions: { turn: ['confirmable_action'] }, confirmable })).not.toThrow();
   expect(f.offerChanges).toBe(2);
   // Changing a path keeps the offer.
   await f.service.saveSettings({ ...SETTINGS, desktop: { agentDesktop: '/opt/other/agent-desktop' } });
@@ -347,7 +363,7 @@ it('gives a runner only allowlisted environment variables', () => {
   expect(runnerEnvironment({ Path: 'C:\\Windows', SYSTEMROOT: 'C:\\Windows', OPENAI_API_KEY: 'k' }, 'win32')).toEqual({ Path: 'C:\\Windows', SYSTEMROOT: 'C:\\Windows' });
 });
 
-it('keeps each Bot\'s newest screenshots in a schema 8 store', async () => {
+it('keeps each Bot\'s newest screenshots in a schema 9 store', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'effects-store-'));
   try {
     const file = path.join(root, 'store.sqlite');
@@ -365,7 +381,7 @@ it('keeps each Bot\'s newest screenshots in a schema 8 store', async () => {
       expect(store.shot(other)).toMatchObject({ botId: 'critic' });
     } finally { store.close(); }
     const db = new DatabaseSync(file, { readOnly: true });
-    expect(db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()).toEqual({ value: 8 });
+    expect(db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()).toEqual({ value: 9 });
     db.close();
   } finally { await rm(root, { recursive: true, force: true }); }
 });

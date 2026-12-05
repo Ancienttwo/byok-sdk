@@ -27,6 +27,10 @@ import { HostStore, StoreConflictError, StoreFormatError, WidgetActionInputError
 import type { WidgetActionSubmission } from '../store/types.ts';
 import type { PendingApprovals } from '../task-links.ts';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
+import { roomPost, roomProfile, roomSummaries, roomView } from '../rooms/view.ts';
+import { lifecycleParams, routineViews } from '../routines/view.ts';
+import { autonomyParams, autonomyView } from '../autonomy/view.ts';
+import { autonomyOf, wouldDoRows } from '@byok-sdk/bot-collaboration/host-kit';
 import { Conversation } from './conversation.ts';
 
 const productId = 'desktop-k8-test';
@@ -70,7 +74,7 @@ type Effects = Parameters<typeof Conversation.open>[0]['effects'];
 const openConversation = (fx: Pick<Fixture, 'root' | 'server' | 'store' | 'execution'>, dreaming: { models: string[] } | false = false,
   readOnlyToolsets: readonly string[] = [], effects: Effects = noEffects) =>
   Conversation.open({ server: fx.server, productId, ledgerFile: path.join(fx.root, 'host', 'k8.sqlite'), store: fx.store, execution: fx.execution,
-    models: { default: fx.execution }, dreaming, readOnlyToolsets, effects });
+    models: { default: fx.execution }, dreaming, readOnlyToolsets, effects, timeZones: ['UTC'] });
 const openDreams = (fx: Fixture) => Object.values(fx.conversation.bot.ledger.snapshot().routines)
   .filter(row => row.definition.id.startsWith('dream:') && row.lifecycle !== 'completed');
 
@@ -750,10 +754,16 @@ it.each([
     old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 6 WHERE key = 'schema';`);
     old.close();
   }],
-  ['a v7 store, the last one without external-operation screenshots', async (file: string) => {
+  ['a v7 store, the last one without rooms', async (file: string) => {
     HostStore.open(file).close();
     const old = new DatabaseSync(file);
-    old.exec(`PRAGMA journal_mode = DELETE; DROP TABLE effect_shots; UPDATE meta SET value = 7 WHERE key = 'schema';`);
+    old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 7 WHERE key = 'schema';`);
+    old.close();
+  }],
+  ['a v8 store, the last one without external-operation screenshots', async (file: string) => {
+    HostStore.open(file).close();
+    const old = new DatabaseSync(file);
+    old.exec(`PRAGMA journal_mode = DELETE; DROP TABLE effect_shots; UPDATE meta SET value = 8 WHERE key = 'schema';`);
     old.close();
   }],
 ])('refuses %s with a start-fresh reason and leaves it unchanged', async (_label, write) => {
@@ -762,7 +772,7 @@ it.each([
     const file = path.join(root, 'store.sqlite');
     await write(file);
     const before = await readFile(file);
-    expect(() => HostStore.open(file)).toThrow(/reads only schema 8\. Start fresh/);
+    expect(() => HostStore.open(file)).toThrow(/reads only schema 9\. Start fresh/);
     expect(await readFile(file)).toEqual(before);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -778,15 +788,15 @@ it('refuses a newer committed WAL schema without checkpointing it', async () => 
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 9 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 10 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, file]);
     const version = (db: DatabaseSync) => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-    expect(readSqliteFileUnchanged(file, version)).toBe(8);
+    expect(readSqliteFileUnchanged(file, version)).toBe(9);
     const wal = `${file}-wal`;
     const mainBefore = await readFile(file);
     const walBefore = await readFile(wal);
-    expect(() => HostStore.open(file)).toThrow(/schema 9/);
+    expect(() => HostStore.open(file)).toThrow(/schema 10/);
     expect(await readFile(file)).toEqual(mainBefore);
     expect(await readFile(wal)).toEqual(walBefore);
   } finally {
@@ -804,7 +814,7 @@ it.each([
   ['a future Host store', (file: string) => {
     HostStore.open(file).close();
     const next = new DatabaseSync(file);
-    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 9 WHERE key = 'schema';`);
+    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 10 WHERE key = 'schema';`);
     next.close();
   }],
   // `_` is a LIKE wildcard: NOT LIKE 'sqlite_%' would count this file as new (#2318).
@@ -1037,3 +1047,113 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
     } finally { service.close(); }
   }, 30_000);
 });
+
+const ROUTINE_SCHEDULE = { minute: 0, hour: (new Date().getUTCHours() + 12) % 24, tz: 'UTC' };
+
+it('lets a Bot schedule a routine in its own thread, and the owner pause and end it (#2713)', async () => {
+  const fx = await open();
+  await fx.conversation.saveBot(WRITER);
+  // A Bot starts in observe (#1229): its create_routine is only a would-do until the owner lets it act.
+  await fx.conversation.bot.setBotAutonomy(WRITER.id, 'auto');
+  const turnId = await fx.conversation.send('r1', WRITER.id, mainThreadId(WRITER.id), 'Every day, summarise the news');
+  await (await running(fx, turnId)).finish({ create_routine: [{ localId: 'new_routine_1', schedule: ROUTINE_SCHEDULE, prompt: 'Summarise the news\nKeep it short' }] },
+    true, 'Scheduled');
+  await ended(fx, turnId);
+  const [routine] = fx.conversation.routines(WRITER.id);
+  expect(routine).toMatchObject({ owner: WRITER.id, lifecycle: 'active', nextRunAt: expect.any(Number) });
+  const titles = new Map(fx.conversation.bot.threads(WRITER.id).map(thread => [thread.id, thread.title] as const));
+  expect(routineViews(fx.conversation.routines(WRITER.id), titles)).toEqual([{
+    id: routine!.id, botId: WRITER.id, threadId: routine!.threadId, title: 'Summarise the news', prompt: 'Summarise the news\nKeep it short',
+    schedule: ROUTINE_SCHEDULE, lifecycle: 'active', nextRunAt: routine!.nextRunAt,
+  }]);
+  expect(fx.conversation.bot.threadStatus(routine!.threadId)).toMatchObject({ status: 'idle', reason: { kind: 'scheduled', nextRunAt: routine!.nextRunAt } });
+
+  await fx.conversation.setRoutineLifecycle(WRITER.id, routine!.id, 'paused');
+  expect(routineViews(fx.conversation.routines(WRITER.id), titles)).toMatchObject([{ lifecycle: 'paused', nextRunAt: null }]);
+  await fx.conversation.setRoutineLifecycle(WRITER.id, routine!.id, 'completed');
+  expect(routineViews(fx.conversation.routines(WRITER.id), titles)).toEqual([]);
+  // An ended routine's thread can be closed.
+  await fx.conversation.bot.closeThread(routine!.threadId);
+  expect(() => lifecycleParams({ botId: WRITER.id, routineId: routine!.id, lifecycle: 'deleted' })).toThrow(BridgeError);
+}, 30_000);
+
+it('shows an observing Bot\'s routine as a suggestion until the owner turns on autonomy (#2713)', async () => {
+  const fx = await open();
+  await fx.conversation.saveBot(WRITER);
+  const view = () => {
+    const state = fx.conversation.bot.snapshot();
+    return autonomyView(autonomyOf(state.team.bots[WRITER.id]!), wouldDoRows(state, WRITER.id));
+  };
+  expect(view()).toEqual({ autonomy: 'observe', suggested: [] });
+  const turnId = await fx.conversation.send('o1', WRITER.id, mainThreadId(WRITER.id), 'Every day, summarise the news');
+  await (await running(fx, turnId)).finish({ create_routine: [{ localId: 'new_routine_1', schedule: ROUTINE_SCHEDULE, prompt: 'Summarise the news' }] },
+    true, 'Would schedule');
+  await ended(fx, turnId);
+  expect(fx.conversation.routines(WRITER.id)).toEqual([]);
+  expect(view()).toEqual({ autonomy: 'observe', suggested: [{
+    id: expect.any(String), turnId, at: expect.any(Number), action: 'create_routine', prompt: 'Summarise the news', schedule: ROUTINE_SCHEDULE,
+  }] });
+  await fx.conversation.bot.setBotAutonomy(WRITER.id, 'auto');
+  expect(view().autonomy).toBe('auto');
+  expect(() => autonomyParams({ botId: WRITER.id, autonomy: 'yolo' })).toThrow(BridgeError);
+}, 30_000);
+
+const READER = { id: 'reader', name: 'Reader', role: 'Reads sources', persona: 'Cites sources.', model: 'default' };
+const seatsOf = (fx: Fixture, roomId: string) => {
+  const { rounds, seats } = fx.conversation.bot.snapshot().team;
+  return Object.values(seats).filter(seat => rounds[seat.roundId]?.roomId === roomId);
+};
+
+it('keeps rooms and their messages in the store, and seats read the posts their Bot can see (#2713)', async () => {
+  const fx = await open();
+  await fx.conversation.saveBot(WRITER);
+  await fx.conversation.saveBot(READER);
+  await fx.conversation.saveRoom({ id: 'desk', name: 'News desk', members: [WRITER.id, READER.id], announcement: 'Be brief.' });
+  expect(fx.store.roster().rooms).toEqual([{ id: 'desk', name: 'News desk', members: [WRITER.id, READER.id], announcement: 'Be brief.' }]);
+  expect(fx.conversation.bot.snapshot().team.rooms.desk).toMatchObject({ name: 'News desk', members: [WRITER.id, READER.id] });
+  expect(() => roomProfile({ id: 'desk', name: 'Empty', members: [] })).toThrow(BridgeError);
+
+  const roundId = await fx.conversation.postToRoom('p1', 'desk', 'What happened today?', [WRITER.id]);
+  expect(await fx.conversation.postToRoom('p1', 'desk', 'What happened today?', [WRITER.id])).toBe(roundId);
+  await expect(fx.conversation.postToRoom('p1', 'desk', 'Something else', [WRITER.id])).rejects.toBeInstanceOf(StoreConflictError);
+  const [seat] = seatsOf(fx, 'desk');
+  expect(seat).toMatchObject({ botId: WRITER.id });
+  const session = await running(fx, seat!.id);
+  expect(String(fx.conversation.bot.core.intent(seat!.id)!.execution.payload.instruction)).toContain('What happened today?');
+  expect(roomView(fx.store.rooms()[0]!, fx.store.roomMessages('desk'), fx.conversation.bot.snapshot().team).replying).toEqual([WRITER.id]);
+  await session.finish({ speech: { kind: 'post', text: 'Markets were calm.' } });
+  await vi.waitFor(async () => {
+    await fx.conversation.bot.drain();
+    expect(fx.store.roomMessages('desk').map(message => [message.from, message.text])).toEqual([['user', 'What happened today?'], [WRITER.id, 'Markets were calm.']]);
+  }, { timeout: 10_000 });
+  const view = roomView(fx.store.rooms()[0]!, fx.store.roomMessages('desk'), fx.conversation.bot.snapshot().team);
+  expect(view).toMatchObject({ earlier: 0, replying: [], room: { name: 'News desk', announcement: 'Be brief.' } });
+
+  // A Bot that joins later sees the room from then on; an archived Bot leaves every room in the same revision.
+  const LATE = { id: 'late', name: 'Late', role: 'Joins later', persona: 'Late.', model: 'default' };
+  await fx.conversation.saveBot(LATE);
+  await fx.conversation.saveRoom({ id: 'desk', name: 'News desk', members: [WRITER.id, READER.id, LATE.id] });
+  expect(fx.store.roomHistory('desk', LATE.id, 10)).toEqual([]);
+  expect(fx.store.roomHistory('desk', READER.id, 10).map(message => message.text)).toEqual(['What happened today?', 'Markets were calm.']);
+  await fx.conversation.archiveBot(READER.id);
+  expect(fx.store.roster().rooms[0]!.members).toEqual([WRITER.id, LATE.id]);
+  expect(fx.conversation.bot.snapshot().team.rooms.desk!.members).toEqual([WRITER.id, LATE.id]);
+
+  // A post that names nobody is background: it is kept and every member can read it, and no seat opens.
+  const seats = seatsOf(fx, 'desk').length;
+  const post = roomPost({ actionId: 'pb', roomId: 'desk', text: 'FYI: the index closed flat.', mentions: [] });
+  await fx.conversation.postToRoom(post.actionId, post.roomId, post.text, post.mentions);
+  expect(seatsOf(fx, 'desk')).toHaveLength(seats);
+  expect(fx.store.roomHistory('desk', WRITER.id, 10).at(-1)).toMatchObject({ from: 'user', text: 'FYI: the index closed flat.' });
+
+  // A post the store holds but K8 never saw is given to K8 at the next open.
+  fx.store.recordRoomInput('p2', 'desk', 'Anything else?', 'all');
+  await reopen(fx);
+  expect(fx.store.unboundRoomInputs()).toEqual([]);
+  expect(seatsOf(fx, 'desk').map(entry => entry.botId).sort()).toEqual([LATE.id, WRITER.id].sort());
+
+  await fx.conversation.archiveRoom('desk');
+  expect(fx.conversation.bot.snapshot().team.rooms.desk!.archived).toBe(true);
+  expect(roomSummaries(fx.store.rooms(), fx.store.roomTimes())).toEqual([]);
+  await expect(fx.conversation.postToRoom('p3', 'desk', 'Hello?', 'all')).rejects.toBeInstanceOf(StoreConflictError);
+}, 60_000);

@@ -128,7 +128,7 @@ export function tCount(key: string, count: number): string {
   return t(`${key}.${count === 1 ? "one" : "other"}`, { count: formatNumber(count) });
 }
 
-function formattingLocale(): string {
+export function formattingLocale(): string {
   const selected = appLocale();
   const regional = locale();
   return supportedLanguage(regional) === selected ? regional : selected;

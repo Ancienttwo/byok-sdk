@@ -65,8 +65,8 @@ async function ledgerSubject(): Promise<RoutineSubject> {
         console.error('Cancellation committed; drain failed. Failed jobs remain pending for retry on the next drain.', result.drainError);
       }
     },
-    update: action => host.updateRoutine(action),
-    lifecycle: (id, value) => host.setRoutineLifecycle(id, value),
+    update: action => host.updateRoutine('main', action),
+    lifecycle: (id, value) => host.setRoutineLifecycle('main', id, value),
     end: id => host.endRoutine(id),
     routine: id => { const row = ledger().routines[hash(id)]; return row && routineView(row); },
     reserved: async id => (await fixture.server.wakes.pending()).filter(wake => wake.dedupKey.startsWith(`${id}:`)).map(wake => wake.availableAt),

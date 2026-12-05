@@ -2,6 +2,7 @@
  * The bot bridge domain (#2711, ADR-057): a Bot's profile, archive and memory. Methods are named `bot.<verb>`; the
  * Host handlers live in `src/host/k8/domain.ts`.
  */
+import type { BotAutonomyView } from '../../host/autonomy/view.ts';
 import type { BotMemory } from '../../host/conversation/types.ts';
 import type { SkillRefusal, SkillsSelectionRefusal } from '../../host/settings/types.ts';
 import type { BotProfile } from '../../host/store/types.ts';
@@ -31,10 +32,20 @@ export interface BotMethods {
   'bot.archive': { params: { id: string }; result: null };
   /** One Bot's memory: `MEMORY.md` against its limit, its notes and its last dream. Read-only; an unknown Bot is refused. */
   'bot.memory': { params: { botId: string }; result: BotMemory };
+  /**
+   * #1229, #2713: the Bot's autonomy and what it would have done while observing (Profile › Activity › Suggested). An
+   * unknown Bot is refused.
+   */
+  'bot.autonomy': { params: { botId: string }; result: BotAutonomyView };
+  /**
+   * Lets the Bot act on its own (`auto`) or only suggest (`observe`): its routines, cross-Bot delegations, room calls
+   * and new threads. It applies to the Bot's next outcomes; a suggestion already recorded is not applied.
+   */
+  'bot.setAutonomy': { params: { botId: string; autonomy: 'observe' | 'auto' }; result: null };
 }
 
 export const BOT_DOMAIN = {
-  renderer: ['bot.save', 'bot.archive', 'bot.memory'],
+  renderer: ['bot.save', 'bot.archive', 'bot.memory', 'bot.autonomy', 'bot.setAutonomy'],
   main: [],
   shellToHost: [],
 } as const satisfies BridgeDomain<BotMethods>;

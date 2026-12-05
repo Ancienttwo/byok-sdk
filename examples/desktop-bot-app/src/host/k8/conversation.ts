@@ -1,21 +1,37 @@
 import { createHash } from 'node:crypto';
 import { BotCollaboration, botLedgerOptions, TeamModeError, teamSnapshot as checkTeamSnapshot, type AgentMessageInput, type MessageServer,
-  type TeamSnapshot } from '@byok-sdk/bot-collaboration';
-import { historyRowFromTurn, RetentionRefused, ThreadError, type CardConnector, type CardStart, type ConfirmableSpec, type ContextTurn, type MessageRef,
-  type OutcomeOffer } from '@byok-sdk/bot-collaboration/host-kit';
-import type { WatchOptions } from '@byok-sdk/bot-collaboration';
+  type RoutineSummary, type TeamSnapshot, type WatchOptions } from '@byok-sdk/bot-collaboration';
+import { historyRowFromTurn, RetentionRefused, ROOM_CONTEXT_MESSAGES, ThreadError, type CardConnector, type CardStart, type ConfirmableSpec, type ContextTurn,
+  type MessageRef, type OutcomeOffer, type RoomMessage } from '@byok-sdk/bot-collaboration/host-kit';
 import type { DueWake } from '@byok-sdk/server';
 import { HostLedger, type ExecutionTemplate, type Json } from '@byok-sdk/server/execution-core';
 import type { CardPort } from '../effects/connector.ts';
 import type { EffectsOffer } from '../effects/offer.ts';
 import type { HostStore } from '../store/store.ts';
 import type { TaskOwner } from '../task-links.ts';
-import type { BotProfile, InputEntry, Roster, TurnProjection, WidgetActionSubmission, WidgetCaller } from '../store/types.ts';
+import type { BotProfile, InputEntry, RoomMentions, RoomProfile, Roster, TurnProjection, WidgetActionSubmission, WidgetCaller } from '../store/types.ts';
 
 type BotServer = ConstructorParameters<typeof BotCollaboration>[0] & MessageServer;
 
 /** The principal of every owner command of this Host: the one person at this device. Its last viewed positions decide `ready_for_review`. */
 export const OWNER_PRINCIPAL = 'owner';
+
+/** The routine actions every Bot Turn is offered (#2713): a Bot schedules, edits and cancels its own routines. */
+const ROUTINE_ACTIONS = ['create_routine', 'update_routine', 'cancel_routine'] as const;
+
+/**
+ * The time zones a Bot may schedule in: the device's own zone first, then UTC. K8 offers them in the outcome schema,
+ * so a Bot can name only these. A device without a resolvable IANA zone offers UTC alone.
+ */
+export function routineTimeZones(local: string | undefined = Intl.DateTimeFormat().resolvedOptions().timeZone): string[] {
+  let zone: string | undefined;
+  try {
+    zone = local && local !== 'UTC' ? new Intl.DateTimeFormat('en-US', { timeZone: local }).resolvedOptions().timeZone : undefined;
+  } catch {
+    zone = undefined;
+  }
+  return zone === undefined || zone === 'UTC' || zone === 'Etc/UTC' ? ['UTC'] : [zone, 'UTC'];
+}
 
 /** Retention keeps moved command records for K8's replay window, which K8 requires to be at least seven days. */
 const RETENTION_MS = 7 * 86_400_000;
@@ -39,6 +55,8 @@ export interface ConversationOptions {
    * K8's side of it. K8 may start a card while it recovers, so the port answers from the moment K8 exists.
    */
   readonly effects: { readonly offer: EffectsOffer; connector(port: CardPort): CardConnector };
+  /** The IANA zones a Bot may schedule routines in ({@link routineTimeZones}). */
+  readonly timeZones: readonly string[];
   /** Watches (ADR-059), when this Host ships a watch Worker template. Absent: K8 has no watch section or branch. */
   readonly watches?: ConversationWatches;
   readonly now?: () => number;
@@ -55,17 +73,6 @@ export interface ConversationWatches {
   connector(port: CardPort): (card: CardStart, signal: AbortSignal) => boolean;
 }
 
-/** The effects offer with the watch branches: `confirmable_action` stays offered while connected, even with no Host branch. */
-export function hostOffer(effects: OutcomeOffer, watches: ConversationWatches | undefined): OutcomeOffer {
-  if (!watches?.connected()) return effects;
-  const turn = effects.actions?.turn ?? [];
-  return {
-    ...effects,
-    actions: { ...effects.actions, turn: turn.includes('confirmable_action') ? turn : [...turn, 'confirmable_action'] },
-    confirmable: [...effects.confirmable ?? [], ...watches.confirmable()],
-  };
-}
-
 /** The accepted reply of a Turn whose outcome committed, read back from the server and checked against K8's acceptance record. */
 export class ReplyReadbackError extends Error {
   readonly turnId: string;
@@ -77,7 +84,26 @@ export class ReplyReadbackError extends Error {
 }
 
 function teamSnapshot(roster: Roster): TeamSnapshot {
-  return { revision: roster.revision, bots: roster.bots.map(bot => ({ ...bot, mainBot: false })) };
+  return {
+    revision: roster.revision, bots: roster.bots.map(bot => ({ ...bot, mainBot: false })),
+    rooms: roster.rooms.map(room => ({ id: room.id, name: room.name, members: [...room.members], ...(room.announcement ? { announcement: room.announcement } : {}) })),
+  };
+}
+/**
+ * What K8 offers every Bot Turn of this Host. A Bot splits work into its own threads and forwards owner input between
+ * them (ADR-057 D3, D4b), and schedules its own routines in the device's zones; each occurrence is a Turn in the routine's
+ * own thread (#2713, ADR-057 D8). `confirmable_action` comes only with the external operations the settings register
+ * (ADR-058 D1) or with connected watches (ADR-059 D9).
+ */
+export function hostOffer(options: Pick<ConversationOptions, 'effects' | 'timeZones' | 'watches'>): OutcomeOffer {
+  // ADR-059 D9: while watches are connected K8 adds its `watch_*` branches, so `confirmable_action` is offered even with
+  // no Host branch of its own.
+  const watching = options.watches?.connected() === true;
+  const confirmable = [...options.effects.offer.confirmable(), ...(watching ? options.watches!.confirmable() : [])];
+  const turn = ['delegate', 'ask_user', 'open_thread', 'forward_to_thread', ...ROUTINE_ACTIONS] as const;
+  return confirmable.length || watching
+    ? { actions: { turn: [...turn, 'confirmable_action'] }, confirmable, timeZones: options.timeZones }
+    : { actions: { turn: [...turn] }, timeZones: options.timeZones };
 }
 const confirmableActions = (offer: OutcomeOffer): ReadonlySet<string> => new Set(offer.confirmable?.map(spec => spec.action));
 /** The Bot and Turn of a card, while its Bot is not archived. */
@@ -119,15 +145,15 @@ export class Conversation {
       if (!conversation) throw new Error('Conversation is not open yet');
       return conversation;
     };
-    const offer = hostOffer(options.effects.offer.offer(), options.watches);
+    const offer = hostOffer(options);
     const ledger = new HostLedger(options.ledgerFile, `product:${options.productId}`, botLedgerOptions);
     let bot: BotCollaboration;
     try {
       bot = new BotCollaboration(options.server, ledger, {
         botId: options.execution.payload.agentRef.agentId, owner: OWNER_PRINCIPAL, execution: options.execution, models: { ...options.models },
-        team: 'external', dreaming: options.dreaming, readOnlyToolsets: options.readOnlyToolsets,
-        // No routine actions (#1499 s1.4); `confirmable_action` only with the external operations the settings register.
-        // Threads: `open_thread` and `forward_to_thread` in every Turn (ADR-057 D3, D4b), see BASE_TURN_ACTIONS.
+        // The store owns the rooms and their messages too (#2713): each snapshot carries the room list, and a seat reads
+        // the messages its Bot can see from the store.
+        team: 'external', rooms: 'external', dreaming: options.dreaming, readOnlyToolsets: options.readOnlyToolsets,
         outcome: offer,
         draftChoices: botId => {
           const offered = bound().offered;
@@ -144,6 +170,7 @@ export class Conversation {
         })(),
         ...(options.watches ? { watches: options.watches.options } : {}),
         history: input => bound().history(input),
+        roomHistory: input => bound().roomHistory(input),
         onOutbox: signal => bound().settle(signal),
         ...(options.now ? { now: options.now } : {}),
       });
@@ -163,6 +190,10 @@ export class Conversation {
           // The entry now keeps the refusal; the Host opens.
           if (!(error instanceof ThreadError)) throw error;
         }
+      }
+      // K8's room input is keyed, so a post whose K8 commit is unknown is given again under the same key.
+      for (const post of options.store.unboundRoomInputs()) {
+        options.store.bindRoomInput(post.actionId!, await bot.roomInput(post.actionId!, post.roomId, post.text, post.mentions ?? 'all'));
       }
       await conversation.settle();
     } catch (error) {
@@ -321,13 +352,41 @@ export class Conversation {
 
   /** The Host's offer changed (external operations settings, the watch connection or its secrets): Turns frozen from now on take it. */
   async offerChanged(): Promise<void> {
-    const offer = hostOffer(this.options.effects.offer.offer(), this.options.watches);
+    const offer = hostOffer(this.options);
     await this.bot.setOffer(offer);
     this.offered = confirmableActions(offer);
   }
 
-  /** Archives a Bot for good: the store commits the roster, then K8 receives it. */
+  /** The Bot's routines, each with its thread and next run (K8 `routines`). */
+  routines(botId: string): RoutineSummary[] { return this.bot.routines(botId); }
+
+  /** Pauses, resumes or completes one of the Bot's routines. Completing it stops new runs; a running Turn finishes. */
+  async setRoutineLifecycle(botId: string, routineId: string, lifecycle: 'active' | 'paused' | 'completed'): Promise<void> {
+    await this.bot.setRoutineLifecycle(botId, routineId, lifecycle);
+  }
+
+  /** Archives a Bot for good: the store commits the roster, then K8 receives it. The Bot leaves its rooms in the same revision. */
   async archiveBot(id: string): Promise<void> { await this.applyRoster(this.options.store.archiveBot(id)); }
+
+  /** Creates or edits a room: the store commits the roster after K8's own snapshot check, then K8 receives it. */
+  async saveRoom(room: RoomProfile): Promise<void> {
+    await this.applyRoster(this.options.store.saveRoom(room, candidate => { checkTeamSnapshot(teamSnapshot(candidate)); }));
+  }
+
+  /** Archives a room for good: K8 archives it when the next snapshot no longer lists it. */
+  async archiveRoom(id: string): Promise<void> { await this.applyRoster(this.options.store.archiveRoom(id)); }
+
+  /**
+   * One owner post in a room, keyed by the renderer's action id (reused on retry). The store writes it first, so the
+   * seats it opens read it; then K8 opens a seat for each member it addresses. Returns K8's round id.
+   */
+  async postToRoom(actionId: string, roomId: string, text: string, mentions: RoomMentions): Promise<string> {
+    const post = this.options.store.recordRoomInput(actionId, roomId, text, mentions);
+    if (post.roundId !== undefined) return post.roundId;
+    const roundId = await this.bot.roomInput(actionId, roomId, text, mentions);
+    this.options.store.bindRoomInput(actionId, roundId);
+    return roundId;
+  }
 
   async close(): Promise<void> {
     try {
@@ -358,13 +417,25 @@ export class Conversation {
       .map(turn => historyRowFromTurn({ ...turn.projection, ...(turn.reply === undefined ? {} : { reply: turn.reply }) }));
   }
 
+  /** K8 `roomHistory`: the room messages the seat's Bot can see, oldest first, in K8's room message window. */
+  private async roomHistory({ roomId, botId }: { roomId: string; botId: string; turnId: string }): Promise<readonly RoomMessage[]> {
+    return this.options.store.roomHistory(roomId, botId, ROOM_CONTEXT_MESSAGES).map(({ id, from, text, late }) => ({ id, from, text, late }));
+  }
+
   /** Drains the projections into the store, then retains every root whose Turns ended there. */
   private async settle(signal?: AbortSignal): Promise<void> {
     await this.bot.core.flushProjections((id, value) => this.deliver(id, value));
+    const retain = (root: string) => this.bot.retain({ acknowledgedRoots: [root], now: (this.options.now ?? Date.now)(), retentionMs: RETENTION_MS });
     for (const root of this.options.store.retainableRoots()) {
       if (signal?.aborted) return;
       try {
-        await this.bot.retain({ acknowledgedRoots: [root], now: (this.options.now ?? Date.now)(), retentionMs: RETENTION_MS });
+        try {
+          await retain(root);
+        } catch (error) {
+          // A room seat Turn's projection names its seat id as its root; the round's root holds it (#2713).
+          if (!(error instanceof RetentionRefused) || error.code !== 'seat_root' || error.roundRoot === undefined) throw error;
+          await retain(error.roundRoot);
+        }
       } catch (error) {
         // A root that a later Turn still uses stays until that Turn ends and is offered again.
         if (error instanceof RetentionRefused && error.code === 'protected_root') continue;
@@ -375,11 +446,19 @@ export class Conversation {
   }
 
   /**
-   * One projection. A `bot-turn:` value updates the Turn record. Its reply joins the transcript only when the intent
+   * One projection. A `room-message:` value is a Bot's room post, written to the store. A `bot-turn:` value updates the Turn record. Its reply joins the transcript only when the intent
    * concluded `succeeded` with the reply's task id (#1499 R1); the body is the server's readback, checked against K8's
    * acceptance record. A throw keeps the projection for the next flush. K8 state holds every other projection's data.
    */
   private async deliver(id: string, value: Json): Promise<void> {
+    if (id.startsWith('room-message:')) {
+      // K4 drops the projection only after this resolves, and the store write is read back at once (#883).
+      const row = value as Partial<Record<'roomId' | 'id' | 'from' | 'text' | 'late', unknown>> | null;
+      if (typeof row?.roomId !== 'string' || typeof row.id !== 'string' || typeof row.from !== 'string' || typeof row.text !== 'string'
+        || typeof row.late !== 'boolean') throw new Error(`Invalid room message projection ${id}`);
+      this.options.store.recordRoomMessage({ roomId: row.roomId, id: row.id, from: row.from, text: row.text, late: row.late });
+      return;
+    }
     if (!id.startsWith('bot-turn:')) return;
     const turn = value as unknown as TurnProjection;
     const intent = turn.conclusion === 'succeeded' ? this.bot.core.intent(turn.id) : undefined;

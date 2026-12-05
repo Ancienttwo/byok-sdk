@@ -38,6 +38,11 @@ release first follow the [0.48.0 checklist](host-upgrade-0.48.0.md) and its pred
 - **Topology H.** Watches run only on a Topology L Host. The owner switch export refuses a ledger with a live watch, a pending hit or a pending dry run with `watch_topology_unsupported`; remove the watches first.
 - **Exhaustive switches.** `SwitchExportRefusal` gains `watch_topology_unsupported`; `TurnSource` gains `watch`, `ThreadOrigin` gains `watch` and `ThreadErrorCode` gains `watch_open`.
 
+## Owner routine APIs (#2713)
+
+- Pass the Bot first: `setRoutineLifecycle(botId, id, value)` and `updateRoutine(botId, action)`. A Host with one Bot passes the `botId` of its `BotOptions`. A routine of another Bot is refused as unavailable. Both are owner APIs and take the owner principal like `openThread`.
+- List routines with `routines(botId?)` instead of reading K4 routine rows: each entry adds the routine's `threadId` and `nextRunAt` (absent while paused, completed or between versions). A routine thread's status stays `threadStatus(threadId)`.
+
 ## Two-phase card connector (#2720)
 
 - Replace `BotOptions.connector` with `{ start(card, signal) }`. `start` receives `{ id, action, draft, deadlineAt }`, returns once the connector has taken the card over (within `connectorStartTimeoutMs`, default 5 s), and throws when it did not. Report the end of the effect with `bot.settleCard(cardId, { result } | { error })`; a short action calls it right after its work. Remove `connectorTimeoutMs`.

@@ -14,6 +14,9 @@ import type {
   SkillsMutationResult, ToolsetMutationResult, ToolsetRegistryView,
 } from "../../src/bridge/domains/settings.ts";
 import type { ShellView } from "../../src/bridge/domains/shell.ts";
+import type { BotAutonomyView } from "../../src/host/autonomy/view.ts";
+import type { RoomSummary, RoomView } from "../../src/host/rooms/view.ts";
+import type { RoutineView } from "../../src/host/routines/view.ts";
 import type { WatchView } from "../../src/bridge/domains/watch.ts";
 import type { ConfirmationRequest } from "./features/conversation/widgets/actions.ts";
 import type { PanelTab } from "./features/conversation/widgets/catalog.ts";
@@ -86,6 +89,17 @@ const watchReloadSignal = signal(0);
 const expandedCardsSignal = signal<ReadonlySet<string>>(new Set());
 const approvalDecisionsSignal = signal<ReadonlyMap<string, ApprovalDecision>>(new Map());
 const dreamingSavingSignal = signal(false);
+const routinesReloadSignal = signal(0);
+const autonomyReloadSignal = signal(0);
+const roomsReloadSignal = signal(0);
+const roomRereadSignal = signal(0);
+let roomRereadTimer: ReturnType<typeof setTimeout> | undefined;
+/** The room the centre shows, or null; a room shows instead of All and of any Bot thread. */
+const selectedRoomIdSignal = signal<string | null>(null);
+/** The open room dialog: a new room, or the edit of one. */
+const roomSheetSignal = signal<RoomSheet | null>(null);
+/** The post being sent per room, so a retry after a lost reply reuses its action id and adds no second post. */
+const pendingRoomPosts = new Map<string, { readonly actionId: string; readonly text: string }>();
 
 /**
  * The open Bot sheet (#2699): a new, empty Bot under a UI-made id (one per sheet, so a retried Create is the same
@@ -193,8 +207,8 @@ function armBusyReread(busy: boolean): void {
   }
 }
 
-/** The Bot whose thread `boardView` reads (null: none selected, or All shows). */
-export const selectedBotId = () => (boardShownSignal() ? null : selectedBotIdSignal());
+/** The Bot whose thread `boardView` reads (null: none selected, or All or a room shows). */
+export const selectedBotId = () => (boardShownSignal() || selectedRoomIdSignal() !== null ? null : selectedBotIdSignal());
 
 /** The selected Bot's thread `boardView` reads; null is its `main`. */
 export const selectedThreadId = () => selectedThreadIdSignal();
@@ -205,6 +219,7 @@ export const boardShown = () => boardShownSignal();
 /** Selects the Bot whose `main` `boardView` reads. */
 export function selectBot(id: string | null): void {
   batch(() => {
+    selectedRoomIdSignal.set(null);
     boardShownSignal.set(false);
     selectedBotIdSignal.set(id);
     selectedThreadIdSignal.set(null);
@@ -216,6 +231,7 @@ export function openBoard(): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
     botSheetSignal.set(null);
+    selectedRoomIdSignal.set(null);
     boardShownSignal.set(true);
   });
 }
@@ -225,6 +241,7 @@ export function openThread(botId: string, threadId: string | null): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
     botSheetSignal.set(null);
+    selectedRoomIdSignal.set(null);
     boardShownSignal.set(false);
     selectedBotIdSignal.set(botId);
     const main = untracked(() => boardView()?.bots.find((bot) => bot.id === botId)?.mainThreadId);
@@ -1176,6 +1193,7 @@ export function openBotSheet(request: BotSheetRequest): void {
       selectedBotIdSignal.set(request.botId);
       selectedThreadIdSignal.set(null);
     }
+    selectedRoomIdSignal.set(null);
     boardShownSignal.set(false);
     botSheetSignal.set({ creating: request.mode === "new", profile });
   });
@@ -1193,6 +1211,7 @@ export function closeBotSheet(entry: BotSheet, saved: string | undefined): void 
   batch(() => {
     botSheetSignal.set(null);
     if (saved !== undefined && saved !== untracked(selectedBotId)) {
+      selectedRoomIdSignal.set(null);
       boardShownSignal.set(false);
       selectedBotIdSignal.set(saved);
       selectedThreadIdSignal.set(null);
@@ -1263,6 +1282,193 @@ export async function stopSelectedTurn(): Promise<void> {
   const turnId = untracked(selectedCancellable)[0];
   if (turnId === undefined || !untracked(hostReady)) return;
   await runHeaderCommand("stop", () => cancelTurn(turnId));
+}
+
+// Scheduled routines, autonomy and rooms (#2713).
+
+/** The room dialog's draft: `creating` is a new room whose id the renderer made (reused on a retried save). */
+export interface RoomSheet {
+  readonly creating: boolean;
+  readonly room: { readonly id: string; readonly name: string; readonly members: readonly string[]; readonly announcement: string };
+}
+
+/**
+ * The selected Bot's open routines (Profile › Activity › Scheduled), read with its Activity: while the Profile tab shows
+ * a Bot, and again on each Host state hint and after an owner change. The value names its Bot.
+ */
+export const botRoutines = resource(
+  () => {
+    const botId = selectedBotId();
+    return hostReady() && routeSignal().mode === "bots" && inspector() === "profile" && botId !== null
+      ? { botId, tick: stateHintCount() + routinesReloadSignal() }
+      : false;
+  },
+  async (source) => ({ botId: source.botId, routines: await bridge.call("routine.list", { botId: source.botId }) }),
+);
+
+/** The selected Bot's routines when the last read is its own. */
+export function selectedBotRoutines(): readonly RoutineView[] | undefined {
+  const read = botRoutines();
+  return read !== undefined && read.botId === selectedBotId() ? read.routines : undefined;
+}
+
+/** Reads `routine.list` again (Retry). */
+export function reloadBotRoutines(): void {
+  routinesReloadSignal.update((n) => n + 1);
+}
+
+/** Pauses, resumes or ends one routine of a Bot, then reads the list again. */
+export async function setRoutineLifecycle(botId: string, routineId: string, lifecycle: "active" | "paused" | "completed"): Promise<void> {
+  try {
+    await bridge.call("routine.setLifecycle", { botId, routineId, lifecycle });
+  } finally {
+    reloadBotRoutines();
+  }
+}
+
+/**
+ * The selected Bot's autonomy and its suggested actions (Profile), read while the Profile tab shows a Bot, and again on
+ * each Host state hint and after the switch changes. The value names its Bot.
+ */
+export const botAutonomy = resource(
+  () => {
+    const botId = selectedBotId();
+    return hostReady() && routeSignal().mode === "bots" && inspector() === "profile" && botId !== null
+      ? { botId, tick: stateHintCount() + autonomyReloadSignal() }
+      : false;
+  },
+  async (source) => ({ botId: source.botId, view: await bridge.call("bot.autonomy", { botId: source.botId }) }),
+);
+
+/** The selected Bot's autonomy view when the last read is its own. */
+export function selectedBotAutonomy(): BotAutonomyView | undefined {
+  const read = botAutonomy();
+  return read !== undefined && read.botId === selectedBotId() ? read.view : undefined;
+}
+
+/** Reads `bot.autonomy` again (Retry). */
+export function reloadBotAutonomy(): void {
+  autonomyReloadSignal.update((n) => n + 1);
+}
+
+/** The owner's autonomy switch for one Bot (#1229); the view and the routines are read again. */
+export async function setBotAutonomy(botId: string, autonomy: "observe" | "auto"): Promise<void> {
+  try {
+    await bridge.call("bot.setAutonomy", { botId, autonomy });
+  } finally {
+    batch(() => {
+      reloadBotAutonomy();
+      reloadBotRoutines();
+    });
+  }
+}
+
+/** The rooms of the sidebar, read while Bots mode shows, and again on each Host state hint and after a room change. */
+export const roomList = resource(
+  () => (hostReady() && routeSignal().mode === "bots" ? { tick: stateHintCount() + roomsReloadSignal() } : false),
+  async (): Promise<RoomSummary[]> => await bridge.call("room.list", undefined),
+);
+
+/** The room the centre shows, or null. */
+export const selectedRoomId = () => selectedRoomIdSignal();
+
+/**
+ * The selected room's `room.view`, again on each Host state hint and after a post, and every {@link BUSY_REREAD_MS}
+ * while a member is replying. The value names its room.
+ */
+export const roomRead = resource(
+  () => {
+    const roomId = selectedRoomIdSignal();
+    return hostReady() && routeSignal().mode === "bots" && roomId !== null
+      ? { roomId, tick: stateHintCount() + roomsReloadSignal() + roomRereadSignal() }
+      : false;
+  },
+  async (source, info) => {
+    clearTimeout(roomRereadTimer);
+    const view = await bridge.call("room.view", { roomId: source.roomId });
+    if (!info.signal.aborted && view.replying.length > 0) {
+      roomRereadTimer = setTimeout(() => roomRereadSignal.update((n) => n + 1), BUSY_REREAD_MS);
+    }
+    return { roomId: source.roomId, view };
+  },
+);
+
+/** The selected room's view when the last read is its own. */
+export function selectedRoomView(): RoomView | undefined {
+  const read = roomRead();
+  return read !== undefined && read.roomId === selectedRoomIdSignal() ? read.view : undefined;
+}
+
+/** Reads the rooms and the open room again (Retry, and after a change). */
+export function reloadRooms(): void {
+  roomsReloadSignal.update((n) => n + 1);
+}
+
+/** Shows one room in the centre: All and the Bot thread leave, and any Bot sheet closes. */
+export function openRoom(roomId: string): void {
+  batch(() => {
+    if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
+    botSheetSignal.set(null);
+    boardShownSignal.set(false);
+    selectedRoomIdSignal.set(roomId);
+  });
+}
+
+/** Posts the owner's message to a room; `mentions` are the members it addresses, or `all`. */
+export async function postToRoom(roomId: string, text: string, mentions: readonly string[] | "all"): Promise<void> {
+  const pending = pendingRoomPosts.get(roomId);
+  const post = pending !== undefined && pending.text === text ? pending : { actionId: crypto.randomUUID(), text };
+  pendingRoomPosts.set(roomId, post);
+  await bridge.call("room.send", { actionId: post.actionId, roomId, text, mentions: mentions === "all" ? "all" : [...mentions] });
+  if (pendingRoomPosts.get(roomId) === post) pendingRoomPosts.delete(roomId);
+  reloadRooms();
+}
+
+/** The open room dialog, or null. */
+export const roomSheet = () => roomSheetSignal();
+
+/** Opens the room dialog on a new room, or on the edit of a listed one. */
+export function openRoomSheet(request: { readonly mode: "new" } | { readonly mode: "edit"; readonly roomId: string }): void {
+  if (untracked(roomSheetSignal) !== null) return;
+  if (request.mode === "new") {
+    roomSheetSignal.set({ creating: true, room: { id: crypto.randomUUID(), name: "", members: [], announcement: "" } });
+    return;
+  }
+  const room = untracked(() => roomList()?.find((candidate) => candidate.id === request.roomId));
+  if (room === undefined) return;
+  roomSheetSignal.set({
+    creating: false,
+    room: { id: room.id, name: room.name, members: room.members, announcement: room.announcement ?? "" },
+  });
+}
+
+/** Closes the room dialog `entry`; a saved new room shows in the centre. A replaced entry changes nothing. */
+export function closeRoomSheet(entry: RoomSheet, saved: boolean): void {
+  if (untracked(roomSheetSignal) !== entry) return;
+  batch(() => {
+    roomSheetSignal.set(null);
+    if (saved) {
+      reloadRooms();
+      if (entry.creating) openRoom(entry.room.id);
+    }
+  });
+}
+
+/** Saves the room dialog's room (`room.save`). */
+export async function saveRoom(room: BridgeMethods["room.save"]["params"]): Promise<null> {
+  return await bridge.call("room.save", room);
+}
+
+/** Archives a room for good; All shows instead. */
+export async function archiveRoom(roomId: string): Promise<void> {
+  await bridge.call("room.archive", { id: roomId });
+  batch(() => {
+    if (untracked(selectedRoomIdSignal) === roomId) {
+      selectedRoomIdSignal.set(null);
+      boardShownSignal.set(true);
+    }
+    reloadRooms();
+  });
 }
 
 /** Registers the active desktop main window ref so Show/Hide commands share one target. */

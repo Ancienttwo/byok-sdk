@@ -6,16 +6,23 @@ import path from 'node:path';
 import brand from '../../../brand.config.ts';
 import type { BoardMethods } from '../../bridge/domains/board.ts';
 import type { BotMethods } from '../../bridge/domains/bot.ts';
+import type { RoomMethods } from '../../bridge/domains/room.ts';
+import type { RoutineMethods } from '../../bridge/domains/routine.ts';
 import type { ThreadMethods } from '../../bridge/domains/thread.ts';
+import { BridgeError } from '../../bridge/protocol.ts';
 import { agentHomesDir } from '../../recovery/stores.ts';
 import { executionCatalog } from '../conversation/catalog.ts';
 import { ConversationService } from '../conversation/service.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
 import { composeReport, ReportService } from '../reports/service.ts';
 import { dreamingOption, settingsFile, settingsStore } from '../settings/store.ts';
-import { HostStore } from '../store/store.ts';
+import { autonomyOf, wouldDoRows } from '@byok-sdk/bot-collaboration/host-kit';
+import { autonomyParams, autonomyView } from '../autonomy/view.ts';
+import { roomIdParam, roomPost, roomProfile, roomSummaries, roomView } from '../rooms/view.ts';
+import { lifecycleParams, routineViews } from '../routines/view.ts';
+import { HostStore, StoreConflictError } from '../store/store.ts';
 import { WidgetService } from '../widgets/service.ts';
-import { Conversation } from './conversation.ts';
+import { Conversation, routineTimeZones } from './conversation.ts';
 
 /**
  * Opens the Host store and the K8 conversation on this device's catalog, then binds the server's consumers to it. The
@@ -23,7 +30,7 @@ import { Conversation } from './conversation.ts';
  * custody receipt (`ProviderProfiles`).
  * Closing first drains the widget calls, then ends the external-operation sessions, then closes the conversation (and its K8 ledger) before the store; the daemon stops after every domain closed.
  */
-export async function createK8Domain(context: HostContext): Promise<HostDomain<BoardMethods & BotMethods & ThreadMethods>> {
+export async function createK8Domain(context: HostContext): Promise<HostDomain<BoardMethods & BotMethods & ThreadMethods & RoutineMethods & RoomMethods>> {
   const { deviceId } = context.daemon.status();
   if (deviceId === undefined) throw new Error('The daemon has no device id after start');
   const hostDir = path.join(context.hostStorageRoot, 'host');
@@ -45,7 +52,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     conversation = await Conversation.open({
       server: context.server, productId: context.daemonConfig.productId, ledgerFile: path.join(hostDir, 'k8.sqlite'), store,
       execution: catalog.execution, models: catalog.models, dreaming: dreamingOption(settings.dreaming),
-      readOnlyToolsets: context.mcpToolsets.admittedToolsets(), effects: { offer: effects.offer, connector },
+      readOnlyToolsets: context.mcpToolsets.admittedToolsets(), timeZones: routineTimeZones(), effects: { offer: effects.offer, connector },
       ...(watches ? { watches: {
         options: watches.k8Options(), connected: () => watches.connected(), confirmable: () => watches.confirmable(),
         connector: port => watches.connector(port),
@@ -118,6 +125,20 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       'bot.save': params => toolsets.exclusive(() => skills.exclusive(check => service.saveBot(params, check))),
       'bot.archive': params => toolsets.exclusive(() => skills.exclusive(() => service.archiveBot(params))),
       'bot.memory': params => service.memory(params),
+      'bot.autonomy': params => {
+        const botId = typeof params === 'object' && params !== null ? (params as { botId?: unknown }).botId : undefined;
+        if (typeof botId !== 'string' || botId === '') throw new BridgeError('invalid_params', 'bot.autonomy needs { botId }');
+        const state = conversation.bot.snapshot();
+        const bot = state.team.bots[botId];
+        if (!bot) throw new StoreConflictError(`Unknown Bot ${botId}`);
+        return autonomyView(autonomyOf(bot), wouldDoRows(state, botId));
+      },
+      'bot.setAutonomy': async params => {
+        const { botId, autonomy } = autonomyParams(params);
+        await conversation.bot.setBotAutonomy(botId, autonomy);
+        service.changed();
+        return null;
+      },
       'thread.send': params => service.send(params),
       'thread.clear': params => service.clear(params),
       'thread.open': params => service.openThread(params),
@@ -130,6 +151,42 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       'thread.act': params => service.act(params),
       'thread.report': params => reports.read(params),
       'thread.retryReportBlock': params => reports.retryBlock(params),
+      'routine.list': params => {
+        const botId = typeof params === 'object' && params !== null ? (params as { botId?: unknown }).botId : undefined;
+        if (typeof botId !== 'string' || botId === '') throw new BridgeError('invalid_params', 'routine.list needs { botId }');
+        if (!store.bots().some(bot => bot.id === botId)) throw new StoreConflictError(`Unknown Bot ${botId}`);
+        const titles = new Map(conversation.bot.threads(botId).map(thread => [thread.id, thread.title] as const));
+        return routineViews(conversation.routines(botId), titles);
+      },
+      'routine.setLifecycle': async params => {
+        const { botId, routineId, lifecycle } = lifecycleParams(params);
+        await conversation.setRoutineLifecycle(botId, routineId, lifecycle);
+        service.changed();
+        return null;
+      },
+      'room.list': () => roomSummaries(store.rooms(), store.roomTimes()),
+      'room.view': params => {
+        const roomId = roomIdParam(params, 'room.view', 'roomId');
+        const room = store.rooms().find(entry => entry.id === roomId && !entry.archived);
+        if (!room) throw new StoreConflictError(`Unknown room ${roomId}`);
+        return roomView(room, store.roomMessages(roomId), conversation.bot.snapshot().team);
+      },
+      'room.save': async params => {
+        await conversation.saveRoom(roomProfile(params));
+        service.changed();
+        return null;
+      },
+      'room.archive': async params => {
+        await conversation.archiveRoom(roomIdParam(params, 'room.archive', 'id'));
+        service.changed();
+        return null;
+      },
+      'room.send': async params => {
+        const post = roomPost(params);
+        await conversation.postToRoom(post.actionId, post.roomId, post.text, post.mentions);
+        service.changed();
+        return null;
+      },
     },
     close: async () => {
       unsubscribe();

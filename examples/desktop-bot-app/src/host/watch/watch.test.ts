@@ -395,9 +395,16 @@ describe('hostOffer', () => {
   const watches = (connectedNow: boolean): ConversationWatches => ({
     options: undefined as never, connected: () => connectedNow, confirmable: () => [], connector: () => () => false,
   });
-  it('offers confirmable_action with no Host branch while watches are connected, and leaves the offer alone otherwise', () => {
-    const base = { actions: { turn: ['delegate', 'ask_user'] as const } };
-    expect(hostOffer(base as never, watches(false))).toBe(base);
-    expect(hostOffer(base as never, watches(true))).toEqual({ actions: { turn: ['delegate', 'ask_user', 'confirmable_action'] }, confirmable: [] });
+  it('offers confirmable_action with no Host branch while watches are connected, and not otherwise', () => {
+    const effects = { offer: { confirmable: () => [], choices: () => ({}) } as never, connector: () => ({ start: async () => {} }) as never };
+    const offer = (connectedNow: boolean | undefined) => hostOffer({ effects, timeZones: ['UTC'], ...(connectedNow === undefined ? {} : { watches: watches(connectedNow) }) });
+    for (const off of [offer(undefined), offer(false)]) {
+      expect(off.actions?.turn).not.toContain('confirmable_action');
+      expect(off.confirmable).toBeUndefined();
+    }
+    const on = offer(true);
+    expect(on.actions?.turn).toContain('confirmable_action');
+    expect(on.confirmable).toEqual([]);
+    expect(on.timeZones).toEqual(['UTC']);
   });
 });

@@ -60,11 +60,19 @@ export function effectsConnector(deps: ConnectorDependencies, port: CardPort): C
       void deps.sessions.run(key, run).then(async outcome => {
         if (deps.closed()) return;
         const shots = new Map<number, string>();
+        let previewUnavailable = false;
         if (outcome.kind === 'report') {
           const stored = reportShots(outcome.report);
-          deps.recordShots({ ...owner, cardId: card.id }, stored).forEach((id, index) => shots.set(stored[index]!.step, id));
+          // The screenshots are the owner's Preview only. A failed write loses them, never the run's result: the card still
+          // settles once with the report, its steps name no screenshot, and the result says the Preview is unavailable.
+          try {
+            deps.recordShots({ ...owner, cardId: card.id }, stored).forEach((id, index) => shots.set(stored[index]!.step, id));
+          } catch (error) {
+            previewUnavailable = stored.length > 0;
+            console.error(`The screenshots of external operation card ${card.id} could not be stored:`, error);
+          }
         }
-        await port.settle(card.id, settleOf(run.action, outcome, shots, basedOnChoices(deps.sessions.latestObservation(key))));
+        await port.settle(card.id, settleOf(run.action, outcome, shots, basedOnChoices(deps.sessions.latestObservation(key)), previewUnavailable));
         deps.changed();
       }).catch((error: unknown) => {
         console.error(`External operation card ${card.id} could not settle:`, error);

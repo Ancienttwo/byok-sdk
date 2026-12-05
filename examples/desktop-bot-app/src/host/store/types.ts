@@ -23,10 +23,49 @@ export interface BotRow extends BotProfile {
   readonly archived: boolean;
 }
 
-/** The roster at one revision: the store's team revision and its unarchived Bots, oldest first. */
+/** The roster at one revision: the store's team revision, its unarchived Bots and its unarchived rooms, oldest first. */
 export interface Roster {
   readonly revision: number;
   readonly bots: readonly BotProfile[];
+  readonly rooms: readonly RoomProfile[];
+}
+
+/**
+ * One room of the roster (#2713): a group channel of Bots. The Host store is its authority; K8 receives it in the team
+ * snapshot (`rooms: 'external'`). Archive is irreversible: K8 archives a room that a later snapshot no longer lists.
+ */
+export interface RoomProfile {
+  readonly id: string;
+  readonly name: string;
+  /** Roster Bot ids, distinct, in the order the owner chose them. */
+  readonly members: readonly string[];
+  /** Shown to every member seat; absent when empty. */
+  readonly announcement?: string;
+}
+
+/** A room row: archived rooms included, for the UI. */
+export interface RoomRow extends RoomProfile {
+  readonly archived: boolean;
+}
+
+/** Who a room post addresses: the members it mentions, or every member. */
+export type RoomMentions = readonly string[] | 'all';
+
+/**
+ * One room message in commit order (`seq`). An owner post is `from: 'user'` and keyed by the renderer's action id; its
+ * `roundId` is K8's once K8 committed it. A Bot post comes from K8's `room-message:` projection, keyed by its seat id.
+ */
+export interface RoomMessageRecord {
+  readonly seq: number;
+  readonly roomId: string;
+  readonly id: string;
+  readonly from: string;
+  readonly text: string;
+  readonly late: boolean;
+  readonly at: number;
+  readonly actionId?: string;
+  readonly mentions?: RoomMentions;
+  readonly roundId?: string;
 }
 
 /**
