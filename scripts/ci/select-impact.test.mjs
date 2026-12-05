@@ -412,6 +412,12 @@ test('a platform family is selected only by a path it owns', () => {
   for (const path of ['examples/desktop-bot-app/native/other/x.rs', 'examples/desktop-bot-app/native/byok-shell/build.rs']) {
     assert.throws(() => selectImpact([path]), /mapping/i, path);
   }
+  // #2788: the nsh-kline nshm crate selects the desktop example; a build script stays unmapped.
+  for (const path of ['native/nsh-kline/Cargo.toml', 'native/nsh-kline/Cargo.lock', 'native/nsh-kline/rust-toolchain.toml', 'native/nsh-kline/LICENSE', 'native/nsh-kline/src/lib.rs', 'native/nsh-kline/src/core/bars.rs', 'native/nsh-kline/tests/fixtures/indicators.json', 'native/nsh-kline/tests/fixtures/generate.mjs']) {
+    const impact = selectImpact([`examples/desktop-bot-app/${path}`]);
+    assert.ok(impact.families.includes('desktop') && impact.dirs.includes('examples/desktop-bot-app'), path);
+  }
+  assert.throws(() => selectImpact(['examples/desktop-bot-app/native/nsh-kline/build.rs']), /mapping/i);
   // #2457 / #2461 Slice 1: NSH Mixed app, Rust adapter crate, and pinning scripts select desktop; docs and unmapped siblings fail closed cleanly.
   assert.deepEqual(selectImpact(['examples/desktop-bot-app/nsh-app/DESIGN.md']), {
     dirs: [], files: ['examples/desktop-bot-app/nsh-app/DESIGN.md'], families: [], reason: 'docs-only',

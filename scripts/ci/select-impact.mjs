@@ -992,6 +992,11 @@ export function selectImpact(paths, context = {}) {
       && /^native\/byok-shell\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|(?:src|tests)\/.+\.rs)$/.test(relative)) {
       dirs.add(dir); continue;
     }
+    // #2788: the nsh-kline nshm (its own Cargo workspace, published as it is).
+    if (dir === 'examples/desktop-bot-app'
+      && /^native\/nsh-kline\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|README\.md|LICENSE|(?:src|tests)\/.+\.rs|tests\/fixtures\/[a-z0-9-]+\.(?:json|mjs))$/.test(relative)) {
+      dirs.add(dir); continue;
+    }
     if (dir === 'examples/desktop-bot-app'
       && /^nsh-app\/(?:nsh\.(?:json|lock)|tsconfig\.json|capabilities\.expected\.json|App(?:\.test)?\.tsx|src\/.+\.tsx?|locales\/(?:en|zh-Hans|zh-Hant)\.json|src\/features\/gallery\/translations\.json|assets\/tray\/(?:[A-Za-z0-9@-]+\.png|trayTemplate\.svg)|assets\/icons\/(?:[a-z0-9-]+\.svg|LICENSE))$/.test(relative)) {
       dirs.add(dir); continue;

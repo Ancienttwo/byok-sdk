@@ -1,0 +1,18 @@
+[package]
+name = "nsh-kline"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "A candlestick (K-line) stock chart for Native Shell (NSH) apps, drawn and driven in Rust on desktop and mobile"
+repository = "https://github.com/Ancienttwo/byok-sdk"
+readme = "README.md"
+keywords = ["nshm", "nsh", "chart", "candlestick", "kline"]
+categories = ["visualization", "gui"]
+include = ["/Cargo.toml", "/README.md", "/LICENSE", "/src/**/*.rs"]
+
+# Its own workspace: the crate has no byok-sdk dependency and is published as it is (#2788).
+[workspace]
+
+[dependencies]
+# A floor, not a pin: any NSH 0.8.x the app runs.
+nsh-core = "0.8"
