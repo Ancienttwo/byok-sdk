@@ -1,6 +1,7 @@
 import { ByokShell } from "byok-nsh-adapter";
 import { BridgeCallError } from "../../src/bridge/error.ts";
 import type { BridgeMethods, RendererMethod } from "../../src/bridge/protocol.ts";
+import type { CustodyChange, CustodyStatusOf } from "../../src/custody/protocol.ts";
 
 export { BridgeCallError };
 
@@ -50,13 +51,17 @@ export const bridge: AdapterBridge = createBridge();
  * ADR-052 D2 Option A secret boundary: clears the reactive secret signal synchronously
  * BEFORE handing the payload across the FFI bridge to `keys.submit`.
  */
-export async function submitSecret(options: {
+export async function submitSecret<C extends CustodyChange>(options: {
   clearSecret: () => void;
-  buildPayload: () => BridgeMethods["keys.submit"]["params"];
+  buildPayload: () => C;
   client?: AdapterBridge;
-}): Promise<BridgeMethods["keys.submit"]["result"]> {
+}): Promise<CustodyStatusOf<C>> {
   const payload = options.buildPayload();
   options.clearSecret();
-  const client = options.client ?? bridge;
-  return await client.call("keys.submit", payload);
+  return await submitChange(payload, options.client);
+}
+
+/** `keys.submit` typed by its change: custody answers a watch credential with its receipt and any other change with the profile's status. */
+export async function submitChange<C extends CustodyChange>(change: C, client: AdapterBridge = bridge): Promise<CustodyStatusOf<C>> {
+  return (await client.call("keys.submit", change)) as CustodyStatusOf<C>;
 }

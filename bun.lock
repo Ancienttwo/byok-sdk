@@ -79,6 +79,7 @@
         "@byok-sdk/protocol": "workspace:*",
         "@byok-sdk/server": "workspace:*",
         "@byok-sdk/ui-runtime": "workspace:*",
+        "@byok-sdk/watch-worker": "workspace:*",
         "electron-updater": "6.8.11",
         "jpeg-js": "0.4.4",
         "zod": "^4.6.6",

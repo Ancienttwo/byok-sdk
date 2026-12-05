@@ -3,11 +3,11 @@ import {
   applyModelRouteChange, modelRouteSubmission,
   type ModelRouteContext, type ModelRouteDraft, type ModelRouteStoredProfile, type ModelRouteSubmission,
 } from '@byok-sdk/keys/model-route';
-import type { CustodyChange } from '../custody/protocol.ts';
+import type { ProviderChange } from '../custody/protocol.ts';
 import { BridgeCallError } from '../bridge/error.ts';
 
 /** `keys.submit` as the renderer calls it: main hands the change to a custody child and returns its secret-free status. */
-export type KeysSubmit = (change: CustodyChange) => Promise<ProviderStatus>;
+export type KeysSubmit = (change: ProviderChange) => Promise<ProviderStatus>;
 
 /** A refusal as the bridge reported it; `code` is absent only when the failure did not come back as a bridge refusal. */
 export interface Refusal { readonly code?: string; readonly message: string }
@@ -53,7 +53,7 @@ export function storedProfile(status: ProviderStatus): ModelRouteStoredProfile {
  * A `configure` change for a valid draft. Only a `replace` key travels; `keep` and `none` send none. The registry
  * makes a configured profile the default unless told otherwise, so an edit of a stored profile carries its `enabled`.
  */
-export function custodyRequest(submission: Extract<ModelRouteSubmission, { ok: true }>, stored: ProviderStatus | null): CustodyChange {
+export function custodyRequest(submission: Extract<ModelRouteSubmission, { ok: true }>, stored: ProviderStatus | null): ProviderChange {
   const { kind: _kind, ...profile } = submission.profile;
   const configuration = stored?.profile_ref === profile.profile_ref ? { ...profile, enabled: stored.enabled } : profile;
   const { secret } = submission;
@@ -64,7 +64,7 @@ export function custodyRequest(submission: Extract<ModelRouteSubmission, { ok: t
  * Sends one change, once. A refusal is returned for the user to read, never retried: when custody stored the key
  * but the Host then refused the new catalog, a resubmission would write the key again.
  */
-async function submitOnce(change: CustodyChange, submit: KeysSubmit): Promise<SubmitOutcome> {
+async function submitOnce(change: ProviderChange, submit: KeysSubmit): Promise<SubmitOutcome> {
   try {
     return { receipt: await submit(change) };
   } catch (error) {
