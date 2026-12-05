@@ -1293,10 +1293,7 @@ linked JSON schema for full array/union shapes and descriptions.
 | `runtimes.pi.durableLane` | advanced | boolean |
 | `runtimes.pi.agentUserContext` | advanced | "excluded" / "inherit" |
 | `runtimes.pi.versionPolicy` | advanced | object |
-| `runtimes.pi.versionPolicy.qualifiedVersion` | required when parent is set | string |
-| `runtimes.pi.versionPolicy.unqualified` | required when parent is set | "allow" / "block" / "warn" |
-| `runtimes.pi.versionPolicy.allow` | advanced | array |
-| `runtimes.pi.versionPolicy.warn` | advanced | array |
+| `runtimes.pi.versionPolicy.minimumVersion` | required when parent is set | string |
 | `runtimes.pi.versionPolicy.block` | advanced | array |
 | `runtimes.pi.runtimeEnvironment` | advanced | union |
 | `runtimes.pi.packageDir` | advanced | string |
@@ -1305,20 +1302,14 @@ linked JSON schema for full array/union shapes and descriptions.
 | `runtimes.claude.agentUserContext` | advanced | "excluded" / "inherit" |
 | `runtimes.claude.agentSessionPersistence` | advanced | "disabled" / "enabled" |
 | `runtimes.claude.versionPolicy` | advanced | object |
-| `runtimes.claude.versionPolicy.qualifiedVersion` | required when parent is set | string |
-| `runtimes.claude.versionPolicy.unqualified` | required when parent is set | "allow" / "block" / "warn" |
-| `runtimes.claude.versionPolicy.allow` | advanced | array |
-| `runtimes.claude.versionPolicy.warn` | advanced | array |
+| `runtimes.claude.versionPolicy.minimumVersion` | required when parent is set | string |
 | `runtimes.claude.versionPolicy.block` | advanced | array |
 | `runtimes.claude.runtimeEnvironment` | advanced | union |
 | `runtimes.codex` | advanced | object |
 | `runtimes.codex.agentUserMcpServers` | advanced | "excluded" / "inherit" |
 | `runtimes.codex.agentUserContext` | advanced | "excluded" / "inherit" |
 | `runtimes.codex.versionPolicy` | advanced | object |
-| `runtimes.codex.versionPolicy.qualifiedVersion` | required when parent is set | string |
-| `runtimes.codex.versionPolicy.unqualified` | required when parent is set | "allow" / "block" / "warn" |
-| `runtimes.codex.versionPolicy.allow` | advanced | array |
-| `runtimes.codex.versionPolicy.warn` | advanced | array |
+| `runtimes.codex.versionPolicy.minimumVersion` | required when parent is set | string |
 | `runtimes.codex.versionPolicy.block` | advanced | array |
 | `runtimes.codex.runtimeEnvironment` | advanced | union |
 | `runtimes.grok` | advanced | object |
@@ -1326,10 +1317,7 @@ linked JSON schema for full array/union shapes and descriptions.
 | `runtimes.grok.agentUserMcpServers` | advanced | "excluded" / "inherit" |
 | `runtimes.grok.agentUserContext` | advanced | "excluded" / "inherit" |
 | `runtimes.grok.versionPolicy` | advanced | object |
-| `runtimes.grok.versionPolicy.qualifiedVersion` | required when parent is set | string |
-| `runtimes.grok.versionPolicy.unqualified` | required when parent is set | "allow" / "block" / "warn" |
-| `runtimes.grok.versionPolicy.allow` | advanced | array |
-| `runtimes.grok.versionPolicy.warn` | advanced | array |
+| `runtimes.grok.versionPolicy.minimumVersion` | required when parent is set | string |
 | `runtimes.grok.versionPolicy.block` | advanced | array |
 | `runtimes.grok.runtimeEnvironment` | advanced | union |
 | `runtimes.dsh` | embedded-only | embedded-only |
@@ -1337,20 +1325,14 @@ linked JSON schema for full array/union shapes and descriptions.
 | `runtimes.opencode.models` | advanced | array |
 | `runtimes.opencode.executable` | advanced | string |
 | `runtimes.opencode.versionPolicy` | advanced | object |
-| `runtimes.opencode.versionPolicy.qualifiedVersion` | required when parent is set | string |
-| `runtimes.opencode.versionPolicy.unqualified` | required when parent is set | "allow" / "block" / "warn" |
-| `runtimes.opencode.versionPolicy.allow` | advanced | array |
-| `runtimes.opencode.versionPolicy.warn` | advanced | array |
+| `runtimes.opencode.versionPolicy.minimumVersion` | required when parent is set | string |
 | `runtimes.opencode.versionPolicy.block` | advanced | array |
 | `runtimes.opencode.runtimeEnvironment` | advanced | union |
 | `runtimes.cursor` | advanced | object |
 | `runtimes.cursor.model` | advanced | string |
 | `runtimes.cursor.executable` | advanced | string |
 | `runtimes.cursor.versionPolicy` | advanced | object |
-| `runtimes.cursor.versionPolicy.qualifiedVersion` | required when parent is set | string |
-| `runtimes.cursor.versionPolicy.unqualified` | required when parent is set | "allow" / "block" / "warn" |
-| `runtimes.cursor.versionPolicy.allow` | advanced | array |
-| `runtimes.cursor.versionPolicy.warn` | advanced | array |
+| `runtimes.cursor.versionPolicy.minimumVersion` | required when parent is set | string |
 | `runtimes.cursor.versionPolicy.block` | advanced | array |
 | `runtimes.cursor.runtimeEnvironment` | advanced | union |
 | `runtimes.agy` | advanced | object |
@@ -1358,10 +1340,7 @@ linked JSON schema for full array/union shapes and descriptions.
 | `runtimes.agy.resolveKey` | embedded-only | embedded-only |
 | `runtimes.agy.model` | advanced | string |
 | `runtimes.agy.versionPolicy` | advanced | object |
-| `runtimes.agy.versionPolicy.qualifiedVersion` | required when parent is set | string |
-| `runtimes.agy.versionPolicy.unqualified` | required when parent is set | "allow" / "block" / "warn" |
-| `runtimes.agy.versionPolicy.allow` | advanced | array |
-| `runtimes.agy.versionPolicy.warn` | advanced | array |
+| `runtimes.agy.versionPolicy.minimumVersion` | required when parent is set | string |
 | `runtimes.agy.versionPolicy.block` | advanced | array |
 | `runtimes.agy.runtimeEnvironment` | advanced | union |
 | `runtimeEnvironment` | advanced | union |
@@ -1432,7 +1411,7 @@ input or environment. Codes do not replace the reported field/path or cause.
 | `invalid_file_scope` | no | Fix DaemonConfig.toolAuthorization.fileScope: use mode home or workspaces, absolute existing root paths without ~ or .. segments (on Windows an X:\ drive path, not UNC or \\?\), unique root ids, and configure it only when the effective mode is auto and agentHome is set. | [guide](#configuration) |
 | `invalid_type` | no | Fix the reported field or construction constraint, then run config check. | [guide](#configuration) |
 | `invalid_value` | no | Fix the reported field or construction constraint, then run config check. | [guide](#configuration) |
-| `invalid_version_policy` | no | Fix the reported runtime version policy field: use exact/prefix specs, end a prefix with ".", remove duplicates, and configure block only from the Host. | [guide](#configuration) |
+| `invalid_version_policy` | no | Fix the reported runtime version policy field: set a valid semver minimumVersion, use exact/prefix specs in block, end a prefix with ".", remove duplicates, and configure block only from the Host. | [guide](#configuration) |
 | `missing_required` | no | Supply the required field at the reported path. | [guide](#configuration) |
 | `not_an_object` | no | Supply a JSON object. | [guide](#configuration) |
 | `protocol_negotiation_failed` | no | Read the HTTP status in the halt. On 404, check the server base URL and that the Host mounts the messages route; otherwise upgrade the server side and the daemons to the same wire protocol major. | [guide](#troubleshooting) |

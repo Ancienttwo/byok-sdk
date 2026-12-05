@@ -4,6 +4,17 @@ This checklist starts after the published 0.48.0 release. Hosts on an earlier
 release first follow the [0.48.0 checklist](host-upgrade-0.48.0.md) and its predecessors.
 AiphaBee follows the [0.49.0 AiphaBee checklist](host-upgrade-0.49.0-aiphabee.md) for the Board > Bot > Thread work (#2707): threads, `bot-turn-outcome.v2`, `K8_FORMAT = 6`, watches, the two-phase connector and per-Bot file scope.
 
+## Runtime minimum versions (#2772)
+
+Runtime version requirements are now minimums (`>= X`), replacing the pinned qualified-version model ([ADR-060](../adr/ADR-060-runtime-minimum-versions.md), superseding ADR-044 §2.2/§2.3 and D3).
+
+- **Policy shape (`DaemonConfig.runtimes.<id>.versionPolicy` and adapter `versionPolicy` options).** Replace `{ qualifiedVersion, unqualified, allow?, warn?, block? }` with `{ minimumVersion, block? }` (`minimumVersion` must be a valid semver string; `block` remains Host-only). Unknown or legacy keys (`qualifiedVersion`, `unqualified`, `allow`, `warn`) are rejected by `config check` and adapter construction with `invalid_version_policy`.
+- **Verdict and observation shape.** `RuntimeVersionVerdict` is `{ state: 'allow', minimumVersion } | { state: 'block', minimumVersion, matched }` (where `matched` is the Host block spec, `'<minimumVersion'`, or `'unreadable'`). Remove branches for `versionVerdict.state === 'warn'`, `RuntimeObservation.qualifiedVersion`, and `runtime_version_unqualified` advisories.
+- **Below-minimum detection refusal and required upgrade advice.** Any installed CLI strictly below `minimumVersion` now reports `detect()` as `{ kind: 'refused', reason: 'version_unsupported', unsupportedVersion: { installedVersion, requiredVersion: minimumVersion } }` with `upgrade: { state: 'required', installedVersion?, minimumVersion, command }` and maps to `runtimeUnavailable.cause: 'version_blocked'` (`retryable: false`). Remove handling for the removed `upgrade.state === 'available'` and `upgrade.qualifiedVersion` fields (use `upgrade.minimumVersion`).
+- **Managed upgrades.** `upgradeRuntime` for managed runtimes (`claude`, `codex`, `dsh`, `opencode`) now installs npm `latest` and publishes atomically only when the probed version is `>= minimumVersion`.
+- **Wire discovery projection.** Current daemons project `HarnessInfo.versionPolicy` as `{ state: 'allow' | 'block', minimumVersion }`. Read `minimumVersion` on wire v8 (`state: 'warn'` and `qualifiedVersion?` remain accepted only on the v8 decoder for 0.45.0–0.48.0 peers until wire v9 removes them).
+- **Desktop Host projection.** `examples/desktop-bot-app/src/host/settings` `RuntimeView` drops `qualifiedVersion` and `verdict: 'warn'`, exposing `verdict?: 'allow' | 'block'`, `minimumVersion?: string`, and `unsupportedVersion`.
+
 ## OAR 0.142.0 (#2660)
 
 - Remove `allowPrintMode` from `AgyAdapter.accountUsage()` and `RuntimeAdapter.accountUsage()` calls and from `runtimes.usage` control requests. Use `RuntimeReadOptions` where code named `RuntimeAccountUsageOptions`. Antigravity quota reads no longer need an opt-in, and `print_mode_disabled` is no longer returned. The SDK-owned reader first runs `agy models`. It returns `reauth_required` when agy reports a signed-out account, and runs `/usage` only after a confirmed login. A `runtimes.usage` request that still sends `allowPrintMode` fails with `bad_request`. agy runs in the SDK-owned home, so these commands do not start the stdio MCP servers in the user's own `~/.gemini/config/mcp_config.json`.

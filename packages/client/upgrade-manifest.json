@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "49ff366550f267b0d725ce2f0882e719b5583139f6c649dc5945453c35b81a72"
+    "snapshotSha256": "7f93a6a6d6dcc54fe6ba8248ac37e0d079bbcb66db441a565fb61ae702c9dce6"
   },
   "configFields": {
     "status": "tracked",
@@ -679,6 +679,29 @@
         "export:@byok-sdk/client#McpToolsetObservedTools",
         "export:@byok-sdk/client#McpToolsetStatus"
       ]
+    },
+    {
+      "id": "runtime-minimum-versions",
+      "impact": "breaking",
+      "summary": "Runtime version requirements are now minimums (>= X, ADR-060, #2772). RuntimeVersionPolicy becomes { minimumVersion, block? } (Host-only block); RuntimeVersionVerdict becomes { state: 'allow', minimumVersion } | { state: 'block', minimumVersion, matched }; unqualified, allow[], warn[], the warn verdict, RuntimeObservation.qualifiedVersion, runtime_version_unqualified advisories, and RuntimeUpgradeAdvice state 'available' are removed. Versions below minimumVersion are refused in detect() with reason 'version_unsupported', unsupportedVersion, and upgrade advice state 'required'; upgradeRuntime for managed runtimes installs npm latest and refuses to publish below minimumVersion. Wire v8 HarnessInfo.versionPolicy adds optional minimumVersion (current daemons emit { state: 'allow' | 'block', minimumVersion }).",
+      "migration": "docs/releases/host-upgrade-next-minor.md#runtime-minimum-versions-2772",
+      "items": [
+        "export:@byok-sdk/client#RuntimeDetectResult",
+        "export:@byok-sdk/client#RuntimeDetectionRefusalReason",
+        "export:@byok-sdk/client#RuntimeObservation",
+        "export:@byok-sdk/client#RuntimeUpgradeAdvice",
+        "export:@byok-sdk/client#RuntimeVersionPolicy",
+        "export:@byok-sdk/client#RuntimeVersionVerdict",
+        "export:@byok-sdk/client/adapters#RuntimeDetectResult",
+        "export:@byok-sdk/client/adapters#RuntimeDetectionRefusalReason",
+        "export:@byok-sdk/client/adapters#RuntimeObservation",
+        "export:@byok-sdk/core#PresenceHarnessFact",
+        "export:@byok-sdk/protocol#ConnHelloPayload",
+        "export:@byok-sdk/protocol#HarnessInfo",
+        "export:@byok-sdk/protocol#HarnessInventorySchema",
+        "export:@byok-sdk/protocol#PresencePublishRequestSchema",
+        "export:@byok-sdk/protocol#RuntimeVersionPolicyProjectionSchema"
+      ]
     }
   ],
   "changes": [
@@ -699,7 +722,7 @@
       "item": "config:runtimes",
       "change": "changed",
       "before": "optional schema-sha256=553ef9189423bdfc",
-      "after": "optional schema-sha256=750cbf90f48270a7",
+      "after": "optional schema-sha256=37cdcadbe5713afc",
       "entry": "task-scoped-skills-pi-cutover"
     },
     {
@@ -1501,6 +1524,21 @@
       "entry": "task-scoped-skills-runtime-capability"
     },
     {
+      "item": "export:@byok-sdk/client#RuntimeDetectResult",
+      "change": "changed",
+      "entry": "runtime-minimum-versions"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeDetectionRefusalReason",
+      "change": "changed",
+      "entry": "runtime-minimum-versions"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeObservation",
+      "change": "changed",
+      "entry": "runtime-minimum-versions"
+    },
+    {
       "item": "export:@byok-sdk/client#RuntimeOperationManifest",
       "change": "changed",
       "entry": "task-scoped-skills-runtime-manifest"
@@ -1509,6 +1547,21 @@
       "item": "export:@byok-sdk/client#RuntimeOperationStartInput",
       "change": "changed",
       "entry": "task-scoped-skills-runtime-capability"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeUpgradeAdvice",
+      "change": "changed",
+      "entry": "runtime-minimum-versions"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeVersionPolicy",
+      "change": "changed",
+      "entry": "runtime-minimum-versions"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeVersionVerdict",
+      "change": "changed",
+      "entry": "runtime-minimum-versions"
     },
     {
       "item": "export:@byok-sdk/client#SKILL_PROJECTION_INTEGRITY_REASONS",
@@ -1646,6 +1699,21 @@
       "entry": "task-scoped-skills-runtime-capability"
     },
     {
+      "item": "export:@byok-sdk/client/adapters#RuntimeDetectResult",
+      "change": "changed",
+      "entry": "runtime-minimum-versions"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeDetectionRefusalReason",
+      "change": "changed",
+      "entry": "runtime-minimum-versions"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeObservation",
+      "change": "changed",
+      "entry": "runtime-minimum-versions"
+    },
+    {
       "item": "export:@byok-sdk/client/adapters#RuntimeOperationManifest",
       "change": "changed",
       "entry": "task-scoped-skills-runtime-manifest"
@@ -1674,6 +1742,11 @@
       "item": "export:@byok-sdk/client/testing#setWindowsLogonRegistrySource",
       "change": "added",
       "entry": "runtime-environment-test-sources"
+    },
+    {
+      "item": "export:@byok-sdk/core#PresenceHarnessFact",
+      "change": "changed",
+      "entry": "runtime-minimum-versions"
     },
     {
       "item": "export:@byok-sdk/keys/pi-catalog#PI_MODEL_CATALOG_PI_AI_VERSION",
@@ -1706,6 +1779,11 @@
       "entry": "extended-toolset-selection"
     },
     {
+      "item": "export:@byok-sdk/protocol#ConnHelloPayload",
+      "change": "changed",
+      "entry": "runtime-minimum-versions"
+    },
+    {
       "item": "export:@byok-sdk/protocol#DECLINE_CODES",
       "change": "changed",
       "entry": "bot-turn-outcome-v2"
@@ -1731,6 +1809,16 @@
       "entry": "ui-runtime-todo-progress"
     },
     {
+      "item": "export:@byok-sdk/protocol#HarnessInfo",
+      "change": "changed",
+      "entry": "runtime-minimum-versions"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HarnessInventorySchema",
+      "change": "changed",
+      "entry": "runtime-minimum-versions"
+    },
+    {
       "item": "export:@byok-sdk/protocol#HarnessTodoTool",
       "change": "added",
       "entry": "ui-runtime-todo-progress"
@@ -1746,6 +1834,11 @@
       "entry": "bot-turn-outcome-v2"
     },
     {
+      "item": "export:@byok-sdk/protocol#PresencePublishRequestSchema",
+      "change": "changed",
+      "entry": "runtime-minimum-versions"
+    },
+    {
       "item": "export:@byok-sdk/protocol#RESULT_OUTCOME_MAX_BYTES",
       "change": "changed",
       "entry": "bot-turn-outcome-v2"
@@ -1754,6 +1847,11 @@
       "item": "export:@byok-sdk/protocol#RESULT_SCHEMA_MAX_BYTES",
       "change": "changed",
       "entry": "bot-turn-outcome-v2"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#RuntimeVersionPolicyProjectionSchema",
+      "change": "changed",
+      "entry": "runtime-minimum-versions"
     },
     {
       "item": "export:@byok-sdk/protocol#TaskDeclinePayload",

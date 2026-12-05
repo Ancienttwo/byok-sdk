@@ -20,7 +20,7 @@ A user-context bit (the first five) can instead be declared absent: the
 runtime has no such source. The case is then bound to `absent(evidence)`, and
 the evidence must be that bit's entry in the adapter's absent-sources record
 (`<ID>_ABSENT_ISOLATION_SOURCES` in its capability file): a source location in
-the qualified version or an official documentation link. The suite accepts the
+the minimum version or an official documentation link. The suite accepts the
 declaration only when the descriptor advertises the bit, the evidence is
 non-empty and equal to the record entry, and every record entry has its absent
 case. The capability matrix shows such a bit as `yes (no source)`. A bit
@@ -28,7 +28,7 @@ declared `true` with neither a check nor absent evidence fails the suite.
 
 | Case | Checks |
 | --- | --- |
-| `detect.version` | `detect()` is available. The suite reads the version text itself, so a broken adapter parser fails here. It also checks the effective version-policy verdict (allow for the qualified token; warn for an unqualified one where the adapter's default policy warns), and that the `conn.hello`/`presence` projection reduces that verdict to `state` plus `qualifiedVersion` without leaking a local `matched` spec. |
+| `detect.version` | `detect()` is available. The suite reads the version text itself, so a broken adapter parser fails here. It also checks the effective version-policy verdict (`allow` for any version `>= minimumVersion`), and that the `conn.hello`/`presence` projection reduces that verdict to `{ state: 'allow', minimumVersion }` without leaking a local `matched` spec. |
 | `detect.auth.*` | Runtimes that inspect local auth report `authPresent` for the credential sources they support. dsh and agy omit `authPresent` and detect without calling the embedded Host's `resolveKey`. |
 | `mcp.submitResult` | A Host MCP server's `submit_result` call reaches the server, including through deferred-tool search (Claude `ToolSearch`, Grok `search_tool`/`use_tool`). |
 | `instructions.project` | The project instruction file (AGENTS.md, or CLAUDE.md for Claude) reaches the model. |
@@ -46,8 +46,8 @@ runs it through the same local admission as a real offer, and asserts that
 and `runtimeUnavailable.cause: 'version_blocked'`, retryable false, without
 calling `prepare()` or `start()`. Real runtimes are never deliberately
 blocked; the fixture is the only exercise of that path. A policy block is
-admission-only: a nightly `latest` verdict of `warn` or `block` changes the
-reported verdict, not the suite's pass/fail rule.
+admission-only: any `latest` CLI `>= minimumVersion` receives an `allow`
+verdict without a notice.
 
 Declared hosts carry their reason in the adapter file. Grok syncs its
 workspace and bundles with `cli-chat-proxy.grok.com` during a turn, whatever
@@ -65,7 +65,7 @@ dsh adds three cases of its own in `dsh.contract.ts`:
   ([#1269](https://github.com/Ancienttwo/byok-sdk/issues/1269)).
 
 OpenCode runs as two legs, `opencode1` (`opencode-ai` at `CONTRACT_OPENCODE_V1_VERSION`)
-and `opencode2` (`@opencode/cli` at `QUALIFIED_OPENCODE_VERSION`), through the
+and `opencode2` (`@opencode/cli` at `MINIMUM_OPENCODE_VERSION`), through the
 shared plan in `opencode-contract.ts`. OpenCode reads its provider table from
 `$XDG_CONFIG_HOME/opencode/opencode.json`, so each turn writes a custom
 OpenAI-compatible provider that points at the loopback model. The adapter
@@ -75,9 +75,9 @@ guarantee, and reports no `authPresent`, so those cases are skipped with that
 reason. The remaining shared checks are `detect.version`, `instructions.project`
 and egress. OpenCode also has four cases of its own in `opencode-contract.ts`: `opencode.resume` (the same native session continues with its history; a different workspace is refused), `opencode.permission` (a shell command under `permission.bash: ask` is refused and does not run), `opencode.cancel` (interrupting a running shell tool ends the turn and the tool process) and `opencode.dispose` (no OpenCode `acp` or `serve --service` process survives the close). The Windows legs run in CI job `opencode-real-windows`. The 1.x line
 installs the configured provider package from `registry.npmjs.org` on first
-use, which its leg declares as an egress host. The v1 version is not the
-adapter's qualified version, so its leg expects the unqualified-version
-advisory.
+use, which its leg declares as an egress host. Because v1 is below the default
+v2 minimum (`2.3.0`), the `opencode1` leg supplies a Host `versionPolicy` with
+`minimumVersion: CONTRACT_OPENCODE_V1_VERSION`.
 
 ### OpenCode native free-model canary
 
@@ -121,16 +121,15 @@ prerelease (`0.2.1-rc.5`) as an exact version.
 ## Runs
 
 - **PR CI** (`ci.yml` job `runtime-contract`, selected by
-  `scripts/ci/select-impact.mjs`): one leg per adapter, at the qualified
-  versions. Each qualified version comes from the adapter's constant:
-  `QUALIFIED_CODEX_VERSION`, `QUALIFIED_GROK_VERSION`,
-  `QUALIFIED_DSH_VERSION`, or
-  `QUALIFIED_CLAUDE_VERSION`. Pi has no
-  separate constant: it is bundled, and its version is
-  `byok.piRuntimePin`. Claude and Codex follow the `accepted` pins in the
-  vendored OAR `.github/runtime-versions.json` on every OAR upgrade.
-  `check:version-authority` enforces the match. These loopback legs exercise
-  the SDK-owned behavior and isolation on top of the OAR native adapters.
+  `scripts/ci/select-impact.mjs`): one leg per adapter, at the minimum
+  versions (`minimum` mode). Each minimum version comes from the adapter's constant:
+  `MINIMUM_AGY_VERSION`, `MINIMUM_CLAUDE_VERSION`, `MINIMUM_CODEX_VERSION`,
+  `MINIMUM_DSH_VERSION`, `MINIMUM_GROK_VERSION`, or `MINIMUM_OPENCODE_VERSION`.
+  Pi's `MINIMUM_PI_VERSION` is bundled from `byok.piRuntimePin`.
+  `check:version-authority` enforces that each SDK minimum is `>=` the mapped
+  `accepted` or `minimum` entry in the vendored OAR `.github/runtime-versions.json`.
+  These loopback legs exercise the SDK-owned behavior and isolation on top of
+  the OAR native adapters.
 - **Nightly** (`runtime-contract-nightly.yml`, also `workflow_dispatch`): the
   same suite against each CLI's latest release. A failure comments on one open
   tracking issue, or creates it. Pi's leg reports every case as skipped,
@@ -152,13 +151,13 @@ prerelease (`0.2.1-rc.5`) as an exact version.
   `packages/client/src/__tests__/runtime-contract-harness.test.ts` in
   `bun run test`.
 
-`scripts/ci/runtime-contract-install.mjs <runtime> <qualified|latest>` installs
+`scripts/ci/runtime-contract-install.mjs <runtime> <minimum|latest>` installs
 a CLI and passes its path to the suite.
 
 To run locally, from `packages/client` after `bun run build`:
 
 ```sh
-BYOK_RUNTIME_CONTRACT=qualified BYOK_CONTRACT_CODEX_BIN=/abs/path/to/codex \
+BYOK_RUNTIME_CONTRACT=minimum BYOK_CONTRACT_CODEX_BIN=/abs/path/to/codex \
   bun run test:runtime-contract -- src/__tests__/runtime-contract/codex.contract.ts
 ```
 

@@ -5717,7 +5717,6 @@ export interface RuntimeObservation {
     version?: string;
     unsupportedVersion?: RuntimeUnsupportedVersion;
     upgrade?: RuntimeUpgradeAdvice;
-    qualifiedVersion?: string;
     versionVerdict?: RuntimeVersionVerdict;
     versionChange?: RuntimeVersionChange;
     executablePath?: string;
@@ -5943,7 +5942,7 @@ export { SUGGESTED_RUNTIME_VERSIONS_URL, suggestedRuntimeVersions, parseSuggeste
 export declare function checkSuggestedRuntimeVersion(runtimeId: string, installedVersion: string | undefined, manifest?: SuggestedRuntimeVersionsManifest): SuggestedRuntimeVersionAdvice | null;
 // support
 interface RuntimeRelease {
-    readonly qualifiedVersion: string;
+    readonly minimumVersion: string;
     readonly token: (output: string) => string | undefined;
 }
 // support
@@ -5966,14 +5965,14 @@ declare const RUNTIME_RELEASES: {
     };
     readonly agy: {
         readonly kind: 'vendor';
-        readonly qualifiedVersion: "1.5.22";
+        readonly minimumVersion: "1.5.22";
         readonly token: typeof agyVersionToken;
         readonly command: 'agy update';
         readonly reason: 'Use the Antigravity vendor installer to update the standalone CLI.';
     };
     readonly grok: {
         readonly kind: 'vendor';
-        readonly qualifiedVersion: "1.0.100";
+        readonly minimumVersion: "1.0.100";
         readonly token: typeof grokVersionToken;
         readonly command: 'npm install -g @xai-official/grok';
         readonly reason: 'The Grok installer writes to the user’s global Grok directory.';
@@ -5981,10 +5980,9 @@ declare const RUNTIME_RELEASES: {
 };
 export type UpgradeableRuntimeId = keyof typeof RUNTIME_RELEASES;
 export interface RuntimeUpgradeAdvice {
-    readonly state: 'required' | 'available';
+    readonly state: 'required';
     readonly installedVersion?: string;
-    readonly qualifiedVersion: string;
-    readonly minimumVersion?: string;
+    readonly minimumVersion: string;
     readonly command: string;
 }
 export declare function projectRuntimeObservationWithUpgrade(descriptor: RuntimeAdapterDescriptor, detected: RuntimeDetectResult): RuntimeObservation;
@@ -6363,23 +6361,15 @@ export type RuntimeVersionSpec = {
     readonly prefix: string;
 };
 export interface RuntimeVersionPolicy {
-    readonly qualifiedVersion: string;
-    readonly unqualified: 'allow' | 'warn' | 'block';
-    readonly allow?: readonly RuntimeVersionSpec[];
-    readonly warn?: readonly RuntimeVersionSpec[];
+    readonly minimumVersion: string;
     readonly block?: readonly RuntimeVersionSpec[];
 }
 export type RuntimeVersionVerdict = {
     readonly state: 'allow';
-    readonly qualifiedVersion: string;
-    readonly matched?: string;
-} | {
-    readonly state: 'warn';
-    readonly qualifiedVersion: string;
-    readonly matched?: string;
+    readonly minimumVersion: string;
 } | {
     readonly state: 'block';
-    readonly qualifiedVersion: string;
+    readonly minimumVersion: string;
     readonly matched: string;
 };
 export type RuntimeExecutableSource = 'config' | 'path' | 'env' | 'managed';
@@ -6399,17 +6389,17 @@ export type RuntimeDetectResult = {
     readonly kind: Exclude<typeof RUNTIME_DETECTION_FAILURE_KINDS[number], 'refused'>;
 } | {
     readonly kind: 'refused';
-    readonly reason: Exclude<RuntimeDetectionRefusalReason, 'runtime_environment_unavailable' | 'acp_unavailable'>;
+    readonly reason: Exclude<RuntimeDetectionRefusalReason, 'runtime_environment_unavailable' | 'version_unsupported'>;
 } | {
     readonly kind: 'refused';
-    readonly reason: 'acp_unavailable';
+    readonly reason: 'version_unsupported';
     readonly unsupportedVersion?: RuntimeUnsupportedVersion;
 } | {
     readonly kind: 'refused';
     readonly reason: 'runtime_environment_unavailable';
     readonly code: ServiceEnvironmentUnavailableCode;
 };
-export type RuntimeDetectionRefusalReason = 'app_server_unavailable' | 'acp_unavailable' | 'platform_unsupported' | 'runtime_environment_unavailable' | 'agent_user_context_unavailable';
+export type RuntimeDetectionRefusalReason = 'app_server_unavailable' | 'acp_unavailable' | 'platform_unsupported' | 'runtime_environment_unavailable' | 'agent_user_context_unavailable' | 'version_unsupported';
 export interface RuntimeIsolationCapabilities {
     readonly userInstructions: boolean;
     readonly userOutputStyle: boolean;

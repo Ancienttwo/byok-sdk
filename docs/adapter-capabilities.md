@@ -47,7 +47,7 @@ checks the running model's image support before delivery.
 <!-- generated:capability-matrix:start -->
 | Capability | Wire field | agy | Claude | Codex | dsh | Grok | Cursor | OpenCode | Pi | Pi (`durableLane`) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Qualified version (PR CI) | — | `1.5.22` | `2.1.336` | `0.174.0` | `0.2.2-rc.1` | `1.0.100` | `unqualified (fake-CLI)` | `2.3.0` | `1.8.0` | `1.8.0` |
+| Minimum version | — | `1.5.22` | `2.1.336` | `0.174.0` | `0.2.2-rc.1` | `1.0.100` | `none (fake-CLI)` | `2.3.0` | `1.8.0` | `1.8.0` |
 | Resume a known native session | `resume` | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | Redirect the active turn | `steer` | yes | no | yes | yes | no | no | no | yes | no |
 | Image input declared by descriptor | `images` | no | no | no | no | no | no | no | yes | no |
@@ -175,11 +175,12 @@ tool, and no surviving OpenCode process after close. These passed on macOS
 arm64 and Windows x64; the Windows legs run in CI (`opencode-real-windows`).
 See the [2.3.0 evidence](researches/2026-11-13-opencode-2.3.0-qualification.md)
 and [earlier platform evidence](researches/2026-11-09-opencode-platform-qualification.md).
-The compatibility floors are v1 1.18.35 and v2 2.0.26. The
-default version policy qualifies `2.3.0` and warns on any other accepted
-version (`OPENCODE_VERSION_POLICY`, `unqualified: 'warn'`); only a Host may
-declare `block`. Unrecognized, below-floor and prerelease tokens still fail the
-executable compatibility gate.
+The native ACP compatibility floors are v1 1.18.35 and v2 2.0.26. The
+default version policy requires `2.3.0` or later (`OPENCODE_VERSION_POLICY`,
+`minimumVersion: '2.3.0'`); versions below the minimum are refused as
+`version_unsupported` with required upgrade advice, versions `>= 2.3.0` are
+allowed without a warning, and only a Host may declare `block`. Unrecognized
+tokens still fail the executable compatibility gate.
 
 Cleanup scope is SDK-owned state only: the owned processes and SDK scratch.
 OpenCode's native session files are outside the SDK cleanup scope, and the

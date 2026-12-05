@@ -55,8 +55,9 @@ import { upgradeRuntime } from '@byok-sdk/client';
 const result = await upgradeRuntime({ installRoot, runtimeId: 'codex' });
 ```
 
-The SDK stages the exact qualified Claude, Codex, DSH, or OpenCode v2 release
-and publishes it after the version and liveness checks. For AGY and Grok,
+The SDK stages the npm `latest` Claude, Codex, DSH, or OpenCode v2 release
+and publishes it after verifying the probed version is `>= minimumVersion` and
+passes liveness checks. For AGY and Grok,
 the result gives the vendor command and reason. Pi ships with the SDK. See
 [the Host upgrade checklist](../../docs/releases/host-upgrade-0.45.0.md#managed-runtime-upgrades).
 
@@ -445,12 +446,12 @@ task's `auto | all` mode and the runtime's own guardrails:
   the user's own MCP configuration. Claude starts with
   `--dangerously-skip-permissions`.
 - Codex: the selected servers go in the `thread/start` or `thread/resume`
-  config (`mcp_servers`, as OAR `mcpServers`), next to the user's `config.toml`. Codex is qualified against 0.174.0, needs
+  config (`mcp_servers`, as OAR `mcpServers`), next to the user's `config.toml`. Codex requires 0.174.0 or later (`MINIMUM_CODEX_VERSION`), needs
   app-server support and uses `approval_policy=never` with sandbox
   `danger-full-access` by default (`DaemonConfig.codexSandbox`). Detection
-  refuses an unavailable app-server. It never refuses a version: an
-  auto-updated Codex is admitted with a `warn` version verdict, shown by
-  `byok-agent runtimes`.
+  refuses an unavailable app-server or a version below the minimum (`version_unsupported`
+  with required upgrade advice). Any version `>= 0.174.0` is admitted with an
+  `allow` verdict unless matched by a Host `block`.
 - Pi: before admission, the daemon starts each projected server and reads its
   own `tools/list` answer. Pi registers one tool per observed tool.
 
@@ -1043,7 +1044,7 @@ Write an absolute-path JSON file with mode `0600` (its contexts are bearer secre
 byok-agent team relay dev --bindings /absolute/private-bindings.json --codex-bin /absolute/codex --max-notifications 2 --config /absolute/agent.json
 ```
 
-POSIX only. `codex-cli 0.174.0` is the qualified native queue version; another
+POSIX only. `codex-cli 0.174.0` is the minimum native queue version; an older
 version prints a warning and continues. Endpoints must be explicit loopback `ws://127.0.0.1:<port>` /
 `ws://[::1]:<port>` or `unix:///absolute/socket`. No remote server discovery. Loopback app-server queue endpoints trust local
 processes; the relay does not add authentication to the native Codex endpoint.
