@@ -4,7 +4,7 @@ import { errorText, restartSeconds } from "./statusCopy.ts";
 import { ByokShell } from "byok-nsh-adapter";
 import { appInfo, batch, resource, setColorScheme, signal, untracked } from "nsh";
 import type { WindowRef } from "nsh/desktop";
-import type { BotConnectorsView, BotResourcesView, SaveBotParams } from "../../src/bridge/domains/bot.ts";
+import type { BotConnectorsView, BotConnectorView, BotResourcesView, SaveBotParams } from "../../src/bridge/domains/bot.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { BotProfile, ReportRead } from "../../src/host/store/types.ts";
 import type { BotView, ConversationItem, ThreadView } from "../../src/host/conversation/view.ts";
@@ -95,7 +95,6 @@ const dreamingSavingSignal = signal(false);
 const routinesReloadSignal = signal(0);
 const autonomyReloadSignal = signal(0);
 const resourcesReloadSignal = signal(0);
-const connectorsReloadSignal = signal(0);
 const roomsReloadSignal = signal(0);
 const roomRereadSignal = signal(0);
 let roomRereadTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1618,40 +1617,14 @@ export function reloadBotResources(): void {
   resourcesReloadSignal.update((n) => n + 1);
 }
 
-/**
- * Profile › Connectors (ADR-059 D14): the selected Bot's switch for each device-wide connector, read while the Profile tab
- * shows, and again on each Host state hint (a connect or disconnect in Settings) and after a switch.
- */
-export const botConnectors = resource(
-  () => {
-    const botId = selectedBotId();
-    return hostReady() && routeSignal().mode === "bots" && inspector() === "profile" && botId !== null
-      ? { botId, tick: stateHintCount() + connectorsReloadSignal() }
-      : false;
-  },
-  async (source) => ({ botId: source.botId, view: await bridge.call("bot.connectors", { botId: source.botId }) }),
-);
-
-/** The selected Bot's connectors when the last read is its own. */
-export function selectedBotConnectors(): BotConnectorsView | undefined {
-  const read = botConnectors();
-  return read !== undefined && read.botId === selectedBotId() ? read.view : undefined;
+/** The Bot's switch for each device-wide connector (`bot.connectors`, ADR-059 D14); a Bot not created yet has all off. */
+export function readBotConnectors(botId: string): Promise<BotConnectorsView> {
+  return bridge.call("bot.connectors", { botId });
 }
 
-/** Reads `bot.connectors` again (Retry). */
-export function reloadBotConnectors(): void {
-  connectorsReloadSignal.update((n) => n + 1);
-}
-
-/** Turns one connector on or off for the Bot (`bot.setConnector`); the Host's answer replaces the shown switches. */
-export async function setBotConnector(botId: string, connector: BotConnectorsView["connectors"][number]["id"], enabled: boolean): Promise<void> {
-  try {
-    const view = await bridge.call("bot.setConnector", { botId, connector, enabled });
-    if (selectedBotId() === botId) botConnectors.mutate({ botId, view });
-  } catch (error) {
-    reloadBotConnectors();
-    throw error;
-  }
+/** Turns one connector on or off for a saved Bot (`bot.setConnector`). */
+export function setBotConnector(botId: string, connector: BotConnectorView["id"], enabled: boolean): Promise<BotConnectorsView> {
+  return bridge.call("bot.setConnector", { botId, connector, enabled });
 }
 
 /** A refused resource change: its code selects the copy. */

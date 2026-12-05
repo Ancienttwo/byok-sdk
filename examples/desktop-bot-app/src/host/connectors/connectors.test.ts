@@ -25,7 +25,9 @@ describe('Bot connector switches (ADR-059 D14)', () => {
     s.archiveBot('b');
     expect(s.connectorBots('cloudflare')).toEqual([]);
     expect(() => s.setBotConnector('b', 'cloudflare', true)).toThrow('Bot b is archived');
-    expect(() => s.botConnectors('nobody')).toThrow('Unknown Bot nobody');
+    expect(s.botConnectors('not-created-yet')).toEqual([]);
+    expect(() => s.botConnectors('b')).toThrow('Bot b is archived');
+    expect(() => s.setBotConnector('nobody', 'cloudflare', true)).toThrow('Unknown Bot nobody');
     s.close();
   });
 

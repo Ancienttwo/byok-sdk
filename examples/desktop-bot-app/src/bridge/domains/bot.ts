@@ -49,7 +49,7 @@ export interface BotResourcesView {
 }
 
 /**
- * One device-wide connection as a Bot's Profile shows it (ADR-059 D14). The owner connects it once in Settings ›
+ * One device-wide connection as the Bot sheet shows it (ADR-059 D14). The owner connects it once in Settings ›
  * Connectors; `enabled` is this Bot's switch. A Bot that is off gets no guidance or action for it.
  */
 export interface BotConnectorView {
@@ -111,7 +111,10 @@ export interface BotMethods {
   'bot.removeResource': { params: { botId: string; resourceId: string }; result: null };
   /** Lets the Bot edit a linked folder (`write`) or only read it. */
   'bot.setFolderAccess': { params: { botId: string; resourceId: string; access: 'read' | 'write' }; result: null };
-  /** ADR-059 D14: the connectors and this Bot's switches (Profile › Connectors). An unknown or archived Bot is refused. */
+  /**
+   * ADR-059 D14: the connectors and this Bot's switches (the Bot sheet's Tools tab). A Bot not created yet has every
+   * switch off; an archived Bot is refused.
+   */
   'bot.connectors': { params: { botId: string }; result: BotConnectorsView };
   /**
    * Turns one connector on or off for the Bot from its next Turn. Turning one on needs the device-wide connection

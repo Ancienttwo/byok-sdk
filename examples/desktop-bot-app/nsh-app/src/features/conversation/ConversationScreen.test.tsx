@@ -1035,7 +1035,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.waitFor("text:Selected by Bot a");
   });
 
-  test("Tools: a model without MCP or skills support has a disabled tab and an explanation", async () => {
+  test("Tools: a model without MCP or skills support still opens Tools for its connectors, and each section says what it can't take", async () => {
     const calls: Call[] = [];
     const app = await openConversation(conversationShell(calls, (params) => ({
       ...snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [] }),
@@ -1044,8 +1044,11 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-bot-a");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    expect(app.accessibility("id:conv-profile-tab-tools")?.disabled).toBe(true);
-    expect(app.shows("id:conv-profile-tools-off")).toBe(true);
+    expect(app.enabled("id:conv-profile-tab-tools")).toBe(true);
+    await app.press("id:conv-profile-tab-tools");
+    await app.waitFor("id:conv-profile-connectors");
+    expect(app.shows("id:conv-profile-toolsets-unsupported")).toBe(true);
+    expect(app.shows("id:conv-profile-skills-unsupported")).toBe(true);
   });
 
   test("Tools: a model that takes skills but no toolsets says so in the Toolsets section", async () => {

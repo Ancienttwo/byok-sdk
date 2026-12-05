@@ -1050,9 +1050,13 @@ export class HostStore {
     });
   }
 
-  /** The connectors the owner turned on for one Bot. An unknown or archived Bot is refused. */
+  /**
+   * The connectors the owner turned on for one Bot. A Bot not created yet has none (the Bot sheet of a new Bot reads it);
+   * an archived Bot is refused.
+   */
   botConnectors(botId: string): BotConnector[] {
-    this.requireBot(botId);
+    const row = this.db.prepare(`SELECT archived FROM bots WHERE id = ?`).get(botId) as { archived: number } | undefined;
+    if (row?.archived === 1) throw new StoreConflictError(`Bot ${botId} is archived`);
     return this.connectorRows(botId);
   }
 

@@ -1,7 +1,7 @@
 /**
- * A Bot's connector switches (ADR-059 D14). A connection is device-wide and made once in Settings › Connectors; a Bot's
- * Profile only turns each connector on or off for that Bot. The Host store keeps the switches, K8 reads them with the
- * watch facts, so a Bot that is off gets no guidance, no `watch_*` branch and no `cloudflare_put_secret` from its next Turn.
+ * A Bot's connector switches (ADR-059 D14). A connection is device-wide and made once in Settings › Connectors; the Bot
+ * sheet (Edit Bot › Tools) only turns each connector on or off for that Bot. The Host store keeps the switches, K8 reads
+ * them with the watch facts, so a Bot that is off gets no guidance, no `watch_*` branch and no `cloudflare_put_secret` from its next Turn.
  */
 import type { BotConnectorsView } from '../../bridge/domains/bot.ts';
 import { BridgeError } from '../../bridge/protocol.ts';

@@ -275,7 +275,7 @@ Written before the Bot sheet implementation. New Bot and Edit open one modal she
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
 | Sheet opens and closes (`conv-profile`; Cancel `conv-profile-cancel`, close `conv-profile-close`, Escape) | `nsh/base` `Dialog` with `animation={dialogAnimation()}` (`"slide"`), `bg-foreground/30` backdrop; the backdrop does not dismiss it, so a stray click keeps the edits; Escape and close are refused while a save or archive runs (`dismissible={!command.busy()}`). Focus starts on the close button (so Escape reaches the sheet; Tab moves on to the tabs and Name); the conversation stays mounted under the sheet | `dialogAnimation()` resolves to `"none"`: the sheet appears and leaves at once |
-| Tab switch (`conv-profile-tab-profile` / `-memory` / `-tools`) | Full-width `Tabs` (each `Tab grow`) with the native sliding `bg-segmented-thumb` indicator and `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`); the body swaps via instant `<If>`; Tools is disabled while the agent takes neither toolsets nor skills (`conv-profile-tools-off` says why) | `motion-reduce:transition-none` on label color; selection stays explicit via `accessibilityState={{ selected }}` and the semibold label |
+| Tab switch (`conv-profile-tab-profile` / `-memory` / `-tools`) | Full-width `Tabs` (each `Tab grow`) with the native sliding `bg-segmented-thumb` indicator and `MOTION_CLASSES.interactiveColor` (`duration-100 ease-out`); the body swaps via instant `<If>`; Tools opens for every agent (its Connectors apply to all), and a Toolsets or Skills section the agent cannot take says so | `motion-reduce:transition-none` on label color; selection stays explicit via `accessibilityState={{ selected }}` and the semibold label |
 | Body scrolling vs. footer (`conv-profile-body`, `conv-profile-footer`) | Only the `Scroll` body moves; the footer (New: `conv-profile-later` note, Cancel, Create Bot; Edit: `conv-profile-archive` "Archive Bot…" (`dangerGhost`), Cancel, Done) and a save error (`conv-profile-error`, `role="alert"`) stay in place on every tab | No animation either way |
 | Start from (`conv-profile-start`) and Agent (`conv-profile-model`) pickers | `Select` popup with `MOTION_CLASSES.popupTransition` + `popupStarting` / `popupEnding` (`duration-150` fade/scale); the Agent list has two muted section headers (`groupClass`): "Uses your existing sign-in" then "Uses your API keys"; each item reads `label · glyph status` from `runtimeStatus.ts`; signed-out, blocked, can't-run and unchecked-by-the-last-read items are disabled (`disabled:opacity-40`), not-installed ones are left out. A preset fills Role and Persona at once | `motion-reduce:transition-none`: the popup opens and closes immediately; status stays explicit in text and glyph |
 | Agent check (`conv-profile-check-again`) and notices (`conv-profile-model-status`, `conv-profile-model-signin`, `conv-profile-no-agent`) | `Button loading` while `settings.device` reads; status `Badge` (tone + glyph + label) and guidance swap in via instant `<If>` | Spinner stops under `motion-reduce:`; text and glyph stay |
@@ -618,14 +618,16 @@ the app's name comes from `brand.productName` (`%{product}`).
   tools; more: each server's tools under its name), with how many and when (`observedTools`, #2704). It says what the
   servers listed, not whether the toolset is ready, so it never changes the status. Before a task uses the toolset, and
   after its definition changes, it says the list appears once a task uses it.
-- **Connectors** (ADR-059 D14, owner 2026-12-05): a service is connected once for the device here, never in a Bot's
-  Profile. One section per connector; Cloudflare holds the usage disclaimer under its title, then the connect card (or
+- **Connectors** (ADR-059 D14, owner 2026-12-05): a service is connected once for the device here, never per Bot. One section per connector; Cloudflare holds the usage disclaimer under its title, then the connect card (or
   the connected Worker with the Editor token, Refresh, Rotate inbox key and Disconnect), Data keys, Cloudflare usage and
   Events and watches: every Bot's watches, each naming its Bot, with Pause/Resume and a two-step Remove. The page reads
-  `watch.view` on entry and on each Host state hint only. Profile › Workspace › Connectors (`BotConnectors.tsx`) shows
-  each connector as one `Switch` for that Bot (`bot.setConnector`, from the Bot's next Turn) with a line on what On and
-  Off mean; a connector that is not connected shows "Not connected" and "Connect in Settings" instead of a switch, and a
-  switch that is off over existing watches says they keep reporting until paused or removed here.
+  `watch.view` on entry and on each Host state hint only. The per-Bot switch lives in the Bot sheet, not the right
+  panel (owner 2026-12-05: Profile stays light): Edit Bot › Tools › Connectors (`BotConnectorsPanel.tsx`, first section
+  of the tab) reads `bot.connectors` when Tools opens and shows each connector as one `Switch` with a line on what On and
+  Off mean. A switch is a draft like the toolset ticks: Save sends `bot.save`, then `bot.setConnector` for each changed
+  switch (so a new Bot exists first), from the Bot's next Turn. A connector that is not connected shows "Not connected"
+  and "Connect in Settings" (leaves the sheet) instead of a switch, and a switch that is off over existing watches says
+  they keep reporting until paused or removed here.
 - **Updates**: one section, This version (version, update status and its actions, Check for updates), with the
   snapshot note under it.
 - **Recovery**: informational. Settings is only reachable while the app runs, and Restore and Start fresh act only while

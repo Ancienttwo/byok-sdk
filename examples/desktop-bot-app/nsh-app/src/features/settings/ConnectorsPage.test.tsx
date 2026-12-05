@@ -93,11 +93,14 @@ async function openConnectors(modules: ReturnType<typeof watchShell>) {
   return app;
 }
 
-async function openProfile(modules: ReturnType<typeof watchShell>) {
+/** Opens the selected Bot's sheet (Edit Bot…) on its Tools tab. */
+async function openSheetTools(modules: ReturnType<typeof watchShell>) {
   const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules });
   await app.waitFor(`id:conv-bot-${BOT.id}`);
   await app.press(`id:conv-bot-${BOT.id}`);
-  await app.keyboard.press("mod+alt+2");
+  await app.press("id:conv-more");
+  await app.press("id:conv-edit-profile");
+  await app.press("id:conv-profile-tab-tools");
   return app;
 }
 
@@ -277,51 +280,66 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
   });
 });
 
-describe("Profile › Connectors (ADR-059 D14)", () => {
+describe("Edit Bot › Tools › Connectors (ADR-059 D14)", () => {
   const connectors = (connection: string, enabled: boolean, watches = 0) => ({ connectors: [{ id: "cloudflare", connection, enabled, watches }] });
 
-  test("a connected Cloudflare is one switch for this Bot; the press sends bot.setConnector and the Host's answer shows", async () => {
+  test("a connected Cloudflare is one switch in the Bot sheet; Done saves the Bot, then sends bot.setConnector", async () => {
     const calls: Call[] = [];
-    let current = connectors("connected", false, 2);
-    const app = await openProfile(
-      watchShell(calls, () => view(), (method, params) => {
-        if (method === "bot.connectors") return current;
-        if (method === "bot.setConnector") {
-          current = connectors("connected", params.enabled, 2);
-          return current;
-        }
-        return null;
-      }),
+    const app = await openSheetTools(
+      watchShell(calls, () => view(), (method) => (method === "bot.connectors" ? connectors("connected", false, 2) : null)),
     );
-    await app.waitFor("id:inspector-connector-cloudflare-switch");
-    expect(app.shows("id:watches-section")).toBe(false);
-    expect(app.accessibility("id:inspector-connector-cloudflare-switch")?.checked).toBe("false");
+    await app.waitFor("id:conv-connector-cloudflare-switch");
+    expect(calls.filter((call) => call.method === "bot.connectors")).toEqual([{ method: "bot.connectors", params: { botId: BOT.id } }]);
+    expect(app.accessibility("id:conv-connector-cloudflare-switch")?.checked).toBe("false");
     expect(app.shows("text:Its 2 watches keep reporting. Pause or remove them in Settings › Connectors.")).toBe(true);
-    await app.press("id:inspector-connector-cloudflare-switch");
-    await app.waitUntil(() => app.accessibility("id:inspector-connector-cloudflare-switch")?.checked === "true");
-    expect(calls.filter((call) => call.method === "bot.setConnector")).toEqual([
-      { method: "bot.setConnector", params: { botId: BOT.id, connector: "cloudflare", enabled: true } },
-    ]);
-    expect(app.shows("id:inspector-connector-cloudflare-watches")).toBe(false);
-    // Profile never reads the device-wide connection page.
+    await app.press("id:conv-connector-cloudflare-switch");
+    await app.waitUntil(() => app.accessibility("id:conv-connector-cloudflare-switch")?.checked === "true");
+    expect(app.shows("id:conv-connector-cloudflare-watches")).toBe(false);
+    // The switch is a draft until Done.
+    expect(calls.some((call) => call.method === "bot.setConnector")).toBe(false);
+    await app.press("id:conv-profile-save");
+    await app.waitUntil(() => !app.shows("id:conv-profile"));
+    const order = calls.filter((call) => call.method === "bot.save" || call.method === "bot.setConnector");
+    expect(order.map((call) => call.method)).toEqual(["bot.save", "bot.setConnector"]);
+    expect(order[1].params).toEqual({ botId: BOT.id, connector: "cloudflare", enabled: true });
+    // The right-panel Profile stays light: no connector switches there, and nothing reads the device-wide connection.
+    await app.keyboard.press("mod+alt+2");
+    await app.waitFor("id:inspector-workspace");
+    expect(app.shows("id:conv-connector-cloudflare-switch")).toBe(false);
     expect(calls.some((call) => call.method === "watch.view")).toBe(false);
   });
 
-  test("a Cloudflare that is not connected has no switch, and Connect opens Settings › Connectors", async () => {
+  test("a switch put back before Done sends nothing", async () => {
     const calls: Call[] = [];
-    const app = await openProfile(
+    const app = await openSheetTools(
+      watchShell(calls, () => view(), (method) => (method === "bot.connectors" ? connectors("connected", true) : null)),
+    );
+    await app.waitFor("id:conv-connector-cloudflare-switch");
+    await app.press("id:conv-connector-cloudflare-switch");
+    await app.waitUntil(() => app.accessibility("id:conv-connector-cloudflare-switch")?.checked === "false");
+    await app.press("id:conv-connector-cloudflare-switch");
+    await app.waitUntil(() => app.accessibility("id:conv-connector-cloudflare-switch")?.checked === "true");
+    await app.press("id:conv-profile-save");
+    await app.waitUntil(() => !app.shows("id:conv-profile"));
+    expect(calls.some((call) => call.method === "bot.setConnector")).toBe(false);
+  });
+
+  test("a Cloudflare that is not connected has no switch, and Connect leaves the sheet for Settings › Connectors", async () => {
+    const calls: Call[] = [];
+    const app = await openSheetTools(
       watchShell(calls, () => view(), (method) => (method === "bot.connectors" ? connectors("none", false) : null)),
     );
-    await app.waitFor("id:inspector-connector-cloudflare-connect");
-    expect(app.shows("id:inspector-connector-cloudflare-switch")).toBe(false);
-    await app.press("id:inspector-connector-cloudflare-connect");
+    await app.waitFor("id:conv-connector-cloudflare-connect");
+    expect(app.shows("id:conv-connector-cloudflare-switch")).toBe(false);
+    await app.press("id:conv-connector-cloudflare-connect");
     await app.waitFor("id:connectors-page");
+    expect(app.shows("id:conv-profile")).toBe(false);
     await app.waitFor("id:watches-connect");
   });
 
-  test("a refused switch says to connect first", async () => {
+  test("a switch the Host refuses on Done keeps the sheet open and says to connect first", async () => {
     const calls: Call[] = [];
-    const app = await openProfile(
+    const app = await openSheetTools(
       watchShell(calls, () => view(), (method) => {
         if (method === "bot.connectors") return connectors("connected", false);
         if (method === "bot.setConnector") {
@@ -330,9 +348,11 @@ describe("Profile › Connectors (ADR-059 D14)", () => {
         return null;
       }),
     );
-    await app.waitFor("id:inspector-connector-cloudflare-switch");
-    await app.press("id:inspector-connector-cloudflare-switch");
-    await app.waitFor("id:inspector-connector-cloudflare-error");
+    await app.waitFor("id:conv-connector-cloudflare-switch");
+    await app.press("id:conv-connector-cloudflare-switch");
+    await app.press("id:conv-profile-save");
+    await app.waitFor("id:conv-profile-error");
     expect(app.shows("text:Connect it in Settings › Connectors first.")).toBe(true);
+    expect(app.shows("id:conv-profile")).toBe(true);
   });
 });
