@@ -105,10 +105,20 @@ export function threadErrorText(error: { readonly code: string; readonly message
   return code !== undefined && Object.hasOwn(REFUSAL_KEYS, code) ? refusalText(code) : errorText(error.code);
 }
 
-/** A thread row's or card's accessible label: its name, its Bot when asked for, then the status and reason. */
+type Progress = NonNullable<ThreadSummary["progress"]>;
+
+/** The Bot's todo progress as drawn: "done/total" (#2751). */
+export const progressText = (progress: Progress): string => `${formatNumber(progress.done)}/${formatNumber(progress.total)}`;
+
+/** The Bot's todo progress in words, for a screen reader: "3 of 6 steps done". */
+export const progressLabel = (progress: Progress): string =>
+  t("threads.progress", { done: formatNumber(progress.done), total: formatNumber(progress.total) });
+
+/** A thread row's or card's accessible label: its name, its Bot when asked for, the status and reason, then its progress. */
 export function threadLabel(thread: ThreadSummary, withBot: boolean): string {
   const name = threadName(thread);
-  return [withBot ? `${nameOf(thread.botId)}: ${name}` : name, statusLine(thread)].join(", ");
+  return [withBot ? `${nameOf(thread.botId)}: ${name}` : name, statusLine(thread),
+    ...(thread.progress === undefined ? [] : [progressLabel(thread.progress)])].join(", ");
 }
 
 export { nameOf as threadBotName };

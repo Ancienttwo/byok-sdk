@@ -3,7 +3,8 @@ import { Text, View } from "nsh";
 import type { ThreadGroup, ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { openThread, resolvedOpen, setResolvedOpen } from "../../store.ts";
 import { Disclosure, ListItem } from "../../ui/index.ts";
-import { detailText, STATUS_GLYPHS, statusText, threadBotName, threadLabel, threadName } from "./copy.ts";
+import { detailText, statusText, threadBotName, threadLabel, threadName } from "./copy.ts";
+import { ProgressCount, StatusGlyph } from "./StatusGlyph.tsx";
 
 export interface ThreadListProps {
   /** The Host's groups, in its order; a group is present only with threads. */
@@ -76,17 +77,14 @@ function rowDescription(thread: ThreadSummary, withBot: boolean): string {
 }
 
 function ThreadRow(props: { thread: ThreadSummary; list: ThreadListProps }) {
-  const glyph = () => STATUS_GLYPHS[props.thread.status];
   return (
     <ListItem
       testID={`thread-row-${props.thread.id}`}
       title={threadName(props.thread)}
       description={rowDescription(props.thread, props.list.withBot)}
-      leading={
-        <View accessibilityElementsHidden class="w-4 items-center">
-          <Text class={`text-sm font-semibold ${glyph().tone}`}>{glyph().symbol}</Text>
-        </View>
-      }
+      leading={<StatusGlyph status={props.thread.status} testID={`thread-row-${props.thread.id}-working`} />}
+      trailing={props.thread.progress === undefined ? undefined
+        : <ProgressCount progress={props.thread.progress} testID={`thread-row-${props.thread.id}-progress`} />}
       selected={props.list.selectedThreadId === props.thread.id}
       accessibilityLabel={threadLabel(props.thread, props.list.withBot)}
       onPress={() => openThread(props.thread.botId, props.thread.id)}

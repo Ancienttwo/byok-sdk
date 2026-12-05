@@ -8,7 +8,7 @@ export { Checkbox, type UiCheckboxProps } from "./Checkbox.tsx";
 export { CopyButton, type CopyButtonProps } from "./CopyButton.tsx";
 export { confirmAlert, Dialog, type UiDialogProps } from "./Dialog.tsx";
 export { Disclosure, type DisclosureProps } from "./Disclosure.tsx";
-export { Empty, Skeleton, Spinner, type EmptyProps } from "./Feedback.tsx";
+export { Empty, Skeleton, Spinner, WorkingDots, type EmptyProps } from "./Feedback.tsx";
 export { Field, type FieldProps } from "./Field.tsx";
 export { Icon, type IconName, type IconProps, type IconSize } from "./Icon.tsx";
 export { Input, Textarea, type InputSize, type InputVariant, type TextareaVariant, type UiInputProps, type UiTextareaProps } from "./Input.tsx";

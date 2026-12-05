@@ -1028,6 +1028,7 @@
   "threads.refusal.thread_open": "This thread is already open.",
   "threads.refusal.watch_open": "This thread belongs to a watch. Remove the watch to close it.",
   "threads.reopen": "Reopen",
+  "threads.progress": "%{done} of %{total} steps done",
   "threads.status.idle": "Idle",
   "threads.status.needs_you": "Needs you",
   "threads.status.ready_for_review": "Ready for review",
