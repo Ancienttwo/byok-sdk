@@ -9,6 +9,8 @@ import {
   isQuitting,
   isRecoveryBusy,
   readShellView,
+  recoveryError,
+  recoveryErrorText,
   restartHost,
   runShellRestore,
   runShellStartFresh,
@@ -186,7 +188,6 @@ export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: 
   };
 
   const confirmAction = signal<"restore" | "startFresh" | null>(null);
-  const recoveryError = signal<{ action: "restore" | "startFresh"; code: string } | null>(null);
   const restarting = signal(false);
   const detailsOpen = signal(false);
   const diagnostics = createDiagnosticsExport(props.calls.exportDiagnostics);
@@ -208,15 +209,14 @@ export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: 
       return;
     }
     confirmAction.set(null);
-    recoveryError.set(null);
     try {
       if (action === "restore") {
         await props.calls.restore();
       } else {
         await props.calls.startFresh();
       }
-    } catch (error) {
-      recoveryError.set({ action, code: toBridgeCallError(error).code });
+    } catch {
+      // Coded refusal is persisted in `recoveryError` so it survives Host restart cycles.
     }
   };
 
@@ -327,9 +327,7 @@ export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: 
             {(failure) => (
               <View testID="recovery-error" role="alert">
                 <Text class={cx(captionTextClass(), "text-destructive")}>
-                  {t(failure().action === "restore" ? "recovery.restoreError" : "recovery.freshError", {
-                    error: errorText(failure().code),
-                  })}
+                  {recoveryErrorText(failure())}
                 </Text>
               </View>
             )}

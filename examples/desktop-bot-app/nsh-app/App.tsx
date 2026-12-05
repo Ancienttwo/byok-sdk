@@ -28,6 +28,7 @@ import {
   boardShown,
   chooseBot,
   clearSelectedContext,
+  clearRecoveryError,
   connectShell,
   editSelectedBot,
   exportDiagnostics,
@@ -46,6 +47,8 @@ import {
   openGallery,
   openSettings,
   powerError,
+  recoveryError,
+  recoveryErrorText,
   requestArchiveSelectedBot,
   requestBotSearch,
   requestNewThread,
@@ -209,6 +212,14 @@ export function App() {
     syncToasts();
     resetIfEmpty();
   };
+
+  effect(() => {
+    const failure = recoveryError();
+    if (failure !== null && hostReady()) {
+      pushToast("danger", recoveryErrorText(failure));
+      clearRecoveryError();
+    }
+  });
 
   const exportDiagnosticsFromMenu = async () => {
     try {

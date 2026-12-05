@@ -437,7 +437,7 @@ fn update_rollback_keeps_maintenance_until_old_host_ready_and_quit_aborts_wait()
             })));
             assert!(wait_until(Duration::from_secs(3), || dir.path().join("recovering").exists()));
             let router = ShellRouter::new(Arc::clone(&host), lock.clone(), "1.0.0");
-            let busy = router.restore("1.0.0", "2026-11-25T00-00-00.000Z", |_| panic!("restore restarted app"));
+            let busy = router.restore("1.0.0", "2026-11-25T00-00-00.000Z");
             assert_eq!(busy.unwrap_err().code, "maintenance_busy");
             assert!(!lock.is_handed_over());
             if mode == "quit" {
@@ -479,8 +479,8 @@ fn update_only_seals_maintenance_after_verified_swap() {
             }
             assert_eq!(router.dispatch_keys_submit(SecretBytes::new(b"{}".to_vec())).unwrap_err().code, error.code);
             let stamp = "2026-11-25T00-00-00.000Z";
-            assert_eq!(router.restore("1.0.0", stamp, |_| panic!("unexpected relaunch")).unwrap_err().code, error.code);
-            assert_eq!(router.start_fresh(stamp, |_| panic!("unexpected relaunch")).unwrap_err().code, error.code);
+            assert_eq!(router.restore("1.0.0", stamp).unwrap_err().code, error.code);
+            assert_eq!(router.start_fresh(stamp).unwrap_err().code, error.code);
             assert_eq!(lock.begin_quit(), QuitOutcome::Quit);
         } else {
             assert_eq!(result.unwrap(), HandoverOutcome::Swapped { executable });
@@ -776,6 +776,128 @@ rl.on('line', line => {{
 }
 
 #[test]
+fn start_fresh_restarts_the_supervised_host_after_store_refusal() {
+    let contract = BridgeContract::load().expect("contract loads");
+
+    let tmp = TempDir::new("byok-start-fresh-restart-mock");
+    let old_store = tmp.path().join("old-store.sqlite");
+    fs::write(&old_store, b"old-format-6-ledger").expect("seed old store");
+    let spawns_log = tmp.path().join("spawns.log");
+    let shutdowns_log = tmp.path().join("shutdowns.log");
+    let script = format!(
+        r#"
+import fs from 'node:fs';
+import readline from 'node:readline';
+
+const [subcmd, stamp] = process.argv.slice(2);
+const oldStore = {old_store};
+if (subcmd === {start_fresh_cmd}) {{
+  const aside = `${{oldStore}}.aside-${{stamp}}`;
+  fs.renameSync(oldStore, aside);
+  process.stdout.write(JSON.stringify({{ ok: true, moved: [{{ from: oldStore, to: aside }}] }}) + '\n');
+  process.exit(0);
+}}
+fs.appendFileSync({spawns_log}, String(process.pid) + '\n');
+const state = () => fs.existsSync(oldStore)
+  ? {{ state: 'stopped', pid: process.pid, reason: 'old schema refused', storeRefused: true }}
+  : {{ state: 'running', pid: process.pid, activeWork: 0 }};
+const rl = readline.createInterface({{ input: process.stdin }});
+rl.on('close', () => process.exit(0));
+rl.on('line', line => {{
+  const msg = JSON.parse(line);
+  if (msg.method === 'hello') {{
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: {bridge_version} }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ event: 'state', state: {{ state: 'starting', pid: process.pid }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ event: 'state', state: state() }}) + '\n');
+  }} else if (msg.method === 'status') {{
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: state() }}) + '\n');
+  }} else if (msg.method === 'shutdown') {{
+    fs.appendFileSync({shutdowns_log}, String(process.pid) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: null }}) + '\n');
+    process.exit(0);
+  }}
+}});
+"#,
+        old_store = serde_json::to_string(&old_store.to_string_lossy().into_owned()).unwrap(),
+        start_fresh_cmd = serde_json::to_string(&contract.host_commands.start_fresh).unwrap(),
+        spawns_log = serde_json::to_string(&spawns_log.to_string_lossy().into_owned()).unwrap(),
+        shutdowns_log =
+            serde_json::to_string(&shutdowns_log.to_string_lossy().into_owned()).unwrap(),
+        bridge_version = EXPECTED_BRIDGE_VERSION,
+    );
+    let spec = write_node_script(tmp.path(), "start-fresh-host.mjs", &script);
+    let maintenance = MaintenanceLock::new();
+    let supervisor = Arc::new(HostSupervisor::new(
+        HostSupervisorConfig::new(spec, contract.clone())
+            .with_maintenance_lock(maintenance.clone()),
+        |_| {},
+        || {},
+    ));
+    let router = ShellRouter::new(Arc::clone(&supervisor), maintenance.clone(), "1.0.0");
+    supervisor.start();
+
+    assert!(wait_until(Duration::from_secs(5), || {
+        matches!(
+            supervisor.last_state(),
+            Some(SupervisedHostState::Stopped {
+                store_refused: true,
+                ..
+            })
+        )
+    }));
+    let stopped_pid = match supervisor.last_state() {
+        Some(SupervisedHostState::Stopped { pid, .. }) => pid,
+        other => panic!("expected Stopped(storeRefused=true), got {other:?}"),
+    };
+
+    let stamp = "2026-12-05T14-42-34.665Z";
+    let fresh = router
+        .start_fresh(stamp)
+        .expect("start_fresh must move old store aside and resume Host supervision");
+    assert_eq!(fresh.moved.len(), 1);
+    assert!(!old_store.exists());
+    assert_eq!(
+        fs::read(tmp.path().join(format!("old-store.sqlite.aside-{stamp}"))).unwrap(),
+        b"old-format-6-ledger"
+    );
+    assert!(
+        wait_until(Duration::from_secs(5), || {
+            matches!(
+                supervisor.last_state(),
+                Some(SupervisedHostState::Running { pid, .. }) if pid != stopped_pid
+            )
+        }),
+        "Start fresh must restart Host into Running with a new PID; last={:?}",
+        supervisor.last_state()
+    );
+    assert!(!maintenance.is_handed_over());
+    let status = router
+        .dispatch_renderer("status", Value::Null)
+        .expect("status RPC succeeds on restarted Host");
+    assert_eq!(status["state"], "running");
+    assert_eq!(
+        fs::read_to_string(&spawns_log)
+            .unwrap()
+            .lines()
+            .filter(|line| !line.is_empty())
+            .count(),
+        2
+    );
+    assert_eq!(
+        fs::read_to_string(&shutdowns_log)
+            .unwrap()
+            .lines()
+            .filter(|line| !line.is_empty())
+            .count(),
+        1
+    );
+    assert_eq!(maintenance.begin_quit(), QuitOutcome::Quit);
+    supervisor
+        .stop()
+        .expect("restarted Host must shut down cleanly");
+}
+
+#[test]
 fn real_host_rejects_hello_version_mismatch_and_malformed_json_fail_closed() {
     let Some(bundle) = try_real_host_bundle() else {
         return;
@@ -1025,7 +1147,7 @@ process.on('SIGTERM', () => {});
         .expect_err("retry stop after unclean termination must still refuse");
 
     let maintenance = MaintenanceLock::new();
-    let start_fresh_res = shell_start_fresh(&supervisor, &maintenance, "2026-01-01", |_| {});
+    let start_fresh_res = shell_start_fresh(&supervisor, &maintenance, "2026-01-01");
     assert_eq!(
         start_fresh_res
             .expect_err("must not run S1 start-fresh after failed stop")
@@ -1305,7 +1427,7 @@ rl.on('line', line => {{
 }
 
 #[test]
-fn router_shell_state_and_shell_restore_run_host_stopped_order_and_confirm_handover() {
+fn router_shell_state_and_shell_restore_run_host_stopped_order_and_restart_host() {
     let Some(bundle) = try_real_host_bundle() else {
         return;
     };
@@ -1373,6 +1495,10 @@ rl.on('line', line => {{
             })
         )
     }));
+    let initial_pid = match supervisor.last_state() {
+        Some(SupervisedHostState::Stopped { pid, .. }) => pid,
+        other => panic!("expected Stopped host state, got {other:?}"),
+    };
 
     let maintenance = MaintenanceLock::new();
     let router = ShellRouter::new(Arc::clone(&supervisor), maintenance.clone(), "1.0.0")
@@ -1392,26 +1518,16 @@ rl.on('line', line => {{
         .is_some_and(|at| at.ends_with('Z')));
     assert_eq!(routed_state["aside"], json!([]));
 
-    let mut relaunched_with_err = None;
-    let mut quit_outcome = None;
-    let lock_in_relaunch = maintenance.clone();
     let ok = shell_restore(
         &supervisor,
         &maintenance,
         "1.0.0",
         "2026-11-24T12-30-00.000Z",
         Some(Duration::from_secs(15)),
-        |err| {
-            relaunched_with_err = Some(err.is_some());
-            // Reproduces P1-3: relaunch invoking begin_quit() must return HandedOver immediately without deadlocking.
-            quit_outcome = Some(lock_in_relaunch.begin_quit());
-        },
     )
     .expect("shell_restore succeeds");
 
-    assert_eq!(relaunched_with_err, Some(false));
-    assert_eq!(quit_outcome, Some(QuitOutcome::HandedOver));
-    assert!(maintenance.is_handed_over());
+    assert!(!maintenance.is_handed_over());
     assert!(
         fs::canonicalize(&ok.aside_path)
             .unwrap()
@@ -1421,6 +1537,17 @@ rl.on('line', line => {{
         fs::read_to_string(store_dir.join("device.json")).unwrap(),
         "snapshot-v1"
     );
+    assert!(
+        wait_until(Duration::from_secs(5), || {
+            matches!(
+                supervisor.last_state(),
+                Some(SupervisedHostState::Stopped { pid, .. }) if pid != initial_pid
+            )
+        }),
+        "shell_restore must restart the Host with a new PID"
+    );
+    assert_eq!(maintenance.begin_quit(), QuitOutcome::Quit);
+    supervisor.stop().expect("clean shutdown after restore");
 }
 
 #[test]
@@ -1602,9 +1729,10 @@ if (args[0] === 'byok-desktop-restore') {
     let router = ShellRouter::new(Arc::clone(&sup), lock, "1.0.0")
         .with_deadlines(Duration::from_secs(2), Some(Duration::from_millis(800)));
     let res = router
-        .restore("1.0.0", "2026-11-24T12-31-00.000Z", |_| {})
+        .restore("1.0.0", "2026-11-24T12-31-00.000Z")
         .expect("mutating restore must finish without being killed by status deadline");
     assert_eq!(res.aside_path, "/tmp/aside");
+    sup.stop().expect("clean shutdown after slow restore");
 
     // 2. P2-5: narrowed contract removing shell.{state,restore,startFresh} rejects dedicated router methods.
     let mut narrowed = contract;
@@ -1628,11 +1756,11 @@ if (args[0] === 'byok-desktop-restore') {
     let router2 = ShellRouter::new(sup2, MaintenanceLock::new(), "1.0.0");
     assert_eq!(router2.state("1.0.0").unwrap_err().code, "unknown_method");
     assert_eq!(
-        router2.restore("1.0.0", "stamp", |_| {}).unwrap_err().code,
+        router2.restore("1.0.0", "stamp").unwrap_err().code,
         "unknown_method"
     );
     assert_eq!(
-        router2.start_fresh("stamp", |_| {}).unwrap_err().code,
+        router2.start_fresh("stamp").unwrap_err().code,
         "unknown_method"
     );
 }
@@ -2665,7 +2793,7 @@ if (subcmd === {custody_cmd}) {{
     );
     assert!(matches!(lock.try_begin(), Err(MaintenanceBusyError)));
     let restore_err = router
-        .restore("1.0.0", "2026-11-25T00-00-00.000Z", |_| {})
+        .restore("1.0.0", "2026-11-25T00-00-00.000Z")
         .expect_err("S1 restore must refuse while keys.list child is active");
     assert_eq!(restore_err.code, "maintenance_busy");
     assert!(
@@ -2978,8 +3106,7 @@ process.stdin.on('end', () => {{
 }
 
 #[test]
-fn recovery_restore_and_start_fresh_confirm_handover_relaunch_and_recover_keys_list_after_restart()
-{
+fn recovery_restore_and_start_fresh_restart_host_in_process_and_keep_keys_list_working() {
     let tmp = TempDir::new("byok-recovery-restart");
     let contract = BridgeContract::load().expect("contract loads");
 
@@ -2987,7 +3114,8 @@ fn recovery_restore_and_start_fresh_confirm_handover_relaunch_and_recover_keys_l
                            store_refused: bool,
                            has_snapshot: bool,
                            fail_start_fresh: bool|
-     -> (HostCommandSpec, PathBuf) {
+     -> (HostCommandSpec, PathBuf, PathBuf) {
+        let spawns_log = tmp.path().join(format!("{name}-spawns.log"));
         let shutdown_log = tmp.path().join(format!("{name}-shutdowns.log"));
         let script = format!(
             r#"
@@ -3037,6 +3165,7 @@ if (subcmd === {custody_cmd}) {{
     process.exit(1);
   }});
 }} else {{
+  fs.appendFileSync({spawns_log}, String(process.pid) + '\n');
   const rl = readline.createInterface({{ input: process.stdin }});
   rl.on('close', () => process.exit(0));
   rl.on('line', line => {{
@@ -3062,25 +3191,26 @@ if (subcmd === {custody_cmd}) {{
             restore_cmd = serde_json::to_string(&contract.host_commands.restore).unwrap(),
             start_fresh_cmd = serde_json::to_string(&contract.host_commands.start_fresh).unwrap(),
             custody_cmd = serde_json::to_string(&contract.host_commands.custody).unwrap(),
+            spawns_log = serde_json::to_string(&spawns_log.to_string_lossy().into_owned()).unwrap(),
             shutdown_log =
                 serde_json::to_string(&shutdown_log.to_string_lossy().into_owned()).unwrap(),
         );
         let spec = write_node_script(tmp.path(), &format!("{name}.mjs"), &script);
-        (spec, shutdown_log)
+        (spec, spawns_log, shutdown_log)
     };
 
-    let shutdown_count = |path: &Path| -> usize {
+    let line_count = |path: &Path| -> usize {
         fs::read_to_string(path)
-            .map(|text| text.lines().count())
+            .map(|text| text.lines().filter(|line| !line.is_empty()).count())
             .unwrap_or(0)
     };
 
-    // 1. shell.restore: seals MaintenanceLock with confirm(), triggers relaunch, begin_quit() -> HandedOver
-    //    without stopping Host twice; old sealed process returns PROVIDER_CONFIGURATION_BUSY on keys.list,
-    //    and a fresh restarted process recovers keys.list cleanly.
-    let (restore_spec, restore_shutdowns) = build_mock_host("restore-ok", false, true, false);
+    // 1. shell.restore: stops Host once, restores, resumes Host in-process with a new PID,
+    //    leaves MaintenanceLock unsealed so keys.list keeps working in the same shell.
+    let (restore_spec, restore_spawns, restore_shutdowns) =
+        build_mock_host("restore-ok", false, true, false);
     let sup_restore = Arc::new(HostSupervisor::new(
-        HostSupervisorConfig::new(restore_spec.clone(), contract.clone()),
+        HostSupervisorConfig::new(restore_spec, contract.clone()),
         |_| {},
         || {},
     ));
@@ -3094,54 +3224,41 @@ if (subcmd === {custody_cmd}) {{
             })
         )
     }));
+    let first_restore_pid = match sup_restore.last_state() {
+        Some(SupervisedHostState::Stopped { pid, .. }) => pid,
+        other => panic!("expected stopped host state, got {other:?}"),
+    };
 
     let lock_restore = MaintenanceLock::new();
     let router_restore = ShellRouter::new(Arc::clone(&sup_restore), lock_restore.clone(), "1.0.0");
-    let mut relaunch_calls = 0usize;
-    let mut quit_inside_relaunch = None;
-    let lock_for_cb = lock_restore.clone();
     let restored = router_restore
-        .restore("1.0.0", "2026-11-25T00-00-00.000Z", |err| {
-            assert!(err.is_none());
-            relaunch_calls += 1;
-            assert!(lock_for_cb.is_handed_over());
-            quit_inside_relaunch = Some(lock_for_cb.begin_quit());
-        })
+        .restore("1.0.0", "2026-11-25T00-00-00.000Z")
         .expect("shell.restore succeeds");
     assert_eq!(restored.aside_path, "/tmp/restored.aside");
-    assert_eq!(relaunch_calls, 1);
-    assert_eq!(quit_inside_relaunch, Some(QuitOutcome::HandedOver));
-    assert_eq!(lock_restore.begin_quit(), QuitOutcome::HandedOver);
-    assert_eq!(
-        shutdown_count(&restore_shutdowns),
-        1,
-        "Host must be stopped exactly once during restore handover"
+    assert!(!lock_restore.is_handed_over());
+    assert!(
+        wait_until(Duration::from_secs(5), || {
+            matches!(
+                sup_restore.last_state(),
+                Some(SupervisedHostState::Stopped { pid, .. }) if pid != first_restore_pid
+            )
+        }),
+        "shell.restore must restart Host with a new PID"
     );
-    let sealed_err = router_restore
+    assert_eq!(line_count(&restore_spawns), 2);
+    assert_eq!(line_count(&restore_shutdowns), 1);
+    let listed_after_restore = router_restore
         .dispatch_renderer("keys.list", Value::Null)
-        .expect_err("sealed pre-restart process must refuse keys.list");
-    assert_eq!(sealed_err.code, "PROVIDER_CONFIGURATION_BUSY");
-
-    // Simulated restarted process (fresh unlocked MaintenanceLock): keys.list recovers.
-    let sup_after_restore = Arc::new(HostSupervisor::new(
-        HostSupervisorConfig::new(restore_spec, contract.clone()),
-        |_| {},
-        || {},
-    ));
-    let router_after_restore = ShellRouter::new(
-        Arc::clone(&sup_after_restore),
-        MaintenanceLock::new(),
-        "1.0.0",
-    );
-    let listed_after_restore = router_after_restore
-        .dispatch_renderer("keys.list", Value::Null)
-        .expect("restarted process keys.list succeeds");
+        .expect("same shell keys.list keeps working after in-process restore");
     assert_eq!(listed_after_restore.as_array().map(Vec::len), Some(1));
+    assert_eq!(lock_restore.begin_quit(), QuitOutcome::Quit);
+    sup_restore.stop().expect("clean shutdown after restore");
 
-    // 2. shell.startFresh: same handover + relaunch + single Host stop + post-restart keys.list recovery.
-    let (fresh_spec, fresh_shutdowns) = build_mock_host("fresh-ok", true, false, false);
+    // 2. shell.startFresh: same in-process Host restart + single Host stop + keys.list keeps working.
+    let (fresh_spec, fresh_spawns, fresh_shutdowns) =
+        build_mock_host("fresh-ok", true, false, false);
     let sup_fresh = Arc::new(HostSupervisor::new(
-        HostSupervisorConfig::new(fresh_spec.clone(), contract.clone()),
+        HostSupervisorConfig::new(fresh_spec, contract.clone()),
         |_| {},
         || {},
     ));
@@ -3155,50 +3272,40 @@ if (subcmd === {custody_cmd}) {{
             })
         )
     }));
+    let first_fresh_pid = match sup_fresh.last_state() {
+        Some(SupervisedHostState::Stopped { pid, .. }) => pid,
+        other => panic!("expected stopped host state, got {other:?}"),
+    };
 
     let lock_fresh = MaintenanceLock::new();
     let router_fresh = ShellRouter::new(Arc::clone(&sup_fresh), lock_fresh.clone(), "1.0.0");
-    let mut fresh_relaunch_calls = 0usize;
-    let mut fresh_quit_outcome = None;
-    let lock_for_cb = lock_fresh.clone();
     let started_fresh = router_fresh
-        .start_fresh("2026-11-25T00-01-00.000Z", |err| {
-            assert!(err.is_none());
-            fresh_relaunch_calls += 1;
-            assert!(lock_for_cb.is_handed_over());
-            fresh_quit_outcome = Some(lock_for_cb.begin_quit());
-        })
+        .start_fresh("2026-11-25T00-01-00.000Z")
         .expect("shell.startFresh succeeds");
     assert_eq!(started_fresh.moved.len(), 1);
-    assert_eq!(fresh_relaunch_calls, 1);
-    assert_eq!(fresh_quit_outcome, Some(QuitOutcome::HandedOver));
-    assert_eq!(lock_fresh.begin_quit(), QuitOutcome::HandedOver);
-    assert_eq!(shutdown_count(&fresh_shutdowns), 1);
-    assert_eq!(
-        router_fresh
-            .dispatch_renderer("keys.list", Value::Null)
-            .expect_err("sealed pre-restart process must refuse keys.list")
-            .code,
-        "PROVIDER_CONFIGURATION_BUSY"
+    assert!(!lock_fresh.is_handed_over());
+    assert!(
+        wait_until(Duration::from_secs(5), || {
+            matches!(
+                sup_fresh.last_state(),
+                Some(SupervisedHostState::Stopped { pid, .. }) if pid != first_fresh_pid
+            )
+        }),
+        "shell.startFresh must restart Host with a new PID"
     );
-
-    let sup_after_fresh = Arc::new(HostSupervisor::new(
-        HostSupervisorConfig::new(fresh_spec, contract.clone()),
-        |_| {},
-        || {},
-    ));
-    let router_after_fresh = ShellRouter::new(
-        Arc::clone(&sup_after_fresh),
-        MaintenanceLock::new(),
-        "1.0.0",
-    );
-    let listed_after_fresh = router_after_fresh
+    assert_eq!(line_count(&fresh_spawns), 2);
+    assert_eq!(line_count(&fresh_shutdowns), 1);
+    let listed_after_fresh = router_fresh
         .dispatch_renderer("keys.list", Value::Null)
-        .expect("restarted process keys.list succeeds after startFresh");
+        .expect("same shell keys.list keeps working after startFresh");
     assert_eq!(listed_after_fresh.as_array().map(Vec::len), Some(1));
+    assert_eq!(lock_fresh.begin_quit(), QuitOutcome::Quit);
+    sup_fresh.stop().expect("clean shutdown after startFresh");
 
-    // 3. Post-stop failure on shell.startFresh still confirms handover and calls relaunch(Some(err)).
-    let (fresh_fail_spec, fresh_fail_shutdowns) = build_mock_host("fresh-fail", true, false, true);
+    // 3. Post-stop failure on shell.startFresh surfaces coded error, leaves lock unsealed,
+    //    and restarts the Host so it is not left dead.
+    let (fresh_fail_spec, fresh_fail_spawns, fresh_fail_shutdowns) =
+        build_mock_host("fresh-fail", true, false, true);
     let sup_fresh_fail = Arc::new(HostSupervisor::new(
         HostSupervisorConfig::new(fresh_fail_spec, contract.clone()),
         |_| {},
@@ -3214,22 +3321,36 @@ if (subcmd === {custody_cmd}) {{
             })
         )
     }));
+    let fail_first_pid = match sup_fresh_fail.last_state() {
+        Some(SupervisedHostState::Stopped { pid, .. }) => pid,
+        other => panic!("expected stopped host state, got {other:?}"),
+    };
     let lock_fail = MaintenanceLock::new();
     let router_fail = ShellRouter::new(Arc::clone(&sup_fresh_fail), lock_fail.clone(), "1.0.0");
-    let mut saw_failure = false;
     let err = router_fail
-        .start_fresh("2026-11-25T00-02-00.000Z", |failure| {
-            saw_failure = failure.is_some();
-        })
+        .start_fresh("2026-11-25T00-02-00.000Z")
         .expect_err("startFresh refusal surfaces error code");
     assert_eq!(err.code, "clear_failed");
-    assert!(saw_failure);
-    assert!(lock_fail.is_handed_over());
-    assert_eq!(lock_fail.begin_quit(), QuitOutcome::HandedOver);
-    assert_eq!(shutdown_count(&fresh_fail_shutdowns), 1);
+    assert!(!lock_fail.is_handed_over());
+    assert!(
+        wait_until(Duration::from_secs(5), || {
+            matches!(
+                sup_fresh_fail.last_state(),
+                Some(SupervisedHostState::Stopped { pid, .. }) if pid != fail_first_pid
+            )
+        }),
+        "post-stop refusal must still restart the Host"
+    );
+    assert_eq!(line_count(&fresh_fail_spawns), 2);
+    assert_eq!(line_count(&fresh_fail_shutdowns), 1);
+    assert_eq!(lock_fail.begin_quit(), QuitOutcome::Quit);
+    sup_fresh_fail
+        .stop()
+        .expect("clean shutdown after post-stop refusal");
 
-    // 4. Pre-stop failure (missing snapshot) leaves lock unsealed, skips relaunch, and keeps keys.list working.
-    let (no_snap_spec, no_snap_shutdowns) = build_mock_host("restore-nosnap", false, false, false);
+    // 4. Pre-stop failure (missing snapshot) leaves lock unsealed, skips stop/restart, and keeps keys.list working.
+    let (no_snap_spec, no_snap_spawns, no_snap_shutdowns) =
+        build_mock_host("restore-nosnap", false, false, false);
     let sup_no_snap = Arc::new(HostSupervisor::new(
         HostSupervisorConfig::new(no_snap_spec, contract),
         |_| {},
@@ -3247,16 +3368,13 @@ if (subcmd === {custody_cmd}) {{
     }));
     let lock_no_snap = MaintenanceLock::new();
     let router_no_snap = ShellRouter::new(Arc::clone(&sup_no_snap), lock_no_snap.clone(), "1.0.0");
-    let mut no_snap_relaunched = false;
     let missing_err = router_no_snap
-        .restore("1.0.0", "2026-11-25T00-03-00.000Z", |_| {
-            no_snap_relaunched = true;
-        })
+        .restore("1.0.0", "2026-11-25T00-03-00.000Z")
         .expect_err("missing snapshot must refuse before Host stop");
     assert_eq!(missing_err.code, "missing_snapshot");
-    assert!(!no_snap_relaunched);
     assert!(!lock_no_snap.is_handed_over());
-    assert_eq!(shutdown_count(&no_snap_shutdowns), 0);
+    assert_eq!(line_count(&no_snap_spawns), 1);
+    assert_eq!(line_count(&no_snap_shutdowns), 0);
     assert_eq!(
         router_no_snap
             .dispatch_renderer("keys.list", Value::Null)
@@ -3368,6 +3486,10 @@ if (subcmd === {restore_cmd}) {{
             })
         )
     }));
+    let first_barrier_pid = match supervisor.last_state() {
+        Some(SupervisedHostState::Stopped { pid, .. }) => pid,
+        other => panic!("expected stopped host state, got {other:?}"),
+    };
     assert_eq!(count_lines(&spawns_log), 1);
 
     let lock = MaintenanceLock::new();
@@ -3376,15 +3498,8 @@ if (subcmd === {restore_cmd}) {{
         lock.clone(),
         "1.0.0",
     ));
-    let relaunch_calls = Arc::new(AtomicUsize::new(0));
-    let relaunch_calls_bg = Arc::clone(&relaunch_calls);
     let router_bg = Arc::clone(&router);
-    let restore_handle = thread::spawn(move || {
-        router_bg.restore("1.0.0", "2026-11-25T00-00-00.000Z", |failure| {
-            assert!(failure.is_none());
-            relaunch_calls_bg.fetch_add(1, Ordering::SeqCst);
-        })
-    });
+    let restore_handle = thread::spawn(move || router_bg.restore("1.0.0", "2026-11-25T00-00-00.000Z"));
 
     // Synchronous barrier: restore has stopped the Host and paused before moving stores.
     assert!(
@@ -3414,7 +3529,7 @@ if (subcmd === {restore_cmd}) {{
         "refused restart must start no new Host during restore"
     );
 
-    // Release barrier so restore finishes moving stores and confirms handover.
+    // Release barrier so restore finishes moving stores and resumes Host supervision.
     fs::write(&restore_release, "go").expect("release restore barrier");
     let restored = restore_handle
         .join()
@@ -3423,20 +3538,35 @@ if (subcmd === {restore_cmd}) {{
     assert_eq!(restored.aside_path, aside_path.to_string_lossy());
     assert_eq!(fs::read_to_string(&store_path).unwrap(), "restored-store");
     assert_eq!(fs::read_to_string(&aside_path).unwrap(), "pre-restore-store");
-    assert_eq!(relaunch_calls.load(Ordering::SeqCst), 1);
-    assert!(lock.is_handed_over());
+    assert!(!lock.is_handed_over());
 
-    // After successful recovery, only the normal handover runs; restart remains refused.
-    let post_handover_err = supervisor
-        .restart(&lock)
-        .expect_err("restart must stay refused after confirmed handover");
-    assert_eq!(post_handover_err.code(), "maintenance_busy");
-    assert_eq!(
-        count_lines(&spawns_log),
-        1,
-        "no new Host may start after successful recovery handover"
+    // After successful recovery, Host restarts automatically with a new PID and subsequent restart works.
+    assert!(
+        wait_until(Duration::from_secs(5), || {
+            matches!(
+                supervisor.last_state(),
+                Some(SupervisedHostState::Stopped { pid, .. }) if pid != first_barrier_pid
+            )
+        }),
+        "restore must restart Host automatically after stores finish moving"
     );
-    assert_eq!(lock.begin_quit(), QuitOutcome::HandedOver);
+    let restored_pid = match supervisor.last_state() {
+        Some(SupervisedHostState::Stopped { pid, .. }) => pid,
+        other => panic!("expected restarted host state, got {other:?}"),
+    };
+    assert_eq!(count_lines(&spawns_log), 2);
+    supervisor
+        .restart(&lock)
+        .expect("restart must succeed after restore releases MaintenanceLock");
+    assert!(wait_until(Duration::from_secs(5), || {
+        matches!(
+            supervisor.last_state(),
+            Some(SupervisedHostState::Stopped { pid, .. }) if pid != restored_pid
+        )
+    }));
+    assert_eq!(count_lines(&spawns_log), 3);
+    assert_eq!(lock.begin_quit(), QuitOutcome::Quit);
+    supervisor.stop().expect("clean shutdown after restore barrier");
 
     // 2. Pending handover and quit also refuse restart and start no Host; recoverable
     //    precondition errors release MaintenanceLock so restart is allowed again.
@@ -3504,9 +3634,7 @@ rl.on('line', line => {{
 
     // 2a. Missing snapshot precondition error releases lock; restart is allowed again.
     let missing_err = precond_router
-        .restore("1.0.0", "2026-11-25T00-01-00.000Z", |_| {
-            panic!("precondition error must not relaunch");
-        })
+        .restore("1.0.0", "2026-11-25T00-01-00.000Z")
         .expect_err("missing snapshot must refuse");
     assert_eq!(missing_err.code, "missing_snapshot");
     assert!(!precond_lock.is_busy());
@@ -3537,9 +3665,7 @@ rl.on('line', line => {{
 
     // 2b. startFresh precondition error (storeRefused=false) also releases lock for restart.
     let fresh_precond_err = precond_router
-        .start_fresh("2026-11-25T00-02-00.000Z", |_| {
-            panic!("precondition error must not relaunch");
-        })
+        .start_fresh("2026-11-25T00-02-00.000Z")
         .expect_err("startFresh without storeRefused must refuse");
     assert_eq!(fresh_precond_err.code, "precondition_failed");
     assert!(!precond_lock.is_busy());

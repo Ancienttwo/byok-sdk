@@ -572,15 +572,25 @@ impl HostSupervisor {
                 hook();
             }
         }
-        // Canonical lock order (`MaintenanceLock` -> `HostSupervisor`): check `!quitting`,
-        // bind the maintenance lock for worker launch-time checks, unpause supervision, and
-        // release `busy` in one critical section so a recorded quit always vetoes the launch.
+        self.resume_with_guard(maintenance_guard)
+    }
+
+    /// Resumes Host supervision from a held [`MaintenanceGuard`] in the canonical lock order
+    /// (`MaintenanceLock` -> `HostSupervisor`). Clears any stale `last_state` from the stopped
+    /// Host so callers and recovery preconditions cannot observe the previous Host while the
+    /// replacement starts. A recorded app quit vetoes launching a new Host.
+    pub(crate) fn resume_with_guard(
+        &self,
+        maintenance_guard: MaintenanceGuard,
+    ) -> Result<(), MaintenanceBusyError> {
+        let maintenance = maintenance_guard.lock();
         maintenance_guard.finish_if_not_quitting(|| {
             let mut guard = self.inner.state.lock().expect("supervisor lock poisoned");
-            guard.maintenance = Some(maintenance.clone());
-            if guard.destroyed {
+            guard.maintenance = Some(maintenance);
+            if guard.destroyed || guard.install_corrupted {
                 return;
             }
+            guard.last_state = None;
             guard.attempt = 0;
             guard.stopping = false;
             guard.paused = false;

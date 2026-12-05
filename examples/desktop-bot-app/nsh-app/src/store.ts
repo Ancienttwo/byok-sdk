@@ -48,11 +48,18 @@ export type ShellStart =
   | { readonly status: "started" }
   | { readonly status: "failed"; readonly error: BridgeCallError };
 
+type RecoveryActionKind = "restore" | "startFresh";
+interface RecoveryFailure {
+  readonly action: RecoveryActionKind;
+  readonly code: string;
+}
+
 const liveHostStateSignal = signal<SupervisedHostState | null>(null);
 const previewHostStateSignal = signal<SupervisedHostState | null>(null);
 const powerErrorSignal = signal<string | null>(null);
 const quittingSignal = signal(false);
 const recoveryBusySignal = signal(false);
+const recoveryErrorSignal = signal<RecoveryFailure | null>(null);
 const stateHintCountSignal = signal(0);
 const appearanceSignal = signal<AppearanceMode>("system");
 const routeSignal = signal<Route>({ mode: "bots" });
@@ -138,8 +145,21 @@ export const powerError = () => powerErrorSignal();
 /** True once app shutdown drain has started. */
 export const isQuitting = () => quittingSignal();
 
-/** True while S1 store restore/start-fresh recovery is running or handing over to restart. */
+/** True while S1 store restore or start-fresh recovery is running. */
 export const isRecoveryBusy = () => recoveryBusySignal();
+
+/** Latest coded recovery refusal, retained while the replacement Host starts. */
+export const recoveryError = () => recoveryErrorSignal();
+
+export function recoveryErrorText(failure: RecoveryFailure): string {
+  return t(failure.action === "restore" ? "recovery.restoreError" : "recovery.freshError", {
+    error: errorText(failure.code),
+  });
+}
+
+export function clearRecoveryError(): void {
+  recoveryErrorSignal.set(null);
+}
 
 /** Counter incremented on each 50 ms coalesced Host state hint. */
 export const stateHintCount = () => stateHintCountSignal();
@@ -147,9 +167,11 @@ export const stateHintCount = () => stateHintCountSignal();
 /** Latest `ByokShell.start` outcome (`pending` until startup or a retry settles). */
 export const shellStart = () => shellStartSignal();
 
-/** True once the shell started and the live supervised Host reports `running`. */
-export const hostReady = () =>
+const hostRunning = () =>
   shellStartSignal().status === "started" && liveHostStateSignal()?.state === "running";
+
+/** Store-backed reads wait for both the live Host and the recovery reply. */
+export const hostReady = () => hostRunning() && !isRecoveryBusy();
 
 /** A Host state that takes the whole window (#2701). */
 export type HostGate = "starting" | "restarting" | "stopped" | "failed";
@@ -164,7 +186,7 @@ export const hostGate = (): HostGate | null => {
   if (current === null) {
     return shellStartSignal().status === "failed" ? null : "starting";
   }
-  return current.state === "running" ? null : current.state;
+  return current.state === "running" ? (isRecoveryBusy() ? "starting" : null) : current.state;
 };
 
 /**
@@ -184,7 +206,7 @@ export const boardView = resource(
       tick: stateHintCount() + k8ReloadSignal() + k8BusyRereadSignal(),
     };
   },
-  async (source, info) => {
+  async (source, info): Promise<BridgeMethods["board.view"]["result"] | undefined> => {
     clearTimeout(busyRereadTimer);
     const snapshot = await bridge.call("board.view", { botId: source.botId, threadId: source.threadId });
     if (!info.signal.aborted) {
@@ -1808,7 +1830,7 @@ function readPowerMessage(raw: unknown): string | null {
 function mirrorHost(write: () => void): void {
   batch(() => {
     write();
-    if (!untracked(hostReady)) return;
+    if (!untracked(hostRunning)) return;
     const view = untracked(updateViewSignal);
     if (view.failure === null || view.failure.recoveryCode === null || isCorruptedInstall(view.failure)) return;
     updateViewSignal.set({ ...view, failure: null });
@@ -1885,22 +1907,76 @@ export async function restartHost(): Promise<void> {
   if (quittingSignal() || recoveryBusySignal()) {
     return;
   }
+  clearRecoveryError();
   await ByokShell.restart();
 }
 
-async function withRecoveryLock<T>(operation: () => Promise<T>): Promise<T> {
+/**
+ * Resets session UI state after S1 recovery (`shell.startFresh` / `shell.restore`) replaces the stores and restarts
+ * the Host in-process: clears stale selections/caches and re-enables onboarding so a fresh store lands on
+ * OnboardingScreen and a restored store reloads cleanly from the replacement Host.
+ */
+function resetSessionAfterRecovery(previousHost: SupervisedHostState | null): void {
+  clearTimeout(busyRereadTimer);
+  clearTimeout(roomRereadTimer);
+  pendingClears.clear();
+  pendingOpens.clear();
+  retainedActionKeys.clear();
+  pendingRoomPosts.clear();
+  batch(() => {
+    onboardingDismissedSignal.set(false);
+    routeSignal.set({ mode: "bots" });
+    boardShownSignal.set(true);
+    selectedBotIdSignal.set(null);
+    selectedThreadIdSignal.set(null);
+    selectedRoomIdSignal.set(null);
+    inspectorSignal.set(null);
+    botSheetSignal.set(null);
+    roomSheetSignal.set(null);
+    archiveConfirmSignal.set(null);
+    botQuerySignal.set("");
+    unfoldedBotsSignal.set(new Set());
+    expandedCardsSignal.set(new Set());
+    approvalDecisionsSignal.set(new Map());
+    resolvedOpenSignal.set(new Set());
+    itemActionDrafts.set(new Map());
+    widgetConfirmationSignal.set(null);
+    widgetDetailSignal.set(null);
+    pendingArtifactSignal.set(null);
+    reportRequestSignal.set(null);
+    reportBlockRetriesSignal.set(new Map());
+    boardView.mutate(undefined);
+    // The replacement can publish its state before the recovery reply.
+    if (untracked(hostState) === previousHost) {
+      liveHostStateSignal.set(null);
+    }
+  });
+}
+
+async function runRecoveryAction<T>(
+  action: RecoveryActionKind,
+  operation: () => Promise<T>,
+): Promise<T> {
   if (recoveryBusySignal() || quittingSignal()) {
     throw new BridgeCallError(
       "RECOVERY_IN_PROGRESS",
       "Another recovery or shutdown operation is already in progress.",
     );
   }
-  recoveryBusySignal.set(true);
+  const previousHost = untracked(hostState);
+  batch(() => {
+    recoveryBusySignal.set(true);
+    clearRecoveryError();
+  });
   try {
-    return await operation();
+    const result = await operation();
+    resetSessionAfterRecovery(previousHost);
+    return result;
   } catch (error) {
-    recoveryBusySignal.set(false);
+    recoveryErrorSignal.set({ action, code: toBridgeCallError(error).code });
     throw error;
+  } finally {
+    recoveryBusySignal.set(false);
   }
 }
 
@@ -1909,14 +1985,14 @@ export async function readShellView(): Promise<ShellView> {
   return await bridge.call("shell.state", undefined);
 }
 
-/** Triggers S1 store restore and app restart (`shell.restore`). */
+/** Triggers S1 store restore and in-process Host restart (`shell.restore`). */
 export async function runShellRestore(): Promise<{ asidePath: string }> {
-  return await withRecoveryLock(() => bridge.call("shell.restore", undefined));
+  return await runRecoveryAction("restore", () => bridge.call("shell.restore", undefined));
 }
 
-/** Triggers S1 start-fresh move-aside and app restart (`shell.startFresh`). */
+/** Triggers S1 start-fresh move-aside and in-process Host restart (`shell.startFresh`). */
 export async function runShellStartFresh(): Promise<{ moved: readonly unknown[] }> {
-  return await withRecoveryLock(() => bridge.call("shell.startFresh", undefined));
+  return await runRecoveryAction("startFresh", () => bridge.call("shell.startFresh", undefined));
 }
 
 /** Exports diagnostics bundle under the Host's diagnostics directory (`settings.exportDiagnostics`). */

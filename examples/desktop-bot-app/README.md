@@ -122,8 +122,9 @@ offers the recovery actions that `native/byok-shell/src/recovery.rs` runs (#1499
   old device enrollment through the Host executable (`src/host/recovery.ts`). A
   refused clear moves everything back.
 
-The shell runs one action at a time. Each action stops the Host first and relaunches the app
-afterwards, after a failure too. Nothing deletes a store. A Host
+The shell runs one recovery action at a time. Restore and Start fresh require a clean Host stop
+before changing stores. The supervisor resumes the Host in the same app process once the store
+command returns, including after a refusal. A Host
 that exits unasked is restarted with backoff (1 s, doubling to 30 s; back to 1 s after
 a minute of running). While the Host reports active work, the shell keeps the computer
 awake (`native/byok-shell/src/power.rs`).

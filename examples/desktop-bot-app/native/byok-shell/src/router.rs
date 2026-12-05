@@ -145,7 +145,7 @@ impl ShellRouter {
                 }
                 "shell.restore" | "shell.startFresh" => Err(ShellRouteError::new(
                     BridgeErrorCode::InvalidParams.as_str(),
-                    "recovery actions require version/stamp/relaunch invocation",
+                    "recovery actions require version/stamp invocation",
                 )),
                 other => Err(ShellRouteError::new(
                     BridgeErrorCode::UnknownMethod.as_str(),
@@ -195,16 +195,13 @@ impl ShellRouter {
             .map_err(|err| ShellRouteError::new(err.code, err.message))
     }
 
-    /// Executes `shell.restore` under `MaintenanceLock` and `supervisor.stop()`.
-    pub fn restore<R>(
+    /// Executes `shell.restore` under `MaintenanceLock`, stops the Host, restores the snapshot,
+    /// and resumes Host supervision.
+    pub fn restore(
         &self,
         app_version: &str,
         stamp: &str,
-        relaunch: R,
-    ) -> Result<crate::recovery::RestoreSuccess, ShellRouteError>
-    where
-        R: FnOnce(Option<&crate::recovery::RecoveryError>),
-    {
+    ) -> Result<crate::recovery::RestoreSuccess, ShellRouteError> {
         self.ensure_main_method("shell.restore")?;
         shell_restore(
             &self.supervisor,
@@ -212,22 +209,18 @@ impl ShellRouter {
             app_version,
             stamp,
             self.recovery_deadline,
-            relaunch,
         )
         .map_err(|err| ShellRouteError::new(err.code, err.message))
     }
 
-    /// Executes `shell.startFresh` under `MaintenanceLock` and `supervisor.stop()`.
-    pub fn start_fresh<R>(
+    /// Executes `shell.startFresh` under `MaintenanceLock`, stops the Host, moves stores aside,
+    /// and resumes Host supervision.
+    pub fn start_fresh(
         &self,
         stamp: &str,
-        relaunch: R,
-    ) -> Result<crate::recovery::StartFreshSuccess, ShellRouteError>
-    where
-        R: FnOnce(Option<&crate::recovery::RecoveryError>),
-    {
+    ) -> Result<crate::recovery::StartFreshSuccess, ShellRouteError> {
         self.ensure_main_method("shell.startFresh")?;
-        shell_start_fresh(&self.supervisor, &self.maintenance, stamp, relaunch)
+        shell_start_fresh(&self.supervisor, &self.maintenance, stamp)
             .map_err(|err| ShellRouteError::new(err.code, err.message))
     }
 }

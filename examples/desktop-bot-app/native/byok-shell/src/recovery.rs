@@ -464,81 +464,87 @@ fn is_stopped(state: Option<&SupervisedHostState>) -> Option<bool> {
     }
 }
 
+fn run_recovery_with_restart<T>(
+    supervisor: &HostSupervisor,
+    maintenance: &MaintenanceLock,
+    precheck: impl FnOnce() -> Result<(), RecoveryError>,
+    mutate: impl FnOnce() -> Result<T, RecoveryError>,
+) -> Result<T, RecoveryError> {
+    let guard = maintenance.try_begin();
+    supervisor
+        .check_install()
+        .map_err(|err| RecoveryError::new(err.code, err.message))?;
+    let guard = guard?;
+    precheck()?;
+    supervisor
+        .stop()
+        .map_err(|err| RecoveryError::new("host_stop_failed", err.0))?;
+
+    let result = mutate();
+    // Resume the supervised Host through the single restart authority after both success and
+    // post-stop refusal; if app quit arrived while stores were moving, `resume_with_guard`
+    // vetoes launching a replacement Host and releases the lock for quit drain.
+    let _ = supervisor.resume_with_guard(guard);
+    result
+}
+
 /// Handles `shell.restore`: acquires maintenance lock, requires stopped Host + complete snapshot,
-/// confirms `supervisor.stop()`, then runs `byok-desktop-restore` and seals terminal handover via caller callback.
-pub fn shell_restore<R>(
+/// confirms `supervisor.stop()`, runs `byok-desktop-restore`, and resumes Host supervision.
+pub fn shell_restore(
     supervisor: &HostSupervisor,
     maintenance: &MaintenanceLock,
     version: &str,
     stamp: &str,
     status_deadline: Option<Duration>,
-    relaunch: R,
-) -> Result<RestoreSuccess, RecoveryError>
-where
-    R: FnOnce(Option<&RecoveryError>),
-{
-    let guard = maintenance.try_begin();
-    supervisor.check_install().map_err(|err| RecoveryError::new(err.code, err.message))?;
-    let guard = guard?;
-    if is_stopped(supervisor.last_state().as_ref()).is_none() {
-        return Err(RecoveryError::new(
-            "precondition_failed",
-            "Restore is offered only while the Host is stopped",
-        ));
-    }
+) -> Result<RestoreSuccess, RecoveryError> {
     let commands = &supervisor.contract().host_commands;
-    if run_snapshot_status(supervisor.command_spec(), commands, version, status_deadline)?
-        .snapshot
-        .is_none()
-    {
-        return Err(RecoveryError::new(
-            "missing_snapshot",
-            format!("No complete snapshot of version {version} to restore"),
-        ));
-    }
-    supervisor
-        .stop()
-        .map_err(|err| RecoveryError::new("host_stop_failed", err.0))?;
-
-    let result = run_restore(supervisor.command_spec(), commands, version, stamp);
-    guard.confirm();
-    // Release `busy` while preserving confirmed handover before `relaunch` can call `begin_quit()`.
-    drop(guard);
-    relaunch(result.as_ref().err());
-    result
+    run_recovery_with_restart(
+        supervisor,
+        maintenance,
+        || {
+            if is_stopped(supervisor.last_state().as_ref()).is_none() {
+                return Err(RecoveryError::new(
+                    "precondition_failed",
+                    "Restore is offered only while the Host is stopped",
+                ));
+            }
+            if run_snapshot_status(supervisor.command_spec(), commands, version, status_deadline)?
+                .snapshot
+                .is_none()
+            {
+                return Err(RecoveryError::new(
+                    "missing_snapshot",
+                    format!("No complete snapshot of version {version} to restore"),
+                ));
+            }
+            Ok(())
+        },
+        || run_restore(supervisor.command_spec(), commands, version, stamp),
+    )
 }
 
 /// Handles `shell.startFresh`: acquires maintenance lock, requires stopped + refused store,
-/// confirms `supervisor.stop()`, then runs `byok-desktop-start-fresh` and seals terminal handover via caller callback.
-pub fn shell_start_fresh<R>(
+/// confirms `supervisor.stop()`, runs `byok-desktop-start-fresh`, and resumes Host supervision.
+pub fn shell_start_fresh(
     supervisor: &HostSupervisor,
     maintenance: &MaintenanceLock,
     stamp: &str,
-    relaunch: R,
-) -> Result<StartFreshSuccess, RecoveryError>
-where
-    R: FnOnce(Option<&RecoveryError>),
-{
-    let guard = maintenance.try_begin();
-    supervisor.check_install().map_err(|err| RecoveryError::new(err.code, err.message))?;
-    let guard = guard?;
-    if is_stopped(supervisor.last_state().as_ref()) != Some(true) {
-        return Err(RecoveryError::new(
-            "precondition_failed",
-            "Start fresh is offered only while the Host is stopped on a refused store",
-        ));
-    }
-    supervisor
-        .stop()
-        .map_err(|err| RecoveryError::new("host_stop_failed", err.0))?;
-
+) -> Result<StartFreshSuccess, RecoveryError> {
     let commands = &supervisor.contract().host_commands;
-    let result = run_start_fresh(supervisor.command_spec(), commands, stamp);
-    guard.confirm();
-    // Release `busy` while preserving confirmed handover before `relaunch` can call `begin_quit()`.
-    drop(guard);
-    relaunch(result.as_ref().err());
-    result
+    run_recovery_with_restart(
+        supervisor,
+        maintenance,
+        || {
+            if is_stopped(supervisor.last_state().as_ref()) != Some(true) {
+                return Err(RecoveryError::new(
+                    "precondition_failed",
+                    "Start fresh is offered only while the Host is stopped on a refused store",
+                ));
+            }
+            Ok(())
+        },
+        || run_start_fresh(supervisor.command_spec(), commands, stamp),
+    )
 }
 
 /// Preserves `HostState::Stopped` compatibility export if callers construct it directly.

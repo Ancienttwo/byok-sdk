@@ -108,7 +108,7 @@ impl EventHub {
         }
         // Mirror `begin_graceful_quit` / `fallback_app_quit_cleanup` into the active shell's
         // `MaintenanceLock` synchronously on the engine thread before the blocking drain task
-        // runs so pending recovery-refusal dialogs and Host restarts observe quit immediately.
+        // runs so in-flight recovery and Host restarts observe quit immediately.
         if is_quitting && let Some(on_quitting) = &self.on_quitting {
             on_quitting();
         }

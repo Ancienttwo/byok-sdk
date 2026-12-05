@@ -652,6 +652,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       storeRefused: true,
     };
     let restartCalls = 0;
+    let checkedWhileStartingFresh: Promise<void> | undefined;
 
     const app = await open("../../../App.tsx", {
       platform: "macos",
@@ -659,7 +660,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       height: 820,
       modules: shellModules(
         stoppedHost,
-        (method) => {
+        async (method) => {
           calls.push(method);
           if (method === "shell.state") {
             return { host: stoppedHost, restore: { version: "0.45.0", at: SNAPSHOT_AT }, restoreError: null };
@@ -671,6 +672,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
             throw new Error("Snapshot directory locked");
           }
           if (method === "shell.startFresh") {
+            checkedWhileStartingFresh = checkWhileStartingFresh();
+            await checkedWhileStartingFresh;
             return { moved: [{ from: "/tmp/data", to: "/tmp/data.aside-2" }] };
           }
           return null;
@@ -750,17 +753,77 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.texts().join(" ")).not.toContain("Snapshot directory locked");
     expect(app.enabled("id:recovery-start-fresh")).toBe(true);
 
-    // Start fresh… confirms and calls shell.startFresh; the menu's Restart BYOK Bots stays off while it hands over.
+    async function checkWhileStartingFresh(): Promise<void> {
+      await app.waitUntil(() => !app.enabled("id:recovery-start-fresh"));
+      expect(app.enabled("id:recovery-start-fresh")).toBe(false);
+      expect(app.enabled("id:recovery-restore")).toBe(false);
+      await app.keyboard.press("mod+shift+r");
+      expect(restartCalls).toBe(0);
+    }
+
+    // Recovery actions and manual restart are disabled while the store move is in progress.
     await app.press("id:recovery-start-fresh");
     await app.waitFor("id:recovery-start-fresh-dialog");
     expect(app.accessibility("id:recovery-start-fresh-dialog")?.role).toBe("alertdialog");
     await app.press("id:recovery-start-fresh-confirm");
-    await app.waitUntil(() => calls.includes("shell.startFresh"));
+    await app.waitUntil(() => checkedWhileStartingFresh !== undefined);
+    await checkedWhileStartingFresh;
     expect(calls.filter((entry) => entry === "shell.startFresh")).toHaveLength(1);
-    expect(app.enabled("id:recovery-start-fresh")).toBe(false);
-    expect(app.enabled("id:recovery-restore")).toBe(false);
-    await app.keyboard.press("mod+shift+r");
-    expect(restartCalls).toBe(0);
+    await app.waitFor("id:host-state-progress");
+  });
+
+  test("Start fresh restarts the Host in-process and lands on onboarding (#2761)", async () => {
+    const stoppedHost: SupervisedHostState = {
+      state: "stopped",
+      pid: 4100,
+      reason: "Store refused",
+      storeRefused: true,
+    };
+    const calls: string[] = [];
+    let starts = 0;
+    const app = await open("./startFresh.fixture.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 820,
+      locale: "en-US",
+      modules: shellModules(
+        stoppedHost,
+        (method) => {
+          calls.push(method);
+          if (method === "shell.state") return { host: stoppedHost, restore: null, restoreError: null };
+          if (method === "shell.startFresh") return { moved: [{ from: "/tmp/host", to: "/tmp/host.aside-1" }] };
+          if (method === "board.view") {
+            return {
+              bots: [],
+              roles: [{ id: "writer" }],
+              models: [{ id: "claude/default", label: "Claude", runtime: "claude", mcpToolsets: true, skills: true, keyProfile: false }],
+              groups: [],
+              needsYou: 0,
+              busy: false,
+            };
+          }
+          if (method === "keys.list") return [];
+          return null;
+        },
+        {
+          "ByokShell.start": () => {
+            starts += 1;
+            return { started: true, alreadyStarted: false, state: stoppedHost };
+          },
+        },
+      ),
+    });
+
+    await app.waitFor("id:recovery-start-fresh");
+    await app.press("id:recovery-start-fresh");
+    await app.waitFor("id:recovery-start-fresh-confirm");
+    await app.press("id:recovery-start-fresh-confirm");
+
+    await app.waitFor("id:onboarding-scroll");
+    expect(starts).toBe(1);
+    expect(calls.filter((method) => method === "shell.startFresh")).toHaveLength(1);
+    expect(app.shows("id:host-state-screen")).toBe(false);
+    expect(app.shows("id:recovery-panel")).toBe(false);
   });
 
   test("keyboard only: Tab reaches the primary action, then Start fresh…, then Export diagnostics", async () => {

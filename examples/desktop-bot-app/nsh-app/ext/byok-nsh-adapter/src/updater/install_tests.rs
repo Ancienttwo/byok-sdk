@@ -891,12 +891,13 @@ fn d5_child(work: &Path, phase: &str) {
         }
         "new" => shell.supervisor.stop().unwrap(),
         "restore" => {
-            let (result, relaunched) = crate::bridge::execute_restore_sync(
-                &shell.router, &shell.app_version, "2026-11-25T00-00-00.000Z",
-            );
-            let restored = result.unwrap();
-            assert!(relaunched && shell.maintenance.is_handed_over());
+            let restored = shell
+                .router
+                .restore(&shell.app_version, "2026-11-25T00-00-00.000Z")
+                .unwrap();
+            assert!(!shell.maintenance.is_handed_over());
             assert_eq!(fs::read(Path::new(&restored.aside_path).join("settings.json")).unwrap(), b"new settings");
+            shell.supervisor.stop().unwrap();
         }
         _ => panic!("unexpected fixture phase {phase}"),
     }

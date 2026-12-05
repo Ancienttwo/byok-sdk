@@ -26,16 +26,17 @@ export interface ShellMethods {
   'shell.state': { params: undefined; result: ShellView };
   /**
    * Offered only while the Host is stopped: stops it, moves the current stores aside
-   * (never deleting them), copies the snapshot of this app version back and relaunches
-   * the app. Refused without a complete snapshot of this version, or while another
+   * (never deleting them), copies the snapshot of this app version back and restarts
+   * the Host. Refused without a complete snapshot of this version, or while another
    * recovery action runs.
    */
   'shell.restore': { params: undefined; result: { asidePath: string } };
   /**
    * Offered only while the Host is stopped on a refused store: stops the Host, moves
    * the SDK store, the Host stores (with their snapshots) and the Agent homes aside,
-   * clears the old device enrollment, and relaunches the app, which pairs a new
-   * device. A refusal moves everything back. Refused while another recovery action runs.
+   * clears the old device enrollment, and restarts the Host, which pairs a new
+   * device. If the move-aside fails, the command attempts to roll back before the
+   * Host restarts. Refused while another recovery action runs.
    */
   'shell.startFresh': { params: undefined; result: { moved: readonly Move[] } };
   /** Opens a native single-file picker: an MCP server executable, a Bot's uploaded file. Null when cancelled. */
