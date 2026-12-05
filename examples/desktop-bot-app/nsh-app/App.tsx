@@ -17,6 +17,7 @@ import { OnboardingScreen } from "./src/features/onboarding/OnboardingScreen.tsx
 import { SettingsScreen } from "./src/features/settings/SettingsScreen.tsx";
 import { Inspector } from "./src/features/shell/Inspector.tsx";
 import { HostStateScreen } from "./src/features/shell/HostStateScreen.tsx";
+import { LIVE_RECOVERY } from "./src/features/shell/RecoveryPanel.tsx";
 import { ShellSidebar } from "./src/features/shell/ShellSidebar.tsx";
 import { BoardScreen } from "./src/features/threads/BoardScreen.tsx";
 import { RoomScreen } from "./src/features/rooms/RoomScreen.tsx";
@@ -277,7 +278,7 @@ export function App() {
       </If>
 
       {/* While the Host does not run, its state takes the whole window (#2701); route and selection wait in the store. */}
-      <If when={hostGate()}>{(gate) => <HostStateScreen gate={gate()} />}</If>
+      <If when={hostGate()}>{(gate) => <HostStateScreen gate={gate()} host={hostState()} recovery={LIVE_RECOVERY} />}</If>
 
       <If when={onboardingPending()}>
         <View testID="onboarding-pending" class="flex-1 items-center justify-center">

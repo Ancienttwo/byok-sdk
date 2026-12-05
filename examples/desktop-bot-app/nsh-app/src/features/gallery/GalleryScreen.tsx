@@ -5,7 +5,9 @@ import translations from "./translations.json";
 import brand from "../../../../brand.config.ts";
 import { BridgeCallError, submitSecret } from "../../bridge.ts";
 import { openAllowedExternalUrl } from "../../links.ts";
-import { setPreviewHostState } from "../../store.ts";
+import { previewHostState, setPreviewHostState, type HostGate } from "../../store.ts";
+import { HostStateScreen } from "../shell/HostStateScreen.tsx";
+import type { RecoveryCalls } from "../shell/RecoveryPanel.tsx";
 import {
   Avatar,
   Badge,
@@ -42,6 +44,7 @@ import {
   Sheet,
   Skeleton,
   Spinner,
+  Surface,
   Switch,
   Tab,
   Tabs,
@@ -106,6 +109,24 @@ export function GalleryScreen(props: GalleryScreenProps) {
   const settingsRowOn = signal(true);
   // The platform-look preview is global UI-layer state: leaving the Gallery draws with the OS's set again.
   cleanup(() => setPlatformLookPreview(null));
+
+  // The Host state screen preview answers the preview state: the screen shows for any state but running.
+  const previewGate = (): HostGate | null => {
+    const current = previewHostState();
+    return current === null || current.state === "running" ? null : current.state;
+  };
+  const previewRecovery: RecoveryCalls = {
+    readShellView: async () => ({
+      host: previewHostState(),
+      restore: { version: "0.1.0", at: "2026-12-01T09:30:00.000Z" },
+      restoreError: null,
+      aside: [],
+    }),
+    restartHost: async () => props.onNotify("info", () => t("gallery.hostScreenPressed")),
+    restore: async () => props.onNotify("info", () => t("gallery.hostScreenPressed")),
+    startFresh: async () => props.onNotify("info", () => t("gallery.hostScreenPressed")),
+    exportDiagnostics: async () => ({ path: "~/Desktop/byok-diagnostics-preview.zip" }),
+  };
 
   const handleSubmitSecret = async () => {
     if (!secretValue() || secretSubmitting()) {
@@ -225,6 +246,21 @@ export function GalleryScreen(props: GalleryScreenProps) {
               {t("host.stopped")}
             </Button>
             <Button
+              testID="host-preview-refused"
+              size="sm"
+              variant="ghost"
+              onPress={() =>
+                setPreviewHostState({
+                  state: "stopped",
+                  pid: 4100,
+                  reason: "store refused",
+                  storeRefused: true,
+                })
+              }
+            >
+              {t("gallery.hostRefused")}
+            </Button>
+            <Button
               testID="host-preview-failed"
               size="sm"
               variant="ghost"
@@ -233,6 +269,26 @@ export function GalleryScreen(props: GalleryScreenProps) {
               {t("host.failed")}
             </Button>
           </View>
+        </CardContent>
+      </Card>
+
+      {/* The whole-window Host state screen (#2701) for the preview state above, with stand-in recovery calls. */}
+      <Card testID="gallery-host-screen">
+        <CardHeader>
+          <CardTitle>{t("gallery.hostScreen")}</CardTitle>
+          <CardDescription>{t("gallery.hostScreenDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <If
+            when={previewGate()}
+            else={<Empty title={t("gallery.hostScreenRunning")} description={t("gallery.hostScreenPick")} />}
+          >
+            {(gate) => (
+              <Surface testID="gallery-host-screen-frame" class="h-150 overflow-hidden">
+                <HostStateScreen gate={gate()} host={previewHostState()} recovery={previewRecovery} />
+              </Surface>
+            )}
+          </If>
         </CardContent>
       </Card>
 
@@ -447,6 +503,18 @@ export function GalleryScreen(props: GalleryScreenProps) {
             placeholder={t("gallery.composerPlaceholder")}
             accessibilityLabel={t("gallery.composerLabel")}
             onChange={(e) => composerInput.set(e.value)}
+            action={
+              <IconButton
+                testID="gallery-composer-send"
+                icon="send"
+                variant="primary"
+                size="lg"
+                round
+                accessibilityLabel={t("gallery.composerSend")}
+                disabled={composerInput().trim() === ""}
+                onPress={() => composerInput.set("")}
+              />
+            }
           />
           <SettingsGroup testID="gallery-settings-group" title={t("gallery.settingsGroup")}>
             <SettingsRow

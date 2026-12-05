@@ -143,6 +143,16 @@ export function focusRingClass(): string {
   return FOCUS_RING_CLASSES[platformLook()];
 }
 
+const FOCUS_WITHIN_RING_CLASSES: Readonly<Record<PlatformLook, string>> = {
+  macos: "focus-within:outline-2 focus-within:outline-ring focus-within:outline-offset-2",
+  windows: "focus-within:outline-2 focus-within:outline-foreground focus-within:outline-offset-2",
+};
+
+/** The same ring on a frame while a view inside it has the focus: the composer's frame around its text and button. */
+export function focusWithinRingClass(): string {
+  return FOCUS_WITHIN_RING_CLASSES[platformLook()];
+}
+
 /** A toggle switch's parts, and whether the state word (On / Off) sits before the track. */
 export interface SwitchLook {
   readonly track: string;

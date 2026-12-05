@@ -32,7 +32,7 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
   | `card` | `radius` `14` pt | `windows-radius` `8` pt | `Card`, `Surface`, `Disclosure`, `Empty`, `Dialog`, `Popover`, `Menu`, `Select` popup, `Toast` |
   | `control` | `radius-control` `10` pt | `windows-radius-control` `4` pt | `md` / `lg` buttons and icon buttons, `Input`, `Textarea`, `Select` trigger, segmented-control track |
   | `inner` | `radius-inner` `8` pt | `windows-radius-inner` `4` pt | compact `sm` buttons, segmented-control thumb and tabs, `ListItem`, menu / select rows, `Disclosure` trigger, `Tooltip` |
-  | `composer` | `radius-composer` `20` pt | `windows-radius-composer` `12` pt | message input (`Textarea variant="composer"`), message bubbles (`Bubble`) |
+  | `composer` | `radius-composer` `20` pt | `windows-radius-composer` `12` pt | message input frame (`Textarea variant="composer"`, its Send / Stop inside), message bubbles (`Bubble`) |
 
   The `windows-*` tokens are the Windows platform-default layer, held in the semantic file only until NSH themes take per-platform values (ADR-054 interim); `src/ui/tokens.ts` is the single place that picks a set by `platform.os`. Circular switches, badges, avatars, and progress bars use `rounded-full`; the checkbox box and skeleton bars keep `rounded-sm`.
 - **Windows (Fluent) set beyond radii** (§20): the accent (`windows-primary`, `accentClass(role)`), the focus visual
@@ -435,6 +435,10 @@ HostState, Win-HostState, FirstRun.
   release page (`brand.releasePageUrl`; `ReleasePageLink`, the same one as Settings › Updates, §13), opened through
   `links.ts` only when its origin is in `brand.externalOrigins`; with no allowed page there is no link. It is the last
   Tab stop, after Technical details. Starting, restarting and a daemon halt (Try again is its answer) show no link.
+- **Gallery preview** (#2704): the screen takes the Host state it shows (`host`) and what its recovery presses call
+  (`RecoveryCalls`) as props. The app passes the live state and `LIVE_RECOVERY`; the dev Gallery's "Host State Screen"
+  card shows it for the Gallery's preview state (Starting, Restarting, Stopped, Store refused, Failed) with stand-in
+  calls, so its buttons show a notice and never restart, restore or move anything.
 - **First run**: "Choose where your Bots run", one `RadioGroup` of the installed agents (not-installed and unreported
   ones are left out and named in the footer), each row with its status glyph + label; signed-out, blocked,
   timed-out and can't-run rows are disabled with their reason as the row's second line; Pi with your own key is the
@@ -479,7 +483,9 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
   own summary, device id, task id), and "Don’t …" (reject) before the approve action. A `warning` 1 px outline marks it (`Surface tone="warningOutline"`).
   The decision runs through the same store state and `activity.approve` / `activity.reject` call as the inspector's
   Activity card (`decision.ts`), without the inspector's extra OS alert: the card is the question.
-- **Composer**: `Textarea variant="composer"` (56 pt, composer radius) and one round button that is Send (filled
+- **Composer**: `Textarea variant="composer"` (56 pt, composer radius) with one round button inside its frame at the
+  trailing bottom corner (the Textarea's `action`, #2704): the frame is a view around the borderless text and the
+  button, and rings (`focus-within:`) while either has the keyboard focus. The button is Send (filled
   `primary`, `↑`) while no Turn runs and Stop (`secondary`, `■`) while one does; Return sends (also while a Turn runs:
   the message queues), Shift-Return adds a line; a hint line under the field names the keys. Stop and Escape both cancel
   the oldest open Turn through the store's `stopSelectedTurn`; Escape first closes the topmost overlay (§16).

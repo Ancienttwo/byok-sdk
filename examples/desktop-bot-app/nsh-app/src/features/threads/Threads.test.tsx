@@ -339,6 +339,23 @@ describe("Owner threads (#2712, ADR-057 D4a, D7)", () => {
     await app.waitFor(`id:thread-row-owner:${opened.requestId}`);
   });
 
+  test("Return in the title field creates the thread, as the Create button does", async () => {
+    const calls: Call[] = [];
+    const app = await openWriter(calls);
+    await app.keyboard.press("mod+alt+1");
+    await app.press("id:thread-new-start");
+    await app.waitFor("id:thread-new-title");
+    // An empty title opens nothing.
+    await app.keyboard.press("enter");
+    expect(commands(calls, "thread.open")).toEqual([]);
+    await app.type("id:thread-new-title", "Launch notes");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:conv-thread-row >> text:Launch notes");
+    const [opened] = commands(calls, "thread.open");
+    expect(opened).toEqual({ requestId: opened.requestId, botId: "w", title: "Launch notes" });
+    expect(app.shows("id:thread-new-title")).toBe(false);
+  });
+
   test("a refused open shows its failure and keeps the title, and a retry reuses its request id", async () => {
     const calls: Call[] = [];
     const app = await openWriter(calls);

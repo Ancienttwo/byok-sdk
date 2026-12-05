@@ -226,21 +226,17 @@ function RoomComposer(props: { roomId: string; members: readonly string[] }) {
           )}
         </Each>
       </View>
-      <View class="flex-row items-end gap-2">
-        <View class="flex-1 min-w-0">
-          <Textarea
-            testID="room-composer-input"
-            variant="composer"
-            accessibilityLabel={t("rooms.message")}
-            placeholder={hostReady() ? t("rooms.message") : t("conversation.hostOffline")}
-            value={text()}
-            disabled={disabled()}
-            submitBehavior="submit"
-            onChange={(e) => text.set(e.value)}
-            onSubmit={() => void send()}
-          />
-        </View>
-        <View class="pb-2.5">
+      <Textarea
+        testID="room-composer-input"
+        variant="composer"
+        accessibilityLabel={t("rooms.message")}
+        placeholder={hostReady() ? t("rooms.message") : t("conversation.hostOffline")}
+        value={text()}
+        disabled={disabled()}
+        submitBehavior="submit"
+        onChange={(e) => text.set(e.value)}
+        onSubmit={() => void send()}
+        action={
           <IconButton
             testID="room-send"
             icon="send"
@@ -253,8 +249,8 @@ function RoomComposer(props: { roomId: string; members: readonly string[] }) {
             disabled={disabled() || text().trim() === ""}
             onPress={() => void send()}
           />
-        </View>
-      </View>
+        }
+      />
       <If when={command.error()}>
         <View role="alert" testID="room-composer-error" class="px-4">
           <Text class={cx(captionTextClass(), "text-destructive")}>{command.error()}</Text>
