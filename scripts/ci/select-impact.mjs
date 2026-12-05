@@ -994,7 +994,7 @@ export function selectImpact(paths, context = {}) {
     }
     // #2788: the nsh-kline nshm (its own Cargo workspace, published as it is).
     if (dir === 'examples/desktop-bot-app'
-      && /^native\/nsh-kline\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|LICENSE|(?:src|tests)\/.+\.rs|tests\/fixtures\/[a-z0-9-]+\.(?:json|mjs))$/.test(relative)) {
+      && /^native\/nsh-kline\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|README\.md|LICENSE|(?:src|tests)\/.+\.rs|tests\/fixtures\/[a-z0-9-]+\.(?:json|mjs))$/.test(relative)) {
       dirs.add(dir); continue;
     }
     if (dir === 'examples/desktop-bot-app'
