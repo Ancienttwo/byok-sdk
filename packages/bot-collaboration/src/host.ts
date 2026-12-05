@@ -12,7 +12,8 @@ import { stateOf, type CollaborationState, type MessageRef, type Thread, type Tu
 import { mainThreadId, routineThreadId, threadOf, threadStatus, type ThreadStatus } from './rules/threads.js';
 import { threadFacts } from './thread-status.js';
 import { checkLedgerWouldDo } from './ledger-compatibility.js';
-import { backgroundThread, contextTurns, DEFAULT_HANDOFF_BUDGETS, outcomeOffer, outcomeSchema, SYSTEM_PROMPT, type CheckedOffer, type ContextTurn, type OutcomeOffer } from './schema.js';
+import { backgroundThread, contextTurns, DEFAULT_HANDOFF_BUDGETS, outcomeOffer, outcomeSchema, SYSTEM_PROMPT, type CheckedOffer, type ContextTurn,
+  type DraftChoices, type OutcomeOffer } from './schema.js';
 import { DEFAULT_CANCEL_GRACE_MS, DEFAULT_INSTRUCTION_MAX_BYTES,
   intentRows, minimumInstructionBytes, observeDevices, REPLY_UNCERTAIN_AFTER_MS, settleDelegations, type DelegationTimers } from './delegation.js';
 import { delegationCancelAnswer, hostIntentCancelAnswer, HostIntentError, turnCancelAnswer, type DelegationCancelResult, type IntentCancelResult,
@@ -171,9 +172,19 @@ export interface BotOptions {
   rooms?: 'external';
   /**
    * Outcome offer (#881): allowlists of actions by Turn kind, the IANA time zones of routine actions, and the
-   * `confirmable_action` branches. Each field only narrows the default. It applies to Turns frozen after construction.
+   * `confirmable_action` branches. Each field only narrows the default. It applies to Turns frozen after construction,
+   * until `setOffer` replaces it.
    */
   outcome?: OutcomeOffer;
+  /**
+   * Per-Bot draft enum choices (ADR-058 D2). When a Turn's outcome schema freezes, the Host reads the choices of the Turn's
+   * Bot, and each named top-level draft property takes the given values in place of its static `enum` in that frozen
+   * schema only, for example a browser draft's `basedOn`: the Bot session's latest observation id and `fresh`. Synchronous,
+   * inside the pass's write transaction. A choice that names an action the offer lacks or a property its draft does not
+   * declare as a string enum, an empty, over-long or duplicate list, or a throw fails the pass, and `drain()` rejects.
+   * Absent: every draft keeps its static enums.
+   */
+  draftChoices?: (botId: string) => DraftChoices;
   /**
    * Watches (ADR-059), for a Topology L Host bound to a watch Worker. Absent: no watch section, guidance or `watch_*` branch,
    * and `recordWatchHits` refuses. Construction checks the catalog and that the `watch_*` branches fit the outcome budget at
@@ -277,7 +288,8 @@ export class BotCollaboration {
   private readonly deviceConcurrency: number;
   private readonly timers: DelegationTimers;
   private readonly coalesce?: CoalescePolicy;
-  private readonly offer: CheckedOffer;
+  /** The current outcome offer. Turns frozen before keep their schema; card claims read the current one. */
+  private offer: CheckedOffer;
   private readonly watch?: WatchOptions;
   /** The default principal of the owner APIs: the caller that the Host authenticated as the owner. */
   private readonly owner: Principal;
@@ -349,15 +361,8 @@ export class BotCollaboration {
     this.handoff = options.handoff ?? DEFAULT_HANDOFF_BUDGETS;
     buildHandoffPack([], this.handoff);
     if (options.coalesce) this.coalesce = coalescePolicy(options.coalesce, this.contextMaxBytes);
-    this.offer = outcomeOffer(options.outcome ?? {});
-    // Compose once, so a Host draft outside the protocol limits fails here and not at each Turn.
-    outcomeSchema(options.botId, stateOf({}), undefined, Object.keys(this.models()), [], this.offer);
-    if (options.watches) {
-      this.watch = watchOptions(options.watches);
-      // ADR-059 D9: the `watch_*` branches at the Bot limit, with every catalog source, must fit beside the Host's own.
-      outcomeSchema(options.botId, watchBudgetState(options.botId), undefined, Object.keys(this.models()), [], this.offer,
-        { connection: 'connected', secrets: {}, catalog: this.watch.catalog });
-    }
+    if (options.watches) this.watch = watchOptions(options.watches);
+    this.offer = this.checkedOffer(options.outcome ?? {});
     this.instructionMaxBytes = time(options.instructionMaxBytes ?? DEFAULT_INSTRUCTION_MAX_BYTES);
     // A narrowed prompt (#881) keeps a subset of the SYSTEM_PROMPT sentences, so this minimum bounds it too. A Host with
     // watches adds the watch guidance (ADR-059 D9), so its longest prompt is SYSTEM_PROMPT_MAX.
@@ -466,6 +471,32 @@ export class BotCollaboration {
       this.options.models = next;
       await this.process();
     });
+  }
+  /**
+   * Replaces the Host's outcome offer at run time, for example when the Host gains or loses the backend of a confirmable
+   * action. It applies to Turns frozen after it; a frozen schema never changes. A confirmed card claims its run deadline
+   * from the current offer, so a card whose action the new offer lacks fails with no start. An offer that `outcomeOffer`
+   * or the outcome schema refuses throws and changes nothing.
+   */
+  setOffer(offer: OutcomeOffer): Promise<void> {
+    return this.exclusive(async () => {
+      this.offer = this.checkedOffer(offer);
+      await this.process();
+    });
+  }
+  /**
+   * Checks an offer as the outcome schema takes it: composed once, so a Host draft outside the protocol limits fails here
+   * and not at each Turn, and with watches, beside the `watch_*` branches at the Bot limit with every catalog source
+   * (ADR-059 D9).
+   */
+  private checkedOffer(offer: OutcomeOffer): CheckedOffer {
+    const checked = outcomeOffer(offer), models = Object.keys(this.models());
+    outcomeSchema(this.options.botId, stateOf({}), undefined, models, [], checked);
+    if (this.watch) {
+      outcomeSchema(this.options.botId, watchBudgetState(this.options.botId), undefined, models, [], checked,
+        { connection: 'connected', secrets: {}, catalog: this.watch.catalog });
+    }
+    return checked;
   }
   snapshot(): CollaborationState { return stateOf(this.ledger.snapshot().application); }
   /**
@@ -1352,7 +1383,7 @@ export class BotCollaboration {
     const materialized = advanceRoomsAndTurns(s, state, this.now(), turn => syncTurnInLedger(this.ledger, s, rows, turn, { now: this.now(),
       models: Object.keys(this.models()), readOnlyToolsets: this.options.readOnlyToolsets ?? [], limits, historyMode: !!this.options.history,
       history: injected?.turns.get(turn.id), roomHistoryMode: !!this.options.roomHistory, roomHistory: injected?.rooms.get(turn.id), routines,
-      offer: this.offer, ...(watch ? { watch } : {}) }), (key, value) => project(s, key, value));
+      offer: this.offer, draftChoices: this.options.draftChoices, ...(watch ? { watch } : {}) }), (key, value) => project(s, key, value));
     // After the Turns of this pass, so a dream queues behind them.
     const dreamed = syncDreams(s, { tenant: this.ledger.tenant, policy: this.dreaming, models: this.models(), instructionMaxBytes: this.instructionMaxBytes,
       now: this.now(), refused: botId => botDeviceRefusal(state, botId) !== undefined, history: injected?.dreams, historyMode: !!this.options.history });

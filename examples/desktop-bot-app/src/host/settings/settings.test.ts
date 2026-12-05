@@ -1,9 +1,12 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { PassThrough } from 'node:stream';
-import { SkillRegistry, type Daemon, type DaemonConfig, type DiagnosticsSnapshot, type RuntimeAdapter, type RuntimeObservation } from '@byok-sdk/client';
+import {
+  SkillRegistry, type Daemon, type DaemonConfig, type DiagnosticsSnapshot, type McpToolsetConfig, type RuntimeAdapter, type RuntimeObservation,
+} from '@byok-sdk/client';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { SettingsMethods, SkillsLibraryView, SkillsMutationResult } from '../../bridge/domains/settings.ts';
 import { BRIDGE_VERSION, encodeMessage, type MainMethod } from '../../bridge/protocol.ts';
@@ -11,10 +14,13 @@ import { serveBridge } from '../../bridge/server.ts';
 import { trayMenu } from '../../main/tray-menu.ts';
 import type { HostContext } from '../domains.ts';
 import { deviceSettings, deviceView } from './device.ts';
-import { createSettingsDomain } from './domain.ts';
+import { createSettingsDomain, McpToolsetsController } from './domain.ts';
+import { EXTERNAL_EFFECT_SERVER_NAMES, externalEffectRefusal, identifyMcpServer } from './mcp-identify.ts';
+import { mcpToolsetsFile, mcpToolsetsStore } from './mcp-store.ts';
 import { readSkillsLibrary, SkillsController } from './skills-controller.ts';
 import { skillsFile, skillsStore } from './skills-store.ts';
 import { DEFAULT_SETTINGS, dreamingOption, SettingsDamagedError, settingsStore } from './store.ts';
+import type { McpToolsetsFile } from './types.ts';
 
 const status = {
   paired: true, deviceId: 'dev-1', lifecycle: { phase: 'running', connection: 'open' }, activeTaskCount: 2, pendingTerminalCommits: 0,
@@ -490,5 +496,77 @@ describe('settings domain', () => {
     await expect(handlers['settings.setDreaming']({ enabled: true, models: ['a', 'a'] })).rejects.toMatchObject({ code: 'invalid_params' });
     await handlers['settings.setDreaming']({ enabled: false, models: ['cheap'] });
     expect(JSON.parse(await readFile(path.join(hostStorageRoot, 'host', 'settings.json'), 'utf8'))).toEqual({ dreaming: { enabled: false, models: ['cheap'] } });
+  });
+});
+
+describe('Settings › MCP external-effect refusal (ADR-058 D6)', () => {
+  const fake = fileURLToPath(new URL('./fixtures/fake-mcp-server.mjs', import.meta.url));
+  const server = (mode: string) => ({ command: process.execPath, args: [fake, mode] });
+  const toolset = (mode: string): McpToolsetConfig => ({ mcpServers: { main: server(mode) } });
+
+  it('reads serverInfo.name, and identifies nothing for a server that does not start, exits, or stays silent', async () => {
+    await expect(Promise.all([...EXTERNAL_EFFECT_SERVER_NAMES, 'docs'].map(name => identifyMcpServer(server(name)))))
+      .resolves.toEqual(['agent-browser', 'agent-desktop', 'cua-driver', 'docs']);
+    const missing = path.join(tmpdir(), 'no-such-mcp-server');
+    await expect(identifyMcpServer({ command: missing })).resolves.toBeUndefined();
+    await expect(identifyMcpServer(server('--exit'))).resolves.toBeUndefined();
+    const started = Date.now();
+    await expect(identifyMcpServer(server('--silent'), 300)).resolves.toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(5_000);
+    // A command the SDK would refuse is never started.
+    await expect(externalEffectRefusal({ rel: { config: { mcpServers: { main: { command: 'agent-browser', args: ['mcp'] } } } } })).resolves.toBeUndefined();
+  });
+
+  it('refuses each external-effect server before the daemon or the file sees it, and saves any other server', async () => {
+    const hostStorageRoot = await mkdtemp(path.join(tmpdir(), 'mcp-refusal-'));
+    onTestFinished(() => rm(hostStorageRoot, { recursive: true, force: true }));
+    const store = mcpToolsetsStore(mcpToolsetsFile(hostStorageRoot));
+    // A stub daemon: each reload installs the given ids under a new SDK revision.
+    let revision = 0;
+    let rows: { id: string; definitionRevision: string }[] = [];
+    const reloads: (readonly string[])[] = [];
+    const sdkRevision = () => `sha256:${String(revision).padStart(64, '0')}`;
+    const daemon = {
+      status: () => ({ toolsets: { revision: sdkRevision(), toolsets: rows } }),
+      reloadMcpToolsets: (toolsets: Record<string, McpToolsetConfig>) => {
+        reloads.push(Object.keys(toolsets));
+        revision += 1;
+        rows = Object.keys(toolsets).map(id => ({ id, definitionRevision: `def-${id}` }));
+        return { previousRevision: '', revision: sdkRevision(), changed: true, toolsets: rows };
+      },
+    } as unknown as Pick<Daemon, 'status' | 'reloadMcpToolsets'>;
+    const empty: McpToolsetsFile = { schemaVersion: 1, toolsets: {} };
+    const controller = new McpToolsetsController(daemon, store, empty, vi.fn(), []);
+    controller.bindPolicy({ bots: () => [], active: () => [], setReadOnlyToolsets: async () => {} });
+
+    let view = await controller.toolsets();
+    for (const name of EXTERNAL_EFFECT_SERVER_NAMES) {
+      const refused = await controller.saveToolset({ id: 'web', config: toolset(name), botAdmitted: true, expectedRevision: view.revision });
+      expect(refused).toEqual({
+        ok: false, code: 'mcp_toolset_external_effect_server',
+        message: `MCP toolset "web" server "main" is ${name}. Bots use browser and desktop control only through confirmation cards: register it in Settings › External operations instead.`,
+      });
+    }
+    expect(reloads).toEqual([]);
+    await expect(store.read()).resolves.toEqual(empty);
+
+    // An allowed name and a server that does not start both save: identification refuses, it does not gate on health.
+    const docs = await controller.saveToolset({ id: 'docs', config: toolset('docs'), botAdmitted: true, expectedRevision: view.revision });
+    if (!docs.ok) throw new Error(docs.message);
+    const broken = { mcpServers: { main: { command: path.join(hostStorageRoot, 'not-installed') } } };
+    const saved = await controller.saveToolset({ id: 'later', config: broken, expectedRevision: docs.registry.revision });
+    if (!saved.ok) throw new Error(saved.message);
+    expect(saved.registry.toolsets.map(({ id, botAdmitted }) => [id, botAdmitted])).toEqual([['docs', true], ['later', false]]);
+    expect(reloads).toEqual([['docs'], ['docs', 'later']]);
+
+    // A hand-edited file goes through the same check on reload, and the installed registry stays.
+    view = saved.registry;
+    const written = JSON.parse(await readFile(store.file, 'utf8')) as McpToolsetsFile;
+    await store.write({ ...written, toolsets: { ...written.toolsets, desk: { config: toolset('agent-desktop'), botAdmitted: false } } });
+    await expect(controller.reloadToolsets()).rejects.toMatchObject({
+      code: 'method_failed', message: expect.stringContaining('MCP toolset "desk" server "main" is agent-desktop.'),
+    });
+    expect(await controller.toolsets()).toEqual(view);
+    expect(reloads).toHaveLength(2);
   });
 });

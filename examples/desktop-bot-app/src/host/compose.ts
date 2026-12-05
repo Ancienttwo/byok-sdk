@@ -10,11 +10,15 @@ import { createBotPersonaProjection } from '@byok-sdk/bot-collaboration';
 import { createByokServer, listenLoopback, type LoopbackPortStore } from '@byok-sdk/server';
 import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
+import type { RunnerCommand } from './effects/runner-process.ts';
+import { EffectsService } from './effects/service.ts';
+import { EffectsSettingsDamagedError, effectsSettingsFile, effectsSettingsStore } from './effects/settings.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
 import { defaultReportExtensions } from './reports/defaults.ts';
 import type { ReportExtensionsFactory } from './reports/extensions.ts';
 import { McpToolsetsController, reservedToolsetConflict } from './settings/domain.ts';
+import { externalEffectRefusal } from './settings/mcp-identify.ts';
 import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore } from './settings/mcp-store.ts';
 import { DAMAGED_SKILLS_MESSAGE, readSkillsLibrary, SkillsController } from './settings/skills-controller.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
@@ -39,6 +43,8 @@ export interface HostCompositionOptions {
    * widget route does not exist.
    */
   readonly widgetServer?: WidgetServerCommand;
+  /** How to start the external-operations runner (ADR-058 D5): this Host's executable under `byok-effects-runner`. */
+  readonly effectsRunner: RunnerCommand;
   /**
    * The four report extension points (ADR-056 D12): block registry, number evidence, forbidden terms and storage
    * outlet. Omitted, the public app's defaults (`reports/defaults.ts`). A custom build replaces them here and changes no
@@ -236,9 +242,19 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       throw new HostStoppedError(`MCP toolset ${JSON.stringify(conflict)} in ${toolsetStore.file} uses an id or a server name that this app reserves`);
     }
   }
+  // The Host starts only with a registry it would admit today (ADR-058 D6): one rule for a saved file and a new save.
+  const externalEffect = await externalEffectRefusal(toolsets.toolsets);
+  if (externalEffect) {
+    throw new HostStoppedError(`${externalEffect.message} Remove the toolset from ${toolsetStore.file} to start the Host.`, { cause: externalEffect });
+  }
   const skillStore = skillsStore(skillsFile(options.hostStorageRoot));
   const library = await readSkillsLibrary(skillStore).catch((error: unknown) => {
     if (error instanceof SkillsDamagedError) throw new HostStoppedError(DAMAGED_SKILLS_MESSAGE, { cause: error });
+    throw error;
+  });
+  const effectsStore = effectsSettingsStore(effectsSettingsFile(options.hostStorageRoot));
+  const effectsSettings = await effectsStore.read().catch((error: unknown) => {
+    if (error instanceof EffectsSettingsDamagedError) throw new HostStoppedError(error.message, { cause: error });
     throw error;
   });
   await mkdir(hostDir, { recursive: true, mode: 0o700 });
@@ -329,6 +345,10 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       ...(widgets ? { widgets } : {}),
       reportExtensions: options.reportExtensions ?? defaultReportExtensions,
       mcpToolsets, skills,
+      effects: new EffectsService({
+        hostStorageRoot: options.hostStorageRoot, runner: options.effectsRunner, store: effectsStore, settings: effectsSettings,
+        changed: options.onChanged,
+      }),
       changed: options.onChanged,
     });
     return { daemon: started, domains, close };

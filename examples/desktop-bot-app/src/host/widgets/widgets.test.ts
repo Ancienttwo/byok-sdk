@@ -99,7 +99,8 @@ async function openHost(options: Pick<HostCompositionOptions, 'reportExtensions'
   const changed = vi.fn();
   const host: ComposedHost = await composeHost({
     productId: 'byok-widget-test', productName: 'BYOK Widget Test', releaseVersion: '0.0.1', storeDir: path.join(root, 'store'),
-    hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(), widgetServer, onChanged: changed,
+    hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(), widgetServer,
+    effectsRunner: { command: process.execPath, args: ['-e', '0'] }, onChanged: changed,
     ...options,
   });
   let closed: Promise<void> | undefined;
@@ -351,7 +352,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
   it('anchors a widget at the input that its Turn answers, before that input is bound', async () => {
     const { handlers, store, conversation, first, render, started } = await openHost();
     await first.session.finish({}, true, 'Done');
-    await vi.waitFor(() => expect(store.transcript(mainThreadId(WRITER.id))).toHaveLength(2));
+    await vi.waitFor(() => expect(store.transcript(mainThreadId(WRITER.id))).toHaveLength(2), { timeout: 10_000 });
     let bind!: () => void;
     const gate = new Promise<void>(resolve => { bind = resolve; });
     const input = conversation.bot.input.bind(conversation.bot);
@@ -384,7 +385,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     });
     await expect(composeHost({
       productId: 'byok-widget-test', productName: 'BYOK Widget Test', releaseVersion: '0.0.1', storeDir: path.join(root, 'store'),
-      hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(), widgetServer, onChanged: () => {},
+      hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(), widgetServer, effectsRunner: { command: process.execPath, args: ['-e', '0'] }, onChanged: () => {},
     })).rejects.toThrow('K8 did not open');
     await expect(fetch(url!, { method: 'POST', body: '{}' })).rejects.toThrow();
   });

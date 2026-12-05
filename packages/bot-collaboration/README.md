@@ -423,10 +423,32 @@ with a 30-second deadline, and the connector receives only the offered names.
 Sixteen branches with the `send_message` draft and 64-byte names fit both
 bounds with eight long time zones at the eight-routine limit, with room for
 heavier drafts (`CONFIRMABLE_MAX`).
-The constructor checks the offer and composes one schema with it. Turns that
-froze before keep their schema. A room seat always gets `speech`. A schema
+The constructor checks the offer and composes one schema with it.
+`bot.setOffer(offer)` replaces the offer at run time with the same checks, and
+refuses a bad offer with no change (#2714): a desktop Host offers `browser_run`
+and `desktop_run` only while their backends are registered. Turns that froze
+before keep their schema. A card claims its run deadline from the current
+offer, so a confirmed card whose action the offer no longer has fails with no
+start. A room seat always gets `speech`. A schema
 that is over budget blocks its Turn. The H
 sync takes the same offer as `SyncOptions.offer`, a value from `outcomeOffer`.
+
+`BotOptions.draftChoices(botId)` gives per-Bot values of draft enums
+(ADR-058 D2, #2714). A browser or desktop draft's `basedOn` is the Bot
+session's latest observation id or `fresh`, which differs by Bot, so the offer
+declares `basedOn: { enum: ['fresh'] }` and the callback returns, for example,
+`{ browser_run: { basedOn: ['obs-12', 'fresh'] } }`. When a Turn freezes, the
+sync calls it with the Turn's Bot, synchronously inside the pass's write, and
+each named top-level property takes those values in that frozen schema only;
+actions and properties it does not name keep their static enum.
+`applyDraftChoices` checks the result: each action is offered, each property
+is a top-level string `enum` of its draft, and each list has 1 to
+`DRAFT_CHOICE_VALUES_MAX` (8) distinct strings of 1 to
+`DRAFT_CHOICE_MAX_LENGTH` (64) characters. Anything else, or a throw, fails the
+pass and `drain()` rejects. The frozen schema is composed with the choices, so
+a draft that they put over its cap fails the pass too, and a schema over budget
+blocks its Turn as usual. The H sync takes the callback as
+`SyncOptions.draftChoices`; the hosted example passes none.
 An offer with `actions.turn` also narrows the system
 prompt of a Bot Turn: it keeps only the sentences for every Bot Turn and for the
 actions in that Turn's frozen schema (`systemPrompt`, `promptActions`). With only

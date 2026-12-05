@@ -131,6 +131,54 @@ export function outcomeOffer(offer: OutcomeOffer): CheckedOffer {
     ...(confirmable === undefined ? {} : { confirmable: [...confirmable] }),
   }) as CheckedOffer;
 }
+/** The most values of one draft choice list, and the longest value (ADR-058 D2: an observation id, or `fresh`). */
+export const DRAFT_CHOICE_VALUES_MAX = 8;
+export const DRAFT_CHOICE_MAX_LENGTH = 64;
+/**
+ * A Bot's draft enum choices (ADR-058 D2): by confirmable action, then by top-level draft property, the values that replace
+ * that property's static `enum` in the schema a Turn of the Bot freezes. The offer is the same for every Bot, so a value
+ * that only one Bot may give, such as the id of its session's latest observation, comes from here.
+ */
+export type DraftChoices = Readonly<Record<string, Readonly<Record<string, readonly [string, ...string[]]>>>>;
+const plain = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null
+  && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+/**
+ * The offered branches with a Bot's draft choices in place of their static enums. Each action that `choices` names is an
+ * offered branch, each property that it names is a top-level property that the branch's draft declares with an `enum` of
+ * strings, and each list has 1 to DRAFT_CHOICE_VALUES_MAX distinct strings of 1 to DRAFT_CHOICE_MAX_LENGTH characters.
+ * Anything else throws: the choices are Host input. An action or property that `choices` does not name keeps its static
+ * enum. The result is not composed here, so the draft cap and the schema budget are checked where the schema freezes.
+ */
+export function applyDraftChoices(offer: CheckedOffer | undefined, choices: DraftChoices): readonly ConfirmableSpec[] {
+  const specs = offer?.confirmable ?? DEFAULT_CONFIRMABLE;
+  if (!plain(choices)) throw new Error('Draft choices must be a plain object');
+  for (const action of Object.keys(choices)) {
+    if (!specs.some(spec => spec.action === action)) throw new Error(`Draft choices name ${action}, which the offer has no branch for`);
+  }
+  return specs.map(spec => {
+    if (!Object.hasOwn(choices, spec.action)) return spec;
+    const named: unknown = choices[spec.action];
+    if (!plain(named)) throw new Error(`Draft choices of ${spec.action} must be a plain object`);
+    const declared = spec.draft.properties ?? {}, properties = { ...declared };
+    for (const [property, values] of Object.entries(named)) {
+      const base = Object.hasOwn(declared, property) ? declared[property] : undefined;
+      if (!Array.isArray(base?.enum) || !base.enum.length || !base.enum.every(value => typeof value === 'string')) {
+        throw new Error(`The ${spec.action} draft declares no top-level string enum ${property}`);
+      }
+      if (!Array.isArray(values) || !values.length || values.length > DRAFT_CHOICE_VALUES_MAX) {
+        throw new Error(`Draft choices of ${spec.action}.${property} have 1 to ${DRAFT_CHOICE_VALUES_MAX} values`);
+      }
+      for (const value of values as readonly unknown[]) {
+        if (typeof value !== 'string' || !value.length || value.length > DRAFT_CHOICE_MAX_LENGTH) {
+          throw new Error(`Each draft choice of ${spec.action}.${property} is a string of 1 to ${DRAFT_CHOICE_MAX_LENGTH} characters`);
+        }
+      }
+      if (new Set(values).size !== values.length) throw new Error(`Each draft choice of ${spec.action}.${property} must be distinct`);
+      properties[property] = { ...base, enum: [...values] };
+    }
+    return { ...spec, draft: { ...spec.draft, properties } };
+  });
+}
 /** Keeps the fragments that an allowlist names. Absent: keeps all. */
 function allow(fragments: BotTurnOutcomeFragments, names: readonly string[] | undefined): BotTurnOutcomeFragments {
   return names ? Object.fromEntries(Object.entries(fragments).filter(([name]) => names.includes(name))) : fragments;
@@ -240,14 +288,15 @@ function forwardFragment(state: ContextState, turn: Turn | undefined): BotTurnOu
 }
 /**
  * `routines` are the Bot routine views of the K4 routine rows. `watch` is the Host's watch context: while connected, it adds
- * the `watch_*` branches (ADR-059 D9). A `watch` Turn gets only `ask_user` and `status_note` (D7).
+ * the `watch_*` branches (ADR-059 D9). A `watch` Turn gets only `ask_user` and `status_note` (D7). `choices` are the Bot's
+ * draft choices (ADR-058 D2), checked by `applyDraftChoices`. Absent: each draft keeps its static enums.
  */
 export function outcomeSchema(botId: string, state: ContextState, turn?: Turn, models: readonly string[] = ['default'], routines: readonly ContextRoutine[] = [],
-  offer?: CheckedOffer, watch?: WatchContext) {
+  offer?: CheckedOffer, watch?: WatchContext, choices?: DraftChoices) {
   const owned = routines.filter(r => r.owner === botId && r.lifecycle !== 'completed'), ids = owned.map(r => r.id);
   const updatable = owned.filter(r => !r.definition?.sealed).map(r => r.id);
   const timeZones = (offer?.timeZones ?? DEFAULT_TIME_ZONES) as unknown as NonEmptyIds;
-  const confirmable = [...offer?.confirmable ?? DEFAULT_CONFIRMABLE, ...watchBranches(state, botId, watch, turn)];
+  const confirmable = [...choices ? applyDraftChoices(offer, choices) : offer?.confirmable ?? DEFAULT_CONFIRMABLE, ...watchBranches(state, botId, watch, turn)];
   if (confirmable.length > CONFIRMABLE_MAX) throw new Error(`An offer with its watch branches has at most ${CONFIRMABLE_MAX} confirmable actions`);
   // ADR-059 D7: a hit Turn only replies and asks, whatever the offer allows. Its data can never drive an effect.
   const fragments: BotTurnOutcomeFragments = turn?.source === 'watch' ? allow({ ask_user: f.askUser() }, offer?.actions?.turn) : turn?.source === 'room_slot' ? (() => {
