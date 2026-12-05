@@ -1327,9 +1327,9 @@ export function botModelLabel(bot: BotView): string {
 export function botPreviewText(bot: BotView): string {
   const last = bot.last;
   if (last === undefined) return botModelLabel(bot);
-  if (last.kind === "input") return t("shell.preview.input", { text: last.text });
-  if (last.kind === "reply") return last.text;
-  return last.kind === "clear" ? t("shell.preview.clear") : turnConclusionText(last.conclusion);
+  if (last.kind === "clear") return t("shell.preview.clear");
+  if (last.kind === "ended") return turnConclusionText(last.conclusion);
+  return last.kind === "input" ? t("shell.preview.input", { text: last.text }) : last.text;
 }
 
 /** When the Bot's previewed row happened, as the list writes it; `null` while there is none. */
