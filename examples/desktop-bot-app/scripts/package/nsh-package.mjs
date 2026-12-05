@@ -148,6 +148,7 @@ async function assemble({ root, config, target, platform, signing, runtime, runt
   if (platform === 'darwin') {
     const plist = path.join(shellDir, `${stem}.entitlements`);
     await finishMac({ app, host, dmg: path.join(deliverables, `${config.name}.dmg`), dmgRoot: path.join(work, 'dmg'),
+      appZip: path.join(work, `${path.basename(app)}.zip`),
       appEntitlements: existsSync(plist) ? plist : undefined, signing, run });
   } else if (platform === 'win32') {
     const installer = path.join(deliverables, `${config.name}-setup.exe`);
