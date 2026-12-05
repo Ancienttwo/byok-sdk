@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "40e4b66ce55b360f8ac21d69163db5bc639395dc5987a89c413d3e59d12017b7"
+    "snapshotSha256": "8e163d03d2ae6635098557ea492e8424a07326d3a05f1db639b59785ceaad398"
   },
   "configFields": {
     "status": "tracked",
@@ -1528,6 +1528,46 @@
       "entry": "mcp-loopback-gateway-and-runtime-hardening"
     },
     {
+      "item": "export:@byok-sdk/client#McpLoopbackFrontBinding",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpLoopbackFrontClaim",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpLoopbackFrontDispatch",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpLoopbackFrontHost",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpLoopbackFrontHostOptions",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpLoopbackFrontLease",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpLoopbackFrontReservation",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpLoopbackFrontReserveOptions",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
       "item": "export:@byok-sdk/client#McpLoopbackGateway",
       "change": "added",
       "entry": "mcp-loopback-gateway-and-runtime-hardening"
@@ -1771,6 +1811,11 @@
       "item": "export:@byok-sdk/client#resolveStorageConfig",
       "change": "changed",
       "entry": "cursor-session-store-retention"
+    },
+    {
+      "item": "export:@byok-sdk/client#startMcpLoopbackFrontHost",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
     },
     {
       "item": "export:@byok-sdk/client#startMcpLoopbackGateway",
