@@ -1,5 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { observeOwnedProcessTable } from '../adapters/process-tree';
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants as fsConstants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -696,4 +697,177 @@ describe('Cursor CURSOR_DATA_DIR platform guard', () => {
   it('skips the 83-character CURSOR_DATA_DIR check on win32', () => {
     expect(() => assertCursorDataDirLength(`C:\\${'x'.repeat(90)}`, 'win32')).not.toThrow();
   });
+});
+
+function isExecutableFile(candidate: string | undefined): candidate is string {
+  if (!candidate) return false;
+  try {
+    accessSync(candidate, fsConstants.X_OK);
+    return statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function detectRealCursorBin(): string | undefined {
+  if (process.platform === 'win32') return undefined;
+  const direct = [
+    process.env.BYOK_CURSOR_BIN?.trim(),
+    path.join(os.homedir(), '.local', 'bin', 'cursor-agent'),
+  ];
+  for (const candidate of direct) {
+    if (isExecutableFile(candidate)) return candidate;
+  }
+  try {
+    const resolved = resolveCursorBin(process.env).command;
+    return isExecutableFile(resolved) ? resolved : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const REAL_CURSOR_BIN = detectRealCursorBin();
+
+describe('Cursor live binary pre-auth ACP handshake', () => {
+  it.skipIf(!REAL_CURSOR_BIN)('completes ACP initialize with isolated config/data roots, handles session/new safely, and reaps owned children', async () => {
+    const tmpBase = path.join(os.tmpdir(), 'cl-000000', 'd').length > 83
+      ? (process.platform === 'darwin' ? '/private/tmp' : '/tmp')
+      : os.tmpdir();
+    const root = mkdtempSync(path.join(tmpBase, 'cl-'));
+    dirs.push(root);
+    const homeDir = path.join(root, 'h');
+    const homeCursorDir = path.join(homeDir, '.cursor');
+    const verConfigDir = path.join(root, 'vc');
+    const verDataDir = path.join(root, 'vd');
+    const acpConfigDir = path.join(root, 'c');
+    const acpDataDir = path.join(root, 'd');
+    const cacheDir = path.join(root, 'k');
+    const tmpDir = path.join(root, 't');
+    const workspaceDir = path.join(root, 'w');
+    expect(acpDataDir.length).toBeLessThanOrEqual(83);
+    for (const dir of [homeDir, homeCursorDir, verConfigDir, verDataDir, acpConfigDir, acpDataDir, cacheDir, tmpDir, workspaceDir]) {
+      mkdirSync(dir, { mode: 0o700 });
+    }
+    const homeSentinel = '{"sentinel":"home-untouched"}\n';
+    const homeSentinelPath = path.join(homeCursorDir, 'cli-config.json');
+    writeFileSync(homeSentinelPath, homeSentinel);
+
+    const baseEnv = {
+      PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+      HOME: homeDir,
+      NODE_COMPILE_CACHE: cacheDir,
+      TMPDIR: tmpDir,
+      TERM: 'dumb',
+    };
+
+    const versionOut = execFileSync(REAL_CURSOR_BIN!, ['--version'], {
+      env: { ...baseEnv, CURSOR_CONFIG_DIR: verConfigDir, CURSOR_DATA_DIR: verDataDir },
+      encoding: 'utf8',
+      timeout: 15_000,
+    });
+    const versionToken = cursorVersionToken(versionOut);
+    expect(versionToken).toBeDefined();
+    expect(parseCursorCalVer(versionToken!)).toBeDefined();
+
+    const acpEnv = { ...baseEnv, CURSOR_CONFIG_DIR: acpConfigDir, CURSOR_DATA_DIR: acpDataDir };
+    const child = spawnOwnedLineProcess(REAL_CURSOR_BIN!, ['--force', 'acp'], {
+      cwd: workspaceDir,
+      env: acpEnv,
+    });
+    const queued: string[] = [];
+    const waiters: Array<(line: string) => void> = [];
+    child.onLine((line) => {
+      const waiter = waiters.shift();
+      if (waiter !== undefined) waiter(line);
+      else queued.push(line);
+    });
+    const nextLine = (ms = 20_000): Promise<string> => new Promise((resolve, reject) => {
+      if (queued.length > 0) {
+        resolve(queued.shift()!);
+        return;
+      }
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for live cursor-agent ACP line')), ms);
+      waiters.push((line) => {
+        clearTimeout(timer);
+        resolve(line);
+      });
+    });
+    const readRpcResponse = async (id: number): Promise<Record<string, unknown>> => {
+      for (;;) {
+        const parsed = JSON.parse(await nextLine()) as Record<string, unknown>;
+        if (parsed.id === id) return parsed;
+      }
+    };
+
+    let cli: ReturnType<typeof captureProcessIdentity> | undefined;
+    let cliPgid: number | undefined;
+    try {
+      await child.spawned;
+      cli = captureProcessIdentity(child.pid!);
+      cliPgid = observeOwnedProcessTable().table.get(cli.pid)?.pgid;
+
+      await child.writeAcknowledged(`${JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: 1,
+          clientInfo: { name: 'byok-cursor-live-test', version: '1.0.0' },
+          clientCapabilities: {
+            fs: { readTextFile: false, writeTextFile: false },
+            terminal: false,
+            _meta: { parameterizedModelPicker: true },
+          },
+        },
+      })}\n`);
+
+      const initResp = await readRpcResponse(1);
+      expect(initResp.result).toMatchObject({
+        protocolVersion: 1,
+        agentCapabilities: {
+          loadSession: true,
+          mcpCapabilities: { http: true },
+          promptCapabilities: { image: true },
+        },
+      });
+
+      expect(readFileSync(homeSentinelPath, 'utf8')).toBe(homeSentinel);
+      expect(readdirSync(homeCursorDir)).toEqual(['cli-config.json']);
+      expect(existsSync(path.join(acpConfigDir, 'acp-config.json'))).toBe(false);
+      const isolatedConfigPath = path.join(acpConfigDir, 'cli-config.json');
+      if (existsSync(isolatedConfigPath)) {
+        const isolatedConfig = JSON.parse(readFileSync(isolatedConfigPath, 'utf8')) as Record<string, unknown>;
+        expect(isolatedConfig).not.toHaveProperty('selectedModel');
+      }
+
+      await child.writeAcknowledged(`${JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'session/new',
+        params: { cwd: workspaceDir, mcpServers: [] },
+      })}\n`);
+
+      const newResp = await readRpcResponse(2);
+      if (newResp.error !== undefined) {
+        expect(newResp.error).toMatchObject({
+          code: -32000,
+          message: expect.stringMatching(/auth|login/i),
+        });
+      } else {
+        expect(newResp.result).toMatchObject({
+          sessionId: expect.any(String),
+        });
+      }
+      expect(readFileSync(homeSentinelPath, 'utf8')).toBe(homeSentinel);
+    } finally {
+      await child.dispose();
+    }
+
+    expect(cli).toBeDefined();
+    expectProcessNotLive(cli!);
+    const remaining = [...observeOwnedProcessTable().table.values()].filter(
+      entry => entry.ppid === cli!.pid || (cliPgid !== undefined && entry.pgid === cliPgid),
+    );
+    expect(remaining).toEqual([]);
+  }, 30_000);
 });
