@@ -33,6 +33,7 @@
 //   TimelineOrderKey -> dist/types.d.ts
 //   TimelineState -> dist/types.d.ts
 //   TimelineTextFragment -> dist/types.d.ts
+//   TodoProgress -> dist/todo-progress.d.ts
 //   ToolTimelineItem -> dist/types.d.ts
 //   ToolTimelineState -> dist/types.d.ts
 //   UnknownTimelineItem -> dist/types.d.ts
@@ -46,6 +47,7 @@
 //   projectTimeline -> dist/timeline.d.ts
 //   replayApprovalTimeline -> dist/approval-timeline.d.ts
 //   replayTimeline -> dist/timeline.d.ts
+//   todoProgress -> dist/todo-progress.d.ts
 //   withApprovalProjectionMetadata -> dist/approval-timeline.d.ts
 //   withTimelineMetadata -> dist/timeline.d.ts
 // ==== @byok-sdk/ui-runtime dist/approval-timeline.d.ts ====
@@ -108,6 +110,7 @@ export declare class ApprovalProjectionError extends Error {
 export * from './approval-timeline.js';
 export * from './approval-types.js';
 export * from './timeline.js';
+export * from './todo-progress.js';
 export * from './types.js';
 // ==== @byok-sdk/ui-runtime dist/timeline.d.ts ====
 import { type ActivityTail, type TimelineEvent } from '@byok-sdk/cloud';
@@ -117,6 +120,13 @@ export declare function withTimelineMetadata(state: TimelineState, metadata: Tim
 export declare function foldTimelineEvent(state: TimelineState, input: TimelineEvent): TimelineState;
 export declare function projectTimeline(state: TimelineState): TaskTimelineSnapshot;
 export declare function replayTimeline(tail: ActivityTail): TaskTimelineSnapshot;
+// ==== @byok-sdk/ui-runtime dist/todo-progress.d.ts ====
+import type { TaskTimelineSnapshot, TimelineItem } from './types.js';
+export interface TodoProgress {
+    readonly done: number;
+    readonly total: number;
+}
+export declare function todoProgress(timeline: TaskTimelineSnapshot | readonly TimelineItem[]): TodoProgress | undefined;
 // ==== @byok-sdk/ui-runtime dist/types.d.ts ====
 import type { ActivityCursor, TimelineEvent } from '@byok-sdk/cloud';
 import type { AgentEventSpill } from '@byok-sdk/protocol';

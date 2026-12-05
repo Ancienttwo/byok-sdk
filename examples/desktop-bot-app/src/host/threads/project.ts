@@ -6,9 +6,12 @@
  * approvals of its running work.
  */
 import { botRoutines, threadFacts, type CollaborationState, type Thread, type Turn } from '@byok-sdk/bot-collaboration/host-kit';
-import { delegationThreadId, threadStatus, type ThreadStatusReason } from '@byok-sdk/bot-collaboration/rules';
+import { delegationThreadId, threadStatus, type ThreadFacts, type ThreadStatusReason } from '@byok-sdk/bot-collaboration/rules';
 import type { LedgerState } from '@byok-sdk/server/execution-core';
+import type { TodoProgress } from '@byok-sdk/ui-runtime';
 import type { BotRow, TurnRecord } from '../store/types.ts';
+
+export type { TodoProgress };
 
 export type ThreadOrigin = Thread['origin'];
 
@@ -60,6 +63,11 @@ export interface ThreadSummary {
   /** Pending tool approvals of the thread's running work. A fact beside the status, never a status of its own. */
   readonly approvals: number;
   /**
+   * The Bot's own todo list of its newest Turn in this thread whose retained timeline has one (running Turn live, else
+   * most recently ended). A fact beside the status: never a status and never affects grouping.
+   */
+  readonly progress?: TodoProgress;
+  /**
    * Ready for review: the end position (K8's `endSeq`) of the Turn that made it so. A later Turn end makes the thread
    * ready again with a greater value, even when that Turn wrote no transcript row.
    */
@@ -80,6 +88,7 @@ export interface BotActivity {
   readonly status: 'working' | 'needs_you' | 'waiting';
   readonly threadId: string;
   readonly title: string | null;
+  readonly progress?: TodoProgress;
 }
 
 /**
@@ -110,6 +119,20 @@ export interface ThreadSources {
   readonly times: ReadonlyMap<string, number>;
   /** Pending approvals by Turn id. */
   readonly approvals: ReadonlyMap<string, number>;
+  /** Todo progress by Turn id, folded from retained task activity timelines. */
+  readonly progress: ReadonlyMap<string, TodoProgress>;
+}
+
+/**
+ * One thread's Turn ids in progress-lookup order: its running Turn first, then its ended Turns most recently concluded
+ * first (by K8's `endSeq`). Shared by `ThreadIndex` and the Host's activity reader so both walk one order.
+ */
+export function progressTurnOrder(facts: Pick<ThreadFacts, 'running' | 'turns'>): string[] {
+  const ended = facts.turns
+    .filter((turn): turn is typeof turn & { readonly endSeq: number } => turn.endSeq !== undefined)
+    .sort((a, b) => b.endSeq - a.endSeq)
+    .map(turn => turn.id);
+  return facts.running === undefined ? ended : [facts.running, ...ended];
 }
 
 const display = (thread: Thread): string | null => thread.origin === 'main' ? null : thread.title;
@@ -145,22 +168,29 @@ export class ThreadIndex {
       if (turn.conclusion !== undefined || turn.threadId === undefined) continue;
       approvals.set(turn.threadId, (approvals.get(turn.threadId) ?? 0) + (sources.approvals.get(turn.id) ?? 0));
     }
-    const statuses = new Map(threads.map(thread => [thread.id, threadStatus(thread, threadFacts(ledger, thread.id, sources.viewer, routines))] as const));
+    const factsByThread = new Map(threads.map(thread => [thread.id, threadFacts(ledger, thread.id, sources.viewer, routines)] as const));
     const titleOf = (id: string | undefined): string | null => {
       const thread = id === undefined ? undefined : state.threads[id];
       return thread === undefined ? null : display(thread);
     };
     for (const thread of threads) {
-      const { status, reason, note } = statuses.get(thread.id)!;
+      const facts = factsByThread.get(thread.id)!;
+      const { status, reason, note } = threadStatus(thread, facts);
       const words = reason === undefined ? undefined : this.#reason(reason, titleOf);
       const parent = thread.parentThreadId;
       const delegator = thread.origin === 'delegation' ? from.get(thread.id) : undefined;
+      let progress: TodoProgress | undefined;
+      for (const turnId of progressTurnOrder(facts)) {
+        progress = sources.progress.get(turnId);
+        if (progress !== undefined) break;
+      }
       this.#summaries.set(thread.id, {
         id: thread.id, botId: thread.botId, origin: thread.origin, title: display(thread), state: thread.state, status,
         ...(words === undefined ? {} : { reason: words }), ...(note === undefined ? {} : { note }),
         ...(delegator === undefined ? {} : { from: delegator }),
         ...(parent === undefined ? {} : { parent: { threadId: parent, title: titleOf(parent) } }),
-        approvals: approvals.get(thread.id) ?? 0, ...(reason?.kind === 'reply' ? { reviewSeq: reason.seq } : {}),
+        approvals: approvals.get(thread.id) ?? 0, ...(progress === undefined ? {} : { progress }),
+        ...(reason?.kind === 'reply' ? { reviewSeq: reason.seq } : {}),
         at: sources.times.get(thread.id) ?? thread.createdAt,
       });
     }
@@ -220,7 +250,7 @@ export class ThreadIndex {
     const threads = this.threads(botId);
     for (const status of ['working', 'needs_you', 'waiting'] as const) {
       const thread = threads.find(candidate => candidate.status === status);
-      if (thread) return { status, threadId: thread.id, title: thread.title };
+      if (thread) return { status, threadId: thread.id, title: thread.title, ...(thread.progress === undefined ? {} : { progress: thread.progress }) };
     }
     return undefined;
   }

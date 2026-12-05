@@ -1072,6 +1072,96 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
       expect(opened.items.find(item => item.kind === 'prompt')).toMatchObject({ origin: 'thread_open', text: 'Do part one' });
     } finally { service.close(); }
   }, 30_000);
+
+  it('projects thread todo progress from the running Turn live, the latest ended Turn while retained, and omits it when absent (#2751)', async () => {
+    const fx = await open(), service = serviceOf(fx);
+    const emitPiTodo = (session: Awaited<ReturnType<typeof running>>, callId: string, tasks: readonly { id: number; subject: string; status: string }[]) => {
+      session.emit({ type: 'tool_use', tool: 'todo', toolCallId: callId, input: { action: 'update' } });
+      session.emit({
+        type: 'tool_result',
+        tool: 'todo',
+        toolCallId: callId,
+        isError: false,
+        output: { result: { content: [{ type: 'text', text: 'Updated' }], details: { action: 'update', params: {}, tasks, nextId: tasks.length + 1 } } },
+      });
+    };
+    try {
+      const topic = await topicOf(fx, service, 'No todos');
+      // Thread with no Turns has no progress.
+      const initial = await service.view({ botId: WRITER.id, threadId: topic });
+      expect(Object.hasOwn(initial.thread!.thread, 'progress')).toBe(false);
+
+      // Running Turn live: 1/3 (deleted item excluded), then 2/3.
+      const first = (await service.send({ actionId: 'p1', botId: WRITER.id, threadId: main, text: 'Multi-step job' })).turnId;
+      const firstSession = await running(fx, first);
+      expect(Object.hasOwn((await service.view({ botId: WRITER.id, threadId: null })).thread!.thread, 'progress')).toBe(false);
+
+      emitPiTodo(firstSession, 'todo-1', [
+        { id: 1, subject: 'Step 1', status: 'completed' },
+        { id: 2, subject: 'Step 2', status: 'in_progress' },
+        { id: 3, subject: 'Step 3', status: 'pending' },
+        { id: 4, subject: 'Removed', status: 'deleted' },
+      ]);
+      await vi.waitFor(async () => {
+        const view = await service.view({ botId: WRITER.id, threadId: null });
+        expect(view.thread!.thread).toMatchObject({ status: 'working', progress: { done: 1, total: 3 } });
+        expect(view.groups.find(group => group.status === 'working')!.threads[0]!.progress).toEqual({ done: 1, total: 3 });
+        expect(view.bot!.groups.find(group => group.status === 'working')!.threads[0]!.progress).toEqual({ done: 1, total: 3 });
+        expect(view.bots[0]!.activity).toEqual({ status: 'working', threadId: main, title: null, progress: { done: 1, total: 3 } });
+      }, { timeout: 10_000 });
+
+      emitPiTodo(firstSession, 'todo-2', [
+        { id: 1, subject: 'Step 1', status: 'completed' },
+        { id: 2, subject: 'Step 2', status: 'completed' },
+        { id: 3, subject: 'Step 3', status: 'in_progress' },
+        { id: 4, subject: 'Removed', status: 'deleted' },
+      ]);
+      await vi.waitFor(async () => {
+        const view = await service.view({ botId: WRITER.id, threadId: null });
+        expect(view.thread!.thread.progress).toEqual({ done: 2, total: 3 });
+      }, { timeout: 10_000 });
+
+      // Ended Turn keeps its retained progress and stays in ready_for_review (then idle after markViewed).
+      await firstSession.finish({}, true, 'Finished first pass');
+      await ended(fx, first);
+      const afterEnd = await service.view({ botId: WRITER.id, threadId: null });
+      expect(afterEnd.thread!.thread).toMatchObject({ status: 'ready_for_review', progress: { done: 2, total: 3 } });
+      expect(afterEnd.groups.find(group => group.status === 'ready_for_review')!.threads.map(thread => [thread.id, thread.progress]))
+        .toEqual([[main, { done: 2, total: 3 }]]);
+      await service.markViewed({ threadId: main });
+      const idleView = await service.view({ botId: WRITER.id, threadId: null });
+      expect(idleView.thread!.thread).toMatchObject({ status: 'idle', progress: { done: 2, total: 3 } });
+      // Idle threads stay omitted from the board groups even when they carry retained progress.
+      expect(idleView.groups).toEqual([]);
+
+      // Newer running Turn overrides older ended Turn once it emits a todo list; a newer Turn without todos keeps the prior one.
+      const second = (await service.send({ actionId: 'p2', botId: WRITER.id, threadId: main, text: 'Second pass' })).turnId;
+      const secondSession = await running(fx, second);
+      expect((await service.view({ botId: WRITER.id, threadId: null })).thread!.thread).toMatchObject({
+        status: 'working', progress: { done: 2, total: 3 },
+      });
+      emitPiTodo(secondSession, 'todo-3', [
+        { id: 1, subject: 'New step 1', status: 'in_progress' },
+        { id: 2, subject: 'New step 2', status: 'pending' },
+      ]);
+      await vi.waitFor(async () => {
+        const view = await service.view({ botId: WRITER.id, threadId: null });
+        expect(view.thread!.thread.progress).toEqual({ done: 0, total: 2 });
+        expect(view.bots[0]!.activity).toEqual({ status: 'working', threadId: main, title: null, progress: { done: 0, total: 2 } });
+      }, { timeout: 10_000 });
+      await secondSession.finish({}, true, 'Second pass done');
+      await ended(fx, second);
+      expect((await service.view({ botId: WRITER.id, threadId: null })).thread!.thread.progress).toEqual({ done: 0, total: 2 });
+
+      // A Turn in another thread that never emits a todo leaves progress absent.
+      const plain = (await service.send({ actionId: 't1', botId: WRITER.id, threadId: topic, text: 'Quick reply' })).turnId;
+      await (await running(fx, plain)).finish({}, true, 'Sure');
+      await ended(fx, plain);
+      const topicView = await service.view({ botId: WRITER.id, threadId: topic });
+      expect(topicView.thread!.thread.status).toBe('ready_for_review');
+      expect(Object.hasOwn(topicView.thread!.thread, 'progress')).toBe(false);
+    } finally { service.close(); }
+  }, 60_000);
 });
 
 const ROUTINE_SCHEDULE = { minute: 0, hour: (new Date().getUTCHours() + 12) % 24, tz: 'UTC' };

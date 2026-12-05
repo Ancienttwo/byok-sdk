@@ -17,6 +17,7 @@ describe('@byok-sdk/ui-runtime package boundary', () => {
     const source = [
       readFileSync(path.join(packageRoot, 'src/index.ts'), 'utf8'),
       readFileSync(path.join(packageRoot, 'src/timeline.ts'), 'utf8'),
+      readFileSync(path.join(packageRoot, 'src/todo-progress.ts'), 'utf8'),
       readFileSync(path.join(packageRoot, 'src/types.ts'), 'utf8'),
       readFileSync(path.join(packageRoot, 'src/approval-timeline.ts'), 'utf8'),
       readFileSync(path.join(packageRoot, 'src/approval-types.ts'), 'utf8'),

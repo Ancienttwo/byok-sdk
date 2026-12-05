@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "0ac235e11c15125f77f2b95a90f93dc8fbc4770e649f74803f59ea7a05a43bd2"
+    "snapshotSha256": "d498b846094e6b7cba1db46bead6ad29962ca55c66ac9a3f890a1e693b2b2326"
   },
   "configFields": {
     "status": "tracked",
@@ -633,6 +633,16 @@
       "items": [
         "export:@byok-sdk/keys/pi-catalog#PI_MODEL_CATALOG_PI_AI_VERSION",
         "store:pi-durable"
+      ]
+    },
+    {
+      "id": "ui-runtime-todo-progress",
+      "impact": "additive",
+      "summary": "@byok-sdk/ui-runtime adds todoProgress and TodoProgress to fold a task timeline's latest successful readable harness todo call (Pi todo, Claude Code TodoWrite, Codex update_plan) into { done, total }. Existing exports are unchanged.",
+      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2751",
+      "items": [
+        "export:@byok-sdk/ui-runtime#TodoProgress",
+        "export:@byok-sdk/ui-runtime#todoProgress"
       ]
     }
   ],
@@ -2419,6 +2429,16 @@
       "item": "export:@byok-sdk/protocol/watch#watchLocalDate",
       "change": "added",
       "entry": "watch-protocol-contract"
+    },
+    {
+      "item": "export:@byok-sdk/ui-runtime#TodoProgress",
+      "change": "added",
+      "entry": "ui-runtime-todo-progress"
+    },
+    {
+      "item": "export:@byok-sdk/ui-runtime#todoProgress",
+      "change": "added",
+      "entry": "ui-runtime-todo-progress"
     },
     {
       "item": "export:@byok-sdk/watch-worker#JsonNumberSourceSpec",
