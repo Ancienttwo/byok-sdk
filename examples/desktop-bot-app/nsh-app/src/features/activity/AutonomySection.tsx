@@ -3,7 +3,7 @@ import { Text, View } from "nsh";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { botAutonomy, botName, hostReady, reloadBotAutonomy, selectedBotAutonomy, setBotAutonomy } from "../../store.ts";
 import type { SuggestionView } from "../../../../src/host/autonomy/view.ts";
-import { Button, Empty, Surface, Switch } from "../../ui/index.ts";
+import { Button, captionTextClass, cx, Empty, Surface, Switch } from "../../ui/index.ts";
 import { createCommand } from "../conversation/command.ts";
 import { scheduleText } from "./schedule.ts";
 
@@ -24,10 +24,10 @@ export function AutonomySwitch(props: { botId: string; archived: boolean }) {
         disabled={view() === undefined || props.archived || !hostReady() || command.busy()}
         onChange={(checked) => void command.run(() => setBotAutonomy(props.botId, checked ? "auto" : "observe"))}
       />
-      <Text class="text-xs text-muted-foreground">{t(view()?.autonomy === "auto" ? "autonomy.autoHint" : "autonomy.observeHint")}</Text>
+      <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t(view()?.autonomy === "auto" ? "autonomy.autoHint" : "autonomy.observeHint")}</Text>
       <If when={command.error()}>
         <View role="alert" testID="inspector-autonomy-error">
-          <Text class="text-xs text-destructive">{command.error()}</Text>
+          <Text class={cx(captionTextClass(), "text-destructive")}>{command.error()}</Text>
         </View>
       </If>
     </View>
@@ -42,7 +42,7 @@ export function SuggestedGroup() {
   };
   return (
     <View testID="activity-suggested" class="gap-1.5">
-      <Text role="header" accessibilityLevel={3} class="px-1 text-xs font-semibold text-muted-foreground">
+      <Text role="header" accessibilityLevel={3} class={cx(captionTextClass(), "px-1 font-semibold text-muted-foreground")}>
         {t("autonomy.suggested")}
       </Text>
       <If
@@ -56,7 +56,7 @@ export function SuggestedGroup() {
                     {(row) => (
                       <Surface testID={`activity-suggested-${row().id}`} class="px-3 py-2.5 gap-0.5">
                         <Text class="text-sm text-foreground">{suggestionText(row())}</Text>
-                        <Text class="text-xs text-muted-foreground">{formatListTime(row().at)}</Text>
+                        <Text class={cx(captionTextClass(), "text-muted-foreground")}>{formatListTime(row().at)}</Text>
                       </Surface>
                     )}
                   </Each>

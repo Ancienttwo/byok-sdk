@@ -1,7 +1,7 @@
 import { Scroll, Text, View } from "nsh";
 import type { BasePropsMap, Block, Variant } from "../../../../../src/widgets/spec.ts";
 import { t } from "../../../i18n.ts";
-import { Badge, cx, MarkdownView, Progress, Surface, Tab, Tabs } from "../../../ui/index.ts";
+import { Badge, captionTextClass, cx, MarkdownView, Progress, Surface, Tab, Tabs } from "../../../ui/index.ts";
 import { isBlock, metaText, toned, TONES, type ReadOnlyContent } from "./catalog.ts";
 import { blockTable, deltaText, formatValue, progressText } from "./data.ts";
 import { DataTable } from "./DataTable.tsx";
@@ -18,7 +18,7 @@ function ToneBadge(props: { label: string; variant: Variant }) {
 function Detail(props: { text?: string }) {
   return (
     <If when={props.text}>
-      <Text class="text-xs text-muted-foreground">{props.text}</Text>
+      <Text class={cx(captionTextClass(), "text-muted-foreground")}>{props.text}</Text>
     </If>
   );
 }
@@ -95,7 +95,7 @@ function MetricTilesBody(props: Props<"metric_tiles">) {
       <Each of={props.value.tiles} key="index">
         {(tile) => (
           <Surface tone="muted" class="min-w-32 flex-1 items-start gap-1 p-3">
-            <Text class="text-xs text-muted-foreground">{tile().label}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{tile().label}</Text>
             <Text class="text-lg font-semibold text-foreground tabular-nums">{tile().value}</Text>
             <If when={tile().delta}>
               {(delta) => <ToneBadge label={deltaText(delta())} variant={SENTIMENTS[delta().sentiment ?? "neutral"]} />}
@@ -173,7 +173,7 @@ function TabsBody(props: Omit<WidgetBodyProps, "content"> & Props<"tabs">) {
           >
             <View class="gap-1">
               <If when={entry().block.props.title}>
-                <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-foreground">
+                <Text role="header" accessibilityLevel={3} class={cx(captionTextClass(), "font-semibold text-foreground")}>
                   {entry().block.props.title}
                 </Text>
               </If>

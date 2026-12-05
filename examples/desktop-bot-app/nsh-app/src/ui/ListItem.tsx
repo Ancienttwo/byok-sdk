@@ -1,6 +1,6 @@
 import { Text, View, type JSX } from "nsh";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, focusRingClass, radiusClass } from "./tokens.ts";
+import { captionTextClass, cx, focusRingClass, radiusClass } from "./tokens.ts";
 
 export interface ListItemProps {
   title: string;
@@ -47,7 +47,7 @@ export function ListItem(props: ListItemProps) {
           <If when={Boolean(props.description)}>
             <View class="flex-row items-start gap-1">
               <If when={Boolean(props.descriptionLeading)}>{props.descriptionLeading}</If>
-              <Text class="text-xs text-muted-foreground flex-1">{props.description}</Text>
+              <Text class={cx(captionTextClass(), "text-muted-foreground flex-1")}>{props.description}</Text>
             </View>
           </If>
         </View>

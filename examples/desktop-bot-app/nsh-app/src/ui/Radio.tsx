@@ -1,7 +1,7 @@
 import { Text, View, type JSX } from "nsh";
 import { Radio as BaseRadio, RadioGroup as BaseRadioGroup } from "nsh/base";
 import { MOTION_CLASSES } from "./motion.ts";
-import { accentClass, cx, focusRingClass, HAIRLINE_CLASS, radiusClass } from "./tokens.ts";
+import { accentClass, captionTextClass, cx, focusRingClass, HAIRLINE_CLASS, radiusClass } from "./tokens.ts";
 
 export interface UiRadioGroupProps {
   /** What screen readers call the set, said as they enter it. */
@@ -70,7 +70,7 @@ export function RadioRow(props: UiRadioRowProps) {
       <View class="flex-1 min-w-0 gap-0.5">
         <Text class="text-sm font-medium text-foreground">{props.title}</Text>
         <If when={Boolean(props.description)}>
-          <Text class="text-xs text-muted-foreground">{props.description}</Text>
+          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{props.description}</Text>
         </If>
       </View>
       <If when={Boolean(props.trailing)}>{props.trailing}</If>

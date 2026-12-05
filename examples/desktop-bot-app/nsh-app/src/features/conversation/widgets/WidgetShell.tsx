@@ -3,7 +3,7 @@ import brand from "../../../../../brand.config.ts";
 import type { HostItem } from "../../../../../src/widgets/types.ts";
 import { t } from "../../../i18n.ts";
 import { openSettings } from "../../../store.ts";
-import { Button, Card, CardHeader, cx, Empty, Separator } from "../../../ui/index.ts";
+import { Button, captionTextClass, Card, CardHeader, cx, Empty, Separator } from "../../../ui/index.ts";
 import type { SubmissionNotice } from "./actions.ts";
 import { bodyHeight, frameOf, isActionComponent, panelTabs, stateNotice, type PanelTab } from "./catalog.ts";
 import type { DataTableModel } from "./data.ts";
@@ -40,14 +40,14 @@ function Frame(props: { item: HostItem; onExpand: ExpandPanel; body: (expand: (t
           </Text>
         </View>
         <View class="h-4">
-          <Text class="text-xs text-muted-foreground truncate">{frame().meta}</Text>
+          <Text class={cx(captionTextClass(), "text-muted-foreground truncate")}>{frame().meta}</Text>
         </View>
       </CardHeader>
       {props.body(expand)}
       <View class="gap-1.5">
         <Separator tone="subtle" />
         <View class="h-6 flex-row items-center gap-2">
-          <Text testID={`widget-${props.item.id}-source`} class="flex-1 text-xs text-muted-foreground truncate">
+          <Text testID={`widget-${props.item.id}-source`} class={cx(captionTextClass(), "flex-1 text-muted-foreground truncate")}>
             {frame().source}
           </Text>
           <Button
@@ -82,7 +82,7 @@ function Body(props: { item: HostItem; notice: string; failed?: boolean; action?
         <View class="h-8 flex-row items-center">{props.action}</View>
       </If>
       <View testID={`widget-${props.item.id}-notice`} accessibilityLiveRegion="polite" class="h-4">
-        <Text class={cx("text-xs truncate", props.failed ? "text-destructive" : "text-muted-foreground")}>{props.notice}</Text>
+        <Text class={cx(captionTextClass(), "truncate", props.failed ? "text-destructive" : "text-muted-foreground")}>{props.notice}</Text>
       </View>
     </View>
   );

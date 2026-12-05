@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { t } from "../i18n.ts";
 import { MarkdownView } from "./MarkdownView.tsx";
-import { cx } from "./tokens.ts";
+import { captionTextClass, cx } from "./tokens.ts";
 
 /** A callout's tone. Each one but `neutral` has a symbol, so the tone never depends on color alone. */
 export type AiNarrativeTone = "info" | "caution" | "neutral";
@@ -39,8 +39,8 @@ export function AiNarrative(props: AiNarrativeProps) {
     >
       {/* A screen reader hears the label as the group's name, so the row is for the eye only. */}
       <View accessibilityElementsHidden class="flex-row items-center gap-1">
-        <Text class="text-xs text-ai-narrative-rule">✦</Text>
-        <Text class="text-xs font-semibold text-ai-narrative-foreground">{t("report.aiLabel")}</Text>
+        <Text class={cx(captionTextClass(), "text-ai-narrative-rule")}>✦</Text>
+        <Text class={cx(captionTextClass(), "font-semibold text-ai-narrative-foreground")}>{t("report.aiLabel")}</Text>
       </View>
       <If when={props.title}>
         {(title) => (
@@ -60,7 +60,7 @@ export function AiNarrative(props: AiNarrativeProps) {
       </If>
       <MarkdownView markdown={props.markdown} inert selectable class="text-sm text-ai-narrative-foreground" />
       <If when={(props.sources?.length ?? 0) > 0}>
-        <Text class="text-xs text-muted-foreground">{t("report.sources", { blocks: (props.sources ?? []).join(t("report.listSeparator")) })}</Text>
+        <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("report.sources", { blocks: (props.sources ?? []).join(t("report.listSeparator")) })}</Text>
       </If>
     </View>
   );

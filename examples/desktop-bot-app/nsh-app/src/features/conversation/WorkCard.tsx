@@ -3,7 +3,7 @@ import { failureText } from "../../statusCopy.ts";
 import { cleanup, Text, View } from "nsh";
 import type { ConversationItem } from "../../../../src/host/conversation/view.ts";
 import { clockNow, detailsShown, holdClock, setDetailsShown, workingCard } from "../../store.ts";
-import { Disclosure, MarkdownView, Surface } from "../../ui/index.ts";
+import { captionTextClass, cx, Disclosure, MarkdownView, Surface } from "../../ui/index.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { commandLines, stepCount, stepLines } from "./steps.ts";
 
@@ -87,7 +87,7 @@ export function WorkingRow(props: { item: () => WorkingItem }) {
             >
               <View class="gap-0.5" selectable>
                 <Each of={commands()} key={(command) => command.key}>
-                  {(command) => <Text class="text-xs font-mono text-foreground">{command().text}</Text>}
+                  {(command) => <Text class={cx(captionTextClass(), "font-mono text-foreground")}>{command().text}</Text>}
                 </Each>
               </View>
             </Disclosure>
@@ -107,13 +107,13 @@ export function WorkingRow(props: { item: () => WorkingItem }) {
         )}
       </If>
       <If when={draft()?.state === "gap"}>
-        <Text class="text-xs text-muted-foreground">{t("conversation.draftGap")}</Text>
+        <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.draftGap")}</Text>
       </If>
       <If when={draft()?.state === "overflow"}>
-        <Text class="text-xs text-muted-foreground">{t("conversation.draftOverflow")}</Text>
+        <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.draftOverflow")}</Text>
       </If>
       <If when={draft()?.state === "failed"}>
-        <Text class="text-xs text-muted-foreground">{t("conversation.draftFailed")}</Text>
+        <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.draftFailed")}</Text>
       </If>
     </View>
   );

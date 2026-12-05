@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import type { ToolsetRegistryView, ToolsetView } from "../../../../src/bridge/domains/settings.ts";
 import { formatNumber, t } from "../../i18n.ts";
-import { Badge, Button, Checkbox, Spinner, Surface, type BadgeVariant } from "../../ui/index.ts";
+import { Badge, Button, captionTextClass, Checkbox, cx, Spinner, Surface, type BadgeVariant } from "../../ui/index.ts";
 import { SheetSection } from "./SheetSection.tsx";
 
 /** Only the states that need the user get a tinted pill (status glyph rule); the rest stay muted text. */
@@ -39,7 +39,7 @@ export function BotToolsPanel(props: {
       <If
         when={props.supported}
         else={
-          <Text testID="conv-profile-toolsets-unsupported" class="px-1 text-xs text-muted-foreground">
+          <Text testID="conv-profile-toolsets-unsupported" class={cx(captionTextClass(), "px-1 text-muted-foreground")}>
             {t("mcp.refusal.mcp_toolset_model_unsupported")}
           </Text>
         }
@@ -49,7 +49,7 @@ export function BotToolsPanel(props: {
           <If when={props.error}>
             {(error) => (
               <View role="alert" class="flex-row items-center gap-3">
-                <Text class="flex-1 text-xs text-destructive">{error()}</Text>
+                <Text class={cx(captionTextClass(), "flex-1 text-destructive")}>{error()}</Text>
                 <Button size="sm" variant="outline" testID="conv-tools-retry" onPress={props.onRetry} disabled={props.disabled || props.loading}>
                   {t("common.retry")}
                 </Button>
@@ -80,11 +80,11 @@ export function BotToolsPanel(props: {
                           disabled={!toolset().botAdmitted || props.disabled || props.loading}
                           onChange={(checked) => props.onToggle(toolset().id, checked)}
                         />
-                        <Text class="pl-6 text-xs text-muted-foreground">{detail()}</Text>
+                        <Text class={cx(captionTextClass(), "pl-6 text-muted-foreground")}>{detail()}</Text>
                       </View>
                       <If
                         when={attention()}
-                        else={<Text class="text-xs text-muted-foreground">{t(`mcp.lifecycle.${toolset().lifecycle}`)}</Text>}
+                        else={<Text class={cx(captionTextClass(), "text-muted-foreground")}>{t(`mcp.lifecycle.${toolset().lifecycle}`)}</Text>}
                       >
                         {(meta) => (
                           <Badge variant={meta().variant} symbol={meta().symbol} label={t(`mcp.lifecycle.${toolset().lifecycle}`)} />
@@ -99,11 +99,11 @@ export function BotToolsPanel(props: {
           <If when={props.collision}>
             {(server) => (
               <View role="alert" testID="conv-tools-collision">
-                <Text class="px-1 text-xs text-destructive">{t("profile.toolsCollision", { server: server() })}</Text>
+                <Text class={cx(captionTextClass(), "px-1 text-destructive")}>{t("profile.toolsCollision", { server: server() })}</Text>
               </View>
             )}
           </If>
-          <Text class="px-1 text-xs text-muted-foreground">{t("profile.toolsetsHint")}</Text>
+          <Text class={cx(captionTextClass(), "px-1 text-muted-foreground")}>{t("profile.toolsetsHint")}</Text>
         </View>
       </If>
     </SheetSection>

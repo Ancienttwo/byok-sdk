@@ -20,6 +20,7 @@ import {
 } from "./index.ts";
 import {
   accentClass,
+  captionTextClass,
   focusRingClass,
   noticeLook,
   platformLook,
@@ -106,7 +107,7 @@ function tokenSnapshot(): string {
 
 /**
  * What the UI layer picked for the platform: the radius class of every role, the accent fill, the focus ring, the
- * switch, the success notice and the settings rows, the text font and the window backdrop.
+ * switch, the success notice and the settings rows, the caption size, the text font and the window backdrop.
  */
 function platformSnapshot(): string {
   const roles: readonly RadiusRole[] = ["card", "control", "inner", "composer"];
@@ -122,6 +123,7 @@ function platformSnapshot(): string {
     switchWord: switchLook().stateWord,
     notice: noticeLook("success").frame,
     settingsIcon: settingsLook().icon,
+    caption: captionTextClass(),
     textFont: platformTextFont(),
     backdrop: windowBackdrop(),
   });

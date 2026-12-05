@@ -12,7 +12,7 @@ import {
   stageUpdate,
   updateView,
 } from "../../store.ts";
-import { Button, Dialog } from "../../ui/index.ts";
+import { Button, captionTextClass, cx, Dialog } from "../../ui/index.ts";
 import { ReleasePageLink } from "./ReleasePageLink.tsx";
 import { Row, Section } from "./SettingsLayout.tsx";
 import { recoveryFailureCode, UpdateFailureText } from "./UpdateFailure.tsx";
@@ -68,12 +68,12 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
                   {t(staged() ? "update.staged" : "update.available", { version: update().version })}
                 </Text>
                 <If when={update().notes}>
-                  {(notes) => <Text class="text-xs text-muted-foreground">{notes()}</Text>}
+                  {(notes) => <Text class={cx(captionTextClass(), "text-muted-foreground")}>{notes()}</Text>}
                 </If>
               </View>
             )}
           </If>
-          <Text class="text-xs text-muted-foreground">{t("update.description")}</Text>
+          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("update.description")}</Text>
           <If when={failure()}>{(failed) => <UpdateFailureText failure={failed()} />}</If>
           <If when={manual()}>
             <ReleasePageLink
@@ -81,7 +81,7 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
               label={t("update.releasePage")}
               releasePageUrl={props.releasePageUrl}
               allowedOrigins={props.allowedOrigins}
-              fallback={<Text testID="update-manual-text" class="text-xs text-muted-foreground">{t("update.manual")}</Text>}
+              fallback={<Text testID="update-manual-text" class={cx(captionTextClass(), "text-muted-foreground")}>{t("update.manual")}</Text>}
             />
           </If>
         </View>
@@ -189,7 +189,7 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
           </View>
         }
       >
-        <Text class="text-xs text-muted-foreground">{t("update.confirmTasks")}</Text>
+        <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("update.confirmTasks")}</Text>
       </Dialog>
     </Section>
   );

@@ -30,4 +30,4 @@ export { Switch, type UiSwitchProps } from "./Switch.tsx";
 export { Tab, Tabs, type UiTabProps, type UiTabsProps } from "./Tabs.tsx";
 export { WindowTitleBar } from "./TitleBar.tsx";
 export { Toast, ToastRegion, type ToastNotice, type UiToastProps } from "./Toast.tsx";
-export { cx, focusRingClass, HOST_STATE_META, platformLook, setPlatformLookPreview, settingsLook, type BadgeVariant, type HostStateKey, type NoticeTone, type PlatformLook, type RadiusRole } from "./tokens.ts";
+export { captionTextClass, cx, focusRingClass, HOST_STATE_META, platformLook, setPlatformLookPreview, settingsLook, type BadgeVariant, type HostStateKey, type NoticeTone, type PlatformLook, type RadiusRole } from "./tokens.ts";

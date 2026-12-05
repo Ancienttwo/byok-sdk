@@ -4,7 +4,7 @@ import { Select as BaseSelect, type SelectItem } from "nsh/base";
 import { Icon } from "./Icon.tsx";
 import { MOTION_CLASSES } from "./motion.ts";
 import { trackOverlay } from "./overlays.ts";
-import { cx, focusRingClass, popoverSurfaceClass, radiusClass, RAISED_CLASS } from "./tokens.ts";
+import { captionTextClass, cx, focusRingClass, popoverSurfaceClass, radiusClass, RAISED_CLASS } from "./tokens.ts";
 
 export type SelectOption = SelectItem;
 
@@ -67,7 +67,7 @@ export function Select(props: UiSelectProps) {
       popupStartingClass={MOTION_CLASSES.popupStarting}
       popupEndingClass={MOTION_CLASSES.popupEnding}
       listClass="gap-0.5"
-      groupClass="px-2.5 pt-1.5 pb-0.5 text-xs font-semibold text-muted-foreground"
+      groupClass={cx(captionTextClass(), "px-2.5 pt-1.5 pb-0.5 font-semibold text-muted-foreground")}
       itemClass={cx(
         "h-7 px-2.5 flex-row items-center text-sm text-popover-foreground focus:bg-accent focus:text-accent-foreground selected:font-semibold disabled:opacity-40",
         radiusClass("inner"),

@@ -4,7 +4,7 @@ import type { CardItem, CardSubject, EffectRunView, WatchSubject } from "../../.
 import {
   cancelCard, claimApprovalFocus, decideCard, detailsShown, hostReady, setDetailsShown, showEffectsPreview,
 } from "../../store.ts";
-import { Button, Disclosure, Surface } from "../../ui/index.ts";
+import { Button, captionTextClass, cx, Disclosure, Surface } from "../../ui/index.ts";
 import { createCommand } from "../conversation/command.ts";
 import {
   browserStepText, cardErrorText, cardTitle, conditionText, desktopStepText, everyText, expiresText, failureCodeText,
@@ -55,23 +55,23 @@ export function ConfirmCard(props: { item: () => CardItem }) {
         <Subject subject={item().subject} testID={testID()} />
         <If when={item().summary.trim() !== ""}>
           <View testID={`${testID()}-note`} class="gap-0.5 border-l-2 border-border pl-3">
-            <Text class="text-xs text-muted-foreground">{t("effects.card.botNote")}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("effects.card.botNote")}</Text>
             <Text class="text-sm text-foreground">{item().summary}</Text>
           </View>
         </If>
         <If when={item().run}>{(result) => <RunSteps run={result()} subject={item().subject} testID={testID()} />}</If>
         <View accessibilityLiveRegion="polite" class="gap-0.5">
-          <Text testID={`${testID()}-phase`} class="text-xs text-muted-foreground">
+          <Text testID={`${testID()}-phase`} class={cx(captionTextClass(), "text-muted-foreground")}>
             {`${PHASE_GLYPHS[item().phase]} ${phaseText(item())}`}
           </Text>
           <If when={pending()}>
-            <Text testID={`${testID()}-expires`} class="text-xs text-muted-foreground">{expiresText(item().expiresAt)}</Text>
+            <Text testID={`${testID()}-expires`} class={cx(captionTextClass(), "text-muted-foreground")}>{expiresText(item().expiresAt)}</Text>
           </If>
           <If when={item().phase === "unknown" || (item().phase === "running" && item().subject.kind !== "watch")}>
-            <Text class="text-xs text-muted-foreground">{t("effects.card.mayHaveRun")}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("effects.card.mayHaveRun")}</Text>
           </If>
           <If when={item().run?.previewUnavailable}>
-            <Text class="text-xs text-muted-foreground">{t("effects.card.previewUnavailable")}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("effects.card.previewUnavailable")}</Text>
           </If>
         </View>
         <If when={item().error}>
@@ -84,7 +84,7 @@ export function ConfirmCard(props: { item: () => CardItem }) {
               onToggle={(open) => setDetailsShown(`card:${item().id}`, open)}
             >
               <View selectable>
-                <Text class="text-xs font-mono text-foreground">{error()}</Text>
+                <Text class={cx(captionTextClass(), "font-mono text-foreground")}>{error()}</Text>
               </View>
             </Disclosure>
           )}
@@ -92,7 +92,7 @@ export function ConfirmCard(props: { item: () => CardItem }) {
         <If when={command.error()}>
           {(message) => (
             <View testID={`${testID()}-error`} role="alert">
-              <Text class="text-xs text-destructive">{message()}</Text>
+              <Text class={cx(captionTextClass(), "text-destructive")}>{message()}</Text>
             </View>
           )}
         </If>
@@ -155,7 +155,7 @@ function Subject(props: { subject: CardSubject; testID: string }) {
         {(subject) => (
           <View class="gap-2">
             <View class="gap-0.5">
-              <Text class="text-xs text-muted-foreground">{t("effects.card.sites")}</Text>
+              <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("effects.card.sites")}</Text>
               <Each of={subject().draft.origins} key={(origin) => origin}>
                 {(origin) => (
                   <View selectable>
@@ -163,11 +163,11 @@ function Subject(props: { subject: CardSubject; testID: string }) {
                   </View>
                 )}
               </Each>
-              <Text class="text-xs text-muted-foreground">{t("effects.card.sitesOnly")}</Text>
+              <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("effects.card.sitesOnly")}</Text>
             </View>
-            <Text class="text-xs text-muted-foreground">{startText(subject().draft.basedOn)}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{startText(subject().draft.basedOn)}</Text>
             <Steps lines={subject().draft.steps.map((step) => browserStepText(step))} testID={props.testID} />
-            <Text class="text-xs text-muted-foreground">{t("effects.card.sharedSignIn")}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("effects.card.sharedSignIn")}</Text>
           </View>
         )}
       </If>
@@ -177,7 +177,7 @@ function Subject(props: { subject: CardSubject; testID: string }) {
             <Text testID={`${props.testID}-as-you`} class="text-sm text-warning font-medium">
               {t("effects.card.asYou", { app: subject().draft.app })}
             </Text>
-            <Text class="text-xs text-muted-foreground">{startText(subject().draft.basedOn)}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{startText(subject().draft.basedOn)}</Text>
             <Steps lines={subject().draft.steps.map((step) => desktopStepText(step, subject().draft.app))} testID={props.testID} />
           </View>
         )}
@@ -191,7 +191,7 @@ function Subject(props: { subject: CardSubject; testID: string }) {
       <If when={props.subject.kind === "other" ? props.subject : undefined}>
         {(subject) => (
           <View selectable>
-            <Text class="text-xs font-mono text-foreground">{JSON.stringify(subject().draft, null, 2)}</Text>
+            <Text class={cx(captionTextClass(), "font-mono text-foreground")}>{JSON.stringify(subject().draft, null, 2)}</Text>
           </View>
         )}
       </If>
@@ -206,7 +206,7 @@ function Steps(props: { lines: readonly string[]; testID: string }) {
       <Each of={props.lines} key="index">
         {(line, index) => (
           <View class="flex-row gap-2">
-            <Text class="w-5 text-right text-xs text-muted-foreground tabular-nums">{`${formatNumber(index() + 1)}.`}</Text>
+            <Text class={cx(captionTextClass(), "w-5 text-right text-muted-foreground tabular-nums")}>{`${formatNumber(index() + 1)}.`}</Text>
             <Text class="flex-1 min-w-0 text-sm text-foreground">{line()}</Text>
           </View>
         )}
@@ -233,8 +233,8 @@ function WatchFacts(props: { subject: WatchSubject; testID: string }) {
         <Each of={facts()} key="index">
           {(fact) => (
             <View class="flex-row gap-3" accessible accessibilityLabel={t("common.fact", { label: fact()[0], value: fact()[1] })}>
-              <Text class="basis-1/3 min-w-0 text-xs text-muted-foreground">{fact()[0]}</Text>
-              <Text class="flex-1 min-w-0 text-xs text-foreground">{fact()[1]}</Text>
+              <Text class={cx(captionTextClass(), "basis-1/3 min-w-0 text-muted-foreground")}>{fact()[0]}</Text>
+              <Text class={cx(captionTextClass(), "flex-1 min-w-0 text-foreground")}>{fact()[1]}</Text>
             </View>
           )}
         </Each>
@@ -242,14 +242,14 @@ function WatchFacts(props: { subject: WatchSubject; testID: string }) {
       <If when={props.subject.preview}>
         {(preview) => (
           <View class="gap-1">
-            <Text class="text-xs text-foreground">
+            <Text class={cx(captionTextClass(), "text-foreground")}>
               {t("effects.watch.now", { value: formatNumber(preview().value), at: formatDate(preview().asOf) })}
             </Text>
-            <Text class="text-xs text-foreground">{t(preview().satisfied ? "effects.watch.holdsNow" : "effects.watch.notNow")}</Text>
+            <Text class={cx(captionTextClass(), "text-foreground")}>{t(preview().satisfied ? "effects.watch.holdsNow" : "effects.watch.notNow")}</Text>
             <If when={preview().nextCheckAt}>
-              {(next) => <Text class="text-xs text-muted-foreground">{t("watch.nextCheck", { at: formatDate(next()) })}</Text>}
+              {(next) => <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("watch.nextCheck", { at: formatDate(next()) })}</Text>}
             </If>
-            <Text class="text-xs text-muted-foreground">
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>
               {t("watch.usage.projected", {
                 checks: formatNumber(preview().usage.checksPerDay),
                 writes: formatNumber(preview().usage.rowWritesPerDay),
@@ -257,9 +257,9 @@ function WatchFacts(props: { subject: WatchSubject; testID: string }) {
               })}
             </Text>
             <If when={preview().usage.warn}>
-              <Text class="text-xs text-warning">{t("watch.usage.warn")}</Text>
+              <Text class={cx(captionTextClass(), "text-warning")}>{t("watch.usage.warn")}</Text>
             </If>
-            <Text class="text-xs text-muted-foreground">{t("watch.disclaimer")}</Text>
+            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("watch.disclaimer")}</Text>
           </View>
         )}
       </If>
@@ -283,13 +283,13 @@ function RunSteps(props: { run: EffectRunView; subject: CardSubject; testID: str
       <Each of={rows()} key="index">
         {(row) => (
           <View accessible accessibilityLabel={row().label} class="flex-row gap-2">
-            <Text accessibilityElementsHidden class="w-5 text-right text-xs text-muted-foreground">{row().glyph}</Text>
-            <Text class="flex-1 min-w-0 text-xs text-foreground">{row().text}</Text>
+            <Text accessibilityElementsHidden class={cx(captionTextClass(), "w-5 text-right text-muted-foreground")}>{row().glyph}</Text>
+            <Text class={cx(captionTextClass(), "flex-1 min-w-0 text-foreground")}>{row().text}</Text>
           </View>
         )}
       </Each>
       <If when={props.run.outcome !== "completed" && props.run.steps.length === 0}>
-        <Text class="text-xs text-muted-foreground">{failureCodeText(props.run.outcome as Exclude<EffectRunView["outcome"], "completed">)}</Text>
+        <Text class={cx(captionTextClass(), "text-muted-foreground")}>{failureCodeText(props.run.outcome as Exclude<EffectRunView["outcome"], "completed">)}</Text>
       </If>
     </View>
   );

@@ -1,5 +1,5 @@
 import { Text, View, type JSX } from "nsh";
-import { cx, HAIRLINE_CLASS, radiusClass } from "./tokens.ts";
+import { captionTextClass, cx, HAIRLINE_CLASS, radiusClass } from "./tokens.ts";
 
 export interface SurfaceProps {
   /**
@@ -52,7 +52,7 @@ export function CardTitle(props: { children: string; level?: number }) {
 }
 
 export function CardDescription(props: { children: string }) {
-  return <Text class="text-xs text-muted-foreground">{props.children}</Text>;
+  return <Text class={cx(captionTextClass(), "text-muted-foreground")}>{props.children}</Text>;
 }
 
 export function CardContent(props: { class?: string; children?: JSX.Element }) {

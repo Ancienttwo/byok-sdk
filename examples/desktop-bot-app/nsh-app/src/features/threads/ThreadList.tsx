@@ -2,7 +2,7 @@ import { formatNumber, t } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import type { ThreadGroup, ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { openThread, resolvedOpen, setResolvedOpen } from "../../store.ts";
-import { Disclosure, ListItem } from "../../ui/index.ts";
+import { captionTextClass, cx, Disclosure, ListItem } from "../../ui/index.ts";
 import { detailText, STATUS_GLYPHS, statusText, threadBotName, threadLabel, threadName } from "./copy.ts";
 
 export interface ThreadListProps {
@@ -31,7 +31,7 @@ export function ThreadList(props: ThreadListProps) {
             when={group().status === "resolved"}
             else={
               <View testID={`${props.testID}-${group().status}`} class="gap-1">
-                <Text role="header" accessibilityLevel={2} class="px-3 text-xs font-semibold text-muted-foreground">
+                <Text role="header" accessibilityLevel={2} class={cx(captionTextClass(), "px-3 font-semibold text-muted-foreground")}>
                   {`${statusText(group().status)} · ${formatNumber(group().total)}`}
                 </Text>
                 <GroupRows group={group()} list={props} />
@@ -62,7 +62,7 @@ function GroupRows(props: { group: ThreadGroup; list: ThreadListProps }) {
         {(thread) => <ThreadRow thread={thread()} list={props.list} />}
       </Each>
       <If when={more() > 0}>
-        <Text class="px-3 py-1 text-xs text-muted-foreground">{t("threads.more", { count: formatNumber(more()) })}</Text>
+        <Text class={cx(captionTextClass(), "px-3 py-1 text-muted-foreground")}>{t("threads.more", { count: formatNumber(more()) })}</Text>
       </If>
     </View>
   );

@@ -2,7 +2,7 @@ import { t } from "../../i18n.ts";
 import { signal, Text, View } from "nsh";
 import { boardView, closeRoomSheet, roomSheet, saveRoom, type RoomSheet } from "../../store.ts";
 import { ROOM_ANNOUNCEMENT_MAX, ROOM_MEMBERS_MAX, ROOM_NAME_MAX } from "../../../../src/bridge/domains/room.ts";
-import { Button, Checkbox, Dialog, Field, Input, Textarea } from "../../ui/index.ts";
+import { Button, captionTextClass, Checkbox, cx, Dialog, Field, Input, Textarea } from "../../ui/index.ts";
 import { createCommand } from "../conversation/command.ts";
 
 /** The New Room and Edit Room dialog (#2713), keyed by its sheet: each opening starts from the sheet's draft. */
@@ -87,11 +87,11 @@ function RoomForm(props: { entry: RoomSheet }) {
         </View>
       </Field>
       <If when={invalid()}>
-        {(message) => <Text testID="room-dialog-invalid" class="text-xs text-muted-foreground">{message()}</Text>}
+        {(message) => <Text testID="room-dialog-invalid" class={cx(captionTextClass(), "text-muted-foreground")}>{message()}</Text>}
       </If>
       <If when={command.error()}>
         <View role="alert" testID="room-dialog-error">
-          <Text class="text-xs text-destructive">{command.error()}</Text>
+          <Text class={cx(captionTextClass(), "text-destructive")}>{command.error()}</Text>
         </View>
       </If>
     </Dialog>

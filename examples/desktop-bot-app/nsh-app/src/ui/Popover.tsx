@@ -2,7 +2,7 @@ import { signal, Text, View, type JSX } from "nsh";
 import { Popover as BasePopover, Tooltip as BaseTooltip } from "nsh/base";
 import { MOTION_CLASSES } from "./motion.ts";
 import { trackOverlay } from "./overlays.ts";
-import { cx, popoverSurfaceClass } from "./tokens.ts";
+import { captionTextClass, cx, popoverSurfaceClass } from "./tokens.ts";
 
 export interface UiPopoverProps {
   open?: boolean | null;
@@ -59,7 +59,7 @@ export function Tooltip(props: UiTooltipProps) {
           startingClass={MOTION_CLASSES.popupStarting}
           endingClass={MOTION_CLASSES.popupEnding}
         >
-          <Text class="text-xs text-popover-foreground">{props.text}</Text>
+          <Text class={cx(captionTextClass(), "text-popover-foreground")}>{props.text}</Text>
         </BaseTooltip>
       }
     >
