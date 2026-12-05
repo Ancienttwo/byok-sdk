@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "bridgeVersion": 14,
+  "bridgeVersion": 15,
   "ipcChannel": "byok:bridge",
   "stateHintChannel": "byok:state-changed",
   "coreMethods": [
@@ -16,6 +16,11 @@
     "bot.memory",
     "bot.autonomy",
     "bot.setAutonomy",
+    "bot.resources",
+    "bot.linkFolder",
+    "bot.addFile",
+    "bot.removeResource",
+    "bot.setFolderAccess",
     "thread.send",
     "thread.clear",
     "thread.open",
@@ -67,24 +72,24 @@
     "watch.setState",
     "settings.loginItem",
     "settings.setLoginItem",
-    "settings.pickExecutable",
-    "settings.pickSkillFolder",
     "keys.submit",
     "keys.list",
     "shell.state",
     "shell.restore",
-    "shell.startFresh"
+    "shell.startFresh",
+    "shell.pickFile",
+    "shell.pickFolder"
   ],
   "mainMethods": [
     "settings.loginItem",
     "settings.setLoginItem",
-    "settings.pickExecutable",
-    "settings.pickSkillFolder",
     "keys.submit",
     "keys.list",
     "shell.state",
     "shell.restore",
-    "shell.startFresh"
+    "shell.startFresh",
+    "shell.pickFile",
+    "shell.pickFolder"
   ],
   "hostMethods": [
     "board.view",
@@ -93,6 +98,11 @@
     "bot.memory",
     "bot.autonomy",
     "bot.setAutonomy",
+    "bot.resources",
+    "bot.linkFolder",
+    "bot.addFile",
+    "bot.removeResource",
+    "bot.setFolderAccess",
     "thread.send",
     "thread.clear",
     "thread.open",

@@ -32,6 +32,7 @@ import {
 import type { BotView, ThreadView } from "../../../../src/host/conversation/view.ts";
 import { Badge, Button, cx, focusRingClass, Icon, IconButton, Menu, MenuItem, MenuSeparator, MOTION_CLASSES, Spinner } from "../../ui/index.ts";
 import { STATUS_GLYPHS, statusLine, statusText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
+import type { MentionTarget } from "../threads/mention.ts";
 import { createCommand } from "./command.ts";
 import { Composer } from "./Composer.tsx";
 import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
@@ -165,6 +166,7 @@ export function ConversationScreen() {
                                 <Composer
                                   botId={current().botId}
                                   threadId={current().threadId}
+                                  mentionTargets={mentionTargets(current())}
                                   cancellable={current().cancellable}
                                   archived={selected().archived}
                                   hostRunning={hostReady()}
@@ -184,6 +186,13 @@ export function ConversationScreen() {
       </Scroll>
     </View>
   );
+}
+
+/** What the composer's `@` completes: the Bot's other open threads among the thread's forward targets (DESIGN.md §25). */
+function mentionTargets(current: ThreadView): MentionTarget[] {
+  return current.forwardTargets
+    .filter((target) => target.botId === current.botId)
+    .map((target) => ({ threadId: target.threadId, name: threadName(target) }));
 }
 
 /** The selected Bot's header: name, agent pill, the More menu (Clear context lives there) and the inspector toggle. */

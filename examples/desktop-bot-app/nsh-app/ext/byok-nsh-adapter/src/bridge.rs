@@ -171,7 +171,7 @@ fn selected_path(paths: Option<Vec<PathBuf>>, picker: &str) -> Result<JsonValue,
 #[cfg(test)]
 #[test]
 fn picker_selection_requires_an_absolute_utf8_path() {
-    let picker = "Skill folder picker";
+    let picker = "Folder picker";
     assert_eq!(selected_path(None, picker).unwrap(), JsonValue::Null);
     assert_eq!(selected_path(Some(vec![]), picker).unwrap(), JsonValue::Null);
     let relative = selected_path(Some(vec![PathBuf::from("skill")]), picker).unwrap_err();
@@ -191,36 +191,36 @@ fn picker_selection_requires_an_absolute_utf8_path() {
     }
 }
 
-async fn handle_pick_executable(params: &JsonValue) -> Result<JsonValue, JsError> {
+async fn handle_pick_file(params: &JsonValue) -> Result<JsonValue, JsError> {
     if !params.is_null() {
         return Err(
-            JsError::Error("settings.pickExecutable takes no params".to_owned())
+            JsError::Error("shell.pickFile takes no params".to_owned())
                 .with_code("invalid_params"),
         );
     }
     let paths = pick_paths(OpenDialog::files())
         .await
         .map_err(|err| JsError::Error(err).with_code("method_failed"))?;
-    selected_path(paths, "Executable picker")
+    selected_path(paths, "File picker")
 }
 
-async fn handle_pick_skill_folder(params: &JsonValue) -> Result<JsonValue, JsError> {
+async fn handle_pick_folder(params: &JsonValue) -> Result<JsonValue, JsError> {
     if !params.is_null() {
         return Err(
-            JsError::Error("settings.pickSkillFolder takes no params".to_owned())
+            JsError::Error("shell.pickFolder takes no params".to_owned())
                 .with_code("invalid_params"),
         );
     }
     let paths = pick_paths(OpenDialog::folders())
         .await
         .map_err(|err| JsError::Error(err).with_code("method_failed"))?;
-    selected_path(paths, "Skill folder picker")
+    selected_path(paths, "Folder picker")
 }
 
 #[test]
 fn folder_picker_rejects_params_before_opening_dialog() {
     let params = serde_json::json!({ "path": "ignored" });
-    let mut call = pin!(dispatch_call("settings.pickSkillFolder".to_owned(), Some(params), None));
+    let mut call = pin!(dispatch_call("shell.pickFolder".to_owned(), Some(params), None));
     let mut context = Context::from_waker(Waker::noop());
     let Poll::Ready(Err(error)) = call.as_mut().poll(&mut context) else {
         panic!("expected dispatch to refuse the params immediately");
@@ -446,8 +446,8 @@ pub(crate) async fn dispatch_call(
     match method.as_str() {
         "settings.loginItem" => return handle_login_item_get(&params).await,
         "settings.setLoginItem" => return handle_login_item_set(&params).await,
-        "settings.pickExecutable" => return handle_pick_executable(&params).await,
-        "settings.pickSkillFolder" => return handle_pick_skill_folder(&params).await,
+        "shell.pickFile" => return handle_pick_file(&params).await,
+        "shell.pickFolder" => return handle_pick_folder(&params).await,
         _ => {}
     }
 

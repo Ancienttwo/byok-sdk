@@ -6,7 +6,7 @@ import { mainId, mainSummary } from "./testkit.ts";
 
 type Call = { method: string; params: any };
 
-const MODELS = [{ id: "zai-chat", label: "ZAI Chat", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: false }];
+const MODELS = [{ id: "zai-chat", label: "ZAI Chat", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: false, resources: true }];
 
 function bot(id: string, name: string, overrides: Partial<BotView> = {}): BotView {
   return {
@@ -225,9 +225,17 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
  */
 function threadHost(
   calls: Call[],
-  seed: { main?: Partial<ThreadSummary>; items?: Record<string, readonly ConversationItem[]>; relapse?: boolean } = {},
+  seed: {
+    main?: Partial<ThreadSummary>;
+    threads?: readonly ThreadSummary[];
+    items?: Record<string, readonly ConversationItem[]>;
+    relapse?: boolean;
+  } = {},
 ) {
-  const threads = new Map<string, ThreadSummary>([[mainId("w"), mainSummary("w", seed.main)]]);
+  const threads = new Map<string, ThreadSummary>([
+    [mainId("w"), mainSummary("w", seed.main)],
+    ...(seed.threads ?? []).map((thread): [string, ThreadSummary] => [thread.id, thread]),
+  ]);
   // `relapse`: once after the first mark, another Turn of `main` ends without a transcript row: its time stays, its
   // review position moves on.
   let relapsed = false;
@@ -425,5 +433,129 @@ describe("Owner threads (#2712, ADR-057 D4a, D7)", () => {
       { botId: "w", threadId: mainId("w"), itemKey: "e2", toBotId: "w", toThreadId: target },
     ]);
     await app.waitUntil(() => lastView(calls)?.threadId === target);
+  });
+});
+
+/** An open owner thread of Writer, idle. */
+const owner = (key: string, title: string): ThreadSummary => ({
+  id: `owner:${key}`, botId: "w", origin: "owner", title, state: "open", status: "idle", approvals: 0, at: 8,
+});
+const RELEASE = owner("o1", "Release notes");
+const BUDGET = owner("o2", "Draft budget");
+
+describe("Composer @thread completion (#2716, DESIGN.md §25)", () => {
+  test("@ lists the Bot's other open threads; choosing one sends the message there while the centre stays", async () => {
+    const calls: Call[] = [];
+    const app = await openWriter(calls, { threads: [RELEASE, BUDGET] });
+    expect(app.shows("text:Message, or @ a thread")).toBe(true);
+    await app.type("id:conv-composer-input", "@");
+    await app.waitFor("id:conv-mention-list");
+    expect(app.shows(`id:conv-mention-${RELEASE.id}`)).toBe(true);
+    expect(app.shows(`id:conv-mention-${BUDGET.id}`)).toBe(true);
+    // The thread shown is not offered.
+    expect(app.shows(`id:conv-mention-${mainId("w")}`)).toBe(false);
+    expect(app.accessibility(`id:conv-mention-${RELEASE.id}`)?.label).toBe("Write to Release notes");
+
+    await app.type("id:conv-composer-input", "bud");
+    await app.waitUntil(() => !app.shows(`id:conv-mention-${RELEASE.id}`));
+    // Return chooses the highlighted thread instead of sending.
+    await app.keyboard.press("enter");
+    await app.waitFor("id:conv-composer-target");
+    expect(commands(calls, "thread.send")).toEqual([]);
+    expect(app.shows("id:conv-mention-list")).toBe(false);
+    expect(app.value("id:conv-composer-input")).toBe("");
+    expect(app.shows("id:conv-composer-target >> text:To Draft budget")).toBe(true);
+    expect(app.shows("text:Message “Draft budget”")).toBe(true);
+
+    await app.type("id:conv-composer-input", "Cut travel by 10%");
+    await app.submit("id:conv-composer-input");
+    await app.waitFor("id:conv-composer-sent");
+    const [sent] = commands(calls, "thread.send");
+    expect(sent).toEqual({ actionId: sent.actionId, botId: "w", threadId: BUDGET.id, text: "Cut travel by 10%" });
+    expect(app.shows("text:Sent to “Draft budget”.")).toBe(true);
+    expect(app.shows("id:conv-composer-target")).toBe(false);
+    expect(lastView(calls)).toEqual({ botId: "w", threadId: null });
+
+    // Open shows the thread written to.
+    await app.press("id:conv-composer-sent-open");
+    await app.waitFor("id:conv-thread-row >> text:Draft budget");
+    expect(lastView(calls)).toEqual({ botId: "w", threadId: BUDGET.id });
+  });
+
+  test("keyboard: Down moves the highlight, Escape closes the list until the text changes, Tab chooses, Backspace drops the target", async () => {
+    const calls: Call[] = [];
+    const app = await openWriter(calls, { threads: [RELEASE, BUDGET] });
+    await app.type("id:conv-composer-input", "@");
+    await app.waitFor("id:conv-mention-list");
+    expect(app.accessibility(`id:conv-mention-${RELEASE.id}`)?.selected).toBe(true);
+    await app.keyboard.press("down");
+    await app.waitUntil(() => app.accessibility(`id:conv-mention-${BUDGET.id}`)?.selected === true);
+    expect(app.accessibility(`id:conv-mention-${RELEASE.id}`)?.selected).toBe(false);
+
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:conv-mention-list"));
+    expect(app.value("id:conv-composer-input")).toBe("@");
+
+    // "@r": names that start with it first, so Release notes leads.
+    await app.type("id:conv-composer-input", "r");
+    await app.waitFor("id:conv-mention-list");
+    await app.keyboard.press("tab");
+    await app.waitFor("id:conv-composer-target >> text:To Release notes");
+    expect(app.value("id:conv-composer-input")).toBe("");
+
+    await app.keyboard.press("backspace");
+    await app.waitUntil(() => !app.shows("id:conv-composer-target"));
+    // An address is no mention, and Return sends to the thread shown.
+    await app.type("id:conv-composer-input", "mail bo@example.com");
+    expect(app.shows("id:conv-mention-list")).toBe(false);
+    await app.submit("id:conv-composer-input");
+    await app.waitUntil(() => commands(calls, "thread.send").length === 1);
+    expect(commands(calls, "thread.send")[0].threadId).toBe(mainId("w"));
+  });
+
+  test("a Bot with no other open thread offers no completion", async () => {
+    const calls: Call[] = [];
+    const app = await openWriter(calls);
+    expect(app.shows("text:Message, or @ a thread")).toBe(false);
+    await app.type("id:conv-composer-input", "@");
+    await app.wait(100);
+    expect(app.shows("id:conv-mention-list")).toBe(false);
+  });
+});
+
+describe("Thread shortcuts (#2716, DESIGN.md §25)", () => {
+  test("New Thread… opens the form with its focus; Back to Main, Previous and Next Thread walk the Threads tab; All shows the board", async () => {
+    const calls: Call[] = [];
+    const app = await openWriter(calls, { threads: [RELEASE, BUDGET] });
+    await app.keyboard.press("mod+t");
+    await app.waitFor("id:thread-new-title");
+    expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
+    await app.type("id:thread-new-title", "Q4 plan");
+    await app.submit("id:thread-new-title");
+    await app.waitFor("id:conv-thread-row >> text:Q4 plan");
+    const q4 = lastView(calls).threadId;
+
+    // The shortcuts work while the composer has the focus.
+    await app.waitFor("id:conv-composer-input");
+    await app.type("id:conv-composer-input", "notes");
+    await app.keyboard.press("mod+[");
+    await app.waitUntil(() => lastView(calls)?.threadId === null);
+    expect(app.shows("id:conv-thread-row")).toBe(false);
+
+    // The Threads tab lists main, Release notes, Draft budget, then Q4 plan.
+    await app.keyboard.press("mod+shift+]");
+    await app.waitUntil(() => lastView(calls)?.threadId === RELEASE.id);
+    await app.keyboard.press("mod+shift+]");
+    await app.waitUntil(() => lastView(calls)?.threadId === BUDGET.id);
+    await app.waitFor("id:conv-composer-input");
+    await app.type("id:conv-composer-input", "draft");
+    await app.keyboard.press("mod+shift+]");
+    await app.waitUntil(() => lastView(calls)?.threadId === q4);
+    await app.keyboard.press("mod+shift+[");
+    await app.waitUntil(() => lastView(calls)?.threadId === BUDGET.id);
+
+    await app.keyboard.press("mod+0");
+    await app.waitFor("id:board-section");
+    expect(lastView(calls)).toEqual({ botId: null, threadId: null });
   });
 });
