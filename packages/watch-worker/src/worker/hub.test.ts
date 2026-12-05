@@ -225,15 +225,78 @@ describe('WatchHub checks and the inbox (ADR-059 D2, D5, D6)', () => {
 });
 
 describe('WatchHub generations (ADR-059 D5)', () => {
-  it('retires the previous hub after an upgrade instead of letting it keep checking', async () => {
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  /** Waits until the hub has stored its seal, so the seal request is past the Worker's key check and inside the hub. */
+  const sealStored = async (h: ReturnType<typeof harness>) => {
+    for (let i = 0; i < 1000 && (h.state().db.prepare('SELECT sealed FROM meta').get() as { sealed: number }).sealed === 0; i += 1) await tick();
+  };
+
+  it('seals: no alarm and no new check, rows still writable; resume checks again from the kept due times', async () => {
+    const h = harness(SOURCES, Date.UTC(2026, 11, 24, 0, 0, 30));
+    await h.put('w1', put(1, tickerConfig()));
+    const due = Date.UTC(2026, 11, 24, 0, 1);
+    expect(h.state().alarm).toBe(due);
+    expect(await h.seal(1)).toEqual({ status: 200, body: { generation: 1, sealed: true, latestSeq: 0, pending: 0 } });
+    expect(h.state().alarm).toBeNull();
+    expect((await h.seal(1)).body).toEqual({ generation: 1, sealed: true, latestSeq: 0, pending: 0 });
+    expect((await h.put('w2', put(1, tickerConfig({ source: { id: 'ticker', params: { pair: 'ETHUSD' } } })))).status).toBe(200);
+    expect(h.state().alarm).toBeNull();
+    h.now = due + 5 * MIN;
+    await h.hub().alarm();
+    expect(h.calls).toHaveLength(0);
+    expect(h.state().alarm).toBeNull();
+
+    expect((await h.resume(1)).body).toEqual({ generation: 1, sealed: false, latestSeq: 0, pending: 0 });
+    expect(h.state().alarm).toBe(due);
+    h.respondWith(() => Response.json({ price: 99 }));
+    await h.fire();
+    expect(h.calls).toHaveLength(2);
+    expect(parseWatchInboxPage((await h.inbox()).body, 0).hits.map(x => x.watchId)).toEqual(['w1', 'w2']);
+  });
+
+  it('lets a check already reading at the seal commit its hit before the seal answers', async () => {
+    const h = harness(SOURCES, Date.UTC(2026, 11, 24, 0, 0, 30));
+    await h.put('w1', put(1, tickerConfig()));
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    h.respondWith(async () => { await gate; return Response.json({ price: 99 }); });
+    const socket = fakeSocket();
+    h.state().acceptWebSocket(socket);
+    const firing = h.fire();
+    await tick();
+    let answered = false;
+    const sealing = h.seal(1).then(r => { answered = true; return r; });
+    await sealStored(h);
+    for (let i = 0; i < 20; i += 1) await tick();
+    expect(answered).toBe(false);
+    release();
+    await firing;
+    expect((await sealing).body).toEqual({ generation: 1, sealed: true, latestSeq: 1, pending: 1 });
+    expect(socket.sent).toEqual(['{"latestSeq":1}']);
+    expect(h.state().alarm).toBeNull();
+    expect((await h.ack(1)).body).toEqual({ through: 1, pending: 0 });
+    expect((await h.seal(1)).body).toEqual({ generation: 1, sealed: true, latestSeq: 1, pending: 0 });
+  });
+
+  it('answers a seal or resume naming another generation with its own state and changes nothing', async () => {
+    const h = harness(SOURCES, Date.UTC(2026, 11, 24, 0, 0, 30));
+    await h.put('w1', put(1, tickerConfig()));
+    const before = h.dump();
+    expect((await h.seal(2)).body).toEqual({ generation: 1, sealed: false, latestSeq: 0, pending: 0 });
+    expect((await h.resume(2)).body).toEqual({ generation: 1, sealed: false, latestSeq: 0, pending: 0 });
+    expect(h.dump()).toBe(before);
+    expect(h.state().alarm).toBe(Date.UTC(2026, 11, 24, 0, 1));
+    expect(await h.call('POST', '/v1/generation/seal', { key: ADMIN_KEY, body: { generation: 0 } })).toMatchObject({ status: 400, body: { error: 'bad_request' } });
+  });
+
+  it('cleans up a sealed and drained hub after the switch, and never checks it again', async () => {
     const h = harness(SOURCES, hkt('2026-12-24', '10:02'));
     await h.put('w1', put(1, quoteConfig()));
+    await h.seal(1);
     const old = h.state();
-    expect(old.alarm).toBe(hkt('2026-12-24', '10:05'));
     // cloudflare_upgrade_template redeploys with the next generation; the vars of every instance change with it.
     h.env['BYOK_WATCH_GENERATION'] = '2';
     h.now = hkt('2026-12-24', '10:05');
-    old.alarm = null;
     await h.hub().alarm();
     expect(h.calls).toHaveLength(0);
     expect(old.alarm).toBeNull();
@@ -243,6 +306,27 @@ describe('WatchHub generations (ADR-059 D5)', () => {
     expect(status.body.generation).toBe(2);
     expect(status.body.watches).toEqual([]);
     expect(h.gets.at(-1)).toBe(`${h.env['BYOK_WATCH_BINDING_ID']}:2`);
+  });
+
+  it('keeps every row of a hub switched away from without seal and drain, and serves it again when its generation returns', async () => {
+    const h = harness(SOURCES, Date.UTC(2026, 11, 24, 0, 0, 30));
+    await h.put('w1', put(1, tickerConfig()));
+    h.respondWith(() => Response.json({ price: 99 }));
+    await h.fire();
+    const old = h.state();
+    h.env['BYOK_WATCH_GENERATION'] = '2';
+    old.alarm = Date.UTC(2026, 11, 24, 0, 2);
+    h.now = Date.UTC(2026, 11, 24, 0, 2);
+    await h.hub().alarm();
+    expect(h.calls).toHaveLength(1);
+    expect(old.alarm).toBeNull();
+    expect(old.db.prepare('SELECT COUNT(*) AS n FROM watches').get()).toEqual({ n: 1 });
+    expect(old.db.prepare('SELECT COUNT(*) AS n FROM inbox').get()).toEqual({ n: 1 });
+    // Redeploying generation 1 recovers the hub with its unacknowledged hit.
+    h.env['BYOK_WATCH_GENERATION'] = '1';
+    const page = parseWatchInboxPage((await h.inbox()).body, 0);
+    expect(page).toMatchObject({ generation: 1, latestSeq: 1 });
+    expect(page.hits.map(x => x.value)).toEqual([99]);
   });
 });
 
@@ -286,6 +370,9 @@ describe('Worker routes and keys (ADR-059 D6)', () => {
     const body = put(1, tickerConfig());
     expect(await h.call('PUT', '/v1/watches/w1', { key: INBOX_KEY, body })).toMatchObject({ status: 401, body: { error: 'unauthorized' } });
     expect(await h.call('DELETE', '/v1/watches/w1', { key: INBOX_KEY })).toMatchObject({ status: 401, body: { error: 'unauthorized' } });
+    for (const path of ['/v1/generation/seal', '/v1/generation/resume']) {
+      expect(await h.call('POST', path, { key: INBOX_KEY, body: { generation: 1 } })).toMatchObject({ status: 401, body: { error: 'unauthorized' } });
+    }
     for (const [method, path] of [['GET', '/v1/inbox'], ['POST', '/v1/inbox/ack'], ['GET', '/v1/status'], ['POST', '/v1/dry-run'], ['GET', '/v1/doorbell']] as const) {
       expect(await h.call(method, path, { key: ADMIN_KEY, body: method === 'POST' ? {} : undefined })).toMatchObject({ status: 401, body: { error: 'unauthorized' } });
       expect((await h.call(method, path, { key: null, body: method === 'POST' ? {} : undefined })).status).toBe(401);

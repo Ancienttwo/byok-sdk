@@ -18,6 +18,10 @@ export type WatchCustodyErrorCode =
   | 'worker_route_error'
   /** No response from the deployed Worker. */
   | 'worker_unreachable'
+  /** The Worker serves another generation than the one the operation names (ADR-059 D5 handoff). */
+  | 'generation_mismatch'
+  /** The generation an upgrade leaves still holds unacknowledged hits: the Host drains and acks it first (ADR-059 D5 handoff). */
+  | 'generation_not_drained'
   /** Data-source secrets may not use the template's `BYOK_WATCH_` prefix. */
   | 'secret_name_reserved'
   /** An argument failed validation before any request was sent. */

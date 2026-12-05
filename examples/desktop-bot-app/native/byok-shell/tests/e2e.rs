@@ -1556,10 +1556,11 @@ setInterval(() => {}, 10000);
             {
                 // Spawn an unrelated concurrent sibling child while Host's stdin pipe is open
                 // to verify Windows handle inheritance cannot hold Host stdin open.
-                let sibling = HostCommandSpec::dev_node_host("-e")
-                    .build_command(&["setTimeout(() => {}, 20000)"])
-                    .spawn()
-                    .ok();
+                let sibling = spawn_host_child(
+                    &HostCommandSpec::dev_node_host("-e"),
+                    &["setTimeout(() => {}, 20000)"],
+                )
+                .ok();
                 *sibling_ref.lock().expect("sibling lock poisoned") = sibling;
 
                 let tmp_pid = pid_out.with_extension("tmp");
