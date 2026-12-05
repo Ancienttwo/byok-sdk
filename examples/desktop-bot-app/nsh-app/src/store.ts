@@ -4,7 +4,7 @@ import { errorText, restartSeconds } from "./statusCopy.ts";
 import { ByokShell } from "byok-nsh-adapter";
 import { appInfo, batch, resource, setColorScheme, signal, untracked } from "nsh";
 import type { WindowRef } from "nsh/desktop";
-import type { SaveBotParams } from "../../src/bridge/domains/bot.ts";
+import type { BotResourcesView, SaveBotParams } from "../../src/bridge/domains/bot.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { BotProfile, ReportRead } from "../../src/host/store/types.ts";
 import type { BotView, ConversationItem, ThreadView } from "../../src/host/conversation/view.ts";
@@ -89,6 +89,7 @@ const approvalDecisionsSignal = signal<ReadonlyMap<string, ApprovalDecision>>(ne
 const dreamingSavingSignal = signal(false);
 const routinesReloadSignal = signal(0);
 const autonomyReloadSignal = signal(0);
+const resourcesReloadSignal = signal(0);
 const roomsReloadSignal = signal(0);
 const roomRereadSignal = signal(0);
 let roomRereadTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1343,6 +1344,64 @@ export async function setBotAutonomy(botId: string, autonomy: "observe" | "auto"
   }
 }
 
+/** #2713: the selected Bot's linked folders and uploaded files, read while its Profile shows. */
+export const botResources = resource(
+  () => {
+    const botId = selectedBotId();
+    return hostReady() && routeSignal().mode === "bots" && inspector() === "profile" && botId !== null
+      ? { botId, tick: stateHintCount() + resourcesReloadSignal() }
+      : false;
+  },
+  async (source) => ({ botId: source.botId, view: await bridge.call("bot.resources", { botId: source.botId }) }),
+);
+
+/** The selected Bot's resources when the last read is its own. */
+export function selectedBotResources(): BotResourcesView | undefined {
+  const read = botResources();
+  return read !== undefined && read.botId === selectedBotId() ? read.view : undefined;
+}
+
+/** Reads `bot.resources` again (Retry, and after each change). */
+export function reloadBotResources(): void {
+  resourcesReloadSignal.update((n) => n + 1);
+}
+
+/** A refused resource change: its code selects the copy. */
+async function resourceChange(change: () => Promise<{ ok: false; code: string; message: string } | null>): Promise<void> {
+  try {
+    const refusal = await change();
+    if (refusal !== null) throw new BridgeCallError(refusal.code, refusal.message);
+  } finally {
+    reloadBotResources();
+  }
+}
+
+/** Picks a folder and links it to the Bot read-only; false when the picker was cancelled. */
+export async function linkBotFolder(botId: string): Promise<boolean> {
+  const picked = await pickFolder();
+  if (picked === null) return false;
+  const resourceId = crypto.randomUUID();
+  await resourceChange(() => bridge.call("bot.linkFolder", { botId, resourceId, path: picked.path, access: "read" }));
+  return true;
+}
+
+/** Picks a file and adds the Host's copy of it to the Bot; false when the picker was cancelled. */
+export async function addBotFile(botId: string): Promise<boolean> {
+  const picked = await pickFile();
+  if (picked === null) return false;
+  const resourceId = crypto.randomUUID();
+  await resourceChange(() => bridge.call("bot.addFile", { botId, resourceId, path: picked.path }));
+  return true;
+}
+
+export async function removeBotResource(botId: string, resourceId: string): Promise<void> {
+  await resourceChange(() => bridge.call("bot.removeResource", { botId, resourceId }));
+}
+
+export async function setBotFolderAccess(botId: string, resourceId: string, access: "read" | "write"): Promise<void> {
+  await resourceChange(() => bridge.call("bot.setFolderAccess", { botId, resourceId, access }));
+}
+
 /** The rooms of the sidebar, read while Bots mode shows, and again on each Host state hint and after a room change. */
 export const roomList = resource(
   () => (hostReady() && routeSignal().mode === "bots" ? { tick: stateHintCount() + roomsReloadSignal() } : false),
@@ -1649,8 +1708,8 @@ export function removeToolset(params: RemoveToolsetParams): Promise<ToolsetMutat
   return bridge.call("settings.removeToolset", params);
 }
 
-export function pickExecutable(): Promise<{ path: string } | null> {
-  return bridge.call("settings.pickExecutable", undefined);
+export function pickFile(): Promise<{ path: string } | null> {
+  return bridge.call("shell.pickFile", undefined);
 }
 
 export function readSkills(): Promise<SkillsLibraryView> {
@@ -1670,8 +1729,8 @@ export function removeSkill(params: RemoveSkillParams): Promise<SkillsMutationRe
   return bridge.call("settings.removeSkill", params);
 }
 
-export function pickSkillFolder(): Promise<{ path: string } | null> {
-  return bridge.call("settings.pickSkillFolder", undefined);
+export function pickFolder(): Promise<{ path: string } | null> {
+  return bridge.call("shell.pickFolder", undefined);
 }
 
 /** Reads the OS login-item setting (`settings.loginItem`). */

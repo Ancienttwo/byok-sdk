@@ -1,7 +1,7 @@
 import { cleanup, resource, signal } from "nsh";
 import type { SkillsMutationResult } from "../../../../src/host/settings/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
-import { addSkillFolder, boardView, pickSkillFolder, readSkills, reloadSkills, removeSkill } from "../../store.ts";
+import { addSkillFolder, boardView, pickFolder, readSkills, reloadSkills, removeSkill } from "../../store.ts";
 import { SkillsPanel, type Skill } from "./SkillsPanel.tsx";
 
 type Refusal = Exclude<SkillsMutationResult, { readonly ok: true }>;
@@ -60,7 +60,7 @@ export function SkillsSettings() {
   };
 
   const addFolder = () => void run("add", async () => {
-    const picked = await pickSkillFolder();
+    const picked = await pickFolder();
     if (mounted && picked !== null) addDraft.set({ path: picked.path, id: "" });
   });
 

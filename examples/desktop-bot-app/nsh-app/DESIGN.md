@@ -749,8 +749,16 @@ threads, and the owner writing into any open thread.
   **Preview**, `mod+alt+1..3`; the tab bar always shows.
   - **Threads**: the selected Bot's groups, as on All but without the Bot name; the current thread's row is selected.
   - **Profile**: the Bot's name and role, Role / Agent / Persona and Edit Bot… (§16), then **Activity** (§17's task
-    cards and Needs you, unchanged) and **Workspace**: the Bot's toolsets and skills by name (none: "None"), and its
-    memory (§14's `BotMemorySummary`). Library (the Bot's artifacts) arrives with per-thread artifacts in phase 2.
+    cards and Needs you, unchanged) and **Workspace**: the Bot's toolsets and skills by name (none: "None"), its
+    **Folders and files** (#2713), and its memory (§14's `BotMemorySummary`). Library (the Bot's artifacts) arrives
+    with per-thread artifacts in phase 2.
+    - **Folders and files**: one `Surface` row per resource, oldest first: the name (truncated), a quiet Folder / File
+      `Badge`, a warning Missing `Badge` when the folder or the Bot's copy is gone, and the path (muted, truncated). A
+      folder row has a Bot can edit `Switch` (off: read only); a file row says Read only. Unlink / Remove asks through
+      `confirmAlert` first. Under the list, Link Folder… and Add File… open the native pickers (`shell.pickFolder`,
+      `shell.pickFile`); a folder links read only. One muted line says the Bot asks before commands and other tools
+      while it has any. A Bot whose model cannot enforce a file scope (not Pi) shows its list and one muted line in
+      place of the buttons. A refusal shows under the section in words chosen by its code.
   - **Preview**: a widget's detail panel (§12) or a report's full view (§22) shows here at `1100` pt and wider. Expand
     selects Preview; closing the panel goes back to the tab shown before; another tab replaces the panel (§12's focus
     rules). With nothing open, one muted line says what Preview shows. The browser is never embedded (ADR-052 D2).

@@ -232,7 +232,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
           "ByokShell.call": (method: string, params: any) => {
             switch (method) {
               case "settings.toolsets": return { revision, toolsets };
-              case "settings.pickExecutable": return ++picks === 1 ? null : { path: "/opt/mcp/new docs" };
+              case "shell.pickFile": return ++picks === 1 ? null : { path: "/opt/mcp/new docs" };
               case "settings.saveToolset":
                 calls.push({ method, params });
                 if (++saves === 1) return { ok: false, code: "mcp_toolset_revision_conflict", message: "SDK detail" };
@@ -294,7 +294,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
   });
 
   const SKILL_METHODS = new Set([
-    "settings.skills", "settings.addSkillFolder", "settings.removeSkill", "settings.reloadSkills", "settings.pickSkillFolder",
+    "settings.skills", "settings.addSkillFolder", "settings.removeSkill", "settings.reloadSkills", "shell.pickFolder",
   ]);
 
   /** App.tsx on Settings, with `answer` taking the skills methods; every call lands in `calls`. */
@@ -373,7 +373,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     let adds = 0;
     const app = await openSkills(calls, (method) => {
       if (method === "settings.skills") return library;
-      if (method === "settings.pickSkillFolder") return ++picks === 1 ? null : { path: "/skills/notes" };
+      if (method === "shell.pickFolder") return ++picks === 1 ? null : { path: "/skills/notes" };
       if (method !== "settings.addSkillFolder") return null;
       if (++adds === 1) return { ok: false, code: "skill_already_saved", message: "Host text" };
       library = { revision: "r2", skills: [added] };
@@ -382,7 +382,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.waitUntil(() => app.enabled("id:skills-add"));
 
     await app.press("id:skills-add");
-    await app.waitUntil(() => count(calls, "settings.pickSkillFolder") === 1 && app.enabled("id:skills-add"));
+    await app.waitUntil(() => count(calls, "shell.pickFolder") === 1 && app.enabled("id:skills-add"));
     expect(app.shows("id:skills-add-draft")).toBe(false);
     expect(app.shows("id:skills-error")).toBe(false);
 
