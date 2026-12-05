@@ -235,6 +235,7 @@
 //   HARNESS_SERVICE_TIER_CAPABILITY -> dist/capability-constants.d.ts
 //   HARNESS_SERVICE_TIER_MAX_LENGTH -> dist/capability-constants.d.ts
 //   HARNESS_SERVICE_TIER_TOKEN -> dist/capability-constants.d.ts
+//   HARNESS_TODO_TOOLS -> dist/agent-event.d.ts
 //   HOST_MCP_TASK_CONTEXT_CAPABILITY -> dist/capability-constants.d.ts
 //   HandoffPack -> dist/handoff-pack.d.ts
 //   HandoffPackBudgets -> dist/handoff-pack.d.ts
@@ -244,6 +245,7 @@
 //   HarnessInventorySchema -> dist/messages.d.ts
 //   HarnessSelection -> dist/messages.d.ts
 //   HarnessSelectionSchema -> dist/messages.d.ts
+//   HarnessTodoTool -> dist/agent-event.d.ts
 //   HostOfferPlainPayload -> dist/host-offer-input.d.ts
 //   HostOfferPlainPayloadSchema -> dist/host-offer-input.d.ts
 //   HostOfferSealedPayload -> dist/host-offer-input.d.ts
@@ -852,6 +854,8 @@ export declare const AgentEgressContentHashSchema: z.ZodString;
 export declare const AgentEgressPolicyRevisionSchema: z.ZodString;
 // ==== @byok-sdk/protocol dist/agent-event.d.ts ====
 import { z } from 'zod';
+export declare const HARNESS_TODO_TOOLS: readonly ['todo', 'TodoWrite', 'update_plan'];
+export type HarnessTodoTool = (typeof HARNESS_TODO_TOOLS)[number];
 // support
 export declare const AgentEventSpillSchema: z.ZodObject<{
     field: z.ZodEnum<{
@@ -3735,8 +3739,8 @@ export { PROVIDER_SECRET_SEALING_KEY_REGISTER_OPERATION, PROVIDER_PROVISIONING_O
 export type { ProviderProvisioningAvailablePayload, ProviderProvisioningOperation, ProviderProvisioningCompletion, ProviderProvisioningReadback, } from './provider-provisioning.js';
 export { AGENT_MEMORY_INTENT_REJECTION_CODES, AgentMemoryIntentRevisionSchema, AgentMemoryIntentOperationDigestSchema, AgentMemoryIntentPathSchema, AgentMemoryIntentApprovalRefSchema, AgentMemoryIntentV1Schema, AgentMemoryIntentCompletionSchema, AgentMemoryIntentReadbackSchema, AgentMemoryIntentFetchRequestSchema, agentMemoryIntentFetchResponseSchemaFor, } from './agent-memory-intent.js';
 export type { AgentMemoryIntentOperation, AgentMemoryIntentV1, AgentMemoryIntentHostTerminalCode, AgentMemoryIntentRejectionCode, AgentMemoryIntentFileObservation, AgentMemoryIntentCompletion, AgentMemoryIntentReadbackDisposition, AgentMemoryIntentReadback, AgentMemoryIntentReservation, AgentMemoryIntentFetchResponse, } from './agent-memory-intent.js';
-export { AgentEventSchema, AgentEventOrUnknownSchema, isKnownAgentEvent, partitionAgentEvents, } from './agent-event.js';
-export type { AgentEvent, AgentEventSpill, AgentEventOrUnknown, } from './agent-event.js';
+export { AgentEventSchema, AgentEventOrUnknownSchema, HARNESS_TODO_TOOLS, isKnownAgentEvent, partitionAgentEvents, } from './agent-event.js';
+export type { AgentEvent, HarnessTodoTool, AgentEventSpill, AgentEventOrUnknown, } from './agent-event.js';
 export { AgentEgressPolicySchema, ContentReadPolicySchema, AgentContentReadSurfaceSchema, AgentContentActorSchema, AgentContentDecodeAsSchema, AgentContentMimeTypeSchema, AgentContentReadDenialReasonSchema, AgentEgressContentHashSchema, AgentEgressPolicyRevisionSchema, AgentMessageContractSchema, AgentMessageContentTypeSchema, AgentMessageServerContextSchema, AgentMessageEgressRequirementSchema, AGENT_MESSAGE_MAX_BYTES, AGENT_MESSAGE_DRAFT_FRAME_MAX_BYTES, } from './agent-egress.js';
 export type { AgentEgressPolicy, ContentReadPolicy, AgentEgressDropReason, AgentMessageContentType, AgentMessageEgressRequirement, AgentMessageServerContext, AgentContentReadSurface, AgentContentActorKind, AgentContentReadDecision, } from './agent-egress.js';
 export { AGENT_HOME_PROJECTION_PROFILE_REVISION_MAXIMUM, AgentHomeProjectionProfileRevisionSchema, AgentHomeProjectionHostRevisionSchema, AgentHomeProjectionHashSchema, AgentHomeProjectionOutcomeSchema, AgentHomeProjectionValueSchema, } from './agent-home-projection.js';

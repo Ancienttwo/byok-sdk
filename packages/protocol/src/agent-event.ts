@@ -3,6 +3,14 @@ import { BlobRefSchema } from './blob.js';
 import { HARNESS_SERVICE_TIER_MAX_LENGTH, HARNESS_SERVICE_TIER_TOKEN, TERMINAL_INFERENCE_USAGE_MODEL_MAX_LENGTH } from './constants.js';
 
 /**
+ * The harness todo tools whose calls carry the agent's whole plan (#2751): Pi's bundled `todo`, Claude Code's
+ * `TodoWrite` and Codex's `update_plan`. The daemon keeps the latest call of one through `latest-value` coalescing,
+ * and `@byok-sdk/ui-runtime`'s `todoProgress` reads its list.
+ */
+export const HARNESS_TODO_TOOLS = ['todo', 'TodoWrite', 'update_plan'] as const;
+export type HarnessTodoTool = (typeof HARNESS_TODO_TOOLS)[number];
+
+/**
  * Maximum UTF-16 length of {@link AgentEventSpillSchema}'s `unstoredReason`.
  * The reason is a bounded diagnostic string, not a place to inline the
  * content that failed to store: the whole point of a spill descriptor is

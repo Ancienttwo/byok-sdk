@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "f8ec202776601a3ddb7a101b2466f96ec62740cc2a5469d656162606f5bf1037"
+    "snapshotSha256": "0c481ec2e335f5e97e2a6f1f78a2f103be2f6b07a361e85788c427363f951726"
   },
   "configFields": {
     "status": "tracked",
@@ -633,6 +633,18 @@
       "items": [
         "export:@byok-sdk/keys/pi-catalog#PI_MODEL_CATALOG_PI_AI_VERSION",
         "store:pi-durable"
+      ]
+    },
+    {
+      "id": "ui-runtime-todo-progress",
+      "impact": "additive",
+      "summary": "@byok-sdk/ui-runtime adds todoProgress and TodoProgress to fold a task timeline's latest readable harness todo call into { done, total }; @byok-sdk/protocol adds HARNESS_TODO_TOOLS (Pi todo, Claude Code TodoWrite, Codex update_plan), the one list the daemon's latest-value coalescing and todoProgress share. Existing exports are unchanged.",
+      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2751",
+      "items": [
+        "export:@byok-sdk/protocol#HARNESS_TODO_TOOLS",
+        "export:@byok-sdk/protocol#HarnessTodoTool",
+        "export:@byok-sdk/ui-runtime#TodoProgress",
+        "export:@byok-sdk/ui-runtime#todoProgress"
       ]
     },
     {
@@ -1670,6 +1682,16 @@
       "entry": "bot-turn-outcome-v2"
     },
     {
+      "item": "export:@byok-sdk/protocol#HARNESS_TODO_TOOLS",
+      "change": "added",
+      "entry": "ui-runtime-todo-progress"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HarnessTodoTool",
+      "change": "added",
+      "entry": "ui-runtime-todo-progress"
+    },
+    {
       "item": "export:@byok-sdk/protocol#MESSAGE_PAYLOAD_SCHEMAS",
       "change": "changed",
       "entry": "bot-turn-outcome-v2"
@@ -2453,6 +2475,16 @@
       "item": "export:@byok-sdk/server#TaskSnapshot",
       "change": "changed",
       "entry": "server-task-terminal-at"
+    },
+    {
+      "item": "export:@byok-sdk/ui-runtime#TodoProgress",
+      "change": "added",
+      "entry": "ui-runtime-todo-progress"
+    },
+    {
+      "item": "export:@byok-sdk/ui-runtime#todoProgress",
+      "change": "added",
+      "entry": "ui-runtime-todo-progress"
     },
     {
       "item": "export:@byok-sdk/watch-worker#JsonNumberSourceSpec",

@@ -30,8 +30,9 @@ import {
   toggleInspector,
 } from "../../store.ts";
 import type { BotView, ThreadView } from "../../../../src/host/conversation/view.ts";
-import { Badge, Button, captionTextClass, cx, focusRingClass, Icon, IconButton, Menu, MenuItem, MenuSeparator, MOTION_CLASSES, Spinner } from "../../ui/index.ts";
-import { STATUS_GLYPHS, statusLine, statusText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
+import { Badge, Button, captionTextClass, cx, focusRingClass, Icon, IconButton, Menu, MenuItem, MenuSeparator, MOTION_CLASSES, Spinner, WorkingDots } from "../../ui/index.ts";
+import { ProgressCount, StatusGlyph } from "../threads/StatusGlyph.tsx";
+import { progressLabel, progressText, STATUS_GLYPHS, statusLine, statusText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
 import type { MentionTarget } from "../threads/mention.ts";
 import { createCommand } from "./command.ts";
 import { Composer } from "./Composer.tsx";
@@ -319,14 +320,18 @@ function ConversationHeader() {
  */
 function ActivityPill(props: { bot: BotView; activity: NonNullable<BotView["activity"]> }) {
   const glyph = () => STATUS_GLYPHS[props.activity.status];
-  const label = () => `${statusText(props.activity.status)} · ${threadName(props.activity)}`;
+  const progress = () => props.activity.progress;
+  const label = () => [`${statusText(props.activity.status)} · ${threadName(props.activity)}`,
+    ...(progress() === undefined ? [] : [progressText(progress()!)])].join(" · ");
+  const spoken = () => [`${statusText(props.activity.status)} · ${threadName(props.activity)}`,
+    ...(progress() === undefined ? [] : [progressLabel(progress()!)])].join(", ");
   return (
     <View
       testID="conv-activity-pill"
       accessible
       role="button"
       focusable
-      accessibilityLabel={label()}
+      accessibilityLabel={spoken()}
       accessibilityHint={t("threads.open")}
       onPress={() => openThread(props.bot.id, props.activity.threadId)}
       class={cx("min-w-0 shrink active:opacity-80", MOTION_CLASSES.interactiveColor, focusRingClass())}
@@ -334,8 +339,9 @@ function ActivityPill(props: { bot: BotView; activity: NonNullable<BotView["acti
       <Badge
         variant={props.activity.status === "needs_you" ? "warning" : "neutral"}
         symbol={glyph().symbol}
+        leading={props.activity.status === "working" ? <WorkingDots testID="conv-activity-working" fallback={glyph().symbol} /> : undefined}
         label={label()}
-        accessibilityLabel={label()}
+        accessibilityLabel={spoken()}
       />
     </View>
   );
@@ -384,9 +390,15 @@ function ThreadRow(props: { current: ThreadView }) {
         <Text role="header" accessibilityLevel={2} class="min-w-0 flex-1 text-sm font-medium text-foreground truncate">
           {threadName(thread())}
         </Text>
-        <Text testID="conv-thread-status" class={cx(captionTextClass(), "min-w-0 shrink text-muted-foreground truncate")}>
+        <StatusGlyph status={thread().status} testID="conv-thread-working" />
+        <Text
+          testID="conv-thread-status"
+          accessibilityLabel={[statusLine(thread()), ...(thread().progress === undefined ? [] : [progressLabel(thread().progress!)])].join(", ")}
+          class={cx(captionTextClass(), "min-w-0 shrink text-muted-foreground truncate")}
+        >
           {statusLine(thread())}
         </Text>
+        <ProgressCount progress={thread().progress} testID="conv-thread-progress" />
         <Button
           testID={closed() ? "conv-thread-reopen" : "conv-thread-close"}
           variant="ghost"

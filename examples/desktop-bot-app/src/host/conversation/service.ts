@@ -1,9 +1,11 @@
 import path from 'node:path';
-import { stateOf, ThreadError, type MessageRef, type Turn, type TurnCancelResult, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
+import { botRoutines, stateOf, threadFacts, ThreadError, type CollaborationState, type MessageRef, type Turn, type TurnCancelResult, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { RequiredSkillsSchema } from '@byok-sdk/protocol';
 import { buildReportEnvelope, REPORT_LAYOUT_SCHEMA_VERSION } from '@byok-sdk/protocol/report-layout';
 import type { ByokServer } from '@byok-sdk/server';
+import type { LedgerState } from '@byok-sdk/server/execution-core';
+import { replayTimeline, todoProgress, type TodoProgress } from '@byok-sdk/ui-runtime';
 import type { BotResourceModelRefusal, BotSkillRefusal, BotToolsetRefusal } from '../../bridge/domains/bot.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import { OWNER_PRINCIPAL, type Conversation } from '../k8/conversation.ts';
@@ -16,7 +18,7 @@ import { DraftFollowers, type DraftTarget } from './drafts.ts';
 import { readMemoryFiles } from './memory.ts';
 import { forwardParts } from '../threads/forward.ts';
 import { cardActivity, cardItem } from './cards.ts';
-import { groupThreads, ThreadIndex } from '../threads/project.ts';
+import { groupThreads, progressTurn, ThreadIndex } from '../threads/project.ts';
 import type { BoardView, BotMemory } from './types.ts';
 import {
   botPreview, botViews, conversationItems, showsEnd, turnEnd, type BotPreview, type ForwardTarget, type PromptItem, type ReportPlacement, type ThreadView,
@@ -156,11 +158,12 @@ export class ConversationService {
       if (turnId !== undefined) approvalsByTurn.set(turnId, (approvalsByTurn.get(turnId) ?? 0) + list.length);
     }
     const rows = this.#store.bots();
+    const progressByTurn = await this.#progressByTurn(ledger, state, rows.map(row => row.id));
     const records = new Map(rows.map(row => [row.id, this.#store.turns(row.id)] as const));
     const queuedCards = this.#queuedCards();
     const index = new ThreadIndex({
-      bots: rows, ledger, state, viewer: OWNER_PRINCIPAL, records, times: this.#store.threadTimes(), approvals: approvalsByTurn,
-      watches: this.#watchFacts?.(),
+      bots: rows, ledger, state, viewer: OWNER_PRINCIPAL, records, times: this.#store.threadTimes(),
+      approvals: approvalsByTurn, progress: progressByTurn, watches: this.#watchFacts?.(),
       cardActivity: cardId => Object.hasOwn(state.cards, cardId) ? cardActivity(state.cards[cardId]!, queuedCards) : undefined,
     });
     const activities = new Map(rows.flatMap(row => {
@@ -499,6 +502,26 @@ export class ConversationService {
       if (preview) previews.set(botId, preview);
     }
     return previews;
+  }
+
+  /**
+   * Todo progress of each listed Bot's threads: the fold of `progressTurn`'s activity timeline, one read per thread.
+   */
+  async #progressByTurn(ledger: LedgerState, state: CollaborationState, botIds: readonly string[]): Promise<Map<string, TodoProgress>> {
+    const taskByTurn = new Map<string, string>();
+    for (const intent of Object.values(ledger.intents)) taskByTurn.set(intent.key, intent.taskId);
+    const listed = new Set(botIds);
+    const routines = botRoutines(Object.values(ledger.routines));
+    const progress = new Map<string, TodoProgress>();
+    await Promise.all(Object.values(state.threads).filter(thread => listed.has(thread.botId)).map(async thread => {
+      const turnId = progressTurn(threadFacts(ledger, thread.id, OWNER_PRINCIPAL, routines));
+      const taskId = turnId === undefined ? undefined : taskByTurn.get(turnId);
+      if (taskId === undefined) return;
+      const tail = await this.#server.tasks.activity(taskId);
+      const found = tail === undefined ? undefined : todoProgress(replayTimeline(tail));
+      if (found !== undefined) progress.set(turnId!, found);
+    }));
+    return progress;
   }
 
   /**

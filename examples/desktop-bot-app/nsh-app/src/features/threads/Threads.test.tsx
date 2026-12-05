@@ -18,7 +18,7 @@ function bot(id: string, name: string, overrides: Partial<BotView> = {}): BotVie
 // Writer delegated two pieces of work to Researcher: one runs, one asks the owner a question; an older one is resolved.
 const RUNNING: ThreadSummary = {
   id: "delegation:d1", botId: "r", origin: "delegation", title: "Find sources", from: "w", state: "open", status: "working",
-  approvals: 2, at: 3,
+  approvals: 2, progress: { done: 3, total: 6 }, at: 3,
 };
 const ASKING: ThreadSummary = {
   id: "delegation:d2", botId: "r", origin: "delegation", title: "Check the quote", from: "w", state: "open",
@@ -35,7 +35,7 @@ const RESEARCHER_MAIN = mainSummary("r");
 
 const WRITER = bot("w", "Writer", { activity: { status: "waiting", threadId: WRITER_MAIN.id, title: null } });
 const RESEARCHER = bot("r", "Researcher", {
-  state: "working", activity: { status: "working", threadId: RUNNING.id, title: RUNNING.title },
+  state: "working", activity: { status: "working", threadId: RUNNING.id, title: RUNNING.title, progress: { done: 3, total: 6 } },
 });
 
 const THREADS: Readonly<Record<string, readonly ThreadSummary[]>> = {
@@ -101,8 +101,8 @@ function shell(calls: Call[]) {
   };
 }
 
-async function openApp(calls: Call[]) {
-  const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: shell(calls) });
+async function openApp(calls: Call[], options: { reducedMotion?: boolean } = {}) {
+  const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: shell(calls), ...options });
   await app.waitFor("id:board-section");
   return app;
 }
@@ -171,7 +171,7 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     await app.waitFor("id:conv-row-dd1");
     const card = app.accessibility("id:conv-row-dd1")!;
     expect(card.role).toBe("button");
-    expect(card.label).toBe("Researcher: Find sources, Working · 2 approvals pending");
+    expect(card.label).toBe("Researcher: Find sources, Working · 2 approvals pending, 3 of 6 steps done");
     expect(app.accessibility("id:conv-row-dd2")?.label).toBe("Researcher: Check the quote, Needs you · Asks: Which year?");
     expect(app.accessibility("id:conv-activity-pill")?.label).toBe("Waiting · Main");
 
@@ -180,7 +180,7 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     expect(lastView(calls)).toEqual({ botId: "r", threadId: ASKING.id });
     expect(app.shows("id:conv-thread-row >> text:Check the quote")).toBe(true);
 
-    expect(app.accessibility("id:conv-activity-pill")?.label).toBe("Working · Find sources");
+    expect(app.accessibility("id:conv-activity-pill")?.label).toBe("Working · Find sources, 3 of 6 steps done");
     await app.press("id:conv-activity-pill");
     await app.waitFor("id:conv-thread-row >> text:Find sources");
     expect(lastView(calls)).toEqual({ botId: "r", threadId: RUNNING.id });
@@ -557,5 +557,35 @@ describe("Thread shortcuts (#2716, DESIGN.md §25)", () => {
     await app.keyboard.press("mod+0");
     await app.waitFor("id:board-section");
     expect(lastView(calls)).toEqual({ botId: null, threadId: null });
+  });
+});
+
+describe("Live thread status (#2751, DESIGN.md §27)", () => {
+  test("a working thread's glyph is three moving dots, its todo progress shows as done/total, and reduced motion keeps ◐ (§27)", async () => {
+    const calls: Call[] = [];
+    const app = await openApp(calls);
+    await app.press("id:conv-bot-w");
+    await app.waitFor("id:conv-row-dd1");
+    expect(app.layout("id:conv-row-dd1-working") !== null).toBe(true);
+    expect(app.shows("id:conv-row-dd1 >> text:3/6")).toBe(true);
+    // The asking thread has no plan and does not move.
+    expect(app.layout("id:conv-row-dd2-working") !== null).toBe(false);
+    expect(app.shows("id:conv-row-dd2-progress")).toBe(false);
+    expect(app.shows("id:conv-row-dd2 >> text:!")).toBe(true);
+
+    await app.press("id:conv-row-dd1");
+    await app.waitFor("id:conv-thread-row");
+    expect(app.layout("id:conv-thread-working") !== null).toBe(true);
+    expect(app.shows("id:conv-thread-row >> text:3/6")).toBe(true);
+    expect(app.accessibility("id:conv-thread-status")?.label).toBe("Working · 2 approvals pending, 3 of 6 steps done");
+    expect(app.layout("id:conv-activity-working") !== null).toBe(true);
+    expect(app.shows("id:conv-activity-pill >> text:Working · Find sources · 3/6")).toBe(true);
+
+    const still = await openApp([], { reducedMotion: true });
+    await still.press("id:conv-bot-w");
+    await still.waitFor("id:conv-row-dd1");
+    expect(still.layout("id:conv-row-dd1-working") !== null).toBe(false);
+    expect(still.shows("id:conv-row-dd1 >> text:◐")).toBe(true);
+    expect(still.shows("id:conv-row-dd1 >> text:3/6")).toBe(true);
   });
 });

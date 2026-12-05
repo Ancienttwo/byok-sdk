@@ -1169,6 +1169,7 @@
   "threads.refusal.thread_open": "这个线程已经是打开的。",
   "threads.refusal.watch_open": "这个线程属于一个监察，移除监察后才能关闭。",
   "threads.reopen": "重新打开",
+  "threads.progress": "已完成 %{done}/%{total} 步",
   "threads.status.idle": "空闲",
   "threads.status.needs_you": "需要你",
   "threads.status.ready_for_review": "待查看",

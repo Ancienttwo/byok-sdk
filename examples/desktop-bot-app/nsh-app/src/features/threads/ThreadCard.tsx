@@ -2,15 +2,15 @@ import { Text, View } from "nsh";
 import type { ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { openThread } from "../../store.ts";
 import { captionTextClass, cx, focusRingClass, MOTION_CLASSES, Surface } from "../../ui/index.ts";
-import { STATUS_GLYPHS, statusLine, threadBotName, threadLabel, threadName } from "./copy.ts";
+import { statusLine, threadBotName, threadLabel, threadName } from "./copy.ts";
+import { ProgressCount, StatusGlyph } from "./StatusGlyph.tsx";
 
 /**
- * A cross-Bot delegation the thread sent (DESIGN.md §23): one pressable card of fixed height, the status glyph, the
- * target Bot and the thread title, then its status and reason. Pressing it opens the target Bot's thread. A status
+ * A thread this thread started (DESIGN.md §23, §27): one pressable card of fixed height, the status glyph (moving while
+ * it works), the target Bot and the thread title, its todo progress, then its status and reason. Pressing it opens the target Bot's thread. A status
  * change swaps the glyph and the words in place.
  */
 export function ThreadCard(props: { thread: ThreadSummary; testID: string }) {
-  const glyph = () => STATUS_GLYPHS[props.thread.status];
   return (
     <View
       testID={props.testID}
@@ -23,12 +23,11 @@ export function ThreadCard(props: { thread: ThreadSummary; testID: string }) {
     >
       <Surface class="h-14 px-3.5 py-2 justify-center gap-0.5 hover:bg-accent">
         <View class="flex-row items-center gap-2">
-          <View accessibilityElementsHidden class="w-4 items-center">
-            <Text class={`text-sm font-semibold ${glyph().tone}`}>{glyph().symbol}</Text>
-          </View>
+          <StatusGlyph status={props.thread.status} testID={`${props.testID}-working`} />
           <Text class="min-w-0 flex-1 text-sm font-medium text-foreground truncate">
             {`${threadBotName(props.thread.botId)} · ${threadName(props.thread)}`}
           </Text>
+          <ProgressCount progress={props.thread.progress} testID={`${props.testID}-progress`} />
         </View>
         <Text class={cx(captionTextClass(), "pl-6 text-muted-foreground truncate")}>
           {statusLine(props.thread)}

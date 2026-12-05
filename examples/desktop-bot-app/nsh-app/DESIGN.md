@@ -938,3 +938,27 @@ owner says yes, so it shows everything that will run, in words, and nothing the 
 | Settings path chosen, saved or refused | Instant field update; Save `loading`; a refusal is `role="alert"` text under the section | Identical |
 | A session opens, runs or closes | Rows swap at once on the next read | Identical |
 | Drag / swipe / throw | None | N/A |
+
+## 27. Live thread status: working dots and todo progress (#2751)
+
+Written with the code (`ui/Feedback.tsx` `WorkingDots`, `threads/StatusGlyph.tsx`, `ThreadCard.tsx`, `ThreadList.tsx`,
+`ConversationScreen.tsx`). The reference is the Claude app's thread rows under a message: dots that move while the work
+runs, a check when it is done, and the plan's `done/total`.
+
+- **Working moves.** Wherever §23's Working glyph `◐` shows (board and Threads rows, thread cards, the thread row under
+  the header, the activity pill) it becomes three 4 pt dots in `muted-foreground`, lit one at a time: each is at full
+  opacity for 400 ms, the others at 30 %. Every set on screen shares one timer, so they move together, and the timer
+  runs only while a set is mounted. Every other status keeps its static glyph; Ready for review and Resolved keep `✓`.
+  The dots are decorative: the row's label already says "Working".
+- **Progress.** The Host's `progress` (`done/total` of the Bot's own todo list of the thread's newest work, from its
+  harness's todo tool; never a status) shows as muted `tabular-nums` text: at the trailing end of board and Threads
+  rows, after the title on a thread card, after the status in the thread row, and after the title in the activity pill
+  ("Working · title · 3/6"). It is not drawn without one. Screen readers hear "3 of 6 steps done" as part of the
+  row's, card's, pill's or status's label; the drawn digits are hidden from them.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Working dots | One shared 400 ms step timer; each dot `transition-opacity duration-300 ease-out` between `opacity-100` and `opacity-30`; held only while mounted | No timer: the static `◐` glyph |
+| A thread starts or stops working | The glyph slot (16 pt) swaps between dots and the static glyph at once; no layout shift | Identical |
+| Progress appears or changes | Text mounts or its digits swap at once on the next `board.view` read; `tabular-nums` keeps the width | Identical |
+| Drag / swipe / throw | None | N/A |
