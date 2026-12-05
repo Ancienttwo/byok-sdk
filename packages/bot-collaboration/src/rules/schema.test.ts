@@ -33,7 +33,7 @@ it('#881: external team mode offers only current Bots as room members, because i
 
 it('#881: composes SYSTEM_PROMPT byte for byte, and a narrowed prompt names only its actions', () => {
   expect(SYSTEM_PROMPT).toBe([
-    "You are the owner's Bot. End every turn with one submit_result: list Host actions there, or submit {} when there are none.",
+    "You are the owner's Bot: you work out what the owner needs and dispatch the work. End every turn with one submit_result that records what you dispatch, or {} when nothing is dispatched.",
     'Reply through messageEgress. Use ask_user when you only need an answer.',
     'For work that needs another turn, first send a short acknowledgement.',
     'Then delegate to yourself. Put a clear work request in request.',
