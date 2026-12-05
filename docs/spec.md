@@ -5959,6 +5959,19 @@ directory they present. An 8.3-form name with no long owner is an ordinary
 new name. `O_NOFOLLOW` is undefined on win32; the post-open fstat check and a
 write that truncates only after it refuse a replaced final segment.
 
+`Daemon.setAgentFileScope(agentId, fileScope)` (#2713) gives one Agent its
+own file scope, set and cleared at runtime by an embedded Host. It applies from
+that Agent's next offer: the offer runs `auto` with that scope in place of any
+static `fileScope`, keeping the static `rules`, because only the `auto` gate
+can enforce a scope. The scope is parsed exactly like the static one (an invalid
+scope throws `FileScopePolicyError` and changes nothing), requires `agentHome`,
+and is admitted and enforced by the same steps: a runtime or lane without a
+file scope declines before claim as `file_scope_unsupported`, checked before
+the `auto` capability, and a root that fails revalidation fails the claimed
+task as `file_scope_unavailable`. A running task keeps the scope it was
+admitted with. Scopes live in daemon memory, so the Host sets them again after
+each construction and before `start()`, which admits and resumes work. Every other Agent keeps the static policy.
+
 A scoped session may offer native pi-subagents children only with the same
 boundary. The host writes the serialized grant and digest into the child gate
 config and marks the child scope-required; the required child scope extension
@@ -5979,9 +5992,10 @@ validation, effective-value readback, field tiers and operator workflows.
 `DaemonConfig` remains the field authority; its generated JSON schema and
 upgrade manifest track the public contract. A CLI config file and an embedded
 Host supply the same static `toolAuthorization` policy (including
-`fileScope`) and the same bundled-runtime isolation options; the embedded path
-may pass a `toolAuthorization` function instead, and
-`createDaemonWithAdapters` configures injected adapters directly.
+`fileScope`) and the same bundled-runtime isolation options;
+`createDaemonWithAdapters` configures injected adapters directly. An embedded
+Host may also give one Agent its own file scope at runtime with
+`Daemon.setAgentFileScope` (#2713, ADR-043 §11).
 
 ### Recommended host layout
 

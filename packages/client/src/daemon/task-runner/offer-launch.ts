@@ -81,16 +81,11 @@ export async function sealOfferManifest(this: TaskRunner, phase: OfferPhaseConte
     taskId, runtimeId: pick.descriptor.id, lane, homeAccess,
     ...(agentBinding.resolution.agentRef === undefined ? {} : { agentRef: agentBinding.resolution.agentRef }),
   }));
-  const effectiveToolAuthorization = toolAuthorizationMode(toolAuthorization, pick.descriptor.id);
-  if (effectiveToolAuthorization === 'auto' && pick.descriptor.capabilities.toolAuthorizationAuto !== true) {
-    if (!admissionWithdrawn()) {
-      decline({ reason: `runtime ${pick.descriptor.id} cannot gate tool calls before execution, so auto mode cannot run`, retryable: false, code: 'tool_authorization_unsupported' });
-    }
-    return;
-  }
   // A configured file scope is binding: either this lane/runtime/platform can
   // enforce it, or the offer is declined before claim. It never falls back to
   // an unscoped run, and `all` (which never blocks a call) cannot carry one.
+  // It is checked before the auto gate, so an Agent scope (#2713) on a runtime
+  // without one declines as `file_scope_unsupported`.
   if (toolAuthorization.fileScope !== undefined) {
     if (toolAuthorizationMode(toolAuthorization, pick.descriptor.id) === 'all') {
       if (!admissionWithdrawn()) decline({ reason: 'a file-scope policy applies only to auto tasks', retryable: false, code: 'file_scope_conflicts_with_all' });
@@ -103,6 +98,13 @@ export async function sealOfferManifest(this: TaskRunner, phase: OfferPhaseConte
       if (!admissionWithdrawn()) decline({ reason: admissionOfScope.reason, retryable: false, code: 'file_scope_unsupported' });
       return;
     }
+  }
+  const effectiveToolAuthorization = toolAuthorizationMode(toolAuthorization, pick.descriptor.id);
+  if (effectiveToolAuthorization === 'auto' && pick.descriptor.capabilities.toolAuthorizationAuto !== true) {
+    if (!admissionWithdrawn()) {
+      decline({ reason: `runtime ${pick.descriptor.id} cannot gate tool calls before execution, so auto mode cannot run`, retryable: false, code: 'tool_authorization_unsupported' });
+    }
+    return;
   }
   let runtimeLaunch: RuntimeLaunchResources | undefined;
   if (prepared.operation.resolveRuntimeLaunch !== undefined) {

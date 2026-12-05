@@ -4,7 +4,7 @@ import { errorText, restartSeconds } from "./statusCopy.ts";
 import { ByokShell } from "byok-nsh-adapter";
 import { appInfo, batch, resource, setColorScheme, signal, untracked } from "nsh";
 import type { WindowRef } from "nsh/desktop";
-import type { SaveBotParams } from "../../src/bridge/domains/bot.ts";
+import type { BotResourcesView, SaveBotParams } from "../../src/bridge/domains/bot.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { BotProfile, ReportRead } from "../../src/host/store/types.ts";
 import type { BotView, ConversationItem, ThreadView } from "../../src/host/conversation/view.ts";
@@ -64,6 +64,7 @@ const settingsDetailsSignal = signal<ReadonlySet<string>>(new Set());
 const windowWidthSignal = signal(0);
 const botQuerySignal = signal("");
 const botSearchRequestsSignal = signal(0);
+const newThreadRequestsSignal = signal(0);
 const botSheetSignal = signal<BotSheet | null>(null);
 const archiveConfirmSignal = signal<string | null>(null);
 const headerCommandSignal = signal<{ readonly running: "clear" | "stop" | null; readonly error: string | null }>({
@@ -89,6 +90,7 @@ const approvalDecisionsSignal = signal<ReadonlyMap<string, ApprovalDecision>>(ne
 const dreamingSavingSignal = signal(false);
 const routinesReloadSignal = signal(0);
 const autonomyReloadSignal = signal(0);
+const resourcesReloadSignal = signal(0);
 const roomsReloadSignal = signal(0);
 const roomRereadSignal = signal(0);
 let roomRereadTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1207,6 +1209,60 @@ export function chooseBot(id: string): void {
 /** The selected Bot can take commands (Clear context, Archive): listed, not archived, and the Host runs. */
 export const selectedBotActionable = () => hostReady() && selectedBotEditable();
 
+let newThreadRequestsHandled = 0;
+
+/**
+ * New Thread… (`mod+t`, DESIGN.md §25): opens the right panel's Threads tab and asks its New thread form to open and
+ * take the focus, for the selected Bot.
+ */
+export function requestNewThread(): void {
+  if (!untracked(selectedBotActionable)) return;
+  batch(() => {
+    showInspectorTab("threads");
+    newThreadRequestsSignal.update((n) => n + 1);
+  });
+}
+
+/** The number of New Thread… requests so far. */
+export const newThreadRequests = () => newThreadRequestsSignal();
+
+/** True once per New Thread… request: the form that sees it first opens, also one mounted after it. */
+export function consumeNewThreadRequest(request: number): boolean {
+  if (request <= newThreadRequestsHandled) return false;
+  newThreadRequestsHandled = request;
+  return true;
+}
+
+/**
+ * The thread `step` rows away from the one shown, in the order the right panel's Threads tab lists them (the Host's
+ * groups; Resolved only while its group is open), or null at either end (DESIGN.md §25). A thread shown that the list
+ * does not hold steps to the list's first row, or back to its last.
+ */
+export function threadStep(step: 1 | -1): string | null {
+  const groups = selectedBotThreads();
+  const current = selectedThread();
+  if (groups === undefined || current === undefined) return null;
+  const ids = groups.groups
+    .filter((group) => group.status !== "resolved" || resolvedOpen(groups.botId))
+    .flatMap((group) => group.threads.map((thread) => thread.id));
+  const at = ids.indexOf(current.threadId);
+  const next = at === -1 ? (step === 1 ? 0 : ids.length - 1) : at + step;
+  return ids[next] ?? null;
+}
+
+/** Previous Thread / Next Thread (`mod+shift+[` / `mod+shift+]`): shows the thread `step` rows away, if any. */
+export function stepThread(step: 1 | -1): void {
+  const botId = untracked(selectedBotId);
+  const id = untracked(() => threadStep(step));
+  if (botId !== null && id !== null) openThread(botId, id);
+}
+
+/** Back to Main (`mod+[`): shows the selected Bot's `main` while another of its threads shows. */
+export function openMainThread(): void {
+  const botId = untracked(selectedBotId);
+  if (botId !== null && untracked(selectedThreadId) !== null) openThread(botId, null);
+}
+
 /** The selected Bot's profile can be edited: listed and not archived. */
 export const selectedBotEditable = () => {
   const bot = selectedBot();
@@ -1341,6 +1397,64 @@ export async function setBotAutonomy(botId: string, autonomy: "observe" | "auto"
       reloadBotRoutines();
     });
   }
+}
+
+/** #2713: the selected Bot's linked folders and uploaded files, read while its Profile shows. */
+export const botResources = resource(
+  () => {
+    const botId = selectedBotId();
+    return hostReady() && routeSignal().mode === "bots" && inspector() === "profile" && botId !== null
+      ? { botId, tick: stateHintCount() + resourcesReloadSignal() }
+      : false;
+  },
+  async (source) => ({ botId: source.botId, view: await bridge.call("bot.resources", { botId: source.botId }) }),
+);
+
+/** The selected Bot's resources when the last read is its own. */
+export function selectedBotResources(): BotResourcesView | undefined {
+  const read = botResources();
+  return read !== undefined && read.botId === selectedBotId() ? read.view : undefined;
+}
+
+/** Reads `bot.resources` again (Retry, and after each change). */
+export function reloadBotResources(): void {
+  resourcesReloadSignal.update((n) => n + 1);
+}
+
+/** A refused resource change: its code selects the copy. */
+async function resourceChange(change: () => Promise<{ ok: false; code: string; message: string } | null>): Promise<void> {
+  try {
+    const refusal = await change();
+    if (refusal !== null) throw new BridgeCallError(refusal.code, refusal.message);
+  } finally {
+    reloadBotResources();
+  }
+}
+
+/** Picks a folder and links it to the Bot read-only; false when the picker was cancelled. */
+export async function linkBotFolder(botId: string): Promise<boolean> {
+  const picked = await pickFolder();
+  if (picked === null) return false;
+  const resourceId = crypto.randomUUID();
+  await resourceChange(() => bridge.call("bot.linkFolder", { botId, resourceId, path: picked.path, access: "read" }));
+  return true;
+}
+
+/** Picks a file and adds the Host's copy of it to the Bot; false when the picker was cancelled. */
+export async function addBotFile(botId: string): Promise<boolean> {
+  const picked = await pickFile();
+  if (picked === null) return false;
+  const resourceId = crypto.randomUUID();
+  await resourceChange(() => bridge.call("bot.addFile", { botId, resourceId, path: picked.path }));
+  return true;
+}
+
+export async function removeBotResource(botId: string, resourceId: string): Promise<void> {
+  await resourceChange(() => bridge.call("bot.removeResource", { botId, resourceId }));
+}
+
+export async function setBotFolderAccess(botId: string, resourceId: string, access: "read" | "write"): Promise<void> {
+  await resourceChange(() => bridge.call("bot.setFolderAccess", { botId, resourceId, access }));
 }
 
 /** The rooms of the sidebar, read while Bots mode shows, and again on each Host state hint and after a room change. */
@@ -1649,8 +1763,8 @@ export function removeToolset(params: RemoveToolsetParams): Promise<ToolsetMutat
   return bridge.call("settings.removeToolset", params);
 }
 
-export function pickExecutable(): Promise<{ path: string } | null> {
-  return bridge.call("settings.pickExecutable", undefined);
+export function pickFile(): Promise<{ path: string } | null> {
+  return bridge.call("shell.pickFile", undefined);
 }
 
 export function readSkills(): Promise<SkillsLibraryView> {
@@ -1670,8 +1784,8 @@ export function removeSkill(params: RemoveSkillParams): Promise<SkillsMutationRe
   return bridge.call("settings.removeSkill", params);
 }
 
-export function pickSkillFolder(): Promise<{ path: string } | null> {
-  return bridge.call("settings.pickSkillFolder", undefined);
+export function pickFolder(): Promise<{ path: string } | null> {
+  return bridge.call("shell.pickFolder", undefined);
 }
 
 /** Reads the OS login-item setting (`settings.loginItem`). */

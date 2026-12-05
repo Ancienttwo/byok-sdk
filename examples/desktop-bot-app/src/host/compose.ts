@@ -15,6 +15,7 @@ import { EffectsService } from './effects/service.ts';
 import { EffectsSettingsDamagedError, effectsSettingsFile, effectsSettingsStore } from './effects/settings.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
+import { restoreBotFileScopes } from './resources/service.ts';
 import { defaultReportExtensions } from './reports/defaults.ts';
 import type { ReportExtensionsFactory } from './reports/extensions.ts';
 import { McpToolsetsController, reservedToolsetConflict } from './settings/domain.ts';
@@ -22,6 +23,7 @@ import { externalEffectRefusal } from './settings/mcp-identify.ts';
 import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore } from './settings/mcp-store.ts';
 import { DAMAGED_SKILLS_MESSAGE, readSkillsLibrary, SkillsController } from './settings/skills-controller.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
+import { HostStore } from './store/store.ts';
 import { WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand } from './widgets/protocol.ts';
 import { lateWidgetRoute } from './widgets/service.ts';
 
@@ -200,6 +202,9 @@ function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'p
     // K8 projects each Bot's persona into its Agent home; without it no Bot becomes ready.
     agentHome: { hostStorageRoot: options.hostStorageRoot, projection: createBotPersonaProjection() },
     agentEgress: { policy: AGENT_EGRESS_POLICY },
+    // Bots run `all` unless they have resources (#2713): then their file scope runs them `auto`, where every MCP call
+    // asks first. The Host's own widget toolset is trusted, so it never asks.
+    toolAuthorization: { default: 'all', rules: { allowWithoutAsking: [{ id: 'desktop-widgets', match: { mcpServer: WIDGET_TOOLSET_ID } }] } },
     deviceAssertion: { audiences: [WIDGET_TOOLSET_AUDIENCE] },
     localAgentRelease: { version: options.releaseVersion },
     ...hosting?.daemon,
@@ -337,6 +342,13 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, options.onChanged,
       Object.keys(daemonConfig.hostReservedToolsets ?? {}));
     const skills = new SkillsController(started, skillStore, library, options.onChanged);
+    // #2713: Bot file scopes live in daemon memory; restore them before the daemon admits or resumes any Turn.
+    const hostStore = HostStore.open(path.join(hostDir, 'store.sqlite'));
+    try {
+      restoreBotFileScopes(hostStore, started, options.hostStorageRoot);
+    } finally {
+      hostStore.close();
+    }
     await started.pairEmbedded(server);
     await started.start();
     domains = await composeDomains({

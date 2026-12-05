@@ -4,7 +4,7 @@ import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { RequiredSkillsSchema } from '@byok-sdk/protocol';
 import { buildReportEnvelope, REPORT_LAYOUT_SCHEMA_VERSION } from '@byok-sdk/protocol/report-layout';
 import type { ByokServer } from '@byok-sdk/server';
-import type { BotSkillRefusal, BotToolsetRefusal } from '../../bridge/domains/bot.ts';
+import type { BotResourceModelRefusal, BotSkillRefusal, BotToolsetRefusal } from '../../bridge/domains/bot.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import { OWNER_PRINCIPAL, type Conversation } from '../k8/conversation.ts';
 import type { CheckBotSkills } from '../settings/skills-controller.ts';
@@ -79,6 +79,7 @@ export class ConversationService {
   /** Each task's creation time, by task id: it never changes. */
   readonly #created = new Map<string, number>();
   readonly #pendingApprovals: () => Promise<PendingApprovals>;
+  readonly #hasResources: (botId: string) => boolean;
   readonly #changed: () => void;
   readonly #agentHomes: string;
   readonly #checkToolsets: CheckToolsets;
@@ -93,9 +94,12 @@ export class ConversationService {
     checkToolsets: CheckToolsets;
     /** The pending approvals of the activity domain's tracked tasks (`TaskLinks.approvals`). */
     pendingApprovals: () => Promise<PendingApprovals>;
+    /** Whether the Bot has resources (#2713): such a Bot keeps a model that can take them. */
+    hasResources: (botId: string) => boolean;
     /** After a Bot's archive committed: its Host-side leftovers go (the external-operations session, profile and screenshots). */
     archived: (botId: string) => Promise<void>;
   }) {
+    this.#hasResources = options.hasResources;
     this.#archived = options.archived;
     this.#pendingApprovals = options.pendingApprovals;
     this.#changed = options.changed;
@@ -205,7 +209,7 @@ export class ConversationService {
   }
 
   /** Creates a Bot under the renderer's id (reused on retry) or edits one. K8's snapshot rules and the catalog judge it. */
-  async saveBot(params: unknown, checkSkills: CheckBotSkills): Promise<null | BotToolsetRefusal | BotSkillRefusal> {
+  async saveBot(params: unknown, checkSkills: CheckBotSkills): Promise<null | BotToolsetRefusal | BotSkillRefusal | BotResourceModelRefusal> {
     const value = record(params, 'bot.save');
     const profile: BotProfile = {
       id: text(value.id, 'id'), name: text(value.name, 'name'), role: text(value.role, 'role'), persona: text(value.persona, 'persona'), model: text(value.model, 'model'),
@@ -232,6 +236,9 @@ export class ConversationService {
     if (effectiveSkills.length > 0 || skillsRevision !== undefined) {
       const refusal = checkSkills(effectiveSkills, skillsRevision);
       if (refusal) return refusal;
+    }
+    if (prior && model?.resources !== true && this.#hasResources(profile.id)) {
+      return { ok: false, code: 'resource_model_unsupported', message: `Model ${profile.model} cannot use this Bot's folders and files` };
     }
     if (value.dreaming !== undefined && typeof value.dreaming !== 'boolean') throw new BridgeError('invalid_params', 'dreaming must be a boolean');
     const dreaming = value.dreaming ?? prior?.dreaming;

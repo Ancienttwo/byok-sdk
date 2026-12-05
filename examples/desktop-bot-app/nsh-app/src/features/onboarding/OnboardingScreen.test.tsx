@@ -10,11 +10,11 @@ type Call = { method: string; params: any };
 const ROLES: readonly RolePreset[] = [{ id: "writer" }];
 
 const CATALOG_MODELS: readonly ModelChoice[] = [
-  { id: "pi", label: "Pi", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: false },
-  { id: "claude", label: "Claude Code", runtime: "claude", mcpToolsets: true, skills: false, keyProfile: false },
-  { id: "codex", label: "Codex", runtime: "codex", mcpToolsets: true, skills: false, keyProfile: false },
-  { id: "opencode", label: "OpenCode", runtime: "opencode", mcpToolsets: false, skills: false, keyProfile: false },
-  { id: "grok", label: "Grok", runtime: "grok", mcpToolsets: false, skills: false, keyProfile: false },
+  { id: "pi", label: "Pi", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: false, resources: true },
+  { id: "claude", label: "Claude Code", runtime: "claude", mcpToolsets: true, skills: false, keyProfile: false, resources: false },
+  { id: "codex", label: "Codex", runtime: "codex", mcpToolsets: true, skills: false, keyProfile: false, resources: false },
+  { id: "opencode", label: "OpenCode", runtime: "opencode", mcpToolsets: false, skills: false, keyProfile: false, resources: false },
+  { id: "grok", label: "Grok", runtime: "grok", mcpToolsets: false, skills: false, keyProfile: false, resources: false },
 ];
 
 function makeDevice(runtimes: readonly RuntimeView[]): DeviceView {
@@ -319,7 +319,7 @@ describe("OnboardingScreen (#2547)", () => {
           roles: ROLES,
           models: [
             ...CATALOG_MODELS,
-            { id: "pi:work", label: "Work key", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: true },
+            { id: "pi:work", label: "Work key", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: true, resources: true },
           ],
           groups: [], needsYou: 0, busy: false,
         }),

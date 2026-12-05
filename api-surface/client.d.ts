@@ -2444,7 +2444,7 @@ import { type SdkHelperHostConfig } from '../sdk-reserved-helper-host.js';
 import { type DaemonRuntimesConfig } from '../adapters/runtime-adapters.js';
 import { type AgentMemoryHostedProjection } from './agent-memory.js';
 import { type AgentContentReadRoot } from './agent-content-read.js';
-import type { ToolAuthorizationPolicy } from '../tool-authorization.js';
+import { type ToolAuthorizationPolicy, type ToolFileScope } from '../tool-authorization.js';
 import { type DaemonEffectiveConfig } from './config-schema/effective.js';
 import type { AgentMemoryExport, AgentMemoryIntentTransport } from '@byok-sdk/protocol/agent-memory';
 export interface DaemonBranding {
@@ -2609,6 +2609,7 @@ export interface Daemon {
     reloadMcpToolsets(mcpToolsets: Record<string, McpToolsetConfig> | undefined, expectedRevision: string): McpToolsetReloadReceipt;
     reportMcpToolsetObservation(toolsetId: string, expectedDefinitionRevision: string, observation: McpToolsetObservation): void;
     reloadSkills(skills: Record<string, SkillSource> | undefined, expectedRevision: string): SkillReloadReceipt;
+    setAgentFileScope(agentId: string, fileScope: ToolFileScope | undefined): void;
     subscribe(listener: DaemonEventListener): Unsubscribe;
     tasks(): DaemonTaskInfo[];
     unpair(): Promise<void>;

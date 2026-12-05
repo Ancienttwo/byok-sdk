@@ -146,6 +146,31 @@ export function toolAuthorizationResolver(policy: ToolAuthorizationPolicy): Tool
   });
 }
 
+/**
+ * The daemon's per-offer resolver with per-Agent file scopes (#2713) layered
+ * over the static policy. An offer whose Agent has a scope runs `auto` with
+ * that scope in place of any static `fileScope`, keeping the static `rules`:
+ * a scope can only be enforced by the `auto` gate, so setting one for an
+ * Agent selects `auto` for that Agent's offers. Every other offer reads the
+ * static policy, or `all` without one. `scopeOf` is read once per offer, so a
+ * running task keeps the scope it was admitted with.
+ */
+export function agentScopedToolAuthorizationResolver(
+  base: ToolAuthorizationResolver | undefined,
+  scopeOf: (agentId: string) => ToolFileScope | undefined,
+): ToolAuthorizationResolver {
+  return (task) => {
+    const policy = base === undefined ? Object.freeze<ToolAuthorizationPolicy>({ default: 'all' }) : base(task);
+    const scope = task.agentRef === undefined ? undefined : scopeOf(task.agentRef.agentId);
+    if (scope === undefined) return policy;
+    return Object.freeze({
+      default: 'auto',
+      ...(policy.rules === undefined ? {} : { rules: policy.rules }),
+      fileScope: scope,
+    });
+  };
+}
+
 export function parseToolAuthorizationMode(value: unknown): ToolAuthorizationMode {
   if (value !== 'auto' && value !== 'all') throw new TypeError('tool authorization mode must be auto or all');
   return value;
@@ -338,7 +363,8 @@ function fileScopeRootPath(value: unknown): string {
   return resolve(value);
 }
 
-function parseFileScope(value: unknown): ToolFileScope {
+/** Copies, validates and freezes one file scope; throws {@link FileScopePolicyError}. */
+export function parseToolFileScope(value: unknown): ToolFileScope {
   const raw = fileScopeRecord(value, ['mode', 'roots'], 'fileScope');
   if (raw.mode !== 'home' && raw.mode !== 'workspaces') {
     throw new FileScopePolicyError('tool authorization fileScope mode must be "home" or "workspaces"');
@@ -395,7 +421,7 @@ export function parseToolAuthorizationPolicy(value: unknown): ToolAuthorizationP
   const raw = policyRecord(value, ['default', 'byRuntime', 'rules', 'fileScope'], 'policy');
   const defaultMode = parseToolAuthorizationMode(raw.default);
   const byRuntime = Object.hasOwn(raw, 'byRuntime') ? parseByRuntime(raw.byRuntime) : undefined;
-  const fileScope = Object.hasOwn(raw, 'fileScope') ? parseFileScope(raw.fileScope) : undefined;
+  const fileScope = Object.hasOwn(raw, 'fileScope') ? parseToolFileScope(raw.fileScope) : undefined;
   const base = {
     default: defaultMode,
     ...(byRuntime === undefined ? {} : { byRuntime }),

@@ -52,6 +52,8 @@ export interface ModelChoice {
   readonly mcpToolsets: boolean;
   /** Whether the adapter can accept the skills selected for this Bot. */
   readonly skills: boolean;
+  /** Whether the adapter enforces a file scope (`descriptor.fileScope`), which a Bot needs to take resources (#2713). */
+  readonly resources: boolean;
   /** A `pi:<profile_ref>` entry: its keys profile is the credential, so the runtime's own login state does not apply. */
   readonly keyProfile: boolean;
 }
@@ -103,7 +105,8 @@ export function executionCatalog(
     models[descriptor.id] = template(descriptor.id);
     choices.push({
       id: descriptor.id, label: brand.models[descriptor.id]?.label ?? descriptor.id, runtime: descriptor.id,
-      mcpToolsets: descriptor.capabilities.mcpToolsets === true, skills: descriptor.capabilities.skills === true, keyProfile: false,
+      mcpToolsets: descriptor.capabilities.mcpToolsets === true, skills: descriptor.capabilities.skills === true,
+      resources: descriptor.fileScope !== undefined, keyProfile: false,
     });
   }
   // A profile entry runs on the Pi adapter: without it there is none.
@@ -116,7 +119,8 @@ export function executionCatalog(
     models[id] = entry;
     choices.push({
       id, label: profile.display_name, runtime: 'pi',
-      mcpToolsets: pi?.capabilities.mcpToolsets === true, skills: pi?.capabilities.skills === true, keyProfile: true,
+      mcpToolsets: pi?.capabilities.mcpToolsets === true, skills: pi?.capabilities.skills === true,
+      resources: pi?.fileScope !== undefined, keyProfile: true,
     });
   }
   return { execution: models[first.id]!, models, choices };
