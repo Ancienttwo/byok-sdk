@@ -4,9 +4,9 @@ import { appendFileSync, chmodSync, copyFileSync, mkdirSync, readdirSync, readFi
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// #1103: install one runtime CLI for the runtime contract suite and hand its
-// path (and, for a latest run, its version) to the suite through GITHUB_ENV.
-// The qualified versions are read from their single authorities, never copied.
+// #1103, #2772: install one runtime CLI for the runtime contract suite and hand
+// its path (and, for a latest run, its version) to the suite through GITHUB_ENV.
+// The minimum versions are read from their single authorities, never copied.
 
 const root = resolve(import.meta.dirname, '../..');
 
@@ -23,11 +23,11 @@ export const NPM_PACKAGES = Object.freeze({
 });
 
 /**
- * The official agy CLI archives of the qualified release, from its platform
- * updater manifests. agy is not on npm. A qualification bump changes both.
+ * The official agy CLI archives of the minimum release, from its platform
+ * updater manifests. agy is not on npm. A minimum floor bump changes both.
  */
 const AGY_ARCHIVE_ROOT = 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608';
-export const AGY_QUALIFIED = Object.freeze({
+export const AGY_MINIMUM = Object.freeze({
   version: '1.5.22',
   archives: Object.freeze({
     'linux-x64': { url: `${AGY_ARCHIVE_ROOT}/linux-x64/cli_linux_x64.tar.gz`, sha512: 'eeaee801572073a8fa8c1b9faaac62fd2d7e9b76e8b9bd27d5f14707cfa5c64ee8661e08e57ebba8a25efe0714c5fe9d029a29e0412c352eb6714c9699d1fb35' },
@@ -37,8 +37,8 @@ export const AGY_QUALIFIED = Object.freeze({
   }),
 });
 
-/** Each runtime's qualified version, from the adapter's own constant or the client manifest. */
-export async function qualifiedVersions(repoRoot = root) {
+/** Each runtime's minimum version, from the adapter's own constant or the client manifest. */
+export async function minimumVersions(repoRoot = root) {
   const adapters = join(repoRoot, 'packages/client/src/adapters');
   const load = async (file, name) => (await import(pathToFileURL(join(adapters, file)).href))[name];
   let manifest;
@@ -51,17 +51,17 @@ export async function qualifiedVersions(repoRoot = root) {
   if (typeof pin !== 'string') throw new Error('packages/client/package.json has no byok.piRuntimePin');
   return {
     pi: pin,
-    claude: await load('claude/claude-version.ts', 'QUALIFIED_CLAUDE_VERSION'),
-    codex: await load('codex/codex-version.ts', 'QUALIFIED_CODEX_VERSION'),
-    grok: await load('grok/grok-version.ts', 'QUALIFIED_GROK_VERSION'),
-    dsh: await load('dsh/dsh-version.ts', 'QUALIFIED_DSH_VERSION'),
-    agy: await load('antigravity/agy-version.ts', 'QUALIFIED_AGY_VERSION'),
+    claude: await load('claude/claude-version.ts', 'MINIMUM_CLAUDE_VERSION'),
+    codex: await load('codex/codex-version.ts', 'MINIMUM_CODEX_VERSION'),
+    grok: await load('grok/grok-version.ts', 'MINIMUM_GROK_VERSION'),
+    dsh: await load('dsh/dsh-version.ts', 'MINIMUM_DSH_VERSION'),
+    agy: await load('antigravity/agy-version.ts', 'MINIMUM_AGY_VERSION'),
     opencode1: await load('opencode/opencode-version.ts', 'CONTRACT_OPENCODE_V1_VERSION'),
-    opencode2: await load('opencode/opencode-version.ts', 'QUALIFIED_OPENCODE_VERSION'),
+    opencode2: await load('opencode/opencode-version.ts', 'MINIMUM_OPENCODE_VERSION'),
   };
 }
 
-/** The GITHUB_ENV lines the suite reads. A qualified run needs no version: the suite reads the same authority. */
+/** The GITHUB_ENV lines the suite reads. A minimum run needs no version: the suite reads the same authority. */
 export function contractEnv(runtime, bin, latestVersion) {
   const key = runtime.toUpperCase();
   return [`BYOK_CONTRACT_${key}_BIN=${bin}`, ...(latestVersion === undefined ? [] : [`BYOK_CONTRACT_${key}_VERSION=${latestVersion}`])];
@@ -98,12 +98,12 @@ export function installNpm(runtime, mode, version, dir, npmCommand = npm, vendor
   const exact = mode === 'latest' ? npmCommand(['view', name, 'version'], { stdio: ['ignore', 'pipe', 'inherit'] }).trim() : version;
   if (!isExactVersion(exact)) throw new Error(`${name}: not an exact version: ${JSON.stringify(exact)}`);
   mkdirSync(dir, { recursive: true });
-  if (mode === 'qualified') {
+  if (mode === 'minimum') {
     const source = join(vendor, runtime);
     const manifest = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'));
     const lock = JSON.parse(readFileSync(join(source, 'package-lock.json'), 'utf8'));
     if (manifest.dependencies?.[name] !== exact || lock.packages?.['']?.dependencies?.[name] !== exact || lock.packages?.[`node_modules/${name}`]?.version !== exact)
-      throw new Error(`${name}: npm runtime lock does not match qualified version ${exact}`);
+      throw new Error(`${name}: npm runtime lock does not match minimum version ${exact}`);
     copyFileSync(join(source, 'package.json'), join(dir, 'package.json'));
     copyFileSync(join(source, 'package-lock.json'), join(dir, 'package-lock.json'));
     npmCommand(['ci', '--no-audit', '--no-fund'], { cwd: dir, stdio: 'inherit' });
@@ -125,10 +125,10 @@ export function agyUpdaterManifest(platform = process.platform, arch = process.a
 }
 
 async function agyRelease(mode, version, download) {
-  if (mode === 'qualified') {
-    if (AGY_QUALIFIED.version !== version) throw new Error(`AGY_QUALIFIED pins ${AGY_QUALIFIED.version}, the adapter qualifies ${version}`);
-    const archive = AGY_QUALIFIED.archives[`${process.platform}-${process.arch}`];
-    if (archive === undefined) throw new Error(`no qualified agy archive for ${process.platform}-${process.arch}`);
+  if (mode === 'minimum') {
+    if (AGY_MINIMUM.version !== version) throw new Error(`AGY_MINIMUM pins ${AGY_MINIMUM.version}, the adapter requires ${version}`);
+    const archive = AGY_MINIMUM.archives[`${process.platform}-${process.arch}`];
+    if (archive === undefined) throw new Error(`no minimum agy archive for ${process.platform}-${process.arch}`);
     return { ...archive, version };
   }
   const manifest = JSON.parse(Buffer.from(await download(agyUpdaterManifest())).toString('utf8'));
@@ -170,10 +170,10 @@ async function fetchBytes(url) {
 
 export async function install(runtime, mode, { dir, githubEnv = process.env.GITHUB_ENV, download = fetchBytes } = {}) {
   if (!RUNTIMES.includes(runtime)) throw new Error(`unknown runtime ${JSON.stringify(runtime)}; one of ${RUNTIMES.join(', ')}`);
-  if (mode !== 'qualified' && mode !== 'latest') throw new Error('mode must be qualified or latest');
+  if (mode !== 'minimum' && mode !== 'latest') throw new Error('mode must be minimum or latest');
   // Pi is bundled at byok.piRuntimePin: nothing to install, and the suite skips a latest run.
   if (runtime === 'pi') return [];
-  const version = (await qualifiedVersions())[runtime];
+  const version = (await minimumVersions())[runtime];
   const target = dir ?? join(process.env.RUNNER_TEMP ?? root, 'runtime-contract', runtime);
   const installed = runtime === 'agy' ? await installAgy(mode, version, target, download) : installNpm(runtime, mode, version, target);
   const lines = contractEnv(runtime, installed.bin, mode === 'latest' ? installed.version : undefined);
@@ -185,7 +185,7 @@ export async function install(runtime, mode, { dir, githubEnv = process.env.GITH
 if (import.meta.main) {
   const [runtime, mode] = process.argv.slice(2);
   const action = runtime === '--update-lock'
-    ? qualifiedVersions().then(versions => updateNpmLock(mode, versions[mode]))
+    ? minimumVersions().then(versions => updateNpmLock(mode, versions[mode]))
     : install(runtime, mode);
   action.catch(error => {
     console.error(error instanceof Error ? error.message : String(error));

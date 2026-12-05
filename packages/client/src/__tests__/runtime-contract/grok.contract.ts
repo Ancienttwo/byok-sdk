@@ -2,7 +2,7 @@ import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { expect } from 'vitest';
 import { GrokAdapter, type GrokAdapterOptions } from '../../adapters/grok/grok-adapter';
-import { QUALIFIED_GROK_VERSION } from '../../adapters/grok/grok-version';
+import { MINIMUM_GROK_VERSION } from '../../adapters/grok/grok-version';
 import { GROK_ABSENT_ISOLATION_SOURCES } from '../../adapters/grok/grok-capabilities';
 import {
   baseEnv, check, contractTarget, createSandbox, defineRuntimeCases, defineRuntimeContract, detectWith, draftText, egressCheck, expectAuth,
@@ -14,7 +14,7 @@ import { startPreparedOperation } from '../fixtures/prepared-operation';
 const GROK_TARGET = { lane: 'harness', harnessId: 'grok', selection: { mode: 'device-default' } } as const;
 
 import { defineMcpSearchProbes } from './mcp-search-probe';
-const target = contractTarget('grok', QUALIFIED_GROK_VERSION);
+const target = contractTarget('grok', MINIMUM_GROK_VERSION);
 const resolveBin = () => ({ command: target.bin, source: 'env' as const });
 const MODEL = 'contract-model';
 const adapter = (options: GrokAdapterOptions = {}) => new GrokAdapter({ resolveBin, model: MODEL, ...options });
@@ -111,7 +111,7 @@ const descriptor = adapter({ agentUserMcpServers: 'excluded', agentUserContext: 
 
 defineRuntimeContract(`grok runtime contract (${target.mode} ${target.expectedVersion})`, descriptor, {
   'detect.version': check(async () => {
-    expectDetectedVersion(await detectWith(adapter(), await detectEnv('grok-version')), target, identifies, true);
+    expectDetectedVersion(await detectWith(adapter(), await detectEnv('grok-version')), target, identifies);
   }),
   'detect.auth.absent': check(async () => {
     expectAuth(await detectWith(adapter(), await detectEnv('grok-auth-absent')), false);

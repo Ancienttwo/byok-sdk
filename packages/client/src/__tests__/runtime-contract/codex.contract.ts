@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { expect } from 'vitest';
 import { CodexAdapter, type CodexAdapterOptions } from '../../adapters/codex/codex-adapter';
-import { QUALIFIED_CODEX_VERSION } from '../../adapters/codex/codex-version';
+import { MINIMUM_CODEX_VERSION } from '../../adapters/codex/codex-version';
 import { CODEX_ABSENT_ISOLATION_SOURCES } from '../../adapters/codex/codex-capabilities';
 import {
   baseEnv, check, contractTarget, createSandbox, defineRuntimeCases, defineRuntimeContract, detectWith, draftText, egressCheck, expectAuth,
@@ -13,7 +13,7 @@ import { testExecutionScratch } from '../fixtures/execution-scratch';
 import { startPreparedOperation } from '../fixtures/prepared-operation';
 
 import { defineMcpSearchProbes } from './mcp-search-probe';
-const target = contractTarget('codex', QUALIFIED_CODEX_VERSION);
+const target = contractTarget('codex', MINIMUM_CODEX_VERSION);
 const resolveBin = () => ({ command: target.bin, source: 'env' as const });
 const adapter = (options: CodexAdapterOptions = {}) => new CodexAdapter({ resolveBin, sandbox: 'inherit', operationTimeoutMs: 60_000, ...options });
 const PROJECT_MARKER = 'BYOK-CONTRACT-CODEX-PROJECT-7c1e';
@@ -137,7 +137,7 @@ const descriptor = adapter({ agentUserContext: 'excluded', agentUserMcpServers: 
 
 defineRuntimeContract(`codex runtime contract (${target.mode} ${target.expectedVersion})`, descriptor, {
   'detect.version': check(async () => {
-    expectDetectedVersion(await detectWith(adapter(), await detectEnv('codex-version')), target, identifies, true);
+    expectDetectedVersion(await detectWith(adapter(), await detectEnv('codex-version')), target, identifies);
   }),
   'detect.auth.absent': check(async () => {
     expectAuth(await detectWith(adapter(), await detectEnv('codex-auth-absent')), false);

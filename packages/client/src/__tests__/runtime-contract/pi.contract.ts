@@ -17,7 +17,7 @@ import { callOnceThenReply, mcpTool, startLoopbackProvider, type ProviderScript,
 
 /**
  * Pi is bundled: the client depends on one exact Pi release (`byok.piRuntimePin`)
- * and the adapter runs that package, so the qualified version is the pin and
+ * and the adapter runs that package, so the minimum version is the pin and
  * the only installed one.
  */
 const pin = readClientPiRuntimePin();
@@ -193,7 +193,7 @@ async function gateTurn() {
 const descriptor = turnAdapter({ agentUserContext: 'excluded' }).descriptor;
 
 if (mode === 'latest') {
-  skipRuntimeContract(`pi runtime contract (latest)`, 'Pi is bundled at byok.piRuntimePin and the SDK runs only that release; a newer Pi is qualified by a pin bump PR, which runs this suite in qualified mode');
+  skipRuntimeContract(`pi runtime contract (latest)`, 'Pi is bundled at byok.piRuntimePin and the SDK runs only that release; a newer Pi is verified by a pin bump PR, which runs this suite in minimum mode');
 } else {
   defineMcpSearchProbes({
     runtime: 'pi', variant: 'agentUserContext=inherit,launcher=sdk', wire: 'openai-chat',
@@ -204,9 +204,9 @@ if (mode === 'latest') {
   const excluded = once(() => turn('excluded'));
   const inherited = once(() => turn('inherit'));
   const gated = once(gateTurn);
-  defineRuntimeContract(`pi runtime contract (qualified ${pin})`, descriptor, {
+  defineRuntimeContract(`pi runtime contract (minimum ${pin})`, descriptor, {
     'detect.version': check(async () => {
-      expectDetectedVersion(await detectWith(new PiAdapter(), await detectEnv('pi-version')), { expectedVersion: pin, qualifiedVersion: pin }, identifies, false);
+      expectDetectedVersion(await detectWith(new PiAdapter(), await detectEnv('pi-version')), { expectedVersion: pin, minimumVersion: pin }, identifies);
     }),
     'detect.auth.absent': check(async () => {
       expectAuth(await detectWith(new PiAdapter(), await detectEnv('pi-auth-absent')), false);

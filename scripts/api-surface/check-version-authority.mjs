@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Version-authority gate for the release train and OAR-qualified runtimes.
+// Version-authority gate for the release train and OAR runtime minimums.
 //
 // `packages/core/package.json` is the release train version — the same
 // authority `scripts/release/check-package-graph.mjs` already derives every
 // manifest assertion from. Since 0.28.2 keys carries that version too.
 // Manifest alignment stays owned by `check:release-graph`. This check proves
 // that `README.md` and `docs/spec.md` advertise the release train version
-// and that SDK runtime qualification follows the vendored OAR policy.
+// and that SDK runtime minimum versions meet the vendored OAR policy.
 //
 // A README train mention is `@byok-sdk/<name>@x.y.z` for any published
 // (non-private) workspace package, keys included, so the set of names is
@@ -24,7 +24,7 @@ import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compareCursorCalVer, parseCursorCalVer } from '../../packages/client/src/adapters/cursor/cursor-version.ts';
 import { OAR_RUNTIME_IDS } from '../../packages/client/src/runtime/oar-runtime-ids.ts';
-import { qualifiedVersions } from '../ci/runtime-contract-install.mjs';
+import { minimumVersions } from '../ci/runtime-contract-install.mjs';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const defaultRoot = path.resolve(scriptDir, '..', '..');
@@ -129,7 +129,7 @@ function checkSpecPhrase(errors, relative, source, pattern, expected, label) {
   }
 }
 
-const qualificationPins = Object.fromEntries(
+const minimumPins = Object.fromEntries(
   [...OAR_RUNTIME_IDS.values()].flatMap(({ qualification }) =>
     Object.entries(qualification).map(([key, runtime]) => [key, { runtime, scheme: 'semver' }]),
   ),
@@ -137,7 +137,7 @@ const qualificationPins = Object.fromEntries(
 
 /**
  * Research-backed version authorities for runtimes outside OAR (e.g. Cursor CalVer).
- * Empty while Cursor remains unqualified; adding a qualified non-OAR pin requires
+ * Empty while Cursor has no default minimum; adding a non-OAR minimum requires
  * a matching entry here backed by an existing `docs/researches/` report.
  */
 export const NON_OAR_AUTHORITIES = Object.freeze({});
@@ -212,9 +212,9 @@ function checkAuthorityFloor(errors, { runtime, version, authorityVersion, polic
     return;
   }
   if (order === -1) {
-    errors.push(`${runtime} SDK qualified version ${version} is below ${authorityName} ${policy} version ${authorityVersion} (${source})`);
+    errors.push(`${runtime} SDK minimum version ${version} is below ${authorityName} ${policy} version ${authorityVersion} (${source})`);
   } else if (order === 'same-day-different-build') {
-    errors.push(`${runtime} SDK qualified version ${version} shares date with ${authorityName} ${policy} version ${authorityVersion} but has a different build SHA (${source})`);
+    errors.push(`${runtime} SDK minimum version ${version} shares date with ${authorityName} ${policy} version ${authorityVersion} but has a different build SHA (${source})`);
   }
 }
 
@@ -226,14 +226,14 @@ function normalizeOarMappingEntry(key, target) {
   throw new Error(`OAR mapping ${key}: expected runtime string or { runtime, scheme }`);
 }
 
-export async function checkOarVersions(errors, root, mapping = qualificationPins) {
+export async function checkOarVersions(errors, root, mapping = minimumPins) {
   const vendor = 'packages/client/vendor/oar';
   const snapshots = readdirSync(path.join(root, vendor), { withFileTypes: true })
     .filter(entry => entry.isDirectory() && /^[a-f0-9]{7,40}$/.test(entry.name));
   if (snapshots.length !== 1) throw new Error(`${vendor}: expected one pinned OAR snapshot, found ${snapshots.length}`);
   const relative = `${vendor}/${snapshots[0].name}/.github/runtime-versions.json`;
   const { runtimes } = readJson(root, relative);
-  const qualified = await qualifiedVersions(root);
+  const minimums = await minimumVersions(root);
   const normalized = [];
   for (const [key, target] of Object.entries(mapping)) {
     try {
@@ -243,8 +243,8 @@ export async function checkOarVersions(errors, root, mapping = qualificationPins
     }
   }
   const mapped = new Set(normalized.map(([, entry]) => entry.runtime));
-  for (const runtime of Object.keys(qualified)) {
-    if (!mapped.has(runtime)) errors.push(`${runtime}: SDK qualified pin has no OAR runtime mapping`);
+  for (const runtime of Object.keys(minimums)) {
+    if (!mapped.has(runtime)) errors.push(`${runtime}: SDK minimum version has no OAR runtime mapping`);
   }
   for (const [key, { runtime, scheme }] of normalized) {
     const entry = runtimes?.[key];
@@ -254,7 +254,7 @@ export async function checkOarVersions(errors, root, mapping = qualificationPins
     }
     checkAuthorityFloor(errors, {
       runtime,
-      version: qualified[runtime],
+      version: minimums[runtime],
       authorityVersion: entry.version,
       policy: entry.policy,
       scheme,
@@ -269,11 +269,11 @@ async function readNonOarPins(errors, root) {
   const cursorVersionFile = path.join(root, 'packages/client/src/adapters/cursor/cursor-version.ts');
   if (existsSync(cursorVersionFile)) {
     const mod = await import(pathToFileURL(cursorVersionFile).href);
-    if (Object.hasOwn(mod, 'QUALIFIED_CURSOR_VERSION') && mod.QUALIFIED_CURSOR_VERSION !== undefined) {
-      if (typeof mod.QUALIFIED_CURSOR_VERSION !== 'string' || mod.QUALIFIED_CURSOR_VERSION.length === 0) {
-        errors.push('cursor: QUALIFIED_CURSOR_VERSION must be a non-empty string');
+    if (Object.hasOwn(mod, 'MINIMUM_CURSOR_VERSION') && mod.MINIMUM_CURSOR_VERSION !== undefined) {
+      if (typeof mod.MINIMUM_CURSOR_VERSION !== 'string' || mod.MINIMUM_CURSOR_VERSION.length === 0) {
+        errors.push('cursor: MINIMUM_CURSOR_VERSION must be a non-empty string');
       } else {
-        pins.cursor = mod.QUALIFIED_CURSOR_VERSION;
+        pins.cursor = mod.MINIMUM_CURSOR_VERSION;
       }
     }
   }
@@ -321,7 +321,7 @@ export async function checkNonOarVersions(errors, root, authorities = NON_OAR_AU
   const resolvedPins = pins ?? await readNonOarPins(errors, root);
   for (const runtime of Object.keys(resolvedPins)) {
     if (!Object.hasOwn(authorities, runtime)) {
-      errors.push(`${runtime}: SDK qualified pin has no non-OAR version authority mapping`);
+      errors.push(`${runtime}: SDK minimum version has no non-OAR version authority mapping`);
     }
   }
   for (const [runtime, entry] of Object.entries(authorities)) {
@@ -363,7 +363,7 @@ export async function checkNonOarVersions(errors, root, authorities = NON_OAR_AU
     }
     const pin = resolvedPins[runtime];
     if (typeof pin !== 'string' || pin.length === 0) {
-      errors.push(`${runtime}: non-OAR authority requires an SDK qualified pin`);
+      errors.push(`${runtime}: non-OAR authority requires an SDK minimum version`);
       continue;
     }
     checkAuthorityFloor(errors, {
@@ -399,7 +399,7 @@ export async function run(argv, out = console) {
   out.log(
     `version-authority: README.md and docs/spec.md agree with the release train ${releaseVersion} (packages/core/package.json)`,
   );
-  out.log('version-authority: SDK qualified versions meet the mapped OAR accepted and minimum versions');
+  out.log('version-authority: SDK minimum versions meet the mapped OAR accepted and minimum versions');
   return 0;
 }
 

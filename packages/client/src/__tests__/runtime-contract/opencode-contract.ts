@@ -7,7 +7,6 @@ import { captureProcessIdentity, isProcessLive } from '../support/process-livene
 import { isCwdRefusal } from '../../../../../scripts/qualification/opencode-native-canary';
 import { startPreparedOperation } from '../fixtures/prepared-operation';
 import { OpenCodeAdapter } from '../../adapters/opencode/opencode-adapter';
-import { QUALIFIED_OPENCODE_VERSION } from '../../adapters/opencode/opencode-version';
 import {
   baseEnv, check, contractTarget, createSandbox, detectWith, egressCheck, expectDetectedVersion,
   fileEgress, notAdvertised, once, readReceipt, runTurn, skip, writeSubmitResultServer, type ContractPlan, type ContractRuntime, type DeclaredHost, type Sandbox,
@@ -28,11 +27,12 @@ const PROJECT_MARKER = 'BYOK-CONTRACT-OPENCODE-PROJECT-3e91';
  * points a custom OpenAI-compatible provider at the loopback model (#1593).
  */
 export function openCodeContract(
-  runtime: Extract<ContractRuntime, 'opencode1' | 'opencode2'>, line: string, qualifiedVersion: string, declaredHosts: readonly DeclaredHost[] = [],
+  runtime: Extract<ContractRuntime, 'opencode1' | 'opencode2'>, line: string, minimumVersion: string, declaredHosts: readonly DeclaredHost[] = [],
 ) {
-  const target = contractTarget(runtime, qualifiedVersion);
+  const target = contractTarget(runtime, minimumVersion);
   const resolveBin = () => ({ command: target.bin, source: 'env' as const });
-  const adapter = () => new OpenCodeAdapter({ resolveBin, models: [`loopback/${MODEL}`] });
+  const versionPolicyOption = runtime === 'opencode1' ? { versionPolicy: { minimumVersion } } : {};
+  const adapter = () => new OpenCodeAdapter({ resolveBin, models: [`loopback/${MODEL}`], ...versionPolicyOption });
   const identifies = (version: string, expected: string) => version === expected;
 
   async function openCodeEnv(label: string, baseURL: string, bash: 'allow' | 'ask' = 'allow', sandbox?: Sandbox, denyMcp = false) {
@@ -114,7 +114,7 @@ export function openCodeContract(
     runtime, variant: '', wire: 'openai-chat', model: MODEL,
     async configure(box, provider, spawnFn, scenario) {
       const { env } = await openCodeEnv(`${runtime}-search`, provider.baseUrl, 'allow', box, scenario.startsWith('native-deny'));
-      return { adapter: new OpenCodeAdapter({ resolveBin, spawnFn, models: [`loopback/${MODEL}`] }), env };
+      return { adapter: new OpenCodeAdapter({ resolveBin, spawnFn, models: [`loopback/${MODEL}`], ...versionPolicyOption }), env };
     },
   });
 
@@ -123,7 +123,7 @@ export function openCodeContract(
   const plan: ContractPlan = {
     'detect.version': check(async () => {
       const { env } = await openCodeEnv(`${runtime}-version`, 'http://127.0.0.1:1/v1');
-      expectDetectedVersion(await detectWith(adapter(), env), { expectedVersion: target.expectedVersion, qualifiedVersion: QUALIFIED_OPENCODE_VERSION }, identifies, true);
+      expectDetectedVersion(await detectWith(adapter(), env), target, identifies);
     }),
     'detect.auth.absent': skip('the OpenCode adapter does not report authPresent; credentials live in OpenCode\'s own store, which the SDK never reads'),
     'detect.auth.apiKey': skip('the OpenCode adapter does not report authPresent; credentials live in OpenCode\'s own store, which the SDK never reads'),

@@ -5,18 +5,19 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { agyUpdaterManifest, AGY_QUALIFIED, contractEnv, install, installNpm, isExactVersion, qualifiedVersions, RUNTIMES } from './runtime-contract-install.mjs';
+import { agyUpdaterManifest, AGY_MINIMUM, contractEnv, install, installNpm, isExactVersion, minimumVersions, RUNTIMES } from './runtime-contract-install.mjs';
 
 const root = new URL('../../', import.meta.url);
 
-test('qualified versions come from each adapter authority and the client Pi pin', async () => {
-  const versions = await qualifiedVersions();
+test('minimum versions come from each adapter authority and the client Pi pin', async () => {
+  const versions = await minimumVersions();
   assert.deepEqual(Object.keys(versions).sort(), [...RUNTIMES].sort());
   const manifest = JSON.parse(readFileSync(new URL('packages/client/package.json', root), 'utf8'));
   assert.equal(versions.pi, manifest.byok.piRuntimePin);
-  for (const [runtime, file, name] of [['claude', 'claude/claude-version.ts', 'QUALIFIED_CLAUDE_VERSION'], ['codex', 'codex/codex-version.ts', 'QUALIFIED_CODEX_VERSION'],
-    ['grok', 'grok/grok-version.ts', 'QUALIFIED_GROK_VERSION'],
-    ['dsh', 'dsh/dsh-version.ts', 'QUALIFIED_DSH_VERSION'], ['agy', 'antigravity/agy-version.ts', 'QUALIFIED_AGY_VERSION']]) {
+  for (const [runtime, file, name] of [['claude', 'claude/claude-version.ts', 'MINIMUM_CLAUDE_VERSION'], ['codex', 'codex/codex-version.ts', 'MINIMUM_CODEX_VERSION'],
+    ['grok', 'grok/grok-version.ts', 'MINIMUM_GROK_VERSION'],
+    ['dsh', 'dsh/dsh-version.ts', 'MINIMUM_DSH_VERSION'], ['agy', 'antigravity/agy-version.ts', 'MINIMUM_AGY_VERSION'],
+    ['opencode2', 'opencode/opencode-version.ts', 'MINIMUM_OPENCODE_VERSION']]) {
     const source = readFileSync(new URL(`packages/client/src/adapters/${file}`, root), 'utf8');
     assert.ok(source.includes(`export const ${name} = '${versions[runtime]}';`), `${runtime}: ${versions[runtime]}`);
   }
@@ -27,7 +28,7 @@ test('an npm install takes one exact version, prereleases included', () => {
   for (const version of ['latest', '^1.0.0', '1.0', '0.2.1-rc.5\n', '0.2.1-', '0.2.1-rc..5', '0.2.1+build']) assert.ok(!isExactVersion(version), JSON.stringify(version));
 });
 
-test('qualified npm installs use the lock and reject version drift', () => {
+test('minimum npm installs use the lock and reject version drift', () => {
   const work = mkdtempSync(join(tmpdir(), 'rc-npm-'));
   const source = join(work, 'vendor', 'dsh');
   const name = '@deepseek-ai/dsh';
@@ -40,12 +41,12 @@ test('qualified npm installs use the lock and reject version drift', () => {
   writeFileSync(join(source, 'package-lock.json'), JSON.stringify(lock));
   const fakeNpm = (args, options) => { calls.push({ args, options }); return args[0] === 'view' ? version : ''; };
   try {
-    const target = join(work, 'qualified');
-    installNpm('dsh', 'qualified', version, target, fakeNpm, join(work, 'vendor'));
+    const target = join(work, 'minimum');
+    installNpm('dsh', 'minimum', version, target, fakeNpm, join(work, 'vendor'));
     assert.deepEqual(calls[0].args, ['ci', '--no-audit', '--no-fund']);
     assert.equal(calls[0].options.cwd, target);
     assert.deepEqual(JSON.parse(readFileSync(join(target, 'package-lock.json'), 'utf8')), lock);
-    assert.throws(() => installNpm('dsh', 'qualified', '0.2.2-rc.2', join(work, 'drift'), fakeNpm, join(work, 'vendor')), /lock does not match qualified version/);
+    assert.throws(() => installNpm('dsh', 'minimum', '0.2.2-rc.2', join(work, 'drift'), fakeNpm, join(work, 'vendor')), /lock does not match minimum version/);
     assert.equal(calls.length, 1);
     calls.length = 0;
     installNpm('dsh', 'latest', 'ignored', join(work, 'latest'), fakeNpm);
@@ -57,13 +58,13 @@ test('qualified npm installs use the lock and reject version drift', () => {
   }
 });
 
-test('vendored npm runtime locks match the qualified versions', async () => {
-  const versions = await qualifiedVersions();
+test('vendored npm runtime locks match the minimum versions', async () => {
+  const versions = await minimumVersions();
   const work = mkdtempSync(join(tmpdir(), 'rc-locks-'));
   try {
     for (const runtime of ['dsh', 'claude', 'codex', 'grok', 'opencode1', 'opencode2']) {
       const calls = [];
-      installNpm(runtime, 'qualified', versions[runtime], join(work, runtime), args => calls.push(args));
+      installNpm(runtime, 'minimum', versions[runtime], join(work, runtime), args => calls.push(args));
       assert.deepEqual(calls, [['ci', '--no-audit', '--no-fund']], runtime);
     }
   } finally {
@@ -71,16 +72,16 @@ test('vendored npm runtime locks match the qualified versions', async () => {
   }
 });
 
-test('a qualified run hands the suite the binary only; a latest run also its version', () => {
+test('a minimum run hands the suite the binary only; a latest run also its version', () => {
   assert.deepEqual(contractEnv('codex', '/x/codex', undefined), ['BYOK_CONTRACT_CODEX_BIN=/x/codex']);
   assert.deepEqual(contractEnv('grok', '/x/grok', '1.0.70'), ['BYOK_CONTRACT_GROK_BIN=/x/grok', 'BYOK_CONTRACT_GROK_VERSION=1.0.70']);
 });
 
-test('the agy archive table pins the adapter\'s qualified version on every runner platform', async () => {
-  assert.equal(AGY_QUALIFIED.version, (await qualifiedVersions()).agy);
-  assert.deepEqual(Object.keys(AGY_QUALIFIED.archives).sort(), ['darwin-arm64', 'darwin-x64', 'linux-x64', 'win32-x64']);
-  for (const { url, sha512 } of Object.values(AGY_QUALIFIED.archives)) {
-    assert.ok(url.includes(`/${AGY_QUALIFIED.version}-`), url);
+test('the agy archive table pins the adapter\'s minimum version on every runner platform', async () => {
+  assert.equal(AGY_MINIMUM.version, (await minimumVersions()).agy);
+  assert.deepEqual(Object.keys(AGY_MINIMUM.archives).sort(), ['darwin-arm64', 'darwin-x64', 'linux-x64', 'win32-x64']);
+  for (const { url, sha512 } of Object.values(AGY_MINIMUM.archives)) {
+    assert.ok(url.includes(`/${AGY_MINIMUM.version}-`), url);
     assert.match(sha512, /^[0-9a-f]{128}$/);
   }
   assert.match(agyUpdaterManifest('win32', 'x64'), /\/manifests\/windows_amd64\.json$/);
@@ -111,7 +112,7 @@ test('a latest agy install verifies the manifest SHA-512 and the version the bin
 });
 
 test('Pi is bundled: nothing is installed; unknown runtimes and modes refuse', async () => {
-  assert.deepEqual(await install('pi', 'qualified', { githubEnv: '' }), []);
-  await assert.rejects(install('opencode', 'qualified', { githubEnv: '' }), /unknown runtime/);
-  await assert.rejects(install('codex', 'newest', { githubEnv: '' }), /qualified or latest/);
+  assert.deepEqual(await install('pi', 'minimum', { githubEnv: '' }), []);
+  await assert.rejects(install('opencode', 'minimum', { githubEnv: '' }), /unknown runtime/);
+  await assert.rejects(install('codex', 'newest', { githubEnv: '' }), /minimum or latest/);
 });
