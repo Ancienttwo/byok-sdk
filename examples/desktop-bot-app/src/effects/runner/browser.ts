@@ -17,7 +17,7 @@ import type { McpStdioClient, McpToolResult } from './mcp-client.ts';
 import { backendEnvironment, stateDirectories } from './environment.ts';
 import { ensurePrivateDir } from '../private-dir.ts';
 import { BROWSER_RUN, browserRunDraft, SESSION_IDLE_MS, type BrowserRunDraft, type BrowserSessionConfig, type BrowserStep } from '../protocol.ts';
-import { callTool, imageOf, startBackend, StepFailure, TOOL_TIMEOUT_MS, type EffectSession, type RawShot, type StartRefusal } from './session.ts';
+import { callTool, imageOf, startBackend, StepFailure, type EffectSession, type RawShot, type StartRefusal } from './session.ts';
 
 export const BROWSER_TOOLS = {
   open: 'agent_browser_open',
@@ -34,8 +34,19 @@ export const BROWSER_TOOLS = {
   close: 'agent_browser_close',
 } as const;
 
-/** The backend's own limit for one call, below the runner's, so agent-browser stops its CLI child before the runner gives up. */
-const BACKEND_TIMEOUT_MS = TOOL_TIMEOUT_MS - 5_000;
+/** Margin above `timeoutMs` so agent-browser stops its CLI child before the runner's MCP deadline fires. */
+const CALL_TIMEOUT_MARGIN_MS = 5_000;
+/**
+ * Per-call limit for an already-launched browser: above agent-browser's 25 s navigation/CDP timeout
+ * (`browser.rs` `default_timeout_ms`) and 30 s daemon socket read timeout (`connection.rs` `read_timeout_for`),
+ * so the daemon answers with its own structured result before MCP kills the CLI child.
+ */
+const BACKEND_TIMEOUT_MS = 35_000;
+/**
+ * Cold browser launch limit (`agent_browser_get_url` before the first `open`): covers daemon startup (5 s) and
+ * Chrome's `DevToolsActivePort` deadline (`chrome.rs` 30 s per attempt), separate from the first page navigation.
+ */
+const LAUNCH_BACKEND_TIMEOUT_MS = 60_000;
 /**
  * The daemon's idle shutdown: longer than the Host's session lease (`SESSION_IDLE_MS`), so it never ends a live
  * session, and short enough to end a daemon whose runner was killed before it could close it.
@@ -72,16 +83,55 @@ function openTargetProblem(url: string, origins: readonly string[]): string | un
   return undefined;
 }
 
+interface BrowserStructured {
+  readonly exitCode?: unknown;
+  readonly stderr?: unknown;
+  readonly response?: unknown;
+}
+
+interface BrowserResponse {
+  readonly success?: unknown;
+  readonly data?: unknown;
+  readonly error?: unknown;
+  readonly code?: unknown;
+}
+
+function structuredOf(result: McpToolResult): BrowserStructured | undefined {
+  return typeof result.structuredContent === 'object' && result.structuredContent !== null
+    ? result.structuredContent as BrowserStructured : undefined;
+}
+
+function responseOf(result: McpToolResult): BrowserResponse | undefined {
+  const response = structuredOf(result)?.response;
+  return typeof response === 'object' && response !== null ? response as BrowserResponse : undefined;
+}
+
 function responseData(result: McpToolResult): Record<string, unknown> | undefined {
-  const response = (result.structuredContent as { response?: { data?: unknown } } | undefined)?.response;
-  const data = response?.data;
+  const data = responseOf(result)?.data;
   return typeof data === 'object' && data !== null ? data as Record<string, unknown> : undefined;
 }
 
 function responseError(result: McpToolResult): string {
-  const error = (result.structuredContent as { response?: { error?: unknown } } | undefined)?.response?.error;
+  const error = responseOf(result)?.error;
   if (typeof error === 'string') return error;
   return result.content.find(item => item.type === 'text')?.text ?? '';
+}
+
+/**
+ * Classifies an error tool result from agent-browser's MCP wrapper (`mcp.rs` `tool_result_from_run`).
+ * When MCP kills the CLI child on `timeoutMs` (`exitCode: null, response: null`), when `connection.rs` loses the
+ * daemon reply after writing a mutating command (`response.code === 'outcome_unknown'`), or when no structured
+ * daemon `response` object arrived, the detached daemon may still be executing the command so state is unknown.
+ */
+function failureKind(result: McpToolResult): 'timeout' | 'unknown' | 'known' {
+  const structured = structuredOf(result);
+  const response = responseOf(result);
+  if (response?.code === 'outcome_unknown') return 'timeout';
+  if (structured?.exitCode === null || response === undefined) {
+    const stderr = typeof structured?.stderr === 'string' ? structured.stderr : '';
+    return /timed out/i.test(stderr) ? 'timeout' : 'unknown';
+  }
+  return 'known';
 }
 
 export async function startBrowserSession(config: BrowserSessionConfig, platform: NodeJS.Platform = process.platform):
@@ -129,6 +179,8 @@ class BrowserSession implements EffectSession<BrowserRunDraft, BrowserStep> {
   readonly action = BROWSER_RUN;
   readonly backend = 'agent-browser';
   readonly freshOp = 'open';
+  /** True once the daemon and Chrome have answered an initial read-only `get_url` probe. */
+  #launched = false;
   /** `about:blank` is the page of a session that has not opened anything yet, and acceptable only then. */
   #opened = false;
   #url = '';
@@ -171,6 +223,7 @@ class BrowserSession implements EffectSession<BrowserRunDraft, BrowserStep> {
   async execute(step: BrowserStep): Promise<void> {
     switch (step.op) {
       case 'open':
+        await this.#ensureLaunched();
         this.#opened = true;
         return this.#act(step, BROWSER_TOOLS.open, { url: step.url });
       case 'click':
@@ -197,7 +250,10 @@ class BrowserSession implements EffectSession<BrowserRunDraft, BrowserStep> {
     const tabs = await this.#call(BROWSER_TOOLS.tabList, {});
     const url = current.isError ? undefined : responseData(current)?.url;
     const listed = tabs.isError ? undefined : responseData(tabs)?.tabs;
-    if (typeof url !== 'string' || !Array.isArray(listed)) throw new StepFailure('tool_failed', 'could not read the open pages', false);
+    if (typeof url !== 'string' || !Array.isArray(listed)) {
+      this.#launched = false;
+      throw new StepFailure('tool_failed', 'could not read the open pages', false);
+    }
     this.#url = url;
     for (const candidate of [url, ...listed.map(tab => (tab as { url?: unknown } | null)?.url)]) {
       if (typeof candidate !== 'string') throw new StepFailure('tool_failed', 'could not read the open pages', false);
@@ -227,16 +283,42 @@ class BrowserSession implements EffectSession<BrowserRunDraft, BrowserStep> {
     await this.client.close();
   }
 
+  /**
+   * Launches the daemon and Chrome onto `about:blank` via a read-only `get_url` call before the first `open`.
+   * Separating launch from navigation keeps cold Chrome startup within its own timeout budget instead of sharing
+   * `open`'s CLI/socket deadline, and lets Chrome's initial tab settle before `Page.navigate`.
+   */
+  async #ensureLaunched(): Promise<void> {
+    if (this.#launched) return;
+    const result = await this.#call(BROWSER_TOOLS.getUrl, {}, LAUNCH_BACKEND_TIMEOUT_MS);
+    if (!result.isError && responseOf(result)?.success !== false) {
+      this.#launched = true;
+      return;
+    }
+    const kind = failureKind(result);
+    throw new StepFailure('tool_failed', kind === 'timeout' ? 'open did not answer in time' : 'open failed in the browser', false);
+  }
+
   async #act(step: BrowserStep, tool: string, args: Record<string, unknown>): Promise<void> {
     const result = await this.#call(tool, args);
-    if (!result.isError) return;
+    if (!result.isError && responseOf(result)?.success !== false) return;
+    const kind = failureKind(result);
+    if (kind !== 'known') {
+      this.#launched = false;
+      throw new StepFailure('tool_failed', kind === 'timeout' ? `${step.op} did not answer in time` : `${step.op} failed in the browser`, false);
+    }
     const ref = this.refOf(step);
     if (ref !== undefined && REF_ERROR.test(responseError(result))) throw new StepFailure('ref_unknown', `ref ${ref} is unknown or stale on this page`);
     throw new StepFailure('tool_failed', `${step.op} failed in the browser`);
   }
 
-  #call(tool: string, args: Record<string, unknown>): Promise<McpToolResult> {
-    return callTool(this.client, tool, { ...args, timeoutMs: BACKEND_TIMEOUT_MS });
+  async #call(tool: string, args: Record<string, unknown>, backendTimeoutMs = BACKEND_TIMEOUT_MS): Promise<McpToolResult> {
+    try {
+      return await callTool(this.client, tool, { ...args, timeoutMs: backendTimeoutMs }, backendTimeoutMs + CALL_TIMEOUT_MARGIN_MS);
+    } catch (error) {
+      if (!(error instanceof StepFailure) || !error.stateKnown) this.#launched = false;
+      throw error;
+    }
   }
 }
 
