@@ -90,7 +90,7 @@ schema. The SDK tables stay under the SDK migrations. This example never writes 
 | `entity` | map entry of the state (Turn, card, Bot, room, delivery, ...), keyed by its id |
 | `entry` | element of a list (audit, rejected, team note, home operation, room message), keyed by position |
 | `command` | command record: the dedup evidence, the first result and the retention root (nullable) |
-| `outbox` | work for the sender: a projection's value and send state, a delivery's scan index (owner §54a, signed), a card's connector call claim, an Agent home operation's scan index, or a Host job's claim (#793 §6, signed) |
+| `outbox` | work for the sender: a projection's value and send state, a delivery's scan index (owner §54a, signed), a confirmed card's start index, an Agent home operation's scan index, or a Host job's claim (#793 §6, signed) |
 | `intent` | Turn intent or Host intent (with its handler name, #955): the frozen SDK input, the generation and its task id, the K4 retry policy, the FIFO order, the submit state, the SDK result read back, K4's preparation error and memory block |
 | `intent_execution` | earlier generation of an imported intent (#975): its task id, submit state, claim, and the SDK attempt and terminal |
 | `device_binding` | device of a scope: its mode (`L` or `H`), its mode revision, its revoke time and an open owner switch away from H |
@@ -526,7 +526,7 @@ what an H scope holds; the commit away seals it again with the same function. Th
 - a device that has no open switch away from H at its revision, or still has open work (`DeviceSwitchRefusedError`);
 - a live Bot on a device it does not name, and every other state the format refuses (`SwitchExportError`);
 - a pending projection: the outbox sender flushes it first, since H's receiver deduplicates by `(scope, id)`;
-- a card row with a connector call in flight, and a pending Host job, which would run while the export waits;
+- a running card (ADR-058 D4), whose settle can reach only this Host, and a pending Host job, which would run while the export waits;
 - an intent with no conclusion, and a stored copy that differs from the value it is derived from, with `reference`: an
   intent's `agent` (K4 `agentKey` with the scope), its task id and frozen input, a routine row's id, a promoted
   occurrence with its own conclusion, and a Host job occurrence with no outbox row.
@@ -848,23 +848,25 @@ shorten the lease of a newer claim. If the wait cannot be written, `run()` rejec
 - Retention refuses a root while an outbox row of one of its deliveries is unsettled. It is a drift guard: the
   transaction that settles a delivery entity settles its row too, so no product path reaches it. Projection rows are left
   out: a projection row carries its own value and belongs to no root.
-- **Card calls** (#793 S12) run L's `flushCards` on the K8 card rule (`cardCallDue`, `settleCardCall`), with the outbox
-  claim, lease and fence of §54c A. The K8 card is the authority; its outbox row (`kind = 'card'`, key
-  `["card", cardId]`) is a claim index that the same entity-diff hook as the delivery index writes: a row, due at once,
-  when a card starts to wait for its call (it was confirmed), and `settled_at` when the call has an outcome.
-  - `store.claimCard` takes a try and a lease (`next_at = now + leaseMs`) under the scope lock, while the card still
-    waits. The connector runs with no lock, with an abort signal and `connectorTimeoutMs` (default 30 s, as L), and
-    `store.settleCard` writes its result or error (cut to 1024 characters) and conclusion, fenced by that try and by the
-    card still waiting. A connector error or timeout is the card's outcome, as in L, not a failed step. A settle that
-    finds another claim's try changes nothing.
-  - **A connector runs at most once per card, in H as in L (#958).** A row that already had a try belongs to a claim
-    whose lease passed with no settle (the sender stopped after the call, or its settle failed). The call may have run,
-    so the next claim ends the card with K8's `CONNECTOR_OUTCOME_UNKNOWN`, `Connector timed out; external outcome is
-    unknown`, and never calls again (owner Q3 A).
-  - **With a connector, the lease must be longer than `connectorTimeoutMs`** (the constructor refuses it otherwise). A
-    Host with no connector fails a card row and waits `backoffMs`. A row whose card is gone settles with no call.
-  - Each settle, and each claim that ends a card, reports its scope once per pass through the `changed` option, so the
-    deployment syncs it: that sync reports the card and freezes its `action_result` Turn.
+- **Card runs** (ADR-058 D4) run L's card step on the K8 card rules (`cardCallDue`, `startCardRun`, `settleCardRun`,
+  `endCardRun`). The K8 card is the authority; its outbox row (`kind = 'card'`, key `["card", cardId]`) is a start index
+  that the same entity-diff hook as the delivery index writes: a row, due at once, when a card is confirmed, and
+  `settled_at` when its run is claimed or it has an outcome.
+  - `store.claimCard` commits the card's run under the scope lock, with the `runDeadlineMs` of its branch in the sender's
+    `offer` (`HostedPasses` passes `HostedPassPorts.sync.offer`), and the same transaction settles the row. So a card
+    starts at most once, in H as in L. A card whose branch the offer no longer has fails with no start. A row whose card is
+    gone, or not due, settles with no start.
+  - The connector's `start` runs with no lock, an abort signal and `connectorStartTimeoutMs` (default 5 s, as L).
+    `store.failCardStart` fails the card with a start's error, or ends it with K8's `CONNECTOR_OUTCOME_UNKNOWN` as
+    `start_timeout`, and aborts the signal on a timeout.
+  - The effect ends with `store.settleCard(scope, cardId, { result } | { error })`, a Host call that the deployment makes
+    from its connector and follows with a sync of the scope. A settle of a card that is not running, or at or after its
+    deadline, is refused with `card_not_running`. The owner cancels a card with `HostedCommandEntry.cancelCard`.
+  - A run with no settle ends with the unknown outcome as `deadline` at the sync that its deadline makes due
+    (`collaborationDue` counts each running card's deadline), as in L. A sender that stops after a claim leaves a running
+    card, which ends the same way, with no second start. H has no restart rule: its effects do not live in the sender.
+  - A Host with no connector fails a card row and waits `backoffMs`. A claim that fails a card and each failed start
+    report the scope once per pass through the `changed` option, so the deployment syncs it.
 - **Agent home operations** (#793 S13) run L's `flushHomes` on the K8 home rules (`team.ts`: `homeHead`,
   `checkHomeReadback`, `planHomeRetry`, `homeEnqueued`, `applyHomeTerminal`, `failHomeFlush`). The K8 operation is the
   authority and the fence; its outbox row (`kind = 'home'`, key `["home", sequence]`, `tries` always 0) is a scan index

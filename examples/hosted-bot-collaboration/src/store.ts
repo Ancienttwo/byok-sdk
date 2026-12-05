@@ -11,10 +11,10 @@ import { acceptDeliveryEcho, admitUserInput, applyHomeTerminal, applyManagement,
   resendUnknown, type RetentionInput, type RetentionLimits, type RetentionResult, revisionOf, revokePush, routineTurn, sealedDefinition,
   type SealedRoutineAction, sealedTemplate, sealSwitchExport, settleDelivery, startDelivery, stateOf, type SwitchExport, SwitchExportedError,
   SwitchExportError, type SwitchExportMark, SwitchImportedError, type SwitchReceipt, supersededDeliveryIds, syncHead, syncTail, type Turn, type TurnCancelResult,
-  unknownDelivery, updateBot, updateDefinition, verified, verifySwitchExport, writeSnapshotBot } from '@byok-sdk/bot-collaboration/host-kit';
-import { addTurn, admitBotToolsets, advanceRoomSeats, cardCallDue, checkReply, coalescePolicy, type CoalescePolicy, collaborationDue, commandBots,
-  CONNECTOR_OUTCOME_UNKNOWN, delegationCancelAnswer, type DelegationTimers, hostIntentCancelAnswer, inactive, type InputFields,
-  type IntentCancelResult, observeDevices, type ReplyCheck, replyCheckDue, reportCardDecisions, requireMain, seatTurn, settleCardCall,
+  unknownDelivery, updateBot, updateDefinition, verified, verifySwitchExport, writeSnapshotBot, runDeadlineOf, type CardStart, type CheckedOffer } from '@byok-sdk/bot-collaboration/host-kit';
+import { addTurn, admitBotToolsets, advanceRoomSeats, cardCallDue, cardRunning, type CardSettle, type CardSettleResult, checkReply, coalescePolicy, type CoalescePolicy, collaborationDue, commandBots,
+  delegationCancelAnswer, endCardRun, type DelegationTimers, hostIntentCancelAnswer, inactive, type InputFields,
+  type IntentCancelResult, observeDevices, type ReplyCheck, replyCheckDue, reportCardDecisions, requireMain, seatTurn, settleCardCall, settleCardRun, startCardRun,
   settleDelegations, type SyncOptions, type SyncStep, syncTurn, turnCancelAnswer, addRoutineThread } from '@byok-sdk/bot-collaboration/rules';
 /** A K8 `update_routine` action. */
 type UpdateRoutineAction = Parameters<typeof updateDefinition>[2];
@@ -155,11 +155,12 @@ type SendResult = Awaited<ReturnType<ChannelPort['send']>>;
 type ReadbackResult = Awaited<ReturnType<NonNullable<ChannelPort['readback']>>>;
 
 /**
- * The sender's view of one card call claim (#793 S12). `none`: nothing to call. `ended`: an earlier claim's lease passed with
- * no settle, so the claim ended the card as a timeout and the scope changed. `call`: call the connector once, then settle
- * with `tries`.
+ * The sender's view of one card claim (ADR-058 D4). `none`: nothing to start; `changed` when the claim failed the card because
+ * the offer no longer has its branch. `start`: the claim committed the card's run, so call the connector's `start` once.
  */
-export type CardClaim = { kind: 'none' } | { kind: 'ended' } | { kind: 'call'; tries: number; action: string; draft: Json };
+export type CardClaim = { kind: 'none'; changed: boolean } | { kind: 'start'; card: CardStart };
+/** Why a claimed start did not take the card over: it threw, or it outlasted the sender's `connectorStartTimeoutMs`. */
+export type CardStartFailure = { error: unknown } | { end: 'start_timeout' };
 type HomeOperation = CollaborationState['team']['homeOperations'][number];
 /**
  * The sender's view of one Agent home claim (#793 S13). `none`: nothing to flush now. `flush`: read back each request of
@@ -861,46 +862,55 @@ export class HostedCollaborationStore {
   }
 
   /**
-   * Claims the connector call of card `cardId` (#793 S12), in one transaction under the scope lock, at the clock read after
-   * the lock. A due row of a card that K8 `cardCallDue` still selects takes a try and a lease (`next_at = now + leaseMs`).
-   * A row that already had a try belongs to a claim whose lease passed with no settle: the call may have run, so the claim
-   * ends the card with K8's `CONNECTOR_OUTCOME_UNKNOWN` through `settleCardCall` and never calls again (owner Q3 A), as L
-   * does since #958. A row whose card is gone, or has its outcome, settles with no call.
+   * Claims the one connector start of card `cardId` (ADR-058 D4), in one transaction under the scope lock, at the clock read
+   * after the lock. A card that K8 `cardCallDue` still selects gets its run (`startCardRun`) with the run deadline of its
+   * branch in `offer`, and the card index settles its row in the same transaction, so a start is never claimed twice. A card
+   * whose branch the offer no longer has fails with no start. A row whose card is gone, or not due, settles with no start. A
+   * crash after the claim leaves a running card, which the sync ends at its deadline with `CONNECTOR_OUTCOME_UNKNOWN`.
    */
-  claimCard(scope: string, cardId: string, clock: () => number, leaseMs: number): Promise<CardClaim> {
+  claimCard(scope: string, cardId: string, offer: CheckedOffer, clock: () => number): Promise<CardClaim> {
     const key = storedKey(scope), row = cardRowKey(cardId);
     return this.transaction(client => this.decideIn<CardClaim>(client, key, undefined, async state => {
       const now = clock(), card = state.cards[cardId];
       if (!card || !cardCallDue(card)) {
         await client.query(`UPDATE outbox SET settled_at = $3 WHERE scope = $1 AND key = $2 AND kind = 'card' AND settled_at IS NULL`, [key, row, now]);
-        return { value: { kind: 'none' }, outbox: [] };
+        return { value: { kind: 'none', changed: false }, outbox: [] };
       }
-      const claimed = await client.query<{ tries: number }>(`UPDATE outbox SET tries = tries + 1, next_at = $3 + $4
-        WHERE scope = $1 AND key = $2 AND kind = 'card' AND settled_at IS NULL AND next_at <= $3 RETURNING tries`, [key, row, now, leaseMs]);
-      const tries = claimed.rows[0]?.tries;
-      if (tries === undefined) return { value: { kind: 'none' }, outbox: [] };
-      if (tries > 1) {
-        settleCardCall(card, { error: new Error(CONNECTOR_OUTCOME_UNKNOWN) });
-        return { value: { kind: 'ended' }, outbox: [], now };
+      const runDeadlineMs = runDeadlineOf(offer, card.action.action);
+      if (runDeadlineMs === undefined) {
+        settleCardCall(card, { error: new Error(`The Host no longer offers ${card.action.action}`) });
+        return { value: { kind: 'none', changed: true }, outbox: [], now };
       }
-      return { value: { kind: 'call', tries, action: card.action.action, draft: card.action.draft }, outbox: [] };
+      startCardRun(card, now, runDeadlineMs);
+      return { value: { kind: 'start', card: { id: card.id, action: card.action.action, draft: card.action.draft, deadlineAt: card.run!.deadlineAt } },
+        outbox: [], now };
     }), false);
   }
 
   /**
-   * Writes the outcome of one card connector call (#793 S12) with K8 `settleCardCall`, in one transaction under the scope
-   * lock. It applies only while the card's row is unsettled with the claim's `tries` and the card still waits for its call;
-   * otherwise it writes nothing and returns false. The card index settles the row in the same transaction.
+   * A claimed start that did not take the card over (ADR-058 D4): a throw fails the card with its error, and a start timeout
+   * ends it with `CONNECTOR_OUTCOME_UNKNOWN` as `start_timeout`. It writes only while the card still runs; returns whether it
+   * wrote.
    */
-  settleCard(scope: string, cardId: string, tries: number, outcome: Parameters<typeof settleCardCall>[1], clock: () => number): Promise<boolean> {
-    const key = storedKey(scope);
-    return this.transaction(client => this.decideIn(client, key, undefined, async state => {
+  failCardStart(scope: string, cardId: string, failure: CardStartFailure, clock: () => number): Promise<boolean> {
+    return this.transaction(client => this.decideIn(client, storedKey(scope), undefined, async state => {
       const card = state.cards[cardId];
-      const row = await client.query<{ tries: number }>(`SELECT tries FROM outbox WHERE scope = $1 AND key = $2 AND kind = 'card' AND settled_at IS NULL`,
-        [key, cardRowKey(cardId)]);
-      if (!card || !cardCallDue(card) || row.rows[0]?.tries !== tries) return { value: false, outbox: [] };
-      settleCardCall(card, outcome);
+      if (!card || !cardRunning(card)) return { value: false, outbox: [] };
+      if ('end' in failure) endCardRun(card, failure.end); else settleCardCall(card, { error: failure.error });
       return { value: true, outbox: [], now: clock() };
+    }), false);
+  }
+
+  /**
+   * The Host's `settleCard` (ADR-058 D4): the connector reports the end of a card's effect. One transaction under the scope
+   * lock applies K8 `settleCardRun` at the clock read after the lock. A settle of a card that is not running, or one at or
+   * after its run deadline, is refused. The deployment syncs the scope after a settled result, so its `action_result` Turn
+   * appears.
+   */
+  settleCard(scope: string, cardId: string, outcome: CardSettle, clock: () => number): Promise<CardSettleResult> {
+    return this.transaction(client => this.decideIn(client, storedKey(scope), undefined, async state => {
+      const now = clock();
+      return { value: settleCardRun(state.cards[cardId], outcome, now), outbox: [], now };
     }), false);
   }
 
@@ -1624,9 +1634,9 @@ export class HostedCollaborationStore {
   }
 
   /**
-   * The card index of the outbox (#793 S12), from the card entities that this transaction changed, beside the delivery index:
-   * a card that K8 `cardCallDue` starts to select gets a `card` row, due at once; a card that leaves it (its call has an
-   * outcome) settles its row. The card is the authority.
+   * The card index of the outbox (ADR-058 D4), from the card entities that this transaction changed, beside the delivery
+   * index: a card that K8 `cardCallDue` starts to select gets a `card` row, due at once; a card that leaves it (its run is
+   * claimed, or it has an outcome) settles its row. The card is the authority.
    */
   private async indexCards(client: PoolClient, scopeKey: string, before: Split, after: Split, now: number | undefined): Promise<void> {
     const old = before.entities.get('card'), next = after.entities.get('card');
@@ -1638,7 +1648,7 @@ export class HostedCollaborationStore {
         await client.query(`INSERT INTO outbox (scope, key, ordinal, kind) SELECT $1, $2, coalesce(max(ordinal) + 1, 0), 'card'
           FROM outbox WHERE scope = $1`, [scopeKey, cardRowKey(idOf(key))]);
       } else if (was && !due) {
-        if (now === undefined) throw new Error('A settled card call needs the clock of its writer');
+        if (now === undefined) throw new Error('A settled card row needs the clock of its writer');
         await client.query(`UPDATE outbox SET settled_at = $3 WHERE scope = $1 AND key = $2 AND kind = 'card' AND settled_at IS NULL`,
           [scopeKey, cardRowKey(idOf(key)), now]);
       }

@@ -21,7 +21,7 @@ afterEach(async () => {
   await fixture?.close(); fixture = undefined;
 });
 const schedule = { minute: 0, hour: (new Date().getUTCHours() + 12) % 24, tz: 'UTC' };
-const options = (): BotOptions => ({ botId: 'main', execution: template(fixture!.deviceId), connector: async () => null, now,
+const options = (): BotOptions => ({ botId: 'main', execution: template(fixture!.deviceId), connector: { start: () => {} }, now,
   hostIntents: { research: () => {} }, dreaming: { timeZone: 'UTC' }, contextTurnLimit: 1, handoff: { recentBytes: 200, earlyBytes: 0, totalBytes: 1024 } });
 const device = () => fixture!.deviceId;
 let bot: BotCollaboration;

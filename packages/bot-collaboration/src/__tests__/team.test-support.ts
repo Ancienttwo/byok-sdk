@@ -14,6 +14,7 @@ import { BotCollaboration, type AgentMessageInput, type BotOptions } from '../ho
 import { createBotPersonaProjection } from '../persona.js';
 import { enrollSecondDevice } from './second-device.test-support.js';
 import { botLedgerOptions } from '../compaction.js';
+import { settlingConnector } from '../card-connector.test-support.js';
 
 /**
  * Real embedded server, HTTP, daemon, persona writes, and submit_result helper.
@@ -31,7 +32,7 @@ export async function openTeam(options: { now?: () => number; holdProjection?: (
   holdMessage?: (input: AgentMessageInput, stage: 'before' | 'after') => Promise<void>;
   /** `observe` keeps the product default of the Main Bot. Default: the fixture switches it to `auto`. */
   mainAutonomy?: Autonomy;
-  bot?: Pick<BotOptions, 'team' | 'rooms' | 'history' | 'coalesce' | 'deviceConcurrency'> } = {}) {
+  bot?: Pick<BotOptions, 'team' | 'rooms' | 'history' | 'coalesce' | 'deviceConcurrency'> & Partial<Pick<BotOptions, 'connector' | 'outcome'>> } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'k8b-'));
   const productId = 'k8b-test';
   let ledger = new HostLedger(join(root, 'host.sqlite'), `product:${productId}`, botLedgerOptions);
@@ -78,7 +79,7 @@ export async function openTeam(options: { now?: () => number; holdProjection?: (
   const botOptions: BotOptions = { botId: 'main', execution: { ...base,
     agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'k8b' }, payload: { ...base.payload,
       messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 },
-    } }, connector: async id => ({ id }), now: options.now, instructionMaxBytes: options.instructionMaxBytes, dreaming: false, ...options.bot };
+    } }, connector: settlingConnector(() => host), now: options.now, instructionMaxBytes: options.instructionMaxBytes, dreaming: false, ...options.bot };
   if (secondDevice) botOptions.models = { local: botOptions.execution, remote: { ...botOptions.execution, deviceId: secondDevice.deviceId } };
   const port = options.wrapServer?.(server) ?? server;
   host = new BotCollaboration(port, ledger, botOptions);

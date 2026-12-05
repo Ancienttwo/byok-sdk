@@ -428,12 +428,12 @@ function checkReferences(content: SwitchContent): void {
  */
 const COLLABORATION_KEYS = ['team', 'threads', 'threadViews', 'turns', 'budgets', 'delegations', 'batches', 'units', 'replies', 'schemas', 'questions', 'cards',
   'rejected', 'audit', 'sequence'];
-const COLLABORATION_OPTIONAL = ['inputs', 'inputBatches', 'channel', 'revision', 'commands', 'cardCalls', 'wouldDo', 'dreams', 'watches'];
+const COLLABORATION_OPTIONAL = ['inputs', 'inputBatches', 'channel', 'revision', 'commands', 'wouldDo', 'dreams', 'watches'];
 
 /**
  * The live state of a drained domain: no owner record of the source, each routine Turn keyed by its occurrence's intent
  * key, every live Bot on a device of the export, no Turn or input batch left open, no Agent home write that may have
- * reached a device, and no card call in flight.
+ * reached a device, and no running card.
  */
 function checkCollaboration(content: SwitchContent): void {
   const state = content.collaboration;
@@ -450,7 +450,7 @@ function checkCollaboration(content: SwitchContent): void {
     throw new SwitchExportError('watch_topology_unsupported', 'watch_topology_unsupported: remove every watch before the domain moves to H');
   }
   ensure(keys(state, COLLABORATION_KEYS, COLLABORATION_OPTIONAL) && object(state.team) && object(state.team.bots)
-    && Array.isArray(state.team.homeOperations) && object(state.turns) && optional(state.inputBatches, object) && optional(state.cardCalls, object)
+    && Array.isArray(state.team.homeOperations) && object(state.turns) && optional(state.inputBatches, object) && object(state.cards)
     && optional(state.wouldDo, object),
   'collaboration state');
   for (const bot of Object.values(state.team.bots)) ensure(object(bot) && object(bot.execution) && text(bot.execution.deviceId), 'bot');
@@ -493,7 +493,12 @@ function checkCollaboration(content: SwitchContent): void {
       throw new SwitchExportError('home_sent', `Switch export has a pending Agent home write that may have been sent: ${op.sequence}`);
     }
   }
-  if (Object.keys(state.cardCalls ?? {}).length) throw new SwitchExportError('card_call', 'Switch export has a card call in flight');
+  for (const card of Object.values(state.cards)) {
+    // ADR-058 D4: a running card's settle can reach only the Host whose connector started it.
+    if (object(card) && card.run !== undefined && card.result === undefined && card.error === undefined) {
+      throw new SwitchExportError('card_call', `Switch export has a running card: ${String(card.id)}`);
+    }
+  }
 }
 
 /** The header fields of a document: the source's, also on the target's read-back. */

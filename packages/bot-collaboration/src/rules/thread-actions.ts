@@ -1,5 +1,6 @@
 import type { BotTurnOutcome } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
+import { cancelCardRun, cardCallDue, cardRunning } from './cards.js';
 import { addTurn, json, newBudget, type Card, type MessageRef, type Question, type Turn } from './turn.js';
 import { discardThreadBatch, type Authority } from './coalesce.js';
 import { arbitrateCancel, cancellable, type DelegationState, type IntentFact, type Publish } from './delegation.js';
@@ -143,10 +144,11 @@ export interface CloseFacts {
 /**
  * D4a: closes a thread and disposes of what is open in it. Queued Turns go through the cancel arbitration: one with no K4
  * intent ends `cancelled` here, and one whose intent was not submitted is in `cancel` for the Host's K4 cancel. A Turn
- * already running finishes. Pending cards expire, open questions close, the thread's open batch is discarded, and the
- * open delegations that this thread started are cancelled; `deliver` asks the Host to deliver those cancels. `main`
- * refuses, and so does a routine thread whose routine is open (`routineOpen`) and a watch thread whose watch is not removed
- * (ADR-059 D1: removing the watch closes it). A closed thread is a no-op.
+ * already running finishes. Pending cards expire, the external action of a confirmed card ends as cancelled (ADR-058 D4),
+ * open questions close, the thread's open batch is discarded, and the open delegations that this thread started are
+ * cancelled; `deliver` asks the Host to deliver those cancels. `main` refuses, and so does a routine thread whose routine
+ * is open (`routineOpen`) and a watch thread whose watch is not removed (ADR-059 D1: removing the watch closes it). A closed
+ * thread is a no-op.
  */
 export function closeThread(state: ThreadActionState, threadId: string, now: number, facts: CloseFacts, publish: Publish, routineOpen: boolean):
   { cancel: string[]; deliver: boolean } {
@@ -176,7 +178,11 @@ export function closeThread(state: ThreadActionState, threadId: string, now: num
     publish(`bot-turn:${turn.id}`, json({ owner: turn.botId, ...turn }));
     turn.reported = true;
   }
-  for (const card of Object.values(state.cards)) if (card.state === 'pending' && inThread(card.turnId)) card.state = 'expired';
+  for (const card of Object.values(state.cards)) {
+    if (!inThread(card.turnId)) continue;
+    if (card.state === 'pending') card.state = 'expired';
+    else if (cardCallDue(card) || cardRunning(card)) cancelCardRun(card, now);
+  }
   for (const question of Object.values(state.questions)) if (question.answer === undefined && inThread(question.turnId)) question.closed = true;
   for (const d of Object.values(state.delegations)) {
     if (!d.verdict && !d.cancel && cancellable(d.status) && inThread(d.fromTurnId)) deliver = arbitrateCancel(state, facts, d, now, publish) || deliver;
