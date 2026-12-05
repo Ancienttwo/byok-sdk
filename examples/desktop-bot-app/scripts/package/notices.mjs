@@ -10,8 +10,6 @@ import { RUST_LICENSE_TEXTS } from './rust-license-texts.mjs';
 /** The file name in the app's resources directory. */
 export const NOTICES_FILE = 'THIRD_PARTY_NOTICES.txt';
 
-/** Electron's license and Chromium's notices, where electron-builder puts them (app-builder-lib retainElectronLicenseFiles); package-smoke.mjs checks them. */
-export const ELECTRON_NOTICES = Object.freeze(['LICENSE.electron.txt', 'LICENSES.chromium.html']);
 
 const RULE = '='.repeat(80);
 const LICENSE_FILE = /^(?:licen[cs]e|copying)(?:[.-].*)?$/i;
@@ -133,9 +131,6 @@ export function noticesText({ root, packages, node, firstParty, nsh }) {
     `--- LICENSE ---\n${readFileSync(node.licenseFile, 'utf8').trimEnd()}`, ''].join('\n');
   const own = [RULE, 'First-party files in resources/host/ (this repository, no third-party notice):', RULE, ...[...firstParty].sort(), ''].join('\n');
   const npmAndHost = `${sections.join('\n')}\n${runtime}\n${own}`;
-  if (!nsh) {
-    return `Third-party notices for the npm packages and the Node.js runtime this app ships. Electron and Chromium are covered by ${ELECTRON_NOTICES.join(' and ')}, which electron-builder ships beside the app executable (macOS: in Contents/Resources).\n\n${npmAndHost}`;
-  }
   const system = nsh.systemLibraries.length ? [RULE, 'Linux system libraries and runtime dependencies (provided by the OS)', RULE,
     ...nsh.systemLibraries.map(({ name, license }) => `${name}: ${license}`), ''].join('\n') : '';
   const embedded = nsh.embedded.map(({ owner, component, files }) => [RULE, `Embedded ${component} (${owner})`, RULE,

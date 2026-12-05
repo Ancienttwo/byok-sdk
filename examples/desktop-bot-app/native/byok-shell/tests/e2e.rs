@@ -1515,7 +1515,7 @@ fn run_killed_parent_child_mode(use_real_host: bool) {
     let pid_file = dir.join("host-pid.txt");
 
     let spec = if use_real_host {
-        // Uses the CI runner's OS credential store & HOME (matching host-smoke.mjs / package-smoke.mjs).
+        // Uses the CI runner's OS credential store & HOME (matching host-smoke.mjs / nsh-package-smoke.mjs).
         let bundle = try_real_host_bundle().expect("real Host bundle required for live kill-eof");
         HostCommandSpec::dev_node_host(bundle)
     } else {

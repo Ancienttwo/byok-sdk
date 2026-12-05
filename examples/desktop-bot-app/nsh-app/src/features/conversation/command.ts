@@ -10,7 +10,7 @@ export interface Command {
 }
 
 /**
- * The busy and failure state of one control's bridge commands (`useCommand` of the Electron renderer). `describe` says a
+ * The busy and failure state of one control's bridge commands. `describe` says a
  * failure in words; the bridge error's code by default (a thread command passes `threadErrorText`).
  */
 export function createCommand(describe: (error: BridgeCallError) => string = (error) => errorText(error.code)): Command {

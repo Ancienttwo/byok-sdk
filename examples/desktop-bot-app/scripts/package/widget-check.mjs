@@ -24,7 +24,7 @@ import { SqliteProviderProfileStore } from '@byok-sdk/keys';
 import brand from '../../brand.config.ts';
 import { profileModelId } from '../../src/host/conversation/catalog.ts';
 import { RENDER_WIDGET_TOOL, WIDGET_MCP_COMMAND, WIDGET_TOOLSET_ID } from '../../src/host/widgets/protocol.ts';
-import { hostEnvironment } from '../../src/main/packaged-host.ts';
+import { hostEnvironment } from './host-env.mjs';
 
 // The check writes to the real data root of the Host.
 if (process.env.CI !== 'true') throw new Error("widget-check.mjs writes to the Host's data root: run it on CI only (CI=true)");

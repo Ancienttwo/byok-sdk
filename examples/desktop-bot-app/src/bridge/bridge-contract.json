@@ -1,8 +1,6 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "bridgeVersion": 16,
-  "ipcChannel": "byok:bridge",
-  "stateHintChannel": "byok:state-changed",
   "coreMethods": [
     "hello",
     "status",

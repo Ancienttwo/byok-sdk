@@ -13,7 +13,6 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -38,8 +37,6 @@ const GENERATED_RUNNER_MANIFEST = resolve(NSH_APP_DIR, '.nsh/rust/Cargo.toml');
 const DEFAULT_BUILT_CAPABILITIES = resolve(NSH_APP_DIR, '.nsh/out/capabilities.json');
 const DEFAULT_EXPECTED_CAPABILITIES = resolve(NSH_APP_DIR, 'capabilities.expected.json');
 const DEFAULT_BUILT_BUNDLE = resolve(NSH_APP_DIR, '.nsh/out/bundle.js');
-const DEFAULT_TRAY_ASSETS_SOURCE = resolve(DESKTOP_APP_DIR, 'assets/tray');
-const DEFAULT_TRAY_ASSETS_TARGET = resolve(NSH_APP_DIR, 'assets/tray');
 const DEFAULT_APP_CONFIG = resolve(NSH_APP_DIR, 'nsh.json');
 const DEFAULT_RUST_WORKSPACE = resolve(NSH_APP_DIR, '.nsh/rust');
 /** The app-owned Rust code linked into the release runner: the NSH adapter crate and the `byok-shell` it wraps. */
@@ -1143,54 +1140,6 @@ export function verifyReleaseRunners({ rustDir = DEFAULT_RUST_WORKSPACE, appRust
   return { files };
 }
 
-/** Lists regular files and symlinks: the NSH bundler ships a linked density variant like a file. */
-function listTrayEntries(dir) {
-  return readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => !entry.name.startsWith('.') && (entry.isFile() || entry.isSymbolicLink()))
-    .map((entry) => entry.name)
-    .sort();
-}
-
-/**
- * Verifies the NSH tray asset projection matches `examples/desktop-bot-app/assets/tray/`
- * byte-for-byte while Electron and NSH coexist prior to P4 cutover.
- */
-export function verifyTrayAssetsProjection({
-  sourceDir = DEFAULT_TRAY_ASSETS_SOURCE,
-  targetDir = DEFAULT_TRAY_ASSETS_TARGET,
-} = {}) {
-  assert.ok(existsSync(sourceDir), `Authoritative tray assets directory missing: ${sourceDir}`);
-  assert.ok(
-    existsSync(targetDir),
-    `NSH tray asset projection directory missing: ${targetDir} (mirror ${sourceDir})`,
-  );
-  const sourceFiles = listTrayEntries(sourceDir);
-  assert.ok(sourceFiles.length > 0, `Authoritative tray assets directory is empty: ${sourceDir}`);
-  const targetFiles = listTrayEntries(targetDir);
-  assert.deepStrictEqual(
-    targetFiles,
-    sourceFiles,
-    `NSH tray asset projection file list diverges from examples/desktop-bot-app/assets/tray/`,
-  );
-  for (const file of sourceFiles) {
-    // A link must reach a regular file: reading a FIFO would block, and a directory or device is no tray asset.
-    for (const path of [join(sourceDir, file), join(targetDir, file)]) {
-      assert.ok(
-        statSync(path, { throwIfNoEntry: false })?.isFile(),
-        `Tray asset projection drift for ${file}: ${path} is not a regular file`,
-      );
-    }
-    const sourceBytes = readFileSync(join(sourceDir, file));
-    const targetBytes = readFileSync(join(targetDir, file));
-    assert.equal(
-      Buffer.compare(sourceBytes, targetBytes),
-      0,
-      `Tray asset projection drift for ${file}: update projection from examples/desktop-bot-app/assets/tray/`,
-    );
-  }
-  return { count: sourceFiles.length, files: sourceFiles };
-}
-
 function runVerifyBundle(args) {
   let bundlePath = DEFAULT_BUILT_BUNDLE;
   for (let i = 0; i < args.length; i += 1) {
@@ -1203,9 +1152,8 @@ function runVerifyBundle(args) {
   }
   const { files, totalMapSources } = verifyBundle(bundlePath);
   const runners = verifyReleaseRunners();
-  const trayAssets = verifyTrayAssetsProjection();
   console.log(
-    `verify-bundle OK (${bundlePath}: ${files.length} bundle/chunk file(s), ${totalMapSources} map sources and AST import/export/require specifiers clear of forbidden packages and Node builtins; no Gallery module or text, openUrl only in ${LINKS_SOURCE}, Clipboard.writeText only in ${CLIPBOARD_SOURCE}, Notifications.setBadge only in ${BADGE_SOURCE}, no links="open"; ${runners.files.length} release runner and app Rust files keep Policy::harden; ${trayAssets.count} tray assets match source)`,
+    `verify-bundle OK (${bundlePath}: ${files.length} bundle/chunk file(s), ${totalMapSources} map sources and AST import/export/require specifiers clear of forbidden packages and Node builtins; no Gallery module or text, openUrl only in ${LINKS_SOURCE}, Clipboard.writeText only in ${CLIPBOARD_SOURCE}, Notifications.setBadge only in ${BADGE_SOURCE}, no links="open"; ${runners.files.length} release runner and app Rust files keep Policy::harden)`,
   );
 }
 

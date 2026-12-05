@@ -109,9 +109,9 @@ test('a bin API entry selects the package that declares the bin; an undeclared b
   assert.throws(() => selectImpact(['api-surface/entries.json'], f), /unmapped API entry bin:byok-unknown/);
 });
 test('reviewed vendor and registry paths map explicitly, siblings still refuse', () => {
-  assert.ok(selectImpact(['packages/client/vendor/oar/7f685a6/runtimes/grok/session.ts']).dirs.includes('packages/client'));
+  assert.ok(selectImpact(['packages/client/vendor/oar/a62affa/runtimes/grok/session.ts']).dirs.includes('packages/client'));
   assert.deepEqual(selectImpact(['scripts/release/registry-contract.test.mjs', 'scripts/release/registry-expectations.json']).dirs, []);
-  assert.throws(() => selectImpact(['packages/client/vendor/oar/7f685a6/unreviewed.ts']));
+  assert.throws(() => selectImpact(['packages/client/vendor/oar/a62affa/unreviewed.ts']));
   assert.throws(() => selectImpact(['scripts/release/registry-contract.mjs']));
 });
 test('CLI and aggregate revalidate content against the same trusted comparison base', t => {
@@ -852,20 +852,24 @@ test('root CI composition admits only the exact helper and prefix, retaining the
   }
 });
 
-test('the desktop browser command is admitted exactly and an altered command is refused', t => {
+test('the desktop package command is admitted exactly and an altered command is refused', t => {
   const f = fixture(t), dir = 'examples/desktop-bot-app', path = `${dir}/package.json`;
   const app = JSON.parse(readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8'));
-  const { 'test:keys-browser': browser, ...scripts } = app.scripts;
-  assert.equal(browser, 'node --test scripts/keys-submit.browser.mjs');
+  const { package: command, ...scripts } = app.scripts;
+  assert.equal(command, 'node scripts/nsh.mjs package');
   for (const name of Object.keys(app.dependencies).filter(name => name.startsWith('@byok-sdk/'))) {
     f.write(`packages/${name.slice('@byok-sdk/'.length)}/package.json`, { name, version: '0.41.0' });
   }
-  f.write(path, { ...app, scripts }); rebase(f, 'desktop before browser command');
+  f.write(path, { ...app, scripts }); rebase(f, 'desktop before package command');
   f.write(path, app);
   const plan = selectImpact([path], f);
   assert.ok(plan.dirs.includes(dir));
   assert.ok(plan.families.includes('desktop'));
-  f.write(path, { ...app, scripts: { ...app.scripts, 'test:keys-browser': 'node --test scripts/other.browser.mjs' } });
+  f.write(path, { ...app, description: `${app.description}, reworded` });
+  assert.ok(selectImpact([path], f).dirs.includes(dir));
+  f.write(path, { ...app, scripts: { ...app.scripts, package: 'node scripts/nsh.mjs package --sign' } });
+  assert.throws(() => selectImpact([path], f), /changes more than the reviewed fields/);
+  f.write(path, { ...app, homepage: 'https://example.com' });
   assert.throws(() => selectImpact([path], f), /changes more than the reviewed fields/);
 });
 
@@ -908,24 +912,25 @@ test('new graph-registered private workspaces and matching lock rows are admitte
   // #1804: the desktop example's exact additions, and the new lock rows they declare.
   delete f.lock.workspaces[unknown]; delete f.lock.packages[manifest.name];
   const desktop = 'examples/desktop-bot-app';
-  // The fixture base declares none of the shared tool specs, so only the two additions stay.
-  const { devDependencies: { electron, '@electron/fuses': fuses }, ...shape } = JSON.parse(readFileSync(new URL(`../../${desktop}/package.json`, import.meta.url), 'utf8'));
-  const app = { ...shape, devDependencies: { electron, '@electron/fuses': fuses } };
+  // The fixture base declares none of the shared tool specs, so only the registered dependency addition stays.
+  const { devDependencies: _tools, ...shape } = JSON.parse(readFileSync(new URL(`../../${desktop}/package.json`, import.meta.url), 'utf8'));
+  const app = shape;
   f.write(`${desktop}/package.json`, app);
-  f.lock.workspaces[desktop] = { name: app.name, version: app.version, dependencies: app.dependencies, devDependencies: app.devDependencies };
+  f.lock.workspaces[desktop] = { name: app.name, version: app.version, dependencies: app.dependencies };
   f.lock.packages[app.name] = [`${app.name}@workspace:${desktop}`];
-  f.lock.packages.electron = ['electron@45.3.0', '', {}, 'sha512-x'];
+  f.lock.packages['jpeg-js'] = ['jpeg-js@0.4.4', '', {}, 'sha512-x'];
   f.write('bun.lock', f.lock);
   assert.ok(selectImpact([`${desktop}/package.json`, 'bun.lock'], f).dirs.includes(desktop));
-  f.write(`${desktop}/package.json`, { ...app, devDependencies: { ...app.devDependencies, electron: '45.3.1' } });
-  assert.throws(() => selectImpact([`${desktop}/package.json`], f), /reuse a base dependency spec \(electron\)/);
+  const { 'jpeg-js': _jpeg, ...edges } = app.dependencies;
+  f.write(`${desktop}/package.json`, { ...app, dependencies: { ...edges, 'jpeg-js': '0.4.5' } });
+  assert.throws(() => selectImpact([`${desktop}/package.json`], f), /reuse a base dependency spec \(jpeg-js\)/);
   // #1805: the existing desktop example gains its reviewed edges and an exact registered addition, and nothing else.
-  const { dependencies: edges, devDependencies: { '@electron/fuses': _fuses, ...withoutFuses }, ...bare } = app;
-  f.write(`${desktop}/package.json`, { ...bare, devDependencies: withoutFuses }); rebase(f, 'desktop example without edges and fuses');
+  const { dependencies: _dependencies, ...bare } = app;
+  f.write(`${desktop}/package.json`, bare); rebase(f, 'desktop example without edges and its addition');
   f.write(`${desktop}/package.json`, app);
   assert.ok(selectImpact([`${desktop}/package.json`], f).dirs.includes(desktop));
-  f.write(`${desktop}/package.json`, { ...app, devDependencies: { ...app.devDependencies, '@electron/fuses': '2.1.4' } });
-  assert.throws(() => selectImpact([`${desktop}/package.json`], f), /reuse a base dependency spec \(@electron\/fuses\)/);
+  f.write(`${desktop}/package.json`, { ...app, dependencies: { ...edges, 'jpeg-js': '0.4.5' } });
+  assert.throws(() => selectImpact([`${desktop}/package.json`], f), /reuse a base dependency spec \(jpeg-js\)/);
   f.write(`${desktop}/package.json`, { ...app, dependencies: { ...edges, '@byok-sdk/cloud': 'workspace:*' } });
   assert.throws(() => selectImpact([`${desktop}/package.json`], f), /edges differ from reviewed graph/);
 });

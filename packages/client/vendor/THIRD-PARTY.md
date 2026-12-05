@@ -118,9 +118,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
-## OAR 0.142.0 7f685a6 (Apache-2.0)
+## OAR 0.144.0 a62affa (Apache-2.0)
 
-Fixed upstream commit 7f685a68b4f8c8d9ddf3b57d8c6d3edb50546f26 from https://github.com/botiverse/oar. SDK-owned private runtime fork; selected source inventory and original/maintained SHA256 are recorded in oar/7f685a6/source-manifest.json. BYOK changes are documented in oar/7f685a6/PROVENANCE.md and marked in modified files.
+Fixed upstream commit a62affa10d3b56f9e1b97333830a11aa3199872f from https://github.com/botiverse/oar. SDK-owned private runtime fork; selected source inventory and original/maintained SHA256 are recorded in oar/a62affa/source-manifest.json. BYOK changes are documented in oar/a62affa/PROVENANCE.md and marked in modified files.
 
 
                                  Apache License

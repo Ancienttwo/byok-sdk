@@ -1,9 +1,9 @@
 /**
- * The private bridge between Electron main and the Host child: NDJSON over the
- * child's stdin and stdout, one JSON message per line. Shell and Host ship in one
- * app version, so the version is compared exactly and a mismatch fails closed;
- * there is no negotiation. Main sends requests; the Host sends replies and
- * `state` pushes, which carry no id.
+ * The private bridge between the native shell (`native/byok-shell`) and the Host
+ * child: NDJSON over the child's stdin and stdout, one JSON message per line. Shell
+ * and Host ship in one app version, so the version is compared exactly and a
+ * mismatch fails closed; there is no negotiation. The shell sends requests; the
+ * Host sends replies and `state` pushes, which carry no id.
  */
 import { CUSTODY_COMMAND } from '../custody/protocol.ts';
 import {
@@ -27,18 +27,9 @@ import { THREAD_DOMAIN, type ThreadMethods } from './domains/thread.ts';
 
 export const BRIDGE_VERSION = 16;
 
-/** The ipcRenderer.invoke channel the preload forwards renderer calls on. */
-export const BRIDGE_IPC_CHANNEL = 'byok:bridge';
-
-/**
- * The channel main sends the renderer a bare "state changed" hint on. It
- * carries nothing: the renderer pulls the state with `status`.
- */
-export const STATE_HINT_CHANNEL = 'byok:state-changed';
-
 /**
  * What the Host is doing. `stopped` is final for this Host process: a store
- * refused at start or a daemon halt, with its reason; main does not restart it.
+ * refused at start or a daemon halt, with its reason; the shell does not restart it.
  * `storeRefused` marks stores the Host refused to open as they are: a store
  * its precheck refused, or a device enrollment the embedded server refused.
  * It is the one stop the window offers to start fresh from.
@@ -48,16 +39,16 @@ export type HostState =
   | { readonly state: 'running'; readonly pid: number; readonly activeWork: number }
   | { readonly state: 'stopped'; readonly pid: number; readonly reason: string; readonly storeRefused: boolean };
 
-/** The Host's own state, or main's view while no Host answers: restarting after a crash, or failed for good. */
+/** The Host's own state, or the shell's view while no Host answers: restarting after a crash, or failed for good. */
 export type SupervisedHostState =
   | HostState
   | { readonly state: 'restarting'; readonly inMs: number; readonly reason: string }
   | { readonly state: 'failed'; readonly reason: string };
 
-/** The one Host-to-main push: the Host's state after every change. */
+/** The one Host-to-shell push: the Host's state after every change. */
 export interface HostStateEvent { readonly event: 'state'; readonly state: HostState }
 
-/** The bridge's own methods. `hello` and `shutdown` belong to main/shell alone. */
+/** The bridge's own methods. `hello` and `shutdown` belong to the shell alone. */
 export const CORE_METHODS = ['hello', 'status', 'shutdown'] as const;
 
 export interface CoreMethods {
@@ -80,15 +71,15 @@ export type BridgeMethod = keyof BridgeMethods;
 
 const DOMAINS = [BOARD_DOMAIN, BOT_DOMAIN, THREAD_DOMAIN, ROUTINE_DOMAIN, ROOM_DOMAIN, ACTIVITY_DOMAIN, SETTINGS_DOMAIN, KEYS_DOMAIN, SHELL_DOMAIN, EFFECTS_DOMAIN, WATCH_DOMAIN] as const;
 
-/** The methods the renderer may call. Main answers {@link MAIN_METHODS} itself and forwards the rest to the Host. */
+/** The methods the UI (renderer) may call. The shell answers {@link MAIN_METHODS} itself and forwards the rest to the Host. */
 export const RENDERER_METHODS = ['status', ...DOMAINS.flatMap(domain => domain.renderer), ...DOMAINS.flatMap(domain => domain.main)] as const satisfies readonly BridgeMethod[];
 export type RendererMethod = 'status' | (typeof DOMAINS)[number]['renderer'][number] | MainMethod;
 
-/** The renderer methods main answers without the Host; the Host refuses a handler for one. */
+/** The UI methods the shell (main) answers without the Host; the Host refuses a handler for one. */
 export const MAIN_METHODS: readonly MainMethod[] = DOMAINS.flatMap(domain => domain.main);
 export type MainMethod = (typeof DOMAINS)[number]['main'][number];
 
-/** The Host methods callable only by shell/main itself, never by the renderer. */
+/** The Host methods callable only by the shell itself, never by the UI. */
 export const SHELL_TO_HOST_METHODS: readonly ShellToHostMethod[] = DOMAINS.flatMap(domain => domain.shellToHost);
 export type ShellToHostMethod = (typeof DOMAINS)[number]['shellToHost'][number];
 
@@ -108,10 +99,8 @@ export const HOST_METHODS: readonly HostDomainMethod[] = [
 export type HostMethods = Omit<BridgeMethods, 'hello' | 'shutdown' | MainMethod>;
 
 export interface BridgeContract {
-  readonly schemaVersion: 2;
+  readonly schemaVersion: 3;
   readonly bridgeVersion: typeof BRIDGE_VERSION;
-  readonly ipcChannel: typeof BRIDGE_IPC_CHANNEL;
-  readonly stateHintChannel: typeof STATE_HINT_CHANNEL;
   readonly coreMethods: readonly (typeof CORE_METHODS)[number][];
   readonly rendererMethods: readonly BridgeMethod[];
   readonly mainMethods: readonly MainMethod[];
@@ -129,10 +118,8 @@ export interface BridgeContract {
 /** Deterministic machine-readable bridge contract (S2), projected from `src/bridge/protocol.ts` and `src/bridge/domains/*.ts`. */
 export function buildBridgeContract(): BridgeContract {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     bridgeVersion: BRIDGE_VERSION,
-    ipcChannel: BRIDGE_IPC_CHANNEL,
-    stateHintChannel: STATE_HINT_CHANNEL,
     coreMethods: [...CORE_METHODS],
     rendererMethods: [...RENDERER_METHODS],
     mainMethods: [...MAIN_METHODS],
@@ -146,28 +133,6 @@ export function buildBridgeContract(): BridgeContract {
       restore: RESTORE_COMMAND,
     },
   };
-}
-
-/**
- * One renderer call's result across IPC. `ipcRenderer.invoke` keeps only a thrown error's message, and the context
- * bridge copies an error with its message only, so main never throws a refusal across them: it resolves this, and the
- * renderer root turns a refusal back into an error with its `code`.
- */
-export type BridgeOutcome =
-  | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly code: string; readonly message: string };
-
-/** What the preload exposes as `window.byokIpc`: the raw IPC, resolving every call to a {@link BridgeOutcome}. */
-export interface BridgeIpc {
-  invoke(method: string, params: unknown): Promise<BridgeOutcome>;
-  onStateChanged(listener: () => void): () => void;
-}
-
-/** What the renderer calls as `window.byok` (built from {@link BridgeIpc} by `src/renderer/bridge.ts`). */
-export interface ByokBridge {
-  call<M extends RendererMethod>(method: M, params: BridgeMethods[M]['params']): Promise<BridgeMethods[M]['result']>;
-  /** Calls `listener` after the Host's state changed, at most once per burst; returns the unsubscribe. */
-  onStateChanged(listener: () => void): () => void;
 }
 
 /**

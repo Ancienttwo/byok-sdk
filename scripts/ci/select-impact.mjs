@@ -408,7 +408,7 @@ export const familyOwners = Object.freeze({
     /^packages\/client\/src\/adapters\/pi\/(?:(?:runtime-assets|todo-locale-assets|client-manifest)\.ts|jiti-seed\.mjs)$/,
     /^packages\/keys\/src\/pi-provider-launcher-core\.ts$/,
   ],
-  // #1804: the private desktop example; its lane builds it and runs the Electron fuse and bridge checks.
+  // #1804: the private desktop example; its lane builds the NSH Mixed app and runs its Host, bridge and package checks.
   desktop: [/^examples\/desktop-bot-app\//],
   'service-upgrade-smoke': [
     /^packages\/client\/src\/__tests__\/lifecycle-installation\.test\.ts$/,
@@ -856,7 +856,7 @@ export function selectImpact(paths, context = {}) {
       scripts = true; continue;
     }
     // #652 trims these reviewed files in the pinned OAR snapshot.
-    if (/^packages\/client\/vendor\/oar\/7f685a6\/(?:runtimes\/codex\/(?:app-server-client|rpc-control|session)|shared\/(?:acp\/session|session-kernel))\.ts$/.test(path)) {
+    if (/^packages\/client\/vendor\/oar\/a62affa\/(?:runtimes\/codex\/(?:app-server-client|rpc-control|session)|shared\/(?:acp\/session|session-kernel))\.ts$/.test(path)) {
       dirs.add('packages/client'); continue;
     }
     if (/^packages\/client\/vendor\/oar\/[a-f0-9]{7,40}\/(?:PROVENANCE\.md|source-manifest\.json|runtimes\/grok\/session\.ts)$/.test(path)) {

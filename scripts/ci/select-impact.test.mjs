@@ -365,7 +365,7 @@ test('a platform family is selected only by a path it owns', () => {
     'windows-service-smoke': 'packages/client/src/lifecycle/winsw.ts',
     'linux-systemd-smoke': 'templates/service/systemd/smoke-test.mjs',
     'service-upgrade-smoke': 'examples/service-upgrade/upgrade-smoke.mjs',
-    desktop: 'examples/desktop-bot-app/src/main/index.ts',
+    desktop: 'examples/desktop-bot-app/nsh-app/App.tsx',
     'ipc-smoke': 'packages/client/src/daemon/control-server.ts',
     'credential-isolation-audit': 'packages/keys/src/index.ts',
     'agy-real-windows': 'packages/client/src/__tests__/runtime-contract/agy.contract.ts',
@@ -614,8 +614,6 @@ const registeredJobInputs = {
   desktop: {
     'packages/keys/dist/index.js': 'keys build output that the #1803 D0 Secret Service probe imports',
     'examples/desktop-bot-app/dist/host/host.cjs': 'the build:host output that the #1811 Host bundle smoke starts',
-    'examples/desktop-bot-app/dist/package/out': 'the package output that the #1811 Linux sandbox report installs and runs',
-    'examples/desktop-bot-app/dist/package/out/win-unpacked/resources/host': 'the packaged Host whose signatures the #1811 Windows signing pass reads',
     'packages/client/scripts/build-agent-memory-helper.mjs': 'build:agent-memory-helper stages the helper binaries this job packages; a change to it runs the helper and pack families',
     'packages/client/scripts/check-agent-memory-helper-build.mjs': 'build:agent-memory-helper stages the helper binaries this job packages; a change to it runs the helper and pack families',
   },
