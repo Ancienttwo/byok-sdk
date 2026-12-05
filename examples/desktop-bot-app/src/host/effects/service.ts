@@ -8,6 +8,7 @@ import type { CardConnector } from '@byok-sdk/bot-collaboration/host-kit';
 import type { SessionConfig } from '../../effects/protocol.ts';
 import { browserSessionName, runtimeRoot } from '../../effects/private-dir.ts';
 import type { HostStore } from '../store/store.ts';
+import { cleanupBrowserSession, cleanupLeftoverBrowserSessions, removeEmptyPrivateRuntimeRoot } from './browser-cleanup.ts';
 import { effectsConnector, type CardPort } from './connector.ts';
 import { effectsOffer, type EffectsOffer } from './offer.ts';
 import type { RunnerCommand } from './runner-process.ts';
@@ -16,9 +17,9 @@ import { checkSettings, hostProbe, type EffectsSettingsStore, type ExecutablePro
 import type { CloseSessionParams, EffectShotView, EffectsSaveResult, EffectsSettings, EffectsView } from './types.ts';
 
 /** Where a Bot's browser keeps its profile and run state, and the desktop session its run state (ADR-058 D6). */
-export function effectsLayout(hostStorageRoot: string, runtimeBase?: string) {
+export function effectsLayout(hostStorageRoot: string, runtimeBase?: string, platform: NodeJS.Platform = process.platform) {
   const root = path.join(hostStorageRoot, 'host', 'effects');
-  const short = runtimeRoot(hostStorageRoot, process.platform, runtimeBase);
+  const short = runtimeRoot(hostStorageRoot, platform, runtimeBase);
   const bot = (botId: string) => path.join(root, 'browser', `bot-${botId}`);
   return {
     /** Everything of one Bot's browser: deleted when the Bot is archived. */
@@ -52,6 +53,8 @@ export interface EffectsServiceOptions {
   readonly probe?: ExecutableProbe;
   /** The directory the short runtime root goes in (POSIX); default `/tmp`. The tests keep it under their own temp root. */
   readonly runtimeBase?: string;
+  /** Windows: SDK native asset root holding koffi.node (`resolveSdkHosting().daemon.nativeAssetRoot`). */
+  readonly nativeAssetRoot?: string;
   /** Session timing and bounds; the tests shorten them. */
   readonly sessions?: Omit<EffectSessionsOptions, 'runner' | 'config' | 'changed'>;
 }
@@ -70,8 +73,9 @@ export class EffectsService {
   constructor(options: EffectsServiceOptions) {
     this.#options = options;
     this.#settings = options.settings;
-    this.#layout = effectsLayout(options.hostStorageRoot, options.runtimeBase);
+    this.#layout = effectsLayout(options.hostStorageRoot, options.runtimeBase, options.sessions?.platform);
     this.#sessions = new EffectSessions({
+      ...(options.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: options.nativeAssetRoot }),
       ...options.sessions,
       runner: options.runner,
       config: key => this.#config(key),
@@ -84,12 +88,22 @@ export class EffectsService {
   }
 
   /**
-   * Binds the store and K8's offer hook, and returns the connector K8 takes once it gives its side of it. The leftovers
-   * of Bots archived before (a crash between the archive and their deletion) go now.
+   * Binds the store and K8's offer hook, and returns the connector K8 takes once it gives its side of it. Asks
+   * `agent-browser` CLI to close any leftover sessions under this Host's verified `runtimeRoot` first, then removes
+   * leftovers of archived Bots.
    */
   async bind(binding: EffectsBinding, archived: readonly string[]): Promise<(port: CardPort) => CardConnector> {
     if (this.#binding) throw new Error('External operations are already bound');
     this.#binding = binding;
+    await cleanupLeftoverBrowserSessions({
+      runtimeRoot: this.#layout.runtimeRoot,
+      ...(this.#settings.browser ? { executable: this.#settings.browser.agentBrowser } : {}),
+      ...(this.#options.sessions?.platform === undefined ? {} : { platform: this.#options.sessions.platform }),
+      ...(this.#options.sessions?.env === undefined ? {} : { env: this.#options.sessions.env }),
+      ...(this.#options.sessions?.cleanupGraceMs === undefined ? {} : { graceMs: this.#options.sessions.cleanupGraceMs }),
+    }).catch((error: unknown) => {
+      console.error('Could not clean up leftover external browser sessions:', error);
+    });
     for (const botId of archived) await this.#forget(botId);
     return port => effectsConnector({
       sessions: this.#sessions, settings: () => this.#settings, closed: () => this.#closed, changed: () => this.#options.changed(),
@@ -151,14 +165,23 @@ export class EffectsService {
   async close(): Promise<void> {
     this.#closed = true;
     await this.#sessions.close();
-    // No session is left, so no socket or browser temp file is in use.
-    if (this.#layout.runtimeRoot !== undefined) await rm(this.#layout.runtimeRoot, { recursive: true, force: true });
+    // Remove `runtimeRoot` only if verified private and empty (a session whose daemon did not answer keeps its dir).
+    await removeEmptyPrivateRuntimeRoot(this.#layout.runtimeRoot, this.#options.sessions?.platform);
   }
 
   async #forget(botId: string): Promise<void> {
     await this.#sessions.end({ kind: 'browser', botId }, 'The Bot was archived');
     await rm(this.#layout.botDir(botId), { recursive: true, force: true });
-    await rm(this.#layout.browserRuntimeDir(botId), { recursive: true, force: true });
+    if (this.#layout.runtimeRoot !== undefined) {
+      await cleanupBrowserSession({
+        session: browserSessionName(botId),
+        runtimeDir: this.#layout.browserRuntimeDir(botId),
+        ...(this.#settings.browser ? { executable: this.#settings.browser.agentBrowser } : {}),
+        ...(this.#options.sessions?.platform === undefined ? {} : { platform: this.#options.sessions.platform }),
+        ...(this.#options.sessions?.env === undefined ? {} : { env: this.#options.sessions.env }),
+        ...(this.#options.sessions?.cleanupGraceMs === undefined ? {} : { graceMs: this.#options.sessions.cleanupGraceMs }),
+      }).catch(() => undefined);
+    }
     this.#bound().store.deleteShots(botId);
   }
 

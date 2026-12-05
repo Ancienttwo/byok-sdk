@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "7f93a6a6d6dcc54fe6ba8248ac37e0d079bbcb66db441a565fb61ae702c9dce6"
+    "snapshotSha256": "ee2c8a7910940f3125f0e15a1c90507897bb63169eb6da1e0e54c149cbbcd97a"
   },
   "configFields": {
     "status": "tracked",
@@ -678,6 +678,17 @@
       "items": [
         "export:@byok-sdk/client#McpToolsetObservedTools",
         "export:@byok-sdk/client#McpToolsetStatus"
+      ]
+    },
+    {
+      "id": "win32-owned-process-job-object",
+      "impact": "additive",
+      "summary": "@byok-sdk/client/adapters exports assignOwnedProcessToJob, OwnedTreeJob and Win32JobObjectFailure so Hosts can place their own Windows child process trees (such as ADR-058 external-effect runners) in a kill-on-close Job Object without duplicating native bindings. Existing exports are unchanged.",
+      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2714",
+      "items": [
+        "export:@byok-sdk/client/adapters#OwnedTreeJob",
+        "export:@byok-sdk/client/adapters#Win32JobObjectFailure",
+        "export:@byok-sdk/client/adapters#assignOwnedProcessToJob"
       ]
     },
     {
@@ -1664,6 +1675,11 @@
       "entry": "default-agy-detection"
     },
     {
+      "item": "export:@byok-sdk/client/adapters#OwnedTreeJob",
+      "change": "added",
+      "entry": "win32-owned-process-job-object"
+    },
+    {
       "item": "export:@byok-sdk/client/adapters#PiAdapterOptions",
       "change": "changed",
       "entry": "task-scoped-skills-pi-cutover"
@@ -1722,6 +1738,16 @@
       "item": "export:@byok-sdk/client/adapters#RuntimeOperationStartInput",
       "change": "changed",
       "entry": "task-scoped-skills-runtime-capability"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#Win32JobObjectFailure",
+      "change": "added",
+      "entry": "win32-owned-process-job-object"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#assignOwnedProcessToJob",
+      "change": "added",
+      "entry": "win32-owned-process-job-object"
     },
     {
       "item": "export:@byok-sdk/client/testing#LoginShellSnapshot",

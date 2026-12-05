@@ -15,7 +15,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { McpStdioClient, McpToolResult } from './mcp-client.ts';
 import { backendEnvironment, stateDirectories } from './environment.ts';
-import { ensurePrivateDir } from '../private-dir.ts';
+import { browserRuntimePaths, ensurePrivateDir } from '../private-dir.ts';
 import { BROWSER_RUN, browserRunDraft, SESSION_IDLE_MS, type BrowserRunDraft, type BrowserSessionConfig, type BrowserStep } from '../protocol.ts';
 import { callTool, imageOf, startBackend, StepFailure, TOOL_TIMEOUT_MS, type EffectSession, type RawShot, type StartRefusal } from './session.ts';
 
@@ -91,10 +91,8 @@ export async function startBrowserSession(config: BrowserSessionConfig, platform
   try { ensurePrivateDir(config.runtimeDir, { platform }); } catch (error) {
     return { code: 'backend_failed', message: `the runtime directory is unusable: ${error instanceof Error ? error.message : String(error)}` };
   }
-  const socketDir = path.join(config.runtimeDir, 's');
-  const tmpDir = path.join(config.runtimeDir, 't');
+  const { socketDir, tmpDir, socketPath } = browserRuntimePaths(config.runtimeDir, config.session);
   // agent-browser puts the socket at <dir>/namespaces/<namespace>/run/<session>.sock; refuse up front rather than on the first open.
-  const socketPath = path.join(socketDir, 'namespaces', config.session, 'run', `${config.session}.sock`);
   if (platform !== 'win32' && Buffer.byteLength(socketPath) > SOCKET_PATH_MAX_BYTES) {
     return { code: 'backend_failed', message: `the browser socket path would be ${Buffer.byteLength(socketPath)} bytes, over the ${SOCKET_PATH_MAX_BYTES}-byte limit` };
   }

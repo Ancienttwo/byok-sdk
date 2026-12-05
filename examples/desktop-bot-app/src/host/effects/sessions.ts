@@ -12,8 +12,9 @@ import { DEVICE_CONCURRENCY } from '@byok-sdk/bot-collaboration/host-kit';
 import {
   SESSION_IDLE_MS, type BrowserRunDraft, type DesktopRunDraft, type HostToRunner, type RunnerToHost, type RunReport, type SessionConfig,
 } from '../../effects/protocol.ts';
+import { cleanupBrowserSession } from './browser-cleanup.ts';
 import { reportProblem } from './report.ts';
-import { RunnerProcess, type RunnerCommand } from './runner-process.ts';
+import { RunnerProcess, type RunnerCommand, type RunnerProcessOptions } from './runner-process.ts';
 import type { EffectsSessionView } from './types.ts';
 
 export type SessionKey = { readonly kind: 'browser'; readonly botId: string } | { readonly kind: 'desktop' };
@@ -58,6 +59,12 @@ export interface EffectSessionsOptions {
   readonly lineMaxBytes?: number;
   readonly platform?: NodeJS.Platform;
   readonly env?: NodeJS.ProcessEnv;
+  /** Bounded wait for `agent-browser` CLI `close` and socket removal on POSIX; tests shorten this. */
+  readonly cleanupGraceMs?: number;
+  /** Windows: SDK native asset root holding koffi.node (`resolveSdkHosting().daemon.nativeAssetRoot`). */
+  readonly nativeAssetRoot?: string;
+  /** Windows DI seam for the kill-on-close Job Object. */
+  readonly jobObject?: RunnerProcessOptions['jobObject'];
 }
 
 interface Job {
@@ -71,6 +78,11 @@ interface Job {
 class Session {
   state: 'opening' | 'ready' | 'closing' | 'ended' = 'opening';
   process: RunnerProcess | undefined;
+  config: SessionConfig | undefined;
+  /** True once this session verified and took ownership of its POSIX browser `runtimeDir`. */
+  runtimeReady = false;
+  /** In-flight pre-open POSIX browser cleanup that `#finish` drains before `ended` resolves. */
+  openingCleanup: Promise<unknown> | undefined;
   queue: Job[] = [];
   current: Job | undefined;
   latestObservation: string | null = null;
@@ -218,18 +230,40 @@ export class EffectSessions {
     if (session.key.kind === 'browser' && !(await this.#admit(session))) return false;
     if (session.state !== 'opening') return false;
     let config: SessionConfig;
+    const platform = this.#options.platform ?? process.platform;
     try {
       config = this.#options.config(session.key);
       await mkdir(config.stateDir, { recursive: true, mode: 0o700 });
+      if (session.state !== 'opening') return false;
       if (config.backend === 'agent-browser') {
         await mkdir(config.profileDir, { recursive: true, mode: 0o700 });
-        ensurePrivateDir(config.runtimeDir, { parentToo: true });
+        if (session.state !== 'opening') return false;
+        if (platform !== 'win32') {
+          const cleanup = cleanupBrowserSession({
+            session: config.session,
+            runtimeDir: config.runtimeDir,
+            executable: config.executable,
+            stateDir: config.stateDir,
+            platform,
+            ...(this.#options.env === undefined ? {} : { env: this.#options.env }),
+            ...(this.#options.cleanupGraceMs === undefined ? {} : { graceMs: this.#options.cleanupGraceMs }),
+          });
+          session.openingCleanup = cleanup;
+          try {
+            await cleanup;
+          } finally {
+            if (session.openingCleanup === cleanup) session.openingCleanup = undefined;
+          }
+          if (session.state !== 'opening') return false;
+        }
+        ensurePrivateDir(config.runtimeDir, { parentToo: true, platform });
+        session.runtimeReady = true;
       }
+      session.config = config;
     } catch (error) {
       await this.#finish(session, error instanceof Error ? error.message : String(error));
       return false;
     }
-    if (session.state !== 'opening') return false;
     const answer = new Promise<{ ready: true } | { ready: false; message: string }>(resolve => { session.handshake = resolve; });
     session.process = new RunnerProcess(this.#options.runner, {
       onMessage: message => this.#receive(session, message),
@@ -242,7 +276,21 @@ export class EffectSessions {
       ...(this.#options.lineMaxBytes === undefined ? {} : { lineMaxBytes: this.#options.lineMaxBytes }),
       ...(this.#options.platform === undefined ? {} : { platform: this.#options.platform }),
       ...(this.#options.env === undefined ? {} : { env: this.#options.env }),
+      ...(this.#options.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: this.#options.nativeAssetRoot }),
+      ...(this.#options.jobObject === undefined ? {} : { jobObject: this.#options.jobObject }),
     });
+    try {
+      // On Windows, place the runner in its kill-on-close Job Object before `open` lets it spawn any backend process.
+      await session.process.adopt();
+    } catch (error) {
+      session.handshake = undefined;
+      await this.#finish(session, error instanceof Error ? error.message : String(error));
+      return false;
+    }
+    if (session.state !== 'opening') {
+      await session.ended;
+      return false;
+    }
     session.process.send({ type: 'open', config });
     const opened = await answer;
     session.handshake = undefined;
@@ -348,7 +396,26 @@ export class EffectSessions {
     current?.done({ kind: 'lost', message: reason });
     for (const job of queue) job.done({ kind: 'not_run', message: reason });
     try {
+      await session.openingCleanup?.catch(() => undefined);
       await session.process?.kill();
+      if (session.runtimeReady && session.config?.backend === 'agent-browser') {
+        session.runtimeReady = false;
+        const platform = this.#options.platform ?? process.platform;
+        if (platform !== 'win32') {
+          const browser = session.config;
+          await cleanupBrowserSession({
+            session: browser.session,
+            runtimeDir: browser.runtimeDir,
+            executable: browser.executable,
+            stateDir: browser.stateDir,
+            platform,
+            ...(this.#options.env === undefined ? {} : { env: this.#options.env }),
+            ...(this.#options.cleanupGraceMs === undefined ? {} : { graceMs: this.#options.cleanupGraceMs }),
+          }).catch((error: unknown) => {
+            console.error(`Could not clean up leftover browser session ${browser.session}:`, error);
+          });
+        }
+      }
     } finally {
       session.slot = false;
       this.#all.delete(session);
