@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { PassThrough } from 'node:stream';
 import {
-  SkillRegistry, type Daemon, type DaemonConfig, type DiagnosticsSnapshot, type McpToolsetConfig, type RuntimeAdapter, type RuntimeObservation,
+  SkillRegistry, type Daemon, type DaemonConfig, type DiagnosticsSnapshot, type McpToolsetConfig, type McpToolsetStatus, type RuntimeAdapter, type RuntimeObservation,
 } from '@byok-sdk/client';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { SettingsMethods, SkillsLibraryView, SkillsMutationResult } from '../../bridge/domains/settings.ts';
@@ -552,5 +552,28 @@ describe('Settings › MCP external-effect refusal (ADR-058 D6)', () => {
     });
     expect(await controller.toolsets()).toEqual(view);
     expect(reloads).toHaveLength(2);
+  });
+});
+
+describe('Settings › MCP observed tools', () => {
+  it('shows what the servers listed for the committed definition, and null before a task probes them', async () => {
+    const hostStorageRoot = await mkdtemp(path.join(tmpdir(), 'mcp-observed-tools-'));
+    onTestFinished(() => rm(hostStorageRoot, { recursive: true, force: true }));
+    const store = mcpToolsetsStore(mcpToolsetsFile(hostStorageRoot));
+    const file: McpToolsetsFile = { schemaVersion: 1, toolsets: { docs: { config: { mcpServers: { main: { command: '/opt/docs-mcp' } } }, botAdmitted: false } } };
+    const revision = `sha256:${'1'.repeat(64)}`;
+    let row: McpToolsetStatus = { id: 'docs', serverCount: 1, definitionRevision: `sha256:${'a'.repeat(64)}` };
+    const daemon = {
+      status: () => ({ toolsets: { revision, toolsets: [row] } }),
+      reloadMcpToolsets: () => ({ previousRevision: revision, revision, changed: false, toolsets: [row] }),
+    } as unknown as Pick<Daemon, 'status' | 'reloadMcpToolsets'>;
+    const controller = new McpToolsetsController(daemon, store, file, vi.fn(), []);
+    controller.bindPolicy({ bots: () => [], active: () => [], setReadOnlyToolsets: async () => {} });
+
+    expect((await controller.toolsets()).toolsets[0]).toMatchObject({ lifecycle: 'unobserved', observedTools: null });
+    const observedTools = { observedAt: '2026-12-05T07:01:00.000Z', servers: { main: ['get_doc', 'list_docs'] } };
+    row = { ...row, observedTools };
+    // The SDK's tool list says nothing about the Host lifecycle.
+    expect((await controller.toolsets()).toolsets[0]).toMatchObject({ lifecycle: 'unobserved', observedTools });
   });
 });

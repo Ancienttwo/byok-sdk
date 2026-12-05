@@ -9,11 +9,16 @@ import type {
   McpToolsetConfig,
   McpToolsetLifecycleState,
   McpToolsetObservation,
+  McpToolsetObservedTools,
   McpToolsetRegistryStatus,
   McpToolsetReloadReceipt,
   McpToolsetStatus,
 } from '../types.js';
-import { GRANTABLE_MCP_SERVER_NAME, GRANTABLE_TOOL_NAME } from '../mcp/observation.js';
+import {
+  GRANTABLE_MCP_SERVER_NAME,
+  GRANTABLE_TOOL_NAME,
+  type McpToolsetServerObservation,
+} from '../mcp/observation.js';
 import { isReservedMcpServerName } from '../sdk-reserved-mcp.js';
 import { compareCodeUnits } from '../util/compare-code-units.js';
 
@@ -401,11 +406,50 @@ function validateObservation(input: McpToolsetObservation): Readonly<McpToolsetO
   });
 }
 
+/** Records one toolset's complete `tools/list` answer against the definition it probed. */
+export type RecordMcpToolsetObservedTools = (
+  toolsetId: string,
+  expectedDefinitionRevision: string,
+  servers: Readonly<Record<string, readonly string[]>>,
+  observedAt: string,
+) => void;
+
+/**
+ * Group one probe batch's per-server observations by toolset and record each
+ * toolset whose every server answered. A toolset with a failed server in the
+ * batch is skipped, so a recorded list is never a partial one.
+ */
+export function recordProbedToolsets(
+  observations: Readonly<Record<string, Pick<McpToolsetServerObservation, 'toolsetId' | 'tools'>>>,
+  definitionRevisions: Readonly<Record<string, string>>,
+  failedToolsets: ReadonlySet<string>,
+  record: RecordMcpToolsetObservedTools,
+): void {
+  const byToolset = new Map<string, Record<string, readonly string[]>>();
+  for (const [serverName, entry] of Object.entries(observations)) {
+    if (failedToolsets.has(entry.toolsetId)) continue;
+    const servers = byToolset.get(entry.toolsetId) ?? {};
+    servers[serverName] = entry.tools.map((tool) => tool.name);
+    byToolset.set(entry.toolsetId, servers);
+  }
+  const observedAt = new Date().toISOString();
+  for (const [toolsetId, servers] of byToolset) {
+    const definitionRevision = definitionRevisions[toolsetId];
+    if (definitionRevision !== undefined) record(toolsetId, definitionRevision, servers, observedAt);
+  }
+}
+
+interface StoredObservedTools {
+  readonly definitionRevision: string;
+  readonly observedTools: Readonly<McpToolsetObservedTools>;
+}
+
 /** Single mutable owner of immutable-at-a-time device-local toolset snapshots. */
 export class McpToolsetRegistry {
   private readonly reserved: ReturnType<typeof resolveToolsets>;
   private state: McpToolsetRegistrySnapshot;
   private observations = new Map<string, StoredObservation>();
+  private observedTools = new Map<string, StoredObservedTools>();
 
   constructor(configured?: McpToolsetConfigInput, hostReservedToolsets?: McpToolsetConfigInput) {
     this.reserved = resolveToolsets(hostReservedToolsets, 'hostReservedToolsets');
@@ -448,8 +492,13 @@ export class McpToolsetRegistry {
     for (const [toolsetId, stored] of this.observations) {
       if (candidate.definitionRevisions.get(toolsetId) === stored.definitionRevision) retained.set(toolsetId, stored);
     }
+    const retainedTools = new Map<string, StoredObservedTools>();
+    for (const [toolsetId, stored] of this.observedTools) {
+      if (candidate.definitionRevisions.get(toolsetId) === stored.definitionRevision) retainedTools.set(toolsetId, stored);
+    }
     this.state = candidate;
     this.observations = retained;
+    this.observedTools = retainedTools;
     return Object.freeze({
       previousRevision,
       revision: candidate.revision,
@@ -479,14 +528,41 @@ export class McpToolsetRegistry {
     });
   }
 
+  /**
+   * Keep the tool names the SDK's own `tools/list` probe found on every server
+   * of one toolset. The probe already admitted only grantable names within its
+   * output bound, so they are kept as they are, sorted. A probe of a definition
+   * that has since changed, or of a reserved toolset, records nothing: the
+   * reload raced it. The Host-owned lifecycle observation is not touched.
+   */
+  recordObservedTools(
+    toolsetId: string,
+    expectedDefinitionRevision: string,
+    servers: Readonly<Record<string, readonly string[]>>,
+    observedAt: string,
+  ): void {
+    const definitionRevision = this.state.definitionRevisions.get(toolsetId);
+    if (definitionRevision !== expectedDefinitionRevision || this.reserved.resolved.has(toolsetId)) return;
+    const sorted: Record<string, readonly string[]> = {};
+    for (const serverName of Object.keys(servers).sort(compareCodeUnits)) {
+      sorted[serverName] = Object.freeze([...servers[serverName]!].sort(compareCodeUnits));
+    }
+    this.observedTools.set(toolsetId, {
+      definitionRevision,
+      observedTools: Object.freeze({ observedAt, servers: Object.freeze(sorted) }),
+    });
+  }
+
   private statusRows(): McpToolsetStatus[] {
     return this.state.configuredToolsets.map((id) => {
       const observation = this.observations.get(id)?.observation;
+      const observedTools = this.observedTools.get(id)?.observedTools;
       return Object.freeze({
         id,
         serverCount: Object.keys(this.state.toolsets.get(id)!.mcpServers).length,
         definitionRevision: this.state.definitionRevisions.get(id)!,
         ...(observation === undefined ? {} : { observation }),
+        ...(observedTools === undefined ? {} : { observedTools }),
       });
     });
   }

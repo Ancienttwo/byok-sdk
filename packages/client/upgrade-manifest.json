@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "8684a32a0bc37e1773c213122ae6d3de1042eabbdafb9d005e28f1b4c70f94db"
+    "snapshotSha256": "49ff366550f267b0d725ce2f0882e719b5583139f6c649dc5945453c35b81a72"
   },
   "configFields": {
     "status": "tracked",
@@ -668,6 +668,16 @@
       "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2704",
       "items": [
         "export:@byok-sdk/server#TaskSnapshot"
+      ]
+    },
+    {
+      "id": "mcp-toolset-observed-tools",
+      "impact": "additive",
+      "summary": "@byok-sdk/client McpToolsetStatus.observedTools (McpToolsetObservedTools) holds the tool names each server of a toolset answered to the daemon's own tools/list probe, sorted per server, with observedAt. It is recorded only when every server of the toolset answered, is bound to definitionRevision (dropped when the definition changes) and is absent until an offer or prepared input first probes the toolset. It is separate from the Host-owned lifecycle observation, which reportMcpToolsetObservation still owns alone.",
+      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2704",
+      "items": [
+        "export:@byok-sdk/client#McpToolsetObservedTools",
+        "export:@byok-sdk/client#McpToolsetStatus"
       ]
     }
   ],
@@ -1426,6 +1436,11 @@
       "entry": "mcp-toolset-refusal-codes"
     },
     {
+      "item": "export:@byok-sdk/client#McpToolsetObservedTools",
+      "change": "added",
+      "entry": "mcp-toolset-observed-tools"
+    },
+    {
       "item": "export:@byok-sdk/client#McpToolsetRefusalCode",
       "change": "added",
       "entry": "mcp-toolset-refusal-codes"
@@ -1434,6 +1449,11 @@
       "item": "export:@byok-sdk/client#McpToolsetRevisionConflictError",
       "change": "changed",
       "entry": "mcp-toolset-refusal-codes"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpToolsetStatus",
+      "change": "changed",
+      "entry": "mcp-toolset-observed-tools"
     },
     {
       "item": "export:@byok-sdk/client#McpToolsetValidationError",

@@ -612,8 +612,11 @@ the app's name comes from `brand.productName` (`%{product}`).
 - **MCP**: master/detail. Toolsets list with status, then the selected toolset's exposure, preapproved tools,
   availability to Bots, users, Edit and Remove; servers, commands and revisions in Technical details. Add and Edit
   replace the detail pane with the editor. Statuses: Ready quiet `●`; Not checked yet quiet `?`; Starting quiet `◐`;
-  Needs sign-in warning `▲`; Partly working warning `!`; Stopped working danger `✕`; Can't run here danger `⊘`. The
-  board's per-tool list is not shown: the registry reports no observed tools (`observedTools: null`).
+  Needs sign-in warning `▲`; Partly working warning `!`; Stopped working danger `✕`; Can't run here danger `⊘`.
+  "Tools found" lists what the servers answered to `tools/list` the last time a task used the toolset (one server: its
+  tools; more: each server's tools under its name), with how many and when (`observedTools`, #2704). It says what the
+  servers listed, not whether the toolset is ready, so it never changes the status. Before a task uses the toolset, and
+  after its definition changes, it says the list appears once a task uses it.
 - **Updates**: one section, This version (version, update status and its actions, Check for updates), with the
   snapshot note under it.
 - **Recovery**: informational. Settings is only reachable while the app runs, and Restore and Start fresh act only while

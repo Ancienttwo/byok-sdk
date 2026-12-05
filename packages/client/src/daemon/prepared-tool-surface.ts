@@ -16,7 +16,7 @@ import { projectMcpTools, qualifiedMcpToolName, type McpToolProjection } from '.
 import { buildToolExecutorsFromObservation, InputPreparationCompileError } from '../adapters/pi/input-preparation.js';
 import { McpAuthorityError } from '../mcp/client.js';
 import { MCP_TOOLSET_PROBE_ADMISSION_TIMEOUT_MS, probeMcpServer } from './mcp-tools-probe.js';
-import type { McpToolsetRegistry } from './toolset-registry.js';
+import { recordProbedToolsets, type McpToolsetRegistry } from './toolset-registry.js';
 
 /**
  * The ONE place a prepared input's tool surface is assembled.
@@ -138,7 +138,7 @@ export interface PreparedToolSurfaceDeps {
   readonly memoryAvailable?: () => boolean;
   /** The SDK Agent-memory descriptor helper. Absent means prepared memory is unavailable. */
   readonly agentMemoryDescribe?: PreparedAgentMemoryHelper;
-  readonly toolsetRegistry: Pick<McpToolsetRegistry, 'snapshot' | 'status'>;
+  readonly toolsetRegistry: Pick<McpToolsetRegistry, 'snapshot' | 'status' | 'recordObservedTools'>;
   /**
    * The exact base environment a RUNTIME child of a task receives (the Pi
    * adapter's `runtimeEnvironment()`) — never `process.env`. Resolved per
@@ -310,17 +310,26 @@ export async function assemblePreparedToolSurface(
   }));
 
   const observed: Record<string, McpToolsetServerObservation> = {};
+  const failedToolsets = new Set<string>();
+  let failure: { serverName: string; reason: unknown } | undefined;
   for (let index = 0; index < binding.servers.length; index += 1) {
     const entry = binding.servers[index]!;
     const result = settled[index]!;
-    if (result.status === 'rejected') {
-      return refuse(
-        'toolsets_unobservable',
-        'toolset_server_unobservable',
-        `required MCP toolset server ${JSON.stringify(entry.serverName)} could not be observed: ${errorMessage(result.reason)}`,
-      );
+    if (result.status === 'fulfilled') {
+      observed[result.value[0]] = result.value[1];
+      continue;
     }
-    observed[result.value[0]] = result.value[1];
+    failedToolsets.add(entry.toolsetId);
+    failure ??= { serverName: entry.serverName, reason: result.reason };
+  }
+  // Every toolset whose servers all answered is recorded before a failure refuses.
+  recordProbedToolsets(observed, binding.toolsetDefinitionRevisions, failedToolsets, (...args) => deps.toolsetRegistry.recordObservedTools(...args));
+  if (failure !== undefined) {
+    return refuse(
+      'toolsets_unobservable',
+      'toolset_server_unobservable',
+      `required MCP toolset server ${JSON.stringify(failure.serverName)} could not be observed: ${errorMessage(failure.reason)}`,
+    );
   }
   const observation = Object.freeze(observed);
 
