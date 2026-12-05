@@ -680,6 +680,7 @@
 //   NativeQuestionAnswer -> dist/native-interactions.d.ts
 //   OpenCodeAdapter -> dist/adapters/opencode/opencode-adapter.d.ts
 //   OpenCodeAdapterOptions -> dist/adapters/opencode/opencode-adapter.d.ts
+//   OwnedTreeJob -> dist/adapters/win32-job-object.d.ts
 //   PI_PACKAGE_NAME -> dist/adapters/pi/resolve-bin.d.ts
 //   PiAdapter -> dist/adapters/pi/pi-adapter.d.ts
 //   PiAdapterOptions -> dist/adapters/pi/pi-adapter.d.ts
@@ -726,6 +727,8 @@
 //   RuntimeStartupDisposalFailure -> dist/runtime-failure.d.ts
 //   RuntimeUnsupportedVersion -> dist/runtime/runtime-reader-types.d.ts
 //   ScratchRootPathError -> dist/daemon/retention/scratch.d.ts
+//   Win32JobObjectFailure -> dist/adapters/win32-job-object.d.ts
+//   assignOwnedProcessToJob -> dist/adapters/win32-job-object.d.ts
 //   buildRuntimeEnvironment -> dist/runtime/environment.d.ts
 //   createExecutionScratch -> dist/daemon/retention/scratch.d.ts
 //   createRuntimeAdapters -> dist/adapters/runtime-adapters.d.ts
@@ -1115,6 +1118,8 @@ export { createExecutionScratch, ScratchRootPathError } from '../daemon/retentio
 export type { ExecutionScratch } from '../daemon/retention/scratch.js';
 export { OpenCodeAdapter, type OpenCodeAdapterOptions } from './opencode/opencode-adapter.js';
 export { CursorAdapter, type CursorAdapterOptions } from './cursor/cursor-adapter.js';
+export { assignOwnedProcessToJob, Win32JobObjectFailure } from './win32-job-object.js';
+export type { OwnedTreeJob } from './win32-job-object.js';
 // ==== @byok-sdk/client dist/adapters/managed-runtime-path.d.ts ====
 export type ManagedRuntimeId = 'claude' | 'codex' | 'dsh' | 'opencode';
 // ==== @byok-sdk/client dist/adapters/opencode/opencode-adapter.d.ts ====
@@ -1365,6 +1370,26 @@ export interface DaemonRuntimesConfig extends RuntimeAdaptersRuntimes {
     pi?: DaemonPiRuntimeConfig;
 }
 export declare function createRuntimeAdapters(config: RuntimeAdaptersConfig): RuntimeAdapter[];
+// ==== @byok-sdk/client dist/adapters/win32-job-object.d.ts ====
+// support
+export type Win32JobObjectStep = 'loadKoffi' | 'CreateJobObjectW' | 'SetInformationJobObject' | 'OpenProcess' | 'AssignProcessToJobObject';
+// support
+export interface Win32JobObjectFailureInput {
+    step: Win32JobObjectStep;
+    reason: string;
+    win32Code?: number;
+}
+export declare class Win32JobObjectFailure extends Error {
+    readonly step: Win32JobObjectStep;
+    readonly win32Code: number | undefined;
+    constructor(input: Win32JobObjectFailureInput, options?: ErrorOptions);
+}
+export interface OwnedTreeJob {
+    release(): void;
+}
+export declare function assignOwnedProcessToJob(pid: number, options?: {
+    readonly nativeAssetRoot?: string;
+}): Promise<OwnedTreeJob>;
 // ==== @byok-sdk/client dist/agent-home-readers.d.ts ====
 export type AgentHomeAccessMode = 'memory-writer' | 'memory-reader';
 // ==== @byok-sdk/client dist/agent-home-writer.d.ts ====

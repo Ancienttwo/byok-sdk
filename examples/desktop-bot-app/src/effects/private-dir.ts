@@ -6,9 +6,25 @@ import { lstatSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
+/** Format of every Bot browser session name produced by {@link browserSessionName}. */
+export const BROWSER_SESSION_NAME = /^b[0-9a-f]{16}$/;
+
 /** The agent-browser session and namespace of a Bot: `b` and 16 hex digits of sha256(botId). */
 export function browserSessionName(botId: string): string {
   return `b${createHash('sha256').update(botId).digest('hex').slice(0, 16)}`;
+}
+
+/** The socket and temp paths inside one browser session's `runtimeDir` (agent-browser v0.45.0 layout). */
+export function browserRuntimePaths(runtimeDir: string, session: string) {
+  const socketDir = path.join(runtimeDir, 's');
+  const tmpDir = path.join(runtimeDir, 't');
+  const runDir = path.join(socketDir, 'namespaces', session, 'run');
+  return {
+    socketDir,
+    tmpDir,
+    runDir,
+    socketPath: path.join(runDir, `${session}.sock`),
+  };
 }
 
 /**
