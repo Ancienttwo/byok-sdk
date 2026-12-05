@@ -1169,8 +1169,6 @@
   "threads.refusal.main_thread": "主線程不能關閉。",
   "threads.refusal.message_not_found": "那則訊息已不在了。",
   "threads.refusal.not_forwardable": "這則訊息不能轉寄。",
-  "threads.refusal.invalid_emoji": "這個表情不能用作回應。",
-  "threads.refusal.reaction_limit": "一則訊息你最多回應 8 個表情。",
   "threads.refusal.routine_open": "這個線程屬於一個排程任務，停掉排程任務後才能關閉。",
   "threads.refusal.thread_budget_exhausted": "這段對話開的線程和轉寄已到上限。",
   "threads.refusal.thread_closed": "這個線程已關閉，請先重新開啟。",

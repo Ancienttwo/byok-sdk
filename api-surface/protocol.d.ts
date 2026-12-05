@@ -344,6 +344,7 @@
 //   ProviderProvisioningOperation -> dist/provider-provisioning.d.ts
 //   ProviderProvisioningReadback -> dist/provider-provisioning.d.ts
 //   ProviderProvisioningReadbackSchema -> dist/provider-provisioning.d.ts
+//   REACTION_EMOJI_MAX_BYTES -> dist/reaction-emoji.d.ts
 //   RESIDENT_MEMORY_MAX_BYTES -> dist/constants.d.ts
 //   RESULT_DOCUMENT_MAX_BYTES -> dist/messages.d.ts
 //   RESULT_ISSUES_MAX_COUNT -> dist/result-schema.d.ts
@@ -355,6 +356,7 @@
 //   RUNTIME_IDS -> dist/constants.d.ts
 //   RUNTIME_QUOTA_SCOPES -> dist/capability-constants.d.ts
 //   RUNTIME_UNAVAILABLE_CAUSES -> dist/constants.d.ts
+//   ReactAction -> dist/bot-turn-outcome.d.ts
 //   ReasoningEffort -> dist/messages.d.ts
 //   ReasoningEffortSchema -> dist/messages.d.ts
 //   RequiredSkillsSchema -> dist/messages.d.ts
@@ -490,6 +492,7 @@
 //   isKnownAgentEvent -> dist/agent-event.d.ts
 //   isPairingText -> dist/http-api.d.ts
 //   isPreparedAgentMemoryMode -> dist/capability-constants.d.ts
+//   isReactionEmoji -> dist/reaction-emoji.d.ts
 //   isSealableMessageType -> dist/sealed-split-table.d.ts
 //   isSealedPayload -> dist/sealed-split-table.d.ts
 //   isSealedTaskPlainOutput -> dist/sealed-payload.d.ts
@@ -1984,6 +1987,9 @@ export declare const BOT_TURN_OUTCOME_LIMITS: Readonly<{
     forwardToThreadMaxItems: 4;
     forwardTargetsMaxItems: 8;
     forwardNoteMaxLength: 300;
+    reactMaxItems: 3;
+    reactTargetsMaxItems: 16;
+    reactEmojiMaxLength: 32;
     statusNoteMaxLength: 120;
     cancelDelegationMaxItems: 2;
     askUserQuestionMaxLength: 400;
@@ -2029,6 +2035,9 @@ export declare const botTurnOutcomeFragments: {
     forwardToThread(o: {
         messageRefs: NonEmptyIds;
         threadIds: NonEmptyIds;
+    }): ResultSchema;
+    react(o: {
+        messageRefs: NonEmptyIds;
     }): ResultSchema;
     statusNote(): ResultSchema;
     cancelDelegation(o: {
@@ -2082,7 +2091,7 @@ export declare const botTurnOutcomeFragments: {
     teamNote(): ResultSchema;
 };
 // support
-export type BotTurnOutcomeKind = 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine' | 'speech' | 'room_call' | 'create_bot' | 'update_bot' | 'delete_bot' | 'create_room' | 'update_room' | 'team_note' | 'open_thread' | 'forward_to_thread' | 'status_note';
+export type BotTurnOutcomeKind = 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine' | 'speech' | 'room_call' | 'create_bot' | 'update_bot' | 'delete_bot' | 'create_room' | 'update_room' | 'team_note' | 'open_thread' | 'forward_to_thread' | 'react' | 'status_note';
 export declare function composeBotTurnOutcomeSchema(fragments: BotTurnOutcomeFragments, required?: readonly BotTurnOutcomeKind[]): ResultSchema;
 export type BotTurnOutcomeFragments = Partial<Readonly<Record<BotTurnOutcomeKind, ResultSchema>>>;
 export interface DelegateAction {
@@ -2099,6 +2108,10 @@ export interface ForwardToThreadAction {
     readonly messageRef: string;
     readonly threadId: string;
     readonly note?: string;
+}
+export interface ReactAction {
+    readonly messageRef: string;
+    readonly emoji: string;
 }
 // support
 export interface CancelDelegationAction {
@@ -2217,6 +2230,7 @@ export interface BotTurnOutcome {
     readonly team_note?: TeamNoteAction;
     readonly open_thread?: readonly OpenThreadAction[];
     readonly forward_to_thread?: readonly ForwardToThreadAction[];
+    readonly react?: readonly ReactAction[];
     readonly status_note?: string;
 }
 // ==== @byok-sdk/protocol dist/capability-constants.d.ts ====
@@ -3770,7 +3784,8 @@ export { PreparedAgentMemoryModeSchema, type PreparedAgentMemoryMode } from './i
 export { E2EE_MEMBER_CHAIN_APPEND_MAX_ENTRIES, E2EE_MEMBER_CHAIN_APPEND_OPERATION, E2EE_MEMBER_CHAIN_ENTRY_MAX_BYTES, E2EE_MEMBER_CHAIN_OPS, E2EE_MEMBER_CHAIN_READ_MAX_ENTRIES, E2EE_MEMBER_KEY_REGISTER_OPERATION, E2EE_SCOPE_ID_MAX_LENGTH, E2EE_SCOPE_KEY_PACKAGE_PAGE_MAX, E2EE_SCOPE_KEY_PACKAGE_PUT_MAX, E2EE_SCOPE_KEY_PACKAGE_PUT_OPERATION, E2eeClientPairingMacSchema, E2eeMemberChainEntrySchema, E2eeMemberKeyBundleSchema, E2eeMemberKeyRegisterRequestSchema, E2eeKeyPackageAvailablePayloadSchema, E2eeScopeKeyPackageSchema, } from './e2ee-member.js';
 export type { E2eeClientPairingMac, E2eeKeyPackageAvailablePayload, E2eeMemberChainEntry, E2eeMemberKeyBundle, E2eeScopeKeyPackage, } from './e2ee-member.js';
 export { BOT_TURN_OUTCOME_CONTRACT, BOT_TURN_OUTCOME_LIMITS, BotTurnOutcomeSchemaError, botTurnOutcomeFragments, composeBotTurnOutcomeSchema, unknownSdkResultContract, } from './bot-turn-outcome.js';
-export type { NonEmptyIds, BotTurnOutcomeFragments, AskUserAction, ConfirmableAction, RoutineScheduleFields, CreateRoutineAction, UpdateRoutineAction, CreateBotAction, UpdateBotAction, RoomFields, BotTurnOutcome, DelegateAction, OpenThreadAction, ForwardToThreadAction, } from './bot-turn-outcome.js';
+export type { NonEmptyIds, BotTurnOutcomeFragments, AskUserAction, ConfirmableAction, RoutineScheduleFields, CreateRoutineAction, UpdateRoutineAction, CreateBotAction, UpdateBotAction, RoomFields, BotTurnOutcome, DelegateAction, OpenThreadAction, ForwardToThreadAction, ReactAction, } from './bot-turn-outcome.js';
+export { REACTION_EMOJI_MAX_BYTES, isReactionEmoji, } from './reaction-emoji.js';
 export { ROUTINE_DAYS_OF_WEEK, ROUTINE_HORIZON_MS, checkRoutineSchedule, nextRoutineOccurrence, } from './routine-schedule.js';
 export type { RoutineDayOfWeek, RoutineSchedule, } from './routine-schedule.js';
 export { resultOutcomeMaxBytes } from './result-schema.js';
@@ -7227,6 +7242,9 @@ export declare const ProviderProvisioningReadbackSchema: z.ZodObject<{
     completedAt: z.ZodISODateTime;
 }, z.core.$strict>;
 export type ProviderProvisioningReadback = z.infer<typeof ProviderProvisioningReadbackSchema>;
+// ==== @byok-sdk/protocol dist/reaction-emoji.d.ts ====
+export declare const REACTION_EMOJI_MAX_BYTES = 32;
+export declare function isReactionEmoji(emoji: unknown): emoji is string;
 // ==== @byok-sdk/protocol dist/report-layout-numbers.d.ts ====
 export type ReportEvidenceUnit = "plain" | "percent" | "ratio";
 export interface ReportEvidenceNumber {

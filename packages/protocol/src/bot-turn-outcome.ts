@@ -20,6 +20,11 @@ export const BOT_TURN_OUTCOME_LIMITS = Object.freeze({
   /** The Host enumerates at most this many target threads: the Bot's most recently active open threads. */
   forwardTargetsMaxItems: 8,
   forwardNoteMaxLength: 300,
+  reactMaxItems: 3,
+  /** The Host enumerates at most this many human input messageRefs of the Turn's own thread. */
+  reactTargetsMaxItems: 16,
+  /** Every valid RGI emoji of at most REACTION_EMOJI_MAX_BYTES (32) UTF-8 bytes has at most 32 code points. */
+  reactEmojiMaxLength: 32,
   statusNoteMaxLength: 120,
   cancelDelegationMaxItems: 2,
   askUserQuestionMaxLength: 400,
@@ -122,6 +127,18 @@ export const botTurnOutcomeFragments = {
     return list(closed({ messageRef: oneOfIds(o.messageRefs), threadId: oneOfIds(o.threadIds), note: text(L.forwardNoteMaxLength) },
       ['messageRef', 'threadId']), L.forwardToThreadMaxItems);
   },
+  /**
+   * Human (owner) input messages of the Turn's own thread. `messageRefs` are at most reactTargetsMaxItems refs offered by
+   * the Host. The contract refuses a non-RGI emoji (`invalid-emoji`) and a repeated (messageRef, emoji) pair
+   * (`duplicate-reaction`).
+   */
+  react(o: { messageRefs: NonEmptyIds }): ResultSchema {
+    if (o.messageRefs.length > L.reactTargetsMaxItems) {
+      throw new BotTurnOutcomeSchemaError('not-subset', `react targets are at most ${L.reactTargetsMaxItems}`);
+    }
+    return list(closed({ messageRef: oneOfIds(o.messageRefs), emoji: text(L.reactEmojiMaxLength) },
+      ['messageRef', 'emoji']), L.reactMaxItems);
+  },
   /** A short note the Host shows on the thread when it has no structural status reason. It never sets the status. */
   statusNote(): ResultSchema {
     return text(L.statusNoteMaxLength);
@@ -214,7 +231,7 @@ export const botTurnOutcomeFragments = {
 export type BotTurnOutcomeKind =
   | 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine'
   | 'speech' | 'room_call' | 'create_bot' | 'update_bot' | 'delete_bot' | 'create_room' | 'update_room' | 'team_note'
-  | 'open_thread' | 'forward_to_thread' | 'status_note';
+  | 'open_thread' | 'forward_to_thread' | 'react' | 'status_note';
 
 /**
  * Host composition: pick fragments, freeze the result in the offer. Refuses a
@@ -253,6 +270,7 @@ export type BotTurnOutcomeFragments = Partial<Readonly<Record<BotTurnOutcomeKind
 export interface DelegateAction { readonly to: string; readonly title: string; readonly request: string }
 export interface OpenThreadAction { readonly localId: string; readonly title: string; readonly request: string }
 export interface ForwardToThreadAction { readonly messageRef: string; readonly threadId: string; readonly note?: string }
+export interface ReactAction { readonly messageRef: string; readonly emoji: string }
 export interface CancelDelegationAction { readonly delegationId: string }
 export type AskUserAction =
   | { readonly question: string; readonly answerKind: 'text' }
@@ -303,5 +321,6 @@ export interface BotTurnOutcome {
   readonly team_note?: TeamNoteAction;
   readonly open_thread?: readonly OpenThreadAction[];
   readonly forward_to_thread?: readonly ForwardToThreadAction[];
+  readonly react?: readonly ReactAction[];
   readonly status_note?: string;
 }

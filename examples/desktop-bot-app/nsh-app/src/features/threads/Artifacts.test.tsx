@@ -16,7 +16,7 @@ const MAIN = mainSummary("a");
 const REVIEW: ThreadSummary = { id: "thread:review", botId: "a", origin: "owner", title: "Results review", state: "open", status: "idle", approvals: 0, at: 2 };
 
 const input = (key: string, text: string, folded = false): ConversationItem =>
-  ({ kind: "input", key, text, at: 1, folded, forwardable: false, reactable: false, reactions: [] });
+  ({ kind: "input", key, text, at: 1, folded, forwardable: false, reactions: [] });
 const widget = (item: typeof COMPARE, folded = false): ConversationItem => ({ ...item, key: item.id, folded });
 
 /** `main` has an older, folded widget above a clear and the r1 report under it; the review thread has one widget. */

@@ -577,16 +577,6 @@ export class BotCollaboration {
     });
   }
   /**
-   * #2751: idempotent emoji reaction toggle on a live owner input (`ref.inputId`) or accepted Bot reply (`ref` without
-   * `inputId`) of an open thread. Never starts or queues a Turn. Returns the caller's emoji on that message in K8 order.
-   */
-  setReaction(ref: MessageRef, emoji: string, on: boolean, ...by: PrincipalArg): Promise<string[]> {
-    return this.exclusive(async () => {
-      const principal = this.ownerOnly(by, 'setReaction', typeof ref?.turnId === 'string' ? ref.turnId : '');
-      return valueOf<string[]>(this.commitKeyless({ kind: 'set_reaction', ref, viewer: principal.id, emoji, on }));
-    });
-  }
-  /**
    * ADR-057 D4b: forwards an owner input (`ref.inputId`) or a Bot reply (`ref` without `inputId`, with its `body`) to
    * `threadId` of `botId`. The new Turn has the lower of the owner's and the author's authority, so a forwarded Bot reply
    * cannot drive management. A repeat of the same message to the same thread returns the same Turn.
@@ -1393,7 +1383,7 @@ export class BotCollaboration {
     const materialized = advanceRoomsAndTurns(s, state, this.now(), turn => syncTurnInLedger(this.ledger, s, rows, turn, { now: this.now(),
       models: Object.keys(this.models()), readOnlyToolsets: this.options.readOnlyToolsets ?? [], limits, historyMode: !!this.options.history,
       history: injected?.turns.get(turn.id), roomHistoryMode: !!this.options.roomHistory, roomHistory: injected?.rooms.get(turn.id), routines,
-      offer: this.offer, draftChoices: this.options.draftChoices, ...(watch ? { watch } : {}), owner: this.owner.id }), (key, value) => project(s, key, value));
+      offer: this.offer, draftChoices: this.options.draftChoices, ...(watch ? { watch } : {}) }), (key, value) => project(s, key, value));
     // After the Turns of this pass, so a dream queues behind them.
     const dreamed = syncDreams(s, { tenant: this.ledger.tenant, policy: this.dreaming, models: this.models(), instructionMaxBytes: this.instructionMaxBytes,
       now: this.now(), refused: botId => botDeviceRefusal(state, botId) !== undefined, history: injected?.dreams, historyMode: !!this.options.history });

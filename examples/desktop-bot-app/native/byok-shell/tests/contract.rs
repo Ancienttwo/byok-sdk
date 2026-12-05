@@ -43,9 +43,10 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
     assert!(contract.allows_renderer_forwarded_host_method("bot.setAutonomy"));
     assert!(contract.allows_renderer_forwarded_host_method("bot.linkFolder"));
     assert!(contract.allows_renderer_forwarded_host_method("bot.addFile"));
-    for method in ["bot.library", "thread.react", "thread.cancelCard", "effects.settings", "effects.saveSettings", "effects.closeSession", "effects.shot"] {
+    for method in ["bot.library", "thread.cancelCard", "effects.settings", "effects.saveSettings", "effects.closeSession", "effects.shot"] {
         assert!(contract.allows_renderer_forwarded_host_method(method), "{method} must reach the Host");
     }
+    assert!(!contract.allows_renderer_forwarded_host_method("thread.react"));
     assert!(!contract.allows_renderer_forwarded_host_method("keys.submit"));
     assert!(!contract.allows_renderer_forwarded_host_method("shell.pickFolder"));
 

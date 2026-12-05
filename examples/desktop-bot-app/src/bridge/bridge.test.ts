@@ -104,8 +104,8 @@ describe('desktop bridge', () => {
     expect(contract.hostMethods).not.toContain('shell.pickFolder');
     expect(contract.rendererMethods).toContain('thread.act');
     expect(contract.hostMethods).toContain('thread.act');
-    expect(contract.rendererMethods).toContain('thread.react');
-    expect(contract.hostMethods).toContain('thread.react');
+    expect(contract.rendererMethods).not.toContain('thread.react');
+    expect(contract.hostMethods).not.toContain('thread.react');
     expect(contract.mainMethods).not.toContain('thread.react');
     expect(contract.rendererMethods).not.toContain('k8.answer');
     expect(contract.hostMethods).not.toContain('k8.answer');

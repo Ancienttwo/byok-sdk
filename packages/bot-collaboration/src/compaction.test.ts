@@ -120,8 +120,8 @@ it('refuses a ledger opened without the K8 compact veto or k8 format, and a ledg
   }
   new HostLedger(join(root, 'k8.sqlite'), 'tenant', botLedgerOptions).close();
   expect(() => new HostLedger(join(root, 'k8.sqlite'), 'tenant', { ...botLedgerOptions, expectedFormats: { k8: 3 } })).toThrow(HostStoreFormatError);
-  new HostLedger(join(root, 'k8-v6.sqlite'), 'tenant', { ...botLedgerOptions, expectedFormats: { k8: 6 } }).close();
-  expect(() => new HostLedger(join(root, 'k8-v6.sqlite'), 'tenant', botLedgerOptions)).toThrow(HostStoreFormatError);
+  new HostLedger(join(root, 'k8-v7.sqlite'), 'tenant', { ...botLedgerOptions, expectedFormats: { k8: 7 } }).close();
+  expect(() => new HostLedger(join(root, 'k8-v7.sqlite'), 'tenant', botLedgerOptions)).toThrow(HostStoreFormatError);
 });
 
 it('keeps the chain intent of a reply_pending delegation, and its reply check survives a compaction without the veto', async () => {

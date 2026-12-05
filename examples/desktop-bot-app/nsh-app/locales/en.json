@@ -1169,8 +1169,6 @@
   "threads.refusal.main_thread": "Main stays open.",
   "threads.refusal.message_not_found": "That message is no longer available.",
   "threads.refusal.not_forwardable": "This message can’t be forwarded.",
-  "threads.refusal.invalid_emoji": "That emoji can’t be used as a reaction.",
-  "threads.refusal.reaction_limit": "A message takes at most 8 reactions from you.",
   "threads.refusal.routine_open": "This thread belongs to a routine. Stop the routine to close it.",
   "threads.refusal.thread_budget_exhausted": "This conversation has opened as many threads and forwards as it may.",
   "threads.refusal.thread_closed": "This thread is closed. Reopen it first.",

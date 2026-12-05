@@ -1,6 +1,6 @@
 import { buildHandoffPack, type HandoffPackBudgets } from '@byok-sdk/protocol';
 import { hash, MIN_TOMBSTONE_RETENTION_MS, time, type Json } from '@byok-sdk/server/execution-core';
-import { DEFAULT_CONTEXT_TURN_LIMIT, handoffFrameBytes, handoffTurn } from './rules/context.js';
+import { DEFAULT_CONTEXT_TURN_LIMIT, handoffFrameBytes, handoffTurn, turnReactionNote } from './rules/context.js';
 import { reactionMessageKey, turnReactionRefs } from './rules/threads.js';
 import type { CollaborationState, Turn } from './model.js';
 import { refuseUnmigratedWouldDo } from './rules/autonomy.js';
@@ -83,7 +83,7 @@ function contextWindow(state: CollaborationState, limit: number, handoff: Handof
   const rows = Math.min(limit, DEFAULT_CONTEXT_TURN_LIMIT);
   for (const thread of byThread.values()) {
     const totalBytes = Math.max(handoff.totalBytes, handoff.recentBytes + handoff.earlyBytes + handoffFrameBytes(thread.turns.length));
-    const pack = buildHandoffPack(thread.turns.map(handoffTurn), { ...handoff, totalBytes });
+    const pack = buildHandoffPack(thread.turns.map(turn => handoffTurn(turn, turnReactionNote(turn, state.reactions))), { ...handoff, totalBytes });
     // `omittedTurns` counts the older turns, and a newest turn that did not fit, which an empty `recent` shows.
     const oldest = pack.omittedTurns - (pack.recent.length ? 0 : 1);
     for (const turn of thread.turns.slice(oldest)) kept.add(turn.id);
