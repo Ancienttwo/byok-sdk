@@ -516,7 +516,7 @@ function todoSnapshotListed(path, context) {
 }
 // #1030: the workspaces whose vitest.config.ts uses scripts/vitest/tmp-root.mjs.
 export const vitestTmpRootConsumers = Object.freeze([
-  'examples/basic', 'examples/byok-mcp-server', 'examples/codex-interaction-host',
+  'examples/basic', 'examples/byok-mcp-server', 'examples/codex-interaction-host', 'examples/desktop-bot-app',
   'examples/host-execution-core', 'examples/hosted-bot-collaboration', 'examples/hosted-bot-collaboration-worker',
   'examples/packaging', 'examples/service-upgrade', 'packages/bot-collaboration', 'packages/client', 'packages/cloud-dataplane', 'packages/keys', 'packages/server',
   'packages/watch-worker',

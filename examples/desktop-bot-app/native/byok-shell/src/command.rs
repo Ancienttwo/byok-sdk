@@ -2,7 +2,7 @@
 
 use std::fmt;
 use std::io::{ErrorKind, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
@@ -22,6 +22,7 @@ pub struct HostCommandSpec {
     pub prefix_args: Vec<String>,
     pub extra_env: Vec<(String, String)>,
     gate: Option<HostProcessGate>,
+    source_program: Option<PathBuf>,
 }
 
 impl HostCommandSpec {
@@ -32,6 +33,7 @@ impl HostCommandSpec {
             prefix_args: vec![bundle_path.into().to_string_lossy().into_owned()],
             extra_env: Vec::new(),
             gate: None,
+            source_program: None,
         }
     }
 
@@ -42,7 +44,17 @@ impl HostCommandSpec {
             prefix_args: Vec::new(),
             extra_env: Vec::new(),
             gate: None,
+            source_program: None,
         }
+    }
+
+    pub fn with_source_program(mut self, source_program: impl Into<PathBuf>) -> Self {
+        self.source_program = Some(source_program.into());
+        self
+    }
+
+    pub fn installation_program(&self) -> &Path {
+        self.source_program.as_deref().unwrap_or(&self.program)
     }
 
     pub fn with_process_gate(mut self, gate: HostProcessGate) -> Self {

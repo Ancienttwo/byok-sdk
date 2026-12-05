@@ -106,6 +106,17 @@ export type {
 } from './local-state-relocation.js';
 export { PolicyUnsupportedError, SteerUnsupportedError, freezeRuntimeAdapterDescriptor, isMcpHttpServerConfig, sealRuntimeOperationManifest } from './types.js';
 export {
+  startMcpLoopbackFrontHost,
+  type McpLoopbackFrontBinding,
+  type McpLoopbackFrontClaim,
+  type McpLoopbackFrontDispatch,
+  type McpLoopbackFrontHost,
+  type McpLoopbackFrontHostOptions,
+  type McpLoopbackFrontLease,
+  type McpLoopbackFrontReservation,
+  type McpLoopbackFrontReserveOptions,
+} from './mcp/loopback-fronts.js';
+export {
   startMcpLoopbackGateway,
   type McpLoopbackGateway,
   type McpLoopbackGatewayOptions,

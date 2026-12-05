@@ -340,7 +340,7 @@ fn handover_sync(
     if shell.app_version != staged.current
         || !staged
             .installer
-            .matches_host(&shell.supervisor.command_spec().program)
+            .matches_host(shell.supervisor.command_spec())
     {
         return Err(verify_failed(
             "Running Host does not match the staged update's old installation".into(),

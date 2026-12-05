@@ -128,7 +128,12 @@ readback. Images are negotiated at session open. An unauthenticated model
 read returns `{ kind: 'unauthenticated' }`. Cursor refuses Host-selected
 service tiers and fallback in phase 1.
 
-Phase 1 covers macOS and Linux with a fake Cursor CLI. Windows native
+Phase 1 covers macOS and Linux with a fake Cursor CLI. The
+[2026-12-05 pre-auth probe](researches/2026-11-30-cursor-agent-macos-arm64.md#2026-12-05-pre-auth-probe-and-shipped-cursor-fixes)
+also verified `--version`, ACP `initialize`, `CURSOR_CONFIG_DIR` and `CURSOR_DATA_DIR` isolation,
+fail-closed unauthenticated `session/new`, and owned process-tree disposal against the
+installed `2026.09.18-9a7762b` binary on macOS arm64. Cursor stays `unqualified (fake-CLI)`
+until an authenticated live model turn completes. Windows native
 `.exe` and staged-promotion `.cmd` launchers need separate qualification.
 Each execution isolates `CURSOR_CONFIG_DIR` and `CURSOR_DATA_DIR` inside the
 SDK execution scratch directory (`0o700`, stripping ambient overrides while
@@ -141,18 +146,37 @@ session directory before launch (failing closed without a sealed home). User rul
 skills, hooks, and MCP isolation flags remain false in phase 1, and CLI
 configuration governs auto-update.
 
-Only tool authorization `all` is admitted. Unexpected ACP permission
-requests are cancelled. Cursor runs shell tools in its CLI process tree.
-Reverse terminal requests cannot start an SDK-hosted process. Task-scoped
-stdio MCP servers are forwarded on
-session creation and resume when their environment is empty. Any task MCP
-credentials are refused before launch. Per-tool grants and MCP search
-remain unavailable. Blocking `cursor/create_plan` and `cursor/ask_question`
-requests receive JSON-RPC `-32601` (`Method not found`) from the ACP profile
-wrapper and fail the turn closed if it ends cleanly, even during an interrupt;
-non-blocking extension requests (`cursor/update_todos`, `cursor/task`,
-`cursor/generate_image`) receive `-32601` without failing the turn and are not
-recorded in phase 1.
+`CursorSession` builds on the shared `AcpDialect` (`AcpBaseSession` and
+`AcpTurnBuffer`). Model configuration normalizes `'auto'` to `'default'` and
+effort `'xhigh'` to `'extra-high'` before verifying native readback. Only tool
+authorization `all` is admitted. Cursor runs shell tools in its CLI process
+tree. Reverse terminal requests cannot start an SDK-hosted process.
+
+`CursorAdapter` declares `mcpLoopbackGateway: true` and
+`requiresMcpToolsetToolObservation: true`. Plain stdio task MCP servers with no
+`env` or `approveTools` are forwarded directly on session creation and resume.
+Any `McpHttpServerConfig` server, `HostReservedToolsetConfig` server with
+`env`, or server with `approveTools` is wrapped by the daemon's per-task
+`McpLoopbackGateway` (`127.0.0.1:0`, `/mcp/<256-bit-token>`), so Cursor
+receives only zero-secret `{ type: 'http', url }` capability URLs.
+`CursorAdapter` keeps its fail-closed `cursorMcpHasCredentials` check in
+`prepare()` and `start()` to reject raw unproxied `env` or `headers`. MCP
+events project `{ server, tool }`, structured `input`, and canonical
+`CallToolResult` `output` (`{ content, structuredContent? }`) via
+`mcpEventIdentities(..., 'cursor')`. MCP search remains unavailable.
+
+`CURSOR_SESSIONLESS_REPLIES` in `cursor-acp-profile.ts` intercepts all five
+ID-bearing sessionless reverse RPC requests and returns structured replies
+instead of `-32601`: `cursor/create_plan` receives `{ approved: false }`,
+`cursor/ask_question` receives `{ answers: {}, skipped: true }`, and
+`cursor/update_todos`, `cursor/task`, and `cursor/generate_image` receive `{}`.
+This avoids Cursor's `-32601` fallback that attempted to write plan files under
+`~/.cursor/plans`. Blocking `cursor/create_plan` and `cursor/ask_question`
+requests (and unexpected `session/request_permission` requests) still fail the
+turn closed if it ends cleanly, even during an interrupt. When a
+`session/request_permission` fallback offers option
+`CURSOR_ASK_QUESTION_SKIP_OPTION_ID` (`__ask_question_skip__`), `cursorSession`
+selects that skip option; all other permission requests receive `cancelled`.
 
 The SDK owns the ACP process group and observes live descendants before
 cancellation and disposal. On POSIX, Cursor can put shell tool processes
@@ -225,6 +249,12 @@ boundary cancels permission requests. V1 retains OAR's session-local appended
 persona overlay and cleanup; v2 refuses Agent-memory readers before execution
 because that appended instruction channel is unavailable. Task-scoped Host MCP
 servers are passed through ACP on each open, including resume and model fallback.
+`OpenCodeAdapter` declares `mcpLoopbackGateway: true` and
+`requiresMcpToolsetToolObservation: true`. Its session builds on shared
+`AcpDialect` (`AcpBaseSession` and `AcpProjection`) and resolves admitted
+`<server>_<tool>` and `mcp__<server>__<tool>` calls via
+`mcpEventIdentities(..., 'opencode')`, projecting `{ server, tool }`,
+structured `input`, and canonical `CallToolResult` `output`.
 The loopback contract exercised a tool call and task isolation on OpenCode 1.19.5
 and 2.3.0 on macOS arm64 and Windows x64; see the [qualification evidence](researches/2026-11-13-opencode-2.3.0-qualification.md). Native user MCP remains inherited.
 V2 `execute` calls remain opaque without a proven
@@ -308,12 +338,45 @@ second registry.
   structured question IDs only, keeps `approvalPolicy: never` and refuses
   approval requests; Grok answers every permission request `cancelled`; dsh has
   no client for them, see the dsh section; Pi has none.
-- MCP identity on tool events (`tool_use.mcp`, `tool_result.mcp`): Claude sets
-  it for task toolset servers from its own `mcp_status` answer; Codex from the
-  native `mcpToolCall` `server` and `tool`, for every server it runs, SDK
-  helpers included; Pi by exact observed name, on the ordinary, prepared and
-  durable lanes. Grok does not set it: ACP `tool_call` defines no MCP server
-  field, and live Grok evidence is pending (#633).
+- Per-task loopback MCP gateway (`mcpLoopbackGateway: true`): all eight bundled
+  adapters (`pi`, `claude`, `codex`, `agy`, `cursor`, `grok`, `opencode`, and
+  `dsh`) declare `mcpLoopbackGateway: true`. For ordinary tasks, the daemon
+  wraps `McpHttpServerConfig` servers, `HostReservedToolsetConfig` stdio
+  servers with `env`, and servers carrying `approveTools` on runtimes without
+  native `mcpToolApprovals: true` behind a per-task `McpLoopbackGateway`
+  (`127.0.0.1:0`, `/mcp/<256-bit-token>`). The CLI receives only zero-secret
+  `{ type: 'http', url }` capability URLs. The gateway injects upstream `env`
+  and `headers` in-process, enforces `approveTools` on both `tools/list` and
+  `tools/call` (`-32602` on unapproved calls), applies bounded `<= 16 MiB`
+  Gemini JSON Schema normalization on `agy`, and aborts in-flight calls with
+  `CREDENTIAL_ENDED` on revocation or teardown. Custom adapters lacking
+  `mcpLoopbackGateway: true` decline HTTP MCP offers before claim.
+- Shared `AcpDialect`: `AcpProjection`, `AcpBaseSession`,
+  `verifyAdapterDetection`, and `startSessionWithCleanup`
+  (`packages/client/src/adapters/acp-dialect.ts`) unify ACP and OAR projection,
+  verified detection reuse, owned process-tree disposal, interrupt settlement,
+  and startup and scratch cleanup across `agy`, `OpenCode`, `Cursor`, `Grok`, and
+  `dsh`.
+- MCP identity and `CallToolResult` projection across all eight bundled
+  adapters (`tool_use.mcp`, `tool_use.input`, `tool_result.mcp`,
+  `tool_result.output`):
+  - `Pi` (ordinary, prepared, and durable lanes), `agy` (`mcp_<server>_<tool>`),
+    `Cursor` (`mcp_<server>_<tool>` and `mcp__<server>__<tool>`), `Grok`
+    (`<server>__<tool>`, `mcp__<server>__<tool>`, and explicit
+    `use_tool` and `CallMcpTool` `{ server, tool }` envelopes via
+    `resolveAdmittedMcpIdentity`), `OpenCode` (`<server>_<tool>` and
+    `mcp__<server>__<tool>`), and `dsh` (`mcp__<server>__<tool>`) declare
+    `requiresMcpToolsetToolObservation: true` and match exact admitted names
+    via `mcpEventIdentities` (nullifying ambiguous flattened collisions, never
+    splitting arbitrary labels).
+  - `Claude` resolves exact identities from its `mcp_status` answer (matching
+    configured stdio `command` and `args` or HTTP `url`) without an admission probe.
+  - `Codex` projects native `mcpToolCall` `server` and `tool` for every server
+    it runs, SDK helpers included.
+  - All eight bundled adapters project MCP `tool_result.output` through
+    `mcpCallToolResultOutput` into the canonical `CallToolResult` envelope
+    `{ content, structuredContent? }`, preserving `snapshotRef` payloads in
+    `readTaskMcpObservations`.
 - Trajectory evidence: only ordinary Pi declares `event-stream`, and Pi with
   `durableLane: true` does not; Claude and Codex records are `unknown`.
 - Process tree (POSIX): disposal ends a runtime's tool processes in process
@@ -1203,14 +1266,21 @@ dependency.
   cancelled and calls no model, so the task fails as semantic and
   non-retryable unless the SDK asked for the cancel. A `reject_once` answer
   ends the turn the same way. The SDK adds no second permission layer.
-- MCP toolsets: task stdio servers go in the ACP `mcpServers` of
-  `session/new` and `session/resume`.
+- MCP toolsets: `GrokAdapter` declares `mcpLoopbackGateway: true` and
+  `requiresMcpToolsetToolObservation: true`, and builds its session on
+  `AcpBaseSession`. Task stdio servers and zero-secret loopback HTTP gateway
+  URLs go in the ACP `mcpServers` of `session/new` and `session/resume`.
 - Closing reply: Grok streams text. The adapter emits one `progress` event per
   text run; a tool call or the turn end closes a run. The daemon publishes the
   last run as the closing reply when Grok does not call `send_agent_message`.
   Sub-agent sessions produce no events for the parent.
-- Tool input: `tool_use.input` is the native `rawInput` object of the opening
-  `tool_call` frame. When that is not an object, `input` is left out.
+- Tool input and MCP projection: `tool_use.input` is the native `rawInput`
+  object of the opening `tool_call` frame (or unwrapped `rawInput.arguments`
+  for admitted `use_tool` and `CallMcpTool` calls). When that is not an object,
+  `input` is left out. Admitted MCP calls carry `mcp: { server, tool }` via
+  `mcpEventIdentities(..., 'grok')` or `resolveAdmittedMcpIdentity`, and unwrap
+  `rawOutput.type === 'MCP'` (`OkayOutput` or `Error`) into canonical
+  `CallToolResult` `tool_result.output`.
 - Resume: ACP `session/resume` with the exact id. Its answer carries no id, so
   the resumed identity is the requested one by construction; the conformance
   identity-drift case does not apply. A missing session fails closed.
@@ -1327,8 +1397,11 @@ and `@agentclientprotocol/sdk` does not load. It runs on the custom-harness path
 - Working directory: the process starts in the execution scratch directory,
   so dsh never loads a workspace `.env`. The workspace, realpath-resolved, is
   the session `cwd`. `TMPDIR` is the execution scratch too.
-- Host toolsets: dsh takes stdio entries with `command`, `args` and `env`,
-  and `type: 'http'` entries with `url` and `headers`. OAR sends them over the
+- Host toolsets: `DshAdapter` declares `mcpLoopbackGateway: true` and
+  `requiresMcpToolsetToolObservation: true`, and builds its session on
+  `AcpBaseSession`. dsh takes stdio entries with `command`, `args` and `env`,
+  and `type: 'http'` entries with `url` and `headers` (including zero-secret
+  loopback gateway URLs). OAR sends them over the
   bridge stdin after the bridge is ready, and the bridge mounts each MCP
   client in memory and checks it is active before the session opens; none
   reaches the launch patch, argv or the dsh process environment. A mount that
@@ -1343,6 +1416,9 @@ and `@agentclientprotocol/sdk` does not load. It runs on the custom-harness path
   characters, even when its name contains TOKEN or SECRET, unless it is inside
   a header or URL of eight or more characters. A name outside `[A-Za-z0-9_-]{1,32}` is declined
   before claim, without a retry. Entries are sent again on every resume.
+  Admitted MCP calls matching `mcpEventIdentities` (`mcp__<server>__<tool>`)
+  project `mcp: { server, tool }`, parsed `input`, and canonical
+  `CallToolResult` `tool_result.output`.
 - Permissions: `sandbox` selects `DSH_PERMISSION_MODE`. The default,
   `danger-full-access`, pairs with dsh approval `never`. `workspace-write` and
   `read-only` keep dsh's OS sandbox (seatbelt on macOS, bwrap or landlock on
@@ -1448,14 +1524,18 @@ with `runtime_not_configured`, and refuses to run, list models or read usage
   switches to a stored Google login when one exists is not verified, and the
   APPDATA redirection does not affect Windows Credential Manager. Whether agy
   reads the macOS keychain was not checked, and the SDK does not isolate it.
-- Host toolsets: agy requires MCP tool observation during admission, so tool
-  events and authorization rules can identify the server and tool. Observation
-  failures decline the offer before claim. agy rejects Host toolset entries
-  carrying `env` or `headers`; a Host that configures env for its own server
-  cannot run it under agy. agy
-  persists session MCP entries in its conversation database; upstream found env
-  and header values there in plain text after close (botiverse/oar#392). Treat
-  `args` the same way: do not put tokens in `args`.
+- Host toolsets: `AgyAdapter` declares `mcpLoopbackGateway: true` and
+  `requiresMcpToolsetToolObservation: true`, and builds on shared `AcpDialect`
+  (`AcpProjection` and `AcpBaseSession`). Pre-admission observation lets tool
+  events and authorization rules identify the server and tool; observation
+  failures decline the offer before claim. For ordinary tasks, the daemon
+  proxies `McpHttpServerConfig` servers, `HostReservedToolsetConfig` servers
+  carrying `env`, and servers carrying `approveTools` through the per-task
+  `McpLoopbackGateway` with `schemaDialect: 'gemini'`
+  (`normalizeMcpToolSchemaForGemini`, capped at 16 MiB). agy receives only
+  zero-secret `{ type: 'http', url }` capability URLs, keeping upstream secrets
+  out of agy's persisted conversation database (botiverse/oar#392). Still never
+  put tokens in plain stdio `args`.
 - Instructions: a writer runs in the Agent home, where agy reads `AGENTS.md`
   itself, so nothing is appended. A `memory-reader` runs in
   `.byok/runs/<task>`, which agy does not read from, so the persona is

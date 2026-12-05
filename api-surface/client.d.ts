@@ -306,6 +306,14 @@
 //   ManagedRuntimeId -> dist/adapters/managed-runtime-path.d.ts
 //   McpGatewaySchemaDialect -> dist/mcp/loopback-gateway.d.ts
 //   McpHttpServerConfig -> dist/types.d.ts
+//   McpLoopbackFrontBinding -> dist/mcp/loopback-fronts.d.ts
+//   McpLoopbackFrontClaim -> dist/mcp/loopback-fronts.d.ts
+//   McpLoopbackFrontDispatch -> dist/mcp/loopback-fronts.d.ts
+//   McpLoopbackFrontHost -> dist/mcp/loopback-fronts.d.ts
+//   McpLoopbackFrontHostOptions -> dist/mcp/loopback-fronts.d.ts
+//   McpLoopbackFrontLease -> dist/mcp/loopback-fronts.d.ts
+//   McpLoopbackFrontReservation -> dist/mcp/loopback-fronts.d.ts
+//   McpLoopbackFrontReserveOptions -> dist/mcp/loopback-fronts.d.ts
 //   McpLoopbackGateway -> dist/mcp/loopback-gateway.d.ts
 //   McpLoopbackGatewayOptions -> dist/mcp/loopback-gateway.d.ts
 //   McpLoopbackGatewayUpstream -> dist/mcp/loopback-gateway.d.ts
@@ -650,6 +658,7 @@
 //   serviceEnvironmentStatus -> dist/login-shell-environment.d.ts
 //   skillPacksRoot -> dist/daemon/skill-pack-installer.d.ts
 //   stableAgentHomeOwnerId -> dist/agent-home.d.ts
+//   startMcpLoopbackFrontHost -> dist/mcp/loopback-fronts.d.ts
 //   startMcpLoopbackGateway -> dist/mcp/loopback-gateway.d.ts
 //   suggestedRuntimeVersions -> dist/runtime/oar-suggested-versions.d.ts
 //   uninstallManagedRuntime -> dist/lifecycle/runtime-installation.d.ts
@@ -4567,6 +4576,7 @@ export type { AgentHomeAccessMode } from './agent-home-readers.js';
 export { localStateRelocation, LocalStateRelocationError, LocalStateRelocationBusyError, LocalStateRelocationIntegrityError, } from './local-state-relocation.js';
 export type { LocalStateRelocationInput, LocalStateRelocationLease, } from './local-state-relocation.js';
 export { PolicyUnsupportedError, SteerUnsupportedError, freezeRuntimeAdapterDescriptor, isMcpHttpServerConfig, sealRuntimeOperationManifest } from './types.js';
+export { startMcpLoopbackFrontHost, type McpLoopbackFrontBinding, type McpLoopbackFrontClaim, type McpLoopbackFrontDispatch, type McpLoopbackFrontHost, type McpLoopbackFrontHostOptions, type McpLoopbackFrontLease, type McpLoopbackFrontReservation, type McpLoopbackFrontReserveOptions, } from './mcp/loopback-fronts.js';
 export { startMcpLoopbackGateway, type McpLoopbackGateway, type McpLoopbackGatewayOptions, type McpLoopbackGatewayUpstream, type McpGatewaySchemaDialect, } from './mcp/loopback-gateway.js';
 export { MCP_SCHEMA_NORMALIZE_MAX_BYTES, normalizeMcpToolSchemaForGemini, } from './mcp/schema-normalizer.js';
 export { resolveLocalAgentReleaseIdentity } from './release-identity.js';
@@ -5618,10 +5628,52 @@ export interface McpHttpServerSpec {
 export type McpServerSpec = McpStdioServerSpec | McpHttpServerSpec;
 // ==== @byok-sdk/client dist/mcp/frame-limit.d.ts ====
 export declare const MCP_MAX_FRAME_BYTES = 1048576;
+// ==== @byok-sdk/client dist/mcp/loopback-fronts.d.ts ====
+import { type IncomingMessage, type ServerResponse } from 'node:http';
+export type McpLoopbackFrontDispatch = (request: IncomingMessage, response: ServerResponse) => void | Promise<void>;
+export interface McpLoopbackFrontHostOptions {
+    readonly defaultHandoffTimeoutMs?: number;
+    readonly defaultMaxPendingRequests?: number;
+}
+export interface McpLoopbackFrontReserveOptions {
+    readonly handoffTimeoutMs?: number;
+    readonly maxPendingRequests?: number;
+}
+export interface McpLoopbackFrontReservation {
+    readonly frontId: string;
+    readonly url: string;
+    readonly claimSecret: string;
+}
+export interface McpLoopbackFrontClaim {
+    readonly frontId: string;
+    readonly claimSecret: string;
+    readonly dispatch: McpLoopbackFrontDispatch;
+}
+export interface McpLoopbackFrontLease {
+    readonly frontId: string;
+    readonly url: string;
+    detach(): void;
+    revoke(): void;
+}
+export interface McpLoopbackFrontBinding {
+    readonly host: McpLoopbackFrontHost;
+    readonly frontId: string;
+    readonly claimSecret: string;
+}
+export interface McpLoopbackFrontHost {
+    readonly port: number;
+    readonly origin: string;
+    reserve(options?: McpLoopbackFrontReserveOptions): McpLoopbackFrontReservation;
+    claim(input: McpLoopbackFrontClaim): McpLoopbackFrontLease;
+    revoke(frontId: string, claimSecret: string): void;
+    close(): Promise<void>;
+}
+export declare function startMcpLoopbackFrontHost(options?: McpLoopbackFrontHostOptions): Promise<McpLoopbackFrontHost>;
 // ==== @byok-sdk/client dist/mcp/loopback-gateway.d.ts ====
 import { type McpServerToolDefinition, type McpServerToolHandler } from '../mcp-server/index.js';
 import type { McpHttpServerConfig } from '../types.js';
 import { type McpServerSpec } from './client.js';
+import type { McpLoopbackFrontBinding } from './loopback-fronts.js';
 export type McpGatewaySchemaDialect = 'preserve' | 'gemini';
 export type McpLoopbackGatewayUpstream = {
     readonly kind?: 'spec';
@@ -5641,6 +5693,7 @@ export type McpLoopbackGatewayUpstream = {
 };
 export interface McpLoopbackGatewayOptions {
     readonly servers: Readonly<Record<string, McpLoopbackGatewayUpstream>>;
+    readonly fronts?: Readonly<Record<string, McpLoopbackFrontBinding>>;
     readonly baseEnv?: Readonly<Record<string, string>>;
     readonly schemaDialect?: McpGatewaySchemaDialect;
     readonly maxBodyBytes?: number;
@@ -5649,7 +5702,9 @@ export interface McpLoopbackGateway {
     readonly port: number;
     readonly servers: Readonly<Record<string, McpHttpServerConfig>>;
     revokeServer(name: string): Promise<void>;
-    close(): Promise<void>;
+    close(options?: {
+        readonly preserveFronts?: boolean;
+    }): Promise<void>;
 }
 export declare function startMcpLoopbackGateway(options: McpLoopbackGatewayOptions): Promise<McpLoopbackGateway>;
 // ==== @byok-sdk/client dist/mcp/observation.d.ts ====

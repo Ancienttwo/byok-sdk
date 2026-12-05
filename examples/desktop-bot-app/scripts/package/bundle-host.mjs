@@ -21,6 +21,7 @@ import postject from 'postject';
 import { PI_PACKAGE_NAME, sdkNativeAssetTargets, sdkPackagingAssetLayout } from '@byok-sdk/client';
 import { byokSdkPackaging, copySdkPackagingAssets, sdkBundleImportMetaExemptions } from '@byok-sdk/client/packaging';
 import { licenseInventory } from './license-gate.mjs';
+import { rewriteMachoLcUuidFile } from './macho-uuid.mjs';
 import { watchTemplateDefine } from './watch-template.mjs';
 
 const SEA_FUSE = 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2';
@@ -126,7 +127,11 @@ async function injectSea(bundle, work, executable) {
   await postject.inject(executable, 'NODE_SEA_BLOB', readFileSync(blob),
     { sentinelFuse: SEA_FUSE, ...(process.platform === 'darwin' ? { machoSegmentName: 'NODE_SEA' } : {}) });
   // Packaging re-signs it inside the app; the ad-hoc signature lets it run before that.
-  if (process.platform === 'darwin') execFileSync('codesign', ['--sign', '-', executable]);
+  if (process.platform === 'darwin') {
+    const { id: bundleId } = JSON.parse(readFileSync(new URL('../../nsh-app/nsh.json', import.meta.url), 'utf8'));
+    rewriteMachoLcUuidFile(executable, { bundleId, executableName: path.basename(executable) });
+    execFileSync('codesign', ['--sign', '-', executable]);
+  }
 }
 
 /**
