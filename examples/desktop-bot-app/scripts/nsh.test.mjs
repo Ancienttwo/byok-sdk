@@ -678,7 +678,7 @@ test('readPinnedRustToolchain parses adapter toolchain channel and fails closed 
   }
 });
 
-test('desktop CI workflow runs the full 3-OS S2.5 NSH verification and test lane', () => {
+test('desktop CI workflow runs the full 3-OS S2.5 NSH verification and test lanes', () => {
   const workflow = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const desktop = workflow.split('\n  desktop:\n')[1]?.split('\n  ci-required:\n')[0];
   assert.ok(desktop, 'desktop job must exist before ci-required in ci.yml');
@@ -703,8 +703,22 @@ test('desktop CI workflow runs the full 3-OS S2.5 NSH verification and test lane
   );
   const saveStep = stepSections[saveIdx];
   assert.match(saveStep, /uses:\s*actions\/cache\/save@[0-9a-f]{40}/);
-  assert.match(saveStep, /if:\s*steps\.nsh-cli-cache\.outputs\.cache-hit != 'true'/);
+  assert.match(saveStep, /if:.*steps\.nsh-cli-cache\.outputs\.cache-hit != 'true'/);
   assert.match(saveStep, /path:\s*_ops\/nsh-pinned\/\$\{\{\s*steps\.nsh-pin\.outputs\.commit\s*\}\}/);
+
+  // Each OS runs the app, package and nsh-test lanes in parallel; each NSH lane keeps its own target cache.
+  assert.match(desktop, /\n\s+lane: \[app, package, nsh-test\]\n/);
+  const targetRestoreIdx = indexOfStep('Restore the NSH Rust target cache');
+  const targetSaveIdx = indexOfStep('Save the NSH Rust target cache');
+  const firstBuildIdx = stepSections.findIndex(section => /nsh\.mjs (?:check|test)\b/.test(section));
+  assert.ok(targetRestoreIdx > ensureIdx && targetRestoreIdx < firstBuildIdx && targetSaveIdx === stepSections.length - 1,
+    'the target cache is restored before the first NSH build and saved as the last step');
+  assert.match(stepSections[targetRestoreIdx], /path:\s*examples\/desktop-bot-app\/nsh-app\/target\n[\s\S]*key:\s*nsh-target-\$\{\{\s*matrix\.lane\s*\}\}-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*runner\.arch\s*\}\}-\$\{\{\s*steps\.nsh-pin\.outputs\.commit\s*\}\}-/);
+  assert.match(stepSections[targetSaveIdx], /if:.*!cancelled\(\).*steps\.nsh-target-cache\.outputs\.cache-hit != 'true'/);
+  const laneOf = name => stepSections[indexOfStep(name)].match(/^\s*if: (?:\$\{\{ )?matrix\.lane == '([a-z-]+)'/m)?.[1];
+  assert.equal(laneOf('NSH check, release build, and capability/bundle gates'), 'package');
+  assert.equal(laneOf('NSH headless tests (QuickJS + Keys + 30-vector model-route parity)'), 'nsh-test');
+  assert.equal(laneOf('Verify single pinned NSH crate provenance (adapter and generated runner)'), 'package');
 
   for (const requiredCmd of [
     'node examples/desktop-bot-app/scripts/nsh.mjs ensure',
