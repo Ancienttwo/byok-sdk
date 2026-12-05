@@ -3,7 +3,7 @@ import { hash, project, type LedgerState } from '@byok-sdk/server/execution-core
 import { stateOf, type Card } from './model.js';
 import { intentRows } from './delegation.js';
 import { closeThread } from './rules/thread-actions.js';
-import { applyWatchCard, WATCH_TOPOLOGY_UNSUPPORTED, type WatchContext, type WatchFacts } from './rules/watches.js';
+import { applyWatchCard, isWatchAction, WATCH_TOPOLOGY_UNSUPPORTED, type WatchContext, type WatchFacts } from './rules/watches.js';
 
 /**
  * The Host side of watches (ADR-059) for a Topology L Host. The Host owns the Worker binding: it reads the inbox outbound with
@@ -19,6 +19,11 @@ export interface WatchOptions {
    */
   facts(): WatchFacts;
   /**
+   * The Host's own confirmable actions that use the Cloudflare connection, such as a data-secret write. A Bot outside
+   * `facts().bots` is offered none of them. Each must be a branch the Host's offer can declare, never a `watch_*` one.
+   */
+  hostBranches: readonly string[];
+  /**
    * One dry run on the bound Worker (`WatchInboxReader.dryRun`) for a `watch_create` or `watch_update` proposal (D9). A
    * rejection with a `code` records `watch_dry_run_failed:<code>`; one without records `watch_dry_run_failed:watch_unreachable`.
    */
@@ -29,16 +34,19 @@ export interface WatchOptions {
 /** The checked options. */
 export function watchOptions(options: WatchOptions): WatchOptions {
   checkWatchCatalog(options.catalog);
+  if (!Array.isArray(options.hostBranches) || options.hostBranches.some(action => typeof action !== 'string' || isWatchAction(action))) {
+    throw new Error('Watch hostBranches are Host action names, never watch_* branches');
+  }
   const timeout = options.dryRunTimeoutMs ?? 30_000;
   if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 2_147_483_647) throw new Error('Invalid watch dry run timeout');
-  return { ...options, catalog: structuredClone(options.catalog), dryRunTimeoutMs: timeout };
+  return { ...options, catalog: structuredClone(options.catalog), hostBranches: [...options.hostBranches], dryRunTimeoutMs: timeout };
 }
 /** The context of one read: the catalog with the facts of this moment. */
 export function watchContext(options: WatchOptions | undefined): WatchContext | undefined {
   if (!options) return undefined;
   const facts = options.facts();
   if (facts.connection === 'unsupported') throw new Error(`${WATCH_TOPOLOGY_UNSUPPORTED}: a Topology L Host never reports the connection unsupported`);
-  return { ...facts, catalog: options.catalog };
+  return { ...facts, catalog: options.catalog, hostBranches: options.hostBranches };
 }
 
 /**

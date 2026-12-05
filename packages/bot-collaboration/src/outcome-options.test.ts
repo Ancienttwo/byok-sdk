@@ -81,7 +81,7 @@ it('offers confirmable_action without Host branches only with the watch branches
   const offer = outcomeOffer({ actions: { turn: ['ask_user', 'confirmable_action'] }, confirmable: [] });
   const catalog: WatchCatalog = [{ id: 'fx', label: 'USD/HKD', unit: 'HKD', params: {}, cadence: '1m', secrets: [],
     calendar: { tz: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] } }];
-  const schema = (connection: 'connected' | 'none') => outcomeSchema('main', stateOf({}), undefined, ['default'], [], offer, { connection, secrets: {}, catalog });
+  const schema = (connection: 'connected' | 'none') => outcomeSchema('main', stateOf({}), undefined, ['default'], [], offer, { connection, secrets: {}, bots: ['main'], catalog, hostBranches: [] });
   expect(keys(schema('none'))).toEqual(['ask_user']);
   expect(keys(schema('connected'))).toEqual(['ask_user', 'confirmable_action']);
   expect(JSON.stringify(schema('connected').properties!.confirmable_action)).toContain('"watch_create"');

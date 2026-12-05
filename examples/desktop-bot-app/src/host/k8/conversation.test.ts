@@ -808,13 +808,19 @@ it.each([
   ['a v8 store, the last one without external-operation screenshots or Bot resources', async (file: string) => {
     HostStore.open(file).close();
     const old = new DatabaseSync(file);
-    old.exec(`PRAGMA journal_mode = DELETE; DROP TABLE effect_shots; DROP TABLE bot_resources; UPDATE meta SET value = 8 WHERE key = 'schema';`);
+    old.exec(`PRAGMA journal_mode = DELETE; DROP TABLE effect_shots; DROP TABLE bot_connectors; DROP TABLE bot_resources; UPDATE meta SET value = 8 WHERE key = 'schema';`);
     old.close();
   }],
   ['a v9 store, the last one without Bot resources', async (file: string) => {
     HostStore.open(file).close();
     const old = new DatabaseSync(file);
-    old.exec(`PRAGMA journal_mode = DELETE; DROP TABLE bot_resources; UPDATE meta SET value = 9 WHERE key = 'schema';`);
+    old.exec(`PRAGMA journal_mode = DELETE; DROP TABLE bot_connectors; DROP TABLE bot_resources; UPDATE meta SET value = 9 WHERE key = 'schema';`);
+    old.close();
+  }],
+  ['a v10 store, the last one without Bot connector switches', async (file: string) => {
+    HostStore.open(file).close();
+    const old = new DatabaseSync(file);
+    old.exec(`PRAGMA journal_mode = DELETE; DROP TABLE bot_connectors; UPDATE meta SET value = 10 WHERE key = 'schema';`);
     old.close();
   }],
 ])('refuses %s with a start-fresh reason and leaves it unchanged', async (_label, write) => {
@@ -823,7 +829,7 @@ it.each([
     const file = path.join(root, 'store.sqlite');
     await write(file);
     const before = await readFile(file);
-    expect(() => HostStore.open(file)).toThrow(/reads only schema 10\. Start fresh/);
+    expect(() => HostStore.open(file)).toThrow(/reads only schema 11\. Start fresh/);
     expect(await readFile(file)).toEqual(before);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -839,15 +845,15 @@ it('refuses a newer committed WAL schema without checkpointing it', async () => 
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 11 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 12 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, file]);
     const version = (db: DatabaseSync) => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-    expect(readSqliteFileUnchanged(file, version)).toBe(10);
+    expect(readSqliteFileUnchanged(file, version)).toBe(11);
     const wal = `${file}-wal`;
     const mainBefore = await readFile(file);
     const walBefore = await readFile(wal);
-    expect(() => HostStore.open(file)).toThrow(/schema 11/);
+    expect(() => HostStore.open(file)).toThrow(/schema 12/);
     expect(await readFile(file)).toEqual(mainBefore);
     expect(await readFile(wal)).toEqual(walBefore);
   } finally {
@@ -865,7 +871,7 @@ it.each([
   ['a future Host store', (file: string) => {
     HostStore.open(file).close();
     const next = new DatabaseSync(file);
-    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 11 WHERE key = 'schema';`);
+    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 12 WHERE key = 'schema';`);
     next.close();
   }],
   // `_` is a LIKE wildcard: NOT LIKE 'sqlite_%' would count this file as new (#2318).
@@ -982,7 +988,7 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
 
   async function watchOf() {
     const watchId = 'a'.repeat(64), threadId = watchThreadId(WRITER.id, watchId);
-    const facts: WatchFacts = { connection: 'connected', secrets: {}, status: { readAt: 1_800_000_000_000, watches: [{
+    const facts: WatchFacts = { connection: 'connected', secrets: {}, bots: [WRITER.id], status: { readAt: 1_800_000_000_000, watches: [{
       watchId, version: 1, state: 'active', health: 'ok', lastCheckedAt: 1_799_999_940_000, nextCheckAt: 1_800_000_060_000,
       lastValue: 8, lastAsOf: 1_799_999_940_000, lastError: null, pendingHits: 0,
     }] } };
@@ -999,7 +1005,7 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
       models: { default: execution }, dreaming: false, readOnlyToolsets: [], effects: noEffects, timeZones: ['UTC'], watches: {
         options: { catalog: [{ id: 'fx', label: 'USD/HKD', unit: 'HKD', params: {}, cadence: '1m', secrets: [],
           calendar: { tz: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] } }],
-          facts: watchFacts, dryRun: async () => { throw new Error('No watch proposal'); } },
+          facts: watchFacts, hostBranches: [], dryRun: async () => { throw new Error('No watch proposal'); } },
         connected: () => true, confirmable: () => [], connector: () => () => false,
       } });
     onTestFinished(async () => { await conversation.close(); await server.close(); store.close(); await rm(root, { recursive: true, force: true }); });

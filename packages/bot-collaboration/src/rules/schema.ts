@@ -7,7 +7,7 @@ import type { Autonomy } from './autonomy.js';
 import { openDelegations, type DelegationView } from './delegation.js';
 import { RUN_DEADLINE_MAX_MS, RUN_DEADLINE_MIN_MS } from './cards.js';
 import { forwardRefs, forwardTargets, NEW_THREADS, reactRefs, type Thread } from './threads.js';
-import { isWatchAction, WATCH_RUN_DEADLINE_MS, watchBranches, type WatchConnection, type WatchContext, type WatchesState } from './watches.js';
+import { botWatchContext, isWatchAction, WATCH_RUN_DEADLINE_MS, watchBranches, type WatchConnection, type WatchContext, type WatchesState } from './watches.js';
 
 /**
  * The frozen Bot Turn prompts and result schema as pure rules (#739 D1). The functions read only the
@@ -298,7 +298,7 @@ function reactFragment(state: ContextState, turn: Turn | undefined, allowedTurnI
 }
 /**
  * `routines` are the Bot routine views of the K4 routine rows. `watch` is the Host's watch context: while connected, it adds
- * the `watch_*` branches (ADR-059 D9). A `watch` Turn gets only `ask_user` and `status_note` (D7). `choices` are the Bot's
+ * the `watch_*` branches (ADR-059 D9) for a Bot in `watch.bots`, and drops `watch.hostBranches` for any other Bot. A `watch` Turn gets only `ask_user` and `status_note` (D7). `choices` are the Bot's
  * draft choices (ADR-058 D2), checked by `applyDraftChoices`. Absent: each draft keeps its static enums.
  */
 export function outcomeSchema(botId: string, state: ContextState, turn?: Turn, models: readonly string[] = ['default'], routines: readonly ContextRoutine[] = [],
@@ -306,7 +306,10 @@ export function outcomeSchema(botId: string, state: ContextState, turn?: Turn, m
   const owned = routines.filter(r => r.owner === botId && r.lifecycle !== 'completed'), ids = owned.map(r => r.id);
   const updatable = owned.filter(r => !r.definition?.sealed).map(r => r.id);
   const timeZones = (offer?.timeZones ?? DEFAULT_TIME_ZONES) as unknown as NonEmptyIds;
-  const confirmable = [...choices ? applyDraftChoices(offer, choices) : offer?.confirmable ?? DEFAULT_CONFIRMABLE, ...watchBranches(state, botId, watch, turn)];
+  // A Bot the owner has not let use watches gets neither K8's watch branches nor the Host's own Cloudflare branches.
+  const own = botWatchContext(watch, botId, turn);
+  const offered = choices ? applyDraftChoices(offer, choices) : offer?.confirmable ?? DEFAULT_CONFIRMABLE;
+  const confirmable = [...watch && !own ? offered.filter(spec => !watch.hostBranches.includes(spec.action)) : offered, ...watchBranches(state, botId, own, turn)];
   if (confirmable.length > CONFIRMABLE_MAX) throw new Error(`An offer with its watch branches has at most ${CONFIRMABLE_MAX} confirmable actions`);
   // ADR-059 D7: a hit Turn only replies and asks, whatever the offer allows. Its data can never drive an effect.
   const fragments: BotTurnOutcomeFragments = turn?.source === 'watch' ? allow({ ask_user: f.askUser() }, offer?.actions?.turn) : turn?.source === 'room_slot' ? (() => {

@@ -671,7 +671,7 @@ describe('desktop Host composition', () => {
       adapters.mockRestore();
       input.mockRestore();
     }
-    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(10);
+    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(11);
   });
 
   it('reopens a retained transcript and carries only the selected Bot toolsets into frozen executions', { timeout: 60_000 }, async () => {
@@ -701,7 +701,7 @@ describe('desktop Host composition', () => {
       expect(readSqliteFileUnchanged(file, db => ({
         schema: db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value,
         bots: db.prepare(`SELECT toolsets, skills FROM bots ORDER BY id`).all(),
-      }))).toEqual({ schema: 10, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
+      }))).toEqual({ schema: 11, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
 
       const toolset = { mcpServers: { docs: exitingServer } };
       const empty = await first['settings.toolsets'](undefined);
@@ -815,7 +815,7 @@ describe('desktop Host composition', () => {
       expect(view.bots.find(bot => bot.id === writer.id)).toMatchObject(writer);
       transcript = view.thread!.items;
       expect(transcript).toMatchObject([{ kind: 'input', text: 'A question from the seeded transcript.' }, { kind: 'reply', text: 'An answer from the seeded transcript.' }]);
-      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(10);
+      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(11);
       const { revision } = await first.client.call('settings.skills', undefined);
       const added = await first.client.call('settings.addSkillFolder', { id: 'review', path: folder, expectedRevision: revision });
       if (!added.ok) throw new Error(added.message);
@@ -1058,7 +1058,7 @@ describe('desktop Host composition', () => {
     const olderBefore = await hostFiles(dir);
     expect(inspectHostStore(file)).toMatchObject({
       store: 'host-store', verdict: 'new-path-repair', code: 'host_store_schema_unsupported',
-      reason: expect.stringMatching(/schema 6; this Host reads only schema 10\. Start fresh/),
+      reason: expect.stringMatching(/schema 6; this Host reads only schema 11\. Start fresh/),
     });
     expect(await hostFiles(dir)).toEqual(olderBefore);
 
@@ -1069,14 +1069,14 @@ describe('desktop Host composition', () => {
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 11 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 12 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, walFile]);
-    expect(readSqliteFileUnchanged(walFile, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(10);
+    expect(readSqliteFileUnchanged(walFile, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(11);
     const walBefore = await hostFiles(walDir);
     expect(inspectHostStore(walFile)).toMatchObject({
       store: 'host-store', verdict: 'rejected', code: 'host_store_schema_unsupported',
-      reason: expect.stringMatching(/schema 11; this Host reads only schema 10/),
+      reason: expect.stringMatching(/schema 12; this Host reads only schema 11/),
     });
     expect(await hostFiles(walDir)).toEqual(walBefore);
 
@@ -1110,7 +1110,7 @@ describe('desktop Host composition', () => {
     const stopped = await stoppedState(options());
     expect(stopped).toMatchObject({
       state: 'stopped', pid: process.pid, storeRefused: true,
-      reason: expect.stringMatching(/^Store host-store at .* is new-path-repair \(host_store_schema_unsupported\): Host store .* has schema 6; this Host reads only schema 10\. Start fresh/),
+      reason: expect.stringMatching(/^Store host-store at .* is new-path-repair \(host_store_schema_unsupported\): Host store .* has schema 6; this Host reads only schema 11\. Start fresh/),
     });
     expect(await hostFiles(hostDir)).toEqual(before);
     await expect(stat(path.join(root, 'store'))).rejects.toMatchObject({ code: 'ENOENT' });

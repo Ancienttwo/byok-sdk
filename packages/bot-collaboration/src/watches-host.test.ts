@@ -28,7 +28,7 @@ let facts: WatchFacts;
 afterEach(async () => { await bot?.close(); await fixture?.close(); vi.restoreAllMocks(); });
 
 async function setup(rest: Partial<BotOptions> = {}, dryRun = vi.fn(async (_config: WatchConfig) => DRY_RUN)) {
-  facts = { connection: 'connected', secrets: { QUOTE_KEY: 'in_worker' } };
+  facts = { connection: 'connected', secrets: { QUOTE_KEY: 'in_worker' }, bots: ['main'] };
   fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions, consume: (wake, signal) => bot.consume(wake, signal),
     agentMessage: { consume: async () => ({ outcome: 'accepted' }) } });
   const base = template(fixture.deviceId);
@@ -36,7 +36,7 @@ async function setup(rest: Partial<BotOptions> = {}, dryRun = vi.fn(async (_conf
   const connector = settlingConnector(() => bot, run);
   const options: BotOptions = { botId: 'main', execution: { ...base, agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'k8a' }, payload: {
     ...base.payload, messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 },
-  } }, connector, dreaming: false, watches: { catalog: CATALOG, facts: () => facts, dryRun }, ...rest };
+  } }, connector, dreaming: false, watches: { catalog: CATALOG, facts: () => facts, dryRun, hostBranches: [] }, ...rest };
   bot = new BotCollaboration(fixture.server, fixture.ledger, options);
   fixture.ledger.transaction(s => { stateOf(s.application).team.bots.main!.autonomy = 'auto'; });
   return { connector, run, dryRun };
@@ -167,7 +167,7 @@ it('D9: a failed dry run or a missing secret makes no card, and the next Turn of
   await vi.waitFor(() => expect(bot.snapshot().rejected.map(r => r.reason)).toEqual(['watch_dry_run_failed:source_http_error']));
   expect(Object.values(bot.snapshot().cards)).toEqual([]);
 
-  facts = { connection: 'connected', secrets: { QUOTE_KEY: 'in_custody' } };
+  facts = { connection: 'connected', secrets: { QUOTE_KEY: 'in_custody' }, bots: ['main'] };
   const second = await bot.input('again', 'Try again', { threadId: bot.mainThreadId() });
   await running(second);
   expect(context(second).rejectedActions.map((r: { reason: string }) => r.reason)).toEqual(['watch_dry_run_failed:source_http_error']);
@@ -208,12 +208,40 @@ it('D9: removing a watch closes its thread, and its thread does not close while 
 
 it('D9: without a connection the Bot gets the guidance to connect and no watch branch', async () => {
   await setup();
-  facts = { connection: 'none', secrets: {} };
+  facts = { connection: 'none', secrets: {}, bots: ['main'] };
   const turn = await bot.input('ask', 'Watch Tencent', { threadId: bot.mainThreadId() });
   await running(turn);
   expect(branches(turn)).toEqual(['send_message']);
   expect(instruction(turn)).toContain('With connection none');
   expect(context(turn).watches.connection).toBe('none');
+});
+
+it('a Bot the owner has not let use watches sees a Host without watches, and its hit Turns still run', async () => {
+  await setup({ watches: { catalog: CATALOG, facts: () => facts, dryRun: vi.fn(async () => DRY_RUN), hostBranches: ['send_message'] } });
+  const { watchId, threadId } = await createWatch();
+  facts = { ...facts, bots: [] };
+  const turn = await bot.input('ask', 'Watch Tencent', { threadId: bot.mainThreadId() });
+  await running(turn);
+  // Neither K8's watch branches nor the Host's own Cloudflare branch: no confirmable_action at all here.
+  expect(schemaOf(turn).properties!.confirmable_action).toBeUndefined();
+  expect(instruction(turn)).not.toContain('Watches:');
+  expect(context(turn).watches).toBeUndefined();
+  await finish(turn);
+  expect(await bot.recordWatchHits('bind1', [hit(1, watchId)])).toBe(1);
+  await bot.drain();
+  const hitTurn = Object.values(bot.snapshot().turns).find(t => t.threadId === threadId)!;
+  await running(hitTurn.id);
+  expect(context(hitTurn.id).watches.watches.map((w: { id: string }) => w.id)).toEqual([watchId]);
+});
+
+it('a watch proposal frozen before the owner turned the Bot off is refused watch_not_enabled', async () => {
+  await setup();
+  const turn = await bot.input('ask', 'Watch it', { threadId: bot.mainThreadId() });
+  await running(turn);
+  facts = { ...facts, bots: [] };
+  await finish(turn, { confirmable_action: [{ action: 'watch_create', summary: 'Watch', draft: { config: CONFIG } }] });
+  expect(bot.snapshot().rejected.map(r => r.reason)).toEqual(['watch_not_enabled']);
+  expect(Object.values(bot.snapshot().cards)).toEqual([]);
 });
 
 it('D6: a domain with a live watch does not move to Topology H', async () => {

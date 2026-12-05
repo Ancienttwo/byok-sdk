@@ -88,6 +88,10 @@ describe('desktop bridge', () => {
     expect(contract.rendererMethods).toContain('bot.library');
     expect(contract.hostMethods).toContain('bot.library');
     expect(contract.mainMethods).not.toContain('bot.library');
+    for (const method of ['bot.connectors', 'bot.setConnector']) {
+      expect(contract.rendererMethods).toContain(method);
+      expect(contract.hostMethods).toContain(method);
+    }
     const toolsetMethods = ['settings.toolsets', 'settings.saveToolset', 'settings.removeToolset', 'settings.reloadToolsets'];
     expect(contract.rendererMethods).toEqual(expect.arrayContaining([...toolsetMethods, 'shell.pickFile']));
     expect(contract.hostMethods).toEqual(expect.arrayContaining(toolsetMethods));

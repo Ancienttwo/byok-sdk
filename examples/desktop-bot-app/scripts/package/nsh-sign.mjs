@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { cpSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -38,8 +38,29 @@ export function injectHost({ stage, resources, notices, verify = () => {} }) {
 const nativeTools = (host, files) => files.filter(file => !file.endsWith('/manifest.json'))
   .map(file => path.join(host, native, file));
 
-/** Sign the SEA and both SDK helpers before sealing the app. NSH has already signed its own extensions. */
-export async function finishMac({ app, host, dmg, dmgRoot, appEntitlements, signing, run, sleep = setTimeout }) {
+async function notarizeAndStaple({ submission, target, notaryProfile, run, sleep }) {
+  const response = run('xcrun', ['notarytool', 'submit', submission, '--keychain-profile', notaryProfile,
+    '--wait', '--output-format', 'json'], { capture: true });
+  const { status, id } = JSON.parse(response);
+  if (status !== 'Accepted') throw new Error(`Notarization ${id} (${path.basename(target)}) returned ${status}`);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      run('xcrun', ['stapler', 'staple', target]);
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+      await sleep(15_000 * 2 ** attempt);
+    }
+  }
+  run('xcrun', ['stapler', 'validate', target]);
+}
+
+/**
+ * Sign the SEA and both SDK helpers before sealing the app. NSH has already signed its own extensions.
+ * Signed builds notarize and staple the app before copying it into the DMG (and before the caller tars
+ * it for updates), then sign, notarize and staple the DMG.
+ */
+export async function finishMac({ app, host, dmg, dmgRoot, appZip, appEntitlements, signing, run, sleep = setTimeout }) {
   const identity = signing?.identity ?? '-';
   const signingArgs = ['--force', '--sign', identity, ...(signing ? ['--options', 'runtime', '--timestamp'] : [])];
   const sign = (file, plist) => run('codesign', [...signingArgs, ...(plist ? ['--entitlements', plist] : []), file]);
@@ -47,6 +68,17 @@ export async function finishMac({ app, host, dmg, dmgRoot, appEntitlements, sign
   for (const file of nativeTools(host, sdkNativeAssetTargets.darwin.files)) sign(file);
   sign(app, appEntitlements);
   run('codesign', ['--verify', '--deep', '--strict', app]);
+  if (signing) {
+    if (!appZip) throw new Error('Signed macOS packaging requires an appZip path for notarization');
+    try {
+      run('ditto', ['-c', '-k', '--keepParent', app, appZip]);
+      await notarizeAndStaple({ submission: appZip, target: app, notaryProfile: signing.notaryProfile, run, sleep });
+    } finally {
+      rmSync(appZip, { force: true });
+    }
+    run('codesign', ['--verify', '--deep', '--strict', app]);
+    run('spctl', ['-a', '-vv', app]);
+  }
   mkdirSync(dmgRoot);
   run('ditto', [app, path.join(dmgRoot, path.basename(app))]);
   run('ln', ['-s', '/Applications', path.join(dmgRoot, 'Applications')]);
@@ -54,22 +86,8 @@ export async function finishMac({ app, host, dmg, dmgRoot, appEntitlements, sign
   if (!signing) return;
 
   run('codesign', ['--sign', identity, '--timestamp', dmg]);
-  const submission = run('xcrun', ['notarytool', 'submit', dmg, '--keychain-profile', signing.notaryProfile,
-    '--wait', '--output-format', 'json'], { capture: true });
-  const { status, id } = JSON.parse(submission);
-  if (status !== 'Accepted') throw new Error(`Notarization ${id} returned ${status}`);
-  for (let attempt = 0; ; attempt++) {
-    try {
-      run('xcrun', ['stapler', 'staple', dmg]);
-      break;
-    } catch (error) {
-      if (attempt === 3) throw error;
-      await sleep(15_000 * 2 ** attempt);
-    }
-  }
-  run('xcrun', ['stapler', 'validate', dmg]);
+  await notarizeAndStaple({ submission: dmg, target: dmg, notaryProfile: signing.notaryProfile, run, sleep });
   run('codesign', ['--verify', '--strict', dmg]);
-  run('spctl', ['-a', '-vv', app]);
   run('spctl', ['-a', '-vv', '-t', 'open', '--context', 'context:primary-signature', dmg]);
 }
 

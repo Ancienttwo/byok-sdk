@@ -69,17 +69,28 @@ export function watchesOf(state: { watches?: WatchesState }): WatchesState {
  */
 export interface WatchFacts {
   readonly connection: WatchConnection;
+  /**
+   * The Bots the owner lets use the Cloudflare connection (the per-Bot connector switch). Any other Bot sees a Host
+   * without watches: no guidance, no `watches` section, no `watch_*` branch and none of the Host's `hostBranches`. A hit
+   * Turn of a watch it already has still runs (D7).
+   */
+  readonly bots: readonly string[];
   readonly secrets: Readonly<Record<string, WatchSecretState>>;
   readonly status?: { readonly readAt: number; readonly watches: readonly WatchRunStatus[] };
 }
-/** The facts with the catalog that matches the Host's template. */
-export interface WatchContext extends WatchFacts { readonly catalog: WatchCatalog }
+/** The facts with the catalog that matches the Host's template, and the Host's own branches that use the connection. */
+export interface WatchContext extends WatchFacts { readonly catalog: WatchCatalog; readonly hostBranches: readonly string[] }
+
+/** The watch context one Bot's Turn sees: none when the owner has not let the Bot use watches, except on a hit Turn. */
+export function botWatchContext(context: WatchContext | undefined, botId: string, turn?: Pick<Turn, 'source'>): WatchContext | undefined {
+  return context && (turn?.source === 'watch' || context.bots.includes(botId)) ? context : undefined;
+}
 
 /** A refused watch action. The rejected action records `reason`, which is the code with its detail. */
 export class WatchError extends Error {
   constructor(readonly code: WatchErrorCode, readonly reason: string = code) { super(reason); this.name = 'WatchError'; }
 }
-export type WatchErrorCode = 'watch_not_connected' | 'watch_upgrade_needed' | 'watch_topology_unsupported' | 'watch_not_found' | 'watch_limit'
+export type WatchErrorCode = 'watch_not_connected' | 'watch_not_enabled' | 'watch_upgrade_needed' | 'watch_topology_unsupported' | 'watch_not_found' | 'watch_limit'
   | 'watch_state' | 'watch_secret_missing' | 'watch_dry_run_failed' | 'watch_open' | 'watch_config_invalid' | 'watch_source_unknown'
   | 'watch_params_invalid' | 'watch_every_invalid' | 'watch_window_invalid';
 /** The code a Topology H Host refuses with (D6). */
@@ -144,6 +155,7 @@ function pendingCreates(state: WatchStateRows, botId: string): number {
 export function proposeWatch(state: WatchStateRows, turn: Turn, taskId: string, index: number, item: { action: string; summary: string; draft: Json },
   context: WatchContext | undefined, now: number, publish: Publish): Card | undefined {
   const ctx = connected(context);
+  if (!ctx.bots.includes(turn.botId)) throw new WatchError('watch_not_enabled');
   const id = hash([taskId, 'confirmable_action', index]);
   const draft = (item.draft ?? {}) as { watchId?: unknown; config?: unknown };
   if (item.action === 'watch_create' || item.action === 'watch_update') {

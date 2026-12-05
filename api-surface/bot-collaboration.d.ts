@@ -2527,7 +2527,7 @@ import { type IntentFacts, type Publish } from './delegation.js';
 import { type ContextBot, type ContextRoutine, type ContextState, type CheckedOffer, type DraftChoices } from './schema.js';
 import { type BotHistoryState, type ContextTurn, type InstructionLimits } from './context.js';
 import { type RoomMessage, type Seat } from './rooms.js';
-import type { WatchContext } from './watches.js';
+import { type WatchContext } from './watches.js';
 export declare const OFFER_WAIT_MS = 300000;
 // support
 export interface FreezeExecution {
@@ -3011,6 +3011,7 @@ export interface WatchesState {
 }
 export interface WatchFacts {
     readonly connection: WatchConnection;
+    readonly bots: readonly string[];
     readonly secrets: Readonly<Record<string, WatchSecretState>>;
     readonly status?: {
         readonly readAt: number;
@@ -3019,13 +3020,14 @@ export interface WatchFacts {
 }
 export interface WatchContext extends WatchFacts {
     readonly catalog: WatchCatalog;
+    readonly hostBranches: readonly string[];
 }
 export declare class WatchError extends Error {
     readonly code: WatchErrorCode;
     readonly reason: string;
     constructor(code: WatchErrorCode, reason?: string);
 }
-export type WatchErrorCode = 'watch_not_connected' | 'watch_upgrade_needed' | 'watch_topology_unsupported' | 'watch_not_found' | 'watch_limit' | 'watch_state' | 'watch_secret_missing' | 'watch_dry_run_failed' | 'watch_open' | 'watch_config_invalid' | 'watch_source_unknown' | 'watch_params_invalid' | 'watch_every_invalid' | 'watch_window_invalid';
+export type WatchErrorCode = 'watch_not_connected' | 'watch_not_enabled' | 'watch_upgrade_needed' | 'watch_topology_unsupported' | 'watch_not_found' | 'watch_limit' | 'watch_state' | 'watch_secret_missing' | 'watch_dry_run_failed' | 'watch_open' | 'watch_config_invalid' | 'watch_source_unknown' | 'watch_params_invalid' | 'watch_every_invalid' | 'watch_window_invalid';
 export declare const WATCH_TOPOLOGY_UNSUPPORTED = "watch_topology_unsupported";
 export declare function watchThreadId(botId: string, watchId: string): string;
 export declare function watchHitId(bindingId: string, generation: number, seq: number): string;
@@ -3228,6 +3230,7 @@ import { type WatchFacts } from './rules/watches.js';
 export interface WatchOptions {
     catalog: WatchCatalog;
     facts(): WatchFacts;
+    hostBranches: readonly string[];
     dryRun(config: WatchConfig, signal: AbortSignal): Promise<WatchDryRunResult>;
     dryRunTimeoutMs?: number;
 }

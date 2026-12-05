@@ -9,7 +9,7 @@ import { botTurnInstruction, type BotHistoryState, type ContextTurn, type Instru
 import { admitBotToolsets, inactive } from './team.js';
 import { publishSettled, seatSettled, type RoomMessage, type Seat } from './rooms.js';
 import { isAutonomous } from './priority.js';
-import type { WatchContext } from './watches.js';
+import { botWatchContext, type WatchContext } from './watches.js';
 
 /**
  * The per-Turn step of a Host sync as a pure rule (#793 D2b Q2). L and H run the same step, so a frozen offer is the same in both.
@@ -259,7 +259,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   try {
     schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, options.draftChoices?.(turn.botId), historyTurnIds);
     frozen = botTurnInstruction(state, turn, options.limits, options.routines, history?.rows, room?.rows, promptActions(schema, options.offer, turn),
-      history?.background, options.watch);
+      history?.background, botWatchContext(options.watch, turn.botId, turn));
   } catch (error) {
     if (error instanceof BotTurnOutcomeSchemaError && error.code === 'schema-over-budget') {
       blockTurn(state, turn, 'schema_over_budget', `Outcome schema over budget: ${error.message}`, publish);

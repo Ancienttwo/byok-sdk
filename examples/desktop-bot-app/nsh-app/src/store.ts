@@ -4,7 +4,7 @@ import { errorText, restartSeconds } from "./statusCopy.ts";
 import { ByokShell } from "byok-nsh-adapter";
 import { appInfo, batch, resource, setColorScheme, signal, untracked } from "nsh";
 import type { WindowRef } from "nsh/desktop";
-import type { BotResourcesView, SaveBotParams } from "../../src/bridge/domains/bot.ts";
+import type { BotConnectorsView, BotConnectorView, BotResourcesView, SaveBotParams } from "../../src/bridge/domains/bot.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { BotProfile, ReportRead } from "../../src/host/store/types.ts";
 import type { BotView, ConversationItem, ThreadView } from "../../src/host/conversation/view.ts";
@@ -28,7 +28,7 @@ export type AppearanceMode = "light" | "dark" | "system";
 export type InspectorTab = "threads" | "profile" | "preview";
 /** What the right panel shows: one of its tabs; a widget's detail panel shows in Preview (DESIGN.md §12, §23). */
 export type InspectorPane = InspectorTab;
-export type SettingsPage = "general" | "device" | "agents" | "agents/pi" | "skills" | "mcp" | "effects" | "updates" | "recovery";
+export type SettingsPage = "general" | "device" | "agents" | "agents/pi" | "skills" | "mcp" | "connectors" | "effects" | "updates" | "recovery";
 /** The window's one route (DESIGN.md §16). `gallery` exists in development builds only. */
 export type Route =
   | { readonly mode: "bots" }
@@ -36,7 +36,7 @@ export type Route =
   | { readonly mode: "gallery" };
 
 /** The settings pages in navigation order (`agents/pi` is reached from Agents). */
-export const SETTINGS_PAGES: readonly SettingsPage[] = ["general", "device", "agents", "skills", "mcp", "effects", "updates", "recovery"];
+export const SETTINGS_PAGES: readonly SettingsPage[] = ["general", "device", "agents", "skills", "mcp", "connectors", "effects", "updates", "recovery"];
 /** The right panel's tabs in `mod+alt+1..3` order (DESIGN.md §23). */
 export const INSPECTOR_TABS: readonly InspectorTab[] = ["threads", "profile", "preview"];
 /** Below this window width (points) the inspector closes by itself. */
@@ -320,15 +320,17 @@ export const activityCards = resource(
 );
 
 /**
- * Events and watches (ADR-059 D9, D10): the one `watch.view` load, under the same conditions as the Activity cards and
- * again on each Host state hint, so a hit, a status read or a custody result shows without a reload. Null: this build
- * ships no watch Worker template.
+ * Settings › Connectors › Cloudflare (ADR-059 D9, D10, D14): the one `watch.view` load while that page shows, and again on
+ * each Host state hint, so a hit, a status read or a custody result shows without a reload. Null: this build ships no
+ * watch Worker template.
  */
 export const watchView = resource(
-  () =>
-    hostReady() && routeSignal().mode === "bots" && inspector() === "profile"
+  () => {
+    const route = routeSignal();
+    return hostReady() && route.mode === "settings" && route.page === "connectors"
       ? { tick: stateHintCount() + watchReloadSignal() }
-      : false,
+      : false;
+  },
   async (): Promise<WatchView | null> => await bridge.call("watch.view", undefined),
 );
 
@@ -1596,6 +1598,16 @@ export function selectedBotResources(): BotResourcesView | undefined {
 /** Reads `bot.resources` again (Retry, and after each change). */
 export function reloadBotResources(): void {
   resourcesReloadSignal.update((n) => n + 1);
+}
+
+/** The Bot's switch for each device-wide connector (`bot.connectors`, ADR-059 D14); a Bot not created yet has all off. */
+export function readBotConnectors(botId: string): Promise<BotConnectorsView> {
+  return bridge.call("bot.connectors", { botId });
+}
+
+/** Turns one connector on or off for a saved Bot (`bot.setConnector`). */
+export function setBotConnector(botId: string, connector: BotConnectorView["id"], enabled: boolean): Promise<BotConnectorsView> {
+  return bridge.call("bot.setConnector", { botId, connector, enabled });
 }
 
 /** A refused resource change: its code selects the copy. */
