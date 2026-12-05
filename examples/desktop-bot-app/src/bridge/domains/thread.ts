@@ -34,14 +34,6 @@ export interface ThreadMethods {
     params: { botId: string; threadId: string; itemKey: string; toBotId: string; toThreadId: string; note?: string };
     result: { turnId: string };
   };
-  /**
-   * Toggles one owner emoji reaction on the input or reply `itemKey` (`e<n>`) of thread `threadId` (#2751). Idempotent;
-   * never starts a Turn. Answers with the owner's emoji on that message in K8's order.
-   */
-  'thread.react': {
-    params: { botId: string; threadId: string; itemKey: string; emoji: string; on: boolean };
-    result: { reactions: readonly string[] };
-  };
   'thread.cancel': { params: { turnId: string }; result: TurnCancelResult };
   /**
    * The owner confirms or declines a pending confirmation card (ADR-058 D1): K8's `confirmed` is the one authority of the
@@ -73,7 +65,7 @@ export interface ThreadMethods {
 }
 
 export const THREAD_DOMAIN = {
-  renderer: ['thread.send', 'thread.clear', 'thread.open', 'thread.close', 'thread.reopen', 'thread.markViewed', 'thread.forward', 'thread.react',
+  renderer: ['thread.send', 'thread.clear', 'thread.open', 'thread.close', 'thread.reopen', 'thread.markViewed', 'thread.forward',
     'thread.cancel', 'thread.decideCard', 'thread.cancelCard', 'thread.act', 'thread.report', 'thread.retryReportBlock'],
   main: [],
   shellToHost: [],

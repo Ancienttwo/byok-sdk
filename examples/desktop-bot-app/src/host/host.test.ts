@@ -653,10 +653,7 @@ describe('desktop Host composition', () => {
         const { handlers } = host.domains;
         expect((await handlers['board.view']({ botId: 'writer', threadId: null })).bots.find(({ id }) => id === 'writer')?.toolsets).toEqual(ids);
         const { turnId } = await handlers['thread.send']({ actionId: 'a1', botId: 'writer', threadId: mainThreadId('writer'), text: 'Hello' });
-        const inputItem = (await handlers['board.view']({ botId: 'writer', threadId: null })).thread!.items.find(item => item.kind === 'input' && item.text === 'Hello')!;
-        expect(await handlers['thread.react']({ botId: 'writer', threadId: mainThreadId('writer'), itemKey: inputItem.key, emoji: '👍', on: true })).toEqual({ reactions: ['👍'] });
-        await expect(handlers['thread.react']({ botId: 'writer', threadId: mainThreadId('writer'), itemKey: inputItem.key, emoji: 'not-emoji', on: true }))
-          .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^invalid_emoji: /) });
+        expect('thread.react' in handlers).toBe(false);
         const servers = await vi.waitFor(() => {
           const started = runtime.starts[0]?.mcpServers;
           if (!started) throw new Error('The task has not started');
@@ -666,6 +663,7 @@ describe('desktop Host composition', () => {
         const k8 = input.mock.contexts.at(-1);
         if (!(k8 instanceof BotCollaboration)) throw new Error('The user send did not reach K8');
         expect(k8.core.intent(turnId)?.execution.payload.requiredToolsets).toEqual([WIDGET_TOOLSET_ID, ...ids]);
+        expect(k8.snapshot().schemas[turnId]?.properties?.react?.items?.properties?.messageRef?.enum).toEqual([turnId]);
       } finally {
         await host.close();
       }

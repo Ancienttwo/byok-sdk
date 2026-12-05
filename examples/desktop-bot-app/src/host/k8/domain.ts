@@ -187,7 +187,6 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       'thread.reopen': params => service.reopenThread(params),
       'thread.markViewed': params => service.markViewed(params),
       'thread.forward': params => service.forward(params),
-      'thread.react': params => service.react(params),
       'thread.cancel': params => service.cancel(params),
       'thread.decideCard': params => service.decideCard(params),
       'thread.cancelCard': params => service.cancelCard(params),

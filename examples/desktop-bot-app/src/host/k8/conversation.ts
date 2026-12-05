@@ -93,8 +93,9 @@ function teamSnapshot(roster: Roster): TeamSnapshot {
   };
 }
 /**
- * What K8 offers every Bot Turn of this Host. A Bot splits work into its own threads and forwards owner input between
- * them (ADR-057 D3, D4b), and schedules its own routines in the device's zones; each occurrence is a Turn in the routine's
+ * What K8 offers every Bot Turn of this Host. A Bot splits work into its own threads, forwards owner input between
+ * them (ADR-057 D3, D4b), reacts to human inputs of the thread (ADR-057 §7), and schedules its own routines in the
+ * device's zones; each occurrence is a Turn in the routine's
  * own thread (#2713, ADR-057 D8). `confirmable_action` comes only with the external operations the settings register
  * (ADR-058 D1) or with connected watches (ADR-059 D9).
  */
@@ -103,7 +104,7 @@ export function hostOffer(options: Pick<ConversationOptions, 'effects' | 'timeZo
   // no Host branch of its own.
   const watching = options.watches?.connected() === true;
   const confirmable = [...options.effects.offer.confirmable(), ...(watching ? options.watches!.confirmable() : [])];
-  const turn = ['delegate', 'ask_user', 'open_thread', 'forward_to_thread', ...ROUTINE_ACTIONS] as const;
+  const turn = ['delegate', 'ask_user', 'open_thread', 'forward_to_thread', 'react', ...ROUTINE_ACTIONS] as const;
   return confirmable.length || watching
     ? { actions: { turn: [...turn, 'confirmable_action'] }, confirmable, timeZones: options.timeZones }
     : { actions: { turn: [...turn] }, timeZones: options.timeZones };
@@ -265,11 +266,6 @@ export class Conversation {
    */
   forward(ref: MessageRef, target: { botId: string; threadId: string; note?: string; body?: string }): Promise<string> {
     return this.bot.forward(ref, target);
-  }
-
-  /** #2751: idempotently toggles one owner emoji reaction on a live input or accepted Bot reply. Never starts a Turn. */
-  setReaction(ref: MessageRef, emoji: string, on: boolean): Promise<string[]> {
-    return this.bot.setReaction(ref, emoji, on);
   }
 
   /**
