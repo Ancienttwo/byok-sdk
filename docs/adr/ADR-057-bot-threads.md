@@ -21,7 +21,7 @@ appliesTo:
 > **修订**：2026-12-04 按 Owner 在 PR #2717 的评审意见，D3 增加按 root 的线程预算。
 > **修订**：2026-12-04 按 Owner 要求按「唯一事实来源、禁止兼容、第一性原理」复核，见 §2a；产品未上线，账本不迁移（D9），AiphaBee 同步改用线程（D11）。
 > **修订**：2026-12-04 按 Fable 只读评审（Mac mini，effort max，基于 c2be9c3）逐条核对代码后修订 D1、D3、D4、D4a、D4b、D6、D7 和 §4，见 §2b。
-> **修订**：2026-12-05 按 [#2751](https://github.com/Ancienttwo/byok-sdk/issues/2751) Part B 增加线程消息的 owner 表情回应（`set_reaction`、`reactions` 状态、ContextPack 注入与账本格式 7），见 §7。
+> **修订**：2026-12-05 按 [#2751](https://github.com/Ancienttwo/byok-sdk/issues/2751) Part B 增加 Bot 对人类输入消息的表情回应（`bot-turn-outcome.v2` `react` 动作、`ThreadsState.reactions` 事实、历史消息行回显与账本格式 8），见 §7。
 > **状态说明**：`accepted`。Owner 于 2026-12-04 在项目对话中书面签核（「批准」），签核范围是本文含 §2a、§2b 修订后的全文。`docs/spec.md` 的改动随阶段 2（#2712）的 PR 一起落地。
 
 ## 1. 背景
@@ -279,12 +279,12 @@ ADR-046 D3 把「单 Bot + Channel」映射为「每个会话一个 Agent」（1
 2. 开线程的上限是 4：每个 outcome 最多 4 个，每个 root 最多 4 个（D3）。所以一次就能开满 4 个，之后这个 root 下不能再开。
 3. 同一个 Bot 内不做并行。需要并行时，Bot 把工作委派给别的 Bot（D2）；§5 的只读线程方案不做。
 
-## 7. 修订：消息表情回应（#2751）
+## 7. 修订：Bot 消息表情回应（#2751）
 
-2026-12-05 经 [#2751](https://github.com/Ancienttwo/byok-sdk/issues/2751) 补充：
+2026-12-05 经 [#2751](https://github.com/Ancienttwo/byok-sdk/issues/2751) 修订（修正原 PR #2759 误做为 owner 路径的问题）：
 
-- **单一事实来源。** owner 对线程内任意存活消息（owner 输入或已接受的 Bot 回复）的表情回应是 K8 账本事实，存在 `ThreadsState.reactions[reactionMessageKey(ref)][viewer] = { emoji: string[], seq: number }`；空 viewer 项与空消息桶立即删除。桌面端与下游 Host（如 AiphaBee）只读 K8 投影，不得在 Host store 中另存一份回应。
-- **无键命令与校验。** 新增 keyless owner 命令 `set_reaction { ref, viewer, emoji, on }` 与 `BotCollaboration.setReaction(ref, emoji, on)`。幂等开关（无变化时仍正常提交且不递增 `seq`）；永远不启动或排队 Turn；Bot 回应不在范围内。`ref` 复用转发的消息查找（不要求回复正文），仅允许指向存活的 owner 输入或已成功且含已接受回复的 Turn（否则 `message_not_found`），且所在线程必须为 `open`（否则 `thread_closed`）；`emoji` 必须为单个 RGI emoji grapheme 且 UTF-8 ≤ 32 字节（否则 `invalid_emoji`）；同一 `(message, viewer)` 最多 8 个（否则 `reaction_limit`）。
-- **上下文注入与保留。** 线程构建下一轮 ContextPack 时，带入本线程中 `seq` 大于上一已结束 Turn 的 `endSeq` 的 owner 回应，按最新优先最多 16 行（如 `Owner reacted 👍 to your reply: "<前 80 字>"` / `to their message: "…"`），计入 `contextMaxBytes` 预算并在超限时从最旧端裁剪。回应随所属 Turn 存活，不阻止 root 回收；retention 移除 Turn 时一并移除其回应。
-- **账本格式。** `K8_FORMAT` 升至 7（H 示例 `STORE_VERSION` 升至 6），不提供迁移器，旧格式账本按 D9 拒绝打开。
-- **对下游的限制。** 下游 Host 只通过 `setReaction` / `set_reaction` 写入并通过 K8 `reactions` + `reactionMessageKey` 投影回应，不自建回应表；这保护「多 Host 共享同一回应事实、与模型上下文及保留窗口一致」的不变量。下游界面可按 K8 返回的顺序展示和触发开关。
+- **单一事实来源与归属。** 表情回应是 **Bot** 对本线程内人类（owner `user`）输入消息的回应工具，不是 owner 命令。回应作为 K8 账本事实存在 `ThreadsState.reactions[reactionMessageKey(ref)] = string[]`（该消息所属线程的 Bot 按添加顺序保存的 emoji 集合，空桶不存）。桌面端与下游 Host（如 AiphaBee）只读 K8 投影，不得在 Host store 中另存一份回应，也不暴露 owner 侧写入路径。
+- **Turn outcome `react` 与 Turn 末落地。** `bot-turn-outcome.v2` 新增可选动作 `react`（1–3 项 `{ messageRef, emoji }`，`BOT_TURN_OUTCOME_LIMITS.reactMaxItems = 3`），Host 在冻结 schema 时枚举本线程最近存活的至多 16 条人类输入 `messageRef`（`REACT_TARGETS_MAX = 16`，外部历史模式下排除清屏前的历史）。`emoji` 复用 `@byok-sdk/protocol` 的单一规则 `isReactionEmoji`（单个 RGI emoji grapheme 且 UTF-8 ≤ `REACTION_EMOJI_MAX_BYTES` = 32 字节），合约规则拒绝非 RGI emoji（`invalid-emoji`）与重复 `(messageRef, emoji)` 项（`duplicate-reaction`）。K8 在 Turn 结束执行 `applyTurnOutcome` 时与其他 outcome 动作一起应用 `react`（不做 Turn 中途写入）：校验线程仍为 `open`（否则 `thread_closed`）、`messageRef` 属于本 Bot 本线程存活的非转发 owner `user` 输入（否则 `not_reactable`）、单轮上限 3 与单条消息上限 8（`REACTION_MAX_PER_MESSAGE`，否则 `reaction_limit`）；对已存在的 emoji 幂等跳过。
+- **上下文回显与保留。** 删除 owner 回应的独立 ContextPack `reactions` 段与 `set_reaction` 无键命令；当前人类输入 Turn 的 `ContextPack` 携带 `messageRefs`，历史上已回应过的人类消息行在 `ContextPack.history` 末尾附带简短 `[reacted: …]` 标记，使 Bot 看见自己已贴过的表情而不重复。回应随所属 Turn 存活，不阻止 root 回收；retention 移除 Turn 时一并移除其回应。
+- **账本格式。** `K8_FORMAT` 升至 8（H 示例 `STORE_VERSION` 升至 7），不提供迁移器，旧格式账本（含格式 7 的 owner 回应结构）按 D9 拒绝打开。
+- **对下游的限制。** 下游 Host 只在 Turn outcome offer 中开放 `react` 并通过 K8 `reactions` + `reactionMessageKey` 在人类输入消息行投影回应，不自建回应表、不提供 owner 回应写入命令；这保护「Bot 回应作为 Turn 末提交的单一事实，与模型上下文和保留窗口一致」的不变量。下游界面在输入消息行按 K8 返回的顺序只读展示 Bot 回应。

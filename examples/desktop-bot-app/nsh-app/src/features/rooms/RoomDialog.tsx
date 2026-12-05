@@ -2,8 +2,8 @@ import { t } from "../../i18n.ts";
 import { signal, Text, View } from "nsh";
 import { boardView, closeRoomSheet, roomSheet, saveRoom, type RoomSheet } from "../../store.ts";
 import { ROOM_ANNOUNCEMENT_MAX, ROOM_MEMBERS_MAX, ROOM_NAME_MAX } from "../../../../src/bridge/domains/room.ts";
-import { Button, captionTextClass, Checkbox, cx, Dialog, Field, Input, Textarea } from "../../ui/index.ts";
 import { createCommand } from "../conversation/command.ts";
+import { Button, Checkbox, Dialog, DialogFooter, DialogHeader, DialogTitle, Field, FieldDescription, FieldLabel, Input, Textarea } from "../../ui/index.ts";
 
 /** The New Room and Edit Room dialog (#2713), keyed by its sheet: each opening starts from the sheet's draft. */
 export function RoomDialog() {
@@ -45,25 +45,19 @@ function RoomForm(props: { entry: RoomSheet }) {
     <Dialog
       testID="room-dialog"
       open
-      title={props.entry.creating ? t("rooms.new") : t("rooms.edit")}
       onOpenChange={(open) => {
         if (!open && !command.busy()) closeRoomSheet(props.entry, false);
       }}
-      footer={
-        <View class="flex-row flex-wrap items-center justify-end gap-2">
-          <Button testID="room-dialog-cancel" variant="outline" disabled={command.busy()} onPress={() => closeRoomSheet(props.entry, false)}>
-            {t("common.cancel")}
-          </Button>
-          <Button testID="room-dialog-save" loading={command.busy()} disabled={invalid() !== null || command.busy()} onPress={() => void save()}>
-            {t("common.save")}
-          </Button>
-        </View>
-      }
     >
-      <Field label={t("rooms.form.name")} required>
+      <DialogHeader>
+        <DialogTitle>{props.entry.creating ? t("rooms.new") : t("rooms.edit")}</DialogTitle>
+      </DialogHeader>
+      <Field>
+        <FieldLabel required>{t("rooms.form.name")}</FieldLabel>
         <Input testID="room-dialog-name" value={name()} maxLength={ROOM_NAME_MAX} accessibilityLabel={t("rooms.form.name")} onChange={(e) => name.set(e.value)} />
       </Field>
-      <Field label={t("rooms.form.announcement")} description={t("rooms.form.announcementHint")}>
+      <Field>
+        <FieldLabel>{t("rooms.form.announcement")}</FieldLabel>
         <Textarea
           testID="room-dialog-announcement"
           value={announcement()}
@@ -71,8 +65,12 @@ function RoomForm(props: { entry: RoomSheet }) {
           accessibilityLabel={t("rooms.form.announcement")}
           onChange={(e) => announcement.set(e.value)}
         />
+        <If when={t("rooms.form.announcementHint")}>
+          <FieldDescription>{t("rooms.form.announcementHint")}</FieldDescription>
+        </If>
       </Field>
-      <Field label={t("rooms.form.members")} required description={t("rooms.form.membersHint")}>
+      <Field>
+        <FieldLabel required>{t("rooms.form.members")}</FieldLabel>
         <View role="group" accessibilityLabel={t("rooms.form.members")} class="gap-1.5">
           <Each of={bots()} key={(bot) => bot.id}>
             {(bot) => (
@@ -85,15 +83,28 @@ function RoomForm(props: { entry: RoomSheet }) {
             )}
           </Each>
         </View>
+        <If when={t("rooms.form.membersHint")}>
+          <FieldDescription>{t("rooms.form.membersHint")}</FieldDescription>
+        </If>
       </Field>
       <If when={invalid()}>
-        {(message) => <Text testID="room-dialog-invalid" class={cx(captionTextClass(), "text-muted-foreground")}>{message()}</Text>}
+        {(message) => <Text testID="room-dialog-invalid" class="text-xs text-muted-foreground">{message()}</Text>}
       </If>
       <If when={command.error()}>
         <View role="alert" testID="room-dialog-error">
-          <Text class={cx(captionTextClass(), "text-destructive")}>{command.error()}</Text>
+          <Text class="text-xs text-destructive">{command.error()}</Text>
         </View>
       </If>
+      <DialogFooter>
+        <View class="flex-row flex-wrap items-center justify-end gap-2">
+          <Button testID="room-dialog-cancel" variant="outline" disabled={command.busy()} onPress={() => closeRoomSheet(props.entry, false)}>
+            {t("common.cancel")}
+          </Button>
+          <Button testID="room-dialog-save" loading={command.busy()} disabled={invalid() !== null || command.busy()} onPress={() => void save()}>
+            {t("common.save")}
+          </Button>
+        </View>
+      </DialogFooter>
     </Dialog>
   );
 }

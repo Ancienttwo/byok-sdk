@@ -1,8 +1,7 @@
 import { formatDate, formatNumber, t } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import type { DeviceView, RuntimeView } from "../../../../src/host/settings/types.ts";
-import { openAgentSettings, openSettings } from "../../store.ts";
-import { Badge, Button, captionTextClass, cx, Notice, type BadgeVariant, type NoticeTone } from "../../ui/index.ts";
+import { boardView, openAgentSettings, openSettings } from "../../store.ts";
 import {
   runtimeDisplayName,
   runtimeStatus,
@@ -11,14 +10,15 @@ import {
   type RuntimeStatusKey,
 } from "./runtimeStatus.ts";
 import { Row, Section, TechnicalDetails } from "./SettingsLayout.tsx";
+import { Alert, AlertDescription, AlertTitle, type AlertVariant, Badge, type BadgeVariant, Button } from "../../ui/index.ts";
 
 type DoctorStatus = DeviceView["doctor"]["worst"];
 type DoctorCheck = DeviceView["doctor"]["checks"][number];
 
 const CHECK_TONE: Readonly<Record<DoctorStatus, { readonly variant: BadgeVariant; readonly symbol: string }>> = {
-  pass: { variant: "quiet", symbol: "✓" },
+  pass: { variant: "ghost", symbol: "✓" },
   warn: { variant: "warning", symbol: "!" },
-  fail: { variant: "danger", symbol: "✕" },
+  fail: { variant: "destructive", symbol: "✕" },
 };
 
 function lifecycleText(lifecycle: DeviceView["lifecycle"]): string {
@@ -57,13 +57,13 @@ function attentionItems(device: DeviceView): readonly Attention[] {
 }
 
 /**
- * One attention item as a `Notice`: a warning for an agent waiting on the user, a danger for one that cannot be used
+ * One attention item as an `Alert`: a warning for an agent waiting on the user, a danger for one that cannot be used
  * or a failed check (StatusGlyphs); an agent adds Open Agents under it.
  */
 function AttentionItem(props: { item: Attention }) {
   const agent = () => runtimeDisplayName(props.item.id);
-  const tone = (): NoticeTone =>
-    props.item.kind === "check" || runtimeStatusMeta(props.item.status).variant === "danger" ? "danger" : "warning";
+  const variant = (): AlertVariant =>
+    props.item.kind === "check" || runtimeStatusMeta(props.item.status).variant === "destructive" ? "destructive" : "warning";
   const title = () =>
     props.item.kind === "runtime"
       ? t(`device.attention.${props.item.status}`, { agent: agent() })
@@ -74,7 +74,12 @@ function AttentionItem(props: { item: Attention }) {
       : t("device.attention.checkDetail");
   return (
     <View testID={`settings-attention-${props.item.id}`} class="gap-2">
-      <Notice tone={tone()} title={title()} description={body()} />
+      <Alert variant={variant()}>
+        <AlertTitle>{title()}</AlertTitle>
+        <If when={body()}>
+          <AlertDescription>{body()}</AlertDescription>
+        </If>
+      </Alert>
       <If when={props.item.kind === "runtime"}>
         <View class="flex-row justify-end">
           <Button
@@ -105,9 +110,11 @@ function RuntimeRow(props: { runtime: RuntimeView }) {
         <Badge
           testID={`settings-runtime-${props.runtime.id}-status`}
           variant={status().variant}
-          symbol={status().symbol}
-          label={status().label}
-        />
+          accessibilityLabel={status().label}
+        >
+          {status().symbol}
+          {status().label}
+        </Badge>
       </View>
     </Row>
   );
@@ -122,9 +129,11 @@ function CheckRow(props: { check: DoctorCheck }) {
         <Badge
           testID={`settings-check-${props.check.id}-status`}
           variant={tone().variant}
-          symbol={tone().symbol}
-          label={t("device.doctor." + props.check.status)}
-        />
+          accessibilityLabel={t("device.doctor." + props.check.status)}
+        >
+          {tone().symbol}
+          {t("device.doctor." + props.check.status)}
+        </Badge>
       </View>
     </Row>
   );
@@ -153,6 +162,13 @@ export function DevicePanel(props: { device: DeviceView }) {
         </If>
         <View class="gap-1.5">
           <Section title={t("device.thisDevice")}>
+            <If when={boardView()?.deviceName}>
+              {(name) => (
+                <Row label={t("device.name")}>
+                  <Text testID="settings-device-name" class="text-sm text-foreground">{name()}</Text>
+                </Row>
+              )}
+            </If>
             <Row label={t("device.status")}>
               <View testID="settings-device-status">
                 <Text class="text-sm text-muted-foreground">{lifecycleText(props.device.lifecycle)}</Text>
@@ -192,7 +208,7 @@ export function DevicePanel(props: { device: DeviceView }) {
         <Section
           testID="settings-checks"
           title={t("device.doctorTitle")}
-          trailing={<Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("device.checked", { at: formatDate(props.device.doctor.generatedAt) })}</Text>}
+          trailing={<Text class="text-xs text-muted-foreground">{t("device.checked", { at: formatDate(props.device.doctor.generatedAt) })}</Text>}
         >
           <Row testID="settings-doctor-summary">
             <Text class="w-4 text-sm text-muted-foreground" accessibilityElementsHidden>{summaryTone().symbol}</Text>

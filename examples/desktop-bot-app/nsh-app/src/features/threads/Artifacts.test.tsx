@@ -16,7 +16,7 @@ const MAIN = mainSummary("a");
 const REVIEW: ThreadSummary = { id: "thread:review", botId: "a", origin: "owner", title: "Results review", state: "open", status: "idle", approvals: 0, at: 2 };
 
 const input = (key: string, text: string, folded = false): ConversationItem =>
-  ({ kind: "input", key, text, at: 1, folded, forwardable: false, reactable: false, reactions: [] });
+  ({ kind: "input", key, text, at: 1, folded, forwardable: false, reactions: [] });
 const widget = (item: typeof COMPARE, folded = false): ConversationItem => ({ ...item, key: item.id, folded });
 
 /** `main` has an older, folded widget above a clear and the r1 report under it; the review thread has one widget. */
@@ -108,16 +108,70 @@ describe("Artifacts: the thread's carousel and the Bot's Library (#2733, DESIGN.
     expect(x("r3") < x("r1") && x("r1") < x(COMPARE.id)).toBe(true);
   });
 
-  test("a tile opens the detail panel in Preview, and Close gives the focus back to the tile", async () => {
+  test("a tile opens the detail panel in a document tab of its own, and Close gives the focus back to the tile", async () => {
     const app = await openApp([]);
     await app.press("id:artifact-carousel-r1");
     await app.waitFor(`id:inspector >> id:widget-inspector-panel >> role:header[${TEXT.title}]`);
-    expect(app.accessibility("id:inspector-tab-preview")?.selected).toBe(true);
+    expect(app.accessibility("id:inspector-doc-r1")?.selected).toBe(true);
+    expect(app.shows("id:inspector-tab-preview")).toBe(false);
     await app.press("id:widget-inspector-close");
     await app.waitFor("id:artifact-carousel");
     // The focus is back on the tile, so Return opens it again.
     await app.keyboard.press("enter");
     await app.waitFor(`id:inspector >> id:widget-inspector-panel >> role:header[${TEXT.title}]`);
+  });
+
+  test("each opened artifact keeps a closable tab, like a browser; ✕ shows its neighbour, the last ✕ shows Threads", async () => {
+    const app = await openApp([]);
+    await app.press("id:artifact-carousel-r1");
+    await app.waitFor("id:inspector-doc-r1");
+    await app.press("id:inspector-tab-threads");
+    await app.press(`id:artifact-carousel-${COMPARE.id}`);
+    await app.waitFor("id:inspector >> id:widget-inspector-panel >> role:header[FY2025 vs FY2024]");
+    expect(app.accessibility(`id:inspector-doc-${COMPARE.id}`)?.selected).toBe(true);
+    expect(app.layout("id:inspector-doc-r1")!.x < app.layout(`id:inspector-doc-${COMPARE.id}`)!.x).toBe(true);
+
+    // Pressing a document's tab shows it again.
+    await app.press("id:inspector-doc-r1");
+    await app.waitFor(`id:inspector >> id:widget-inspector-panel >> role:header[${TEXT.title}]`);
+    await app.press(`id:inspector-doc-${COMPARE.id}`);
+    await app.waitFor("id:inspector >> id:widget-inspector-panel >> role:header[FY2025 vs FY2024]");
+
+    expect(app.accessibility(`id:inspector-doc-${COMPARE.id}-close`)?.label).toBe("Close FY2025 vs FY2024");
+    await app.press(`id:inspector-doc-${COMPARE.id}-close`);
+    await app.waitFor(`id:inspector-doc-${COMPARE.id}`, { state: "gone" });
+    await app.waitFor(`id:inspector >> id:widget-inspector-panel >> role:header[${TEXT.title}]`);
+    expect(app.accessibility("id:inspector-doc-r1")?.selected).toBe(true);
+
+    await app.press("id:inspector-doc-r1-close");
+    await app.waitFor("id:inspector-doc-r1", { state: "gone" });
+    expect(app.shows("id:widget-inspector-panel")).toBe(false);
+    expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
+  });
+
+  test("a crowded strip shows its closable tabs as icons, ✕ on the selected one only, each title in its label", async () => {
+    const app = await openApp([]);
+    await app.press("id:artifact-carousel-r1");
+    await app.waitFor("id:inspector-doc-r1");
+    await app.press("id:inspector-tab-threads");
+    await app.press(`id:artifact-carousel-${COMPARE.id}`);
+    await app.waitFor(`id:inspector-doc-${COMPARE.id}`);
+    // Two documents fit with their titles.
+    expect(app.shows(`id:inspector-doc-r1 >> text:${TEXT.title}`)).toBe(true);
+    expect(app.shows("id:inspector-doc-r1-close")).toBe(true);
+
+    // Preview makes three: they turn into icon tabs, and only the selected one keeps its ✕.
+    await app.keyboard.press("mod+alt+3");
+    await app.waitFor("id:inspector-tab-preview");
+    await app.waitUntil(() => app.layout("id:inspector-doc-r1")!.width <= 40);
+    expect(app.shows(`id:inspector-doc-r1 >> text:${TEXT.title}`)).toBe(false);
+    expect(app.accessibility("id:inspector-doc-r1")?.label).toBe(TEXT.title);
+    expect(app.shows("id:inspector-doc-r1-close")).toBe(false);
+    expect(app.shows("id:inspector-tab-preview-close")).toBe(true);
+    expect(app.shows("id:inspector-tabs-more")).toBe(false);
+    await app.press("id:inspector-doc-r1");
+    await app.waitFor("id:inspector-doc-r1-close");
+    expect(app.shows("id:inspector-tab-preview-close")).toBe(false);
   });
 
   test("a folded artifact shows the earlier rows, so its card and its panel stay", async () => {

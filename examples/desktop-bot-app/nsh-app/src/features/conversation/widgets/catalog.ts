@@ -91,10 +91,10 @@ export interface Tone {
 }
 
 export const TONES: Readonly<Record<Variant, Tone>> = {
-  default: { badge: "neutral", text: "text-foreground" },
-  muted: { badge: "neutral", symbol: "○", text: "text-muted-foreground" },
+  default: { badge: "secondary", text: "text-foreground" },
+  muted: { badge: "outline", symbol: "○", text: "text-muted-foreground" },
   positive: { badge: "success", symbol: "✓", text: "text-success" },
-  negative: { badge: "danger", symbol: "✕", text: "text-destructive" },
+  negative: { badge: "destructive", symbol: "✕", text: "text-destructive" },
   warning: { badge: "warning", symbol: "!", text: "text-warning" },
 };
 

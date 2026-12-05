@@ -3,9 +3,10 @@ import { failureText } from "../../statusCopy.ts";
 import { cleanup, Text, View } from "nsh";
 import type { ConversationItem } from "../../../../src/host/conversation/view.ts";
 import { clockNow, detailsShown, holdClock, setDetailsShown, workingCard } from "../../store.ts";
-import { captionTextClass, cx, Disclosure, MarkdownView, Surface } from "../../ui/index.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { commandLines, stepCount, stepLines } from "./steps.ts";
+import { Card, Collapsible, CollapsibleTrigger } from "../../ui/index.ts";
+import { MarkdownView } from "../../components/index.ts";
 
 type WorkingItem = Extract<ConversationItem, { kind: "working" }>;
 
@@ -39,7 +40,7 @@ export function WorkingRow(props: { item: () => WorkingItem }) {
   const testID = () => `conv-work-${props.item().turnId}`;
   return (
     <View class="gap-3">
-      <Surface testID={testID()} class="px-3.5 py-3 gap-2">
+      <Card size="sm" testID={testID()} class="gap-2">
         <View accessibilityState={{ busy: true }} class="gap-2">
           <View class="flex-row items-center gap-2">
             <View accessibilityElementsHidden>
@@ -78,22 +79,22 @@ export function WorkingRow(props: { item: () => WorkingItem }) {
             </If>
           </View>
           <If when={commands().length > 0}>
-            <Disclosure
-              testID={`${testID()}-commands`}
-              variant="inline"
-              title={t("conversation.showCommands")}
+            <Collapsible
               open={detailsShown(commandsKey())}
-              onToggle={(open) => setDetailsShown(commandsKey(), open)}
+              class="gap-1"
+              trigger={<CollapsibleTrigger testID={`${testID()}-commands`} open={detailsShown(commandsKey())} onOpenChange={(open) => setDetailsShown(commandsKey(), open)}>{t("conversation.showCommands")}</CollapsibleTrigger>}
             >
+              <View class="gap-1 pl-6">
               <View class="gap-0.5" selectable>
                 <Each of={commands()} key={(command) => command.key}>
-                  {(command) => <Text class={cx(captionTextClass(), "font-mono text-foreground")}>{command().text}</Text>}
+                  {(command) => <Text class="text-xs font-mono text-foreground">{command().text}</Text>}
                 </Each>
               </View>
-            </Disclosure>
+              </View>
+            </Collapsible>
           </If>
         </View>
-      </Surface>
+      </Card>
       <If when={taskId()}>
         <Each of={approvals()} key={(approval) => approval.approvalId}>
           {(approval) => (
@@ -107,13 +108,13 @@ export function WorkingRow(props: { item: () => WorkingItem }) {
         )}
       </If>
       <If when={draft()?.state === "gap"}>
-        <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.draftGap")}</Text>
+        <Text class="text-xs text-muted-foreground">{t("conversation.draftGap")}</Text>
       </If>
       <If when={draft()?.state === "overflow"}>
-        <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.draftOverflow")}</Text>
+        <Text class="text-xs text-muted-foreground">{t("conversation.draftOverflow")}</Text>
       </If>
       <If when={draft()?.state === "failed"}>
-        <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.draftFailed")}</Text>
+        <Text class="text-xs text-muted-foreground">{t("conversation.draftFailed")}</Text>
       </If>
     </View>
   );

@@ -521,7 +521,12 @@ export type {
   DelegateAction,
   OpenThreadAction,
   ForwardToThreadAction,
+  ReactAction,
 } from './bot-turn-outcome.js';
+export {
+  REACTION_EMOJI_MAX_BYTES,
+  isReactionEmoji,
+} from './reaction-emoji.js';
 export {
   ROUTINE_DAYS_OF_WEEK,
   ROUTINE_HORIZON_MS,

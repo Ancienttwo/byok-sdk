@@ -10,9 +10,9 @@ import {
   setRoutineLifecycle,
 } from "../../store.ts";
 import type { RoutineView } from "../../../../src/host/routines/view.ts";
-import { Button, captionTextClass, confirmAlert, cx, Empty, ListItem, Surface } from "../../ui/index.ts";
 import { createCommand } from "../conversation/command.ts";
 import { scheduleText } from "./schedule.ts";
+import { Button, Card, Item, ItemContent, ItemDescription, ItemTitle, showAlertDialog } from "../../ui/index.ts";
 
 /**
  * Profile › Activity › Scheduled (#2713, ADR-057 D8): the selected Bot's open routines, each with its schedule and next
@@ -26,15 +26,15 @@ export function ScheduledGroup() {
   };
   return (
     <View testID="activity-scheduled" class="gap-1.5">
-      <Text role="header" accessibilityLevel={3} class={cx(captionTextClass(), "px-1 font-semibold text-muted-foreground")}>
+      <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-muted-foreground">
         {t("routines.title")}
       </Text>
       <If
         when={failure()}
         else={
-          <If when={selectedBotRoutines()} else={<Text class={cx(captionTextClass(), "px-1 text-muted-foreground")}>{hostReady() ? t("activity.loading") : t("activity.offline")}</Text>}>
+          <If when={selectedBotRoutines()} else={<Text class="text-xs text-muted-foreground">{hostReady() ? t("activity.loading") : t("activity.offline")}</Text>}>
             {(routines) => (
-              <If when={routines().length > 0} else={<Empty title={t("routines.empty")} />}>
+              <If when={routines().length > 0} else={<Text testID="activity-scheduled-empty" class="text-xs text-muted-foreground">{t("routines.empty")}</Text>}>
                 <View role="list" accessibilityLabel={t("routines.title")} class="gap-2">
                   <Each of={routines()} key={(routine) => routine.id}>
                     {(routine) => <RoutineRow routine={routine()} />}
@@ -69,7 +69,7 @@ function RoutineRow(props: { routine: RoutineView }) {
         ? t("routines.waiting")
         : t("routines.next", { time: formatDate(props.routine.nextRunAt) });
   const end = async () => {
-    const answer = await confirmAlert({
+    const answer = await showAlertDialog({
       title: t("routines.confirmEnd"),
       description: t("routines.confirmEndDetail", { title: props.routine.title }),
       actions: [
@@ -81,16 +81,23 @@ function RoutineRow(props: { routine: RoutineView }) {
     if (answer.action === "end") await command.run(() => setRoutineLifecycle(props.routine.botId, props.routine.id, "completed"));
   };
   return (
-    <Surface testID={id()} class="px-1 py-1 gap-1">
-      <ListItem
+    <Card size="xs" testID={id()} class="gap-1">
+      <Item
+        size="sm"
         testID={`${id()}-open`}
-        title={props.routine.title}
-        description={scheduleText(props.routine.schedule)}
         accessibilityLabel={t("routines.rowLabel", { title: props.routine.title, schedule: scheduleText(props.routine.schedule), next: next() })}
         onPress={() => openThread(props.routine.botId, props.routine.threadId)}
-      />
+        class="px-3 py-2"
+      >
+        <ItemContent class="gap-0.5">
+          <ItemTitle>{props.routine.title}</ItemTitle>
+          <If when={scheduleText(props.routine.schedule)}>
+            <ItemDescription>{scheduleText(props.routine.schedule)}</ItemDescription>
+          </If>
+        </ItemContent>
+      </Item>
       <View class="px-2.5 pb-1.5 flex-row items-center gap-2">
-        <Text testID={`${id()}-next`} class={cx(captionTextClass(), "flex-1 min-w-0 text-muted-foreground")}>
+        <Text testID={`${id()}-next`} class="text-xs flex-1 min-w-0 text-muted-foreground">
           {next()}
         </Text>
         <Button
@@ -108,16 +115,16 @@ function RoutineRow(props: { routine: RoutineView }) {
       </View>
       <If when={props.routine.lastError}>
         {(error) => (
-          <Text testID={`${id()}-last-error`} class={cx(captionTextClass(), "px-2.5 pb-1.5 text-destructive")}>
+          <Text testID={`${id()}-last-error`} class="text-xs px-2.5 pb-1.5 text-destructive">
             {t("routines.lastError", { error: error().message })}
           </Text>
         )}
       </If>
       <If when={command.error()}>
         <View role="alert" testID={`${id()}-error`} class="px-2.5 pb-1.5">
-          <Text class={cx(captionTextClass(), "text-destructive")}>{command.error()}</Text>
+          <Text class="text-xs text-destructive">{command.error()}</Text>
         </View>
       </If>
-    </Surface>
+    </Card>
   );
 }

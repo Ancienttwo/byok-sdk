@@ -28,23 +28,8 @@ import {
 } from "../../../../src/keys/submit.ts";
 import { bridge, submitChange } from "../../bridge.ts";
 import { boardView, shellStart, startShell } from "../../store.ts";
-import {
-  Badge,
-  Button,
-  captionTextClass,
-  Checkbox,
-  cx,
-  Empty,
-  Field,
-  Input,
-  ListItem,
-  Select,
-  Spinner,
-  Surface,
-  Textarea,
-  type ToastNotice,
-} from "../../ui/index.ts";
 import { Section } from "../settings/SettingsLayout.tsx";
+import { Badge, Button, Card, Checkbox, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Field, FieldError, FieldLabel, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Select, Spinner, Textarea, type ToastNotify } from "../../ui/index.ts";
 
 const CHOICE_KEYS: Readonly<Record<string, string>> = {
   "custom": "keys.choice.custom",
@@ -110,8 +95,8 @@ function RefusalBanner(props: { testID: string; refusal: Refusal }) {
       class="p-3 rounded-(--radius) border border-destructive bg-card gap-1"
     >
       <View class="flex-row items-center gap-2">
-        <Badge variant="danger" symbol="!" label={t("keys.refused")} />
-        <Text class={cx(captionTextClass(), "text-destructive flex-1")}>{text()}</Text>
+        <Badge variant="destructive" accessibilityLabel={t("keys.refused")}>!{t("keys.refused")}</Badge>
+        <Text class="text-xs text-destructive flex-1">{text()}</Text>
       </View>
     </View>
   );
@@ -132,22 +117,24 @@ function ReceiptCard(props: { status: ProviderStatus }) {
           {t("keys.saved", { name: props.status.display_name })}
         </Text>
         <Badge
-          variant="quiet"
-          symbol={props.status.secret_configured ? "✓" : "–"}
-          label={props.status.secret_configured ? t("keys.keyStored") : t("keys.noKey")}
-        />
+          variant="outline"
+          accessibilityLabel={props.status.secret_configured ? t("keys.keyStored") : t("keys.noKey")}
+        >
+          {props.status.secret_configured ? "✓" : "–"}
+          {props.status.secret_configured ? t("keys.keyStored") : t("keys.noKey")}
+        </Badge>
       </View>
       <View class="flex-row flex-wrap gap-x-6 gap-y-1">
-        <Text class={cx(captionTextClass(), "font-mono text-muted-foreground")}>
+        <Text class="text-xs font-mono text-muted-foreground">
           {t("keys.storedProfile", { ref: props.status.profile_ref })}
         </Text>
-        <Text class={cx(captionTextClass(), "text-muted-foreground")}>
+        <Text class="text-xs text-muted-foreground">
           {t("keys.storedProvider", { provider: props.status.provider_kind })}
         </Text>
-        <Text class={cx(captionTextClass(), "font-mono text-muted-foreground")}>
+        <Text class="text-xs font-mono text-muted-foreground">
           {t("keys.storedModel", { model: props.status.model })}
         </Text>
-        <Text class={cx(captionTextClass(), "font-mono text-muted-foreground")}>
+        <Text class="text-xs font-mono text-muted-foreground">
           {t("keys.storedRevision", { revision: props.status.profile_revision })}
         </Text>
       </View>
@@ -156,7 +143,7 @@ function ReceiptCard(props: { status: ProviderStatus }) {
 }
 
 export interface KeysScreenProps {
-  onNotify?: (tone: "info" | "success" | "warning" | "danger", title: ToastNotice["title"], description?: ToastNotice["description"]) => void;
+  onNotify?: ToastNotify;
   /** The leading side of the header row: the page's breadcrumb. */
   leading?: JSX.Element;
 }
@@ -357,7 +344,7 @@ export function KeysScreen(props: KeysScreenProps) {
             value={selectedValue()}
             disabled={busy()}
             accessibilityLabel={t(`keys.field.${fieldName}`)}
-            onChange={(value) => {
+            onValueChange={(value) => {
               const next = value === null || value === CLEAR_CHOICE_VALUE ? null : value;
               applyFieldChange({ field: fieldName, value: next } as ModelRouteChange);
             }}
@@ -390,7 +377,7 @@ export function KeysScreen(props: KeysScreenProps) {
                 value={selectedKey()}
                 disabled={busy()}
                 accessibilityLabel={t("keys.catalogModel")}
-                onChange={(value) => {
+                onValueChange={(value) => {
                   const chosen = choices().find(
                     (choice) => modelChoiceKey(choice.value, choice.api) === value,
                   );
@@ -469,7 +456,6 @@ export function KeysScreen(props: KeysScreenProps) {
         return (
           <Input
             testID="keys-field-secret"
-            variant="masked"
             value={typedSecret()}
             disabled={busy()}
             invalid={Boolean(getField()?.error)}
@@ -482,6 +468,7 @@ export function KeysScreen(props: KeysScreenProps) {
               })
             }
             onSubmit={submitRoute}
+            type="password"
           />
         );
       }
@@ -529,10 +516,14 @@ export function KeysScreen(props: KeysScreenProps) {
                   <If
                     when={statuses().length > 0}
                     else={
-                      <Empty
-                        title={t("keys.empty")}
-                        description={t("keys.emptyDescription")}
-                      />
+                      <Empty>
+                        <EmptyHeader>
+                          <EmptyTitle>{t("keys.empty")}</EmptyTitle>
+                          <If when={t("keys.emptyDescription")}>
+                            <EmptyDescription>{t("keys.emptyDescription")}</EmptyDescription>
+                          </If>
+                        </EmptyHeader>
+                      </Empty>
                     }
                   >
                     <View role="list" accessibilityLabel={t("keys.stored")} class="gap-0.5">
@@ -549,25 +540,34 @@ export function KeysScreen(props: KeysScreenProps) {
                           // narrow providers column no room for the name.
                           return (
                             <View class="gap-1">
-                              <ListItem
+                              <Item
+                                size="sm"
                                 testID={`keys-stored-${status().profile_ref}`}
                                 selected={isSelected()}
                                 disabled={busy()}
-                                title={`${status().display_name} (${status().profile_ref})`}
-                                description={`${status().provider_kind} • ${status().model}`}
                                 accessibilityLabel={`${status().display_name} (${status().profile_ref}), ${keyLabel()}`}
                                 onPress={() => resetFormToStored(status(), true)}
-                                trailing={
+                                class="px-3 py-2"
+                              >
+                                <ItemContent class="gap-0.5">
+                                  <ItemTitle>{`${status().display_name} (${status().profile_ref})`}</ItemTitle>
+                                  <If when={`${status().provider_kind} • ${status().model}`}>
+                                    <ItemDescription>{`${status().provider_kind} • ${status().model}`}</ItemDescription>
+                                  </If>
+                                </ItemContent>
+                                <ItemActions>
                                   <Badge
-                                    variant={status().secret_configured || status().auth_mode === "none" ? "quiet" : "warning"}
-                                    symbol={status().secret_configured ? "✓" : status().auth_mode === "none" ? "–" : "▲"}
-                                    label={keyLabel()}
-                                  />
-                                }
-                              />
+                                    variant={status().secret_configured || status().auth_mode === "none" ? "ghost" : "warning"}
+                                    accessibilityLabel={keyLabel()}
+                                  >
+                                    {status().secret_configured ? "✓" : status().auth_mode === "none" ? "–" : "▲"}
+                                    {keyLabel()}
+                                  </Badge>
+                                </ItemActions>
+                              </Item>
                               <If when={status().configuration_pending}>
                                 <View class="flex-row px-3 pb-1">
-                                  <Badge variant="warning" symbol="!" label={t("keys.pendingKey")} />
+                                  <Badge variant="warning" accessibilityLabel={t("keys.pendingKey")}>!{t("keys.pendingKey")}</Badge>
                                 </View>
                               </If>
                             </View>
@@ -584,7 +584,7 @@ export function KeysScreen(props: KeysScreenProps) {
           {/* Host-Projected Bot Models */}
           <View class="gap-1.5">
             <View testID="keys-models-header" class="flex-row items-center justify-between gap-2 px-4">
-              <Text role="header" accessibilityLevel={2} class={cx(captionTextClass(), "flex-1 min-w-0 font-semibold text-muted-foreground")}>
+              <Text role="header" accessibilityLevel={2} class="text-xs flex-1 min-w-0 font-semibold text-muted-foreground">
                 {t("keys.models")}
               </Text>
               <Button
@@ -597,7 +597,7 @@ export function KeysScreen(props: KeysScreenProps) {
                 {t("keys.refreshModels")}
               </Button>
             </View>
-            <Surface class="p-1 gap-0.5">
+            <Card size="xs" class="gap-0.5">
               <If when={boardView.loading() && boardView() === undefined}>
                 <Spinner label={t("keys.modelsLoading")} />
               </If>
@@ -609,28 +609,40 @@ export function KeysScreen(props: KeysScreenProps) {
                   <If
                     when={data().models.length > 0}
                     else={
-                      <Empty
-                        title={t("keys.modelsEmpty")}
-                        description={t("keys.modelsEmptyDescription")}
-                      />
+                      <Empty>
+                        <EmptyHeader>
+                          <EmptyTitle>{t("keys.modelsEmpty")}</EmptyTitle>
+                          <If when={t("keys.modelsEmptyDescription")}>
+                            <EmptyDescription>{t("keys.modelsEmptyDescription")}</EmptyDescription>
+                          </If>
+                        </EmptyHeader>
+                      </Empty>
                     }
                   >
                     <View role="list" accessibilityLabel={t("keys.models")} class="gap-0.5">
                       <Each of={data().models} key={(model) => model.id}>
                         {(model) => (
-                          <ListItem
+                          <Item
+                            size="sm"
                             testID={`keys-bot-model-${model().id}`}
-                            title={model().label}
-                            description={model().id}
-                          />
+                            accessibilityLabel={model().label}
+                            class="px-3 py-2"
+                          >
+                            <ItemContent class="gap-0.5">
+                              <ItemTitle>{model().label}</ItemTitle>
+                              <If when={model().id}>
+                                <ItemDescription>{model().id}</ItemDescription>
+                              </If>
+                            </ItemContent>
+                          </Item>
                         )}
                       </Each>
                     </View>
                   </If>
                 )}
               </If>
-            </Surface>
-            <Text class={cx(captionTextClass(), "px-4 text-muted-foreground")}>{t("keys.modelsDescription")}</Text>
+            </Card>
+            <Text class="text-xs px-4 text-muted-foreground">{t("keys.modelsDescription")}</Text>
           </View>
         </View>
 
@@ -638,33 +650,30 @@ export function KeysScreen(props: KeysScreenProps) {
           {/* Model Route Configuration Form */}
           <View class="gap-1">
             <Text role="header" accessibilityLevel={2} class="text-lg font-semibold text-foreground">{formTitle()}</Text>
-            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("keys.formDescription")}</Text>
+            <Text class="text-xs text-muted-foreground">{t("keys.formDescription")}</Text>
           </View>
-          <Surface class="p-4 gap-3">
+          <Card size="sm" class="gap-3">
             <Each of={visibleFields()} key={(field) => field.field}>
               {(field) => {
                 // Capture invariant row field name once so draft() keystrokes update props in place
                 // instead of remounting the native control and dropping keyboard focus.
                 const fieldName = untracked(() => field().field);
                 return (
-                  <Field
-                    label={t(`keys.field.${fieldName}`)}
-                    required={field().required}
-                    error={formatFieldError(field().error)}
-                  >
+                  <Field>
+                    <FieldLabel required={field().required}>{t(`keys.field.${fieldName}`)}</FieldLabel>
                     {renderFieldControl(fieldName)}
+                    <FieldError>{formatFieldError(field().error)}</FieldError>
                   </Field>
                 );
               }}
             </Each>
-          </Surface>
+          </Card>
           <View class="flex-row flex-wrap items-center justify-between gap-3">
-            <Text class={cx(captionTextClass(), "flex-1 min-w-40 text-muted-foreground")}>
+            <Text class="text-xs flex-1 min-w-40 text-muted-foreground">
               {view().secret_configured ? t("keys.secretRetained") : t("keys.secretNew")}
             </Text>
             <Button
               testID="keys-save-btn"
-              variant="primary"
               loading={busy()}
               disabled={busy() || startFailed() || !view().valid}
               onPress={submitRoute}
@@ -682,18 +691,19 @@ export function KeysScreen(props: KeysScreenProps) {
                 help={[t("keys.replaceDescription")]}
               >
                 <View class="p-4">
-                  <Field label={t("keys.newKey")} required>
+                  <Field>
+                    <FieldLabel required>{t("keys.newKey")}</FieldLabel>
                     <View class="flex-row items-center gap-2">
                       <View class="flex-1">
                         <Input
                           testID="keys-replace-secret"
-                          variant="masked"
                           value={replaceSecret()}
                           disabled={busy()}
                           placeholder="sk-..."
                           accessibilityLabel={t("keys.newKey")}
                           onChange={(e) => replaceSecret.set(e.value)}
                           onSubmit={submitReplace}
+                          type="password"
                         />
                       </View>
                       <Button

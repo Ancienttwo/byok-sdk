@@ -454,8 +454,11 @@ function checkCollaboration(content: SwitchContent): void {
     && optional(state.wouldDo, object),
   'collaboration state');
   for (const bot of Object.values(state.team.bots)) ensure(object(bot) && object(bot.execution) && text(bot.execution.deviceId), 'bot');
-  // ADR-057 D1, D9: every Bot has its main thread, and every Turn but a room seat names a thread of its own Bot.
+  // ADR-057 D1, D9, §7: every Bot has its main thread, every Turn but a room seat names a thread of its own Bot, and each reaction row is a non-empty emoji list.
   ensure(object(state.threads) && object(state.threadViews) && object(state.reactions), 'threads');
+  for (const list of Object.values(state.reactions)) {
+    ensure(Array.isArray(list) && list.length > 0 && list.every(text), 'reactions');
+  }
   for (const thread of Object.values(state.threads)) {
     ensure(object(thread) && text(thread.id) && text(thread.botId) && text(thread.title) && oneOf(['open', 'closed'])(thread.state), 'thread');
   }

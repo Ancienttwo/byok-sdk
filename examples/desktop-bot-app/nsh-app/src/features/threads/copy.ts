@@ -4,18 +4,20 @@ import type { ThreadReason, ThreadStatus, ThreadSummary } from "../../../../src/
 import { errorText, failureText } from "../../statusCopy.ts";
 import { botName } from "../../store.ts";
 import { actionReasonText } from "../effects/copy.ts";
+import type { IconName } from "../../ui/index.ts";
 
 /**
- * Each thread status's glyph (StatusGlyphs board, DESIGN.md §23). Only Needs you is coloured; the glyph is never read
- * alone, every row's accessible label says the status in words.
+ * Each thread status's icon and its status token (DESIGN.md §23, `src/ui/README.md` § Thread status): done is green,
+ * needs you amber, working a turning spinner, waiting and idle muted. The icon is never read alone: every row's
+ * accessible label says the status in words.
  */
-export const STATUS_GLYPHS: Readonly<Record<ThreadStatus, { readonly symbol: string; readonly tone: string }>> = {
-  needs_you: { symbol: "!", tone: "text-warning" },
-  working: { symbol: "◐", tone: "text-muted-foreground" },
-  ready_for_review: { symbol: "✓", tone: "text-success" },
-  waiting: { symbol: "○", tone: "text-muted-foreground" },
-  idle: { symbol: "○", tone: "text-muted-foreground" },
-  resolved: { symbol: "✓", tone: "text-muted-foreground" },
+export const STATUS_ICONS: Readonly<Record<ThreadStatus, { readonly icon: IconName; readonly tone: string }>> = {
+  needs_you: { icon: "circle-alert", tone: "text-status-attention" },
+  working: { icon: "loader-circle", tone: "text-status-working" },
+  ready_for_review: { icon: "circle-dot", tone: "text-status-review" },
+  waiting: { icon: "circle-pause", tone: "text-status-idle" },
+  idle: { icon: "circle-dashed", tone: "text-status-idle" },
+  resolved: { icon: "circle-check", tone: "text-status-review" },
 };
 
 export const statusText = (status: ThreadStatus): string => t(`threads.status.${status}`);
@@ -94,8 +96,6 @@ const REFUSAL_KEYS: Readonly<Record<ThreadRefusalCode, string>> = {
   message_not_found: "threads.refusal.message_not_found",
   content_mismatch: "threads.refusal.message_not_found",
   not_forwardable: "threads.refusal.not_forwardable",
-  invalid_emoji: "threads.refusal.invalid_emoji",
-  reaction_limit: "threads.refusal.reaction_limit",
   thread_budget_exhausted: "threads.refusal.thread_budget_exhausted",
   bot_thread_limit: "threads.refusal.bot_thread_limit",
   watch_open: "threads.refusal.watch_open",

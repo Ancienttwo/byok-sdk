@@ -16,10 +16,10 @@ import {
   openBots,
   openSettings,
 } from "../../store.ts";
-import { Badge, Button, captionTextClass, cx, RadioGroup, RadioRow, Spinner } from "../../ui/index.ts";
 import { choiceAvailability } from "../conversation/availability.ts";
 import { createCommand } from "../conversation/command.ts";
 import { runtimeDisplayName, runtimeOutcomeText, runtimeStatus, type RuntimeStatusMeta } from "../settings/runtimeStatus.ts";
+import { Badge, Button, RadioGroup, RadioGroupItem, Spinner } from "../../ui/index.ts";
 
 export interface OnboardingCliEntry {
   readonly choice: ModelChoice;
@@ -232,54 +232,56 @@ export function OnboardingScreen() {
       <If when={deviceFailure()}>
         {(message) => (
           <View role="alert" testID="onboarding-device-error">
-            <Text class={cx(captionTextClass(), "text-destructive")}>{t("onboarding.checkError", { error: message() })}</Text>
+            <Text class="text-xs text-destructive">{t("onboarding.checkError", { error: message() })}</Text>
           </View>
         )}
       </If>
 
-      <RadioGroup testID="onboarding-agents" accessibilityLabel={t("onboarding.agents")}>
+      <RadioGroup
+        testID="onboarding-agents"
+        accessibilityLabel={t("onboarding.agents")}
+        value={selected()}
+        onValueChange={(value) => preferredChoice.set(value)}
+        class="rounded-lg border border-border p-1"
+      >
         <Each of={cliEntries()} key={(entry) => entry.choice.id}>
-          {(entry, index) => (
-            <RadioRow
+          {(entry) => (
+            <RadioGroupItem
               testID={`onboarding-cli-${entry().choice.id}`}
-              title={entry().choice.label}
+              value={entry().choice.id}
+              label={entry().choice.label}
               description={entryDetail(entry())}
-              checked={selected() === entry().choice.id}
               disabled={!entry().selectable || saveCommand.busy()}
-              separated={index() > 0}
               accessibilityLabel={`${entry().choice.label}, ${entry().status.label}`}
-              trailing={
-                <Badge
-                  testID={`onboarding-cli-${entry().choice.id}-status`}
-                  variant={entry().status.variant}
-                  symbol={entry().status.symbol}
-                  label={entry().status.label}
-                />
-              }
-              onSelect={() => preferredChoice.set(entry().choice.id)}
-            />
+            >
+              <Badge testID={`onboarding-cli-${entry().choice.id}-status`} variant={entry().status.variant} accessibilityLabel={entry().status.label}>
+                {entry().status.symbol}
+                {entry().status.label}
+              </Badge>
+            </RadioGroupItem>
           )}
         </Each>
-        <RadioRow
+        <RadioGroupItem
           testID="onboarding-pi-key"
-          title={t("onboarding.piWithKey")}
+          value={PI_WITH_KEY}
+          label={t("onboarding.piWithKey")}
           description={t("onboarding.piDescription")}
-          checked={selected() === PI_WITH_KEY}
           disabled={saveCommand.busy()}
-          separated={cliEntries().length > 0}
-          trailing={<Badge testID="onboarding-pi-key-status" label={t("onboarding.piKeyStatus")} />}
-          onSelect={() => preferredChoice.set(PI_WITH_KEY)}
-        />
+        >
+          <Badge variant="secondary" testID="onboarding-pi-key-status">
+            {t("onboarding.piKeyStatus")}
+          </Badge>
+        </RadioGroupItem>
       </RadioGroup>
 
       <If when={device() !== undefined && cliEntries().every((entry) => !entry.selectable)}>
-        <Text testID="onboarding-no-selectable" class={cx(captionTextClass(), "text-muted-foreground")}>
+        <Text testID="onboarding-no-selectable" class="text-xs text-muted-foreground">
           {cliEntries().length === 0 ? t("onboarding.noneInstalled") : t("onboarding.noneReady")}
         </Text>
       </If>
 
       <View class="flex-row items-center gap-3">
-        <Text class={cx(captionTextClass(), "flex-1 min-w-0 text-muted-foreground")}>{t("onboarding.checkAgainHint")}</Text>
+        <Text class="text-xs flex-1 min-w-0 text-muted-foreground">{t("onboarding.checkAgainHint")}</Text>
         <Button
           testID="onboarding-check-again"
           variant="secondary"
@@ -295,7 +297,7 @@ export function OnboardingScreen() {
       <If when={saveCommand.error()}>
         {(message) => (
           <View role="alert" testID="onboarding-save-error">
-            <Text class={cx(captionTextClass(), "text-destructive")}>{message()}</Text>
+            <Text class="text-xs text-destructive">{message()}</Text>
           </View>
         )}
       </If>
@@ -311,9 +313,9 @@ export function OnboardingScreen() {
       </Button>
 
       <View class="items-center gap-0.5">
-        <Text class={cx(captionTextClass(), "text-muted-foreground text-center")}>{t("onboarding.laterHint")}</Text>
+        <Text class="text-xs text-muted-foreground text-center">{t("onboarding.laterHint")}</Text>
         <If when={missing().length > 0}>
-          <Text testID="onboarding-not-installed" class={cx(captionTextClass(), "text-muted-foreground text-center")}>
+          <Text testID="onboarding-not-installed" class="text-xs text-muted-foreground text-center">
             {t("onboarding.notInstalled", { agents: missing().join(t("onboarding.listSeparator")) })}
           </Text>
         </If>

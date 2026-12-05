@@ -1,14 +1,14 @@
 import { describe, expect, open, test, type App } from "nsh/test";
 import type { BotView, ConversationItem } from "../../../../../src/host/conversation/view.ts";
 import { GOLDEN } from "../../../../../src/widgets/fixtures.ts";
-import config from "../../../../nsh.json";
+import { RESOLVED_TOKENS } from "../../../ui/resolved-tokens.fixture.ts";
 import { mainThread } from "../../threads/testkit.ts";
 
 /** At 1200 pt the detail panel opens in the inspector column; below 1100 pt in a Sheet (#2702 D11). */
 const launch = (width = 1200) => open("./widgets.fixture.tsx", { platform: "macos", width, height: 900 });
 
 /** A light theme color as `spanStyle` reports it. */
-const color = (name: "price-up" | "price-down") => `${config.theme.cssVars.light[name].toLowerCase()}ff`;
+const color = (name: "price-up" | "price-down") => RESOLVED_TOKENS.light[name];
 
 async function show(app: App, name: string): Promise<void> {
   await app.press(`id:show-${name}`);
@@ -663,12 +663,16 @@ describe("the detail panel in the app's inspector (#2702 D11)", () => {
     expect(app.shows("id:inspector >> role:table[Data connection]")).toBe(true);
   });
 
-  test("at 1200 pt mod+alt+3 keeps the details on Preview; mod+alt+1..2 with the focus inside them show that tab and give it the focus", async () => {
+  test("at 1200 pt the details keep their document tab under Preview; mod+alt+1..2 with the focus inside them show that tab and give it the focus", async () => {
     const preview = await openApp(1200);
     await focusInsideDetails(preview);
     await preview.keyboard.press("mod+alt+3");
-    expect(preview.shows("id:inspector >> id:widget-inspector-panel")).toBe(true);
+    await preview.waitFor("id:widget-inspector-panel", { state: "gone" });
     expect(preview.accessibility("id:inspector-tab-preview")?.selected).toBe(true);
+    // The document stays open in its tab, browser-like: pressing the tab shows the details again.
+    await preview.press("role:tab[Data connection]");
+    await preview.waitFor("id:inspector >> id:widget-inspector-panel");
+    expect(preview.accessibility("role:tab[Data connection]")?.selected).toBe(true);
 
     const tabs = [
       ["mod+alt+1", "threads", "right", "profile"],

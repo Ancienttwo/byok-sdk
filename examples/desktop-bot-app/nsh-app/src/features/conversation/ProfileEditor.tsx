@@ -1,5 +1,5 @@
 import { appLocale, t } from "../../i18n.ts";
-import { cleanup, computed, resource, signal, Text, View, type ViewRef } from "nsh";
+import { cleanup, computed, resource, Scroll, signal, Text, View, type ViewRef } from "nsh";
 import { collidingMcpToolsetServerName } from "@byok-sdk/protocol/constants";
 import { rolePreset } from "../../../../brand.config.ts";
 import type { ModelChoice, RolePreset } from "../../../../src/host/conversation/catalog.ts";
@@ -10,10 +10,6 @@ import {
   setBotConnector,
 } from "../../store.ts";
 import type { BotConnectorView } from "../../../../src/bridge/domains/bot.ts";
-import {
-  Badge, Button, captionTextClass, cx, Field, Input, ModalSheet, Select, Spinner, Tab, Tabs, Textarea,
-  type SelectOption,
-} from "../../ui/index.ts";
 import { runtimeSignInGuidance } from "../settings/runtimeStatus.ts";
 import { choiceAvailability } from "./availability.ts";
 import { BotConnectorsPanel } from "./BotConnectorsPanel.tsx";
@@ -22,6 +18,7 @@ import { BotSkillsPicker } from "./BotSkillsPicker.tsx";
 import { BotToolsPanel } from "./BotToolsPanel.tsx";
 import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
 import { createCommand } from "./command.ts";
+import { Badge, Button, Dialog, DialogHeader, DialogTitle, Field, FieldLabel, Input, Select, type SelectOption, Spinner, Tabs, TabsList, TabsTrigger, Textarea } from "../../ui/index.ts";
 
 export interface ProfileEditorProps {
   initial: BotProfile;
@@ -261,241 +258,260 @@ export function ProfileEditor(props: ProfileEditorProps) {
     }
   };
   return (
-    <ModalSheet
+    <Dialog
       testID="conv-profile"
-      title={props.creating ? t("profile.new") : t("profile.edit", { name: props.initial.name })}
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
       dismissible={!command.busy()}
-      onClose={close}
-      header={
-        <Tabs testID="conv-profile-tabs" accessibilityLabel={t("profile.sheet")}>
-          <Tab grow testID="conv-profile-tab-profile" selected={tab() === "profile"} onPress={() => tab.set("profile")}>
-            {t("profile.profile")}
-          </Tab>
-          <Tab grow testID="conv-profile-tab-memory" selected={tab() === "memory"} onPress={() => tab.set("memory")}>
-            {t("profile.memory")}
-          </Tab>
-          <Tab grow testID="conv-profile-tab-tools" selected={tab() === "tools"} onPress={openTools}>
-            {t("profile.tools")}
-          </Tab>
-        </Tabs>
-      }
-      footer={
-        <View class="gap-2">
-          <If when={command.error() !== null && !confirmArchive()}>
-            <View role="alert" testID="conv-profile-error">
-              <Text class={cx(captionTextClass(), "text-destructive")}>{command.error()}</Text>
-            </View>
-          </If>
-          <View class="flex-row flex-wrap items-center gap-2">
-            <View class="flex-1 min-w-0 flex-row items-center">
-              <If
-                when={props.creating}
-                else={
-                  <Button
-                    testID="conv-profile-archive"
-                    variant="dangerGhost"
-                    disabled={command.busy()}
-                    ref={(node) => {
-                      archiveButton = node;
-                    }}
-                    onPress={() => confirmArchive.set(true)}
-                  >
-                    {t("profile.archiveAction")}
-                  </Button>
-                }
-              >
-                <Text testID="conv-profile-later" class={cx(captionTextClass(), "flex-1 min-w-0 text-muted-foreground")}>{t("profile.later")}</Text>
-              </If>
-            </View>
-            <Button testID="conv-profile-cancel" variant="secondary" disabled={command.busy()} onPress={close}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              testID="conv-profile-save"
-              loading={command.busy() && !confirmArchive()}
-              disabled={command.busy() || !complete()}
-              onPress={() => void save()}
-            >
-              {props.creating ? t("profile.create") : t("profile.done")}
-            </Button>
-          </View>
-          <ArchiveBotDialog
-            idPrefix="conv-archive"
-            open={confirmArchive()}
-            busy={command.busy()}
-            error={command.error()}
-            onKeep={() => confirmArchive.set(false)}
-            onConfirm={() => void archive()}
-            returnFocus={() => archiveButton}
-          />
-        </View>
-      }
+      closeOnBackdropPress={false}
+      class="w-140 h-170 p-0 gap-0"
     >
-      <If when={tab() === "profile"}>
-        <View class="gap-4">
-          <View class="flex-row flex-wrap gap-3">
-            <Field label={t("profile.name")} required class="flex-1 min-w-0">
-              <Input
-                testID="conv-profile-name"
-                accessibilityLabel={t("profile.name")}
-                placeholder={t("profile.namePlaceholder")}
-                value={profile().name}
-                onChange={(e) => edit({ name: e.value })}
-              />
-            </Field>
-            <If when={props.creating}>
-              <Field label={t("profile.startFrom")} class="flex-1 min-w-0">
-                <Select
-                  testID="conv-profile-start"
-                  accessibilityLabel={t("profile.startFrom")}
-                  items={startItems()}
-                  value={startFrom()}
-                  onChange={pickStart}
+      <DialogHeader class="pl-6 pr-14 pt-6 pb-3">
+        <DialogTitle>{props.creating ? t("profile.new") : t("profile.edit", { name: props.initial.name })}</DialogTitle>
+      </DialogHeader>
+      <View class="px-6 pb-3">
+        <Tabs
+          value={tab()}
+          onValueChange={(value) => (value === "tools" ? openTools() : tab.set(value as "profile" | "memory"))}
+        >
+          <TabsList testID="conv-profile-tabs" accessibilityLabel={t("profile.sheet")} class="w-full">
+            <TabsTrigger testID="conv-profile-tab-profile" value="profile">
+              {t("profile.profile")}
+            </TabsTrigger>
+            <TabsTrigger testID="conv-profile-tab-memory" value="memory">
+              {t("profile.memory")}
+            </TabsTrigger>
+            <TabsTrigger testID="conv-profile-tab-tools" value="tools">
+              {t("profile.tools")}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </View>
+      <Scroll testID="conv-profile-body" class="flex-1" contentClass="gap-4 px-6 pt-1 pb-4">
+        <If when={tab() === "profile"}>
+          <View class="gap-4">
+            <View class="flex-row flex-wrap gap-3">
+              <Field class="flex-1 min-w-0">
+                <FieldLabel required>{t("profile.name")}</FieldLabel>
+                <Input
+                  testID="conv-profile-name"
+                  accessibilityLabel={t("profile.name")}
+                  placeholder={t("profile.namePlaceholder")}
+                  value={profile().name}
+                  onChange={(e) => edit({ name: e.value })}
                 />
               </Field>
-            </If>
-          </View>
-          <If when={props.creating}>
-            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("profile.startFromHint")}</Text>
-          </If>
-          <Field label={t("profile.role")} required>
-            <Input
-              testID="conv-profile-role"
-              accessibilityLabel={t("profile.role")}
-              placeholder={t("profile.rolePlaceholder")}
-              value={profile().role}
-              onChange={(e) => edit({ role: e.value })}
-            />
-          </Field>
-          <Field label={t("profile.persona")} required>
-            <Textarea
-              testID="conv-profile-persona"
-              accessibilityLabel={t("profile.persona")}
-              placeholder={t("profile.personaPlaceholder")}
-              value={profile().persona}
-              onChange={(e) => edit({ persona: e.value })}
-            />
-          </Field>
-          <Field label={t("profile.agent")} required>
-            <View class="gap-2">
-              <View class="flex-row flex-wrap items-center gap-2">
-                <View class="flex-1 min-w-0">
+              <If when={props.creating}>
+                <Field class="flex-1 min-w-0">
+                  <FieldLabel>{t("profile.startFrom")}</FieldLabel>
                   <Select
-                    testID="conv-profile-model"
-                    accessibilityLabel={t("profile.agent")}
-                    items={agentItems()}
-                    value={profile().model}
-                    onChange={(value) => {
-                      if (value !== null) {
-                        edit({ model: value });
-                      }
-                    }}
+                    testID="conv-profile-start"
+                    accessibilityLabel={t("profile.startFrom")}
+                    items={startItems()}
+                    value={startFrom()}
+                    onValueChange={pickStart}
                   />
-                </View>
-                <Button
-                  testID="conv-profile-check-again"
-                  variant="outline"
-                  size="sm"
-                  loading={device.loading()}
-                  disabled={!hostReady() || device.loading()}
-                  onPress={checkAgain}
-                >
-                  {t("common.checkAgain")}
-                </Button>
-              </View>
-              <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("profile.agentHint")}</Text>
-              <If when={device() === undefined && deviceFailure() === null}>
-                <View class="flex-row flex-wrap items-center gap-2" accessibilityState={{ busy: true }}>
-                  <Spinner />
-                  <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("settings.agentsLoading")}</Text>
-                </View>
-              </If>
-              <If when={deviceFailure()}>
-                {(message) => (
-                  <View role="alert" testID="conv-profile-agents-error">
-                    <Text class={cx(captionTextClass(), "text-destructive")}>{t("settings.agentsError", { error: message() })}</Text>
-                  </View>
-                )}
-              </If>
-              <If when={selectedNotice()}>
-                {(notice) => (
-                  <View testID="conv-profile-model-status" class="gap-1">
-                    <View class="flex-row flex-wrap items-center gap-2">
-                      <Text class={cx(captionTextClass(), "text-foreground")}>{notice().model.label}</Text>
-                      <Badge
-                        testID="conv-profile-model-status-badge"
-                        variant={notice().status.variant}
-                        symbol={notice().status.symbol}
-                        label={notice().status.label}
-                      />
-                    </View>
-                    <If when={notice().status.key === "signed-out"}>
-                      <Text testID="conv-profile-model-signin" class={cx(captionTextClass(), "text-muted-foreground")}>
-                        {signInNote(notice().model.runtime)}
-                      </Text>
-                    </If>
-                  </View>
-                )}
-              </If>
-              <If when={noneSelectable()}>
-                <View testID="conv-profile-no-agent" class="flex-row flex-wrap items-center gap-2">
-                  <Text class={cx(captionTextClass(), "flex-1 text-muted-foreground")}>{t("profile.noAgent")}</Text>
-                  <Button testID="conv-profile-setup-pi" variant="outline" size="sm" onPress={() => leave(() => openSettings("agents/pi"))}>
-                    {t("profile.setupPi")}
-                  </Button>
-                </View>
+                </Field>
               </If>
             </View>
-          </Field>
+            <If when={props.creating}>
+              <Text class="text-xs text-muted-foreground">{t("profile.startFromHint")}</Text>
+            </If>
+            <Field>
+              <FieldLabel required>{t("profile.role")}</FieldLabel>
+              <Input
+                testID="conv-profile-role"
+                accessibilityLabel={t("profile.role")}
+                placeholder={t("profile.rolePlaceholder")}
+                value={profile().role}
+                onChange={(e) => edit({ role: e.value })}
+              />
+            </Field>
+            <Field>
+              <FieldLabel required>{t("profile.persona")}</FieldLabel>
+              <Textarea
+                testID="conv-profile-persona"
+                accessibilityLabel={t("profile.persona")}
+                placeholder={t("profile.personaPlaceholder")}
+                value={profile().persona}
+                onChange={(e) => edit({ persona: e.value })}
+              />
+            </Field>
+            <Field>
+              <FieldLabel required>{t("profile.agent")}</FieldLabel>
+              <View class="gap-2">
+                <View class="flex-row flex-wrap items-center gap-2">
+                  <View class="flex-1 min-w-0">
+                    <Select
+                      testID="conv-profile-model"
+                      accessibilityLabel={t("profile.agent")}
+                      items={agentItems()}
+                      value={profile().model}
+                      onValueChange={(value) => {
+                        if (value !== null) {
+                          edit({ model: value });
+                        }
+                      }}
+                    />
+                  </View>
+                  <Button
+                    testID="conv-profile-check-again"
+                    variant="outline"
+                    size="sm"
+                    loading={device.loading()}
+                    disabled={!hostReady() || device.loading()}
+                    onPress={checkAgain}
+                  >
+                    {t("common.checkAgain")}
+                  </Button>
+                </View>
+                <Text class="text-xs text-muted-foreground">{t("profile.agentHint")}</Text>
+                <If when={device() === undefined && deviceFailure() === null}>
+                  <View class="flex-row flex-wrap items-center gap-2" accessibilityState={{ busy: true }}>
+                    <Spinner />
+                    <Text class="text-xs text-muted-foreground">{t("settings.agentsLoading")}</Text>
+                  </View>
+                </If>
+                <If when={deviceFailure()}>
+                  {(message) => (
+                    <View role="alert" testID="conv-profile-agents-error">
+                      <Text class="text-xs text-destructive">{t("settings.agentsError", { error: message() })}</Text>
+                    </View>
+                  )}
+                </If>
+                <If when={selectedNotice()}>
+                  {(notice) => (
+                    <View testID="conv-profile-model-status" class="gap-1">
+                      <View class="flex-row flex-wrap items-center gap-2">
+                        <Text class="text-xs text-foreground">{notice().model.label}</Text>
+                        <Badge
+                          testID="conv-profile-model-status-badge"
+                          variant={notice().status.variant}
+                          accessibilityLabel={notice().status.label}
+                        >
+                          {notice().status.symbol}
+                          {notice().status.label}
+                        </Badge>
+                      </View>
+                      <If when={notice().status.key === "signed-out"}>
+                        <Text testID="conv-profile-model-signin" class="text-xs text-muted-foreground">
+                          {signInNote(notice().model.runtime)}
+                        </Text>
+                      </If>
+                    </View>
+                  )}
+                </If>
+                <If when={noneSelectable()}>
+                  <View testID="conv-profile-no-agent" class="flex-row flex-wrap items-center gap-2">
+                    <Text class="text-xs flex-1 text-muted-foreground">{t("profile.noAgent")}</Text>
+                    <Button testID="conv-profile-setup-pi" variant="outline" size="sm" onPress={() => leave(() => openSettings("agents/pi"))}>
+                      {t("profile.setupPi")}
+                    </Button>
+                  </View>
+                </If>
+              </View>
+            </Field>
+          </View>
+        </If>
+        <If when={tab() === "memory"}>
+          <BotMemoryPanel
+            botId={props.initial.id}
+            creating={props.creating}
+            dreaming={dreaming()}
+            disabled={command.busy()}
+            onDreamingChange={toggleDreaming}
+            onDreamingSettings={() => leave(() => openSettings("general"))}
+          />
+        </If>
+        <If when={tab() === "tools"}>
+          <View class="gap-4">
+            <BotConnectorsPanel
+              view={connectors()}
+              enabled={connectorEnabled}
+              error={connectors.error() === undefined ? null : bridgeErrorText(connectors.error())}
+              loading={connectors.loading()}
+              disabled={command.busy()}
+              onToggle={toggleConnector}
+              onRetry={refreshConnectors}
+              onManage={() => leave(() => openSettings("connectors"))}
+            />
+            <BotToolsPanel
+              registry={toolsets()}
+              selected={selectedToolsets()}
+              supported={supportsToolsets()}
+              collision={collision()}
+              error={toolsets.error() === undefined ? null : bridgeErrorText(toolsets.error())}
+              loading={toolsets.loading()}
+              disabled={command.busy()}
+              onToggle={toggleToolset}
+              onRetry={refreshToolsets}
+              onManage={() => leave(openMcpSettings)}
+            />
+            <BotSkillsPicker
+              library={skills()}
+              selected={selectedSkills()}
+              supported={supportsSkills()}
+              error={skills.error() === undefined ? null : bridgeErrorText(skills.error())}
+              loading={skills.loading()}
+              disabled={command.busy()}
+              onToggle={toggleSkill}
+              onRetry={refreshSkills}
+              onLibrary={() => leave(() => openSettings("skills"))}
+            />
+          </View>
+        </If>
+      </Scroll>
+      <View testID="conv-profile-footer" class="gap-2 border-t border-border px-6 py-3">
+        <If when={command.error() !== null && !confirmArchive()}>
+          <View role="alert" testID="conv-profile-error">
+            <Text class="text-xs text-destructive">{command.error()}</Text>
+          </View>
+        </If>
+        <View class="flex-row flex-wrap items-center gap-2">
+          <View class="flex-1 min-w-0 flex-row items-center">
+            <If
+              when={props.creating}
+              else={
+                <Button
+                  testID="conv-profile-archive"
+                  variant="ghost"
+                  disabled={command.busy()}
+                  ref={(node) => {
+                    archiveButton = node;
+                  }}
+                  onPress={() => confirmArchive.set(true)}
+                >
+                  {t("profile.archiveAction")}
+                </Button>
+              }
+            >
+              <Text testID="conv-profile-later" class="text-xs flex-1 min-w-0 text-muted-foreground">{t("profile.later")}</Text>
+            </If>
+          </View>
+          <Button testID="conv-profile-cancel" variant="secondary" disabled={command.busy()} onPress={close}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            testID="conv-profile-save"
+            loading={command.busy() && !confirmArchive()}
+            disabled={command.busy() || !complete()}
+            onPress={() => void save()}
+          >
+            {props.creating ? t("profile.create") : t("profile.done")}
+          </Button>
         </View>
-      </If>
-      <If when={tab() === "memory"}>
-        <BotMemoryPanel
-          botId={props.initial.id}
-          creating={props.creating}
-          dreaming={dreaming()}
-          disabled={command.busy()}
-          onDreamingChange={toggleDreaming}
-          onDreamingSettings={() => leave(() => openSettings("general"))}
+        <ArchiveBotDialog
+          idPrefix="conv-archive"
+          open={confirmArchive()}
+          busy={command.busy()}
+          error={command.error()}
+          onKeep={() => confirmArchive.set(false)}
+          onConfirm={() => void archive()}
+          returnFocus={() => archiveButton}
         />
-      </If>
-      <If when={tab() === "tools"}>
-        <View class="gap-4">
-          <BotConnectorsPanel
-            view={connectors()}
-            enabled={connectorEnabled}
-            error={connectors.error() === undefined ? null : bridgeErrorText(connectors.error())}
-            loading={connectors.loading()}
-            disabled={command.busy()}
-            onToggle={toggleConnector}
-            onRetry={refreshConnectors}
-            onManage={() => leave(() => openSettings("connectors"))}
-          />
-          <BotToolsPanel
-            registry={toolsets()}
-            selected={selectedToolsets()}
-            supported={supportsToolsets()}
-            collision={collision()}
-            error={toolsets.error() === undefined ? null : bridgeErrorText(toolsets.error())}
-            loading={toolsets.loading()}
-            disabled={command.busy()}
-            onToggle={toggleToolset}
-            onRetry={refreshToolsets}
-            onManage={() => leave(openMcpSettings)}
-          />
-          <BotSkillsPicker
-            library={skills()}
-            selected={selectedSkills()}
-            supported={supportsSkills()}
-            error={skills.error() === undefined ? null : bridgeErrorText(skills.error())}
-            loading={skills.loading()}
-            disabled={command.busy()}
-            onToggle={toggleSkill}
-            onRetry={refreshSkills}
-            onLibrary={() => leave(() => openSettings("skills"))}
-          />
-        </View>
-      </If>
-    </ModalSheet>
+      </View>
+    </Dialog>
   );
 }

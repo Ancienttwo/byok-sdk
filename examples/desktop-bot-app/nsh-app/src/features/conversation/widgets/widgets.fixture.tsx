@@ -4,14 +4,14 @@ import { ADDED, GOLDEN, LIVE_UPDATES } from "../../../../../src/widgets/fixtures
 import type { FinanceItem, HostItem } from "../../../../../src/widgets/types.ts";
 import { openAllowedExternalUrl } from "../../../links.ts";
 import { dropWidgetDetail, noteWindowWidth, openWidgetDetail, route, widgetDetailInInspector } from "../../../store.ts";
-import { Button, MarkdownView, Progress } from "../../../ui/index.ts";
-import type { PriceConvention } from "../../../ui/price.ts";
 import { WidgetConfirmation } from "./ActionCard.tsx";
 import { actionOf, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./actions.ts";
 import { loadWidgetTranslations, type ActionItem, type DrawnItem } from "./catalog.ts";
 import { dataTables } from "./data.ts";
 import { WidgetCard, WidgetDetailPane, WidgetDetailSheet } from "./WidgetCard.tsx";
 import { WidgetShell } from "./WidgetShell.tsx";
+import { Button, Progress, Sheet } from "../../../ui/index.ts";
+import { MarkdownView, type PriceConvention } from "../../../components/index.ts";
 
 /** Test entry: one case at a time, chosen by its `show-<name>` button. */
 const ALLOWED = ["https://www.hkexnews.hk", "https://www.sec.gov"];

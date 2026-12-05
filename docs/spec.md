@@ -947,10 +947,16 @@ request at most 1 000). `forwardToThread({ messageRefs, threadIds })` adds
 `forward_to_thread`, 1 to 4 items `{ messageRef, threadId, note? }`: the
 `messageRef` enum is the Turn's own input ids and the `threadId` enum holds at
 most 8 of the Bot's most recently active open threads (note at most 300).
+`react({ messageRefs })` adds `react`, 1 to 3 items `{ messageRef, emoji }`:
+the `messageRef` enum holds at most 16 live human (owner `user`) input message
+refs of the Turn's own thread, and `emoji` must pass `isReactionEmoji` (one RGI
+emoji grapheme of at most `REACTION_EMOJI_MAX_BYTES` = 32 UTF-8 bytes).
 `statusNote()` adds the optional `status_note`, at most 120 code points. Each
 `delegate` item carries a required `title` of at most 80 code points, which
 names the delegate's thread. The rules refuse a blank title, request or note,
-a repeated `open_thread` localId and a repeated `(messageRef, threadId)` pair.
+a repeated `open_thread` localId, a repeated `(messageRef, threadId)` pair, an
+invalid `react` emoji (`invalid-emoji`) and a repeated `(messageRef, emoji)`
+pair (`duplicate-reaction`).
 
 `botTurnOutcomeFragments.cancelDelegation({ delegationIds })` adds the optional
 `cancel_delegation` array. Each item has one required `delegationId` from the
@@ -3117,8 +3123,18 @@ Bot run one Turn at a time, and parallel work happens between Bots.
   (`BOT_THREAD_OPEN_MAX`, `bot_thread_limit`). `forward_to_thread` is offered
   only on an owner `user` Turn and quotes that Turn's own inputs. A forward
   never raises authority: the new Turn takes the lower of the forwarder's and
-  the author's authority. Observe mode records a would-do for `open_thread`.
-  `thread_open` and Bot-forwarded Turns queue behind owner input.
+  the author's authority. `react` is offered whenever the Turn's thread has
+  live human (owner `user`, non-forwarded) inputs, enumerating up to 16 newest
+  `messageRef`s (`REACT_TARGETS_MAX`, excluding cleared turns in external
+  history mode). Reactions apply at Turn end with the other outcome actions
+  (never mid-Turn), stored in `ThreadsState.reactions[reactionMessageKey(ref)]`
+  as the Bot's emoji list in insertion order (idempotent add, at most 3 per
+  Turn and 8 per message `REACTION_MAX_PER_MESSAGE`; refusals record
+  `not_reactable`, `invalid_emoji`, `reaction_limit` or `thread_closed`).
+  Earlier human messages in `ContextPack.history` append `[reacted: …]` on the
+  message line when the Bot has reacted to them, and retention drops reactions
+  when their Turn leaves live state. Observe mode records a would-do for
+  `open_thread`. `thread_open` and Bot-forwarded Turns queue behind owner input.
 - **Mailboxes.** Coalescing keeps one open batch per Bot and thread. The
   ContextPack, refused actions, questions, cards and `cancel_delegation`
   choices of a Turn come from its own thread only; the Main Bot still sees the
@@ -3135,7 +3151,8 @@ Bot run one Turn at a time, and parallel work happens between Bots.
   external action has not ended makes its thread `working` with reason
   `{ kind: 'action', cardId }` (ADR-058 D4). `status_note` shows only when
   no structural reason applies.
-- **Format.** The ledger is `K8_FORMAT = 6` (threads, the watches of
+- **Format.** The ledger is `K8_FORMAT = 8` (threads, Bot message reactions of
+  #2751 / ADR-057 §7, the watches of
   [K8 watches](#k8-watches-adr-059), and the card runs of the
   [card connector](#k8-confirmation-card-connector-adr-058-d4)); a ledger of an
   earlier format is refused with `HostStoreFormatError` and is not migrated.

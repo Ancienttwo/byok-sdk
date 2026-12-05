@@ -77,7 +77,7 @@ async function openBot(calls: Call[], host: Host) {
 }
 
 const sent = (calls: Call[], method: string) => calls.filter((call) => call.method === method).map((call) => call.params);
-const reply: ConversationItem = { kind: "reply", key: "e2", text: "Shall I?", at: 1, folded: false, forwardable: false, reactable: false, reactions: [] };
+const reply: ConversationItem = { kind: "reply", key: "e2", text: "Shall I?", at: 1, folded: false, forwardable: false };
 
 describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
   test("a pending browser card shows the sites, the start and every step in words; Decline has the focus; Confirm decides", async () => {

@@ -1,7 +1,7 @@
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
 import type { FinanceComponent } from "../../../../../src/widgets/spec.ts";
 import type { FinanceItem } from "../../../../../src/widgets/types.ts";
-import type { PriceConvention } from "../../../ui/price.ts";
+import type { PriceConvention } from "../../../components/price.ts";
 import { ChangeListCard, EventTimelineCard, MetricCompareCard, MetricTableCard, ShareholdingCard } from "./cards.tsx";
 import {
   FinancialTrendChart, PeerComparisonChart, PriceChart, PriceTrendChart, RelativeTrendChart, StatementChart,

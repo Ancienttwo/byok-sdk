@@ -12,8 +12,6 @@ import {
   widgetDetail,
   widgetDetailInInspector,
 } from "../../../store.ts";
-import { captionTextClass, cx, Disclosure, IconButton, Sheet, Tab, Tabs } from "../../../ui/index.ts";
-import type { PriceConvention } from "../../../ui/price.ts";
 import { financeTables } from "../finance/data.ts";
 import { FinanceBody } from "../finance/FinanceBody.tsx";
 import { REPORT_TABS } from "../reports/model.ts";
@@ -24,6 +22,8 @@ import { dataTables, type DataTableModel } from "./data.ts";
 import { DataView } from "./DataTable.tsx";
 import { WidgetBody } from "./WidgetBody.tsx";
 import { UnsupportedCard, WidgetShell, type ExpandPanel } from "./WidgetShell.tsx";
+import { Button, Card, Collapsible, CollapsibleTrigger, Icon, Sheet, SheetContent, SheetHeader, SheetTitle, Tabs, TabsList, TabsTrigger } from "../../../ui/index.ts";
+import { type PriceConvention } from "../../../components/index.ts";
 
 type ShownItem = FinanceItem | DrawnItem;
 
@@ -141,17 +141,15 @@ export function WidgetDetails(props: WidgetDetailsProps) {
           {frame().title}
         </Text>
         <If when={frame().meta !== ""}>
-          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{frame().meta}</Text>
+          <Text class="text-xs text-muted-foreground">{frame().meta}</Text>
         </If>
       </View>
-      <Tabs accessibilityLabel={t("widget.panel")}>
-        <Each of={panelTabs(props.item)} key={(tab) => tab}>
-          {(tab) => (
-            <Tab selected={props.tab === tab()} onPress={() => props.onTabChange(tab())}>
-              {t(TAB_LABELS[tab()])}
-            </Tab>
-          )}
-        </Each>
+      <Tabs value={props.tab} onValueChange={(value) => props.onTabChange(value as PanelTab)}>
+        <TabsList accessibilityLabel={t("widget.panel")}>
+          <Each of={panelTabs(props.item)} key={(tab) => tab}>
+            {(tab) => <TabsTrigger value={tab()}>{t(TAB_LABELS[tab()])}</TabsTrigger>}
+          </Each>
+        </TabsList>
       </Tabs>
       <Scroll class="flex-1" contentClass="gap-4">
         <If when={shownItem(props.item)} else={<Text class="text-sm text-muted-foreground">{t("widget.noData")}</Text>}>
@@ -179,16 +177,18 @@ export function WidgetDetails(props: WidgetDetailsProps) {
           )}
         </If>
       </Scroll>
-      <Disclosure
-        testID="widget-technical"
-        title={t("widget.technical")}
-        open={props.technical}
-        onToggle={props.onTechnicalChange}
-      >
-        <Each of={technicalDetails(props.item)}>
-          {(line) => <Text class={cx(captionTextClass(), "font-mono text-muted-foreground")}>{line()}</Text>}
-        </Each>
-      </Disclosure>
+      <Card size="xs">
+        <Collapsible
+          open={props.technical}
+          trigger={<CollapsibleTrigger testID="widget-technical" open={props.technical} onOpenChange={props.onTechnicalChange}>{t("widget.technical")}</CollapsibleTrigger>}
+        >
+          <View class="gap-2 border-t border-border pt-2">
+          <Each of={technicalDetails(props.item)}>
+            {(line) => <Text class="text-xs font-mono text-muted-foreground">{line()}</Text>}
+          </Each>
+          </View>
+        </Collapsible>
+      </Card>
     </View>
   );
 }
@@ -245,13 +245,19 @@ export function WidgetDetailSheet(props: { item: PanelItem }) {
   return (
     <Sheet
       open={widgetDetail()?.open === true && !widgetDetailInInspector()}
-      title={panelTitle(props.item)}
+      accessibilityLabel={panelTitle(props.item)}
+      class="w-96"
       onOpenChange={(open) => {
         // The Sheet also closes when the panel moves to the inspector; only a dismissal closes the panel.
         if (!open && !widgetDetailInInspector()) closeWidgetDetail();
       }}
     >
-      <StoredDetails testID="widget-sheet-details" item={props.item} />
+      <SheetHeader>
+        <SheetTitle>{panelTitle(props.item)}</SheetTitle>
+      </SheetHeader>
+      <SheetContent class="pb-4">
+        <StoredDetails testID="widget-sheet-details" item={props.item} />
+      </SheetContent>
     </Sheet>
   );
 }
@@ -272,16 +278,18 @@ export function WidgetDetailPane(props: { item: PanelItem }) {
       onFocusOut={() => noteWidgetDetailFocus(false)}
     >
       <View class="flex-row items-center justify-between gap-2">
-        <Text role="header" accessibilityLevel={2} class={cx(captionTextClass(), "font-semibold text-muted-foreground")}>
+        <Text role="header" accessibilityLevel={2} class="text-xs font-semibold text-muted-foreground">
           {panelTitle(props.item)}
         </Text>
-        <IconButton
+        <Button
+          variant="ghost"
           testID="widget-inspector-close"
-          icon="close"
-          size="sm"
+          size="icon-sm"
           accessibilityLabel={closeLabel(props.item)}
           onPress={closeWidgetDetail}
-        />
+        >
+          <Icon name="x" />
+        </Button>
       </View>
       <StoredDetails testID="widget-inspector-details" item={props.item} />
     </View>

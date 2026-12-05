@@ -52,7 +52,7 @@ function groups(threads: readonly ThreadSummary[]): ThreadGroup[] {
   });
 }
 
-const input = (key: string, text: string): ConversationItem => ({ kind: "input", key, text, at: 1, folded: false, forwardable: false, reactable: false, reactions: [] });
+const input = (key: string, text: string): ConversationItem => ({ kind: "input", key, text, at: 1, folded: false, forwardable: false, reactions: [] });
 
 /** Each thread's transcript: Writer's `main` sent the delegations, so it shows their cards. */
 function items(threadId: string): readonly ConversationItem[] {
@@ -121,7 +121,8 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     expect(app.shows("id:board-need-you >> text:1 needs you")).toBe(true);
 
     await app.waitFor("id:board-threads-needs_you");
-    expect(app.accessibility("role:header[Needs you · 1]")).not.toBeNull();
+    expect(app.accessibility("id:board-threads-needs_you")?.label).toBe("Needs you · 1");
+    expect(app.accessibility("id:board-threads-needs_you")?.expanded).toBe(true);
     const asking = app.accessibility(`id:thread-row-${ASKING.id}`)!;
     expect(asking.role).toBe("button");
     expect(asking.label).toBe("Researcher: Check the quote, Needs you · Asks: Which year?");
@@ -210,8 +211,8 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     const app = await openApp(calls);
     await app.waitFor(`id:thread-row-${ASKING.id}`);
     // The sidebar's New Bot and search field, All, the two Bots, New Room, Settings, then the board: the inspector
-    // toggle and the first row (Needs you).
-    for (let i = 0; i < 9; i += 1) await app.keyboard.press("tab");
+    // toggle, the Needs you heading and its first row.
+    for (let i = 0; i < 10; i += 1) await app.keyboard.press("tab");
     await app.keyboard.press("return");
     await app.waitFor("id:conv-thread-row");
     expect(lastView(calls)).toEqual({ botId: "r", threadId: ASKING.id });
@@ -431,7 +432,7 @@ describe("Owner threads (#2712, ADR-057 D4a, D7)", () => {
     };
     const app = await openWriter(calls, {
       items: {
-        [mainId("w")]: [prompt, { kind: "reply", key: "e2", text: "Ship on Friday", at: 2, folded: false, forwardable: true, reactable: true, reactions: [] }],
+        [mainId("w")]: [prompt, { kind: "reply", key: "e2", text: "Ship on Friday", at: 2, folded: false, forwardable: true }],
       },
     });
     await app.waitFor("id:conv-row-pt1");
@@ -462,8 +463,8 @@ describe("Message reactions (#2751, DESIGN.md §28)", () => {
     const app = await openWriter(calls, {
       items: {
         [mainId("w")]: [
-          { kind: "input", key: "i1", text: "Ship it", at: 1, folded: false, forwardable: true, reactable: true, reactions: ["👀", "👍"] },
-          { kind: "reply", key: "e2", text: "Shipped", at: 2, folded: false, forwardable: true, reactable: true, reactions: [] },
+          { kind: "input", key: "i1", text: "Ship it", at: 1, folded: false, forwardable: true, reactions: ["👀", "👍"] },
+          { kind: "reply", key: "e2", text: "Shipped", at: 2, folded: false, forwardable: true },
         ] as ConversationItem[],
       },
     });
@@ -567,12 +568,12 @@ describe("Composer @thread completion (#2716, DESIGN.md §25)", () => {
 });
 
 describe("Thread shortcuts (#2716, DESIGN.md §25)", () => {
-  test("New Thread… opens the form with its focus; Back to Main, Previous and Next Thread walk the Threads tab; All shows the board", async () => {
+  test("New Thread… opens the dialog with its focus; Back to Main, Previous and Next Thread walk the Threads tab; All shows the board", async () => {
     const calls: Call[] = [];
     const app = await openWriter(calls, { threads: [RELEASE, BUDGET] });
     await app.keyboard.press("mod+t");
     await app.waitFor("id:thread-new-title");
-    expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
+    expect(app.accessibility("id:thread-new")?.role).toBe("dialog");
     await app.type("id:thread-new-title", "Q4 plan");
     await app.submit("id:thread-new-title");
     await app.waitFor("id:conv-thread-row >> text:Q4 plan");
@@ -604,7 +605,7 @@ describe("Thread shortcuts (#2716, DESIGN.md §25)", () => {
 });
 
 describe("Live thread status (#2751, DESIGN.md §27)", () => {
-  test("a working thread's glyph is three moving dots, its todo progress shows as done/total, and reduced motion keeps ◐ (§27)", async () => {
+  test("a working thread's icon is a turning spinner, its todo progress shows as done/total, and reduced motion holds it still (§27)", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
     await app.press("id:conv-bot-w");
@@ -614,7 +615,6 @@ describe("Live thread status (#2751, DESIGN.md §27)", () => {
     // The asking thread has no plan and does not move.
     expect(app.layout("id:conv-row-dd2-working") !== null).toBe(false);
     expect(app.shows("id:conv-row-dd2-progress")).toBe(false);
-    expect(app.shows("id:conv-row-dd2 >> text:!")).toBe(true);
 
     await app.press("id:conv-row-dd1");
     await app.waitFor("id:conv-thread-row");
@@ -628,7 +628,6 @@ describe("Live thread status (#2751, DESIGN.md §27)", () => {
     await still.press("id:conv-bot-w");
     await still.waitFor("id:conv-row-dd1");
     expect(still.layout("id:conv-row-dd1-working") !== null).toBe(false);
-    expect(still.shows("id:conv-row-dd1 >> text:◐")).toBe(true);
     expect(still.shows("id:conv-row-dd1 >> text:3/6")).toBe(true);
   });
 });

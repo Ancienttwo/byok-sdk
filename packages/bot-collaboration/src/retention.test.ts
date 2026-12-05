@@ -13,6 +13,7 @@ import { retainInLedger, writeLedger } from './commit';
 import { stateOf } from './model';
 import { inspectLedger } from './index';
 import { mainThreadId, reactionMessageKey } from './rules/threads';
+import { applyBotReact } from './rules/thread-actions';
 
 // #798: the Host retention API on a real K4 ledger.
 const base = baseTemplate('device');
@@ -210,7 +211,7 @@ it('L: a question closed with its thread no longer protects its root (ADR-057 D4
   expect(retain()).toMatchObject({ archivedRoots: 1 });
 });
 
-it('L: retention drops reactions when their Turn leaves live state without protecting the root (#2751)', async () => {
+it('L: retention drops Bot reactions when their Turn leaves live state without protecting the root (#2751)', async () => {
   let now = 1_000_000;
   const root = mkdtempSync(join(tmpdir(), 'k8-retain-react-')); roots.push(root);
   const ledger = new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions);
@@ -218,16 +219,22 @@ it('L: retention drops reactions when their Turn leaves live state without prote
     handoff: { recentBytes: 200, earlyBytes: 0, totalBytes: 1024 }, connector: { start: () => {} } });
   closers.push(() => ledger.close(), () => bot.close());
   const first = await bot.input('k1', 'hello', { threadId: bot.mainThreadId() });
-  await bot.setReaction({ turnId: first, inputId: first }, '👍', true);
+  ledger.transaction(s => {
+    const state = stateOf(s.application);
+    applyBotReact(state, state.turns[first]!, { react: [{ messageRef: first, emoji: '👍' }] }, (_a, w) => w());
+  });
   const key = reactionMessageKey({ turnId: first, inputId: first });
-  expect(bot.snapshot().reactions[key]).toEqual({ owner: { emoji: ['👍'], seq: 1 } });
+  expect(bot.snapshot().reactions[key]).toEqual(['👍']);
   await bot.core.cancel(first);
   now += 1000; await bot.drain();
   const second = await bot.input('k2', 'next', { threadId: bot.mainThreadId() });
-  await bot.setReaction({ turnId: second, inputId: second }, '❤️', true);
+  ledger.transaction(s => {
+    const state = stateOf(s.application);
+    applyBotReact(state, state.turns[second]!, { react: [{ messageRef: second, emoji: '❤️' }] }, (_a, w) => w());
+  });
   const keptKey = reactionMessageKey({ turnId: second, inputId: second });
   expect(await bot.retain({ acknowledgedRoots: [first], now, retentionMs: MIN_TOMBSTONE_RETENTION_MS })).toMatchObject({ archivedRoots: 1 });
   expect(bot.snapshot().turns[first]).toBeUndefined();
   expect(bot.snapshot().reactions[key]).toBeUndefined();
-  expect(bot.snapshot().reactions[keptKey]).toEqual({ owner: { emoji: ['❤️'], seq: 3 } });
+  expect(bot.snapshot().reactions[keptKey]).toEqual(['❤️']);
 });

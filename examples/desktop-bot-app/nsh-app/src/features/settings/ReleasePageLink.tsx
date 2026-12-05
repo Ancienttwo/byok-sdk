@@ -1,6 +1,6 @@
 import { View, type JSX } from "nsh";
 import { openAllowedExternalUrl, parseAllowedExternalUrl } from "../../links.ts";
-import { LinkText } from "../../ui/index.ts";
+import { LinkText } from "../../components/index.ts";
 
 /**
  * The brand's page for getting a new version by hand (`brand.releasePageUrl`) as a link, only when its origin is one

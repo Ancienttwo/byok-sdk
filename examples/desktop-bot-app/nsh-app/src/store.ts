@@ -8,6 +8,7 @@ import type { BotConnectorsView, BotConnectorView, BotResourcesView, SaveBotPara
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { BotProfile, ReportRead } from "../../src/host/store/types.ts";
 import type { BotView, ConversationItem, ThreadView } from "../../src/host/conversation/view.ts";
+import type { ThreadStatus } from "../../src/host/threads/project.ts";
 import type { DeviceParams, DeviceView, DreamingSetting, HostSettings } from "../../src/host/settings/types.ts";
 import type {
   AddSkillFolderParams, LoginItemView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams, SkillsLibraryView,
@@ -26,8 +27,11 @@ import { BridgeCallError, bridge, toBridgeCallError } from "./bridge.ts";
 
 export type AppearanceMode = "light" | "dark" | "system";
 export type InspectorTab = "threads" | "profile" | "preview";
-/** What the right panel shows: one of its tabs; a widget's detail panel shows in Preview (DESIGN.md §12, §23). */
-export type InspectorPane = InspectorTab;
+/**
+ * What the right panel shows (DESIGN.md §12, §23): one of its tabs, or `document`, an opened widget's or report's
+ * detail panel in its own closable tab.
+ */
+export type InspectorPane = InspectorTab | "document";
 export type SettingsPage = "general" | "device" | "agents" | "agents/pi" | "skills" | "mcp" | "connectors" | "effects" | "updates" | "recovery";
 /** The window's one route (DESIGN.md §16). `gallery` exists in development builds only. */
 export type Route =
@@ -57,6 +61,8 @@ const stateHintCountSignal = signal(0);
 const appearanceSignal = signal<AppearanceMode>("system");
 const routeSignal = signal<Route>({ mode: "bots" });
 const inspectorSignal = signal<InspectorTab | null>(null);
+/** Preview is a closable tab: shown once opened (`mod+alt+3`, Show in Preview) until its ✕ closes it. */
+const previewTabOpenSignal = signal(false);
 /** The agent shown in Settings › Agents' detail pane; null shows the first one the read reports. */
 const settingsAgentSignal = signal<string | null>(null);
 /** The toolset shown in Settings › MCP's detail pane; null shows the first one the registry lists. */
@@ -66,7 +72,7 @@ const settingsDetailsSignal = signal<ReadonlySet<string>>(new Set());
 const windowWidthSignal = signal(0);
 const botQuerySignal = signal("");
 const botSearchRequestsSignal = signal(0);
-const newThreadRequestsSignal = signal(0);
+const newThreadOpenSignal = signal(false);
 const botSheetSignal = signal<BotSheet | null>(null);
 const archiveConfirmSignal = signal<string | null>(null);
 const headerCommandSignal = signal<{ readonly running: "clear" | "stop" | null; readonly error: string | null }>({
@@ -81,7 +87,8 @@ const selectedThreadIdSignal = signal<string | null>(null);
 /** All (the board) shows in the centre instead of a Bot. */
 const boardShownSignal = signal(true);
 /** The Resolved groups shown open, by list key (`board`, or a Bot id). */
-const resolvedOpenSignal = signal<ReadonlySet<string>>(new Set());
+/** Thread groups the owner opened or closed, by `listKey|status`; the rest show their default (all open but Resolved). */
+const groupOpenSignal = signal<ReadonlyMap<string, boolean>>(new Map());
 const k8ReloadSignal = signal(0);
 const k8BusyRereadSignal = signal(0);
 const botMemoryReloadSignal = signal(0);
@@ -253,16 +260,11 @@ export function openThread(botId: string, threadId: string | null): void {
   });
 }
 
-/** Whether the Resolved group of list `key` (`board`, or a Bot id) shows its threads. */
-export const resolvedOpen = (key: string) => resolvedOpenSignal().has(key);
+/** Whether group `status` of list `key` (`board`, or a Bot id) shows its threads: open unless closed, Resolved closed unless opened. */
+export const groupOpen = (key: string, status: ThreadStatus) => groupOpenSignal().get(`${key}|${status}`) ?? status !== "resolved";
 
-export function setResolvedOpen(key: string, open: boolean): void {
-  resolvedOpenSignal.update((current) => {
-    const next = new Set(current);
-    if (open) next.add(key);
-    else next.delete(key);
-    return next;
-  });
+export function setGroupOpen(key: string, status: ThreadStatus, open: boolean): void {
+  groupOpenSignal.update((current) => new Map(current).set(`${key}|${status}`, open));
 }
 
 /** Reads `board.view` again (the Retry of a failed read). */
@@ -753,7 +755,10 @@ export const route = () => routeSignal();
  * {@link INSPECTOR_MIN_WINDOW_WIDTH} wide, else its open tab. The tab stays underneath the panel, so closing the panel
  * returns to it, or closes an inspector that the panel opened.
  */
-export const inspector = (): InspectorPane | null => (widgetDetailInInspector() ? "preview" : inspectorSignal());
+export const inspector = (): InspectorPane | null => (widgetDetailInInspector() ? "document" : inspectorSignal());
+
+/** Whether the right panel lists its Preview tab. */
+export const previewTabOpen = () => previewTabOpenSignal();
 
 /** A transcript item that opens the detail panel: a widget (`w<n>`) or a report (`r<n>`). */
 export type DetailItem = Extract<ConversationItem, { kind: "widget" | "report" }>;
@@ -776,7 +781,40 @@ export interface WidgetDetail {
 
 const widgetDetailSignal = signal<WidgetDetail | null>(null);
 
+/**
+ * The documents open in the right panel, as a browser's tabs (owner 2026-12-05, DESIGN.md §23): each a widget's or a
+ * report's detail panel of the shown thread, with its own panel state, in the order they opened. `widgetDetail()` is
+ * the one that shows; another keeps its state here until it shows again or its ✕ closes it.
+ */
+export type DocTab = Omit<WidgetDetail, "open">;
+
+/** The right panel keeps at most this many documents; opening another closes the oldest. */
+export const DOC_TABS_MAX = 8;
+
+const docTabsSignal = signal<readonly DocTab[]>([]);
+
+export const docTabs = () => docTabsSignal();
+
 export const widgetDetail = () => widgetDetailSignal();
+
+const sameDoc = (a: Pick<DocTab, "botId" | "itemKey">, b: Pick<DocTab, "botId" | "itemKey">) =>
+  a.botId === b.botId && a.itemKey === b.itemKey;
+
+/** Changes the shown document's state, and its tab's copy of it. */
+function updateShownDoc(change: (current: WidgetDetail) => WidgetDetail): void {
+  const current = untracked(widgetDetailSignal);
+  if (current === null) return;
+  const next = change(current);
+  batch(() => {
+    widgetDetailSignal.set(next);
+    docTabsSignal.update((docs) => docs.map((doc) => (sameDoc(doc, next) ? { ...doc, ...withoutOpen(next) } : doc)));
+  });
+}
+
+function withoutOpen(detail: WidgetDetail): DocTab {
+  const { open: _open, ...doc } = detail;
+  return doc;
+}
 
 /** True while the open detail panel shows in the inspector column: Bots mode, and a window at least 1100 pt wide. */
 export const widgetDetailInInspector = () =>
@@ -784,14 +822,19 @@ export const widgetDetailInInspector = () =>
   routeSignal().mode === "bots" &&
   windowWidthSignal() >= INSPECTOR_MIN_WINDOW_WIDTH;
 
-/** The item of the open detail panel, from the selected thread (the right panel's Preview reads it here). */
+/** The item of the shown document, from the selected thread (the right panel's document tab reads it here). */
 export function widgetDetailItem(): DetailItem | null {
   const detail = widgetDetailSignal();
+  return detail === null ? null : docItem(detail);
+}
+
+/** A document's item, from the selected thread; null once the thread no longer holds it. */
+export function docItem(doc: Pick<DocTab, "botId" | "itemKey">): DetailItem | null {
   const conversation = selectedThread();
-  if (detail === null || conversation === undefined || conversation.botId !== detail.botId) return null;
+  if (conversation === undefined || conversation.botId !== doc.botId) return null;
   return (
     conversation.items.find(
-      (item): item is DetailItem => (item.kind === "widget" || item.kind === "report") && item.key === detail.itemKey,
+      (item): item is DetailItem => (item.kind === "widget" || item.kind === "report") && item.key === doc.itemKey,
     ) ?? null
   );
 }
@@ -801,22 +844,72 @@ export function widgetDetailItem(): DetailItem | null {
  * its opener on close.
  */
 export function openWidgetDetail(botId: string, itemKey: string, tab: PanelTab, restoreFocus: () => void): void {
-  widgetDetailSignal.set({ botId, itemKey, tab, technical: false, reportTabs: {}, open: true, restoreFocus });
+  const docs = untracked(docTabsSignal);
+  const kept = docs.find((doc) => sameDoc(doc, { botId, itemKey }));
+  const doc: DocTab = kept === undefined
+    ? { botId, itemKey, tab, technical: false, reportTabs: {}, restoreFocus }
+    : { ...kept, tab, restoreFocus };
+  batch(() => {
+    docTabsSignal.set(kept === undefined ? [...docs, doc].slice(-DOC_TABS_MAX) : docs.map((each) => (each === kept ? doc : each)));
+    widgetDetailSignal.set({ ...doc, open: true });
+  });
+}
+
+/** A document's tab: shows that document in the right panel. */
+export function showDocTab(botId: string, itemKey: string): void {
+  const doc = untracked(docTabsSignal).find((each) => sameDoc(each, { botId, itemKey }));
+  if (doc === undefined) return;
+  batch(() => {
+    if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
+    widgetDetailSignal.set({ ...doc, open: true });
+  });
+}
+
+/**
+ * A document tab's ✕, and the shown document's own Close: forgets the document. Closing the one that shows in the
+ * right panel shows its neighbour (the next, else the previous), as a browser does; without one, the tab under the
+ * documents shows again and the focus goes back to the document's opener, as before. In a `Sheet` (a narrow window) it
+ * only closes the sheet.
+ */
+export function closeDocTab(botId: string, itemKey: string): void {
+  const docs = untracked(docTabsSignal);
+  const at = docs.findIndex((doc) => sameDoc(doc, { botId, itemKey }));
+  if (at === -1) return;
+  const rest = docs.filter((_, index) => index !== at);
+  const current = untracked(widgetDetailSignal);
+  const shown = current !== null && current.open && sameDoc(current, { botId, itemKey });
+  const neighbour = rest[at] ?? rest[at - 1];
+  batch(() => {
+    docTabsSignal.set(rest);
+    if (!shown) return;
+    if (neighbour !== undefined && untracked(widgetDetailInInspector)) widgetDetailSignal.set({ ...neighbour, open: true });
+    else endWidgetDetail("close");
+  });
+}
+
+/** Forgets the documents whose item the shown transcript no longer holds (a clear folded it, the Host dropped it). */
+export function pruneDocTabs(botId: string, holds: (itemKey: string) => boolean): void {
+  const docs = untracked(docTabsSignal);
+  const gone = docs.filter((doc) => doc.botId === botId && !holds(doc.itemKey));
+  if (gone.length === 0) return;
+  const current = untracked(widgetDetailSignal);
+  batch(() => {
+    docTabsSignal.set(docs.filter((doc) => !gone.includes(doc)));
+    if (current !== null && gone.some((doc) => sameDoc(doc, current))) widgetDetailSignal.set(null);
+  });
 }
 
 export function setWidgetDetailTab(tab: PanelTab): void {
-  widgetDetailSignal.update((current) => (current === null ? null : { ...current, tab }));
+  updateShownDoc((current) => ({ ...current, tab }));
 }
 
 export function setWidgetDetailTechnical(technical: boolean): void {
-  widgetDetailSignal.update((current) => (current === null ? null : { ...current, technical }));
+  updateShownDoc((current) => ({ ...current, technical }));
 }
 
 /** Selects the panel `panelId` of the report's `tabs` node `tabsId`. */
 export function setReportTab(tabsId: string, panelId: string): void {
-  widgetDetailSignal.update((current) =>
-    current === null ? null : { ...current, reportTabs: { ...current.reportTabs, [tabsId]: panelId } },
-  );
+  updateShownDoc((current) => ({ ...current, reportTabs: { ...current.reportTabs, [tabsId]: panelId } }));
 }
 
 /** One report read (ADR-056 D7): which report at which rev the payload was asked for. */
@@ -949,14 +1042,18 @@ function endWidgetDetail(end: WidgetDetailEnd): void {
   else if (focused && typeof end === "object") inspectorTabFocusSignal.set({ tab: end.tab });
 }
 
-/** The panel's Close button and the `Sheet`'s dismissal: closes the detail panel and gives the focus back to Expand. */
+/** The panel's Close button and the `Sheet`'s dismissal: closes the shown document (`closeDocTab`). */
 export function closeWidgetDetail(): void {
-  endWidgetDetail("close");
+  const current = untracked(widgetDetailSignal);
+  if (current !== null) closeDocTab(current.botId, current.itemKey);
 }
 
-/** Forgets the detail panel: its widget left the transcript, or the transcript unmounted. */
+/** Forgets every document: the transcript they belong to unmounted (another thread or Bot shows). */
 export function dropWidgetDetail(): void {
-  widgetDetailSignal.set(null);
+  batch(() => {
+    widgetDetailSignal.set(null);
+    docTabsSignal.set([]);
+  });
 }
 
 /** Where an artifact tile shows (#2733, DESIGN.md §29): the Threads tab's carousel or Profile's Library. */
@@ -1174,25 +1271,29 @@ export function toggleInspector(): void {
   });
 }
 
-/** Opens the right panel on `tab` (`mod+alt+1..3`, and its tabs). Preview keeps an open detail panel; another tab replaces it. */
 /**
- * A settled card's Show in Preview: the thread's external operations (DESIGN.md §26). Preview shows a detail panel's
- * item first, so the card ends the panel (the focus goes to the tab as from another inspector tab) and forgets its item.
+ * A settled card's Show in Preview: the thread's external operations (DESIGN.md §26) in the Preview tab. A shown
+ * document steps back to its tab (the focus goes to Preview as from another inspector tab).
  */
 export function showEffectsPreview(): void {
-  batch(() => {
-    endWidgetDetail({ tab: "preview" });
-    widgetDetailSignal.set(null);
-    showInspectorTab("preview");
-  });
+  showInspectorTab("preview");
 }
 
+/** Opens the right panel on `tab` (`mod+alt+1..3`, and its tabs); Preview joins the strip. A shown document steps back. */
 export function showInspectorTab(tab: InspectorTab): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
-    if (tab === "preview" && untracked(widgetDetailInInspector)) return;
     leaveWidgetDetailInInspector({ tab });
+    if (tab === "preview") previewTabOpenSignal.set(true);
     inspectorSignal.set(tab);
+  });
+}
+
+/** Preview's ✕: takes the tab away; while it showed, Threads shows. */
+export function closePreviewTab(): void {
+  batch(() => {
+    previewTabOpenSignal.set(false);
+    if (untracked(inspectorSignal) === "preview") inspectorSignal.set("threads");
   });
 }
 
@@ -1388,33 +1489,22 @@ export function chooseBot(id: string): void {
 /** The selected Bot can take commands (Clear context, Archive): listed, not archived, and the Host runs. */
 export const selectedBotActionable = () => hostReady() && selectedBotEditable();
 
-let newThreadRequestsHandled = 0;
-
-/**
- * New Thread… (`mod+t`, DESIGN.md §25): opens the right panel's Threads tab and asks its New thread form to open and
- * take the focus, for the selected Bot.
- */
+/** New Thread… (`mod+t`, the conversation header's New thread, DESIGN.md §25): opens the New thread dialog for the selected Bot. */
 export function requestNewThread(): void {
   if (!untracked(selectedBotActionable)) return;
-  batch(() => {
-    showInspectorTab("threads");
-    newThreadRequestsSignal.update((n) => n + 1);
-  });
+  newThreadOpenSignal.set(true);
 }
 
-/** The number of New Thread… requests so far. */
-export const newThreadRequests = () => newThreadRequestsSignal();
+/** Whether the New thread dialog shows. */
+export const newThreadOpen = () => newThreadOpenSignal();
 
-/** True once per New Thread… request: the form that sees it first opens, also one mounted after it. */
-export function consumeNewThreadRequest(request: number): boolean {
-  if (request <= newThreadRequestsHandled) return false;
-  newThreadRequestsHandled = request;
-  return true;
+export function closeNewThread(): void {
+  newThreadOpenSignal.set(false);
 }
 
 /**
  * The thread `step` rows away from the one shown, in the order the right panel's Threads tab lists them (the Host's
- * groups; Resolved only while its group is open), or null at either end (DESIGN.md §25). A thread shown that the list
+ * groups, only those open), or null at either end (DESIGN.md §25). A thread shown that the list
  * does not hold steps to the list's first row, or back to its last.
  */
 export function threadStep(step: 1 | -1): string | null {
@@ -1422,7 +1512,7 @@ export function threadStep(step: 1 | -1): string | null {
   const current = selectedThread();
   if (groups === undefined || current === undefined) return null;
   const ids = groups.groups
-    .filter((group) => group.status !== "resolved" || resolvedOpen(groups.botId))
+    .filter((group) => groupOpen(groups.botId, group.status))
     .flatMap((group) => group.threads.map((thread) => thread.id));
   const at = ids.indexOf(current.threadId);
   const next = at === -1 ? (step === 1 ? 0 : ids.length - 1) : at + step;
