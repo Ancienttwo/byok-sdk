@@ -560,8 +560,8 @@ describe("Thread shortcuts (#2716, DESIGN.md §25)", () => {
   });
 });
 
-describe("Live thread status (#2751, DESIGN.md §26)", () => {
-  test("a working thread's glyph is three moving dots, its todo progress shows as done/total, and reduced motion keeps ◐ (§26)", async () => {
+describe("Live thread status (#2751, DESIGN.md §27)", () => {
+  test("a working thread's glyph is three moving dots, its todo progress shows as done/total, and reduced motion keeps ◐ (§27)", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
     await app.press("id:conv-bot-w");

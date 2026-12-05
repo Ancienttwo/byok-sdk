@@ -77,7 +77,7 @@ function holdDots(): () => void {
 }
 
 /**
- * Work in progress as three dots lit in turn (DESIGN.md §26). Every mounted set shares one timer, so they move together.
+ * Work in progress as three dots lit in turn (DESIGN.md §27). Every mounted set shares one timer, so they move together.
  * Decorative: the caller's accessible label says the status in words. Under reduced motion it is the static `fallback`
  * glyph and no timer runs.
  */

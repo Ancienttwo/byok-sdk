@@ -4,7 +4,7 @@ import { WorkingDots } from "../../ui/index.ts";
 import { progressText, STATUS_GLYPHS } from "./copy.ts";
 
 /**
- * A thread status's glyph in its fixed 16 pt slot (DESIGN.md §23, §26). Working moves (three dots lit in turn); every
+ * A thread status's glyph in its fixed 16 pt slot (DESIGN.md §23, §27). Working moves (three dots lit in turn); every
  * other status is its static glyph. Decorative: the row's accessible label says the status in words.
  */
 export function StatusGlyph(props: { status: ThreadStatus; testID?: string }) {

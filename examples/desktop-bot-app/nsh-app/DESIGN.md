@@ -864,7 +864,75 @@ through the thread shown (often `main`, the coordinator).
 | Back to Main, Previous / Next Thread, Show All | The centre swaps at once when the next `board.view` read lands (§23) | Identical |
 | Drag / swipe / throw | None | N/A |
 
-## 26. Live thread status: working dots and todo progress (#2751)
+## 26. External operations — confirmation cards, Preview and Settings › External operations (#2714, ADR-058)
+
+Written before the page code (`ConfirmCard.tsx`, `EffectPreview.tsx`, `EffectShot.tsx`, `ExternalOperationsPage.tsx`,
+`copy.ts`, `store.ts`). A Bot never holds a browser, desktop or Cloudflare tool: it proposes a confirmation card (K8's
+`confirmable_action`), the owner confirms it, and a separate process runs it (ADR-058 D1). The card is the one place the
+owner says yes, so it shows everything that will run, in words, and nothing the model wrote is shown as the Host's.
+
+- **Where a card shows.** Every K8 card of a thread shows in its transcript after the reply of the Turn that proposed it
+  (`k<cardId>`, ADR-057 D4a), and folds with that Turn. The Host gives the card's phase (Waiting for you, Declined,
+  Expired, Starting, Waiting for the browser or desktop, Running, Done, Stopped on a step, Failed, Cancelled, Outcome
+  unknown) and its subject already parsed: a `browser_run` or `desktop_run` draft, a watch change, a data key write, or
+  another action. The renderer never parses a draft.
+- **Card anatomy** (`ConfirmCard`): a `Surface` (card radius, `max-w-xl`); a pending card takes the `warningOutline`
+  tone like a tool approval (§19). A header line with the glyph and the title ("Use the browser", "Operate Notes", "Create
+  a watch", "Write a data key to your Worker"), then the subject in words, then the Bot's own note, quoted and labelled
+  as the Bot's ("Bot's note"), then the state line, then the buttons.
+  - **Browser**: the sites the run may reach, as a list in `font-semibold` (ADR-058 D2: shown prominently), one line
+    "Pages outside these sites stop the run", where it starts ("Continues on the page it last saw" or "Starts from a
+    blank browser"), and the numbered steps: Open url, Click element `e12`, Type “text” into `e5`, Press Enter, Choose
+    “value” in `e3`, Scroll down, Wait 2 s, Go back, Look at the page. Element refs and typed text are selectable
+    `font-mono`. One muted line says the Bot's threads share this browser's sign-ins (D6).
+  - **Desktop**: the app, a warning line "It acts as you in App, on your own screen" (D6), where it starts, and the
+    steps: Bring App to the front, Click element, Type “text”, Press Return, Scroll, Wait, Look at the window.
+  - **Watch** (ADR-059 D9): the watch title, its source and parameters, the condition, how often, the window, sustain
+    and cooldown, and for a new or changed watch the dry run: the current value and its time, whether the condition
+    holds now, the next check, the usage estimate and the D10 disclaimer (the same words as Settings, §21).
+  - **Data key**: "Write the data key NAME from this device into your Cloudflare Worker. The value never passes through
+    the Bot."
+  - **Another action**: its name and the draft as selectable `font-mono` JSON.
+- **Buttons.** Pending: Decline (`secondary`) then Confirm (`primary`), right-aligned; Decline takes the focus once per
+  card while the message field does not have it, so a held Return can only decline (§19). The expiry shows as "Expires
+  at 3:04 PM". Starting, Waiting for the browser and Running: Stop (`outline`, `thread.cancelCard`); Stop says what it
+  means: a run that has started may already have changed something. A refusal (expired, already decided, no longer
+  running) is `role="alert"` text in the card, in words chosen by its code.
+- **Result.** A settled browser or desktop card shows its steps with a glyph each (`✓` done, `✕` stopped here, `○` not
+  run) and the stop reason in words (the page left the allowed sites, an element it had not seen, the page changed since
+  the Bot looked, the run took too long, stopped by you). An unknown outcome says that some steps may have run. "Show in
+  Preview" opens the right panel's Preview on this thread's operations.
+- **Thread status** (§24's reasons): a card waiting on the owner reads "Confirm an operation"; a running one reads
+  "Running: browser on example.com", "Running: Notes", "Running: watch change" (ADR-058 D3), and "Waiting for the browser"
+  while another card of the same session runs first (D6).
+- **Preview** (§23's tab): with no widget or report open, Preview shows the shown thread's external operations, newest
+  first. Each run is a `Surface`: its title and phase, then each step as one row with its glyph and words, and under a
+  step its screenshot (`EffectShot`). Above the runs, the session: "Browser for this Bot: open" or "Desktop: open" with
+  Close (`effects.closeSession`); closing ends the session, and the next card starts fresh. With no run, one muted line
+  says what Preview shows. Nothing is embedded or streamed (ADR-052 D2).
+- **EffectShot**: the one `Image` that shows bytes the Host passes (`effects.shot`, ADR-058 D8): a canonical PNG the
+  runner encoded, never a model, page or Markdown image. It loads on mount, keeps the image's aspect ratio in the
+  panel's width (`w-full`, height from the PNG's size), and has the accessible label "Screenshot after step n". Loading
+  shows a `Spinner`; a missing shot (dropped by the runner, or `previewUnavailable`) shows "No screenshot".
+- **Settings › External operations** (§21's page frame, a `SETTINGS_PAGES` entry after MCP): the intro line; a
+  **Browser** section (agent-browser and Chrome for Testing, each a read-only path field with Choose…, `shell.pickFile`)
+  and a **Desktop** section (agent-desktop), each with Save and Remove; the help lines say the app ships none of these
+  programs (D9), that on Windows the path is the native `.exe`, that each Bot has its own blank browser profile whose
+  sign-ins its threads share (D6), and that desktop operations act as you on your screen. A refusal names its field in
+  words (`effects_path_*`). Below, **Open sessions**: each Bot's browser session and the desktop session, with its state,
+  what it runs and how many wait, and Close. Settings › MCP's refusal of these servers points here (D6).
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| A card appears or changes phase | Instant mount and swap in place on the next `board.view` read; the state line is a polite live region; phase is glyph plus words | Identical |
+| Confirm / Decline / Stop running | Both buttons disabled, the pressed one `Button loading`; a refusal shows `role="alert"` text; the card swaps when the view reloads | Spinner static under `motion-reduce:`; states explicit in text |
+| Show in Preview | The right panel opens on Preview at once (§23) | Identical |
+| A screenshot loads | `Spinner` until `effects.shot` answers, then the `Image` with `fadeDuration={0}` | Identical |
+| Settings path chosen, saved or refused | Instant field update; Save `loading`; a refusal is `role="alert"` text under the section | Identical |
+| A session opens, runs or closes | Rows swap at once on the next read | Identical |
+| Drag / swipe / throw | None | N/A |
+
+## 27. Live thread status: working dots and todo progress (#2751)
 
 Written with the code (`ui/Feedback.tsx` `WorkingDots`, `threads/StatusGlyph.tsx`, `ThreadCard.tsx`, `ThreadList.tsx`,
 `ConversationScreen.tsx`). The reference is the Claude app's thread rows under a message: dots that move while the work

@@ -36,8 +36,14 @@ export interface ThreadMethods {
   };
   'thread.cancel': { params: { turnId: string }; result: TurnCancelResult };
   /**
+   * The owner confirms or declines a pending confirmation card (ADR-058 D1): K8's `confirmed` is the one authority of the
+   * owner's yes. Refusals answer `invalid_params` led by `card_not_found`, `card_expired` or `card_decided`.
+   */
+  'thread.decideCard': { params: { cardId: string; decision: 'confirmed' | 'rejected' }; result: null };
+  /**
    * The owner cancels a confirmed card (ADR-058 D4): a running card's run is aborted and the card ends with an unknown
-   * outcome, and a card whose connector has not started fails with nothing run. Any other card is refused.
+   * outcome, and a card whose connector has not started fails with nothing run. Any other card is refused with
+   * `card_not_running`.
    */
   'thread.cancelCard': { params: { cardId: string }; result: null };
   /** Answers a question or submits a widget action; the item names its thread. */
@@ -60,7 +66,7 @@ export interface ThreadMethods {
 
 export const THREAD_DOMAIN = {
   renderer: ['thread.send', 'thread.clear', 'thread.open', 'thread.close', 'thread.reopen', 'thread.markViewed', 'thread.forward', 'thread.cancel',
-    'thread.cancelCard', 'thread.act', 'thread.report', 'thread.retryReportBlock'],
+    'thread.decideCard', 'thread.cancelCard', 'thread.act', 'thread.report', 'thread.retryReportBlock'],
   main: [],
   shellToHost: [],
 } as const satisfies BridgeDomain<ThreadMethods>;

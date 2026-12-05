@@ -6,7 +6,7 @@ import { statusLine, threadBotName, threadLabel, threadName } from "./copy.ts";
 import { ProgressCount, StatusGlyph } from "./StatusGlyph.tsx";
 
 /**
- * A thread this thread started (DESIGN.md §23, §26): one pressable card of fixed height, the status glyph (moving while
+ * A thread this thread started (DESIGN.md §23, §27): one pressable card of fixed height, the status glyph (moving while
  * it works), the target Bot and the thread title, its todo progress, then its status and reason. Pressing it opens the target Bot's thread. A status
  * change swaps the glyph and the words in place.
  */
