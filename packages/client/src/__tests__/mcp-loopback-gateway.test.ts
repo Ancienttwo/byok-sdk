@@ -7,6 +7,7 @@ import { AgyAdapter } from '../adapters/antigravity/agy-adapter';
 import { CursorAdapter } from '../adapters/cursor/cursor-adapter';
 import { McpToolsetRegistry } from '../daemon/toolset-registry';
 import { McpStdioClient } from '../mcp/client';
+import { startMcpLoopbackFrontHost, type McpLoopbackFrontHost } from '../mcp/loopback-fronts';
 import { startMcpLoopbackGateway, type McpLoopbackGateway } from '../mcp/loopback-gateway';
 import { MCP_SCHEMA_NORMALIZE_MAX_BYTES, normalizeMcpToolSchemaForGemini } from '../mcp/schema-normalizer';
 import { createMcpHttpServer } from '../mcp-server/http';
@@ -16,11 +17,13 @@ const FAKE_GROK = path.resolve(import.meta.dirname, 'fixtures/fake-acp-agent.mjs
 const FAKE_CURSOR = path.resolve(import.meta.dirname, 'fixtures/fake-cursor-agent.mjs');
 
 const gateways: McpLoopbackGateway[] = [];
+const frontHosts: McpLoopbackFrontHost[] = [];
 const httpServers: Server[] = [];
 const tempDirs: string[] = [];
 
 afterEach(async () => {
   while (gateways.length > 0) await gateways.pop()!.close().catch(() => {});
+  while (frontHosts.length > 0) await frontHosts.pop()!.close().catch(() => {});
   while (httpServers.length > 0) {
     const server = httpServers.pop()!;
     await new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections?.(); });
@@ -235,6 +238,201 @@ describe('McpLoopbackGateway', () => {
     expect(afterRevoke.status).toBe(403);
     expect(await afterRevoke.text()).toBe('CREDENTIAL_ENDED');
     await client.close().catch(() => {});
+  });
+});
+
+describe('McpLoopbackFrontHost cross-restart handoff', () => {
+  it('keeps capability URLs secret-free and parks tools/call across gateway restart until re-claim', async () => {
+    const secret = 'Bearer restart-secret-token';
+    const upstream = await startUpstreamHttpMcp(secret);
+    const frontHost = await startMcpLoopbackFrontHost();
+    frontHosts.push(frontHost);
+
+    const reservation = frontHost.reserve();
+    expect(reservation.frontId).toMatch(/^[0-9a-f]{32}$/);
+    expect(reservation.claimSecret).toMatch(/^[A-Za-z0-9_-]{40,}$/);
+    expect(reservation.url).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:${frontHost.port}/mcp/[A-Za-z0-9_-]{40,}$`));
+    expect(JSON.stringify(reservation)).not.toContain(secret);
+    expect(JSON.stringify(reservation)).not.toContain(upstream.url);
+
+    const binding = {
+      host: frontHost,
+      frontId: reservation.frontId,
+      claimSecret: reservation.claimSecret,
+    };
+    const serverConfig = {
+      spec: { type: 'http' as const, url: upstream.url, headers: { Authorization: secret } },
+      allowedTools: ['allowed_tool'],
+    };
+
+    const gateway1 = await startMcpLoopbackGateway({
+      servers: { crm: serverConfig },
+      fronts: { crm: binding },
+    });
+    gateways.push(gateway1);
+    expect(gateway1.port).toBe(0);
+    expect(gateway1.servers.crm).toEqual({ type: 'http', url: reservation.url });
+
+    const client = new McpStdioClient(gateway1.servers.crm!, { label: 'front-handoff', env: {} });
+    await client.connect();
+    try {
+      expect((await client.listTools()).map((t) => t.name)).toEqual(['allowed_tool']);
+
+      await gateway1.close({ preserveFronts: true });
+
+      let settled = false;
+      const parkedCall = client.callTool('allowed_tool', { query: 'across-restart' });
+      void parkedCall.finally(() => { settled = true; });
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(settled).toBe(false);
+
+      const gateway2 = await startMcpLoopbackGateway({
+        servers: { crm: serverConfig },
+        fronts: { crm: binding },
+      });
+      gateways.push(gateway2);
+      expect(gateway2.port).toBe(0);
+      expect(gateway2.servers.crm).toEqual({ type: 'http', url: reservation.url });
+
+      const result = await parkedCall;
+      expect(result.isError).not.toBe(true);
+      expect(JSON.stringify(result.content)).toContain('across-restart');
+
+      expect((await client.listTools()).map((t) => t.name)).toEqual(['allowed_tool']);
+    } finally {
+      await client.close().catch(() => {});
+    }
+  });
+
+  it('rejects bad claim secrets, enforces handoff timeout/queue bounds with 503 CREDENTIAL_ENDED, and revokes on default gateway.close()', async () => {
+    const frontHost = await startMcpLoopbackFrontHost();
+    frontHosts.push(frontHost);
+
+    const unknownRes = await fetch(`${frontHost.origin}/mcp/does-not-exist`, { method: 'POST', body: '{}' });
+    expect(unknownRes.status).toBe(404);
+
+    const rAuth = frontHost.reserve();
+    const badMethodRes = await fetch(rAuth.url, { method: 'PUT', body: '{}' });
+    expect(badMethodRes.status).toBe(405);
+    expect(() => frontHost.claim({
+      frontId: rAuth.frontId,
+      claimSecret: 'wrong-claim-secret',
+      dispatch: () => {},
+    })).toThrow(/MCP loopback front claim rejected/);
+    await expect(startMcpLoopbackGateway({
+      servers: {
+        s: { kind: 'custom', serverInfo: { name: 's', version: '1.0.0' }, tools: [], callTool: async () => ({}) },
+      },
+      fronts: { s: { host: frontHost, frontId: rAuth.frontId, claimSecret: 'wrong-claim-secret' } },
+    })).rejects.toThrow(/MCP loopback front claim rejected/);
+
+    // Bounded FIFO parking queue + disconnect cleanup while parked.
+    const rQueue = frontHost.reserve({ maxPendingRequests: 1 });
+    const ac = new AbortController();
+    const firstParked = fetch(rQueue.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+      signal: ac.signal,
+    }).catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const overflow = await fetch(rQueue.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    expect(overflow.status).toBe(503);
+    expect(await overflow.json()).toEqual({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32000, message: 'MCP loopback front handoff queue full' },
+    });
+    ac.abort();
+    await firstParked;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const afterDisconnect = fetch(rQueue.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const qLease = frontHost.claim({
+      frontId: rQueue.frontId,
+      claimSecret: rQueue.claimSecret,
+      dispatch: (_req, res) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
+      },
+    });
+    expect((await afterDisconnect).status).toBe(200);
+    qLease.revoke();
+
+    // Handoff timeout while detached fails parked requests with 503 CREDENTIAL_ENDED and refuses later claims.
+    const rTimeout = frontHost.reserve({ handoffTimeoutMs: 80 });
+    const gwTimeout = await startMcpLoopbackGateway({
+      servers: {
+        t: { kind: 'custom', serverInfo: { name: 't', version: '1.0.0' }, tools: [], callTool: async () => ({}) },
+      },
+      fronts: { t: { host: frontHost, frontId: rTimeout.frontId, claimSecret: rTimeout.claimSecret } },
+    });
+    gateways.push(gwTimeout);
+    await gwTimeout.close({ preserveFronts: true });
+
+    const expiredRes = await fetch(rTimeout.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+    expect(expiredRes.status).toBe(503);
+    expect(await expiredRes.json()).toEqual({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32000, message: 'CREDENTIAL_ENDED' },
+    });
+    const postExpiryRes = await fetch(rTimeout.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    expect(postExpiryRes.status).toBe(503);
+    expect(await postExpiryRes.json()).toEqual({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32000, message: 'CREDENTIAL_ENDED' },
+    });
+    expect(() => frontHost.claim({
+      frontId: rTimeout.frontId,
+      claimSecret: rTimeout.claimSecret,
+      dispatch: () => {},
+    })).toThrow(/MCP loopback front claim rejected/);
+
+    // Default gateway.close() revokes the front immediately and refuses re-claim.
+    const rRevoke = frontHost.reserve();
+    const gwRevoke = await startMcpLoopbackGateway({
+      servers: {
+        r: { kind: 'custom', serverInfo: { name: 'r', version: '1.0.0' }, tools: [], callTool: async () => ({}) },
+      },
+      fronts: { r: { host: frontHost, frontId: rRevoke.frontId, claimSecret: rRevoke.claimSecret } },
+    });
+    gateways.push(gwRevoke);
+    await gwRevoke.close();
+
+    const afterDefaultClose = await fetch(rRevoke.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    expect(afterDefaultClose.status).toBe(503);
+    expect(await afterDefaultClose.json()).toEqual({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32000, message: 'CREDENTIAL_ENDED' },
+    });
+    expect(() => frontHost.claim({
+      frontId: rRevoke.frontId,
+      claimSecret: rRevoke.claimSecret,
+      dispatch: () => {},
+    })).toThrow(/MCP loopback front claim rejected/);
   });
 });
 

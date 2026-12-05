@@ -430,6 +430,7 @@ describe('no local listener for provisioning', () => {
     expect(offenders).toEqual([
       'client/src/adapters/antigravity/agy-gemini-proxy.ts',
       'client/src/daemon/control-server.ts',
+      'client/src/mcp/loopback-fronts.ts',
       'client/src/mcp/loopback-gateway.ts',
       'client/src/tool-authorization-ipc.ts',
       'client/src/util/daemon-owner.ts',

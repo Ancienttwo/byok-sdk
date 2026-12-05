@@ -13,6 +13,7 @@ import {
 } from '../mcp-server/index.js';
 import type { McpHttpServerConfig } from '../types.js';
 import { McpStdioClient, type McpServerSpec } from './client.js';
+import type { McpLoopbackFrontBinding, McpLoopbackFrontLease } from './loopback-fronts.js';
 import { normalizeMcpToolSchemaForGemini } from './schema-normalizer.js';
 
 export type McpGatewaySchemaDialect = 'preserve' | 'gemini';
@@ -35,6 +36,7 @@ export type McpLoopbackGatewayUpstream =
 
 export interface McpLoopbackGatewayOptions {
   readonly servers: Readonly<Record<string, McpLoopbackGatewayUpstream>>;
+  readonly fronts?: Readonly<Record<string, McpLoopbackFrontBinding>>;
   readonly baseEnv?: Readonly<Record<string, string>>;
   readonly schemaDialect?: McpGatewaySchemaDialect;
   readonly maxBodyBytes?: number;
@@ -46,8 +48,12 @@ export interface McpLoopbackGateway {
   readonly servers: Readonly<Record<string, McpHttpServerConfig>>;
   /** Revokes one server route and immediately aborts every in-flight upstream call on it. */
   revokeServer(name: string): Promise<void>;
-  /** Revokes all routes, aborts all in-flight calls, and closes the loopback listener. Idempotent. */
-  close(): Promise<void>;
+  /**
+   * Revokes all routes, aborts all in-flight calls, and closes the loopback listener. Idempotent.
+   * When `preserveFronts` is true, detaches external front leases so a replacement gateway can
+   * re-claim the same capability URLs instead of revoking them.
+   */
+  close(options?: { readonly preserveFronts?: boolean }): Promise<void>;
 }
 
 const DEFAULT_CALL_TIMEOUT_MS = 120_000;
@@ -56,10 +62,13 @@ const PATH_PREFIX = '/mcp/';
 interface RouteState {
   readonly name: string;
   readonly token: string;
+  readonly origin: string;
+  readonly stateless: boolean;
   readonly upstream: McpLoopbackGatewayUpstream;
   readonly allowedTools?: ReadonlySet<string>;
   readonly activeCalls: Set<AbortController>;
   revoked: boolean;
+  frontLease?: McpLoopbackFrontLease;
   client?: McpStdioClient;
   connectAbort?: AbortController;
   httpServer?: McpHttpServer;
@@ -218,7 +227,8 @@ export async function startMcpLoopbackGateway(
       .map((tool) => normalizeToolDefinition(tool, dialect));
 
     const httpServer = createMcpHttpServer({
-      origin,
+      origin: route.origin,
+      ...(route.stateless ? { sessionMode: 'stateless' as const } : {}),
       allowEmptyTools: true,
       maxBodyBytes,
       serverInfo,
@@ -257,9 +267,11 @@ export async function startMcpLoopbackGateway(
     return route.preparing;
   }
 
-  async function revokeRoute(route: RouteState): Promise<void> {
+  async function revokeRoute(route: RouteState, preserveFront = false): Promise<void> {
     if (route.revoked) return;
     route.revoked = true;
+    if (preserveFront) route.frontLease?.detach();
+    else route.frontLease?.revoke();
     const reason = new Error('CREDENTIAL_ENDED');
     route.connectAbort?.abort(reason);
     for (const controller of route.activeCalls) controller.abort(reason);
@@ -271,20 +283,14 @@ export async function startMcpLoopbackGateway(
     if (client !== undefined) await client.close().catch(() => {});
   }
 
-  const handleRequest = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
-    if (closed || !validLoopbackHost(request, expectedHost)) {
-      refuse(response, 403);
-      return;
-    }
-    const urlPath = request.url!.split('?', 1)[0]!;
-    const token = urlPath.slice(PATH_PREFIX.length);
-    const route = token.length > 0 && !token.includes('/') ? routesByToken.get(token) : undefined;
-    if (route === undefined) {
-      refuse(response, 404);
-      return;
-    }
-    if (route.revoked) {
-      refuse(response, 403, 'CREDENTIAL_ENDED');
+  const handleRouteRequest = async (
+    route: RouteState,
+    request: IncomingMessage,
+    response: ServerResponse,
+  ): Promise<void> => {
+    const revokedStatus = route.frontLease !== undefined ? 503 : 403;
+    if (route.revoked || closed) {
+      refuse(response, revokedStatus, 'CREDENTIAL_ENDED');
       return;
     }
     const method = request.method ?? 'GET';
@@ -301,18 +307,19 @@ export async function startMcpLoopbackGateway(
     try {
       httpServer = await ensureHttpServer(route);
     } catch {
-      refuse(response, route.revoked || closed ? 403 : 503, route.revoked ? 'CREDENTIAL_ENDED' : 'MCP upstream unavailable');
+      const ended = route.revoked || closed;
+      refuse(response, ended ? revokedStatus : 503, ended ? 'CREDENTIAL_ENDED' : 'MCP upstream unavailable');
       return;
     }
     if (route.revoked || closed) {
-      refuse(response, 403, 'CREDENTIAL_ENDED');
+      refuse(response, revokedStatus, 'CREDENTIAL_ENDED');
       return;
     }
     const headers = new Headers();
     for (let i = 0; i < request.rawHeaders.length; i += 2) {
       headers.append(request.rawHeaders[i]!, request.rawHeaders[i + 1]!);
     }
-    const webRequest = new Request(`${origin}${request.url}`, {
+    const webRequest = new Request(`${route.origin}${request.url}`, {
       method,
       headers,
       ...(body !== undefined ? { body: new Uint8Array(body) } : {}),
@@ -321,53 +328,103 @@ export async function startMcpLoopbackGateway(
     await writeFetchResponse(response, webResponse);
   };
 
-  const server: Server = createServer((request, response) => {
-    void handleRequest(request, response).catch(() => {
-      if (!response.headersSent) refuse(response, 500);
-      else if (!response.writableEnded) response.end();
+  const handleRequest = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+    if (closed || !validLoopbackHost(request, expectedHost)) {
+      refuse(response, 403);
+      return;
+    }
+    const urlPath = request.url!.split('?', 1)[0]!;
+    const token = urlPath.slice(PATH_PREFIX.length);
+    const route = token.length > 0 && !token.includes('/') ? routesByToken.get(token) : undefined;
+    if (route === undefined) {
+      refuse(response, 404);
+      return;
+    }
+    await handleRouteRequest(route, request, response);
+  };
+
+  const serverEntries = Object.entries(options.servers);
+  const needsOwnListener = serverEntries.some(([name]) => options.fronts?.[name] === undefined);
+  let server: Server | undefined;
+  if (needsOwnListener) {
+    const boundServer = createServer((request, response) => {
+      void handleRequest(request, response).catch(() => {
+        if (!response.headersSent) refuse(response, 500);
+        else if (!response.writableEnded) response.end();
+      });
     });
-  });
-  server.on('upgrade', (_req, socket) => {
-    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n', () => socket.destroy());
-  });
-  server.on('connect', (_req, socket) => {
-    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n', () => socket.destroy());
-  });
+    boundServer.on('upgrade', (_req, socket) => {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n', () => socket.destroy());
+    });
+    boundServer.on('connect', (_req, socket) => {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n', () => socket.destroy());
+    });
 
-  await new Promise<void>((resolve, reject) => {
-    const onError = (error: Error) => { server.off('listening', onListening); reject(error); };
-    const onListening = () => { server.off('error', onError); resolve(); };
-    server.once('error', onError);
-    server.once('listening', onListening);
-    server.listen({ host: '127.0.0.1', port: 0, exclusive: true });
-  });
+    await new Promise<void>((resolve, reject) => {
+      const onError = (error: Error) => { boundServer.off('listening', onListening); reject(error); };
+      const onListening = () => { boundServer.off('error', onError); resolve(); };
+      boundServer.once('error', onError);
+      boundServer.once('listening', onListening);
+      boundServer.listen({ host: '127.0.0.1', port: 0, exclusive: true });
+    });
 
-  const address = server.address();
-  if (address === null || typeof address === 'string') {
-    server.close();
-    throw new Error('MCP loopback gateway failed to obtain a bound TCP port');
+    const address = boundServer.address();
+    if (address === null || typeof address === 'string') {
+      boundServer.close();
+      throw new Error('MCP loopback gateway failed to obtain a bound TCP port');
+    }
+    server = boundServer;
+    port = address.port;
+    expectedHost = `127.0.0.1:${port}`;
+    origin = `http://${expectedHost}`;
   }
-  port = address.port;
-  expectedHost = `127.0.0.1:${port}`;
-  origin = `http://${expectedHost}`;
 
   const projected: Record<string, McpHttpServerConfig> = {};
-  for (const [name, upstream] of Object.entries(options.servers)) {
-    const token = randomBytes(32).toString('base64url');
-    const allowedTools = upstream.allowedTools !== undefined && upstream.allowedTools.length > 0
-      ? new Set(upstream.allowedTools)
-      : undefined;
-    const state: RouteState = {
-      name,
-      token,
-      upstream,
-      ...(allowedTools === undefined ? {} : { allowedTools }),
-      activeCalls: new Set(),
-      revoked: false,
-    };
-    routesByToken.set(token, state);
-    routesByName.set(name, state);
-    projected[name] = Object.freeze({ type: 'http' as const, url: `${origin}${PATH_PREFIX}${token}` });
+  const claimedLeases: McpLoopbackFrontLease[] = [];
+  try {
+    for (const [name, upstream] of serverEntries) {
+      const front = options.fronts?.[name];
+      const allowedTools = upstream.allowedTools !== undefined && upstream.allowedTools.length > 0
+        ? new Set(upstream.allowedTools)
+        : undefined;
+      const token = front === undefined ? randomBytes(32).toString('base64url') : '';
+      const state: RouteState = {
+        name,
+        token,
+        origin: front === undefined ? origin : front.host.origin,
+        stateless: front !== undefined,
+        upstream,
+        ...(allowedTools === undefined ? {} : { allowedTools }),
+        activeCalls: new Set(),
+        revoked: false,
+      };
+      routesByName.set(name, state);
+      if (front !== undefined) {
+        const lease = front.host.claim({
+          frontId: front.frontId,
+          claimSecret: front.claimSecret,
+          dispatch: (request, response) => handleRouteRequest(state, request, response),
+        });
+        state.frontLease = lease;
+        claimedLeases.push(lease);
+        projected[name] = Object.freeze({ type: 'http' as const, url: lease.url });
+      } else {
+        routesByToken.set(token, state);
+        projected[name] = Object.freeze({ type: 'http' as const, url: `${origin}${PATH_PREFIX}${token}` });
+      }
+    }
+  } catch (error) {
+    closed = true;
+    for (const lease of claimedLeases) lease.detach();
+    await Promise.all([...routesByName.values()].map((route) => revokeRoute(route, true)));
+    if (server !== undefined) {
+      const boundServer = server;
+      await new Promise<void>((resolve) => {
+        boundServer.close(() => resolve());
+        boundServer.closeAllConnections();
+      });
+    }
+    throw error;
   }
 
   let closing: Promise<void> | undefined;
@@ -378,14 +435,22 @@ export async function startMcpLoopbackGateway(
       const route = routesByName.get(name);
       if (route !== undefined) await revokeRoute(route);
     },
-    close(): Promise<void> {
-      closed = true;
-      closing ??= Promise.all([...routesByName.values()].map((route) => revokeRoute(route))).then(
-        () => new Promise<void>((resolve) => {
-          server.close(() => resolve());
-          server.closeAllConnections();
-        }),
-      );
+    close(closeOptions?: { readonly preserveFronts?: boolean }): Promise<void> {
+      const preserveFronts = closeOptions?.preserveFronts === true;
+      if (closing === undefined) {
+        if (preserveFronts) {
+          for (const route of routesByName.values()) route.frontLease?.detach();
+        }
+        closed = true;
+        closing = Promise.all([...routesByName.values()].map((route) => revokeRoute(route, preserveFronts))).then(
+          () => server === undefined
+            ? undefined
+            : new Promise<void>((resolve) => {
+                server.close(() => resolve());
+                server.closeAllConnections();
+              }),
+        );
+      }
       return closing;
     },
   };
