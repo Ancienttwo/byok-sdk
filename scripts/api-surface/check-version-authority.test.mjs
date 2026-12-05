@@ -98,7 +98,7 @@ function makeRoot(t, {
     'grok/grok-version.ts': { MINIMUM_GROK_VERSION: '1.0.77' },
     'antigravity/agy-version.ts': { MINIMUM_AGY_VERSION: agy },
     'dsh/dsh-version.ts': { MINIMUM_DSH_VERSION: dsh },
-    'opencode/opencode-version.ts': { CONTRACT_OPENCODE_V1_VERSION: '1.19.5', MINIMUM_OPENCODE_VERSION: '2.3.0' },
+    'opencode/opencode-version.ts': { MINIMUM_OPENCODE_VERSION: '1.19.5', CONTRACT_OPENCODE_V2_VERSION: '2.3.0' },
   })) {
     const target = path.join(root, 'packages/client/src/adapters', file);
     mkdirSync(path.dirname(target), { recursive: true });

@@ -28,7 +28,7 @@
 | `codex` | `MINIMUM_CODEX_VERSION` | `0.174.0` |
 | `dsh` | `MINIMUM_DSH_VERSION` | `0.2.2-rc.1` |
 | `grok` | `MINIMUM_GROK_VERSION` | `1.0.100` |
-| `opencode` | `MINIMUM_OPENCODE_VERSION` | `2.3.0` |
+| `opencode` | `MINIMUM_OPENCODE_VERSION` | `1.19.5`（1.x 与 2.x 两条线都受支持；2.x 由 `opencode2` 腿在 `CONTRACT_OPENCODE_V2_VERSION` 2.3.0 测试） |
 | `pi` | `MINIMUM_PI_VERSION` | `byok.piRuntimePin`（`packages/client/package.json` 单一权威） |
 
 `CursorAdapter` 现阶段不设默认最低版本，仅在 Host 显式传入 `versionPolicy` 时参与校验。
@@ -84,7 +84,7 @@ export type RuntimeVersionVerdict =
 
 ### D6：CI 契约矩阵与下游影响
 
-- **PR CI（`.github/workflows/ci.yml`）**：`runtime-contract`（及 Windows `agy`/`opencode`、macOS `host-toolset-qualification`）模式由 `qualified` 改为 `minimum`，安装各 adapter 的 `MINIMUM_*_VERSION`（`agy` 沿用 1.5.22 官方归档与 SHA-512；`opencode1` 沿用 `CONTRACT_OPENCODE_V1_VERSION` 并显式传入该下限策略）。
+- **PR CI（`.github/workflows/ci.yml`）**：`runtime-contract`（及 Windows `agy`/`opencode`、macOS `host-toolset-qualification`）模式由 `qualified` 改为 `minimum`，安装各 adapter 的 `MINIMUM_*_VERSION`（`agy` 沿用 1.5.22 官方归档与 SHA-512；`opencode1` 安装 `MINIMUM_OPENCODE_VERSION`，`opencode2` 安装 `CONTRACT_OPENCODE_V2_VERSION`，两条腿都用缺省策略）。
 - **Nightly（`.github/workflows/runtime-contract-nightly.yml`）**：继续以 `latest` 模式运行同一契约套件，所有 `>= minimumVersion` 的最新版本均预期 `versionVerdict: { state: 'allow', minimumVersion }`。
 - **下游**：
   - 桌面示例 Host 投影（`examples/desktop-bot-app/src/host/settings`）移除 `qualifiedVersion` 与 `verdict: 'warn'`，改为暴露 `minimumVersion` 与 `unsupportedVersion`；桌面 UI（`nsh-app`）按独立变更迁移。

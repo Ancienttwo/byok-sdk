@@ -152,7 +152,7 @@ describe('default policies accept >= minimum and block < minimum (#2772)', () =>
     ['codex', CODEX_VERSION_POLICY, MINIMUM_CODEX_VERSION, '0.180.0', '0.173.0'],
     ['dsh', DSH_VERSION_POLICY, MINIMUM_DSH_VERSION, '0.2.2', '0.2.1-rc.5'],
     ['grok', GROK_VERSION_POLICY, MINIMUM_GROK_VERSION, '1.0.105', '1.0.99'],
-    ['opencode', OPENCODE_VERSION_POLICY, MINIMUM_OPENCODE_VERSION, '2.4.0', '2.2.9'],
+    ['opencode', OPENCODE_VERSION_POLICY, MINIMUM_OPENCODE_VERSION, '2.4.0', '1.19.4'],
     ['pi', PI_VERSION_POLICY, MINIMUM_PI_VERSION, '9.9.9', '0.1.0'],
   ] as const)('%s: minimum %s allows %s and blocks %s', (_id, value, minimum, newer, older) => {
     expect(value.minimumVersion).toBe(minimum);

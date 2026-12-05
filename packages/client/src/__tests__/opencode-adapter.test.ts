@@ -139,17 +139,17 @@ it.each([
   });
 });
 
-it.each(['1.19.5', '2.2.9'])('refuses %s below the default SDK minimum 2.3.0', async installedVersion => {
+it.each(['1.19.4', '1.18.35'])('refuses %s below the default SDK minimum 1.19.5', async installedVersion => {
   const { adapter } = setup(installedVersion, {}, { versionPolicy: null });
   await expect(adapter.detect()).resolves.toEqual({
-    kind: 'refused', reason: 'version_unsupported', unsupportedVersion: { installedVersion, requiredVersion: '2.3.0' },
+    kind: 'refused', reason: 'version_unsupported', unsupportedVersion: { installedVersion, requiredVersion: '1.19.5' },
   });
 });
 
-it.each(['2.3.0', '2.4.0'])('allows %s at or above the default SDK minimum 2.3.0', async version => {
+it.each(['1.19.5', '2.2.6', '2.3.0'])('allows %s at or above the default SDK minimum 1.19.5', async version => {
   const { adapter } = setup(version, {}, { versionPolicy: null });
   await expect(adapter.detect()).resolves.toMatchObject({
-    kind: 'available', version, versionVerdict: { state: 'allow', minimumVersion: '2.3.0' },
+    kind: 'available', version, versionVerdict: { state: 'allow', minimumVersion: '1.19.5' },
   });
 });
 
@@ -335,7 +335,7 @@ it('distinguishes declared v1 steering from v2 negotiation', async () => {
 it('registers an opt-in adapter with truthful capabilities', async () => {
   const box = setup();
   const [adapter] = createRuntimeAdapters({ runtimeAllowlist: ['opencode'], runtimes: { opencode: { models, executable: fake } } });
-  expect(adapter!.descriptor).toEqual(expect.objectContaining({ id: 'opencode', platforms: ['darwin', 'win32'], capabilities: OPENCODE_RUNTIME_CAPABILITIES, versionPolicy: { minimumVersion: '2.3.0' } }));
+  expect(adapter!.descriptor).toEqual(expect.objectContaining({ id: 'opencode', platforms: ['darwin', 'win32'], capabilities: OPENCODE_RUNTIME_CAPABILITIES, versionPolicy: { minimumVersion: '1.19.5' } }));
   expect(validateRuntimeDetectResult(await box.adapter.detect())).toMatchObject({ kind: 'available', version: '1.18.35', rawVersion: '1.18.35\n', executableSource: 'config' });
   expect(OPENCODE_RUNTIME_CAPABILITIES.mcpToolsets).toBe(true);
 });

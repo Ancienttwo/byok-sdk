@@ -1759,7 +1759,7 @@ atomically. The daemon checks this managed copy before consulting PATH. AGY and
 Grok provide vendor upgrade instructions. Pi is distributed with the SDK.
 
 Minimum versions for Claude Code, Codex, Antigravity, DSH, Grok and OpenCode
-are `2.1.336`, `0.174.0`, `1.5.22`, `0.2.2-rc.1`, `1.0.100` and `2.3.0`,
+are `2.1.336`, `0.174.0`, `1.5.22`, `0.2.2-rc.1`, `1.0.100` and `1.19.5`,
 respectively (`MINIMUM_<X>_VERSION`; Pi uses `byok.piRuntimePin`).
 `check:version-authority` maps SDK adapter minimums explicitly to entries in
 the vendored OAR `.github/runtime-versions.json`. For each mapped entry marked

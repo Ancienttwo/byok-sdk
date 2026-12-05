@@ -31,8 +31,7 @@ export function openCodeContract(
 ) {
   const target = contractTarget(runtime, minimumVersion);
   const resolveBin = () => ({ command: target.bin, source: 'env' as const });
-  const versionPolicyOption = runtime === 'opencode1' ? { versionPolicy: { minimumVersion } } : {};
-  const adapter = () => new OpenCodeAdapter({ resolveBin, models: [`loopback/${MODEL}`], ...versionPolicyOption });
+  const adapter = () => new OpenCodeAdapter({ resolveBin, models: [`loopback/${MODEL}`] });
   const identifies = (version: string, expected: string) => version === expected;
 
   async function openCodeEnv(label: string, baseURL: string, bash: 'allow' | 'ask' = 'allow', sandbox?: Sandbox, denyMcp = false) {
@@ -139,7 +138,7 @@ export function openCodeContract(
     runtime, variant: '', wire: 'openai-chat', model: MODEL,
     async configure(box, provider, spawnFn, scenario) {
       const { env } = await openCodeEnv(`${runtime}-search`, provider.baseUrl, 'allow', box, scenario.startsWith('native-deny'));
-      return { adapter: new OpenCodeAdapter({ resolveBin, spawnFn, models: [`loopback/${MODEL}`], ...versionPolicyOption }), env };
+      return { adapter: new OpenCodeAdapter({ resolveBin, spawnFn, models: [`loopback/${MODEL}`] }), env };
     },
   });
 

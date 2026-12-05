@@ -17,7 +17,7 @@ test('minimum versions come from each adapter authority and the client Pi pin', 
   for (const [runtime, file, name] of [['claude', 'claude/claude-version.ts', 'MINIMUM_CLAUDE_VERSION'], ['codex', 'codex/codex-version.ts', 'MINIMUM_CODEX_VERSION'],
     ['grok', 'grok/grok-version.ts', 'MINIMUM_GROK_VERSION'],
     ['dsh', 'dsh/dsh-version.ts', 'MINIMUM_DSH_VERSION'], ['agy', 'antigravity/agy-version.ts', 'MINIMUM_AGY_VERSION'],
-    ['opencode2', 'opencode/opencode-version.ts', 'MINIMUM_OPENCODE_VERSION']]) {
+    ['opencode1', 'opencode/opencode-version.ts', 'MINIMUM_OPENCODE_VERSION'], ['opencode2', 'opencode/opencode-version.ts', 'CONTRACT_OPENCODE_V2_VERSION']]) {
     const source = readFileSync(new URL(`packages/client/src/adapters/${file}`, root), 'utf8');
     assert.ok(source.includes(`export const ${name} = '${versions[runtime]}';`), `${runtime}: ${versions[runtime]}`);
   }

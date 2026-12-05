@@ -56,8 +56,8 @@ export async function minimumVersions(repoRoot = root) {
     grok: await load('grok/grok-version.ts', 'MINIMUM_GROK_VERSION'),
     dsh: await load('dsh/dsh-version.ts', 'MINIMUM_DSH_VERSION'),
     agy: await load('antigravity/agy-version.ts', 'MINIMUM_AGY_VERSION'),
-    opencode1: await load('opencode/opencode-version.ts', 'CONTRACT_OPENCODE_V1_VERSION'),
-    opencode2: await load('opencode/opencode-version.ts', 'MINIMUM_OPENCODE_VERSION'),
+    opencode1: await load('opencode/opencode-version.ts', 'MINIMUM_OPENCODE_VERSION'),
+    opencode2: await load('opencode/opencode-version.ts', 'CONTRACT_OPENCODE_V2_VERSION'),
   };
 }
 

@@ -64,8 +64,8 @@ dsh adds three cases of its own in `dsh.contract.ts`:
   the tool's processes, which run in a process group of their own
   ([#1269](https://github.com/Ancienttwo/byok-sdk/issues/1269)).
 
-OpenCode runs as two legs, `opencode1` (`opencode-ai` at `CONTRACT_OPENCODE_V1_VERSION`)
-and `opencode2` (`@opencode/cli` at `MINIMUM_OPENCODE_VERSION`), through the
+OpenCode runs as two legs, `opencode1` (`opencode-ai` at `MINIMUM_OPENCODE_VERSION`)
+and `opencode2` (`@opencode/cli` at `CONTRACT_OPENCODE_V2_VERSION`), through the
 shared plan in `opencode-contract.ts`. OpenCode reads its provider table from
 `$XDG_CONFIG_HOME/opencode/opencode.json`, so each turn writes a custom
 OpenAI-compatible provider that points at the loopback model. The adapter
@@ -75,9 +75,8 @@ guarantee, and reports no `authPresent`, so those cases are skipped with that
 reason. The remaining shared checks are `detect.version`, `instructions.project`
 and egress. OpenCode also has four cases of its own in `opencode-contract.ts`: `opencode.resume` (the same native session continues with its history; a different workspace is refused), `opencode.permission` (a shell command under `permission.bash: ask` is refused and does not run), `opencode.cancel` (interrupting a running shell tool ends the turn and the tool process) and `opencode.dispose` (no OpenCode `acp` or `serve --service` process survives the close). The Windows legs run in CI job `opencode-real-windows`. The 1.x line
 installs the configured provider package from `registry.npmjs.org` on first
-use, which its leg declares as an egress host. Because v1 is below the default
-v2 minimum (`2.3.0`), the `opencode1` leg supplies a Host `versionPolicy` with
-`minimumVersion: CONTRACT_OPENCODE_V1_VERSION`.
+use, which its leg declares as an egress host. Both legs run under the default
+policy: its minimum is the 1.x release the `opencode1` leg installs.
 
 ### OpenCode native free-model canary
 
