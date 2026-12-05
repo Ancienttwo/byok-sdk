@@ -12,18 +12,19 @@ import { BASE_PROPS, FINANCE_SNAPSHOTS, isPlainObject, type ModelArgs } from '..
 import type { BaseItem, FinanceItem, HostItem, RenderWidgetResult, ReportToolOutcome, ToolFailure, WidgetOutcome } from '../../widgets/types.ts';
 import { buildWidgetItem } from '../../widgets/validate.ts';
 import type {
-  BotProfile, BotResource, BotRow, EffectShot, EffectShotOwner, InputEntry, ReportItemCopy, ReportItemId, ReportRecord, RoomMentions,
+  BotConnector, BotProfile, BotResource, BotRow, EffectShot, EffectShotOwner, InputEntry, ReportItemCopy, ReportItemId, ReportRecord, RoomMentions,
   RoomMessageRecord, RoomProfile, RoomRow, Roster, StagedReport, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission,
   WidgetCaller, WidgetRecord, WidgetSource,
 } from './types.ts';
 
 /**
- * Version 10 records every transcript row, widget and report under its K8 thread (ADR-057), the rooms and their
- * messages, the external-operation screenshots (ADR-058 D8), and each Bot's resources (#2713). There are no upgrade
+ * Version 11 records every transcript row, widget and report under its K8 thread (ADR-057), the rooms and their
+ * messages, the external-operation screenshots (ADR-058 D8), each Bot's resources (#2713) and each Bot's connector
+ * switches (ADR-059 D14). There are no upgrade
  * steps: the product has not shipped, so a store of another version is refused and the owner starts fresh with a new
  * store and K8 ledger (ADR-057 D9).
  */
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 11;
 /**
  * `entries.thread_id`: an input or a clear names its thread, a reply has its Turn's. `entries.refused`: K8's refusal code
  * of an input it will never take (its thread closed, ADR-057 D4a). `turns.thread_id` is null exactly for a room seat Turn,
@@ -33,6 +34,9 @@ const SCHEMA_VERSION = 10;
  * room transcript: owner posts keyed by action id, Bot posts keyed by K8's seat id.
  *
  * `bot_resources` (#2713): a Bot's linked folders and uploaded files, each path once per Bot; a file is read-only.
+ *
+ * `bot_connectors` (ADR-059 D14): the device-wide connections a Bot may use, one row per switch that is on. The connection
+ * itself (Settings › Connectors) is not here.
  */
 const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT;
@@ -74,6 +78,8 @@ CREATE TABLE bot_resources (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL REFERENCES
   access TEXT NOT NULL CHECK (access IN ('read', 'write')), added INTEGER NOT NULL,
   UNIQUE (bot_id, path), CHECK (kind = 'folder' OR access = 'read')) STRICT;
 CREATE INDEX bot_resources_bot ON bot_resources (bot_id, added);
+CREATE TABLE bot_connectors (bot_id TEXT NOT NULL REFERENCES bots (id), connector TEXT NOT NULL CHECK (connector IN ('cloudflare')),
+  PRIMARY KEY (bot_id, connector)) STRICT;
 CREATE TABLE effect_shots (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL, card_id TEXT NOT NULL,
   step INTEGER NOT NULL CHECK (step >= 0), png BLOB NOT NULL, width INTEGER NOT NULL CHECK (width > 0),
   height INTEGER NOT NULL CHECK (height > 0), created INTEGER NOT NULL) STRICT;
@@ -1042,6 +1048,38 @@ export class HostStore {
       this.db.prepare(`UPDATE bot_resources SET access = ? WHERE id = ?`).run(access, id);
       return this.resourceRows(botId);
     });
+  }
+
+  /**
+   * The connectors the owner turned on for one Bot. A Bot not created yet has none (the Bot sheet of a new Bot reads it);
+   * an archived Bot is refused.
+   */
+  botConnectors(botId: string): BotConnector[] {
+    const row = this.db.prepare(`SELECT archived FROM bots WHERE id = ?`).get(botId) as { archived: number } | undefined;
+    if (row?.archived === 1) throw new StoreConflictError(`Bot ${botId} is archived`);
+    return this.connectorRows(botId);
+  }
+
+  /** The unarchived Bots that may use `connector`, oldest switch first. */
+  connectorBots(connector: BotConnector): string[] {
+    const rows = this.db.prepare(`SELECT c.bot_id FROM bot_connectors c JOIN bots b ON b.id = c.bot_id WHERE c.connector = ? AND b.archived = 0
+      ORDER BY c.rowid`).all(connector) as unknown as { bot_id: string }[];
+    return rows.map(row => row.bot_id);
+  }
+
+  /** Turns one connector on or off for an unarchived Bot; setting the state it has changes nothing. */
+  setBotConnector(botId: string, connector: BotConnector, enabled: boolean): BotConnector[] {
+    return this.transaction(() => {
+      this.requireBot(botId);
+      if (enabled) this.db.prepare(`INSERT OR IGNORE INTO bot_connectors (bot_id, connector) VALUES (?, ?)`).run(botId, connector);
+      else this.db.prepare(`DELETE FROM bot_connectors WHERE bot_id = ? AND connector = ?`).run(botId, connector);
+      return this.connectorRows(botId);
+    });
+  }
+
+  private connectorRows(botId: string): BotConnector[] {
+    const rows = this.db.prepare(`SELECT connector FROM bot_connectors WHERE bot_id = ? ORDER BY connector`).all(botId) as unknown as { connector: BotConnector }[];
+    return rows.map(row => row.connector);
   }
 
   private resourceRows(botId: string): BotResource[] {

@@ -84,11 +84,10 @@ export interface Win32JobObjectFailureInput {
 /**
  * Start-time precondition failure of the win32 job-object backstop.
  *
- * Module-local by design. `RuntimeExecutionFailure` is the adapter boundary's
- * terminal control value and is frozen, so it cannot carry `win32Code`; this
- * failure is a transport-level precondition that each client folds into its
- * OWN existing exit-error channel, which is what the adapter boundary already
- * classifies. Nothing new is exported from the package index.
+ * `RuntimeExecutionFailure` is the adapter boundary's terminal control value
+ * and is frozen, so it cannot carry `win32Code`; inside adapters this failure
+ * is folded into each client's own exit-error channel, while Host callers of
+ * {@link assignOwnedProcessToJob} catch it directly.
  */
 export class Win32JobObjectFailure extends Error {
   readonly step: Win32JobObjectStep;
@@ -241,23 +240,12 @@ export interface OwnedTreeJob {
   release(): void;
 }
 
-export interface AssignOwnedProcessToJobOptions {
-  nativeAssetRoot?: string;
-  /** DI seam — defaults to the lazily loaded real kernel32 table. */
-  bindings?: JobObjectBindings;
-}
-
 /**
- * Create a kill-on-close job for one owned runtime tree and assign its root.
- *
- * Every failure throws {@link Win32JobObjectFailure} naming the step and
- * carrying the Win32 error code; the job it created is closed first, which is
- * harmless because no process was assigned to it. The process handle is
- * opened solely to make the assignment and is closed in a `finally` — the JOB
- * holds the process afterwards, not this handle.
+ * Internal test seam: runs {@link assignOwnedProcessToJob} against injected
+ * kernel32 bindings so the win32 ABI path is exercisable from POSIX without
+ * exposing `JobObjectBindings` or `Win32Handle` on the public API.
  */
-export async function assignOwnedProcessToJob(pid: number, options?: AssignOwnedProcessToJobOptions): Promise<OwnedTreeJob> {
-  const bindings = options?.bindings ?? (await loadBindings(options?.nativeAssetRoot));
+export async function assignOwnedProcessToJobWithBindings(pid: number, bindings: JobObjectBindings): Promise<OwnedTreeJob> {
   const job = createTreeJob(bindings);
 
   const processHandle = bindings.openProcess(OWNED_PROCESS_ACCESS, 0, pid);
@@ -293,4 +281,20 @@ export async function assignOwnedProcessToJob(pid: number, options?: AssignOwned
       bindings.closeHandle(job);
     },
   };
+}
+
+/**
+ * Create a kill-on-close job for one owned runtime tree and assign its root.
+ *
+ * Every failure throws {@link Win32JobObjectFailure} naming the step and
+ * carrying the Win32 error code; the job it created is closed first, which is
+ * harmless because no process was assigned to it. The process handle is
+ * opened solely to make the assignment and is closed in a `finally` — the JOB
+ * holds the process afterwards, not this handle.
+ */
+export async function assignOwnedProcessToJob(
+  pid: number,
+  options?: { readonly nativeAssetRoot?: string },
+): Promise<OwnedTreeJob> {
+  return assignOwnedProcessToJobWithBindings(pid, await loadBindings(options?.nativeAssetRoot));
 }

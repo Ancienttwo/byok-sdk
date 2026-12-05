@@ -4,12 +4,15 @@ import { collidingMcpToolsetServerName } from "@byok-sdk/protocol/constants";
 import { rolePreset } from "../../../../brand.config.ts";
 import type { ModelChoice, RolePreset } from "../../../../src/host/conversation/catalog.ts";
 import type { BotProfile } from "../../../../src/host/store/types.ts";
-import { bridgeErrorText } from "../../statusCopy.ts";
+import { bridgeErrorText, errorText } from "../../statusCopy.ts";
 import {
-  archiveBot, hostReady, openMcpSettings, readDevice, readSkills, readToolsets, saveBot, openSettings,
+  archiveBot, hostReady, openMcpSettings, readBotConnectors, readDevice, readSkills, readToolsets, saveBot, openSettings,
+  setBotConnector,
 } from "../../store.ts";
+import type { BotConnectorView } from "../../../../src/bridge/domains/bot.ts";
 import { runtimeSignInGuidance } from "../settings/runtimeStatus.ts";
 import { choiceAvailability } from "./availability.ts";
+import { BotConnectorsPanel } from "./BotConnectorsPanel.tsx";
 import { BotMemoryPanel } from "./BotMemoryPanel.tsx";
 import { BotSkillsPicker } from "./BotSkillsPicker.tsx";
 import { BotToolsPanel } from "./BotToolsPanel.tsx";
@@ -37,6 +40,9 @@ const CUSTOM = "(custom)";
  * command to the Host. Archive is irreversible (K8 never takes an archived Bot back), so it asks once more and says so;
  * the Bot's home and transcript stay. A new Bot starts from Custom or a brand role preset, which fills its role and
  * persona; it has no home yet, so its Memory tab only holds the dreaming switch.
+ *
+ * Tools holds the Bot's connector switches (ADR-059 D14), toolsets and skills; it opens for every agent, and a section the
+ * agent cannot take says so. A changed connector switch is sent after `bot.save`, so a new Bot exists before it.
  *
  * The Agent picker reads `settings.device` when the sheet opens and on Check again (`checkAuth`). It lists the agents
  * that use the user's own sign-in, then the Pi keys profiles, each with its status; a runtime that is not installed is
@@ -84,6 +90,22 @@ export function ProfileEditor(props: ProfileEditorProps) {
     const unchanged = selection.size === savedSkills.length && savedSkills.every(saved => selection.has(saved));
     skillDraft.set(unchanged ? null : { ids: [...selection].sort(), revision: skillDraft()?.revision ?? library.revision });
   };
+  // Connectors (ADR-059 D14): read when Tools opens; a changed switch is sent after `bot.save`, so a new Bot exists first.
+  const connectorReads = signal(0);
+  const connectors = resource(() => hostReady() && connectorReads() > 0 ? connectorReads() : false, () => readBotConnectors(props.initial.id));
+  const connectorDraft = signal<ReadonlyMap<BotConnectorView["id"], boolean>>(new Map());
+  const savedConnector = (id: BotConnectorView["id"]) => connectors()?.connectors.find((connector) => connector.id === id)?.enabled ?? false;
+  const connectorEnabled = (id: BotConnectorView["id"]) => connectorDraft().get(id) ?? savedConnector(id);
+  const toggleConnector = (id: BotConnectorView["id"], enabled: boolean) => connectorDraft.update((draft) => {
+    const next = new Map(draft);
+    if (enabled === savedConnector(id)) next.delete(id);
+    else next.set(id, enabled);
+    return next;
+  });
+  const refreshConnectors = () => {
+    connectorDraft.set(new Map());
+    connectorReads.update(count => count + 1);
+  };
   const savedDreaming = props.initial.dreaming !== false;
   const dreamingDraft = signal<boolean | null>(null);
   const dreaming = () => dreamingDraft() ?? savedDreaming;
@@ -93,7 +115,9 @@ export function ProfileEditor(props: ProfileEditorProps) {
   cleanup(() => {
     archiveButton = undefined;
   });
-  const command = createCommand();
+  // The Host refuses a connector switched on while the device is not connected (another window disconnected meanwhile).
+  const command = createCommand((error) =>
+    error.message.startsWith("connector_not_connected") ? t("connectors.notConnectedError") : errorText(error.code));
   const edit = (patch: Partial<BotProfile>) => profile.update((current) => ({ ...current, ...patch }));
 
   // "Start from": a preset fills role and persona; going back to Custom clears them only while they are untouched.
@@ -165,8 +189,6 @@ export function ProfileEditor(props: ProfileEditorProps) {
   const selected = () => props.models.find((model) => model.id === profile().model);
   const supportsToolsets = () => selected()?.mcpToolsets === true;
   const supportsSkills = () => selected()?.skills === true;
-  const toolsOff = () => !supportsToolsets() && !supportsSkills();
-  const activeTab = () => tab() === "tools" && toolsOff() ? "profile" : tab();
   const noneSelectable = computed(
     () => device() !== undefined && !props.models.some((model) => availability(model).selectable),
   );
@@ -199,6 +221,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
     tab.set("tools");
     if (toolsetReads() === 0) refreshToolsets();
     if (skillReads() === 0) refreshSkills();
+    if (connectorReads() === 0) refreshConnectors();
   };
   const close = () => {
     if (!command.busy()) props.onDone(undefined);
@@ -219,7 +242,11 @@ export function ProfileEditor(props: ProfileEditorProps) {
       ...(skillSelection ? { skills: skillSelection.ids, skillsRevision: skillSelection.revision } : {}),
       ...(dreamingSelection === null ? {} : { dreaming: dreamingSelection }),
     };
-    if (await command.run(() => saveBot(params))) {
+    const switches = [...connectorDraft()];
+    if (await command.run(async () => {
+      await saveBot(params);
+      for (const [connector, enabled] of switches) await setBotConnector(current.id, connector, enabled);
+    })) {
       props.onDone(current.id);
     }
   };
@@ -246,7 +273,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
       </DialogHeader>
       <View class="px-6 pb-3">
         <Tabs
-          value={activeTab()}
+          value={tab()}
           onValueChange={(value) => (value === "tools" ? openTools() : tab.set(value as "profile" | "memory"))}
         >
           <TabsList testID="conv-profile-tabs" accessibilityLabel={t("profile.sheet")} class="w-full">
@@ -256,14 +283,14 @@ export function ProfileEditor(props: ProfileEditorProps) {
             <TabsTrigger testID="conv-profile-tab-memory" value="memory">
               {t("profile.memory")}
             </TabsTrigger>
-            <TabsTrigger testID="conv-profile-tab-tools" value="tools" disabled={toolsOff()}>
+            <TabsTrigger testID="conv-profile-tab-tools" value="tools">
               {t("profile.tools")}
             </TabsTrigger>
           </TabsList>
         </Tabs>
       </View>
       <Scroll testID="conv-profile-body" class="flex-1" contentClass="gap-4 px-6 pt-1 pb-4">
-        <If when={activeTab() === "profile"}>
+        <If when={tab() === "profile"}>
           <View class="gap-4">
             <View class="flex-row flex-wrap gap-3">
               <Field class="flex-1 min-w-0">
@@ -384,14 +411,11 @@ export function ProfileEditor(props: ProfileEditorProps) {
                     </Button>
                   </View>
                 </If>
-                <If when={selected() !== undefined && toolsOff()}>
-                  <Text testID="conv-profile-tools-off" class="text-xs text-muted-foreground">{t("profile.toolsOff")}</Text>
-                </If>
               </View>
             </Field>
           </View>
         </If>
-        <If when={activeTab() === "memory"}>
+        <If when={tab() === "memory"}>
           <BotMemoryPanel
             botId={props.initial.id}
             creating={props.creating}
@@ -401,8 +425,18 @@ export function ProfileEditor(props: ProfileEditorProps) {
             onDreamingSettings={() => leave(() => openSettings("general"))}
           />
         </If>
-        <If when={activeTab() === "tools"}>
+        <If when={tab() === "tools"}>
           <View class="gap-4">
+            <BotConnectorsPanel
+              view={connectors()}
+              enabled={connectorEnabled}
+              error={connectors.error() === undefined ? null : bridgeErrorText(connectors.error())}
+              loading={connectors.loading()}
+              disabled={command.busy()}
+              onToggle={toggleConnector}
+              onRetry={refreshConnectors}
+              onManage={() => leave(() => openSettings("connectors"))}
+            />
             <BotToolsPanel
               registry={toolsets()}
               selected={selectedToolsets()}

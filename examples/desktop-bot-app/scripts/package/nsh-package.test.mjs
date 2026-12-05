@@ -60,32 +60,80 @@ it('keeps the updater project through crate notices and removes it on either ass
   }
 });
 
-it('uses the NSH layout and signs Mac code inside out before notarizing and retrying staple', async () => {
+it('uses the NSH layout and signs Mac code inside out before notarizing and stapling both app and DMG', async () => {
   const root = scratch();
   const { app, resources } = packageLayout('darwin', appConfig, root);
   const host = path.join(resources, 'host');
   const dmg = path.join(root, 'BYOK Bots.dmg');
+  const dmgRoot = path.join(root, 'dmg');
+  const appZip = path.join(root, 'BYOK Bots.app.zip');
   const calls = [], waits = [];
   const signing = { identity: 'Developer ID Application: Test (ABCDE12345)', notaryProfile: 'test-profile' };
-  let stapleTries = 0;
+  const stapleTries = new Map();
   const run = (tool, args) => {
     calls.push([tool, ...args]);
+    if (tool === 'ditto' && args[0] === '-c') writeFileSync(appZip, 'zip');
+    if (tool === 'ditto' && args[0] === app) assert.equal(existsSync(appZip), false, 'notary zip must be removed before building DMG');
     if (args[0] === 'notarytool') return JSON.stringify({ status: 'Accepted', id: 'fixture' });
-    if (args[0] === 'stapler' && args[1] === 'staple' && ++stapleTries === 1) throw new Error('ticket is propagating');
+    if (args[0] === 'stapler' && args[1] === 'staple') {
+      const target = args[2];
+      const count = (stapleTries.get(target) ?? 0) + 1;
+      stapleTries.set(target, count);
+      if (count === 1) throw new Error('ticket is propagating');
+    }
   };
-  await finishMac({ app, host, dmg, dmgRoot: path.join(root, 'dmg'), signing, run, sleep: ms => waits.push(ms) });
+  await finishMac({ app, host, dmg, dmgRoot, appZip, signing, run, sleep: ms => waits.push(ms) });
+  assert.equal(existsSync(appZip), false);
   const signingCommands = calls.filter(call => call[0] === 'codesign' && call.includes('--sign'));
   assert.deepEqual(signingCommands.map(call => call.at(-1)), [path.join(host, 'host'),
     ...sdkNativeAssetTargets.darwin.files.filter(file => !file.endsWith('.json')).map(file => path.join(host, native, file)), app, dmg]);
   assert.ok(signingCommands.every(call => !call.includes('--deep')));
   const plist = signingCommands[0][signingCommands[0].indexOf('--entitlements') + 1];
   assert.match(readFileSync(plist, 'utf8'), /com\.apple\.security\.cs\.allow-jit/);
-  assert.deepEqual(calls[4], ['codesign', '--verify', '--deep', '--strict', app]);
-  assert.deepEqual(waits, [15_000]);
-  assert.deepEqual(calls.slice(8).map(call => call.slice(0, 3)), [
-    ['codesign', '--sign', signing.identity], ['xcrun', 'notarytool', 'submit'],
-    ['xcrun', 'stapler', 'staple'], ['xcrun', 'stapler', 'staple'], ['xcrun', 'stapler', 'validate'],
-    ['codesign', '--verify', '--strict'], ['spctl', '-a', '-vv'], ['spctl', '-a', '-vv'],
+  assert.deepEqual(waits, [15_000, 15_000]);
+  assert.deepEqual(calls.slice(4), [
+    ['codesign', '--verify', '--deep', '--strict', app],
+    ['ditto', '-c', '-k', '--keepParent', app, appZip],
+    ['xcrun', 'notarytool', 'submit', appZip, '--keychain-profile', signing.notaryProfile, '--wait', '--output-format', 'json'],
+    ['xcrun', 'stapler', 'staple', app],
+    ['xcrun', 'stapler', 'staple', app],
+    ['xcrun', 'stapler', 'validate', app],
+    ['codesign', '--verify', '--deep', '--strict', app],
+    ['spctl', '-a', '-vv', app],
+    ['ditto', app, path.join(dmgRoot, path.basename(app))],
+    ['ln', '-s', '/Applications', path.join(dmgRoot, 'Applications')],
+    ['hdiutil', 'create', '-fs', 'HFS+', '-format', 'UDZO', '-volname', appConfig.name, '-srcfolder', dmgRoot, dmg],
+    ['codesign', '--sign', signing.identity, '--timestamp', dmg],
+    ['xcrun', 'notarytool', 'submit', dmg, '--keychain-profile', signing.notaryProfile, '--wait', '--output-format', 'json'],
+    ['xcrun', 'stapler', 'staple', dmg],
+    ['xcrun', 'stapler', 'staple', dmg],
+    ['xcrun', 'stapler', 'validate', dmg],
+    ['codesign', '--verify', '--strict', dmg],
+    ['spctl', '-a', '-vv', '-t', 'open', '--context', 'context:primary-signature', dmg],
+  ]);
+
+  const rejectedCalls = [];
+  await assert.rejects(finishMac({
+    app, host, dmg, dmgRoot: path.join(root, 'dmg-rejected'), appZip, signing,
+    run(tool, args) {
+      rejectedCalls.push([tool, ...args]);
+      if (tool === 'ditto' && args[0] === '-c') writeFileSync(appZip, 'zip');
+      if (args[0] === 'notarytool') return JSON.stringify({ status: 'Invalid', id: 'bad-app' });
+    },
+    sleep: () => {},
+  }), /Notarization bad-app \(BYOK Bots\.app\) returned Invalid/);
+  assert.equal(existsSync(appZip), false);
+  assert.equal(existsSync(path.join(root, 'dmg-rejected')), false);
+  assert.ok(rejectedCalls.every(call => call[0] !== 'hdiutil'));
+
+  const adhocCalls = [];
+  const adhocDmgRoot = path.join(root, 'dmg-adhoc');
+  await finishMac({ app, host, dmg, dmgRoot: adhocDmgRoot, run: (tool, args) => adhocCalls.push([tool, ...args]) });
+  assert.deepEqual(adhocCalls.slice(4), [
+    ['codesign', '--verify', '--deep', '--strict', app],
+    ['ditto', app, path.join(adhocDmgRoot, path.basename(app))],
+    ['ln', '-s', '/Applications', path.join(adhocDmgRoot, 'Applications')],
+    ['hdiutil', 'create', '-fs', 'HFS+', '-format', 'UDZO', '-volname', appConfig.name, '-srcfolder', adhocDmgRoot, dmg],
   ]);
 });
 

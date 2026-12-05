@@ -21,6 +21,7 @@ import { KeysScreen, type KeysScreenProps } from "../keys/KeysScreen.tsx";
 import { LoginItemControl } from "../shell/LoginItemControl.tsx";
 import { DiagnosticsExportButton } from "../shell/RecoveryPanel.tsx";
 import { AgentsPanel } from "./AgentsPanel.tsx";
+import { ConnectorsPage } from "./ConnectorsPage.tsx";
 import { DevicePanel } from "./DevicePanel.tsx";
 import { DreamingForm } from "./DreamingForm.tsx";
 import { ExternalOperationsPage } from "./ExternalOperationsPage.tsx";
@@ -295,6 +296,12 @@ export function SettingsScreen(props: SettingsScreenProps) {
       <If when={props.page === "mcp"}>
         <View testID="settings-page-mcp" class="gap-6">
           <McpPanel />
+        </View>
+      </If>
+
+      <If when={props.page === "connectors"}>
+        <View testID="settings-page-connectors" class="gap-6">
+          <ConnectorsPage />
         </View>
       </If>
 

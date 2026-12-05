@@ -16,13 +16,12 @@ import { NeedsYouCard, TaskCard } from "./ActivityCardView.tsx";
 import { botTasks, type BotTask } from "./tasks.ts";
 import { SuggestedGroup } from "./AutonomySection.tsx";
 import { ScheduledGroup } from "./ScheduledGroup.tsx";
-import { WatchesSection } from "./WatchesSection.tsx";
 import { Button, Card, Empty, EmptyHeader, EmptyTitle, Spinner } from "../../ui/index.ts";
 
 /**
  * The Activity section of the right panel's Profile tab (DESIGN.md §17, §23): the selected Bot's tasks from the store's one `activity.cards` load —
- * Needs you (its pending approvals) over Tasks — then its Scheduled routines and Suggested actions (#2713), Events and
- * watches (ADR-059 D9), and the device card. A refused load shows its error instead of the
+ * Needs you (its pending approvals) over Tasks — then its Scheduled routines and Suggested actions (#2713), and the device
+ * card. The Cloudflare connection and its watches are in Settings › Connectors (ADR-059 D14). A refused load shows its error instead of the
  * last cards.
  */
 export function ActivityScreen() {
@@ -35,7 +34,6 @@ export function ActivityScreen() {
           <SuggestedGroup />
         </View>
       </If>
-      <WatchesSection />
       <DeviceSummary />
     </View>
   );
