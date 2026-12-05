@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { sdkNativeAssetTargets, sdkPackagingAssetLayout } from '@byok-sdk/client';
 import { appImageRuntimeLayout, verifyAppImagePrefix } from './appimage-runtime.mjs';
+import { deriveDeterministicMachoUuid, readMachoLcUuids, rewriteMachoLcUuid, rewriteMachoLcUuidFile } from './macho-uuid.mjs';
 import { auditAppImageRuntime, auditLinuxLinks, buildAppImage, buildDeb, stageLinuxInstall, verifyLinuxMetadata } from './nsh-linux.mjs';
 import { packageLayout, runDesktopPackage } from './nsh-package.mjs';
 import { finishMac, finishWindows, injectHost, verifyKoffi } from './nsh-sign.mjs';
@@ -408,4 +409,133 @@ posixTest('retains the Linux Host and desktop integration when assembling an App
   const inventory = buildAppImage({ stage, appDir, output, runtime, runtimeNotice, app: appConfig, executable: stem, systemLibraries, run });
   assert.equal(inventory.sha256, createHash('sha256').update(runtimeBytes).digest('hex'));
   assert.match(readFileSync(path.join(appDir, inventory.notice), 'utf8'), /Runtime copyright and license from the build input/);
+});
+
+function thinMacho64Fixture({ cpuType = 0x0100000c, cpuSubtype = 0, uuid = Buffer.alloc(16, 0xaa), includeUuid = true } = {}) {
+  const dummyCmdSize = 16;
+  const uuidCmdSize = includeUuid ? 24 : 0;
+  const sizeofcmds = dummyCmdSize + uuidCmdSize;
+  const ncmds = includeUuid ? 2 : 1;
+  const payload = Buffer.from('macho-payload-bytes');
+  const buf = Buffer.alloc(32 + sizeofcmds + payload.length);
+  buf.writeUInt32LE(0xfeedfacf, 0); // MH_MAGIC_64
+  buf.writeInt32LE(cpuType, 4);
+  buf.writeInt32LE(cpuSubtype, 8);
+  buf.writeUInt32LE(2, 12); // MH_EXECUTE
+  buf.writeUInt32LE(ncmds, 16);
+  buf.writeUInt32LE(sizeofcmds, 20);
+  // First load command: benign LC_SEGMENT_64-like filler before LC_UUID so parser must walk ncmds.
+  buf.writeUInt32LE(0x19, 32);
+  buf.writeUInt32LE(dummyCmdSize, 36);
+  if (includeUuid) {
+    buf.writeUInt32LE(0x1b, 32 + dummyCmdSize); // LC_UUID
+    buf.writeUInt32LE(24, 32 + dummyCmdSize + 4);
+    uuid.copy(buf, 32 + dummyCmdSize + 8);
+  }
+  payload.copy(buf, 32 + sizeofcmds);
+  return buf;
+}
+
+function fatMachoFixture(slices) {
+  const headerSize = 8 + slices.length * 20;
+  let offset = headerSize;
+  const parts = [Buffer.alloc(headerSize)];
+  parts[0].writeUInt32BE(0xcafebabe, 0); // FAT_MAGIC
+  parts[0].writeUInt32BE(slices.length, 4);
+  for (let i = 0; i < slices.length; i++) {
+    const slice = slices[i];
+    const entry = 8 + i * 20;
+    parts[0].writeInt32BE(slice.readInt32LE(4), entry);
+    parts[0].writeInt32BE(slice.readInt32LE(8), entry + 4);
+    parts[0].writeUInt32BE(offset, entry + 8);
+    parts[0].writeUInt32BE(slice.length, entry + 12);
+    parts[0].writeUInt32BE(14, entry + 16);
+    parts.push(slice);
+    offset += slice.length;
+  }
+  return Buffer.concat(parts);
+}
+
+it('rewrites thin 64-bit and universal fat Mach-O LC_UUID deterministically and preserves other bytes', () => {
+  const arm64A = thinMacho64Fixture({ cpuType: 0x0100000c, cpuSubtype: 0, uuid: Buffer.alloc(16, 0x11) });
+  const arm64B = thinMacho64Fixture({ cpuType: 0x0100000c, cpuSubtype: 0, uuid: Buffer.alloc(16, 0x22) });
+  const x64 = thinMacho64Fixture({ cpuType: 0x01000007, cpuSubtype: 3, uuid: Buffer.alloc(16, 0x33) });
+
+  const id = { bundleId: appConfig.id, executableName: 'host' };
+  const rewrittenA = rewriteMachoLcUuid(arm64A, id);
+  const rewrittenB = rewriteMachoLcUuid(arm64B, id);
+  assert.deepEqual(rewrittenA, rewrittenB);
+  assert.equal(readMachoLcUuids(arm64A)[0].uuid, '11111111-1111-1111-1111-111111111111');
+  const [thinEntry] = readMachoLcUuids(rewrittenA);
+  assert.match(thinEntry.uuid, /^[0-9A-F]{8}-[0-9A-F]{4}-5[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}$/);
+
+  // Distinct across bundleId, executableName, and cpuType changes.
+  const otherBundle = readMachoLcUuids(rewriteMachoLcUuid(arm64A, { ...id, bundleId: 'io.example.other' }))[0].uuid;
+  const otherExec = readMachoLcUuids(rewriteMachoLcUuid(arm64A, { ...id, executableName: 'BYOKBots' }))[0].uuid;
+  const otherCpu = readMachoLcUuids(rewriteMachoLcUuid(x64, id))[0].uuid;
+  assert.equal(new Set([thinEntry.uuid, otherBundle, otherExec, otherCpu]).size, 4);
+
+  // Universal fat Mach-O rewrites every slice deterministically regardless of initial random UUIDs.
+  const fatA = fatMachoFixture([arm64A, x64]);
+  const fatB = fatMachoFixture([arm64B, thinMacho64Fixture({ cpuType: 0x01000007, cpuSubtype: 3, uuid: Buffer.alloc(16, 0x44) })]);
+  const rewrittenFatA = rewriteMachoLcUuid(fatA, id);
+  const rewrittenFatB = rewriteMachoLcUuid(fatB, id);
+  assert.deepEqual(rewrittenFatA, rewrittenFatB);
+  const fatUuids = readMachoLcUuids(rewrittenFatA);
+  assert.deepEqual(fatUuids, [
+    { cpuType: 0x0100000c, cpuSubtype: 0, uuid: thinEntry.uuid },
+    { cpuType: 0x01000007, cpuSubtype: 3, uuid: otherCpu },
+  ]);
+});
+
+it('fails closed when Mach-O LC_UUID inputs are invalid, non-Mach-O, truncated, or missing LC_UUID', () => {
+  const valid = thinMacho64Fixture();
+  assert.throws(() => deriveDeterministicMachoUuid({ bundleId: '', executableName: 'host', cpuType: 1, cpuSubtype: 0 }), /bundleId/);
+  assert.throws(() => deriveDeterministicMachoUuid({ bundleId: appConfig.id, executableName: ' ', cpuType: 1, cpuSubtype: 0 }), /executableName/);
+  assert.throws(() => rewriteMachoLcUuid(Buffer.from('not a macho binary'), { bundleId: appConfig.id, executableName: 'host' }), /Unsupported Mach-O magic/);
+  assert.throws(() => rewriteMachoLcUuid(valid.subarray(0, 16), { bundleId: appConfig.id, executableName: 'host' }), /Truncated/);
+  assert.throws(
+    () => rewriteMachoLcUuid(thinMacho64Fixture({ includeUuid: false }), { bundleId: appConfig.id, executableName: 'host' }),
+    /missing LC_UUID/,
+  );
+  assert.throws(
+    () => rewriteMachoLcUuid(fatMachoFixture([valid, thinMacho64Fixture({ includeUuid: false })]), { bundleId: appConfig.id, executableName: 'host' }),
+    /missing LC_UUID/,
+  );
+});
+
+it('strips the runner signature and rewrites its LC_UUID before signing the macOS app bundle', async () => {
+  const root = scratch();
+  const { app, resources, runner } = packageLayout('darwin', appConfig, root);
+  const host = path.join(resources, 'host');
+  const dmg = path.join(root, 'BYOK Bots.dmg');
+  mkdirSync(path.dirname(runner), { recursive: true });
+  writeFileSync(runner, thinMacho64Fixture({ uuid: Buffer.alloc(16, 0x99) }));
+
+  const calls = [];
+  let uuidAtAppSign;
+  const run = (tool, args) => {
+    calls.push([tool, ...args]);
+    if (tool === 'codesign' && args.at(-1) === app && args.includes('--sign')) {
+      uuidAtAppSign = readMachoLcUuids(readFileSync(runner))[0].uuid;
+    }
+  };
+  await finishMac({ app, host, runner, bundleId: appConfig.id, dmg, dmgRoot: path.join(root, 'dmg'), run });
+
+  const removeIdx = calls.findIndex(call => call[0] === 'codesign' && call[1] === '--remove-signature' && call[2] === runner);
+  const appSignIdx = calls.findIndex(call => call[0] === 'codesign' && call.includes('--sign') && call.at(-1) === app);
+  assert.ok(removeIdx >= 0 && appSignIdx > removeIdx, 'runner signature must be removed before signing app');
+  const expected = readMachoLcUuids(rewriteMachoLcUuid(thinMacho64Fixture({ uuid: Buffer.alloc(16, 0x11) }), {
+    bundleId: appConfig.id,
+    executableName: path.basename(runner),
+  }))[0].uuid;
+  assert.equal(uuidAtAppSign, expected);
+
+  const file = path.join(root, 'host-bin');
+  writeFileSync(file, thinMacho64Fixture({ uuid: Buffer.alloc(16, 0x77) }), { mode: 0o755 });
+  const updated = rewriteMachoLcUuidFile(file, { bundleId: appConfig.id, executableName: 'host-bin' });
+  assert.equal(readMachoLcUuids(readFileSync(file))[0].uuid, updated[0].uuid);
+  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o755);
+
+  await assert.rejects(() => finishMac({ app, host, runner, dmg, dmgRoot: path.join(root, 'dmg2'), run }), /both runner and bundleId/);
 });

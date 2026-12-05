@@ -310,15 +310,21 @@ impl NativeInstaller {
         &self.swap.layout.root
     }
 
-    pub fn matches_host(&self, program: &Path) -> bool {
-        program.canonicalize().is_ok_and(|actual| {
-            self.swap
-                .layout
-                .root
-                .join(&self.swap.layout.host)
-                .canonicalize()
-                .is_ok_and(|expected| actual == expected)
-        })
+    pub fn matches_host(&self, command: &byok_shell::HostCommandSpec) -> bool {
+        let expected_path = self.swap.layout.root.join(&self.swap.layout.host);
+        let Ok(expected) = expected_path.canonicalize() else {
+            return false;
+        };
+        let Ok(actual_install) = command.installation_program().canonicalize() else {
+            return false;
+        };
+        if actual_install != expected {
+            return false;
+        }
+        if command.program != command.installation_program() {
+            return byok_shell::macos_staged_host_matches_source(&command.program, &expected);
+        }
+        true
     }
 }
 

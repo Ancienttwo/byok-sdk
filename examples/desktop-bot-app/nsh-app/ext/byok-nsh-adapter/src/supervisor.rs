@@ -340,13 +340,19 @@ fn find_dev_host_bundle() -> Option<PathBuf> {
 }
 
 /// Resolves the Host executable strictly in Rust (packaged `resources/host/host[.exe]` or `BYOK_DEV_HOST_BUNDLE` / workspace dev bundle).
-pub(crate) fn resolve_host_command_spec() -> Result<HostCommandSpec, JsError> {
+pub(crate) fn resolve_host_command_spec(data_dir: Option<&Path>) -> Result<HostCommandSpec, JsError> {
     if let Ok(exe) = std::env::current_exe()
         && let Some(exe_dir) = exe.parent()
     {
         for candidate in packaged_host_candidates(exe_dir) {
             if candidate.is_file() {
-                return Ok(HostCommandSpec::packaged_host(candidate));
+                let staged = byok_shell::stage_macos_packaged_host(&candidate, data_dir)
+                    .map_err(|err| JsError::Error(err.to_string()).with_code("host_exited"))?;
+                let mut spec = HostCommandSpec::packaged_host(staged);
+                if spec.program != candidate {
+                    spec = spec.with_source_program(candidate);
+                }
+                return Ok(spec);
             }
         }
     }
@@ -434,7 +440,7 @@ pub(crate) fn ensure_started(
         .map(|gate| gate.try_shared())
         .transpose()
         .map_err(crate::updater::js_error)?;
-    let mut command = resolve_host_command_spec()?;
+    let mut command = resolve_host_command_spec(data_dir)?;
     if let Some(gate) = gate {
         command = command.with_process_gate(gate);
     }

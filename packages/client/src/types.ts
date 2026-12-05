@@ -62,6 +62,16 @@ export type {
   McpToolDescriptor,
   McpToolsetServerObservation,
 } from './mcp/observation.js';
+export type {
+  McpLoopbackFrontBinding,
+  McpLoopbackFrontClaim,
+  McpLoopbackFrontDispatch,
+  McpLoopbackFrontHost,
+  McpLoopbackFrontHostOptions,
+  McpLoopbackFrontLease,
+  McpLoopbackFrontReservation,
+  McpLoopbackFrontReserveOptions,
+} from './mcp/loopback-fronts.js';
 export type { AgentEgressPolicy } from '@byok-sdk/protocol';
 
 /**

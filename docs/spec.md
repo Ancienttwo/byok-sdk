@@ -1685,6 +1685,39 @@ its run directory, and `allow_once` otherwise. agy ends the turn after
 fails as non-retryable `semantic`. `run_command` is not asked: a reader's shell
 write to its home is reported by `agentHomeMemoryChange`.
 
+### Shared ACP dialect and Cursor runtime
+
+Shared `AcpDialect` helpers in `packages/client/src/adapters/acp-dialect.ts`
+(`AcpProjection`, `AcpBaseSession`, `toAcpTurnOutcome`, `verifyAdapterDetection`,
+and `startSessionWithCleanup`) unify ACP and OAR event projection, verified
+admission reuse, owned process-tree disposal, interrupt settlement, and
+startup and scratch cleanup across `agy`, `opencode`, `cursor`, `grok`, and `dsh`.
+
+`CursorAdapter` is an opt-in harness (`cursor-agent --force acp`, `platforms: ['darwin', 'linux']`)
+built on `AcpBaseSession` and `AcpTurnBuffer`. It isolates `CURSOR_CONFIG_DIR`
+and `CURSOR_DATA_DIR` inside `0o700` execution scratch directories (enforcing
+Cursor's 83-character POSIX `CURSOR_DATA_DIR` limit), uses the CLI's existing
+login without sending ACP `authenticate`, and remains `unqualified (fake-CLI)`
+until live authenticated execution is qualified. `cursor-acp-profile.ts`
+implements three Cursor dialect contracts:
+
+- `CURSOR_SESSIONLESS_REPLIES` intercepts all five ID-bearing sessionless
+  reverse RPC requests and replies structurally instead of returning `-32601`:
+  `cursor/create_plan` returns `{ approved: false }`, `cursor/ask_question`
+  returns `{ answers: {}, skipped: true }`, and `cursor/update_todos`,
+  `cursor/task`, and `cursor/generate_image` return `{}`. This avoids Cursor's
+  `-32601` fallback that attempted to write under `~/.cursor/plans`.
+  `CursorSession` still fails the turn closed if `end_turn` follows
+  `cursor/create_plan`, `cursor/ask_question`, or `session/request_permission`.
+- When a `session/request_permission` fallback offers option
+  `CURSOR_ASK_QUESTION_SKIP_OPTION_ID` (`__ask_question_skip__`),
+  `cursorSession` replies with `{ outcome: { outcome: 'selected', optionId: '__ask_question_skip__' } }`.
+  Every other permission request receives `{ outcome: { outcome: 'cancelled' } }`.
+- Model configuration normalizes `'auto'` to `'default'` and effort `'xhigh'`
+  to `'extra-high'` before verifying native readback.
+
+See [Cursor implementation and qualification](adapter-capabilities.md#cursor-implementation-and-qualification-2514).
+
 ### Local runtime probe observation
 
 `RuntimeDetectResult` has one required `kind`: `available`, `not-found`,
@@ -2664,24 +2697,34 @@ An embedded Host can read a live task's direct MCP observations through the
 
 The first protocol slice adds only additive optional observability fields:
 
-- `tool_use.mcp?` and `tool_result.mcp?` carry `{ server, tool }` when
-  authoritative MCP identity is available. Codex projects native `mcpToolCall`
-  fields. Ordinary, prepared and durable Pi resolve exact native tool names
-  against the daemon's observed toolsets. Claude admission is unchanged: the daemon does not
-  probe for Claude. At the first `mcp__` tool call of a Claude process, the
-  adapter sends Claude's own `mcp_status` control request. The answer lists each
-  connected server under its configured name, with the original tool names
-  from that server's `tools/list`. Only the task-projected toolset servers get
-  an identity, and only when Claude reports the command and args the SDK wrote
-  for that server. A runtime name that two reported tools share gets none. A failed
-  or late answer (5 s) leaves the field absent; the task continues. No prefix
-  splitting or title guessing is performed. Builtins and Grok ACP
-  titles are not assigned MCP identity. Claude and Pi assign none to SDK
-  helpers. Codex projects its native `mcpToolCall` fields for every server it
-  runs, so SDK helper calls carry `mcp` there; whether helpers should carry it
-  is an open owner decision (#633). These fields describe events, not tool
-  authorization decisions. `docs/protocol.md` §11.7 lists the source per
-  adapter.
+- `tool_use.mcp?` and `tool_result.mcp?` carry `{ server, tool }`, structured
+  `tool_use.input`, and canonical `CallToolResult` `tool_result.output`
+  (`{ content, structuredContent? }` via `mcpCallToolResultOutput`, preserving
+  `snapshotRef` payloads in `readTaskMcpObservations`) across all eight bundled
+  adapters when authoritative MCP identity is available:
+  - `pi` (ordinary, prepared, and durable lanes), `agy` (`mcp_<server>_<tool>`),
+    `cursor` (`mcp_<server>_<tool>` and `mcp__<server>__<tool>`), `grok`
+    (`<server>__<tool>`, `mcp__<server>__<tool>`, plus explicit
+    `use_tool` and `CallMcpTool` `{ server, tool }` envelopes resolved via
+    `resolveAdmittedMcpIdentity` and `rawOutput.type === 'MCP'` unwrapping),
+    `opencode` (`<server>_<tool>` and `mcp__<server>__<tool>`), and `dsh`
+    (`mcp__<server>__<tool>`) declare `requiresMcpToolsetToolObservation: true`
+    and resolve exact admitted names through `mcpEventIdentities`. Any
+    flattened name shared by two distinct `(server, tool)` pairs is nullified;
+    no prefix splitting or title guessing is performed.
+  - `claude` admission does not probe. At the first `mcp__` tool call of a
+    Claude process, the adapter sends Claude's own `mcp_status` control
+    request. Only the task-projected toolset servers get an identity, and only
+    when Claude reports the configured stdio `command` and `args` or HTTP `url` the
+    SDK wrote for that server. A runtime name shared by two reported tools gets
+    none. A failed or late answer (5 s) leaves the field absent; the task
+    continues.
+  - `codex` projects native `mcpToolCall` `server` and `tool` for every server
+    it runs, SDK helpers included; whether helpers should carry it remains an
+    open owner decision (#633).
+  Builtins and unmapped runtime labels (such as OpenCode v2 `execute`) are not
+  assigned MCP identity. These fields describe events, not tool authorization
+  decisions. `docs/protocol.md` §11.7 lists the source per adapter.
 - `tool_use.toolCallId?: string` and `tool_result.toolCallId?: string` identify
   the same native tool call. A generic `id` is forbidden because envelope IDs,
   RPC request IDs, and approval IDs have different authorities.
@@ -3182,18 +3225,25 @@ its required tools.
 
 ### Embedded Host-reserved toolsets
 
-An embedded Host can pass `DaemonConfig.hostReservedToolsets` with the same
-definition shape as `mcpToolsets`. The daemon validates and freezes these
-definitions at construction. Their ids and server names must be disjoint
-from the user registry at construction and on every reload. A conflicting
-reload leaves the current registry and its revision intact.
+An embedded Host can pass `DaemonConfig.hostReservedToolsets` using
+`HostReservedToolsetConfig`. Unlike operator `mcpToolsets`, a Host-reserved
+server accepts either a stdio entry (`McpStdioServerConfig` with optional
+upstream `env`, `approveTools`, and `taskContext`) or a Streamable HTTP entry
+(`McpHttpServerConfig` with `url`, optional `headers`, and optional
+`approveTools`). HTTP URLs must use `https://` or loopback `http://` and must
+not embed credentials in the URL. The daemon validates and freezes these
+definitions at construction, hashes `env` and `headers` into the canonical
+server digest without exposing raw values, and enforces that ids and server
+names stay disjoint from the user registry at construction and on every reload.
+A conflicting reload leaves the current registry and its revision intact.
 
 The 64-toolset configuration cap, `configuredToolsets` discovery, daemon
 toolset status and reload results cover only `mcpToolsets`. CLI config files
 refuse `hostReservedToolsets`. An embedded Host that owns the server names
 reserved ids explicitly in `requiredToolsets`. Admission resolves them from
-the same registry snapshot as user toolsets, and their selected servers
-appear in the live task's MCP observation index.
+the same registry snapshot as user toolsets, wraps HTTP, `env`-bearing, and
+gateway-filtered servers behind the per-task `McpLoopbackGateway`, and records
+their selected servers in the live task's MCP observation index.
 
 ### Toolset definitions
 
@@ -3287,12 +3337,63 @@ reloads change identity and invalidate the old definition's observation.
 Servers and approvals are copied together from one registry snapshot before
 runtime detection and claim. The deeply frozen per-attempt `mcpToolApprovals`
 start resource cannot be enlarged by a later `toolsets.reload`; later attempts
-read the new definition. `approveTools` is a grant: the daemon projects it
-only to a runtime whose descriptor declares `mcpToolApprovals: true`. It takes
-no part in admission or runtime selection. On any other runtime it has no
-effect, and that runtime handles the server exactly as it handles a server
-without `approveTools`. Codex declares the capability; other bundled runtimes
-do not. No approval declaration or capability is added to wire.
+read the new definition. `approveTools` takes no part in admission or runtime
+selection and adds no declaration or capability to the wire:
+
+- Runtimes declaring native `mcpToolApprovals: true` (Codex) receive
+  `mcpToolApprovals` directly.
+- Runtimes declaring `mcpLoopbackGateway: true` without `mcpToolApprovals: true`
+  (the other seven bundled adapters: `pi`, `claude`, `agy`, `cursor`, `grok`,
+  `opencode`, and `dsh`) enforce non-empty `approveTools` at the per-task
+  `McpLoopbackGateway`.
+- Any custom adapter declaring neither ignores `approveTools`.
+
+### Per-task loopback MCP gateway
+
+`startMcpLoopbackGateway` (`packages/client/src/mcp/loopback-gateway.ts`)
+provides per-task Streamable HTTP MCP mediation bound exclusively to
+`127.0.0.1:0`. Every bundled adapter (`pi`, `claude`, `codex`, `agy`, `cursor`,
+`grok`, `opencode`, and `dsh`) declares `mcpLoopbackGateway: true` on
+`RuntimeAdapterDescriptor`.
+
+For an ordinary (non-prepared) task on an adapter with `mcpLoopbackGateway: true`,
+`TaskRunner` starts a per-task gateway whenever any selected task MCP server is
+an `McpHttpServerConfig`, carries non-empty `env`, or carries `approveTools`
+without native `mcpToolApprovals: true`. Each wrapped server receives a
+zero-secret capability URL config `{ type: 'http', url: 'http://127.0.0.1:<port>/mcp/<token>' }`
+with a random 256-bit base64url token, replacing the raw server entry before
+toolset observation and `adapter.prepare()`.
+
+- **Zero secret exposure.** Upstream stdio `env` and Streamable HTTP `headers`
+  stay strictly inside the daemon's gateway process and never enter CLI argv,
+  config files, ACP streams, or runtime session stores. `CursorAdapter` also
+  enforces `cursorMcpHasCredentials` in `prepare()` and `start()` so raw
+  unproxied `env` or `headers` still fail closed.
+- **Loopback hardening.** The listener requires a single exact
+  `Host: 127.0.0.1:<port>` header and a `/mcp/<token>` path with no `\`,
+  refuses `Cookie`, HTTP `upgrade`, and `connect` with `403`, caps request
+  bodies at `maxBodyBytes` (`413` on overflow), and returns `404` for unknown
+  tokens.
+- **Gateway `approveTools` enforcement.** When a wrapped server has
+  `allowedTools`, the gateway filters `tools/list` to that allowlist and
+  rejects unapproved `tools/call` invocations with JSON-RPC `-32602`
+  (`McpServerToolError`).
+- **Bounded Gemini schema normalization.** For `agy`, `TaskRunner` selects
+  `schemaDialect: 'gemini'`, running `normalizeMcpToolSchemaForGemini`
+  (`packages/client/src/mcp/schema-normalizer.ts`) on `inputSchema` and
+  `outputSchema` to strip `$schema` and rewrite JSON Schema array `type` unions
+  into `nullable: true` and `anyOf`. Schemas exceeding
+  `MCP_SCHEMA_NORMALIZE_MAX_BYTES` (`16 MiB` UTF-8 JSON) fail with `RangeError`.
+- **Revocation and teardown.** `revokeServer(name)` and idempotent `close()`
+  mark routes revoked, immediately abort all in-flight upstream connection and
+  tool-call signals with `CREDENTIAL_ENDED` (returning `-32000 CREDENTIAL_ENDED`
+  to active calls and `403 CREDENTIAL_ENDED` to subsequent HTTP requests), and
+  close upstream clients. `TaskRunner` closes the task gateway on completion,
+  failure, cancellation, or daemon teardown.
+- **Fail-closed admission for custom adapters.** If an offer requires any
+  `McpHttpServerConfig` server and the selected adapter lacks
+  `mcpLoopbackGateway: true`, the daemon declines the offer before claim
+  (`retryable: false`).
 
 On Codex, `approveTools` is the visible allowlist for each injected Host
 server. For both thread start and resume, the SDK writes those exact names to
@@ -3570,10 +3671,12 @@ offers: `ownReadOnlyToolsets` validates the ids
 refuses an execution whose `requiredToolsets` names a toolset the list does not
 hold (`packages/bot-collaboration/src/rules/team.ts:14`).
 
-A Host can share one toolset declaration across runtimes. The daemon
-projects `approveTools` only to a runtime that declares `mcpToolApprovals`.
-On Codex the list controls which tools are exposed from each injected server.
-Codex checks the CLI version during admission for an offer carrying toolsets.
+A Host can share one toolset declaration across runtimes. Codex enforces
+`approveTools` natively (`mcpToolApprovals: true`), controlling which tools are
+exposed from each injected server. The other seven bundled adapters enforce
+non-empty `approveTools` through the per-task `McpLoopbackGateway`
+(`mcpLoopbackGateway: true`). Codex checks the CLI version during admission for
+an offer carrying toolsets.
 
 **A CLI tool is an MCP stdio toolset.** The wire carries a logical id and
 nothing else, and the daemon starts a toolset server as one stdio child with

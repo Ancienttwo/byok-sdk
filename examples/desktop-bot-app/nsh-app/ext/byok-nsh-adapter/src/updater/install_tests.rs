@@ -88,16 +88,18 @@ fn release_with_programs(
             ),
         )
         .unwrap();
-        let out = std::process::Command::new("/usr/bin/codesign")
-            .args(["--force", "--sign", "-"])
-            .arg(&root)
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+        for target in [root.join(&layout.host), root.clone()] {
+            let out = std::process::Command::new("/usr/bin/codesign")
+                .args(["--force", "--sign", "-"])
+                .arg(&target)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
     }
     layout
 }
@@ -807,6 +809,40 @@ fn d5_archive(work: &Path, runner: &Path, version: &str) -> (InstallLayout, Path
     let layout = release_with_programs(&work.join(version), APP_ID, version, "byok", |main, path| {
         if main {
             fs::copy(runner, path).unwrap();
+        } else if cfg!(target_os = "macos") {
+            let src = work.join(format!("d5-host-{version}.c"));
+            fs::write(
+                &src,
+                format!(
+                    r#"#include <stdlib.h>
+#include <unistd.h>
+int main(int argc, char **argv) {{
+    const char *driver = getenv("BYOK_D5_DRIVER");
+    if (!driver) return 127;
+    char **next = calloc((size_t)argc + 3, sizeof(char *));
+    if (!next) return 127;
+    next[0] = "node";
+    next[1] = (char *)driver;
+    next[2] = "{version}";
+    for (int i = 1; i < argc; i++) next[i + 2] = argv[i];
+    execvp("node", next);
+    return 127;
+}}
+"#
+                ),
+            )
+            .unwrap();
+            let out = std::process::Command::new("/usr/bin/cc")
+                .args(["-O0", "-o"])
+                .arg(path)
+                .arg(&src)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "cc failed building macOS D5 Host stub: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
         } else {
             fs::write(path, format!("#!/bin/sh\nexec node \"$BYOK_D5_DRIVER\" {version} \"$@\"\n"))
                 .unwrap();
