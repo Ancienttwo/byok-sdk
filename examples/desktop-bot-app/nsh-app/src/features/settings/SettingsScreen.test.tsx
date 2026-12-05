@@ -9,6 +9,10 @@ import {
 
 } from "./runtimeStatus.ts";
 import { skillsTranslations } from "./skillsLabels.ts";
+import { formatDate } from "../../i18n.ts";
+
+const SNAPSHOT_AT = "2026-12-01T08:30:00.000Z";
+const ASIDE_AT = "2026-11-30T18:00:00.000Z";
 
 type Call = { method: string; params: any };
 
@@ -847,7 +851,12 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
         "byok-nsh-adapter": {
           ...base,
           "ByokShell.call": (method: string, params: any) => {
-            if (method === "shell.state") return { host: { state: "running", pid: 1, activeWork: 0 }, restore: { version: "0.45.0" }, restoreError: null };
+            if (method === "shell.state") {
+              return {
+                host: { state: "running", pid: 1, activeWork: 0 }, restore: { version: "0.45.0", at: SNAPSHOT_AT }, restoreError: null,
+                aside: [{ at: ASIDE_AT, paths: ["/Users/me/.byok/byok-desktop-bots.aside-2026-11-30T18-00-00.000Z"] }],
+              };
+            }
             return base["ByokShell.call"](method, params);
           },
         },
@@ -855,9 +864,13 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     });
     await app.keyboard.press("mod+,");
     await app.press("id:settings-nav-recovery");
-    await app.waitFor("id:settings-recovery-snapshot-version >> text:Snapshot from version 0.45.0");
+    await app.waitFor(`id:settings-recovery-snapshot-version >> text:Snapshot of ${formatDate(SNAPSHOT_AT)} (version 0.45.0)`);
     expect(app.shows("id:settings-recovery-fresh")).toBe(true);
     expect(app.shows("id:settings-recovery-aside")).toBe(true);
+    // The folders earlier actions moved aside, by when (#2704).
+    expect(app.shows(`id:settings-recovery-aside-${ASIDE_AT.replaceAll(":", "-")} >> text:Moved ${formatDate(ASIDE_AT)}`)).toBe(true);
+    expect(app.shows(`id:settings-recovery-aside-${ASIDE_AT.replaceAll(":", "-")} >> text:/byok-desktop-bots\\.aside-2026-11-30T18-00-00\\.000Z$/`)).toBe(true);
+    expect(app.shows("id:settings-recovery-aside-none")).toBe(false);
     for (const id of ["recovery-restore", "recovery-start-fresh", "update-card", "update-check"]) {
       expect(app.shows(`id:${id}`)).toBe(false);
     }

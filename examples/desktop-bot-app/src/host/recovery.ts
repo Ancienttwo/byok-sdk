@@ -10,6 +10,7 @@ import { ByokKeysError, inspectProviderProfileStore, SqliteProviderProfileStore 
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND, type RestoreReceipt, type SnapshotReceipt, type SnapshotStatusReceipt, type StartFreshReceipt } from '../recovery/protocol.ts';
 import { keysDbPath } from './keys/launcher.ts';
 import {
+  asideSets,
   completeSnapshot,
   moveAll,
   moveBack,
@@ -139,8 +140,8 @@ export async function runSnapshotStatusCommand(args: readonly string[], options:
   const version = requireVersion(args, 1, SNAPSHOT_STATUS_COMMAND);
   let receipt: SnapshotStatusReceipt;
   try {
-    const target = await completeSnapshot(options.layout, version);
-    receipt = { ok: true, snapshot: target === undefined ? null : { version, target } };
+    const [snapshot, aside] = await Promise.all([completeSnapshot(options.layout, version), asideSets(options.layout)]);
+    receipt = { ok: true, snapshot: snapshot === undefined ? null : { version, target: snapshot.directory, at: snapshot.at }, aside };
   } catch (error) {
     receipt = { ok: false, code: 'snapshot_status_failed', message: (error as Error).message };
   }

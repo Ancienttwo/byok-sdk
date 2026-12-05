@@ -101,6 +101,7 @@ export function toTaskSnapshot(
     agentRef: attempt.agentRef,
     createdAt: offer?.recordedAt ?? attempt.updatedAt,
     updatedAt: attempt.updatedAt,
+    ...(attempt.terminalAt === undefined ? {} : { terminalAt: attempt.terminalAt }),
     ...(result === undefined ? {} : { result }),
     ...(pending === undefined ? {} : { pendingApprovalId: pending.approvalId }),
     ...(attempt.claimedExecutor === undefined ? {} : { claimedExecutor: attempt.claimedExecutor }),

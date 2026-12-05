@@ -1,7 +1,7 @@
 import { resource, Text, View } from "nsh";
 import brand from "../../../../brand.config.ts";
 import { toBridgeCallError } from "../../bridge.ts";
-import { t } from "../../i18n.ts";
+import { formatDate, t } from "../../i18n.ts";
 import { errorText } from "../../statusCopy.ts";
 import { readShellView, stateHintCount } from "../../store.ts";
 import { captionTextClass, cx, Spinner } from "../../ui/index.ts";
@@ -10,17 +10,18 @@ import { Row, Section } from "./SettingsLayout.tsx";
 /**
  * Settings › Recovery (Settings-Recovery board): what the app keeps so it can recover, read while it runs. Restore and
  * Start fresh act only while the app cannot start, and then the whole-window startup screen offers them (#2701), so
- * this page explains them and shows the snapshot it would restore. It has no update content (#2694 D7). The
- * snapshot's date is not projected yet (#2694 D6), so the snapshot is named by its version only; the folders moved
- * aside are not projected either, so the page says where they go without listing them.
+ * this page explains them and shows the snapshot it would restore, by the date it was kept and the version it came
+ * from, and the folders earlier restores and start freshes moved aside, by when (#2704). It has no update content
+ * (#2694 D7).
  */
 export function RecoveryPage() {
   // Read on entry and again on each Host state hint, so a snapshot taken by an update shows without a reload.
   const shellView = resource(() => stateHintCount() + 1, async () => await readShellView());
   const snapshot = () => shellView()?.restore ?? null;
+  const aside = () => shellView()?.aside ?? [];
   const snapshotText = () => {
     const current = snapshot();
-    if (current !== null) return t("recovery.snapshotVersion", { version: current.version });
+    if (current !== null) return t("recovery.snapshotKept", { date: formatDate(current.at), version: current.version });
     return shellView()?.restoreError != null ? t("recovery.snapshotError") : t("recovery.noSnapshot");
   };
   const readError = () => {
@@ -57,10 +58,22 @@ export function RecoveryPage() {
         <Row label={t("recovery.freshBody", { product: brand.productName })} />
       </Section>
 
-      <Section testID="settings-recovery-aside" title={t("recovery.asideTitle")}>
-        <Row>
-          <Text class="flex-1 min-w-0 text-sm text-muted-foreground">{t("recovery.asideBody")}</Text>
-        </Row>
+      <Section testID="settings-recovery-aside" title={t("recovery.asideTitle")} help={[t("recovery.asideBody")]}>
+        <If when={shellView() !== undefined} else={<Spinner label={t("recovery.snapshotLoading")} />}>
+          <If when={aside().length > 0} else={<Row testID="settings-recovery-aside-none" label={t("recovery.asideNone")} />}>
+            <Each of={aside()} key={(set) => set.at}>
+              {(set) => (
+                <Row testID={`settings-recovery-aside-${set().at.replaceAll(":", "-")}`} label={t("recovery.asideMoved", { date: formatDate(set().at) })} start>
+                  <View selectable class="flex-1 min-w-40 gap-0.5">
+                    <Each of={set().paths} key={(folder) => folder}>
+                      {(folder) => <Text class={cx(captionTextClass(), "text-muted-foreground")}>{folder()}</Text>}
+                    </Each>
+                  </View>
+                </Row>
+              )}
+            </Each>
+          </If>
+        </If>
       </Section>
     </View>
   );
