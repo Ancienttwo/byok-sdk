@@ -49,9 +49,9 @@ describe('piModelConfigFromPinnedCatalog', () => {
   });
 
   it('refuses an entry whose catalog thinkingLevelMap is partial, naming each missing level', () => {
-    // pi-ai 1.3.0 deepseek-flash maps five levels and leaves off and xhigh out.
+    // pi-ai 1.8.0 deepseek-flash maps five levels, leaves off and xhigh out, and adds the unrepresentable supportsMidConvoSystemMessages.
     expect(piModelConfigFromPinnedCatalog({ provider: 'deepseek', api: 'openai-completions', model: 'deepseek-flash', thinkingLevel: 'high' }))
-      .toEqual({ ok: false, reason: 'unrepresentable', fields: ['thinkingLevelMap.off', 'thinkingLevelMap.xhigh'] });
+      .toEqual({ ok: false, reason: 'unrepresentable', fields: ['compat.supportsMidConvoSystemMessages', 'thinkingLevelMap.off', 'thinkingLevelMap.xhigh'] });
   });
 
   it('returns an entry that has no thinkingLevelMap without one', () => {
@@ -72,7 +72,7 @@ describe('piModelConfigFromPinnedCatalog', () => {
     ['zai', 'openai-completions', 'glm-4.7'],
     ['zai', 'openai-completions', 'glm-5-turbo'],
     ['zai', 'openai-completions', 'glm-5.3'],
-    ['zai-coding-cn', 'openai-completions', 'glm-4.6v'],
+    ['zai-coding-cn', 'openai-completions', 'glm-5.3'],
   ] as const)('derives the Cerebras, MiniMax and GLM entry %s/%s/%s', (provider, api, model) => {
     expect(piModelConfigFromPinnedCatalog({ provider, api, model, thinkingLevel: 'high' })).toMatchObject({ ok: true });
   });
