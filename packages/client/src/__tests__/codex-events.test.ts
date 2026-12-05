@@ -1,7 +1,9 @@
 import { AGENT_RESULT_MCP_SERVER_NAME, AGENT_RESULT_TOOL_NAME } from '../index';
 import { classifyToolCall } from '../tool-authorization';
 import { describe, expect, it } from 'vitest';
-import type { AgentEvent } from '@byok-sdk/protocol';
+import { AgentEventSchema, type AgentEvent } from '@byok-sdk/protocol';
+import { AgentEgressController } from '../daemon/agent-egress-controller';
+import { DEFAULT_AGENT_EGRESS_POLICY } from '../daemon/agent-egress-policy';
 import type { MessageDraftDelta } from '../types';
 import { CodexProjection } from '../adapters/codex/projection';
 import { createSessionKernel } from '../../vendor/oar/a62affa/shared/session-kernel';
@@ -79,6 +81,137 @@ describe('required Codex native projection', () => {
     expect(output).toMatchObject([
       { type: 'tool_use', toolCallId: 'tool-call', mcp: { server: 'host', tool: 'lookup' }, input: expected },
       { type: 'tool_result', toolCallId: 'tool-call', mcp: { server: 'host', tool: 'lookup' }, isError: false, output: { content: [], structuredContent: expected } },
+    ]);
+  });
+
+  it('projects Codex turn/plan/updated into update_plan tool_use/tool_result pairs that survive egress coalescing (#2763)', () => {
+    const s = setup();
+    s.feed('turn/started', { threadId: 'root', turn: { id: 'turn-1' } });
+    const first = s.feed('turn/plan/updated', {
+      threadId: 'root',
+      turnId: 'turn-1',
+      explanation: 'Starting work',
+      plan: [
+        { step: 'Inspect code', status: 'completed' },
+        { step: 'Write fix', status: 'inProgress' },
+        { step: 'Run tests', status: 'pending' },
+      ],
+    });
+    s.feed('item/started', { threadId: 'root', turnId: 'turn-1', item: { type: 'commandExecution', id: 'cmd-1', command: 'bun test' } });
+    s.feed('item/completed', { threadId: 'root', turnId: 'turn-1', item: { type: 'commandExecution', id: 'cmd-1', command: 'bun test', aggregatedOutput: 'ok', exitCode: 0, status: 'completed' } });
+    const second = s.feed('turn/plan/updated', {
+      threadId: 'root',
+      turnId: 'turn-1',
+      explanation: null,
+      plan: [
+        { step: 'Inspect code', status: 'completed' },
+        { step: 'Write fix', status: 'completed' },
+        { step: 'Run tests', status: 'inProgress' },
+      ],
+    });
+    s.feed('item/completed', { threadId: 'root', turnId: 'turn-1', item: { type: 'agentMessage', id: 'm1', text: 'Working through tests' } });
+    s.feed('turn/completed', { threadId: 'root', turn: { id: 'turn-1', status: 'completed' } });
+
+    const events = s.output.filter((e): e is AgentEvent => e.type !== 'message_draft_delta');
+    for (const event of events) expect(() => AgentEventSchema.parse(event)).not.toThrow();
+
+    const firstId = `codex:update_plan:${first.seq}`;
+    const secondId = `codex:update_plan:${second.seq}`;
+    expect(firstId).not.toBe(secondId);
+    const planEvents = events.filter((e) => (e.type === 'tool_use' || e.type === 'tool_result') && e.tool === 'update_plan');
+    expect(planEvents).toEqual([
+      {
+        type: 'tool_use',
+        tool: 'update_plan',
+        toolCallId: firstId,
+        input: {
+          explanation: 'Starting work',
+          plan: [
+            { step: 'Inspect code', status: 'completed' },
+            { step: 'Write fix', status: 'in_progress' },
+            { step: 'Run tests', status: 'pending' },
+          ],
+        },
+      },
+      { type: 'tool_result', tool: 'update_plan', toolCallId: firstId, isError: false, output: { status: 'completed' } },
+      {
+        type: 'tool_use',
+        tool: 'update_plan',
+        toolCallId: secondId,
+        input: {
+          plan: [
+            { step: 'Inspect code', status: 'completed' },
+            { step: 'Write fix', status: 'completed' },
+            { step: 'Run tests', status: 'in_progress' },
+          ],
+        },
+      },
+      { type: 'tool_result', tool: 'update_plan', toolCallId: secondId, isError: false, output: { status: 'completed' } },
+    ]);
+
+    const controller = new AgentEgressController({ policy: DEFAULT_AGENT_EGRESS_POLICY, tenantId: 'tenant-codex-plan' });
+    const coalesced = controller.projectLatestValue({
+      agentRef: { agentId: 'codex-bot', profileRevision: 'r1' },
+      taskId: 'task-codex-plan',
+      events: events.filter((e) => e.type !== 'turn_end'),
+    });
+    expect(coalesced).toEqual([
+      planEvents[2],
+      planEvents[3],
+      { type: 'progress', text: 'Working through tests' },
+    ]);
+  });
+
+  it('projects a cleared plan and ignores stale, child, and malformed turn/plan/updated notifications (#2763)', () => {
+    const s = setup();
+    s.feed('turn/started', { threadId: 'root', turn: { id: 'turn-2' } });
+    // Stale turn, child thread, non-array plan, missing step, and unknown status are all ignored.
+    s.feed('turn/plan/updated', { threadId: 'root', turnId: 'turn-1', explanation: null, plan: [{ step: 'Stale', status: 'completed' }] });
+    s.feed('turn/plan/updated', { threadId: 'child', turnId: 'turn-child', explanation: null, plan: [{ step: 'Child', status: 'completed' }] }, 'byok-native', 'child', ['child']);
+    s.feed('turn/plan/updated', { threadId: 'root', turnId: 'turn-2', explanation: null, plan: 'not-an-array' });
+    s.feed('turn/plan/updated', { threadId: 'root', turnId: 'turn-2', explanation: null, plan: [{ status: 'completed' }] });
+    s.feed('turn/plan/updated', { threadId: 'root', turnId: 'turn-2', explanation: null, plan: [{ step: 'Bad', status: 'blocked' }] });
+    expect(s.output).toEqual([]);
+
+    const cleared = s.feed('turn/plan/updated', { threadId: 'root', turnId: 'turn-2', explanation: null, plan: [] });
+    expect(s.output).toEqual([
+      { type: 'tool_use', tool: 'update_plan', toolCallId: `codex:update_plan:${cleared.seq}`, input: { plan: [] } },
+      { type: 'tool_result', tool: 'update_plan', toolCallId: `codex:update_plan:${cleared.seq}`, isError: false, output: { status: 'completed' } },
+    ]);
+  });
+
+  it('redacts session credentials inside turn/plan/updated step and explanation text (#2763)', () => {
+    const secret = 'sk-plan-secret-0123456789';
+    const credentials = sessionCredentialRedactor({ env: { OPENAI_API_KEY: secret } });
+    const kernel = createSessionKernel('root', (record) => redactCodexRecord(record, credentials.redactValue));
+    const projection = new CodexProjection('/workspace', 'root');
+    const out: Array<AgentEvent | MessageDraftDelta> = [];
+    const body = {
+      type: 'turn/plan/updated',
+      native: {
+        threadId: 'root',
+        turnId: 'turn-1',
+        explanation: `Using ${secret}`,
+        plan: [{ step: `Call endpoint with ${secret}`, status: 'inProgress' }],
+      },
+      events: [],
+      origin: 'byok-native',
+      byokRoot: true,
+    };
+    const frame = kernel.frame(body);
+    projection.consume(kernel, frame, (event) => out.push(event));
+    expect(JSON.stringify(out)).not.toContain(secret);
+    expect(out).toEqual([
+      {
+        type: 'tool_use',
+        tool: 'update_plan',
+        toolCallId: `codex:update_plan:${frame.seq}`,
+        input: {
+          explanation: 'Using [redacted]',
+          plan: [{ step: 'Call endpoint with [redacted]', status: 'in_progress' }],
+        },
+      },
+      { type: 'tool_result', tool: 'update_plan', toolCallId: `codex:update_plan:${frame.seq}`, isError: false, output: { status: 'completed' } },
     ]);
   });
 
