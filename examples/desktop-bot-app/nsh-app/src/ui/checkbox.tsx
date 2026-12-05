@@ -31,7 +31,7 @@ export function Checkbox(props: CheckboxProps) {
       indicatorClass={cn(
         "size-4 items-center justify-center rounded-[4px] border shadow-xs dark:bg-input/30",
         props.invalid ? "border-destructive" : "border-input",
-        "checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary",
+        "checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary dark:checked:bg-primary dark:indeterminate:bg-primary",
         motion.color,
       )}
       indicator={

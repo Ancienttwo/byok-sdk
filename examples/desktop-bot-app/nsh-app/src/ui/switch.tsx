@@ -26,7 +26,7 @@ export function Switch(props: SwitchProps) {
       class={cn("flex-row items-center gap-2 rounded-full disabled:opacity-50", focusRing)}
       trackClass={cn(
         "h-[18px] w-8 flex-row items-center rounded-full border border-transparent bg-input px-px shadow-xs dark:bg-input/80",
-        "checked:bg-primary",
+        "checked:bg-primary dark:checked:bg-primary",
         motion.color,
       )}
       thumbClass={cn(
