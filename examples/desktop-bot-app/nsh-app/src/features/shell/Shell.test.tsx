@@ -298,6 +298,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       ["settings-nav-agents", "settings-page-agents"],
       ["settings-nav-skills", "settings-page-skills"],
       ["settings-nav-mcp", "settings-mcp-card"],
+      ["settings-nav-effects", "settings-effects"],
       ["settings-nav-updates", "update-card"],
       ["settings-nav-recovery", "settings-recovery"],
     ];
