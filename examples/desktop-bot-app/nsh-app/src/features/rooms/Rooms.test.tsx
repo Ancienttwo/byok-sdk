@@ -30,6 +30,7 @@ function roomShell(calls: Call[], rooms: RoomSummary[], view: (roomId: string) =
           else rooms[index] = saved;
           return null;
         }
+        if (method === "bot.library") return { botId: params?.botId, threads: [] };
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         return null;
       },

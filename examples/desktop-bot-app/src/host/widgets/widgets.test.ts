@@ -492,6 +492,14 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
       kind: 'report', key: 'r1', rev: 1, folded: false, schemaVersion: 'dynamic_report.v1',
       envelope: { reportId: 'r1', status: 'completed', title: 'Backfill', summary: { blockCount: 2, readyBlockCount: 1, degradedBlockCount: 1 } },
     });
+    // #2733: the thread's carousel and the Bot's Library list the same artifacts, newest first, the report with its envelope.
+    expect((await handlers['board.view']({ botId: WRITER.id, threadId: null })).thread!.artifacts).toEqual(['r1', 'w2', 'w1']);
+    const library = await handlers['bot.library']({ botId: WRITER.id });
+    expect(library.threads.map(({ threadId, title, artifacts }) => [threadId, title, artifacts.map(item => item.key)]))
+      .toEqual([[mainThreadId(WRITER.id), null, ['r1', 'w2', 'w1']]]);
+    expect(library.threads[0]!.artifacts[0]).toMatchObject({ kind: 'report', key: 'r1', envelope: { title: 'Backfill' } });
+    expect(library.threads[0]!.artifacts[2]).toMatchObject({ kind: 'widget', key: 'w1', id: 'w1', props: { value: 80 } });
+    await expect(handlers['bot.library']({ botId: 'nobody' })).rejects.toThrow('Unknown Bot nobody');
     const read = await settle(() => handlers['thread.report']({ botId: WRITER.id, itemKey: 'r1' }));
     expect(read.rev).toBe(1);
     expect(read.payload.blocks.map(block => block.attempts.map(attempt => attempt.status))).toEqual([['ready'], ['failed']]);

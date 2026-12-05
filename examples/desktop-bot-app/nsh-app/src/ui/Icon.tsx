@@ -30,7 +30,9 @@ export type IconName =
   | "stop"
   | "board"
   | "room"
-  | "reaction";
+  | "reaction"
+  | "widget"
+  | "report";
 
 export type IconSize = "sm" | "md" | "lg";
 
@@ -64,6 +66,8 @@ const GLYPHS: Readonly<Record<IconName, string>> = {
   board: "▦",
   room: "#",
   reaction: "☺",
+  widget: "◫",
+  report: "≣",
 };
 
 const BOX_CLASSES: Readonly<Record<IconSize, string>> = {

@@ -974,6 +974,101 @@ export function dropWidgetDetail(): void {
   widgetDetailSignal.set(null);
 }
 
+/** Where an artifact tile shows (#2733, DESIGN.md §29): the Threads tab's carousel or Profile's Library. */
+export type ArtifactPlace = "carousel" | "library";
+
+/** An artifact to open: its Bot, its thread, its transcript key and the detail panel's tab. */
+export interface ArtifactTarget {
+  readonly botId: string;
+  readonly threadId: string;
+  readonly key: string;
+  readonly tab: PanelTab;
+}
+
+/**
+ * A request for the keyboard focus on an artifact tile: the panel it opened closed, and the tab that holds the tile
+ * mounts it again. The tile claims it once it mounts (`claimArtifactFocus`); a new request is a new object.
+ */
+const artifactFocusSignal = signal<{ readonly place: ArtifactPlace; readonly key: string } | null>(null);
+let artifactFocusClaimed: { readonly place: ArtifactPlace; readonly key: string } | null = null;
+
+/** True once per focus request for the tile `key` at `place`: the tile that sees it (tracked) takes the focus. */
+export function claimArtifactFocus(place: ArtifactPlace, key: string): boolean {
+  const request = artifactFocusSignal();
+  if (request === null || request === artifactFocusClaimed || request.place !== place || request.key !== key) return false;
+  artifactFocusClaimed = request;
+  return true;
+}
+
+/** A Library tile of another thread: it opens once that thread's `board.view` read lands (`settlePendingArtifact`). */
+const pendingArtifactSignal = signal<(ArtifactTarget & { readonly place: ArtifactPlace }) | null>(null);
+
+/**
+ * Opens an artifact's detail panel (DESIGN.md §12, §22, §29). An artifact of the shown thread opens at once; one of
+ * another thread opens that thread first. A folded artifact unfolds the history, so the transcript keeps it.
+ */
+export function openArtifact(target: ArtifactTarget, place: ArtifactPlace): void {
+  const shown = untracked(selectedThread);
+  if (shown !== undefined && shown.botId === target.botId && shown.threadId === target.threadId) {
+    showArtifact(shown, target, place);
+    return;
+  }
+  batch(() => {
+    pendingArtifactSignal.set({ ...target, place });
+    openThread(target.botId, target.threadId);
+  });
+}
+
+/**
+ * Opens the pending artifact once its thread shows, and forgets it when another Bot or thread shows instead. The
+ * inspector, which holds the Library, runs it in an effect.
+ */
+export function settlePendingArtifact(): void {
+  const pending = pendingArtifactSignal();
+  if (pending === null) return;
+  const shown = selectedThread();
+  if (selectedBotId() !== pending.botId || (shown !== undefined && shown.threadId !== pending.threadId)) {
+    pendingArtifactSignal.set(null);
+    return;
+  }
+  if (shown === undefined) return;
+  untracked(() => {
+    pendingArtifactSignal.set(null);
+    showArtifact(shown, pending, pending.place);
+  });
+}
+
+function showArtifact(view: ThreadView, target: ArtifactTarget, place: ArtifactPlace): void {
+  const item = view.items.find((candidate): candidate is DetailItem => (candidate.kind === "widget" || candidate.kind === "report") && candidate.key === target.key);
+  if (item === undefined) return;
+  batch(() => {
+    if (item.folded) setHistoryUnfolded(view.botId, true);
+    openWidgetDetail(view.botId, target.key, target.tab, () => artifactFocusSignal.set({ place, key: target.key }));
+  });
+}
+
+const botLibraryReloadSignal = signal(0);
+
+/**
+ * The selected Bot's one `bot.library` read (#2733). It runs only while the right panel shows that Bot's Profile, and
+ * again on each Host state hint and on `reloadBotLibrary`. The value names its Bot: the resource keeps the last value
+ * while the next Bot's read runs.
+ */
+export const botLibrary = resource(
+  () => {
+    const botId = selectedBotId();
+    return hostReady() && routeSignal().mode === "bots" && botId !== null && inspector() === "profile"
+      ? { botId, tick: stateHintCount() + botLibraryReloadSignal() }
+      : false;
+  },
+  async (source) => ({ botId: source.botId, library: await bridge.call("bot.library", { botId: source.botId }) }),
+);
+
+/** Reads `bot.library` again (the Retry of a failed read). */
+export function reloadBotLibrary(): void {
+  botLibraryReloadSignal.update((n) => n + 1);
+}
+
 /**
  * Another inspector tab (`mod+alt+1..3`, the inspector's tabs), or closing the inspector (`mod+alt+i`, Hide
  * Inspector), replaces a detail panel that shows there; with the focus inside it, the focus goes to that tab, or back

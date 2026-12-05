@@ -30,6 +30,7 @@ function profileShell(calls: Call[], routines: () => RoutineView[], autonomy: ()
           return { bots: [WRITER, READER], roles: [], models: [], groups: [], needsYou: 0, busy: false, ...(params?.botId ? mainThread(params.botId) : {}) };
         }
         if (method === "activity.cards") return [];
+        if (method === "bot.library") return { botId: params?.botId, threads: [] };
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         if (method === "routine.list") return routines();
         if (method === "bot.autonomy") return autonomy();

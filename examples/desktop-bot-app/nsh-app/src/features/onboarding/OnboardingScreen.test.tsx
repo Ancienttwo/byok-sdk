@@ -51,6 +51,7 @@ function onboardingShell(
         if (method === "board.view") return options.view(params);
         if (method === "settings.device") return options.device(params);
         if (method === "bot.save") return options.saveBot ? options.saveBot(params) : null;
+        if (method === "bot.library") return { botId: params?.botId, threads: [] };
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         return null;
       },

@@ -10,6 +10,7 @@ import {
   selectedBot,
   selectedBotThreads,
   selectedThread,
+  settlePendingArtifact,
   type InspectorTab,
   showInspectorTab,
   widgetDetailItem,
@@ -22,16 +23,19 @@ import { BotMemorySummary } from "../conversation/BotMemoryPanel.tsx";
 import { BotResourcesSection } from "./BotResources.tsx";
 import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
 import { EffectPreview } from "../effects/EffectPreview.tsx";
+import { ArtifactCarousel, LibrarySection } from "../threads/Artifacts.tsx";
 import { NewThread } from "../threads/NewThread.tsx";
 import { ThreadList } from "../threads/ThreadList.tsx";
 
 /**
  * The right panel (DESIGN.md §16, §23): Threads, Profile and Preview of the selected Bot, its tab bar always shown.
  * Closed by default; the store closes it below 1100 pt of window width. Threads lists the Bot's thread groups; Profile
- * holds its profile, its Activity (DESIGN.md §17) and its Workspace; Preview shows the detail panel of a widget or a
+ * holds its profile, its Activity (DESIGN.md §17), its Library (§29) and its Workspace; Preview shows the detail panel of a widget or a
  * report while one is open (DESIGN.md §12, §22, #2702 D11).
  */
 export function Inspector() {
+  // A Library artifact of another thread opens once that thread shows (DESIGN.md §29).
+  effect(settlePendingArtifact);
   return (
     <View
       testID="inspector"
@@ -92,14 +96,15 @@ function PreviewTab() {
 }
 
 /**
- * Threads: New thread, then the Bot's groups as on All, without the Bot's name; the thread shown in the centre is
- * selected.
+ * Threads: the shown thread's artifacts (DESIGN.md §29), New thread, then the Bot's groups as on All, without the Bot's
+ * name; the thread shown in the centre is selected.
  */
 function ThreadsTab(props: { botId: string; archived: boolean }) {
   const groups = () => selectedBotThreads()?.groups ?? [];
   const current = () => selectedThread()?.threadId ?? null;
   return (
     <View class="gap-3">
+      <If when={selectedThread()}>{(thread) => <ArtifactCarousel thread={thread()} />}</If>
       <NewThread botId={props.botId} archived={props.archived} />
       <ThreadList
         testID="inspector-threads"
@@ -154,7 +159,7 @@ function Row(props: { label: string; value: string; testID: string }) {
 const names = (values: readonly string[] | undefined): string =>
   values === undefined || values.length === 0 ? t("shell.profile.none") : values.join(", ");
 
-/** Profile: the profile summary and Edit Bot…, then Activity (DESIGN.md §17) and Workspace. */
+/** Profile: the profile summary and Edit Bot…, then Activity (DESIGN.md §17), Library (§29) and Workspace. */
 function ProfileTab(props: { bot: BotView }) {
   return (
     <View testID="inspector-profile" class="gap-4">
@@ -185,6 +190,10 @@ function ProfileTab(props: { bot: BotView }) {
         </Text>
         <ActivityScreen />
       </View>
+      <Separator />
+      <Each of={[props.bot.id]} key={(id) => id}>
+        {(id) => <LibrarySection botId={id()} />}
+      </Each>
       <Separator />
       <View testID="inspector-workspace" class="gap-3">
         <Text role="header" accessibilityLevel={3} class={cx(captionTextClass(), "font-semibold text-muted-foreground")}>

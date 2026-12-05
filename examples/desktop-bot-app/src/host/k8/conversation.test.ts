@@ -466,7 +466,7 @@ it('shows a failed Turn with the server\'s task reason, and marks a Pi backgroun
   expect(view.deviceName).toBe('test-mac');
   // The ended Turn is newer than the owner's last view (ADR-057 D6).
   expect(view.thread).toEqual({ botId: WRITER.id, threadId: mainThreadId(WRITER.id), thread: expect.objectContaining({ origin: 'main', status: 'ready_for_review' }),
-    cancellable: [], forwardTargets: [], items: [
+    artifacts: [], cancellable: [], forwardTargets: [], items: [
       expect.objectContaining({ kind: 'input', text: 'Run it in the background' }),
       expect.objectContaining({ kind: 'ended', end: { turnId, conclusion: 'failed', reason: result!.reason } }),
     ] });
@@ -693,7 +693,7 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
   const report = (key: `r${number}`, anchor: number, rev = 1) => ({ anchor, item: {
     kind: 'report' as const, key, rev, schemaVersion: 'dynamic_report.v1' as const, envelope: {} as never,
   } });
-  const withWidgets = (rev: number) => conversationItems(mainB, {
+  const placedWithWidgets = (rev: number) => conversationItems(mainB, {
     entries: [
       { seq: 1, kind: 'input', botId: 'b', threadId: mainB.id, actionId: 'a1', text: 'one', turnId: 't1', at: 0 },
       { seq: 3, kind: 'clear', botId: 'b', threadId: mainB.id, actionId: 'c1', at: 0 },
@@ -703,7 +703,11 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
     ended: [ended('t9', 4, 'succeeded')], open: [turn('t2')], questions: [{ id: 'q9', turnId: 't9', value: { question: 'Which?', answerKind: 'text' } }],
     drafts: new Map(), taskReasons: new Map(), tasks: new Map(), cards: [], confirmations: [], prompts: new Map(), forwardTargets: [], liveTurns: new Set(),
     widgets: [widget('w1', 0), widget('w2', 1), widget('w9', 4, rev), widget('w10', 4)], reports: [report('r1', 1), report('r2', 4, rev)],
-  }).items.map(item => [item.key, 'folded' in item ? item.folded : undefined, 'rev' in item ? item.rev : undefined]);
+  });
+  const withWidgets = (rev: number) => placedWithWidgets(rev).items.map(item => [item.key, 'folded' in item ? item.folded : undefined, 'rev' in item ? item.rev : undefined]);
+  // #2733: the carousel's artifacts are the transcript's widgets and reports in reverse, folded ones included.
+  expect(placedWithWidgets(1).artifacts).toEqual(['r2', 'w10', 'w9', 'r1', 'w2', 'w1']);
+  expect(placedWithWidgets(1).artifacts).toEqual(placedWithWidgets(1).items.flatMap(item => item.kind === 'widget' || item.kind === 'report' ? [item.key] : []).reverse());
   expect(withWidgets(1)).toEqual([
     ['w1', true, 1], ['e1', true, undefined], ['w2', true, 1], ['r1', true, 1], ['e3', undefined, undefined],
     ['e4', false, undefined], ['tt2', undefined, undefined], ['w9', false, 1], ['w10', false, 1], ['r2', false, 1], ['qq9', undefined, undefined],

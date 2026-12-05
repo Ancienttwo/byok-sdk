@@ -1,9 +1,10 @@
 /**
- * The bot bridge domain (#2711, ADR-057): a Bot's profile, archive and memory. Methods are named `bot.<verb>`; the
+ * The bot bridge domain (#2711, ADR-057): a Bot's profile, archive, memory and Library. Methods are named `bot.<verb>`; the
  * Host handlers live in `src/host/k8/domain.ts`.
  */
 import type { BotAutonomyView } from '../../host/autonomy/view.ts';
 import type { BotMemory } from '../../host/conversation/types.ts';
+import type { BotLibrary } from '../../host/conversation/view.ts';
 import type { SkillRefusal, SkillsSelectionRefusal } from '../../host/settings/types.ts';
 import type { BotProfile, BotResource } from '../../host/store/types.ts';
 import type { BridgeDomain } from '../domain.ts';
@@ -61,6 +62,11 @@ export interface BotMethods {
   /** One Bot's memory: `MEMORY.md` against its limit, its notes and its last dream. Read-only; an unknown Bot is refused. */
   'bot.memory': { params: { botId: string }; result: BotMemory };
   /**
+   * #2733: the Bot's Library (Profile › Library): its widgets and reports by thread, newest first, reports with their
+   * L1 envelopes. Read-only; an unknown Bot is refused, an archived one answers.
+   */
+  'bot.library': { params: { botId: string }; result: BotLibrary };
+  /**
    * #1229, #2713: the Bot's autonomy and what it would have done while observing (Profile › Activity › Suggested). An
    * unknown Bot is refused.
    */
@@ -91,7 +97,7 @@ export interface BotMethods {
 
 export const BOT_DOMAIN = {
   renderer: [
-    'bot.save', 'bot.archive', 'bot.memory', 'bot.autonomy', 'bot.setAutonomy',
+    'bot.save', 'bot.archive', 'bot.memory', 'bot.library', 'bot.autonomy', 'bot.setAutonomy',
     'bot.resources', 'bot.linkFolder', 'bot.addFile', 'bot.removeResource', 'bot.setFolderAccess',
   ],
   main: [],
