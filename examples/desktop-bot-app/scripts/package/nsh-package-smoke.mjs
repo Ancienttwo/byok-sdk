@@ -1,12 +1,21 @@
 // Verify deliverables from nsh.mjs package. On Linux, pass the staged AppImage runtime as well.
+//
+// Besides the installers, the packaged SEA Host answers the bridge (host-smoke.mjs)
+// and passes the widget check (widget-check.mjs), and a smoke Host SEA
+// (smoke-host.ts) run from inside resources/host/ completes a Pi dispatch with
+// memory_recall and gets pi_background_unavailable for a background subagent
+// (#1499 R2). Both keep a device credential in the OS store, so they run on CI
+// only (CI=true); on Linux they need the D0 Secret Service session.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { accessSync, appendFileSync, constants, existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { sdkNativeAssetTargets } from '@byok-sdk/client';
-import { hostFile } from './bundle-host.mjs';
+import { buildHostExecutable, hostFile } from './bundle-host.mjs';
+import { hostEnvironment } from './host-env.mjs';
 import { verifyLinuxMetadata } from './nsh-linux.mjs';
 import { packageLayout, updateArchiveName, verifyShellMetadata } from './nsh-package.mjs';
 import { verifyKoffi } from './nsh-sign.mjs';
@@ -21,6 +30,9 @@ const { app, resources, runner, stem } = packageLayout(platform, config, out);
 const host = path.join(resources, 'host');
 const installers = [];
 const run = (tool, args, options) => execFileSync(tool, args, { stdio: 'inherit', ...options });
+const MARKER = 'BYOK_DESKTOP_SMOKE ';
+
+if (process.env.CI !== 'true') throw new Error('nsh-package-smoke.mjs writes a device credential into the OS credential store: run it on CI only (CI=true)');
 
 accessSync(runner, constants.X_OK);
 accessSync(path.join(host, hostFile('sea')), constants.X_OK);
@@ -167,6 +179,33 @@ if (platform !== 'win32') {
     rmSync(work, { recursive: true, force: true });
   }
   installers.push(archive);
+}
+
+// The packaged SEA Host through the bridge, with the widget check.
+run(process.execPath, [fileURLToPath(new URL('./host-smoke.mjs', import.meta.url)), '--widget-check', path.join(host, hostFile('sea'))]);
+
+// Pi, memory and R2 from inside resources/host/.
+const smoke = path.join(host, platform === 'win32' ? 'smoke-host.exe' : 'smoke-host');
+try {
+  await buildHostExecutable({ entry: fileURLToPath(new URL('./smoke-host.ts', import.meta.url)), format: 'sea', executable: smoke });
+  const smokeRun = spawnSync(smoke, [], { cwd: host, env: hostEnvironment(), encoding: 'utf8', timeout: 300_000, windowsHide: true });
+  process.stderr.write(smokeRun.stderr ?? '');
+  if (smokeRun.error) {
+    process.stdout.write(smokeRun.stdout ?? '');
+    const what = smokeRun.error.code === 'ETIMEDOUT' ? 'did not finish within 300 s' : `could not be run (${smokeRun.error.message})`;
+    throw new Error(`the smoke Host ${smoke} ${what}`, { cause: smokeRun.error });
+  }
+  const line = smokeRun.stdout.split('\n').find(row => row.startsWith(MARKER));
+  assert.ok(line, `no ${MARKER.trim()} report (exit ${smokeRun.status ?? smokeRun.signal}):\n${smokeRun.stdout}`);
+  const report = JSON.parse(line.slice(MARKER.length));
+  console.log(`[nsh-package-smoke] smoke Host ${JSON.stringify({ ok: report.ok, keys: report.keys, piAuth: report.piAuth, memory: report.memory,
+    refused: report.refused, agentMemoryMcp: report.agentMemoryMcp, helperHost: report.helperHost, execPath: report.execPath })}`);
+  assert.equal(report.ok, true, line);
+  assert.equal(smokeRun.status, 0, line);
+  assert.equal(report.helperHost, 'executable');
+  assert.equal(report.agentMemoryMcp, 'admitted');
+} finally {
+  rmSync(smoke, { force: true });
 }
 
 console.log(`NSH Mixed package smoke passed on ${platform}-${process.arch}`);

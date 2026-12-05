@@ -75,13 +75,14 @@ describe('license gate', () => {
     const node = { version: 'v24.0.0', licenseFile: write(root, 'node/LICENSE', 'Node.js license and bundled licenses') };
     const packages = [{ name: 'a', version: '1.0.0', license: 'Apache-2.0', where: 'a' }, { name: 'b', version: '2.0.0', license: 'MIT', where: 'b' }];
 
-    const text = noticesText({ root, packages, node, firstParty: ['host'] });
+    const nsh = { crates: [], systemLibraries: [], embedded: [] };
+    const text = noticesText({ root, packages, node, firstParty: ['host'], nsh });
     for (const fragment of ['\na@1.0.0\n', '--- LICENSE ---\nApache text', '--- NOTICE ---\na notice', '\nb@2.0.0\n',
       'Author (package.json): B Author', 'Permission is hereby granted, free of charge', '\nNode.js v24.0.0\n', 'Node.js license and bundled licenses']) {
       assert.ok(text.includes(fragment), fragment);
     }
     assert.match(text, /First-party files in resources\/host\/.*\n=+\nhost\n/);
-    assert.throws(() => noticesText({ root, node, firstParty: [], packages: [...packages, { name: 'c', version: '3.0.0', license: 'BlueOak-1.0.0', where: 'c' }] }),
+    assert.throws(() => noticesText({ root, node, firstParty: [], nsh, packages: [...packages, { name: 'c', version: '3.0.0', license: 'BlueOak-1.0.0', where: 'c' }] }),
       /c@3.0.0 "BlueOak-1.0.0"/);
   });
 

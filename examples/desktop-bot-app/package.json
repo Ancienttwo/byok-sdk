@@ -2,17 +2,15 @@
   "name": "@byok-sdk/example-desktop-bot-app",
   "version": "0.0.1",
   "private": true,
-  "description": "Private desktop reference app: Electron shell supervising a BYOK Host child over a private stdio bridge",
+  "description": "Private desktop reference app: NSH Mixed native shell (byok-shell) supervising a BYOK Host child over a private stdio bridge",
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && esbuild src/renderer/index.tsx --bundle --format=esm --platform=browser --target=es2022 --minify --log-level=warning --outdir=dist/src/renderer --metafile=dist/renderer.meta.json && node -e \"require('node:fs').cpSync('src/renderer/index.html', 'dist/src/renderer/index.html')\"",
     "build:host": "node scripts/package/bundle-host.mjs --format cjs",
-    "dev": "bun run build && bun run build:host && electron dist/src/main/index.js",
-    "package": "bun run build && node scripts/package/build.mjs",
+    "dev": "bun run build:host && node scripts/nsh.mjs run",
+    "package": "node scripts/nsh.mjs package",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:keys-browser": "node --test scripts/keys-submit.browser.mjs"
+    "test": "vitest run"
   },
   "dependencies": {
     "@byok-sdk/client": "workspace:*",
@@ -22,23 +20,13 @@
     "@byok-sdk/protocol": "workspace:*",
     "@byok-sdk/server": "workspace:*",
     "@byok-sdk/ui-runtime": "workspace:*",
-    "electron-updater": "6.8.11",
     "jpeg-js": "0.4.4",
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@electron-internal/extract-zip": "1.0.8",
-    "@electron/fuses": "2.1.3",
-    "@electron/get": "5.1.0",
     "@types/node": "^24",
-    "@types/react": "19.3.0",
-    "@types/react-dom": "19.3.0",
-    "electron": "45.3.0",
-    "electron-builder": "26.18.0",
     "esbuild": "0.28.1",
     "postject": "1.0.0-alpha.6",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0"
   }

@@ -66,13 +66,13 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
 fn contract_parser_fails_closed_on_version_schema_and_invariant_drift() {
     let valid = VALID_CONTRACT_JSON.replace("\r\n", "\n");
 
-    let wrong_schema = valid.replace("\"schemaVersion\": 2", "\"schemaVersion\": 1");
+    let wrong_schema = valid.replace("\"schemaVersion\": 3", "\"schemaVersion\": 2");
     assert_ne!(wrong_schema, valid);
     assert_eq!(
         BridgeContract::parse_str(&wrong_schema),
         Err(ContractError::UnsupportedSchemaVersion {
             expected: EXPECTED_SCHEMA_VERSION,
-            actual: 1,
+            actual: 2,
         })
     );
 

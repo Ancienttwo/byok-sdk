@@ -2278,12 +2278,11 @@ jobs:
       - name: Run the runtime contract suite
         run: bun run --filter @byok-sdk/client test:runtime-contract -- src/__tests__/runtime-contract/${{ matrix.runtime }}.contract.ts
 
-  # #1804: the private desktop example. Electron 45 downloads its binary on the
-  # first require('electron'), never at install, so only this lane fetches it.
+  # #1804: the private desktop example: the NSH Mixed shell (byok-shell) and its Host.
   desktop:
     needs: select
     if: ${{ contains(fromJSON(needs.select.outputs.families), 'desktop') }}
-    # #1811: the same lane packages the app on all three platforms; the D0 and
+    # #1811: the same lane packages the NSH app on all three platforms; the D0 and
     # Host bundle steps stay on Linux. One job timeout bounds every wait in it.
     # Windows passes in 50-66 min since the NSH installer smoke and headless tests
     # grew (main 94093ba, d253ca4); 90 leaves room, and the NSH headless step keeps
@@ -2291,8 +2290,6 @@ jobs:
     name: desktop app (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
-    env:
-      CSC_FOR_PULL_REQUEST: 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -2323,36 +2320,11 @@ jobs:
         if: runner.os != 'Linux'
         shell: bash
         run: bun run --filter @byok-sdk/client build:agent-memory-helper
-      - name: Download the Electron binary
-        working-directory: examples/desktop-bot-app
-        run: node -p "require('electron')"
-      - name: Bridge test
+      - name: Desktop Vitest suite
         if: runner.os == 'Linux'
         run: bun run --filter @byok-sdk/example-desktop-bot-app test
-      # #1947: the keys forms must clear typed keys before the bridge call, checked in a real browser.
-      - name: Install Playwright Chromium
-        if: runner.os == 'Linux'
-        run: node_modules/.bin/playwright install --with-deps chromium
-      - name: Keys browser regression
-        if: runner.os == 'Linux'
-        run: node examples/desktop-bot-app/scripts/keys-submit.browser.mjs
-      - name: Flip the app fuses on a copy of Electron and read them back
-        if: runner.os == 'Linux'
-        working-directory: examples/desktop-bot-app
-        run: |
-          copy="$RUNNER_TEMP/electron-fuses"
-          cp -R "$(dirname "$(node -p "require('electron')")")" "$copy"
-          node src/main/fuses.ts "$copy/electron"
-          node_modules/.bin/electron-fuses read --app "$copy/electron" | tee "$RUNNER_TEMP/fuses.txt"
-          for fuse in 'RunAsNode is Disabled' 'EnableNodeOptionsEnvironmentVariable is Disabled' \
-            'EnableNodeCliInspectArguments is Disabled' 'OnlyLoadAppFromAsar is Enabled' \
-            'EnableEmbeddedAsarIntegrityValidation is Enabled' 'EnableCookieEncryption is Enabled' \
-            'GrantFileProtocolExtraPrivileges is Disabled'; do
-            grep -qx "  $fuse" "$RUNNER_TEMP/fuses.txt" || { echo "::error::fuse not set: $fuse"; exit 1; }
-          done
-      # #1803 D0 Linux row: the keys store against a real Secret Service, and a
-      # report of what this runner shows about the Ubuntu AppArmor user-namespace
-      # restriction for the Electron sandbox.
+      # #1803 D0 Linux row: the keys store against a real Secret Service. The
+      # session also serves the live-Host byok-shell E2E and the packaged Host smoke.
       - name: D0 Linux - Secret Service session (xvfb, dbus, gnome-keyring)
         if: runner.os == 'Linux'
         run: |
@@ -2387,160 +2359,12 @@ jobs:
             console.log('D0 libsecret: round trip ok, no-bus fails closed');
           })().catch(error => { console.error(error); process.exit(1); });
       # #1811: the one Host bundle that dev runs under Node (a package runs it as
-      # a SEA), started through the bridge as main starts it, with a throwaway HOME.
+      # a SEA), started through the bridge as byok-shell starts it, with a throwaway HOME.
       - name: Bundle the Host (build:host) and start it through the bridge (hello, running, shutdown)
         if: runner.os == 'Linux'
         run: |
           bun run --filter @byok-sdk/example-desktop-bot-app build:host
           HOME="$RUNNER_TEMP/host-home" node examples/desktop-bot-app/scripts/package/host-smoke.mjs node examples/desktop-bot-app/dist/host/host.cjs
-      # Report only: Electron from node_modules (chrome-sandbox not setuid). A deb
-      # install makes chrome-sandbox setuid; the packaged-app answer waits for #1811.
-      - name: D0 Linux - AppArmor and the Electron sandbox (report)
-        if: runner.os == 'Linux'
-        working-directory: examples/desktop-bot-app
-        run: |
-          {
-            echo '### D0 Linux AppArmor'
-            grep PRETTY_NAME /etc/os-release
-            echo "kernel.apparmor_restrict_unprivileged_userns=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>&1)"
-            echo "kernel.unprivileged_userns_clone=$(sysctl -n kernel.unprivileged_userns_clone 2>&1)"
-            electron="$(node -p "require('electron')")"
-            stat -c 'chrome-sandbox %a %U' "$(dirname "$electron")/chrome-sandbox"
-            main="$RUNNER_TEMP/d0-main.cjs"
-            printf "const {app}=require('electron');app.whenReady().then(()=>{console.log('D0_ELECTRON_READY noSandboxSwitch='+app.commandLine.hasSwitch('no-sandbox'));app.quit();});\n" > "$main"
-            for mode in default no-sandbox; do
-              args=(); [ "$mode" = no-sandbox ] && args=(--no-sandbox)
-              set +e
-              out="$(timeout 60 xvfb-run -a "$electron" "${args[@]}" "$main" 2>&1)"; code=$?
-              set -e
-              echo "electron $mode exit=$code"
-              echo "$out" | grep -E 'D0_ELECTRON_READY|sandbox|FATAL|apparmor|namespace' | head -5
-            done
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-      # #1811: package for this runner (macOS DMG + ZIP ad-hoc signed, Windows NSIS
-      # unsigned, Linux AppImage + deb), then check the package. Nothing is uploaded.
-      - name: Package the app
-        shell: bash
-        run: bun run --filter @byok-sdk/example-desktop-bot-app package
-      - name: Package smoke (resources/host, fuses, signature, packaged Host, Pi + memory + R2, sizes)
-        shell: bash
-        run: |
-          # Linux: the Secret Service session is the D0 one above, and it still holds the device credential that
-          # the Host bundle step paired; the SDK halts a Host whose credential has no store (store_not_bound),
-          # so the packaged Host uses that step's throwaway HOME and resumes the same device.
-          if [ "$RUNNER_OS" = Linux ]; then export HOME="$RUNNER_TEMP/host-home"; fi
-          node examples/desktop-bot-app/scripts/package/package-smoke.mjs
-      # Report only: does the deb (setuid chrome-sandbox) or the AppImage start under
-      # Ubuntu's unprivileged user-namespace restriction without --no-sandbox?
-      - name: Linux packages and the Electron sandbox (report)
-        if: runner.os == 'Linux'
-        run: |
-          out=examples/desktop-bot-app/dist/package/out
-          {
-            echo '### Desktop Linux packages and the sandbox'
-            sudo apt-get install -y -qq "$PWD/$(ls "$out"/*.deb | head -1)" > /dev/null
-            bin="$(dpkg -L byok-desktop-bots | grep -E '^/opt/.+/byok-desktop-bots$')"
-            echo "deb executable: $bin"
-            stat -c 'chrome-sandbox %a %U' "$(dirname "$bin")/chrome-sandbox"
-            for target in deb appimage; do
-              set +e
-              if [ "$target" = deb ]; then cmd=("$bin"); else cmd=("$(ls "$PWD/$out"/*.AppImage | head -1)" --appimage-extract-and-run); fi
-              chmod +x "${cmd[0]}"
-              text="$(timeout 20 xvfb-run -a "${cmd[@]}" 2>&1)"; code=$?
-              # timeout ends xvfb-run only: end the app, its Host and Xvfb too, so no later step meets them.
-              pkill -f 'byok-desktop-bots|resources/host/host' ; pkill Xvfb ; sleep 1
-              set -e
-              echo "$target exit=$code (124 = still running after 20 s)"
-              echo "$text" | grep -E 'sandbox|FATAL|apparmor|namespace' | head -5
-            done
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-      # #1803 D0 step 6: a signing pass with a throwaway self-signed certificate made
-      # in this job's temp dir (never a repository secret, never on an uploaded
-      # artifact, deleted when the step ends); koffi.node must stay the pinned addon.
-      - name: Windows signing pass with a throwaway certificate, then the package smoke again
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          d="$RUNNER_TEMP/throwaway-sign"
-          trap 'rm -rf "$d"' EXIT
-          mkdir -p "$d"
-          pass="$(openssl rand -hex 16)"
-          echo "::add-mask::$pass"
-          MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=BYOK throwaway CI signing' \
-            -addext 'extendedKeyUsage=codeSigning' -keyout "$d/key.pem" -out "$d/cert.pem"
-          openssl pkcs12 -export -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES -macalg sha1 \
-            -inkey "$d/key.pem" -in "$d/cert.pem" -out "$d/throwaway.pfx" -passout "pass:$pass"
-          CSC_LINK="$d/throwaway.pfx" CSC_KEY_PASSWORD="$pass" node examples/desktop-bot-app/scripts/package/build.mjs
-          pwsh -NoProfile -Command '
-            $host_ = "examples/desktop-bot-app/dist/package/out/win-unpacked/resources/host"
-            foreach ($file in "host.exe", "native/agent-memory-fs/win32-x64.exe") {
-              $signer = (Get-AuthenticodeSignature "$host_/$file").SignerCertificate
-              if ($signer.Subject -notmatch "BYOK throwaway CI signing") { throw "$file is not signed by the throwaway certificate" }
-              "signed: $file"
-            }
-            $koffi = Get-AuthenticodeSignature "$host_/native/win32-x64/koffi.node"
-            if ($koffi.Status -ne "NotSigned") { throw "koffi.node was signed" }
-            "koffi.node: NotSigned, SHA-256 $((Get-FileHash -Algorithm SHA256 "$host_/native/win32-x64/koffi.node").Hash.ToLower())"
-          '
-          node examples/desktop-bot-app/scripts/package/package-smoke.mjs
-      # #1830: the built renderer loads in the real app, under main's CSP: React
-      # mounts one slot per section, the bundled stylesheet supplies the theme
-      # tokens, and an injected inline script stays blocked. After the AppArmor
-      # report, so that report still shows the runner default.
-      - name: Renderer loads under the CSP (xvfb)
-        if: runner.os == 'Linux'
-        working-directory: examples/desktop-bot-app
-        run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          export HOME="$RUNNER_TEMP/renderer-home"
-          unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME
-          mkdir -p "$HOME"
-          xvfb-run -a "$(node -p "require('electron')")" --remote-debugging-port=9333 dist/src/main/index.js > "$RUNNER_TEMP/renderer-app.log" 2>&1 &
-          cat > "$RUNNER_TEMP/renderer-check.mjs" <<'EOF'
-          import assert from 'node:assert/strict';
-          const deadline = Date.now() + 60_000;
-          let page;
-          while (!page) {
-            if (Date.now() > deadline) throw new Error('no app://renderer page within 60 s');
-            const pages = await fetch('http://127.0.0.1:9333/json/list').then(response => response.json(), () => []);
-            page = pages.find(entry => entry.url === 'app://renderer/index.html');
-            if (!page) await new Promise(resolve => setTimeout(resolve, 500));
-          }
-          const socket = new WebSocket(page.webSocketDebuggerUrl);
-          await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
-          const probe = () => new Promise(resolve => {
-            const started = Date.now();
-            const tick = () => {
-              const sections = [...document.querySelectorAll('main[data-section]')].map(element => element.dataset.section);
-              if (sections.length === 0 && Date.now() - started < 15_000) return setTimeout(tick, 100);
-              const inline = document.createElement('script');
-              inline.textContent = 'window.__inlineRan = true';
-              document.head.append(inline);
-              resolve(JSON.stringify({
-                sections,
-                accent: getComputedStyle(document.documentElement).getPropertyValue('--color-accent').trim(),
-                inlineRan: window.__inlineRan === true,
-                host: document.querySelector('.shell-host')?.textContent,
-              }));
-            };
-            tick();
-          });
-          socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: `(${probe})()`, awaitPromise: true, returnByValue: true } }));
-          const reply = await new Promise(resolve => { socket.onmessage = event => resolve(JSON.parse(event.data)); });
-          socket.close();
-          if (reply.result?.exceptionDetails) throw new Error(JSON.stringify(reply.result.exceptionDetails));
-          const seen = JSON.parse(reply.result.result.value);
-          console.log(JSON.stringify(seen));
-          assert.deepEqual(seen.sections, ['conversation', 'cards', 'settings', 'keys']);
-          assert.notEqual(seen.accent, '', 'theme tokens missing: index.css did not load');
-          assert.equal(seen.inlineRan, false, 'an inline script ran: the CSP is not in force');
-          EOF
-          set +e
-          node "$RUNNER_TEMP/renderer-check.mjs"; code=$?
-          set -e
-          pkill -f 'dist/src/main/index.js' || true
-          echo '--- app log'; cat "$RUNNER_TEMP/renderer-app.log"
-          exit $code
       # #2457 / #2460: build dist/host/host.cjs on all three OSes and run the full UI-agnostic Rust shell E2E suite after packaging smokes.
       - name: Build the desktop Host bundle (build:host)
         run: bun run --filter @byok-sdk/example-desktop-bot-app build:host
@@ -2684,7 +2508,8 @@ jobs:
           runtime="$tools/runtime-x86_64"
           PATH="$tools:$PATH" node examples/desktop-bot-app/scripts/nsh.mjs package --out "$out" \
             --runtime-file "$runtime" --runtime-notice "$tools/runtime-notice.txt"
-          node examples/desktop-bot-app/scripts/package/nsh-package-smoke.mjs "$out" "$runtime"
+          # The packaged Host resumes the device that the Host bundle step paired under this HOME.
+          HOME="$RUNNER_TEMP/host-home" node examples/desktop-bot-app/scripts/package/nsh-package-smoke.mjs "$out" "$runtime"
       - name: Smoke the ad-hoc signed NSH Mixed app and DMG
         if: runner.os == 'macOS'
         shell: bash
