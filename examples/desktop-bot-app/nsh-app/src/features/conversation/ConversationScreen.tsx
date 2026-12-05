@@ -131,7 +131,7 @@ export function ConversationScreen() {
                   {(selected) => (
                     <View class="gap-3">
                       <If when={selected().archived}>
-                        <Text class={cn("text-xs", "text-muted-foreground")}>{t("conversation.archivedHint")}</Text>
+                        <Text class="text-xs text-muted-foreground">{t("conversation.archivedHint")}</Text>
                       </If>
                       <If
                         when={missing()}
@@ -171,7 +171,7 @@ export function ConversationScreen() {
               return (
                 <View testID="conversation-thread" class="flex-1 min-h-0 px-6 pt-4 pb-4 gap-3 max-w-4xl w-full self-center">
                   <If when={selected().archived}>
-                    <Text class={cn("text-xs", "text-muted-foreground")}>{t("conversation.archivedHint")}</Text>
+                    <Text class="text-xs text-muted-foreground">{t("conversation.archivedHint")}</Text>
                   </If>
                   <Transcript
                     botId={current().botId}
@@ -181,7 +181,7 @@ export function ConversationScreen() {
                   />
                   <View class="shrink-0 gap-3">
                     <If when={current().thread.origin === "delegation"}>
-                      <Text testID="conv-thread-from" class={cn("text-xs", "px-4 text-muted-foreground")}>
+                      <Text testID="conv-thread-from" class="text-xs px-4 text-muted-foreground">
                         {current().thread.from === undefined
                           ? t("threads.composer.fromUnknown")
                           : t("threads.composer.from", { bot: threadBotName(current().thread.from!) })}
@@ -307,7 +307,7 @@ function ConversationHeader() {
       <If when={commandError()}>
         {(message) => (
           <View testID="conv-header-error" role="alert" class="px-5 pb-2">
-            <Text class={cn("text-xs", "text-destructive")}>{message()}</Text>
+            <Text class="text-xs text-destructive">{message()}</Text>
           </View>
         )}
       </If>
@@ -396,7 +396,7 @@ function ThreadRow(props: { current: ThreadView }) {
           onPress={() => openThread(props.current.botId, null)}
         >
           <Icon name="chevron-left" class="text-primary" />
-          <Text class={cn("text-xs", "font-medium text-foreground")}>{t("threads.main")}</Text>
+          <Text class="text-xs font-medium text-foreground">{t("threads.main")}</Text>
         </Button>
         <Text role="header" accessibilityLevel={2} class="min-w-0 flex-1 text-sm font-medium text-foreground truncate">
           {threadName(thread())}
@@ -405,7 +405,7 @@ function ThreadRow(props: { current: ThreadView }) {
         <Text
           testID="conv-thread-status"
           accessibilityLabel={[statusLine(thread()), ...(thread().progress === undefined ? [] : [progressLabel(thread().progress!)])].join(", ")}
-          class={cn("text-xs", "min-w-0 shrink text-muted-foreground truncate")}
+          class="text-xs min-w-0 shrink text-muted-foreground truncate"
         >
           {statusLine(thread())}
         </Text>
@@ -424,7 +424,7 @@ function ThreadRow(props: { current: ThreadView }) {
       <If when={thread().parent}>
         {(parent) => (
           <View class="flex-row items-center gap-1 pl-5 pr-5 pb-2">
-            <Text class={cn("text-xs", "text-muted-foreground")}>{t("threads.openedFrom")}</Text>
+            <Text class="text-xs text-muted-foreground">{t("threads.openedFrom")}</Text>
             <Button
               testID="conv-thread-parent"
               variant="link"
@@ -439,7 +439,7 @@ function ThreadRow(props: { current: ThreadView }) {
       <If when={command.error()}>
         {(message) => (
           <View testID="conv-thread-error" role="alert" class="px-5 pb-2">
-            <Text class={cn("text-xs", "text-destructive")}>{message()}</Text>
+            <Text class="text-xs text-destructive">{message()}</Text>
           </View>
         )}
       </If>
@@ -466,7 +466,7 @@ function ClosedThread(props: { thread: ThreadView; archived: boolean }) {
       <If when={command.error()}>
         {(message) => (
           <View role="alert">
-            <Text class={cn("text-xs", "text-destructive")}>{message()}</Text>
+            <Text class="text-xs text-destructive">{message()}</Text>
           </View>
         )}
       </If>

@@ -14,7 +14,7 @@ import {
   runShellStartFresh,
   stateHintCount,
 } from "../../store.ts";
-import { Button, type ButtonVariant, Card, Collapsible, CollapsibleTrigger, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Spinner, cn } from "../../ui/index.ts";
+import { Button, type ButtonVariant, Card, Collapsible, CollapsibleTrigger, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Spinner } from "../../ui/index.ts";
 
 /**
  * What the recovery block calls: the shell's bridge methods in the app ({@link LIVE_RECOVERY}), stand-ins in the
@@ -77,7 +77,7 @@ function DiagnosticsExportStatus(props: { testID: string; state: DiagnosticsExpo
             accessibilityLabel={t("recovery.exported", { path: savedPath() })}
           >
             <View selectable>
-              <Text class={cn("text-xs", "font-mono text-muted-foreground")}>{t("recovery.exported", { path: savedPath() })}</Text>
+              <Text class="text-xs font-mono text-muted-foreground">{t("recovery.exported", { path: savedPath() })}</Text>
             </View>
           </View>
         )}
@@ -85,7 +85,7 @@ function DiagnosticsExportStatus(props: { testID: string; state: DiagnosticsExpo
       <If when={props.state.errorCode()}>
         {(code) => (
           <View testID={`${props.testID}-error`} role="alert">
-            <Text class={cn("text-xs", "text-destructive")}>{t("recovery.exportError", { error: errorText(code()) })}</Text>
+            <Text class="text-xs text-destructive">{t("recovery.exportError", { error: errorText(code()) })}</Text>
           </View>
         )}
       </If>
@@ -143,9 +143,9 @@ type FailedHost = Extract<SupervisedHostState, { readonly state: "failed" }>;
 function DetailRow(props: { label: string; value: string; mono?: boolean; testID?: string }) {
   return (
     <View class="flex-row gap-3">
-      <Text class={cn("text-xs", "w-28 shrink-0 text-muted-foreground")}>{props.label}</Text>
+      <Text class="text-xs w-28 shrink-0 text-muted-foreground">{props.label}</Text>
       <View testID={props.testID} selectable class="flex-1 min-w-0">
-        <Text class={props.mono ? cn("text-xs", "font-mono text-foreground") : cn("text-xs", "text-foreground")}>{props.value}</Text>
+        <Text class={props.mono ? "text-xs font-mono text-foreground" : "text-xs text-foreground"}>{props.value}</Text>
       </View>
     </View>
   );
@@ -326,7 +326,7 @@ export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: 
           <If when={recoveryError()}>
             {(failure) => (
               <View testID="recovery-error" role="alert">
-                <Text class={cn("text-xs", "text-destructive")}>
+                <Text class="text-xs text-destructive">
                   {t(failure().action === "restore" ? "recovery.restoreError" : "recovery.freshError", {
                     error: errorText(failure().code),
                   })}
@@ -381,7 +381,7 @@ export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: 
                 )}
               </If>
             </DialogHeader>
-            <Text class={cn("text-xs", "text-muted-foreground")}>{t("recovery.keepsDirectories")}</Text>
+            <Text class="text-xs text-muted-foreground">{t("recovery.keepsDirectories")}</Text>
             <DialogFooter>
               <Button
                 testID="recovery-restore-cancel"
@@ -421,7 +421,7 @@ export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: 
               <DialogTitle>{t("recovery.confirmFresh")}</DialogTitle>
               <DialogDescription>{t("recovery.confirmFreshDetail")}</DialogDescription>
             </DialogHeader>
-            <Text class={cn("text-xs", "text-muted-foreground")}>{t("recovery.keepsKeys")}</Text>
+            <Text class="text-xs text-muted-foreground">{t("recovery.keepsKeys")}</Text>
             <DialogFooter>
               <Button
                 testID="recovery-start-fresh-cancel"

@@ -64,7 +64,7 @@ function ArtifactTile(props: { item: ArtifactItem | DetailItem; botId: string; t
         <Text class="text-sm font-medium text-foreground line-clamp-2">
           {tile().title}
         </Text>
-        <Text class={cn("text-xs", "text-muted-foreground truncate")}>{tile().kind}</Text>
+        <Text class="text-xs text-muted-foreground truncate">{tile().kind}</Text>
       </Card>
     </View>
   );
@@ -76,7 +76,7 @@ function ArtifactTile(props: { item: ArtifactItem | DetailItem; botId: string; t
 
 function SectionHeader(props: { text: string }) {
   return (
-    <Text role="header" accessibilityLevel={3} class={cn("text-xs", "font-semibold text-muted-foreground")}>
+    <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-muted-foreground">
       {props.text}
     </Text>
   );
@@ -138,7 +138,7 @@ export function LibrarySection(props: { botId: string }) {
       <If when={read().state === "failed" ? (read() as Extract<LibraryRead, { state: "failed" }>) : null}>
         {(failed) => (
           <View class="gap-1.5 items-start">
-            <Text class={cn("text-xs", "text-muted-foreground")}>{failed().message}</Text>
+            <Text class="text-xs text-muted-foreground">{failed().message}</Text>
             <Button testID="inspector-library-retry" variant="outline" size="sm" onPress={reloadBotLibrary}>
               {t("common.retry")}
             </Button>
@@ -149,7 +149,7 @@ export function LibrarySection(props: { botId: string }) {
         {(threads) => (
           <If
             when={threads().length > 0}
-            else={<Text class={cn("text-xs", "text-muted-foreground")}>{t("artifacts.libraryEmpty")}</Text>}
+            else={<Text class="text-xs text-muted-foreground">{t("artifacts.libraryEmpty")}</Text>}
           >
             <Each of={threads()} key={(thread) => thread.threadId}>
               {(thread) => (

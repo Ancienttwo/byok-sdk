@@ -17,7 +17,7 @@ import type { RoomMessageView, RoomView } from "../../../../src/host/rooms/view.
 import { createCommand } from "../conversation/command.ts";
 import { roomMentions, withMention, type RoomMember } from "./mentions.ts";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
-import { Avatar, Badge, Button, DropdownMenu, DropdownMenuItem, Icon, InputGroup, InputGroupAddon, InputGroupTextarea, Spinner, cn, showAlertDialog } from "../../ui/index.ts";
+import { Avatar, Badge, Button, DropdownMenu, DropdownMenuItem, Icon, InputGroup, InputGroupAddon, InputGroupTextarea, Spinner, showAlertDialog } from "../../ui/index.ts";
 import { Bubble, MarkdownView } from "../../components/index.ts";
 
 const nameOf = (id: string) => botName(id) ?? id;
@@ -111,7 +111,7 @@ function RoomHeader(props: { view: RoomView }) {
       </ColumnHeader>
       <If when={archiving.error()}>
         <View role="alert" testID="room-archive-error" class="px-5 pb-2">
-          <Text class={cn("text-xs", "text-destructive")}>{archiving.error()}</Text>
+          <Text class="text-xs text-destructive">{archiving.error()}</Text>
         </View>
       </If>
     </View>
@@ -125,13 +125,13 @@ function RoomTranscript(props: { view: RoomView }) {
       <If when={props.view.room.announcement}>
         {(text) => (
           <View testID="room-announcement" class="gap-0.5 px-1">
-            <Text class={cn("text-xs", "font-semibold text-muted-foreground")}>{t("rooms.announcement")}</Text>
+            <Text class="text-xs font-semibold text-muted-foreground">{t("rooms.announcement")}</Text>
             <Text class="text-sm text-foreground">{text()}</Text>
           </View>
         )}
       </If>
       <If when={props.view.earlier > 0}>
-        <Text testID="room-earlier" class={cn("text-xs", "px-1 text-muted-foreground")}>
+        <Text testID="room-earlier" class="text-xs px-1 text-muted-foreground">
           {tCount("rooms.earlier", props.view.earlier)}
         </Text>
       </If>
@@ -146,7 +146,7 @@ function RoomTranscript(props: { view: RoomView }) {
         <If when={replying().length > 0}>
           <View testID="room-replying" class="flex-row items-center gap-2 px-1">
             <Spinner />
-            <Text class={cn("text-xs", "text-muted-foreground")}>{t("rooms.replying", { bots: replying().join(", ") })}</Text>
+            <Text class="text-xs text-muted-foreground">{t("rooms.replying", { bots: replying().join(", ") })}</Text>
           </View>
         </If>
       </View>
@@ -164,7 +164,7 @@ function RoomMessage(props: { message: RoomMessageView }) {
           <Bubble testID={testID()} class="max-w-xl">
             {props.message.text}
           </Bubble>
-          <Text class={cn("text-xs", "text-muted-foreground")}>{formatListTime(props.message.at)}</Text>
+          <Text class="text-xs text-muted-foreground">{formatListTime(props.message.at)}</Text>
         </View>
       }
     >
@@ -173,7 +173,7 @@ function RoomMessage(props: { message: RoomMessageView }) {
         <View class="flex-1 min-w-0 gap-0.5">
           <View class="flex-row items-center gap-2">
             <Text class="text-sm font-semibold text-foreground">{nameOf(props.message.from)}</Text>
-            <Text class={cn("text-xs", "text-muted-foreground")}>{formatListTime(props.message.at)}</Text>
+            <Text class="text-xs text-muted-foreground">{formatListTime(props.message.at)}</Text>
             <If when={props.message.late}>
               <Badge variant="secondary" testID={`${testID()}-late`}>{t("rooms.late")}</Badge>
             </If>
@@ -261,7 +261,7 @@ function RoomComposer(props: { roomId: string; members: readonly string[] }) {
       </InputGroup>
       <If when={command.error()}>
         <View role="alert" testID="room-composer-error" class="px-4">
-          <Text class={cn("text-xs", "text-destructive")}>{command.error()}</Text>
+          <Text class="text-xs text-destructive">{command.error()}</Text>
         </View>
       </If>
     </View>

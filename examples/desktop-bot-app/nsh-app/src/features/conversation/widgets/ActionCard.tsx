@@ -10,7 +10,7 @@ import {
 import { isAction, isDrawn, type ActionItem } from "./catalog.ts";
 import { dataTables } from "./data.ts";
 import { WidgetShell, type ExpandPanel } from "./WidgetShell.tsx";
-import { Button, Checkbox, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Field, FieldLabel, Select, Switch, cn } from "../../../ui/index.ts";
+import { Button, Checkbox, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Field, FieldLabel, Select, Switch } from "../../../ui/index.ts";
 
 /** The owner keeps the draft and the status by widget id: a recycled List cell loses its signals (ADR-053 D2). */
 export interface ActionProps {
@@ -44,7 +44,7 @@ function ChoiceBody(props: ControlProps<BasePropsMap["choice"]>) {
         when={props.value.mode === "single"}
         else={
           <View role="group" accessibilityLabel={props.value.prompt} class="items-start gap-2">
-            <Text class={cn("text-xs", "text-muted-foreground")}>{rangeText()}</Text>
+            <Text class="text-xs text-muted-foreground">{rangeText()}</Text>
             <Each of={props.value.options} key="index">
               {(option) => (
                 <Checkbox

@@ -12,7 +12,7 @@ import {
   type RuntimeStatusMeta,
 } from "./runtimeStatus.ts";
 import { Row, Section, SettingsGroup, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
-import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Icon, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, cn } from "../../ui/index.ts";
+import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Icon, Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "../../ui/index.ts";
 import { CopyButton } from "../../components/index.ts";
 
 export interface AgentsPanelProps {
@@ -165,7 +165,7 @@ function AgentDetail(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "o
                 <View class="flex-row flex-wrap items-start gap-2">
                   <Card size="xs" variant="muted">
                     <View testID={`settings-agent-${id()}-signin-cmd`} selectable>
-                      <Text class={cn("text-xs", "font-mono text-foreground")}>{known()}</Text>
+                      <Text class="text-xs font-mono text-foreground">{known()}</Text>
                     </View>
                   </Card>
                   <CopyButton
@@ -179,7 +179,7 @@ function AgentDetail(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "o
           )}
         </If>
       </SettingsGroup>
-      <Text class={cn("text-xs", "text-muted-foreground")}>{t("agents.neverReads", { product: brand.productName })}</Text>
+      <Text class="text-xs text-muted-foreground">{t("agents.neverReads", { product: brand.productName })}</Text>
     </View>
   );
 }
@@ -231,7 +231,7 @@ export function AgentsPanel(props: AgentsPanelProps) {
                           {runtimeStatus(runtime()).label}
                         </Badge>
                       </View>
-</ItemActions>
+                    </ItemActions>
                   </Item>
                 )}
               </Each>
@@ -262,7 +262,7 @@ export function AgentsPanel(props: AgentsPanelProps) {
                   </If>
                   <Icon name="chevron-right" class="text-muted-foreground" />
                 </View>
-</ItemActions>
+              </ItemActions>
             </Item>
           </View>
         </Section>

@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import type { SkillsLibraryView } from "../../../../src/bridge/domains/settings.ts";
 import { t } from "../../i18n.ts";
 import { SheetSection } from "./SheetSection.tsx";
-import { Button, Card, Checkbox, Spinner, cn } from "../../ui/index.ts";
+import { Button, Card, Checkbox, Spinner } from "../../ui/index.ts";
 
 /** The Skills section of the Bot sheet's Tools tab: the library's skills as checkboxes. */
 export function BotSkillsPicker(props: {
@@ -32,7 +32,7 @@ export function BotSkillsPicker(props: {
         <If when={props.error}>
           {(error) => (
             <View role="alert" class="flex-row items-center gap-3">
-              <Text class={cn("text-xs", "flex-1 text-destructive")}>{error()}</Text>
+              <Text class="text-xs flex-1 text-destructive">{error()}</Text>
               <Button size="sm" variant="outline" testID="conv-skills-retry" onPress={props.onRetry} disabled={props.disabled || props.loading}>
                 {t("common.retry")}
               </Button>
@@ -65,7 +65,7 @@ export function BotSkillsPicker(props: {
                     <If when={selected() ? broken() : null}>
                       {(entry) => (
                         <View testID={`conv-skill-${skill().id}-broken`} role="alert">
-                          <Text class={cn("text-xs", "pl-6 text-destructive")}>{t("profile.skillBroken", { code: entry().code })}</Text>
+                          <Text class="text-xs pl-6 text-destructive">{t("profile.skillBroken", { code: entry().code })}</Text>
                         </View>
                       )}
                     </If>
@@ -77,7 +77,7 @@ export function BotSkillsPicker(props: {
         </If>
         <If when={!props.supported}>
           <Card size="xs" variant="warning" testID="conv-profile-skills-unsupported">
-            <Text class={cn("text-xs", "text-foreground")}>{t("profile.skillsUnsupported")}</Text>
+            <Text class="text-xs text-foreground">{t("profile.skillsUnsupported")}</Text>
           </Card>
         </If>
       </View>

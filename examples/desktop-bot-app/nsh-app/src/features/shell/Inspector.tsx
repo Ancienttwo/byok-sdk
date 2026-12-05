@@ -28,7 +28,7 @@ import { ThreadList } from "../threads/ThreadList.tsx";
 import { ColumnHeader } from "./ColumnHeader.tsx";
 import { InspectorHideButton } from "./InspectorToggle.tsx";
 import { inspectorWide, toggleInspectorWide } from "./paneWidths.ts";
-import { Badge, Button, Icon, type IconName, Separator, Tabs, TabsList, TabsTrigger, cn } from "../../ui/index.ts";
+import { Badge, Button, Icon, type IconName, Separator, Tabs, TabsList, TabsTrigger } from "../../ui/index.ts";
 
 /**
  * The right panel (DESIGN.md §16, §23): Threads, Profile and Preview of the selected Bot, its tab bar always shown.
@@ -71,7 +71,7 @@ export function Inspector() {
       </If>
       <If when={inspector() !== "preview"}>
         <Scroll testID="inspector-scroll" class="flex-1" contentClass="p-4 gap-4">
-          <If when={selectedBot()} else={<Text class={cn("text-xs", "text-muted-foreground")}>{t("shell.noBot")}</Text>}>
+          <If when={selectedBot()} else={<Text class="text-xs text-muted-foreground">{t("shell.noBot")}</Text>}>
             {(bot) => (
               <View class="gap-4">
                 <If when={inspector() === "threads"}>
@@ -171,7 +171,7 @@ function InspectorTabButton(props: { tab: InspectorTab; index: number }) {
 function Row(props: { label: string; value: string; testID: string }) {
   return (
     <View class="gap-0.5">
-      <Text class={cn("text-xs", "text-muted-foreground")}>{props.label}</Text>
+      <Text class="text-xs text-muted-foreground">{props.label}</Text>
       <Text testID={props.testID} class="text-sm text-foreground">
         {props.value}
       </Text>
@@ -204,14 +204,14 @@ function ProfileTab(props: { bot: BotView }) {
             >
               {t("menu.editBot")}
             </Button>
-            <Text class={cn("text-xs", "text-muted-foreground")}>{t("shell.profile.hint")}</Text>
+            <Text class="text-xs text-muted-foreground">{t("shell.profile.hint")}</Text>
           </View>
         </If>
         <AutonomySwitch botId={props.bot.id} archived={props.bot.archived} />
       </View>
       <Separator />
       <View class="gap-2">
-        <Text role="header" accessibilityLevel={3} class={cn("text-xs", "font-semibold text-muted-foreground")}>
+        <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-muted-foreground">
           {t("shell.profile.activity")}
         </Text>
         <ActivityScreen />
@@ -222,7 +222,7 @@ function ProfileTab(props: { bot: BotView }) {
       </Each>
       <Separator />
       <View testID="inspector-workspace" class="gap-3">
-        <Text role="header" accessibilityLevel={3} class={cn("text-xs", "font-semibold text-muted-foreground")}>
+        <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-muted-foreground">
           {t("shell.profile.workspace")}
         </Text>
         <Row testID="inspector-workspace-toolsets" label={t("shell.profile.toolsets")} value={names(props.bot.toolsets)} />
@@ -231,7 +231,7 @@ function ProfileTab(props: { bot: BotView }) {
           {(id) => <BotResourcesSection botId={id()} archived={props.bot.archived} />}
         </Each>
         <View class="gap-1">
-          <Text class={cn("text-xs", "text-muted-foreground")}>{t("shell.profile.memory")}</Text>
+          <Text class="text-xs text-muted-foreground">{t("shell.profile.memory")}</Text>
           <Each of={[props.bot.id]} key={(id) => id}>
             {(id) => <BotMemorySummary botId={id()} />}
           </Each>

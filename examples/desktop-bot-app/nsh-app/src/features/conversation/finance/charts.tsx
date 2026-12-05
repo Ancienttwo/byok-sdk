@@ -84,7 +84,7 @@ export function Legend(props: { entries: readonly LegendEntry[] }) {
             <View class={cn("h-0.5 rounded-full", entry.dashed ? "w-1" : "w-3", swatch(entry.color))} />
             {entry.dashed ? <View class={cn("h-0.5 w-1 rounded-full", swatch(entry.color))} /> : null}
           </View>
-          <Text class={cn("text-xs", "text-muted-foreground")}>{entry.label}</Text>
+          <Text class="text-xs text-muted-foreground">{entry.label}</Text>
           {entry.delta ? (
             <Text accessibilityLabel={noValueLabel(entry.delta.text)} class={cn("text-xs", "tabular-nums", entry.delta.class)}>
               {entry.delta.text}
@@ -109,7 +109,7 @@ function DateAxis(props: { dates: readonly string[] }) {
 
 /** What the axis numbers are in: the currency, and for a statement its report. */
 function Caption(props: { text: string }) {
-  return <Text class={cn("text-xs", "text-muted-foreground")}>{props.text}</Text>;
+  return <Text class="text-xs text-muted-foreground">{props.text}</Text>;
 }
 
 export function PriceChart(props: ChartProps<"price_chart">) {
@@ -282,7 +282,7 @@ export function StatementChart(props: ChartProps<"statement_chart">) {
         <View class="w-40 shrink-0">
           {rows().map((row) => (
             <View class="justify-center pr-2" style={{ height: LINE_HEIGHT }}>
-              <Text class={cn("text-xs", "text-foreground truncate")}>{row.label}</Text>
+              <Text class="text-xs text-foreground truncate">{row.label}</Text>
             </View>
           ))}
         </View>
@@ -335,7 +335,7 @@ export function PeerComparisonChart(props: ChartProps<"peer_comparison">) {
         };
         return (
           <View class="gap-1">
-            <Text class={cn("text-xs", "font-medium text-foreground")}>{heading()}</Text>
+            <Text class="text-xs font-medium text-foreground">{heading()}</Text>
             <Plot
               data={rows}
               xScale={{ type: "band", paddingInner: 0.3, paddingOuter: 0.15, maxBandWidth: 48 }}

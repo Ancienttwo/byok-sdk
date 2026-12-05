@@ -32,7 +32,7 @@ import { PageIntro, Row, Section } from "./SettingsLayout.tsx";
 import { loadSkillsTranslations } from "./skillsLabels.ts";
 import { SkillsSettings } from "./SkillsSettings.tsx";
 import { UpdateSettings } from "./UpdateSettings.tsx";
-import { Button, Spinner, Tabs, TabsList, TabsTrigger, cn } from "../../ui/index.ts";
+import { Button, Spinner, Tabs, TabsList, TabsTrigger } from "../../ui/index.ts";
 
 loadSkillsTranslations();
 
@@ -48,7 +48,7 @@ export interface SettingsScreenProps {
 function Alert(props: { testID: string; text: string }) {
   return (
     <View testID={props.testID} role="alert">
-      <Text class={cn("text-xs", "text-destructive")}>{props.text}</Text>
+      <Text class="text-xs text-destructive">{props.text}</Text>
     </View>
   );
 }
@@ -165,7 +165,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
             </If>
             <If when={!ready()}>
               <Row>
-                <Text class={cn("text-xs", "flex-1 text-muted-foreground")}>{t("settings.wait")}</Text>
+                <Text class="text-xs flex-1 text-muted-foreground">{t("settings.wait")}</Text>
               </Row>
             </If>
             <If when={models()}>
@@ -229,7 +229,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
             </Row>
             <If when={!ready()}>
               <Row testID="settings-diagnostics-note">
-                <Text class={cn("text-xs", "flex-1 min-w-0 text-muted-foreground")}>{t("settings.diagnosticsOffline")}</Text>
+                <Text class="text-xs flex-1 min-w-0 text-muted-foreground">{t("settings.diagnosticsOffline")}</Text>
               </Row>
             </If>
           </Section>
@@ -286,7 +286,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
 
       <If when={props.page === "skills"}>
         <View testID="settings-page-skills" class="gap-6">
-          <If when={ready()} else={<Text class={cn("text-xs", "text-muted-foreground")}>{t("settings.wait")}</Text>}>
+          <If when={ready()} else={<Text class="text-xs text-muted-foreground">{t("settings.wait")}</Text>}>
             <SkillsSettings />
           </If>
         </View>

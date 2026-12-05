@@ -35,7 +35,7 @@ import {
   type BlockItem,
   type BlockView,
 } from "./model.ts";
-import { Button, Card, Collapsible, CollapsibleTrigger, Separator, Sheet, Spinner, Tabs, TabsList, TabsTrigger, cn } from "../../../ui/index.ts";
+import { Button, Card, Collapsible, CollapsibleTrigger, Separator, Sheet, Spinner, Tabs, TabsList, TabsTrigger } from "../../../ui/index.ts";
 import { AiNarrative, type PriceConvention } from "../../../components/index.ts";
 
 /** The body height of a `compact` data block (DESIGN.md §22); a `primary` one has its component's full body height. */
@@ -105,10 +105,10 @@ export function ReportDetails(props: ReportDetailsProps) {
           {root()?.props.title ?? reportTitle(props.item)}
         </Text>
         <If when={root()?.props.subtitle}>
-          <Text class={cn("text-xs", "text-muted-foreground")}>{root()?.props.subtitle}</Text>
+          <Text class="text-xs text-muted-foreground">{root()?.props.subtitle}</Text>
         </If>
         <If when={supported() && reportAsOf(props.item) !== ""}>
-          <Text testID="report-as-of" class={cn("text-xs", "text-muted-foreground")}>{reportAsOf(props.item)}</Text>
+          <Text testID="report-as-of" class="text-xs text-muted-foreground">{reportAsOf(props.item)}</Text>
         </If>
       </View>
       <Tabs value={tab()} onValueChange={(value) => props.onTabChange(value as PanelTab)}>
@@ -153,7 +153,7 @@ export function ReportDetails(props: ReportDetailsProps) {
         >
           <View class="gap-2 border-t border-border pt-2">
           <Each of={reportTechnical(props.item, read())}>
-            {(line) => <Text class={cn("text-xs", "font-mono text-muted-foreground")}>{line()}</Text>}
+            {(line) => <Text class="text-xs font-mono text-muted-foreground">{line()}</Text>}
           </Each>
           </View>
         </Collapsible>
@@ -225,7 +225,7 @@ function Node(props: { context: ReportContext; id: string }) {
               {element.props.heading}
             </Text>
             <If when={element.props.description}>
-              <Text class={cn("text-xs", "text-muted-foreground")}>{element.props.description}</Text>
+              <Text class="text-xs text-muted-foreground">{element.props.description}</Text>
             </If>
           </View>
           <Children context={props.context} ids={element.children} />
@@ -336,7 +336,7 @@ function DataBlock(props: { context: ReportContext; blockId: string; emphasis: "
   if (view === null) return null;
   return (
     <View testID={`report-block-${props.blockId}`} class="gap-1">
-      <Text role="header" accessibilityLevel={5} class={cn("text-xs", "font-semibold text-foreground")}>
+      <Text role="header" accessibilityLevel={5} class="text-xs font-semibold text-foreground">
         {blockTitle(view)}
       </Text>
       <BlockBody context={props.context} view={view} emphasis={props.emphasis} />
@@ -372,7 +372,7 @@ function BlockBody(props: { context: ReportContext; view: BlockView; emphasis: "
               )}
             </Scroll>
           </ErrorBoundary>
-          <Text testID={`report-block-${view.spec.blockId}-source`} class={cn("text-xs", "text-muted-foreground")}>
+          <Text testID={`report-block-${view.spec.blockId}-source`} class="text-xs text-muted-foreground">
             {blockSource(view)}
           </Text>
         </View>
@@ -399,7 +399,7 @@ function NotLoaded(props: { context: ReportContext; view: Extract<BlockView, { s
         </Button>
       </If>
       <If when={retry()?.error}>
-        {(code) => <Text class={cn("text-xs", "text-muted-foreground")}>{errorText(code())}</Text>}
+        {(code) => <Text class="text-xs text-muted-foreground">{errorText(code())}</Text>}
       </If>
     </MutedState>
   );

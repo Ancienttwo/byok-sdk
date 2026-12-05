@@ -5,7 +5,7 @@ import type { ConversationItem } from "../../../../src/host/conversation/view.ts
 import { clockNow, detailsShown, holdClock, setDetailsShown, workingCard } from "../../store.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { commandLines, stepCount, stepLines } from "./steps.ts";
-import { Card, Collapsible, CollapsibleTrigger, cn } from "../../ui/index.ts";
+import { Card, Collapsible, CollapsibleTrigger } from "../../ui/index.ts";
 import { MarkdownView } from "../../components/index.ts";
 
 type WorkingItem = Extract<ConversationItem, { kind: "working" }>;
@@ -87,7 +87,7 @@ export function WorkingRow(props: { item: () => WorkingItem }) {
               <View class="gap-1 pl-6">
               <View class="gap-0.5" selectable>
                 <Each of={commands()} key={(command) => command.key}>
-                  {(command) => <Text class={cn("text-xs", "font-mono text-foreground")}>{command().text}</Text>}
+                  {(command) => <Text class="text-xs font-mono text-foreground">{command().text}</Text>}
                 </Each>
               </View>
               </View>
@@ -108,13 +108,13 @@ export function WorkingRow(props: { item: () => WorkingItem }) {
         )}
       </If>
       <If when={draft()?.state === "gap"}>
-        <Text class={cn("text-xs", "text-muted-foreground")}>{t("conversation.draftGap")}</Text>
+        <Text class="text-xs text-muted-foreground">{t("conversation.draftGap")}</Text>
       </If>
       <If when={draft()?.state === "overflow"}>
-        <Text class={cn("text-xs", "text-muted-foreground")}>{t("conversation.draftOverflow")}</Text>
+        <Text class="text-xs text-muted-foreground">{t("conversation.draftOverflow")}</Text>
       </If>
       <If when={draft()?.state === "failed"}>
-        <Text class={cn("text-xs", "text-muted-foreground")}>{t("conversation.draftFailed")}</Text>
+        <Text class="text-xs text-muted-foreground">{t("conversation.draftFailed")}</Text>
       </If>
     </View>
   );

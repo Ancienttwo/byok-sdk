@@ -4,7 +4,7 @@ import { bridge, submitSecret, toBridgeCallError } from "../../bridge.ts";
 import { reloadWatchView, watchView } from "../../store.ts";
 import type { WatchRowView, WatchView } from "../../../../src/bridge/domains/watch.ts";
 import type { WatchCredential } from "../../../../src/watch/custody/protocol.ts";
-import { Alert, AlertTitle, Badge, Button, Card, Input, cn } from "../../ui/index.ts";
+import { Alert, AlertTitle, Badge, Button, Card, Input } from "../../ui/index.ts";
 import { CopyButton } from "../../components/index.ts";
 
 /**
@@ -18,10 +18,10 @@ export function WatchesSection() {
     <If when={watchView()}>
       {(view) => (
         <View testID="watches-section" class="gap-1.5">
-          <Text role="header" accessibilityLevel={3} class={cn("text-xs", "px-1 font-semibold text-muted-foreground")}>
+          <Text role="header" accessibilityLevel={3} class="text-xs px-1 font-semibold text-muted-foreground">
             {t("watch.heading")}
           </Text>
-          <Text testID="watches-disclaimer" class={cn("text-xs", "px-1 text-muted-foreground")}>{t("watch.disclaimer")}</Text>
+          <Text testID="watches-disclaimer" class="text-xs px-1 text-muted-foreground">{t("watch.disclaimer")}</Text>
           <WatchesBody view={view()} />
         </View>
       )}
@@ -67,7 +67,7 @@ function WatchesBody(props: { view: WatchView }) {
       </If>
       <If when={failure() ?? props.view.lastError?.message}>
         {(message) => (
-          <Text role="alert" testID="watches-error" class={cn("text-xs", "px-1 text-destructive")}>{message()}</Text>
+          <Text role="alert" testID="watches-error" class="text-xs px-1 text-destructive">{message()}</Text>
         )}
       </If>
     </View>
@@ -83,8 +83,8 @@ function ConnectCard(props: { view: WatchView }) {
   return (
     <Card size="xs" testID="watches-connect" class="gap-2">
       <Text class="text-sm font-medium text-foreground">{t("watch.connect.title")}</Text>
-      <Text class={cn("text-xs", "text-muted-foreground")}>{t("watch.connect.benefit")}</Text>
-      <Text class={cn("text-xs", "text-muted-foreground")}>{t("watch.connect.scope")}</Text>
+      <Text class="text-xs text-muted-foreground">{t("watch.connect.benefit")}</Text>
+      <Text class="text-xs text-muted-foreground">{t("watch.connect.scope")}</Text>
       <If when={props.view.connection.state === "interrupted" ? props.view.connection : null}>
         {(pending) => (
           <View class="gap-1.5">
@@ -92,11 +92,11 @@ function ConnectCard(props: { view: WatchView }) {
               <AlertTitle>{t("watch.connect.interrupted", { name: pending().scriptName })}</AlertTitle>
             </Alert>
             <View class="flex-row items-center gap-2">
-              <View class="flex-1" selectable><Text testID="watches-interrupted-script" class={cn("text-xs", "font-medium text-foreground")}>{pending().scriptName}</Text></View>
+              <View class="flex-1" selectable><Text testID="watches-interrupted-script" class="text-xs font-medium text-foreground">{pending().scriptName}</Text></View>
               <CopyButton text={pending().scriptName} accessibilityLabel={t("watch.copyName")} />
             </View>
             <View class="flex-row items-center gap-2">
-              <View class="flex-1" selectable><Text class={cn("text-xs", "text-muted-foreground")}>{props.view.links.workers}</Text></View>
+              <View class="flex-1" selectable><Text class="text-xs text-muted-foreground">{props.view.links.workers}</Text></View>
               <CopyButton text={props.view.links.workers} accessibilityLabel={t("watch.copyLink")} />
             </View>
             <Button testID="watches-clear" variant="outline" size="sm" loading={busy()} onPress={() => void run(() => bridge.call("watch.disconnect", undefined))}>
@@ -143,7 +143,7 @@ function ConnectCard(props: { view: WatchView }) {
             </View>
           }
         >
-          <Text testID="watches-admin-saved" class={cn("text-xs", "text-muted-foreground")}>{t("watch.connect.adminSaved")}</Text>
+          <Text testID="watches-admin-saved" class="text-xs text-muted-foreground">{t("watch.connect.adminSaved")}</Text>
         </If>
         <Button
           testID="watches-connect-button"
@@ -174,7 +174,7 @@ function ConnectedCard(props: { view: WatchView }) {
         <Alert variant="warning" testID="watches-upgrade-needed">
           <AlertTitle>{t("watch.upgradeNeeded")}</AlertTitle>
         </Alert>
-        <Text class={cn("text-xs", "text-muted-foreground")}>{t(connection().editorVerified ? "watch.upgradeDetail" : "watch.upgradeNeedsEditor")}</Text>
+        <Text class="text-xs text-muted-foreground">{t(connection().editorVerified ? "watch.upgradeDetail" : "watch.upgradeNeedsEditor")}</Text>
         <Button
           testID="watches-upgrade"
           size="sm"
@@ -189,7 +189,7 @@ function ConnectedCard(props: { view: WatchView }) {
         when={connection().editorVerified}
         else={
           <View class="gap-1.5">
-            <Text class={cn("text-xs", "text-muted-foreground")}>{t("watch.editor.why")}</Text>
+            <Text class="text-xs text-muted-foreground">{t("watch.editor.why")}</Text>
             <If
               when={props.view.credentials.editorToken}
               else={
@@ -232,7 +232,7 @@ function ConnectedCard(props: { view: WatchView }) {
           </View>
         }
       >
-        <Text testID="watches-editor-verified" class={cn("text-xs", "text-muted-foreground")}>{t("watch.editor.verified")}</Text>
+        <Text testID="watches-editor-verified" class="text-xs text-muted-foreground">{t("watch.editor.verified")}</Text>
       </If>
       <View class="flex-row gap-2 flex-wrap">
         <Button testID="watches-refresh" variant="ghost" size="sm" loading={busy()} onPress={() => void run(() => bridge.call("watch.refresh", undefined))}>
@@ -269,13 +269,13 @@ function ConnectedCard(props: { view: WatchView }) {
       </View>
       <If when={confirmingDisconnect()}>
         <View class="gap-1">
-          <Text class={cn("text-xs", "text-muted-foreground")}>{t("watch.disconnectDetail")}</Text>
+          <Text class="text-xs text-muted-foreground">{t("watch.disconnectDetail")}</Text>
           <View class="flex-row items-center gap-2">
-            <View class="flex-1" selectable><Text class={cn("text-xs", "text-muted-foreground")}>{props.view.links.workers}</Text></View>
+            <View class="flex-1" selectable><Text class="text-xs text-muted-foreground">{props.view.links.workers}</Text></View>
             <CopyButton text={props.view.links.workers} accessibilityLabel={t("watch.copyLink")} />
           </View>
           <View class="flex-row items-center gap-2">
-            <View class="flex-1" selectable><Text class={cn("text-xs", "text-muted-foreground")}>{props.view.links.userApiTokens}</Text></View>
+            <View class="flex-1" selectable><Text class="text-xs text-muted-foreground">{props.view.links.userApiTokens}</Text></View>
             <CopyButton text={props.view.links.userApiTokens} accessibilityLabel={t("watch.copyLink")} />
           </View>
         </View>
@@ -303,7 +303,7 @@ function SecretRow(props: { name: string; state: "in_worker" | "in_custody" | "m
   return (
     <View testID={`watches-secret-${props.name}`} class="gap-1">
       <View class="flex-row items-center gap-2">
-        <Text class={cn("text-xs", "font-medium text-foreground flex-1")}>{props.name}</Text>
+        <Text class="text-xs font-medium text-foreground flex-1">{props.name}</Text>
         <Badge variant={props.state === "in_worker" ? "success" : props.state === "in_custody" ? "secondary" : "outline"}>{t(`watch.secret.${props.state}`)}</Badge>
       </View>
       <If when={props.state === "missing"}>
@@ -356,7 +356,7 @@ function UsageCard(props: { view: WatchView }) {
   return (
     <Card size="xs" testID="watches-usage" class="gap-1">
       <Text class="text-sm font-medium text-foreground">{t("watch.usage.title")}</Text>
-      <Text testID="watches-usage-projected" class={cn("text-xs", "text-muted-foreground")}>
+      <Text testID="watches-usage-projected" class="text-xs text-muted-foreground">
         {t("watch.usage.projected", {
           checks: formatNumber(usage().projected.checksPerDay), writes: formatNumber(usage().projected.rowWritesPerDay),
           share: percent(Math.max(usage().projected.rowWritesShare, usage().projected.requestsShare)),
@@ -364,7 +364,7 @@ function UsageCard(props: { view: WatchView }) {
       </Text>
       <If when={usage().today}>
         {(today) => (
-          <Text testID="watches-usage-today" class={cn("text-xs", "text-muted-foreground")}>
+          <Text testID="watches-usage-today" class="text-xs text-muted-foreground">
             {t("watch.usage.today", {
               checks: formatNumber(today().checks), writes: formatNumber(today().rowWrites),
               share: percent(today().rowWrites / usage().freeTier.rowWritesPerDay),
@@ -392,7 +392,7 @@ function WatchList(props: { view: WatchView }) {
           {t("watch.restore")}
         </Button>
       </If>
-      <If when={props.view.watches.length > 0} else={<Text class={cn("text-xs", "px-1 text-muted-foreground")}>{t("watch.empty")}</Text>}>
+      <If when={props.view.watches.length > 0} else={<Text class="text-xs px-1 text-muted-foreground">{t("watch.empty")}</Text>}>
         <Each of={props.view.watches} key={(watch) => watch.id}>
           {(watch) => <WatchRow watch={watch()} />}
         </Each>
@@ -412,7 +412,7 @@ function WatchRow(props: { watch: WatchRowView }) {
         <Text class="text-sm font-medium text-foreground flex-1">{watch().title}</Text>
         <Badge variant={!watch().restoring && watch().state === "active" && (watch().health ?? "ok") === "ok" ? "success" : "warning"}>{health()}</Badge>
       </View>
-      <Text testID={`watch-${watch().id}-checked`} class={cn("text-xs", "text-muted-foreground")}>
+      <Text testID={`watch-${watch().id}-checked`} class="text-xs text-muted-foreground">
         {watch().lastCheckedAt === null
           ? t("watch.neverChecked")
           : t("watch.lastCheck", {
@@ -421,9 +421,9 @@ function WatchRow(props: { watch: WatchRowView }) {
           })}
       </Text>
       <If when={watch().nextCheckAt}>
-        {(next) => <Text class={cn("text-xs", "text-muted-foreground")}>{t("watch.nextCheck", { time: formatDate(next()) })}</Text>}
+        {(next) => <Text class="text-xs text-muted-foreground">{t("watch.nextCheck", { time: formatDate(next()) })}</Text>}
       </If>
-      <Text testID={`watch-${watch().id}-hits`} class={cn("text-xs", "text-muted-foreground")}>{tCount("watch.hits", watch().hitTurns)}</Text>
+      <Text testID={`watch-${watch().id}-hits`} class="text-xs text-muted-foreground">{tCount("watch.hits", watch().hitTurns)}</Text>
       <View class="flex-row gap-2">
         <If
           when={watch().state === "active"}

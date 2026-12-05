@@ -9,7 +9,7 @@ import {
   settingsToolset,
 } from "../../store.ts";
 import { PageIntro, Row, Section, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
-import { Alert, AlertDescription, AlertTitle, Badge, type BadgeVariant, Button, Field, FieldDescription, FieldLabel, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Select, Spinner, Switch, Textarea, cn } from "../../ui/index.ts";
+import { Alert, AlertDescription, AlertTitle, Badge, type BadgeVariant, Button, Field, FieldDescription, FieldLabel, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Select, Spinner, Switch, Textarea } from "../../ui/index.ts";
 
 /** StatusGlyphs (DESIGN.md §17): only a toolset that needs the person (warning) or cannot run (danger) is coloured. */
 const LIFECYCLE_BADGE = {
@@ -519,7 +519,7 @@ export function McpPanel() {
         when={hostReady()}
         else={
           <PageIntro text={t("mcp.description")}>
-            <Text class={cn("text-xs", "text-muted-foreground")}>{t("settings.wait")}</Text>
+            <Text class="text-xs text-muted-foreground">{t("settings.wait")}</Text>
           </PageIntro>
         }
       >

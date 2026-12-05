@@ -3,7 +3,7 @@ import { signal, Text, View } from "nsh";
 import { boardView, closeRoomSheet, roomSheet, saveRoom, type RoomSheet } from "../../store.ts";
 import { ROOM_ANNOUNCEMENT_MAX, ROOM_MEMBERS_MAX, ROOM_NAME_MAX } from "../../../../src/bridge/domains/room.ts";
 import { createCommand } from "../conversation/command.ts";
-import { Button, Checkbox, Dialog, DialogFooter, DialogHeader, DialogTitle, Field, FieldDescription, FieldLabel, Input, Textarea, cn } from "../../ui/index.ts";
+import { Button, Checkbox, Dialog, DialogFooter, DialogHeader, DialogTitle, Field, FieldDescription, FieldLabel, Input, Textarea } from "../../ui/index.ts";
 
 /** The New Room and Edit Room dialog (#2713), keyed by its sheet: each opening starts from the sheet's draft. */
 export function RoomDialog() {
@@ -88,11 +88,11 @@ function RoomForm(props: { entry: RoomSheet }) {
         </If>
       </Field>
       <If when={invalid()}>
-        {(message) => <Text testID="room-dialog-invalid" class={cn("text-xs", "text-muted-foreground")}>{message()}</Text>}
+        {(message) => <Text testID="room-dialog-invalid" class="text-xs text-muted-foreground">{message()}</Text>}
       </If>
       <If when={command.error()}>
         <View role="alert" testID="room-dialog-error">
-          <Text class={cn("text-xs", "text-destructive")}>{command.error()}</Text>
+          <Text class="text-xs text-destructive">{command.error()}</Text>
         </View>
       </If>
       <DialogFooter>

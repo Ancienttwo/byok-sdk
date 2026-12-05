@@ -3,7 +3,7 @@ import { t } from "../../i18n.ts";
 import { consumeNewThreadRequest, hostReady, newThreadRequests, openNewThread } from "../../store.ts";
 import { createCommand } from "../conversation/command.ts";
 import { threadErrorText } from "./copy.ts";
-import { Button, Input, cn } from "../../ui/index.ts";
+import { Button, Input } from "../../ui/index.ts";
 
 /** K8's limit of a thread title, in code points (ADR-057, `THREAD_TITLE_MAX_LENGTH`). */
 const TITLE_MAX = 80;
@@ -87,7 +87,7 @@ export function NewThread(props: { botId: string; archived: boolean }) {
       <If when={command.error()}>
         {(message) => (
           <View testID="thread-new-error" role="alert">
-            <Text class={cn("text-xs", "text-destructive")}>{message()}</Text>
+            <Text class="text-xs text-destructive">{message()}</Text>
           </View>
         )}
       </If>

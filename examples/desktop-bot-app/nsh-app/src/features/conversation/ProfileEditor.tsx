@@ -15,7 +15,7 @@ import { BotSkillsPicker } from "./BotSkillsPicker.tsx";
 import { BotToolsPanel } from "./BotToolsPanel.tsx";
 import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
 import { createCommand } from "./command.ts";
-import { Badge, Button, Dialog, DialogHeader, DialogTitle, Field, FieldLabel, Input, Select, type SelectOption, Spinner, Tabs, TabsList, TabsTrigger, Textarea, cn } from "../../ui/index.ts";
+import { Badge, Button, Dialog, DialogHeader, DialogTitle, Field, FieldLabel, Input, Select, type SelectOption, Spinner, Tabs, TabsList, TabsTrigger, Textarea } from "../../ui/index.ts";
 
 export interface ProfileEditorProps {
   initial: BotProfile;
@@ -290,7 +290,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
               </If>
             </View>
             <If when={props.creating}>
-              <Text class={cn("text-xs", "text-muted-foreground")}>{t("profile.startFromHint")}</Text>
+              <Text class="text-xs text-muted-foreground">{t("profile.startFromHint")}</Text>
             </If>
             <Field>
               <FieldLabel required>{t("profile.role")}</FieldLabel>
@@ -340,17 +340,17 @@ export function ProfileEditor(props: ProfileEditorProps) {
                     {t("common.checkAgain")}
                   </Button>
                 </View>
-                <Text class={cn("text-xs", "text-muted-foreground")}>{t("profile.agentHint")}</Text>
+                <Text class="text-xs text-muted-foreground">{t("profile.agentHint")}</Text>
                 <If when={device() === undefined && deviceFailure() === null}>
                   <View class="flex-row flex-wrap items-center gap-2" accessibilityState={{ busy: true }}>
                     <Spinner />
-                    <Text class={cn("text-xs", "text-muted-foreground")}>{t("settings.agentsLoading")}</Text>
+                    <Text class="text-xs text-muted-foreground">{t("settings.agentsLoading")}</Text>
                   </View>
                 </If>
                 <If when={deviceFailure()}>
                   {(message) => (
                     <View role="alert" testID="conv-profile-agents-error">
-                      <Text class={cn("text-xs", "text-destructive")}>{t("settings.agentsError", { error: message() })}</Text>
+                      <Text class="text-xs text-destructive">{t("settings.agentsError", { error: message() })}</Text>
                     </View>
                   )}
                 </If>
@@ -358,7 +358,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
                   {(notice) => (
                     <View testID="conv-profile-model-status" class="gap-1">
                       <View class="flex-row flex-wrap items-center gap-2">
-                        <Text class={cn("text-xs", "text-foreground")}>{notice().model.label}</Text>
+                        <Text class="text-xs text-foreground">{notice().model.label}</Text>
                         <Badge
                           testID="conv-profile-model-status-badge"
                           variant={notice().status.variant}
@@ -369,7 +369,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
                         </Badge>
                       </View>
                       <If when={notice().status.key === "signed-out"}>
-                        <Text testID="conv-profile-model-signin" class={cn("text-xs", "text-muted-foreground")}>
+                        <Text testID="conv-profile-model-signin" class="text-xs text-muted-foreground">
                           {signInNote(notice().model.runtime)}
                         </Text>
                       </If>
@@ -378,14 +378,14 @@ export function ProfileEditor(props: ProfileEditorProps) {
                 </If>
                 <If when={noneSelectable()}>
                   <View testID="conv-profile-no-agent" class="flex-row flex-wrap items-center gap-2">
-                    <Text class={cn("text-xs", "flex-1 text-muted-foreground")}>{t("profile.noAgent")}</Text>
+                    <Text class="text-xs flex-1 text-muted-foreground">{t("profile.noAgent")}</Text>
                     <Button testID="conv-profile-setup-pi" variant="outline" size="sm" onPress={() => leave(() => openSettings("agents/pi"))}>
                       {t("profile.setupPi")}
                     </Button>
                   </View>
                 </If>
                 <If when={selected() !== undefined && toolsOff()}>
-                  <Text testID="conv-profile-tools-off" class={cn("text-xs", "text-muted-foreground")}>{t("profile.toolsOff")}</Text>
+                  <Text testID="conv-profile-tools-off" class="text-xs text-muted-foreground">{t("profile.toolsOff")}</Text>
                 </If>
               </View>
             </Field>
@@ -432,7 +432,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
       <View testID="conv-profile-footer" class="gap-2 border-t border-border px-6 py-3">
         <If when={command.error() !== null && !confirmArchive()}>
           <View role="alert" testID="conv-profile-error">
-            <Text class={cn("text-xs", "text-destructive")}>{command.error()}</Text>
+            <Text class="text-xs text-destructive">{command.error()}</Text>
           </View>
         </If>
         <View class="flex-row flex-wrap items-center gap-2">
@@ -453,7 +453,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
                 </Button>
               }
             >
-              <Text testID="conv-profile-later" class={cn("text-xs", "flex-1 min-w-0 text-muted-foreground")}>{t("profile.later")}</Text>
+              <Text testID="conv-profile-later" class="text-xs flex-1 min-w-0 text-muted-foreground">{t("profile.later")}</Text>
             </If>
           </View>
           <Button testID="conv-profile-cancel" variant="secondary" disabled={command.busy()} onPress={close}>

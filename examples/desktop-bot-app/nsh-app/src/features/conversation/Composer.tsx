@@ -5,7 +5,7 @@ import { headerCommand, openThread, sendMessage, setComposerFocused, stopSelecte
 import { threadErrorText } from "../threads/copy.ts";
 import { matchThreads, threadQuery, type MentionTarget } from "../threads/mention.ts";
 import { createCommand } from "./command.ts";
-import { Badge, Button, Icon, InputGroup, InputGroupAddon, InputGroupTextarea, Item, ItemContent, ItemTitle, cn, trackOverlay } from "../../ui/index.ts";
+import { Badge, Button, Icon, InputGroup, InputGroupAddon, InputGroupTextarea, Item, ItemContent, ItemTitle, trackOverlay } from "../../ui/index.ts";
 
 export interface ComposerProps {
   botId: string;
@@ -239,14 +239,14 @@ export function Composer(props: ComposerProps) {
       </InputGroup>
       <If when={command.error()}>
         <View role="alert" testID="conv-composer-error" class="px-4">
-          <Text class={cn("text-xs", "text-destructive")}>{command.error()}</Text>
+          <Text class="text-xs text-destructive">{command.error()}</Text>
         </View>
       </If>
       <View accessibilityLiveRegion="polite">
         <If when={sentTo()}>
           {(to) => (
             <View testID="conv-composer-sent" class="flex-row items-center gap-1 px-4">
-              <Text class={cn("text-xs", "text-muted-foreground")}>{t("conversation.mention.sent", { thread: to().name })}</Text>
+              <Text class="text-xs text-muted-foreground">{t("conversation.mention.sent", { thread: to().name })}</Text>
               <Button
                 testID="conv-composer-sent-open"
                 variant="link"

@@ -39,8 +39,8 @@ export function AiNarrative(props: AiNarrativeProps) {
     >
       {/* A screen reader hears the label as the group's name, so the row is for the eye only. */}
       <View accessibilityElementsHidden class="flex-row items-center gap-1">
-        <Text class={cn("text-xs", "text-ai-narrative-rule")}>✦</Text>
-        <Text class={cn("text-xs", "font-semibold text-ai-narrative-foreground")}>{t("report.aiLabel")}</Text>
+        <Text class="text-xs text-ai-narrative-rule">✦</Text>
+        <Text class="text-xs font-semibold text-ai-narrative-foreground">{t("report.aiLabel")}</Text>
       </View>
       <If when={props.title}>
         {(title) => (

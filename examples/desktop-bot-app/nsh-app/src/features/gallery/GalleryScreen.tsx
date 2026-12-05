@@ -8,7 +8,7 @@ import { openAllowedExternalUrl } from "../../links.ts";
 import { previewHostState, setPreviewHostState, type HostGate } from "../../store.ts";
 import { HostStateScreen } from "../shell/HostStateScreen.tsx";
 import type { RecoveryCalls } from "../shell/RecoveryPanel.tsx";
-import { Alert, AlertDescription, AlertTitle, Avatar, Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Checkbox, Collapsible, CollapsibleTrigger, ContextMenu, ContextMenuItem, ContextMenuSeparator, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Field, FieldDescription, FieldError, FieldLabel, HoverCard, Icon, Input, InputGroup, InputGroupAddon, InputGroupTextarea, Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSeparator, ItemTitle, Kbd, Label, Popover, Progress, RadioGroup, RadioGroupItem, Select, Separator, Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, Sidebar, SidebarContent, SidebarGroup, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, Skeleton, Spinner, Switch, Tabs, TabsList, TabsTrigger, Textarea, type ToastNotify, Toggle, ToggleGroup, Tooltip, cn } from "../../ui/index.ts";
+import { Alert, AlertDescription, AlertTitle, Avatar, Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Checkbox, Collapsible, CollapsibleTrigger, ContextMenu, ContextMenuItem, ContextMenuSeparator, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Field, FieldDescription, FieldError, FieldLabel, HoverCard, Icon, Input, InputGroup, InputGroupAddon, InputGroupTextarea, Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSeparator, ItemTitle, Kbd, Label, Popover, Progress, RadioGroup, RadioGroupItem, Select, Separator, Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, Sidebar, SidebarContent, SidebarGroup, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, Skeleton, Spinner, Switch, Tabs, TabsList, TabsTrigger, Textarea, type ToastNotify, Toggle, ToggleGroup, Tooltip } from "../../ui/index.ts";
 import { Bubble, LinkText } from "../../components/index.ts";
 
 const BLOCKED_EXTERNAL_URL = "https://evil.example/phish";
@@ -166,7 +166,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
             <Badge variant="destructive" accessibilityLabel={t("gallery.danger")}>×{t("gallery.danger")}</Badge>
           </View>
           <View class="flex-row flex-wrap items-center gap-2">
-            <Text class={cn("text-xs", "font-medium text-muted-foreground")}>{t("gallery.hostPreview")}</Text>
+            <Text class="text-xs font-medium text-muted-foreground">{t("gallery.hostPreview")}</Text>
             <Button
               testID="host-preview-starting"
               size="sm"
@@ -325,7 +325,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
               <FieldDescription>{t("gallery.secretDescription")}</FieldDescription>
             </If>
           </Field>
-          <Text testID="secret-status" class={cn("text-xs", "text-muted-foreground")}>
+          <Text testID="secret-status" class="text-xs text-muted-foreground">
             {t("gallery.secretStatus", { status: secretStatus()() })}
           </Text>
         </CardContent>
@@ -385,7 +385,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
               </TabsList>
             </Tabs>
           </View>
-          <Text testID="tab-selection-label" class={cn("text-xs", "text-muted-foreground")}>
+          <Text testID="tab-selection-label" class="text-xs text-muted-foreground">
             {t("gallery.selection", { tab: t(`gallery.tab.${activeTab()}`), runtime: selectedRuntime() ?? t("gallery.none") })}
           </Text>
           <Card size="xs">
@@ -399,7 +399,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
               }
             >
               <View class="gap-2 border-t border-border pt-2">
-              <Text class={cn("text-xs", "text-foreground")}>
+              <Text class="text-xs text-foreground">
                 {t("gallery.invariantsDetail")}
               </Text>
               </View>
@@ -592,7 +592,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
                 <RadioGroupItem value="comfortable" label={t("gallery.density.comfortable")} />
                 <RadioGroupItem value="spacious" label={t("gallery.density.spacious")} disabled />
               </RadioGroup>
-              <Progress value={0.66} label={t("gallery.progress")} valueText="66%" />
+              <Progress value={66} label={t("gallery.progress")} valueText="66%" />
               <View class="flex-row items-center gap-2">
                 <Avatar name="Ada" class="size-6" />
                 <Avatar name="Grace Hopper" />
@@ -692,8 +692,8 @@ export function GalleryScreen(props: GalleryScreenProps) {
                 }
               >
                 <View class="gap-1">
-                  <Text class={cn("text-xs", "font-medium text-popover-foreground")}>{t("gallery.inspector")}</Text>
-                  <Text class={cn("text-xs", "text-muted-foreground")}>{t("gallery.inspectorDescription")}</Text>
+                  <Text class="text-xs font-medium text-popover-foreground">{t("gallery.inspector")}</Text>
+                  <Text class="text-xs text-muted-foreground">{t("gallery.inspectorDescription")}</Text>
                 </View>
               </Popover>
             </Tooltip>
@@ -735,13 +735,13 @@ export function GalleryScreen(props: GalleryScreenProps) {
             >
               {t("gallery.blockedLink")}
             </Button>
-            <Text testID="link-status" class={cn("text-xs", "text-muted-foreground")}>
+            <Text testID="link-status" class="text-xs text-muted-foreground">
               {t("gallery.linkStatus", { status: linkStatus()() })}
             </Text>
           </View>
         </CardContent>
         <CardFooter>
-          <Text class={cn("text-xs", "text-muted-foreground")}>
+          <Text class="text-xs text-muted-foreground">
             {t("gallery.capabilities", { item: t(`gallery.menu.${menuSelection()}`) })}
           </Text>
         </CardFooter>

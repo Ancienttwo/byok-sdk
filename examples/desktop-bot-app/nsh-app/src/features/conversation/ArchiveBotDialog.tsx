@@ -1,6 +1,6 @@
 import { t } from "../../i18n.ts";
 import { cleanup, Text, View, type ViewRef } from "nsh";
-import { Button, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, cn } from "../../ui/index.ts";
+import { Button, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../ui/index.ts";
 
 export interface ArchiveBotDialogProps {
   /** Test ids are `<idPrefix>-dialog`, `-keep`, `-confirm` and `-error`. */
@@ -41,7 +41,7 @@ export function ArchiveBotDialog(props: ArchiveBotDialogProps) {
       </DialogHeader>
       <If when={props.error}>
         <View role="alert" testID={`${props.idPrefix}-error`}>
-          <Text class={cn("text-xs", "text-destructive")}>{props.error}</Text>
+          <Text class="text-xs text-destructive">{props.error}</Text>
         </View>
       </If>
       <DialogFooter>

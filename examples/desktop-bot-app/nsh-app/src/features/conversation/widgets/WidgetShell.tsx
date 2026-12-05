@@ -40,14 +40,14 @@ function Frame(props: { item: HostItem; onExpand: ExpandPanel; body: (expand: (t
           </Text>
         </View>
         <View class="h-4">
-          <Text class={cn("text-xs", "text-muted-foreground truncate")}>{frame().meta}</Text>
+          <Text class="text-xs text-muted-foreground truncate">{frame().meta}</Text>
         </View>
       </CardHeader>
       {props.body(expand)}
       <View class="gap-1.5">
         <Separator />
         <View class="h-6 flex-row items-center gap-2">
-          <Text testID={`widget-${props.item.id}-source`} class={cn("text-xs", "flex-1 text-muted-foreground truncate")}>
+          <Text testID={`widget-${props.item.id}-source`} class="text-xs flex-1 text-muted-foreground truncate">
             {frame().source}
           </Text>
           <Button

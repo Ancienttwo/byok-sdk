@@ -4,7 +4,7 @@ import type { ThreadGroup, ThreadSummary } from "../../../../src/host/threads/pr
 import { openThread, resolvedOpen, setResolvedOpen } from "../../store.ts";
 import { detailText, statusText, threadBotName, threadLabel, threadName } from "./copy.ts";
 import { ProgressCount, StatusGlyph } from "./StatusGlyph.tsx";
-import { Collapsible, CollapsibleTrigger, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, cn } from "../../ui/index.ts";
+import { Collapsible, CollapsibleTrigger, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "../../ui/index.ts";
 
 export interface ThreadListProps {
   /** The Host's groups, in its order; a group is present only with threads. */
@@ -32,7 +32,7 @@ export function ThreadList(props: ThreadListProps) {
             when={group().status === "resolved"}
             else={
               <View testID={`${props.testID}-${group().status}`} class="gap-1">
-                <Text role="header" accessibilityLevel={2} class={cn("text-xs", "px-3 font-semibold text-muted-foreground")}>
+                <Text role="header" accessibilityLevel={2} class="text-xs px-3 font-semibold text-muted-foreground">
                   {`${statusText(group().status)} · ${formatNumber(group().total)}`}
                 </Text>
                 <GroupRows group={group()} list={props} />
@@ -63,7 +63,7 @@ function GroupRows(props: { group: ThreadGroup; list: ThreadListProps }) {
         {(thread) => <ThreadRow thread={thread()} list={props.list} />}
       </Each>
       <If when={more() > 0}>
-        <Text class={cn("text-xs", "px-3 py-1 text-muted-foreground")}>{t("threads.more", { count: formatNumber(more()) })}</Text>
+        <Text class="text-xs px-3 py-1 text-muted-foreground">{t("threads.more", { count: formatNumber(more()) })}</Text>
       </If>
     </View>
   );
@@ -93,8 +93,13 @@ function ThreadRow(props: { thread: ThreadSummary; list: ThreadListProps }) {
           <ItemDescription>{rowDescription(props.thread, props.list.withBot)}</ItemDescription>
         </If>
       </ItemContent>
-      <ItemActions>{props.thread.progress === undefined ? undefined
-        : <ProgressCount progress={props.thread.progress} testID={`thread-row-${props.thread.id}-progress`} />}</ItemActions>
+      <If when={props.thread.progress}>
+        {(progress) => (
+          <ItemActions>
+            <ProgressCount progress={progress()} testID={`thread-row-${props.thread.id}-progress`} />
+          </ItemActions>
+        )}
+      </If>
     </Item>
   );
 }

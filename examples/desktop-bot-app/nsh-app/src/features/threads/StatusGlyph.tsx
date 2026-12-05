@@ -1,7 +1,6 @@
 import { Text, View } from "nsh";
 import type { ThreadStatus, ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { progressText, STATUS_GLYPHS } from "./copy.ts";
-import { cn } from "../../ui/index.ts";
 import { WorkingDots } from "../../components/index.ts";
 
 /**
@@ -26,7 +25,7 @@ export function StatusGlyph(props: { status: ThreadStatus; testID?: string }) {
 export function ProgressCount(props: { progress: ThreadSummary["progress"]; testID?: string }) {
   return (
     <If when={props.progress !== undefined}>
-      <Text testID={props.testID} accessibilityElementsHidden class={cn("text-xs", "shrink-0 tabular-nums text-muted-foreground")}>
+      <Text testID={props.testID} accessibilityElementsHidden class="text-xs shrink-0 tabular-nums text-muted-foreground">
         {progressText(props.progress!)}
       </Text>
     </If>

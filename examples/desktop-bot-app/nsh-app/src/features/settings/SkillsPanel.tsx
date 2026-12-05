@@ -113,7 +113,7 @@ function SkillRow(props: {
         <View class="flex-1 min-w-40 gap-0.5">
           <Text class="text-sm font-medium text-foreground">{skillName(props.skill)}</Text>
           <View selectable>
-            <Text class={cn("text-xs", "text-muted-foreground")}>{sourceLine(props.skill)}</Text>
+            <Text class="text-xs text-muted-foreground">{sourceLine(props.skill)}</Text>
           </View>
           <Text class={cn("text-xs", blocked() ? "text-destructive" : "text-muted-foreground")}>{usageLine(props.skill)}</Text>
         </View>
@@ -186,7 +186,7 @@ function AddDraft(props: Pick<SkillsPanelProps, "running" | "onAddIdChange" | "o
   return (
     <Card size="sm" testID="skills-add-draft" class="gap-3">
       <View selectable>
-        <Text class={cn("text-xs", "text-muted-foreground")}>{t("skills.folder", { path: props.draft.path })}</Text>
+        <Text class="text-xs text-muted-foreground">{t("skills.folder", { path: props.draft.path })}</Text>
       </View>
       <Field>
         <FieldLabel>{t("skills.id")}</FieldLabel>

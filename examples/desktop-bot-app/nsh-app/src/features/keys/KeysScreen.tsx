@@ -29,7 +29,7 @@ import {
 import { bridge, submitChange } from "../../bridge.ts";
 import { boardView, shellStart, startShell } from "../../store.ts";
 import { Section } from "../settings/SettingsLayout.tsx";
-import { Badge, Button, Card, Checkbox, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Field, FieldError, FieldLabel, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Select, Spinner, Textarea, type ToastNotify, cn } from "../../ui/index.ts";
+import { Badge, Button, Card, Checkbox, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Field, FieldError, FieldLabel, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Select, Spinner, Textarea, type ToastNotify } from "../../ui/index.ts";
 
 const CHOICE_KEYS: Readonly<Record<string, string>> = {
   "custom": "keys.choice.custom",
@@ -96,7 +96,7 @@ function RefusalBanner(props: { testID: string; refusal: Refusal }) {
     >
       <View class="flex-row items-center gap-2">
         <Badge variant="destructive" accessibilityLabel={t("keys.refused")}>!{t("keys.refused")}</Badge>
-        <Text class={cn("text-xs", "text-destructive flex-1")}>{text()}</Text>
+        <Text class="text-xs text-destructive flex-1">{text()}</Text>
       </View>
     </View>
   );
@@ -125,16 +125,16 @@ function ReceiptCard(props: { status: ProviderStatus }) {
         </Badge>
       </View>
       <View class="flex-row flex-wrap gap-x-6 gap-y-1">
-        <Text class={cn("text-xs", "font-mono text-muted-foreground")}>
+        <Text class="text-xs font-mono text-muted-foreground">
           {t("keys.storedProfile", { ref: props.status.profile_ref })}
         </Text>
-        <Text class={cn("text-xs", "text-muted-foreground")}>
+        <Text class="text-xs text-muted-foreground">
           {t("keys.storedProvider", { provider: props.status.provider_kind })}
         </Text>
-        <Text class={cn("text-xs", "font-mono text-muted-foreground")}>
+        <Text class="text-xs font-mono text-muted-foreground">
           {t("keys.storedModel", { model: props.status.model })}
         </Text>
-        <Text class={cn("text-xs", "font-mono text-muted-foreground")}>
+        <Text class="text-xs font-mono text-muted-foreground">
           {t("keys.storedRevision", { revision: props.status.profile_revision })}
         </Text>
       </View>
@@ -563,7 +563,7 @@ export function KeysScreen(props: KeysScreenProps) {
                                     {status().secret_configured ? "✓" : status().auth_mode === "none" ? "–" : "▲"}
                                     {keyLabel()}
                                   </Badge>
-</ItemActions>
+                                </ItemActions>
                               </Item>
                               <If when={status().configuration_pending}>
                                 <View class="flex-row px-3 pb-1">
@@ -584,7 +584,7 @@ export function KeysScreen(props: KeysScreenProps) {
           {/* Host-Projected Bot Models */}
           <View class="gap-1.5">
             <View testID="keys-models-header" class="flex-row items-center justify-between gap-2 px-4">
-              <Text role="header" accessibilityLevel={2} class={cn("text-xs", "flex-1 min-w-0 font-semibold text-muted-foreground")}>
+              <Text role="header" accessibilityLevel={2} class="text-xs flex-1 min-w-0 font-semibold text-muted-foreground">
                 {t("keys.models")}
               </Text>
               <Button
@@ -642,7 +642,7 @@ export function KeysScreen(props: KeysScreenProps) {
                 )}
               </If>
             </Card>
-            <Text class={cn("text-xs", "px-4 text-muted-foreground")}>{t("keys.modelsDescription")}</Text>
+            <Text class="text-xs px-4 text-muted-foreground">{t("keys.modelsDescription")}</Text>
           </View>
         </View>
 
@@ -650,7 +650,7 @@ export function KeysScreen(props: KeysScreenProps) {
           {/* Model Route Configuration Form */}
           <View class="gap-1">
             <Text role="header" accessibilityLevel={2} class="text-lg font-semibold text-foreground">{formTitle()}</Text>
-            <Text class={cn("text-xs", "text-muted-foreground")}>{t("keys.formDescription")}</Text>
+            <Text class="text-xs text-muted-foreground">{t("keys.formDescription")}</Text>
           </View>
           <Card size="sm" class="gap-3">
             <Each of={visibleFields()} key={(field) => field.field}>
@@ -669,7 +669,7 @@ export function KeysScreen(props: KeysScreenProps) {
             </Each>
           </Card>
           <View class="flex-row flex-wrap items-center justify-between gap-3">
-            <Text class={cn("text-xs", "flex-1 min-w-40 text-muted-foreground")}>
+            <Text class="text-xs flex-1 min-w-40 text-muted-foreground">
               {view().secret_configured ? t("keys.secretRetained") : t("keys.secretNew")}
             </Text>
             <Button

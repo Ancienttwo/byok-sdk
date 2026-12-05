@@ -4,7 +4,7 @@ import type { InlineApproval } from "../../../../src/host/conversation/view.ts";
 import { claimApprovalFocus, detailsShown, selectedBot, setDetailsShown, workingCard } from "../../store.ts";
 import { approvalDecisionControl } from "../activity/decision.ts";
 import { stepKind } from "./steps.ts";
-import { Button, Card, Collapsible, CollapsibleTrigger, cn } from "../../ui/index.ts";
+import { Button, Card, Collapsible, CollapsibleTrigger } from "../../ui/index.ts";
 
 export interface ApprovalCardProps {
   /** The working row's current task id: read at each press, it changes when K8 runs the Turn again. */
@@ -64,19 +64,19 @@ export function ApprovalCard(props: ApprovalCardProps) {
           <View class="gap-1 pl-6">
           <View class="gap-0.5" selectable>
             <If when={props.approval().summary}>
-              {(summary) => <Text class={cn("text-xs", "font-mono text-foreground")}>{summary()}</Text>}
+              {(summary) => <Text class="text-xs font-mono text-foreground">{summary()}</Text>}
             </If>
             <If when={props.deviceId()}>
-              {(device) => <Text class={cn("text-xs", "text-muted-foreground")}>{t("conversation.approval.device", { id: device() })}</Text>}
+              {(device) => <Text class="text-xs text-muted-foreground">{t("conversation.approval.device", { id: device() })}</Text>}
             </If>
-            <Text class={cn("text-xs", "text-muted-foreground")}>{t("conversation.approval.task", { id: props.taskId() })}</Text>
+            <Text class="text-xs text-muted-foreground">{t("conversation.approval.task", { id: props.taskId() })}</Text>
           </View>
           </View>
         </Collapsible>
         <If when={decision.error()}>
           {(error) => (
             <View testID={`${testID()}-error`} role="alert">
-              <Text class={cn("text-xs", "text-destructive")}>{error()}</Text>
+              <Text class="text-xs text-destructive">{error()}</Text>
             </View>
           )}
         </If>

@@ -10,7 +10,7 @@ import {
   type RuntimeStatusKey,
 } from "./runtimeStatus.ts";
 import { Row, Section, TechnicalDetails } from "./SettingsLayout.tsx";
-import { Alert, AlertDescription, AlertTitle, type AlertVariant, Badge, type BadgeVariant, Button, cn } from "../../ui/index.ts";
+import { Alert, AlertDescription, AlertTitle, type AlertVariant, Badge, type BadgeVariant, Button } from "../../ui/index.ts";
 
 type DoctorStatus = DeviceView["doctor"]["worst"];
 type DoctorCheck = DeviceView["doctor"]["checks"][number];
@@ -201,7 +201,7 @@ export function DevicePanel(props: { device: DeviceView }) {
         <Section
           testID="settings-checks"
           title={t("device.doctorTitle")}
-          trailing={<Text class={cn("text-xs", "text-muted-foreground")}>{t("device.checked", { at: formatDate(props.device.doctor.generatedAt) })}</Text>}
+          trailing={<Text class="text-xs text-muted-foreground">{t("device.checked", { at: formatDate(props.device.doctor.generatedAt) })}</Text>}
         >
           <Row testID="settings-doctor-summary">
             <Text class="w-4 text-sm text-muted-foreground" accessibilityElementsHidden>{summaryTone().symbol}</Text>

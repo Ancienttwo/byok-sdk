@@ -46,7 +46,7 @@ export function DataView(props: { tables: () => readonly DataTableModel[] }) {
       <Each of={props.tables()} key="index">
         {(table) => (
           <View class="gap-1">
-            <Text role="header" accessibilityLevel={3} class={cn("text-xs", "font-semibold text-foreground")}>{table().title}</Text>
+            <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-foreground">{table().title}</Text>
             <DataTable table={table()} />
           </View>
         )}

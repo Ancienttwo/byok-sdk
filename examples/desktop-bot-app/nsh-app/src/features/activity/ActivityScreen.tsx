@@ -17,7 +17,7 @@ import { botTasks, type BotTask } from "./tasks.ts";
 import { SuggestedGroup } from "./AutonomySection.tsx";
 import { ScheduledGroup } from "./ScheduledGroup.tsx";
 import { WatchesSection } from "./WatchesSection.tsx";
-import { Button, Card, Empty, EmptyHeader, EmptyTitle, Spinner, cn } from "../../ui/index.ts";
+import { Button, Card, Empty, EmptyHeader, EmptyTitle, Spinner } from "../../ui/index.ts";
 
 /**
  * The Activity section of the right panel's Profile tab (DESIGN.md §17, §23): the selected Bot's tasks from the store's one `activity.cards` load —
@@ -28,7 +28,7 @@ import { Button, Card, Empty, EmptyHeader, EmptyTitle, Spinner, cn } from "../..
 export function ActivityScreen() {
   return (
     <View testID="activity-section" class="gap-4">
-      <If when={selectedBot()} else={<Text class={cn("text-xs", "text-muted-foreground")}>{t("shell.noBot")}</Text>}>
+      <If when={selectedBot()} else={<Text class="text-xs text-muted-foreground">{t("shell.noBot")}</Text>}>
         <View class="gap-4">
           <SelectedBotActivity />
           <ScheduledGroup />
@@ -90,7 +90,7 @@ function SelectedBotActivity() {
 /** A small section heading over a group (Main board): Needs you, Tasks, Device. */
 function GroupHeading(props: { children: string }) {
   return (
-    <Text role="header" accessibilityLevel={3} class={cn("text-xs", "px-1 font-semibold text-muted-foreground")}>
+    <Text role="header" accessibilityLevel={3} class="text-xs px-1 font-semibold text-muted-foreground">
       {props.children}
     </Text>
   );
@@ -170,7 +170,7 @@ function DeviceSummary() {
           <Text class="text-sm font-medium text-foreground">
             {boardView()?.deviceName ?? t("shell.device.title")}
           </Text>
-          <Text testID="activity-device-status" class={cn("text-xs", "text-muted-foreground")}>
+          <Text testID="activity-device-status" class="text-xs text-muted-foreground">
             {status()}
           </Text>
         </View>

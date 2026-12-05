@@ -4,7 +4,7 @@ import type { ActivityCard } from "../../../../src/host/activity/cards.ts";
 import { cardExpanded, setCardExpanded } from "../../store.ts";
 import { approvalDecisionControl } from "./decision.ts";
 import { taskMeta, taskStatus, taskTitle, type BotTask } from "./tasks.ts";
-import { Badge, type BadgeVariant, Button, Card, Collapsible, CollapsibleTrigger, cn, showAlertDialog, type AlertDialogOptions } from "../../ui/index.ts";
+import { Badge, type BadgeVariant, Button, Card, Collapsible, CollapsibleTrigger, showAlertDialog, type AlertDialogOptions } from "../../ui/index.ts";
 
 type Timeline = NonNullable<ActivityCard["timeline"]>;
 type TimelineItem = Timeline["items"][number];
@@ -84,7 +84,7 @@ function ApprovalRow(props: { taskId: string; item: () => ApprovalItem }) {
         <Text class="text-sm text-foreground">{title()}</Text>
         <Badge testID={`${testID()}-status`} variant={status().variant} accessibilityLabel={t(`activity.status.${props.item().status}`)}>{status().symbol}{t(`activity.status.${props.item().status}`)}</Badge>
         <If when={props.item().resolvedBy}>
-          {(by) => <Text class={cn("text-xs", "text-muted-foreground")}>{t("activity.resolvedBy", { name: by() })}</Text>}
+          {(by) => <Text class="text-xs text-muted-foreground">{t("activity.resolvedBy", { name: by() })}</Text>}
         </If>
       </View>
       <If when={props.item().status === "pending"}>
@@ -92,7 +92,7 @@ function ApprovalRow(props: { taskId: string; item: () => ApprovalItem }) {
           when={props.item().approvalId !== undefined}
           else={
             <View testID={`${testID()}-no-id`} role="alert">
-              <Text class={cn("text-xs", "text-destructive")}>
+              <Text class="text-xs text-destructive">
                 {t("activity.noApprovalId")}
               </Text>
             </View>
@@ -126,7 +126,7 @@ function ApprovalRow(props: { taskId: string; item: () => ApprovalItem }) {
       <If when={decision.error()}>
         {(error) => (
           <View testID={`${testID()}-error`} role="alert">
-            <Text class={cn("text-xs", "text-destructive")}>{error()}</Text>
+            <Text class="text-xs text-destructive">{error()}</Text>
           </View>
         )}
       </If>
@@ -147,7 +147,7 @@ export function NeedsYouCard(props: { task: () => BotTask }) {
           <Text role="header" accessibilityLevel={3} class="text-sm font-medium text-foreground flex-1">
             {tCount("activity.needs.pending", card().summary.pendingApprovals)}
           </Text>
-          <Text class={cn("text-xs", "text-muted-foreground")}>{taskTitle(props.task())}</Text>
+          <Text class="text-xs text-muted-foreground">{taskTitle(props.task())}</Text>
         </View>
         <Each of={pending()} key={(item) => String(item.firstRevision)}>
           {(item) => <ApprovalRow taskId={taskId()} item={item} />}
@@ -175,7 +175,7 @@ export function TaskCard(props: { task: () => BotTask }) {
             <Text role="header" accessibilityLevel={3} class="text-sm font-medium text-foreground">
               {taskTitle(props.task())}
             </Text>
-            <Text testID={`activity-card-${taskId()}-meta`} class={cn("text-xs", "text-muted-foreground tabular-nums")}>
+            <Text testID={`activity-card-${taskId()}-meta`} class="text-xs text-muted-foreground tabular-nums">
               {taskMeta(props.task())}
             </Text>
           </View>
@@ -185,8 +185,8 @@ export function TaskCard(props: { task: () => BotTask }) {
             accessibilityLabel={status().label}
             class="flex-row items-center gap-1"
           >
-            <Text class={`${"text-xs"} font-semibold ${status().tone}`}>{status().symbol}</Text>
-            <Text class={cn("text-xs", "text-muted-foreground")}>{status().label}</Text>
+            <Text class={`text-xs font-semibold ${status().tone}`}>{status().symbol}</Text>
+            <Text class="text-xs text-muted-foreground">{status().label}</Text>
           </View>
         </View>
         <Card size="xs">
@@ -197,7 +197,7 @@ export function TaskCard(props: { task: () => BotTask }) {
             <View class="gap-2 border-t border-border pt-2">
             <If
               when={card().timeline}
-              else={<Text class={cn("text-xs", "text-muted-foreground")}>{t("activity.noTimeline")}</Text>}
+              else={<Text class="text-xs text-muted-foreground">{t("activity.noTimeline")}</Text>}
             >
               {(timeline) => (
                 <View class="gap-1.5">
@@ -209,14 +209,14 @@ export function TaskCard(props: { task: () => BotTask }) {
                   >
                     <Each of={timeline().items} key={itemKey}>
                       {(item) => (
-                        <Text testID={`activity-item-${taskId()}-${item().kind}`} class={cn("text-xs", "text-foreground")}>
+                        <Text testID={`activity-item-${taskId()}-${item().kind}`} class="text-xs text-foreground">
                           {itemText(item())}
                         </Text>
                       )}
                     </Each>
                   </View>
                   <If when={lostEvents(timeline()) > 0}>
-                    <Text class={cn("text-xs", "text-muted-foreground")}>
+                    <Text class="text-xs text-muted-foreground">
                       {t("activity.lostEvents", { count: formatNumber(lostEvents(timeline())) })}
                     </Text>
                   </If>

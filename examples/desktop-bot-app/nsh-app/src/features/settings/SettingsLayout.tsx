@@ -12,7 +12,7 @@ import { Card, Collapsible, CollapsibleTrigger, cn } from "../../ui/index.ts";
 export function PageIntro(props: { text?: string; testID?: string; children?: JSX.Element }) {
   return (
     <View testID={props.testID} class="flex-row flex-wrap items-center gap-3">
-      <Text class={cn("text-xs", "flex-1 min-w-48 text-muted-foreground")}>{props.text ?? ""}</Text>
+      <Text class="text-xs flex-1 min-w-48 text-muted-foreground">{props.text ?? ""}</Text>
       <View class="flex-row flex-wrap items-center gap-2">{props.children}</View>
     </View>
   );
@@ -67,7 +67,7 @@ export function Section(props: {
         <SettingsGroup>{props.children}</SettingsGroup>
       )}
       <Each of={props.help ?? []} key="index">
-        {(line) => <Text class={cn("text-xs", "text-muted-foreground")}>{line()}</Text>}
+        {(line) => <Text class="text-xs text-muted-foreground">{line()}</Text>}
       </Each>
     </View>
   );
@@ -94,7 +94,7 @@ export function Row(props: {
         <View class="flex-1 min-w-40 gap-0.5">
           <Text class="text-sm text-foreground">{props.label ?? ""}</Text>
           <If when={Boolean(props.description)}>
-            <Text class={cn("text-xs", "text-muted-foreground")}>{props.description ?? ""}</Text>
+            <Text class="text-xs text-muted-foreground">{props.description ?? ""}</Text>
           </If>
         </View>
       </If>
@@ -113,13 +113,13 @@ export interface DetailFact {
 export function FactLine(props: DetailFact) {
   return (
     <View class="flex-row gap-3" accessible accessibilityLabel={t("common.fact", { label: props.label, value: props.value })}>
-      <Text class={cn("text-xs", "basis-1/3 min-w-0 text-muted-foreground")}>{props.label}</Text>
+      <Text class="text-xs basis-1/3 min-w-0 text-muted-foreground">{props.label}</Text>
       <If
         when={props.mono}
-        else={<Text class={cn("text-xs", "flex-1 min-w-0 text-foreground")}>{props.value}</Text>}
+        else={<Text class="text-xs flex-1 min-w-0 text-foreground">{props.value}</Text>}
       >
         <View selectable class="flex-1 min-w-0">
-          <Text class={cn("text-xs", "font-mono text-foreground")}>{props.value}</Text>
+          <Text class="text-xs font-mono text-foreground">{props.value}</Text>
         </View>
       </If>
     </View>

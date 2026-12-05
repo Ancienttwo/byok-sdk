@@ -27,7 +27,7 @@ import {
 } from "../../store.ts";
 import { RoomList } from "../rooms/RoomList.tsx";
 import { ColumnHeader } from "./ColumnHeader.tsx";
-import { Avatar, Badge, Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSeparator, Icon, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, cn } from "../../ui/index.ts";
+import { Avatar, Badge, Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSeparator, Icon, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "../../ui/index.ts";
 import { HostStateBadge } from "../../components/index.ts";
 
 type RowGlyph = { symbol: string; tone: string; label: string };
@@ -130,7 +130,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
             onChange={(e) => setBotQuery(e.value)}
           />
         </View>
-        <Text class={cn("text-xs", "font-mono text-muted-foreground")}>{shortcutLabel("mod+f")}</Text>
+        <Text class="text-xs font-mono text-muted-foreground">{shortcutLabel("mod+f")}</Text>
       </View>
       <View class="px-2">
         <Item
@@ -156,10 +156,10 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
                 {formatNumber(needsYou())}
               </Badge>
             </If>
-</ItemActions>
+          </ItemActions>
         </Item>
       </View>
-      <Text role="header" accessibilityLevel={2} class={cn("text-xs", "px-4 pt-2 pb-1 font-semibold text-muted-foreground")}>
+      <Text role="header" accessibilityLevel={2} class="text-xs px-4 pt-2 pb-1 font-semibold text-muted-foreground">
         {t("shell.bots")}
       </Text>
       <List
@@ -171,7 +171,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
         each={bots()}
         keyExtractor={(bot) => bot.id}
         estimatedItemSize={52}
-        empty={<Text class={cn("text-xs", "px-2 py-2 text-muted-foreground")}>{emptyText()}</Text>}
+        empty={<Text class="text-xs px-2 py-2 text-muted-foreground">{emptyText()}</Text>}
       >
         {(bot) => (
           <Item
@@ -186,22 +186,23 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
             <ItemContent class="gap-0.5">
               <ItemTitle>{bot().name}</ItemTitle>
               <If when={botPreviewText(bot())}>
-                <ItemDescription>{
-              <If when={rowGlyph(bot())}>
-                {(glyph) => (
-                  <View testID={`conv-bot-${bot().id}-state`} accessible accessibilityLabel={glyph().label}>
-                    <Text class={`${"text-xs"} font-semibold ${glyph().tone}`}>{glyph().symbol}</Text>
-                  </View>
-                )}
-              </If>
-            }{botPreviewText(bot())}</ItemDescription>
+                <ItemDescription>
+                  <If when={rowGlyph(bot())}>
+                    {(glyph) => (
+                      <View testID={`conv-bot-${bot().id}-state`} accessible accessibilityLabel={glyph().label}>
+                        <Text class={`text-xs font-semibold ${glyph().tone}`}>{glyph().symbol}</Text>
+                      </View>
+                    )}
+                  </If>
+                  {botPreviewText(bot())}
+                </ItemDescription>
               </If>
             </ItemContent>
             <ItemActions>
               <View class="items-end gap-0.5">
                 <If when={botPreviewTime(bot())}>
                   {(time) => (
-                    <Text testID={`conv-bot-${bot().id}-time`} class={cn("text-xs", "text-muted-foreground")}>
+                    <Text testID={`conv-bot-${bot().id}-time`} class="text-xs text-muted-foreground">
                       {time()}
                     </Text>
                   )}
@@ -217,7 +218,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
                   </Badge>
                 </If>
               </View>
-</ItemActions>
+            </ItemActions>
           </Item>
         )}
       </List>

@@ -12,10 +12,9 @@ export type TabsListVariant = "default" | "line" | "chips";
 interface TabsState {
   value: () => string | undefined;
   select: (value: string) => void;
-  variant: () => TabsListVariant;
 }
 
-const TabsContext = context<TabsState>({ value: () => undefined, select: () => {}, variant: () => "default" });
+const TabsContext = context<TabsState>({ value: () => undefined, select: () => {} });
 const ListVariant = context<() => TabsListVariant>(() => "default");
 
 export interface TabsProps {
@@ -29,7 +28,7 @@ export interface TabsProps {
 export function Tabs(props: TabsProps) {
   return (
     <TabsContext.Provider
-      value={{ value: () => props.value, select: (value) => props.onValueChange(value), variant: () => "default" }}
+      value={{ value: () => props.value, select: (value) => props.onValueChange(value) }}
     >
       <View class={cn("gap-2", props.class)}>{props.children}</View>
     </TabsContext.Provider>

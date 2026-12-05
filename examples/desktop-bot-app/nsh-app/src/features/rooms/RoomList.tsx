@@ -2,7 +2,7 @@ import { formatListTime, t, tCount } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import { hostReady, openRoom, openRoomSheet, roomList, selectedRoomId } from "../../store.ts";
 import { RoomDialog } from "./RoomDialog.tsx";
-import { Button, Icon, Item, ItemActions, ItemContent, ItemMedia, ItemTitle, cn } from "../../ui/index.ts";
+import { Button, Icon, Item, ItemActions, ItemContent, ItemMedia, ItemTitle } from "../../ui/index.ts";
 
 /**
  * The sidebar's Rooms (#2713): group channels of Bots, under the Bot list, the most recently active first. `+` opens
@@ -13,7 +13,7 @@ export function RoomList() {
   return (
     <View testID="room-list" role="navigation" accessibilityLabel={t("rooms.title")} class="shrink-0 max-h-60 pb-2">
       <View class="flex-row items-center justify-between gap-2 pl-4 pr-3 pt-2 pb-1">
-        <Text role="header" accessibilityLevel={2} class={cn("text-xs", "font-semibold text-muted-foreground")}>
+        <Text role="header" accessibilityLevel={2} class="text-xs font-semibold text-muted-foreground">
           {t("rooms.title")}
         </Text>
         <Button
@@ -28,7 +28,7 @@ export function RoomList() {
         </Button>
       </View>
       <View role="list" accessibilityLabel={t("rooms.title")} class="px-2 gap-0.5">
-        <If when={rooms().length > 0} else={<Text class={cn("text-xs", "px-2 py-1 text-muted-foreground")}>{t("rooms.empty")}</Text>}>
+        <If when={rooms().length > 0} else={<Text class="text-xs px-2 py-1 text-muted-foreground">{t("rooms.empty")}</Text>}>
           <Each of={rooms()} key={(room) => room.id}>
             {(room) => (
               <Item
@@ -45,9 +45,9 @@ export function RoomList() {
                 </ItemContent>
                 <ItemActions>
                   <If when={room().at}>
-                    {(at) => <Text class={cn("text-xs", "text-muted-foreground")}>{formatListTime(at())}</Text>}
+                    {(at) => <Text class="text-xs text-muted-foreground">{formatListTime(at())}</Text>}
                   </If>
-</ItemActions>
+                </ItemActions>
               </Item>
             )}
           </Each>

@@ -29,7 +29,7 @@ export function ThreadCard(props: { thread: ThreadSummary; testID: string }) {
           </Text>
           <ProgressCount progress={props.thread.progress} testID={`${props.testID}-progress`} />
         </View>
-        <Text class={cn("text-xs", "pl-6 text-muted-foreground truncate")}>
+        <Text class="text-xs pl-6 text-muted-foreground truncate">
           {statusLine(props.thread)}
         </Text>
       </Card>

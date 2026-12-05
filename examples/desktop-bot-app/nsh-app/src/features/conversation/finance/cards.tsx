@@ -41,7 +41,7 @@ export function MetricCompareCard(props: CardProps<"metric_compare">) {
   };
   return (
     <View class="gap-2">
-      <Text class={cn("text-xs", "text-muted-foreground")}>{heading()}</Text>
+      <Text class="text-xs text-muted-foreground">{heading()}</Text>
       <View class="flex-row flex-wrap gap-2">
         {metrics().map((metric) => {
           const { unit, previous } = snapshot();
@@ -58,13 +58,13 @@ export function MetricCompareCard(props: CardProps<"metric_compare">) {
           const period = previous ? periodText(previous, props.locale) : labels().columns.previous;
           return (
             <Card size="xs" variant="muted" class="min-w-32 flex-1 items-start gap-1">
-              <Text class={cn("text-xs", "text-muted-foreground")}>{metric.label}</Text>
+              <Text class="text-xs text-muted-foreground">{metric.label}</Text>
               <Text accessibilityLabel={noValueLabel(figure)} class="text-lg font-semibold text-foreground tabular-nums">
                 {figure}
               </Text>
               <Text
                 accessibilityLabel={earlier === NO_VALUE ? labels().labelled(period, noValueLabel(earlier)!) : undefined}
-                class={cn("text-xs", "text-muted-foreground tabular-nums")}
+                class="text-xs text-muted-foreground tabular-nums"
               >
                 {labels().labelled(period, earlier)}
               </Text>
@@ -88,7 +88,7 @@ export function ShareholdingCard(props: CardProps<"shareholding">) {
   };
   return (
     <View class="gap-2">
-      <Text class={cn("text-xs", "text-muted-foreground tabular-nums")}>{summary()}</Text>
+      <Text class="text-xs text-muted-foreground tabular-nums">{summary()}</Text>
       <View role="list" class="gap-1">
         {props.item.snapshot.holders.map((holder) => (
           <View class="flex-row items-center gap-3 border-b border-border pb-1">
@@ -96,7 +96,7 @@ export function ShareholdingCard(props: CardProps<"shareholding">) {
             <Text class="w-16 shrink-0 text-right text-sm tabular-nums text-foreground">
               {percentText(holder.heldPercent, props.locale)}
             </Text>
-            <Text class={cn("text-xs", "w-20 shrink-0 text-right tabular-nums text-muted-foreground")}>
+            <Text class="text-xs w-20 shrink-0 text-right tabular-nums text-muted-foreground">
               {countText(holder.heldShares, props.locale)}
             </Text>
           </View>
@@ -133,11 +133,11 @@ export function EventTimelineCard(
         {props.item.snapshot.events.slice(0, PREVIEW_EVENTS).map((event, index) => (
           <View testID={`finance-event-${index}`} class="items-start gap-1 border-b border-border pb-2">
             <View class="flex-row items-center gap-2">
-              <Text class={cn("text-xs", "tabular-nums text-muted-foreground")}>{event.date}</Text>
+              <Text class="text-xs tabular-nums text-muted-foreground">{event.date}</Text>
               <Badge variant="secondary">{labels().events[event.type]}</Badge>
             </View>
             <Text class="text-sm font-medium text-foreground">{event.title}</Text>
-            {event.terms === undefined ? null : <Text class={cn("text-xs", "text-muted-foreground")}>{event.terms}</Text>}
+            {event.terms === undefined ? null : <Text class="text-xs text-muted-foreground">{event.terms}</Text>}
             {event.link === undefined ? null : <LinkRow link={event.link} allowedOrigins={props.allowedOrigins} />}
           </View>
         ))}
@@ -185,7 +185,7 @@ export function ChangeListCard(props: CardProps<"change_list">) {
           <View class="flex-row items-center gap-3">
             <View class="min-w-0 flex-1">
               <Text class="text-sm font-medium text-foreground">{entry.code}</Text>
-              <Text class={cn("text-xs", "text-muted-foreground truncate")}>{entry.name}</Text>
+              <Text class="text-xs text-muted-foreground truncate">{entry.name}</Text>
             </View>
             {/* The slot keeps its width without a sparkline, so the changes stay aligned. */}
             <View class="h-6 w-20 shrink-0">
@@ -198,7 +198,7 @@ export function ChangeListCard(props: CardProps<"change_list">) {
               class="w-24 shrink-0 text-right text-sm"
             />
           </View>
-          <Text class={cn("text-xs", "text-muted-foreground")}>{entry.note}</Text>
+          <Text class="text-xs text-muted-foreground">{entry.note}</Text>
         </View>
       ))}
     </View>

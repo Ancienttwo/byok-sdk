@@ -22,7 +22,7 @@ import { dataTables, type DataTableModel } from "./data.ts";
 import { DataView } from "./DataTable.tsx";
 import { WidgetBody } from "./WidgetBody.tsx";
 import { UnsupportedCard, WidgetShell, type ExpandPanel } from "./WidgetShell.tsx";
-import { Button, Card, Collapsible, CollapsibleTrigger, Icon, Sheet, SheetContent, SheetHeader, SheetTitle, Tabs, TabsList, TabsTrigger, cn } from "../../../ui/index.ts";
+import { Button, Card, Collapsible, CollapsibleTrigger, Icon, Sheet, SheetContent, SheetHeader, SheetTitle, Tabs, TabsList, TabsTrigger } from "../../../ui/index.ts";
 import { type PriceConvention } from "../../../components/index.ts";
 
 type ShownItem = FinanceItem | DrawnItem;
@@ -141,7 +141,7 @@ export function WidgetDetails(props: WidgetDetailsProps) {
           {frame().title}
         </Text>
         <If when={frame().meta !== ""}>
-          <Text class={cn("text-xs", "text-muted-foreground")}>{frame().meta}</Text>
+          <Text class="text-xs text-muted-foreground">{frame().meta}</Text>
         </If>
       </View>
       <Tabs value={props.tab} onValueChange={(value) => props.onTabChange(value as PanelTab)}>
@@ -184,7 +184,7 @@ export function WidgetDetails(props: WidgetDetailsProps) {
         >
           <View class="gap-2 border-t border-border pt-2">
           <Each of={technicalDetails(props.item)}>
-            {(line) => <Text class={cn("text-xs", "font-mono text-muted-foreground")}>{line()}</Text>}
+            {(line) => <Text class="text-xs font-mono text-muted-foreground">{line()}</Text>}
           </Each>
           </View>
         </Collapsible>
@@ -278,7 +278,7 @@ export function WidgetDetailPane(props: { item: PanelItem }) {
       onFocusOut={() => noteWidgetDetailFocus(false)}
     >
       <View class="flex-row items-center justify-between gap-2">
-        <Text role="header" accessibilityLevel={2} class={cn("text-xs", "font-semibold text-muted-foreground")}>
+        <Text role="header" accessibilityLevel={2} class="text-xs font-semibold text-muted-foreground">
           {panelTitle(props.item)}
         </Text>
         <Button
