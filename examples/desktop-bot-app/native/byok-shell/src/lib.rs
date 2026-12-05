@@ -33,7 +33,7 @@ pub use custody::{
 };
 pub use env::{FOREIGN_RUNTIME_VARIABLES, filter_env_pairs, filtered_host_env};
 pub use host::{HostSupervisor, HostSupervisorConfig, StateHintCoalescer};
-pub use macos_tcc_clone::stage_macos_packaged_host;
+pub use macos_tcc_clone::{macos_staged_host_matches_source, stage_macos_packaged_host};
 pub use maintenance::{
     CustodyGuard, DEFAULT_CUSTODY_QUIT_WAIT, HandoverState, MaintenanceBusyError, MaintenanceGuard,
     MaintenanceLock, QuitOutcome,

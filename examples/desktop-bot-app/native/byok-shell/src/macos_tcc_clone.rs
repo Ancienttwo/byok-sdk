@@ -41,6 +41,23 @@ pub fn stage_macos_packaged_host(
     }
 }
 
+/// Verifies that a staged macOS Host clone matches the code signature and CDHash of its source
+/// packaged Host binary. On non-macOS platforms, compares paths directly.
+pub fn macos_staged_host_matches_source(staged_bin: &Path, source_bin: &Path) -> bool {
+    #[cfg(not(target_os = "macos"))]
+    {
+        staged_bin == source_bin
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let Ok(expected_cdhash) = read_cdhash(source_bin) else {
+            return false;
+        };
+        verify_codesign_and_cdhash(staged_bin, &expected_cdhash).is_ok()
+    }
+}
+
 #[cfg(target_os = "macos")]
 struct StagingGuard(Option<PathBuf>);
 
@@ -449,6 +466,18 @@ mod tests {
                 .exists(),
             "v2 clone should be pruned once no process holds open files"
         );
+    }
+
+    #[test]
+    fn staged_host_matches_source_checks_cdhash_and_rejects_drift() {
+        let root = TempDir::new("matches-source");
+        let data_dir = root.path().join("data");
+        let bin_v1 = stage_signed_host_fixture(&root.path().join("pkg-v1"), "io.byok.test.match.v1", "asset-v1");
+        let bin_v2 = stage_signed_host_fixture(&root.path().join("pkg-v2"), "io.byok.test.match.v2", "asset-v2");
+        let staged_v1 = stage_macos_packaged_host(&bin_v1, Some(&data_dir)).expect("stage v1");
+
+        assert!(macos_staged_host_matches_source(&staged_v1, &bin_v1));
+        assert!(!macos_staged_host_matches_source(&staged_v1, &bin_v2));
     }
 
     #[test]

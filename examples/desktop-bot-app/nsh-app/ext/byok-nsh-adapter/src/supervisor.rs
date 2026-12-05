@@ -348,7 +348,11 @@ pub(crate) fn resolve_host_command_spec(data_dir: Option<&Path>) -> Result<HostC
             if candidate.is_file() {
                 let staged = byok_shell::stage_macos_packaged_host(&candidate, data_dir)
                     .map_err(|err| JsError::Error(err.to_string()).with_code("host_exited"))?;
-                return Ok(HostCommandSpec::packaged_host(staged));
+                let mut spec = HostCommandSpec::packaged_host(staged);
+                if spec.program != candidate {
+                    spec = spec.with_source_program(candidate);
+                }
+                return Ok(spec);
             }
         }
     }
