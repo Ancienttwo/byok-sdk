@@ -47,7 +47,7 @@ checks the running model's image support before delivery.
 <!-- generated:capability-matrix:start -->
 | Capability | Wire field | agy | Claude | Codex | dsh | Grok | Cursor | OpenCode | Pi | Pi (`durableLane`) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Qualified version (PR CI) | — | `1.5.22` | `2.1.336` | `0.174.0` | `0.2.2-rc.1` | `1.0.100` | `unqualified (fake-CLI)` | `2.3.0` | `1.8.0` | `1.8.0` |
+| Qualified version (PR CI) | — | `1.5.25` | `2.1.336` | `0.174.0` | `0.2.2-rc.1` | `1.0.100` | `unqualified (fake-CLI)` | `2.3.0` | `1.8.0` | `1.8.0` |
 | Resume a known native session | `resume` | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | Redirect the active turn | `steer` | yes | no | yes | yes | no | no | no | yes | no |
 | Image input declared by descriptor | `images` | no | no | no | no | no | no | no | yes | no |

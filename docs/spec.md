@@ -1749,7 +1749,7 @@ copy before consulting PATH. AGY and Grok provide vendor upgrade instructions.
 Pi is distributed with the SDK.
 
 Claude Code, Codex and Antigravity are qualified at `2.1.336`, `0.174.0`
-and `1.5.22`, respectively. `check:version-authority` maps SDK adapter pins
+and `1.5.25`, respectively. `check:version-authority` maps SDK adapter pins
 explicitly to entries in the vendored OAR `.github/runtime-versions.json`.
 For each mapped entry marked `accepted` or `minimum`, the SDK qualified
 version must be at least the OAR version. This lets SDK qualification follow
