@@ -11,7 +11,7 @@ export const FINANCE_FIXTURES = [
   "price without open", "price without high", "price without low", "price without volume",
   "new metrics in a single period", "peers without currency", "per-share values without a unit", "mixed currencies in a table",
   "six relative series", "new event types and optional terms", "watchlist row without a sparkline",
-  "same date with distinct period types",
+  "same date with distinct period types", "price_trend with bollinger and macd",
 ] as const;
 
 export function financeFixture(name: string): FinanceItem {

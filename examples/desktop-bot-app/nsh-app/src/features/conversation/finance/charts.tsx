@@ -1,5 +1,6 @@
 import { Text, View } from "nsh";
-import { Bar, Grid, Line, Plot, PlotAxis, Rule } from "nsh/base/plot";
+import { Bar, Grid, Line, Plot, PlotAxis } from "nsh/base/plot";
+import { KLine, type KLineIndicator, type KLineOverlay } from "nsh-kline";
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
 import type { FinanceSnapshotMap } from "../../../../../src/widgets/spec.ts";
 import { noValueLabel } from "../noValue.ts";
@@ -7,7 +8,7 @@ import { currencyText, metricFigure, percentText, periodText, priceText, rebased
 import { formatFigure } from "./format.ts";
 import { LABELS } from "./labels.ts";
 import { cn } from "../../../ui/index.ts";
-import { type PriceConvention, type PriceDirection, priceClass } from "../../../components/index.ts";
+import { type PriceConvention, type PriceDirection, priceClass, priceMarkClass } from "../../../components/index.ts";
 
 type ChartProps<K extends keyof FinanceSnapshotMap> = {
   snapshot: FinanceSnapshotMap[K];
@@ -127,68 +128,30 @@ export function PriceChart(props: ChartProps<"price_chart">) {
   );
 }
 
-const DIRECTIONS = ["up", "down", "flat"] as const satisfies readonly PriceDirection[];
-
 /**
- * Close, moving averages and each day's range from low to high, colored by the day's move. A day without open, high or
- * low draws only its close (ADR-053 D7.4); a day without volume has no volume bar.
+ * Candles, volume and the indicators that the Bot chose, drawn by nsh-kline from the snapshot's OHLCV (ADR-061). A day
+ * without open, high or low draws only its close (ADR-053 D7.4); a day without volume has no volume bar.
  */
-export function PriceTrendChart(props: ChartProps<"price_trend">) {
-  const labels = () => LABELS[props.locale];
-  const rows = () =>
-    props.snapshot.bars.map(({ open, high, low, close }) => {
-      const move: PriceDirection | null =
-        open === null || high === null || low === null ? null : close > open ? "up" : close < open ? "down" : "flat";
-      const range = (direction: PriceDirection) => (move === direction ? { high, low } : { high: null, low: null });
-      return {
-        close,
-        upHigh: range("up").high,
-        upLow: range("up").low,
-        downHigh: range("down").high,
-        downLow: range("down").low,
-        flatHigh: range("flat").high,
-        flatLow: range("flat").low,
-      };
-    });
-  const last = () => props.snapshot.bars.length - 1;
+export function PriceTrendChart(props: ChartProps<"price_trend"> & { overlay?: KLineOverlay; indicator?: KLineIndicator }) {
+  const mark = (direction: PriceDirection) => priceMarkClass(direction, props.locale, props.convention);
   return (
-    <View class="gap-2">
+    <View class="gap-1">
       <Caption text={props.snapshot.currency} />
-      <Legend
-        entries={[
-          { label: labels().columns.close, color: 0 },
-          ...props.snapshot.movingAverages.map(({ window }, index) => ({ label: labels().movingAverage(String(window)), color: index + 1 })),
-        ]}
-      />
-      <Plot
-        data={rows()}
-        xScale={{ type: "linear", domain: [0, last()] }}
-        interactive={false}
-        accessibilityLabel={props.label}
-        class="mr-14 mb-6 h-36"
-      >
-        <Grid ticks={4} class="stroke-border" />
-        {DIRECTIONS.map((direction) => (
-          <Rule
-            value={`${direction}High` as const}
-            base={`${direction}Low` as const}
-            class={priceClass(direction, props.locale, props.convention)}
-          />
-        ))}
-        <Line y="close" curve="linear" class="stroke-chart-1 stroke-2" />
-        {props.snapshot.movingAverages.map(({ values }, index) => <GappedLine values={values} color={index + 1} />)}
-        <PlotAxis placement="right" ticks={4} format={(value) => priceText(value, props.locale)} labelClass={tick("pl-2")} />
-        <DateAxis dates={props.snapshot.bars.map((bar) => bar.date)} />
-      </Plot>
-      <Plot
+      <KLine
         data={props.snapshot.bars}
-        xScale={{ type: "band", paddingInner: 0.2 }}
-        interactive={false}
-        accessibilityLabel={`${props.label} · ${labels().columns.volume}`}
-        class="mr-14 h-10"
-      >
-        <Bar value="volume" class="fill-muted-foreground/40" />
-      </Plot>
+        overlay={props.overlay ?? "ma"}
+        indicator={props.indicator ?? "none"}
+        upClass={mark("up")}
+        downClass={mark("down")}
+        flatClass={mark("flat")}
+        seriesClasses={SERIES.map((_, index) => stroke(index))}
+        gridClass="stroke-border"
+        crosshairClass="stroke-muted-foreground"
+        labelClass={tick()}
+        tagClass="rounded-sm bg-muted px-1"
+        accessibilityLabel={props.label}
+        class="h-88"
+      />
     </View>
   );
 }

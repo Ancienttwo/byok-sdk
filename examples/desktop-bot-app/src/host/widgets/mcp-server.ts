@@ -45,7 +45,7 @@ export async function runWidgetMcpServer(args: readonly string[]): Promise<numbe
       serverInfo: { name: WIDGET_TOOLSET_ID, version: '1' },
       tools: [{
         name: RENDER_WIDGET_TOOL,
-        description: `Shows a widget to the user in this conversation. For data components that take snapshotRef, props carry no asOf or figures (only optional title, code, size, layout); only metric_compare takes props.metrics (${WIDGET_LIMITS.compareMetrics.min} to ${WIDGET_LIMITS.compareMetrics.max} unique metric ids from the snapshot), and no other component accepts props.metrics. Returns its id and rev; pass the id as replaces to update that widget in place.`,
+        description: `Shows a widget to the user in this conversation. For data components that take snapshotRef, props carry no asOf or figures (only optional title, code, size, layout); only metric_compare takes props.metrics (${WIDGET_LIMITS.compareMetrics.min} to ${WIDGET_LIMITS.compareMetrics.max} unique metric ids from the snapshot), and no other component accepts props.metrics. price_trend also takes optional overlay (ma, ema, boll, none) and indicator (none, macd, rsi, kdj); the chart computes them from the bars. Never draw a chart in text (ASCII art, block characters, or a chart in a code block): when no data tool result can back a chart widget, show the figures as a markdown table instead. Returns its id and rev; pass the id as replaces to update that widget in place.`,
         inputSchema: WIDGET_CATALOG.inputSchema,
       }, {
         name: COMPOSE_REPORT_TOOL,

@@ -57,10 +57,9 @@ test("each finance component's Data table holds its snapshot's numbers", () => {
   expect(lines("w03")[3]).toBe(row("2022-12-31", "39.48B", "−1.24B"));
   expect(lines("financial_trend with a gap").slice(2)).toEqual([row("2021-12-31", "36.12B", "")]);
 
-  expect(lines("w04")[1]).toBe(row(C.date, C.open, C.high, C.low, C.close, C.volume, L.movingAverage("5"), L.movingAverage("20")));
+  // OHLCV only: the chart computes its indicators (ADR-061 D5).
+  expect(lines("w04")[1]).toBe(row(C.date, C.open, C.high, C.low, C.close, C.volume));
   expect(lines("w04")).toHaveLength(122);
-  expect([cell("w04", 0, 6), cell("w04", 0, 7), cell("w04", 18, 7)]).toEqual(["", "", ""]);
-  expect([cell("w04", 4, 6), cell("w04", 19, 7)].includes("")).toBe(false);
   expect(cell("price without open", 0, 1)).toBe("");
   expect(cell("price without volume", 0, 5)).toBe("");
 
@@ -126,7 +125,7 @@ test("a metric_table cell shows its own as-of date only when it differs from its
   expect(rows[5]).toBe(row("P/E (TTM)", "11.4×", "16.9×", "13.2×", ""));
 });
 
-test("the gap count of price_trend leaves out the moving averages' warm-up, and the other rules stay", () => {
+test("the gap count of price_trend counts its null open, high, low and volume, and the other rules stay", () => {
   const counts = (names: readonly string[]) => names.map((name) => financeMissingValues(financeFixture(name)));
   expect(counts(["w04", "price without open", "price without high", "price without low", "price without volume"])).toEqual([0, 1, 1, 1, 1]);
   expect(counts(["w06", "financial_trend with a gap", "w05"])).toEqual([3, 1, 0]);

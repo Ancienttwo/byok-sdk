@@ -48,7 +48,6 @@ interface FinanceLabels {
   readonly totalHolders: string;
   readonly freeFloat: string;
   readonly summary: string;
-  readonly movingAverage: (window: string) => string;
   /** A label with a currency or a marker after it. */
   readonly qualified: (label: string, qualifier: string) => string;
   /** A value after its label ("Previous: 1.2B"); a blank value leaves the label alone ("Previous:", ADR-056 O7). */
@@ -126,7 +125,6 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     totalHolders: "Total holders",
     freeFloat: "Free float",
     summary: "Summary",
-    movingAverage: (window) => `MA${window}`,
     qualified: (label, qualifier) => `${label} (${qualifier})`,
     labelled: (label, value) => `${label}: ${value}`.trimEnd(),
     cellAsOf: (date) => `as of ${date}`,
@@ -200,7 +198,6 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     totalHolders: "股东总数",
     freeFloat: "自由流通",
     summary: "摘要",
-    movingAverage: (window) => `${window}日均线`,
     qualified: (label, qualifier) => `${label}（${qualifier}）`,
     labelled: (label, value) => `${label}：${value}`,
     cellAsOf: (date) => `截至 ${date}`,
@@ -274,7 +271,6 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     totalHolders: "股東總數",
     freeFloat: "自由流通",
     summary: "摘要",
-    movingAverage: (window) => `${window}日均線`,
     qualified: (label, qualifier) => `${label}（${qualifier}）`,
     labelled: (label, value) => `${label}：${value}`,
     cellAsOf: (date) => `截至 ${date}`,

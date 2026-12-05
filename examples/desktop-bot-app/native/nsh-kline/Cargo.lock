@@ -712,6 +712,8 @@ name = "nsh-kline"
 version = "0.1.0"
 dependencies = [
  "nsh-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -129,6 +129,9 @@
   "dependencies": {
     "byok-nsh-adapter": {
       "path": "ext/byok-nsh-adapter"
+    },
+    "nsh-kline": {
+      "path": "../native/nsh-kline"
     }
   }
 }

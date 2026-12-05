@@ -16,7 +16,7 @@ export const FINANCE_BODY_HEIGHTS: Readonly<Record<FinanceComponent, string>> = 
   metric_compare: "h-36",
   statement_chart: "h-64",
   price_chart: "h-56",
-  price_trend: "h-72",
+  price_trend: "h-96",
   relative_trend: "h-60",
   financial_trend: "h-56",
   shareholding: "h-48",
@@ -48,7 +48,14 @@ export function FinanceBody(props: FinanceBodyProps) {
       return <PriceChart snapshot={props.item.snapshot} label={label()} locale={props.locale} />;
     case "price_trend":
       return (
-        <PriceTrendChart snapshot={props.item.snapshot} label={label()} locale={props.locale} convention={props.priceConvention} />
+        <PriceTrendChart
+          snapshot={props.item.snapshot}
+          overlay={props.item.props.overlay}
+          indicator={props.item.props.indicator}
+          label={label()}
+          locale={props.locale}
+          convention={props.priceConvention}
+        />
       );
     case "relative_trend":
       return (

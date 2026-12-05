@@ -4,8 +4,11 @@ import { GOLDEN } from "../../../../../src/widgets/fixtures.ts";
 import { RESOLVED_TOKENS } from "../../../ui/resolved-tokens.fixture.ts";
 import { mainThread } from "../../threads/testkit.ts";
 
-/** At 1200 pt the detail panel opens in the inspector column; below 1100 pt in a Sheet (#2702 D11). */
-const launch = (width = 1200) => open("./widgets.fixture.tsx", { platform: "macos", width, height: 900 });
+/**
+ * At 1200 pt the detail panel opens in the inspector column; below 1100 pt in a Sheet (#2702 D11). 1000 pt tall, so the
+ * tallest card (price_trend's K-line body, ADR-061) shows its footer under the fixture's buttons.
+ */
+const launch = (width = 1200) => open("./widgets.fixture.tsx", { platform: "macos", width, height: 1000 });
 
 /** A light theme color as `spanStyle` reports it. */
 const color = (name: "price-up" | "price-down") => RESOLVED_TOKENS.light[name];
@@ -133,7 +136,7 @@ describe("read-only widget cards (ADR-053)", () => {
     expect(showsRevision(app)).toBe(false);
     expect(await technicalDetails(app, "w6")).toEqual(["w6 · revision 1", "relative_trend · spec v1 · degraded"]);
 
-    // A moving average's warm-up nulls are not gaps (F2).
+    // Only the bars' null fields are gaps (F2).
     await show(app, "price without volume");
     expect(notice(app, "widget-w40", "Missing values: 1")).toBe(true);
   });

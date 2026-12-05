@@ -174,27 +174,22 @@ export function financeTables(item: FinanceItem, locale: RoleLocale): readonly D
         [{ label: columns.date }, { label: columns.close, numeric: true }],
         item.snapshot.points.map(([date, close]) => [date, priceText(close, locale)]),
       )];
-    case "price_trend": {
-      const { bars, movingAverages } = item.snapshot;
+    case "price_trend":
       return [table(
         titled(item.snapshot.currency),
         [
           { label: columns.date },
           ...[columns.open, columns.high, columns.low, columns.close, columns.volume].map((label) => ({ label, numeric: true })),
-          // Every moving average, so the table holds the chart's numbers (D7.9).
-          ...movingAverages.map(({ window }) => ({ label: labels.movingAverage(String(window)), numeric: true })),
         ],
-        bars.map((bar, index) => [
+        item.snapshot.bars.map((bar) => [
           bar.date,
           priceText(bar.open, locale),
           priceText(bar.high, locale),
           priceText(bar.low, locale),
           priceText(bar.close, locale),
           countText(bar.volume, locale),
-          ...movingAverages.map(({ values }) => priceText(values[index], locale)),
         ]),
       )];
-    }
     case "relative_trend": {
       const { dates, series } = item.snapshot;
       return [table(
@@ -273,7 +268,7 @@ export function financeTables(item: FinanceItem, locale: RoleLocale): readonly D
 
 /**
  * The gaps that make a finance item `degraded`, for its notice line (ADR-053 D7.2). A price_trend counts the null open,
- * high, low and volume fields; a moving average's warm-up nulls are not gaps.
+ * high, low and volume fields.
  */
 export function financeMissingValues(item: FinanceItem): number {
   const missing = (values: readonly (number | null)[]) => values.filter((value) => value === null).length;

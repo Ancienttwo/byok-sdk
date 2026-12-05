@@ -39,10 +39,17 @@ const DEFAULT_EXPECTED_CAPABILITIES = resolve(NSH_APP_DIR, 'capabilities.expecte
 const DEFAULT_BUILT_BUNDLE = resolve(NSH_APP_DIR, '.nsh/out/bundle.js');
 const DEFAULT_APP_CONFIG = resolve(NSH_APP_DIR, 'nsh.json');
 const DEFAULT_RUST_WORKSPACE = resolve(NSH_APP_DIR, '.nsh/rust');
-/** The app-owned Rust code linked into the release runner: the NSH adapter crate and the `byok-shell` it wraps. */
+/**
+ * This repo's own nshm crates (#2788). They follow the nshm `nsh-` naming but are app code built from this checkout,
+ * not NSH framework crates: the pinned-source rule skips them, and each ships its own LICENSE as it is published alone.
+ */
+export const OWN_NSHM_MANIFESTS = Object.freeze([resolve(DESKTOP_APP_DIR, 'native/nsh-kline/Cargo.toml')]);
+
+/** The app-owned Rust code linked into the release runner: the NSH adapter crate, the `byok-shell` it wraps and our nshms. */
 const DEFAULT_APP_RUST_SOURCES = [
   resolve(NSH_APP_DIR, 'ext/byok-nsh-adapter/src'),
   resolve(DESKTOP_APP_DIR, 'native/byok-shell/src'),
+  ...OWN_NSHM_MANIFESTS.map(manifest => join(dirname(manifest), 'src')),
 ];
 
 /**
@@ -197,8 +204,9 @@ export function verifyCargoMetadataNshProvenance(metadata, pin) {
     pkg.name.startsWith('nsh-app-')
     && typeof pkg.manifest_path === 'string'
     && /[/\\]\.nsh[/\\]rust[/\\]/.test(pkg.manifest_path);
+  const isOwnNshm = pkg => pkg.source === null && OWN_NSHM_MANIFESTS.includes(pkg.manifest_path);
   const nshPackages = metadata.packages.filter(
-    pkg => (pkg.name === 'nsh' || pkg.name.startsWith('nsh-')) && !isGeneratedRunnerCrate(pkg),
+    pkg => (pkg.name === 'nsh' || pkg.name.startsWith('nsh-')) && !isGeneratedRunnerCrate(pkg) && !isOwnNshm(pkg),
   );
   if (nshPackages.length === 0) {
     throw new Error('cargo metadata contains no nsh or nsh-* packages');
@@ -1174,8 +1182,11 @@ function packageShellAt({ bin, pin, project, target, out, receipt, icon }) {
   const metadata = readCargoMetadata(join(workspace, 'Cargo.toml'), { cargoBin: env.CARGO?.trim() || 'cargo', env, locked: true });
   verifyCargoMetadataNshProvenance(metadata, pin);
   const ownLicense = join(REPO_ROOT, 'LICENSE');
-  const localLicenses = new Map([join(project, 'ext/byok-nsh-adapter/Cargo.toml'), join(DESKTOP_APP_DIR, 'native/byok-shell/Cargo.toml')]
-    .map(manifest => [realpathSync(manifest), ownLicense]));
+  const localLicenses = new Map([
+    ...[join(project, 'ext/byok-nsh-adapter/Cargo.toml'), join(DESKTOP_APP_DIR, 'native/byok-shell/Cargo.toml')]
+      .map(manifest => [realpathSync(manifest), ownLicense]),
+    ...OWN_NSHM_MANIFESTS.map(manifest => [realpathSync(manifest), join(dirname(manifest), 'LICENSE')]),
+  ]);
   return rustLicenseInventory({ metadata, artifactIds: JSON.parse(readFileSync(receipt, 'utf8')), localLicenses,
     runnerManifest: join(workspace, `${target}-app`, 'Cargo.toml') });
 }
