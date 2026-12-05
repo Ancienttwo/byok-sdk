@@ -16,8 +16,8 @@ use nsh_core::{
 
 use crate::core::{
     self, Action, Bar, Candle, DateTickKind, Direction, Fling, Frame, GestureRecognizer, Indicator,
-    InputEvent, Key, LayoutOptions, Point as CorePoint, Readout, Sign, Viewport, bars_from_columns,
-    layout, readout,
+    InputEvent, Key, LayoutOptions, Point as CorePoint, Readout, Rect, Sign, Viewport,
+    bars_from_columns, layout, readout,
 };
 
 /// The bars shown when the data first arrives (fewer when the chart is narrow).
@@ -101,10 +101,17 @@ struct Ctx {
     viewport: Signal<Viewport>,
     /// Where the pointer or the finger shows the crosshair, in points.
     crosshair: Signal<Option<CorePoint>>,
-    /// A tap pins the crosshair and its figures on touch screens, where nothing hovers.
-    pinned: Signal<bool>,
+    /// Where a tap pinned the crosshair, on touch screens where nothing hovers. It stays when the finger lifts.
+    pinned: Signal<Option<CorePoint>>,
     plot_width: Signal<f32>,
     len: Memo<usize>,
+}
+
+impl Ctx {
+    /// Where the crosshair shows: under the pointer or finger, else where a tap pinned it.
+    fn at(self) -> Option<CorePoint> {
+        self.crosshair.get().or_else(|| self.pinned.get())
+    }
 }
 
 /// What the handlers keep between events.
@@ -140,11 +147,17 @@ pub fn KLine(props: KLineProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     let size = signal(Size::<Points>::default());
     let data = props.data;
     let bars = computed(move || bars_of(&data.get()));
-    let indicators = computed(move || indicators_of(props.overlay.get(), props.indicator.get()));
+    let indicators = computed(move || {
+        indicators_of(
+            props.overlay.get(),
+            props.indicator.get(),
+            props.volume.get(),
+        )
+    });
     let ctx = Ctx {
         viewport: signal(Viewport::default()),
         crosshair: signal(None),
-        pinned: signal(false),
+        pinned: signal(None),
         plot_width: signal(0.0),
         len: computed(move || bars.with(Vec::len)),
     };
@@ -187,24 +200,15 @@ pub fn KLine(props: KLineProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     });
 
     let hovered = computed(move || {
-        let point = ctx.crosshair.get()?;
+        let point = ctx.at()?;
         ctx.viewport
             .get()
             .bar_at(point.x, ctx.plot_width.get(), ctx.len.get())
     });
-    let shown = computed(move || {
-        hovered.get().or_else(|| {
-            if ctx.pinned.get() {
-                ctx.len.get().checked_sub(1)
-            } else {
-                None
-            }
-        })
-    });
-    let current = computed(move || shown.get().and_then(|i| frame.with(|f| readout(f, i))));
+    let current = computed(move || hovered.get().and_then(|i| frame.with(|f| readout(f, i))));
     // The legend shows the last session's values until the crosshair picks another.
     let legend_row = computed(move || {
-        let index = shown.get().or_else(|| ctx.len.get().checked_sub(1))?;
+        let index = hovered.get().or_else(|| ctx.len.get().checked_sub(1))?;
         frame.with(|f| readout(f, index))
     });
 
@@ -290,7 +294,12 @@ fn surface(input: Shared, ctx: Ctx) -> impl IntoElement {
                         for_focus: true,
                         ..Default::default()
                     },
-                    move |_| feed(&input, ctx, &[InputEvent::KeyDown(key)]),
+                    move |_| {
+                        if key == Key::Escape {
+                            ctx.pinned.set(None);
+                        }
+                        feed(&input, ctx, &[InputEvent::KeyDown(key)]);
+                    },
                 );
             }
         });
@@ -416,7 +425,7 @@ fn bars_of(rows: &Rows) -> Vec<Bar> {
     )
 }
 
-fn indicators_of(overlay: KLineOverlay, indicator: KLineIndicator) -> Vec<Indicator> {
+fn indicators_of(overlay: KLineOverlay, indicator: KLineIndicator, volume: bool) -> Vec<Indicator> {
     let mut all: Vec<Indicator> = match overlay {
         KLineOverlay::Ma => Indicator::default_ma().to_vec(),
         KLineOverlay::Ema => Indicator::default_ema().to_vec(),
@@ -428,6 +437,10 @@ fn indicators_of(overlay: KLineOverlay, indicator: KLineIndicator) -> Vec<Indica
         KLineIndicator::Rsi => all.extend(Indicator::default_rsi()),
         KLineIndicator::Kdj => all.push(Indicator::default_kdj()),
         KLineIndicator::None => {}
+    }
+    // The volume averages only with the volume pane: a VOL MA would turn the pane back on.
+    if volume {
+        all.extend(Indicator::default_vol_ma());
     }
     all
 }
@@ -492,7 +505,10 @@ fn apply(input: &Shared, ctx: Ctx, actions: &[Action]) {
             }
             Action::JumpStart => show_bar(ctx, 0),
             Action::JumpEnd => show_bar(ctx, n.saturating_sub(1)),
-            Action::Tap(_) => ctx.pinned.update(|p| *p = !*p),
+            // A tap pins the crosshair where it landed; a second tap lets it go.
+            Action::Tap(at) => ctx
+                .pinned
+                .update(|p| *p = if p.is_some() { None } else { Some(at) }),
         }
     }
 }
@@ -728,7 +744,7 @@ fn crosshair_layer(
                     .stroke_style_from_view(SvgPaint::CurrentColor)
                     .line_width(px(1.0))
                     .line_dash(&[px(4.0), px(3.0)]);
-                let (Some(at), Some(index)) = (ctx.crosshair.get(), hovered.get()) else {
+                let (Some(at), Some(index)) = (ctx.at(), hovered.get()) else {
                     return p;
                 };
                 let x = ctx
@@ -772,17 +788,20 @@ fn labels(frame: Memo<Frame>, class: Prop<Option<SharedString>>) -> impl IntoEle
             let panes = std::iter::once(&f.main)
                 .chain(f.volume.as_ref().map(|v| &v.pane))
                 .chain(f.indicator.as_ref().map(|i| &i.pane));
-            let last = f.last_price.as_ref().map(|l| l.y);
-            // A value label that the last price's label would cover gives way to it.
-            let clear = |y: f32| last.is_none_or(|l| (y - l).abs() >= 14.0);
+            // A label that would cross its pane's edge would run into the next pane's labels.
+            let inside = |rect: &Rect, y: f32| y - 7.0 >= rect.y && y + 7.0 <= rect.y + rect.height;
+            // The last price is labelled only while it lies within the price pane's range.
+            let last = f.last_price.as_ref().filter(|l| inside(&f.main.rect, l.y));
             let mut out: Vec<Label> = panes
                 .flat_map(|pane| {
-                    // A label that would cross its pane's edge would run into the next pane's labels.
-                    let (top, bottom) = (pane.rect.y, pane.rect.y + pane.rect.height);
+                    let rect = pane.rect;
+                    let is_main = std::ptr::eq(pane, &f.main);
+                    // A price label that the last price's label would cover gives way to it.
+                    let covered =
+                        move |y: f32| is_main && last.is_some_and(|l| (y - l.y).abs() < 14.0);
                     pane.ticks
                         .iter()
-                        .filter(move |t| t.y - 7.0 >= top && t.y + 7.0 <= bottom)
-                        .filter(|t| clear(t.y))
+                        .filter(move |t| inside(&rect, t.y) && !covered(t.y))
                         .map(move |t| Label {
                             x,
                             y: t.y - 7.0,
@@ -790,7 +809,7 @@ fn labels(frame: Memo<Frame>, class: Prop<Option<SharedString>>) -> impl IntoEle
                         })
                 })
                 .collect();
-            if let Some(last) = &f.last_price {
+            if let Some(last) = last {
                 out.push(Label {
                     x,
                     y: last.y - 7.0,
@@ -870,7 +889,15 @@ fn legend(
                 let values = r
                     .iter()
                     .flat_map(|r| r.indicators.iter())
-                    .filter_map(|v| Some(format!("{} {}", series_name(v.kind), number(v.value?))))
+                    .filter_map(|v| {
+                        let value = v.value?;
+                        // Volume averages read like the volume axis (9.46M), prices like prices.
+                        let text = match v.kind {
+                            core::SeriesKind::VolMa(_) => volume(value),
+                            _ => number(value),
+                        };
+                        Some(format!("{} {text}", series_name(v.kind)))
+                    })
                     .collect();
                 line(values)
             })
@@ -937,7 +964,7 @@ fn tags(
     label: Prop<Option<SharedString>>,
 ) -> impl IntoElement {
     let placed = computed(move || {
-        let (Some(at), Some(index)) = (ctx.crosshair.get(), hovered.get()) else {
+        let (Some(at), Some(index)) = (ctx.at(), hovered.get()) else {
             return Vec::new();
         };
         let x = ctx.viewport.get().index_to_x(index, ctx.plot_width.get());
