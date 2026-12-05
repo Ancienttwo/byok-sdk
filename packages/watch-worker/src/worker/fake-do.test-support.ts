@@ -154,9 +154,10 @@ export function harness(sources: readonly WatchSource[], start: number, envOverr
     }
     return instance;
   }
-  function state(): FakeState {
-    hub();
-    return states.get(hubName)!;
+  /** The storage of the hub with `name`, generation 1's by default. */
+  function state(name = hubName): FakeState {
+    hub(name);
+    return states.get(name)!;
   }
 
   async function request(method: string, path: string, options: HarnessRequest = {}): Promise<Response> {
@@ -184,16 +185,18 @@ export function harness(sources: readonly WatchSource[], start: number, envOverr
     respondWith(fn: typeof respond) { respond = fn; },
     put: (id: string, body: unknown) => call('PUT', `/v1/watches/${id}`, { key: ADMIN_KEY, body }),
     remove: (id: string) => call('DELETE', `/v1/watches/${id}`, { key: ADMIN_KEY }),
+    seal: (generation: number) => call('POST', '/v1/generation/seal', { key: ADMIN_KEY, body: { generation } }),
+    resume: (generation: number) => call('POST', '/v1/generation/resume', { key: ADMIN_KEY, body: { generation } }),
     status: () => call('GET', '/v1/status'),
     inbox: (after = 0) => call('GET', `/v1/inbox?after=${after}`),
     ack: (through: number) => call('POST', '/v1/inbox/ack', { body: { through } }),
-    /** Fires the pending alarm as workerd would: the clock moves to it (never back), then `alarm()` runs. */
-    async fire(): Promise<void> {
-      const at = state().alarm;
+    /** Fires the pending alarm of the hub with `name` as workerd would: the clock moves to it (never back), then `alarm()` runs. */
+    async fire(name = hubName): Promise<void> {
+      const at = state(name).alarm;
       if (at === null) throw new Error('no alarm is set');
       now = Math.max(now, at);
-      state().alarm = null;
-      await hub().alarm();
+      state(name).alarm = null;
+      await hub(name).alarm();
     },
     /** Rows written to `watches`, `inbox` and `meta` so far, as a fingerprint of storage. */
     dump(): string {

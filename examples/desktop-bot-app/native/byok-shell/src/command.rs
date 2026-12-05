@@ -60,8 +60,9 @@ impl HostCommandSpec {
         self
     }
 
-    /// Builds a sanitized `std::process::Command` with piped stdin/stdout and `CREATE_NO_WINDOW` on Windows.
-    pub fn build_command(&self, args: &[&str]) -> Command {
+    /// Builds a sanitized `std::process::Command` with piped stdio and `CREATE_NO_WINDOW` on Windows.
+    /// Spawn it only through [`spawn_command`], which forwards the piped stderr.
+    pub(crate) fn build_command(&self, args: &[&str]) -> Command {
         let mut env_pairs = filtered_host_env();
         for (extra_key, extra_val) in &self.extra_env {
             env_pairs.retain(|(existing, _)| !existing.eq_ignore_ascii_case(extra_key));
@@ -77,7 +78,7 @@ impl HostCommandSpec {
         }
         cmd.stdin(Stdio::piped());
         cmd.stdout(Stdio::piped());
-        cmd.stderr(Stdio::inherit());
+        cmd.stderr(Stdio::piped());
 
         #[cfg(target_os = "windows")]
         {
@@ -97,7 +98,23 @@ pub fn spawn_host_child(spec: &HostCommandSpec, args: &[&str]) -> std::io::Resul
             "Use the supervisor or command runner for a gated Host",
         ));
     }
-    spec.build_command(args).spawn()
+    spawn_command(&mut spec.build_command(args))
+}
+
+/// Spawns a Host child and copies its stderr to this process's stderr on a thread.
+///
+/// The Host never inherits this process's stderr: a Host descendant that outlives this
+/// process then holds only this pipe, not the parent's stderr pipe, which would otherwise
+/// never reach EOF (`nsh test` capturing `cargo test`, #2462).
+fn spawn_command(cmd: &mut Command) -> std::io::Result<Child> {
+    let mut child = cmd.spawn()?;
+    let mut stderr = child.stderr.take().expect("stderr is piped");
+    let _ = thread::Builder::new()
+        .name("byok-host-stderr".to_owned())
+        .spawn(move || {
+            let _ = std::io::copy(&mut stderr, &mut std::io::stderr());
+        });
+    Ok(child)
 }
 
 pub(crate) fn spawn_gated_host_child(
@@ -117,9 +134,7 @@ pub(crate) fn spawn_gated_host_child(
     if let Some(permit) = &permit {
         permit.bind_child(&mut command);
     }
-    let child = command
-        .spawn()
-        .map_err(|err| CommandError::Spawn(err.to_string()))?;
+    let child = spawn_command(&mut command).map_err(|err| CommandError::Spawn(err.to_string()))?;
     Ok((child, permit))
 }
 

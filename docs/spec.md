@@ -1119,14 +1119,17 @@ binding; the instance is named by the binding id and its `generation`.
   each with its `generation`), `POST /v1/inbox/ack { through }` and
   `GET /v1/status` (`inboxProtocol: 1`, `templateDigest`, daily counters and
   each watch's run status) are a fixed wire contract that does not change with
-  the template; changing them is a new contract version and a new ADR.
+  the template, and so are the two admin handoff routes
+  `POST /v1/generation/seal` and `POST /v1/generation/resume`
+  (`{ generation }` in, `{ generation, sealed, latestSeq, pending }` out);
+  changing them is a new contract version and a new ADR.
   `POST /v1/dry-run { config }` fetches and evaluates once and stores nothing.
   `GET /v1/doorbell` is a hibernating WebSocket that only carries
   `{ latestSeq }`; hits move only through the inbox read.
 - **Credentials.** The Host holds one credential, its inbox key, which it
   generates; the Worker stores only its SHA-256. The inbox key reaches only the
-  five routes above. Admin writes (`PUT` / `DELETE /v1/watches/<id>`) need the
-  admin key, which the `byok-cloudflare-custody` role generates and keeps; an
+  five routes above. Admin writes (`PUT` / `DELETE /v1/watches/<id>`) and the
+  handoff routes need the admin key, which the `byok-cloudflare-custody` role generates and keeps; an
   inbox key on an admin route is refused.
 
 The Host reads hits outbound only (`@byok-sdk/watch-worker/inbox`): it reads on
@@ -1150,9 +1153,31 @@ free of secrets. A connect that fails after its upload may have landed is
 other connect error created nothing. The Host keeps its pending binding record
 on `connect_incomplete` or when the role gave no receipt, shows that script
 name, and starts no second connect until the owner clears the record after
-deleting the Worker in the dashboard. A template upgrade drains the old inbox, deploys with the
-next `generation` (a new, empty hub), and rewrites every non-removed watch
-from the Host's ledger; Durable Object state is never migrated.
+deleting the Worker in the dashboard. A template upgrade hands one generation to the next in this
+order, and Durable Object state is never migrated:
+
+1. **Seal.** `sealWatchGeneration` seals the old generation: its hub deletes
+   its alarm, starts no check and so writes no hit. A check already reading
+   finishes and commits its hit first; the seal answers only after it, so the
+   `latestSeq` it reports is final. Sealing is idempotent.
+2. **Final drain.** The Host reads the old inbox until a page is empty,
+   committing each page before acknowledging it.
+3. **Switch.** `upgradeWatchTemplate` seals again and deploys the next
+   `generation` (a new, empty hub) only when the old one is sealed with no
+   unacknowledged hit; otherwise it refuses with `generation_not_drained`. The
+   Host writes the new generation into its binding record on the receipt.
+4. **Restore.** The role rewrites every non-removed watch from the Host's
+   ledger, and the Host starts a reader for the new generation at cursor 0.
+
+After the switch the old hub never checks again; it deletes its watch rows
+only when it is sealed with an empty inbox, and otherwise deletes nothing, so
+redeploying that generation recovers any unacknowledged hit. When the upload
+fails the Worker still serves the sealed, drained old generation: the role
+retries step 3 or calls `resumeWatchGeneration`, and the old generation
+checks again from its watches' due times. When the upload landed but its
+answer was lost, resuming the old generation fails with `generation_mismatch`
+and retrying step 3 uploads again and returns the receipt. A generation route
+changes the hub only when the Worker serves exactly the generation it names.
 
 Usage disclaimer, shown on the connect card, on every create and update card
 and under the watches heading: usage is estimated from Cloudflare's published
