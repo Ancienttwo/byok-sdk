@@ -29,7 +29,7 @@ const schedule: RoutineScheduleFields = { minute: 0, hour: (new Date().getUTCHou
 async function setup(rest: Partial<BotOptions> = {}): Promise<BotCollaboration> {
   clock = Date.now();
   fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions, consume: (wake, signal) => bot!.consume(wake, signal) });
-  bot = new BotCollaboration(fixture.server, fixture.ledger, { botId: 'main', execution: template(fixture.deviceId), connector: async () => null,
+  bot = new BotCollaboration(fixture.server, fixture.ledger, { botId: 'main', execution: template(fixture.deviceId), connector: { start: () => {} },
     now: () => clock, dreaming: false, ...rest });
   return bot;
 }

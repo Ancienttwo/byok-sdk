@@ -2,7 +2,7 @@
 // and the K4 test data they use. The caller supplies its test runner to the vectors.
 export type { VectorTestApi, VectorMatchers } from './vector-test-api.js';
 export { cardCallVectors, cardVectors, coalesceVectors, commitVectors, deviceVectors, homeVectors, replyVectors, roomVectors, seedCollaboration,
-  seedRoom, settlementVectors, SYNC_OPTIONS, syncVectors, VECTOR_NOW, type CardCallSubject, type CardSubject, type CoalesceSubject, type CommitSubject,
+  seedRoom, settlementVectors, SYNC_OPTIONS, syncVectors, VECTOR_NOW, type CardCallSubject, type CardSubject, type CoalesceSubject, type VectorCardStart, type CommitSubject,
   type DeviceSubject, type HomeCalls, type HomeSubject, type ReplySubject, type RoomSubject, type SeedTeam, type SettlementSubject,
   type SyncIntentRecord, type SyncSubject } from './commit-vectors.test-support.js';
 export { deliveryVectors, FINAL_BODY, replyToken, type DeliverySubject } from './delivery-vectors.test-support.js';

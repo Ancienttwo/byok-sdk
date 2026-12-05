@@ -3088,7 +3088,8 @@ Bot run one Turn at a time, and parallel work happens between Bots.
   thread, and the first message goes through `input`. `closeThread` applies the
   ADR-057 D4a disposition (queued Turns cancelled, the running Turn finishes but
   its new Turns, threads and forwards are refused with `thread_closed`, cards
-  expire, questions close, the thread's own delegations are cancelled, the open
+  expire, a confirmed card's external action ends as `cancelled` (ADR-058 D4),
+  questions close, the thread's own delegations are cancelled, the open
   batch is dropped). `main` refuses with `main_thread`; a routine's thread
   refuses with `routine_open` while the routine is active, and a watch's thread
   refuses with `watch_open` until the watch is removed. `reopenThread`
@@ -3116,11 +3117,15 @@ Bot run one Turn at a time, and parallel work happens between Bots.
 - **Status.** `threadStatus` (rules) and `Bot.threadStatus(threadId, viewer?)`
   compute `resolved` > `needs_you` > `working` > `waiting` >
   `ready_for_review` > `idle` with a structured reason; nothing stores it. A
-  `waiting` reason names the queue item ahead. `status_note` shows only when
+  `waiting` reason names the queue item ahead. A confirmed card whose
+  external action has not ended makes its thread `working` with reason
+  `{ kind: 'action', cardId }` (ADR-058 D4). `status_note` shows only when
   no structural reason applies.
-- **Format.** The ledger is `K8_FORMAT = 5` (threads, and the watches of
-  [K8 watches](#k8-watches-adr-059)); a ledger of an earlier format is refused
-  with `HostStoreFormatError` and is not migrated. The owner switch export is
+- **Format.** The ledger is `K8_FORMAT = 6` (threads, the watches of
+  [K8 watches](#k8-watches-adr-059), and the card runs of the
+  [card connector](#k8-confirmation-card-connector-adr-058-d4)); a ledger of an
+  earlier format is refused with `HostStoreFormatError` and is not migrated.
+  The owner switch export is
   version 3 and an import refuses version 2.
 
 ## Task-scoped host MCP toolsets
@@ -5302,6 +5307,45 @@ Only the Host's local tool service can enforce actual read-only behavior; model
 annotations are not authorization. External effects retain owner-confirmed Host
 connector execution. This additive slice does not qualify external-authority
 storage, Windows persona persistence or two-process relay.
+
+## K8 confirmation card connector (ADR-058 D4)
+
+A confirmed `confirmable_action` card reaches the Host connector in two steps,
+so an external effect of unknown length never holds the K8 pass
+([ADR-058](adr/ADR-058-external-effect-tools.md) D4, #2720).
+
+- Each `ConfirmableSpec` carries a required `runDeadlineMs`, 1 second to 15
+  minutes. It is Host policy and never enters the frozen schema. The default
+  `send_message` branch runs for at most 30 seconds. K8's own `watch_*`
+  branches ([K8 watches](#k8-watches-adr-059)) run for 60 seconds
+  (`WATCH_RUN_DEADLINE_MS`), and a watch card's successful `settleCard` writes
+  its watch row in the same transaction.
+- The Host claims a confirmed card's one connector start in a ledger write
+  (`Card.run.deadlineAt` is the claim time plus the branch's `runDeadlineMs`),
+  then calls `connector.start(card, signal)` outside that write and outside the
+  Host queue. `start` returns within `connectorStartTimeoutMs` (default 5
+  seconds) once it has taken the card over; a throw fails the card with its
+  error.
+- The connector reports the effect's end with the Host's `settleCard(cardId,
+  { result } | { error })`. One write transaction commits it, and the next sync
+  adds the `action_result` Turn under the root of the card's Turn.
+- The owner's `cancelCard(cardId)` (keyless `cancel_card` command) ends a
+  running card. A confirmed card that has not started fails with no start.
+- A running card ends with `CONNECTOR_OUTCOME_UNKNOWN` and a `runEnd` of
+  `deadline`, `cancelled`, `start_timeout` or, on the local Host, `restart`:
+  the first pass of a new Host process ends every running card it did not
+  start, because the effects process ended with the old one. The start signal
+  aborts at each end. A settle after any end, or at or after the deadline, is
+  refused with `card_not_running`.
+- A running card makes its thread `working` (`{ kind: 'action', cardId }`), and
+  `closeThread` ends it as `cancelled` like `cancelCard`; the closed thread
+  starts no `action_result` Turn for it.
+- A card starts at most once; no exactly-once external effect is claimed. The
+  synchronous `connector(id, action, draft, signal)` contract and
+  `connectorTimeoutMs` are removed in the local Host and the hosted example.
+- The card run fields are K8 ledger format 6. A ledger of an earlier format is
+  refused at open (`host_store_format_unsupported`) and created again; there is
+  no migrator. The hosted example's store version is 5 for the same change.
 
 ## K8 Bot dreaming (#1475)
 

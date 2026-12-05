@@ -89,6 +89,14 @@ export class HostedCommandEntry<C> {
     await this.options.sync(scope, this.now());
     if (error) throw new Error(error);
   }
+  /**
+   * ADR-058 D4: ends a running card with the unknown outcome, or fails a confirmed card before its start. A card that is
+   * neither throws. A running card's connector learns it when its `settleCard` is refused.
+   */
+  async cancelCard(credential: C, cardId: string): Promise<void> {
+    const { scope } = await this.owned(credential, 'cancelCard', cardId);
+    await this.keyless(scope, { kind: 'cancel_card', cardId });
+  }
   /** Only a `cancelled` result committed, so only it syncs (#1405). */
   async cancelTurn(credential: C, turnId: string): Promise<TurnCancelResult> {
     const { scope } = await this.owned(credential, 'cancelTurn', turnId);

@@ -43,7 +43,7 @@ function openHost(models: Record<string, ExecutionTemplate>, options: Partial<Bo
     botId: 'main',
     execution: models.default ?? template('device'),
     models,
-    connector: async () => null,
+    connector: { start: () => {} },
     team: 'external',
     persona: 'external',
     ...options,
@@ -283,7 +283,7 @@ it('rejects invalid, non-array, duplicate, and >16 skill ids at teamSnapshot bef
 });
 
 it('replays existing persisted Bot rows without skills cleanly at the same K8_FORMAT and preserves persisted skills across restart', async () => {
-  expect(K8_FORMAT).toBe(5);
+  expect(K8_FORMAT).toBe(6);
   openHost({ default: withTemplateSkills(['base']) });
   await host!.applyTeam({
     revision: 1,
@@ -382,7 +382,7 @@ it('closes the startup execution core when reopen refuses >16 merged skills so i
     botId: 'main',
     execution: models.default!,
     models,
-    connector: async () => null,
+    connector: { start: () => {} },
     team: 'external',
     persona: 'external',
   });

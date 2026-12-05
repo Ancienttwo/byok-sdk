@@ -106,7 +106,7 @@ export class Conversation {
         // its own threads and forwards owner input between them (ADR-057 D3, D4b). Routines run on the embedded server's
         // wakes; each occurrence is a Turn in the routine's own thread (#2713, ADR-057 D8).
         outcome: { actions: { turn: ['delegate', 'ask_user', 'open_thread', 'forward_to_thread', ...ROUTINE_ACTIONS] }, timeZones: options.timeZones },
-        connector: async () => { throw new Error('This Host has no connectors'); },
+        connector: { start: () => { throw new Error('This Host has no connectors'); } },
         history: input => bound().history(input),
         roomHistory: input => bound().roomHistory(input),
         onOutbox: signal => bound().settle(signal),

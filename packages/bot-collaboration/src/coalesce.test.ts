@@ -45,7 +45,7 @@ async function host(options: Partial<BotOptions>, name: string) {
   const ledger = new HostLedger(path.join(root, `${name}.sqlite`), 'coalesce-test', botLedgerOptions);
   const server = createByokServer({ productId: 'coalesce-test', storage: { kind: 'sqlite', path: path.join(root, `${name}-server.sqlite`) }, wake: { consume: async () => {} } });
   closers.push(() => ledger.close(), () => server.close());
-  const bot = new BotCollaboration(server, ledger, { botId: 'main', execution: template('device'), connector: async () => null, ...options });
+  const bot = new BotCollaboration(server, ledger, { botId: 'main', execution: template('device'), connector: { start: () => {} }, ...options });
   closers.push(() => bot.close());
   return { bot, ledger };
 }

@@ -190,7 +190,8 @@ export class ThreadIndex {
       }
       case 'scheduled': return { kind: 'scheduled', nextRunAt: reason.nextRunAt };
       case 'watch': return { kind: 'watch', state: reason.state, ...(reason.lastCheckedAt === undefined ? {} : { lastCheckedAt: reason.lastCheckedAt }) };
-      case 'running': case 'reply': case 'closed': return undefined;
+      // This Host has no connectors (conversation.ts), so no card of it runs an external action (ADR-058 D4).
+      case 'running': case 'reply': case 'closed': case 'action': return undefined;
     }
   }
 

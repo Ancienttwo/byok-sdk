@@ -9,7 +9,7 @@ import { sealBatchForCancel, validateInputImages, type InputFields } from './coa
 import { abandonDelegation, arbitrateCancel, type IntentFacts, type Publish } from './delegation.js';
 import { applyTurnOutcome, type OutcomePorts, type OutcomeState } from './outcome.js';
 import { acceptMessage, type MessageDisposition, type MessageFields } from './message.js';
-import { expireCard } from './cards.js';
+import { cancelCardRun, expireCard } from './cards.js';
 import { admitWatchDecision, applyWatchWrite, WatchError } from './watches.js';
 import type { Autonomy } from './autonomy.js';
 import { mainThreadId, openThreadOf, ThreadError } from './threads.js';
@@ -28,7 +28,8 @@ export { checkReply, delegationDue, observeDevices, replyCheckDue, settleDelegat
 export { advanceRoomSeats, seatTurn, type SeatFacts } from './rooms.js';
 export { collaborationDue } from './due.js';
 export { compactVeto, type CompactFacts, type CompactState } from './compaction.js';
-export { cardCallDue, CONNECTOR_OUTCOME_UNKNOWN, expireCards, reportCardDecisions, settleCardCall } from './cards.js';
+export { cancelCardRun, cardCallDue, cardRunning, CONNECTOR_OUTCOME_UNKNOWN, endCardRun, expireCardRuns, expireCards, reportCardDecisions, settleCardCall, settleCardRun,
+  startCardRun } from './cards.js';
 
 /** Commands with a caller key or a K4 key. The store records them, so a retry replays the first result. */
 export type KeyedCommand =
@@ -78,6 +79,8 @@ export type KeylessCommand =
   | { kind: 'abandon_delegation'; delegationId: string }
   /** A Turn of an open delegation chain cancels the whole delegation (§8.8). */
   | { kind: 'cancel_turn'; turnId: string }
+  /** ADR-058 D4: the owner ends a running card, or a confirmed card before its start. A card that is neither throws. */
+  | { kind: 'cancel_card'; cardId: string }
   /** Main Bot `botId` completes any open Bot routine, an archived owner's too (§55c). */
   | { kind: 'end_routine'; botId: string; routineId: string }
   /** Owner switch of one Bot's autonomy (#1229). It applies to outcomes recorded after it; nothing replays. */
@@ -125,7 +128,7 @@ export function commandBots(state: CommandScopeState, command: Command): string[
     case 'receive': return command.inbound === 'owner_input' ? bots([command.botId]) : members(command.roomId);
     case 'room_input': return members(command.roomId);
     case 'answer': return turnBot(own(state.questions, command.questionId)?.turnId);
-    case 'decide': return turnBot(own(state.cards, command.cardId)?.turnId);
+    case 'decide': case 'cancel_card': return turnBot(own(state.cards, command.cardId)?.turnId);
     default: return [];
   }
 }
@@ -244,7 +247,7 @@ export interface CommandStore {
 
 const CALLBACKS = new Set<Command['kind']>(['outcome', 'message', 'occurrence']);
 const KEYLESS = new Set<Command['kind']>(['set_main_bot', 'update_room', 'set_room_member_mentions', 'retry_persona', 'persona_ready', 'enable_push_route', 'revoke_push_route',
-  'resend_delivery', 'cancel_delegation', 'abandon_delegation', 'cancel_turn', 'end_routine', 'set_autonomy', 'close_thread', 'reopen_thread',
+  'resend_delivery', 'cancel_delegation', 'abandon_delegation', 'cancel_turn', 'cancel_card', 'end_routine', 'set_autonomy', 'close_thread', 'reopen_thread',
   'mark_thread_viewed', 'set_watch_state']);
 export function isKeyless(command: Command): command is KeylessCommand { return KEYLESS.has(command.kind); }
 /** The fields that decide each command's effect: the fields that the existing identity checks compare. */
@@ -371,6 +374,12 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
         }
       }
       card.state = command.decision;
+      return accepted();
+    }
+    case 'cancel_card': {
+      const card = state.cards[command.cardId];
+      if (!card) throw new Error('Card not found');
+      if (!cancelCardRun(card, ports.now())) throw new Error(`Card ${command.cardId} is not running`);
       return accepted();
     }
     case 'outcome':
@@ -570,7 +579,7 @@ function commandRoot(state: CommandState, command: Command, disposition: Disposi
   if (rounds.length) return state.team.rounds[rounds[0]!]!.root;
   switch (command.kind) {
     case 'answer': return turnRoot(Object.hasOwn(state.questions, command.questionId) ? state.questions[command.questionId]!.turnId : undefined);
-    case 'decide': return turnRoot(Object.hasOwn(state.cards, command.cardId) ? state.cards[command.cardId]!.turnId : undefined);
+    case 'decide': case 'cancel_card': return turnRoot(Object.hasOwn(state.cards, command.cardId) ? state.cards[command.cardId]!.turnId : undefined);
     default: return undefined;
   }
 }

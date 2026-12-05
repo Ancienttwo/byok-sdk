@@ -47,11 +47,6 @@ export interface CollaborationState extends AutonomyState, ThreadsState {
    */
   hostIntents?: Record<string, { handler: string }>;
   /**
-   * L card call claims (#958): a card id is here from the transaction before its connector call until the one that settles
-   * it. It appears at the first claim, so an older ledger reads an empty table. Never in ContextPack or projections.
-   */
-  cardCalls?: Record<string, true>;
-  /**
    * L owner records by device id (#957, §4.1), from `topology.ts`. A device appears at its first switch step, so an older
    * ledger reads every device as L at revision 0. Never in ContextPack or projections.
    */
