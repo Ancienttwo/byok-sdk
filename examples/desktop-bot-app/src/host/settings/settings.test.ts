@@ -32,7 +32,7 @@ const status = {
       authPresent: true,
       executablePath: '/usr/local/bin/claude',
       executableSource: 'path',
-      versionVerdict: { state: 'allow', qualifiedVersion: '2.1.0' },
+      versionVerdict: { state: 'allow', minimumVersion: '2.1.0' },
       steer: true,
       resume: true,
     },
@@ -62,12 +62,11 @@ const status = {
     },
     {
       id: 'pi',
-      present: true,
-      outcome: 'available',
-      version: '1.3.0',
-      qualifiedVersion: '1.2.0',
-      versionVerdict: { state: 'warn', qualifiedVersion: '1.2.0' },
-      upgrade: { state: 'available', installedVersion: '1.3.0', qualifiedVersion: '1.4.0', command: 'npm i -g pi' },
+      present: false,
+      outcome: 'refused',
+      reason: 'version_unsupported',
+      unsupportedVersion: { installedVersion: '1.3.0', requiredVersion: '1.8.0' },
+      upgrade: { state: 'required', installedVersion: '1.3.0', minimumVersion: '1.8.0', command: 'npm i -g pi' },
       steer: true,
       resume: true,
     },
@@ -75,8 +74,8 @@ const status = {
       id: 'dsh',
       present: true,
       outcome: 'available',
-      version: '0.1.0',
-      versionVerdict: { state: 'block', qualifiedVersion: '0.2.0', matched: '0.1.0' },
+      version: '0.2.2-rc.1',
+      versionVerdict: { state: 'block', minimumVersion: '0.2.2-rc.1', matched: '0.2.2-rc.1' },
       steer: false,
       resume: false,
     },
@@ -116,6 +115,7 @@ describe('device view', () => {
       outcome: 'available',
       version: '2.1.0',
       verdict: 'allow',
+      minimumVersion: '2.1.0',
       authPresent: true,
       executablePath: '/usr/local/bin/claude',
       executableSource: 'path',
@@ -128,6 +128,7 @@ describe('device view', () => {
       authPresent: false,
     });
     expect('verdict' in byId.codex!).toBe(false);
+    expect('minimumVersion' in byId.codex!).toBe(false);
     expect(byId.opencode).toEqual({
       id: 'opencode',
       present: true,
@@ -143,19 +144,20 @@ describe('device view', () => {
     expect('authPresent' in byId.grok!).toBe(false);
     expect(byId.pi).toEqual({
       id: 'pi',
-      present: true,
-      outcome: 'available',
-      version: '1.3.0',
-      verdict: 'warn',
-      qualifiedVersion: '1.2.0',
-      upgrade: { state: 'available', installedVersion: '1.3.0', qualifiedVersion: '1.4.0', command: 'npm i -g pi' },
+      present: false,
+      outcome: 'refused',
+      reason: 'version_unsupported',
+      minimumVersion: '1.8.0',
+      unsupportedVersion: { installedVersion: '1.3.0', requiredVersion: '1.8.0' },
+      upgrade: { state: 'required', installedVersion: '1.3.0', minimumVersion: '1.8.0', command: 'npm i -g pi' },
     });
     expect(byId.dsh).toEqual({
       id: 'dsh',
       present: true,
       outcome: 'available',
-      version: '0.1.0',
+      version: '0.2.2-rc.1',
       verdict: 'block',
+      minimumVersion: '0.2.2-rc.1',
     });
     expect(byId.agy).toEqual({
       id: 'agy',

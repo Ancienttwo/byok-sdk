@@ -35,6 +35,7 @@ function raceShutdown<T>(work: Promise<T>, signal: AbortSignal | undefined): Pro
 }
 
 function projectRuntime(runtime: RuntimeObservation): RuntimeView {
+  const minimumVersion = runtime.versionVerdict?.minimumVersion ?? runtime.unsupportedVersion?.requiredVersion;
   return {
     id: runtime.id,
     present: runtime.present,
@@ -42,7 +43,8 @@ function projectRuntime(runtime: RuntimeObservation): RuntimeView {
     ...(runtime.reason === undefined ? {} : { reason: runtime.reason }),
     ...(runtime.version === undefined ? {} : { version: runtime.version }),
     ...(runtime.versionVerdict === undefined ? {} : { verdict: runtime.versionVerdict.state }),
-    ...(runtime.qualifiedVersion === undefined ? {} : { qualifiedVersion: runtime.qualifiedVersion }),
+    ...(minimumVersion === undefined ? {} : { minimumVersion }),
+    ...(runtime.unsupportedVersion === undefined ? {} : { unsupportedVersion: { ...runtime.unsupportedVersion } }),
     ...(runtime.upgrade === undefined ? {} : { upgrade: { ...runtime.upgrade } }),
     ...(runtime.authPresent === undefined ? {} : { authPresent: runtime.authPresent }),
     ...(runtime.executablePath === undefined ? {} : { executablePath: runtime.executablePath }),
