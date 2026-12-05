@@ -6,7 +6,7 @@ import {
   BOT_TURN_OUTCOME_CONTRACT, unknownSdkResultContract,
   type NonEmptyIds,
 } from '../bot-turn-outcome';
-import type { BotTurnOutcome } from '../index';
+import { isReactionEmoji, REACTION_EMOJI_MAX_BYTES, type BotTurnOutcome, type ReactAction } from '../index';
 import type { BotTurnOutcomeKind, CancelDelegationAction } from '../bot-turn-outcome';
 import { worstCaseInstance } from './bot-outcome-fixtures';
 // The witnesses repeat option ids, so their cases check the schema bound under a contract with no rules.
@@ -50,7 +50,7 @@ const inputIds = [id('input', 0), id('input', 1)] as unknown as NonEmptyIds;
 const threadIds = Array.from({ length: 8 }, (_, index) => id('thread', index)) as unknown as NonEmptyIds;
 const conversation = () => composeBotTurnOutcomeSchema({
   open_thread: F.openThread({ localIds: threadSlots }), forward_to_thread: F.forwardToThread({ messageRefs: inputIds, threadIds }),
-  status_note: F.statusNote(),
+  react: F.react({ messageRefs: inputIds }), status_note: F.statusNote(),
   delegate: F.delegate({ to: roster }), ask_user: F.askUser(), confirmable_action: F.confirmableAction({ actions: confirmables }),
   create_routine: F.createRoutine({ localIds: routineSlots, timeZones }),
   update_routine: F.updateRoutine({ routineIds: routines, timeZones }), cancel_routine: F.cancelRoutine({ routineIds: routines }),
@@ -61,7 +61,7 @@ function mainBotFragments(zones: NonEmptyIds, routineIds: NonEmptyIds) {
   const withSlots = [...roster, ...botSlots] as unknown as NonEmptyIds;
   return {
     open_thread: F.openThread({ localIds: threadSlots }), forward_to_thread: F.forwardToThread({ messageRefs: inputIds, threadIds }),
-    status_note: F.statusNote(),
+    react: F.react({ messageRefs: inputIds }), status_note: F.statusNote(),
     delegate: F.delegate({ to: withSlots }), ask_user: F.askUser(), confirmable_action: F.confirmableAction({ actions: confirmables }),
     create_routine: F.createRoutine({ localIds: routineSlots, timeZones: zones, targets: roster }),
     update_routine: F.updateRoutine({ routineIds, timeZones: zones }), cancel_routine: F.cancelRoutine({ routineIds }),
@@ -104,7 +104,7 @@ describe('Bot turn outcome fragments', () => {
     });
     expect(checkResultSchema(schema).ok).toBe(true);
     const bound = resultOutcomeMaxBytes(schema)!;
-    expect(bound).toBe(97846);
+    expect(bound).toBe(98711);
     expect(bound).toBeLessThanOrEqual(RESULT_OUTCOME_MAX_BYTES);
     const witness = worstCaseInstance(schema) as BotTurnOutcome;
     expect(witness.cancel_delegation).toHaveLength(2);
@@ -112,7 +112,7 @@ describe('Bot turn outcome fragments', () => {
     expect(bytes(witness)).toBeLessThanOrEqual(bound);
   });
 
-  it.each([['conversation', conversation, 79022], ['main', mainBot, 97656], ['room', room, 16710]] as const)
+  it.each([['conversation', conversation, 79887], ['main', mainBot, 98521], ['room', room, 16710]] as const)
     ('admits the %s variant and its largest witness', (_name, build, expectedBound) => {
       const schema = build();
       expect(checkResultSchema(schema).ok).toBe(true);
@@ -273,6 +273,10 @@ describe('Bot turn outcome fragments', () => {
       '/open_thread/1/localId', 'duplicate-local-id'],
     ['forward pair', conversation, { forward_to_thread: [{ messageRef: inputIds[0], threadId: threadIds[0] }, { messageRef: inputIds[0], threadId: threadIds[0], note: 'x' }] },
       '/forward_to_thread/1', 'duplicate-forward'],
+    ['react invalid emoji', conversation, { react: [{ messageRef: inputIds[0], emoji: 'not-emoji' }] },
+      '/react/0/emoji', 'invalid-emoji'],
+    ['react duplicate pair', conversation, { react: [{ messageRef: inputIds[0], emoji: '👍' }, { messageRef: inputIds[0], emoji: '👍' }] },
+      '/react/1', 'duplicate-reaction'],
     ['create_bot localId', mainBot, { create_bot: [bot(botSlots[0]), bot(botSlots[0])] }, '/create_bot/1/localId', 'duplicate-local-id'],
     ['cancel_routine id', conversation, { cancel_routine: [{ routineId: routines[0] }, { routineId: routines[0] }] }, '/cancel_routine/1/routineId', 'duplicate-id'],
     ['cancel_delegation id', withCancel, { cancel_delegation: [{ delegationId: delegationIds[0] }, { delegationId: delegationIds[0] }] },
@@ -323,5 +327,39 @@ describe('bot-turn-outcome.v2 threads', () => {
     expect(validateResultOutcome(contract(), { status_note: 'x'.repeat(120) }).ok).toBe(true);
     expect(validateResultOutcome(contract(), { status_note: 'x'.repeat(121) }).ok).toBe(false);
     expect(() => F.forwardToThread({ messageRefs: inputIds, threadIds: [...threadIds, id('thread', 9)] as unknown as NonEmptyIds })).toThrow(BotTurnOutcomeSchemaError);
+  });
+
+  it('bounds react messageRefs, per-Turn cap, and RGI emoji grapheme validation', () => {
+    const react = (items: readonly ReactAction[]): BotTurnOutcome => ({ react: items });
+    expect(BOT_TURN_OUTCOME_LIMITS.reactMaxItems).toBe(3);
+    expect(REACTION_EMOJI_MAX_BYTES).toBe(32);
+    // Valid RGI emoji variants: plain, variation selector, skin tone, flag, keycap, ZWJ family (<=32 UTF-8 bytes).
+    for (const emoji of ['👍', '❤️', '⚠️', '🎉', '👀', '👍🏽', '🇺🇸', '1️⃣', '👨‍👩‍👧‍👦']) {
+      expect(isReactionEmoji(emoji), emoji).toBe(true);
+      expect(validateResultOutcome(contract(), react([{ messageRef: inputIds[0], emoji }])).ok, emoji).toBe(true);
+    }
+    // Up to reactMaxItems (3) reactions per Turn, including distinct emoji on the same message or same emoji on distinct messages.
+    expect(validateResultOutcome(contract(), react([
+      { messageRef: inputIds[0], emoji: '👍' },
+      { messageRef: inputIds[0], emoji: '🎉' },
+      { messageRef: inputIds[1]!, emoji: '👍' },
+    ])).ok).toBe(true);
+    // Empty, over per-Turn cap, unknown messageRef, room Turn, and oversized target list are refused.
+    expect(validateResultOutcome(contract(), react([])).ok).toBe(false);
+    expect(validateResultOutcome(contract(), react([
+      { messageRef: inputIds[0], emoji: '👍' },
+      { messageRef: inputIds[0], emoji: '❤️' },
+      { messageRef: inputIds[0], emoji: '🎉' },
+      { messageRef: inputIds[1]!, emoji: '👀' },
+    ])).ok).toBe(false);
+    expect(validateResultOutcome(contract(), react([{ messageRef: 'other', emoji: '👍' }])).ok).toBe(false);
+    expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: room() }, { speech: { kind: 'pass' }, ...react([{ messageRef: inputIds[0], emoji: '👍' }]) }).ok).toBe(false);
+    const tooManyRefs = Array.from({ length: BOT_TURN_OUTCOME_LIMITS.reactTargetsMaxItems + 1 }, (_, i) => id('input', i)) as unknown as NonEmptyIds;
+    expect(() => F.react({ messageRefs: tooManyRefs })).toThrow(BotTurnOutcomeSchemaError);
+    // Invalid emoji: empty, blank, ASCII, multi-grapheme, non-RGI presentation, >32 UTF-8 bytes.
+    for (const bad of ['', ' ', 'a', '1', '#', '©', '👍👎', '👍 ', '❤', '⚠', '👨‍👩‍👧‍👦‍👧', '👩🏻‍❤️‍💋‍👨🏽', 'x'.repeat(33)]) {
+      expect(isReactionEmoji(bad), JSON.stringify(bad)).toBe(false);
+      expect(validateResultOutcome(contract(), react([{ messageRef: inputIds[0], emoji: bad }])).ok, JSON.stringify(bad)).toBe(false);
+    }
   });
 });
