@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "db76ef3a4dc217fef311e1da910c6f880c88a24da033f8a21faab8ea8a2b3c97"
+    "snapshotSha256": "3b65a5358f14d44cbb9a0105a28b8b428e38199124d662d31fab127d79ebb2f0"
   },
   "configFields": {
     "status": "tracked",
@@ -207,7 +207,7 @@
     {
       "id": "report-layout-entry",
       "impact": "additive",
-      "summary": "The new @byok-sdk/protocol/report-layout entry publishes the dynamic_report.v1 report layout layer (#2704): the spec, payload and envelope schemas, REPORT_LIMITS, validateReportLayout with its rule list and the field list of a schema refusal, the number allow-list, composeReportPayload, single-block retryReportBlock with its pre-check canRetryReportBlock, buildReportEnvelope and its synchronous pre-write check reportEnvelopeFits. It depends only on zod. Nothing existing changes.",
+      "summary": "The new @byok-sdk/protocol/report-layout entry publishes the dynamic_report.v1 report layout layer (#2704): the spec, payload and envelope schemas, REPORT_LIMITS, validateReportLayout and its rule list, the number allow-list, composeReportPayload, single-block retryReportBlock with its pre-check canRetryReportBlock, buildReportEnvelope and its synchronous pre-write check reportEnvelopeFits. It depends only on zod. Nothing existing changes.",
       "migration": "docs/spec.md#dynamic-report-layout-2704",
       "items": [
         "entry:@byok-sdk/protocol/report-layout",
@@ -260,10 +260,7 @@
         "export:@byok-sdk/protocol/report-layout#reportPayload",
         "export:@byok-sdk/protocol/report-layout#retryReportBlock",
         "export:@byok-sdk/protocol/report-layout#utf8Bytes",
-        "export:@byok-sdk/protocol/report-layout#validateReportLayout",
-        "export:@byok-sdk/protocol/report-layout#REPORT_SCHEMA_PROBLEMS",
-        "export:@byok-sdk/protocol/report-layout#ReportSchemaIssue",
-        "export:@byok-sdk/protocol/report-layout#ReportSchemaProblem"
+        "export:@byok-sdk/protocol/report-layout#validateReportLayout"
       ]
     },
     {
@@ -367,7 +364,10 @@
         "export:@byok-sdk/protocol/watch#watchConfigSchema",
         "export:@byok-sdk/protocol/watch#watchDraftSchemas",
         "export:@byok-sdk/protocol/watch#watchDurationMinutes",
-        "export:@byok-sdk/protocol/watch#watchLocalDate"
+        "export:@byok-sdk/protocol/watch#watchLocalDate",
+        "export:@byok-sdk/protocol/watch#WatchGenerationRequest",
+        "export:@byok-sdk/protocol/watch#WatchGenerationState",
+        "export:@byok-sdk/protocol/watch#parseWatchGenerationState"
       ]
     },
     {
@@ -421,7 +421,9 @@
         "export:@byok-sdk/watch-worker/inbox#WebSocketLike",
         "export:@byok-sdk/watch-worker/inbox#createWatchInboxReader",
         "export:@byok-sdk/watch-worker/inbox#generateWatchInboxKey",
-        "export:@byok-sdk/watch-worker/inbox#watchInboxKeyHash"
+        "export:@byok-sdk/watch-worker/inbox#watchInboxKeyHash",
+        "export:@byok-sdk/watch-worker/custody#resumeWatchGeneration",
+        "export:@byok-sdk/watch-worker/custody#sealWatchGeneration"
       ]
     },
     {
@@ -1677,11 +1679,6 @@
       "entry": "report-layout-entry"
     },
     {
-      "item": "export:@byok-sdk/protocol/report-layout#REPORT_SCHEMA_PROBLEMS",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
       "item": "export:@byok-sdk/protocol/report-layout#REPORT_SPEC_RULES",
       "change": "added",
       "entry": "report-layout-entry"
@@ -1768,16 +1765,6 @@
     },
     {
       "item": "export:@byok-sdk/protocol/report-layout#ReportRetryRule",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportSchemaIssue",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportSchemaProblem",
       "change": "added",
       "entry": "report-layout-entry"
     },
@@ -2177,6 +2164,16 @@
       "entry": "watch-protocol-contract"
     },
     {
+      "item": "export:@byok-sdk/protocol/watch#WatchGenerationRequest",
+      "change": "added",
+      "entry": "watch-protocol-contract"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchGenerationState",
+      "change": "added",
+      "entry": "watch-protocol-contract"
+    },
+    {
       "item": "export:@byok-sdk/protocol/watch#WatchHealth",
       "change": "added",
       "entry": "watch-protocol-contract"
@@ -2303,6 +2300,11 @@
     },
     {
       "item": "export:@byok-sdk/protocol/watch#parseWatchDryRunResult",
+      "change": "added",
+      "entry": "watch-protocol-contract"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#parseWatchGenerationState",
       "change": "added",
       "entry": "watch-protocol-contract"
     },
@@ -2472,7 +2474,17 @@
       "entry": "watch-worker-package"
     },
     {
+      "item": "export:@byok-sdk/watch-worker/custody#resumeWatchGeneration",
+      "change": "added",
+      "entry": "watch-worker-package"
+    },
+    {
       "item": "export:@byok-sdk/watch-worker/custody#rotateWatchInboxKey",
+      "change": "added",
+      "entry": "watch-worker-package"
+    },
+    {
+      "item": "export:@byok-sdk/watch-worker/custody#sealWatchGeneration",
       "change": "added",
       "entry": "watch-worker-package"
     },

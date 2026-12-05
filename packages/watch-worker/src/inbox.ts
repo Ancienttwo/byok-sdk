@@ -112,7 +112,7 @@ export const WATCH_DOORBELL_BACKOFF_MAX_MS = 300_000;
  * at 0 in every process: the inbox holds only unacked hits, so the first page
  * of a fresh reader is exactly what K8 has not acknowledged, and anything K8
  * already holds dedupes (D6). A template upgrade makes a new binding record and
- * therefore a new reader (D5 step 3).
+ * therefore a new reader (D5 step 4).
  */
 export function createWatchInboxReader(options: WatchInboxReaderOptions): WatchInboxReader {
   const { binding, inboxKey, commit } = options;

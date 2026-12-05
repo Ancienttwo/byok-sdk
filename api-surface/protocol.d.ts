@@ -688,6 +688,8 @@
 //   WatchDryRunRequest -> dist/watch.d.ts
 //   WatchDryRunResult -> dist/watch.d.ts
 //   WatchEvery -> dist/watch.d.ts
+//   WatchGenerationRequest -> dist/watch.d.ts
+//   WatchGenerationState -> dist/watch.d.ts
 //   WatchHealth -> dist/watch.d.ts
 //   WatchInboxAck -> dist/watch.d.ts
 //   WatchInboxAckResult -> dist/watch.d.ts
@@ -714,6 +716,7 @@
 //   nextWatchCheck -> dist/watch.d.ts
 //   parseWatchDoorbell -> dist/watch.d.ts
 //   parseWatchDryRunResult -> dist/watch.d.ts
+//   parseWatchGenerationState -> dist/watch.d.ts
 //   parseWatchInboxAckResult -> dist/watch.d.ts
 //   parseWatchInboxPage -> dist/watch.d.ts
 //   parseWatchStatus -> dist/watch.d.ts
@@ -8285,6 +8288,8 @@ export declare const WATCH_ROUTES: Readonly<{
     dryRun: "/v1/dry-run";
     doorbell: "/v1/doorbell";
     watches: "/v1/watches";
+    seal: "/v1/generation/seal";
+    resume: "/v1/generation/resume";
 }>;
 export declare const WATCH_CHECK_ERRORS: readonly ["source_http_error", "source_timeout", "source_too_large", "source_not_json", "source_not_number", "secret_missing", "source_failed"];
 export type WatchCheckError = (typeof WATCH_CHECK_ERRORS)[number];
@@ -8365,6 +8370,15 @@ export interface WatchAdminPut {
     readonly state: WatchRunState;
 }
 export type WatchAdminPutResult = WatchRunStatus;
+export interface WatchGenerationRequest {
+    readonly generation: number;
+}
+export interface WatchGenerationState {
+    readonly generation: number;
+    readonly sealed: boolean;
+    readonly latestSeq: number;
+    readonly pending: number;
+}
 export interface WatchRouteError {
     readonly error: WatchRouteErrorCode;
     readonly message: string;
@@ -8379,6 +8393,7 @@ export declare function isWatchId(value: unknown): value is string;
 export declare function parseWatchInboxPage(value: unknown, after: number): WatchInboxPage;
 export declare function parseWatchInboxAckResult(value: unknown): WatchInboxAckResult;
 export declare function parseWatchDoorbell(value: unknown): WatchDoorbell;
+export declare function parseWatchGenerationState(value: unknown): WatchGenerationState;
 export declare function parseWatchStatus(value: unknown): WatchStatus;
 export declare function parseWatchDryRunResult(value: unknown): WatchDryRunResult;
 // ==== @byok-sdk/protocol dist/wire-additions.d.ts ====

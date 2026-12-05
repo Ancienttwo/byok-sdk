@@ -10,6 +10,7 @@ import {
   type WatchCheckError,
   type WatchConfig,
   type WatchDoorbell,
+  type WatchGenerationState,
   type WatchHealth,
   type WatchInboxAckResult,
   type WatchInboxHit,
@@ -55,7 +56,7 @@ interface WatchRow {
   readonly run: string;
   [column: string]: SqlValue;
 }
-interface MetaRow { readonly generation: number; readonly day: string; readonly checks: number; readonly row_writes: number; readonly alarms: number; readonly last_seq: number; [column: string]: SqlValue }
+interface MetaRow { readonly generation: number; readonly sealed: number; readonly day: string; readonly checks: number; readonly row_writes: number; readonly alarms: number; readonly last_seq: number; [column: string]: SqlValue }
 interface InboxRow { readonly seq: number; readonly watch_id: string; readonly version: number; readonly checked_at: number; readonly as_of: number; readonly value: number; readonly previous: number | null; [column: string]: SqlValue }
 
 /**
@@ -66,15 +67,16 @@ interface InboxRow { readonly seq: number; readonly watch_id: string; readonly v
  *   schedulable. No secondary index: an index would add a billed row write to
  *   every check, and at most {@link WATCH_HUB_ROWS_MAX} rows are scanned.
  * - `inbox`: unacknowledged hits by `seq`.
- * - `meta`: one row; the binding generation this instance serves, the UTC
- *   day's counters and `last_seq`, the issuer of `seq`, so seqs stay
- *   monotonic within a generation even after an ack drained the inbox.
+ * - `meta`: one row; the binding generation this instance serves, whether it
+ *   is sealed for the handoff to the next generation, the UTC day's counters
+ *   and `last_seq`, the issuer of `seq`, so seqs stay monotonic within a
+ *   generation even after an ack drained the inbox.
  */
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS watches (id TEXT PRIMARY KEY, version INTEGER NOT NULL, config TEXT NOT NULL, state TEXT NOT NULL, next_check_at INTEGER, run TEXT NOT NULL) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS inbox (seq INTEGER PRIMARY KEY, watch_id TEXT NOT NULL, version INTEGER NOT NULL, checked_at INTEGER NOT NULL, as_of INTEGER NOT NULL, value REAL NOT NULL, previous REAL)`,
-  `CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK (id = 1), generation INTEGER NOT NULL, day TEXT NOT NULL, checks INTEGER NOT NULL, row_writes INTEGER NOT NULL, alarms INTEGER NOT NULL, last_seq INTEGER NOT NULL)`,
-  `INSERT OR IGNORE INTO meta (id, generation, day, checks, row_writes, alarms, last_seq) VALUES (1, 0, '', 0, 0, 0, 0)`,
+  `CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK (id = 1), generation INTEGER NOT NULL, sealed INTEGER NOT NULL, day TEXT NOT NULL, checks INTEGER NOT NULL, row_writes INTEGER NOT NULL, alarms INTEGER NOT NULL, last_seq INTEGER NOT NULL)`,
+  `INSERT OR IGNORE INTO meta (id, generation, sealed, day, checks, row_writes, alarms, last_seq) VALUES (1, 0, 0, '', 0, 0, 0, 0)`,
 ];
 
 const utcDay = (instant: number): string => new Date(instant).toISOString().slice(0, 10);
@@ -105,6 +107,8 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
     readonly #ctx: DurableObjectState;
     readonly #env: WatchWorkerEnv;
     readonly #sql: SqlStorage;
+    /** The running `alarm()`, which a seal waits for; workerd runs one instance, so memory is the whole truth. */
+    #alarmRun: Promise<void> | null = null;
 
     constructor(ctx: DurableObjectState, env: WatchWorkerEnv) {
       this.#ctx = ctx;
@@ -127,6 +131,8 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
         case 'doorbell': return this.#doorbell(request);
         case 'putWatch': return this.#put(match.watchId!, request);
         case 'deleteWatch': return this.#delete(match.watchId!);
+        case 'seal': return this.#seal(request, deployment);
+        case 'resume': return this.#resume(request, deployment);
         // The Worker answers dry runs without storage (D9); a forwarded one is a routing bug.
         case 'dryRun': return routeError(404, 'not_found', 'dry runs are answered by the Worker');
       }
@@ -138,10 +144,20 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
      * each and no retry; then one transaction writes each watch row once, the
      * hits and the meta row once. A watch changed by a request that ran while
      * the reads were in flight keeps that change and drops its reading.
+     *
+     * A sealed hub starts no check. An alarm already reading when the seal
+     * arrived finishes and commits its hits; the seal waits for it (D5).
      */
     async alarm(): Promise<void> {
+      const run = this.#runAlarm();
+      this.#alarmRun = run;
+      try { await run; } finally { if (this.#alarmRun === run) this.#alarmRun = null; }
+    }
+
+    async #runAlarm(): Promise<void> {
       const deployment = readDeployment(this.#env);
       if (!deployment || !(await this.#current(deployment.generation))) return;
+      if (this.#meta().sealed === 1) return;
       const now = deps.now();
       const due = this.#sql.exec<WatchRow>(
         `SELECT * FROM watches WHERE next_check_at IS NOT NULL AND next_check_at <= ? ORDER BY next_check_at, id LIMIT ?`,
@@ -250,8 +266,7 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
         return true;
       });
       if (changed) await this.#reschedule(false);
-      const pending = this.#sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM inbox`).toArray()[0]!.n;
-      const result: WatchInboxAckResult = { through: through as number, pending };
+      const result: WatchInboxAckResult = { through: through as number, pending: this.#pendingCount() };
       return json(result);
     }
 
@@ -350,27 +365,70 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
       return new Response(null, { status: 204 });
     }
 
+    // -- generation handoff (D5) -------------------------------------------------
+
+    /**
+     * `POST /v1/generation/seal { generation }`: from here on this hub starts
+     * no check and so writes no hit; its alarm is deleted. The response waits
+     * for an alarm already reading, whose hits are committed first, so the
+     * `latestSeq` it reports is final. Idempotent. A request meaning another
+     * generation changes nothing and gets this hub's state, which names the
+     * generation that is actually deployed.
+     */
+    async #seal(request: Request, deployment: WatchDeployment): Promise<Response> {
+      const generation = await readGeneration(request);
+      if (generation === undefined) return routeError(400, 'bad_request', 'body must be { generation: positive integer }');
+      if (generation === deployment.generation && this.#meta().sealed === 0) {
+        const now = deps.now();
+        this.#ctx.storage.transactionSync(() => this.#writeMeta({ rowsWritten: 0 }, now, { sealed: true }));
+        await this.#ctx.storage.deleteAlarm();
+      }
+      if (generation === deployment.generation) await this.#alarmRun?.catch(() => undefined);
+      return json(this.#generationState(deployment));
+    }
+
+    /**
+     * `POST /v1/generation/resume { generation }`: a sealed hub checks again,
+     * from the due times its watches kept; a past due time fires at once. The
+     * recovery of a handoff whose deploy did not land. Idempotent; another
+     * generation changes nothing, as for a seal.
+     */
+    async #resume(request: Request, deployment: WatchDeployment): Promise<Response> {
+      const generation = await readGeneration(request);
+      if (generation === undefined) return routeError(400, 'bad_request', 'body must be { generation: positive integer }');
+      if (generation === deployment.generation && this.#meta().sealed === 1) {
+        const now = deps.now();
+        this.#ctx.storage.transactionSync(() => this.#writeMeta({ rowsWritten: 0 }, now, { sealed: false }));
+        await this.#reschedule(false);
+      }
+      return json(this.#generationState(deployment));
+    }
+
+    #generationState(deployment: WatchDeployment): WatchGenerationState {
+      const meta = this.#meta();
+      return { generation: deployment.generation, sealed: meta.sealed === 1, latestSeq: meta.last_seq, pending: this.#pendingCount() };
+    }
+
     // -- storage ---------------------------------------------------------------
 
     /**
      * Whether this instance serves the deployed generation (D5). The first
      * request claims the generation it was addressed with (the Worker names
-     * the instance by it). After an upgrade the vars carry the next generation
-     * and the Worker routes to a new hub; this one, already drained by the
-     * Host, retires at its next alarm or request: it deletes its watches and
-     * inbox and its alarm, so an old generation never keeps checking.
+     * the instance by it). After the switch the vars carry another generation
+     * and the Worker routes to another hub; this one never checks again: its
+     * next alarm deletes the alarm and closes the doorbells. It deletes its
+     * watches only when it was sealed and its inbox is empty, which is the
+     * condition the switch itself requires; otherwise everything stays, so no
+     * unacknowledged hit is lost and redeploying this generation recovers it.
      */
     async #current(generation: number): Promise<boolean> {
-      const claimed = this.#meta().generation;
-      if (claimed === generation) return true;
-      if (claimed === 0) {
+      const meta = this.#meta();
+      if (meta.generation === generation) return true;
+      if (meta.generation === 0) {
         this.#sql.exec(`UPDATE meta SET generation = ? WHERE id = 1`, generation).toArray();
         return true;
       }
-      this.#ctx.storage.transactionSync(() => {
-        this.#sql.exec(`DELETE FROM watches`).toArray();
-        this.#sql.exec(`DELETE FROM inbox`).toArray();
-      });
+      if (meta.sealed === 1 && this.#pendingCount() === 0) this.#sql.exec(`DELETE FROM watches`).toArray();
       await this.#ctx.storage.deleteAlarm();
       for (const socket of this.#ctx.getWebSockets()) {
         try { socket.close(1000, 'retired'); } catch { /* already closed */ }
@@ -384,6 +442,10 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
 
     #meta(): MetaRow {
       return this.#sql.exec<MetaRow>(`SELECT * FROM meta WHERE id = 1`).toArray()[0]!;
+    }
+
+    #pendingCount(): number {
+      return this.#sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM inbox`).toArray()[0]!.n;
     }
 
     /** Pending hits per watch id, including hits of removed watches. */
@@ -401,14 +463,15 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
 
     /**
      * The mutation's one meta write: its row writes (this write included), the
-     * given counters and `last_seq`. Counters restart on a new UTC day, when
-     * Cloudflare's daily limits reset (D10).
+     * given counters, `last_seq` and the seal. Counters restart on a new UTC
+     * day, when Cloudflare's daily limits reset (D10).
      */
-    #writeMeta(tally: Tally, now: number, add: { checks?: number; alarms?: number; lastSeq?: number }): void {
+    #writeMeta(tally: Tally, now: number, add: { checks?: number; alarms?: number; lastSeq?: number; sealed?: boolean }): void {
       const meta = this.#meta();
       const day = utcDay(now);
       const same = meta.day === day;
-      this.#write(tally, `UPDATE meta SET day = ?, checks = ?, row_writes = ?, alarms = ?, last_seq = ? WHERE id = 1`,
+      this.#write(tally, `UPDATE meta SET sealed = ?, day = ?, checks = ?, row_writes = ?, alarms = ?, last_seq = ? WHERE id = 1`,
+        add.sealed === undefined ? meta.sealed : add.sealed ? 1 : 0,
         day,
         (same ? meta.checks : 0) + (add.checks ?? 0),
         (same ? meta.row_writes : 0) + tally.rowsWritten + 1,
@@ -422,9 +485,12 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
      * deletes, so a due time equal to the running alarm's is set again rather
      * than lost when the running alarm completes; a due time in the past fires
      * at once, which is how a batch past {@link WATCH_CHECKS_PER_ALARM} continues.
+     * A sealed hub keeps no alarm; its rows keep their due times for a resume.
      */
     async #reschedule(inAlarm: boolean): Promise<void> {
-      const at = this.#sql.exec<{ at: number | null }>(`SELECT MIN(next_check_at) AS at FROM watches WHERE next_check_at IS NOT NULL`).toArray()[0]?.at ?? null;
+      const at = this.#meta().sealed === 1
+        ? null
+        : this.#sql.exec<{ at: number | null }>(`SELECT MIN(next_check_at) AS at FROM watches WHERE next_check_at IS NOT NULL`).toArray()[0]?.at ?? null;
       const storage = this.#ctx.storage;
       if (inAlarm) {
         if (at === null) await storage.deleteAlarm();
@@ -453,6 +519,12 @@ function schedule(config: WatchConfig, source: WatchSource | undefined, health: 
   const next = nextWatchCheck(config, source.descriptor, now);
   if (!('at' in next)) return { next: null, health: 'calendar_expired' };
   return { next: next.at, health: health === 'inbox_full' || health === 'calendar_expired' ? 'ok' : health };
+}
+
+/** The `{ generation }` body of a generation route, or undefined. */
+async function readGeneration(request: Request): Promise<number | undefined> {
+  const generation = exactRecord(await readJsonBody(request), ['generation'])?.generation;
+  return Number.isSafeInteger(generation) && (generation as number) >= 1 ? generation as number : undefined;
 }
 
 function runStatus(row: WatchRow, pendingHits: number): WatchRunStatus {

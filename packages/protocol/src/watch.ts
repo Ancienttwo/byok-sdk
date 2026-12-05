@@ -658,7 +658,7 @@ export function watchDraftSchemas(catalog: WatchCatalog, watchIds: readonly stri
 // watch-inbox.v1 and the admin routes (D5, D6)
 // ---------------------------------------------------------------------------
 
-/** Routes of a bound Worker. The inbox key reaches only the first five; the admin key only the watch routes. */
+/** Routes of a bound Worker. The inbox key reaches only the first five; the admin key only the watch and generation routes. */
 export const WATCH_ROUTES = Object.freeze({
   inbox: '/v1/inbox',
   ack: '/v1/inbox/ack',
@@ -667,6 +667,10 @@ export const WATCH_ROUTES = Object.freeze({
   doorbell: '/v1/doorbell',
   /** `PUT` writes a version and state, `DELETE` removes; followed by `/<watchId>`. */
   watches: '/v1/watches',
+  /** `POST {@link WatchGenerationRequest}`: the generation stops checking and waits for checks in flight (D5 handoff). */
+  seal: '/v1/generation/seal',
+  /** `POST {@link WatchGenerationRequest}`: a sealed generation checks again, the recovery of a failed handoff (D5). */
+  resume: '/v1/generation/resume',
 });
 
 /** Why one check produced no value. Recorded on the watch row, never a hit (D2). */
@@ -751,6 +755,25 @@ export interface WatchAdminPut { readonly version: number; readonly config: Watc
 /** Admin `PUT /v1/watches/<id>` answers 200 with the watch's run status; `DELETE` answers 204, also for an unknown id. */
 export type WatchAdminPutResult = WatchRunStatus;
 
+/**
+ * Admin `POST /v1/generation/seal` and `/v1/generation/resume` body: the
+ * generation the caller means. The hub changes only when it serves exactly
+ * this generation; either way it answers with its own {@link WatchGenerationState}.
+ */
+export interface WatchGenerationRequest { readonly generation: number }
+/**
+ * The hub that answered a generation route (D5 handoff). A sealed hub runs no
+ * new check and writes no new hit; `latestSeq` is then final, and `pending`
+ * counts the hits it still holds unacknowledged. The template may switch
+ * generation only from `sealed: true, pending: 0`.
+ */
+export interface WatchGenerationState {
+  readonly generation: number;
+  readonly sealed: boolean;
+  readonly latestSeq: number;
+  readonly pending: number;
+}
+
 /** Error body of every non-2xx route response. */
 export interface WatchRouteError { readonly error: WatchRouteErrorCode; readonly message: string }
 export type WatchRouteErrorCode =
@@ -817,6 +840,15 @@ export function parseWatchDoorbell(value: unknown): WatchDoorbell {
   const v = exactKeys(value, ['latestSeq'], 'doorbell');
   if (!seqLike(v.latestSeq)) wire('latestSeq must be a non-negative integer');
   return v as unknown as WatchDoorbell;
+}
+
+/** Validates a `/v1/generation/seal` or `/v1/generation/resume` response. */
+export function parseWatchGenerationState(value: unknown): WatchGenerationState {
+  const v = exactKeys(value, ['generation', 'sealed', 'latestSeq', 'pending'], 'generation state');
+  if (!Number.isSafeInteger(v.generation) || (v.generation as number) < 1) wire('generation must be a positive integer');
+  if (typeof v.sealed !== 'boolean') wire('sealed must be a boolean');
+  if (!seqLike(v.latestSeq) || !seqLike(v.pending)) wire('latestSeq and pending must be non-negative integers');
+  return v as unknown as WatchGenerationState;
 }
 
 function runStatus(value: unknown, i: number): WatchRunStatus {
