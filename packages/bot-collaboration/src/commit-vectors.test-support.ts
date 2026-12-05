@@ -5,6 +5,8 @@ import type { CollaborationState } from './model.js';
 import { outcomeSchema } from './schema.js';
 import { CommitConflict, type CommitRequest, type CommitResult } from './rules/commit.js';
 import type { Command } from './rules/commands.js';
+import { CARD_CANCELLED_BEFORE_START, CONNECTOR_OUTCOME_UNKNOWN, type CardSettle, type CardSettleResult } from './rules/cards.js';
+import type { CardStart } from './commit.js';
 import { TeamModeError, type TeamSnapshotBot, type TeamSnapshotRoom } from './rules/team.js';
 import { BOT_TURN_OUTCOME_CONTRACT } from '@byok-sdk/protocol';
 import { OFFER_WAIT_MS, syncTurn, type SyncFacts, type SyncOptions, type SyncStep } from './rules/sync.js';
@@ -1154,21 +1156,25 @@ export function deviceVectors({ describe, it, expect }: VectorTestApi, name: str
   });
 }
 
-/** The Host connector of a confirmed card, as L's `HostOptions.connector`. */
-export type CardConnector = (id: string, action: string, draft: Json, signal: AbortSignal) => Promise<unknown>;
+/** The `start` of a Host card connector (ADR-058 D4): it returns once it took the card over, and throws when it did not. */
+export type VectorCardStart = (card: CardStart) => void | Promise<void>;
 /**
- * #793 S12 card calls. `callCards(connector)` is the Host's card call step, as L's `flushCards` runs it: for each card that K8
- * `cardCallDue` selects, the Host claims the call, runs one call of `connector` outside any transaction, then K8
- * `settleCardCall` with its result or its error, which drops the claim (#958). A claim found with no settle ends the card
- * with `CONNECTOR_OUTCOME_UNKNOWN` and no call. It runs no sync: the next `sync` reports the card and adds its
- * `action_result` Turn.
+ * ADR-058 D4 card runs. The subject uses the default outcome offer, so `send_message` runs with a 30 s deadline.
+ * - `startCards(start, now)` is the Host's card step at `now`, as L's `flushCards` and H's sender run it: for each card that K8
+ *   `cardCallDue` selects, one transaction claims its run (`startCardRun`), then `start` runs once outside any transaction. A
+ *   start that throws fails the card with its error. It resolves once every start has returned or thrown.
+ * - `settleCard(cardId, outcome, now)` is the Host's `settleCard` at `now` (K8 `settleCardRun`).
+ * - `cancel(cardId)` commits the owner's `cancel_card` command.
+ * None of them runs a sync: the next `sync` ends runs past their deadline, reports the card and adds its `action_result` Turn.
  */
 export interface CardCallSubject extends CardSubject {
-  callCards(connector: CardConnector): void | Promise<void>;
+  startCards(start: VectorCardStart, now: number): Promise<void>;
+  settleCard(cardId: string, outcome: CardSettle, now: number): Promise<CardSettleResult>;
 }
 export function cardCallVectors({ describe, it, expect }: VectorTestApi, name: string, open: () => CardCallSubject | Promise<CardCallSubject>): void {
-  describe(`card call contract: ${name}`, () => {
+  describe(`card run contract: ${name}`, () => {
     const result = hash(['action_result', 'c1']);
+    const deadlineAt = VECTOR_NOW + 30_000;
     /** `t1` is concluded and reported, card `c1` is pending until a minute after `VECTOR_NOW`, and `decide` decides it. */
     const opened = async () => {
       const subject = await open();
@@ -1181,61 +1187,121 @@ export function cardCallVectors({ describe, it, expect }: VectorTestApi, name: s
         expect(done.disposition).toEqual({ outcome: 'accepted' });
         await subject.sync(VECTOR_NOW);
       };
-      const calls: unknown[][] = [];
-      /** A connector that records its arguments, then returns `value`, or throws it when it is an Error. */
-      const connector = (value: unknown): CardConnector => async (id, action, draft) => {
-        calls.push([id, action, draft]);
-        if (value instanceof Error) throw value;
-        return value;
+      const cancel = () => subject.commit({ scope: subject.scope, commandId: 'cancel', command: { kind: 'cancel_card', cardId: 'c1' } });
+      const started: CardStart[] = [];
+      /** A start that records its card, then throws `error` when it is given. */
+      const start = (error?: Error): VectorCardStart => async card => {
+        started.push(card);
+        if (error) throw error;
       };
-      /** Runs the call step and expects that it wrote nothing. */
-      const unchanged = async (step: CardConnector) => {
+      /** Runs the card step and expects that it wrote nothing. */
+      const unchanged = async (step: VectorCardStart, now = VECTOR_NOW) => {
         const before = await subject.stored();
-        await subject.callCards(step);
+        await subject.startCards(step, now);
         expect(await subject.stored()).toBe(before);
       };
-      return { subject, decide, calls, connector, unchanged };
+      const card = async () => (await subject.state()).cards.c1!;
+      const actionResult = async () => (await subject.state()).turns[result];
+      return { subject, decide, cancel, started, start, unchanged, card, actionResult };
     };
+    const unknown = (end: string) => JSON.stringify({ cardId: 'c1', state: 'confirmed', conclusion: 'failed', error: CONNECTOR_OUTCOME_UNKNOWN, runEnd: end });
 
-    it('calls the connector once for a confirmed card, writes its result, and the next sync reports it with its action_result Turn', async () => {
+    it('starts a confirmed card once with its run deadline, and the settle writes its result for the next sync to report', async () => {
       const h = await opened();
       await h.decide('confirmed');
-      await h.subject.callCards(h.connector({ sent: true }));
-      expect(h.calls).toEqual([['c1', 'send_message', { text: 'hi' }]]);
-      expect((await h.subject.state()).cards.c1).toMatchObject({ state: 'confirmed', result: { sent: true }, conclusion: 'succeeded' });
-      // A settled card is never called again.
-      await h.unchanged(h.connector({ sent: false }));
-      expect(h.calls).toHaveLength(1);
-      await h.subject.sync(VECTOR_NOW);
+      await h.subject.startCards(h.start(), VECTOR_NOW);
+      expect(h.started).toEqual([{ id: 'c1', action: 'send_message', draft: { text: 'hi' }, deadlineAt }]);
+      expect(await h.card()).toMatchObject({ state: 'confirmed', run: { deadlineAt } });
+      // A running card is never started again, and it has no action_result Turn yet.
+      await h.unchanged(h.start());
+      await h.subject.sync(VECTOR_NOW + 1);
+      expect(await h.actionResult()).toBeUndefined();
+      expect(h.started).toHaveLength(1);
+      expect(await h.subject.settleCard('c1', { result: { sent: true } }, VECTOR_NOW + 2)).toEqual({ outcome: 'settled' });
+      expect(await h.card()).toMatchObject({ result: { sent: true }, conclusion: 'succeeded' });
+      await h.subject.sync(VECTOR_NOW + 2);
       expect(await h.subject.projection('card:c1:confirmed')).toEqual([expect.objectContaining({ id: 'c1', result: { sent: true } })]);
-      expect((await h.subject.state()).turns[result]).toMatchObject({ source: 'action_result',
+      expect((await h.actionResult())).toMatchObject({ source: 'action_result',
         request: JSON.stringify({ cardId: 'c1', state: 'confirmed', conclusion: 'succeeded', result: { sent: true } }) });
+      // A second settle is refused and changes nothing.
+      const before = await h.subject.stored();
+      expect(await h.subject.settleCard('c1', { result: { sent: false } }, VECTOR_NOW + 3)).toMatchObject({ outcome: 'refused', reasonCode: 'card_not_running' });
+      expect(await h.subject.stored()).toBe(before);
     });
 
-    it('writes a connector error, cut to 1024 characters, with a failed conclusion', async () => {
+    it('writes a settled error, cut to 1024 characters, with a failed conclusion', async () => {
       const h = await opened();
       await h.decide('confirmed');
-      await h.subject.callCards(h.connector(new Error('x'.repeat(2000))));
-      expect((await h.subject.state()).cards.c1).toMatchObject({ error: 'x'.repeat(1024), conclusion: 'failed' });
-      expect((await h.subject.state()).cards.c1).not.toHaveProperty('result');
-      await h.subject.sync(VECTOR_NOW);
-      expect((await h.subject.state()).turns[result]).toMatchObject({ source: 'action_result',
-        request: JSON.stringify({ cardId: 'c1', state: 'confirmed', conclusion: 'failed', error: 'x'.repeat(1024) }) });
+      await h.subject.startCards(h.start(), VECTOR_NOW);
+      await h.subject.settleCard('c1', { error: 'x'.repeat(2000) }, VECTOR_NOW + 1);
+      expect(await h.card()).toMatchObject({ error: 'x'.repeat(1024), conclusion: 'failed' });
+      expect(await h.card()).not.toHaveProperty('result');
+      await h.subject.sync(VECTOR_NOW + 1);
+      expect(await h.actionResult()).toMatchObject({ request: JSON.stringify({ cardId: 'c1', state: 'confirmed', conclusion: 'failed', error: 'x'.repeat(1024) }) });
     });
 
-    it('writes a result that is not JSON as an error', async () => {
+    it('fails a card whose start threw, with its error and no run end', async () => {
       const h = await opened();
       await h.decide('confirmed');
-      await h.subject.callCards(h.connector(undefined));
-      expect((await h.subject.state()).cards.c1).toMatchObject({ error: expect.any(String), conclusion: 'failed' });
+      await h.subject.startCards(h.start(new Error('not taken over')), VECTOR_NOW);
+      expect(await h.card()).toMatchObject({ error: 'not taken over', conclusion: 'failed' });
+      expect(await h.card()).not.toHaveProperty('runEnd');
+      expect(await h.subject.settleCard('c1', { result: { sent: true } }, VECTOR_NOW + 1)).toMatchObject({ outcome: 'refused' });
     });
 
-    it('calls nothing for a pending or a rejected card', async () => {
+    it('ends a run with no settle at its deadline with the unknown outcome, and refuses the late settle', async () => {
       const h = await opened();
-      await h.unchanged(h.connector({ sent: true }));
+      await h.decide('confirmed');
+      await h.subject.startCards(h.start(), VECTOR_NOW);
+      await h.subject.sync(deadlineAt - 1);
+      expect(await h.card()).not.toHaveProperty('error');
+      await h.subject.sync(deadlineAt);
+      expect(await h.card()).toMatchObject({ error: CONNECTOR_OUTCOME_UNKNOWN, conclusion: 'failed', runEnd: 'deadline' });
+      expect(await h.actionResult()).toMatchObject({ request: unknown('deadline') });
+      expect(await h.subject.settleCard('c1', { result: { sent: true } }, deadlineAt + 1)).toMatchObject({ outcome: 'refused', reasonCode: 'card_not_running' });
+      expect(await h.card()).not.toHaveProperty('result');
+    });
+
+    it('refuses a settle at the deadline before any sync, and ends the card as deadline', async () => {
+      const h = await opened();
+      await h.decide('confirmed');
+      await h.subject.startCards(h.start(), VECTOR_NOW);
+      expect(await h.subject.settleCard('c1', { result: { sent: true } }, deadlineAt)).toMatchObject({ outcome: 'refused', reasonCode: 'card_not_running' });
+      expect(await h.card()).toMatchObject({ error: CONNECTOR_OUTCOME_UNKNOWN, runEnd: 'deadline' });
+    });
+
+    it('cancels a running card with the unknown outcome, and refuses the later settle', async () => {
+      const h = await opened();
+      await h.decide('confirmed');
+      await h.subject.startCards(h.start(), VECTOR_NOW);
+      expect((await h.cancel()).disposition).toEqual({ outcome: 'accepted' });
+      expect(await h.card()).toMatchObject({ error: CONNECTOR_OUTCOME_UNKNOWN, conclusion: 'failed', runEnd: 'cancelled' });
+      expect(await h.subject.settleCard('c1', { result: { sent: true } }, VECTOR_NOW + 1)).toMatchObject({ outcome: 'refused', reasonCode: 'card_not_running' });
+      await h.subject.sync(VECTOR_NOW + 1);
+      expect(await h.actionResult()).toMatchObject({ request: unknown('cancelled') });
+      // A settled card is not running, so a second cancel throws.
+      await expect(async () => h.cancel()).rejects.toThrow('Card c1 is not running');
+    });
+
+    it('cancels a confirmed card before its start with a known failure, and never starts it', async () => {
+      const h = await opened();
+      await h.decide('confirmed');
+      await h.cancel();
+      expect(await h.card()).toMatchObject({ error: CARD_CANCELLED_BEFORE_START, conclusion: 'failed' });
+      expect(await h.card()).not.toHaveProperty('runEnd');
+      await h.unchanged(h.start());
+      expect(h.started).toEqual([]);
+    });
+
+    it('starts nothing for a pending or a rejected card, refuses their settle, and cancel throws for them', async () => {
+      const h = await opened();
+      await h.unchanged(h.start());
+      await expect(async () => h.cancel()).rejects.toThrow('Card c1 is not running');
       await h.decide('rejected');
-      await h.unchanged(h.connector({ sent: true }));
-      expect(h.calls).toEqual([]);
+      await h.unchanged(h.start());
+      expect(h.started).toEqual([]);
+      expect(await h.subject.settleCard('c1', { result: { sent: true } }, VECTOR_NOW)).toMatchObject({ outcome: 'refused', reasonCode: 'card_not_running' });
+      expect(await h.subject.settleCard('missing', { result: { sent: true } }, VECTOR_NOW)).toMatchObject({ outcome: 'refused', reasonCode: 'card_not_running' });
     });
   });
 }

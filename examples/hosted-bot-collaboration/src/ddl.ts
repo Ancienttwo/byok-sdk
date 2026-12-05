@@ -5,9 +5,10 @@ import { LISTS, MAPS, ROOM_MESSAGE } from './layout';
  * the scope lock and before any write (#798 Q4). Version 3 (#2286): the collaboration state has no
  * `version` field, so a scope written by version 2 is refused at open and the Host provisions a new store.
  * Version 4 (ADR-057): every Bot has threads and every Turn but a room seat names one, so a scope written by version 3 is
- * refused the same way.
+ * refused the same way. Version 5 (ADR-058 D4): a claimed card holds its run on the card, not as a card row with a try, so a
+ * scope written by version 4 is refused the same way.
  */
-export const STORE_VERSION = 4;
+export const STORE_VERSION = 5;
 
 const names = (values: readonly string[]) => values.map(value => `'${value}'`).join(', ');
 
