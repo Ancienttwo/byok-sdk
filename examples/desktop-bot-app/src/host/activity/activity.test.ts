@@ -57,6 +57,11 @@ const timeline = (taskId: string, events: readonly ApprovalEvent[]) => ({
   })),
 }) as unknown as Awaited<ReturnType<Tasks['approvalTimeline']>>;
 const approvals = timeline('task-1', [{ type: 'approval_requested', approvalId: 'ap-1', summary: 'Write?' }]);
+/** The server's task records: task-1 has ended, task-2 still runs, and the server no longer holds the others. */
+const records: Record<string, { createdAt: string; updatedAt: string; terminalAt?: string; result?: unknown }> = {
+  'task-1': { createdAt: NOW, terminalAt: '2026-11-12T00:02:30.000Z', updatedAt: '2026-11-12T00:09:00.000Z', result: { status: 'succeeded' } },
+  'task-2': { createdAt: NOW, updatedAt: '2026-11-12T00:01:00.000Z' },
+};
 
 function domain(events: Tasks['events'], options: { taskIds?: readonly string[]; timelines?: Record<string, ReturnType<typeof timeline>>; links?: TaskLinks } = {}) {
   const changed = vi.fn();
@@ -66,6 +71,7 @@ function domain(events: Tasks['events'], options: { taskIds?: readonly string[];
     events, approve, reject: vi.fn(),
     activity: async (taskId: string) => taskId === 'task-1' ? activity : undefined,
     approvalTimeline: async (taskId: string) => timelines[taskId],
+    get: async (taskId: string) => records[taskId],
   };
   const server = { events: createdEvents(options.taskIds ?? ['task-0', 'task-1']), tasks } as unknown as ByokServer;
   const links = options.links ?? new TaskLinks();
@@ -81,6 +87,8 @@ describe('activity domain', () => {
     const cards = await handlers['activity.cards'](undefined);
     expect(cards.map(card => card.taskId)).toEqual(['task-1', 'task-0']);
     expect(cards[0]!.summary).toEqual({ tools: 2, activeTool: 'write', failures: 1, pendingApprovals: 1 });
+    // #2704: the server record dates the task; its last update is its end once it has a result.
+    expect([cards[0]!.startedAt, cards[0]!.endedAt]).toEqual([Date.parse(NOW), Date.parse('2026-11-12T00:02:30.000Z')]);
     expect(cards[0]!.approvals!.items[0]).toMatchObject({ approvalId: 'ap-1', status: 'pending' });
     expect(cards[1]).toEqual({ taskId: 'task-0', timeline: null, approvals: null, summary: { tools: 0, failures: 0, pendingApprovals: 0 } });
 
@@ -117,7 +125,8 @@ describe('activity domain', () => {
       ['task-4', 'reviewer', undefined, 0], ['task-3', 'reviewer', 'turn-3', 0], ['task-2', 'writer', 'turn-2', 2],
       ['task-1', 'writer', 'turn-1', 1], ['task-0', undefined, undefined, 1],
     ]);
-    expect(await handlers['activity.card']({ taskId: 'task-2' })).toMatchObject({ botId: 'writer', turnId: 'turn-2' });
+    expect(await handlers['activity.card']({ taskId: 'task-2' })).toMatchObject({ botId: 'writer', turnId: 'turn-2', startedAt: Date.parse(NOW) });
+    expect((await handlers['activity.card']({ taskId: 'task-2' })).endedAt).toBeUndefined();
 
     const pending = await links.approvals();
     const sums = new Map<string, number>();

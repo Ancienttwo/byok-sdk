@@ -38,7 +38,7 @@ type DeclaredFields<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? false : tru
 const fields = {
   get: {
     taskId: true, state: true, deviceId: false, sessionRef: false, agentRef: true,
-    createdAt: true, updatedAt: true, result: false, pendingApprovalId: false,
+    createdAt: true, updatedAt: true, terminalAt: false, result: false, pendingApprovalId: false,
     claimedExecutor: false, claimedRuntimeCapabilities: false,
   },
   attempt: {

@@ -28,6 +28,24 @@ pub struct MovedEntry {
 pub struct SnapshotInfo {
     pub version: String,
     pub target: String,
+    /// When the snapshot was taken (ISO 8601, from its completion marker).
+    pub at: String,
+}
+
+/// The stores one recovery action moved aside under one stamp, from `byok-desktop-snapshot-status`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AsideSet {
+    /// When the action moved them (ISO 8601, from the aside stamp).
+    pub at: String,
+    pub paths: Vec<String>,
+}
+
+/// What `byok-desktop-snapshot-status` reports: this version's complete snapshot, and the stores moved aside, newest first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SnapshotStatus {
+    pub snapshot: Option<SnapshotInfo>,
+    pub aside: Vec<AsideSet>,
 }
 
 /// Result returned by `shell.state`.
@@ -37,12 +55,15 @@ pub struct ShellView {
     pub host: Option<SupervisedHostState>,
     pub restore: Option<SnapshotVersionView>,
     pub restore_error: Option<String>,
+    /// Empty when the status read failed; `restore_error` says why.
+    pub aside: Vec<AsideSet>,
 }
 
-/// Minimal snapshot offer version returned inside `ShellView`.
+/// The snapshot offer returned inside `ShellView`: its app version and when it was taken (ISO 8601).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SnapshotVersionView {
     pub version: String,
+    pub at: String,
 }
 
 /// Result returned by `shell.restore`.
@@ -87,6 +108,7 @@ struct SnapshotOk {
 struct SnapshotStatusOk {
     ok: bool,
     snapshot: Option<SnapshotInfo>,
+    aside: Vec<AsideSet>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -237,7 +259,7 @@ pub fn run_snapshot_status(
     commands: &HostCommands,
     version: &str,
     deadline: Option<Duration>,
-) -> Result<Option<SnapshotInfo>, RecoveryError> {
+) -> Result<SnapshotStatus, RecoveryError> {
     let (receipt, exit_code) = run_receipt(
         command,
         &[commands.snapshot_status.as_str(), version],
@@ -253,14 +275,18 @@ pub fn run_snapshot_status(
         )
     })?;
     match parsed {
-        SnapshotStatusWireReceipt::Ok(SnapshotStatusOk { ok: true, snapshot }) => {
+        SnapshotStatusWireReceipt::Ok(SnapshotStatusOk {
+            ok: true,
+            snapshot,
+            aside,
+        }) => {
             if exit_code != Some(0) {
                 return Err(RecoveryError::new(
                     "invalid_exit",
                     format!("Snapshot status exited with code {exit_code:?}"),
                 ));
             }
-            Ok(snapshot)
+            Ok(SnapshotStatus { snapshot, aside })
         }
         SnapshotStatusWireReceipt::Err(WireErr {
             ok: false,
@@ -404,10 +430,14 @@ pub fn shell_state(
         version,
         deadline,
     ) {
-        Ok(snapshot) => ShellView {
+        Ok(status) => ShellView {
             host,
-            restore: snapshot.map(|s| SnapshotVersionView { version: s.version }),
+            restore: status.snapshot.map(|s| SnapshotVersionView {
+                version: s.version,
+                at: s.at,
+            }),
             restore_error: None,
+            aside: status.aside,
         },
         Err(err)
             if matches!(
@@ -421,6 +451,7 @@ pub fn shell_state(
             host,
             restore: None,
             restore_error: Some(err.message),
+            aside: Vec::new(),
         },
     };
     Ok(view)
@@ -456,7 +487,10 @@ where
         ));
     }
     let commands = &supervisor.contract().host_commands;
-    if run_snapshot_status(supervisor.command_spec(), commands, version, status_deadline)?.is_none() {
+    if run_snapshot_status(supervisor.command_spec(), commands, version, status_deadline)?
+        .snapshot
+        .is_none()
+    {
         return Err(RecoveryError::new(
             "missing_snapshot",
             format!("No complete snapshot of version {version} to restore"),
