@@ -1,3 +1,4 @@
+import { inspectLedger } from '@byok-sdk/bot-collaboration';
 import { inspectDaemonStores } from '@byok-sdk/client';
 import { inspectProviderProfileStore } from '@byok-sdk/keys';
 import { inspectSqliteStore } from '@byok-sdk/server';
@@ -11,6 +12,8 @@ export interface HostStorePaths {
   readonly serverDb: string;
   readonly keysDb: string;
   readonly hostStoreDb: string;
+  readonly k8LedgerDb: string;
+  readonly k8LedgerTenant: string;
 }
 
 /** A store this build will not open as it is. The Host stops with this reason; nothing repairs the store. */
@@ -34,6 +37,7 @@ export async function precheckHostStores(paths: HostStorePaths): Promise<void> {
     await inspectSqliteStore(paths.serverDb),
     await inspectProviderProfileStore(paths.keysDb),
     inspectHostStore(paths.hostStoreDb),
+    inspectLedger(paths.k8LedgerDb, paths.k8LedgerTenant),
   ];
   const refused = stores.find(store => store.verdict !== 'accepted' && store.verdict !== 'absent');
   if (refused) throw new HostStoreRefusedError(refused);

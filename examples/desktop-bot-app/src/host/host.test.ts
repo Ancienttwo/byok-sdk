@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { BotCollaboration } from '@byok-sdk/bot-collaboration';
+import { BotCollaboration, botLedgerOptions } from '@byok-sdk/bot-collaboration';
 import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
 import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { requestDeviceAssertion, requestTaskAssertion } from '@byok-sdk/client/assertion-client';
@@ -20,10 +20,12 @@ import { contentHash, skillPackContentHashInput } from '@byok-sdk/core';
 import { readSqliteFileUnchanged } from '@byok-sdk/core/sqlite-node';
 import { inspectProviderProfileStore, parseModelProviderProfile, SqliteProviderProfileStore } from '@byok-sdk/keys';
 import { createByokServer } from '@byok-sdk/server';
+import { HostLedger } from '@byok-sdk/server/execution-core';
 import { BridgeClient, type HostChild } from '../bridge/client.ts';
 import { BRIDGE_VERSION, encodeMessage, type HostMethods, type HostState } from '../bridge/protocol.ts';
 import { serveBridge } from '../bridge/server.ts';
 import { composeHost, lateServerConsumers, stoppedDaemonConfig, type HostCompositionOptions } from './compose.ts';
+import { k8LedgerTenant } from './k8/conversation.ts';
 import { precheckHostStores } from './precheck.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand, startFresh } from './recovery.ts';
@@ -1032,6 +1034,8 @@ describe('desktop Host composition', () => {
       serverDb: path.join(root, 'home', 'host', 'server.sqlite'),
       keysDb: keysDb(),
       hostStoreDb: path.join(root, 'home', 'host', 'store.sqlite'),
+      k8LedgerDb: path.join(root, 'home', 'host', 'k8.sqlite'),
+      k8LedgerTenant: k8LedgerTenant('byok-desktop-test'),
     })).rejects.toMatchObject({ store: { verdict: 'new-path-repair', code: 'PROVIDER_STORE_SCHEMA_STALE' } });
     expect(await readFile(keysDb())).toEqual(before);
   });
@@ -1121,6 +1125,42 @@ describe('desktop Host composition', () => {
     const crashed = superviseHost({ ...options(), hostStorageRoot: blockedRoot }, { input, output });
     input.write(encodeMessage({ id: 1, method: 'hello', params: { bridgeVersion: BRIDGE_VERSION } }));
     await expect(crashed).rejects.toThrow();
+  });
+
+  it('stops with storeRefused on an old K8 ledger even when the Host store is current, leaving files unchanged (#2761)', async () => {
+    await makeRoot();
+    const config = options();
+    const hostDir = path.join(root, 'home', 'host');
+    const hostStoreDb = path.join(hostDir, 'store.sqlite');
+    const k8LedgerDb = path.join(hostDir, 'k8.sqlite');
+    await mkdir(hostDir, { recursive: true });
+    HostStore.open(hostStoreDb).close();
+    new HostLedger(k8LedgerDb, k8LedgerTenant(config.productId), { ...botLedgerOptions, expectedFormats: { k8: 6 } }).close();
+    const before = await hostFiles(hostDir);
+
+    const stopped = await stoppedState(config);
+    expect(stopped).toMatchObject({
+      state: 'stopped', pid: process.pid, storeRefused: true,
+      reason: expect.stringMatching(/^Store bot-collaboration-ledger at .* is rejected \(host_store_format_unsupported\): This Host ledger holds k8 format 6; this build reads \d+/),
+    });
+    expect(await hostFiles(hostDir)).toEqual(before);
+    await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    // Tenant-scoped K8 ledger refusals use the same tenant the Host opens the ledger under.
+    await rm(k8LedgerDb);
+    const imported = new HostLedger(k8LedgerDb, k8LedgerTenant(config.productId), botLedgerOptions);
+    try {
+      imported.transaction(s => { s.application.collaboration = { switchImport: { digest: 'pending', devices: ['device'] } }; });
+    } finally {
+      imported.close();
+    }
+    const beforeImport = await hostFiles(hostDir);
+    expect(await stoppedState(config)).toMatchObject({
+      state: 'stopped', pid: process.pid, storeRefused: true,
+      reason: expect.stringMatching(/^Store bot-collaboration-ledger at .* is rejected \(switch_imported\): /),
+    });
+    expect(await hostFiles(hostDir)).toEqual(beforeImport);
+    await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('stops with the refused store and its reason, migrating and opening nothing', async () => {
