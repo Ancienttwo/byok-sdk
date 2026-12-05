@@ -374,6 +374,7 @@ it('limits the base catalog to the 13 components without snapshotRef', () => {
   expect(argsSchemas.size).toBe(13);
   expect(inputSchema).toMatchObject({ properties: { component: { enum: base } } });
   expect(JSON.stringify(inputSchema)).not.toContain('snapshotRef');
+  expect(JSON.stringify(inputSchema)).not.toContain('metric_compare');
   for (const { name, args } of [...GOLDEN, ...LIVE_UPDATES, ...ADDED]) {
     const parsed = validateArgs({ ...args }, BASE_CATALOG);
     if (base.includes(args.component)) expect(parsed, name).toEqual({ ok: true, value: args });
@@ -400,4 +401,17 @@ it('advertises only keywords that the import in this test enforces', () => {
   };
   visit(renderWidgetInputSchema);
   expect([...unsupported]).toEqual([]);
+});
+
+it('steers snapshotRef props against asOf and restricts props.metrics to metric_compare', () => {
+  const props = (renderWidgetInputSchema.properties as Record<string, { description?: string; anyOf?: { title?: string; description?: string; properties?: Record<string, { description?: string }> }[] }>).props!;
+  expect(props.description).toMatch(/no asOf/i);
+  expect(props.description).toMatch(/Only metric_compare takes props\.metrics/);
+  expect(props.description).toContain(`${WIDGET_LIMITS.compareMetrics.min} to ${WIDGET_LIMITS.compareMetrics.max}`);
+  const compare = props.anyOf?.find(({ title }) => title === 'metric_compare');
+  const otherFinance = props.anyOf?.find(({ title }) => title?.includes('statement_chart'));
+  expect(compare?.properties?.metrics?.description).toContain(`${WIDGET_LIMITS.compareMetrics.min} to ${WIDGET_LIMITS.compareMetrics.max}`);
+  expect(compare?.properties?.metrics?.description).toMatch(/metric_compare only/i);
+  expect(otherFinance?.description).toMatch(/no asOf/i);
+  expect(otherFinance?.description).toMatch(/no metrics/i);
 });

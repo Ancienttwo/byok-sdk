@@ -56,7 +56,7 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-interface Reply { result?: { tools?: { name: string; inputSchema: unknown }[]; content?: { text: string }[]; structuredContent?: unknown; isError?: boolean }; error?: { code: number; message: string } }
+interface Reply { result?: { tools?: { name: string; description?: string; inputSchema: unknown }[]; content?: { text: string }[]; structuredContent?: unknown; isError?: boolean }; error?: { code: number; message: string } }
 
 /** A stdio MCP client. `call` takes the arguments as JSON text, so a test can send what `JSON.stringify` cannot write. */
 function mcpClient({ command, args = [] }: { command: string; args?: readonly string[] }) {
@@ -156,9 +156,14 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     const probe = mcpClient({ ...first.launch, args: first.launch.args!.slice(0, -1) });
     const task = mcpClient(first.launch);
     for (const client of [probe, task]) {
-      expect((await client.list()).result?.tools).toMatchObject([
+      const tools = (await client.list()).result?.tools;
+      expect(tools).toMatchObject([
         { name: 'render_widget', inputSchema: WIDGET_CATALOG.inputSchema }, { name: 'compose_report', inputSchema: REPORT_INPUT_SCHEMA },
       ]);
+      expect(tools?.[0]?.description).toMatch(/no asOf/i);
+      expect(tools?.[0]?.description).toMatch(/only metric_compare takes props\.metrics/i);
+      expect(tools?.[0]?.description).toContain(`${WIDGET_LIMITS.compareMetrics.min} to ${WIDGET_LIMITS.compareMetrics.max}`);
+      expect(tools?.[1]?.description).toMatch(/report_root/);
     }
 
     changed.mockClear();
