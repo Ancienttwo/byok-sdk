@@ -357,26 +357,29 @@ const names = (values: readonly string[] | undefined): string =>
 function ProfileTab(props: { bot: BotView }) {
   return (
     <View testID="inspector-profile" class="gap-4">
-      <Text role="header" accessibilityLevel={2} class="text-base font-semibold text-foreground">
-        {props.bot.name}
-      </Text>
+      <View class="flex-row items-start gap-2">
+        <View class="min-w-0 flex-1 gap-0.5">
+          <Text role="header" accessibilityLevel={2} class="text-base font-semibold text-foreground">
+            {props.bot.name}
+          </Text>
+          <Text testID="inspector-profile-agent" class="text-xs text-muted-foreground line-clamp-1">{botModelLabel(props.bot)}</Text>
+        </View>
+        <If when={!props.bot.archived}>
+          <Button
+            testID="inspector-edit-bot"
+            variant="outline"
+            size="sm"
+            accessibilityHint={shortcutLabel("mod+e")}
+            onPress={editSelectedBot}
+          >
+            {t("menu.editBot")}
+          </Button>
+        </If>
+      </View>
       <View class="gap-3">
         <Row testID="inspector-profile-role" label={t("shell.profile.role")} value={props.bot.role} />
-        <Row testID="inspector-profile-agent" label={t("shell.profile.agent")} value={botModelLabel(props.bot)} />
-        <Row testID="inspector-profile-persona" label={t("shell.profile.persona")} value={props.bot.persona} />
-        <If when={!props.bot.archived}>
-          <View class="gap-1.5 items-start">
-            <Button
-              testID="inspector-edit-bot"
-              variant="outline"
-              size="sm"
-              accessibilityHint={shortcutLabel("mod+e")}
-              onPress={editSelectedBot}
-            >
-              {t("menu.editBot")}
-            </Button>
-            <Text class="text-xs text-muted-foreground">{t("shell.profile.hint")}</Text>
-          </View>
+        <If when={props.bot.persona.trim() !== ""}>
+          <Row testID="inspector-profile-persona" label={t("shell.profile.persona")} value={props.bot.persona} />
         </If>
         <AutonomySwitch botId={props.bot.id} archived={props.bot.archived} />
       </View>

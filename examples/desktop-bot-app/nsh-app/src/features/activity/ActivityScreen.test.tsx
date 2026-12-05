@@ -171,12 +171,8 @@ describe("ActivityScreen (#2461 Slice 5)", () => {
     expect(app.shows("id:activity-card-task-run1 >> text:4 tools · took 2 min")).toBe(true);
     expect(app.shows("id:activity-card-task-old >> text:1 tool")).toBe(true);
 
-    // The device card names the computer (#2704) and opens Settings › Device.
-    expect(app.shows("id:activity-device >> text:Studio Mac")).toBe(true);
-    expect(app.shows("id:activity-device >> text:Ready")).toBe(true);
-    await app.press("id:activity-device-details");
-    await app.waitFor("id:settings-page-device");
-    expect(app.accessibility("id:settings-nav-device")?.selected).toBe(true);
+    // Profile configures nothing app-wide: the computer (#2704) is Settings › Device's, not a card here.
+    expect(app.shows("id:activity-device")).toBe(false);
   });
 
   test("with no Bot selected (All) the Profile tab asks for one and reads no cards", async () => {

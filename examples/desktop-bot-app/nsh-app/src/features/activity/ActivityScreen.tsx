@@ -1,12 +1,9 @@
-import { t, tCount } from "../../i18n.ts";
+import { t } from "../../i18n.ts";
 import { List, Text, View } from "nsh";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import {
   activityCards,
-  boardView,
   hostReady,
-  hostState,
-  openSettings,
   reloadActivityCards,
   selectedBot,
   selectedBotActivity,
@@ -16,13 +13,13 @@ import { NeedsYouCard, TaskCard } from "./ActivityCardView.tsx";
 import { botTasks, type BotTask } from "./tasks.ts";
 import { SuggestedGroup } from "./AutonomySection.tsx";
 import { ScheduledGroup } from "./ScheduledGroup.tsx";
-import { Button, Card, Empty, EmptyHeader, EmptyTitle, Spinner } from "../../ui/index.ts";
+import { Button, Spinner } from "../../ui/index.ts";
 
 /**
  * The Activity section of the right panel's Profile tab (DESIGN.md §17, §23): the selected Bot's tasks from the store's one `activity.cards` load —
- * Needs you (its pending approvals) over Tasks — then its Scheduled routines and Suggested actions (#2713), and the device
- * card. The Cloudflare connection and its watches are in Settings › Connectors (ADR-059 D14). A refused load shows its error instead of the
- * last cards.
+ * Needs you (its pending approvals) over Tasks — then its Scheduled routines and Suggested actions (#2713). An empty group
+ * says so in one muted line. Nothing here configures anything: the Cloudflare connection and its watches are in Settings ›
+ * Connectors (ADR-059 D14), the computer in Settings › Device. A refused load shows its error instead of the last cards.
  */
 export function ActivityScreen() {
   return (
@@ -34,7 +31,6 @@ export function ActivityScreen() {
           <SuggestedGroup />
         </View>
       </If>
-      <DeviceSummary />
     </View>
   );
 }
@@ -85,10 +81,10 @@ function SelectedBotActivity() {
   );
 }
 
-/** A small section heading over a group (Main board): Needs you, Tasks, Device. */
+/** A small section heading over a group (Main board): Needs you, Tasks. */
 function GroupHeading(props: { children: string }) {
   return (
-    <Text role="header" accessibilityLevel={3} class="text-xs px-1 font-semibold text-muted-foreground">
+    <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-muted-foreground">
       {props.children}
     </Text>
   );
@@ -132,11 +128,7 @@ function BotActivity(props: { tasks: readonly BotTask[] }) {
           each={props.tasks}
           keyExtractor={(task) => task.card.taskId}
           estimatedItemSize={96}
-          empty={<Empty>
-            <EmptyHeader>
-              <EmptyTitle>{t("activity.empty")}</EmptyTitle>
-            </EmptyHeader>
-          </Empty>}
+          empty={<Text testID="activity-empty" class="text-xs text-muted-foreground">{t("activity.empty")}</Text>}
         >
           {(task) => (
             <Each of={[task()]} key={(current) => current.card.taskId}>
@@ -145,43 +137,6 @@ function BotActivity(props: { tasks: readonly BotTask[] }) {
           )}
         </List>
       </View>
-    </View>
-  );
-}
-
-/**
- * The device card at the bottom of the tab: the computer's name from the board view (#2704), the app's status and
- * running task count from the supervisor's state (no read of its own), and Details, which opens Settings › Device.
- */
-function DeviceSummary() {
-  const status = () => {
-    const state = hostState();
-    if (state === null) return t("host.offline");
-    if (state.state !== "running") return t(`host.${state.state}`);
-    return state.activeWork > 0 ? tCount("shell.device.tasks", state.activeWork) : t("shell.device.ready");
-  };
-  return (
-    <View class="gap-1.5">
-      <GroupHeading>{t("settings.page.device")}</GroupHeading>
-      <Card size="xs" testID="activity-device" class="flex-row items-center gap-2.5">
-        <View class="gap-0.5 flex-1">
-          <Text class="text-sm font-medium text-foreground">
-            {boardView()?.deviceName ?? t("shell.device.title")}
-          </Text>
-          <Text testID="activity-device-status" class="text-xs text-muted-foreground">
-            {status()}
-          </Text>
-        </View>
-        <Button
-          testID="activity-device-details"
-          variant="ghost"
-          size="sm"
-          accessibilityLabel={t("shell.device.detailsLabel")}
-          onPress={() => openSettings("device")}
-        >
-          {t("shell.device.details")}
-        </Button>
-      </Card>
     </View>
   );
 }

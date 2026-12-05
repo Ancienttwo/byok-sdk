@@ -5,7 +5,7 @@ import { botAutonomy, botName, hostReady, reloadBotAutonomy, selectedBotAutonomy
 import type { SuggestionView } from "../../../../src/host/autonomy/view.ts";
 import { createCommand } from "../conversation/command.ts";
 import { scheduleText } from "./schedule.ts";
-import { Button, Card, Empty, EmptyHeader, EmptyTitle, Switch } from "../../ui/index.ts";
+import { Button, Card, Switch } from "../../ui/index.ts";
 
 /**
  * The Profile tab's Act on its own switch (#1229, #2713): a Bot starts by observing, so the routines it schedules, the
@@ -42,7 +42,7 @@ export function SuggestedGroup() {
   };
   return (
     <View testID="activity-suggested" class="gap-1.5">
-      <Text role="header" accessibilityLevel={3} class="text-xs px-1 font-semibold text-muted-foreground">
+      <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-muted-foreground">
         {t("autonomy.suggested")}
       </Text>
       <If
@@ -50,11 +50,7 @@ export function SuggestedGroup() {
         else={
           <If when={selectedBotAutonomy()}>
             {(view) => (
-              <If when={view().suggested.length > 0} else={<Empty>
-                <EmptyHeader>
-                  <EmptyTitle>{t("autonomy.empty")}</EmptyTitle>
-                </EmptyHeader>
-              </Empty>}>
+              <If when={view().suggested.length > 0} else={<Text testID="activity-suggested-empty" class="text-xs text-muted-foreground">{t("autonomy.empty")}</Text>}>
                 <View role="list" accessibilityLabel={t("autonomy.suggested")} class="gap-2">
                   <Each of={view().suggested} key={(row) => row.id}>
                     {(row) => (

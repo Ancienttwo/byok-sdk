@@ -370,9 +370,10 @@ Written before the P3 Bot list, tray and inspector Activity changes (`ShellSideb
   `Turn n` (the Bot's listed Turns numbered oldest first; a re-run keeps its Turn's number), its tool count, its
   running time while it works, or how long it took once the server gave it a result (the card's `startedAt` and
   `endedAt`, #2704), and its status (`◐ Working`, `▲ n failed`,
-  `▲ Failed`, `■ Stopped`, `■ Ended`, `✓ Done`), with its steps in a fold and decided approvals below. A **Device**
-  card at the bottom names the computer (`BoardView.deviceName`, #2704), gives the app's status and active task count
-  and opens Settings › Device.
+  `▲ Failed`, `■ Stopped`, `■ Ended`, `✓ Done`), with its steps in a fold and decided approvals below. An empty group (Tasks,
+  Scheduled, Suggested) is one muted line, never an `Empty` box. Profile configures nothing app-wide (owner 2026-12-05):
+  the computer's name (`BoardView.deviceName`, #2704) heads Settings › Device's This device, the app's status is the
+  sidebar footer's, and connectors are Settings › Connectors'.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -383,7 +384,6 @@ Written before the P3 Bot list, tray and inspector Activity changes (`ShellSideb
 | A task's steps expand / collapse | `Collapsible` (`Collapsible reveal={!reduceMotion()}`); the expanded set stays in the store by `taskId` | `reveal={false}`: expands and collapses at once |
 | Task status and running time | Glyph plus label swap (`◐ Working` → `✓ Done` / `▲ …` / `■ …`); the running time is text that follows each `board.view` read, without a ticking animation | Identical; status never relies on color alone |
 | Approve / Reject from Needs you | As §10: native `confirmAlert`, `Button loading`, `role="alert"` refusal text, cards reload | As §10 |
-| Device card Details | `Button` `ghost` press (`motion.press`, `duration-150`, scale `0.97`); Settings › Device swaps in at once (§16 mode switch) | `motion-reduce:` press scale `1.0`; identical swap |
 | Drag / swipe / throw | None | N/A |
 
 ---
@@ -762,7 +762,8 @@ threads, and the owner writing into any open thread.
   - **Threads**: task status only (owner 2026-12-05): the shown thread's artifact carousel with View all (§29), then
     the selected Bot's groups, as on All but without the Bot name; the current thread's row is selected. No form or
     setting sits here: New thread is the conversation header's.
-  - **Profile**: the Bot's name and role, Role / Agent / Persona and Edit Bot… (§16), then **Activity** (§17's task
+  - **Profile** (light, owner 2026-12-05: per-Bot settings are Edit Bot's, app-wide ones Settings'): the Bot's name
+    with its agent under it and Edit Bot… beside it (§16), Role, Persona (when set) and Act on its own, then **Activity** (§17's task
     cards and Needs you, unchanged) and **Workspace**: the Bot's toolsets and skills by name (none: "None"), its
     **Folders and files** (#2713), and its memory (§14's `BotMemorySummary`). **Library** (the Bot's artifacts by
     thread) sits between Activity and Workspace (§29).

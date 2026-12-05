@@ -12,7 +12,7 @@ import {
 import type { RoutineView } from "../../../../src/host/routines/view.ts";
 import { createCommand } from "../conversation/command.ts";
 import { scheduleText } from "./schedule.ts";
-import { Button, Card, Empty, EmptyHeader, EmptyTitle, Item, ItemContent, ItemDescription, ItemTitle, showAlertDialog } from "../../ui/index.ts";
+import { Button, Card, Item, ItemContent, ItemDescription, ItemTitle, showAlertDialog } from "../../ui/index.ts";
 
 /**
  * Profile › Activity › Scheduled (#2713, ADR-057 D8): the selected Bot's open routines, each with its schedule and next
@@ -26,19 +26,15 @@ export function ScheduledGroup() {
   };
   return (
     <View testID="activity-scheduled" class="gap-1.5">
-      <Text role="header" accessibilityLevel={3} class="text-xs px-1 font-semibold text-muted-foreground">
+      <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-muted-foreground">
         {t("routines.title")}
       </Text>
       <If
         when={failure()}
         else={
-          <If when={selectedBotRoutines()} else={<Text class="text-xs px-1 text-muted-foreground">{hostReady() ? t("activity.loading") : t("activity.offline")}</Text>}>
+          <If when={selectedBotRoutines()} else={<Text class="text-xs text-muted-foreground">{hostReady() ? t("activity.loading") : t("activity.offline")}</Text>}>
             {(routines) => (
-              <If when={routines().length > 0} else={<Empty>
-                <EmptyHeader>
-                  <EmptyTitle>{t("routines.empty")}</EmptyTitle>
-                </EmptyHeader>
-              </Empty>}>
+              <If when={routines().length > 0} else={<Text testID="activity-scheduled-empty" class="text-xs text-muted-foreground">{t("routines.empty")}</Text>}>
                 <View role="list" accessibilityLabel={t("routines.title")} class="gap-2">
                   <Each of={routines()} key={(routine) => routine.id}>
                     {(routine) => <RoutineRow routine={routine()} />}

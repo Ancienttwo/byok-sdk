@@ -1,7 +1,7 @@
 import { formatDate, formatNumber, t } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import type { DeviceView, RuntimeView } from "../../../../src/host/settings/types.ts";
-import { openAgentSettings, openSettings } from "../../store.ts";
+import { boardView, openAgentSettings, openSettings } from "../../store.ts";
 import {
   runtimeDisplayName,
   runtimeStatus,
@@ -162,6 +162,13 @@ export function DevicePanel(props: { device: DeviceView }) {
         </If>
         <View class="gap-1.5">
           <Section title={t("device.thisDevice")}>
+            <If when={boardView()?.deviceName}>
+              {(name) => (
+                <Row label={t("device.name")}>
+                  <Text testID="settings-device-name" class="text-sm text-foreground">{name()}</Text>
+                </Row>
+              )}
+            </If>
             <Row label={t("device.status")}>
               <View testID="settings-device-status">
                 <Text class="text-sm text-muted-foreground">{lifecycleText(props.device.lifecycle)}</Text>
