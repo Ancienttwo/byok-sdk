@@ -219,9 +219,11 @@ export class BotResources {
     const method = 'bot.removeResource';
     const value = record(params, method);
     const botId = text(value.botId, method, 'botId');
-    const { removed, resources } = this.#store.removeResource(botId, text(value.resourceId, method, 'resourceId'));
-    this.#apply(botId, resources);
-    if (removed.kind === 'file') await rm(removed.path, { force: true });
+    const id = text(value.resourceId, method, 'resourceId');
+    // A file's copy goes before its row: if deleting it fails, the row stays listed and the owner can remove it again.
+    const target = this.#store.resources(botId).find(resource => resource.id === id);
+    if (target?.kind === 'file') await rm(target.path, { force: true });
+    this.#apply(botId, this.#store.removeResource(botId, id).resources);
     return null;
   }
 

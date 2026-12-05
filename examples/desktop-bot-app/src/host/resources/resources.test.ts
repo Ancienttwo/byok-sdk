@@ -124,6 +124,27 @@ describe('Bot resources (#2713)', () => {
     expect(fx.scopes.has('pi-bot')).toBe(false);
   });
 
+  it('keeps a file listed when deleting its copy fails, so removing it again finishes the job', async () => {
+    const fx = fixture();
+    const source = path.join(tmp('byok-resources-upload-'), 'brief.md');
+    await writeFile(source, 'Brief.');
+    expect(await fx.resources.addFile({ botId: 'pi-bot', resourceId: 'f1', path: source })).toBeNull();
+    const copy = path.join(botFilesDir(fx.hostStorageRoot, 'pi-bot'), 'brief.md');
+    // A non-empty directory in the copy's place makes the deletion fail, also for a privileged user.
+    await rm(copy);
+    await mkdir(copy);
+    await writeFile(path.join(copy, 'held.md'), 'Held.');
+    await expect(fx.resources.remove({ botId: 'pi-bot', resourceId: 'f1' })).rejects.toThrow();
+    expect(fx.store.resources('pi-bot')).toEqual([expect.objectContaining({ id: 'f1', kind: 'file' })]);
+    expect(fx.scopes.get('pi-bot')!.roots).toEqual([expect.objectContaining({ id: FILES_ROOT_ID })]);
+    await rm(copy, { recursive: true });
+    await writeFile(copy, 'Brief.');
+    expect(await fx.resources.remove({ botId: 'pi-bot', resourceId: 'f1' })).toBeNull();
+    expect(fx.store.resources('pi-bot')).toEqual([]);
+    expect(fx.scopes.has('pi-bot')).toBe(false);
+    expect(await lstat(copy).catch(() => undefined)).toBeUndefined();
+  });
+
   it('refuses an uploaded link, a folder as a file, and the SDK namespace name', async () => {
     const fx = fixture();
     const dir = tmp('byok-resources-upload-');
