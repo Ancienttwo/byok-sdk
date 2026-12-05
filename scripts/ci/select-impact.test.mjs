@@ -413,7 +413,7 @@ test('a platform family is selected only by a path it owns', () => {
     assert.throws(() => selectImpact([path]), /mapping/i, path);
   }
   // #2788: the nsh-kline nshm crate selects the desktop example; a build script stays unmapped.
-  for (const path of ['native/nsh-kline/Cargo.toml', 'native/nsh-kline/Cargo.lock', 'native/nsh-kline/rust-toolchain.toml', 'native/nsh-kline/LICENSE', 'native/nsh-kline/src/lib.rs', 'native/nsh-kline/src/core/bars.rs']) {
+  for (const path of ['native/nsh-kline/Cargo.toml', 'native/nsh-kline/Cargo.lock', 'native/nsh-kline/rust-toolchain.toml', 'native/nsh-kline/LICENSE', 'native/nsh-kline/src/lib.rs', 'native/nsh-kline/src/core/bars.rs', 'native/nsh-kline/tests/fixtures/indicators.json', 'native/nsh-kline/tests/fixtures/generate.mjs']) {
     const impact = selectImpact([`examples/desktop-bot-app/${path}`]);
     assert.ok(impact.families.includes('desktop') && impact.dirs.includes('examples/desktop-bot-app'), path);
   }
