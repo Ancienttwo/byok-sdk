@@ -63,8 +63,8 @@ export interface ThreadSummary {
   /** Pending tool approvals of the thread's running work. A fact beside the status, never a status of its own. */
   readonly approvals: number;
   /**
-   * The Bot's own todo list of its newest Turn in this thread whose retained timeline has one (running Turn live, else
-   * most recently ended). A fact beside the status: never a status and never affects grouping.
+   * The Bot's own todo list of the thread's newest Turn (running, else last ended; see `progressTurn`), while its
+   * activity timeline is retained. A fact beside the status: never a status and never affects grouping.
    */
   readonly progress?: TodoProgress;
   /**
@@ -124,15 +124,15 @@ export interface ThreadSources {
 }
 
 /**
- * One thread's Turn ids in progress-lookup order: its running Turn first, then its ended Turns most recently concluded
- * first (by K8's `endSeq`). Shared by `ThreadIndex` and the Host's activity reader so both walk one order.
+ * The Turn whose todo list is a thread's progress: its running Turn, else its most recently ended one (K8's `endSeq`).
+ * Only that Turn's plan counts, so a new Turn shows none until it writes its own. Shared by `ThreadIndex` and the Host's
+ * activity reader, so both read the same Turn.
  */
-export function progressTurnOrder(facts: Pick<ThreadFacts, 'running' | 'turns'>): string[] {
-  const ended = facts.turns
-    .filter((turn): turn is typeof turn & { readonly endSeq: number } => turn.endSeq !== undefined)
-    .sort((a, b) => b.endSeq - a.endSeq)
-    .map(turn => turn.id);
-  return facts.running === undefined ? ended : [facts.running, ...ended];
+export function progressTurn(facts: Pick<ThreadFacts, 'running' | 'turns'>): string | undefined {
+  if (facts.running !== undefined) return facts.running;
+  let latest: { readonly id: string; readonly endSeq: number } | undefined;
+  for (const turn of facts.turns) if (turn.endSeq !== undefined && (latest === undefined || turn.endSeq > latest.endSeq)) latest = { id: turn.id, endSeq: turn.endSeq };
+  return latest?.id;
 }
 
 const display = (thread: Thread): string | null => thread.origin === 'main' ? null : thread.title;
@@ -179,11 +179,8 @@ export class ThreadIndex {
       const words = reason === undefined ? undefined : this.#reason(reason, titleOf);
       const parent = thread.parentThreadId;
       const delegator = thread.origin === 'delegation' ? from.get(thread.id) : undefined;
-      let progress: TodoProgress | undefined;
-      for (const turnId of progressTurnOrder(facts)) {
-        progress = sources.progress.get(turnId);
-        if (progress !== undefined) break;
-      }
+      const progressOf = progressTurn(facts);
+      const progress = progressOf === undefined ? undefined : sources.progress.get(progressOf);
       this.#summaries.set(thread.id, {
         id: thread.id, botId: thread.botId, origin: thread.origin, title: display(thread), state: thread.state, status,
         ...(words === undefined ? {} : { reason: words }), ...(note === undefined ? {} : { note }),

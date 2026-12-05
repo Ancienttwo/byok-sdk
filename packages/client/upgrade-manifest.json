@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "d498b846094e6b7cba1db46bead6ad29962ca55c66ac9a3f890a1e693b2b2326"
+    "snapshotSha256": "d6f95ddc36947105972a77930ed6b7b30212c9d16bb32184f721c2385c1a901e"
   },
   "configFields": {
     "status": "tracked",
@@ -638,9 +638,11 @@
     {
       "id": "ui-runtime-todo-progress",
       "impact": "additive",
-      "summary": "@byok-sdk/ui-runtime adds todoProgress and TodoProgress to fold a task timeline's latest successful readable harness todo call (Pi todo, Claude Code TodoWrite, Codex update_plan) into { done, total }. Existing exports are unchanged.",
+      "summary": "@byok-sdk/ui-runtime adds todoProgress and TodoProgress to fold a task timeline's latest readable harness todo call into { done, total }; @byok-sdk/protocol adds HARNESS_TODO_TOOLS (Pi todo, Claude Code TodoWrite, Codex update_plan), the one list the daemon's latest-value coalescing and todoProgress share. Existing exports are unchanged.",
       "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2751",
       "items": [
+        "export:@byok-sdk/protocol#HARNESS_TODO_TOOLS",
+        "export:@byok-sdk/protocol#HarnessTodoTool",
         "export:@byok-sdk/ui-runtime#TodoProgress",
         "export:@byok-sdk/ui-runtime#todoProgress"
       ]
@@ -1649,6 +1651,16 @@
       "item": "export:@byok-sdk/protocol#ForwardToThreadAction",
       "change": "added",
       "entry": "bot-turn-outcome-v2"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HARNESS_TODO_TOOLS",
+      "change": "added",
+      "entry": "ui-runtime-todo-progress"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HarnessTodoTool",
+      "change": "added",
+      "entry": "ui-runtime-todo-progress"
     },
     {
       "item": "export:@byok-sdk/protocol#MESSAGE_PAYLOAD_SCHEMAS",

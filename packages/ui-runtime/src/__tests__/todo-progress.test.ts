@@ -133,7 +133,7 @@ describe('todoProgress', () => {
     expect(todoProgress(snapshot)).toEqual({ done: 1, total: 3 });
   });
 
-  it('takes the latest successful todo call in timeline order and ignores failed, pending, or unknown states', () => {
+  it('takes the latest readable todo call in timeline order: a failed or pending call does not count, an input list with an unknown result does', () => {
     const snapshot = snapshotOf([
       timelineEvent(0, 0, { type: 'tool_use', tool: 'todo', toolCallId: 'c1', input: { action: 'create' } }),
       timelineEvent(0, 1, {
@@ -169,7 +169,7 @@ describe('todoProgress', () => {
           { id: 2, subject: 'B', status: 'completed' },
         ]),
       }),
-      // Later unknown-outcome call (missing isError) must not overwrite c2.
+      // A later TodoWrite whose result is unknown (no isError) still carries its list in its input: it counts.
       timelineEvent(3, 0, {
         type: 'tool_use',
         tool: 'TodoWrite',
@@ -194,7 +194,7 @@ describe('todoProgress', () => {
       timelineEvent(5, 1, { type: 'tool_result', tool: 'bash', toolCallId: 'c6', isError: false, output: 'ok' }),
     ]);
 
-    expect(todoProgress(snapshot)).toEqual({ done: 1, total: 2 });
+    expect(todoProgress(snapshot)).toEqual({ done: 1, total: 1 });
   });
 
   it('skips spilled or malformed todo snapshots and falls back to the previous readable one', () => {

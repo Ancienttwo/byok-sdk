@@ -17,7 +17,7 @@ import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
 import { DraftFollowers, type DraftTarget } from './drafts.ts';
 import { readMemoryFiles } from './memory.ts';
 import { forwardParts } from '../threads/forward.ts';
-import { groupThreads, progressTurnOrder, ThreadIndex } from '../threads/project.ts';
+import { groupThreads, progressTurn, ThreadIndex } from '../threads/project.ts';
 import type { BoardView, BotMemory } from './types.ts';
 import {
   botPreview, botViews, conversationItems, showsEnd, turnEnd, type BotPreview, type ForwardTarget, type PromptItem, type ReportPlacement, type ThreadView,
@@ -449,9 +449,7 @@ export class ConversationService {
   }
 
   /**
-   * Todo progress for the newest Turn of each listed Bot's threads whose retained activity timeline yields one.
-   * Walks each thread in {@link progressTurnOrder} and stops at the first Turn with progress, so older Turns are read
-   * only when newer ones have none.
+   * Todo progress of each listed Bot's threads: the fold of `progressTurn`'s activity timeline, one read per thread.
    */
   async #progressByTurn(ledger: LedgerState, state: CollaborationState, botIds: readonly string[]): Promise<Map<string, TodoProgress>> {
     const taskByTurn = new Map<string, string>();
@@ -460,18 +458,12 @@ export class ConversationService {
     const routines = botRoutines(Object.values(ledger.routines));
     const progress = new Map<string, TodoProgress>();
     await Promise.all(Object.values(state.threads).filter(thread => listed.has(thread.botId)).map(async thread => {
-      const facts = threadFacts(ledger, thread.id, OWNER_PRINCIPAL, routines);
-      for (const turnId of progressTurnOrder(facts)) {
-        const taskId = taskByTurn.get(turnId);
-        if (taskId === undefined) continue;
-        const tail = await this.#server.tasks.activity(taskId);
-        if (tail === undefined) continue;
-        const found = todoProgress(replayTimeline(tail));
-        if (found !== undefined) {
-          progress.set(turnId, found);
-          break;
-        }
-      }
+      const turnId = progressTurn(threadFacts(ledger, thread.id, OWNER_PRINCIPAL, routines));
+      const taskId = turnId === undefined ? undefined : taskByTurn.get(turnId);
+      if (taskId === undefined) return;
+      const tail = await this.#server.tasks.activity(taskId);
+      const found = tail === undefined ? undefined : todoProgress(replayTimeline(tail));
+      if (found !== undefined) progress.set(turnId!, found);
     }));
     return progress;
   }

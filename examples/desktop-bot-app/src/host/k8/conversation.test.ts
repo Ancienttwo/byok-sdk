@@ -1073,7 +1073,7 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
     } finally { service.close(); }
   }, 30_000);
 
-  it('projects thread todo progress from the running Turn live, the latest ended Turn while retained, and omits it when absent (#2751)', async () => {
+  it('projects thread todo progress from the newest Turn: the running one live, else the last ended one while retained (#2751)', async () => {
     const fx = await open(), service = serviceOf(fx);
     const emitPiTodo = (session: Awaited<ReturnType<typeof running>>, callId: string, tasks: readonly { id: number; subject: string; status: string }[]) => {
       session.emit({ type: 'tool_use', tool: 'todo', toolCallId: callId, input: { action: 'update' } });
@@ -1134,12 +1134,12 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
       // Idle threads stay omitted from the board groups even when they carry retained progress.
       expect(idleView.groups).toEqual([]);
 
-      // Newer running Turn overrides older ended Turn once it emits a todo list; a newer Turn without todos keeps the prior one.
+      // Only the newest Turn's plan counts: a new running Turn shows none until it writes its own list.
       const second = (await service.send({ actionId: 'p2', botId: WRITER.id, threadId: main, text: 'Second pass' })).turnId;
       const secondSession = await running(fx, second);
-      expect((await service.view({ botId: WRITER.id, threadId: null })).thread!.thread).toMatchObject({
-        status: 'working', progress: { done: 2, total: 3 },
-      });
+      const before = (await service.view({ botId: WRITER.id, threadId: null })).thread!.thread;
+      expect(before.status).toBe('working');
+      expect(Object.hasOwn(before, 'progress')).toBe(false);
       emitPiTodo(secondSession, 'todo-3', [
         { id: 1, subject: 'New step 1', status: 'in_progress' },
         { id: 2, subject: 'New step 2', status: 'pending' },

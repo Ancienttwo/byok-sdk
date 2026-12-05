@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { AgentEgressReliablePayloadSchema, type AgentEvent } from '@byok-sdk/protocol';
+import { AgentEgressReliablePayloadSchema, HARNESS_TODO_TOOLS, type AgentEvent } from '@byok-sdk/protocol';
 import type { AgentRef } from '../agent-home.js';
 import { sameAgentRef } from './agent-ref-equality.js';
 import {
@@ -68,7 +68,7 @@ function emptyLane(): AgentEgressLaneStatus {
 }
 
 /** Harness todo tools whose latest call survives `latest-value` batch coalescing for `@byok-sdk/ui-runtime` `todoProgress`. */
-const TODO_TOOL_NAMES: ReadonlySet<string> = new Set(['todo', 'TodoWrite', 'update_plan']);
+const TODO_TOOL_NAMES: ReadonlySet<string> = new Set(HARNESS_TODO_TOOLS);
 
 /**
  * The one daemon-owned policy consumer. Reliable and latest-value retain

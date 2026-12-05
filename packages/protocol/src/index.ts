@@ -94,11 +94,13 @@ export type {
 export {
   AgentEventSchema,
   AgentEventOrUnknownSchema,
+  HARNESS_TODO_TOOLS,
   isKnownAgentEvent,
   partitionAgentEvents,
 } from './agent-event.js';
 export type {
   AgentEvent,
+  HarnessTodoTool,
   AgentEventSpill,
   AgentEventOrUnknown,
 } from './agent-event.js';
