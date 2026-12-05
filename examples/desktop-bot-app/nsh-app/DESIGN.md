@@ -378,9 +378,11 @@ Written before the P3 Bot list, tray and inspector Activity changes (`ShellSideb
   one `activity.cards` load, the cards whose `botId` is the selected Bot. **Needs you** lists the cards with pending
   approvals, each with its pending requests and their Approve / Reject; **Tasks** lists every card of the Bot as
   `Turn n` (the Bot's listed Turns numbered oldest first; a re-run keeps its Turn's number), its tool count, its
-  running time while its Turn's `working` item carries `startedAt`, and its status (`◐ Working`, `▲ n failed`,
+  running time while it works, or how long it took once the server gave it a result (the card's `startedAt` and
+  `endedAt`, #2704), and its status (`◐ Working`, `▲ n failed`,
   `▲ Failed`, `■ Stopped`, `■ Ended`, `✓ Done`), with its steps in a fold and decided approvals below. A **Device**
-  card at the bottom gives the app's status and active task count and opens Settings › Device.
+  card at the bottom names the computer (`BoardView.deviceName`, #2704), gives the app's status and active task count
+  and opens Settings › Device.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -412,8 +414,8 @@ HostState, Win-HostState, FirstRun.
   restart countdown is the bar's value text. No action: the app comes back by itself.
 - **Stopped / failed**: mark, label, title, what happened ("Nothing was changed or deleted"), the "Your data is safe"
   note, then exactly one primary button and the rest as link buttons, in Tab order: primary → Start fresh… → Export
-  diagnostics → Technical details. The primary is Restore the snapshot from version `<v>` when the Host refused its
-  store (its precheck, or the embedded server refusing the device enrollment) and a snapshot of this version exists (D6 interim: the snapshot has no date yet), else Start fresh… on a
+  diagnostics → Technical details. The primary is Restore the snapshot of `<date>` (version `<v>`) when the Host refused its
+  store (its precheck, or the embedded server refusing the device enrollment) and a snapshot of this version exists (the date is when the update kept it, `complete.json` `at`), else Start fresh… on a
   refused store, else Try again (`restartHost()`); a daemon halt offers Try again first and the snapshot as a link.
   A failed Host (restarts exhausted, the Host has exited) offers only Try again. "Technical details" (`Disclosure`,
   closed) holds the app version, Host state, store precheck result, Host reason and the snapshot read: the only place
@@ -615,9 +617,10 @@ the app's name comes from `brand.productName` (`%{product}`).
 - **Updates**: one section, This version (version, update status and its actions, Check for updates), with the
   snapshot note under it.
 - **Recovery**: informational. Settings is only reachable while the app runs, and Restore and Start fresh act only while
-  it cannot start, on the Host state screen (§18). So the page shows the snapshot it would restore (D6 interim: its
-  version, no date), what Start fresh does, and where moved-aside data goes (not listed: no projection names those
-  folders), with no actions and no update content (#2694 D7).
+  it cannot start, on the Host state screen (§18). So the page shows the snapshot it would restore (the date it was
+  kept and its version), what Start fresh does, and the folders earlier restores and start freshes moved aside, each set
+  under when it was moved with its paths selectable (`ShellView.aside`, #2704), with no actions and no update content
+  (#2694 D7).
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |

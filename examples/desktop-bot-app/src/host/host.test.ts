@@ -1127,20 +1127,25 @@ describe('desktop Host composition', () => {
 
     try {
       expect(await runSnapshotStatusCommand([SNAPSHOT_STATUS_COMMAND, '1.0.0'], { layout })).toBe(0);
-      expect(JSON.parse(lines.at(-1)!)).toEqual({ ok: true, snapshot: null });
+      expect(JSON.parse(lines.at(-1)!)).toEqual({ ok: true, snapshot: null, aside: [] });
 
       expect(await runSnapshotCommand([SNAPSHOT_COMMAND, '1.0.0'], { layout })).toBe(0);
       const snapReceipt = JSON.parse(lines.at(-1)!) as { ok: true; target: string };
       expect(snapReceipt.ok).toBe(true);
 
       expect(await runSnapshotStatusCommand([SNAPSHOT_STATUS_COMMAND, '1.0.0'], { layout })).toBe(0);
-      expect(JSON.parse(lines.at(-1)!)).toEqual({ ok: true, snapshot: { version: '1.0.0', target: snapReceipt.target } });
+      expect(JSON.parse(lines.at(-1)!)).toEqual({ ok: true, snapshot: { version: '1.0.0', target: snapReceipt.target, at: expect.any(String) }, aside: [] });
 
       await writeFile(path.join(root, 'store', 'device.json'), 'v2-store');
       expect(await runRestoreCommand([RESTORE_COMMAND, '1.0.0', '2026-01-01T00-00-01.000Z'], { layout })).toBe(0);
       const restoreReceipt = JSON.parse(lines.at(-1)!) as { ok: true; asidePath: string };
       expect(restoreReceipt.ok).toBe(true);
       expect(await readFile(path.join(root, 'store', 'device.json'), 'utf8')).toBe('v1-store');
+      // The stores the restore moved aside are listed under its stamp's time (#2704).
+      expect(await runSnapshotStatusCommand([SNAPSHOT_STATUS_COMMAND, '1.0.0'], { layout })).toBe(0);
+      expect(JSON.parse(lines.at(-1)!).aside).toEqual([{
+        at: '2026-01-01T00:00:01.000Z', paths: [path.join(root, 'home', 'host.aside-2026-01-01T00-00-01.000Z'), path.join(root, 'store.aside-2026-01-01T00-00-01.000Z')],
+      }]);
 
       expect(await runRestoreCommand([RESTORE_COMMAND, 'missing-ver', '2026-01-01T00-00-02.000Z'], { layout })).toBe(1);
       expect(JSON.parse(lines.at(-1)!)).toMatchObject({ ok: false, code: 'restore_failed', movedBack: true });

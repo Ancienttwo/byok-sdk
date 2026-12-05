@@ -2609,7 +2609,9 @@ Like `claimedExecutor`, each stops changing at the transition that sets it, so
 none is the execution state ADR-028 keeps out of cloud. An instant that was
 not recorded is absent: attempts stored before these fields are not backfilled, and
 a reader reports no duration that needs a missing instant. The wire is
-unchanged.
+unchanged. `TaskSnapshot.terminalAt` (`packages/server`) projects
+`terminalAt` to readers as the task's end time; `updatedAt` keeps moving with
+later record writes, so it is not one.
 
 **Admission timings (#1014).** The one `task.claim` or `task.decline` that
 the daemon's task runner sends for an offer carries `admission`

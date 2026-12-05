@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "e7810ad4c8ddb70fe04744e628ef40ceb00b01880d8f4a226658328426ff2b58"
+    "snapshotSha256": "8684a32a0bc37e1773c213122ae6d3de1042eabbdafb9d005e28f1b4c70f94db"
   },
   "configFields": {
     "status": "tracked",
@@ -659,6 +659,15 @@
         "export:@byok-sdk/protocol#HarnessTodoTool",
         "export:@byok-sdk/ui-runtime#TodoProgress",
         "export:@byok-sdk/ui-runtime#todoProgress"
+      ]
+    },
+    {
+      "id": "server-task-terminal-at",
+      "impact": "additive",
+      "summary": "@byok-sdk/server TaskSnapshot.terminalAt is the attempt's write-once terminal time (first entry into Complete, Failed or Cancelled), absent until then and for attempts stored before it was recorded. Read it as the task's end time; updatedAt keeps moving with later record writes.",
+      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2704",
+      "items": [
+        "export:@byok-sdk/server#TaskSnapshot"
       ]
     }
   ],
@@ -2485,6 +2494,11 @@
       "item": "export:@byok-sdk/protocol/watch#watchLocalDate",
       "change": "added",
       "entry": "watch-protocol-contract"
+    },
+    {
+      "item": "export:@byok-sdk/server#TaskSnapshot",
+      "change": "changed",
+      "entry": "server-task-terminal-at"
     },
     {
       "item": "export:@byok-sdk/ui-runtime#TodoProgress",

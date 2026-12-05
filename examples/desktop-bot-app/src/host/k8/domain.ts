@@ -2,6 +2,7 @@
  * The Host side of the board, bot and thread bridge domains (`src/bridge/domains/{board,bot,thread}.ts`, #2711): one K8
  * conversation answers all three. Owned by A2b #1806; handlers by A3 #1807.
  */
+import { hostname } from 'node:os';
 import path from 'node:path';
 import brand from '../../../brand.config.ts';
 import type { BoardMethods } from '../../bridge/domains/board.ts';
@@ -101,6 +102,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     agentHomes: agentHomesDir(context), checkToolsets: (ids, revision) => toolsets.checkBotToolsets(ids, revision),
     pendingApprovals: () => context.tasks.approvals(), archived: botId => effects.botArchived(botId), queuedCards: () => effects.queuedCards(),
     hasResources: botId => resources.has(botId),
+    deviceName: hostname().replace(/\.local$/i, ''),
   });
   context.tasks.bindOwners(() => conversation.taskOwners());
   const unsubscribe = context.profiles.subscribe(async profiles => {

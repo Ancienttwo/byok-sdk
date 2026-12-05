@@ -177,7 +177,7 @@ if (process.argv[2] === 'byok-desktop-snapshot') {
   process.stdout.write(JSON.stringify(result) + '\n', () => process.exit(result.ok ? 0 : 1));
 } else if (process.argv[2] === 'byok-desktop-snapshot-status') {
   fs.writeFileSync(SNAPSHOT, 'status');
-  const reply = () => process.stdout.write(JSON.stringify({ ok: true, snapshot: null }) + '\n', () => process.exit(0));
+  const reply = () => process.stdout.write(JSON.stringify({ ok: true, snapshot: null, aside: [] }) + '\n', () => process.exit(0));
   if (MODE === 'hold-helper') {
     const timer = setInterval(() => {
       if (fs.existsSync(ALLOW_HELLO)) { clearInterval(timer); reply(); }
@@ -282,7 +282,7 @@ fn updater_handover_excludes_competing_host_processes_and_helpers() {
                     .exists()));
                 host.stop().unwrap();
             }
-            "hold-helper" => assert!(status().unwrap().is_none()),
+            "hold-helper" => assert!(status().unwrap().snapshot.is_none()),
             code => {
                 assert_eq!(host.check_install().unwrap_err().code, code);
                 assert_eq!(status().unwrap_err().code, code);
@@ -537,7 +537,10 @@ fn real_host_s1_snapshot_status_restore_roundtrip_under_temp_home() {
             Some(Duration::from_secs(15))
         )
         .expect("status query"),
-        None
+        byok_shell::SnapshotStatus {
+            snapshot: None,
+            aside: Vec::new()
+        }
     );
 
     let snap_target =
@@ -558,6 +561,7 @@ fn real_host_s1_snapshot_status_restore_roundtrip_under_temp_home() {
         Some(Duration::from_secs(15)),
     )
     .expect("status after snapshot")
+    .snapshot
     .expect("snapshot exists");
     assert_eq!(status.version, "1.0.0");
     assert_eq!(status.target, snap_target);
@@ -576,6 +580,17 @@ fn real_host_s1_snapshot_status_restore_roundtrip_under_temp_home() {
         fs::read_to_string(store_dir.join("device.json")).expect("read restored store"),
         "v1-store-data"
     );
+    // The status lists what the restore moved aside under its stamp's time (#2704).
+    let after = run_snapshot_status(
+        &spec,
+        &contract.host_commands,
+        "1.0.0",
+        Some(Duration::from_secs(15)),
+    )
+    .expect("status after restore");
+    assert_eq!(after.aside.len(), 1);
+    assert_eq!(after.aside[0].at, "2026-11-24T12:00:00.000Z");
+    assert!(after.aside[0].paths.contains(&restored.aside_path));
 }
 
 #[test]
@@ -1190,6 +1205,10 @@ rl.on('line', line => {{
         .dispatch_renderer("shell.state", Value::Null)
         .expect("dispatch_renderer shell.state uses configured app_version");
     assert_eq!(routed_state["restore"]["version"], json!("1.0.0"));
+    assert!(routed_state["restore"]["at"]
+        .as_str()
+        .is_some_and(|at| at.ends_with('Z')));
+    assert_eq!(routed_state["aside"], json!([]));
 
     let mut relaunched_with_err = None;
     let mut quit_outcome = None;
@@ -1361,7 +1380,7 @@ fn mutating_s1_not_killed_by_recovery_deadline_and_router_checks_narrowed_contra
 import readline from 'node:readline';
 const args = process.argv.slice(2);
 if (args[0] === 'byok-desktop-snapshot-status') {
-  process.stdout.write(JSON.stringify({ ok: true, snapshot: { version: args[1], target: '/tmp/snap' } }) + '\n');
+  process.stdout.write(JSON.stringify({ ok: true, snapshot: { version: args[1], target: '/tmp/snap', at: '2026-12-01T08:30:00.000Z' }, aside: [{ at: '2026-11-30T18:00:00.000Z', paths: ['/tmp/store.aside-2026-11-30T18-00-00.000Z'] }] }) + '\n');
   process.exit(0);
 }
 if (args[0] === 'byok-desktop-restore') {
@@ -2387,7 +2406,7 @@ if (subcmd === {custody_cmd}) {{
 }} else if (subcmd === {restore_cmd} || subcmd === {status_cmd}) {{
   fs.writeFileSync({s1_spawned}, subcmd);
   fs.writeFileSync({store_path}, 'mutated-by-s1');
-  process.stdout.write(JSON.stringify({{ ok: true, snapshot: null }}) + '\n');
+  process.stdout.write(JSON.stringify({{ ok: true, snapshot: null, aside: [] }}) + '\n');
 }} else {{
   const rl = readline.createInterface({{ input: process.stdin }});
   rl.on('close', () => process.exit(0));
@@ -2795,8 +2814,8 @@ import readline from 'node:readline';
 
 const [subcmd, arg1] = process.argv.slice(2);
 if (subcmd === {snapshot_status_cmd}) {{
-  const snapshot = {has_snapshot} ? {{ version: arg1, target: '/tmp/snapshot-target' }} : null;
-  process.stdout.write(JSON.stringify({{ ok: true, snapshot }}) + '\n');
+  const snapshot = {has_snapshot} ? {{ version: arg1, target: '/tmp/snapshot-target', at: '2026-12-01T08:30:00.000Z' }} : null;
+  process.stdout.write(JSON.stringify({{ ok: true, snapshot, aside: [] }}) + '\n');
   process.exit(0);
 }}
 if (subcmd === {restore_cmd}) {{
@@ -3098,7 +3117,8 @@ const [subcmd, arg1] = process.argv.slice(2);
 if (subcmd === {snapshot_status_cmd}) {{
   process.stdout.write(JSON.stringify({{
     ok: true,
-    snapshot: {{ version: arg1, target: '/tmp/snapshot-v1' }},
+    snapshot: {{ version: arg1, target: '/tmp/snapshot-v1', at: '2026-12-01T08:30:00.000Z' }},
+    aside: [],
   }}) + '\n');
   process.exit(0);
 }}
@@ -3247,7 +3267,7 @@ import readline from 'node:readline';
 
 const [subcmd] = process.argv.slice(2);
 if (subcmd === {snapshot_status_cmd}) {{
-  process.stdout.write(JSON.stringify({{ ok: true, snapshot: null }}) + '\n');
+  process.stdout.write(JSON.stringify({{ ok: true, snapshot: null, aside: [] }}) + '\n');
   process.exit(0);
 }}
 fs.appendFileSync({spawns_log}, String(process.pid) + '\n');

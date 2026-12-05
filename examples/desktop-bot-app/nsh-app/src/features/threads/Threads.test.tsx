@@ -71,7 +71,7 @@ function view(params: { botId: string | null; threadId: string | null }): BoardV
   const base = {
     bots: [WRITER, RESEARCHER], roles: [], models: MODELS,
     groups: groups([...THREADS.w!, ...THREADS.r!].filter((thread) => thread.status !== "idle")),
-    needsYou: 1, busy: false,
+    needsYou: 1, busy: false, deviceName: "Studio Mac",
   };
   if (params.botId === null) return base;
   const threads = THREADS[params.botId] ?? [];
@@ -245,7 +245,7 @@ function threadHost(
     const all = [...threads.values()];
     const base = {
       bots: [bot("w", "Writer")], roles: [], models: MODELS, groups: groups(all.filter((thread) => thread.status !== "idle")),
-      needsYou: 0, busy: true,
+      needsYou: 0, busy: true, deviceName: "Studio Mac",
     };
     if (params.botId === null) return base;
     const thread = threads.get(params.threadId ?? mainId("w"));

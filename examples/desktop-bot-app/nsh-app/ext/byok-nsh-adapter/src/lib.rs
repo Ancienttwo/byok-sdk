@@ -462,7 +462,7 @@ import readline from 'node:readline';
 
 const [subcmd, arg1] = process.argv.slice(2);
 if (subcmd === {snapshot_status_cmd}) {{
-  process.stdout.write(JSON.stringify({{ ok: true, snapshot: {{ version: arg1, target: '/tmp/snap' }} }}) + '\n');
+  process.stdout.write(JSON.stringify({{ ok: true, snapshot: {{ version: arg1, target: '/tmp/snap', at: '2026-12-01T08:30:00.000Z' }}, aside: [] }}) + '\n');
   process.exit(0);
 }}
 if (subcmd === {restore_cmd}) {{
@@ -806,7 +806,7 @@ import readline from 'node:readline';
 
 const [subcmd, arg1] = process.argv.slice(2);
 if (subcmd === {snapshot_status_cmd}) {{
-  process.stdout.write(JSON.stringify({{ ok: true, snapshot: {{ version: arg1, target: '/tmp/snap' }} }}) + '\n');
+  process.stdout.write(JSON.stringify({{ ok: true, snapshot: {{ version: arg1, target: '/tmp/snap', at: '2026-12-01T08:30:00.000Z' }}, aside: [] }}) + '\n');
   process.exit(0);
 }}
 if (subcmd === {restore_cmd}) {{
@@ -1103,7 +1103,7 @@ import readline from 'node:readline';
 
 const [subcmd, arg1] = process.argv.slice(2);
 if (subcmd === {snapshot_status_cmd}) {{
-  process.stdout.write(JSON.stringify({{ ok: true, snapshot: {{ version: arg1, target: '/tmp/snap' }} }}) + '\n');
+  process.stdout.write(JSON.stringify({{ ok: true, snapshot: {{ version: arg1, target: '/tmp/snap', at: '2026-12-01T08:30:00.000Z' }}, aside: [] }}) + '\n');
   process.exit(0);
 }}
 if (subcmd === {restore_cmd}) {{
@@ -1386,7 +1386,7 @@ import readline from 'node:readline';
 
 const [subcmd, arg1] = process.argv.slice(2);
 if (subcmd === {snapshot_status_cmd}) {{
-  process.stdout.write(JSON.stringify({{ ok: true, snapshot: {{ version: arg1, target: '/tmp/snap' }} }}) + '\n');
+  process.stdout.write(JSON.stringify({{ ok: true, snapshot: {{ version: arg1, target: '/tmp/snap', at: '2026-12-01T08:30:00.000Z' }}, aside: [] }}) + '\n');
   process.exit(0);
 }}
 if (subcmd === {restore_cmd}) {{
@@ -1669,7 +1669,7 @@ import readline from 'node:readline';
 
 const [subcmd, arg1] = process.argv.slice(2);
 if (subcmd === {snapshot_status_cmd}) {{
-  process.stdout.write(JSON.stringify({{ ok: true, snapshot: {{ version: arg1, target: '/tmp/snap' }} }}) + '\n');
+  process.stdout.write(JSON.stringify({{ ok: true, snapshot: {{ version: arg1, target: '/tmp/snap', at: '2026-12-01T08:30:00.000Z' }}, aside: [] }}) + '\n');
   process.exit(0);
 }}
 if (subcmd === {restore_cmd}) {{
@@ -1803,7 +1803,7 @@ import readline from 'node:readline';
 
 const [subcmd] = process.argv.slice(2);
 if (subcmd === {snapshot_status_cmd}) {{
-  process.stdout.write(JSON.stringify({{ ok: true, snapshot: null }}) + '\n');
+  process.stdout.write(JSON.stringify({{ ok: true, snapshot: null, aside: [] }}) + '\n');
   process.exit(0);
 }}
 fs.appendFileSync({spawns_log}, String(process.pid) + '\n');

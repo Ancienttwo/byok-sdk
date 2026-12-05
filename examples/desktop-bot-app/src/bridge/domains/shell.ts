@@ -6,15 +6,20 @@
  */
 import type { BridgeDomain } from '../domain.ts';
 import type { SupervisedHostState } from '../protocol.ts';
-import type { Move } from '../../recovery/types.ts';
+import type { AsideSet, Move } from '../../recovery/types.ts';
 
 export interface ShellView {
   /** Main's last view of the Host; null until the first Host state arrived. */
   readonly host: SupervisedHostState | null;
-  /** The complete snapshot this app version wrote before an update, which restore puts back while the Host is stopped; null when there is none. */
-  readonly restore: { readonly version: string } | null;
+  /**
+   * The complete snapshot this app version wrote before an update, which restore puts back while the Host is stopped,
+   * with when it was taken (ISO 8601); null when there is none.
+   */
+  readonly restore: { readonly version: string; readonly at: string } | null;
   /** Why the snapshot could not be read; the Host state above still holds. */
   readonly restoreError: string | null;
+  /** The stores earlier restores and start freshes moved aside, newest first; empty when the read failed (#2704). */
+  readonly aside: readonly AsideSet[];
 }
 
 export interface ShellMethods {

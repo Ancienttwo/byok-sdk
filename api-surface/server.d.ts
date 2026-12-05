@@ -1316,6 +1316,7 @@ export interface TaskSnapshot {
     agentRef: AgentRef;
     createdAt: string;
     updatedAt: string;
+    terminalAt?: string;
     result?: TaskResult;
     pendingApprovalId?: string;
     claimedExecutor?: ClaimedExecutor;
