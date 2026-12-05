@@ -17,6 +17,7 @@ import { createInterface } from 'node:readline';
 const [log, ...modes] = process.argv.slice(2);
 const has = mode => modes.includes(mode);
 const delayMs = Number(modes.find(mode => mode.startsWith('delay='))?.slice(6) ?? 0);
+const readyDelayMs = Number(modes.find(mode => mode.startsWith('ready-delay='))?.slice(12) ?? 0);
 const note = event => appendFileSync(log, `${JSON.stringify({ pid: process.pid, at: Date.now(), ...event })}\n`);
 const send = message => process.stdout.write(`${JSON.stringify(message)}\n`);
 
@@ -83,7 +84,8 @@ createInterface({ input: process.stdin }).on('line', line => {
       const daemon = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
       note({ event: 'daemon', daemonPid: daemon.pid });
     }
-    send({ type: 'ready', backend: message.config.backend, backendVersion: '0.0.0-fake' });
+    const ready = () => send({ type: 'ready', backend: message.config.backend, backendVersion: '0.0.0-fake' });
+    if (readyDelayMs) setTimeout(ready, readyDelayMs); else ready();
   } else if (message.type === 'run') {
     run(message);
   } else if (message.type === 'abort') {

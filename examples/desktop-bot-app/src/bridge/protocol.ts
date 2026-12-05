@@ -25,7 +25,7 @@ import { SETTINGS_DOMAIN, type SettingsMethods } from './domains/settings.ts';
 import { SHELL_DOMAIN, type ShellMethods } from './domains/shell.ts';
 import { THREAD_DOMAIN, type ThreadMethods } from './domains/thread.ts';
 
-export const BRIDGE_VERSION = 15;
+export const BRIDGE_VERSION = 16;
 
 /** The ipcRenderer.invoke channel the preload forwards renderer calls on. */
 export const BRIDGE_IPC_CHANNEL = 'byok:bridge';

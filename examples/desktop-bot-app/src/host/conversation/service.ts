@@ -15,6 +15,7 @@ import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
 import { DraftFollowers, type DraftTarget } from './drafts.ts';
 import { readMemoryFiles } from './memory.ts';
 import { forwardParts } from '../threads/forward.ts';
+import { cardActivity, cardItem } from './cards.ts';
 import { groupThreads, ThreadIndex } from '../threads/project.ts';
 import type { BoardView, BotMemory } from './types.ts';
 import {
@@ -84,6 +85,7 @@ export class ConversationService {
   readonly #agentHomes: string;
   readonly #checkToolsets: CheckToolsets;
   readonly #archived: (botId: string) => Promise<void>;
+  readonly #queuedCards: () => ReadonlySet<string>;
 
   constructor(options: {
     conversation: Conversation; store: HostStore; server: Pick<ByokServer, 'tasks'>; brand: Pick<ConversationBrand, 'roles'>;
@@ -98,7 +100,10 @@ export class ConversationService {
     hasResources: (botId: string) => boolean;
     /** After a Bot's archive committed: its Host-side leftovers go (the external-operations session, profile and screenshots). */
     archived: (botId: string) => Promise<void>;
+    /** The confirmed browser and desktop cards that wait behind another card of their session (ADR-058 D6). */
+    queuedCards: () => ReadonlySet<string>;
   }) {
+    this.#queuedCards = options.queuedCards;
     this.#hasResources = options.hasResources;
     this.#archived = options.archived;
     this.#pendingApprovals = options.pendingApprovals;
@@ -144,8 +149,10 @@ export class ConversationService {
     }
     const rows = this.#store.bots();
     const records = new Map(rows.map(row => [row.id, this.#store.turns(row.id)] as const));
+    const queuedCards = this.#queuedCards();
     const index = new ThreadIndex({
       bots: rows, ledger, state, viewer: OWNER_PRINCIPAL, records, times: this.#store.threadTimes(), approvals: approvalsByTurn,
+      cardActivity: cardId => Object.hasOwn(state.cards, cardId) ? cardActivity(state.cards[cardId]!, queuedCards) : undefined,
     });
     const activities = new Map(rows.flatMap(row => {
       const activity = index.activity(row.id);
@@ -194,6 +201,8 @@ export class ConversationService {
         reports: await this.#reports(selected.id, thread.id),
         questions: Object.values(state.questions).filter(question => mine(question.turnId)),
         drafts: this.#drafts.drafts(), taskReasons, tasks, cards: index.cards(thread.id),
+        confirmations: Object.values(state.cards).filter(card => mine(card.turnId))
+          .map(card => ({ turnId: card.turnId, item: cardItem(card, queuedCards) })),
         prompts: prompts([...ended.map(record => record.projection), ...open], index),
         forwardTargets: forwardTargets(index, thread.id, selected.id, listed),
         liveTurns: new Set(Object.keys(state.turns)),
@@ -355,9 +364,47 @@ export class ConversationService {
     };
   }
 
+  /**
+   * The owner confirms or declines a pending card (ADR-058 D1: the one authority of the owner's yes). K8 throws a refusal
+   * after its process pass; it reaches the renderer as `invalid_params` led by its code: `card_expired`, `card_decided`.
+   */
+  async decideCard(params: unknown): Promise<null> {
+    const value = record(params, 'thread.decideCard');
+    const cardId = text(value.cardId, 'cardId');
+    if (value.decision !== 'confirmed' && value.decision !== 'rejected') throw new BridgeError('invalid_params', 'decision must be confirmed or rejected');
+    if (Object.keys(value).length !== 2) throw new BridgeError('invalid_params', 'thread.decideCard takes { cardId, decision }');
+    const decision = value.decision;
+    if (!Object.hasOwn(this.#conversation.bot.snapshot().cards, cardId)) throw new BridgeError('invalid_params', `card_not_found: Card ${cardId} not found`);
+    try {
+      await this.#conversation.bot.decide(cardId, decision);
+    } catch (error) {
+      const card = this.#conversation.bot.snapshot().cards[cardId];
+      if (card?.state === 'expired') throw new BridgeError('invalid_params', `card_expired: ${(error as Error).message}`);
+      if (card !== undefined && card.state !== 'pending') throw new BridgeError('invalid_params', `card_decided: ${(error as Error).message}`);
+      throw error;
+    } finally {
+      this.changed();
+    }
+    return null;
+  }
+
+  /**
+   * The owner stops a confirmed card (ADR-058 D4). A card that is not running or waiting to start refuses with
+   * `card_not_running`.
+   */
   async cancelCard(params: unknown): Promise<null> {
-    await this.#conversation.bot.cancelCard(text(record(params, 'thread.cancelCard').cardId, 'cardId'));
-    this.changed();
+    const cardId = text(record(params, 'thread.cancelCard').cardId, 'cardId');
+    try {
+      await this.#conversation.bot.cancelCard(cardId);
+    } catch (error) {
+      const card = this.#conversation.bot.snapshot().cards[cardId];
+      if (card === undefined || card.state !== 'confirmed' || card.result !== undefined || card.error !== undefined) {
+        throw new BridgeError('invalid_params', `card_not_running: ${(error as Error).message}`);
+      }
+      throw error;
+    } finally {
+      this.changed();
+    }
     return null;
   }
 

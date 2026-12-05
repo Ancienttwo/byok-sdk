@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "bridgeVersion": 15,
+  "bridgeVersion": 16,
   "ipcChannel": "byok:bridge",
   "stateHintChannel": "byok:state-changed",
   "coreMethods": [
@@ -29,6 +29,7 @@
     "thread.markViewed",
     "thread.forward",
     "thread.cancel",
+    "thread.decideCard",
     "thread.cancelCard",
     "thread.act",
     "thread.report",
@@ -111,6 +112,7 @@
     "thread.markViewed",
     "thread.forward",
     "thread.cancel",
+    "thread.decideCard",
     "thread.cancelCard",
     "thread.act",
     "thread.report",

@@ -53,6 +53,8 @@ After each step the runner observes: the page snapshot text (browser) or the acc
 
 The model never sees a screenshot. The runner decodes the backend's image in its own process, scales it to at most 1280×800 and encodes it again as an 8-bit RGBA PNG of at most 2 MiB with no ancillary chunks. An image that is not PNG or JPEG, or is over the limits, is dropped and the step has no screenshot. Only these canonical PNGs reach the app, where the Preview tab shows them to the owner with the step list. If the app cannot store them, the card still settles once with the run's result: no step names a screenshot and the result has `previewUnavailable: true`. [ADR-058](adr/ADR-058-external-effect-tools.md) D8
 
+In the thread, the card shows the owner every step in words before they answer: the allowed sites and the start for a browser card, the app and "it acts as you" for a desktop card. Decline has the focus, and Confirm (`thread.decideCard`) is the only way to start. While the run waits for the Bot's browser or the desktop, the card says so; while it runs, the thread's status names what runs and the card offers Stop (`thread.cancelCard`). A settled card lists each step's result and opens the run in Preview. Settings › External operations registers the tool paths and lists the open sessions. Design: `examples/desktop-bot-app/nsh-app/DESIGN.md` §26. [#2714](https://github.com/ancienttwo/byok-sdk/issues/2714)
+
 ## The effects runner and its sessions
 
 The Host executable runs the steps in a separate role, `byok-effects-runner`, selected by argv like the Pi launcher. The runner is the only MCP client of agent-browser and agent-desktop. It holds no keys, and every tool argument is its own:
