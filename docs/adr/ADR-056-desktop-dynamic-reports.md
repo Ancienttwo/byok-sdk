@@ -1,7 +1,7 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: BYOK Bots 桌面多块动态研报：上游布局层 L1、compose_report 只带布局、块身份与单块重试、四个扩展点
-status: proposed
+status: accepted
 decidedAt: 2026-12-04
 appliesTo:
   - sdk-root
@@ -12,7 +12,7 @@ appliesTo:
 > **来源与追踪**：[#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704) 的 D13（多块研报，RFC v3），总 issue [#2694](https://github.com/Ancienttwo/byok-sdk/issues/2694)。AiphaBee 答复的摘要见 [#2704 评论](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399539745)；AiphaBee 的执行版是 Ancienttwo/aiphabee#2448（`docs/plans/dynamic-report-genui.md`，`main @ 2075fd1`）。证据整理在 [研报调研记录](../researches/2026-12-04-d13-dynamic-reports-aiphabee.md)（下称「调研」）。
 > **承接**：[ADR-053](./ADR-053-chat-dynamic-widgets.md)（widget 契约：`render_widget` host toolset、`snapshotRef`、`w<id>` 加 `rev`、固定高度、D6 上限、D8 安全、`upgrade_required`），[ADR-054](./ADR-054-nsh-platform-semantic-tokens.md)（语义 token，只有 `src/ui/tokens.ts` 按平台分支），[ADR-052](./ADR-052-desktop-native-ui-nsh-mixed.md) D2（能力集）与 D6（UI 层规范）。
 > **Owner 决定**：2026-12-04 Owner 同意 AiphaBee 的更正（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399706040)），并裁定 L1 放在 `@byok-sdk/protocol` 的 `./report-layout` 子路径，要求「使用最干净最统一的方式，不要硬兼容」「文档可以修正」。据此本 ADR 同时就地修正了 ADR-053 D3 与 ADR-052 §4（见两文末的 2026-12-04 修订）。同日 Owner 接受 §5 O2–O11 的全部建议（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7400089625)），据此 ADR-053 的 D6 失败码与 D7.2–D7.4 缺失值一并就地修正（见 ADR-053 文末的第二条 2026-12-04 修订）。
-> **状态说明**：`proposed`。L1 与 Host 已由切片 1、2 交付（D14），§5 已全部裁定。切片 3–4 落地后晋升 `accepted`。L1 的 schema、上限、规则与错误码以 `@byok-sdk/protocol/report-layout` 为准，本 ADR 引用它们的名字与当前值，不另立权威。
+> **状态说明**：`accepted`（2026-12-04）。L1、Host 与 nsh-app 由切片 1–3 交付，切片 4 的真实模型检查已完成（D14），§5 已全部裁定。codex 与真实 Anthropic 模型的运行按 Owner 决定延后到 [#2722](https://github.com/Ancienttwo/byok-sdk/issues/2722)。L1 的 schema、上限、规则与错误码以 `@byok-sdk/protocol/report-layout` 为准，本 ADR 引用它们的名字与当前值，不另立权威。
 
 ## 1. 背景
 
@@ -266,7 +266,7 @@ AiphaBee D8（L1 由 byok-sdk 发布）已按 D2 落地；`REPORT_LIMITS` 已随
    - `src/host/k8/conversation.test.ts`：研报条目的位置与折叠，以及迁移到 6。
    - `src/bridge/bridge.test.ts`：契约中的两个新方法与版本 9。
 3. **nsh-app**（已完成）：`DESIGN.md` §22 motion inventory、`ai-narrative*` token 与对比度门槛、`ui/AiNarrative`、摘要卡、经 `widgetDetail().itemKey` 的完整视图与节点映射、缺失值留空与三种语言文案落地，测试在 `nsh-app/src/features/conversation/reports/reports.test.tsx`。原计划：先写 `DESIGN.md` 的 motion inventory；`AiNarrative`、摘要卡、完整视图、节点映射、三个 token 与 `theme.test.tsx` 门槛、三种语言文案。缺失值改为留空（O7），研报与 widget 卡片一起改：`nsh-app/src/features/conversation/widgets/data.ts:34`、`nsh-app/src/features/conversation/finance/format.ts:25`、`nsh-app/src/features/conversation/finance/data.ts:17` 与它们的测试，读屏读作「无数值」。测试覆盖：真 NSH List 中摘要卡换 rev 不移动下一行；1100 pt 两侧的 inspector 与 `Sheet` 切换和焦点返回；未知 `schemaVersion`、未知节点、未知块种类的 `upgrade_required`；四条视觉不变量各一个用例；只用键盘与只用读屏完成打开与阅读；light 与 dark。
-4. **真实模型检查**：至少 claude、codex、pi 三个已有规范投影的引擎，用 AiphaBee case 集改写的研报场景（单标的、双标的、看板扩展）跑完整 Turn。记录 `tools/list` 中两个工具的 schema 字节数、每份研报的工具调用次数、各拒绝码的比例（特别是白名单拒绝），结果写进 `docs/researches/`。若白名单拒绝过多，带着数据回到 Owner 重议 O4。
+4. **真实模型检查**（已完成，codex 与 Anthropic 模型延后到 #2722）：至少 claude、codex、pi 三个已有规范投影的引擎，用 AiphaBee case 集改写的研报场景（单标的、双标的、看板扩展）跑完整 Turn。记录 `tools/list` 中两个工具的 schema 字节数、每份研报的工具调用次数、各拒绝码的比例（特别是白名单拒绝），结果写进 `docs/researches/`。若白名单拒绝过多，带着数据回到 Owner 重议 O4。结果（`docs/researches/2026-12-04-d13-real-model-checks.md` §6–§12）：claude（Claude Code）与 pi 用 z.ai 的 GLM 模型跑完三个场景的中英文，修复后每个 Turn 都形成研报；被拒的数字没有一个出现在模型自填的 base widget 里，所以不重议 O4；比较器缺口在 #2704 内修复，余下各项记在 #2722。
 
 ## 3. 对下游的约束
 

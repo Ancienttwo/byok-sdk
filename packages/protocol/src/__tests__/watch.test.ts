@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BOT_WATCH_MAX, CLOUDFLARE_FREE_TIER, WATCH_INBOX_PAGE_MAX, WatchCatalogError, WatchWireError,
   checkWatchCatalog, checkWatchConfig, nextWatchCheck, parseWatchDoorbell, parseWatchDryRunResult,
-  parseWatchInboxAckResult, parseWatchInboxPage, parseWatchStatus, projectWatchUsage, watchCheckMinutes,
+  parseWatchGenerationState, parseWatchInboxAckResult, parseWatchInboxPage, parseWatchStatus, projectWatchUsage, watchCheckMinutes,
   watchDraftSchemas, watchLocalDate, type WatchCatalog, type WatchConfig, type WatchSourceDescriptor,
 } from '../watch';
 import { checkResultSchema } from '../result-schema';
@@ -169,6 +169,14 @@ describe('watch-inbox.v1 parsers', () => {
     expect(() => parseWatchDoorbell({ latestSeq: 4, hits: [] })).toThrow(WatchWireError);
     expect(parseWatchDryRunResult({ ok: false, code: 'source_too_large', message: 'cap' }).ok).toBe(false);
     expect(parseWatchDryRunResult({ ok: true, value: 1, asOf: 1, checkedAt: 2, satisfied: false, nextCheckAt: null }).ok).toBe(true);
+  });
+  it('validates the generation state of the seal and resume routes', () => {
+    const state = { generation: 3, sealed: true, latestSeq: 7, pending: 0 };
+    expect(parseWatchGenerationState(state)).toEqual(state);
+    expect(() => parseWatchGenerationState({ ...state, sealed: 1 })).toThrow(WatchWireError);
+    expect(() => parseWatchGenerationState({ ...state, generation: 0 })).toThrow(WatchWireError);
+    expect(() => parseWatchGenerationState({ ...state, pending: -1 })).toThrow(WatchWireError);
+    expect(() => parseWatchGenerationState({ ...state, hits: [] })).toThrow(WatchWireError);
   });
 });
 
