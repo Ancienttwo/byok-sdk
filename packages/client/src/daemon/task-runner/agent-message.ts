@@ -1,6 +1,6 @@
 // `TaskRunner` members for Agent message egress and the submitted result
 // (see ./support.ts for how a member module runs).
-import { createEnvelope, type AgentMessageContentType, type AgentMessageDispositionPayload, validateResultOutcome } from '@byok-sdk/protocol';
+import { createEnvelope, type AgentMessageDispositionPayload, validateResultOutcome } from '@byok-sdk/protocol';
 import type { AgentRef } from '../../agent-home.js';
 import type { AgentResultDescribeParams, AgentResultDescribeResult, AgentResultSubmitParams, AgentResultSubmitResult } from '../control-protocol.js';
 import { AgentMessageOutbox, type AgentMessageOutboxRecord } from '../agent-message-outbox.js';
@@ -15,7 +15,6 @@ import { successfulCompletionPlan } from './event-pump.js';
 
 export async function publishAgentMessage(this: TaskRunner, input: {
   readonly contextToken: string;
-  readonly contentType: AgentMessageContentType;
   readonly body: string;
 }): Promise<{ messageId: string; state: 'staged' | 'pending' }> {
   const taskId = this['messageContextByToken'].get(input.contextToken);
@@ -42,7 +41,8 @@ export async function publishAgentMessage(this: TaskRunner, input: {
     tenantId: this['deps'].tenantId!,
     agentRef: context.agentRef,
     requirement: context.requirement,
-    contentType: input.contentType,
+    // The offer fixes the content type; the Agent only writes the body.
+    contentType: context.requirement.contentType,
     body: input.body,
     maxPendingEvents: 64,
     maxPendingBytes: 4 * 1024 * 1024,

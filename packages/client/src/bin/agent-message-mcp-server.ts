@@ -1,4 +1,3 @@
-import type { AgentMessageContentType } from '@byok-sdk/protocol';
 import { AGENT_MESSAGE_TOOL_NAME } from '../sdk-reserved-mcp.js';
 import {
   McpServerToolError,
@@ -8,7 +7,7 @@ import {
 } from '../mcp-server/index.js';
 
 export interface AgentMessageMcpDeps {
-  publish(input: { contentType: AgentMessageContentType; body: string }): Promise<{ messageId: string; state: string }>;
+  publish(input: { body: string }): Promise<{ messageId: string; state: string }>;
 }
 
 /** The exact tool this server advertises. The JSON Schema literal is product authority and reaches the peer verbatim. */
@@ -16,14 +15,13 @@ export const AGENT_MESSAGE_TOOLS: readonly McpServerToolDefinition[] = [
   {
     name: AGENT_MESSAGE_TOOL_NAME,
     description:
-      'Send the single user-visible Agent reply for this exact task. Routing identity is supplied by the authenticated task context.',
+      'Send the single user-visible Agent reply for this exact task. Routing identity and the content type are supplied by the authenticated task context.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       required: ['body'],
       properties: {
         body: { type: 'string', minLength: 1 },
-        contentType: { type: 'string', enum: ['text/plain', 'text/markdown'] },
       },
     },
   },
@@ -44,13 +42,11 @@ export async function handleAgentMessageToolCall(
   if (call.name !== AGENT_MESSAGE_TOOL_NAME) throw new McpServerToolError(-32602, 'unknown Agent message tool');
   const record = call.arguments;
   if (record === undefined) throw new McpServerToolError(-32602, 'message input must be an object');
-  if (Object.keys(record).some((key) => key !== 'body' && key !== 'contentType') || typeof record.body !== 'string' || record.body.length === 0) {
-    throw new McpServerToolError(-32602, 'message input accepts only non-empty body and optional contentType');
+  if (Object.keys(record).some((key) => key !== 'body') || typeof record.body !== 'string' || record.body.length === 0) {
+    throw new McpServerToolError(-32602, 'message input accepts only a non-empty body');
   }
-  const contentType = record.contentType ?? 'text/markdown';
-  if (contentType !== 'text/plain' && contentType !== 'text/markdown') throw new McpServerToolError(-32602, 'unsupported contentType');
   try {
-    const receipt = await deps.publish({ contentType, body: record.body });
+    const receipt = await deps.publish({ body: record.body });
     return { content: [{ type: 'text', text: JSON.stringify(receipt) }] };
   } catch (error) {
     throw new McpServerToolError(-32000, error instanceof Error ? error.message : String(error));

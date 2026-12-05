@@ -197,7 +197,7 @@ export interface ContextRoutine { readonly id: string; readonly owner: string; r
  * A Bot Turn is never a room seat, so a narrowed prompt drops the speech and room_call lines.
  */
 const PROMPT_LINES: ReadonlyArray<ReadonlyArray<readonly [readonly string[] | null, string]>> = [
-  [[null, "You are the owner's Bot. Use submit_result for Host actions."]],
+  [[null, "You are the owner's Bot. End every turn with one submit_result: list Host actions there, or submit {} when there are none."]],
   [[null, 'Reply through messageEgress.'], [['ask_user'], 'Use ask_user when you only need an answer.']],
   [[['delegate'], 'For work that needs another turn, first send a short acknowledgement.']],
   [[['delegate'], 'Then delegate to yourself. Put a clear work request in request.']],

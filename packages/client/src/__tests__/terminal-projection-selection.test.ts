@@ -335,7 +335,7 @@ describe('submit_result with a required Agent message (R10)', () => {
     }, { taskId, seq: 1 }));
     const servers = adapter.startCalls[0]!.ctx.mcpServers!;
     expect(Object.keys(servers).sort()).toEqual(['byokagentmessage', 'byokagentresult']);
-    await runner.publishAgentMessage({ contextToken: reservedMcpToken(servers.byokagentmessage), contentType: 'text/markdown', body: 'reviewed' });
+    await runner.publishAgentMessage({ contextToken: reservedMcpToken(servers.byokagentmessage), body: 'reviewed' });
     await runner.submitAgentResult({ contextToken: resultToken(adapter), outcome: { verdict: 'pass', score: 8 } });
     adapter.sessions[0]!.emit({ type: 'turn_end' });
     await new Promise((resolve) => setTimeout(resolve, 50));

@@ -97,7 +97,7 @@ async function activeFixture(unsent: boolean, overrides: Partial<TaskRunnerDeps>
   const activation = unsent ? vi.spyOn(AgentMessageOutbox.prototype, 'activate').mockImplementationOnce(async function (this: AgentMessageOutbox, ...args) {
     entered.resolve(); await gate.promise; return activate.apply(this, args);
   }) : undefined;
-  const publishing = h.runner.publishAgentMessage({ contextToken: token, contentType: 'text/markdown', body: 'selected message' })
+  const publishing = h.runner.publishAgentMessage({ contextToken: token, body: 'selected message' })
     .then(value => ({ value }), error => ({ error }));
   if (unsent) await entered.promise;
   else expect(await publishing).toMatchObject({ value: { state: 'pending' } });
@@ -148,7 +148,7 @@ describe('S10-F1 active terminal revocation recovery', () => {
       expect(terminals(h.sent)).toHaveLength(0);
       expect(h.runner.activeTaskCount, JSON.stringify(h.sent)).toBe(1);
       await expect(h.deps.agentHome!.acquire(AGENT)).rejects.toThrow();
-      await expect(h.runner.publishAgentMessage({ contextToken: h.token, contentType: 'text/markdown', body: 'late' })).rejects.toThrow();
+      await expect(h.runner.publishAgentMessage({ contextToken: h.token, body: 'late' })).rejects.toThrow();
       const published = h.sent.filter(e => e.type === 'agent.message.publish').length;
       revoke.mockImplementation(originalRevoke);
       if (retry === 'cancel') await cancel(h.runner, 'competing retry must not replace reason');

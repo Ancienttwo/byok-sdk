@@ -706,7 +706,6 @@ export class TaskRunner {
   /** Authenticated control-socket entry used only by the SDK-owned task MCP helper. */
   publishAgentMessage(input: {
     readonly contextToken: string;
-    readonly contentType: AgentMessageContentType;
     readonly body: string;
   }): Promise<{ messageId: string; state: 'staged' | 'pending' }> {
     return publishAgentMessage.call(this, input);

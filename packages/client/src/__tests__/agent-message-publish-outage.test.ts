@@ -123,7 +123,7 @@ describe('one pending agent.message.publish per message during a route outage (#
     const token = reservedMcpToken(adapter.startCalls[0]!.ctx.mcpServers!.byokagentmessage);
 
     f.server.setFailMessagesSends(true);
-    await runner.publishAgentMessage({ contextToken: token, contentType: 'text/markdown', body: 'reply during outage' });
+    await runner.publishAgentMessage({ contextToken: token, body: 'reply during outage' });
     // The first send plus at least two 1 s retries, all during the outage.
     await vi.waitFor(() => expect(sentPublishes.length).toBeGreaterThanOrEqual(3), { timeout: 5_000 });
 
