@@ -131,11 +131,11 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
     const box = setup({ FAKE_CURSOR_VERSION: `cursor-agent ${VERSION}` });
     const [adapter] = createRuntimeAdapters({ runtimeAllowlist: ['cursor'], runtimes: { cursor: {
       executable: box.bin, model: 'fixture-model', runtimeEnvironment: { base: 'allowlist', pass: ['FAKE_CURSOR_*'] },
-      versionPolicy: { minimumVersion: '2026.11.22-e9042b2', block: [{ kind: 'exact', version: VERSION }] },
+      versionPolicy: { minimumVersion: '2026.08.01-e9042b2', block: [{ kind: 'exact', version: VERSION }] },
     } } });
     expect(adapter?.descriptor).toMatchObject({ id: 'cursor', platforms: ['darwin', 'linux'], defaultModelModes: ['adapter-model'], supportsEffort: true });
     expect(createRuntimeAdapters({}).map(({ descriptor }) => descriptor.id)).toEqual(['pi', 'claude', 'codex', 'agy']);
-    await expect(adapter?.detect()).resolves.toMatchObject({ version: VERSION, versionVerdict: { state: 'block', minimumVersion: '2026.11.22-e9042b2', matched: VERSION } });
+    await expect(adapter?.detect()).resolves.toMatchObject({ version: VERSION, versionVerdict: { state: 'block', minimumVersion: '2026.08.01-e9042b2', matched: VERSION } });
   });
 
   it('opens with picker metadata and user login, confirms model/effort, projects a turn and follows up', async () => {

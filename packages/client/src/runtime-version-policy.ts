@@ -1,5 +1,6 @@
 import type { RuntimeVersionPolicyProjection } from '@byok-sdk/protocol';
 import { compareRuntimeSemver } from './runtime/compare-runtime-semver.js';
+import { compareCursorCalVer } from './adapters/cursor/cursor-version.js';
 import type {
   RuntimeDetectResult,
   RuntimeVersionPolicy,
@@ -30,6 +31,19 @@ export class InvalidRuntimeVersionPolicyError extends Error {
     super(issues.map((issue) => issue.message).join('; '));
     this.name = 'InvalidRuntimeVersionPolicyError';
   }
+}
+
+/**
+ * The one ordering of runtime version tokens for minimum-version policies (#2772): SemVer, or Cursor's
+ * `YYYY.MM.DD-<sha>` CalVer when both tokens are CalVer (two builds of one day meet each other's minimum).
+ * `null` when the tokens cannot be ordered.
+ */
+export function compareRuntimeVersionTokens(left: string, right: string): number | null {
+  const semver = compareRuntimeSemver(left, right);
+  if (semver !== null) return semver;
+  const calver = compareCursorCalVer(left, right);
+  if (calver === undefined) return null;
+  return calver === 'same-day-different-build' ? 0 : calver;
 }
 
 const ALLOWED_POLICY_KEYS: ReadonlySet<string> = new Set(['minimumVersion', 'block']);
@@ -70,8 +84,8 @@ export function runtimeVersionPolicyIssues(
     }
   }
   const minimumVersion = input.minimumVersion;
-  if (typeof minimumVersion !== 'string' || minimumVersion.length === 0 || compareRuntimeSemver(minimumVersion, minimumVersion) === null) {
-    issues.push({ reason: 'invalid_minimum_version', path: `${path}.minimumVersion`, message: `${path}.minimumVersion must be a valid semver version` });
+  if (typeof minimumVersion !== 'string' || minimumVersion.length === 0 || compareRuntimeVersionTokens(minimumVersion, minimumVersion) === null) {
+    issues.push({ reason: 'invalid_minimum_version', path: `${path}.minimumVersion`, message: `${path}.minimumVersion must be a valid SemVer or Cursor CalVer version` });
   }
   const block = input.block;
   if (block !== undefined) {
@@ -167,7 +181,7 @@ export function runtimeVersionVerdict(
   if (policy === undefined || token === undefined || token.length === 0) return undefined;
   const blocked = matchedIn(policy.block, token);
   if (blocked !== undefined) return { state: 'block', minimumVersion: policy.minimumVersion, matched: matchedText(blocked) };
-  const order = compareRuntimeSemver(token, policy.minimumVersion);
+  const order = compareRuntimeVersionTokens(token, policy.minimumVersion);
   if (order === null) return { state: 'block', minimumVersion: policy.minimumVersion, matched: 'unreadable' };
   if (order < 0) return { state: 'block', minimumVersion: policy.minimumVersion, matched: `<${policy.minimumVersion}` };
   return { state: 'allow', minimumVersion: policy.minimumVersion };
@@ -183,7 +197,7 @@ export function runtimeVersionFloorRefusal(
   token: string | undefined,
 ): Extract<RuntimeDetectResult, { kind: 'refused'; reason: 'version_unsupported' }> | undefined {
   if (policy === undefined || token === undefined || token.length === 0) return undefined;
-  const order = compareRuntimeSemver(token, policy.minimumVersion);
+  const order = compareRuntimeVersionTokens(token, policy.minimumVersion);
   if (order === null || order >= 0) return undefined;
   return {
     kind: 'refused',
@@ -202,7 +216,7 @@ export function runtimeNativeVersionRefusal(
   native: { readonly installedVersion?: string; readonly requiredVersion: string },
 ): Extract<RuntimeDetectResult, { kind: 'refused'; reason: 'version_unsupported' }> {
   const requiredVersion = policy !== undefined
-    && (compareRuntimeSemver(policy.minimumVersion, native.requiredVersion) ?? -1) >= 0
+    && (compareRuntimeVersionTokens(policy.minimumVersion, native.requiredVersion) ?? -1) >= 0
     ? policy.minimumVersion
     : native.requiredVersion;
   return {
