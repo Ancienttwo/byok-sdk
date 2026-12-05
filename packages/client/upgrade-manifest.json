@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "0a0d8b96bd2362c9d205761da8348077b298c989b7e7a204331e735281813232"
+    "snapshotSha256": "40e4b66ce55b360f8ac21d69163db5bc639395dc5987a89c413d3e59d12017b7"
   },
   "configFields": {
     "status": "tracked",
@@ -721,6 +721,36 @@
         "export:@byok-sdk/protocol#HarnessInventorySchema",
         "export:@byok-sdk/protocol#PresencePublishRequestSchema",
         "export:@byok-sdk/protocol#RuntimeVersionPolicyProjectionSchema"
+      ]
+    },
+    {
+      "id": "mcp-loopback-gateway-and-runtime-hardening",
+      "impact": "additive",
+      "summary": "Adds per-task McpLoopbackGateway capability-URL proxying with bounded Gemini schema normalization and HTTP/env hostReservedToolsets support, shared sqlite-node helpers, and opt-in same-UID loopback verification on LoopbackListenerOptions.",
+      "migration": "docs/spec.md#embedded-host-reserved-toolsets",
+      "items": [
+        "export:@byok-sdk/client#HostReservedToolsetConfig",
+        "export:@byok-sdk/client#HostReservedToolsetConfigInput",
+        "export:@byok-sdk/client#HostReservedToolsetServerConfig",
+        "export:@byok-sdk/client#MCP_SCHEMA_NORMALIZE_MAX_BYTES",
+        "export:@byok-sdk/client#McpGatewaySchemaDialect",
+        "export:@byok-sdk/client#McpHttpServerConfig",
+        "export:@byok-sdk/client#McpLoopbackGateway",
+        "export:@byok-sdk/client#McpLoopbackGatewayOptions",
+        "export:@byok-sdk/client#McpLoopbackGatewayUpstream",
+        "export:@byok-sdk/client#McpServerConfig",
+        "export:@byok-sdk/client#RuntimeAdapterDescriptor",
+        "export:@byok-sdk/client#RuntimeAdapterPrepareInput",
+        "export:@byok-sdk/client#isMcpHttpServerConfig",
+        "export:@byok-sdk/client#normalizeMcpToolSchemaForGemini",
+        "export:@byok-sdk/client#startMcpLoopbackGateway",
+        "export:@byok-sdk/client/adapters#RuntimeAdapterDescriptor",
+        "export:@byok-sdk/client/adapters#RuntimeAdapterPrepareInput",
+        "export:@byok-sdk/client/mcp-server#McpServerOptions",
+        "export:@byok-sdk/core/sqlite-node#closeSqliteOnInitFailure",
+        "export:@byok-sdk/core/sqlite-node#copySqliteStoreFiles",
+        "export:@byok-sdk/core/sqlite-node#secureSqliteFiles",
+        "export:@byok-sdk/server#LoopbackListenerOptions"
       ]
     }
   ],
@@ -1454,9 +1484,59 @@
       "entry": "cursor-session-store-retention"
     },
     {
+      "item": "export:@byok-sdk/client#HostReservedToolsetConfig",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client#HostReservedToolsetConfigInput",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client#HostReservedToolsetServerConfig",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client#MCP_SCHEMA_NORMALIZE_MAX_BYTES",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
       "item": "export:@byok-sdk/client#MCP_TOOLSET_VALIDATION_ERROR_CODES",
       "change": "added",
       "entry": "mcp-toolset-refusal-codes"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpGatewaySchemaDialect",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpHttpServerConfig",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpLoopbackGateway",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpLoopbackGatewayOptions",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpLoopbackGatewayUpstream",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client#McpServerConfig",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
     },
     {
       "item": "export:@byok-sdk/client#McpToolsetConfig",
@@ -1527,6 +1607,16 @@
       "item": "export:@byok-sdk/client#RuntimeAdapter",
       "change": "changed",
       "entry": "antigravity-print-mode-removed"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAdapterDescriptor",
+      "change": "changed",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAdapterPrepareInput",
+      "change": "changed",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
     },
     {
       "item": "export:@byok-sdk/client#RuntimeCapabilities",
@@ -1654,6 +1744,16 @@
       "entry": "antigravity-print-mode-removed"
     },
     {
+      "item": "export:@byok-sdk/client#isMcpHttpServerConfig",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client#normalizeMcpToolSchemaForGemini",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
       "item": "export:@byok-sdk/client#projectSkillPack",
       "change": "removed",
       "entry": "task-scoped-skills-pi-cutover"
@@ -1662,6 +1762,11 @@
       "item": "export:@byok-sdk/client#resolveStorageConfig",
       "change": "changed",
       "entry": "cursor-session-store-retention"
+    },
+    {
+      "item": "export:@byok-sdk/client#startMcpLoopbackGateway",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
     },
     {
       "item": "export:@byok-sdk/client/adapters#AgyAdapter",
@@ -1702,6 +1807,16 @@
       "item": "export:@byok-sdk/client/adapters#RuntimeAdapter",
       "change": "changed",
       "entry": "antigravity-print-mode-removed"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAdapterDescriptor",
+      "change": "changed",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAdapterPrepareInput",
+      "change": "changed",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
     },
     {
       "item": "export:@byok-sdk/client/adapters#RuntimeAdaptersRuntimes",
@@ -1749,6 +1864,11 @@
       "entry": "win32-owned-process-job-object"
     },
     {
+      "item": "export:@byok-sdk/client/mcp-server#McpServerOptions",
+      "change": "changed",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
       "item": "export:@byok-sdk/client/testing#LoginShellSnapshot",
       "change": "added",
       "entry": "runtime-environment-test-sources"
@@ -1772,6 +1892,21 @@
       "item": "export:@byok-sdk/core#PresenceHarnessFact",
       "change": "changed",
       "entry": "runtime-minimum-versions"
+    },
+    {
+      "item": "export:@byok-sdk/core/sqlite-node#closeSqliteOnInitFailure",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/core/sqlite-node#copySqliteStoreFiles",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+    },
+    {
+      "item": "export:@byok-sdk/core/sqlite-node#secureSqliteFiles",
+      "change": "added",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
     },
     {
       "item": "export:@byok-sdk/keys/pi-catalog#PI_MODEL_CATALOG_PI_AI_VERSION",
@@ -2652,6 +2787,11 @@
       "item": "export:@byok-sdk/protocol/watch#watchLocalDate",
       "change": "added",
       "entry": "watch-protocol-contract"
+    },
+    {
+      "item": "export:@byok-sdk/server#LoopbackListenerOptions",
+      "change": "changed",
+      "entry": "mcp-loopback-gateway-and-runtime-hardening"
     },
     {
       "item": "export:@byok-sdk/server#TaskSnapshot",

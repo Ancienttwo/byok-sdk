@@ -637,7 +637,7 @@ describe('required Agent message completion gate', () => {
     expect(preflightEnv).toEqual(projectPiMcpEnvironment(adapter.startCalls[0]!.ctx.env));
     expect(Object.keys(preflightEnv!)).not.toContain('BYOK_STORE_DIR');
     expect(messageMcp).toMatchObject({ command: process.execPath, args: ['/sdk/byok-agent-message-mcp.js', expect.any(String)] });
-    expect(messageMcp?.env).toBeUndefined();
+    expect(messageMcp && !('url' in messageMcp) ? messageMcp.env : undefined).toBeUndefined();
     expect(reservedMcpContext(messageMcp)).toMatchObject({ storeDir, productId: 'message-test' });
     expect(reservedMcpContext(messageMcp)).not.toHaveProperty('taskId');
     const contextToken = reservedMcpToken(messageMcp);

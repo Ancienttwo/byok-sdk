@@ -25,7 +25,11 @@ export type {
   Session,
   MessageDraftDelta,
   SessionEvidence,
+  McpHttpServerConfig,
+  McpServerConfig,
   McpStdioServerConfig,
+  HostReservedToolsetServerConfig,
+  HostReservedToolsetConfig,
   McpToolsetConfig,
   McpToolsetLifecycleState,
   McpToolsetObservation,
@@ -100,7 +104,18 @@ export type {
   LocalStateRelocationInput,
   LocalStateRelocationLease,
 } from './local-state-relocation.js';
-export { PolicyUnsupportedError, SteerUnsupportedError, freezeRuntimeAdapterDescriptor, sealRuntimeOperationManifest } from './types.js';
+export { PolicyUnsupportedError, SteerUnsupportedError, freezeRuntimeAdapterDescriptor, isMcpHttpServerConfig, sealRuntimeOperationManifest } from './types.js';
+export {
+  startMcpLoopbackGateway,
+  type McpLoopbackGateway,
+  type McpLoopbackGatewayOptions,
+  type McpLoopbackGatewayUpstream,
+  type McpGatewaySchemaDialect,
+} from './mcp/loopback-gateway.js';
+export {
+  MCP_SCHEMA_NORMALIZE_MAX_BYTES,
+  normalizeMcpToolSchemaForGemini,
+} from './mcp/schema-normalizer.js';
 export { resolveLocalAgentReleaseIdentity } from './release-identity.js';
 export type { LocalAgentReleaseIdentity } from './release-identity.js';
 export {
@@ -276,6 +291,7 @@ export {
   McpToolsetValidationError,
   McpToolsetRevisionConflictError,
   McpToolsetDefinitionRevisionConflictError,
+  type HostReservedToolsetConfigInput,
   type McpToolsetValidationErrorCode,
   type McpToolsetRefusalCode,
 } from './daemon/toolset-registry.js';

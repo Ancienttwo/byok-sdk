@@ -856,7 +856,7 @@ describe('DaemonConfig.mcpToolsets local authority validation', () => {
     expect(() => registry.reload(bare, before.revision)).toThrow(/mcp_toolset_command_not_absolute/);
     expect(() => registry.reload(optionLike, before.revision)).toThrow(/mcp_toolset_command_option_like/);
     expect(registry.status()).toEqual(before);
-    expect(registry.snapshot().toolsets.get('salesko')?.mcpServers.salesko?.command).toBe('/opt/salesko/mcp');
+    expect(registry.snapshot().toolsets.get('salesko')?.mcpServers.salesko).toMatchObject({ command: '/opt/salesko/mcp' });
   });
 
   it('rejects rather than resolves, so no PATH lookup or normalization is attempted', () => {
@@ -1029,9 +1029,11 @@ describe('TaskRunner host toolset context nonce injection', () => {
 
     // The argv the host configured is kept and the context file comes last.
     // What a child needs to dial this daemon travels with the nonce in that file.
-    expect(servers.saleskoread?.command).toBe('/opt/salesko/read');
-    expect(servers.saleskoread?.args).toEqual(['--stdio', expect.stringContaining('host-toolset-')]);
-    expect(servers.saleskoread?.env).toBeUndefined();
+    const saleskoread = servers.saleskoread;
+    if (!saleskoread || 'url' in saleskoread) throw new Error('expected stdio saleskoread');
+    expect(saleskoread.command).toBe('/opt/salesko/read');
+    expect(saleskoread.args).toEqual(['--stdio', expect.stringContaining('host-toolset-')]);
+    expect(saleskoread.env).toBeUndefined();
     expect(servers.saleskoread).not.toHaveProperty('taskContext');
     expect(reservedMcpContext(servers.saleskoread).productId).toBe('host-toolset-product');
     // The nonce never leaves this device: nothing sent to the server carries it.
@@ -1098,7 +1100,8 @@ describe('TaskRunner host toolset context nonce injection', () => {
     expect(hostToolsetToken(servers.saleskoread)).toBeUndefined();
     expect(hostToolsetToken(servers.saleskopropose)).toBeUndefined();
     // Declared servers still receive a path that names no file.
-    expect(servers.saleskoread?.args).toEqual(['--stdio', expect.stringContaining('host-toolset-')]);
+    const saleskoread = servers.saleskoread;
+    expect(saleskoread && !('url' in saleskoread) ? saleskoread.args : undefined).toEqual(['--stdio', expect.stringContaining('host-toolset-')]);
   });
 
   it('treats an absent capability hook as undeclared rather than as permission', async () => {

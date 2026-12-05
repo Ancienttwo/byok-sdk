@@ -45,7 +45,7 @@ import { sessionCredentialRedactor } from '../../runtime/claude-session-runtime.
 import { createOwnedLineProcessSpawn } from '../../runtime/owned-line-process.js';
 import { withoutProviderCredentials } from '../provider-credential-environment.js';
 import { readProcessTable } from '../../runtime/oar-process-tree.js';
-import { objectRecord as recordOf } from '../shared-rules.js';
+import { objectRecord as recordOf, toOarMcpServers } from '../shared-rules.js';
 import { CodexProjection, type CodexRecord } from './projection.js';
 import { AsyncQueue } from '../../util/async-queue.js';
 import { haltGate, SettleWaiters, raceDeadline, RetryableOnce } from '../session-kit.js';
@@ -200,6 +200,7 @@ export class CodexAdapter implements RuntimeAdapter {
     progressMessageBoundary: 'event',
     platforms: ['darwin', 'linux', 'win32'],
     mcpToolApprovals: true,
+    mcpLoopbackGateway: true,
     capabilities: {
       ...CODEX_RUNTIME_CAPABILITIES,
       isolation: {
@@ -468,7 +469,7 @@ export class CodexAdapter implements RuntimeAdapter {
     }
     const workspace = await fs.realpath(cwd);
     // As OAR: the servers go in the thread/start or thread/resume config.
-    const mcpServers = Object.entries(input.mcpServers ?? {}).map(([name, server]) => ({ name, ...server }));
+    const mcpServers = toOarMcpServers(input.mcpServers);
     const taskServers = mcpServers.map(server => server.name);
     if (taskServers.length > 0 && !mcpAllowlistSupported) throw authority(CODEX_MCP_TOOL_ALLOWLIST_REFUSAL);
     const excludeUserMcp = this.options.agentUserMcpServers === 'excluded' && input.manifest.agentRef !== undefined;

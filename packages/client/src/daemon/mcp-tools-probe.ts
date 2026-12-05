@@ -1,4 +1,4 @@
-import type { McpStdioServerConfig } from '../types.js';
+import type { McpServerConfig } from '../types.js';
 import { McpAuthorityError } from '../mcp/client.js';
 import { observeMcpServer, type McpServerObservation } from '../mcp/observation.js';
 
@@ -55,7 +55,7 @@ export interface McpToolsProbeOptions {
  */
 export async function probeMcpServer(
   serverName: string,
-  server: Readonly<McpStdioServerConfig>,
+  server: Readonly<McpServerConfig>,
   options: McpToolsProbeOptions,
 ): Promise<McpServerObservation> {
   return observeMcpServer(serverName, server, {
@@ -72,7 +72,7 @@ export async function probeMcpServer(
  */
 export async function probeMcpServerTools(
   serverName: string,
-  server: Readonly<McpStdioServerConfig>,
+  server: Readonly<McpServerConfig>,
   options: McpToolsProbeOptions,
 ): Promise<readonly string[]> {
   // The real server name, not the message label: `observeMcpServer` stamps it

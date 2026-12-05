@@ -27,6 +27,8 @@ import type {
 import {
   PolicyUnsupportedError,
   freezeRuntimeAdapterDescriptor,
+  isMcpHttpServerConfig,
+  type McpServerConfig,
   type McpStdioServerConfig,
   type McpToolsetToolObservation,
   type RuntimeAdapter,
@@ -264,6 +266,7 @@ export class PiAdapter implements RuntimeAdapter {
     // authority on what a toolset contains. Claude and Codex list the tools
     // themselves, so pi is the one bundled adapter that needs this.
     requiresMcpToolsetToolObservation: true,
+    mcpLoopbackGateway: true,
     // Octop T0 (`docs/researches/2026-10-20-octop-t0-pi-trajectory.md`): Pi 1.3.0
     // pairs `tool_execution_start`/`_end` by `toolCallId` over RPC, and
     // `PiSession` turns only a non-aborted `agent_settled` into `turn_end`.
@@ -944,7 +947,7 @@ export class PiAdapter implements RuntimeAdapter {
  * helpers carry their own fixed tools and are never observed.
  */
 function piMcpToolNames(
-  servers: Readonly<Record<string, McpStdioServerConfig>> | undefined,
+  servers: Readonly<Record<string, McpServerConfig>> | undefined,
   observation: McpToolsetToolObservation | undefined,
 ): { readonly ok: true; readonly names: string } | { readonly ok: false; readonly reason: string } {
   const projected = Object.keys(servers ?? {}).filter((name) => !isReservedMcpServerName(name)).sort();
@@ -991,7 +994,7 @@ interface PreparedPiLaunchInput {
     readonly args: readonly string[];
     readonly profileArgs: readonly string[];
   };
-  readonly mcpServers?: Readonly<Record<string, McpStdioServerConfig>>;
+  readonly mcpServers?: Readonly<Record<string, McpServerConfig>>;
   readonly mcpToolsetTools?: McpToolsetToolObservation;
   /** The start's cancellation; see {@link untilStartAborted}. */
   readonly signal?: AbortSignal;
@@ -1010,7 +1013,7 @@ interface PreparedPiLaunchInput {
  * synthetic Host toolset identity by entering the pool map.
  */
 function splitPreparedSdkServers(
-  servers: Readonly<Record<string, McpStdioServerConfig>> | undefined,
+  servers: Readonly<Record<string, McpServerConfig>> | undefined,
   mode: RuntimePreparedLaunchV1['agentMemory'],
   terminalProjection: RuntimePreparedLaunchV1['terminalProjection'],
 ): {
@@ -1018,19 +1021,29 @@ function splitPreparedSdkServers(
   readonly memoryCall: McpStdioServerConfig | null;
   readonly resultCall: McpStdioServerConfig | null;
 } {
-  const memoryCall = servers?.[AGENT_MEMORY_MCP_SERVER_NAME] ?? null;
+  const rawMemoryCall = servers?.[AGENT_MEMORY_MCP_SERVER_NAME] ?? null;
+  if (rawMemoryCall !== null && isMcpHttpServerConfig(rawMemoryCall)) {
+    throw authorityFailure('prepared pi operation requires a stdio Agent memory helper');
+  }
+  const memoryCall = rawMemoryCall;
   if (mode === 'none') {
     if (memoryCall !== null) throw authorityFailure('prepared pi operation received an Agent memory helper without a sealed memory selection');
   } else if (memoryCall === null) {
     throw authorityFailure('prepared pi operation received no task-bound Agent memory helper for its sealed memory selection');
   }
-  const resultCall = servers?.[AGENT_RESULT_MCP_SERVER_NAME] ?? null;
+  const rawResultCall = servers?.[AGENT_RESULT_MCP_SERVER_NAME] ?? null;
+  if (rawResultCall !== null && isMcpHttpServerConfig(rawResultCall)) {
+    throw authorityFailure('prepared pi operation requires a stdio result helper');
+  }
+  const resultCall = rawResultCall;
   if (terminalProjection?.mode === 'result-document' ? resultCall === null : resultCall !== null) {
     throw authorityFailure('prepared pi result helper does not agree with its frozen result selection');
   }
   const hostServers: Record<string, McpStdioServerConfig> = {};
   for (const [name, server] of Object.entries(servers ?? {})) {
-    if (name !== AGENT_MEMORY_MCP_SERVER_NAME && name !== AGENT_RESULT_MCP_SERVER_NAME) hostServers[name] = server;
+    if (name === AGENT_MEMORY_MCP_SERVER_NAME || name === AGENT_RESULT_MCP_SERVER_NAME) continue;
+    if (isMcpHttpServerConfig(server)) throw authorityFailure('prepared pi operation requires stdio MCP servers');
+    hostServers[name] = server;
   }
   return Object.freeze({ hostServers: Object.freeze(hostServers), memoryCall, resultCall });
 }

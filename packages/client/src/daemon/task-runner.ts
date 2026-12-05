@@ -28,9 +28,11 @@ import {
   type TaskOfferPlainPayload,
 } from '@byok-sdk/protocol';
 import {
+  type McpServerConfig,
   type McpStdioServerConfig,
   type RuntimeAdapter,
 } from '../types.js';
+import type { McpLoopbackGateway } from '../mcp/loopback-gateway.js';
 import type { InputPreparationStore } from './input-preparation-store.js';
 import {
   type InputPreparationRuntimeIdentityV1,
@@ -75,8 +77,8 @@ import {
 import {
   type McpServerObservation,
 } from '../mcp/observation.js';
-import type { ResolvedAgentMessageMcpBin } from './resolve-agent-message-mcp-bin.js';
 import type { ResolvedAgentMemoryMcpBin } from './resolve-agent-memory-mcp-bin.js';
+type ResolvedAgentMessageMcpBin = ResolvedAgentMemoryMcpBin;
 import {
   AgentMemoryService,
   isAgentMemorySecureFilesystemAvailable,
@@ -449,7 +451,7 @@ export interface TaskRunnerDeps {
    */
   mcpToolsetToolsProbe?: (
     serverName: string,
-    server: Readonly<McpStdioServerConfig>,
+    server: Readonly<McpServerConfig>,
     options: McpToolsProbeOptions,
   ) => Promise<McpServerObservation>;
   /** SDK-owned MCP helper injected only into strict Agent tasks. */
@@ -585,6 +587,7 @@ export class TaskRunner {
   private readonly hostToolsetContextTokensByTask = new Map<string, Set<string>>();
   private readonly mcpHubContextByToken = new Map<string, McpHubAttempt>();
   private readonly mcpHubContextByTask = new Map<string, string>();
+  private readonly mcpGatewaysByTask = new Map<string, McpLoopbackGateway>();
   private readonly recoveredMessageOutboxes = new Map<string, AgentMessageOutbox>();
   private readonly cancelledRecoveredMessages = new Set<string>();
   private readonly recoveredMessageRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -1066,20 +1069,20 @@ export class TaskRunner {
   }
 
   private withAgentMessageMcp(
-    existing: Readonly<Record<string, McpStdioServerConfig>> | undefined,
+    existing: Readonly<Record<string, McpServerConfig>> | undefined,
     taskId: string,
     requirement: Readonly<AgentMessageEgressRequirement> | undefined,
     scratch: ExecutionScratch,
-  ): Promise<Readonly<Record<string, McpStdioServerConfig>> | undefined> {
+  ): Promise<Readonly<Record<string, McpServerConfig>> | undefined> {
     return withAgentMessageMcp.call(this, existing, taskId, requirement, scratch);
   }
 
   private withAgentResultMcp(
-    existing: Readonly<Record<string, McpStdioServerConfig>> | undefined,
+    existing: Readonly<Record<string, McpServerConfig>> | undefined,
     taskId: string,
     selection: Readonly<TerminalProjectionSelection> | undefined,
     scratch: ExecutionScratch,
-  ): Promise<Readonly<Record<string, McpStdioServerConfig>> | undefined> {
+  ): Promise<Readonly<Record<string, McpServerConfig>> | undefined> {
     return withAgentResultMcp.call(this, existing, taskId, selection, scratch);
   }
 
@@ -1111,14 +1114,14 @@ export class TaskRunner {
    * `complete`: its launch compares the helper's listing with the complete sealed descriptor.
    */
   private withAgentMemoryMcp(
-    existing: Readonly<Record<string, McpStdioServerConfig>> | undefined,
+    existing: Readonly<Record<string, McpServerConfig>> | undefined,
     taskId: string,
     agentRef: AgentRef,
     mode: 'read' | 'read-write',
     bin: {command: string; args: readonly string[]},
     toolList: 'granted' | 'complete',
     scratch: ExecutionScratch,
-  ): Promise<Readonly<Record<string, McpStdioServerConfig>>> {
+  ): Promise<Readonly<Record<string, McpServerConfig>>> {
     return withAgentMemoryMcp.call(this, existing, taskId, agentRef, mode, bin, toolList, scratch);
   }
 
@@ -1177,7 +1180,7 @@ export class TaskRunner {
     scratch: ExecutionScratch,
     prepared: boolean,
     search?: { readonly names: ReadonlySet<string>; readonly nonces: string[] },
-  ): Promise<Readonly<Record<string, McpStdioServerConfig>>> {
+  ): Promise<Readonly<Record<string, McpServerConfig>>> {
     return withHostToolsetContext.call(this, resolved, taskId, agentRef, scratch, prepared, search);
   }
 
@@ -1197,8 +1200,16 @@ export class TaskRunner {
    * in a caller's hands, and the host's admission check remains the layer that
    * refuses one.
    */
+  private closeTaskMcpGateway(taskId: string): void {
+    const gateway = this.mcpGatewaysByTask.get(taskId);
+    if (gateway === undefined) return;
+    this.mcpGatewaysByTask.delete(taskId);
+    void gateway.close().catch(() => {});
+  }
+
   private revokeHostToolsetContexts(taskId: string): void {
     this.revokeMcpHubContext(taskId);
+    this.closeTaskMcpGateway(taskId);
     const tokens = this.hostToolsetContextTokensByTask.get(taskId);
     if (tokens === undefined) return;
     for (const token of tokens) {
@@ -1212,12 +1223,15 @@ export class TaskRunner {
     for (const attempt of this.mcpHubContextByToken.values()) attempt.closeAuthorization();
     this.mcpHubContextByToken.clear();
     this.mcpHubContextByTask.clear();
+    for (const gateway of this.mcpGatewaysByTask.values()) void gateway.close().catch(() => {});
+    this.mcpGatewaysByTask.clear();
     for (const entry of this.hostToolsetContextByToken.values()) entry.state = 'revoked';
   }
 
   /** Task resource cleanup: drop the entries entirely, after which the refusal is `context_token_invalid`. */
   private deleteHostToolsetContexts(taskId: string): void {
     this.revokeMcpHubContext(taskId);
+    this.closeTaskMcpGateway(taskId);
     const tokens = this.hostToolsetContextTokensByTask.get(taskId);
     if (tokens === undefined) return;
     for (const token of tokens) this.hostToolsetContextByToken.delete(token);

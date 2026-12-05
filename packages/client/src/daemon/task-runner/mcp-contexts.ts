@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { AgentMessageEgressRequirement, TerminalProjectionSelection } from '@byok-sdk/protocol';
 import { collidingMcpToolsetServerName } from '@byok-sdk/protocol/constants';
-import type { McpStdioServerConfig } from '../../types.js';
+import { isMcpHttpServerConfig, type McpServerConfig } from '../../types.js';
 import type { AgentRef } from '../../agent-home.js';
 import { AGENT_MEMORY_MCP_SERVER_NAME, AGENT_MESSAGE_MCP_SERVER_NAME, AGENT_RESULT_MCP_SERVER_NAME } from '../../sdk-reserved-mcp.js';
 import type { AgentMemoryMcpContext, McpHubContext, SdkReservedMcpContext } from '../../sdk-reserved-helper-context.js';
@@ -35,11 +35,11 @@ function mcpContextFile(scratch: ExecutionScratch, name: string): string {
 
 export async function withAgentMessageMcp(
   this: TaskRunner,
-  existing: Readonly<Record<string, McpStdioServerConfig>> | undefined,
+  existing: Readonly<Record<string, McpServerConfig>> | undefined,
   taskId: string,
   requirement: Readonly<AgentMessageEgressRequirement> | undefined,
   scratch: ExecutionScratch,
-): Promise<Readonly<Record<string, McpStdioServerConfig>> | undefined> {
+): Promise<Readonly<Record<string, McpServerConfig>> | undefined> {
   if (requirement === undefined) return existing;
   const bin = this['deps'].agentMessageMcpBin!;
   const contextToken = `${randomUUID()}.${randomUUID()}`;
@@ -60,11 +60,11 @@ export async function withAgentMessageMcp(
 
 export async function withAgentResultMcp(
   this: TaskRunner,
-  existing: Readonly<Record<string, McpStdioServerConfig>> | undefined,
+  existing: Readonly<Record<string, McpServerConfig>> | undefined,
   taskId: string,
   selection: Readonly<TerminalProjectionSelection> | undefined,
   scratch: ExecutionScratch,
-): Promise<Readonly<Record<string, McpStdioServerConfig>> | undefined> {
+): Promise<Readonly<Record<string, McpServerConfig>> | undefined> {
   if (selection?.mode !== 'result-document') return existing;
   const bin = this['deps'].agentResultMcpBin!;
   const contextToken = `${randomUUID()}.${randomUUID()}`;
@@ -86,14 +86,14 @@ export async function withAgentResultMcp(
 
 export async function withAgentMemoryMcp(
   this: TaskRunner,
-  existing: Readonly<Record<string, McpStdioServerConfig>> | undefined,
+  existing: Readonly<Record<string, McpServerConfig>> | undefined,
   taskId: string,
   agentRef: AgentRef,
   mode: 'read' | 'read-write',
   bin: {command: string; args: readonly string[]},
   toolList: 'granted' | 'complete',
   scratch: ExecutionScratch,
-): Promise<Readonly<Record<string, McpStdioServerConfig>>> {
+): Promise<Readonly<Record<string, McpServerConfig>>> {
   if (existing !== undefined && Object.prototype.hasOwnProperty.call(existing, AGENT_MEMORY_MCP_SERVER_NAME)) {
     throw new Error(`MCP server name "${AGENT_MEMORY_MCP_SERVER_NAME}" is reserved by the daemon`);
   }
@@ -122,7 +122,7 @@ export async function withHostToolsetContext(
   scratch: ExecutionScratch,
   prepared: boolean,
   search?: { readonly names: ReadonlySet<string>; readonly nonces: string[] },
-): Promise<Readonly<Record<string, McpStdioServerConfig>>> {
+): Promise<Readonly<Record<string, McpServerConfig>>> {
   // A re-offer of the same taskId must not leave the previous attempt's
   // nonces mintable: the old child is gone, so its tokens are authority
   // nobody holds any more.
@@ -150,9 +150,9 @@ export async function withHostToolsetContext(
   // Every nonce is registered before the first write, so a cancel landing
   // during one revokes them all.
   if (tokens.size > 0) this['hostToolsetContextTokensByTask'].set(taskId, tokens);
-  const injected: Record<string, McpStdioServerConfig> = {};
+  const injected: Record<string, McpServerConfig> = {};
   for (const [serverName, server] of Object.entries({ ...servers, ...searchServers })) {
-    if (!taskContextServers.has(serverName)) {
+    if (!taskContextServers.has(serverName) || isMcpHttpServerConfig(server)) {
       injected[serverName] = server;
       continue;
     }
@@ -184,7 +184,7 @@ export async function sealMcpHub(
   taskId: string,
   scratch: ExecutionScratch,
   launchCwd: string,
-  mcpServers: Readonly<Record<string, McpStdioServerConfig>>,
+  mcpServers: Readonly<Record<string, McpServerConfig>>,
   mcpEnv: Readonly<Record<string, string>>,
   innerNonces: readonly string[],
   innerAttempts: true | undefined,
@@ -230,8 +230,8 @@ export async function sealMcpHub(
 export type ResolvedMcpServers =
   | {
       ok: true;
-      servers: Readonly<Record<string, McpStdioServerConfig>>;
-      searchServers: Readonly<Record<string, McpStdioServerConfig>>;
+      servers: Readonly<Record<string, McpServerConfig>>;
+      searchServers: Readonly<Record<string, McpServerConfig>>;
       toolsetIdByServer: ReadonlyMap<string, string>;
       taskContextServers: ReadonlySet<string>;
       definitionRevisions: Readonly<Record<string, string>>;
@@ -246,8 +246,8 @@ export function resolveMcpServers(
   if (snapshot === undefined || snapshot.toolsets.size === 0) {
     return { ok: false, reason: 'offer requires MCP toolsets, but this device has no local mcpToolsets registry' };
   }
-  const servers = Object.create(null) as Record<string, McpStdioServerConfig>;
-  const searchServers: Record<string, McpStdioServerConfig> = Object.create(null);
+  const servers = Object.create(null) as Record<string, McpServerConfig>;
+  const searchServers: Record<string, McpServerConfig> = Object.create(null);
   const toolsetIdByServer = new Map<string, string>();
   const taskContextServers = new Set<string>();
   const definitions: Record<string, string> = Object.create(null);
@@ -273,13 +273,23 @@ export function resolveMcpServers(
       };
     }
     for (const [serverName, server] of Object.entries(toolset.mcpServers)) {
-      destination[serverName] = Object.freeze({
-        command: server.command,
-        ...(server.args ? { args: Object.freeze([...server.args]) } : {}),
-      });
+      if (isMcpHttpServerConfig(server)) {
+        destination[serverName] = Object.freeze({
+          type: 'http' as const,
+          url: server.url,
+          ...(server.headers ? { headers: Object.freeze({ ...server.headers }) } : {}),
+        });
+      } else {
+        const env = 'env' in server && server.env !== undefined ? Object.freeze({ ...server.env }) : undefined;
+        destination[serverName] = Object.freeze({
+          command: server.command,
+          ...(server.args ? { args: Object.freeze([...server.args]) } : {}),
+          ...(env ? { env } : {}),
+        });
+      }
       if (!search && server.approveTools?.length) approvals[serverName] = Object.freeze([...server.approveTools]);
       toolsetIdByServer.set(serverName, toolsetId);
-      if (server.taskContext === true) taskContextServers.add(serverName);
+      if (!isMcpHttpServerConfig(server) && server.taskContext === true) taskContextServers.add(serverName);
     }
   }
   if (toolsetIdByServer.size === 0) {

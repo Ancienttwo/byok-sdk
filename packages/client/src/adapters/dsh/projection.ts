@@ -1,44 +1,32 @@
-import { accumulateUsage, objectRecord as record, projectProviderContext } from '../shared-rules.js';
+import { accumulateUsage, mcpCallToolResultOutput, objectRecord as record, projectProviderContext } from '../shared-rules.js';
 import { AcpChildTurns } from '../acp-turn-buffer.js';
+import { toAcpTurnOutcome, type AcpTurnOutcome } from '../acp-dialect.js';
 import { BufferedToolUse } from '../buffered-tool-use.js';
-import type { AgentEvent, RuntimeFailureClass } from '@byok-sdk/protocol';
-import { RuntimeExecutionFailure, runtimeFailureClassOf } from '../../runtime-failure.js';
+import type { AgentEvent } from '@byok-sdk/protocol';
+import type { McpEventIdentities, McpEventIdentity } from '../../mcp/event-identity.js';
+import { RuntimeExecutionFailure } from '../../runtime-failure.js';
 import type { DshRecord } from '../../runtime/dsh-session-runtime.js';
 
 type Usage = Extract<AgentEvent, { type: 'usage' }>;
 type Tokens = { input?: unknown; output?: unknown; reasoning?: unknown; cacheRead?: unknown };
-/** The turn end the vendored dsh projection recorded, as `DshSession` reads it. */
-export type DshTurnOutcome =
-  | { readonly kind: 'completed' }
-  | { readonly kind: 'aborted' }
-  | { readonly kind: 'failed'; readonly failure: RuntimeFailureClass; readonly reason: string };
+export type DshTurnOutcome = AcpTurnOutcome;
 
 const authority = (reason: string) =>
   new RuntimeExecutionFailure({ phase: 'run', retry: 'non-retryable', reason });
 
-/**
- * The structured tool input: dsh's complete native `arguments` string, never the
- * event's text. dsh replaces a model's malformed JSON with `{}` and refuses the
- * call. The private record can withhold a credential-bearing object. The
- * public event omits that input and retains the tool identity.
- */
 function toolInput(native: unknown): Record<string, unknown> | undefined {
   const nativeData = record(native)?.data;
   if (native === '[redacted]' || nativeData === '[redacted]') return undefined;
   const text = record(nativeData)?.arguments;
   let parsed: unknown;
-  try {
-    parsed = typeof text === 'string' ? JSON.parse(text) : undefined;
-  } catch {
-    parsed = undefined;
-  }
+  try { parsed = typeof text === 'string' ? JSON.parse(text) : undefined; }
+  catch { parsed = undefined; }
   if (parsed === '[redacted]') return undefined;
   const input = record(parsed);
   if (input === undefined) throw authority('dsh tool call arguments are not a JSON object');
   return input;
 }
 
-/** The text of one committed assistant message. */
 function messageText(native: unknown): string {
   const content = record(record(record(native)?.data)?.message)?.content;
   if (!Array.isArray(content)) return '';
@@ -48,26 +36,18 @@ function messageText(native: unknown): string {
   }).join('');
 }
 
-/**
- * Session records to `AgentEvent`s, from the events OAR derived beside each
- * native frame. Text comes from the durable `assistant/message`: one `progress`
- * per committed message, so a failed attempt's stream adds nothing. OAR reports
- * each session's tokens cumulatively from open; usage sums their differences.
- * The terminal usage remains the session-wide total with the root context.
- */
+/** Projects DSH session records to `AgentEvent`s. */
 export class DshProjection {
-  private readonly tools = new Map<string, { tool: string; agentPath?: string[] }>();
+  private readonly tools = new Map<string, { tool: string; mcp?: McpEventIdentity; agentPath?: string[] }>();
   private readonly buffered = new BufferedToolUse();
   private readonly billed = new Map<string, Tokens>();
   private pending?: Usage;
-
   private readonly children: AcpChildTurns;
 
-  constructor(rootSessionId: string) {
+  constructor(rootSessionId: string, private readonly identities?: McpEventIdentities) {
     this.children = new AcpChildTurns(rootSessionId);
   }
 
-  /** Events for one record; `outcome` receives the root turn end, after its events. */
   consume(input: DshRecord, emit: (event: AgentEvent) => void, outcome: (turn: DshTurnOutcome) => void): void {
     if (input.kind !== 'frame') return;
     const body = record(input.body);
@@ -90,31 +70,43 @@ export class DshProjection {
       }
       if (path === undefined) continue;
       switch (event?.kind) {
-        case 'tool_call_started':
+        case 'tool_call_started': {
           if (typeof event.callId !== 'string' || typeof event.tool !== 'string') break;
           const callId = identify(event.callId);
-          this.tools.set(callId, { tool: event.tool, ...attribution });
+          const mcp = this.identities?.get(event.tool);
+          this.tools.set(callId, { tool: event.tool, ...(mcp === undefined ? {} : { mcp }), ...attribution });
           const args = toolInput(body?.native);
-          this.buffered.start({ type: 'tool_use', tool: event.tool, toolCallId: callId, ...(args === undefined ? {} : { input: args }), ...attribution });
+          this.buffered.start({
+            type: 'tool_use', tool: event.tool, toolCallId: callId,
+            ...(mcp === undefined ? {} : { mcp }),
+            ...(args === undefined ? {} : { input: args }), ...attribution,
+          });
           this.buffered.observe(callId, undefined, false, true, emit);
           break;
+        }
         case 'tool_call_ended': {
           if (typeof event.callId !== 'string') break;
           const callId = identify(event.callId);
-          const tool = this.tools.get(callId)?.tool ?? 'tool';
+          const tracked = this.tools.get(callId);
+          const tool = tracked?.tool ?? 'tool';
+          const mcp = tracked?.mcp ?? this.identities?.get(tool);
           this.buffered.finish(callId, emit);
           this.tools.delete(callId);
+          const failed = event.result === 'failed';
+          const completed = event.result === 'ok' || event.result === 'completed';
+          const isError = failed ? true : mcp !== undefined && completed ? false : undefined;
           emit({
             type: 'tool_result', tool, toolCallId: callId, ...attribution,
-            output: { ...(event.content === undefined ? {} : { content: event.content }) },
-            ...(event.result === 'failed' ? { isError: true } : {}),
+            ...(mcp === undefined ? {} : { mcp }),
+            output: mcp === undefined
+              ? { ...(event.content === undefined ? {} : { content: event.content }) }
+              : mcpCallToolResultOutput(Array.isArray(event.content) ? event.content : undefined),
+            ...(isError === undefined ? {} : { isError }),
           });
           break;
         }
         case 'turn_ended':
           ended = record(event.outcome) ?? {};
-          break;
-        default:
           break;
       }
     }
@@ -122,7 +114,6 @@ export class DshProjection {
     if (root && ended !== undefined) this.endTurn(ended, emit, outcome);
   }
 
-  /** A transport close cannot invent a turn outcome, but must keep the observed usage. */
   takePendingUsage(): Usage | undefined {
     const usage = this.pending;
     this.pending = undefined;
@@ -130,25 +121,24 @@ export class DshProjection {
   }
 
   private endTurn(turn: Record<string, unknown>, emit: (event: AgentEvent) => void, outcome: (turn: DshTurnOutcome) => void): void {
-    for (const [toolCallId, tool] of this.tools) {
+    for (const [toolCallId, tracked] of this.tools) {
       this.buffered.finish(toolCallId, emit);
-      emit({ type: 'tool_result', ...tool, toolCallId, output: { status: turn.kind === 'aborted' ? 'interrupted' : 'ended', reason: 'closed at turn end; runtime did not report the call ended' } });
+      if (tracked.mcp !== undefined) {
+        emit({ type: 'tool_result', ...tracked, toolCallId, isError: true, output: mcpCallToolResultOutput(undefined) });
+        continue;
+      }
+      emit({ type: 'tool_result', ...tracked, toolCallId, output: { status: turn.kind === 'aborted' ? 'interrupted' : 'ended', reason: 'closed at turn end; runtime did not report the call ended' } });
     }
     this.tools.clear();
     const usage = this.takePendingUsage();
     if (usage !== undefined) emit(usage);
-    if (turn.kind === 'failed') {
-      outcome({ kind: 'failed', reason: typeof turn.reason === 'string' ? turn.reason : 'dsh turn failed', failure: runtimeFailureClassOf(turn.failure) });
-      return;
-    }
-    outcome({ kind: turn.kind === 'aborted' ? 'aborted' : 'completed' });
+    outcome(toAcpTurnOutcome(turn, 'dsh'));
   }
 
   private usage(report: Record<string, unknown> | undefined, sessionId: string, root: boolean, agentPath: string[] | undefined, emit: (event: AgentEvent) => void): void {
     if (report === undefined) return;
     const next: Usage = { ...(this.pending ?? { type: 'usage' }) };
-    const context = root ? record(report.context) : undefined;
-    projectProviderContext(next, context);
+    projectProviderContext(next, root ? record(report.context) : undefined);
     const baseline = this.billed.get(sessionId);
     const tokens = accumulateUsage(next, record(report.tokens), baseline);
     if (tokens !== undefined) this.billed.set(sessionId, tokens);

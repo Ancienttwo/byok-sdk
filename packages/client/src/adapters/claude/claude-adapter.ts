@@ -17,6 +17,7 @@ import {
   PolicyUnsupportedError,
   SteerUnsupportedError,
   freezeRuntimeAdapterDescriptor,
+  isMcpHttpServerConfig,
   type MessageDraftDelta,
   type RuntimeAdapter,
   type RuntimeDetectResult,
@@ -48,6 +49,7 @@ import { withoutProviderCredentials } from '../provider-credential-environment.j
 import { resolveRuntimeApiKey } from '../resolve-runtime-api-key.js';
 import { PI_PROVIDER_ENV_KEYS } from '../pi/pi-provider-env.generated.js';
 import { servedModelName } from '../served-model.js';
+import { toOarMcpServers } from '../shared-rules.js';
 import { CLAUDE_VERSION_POLICY, claudeVersionToken } from './claude-version.js';
 import { resolveRuntimeVersionPolicy, runtimeVersionDetectionFields, runtimeVersionFloorRefusal } from '../../runtime-version-policy.js';
 
@@ -303,6 +305,7 @@ export class ClaudeAdapter implements RuntimeAdapter {
       // answer in a later model call with no tool between (#501) then
       // publishes it once.
       progressMessageBoundary: 'session',
+      mcpLoopbackGateway: true,
       platforms: ['darwin', 'linux', 'win32'],
       capabilities: {
         ...CLAUDE_RUNTIME_CAPABILITIES,
@@ -439,7 +442,7 @@ export class ClaudeAdapter implements RuntimeAdapter {
     const rawEnv = { ...startInput.env, ...startInput.scratch.env };
     const env = admittedLaunch === undefined ? claudeCredentialEnvironment(rawEnv) : { ...admittedLaunch.env };
     const taskMcpServers = startInput.mcpServers ?? {};
-    const credentials = sessionCredentialRedactor({ env: rawEnv, mcpServers: Object.entries(taskMcpServers).map(([name, server]) => ({ name, ...server })) });
+    const credentials = sessionCredentialRedactor({ env: rawEnv, mcpServers: toOarMcpServers(taskMcpServers) });
     const cancellationFailure = () => new RuntimeExecutionFailure({
       phase: 'start', retry: 'retryable',
       reason: 'claude runtime startup was cancelled',
@@ -523,9 +526,15 @@ export class ClaudeAdapter implements RuntimeAdapter {
       if (userContextSettings) mcpArgs.push('--strict-mcp-config');
       if (needsMcpConfig) {
         const mcpConfigPath = path.join(sdkDir, 'mcp-config.json');
+        const claudeMcpServers = Object.fromEntries(Object.entries(taskMcpServers).map(([name, server]) => [
+          name,
+          isMcpHttpServerConfig(server)
+            ? { type: 'http', url: server.url, ...(server.headers === undefined ? {} : { headers: server.headers }) }
+            : server,
+        ]));
         // The claude CLI spawns these servers itself, in its own cwd: the
         // session workspace or the Agent home, as in OAR.
-        await fs.writeFile(mcpConfigPath, JSON.stringify({ mcpServers: taskMcpServers }), { mode: 0o600 });
+        await fs.writeFile(mcpConfigPath, JSON.stringify({ mcpServers: claudeMcpServers }), { mode: 0o600 });
         throwIfCancelled();
         mcpArgs.push('--mcp-config', mcpConfigPath);
       }

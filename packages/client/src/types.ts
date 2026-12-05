@@ -218,6 +218,21 @@ export interface McpStdioServerConfig {
   env?: Readonly<Record<string, string>>;
 }
 
+/** One Streamable HTTP MCP server definition (loopback capability URL or Host-reserved upstream). */
+export interface McpHttpServerConfig {
+  readonly type?: 'http';
+  readonly url: string;
+  /** Upstream request headers; never forwarded to credential-refusing CLIs (injected only by McpLoopbackGateway). */
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+/** Any locally projected MCP server definition. */
+export type McpServerConfig = McpStdioServerConfig | McpHttpServerConfig;
+
+export function isMcpHttpServerConfig(value: unknown): value is McpHttpServerConfig {
+  return value !== null && typeof value === 'object' && typeof (value as { url?: unknown }).url === 'string';
+}
+
 /** A logical group of local MCP servers selectable by a wire-level toolset id. */
 export interface McpToolsetConfig {
   /** Defaults to direct mounting. Search exposure requires a qualified runtime. Prepared inputs require direct exposure. */
@@ -228,6 +243,17 @@ export interface McpToolsetConfig {
     /** Append a task-context path when this server runs for a task that selected the toolset. Required for requestTaskAssertion. */
     readonly taskContext?: true;
   }>>;
+}
+
+/** Embedded-only Host-reserved toolset server (may carry upstream `env` or Streamable HTTP `url`/`headers` mediated via loopback gateway). */
+export type HostReservedToolsetServerConfig =
+  | (McpStdioServerConfig & { readonly approveTools?: readonly string[]; readonly taskContext?: true })
+  | (McpHttpServerConfig & { readonly approveTools?: readonly string[] });
+
+/** Embedded-only Host-reserved toolset definition (`DaemonConfig.hostReservedToolsets`). */
+export interface HostReservedToolsetConfig {
+  exposure?: 'direct' | 'search';
+  mcpServers: Readonly<Record<string, HostReservedToolsetServerConfig>>;
 }
 
 /** Lifecycle facts a device host may explicitly report for one configured toolset. */
@@ -487,6 +513,8 @@ export interface RuntimeAdapterDescriptor {
   readonly requiresMcpToolsetToolObservation?: boolean;
   /** Receives the local Host's exact per-tool MCP approvals; projects grants; absent = the runtime receives none; never an admission requirement. */
   readonly mcpToolApprovals?: boolean;
+  /** Supports per-task zero-secret loopback Streamable HTTP MCP gateway URLs (credential/approveTools mediation). */
+  readonly mcpLoopbackGateway?: boolean;
   /**
    * Where one assistant message ends among `progress` events. The closing
    * reply (`task.complete.finalMessage`) is the last message.
@@ -537,7 +565,7 @@ export interface RuntimeAdapterPrepareInput {
   descriptor: RuntimeAdapterDescriptor;
   requiredToolsetIds: readonly string[];
   /** Locally resolved MCP authority; available for pure admission validation only. */
-  mcpServers?: Readonly<Record<string, McpStdioServerConfig>>;
+  mcpServers?: Readonly<Record<string, McpServerConfig>>;
   /** {@link McpToolsetToolObservation} for exactly the projected toolset servers in `mcpServers`. */
   mcpToolsetTools?: McpToolsetToolObservation;
   /**
@@ -739,7 +767,7 @@ interface RuntimeOperationStartBase {
   readonly manifest: RuntimeOperationManifest;
   readonly env: NodeJS.ProcessEnv;
   /** Local MCP authority resolved from logical wire ids. */
-  readonly mcpServers?: Readonly<Record<string, McpStdioServerConfig>>;
+  readonly mcpServers?: Readonly<Record<string, McpServerConfig>>;
   /** Verified Host skills projected into this operation's scratch. */
   readonly skills?: readonly ProjectedSkill[];
   /** Local registry approvals copied and frozen with this attempt's servers, present only when the descriptor declares `mcpToolApprovals`; never sourced from wire or transcript. */
@@ -876,6 +904,7 @@ export function freezeRuntimeAdapterDescriptor(descriptor: RuntimeAdapterDescrip
     ...(descriptor.supportsServiceTierFallback === true ? { supportsServiceTierFallback: true } : {}),
     requiresMcpToolsetToolObservation: descriptor.requiresMcpToolsetToolObservation === true,
     ...(descriptor.mcpToolApprovals === true ? { mcpToolApprovals: true } : {}),
+    ...(descriptor.mcpLoopbackGateway === true ? { mcpLoopbackGateway: true } : {}),
     ...(descriptor.progressMessageBoundary === undefined ? {} : { progressMessageBoundary: progressMessageBoundaryOf(descriptor.progressMessageBoundary) }),
     ...(descriptor.trajectoryEvidence === 'event-stream' ? { trajectoryEvidence: 'event-stream' as const } : {}),
     ...(descriptor.platforms === undefined ? {} : { platforms: Object.freeze([...descriptor.platforms]) }),

@@ -1,6 +1,11 @@
 import { RuntimeExecutionFailure } from '../../runtime-failure.js';
 
 export const CURSOR_LOGIN_REQUIRED = 'Cursor login required. Run cursor-agent login.';
+export const CURSOR_BLOCKED_INTERACTION_METHODS = ['cursor/create_plan', 'cursor/ask_question'] as const;
+export type CursorBlockedInteractionMethod = (typeof CURSOR_BLOCKED_INTERACTION_METHODS)[number];
+export function isCursorBlockedInteractionMethod(method: unknown): method is CursorBlockedInteractionMethod {
+  return method === 'cursor/create_plan' || method === 'cursor/ask_question';
+}
 
 export function cursorAuthFailure(): RuntimeExecutionFailure {
   return new RuntimeExecutionFailure({ phase: 'start', retry: 'non-retryable', reason: CURSOR_LOGIN_REQUIRED, failure: { class: 'auth' } });

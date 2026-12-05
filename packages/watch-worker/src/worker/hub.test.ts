@@ -445,4 +445,32 @@ describe('POST /v1/dry-run (ADR-059 D9)', () => {
     expect(h.calls[0]!.url).toBe('https://keyed.example/BTC%2FUSD%3Fx');
     expect(h.calls[0]!.headers.get('x-api-key')).toBe('k-123');
   });
+
+  it('registers zero-wake ping/pong auto-response and evicts prior doorbell sockets with 4409 REPLACED', async () => {
+    const g = globalThis as Record<string, unknown>;
+    const prevAutoPair = g.WebSocketRequestResponsePair;
+    const prevWsPair = g.WebSocketPair;
+    class FakeAutoPair { constructor(readonly request: string, readonly response: string) {} }
+    class FakeWsPair { 0 = fakeSocket(); 1 = fakeSocket(); }
+    g.WebSocketRequestResponsePair = FakeAutoPair;
+    g.WebSocketPair = FakeWsPair;
+    try {
+      const h = harness(SOURCES, Date.UTC(2026, 11, 24, 0, 0, 30));
+      const state = h.state();
+      expect(state.autoResponse).toEqual({ request: '{"type":"ping"}', response: '{"type":"pong"}' });
+
+      const prior = fakeSocket();
+      state.acceptWebSocket(prior);
+      // Force hub initialization and upgrade directly against the DO (Node's Response forbids status 101,
+      // so test that #doorbell closes `prior` with 4409 REPLACED right before constructing the 101 Response).
+      await h.status();
+      await h.hub().fetch(new Request('https://hub/v1/doorbell', { headers: { upgrade: 'websocket' } })).catch(() => undefined);
+      expect(prior.closed).toEqual({ code: 4409, reason: 'REPLACED' });
+      expect(state.getWebSockets()).toHaveLength(1);
+      expect(state.getWebSockets()[0]).not.toBe(prior);
+    } finally {
+      if (prevAutoPair === undefined) delete g.WebSocketRequestResponsePair; else g.WebSocketRequestResponsePair = prevAutoPair;
+      if (prevWsPair === undefined) delete g.WebSocketPair; else g.WebSocketPair = prevWsPair;
+    }
+  });
 });

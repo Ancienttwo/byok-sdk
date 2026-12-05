@@ -1,9 +1,7 @@
 import type { TaskRunnerDeps } from '../task-runner.js';
 import { randomUUID } from 'node:crypto';
 import { resolveSdkReservedHelperBin } from '../../sdk-reserved-helper-host.js';
-import { preflightAgentResultMcp } from '../agent-result-mcp-preflight.js';
-import { resolveAgentMessageMcpBin } from '../resolve-agent-message-mcp-bin.js';
-import { preflightAgentMessageMcp } from '../agent-message-mcp-preflight.js';
+import { preflightAgentMessageMcp, preflightAgentResultMcp } from '../agent-message-mcp-preflight.js';
 import { agentMemoryBackendProof, agentMemoryCommitStore } from './services.js';
 import type { DaemonScope } from './scope.js';
 import type { StartRun } from './start-run.js';
@@ -151,7 +149,10 @@ export function composeStartRunnerDeps(daemonScope: DaemonScope, run: Pick<Start
     ...(resolveAgentMemoryFilesystemHelperBin === undefined ? {} : { resolveAgentMemoryFilesystemHelperBin }),
     ...(config.agentMemoryHelperAssetRoot === undefined ? {} : { agentMemoryHelperAssetRoot: config.agentMemoryHelperAssetRoot }),
     ...(config.agentHome !== undefined && config.agentEgress !== undefined ? {
-      agentMessageMcpBin: resolveAgentMessageMcpBin(config.sdkHelperHost),
+      agentMessageMcpBin: (() => {
+        const resolved = resolveSdkReservedHelperBin('agent-message-mcp', config.sdkHelperHost);
+        return Object.freeze({ command: resolved.command, args: resolved.args });
+      })(),
       agentMessageMcpPreflight: preflightAgentMessageMcp,
     } : {}),
     ...(config.agentMemory === undefined ? {} : { agentMemoryHostedProjection: config.agentMemory }),

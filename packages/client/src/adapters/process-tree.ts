@@ -32,6 +32,8 @@ interface OwnedTerminationState {
   requestedAt?: number;
   /** win32 only: the process ids `taskkill /T /F` reported walking. This set — not taskkill's exit status — is what disposal measures for quiescence. */
   acceptedPids: Set<number>;
+  /** win32 only: kernel creation FILETIME captured per accepted PID to detect PID reuse. */
+  win32CreationTimes?: Map<number, bigint>;
   boundOutputPipes?: true;
   /** POSIX only: descendants seen while the root ran or held its pipes, until their identities are confirmed gone. */
   descendants: readonly ProcessEntry[];
@@ -64,6 +66,10 @@ export interface OwnedProcessTreeOptions {
   readProcessTableFn?: (timeoutMs?: number) => ProcessTable;
   /** DI seam for POSIX observations, including temporarily unreadable identities. */
   observeProcessTableFn?: (timeoutMs?: number) => OwnedProcessTableRead;
+  /** Optional native asset root forwarded to win32 kernel32 bindings when present. */
+  nativeAssetRoot?: string;
+  /** DI seam for win32 kernel process creation-time lookup (`GetProcessTimes`), used to ignore recycled PIDs. */
+  readWin32CreationTimeFn?: (pid: number) => Promise<bigint | undefined>;
 }
 
 type OwnedProcessTableRead = Pick<ProcessTableRead, 'table' | 'unreadable'>;
@@ -874,6 +880,57 @@ function liveAcceptedPids(accepted: Iterable<number>, label: string, kill: KillF
   return live;
 }
 
+function win32CreationTimeReader(
+  options: OwnedProcessTreeOptions,
+): ((pid: number) => Promise<bigint | undefined>) | undefined {
+  if (options.readWin32CreationTimeFn !== undefined) return options.readWin32CreationTimeFn;
+  if (process.platform !== 'win32' || options.killFn !== undefined) return undefined;
+  return async (pid: number) => {
+    try {
+      const { readWin32ProcessCreationTime } = await import('./win32-job-object.js');
+      return await readWin32ProcessCreationTime(pid, { nativeAssetRoot: options.nativeAssetRoot });
+    } catch {
+      return undefined;
+    }
+  };
+}
+
+async function recordWin32CreationTimes(
+  state: OwnedTerminationState,
+  pids: Iterable<number>,
+  readCreationTime: ((pid: number) => Promise<bigint | undefined>) | undefined,
+): Promise<void> {
+  if (readCreationTime === undefined) return;
+  const map = (state.win32CreationTimes ??= new Map<number, bigint>());
+  for (const pid of pids) {
+    if (map.has(pid)) continue;
+    const created = await readCreationTime(pid);
+    if (created !== undefined) map.set(pid, created);
+  }
+}
+
+async function filterNonRecycledWin32Pids(
+  live: number[],
+  accepted: Set<number>,
+  state: OwnedTerminationState | undefined,
+  readCreationTime: ((pid: number) => Promise<bigint | undefined>) | undefined,
+): Promise<number[]> {
+  if (readCreationTime === undefined || state?.win32CreationTimes === undefined || live.length === 0) return live;
+  const remaining: number[] = [];
+  for (const pid of live) {
+    const expected = state.win32CreationTimes.get(pid);
+    if (expected === undefined) { remaining.push(pid); continue; }
+    const current = await readCreationTime(pid);
+    if (current !== undefined && current !== expected) {
+      accepted.delete(pid);
+      state.win32CreationTimes.delete(pid);
+      continue;
+    }
+    remaining.push(pid);
+  }
+  return remaining;
+}
+
 async function waitUntil(predicate: () => boolean, timeoutMs: number): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (predicate()) {
@@ -933,11 +990,15 @@ export async function requestOwnedProcessTreeTermination(options: OwnedProcessTr
   const pid = positivePid(options.child, options.label);
   if (pid === undefined) return;
   if (platform === 'win32') {
-    const output = await runTaskkill(pid, options);
     const state = stateFor(options.child);
+    const readCreationTime = win32CreationTimeReader(options);
+    await recordWin32CreationTimes(state, [pid], readCreationTime);
+    const output = await runTaskkill(pid, options);
     // The root's own line names THIS process as its parent; accepting that pid
     // would make quiescence unreachable by construction.
-    for (const walked of walkTaskkillPidSet(output, pid, [process.pid])) state.acceptedPids.add(walked);
+    const walkedPids = walkTaskkillPidSet(output, pid, [process.pid]);
+    for (const walked of walkedPids) state.acceptedPids.add(walked);
+    await recordWin32CreationTimes(state, walkedPids, readCreationTime);
     state.requested = true;
     return;
   }
@@ -1025,11 +1086,13 @@ export async function disposeOwnedProcessTree(options: OwnedProcessTreeOptions):
     if (!terminationState.get(options.child)?.requested) {
       await requestOwnedProcessTreeTermination(options);
     }
-    const accepted = terminationState.get(options.child)?.acceptedPids ?? new Set<number>();
+    const state = terminationState.get(options.child);
+    const accepted = state?.acceptedPids ?? new Set<number>();
+    const readCreationTime = win32CreationTimeReader(options);
     const deadline = Date.now() + killGraceMs;
     const resweepAt = Date.now() + Math.floor(killGraceMs / 2);
     let reswept = false;
-    let live = liveAcceptedPids(accepted, options.label, kill);
+    let live = await filterNonRecycledWin32Pids(liveAcceptedPids(accepted, options.label, kill), accepted, state, readCreationTime);
     while (live.length > 0) {
       if (Date.now() >= deadline) {
         throw new RuntimeDisposalFailure({
@@ -1042,15 +1105,15 @@ export async function disposeOwnedProcessTree(options: OwnedProcessTreeOptions):
         // Re-issue against what is still live rather than the original root:
         // an intermediate that has since exited would hide its own subtree.
         for (const livePid of live) {
-          for (const walked of walkTaskkillPidSet(await runTaskkill(livePid, options), livePid, [process.pid])) {
-            accepted.add(walked);
-          }
+          const walkedPids = walkTaskkillPidSet(await runTaskkill(livePid, options), livePid, [process.pid]);
+          for (const walked of walkedPids) accepted.add(walked);
+          if (state !== undefined) await recordWin32CreationTimes(state, walkedPids, readCreationTime);
         }
       }
       await new Promise<void>((resolve) => {
         setTimeout(resolve, POLL_MS);
       });
-      live = liveAcceptedPids(accepted, options.label, kill);
+      live = await filterNonRecycledWin32Pids(liveAcceptedPids(accepted, options.label, kill), accepted, state, readCreationTime);
     }
     if (!(await waitWithDeadline(options.waitClosed(), killGraceMs))) {
       throw new RuntimeDisposalFailure({

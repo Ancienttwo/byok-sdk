@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { adoptOwnedProcessTree, disposeOwnedProcessTree } from '../adapters/process-tree';
 import {
   assignOwnedProcessToJobWithBindings,
+  readWin32ProcessCreationTime,
   Win32JobObjectFailure,
   type JobObjectBindings,
   type Win32Handle,
@@ -445,6 +446,44 @@ describe('the tree job is released only once disposal proves the tree gone', () 
     root.settle();
     await adoption;
     expect(root.releases()).toBe(1);
+  });
+
+  it('reads kernel FILETIME via GetProcessTimes and drops recycled PIDs during win32 disposal', async () => {
+    const closedHandles: Win32Handle[] = [];
+    const expectedTime = 133_500_000_000_000_000n;
+    const bindings: JobObjectBindings = {
+      createJobObjectW: () => 0n,
+      setInformationJobObject: () => 0,
+      openProcess: (access, _inherit, pid) => (access === 0x1000 && pid === 4242 ? 0xBEEFn : null),
+      assignProcessToJobObject: () => 0,
+      closeHandle: (handle) => { closedHandles.push(handle); return 1; },
+      getLastError: () => 0,
+      getProcessTimes: (_h, creation) => { creation.writeBigUInt64LE(expectedTime, 0); return 1; },
+    };
+    await expect(readWin32ProcessCreationTime(4242, { bindings })).resolves.toBe(expectedTime);
+    expect(closedHandles).toEqual([0xBEEFn]);
+    await expect(readWin32ProcessCreationTime(9999, { bindings })).resolves.toBeUndefined();
+
+    // Simulate a walked PID that stays alive under `kill(pid, 0)` only because the OS recycled it.
+    let checks = 0;
+    const fakeChild = { pid: 5555, exitCode: 0, signalCode: null } as unknown as ChildProcess;
+    const taskkillCalls: number[] = [];
+    const spawnFn = ((_cmd: string, args: readonly string[]) => {
+      taskkillCalls.push(Number(args[1]));
+      return realSpawn(process.execPath, ['-e', `process.stdout.write("SUCCESS: The process with PID 5555 (child process of PID ${process.pid}) has been terminated.\\r\\n");`], { stdio: ['ignore', 'pipe', 'pipe'] });
+    }) as unknown as typeof spawn;
+    await disposeOwnedProcessTree({
+      child: fakeChild,
+      waitClosed: () => Promise.resolve(),
+      isClosed: () => true,
+      label: 'recycled',
+      platform: 'win32',
+      spawnFn,
+      killFn: () => { /* recycled PID stays live */ },
+      killGraceMs: 250,
+      readWin32CreationTimeFn: async () => (++checks === 1 ? 1000n : 2000n),
+    });
+    expect(taskkillCalls).toEqual([5555]);
   });
 });
 

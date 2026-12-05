@@ -55,6 +55,8 @@ const JOBOBJECT_EXTENDED_LIMIT_FLAGS_OFFSET = 16;
 const PROCESS_SET_QUOTA = 0x0100;
 /** PROCESS_TERMINATE: required alongside PROCESS_SET_QUOTA so the job can actually kill the process. */
 const PROCESS_TERMINATE = 0x0001;
+/** PROCESS_QUERY_LIMITED_INFORMATION: minimum right required by GetProcessTimes. */
+const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 
 /** The two rights an owned runtime root must be opened with to join the job. */
 const OWNED_PROCESS_ACCESS = PROCESS_SET_QUOTA | PROCESS_TERMINATE;
@@ -119,6 +121,8 @@ export interface JobObjectBindings {
   closeHandle(handle: Win32Handle): number;
   /** `DWORD GetLastError()`. */
   getLastError(): number;
+  /** `BOOL GetProcessTimes(HANDLE, LPFILETIME, LPFILETIME, LPFILETIME, LPFILETIME)`. */
+  getProcessTimes?(process: Win32Handle, creationTime: Buffer, exitTime: Buffer, kernelTime: Buffer, userTime: Buffer): number;
 }
 
 /** Minimal structural view of koffi 3's default export — enough to bind kernel32, and no more. */
@@ -191,6 +195,7 @@ export async function loadBindings(nativeAssetRoot?: string): Promise<JobObjectB
     assignProcessToJobObject: bind('AssignProcessToJobObject', 'int', [PVOID, PVOID]),
     closeHandle: bind('CloseHandle', 'int', [PVOID]),
     getLastError: bind('GetLastError', 'uint32', []),
+    getProcessTimes: bind('GetProcessTimes', 'int', [PVOID, PVOID, PVOID, PVOID, PVOID]),
   };
   cachedBindings.set(key, bindings);
   return bindings;
@@ -297,4 +302,29 @@ export async function assignOwnedProcessToJob(
   options?: { readonly nativeAssetRoot?: string },
 ): Promise<OwnedTreeJob> {
   return assignOwnedProcessToJobWithBindings(pid, await loadBindings(options?.nativeAssetRoot));
+}
+
+/**
+ * Read a Win32 process's 64-bit kernel creation `FILETIME` (`GetProcessTimes`),
+ * or `undefined` when the PID no longer exists or cannot be queried.
+ * Used to distinguish an owned process from an unrelated recycled PID.
+ */
+export async function readWin32ProcessCreationTime(
+  pid: number,
+  options?: { readonly nativeAssetRoot?: string; readonly bindings?: JobObjectBindings },
+): Promise<bigint | undefined> {
+  const bindings = options?.bindings ?? (await loadBindings(options?.nativeAssetRoot));
+  if (bindings.getProcessTimes === undefined) return undefined;
+  const processHandle = bindings.openProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+  if (isNullHandle(processHandle)) return undefined;
+  try {
+    const creation = Buffer.alloc(8);
+    const exit = Buffer.alloc(8);
+    const kernel = Buffer.alloc(8);
+    const user = Buffer.alloc(8);
+    if (bindings.getProcessTimes(processHandle, creation, exit, kernel, user) === 0) return undefined;
+    return creation.readBigUInt64LE(0);
+  } finally {
+    bindings.closeHandle(processHandle);
+  }
 }

@@ -1,6 +1,6 @@
 import { parsePiMcpEnvironment } from './mcp-environment.js';
 import { isAbsolute } from 'node:path';
-import { McpAuthorityError, type McpStdioServerSpec } from '../../mcp/client.js';
+import { McpAuthorityError, type McpServerSpec } from '../../mcp/client.js';
 import {
   GRANTABLE_TOOL_NAME,
   type McpToolDescriptor,
@@ -44,7 +44,7 @@ const BYOK_PI_CONTROL_ENV_PREFIX = /^BYOK_PI_/u;
  */
 export type McpConfigFailure = (message: string) => never;
 
-type TaskScopedMcpServerSpec = McpStdioServerSpec & { readonly taskContext?: true };
+type TaskScopedMcpServerSpec = McpServerSpec & { readonly taskContext?: true };
 
 /** What the adapter writes for exactly one task. Strict: an unknown shape is refused, never repaired. */
 export interface TaskScopedMcpConfig {
@@ -68,8 +68,21 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-export function parseMcpServerSpec(name: string, raw: unknown, fail: McpConfigFailure): McpStdioServerSpec {
-  if (!isPlainObject(raw) || typeof raw.command !== 'string' || raw.command.length === 0) {
+export function parseMcpServerSpec(name: string, raw: unknown, fail: McpConfigFailure): McpServerSpec {
+  if (!isPlainObject(raw)) fail(`mcpServers.${name} must be an object`);
+  if (typeof raw.url === 'string') {
+    if (raw.url.trim().length === 0) fail(`mcpServers.${name}.url must be non-empty`);
+    const headers = raw.headers;
+    if (headers !== undefined && (!isPlainObject(headers) || Object.values(headers).some((v) => typeof v !== 'string'))) {
+      fail(`mcpServers.${name}.headers must be a string map`);
+    }
+    return Object.freeze({
+      type: 'http' as const,
+      url: raw.url,
+      ...(headers === undefined ? {} : { headers: Object.freeze({ ...(headers as Record<string, string>) }) }),
+    });
+  }
+  if (typeof raw.command !== 'string' || raw.command.length === 0) {
     fail(`mcpServers.${name} must declare a non-empty command`);
   }
   const args = raw.args;
@@ -138,7 +151,7 @@ export function parseTaskScopedMcpConfig(parsed: unknown, fail: McpConfigFailure
   for (const [name, raw] of Object.entries(parsed.mcpServers)) {
     const server = parseMcpServerSpec(name, raw, fail);
     const taskContext = (raw as Record<string, unknown>).taskContext;
-    if (taskContext !== undefined && (taskContext !== true || !server.args?.length || isReservedMcpServerName(name))) {
+    if (taskContext !== undefined && (taskContext !== true || 'url' in server || !server.args?.length || isReservedMcpServerName(name))) {
       fail(`mcpServers.${name}.taskContext requires a Host server with a context argument`);
     }
     mcpServers[name] = taskContext === true ? Object.freeze({ ...server, taskContext }) : server;

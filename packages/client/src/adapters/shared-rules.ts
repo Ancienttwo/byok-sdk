@@ -1,5 +1,6 @@
 import type { AgentEvent } from '@byok-sdk/protocol';
 import { HARNESS_SERVICE_TIER_MAX_LENGTH, HARNESS_SERVICE_TIER_TOKEN } from '@byok-sdk/protocol/constants';
+import { isMcpHttpServerConfig, type McpServerConfig } from '../types.js';
 
 type Usage = Extract<AgentEvent, { type: 'usage' }>;
 
@@ -78,4 +79,17 @@ export function mcpCallToolResultOutput(
     output.structuredContent = structuredContent;
   }
   return output;
+}
+
+export type OarMcpServerInput =
+  | { readonly name: string; readonly command: string; readonly args?: readonly string[]; readonly env?: Readonly<Record<string, string>> }
+  | { readonly name: string; readonly type: 'http'; readonly url: string; readonly headers?: Readonly<Record<string, string>> };
+
+/** Map task MCP configs (stdio or loopback/remote HTTP) into OAR's uniform `mcpServers` list. */
+export function toOarMcpServers(servers: Readonly<Record<string, McpServerConfig>> | undefined): OarMcpServerInput[] {
+  return Object.entries(servers ?? {}).map(([name, server]) =>
+    isMcpHttpServerConfig(server)
+      ? { name, type: 'http' as const, url: server.url, ...(server.headers === undefined ? {} : { headers: server.headers }) }
+      : { name, command: server.command, ...(server.args === undefined ? {} : { args: server.args }), ...(server.env === undefined ? {} : { env: server.env }) },
+  );
 }

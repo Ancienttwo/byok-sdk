@@ -350,3 +350,46 @@ it('answers 503 to a request whose body finishes after close() started, without 
     expect(handler).not.toHaveBeenCalled();
   } finally { spy.mockRestore(); }
 });
+
+it('verifies socket ownership once per TCP socket, refuses foreign UIDs with 403, and allows same-UID loopback', async () => {
+  const deniedHandler = vi.fn(() => new Response('secret'));
+  const deniedPort = await availablePort();
+  const denied = await listenLoopback({
+    portStore: store(deniedPort),
+    createHandler: () => deniedHandler,
+    verifySocketOwner: () => false,
+  });
+  cleanups.push(denied.close);
+  expect((await fetch(denied.serverUrl)).status).toBe(403);
+  expect(deniedHandler).not.toHaveBeenCalled();
+
+  // Cached per TCP socket: two pipelined/keep-alive requests on one socket invoke verifySocketOwner once.
+  const verify = vi.fn(async () => true);
+  const cachedPort = await availablePort();
+  const cached = await listenLoopback({
+    portStore: store(cachedPort),
+    createHandler: () => () => new Response('ok'),
+    verifySocketOwner: verify,
+  });
+  cleanups.push(cached.close);
+  const socket = connect(cachedPort, '127.0.0.1');
+  await new Promise<void>(resolve => socket.on('connect', resolve));
+  const replies: string[] = [];
+  socket.on('data', chunk => { replies.push(chunk.toString('utf8')); });
+  const closed = new Promise<void>(resolve => { socket.on('close', () => resolve()); });
+  socket.write(`GET /a HTTP/1.1\r\nHost: 127.0.0.1:${cachedPort}\r\nConnection: keep-alive\r\n\r\n`);
+  await vi.waitFor(() => expect(replies.join('')).toContain('ok'));
+  socket.write(`GET /b HTTP/1.1\r\nHost: 127.0.0.1:${cachedPort}\r\nConnection: close\r\n\r\n`);
+  await closed;
+  expect(verify).toHaveBeenCalledTimes(1);
+
+  // Built-in sameUidOnly verifier allows our own process on loopback.
+  const sameUidPort = await availablePort();
+  const sameUid = await listenLoopback({
+    portStore: store(sameUidPort),
+    createHandler: () => () => new Response('same-uid'),
+    sameUidOnly: true,
+  });
+  cleanups.push(sameUid.close);
+  expect(await (await fetch(sameUid.serverUrl)).text()).toBe('same-uid');
+});

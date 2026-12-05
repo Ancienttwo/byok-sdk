@@ -43,6 +43,8 @@ export interface DurableObjectState {
   /** Hibernation API: the object may be evicted while the socket stays open. */
   acceptWebSocket(socket: HubSocket): void;
   getWebSockets(): HubSocket[];
+  /** Hibernation API: answers matching keepalive pings at the edge without waking the Durable Object. */
+  setWebSocketAutoResponse?(pair: unknown): void;
 }
 
 export interface DurableObjectStub {
@@ -68,4 +70,15 @@ export function webSocketPair(): [client: HubSocket, server: HubSocket] {
   const Pair = (globalThis as unknown as { WebSocketPair: WebSocketPairConstructor }).WebSocketPair;
   const pair = new Pair();
   return [pair[0], pair[1]];
+}
+
+type WebSocketAutoResponsePairConstructor = new (request: string, response: string) => unknown;
+
+/** Registers zero-wake ping/pong keepalive handling when running on workerd's hibernation API. */
+export function configurePingPongAutoResponse(ctx: DurableObjectState): void {
+  if (typeof ctx.setWebSocketAutoResponse !== 'function') return;
+  const Pair = (globalThis as unknown as { WebSocketRequestResponsePair?: WebSocketAutoResponsePairConstructor }).WebSocketRequestResponsePair;
+  if (typeof Pair === 'function') {
+    ctx.setWebSocketAutoResponse(new Pair('{"type":"ping"}', '{"type":"pong"}'));
+  }
 }

@@ -9,7 +9,8 @@ import { AGENT_USER_CONTEXT_WINDOWS_REMEDY, runtimeUnavailableForDetection, runt
 import { harnessSelectionNeedsModel, harnessSupportsTarget, type ExecutionTarget } from '@byok-sdk/protocol';
 import { freezeRuntimeAdapterDescriptor, type ProjectedSkill, type RuntimeAdapter, type RuntimeAdapterDescriptor } from '../../types.js';
 import { RuntimeEnvironmentUnavailableError } from '../../login-shell-environment.js';
-import type { McpStdioServerConfig } from '../../types.js';
+import { isMcpHttpServerConfig, type McpServerConfig } from '../../types.js';
+import { startMcpLoopbackGateway, type McpLoopbackGatewayUpstream } from '../../mcp/loopback-gateway.js';
 import type { ExecutionScratch } from '../retention/scratch.js';
 import { AGENT_MESSAGE_MCP_SERVER_NAME, AGENT_RESULT_MCP_SERVER_NAME } from '../../sdk-reserved-mcp.js';
 import { McpAuthorityError, MCP_TOOLSET_PROBE_ADMISSION_TIMEOUT_MS, probeMcpServer } from '../mcp-tools-probe.js';
@@ -70,6 +71,11 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
       code: pick.runtimeUnavailable === undefined ? pick.code : 'runtime_unavailable',
       ...(pick.runtimeUnavailable === undefined ? {} : { runtimeUnavailable: pick.runtimeUnavailable }),
     });
+    return undefined;
+  }
+  if (resolvedMcp?.ok === true && pick.descriptor.mcpLoopbackGateway !== true
+    && Object.values({ ...resolvedMcp.servers, ...resolvedMcp.searchServers }).some(isMcpHttpServerConfig)) {
+    decline({ reason: `runtime "${pick.descriptor.id}" does not support HTTP MCP servers`, retryable: false });
     return undefined;
   }
   if (payload.images !== undefined && (preparation !== undefined || pick.descriptor.capabilities.images === false || this['deps'].inputImages === undefined)) {
@@ -158,8 +164,8 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
     await this['deps'].prepareHostTaskContext(taskId, blobAbort.signal);
     if (admissionWithdrawn()) return undefined;
   }
-  let taskMcpServers: Readonly<Record<string, McpStdioServerConfig>> | undefined;
-  let searchServers: Readonly<Record<string, McpStdioServerConfig>> | undefined;
+  let taskMcpServers: Readonly<Record<string, McpServerConfig>> | undefined;
+  let searchServers: Readonly<Record<string, McpServerConfig>> | undefined;
   const innerNonces: string[] = [];
   try {
     // §8.1: only declared servers can receive a nonce. The tools/list probe
@@ -198,7 +204,9 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   if (preparation === undefined && messageRequirement !== undefined && this['deps'].agentMessageMcpPreflight !== undefined) {
     try {
       const preflight = this['deps'].agentMessageMcpPreflight;
-      await phase.admission.time('messageHelperPreflightMs', () => preflight(taskMcpServers![AGENT_MESSAGE_MCP_SERVER_NAME]!, mcpEnv));
+      const messageServer = taskMcpServers![AGENT_MESSAGE_MCP_SERVER_NAME]!;
+      if (isMcpHttpServerConfig(messageServer)) throw new Error('Agent message helper must be a stdio server');
+      await phase.admission.time('messageHelperPreflightMs', () => preflight(messageServer, mcpEnv));
     } catch (error) {
       decline({ reason: `required Agent message helper preflight failed: ${outboundErrorMessage(error)}`, retryable: false });
       return undefined;
@@ -207,7 +215,9 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   if (preparation === undefined && terminalProjection?.mode === 'result-document' && this['deps'].agentResultMcpPreflight !== undefined) {
     try {
       const preflight = this['deps'].agentResultMcpPreflight;
-      await phase.admission.time('resultHelperPreflightMs', () => preflight(taskMcpServers![AGENT_RESULT_MCP_SERVER_NAME]!, mcpEnv));
+      const resultServer = taskMcpServers![AGENT_RESULT_MCP_SERVER_NAME]!;
+      if (isMcpHttpServerConfig(resultServer)) throw new Error('Agent result helper must be a stdio server');
+      await phase.admission.time('resultHelperPreflightMs', () => preflight(resultServer, mcpEnv));
     } catch (error) {
       decline({ reason: `required Agent result helper preflight failed: ${outboundErrorMessage(error)}`, retryable: false });
       return undefined;
@@ -220,6 +230,46 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
     } catch (error) {
       decline({ reason: `Agent memory MCP configuration failed: ${errorMessage(error)}`, retryable: false });
       return undefined;
+    }
+  }
+  const gatewayWrapped = new Set<string>();
+  if (preparation === undefined && resolvedMcp?.ok === true && pick.descriptor.mcpLoopbackGateway === true && taskMcpServers !== undefined) {
+    const upstreams: Record<string, McpLoopbackGatewayUpstream> = {};
+    for (const serverName of Object.keys(resolvedMcp.servers)) {
+      const server = taskMcpServers[serverName];
+      if (server === undefined) continue;
+      const allowedTools = pick.descriptor.mcpToolApprovals !== true ? mcpToolApprovals?.[serverName] : undefined;
+      const needsGateway = isMcpHttpServerConfig(server)
+        || (server.env !== undefined && Object.keys(server.env).length > 0)
+        || (allowedTools !== undefined && allowedTools.length > 0);
+      if (!needsGateway) continue;
+      upstreams[serverName] = {
+        spec: server,
+        ...(allowedTools !== undefined && allowedTools.length > 0 ? { allowedTools } : {}),
+      };
+      gatewayWrapped.add(serverName);
+    }
+    if (gatewayWrapped.size > 0) {
+      let gateway;
+      try {
+        gateway = await startMcpLoopbackGateway({
+          servers: upstreams,
+          baseEnv: mcpEnv,
+          schemaDialect: pick.descriptor.id === 'agy' ? 'gemini' : 'preserve',
+        });
+      } catch (error) {
+        if (!admissionWithdrawn()) {
+          decline({ reason: `MCP loopback gateway unavailable: ${outboundErrorMessage(error)}`, retryable: true });
+        }
+        return undefined;
+      }
+      if (admissionWithdrawn()) {
+        await gateway.close().catch(() => {});
+        return undefined;
+      }
+      this['closeTaskMcpGateway'](taskId);
+      this['mcpGatewaysByTask'].set(taskId, gateway);
+      taskMcpServers = Object.freeze({ ...taskMcpServers, ...gateway.servers });
     }
   }
   // Adapters that register tools need the server's observed schemas. Host
@@ -243,8 +293,12 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   // non-retryably and names the server and the tool.
   let mcpToolsetTools: Record<string, McpToolsetServerObservation> | undefined;
   if (needsToolsetObservation) {
-    const probe = this['deps'].mcpToolsetToolsProbe ?? probeMcpServer;
-    const entries = Object.entries(resolvedMcp!.servers);
+    const customProbe = this['deps'].mcpToolsetToolsProbe;
+    const probe = customProbe ?? probeMcpServer;
+    const entries = Object.entries(resolvedMcp!.servers).map(([serverName, server]) => [
+      serverName,
+      customProbe === undefined && gatewayWrapped.has(serverName) ? taskMcpServers![serverName]! : server,
+    ] as const);
     const settled = await phase.admission.time('toolsetProbeMs', () => Promise.allSettled(entries.map(async ([serverName, server]) => {
       const observation = await probe(serverName, server, {
         label: `MCP toolset server "${serverName}"`,

@@ -20,7 +20,7 @@ import {
   type WatchStatus,
 } from '@byok-sdk/protocol/watch';
 import type { DurableObjectState, HubSocket, SqlStorage, SqlValue, UpgradeResponseInit, WatchWorkerEnv } from './cf-types.js';
-import { webSocketPair } from './cf-types.js';
+import { configurePingPongAutoResponse, webSocketPair } from './cf-types.js';
 import { initialConditionState, needsLocalDate, stepCondition, type WatchConditionState } from './condition.js';
 import { decimalSeq, exactRecord, json, readDeployment, readJsonBody, routeError, type WatchDeployment } from './http.js';
 import { matchWatchRoute } from './routes.js';
@@ -114,6 +114,7 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
       this.#ctx = ctx;
       this.#env = env;
       this.#sql = ctx.storage.sql;
+      configurePingPongAutoResponse(ctx);
       for (const statement of SCHEMA) this.#sql.exec(statement).toArray();
     }
 
@@ -287,9 +288,12 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
       };
     }
 
-    /** Accepts a doorbell socket with the hibernation API; it only ever carries `{ latestSeq }` (D6). */
+    /** Accepts a doorbell socket with the hibernation API; evicts stale prior sockets with 4409 REPLACED (D6). */
     #doorbell(request: Request): Response {
       if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return routeError(400, 'bad_request', 'the doorbell is a WebSocket upgrade');
+      for (const prior of this.#ctx.getWebSockets()) {
+        try { prior.close(4409, 'REPLACED'); } catch { /* already closed */ }
+      }
       const [client, server] = webSocketPair();
       this.#ctx.acceptWebSocket(server);
       const init: UpgradeResponseInit = { status: 101, webSocket: client };
