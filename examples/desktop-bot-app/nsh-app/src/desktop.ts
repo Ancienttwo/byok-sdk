@@ -60,8 +60,16 @@ export interface ApplicationMenuBuildOptions extends TrayMenuBuildOptions {
   readonly botActionable: boolean;
   /** The selected Bot has a running Turn and no overlay is open, so Escape may stop it (DESIGN.md §16). */
   readonly canStopTurn: boolean;
+  /** All (the board) shows in the centre. */
+  readonly boardShown: boolean;
+  /** A thread other than the selected Bot's `main` shows: Back to Main can act (DESIGN.md §25). */
+  readonly canOpenMain: boolean;
+  /** The Threads tab lists a thread before / after the one shown: Previous Thread / Next Thread can act. */
+  readonly canPreviousThread: boolean;
+  readonly canNextThread: boolean;
   readonly onRestartHost: () => void;
   readonly onNewBot: () => void;
+  readonly onNewThread: () => void;
   readonly onFindBot: () => void;
   readonly onEditBot: () => void;
   readonly onClearContext: () => void;
@@ -69,6 +77,10 @@ export interface ApplicationMenuBuildOptions extends TrayMenuBuildOptions {
   readonly onArchiveBot: () => void;
   readonly onToggleInspector: () => void;
   readonly onShowInspectorTab: (tab: InspectorTab) => void;
+  readonly onShowAll: () => void;
+  readonly onMainThread: () => void;
+  readonly onPreviousThread: () => void;
+  readonly onNextThread: () => void;
   readonly onSelectBot: (id: string) => void;
   /** Debug menu (development builds only). */
   readonly onOpenGallery: () => void;
@@ -138,6 +150,13 @@ export function buildApplicationMenuItems(options: ApplicationMenuBuildOptions):
       label: t("menu.file"),
       submenu: [
         { label: t("menu.newBot"), shortcut: "mod+n", when: "auto", onSelect: options.onNewBot },
+        {
+          label: t("menu.newThread"),
+          shortcut: "mod+t",
+          when: "auto",
+          disabled: !options.botActionable,
+          onSelect: options.onNewThread,
+        },
         { label: t("menu.findBot"), shortcut: "mod+f", when: "auto", onSelect: options.onFindBot },
         { type: "separator" },
         { role: "close", label: t("menu.closeWindow") },
@@ -187,6 +206,30 @@ export function buildApplicationMenuItems(options: ApplicationMenuBuildOptions):
           checked: options.inspector === tab,
           onSelect: () => options.onShowInspectorTab(tab),
         })),
+        { type: "separator" },
+        // Board > Bot > Thread (DESIGN.md §25): All, then the selected Bot's threads in its Threads tab's order.
+        { label: t("menu.showAll"), shortcut: "mod+0", when: "auto", checked: options.boardShown, onSelect: options.onShowAll },
+        {
+          label: t("menu.mainThread"),
+          shortcut: "mod+[",
+          when: "auto",
+          disabled: !options.canOpenMain,
+          onSelect: options.onMainThread,
+        },
+        {
+          label: t("menu.previousThread"),
+          shortcut: "mod+shift+[",
+          when: "auto",
+          disabled: !options.canPreviousThread,
+          onSelect: options.onPreviousThread,
+        },
+        {
+          label: t("menu.nextThread"),
+          shortcut: "mod+shift+]",
+          when: "auto",
+          disabled: !options.canNextThread,
+          onSelect: options.onNextThread,
+        },
         ...(options.bots.length > 0 ? [{ type: "separator" as const }] : []),
         ...options.bots.slice(0, 9).map((bot, index) => ({
           label: bot.name,
@@ -271,13 +314,13 @@ const KEYCAPS: Readonly<Record<"macos" | "other", Keycaps>> = {
   macos: {
     modifiers: { mod: "⌘", cmd: "⌘", alt: "⌥", shift: "⇧", ctrl: "⌃" },
     order: ["ctrl", "alt", "shift", "mod", "cmd"],
-    keys: { escape: "Esc", enter: "Return", space: "Space", tab: "Tab" },
+    keys: { escape: "Esc", enter: "Return", space: "Space", tab: "Tab", up: "↑", down: "↓" },
     join: "",
   },
   other: {
     modifiers: { mod: "Ctrl", cmd: "Win", alt: "Alt", shift: "Shift", ctrl: "Ctrl" },
     order: ["mod", "ctrl", "cmd", "alt", "shift"],
-    keys: { escape: "Esc", enter: "Enter", space: "Space", tab: "Tab" },
+    keys: { escape: "Esc", enter: "Enter", space: "Space", tab: "Tab", up: "Up", down: "Down" },
     join: "+",
   },
 };

@@ -64,6 +64,7 @@ const settingsDetailsSignal = signal<ReadonlySet<string>>(new Set());
 const windowWidthSignal = signal(0);
 const botQuerySignal = signal("");
 const botSearchRequestsSignal = signal(0);
+const newThreadRequestsSignal = signal(0);
 const botSheetSignal = signal<BotSheet | null>(null);
 const archiveConfirmSignal = signal<string | null>(null);
 const headerCommandSignal = signal<{ readonly running: "clear" | "stop" | null; readonly error: string | null }>({
@@ -1206,6 +1207,60 @@ export function chooseBot(id: string): void {
 
 /** The selected Bot can take commands (Clear context, Archive): listed, not archived, and the Host runs. */
 export const selectedBotActionable = () => hostReady() && selectedBotEditable();
+
+let newThreadRequestsHandled = 0;
+
+/**
+ * New Thread… (`mod+t`, DESIGN.md §25): opens the right panel's Threads tab and asks its New thread form to open and
+ * take the focus, for the selected Bot.
+ */
+export function requestNewThread(): void {
+  if (!untracked(selectedBotActionable)) return;
+  batch(() => {
+    showInspectorTab("threads");
+    newThreadRequestsSignal.update((n) => n + 1);
+  });
+}
+
+/** The number of New Thread… requests so far. */
+export const newThreadRequests = () => newThreadRequestsSignal();
+
+/** True once per New Thread… request: the form that sees it first opens, also one mounted after it. */
+export function consumeNewThreadRequest(request: number): boolean {
+  if (request <= newThreadRequestsHandled) return false;
+  newThreadRequestsHandled = request;
+  return true;
+}
+
+/**
+ * The thread `step` rows away from the one shown, in the order the right panel's Threads tab lists them (the Host's
+ * groups; Resolved only while its group is open), or null at either end (DESIGN.md §25). A thread shown that the list
+ * does not hold steps to the list's first row, or back to its last.
+ */
+export function threadStep(step: 1 | -1): string | null {
+  const groups = selectedBotThreads();
+  const current = selectedThread();
+  if (groups === undefined || current === undefined) return null;
+  const ids = groups.groups
+    .filter((group) => group.status !== "resolved" || resolvedOpen(groups.botId))
+    .flatMap((group) => group.threads.map((thread) => thread.id));
+  const at = ids.indexOf(current.threadId);
+  const next = at === -1 ? (step === 1 ? 0 : ids.length - 1) : at + step;
+  return ids[next] ?? null;
+}
+
+/** Previous Thread / Next Thread (`mod+shift+[` / `mod+shift+]`): shows the thread `step` rows away, if any. */
+export function stepThread(step: 1 | -1): void {
+  const botId = untracked(selectedBotId);
+  const id = untracked(() => threadStep(step));
+  if (botId !== null && id !== null) openThread(botId, id);
+}
+
+/** Back to Main (`mod+[`): shows the selected Bot's `main` while another of its threads shows. */
+export function openMainThread(): void {
+  const botId = untracked(selectedBotId);
+  if (botId !== null && untracked(selectedThreadId) !== null) openThread(botId, null);
+}
 
 /** The selected Bot's profile can be edited: listed and not archived. */
 export const selectedBotEditable = () => {

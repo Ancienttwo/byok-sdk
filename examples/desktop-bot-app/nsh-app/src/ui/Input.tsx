@@ -90,6 +90,8 @@ export interface UiTextareaProps {
   autoFocus?: boolean;
   maxLength?: number;
   accessibilityLabel?: string;
+  /** What a screen reader adds after the label: the keys a completion list under way takes. */
+  accessibilityHint?: string;
   accessibilityDescribedBy?: ViewRef | null;
   testID?: string;
   /** What return does: `"newline"` (default), `"submit"` (Shift / Option+Return still inserts a line break), `"blurAndSubmit"`. */
@@ -116,6 +118,7 @@ export function Textarea(props: UiTextareaProps) {
       autoFocus={props.autoFocus}
       maxLength={props.maxLength}
       accessibilityLabel={props.accessibilityLabel}
+      accessibilityHint={props.accessibilityHint}
       accessibilityDescribedBy={props.accessibilityDescribedBy}
       accessibilityState={{
         disabled: Boolean(props.disabled),
