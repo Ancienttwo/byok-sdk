@@ -20,8 +20,6 @@ export interface BotTask {
   /** The Turn's number among the Turns the list shows, oldest first; null for a task that runs no Turn. */
   readonly turn: number | null;
   readonly status: TaskStatus;
-  /** When the task's open Turn started, epoch ms: its `working` item says so. */
-  readonly startedAt?: number;
 }
 
 /** How an ended Turn's conclusion reads in the Tasks list. */
@@ -42,16 +40,15 @@ export function botTasks(cards: readonly ActivityCard[], items: readonly Convers
   for (const card of [...cards].reverse()) {
     if (card.turnId !== undefined && !turns.has(card.turnId)) turns.set(card.turnId, turns.size + 1);
   }
-  const working = new Map<string, number | undefined>();
+  const working = new Set<string>();
   const ended = new Map<string, string>();
   for (const item of items) {
-    if (item.kind === "working" && item.taskId !== undefined) working.set(item.taskId, item.startedAt);
+    if (item.kind === "working" && item.taskId !== undefined) working.add(item.taskId);
     if (item.kind === "ended") ended.set(item.end.turnId, item.end.conclusion);
   }
   return cards.map((card) => {
     const turn = card.turnId === undefined ? null : (turns.get(card.turnId) ?? null);
     const conclusion = card.turnId === undefined ? undefined : ended.get(card.turnId);
-    const startedAt = working.get(card.taskId);
     const status: TaskStatus =
       working.has(card.taskId) || card.summary.activeTool !== undefined
         ? "working"
@@ -60,7 +57,7 @@ export function botTasks(cards: readonly ActivityCard[], items: readonly Convers
           : conclusion === undefined
             ? "done"
             : endedStatus(conclusion);
-    return { card, turn, status, ...(startedAt === undefined ? {} : { startedAt }) };
+    return { card, turn, status };
   });
 }
 
@@ -69,19 +66,24 @@ export function taskTitle(task: BotTask): string {
   return task.turn === null ? t("activity.task.untitled") : t("activity.task.turn", { n: formatNumber(task.turn) });
 }
 
-/** How long ago `startedAt` was, in whole seconds, minutes or hours. */
-export function elapsedText(startedAt: number, now: number = Date.now()): string {
-  const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
+/** A span of time in whole seconds, minutes or hours. */
+export function durationText(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
   if (seconds < 60) return t("activity.task.seconds", { count: formatNumber(seconds) });
   if (seconds < 3600) return t("activity.task.minutes", { count: formatNumber(Math.floor(seconds / 60)) });
   return t("activity.task.hours", { count: formatNumber(Math.floor(seconds / 3600)) });
 }
 
-/** The line under the title: the tool count, the tool running now, and how long the open Turn has run. */
+/**
+ * The line under the title: the tool count, the tool running now, and how long the task has run, or took once the
+ * server gave it a result (#2704: the card's `startedAt` and `endedAt`).
+ */
 export function taskMeta(task: BotTask, now: number = Date.now()): string {
   const parts = [tCount("activity.task.tools", task.card.summary.tools)];
   if (task.card.summary.activeTool !== undefined) parts.push(t("activity.running", { tool: task.card.summary.activeTool }));
-  if (task.status === "working" && task.startedAt !== undefined) parts.push(elapsedText(task.startedAt, now));
+  const { startedAt, endedAt } = task.card;
+  if (startedAt !== undefined && endedAt !== undefined) parts.push(t("activity.task.took", { time: durationText(endedAt - startedAt) }));
+  else if (task.status === "working" && startedAt !== undefined) parts.push(durationText(now - startedAt));
   return parts.join(" · ");
 }
 

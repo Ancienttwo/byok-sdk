@@ -57,6 +57,7 @@ function snapshot(
     groups: [],
     needsYou: 0,
     busy,
+    deviceName: "Studio Mac",
     ...(conversation === undefined ? {} : mainThread(conversation.botId, conversation.items, conversation.cancellable)),
   };
 }

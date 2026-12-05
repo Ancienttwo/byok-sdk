@@ -8,6 +8,7 @@ import type { InlineApproval, TaskOwner } from '../task-links.ts';
 
 type ActivityTail = NonNullable<Awaited<ReturnType<ByokServer['tasks']['activity']>>>;
 type ApprovalTail = NonNullable<Awaited<ReturnType<ByokServer['tasks']['approvalTimeline']>>>;
+type TaskRecord = NonNullable<Awaited<ReturnType<ByokServer['tasks']['get']>>>;
 
 /** The collapsed card line. */
 export interface ActivitySummary {
@@ -28,6 +29,10 @@ export interface ActivityCard {
   readonly botId?: string;
   /** The K8 Turn the task runs, when it runs one. A Turn keeps its id; a new execution generation gets a new task id. */
   readonly turnId?: string;
+  /** When the server created the task, epoch ms; absent when the server no longer holds it (#2704). */
+  readonly startedAt?: number;
+  /** When the task reached its result, epoch ms; absent while it runs (#2704). */
+  readonly endedAt?: number;
   /** `null` when the server retains no activity for the task. */
   readonly timeline: TaskTimelineSnapshot | null;
   /** `null` when the server retains no approval timeline for the task. */
@@ -49,7 +54,14 @@ export function inlineApprovals(approvals: TaskApprovalSnapshot | null): InlineA
 export const foldApprovals = (approvalTail: ApprovalTail | undefined): TaskApprovalSnapshot | null =>
   approvalTail ? replayApprovalTimeline(approvalTail) : null;
 
-export function activityCard(taskId: string, activity: ActivityTail | undefined, approvalTail: ApprovalTail | undefined, owner?: TaskOwner): ActivityCard {
+/** The task's start and end times from its server record: the offer time and the write-once terminal time. */
+export function taskTimes(task: Pick<TaskRecord, 'createdAt' | 'terminalAt'> | undefined): Pick<ActivityCard, 'startedAt' | 'endedAt'> {
+  if (!task) return {};
+  return { startedAt: Date.parse(task.createdAt), ...(task.terminalAt === undefined ? {} : { endedAt: Date.parse(task.terminalAt) }) };
+}
+
+export function activityCard(taskId: string, activity: ActivityTail | undefined, approvalTail: ApprovalTail | undefined, owner?: TaskOwner,
+  times: Pick<ActivityCard, 'startedAt' | 'endedAt'> = {}): ActivityCard {
   const timeline = activity ? replayTimeline(activity) : null;
   const approvals = foldApprovals(approvalTail);
   let tools = 0;
@@ -64,7 +76,7 @@ export function activityCard(taskId: string, activity: ActivityTail | undefined,
   }
   return {
     taskId, ...(owner === undefined ? {} : { botId: owner.botId, ...(owner.turnId === undefined ? {} : { turnId: owner.turnId }) }),
-    timeline, approvals,
+    ...times, timeline, approvals,
     summary: { tools, ...(activeTool === undefined ? {} : { activeTool }), failures, pendingApprovals: pendingApprovals(approvals).length },
   };
 }

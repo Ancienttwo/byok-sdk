@@ -14,6 +14,9 @@ import {
 import { BridgeCallError } from "../../bridge.ts";
 import { describeHostState, trayStatusLabel, type ShellStart } from "../../store.ts";
 import { mainThread } from "../threads/testkit.ts";
+import { formatDate } from "../../i18n.ts";
+
+const SNAPSHOT_AT = "2026-12-01T08:30:00.000Z";
 
 const RUNNING_HOST: SupervisedHostState = { state: "running", pid: 4100, activeWork: 0 };
 const RETURNING_BOT = {
@@ -595,7 +598,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
         (method) => {
           calls.push(method);
           if (method === "shell.state") {
-            return { host: stoppedHost, restore: { version: "0.45.0" }, restoreError: null };
+            return { host: stoppedHost, restore: { version: "0.45.0", at: SNAPSHOT_AT }, restoreError: null };
           }
           if (method === "settings.exportDiagnostics") {
             return { path: "/tmp/byok-diagnostics.json" };
@@ -625,11 +628,11 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("id:host-state-progress")).toBe(false);
 
     // One primary action, as wide as the column; the others are links on one line under it, in Tab order.
-    expect(app.accessibility("id:recovery-restore")?.name).toBe("Restore the snapshot from version 0.45.0");
+    expect(app.accessibility("id:recovery-restore")?.name).toBe(`Restore the snapshot of ${formatDate(SNAPSHOT_AT)} (version 0.45.0)`);
     expect(app.accessibility("id:recovery-start-fresh")?.name).toBe("Start fresh…");
     expect(app.accessibility("id:recovery-export-diagnostics")?.name).toBe("Export diagnostics");
     expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual([
-      "Restore the snapshot from version 0.45.0",
+      `Restore the snapshot of ${formatDate(SNAPSHOT_AT)} (version 0.45.0)`,
       "Start fresh…",
       "Export diagnostics",
     ]);
@@ -705,7 +708,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       height: 820,
       modules: shellModules(stoppedHost, (method) => {
         calls.push(method);
-        if (method === "shell.state") return { host: stoppedHost, restore: { version: "0.45.0" }, restoreError: null };
+        if (method === "shell.state") return { host: stoppedHost, restore: { version: "0.45.0", at: SNAPSHOT_AT }, restoreError: null };
         if (method === "settings.exportDiagnostics") return { path: "/tmp/byok-diagnostics.json" };
         return null;
       }),
@@ -762,7 +765,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       height: 820,
       modules: shellModules(
         stoppedHost,
-        (method) => (method === "shell.state" ? { host: stoppedHost, restore: { version: "0.45.0" }, restoreError: null } : null),
+        (method) => (method === "shell.state" ? { host: stoppedHost, restore: { version: "0.45.0", at: SNAPSHOT_AT }, restoreError: null } : null),
         {
           "ByokShell.restart": () => {
             restartCalls += 1;
@@ -774,7 +777,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.accessibility("role:header")?.name).toBe("BYOK Bots stopped");
     expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual([
       "Try again",
-      "Restore the snapshot from version 0.45.0",
+      `Restore the snapshot of ${formatDate(SNAPSHOT_AT)} (version 0.45.0)`,
       "Export diagnostics",
     ]);
     expect(app.shows("id:recovery-start-fresh")).toBe(false);
@@ -986,7 +989,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
         stoppedHost,
         async (method) => {
           if (method === "shell.state") {
-            return { host: stoppedHost, restore: { version: "0.45.0" }, restoreError: null };
+            return { host: stoppedHost, restore: { version: "0.45.0", at: SNAPSHOT_AT }, restoreError: null };
           }
           if (method === "shell.restore") {
             restoreCalls += 1;

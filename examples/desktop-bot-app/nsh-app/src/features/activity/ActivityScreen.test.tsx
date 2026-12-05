@@ -46,6 +46,8 @@ function card(
     missing?: number;
     botId?: string;
     turnId?: string;
+    startedAt?: number;
+    endedAt?: number;
     summary?: Partial<ActivityCard["summary"]>;
   } = {},
 ): ActivityCard {
@@ -55,6 +57,8 @@ function card(
     taskId,
     botId: options.botId ?? RETURNING_BOT.id,
     ...(options.turnId === undefined ? {} : { turnId: options.turnId }),
+    ...(options.startedAt === undefined ? {} : { startedAt: options.startedAt }),
+    ...(options.endedAt === undefined ? {} : { endedAt: options.endedAt }),
     timeline:
       options.timeline === null
         ? null
@@ -91,7 +95,7 @@ function activityShell(
             bots,
             roles: [],
             models: [],
-            groups: [], needsYou: 0, busy: false,
+            groups: [], needsYou: 0, busy: false, deviceName: "Studio Mac",
             ...(params?.botId ? mainThread(params.botId, items) : {}),
           };
         }
@@ -124,10 +128,10 @@ describe("ActivityScreen (#2461 Slice 5)", () => {
     const tool = (taskId: string, offset: number, state: "output-available" | "output-error") =>
       ({ kind: "tool", ...order(taskId, offset), tool: "bash", state }) as TimelineItem;
     const cards = [
-      card("task-run2", { turnId: "turn-2", approvals: [approval()], summary: { tools: 2, activeTool: "gh" } }),
+      card("task-run2", { turnId: "turn-2", startedAt, approvals: [approval()], summary: { tools: 2, activeTool: "gh" } }),
       card("task-other", { botId: "bot-2", turnId: "turn-x", approvals: [approval({ approvalId: "ap-x", summary: "Deploy" })] }),
       card("task-fail", { turnId: "turn-3", items: [tool("task-fail", 0, "output-error")], summary: { tools: 1, failures: 1 } }),
-      card("task-run1", { turnId: "turn-1", summary: { tools: 4 } }),
+      card("task-run1", { turnId: "turn-1", startedAt: startedAt - 600_000, endedAt: startedAt - 450_000, summary: { tools: 4 } }),
       card("task-old", { turnId: "turn-2", summary: { tools: 1 } }),
       card("task-cancel", { turnId: "turn-0" }),
     ];
@@ -161,11 +165,13 @@ describe("ActivityScreen (#2461 Slice 5)", () => {
     expect(app.accessibility("id:activity-card-task-cancel-status")?.label).toBe("Stopped");
     expect(app.accessibility("id:activity-card-task-run1-status")?.label).toBe("Done");
     expect(app.accessibility("id:activity-card-task-old-status")?.label).toBe("Done");
-    // The open Turn's running time comes from its working item's start.
+    // The open task's running time and a finished task's duration come from the card's server times (#2704).
     expect(app.shows("id:activity-card-task-run2 >> text:/^2 tools · running gh · 4\\d s$/")).toBe(true);
+    expect(app.shows("id:activity-card-task-run1 >> text:4 tools · took 2 min")).toBe(true);
     expect(app.shows("id:activity-card-task-old >> text:1 tool")).toBe(true);
 
-    // The device card opens Settings › Device.
+    // The device card names the computer (#2704) and opens Settings › Device.
+    expect(app.shows("id:activity-device >> text:Studio Mac")).toBe(true);
     expect(app.shows("id:activity-device >> text:Ready")).toBe(true);
     await app.press("id:activity-device-details");
     await app.waitFor("id:settings-page-device");
