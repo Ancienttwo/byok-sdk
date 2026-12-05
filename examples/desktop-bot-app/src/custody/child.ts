@@ -13,6 +13,7 @@ import {
   type ModelProviderSecretName, type ProviderConfiguration, type SecretStore,
 } from '@byok-sdk/keys';
 import { CustodyError, type CustodyReceipt, type CustodyRequest, type CustodyResult } from './protocol.ts';
+import { credentialEntry, WATCH_CREDENTIAL_NAMESPACE, type WatchCredential } from '../watch/custody/protocol.ts';
 
 const REQUEST_MAX_BYTES = 64 * 1024;
 
@@ -54,7 +55,17 @@ function parseRequest(value: unknown): CustodyRequest {
     if (!profileRef.success) throw invalid('profileRef is not a provider profile ref');
     return { op: 'replace_secret', profileRef: profileRef.data, secret: request.secret };
   }
-  throw invalid('op must be configure, replace_secret or list');
+  if (request.op === 'watch_credential') {
+    if (typeof request.secret !== 'string' || request.secret.trim() === '') throw invalid('watch_credential requires a secret');
+    if (Object.keys(request).some(key => !['op', 'credential', 'secret'].includes(key))) throw invalid('watch_credential takes op, credential and secret');
+    try {
+      credentialEntry(request.credential as WatchCredential);
+    } catch {
+      throw invalid('credential is not a watch credential');
+    }
+    return { op: 'watch_credential', credential: request.credential as WatchCredential, secret: request.secret.trim() };
+  }
+  throw invalid('op must be configure, replace_secret, watch_credential or list');
 }
 
 /**
@@ -64,6 +75,11 @@ function parseRequest(value: unknown): CustodyRequest {
  */
 export async function runCustody(input: Readable, keysDb: string, secretStore: SecretStore<ModelProviderSecretName>): Promise<CustodyResult> {
   const request = await readRequest(input);
+  if (request.op === 'watch_credential') {
+    // ADR-058 D7: only the Cloudflare custody role reads these entries; nothing here touches the provider keys store.
+    await (secretStore as unknown as SecretStore<string>).scope(WATCH_CREDENTIAL_NAMESPACE).set(credentialEntry(request.credential), request.secret);
+    return { status: { credential: request.credential, stored: true } };
+  }
   const store = await inspectProviderProfileStore(keysDb);
   if (store.verdict !== 'accepted' && store.verdict !== 'absent') {
     throw new CustodyError('keys_store_refused', `Keys store at ${keysDb} is ${store.verdict}: ${store.reason}`);

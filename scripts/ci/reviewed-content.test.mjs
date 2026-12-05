@@ -877,8 +877,8 @@ test('new graph-registered private workspaces and matching lock rows are admitte
   const f = fixture(t);
   // #2554: the desktop example's zod spec needs the one that core declares in the base.
   const { zod } = JSON.parse(readFileSync(new URL('../../packages/core/package.json', import.meta.url), 'utf8')).dependencies;
-  // #1808: the desktop example's ui-runtime edge needs ui-runtime declared in the base.
-  for (const id of ['core', 'protocol', 'server', 'keys', 'ui-runtime']) {
+  // #1808: the desktop example's ui-runtime edge needs ui-runtime declared in the base; #2715: its watch-worker edge too.
+  for (const id of ['core', 'protocol', 'server', 'keys', 'ui-runtime', 'watch-worker']) {
     const manifest = { name: `@byok-sdk/${id}`, version: '0.28.0', ...(id === 'core' ? { dependencies: { zod } } : {}) };
     f.write(`packages/${id}/package.json`, manifest); f.lock.workspaces[`packages/${id}`] = manifest;
   }

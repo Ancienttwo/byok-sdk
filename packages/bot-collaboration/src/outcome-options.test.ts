@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import * as protocol from '@byok-sdk/protocol';
+import type { WatchCatalog } from '@byok-sdk/protocol/watch';
 import { canonical, HostLedger, type ExecutionServer } from '@byok-sdk/server/execution-core';
 import { template } from './k4-fixtures.test-support';
 import { addTurn, stateOf, type CollaborationState } from './model';
@@ -76,6 +77,16 @@ it('offers the Host confirmable actions, so the connector gets only those', () =
   expect(JSON.stringify(schema)).not.toContain('runDeadlineMs');
 });
 
+it('offers confirmable_action without Host branches only with the watch branches (ADR-059 D9)', () => {
+  const offer = outcomeOffer({ actions: { turn: ['ask_user', 'confirmable_action'] }, confirmable: [] });
+  const catalog: WatchCatalog = [{ id: 'fx', label: 'USD/HKD', unit: 'HKD', params: {}, cadence: '1m', secrets: [],
+    calendar: { tz: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] } }];
+  const schema = (connection: 'connected' | 'none') => outcomeSchema('main', stateOf({}), undefined, ['default'], [], offer, { connection, secrets: {}, catalog });
+  expect(keys(schema('none'))).toEqual(['ask_user']);
+  expect(keys(schema('connected'))).toEqual(['ask_user', 'confirmable_action']);
+  expect(JSON.stringify(schema('connected').properties!.confirmable_action)).toContain('"watch_create"');
+});
+
 it.each<[string, OutcomeOffer, string]>([
   ['an unknown Turn action', { actions: { turn: ['speech' as never] } }, 'Unknown Turn action: speech'],
   ['a Main Bot action in the Turn list', { actions: { turn: ['team_note' as never] } }, 'Unknown Turn action: team_note'],
@@ -85,7 +96,6 @@ it.each<[string, OutcomeOffer, string]>([
   ['too many time zones', { timeZones: ['UTC', 'Asia/Tokyo', 'Asia/Seoul', 'Asia/Shanghai', 'Asia/Singapore', 'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'America/Chicago'] },
     `An offer has 1 to ${TIME_ZONES_MAX} time zones`],
   ['a duplicate time zone', { timeZones: ['UTC', 'UTC'] }, 'Each time zone must be distinct'],
-  ['no confirmable action', { confirmable: [] }, 'An offer has at least one confirmable action'],
   ['too many confirmable actions', { confirmable: Array.from({ length: CONFIRMABLE_MAX + 1 }, (_, n) => ({ action: `a${n}`, draft: DRAFT, runDeadlineMs: 60_000 })) },
     `An offer has at most ${CONFIRMABLE_MAX} confirmable actions`],
   ['a duplicate confirmable action', { confirmable: [{ action: 'a', draft: DRAFT, runDeadlineMs: 60_000 }, { action: 'a', draft: DRAFT, runDeadlineMs: 60_000 }] }, 'Each confirmable action must be distinct'],

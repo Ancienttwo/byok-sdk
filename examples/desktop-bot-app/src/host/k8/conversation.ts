@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { BotCollaboration, botLedgerOptions, TeamModeError, teamSnapshot as checkTeamSnapshot, type AgentMessageInput, type MessageServer,
-  type RoutineSummary, type TeamSnapshot } from '@byok-sdk/bot-collaboration';
-import { historyRowFromTurn, RetentionRefused, ROOM_CONTEXT_MESSAGES, ThreadError, type CardConnector, type ContextTurn, type MessageRef, type OutcomeOffer,
-  type RoomMessage } from '@byok-sdk/bot-collaboration/host-kit';
+  type RoutineSummary, type TeamSnapshot, type WatchOptions } from '@byok-sdk/bot-collaboration';
+import { historyRowFromTurn, RetentionRefused, ROOM_CONTEXT_MESSAGES, ThreadError, type CardConnector, type CardStart, type ConfirmableSpec, type ContextTurn,
+  type MessageRef, type OutcomeOffer, type RoomMessage } from '@byok-sdk/bot-collaboration/host-kit';
 import type { DueWake } from '@byok-sdk/server';
 import { HostLedger, type ExecutionTemplate, type Json } from '@byok-sdk/server/execution-core';
 import type { CardPort } from '../effects/connector.ts';
@@ -57,7 +57,20 @@ export interface ConversationOptions {
   readonly effects: { readonly offer: EffectsOffer; connector(port: CardPort): CardConnector };
   /** The IANA zones a Bot may schedule routines in ({@link routineTimeZones}). */
   readonly timeZones: readonly string[];
+  /** Watches (ADR-059), when this Host ships a watch Worker template. Absent: K8 has no watch section or branch. */
+  readonly watches?: ConversationWatches;
   readonly now?: () => number;
+}
+
+/** What the Host's watches add to K8: its `watches` option, the Host's own Cloudflare branches, and their connector. */
+export interface ConversationWatches {
+  readonly options: WatchOptions;
+  /** While connected, K8 offers its `watch_*` branches, so the Turn actions include `confirmable_action` (ADR-059 D9). */
+  connected(): boolean;
+  /** The Host's own branches beside K8's watch branches (`cloudflare_put_secret`). */
+  confirmable(): readonly ConfirmableSpec[];
+  /** Takes over a watch or Cloudflare card and returns true; returns false for any other card. */
+  connector(port: CardPort): (card: CardStart, signal: AbortSignal) => boolean;
 }
 
 /** The accepted reply of a Turn whose outcome committed, read back from the server and checked against K8's acceptance record. */
@@ -80,12 +93,15 @@ function teamSnapshot(roster: Roster): TeamSnapshot {
  * What K8 offers every Bot Turn of this Host. A Bot splits work into its own threads and forwards owner input between
  * them (ADR-057 D3, D4b), and schedules its own routines in the device's zones; each occurrence is a Turn in the routine's
  * own thread (#2713, ADR-057 D8). `confirmable_action` comes only with the external operations the settings register
- * (ADR-058 D1).
+ * (ADR-058 D1) or with connected watches (ADR-059 D9).
  */
-function hostOffer(options: Pick<ConversationOptions, 'effects' | 'timeZones'>): OutcomeOffer {
-  const confirmable = options.effects.offer.confirmable();
+export function hostOffer(options: Pick<ConversationOptions, 'effects' | 'timeZones' | 'watches'>): OutcomeOffer {
+  // ADR-059 D9: while watches are connected K8 adds its `watch_*` branches, so `confirmable_action` is offered even with
+  // no Host branch of its own.
+  const watching = options.watches?.connected() === true;
+  const confirmable = [...options.effects.offer.confirmable(), ...(watching ? options.watches!.confirmable() : [])];
   const turn = ['delegate', 'ask_user', 'open_thread', 'forward_to_thread', ...ROUTINE_ACTIONS] as const;
-  return confirmable.length
+  return confirmable.length || watching
     ? { actions: { turn: [...turn, 'confirmable_action'] }, confirmable, timeZones: options.timeZones }
     : { actions: { turn: [...turn] }, timeZones: options.timeZones };
 }
@@ -143,10 +159,16 @@ export class Conversation {
           const offered = bound().offered;
           return Object.fromEntries(Object.entries(options.effects.offer.choices(botId)).filter(([action]) => offered.has(action)));
         },
-        connector: options.effects.connector({
-          owner: cardId => cardOwner(bound().bot, cardId),
-          settle: (cardId, outcome) => bound().bot.settleCard(cardId, outcome),
-        }),
+        connector: (() => {
+          const port: CardPort = {
+            owner: cardId => cardOwner(bound().bot, cardId),
+            settle: (cardId, outcome) => bound().bot.settleCard(cardId, outcome),
+          };
+          const effects = options.effects.connector(port);
+          const watches = options.watches?.connector(port);
+          return { start: (card, signal) => (watches?.(card, signal) ? undefined : effects.start(card, signal)) } satisfies CardConnector;
+        })(),
+        ...(options.watches ? { watches: options.watches.options } : {}),
         history: input => bound().history(input),
         roomHistory: input => bound().roomHistory(input),
         onOutbox: signal => bound().settle(signal),
@@ -328,7 +350,7 @@ export class Conversation {
     this.models = models;
   }
 
-  /** The Host's offer changed (external operations settings): Turns frozen from now on take it. */
+  /** The Host's offer changed (external operations settings, the watch connection or its secrets): Turns frozen from now on take it. */
   async offerChanged(): Promise<void> {
     const offer = hostOffer(this.options);
     await this.bot.setOffer(offer);

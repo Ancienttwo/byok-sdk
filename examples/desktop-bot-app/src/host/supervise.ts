@@ -23,6 +23,11 @@ import { HostStoreRefusedError } from './precheck.ts';
 import { runWidgetMcpServer } from './widgets/mcp-server.ts';
 import { WIDGET_MCP_COMMAND } from './widgets/protocol.ts';
 import { runEffectsRunner } from '../effects/runner/main.ts';
+import { platformSecretStore } from './keys/secret-store.ts';
+import { CLOUDFLARE_CUSTODY_COMMAND, WATCH_CREDENTIAL_NAMESPACE } from '../watch/custody/protocol.ts';
+import { runCloudflareCustodyCommand } from '../watch/custody/role.ts';
+import { WATCH_SOURCE_SECRETS } from '../watch/sources.ts';
+import { embeddedWatchTemplate } from '../watch/template-embed.ts';
 
 /**
  * Composes the Host after main's hello and pushes its state on every change,
@@ -129,6 +134,13 @@ export function keysNativeAssetRoot(
   return targetPlatform === 'win32' ? path.join(assetRoot, sdkPackagingAssetLayout.native) : undefined;
 }
 
+/** The embedded watch template and the custody role's re-entry; a Host bundle without a template has no watches. */
+function watchesOf(executable: string | undefined, entry: string | undefined): Pick<HostCompositionOptions, 'watches'> {
+  const template = embeddedWatchTemplate();
+  if (!template || executable === undefined) return {};
+  return { watches: { template, custody: { command: executable, args: [...(entry === undefined ? [] : [entry]), CLOUDFLARE_CUSTODY_COMMAND] } } };
+}
+
 /** Runs this process as the SDK helper, widget MCP server, effects runner or keys command its argv names; otherwise as the Host, exiting 0 once it closed. */
 async function main(exit: (code: number) => void): Promise<void> {
   if (await runSdkReservedHelperCommand()) return;
@@ -140,6 +152,16 @@ async function main(exit: (code: number) => void): Promise<void> {
   }
   if (args[0] === EFFECTS_RUNNER_COMMAND) {
     exit(await runEffectsRunner(args.slice(1)));
+    return;
+  }
+  if (args[0] === CLOUDFLARE_CUSTODY_COMMAND) {
+    // ADR-058 D5, D7: the request travels on stdin only, and only this role reads the watch credentials.
+    if (args.length !== 1) throw new Error(`${CLOUDFLARE_CUSTODY_COMMAND} takes no arguments`);
+    const nativeAssetRoot = keysNativeAssetRoot();
+    exit(await runCloudflareCustodyCommand(process.stdin, process.stdout, () => ({
+      secrets: platformSecretStore<string>(nativeAssetRoot === undefined ? {} : { nativeAssetRoot }).scope(WATCH_CREDENTIAL_NAMESPACE),
+      template: embeddedWatchTemplate(), sourceSecrets: WATCH_SOURCE_SECRETS,
+    })));
     return;
   }
   const layout = resolveHostLayout({ productId: brand.productId, productName: brand.productName });
@@ -183,6 +205,7 @@ async function main(exit: (code: number) => void): Promise<void> {
     sdkHosting,
     widgetServer: { command: executable, args: [...(entry === undefined ? [] : [entry]), WIDGET_MCP_COMMAND] },
     effectsRunner: { command: executable, args: [...(entry === undefined ? [] : [entry]), EFFECTS_RUNNER_COMMAND] },
+    ...watchesOf(executable, entry),
   });
   exit(0);
 }

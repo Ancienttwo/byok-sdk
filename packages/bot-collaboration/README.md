@@ -415,11 +415,13 @@ extra actions of an owner Main Bot Turn, from the Bot and room management
 actions, `team_note` and `cancel_delegation`. A list only removes actions, and
 an empty list removes all of that kind. `timeZones` holds 1 to 8 IANA zones for
 `create_routine` and `update_routine`, checked by the `@byok-sdk/protocol` routine
-calendar. The default is `UTC` and `America/New_York`. `confirmable` holds 1 to
+calendar. The default is `UTC` and `America/New_York`. `confirmable` holds 0 to
 16 `confirmable_action` branches, each an action name, its draft schema and its
 `runDeadlineMs` (1 second to 15 minutes, required; ADR-058 D4). The run deadline
 is Host policy and never enters the frozen schema. The default is `send_message`
 with a 30-second deadline, and the connector receives only the offered names.
+An empty list offers no Host branch: `confirmable_action` is offered only when
+K8's own `watch_*` branches are (ADR-059 D9).
 Sixteen branches with the `send_message` draft and 64-byte names fit both
 bounds with eight long time zones at the eight-routine limit, with room for
 heavier drafts (`CONFIRMABLE_MAX`).

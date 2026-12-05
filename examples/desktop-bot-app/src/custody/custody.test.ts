@@ -15,7 +15,7 @@ import type { ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { executionCatalog } from '../host/conversation/catalog.ts';
 import { catalogEntryFor, ProviderProfiles } from '../host/keys/catalog.ts';
 import { refusalReceipt, runCustody } from './child.ts';
-import { CustodyError, type CustodyAnswer, type CustodyChange, type CustodyReceipt, type CustodyRequest } from './protocol.ts';
+import { CustodyError, type CustodyAnswer, type CustodyChange, type CustodyReceipt, type CustodyRequest, type CustodyStatusOf } from './protocol.ts';
 
 const SECRET = 'sk-custody-test-secret-0123456789';
 const CONFIGURATION: ProviderConfiguration = {
@@ -43,10 +43,10 @@ async function custody(secrets: SecretStore<ModelProviderSecretName>, request: C
   return receipt;
 }
 
-async function submitToCustody(secrets: SecretStore<ModelProviderSecretName>, change: CustodyChange, receipts?: string[]): Promise<ProviderStatus> {
+async function submitToCustody<C extends CustodyChange>(secrets: SecretStore<ModelProviderSecretName>, change: C, receipts?: string[]): Promise<CustodyStatusOf<C>> {
   const answer = await custody(secrets, change, receipts);
   if (!('status' in answer)) throw new Error('Custody answered a change with a list');
-  return answer.status;
+  return answer.status as CustodyStatusOf<C>;
 }
 
 async function listFromCustody(secrets: SecretStore<ModelProviderSecretName>, receipts?: string[]): Promise<readonly ProviderStatus[]> {

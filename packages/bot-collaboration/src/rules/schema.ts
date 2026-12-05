@@ -83,7 +83,10 @@ export interface OutcomeOffer {
   readonly actions?: { readonly turn?: readonly TurnAction[]; readonly main?: readonly MainAction[] };
   /** IANA zones of `create_routine` and `update_routine`, 1 to TIME_ZONES_MAX. */
   readonly timeZones?: readonly string[];
-  /** The `confirmable_action` branches, 1 to CONFIRMABLE_MAX. */
+  /**
+   * The `confirmable_action` branches, 0 to CONFIRMABLE_MAX. Empty: the Host has no branch of its own, so a Turn offers
+   * `confirmable_action` only with K8's `watch_*` branches while the Host's watch connection is `connected` (ADR-059 D9).
+   */
   readonly confirmable?: readonly ConfirmableSpec[];
 }
 declare const checked: unique symbol;
@@ -109,7 +112,7 @@ export function outcomeOffer(offer: OutcomeOffer): CheckedOffer {
     }
   }
   if (confirmable !== undefined) {
-    if (!Array.isArray(confirmable) || !confirmable.length) throw new Error('An offer has at least one confirmable action');
+    if (!Array.isArray(confirmable)) throw new Error('The confirmable actions of an offer must be an array');
     if (confirmable.length > CONFIRMABLE_MAX) throw new Error(`An offer has at most ${CONFIRMABLE_MAX} confirmable actions`);
     distinct(confirmable.map(spec => spec.action), 'confirmable action');
     for (const { action, runDeadlineMs } of confirmable) {
@@ -120,7 +123,7 @@ export function outcomeOffer(offer: OutcomeOffer): CheckedOffer {
     // ADR-059 D9: K8 declares the `watch_*` branches itself from the Host's watch facts.
     for (const spec of confirmable) if (isWatchAction(spec.action)) throw new Error(`The confirmable action ${spec.action} is K8's own watch branch`);
     // The protocol checks each draft: the K7 subset and a finite bound.
-    composeBotTurnOutcomeSchema({ confirmable_action: confirmableFragment(confirmable) });
+    if (confirmable.length) composeBotTurnOutcomeSchema({ confirmable_action: confirmableFragment(confirmable) });
   }
   return structuredClone({
     ...(actions === undefined ? {} : { actions: {
@@ -309,7 +312,8 @@ export function outcomeSchema(botId: string, state: ContextState, turn?: Turn, m
     ...(turn?.refusalReport ? {} : { delegate: f.delegate({ to: [botId, ...Object.values(state.team.bots)
       .filter(b => b.id !== botId && !inactive(b) && personaApplied(state, b)).map(b => b.id)] }) }),
     ask_user: f.askUser(),
-    confirmable_action: confirmableFragment(confirmable),
+    // An offer without Host branches has `confirmable_action` only with the watch branches (ADR-059 D9).
+    ...(confirmable.length ? { confirmable_action: confirmableFragment(confirmable) } : {}),
     create_routine: f.createRoutine({ localIds: ['new_routine_1'], timeZones }),
     ...(updatable.length ? { update_routine: f.updateRoutine({ routineIds: updatable as unknown as NonEmptyIds, timeZones }) } : {}),
     ...(ids.length ? { cancel_routine: f.cancelRoutine({ routineIds: ids as unknown as NonEmptyIds }) } : {}),
