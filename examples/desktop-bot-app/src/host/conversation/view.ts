@@ -5,8 +5,10 @@ import type { HostItem } from '../../widgets/types.ts';
 import type { BotRow, ReportItemId, TranscriptEntry, TurnRecord, WidgetRecord } from '../store/types.ts';
 import type { InlineApproval } from '../task-links.ts';
 import type { BotActivity, ThreadCardRef, ThreadSummary } from '../threads/project.ts';
+import type { CardItem } from './card-types.ts';
 
 export type { InlineApproval };
+export type { CardItem, CardPhase, CardSubject, EffectRunView, EffectStepView, WatchSubject } from './card-types.ts';
 
 /**
  * The conversation view model the Host projects for the renderer (#1499 s1.8). The store and K8 state are its only
@@ -119,7 +121,9 @@ export type ConversationItem =
   | (HostItem & { readonly key: WidgetItemId; readonly folded: boolean })
   /** A thread this thread started, with its status (DESIGN.md §23): a delegation's target `d<id>`, or a Bot-opened thread `n<id>`. */
   | { readonly kind: 'thread'; readonly key: string; readonly folded: boolean; readonly thread: ThreadSummary }
-  | ReportItem;
+  | ReportItem
+  /** A confirmation card the thread proposed (ADR-058, DESIGN.md §26): after the reply of its Turn. */
+  | CardItem;
 
 /**
  * One report (ADR-056 D5): its L1 envelope and the Host-stamped rev, under the report's `r<n>` key, which a retry keeps.
@@ -256,6 +260,8 @@ export interface ConversationSources {
   readonly tasks: ReadonlyMap<string, WorkingTask>;
   /** The threads this thread started. */
   readonly cards: readonly ThreadCardRef[];
+  /** The thread's confirmation cards, each with the Turn that proposed it. */
+  readonly confirmations: readonly { readonly turnId: string; readonly item: Omit<CardItem, 'folded'> }[];
   /** The requests of the thread's Turns that no owner input of the thread wrote, by Turn id. */
   readonly prompts: ReadonlyMap<string, Omit<PromptItem, 'key' | 'folded'>>;
   readonly forwardTargets: readonly ForwardTarget[];
@@ -266,7 +272,8 @@ export interface ConversationSources {
 /**
  * One thread's transcript in commit order with each Turn's status at its place: after the input it answers, else at
  * the store position of its record, else at the end. A widget follows the status row at its stored anchor, a report
- * follows the widgets at its anchor, then come the thread cards of the Turn, before a question or a reply. Rows above
+ * follows the widgets at its anchor, then come the thread cards of the Turn, before a question or a reply; a confirmation
+ * card follows the reply of the Turn that proposed it. Rows above
  * the latest clear are folded, never dropped: a widget or report folds by its anchor, so one that an earlier input's
  * Turn adds after the clear starts folded.
  */
@@ -325,6 +332,13 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
     placed.push({ at: after(seq ?? Number.MAX_SAFE_INTEGER) + 0.2, item: {
       kind: 'thread', key: card.key, folded: seq !== undefined && seq < epoch, thread: card.thread,
     } });
+  }
+  // A confirmation card follows the reply of the Turn that proposed it, else that Turn's other rows.
+  const replySeq = new Map<string, number>();
+  for (const entry of sources.entries) if (entry.kind === 'reply') replySeq.set(entry.turnId, entry.seq);
+  for (const { turnId, item } of sources.confirmations) {
+    const seq = replySeq.get(turnId) ?? turnSeq.get(turnId) ?? inputSeq.get(turnId);
+    placed.push({ at: after(seq ?? Number.MAX_SAFE_INTEGER) + 0.3, item: { ...item, folded: seq !== undefined && seq < epoch } });
   }
   // A report follows every widget of its Turn and precedes its question and reply (ADR-056 D5).
   for (const { anchor, item } of sources.reports) {

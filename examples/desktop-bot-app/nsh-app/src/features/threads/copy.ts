@@ -3,6 +3,7 @@ import type { ThreadRefusalCode } from "../../../../src/bridge/domains/thread.ts
 import type { ThreadReason, ThreadStatus, ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { errorText, failureText } from "../../statusCopy.ts";
 import { botName } from "../../store.ts";
+import { actionReasonText } from "../effects/copy.ts";
 
 /**
  * Each thread status's glyph (StatusGlyphs board, DESIGN.md §23). Only Needs you is coloured; the glyph is never read
@@ -40,6 +41,8 @@ export function reasonText(reason: ThreadReason): string {
       return t("threads.reason.question", { question: reason.question });
     case "card":
       return t("threads.reason.card");
+    case "action":
+      return actionReasonText(reason);
     case "blocked":
       return t("threads.reason.blocked", { code: failureText(reason.code) ?? reason.code });
     case "queued":

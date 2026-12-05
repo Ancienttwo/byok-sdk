@@ -190,7 +190,9 @@ export class EffectSessions {
     try {
       while (session.state !== 'ended' && session.state !== 'closing' && session.queue.length) {
         if (!session.process && !(await this.#open(session))) return;
-        const job = session.queue.shift()!;
+        // The owner may cancel the last waiting card while the runner opens: the session then idles with nothing to run.
+        const job = session.queue.shift();
+        if (!job) break;
         session.current = job;
         session.lastActive = ++this.#clock;
         session.process!.send({ type: 'run', runId: job.run.runId, ...(job.run.action === 'browser_run'

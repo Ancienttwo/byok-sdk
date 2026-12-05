@@ -102,6 +102,13 @@ export class EffectsService {
     return { settings: this.#settings, browserSessions: sessions.browser, desktopSession: sessions.desktop };
   }
 
+  /** The card ids that wait behind another card of their session (ADR-058 D6), for the card's phase and its thread's status. */
+  queuedCards(): ReadonlySet<string> {
+    const sessions = this.#sessions.view();
+    return new Set([...Object.values(sessions.browser), ...(sessions.desktop ? [sessions.desktop] : [])]
+      .flatMap(session => session.running === null ? [] : session.queued));
+  }
+
   /**
    * Checks and saves the whole settings document. A backend whose paths changed or went away ends its sessions, which run
    * the old executables, and the offer is recomputed.

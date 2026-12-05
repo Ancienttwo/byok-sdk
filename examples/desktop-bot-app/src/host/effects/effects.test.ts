@@ -338,6 +338,19 @@ it('aborts a running card on its signal, drops a waiting one, and ends a session
   expect(await settled(hung, 'h1')).toEqual({ error: expect.stringContaining('The run did not stop after it was cancelled') });
 });
 
+it('keeps the session when the owner cancels its only card while the runner opens', async () => {
+  const f = await open(['ready-delay=300']);
+  const signal = new AbortController();
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft(), signal.signal);
+  await vi.waitFor(async () => expect((await events(f)).some(event => event.event === 'open')).toBe(true));
+  signal.abort();
+  expect(await settled(f, 'c1')).toEqual({ error: 'Nothing ran: The card was cancelled before it ran' });
+  await vi.waitFor(() => expect(f.service.view().browserSessions.writer?.state).toBe('ready'));
+  await start(f, 'c2', 'writer', BROWSER_RUN, browserDraft());
+  expect(resultOf(await settled(f, 'c2')).outcome).toBe('completed');
+  expect((await events(f)).filter(event => event.event === 'run-start').map(event => event.runId)).toEqual(['c2']);
+});
+
 it('refuses at start a card it cannot run: another action, an unknown card, a backend that is not set up', async () => {
   const f = await open([], { settings: { browser: SETTINGS.browser! } });
   await expect(start(f, 's1', 'writer', 'send_message', { text: 'hi' })).rejects.toThrow('no connector for send_message');
