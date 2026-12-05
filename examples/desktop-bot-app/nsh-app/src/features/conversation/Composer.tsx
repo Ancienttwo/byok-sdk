@@ -211,7 +211,7 @@ export function Composer(props: ComposerProps) {
           setComposerFocused(false);
         }}
         hint={
-          <Text testID="conv-composer-hint" numberOfLines={1} class={cx(captionTextClass(), "text-muted-foreground")}>
+          <Text testID="conv-composer-hint" class={cx(captionTextClass(), "truncate text-muted-foreground")}>
             {running() ? t("conversation.composerHintRunning", keys()) : t("conversation.composerHint", keys())}
           </Text>
         }

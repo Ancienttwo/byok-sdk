@@ -238,7 +238,7 @@ function RoomComposer(props: { roomId: string; members: readonly string[] }) {
         onChange={(e) => text.set(e.value)}
         onSubmit={() => void send()}
         hint={
-          <Text testID="room-composer-hint" numberOfLines={2} class={cx(captionTextClass(), "text-muted-foreground")}>
+          <Text testID="room-composer-hint" class={cx(captionTextClass(), "line-clamp-2 text-muted-foreground")}>
             {t("rooms.composerHint", { to: addressed(), ...keys() })}
           </Text>
         }
