@@ -475,7 +475,7 @@ export function Transcript(props: TranscriptProps) {
       <If when={reacting.command.error()}>
         {(message) => (
           <View testID="conv-react-error" role="alert">
-            <Text class="text-xs text-destructive">{message()}</Text>
+            <Text class={cx(captionTextClass(), "text-destructive")}>{message()}</Text>
           </View>
         )}
       </If>
