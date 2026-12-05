@@ -292,8 +292,10 @@ describe('one assembly entry, consumed by both preparation paths', () => {
 
     const localCompiler = stubCompiler();
     const localCounter = fixtureCounter();
-    const localService = await makeService(assembler(registryWith()), localCompiler, localCounter);
+    const localRegistry = registryWith();
+    const localService = await makeService(assembler(localRegistry), localCompiler, localCounter);
     await localService.prepare(localRequest());
+    expect(localRegistry.status().toolsets[0]!.observedTools!.servers).toEqual({ teamserver: ['echo', 'find_leads'] });
     compiled.push(localCompiler.calls[0]!);
 
     const remoteCompiler = stubCompiler();

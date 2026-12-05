@@ -297,6 +297,49 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(Object.hasOwn(savedParams, "botAdmitted")).toBe(false);
   });
 
+  test("lists each toolset's tools by server once a task has probed them", async () => {
+    const base = settingsShell([])["byok-nsh-adapter"];
+    const toolset = (id: string, servers: string[], observedTools: ToolsetRegistryView["toolsets"][number]["observedTools"]) => ({
+      id, exposure: "direct" as const, lifecycle: "unobserved" as const, botAdmitted: false,
+      servers: servers.map((name) => ({ name, command: `/opt/mcp/${name}`, args: [], approveTools: [] })),
+      definitionRevision: `definition-${id}`, observedTools, usedByBots: [],
+    });
+    const toolsets: ToolsetRegistryView["toolsets"] = [
+      toolset("docs", ["docs"], { observedAt: "2026-12-05T07:01:00.000Z", servers: { docs: ["get_doc", "list_docs"] } }),
+      toolset("crm", ["leads", "mail"], { observedAt: "2026-12-05T07:02:00.000Z", servers: { leads: ["find_leads"], mail: ["send"] } }),
+      toolset("later", ["later"], null),
+    ];
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1280, height: 1200, locale: "en-US",
+      modules: {
+        "byok-nsh-adapter": {
+          ...base,
+          "ByokShell.call": (method: string, params: any) =>
+            method === "settings.toolsets" ? { revision: "revision-1", toolsets } : base["ByokShell.call"](method, params),
+        },
+      },
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-mcp");
+    await app.waitFor("id:mcp-detail-tools");
+    // One server: its tools alone, with how many and when they were listed.
+    expect(app.shows("id:mcp-detail-tools-docs >> text:get_doc, list_docs")).toBe(true);
+    expect(app.shows("id:mcp-detail-tools-docs >> text:docs")).toBe(false);
+    expect(app.shows("id:mcp-detail-tools-listed >> text:/^2 tools, listed /")).toBe(true);
+
+    // More servers: each server's tools under its name.
+    await app.press("id:mcp-toolset-crm");
+    await app.waitFor("id:mcp-detail-tools-mail");
+    expect(app.shows("id:mcp-detail-tools-leads >> text:leads")).toBe(true);
+    expect(app.shows("id:mcp-detail-tools-leads >> text:find_leads")).toBe(true);
+    expect(app.shows("id:mcp-detail-tools-mail >> text:send")).toBe(true);
+
+    // Not probed yet: says when the list appears.
+    await app.press("id:mcp-toolset-later");
+    await app.waitFor("id:mcp-detail-tools-none");
+    expect(app.shows("id:mcp-detail-tools-none >> text:Not listed yet. The tools appear here after a task first uses this toolset.")).toBe(true);
+  });
+
   const SKILL_METHODS = new Set([
     "settings.skills", "settings.addSkillFolder", "settings.removeSkill", "settings.reloadSkills", "shell.pickFolder",
   ]);

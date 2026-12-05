@@ -106,9 +106,11 @@ async function makeRunner(
   mcpToolsets?: ReadonlyMap<string, McpToolsetConfig>,
   getMcpToolsetSnapshot?: TaskRunnerDeps['getMcpToolsetSnapshot'],
   mcpToolsetToolsProbe: NonNullable<TaskRunnerDeps['mcpToolsetToolsProbe']> = stubToolsProbe,
+  recordMcpToolsetObservedTools?: TaskRunnerDeps['recordMcpToolsetObservedTools'],
 ): Promise<TaskRunner> {
   const deps: TaskRunnerDeps = { advertisedHarnesses() { return testHarnesses(this.adapters); }, getIngressBudget: testIngressBudget, awaitClaimSettlement: acceptClaimSettlement, advertisedCapabilities: advertiseEveryDeviceFlag, agentEgressPolicy: DEFAULT_AGENT_EGRESS_POLICY, agentEgress: new AgentEgressController({ policy: DEFAULT_AGENT_EGRESS_POLICY }), scratchRoot: testScratchOwner(),
     mcpToolsetToolsProbe,
+    ...(recordMcpToolsetObservedTools === undefined ? {} : { recordMcpToolsetObservedTools }),
     adapters: Array.isArray(adapter) ? adapter : [adapter],
     ...testAgentHomeDeps(),
     deviceId: 'device-1',
@@ -517,11 +519,76 @@ describe('TaskRunner toolset tools/list probe — who pays for it, and for how l
   }, 30_000);
 });
 
+describe('TaskRunner keeps each fully probed toolset\'s tool names', () => {
+  it('records every toolset whose servers all answered, even when another toolset of the offer fails', async () => {
+    const registry = new McpToolsetRegistry({
+      docs: { mcpServers: { zeta: { command: '/opt/zeta-mcp' }, alpha: { command: '/opt/alpha-mcp' } } },
+      partial: { mcpServers: { good: { command: '/opt/good-mcp' }, broken: { command: '/opt/broken-mcp' } } },
+    });
+    const tools: Record<string, readonly string[]> = { zeta: ['z_read', 'a_list'], alpha: ['search'], good: ['ok_tool'] };
+    const probe: NonNullable<TaskRunnerDeps['mcpToolsetToolsProbe']> = async (serverName) => {
+      if (serverName === 'broken') throw new Error('broken server');
+      return observationOf({ [serverName]: tools[serverName]! })[serverName]!;
+    };
+    const sent: Envelope[] = [];
+    const runner = await makeRunner(
+      new StubRuntimeAdapter('pi', { kind: 'available' }, MCP_CAPABLE), sent, undefined,
+      () => registry.snapshot(), probe, (...args) => registry.recordObservedTools(...args),
+    );
+    await runner.handleEnvelope(createEnvelope('task.offer', {
+      agentRef: freshTestAgentRef(), ...FRESH_OFFER, instruction: 'x',
+      target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } }, requiredToolsets: ['docs', 'partial'],
+    }, { taskId: 'task-observed-tools', seq: 1 }));
+    expect(sent.some((envelope) => envelope.type === 'task.decline')).toBe(true);
+    const rows = registry.status().toolsets;
+    expect(rows.find((row) => row.id === 'docs')!.observedTools).toEqual({
+      observedAt: expect.any(String),
+      servers: { alpha: ['search'], zeta: ['a_list', 'z_read'] },
+    });
+    expect(Object.keys(rows.find((row) => row.id === 'docs')!.observedTools!.servers)).toEqual(['alpha', 'zeta']);
+    // A partial list is never recorded, and no lifecycle state is invented.
+    expect(rows.find((row) => row.id === 'partial')!.observedTools).toBeUndefined();
+    expect(rows.find((row) => row.id === 'docs')!.observation).toBeUndefined();
+  });
+});
+
 describe('McpToolsetRegistry atomic reload and explicit observation authority', () => {
   const original = {
     mail: { mcpServers: { gmail: { command: '/opt/gmail-mcp', args: ['--stdio'] } } },
     crm: { mcpServers: { salesko: { command: '/opt/salesko-mcp' } } },
   };
+
+  it('keeps observed tool names apart from the Host lifecycle and drops them when the definition changes', () => {
+    const registry = new McpToolsetRegistry(original, { widgets: { mcpServers: { widget: { command: process.execPath } } } });
+    const crmRevision = () => registry.status().toolsets.find((row) => row.id === 'crm')!.definitionRevision;
+    const crm = () => registry.status().toolsets.find((row) => row.id === 'crm')!;
+    const at = '2026-08-21T15:00:00.000Z';
+
+    registry.recordObservedTools('crm', crmRevision(), { salesko: ['z_tool', 'a_tool'] }, at);
+    expect(crm().observedTools).toEqual({ observedAt: at, servers: { salesko: ['a_tool', 'z_tool'] } });
+    expect(Object.isFrozen(crm().observedTools!.servers.salesko)).toBe(true);
+    expect(crm().observation).toBeUndefined();
+
+    // A Host report neither clears nor rewrites them, and they never change the Host's state.
+    registry.report('crm', crmRevision(), { state: 'degraded', observedAt: at, reasonCode: 'rate_limit' });
+    registry.recordObservedTools('crm', crmRevision(), { salesko: ['b_tool'] }, at);
+    expect(crm()).toMatchObject({
+      observation: { state: 'degraded', reasonCode: 'rate_limit' },
+      observedTools: { servers: { salesko: ['b_tool'] } },
+    });
+
+    // A probe that raced a reload, or of a reserved toolset, records nothing.
+    registry.recordObservedTools('crm', `sha256:${'0'.repeat(64)}`, { salesko: ['stale'] }, at);
+    registry.recordObservedTools('widgets', registry.snapshot().definitionRevisions.get('widgets')!, { widget: ['render'] }, at);
+    expect(crm().observedTools!.servers).toEqual({ salesko: ['b_tool'] });
+    expect(registry.status().toolsets.find((row) => row.id === 'widgets')).toBeUndefined();
+
+    // Changing another toolset keeps them; changing this one drops them.
+    const kept = registry.reload({ ...original, mail: { mcpServers: { gmail: { command: '/opt/gmail-mcp-v2' } } } }, registry.status().revision);
+    expect(kept.toolsets.find((row) => row.id === 'crm')!.observedTools!.servers).toEqual({ salesko: ['b_tool'] });
+    const changed = registry.reload({ ...original, crm: { mcpServers: { salesko: { command: '/opt/salesko-mcp-v2' } } } }, registry.status().revision);
+    expect(changed.toolsets.find((row) => row.id === 'crm')!.observedTools).toBeUndefined();
+  });
 
   it.each([
     ['toolset id', { widgets: original.mail }, 'mcp_toolset_invalid_config'],

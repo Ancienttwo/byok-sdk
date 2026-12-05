@@ -95,7 +95,7 @@ import { stopAcceptingOffers, closeActiveSession, awaitActiveSessionClose, inter
 import { reserveOfferHome, admitOfferLimits, handleSealedOffer, declineSealedOffer, declineOfferMissingCapabilities } from './task-runner/offer-admission.js';
 import { prepareOfferRuntime, pickAdapter } from './task-runner/offer-runtime.js';
 import type { SearchRuntimeQualification } from './search-runtime-qualification.js';
-import type { McpToolsetRegistrySnapshot } from './toolset-registry.js';
+import type { McpToolsetRegistrySnapshot, RecordMcpToolsetObservedTools } from './toolset-registry.js';
 import { requestApproval, handleApprove, handleReject } from './task-runner/approvals.js';
 import { terminalInferenceUsagePayload, preparedObservationPayload, agentTerminalPayload, resolveStagedResult, persistAgentTerminalEvidence, measureReaderMemoryChange, retryAgentTerminalEvidence, reportAgentTerminalEvidenceFailure } from './task-runner/terminal-evidence.js';
 import { fail, failClaimedAgent, homeFinalizations, finishOnce, publishExecutionRecord, settleSemanticTerminal, releasePreparationPin, retryTerminalFinalization, type TerminalPlan } from './task-runner/finish.js';
@@ -152,6 +152,11 @@ export interface TaskRunnerDeps {
   runtimePreference?: RuntimeId[];
   /** One registry read per offer, including the exact definitions' revisions. */
   getMcpToolsetSnapshot?: () => Pick<McpToolsetRegistrySnapshot, 'toolsets' | 'definitionRevisions'>;
+  /**
+   * Keeps each toolset's complete admission `tools/list` answer in the same
+   * registry `getMcpToolsetSnapshot` reads. The daemon sets both.
+   */
+  recordMcpToolsetObservedTools?: RecordMcpToolsetObservedTools;
   getSkillSnapshot?: () => SkillRegistrySnapshot;
   /**
    * The prepared-Execution lane. Absent on a daemon with no `inputPreparation`
