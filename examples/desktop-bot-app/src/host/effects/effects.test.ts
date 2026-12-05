@@ -1,20 +1,26 @@
-import { readFileSync } from 'node:fs';
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { readFileSync, realpathSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import net from 'node:net';
+import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
+import { Win32JobObjectFailure, type OwnedTreeJob } from '@byok-sdk/client/adapters';
 import { outcomeOffer, type CardConnector, type CardStart } from '@byok-sdk/bot-collaboration/host-kit';
 import { BROWSER_RUN, DESKTOP_RUN, EFFECT_RUN_DEADLINE_MS } from '../../effects/protocol.ts';
+import { browserRuntimePaths, browserSessionName, ensurePrivateDir } from '../../effects/private-dir.ts';
 import { EFFECT_SHOTS_PER_BOT, HostStore } from '../store/store.ts';
+import { cleanupLeftoverBrowserSessions } from './browser-cleanup.ts';
 import type { CardPort } from './connector.ts';
 import type { HostContext } from '../domains.ts';
 import { createEffectsDomain } from './domain.ts';
 import { UNTRUSTED_NOTICE } from './report.ts';
 import { runnerEnvironment } from './runner-process.ts';
-import { browserSessionName } from '../../effects/private-dir.ts';
 import { EffectsService, effectsLayout, type EffectsServiceOptions } from './service.ts';
+import { EffectSessions } from './sessions.ts';
 import { checkExecutable, effectsSettingsFile, effectsSettingsStore, EffectsSettingsDamagedError, type ExecutableProbe } from './settings.ts';
 import type { EffectsSettings } from './types.ts';
 
@@ -27,19 +33,28 @@ const SETTINGS: EffectsSettings = {
 const okProbe: ExecutableProbe = { platform: 'linux', stat: async () => ({ isFile: () => true }), executable: async () => {} };
 
 interface Fixture {
-  root: string; log: string; store: HostStore; service: EffectsService; connector: CardConnector;
+  root: string; runtimeRoot: string | undefined; log: string; store: HostStore; service: EffectsService; connector: CardConnector;
   settles: { cardId: string; outcome: { result: unknown } | { error: string } }[];
   owners: Map<string, { botId: string; turnId: string }>; offerChanges: number;
+  skipClose?: boolean;
 }
 let fixtures: Fixture[] = [];
+const extraPids: number[] = [];
+const extraDirs: string[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const f of fixtures) {
-    await f.service.close();
+    if (!f.skipClose) await f.service.close();
     f.store.close();
+    if (f.runtimeRoot) await rm(f.runtimeRoot, { recursive: true, force: true });
     await rm(f.root, { recursive: true, force: true });
   }
   fixtures = [];
+  for (const pid of extraPids.splice(0)) {
+    try { process.kill(-pid, 'SIGKILL'); } catch {}
+    try { process.kill(pid, 'SIGKILL'); } catch {}
+  }
+  for (const dir of extraDirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
 async function open(modes: string[] = [], options: Partial<EffectsServiceOptions> = {}): Promise<Fixture> {
@@ -49,11 +64,15 @@ async function open(modes: string[] = [], options: Partial<EffectsServiceOptions
   const store = HostStore.open(':memory:');
   const settles: Fixture['settles'] = [];
   const owners = new Map<string, { botId: string; turnId: string }>();
-  const fixture = { root, log, store, settles, owners, offerChanges: 0 } as Fixture;
+  const runtimeBase = options.runtimeBase ?? root;
+  const layout = effectsLayout(root, runtimeBase, options.sessions?.platform);
+  const fixture = { root, runtimeRoot: layout.runtimeRoot, log, store, settles, owners, offerChanges: 0 } as Fixture;
   const service = new EffectsService({
     hostStorageRoot: root, runner: { command: process.execPath, args: [FAKE_RUNNER, log, ...modes] },
     store: effectsSettingsStore(effectsSettingsFile(root)), settings: SETTINGS, changed: () => {}, probe: okProbe,
-    sessions: { idleMs: 60_000, abortGraceMs: 200, closeGraceMs: 1_000 }, runtimeBase: root, ...options,
+    runtimeBase,
+    ...options,
+    sessions: { idleMs: 60_000, abortGraceMs: 200, closeGraceMs: 1_000, cleanupGraceMs: 2_000, ...options.sessions },
   });
   const port: CardPort = {
     owner: cardId => owners.get(cardId),
@@ -428,4 +447,583 @@ it('serves the effects bridge methods and refuses malformed params', async () =>
   expect(await call('effects.closeSession', { desktop: true })).toBeNull();
   await expect(call('effects.shot', {})).rejects.toMatchObject({ code: 'invalid_params' });
   expect(await call('effects.shot', { id: 'shot-unknown' })).toBeNull();
+});
+
+it('on Windows, assigns the runner to a kill-on-close Job Object before sending open and releases it on session end', async () => {
+  let releaseGate!: () => void;
+  const gate = new Promise<void>(resolve => { releaseGate = resolve; });
+  const assigned: number[] = [];
+  const released: number[] = [];
+  const f = await open([], {
+    sessions: {
+      platform: 'win32',
+      jobObject: {
+        async assign(pid): Promise<OwnedTreeJob> {
+          assigned.push(pid);
+          await gate;
+          let done = false;
+          return {
+            release() {
+              if (done) return;
+              done = true;
+              released.push(pid);
+              try { process.kill(pid, 'SIGKILL'); } catch {}
+            },
+          };
+        },
+      },
+    },
+  });
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
+  await vi.waitFor(() => expect(assigned).toHaveLength(1));
+  // Runner must not receive `open` until the Job Object owns it.
+  await new Promise(resolve => setTimeout(resolve, 60));
+  expect((await events(f)).filter(event => event.event === 'open')).toEqual([]);
+  releaseGate();
+  expect(resultOf(await settled(f, 'c1')).outcome).toBe('completed');
+
+  const runnerPid = assigned[0]!;
+  // The job handle stays open while the session lives.
+  expect(released).toEqual([]);
+
+  await f.service.closeSession({ botId: 'writer' });
+  expect(released).toEqual([runnerPid]);
+  await vi.waitFor(() => expect(alive(runnerPid)).toBe(false));
+});
+
+it('on Windows, releases the Job Object even after the runner already crashed, and fails closed when assignment fails', async () => {
+  const released: number[] = [];
+  const crashed = await open(['crash'], {
+    sessions: {
+      platform: 'win32',
+      jobObject: {
+        async assign(pid) {
+          return { release() { released.push(pid); try { process.kill(pid, 'SIGKILL'); } catch {} } };
+        },
+      },
+    },
+  });
+  await start(crashed, 'c1', 'writer', BROWSER_RUN, browserDraft());
+  expect(await settled(crashed, 'c1')).toEqual({ error: expect.stringContaining('exited with code 3') });
+  await vi.waitFor(() => expect(released).toHaveLength(1));
+
+  // Assignment failure: fail closed before `open` is ever sent and kill the runner.
+  const failedPids: number[] = [];
+  const failing = await open([], {
+    sessions: {
+      platform: 'win32',
+      jobObject: {
+        async assign(pid) {
+          failedPids.push(pid);
+          throw new Win32JobObjectFailure({ step: 'AssignProcessToJobObject', reason: 'job assignment denied', win32Code: 5 });
+        },
+      },
+    },
+  });
+  await start(failing, 'f1', 'writer', BROWSER_RUN, browserDraft());
+  expect(await settled(failing, 'f1')).toEqual({ error: 'Nothing ran: job assignment denied' });
+  expect(failedPids).toHaveLength(1);
+  await vi.waitFor(() => expect(alive(failedPids[0]!)).toBe(false));
+  expect((await events(failing)).filter(event => event.event === 'open')).toEqual([]);
+
+  // Session closes while assignment is still pending: once assignment resolves, its job is released immediately.
+  let finishAssign!: () => void;
+  const assignPending = new Promise<void>(resolve => { finishAssign = resolve; });
+  const inFlightPids: number[] = [];
+  const inFlightReleased: number[] = [];
+  const closingEarly = await open([], {
+    sessions: {
+      platform: 'win32',
+      jobObject: {
+        async assign(pid) {
+          inFlightPids.push(pid);
+          await assignPending;
+          return { release() { inFlightReleased.push(pid); try { process.kill(pid, 'SIGKILL'); } catch {} } };
+        },
+      },
+    },
+  });
+  await start(closingEarly, 'r1', 'writer', BROWSER_RUN, browserDraft());
+  await vi.waitFor(() => expect(inFlightPids).toHaveLength(1));
+  const closing = closingEarly.service.close();
+  finishAssign();
+  await closing;
+  expect(inFlightReleased).toEqual(inFlightPids);
+  await vi.waitFor(() => expect(alive(inFlightPids[0]!)).toBe(false));
+  expect((await events(closingEarly)).filter(event => event.event === 'open')).toEqual([]);
+});
+
+it('on Windows, passes nativeAssetRoot into assignOwnedProcessToJob and fails closed when assets are missing; never touches jobObject on POSIX', async () => {
+  const missingAssets = await open([], {
+    nativeAssetRoot: path.join(os.tmpdir(), 'byok-nonexistent-native-assets'),
+    sessions: { platform: 'win32' },
+  });
+  await start(missingAssets, 'm1', 'writer', BROWSER_RUN, browserDraft());
+  expect(await settled(missingAssets, 'm1')).toEqual({
+    error: expect.stringContaining('Nothing ran: win32 runtime process ownership requires valid SDK native assets'),
+  });
+  expect((await events(missingAssets)).filter(event => event.event === 'open')).toEqual([]);
+
+  if (process.platform !== 'win32') {
+    const posix = await open([], {
+      sessions: {
+        jobObject: { assign: async () => { throw new Error('POSIX must not call jobObject'); } },
+      },
+    });
+    await start(posix, 'p1', 'writer', BROWSER_RUN, browserDraft());
+    expect(resultOf(await settled(posix, 'p1')).outcome).toBe('completed');
+  }
+});
+
+/** Executable fake `agent-browser` CLI: logs every invocation and sends `close` to the session socket it derives from its own args/env. */
+async function createFakeAgentBrowser(): Promise<{
+  readonly executable: string;
+  readonly log: string;
+  invocations(): Promise<Array<{ readonly argv: readonly string[]; readonly cwd: string; readonly env: Record<string, string | undefined> }>>;
+}> {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'fake-ab-'));
+  extraDirs.push(dir);
+  const log = path.join(dir, 'cli.jsonl');
+  await writeFile(log, '');
+  const script = path.join(dir, 'cli.mjs');
+  const executable = path.join(dir, 'agent-browser');
+  await writeFile(script, `
+    import { appendFileSync } from 'node:fs';
+    import net from 'node:net';
+    import path from 'node:path';
+    const [logFile, ...argv] = process.argv.slice(2);
+    appendFileSync(logFile, JSON.stringify({
+      argv,
+      cwd: process.cwd(),
+      env: {
+        AGENT_BROWSER_SOCKET_DIR: process.env.AGENT_BROWSER_SOCKET_DIR,
+        AGENT_BROWSER_SESSION: process.env.AGENT_BROWSER_SESSION,
+        AGENT_BROWSER_NAMESPACE: process.env.AGENT_BROWSER_NAMESPACE,
+        TMPDIR: process.env.TMPDIR,
+        BYOK_TEST_HOST_SECRET: process.env.BYOK_TEST_HOST_SECRET,
+      },
+    }) + '\\n');
+    const flag = name => {
+      const idx = argv.indexOf(name);
+      return idx === -1 ? undefined : argv[idx + 1];
+    };
+    const session = flag('--session') ?? process.env.AGENT_BROWSER_SESSION;
+    const namespace = flag('--namespace') ?? process.env.AGENT_BROWSER_NAMESPACE ?? session;
+    const socketDir = process.env.AGENT_BROWSER_SOCKET_DIR;
+    if (!argv.includes('close') || !session || !namespace || !socketDir) process.exit(2);
+    const socketPath = path.join(socketDir, 'namespaces', namespace, 'run', \`\${session}.sock\`);
+    const socket = net.createConnection(socketPath);
+    socket.once('connect', () => {
+      socket.write(JSON.stringify({ id: 'cli-close', action: 'close' }) + '\\n');
+    });
+    socket.on('data', chunk => {
+      if (chunk.includes(0x0a)) { socket.destroy(); process.exit(0); }
+    });
+    socket.once('error', () => process.exit(1));
+  `);
+  await writeFile(executable, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} ${JSON.stringify(log)} "$@"\n`);
+  await chmod(executable, 0o755);
+  return {
+    executable,
+    log,
+    invocations: async () => (await readFile(log, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line)),
+  };
+}
+
+/**
+ * Simulates a Host killed before its session cleanup could run: starts `fake-runner` directly under `root`'s private
+ * `runtimeRoot`, opens one `setsid` fake daemon session, then SIGKILLs only the runner process group so the detached
+ * daemon and Chrome stay behind with zero Host `onExit` cleanup having run.
+ */
+async function spawnKilledHostLeftover(botId: string, mode: 'setsid-daemon' | 'setsid-daemon-hang', executable: string): Promise<{
+  readonly root: string;
+  readonly log: string;
+  readonly runtimeRoot: string;
+  readonly session: string;
+  readonly sessionDir: string;
+  readonly daemonPid: number;
+  readonly chromePid: number;
+}> {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'effects-killed-'));
+  extraDirs.push(root);
+  const log = path.join(root, 'runner.log');
+  await writeFile(log, '');
+  const layout = effectsLayout(root, '/tmp');
+  const runtimeRoot = layout.runtimeRoot!;
+  extraDirs.push(runtimeRoot);
+  const session = browserSessionName(botId);
+  const sessionDir = layout.browserRuntimeDir(botId);
+  await mkdir(layout.browserStateDir(botId), { recursive: true, mode: 0o700 });
+  await mkdir(layout.profileDir(botId), { recursive: true, mode: 0o700 });
+  ensurePrivateDir(sessionDir, { parentToo: true });
+
+  const child = spawn(process.execPath, [FAKE_RUNNER, log, mode], { detached: true, stdio: ['pipe', 'pipe', 'inherit'] });
+  const ready = new Promise<void>((resolve, reject) => {
+    const rl = createInterface({ input: child.stdout });
+    rl.on('line', line => {
+      if (JSON.parse(line).type === 'ready') { rl.close(); resolve(); }
+    });
+    child.once('error', reject);
+    child.once('exit', code => reject(new Error(`fake-runner exited (${code}) before ready`)));
+  });
+  child.stdin.write(`${JSON.stringify({
+    type: 'open',
+    config: {
+      backend: 'agent-browser', executable, chromeExecutable: SETTINGS.browser!.chrome,
+      session, profileDir: layout.profileDir(botId), stateDir: layout.browserStateDir(botId), runtimeDir: sessionDir,
+    },
+  })}\n`);
+  await ready;
+  const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
+  process.kill(-child.pid!, 'SIGKILL');
+  await exited;
+
+  const logEntries = (await readFile(log, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line) as Record<string, unknown>);
+  const entry = logEntries.find(item => item.event === 'setsid-daemon')!;
+  const daemonPid = entry.daemonPid as number;
+  const chromePid = entry.chromePid as number;
+  extraPids.push(daemonPid, chromePid);
+  return { root, log, runtimeRoot, session, sessionDir, daemonPid, chromePid };
+}
+
+it.skipIf(process.platform === 'win32')('next Host start closes owned leftover browser sessions via agent-browser CLI without touching another Host or signalling any process', async () => {
+  const cli = await createFakeAgentBrowser();
+  const settings: EffectsSettings = {
+    ...SETTINGS,
+    browser: { agentBrowser: cli.executable, chrome: SETTINGS.browser!.chrome },
+  };
+  const killed = await spawnKilledHostLeftover('writer', 'setsid-daemon', cli.executable);
+  // Use `/tmp` so the real Unix socket path fits macOS's 104-byte sun_path limit.
+  const host2 = await open(['setsid-daemon'], { runtimeBase: '/tmp', settings });
+  await start(host2, 'c2', 'writer', BROWSER_RUN, browserDraft());
+  expect(resultOf(await settled(host2, 'c2')).outcome).toBe('completed');
+
+  const log2 = await events(host2);
+  const d2 = log2.find(event => event.event === 'setsid-daemon')!;
+  const daemon2 = d2.daemonPid as number, chrome2 = d2.chromePid as number;
+  extraPids.push(daemon2, chrome2);
+
+  expect(alive(killed.daemonPid)).toBe(true);
+  expect(alive(killed.chromePid)).toBe(true);
+  expect(await cli.invocations()).toEqual([]);
+
+  const writerPaths = browserRuntimePaths(killed.sessionDir, killed.session);
+  const writerDirReal = realpathSync(killed.sessionDir);
+
+  // Next Host start for killed Host's storage root closes its leftover session through agent-browser CLI, never calling process.kill.
+  const killSpy = vi.spyOn(process, 'kill');
+  const nextStore = HostStore.open(':memory:');
+  const nextService = new EffectsService({
+    hostStorageRoot: killed.root, runtimeBase: '/tmp',
+    runner: { command: process.execPath, args: [FAKE_RUNNER, killed.log] },
+    store: effectsSettingsStore(effectsSettingsFile(killed.root)), settings, changed: () => {}, probe: okProbe,
+    sessions: {
+      cleanupGraceMs: 2_000,
+      env: { ...process.env, BYOK_TEST_HOST_SECRET: 'must-not-leak' },
+    },
+  });
+  try {
+    await nextService.bind({ store: nextStore, offerChanged: async () => {} }, []);
+    expect(killSpy).not.toHaveBeenCalled();
+    killSpy.mockRestore();
+    expect(await cli.invocations()).toEqual([{
+      argv: ['--session', killed.session, '--namespace', killed.session, 'close'],
+      cwd: writerDirReal,
+      env: {
+        AGENT_BROWSER_SOCKET_DIR: writerPaths.socketDir,
+        AGENT_BROWSER_SESSION: killed.session,
+        AGENT_BROWSER_NAMESPACE: killed.session,
+        TMPDIR: writerPaths.tmpDir,
+      },
+    }]);
+    await vi.waitFor(() => expect(alive(killed.daemonPid)).toBe(false));
+    await vi.waitFor(() => expect(alive(killed.chromePid)).toBe(false));
+    const killedLog = (await readFile(killed.log, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line) as Record<string, unknown>);
+    expect(killedLog.some(event => event.event === 'daemon-socket-close' && event.daemonPid === killed.daemonPid)).toBe(true);
+    await expect(stat(killed.runtimeRoot)).rejects.toThrow(/ENOENT/);
+    // Host 2's same-bot session stays untouched.
+    expect(alive(daemon2)).toBe(true);
+    expect(alive(chrome2)).toBe(true);
+  } finally {
+    killSpy.mockRestore();
+    await nextService.close();
+    nextStore.close();
+  }
+});
+
+it.skipIf(process.platform === 'win32')('leftover cleanup leaves an unresponsive daemon to its idleTimeout without deleting its session dir or signalling it', async () => {
+  const cli = await createFakeAgentBrowser();
+  const settings: EffectsSettings = {
+    ...SETTINGS,
+    browser: { agentBrowser: cli.executable, chrome: SETTINGS.browser!.chrome },
+  };
+  const hung = await spawnKilledHostLeftover('writer', 'setsid-daemon-hang', cli.executable);
+  expect(alive(hung.daemonPid)).toBe(true);
+  expect(alive(hung.chromePid)).toBe(true);
+  expect(await cli.invocations()).toEqual([]);
+
+  const socketPath = browserRuntimePaths(hung.sessionDir, hung.session).socketPath;
+
+  const killSpy = vi.spyOn(process, 'kill');
+  const nextStore = HostStore.open(':memory:');
+  const nextService = new EffectsService({
+    hostStorageRoot: hung.root, runtimeBase: '/tmp',
+    runner: { command: process.execPath, args: [FAKE_RUNNER, hung.log] },
+    store: effectsSettingsStore(effectsSettingsFile(hung.root)), settings, changed: () => {}, probe: okProbe,
+    sessions: { cleanupGraceMs: 1_500 },
+  });
+  try {
+    await nextService.bind({ store: nextStore, offerChanged: async () => {} }, []);
+    expect(killSpy).not.toHaveBeenCalled();
+    expect(await cli.invocations()).toHaveLength(1);
+    expect((await cli.invocations())[0]!.argv).toEqual(['--session', hung.session, '--namespace', hung.session, 'close']);
+    // Daemon did not answer: left to its idleTimeout, and its session dir stays intact while the socket remains.
+    expect((await stat(socketPath)).isSocket()).toBe(true);
+    expect((await stat(hung.sessionDir)).isDirectory()).toBe(true);
+  } finally {
+    await nextService.close();
+    // Host close must also preserve a session dir whose unanswered daemon still holds its socket.
+    expect((await stat(hung.sessionDir)).isDirectory()).toBe(true);
+    killSpy.mockRestore();
+    expect(alive(hung.daemonPid)).toBe(true);
+    expect(alive(hung.chromePid)).toBe(true);
+    nextStore.close();
+  }
+});
+
+it.skipIf(process.platform === 'win32')('session lease asks agent-browser CLI to close leftover daemons on runner crash and before opening a new lease without signalling them', async () => {
+  const cli = await createFakeAgentBrowser();
+  const settings: EffectsSettings = {
+    ...SETTINGS,
+    browser: { agentBrowser: cli.executable, chrome: SETTINGS.browser!.chrome },
+  };
+  const writerSession = browserSessionName('writer');
+
+  // 1) Runner crashes mid-run after opening a setsid daemon: session finish sends CLI close and removes runtimeDir.
+  const killSpyCrash = vi.spyOn(process, 'kill');
+  const crashed = await open(['setsid-daemon', 'crash'], { runtimeBase: '/tmp', settings });
+  await start(crashed, 'c1', 'writer', BROWSER_RUN, browserDraft());
+  expect(await settled(crashed, 'c1')).toEqual({ error: expect.stringContaining('exited with code 3') });
+  const crashedLog = await events(crashed);
+  const crashedRunner = crashedLog.find(event => event.event === 'open')!.pid;
+  const entry = crashedLog.find(event => event.event === 'setsid-daemon')!;
+  const daemon1 = entry.daemonPid as number, chrome1 = entry.chromePid as number;
+  extraPids.push(daemon1, chrome1);
+  await vi.waitFor(async () => {
+    await expect(stat(path.join(crashed.runtimeRoot!, writerSession))).rejects.toThrow(/ENOENT/);
+  }, { timeout: 5_000 });
+  // Host only ever signalled the runner's own process group, never the daemon or Chrome.
+  expect(killSpyCrash.mock.calls.every(([pid]) => pid === -crashedRunner)).toBe(true);
+  killSpyCrash.mockRestore();
+  await vi.waitFor(() => expect(alive(daemon1)).toBe(false));
+  await vi.waitFor(() => expect(alive(chrome1)).toBe(false));
+  expect((await cli.invocations()).map(call => call.argv)).toEqual([
+    ['--session', writerSession, '--namespace', writerSession, 'close'],
+  ]);
+
+  // 2) Pre-existing leftover daemon before EffectSessions.#open(): closes it via CLI without signalling any process.
+  const left = await spawnKilledHostLeftover('writer', 'setsid-daemon', cli.executable);
+  expect(alive(left.daemonPid)).toBe(true);
+  expect(alive(left.chromePid)).toBe(true);
+
+  const layout = effectsLayout(left.root, '/tmp');
+  const freshSessions = new EffectSessions({
+    runner: { command: process.execPath, args: [FAKE_RUNNER, left.log] },
+    config: () => ({
+      backend: 'agent-browser', executable: cli.executable, chromeExecutable: SETTINGS.browser!.chrome,
+      session: left.session, profileDir: layout.profileDir('writer'),
+      stateDir: layout.browserStateDir('writer'), runtimeDir: layout.browserRuntimeDir('writer'),
+    }),
+    changed: () => {},
+    cleanupGraceMs: 2_000,
+  });
+  const killSpyOpen = vi.spyOn(process, 'kill');
+  try {
+    const outcome = await freshSessions.run({ kind: 'browser', botId: 'writer' }, {
+      runId: 'l2', signal: new AbortController().signal, action: BROWSER_RUN, draft: browserDraft() as never,
+    });
+    expect(outcome.kind).toBe('report');
+    expect(killSpyOpen).not.toHaveBeenCalled();
+    killSpyOpen.mockRestore();
+    await vi.waitFor(() => expect(alive(left.daemonPid)).toBe(false));
+    await vi.waitFor(() => expect(alive(left.chromePid)).toBe(false));
+    expect((await cli.invocations()).map(call => call.argv)).toEqual([
+      ['--session', writerSession, '--namespace', writerSession, 'close'],
+      ['--session', writerSession, '--namespace', writerSession, 'close'],
+    ]);
+  } finally {
+    killSpyOpen.mockRestore();
+    await freshSessions.close();
+  }
+});
+
+it.skipIf(process.platform === 'win32')('leftover cleanup sends close only for verified 0700 owned sessions and leaves foreign or unsafe dirs untouched', async () => {
+  const cli = await createFakeAgentBrowser();
+  const base = await mkdtemp(path.join('/tmp', 'fx-safe-'));
+  extraDirs.push(base);
+
+  // 1) Symlinked runtimeRoot and open-permission (0755) runtimeRoot are both refused without running close.
+  const target = path.join(base, 'target');
+  const link = path.join(base, 'link');
+  await mkdir(target, { mode: 0o700 });
+  await writeFile(path.join(target, 'keep'), 'safe');
+  await symlink(target, link);
+
+  const openRoot = path.join(base, 'open-root');
+  await mkdir(openRoot, { mode: 0o755 });
+  await chmod(openRoot, 0o755);
+  const openRootSession = browserSessionName('open-root-bot');
+  await mkdir(path.join(openRoot, openRootSession), { mode: 0o700 });
+  await writeFile(path.join(openRoot, openRootSession, 'keep'), 'safe');
+
+  // 2) Inside a verified 0700 runtimeRoot: foreign-named dir, symlinked session dir, and open-mode (0755) session dir
+  // with a real Unix socket all stay untouched; only a verified 0700 owned session gets `close` and removal.
+  const rtRoot = path.join(base, 'rt');
+  await mkdir(rtRoot, { mode: 0o700 });
+  await chmod(rtRoot, 0o700);
+
+  const foreignDir = path.join(rtRoot, 'not-a-session');
+  await mkdir(foreignDir, { mode: 0o700 });
+  await writeFile(path.join(foreignDir, 'keep'), 'foreign');
+
+  const symlinkSession = browserSessionName('symlink-bot');
+  const symlinkOutside = path.join(base, 'outside');
+  await mkdir(symlinkOutside, { mode: 0o700 });
+  await writeFile(path.join(symlinkOutside, 'keep'), 'outside');
+  await symlink(symlinkOutside, path.join(rtRoot, symlinkSession));
+
+  const unsafeSession = browserSessionName('unsafe-bot');
+  const unsafeDir = path.join(rtRoot, unsafeSession);
+  const unsafePaths = browserRuntimePaths(unsafeDir, unsafeSession);
+  await mkdir(unsafePaths.runDir, { recursive: true, mode: 0o700 });
+  await chmod(unsafeDir, 0o755);
+  await writeFile(path.join(unsafeDir, 'keep'), 'unsafe');
+  const unsafeServer = net.createServer();
+  await new Promise<void>(resolve => unsafeServer.listen(unsafePaths.socketPath, resolve));
+
+  const ownedSession = browserSessionName('owned-bot');
+  const ownedDir = path.join(rtRoot, ownedSession);
+  const ownedPaths = browserRuntimePaths(ownedDir, ownedSession);
+  await mkdir(ownedPaths.runDir, { recursive: true, mode: 0o700 });
+  await chmod(ownedDir, 0o700);
+  const ownedServer = net.createServer(conn => {
+    conn.once('data', () => {
+      conn.end(`${JSON.stringify({ id: 'cli-close', success: true })}\n`, () => {
+        ownedServer.close(() => { void rm(ownedPaths.socketPath, { force: true }); });
+      });
+    });
+  });
+  await new Promise<void>(resolve => ownedServer.listen(ownedPaths.socketPath, resolve));
+
+  const killSpy = vi.spyOn(process, 'kill');
+  try {
+    expect(await cleanupLeftoverBrowserSessions({ runtimeRoot: link, executable: cli.executable })).toEqual({ sessions: 0, closeSent: 0, removed: 0 });
+    expect(await cleanupLeftoverBrowserSessions({ runtimeRoot: openRoot, executable: cli.executable })).toEqual({ sessions: 0, closeSent: 0, removed: 0 });
+    expect(await cleanupLeftoverBrowserSessions({ runtimeRoot: rtRoot, executable: cli.executable, graceMs: 2_000 })).toEqual({
+      sessions: 2, closeSent: 1, removed: 1,
+    });
+    expect(killSpy).not.toHaveBeenCalled();
+    expect((await cli.invocations()).map(call => call.argv)).toEqual([
+      ['--session', ownedSession, '--namespace', ownedSession, 'close'],
+    ]);
+    await expect(stat(ownedDir)).rejects.toThrow(/ENOENT/);
+    expect(await readFile(path.join(target, 'keep'), 'utf8')).toBe('safe');
+    expect(await readFile(path.join(openRoot, openRootSession, 'keep'), 'utf8')).toBe('safe');
+    expect(await readFile(path.join(foreignDir, 'keep'), 'utf8')).toBe('foreign');
+    expect(await readFile(path.join(symlinkOutside, 'keep'), 'utf8')).toBe('outside');
+    expect(await readFile(path.join(unsafeDir, 'keep'), 'utf8')).toBe('unsafe');
+    expect((await stat(rtRoot)).isDirectory()).toBe(true);
+  } finally {
+    killSpy.mockRestore();
+    unsafeServer.close();
+    ownedServer.close();
+  }
+});
+
+it.skipIf(process.platform === 'win32')('drains in-flight pre-open browser cleanup before session end so a replacement lease cannot overlap it', async () => {
+  const cli = await createFakeAgentBrowser();
+  const root = await mkdtemp(path.join(os.tmpdir(), 'effects-overlap-'));
+  extraDirs.push(root);
+  const log = path.join(root, 'runner.log');
+  await writeFile(log, '');
+  const layout = effectsLayout(root, '/tmp');
+  extraDirs.push(layout.runtimeRoot!);
+  const session = browserSessionName('writer');
+  const runtimeDir = layout.browserRuntimeDir('writer');
+  const paths = browserRuntimePaths(runtimeDir, session);
+  ensurePrivateDir(runtimeDir, { parentToo: true });
+  await mkdir(paths.runDir, { recursive: true, mode: 0o700 });
+
+  // Fake leftover daemon socket: unlinks its socket on CLI `close`, then holds the CLI open until released so
+  // session 1 stays inside pre-open `cleanupBrowserSession` while session 1 is closed and a replacement opens.
+  let notifyCloseReceived!: () => void;
+  const closeReceived = new Promise<void>(resolve => { notifyCloseReceived = resolve; });
+  let releaseClose!: () => void;
+  const closeReleased = new Promise<void>(resolve => { releaseClose = resolve; });
+  let notifyCliClosed!: () => void;
+  const cliClosed = new Promise<void>(resolve => { notifyCliClosed = resolve; });
+  const leftoverServer = net.createServer(conn => {
+    conn.once('data', () => {
+      void (async () => {
+        await rm(paths.socketPath, { force: true });
+        notifyCloseReceived();
+        await closeReleased;
+        conn.once('close', () => notifyCliClosed());
+        conn.end(`${JSON.stringify({ id: 'cli-close', success: true })}\n`, () => {
+          leftoverServer.close();
+        });
+      })();
+    });
+  });
+  await new Promise<void>(resolve => leftoverServer.listen(paths.socketPath, resolve));
+
+  const sessions = new EffectSessions({
+    runner: { command: process.execPath, args: [FAKE_RUNNER, log, 'touch-runtime'] },
+    config: () => ({
+      backend: 'agent-browser', executable: cli.executable, chromeExecutable: SETTINGS.browser!.chrome,
+      session, profileDir: layout.profileDir('writer'),
+      stateDir: layout.browserStateDir('writer'), runtimeDir,
+    }),
+    changed: () => {},
+    cleanupGraceMs: 5_000,
+  });
+
+  try {
+    const run1 = sessions.run({ kind: 'browser', botId: 'writer' }, {
+      runId: 'r1', signal: new AbortController().signal, action: BROWSER_RUN, draft: browserDraft() as never,
+    });
+    await closeReceived;
+
+    let closeDone = false;
+    const closing = sessions.end({ kind: 'browser', botId: 'writer' }, 'The owner closed the session')
+      .then(() => { closeDone = true; });
+    const run2 = sessions.run({ kind: 'browser', botId: 'writer' }, {
+      runId: 'r2', signal: new AbortController().signal, action: BROWSER_RUN, draft: browserDraft() as never,
+    });
+
+    await Promise.race([run2, new Promise(resolve => setTimeout(resolve, 250))]);
+    const closeResolvedBeforeDrain = closeDone;
+    const openedBeforeDrain = (await readFile(log, 'utf8')).trim().length > 0;
+
+    releaseClose();
+    await cliClosed;
+    await closing;
+    expect(await run1).toEqual({ kind: 'not_run', message: 'The owner closed the session' });
+    expect((await run2).kind).toBe('report');
+    // Allow any stray background cleanup from session 1 to finish if it was not drained before session 2 opened.
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    const openEvents = (await readFile(log, 'utf8')).split('\n').filter(Boolean)
+      .map(line => JSON.parse(line) as Record<string, unknown>)
+      .filter(event => event.event === 'open');
+    expect(openEvents).toHaveLength(1);
+    expect(await readFile(path.join(runtimeDir, 't', 'marker'), 'utf8')).toBe(String(openEvents[0]!.pid));
+    expect(closeResolvedBeforeDrain).toBe(false);
+    expect(openedBeforeDrain).toBe(false);
+    expect(await cli.invocations()).toHaveLength(1);
+  } finally {
+    releaseClose();
+    leftoverServer.close();
+    await sessions.close();
+  }
 });

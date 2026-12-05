@@ -4,6 +4,8 @@
  * lines and ends the group; the session (`sessions.ts`) owns what each message means.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import { assignOwnedProcessToJob, type OwnedTreeJob } from '@byok-sdk/client/adapters';
+import { resolveSystemTool } from '@byok-sdk/core/system-tool';
 import { runnerToHostSchema, RUNNER_LINE_MAX_BYTES, type HostToRunner, type RunnerToHost } from '../../effects/protocol.ts';
 
 /** How the Host starts the runner: its own executable (and entry, in dev), then the runner's argv command. */
@@ -42,6 +44,10 @@ export interface RunnerProcessOptions {
   readonly lineMaxBytes?: number;
   readonly platform?: NodeJS.Platform;
   readonly env?: NodeJS.ProcessEnv;
+  /** Windows: SDK native asset root holding koffi.node (`resolveSdkHosting().daemon.nativeAssetRoot`). */
+  readonly nativeAssetRoot?: string;
+  /** Windows DI seam for the kill-on-close Job Object; defaults to `@byok-sdk/client/adapters`'s `assignOwnedProcessToJob`. */
+  readonly jobObject?: { assign(pid: number): Promise<OwnedTreeJob> };
 }
 
 const NEWLINE = 0x0a;
@@ -72,18 +78,27 @@ function lineReader(max: number, line: (text: string) => void, overflow: () => v
 
 /**
  * A spawned runner. On POSIX it leads its own process group (`detached`), so {@link kill} ends the runner and every
- * backend process it started, the agent-browser daemon and Chrome included, which outlive their MCP client (ADR-058 D5,
- * research P1). On Windows {@link kill} ends the process tree with `taskkill /T /F`; a Job Object would also hold
- * processes that left the tree, but it needs native code and is a follow-up.
+ * backend process still in that group (ADR-058 D5). On Windows {@link adopt} places the runner in its own
+ * `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` Job Object (`@byok-sdk/client/adapters`'s `assignOwnedProcessToJob`) before `open` is
+ * sent, so every backend process it starts (detached daemons and Chrome included) joins the job and dies when
+ * {@link kill} closes the job handle or when the Host itself exits.
  */
 export class RunnerProcess {
   readonly #child: ChildProcess;
   readonly #platform: NodeJS.Platform;
+  readonly #nativeAssetRoot: string | undefined;
+  readonly #jobObject: { assign(pid: number): Promise<OwnedTreeJob> } | undefined;
   readonly exited: Promise<void>;
   #alive = true;
+  #killed = false;
+  #job: OwnedTreeJob | undefined;
+  #jobReleased = false;
+  #adopting: Promise<void> | undefined;
 
   constructor(command: RunnerCommand, options: RunnerProcessOptions) {
     this.#platform = options.platform ?? process.platform;
+    this.#nativeAssetRoot = options.nativeAssetRoot;
+    this.#jobObject = options.jobObject;
     const child = spawn(command.command, [...command.args], {
       stdio: ['pipe', 'pipe', 'inherit'], detached: this.#platform !== 'win32', windowsHide: true,
       env: options.env ?? runnerEnvironment(process.env, this.#platform),
@@ -128,21 +143,61 @@ export class RunnerProcess {
   get alive(): boolean { return this.#alive; }
   get pid(): number | undefined { return this.#child.pid; }
 
+  /**
+   * Windows: assigns the runner to its own kill-on-close Job Object before `open` is sent, so every backend process it
+   * spawns joins the job. Fails closed if assignment fails. POSIX uses its own process group (`detached`) and never
+   * touches native bindings.
+   */
+  async adopt(): Promise<void> {
+    if (this.#platform !== 'win32') return;
+    if (this.#job !== undefined || this.#jobReleased) return;
+    if (this.#adopting !== undefined) return this.#adopting;
+    const pid = this.#child.pid;
+    if (pid === undefined || this.#killed || !this.#alive) return;
+    const assign = this.#jobObject
+      ? this.#jobObject.assign(pid)
+      : assignOwnedProcessToJob(pid, this.#nativeAssetRoot === undefined ? undefined : { nativeAssetRoot: this.#nativeAssetRoot });
+    const pending = assign.then(job => {
+      if (this.#killed) {
+        this.#jobReleased = true;
+        job.release();
+        return;
+      }
+      this.#job = job;
+    });
+    this.#adopting = pending;
+    try {
+      await pending;
+    } finally {
+      if (this.#adopting === pending) this.#adopting = undefined;
+    }
+  }
+
   send(message: HostToRunner): void {
     if (this.#alive && this.#child.stdin!.writable) this.#child.stdin!.write(`${JSON.stringify(message)}\n`);
   }
 
-  /** Ends the runner and its whole group or tree. Safe to call after it exited: a POSIX group may outlive its leader. */
+  /**
+   * Ends the runner and its whole group or Job Object. Safe to call after the runner exited: a POSIX group or Windows
+   * Job Object may still hold backend processes after the runner itself left.
+   */
   async kill(): Promise<void> {
+    this.#killed = true;
     const pid = this.#child.pid;
-    if (pid === undefined) return;
+    if (pid === undefined) {
+      await this.exited;
+      return;
+    }
     if (this.#platform === 'win32') {
-      if (!this.#alive) return;
-      await new Promise<void>(resolve => {
-        const killer = spawn('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true });
-        killer.once('error', () => resolve());
-        killer.once('exit', () => resolve());
-      });
+      await this.#adopting?.catch(() => undefined);
+      if (this.#job !== undefined) {
+        const job = this.#job;
+        this.#job = undefined;
+        this.#jobReleased = true;
+        job.release();
+      } else if (!this.#jobReleased && this.#alive) {
+        await this.#killWin32Unassigned(pid);
+      }
     } else {
       try {
         process.kill(-pid, 'SIGKILL');
@@ -151,5 +206,28 @@ export class RunnerProcess {
       }
     }
     await this.exited;
+  }
+
+  /** Fallback only when `kill` runs without a Job Object (e.g. `adopt` failed before `open` was sent). */
+  async #killWin32Unassigned(pid: number): Promise<void> {
+    if (process.platform !== 'win32') {
+      try { this.#child.kill('SIGKILL'); } catch {}
+      return;
+    }
+    let taskkill: string;
+    try {
+      taskkill = resolveSystemTool('taskkill');
+    } catch {
+      try { this.#child.kill('SIGKILL'); } catch {}
+      return;
+    }
+    await new Promise<void>(resolve => {
+      const killer = spawn(taskkill, ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true });
+      killer.once('error', () => {
+        try { this.#child.kill('SIGKILL'); } catch {}
+        resolve();
+      });
+      killer.once('exit', () => resolve());
+    });
   }
 }
