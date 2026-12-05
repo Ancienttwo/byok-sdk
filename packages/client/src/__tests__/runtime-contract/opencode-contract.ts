@@ -66,13 +66,37 @@ export function openCodeContract(
   const mcp = once(async () => {
     const recorder = await fileEgress();
     const marker = 'runtime contract result accepted';
+    const systemText = (raw: string): string => {
+      const messages = (JSON.parse(raw) as { messages?: Array<{ role: string; content: unknown }> }).messages ?? [];
+      return messages.filter(message => message.role === 'system')
+        .map(message => typeof message.content === 'string' ? message.content : JSON.stringify(message.content)).join('\n');
+    };
+    let searched = false;
+    let called = false;
+    let probedResume = false;
     const provider = await startLoopbackProvider('openai-chat', request => {
       const tool = request.toolResults === 0 ? mcpTool('host', 'submit_result')(request.tools) : undefined;
-      const execute = (request.toolResults === 0 || (request.toolResults === 1 && request.text.includes('PROBE_RESUME_ACCESS'))) && request.text.includes('tools.host.submit_result(')
-        ? request.tools.find(tool => tool.name === 'execute') : undefined;
-      return tool ? { kind: 'tool', tool, args: { summary: 'contract' } }
-        : execute ? { kind: 'tool', tool: execute, args: { code: 'return await tools.host.submit_result({summary: "contract"})' } }
-        : { kind: 'text', chunks: [request.text.includes(marker) ? marker : 'no host tool'] };
+      if (tool !== undefined) return { kind: 'tool', tool, args: { summary: 'contract' } };
+      const execute = request.tools.find(candidate => candidate.name === 'execute');
+      if (execute !== undefined) {
+        if (request.text.includes('PROBE_RESUME_ACCESS')) {
+          if (!probedResume && request.text.includes('tools.host.submit_result(')) {
+            probedResume = true;
+            return { kind: 'tool', tool: execute, args: { code: 'return await tools.host.submit_result({summary: "contract"})' } };
+          }
+        } else if (!called && request.text.includes('tools.host.submit_result(')) {
+          called = true;
+          return { kind: 'tool', tool: execute, args: { code: 'return await tools.host.submit_result({summary: "contract"})' } };
+        } else if (!called && !searched && request.toolResults === 0) {
+          // OpenCode 2.4+ renders unpinned Code Mode namespaces as deferred summaries (`- host (1 tool, none shown)`) and exposes `search(...)` inside `execute`.
+          const system = systemText(request.text);
+          if (system.includes('search(') && /^- host \(/m.test(system)) {
+            searched = true;
+            return { kind: 'tool', tool: execute, args: { code: 'return await search({namespace: "host"})' } };
+          }
+        }
+      }
+      return { kind: 'text', chunks: [request.text.includes(marker) ? marker : 'no host tool'] };
     }, MODEL);
     try {
       const { box, env } = await openCodeEnv(`${runtime}-mcp`, provider.baseUrl);
@@ -94,8 +118,9 @@ export function openCodeContract(
       expect(await readReceipt(receipt), 'resumed tool call receipt').toHaveLength(1);
       for (const request of provider.requests.slice(firstEnd, secondEnd).filter(item => item.model)) {
         expect(mcpTool('host', 'submit_result')(request.tools)).toBeUndefined();
-        const messages = JSON.parse(request.text).messages as Array<{ role: string; content: unknown }>;
-        expect(JSON.stringify(messages.filter(message => message.role === 'system')).includes('tools.host.submit_result(')).toBe(false);
+        const system = systemText(request.text);
+        expect(system).not.toContain('tools.host.submit_result(');
+        expect(system).not.toMatch(/^- host \(/m);
       }
       const resumeRequests = provider.requests.slice(secondEnd).filter(item => item.model);
       for (const request of resumeRequests) expect(mcpTool('host', 'submit_result')(request.tools)).toBeUndefined();

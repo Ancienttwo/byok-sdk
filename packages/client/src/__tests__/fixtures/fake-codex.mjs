@@ -182,6 +182,11 @@ async function runTurn(id, input) {
     const reply = await (await persistentMcp).call('echo', { text: 'after abort' });
     notify('item/completed', { threadId, turnId: id, item: { id: 'mcp-after-abort', type: 'mcpToolCall', server: 'host', tool: 'echo', result: reply.result, status: reply.error ? 'failed' : 'completed' } });
   }
+  if (process.env.FAKE_CODEX_PLAN_UPDATES) {
+    for (const update of JSON.parse(process.env.FAKE_CODEX_PLAN_UPDATES)) {
+      notify('turn/plan/updated', { threadId, turnId: id, ...update });
+    }
+  }
   notify('item/started', {
     threadId,
     turnId: id,

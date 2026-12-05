@@ -711,7 +711,7 @@ describe('Codex persistent app-server adapter', () => {
       return spawn(command, args, options);
     }) as typeof spawn });
     const result = open(a, { ...task, target: SUBSCRIPTION_TARGET }, resources);
-    const executionArgs = ['app-server', '-c', 'sandbox_mode="danger-full-access"', '--listen', 'stdio://'];
+    const executionArgs = ['app-server', '-c', 'sandbox_mode="danger-full-access"', '-c', 'tools.update_plan.enabled=true', '--listen', 'stdio://'];
     if (accountType === 'chatgpt') {
       await turn(await result);
       expect(launches).toHaveLength(2);
@@ -1161,6 +1161,98 @@ describe('Codex persistent app-server adapter', () => {
     const s = await open(adapter(), task, resources);
     await turn(s);
   });
+  it('projects turn/plan/updated notifications as update_plan tool_use/tool_result pairs (#2763)', async () => {
+    const resources = await ctx({
+      FAKE_CODEX_PLAN_UPDATES: JSON.stringify([
+        {
+          explanation: 'Break down the fix',
+          plan: [
+            { step: 'Read adapter', status: 'completed' },
+            { step: 'Project update_plan', status: 'inProgress' },
+            { step: 'Verify tests', status: 'pending' },
+          ],
+        },
+        { turnId: 'stale-turn', explanation: null, plan: [{ step: 'Stale', status: 'completed' }] },
+        { threadId: 'child-thread', turnId: 'child-turn', explanation: null, plan: [{ step: 'Child', status: 'completed' }] },
+        {
+          explanation: null,
+          plan: [
+            { step: 'Read adapter', status: 'completed' },
+            { step: 'Project update_plan', status: 'completed' },
+            { step: 'Verify tests', status: 'completed' },
+          ],
+        },
+      ]),
+    });
+    const s = await open(adapter(), task, resources);
+    const events = await turn(s);
+    const planEvents = events.filter((event) => (event.type === 'tool_use' || event.type === 'tool_result') && event.tool === 'update_plan');
+    expect(planEvents).toEqual([
+      {
+        type: 'tool_use',
+        tool: 'update_plan',
+        toolCallId: expect.stringMatching(/^codex:update_plan:\d+$/),
+        input: {
+          explanation: 'Break down the fix',
+          plan: [
+            { step: 'Read adapter', status: 'completed' },
+            { step: 'Project update_plan', status: 'in_progress' },
+            { step: 'Verify tests', status: 'pending' },
+          ],
+        },
+      },
+      {
+        type: 'tool_result',
+        tool: 'update_plan',
+        toolCallId: expect.stringMatching(/^codex:update_plan:\d+$/),
+        isError: false,
+        output: { status: 'completed' },
+      },
+      {
+        type: 'tool_use',
+        tool: 'update_plan',
+        toolCallId: expect.stringMatching(/^codex:update_plan:\d+$/),
+        input: {
+          plan: [
+            { step: 'Read adapter', status: 'completed' },
+            { step: 'Project update_plan', status: 'completed' },
+            { step: 'Verify tests', status: 'completed' },
+          ],
+        },
+      },
+      {
+        type: 'tool_result',
+        tool: 'update_plan',
+        toolCallId: expect.stringMatching(/^codex:update_plan:\d+$/),
+        isError: false,
+        output: { status: 'completed' },
+      },
+    ]);
+    const [u1, r1, u2, r2] = planEvents as Array<Extract<AgentEvent, { type: 'tool_use' | 'tool_result' }>>;
+    expect(u1!.toolCallId).toBe(r1!.toolCallId);
+    expect(u2!.toolCallId).toBe(r2!.toolCallId);
+    expect(u1!.toolCallId).not.toBe(u2!.toolCallId);
+  });
+  it.each(['danger-full-access', 'inherit'] as const)('enables tools.update_plan.enabled=true in app-server launch args with sandbox=%s (#2763)', async sandbox => {
+    const launches: string[][] = [];
+    const a = adapter({
+      sandbox,
+      spawnFn: ((command: string, args: string[], options: Parameters<typeof spawn>[2]) => {
+        launches.push([...args]);
+        return spawn(command, args, options);
+      }) as typeof spawn,
+    });
+    const s = await open(a, task);
+    await turn(s);
+    expect(launches).toHaveLength(1);
+    const args = launches[0]!;
+    const listenIndex = args.indexOf('--listen');
+    const overrideIndex = args.indexOf('tools.update_plan.enabled=true');
+    expect(listenIndex).toBeGreaterThan(0);
+    expect(overrideIndex).toBeGreaterThan(0);
+    expect(overrideIndex).toBeLessThan(listenIndex);
+    expect(args[overrideIndex - 1]).toBe('-c');
+  });
 });
 
 describe('CodexAdapter agentUserMcpServers (#935)', () => {
@@ -1293,7 +1385,7 @@ describe('CodexAdapter agentUserContext (#1565)', () => {
     }
     expect(launches[0]?.cwd).toBe(resources.workspaceDir);
     expect(launches[0]?.args).toEqual(expect.arrayContaining([
-      'sandbox_mode="read-only"', 'project_root_markers=[".byok"]', 'features.plugins=false', 'features.memories=false',
+      'sandbox_mode="read-only"', 'project_root_markers=[".byok"]', 'features.plugins=false', 'features.memories=false', 'tools.update_plan.enabled=true',
     ]));
     expect(launches[0]?.env?.CODEX_HOME).toMatch(/codex-home$/u);
     expect(launches[0]?.env?.OPENAI_API_KEY).toBeUndefined();
