@@ -99,7 +99,7 @@ export function TabsTrigger(props: TabsTriggerProps) {
       onPress={() => tabs.select(props.value)}
       class={cn(
         "flex-row items-center justify-center gap-1.5 rounded-md px-2 disabled:opacity-50",
-        variant() === "chips" ? "h-8 px-2.5 hover:bg-accent" : variant() === "line" ? "h-full px-2" : "h-full flex-1",
+        variant() === "chips" ? "h-8 gap-1 px-2 hover:bg-accent" : variant() === "line" ? "h-full px-2" : "h-full flex-1",
         motion.color,
         focusRing,
       )}

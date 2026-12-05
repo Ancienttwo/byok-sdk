@@ -28,7 +28,7 @@ import { ThreadList } from "../threads/ThreadList.tsx";
 import { ColumnHeader } from "./ColumnHeader.tsx";
 import { InspectorHideButton } from "./InspectorToggle.tsx";
 import { inspectorWide, toggleInspectorWide } from "./paneWidths.ts";
-import { Badge, Button, Icon, type IconName, Separator, Tabs, TabsList, TabsTrigger } from "../../ui/index.ts";
+import { Badge, Button, Icon, Separator, Tabs, TabsList, TabsTrigger } from "../../ui/index.ts";
 
 /**
  * The right panel (DESIGN.md §16, §23): Threads, Profile and Preview of the selected Bot, its tab bar always shown.
@@ -123,7 +123,6 @@ function ThreadsTab(props: { botId: string; archived: boolean }) {
   );
 }
 
-const TAB_ICONS: Readonly<Record<InspectorTab, IconName>> = { threads: "messages-square", profile: "circle-user-round", preview: "app-window" };
 
 /** The selected Bot's threads that wait on the owner: they need you, or are ready for review. */
 function threadsWaiting(): number {
@@ -155,10 +154,9 @@ function InspectorTabButton(props: { tab: InspectorTab; index: number }) {
         node = next;
       }}
     >
-      <Icon name={TAB_ICONS[props.tab]} />
       {t(`shell.tab.${props.tab}`)}
       <If when={props.tab === "threads" && threadsWaiting() > 0}>
-        <Badge>{String(threadsWaiting())}</Badge>
+        <Badge variant="secondary" class="self-center">{String(threadsWaiting())}</Badge>
       </If>
     </TabsTrigger>
   );

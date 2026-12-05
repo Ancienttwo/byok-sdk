@@ -184,29 +184,33 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
           >
             <ItemMedia><Avatar name={bot().name} accessibilityLabel="" /></ItemMedia>
             <ItemContent class="gap-0.5">
-              <ItemTitle>{bot().name}</ItemTitle>
-              <If when={botPreviewText(bot())}>
-                <ItemDescription>
-                  <If when={rowGlyph(bot())}>
-                    {(glyph) => (
-                      <View testID={`conv-bot-${bot().id}-state`} accessible accessibilityLabel={glyph().label}>
-                        <Text class={`text-xs font-semibold ${glyph().tone}`}>{glyph().symbol}</Text>
-                      </View>
-                    )}
-                  </If>
-                  {botPreviewText(bot())}
-                </ItemDescription>
-              </If>
-            </ItemContent>
-            <ItemActions>
-              <View class="items-end gap-0.5">
+              <View class="flex-row items-center gap-2">
+                <View class="min-w-0 flex-1">
+                  <ItemTitle>{bot().name}</ItemTitle>
+                </View>
                 <If when={botPreviewTime(bot())}>
                   {(time) => (
-                    <Text testID={`conv-bot-${bot().id}-time`} class="text-xs text-muted-foreground">
+                    <Text testID={`conv-bot-${bot().id}-time`} class="shrink-0 text-xs text-muted-foreground">
                       {time()}
                     </Text>
                   )}
                 </If>
+              </View>
+              <View class="flex-row items-center gap-2">
+                <View class="min-w-0 flex-1">
+                  <If when={botPreviewText(bot())}>
+                    <ItemDescription class="line-clamp-1 text-xs">
+                      <If when={rowGlyph(bot())}>
+                        {(glyph) => (
+                          <View testID={`conv-bot-${bot().id}-state`} accessible accessibilityLabel={glyph().label}>
+                            <Text class={`text-xs font-semibold ${glyph().tone}`}>{glyph().symbol}</Text>
+                          </View>
+                        )}
+                      </If>
+                      {botPreviewText(bot())}
+                    </ItemDescription>
+                  </If>
+                </View>
                 <If when={bot().pendingApprovals > 0}>
                   <Badge
                     testID={`conv-bot-${bot().id}-approvals`}
@@ -218,7 +222,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
                   </Badge>
                 </If>
               </View>
-            </ItemActions>
+            </ItemContent>
           </Item>
         )}
       </List>

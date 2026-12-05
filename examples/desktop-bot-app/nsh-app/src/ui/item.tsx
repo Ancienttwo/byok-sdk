@@ -83,11 +83,11 @@ export function ItemTitle(props: { children?: JSX.Element }) {
   );
 }
 
-/** The row's description: at most two lines, cut with an ellipsis. */
-export function ItemDescription(props: { children?: JSX.Element }) {
+/** The row's description: at most two lines, cut with an ellipsis. `class` styles its text (`line-clamp-1` for one line). */
+export function ItemDescription(props: { class?: string; children?: JSX.Element }) {
   return (
     <View class="min-w-0 flex-row items-start gap-1">
-      {renderContent(props.children, "min-w-0 flex-1 line-clamp-2 text-sm text-muted-foreground")}
+      {renderContent(props.children, cn("min-w-0 flex-1 line-clamp-2 text-sm text-muted-foreground", props.class))}
     </View>
   );
 }
