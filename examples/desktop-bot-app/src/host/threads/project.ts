@@ -5,7 +5,7 @@
  * that are not a status: the thread's time, the delegating Bot, the thread it was opened from, and the pending tool
  * approvals of its running work.
  */
-import { botRoutines, threadFacts, type CollaborationState, type Thread, type Turn } from '@byok-sdk/bot-collaboration/host-kit';
+import { botRoutines, threadFacts, type CollaborationState, type Thread, type Turn, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
 import { delegationThreadId, threadStatus, type ThreadStatusReason } from '@byok-sdk/bot-collaboration/rules';
 import type { LedgerState } from '@byok-sdk/server/execution-core';
 import type { BotRow, TurnRecord } from '../store/types.ts';
@@ -40,8 +40,8 @@ export type ThreadReason =
   | { readonly kind: 'delegation'; readonly botId: string; readonly threadId: string; readonly count: number }
   /** A routine thread's next run, epoch ms. */
   | { readonly kind: 'scheduled'; readonly nextRunAt: number }
-  /** A watch thread with nothing else to show (ADR-059 D7): paused or active, and its last check, epoch ms. */
-  | { readonly kind: 'watch'; readonly state: 'active' | 'paused'; readonly lastCheckedAt?: number };
+  /** A watch thread with nothing else to show (ADR-059 D7): K8's state, health and check times. */
+  | Extract<ThreadStatusReason, { kind: 'watch' }>;
 
 /** One thread as the board, the Threads tab, a thread's header and a thread card show it. */
 export interface ThreadSummary {
@@ -107,6 +107,7 @@ export interface ThreadSources {
   readonly state: CollaborationState;
   /** The owner principal whose last viewed position decides `ready_for_review`. */
   readonly viewer: string;
+  readonly watches?: WatchFacts;
   /** The store's Turn records of each Bot, in transcript order. */
   readonly records: ReadonlyMap<string, readonly TurnRecord[]>;
   /** The latest transcript time of each thread, epoch ms. */
@@ -150,7 +151,7 @@ export class ThreadIndex {
       if (turn.conclusion !== undefined || turn.threadId === undefined) continue;
       approvals.set(turn.threadId, (approvals.get(turn.threadId) ?? 0) + (sources.approvals.get(turn.id) ?? 0));
     }
-    const statuses = new Map(threads.map(thread => [thread.id, threadStatus(thread, threadFacts(ledger, thread.id, sources.viewer, routines))] as const));
+    const statuses = new Map(threads.map(thread => [thread.id, threadStatus(thread, threadFacts(ledger, thread.id, sources.viewer, routines, sources.watches))] as const));
     const titleOf = (id: string | undefined): string | null => {
       const thread = id === undefined ? undefined : state.threads[id];
       return thread === undefined ? null : display(thread);
@@ -194,7 +195,7 @@ export class ThreadIndex {
           : { kind: 'delegation', botId: first.toBotId, threadId: delegationThreadId(first.id), count: reason.delegationIds.length };
       }
       case 'scheduled': return { kind: 'scheduled', nextRunAt: reason.nextRunAt };
-      case 'watch': return { kind: 'watch', state: reason.state, ...(reason.lastCheckedAt === undefined ? {} : { lastCheckedAt: reason.lastCheckedAt }) };
+      case 'watch': return reason;
       case 'action': {
         const activity = this.#sources.cardActivity(reason.cardId);
         return activity === undefined ? undefined : { kind: 'action', ...activity };
