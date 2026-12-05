@@ -777,8 +777,11 @@ fn labels(frame: Memo<Frame>, class: Prop<Option<SharedString>>) -> impl IntoEle
             let clear = |y: f32| last.is_none_or(|l| (y - l).abs() >= 14.0);
             let mut out: Vec<Label> = panes
                 .flat_map(|pane| {
+                    // A label that would cross its pane's edge would run into the next pane's labels.
+                    let (top, bottom) = (pane.rect.y, pane.rect.y + pane.rect.height);
                     pane.ticks
                         .iter()
+                        .filter(move |t| t.y - 7.0 >= top && t.y + 7.0 <= bottom)
                         .filter(|t| clear(t.y))
                         .map(move |t| Label {
                             x,
