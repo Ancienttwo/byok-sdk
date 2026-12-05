@@ -7,4 +7,3 @@ export * from "./link-text.tsx";
 export * from "./markdown-view.tsx";
 export * from "./price.ts";
 export * from "./window-title-bar.tsx";
-export * from "./working-dots.tsx";

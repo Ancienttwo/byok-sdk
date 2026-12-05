@@ -101,6 +101,14 @@ function statusPairs(scheme: "light" | "dark"): readonly Pair[] {
 const MARK_PAIRS: readonly Pair[] = [
   ["ai-narrative-rule", "ai-narrative"],
   ["ai-narrative-rule", "card"],
+  // Thread status marks (Threads tab): icons and the unread dot, on the panel and on a selected row.
+  ["status-review", "background"],
+  ["status-attention", "background"],
+  ["status-working", "background"],
+  ["status-unread", "background"],
+  ["status-review", "accent"],
+  ["status-attention", "accent"],
+  ["status-unread", "accent"],
 ];
 
 /**

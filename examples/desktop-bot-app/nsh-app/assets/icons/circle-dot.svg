@@ -1,6 +1,6 @@
 <!-- @license lucide-static v1.88.0 - ISC -->
 <svg
-  class="lucide lucide-circle-user-round"
+  class="lucide lucide-circle-dot"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
   height="24"
@@ -11,7 +11,6 @@
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <path d="M17.925 20.056a6 6 0 0 0-11.851.001" />
-  <circle cx="12" cy="11" r="4" />
+  <circle cx="12" cy="12" r="1" />
   <circle cx="12" cy="12" r="10" />
 </svg>

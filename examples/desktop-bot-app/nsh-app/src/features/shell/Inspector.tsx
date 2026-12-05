@@ -23,7 +23,6 @@ import { BotResourcesSection } from "./BotResources.tsx";
 import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
 import { EffectPreview } from "../effects/EffectPreview.tsx";
 import { ArtifactCarousel, LibrarySection } from "../threads/Artifacts.tsx";
-import { NewThread } from "../threads/NewThread.tsx";
 import { ThreadList } from "../threads/ThreadList.tsx";
 import { ColumnHeader } from "./ColumnHeader.tsx";
 import { InspectorHideButton } from "./InspectorToggle.tsx";
@@ -75,7 +74,7 @@ export function Inspector() {
             {(bot) => (
               <View class="gap-4">
                 <If when={inspector() === "threads"}>
-                  <ThreadsTab botId={bot().id} archived={bot().archived} />
+                  <ThreadsTab botId={bot().id} />
                 </If>
                 <If when={inspector() === "profile"}>
                   <ProfileTab bot={bot()} />
@@ -102,16 +101,15 @@ function PreviewTab() {
 }
 
 /**
- * Threads: the shown thread's artifacts (DESIGN.md §29), New thread, then the Bot's groups as on All, without the Bot's
- * name; the thread shown in the centre is selected.
+ * Threads: task status only (DESIGN.md §23). The shown thread's artifacts (§29), then the Bot's groups as on All,
+ * without the Bot's name; the thread shown in the centre is selected. New thread lives in the conversation header.
  */
-function ThreadsTab(props: { botId: string; archived: boolean }) {
+function ThreadsTab(props: { botId: string }) {
   const groups = () => selectedBotThreads()?.groups ?? [];
   const current = () => selectedThread()?.threadId ?? null;
   return (
-    <View class="gap-3">
+    <View class="gap-4">
       <If when={selectedThread()}>{(thread) => <ArtifactCarousel thread={thread()} />}</If>
-      <NewThread botId={props.botId} archived={props.archived} />
       <ThreadList
         testID="inspector-threads"
         groups={groups()}

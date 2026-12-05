@@ -145,11 +145,20 @@ export function formatListTime(at: number, now: number = Date.now()): string {
   return new Intl.DateTimeFormat(formattingLocale(), options).format(new Date(at));
 }
 
+/** How long ago, as a thread row writes it (the Claude app's "now", "12m", "10h", "3d"), in the app's language. */
+export function formatAgo(at: number, now: number = Date.now()): string {
+  const minutes = Math.floor(Math.max(0, now - at) / 60_000);
+  if (minutes < 1) return t("time.now");
+  if (minutes < 60) return durationPart(minutes, "minute");
+  if (minutes < 24 * 60) return durationPart(Math.floor(minutes / 60), "hour");
+  return durationPart(Math.floor(minutes / (24 * 60)), "day");
+}
+
 export function formatDate(value: number | string): string {
   return new Intl.DateTimeFormat(formattingLocale(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
 
-const durationPart = (value: number, unit: "hour" | "minute" | "second") =>
+const durationPart = (value: number, unit: "day" | "hour" | "minute" | "second") =>
   formatNumber(value, { style: "unit", unit, unitDisplay: "narrow" });
 
 /** A running task's elapsed time (#2697): `42s`, `3m 5s`, `1h 2m`, in the app's language. */

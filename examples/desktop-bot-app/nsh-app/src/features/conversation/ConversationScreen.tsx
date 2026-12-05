@@ -21,6 +21,7 @@ import {
   reopenThread,
   reloadBoardView,
   requestArchiveSelectedBot,
+  requestNewThread,
   selectedBot,
   selectedBotActionable,
   selectedBotEditable,
@@ -31,7 +32,7 @@ import {
 } from "../../store.ts";
 import type { BotView, ThreadView } from "../../../../src/host/conversation/view.ts";
 import { ProgressCount, StatusGlyph } from "../threads/StatusGlyph.tsx";
-import { progressLabel, progressText, STATUS_GLYPHS, statusLine, statusText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
+import { progressLabel, progressText, statusLine, statusText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
 import type { MentionTarget } from "../threads/mention.ts";
 import { createCommand } from "./command.ts";
 import { Composer } from "./Composer.tsx";
@@ -39,9 +40,9 @@ import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
 import { ProfileEditor } from "./ProfileEditor.tsx";
 import { Transcript } from "./Transcript.tsx";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
+import { NewThreadDialog } from "../threads/NewThread.tsx";
 import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
 import { Badge, Button, DropdownMenu, DropdownMenuItem, DropdownMenuSeparator, Icon, Spinner, cn, focusRing, motion } from "../../ui/index.ts";
-import { WorkingDots } from "../../components/index.ts";
 
 /**
  * The centre pane (DESIGN.md §16, §23): the selected Bot's header (name, agent, activity pill, More, inspector toggle),
@@ -253,6 +254,17 @@ function ConversationHeader() {
           </View>
         </View>
         <View class="flex-row items-center gap-1">
+          <Button
+            variant="ghost"
+            testID="thread-new-start"
+            size="icon-sm"
+            accessibilityLabel={t("threads.new")}
+            disabled={!selectedBotActionable() || !hostReady()}
+            onPress={requestNewThread}
+          >
+            <Icon name="square-pen" />
+          </Button>
+          <If when={selectedBot()}>{(bot) => <NewThreadDialog botId={bot().id} />}</If>
           <DropdownMenu
             testID="conv-more-menu"
             trigger={
@@ -330,7 +342,6 @@ function ConversationHeader() {
  * reads a change out politely.
  */
 function ActivityPill(props: { bot: BotView; activity: NonNullable<BotView["activity"]> }) {
-  const glyph = () => STATUS_GLYPHS[props.activity.status];
   const progress = () => props.activity.progress;
   const label = () => [`${statusText(props.activity.status)} · ${threadName(props.activity)}`,
     ...(progress() === undefined ? [] : [progressText(progress()!)])].join(" · ");
@@ -351,7 +362,7 @@ function ActivityPill(props: { bot: BotView; activity: NonNullable<BotView["acti
         variant={props.activity.status === "needs_you" ? "warning" : "secondary"}
         accessibilityLabel={spoken()}
       >
-        {props.activity.status === "working" ? <WorkingDots testID="conv-activity-working" fallback={glyph().symbol} /> : glyph().symbol}
+        <StatusGlyph status={props.activity.status} testID="conv-activity-working" />
         {label()}
       </Badge>
     </View>

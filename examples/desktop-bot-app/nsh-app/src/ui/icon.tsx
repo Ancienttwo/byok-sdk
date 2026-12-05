@@ -1,6 +1,5 @@
 import { Image, type ImageAsset } from "nsh";
 import { cn, Foreground } from "./utils.tsx";
-import appWindowSvg from "../../assets/icons/app-window.svg";
 import archiveSvg from "../../assets/icons/archive.svg";
 import arrowUpSvg from "../../assets/icons/arrow-up.svg";
 import boldSvg from "../../assets/icons/bold.svg";
@@ -10,7 +9,9 @@ import chevronLeftSvg from "../../assets/icons/chevron-left.svg";
 import chevronRightSvg from "../../assets/icons/chevron-right.svg";
 import circleAlertSvg from "../../assets/icons/circle-alert.svg";
 import circleCheckSvg from "../../assets/icons/circle-check.svg";
-import circleUserRoundSvg from "../../assets/icons/circle-user-round.svg";
+import circleDashedSvg from "../../assets/icons/circle-dashed.svg";
+import circleDotSvg from "../../assets/icons/circle-dot.svg";
+import circlePauseSvg from "../../assets/icons/circle-pause.svg";
 import circleXSvg from "../../assets/icons/circle-x.svg";
 import copySvg from "../../assets/icons/copy.svg";
 import ellipsisSvg from "../../assets/icons/ellipsis.svg";
@@ -24,11 +25,11 @@ import italicSvg from "../../assets/icons/italic.svg";
 import keyRoundSvg from "../../assets/icons/key-round.svg";
 import layoutDashboardSvg from "../../assets/icons/layout-dashboard.svg";
 import layoutGridSvg from "../../assets/icons/layout-grid.svg";
+import listChecksSvg from "../../assets/icons/list-checks.svg";
 import loaderCircleSvg from "../../assets/icons/loader-circle.svg";
 import maximize2Svg from "../../assets/icons/maximize-2.svg";
 import menuSvg from "../../assets/icons/menu.svg";
 import messageSquareSvg from "../../assets/icons/message-square.svg";
-import messagesSquareSvg from "../../assets/icons/messages-square.svg";
 import minimize2Svg from "../../assets/icons/minimize-2.svg";
 import minusSvg from "../../assets/icons/minus.svg";
 import monitorSvg from "../../assets/icons/monitor.svg";
@@ -43,6 +44,7 @@ import searchSvg from "../../assets/icons/search.svg";
 import settingsSvg from "../../assets/icons/settings.svg";
 import smilePlusSvg from "../../assets/icons/smile-plus.svg";
 import squareSvg from "../../assets/icons/square.svg";
+import squarePenSvg from "../../assets/icons/square-pen.svg";
 import sunSvg from "../../assets/icons/sun.svg";
 import trash2Svg from "../../assets/icons/trash-2.svg";
 import triangleAlertSvg from "../../assets/icons/triangle-alert.svg";
@@ -53,7 +55,6 @@ import xSvg from "../../assets/icons/x.svg";
  * `scripts/sync-icons.mjs`), by their Lucide names. To add one, copy its SVG from `lucide-static/icons` and list it here.
  */
 export type IconName =
-  | "app-window"
   | "archive"
   | "arrow-up"
   | "bold"
@@ -63,7 +64,9 @@ export type IconName =
   | "chevron-right"
   | "circle-alert"
   | "circle-check"
-  | "circle-user-round"
+  | "circle-dashed"
+  | "circle-dot"
+  | "circle-pause"
   | "circle-x"
   | "copy"
   | "ellipsis"
@@ -77,11 +80,11 @@ export type IconName =
   | "key-round"
   | "layout-dashboard"
   | "layout-grid"
+  | "list-checks"
   | "loader-circle"
   | "maximize-2"
   | "menu"
   | "message-square"
-  | "messages-square"
   | "minimize-2"
   | "minus"
   | "monitor"
@@ -96,13 +99,13 @@ export type IconName =
   | "settings"
   | "smile-plus"
   | "square"
+  | "square-pen"
   | "sun"
   | "trash-2"
   | "triangle-alert"
   | "x";
 
 const ICONS: Readonly<Record<IconName, ImageAsset>> = {
-  "app-window": appWindowSvg,
   "archive": archiveSvg,
   "arrow-up": arrowUpSvg,
   "bold": boldSvg,
@@ -112,7 +115,9 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "chevron-right": chevronRightSvg,
   "circle-alert": circleAlertSvg,
   "circle-check": circleCheckSvg,
-  "circle-user-round": circleUserRoundSvg,
+  "circle-dashed": circleDashedSvg,
+  "circle-dot": circleDotSvg,
+  "circle-pause": circlePauseSvg,
   "circle-x": circleXSvg,
   "copy": copySvg,
   "ellipsis": ellipsisSvg,
@@ -126,11 +131,11 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "key-round": keyRoundSvg,
   "layout-dashboard": layoutDashboardSvg,
   "layout-grid": layoutGridSvg,
+  "list-checks": listChecksSvg,
   "loader-circle": loaderCircleSvg,
   "maximize-2": maximize2Svg,
   "menu": menuSvg,
   "message-square": messageSquareSvg,
-  "messages-square": messagesSquareSvg,
   "minimize-2": minimize2Svg,
   "minus": minusSvg,
   "monitor": monitorSvg,
@@ -145,6 +150,7 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "settings": settingsSvg,
   "smile-plus": smilePlusSvg,
   "square": squareSvg,
+  "square-pen": squarePenSvg,
   "sun": sunSvg,
   "trash-2": trash2Svg,
   "triangle-alert": triangleAlertSvg,

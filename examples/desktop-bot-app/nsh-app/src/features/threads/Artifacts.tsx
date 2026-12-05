@@ -7,6 +7,7 @@ import {
   claimArtifactFocus,
   openArtifact,
   reloadBotLibrary,
+  showInspectorTab,
   type ArtifactPlace,
   type DetailItem,
 } from "../../store.ts";
@@ -84,7 +85,8 @@ function SectionHeader(props: { text: string }) {
 
 /**
  * The Threads tab's carousel (DESIGN.md §29): the shown thread's artifacts, newest first, in one row that scrolls
- * sideways. The Host lists their keys; the items are the thread's own. Not drawn while the thread has none.
+ * sideways, then View all (Profile's Library). The Host lists their keys; the items are the thread's own. Not drawn
+ * while the thread has none.
  */
 export function ArtifactCarousel(props: { thread: ThreadView }) {
   const items = () =>
@@ -98,9 +100,22 @@ export function ArtifactCarousel(props: { thread: ThreadView }) {
         <SectionHeader text={t("artifacts.title", { count: formatNumber(items().length) })} />
         <Scroll horizontal>
           <View class="flex-row gap-2">
-          <Each of={items()} key={(item) => item.key}>
-            {(item) => <ArtifactTile item={item()} botId={props.thread.botId} threadId={props.thread.threadId} place="carousel" />}
-          </Each>
+            <Each of={items()} key={(item) => item.key}>
+              {(item) => <ArtifactTile item={item()} botId={props.thread.botId} threadId={props.thread.threadId} place="carousel" />}
+            </Each>
+            <View
+              testID="artifact-carousel-all"
+              accessible
+              role="button"
+              focusable
+              accessibilityLabel={t("artifacts.viewAll")}
+              onPress={() => showInspectorTab("profile")}
+              class={cn("w-32 shrink-0 active:opacity-80", motion.color, focusRing)}
+            >
+              <Card size="xs" class="h-20 items-center justify-center hover:bg-accent">
+                <Text class="text-sm text-muted-foreground">{t("artifacts.viewAll")}</Text>
+              </Card>
+            </View>
           </View>
         </Scroll>
       </View>

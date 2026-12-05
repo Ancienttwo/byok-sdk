@@ -8,6 +8,7 @@ import type { BotResourcesView, SaveBotParams } from "../../src/bridge/domains/b
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { BotProfile, ReportRead } from "../../src/host/store/types.ts";
 import type { BotView, ConversationItem, ThreadView } from "../../src/host/conversation/view.ts";
+import type { ThreadStatus } from "../../src/host/threads/project.ts";
 import type { DeviceParams, DeviceView, DreamingSetting, HostSettings } from "../../src/host/settings/types.ts";
 import type {
   AddSkillFolderParams, LoginItemView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams, SkillsLibraryView,
@@ -66,7 +67,7 @@ const settingsDetailsSignal = signal<ReadonlySet<string>>(new Set());
 const windowWidthSignal = signal(0);
 const botQuerySignal = signal("");
 const botSearchRequestsSignal = signal(0);
-const newThreadRequestsSignal = signal(0);
+const newThreadOpenSignal = signal(false);
 const botSheetSignal = signal<BotSheet | null>(null);
 const archiveConfirmSignal = signal<string | null>(null);
 const headerCommandSignal = signal<{ readonly running: "clear" | "stop" | null; readonly error: string | null }>({
@@ -81,7 +82,8 @@ const selectedThreadIdSignal = signal<string | null>(null);
 /** All (the board) shows in the centre instead of a Bot. */
 const boardShownSignal = signal(true);
 /** The Resolved groups shown open, by list key (`board`, or a Bot id). */
-const resolvedOpenSignal = signal<ReadonlySet<string>>(new Set());
+/** Thread groups the owner opened or closed, by `listKey|status`; the rest show their default (all open but Resolved). */
+const groupOpenSignal = signal<ReadonlyMap<string, boolean>>(new Map());
 const k8ReloadSignal = signal(0);
 const k8BusyRereadSignal = signal(0);
 const botMemoryReloadSignal = signal(0);
@@ -253,16 +255,11 @@ export function openThread(botId: string, threadId: string | null): void {
   });
 }
 
-/** Whether the Resolved group of list `key` (`board`, or a Bot id) shows its threads. */
-export const resolvedOpen = (key: string) => resolvedOpenSignal().has(key);
+/** Whether group `status` of list `key` (`board`, or a Bot id) shows its threads: open unless closed, Resolved closed unless opened. */
+export const groupOpen = (key: string, status: ThreadStatus) => groupOpenSignal().get(`${key}|${status}`) ?? status !== "resolved";
 
-export function setResolvedOpen(key: string, open: boolean): void {
-  resolvedOpenSignal.update((current) => {
-    const next = new Set(current);
-    if (open) next.add(key);
-    else next.delete(key);
-    return next;
-  });
+export function setGroupOpen(key: string, status: ThreadStatus, open: boolean): void {
+  groupOpenSignal.update((current) => new Map(current).set(`${key}|${status}`, open));
 }
 
 /** Reads `board.view` again (the Retry of a failed read). */
@@ -1386,33 +1383,22 @@ export function chooseBot(id: string): void {
 /** The selected Bot can take commands (Clear context, Archive): listed, not archived, and the Host runs. */
 export const selectedBotActionable = () => hostReady() && selectedBotEditable();
 
-let newThreadRequestsHandled = 0;
-
-/**
- * New Thread… (`mod+t`, DESIGN.md §25): opens the right panel's Threads tab and asks its New thread form to open and
- * take the focus, for the selected Bot.
- */
+/** New Thread… (`mod+t`, the conversation header's New thread, DESIGN.md §25): opens the New thread dialog for the selected Bot. */
 export function requestNewThread(): void {
   if (!untracked(selectedBotActionable)) return;
-  batch(() => {
-    showInspectorTab("threads");
-    newThreadRequestsSignal.update((n) => n + 1);
-  });
+  newThreadOpenSignal.set(true);
 }
 
-/** The number of New Thread… requests so far. */
-export const newThreadRequests = () => newThreadRequestsSignal();
+/** Whether the New thread dialog shows. */
+export const newThreadOpen = () => newThreadOpenSignal();
 
-/** True once per New Thread… request: the form that sees it first opens, also one mounted after it. */
-export function consumeNewThreadRequest(request: number): boolean {
-  if (request <= newThreadRequestsHandled) return false;
-  newThreadRequestsHandled = request;
-  return true;
+export function closeNewThread(): void {
+  newThreadOpenSignal.set(false);
 }
 
 /**
  * The thread `step` rows away from the one shown, in the order the right panel's Threads tab lists them (the Host's
- * groups; Resolved only while its group is open), or null at either end (DESIGN.md §25). A thread shown that the list
+ * groups, only those open), or null at either end (DESIGN.md §25). A thread shown that the list
  * does not hold steps to the list's first row, or back to its last.
  */
 export function threadStep(step: 1 | -1): string | null {
@@ -1420,7 +1406,7 @@ export function threadStep(step: 1 | -1): string | null {
   const current = selectedThread();
   if (groups === undefined || current === undefined) return null;
   const ids = groups.groups
-    .filter((group) => group.status !== "resolved" || resolvedOpen(groups.botId))
+    .filter((group) => groupOpen(groups.botId, group.status))
     .flatMap((group) => group.threads.map((thread) => thread.id));
   const at = ids.indexOf(current.threadId);
   const next = at === -1 ? (step === 1 ? 0 : ids.length - 1) : at + step;

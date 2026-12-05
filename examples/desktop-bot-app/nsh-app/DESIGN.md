@@ -701,35 +701,45 @@ threads, and the owner writing into any open thread.
   grouped in the order Needs you → Working → Ready for review → Waiting → Idle → Resolved
   (`src/host/threads/project.ts`, K8's `threadStatus` over one ledger snapshot, §24). All omits Idle threads and archived Bots; a
   Bot's Threads tab lists every group. The UI never derives a status; it maps a
-  status to a glyph and words. Glyphs (StatusGlyphs board): Needs you `!` `warning`; Working `◐` muted; Ready for
-  review `✓` `success`; Waiting `○` muted; Idle `○` muted; Resolved `✓` muted. The glyph is never read alone: every
-  row's accessible label says the status and its reason in words. A group is not drawn while empty.
+  status to a Lucide icon in its status token and words (`STATUS_ICONS`, the Claude app's Projects scheme, owner
+  2026-12-05; tokens in `src/ui/README.md` § Thread status): Needs you `circle-alert` `status-attention`; Working
+  `loader-circle` turning, `status-working`; Ready for review `circle-dot` `status-review`; Waiting `circle-pause`
+  `status-idle`; Idle `circle-dashed` `status-idle`; Resolved `circle-check` `status-review`. The icon is never read
+  alone: every row's accessible label says the status and its reason in words. A group is not drawn while empty.
 - **Selection** (`store.ts`): `selectedBotId()` and `selectedThreadId()` (null is the Bot's `main`), or the board
   (`boardShown()`). Choosing a Bot opens its `main`; a thread row or card opens that thread under its Bot.
 - **Left pane** (`w-60`, §16's frame): the `…` and `+` row, the search field, then **All** (`Item` with the
   `board` icon; trailing `warning` `Badge` `! n` while threads need the owner, its label "n need you"), then the
   **Bots** header and the plain Bot list (§16, §17; no pinned avatar grid). The footer is unchanged.
-- **Centre, All**: header "All" (`role="header"`), then the board's groups. Each group has a level-2 header with its
-  count; each row is a `Item`: the status glyph, the thread title, and a second line "Bot · reason". Resolved is a
-  `Collapsible`, closed by default. Pressing a row opens that thread.
+- **Centre, All**: header "All" (`role="header"`), then the board's groups (`ThreadList`, as the right panel's Threads
+  tab draws them, below). Pressing a row opens that thread.
+- **Thread groups and rows** (`ThreadList.tsx`, the Claude app's Projects list): each group is a `Collapsible` whose
+  heading (`CollapsibleTrigger look="heading"`: "Working · 2" in small muted words, a chevron after) opens and closes
+  it; every group starts open but Resolved, and `store.ts` keeps the owner's choice per list. Each row is an `Item`:
+  the status icon; the title with how long ago it last changed (`formatAgo`: "now", "12m", "10h", "3d") and, while it
+  is ready for review, a `status-unread` dot (an unseen result); the latest status in one muted line ("Bot · reason"
+  on All, the reason or the Bot's status note in a Bot's tab); then, on a branch line, what hangs off the thread: the
+  Bot's todo progress (`list-checks`, `3/5`) and pending approvals (`circle-alert`, "1 approval pending").
 - **Centre, a Bot**: the header row adds the **activity pill** after the Agent pill: the Host's `activity` for the Bot
   (the thread that is working, else the first that needs the owner, else the first that waits), drawn as a `Badge`
-  with the glyph and "Working · title" / "Needs you · title" / "Waiting · title"; none while every thread is idle. It
+  with the status icon and "Working · title" / "Needs you · title" / "Waiting · title"; none while every thread is idle. It
   is a polite live region and a button that opens that thread. Below the header, a thread other than `main` shows a
   second row: a "Main" back button (`chevronLeft`), the thread's title, its status line and Close / Reopen (§24). A
   delegation thread shows one muted line naming the Bot that delegated it above its composer.
 - **Thread cards** (`ThreadCard.tsx`): a cross-Bot delegation that a thread sent shows as one row in that thread's
   transcript, after the Turn that sent it, while K8 holds the delegation, then after the Bot reply that reported it.
-  It is a pressable `Card` (`rounded-xl`, `border`, `max-w-xl`) of fixed height: the status glyph, the
+  It is a pressable `Card` (`rounded-xl`, `border`, `max-w-xl`) of fixed height: the status icon, the
   target Bot's name and the thread title on the first line (truncated), the status and reason on the second. Pressing
-  it opens the target Bot's thread. A status change swaps the glyph and text in place.
+  it opens the target Bot's thread. A status change swaps the icon and text in place.
 - **Right panel** (§2's widths, closed by default, `mod+alt+i`; §16's width rule): a browser-style strip in the
   title-bar row, as the Claude app's side panel (owner 2026-12-05): `TabsList variant="chips"` **Threads** · **Profile** · **Preview**
-  (icon + label; Threads carries the count of threads that need the user or wait for review), `mod+alt+1..3`, then
+  (words only, so the strip fits the panel's 360 pt; Threads carries a `secondary` count of threads that need the
+  user or wait for review), `mod+alt+1..3`, then
   Widen / Narrow and Close at the right. The panel opens from the conversation or board header's panel button, which
   hides while the panel shows; Close returns the focus to it. The Bot's name heads the Profile tab.
-  - **Threads**: the shown thread's artifact carousel (§29), then the selected Bot's groups, as on All but without the
-    Bot name; the current thread's row is selected.
+  - **Threads**: task status only (owner 2026-12-05): the shown thread's artifact carousel with View all (§29), then
+    the selected Bot's groups, as on All but without the Bot name; the current thread's row is selected. No form or
+    setting sits here: New thread is the conversation header's.
   - **Profile**: the Bot's name and role, Role / Agent / Persona and Edit Bot… (§16), then **Activity** (§17's task
     cards and Needs you, unchanged) and **Workspace**: the Bot's toolsets and skills by name (none: "None"), its
     **Folders and files** (#2713), and its memory (§14's `BotMemorySummary`). **Library** (the Bot's artifacts by
@@ -750,9 +760,9 @@ threads, and the owner writing into any open thread.
 | All / Bot row hover, press and selection | `Item` `motion.color` (`duration-100 ease-out`) on the selected `bg-sidebar-accent` row; the centre swaps at once once its `board.view` read lands | `motion-reduce:transition-none`; selection explicit via `accessibilityState={{ selected }}` |
 | All's need-you `Badge` appears, changes or leaves | Mounts and unmounts at once on the next `board.view` read; the row keeps its height | Identical; count and words always shown |
 | Board and Threads groups: a thread moves between groups | Rows re-render keyed by thread id; a row leaves one group and appears in another at once, with no enter or exit animation; a group with no rows is not drawn | Identical |
-| Resolved group open / close | `Collapsible` (`Collapsible reveal={!reduceMotion()}`), closed by default; the open state stays in `store.ts` | `reveal={false}`: opens and closes at once |
+| Thread group open / close | `Collapsible` (`Collapsible reveal={!reduceMotion()}`), the heading's chevron turns (`duration-200`); Resolved starts closed, the rest open; the open state stays in `store.ts` per list | `reveal={false}`: opens and closes at once |
 | Thread row or card pressed | `Item` / `Card` press (`motion.color`, `active:opacity-80`); the conversation of that thread swaps in at once when its read lands; the right panel's Threads row of that thread becomes selected | `motion-reduce:transition-none`; identical swap |
-| Thread card status change | Glyph and text swap in place; fixed height, no layout shift | Identical; status never relies on color alone |
+| Thread card status change | Icon and text swap in place; fixed height, no layout shift | Identical; status never relies on color alone |
 | Activity pill appears, changes or leaves | `Badge` mount and swap at once; polite live region announces the new text | Identical |
 | Main back button | `Button` `ghost` `sm` (`motion.press`); `main` swaps in at once | `motion-reduce:` press scale `1.0`; identical swap |
 | Right panel tab switch (`mod+alt+1..3`, the tabs) | `TabsList variant="chips"` sliding raised `bg-card` indicator and `TabsTrigger` `motion.color`; the body swaps at once | `motion-reduce:transition-none` |
@@ -774,10 +784,11 @@ report under its thread; the renderer never parses a thread id.
   ("2 approvals pending"); they are never a status.
 - **Ready for review** ends when the owner sees the thread: the centre marks the thread shown viewed
   (`thread.markViewed`) once for each Turn end that made it ready; a failed mark is tried again on the next view.
-- **New thread**: the right panel's Threads tab starts with an `outline` `sm` "New thread" button; it turns into a title
-  `Input` (1 to 80 characters, K8's limit) with Create and Cancel. Create opens the thread (`thread.open`, keyed by a
+- **New thread**: the conversation header's `ghost` icon button (`square-pen`, "New thread", before the More menu)
+  and New Thread… open a `Dialog` with a title `Input` (1 to 80 characters, K8's limit), focused, and Cancel / Create.
+  Create opens the thread (`thread.open`, keyed by a
   request id kept until the Host answers, so a retry opens no second thread), shows it, and starts no Turn. A refusal
-  (the Bot's open-thread limit, an empty title) shows in words below as `role="alert"`, keeping the title.
+  (the Bot's open-thread limit, an empty title) shows in words below as `role="alert"`, keeping the title open.
 - **Composer**: every open thread takes the owner's input, `main` included. A closed thread shows, in place of the
   composer, one muted line ("This thread is closed, and the work open in it was stopped. Reopen it to write here.") and
   an `outline` `sm` Reopen. An input K8 refused at a later recovery shows "Not delivered: reason" under its bubble.
@@ -795,7 +806,7 @@ report under its thread; the renderer never parses a thread id.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
-| New thread form opens / closes | Instant swap of the button and the form; the title field takes the focus | Identical |
+| New thread dialog opens / closes | `Dialog` of §12's overlay rules; the title field takes the focus | Identical |
 | Close / Reopen | `Button` `ghost` `sm` with its spinner while the command runs; the composer and the closed line swap at once on the next view | `motion-reduce:` press scale `1.0`; identical swap |
 | Forward menu | `DropdownMenu` popover of §12's overlay rules; the target thread swaps in at once | Identical |
 | Ready for review clears on view | The status words and glyph swap in place on the next view | Identical |
@@ -827,11 +838,11 @@ through the thread shown (often `main`, the coordinator).
   a retry of the same text to the same thread keeps its action id). The centre stays on the thread shown; a muted line
   "Sent to “…”." with an Open link (polite live region) confirms it until the next text is typed.
 - **Shortcuts** (Shortcuts board, D15; `mod` is Command on macOS and Ctrl elsewhere, labels through `shortcutLabel`):
-  File › **New Thread…** `mod+t` (the selected Bot can take commands): opens the right panel's Threads tab with the New
-  thread form open and its title focused (an open form keeps its title and takes the focus). View, after the panel
+  File › **New Thread…** `mod+t` (the selected Bot can take commands): opens the New thread dialog with its title
+  focused. View, after the panel
   tabs: **Show All** `mod+0` (checked while All shows), **Back to Main** `mod+[` (while another thread shows), **Previous
   Thread** `mod+shift+[` and **Next Thread** `mod+shift+]` (the tab-switching keys of macOS apps), which walk the
-  Threads tab's rows in its order (Resolved only while its group is open), stop at either end, and step from a thread
+  Threads tab's rows in its order (only open groups), stop at either end, and step from a thread
   the tab does not list to its first or last row. All are `when: "auto"`, so they work while the composer has the focus; the `…` menu on Windows and Linux lists
   them with the same labels (`⇧⌘]`, `Ctrl+Shift+]`). Option-Command-Up and Down were tried first and dropped: text
   fields keep them (they move the caret), so they did nothing while the composer had the focus.
@@ -914,27 +925,25 @@ owner says yes, so it shows everything that will run, in words, and nothing the 
 | A session opens, runs or closes | Rows swap at once on the next read | Identical |
 | Drag / swipe / throw | None | N/A |
 
-## 27. Live thread status: working dots and todo progress (#2751)
+## 27. Live thread status: the working spinner and todo progress (#2751)
 
-Written with the code (`ui/Feedback.tsx` `WorkingDots`, `threads/StatusGlyph.tsx`, `ThreadCard.tsx`, `ThreadList.tsx`,
-`ConversationScreen.tsx`). The reference is the Claude app's thread rows under a message: dots that move while the work
-runs, a check when it is done, and the plan's `done/total`.
+Written with the code (`threads/StatusGlyph.tsx`, `ThreadCard.tsx`, `ThreadList.tsx`, `ConversationScreen.tsx`). The
+reference is the Claude app's Projects thread list (owner 2026-12-05): a spinner while the work runs, a green mark when
+it is done, and the plan's `done/total`.
 
-- **Working moves.** Wherever §23's Working glyph `◐` shows (board and Threads rows, thread cards, the thread row under
-  the header, the activity pill) it becomes three 4 pt dots in `muted-foreground`, lit one at a time: each is at full
-  opacity for 400 ms, the others at 30 %. Every set on screen shares one timer, so they move together, and the timer
-  runs only while a set is mounted. Every other status keeps its static glyph; Ready for review and Resolved keep `✓`.
-  The dots are decorative: the row's label already says "Working".
+- **Working turns.** Wherever §23's Working icon shows (board and Threads rows, thread cards, the thread row under the
+  header, the activity pill) it is Lucide's `loader-circle` in `status-working`, turning (`animate-spin`). Every other
+  status keeps its static icon (§23). The icon is decorative: the row's label already says "Working".
 - **Progress.** The Host's `progress` (`done/total` of the Bot's own todo list of the thread's newest work, from its
-  harness's todo tool; never a status) shows as muted `tabular-nums` text: at the trailing end of board and Threads
-  rows, after the title on a thread card, after the status in the thread row, and after the title in the activity pill
-  ("Working · title · 3/6"). It is not drawn without one. Screen readers hear "3 of 6 steps done" as part of the
-  row's, card's, pill's or status's label; the drawn digits are hidden from them.
+  harness's todo tool; never a status) shows as muted `tabular-nums` text: on the branch line of board and Threads
+  rows (after `list-checks`), after the title on a thread card, after the status in the thread row, and after the
+  title in the activity pill ("Working · title · 3/6"). It is not drawn without one. Screen readers hear "3 of 6
+  steps done" as part of the row's, card's, pill's or status's label; the drawn digits are hidden from them.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
-| Working dots | One shared 400 ms step timer; each dot `transition-opacity duration-300 ease-out` between `opacity-100` and `opacity-30`; held only while mounted | No timer: the static `◐` glyph |
-| A thread starts or stops working | The glyph slot (16 pt) swaps between dots and the static glyph at once; no layout shift | Identical |
+| Working spinner | `loader-circle` in a 16 pt slot, `animate-spin` | Held still: the same icon, not turning |
+| A thread starts or stops working | The 16 pt icon slot swaps at once; no layout shift | Identical |
 | Progress appears or changes | Text mounts or its digits swap at once on the next `board.view` read; `tabular-nums` keeps the width | Identical |
 | Drag / swipe / throw | None | N/A |
 

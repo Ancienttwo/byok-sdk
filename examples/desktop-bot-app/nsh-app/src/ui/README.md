@@ -12,7 +12,7 @@ of its own.
 | --- | --- | --- | --- |
 | Behavior | `nsh/base` (NSH) | — | Focus, keyboard, accessibility, overlays, anchoring. Unstyled. |
 | Kit | `src/ui/` | `nsh`, `nsh/base`, its own files, `assets/icons` | Every color, radius, size and motion class. No app import, no i18n, no `store`. |
-| App components | `src/components/` | the kit, `nsh`, the app | App-only pieces composed from the kit: `Bubble`, `MarkdownView`, `AiNarrative`, `CopyButton`, `HostStateBadge`, `WindowTitleBar`, `WorkingDots`, price formatting. |
+| App components | `src/components/` | the kit, `nsh`, the app | App-only pieces composed from the kit: `Bubble`, `MarkdownView`, `AiNarrative`, `CopyButton`, `HostStateBadge`, `WindowTitleBar`, price formatting. |
 | Screens | `src/features/`, `App.tsx` | the kit, app components, `nsh` layout (`View`, `Text`, `Scroll`, `List`) | Layout classes only (`flex-*`, `gap-*`, `p-*`, `w-*`) and the semantic text colors. No `nsh/base` control, no hex or palette class, no arbitrary radius or font size (`scripts/nsh.test.mjs` guards the literals). |
 
 The kit is self-contained so it can be lifted out whole (a community NSH kit upstream). It reads `platform.os` once:
@@ -32,13 +32,25 @@ The app adds only what shadcn/ui has no token for:
 | --- | --- | --- | --- |
 | `success` | `oklch(0.448 0.119 151.328)` (green-800) | `oklch(0.792 0.209 151.711)` (green-400) | `Badge` / `Alert` `success`, runtime and Host "running" |
 | `warning` | `oklch(0.473 0.137 46.201)` (amber-800) | `oklch(0.828 0.189 84.429)` (amber-400) | `Badge` / `Alert` `warning`, "needs you" |
+| `status-review` | green-700 | `var(--success)` | thread done / ready for review (`circle-dot`, `circle-check`) |
+| `status-attention` | amber-700 | `var(--warning)` | thread needs you (`circle-alert`) |
+| `status-working` / `status-idle` | `var(--muted-foreground)` | same | working spinner; waiting and idle (`circle-pause`, `circle-dashed`) |
+| `status-unread` | blue-600 | blue-400 | the dot on a result not seen yet |
 | `bubble-user` / `-foreground` | `var(--secondary)` / `var(--secondary-foreground)` | same | the user's own message bubble |
 | `ai-narrative` / `-foreground` / `-rule` | indigo-50 / `foreground` / indigo-600 | indigo-950 / `foreground` / indigo-400 | model-written report text (ADR-056 D9, `AiNarrative` only) |
 | `price-up` / `price-down` | `#008932` / `#d70015` | `#30db5b` / `#ff6961` | price colors (convention-aware) |
 
 A brand overrides values here and nowhere else. `src/ui/theme.test.tsx` holds the resolved values and the WCAG gates:
 body text `4.5:1` on every surface, `success` / `warning` / `destructive` text `4.5:1` on `background` and `card` and
-on their own `/15` tint, focus ring and AI rule `3:1` as non-text marks.
+on their own `/15` tint, focus ring, AI rule and the `status-*` marks `3:1` as non-text marks.
+
+### Thread status
+
+The Claude app's Projects scheme (owner 2026-12-05), one map in `features/threads/copy.ts` (`STATUS_ICONS`) used by
+every thread surface: Needs you `circle-alert` `status-attention`; Working `loader-circle` turning, `status-working`;
+Ready for review `circle-dot` `status-review` plus the `status-unread` dot; Waiting `circle-pause` and Idle
+`circle-dashed` in `status-idle`; Resolved `circle-check` `status-review`. Status is never color alone: each row's
+label says it in words.
 
 ## Components
 
