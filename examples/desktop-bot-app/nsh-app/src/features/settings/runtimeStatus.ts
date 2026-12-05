@@ -14,7 +14,7 @@ export type RuntimeStatusKey =
   | "signed-out"
   | "not-checked"
   | "check-timed-out"
-  | "untested-version"
+  | "needs-update"
   | "version-blocked"
   | "not-installed"
   | "cant-run"
@@ -32,7 +32,7 @@ const RUNTIME_STATUS_META: Readonly<Record<RuntimeStatusKey, Omit<RuntimeStatusM
   "signed-out": { key: "signed-out", variant: "warning", symbol: "▲" },
   "not-checked": { key: "not-checked", variant: "quiet", symbol: "?" },
   "check-timed-out": { key: "check-timed-out", variant: "quiet", symbol: "◐" },
-  "untested-version": { key: "untested-version", variant: "warning", symbol: "!" },
+  "needs-update": { key: "needs-update", variant: "danger", symbol: "↑" },
   "version-blocked": { key: "version-blocked", variant: "danger", symbol: "⊘" },
   "not-installed": { key: "not-installed", variant: "quiet", symbol: "■" },
   "cant-run": { key: "cant-run", variant: "danger", symbol: "✕" },
@@ -60,16 +60,17 @@ export function runtimeStatusMeta(key: RuntimeStatusKey): RuntimeStatusMeta {
  * state applies, and `outcome === 'timeout'` stays distinct from `signed-out`.
  */
 export function runtimeStatus(
-  runtime: Pick<RuntimeView, "outcome" | "verdict" | "authPresent">,
+  runtime: Pick<RuntimeView, "outcome" | "reason" | "verdict" | "authPresent">,
   options?: RuntimeStatusOptions,
 ): RuntimeStatusMeta {
   if (runtime.outcome === "not-found") return runtimeStatusMeta("not-installed");
   if (runtime.outcome === "timeout") return runtimeStatusMeta("check-timed-out");
+  // Below the runtime's minimum version (#2772): detection refuses it and the Host shows the update command.
+  if (runtime.outcome === "refused" && runtime.reason === "version_unsupported") return runtimeStatusMeta("needs-update");
   if (runtime.outcome !== "available") return runtimeStatusMeta("cant-run");
   if (runtime.verdict === "block") return runtimeStatusMeta("version-blocked");
   if (options?.rejectedDuringTurn === true) return runtimeStatusMeta("rejected-during-turn");
   if (runtime.authPresent === false) return runtimeStatusMeta("signed-out");
-  if (runtime.verdict === "warn") return runtimeStatusMeta("untested-version");
   if (runtime.authPresent === true) return runtimeStatusMeta("signed-in");
   return runtimeStatusMeta("not-checked");
 }
@@ -120,6 +121,7 @@ const REFUSAL_KEYS: Readonly<Record<string, string>> = {
   acp_unavailable: "runtime.refusal.acp_unavailable",
   platform_unsupported: "runtime.refusal.platform_unsupported",
   runtime_environment_unavailable: "runtime.refusal.runtime_environment_unavailable",
+  version_unsupported: "runtime.refusal.version_unsupported",
   agent_user_context_unavailable: "runtime.refusal.agent_user_context_unavailable",
 };
 

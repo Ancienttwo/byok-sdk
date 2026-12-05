@@ -45,10 +45,13 @@ function notice(runtime: RuntimeView, status: RuntimeStatusMeta): { readonly tit
   switch (status.key) {
     case "signed-out":
       return { title: t("agents.notice.signedOut"), body: t("agents.notice.signedOutDetail", { agent }) };
-    case "untested-version":
-      return runtime.qualifiedVersion === undefined
-        ? { title: t("agents.notice.untested"), body: t("agents.notice.untestedDetail") }
-        : { title: t("agents.notice.untestedQualified", { version: runtime.qualifiedVersion }), body: t("agents.notice.untestedDetail") };
+    case "needs-update":
+      return {
+        title: t("agents.notice.needsUpdate"),
+        body: runtime.minimumVersion === undefined
+          ? t("device.attentionDetail.needs-update", { agent })
+          : t("agents.notice.needsUpdateDetail", { agent, minimum: runtime.minimumVersion }),
+      };
     case "version-blocked":
       return { title: t("agents.notice.blocked"), body: t("agents.notice.blockedDetail", { agent }) };
     default:
@@ -57,10 +60,7 @@ function notice(runtime: RuntimeView, status: RuntimeStatusMeta): { readonly tit
 }
 
 function upgradeText(upgrade: NonNullable<RuntimeView["upgrade"]>): string {
-  const key = upgrade.state === "required" ? "runtime.upgradeRequired" : "runtime.upgradeAvailable";
-  return upgrade.minimumVersion === undefined
-    ? t(key, { qualified: upgrade.qualifiedVersion })
-    : t(key + "Minimum", { qualified: upgrade.qualifiedVersion, minimum: upgrade.minimumVersion });
+  return t("runtime.upgradeRequired", { minimum: upgrade.minimumVersion });
 }
 
 function technicalFacts(runtime: RuntimeView): readonly DetailFact[] {
@@ -76,7 +76,7 @@ function technicalFacts(runtime: RuntimeView): readonly DetailFact[] {
   }
   facts.push({ label: t("agents.fact.check"), value: runtimeOutcomeText(runtime) });
   facts.push({ label: t("agents.fact.versionCheck"), value: t("device.verdict." + (runtime.verdict ?? "none")) });
-  if (runtime.qualifiedVersion !== undefined) facts.push({ label: t("agents.fact.tested"), value: runtime.qualifiedVersion });
+  if (runtime.minimumVersion !== undefined) facts.push({ label: t("agents.fact.minimum"), value: runtime.minimumVersion });
   if (runtime.upgrade !== undefined) facts.push({ label: t("agents.fact.upgrade"), value: runtime.upgrade.command, mono: true });
   return facts;
 }
