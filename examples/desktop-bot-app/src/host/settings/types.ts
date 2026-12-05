@@ -1,6 +1,6 @@
 import type {
   DaemonLifecycle, DiagnosticCheck, DiagnosticStatus, DiagnosticsSnapshot,
-  McpToolsetConfig, McpToolsetLifecycleState, McpToolsetRefusalCode, RuntimeObservation,
+  McpToolsetConfig, McpToolsetLifecycleState, McpToolsetObservedTools, McpToolsetRefusalCode, RuntimeObservation,
   SkillEntryStatus, SkillRegistryErrorCode,
 } from '@byok-sdk/client';
 
@@ -80,7 +80,8 @@ export interface ToolsetView {
   readonly observedAt?: string;
   readonly version?: string;
   readonly reasonCode?: string;
-  readonly observedTools: null;
+  /** What the toolset's servers listed the last time a task probed them, for this definition; `null` before that. */
+  readonly observedTools: McpToolsetObservedTools | null;
   readonly usedByBots: readonly ToolsetBot[];
 }
 
