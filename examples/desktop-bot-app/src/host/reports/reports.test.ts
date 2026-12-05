@@ -53,6 +53,12 @@ const failureOf = <T>(outcome: ReportToolOutcome<T>) => {
 
 /** The Host's refusal for an L1 validation error (ADR-056 D3, ADR-053 D6 body). */
 function hostFailure(error: ReportLayoutError) {
+  if (error.code === 'REPORT_SPEC_INVALID' && error.rule === 'schema') {
+    const issues = error.issues.map(({ pointer, problem, expected }) => ({
+      pointer, keyword: problem, message: expected === undefined ? expect.any(String) : expect.stringContaining(`; expected ${expected}`),
+    }));
+    return { error: error.code, reason: 'schema', issues, truncated: false };
+  }
   const keyword = error.code === 'REPORT_SPEC_INVALID' ? error.rule : 'unsupported_number';
   const message = error.code === 'REPORT_SPEC_INVALID' ? expect.any(String) : expect.stringContaining(error.token);
   return { error: error.code, reason: keyword, issues: [{ pointer: fieldPointer(error.field), keyword, message }], truncated: false };
@@ -112,6 +118,30 @@ describe('compose_report over the L1 golden fixtures', () => {
     expect(messages.get('root_not_report_root')).toBe('root must be the id of the one report_root element');
     expect(messages.get('depth')).toBe('The report may nest at most 4 levels, counting the report_root');
     for (const message of messages.values()) expect(message).not.toMatch(/breaks the/);
+  });
+
+  it('lists every field that the schema refuses, with what is wrong and what the schema takes', async () => {
+    const { store } = await openStore();
+    const spec = structuredClone(VALID_SPEC) as unknown as { elements: { props: Record<string, unknown>; [key: string]: unknown }[] };
+    spec.elements[5]!.citations = spec.elements[5]!.props.citations;
+    delete spec.elements[5]!.props.citations;
+    spec.elements[0]!.props.title = 7;
+    expect(failureOf(composeReport(spec, turn('t1'), goldenExtensions(store)))).toEqual({
+      error: 'REPORT_SPEC_INVALID', reason: 'schema', truncated: false, issues: [
+        { pointer: '/elements/0/props/title', keyword: 'type', message: 'This field has the wrong type; expected string' },
+        { pointer: '/elements/5/props/citations', keyword: 'missing', message: 'This required field is missing; expected array' },
+        { pointer: '/elements/5/citations', keyword: 'unknown', message: 'This object has no such field in the compose_report input schema' },
+      ],
+    });
+  });
+
+  it('caps the schema issues at the tool failure limit and marks the rest truncated', async () => {
+    const { store } = await openStore();
+    const spec = structuredClone(VALID_SPEC) as unknown as { elements: { props: Record<string, unknown> }[] };
+    for (let i = 0; i <= WIDGET_LIMITS.issues; i += 1) spec.elements[1]!.props[`extra_${i}`] = i;
+    const failure = failureOf(composeReport(spec, turn('t1'), goldenExtensions(store)));
+    expect(failure).toMatchObject({ error: 'REPORT_SPEC_INVALID', reason: 'schema', truncated: true });
+    expect(failure.issues).toHaveLength(WIDGET_LIMITS.issues);
   });
 
   it('covers every L1 spec rule and every Host block rule with its own case', () => {

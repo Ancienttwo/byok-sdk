@@ -78,8 +78,38 @@ export interface InvalidCase {
 }
 
 export const INVALID_CASES: readonly InvalidCase[] = [
-  { name: "schema: unknown prop", build: withElements((e) => (e[1].props.color = "red")), expected: { code: "REPORT_SPEC_INVALID", field: "elements[1].props", rule: "schema" } },
-  { name: "schema: leaf with children", build: withElements((e) => (e[3].children = ["margin"])), expected: { code: "REPORT_SPEC_INVALID", field: "elements[3]", rule: "schema" } },
+  { name: "schema: unknown prop", build: withElements((e) => (e[1].props.color = "red")), expected: { code: "REPORT_SPEC_INVALID", rule: "schema", issues: [{ pointer: "/elements/1/props/color", problem: "unknown" }] } },
+  { name: "schema: leaf with children", build: withElements((e) => (e[3].children = ["margin"])), expected: { code: "REPORT_SPEC_INVALID", rule: "schema", issues: [{ pointer: "/elements/3/children", problem: "unknown" }] } },
+  {
+    // A literal key keeps its dots and slashes: the pointer names the key to remove, not a nested field.
+    name: "schema: literal key with a dot",
+    build: withElements((e) => (e[5]["props.citations/x"] = e[5].props.citations)),
+    expected: { code: "REPORT_SPEC_INVALID", rule: "schema", issues: [{ pointer: "/elements/5/props.citations~1x", problem: "unknown" }] },
+  },
+  {
+    // Every field the schema refuses comes back at once: props fields written on the element, a wrong type, a value outside the enum.
+    name: "schema: every refused field",
+    build: withElements((e) => {
+      e[3].emphasis = e[3].props.emphasis;
+      delete e[3].props.emphasis;
+      e[5].citations = e[5].props.citations;
+      delete e[5].props.citations;
+      e[2].props.columns = "2";
+      e[4].props.emphasis = "large";
+    }),
+    expected: {
+      code: "REPORT_SPEC_INVALID",
+      rule: "schema",
+      issues: [
+        { pointer: "/elements/2/props/columns", problem: "value", expected: "2 | 3" },
+        { pointer: "/elements/3/props/emphasis", problem: "missing", expected: '"primary" | "compact"' },
+        { pointer: "/elements/3/emphasis", problem: "unknown" },
+        { pointer: "/elements/4/props/emphasis", problem: "value", expected: '"primary" | "compact"' },
+        { pointer: "/elements/5/props/citations", problem: "missing", expected: "array" },
+        { pointer: "/elements/5/citations", problem: "unknown" },
+      ],
+    },
+  },
   { name: "spec_bytes", build: withElements((e) => { for (let i = 0; i < 30; i += 1) e.push({ id: `pad_${i}`, type: "narrative", props: { markdown: "填".repeat(2000), citations: ["b_revenue"] } }); }), expected: { code: "REPORT_SPEC_INVALID", field: "", rule: "spec_bytes" } },
   { name: "duplicate_id", build: withElements((e) => (e[4].id = "revenue")), expected: { code: "REPORT_SPEC_INVALID", field: "elements[4].id", rule: "duplicate_id" } },
   { name: "root_not_report_root", build: (s) => ({ ...clone(s), root: "profit" }), expected: { code: "REPORT_SPEC_INVALID", field: "root", rule: "root_not_report_root" } },
@@ -240,6 +270,15 @@ export const NUMBER_CASES: readonly NumberCase[] = [
   { text: "Margin 37.93% → 39.29 and 13,900 百万", evidence: [{ value: 37.93, unit: "percent" }, { value: 39.29, unit: "percent" }, { value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: null },
   { text: "营收由 980 增至 1,520 百万港元，利润由 120 降至 95 百万港元", evidence: [{ value: 980_000_000, unit: "plain" }, { value: 1_520_000_000, unit: "plain" }, { value: 120_000_000, unit: "plain" }, { value: 95_000_000, unit: "plain" }], cited: true, unsupported: null },
   { text: "营收由 981 增至 1,520 百万港元", evidence: [{ value: 980_000_000, unit: "plain" }, { value: 1_520_000_000, unit: "plain" }], cited: true, unsupported: "981" },
+  // One trend adverb from a closed list may stand before the direction verb; any other text, such as a new subject, ends the chain.
+  { text: "收入自 13,900 逐年增至 17,480 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "毛利由 33.66 逐步升至 36.91 亿，利润由 120 大幅降至 95 百万", evidence: [{ value: 3_366_000_000, unit: "plain" }, { value: 3_691_000_000, unit: "plain" }, { value: 120_000_000, unit: "plain" }, { value: 95_000_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "利润由 120 进一步降至 95 百万", evidence: [{ value: 120_000_000, unit: "plain" }, { value: 95_000_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "收入自 13,901 逐年增至 17,480 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }], cited: true, unsupported: "13,901" },
+  { text: "收入为 13,900 而利润增至 1,520 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 1_520_000_000, unit: "plain" }], cited: true, unsupported: "13,900" },
+  { text: "收入为 13,900 而净利润增至 1,520 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 1_520_000_000, unit: "plain" }], cited: true, unsupported: "13,900" },
+  { text: "收入为 13,900，净利增至 1,520 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 1_520_000_000, unit: "plain" }], cited: true, unsupported: "13,900" },
+  { text: "收入自 13,900 逐年至 17,480 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }], cited: true, unsupported: "13,900" },
   // Markdown emphasis is not part of a number.
   { text: "营收自 **13,900** 至 **17,480** 百万港元，毛利率 *39.29%*", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }, { value: 39.29, unit: "percent" }], cited: true, unsupported: null },
   { text: "Revenue of **13,901**", evidence: [{ value: 13_901_000_000, unit: "plain" }], cited: true, unsupported: "13,901" },

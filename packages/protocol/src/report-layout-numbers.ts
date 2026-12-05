@@ -95,8 +95,10 @@ const COUNT_AFTER = /^\s*(?:只|家)/;
 const PERIOD_AFTER = /^(?:\s*|-)(?:(?:sessions?|trading[\s-](?:days?|sessions?)|days?|weeks?|months?|quarters?|years?)(?![A-Za-z])|个交易日|交易日|个季度|季度|个月|日|天|周|月|年)/;
 const LIST_MARKER_LINE = /^\s*$/;
 // Between two numbers of one list or chain: `13,900、14,870`, `13,900, 14,870`, `14.87 → 15.42`, `18–19`, `13.9 to 17.5`,
-// `980 增至 1520`.
-const RUN_SEPARATOR = /^\s*(?:[、,，→~～–—]|to|[增降升减涨跌]?[至到])\s*$/;
+// `980 增至 1520`, and a direction verb after one trend adverb from a closed list: `13,900 逐年增至 17,480`,
+// `大幅降至`, `进一步升至`. Any other text between the numbers, such as a new subject (`而利润增至`), ends the chain.
+const TREND_ADVERBS = ["逐年", "逐步", "逐季", "逐月", "大幅", "小幅", "稳步", "持续", "进一步", "再", "续", "回"] as const;
+const RUN_SEPARATOR = new RegExp(`^\\s*(?:[、,，→~～–—]|to|(?:(?:${TREND_ADVERBS.join("|")})?[增降升减涨跌])?[至到])\\s*$`, "u");
 // Markdown emphasis around a number (`**13,900**`, `*5%*`, `__7__`) is not part of it.
 const EMPHASIS = /\*{1,3}|_{2,3}/g;
 
