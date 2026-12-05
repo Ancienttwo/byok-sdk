@@ -28,7 +28,7 @@ import {
 import { RoomList } from "../rooms/RoomList.tsx";
 import { ColumnHeader } from "./ColumnHeader.tsx";
 import { Avatar, Badge, Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSeparator, Icon, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "../../ui/index.ts";
-import { HostStateBadge } from "../../components/index.ts";
+import { HostStatus } from "../../components/index.ts";
 
 type RowGlyph = { symbol: string; tone: string; label: string };
 
@@ -79,13 +79,13 @@ export function ShellSidebar(props: { appMenu: () => readonly DesktopMenuItem[] 
   );
 }
 
-/** The live status pill shared by both sidebars. The Gallery's preview drives it in development builds only. */
+/** The live Host status line shared by both sidebars, with its trailing control. The Gallery's preview drives it in development builds only. */
 function StatusFooter(props: { children?: JSX.Element }) {
-  const badgeState = () =>
+  const shownState = () =>
     process.env.NODE_ENV !== "production" && route().mode === "gallery" ? (previewHostState() ?? hostState()) : hostState();
   return (
-    <View class="h-13 shrink-0 flex-row items-center justify-between gap-2 px-3 border-t border-sidebar-border">
-      <HostStateBadge testID="host-state-badge" state={badgeState()} />
+    <View class="h-12 shrink-0 flex-row items-center justify-between gap-2 pl-4 pr-3 border-t border-sidebar-border">
+      <HostStatus testID="host-status" state={shownState()} />
       {props.children}
     </View>
   );

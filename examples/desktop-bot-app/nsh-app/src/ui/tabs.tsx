@@ -80,7 +80,9 @@ export interface TabsTriggerProps {
   accessibilityLabel?: string;
   testID?: string;
   ref?: ViewRef | ((node: ViewRef) => void);
-  /** Text, optionally with a Lucide `Icon` and a count `Badge`. */
+  /** Size and spacing over the variant's (shadcn/ui's `className`): room for a close button, a maximum width. */
+  class?: string;
+  /** Text on one line, optionally with a Lucide `Icon` and a count `Badge`. */
   children?: JSX.Element;
 }
 
@@ -102,10 +104,11 @@ export function TabsTrigger(props: TabsTriggerProps) {
         variant() === "chips" ? "h-8 gap-1 px-2 hover:bg-accent" : variant() === "line" ? "h-full px-2" : "h-full flex-1",
         motion.color,
         focusRing,
+        props.class,
       )}
     >
       <Foreground.Provider value={color()}>
-        {renderContent(props.children, cn("text-sm font-medium", color()))}
+        {renderContent(props.children, cn("min-w-0 shrink text-sm font-medium line-clamp-1", color()))}
       </Foreground.Provider>
     </BaseTab>
   );

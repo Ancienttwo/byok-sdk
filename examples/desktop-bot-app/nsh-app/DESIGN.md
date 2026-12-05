@@ -158,7 +158,7 @@ Written before Slice 3 implementation. Every state change across workspace navig
 | --- | --- | --- |
 | Shell navigation (Bot list, settings mode, inspector) | See §16; the workspace sections and their `mod+1..4` shortcuts are gone | See §16 |
 | Toast notices (Keys save receipt or refusal, Gallery demos) | `Toaster` stacks up to four `Toast`s bottom-right with `closeOnEscape={false}`; each enters and leaves with `motion.popup` (`duration-150 ease-out`) from `popupStarting` to `popupEnding` (`opacity-0 scale-95`), auto-dismisses after 5s (paused while hovered/expanded) or via its Dismiss button, and never intercepts Escape from open dialogs | `motion-reduce:transition-none`; a toast appears and leaves at once, its tone stays explicit via icon and title |
-| Live Host status badge transitions (`HostStateBadge`) | Semantic host-state token colors + distinct symbol (`◐`/`●`/`↻`/`■`/`▲`) + label; Gallery previews write to an isolated preview signal so live `hostReady()` is unaffected | Instant pill swap without color transition; non-color symbol & label always shown |
+| Live Host status transitions (`HostStatus`) | Semantic host-state token color on a distinct symbol (`◐`/`●`/`↻`/`■`/`▲`) + muted label; Gallery previews write to an isolated preview signal so live `hostReady()` is unaffected | Instant swap without color transition; non-color symbol & label always shown |
 | Recovery actions (`RecoveryPanel` on the Host state screen, §18), `Dialog` confirmations, and diagnostics export | `Dialog` (`role="alertdialog"`, `animation={dialogAnimation()}`) handles Escape dismissal and returns focus to the action that opened it; shared `recoveryBusy` (and, for the diagnostics export, quitting) disables actions without layout shift; diagnostics output (stopped Host only: a failed Host has exited, so the screen offers Try again) announces via `accessibilityLiveRegion="polite"` | `dialogAnimation()` resolves to `"none"`; status & refusal text appears immediately |
 | Restart Host from the Host state screen's Try again, application menu, or its `mod+shift+r` shortcut | No animation: every entry calls the guarded store `restartHost()`; the menu item and its shortcut disable on the shared quitting / recovery-busy / starting predicate; Try again shows `Button loading` while the restart runs | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
 | Tray menu, close-to-tray hide, and `reopen` / `secondInstance` show | Window hides in place (`closeOnPress: false` -> `win.hide()`) and restores via unified store `showMainWindow()`, preserving mounted UI state & in-flight locks | Identical instant hide/show window transitions |
@@ -219,7 +219,7 @@ sidebar and fact columns size proportionally, and action rows can wrap. Windows 
 Written before `src/features/conversation/widgets/` implementation. It covers the read-only cards (S1) and the `choice`, `form` and `confirm_action` cards (S2); the polish of #2702 (owner decisions D11 and D12 on #2694) was written here before its code. Every state change accounts for tool, tokens, and reduced motion.
 
 - **Card anatomy**: a `Card` (`rounded-xl`, `border`): a two-line header (title, then code and as-of), a body of one fixed height per component, a notice line that keeps its height when it is blank, and a footer under a `border` hairline (`Separator tone="subtle"`). The footer shows only the data source label (blank for a widget without a snapshot) and Expand. Every card, `upgrade_required` included, has Expand.
-- **Detail panel**: title and as-of line, the Chart / Data tabs (`Chart` only for a finance widget), the content, and a **Technical details** `Collapsible` with `w<n> · revision <r>` and `<component> · spec v<n> · <state>`. The panel is the only place these show. It opens in the inspector column when the window is at least `1100` pt wide (`store.ts` `widgetDetail()`, whose `itemKey` names a widget `w<n>` or a report `r<n>` (§22); the inspector shows it in its Preview tab (§23); it opens a closed inspector, and closing the panel returns the inspector to the tab it showed before, or closes it again), and in a right `Sheet` when the window is narrower. Closing either gives the focus back to the card's Expand button (`RestoreFocus`). An inspector command that replaces the panel in the inspector column (`mod+alt+1..3`, `mod+alt+i`, Hide Inspector) unmounts the control that had the focus, so while the focus is inside the panel (the pane's `onFocusIn` / `onFocusOut`) it moves the focus through the same close as Close (`store.ts` `endWidgetDetail()`): a tab switch (`mod+alt+1..3`) gives it to the newly selected tab in the inspector's tab list, as a tab list does (ARIA tabs pattern; the tab claims it once it mounts, `claimInspectorTabFocus`), and closing the inspector (`mod+alt+i`, Hide Inspector) gives it back to the card's Expand button. Pressed with the focus elsewhere (the message field, the Bot list), the command leaves the focus where it is.
+- **Detail panel**: title and as-of line, the Chart / Data tabs (`Chart` only for a finance widget), the content, and a **Technical details** `Collapsible` with `w<n> · revision <r>` and `<component> · spec v<n> · <state>`. The panel is the only place these show. It opens in the inspector column when the window is at least `1100` pt wide (`store.ts` `widgetDetail()`, whose `itemKey` names a widget `w<n>` or a report `r<n>` (§22); the inspector shows it in a document tab of its own (§23); it opens a closed inspector, and closing the last document returns the inspector to the tab it showed before, or closes it again), and in a right `Sheet` when the window is narrower. Closing either gives the focus back to the card's Expand button (`RestoreFocus`). An inspector command that replaces the panel in the inspector column (`mod+alt+1..3`, `mod+alt+i`, Hide Inspector) unmounts the control that had the focus, so while the focus is inside the panel (the pane's `onFocusIn` / `onFocusOut`) it moves the focus through the same close as Close (`store.ts` `endWidgetDetail()`): a tab switch (`mod+alt+1..3`) gives it to the newly selected tab in the inspector's tab list, as a tab list does (ARIA tabs pattern; the tab claims it once it mounts, `claimInspectorTabFocus`), and closing the inspector (`mod+alt+i`, Hide Inspector) gives it back to the card's Expand button. Pressed with the focus elsewhere (the message field, the Bot list), the command leaves the focus where it is.
 - **`upgrade_required`**: the body says "This widget needs a newer version of {app}." with a "Check for updates…" button that opens Settings › Updates (`openSettings("updates")`); the notice line stays "Update the app to see this widget."; the component id and spec version are only in Technical details.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
@@ -230,7 +230,7 @@ Written before `src/features/conversation/widgets/` implementation. It covers th
 | `Progress` without a value (indeterminate) | The indicator keeps a fixed third of the track and pulses (`animate-pulse`); text says that the work is in progress | `motion-reduce:animate-none`: the indicator stays still, and the text stays |
 | Tab selection in a `tabs` card | `Tabs` sliding `bg-background` thumb indicator and `TabsTrigger` `motion.color` (`duration-100 ease-out`); the blocks swap at once inside the fixed-height body | `motion-reduce:transition-none` on the label color; selection stays explicit via `accessibilityState={{ selected }}` and the semibold label |
 | Expand and link hover, press and focus | `Button` `motion.press`; `LinkText` hover opacity; both show `FOCUS_RING_CLASS` | Button transitions and press scale are off; the link's hover change is instant |
-| Detail panel opening or closing, window at least `1100` pt wide | Instant conditional mount in the inspector's Preview tab (§23), under its header and tabs; an inspector that was closed mounts with it and the conversation column takes the width back in the same layout pass; no slide. The panel's Close button closes it, and an inspector tab, Hide Inspector or `mod+alt+i` replaces it; the focus goes back to Expand after Close, and after Hide Inspector or `mod+alt+i` while it was inside the panel; after a tab switch while it was inside, it goes to the newly selected tab | Identical |
+| Detail panel opening or closing, window at least `1100` pt wide | Instant conditional mount in its document tab (§23), under the inspector's tab strip; an inspector that was closed mounts with it and the conversation column takes the width back in the same layout pass; no slide. The panel's Close button and its tab's ✕ close it, and another inspector tab, Hide Inspector or `mod+alt+i` hides it; the focus goes back to Expand after Close, and after Hide Inspector or `mod+alt+i` while it was inside the panel; after a tab switch while it was inside, it goes to the newly selected tab | Identical |
 | Detail panel opening or closing, window narrower than `1100` pt | `Sheet` from the right, with Escape and backdrop dismissal | The native `Sheet` settles at once |
 | The window crosses `1100` pt while the detail panel is open | Instant: the panel moves between the inspector column and the `Sheet`, keeping its tab | Identical; the `Sheet` settles at once |
 | Detail panel Chart / Data tab switch | `Tabs` sliding `bg-background` thumb indicator and `TabsTrigger` `motion.color`; the content swaps at once | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
@@ -301,20 +301,20 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
 - **Route** (`store.ts` `route()`): `{ mode: "bots" }` (the default) or `{ mode: "settings", page }` with `page` one of
   `general` · `device` · `agents` · `agents/pi` · `skills` · `mcp` · `updates` · `recovery`; development builds add
   `{ mode: "gallery" }`, reached only from the Debug menu. The selected Bot (`selectedBotId()`), the inspector tab
-  (`inspector()`: `threads` · `profile` · `preview`, or `null` when closed; §23) and the Bot search text are separate store
+  (`inspector()`: `threads` · `profile` · `preview` · `document`, or `null` when closed; §23) and the Bot search text are separate store
   signals, so settings and back keep them.
 - **Bots mode**: left `BotList` sidebar (`w-60`): New Bot (`+`, `mod+n`: the Bot sheet, §14), Search field (`mod+f`; filters by Bot
   name, role and agent), the Bot rows (name on one line; then at most two lines, ending in an ellipsis, of the Host's preview of the latest row — `You: …`, the reply, Context
-  cleared, Turn ended — with its time, or the Agent/model label while there is none, #2698 D1; its status glyph and pending-approvals badge, §17), and a footer with the live status pill (`HostStateBadge`) and the Settings gear (`mod+,`). On Windows and
+  cleared, Turn ended — with its time, or the Agent/model label while there is none, #2698 D1; its status glyph and pending-approvals badge, §17), and a footer row with the live Host status (`HostStatus`: the state's symbol in its tone, then its words in muted text, "Running" alone while no work runs; aligned with the Rooms heading) and the Settings gear (`mod+,`). On Windows and
   Linux, which show no global menu bar, a `…` button at the top of the sidebar opens the same application menu items
   (`appMenuSections`). Centre: the conversation header (Bot name, Agent pill, More menu, inspector toggle) over the
   transcript, which fills the column, and the composer pinned at the column's bottom, with the Bot sheet (§14) over them. Right: the inspector, closed by default, toggled with `mod+alt+i`;
   `mod+alt+1..3` open its Threads / Profile / Preview tab (§23). It closes by itself when the window becomes narrower than
   `1100` pt and can still be opened at any width. At `1100` pt and wider a widget's Expand shows its detail panel in
-  the inspector's Preview tab (§12, #2702 D11, §23), and a report's Open report its full view the same way (§22);
-  `inspector()` then reads `preview`. The All entry, threads, the activity pill and thread cards are §23.
+  a document tab of the inspector (§12, #2702 D11, §23), and a report's Open report its full view the same way (§22);
+  `inspector()` then reads `document`. The All entry, threads, the activity pill and thread cards are §23.
 - **Settings mode**: the sidebar becomes the settings navigation (Back to Bots, then General · Device · Agents ·
-  Skills · MCP · Updates · Recovery, and the status pill); each page follows its Settings board (§21). Agents links to
+  Skills · MCP · Updates · Recovery, and the Host status); each page follows its Settings board (§21). Agents links to
   `agents/pi` (the Pi API keys screen).
 - **Menus** (`desktop.ts`, Shortcuts board, D15; `mod` is Command on macOS and Ctrl elsewhere, `alt` is Option):
   app menu Settings… `mod+,`, Check for Updates…, Restart Host `mod+shift+r`, Quit; File New Bot… `mod+n`, New
@@ -339,7 +339,7 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
 | Bots ↔ Settings mode, settings page selection | Instant swap of sidebar and page (zero hidden trees); the settings nav row uses `Item` `interactiveColor`; the page scroll starts at the top | Identical |
 | Archive Bot… confirmation (More menu or Bot menu) | `Dialog role="alertdialog"` with `animation={dialogAnimation()}`; focus starts on Keep and returns to the More button | `dialogAnimation()` resolves to `"none"` |
 | Clear Context from the header, More menu or `mod+shift+k` | `Button loading` on the header button while `thread.clear` runs; a failure shows `role="alert"` text under the header | Spinner stops under `motion-reduce:`; error text appears at once |
-| Status pill (sidebar footer) | `HostStateBadge` swap: token tone plus symbol and label | Instant; symbol and label always shown |
+| Host status (sidebar footer) | `HostStatus` swap: the symbol's tone, symbol and words | Instant; symbol and words always shown |
 | Drag / swipe / throw | None in the shell (pane widths are fixed tokens) | N/A |
 
 ---
@@ -675,7 +675,7 @@ tokens, and reduced motion.
 | Summary card state changes (all ready, some not loaded, `upgrade_required`, no envelope) | Instant swap inside the fixed-height body and hint line; the frame, the header lines and **Open report** stay mounted, so the card keeps its height and the next row its Y | Identical |
 | A newer rev replaces the card (a block retry) | Instant: the envelope's lines draw again in place; the List replaces the row under the same `r<n>` key | Identical |
 | **Open report**, **Check for updates…** and **Retry**: hover, press and focus | `Button` `motion.press` (`duration-150`, scale `0.97`), `FOCUS_RING_CLASS` | Press scale and transitions are off |
-| Full view opening or closing, window at least `1100` pt wide | As §12: instant conditional mount in the inspector's Preview tab (§23); no slide | Identical |
+| Full view opening or closing, window at least `1100` pt wide | As §12: instant conditional mount in its document tab (§23); no slide | Identical |
 | Full view opening or closing, window narrower than `1100` pt | `Sheet` from the right, with Escape and backdrop dismissal | The native `Sheet` settles at once |
 | The window crosses `1100` pt while the full view is open | Instant: the view moves between the inspector column and the `Sheet`, keeping its Report / Data tab and its selected report tabs | Identical; the `Sheet` settles at once |
 | Payload loading, failing, or a new rev arriving | Instant: a "Loading report…" line with `Spinner` in place of the tab content, then the content; a failure is `role="alert"` text with **Retry** (`refetch`); the header and Technical details stay | `Spinner` is static under `reduceMotion()`; the text stays |
@@ -731,11 +731,23 @@ threads, and the owner writing into any open thread.
   It is a pressable `Card` (`rounded-xl`, `border`, `max-w-xl`) of fixed height: the status icon, the
   target Bot's name and the thread title on the first line (truncated), the status and reason on the second. Pressing
   it opens the target Bot's thread. A status change swaps the icon and text in place.
-- **Right panel** (§2's widths, closed by default, `mod+alt+i`; §16's width rule): a browser-style strip in the
-  title-bar row, as the Claude app's side panel (owner 2026-12-05): `TabsList variant="chips"` **Threads** · **Profile** · **Preview**
-  (words only, so the strip fits the panel's 360 pt; Threads carries a `secondary` count of threads that need the
-  user or wait for review), `mod+alt+1..3`, then
-  Widen / Narrow and Close at the right. The panel opens from the conversation or board header's panel button, which
+- **Right panel** (§2's widths, closed by default, `mod+alt+i`; §16's width rule): a browser-style tab strip in the
+  title-bar row (owner 2026-12-05: "closable tabs, like a browser; users open several documents"), `TabsList
+  variant="chips"`, then Widen / Narrow and Close at the right:
+  - **Pinned tabs** **Threads** (`list-checks`, with a `secondary` count of threads that need the user or wait for
+    review) and **Profile** (`user-round`), `mod+alt+1..2`: icon only, as a browser's pinned tabs, their names in a
+    tooltip and their labels. They never close.
+  - **Closable tabs**, after them: one per opened document (a widget's detail panel, §12, or a report's full view,
+    §22), in the order opened, with its kind's icon (`file-text` report, `layout-dashboard` widget) and its tile's
+    title (§29); then **Preview** (`eye`, `mod+alt+3`, Show in Preview) once opened. Opening a document that has a tab
+    selects that tab; at most 8 documents keep a tab, the oldest leaving first. Each tab's ✕ (labelled "Close
+    <title>") closes it: a shown tab hands over to its right-hand neighbour, else its left; the last one shows the
+    pinned tab under it and gives the focus back to the document's opener (§12). A document's own Close does the same.
+    Documents belong to the shown thread: a tab leaves when its item leaves the transcript (another thread, a clear).
+  - **Fitting** (`stripFit.ts`): tabs keep their titles (`min-w-16`, `max-w-44`, ellipsis) while they fit; a crowded
+    strip shows them as icon tabs (`w-9`, the title in the tooltip and label) with ✕ only on the selected one
+    (`w-14`); past that, as many as fit beside a `⌄ n` overflow menu that lists every closable tab (checked: the shown
+    one), keeping the selected tab in view. Widen gives the titles room again. The panel opens from the conversation or board header's panel button, which
   hides while the panel shows; Close returns the focus to it. The Bot's name heads the Profile tab.
   - **Threads**: task status only (owner 2026-12-05): the shown thread's artifact carousel with View all (§29), then
     the selected Bot's groups, as on All but without the Bot name; the current thread's row is selected. No form or
@@ -751,9 +763,10 @@ threads, and the owner writing into any open thread.
       `shell.pickFile`); a folder links read only. One muted line says the Bot asks before commands and other tools
       while it has any. A Bot whose model cannot enforce a file scope (not Pi) shows its list and one muted line in
       place of the buttons. A refusal shows under the section in words chosen by its code.
-  - **Preview**: a widget's detail panel (§12) or a report's full view (§22) shows here at `1100` pt and wider. Expand
-    selects Preview; closing the panel goes back to the tab shown before; another tab replaces the panel (§12's focus
-    rules). With nothing open, one muted line says what Preview shows. The browser is never embedded (ADR-052 D2).
+  - **Documents**: at `1100` pt and wider, Expand, Open report and an artifact tile open the document in its own tab;
+    another tab hides it without closing it (§12's focus rules), and pressing its tab shows it again on the tab
+    (Chart / Data, Report / Data) it was left on.
+  - **Preview**: the shown thread's external operations (§26). The browser is never embedded (ADR-052 D2).
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -765,9 +778,10 @@ threads, and the owner writing into any open thread.
 | Thread card status change | Icon and text swap in place; fixed height, no layout shift | Identical; status never relies on color alone |
 | Activity pill appears, changes or leaves | `Badge` mount and swap at once; polite live region announces the new text | Identical |
 | Main back button | `Button` `ghost` `sm` (`motion.press`); `main` swaps in at once | `motion-reduce:` press scale `1.0`; identical swap |
-| Right panel tab switch (`mod+alt+1..3`, the tabs) | `TabsList variant="chips"` sliding raised `bg-card` indicator and `TabsTrigger` `motion.color`; the body swaps at once | `motion-reduce:transition-none` |
+| Right panel tab switch (`mod+alt+1..3`, the tabs, the overflow menu) | `TabsList variant="chips"` sliding raised `bg-card` indicator and `TabsTrigger` `motion.color`; the body swaps at once | `motion-reduce:transition-none` |
+| A closable tab opens or closes | Mounts or unmounts at once at its place in the strip; the other closable tabs share the width again (titled → icon → overflow menu) in the same layout pass; the indicator slides to the selected tab | Identical; no slide |
 | Right panel widen / narrow | The column jumps between its width and `640` pt in one layout pass; the width is kept like a drag | Identical |
-| Expand selects Preview; closing returns to the previous tab | Instant swap of the Preview body; focus rules of §12 | Identical |
+| Expand opens a document tab; its ✕ shows the neighbour | Instant swap of the panel body; focus rules of §12 | Identical |
 | Drag / swipe / throw | None | N/A |
 
 ## 24. Bot threads — owner threads, close and reopen, forward, queue and review (#2712, ADR-057 phase 2)
@@ -898,7 +912,7 @@ owner says yes, so it shows everything that will run, in words, and nothing the 
 - **Thread status** (§24's reasons): a card waiting on the owner reads "Confirm an operation"; a running one reads
   "Running: browser on example.com", "Running: Notes", "Running: watch change" (ADR-058 D3), and "Waiting for the browser"
   while another card of the same session runs first (D6).
-- **Preview** (§23's tab): with no widget or report open, Preview shows the shown thread's external operations, newest
+- **Preview** (§23's closable tab): Preview shows the shown thread's external operations, newest
   first. Each run is a `Card`: its title and phase, then each step as one row with its glyph and words, and under a
   step its screenshot (`EffectShot`). Above the runs, the session: "Browser for this Bot: open" or "Desktop: open" with
   Close (`effects.closeSession`); closing ends the session, and the next card starts fresh. With no run, one muted line
@@ -995,7 +1009,7 @@ its anchor entry, its widgets by id, then its report; newest first is the revers
   on up to two lines (the card's title: `frameOf` for a widget, the envelope's for a report) and the kind (the
   component's name, or Report). Its accessible label reads "Open <kind>: <title>". A report the Host placed without an
   envelope (ADR-056 D5) is disabled, as its card's Open report is.
-- **Opening**: a tile opens the detail panel (§12, §22) in the Preview tab, on the tab its card's Expand or Open report
+- **Opening**: a tile opens the detail panel (§12, §22) in its own document tab (§23), on the tab its card's Expand or Open report
   would (the right panel shows only at `1100` pt and wider, §16). A folded artifact shows the earlier rows first, so the transcript keeps
   the panel's item. Closing the panel gives the focus back to the tile that opened it (the tab that holds it mounts it
   again and the tile claims the focus once, as §12's inspector tabs do).
@@ -1010,6 +1024,6 @@ its anchor entry, its widgets by id, then its report; newest first is the revers
 | Tile hover / press | `Card` `hover:bg-accent`, `motion.color`, `active:opacity-80` | `motion-reduce:transition-none` |
 | An artifact appears, changes rev or leaves | Tiles re-render keyed by item key on the next `board.view` / `bot.library` read; a new one enters at the start at once | Identical |
 | Carousel scroll | `Scroll horizontal`; platform scrolling | Identical |
-| Tile opens the detail panel | §12's instant mount in Preview | As §12 |
+| Tile opens the detail panel | §12's instant mount in its document tab | As §12 |
 | Library tile of another thread | The centre swaps to that thread when its read lands (§23), then the panel mounts | Identical |
 | Drag / swipe / throw | None | N/A |

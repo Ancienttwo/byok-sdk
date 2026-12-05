@@ -33,6 +33,9 @@ function tileOf(item: ArtifactItem | DetailItem): Tile {
   return { title: frameOf(item).title, kind: componentName(item.component), tab: panelTabs(item)[0]!, disabled: false };
 }
 
+/** A document's name, as its tile and its right-panel tab say it. */
+export const artifactTitle = (item: ArtifactItem | DetailItem): string => tileOf(item).title;
+
 /**
  * One artifact (DESIGN.md §29): a pressable tile of fixed size with the kind glyph, the title on up to two lines and the
  * kind. Pressing it opens the artifact's detail panel; the tile takes the focus back when that panel closes.

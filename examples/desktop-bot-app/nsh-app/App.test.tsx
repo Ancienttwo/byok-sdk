@@ -68,7 +68,7 @@ describe("BYOK NSH Foundations Gallery", () => {
 
     await openGallery(app);
     expect(app.shows("text:Foundations Gallery")).toBe(true);
-    expect(app.shows("id:host-state-badge")).toBe(true);
+    expect(app.shows("id:host-status")).toBe(true);
 
     await app.press("id:host-preview-running");
     expect(app.shows("text:Running (2 active)")).toBe(true);
@@ -267,7 +267,7 @@ describe("BYOK NSH Foundations Gallery", () => {
     const others = () => calls.filter((call) => call !== "settings.loginItem");
     expect(others()).toEqual(["start"]);
     // The status pill reads the same start refusal: no supervisor runs, so it never reports "Starting".
-    expect(app.accessibility("id:host-state-badge")?.label).toBe("Offline");
+    expect(app.accessibility("id:host-status")?.label).toBe("Offline");
     expect(app.texts().join(" ")).not.toContain("No packaged Host binary");
     expect(app.shows("text:Starting")).toBe(false);
 

@@ -12,7 +12,7 @@ of its own.
 | --- | --- | --- | --- |
 | Behavior | `nsh/base` (NSH) | — | Focus, keyboard, accessibility, overlays, anchoring. Unstyled. |
 | Kit | `src/ui/` | `nsh`, `nsh/base`, its own files, `assets/icons` | Every color, radius, size and motion class. No app import, no i18n, no `store`. |
-| App components | `src/components/` | the kit, `nsh`, the app | App-only pieces composed from the kit: `Bubble`, `MarkdownView`, `AiNarrative`, `CopyButton`, `HostStateBadge`, `WindowTitleBar`, price formatting. |
+| App components | `src/components/` | the kit, `nsh`, the app | App-only pieces composed from the kit: `Bubble`, `MarkdownView`, `AiNarrative`, `CopyButton`, `HostStatus`, `WindowTitleBar`, price formatting. |
 | Screens | `src/features/`, `App.tsx` | the kit, app components, `nsh` layout (`View`, `Text`, `Scroll`, `List`) | Layout classes only (`flex-*`, `gap-*`, `p-*`, `w-*`) and the semantic text colors. No `nsh/base` control, no hex or palette class, no arbitrary radius or font size (`scripts/nsh.test.mjs` guards the literals). |
 
 The kit is self-contained so it can be lifted out whole (a community NSH kit upstream). It reads `platform.os` once:

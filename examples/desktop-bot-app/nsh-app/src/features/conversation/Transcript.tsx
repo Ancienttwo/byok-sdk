@@ -6,7 +6,7 @@ import {
   actOnItem, forwardItem, hostReady, historyUnfolded, itemActionDraft, selectedBotId, setHistoryUnfolded, setItemActionValues, setWidgetConfirmation,
   widgetConfirmation,
 } from "../../store.ts";
-import { dropWidgetDetail, openWidgetDetail, widgetDetail, type DetailItem } from "../../store.ts";
+import { docTabs, dropWidgetDetail, openWidgetDetail, pruneDocTabs, widgetDetail, type DetailItem } from "../../store.ts";
 import type { HostItem } from "../../../../src/widgets/types.ts";
 import { actionItem, WidgetConfirmation } from "./widgets/ActionCard.tsx";
 import { isLocked, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./widgets/actions.ts";
@@ -396,7 +396,8 @@ export function Transcript(props: TranscriptProps) {
     const request = widgetConfirmation();
     return request === null ? null : widget(request.widgetId);
   };
-  // The store keeps the one detail panel (#2702 D11). It leaves with its widget or report, and with this transcript.
+  // The store keeps the open documents (#2702 D11, the right panel's document tabs). Each leaves with its widget or
+  // report, and all leave with this transcript. The one shown is the narrow window's `Sheet`.
   const expandedItem = () => {
     const detail = widgetDetail();
     return detail === null || detail.botId !== props.botId ? null : detailItem(detail.itemKey);
@@ -414,7 +415,9 @@ export function Transcript(props: TranscriptProps) {
     if (widgetConfirmation() !== null && askedItem() === null) untracked(closeConfirmation);
   });
   effect(() => {
-    if (widgetDetail() !== null && expandedItem() === null) untracked(dropWidgetDetail);
+    const mine = docTabs().filter((doc) => doc.botId === props.botId);
+    const held = new Set(mine.filter((doc) => detailItem(doc.itemKey) !== null).map((doc) => doc.itemKey));
+    if (mine.length > held.size) untracked(() => pruneDocTabs(props.botId, (itemKey) => held.has(itemKey)));
   });
   cleanup(() => {
     restoreConfirmationFocus = undefined;

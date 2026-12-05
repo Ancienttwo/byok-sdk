@@ -149,7 +149,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("id:keys-screen")).toBe(false);
     expect(app.shows("id:inspector")).toBe(false);
     expect(app.shows("id:activity-section")).toBe(false);
-    expect(app.shows("id:host-state-badge")).toBe(true);
+    expect(app.shows("id:host-status")).toBe(true);
     expect(app.shows("id:open-settings")).toBe(true);
     // The old shell's debug header, sections and sidebar controls are gone.
     expect(app.texts().join(" ")).not.toContain("Platform:");
@@ -357,6 +357,12 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitFor("id:inspector-preview-empty");
     expect(app.accessibility("id:inspector-tab-preview")?.selected).toBe(true);
     expect(app.shows("id:activity-section")).toBe(false);
+    // Preview is a closable tab: its ✕ takes it away and Threads shows; mod+alt+3 brings it back.
+    await app.press("id:inspector-tab-preview-close");
+    await app.waitFor("id:inspector-tab-preview", { state: "gone" });
+    expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
+    await app.keyboard.press("mod+alt+3");
+    await app.waitFor("id:inspector-tab-preview");
 
     await app.keyboard.press("mod+alt+i");
     await app.waitFor("id:inspector", { state: "gone" });
@@ -409,7 +415,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitUntil(() => app.layout("id:inspector")?.width === 480);
   });
 
-  test("the right panel is a browser-like strip in the title bar row: tabs with icons, Widen and Hide; Hide gives the focus back", async () => {
+  test("the right panel is a browser-like strip in the title bar row: pinned icon tabs, Widen and Hide; Hide gives the focus back", async () => {
     const calls: { method: string; params: any }[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1400, height: 820, modules: botShell(calls) });
     await app.waitFor("id:conv-bot-bot-a");
@@ -419,7 +425,10 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     // The page's Show button leaves while the panel's own Hide shows; the strip shares the title bar row.
     expect(app.shows("id:inspector-toggle")).toBe(false);
     expect(app.layout("id:inspector-header")?.y).toBe(0);
-    expect(app.shows("id:inspector-tab-threads >> text:Threads")).toBe(true);
+    // Threads and Profile are pinned, as a browser's pinned tabs: an icon, the name in the label and a tooltip.
+    expect(app.shows("id:inspector-tab-threads >> text:Threads")).toBe(false);
+    expect(app.accessibility("id:inspector-tab-threads")?.label).toBe("Threads (⌥⌘1)");
+    expect(app.layout("id:inspector-tab-threads")!.width).toBeLessThanOrEqual(40);
     expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
     await app.press("id:inspector-tab-profile");
     expect(app.accessibility("id:inspector-tab-profile")?.selected).toBe(true);
@@ -636,7 +645,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       expect(bar?.value).toBe(value);
       // The whole window: no sidebar, page or recovery actions; the app needs nothing from the user.
       expect(app.shows("id:main-pane")).toBe(false);
-      expect(app.shows("id:host-state-badge")).toBe(false);
+      expect(app.shows("id:host-status")).toBe(false);
       expect(app.shows("id:recovery-panel")).toBe(false);
       expect(app.count("role:button")).toBe(0);
       expect(app.texts().join(" ")).not.toContain("Host");
@@ -1150,8 +1159,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
         },
       },
     });
-    await app.waitFor("id:host-state-badge");
-    expect(app.accessibility("id:host-state-badge")?.label).toBe("Offline");
+    await app.waitFor("id:host-status");
+    expect(app.accessibility("id:host-status")?.label).toBe("Offline");
     expect(app.texts().join(" ")).not.toContain("No packaged Host binary");
   });
 

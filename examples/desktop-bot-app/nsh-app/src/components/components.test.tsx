@@ -1,11 +1,12 @@
 import { describe, expect, open, test } from "nsh/test";
 
 describe("app components on the kit", () => {
-  test("Host state badges pair a glyph and words with the kit's badge tones", async () => {
+  test("the Host status pairs a glyph in the state's tone with muted words", async () => {
     const app = await open("./components.fixture.tsx", { platform: "macos", width: 1000, height: 600, colorScheme: "light" });
     const cases = [
       ["id:host-starting", "◐", "Starting"],
       ["id:host-running", "●", "Running (2 active)"],
+      ["id:host-idle", "●", "Running"],
       ["id:host-restarting", "↻", "Restarting (2s)"],
       ["id:host-stopped", "■", "Stopped"],
       ["id:host-failed", "▲", "Failed"],
@@ -16,9 +17,10 @@ describe("app components on the kit", () => {
       expect(app.shows(`${selector} >> text:${label}`)).toBe(true);
       expect(app.accessibility(selector)?.label).toBe(label);
     }
-    // Running and failed take the success and destructive tones; the stopped badge is the outline one.
-    expect(app.viewStyle("id:host-running")?.backgroundColor).not.toBe(app.viewStyle("id:host-failed")?.backgroundColor);
-    expect(app.viewStyle("id:host-stopped")?.backgroundColor ?? null).toBeNull();
+    // A quiet line, no pill: running's glyph takes the success tone and failed's the destructive one; the words stay muted.
+    expect(app.viewStyle("id:host-running")?.backgroundColor ?? null).toBeNull();
+    expect(app.spanStyle("id:host-running >> text:●").color).not.toBe(app.spanStyle("id:host-failed >> text:▲").color);
+    expect(app.spanStyle("id:host-running >> text:Running (2 active)").color).toBe(app.spanStyle("id:host-failed >> text:Failed").color);
   });
 
   test("the user bubble is the secondary surface with its foreground", async () => {

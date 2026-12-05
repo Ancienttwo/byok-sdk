@@ -16,6 +16,7 @@ import circleXSvg from "../../assets/icons/circle-x.svg";
 import copySvg from "../../assets/icons/copy.svg";
 import ellipsisSvg from "../../assets/icons/ellipsis.svg";
 import externalLinkSvg from "../../assets/icons/external-link.svg";
+import eyeSvg from "../../assets/icons/eye.svg";
 import fileTextSvg from "../../assets/icons/file-text.svg";
 import gripVerticalSvg from "../../assets/icons/grip-vertical.svg";
 import hashSvg from "../../assets/icons/hash.svg";
@@ -48,6 +49,7 @@ import squarePenSvg from "../../assets/icons/square-pen.svg";
 import sunSvg from "../../assets/icons/sun.svg";
 import trash2Svg from "../../assets/icons/trash-2.svg";
 import triangleAlertSvg from "../../assets/icons/triangle-alert.svg";
+import userRoundSvg from "../../assets/icons/user-round.svg";
 import xSvg from "../../assets/icons/x.svg";
 
 /**
@@ -71,6 +73,7 @@ export type IconName =
   | "copy"
   | "ellipsis"
   | "external-link"
+  | "eye"
   | "file-text"
   | "grip-vertical"
   | "hash"
@@ -103,6 +106,7 @@ export type IconName =
   | "sun"
   | "trash-2"
   | "triangle-alert"
+  | "user-round"
   | "x";
 
 const ICONS: Readonly<Record<IconName, ImageAsset>> = {
@@ -122,6 +126,7 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "copy": copySvg,
   "ellipsis": ellipsisSvg,
   "external-link": externalLinkSvg,
+  "eye": eyeSvg,
   "file-text": fileTextSvg,
   "grip-vertical": gripVerticalSvg,
   "hash": hashSvg,
@@ -154,6 +159,7 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "sun": sunSvg,
   "trash-2": trash2Svg,
   "triangle-alert": triangleAlertSvg,
+  "user-round": userRoundSvg,
   "x": xSvg,
 };
 
