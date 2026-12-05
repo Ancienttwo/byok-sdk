@@ -6,7 +6,7 @@ import type { BotAutonomyView } from '../../host/autonomy/view.ts';
 import type { BotMemory } from '../../host/conversation/types.ts';
 import type { BotLibrary } from '../../host/conversation/view.ts';
 import type { SkillRefusal, SkillsSelectionRefusal } from '../../host/settings/types.ts';
-import type { BotProfile, BotResource } from '../../host/store/types.ts';
+import type { BotConnector, BotProfile, BotResource } from '../../host/store/types.ts';
 import type { BridgeDomain } from '../domain.ts';
 
 export interface SaveBotParams extends Omit<BotProfile, 'dreaming'> {
@@ -46,6 +46,24 @@ export interface BotResourceView extends BotResource {
 export interface BotResourcesView {
   readonly supported: boolean;
   readonly resources: readonly BotResourceView[];
+}
+
+/**
+ * One device-wide connection as a Bot's Profile shows it (ADR-059 D14). The owner connects it once in Settings ›
+ * Connectors; `enabled` is this Bot's switch. A Bot that is off gets no guidance or action for it.
+ */
+export interface BotConnectorView {
+  readonly id: BotConnector;
+  /** The device-wide connection: only `connected` and `upgrade_needed` let a switch turn on. */
+  readonly connection: 'none' | 'interrupted' | 'connected' | 'upgrade_needed';
+  readonly enabled: boolean;
+  /** This Bot's watches that are not removed; they keep reporting when the switch is off. */
+  readonly watches: number;
+}
+
+/** The connectors this build ships, each with the Bot's switch. A build without a watch template has none. */
+export interface BotConnectorsView {
+  readonly connectors: readonly BotConnectorView[];
 }
 
 export type BotResourceRefusal = {
@@ -93,12 +111,20 @@ export interface BotMethods {
   'bot.removeResource': { params: { botId: string; resourceId: string }; result: null };
   /** Lets the Bot edit a linked folder (`write`) or only read it. */
   'bot.setFolderAccess': { params: { botId: string; resourceId: string; access: 'read' | 'write' }; result: null };
+  /** ADR-059 D14: the connectors and this Bot's switches (Profile › Connectors). An unknown or archived Bot is refused. */
+  'bot.connectors': { params: { botId: string }; result: BotConnectorsView };
+  /**
+   * Turns one connector on or off for the Bot from its next Turn. Turning one on needs the device-wide connection
+   * (`connector_not_connected`); turning one off is always allowed and leaves the Bot's watches as they are.
+   */
+  'bot.setConnector': { params: { botId: string; connector: BotConnector; enabled: boolean }; result: BotConnectorsView };
 }
 
 export const BOT_DOMAIN = {
   renderer: [
     'bot.save', 'bot.archive', 'bot.memory', 'bot.library', 'bot.autonomy', 'bot.setAutonomy',
     'bot.resources', 'bot.linkFolder', 'bot.addFile', 'bot.removeResource', 'bot.setFolderAccess',
+    'bot.connectors', 'bot.setConnector',
   ],
   main: [],
   shellToHost: [],

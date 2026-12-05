@@ -185,7 +185,7 @@ appliesTo:
   - `in_custody`：Bot 提出 ADR-058 的 `cloudflare_put_secret { name }`，owner 批准后由角色写进 Worker。
   - 密钥写进 Worker 之后，Bot 再提出 `watch_create`。密钥不经过 Bot，也不经过 Host。
 - **批准之后。** ADR-058 的 connector 由 `byok-cloudflare-custody` 用 admin key 写入配置。connector 按 ADR-058 D4 以 `settleCard` 回报成功后，Host 在同一个写事务里写入 `Watch` 的新版本；如果是新建，还要建 `watch` 线程。`watch` 线程的第一个 Turn 留给第一次命中，建线程本身不起 Turn。创建它的线程里，卡片的结果会链接到新线程。
-- **owner 直接操作。** 档案 › 动态 › 事件与监察里可以暂停、恢复、移除。按钮走同一个 connector，owner 按下按钮本身就是确认。
+- **owner 直接操作。** 设置 › 连接器 › Cloudflare 的「事件与监察」里可以暂停、恢复、移除（位置见 D14）。按钮走同一个 connector，owner 按下按钮本身就是确认。
 - **不给 Bot 工具，也不发技能包。** 草稿里的 `routines_status`、`routines_sources`、`routines_dry_run`、`routines_request_cloudflare`、`routines_request_secret` 这几个工具全部不要：
   - 前两个变成 ContextPack 的事实；
   - 试跑由建卡完成；
@@ -195,7 +195,7 @@ appliesTo:
 
 **D10. 用量声明。**
 
-- **在哪里显示。** 连接卡、每张 `watch_create` 和 `watch_update` 确认卡、档案里的「事件与监察」标题下，都显示同一段声明。文字由 Host 按用户语言渲染，三语一致。内容：
+- **在哪里显示。** 连接卡、每张 `watch_create` 和 `watch_update` 确认卡、设置 › 连接器的 Cloudflare 标题下，都显示同一段声明。文字由 Host 按用户语言渲染，三语一致。内容：
   - 用量是按 Cloudflare 当前公布的免费档估算的，没有实测，Cloudflare 可能调整。
   - 真正的约束是每次调用的 CPU（10 ms）、每次 50 个外部子请求，以及 Durable Object 每天 10 万行写入和 10 万次请求，而不是每天的请求数。
   - 超出免费额度后，Cloudflare 停止服务，监察停到额度重置（每天 00:00 UTC，香港时间 08:00）。已经在收件箱里的命中不会丢。
@@ -230,6 +230,14 @@ appliesTo:
 - **AiphaBee。**
   - Local Agent 是 Host，按 D6 出站读收件箱。AiphaBee 的 spec 要先改：Bot 对话一节加上监察线程，Local Agent 一节写明它持有 inbox key。
   - 数据源和既有提醒的重叠留给 AiphaBee 决定，见 §6 第 4 点。
+
+**D14. 连接在总设置，Bot 资料只有开关。（[#2776](https://github.com/Ancienttwo/byok-sdk/issues/2776)；Owner 2026-12-05：「cloudflare 连接应该在总 setting，而不是在 bot profile；profile 应该是开启或关闭 connector 的选项」。）**
+
+- **连接一次，全设备共用。** Cloudflare 连接、Editor token、数据密钥、用量和所有 Bot 的监察列表都在「设置 › 连接器 › Cloudflare」。每条监察标出它属于哪个 Bot。Bot 的资料页不再显示连接卡和监察列表。
+- **每个 Bot 一个开关。** 资料 › 工作区 › 连接器里，每个已连接的连接器是一个开关；没连接的只显示「未连接」和去设置的按钮。新 Bot 默认关闭。连接没建立时，Host 拒绝打开开关（`connector_not_connected`）；关闭总是允许。
+- **唯一事实来源。** 开关只存在 Host store 的 `bot_connectors` 表里（store 格式加一，不写迁移器）。K8 不另存一份：`WatchFacts.bots` 每次同步时从 store 读出开着的 Bot。
+- **关着的 Bot 看到的是一个没有监察的 Host。** 不在 `bots` 里的 Bot：没有监察指引，ContextPack 没有 `watches` 一节，没有 `watch_*` 分支，也没有 Host 在 `WatchOptions.hostBranches` 里声明的分支（桌面是 `cloudflare_put_secret`）。开关在 Turn 冻结后才关掉时，该 Turn 提出的 `watch_*` 记为被拒动作 `watch_not_enabled`。
+- **已有监察不受开关影响。** 关掉开关不暂停、不移除这个 Bot 已有的监察，命中 Turn（D7）照常在它的常驻线程里运行，因为命中 Turn 本来就只能回复和提问。要停，就在设置里暂停或移除；资料页的开关下会说明「已有 N 个监察仍会报告」。这样关开关不会悄悄改动用户 Worker 里的东西。
 
 ## 2a. 原则核对（唯一事实来源、禁止兼容、第一性原理）
 

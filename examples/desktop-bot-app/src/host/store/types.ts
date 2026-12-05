@@ -47,6 +47,13 @@ export interface RoomProfile {
  * One Bot resource (#2713): a linked folder or an uploaded file the Bot's file tools may reach. A folder is the owner's
  * own directory at its canonical path; a file is the Host's copy in the Bot's files directory and is read-only.
  */
+/**
+ * A device-wide connection a Bot may be allowed to use (ADR-059 D14). The owner connects it once in Settings › Connectors;
+ * each Bot's Profile only switches it on or off for that Bot.
+ */
+export const BOT_CONNECTORS = ['cloudflare'] as const;
+export type BotConnector = (typeof BOT_CONNECTORS)[number];
+
 export interface BotResource {
   readonly id: string;
   readonly kind: 'folder' | 'file';

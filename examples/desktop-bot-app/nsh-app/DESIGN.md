@@ -618,6 +618,14 @@ the app's name comes from `brand.productName` (`%{product}`).
   tools; more: each server's tools under its name), with how many and when (`observedTools`, #2704). It says what the
   servers listed, not whether the toolset is ready, so it never changes the status. Before a task uses the toolset, and
   after its definition changes, it says the list appears once a task uses it.
+- **Connectors** (ADR-059 D14, owner 2026-12-05): a service is connected once for the device here, never in a Bot's
+  Profile. One section per connector; Cloudflare holds the usage disclaimer under its title, then the connect card (or
+  the connected Worker with the Editor token, Refresh, Rotate inbox key and Disconnect), Data keys, Cloudflare usage and
+  Events and watches: every Bot's watches, each naming its Bot, with Pause/Resume and a two-step Remove. The page reads
+  `watch.view` on entry and on each Host state hint only. Profile › Workspace › Connectors (`BotConnectors.tsx`) shows
+  each connector as one `Switch` for that Bot (`bot.setConnector`, from the Bot's next Turn) with a line on what On and
+  Off mean; a connector that is not connected shows "Not connected" and "Connect in Settings" instead of a switch, and a
+  switch that is off over existing watches says they keep reporting until paused or removed here.
 - **Updates**: one section, This version (version, update status and its actions, Check for updates), with the
   snapshot note under it.
 - **Recovery**: informational. Settings is only reachable while the app runs, and Restore and Start fresh act only while

@@ -84,6 +84,15 @@ function watchShell(calls: Call[], current: () => WatchView | null, answer: (met
   };
 }
 
+async function openConnectors(modules: ReturnType<typeof watchShell>) {
+  const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules });
+  await app.waitFor(`id:conv-bot-${BOT.id}`);
+  await app.keyboard.press("mod+,");
+  await app.press("id:settings-nav-connectors");
+  await app.waitFor("id:connectors-page");
+  return app;
+}
+
 async function openProfile(modules: ReturnType<typeof watchShell>) {
   const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules });
   await app.waitFor(`id:conv-bot-${BOT.id}`);
@@ -94,19 +103,18 @@ async function openProfile(modules: ReturnType<typeof watchShell>) {
 
 const sent = (calls: Call[], prefix: string) => calls.filter((call) => call.method.startsWith(prefix) && call.method !== "watch.view");
 
-describe("Events and watches (#2715, ADR-059 D9, D10)", () => {
-  test("a Host without the Worker template shows no section", async () => {
+describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)", () => {
+  test("a Host without the Worker template has no connectors", async () => {
     const calls: Call[] = [];
-    const app = await openProfile(watchShell(calls, () => null));
-    await app.waitUntil(() => calls.some((call) => call.method === "watch.view"));
-    await app.wait(50);
+    const app = await openConnectors(watchShell(calls, () => null));
+    await app.waitFor("id:connectors-none");
     expect(app.shows("id:watches-section")).toBe(false);
   });
 
   test("connect: the usage disclaimer shows first, the Admin token goes to key custody and is cleared, then Connect sends the account", async () => {
     const calls: Call[] = [];
     let current = view();
-    const app = await openProfile(
+    const app = await openConnectors(
       watchShell(calls, () => current, (method, params) => {
         if (method === "keys.submit") {
           current = view({ credentials: { adminToken: true, editorToken: false } });
@@ -152,7 +160,7 @@ describe("Events and watches (#2715, ADR-059 D9, D10)", () => {
         freeTier: { requestsPerDay: 100_000, rowWritesPerDay: 100_000 },
       },
     });
-    const app = await openProfile(
+    const app = await openConnectors(
       watchShell(calls, () => current, (method, params) => {
         if (method === "keys.submit") {
           current = { ...current, secrets: [{ name: "DATA_API_KEY", state: "in_custody" }] };
@@ -173,6 +181,8 @@ describe("Events and watches (#2715, ADR-059 D9, D10)", () => {
     expect(app.shows("text:Estimate for a full trading day: 79 checks, 158 row writes, 0.2% of the free tier.")).toBe(true);
     expect(app.shows("id:watches-usage-today")).toBe(true);
     expect(app.shows("id:watch-w-1 >> text:2 hits")).toBe(true);
+    // Settings lists every Bot's watches, each with its Bot.
+    expect(app.shows("text:Bot: Writer")).toBe(true);
 
     await app.type("id:watches-secret-input-DATA_API_KEY", "data-secret");
     calls.length = 0;
@@ -203,7 +213,7 @@ describe("Events and watches (#2715, ADR-059 D9, D10)", () => {
   test("an unfinished connect names the Worker that may exist, and only the owner's clear ends it", async () => {
     const calls: Call[] = [];
     let current = view({ connection: { state: "interrupted", accountId: ACCOUNT, scriptName: "byok-watch-1b2ecef6742da418" } });
-    const app = await openProfile(
+    const app = await openConnectors(
       watchShell(calls, () => current, (method) => {
         if (method === "watch.disconnect") current = view();
         return null;
@@ -220,7 +230,7 @@ describe("Events and watches (#2715, ADR-059 D9, D10)", () => {
   test("a Worker on another template offers Update once the Editor token is checked, and the press is the confirmation", async () => {
     const calls: Call[] = [];
     let current = view({ connection: { ...CONNECTED, state: "upgrade_needed", editorVerified: false }, credentials: { adminToken: false, editorToken: true } });
-    const app = await openProfile(
+    const app = await openConnectors(
       watchShell(calls, () => current, (method) => {
         if (method === "watch.verifyEditor") current = view({ connection: { ...CONNECTED, state: "upgrade_needed" }, credentials: { adminToken: false, editorToken: true } });
         if (method === "watch.upgradeTemplate") current = view({ connection: { ...CONNECTED, generation: 2 }, credentials: { adminToken: false, editorToken: true } });
@@ -239,7 +249,7 @@ describe("Events and watches (#2715, ADR-059 D9, D10)", () => {
   test("a watch not written back after an update says so, and Write them back retries only that", async () => {
     const calls: Call[] = [];
     let current = view({ connection: { ...CONNECTED, generation: 2 }, credentials: { adminToken: false, editorToken: true }, watches: [watchRow({ restoring: true })] });
-    const app = await openProfile(
+    const app = await openConnectors(
       watchShell(calls, () => current, (method) => {
         if (method === "watch.restoreWatches") current = { ...current, watches: [watchRow()] };
         return null;
@@ -254,7 +264,7 @@ describe("Events and watches (#2715, ADR-059 D9, D10)", () => {
 
   test("a refused operation shows its message under the section", async () => {
     const calls: Call[] = [];
-    const app = await openProfile(
+    const app = await openConnectors(
       watchShell(calls, () => view({ connection: CONNECTED, credentials: { adminToken: false, editorToken: true }, watches: [watchRow()] }), (method) => {
         if (method === "watch.setState") throw Object.assign(new Error("upgrade_needed: update the Worker first"), { code: "invalid_params" });
         return null;
@@ -264,5 +274,65 @@ describe("Events and watches (#2715, ADR-059 D9, D10)", () => {
     await app.press("id:watch-w-1-pause");
     await app.waitFor("id:watches-error");
     expect(app.shows("text:upgrade_needed: update the Worker first")).toBe(true);
+  });
+});
+
+describe("Profile › Connectors (ADR-059 D14)", () => {
+  const connectors = (connection: string, enabled: boolean, watches = 0) => ({ connectors: [{ id: "cloudflare", connection, enabled, watches }] });
+
+  test("a connected Cloudflare is one switch for this Bot; the press sends bot.setConnector and the Host's answer shows", async () => {
+    const calls: Call[] = [];
+    let current = connectors("connected", false, 2);
+    const app = await openProfile(
+      watchShell(calls, () => view(), (method, params) => {
+        if (method === "bot.connectors") return current;
+        if (method === "bot.setConnector") {
+          current = connectors("connected", params.enabled, 2);
+          return current;
+        }
+        return null;
+      }),
+    );
+    await app.waitFor("id:inspector-connector-cloudflare-switch");
+    expect(app.shows("id:watches-section")).toBe(false);
+    expect(app.accessibility("id:inspector-connector-cloudflare-switch")?.checked).toBe("false");
+    expect(app.shows("text:Its 2 watches keep reporting. Pause or remove them in Settings › Connectors.")).toBe(true);
+    await app.press("id:inspector-connector-cloudflare-switch");
+    await app.waitUntil(() => app.accessibility("id:inspector-connector-cloudflare-switch")?.checked === "true");
+    expect(calls.filter((call) => call.method === "bot.setConnector")).toEqual([
+      { method: "bot.setConnector", params: { botId: BOT.id, connector: "cloudflare", enabled: true } },
+    ]);
+    expect(app.shows("id:inspector-connector-cloudflare-watches")).toBe(false);
+    // Profile never reads the device-wide connection page.
+    expect(calls.some((call) => call.method === "watch.view")).toBe(false);
+  });
+
+  test("a Cloudflare that is not connected has no switch, and Connect opens Settings › Connectors", async () => {
+    const calls: Call[] = [];
+    const app = await openProfile(
+      watchShell(calls, () => view(), (method) => (method === "bot.connectors" ? connectors("none", false) : null)),
+    );
+    await app.waitFor("id:inspector-connector-cloudflare-connect");
+    expect(app.shows("id:inspector-connector-cloudflare-switch")).toBe(false);
+    await app.press("id:inspector-connector-cloudflare-connect");
+    await app.waitFor("id:connectors-page");
+    await app.waitFor("id:watches-connect");
+  });
+
+  test("a refused switch says to connect first", async () => {
+    const calls: Call[] = [];
+    const app = await openProfile(
+      watchShell(calls, () => view(), (method) => {
+        if (method === "bot.connectors") return connectors("connected", false);
+        if (method === "bot.setConnector") {
+          throw Object.assign(new Error("connector_not_connected: connect Cloudflare in Settings › Connectors first"), { code: "invalid_params" });
+        }
+        return null;
+      }),
+    );
+    await app.waitFor("id:inspector-connector-cloudflare-switch");
+    await app.press("id:inspector-connector-cloudflare-switch");
+    await app.waitFor("id:inspector-connector-cloudflare-error");
+    expect(app.shows("text:Connect it in Settings › Connectors first.")).toBe(true);
   });
 });

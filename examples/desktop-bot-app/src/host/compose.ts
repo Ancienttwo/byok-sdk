@@ -55,7 +55,7 @@ export interface HostCompositionOptions {
   readonly effectsRunner: RunnerCommand;
   /**
    * The watch Worker template this Host ships (ADR-059 D5) and how to start the `byok-cloudflare-custody` role (ADR-058
-   * D5). Omitted, the Host has no watches: K8 gets no watch section or branch, and Activity shows none.
+   * D5). Omitted, the Host has no watches: K8 gets no watch section or branch, and Settings › Connectors shows none.
    */
   readonly watches?: { readonly template: WatchTemplate; readonly custody: CustodyCommand };
   /**
@@ -148,7 +148,7 @@ function filePortStore(file: string): LoopbackPortStore {
 
 type ServerOptions = Parameters<typeof createByokServer>[0];
 
-/** The Host's watches over the binding record it keeps. A damaged record does not stop the Host: Activity shows it and a disconnect clears it. */
+/** The Host's watches over the binding record it keeps. A damaged record does not stop the Host: Settings › Connectors shows it and a disconnect clears it. */
 async function watchService(watches: NonNullable<HostCompositionOptions['watches']>, hostStorageRoot: string, changed: () => void): Promise<WatchService> {
   const store = watchBindingStore(watchBindingFile(hostStorageRoot));
   let binding = null;

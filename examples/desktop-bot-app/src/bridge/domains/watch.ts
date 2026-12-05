@@ -1,5 +1,5 @@
 /**
- * The watch bridge domain (ADR-059 D9, D10; ADR-058 D7): Profile › Activity › Events and watches. The owner connects
+ * The watch bridge domain (ADR-059 D9, D10, D14; ADR-058 D7): Settings › Connectors › Cloudflare. The owner connects
  * Cloudflare, proves the Editor token, writes data secrets into the Worker, rotates the inbox key, updates the Worker's
  * template, disconnects, and
  * pauses, resumes or removes a watch. Tokens and secrets are entered through `keys.submit` (`watch_credential`), never
