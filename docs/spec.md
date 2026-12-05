@@ -1198,9 +1198,14 @@ In `@byok-sdk/bot-collaboration` a watch is a K8 record, not a K4 routine. A
 Topology L Host passes `BotOptions.watches` (`WatchOptions`): its template's
 `catalog` (checked with `checkWatchCatalog`), a synchronous `facts()` that
 returns the connection (`none`, `connected` or `upgrade_needed`), each catalog
-secret's state (`in_worker`, `in_custody` or `missing`) and the last validated
-`/v1/status`, and `dryRun(config, signal)` on the bound Worker
-(`dryRunTimeoutMs`, default 30 s). A Topology L Host that reports the
+secret's state (`in_worker`, `in_custody` or `missing`), the last validated
+`/v1/status` and `bots`, the Bots the owner lets use the connection,
+`hostBranches`, the Host's own confirmable actions that use the connection, and
+`dryRun(config, signal)` on the bound Worker (`dryRunTimeoutMs`, default 30 s).
+A Bot outside `bots` sees a Host without watches (ADR-059 D14): no watch
+guidance, no ContextPack `watches` section, no `watch_*` branch and none of the
+`hostBranches`; a `watch_*` proposal frozen before its Bot was turned off is
+refused `watch_not_enabled`. Hit Turns of its existing watches still run. A Topology L Host that reports the
 connection `unsupported` is refused with `watch_topology_unsupported`.
 
 - **Records.** `Watch { id, botId, threadId, version, config, state, createdAt }`

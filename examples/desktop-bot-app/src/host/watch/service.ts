@@ -103,11 +103,15 @@ export class WatchService {
 
   get catalog(): WatchCatalog { return this.#options.catalog; }
 
-  /** K8's `watches` option (ADR-059 D9). */
-  k8Options(): WatchOptions {
+  /**
+   * K8's `watches` option (ADR-059 D9). `bots` reads the Bots whose Cloudflare switch is on (D14) from the Host store;
+   * `cloudflare_put_secret` is offered to those Bots only.
+   */
+  k8Options(bots: () => readonly string[]): WatchOptions {
     return {
       catalog: this.#options.catalog,
-      facts: () => this.facts(),
+      facts: () => ({ ...this.facts(), bots: bots() }),
+      hostBranches: [CLOUDFLARE_PUT_SECRET],
       dryRun: async config => {
         if (!this.#reader) throw Object.assign(new Error('This device is not connected to Cloudflare'), { code: 'watch_not_connected' });
         return this.#reader.dryRun(config);
@@ -115,8 +119,8 @@ export class WatchService {
     };
   }
 
-  /** The Host's facts of this moment: K8 reads them once per sync and never stores them (D7, D9). */
-  facts(): WatchFacts {
+  /** The Host's facts of this moment, without the per-Bot switches (`k8Options` adds them). K8 never stores them (D7, D9). */
+  facts(): Omit<WatchFacts, 'bots'> {
     const binding = this.#binding;
     const connected = binding?.state === 'connected';
     const secrets: Record<string, WatchSecretState> = {};
@@ -399,7 +403,7 @@ export class WatchService {
     });
   }
 
-  /** The owner pauses, resumes or removes a watch in Activity: the Worker first, then K8 (ADR-059 D9). */
+  /** The owner pauses, resumes or removes a watch in Settings › Connectors: the Worker first, then K8 (ADR-059 D9). */
   setWatchState(watchId: string, state: WatchState): Promise<void> {
     return this.#serial(async () => {
       const port = this.#bound();
@@ -417,7 +421,7 @@ export class WatchService {
     });
   }
 
-  /** Reads `/v1/status` now (the Activity refresh). */
+  /** Reads `/v1/status` now (the Settings › Connectors refresh). */
   refresh(): Promise<void> {
     return this.#serial(async () => {
       if (this.#binding?.state === 'connected' && this.#binding.restoring && this.#port) {

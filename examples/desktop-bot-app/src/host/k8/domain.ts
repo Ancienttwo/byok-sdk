@@ -19,6 +19,7 @@ import { composeReport, ReportService } from '../reports/service.ts';
 import { dreamingOption, settingsFile, settingsStore } from '../settings/store.ts';
 import { autonomyOf, wouldDoRows } from '@byok-sdk/bot-collaboration/host-kit';
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
+import { checkConnectorSwitch, connectorsParams, connectorsView, setConnectorParams } from '../connectors/view.ts';
 import { roomIdParam, roomPost, roomProfile, roomSummaries, roomView } from '../rooms/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { BotResources } from '../resources/service.ts';
@@ -43,6 +44,8 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   let conversation: Conversation;
   const effects = context.effects;
   const watches = context.watches;
+  // ADR-059 D14: the connection is device-wide; the Bots that may use it are the store's switches.
+  const watchOptions = watches?.k8Options(() => store.connectorBots('cloudflare'));
   try {
     const connector = await effects.bind({
       store,
@@ -56,7 +59,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       execution: catalog.execution, models: catalog.models, dreaming: dreamingOption(settings.dreaming),
       readOnlyToolsets: context.mcpToolsets.admittedToolsets(), timeZones: routineTimeZones(), effects: { offer: effects.offer, connector },
       ...(watches ? { watches: {
-        options: watches.k8Options(), connected: () => watches.connected(), confirmable: () => watches.confirmable(),
+        options: watchOptions!, connected: () => watches.connected(), confirmable: () => watches.confirmable(),
         connector: port => watches.connector(port),
       } } : {}),
     });
@@ -103,7 +106,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     pendingApprovals: () => context.tasks.approvals(), archived: botId => effects.botArchived(botId), queuedCards: () => effects.queuedCards(),
     hasResources: botId => resources.has(botId),
     deviceName: hostname().replace(/\.local$/i, ''),
-    watchFacts: watches ? () => watches.facts() : undefined,
+    watchFacts: watchOptions ? () => watchOptions.facts() : undefined,
   });
   context.tasks.bindOwners(() => conversation.taskOwners());
   const unsubscribe = context.profiles.subscribe(async profiles => {
@@ -173,6 +176,18 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         const result = await resources.setFolderAccess(params);
         service.changed();
         return result;
+      },
+      'bot.connectors': params => {
+        const { botId } = connectorsParams(params);
+        return connectorsView(store, watches, botId, conversation.bot.liveWatches(botId).length);
+      },
+      // ADR-059 D14: K8 reads the switches with the watch facts at its next sync, so the Bot's next Turn has them.
+      'bot.setConnector': params => {
+        const { botId, connector, enabled } = setConnectorParams(params);
+        checkConnectorSwitch(watches, enabled);
+        store.setBotConnector(botId, connector, enabled);
+        service.changed();
+        return connectorsView(store, watches, botId, conversation.bot.liveWatches(botId).length);
       },
       'bot.setAutonomy': async params => {
         const { botId, autonomy } = autonomyParams(params);
