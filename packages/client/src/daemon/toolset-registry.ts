@@ -5,14 +5,17 @@ import {
   ToolsetIdSchema,
   type ToolsetId,
 } from '@byok-sdk/protocol';
-import type {
-  McpToolsetConfig,
-  McpToolsetLifecycleState,
-  McpToolsetObservation,
-  McpToolsetObservedTools,
-  McpToolsetRegistryStatus,
-  McpToolsetReloadReceipt,
-  McpToolsetStatus,
+import {
+  isMcpHttpServerConfig,
+  type HostReservedToolsetConfig,
+  type HostReservedToolsetServerConfig,
+  type McpToolsetConfig,
+  type McpToolsetLifecycleState,
+  type McpToolsetObservation,
+  type McpToolsetObservedTools,
+  type McpToolsetRegistryStatus,
+  type McpToolsetReloadReceipt,
+  type McpToolsetStatus,
 } from '../types.js';
 import {
   GRANTABLE_MCP_SERVER_NAME,
@@ -40,10 +43,11 @@ const LIFECYCLE_STATES = new Set<McpToolsetLifecycleState>([
 ]);
 
 export type McpToolsetConfigInput = Record<string, McpToolsetConfig> | undefined;
+export type HostReservedToolsetConfigInput = Record<string, HostReservedToolsetConfig> | undefined;
 
 export interface McpToolsetRegistrySnapshot {
   readonly revision: string;
-  readonly toolsets: ReadonlyMap<string, McpToolsetConfig>;
+  readonly toolsets: ReadonlyMap<string, McpToolsetConfig | HostReservedToolsetConfig>;
   readonly configuredToolsets: readonly ToolsetId[];
   readonly definitionRevisions: ReadonlyMap<string, string>;
 }
@@ -153,21 +157,108 @@ function digest(value: unknown): string {
   return `sha256:${createHash('sha256').update(JSON.stringify(value), 'utf8').digest('hex')}`;
 }
 
-function canonicalServers(toolset: McpToolsetConfig): readonly unknown[] {
+function isLoopbackHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === 'localhost' || lower === '127.0.0.1' || lower === '::1' || lower === '[::1]';
+}
+
+function validateStringMap(
+  raw: unknown,
+  label: string,
+  maxEntries: number,
+  invalidKey: RegExp,
+): Readonly<Record<string, string>> | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new McpToolsetValidationError('mcp_toolset_invalid_config', `${label} must be a string map`);
+  }
+  const entries = Object.entries(raw);
+  if (entries.length > maxEntries) {
+    throw new McpToolsetValidationError('mcp_toolset_limit_exceeded', `${label} may contain at most ${maxEntries} entries`);
+  }
+  const copy: Record<string, string> = {};
+  for (const [key, value] of entries.sort(([a], [b]) => compareCodeUnits(a, b))) {
+    if (!isNonEmptySingleLine(key, 256) || invalidKey.test(key) || ['__proto__', 'prototype', 'constructor'].includes(key)) {
+      throw new McpToolsetValidationError('mcp_toolset_invalid_config', `${label} contains invalid key ${JSON.stringify(key)}`);
+    }
+    if (typeof value !== 'string' || value.length > MAX_LOCAL_MCP_TOKEN_CHARS || /[\u0000\r\n]/u.test(value)) {
+      throw new McpToolsetValidationError('mcp_toolset_invalid_config', `${label}.${key} must be a single-line string`);
+    }
+    copy[key] = value;
+  }
+  return Object.freeze(copy);
+}
+
+function validateApproveTools(approved: unknown, label: string): readonly string[] {
+  if (approved === undefined) return [];
+  if (!Array.isArray(approved)
+    || approved.some((name: unknown) => typeof name !== 'string' || !GRANTABLE_TOOL_NAME.test(name)
+      || ['__proto__', 'prototype', 'constructor'].includes(name))
+    || new Set(approved).size !== approved.length) {
+    throw new McpToolsetValidationError(
+      'mcp_toolset_invalid_approve_tools',
+      `${label}.approveTools must be a unique list of exact grantable tool names; wildcards and prototype keys are forbidden`,
+    );
+  }
+  return Object.freeze([...(approved as string[])].sort(compareCodeUnits));
+}
+
+function validateHttpUrl(raw: unknown, label: string): string {
+  if (!isNonEmptySingleLine(raw)) {
+    throw new McpToolsetValidationError('mcp_toolset_invalid_config', `${label} must be a non-empty single-line URL`);
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new McpToolsetValidationError('mcp_toolset_invalid_config', `${label} must be a valid URL`);
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw new McpToolsetValidationError('mcp_toolset_invalid_config', `${label} must not embed credentials in the URL`);
+  }
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname))) {
+    throw new McpToolsetValidationError('mcp_toolset_invalid_config', `${label} must use https:// or a loopback http:// URL`);
+  }
+  return raw;
+}
+
+function canonicalServers(toolset: McpToolsetConfig | HostReservedToolsetConfig): readonly unknown[] {
   return Object.entries(toolset.mcpServers)
     .sort(([left], [right]) => compareCodeUnits(left, right))
-    .map(([name, server]) => [name, server.command, [...(server.args ?? [])],
-      ...(server.approveTools?.length ? [server.approveTools] : []),
-      ...(server.taskContext === true ? [true] : [])] as const);
+    .map(([name, server]) => {
+      if (isMcpHttpServerConfig(server)) {
+        const headerEntries = Object.entries(server.headers ?? {}).sort(([a], [b]) => compareCodeUnits(a, b));
+        return [
+          name,
+          'http',
+          server.url,
+          ...(headerEntries.length ? [digest(headerEntries)] : []),
+          ...(server.approveTools?.length ? [server.approveTools] : []),
+        ] as const;
+      }
+      const envEntries = Object.entries(('env' in server ? server.env : undefined) ?? {}).sort(([a], [b]) => compareCodeUnits(a, b));
+      return [
+        name,
+        server.command,
+        [...(server.args ?? [])],
+        ...(envEntries.length ? [digest(envEntries)] : []),
+        ...(server.approveTools?.length ? [server.approveTools] : []),
+        ...(server.taskContext === true ? [true] : []),
+      ] as const;
+    });
 }
 
 /** The full content identity of one local definition, including any search exposure. */
-function canonicalToolset(toolset: McpToolsetConfig): unknown {
+function canonicalToolset(toolset: McpToolsetConfig | HostReservedToolsetConfig): unknown {
   // Omitted and explicit direct exposure retain the original digest bytes.
   return { servers: canonicalServers(toolset), ...(toolset.exposure === 'search' ? { exposure: toolset.exposure } : {}) };
 }
 
-function resolveToolsets(configured: McpToolsetConfigInput, field: 'mcpToolsets' | 'hostReservedToolsets') {
+function resolveToolsets(
+  configured: McpToolsetConfigInput | HostReservedToolsetConfigInput,
+  field: 'mcpToolsets' | 'hostReservedToolsets',
+) {
+  const allowHostExtensions = field === 'hostReservedToolsets';
   const label = `DaemonConfig.${field}`;
   if (configured !== undefined && (configured === null || typeof configured !== 'object' || Array.isArray(configured))) {
     throw new McpToolsetValidationError(
@@ -183,7 +274,7 @@ function resolveToolsets(configured: McpToolsetConfigInput, field: 'mcpToolsets'
     );
   }
 
-  const resolved = new Map<string, McpToolsetConfig>();
+  const resolved = new Map<string, McpToolsetConfig | HostReservedToolsetConfig>();
   const definitionRevisions = new Map<string, string>();
   for (const [toolsetId, rawToolset] of toolsetEntries.sort(([left], [right]) => compareCodeUnits(left, right))) {
     if (!ToolsetIdSchema.safeParse(toolsetId).success) {
@@ -227,7 +318,7 @@ function resolveToolsets(configured: McpToolsetConfigInput, field: 'mcpToolsets'
       );
     }
 
-    const servers: Record<string, McpToolsetConfig['mcpServers'][string]> = {};
+    const servers: Record<string, HostReservedToolsetServerConfig> = {};
     for (const [serverName, rawServer] of serverEntries.sort(([left], [right]) => compareCodeUnits(left, right))) {
       if (!ToolsetIdSchema.safeParse(serverName).success) {
         throw new McpToolsetValidationError(
@@ -254,13 +345,47 @@ function resolveToolsets(configured: McpToolsetConfigInput, field: 'mcpToolsets'
         );
       }
       const serverKeys = Object.keys(rawServer);
-      if (serverKeys.some((key) => key !== 'command' && key !== 'args' && key !== 'approveTools' && key !== 'taskContext')) {
+      const httpCandidate = allowHostExtensions && ('url' in rawServer || (rawServer as { type?: unknown }).type === 'http');
+      if (httpCandidate) {
+        if (serverKeys.some((key) => key !== 'type' && key !== 'url' && key !== 'headers' && key !== 'approveTools')) {
+          throw new McpToolsetValidationError(
+            'mcp_toolset_forbidden_field',
+            `${label}.${toolsetId}.mcpServers.${serverName} accepts only type, url, headers and approveTools`,
+          );
+        }
+        const server = rawServer as { type?: unknown; url?: unknown; headers?: unknown; approveTools?: unknown };
+        if (server.type !== undefined && server.type !== 'http') {
+          throw new McpToolsetValidationError(
+            'mcp_toolset_invalid_config',
+            `${label}.${toolsetId}.mcpServers.${serverName}.type must be "http" when set`,
+          );
+        }
+        const url = validateHttpUrl(server.url, `${label}.${toolsetId}.mcpServers.${serverName}.url`);
+        const headers = validateStringMap(
+          server.headers,
+          `${label}.${toolsetId}.mcpServers.${serverName}.headers`,
+          32,
+          /[\u0000\r\n:\s]/u,
+        );
+        const approveTools = validateApproveTools(server.approveTools, `${label}.${toolsetId}.mcpServers.${serverName}`);
+        servers[serverName] = Object.freeze({
+          type: 'http' as const,
+          url,
+          ...(headers !== undefined && Object.keys(headers).length > 0 ? { headers } : {}),
+          ...(approveTools.length > 0 ? { approveTools } : {}),
+        });
+        continue;
+      }
+
+      if (serverKeys.some((key) =>
+        key !== 'command' && key !== 'args' && key !== 'approveTools' && key !== 'taskContext'
+        && (!allowHostExtensions || key !== 'env'))) {
         throw new McpToolsetValidationError(
           'mcp_toolset_forbidden_field',
           `${label}.${toolsetId}.mcpServers.${serverName} accepts only command, args, approveTools and taskContext; env, headers, and remote task data are not supported`,
         );
       }
-      const server = rawServer as { command?: unknown; args?: unknown; approveTools?: unknown; taskContext?: unknown };
+      const server = rawServer as { command?: unknown; args?: unknown; env?: unknown; approveTools?: unknown; taskContext?: unknown };
       if (!isNonEmptySingleLine(server.command)) {
         throw new McpToolsetValidationError(
           'mcp_toolset_invalid_command',
@@ -284,17 +409,10 @@ function resolveToolsets(configured: McpToolsetConfigInput, field: 'mcpToolsets'
           `${label}.${toolsetId}.mcpServers.${serverName}.args must contain at most ${MAX_LOCAL_MCP_ARGS} non-empty single-line strings`,
         );
       }
-      const approved = server.approveTools;
-      if (approved !== undefined && (!Array.isArray(approved)
-        || approved.some((name: unknown) => typeof name !== 'string' || !GRANTABLE_TOOL_NAME.test(name)
-          || ['__proto__', 'prototype', 'constructor'].includes(name))
-        || new Set(approved).size !== approved.length)) {
-        throw new McpToolsetValidationError(
-          'mcp_toolset_invalid_approve_tools',
-          `${label}.${toolsetId}.mcpServers.${serverName}.approveTools must be a unique list of exact grantable tool names; wildcards and prototype keys are forbidden`,
-        );
-      }
-      const approveTools = approved === undefined ? [] : [...(approved as string[])].sort(compareCodeUnits);
+      const env = allowHostExtensions
+        ? validateStringMap(server.env, `${label}.${toolsetId}.mcpServers.${serverName}.env`, 64, /[\u0000\r\n=]/u)
+        : undefined;
+      const approveTools = validateApproveTools(server.approveTools, `${label}.${toolsetId}.mcpServers.${serverName}`);
       const taskContext = Object.hasOwn(server, 'taskContext') ? server.taskContext : undefined;
       if (taskContext !== undefined && taskContext !== true) {
         throw new McpToolsetValidationError(
@@ -304,8 +422,9 @@ function resolveToolsets(configured: McpToolsetConfigInput, field: 'mcpToolsets'
       }
       servers[serverName] = Object.freeze({
         command: server.command,
-        ...(approveTools.length > 0 ? { approveTools: Object.freeze(approveTools) } : {}),
+        ...(approveTools.length > 0 ? { approveTools } : {}),
         ...(args.length > 0 ? { args: Object.freeze([...args]) as readonly string[] } : {}),
+        ...(env !== undefined && Object.keys(env).length > 0 ? { env } : {}),
         ...(taskContext === true ? { taskContext } : {}),
       });
     }
@@ -451,7 +570,7 @@ export class McpToolsetRegistry {
   private observations = new Map<string, StoredObservation>();
   private observedTools = new Map<string, StoredObservedTools>();
 
-  constructor(configured?: McpToolsetConfigInput, hostReservedToolsets?: McpToolsetConfigInput) {
+  constructor(configured?: McpToolsetConfigInput, hostReservedToolsets?: HostReservedToolsetConfigInput) {
     this.reserved = resolveToolsets(hostReservedToolsets, 'hostReservedToolsets');
     this.state = buildState(configured, this.reserved);
   }

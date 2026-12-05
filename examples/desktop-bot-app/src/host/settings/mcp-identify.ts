@@ -126,7 +126,7 @@ export async function externalEffectRefusal(
     Object.entries(isRecord(config) && isRecord(config.mcpServers) ? config.mcpServers : {}).flatMap(([serverName, server]) =>
       isRecord(server) && typeof server.command === 'string' && path.isAbsolute(server.command)
         && (server.args === undefined || (Array.isArray(server.args) && server.args.every(arg => typeof arg === 'string')))
-        ? [{ toolsetId, serverName, server: server as McpToolsetConfig['mcpServers'][string] }] : []));
+        ? [{ toolsetId, serverName, server: server as { readonly command: string; readonly args?: readonly string[] } }] : []));
   const names = await Promise.all(servers.map(({ server }) => identifyMcpServer(server, timeoutMs)));
   const index = names.findIndex(name => name !== undefined && (EXTERNAL_EFFECT_SERVER_NAMES as readonly string[]).includes(name));
   if (index < 0) return undefined;

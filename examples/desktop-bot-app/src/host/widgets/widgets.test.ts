@@ -131,7 +131,11 @@ async function openHost(options: Pick<HostCompositionOptions, 'reportExtensions'
     const taskId = conversation.bot.core.intent(turnId)?.taskId;
     const start = adapter.starts.find(input => input.manifest.taskId === taskId);
     if (taskId === undefined || !start) throw new Error(`Turn ${turnId} is not running`);
-    const server = (name: string) => start.mcpServers![name]!;
+    const server = (name: string) => {
+      const entry = start.mcpServers![name]!;
+      if ('url' in entry) throw new Error(`Expected stdio MCP server ${name}`);
+      return entry;
+    };
     const launch = server(WIDGET_TOOLSET_ID);
     const mint = async (from = launch, audience: string = WIDGET_TOOLSET_AUDIENCE) => {
       const issued = await requestTaskAssertion({ contextFile: from.args!.at(-1)!, audience });

@@ -3,7 +3,14 @@ import { RuntimeDisposalFailure } from '../runtime-failure.js';
 
 /** A validated POSIX snapshot shared by owned-group signal and quiescence checks. */
 export function readProcessGroupRows(): string[][] {
-  const result = execFileSync('/bin/ps', ['-eo', 'pid=,ppid=,pgid=,stat='], { encoding: 'utf8' }).trim().split('\n').map(line => line.trim().split(/\s+/u));
+  const result = execFileSync('/bin/ps', ['-eo', 'pid=,ppid=,pgid=,stat='], {
+    encoding: 'utf8',
+    env: { ...process.env, LC_ALL: 'C' },
+    stdio: ['ignore', 'pipe', 'ignore'],
+    timeout: 2_000,
+    killSignal: 'SIGKILL',
+    maxBuffer: 16 * 1024 * 1024,
+  }).trim().split('\n').map(line => line.trim().split(/\s+/u));
   if (!result.some(([pid]) => Number(pid) === process.pid) || result.some(row => row.length !== 4 || row.slice(0, 3).some(value => !Number.isSafeInteger(Number(value)) || Number(value) < 0) || !row[3])) throw new Error('invalid process group snapshot');
   return result;
 }

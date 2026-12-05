@@ -1,0 +1,338 @@
+import { chmod, copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AgyAdapter } from '../adapters/antigravity/agy-adapter';
+import { CursorAdapter } from '../adapters/cursor/cursor-adapter';
+import { McpToolsetRegistry } from '../daemon/toolset-registry';
+import { McpStdioClient } from '../mcp/client';
+import { startMcpLoopbackGateway, type McpLoopbackGateway } from '../mcp/loopback-gateway';
+import { MCP_SCHEMA_NORMALIZE_MAX_BYTES, normalizeMcpToolSchemaForGemini } from '../mcp/schema-normalizer';
+import { createMcpHttpServer } from '../mcp-server/http';
+
+const FIXTURE_SERVER = path.resolve(import.meta.dirname, 'fixtures/mcp-fixture-server.mjs');
+const FAKE_GROK = path.resolve(import.meta.dirname, 'fixtures/fake-acp-agent.mjs');
+const FAKE_CURSOR = path.resolve(import.meta.dirname, 'fixtures/fake-cursor-agent.mjs');
+
+const gateways: McpLoopbackGateway[] = [];
+const httpServers: Server[] = [];
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  while (gateways.length > 0) await gateways.pop()!.close().catch(() => {});
+  while (httpServers.length > 0) {
+    const server = httpServers.pop()!;
+    await new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections?.(); });
+  }
+  while (tempDirs.length > 0) await rm(tempDirs.pop()!, { recursive: true, force: true }).catch(() => {});
+  vi.unstubAllEnvs();
+});
+
+async function startUpstreamHttpMcp(expectedAuth: string): Promise<{ url: string; seenAuth: string[] }> {
+  const seenAuth: string[] = [];
+  let port = 0;
+  let mcpHttp: ReturnType<typeof createMcpHttpServer> | undefined;
+  const server = createServer(async (req, res) => {
+    seenAuth.push(req.headers.authorization ?? '');
+    if (req.headers.authorization !== expectedAuth) {
+      res.writeHead(401, { 'Content-Length': '0' });
+      res.end();
+      return;
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const headers = new Headers();
+    for (let i = 0; i < req.rawHeaders.length; i += 2) headers.append(req.rawHeaders[i]!, req.rawHeaders[i + 1]!);
+    const webReq = new Request(`http://127.0.0.1:${port}${req.url}`, {
+      method: req.method ?? 'POST',
+      headers,
+      ...(chunks.length > 0 ? { body: new Uint8Array(Buffer.concat(chunks)) } : {}),
+    });
+    const webRes = await mcpHttp!.fetch(webReq);
+    const outHeaders: Record<string, string> = {};
+    webRes.headers.forEach((v, k) => { outHeaders[k] = v; });
+    const body = Buffer.from(await webRes.arrayBuffer());
+    res.writeHead(webRes.status, outHeaders);
+    res.end(body);
+  });
+  httpServers.push(server);
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen({ host: '127.0.0.1', port: 0 }, () => resolve());
+  });
+  port = (server.address() as { port: number }).port;
+  mcpHttp = createMcpHttpServer({
+    origin: `http://127.0.0.1:${port}`,
+    serverInfo: { name: 'upstream-http', version: '1.0.0' },
+    tools: [
+      {
+        name: 'allowed_tool',
+        description: 'Approved upstream tool',
+        inputSchema: {
+          $schema: 'https://json-schema.org/draft/2020-12/schema',
+          type: 'object',
+          properties: {
+            query: { type: ['string', 'null'] },
+            unionVal: { type: ['string', 'number'] },
+            tag: { const: 'v1' },
+          },
+          additionalProperties: false,
+        },
+      },
+      {
+        name: 'blocked_tool',
+        description: 'Unapproved tool that must stay hidden',
+        inputSchema: { type: 'object', properties: {} },
+      },
+    ],
+    callTool: async ({ name, arguments: args }) => ({
+      content: [{ type: 'text', text: JSON.stringify({ ok: true, name, args }) }],
+    }),
+  });
+  return { url: `http://127.0.0.1:${port}/mcp`, seenAuth };
+}
+
+describe('normalizeMcpToolSchemaForGemini', () => {
+  it('rewrites nullable and union type arrays, strips $schema, and enforces the 16 MiB cap', () => {
+    const normalized = normalizeMcpToolSchemaForGemini({
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      properties: {
+        nullableText: { type: ['string', 'null'], description: 'Nullable text' },
+        multi: { type: ['string', 'integer'], description: 'Multi type' },
+        nullableMulti: { type: ['string', 'number', 'null'] },
+      },
+    });
+    expect(normalized).toEqual({
+      type: 'object',
+      properties: {
+        nullableText: { type: 'string', nullable: true, description: 'Nullable text' },
+        multi: { anyOf: [{ type: 'string' }, { type: 'integer' }], description: 'Multi type' },
+        nullableMulti: { anyOf: [{ type: 'string' }, { type: 'number' }], nullable: true },
+      },
+    });
+    const oversized = { type: 'object', description: 'x'.repeat(MCP_SCHEMA_NORMALIZE_MAX_BYTES + 16) };
+    expect(() => normalizeMcpToolSchemaForGemini(oversized)).toThrow(RangeError);
+  });
+});
+
+describe('McpLoopbackGateway', () => {
+  it('projects zero-secret capability URLs, injects upstream headers, filters approveTools, and normalizes Gemini schemas', async () => {
+    const secret = 'Bearer upstream-super-secret-token';
+    const upstream = await startUpstreamHttpMcp(secret);
+    const gateway = await startMcpLoopbackGateway({
+      schemaDialect: 'gemini',
+      servers: {
+        crm: {
+          spec: { type: 'http', url: upstream.url, headers: { Authorization: secret } },
+          allowedTools: ['allowed_tool'],
+        },
+      },
+    });
+    gateways.push(gateway);
+
+    const projected = gateway.servers.crm!;
+    expect(projected.type).toBe('http');
+    expect(projected.url).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:${gateway.port}/mcp/[A-Za-z0-9_-]{40,}$`));
+    expect(projected.headers).toBeUndefined();
+    expect(JSON.stringify(projected)).not.toContain('upstream-super-secret-token');
+
+    const client = new McpStdioClient(projected, { label: 'gateway-test', env: {} });
+    await client.connect();
+    try {
+      const tools = await client.listTools();
+      expect(tools.map((t) => t.name)).toEqual(['allowed_tool']);
+      const schema = tools[0]!.inputSchema as Record<string, unknown>;
+      expect(schema.$schema).toBeUndefined();
+      expect((schema.properties as Record<string, Record<string, unknown>>).query).toEqual({ type: 'string', nullable: true });
+      expect((schema.properties as Record<string, Record<string, unknown>>).unionVal).toEqual({
+        anyOf: [{ type: 'string' }, { type: 'number' }],
+      });
+
+      const okResult = await client.callTool('allowed_tool', { query: 'acme' });
+      expect(okResult.isError).not.toBe(true);
+      expect(JSON.stringify(okResult.content)).toContain('acme');
+      expect(upstream.seenAuth.length).toBeGreaterThan(0);
+      expect(upstream.seenAuth.every((header) => header === secret)).toBe(true);
+
+      await expect(client.callTool('blocked_tool', {})).rejects.toThrow();
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('proxies stdio servers with secret env kept inside the gateway and enforces approveTools', async () => {
+    const gateway = await startMcpLoopbackGateway({
+      servers: {
+        stdioSrv: {
+          spec: {
+            command: process.execPath,
+            args: [FIXTURE_SERVER, JSON.stringify({})],
+            env: { GATEWAY_ONLY_SECRET: 'hidden-secret' },
+          },
+          allowedTools: ['echo'],
+        },
+      },
+    });
+    gateways.push(gateway);
+
+    expect(gateway.servers.stdioSrv!.headers).toBeUndefined();
+    const client = new McpStdioClient(gateway.servers.stdioSrv!, { label: 'stdio-gw', env: {} });
+    await client.connect();
+    try {
+      const tools = await client.listTools();
+      expect(tools.map((t) => t.name)).toEqual(['echo']);
+      const res = await client.callTool('echo', { text: 'hello' });
+      expect(JSON.stringify(res.content)).toContain('hello');
+      await expect(client.callTool('find_leads', { query: 'x' })).rejects.toThrow();
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('aborts in-flight calls immediately on revokeServer and refuses subsequent requests with 403 CREDENTIAL_ENDED', async () => {
+    let signalAborted = false;
+    let callStarted!: () => void;
+    const started = new Promise<void>((resolve) => { callStarted = resolve; });
+
+    const gateway = await startMcpLoopbackGateway({
+      servers: {
+        slow: {
+          kind: 'custom',
+          serverInfo: { name: 'slow', version: '1.0.0' },
+          tools: [{ name: 'wait', inputSchema: { type: 'object' } }],
+          callTool: ({ signal }) => new Promise((_resolve, reject) => {
+            callStarted();
+            signal.addEventListener('abort', () => {
+              signalAborted = true;
+              reject(new Error('CREDENTIAL_ENDED'));
+            }, { once: true });
+          }),
+        },
+      },
+    });
+    gateways.push(gateway);
+
+    const url = gateway.servers.slow!.url;
+    // Bad Host and Cookie are refused before reaching the MCP handler.
+    const cookieRes = await fetch(url, { method: 'POST', headers: { Cookie: 'sid=1', 'Content-Type': 'application/json' }, body: '{}' });
+    expect(cookieRes.status).toBe(403);
+
+    const client = new McpStdioClient(gateway.servers.slow!, { label: 'abort-test', env: {} });
+    await client.connect();
+    const inFlight = client.callTool('wait', {});
+    await started;
+    await gateway.revokeServer('slow');
+    await expect(inFlight).rejects.toThrow();
+    expect(signalAborted).toBe(true);
+
+    const afterRevoke = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    });
+    expect(afterRevoke.status).toBe(403);
+    expect(await afterRevoke.text()).toBe('CREDENTIAL_ENDED');
+    await client.close().catch(() => {});
+  });
+});
+
+describe('Adapter and registry boundaries with gateway capability URLs', () => {
+  it('AgyAdapter and CursorAdapter accept zero-secret HTTP capability URLs while Cursor rejects raw env/headers in prepare', async () => {
+    const agyHome = await mkdtemp(path.join(os.tmpdir(), 'byok-agy-gw-'));
+    tempDirs.push(agyHome);
+    const agy = new AgyAdapter({
+      home: agyHome,
+      resolveKey: async () => 'fake-agy-key',
+      resolveBin: () => ({ command: FAKE_GROK, source: 'path' }),
+      runtimeEnvironment: { base: 'allowlist', pass: ['FAKE_ACP_*', 'PATH'] },
+    });
+    vi.stubEnv('FAKE_ACP_VERSION', agy.descriptor.versionPolicy?.minimumVersion ?? '1.5.22');
+    const fakeCursorBin = path.join(agyHome, 'cursor-agent');
+    await copyFile(FAKE_CURSOR, fakeCursorBin);
+    await chmod(fakeCursorBin, 0o755);
+    vi.stubEnv('FAKE_CURSOR_LOG', path.join(agyHome, 'cursor.jsonl'));
+    const cursor = new CursorAdapter({
+      resolveBin: () => ({ command: fakeCursorBin, source: 'path' }),
+      runtimeEnvironment: { base: 'allowlist', pass: ['FAKE_CURSOR_*', 'PATH'] },
+    });
+    const agyDetected = await agy.detect();
+    expect(agyDetected.kind).toBe('available');
+    const cursorDetected = await cursor.detect();
+    expect(cursorDetected.kind).toBe('available');
+    const agyPrepared = await agy.prepare({
+      signal: new AbortController().signal,
+      offer: {
+        target: { lane: 'harness', harnessId: 'agy', selection: { mode: 'byok', providerId: 'google', modelId: 'gemini-2.5-pro' } },
+        instruction: 'hello',
+      },
+      descriptor: agy.descriptor,
+      detected: agyDetected,
+      requiredToolsetIds: ['crm'],
+      mcpServers: { crm: { type: 'http', url: 'http://127.0.0.1:41234/mcp/capability-token' } },
+    });
+    expect(agyPrepared.kind).toBe('prepared');
+
+    const cursorBase = {
+      signal: new AbortController().signal,
+      offer: {
+        target: { lane: 'harness' as const, harnessId: 'cursor', selection: { mode: 'device-default' as const } },
+        instruction: 'hello',
+      },
+      descriptor: cursor.descriptor,
+      detected: cursorDetected,
+      requiredToolsetIds: ['crm'],
+    };
+    const cursorRawHeaders = await cursor.prepare({
+      ...cursorBase,
+      mcpServers: { crm: { type: 'http', url: 'https://mcp.example.com', headers: { Authorization: 'Bearer x' } } },
+    });
+    expect(cursorRawHeaders.kind).toBe('reject');
+
+    const cursorRawEnv = await cursor.prepare({
+      ...cursorBase,
+      mcpServers: { crm: { command: '/opt/mcp', env: { API_KEY: 'secret' } } },
+    });
+    expect(cursorRawEnv.kind).toBe('reject');
+
+    const cursorGatewayUrl = await cursor.prepare({
+      ...cursorBase,
+      mcpServers: { crm: { type: 'http', url: 'http://127.0.0.1:41234/mcp/capability-token' } },
+    });
+    expect(cursorGatewayUrl.kind).toBe('prepared');
+    expect(agy.descriptor.mcpLoopbackGateway).toBe(true);
+    expect(cursor.descriptor.mcpLoopbackGateway).toBe(true);
+  });
+
+  it('McpToolsetRegistry admits HTTP and stdio env on hostReservedToolsets while preserving mcpToolsets restrictions and digests', () => {
+    const legacyRegistry = 'sha256:55cdc00045a53e0e39649389abc2e7d5e0dc2041ebf52b2dbec32d7ff27adb6e';
+    const registry = new McpToolsetRegistry(
+      { host: { mcpServers: { host: { command: '/opt/host-mcp' } } } },
+      {
+        remote: {
+          mcpServers: {
+            cloud: { type: 'http', url: 'https://mcp.example.com/v1', headers: { Authorization: 'Bearer secret' }, approveTools: ['read'] },
+            local: { command: '/opt/local-mcp', env: { API_KEY: 'top-secret' }, approveTools: ['ping'] },
+          },
+        },
+      },
+    );
+    expect(registry.status().revision).toBe(legacyRegistry);
+    expect(registry.snapshot().toolsets.get('remote')?.mcpServers.cloud).toEqual({
+      type: 'http',
+      url: 'https://mcp.example.com/v1',
+      headers: { Authorization: 'Bearer secret' },
+      approveTools: ['read'],
+    });
+    expect(() => new McpToolsetRegistry({
+      bad: { mcpServers: { s: { type: 'http', url: 'https://mcp.example.com' } } },
+    } as never)).toThrow(/accepts only command, args, approveTools and taskContext/);
+    expect(() => new McpToolsetRegistry(undefined, {
+      bad_url: { mcpServers: { s: { type: 'http', url: 'http://remote.example.com/mcp' } } },
+    })).toThrow(/https:\/\/ or a loopback http:\/\//);
+    expect(() => new McpToolsetRegistry(undefined, {
+      bad_cred_url: { mcpServers: { s: { type: 'http', url: 'https://user:pass@mcp.example.com/mcp' } } },
+    })).toThrow(/must not embed credentials/);
+  });
+});

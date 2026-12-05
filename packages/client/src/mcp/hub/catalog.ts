@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { link, open, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { compareCodeUnits } from '../../util/compare-code-units.js';
-import type { McpStdioServerSpec } from '../client.js';
+import type { McpServerSpec } from '../client.js';
 import { GRANTABLE_MCP_SERVER_NAME, parseMcpToolDescriptors, type McpServerObservation } from '../observation.js';
 import { assertUniqueQualifiedNames } from '../projection.js';
 import { isJsonObject } from './protocol.js';
@@ -17,7 +17,7 @@ export interface McpHubCatalogBinding {
   readonly attemptId: string;
   readonly launchCwd: string;
   readonly mcpEnv: Readonly<Record<string, string>>;
-  readonly mcpServers: Readonly<Record<string, McpStdioServerSpec>>;
+  readonly mcpServers: Readonly<Record<string, McpServerSpec>>;
 }
 
 export type McpHubCatalog = ReadonlyMap<string, McpServerObservation>;
@@ -38,9 +38,9 @@ function sortedEntries<T>(record: Readonly<Record<string, T>>): [string, T][] {
 }
 
 function fingerprint(binding: McpHubCatalogBinding): string {
-  const servers = sortedEntries(binding.mcpServers).map(([name, spec]) => [
-    name, spec.command, spec.args ?? [], sortedEntries(spec.env ?? {}),
-  ]);
+  const servers = sortedEntries(binding.mcpServers).map(([name, spec]) => 'url' in spec
+    ? [name, 'http', spec.url, sortedEntries(spec.headers ?? {})]
+    : [name, spec.command, spec.args ?? [], sortedEntries(spec.env ?? {})]);
   return createHash('sha256').update(JSON.stringify([
     CATALOG_VERSION, binding.attemptId, binding.launchCwd, sortedEntries(binding.mcpEnv), servers,
   ])).digest('hex');

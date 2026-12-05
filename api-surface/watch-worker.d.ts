@@ -265,6 +265,7 @@ export interface DurableObjectState {
     readonly storage: DurableObjectStorage;
     acceptWebSocket(socket: HubSocket): void;
     getWebSockets(): HubSocket[];
+    setWebSocketAutoResponse?(pair: unknown): void;
 }
 export type WatchWorkerEnv = Readonly<Record<string, unknown>>;
 // ==== @byok-sdk/watch-worker dist/worker/hub.d.ts ====

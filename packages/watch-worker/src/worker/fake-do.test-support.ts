@@ -17,8 +17,12 @@ export interface FakeState extends DurableObjectState {
   readonly db: DatabaseSync;
   alarm: number | null;
   readonly sockets: FakeSocket[];
+  autoResponse?: unknown;
 }
-export interface FakeSocket extends HubSocket { readonly sent: string[] }
+export interface FakeSocket extends HubSocket {
+  readonly sent: string[];
+  closed?: { readonly code?: number; readonly reason?: string };
+}
 
 export function fakeState(): FakeState {
   const db = new DatabaseSync(':memory:');
@@ -53,14 +57,20 @@ export function fakeState(): FakeState {
       deleteAlarm: async () => { state.alarm = null; },
     },
     acceptWebSocket(socket) { sockets.push(socket as FakeSocket); },
-    getWebSockets: () => [...sockets],
+    getWebSockets: () => sockets.filter(socket => socket.closed === undefined),
+    setWebSocketAutoResponse(pair) { state.autoResponse = pair; },
   };
   return state;
 }
 
 export function fakeSocket(): FakeSocket {
   const sent: string[] = [];
-  return { sent, send: message => { sent.push(message); }, close: () => {} };
+  const socket: FakeSocket = {
+    sent,
+    send: message => { sent.push(message); },
+    close: (code?: number, reason?: string) => { socket.closed = { code, reason }; },
+  };
+  return socket;
 }
 
 export const INBOX_KEY = 'inbox-key-0123456789abcdef0123456789abcdef';

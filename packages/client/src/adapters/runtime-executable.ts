@@ -7,6 +7,12 @@ export interface ResolvedRuntimeCommand<B extends { readonly command: string } =
   readonly source: RuntimeExecutableSource;
 }
 
+/** Resolve a user-installed CLI via an explicit env override or bare PATH command. */
+export function resolveEnvOrPathBin(envVar: string, command: string): { command: string; source: 'env' | 'path' } {
+  const override = process.env[envVar];
+  return override ? { command: override, source: 'env' } : { command, source: 'path' };
+}
+
 /**
  * Run the adapter's one bin resolution: the Host's `resolveBin` option when
  * set (`config`), else the built-in resolver, whose own source is `env` for a

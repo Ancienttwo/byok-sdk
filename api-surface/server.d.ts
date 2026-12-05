@@ -1077,6 +1077,11 @@ export interface LoopbackListenerOptions {
     };
     maxBodyBytes?: number;
     allowedOrigins?: readonly string[];
+    sameUidOnly?: boolean;
+    verifySocketOwner?: (socket: {
+        readonly localPort: number;
+        readonly remotePort: number;
+    }) => boolean | Promise<boolean>;
     signal?: AbortSignal;
 }
 export interface LoopbackListener {

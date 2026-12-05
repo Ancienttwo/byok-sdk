@@ -5,8 +5,8 @@ import {
   McpTransportError,
   MCP_DEFAULT_REQUEST_TIMEOUT_MS,
   MCP_OBSERVATION_MAX_STDOUT_BYTES,
+  type McpServerSpec,
   type McpStdioClientOptions,
-  type McpStdioServerSpec,
 } from './client.js';
 
 /**
@@ -186,7 +186,7 @@ export function parseMcpToolDescriptors(label: string, tools: readonly unknown[]
  */
 export async function observeMcpServer(
   serverName: string,
-  server: McpStdioServerSpec,
+  server: McpServerSpec,
   options: ObserveMcpServerOptions,
   absoluteDeadline?: number,
 ): Promise<McpServerObservation> {

@@ -743,10 +743,10 @@ it('retries failed v1 prompt cleanup and shares concurrent and successful dispos
 });
 
 it.each(['status', 'input', 'completion'] as const)('buffers ACP tool input until %s', async branch => {
-  const { OpenCodeProjection } = await import('../adapters/opencode/projection');
+  const { AcpProjection } = await import('../adapters/acp-dialect');
   const { GrokProjection } = await import('../adapters/grok/projection');
   const { AgyProjection } = await import('../adapters/antigravity/projection');
-  for (const projection of [new OpenCodeProjection('root'), new GrokProjection('root'), new AgyProjection('root', new Map())]) {
+  for (const projection of [new AcpProjection('root', { runtime: 'opencode', trackOutput: true }), new GrokProjection('root'), new AgyProjection('root', new Map())]) {
     const events: AgentEvent[] = [];
     const send = (update: Record<string, unknown>, derived: object[]) => projection.consume({ kind: 'frame', sessionId: 'root', agentPath: [], body: { native: { update }, events: derived } } as never, event => events.push(event as AgentEvent), () => {});
     send({ toolCallId: 'c', status: 'pending', rawInput: { cwd: '/repo' } }, [{ kind: 'tool_call_started', callId: 'c', tool: 'shell' }]);
@@ -798,10 +798,10 @@ it('settles dsh and agy turns using private root membership when the recorded ID
 });
 
 it.each(['aborted', 'failed', 'completed'])('drains pending ACP calls once with their latest input when a turn is %s', async kind => {
-  const { OpenCodeProjection } = await import('../adapters/opencode/projection');
+  const { AcpProjection } = await import('../adapters/acp-dialect');
   const { GrokProjection } = await import('../adapters/grok/projection');
   const { AgyProjection } = await import('../adapters/antigravity/projection');
-  for (const projection of [new OpenCodeProjection('root'), new GrokProjection('root'), new AgyProjection('root', new Map())]) {
+  for (const projection of [new AcpProjection('root', { runtime: 'opencode', trackOutput: true }), new GrokProjection('root'), new AgyProjection('root', new Map())]) {
     const events: AgentEvent[] = [];
     const emit = (event: AgentEvent | MessageDraftDelta) => { if (event.type !== 'message_draft_delta') events.push(event); };
     const send = (update: object, derived: object[]) => projection.consume({ kind: 'frame', sessionId: 'root', agentPath: [], body: { native: { update }, events: derived } } as never, emit,

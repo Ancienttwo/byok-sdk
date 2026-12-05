@@ -794,7 +794,7 @@ describe('a prepared offer is admitted only by item-by-item equality with its re
       const start = adapter.preparedStartCalls[0]!.input;
       expect(Object.keys(start.mcpServers ?? {})).toEqual([AGENT_MEMORY_MCP_SERVER_NAME]);
       const reserved = start.mcpServers?.[AGENT_MEMORY_MCP_SERVER_NAME];
-      expect(reserved?.env).toBeUndefined();
+      expect(reserved && !('url' in reserved) ? reserved.env : undefined).toBeUndefined();
       expect(reservedMcpContext(reserved)).toMatchObject({ mode: 'read', toolList: 'complete' });
       expect(reservedMcpToken(reserved)).toMatch(/^[0-9a-f-]+\.[0-9a-f-]+$/u);
       expect(start.mcpToolsetTools).toBeUndefined();
@@ -1813,7 +1813,9 @@ describe('prepared Agent memory admission declines with its exact typed reason',
       expect(minted).toMatch(/^[0-9a-f-]+\.[0-9a-f-]+$/u);
       // …and is gone once the offer settled, with the file that carried it:
       // no memory operation can use it.
-      await expect(fs.stat(fixture.adapter.preparedStartCalls[0]!.input.mcpServers![AGENT_MEMORY_MCP_SERVER_NAME]!.args!.at(-1)!)).rejects.toMatchObject({ code: 'ENOENT' });
+      const memoryServer = fixture.adapter.preparedStartCalls[0]!.input.mcpServers![AGENT_MEMORY_MCP_SERVER_NAME]!;
+      if ('url' in memoryServer) throw new Error('expected stdio memory helper');
+      await expect(fs.stat(memoryServer.args!.at(-1)!)).rejects.toMatchObject({ code: 'ENOENT' });
       expect(tokens.has(minted!)).toBe(false);
       expect(tokens.size).toBe(0);
       await expect(fixture.runner.recallAgentMemory({ contextToken: minted!, path: 'MEMORY.md' })).rejects.toThrow(/invalid, expired/u);

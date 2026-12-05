@@ -6,11 +6,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { canonicalPreparedValue } from '../adapters/pi/prepared-request';
 import {
   observeMcpServer,
-  projectMcpTools,
-  qualifiedMcpToolName,
   type McpToolDescriptor,
   type McpToolsetServerObservation,
-} from '../mcp';
+} from '../mcp/observation';
+import { projectMcpTools, qualifiedMcpToolName } from '../mcp/projection';
 import { createPiMcpTools } from '../adapters/pi/mcp-tools';
 import { buildToolExecutorsFromObservation } from '../adapters/pi/input-preparation';
 import { BYOK_PI_MCP_CONFIG_PATH } from '../adapters/pi/mcp-config';

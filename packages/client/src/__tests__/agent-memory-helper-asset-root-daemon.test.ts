@@ -102,6 +102,7 @@ it.skipIf(!helperClient.isAgentMemoryFilesystemHelperSupported() || !hasAgentMem
     const rootInput = vi.spyOn(AgentHomeLayout.prototype, 'hostRootInput').mockReturnValue(await fs.realpath(root));
     restoreRootInput = () => rootInput.mockRestore();
     const mcp = adapter.startCalls[0]!.ctx.mcpServers!.byokagentmemory!;
+    if ('url' in mcp) throw new Error('expected stdio memory helper');
     await client.connect(new StdioClientTransport({ command: mcp.command, args: [...(mcp.args ?? [])], env: { ...mcp.env, PATH: process.env.PATH! } }));
     const recall = await client.callTool({ name: 'memory_recall', arguments: { path: 'MEMORY.md' } });
     // Windows starts from the empty file, so its recall names the empty revision.

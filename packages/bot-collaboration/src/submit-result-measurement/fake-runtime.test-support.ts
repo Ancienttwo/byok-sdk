@@ -98,7 +98,7 @@ class FakeSession implements Session {
 
   private async call(document: unknown): Promise<void> {
     const server = this.input.mcpServers?.byokagentresult;
-    if (!server) throw new Error('the fake runtime did not receive byokagentresult');
+    if (!server || 'url' in server) throw new Error('the fake runtime did not receive stdio byokagentresult');
     if (!this.helper) { this.helper = new HelperClient(server); await this.helper.open(); }
     const toolCallId = randomUUID();
     this.emit({ type: 'tool_use', tool: 'submit_result', toolCallId, input: document });

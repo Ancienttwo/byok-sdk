@@ -25,7 +25,7 @@ type Event = Session['events'] extends AsyncIterable<infer E> ? E : never;
 /** Calls `submit_result` on the run's `byokagentresult` MCP server, as a real runtime would. */
 async function submitResult(input: RuntimeOperationStartInput, outcome: unknown, signal: AbortSignal): Promise<unknown> {
   const server = input.mcpServers?.byokagentresult;
-  if (!server) throw new Error('result-document fixture did not receive byokagentresult');
+  if (!server || 'url' in server) throw new Error('result-document fixture did not receive stdio byokagentresult');
   signal.throwIfAborted();
   const child = spawn(server.command, [...(server.args ?? [])], { env: { ...process.env, ...server.env }, stdio: ['pipe', 'pipe', 'pipe'] });
   const lines = createInterface({ input: child.stdout });

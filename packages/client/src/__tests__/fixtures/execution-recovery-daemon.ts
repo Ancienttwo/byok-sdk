@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, promises as fs, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import type { McpStdioServerConfig } from '../../types';
+import type { McpServerConfig } from '../../types';
 import { DEFAULT_AGENT_EGRESS_POLICY } from '../../daemon/agent-egress-policy';
 import { adoptOwnedProcessTree, disposeOwnedProcessTree, requestOwnedProcessTreeTermination, withOwnedProcessTree } from '../../adapters/process-tree';
 import { connectControlClient } from '../../daemon/control-client';
@@ -51,7 +51,8 @@ interface Config {
 
 if (await runSdkReservedHelperCommand()) process.exit(0);
 
-function contextTokenOf(server: McpStdioServerConfig): string {
+function contextTokenOf(server: McpServerConfig): string {
+  if ('url' in server) throw new Error('expected stdio reserved MCP helper');
   return (JSON.parse(readFileSync(server.args!.at(-1)!, 'utf8')) as { contextToken: string }).contextToken;
 }
 

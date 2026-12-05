@@ -16,7 +16,7 @@ import { materializeInputImages } from './input-images.js';
 import path from 'node:path';
 import { createEnvelope, type AgentMemoryStartRefusal, type TaskDeclineCode, type TaskFailure } from '@byok-sdk/protocol';
 import { readResidentMemory } from '../../resident-memory.js';
-import { offerSelection, sealRuntimeOperationManifest, type RuntimeLaunchResources, type RuntimeOperationStartInput, type RuntimePreparedLaunchV1, type Session } from '../../types.js';
+import { isMcpHttpServerConfig, offerSelection, sealRuntimeOperationManifest, type RuntimeLaunchResources, type RuntimeOperationStartInput, type RuntimePreparedLaunchV1, type Session } from '../../types.js';
 import { admitPreparedOffer, type PreparedOfferServerProjection } from '../prepared-offer-admission.js';
 import type { InputPreparationStore } from '../input-preparation-store.js';
 import { inputPreparationDigest } from '../../input-preparation.js';
@@ -209,6 +209,10 @@ export async function sealOfferManifest(this: TaskRunner, phase: OfferPhaseConte
     for (const [serverName, server] of Object.entries(resolvedMcp?.ok ? resolvedMcp.servers : {})) {
       const toolsetId = resolvedMcp!.toolsetIdByServer.get(serverName);
       if (toolsetId === undefined) continue;
+      if (isMcpHttpServerConfig(server)) {
+        decline({ reason: 'prepared offers require stdio MCP servers', retryable: false, code: 'unsupported_input' });
+        return;
+      }
       servers.push({
         serverName,
         toolsetId,
@@ -794,7 +798,8 @@ async function startAndActivateRuntime(
     ...(toolAuthorizationGate === undefined ? {} : { toolAuthorization: toolAuthorizationGate }),
   };
   if (mcpHub !== undefined && pick.descriptor.id === 'codex') {
-    bindCodexMcpHubInstallation(startInput, taskMcpServers![MCP_HUB_SERVER_NAME]!);
+    const hubHelper = taskMcpServers![MCP_HUB_SERVER_NAME]!;
+    if (!isMcpHttpServerConfig(hubHelper)) bindCodexMcpHubInstallation(startInput, hubHelper);
   }
   // #1440: last before the runtime, so no earlier refusal has a copy to settle.
   // Set before the write: a failure after the manifest's rename can leave it.

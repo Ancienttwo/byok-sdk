@@ -556,7 +556,8 @@ describe('desktop Host composition', () => {
       await call('bot.save', { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' });
       await call('thread.send', { actionId: 'a1', botId: 'writer', threadId: mainThreadId('writer'), text: 'Hello' });
       const [serverUrl, contextFile] = await vi.waitFor(() => {
-        const args = runtime.starts[0]?.mcpServers?.[WIDGET_TOOLSET_ID]?.args;
+        const entry = runtime.starts[0]?.mcpServers?.[WIDGET_TOOLSET_ID];
+        const args = entry && !('url' in entry) ? entry.args : undefined;
         if (!args) throw new Error('The task has not started');
         return args.slice(-2) as [string, string];
       }, { timeout: 15_000 });

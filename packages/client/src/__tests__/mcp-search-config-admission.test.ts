@@ -106,7 +106,7 @@ it('checks exposure and projects servers from the same registry snapshot', async
     expect(getMcpToolsetSnapshot).toHaveBeenCalledTimes(1);
     expect(probe).toHaveBeenCalledTimes(1);
     expect(sent.map((envelope) => envelope.type)).toEqual(['task.claim', 'task.started']);
-    expect(adapter.startCalls[0]?.ctx.mcpServers?.host?.command).toBe(process.execPath);
+    expect(adapter.startCalls[0]?.ctx.mcpServers?.host).toMatchObject({ command: process.execPath });
   } finally {
     await cancel();
   }

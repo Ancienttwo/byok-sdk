@@ -6,6 +6,7 @@ import {
   ReadBuffer,
   SdkError,
   SdkErrorCode,
+  StreamableHTTPClientTransport,
   serializeMessage,
   type CallToolResult,
   type Implementation,
@@ -149,6 +150,15 @@ export interface McpStdioServerSpec {
    */
   readonly env?: Readonly<Record<string, string>>;
 }
+
+/** One Streamable HTTP MCP upstream server spec. */
+export interface McpHttpServerSpec {
+  readonly type?: 'http';
+  readonly url: string;
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+export type McpServerSpec = McpStdioServerSpec | McpHttpServerSpec;
 
 export interface McpStdioClientOptions {
   /** Prefix on every error message, so a failure names the thing that failed. */
@@ -368,18 +378,35 @@ class BoundedStdioTransport implements Transport {
  * reconnect and no keep-alive hook — a caller that needs the server holds the
  * client, and a caller that is finished closes it.
  */
+interface ManagedMcpTransport extends Transport {
+  readonly failure?: Error;
+  readonly stderr: string;
+  finishObservation(): void;
+}
+
+function createHttpMcpTransport(server: McpHttpServerSpec): ManagedMcpTransport {
+  const headers = server.headers !== undefined && Object.keys(server.headers).length > 0 ? { ...server.headers } : undefined;
+  const inner = new StreamableHTTPClientTransport(new URL(server.url), {
+    redirectPolicy: 'same-origin',
+    ...(headers === undefined ? {} : { requestInit: { headers } }),
+  });
+  return Object.assign(inner, { stderr: '', failure: undefined as Error | undefined, finishObservation() {} });
+}
+
 export class McpStdioClient {
   private readonly client: Client;
-  private readonly transport: BoundedStdioTransport;
+  private readonly transport: ManagedMcpTransport;
   private readonly label: string;
   private readonly timeoutMs: number;
   private connected = false;
   private deadline: number | undefined;
 
-  constructor(server: McpStdioServerSpec, options: McpStdioClientOptions) {
+  constructor(server: McpServerSpec, options: McpStdioClientOptions) {
     this.label = options.label ?? 'MCP server';
     this.timeoutMs = options.timeoutMs ?? MCP_DEFAULT_REQUEST_TIMEOUT_MS;
-    this.transport = new BoundedStdioTransport(server, options, this.label, () => this.checkDeadline());
+    this.transport = 'url' in server
+      ? createHttpMcpTransport(server)
+      : new BoundedStdioTransport(server, options, this.label, () => this.checkDeadline());
     this.client = new Client(CLIENT_INFO, {
       // No `sampling`, no `elicitation`, no `roots`. Declaring a capability is
       // what invites the server to drive this process, and nothing in this SDK

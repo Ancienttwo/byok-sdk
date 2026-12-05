@@ -124,11 +124,41 @@ function captureStderr(redactor: StderrRedactor | undefined) {
   };
 }
 
-interface SpawnDependencies {
+export interface OwnedSpawnDependencies {
   nativeAssetRoot?: string;
   spawnFn?: (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
   platform?: NodeJS.Platform;
   jobObject?: { assign(pid: number): Promise<{ release(): void }> };
+}
+
+/** Spawn a child inside an owned process tree with NUL validation and idempotent disposal receipt. */
+export function startOwnedChild(
+  deps: OwnedSpawnDependencies,
+  command: string,
+  args: readonly string[],
+  spawnOptions: SpawnOptions,
+  label: string,
+) {
+  let child: ChildProcess;
+  try {
+    child = (deps.spawnFn ?? spawn)(command, [...args], withOwnedProcessTree(spawnOptions));
+  } catch (error) {
+    throw spawnStartError(error);
+  }
+  let closed = false;
+  let resolveClosed!: () => void;
+  const closeReceipt = new Promise<void>(resolve => { resolveClosed = resolve; });
+  const markClosed = () => { if (!closed) { closed = true; resolveClosed(); } };
+  const tree = { child, waitClosed: () => closeReceipt, isClosed: () => closed, label };
+  let disposal: Promise<void> | undefined;
+  const cleanup = (): Promise<void> => {
+    disposal ??= disposeOwnedProcessTree(tree).catch(error => { disposal = undefined; throw error; });
+    return disposal;
+  };
+  return { child, tree, markClosed, isClosed: () => closed, cleanup };
+}
+
+interface SpawnDependencies extends OwnedSpawnDependencies {
   /** Names the runtime in disposal and adoption failures. */
   label?: string;
   /** Sanitize captured stderr before applying the diagnostic byte limit. */
@@ -145,20 +175,15 @@ export function createOwnedLineProcessSpawn(deps: SpawnDependencies = {}) {
   return (command: string, args: readonly string[], options: { readonly env: Readonly<Record<string, string>>; readonly cwd?: string; readonly onOutput?: (stream: 'stdout' | 'stderr', chunk: Buffer) => void }) => {
     if (options.env === undefined) throw new Error('owned line process requires an explicit filtered environment');
     assertNoNulSpawnInput(command, args, options.env, options.cwd);
-    let child: ChildProcessWithoutNullStreams;
-    try {
-      child = (deps.spawnFn ?? spawn)(command, [...args], withOwnedProcessTree({
-        ...('cwd' in options ? { cwd: options.cwd } : {}), env: options.env,
-        stdio: ['pipe', 'pipe', 'pipe'],
-      })) as ChildProcessWithoutNullStreams;
-    } catch (error) {
-      throw spawnStartError(error);
-    }
+    const owned = startOwnedChild(deps, command, args, {
+      ...('cwd' in options ? { cwd: options.cwd } : {}), env: options.env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    }, label);
+    const child = owned.child as ChildProcessWithoutNullStreams;
     const lineHandlers: Array<(line: string) => void> = [];
     const exitHandlers: Array<(code: number | null) => void> = [];
     const held: string[] = [];
     let heldBytes = 0;
-    let closed = false;
     let released = false;
     let adopted = false;
     let terminationRequested = false;
@@ -167,9 +192,6 @@ export function createOwnedLineProcessSpawn(deps: SpawnDependencies = {}) {
     let failure: Error | undefined;
     const pendingWrites = new Set<(error: Error) => void>();
     const stderr = options.onOutput === undefined ? captureStderr(deps.stderrRedactor) : undefined;
-    let disposal: Promise<void> | undefined;
-    let resolveClosed!: () => void;
-    const closeReceipt = new Promise<void>(resolve => { resolveClosed = resolve; });
     let resolveExit!: (code: number | null) => void;
     let rejectExit!: (error: Error) => void;
     const exited = new Promise<number | null>((resolve, reject) => { resolveExit = resolve; rejectExit = reject; });
@@ -180,12 +202,7 @@ export function createOwnedLineProcessSpawn(deps: SpawnDependencies = {}) {
     void spawned.catch(() => {});
     void exited.catch(() => {});
 
-    const cleanup = (): Promise<void> => {
-      if (disposal === undefined) {
-        disposal = disposeOwnedProcessTree({ child, waitClosed: () => closeReceipt, isClosed: () => closed, label }).catch(error => { disposal = undefined; throw error; });
-      }
-      return disposal;
-    };
+    const cleanup = owned.cleanup;
     const kill = (): void => { terminationRequested = true; void cleanup().catch(error => { failure ??= error instanceof Error ? error : new Error(String(error)); }); };
     const fail = (error: Error): void => {
       failure ??= error;
@@ -222,7 +239,7 @@ export function createOwnedLineProcessSpawn(deps: SpawnDependencies = {}) {
       for (const line of ready) deliver(line);
     };
     child.stdout.on('data', (chunk: Buffer) => {
-      if (closed || failure !== undefined) return;
+      if (owned.isClosed() || failure !== undefined) return;
       if (options.onOutput === undefined) lines.push(chunk);
       else options.onOutput('stdout', chunk);
     });
@@ -243,10 +260,10 @@ export function createOwnedLineProcessSpawn(deps: SpawnDependencies = {}) {
       }, fail);
     });
     child.once('close', (code: number | null) => {
-      if (closed) return;
-      closed = true; exitCode = code;
+      if (owned.isClosed()) return;
+      exitCode = code;
       stderr?.finish();
-      resolveClosed();
+      owned.markClosed();
       exitedOnItsOwn = !terminationRequested && failure === undefined;
       for (const reject of [...pendingWrites]) reject(failure ?? new Error('owned line process closed during write'));
       // exited is a tree-quiescence receipt, not merely a root exit event.
@@ -269,12 +286,12 @@ export function createOwnedLineProcessSpawn(deps: SpawnDependencies = {}) {
       observeDescendants: (): void => rememberOwnedDescendants(child),
       exitError: () => failure ?? new Error(`${deps.label ?? 'app-server'} exited (code=${exitCode})${stderr?.diagnostic() ?? ''}`),
       write(text: string) {
-        if (!adopted || closed || failure !== undefined) throw failure ?? new Error('owned line process is not writable');
+        if (!adopted || owned.isClosed() || failure !== undefined) throw failure ?? new Error('owned line process is not writable');
         child.stdin.write(text);
       },
       /** Native replies have no RPC ACK; expose the stdin completion receipt to their deadline owner. */
       writeAcknowledged(text: string): Promise<void> {
-        if (!adopted || closed || failure !== undefined) throw failure ?? new Error('owned line process is not writable');
+        if (!adopted || owned.isClosed() || failure !== undefined) throw failure ?? new Error('owned line process is not writable');
         return new Promise<void>((resolve, reject) => {
           const rejectWrite = (error: Error) => { pendingWrites.delete(rejectWrite); reject(error); };
           pendingWrites.add(rejectWrite);

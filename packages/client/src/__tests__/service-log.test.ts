@@ -150,4 +150,10 @@ describe('lifecycle/service-log (#1097): inspectServiceLogs', () => {
       truncated: false,
     });
   });
+
+  it.skipIf(process.platform === 'win32')('readProcessGroupRows captures a bounded POSIX process snapshot containing this process', async () => {
+    const { readProcessGroupRows } = await import('../util/process-signal-state');
+    const rows = readProcessGroupRows();
+    expect(rows.some(([pid]) => Number(pid) === process.pid)).toBe(true);
+  });
 });

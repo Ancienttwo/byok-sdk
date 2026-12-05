@@ -4,16 +4,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  diffMcpObservation,
-  jsonEquals,
-  observeMcpServer,
   McpAuthorityError,
   McpStdioClient,
   McpTransportError,
   MCP_OBSERVATION_MAX_STDOUT_BYTES,
-  MCP_MAX_FRAME_BYTES,
+} from '../mcp/client';
+import { MCP_MAX_FRAME_BYTES } from '../mcp/frame-limit';
+import {
+  diffMcpObservation,
+  jsonEquals,
+  observeMcpServer,
   type McpServerObservation,
-} from '../mcp';
+} from '../mcp/observation';
 
 /**
  * The shared MCP core's contract, against a real child process speaking real

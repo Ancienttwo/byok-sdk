@@ -1,5 +1,5 @@
 import type { McpEventIdentities, McpEventIdentity } from '../../mcp/event-identity.js';
-import type { McpStdioServerConfig } from '../../types.js';
+import { isMcpHttpServerConfig, type McpServerConfig } from '../../types.js';
 
 /**
  * Claude's own runtime name part for an MCP server or tool name. Observed in
@@ -13,11 +13,15 @@ function claudeNamePart(name: string): string {
   return name.startsWith('claude.ai ') ? part.replace(/_+/g, '_').replace(/^_|_$/g, '') : part;
 }
 
-/** Whether Claude reports the server with the command and args the SDK wrote for it. */
-function isConfiguredServer(reported: unknown, configured: McpStdioServerConfig | undefined): boolean {
-  const config = reported as { command?: unknown; args?: unknown } | undefined;
-  const args = configured?.args ?? [];
-  return configured !== undefined && config?.command === configured.command && Array.isArray(config.args)
+/** Whether Claude reports the server with the command/args or HTTP URL the SDK wrote for it. */
+function isConfiguredServer(reported: unknown, configured: McpServerConfig | undefined): boolean {
+  const config = reported as { type?: unknown; url?: unknown; command?: unknown; args?: unknown } | undefined;
+  if (configured === undefined || config === undefined) return false;
+  if (isMcpHttpServerConfig(configured)) {
+    return config.url === configured.url && (config.type === undefined || config.type === 'http');
+  }
+  const args = configured.args ?? [];
+  return config.command === configured.command && Array.isArray(config.args)
     && config.args.length === args.length && config.args.every((arg, index) => arg === args[index]);
 }
 
@@ -34,7 +38,7 @@ function isConfiguredServer(reported: unknown, configured: McpStdioServerConfig 
  */
 export function claudeMcpEventIdentities(
   response: unknown,
-  configuredServers: ReadonlyMap<string, McpStdioServerConfig>,
+  configuredServers: ReadonlyMap<string, McpServerConfig>,
 ): McpEventIdentities {
   const servers = (response as { mcpServers?: unknown } | undefined)?.mcpServers;
   if (!Array.isArray(servers)) return new Map();
@@ -60,7 +64,7 @@ export function claudeMcpEventIdentities(
  */
 export function createClaudeMcpIdentityResolver(
   status: () => Promise<unknown>,
-  configuredServers: ReadonlyMap<string, McpStdioServerConfig>,
+  configuredServers: ReadonlyMap<string, McpServerConfig>,
 ) {
   const identities = new Map<string, McpEventIdentity>();
   let pending: Promise<void> | undefined;

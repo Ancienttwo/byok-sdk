@@ -536,14 +536,21 @@ function loadConfig(configPath: string, digest: string): PreparedLaunchConfig {
       || Object.keys(parsed.memoryCall).some((key) => key !== 'command' && key !== 'args' && key !== 'env')) {
       fail('memoryCall must be null or an exact MCP server specification');
     }
-    memoryCall = parseMcpServerSpec('memoryCall', parsed.memoryCall, fail);
+    const parsedMemoryCall = parseMcpServerSpec('memoryCall', parsed.memoryCall, fail);
+    if ('url' in parsedMemoryCall) fail('memoryCall must be a stdio MCP server specification');
+    memoryCall = parsedMemoryCall;
   }
   if (memoryMode.data === 'none' ? memory !== null || memoryCall !== null : memory === null || memoryCall === null) {
     fail('agentMemory does not agree with its sealed memory state and private execution helper');
   }
 
   const terminalProjection = parsed.terminalProjection === null ? undefined : TerminalProjectionSelectionSchema.parse(parsed.terminalProjection);
-  const resultCall = parsed.resultCall === null ? null : parseMcpServerSpec('resultCall', parsed.resultCall, fail);
+  let resultCall: McpStdioServerSpec | null = null;
+  if (parsed.resultCall !== null) {
+    const parsedResultCall = parseMcpServerSpec('resultCall', parsed.resultCall, fail);
+    if ('url' in parsedResultCall) fail('resultCall must be a stdio MCP server specification');
+    resultCall = parsedResultCall;
+  }
   if (terminalProjection?.mode === 'result-document' ? resultCall === null : resultCall !== null) {
     fail('result helper does not agree with the frozen result selection');
   }
@@ -661,6 +668,7 @@ export function projectedServerBindings(mcp: TaskScopedMcpConfig): readonly Prep
     .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
     .map((serverName) => {
       const server = mcp.mcpServers[serverName]!;
+      if ('url' in server) fail(`prepared MCP server ${JSON.stringify(serverName)} must be a stdio server`);
       const args = server.args ?? [];
       return Object.freeze({
         serverName,

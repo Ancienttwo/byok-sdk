@@ -17,7 +17,7 @@ import { CodexProjection } from '../adapters/codex/projection';
 import { AgyProjection, agyMcpEventIdentities } from '../adapters/antigravity/projection';
 import { DshProjection } from '../adapters/dsh/projection';
 import { GrokProjection } from '../adapters/grok/projection';
-import { OpenCodeProjection } from '../adapters/opencode/projection';
+import { AcpProjection } from '../adapters/acp-dialect';
 import { createSessionKernel } from '../../vendor/oar/a62affa/shared/session-kernel';
 import { projectMcpTools } from '../mcp/projection';
 
@@ -516,9 +516,9 @@ it('assigns DSH no MCP identity because its bridge emits model-rendered tool res
   for (const event of out) expect(event).not.toHaveProperty('mcp');
 });
 
-it('assigns OpenCode no MCP identity from v1 tool names or v2 sandbox execute calls', () => {
+it('assigns OpenCode no MCP identity from v1 tool names or v2 sandbox execute calls without observation', () => {
   const events: AgentEvent[] = [];
-  const projection = new OpenCodeProjection('root');
+  const projection = new AcpProjection('root', { runtime: 'opencode', trackOutput: true });
   const tools = ['market_get_quote', name, 'execute', 'bash'];
   for (const [index, tool] of tools.entries()) {
     const callId = `oc-${index}`;
@@ -533,4 +533,103 @@ it('assigns OpenCode no MCP identity from v1 tool names or v2 sandbox execute ca
   }
   expect(events.map(event => event.type)).toEqual(tools.flatMap(() => ['tool_use', 'tool_result']));
   for (const event of events) expect(event).not.toHaveProperty('mcp');
+});
+
+it('projects observed MCP identity and CallToolResult across Cursor, Grok, OpenCode, and DSH', () => {
+  const observation = {
+    market__feed: {
+      toolsetId: 'market', serverName: 'market__feed',
+      serverInfo: { name: 'market', version: '1' }, protocolVersion: '2025-11-25',
+      tools: [{ name: 'get__quote', description: 'quote', inputSchema: { type: 'object' } }],
+    },
+  };
+  const content = [{ type: 'text', text: '{"snapshotRef":"snap-1"}' }];
+
+  // Cursor: mcp_<server>_<tool> (and mcp__<server>__<tool>)
+  const cursorEvents: AgentEvent[] = [];
+  const cursorProjection = new AcpProjection('root', { runtime: 'cursor', identities: mcpEventIdentities(observation, undefined, 'cursor') });
+  cursorProjection.consume({
+    seq: 1, sessionId: 'root', agentPath: [], kind: 'frame',
+    body: {
+      byokRoot: true,
+      native: { update: { toolCallId: 'c1', status: 'in_progress', rawInput: { symbol: 'NVDA' } } },
+      events: [{ kind: 'tool_call_started', callId: 'c1', tool: 'mcp_market__feed_get__quote' }],
+    },
+  }, e => cursorEvents.push(e), () => {});
+  cursorProjection.consume({
+    seq: 2, sessionId: 'root', agentPath: [], kind: 'frame',
+    body: {
+      byokRoot: true,
+      native: { update: { toolCallId: 'c1', status: 'completed', rawOutput: { content, isError: false } } },
+      events: [{ kind: 'tool_call_ended', callId: 'c1', result: 'completed', content }],
+    },
+  }, e => cursorEvents.push(e), () => {});
+  expect(cursorEvents).toStrictEqual([
+    { type: 'tool_use', tool: 'mcp_market__feed_get__quote', toolCallId: 'c1', mcp, input: { symbol: 'NVDA' } },
+    { type: 'tool_result', tool: 'mcp_market__feed_get__quote', toolCallId: 'c1', mcp, output: { content }, isError: false },
+  ]);
+
+  // Grok: use_tool / CallMcpTool envelope with rawOutput.type === 'MCP' OkayOutput
+  const grokEvents: AgentEvent[] = [];
+  const grokProjection = new GrokProjection('root', observation);
+  grokProjection.consume({
+    seq: 1, sessionId: 'root', agentPath: [], kind: 'frame',
+    body: {
+      byokRoot: true,
+      native: { update: { toolCallId: 'g1', status: 'in_progress', rawInput: { server_name: 'market__feed', tool_name: 'get__quote', arguments: { symbol: 'AAPL' } } } },
+      events: [{ kind: 'tool_call_started', callId: 'g1', tool: 'use_tool' }],
+    },
+  }, e => { if (e.type !== 'message_draft_delta') grokEvents.push(e); }, () => {});
+  grokProjection.consume({
+    seq: 2, sessionId: 'root', agentPath: [], kind: 'frame',
+    body: {
+      byokRoot: true,
+      native: { update: { toolCallId: 'g1', status: 'completed', rawOutput: { type: 'MCP', output: { OkayOutput: { content } } } } },
+      events: [{ kind: 'tool_call_ended', callId: 'g1', result: 'completed' }],
+    },
+  }, e => { if (e.type !== 'message_draft_delta') grokEvents.push(e); }, () => {});
+  expect(grokEvents).toStrictEqual([
+    { type: 'tool_use', tool: 'use_tool', toolCallId: 'g1', mcp, input: { symbol: 'AAPL' } },
+    { type: 'tool_result', tool: 'use_tool', toolCallId: 'g1', mcp, output: { content }, isError: false },
+  ]);
+
+  // OpenCode: <server>_<tool>
+  const ocEvents: AgentEvent[] = [];
+  const ocProjection = new AcpProjection('root', { runtime: 'opencode', trackOutput: true, identities: mcpEventIdentities(observation, undefined, 'opencode') });
+  ocProjection.consume({
+    seq: 1, sessionId: 'root', agentPath: [], kind: 'frame',
+    body: {
+      byokRoot: true,
+      native: { update: { toolCallId: 'o1', status: 'in_progress', rawInput: { symbol: 'MSFT' } } },
+      events: [{ kind: 'tool_call_started', callId: 'o1', tool: 'market__feed_get__quote' }],
+    },
+  }, e => ocEvents.push(e), () => {});
+  ocProjection.consume({
+    seq: 2, sessionId: 'root', agentPath: [], kind: 'frame',
+    body: {
+      byokRoot: true,
+      native: { update: { toolCallId: 'o1', status: 'completed' } },
+      events: [{ kind: 'tool_call_ended', callId: 'o1', result: 'completed', content }],
+    },
+  }, e => ocEvents.push(e), () => {});
+  expect(ocEvents).toStrictEqual([
+    { type: 'tool_use', tool: 'market__feed_get__quote', toolCallId: 'o1', mcp, input: { symbol: 'MSFT' } },
+    { type: 'tool_result', tool: 'market__feed_get__quote', toolCallId: 'o1', mcp, output: { content }, isError: false },
+  ]);
+
+  // DSH: mcp__<server>__<tool> with observed identities
+  const dshEvents: AgentEvent[] = [];
+  const dshProjection = new DshProjection('root', mcpEventIdentities(observation));
+  dshProjection.consume({
+    seq: 1, sessionId: 'root', agentPath: [], kind: 'frame',
+    body: { byokRoot: true, native: { data: { arguments: JSON.stringify({ symbol: 'TSLA' }) } }, events: [{ kind: 'tool_call_started', callId: 'd1', tool: name }] },
+  }, e => dshEvents.push(e), () => {});
+  dshProjection.consume({
+    seq: 2, sessionId: 'root', agentPath: [], kind: 'frame',
+    body: { byokRoot: true, native: { data: { message: { content, isError: false } } }, events: [{ kind: 'tool_call_ended', callId: 'd1', result: 'completed', content }] },
+  }, e => dshEvents.push(e), () => {});
+  expect(dshEvents).toStrictEqual([
+    { type: 'tool_use', tool: name, toolCallId: 'd1', mcp, input: { symbol: 'TSLA' } },
+    { type: 'tool_result', tool: name, toolCallId: 'd1', mcp, output: { content }, isError: false },
+  ]);
 });

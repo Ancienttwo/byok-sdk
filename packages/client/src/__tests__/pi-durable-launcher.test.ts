@@ -248,7 +248,7 @@ describe.skipIf(process.platform === 'win32')('durable ordinary worker through c
       await expect(disposeDurableShellGroups(groups)).resolves.toBeUndefined();
       expect(groups.size).toBe(0);
       expect(kill).toHaveBeenCalledWith(-pgid, 'SIGKILL');
-      expect(snapshot).toHaveBeenCalledWith('/bin/ps', ['-eo', 'pid=,ppid=,pgid=,stat='], { encoding: 'utf8' });
+      expect(snapshot).toHaveBeenCalledWith('/bin/ps', ['-eo', 'pid=,ppid=,pgid=,stat='], expect.objectContaining({ encoding: 'utf8', timeout: 2_000, killSignal: 'SIGKILL' }));
     } finally {
       kill.mockRestore();
       snapshot.mockRestore();

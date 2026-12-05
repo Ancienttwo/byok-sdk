@@ -216,6 +216,9 @@
 //   GrokAdapter -> dist/adapters/grok/grok-adapter.d.ts
 //   GrokAdapterOptions -> dist/adapters/grok/grok-adapter.d.ts
 //   HostDeviceProofSigner -> dist/daemon/device-proof-signer.d.ts
+//   HostReservedToolsetConfig -> dist/types.d.ts
+//   HostReservedToolsetConfigInput -> dist/daemon/toolset-registry.d.ts
+//   HostReservedToolsetServerConfig -> dist/types.d.ts
 //   INPUT_PREPARATION_ARTIFACT_FORMAT -> dist/input-preparation.d.ts
 //   INPUT_PREPARATION_CANCEL_METHOD -> dist/daemon/control-protocol.d.ts
 //   INPUT_PREPARATION_ERROR_CODES -> dist/input-preparation.d.ts
@@ -298,8 +301,15 @@
 //   LocalTerminalRecord -> dist/daemon/journal/journal.d.ts
 //   LocalToolApprovalPolicy -> dist/daemon/approvals.d.ts
 //   LocalTransitionRecord -> dist/daemon/journal/journal.d.ts
+//   MCP_SCHEMA_NORMALIZE_MAX_BYTES -> dist/mcp/schema-normalizer.d.ts
 //   MCP_TOOLSET_VALIDATION_ERROR_CODES -> dist/daemon/toolset-registry.d.ts
 //   ManagedRuntimeId -> dist/adapters/managed-runtime-path.d.ts
+//   McpGatewaySchemaDialect -> dist/mcp/loopback-gateway.d.ts
+//   McpHttpServerConfig -> dist/types.d.ts
+//   McpLoopbackGateway -> dist/mcp/loopback-gateway.d.ts
+//   McpLoopbackGatewayOptions -> dist/mcp/loopback-gateway.d.ts
+//   McpLoopbackGatewayUpstream -> dist/mcp/loopback-gateway.d.ts
+//   McpServerConfig -> dist/types.d.ts
 //   McpStdioServerConfig -> dist/types.d.ts
 //   McpToolsetConfig -> dist/types.d.ts
 //   McpToolsetDefinitionRevisionConflictError -> dist/daemon/toolset-registry.d.ts
@@ -595,6 +605,7 @@
 //   isAgentMemorySecureFilesystemAvailable -> dist/daemon/agent-memory.d.ts
 //   isDaemonHaltReason -> dist/daemon/daemon-lifecycle.d.ts
 //   isDaemonRecordKind -> dist/daemon/daemon-record.d.ts
+//   isMcpHttpServerConfig -> dist/types.d.ts
 //   isReservedMcpServerName -> dist/sdk-reserved-mcp.d.ts
 //   isRuntimeDisposalFailure -> dist/runtime-failure.d.ts
 //   isRuntimeExecutionFailure -> dist/runtime-failure.d.ts
@@ -602,6 +613,7 @@
 //   journalHash -> dist/daemon/journal/journal.d.ts
 //   localStateRelocation -> dist/local-state-relocation.d.ts
 //   nodeAgentProgram -> dist/lifecycle/service-types.d.ts
+//   normalizeMcpToolSchemaForGemini -> dist/mcp/schema-normalizer.d.ts
 //   openTeamTmuxView -> dist/util/team-tmux-view.d.ts
 //   parseInputPreparationCancelParams -> dist/daemon/control-protocol.d.ts
 //   parseInputPreparationLookupParams -> dist/daemon/control-protocol.d.ts
@@ -638,6 +650,7 @@
 //   serviceEnvironmentStatus -> dist/login-shell-environment.d.ts
 //   skillPacksRoot -> dist/daemon/skill-pack-installer.d.ts
 //   stableAgentHomeOwnerId -> dist/agent-home.d.ts
+//   startMcpLoopbackGateway -> dist/mcp/loopback-gateway.d.ts
 //   suggestedRuntimeVersions -> dist/runtime/oar-suggested-versions.d.ts
 //   uninstallManagedRuntime -> dist/lifecycle/runtime-installation.d.ts
 //   upgradeRuntime -> dist/lifecycle/runtime-installation.d.ts
@@ -2445,7 +2458,7 @@ import { type DaemonTaskSettlement } from './task-settlement.js';
 import { type RuntimeObservation } from '../runtime-detection.js';
 import { type ServiceEnvironmentStatus } from '../login-shell-environment.js';
 import type { AgentEgressPolicy, RuntimeId } from '@byok-sdk/protocol';
-import type { RuntimeAdapter, McpToolsetConfig, McpToolsetObservation, McpToolsetRegistryStatus, McpToolsetReloadReceipt, SkillSource, SkillRegistryStatus, SkillReloadReceipt } from '../types.js';
+import type { RuntimeAdapter, HostReservedToolsetConfig, McpToolsetConfig, McpToolsetObservation, McpToolsetRegistryStatus, McpToolsetReloadReceipt, SkillSource, SkillRegistryStatus, SkillReloadReceipt } from '../types.js';
 import { type AgentHomeExecutionStatus, type AgentHomeProjection } from '../agent-home.js';
 import type { AgentRef } from '../agent-home.js';
 import { type LocalAgentReleaseIdentity } from '../release-identity.js';
@@ -2518,7 +2531,7 @@ export interface DaemonConfig {
     branding?: DaemonBranding;
     codexSandbox?: CodexSandboxSetting;
     mcpToolsets?: Record<string, McpToolsetConfig>;
-    hostReservedToolsets?: Record<string, McpToolsetConfig>;
+    hostReservedToolsets?: Record<string, HostReservedToolsetConfig>;
     skills?: Record<string, SkillSource>;
     dangerouslyAllowInsecureRemote?: boolean;
     maxTaskOutputBytes?: number;
@@ -4191,6 +4204,8 @@ export declare class LocalTeamWorkspace {
 }
 export { LocalTeamWorkspace as LocalTeamWorkspaceService };
 // ==== @byok-sdk/client dist/daemon/toolset-registry.d.ts ====
+import { type HostReservedToolsetConfig } from '../types.js';
+export type HostReservedToolsetConfigInput = Record<string, HostReservedToolsetConfig> | undefined;
 export declare const MCP_TOOLSET_VALIDATION_ERROR_CODES: readonly ['mcp_toolset_invalid_config', 'mcp_toolset_limit_exceeded', 'mcp_toolset_invalid_id', 'mcp_toolset_forbidden_field', 'mcp_toolset_invalid_exposure', 'mcp_toolset_invalid_server_name', 'mcp_toolset_reserved_server', 'mcp_toolset_invalid_command', 'mcp_toolset_command_option_like', 'mcp_toolset_command_not_absolute', 'mcp_toolset_invalid_args', 'mcp_toolset_invalid_approve_tools', 'mcp_toolset_invalid_expected_revision', 'mcp_toolset_unknown_toolset', 'mcp_toolset_invalid_observation'];
 export type McpToolsetValidationErrorCode = (typeof MCP_TOOLSET_VALIDATION_ERROR_CODES)[number];
 export declare class McpToolsetValidationError extends Error {
@@ -4541,7 +4556,7 @@ export interface FileScopeGrant {
 export { HostLayoutInputError, resolveHostLayout, type HostLayout, type HostLayoutOptions, type HostLayoutPlatform, } from './daemon/host-layout.js';
 // ==== @byok-sdk/client dist/index.d.ts ====
 export type { StoreCompatibility } from '@byok-sdk/core';
-export type { RuntimeAdapter, RuntimeAdapterDescriptor, RuntimeAdapterPrepareInput, RuntimeTaskInput, RuntimeInputImage, RuntimeInputOptions, RuntimeAdapterPrepareResult, RuntimeAdapterRejectedOperation, RuntimeAdapterPreparedOperation, PreparedRuntimeOperation, RuntimeSessionLease, RuntimeOperationManifest, RuntimeOperationStartInput, RuntimeLaunchResources, RuntimeCapabilities, RuntimeIsolationCapabilities, RuntimeVersionPolicy, RuntimeVersionSpec, RuntimeVersionVerdict, RuntimeDetectResult, RuntimeDetectionRefusalReason, RuntimeExecutableSource, Session, MessageDraftDelta, SessionEvidence, McpStdioServerConfig, McpToolsetConfig, McpToolsetLifecycleState, McpToolsetObservation, McpToolsetObservedTools, McpToolsetStatus, McpToolsetRegistryStatus, McpToolsetReloadReceipt, SkillSource, SkillEntryStatus, SkillRegistryStatus, SkillReloadReceipt, ControlSkillEntryStatus, ControlSkillRegistryStatus, ControlSkillReloadReceipt, ProjectedSkill, AgentEgressPolicy, } from './types.js';
+export type { RuntimeAdapter, RuntimeAdapterDescriptor, RuntimeAdapterPrepareInput, RuntimeTaskInput, RuntimeInputImage, RuntimeInputOptions, RuntimeAdapterPrepareResult, RuntimeAdapterRejectedOperation, RuntimeAdapterPreparedOperation, PreparedRuntimeOperation, RuntimeSessionLease, RuntimeOperationManifest, RuntimeOperationStartInput, RuntimeLaunchResources, RuntimeCapabilities, RuntimeIsolationCapabilities, RuntimeVersionPolicy, RuntimeVersionSpec, RuntimeVersionVerdict, RuntimeDetectResult, RuntimeDetectionRefusalReason, RuntimeExecutableSource, Session, MessageDraftDelta, SessionEvidence, McpHttpServerConfig, McpServerConfig, McpStdioServerConfig, HostReservedToolsetServerConfig, HostReservedToolsetConfig, McpToolsetConfig, McpToolsetLifecycleState, McpToolsetObservation, McpToolsetObservedTools, McpToolsetStatus, McpToolsetRegistryStatus, McpToolsetReloadReceipt, SkillSource, SkillEntryStatus, SkillRegistryStatus, SkillReloadReceipt, ControlSkillEntryStatus, ControlSkillRegistryStatus, ControlSkillReloadReceipt, ProjectedSkill, AgentEgressPolicy, } from './types.js';
 export type { AgentRef } from './agent-home.js';
 export { AgentHomeError, AgentRefValidationError, AgentHomeResolutionError, AgentHomeCollisionError, AgentHomeBusyError, AgentHomeLeaseHeldError, AgentHomeForeignLeaseError, AgentHomeLeaseMarkerMismatchError, AgentHomeLeaseCorruptError, AgentHomeReaderRunMissingError, AgentHomeLayout, AgentHomeLeaseManager, AgentHomeManager, createAgentHomeProjectionConsumer, AGENT_HOME_PROJECTION_STATE_FILE, stableAgentHomeOwnerId, validateAgentRef, } from './agent-home.js';
 export { AgentSessionHandoffStore, AgentSessionHandoffStoreError, AgentSessionHandoffCorruptError, AgentSessionHandoffMismatchError, } from './daemon/agent-session-handoff-store.js';
@@ -4551,7 +4566,9 @@ export type { AgentHomeLeaseBlock } from './agent-home.js';
 export type { AgentHomeAccessMode } from './agent-home-readers.js';
 export { localStateRelocation, LocalStateRelocationError, LocalStateRelocationBusyError, LocalStateRelocationIntegrityError, } from './local-state-relocation.js';
 export type { LocalStateRelocationInput, LocalStateRelocationLease, } from './local-state-relocation.js';
-export { PolicyUnsupportedError, SteerUnsupportedError, freezeRuntimeAdapterDescriptor, sealRuntimeOperationManifest } from './types.js';
+export { PolicyUnsupportedError, SteerUnsupportedError, freezeRuntimeAdapterDescriptor, isMcpHttpServerConfig, sealRuntimeOperationManifest } from './types.js';
+export { startMcpLoopbackGateway, type McpLoopbackGateway, type McpLoopbackGatewayOptions, type McpLoopbackGatewayUpstream, type McpGatewaySchemaDialect, } from './mcp/loopback-gateway.js';
+export { MCP_SCHEMA_NORMALIZE_MAX_BYTES, normalizeMcpToolSchemaForGemini, } from './mcp/schema-normalizer.js';
 export { resolveLocalAgentReleaseIdentity } from './release-identity.js';
 export type { LocalAgentReleaseIdentity } from './release-identity.js';
 export { BYOK_SDK_HELPER_SUBCOMMAND, bundledSdkHelperHost, resolveSdkReservedHelperBin, } from './sdk-reserved-helper-host.js';
@@ -4582,7 +4599,7 @@ export type { AgentMemoryRedactor, AgentMemoryProjectionGrant, AgentMemoryHosted
 export type { AgentEgressLaneStatus, AgentEgressStatus, } from './daemon/agent-egress-policy.js';
 export { AGENT_CONTENT_READ_CAPABILITIES, } from './daemon/agent-content-read.js';
 export type { AgentContentReadSurface, AgentContentReadDecision, AgentContentReadReason, AgentContentReadRoot, AgentContentReadPolicy, AgentContentReadPolicySelection, AgentContentReadRequest, AgentContentReadResult, AgentContentReadAllowed, AgentContentReadDenied, AgentContentSessionIdentity, AgentContentAuditReceipt, } from './daemon/agent-content-read.js';
-export { MCP_TOOLSET_VALIDATION_ERROR_CODES, McpToolsetValidationError, McpToolsetRevisionConflictError, McpToolsetDefinitionRevisionConflictError, type McpToolsetValidationErrorCode, type McpToolsetRefusalCode, } from './daemon/toolset-registry.js';
+export { MCP_TOOLSET_VALIDATION_ERROR_CODES, McpToolsetValidationError, McpToolsetRevisionConflictError, McpToolsetDefinitionRevisionConflictError, type HostReservedToolsetConfigInput, type McpToolsetValidationErrorCode, type McpToolsetRefusalCode, } from './daemon/toolset-registry.js';
 export { SKILL_REGISTRY_ERROR_CODES, SkillRegistry, SkillRegistryError, SkillRevisionConflictError, } from './daemon/skill-registry.js';
 export type { PinnedSkillFile, ResolvedSkillSnapshot, SkillConfigInput, SkillRegistryErrorCode, SkillRegistryOptions, SkillRegistrySnapshot, } from './daemon/skill-registry.js';
 export { SKILL_PROJECTION_INTEGRITY_REASONS, SkillProjectionIntegrityError, } from './daemon/skill-projection.js';
@@ -5570,6 +5587,7 @@ export interface McpServerOptions {
         readonly version: string;
     };
     readonly tools: readonly McpServerToolDefinition[];
+    readonly allowEmptyTools?: boolean;
     readonly callTool: McpServerToolHandler;
     readonly toolsListChanged?: McpServerToolsListChangedEmitter;
     readonly maxLineBytes?: number;
@@ -5583,8 +5601,57 @@ export interface McpServerHandle {
     close(): void;
 }
 export declare function serveMcpOverStdio(options: McpServerOptions): McpServerHandle;
+// ==== @byok-sdk/client dist/mcp/client.d.ts ====
+// support
+export interface McpStdioServerSpec {
+    readonly command: string;
+    readonly args?: readonly string[];
+    readonly env?: Readonly<Record<string, string>>;
+}
+// support
+export interface McpHttpServerSpec {
+    readonly type?: 'http';
+    readonly url: string;
+    readonly headers?: Readonly<Record<string, string>>;
+}
+// support
+export type McpServerSpec = McpStdioServerSpec | McpHttpServerSpec;
 // ==== @byok-sdk/client dist/mcp/frame-limit.d.ts ====
 export declare const MCP_MAX_FRAME_BYTES = 1048576;
+// ==== @byok-sdk/client dist/mcp/loopback-gateway.d.ts ====
+import { type McpServerToolDefinition, type McpServerToolHandler } from '../mcp-server/index.js';
+import type { McpHttpServerConfig } from '../types.js';
+import { type McpServerSpec } from './client.js';
+export type McpGatewaySchemaDialect = 'preserve' | 'gemini';
+export type McpLoopbackGatewayUpstream = {
+    readonly kind?: 'spec';
+    readonly spec: McpServerSpec;
+    readonly cwd?: string;
+    readonly allowedTools?: readonly string[];
+    readonly callTimeoutMs?: number;
+} | {
+    readonly kind: 'custom';
+    readonly serverInfo: {
+        readonly name: string;
+        readonly version: string;
+    };
+    readonly tools: readonly McpServerToolDefinition[];
+    readonly callTool: McpServerToolHandler;
+    readonly allowedTools?: readonly string[];
+};
+export interface McpLoopbackGatewayOptions {
+    readonly servers: Readonly<Record<string, McpLoopbackGatewayUpstream>>;
+    readonly baseEnv?: Readonly<Record<string, string>>;
+    readonly schemaDialect?: McpGatewaySchemaDialect;
+    readonly maxBodyBytes?: number;
+}
+export interface McpLoopbackGateway {
+    readonly port: number;
+    readonly servers: Readonly<Record<string, McpHttpServerConfig>>;
+    revokeServer(name: string): Promise<void>;
+    close(): Promise<void>;
+}
+export declare function startMcpLoopbackGateway(options: McpLoopbackGatewayOptions): Promise<McpLoopbackGateway>;
 // ==== @byok-sdk/client dist/mcp/observation.d.ts ====
 // support
 export interface McpToolDescriptor {
@@ -5606,6 +5673,9 @@ export interface McpServerObservation {
 export interface McpToolsetServerObservation extends McpServerObservation {
     readonly toolsetId: string;
 }
+// ==== @byok-sdk/client dist/mcp/schema-normalizer.d.ts ====
+export declare const MCP_SCHEMA_NORMALIZE_MAX_BYTES: number;
+export declare function normalizeMcpToolSchemaForGemini(schema: Readonly<Record<string, unknown>>): Record<string, unknown>;
 // ==== @byok-sdk/client dist/native-interactions.d.ts ====
 export type NativeApprovalDecision = 'allow-once' | 'allow-session' | 'deny' | 'cancel';
 export interface NativeInteractionCapabilities {
@@ -6453,12 +6523,29 @@ export interface McpStdioServerConfig {
     args?: readonly string[];
     env?: Readonly<Record<string, string>>;
 }
+export interface McpHttpServerConfig {
+    readonly type?: 'http';
+    readonly url: string;
+    readonly headers?: Readonly<Record<string, string>>;
+}
+export type McpServerConfig = McpStdioServerConfig | McpHttpServerConfig;
+export declare function isMcpHttpServerConfig(value: unknown): value is McpHttpServerConfig;
 export interface McpToolsetConfig {
     exposure?: 'direct' | 'search';
     mcpServers: Readonly<Record<string, McpStdioServerConfig & {
         readonly approveTools?: readonly string[];
         readonly taskContext?: true;
     }>>;
+}
+export type HostReservedToolsetServerConfig = (McpStdioServerConfig & {
+    readonly approveTools?: readonly string[];
+    readonly taskContext?: true;
+}) | (McpHttpServerConfig & {
+    readonly approveTools?: readonly string[];
+});
+export interface HostReservedToolsetConfig {
+    exposure?: 'direct' | 'search';
+    mcpServers: Readonly<Record<string, HostReservedToolsetServerConfig>>;
 }
 export type McpToolsetLifecycleState = 'installed' | 'unauthorized' | 'starting' | 'ready' | 'degraded' | 'crashed' | 'incompatible';
 export interface McpToolsetObservation {
@@ -6586,6 +6673,7 @@ export interface RuntimeAdapterDescriptor {
     readonly supportsServiceTierFallback?: boolean;
     readonly requiresMcpToolsetToolObservation?: boolean;
     readonly mcpToolApprovals?: boolean;
+    readonly mcpLoopbackGateway?: boolean;
     readonly progressMessageBoundary?: 'event' | 'session';
     readonly trajectoryEvidence?: 'event-stream';
     readonly platforms?: readonly NodeJS.Platform[];
@@ -6599,7 +6687,7 @@ export interface RuntimeAdapterPrepareInput {
     offer: RuntimeTaskInput;
     descriptor: RuntimeAdapterDescriptor;
     requiredToolsetIds: readonly string[];
-    mcpServers?: Readonly<Record<string, McpStdioServerConfig>>;
+    mcpServers?: Readonly<Record<string, McpServerConfig>>;
     mcpToolsetTools?: McpToolsetToolObservation;
     readonly detected?: RuntimeDetectResult;
 }
@@ -6698,7 +6786,7 @@ interface RuntimeOperationStartBase {
     readonly signal?: AbortSignal;
     readonly manifest: RuntimeOperationManifest;
     readonly env: NodeJS.ProcessEnv;
-    readonly mcpServers?: Readonly<Record<string, McpStdioServerConfig>>;
+    readonly mcpServers?: Readonly<Record<string, McpServerConfig>>;
     readonly skills?: readonly ProjectedSkill[];
     readonly mcpToolApprovals?: Readonly<Record<string, readonly string[]>>;
     readonly mcpToolsetTools?: McpToolsetToolObservation;

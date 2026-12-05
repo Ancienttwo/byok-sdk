@@ -412,6 +412,12 @@ test('a platform family is selected only by a path it owns', () => {
   for (const path of ['examples/desktop-bot-app/native/other/x.rs', 'examples/desktop-bot-app/native/byok-shell/build.rs']) {
     assert.throws(() => selectImpact([path]), /mapping/i, path);
   }
+  // #2788: the nsh-kline nshm crate selects the desktop example; a build script stays unmapped.
+  for (const path of ['native/nsh-kline/Cargo.toml', 'native/nsh-kline/Cargo.lock', 'native/nsh-kline/rust-toolchain.toml', 'native/nsh-kline/LICENSE', 'native/nsh-kline/src/lib.rs', 'native/nsh-kline/src/core/bars.rs', 'native/nsh-kline/tests/fixtures/indicators.json', 'native/nsh-kline/tests/fixtures/generate.mjs']) {
+    const impact = selectImpact([`examples/desktop-bot-app/${path}`]);
+    assert.ok(impact.families.includes('desktop') && impact.dirs.includes('examples/desktop-bot-app'), path);
+  }
+  assert.throws(() => selectImpact(['examples/desktop-bot-app/native/nsh-kline/build.rs']), /mapping/i);
   // #2457 / #2461 Slice 1: NSH Mixed app, Rust adapter crate, and pinning scripts select desktop; docs and unmapped siblings fail closed cleanly.
   assert.deepEqual(selectImpact(['examples/desktop-bot-app/nsh-app/DESIGN.md']), {
     dirs: [], files: ['examples/desktop-bot-app/nsh-app/DESIGN.md'], families: [], reason: 'docs-only',
@@ -547,20 +553,6 @@ test('archived vendored Hermes paths stay mapped as root CI scripts (#1854)', ()
     const file = `scripts/ci/vendor/hermes/${path}`;
     assert.deepEqual(selectImpact([file]), { dirs: [], files: [file], families: [], reason: 'root-ci-scripts' }, path);
   }
-  // #1959: all archived files remain inputs of the deleting PR.
-  const archived = spawnSync('git', ['ls-tree', '-r', '--name-only', 'v0.42.0', '--', 'packages/cloud-do'], { cwd: fileURLToPath(root), encoding: 'utf8' });
-  assert.equal(archived.status, 0, archived.stderr);
-  const deleted = [...archived.stdout.trim().split('\n'), 'api-surface/cloud-do.d.ts',
-    'scripts/release/cloud-do-consumer-smoke.mjs', 'scripts/release/cloud-do-consumer-worker.mjs'];
-  for (const file of deleted) {
-    const impact = selectImpact([file]);
-    const checks = scriptChecksForPaths([file]);
-    assert.ok(impact.families.includes('npm-release-pack'), file);
-    assert.ok(checks.install, file);
-    assert.ok(checks.tests.includes('scripts/api-surface/check-api-surface.test.mjs'), file);
-    assert.ok(checks.tests.includes('scripts/release/pack-and-smoke.test.mjs'), file);
-  }
-  assert.throws(() => selectImpact(['packages/cloud-do/src/unreviewed.ts']), /reviewed CI mapping required/i);
   // #2284: only the deletion of api-surface/README.md is mapped.
   assert.deepEqual(selectImpact(['api-surface/README.md']), { dirs: [], files: ['api-surface/README.md'], families: [], reason: 'root-ci-scripts' });
   assert.throws(() => selectImpact(['api-surface/other.md']), /reviewed CI mapping required/i);
@@ -578,14 +570,6 @@ test('archived vendored Hermes paths stay mapped as root CI scripts (#1854)', ()
     const base = git('rev-parse', 'HEAD').stdout.trim();
     writeFileSync(entries, JSON.stringify({ '@byok-sdk/unknown': {} }));
     assert.throws(() => selectImpact(['api-surface/entries.json'], { cwd, base }), /reviewed CI mapping required/i);
-    for (const key of ['@byok-sdk/cloud-do', '@byok-sdk/cloud-do/package.json']) {
-      writeFileSync(entries, JSON.stringify({ [key]: {} }));
-      assert.throws(() => selectImpact(['api-surface/entries.json'], { cwd, base }), /reviewed CI mapping required/i, key);
-    }
-    const restored = join(cwd, 'packages/cloud-do/package.json');
-    mkdirSync(dirname(restored), { recursive: true });
-    writeFileSync(restored, '{}');
-    assert.throws(() => selectImpact(['packages/cloud-do/package.json'], { cwd, base }), /reviewed CI mapping required/i);
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 

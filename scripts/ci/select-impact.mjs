@@ -9,89 +9,6 @@ import { resolveScriptChecks, scriptTestInputs } from './script-test-inputs.mjs'
 // generated files. Only the deletion of this one path is reviewed.
 const RETIRED_API_SURFACE_README = 'api-surface/README.md';
 
-// #1959: archived cloud-do paths; a PR that deletes them still lists them.
-const ARCHIVED_CLOUD_DO_FILES = new Set([
-  'api-surface/cloud-do.d.ts',
-  'packages/cloud-do/.gitignore',
-  'packages/cloud-do/LICENSE',
-  'packages/cloud-do/README.md',
-  'packages/cloud-do/package.json',
-  'packages/cloud-do/scripts/check-dist.mjs',
-  'packages/cloud-do/src/admission.ts',
-  'packages/cloud-do/src/agent-do.ts',
-  'packages/cloud-do/src/cloud-state.ts',
-  'packages/cloud-do/src/errors.ts',
-  'packages/cloud-do/src/event-stream.ts',
-  'packages/cloud-do/src/identity.ts',
-  'packages/cloud-do/src/inbox-admission.ts',
-  'packages/cloud-do/src/index.ts',
-  'packages/cloud-do/src/input-guard.ts',
-  'packages/cloud-do/src/invocation-ledger.ts',
-  'packages/cloud-do/src/leak-guard.ts',
-  'packages/cloud-do/src/platform-credentials.ts',
-  'packages/cloud-do/src/platform-provider.ts',
-  'packages/cloud-do/src/provider-fetch.ts',
-  'packages/cloud-do/src/session-config.ts',
-  'packages/cloud-do/src/session-runtime.ts',
-  'packages/cloud-do/src/storage.ts',
-  'packages/cloud-do/src/tools.ts',
-  'packages/cloud-do/src/wake-runner.ts',
-  'packages/cloud-do/test/admission.test.ts',
-  'packages/cloud-do/test/assertions.ts',
-  'packages/cloud-do/test/auth-boundary-worker.ts',
-  'packages/cloud-do/test/auth-boundary.test.ts',
-  'packages/cloud-do/test/check-dist.node.mjs',
-  'packages/cloud-do/test/cloud-state-worker.ts',
-  'packages/cloud-do/test/cloud-state.test.ts',
-  'packages/cloud-do/test/credentials-first-event.ts',
-  'packages/cloud-do/test/credentials-worker.ts',
-  'packages/cloud-do/test/credentials.test.ts',
-  'packages/cloud-do/test/errors.test.ts',
-  'packages/cloud-do/test/fix-durable-object-delivery-output-worker.ts',
-  'packages/cloud-do/test/fix-durable-object-delivery-output.test.ts',
-  'packages/cloud-do/test/fix-durable-object-delivery-worker.ts',
-  'packages/cloud-do/test/fix-durable-object-delivery.test.ts',
-  'packages/cloud-do/test/fixtures/financial-analysis.md',
-  'packages/cloud-do/test/fixtures/mock-provider.ts',
-  'packages/cloud-do/test/harness-settings.test.ts',
-  'packages/cloud-do/test/hooks-worker.ts',
-  'packages/cloud-do/test/hooks.test.ts',
-  'packages/cloud-do/test/input-guard.test.ts',
-  'packages/cloud-do/test/invocation-ledger-worker.ts',
-  'packages/cloud-do/test/invocation-ledger.test.ts',
-  'packages/cloud-do/test/leak-guard.test.ts',
-  'packages/cloud-do/test/mock-provider.test.ts',
-  'packages/cloud-do/test/operation-guard.test.ts',
-  'packages/cloud-do/test/platform-credentials.test.ts',
-  'packages/cloud-do/test/recovery-walltime.node.mjs',
-  'packages/cloud-do/test/request-body.test.ts',
-  'packages/cloud-do/test/request-body.ts',
-  'packages/cloud-do/test/routine-schedule-worker.ts',
-  'packages/cloud-do/test/routine-schedule.test.ts',
-  'packages/cloud-do/test/session-config.test.ts',
-  'packages/cloud-do/test/session-runtime-worker.ts',
-  'packages/cloud-do/test/session-runtime.test.ts',
-  'packages/cloud-do/test/sse-reader.test.ts',
-  'packages/cloud-do/test/sse-reader.ts',
-  'packages/cloud-do/test/storage-contract.ts',
-  'packages/cloud-do/test/storage.test.ts',
-  'packages/cloud-do/test/structural-type-compat.test.ts',
-  'packages/cloud-do/test/tools-policy.test.ts',
-  'packages/cloud-do/test/transport-tools.test.ts',
-  'packages/cloud-do/test/wake-alarm-retry.node.mjs',
-  'packages/cloud-do/test/wake-events-walltime.node.mjs',
-  'packages/cloud-do/test/wake-inbox-worker.ts',
-  'packages/cloud-do/test/wake-inbox.test.ts',
-  'packages/cloud-do/test/worker.ts',
-  'packages/cloud-do/tsconfig.build.json',
-  'packages/cloud-do/tsconfig.json',
-  'packages/cloud-do/tsup.config.ts',
-  'packages/cloud-do/vitest.config.ts',
-  'packages/cloud-do/wrangler.jsonc',
-  'scripts/release/cloud-do-consumer-smoke.mjs',
-  'scripts/release/cloud-do-consumer-worker.mjs',
-]);
-
 // #1316: the archived upgrade manifests, one exact path each.
 const UPGRADE_HISTORY_FILES = new Set(['0.31.0-0.32.0', '0.32.0-0.33.0', '0.33.0-0.34.0', '0.34.0-0.35.0', '0.35.0-0.36.0', '0.36.0-0.37.0', '0.37.0-0.38.0', '0.38.0-0.39.0', '0.39.0-0.40.0', '0.40.0-0.41.0', '0.41.0-0.42.0', '0.42.0-0.43.0', '0.43.0-0.44.0', '0.44.0-0.44.1', '0.44.1-0.45.0', '0.45.0-0.45.1', '0.45.1-0.46.0', '0.46.0-0.46.1', '0.46.1-0.47.0', '0.47.0-0.47.1', '0.47.1-0.48.0'].map(name => `packages/client/upgrade-history/${name}.json`));
 
@@ -569,10 +486,7 @@ export const reviewedScripts = Object.freeze({
   'scripts/release/upgrade-manifest/manifest.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs'] },
   'scripts/release/upgrade-manifest/snapshot.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs'] },
 });
-export const scriptChecksForPaths = paths => resolveScriptChecks(
-  paths.some(path => ARCHIVED_CLOUD_DO_FILES.has(path))
-    ? [...paths, 'scripts/api-surface/check-api-surface.mjs', 'scripts/release/check-package-graph.mjs', 'scripts/release/pack-and-smoke.mjs']
-    : paths, reviewedScripts);
+export const scriptChecksForPaths = paths => resolveScriptChecks(paths, reviewedScripts);
 
 // An OAR or rpiv-todo re-vendor adds one snapshot directory and deletes the
 // previous one. A snapshot path is reviewed only when that snapshot's
@@ -681,10 +595,6 @@ export function selectImpact(paths, context = {}) {
       if (existsSync(resolve(context.cwd ?? process.cwd(), path))) requireMapping(path);
       scripts = true; continue;
     }
-    if (ARCHIVED_CLOUD_DO_FILES.has(path)) {
-      if (existsSync(resolve(context.cwd ?? process.cwd(), path))) requireMapping(path);
-      scripts = true; continue;
-    }
     if (path === 'packages/protocol/src/__tests__/golden/v3.releases.json') { leafDirs.add('packages/protocol'); continue; }
     if (path === 'package.json' || path === 'bun.lock' || /^(?:packages|examples)\/[^/]+\/package\.json$/.test(path)) {
       // A reviewed dependency move also runs the suites of the workspaces that declare it.
@@ -765,12 +675,6 @@ export function selectImpact(paths, context = {}) {
     }
     if (path === 'api-surface/entries.json') {
       for (const dir of changedApiOwners(context)) {
-        // #1959: only removed cloud-do entries are covered by the deleted-path checks.
-        if (dir === 'packages/cloud-do') {
-          const entries = JSON.parse(readFileSync(resolve(context.cwd ?? process.cwd(), path), 'utf8'));
-          if (Object.keys(entries).some(key => /^@byok-sdk\/cloud-do(?:[/#]|$)/.test(key))) requireMapping(path);
-          continue;
-        }
         if (!workspaceGraph[dir]) requireMapping(path);
         dirs.add(dir);
       }
@@ -990,6 +894,11 @@ export function selectImpact(paths, context = {}) {
     }
     if (dir === 'examples/desktop-bot-app'
       && /^native\/byok-shell\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|(?:src|tests)\/.+\.rs)$/.test(relative)) {
+      dirs.add(dir); continue;
+    }
+    // #2788: the nsh-kline nshm (its own Cargo workspace, published as it is).
+    if (dir === 'examples/desktop-bot-app'
+      && /^native\/nsh-kline\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|README\.md|LICENSE|(?:src|tests)\/.+\.rs|tests\/fixtures\/[a-z0-9-]+\.(?:json|mjs))$/.test(relative)) {
       dirs.add(dir); continue;
     }
     if (dir === 'examples/desktop-bot-app'
