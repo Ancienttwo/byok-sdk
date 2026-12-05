@@ -11,7 +11,6 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { SettingsMethods, SkillsLibraryView, SkillsMutationResult } from '../../bridge/domains/settings.ts';
 import { BRIDGE_VERSION, encodeMessage, type MainMethod } from '../../bridge/protocol.ts';
 import { serveBridge } from '../../bridge/server.ts';
-import { trayMenu } from '../../main/tray-menu.ts';
 import type { HostContext } from '../domains.ts';
 import { deviceSettings, deviceView } from './device.ts';
 import { createSettingsDomain, McpToolsetsController } from './domain.ts';
@@ -413,21 +412,6 @@ describe('settings store', () => {
   it('maps to the K8 dreaming option', () => {
     expect(dreamingOption({ enabled: false, models: ['x'] })).toBe(false);
     expect(dreamingOption({ enabled: true, models: ['x'] })).toEqual({ models: ['x'] });
-  });
-});
-
-describe('tray menu', () => {
-  it('shows active work only while running and wires show and quit', () => {
-    const actions = { showWindow: vi.fn(), quit: vi.fn() };
-    const running = trayMenu({ state: 'running', pid: 1, activeWork: 3 }, actions, 'App');
-    expect(running.map(item => item.label)).toEqual(['Show App', 'Active tasks: 3', 'Quit']);
-    running[0]!.click!();
-    running[2]!.click!();
-    expect(actions.showWindow).toHaveBeenCalledOnce();
-    expect(actions.quit).toHaveBeenCalledOnce();
-    expect(trayMenu({ state: 'stopped', pid: 1, reason: 'store refused', storeRefused: true }, actions, 'App')[1]!.label).toBe('Host stopped: store refused');
-    expect(trayMenu(undefined, actions, 'App')[1]!.label).toBe('Host starting');
-    expect(trayMenu({ state: 'restarting', inMs: 1000, reason: 'Host exited with code 1' }, actions, 'App')[1]!.label).toBe('Host restarting: Host exited with code 1');
   });
 });
 

@@ -1,4 +1,4 @@
-// Starts a built Host the way main does and checks the bridge end to end: hello,
+// Starts a built Host the way byok-shell does and checks the bridge end to end: hello,
 // the Host composes and reports `running`, then an acknowledged shutdown and exit 0.
 // The Host pairs in process with its own server and keeps its device credential in
 // this OS's credential store, so it throws unless CI=true: run it only on a CI runner
@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { BridgeClient } from '../../src/bridge/client.ts';
-import { hostEnvironment } from '../../src/main/packaged-host.ts';
+import { hostEnvironment } from './host-env.mjs';
 
 // The Host pairs and keeps its device credential in this machine's OS store.
 if (process.env.CI !== 'true') throw new Error('host-smoke.mjs writes a device credential into the OS credential store: run it on CI only (CI=true)');

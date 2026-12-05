@@ -189,10 +189,9 @@ function admitHostedLock(before, after, cwd, example) {
   delete after.packages[example.name];
 }
 
-// #1804: the desktop example's reviewed additions to the checked shape, exact:
-// its Electron build and dev scripts and the two Electron devDependencies.
-// #1830: the build bundles the React renderer with esbuild (the base 0.28.1
-// spec), and React with its types joins the devDependencies (#1499 D9).
+// #1804: the desktop example's reviewed additions to the checked shape, exact.
+// #2462: after the Electron cutover it builds no renderer; its scripts bundle the
+// Host and run or package the NSH Mixed app.
 // #2286: the basic example keeps its dev script and the MCP example its source
 // export, exact, so each can declare its @byok-sdk/core edge.
 const REGISTERED_PRIVATE_ADDITIONS = Object.freeze({
@@ -200,24 +199,15 @@ const REGISTERED_PRIVATE_ADDITIONS = Object.freeze({
   'examples/byok-mcp-server': Object.freeze({ fields: Object.freeze({ exports: Object.freeze({ '.': './src/index.ts' }) }) }),
   'examples/desktop-bot-app': Object.freeze({
     scripts: Object.freeze({
-      build: "tsc -p tsconfig.build.json && esbuild src/renderer/index.tsx --bundle --format=esm --platform=browser --target=es2022 --minify --log-level=warning --outdir=dist/src/renderer --metafile=dist/renderer.meta.json && node -e \"require('node:fs').cpSync('src/renderer/index.html', 'dist/src/renderer/index.html')\"",
       // #1811: the one Host bundle (CommonJS under Node in dev, a SEA when packaged); dev runs it.
       'build:host': 'node scripts/package/bundle-host.mjs --format cjs',
-      dev: 'bun run build && bun run build:host && electron dist/src/main/index.js',
-      // #1811: the platform packages (electron-builder, #1499 D9).
-      package: 'bun run build && node scripts/package/build.mjs',
-      'test:keys-browser': 'node --test scripts/keys-submit.browser.mjs',
+      dev: 'bun run build:host && node scripts/nsh.mjs run',
+      // #2462: the NSH Mixed platform packages.
+      package: 'node scripts/nsh.mjs package',
     }),
     dependencies: Object.freeze({
-      'electron-updater': '6.8.11',
       // #2714 (ADR-058 D8): the pure-JS, BSD-3-Clause JPEG decoder the effects runner normalises screenshots with.
       'jpeg-js': '0.4.4',
-    }),
-    devDependencies: Object.freeze({
-      electron: '45.3.0', '@electron/fuses': '2.1.3', 'electron-builder': '26.18.0',
-      react: '19.3.1', 'react-dom': '19.3.1', '@types/react': '19.3.0', '@types/react-dom': '19.3.0',
-      // #1916: the codec-free ffmpeg download (checked against electron's pinned checksums) and its unzip, as electron's own install uses them (#1499 D7).
-      '@electron/get': '5.1.0', '@electron-internal/extract-zip': '1.0.8',
     }),
   }),
 });
@@ -342,7 +332,8 @@ function admitRegisteredPrivateManifest(before, after, path, context) {
   const dir = path.slice(0, -'/package.json'.length);
   if (!/^examples\/[^/]+\/package\.json$/.test(path) || !context.workspaceGraph?.[dir]
     || PRIVATE_HOSTED.some(example => example.dir === dir) || before.private !== true) return [];
-  const fields = ['scripts', ...DEPENDENCY_FIELDS];
+  // The description is free text: a registered example may reword it with its scripts or dependencies.
+  const fields = ['description', 'scripts', ...DEPENDENCY_FIELDS];
   if (fields.every(field => isDeepStrictEqual(before[field], after[field]))) return [];
   const rest = manifest => Object.fromEntries(Object.entries(manifest).filter(([key]) => !fields.includes(key)));
   if (!isDeepStrictEqual(rest(before), rest(after))) return [];

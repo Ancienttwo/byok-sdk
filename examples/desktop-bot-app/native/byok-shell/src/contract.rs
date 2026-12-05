@@ -9,7 +9,7 @@ use serde::Deserialize;
 const RAW_CONTRACT_JSON: &str = include_str!("../../../src/bridge/bridge-contract.json");
 
 /// Expected S2 contract JSON schema version.
-pub const EXPECTED_SCHEMA_VERSION: u32 = 2;
+pub const EXPECTED_SCHEMA_VERSION: u32 = 3;
 
 /// Expected NDJSON bridge protocol version shared between shell and Host.
 pub const EXPECTED_BRIDGE_VERSION: u32 = 15;
@@ -33,8 +33,6 @@ pub struct HostCommands {
 pub struct BridgeContract {
     pub schema_version: u32,
     pub bridge_version: u32,
-    pub ipc_channel: String,
-    pub state_hint_channel: String,
     pub core_methods: Vec<String>,
     pub renderer_methods: Vec<String>,
     pub main_methods: Vec<String>,
@@ -128,8 +126,6 @@ impl BridgeContract {
         }
 
         for (field, value) in [
-            ("ipcChannel", contract.ipc_channel.as_str()),
-            ("stateHintChannel", contract.state_hint_channel.as_str()),
             ("hostCommands.custody", contract.host_commands.custody.as_str()),
             ("hostCommands.startFresh", contract.host_commands.start_fresh.as_str()),
             ("hostCommands.snapshot", contract.host_commands.snapshot.as_str()),

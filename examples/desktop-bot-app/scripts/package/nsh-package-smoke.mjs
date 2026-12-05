@@ -1,4 +1,8 @@
 // Verify deliverables from nsh.mjs package. On Linux, pass the staged AppImage runtime as well.
+//
+// Layout, signatures, installers and the update archive only: it writes no credential, so it runs
+// on CI and for a physical baseline alike. The packaged Host's own checks, which keep a device
+// credential in the OS store, are nsh-package-host-smoke.mjs.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { accessSync, appendFileSync, constants, existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs';

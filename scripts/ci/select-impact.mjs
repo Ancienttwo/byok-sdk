@@ -408,7 +408,7 @@ export const familyOwners = Object.freeze({
     /^packages\/client\/src\/adapters\/pi\/(?:(?:runtime-assets|todo-locale-assets|client-manifest)\.ts|jiti-seed\.mjs)$/,
     /^packages\/keys\/src\/pi-provider-launcher-core\.ts$/,
   ],
-  // #1804: the private desktop example; its lane builds it and runs the Electron fuse and bridge checks.
+  // #1804: the private desktop example; its lane builds the NSH Mixed app and runs its Host, bridge and package checks.
   desktop: [/^examples\/desktop-bot-app\//],
   'service-upgrade-smoke': [
     /^packages\/client\/src\/__tests__\/lifecycle-installation\.test\.ts$/,

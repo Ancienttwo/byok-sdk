@@ -1,10 +1,10 @@
 # Forking the desktop Bot app
 
-This app is a template for a SaaS team's own desktop client. It has an Electron shell, a supervised Host child, and K8 Bots on the device. This guide covers five things: what to copy, what to rebrand, where your SaaS takes over the roster and history, how to follow SDK upgrades, and how to ship updates. [README.md](README.md) describes the architecture, and #1499 records the design.
+This app is a template for a SaaS team's own desktop client. It has a native NSH Mixed shell, a supervised Host child, and K8 Bots on the device. This guide covers five things: what to copy, what to rebrand, where your SaaS takes over the roster and history, how to follow SDK upgrades, and how to ship updates. [README.md](README.md) describes the architecture, and #1499 records the design.
 
 ## 1. Copy
 
-Copy the whole `examples/desktop-bot-app/` directory into your repository at the SDK release tag you build on. Copy it as one unit: the bridge, main, preload, renderer and Host are written against each other, and `BRIDGE_VERSION` must match exactly between the shell and the Host it ships.
+Copy the whole `examples/desktop-bot-app/` directory into your repository at the SDK release tag you build on. Copy it as one unit: the bridge, the NSH app (`nsh-app/`), the Rust shell (`native/byok-shell/`) and the Host are written against each other, and `BRIDGE_VERSION` must match exactly between the shell and the Host it ships. Keep `scripts/nsh-pin.json`: it pins the NSH CLI every build and test runs through.
 
 Then replace the workspace dependencies:
 
@@ -33,10 +33,10 @@ What you do not need: `scripts/ci/*` and `.github/workflows/ci.yml` are this rep
 | `brand.config.ts` `releasePageUrl` | The https page where users download a new version by hand: Settings › Updates links it for an update the app cannot install, and the startup screen while the app cannot start | A link only when its origin is in `externalOrigins`. Without one, Settings › Updates says to get the installer where the app came from, and the startup screen shows nothing. |
 | `brand.config.ts` `instruction`, `roles` | The base instruction of every Turn, and the "New by role" presets | Free to change. |
 | `brand.config.ts` `models` | Agent picker order and labels, keyed by runtime adapter id. The first composed one is the default execution. It does not decide which runtimes exist: the Host's composed adapters do, and unlisted ones follow under their adapter id. | A Bot stores the catalog id (the adapter id, or `pi:<profile_ref>` for a keys profile), so reordering or relabelling is safe. A label for a runtime the Host did not compose is unused. |
-| `assets/tray/` | Tray icons: `trayTemplate.png` and `@2x` (macOS template images, black with alpha), `tray.png` elsewhere | Keep the file names, or change `TRAY_ICON` in `src/main/index.ts`. |
-| `electron-builder.config.mjs` | `appId` (`io.byok-sdk.<productId>`), `extraMetadata.homepage`, Linux `category` and `maintainer` | Set your own reverse-DNS `appId` before the first release: it is the macOS bundle id and the Windows app user model id, which installed updates must keep. |
+| `nsh-app/assets/tray/` | Tray icons: `trayTemplate.svg` on macOS (a template image, drawn in the menu bar's text color), `tray.png` elsewhere; `tray.png` is also the package icon | Keep the file names, or change the imports in `nsh-app/src/desktop.ts`. |
+| `nsh-app/nsh.json` `name`, `id`, `version` | The packaged app name, its reverse-DNS id and its version | Set your own `id` before the first release, and the same value as `APP_ID` in `nsh-app/ext/byok-nsh-adapter/src/updater.rs`: it is the macOS bundle id and the Windows app id, which installed updates must keep, and the updater refuses a manifest for another id. |
 
-The renderer reads only the theme tokens in `src/renderer/theme/tokens.css`, so restyling is that one file.
+The UI reads only semantic theme tokens: their values are `theme.cssVars` in `nsh-app/nsh.json`, and `nsh-app/src/ui/tokens.ts` maps them to the platform looks. `nsh-app/DESIGN.md` describes the design.
 
 ## 3. Your SaaS as the roster and history authority
 
@@ -50,7 +50,7 @@ The seam is synchronous today. `HostStore` runs on `node:sqlite` `DatabaseSync`,
 
 The invariants `Conversation` relies on:
 
-- **Store first, then K8.** Every user command is written to the authority before K8 sees it, keyed by the renderer's action id. A retry with the same id returns the first result, and the same id with other arguments is a conflict (`StoreConflictError`). At the next open, `unboundInputs()` and K8 `inputRoot` finish a send that the authority holds but K8 may not.
+- **Store first, then K8.** Every user command is written to the authority before K8 sees it, keyed by the UI's action id. A retry with the same id returns the first result, and the same id with other arguments is a conflict (`StoreConflictError`). At the next open, `unboundInputs()` and K8 `inputRoot` finish a send that the authority holds but K8 may not.
 - **Roster revision.** `roster()` returns the Bots with a revision that only grows. On K8 `stale_team`, `raiseRevision(above)` moves the authority above K8's revision, and the roster is sent again. A candidate roster passes K8's own snapshot check (`teamSnapshot`) before the authority commits it.
 - **History.** `history(botId, turnId)` returns the Bot's ended Turns after its clear epoch, each with the reply the user saw. `recordClear` writes only an epoch marker and deletes nothing.
 - **Reply visibility (R1).** `Conversation` hands `recordTurn` a reply only after the Turn's intent concluded `succeeded` with that reply's task id, and after the body read back through `tasks.agentMessage` matches its `contentHash`. See ["Reply visibility"](../../packages/bot-collaboration/README.md#reply-visibility) in K8's README. Your API must not show a reply from any earlier point.
@@ -72,12 +72,12 @@ A refused store, or a device enrollment the embedded server refuses, stops the H
 
 ## 5. Shipping updates
 
-The template ships the update client (`electron-updater`, `src/main/updater.ts`) and no update server.
+The template ships the update client (`nsh/updater`, driven by `nsh-app/ext/byok-nsh-adapter/src/updater.rs`, ADR-052 D5) and no update server.
 
-- **Feed.** Set `BYOK_UPDATE_FEED_URL` when you package (`bun run package`). electron-builder then writes `app-update.yml` into the app. Without it the build has no updater. Upload the contents of `dist/package/out` to that URL on any static HTTPS host: the installers, their `.blockmap` files and the `latest*.yml` files. Upload the `latest*.yml` files last, because a client reads them to find the installer.
-- **Install.** The app checks the feed at start. When an update is downloaded, it asks the user, stops the Host, copies the current stores to `<hostStorageRoot>/host/snapshots/<version>/`, writes a completion marker last (only the latest complete snapshot is kept), and only then installs. If the snapshot fails, nothing installs and the app restarts on the current version.
+- **Feed.** Set `BYOK_UPDATE_FEED_URL` and `BYOK_UPDATE_PUBLIC_KEY` (the Ed25519 public key) together when you package (`bun run package`); one without the other fails the build, and without both the build has no updater. The app reads `<feed>/latest.json` and `latest.json.sig` and checks the signature with that key, so sign each `latest.json` with the matching private key, which never ships in the app. Upload the update archives that packaging writes beside the installers to any static HTTPS host, and upload `latest.json` and its signature last, because a client reads them to find the archive.
+- **Install.** When an update is ready, the app asks the user, stops the Host, copies the current stores to `<hostStorageRoot>/host/snapshots/<version>/`, writes a completion marker last (only the latest complete snapshot is kept), and only then installs. If the snapshot fails, nothing installs and the Host starts again on the current version. An install the app cannot do in place links `brand.config.ts` `releasePageUrl` instead.
 - **Rollback.** Install the previous version again. When its Host stops on the newer data, the window offers "Restore data of version …" from that version's complete snapshot. The restore stops the Host, moves the current stores aside, copies the snapshot back and restarts. A Host that runs on the current data gets no restore offer. The snapshot is the only rollback; there is no automatic downgrade, and a partial snapshot is never offered.
-- **Signing.** Signing reads the environment only, as listed in `electron-builder.config.mjs`: macOS `CSC_LINK`/`CSC_KEY_PASSWORD` or `CSC_NAME`, with notarization through `APPLE_API_KEY`/`APPLE_API_KEY_ID`/`APPLE_API_ISSUER` or `APPLE_ID`/`APPLE_APP_SPECIFIC_PASSWORD`/`APPLE_TEAM_ID`; Windows `CSC_LINK`/`CSC_KEY_PASSWORD`. Unset, macOS signs ad hoc and Windows stays unsigned, which is enough for CI but not for users. macOS updates install only on a signed build. Keep `koffi.node` out of every signing pass (`signExts: ['!.node']`), because the SDK refuses a modified addon.
+- **Signing.** `node scripts/nsh.mjs package --sign` reads the environment only: macOS `CSC_NAME` (a Developer ID Application identity) and `BYOK_NOTARY_PROFILE` (a `notarytool` keychain profile); Windows `BYOK_WINDOWS_CERT_SHA1` (a certificate thumbprint in the user store). Without `--sign`, macOS signs ad hoc and Windows stays unsigned, which is enough for CI but not for users. Packaging checks that `koffi.node` keeps the SDK's pinned SHA-256, because the SDK refuses a modified addon.
 
 ## Known limits
 
