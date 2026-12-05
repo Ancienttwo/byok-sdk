@@ -210,13 +210,18 @@ export function Composer(props: ComposerProps) {
           focused.set(false);
           setComposerFocused(false);
         }}
+        hint={
+          <Text testID="conv-composer-hint" numberOfLines={1} class={cx(captionTextClass(), "text-muted-foreground")}>
+            {running() ? t("conversation.composerHintRunning", keys()) : t("conversation.composerHint", keys())}
+          </Text>
+        }
         action={
           // One button whose role follows the Turn, so a keyboard focus on it stays across the swap.
           <IconButton
             testID="conv-send-stop"
             icon={running() ? "stop" : "send"}
             variant={running() ? "secondary" : "primary"}
-            size="lg"
+            size="md"
             round
             accessibilityLabel={running() ? t("conversation.stop") : t("conversation.send")}
             accessibilityHint={running() ? keys().stop : keys().send}
@@ -248,9 +253,6 @@ export function Composer(props: ComposerProps) {
           )}
         </If>
       </View>
-      <Text testID="conv-composer-hint" class={cx(captionTextClass(), "px-4 text-muted-foreground")}>
-        {running() ? t("conversation.composerHintRunning", keys()) : t("conversation.composerHint", keys())}
-      </Text>
     </View>
   );
 }

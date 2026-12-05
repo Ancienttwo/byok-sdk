@@ -34,7 +34,7 @@ export function RoomScreen() {
   return (
     <View testID="room-section" class="flex-1">
       <If when={selectedRoomView()}>{(view) => <RoomHeader view={view()} />}</If>
-      <Scroll testID="room-scroll" class="flex-1" contentClass="p-6 gap-4 max-w-3xl w-full self-center">
+      <Scroll testID="room-scroll" class="flex-1" contentClass="p-6 gap-4 max-w-4xl w-full self-center">
         <If when={failure()}>
           <View role="alert" testID="room-view-error" class="flex-row items-center gap-3">
             <Text class="text-sm text-destructive flex-1">{t("rooms.unavailable", { error: failure() ?? "" })}</Text>
@@ -237,12 +237,17 @@ function RoomComposer(props: { roomId: string; members: readonly string[] }) {
         submitBehavior="submit"
         onChange={(e) => text.set(e.value)}
         onSubmit={() => void send()}
+        hint={
+          <Text testID="room-composer-hint" numberOfLines={2} class={cx(captionTextClass(), "text-muted-foreground")}>
+            {t("rooms.composerHint", { to: addressed(), ...keys() })}
+          </Text>
+        }
         action={
           <IconButton
             testID="room-send"
             icon="send"
             variant="primary"
-            size="lg"
+            size="md"
             round
             accessibilityLabel={t("conversation.send")}
             accessibilityHint={keys().send}
@@ -257,9 +262,6 @@ function RoomComposer(props: { roomId: string; members: readonly string[] }) {
           <Text class={cx(captionTextClass(), "text-destructive")}>{command.error()}</Text>
         </View>
       </If>
-      <Text testID="room-composer-hint" class={cx(captionTextClass(), "px-4 text-muted-foreground")}>
-        {t("rooms.composerHint", { to: addressed(), ...keys() })}
-      </Text>
     </View>
   );
 }

@@ -508,7 +508,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
                 testID="gallery-composer-send"
                 icon="send"
                 variant="primary"
-                size="lg"
+                size="md"
                 round
                 accessibilityLabel={t("gallery.composerSend")}
                 disabled={composerInput().trim() === ""}

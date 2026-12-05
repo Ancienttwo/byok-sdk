@@ -79,7 +79,7 @@ export function ConversationScreen() {
         <ConversationHeader />
       </If>
       <If when={failure()}>
-        <View role="alert" testID="conv-view-error" class="flex-row items-center gap-3 px-6 pt-4 max-w-3xl w-full self-center">
+        <View role="alert" testID="conv-view-error" class="flex-row items-center gap-3 px-6 pt-4 max-w-4xl w-full self-center">
           <Text class="text-sm text-destructive flex-1">{t("conversation.unavailable", { error: failure() ?? "" })}</Text>
           <Button testID="conv-view-retry" variant="outline" size="sm" onPress={reloadBoardView}>
             {t("common.retry")}
@@ -104,7 +104,7 @@ export function ConversationScreen() {
       <If
         when={shownThread()}
         else={
-          <Scroll testID="conversation-scroll" class="flex-1" contentClass="p-6 gap-4 max-w-3xl w-full self-center">
+          <Scroll testID="conversation-scroll" class="flex-1" contentClass="p-6 gap-4 max-w-4xl w-full self-center">
             <If
               when={snapshot()}
               else={
@@ -168,7 +168,7 @@ export function ConversationScreen() {
               const current = () => shown().current;
               const selected = () => shown().bot;
               return (
-                <View testID="conversation-thread" class="flex-1 min-h-0 px-6 pt-4 pb-3 gap-3 max-w-3xl w-full self-center">
+                <View testID="conversation-thread" class="flex-1 min-h-0 px-6 pt-4 pb-4 gap-3 max-w-4xl w-full self-center">
                   <If when={selected().archived}>
                     <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.archivedHint")}</Text>
                   </If>

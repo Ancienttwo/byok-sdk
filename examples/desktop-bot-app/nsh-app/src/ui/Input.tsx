@@ -1,13 +1,14 @@
 import { View, type InputRef, type JSX, type SubmitBehavior, type ViewRef } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 import { MOTION_CLASSES } from "./motion.ts";
-import { cx, focusRingClass, focusWithinRingClass, platformTextFont, radiusClass, RAISED_CLASS } from "./tokens.ts";
+import { cx, focusRingClass, focusWithinBorderClass, platformTextFont, radiusClass, RAISED_CLASS } from "./tokens.ts";
 
 export type InputVariant = "default" | "masked";
 export type InputSize = "sm" | "md" | "lg";
 /**
- * `composer` is the message input (DESIGN.md §2, §19): a frame with the composer radius around the text and the
- * Textarea's `action` (the round Send / Stop button), which sits inside the frame at its trailing bottom corner.
+ * `composer` is the message input (DESIGN.md §2, §19): one rounded box, as the Claude app's, with the text on top and a
+ * bottom row inside the box holding the Textarea's `hint` and its `action` (the round Send / Stop button) at the trailing
+ * corner.
  */
 export type TextareaVariant = "default" | "composer";
 
@@ -114,10 +115,12 @@ export interface UiTextareaProps {
   onFocus?: () => void;
   onBlur?: () => void;
   /**
-   * `composer` only: the control inside the frame at its trailing bottom corner (the round Send / Stop button, `lg`).
-   * The frame rings while the text or the control has the keyboard focus.
+   * `composer` only: the control inside the box at its trailing bottom corner (the round Send / Stop button). The box's
+   * border takes the focus color while the text or the control has the keyboard focus.
    */
   action?: JSX.Element;
+  /** `composer` only: what the bottom row shows before the action (the keys hint). */
+  hint?: JSX.Element;
 }
 
 /**
@@ -154,7 +157,7 @@ export function Textarea(props: UiTextareaProps) {
       onBlur={props.onBlur}
       class={
         composer
-          ? cx("flex-1 min-w-0 self-stretch min-h-14 px-4 py-2.5 text-sm bg-transparent", fieldTextClass())
+          ? cx("self-stretch min-h-12 max-h-60 px-4 pt-3 pb-1 text-sm bg-transparent", fieldTextClass())
           : cx("min-h-20 p-2.5 text-sm", radiusClass("control"), fieldFrameClass(props.invalid, props.disabled))
       }
     />
@@ -162,13 +165,17 @@ export function Textarea(props: UiTextareaProps) {
   if (!composer) return field;
   // Read once: a JSX prop builds its element each time it is read.
   const action = props.action;
+  const hint = props.hint;
   return (
     <View
       testID={props.testID === undefined ? undefined : `${props.testID}-frame`}
-      class={cx("flex-row items-end", radiusClass("composer"), frameClass(props.invalid, props.disabled), focusWithinRingClass())}
+      class={cx(radiusClass("composer"), frameClass(props.invalid, props.disabled), focusWithinBorderClass())}
     >
       {field}
-      {action === undefined ? null : <View class="p-2.5">{action}</View>}
+      <View class="flex-row items-center gap-2 min-h-11 pl-4 pr-2 pb-2">
+        <View class="flex-1 min-w-0">{hint ?? null}</View>
+        {action ?? null}
+      </View>
     </View>
   );
 }

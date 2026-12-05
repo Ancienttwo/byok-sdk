@@ -30,7 +30,7 @@ export function BoardScreen() {
         </View>
         <InspectorShowButton />
       </ColumnHeader>
-      <Scroll testID="board-scroll" class="flex-1" contentClass="p-6 gap-4 max-w-3xl w-full self-center">
+      <Scroll testID="board-scroll" class="flex-1" contentClass="p-6 gap-4 max-w-4xl w-full self-center">
         <If when={failure()}>
           <View role="alert" testID="board-view-error" class="flex-row items-center gap-3">
             <Text class="text-sm text-destructive flex-1">{t("conversation.unavailable", { error: failure() ?? "" })}</Text>
