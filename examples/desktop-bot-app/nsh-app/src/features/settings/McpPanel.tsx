@@ -5,7 +5,7 @@ import type {
 import { t } from "../../i18n.ts";
 import { bridgeErrorText, toolsetRefusalText } from "../../statusCopy.ts";
 import {
-  hostReady, isQuitting, pickExecutable, readToolsets, reloadToolsets, removeToolset, saveToolset, selectSettingsToolset,
+  hostReady, isQuitting, pickFile, readToolsets, reloadToolsets, removeToolset, saveToolset, selectSettingsToolset,
   settingsToolset,
 } from "../../store.ts";
 import {
@@ -74,7 +74,7 @@ function ServerEditor(props: {
         <Input testID={`mcp-server-command-${props.server.key}`} value={props.server.command} readonly accessibilityLabel={t("mcp.executable")} />
         <View class="flex-row items-center gap-2">
           <Button testID={`mcp-pick-executable-${props.server.key}`} size="sm" variant="outline" loading={props.picking} disabled={props.disabled} onPress={props.onPick}>
-            {t("mcp.pickExecutable")}
+            {t("mcp.pickFile")}
           </Button>
           <If when={props.removable}>
             <Button size="sm" variant="ghost" disabled={props.disabled} onPress={props.onRemove}>
@@ -358,7 +358,7 @@ function McpRegistry() {
                               onPick={() => {
                                 const { key } = server();
                                 void run(key, async () => {
-                                  const selectedPath = await pickExecutable();
+                                  const selectedPath = await pickFile();
                                   if (mounted && selectedPath) updateServer(key, { command: selectedPath.path });
                                 });
                               }}

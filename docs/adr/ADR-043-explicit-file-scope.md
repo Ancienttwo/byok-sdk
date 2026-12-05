@@ -496,3 +496,18 @@ D1–D11、D13 已获 **owner 批准（2026-10-31）**；D12、D14、D15 按 own
 - [Durable Agent homes spec](../spec.md#durable-agent-homes)
 - [Layered architecture](../architecture/layered-architecture.md)
 - 代码：packages/client/src/adapters/pi/pi-adapter.ts、packages/client/src/adapters/pi/prepared-tools.ts、packages/client/src/adapters/pi/subagents.ts、packages/client/src/bin/pi-rpc-host.ts、packages/client/src/bin/pi-session-runtime.ts、packages/client/src/tool-authorization.ts、packages/client/src/agent-home.ts、packages/client/src/daemon/agent-memory.ts
+
+## 11. 按 Agent 的文件范围（#2713，owner 2026-12-04）
+
+**背景。** AiphaBee 桌面端让每个 Bot 关联文件夹、上传文件（Bot resources）。一个 Host 上有多个 Bot，各自的资源不同；但 #1094 起 `DaemonConfig.toolAuthorization` 是一份静态、全设备共用的策略，`fileScope` 无法按 Bot 生效，也无法在运行中改。owner 在 #2713 选择在 SDK 加按 Agent 的范围，单独一个 PR。
+
+**决定。**
+
+- `Daemon.setAgentFileScope(agentId, fileScope | undefined)`：嵌入式 Host 在运行中设置或清除一个 Agent 的文件范围。它与静态策略同源同解析：同一个 `parseToolFileScope` 复制、校验、冻结；非法范围抛 `FileScopePolicyError` 且不改动任何状态；要求 `agentHome`。
+- 每个 offer 解析一次（§2.2 的 per-offer 语义不变）：该 offer 的 Agent 有范围时，策略为 `{ default: 'auto', rules: 静态 rules, fileScope: 该 Agent 的范围 }`；否则用静态策略（无静态策略时为 `all`）。运行中的任务保持它被准入时的范围；修改从该 Agent 的下一个 offer 起生效。
+- **为什么给范围就意味着 `auto`。** 范围只能由 `auto` 门禁执行（§2.5、§4），`all` 从不拦截调用。Host 为某个 Agent 设范围，就是要求这个 Agent 的文件工具受限、范围外工具先问；把它降回 `all` 会让范围形同虚设，与「配置的范围从不被静默丢弃」冲突。所以按 Agent 的范围比按 runtime 的 mode 更具体，优先于它。
+- 准入顺序：带范围的 offer 先做 §2.5 第 1 条的范围准入，再检查 runtime 是否支持 `auto`。这样非 Pi runtime 上的 Agent 范围拒绝为 `file_scope_unsupported`，而不是含糊的 `tool_authorization_unsupported`。
+- 范围只在 daemon 内存中，不持久化；Host 是范围内容的唯一来源（桌面端存在 Host store），每次构造 daemon 后、`start()` 之前重新设置：start 之后才设置的范围会让其间被接纳或恢复的 Turn 无范围运行。这与 §8「策略只在 daemon 内存与 launch 配置中存在」一致。
+- 不变量不变：根路径必须是已存在的真实目录、canonical、不经 symlink；越界与 symlink 逃逸在每次文件工具调用前由 guard 拒绝（§3）；bash、MCP、扩展工具不在边界内，范围内会话里每次都问，只有 `allowWithoutAsking` 规则能放行（桌面端只放行 Host 自己的 widget 工具集）。
+
+**下游如何在这个约束内做同一件事。** 下游若要给某个 Bot 资源，就为该 Bot 设范围：链接的文件夹各是一个根（`read` 或 `write`），上传的文件复制进 Host 自己的目录并作为一个只读根。资源只能给 Pi Bot（只有 Pi 声明 `fileScope` lanes）；其他 runtime 的 Bot 不能接资源，Host 应在加资源和换模型时拒绝，而不是让 offer 在准入时被拒。

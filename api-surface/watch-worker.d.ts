@@ -29,9 +29,12 @@
 //   connectWatchWorker -> dist/custody.d.ts
 //   putWatchSecret -> dist/custody.d.ts
 //   removeWatch -> dist/custody.d.ts
+//   resumeWatchGeneration -> dist/custody.d.ts
 //   rotateWatchInboxKey -> dist/custody.d.ts
+//   sealWatchGeneration -> dist/custody.d.ts
 //   upgradeWatchTemplate -> dist/custody.d.ts
 //   verifyWatchEditorToken -> dist/custody.d.ts
+//   watchScriptName -> dist/env.d.ts
 //   watchTemplateDigest -> dist/custody.d.ts
 //   writeWatch -> dist/custody.d.ts
 // entry @byok-sdk/watch-worker/inbox
@@ -49,8 +52,9 @@
 //   generateWatchInboxKey -> dist/inbox.d.ts
 //   watchInboxKeyHash -> dist/inbox.d.ts
 // ==== @byok-sdk/watch-worker dist/custody.d.ts ====
-import { type WatchAdminPut, type WatchRunState } from '@byok-sdk/protocol/watch';
+import { type WatchAdminPut, type WatchGenerationState, type WatchRunState } from '@byok-sdk/protocol/watch';
 export { WatchCustodyError, type CloudflareErrorDetail, type WatchCustodyErrorCode } from './custody/errors.js';
+export { watchScriptName } from './env.js';
 export declare function watchTemplateDigest(bytes: Uint8Array): Promise<string>;
 export interface CloudflareAccess {
     readonly accountId: string;
@@ -80,11 +84,17 @@ export declare function connectWatchWorker(access: CloudflareAccess, input: {
     receipt: WatchConnectReceipt;
     adminKey: string;
 }>;
-export declare function upgradeWatchTemplate(access: CloudflareAccess, input: {
+export declare function upgradeWatchTemplate(access: CloudflareAccess, worker: WatchWorkerAdmin, input: {
     bindingId: string;
     template: WatchTemplate;
     generation: number;
 }): Promise<WatchDeployReceipt>;
+export declare function sealWatchGeneration(worker: WatchWorkerAdmin, input: {
+    generation: number;
+}): Promise<WatchGenerationState>;
+export declare function resumeWatchGeneration(worker: WatchWorkerAdmin, input: {
+    generation: number;
+}): Promise<WatchGenerationState>;
 export declare function putWatchSecret(access: CloudflareAccess, input: {
     bindingId: string;
     name: string;
@@ -132,8 +142,11 @@ export type WatchCustodyErrorCode =
  | 'cloudflare_api_error'
  | 'cloudflare_unreachable'
  | 'cloudflare_subdomain_missing'
+ | 'connect_incomplete'
  | 'worker_route_error'
  | 'worker_unreachable'
+ | 'generation_mismatch'
+ | 'generation_not_drained'
  | 'secret_name_reserved'
  | 'input_invalid';
 export interface CloudflareErrorDetail {
@@ -151,6 +164,8 @@ export declare class WatchCustodyError extends Error {
         routeError?: string;
     });
 }
+// ==== @byok-sdk/watch-worker dist/env.d.ts ====
+export declare function watchScriptName(bindingId: string): string;
 // ==== @byok-sdk/watch-worker dist/host/inbox-http.d.ts ====
 import { type WatchRouteErrorCode } from '@byok-sdk/protocol/watch';
 export type WatchInboxLocalErrorCode =

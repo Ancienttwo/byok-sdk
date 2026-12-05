@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { SQLITE_USER_OBJECT, sqliteOpenPath } from '@byok-sdk/core/sqlite-node';
@@ -9,16 +10,18 @@ import { BASE_PROPS, FINANCE_SNAPSHOTS, isPlainObject, type ModelArgs } from '..
 import type { BaseItem, FinanceItem, HostItem, RenderWidgetResult, ReportToolOutcome, ToolFailure, WidgetOutcome } from '../../widgets/types.ts';
 import { buildWidgetItem } from '../../widgets/validate.ts';
 import type {
-  BotProfile, BotRow, InputEntry, ReportItemCopy, ReportItemId, ReportRecord, RoomMentions, RoomMessageRecord, RoomProfile, RoomRow, Roster,
-  StagedReport, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission, WidgetCaller, WidgetRecord, WidgetSource,
+  BotProfile, BotResource, BotRow, EffectShot, EffectShotOwner, InputEntry, ReportItemCopy, ReportItemId, ReportRecord, RoomMentions,
+  RoomMessageRecord, RoomProfile, RoomRow, Roster, StagedReport, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission,
+  WidgetCaller, WidgetRecord, WidgetSource,
 } from './types.ts';
 
 /**
- * Version 8 records every transcript row, widget and report under its K8 thread (ADR-057), and the rooms and their
- * messages (#2713). There are no upgrade steps: a store of another version pairs with a K8 ledger of another format,
- * which K8 refuses (ADR-057 D9), so this Host refuses the store too and the owner starts fresh.
+ * Version 10 records every transcript row, widget and report under its K8 thread (ADR-057), the rooms and their
+ * messages, the external-operation screenshots (ADR-058 D8), and each Bot's resources (#2713). There are no upgrade
+ * steps: the product has not shipped, so a store of another version is refused and the owner starts fresh with a new
+ * store and K8 ledger (ADR-057 D9).
  */
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 10;
 /**
  * `entries.thread_id`: an input or a clear names its thread, a reply has its Turn's. `entries.refused`: K8's refusal code
  * of an input it will never take (its thread closed, ADR-057 D4a). `turns.thread_id` is null exactly for a room seat Turn,
@@ -26,6 +29,8 @@ const SCHEMA_VERSION = 8;
  *
  * Rooms (#2713) are part of the roster (its revision covers them), with each member's first visible message, and the
  * room transcript: owner posts keyed by action id, Bot posts keyed by K8's seat id.
+ *
+ * `bot_resources` (#2713): a Bot's linked folders and uploaded files, each path once per Bot; a file is read-only.
  */
 const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT;
@@ -62,7 +67,19 @@ CREATE TABLE room_messages (seq INTEGER PRIMARY KEY AUTOINCREMENT, room_id TEXT 
   sender TEXT NOT NULL, text TEXT NOT NULL, late INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL,
   action_id TEXT UNIQUE, mentions TEXT, round_id TEXT) STRICT;
 CREATE INDEX room_messages_room ON room_messages (room_id, seq);
+CREATE TABLE bot_resources (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL REFERENCES bots (id),
+  kind TEXT NOT NULL CHECK (kind IN ('folder', 'file')), name TEXT NOT NULL, path TEXT NOT NULL,
+  access TEXT NOT NULL CHECK (access IN ('read', 'write')), added INTEGER NOT NULL,
+  UNIQUE (bot_id, path), CHECK (kind = 'folder' OR access = 'read')) STRICT;
+CREATE INDEX bot_resources_bot ON bot_resources (bot_id, added);
+CREATE TABLE effect_shots (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL, card_id TEXT NOT NULL,
+  step INTEGER NOT NULL CHECK (step >= 0), png BLOB NOT NULL, width INTEGER NOT NULL CHECK (width > 0),
+  height INTEGER NOT NULL CHECK (height > 0), created INTEGER NOT NULL) STRICT;
+CREATE INDEX effect_shots_bot ON effect_shots (bot_id);
 `;
+
+/** The newest screenshots a Bot keeps; an older one is deleted when a newer one is written, so the store stays bounded. */
+export const EFFECT_SHOTS_PER_BOT = 240;
 
 /**
  * Desktop's own limit on the MCP toolsets a user selects for one Bot. It is fixed, not derived from the Host-reserved
@@ -103,7 +120,7 @@ function assertSupportedStore(db: DatabaseSync, file: string): 'empty' | typeof 
   if (meta === undefined) throw new StoreFormatError(`Host store ${file} holds tables but no schema version`);
   const version = (db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value: number } | undefined)?.value;
   if (version === SCHEMA_VERSION) return version;
-  throw new StoreFormatError(`Host store ${file} has schema ${String(version)}; this Host reads only schema ${SCHEMA_VERSION}. Start fresh: Bot threads need a new store and K8 ledger (ADR-057 D9)`);
+  throw new StoreFormatError(`Host store ${file} has schema ${String(version)}; this Host reads only schema ${SCHEMA_VERSION}. Start fresh with a new store and K8 ledger (ADR-057 D9)`);
 }
 
 type BotRecord = Omit<BotProfile, 'toolsets' | 'skills' | 'dreaming'> & { archived: number; toolsets: string; skills: string; dreaming: number };
@@ -136,6 +153,12 @@ function profileOf(row: BotRecord): BotProfile {
 
 function sameList(left: readonly string[] = [], right: readonly string[] = []): boolean {
   return left.length === right.length && left.every((id, index) => id === right[index]);
+}
+
+interface ResourceRecord { id: string; bot_id: string; kind: BotResource['kind']; name: string; path: string; access: BotResource['access']; added: number }
+
+function resourceOf(row: ResourceRecord): BotResource {
+  return { id: row.id, kind: row.kind, name: row.name, path: row.path, access: row.access, added: row.added };
 }
 
 interface RoomRecord { id: string; name: string; announcement: string; archived: number; created: number }
@@ -727,6 +750,39 @@ export class HostStore {
     this.db.prepare(`UPDATE turns SET retained = 1 WHERE root = ?`).run(root);
   }
 
+  /**
+   * Writes one run's screenshots under opaque random ids, in step order, and returns the ids. The Bot then keeps its
+   * EFFECT_SHOTS_PER_BOT newest, so a run that pushes older ones out deletes them in the same transaction.
+   */
+  recordShots(owner: EffectShotOwner, shots: readonly EffectShot[]): string[] {
+    if (!shots.length) return [];
+    return this.transaction(() => {
+      const insert = this.db.prepare(`INSERT INTO effect_shots (id, bot_id, turn_id, card_id, step, png, width, height, created)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      const ids = shots.map(shot => {
+        const id = `shot-${randomBytes(16).toString('hex')}`;
+        insert.run(id, owner.botId, owner.turnId, owner.cardId, shot.step, shot.png, shot.width, shot.height, this.now());
+        return id;
+      });
+      this.db.prepare(`DELETE FROM effect_shots WHERE bot_id = ? AND rowid NOT IN (
+        SELECT rowid FROM effect_shots WHERE bot_id = ? ORDER BY rowid DESC LIMIT ?)`).run(owner.botId, owner.botId, EFFECT_SHOTS_PER_BOT);
+      return ids;
+    });
+  }
+
+  /** One screenshot by id, or undefined once it was deleted. */
+  shot(id: string): (EffectShotOwner & EffectShot) | undefined {
+    const row = this.db.prepare(`SELECT * FROM effect_shots WHERE id = ?`).get(id) as {
+      bot_id: string; turn_id: string; card_id: string; step: number; png: Uint8Array; width: number; height: number;
+    } | undefined;
+    return row && { botId: row.bot_id, turnId: row.turn_id, cardId: row.card_id, step: row.step, png: row.png, width: row.width, height: row.height };
+  }
+
+  /** Deletes every screenshot of a Bot, as when it is archived. */
+  deleteShots(botId: string): void {
+    this.db.prepare(`DELETE FROM effect_shots WHERE bot_id = ?`).run(botId);
+  }
+
   /** Every room, archived ones included, oldest first, each with its members in the owner's order. */
   rooms(): RoomRow[] {
     const rows = this.db.prepare(`SELECT * FROM rooms ORDER BY created, id`).all() as unknown as RoomRecord[];
@@ -856,5 +912,74 @@ export class HostStore {
     if (!member) return [];
     return (this.db.prepare(`SELECT * FROM (SELECT * FROM room_messages WHERE room_id = ? AND seq >= ? ORDER BY seq DESC LIMIT ?) ORDER BY seq`)
       .all(roomId, member.visible_from, limit) as unknown as RoomMessageRow[]).map(roomMessageOf);
+  }
+
+  /** One Bot's resources, oldest first. An unknown or archived Bot is refused. */
+  resources(botId: string): BotResource[] {
+    this.requireBot(botId);
+    return this.resourceRows(botId);
+  }
+
+  /** The Bots that have resources, each with its resources, for applying every Bot's file scope at Host start. */
+  allResources(): Map<string, BotResource[]> {
+    const rows = this.db.prepare(`SELECT r.* FROM bot_resources r JOIN bots b ON b.id = r.bot_id WHERE b.archived = 0 ORDER BY r.added, r.id`)
+      .all() as unknown as ResourceRecord[];
+    const byBot = new Map<string, BotResource[]>();
+    for (const row of rows) byBot.set(row.bot_id, [...byBot.get(row.bot_id) ?? [], resourceOf(row)]);
+    return byBot;
+  }
+
+  /**
+   * Adds a resource to an unarchived Bot. A retry with the same id and the same resource changes nothing; a path the Bot
+   * already has, or an id in use for another resource, is refused.
+   */
+  addResource(botId: string, resource: Omit<BotResource, 'added'>): BotResource[] {
+    return this.transaction(() => {
+      this.requireBot(botId);
+      const prior = this.db.prepare(`SELECT * FROM bot_resources WHERE id = ?`).get(resource.id) as ResourceRecord | undefined;
+      if (prior) {
+        const same = prior.bot_id === botId && prior.kind === resource.kind && prior.path === resource.path && prior.access === resource.access;
+        if (!same) throw new StoreConflictError(`Resource ${resource.id} is another resource`);
+        return this.resourceRows(botId);
+      }
+      if (this.db.prepare(`SELECT 1 FROM bot_resources WHERE bot_id = ? AND path = ?`).get(botId, resource.path)) {
+        throw new StoreConflictError(`This Bot already has ${resource.kind === 'folder' ? 'the folder' : 'a file at'} ${resource.path}`);
+      }
+      this.db.prepare(`INSERT INTO bot_resources (id, bot_id, kind, name, path, access, added) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .run(resource.id, botId, resource.kind, resource.name, resource.path, resource.access, this.now());
+      return this.resourceRows(botId);
+    });
+  }
+
+  /** Removes one resource of the Bot; an id it does not have is refused. Returns the removed resource and the rest. */
+  removeResource(botId: string, id: string): { removed: BotResource; resources: BotResource[] } {
+    return this.transaction(() => {
+      this.requireBot(botId);
+      const removed = this.requireResource(botId, id);
+      this.db.prepare(`DELETE FROM bot_resources WHERE id = ?`).run(id);
+      return { removed, resources: this.resourceRows(botId) };
+    });
+  }
+
+  /** Sets whether the Bot may edit a linked folder. A file is always read-only. */
+  setResourceAccess(botId: string, id: string, access: BotResource['access']): BotResource[] {
+    return this.transaction(() => {
+      this.requireBot(botId);
+      const resource = this.requireResource(botId, id);
+      if (resource.kind !== 'folder') throw new StoreConflictError('An uploaded file is always read-only');
+      this.db.prepare(`UPDATE bot_resources SET access = ? WHERE id = ?`).run(access, id);
+      return this.resourceRows(botId);
+    });
+  }
+
+  private resourceRows(botId: string): BotResource[] {
+    const rows = this.db.prepare(`SELECT * FROM bot_resources WHERE bot_id = ? ORDER BY added, id`).all(botId) as unknown as ResourceRecord[];
+    return rows.map(resourceOf);
+  }
+
+  private requireResource(botId: string, id: string): BotResource {
+    const row = this.db.prepare(`SELECT * FROM bot_resources WHERE id = ? AND bot_id = ?`).get(id, botId) as ResourceRecord | undefined;
+    if (!row) throw new StoreConflictError(`Bot ${botId} has no resource ${id}`);
+    return resourceOf(row);
   }
 }

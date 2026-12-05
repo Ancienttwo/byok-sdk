@@ -199,8 +199,25 @@ export const reportEnvelope = z
   .refine((value) => utf8Bytes(JSON.stringify(value)) <= REPORT_LIMITS.maxEnvelopeBytes, { message: "envelope_bytes" });
 export type ReportEnvelope = z.infer<typeof reportEnvelope>;
 
+/** Closed list of what is wrong with one field of a spec that fails the schema (`ReportSchemaIssue.problem`). */
+export const REPORT_SCHEMA_PROBLEMS = ["missing", "unknown", "type", "value", "format", "too_small", "too_big"] as const;
+export type ReportSchemaProblem = (typeof REPORT_SCHEMA_PROBLEMS)[number];
+
+/**
+ * One field of a spec that fails the schema. `missing`: a required field is absent; `unknown`: the object does not
+ * have this field; `type`, `value`, `format`, `too_small`, `too_big`: the field is present and wrong.
+ */
+export interface ReportSchemaIssue {
+  /** RFC 6901 JSON Pointer to the field, such as `/elements/1/props/citations`; a literal key keeps its dots and brackets. */
+  pointer: string;
+  problem: ReportSchemaProblem;
+  /** What the schema takes here, such as `array`, `"primary" | "compact"` or `at most 80 characters`. Absent for `unknown`. */
+  expected?: string;
+}
+
 export type ReportLayoutError =
-  | { code: "REPORT_SPEC_INVALID"; field: string; rule: ReportSpecRule }
+  | { code: "REPORT_SPEC_INVALID"; rule: "schema"; issues: ReportSchemaIssue[] }
+  | { code: "REPORT_SPEC_INVALID"; field: string; rule: Exclude<ReportSpecRule, "schema"> }
   | { code: "REPORT_NARRATIVE_UNSUPPORTED_NUMBER"; field: string; token: string };
 
 export type ReportResult<T, E> = { ok: true; value: T } | { ok: false; error: E };
@@ -219,17 +236,18 @@ const RAW_HTML = /<\/?[A-Za-z][^>]*>/;
 const CONTAINERS = new Set<ReportLayoutElementType>(["grid", "tabs"]);
 
 /**
- * Validate a spec. Rules run in a fixed order and the first failure is
- * returned, so a model can fix one field at a time.
+ * Validate a spec. Rules run in a fixed order and the first failing rule is
+ * returned. A `schema` failure lists every field the schema refuses, so a
+ * model can fix them in one call; every other rule names one field.
  */
 export function validateReportLayout(input: unknown, hooks: ReportValidationHooks): ReportResult<ReportLayoutSpec, ReportLayoutError> {
-  const invalid = (field: string, rule: ReportSpecRule): ReportResult<never, ReportLayoutError> => ({
+  const invalid = (field: string, rule: Exclude<ReportSpecRule, "schema">): ReportResult<never, ReportLayoutError> => ({
     ok: false,
     error: { code: "REPORT_SPEC_INVALID", field, rule },
   });
   if (utf8Bytes(JSON.stringify(input ?? null)) > REPORT_LIMITS.maxSpecBytes) return invalid("", "spec_bytes");
   const parsed = reportLayoutSpec.safeParse(input);
-  if (!parsed.success) return invalid(zodPath(parsed.error.issues[0]?.path ?? []), "schema");
+  if (!parsed.success) return { ok: false, error: { code: "REPORT_SPEC_INVALID", rule: "schema", issues: schemaIssues(parsed.error, input) } };
   const spec = parsed.data;
 
   // 1. Tree.
@@ -382,7 +400,8 @@ export function composeReportPayload(
   const blocks: ReportBlockRecord[] = [];
   for (const [i, block] of spec.blocks.entries()) {
     const attempt = reportBlockAttempt.safeParse(firstAttempts[block.blockId]);
-    if (!attempt.success) return { ok: false, error: { code: "REPORT_SPEC_INVALID", field: `blocks[${i}]`, rule: "schema" } };
+    if (!attempt.success)
+      return { ok: false, error: { code: "REPORT_SPEC_INVALID", rule: "schema", issues: schemaIssues(attempt.error, firstAttempts[block.blockId], ["blocks", i]) } };
     blocks.push({ blockId: block.blockId, attempts: [attempt.data] });
   }
   if (!blocks.some((record) => reportBlockStatus(record) === "ready")) return { ok: false, error: { code: "REPORT_NO_READY_BLOCK" } };
@@ -503,6 +522,76 @@ export function utf8Bytes(value: string): number {
   return new TextEncoder().encode(value).length;
 }
 
-function zodPath(path: readonly PropertyKey[]): string {
-  return path.reduce<string>((out, key) => (typeof key === "number" ? `${out}[${key}]` : out === "" ? String(key) : `${out}.${String(key)}`), "");
+/** The value at `path` in `input`, or undefined when a step is not an own key. */
+function valueAt(input: unknown, path: readonly PropertyKey[]): unknown {
+  let node = input;
+  for (const key of path) {
+    if (node === null || typeof node !== "object" || !Object.hasOwn(node, key)) return undefined;
+    node = (node as Record<PropertyKey, unknown>)[key];
+  }
+  return node;
 }
+
+const literalList = (values: readonly unknown[]) => values.map((value) => JSON.stringify(value)).join(" | ");
+
+function bound(issue: { origin: string; minimum?: unknown; maximum?: unknown; inclusive?: boolean }, side: "at least" | "at most"): string {
+  const limit = side === "at least" ? issue.minimum : issue.maximum;
+  const unit = issue.origin === "string" ? " characters" : issue.origin === "array" ? " items" : "";
+  return issue.inclusive === false ? `${side === "at least" ? "more" : "less"} than ${String(limit)}${unit}` : `${side} ${String(limit)}${unit}`;
+}
+
+/** What one non-key issue expects: the type, the allowed values, the pattern or the bound. */
+function expectedOf(issue: z.core.$ZodIssue): string | undefined {
+  switch (issue.code) {
+    case "invalid_type":
+      return issue.expected;
+    case "invalid_value":
+      return literalList(issue.values);
+    case "invalid_union": {
+      // A discriminated union lists its options; a union of literals (`columns`) lists each branch's values.
+      const options = (issue as { options?: readonly unknown[] }).options;
+      if (options !== undefined) return literalList(options);
+      const values = issue.errors.flatMap((branch) => branch.flatMap((inner) => (inner.code === "invalid_value" && inner.path.length === 0 ? inner.values : [])));
+      return values.length > 0 ? literalList(values) : undefined;
+    }
+    case "invalid_format":
+      return issue.format === "regex" ? (issue as { pattern?: string }).pattern : issue.format;
+    case "too_small":
+      return bound(issue, "at least");
+    case "too_big":
+      return bound(issue, "at most");
+    default:
+      return undefined;
+  }
+}
+
+function problemOf(issue: z.core.$ZodIssue): Exclude<ReportSchemaProblem, "missing" | "unknown"> {
+  switch (issue.code) {
+    case "invalid_type":
+      return "type";
+    case "invalid_format":
+      return "format";
+    case "too_small":
+      return "too_small";
+    case "too_big":
+      return "too_big";
+    default:
+      return "value";
+  }
+}
+
+/** Every field the schema refuses, in schema order: one issue per unknown key, `missing` for an absent required field. */
+function schemaIssues(error: z.ZodError, input: unknown, base: readonly PropertyKey[] = []): ReportSchemaIssue[] {
+  return error.issues.flatMap((issue): ReportSchemaIssue[] => {
+    const path = [...base, ...issue.path];
+    if (issue.code === "unrecognized_keys") return issue.keys.map((key) => ({ pointer: jsonPointer([...path, key]), problem: "unknown" }));
+    const expected = expectedOf(issue);
+    const problem = valueAt(input, issue.path) === undefined ? "missing" : problemOf(issue);
+    return [{ pointer: jsonPointer(path), problem, ...(expected === undefined ? {} : { expected }) }];
+  });
+}
+
+function jsonPointer(path: readonly PropertyKey[]): string {
+  return path.map((key) => `/${String(key).replace(/~/g, "~0").replace(/\//g, "~1")}`).join("");
+}
+

@@ -1119,14 +1119,17 @@ binding; the instance is named by the binding id and its `generation`.
   each with its `generation`), `POST /v1/inbox/ack { through }` and
   `GET /v1/status` (`inboxProtocol: 1`, `templateDigest`, daily counters and
   each watch's run status) are a fixed wire contract that does not change with
-  the template; changing them is a new contract version and a new ADR.
+  the template, and so are the two admin handoff routes
+  `POST /v1/generation/seal` and `POST /v1/generation/resume`
+  (`{ generation }` in, `{ generation, sealed, latestSeq, pending }` out);
+  changing them is a new contract version and a new ADR.
   `POST /v1/dry-run { config }` fetches and evaluates once and stores nothing.
   `GET /v1/doorbell` is a hibernating WebSocket that only carries
   `{ latestSeq }`; hits move only through the inbox read.
 - **Credentials.** The Host holds one credential, its inbox key, which it
   generates; the Worker stores only its SHA-256. The inbox key reaches only the
-  five routes above. Admin writes (`PUT` / `DELETE /v1/watches/<id>`) need the
-  admin key, which the `byok-cloudflare-custody` role generates and keeps; an
+  five routes above. Admin writes (`PUT` / `DELETE /v1/watches/<id>`) and the
+  handoff routes need the admin key, which the `byok-cloudflare-custody` role generates and keeps; an
   inbox key on an admin route is refused.
 
 The Host reads hits outbound only (`@byok-sdk/watch-worker/inbox`): it reads on
@@ -1145,9 +1148,40 @@ one-time account-level Workers Admin token to create the Worker; the role then
 deletes that token, and every later operation (`upgradeWatchTemplate`,
 `putWatchSecret`, `rotateWatchInboxKey`, admin writes) uses a resident
 Individual Workers Editor token scoped to this one Worker. Every receipt is
-free of secrets. A template upgrade drains the old inbox, deploys with the
-next `generation` (a new, empty hub), and rewrites every non-removed watch
-from the Host's ledger; Durable Object state is never migrated.
+free of secrets. A connect that fails after its upload may have landed is
+`connect_incomplete`, naming the script (`watchScriptName(bindingId)`); any
+other connect error created nothing. The Host keeps its pending binding record
+on `connect_incomplete` or when the role gave no receipt, shows that script
+name, and starts no second connect until the owner clears the record after
+deleting the Worker in the dashboard. A template upgrade hands one generation to the next in this
+order, and Durable Object state is never migrated:
+
+1. **Seal.** `sealWatchGeneration` seals the old generation: its hub deletes
+   its alarm, starts no check and so writes no hit. A check already reading
+   finishes and commits its hit first; the seal answers only after it, so the
+   `latestSeq` it reports is final. Sealing is idempotent.
+2. **Final drain.** The Host reads the old inbox until a page is empty,
+   committing each page before acknowledging it.
+3. **Switch.** `upgradeWatchTemplate` seals again and deploys the next
+   `generation` (a new, empty hub) only when the old one is sealed with no
+   unacknowledged hit; otherwise it refuses with `generation_not_drained`. The
+   Host writes the new generation into its binding record on the receipt.
+4. **Restore.** The role rewrites every non-removed watch from the Host's
+   ledger, and the Host starts a reader for the new generation at cursor 0.
+   The binding record names each watch still to write together with the new
+   generation, so a failed write is retried (on refresh and on restart) and
+   never switches again. A new connection after a disconnect starts the same
+   way: its empty hub is filled from the ledger's non-removed watches.
+
+After the switch the old hub never checks again; it deletes its watch rows
+only when it is sealed with an empty inbox, and otherwise deletes nothing, so
+redeploying that generation recovers any unacknowledged hit. When the upload
+fails the Worker still serves the sealed, drained old generation: the role
+retries step 3 or calls `resumeWatchGeneration`, and the old generation
+checks again from its watches' due times. When the upload landed but its
+answer was lost, resuming the old generation fails with `generation_mismatch`
+and retrying step 3 uploads again and returns the receipt. A generation route
+changes the hub only when the Worker serves exactly the generation it names.
 
 Usage disclaimer, shown on the connect card, on every create and update card
 and under the watches heading: usage is estimated from Cloudflare's published
@@ -3063,7 +3097,8 @@ Bot run one Turn at a time, and parallel work happens between Bots.
   thread, and the first message goes through `input`. `closeThread` applies the
   ADR-057 D4a disposition (queued Turns cancelled, the running Turn finishes but
   its new Turns, threads and forwards are refused with `thread_closed`, cards
-  expire, questions close, the thread's own delegations are cancelled, the open
+  expire, a confirmed card's external action ends as `cancelled` (ADR-058 D4),
+  questions close, the thread's own delegations are cancelled, the open
   batch is dropped). `main` refuses with `main_thread`; a routine's thread
   refuses with `routine_open` while the routine is active, and a watch's thread
   refuses with `watch_open` until the watch is removed. `reopenThread`
@@ -3091,11 +3126,15 @@ Bot run one Turn at a time, and parallel work happens between Bots.
 - **Status.** `threadStatus` (rules) and `Bot.threadStatus(threadId, viewer?)`
   compute `resolved` > `needs_you` > `working` > `waiting` >
   `ready_for_review` > `idle` with a structured reason; nothing stores it. A
-  `waiting` reason names the queue item ahead. `status_note` shows only when
+  `waiting` reason names the queue item ahead. A confirmed card whose
+  external action has not ended makes its thread `working` with reason
+  `{ kind: 'action', cardId }` (ADR-058 D4). `status_note` shows only when
   no structural reason applies.
-- **Format.** The ledger is `K8_FORMAT = 5` (threads, and the watches of
-  [K8 watches](#k8-watches-adr-059)); a ledger of an earlier format is refused
-  with `HostStoreFormatError` and is not migrated. The owner switch export is
+- **Format.** The ledger is `K8_FORMAT = 6` (threads, the watches of
+  [K8 watches](#k8-watches-adr-059), and the card runs of the
+  [card connector](#k8-confirmation-card-connector-adr-058-d4)); a ledger of an
+  earlier format is refused with `HostStoreFormatError` and is not migrated.
+  The owner switch export is
   version 3 and an import refuses version 2.
 
 ## Task-scoped host MCP toolsets
@@ -5278,6 +5317,65 @@ annotations are not authorization. External effects retain owner-confirmed Host
 connector execution. This additive slice does not qualify external-authority
 storage, Windows persona persistence or two-process relay.
 
+## K8 confirmation card connector (ADR-058 D4)
+
+A confirmed `confirmable_action` card reaches the Host connector in two steps,
+so an external effect of unknown length never holds the K8 pass
+([ADR-058](adr/ADR-058-external-effect-tools.md) D4, #2720).
+
+- Each `ConfirmableSpec` carries a required `runDeadlineMs`, 1 second to 15
+  minutes. It is Host policy and never enters the frozen schema. The default
+  `send_message` branch runs for at most 30 seconds. K8's own `watch_*`
+  branches ([K8 watches](#k8-watches-adr-059)) run for 60 seconds
+  (`WATCH_RUN_DEADLINE_MS`), and a watch card's successful `settleCard` writes
+  its watch row in the same transaction.
+- The Host claims a confirmed card's one connector start in a ledger write
+  (`Card.run.deadlineAt` is the claim time plus the branch's `runDeadlineMs`),
+  then calls `connector.start(card, signal)` outside that write and outside the
+  Host queue. `start` returns within `connectorStartTimeoutMs` (default 5
+  seconds) once it has taken the card over; a throw fails the card with its
+  error.
+- The connector reports the effect's end with the Host's `settleCard(cardId,
+  { result } | { error })`. One write transaction commits it, and the next sync
+  adds the `action_result` Turn under the root of the card's Turn.
+- The owner's `cancelCard(cardId)` (keyless `cancel_card` command) ends a
+  running card. A confirmed card that has not started fails with no start.
+- A running card ends with `CONNECTOR_OUTCOME_UNKNOWN` and a `runEnd` of
+  `deadline`, `cancelled`, `start_timeout` or, on the local Host, `restart`:
+  the first pass of a new Host process ends every running card it did not
+  start, because the effects process ended with the old one. The start signal
+  aborts at each end. A settle after any end, or at or after the deadline, is
+  refused with `card_not_running`.
+- A running card makes its thread `working` (`{ kind: 'action', cardId }`), and
+  `closeThread` ends it as `cancelled` like `cancelCard`; the closed thread
+  starts no `action_result` Turn for it.
+- A card starts at most once; no exactly-once external effect is claimed. The
+  synchronous `connector(id, action, draft, signal)` contract and
+  `connectorTimeoutMs` are removed in the local Host and the hosted example.
+- The card run fields are K8 ledger format 6. A ledger of an earlier format is
+  refused at open (`host_store_format_unsupported`) and created again; there is
+  no migrator. The hosted example's store version is 5 for the same change.
+- The local Host replaces its outcome offer at run time with
+  `setOffer(offer)` (#2714), for example when the owner registers or removes
+  the backend of `browser_run` or `desktop_run`. It checks the offer as the
+  constructor does and refuses a bad one with no change. The offer applies to
+  Turns frozen after it; a frozen schema never changes. A card claims its run
+  deadline from the current offer, so a confirmed card whose action the offer
+  no longer has fails with no start.
+- Each browser and desktop draft has a required `basedOn` whose values differ
+  by Bot (ADR-058 D2), so the static offer declares it as `{ enum: ['fresh'] }`
+  and `BotOptions.draftChoices(botId)` gives each Bot's values: its session's
+  latest observation id and `fresh`, or only `fresh` (#2714). When a Turn's
+  outcome schema freezes, the sync reads the choices of the Turn's Bot and puts
+  each named top-level draft property's values in place of its static `enum`,
+  in that frozen schema only. A choice names an offered action and a
+  top-level property its draft declares as a string `enum`, with 1 to 8
+  distinct strings of 1 to 64 characters (`applyDraftChoices`); anything else
+  is a Host error that fails the pass. The frozen schema is composed with the
+  choices, so a draft over its 16 KiB cap is a Host error too, and a schema
+  over budget blocks its Turn with `schema_over_budget` as before. The hosted
+  example passes no choices.
+
 ## K8 Bot dreaming (#1475)
 
 A dream is a background writer task that checks and tidies an Agent's memory
@@ -5392,7 +5490,7 @@ block, 16 KiB spec, 64 KiB payload, 2 KiB envelope. Bytes are UTF-8 bytes of
 
 | Code | Detail |
 | --- | --- |
-| `REPORT_SPEC_INVALID` | `{ field, rule }`; `rule` is one of `REPORT_SPEC_RULES` and `field` is a path such as `elements[5].props.markdown` |
+| `REPORT_SPEC_INVALID` | `{ field, rule }`; `rule` is one of `REPORT_SPEC_RULES` and `field` is a path such as `elements[5].props.markdown`. Rule `schema` has `issues` in place of `field`: every field the schema refuses, each `{ pointer, problem, expected? }` (see below), where `pointer` is an RFC 6901 JSON Pointer such as `/elements/5/props/citations` |
 | `REPORT_NARRATIVE_UNSUPPORTED_NUMBER` | `{ field, token }`: a number in model text that no evidence supports |
 | `REPORT_PAYLOAD_LIMIT` | the payload exceeds `maxPayloadBytes`; a Host also refuses a payload whose envelope does not fit (`reportEnvelopeFits`) with it |
 | `REPORT_NO_READY_BLOCK` | no block is `ready` |
@@ -5400,7 +5498,16 @@ block, 16 KiB spec, 64 KiB payload, 2 KiB envelope. Bytes are UTF-8 bytes of
 
 `validateReportLayout(input, hooks)` checks spec bytes, the schema, the tree,
 nesting, block references, raw HTML and forbidden terms, then numbers, in that
-order, and returns the first failure so the model fixes one field at a time.
+order, and returns the first failing rule. Every rule but `schema` names one
+field. A `schema` failure lists every field the schema refuses, in schema
+order, so the model fixes them in one call: `problem` is one of
+`REPORT_SCHEMA_PROBLEMS` (`missing` for an absent required field, `unknown`
+for a field the object does not have, one issue per field, or `type`,
+`value`, `format`, `too_small`, `too_big` for a present field), and
+`expected` says what the schema takes there (`array`, `"primary" |
+"compact"`, `at most 80 characters`; absent for `unknown`). A Host passes the
+list on; the desktop Host returns one issue per field, up to its tool-failure
+issue limit.
 Block failure codes have one format, `/^[A-Z][A-Z0-9_]{2,63}$/`; each Host
 owns its closed list.
 
@@ -5417,9 +5524,12 @@ owns its closed list.
   once after a list or chain applies to every bare number in it, where the
   numbers are joined only by `、`, `,`, `，`, `→`, `~`, `～`, `–`, `—`, `to`,
   or `至` / `到` with an optional direction verb (`增`, `降`, `升`, `减`, `涨`,
-  `跌`) before it (`13,900、14,870、17,480 百万`, `14.87 → 16.21bn`,
-  `980 增至 1,520 百万`); a unit stated elsewhere, such as in a heading, does
-  not. Markdown emphasis around a number (`**13,900**`) is not part of it. Text without citations (the report
+  `跌`) before it, which may itself follow one trend adverb from the closed
+  list `逐年`, `逐步`, `逐季`, `逐月`, `大幅`, `小幅`, `稳步`, `持续`,
+  `进一步`, `再`, `续`, `回` (`13,900、14,870、17,480 百万`,
+  `14.87 → 16.21bn`, `980 增至 1,520 百万`, `13,900 逐年增至 17,480 百万`,
+  `大幅降至`, `进一步升至`); any other text or punctuation between the
+  numbers, such as a new subject (`13,900 而利润增至 1,520`), ends the chain. A unit stated elsewhere, such as in a heading, does not apply. Markdown emphasis around a number (`**13,900**`) is not part of it. Text without citations (the report
   title and subtitle, section headings and descriptions, tab labels) may use
   any block's evidence. Exempt everywhere: dates (`2025-06-30`, `2025/06`,
   month/day with a slash such as `9/7` (month 1–12, day 1–31; a fraction
@@ -5844,6 +5954,19 @@ directory they present. An 8.3-form name with no long owner is an ordinary
 new name. `O_NOFOLLOW` is undefined on win32; the post-open fstat check and a
 write that truncates only after it refuse a replaced final segment.
 
+`Daemon.setAgentFileScope(agentId, fileScope)` (#2713) gives one Agent its
+own file scope, set and cleared at runtime by an embedded Host. It applies from
+that Agent's next offer: the offer runs `auto` with that scope in place of any
+static `fileScope`, keeping the static `rules`, because only the `auto` gate
+can enforce a scope. The scope is parsed exactly like the static one (an invalid
+scope throws `FileScopePolicyError` and changes nothing), requires `agentHome`,
+and is admitted and enforced by the same steps: a runtime or lane without a
+file scope declines before claim as `file_scope_unsupported`, checked before
+the `auto` capability, and a root that fails revalidation fails the claimed
+task as `file_scope_unavailable`. A running task keeps the scope it was
+admitted with. Scopes live in daemon memory, so the Host sets them again after
+each construction and before `start()`, which admits and resumes work. Every other Agent keeps the static policy.
+
 A scoped session may offer native pi-subagents children only with the same
 boundary. The host writes the serialized grant and digest into the child gate
 config and marks the child scope-required; the required child scope extension
@@ -5864,9 +5987,10 @@ validation, effective-value readback, field tiers and operator workflows.
 `DaemonConfig` remains the field authority; its generated JSON schema and
 upgrade manifest track the public contract. A CLI config file and an embedded
 Host supply the same static `toolAuthorization` policy (including
-`fileScope`) and the same bundled-runtime isolation options; the embedded path
-may pass a `toolAuthorization` function instead, and
-`createDaemonWithAdapters` configures injected adapters directly.
+`fileScope`) and the same bundled-runtime isolation options;
+`createDaemonWithAdapters` configures injected adapters directly. An embedded
+Host may also give one Agent its own file scope at runtime with
+`Daemon.setAgentFileScope` (#2713, ADR-043 §11).
 
 ### Recommended host layout
 

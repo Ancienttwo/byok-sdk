@@ -105,7 +105,9 @@ export async function main(argv: readonly string[]): Promise<number> {
       storeDir: path.join(root, 'store'), hostStorageRoot: path.join(root, 'home'),
       // The Host pairs only with its own embedded server; in-memory custody keeps this throwaway enrollment out of the OS store.
       deviceCredentials: new InMemoryDeviceCredentialBackend(),
-      widgetServer: widgetServerCommand(), onChanged: () => {},
+      widgetServer: widgetServerCommand(),
+      // No external operations are registered here, so the runner never starts.
+      effectsRunner: { command: process.execPath, args: ['-e', '0'] }, onChanged: () => {},
     });
     await host.daemon.whenOpen({ signal: AbortSignal.timeout(60_000) });
     const { handlers } = host.domains;

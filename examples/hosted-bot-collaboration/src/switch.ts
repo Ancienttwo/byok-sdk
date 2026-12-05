@@ -74,7 +74,6 @@ export async function hostedSwitchContent(client: PoolClient, scope: string, sta
   for (const row of outboxRows) {
     if (row.settled) continue;
     if (row.kind === 'projection') refuse('projection_pending', `projection ${row.key} is not sent; let the sender flush it first`);
-    if (row.kind === 'card' && row.tries > 0) refuse('card_call', `card ${row.key} has a connector call in flight`);
   }
   const jobTries = new Map(outboxRows.filter(row => row.kind === 'host_job').map(row => [row.key, row.tries]));
   const outbox: OutboxRecord[] = outboxRows.filter(row => row.kind === 'host_job' && !row.settled)

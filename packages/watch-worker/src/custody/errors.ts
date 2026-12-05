@@ -14,10 +14,19 @@ export type WatchCustodyErrorCode =
   | 'cloudflare_unreachable'
   /** The account has no workers.dev subdomain yet; the owner creates one in the dashboard. */
   | 'cloudflare_subdomain_missing'
+  /**
+   * A connect failed after its upload may have created the script: the Worker may exist in the account under the
+   * message's script name. The binding id is spent; the owner deletes that Worker before connecting again.
+   */
+  | 'connect_incomplete'
   /** The deployed Worker's admin route answered non-2xx; `routeError` holds its code. */
   | 'worker_route_error'
   /** No response from the deployed Worker. */
   | 'worker_unreachable'
+  /** The Worker serves another generation than the one the operation names (ADR-059 D5 handoff). */
+  | 'generation_mismatch'
+  /** The generation an upgrade leaves still holds unacknowledged hits: the Host drains and acks it first (ADR-059 D5 handoff). */
+  | 'generation_not_drained'
   /** Data-source secrets may not use the template's `BYOK_WATCH_` prefix. */
   | 'secret_name_reserved'
   /** An argument failed validation before any request was sent. */

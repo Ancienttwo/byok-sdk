@@ -1,7 +1,7 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: BYOK Bots 桌面多块动态研报：上游布局层 L1、compose_report 只带布局、块身份与单块重试、四个扩展点
-status: proposed
+status: accepted
 decidedAt: 2026-12-04
 appliesTo:
   - sdk-root
@@ -12,7 +12,7 @@ appliesTo:
 > **来源与追踪**：[#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704) 的 D13（多块研报，RFC v3），总 issue [#2694](https://github.com/Ancienttwo/byok-sdk/issues/2694)。AiphaBee 答复的摘要见 [#2704 评论](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399539745)；AiphaBee 的执行版是 Ancienttwo/aiphabee#2448（`docs/plans/dynamic-report-genui.md`，`main @ 2075fd1`）。证据整理在 [研报调研记录](../researches/2026-12-04-d13-dynamic-reports-aiphabee.md)（下称「调研」）。
 > **承接**：[ADR-053](./ADR-053-chat-dynamic-widgets.md)（widget 契约：`render_widget` host toolset、`snapshotRef`、`w<id>` 加 `rev`、固定高度、D6 上限、D8 安全、`upgrade_required`），[ADR-054](./ADR-054-nsh-platform-semantic-tokens.md)（语义 token，只有 `src/ui/tokens.ts` 按平台分支），[ADR-052](./ADR-052-desktop-native-ui-nsh-mixed.md) D2（能力集）与 D6（UI 层规范）。
 > **Owner 决定**：2026-12-04 Owner 同意 AiphaBee 的更正（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399706040)），并裁定 L1 放在 `@byok-sdk/protocol` 的 `./report-layout` 子路径，要求「使用最干净最统一的方式，不要硬兼容」「文档可以修正」。据此本 ADR 同时就地修正了 ADR-053 D3 与 ADR-052 §4（见两文末的 2026-12-04 修订）。同日 Owner 接受 §5 O2–O11 的全部建议（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7400089625)），据此 ADR-053 的 D6 失败码与 D7.2–D7.4 缺失值一并就地修正（见 ADR-053 文末的第二条 2026-12-04 修订）。
-> **状态说明**：`proposed`。L1 与 Host 已由切片 1、2 交付（D14），§5 已全部裁定。切片 3–4 落地后晋升 `accepted`。L1 的 schema、上限、规则与错误码以 `@byok-sdk/protocol/report-layout` 为准，本 ADR 引用它们的名字与当前值，不另立权威。
+> **状态说明**：`accepted`（2026-12-04）。L1、Host 与 nsh-app 由切片 1–3 交付，切片 4 的真实模型检查已完成（D14），§5 已全部裁定。codex 与真实 Anthropic 模型的运行按 Owner 决定延后到 [#2722](https://github.com/Ancienttwo/byok-sdk/issues/2722)。L1 的 schema、上限、规则与错误码以 `@byok-sdk/protocol/report-layout` 为准，本 ADR 引用它们的名字与当前值，不另立权威。
 
 ## 1. 背景
 
@@ -67,7 +67,7 @@ L1 不替换今天存在的任何东西：公版没有多块研报，所以没�
   1. 断言验证（同 `render_widget`）。cancel 或 End 之后报 ADR-053 的 `WIDGET_TASK_INACTIVE`。
   2. 以下各步与写入在同一个同步步骤里完成：先 `await server.tasks.attempt(taskId)`，随后同步执行各项检查、`BEGIN IMMEDIATE`、事务内 K8 活跃检查、写入、`COMMIT`，中间没有 `await`（与 ADR-053 D5「等待与写入原子步」相同），这样并发的 `replaces` 不会在检查与写入之间改变被引用的 rev。
      - 检查分三段，顺序固定（`src/host/reports/service.ts` 的 `composeReport`），第一个失败即返回：
-       1. `validateReportLayout(args, hooks)`（L1 纯函数）按 L1 的固定顺序检查序列化字节（超过 `REPORT_LIMITS.maxSpecBytes` 即拒绝，不做 schema 校验）、schema、树结构、嵌套、引用闭合、原始 HTML 与禁词，失败报 `REPORT_SPEC_INVALID { field, rule }`。`hooks.forbiddenTerm` 是禁词扩展点（D12），作用于 L1 列出的全部文字（标题、副标题、节标题与说明、标签页名、`narrative.markdown`、`callout.title` 与 `callout.body`）。
+       1. `validateReportLayout(args, hooks)`（L1 纯函数）按 L1 的固定顺序检查序列化字节（超过 `REPORT_LIMITS.maxSpecBytes` 即拒绝，不做 schema 校验）、schema、树结构、嵌套、引用闭合、原始 HTML 与禁词，失败报 `REPORT_SPEC_INVALID { field, rule }`；`rule: "schema"` 时没有 `field`，改为 `issues`：schema 拒绝的每个字段各一项 `{ pointer, problem, expected? }`（`pointer` 为 JSON Pointer，`problem` 取自 `REPORT_SCHEMA_PROBLEMS`），模型一次改完。`hooks.forbiddenTerm` 是禁词扩展点（D12），作用于 L1 列出的全部文字（标题、副标题、节标题与说明、标签页名、`narrative.markdown`、`callout.title` 与 `callout.body`）。
        2. 块注册表按 `blocks[]` 的顺序解析每个块（D12），失败报 `REPORT_SPEC_INVALID`，`rule` 用公版自己的 `block_ref_*` 枚举（`src/host/reports/extensions.ts` 的 `BLOCK_REF_RULES`，与 L1 的规则枚举分开）。对一个块依次检查：
           - `block_ref_unknown_kind`：注册表不认识这个 `kind`。
           - `block_ref_model_filled`：`kind` 是模型填写的种类（O11），即全部 base 组件。其中包括 `choice`、`form`、`confirm_action`（每个 widget 只有一个操作面，ADR-053 D7.3），也包括 `tabs`（研报有自己的标签页，避免两层标签和 ADR-053 的深度 8 问题）。
@@ -89,7 +89,8 @@ L1 不替换今天存在的任何东西：公版没有多块研报，所以没�
 - **数字白名单的默认证据**：被引用块中 finance 条目的快照数值。这些快照按 ADR-053 D5 从本 Turn 自己的 MCP 观测中复制而来，正是模型看过的工具结果被 `pointer` 选中的部分，也是用户在该块里能核对的数字。不取整份工具结果：那样叙述里会出现任何块都没显示的数字，用户无从核对。`event_timeline` 的快照没有数值字段，它显示的数字在每个事件的 `title` 与 `terms` 文字里（如 `HK$0.35 per share`），默认证据用 L1 自己的分词（`extractReportNumbers`）从这两段文字读出数字。链接 `label` 不是证据：它是来源的名称，不是事件数据（Owner 裁定，#2704），所以引文与原文对同一个数字切分一致，L1 豁免的日期、年份与标识（`FY2025`）不成为证据（#2704，D13 实测 §9.3）。模型写进 base widget 的数字不是证据（O4），base 组件也不能做数据块（O11），所以模型不能先把编造的数字写进 `key_value`，再在叙述里引用它。豁免项（日期、年份、期间标签、标的代码、序号、列表编号、标的个数）、四舍五入与单位换算都按 L1 比较器，公版不另写规则。没有引用的文字（研报标题与副标题、节标题与说明、标签页名）可以用任何块的证据，并且其中的期间个数（不带符号、小数与单位的整数，后接 sessions、trading days、days、weeks、months、quarters、years 或 个交易日、交易日、日、天、周、个月、月、个季度、季度、年，如「近 60 个交易日」）也豁免：价格图显示 60 个点而不显示 60 这个数，标题与说明却需要说出区间；叙述与提示框引用了块，期间个数仍须有证据（Owner 裁定，#2704）。D13 实测（`docs/researches/2026-12-04-d13-real-model-checks.md` §9.3）后，L1 比较器另补四处：带空格的中文日期与日期区间（`10 月 12 日`、`11 月 18–19 日`、`11月18日至19日`，月 1–12、日 1–31），英文月份名日期与日期区间（`Oct 12`、`Nov 18–19`、`3 December`，月份全称或缩写，日 1–31），量级词 `百万`、`mn` 与整词 `thousand`、`million`、`billion`（`13,900 百万港元`、`HKD 13,900mn`、`HKD 13,900 million` 对应 1.39e10），以及上面的期间个数。重跑（实测 §10）后再补一处：列表或链条末尾写一次的量级词作用于其中每个不带单位的数字（`13,900、14,870、17,480 百万港元`、`14.87 → 16.21bn`，数字之间只隔 `、 , ， → ~ ～ – — to 至 到`）；写在节标题等别处的单位（`单位：百万港元`）不作用于正文，因为标题与正文是不同字段（Owner 裁定，#2704）。glm-5.3-flash 实测（§11）后又补四处：`至`/`到` 前可带方向动词（`由 980 增至 1,520 百万港元`），数字两侧的 markdown 强调（`**13,900**`）不属于数字，`trading sessions` 算期间词，斜线月/日（`9/7`，月 1–12、日 1–31）按日期豁免。被引用文字里的期间个数仍须有证据（Owner 维持原裁定）；`docs/spec.md` 的「Dynamic report layout (#2704)」是完整列表。
 - **错误**：工具结果沿用 ADR-053 D6 的拒绝正文 `{ error, reason, issues, truncated }`，`isError: true`。
   - `error` 取 L1 的报告级码 `REPORT_SPEC_INVALID`、`REPORT_NARRATIVE_UNSUPPORTED_NUMBER`、`REPORT_PAYLOAD_LIMIT`、`REPORT_NO_READY_BLOCK`（`src/widgets/types.ts` 的 `ReportToolErrorCode`），或 Host 状态码 `WIDGET_TASK_INACTIVE`（ADR-053 D6）、`REPORT_TURN_LIMIT`（新增，含义与 `WIDGET_TURN_LIMIT` 平行）。L1 的报告级码集合是固定的，Host 状态不属于布局层，所以用 Host 码；`REPORT_TURN_LIMIT` 不在 `REPORT_ERROR_CODES` 中。
-  - L1 的 `{ field, rule }` 转成 `issues` 的一项：`pointer` 是由 `field` 换算的 JSON Pointer（`elements[5].props.markdown` → `/elements/5/props/markdown`），`keyword` 与正文的 `reason` 都是 `rule`。`REPORT_NARRATIVE_UNSUPPORTED_NUMBER` 的 `reason` 与 `keyword` 是 `unsupported_number`，`message` 带上 `token`：那是模型自己写的文字，改正时需要它；Host 不记日志。`REPORT_NO_READY_BLOCK` 的 `pointer` 是 `/blocks`，`REPORT_PAYLOAD_LIMIT` 的为空。
+  - `rule: "schema"` 时，L1 的每个 issue 转成 `issues` 的一项：`pointer` 原样带过，`keyword` 是 `problem`，`message` 说明问题并在有 `expected` 时附上；条数以 `WIDGET_LIMITS.issues` 为上限，超出时 `truncated` 为真。
+  - 其他 `rule` 下，L1 的 `{ field, rule }` 转成 `issues` 的一项：`pointer` 是由 `field` 换算的 JSON Pointer（`elements[5].props.markdown` → `/elements/5/props/markdown`），`keyword` 与正文的 `reason` 都是 `rule`。`REPORT_NARRATIVE_UNSUPPORTED_NUMBER` 的 `reason` 与 `keyword` 是 `unsupported_number`，`message` 带上 `token`：那是模型自己写的文字，改正时需要它；Host 不记日志。`REPORT_NO_READY_BLOCK` 的 `pointer` 是 `/blocks`，`REPORT_PAYLOAD_LIMIT` 的为空。
   - 块失败码只有一种格式（O10）：ADR-053 D6 的码已在 Host 切片中改为大写，直接满足 L1 的 `/^[A-Z][A-Z0-9_]{2,63}$/`，写进块尝试时不做映射。渲染层遇到不认识的码显示通用失败。
 - **成功结果**：`structuredContent` 为 `{ id }`（`r<n>`，D5），不带任何数值，与 `render_widget` 只回 `{ id, rev }` 一致。
 - **AiphaBee D1**：不影响公版。D1 是 AiphaBee 云端 `/ask` 的工具选择；L1 的 `binding` 由宿主定义，所以公版的工具契约只由本 ADR 决定（O8）。
@@ -266,7 +267,7 @@ AiphaBee D8（L1 由 byok-sdk 发布）已按 D2 落地；`REPORT_LIMITS` 已随
    - `src/host/k8/conversation.test.ts`：研报条目的位置与折叠，以及迁移到 6。
    - `src/bridge/bridge.test.ts`：契约中的两个新方法与版本 9。
 3. **nsh-app**（已完成）：`DESIGN.md` §22 motion inventory、`ai-narrative*` token 与对比度门槛、`ui/AiNarrative`、摘要卡、经 `widgetDetail().itemKey` 的完整视图与节点映射、缺失值留空与三种语言文案落地，测试在 `nsh-app/src/features/conversation/reports/reports.test.tsx`。原计划：先写 `DESIGN.md` 的 motion inventory；`AiNarrative`、摘要卡、完整视图、节点映射、三个 token 与 `theme.test.tsx` 门槛、三种语言文案。缺失值改为留空（O7），研报与 widget 卡片一起改：`nsh-app/src/features/conversation/widgets/data.ts:34`、`nsh-app/src/features/conversation/finance/format.ts:25`、`nsh-app/src/features/conversation/finance/data.ts:17` 与它们的测试，读屏读作「无数值」。测试覆盖：真 NSH List 中摘要卡换 rev 不移动下一行；1100 pt 两侧的 inspector 与 `Sheet` 切换和焦点返回；未知 `schemaVersion`、未知节点、未知块种类的 `upgrade_required`；四条视觉不变量各一个用例；只用键盘与只用读屏完成打开与阅读；light 与 dark。
-4. **真实模型检查**：至少 claude、codex、pi 三个已有规范投影的引擎，用 AiphaBee case 集改写的研报场景（单标的、双标的、看板扩展）跑完整 Turn。记录 `tools/list` 中两个工具的 schema 字节数、每份研报的工具调用次数、各拒绝码的比例（特别是白名单拒绝），结果写进 `docs/researches/`。若白名单拒绝过多，带着数据回到 Owner 重议 O4。
+4. **真实模型检查**（已完成，codex 与 Anthropic 模型延后到 #2722）：至少 claude、codex、pi 三个已有规范投影的引擎，用 AiphaBee case 集改写的研报场景（单标的、双标的、看板扩展）跑完整 Turn。记录 `tools/list` 中两个工具的 schema 字节数、每份研报的工具调用次数、各拒绝码的比例（特别是白名单拒绝），结果写进 `docs/researches/`。若白名单拒绝过多，带着数据回到 Owner 重议 O4。结果（`docs/researches/2026-12-04-d13-real-model-checks.md` §6–§12）：claude（Claude Code）与 pi 用 z.ai 的 GLM 模型跑完三个场景的中英文，修复后每个 Turn 都形成研报；被拒的数字没有一个出现在模型自填的 base widget 里，所以不重议 O4；比较器缺口在 #2704 内修复，余下各项记在 #2722。
 
 ## 3. 对下游的约束
 

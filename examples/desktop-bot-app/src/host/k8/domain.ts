@@ -20,6 +20,7 @@ import { autonomyOf, wouldDoRows } from '@byok-sdk/bot-collaboration/host-kit';
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
 import { roomIdParam, roomPost, roomProfile, roomSummaries, roomView } from '../rooms/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
+import { BotResources } from '../resources/service.ts';
 import { HostStore, StoreConflictError } from '../store/store.ts';
 import { WidgetService } from '../widgets/service.ts';
 import { Conversation, routineTimeZones } from './conversation.ts';
@@ -28,7 +29,7 @@ import { Conversation, routineTimeZones } from './conversation.ts';
  * Opens the Host store and the K8 conversation on this device's catalog, then binds the server's consumers to it. The
  * catalog takes the Host's composed runtime adapters and the keys profiles read at Host start, and is rebuilt on every
  * custody receipt (`ProviderProfiles`).
- * Closing first drains the widget calls, then closes the conversation (and its K8 ledger) before the store; the daemon stops after every domain closed.
+ * Closing first drains the widget calls, then ends the external-operation sessions, then closes the conversation (and its K8 ledger) before the store; the daemon stops after every domain closed.
  */
 export async function createK8Domain(context: HostContext): Promise<HostDomain<BoardMethods & BotMethods & ThreadMethods & RoutineMethods & RoomMethods>> {
   const { deviceId } = context.daemon.status();
@@ -39,16 +40,40 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     executionCatalog(brand, deviceId, context.adapters, profiles, context.mcpToolsets.reservedIds);
   let catalog: ReturnType<typeof executionCatalog>;
   let conversation: Conversation;
+  const effects = context.effects;
+  const watches = context.watches;
   try {
+    const connector = await effects.bind({
+      store,
+      offerChanged: () => conversation.offerChanged(),
+    }, store.bots().filter(bot => bot.archived).map(bot => bot.id));
     catalog = catalogOf(await context.profiles.load());
     // The dreaming setting applies from this start on; a damaged settings file stops the Host here.
     const settings = await settingsStore(settingsFile(context.hostStorageRoot)).read();
     conversation = await Conversation.open({
       server: context.server, productId: context.daemonConfig.productId, ledgerFile: path.join(hostDir, 'k8.sqlite'), store,
       execution: catalog.execution, models: catalog.models, dreaming: dreamingOption(settings.dreaming),
-      readOnlyToolsets: context.mcpToolsets.admittedToolsets(), timeZones: routineTimeZones(),
+      readOnlyToolsets: context.mcpToolsets.admittedToolsets(), timeZones: routineTimeZones(), effects: { offer: effects.offer, connector },
+      ...(watches ? { watches: {
+        options: watches.k8Options(), connected: () => watches.connected(), confirmable: () => watches.confirmable(),
+        connector: port => watches.connector(port),
+      } } : {}),
+    });
+    // ADR-059 D6: the inbox reader starts once K8 can commit what it reads.
+    await watches?.bind({
+      recordWatchHits: (bindingId, hits) => conversation.bot.recordWatchHits(bindingId, hits),
+      watchRows: () => conversation.bot.watchRows(),
+      setWatchState: (watchId, state) => conversation.bot.setWatchState(watchId, state),
+      watchCard: cardId => {
+        const card = conversation.bot.snapshot().cards[cardId];
+        return card?.watch && { watchId: card.watch.watchId, version: card.watch.version, config: card.watch.config as never, state: card.watch.state };
+      },
+      hitTurns: threadId => Object.values(conversation.bot.snapshot().turns).filter(turn => turn.source === 'watch' && turn.threadId === threadId).length,
+      offerChanged: () => conversation.offerChanged(),
     });
   } catch (error) {
+    await watches?.close();
+    await effects.close();
     store.close();
     throw error;
   }
@@ -63,10 +88,19 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     bots: () => store.bots(),
     active: () => conversation.activeSkillUses(),
   });
+  // #2713: each Bot's resources are its file scope on the daemon; the Host restored them before the daemon started.
+  const resources = new BotResources({
+    store, daemon: context.daemon, hostStorageRoot: context.hostStorageRoot,
+    supports: botId => {
+      const model = store.bots().find(bot => bot.id === botId)?.model;
+      return catalog.choices.some(choice => choice.id === model && choice.resources);
+    },
+  });
   const service = new ConversationService({
     conversation, store, server: context.server, brand, models: () => catalog.choices, changed: context.changed,
     agentHomes: agentHomesDir(context), checkToolsets: (ids, revision) => toolsets.checkBotToolsets(ids, revision),
-    pendingApprovals: () => context.tasks.approvals(),
+    pendingApprovals: () => context.tasks.approvals(), archived: botId => effects.botArchived(botId),
+    hasResources: botId => resources.has(botId),
   });
   context.tasks.bindOwners(() => conversation.taskOwners());
   const unsubscribe = context.profiles.subscribe(async profiles => {
@@ -99,7 +133,11 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       'board.view': params => service.view(params),
       // Roster mutations take the toolset lock before the skills lock.
       'bot.save': params => toolsets.exclusive(() => skills.exclusive(check => service.saveBot(params, check))),
-      'bot.archive': params => toolsets.exclusive(() => skills.exclusive(() => service.archiveBot(params))),
+      'bot.archive': params => toolsets.exclusive(() => skills.exclusive(async () => {
+        const result = await service.archiveBot(params);
+        resources.clear((params as { id: string }).id);
+        return result;
+      })),
       'bot.memory': params => service.memory(params),
       'bot.autonomy': params => {
         const botId = typeof params === 'object' && params !== null ? (params as { botId?: unknown }).botId : undefined;
@@ -108,6 +146,29 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         const bot = state.team.bots[botId];
         if (!bot) throw new StoreConflictError(`Unknown Bot ${botId}`);
         return autonomyView(autonomyOf(bot), wouldDoRows(state, botId));
+      },
+      'bot.resources': params => resources.view(params),
+      // Adding a resource checks the Bot's model, so it takes the roster locks: a concurrent bot.save cannot move the
+      // Bot to a model without a file scope between that check and the store commit.
+      'bot.linkFolder': params => toolsets.exclusive(() => skills.exclusive(async () => {
+        const result = await resources.linkFolder(params);
+        service.changed();
+        return result;
+      })),
+      'bot.addFile': params => toolsets.exclusive(() => skills.exclusive(async () => {
+        const result = await resources.addFile(params);
+        service.changed();
+        return result;
+      })),
+      'bot.removeResource': async params => {
+        const result = await resources.remove(params);
+        service.changed();
+        return result;
+      },
+      'bot.setFolderAccess': async params => {
+        const result = await resources.setFolderAccess(params);
+        service.changed();
+        return result;
       },
       'bot.setAutonomy': async params => {
         const { botId, autonomy } = autonomyParams(params);
@@ -123,6 +184,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       'thread.markViewed': params => service.markViewed(params),
       'thread.forward': params => service.forward(params),
       'thread.cancel': params => service.cancel(params),
+      'thread.cancelCard': params => service.cancelCard(params),
       'thread.act': params => service.act(params),
       'thread.report': params => reports.read(params),
       'thread.retryReportBlock': params => reports.retryBlock(params),
@@ -168,6 +230,10 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       service.close();
       await widgets.close();
       try {
+        // Every runner ends before K8 closes; a card cut by it ends unknown at the next start (ADR-058 D4). The inbox reader
+        // stops first: an unacked page is read again at the next start and deduped (ADR-059 D6).
+        await watches?.close();
+        await effects.close();
         await conversation.close();
       } finally {
         store.close();

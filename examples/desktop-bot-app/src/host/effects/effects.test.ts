@@ -1,0 +1,418 @@
+import { readFileSync } from 'node:fs';
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, expect, it, vi } from 'vitest';
+import { outcomeOffer, type CardConnector, type CardStart } from '@byok-sdk/bot-collaboration/host-kit';
+import { BROWSER_RUN, DESKTOP_RUN, EFFECT_RUN_DEADLINE_MS } from '../../effects/protocol.ts';
+import { EFFECT_SHOTS_PER_BOT, HostStore } from '../store/store.ts';
+import type { CardPort } from './connector.ts';
+import type { HostContext } from '../domains.ts';
+import { createEffectsDomain } from './domain.ts';
+import { UNTRUSTED_NOTICE } from './report.ts';
+import { runnerEnvironment } from './runner-process.ts';
+import { browserSessionName } from '../../effects/private-dir.ts';
+import { EffectsService, effectsLayout, type EffectsServiceOptions } from './service.ts';
+import { checkExecutable, effectsSettingsFile, effectsSettingsStore, EffectsSettingsDamagedError, type ExecutableProbe } from './settings.ts';
+import type { EffectsSettings } from './types.ts';
+
+const FAKE_RUNNER = fileURLToPath(new URL('./fake-runner.mjs', import.meta.url));
+const SETTINGS: EffectsSettings = {
+  browser: { agentBrowser: '/opt/agent-browser/bin/agent-browser', chrome: '/opt/chrome/chrome' },
+  desktop: { agentDesktop: '/opt/agent-desktop/bin/agent-desktop' },
+};
+/** Every registered path is an executable file. */
+const okProbe: ExecutableProbe = { platform: 'linux', stat: async () => ({ isFile: () => true }), executable: async () => {} };
+
+interface Fixture {
+  root: string; log: string; store: HostStore; service: EffectsService; connector: CardConnector;
+  settles: { cardId: string; outcome: { result: unknown } | { error: string } }[];
+  owners: Map<string, { botId: string; turnId: string }>; offerChanges: number;
+}
+let fixtures: Fixture[] = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const f of fixtures) {
+    await f.service.close();
+    f.store.close();
+    await rm(f.root, { recursive: true, force: true });
+  }
+  fixtures = [];
+});
+
+async function open(modes: string[] = [], options: Partial<EffectsServiceOptions> = {}): Promise<Fixture> {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'effects-'));
+  const log = path.join(root, 'runner.log');
+  await writeFile(log, '');
+  const store = HostStore.open(':memory:');
+  const settles: Fixture['settles'] = [];
+  const owners = new Map<string, { botId: string; turnId: string }>();
+  const fixture = { root, log, store, settles, owners, offerChanges: 0 } as Fixture;
+  const service = new EffectsService({
+    hostStorageRoot: root, runner: { command: process.execPath, args: [FAKE_RUNNER, log, ...modes] },
+    store: effectsSettingsStore(effectsSettingsFile(root)), settings: SETTINGS, changed: () => {}, probe: okProbe,
+    sessions: { idleMs: 60_000, abortGraceMs: 200, closeGraceMs: 1_000 }, runtimeBase: root, ...options,
+  });
+  const port: CardPort = {
+    owner: cardId => owners.get(cardId),
+    settle: async (cardId, outcome) => { settles.push({ cardId, outcome }); return { outcome: 'settled' }; },
+  };
+  const connect = await service.bind({ store, offerChanged: async () => { fixture.offerChanges++; } }, []);
+  Object.assign(fixture, { service, connector: connect(port) });
+  fixtures.push(fixture);
+  return fixture;
+}
+
+const browserDraft = (basedOn = 'fresh', steps: unknown[] = [{ op: 'open', url: 'https://example.com/' }]) =>
+  ({ basedOn, origins: ['https://example.com'], steps });
+const desktopDraft = (basedOn = 'fresh') => ({ basedOn, app: 'com.apple.TextEdit', steps: [{ op: 'observe' }] });
+
+/** Starts one confirmed card of a Bot, as K8 would after the claim. */
+async function start(f: Fixture, cardId: string, botId: string, action: string, draft: unknown, signal = new AbortController().signal) {
+  f.owners.set(cardId, { botId, turnId: `turn-${cardId}` });
+  const card: CardStart = { id: cardId, action, draft: draft as CardStart['draft'], deadlineAt: Date.now() + EFFECT_RUN_DEADLINE_MS };
+  await f.connector.start(card, signal);
+}
+const settled = (f: Fixture, cardId: string) => vi.waitFor(() => {
+  const found = f.settles.find(row => row.cardId === cardId);
+  if (!found) throw new Error(`Card ${cardId} has not settled`);
+  return found.outcome;
+}, { timeout: 10_000 });
+async function events(f: Fixture): Promise<Array<Record<string, unknown> & { pid: number; event: string; at: number }>> {
+  return (await readFile(f.log, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line));
+}
+/** A killed process that nobody reaped yet is a zombie: dead for this purpose. */
+const alive = (pid: number) => {
+  try { process.kill(pid, 0); } catch { return false; }
+  if (process.platform !== 'linux') return true;
+  try { return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch { return false; }
+};
+const resultOf = (outcome: { result: unknown } | { error: string }) => {
+  if (!('result' in outcome)) throw new Error(`Expected a result, got the error ${outcome.error}`);
+  return outcome.result as Record<string, unknown> & { steps: Record<string, unknown>[]; nextBasedOn: string[] };
+};
+
+it('settles a run with its report once when its screenshots cannot be stored, naming no screenshot', async () => {
+  const f = await open();
+  const recordShots = vi.spyOn(f.store, 'recordShots').mockImplementation(() => { throw new Error('database or disk is full'); });
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft('fresh', [{ op: 'open', url: 'https://example.com/' }, { op: 'observe' }]));
+  const result = resultOf(await settled(f, 'c1'));
+  expect(recordShots).toHaveBeenCalledTimes(1);
+  expect(result).toMatchObject({
+    action: BROWSER_RUN, outcome: 'completed', previewUnavailable: true, latestObservation: 'obs-0000000000000002',
+    nextBasedOn: ['obs-0000000000000002', 'fresh'], observations: { untrusted: true, items: [{ step: 0 }, { step: 1 }] },
+  });
+  expect(result.steps.map(step => step.shot)).toEqual([undefined, undefined]);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(f.settles.filter(row => row.cardId === 'c1')).toHaveLength(1);
+  expect(logged).toHaveBeenCalledWith(expect.stringContaining('could not be stored'), expect.any(Error));
+});
+
+it('checks registered paths: absolute, existing, a regular executable file, and a native .exe on Windows', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'effects-paths-'));
+  try {
+    const exe = path.join(root, 'agent-browser'), plain = path.join(root, 'notes.txt');
+    await writeFile(exe, '#!/bin/sh\n'); await chmod(exe, 0o755);
+    await writeFile(plain, 'text'); await chmod(plain, 0o644);
+    expect(await checkExecutable('browser.agentBrowser', exe)).toBeUndefined();
+    expect(await checkExecutable('browser.agentBrowser', 'bin/agent-browser')).toMatchObject({ code: 'effects_path_not_absolute', field: 'browser.agentBrowser' });
+    expect(await checkExecutable('browser.chrome', path.join(root, 'missing'))).toMatchObject({ code: 'effects_path_missing', field: 'browser.chrome' });
+    expect(await checkExecutable('browser.chrome', root)).toMatchObject({ code: 'effects_path_not_file' });
+    if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+      expect(await checkExecutable('desktop.agentDesktop', plain)).toMatchObject({ code: 'effects_path_not_executable' });
+    }
+    const windows: ExecutableProbe = { ...okProbe, platform: 'win32' };
+    expect(await checkExecutable('browser.agentBrowser', 'C:\\Users\\me\\AppData\\Roaming\\npm\\agent-browser.cmd', windows))
+      .toMatchObject({ code: 'effects_path_not_exe' });
+    expect(await checkExecutable('browser.agentBrowser', '\\Tools\\agent-browser.exe', windows)).toMatchObject({ code: 'effects_path_not_absolute' });
+    expect(await checkExecutable('browser.agentBrowser', '\\\\server\\share\\agent-browser.exe', windows)).toBeUndefined();
+    expect(await checkExecutable('browser.agentBrowser', 'C:\\Tools\\agent-browser.EXE', windows)).toBeUndefined();
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('saves settings atomically, refuses a bad path naming its field, and stops on a damaged file', async () => {
+  const f = await open([], { settings: {} });
+  const missing: ExecutableProbe = { ...okProbe, stat: async file => { if (file.endsWith('chrome')) throw new Error('ENOENT'); return { isFile: () => true }; } };
+  const refusing = new EffectsService({ hostStorageRoot: f.root, runtimeBase: f.root, runner: { command: process.execPath, args: [] }, settings: {},
+    store: effectsSettingsStore(effectsSettingsFile(f.root)), changed: () => {}, probe: missing });
+  expect(await refusing.saveSettings(SETTINGS)).toMatchObject({ ok: false, code: 'effects_path_missing', field: 'browser.chrome' });
+  await expect(readFile(effectsSettingsFile(f.root))).rejects.toThrow(/ENOENT/);
+
+  expect(await f.service.saveSettings(SETTINGS)).toMatchObject({ ok: true, view: { settings: SETTINGS, browserSessions: {}, desktopSession: null } });
+  expect(JSON.parse(await readFile(effectsSettingsFile(f.root), 'utf8'))).toEqual({ schemaVersion: 1, ...SETTINGS });
+  expect(await effectsSettingsStore(effectsSettingsFile(f.root)).read()).toEqual(SETTINGS);
+  expect(f.offerChanges).toBe(1);
+
+  await writeFile(effectsSettingsFile(f.root), JSON.stringify({ schemaVersion: 1, browser: { agentBrowser: '/x' } }));
+  await expect(effectsSettingsStore(effectsSettingsFile(f.root)).read()).rejects.toBeInstanceOf(EffectsSettingsDamagedError);
+});
+
+it('offers browser_run and desktop_run only for registered backends', async () => {
+  const f = await open([], { settings: {} });
+  expect(f.service.offer.confirmable()).toEqual([]);
+  expect(f.service.offer.choices('writer')).toEqual({});
+
+  await f.service.saveSettings({ browser: SETTINGS.browser! });
+  expect(f.service.offer.confirmable().map(spec => [spec.action, spec.runDeadlineMs])).toEqual([[BROWSER_RUN, EFFECT_RUN_DEADLINE_MS]]);
+  expect(f.service.offer.choices('writer')).toEqual({ [BROWSER_RUN]: { basedOn: ['fresh'] } });
+
+  await f.service.saveSettings(SETTINGS);
+  const confirmable = f.service.offer.confirmable();
+  expect(confirmable.map(spec => spec.action)).toEqual([BROWSER_RUN, DESKTOP_RUN]);
+  // K8 takes it: each draft within the protocol's limits.
+  expect(() => outcomeOffer({ actions: { turn: ['confirmable_action'] }, confirmable })).not.toThrow();
+  expect(f.offerChanges).toBe(2);
+  // Changing a path keeps the offer.
+  await f.service.saveSettings({ ...SETTINGS, desktop: { agentDesktop: '/opt/other/agent-desktop' } });
+  expect(f.offerChanges).toBe(2);
+});
+
+it('runs a card from fresh, settles a model result with untrusted observations, and carries its observation into the next choices', async () => {
+  const f = await open();
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft('fresh', [{ op: 'open', url: 'https://example.com/' }, { op: 'observe' }]));
+  const result = resultOf(await settled(f, 'c1'));
+  expect(result).toMatchObject({
+    action: BROWSER_RUN, outcome: 'completed', latestObservation: 'obs-0000000000000002',
+    nextBasedOn: ['obs-0000000000000002', 'fresh'],
+    observations: { untrusted: true, notice: UNTRUSTED_NOTICE, items: [{ step: 0, truncated: false }, { step: 1, truncated: false }] },
+  });
+  expect(result).not.toHaveProperty('failedStep');
+  expect(JSON.stringify(result)).not.toMatch(/iVBOR/);
+  const shotId = result.steps[1]!.shot as string;
+  expect(f.service.shot(shotId)).toMatchObject({ width: 2, height: 1, png: expect.stringMatching(/^iVBORw0KGgo/) });
+  expect(f.store.shot(shotId)).toMatchObject({ botId: 'writer', turnId: 'turn-c1', cardId: 'c1', step: 1 });
+
+  expect(f.service.offer.choices('writer')[BROWSER_RUN]).toEqual({ basedOn: ['obs-0000000000000002', 'fresh'] });
+  expect(f.service.offer.choices('critic')[BROWSER_RUN]).toEqual({ basedOn: ['fresh'] });
+  expect(f.service.offer.choices('writer')[DESKTOP_RUN]).toEqual({ basedOn: ['fresh'] });
+  // The session was opened with a configuration derived only from the Bot id and the Host layout.
+  const layout = effectsLayout(f.root, f.root);
+  expect((await events(f)).find(event => event.event === 'open')!.config).toEqual({
+    backend: 'agent-browser', executable: SETTINGS.browser!.agentBrowser, chromeExecutable: SETTINGS.browser!.chrome,
+    session: browserSessionName('writer'), profileDir: layout.profileDir('writer'), stateDir: layout.browserStateDir('writer'),
+    runtimeDir: layout.browserRuntimeDir('writer'),
+  });
+  expect(browserSessionName('writer')).toMatch(/^b[0-9a-f]{16}$/);
+  expect((await stat(layout.profileDir('writer'))).isDirectory()).toBe(true);
+
+  // The second card continues on the same session from the first card's observation.
+  await start(f, 'c2', 'writer', BROWSER_RUN, browserDraft('obs-0000000000000002', [{ op: 'click', ref: 'e1' }]));
+  expect(resultOf(await settled(f, 'c2'))).toMatchObject({ outcome: 'completed', latestObservation: 'obs-0000000000000003' });
+  expect(new Set((await events(f)).filter(event => event.event === 'run').map(event => event.pid)).size).toBe(1);
+
+  // An observation that is no longer the latest fails the whole card before any step.
+  await start(f, 'c3', 'writer', BROWSER_RUN, browserDraft('obs-0000000000000002', [{ op: 'click', ref: 'e1' }]));
+  expect(await settled(f, 'c3')).toEqual({ error: expect.stringMatching(/^Nothing ran: stale_observation\. basedOn may now be one of "obs-0000000000000003", "fresh"/) });
+});
+
+it('settles a run that stopped on a failing step as a result with the failing step and the log', async () => {
+  const f = await open();
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft('fresh', [{ op: 'open', url: 'https://example.com/' }, { op: 'click', ref: 'missing' }]));
+  expect(resultOf(await settled(f, 'c1'))).toMatchObject({
+    outcome: 'ref_unknown', failedStep: { index: 1, op: 'click', code: 'ref_unknown' },
+    steps: [{ index: 0, op: 'open', ok: true }, { index: 1, op: 'click', ok: false, code: 'ref_unknown' }],
+  });
+});
+
+it('runs one card at a time per Bot session, Bots in parallel, and desktop cards one at a time for the whole Host', async () => {
+  const f = await open(['delay=300']);
+  await start(f, 'a1', 'writer', BROWSER_RUN, browserDraft());
+  await start(f, 'a2', 'writer', BROWSER_RUN, browserDraft());
+  await start(f, 'b1', 'critic', BROWSER_RUN, browserDraft());
+  await start(f, 'd1', 'writer', DESKTOP_RUN, desktopDraft());
+  await start(f, 'd2', 'critic', DESKTOP_RUN, desktopDraft());
+  for (const id of ['a1', 'a2', 'b1', 'd1', 'd2']) await settled(f, id);
+  const log = await events(f);
+  const span = (runId: string) => {
+    const begin = log.find(event => event.event === 'run-start' && event.runId === runId)!;
+    const end = log.find(event => event.event === 'run-end' && event.runId === runId)!;
+    return { pid: begin.pid, from: begin.at, to: end.at };
+  };
+  const [a1, a2, b1, d1, d2] = ['a1', 'a2', 'b1', 'd1', 'd2'].map(span) as [ReturnType<typeof span>, ...ReturnType<typeof span>[]];
+  expect(a2!.pid).toBe(a1.pid);
+  expect(a2!.from).toBeGreaterThanOrEqual(a1.to);
+  expect(b1!.pid).not.toBe(a1.pid);
+  expect(b1!.from).toBeLessThan(a1.to);
+  expect(d2!.pid).toBe(d1!.pid);
+  expect(d2!.from).toBeGreaterThanOrEqual(d1!.to);
+  expect(Object.keys(f.service.view().browserSessions).sort()).toEqual(['critic', 'writer']);
+  expect(f.service.view().desktopSession).toMatchObject({ state: 'ready', running: null, queued: [] });
+});
+
+it('ends an idle session, so the choices go back to fresh and the next card opens a new runner', async () => {
+  const f = await open([], { sessions: { idleMs: 150, closeGraceMs: 1_000 } });
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
+  await settled(f, 'c1');
+  expect(f.service.offer.choices('writer')[BROWSER_RUN]!.basedOn).toHaveLength(2);
+  await vi.waitFor(() => expect(f.service.offer.choices('writer')[BROWSER_RUN]).toEqual({ basedOn: ['fresh'] }), { timeout: 5_000 });
+  const first = (await events(f)).find(event => event.event === 'open')!.pid;
+  await vi.waitFor(() => expect(alive(first)).toBe(false));
+  expect((await events(f)).some(event => event.event === 'close' && event.pid === first)).toBe(true);
+  await start(f, 'c2', 'writer', BROWSER_RUN, browserDraft());
+  await settled(f, 'c2');
+  const opens = (await events(f)).filter(event => event.event === 'open').map(event => event.pid);
+  expect(opens).toHaveLength(2);
+  expect(opens[1]).not.toBe(first);
+});
+
+it('owner close and Bot archive end the session; archive deletes the Bot browser directory and screenshots', async () => {
+  const f = await open();
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
+  const shot = resultOf(await settled(f, 'c1')).steps[0]!.shot as string;
+  await start(f, 'd1', 'critic', DESKTOP_RUN, desktopDraft());
+  await settled(f, 'd1');
+  expect(f.service.offer.choices('critic')[DESKTOP_RUN]!.basedOn).toHaveLength(2);
+  await f.service.closeSession({ desktop: true });
+  expect(f.service.offer.choices('critic')[DESKTOP_RUN]).toEqual({ basedOn: ['fresh'] });
+  expect(f.service.view().desktopSession).toBeNull();
+
+  const botDir = effectsLayout(f.root).botDir('writer');
+  expect((await stat(botDir)).isDirectory()).toBe(true);
+  await f.service.botArchived('writer');
+  expect(f.service.offer.choices('writer')[BROWSER_RUN]).toEqual({ basedOn: ['fresh'] });
+  await expect(stat(botDir)).rejects.toThrow(/ENOENT/);
+  expect(f.service.shot(shot)).toBeNull();
+  for (const pid of new Set((await events(f)).map(event => event.pid))) expect(alive(pid)).toBe(false);
+});
+
+it.skipIf(process.platform === 'win32')('kills the whole process group when a session ends, a backend daemon included', async () => {
+  const f = await open(['daemon']);
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
+  await settled(f, 'c1');
+  const daemon = (await events(f)).find(event => event.event === 'daemon')!.daemonPid as number;
+  expect(alive(daemon)).toBe(true);
+  await f.service.closeSession({ botId: 'writer' });
+  await vi.waitFor(() => expect(alive(daemon)).toBe(false));
+});
+
+it('settles a run whose runner crashed as an error that says steps may have taken effect', async () => {
+  const f = await open(['crash']);
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
+  expect(await settled(f, 'c1')).toEqual({ error: expect.stringMatching(/^The run stopped without a report \(The runner exited with code 3\)\. Some steps may have taken effect/) });
+  expect(f.service.view().browserSessions).toEqual({});
+});
+
+it('settles a refused session as nothing ran', async () => {
+  const f = await open(['refuse']);
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
+  expect(await settled(f, 'c1')).toEqual({ error: 'Nothing ran: The runner refused the session (tools_mismatch): agent-browser lacks the snapshot tool' });
+});
+
+it.each([
+  ['a line that is not JSON', ['garbage'], 'not JSON'],
+  ['a line over the byte limit', ['oversized'], 'over the byte limit'],
+  ['a report of another run', ['wrong-run'], 'unexpected report'],
+  ['a screenshot that is not a PNG', ['bad-shot'], 'not a canonical PNG'],
+  ['an observation over its bound', ['big-text'], 'over 4096 bytes'],
+])('ends the session on %s and settles the run as lost', async (_label, modes, reason) => {
+  const f = await open(modes, { sessions: { lineMaxBytes: 16 * 1024, closeGraceMs: 1_000 } });
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
+  const outcome = await settled(f, 'c1');
+  expect('error' in outcome && outcome.error).toContain(reason);
+  const pid = (await events(f)).find(event => event.event === 'open')!.pid;
+  await vi.waitFor(() => expect(alive(pid)).toBe(false));
+  expect(f.service.offer.choices('writer')[BROWSER_RUN]).toEqual({ basedOn: ['fresh'] });
+});
+
+it('aborts a running card on its signal, drops a waiting one, and ends a session whose runner ignores the abort', async () => {
+  const f = await open(['delay=5000']);
+  const running = new AbortController(), waiting = new AbortController();
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft(), running.signal);
+  await start(f, 'c2', 'writer', BROWSER_RUN, browserDraft(), waiting.signal);
+  await vi.waitFor(async () => expect((await events(f)).some(event => event.event === 'run-start')).toBe(true));
+  waiting.abort();
+  expect(await settled(f, 'c2')).toEqual({ error: 'Nothing ran: The card was cancelled before it ran' });
+  running.abort();
+  expect(await settled(f, 'c1')).toEqual({ error: 'Nothing ran: aborted. basedOn may now be one of "fresh".' });
+  expect((await events(f)).filter(event => event.event === 'abort').map(event => event.runId)).toEqual(['c1']);
+  expect((await events(f)).filter(event => event.event === 'run-start').map(event => event.runId)).toEqual(['c1']);
+
+  const hung = await open(['hang']);
+  const signal = new AbortController();
+  await start(hung, 'h1', 'writer', BROWSER_RUN, browserDraft(), signal.signal);
+  await vi.waitFor(async () => expect((await events(hung)).some(event => event.event === 'run-start')).toBe(true));
+  signal.abort();
+  expect(await settled(hung, 'h1')).toEqual({ error: expect.stringContaining('The run did not stop after it was cancelled') });
+});
+
+it('refuses at start a card it cannot run: another action, an unknown card, a backend that is not set up', async () => {
+  const f = await open([], { settings: { browser: SETTINGS.browser! } });
+  await expect(start(f, 's1', 'writer', 'send_message', { text: 'hi' })).rejects.toThrow('no connector for send_message');
+  await expect(start(f, 'x1', 'writer', DESKTOP_RUN, desktopDraft())).rejects.toThrow('Desktop operations are not set up');
+  await expect(f.connector.start({ id: 'ghost', action: BROWSER_RUN, draft: browserDraft() as CardStart['draft'], deadlineAt: 0 }, new AbortController().signal))
+    .rejects.toThrow('belongs to no active Bot');
+  expect(f.settles).toEqual([]);
+});
+
+it('settles nothing after the Host closes, and every runner has exited by then', async () => {
+  const f = await open(['delay=5000']);
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
+  await vi.waitFor(async () => expect((await events(f)).some(event => event.event === 'run-start')).toBe(true));
+  await f.service.close();
+  for (const pid of new Set((await events(f)).map(event => event.pid))) expect(alive(pid)).toBe(false);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(f.settles).toEqual([]);
+});
+
+it('gives a runner only allowlisted environment variables', () => {
+  const env = runnerEnvironment({ PATH: '/bin', HOME: '/home/me', ANTHROPIC_API_KEY: 'sk-secret', NODE_OPTIONS: '--inspect', BYOK_PI_BIN: '/x' }, 'darwin');
+  expect(env).toEqual({ PATH: '/bin', HOME: '/home/me' });
+  expect(runnerEnvironment({ Path: 'C:\\Windows', SYSTEMROOT: 'C:\\Windows', OPENAI_API_KEY: 'k' }, 'win32')).toEqual({ Path: 'C:\\Windows', SYSTEMROOT: 'C:\\Windows' });
+});
+
+it('keeps each Bot\'s newest screenshots in a schema 10 store', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'effects-store-'));
+  try {
+    const file = path.join(root, 'store.sqlite');
+    const store = HostStore.open(file);
+    try {
+      const png = new Uint8Array([1, 2, 3]);
+      const owner = { botId: 'writer', turnId: 't', cardId: 'c' };
+      const first = store.recordShots(owner, [{ step: 0, png, width: 1, height: 1 }])[0]!;
+      const rest = store.recordShots(owner, Array.from({ length: EFFECT_SHOTS_PER_BOT }, (_, step) => ({ step: step % 12, png, width: 1, height: 1 })));
+      const other = store.recordShots({ ...owner, botId: 'critic' }, [{ step: 0, png, width: 1, height: 1 }])[0]!;
+      expect(store.shot(first)).toBeUndefined();
+      expect(store.shot(rest[0]!)).toMatchObject({ botId: 'writer', png: new Uint8Array([1, 2, 3]) });
+      store.deleteShots('writer');
+      expect(store.shot(rest.at(-1)!)).toBeUndefined();
+      expect(store.shot(other)).toMatchObject({ botId: 'critic' });
+    } finally { store.close(); }
+    const db = new DatabaseSync(file, { readOnly: true });
+    expect(db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()).toEqual({ value: 10 });
+    db.close();
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('derives every session directory under the Host storage root', () => {
+  const layout = effectsLayout('/data/host-root');
+  expect([layout.botDir('writer'), layout.profileDir('writer'), layout.browserStateDir('writer'), layout.desktopStateDir]).toEqual([
+    path.join('/data/host-root', 'host', 'effects', 'browser', 'bot-writer'),
+    path.join('/data/host-root', 'host', 'effects', 'browser', 'bot-writer', 'profile'),
+    path.join('/data/host-root', 'host', 'effects', 'browser', 'bot-writer', 'run'),
+    path.join('/data/host-root', 'host', 'effects', 'desktop', 'run'),
+  ]);
+  // The browser's sockets sit in a short private directory, so the daemon socket path fits macOS's 104-byte limit.
+  const runtime = layout.browserRuntimeDir('writer');
+  if (process.platform !== 'win32') {
+    expect(runtime).toMatch(/^\/tmp\/byok-\d+-[0-9a-f]{8}\/b[0-9a-f]{16}$/);
+    const session = browserSessionName('writer');
+    expect(Buffer.byteLength(path.join(runtime, 's', 'namespaces', session, 'run', `${session}.sock`))).toBeLessThanOrEqual(103);
+  }
+});
+
+it('serves the effects bridge methods and refuses malformed params', async () => {
+  const f = await open([], { settings: {} });
+  const { handlers } = await createEffectsDomain({ effects: f.service } as unknown as HostContext);
+  const call = (method: keyof typeof handlers, params: unknown) => Promise.resolve().then(() => handlers[method](params));
+  expect(await call('effects.settings', undefined)).toEqual({ settings: {}, browserSessions: {}, desktopSession: null });
+  await expect(call('effects.saveSettings', { browser: { agentBrowser: '/x' } })).rejects.toMatchObject({ code: 'invalid_params' });
+  await expect(call('effects.saveSettings', { cua: {} })).rejects.toThrow('Unknown external operations backend "cua"');
+  expect(await call('effects.saveSettings', { desktop: SETTINGS.desktop })).toMatchObject({ ok: true, view: { settings: { desktop: SETTINGS.desktop } } });
+  await expect(call('effects.closeSession', { botId: 'writer', desktop: true })).rejects.toMatchObject({ code: 'invalid_params' });
+  expect(await call('effects.closeSession', { desktop: true })).toBeNull();
+  await expect(call('effects.shot', {})).rejects.toMatchObject({ code: 'invalid_params' });
+  expect(await call('effects.shot', { id: 'shot-unknown' })).toBeNull();
+});

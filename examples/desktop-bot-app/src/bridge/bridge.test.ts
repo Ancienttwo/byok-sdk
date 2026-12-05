@@ -39,7 +39,7 @@ describe('desktop bridge', () => {
       callHost: vi.fn(), spawnHostCommand: vi.fn(), maintenanceLock: createMaintenanceLock(),
       version: 'test', hostState: () => undefined, stopHost: vi.fn(), relaunch: vi.fn(), now: () => new Date(),
     });
-    const pick = handlers['settings.pickSkillFolder'];
+    const pick = handlers['shell.pickFolder'];
     const open = vi.mocked(dialog.showOpenDialog);
     const folder = fileURLToPath(new URL('..', import.meta.url));
     await expect(pick({ path: folder })).rejects.toMatchObject({ code: 'invalid_params' });
@@ -610,17 +610,17 @@ describe('desktop bridge', () => {
     const contract = buildBridgeContract();
     expect(committed).toBe(`${JSON.stringify(contract, null, 2)}\n`);
     expect(contract.schemaVersion).toBe(2);
-    expect(contract.bridgeVersion).toBe(12);
+    expect(contract.bridgeVersion).toBe(15);
     const toolsetMethods = ['settings.toolsets', 'settings.saveToolset', 'settings.removeToolset', 'settings.reloadToolsets'];
-    expect(contract.rendererMethods).toEqual(expect.arrayContaining([...toolsetMethods, 'settings.pickExecutable']));
+    expect(contract.rendererMethods).toEqual(expect.arrayContaining([...toolsetMethods, 'shell.pickFile']));
     expect(contract.hostMethods).toEqual(expect.arrayContaining(toolsetMethods));
-    expect(contract.mainMethods).toContain('settings.pickExecutable');
-    expect(contract.hostMethods).not.toContain('settings.pickExecutable');
+    expect(contract.mainMethods).toContain('shell.pickFile');
+    expect(contract.hostMethods).not.toContain('shell.pickFile');
     const skillMethods = ['settings.skills', 'settings.addSkillFolder', 'settings.removeSkill', 'settings.reloadSkills'];
-    expect(contract.rendererMethods).toEqual(expect.arrayContaining([...skillMethods, 'settings.pickSkillFolder']));
+    expect(contract.rendererMethods).toEqual(expect.arrayContaining([...skillMethods, 'shell.pickFolder']));
     expect(contract.hostMethods).toEqual(expect.arrayContaining(skillMethods));
-    expect(contract.mainMethods).toContain('settings.pickSkillFolder');
-    expect(contract.hostMethods).not.toContain('settings.pickSkillFolder');
+    expect(contract.mainMethods).toContain('shell.pickFolder');
+    expect(contract.hostMethods).not.toContain('shell.pickFolder');
     expect(contract.rendererMethods).toContain('thread.act');
     expect(contract.hostMethods).toContain('thread.act');
     expect(contract.rendererMethods).not.toContain('k8.answer');
@@ -628,6 +628,10 @@ describe('desktop bridge', () => {
     expect(contract.rendererMethods).toContain('bot.memory');
     expect(contract.hostMethods).toContain('bot.memory');
     expect(contract.mainMethods).not.toContain('bot.memory');
+    const effectsMethods = ['effects.settings', 'effects.saveSettings', 'effects.closeSession', 'effects.shot', 'thread.cancelCard'];
+    expect(contract.rendererMethods).toEqual(expect.arrayContaining(effectsMethods));
+    expect(contract.hostMethods).toEqual(expect.arrayContaining(effectsMethods));
+    expect(contract.mainMethods.filter(method => effectsMethods.includes(method))).toEqual([]);
     // ADR-056 D7: the renderer reads a report and retries one of its blocks through the Host.
     for (const method of ['thread.report', 'thread.retryReportBlock']) {
       expect(contract.rendererMethods).toContain(method);

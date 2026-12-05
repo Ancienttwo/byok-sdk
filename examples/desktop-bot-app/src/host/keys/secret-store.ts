@@ -16,17 +16,17 @@ export interface PlatformSecretStoreOptions {
  * fallback: Linux without `secret-tool` fails at the first operation with the
  * store's own message.
  */
-export function platformSecretStore(options: PlatformSecretStoreOptions = {}): SecretStore<ModelProviderSecretName> {
+export function platformSecretStore<TName extends string = ModelProviderSecretName>(options: PlatformSecretStoreOptions = {}): SecretStore<TName> {
   const servicePrefix = options.secretServicePrefix;
   switch (process.platform) {
     case 'darwin':
-      return new MacOsKeychainSecretStore({ keychainPath: options.macosKeychainPath, servicePrefix });
+      return new MacOsKeychainSecretStore<TName>({ keychainPath: options.macosKeychainPath, servicePrefix });
     case 'linux':
-      return new LinuxSecretServiceSecretStore({ servicePrefix });
+      return new LinuxSecretServiceSecretStore<TName>({ servicePrefix });
     case 'win32': {
       // Packaged CJS and SEA Host processes pass nativeAssetRoot explicitly; workspace tests use node_modules.
       const koffi = options.nativeAssetRoot === undefined ? undefined : loadSdkKoffiAsset(options.nativeAssetRoot);
-      return new WindowsCredentialManagerSecretStore({ servicePrefix, ...(koffi === undefined ? {} : { koffi }) });
+      return new WindowsCredentialManagerSecretStore<TName>({ servicePrefix, ...(koffi === undefined ? {} : { koffi }) });
     }
     default:
       throw new ByokKeysError('KEYCHAIN_UNAVAILABLE', `No OS credential store on ${process.platform}`);

@@ -44,7 +44,7 @@ connector. Route the embedded server's `wake.consume` to `bot.consume`.
 Route its `agentMessage.consume` to `bot.consumeMessage`.
 Call `bot.recover()` after startup. Call `bot.close()` before closing the SDK
 server or the ledger. Do not call the K4 core's mutation methods directly.
-Use `input`, `answer`, `decide`, `cancelTurn`, `enqueueHostIntent`, `cancelHostIntent`, `updateRoutine`, `setRoutineLifecycle`, `endRoutine`, `cancelDelegation`, and `abandonDelegation`.
+Use `input`, `answer`, `decide`, `cancelCard`, `cancelTurn`, `enqueueHostIntent`, `cancelHostIntent`, `updateRoutine`, `setRoutineLifecycle`, `endRoutine`, `cancelDelegation`, and `abandonDelegation`.
 Use `receive` for IM messages ([IM channel input](#im-channel-input)).
 Use `autonomy`, `wouldDoRecords` and `setBotAutonomy` for the owner's observe/auto switch
 ([Bot autonomy](#bot-autonomy-observe-and-auto-1229)).
@@ -367,9 +367,9 @@ example when the daemon stops before its outcome commits.
 
 ## Ledger compatibility
 
-The K8 ledger is format 5 (`K8_FORMAT`): every Bot has its `main` thread and
-every Turn its `threadId` (#2712), and collaboration state may hold watches
-(ADR-059). A ledger of an earlier format is refused at open with
+The K8 ledger is format 6 (`K8_FORMAT`): every Bot has its `main` thread and
+every Turn its `threadId` (#2712), collaboration state may hold watches
+(ADR-059), and a confirmed card holds its connector run (ADR-058 D4). A ledger of an earlier format is refused at open with
 `HostStoreFormatError` and left unchanged; there is no migrator. Open a new
 ledger file at a new path.
 
@@ -415,16 +415,42 @@ extra actions of an owner Main Bot Turn, from the Bot and room management
 actions, `team_note` and `cancel_delegation`. A list only removes actions, and
 an empty list removes all of that kind. `timeZones` holds 1 to 8 IANA zones for
 `create_routine` and `update_routine`, checked by the `@byok-sdk/protocol` routine
-calendar. The default is `UTC` and `America/New_York`. `confirmable` holds 1 to
-16 `confirmable_action` branches, each an action name and its draft schema. The
-default is `send_message`, and the connector receives only the offered names.
+calendar. The default is `UTC` and `America/New_York`. `confirmable` holds 0 to
+16 `confirmable_action` branches, each an action name, its draft schema and its
+`runDeadlineMs` (1 second to 15 minutes, required; ADR-058 D4). The run deadline
+is Host policy and never enters the frozen schema. The default is `send_message`
+with a 30-second deadline, and the connector receives only the offered names.
+An empty list offers no Host branch: `confirmable_action` is offered only when
+K8's own `watch_*` branches are (ADR-059 D9).
 Sixteen branches with the `send_message` draft and 64-byte names fit both
 bounds with eight long time zones at the eight-routine limit, with room for
 heavier drafts (`CONFIRMABLE_MAX`).
-The constructor checks the offer and composes one schema with it. Turns that
-froze before keep their schema. A room seat always gets `speech`. A schema
+The constructor checks the offer and composes one schema with it.
+`bot.setOffer(offer)` replaces the offer at run time with the same checks, and
+refuses a bad offer with no change (#2714): a desktop Host offers `browser_run`
+and `desktop_run` only while their backends are registered. Turns that froze
+before keep their schema. A card claims its run deadline from the current
+offer, so a confirmed card whose action the offer no longer has fails with no
+start. A room seat always gets `speech`. A schema
 that is over budget blocks its Turn. The H
 sync takes the same offer as `SyncOptions.offer`, a value from `outcomeOffer`.
+
+`BotOptions.draftChoices(botId)` gives per-Bot values of draft enums
+(ADR-058 D2, #2714). A browser or desktop draft's `basedOn` is the Bot
+session's latest observation id or `fresh`, which differs by Bot, so the offer
+declares `basedOn: { enum: ['fresh'] }` and the callback returns, for example,
+`{ browser_run: { basedOn: ['obs-12', 'fresh'] } }`. When a Turn freezes, the
+sync calls it with the Turn's Bot, synchronously inside the pass's write, and
+each named top-level property takes those values in that frozen schema only;
+actions and properties it does not name keep their static enum.
+`applyDraftChoices` checks the result: each action is offered, each property
+is a top-level string `enum` of its draft, and each list has 1 to
+`DRAFT_CHOICE_VALUES_MAX` (8) distinct strings of 1 to
+`DRAFT_CHOICE_MAX_LENGTH` (64) characters. Anything else, or a throw, fails the
+pass and `drain()` rejects. The frozen schema is composed with the choices, so
+a draft that they put over its cap fails the pass too, and a schema over budget
+blocks its Turn as usual. The H sync takes the callback as
+`SyncOptions.draftChoices`; the hosted example passes none.
 An offer with `actions.turn` also narrows the system
 prompt of a Bot Turn: it keeps only the sentences for every Bot Turn and for the
 actions in that Turn's frozen schema (`systemPrompt`, `promptActions`). With only
@@ -453,16 +479,31 @@ Late and conflicting decisions return an error. Replaying the same completed
 decision is idempotent. Decision projections are committed once, so uploading
 them does not cause later syncs to publish them again.
 
-The connector receives an AbortSignal and must deduplicate by the card id.
-The Host enforces `connectorTimeoutMs` (default 30 seconds), even if the
-connector ignores cancellation. A timeout releases the serial chain and
-commits a failed action_result with an unknown external outcome. A late connector
-result cannot overwrite that committed result. The Host calls the connector at
-most once per card (#958): one transaction claims the call before it runs, and
-the transaction that commits its result or error drops the claim. A claim found
-with no result at a later pass (a crash after the call, or a failed result
-commit) ends the card the same way as a timeout, with no second call. No
-exactly-once external effect is claimed.
+The connector has two steps (ADR-058 D4), because an external effect can run
+for minutes and the Host pass must not wait for it:
+
+- `connector.start(card, signal)` takes a confirmed card over. `card` holds the
+  card id, the branch name, the confirmed draft and `deadlineAt`. `start` must
+  return within `connectorStartTimeoutMs` (default 5 seconds). A throw means the
+  connector did not take the card over, and the card fails with that error.
+- `bot.settleCard(cardId, { result } | { error })` reports the end of the
+  effect. One write transaction commits the result or error, and the pass adds
+  the `action_result` Turn. A short action such as `send_message` calls it right
+  after its work, from `start` or after it.
+- `bot.cancelCard(cardId)` is the owner's cancel. It ends a running card and
+  aborts its signal. A confirmed card that has not started fails with no start.
+
+The Host claims each card's one `start` in the ledger before it calls it, and
+calls it outside the Host queue, so other Bots' input, drain and delivery go on
+while the effect runs. Each branch's `runDeadlineMs` counts from the claim. A
+running card ends with `CONNECTOR_OUTCOME_UNKNOWN` and a `runEnd` reason when its
+deadline passes (`deadline`), the owner cancels it (`cancelled`), `start`
+outlasts its timeout (`start_timeout`), or the Host restarted while it ran
+(`restart`: the effects process ended with the Host, and the first pass of the
+new Host ends every running card it did not start). `signal` aborts at each of
+these and when the Host closes. A settle after any of them is refused with
+`card_not_running`, so a late result cannot overwrite the outcome. The Host
+starts a card at most once; no exactly-once external effect is claimed.
 
 The system rules are in `src/rules/schema.ts`. K4 carries them in the instruction.
 They require an acknowledgement and self delegation for long work. Final text
@@ -1775,7 +1816,7 @@ H-owned device still gets its device refusal. A refusal the write raises first
 also comes before the export's: a replayed command id (also on a frozen
 device), an id conflict, `stale_revision` and `RetentionRefused`. Each refusal
 writes nothing. That holds for the root entries a product calls directly too: `commitInLedger`, `retainInLedger`,
-`callCardsInLedger` (before the connector runs) and `syncTurnInLedger`. The
+and `syncTurnInLedger`; the card claim refuses before the connector starts. The
 passes and the timer run nothing, the K4 hooks and the routine lifecycle and
 update entries refuse, and the compact veto (`botCompactVeto`) refuses every
 intent with `switch_exported`. The mark stays after the commit, so the old

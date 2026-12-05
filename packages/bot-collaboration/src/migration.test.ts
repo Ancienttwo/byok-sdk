@@ -335,7 +335,11 @@ describe('switch export format (#975)', () => {
     const open = content();
     delete (open.intents[0] as { conclusion?: string }).conclusion;
     refused(() => sealSwitchExport(open), 'open_work');
-    refused(() => sealSwitchExport(content(state => { state.cardCalls = { card1: true }; })), 'card_call');
+    const card = (fields: Partial<CollaborationState['cards'][string]>) => content(state => {
+      state.cards.card1 = { id: 'card1', turnId: 't0', action: { action: 'send_message', summary: 's', draft: {} }, state: 'confirmed', expiresAt: 1, ...fields };
+    });
+    refused(() => sealSwitchExport(card({ run: { deadlineAt: 2 } })), 'card_call');
+    expect(() => sealSwitchExport(card({ run: { deadlineAt: 2 }, error: 'x', conclusion: 'failed' }))).not.toThrow();
   });
 
   it('moves an unsent pending Agent home write and refuses one that may have reached a device', () => {

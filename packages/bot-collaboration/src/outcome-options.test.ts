@@ -3,10 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import * as protocol from '@byok-sdk/protocol';
+import type { WatchCatalog } from '@byok-sdk/protocol/watch';
 import { canonical, HostLedger, type ExecutionServer } from '@byok-sdk/server/execution-core';
 import { template } from './k4-fixtures.test-support';
 import { addTurn, stateOf, type CollaborationState } from './model';
-import { CONFIRMABLE_MAX, DEFAULT_CONFIRMABLE, outcomeOffer, outcomeSchema, TIME_ZONES_MAX, type OutcomeOffer } from './schema';
+import { CONFIRMABLE_MAX, DEFAULT_CONFIRMABLE, outcomeOffer, outcomeSchema, TIME_ZONES_MAX, type DraftChoices, type OutcomeOffer } from './schema';
 import { BotCollaboration } from './host';
 import { botLedgerOptions } from './compaction';
 import { routineViews } from './routines.test-support';
@@ -69,10 +70,21 @@ it('offers the Host time zones in create_routine and update_routine', () => {
 });
 
 it('offers the Host confirmable actions, so the connector gets only those', () => {
-  const schema = outcomeSchema('main', stateOf({}), undefined, ['default'], [], outcomeOffer({ confirmable: [{ action: 'place_order', draft: DRAFT }] }));
+  const schema = outcomeSchema('main', stateOf({}), undefined, ['default'], [], outcomeOffer({ confirmable: [{ action: 'place_order', draft: DRAFT, runDeadlineMs: 60_000 }] }));
   const action = (name: string) => ({ confirmable_action: [{ action: name, summary: 'Buy', draft: { symbol: 'ACME' } }] });
   expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema }, action('place_order')).ok).toBe(true);
-  expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema }, action('send_message')).ok).toBe(false);
+  expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema }, action('send_message')).ok).toBe(false);  // The run deadline is Host policy: it never enters the frozen schema.
+  expect(JSON.stringify(schema)).not.toContain('runDeadlineMs');
+});
+
+it('offers confirmable_action without Host branches only with the watch branches (ADR-059 D9)', () => {
+  const offer = outcomeOffer({ actions: { turn: ['ask_user', 'confirmable_action'] }, confirmable: [] });
+  const catalog: WatchCatalog = [{ id: 'fx', label: 'USD/HKD', unit: 'HKD', params: {}, cadence: '1m', secrets: [],
+    calendar: { tz: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] } }];
+  const schema = (connection: 'connected' | 'none') => outcomeSchema('main', stateOf({}), undefined, ['default'], [], offer, { connection, secrets: {}, catalog });
+  expect(keys(schema('none'))).toEqual(['ask_user']);
+  expect(keys(schema('connected'))).toEqual(['ask_user', 'confirmable_action']);
+  expect(JSON.stringify(schema('connected').properties!.confirmable_action)).toContain('"watch_create"');
 });
 
 it.each<[string, OutcomeOffer, string]>([
@@ -84,11 +96,13 @@ it.each<[string, OutcomeOffer, string]>([
   ['too many time zones', { timeZones: ['UTC', 'Asia/Tokyo', 'Asia/Seoul', 'Asia/Shanghai', 'Asia/Singapore', 'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'America/Chicago'] },
     `An offer has 1 to ${TIME_ZONES_MAX} time zones`],
   ['a duplicate time zone', { timeZones: ['UTC', 'UTC'] }, 'Each time zone must be distinct'],
-  ['no confirmable action', { confirmable: [] }, 'An offer has at least one confirmable action'],
-  ['too many confirmable actions', { confirmable: Array.from({ length: CONFIRMABLE_MAX + 1 }, (_, n) => ({ action: `a${n}`, draft: DRAFT })) },
+  ['too many confirmable actions', { confirmable: Array.from({ length: CONFIRMABLE_MAX + 1 }, (_, n) => ({ action: `a${n}`, draft: DRAFT, runDeadlineMs: 60_000 })) },
     `An offer has at most ${CONFIRMABLE_MAX} confirmable actions`],
-  ['a duplicate confirmable action', { confirmable: [{ action: 'a', draft: DRAFT }, { action: 'a', draft: DRAFT }] }, 'Each confirmable action must be distinct'],
-  ['an unbounded draft', { confirmable: [{ action: 'a', draft: { type: 'string' } }] }, 'draft for a is unbounded'],
+  ['a duplicate confirmable action', { confirmable: [{ action: 'a', draft: DRAFT, runDeadlineMs: 60_000 }, { action: 'a', draft: DRAFT, runDeadlineMs: 60_000 }] }, 'Each confirmable action must be distinct'],
+  ['an unbounded draft', { confirmable: [{ action: 'a', draft: { type: 'string' }, runDeadlineMs: 60_000 }] }, 'draft for a is unbounded'],
+  ['no run deadline', { confirmable: [{ action: 'a', draft: DRAFT } as never] }, 'Confirmable action a needs runDeadlineMs from 1000 to 900000'],
+  ['a run deadline under 1 s', { confirmable: [{ action: 'a', draft: DRAFT, runDeadlineMs: 999 }] }, 'Confirmable action a needs runDeadlineMs'],
+  ['a run deadline over 15 min', { confirmable: [{ action: 'a', draft: DRAFT, runDeadlineMs: 900_001 }] }, 'Confirmable action a needs runDeadlineMs'],
 ])('refuses %s', (_name, offer, message) => {
   expect(() => outcomeOffer(offer)).toThrow(message);
 });
@@ -107,7 +121,7 @@ it('keeps both bounds with eight long time zones at the eight-routine limit', ()
 
 it('keeps both bounds with the most confirmable actions, eight long time zones and the eight-routine limit', () => {
   // `send_message` drafts with 64-byte action names, the frame of the CONFIRMABLE_MAX comment.
-  const confirmable = Array.from({ length: CONFIRMABLE_MAX }, (_, n) => ({ action: `confirm_${n}`.padEnd(64, '_'), draft: DEFAULT_CONFIRMABLE[0].draft }));
+  const confirmable = Array.from({ length: CONFIRMABLE_MAX }, (_, n) => ({ action: `confirm_${n}`.padEnd(64, '_'), draft: DEFAULT_CONFIRMABLE[0].draft, runDeadlineMs: 60_000 }));
   const schema = outcomeSchema('main', stateOf({}), undefined, ['default'], routineViews('main', 8, 'report'), outcomeOffer({ timeZones: LONG_ZONES, confirmable }));
   expect(Buffer.byteLength(JSON.stringify(schema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
   // The figure of the CONFIRMABLE_MAX comment.
@@ -127,15 +141,16 @@ afterEach(async () => {
   if (root) rmSync(root, { recursive: true, force: true });
   root = ledger = bot = undefined;
 });
-function open(outcome?: OutcomeOffer): BotCollaboration {
+function open(outcome?: OutcomeOffer, draftChoices?: (botId: string) => DraftChoices): BotCollaboration {
   root ??= mkdtempSync(join(tmpdir(), 'k8-outcome-'));
   ledger ??= new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions);
-  return new BotCollaboration(server as never, ledger, { botId: 'main', execution: template('device'), connector: async () => null, ...(outcome ? { outcome } : {}) });
+  return new BotCollaboration(server as never, ledger, { botId: 'main', execution: template('device'), connector: { start: () => {} },
+    ...(outcome ? { outcome } : {}), ...(draftChoices ? { draftChoices } : {}) });
 }
 
 it('freezes the offer of BotOptions.outcome, and a new offer changes only Turns frozen after it', async () => {
   expect(() => open({ timeZones: ['Mars/Olympus'] })).toThrow('Invalid time zone Mars/Olympus');
-  expect(() => open({ confirmable: [{ action: 'a', draft: { type: 'object' } }] })).toThrow(protocol.BotTurnOutcomeSchemaError);
+  expect(() => open({ confirmable: [{ action: 'a', draft: { type: 'object' }, runDeadlineMs: 60_000 }] })).toThrow(protocol.BotTurnOutcomeSchemaError);
   bot = open({ actions: { turn: ['delegate', 'ask_user'], main: [] } });
   const first = await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() });
   expect(keys(bot.snapshot().schemas[first]!)).toEqual(['delegate', 'ask_user', 'status_note']);
@@ -144,4 +159,46 @@ it('freezes the offer of BotOptions.outcome, and a new offer changes only Turns 
   const second = await bot.input('k2', 'Hello again', { threadId: bot.mainThreadId() });
   expect({ first: keys(bot.snapshot().schemas[first]!), second: keys(bot.snapshot().schemas[second]!) })
     .toEqual({ first: ['delegate', 'ask_user', 'status_note'], second: ['delegate', 'status_note'] });
+});
+
+const BROWSER: OutcomeOffer['confirmable'] = [{ action: 'browser_run', runDeadlineMs: 60_000, draft: { type: 'object', additionalProperties: false,
+  required: ['basedOn', 'url'], properties: { basedOn: { enum: ['fresh'] }, url: { type: 'string', minLength: 1, maxLength: 200 } } } }];
+const actionsOf = (schema: Schema) => {
+  const items = schema.properties!.confirmable_action!.items!;
+  return (items.oneOf ?? [items]).map(branch => branch.properties!.action!.const);
+};
+
+it('setOffer replaces the offer for Turns frozen after it, and refuses an offer it cannot take without changing anything', async () => {
+  bot = open({ confirmable: BROWSER });
+  const first = await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() });
+  await expect(bot.setOffer({ timeZones: ['Mars/Olympus'] })).rejects.toThrow('Invalid time zone Mars/Olympus');
+  await expect(bot.setOffer({ confirmable: [{ action: 'a', draft: { type: 'object' }, runDeadlineMs: 60_000 }] })).rejects.toThrow(protocol.BotTurnOutcomeSchemaError);
+  const second = await bot.input('k2', 'Hello again', { threadId: bot.mainThreadId() });
+  await bot.setOffer({ confirmable: [...BROWSER!, ...DEFAULT_CONFIRMABLE], actions: { turn: ['confirmable_action'], main: [] } });
+  const third = await bot.input('k3', 'And again', { threadId: bot.mainThreadId() });
+  const schemas = bot.snapshot().schemas;
+  expect([first, second, third].map(id => actionsOf(schemas[id]!))).toEqual([['browser_run'], ['browser_run'], ['browser_run', 'send_message']]);
+  expect(keys(schemas[third]!)).toEqual(['confirmable_action', 'status_note']);
+  expect(keys(schemas[first]!)).toContain('delegate');
+});
+
+it('draftChoices narrows the draft enums of each Turn as it freezes, per Bot, with the values of that moment', async () => {
+  let observation: string | undefined;
+  const asked: string[] = [];
+  bot = open({ confirmable: BROWSER }, (botId): DraftChoices => {
+    asked.push(botId);
+    return observation ? { browser_run: { basedOn: [observation, 'fresh'] } } : {};
+  });
+  const basedOn = (turnId: string) => bot!.snapshot().schemas[turnId]!.properties!.confirmable_action!.items!.properties!.draft!.properties!.basedOn!.enum;
+  const fresh = await bot.input('k1', 'Open the page', { threadId: bot.mainThreadId() });
+  observation = 'obs-1';
+  const later = await bot.input('k2', 'Click the button', { threadId: bot.mainThreadId() });
+  expect({ fresh: basedOn(fresh), later: basedOn(later) }).toEqual({ fresh: ['fresh'], later: ['obs-1', 'fresh'] });
+  expect(asked).toEqual(['main', 'main']);
+});
+
+it('draftChoices that the offer cannot take fail the pass, and the Turn does not freeze', async () => {
+  bot = open({ confirmable: BROWSER }, () => ({ browser_run: { url: ['https://example.com'] } }));
+  await expect(bot.input('k1', 'Open the page', { threadId: bot.mainThreadId() })).rejects.toThrow('The browser_run draft declares no top-level string enum url');
+  expect(bot.snapshot().schemas).toEqual({});
 });

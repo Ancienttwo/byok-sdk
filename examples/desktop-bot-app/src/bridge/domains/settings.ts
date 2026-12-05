@@ -35,10 +35,6 @@ export interface SettingsMethods {
   'settings.addSkillFolder': { params: AddSkillFolderParams; result: SkillsMutationResult };
   'settings.removeSkill': { params: RemoveSkillParams; result: SkillsMutationResult };
   'settings.reloadSkills': { params: undefined; result: SkillsMutationResult };
-  /** Main only: opens a native single-folder picker. */
-  'settings.pickSkillFolder': { params: undefined; result: { path: string } | null };
-  /** Main only: opens a native single-file picker. */
-  'settings.pickExecutable': { params: undefined; result: { path: string } | null };
   /** Main only: the OS's login item setting is the authority, read on every call. */
   'settings.loginItem': { params: undefined; result: LoginItemView };
   /** Main only: applies the switch through the OS and returns what the OS then reports; refused on Linux. */
@@ -51,6 +47,6 @@ export const SETTINGS_DOMAIN = {
     'settings.toolsets', 'settings.saveToolset', 'settings.removeToolset', 'settings.reloadToolsets',
     'settings.skills', 'settings.addSkillFolder', 'settings.removeSkill', 'settings.reloadSkills',
   ],
-  main: ['settings.loginItem', 'settings.setLoginItem', 'settings.pickExecutable', 'settings.pickSkillFolder'],
+  main: ['settings.loginItem', 'settings.setLoginItem'],
   shellToHost: [],
 } as const satisfies BridgeDomain<SettingsMethods>;

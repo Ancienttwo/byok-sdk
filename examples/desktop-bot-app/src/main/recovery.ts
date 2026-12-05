@@ -80,7 +80,7 @@ async function querySnapshotStatus(
 
 const stoppedOnly = (state: SupervisedHostState | undefined): state is Extract<SupervisedHostState, { state: 'stopped' }> => state?.state === 'stopped';
 
-export function shellHandlers(deps: ShellDependencies): MethodHandlers<ShellMethods> {
+export function shellHandlers(deps: ShellDependencies): MethodHandlers<Omit<ShellMethods, 'shell.pickFile' | 'shell.pickFolder'>> {
   // The window reads its state after every Host hint; the snapshot of this version only changes in an update, which
   // quits the app. A failed read is not kept, so the next hint reads again.
   let restoreOffer: Promise<{ version: string } | null> | undefined;

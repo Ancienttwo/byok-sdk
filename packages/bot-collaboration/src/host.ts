@@ -12,16 +12,18 @@ import { stateOf, type CollaborationState, type MessageRef, type Thread, type Tu
 import { mainThreadId, routineThreadId, threadOf, threadStatus, type ThreadStatus } from './rules/threads.js';
 import { threadFacts } from './thread-status.js';
 import { checkLedgerWouldDo } from './ledger-compatibility.js';
-import { backgroundThread, contextTurns, DEFAULT_HANDOFF_BUDGETS, outcomeOffer, outcomeSchema, SYSTEM_PROMPT, type CheckedOffer, type ContextTurn, type OutcomeOffer } from './schema.js';
+import { backgroundThread, contextTurns, DEFAULT_HANDOFF_BUDGETS, outcomeOffer, outcomeSchema, SYSTEM_PROMPT, type CheckedOffer, type ContextTurn,
+  type DraftChoices, type OutcomeOffer } from './schema.js';
 import { DEFAULT_CANCEL_GRACE_MS, DEFAULT_INSTRUCTION_MAX_BYTES,
   intentRows, minimumInstructionBytes, observeDevices, REPLY_UNCERTAIN_AFTER_MS, settleDelegations, type DelegationTimers } from './delegation.js';
 import { delegationCancelAnswer, hostIntentCancelAnswer, HostIntentError, turnCancelAnswer, type DelegationCancelResult, type IntentCancelResult,
   type TurnCancelResult } from './rules/delegation.js';
-import { checkReply, collaborationDue, CONNECTOR_OUTCOME_UNKNOWN, replyCheckDue, reportCardDecisions,
+import { cardRunning, checkReply, collaborationDue, CONNECTOR_OUTCOME_UNKNOWN, endCardRun, replyCheckDue, reportCardDecisions, settleCardCall, settleCardRun,
   commandBots, type Command, type CommandPorts, type KeylessCommand, type ReplyCheck } from './rules/commands.js';
 import type { CommandRecord } from './rules/commit.js';
 import { hostMessageDisposition, type MessageDisposition } from './rules/message.js';
-import { callCardsInLedger, CommitConflict, commitInLedger, commitInRows, retainInLedger, syncTurnInLedger, writeLedger, type CommitResult } from './commit.js';
+import { claimCardRuns, CommitConflict, commitInLedger, commitInRows, retainInLedger, syncTurnInLedger, writeLedger, type CardConnector, type CardStart, type CommitResult } from './commit.js';
+import type { CardSettle, CardSettleResult } from './rules/cards.js';
 import type { RetentionInput, RetentionResult } from './retention.js';
 import { BOT_DREAM, BOT_ROUTINE, botRoutines, endable, owned, routineCalendar, routineTurn,
   ownerRoutineUpdate, updateDefinition, type BotRoutineInput, type RoutineSummary } from './routines.js';
@@ -68,10 +70,16 @@ export interface BotOptions {
   models?: Record<string, ExecutionTemplate>;
   /** Host-owned read-only toolset IDs. Default empty. The Host's local tool server must enforce read-only behavior. */
   readOnlyToolsets?: readonly string[];
-  /** Must deduplicate by id. A committed confirmation can be replayed after a crash. */
-  connector: (id: string, action: string, draft: Json, signal: AbortSignal) => Promise<Json>;
-  /** The Host also enforces this limit when a connector ignores cancellation. */
-  connectorTimeoutMs?: number;
+  /**
+   * The connector of confirmed cards (ADR-058 D4). The Host claims each card's one `start` in the ledger before it calls it,
+   * outside the Host queue, so a long effect never holds the pass. `start` returns once the connector has taken the card over;
+   * a throw means it did not, and the card fails with that error. The connector reports the end of the effect with
+   * `settleCard`. `signal` aborts when the start outlasts `connectorStartTimeoutMs`, the owner cancels the card, its run
+   * deadline passes, or the Host closes; each of these ends the card with `CONNECTOR_OUTCOME_UNKNOWN`.
+   */
+  connector: CardConnector;
+  /** How long `start` may take before the card ends as `start_timeout`. Default 5_000. */
+  connectorStartTimeoutMs?: number;
   contextMaxBytes?: number;
   contextTurnLimit?: number;
   /**
@@ -164,9 +172,19 @@ export interface BotOptions {
   rooms?: 'external';
   /**
    * Outcome offer (#881): allowlists of actions by Turn kind, the IANA time zones of routine actions, and the
-   * `confirmable_action` branches. Each field only narrows the default. It applies to Turns frozen after construction.
+   * `confirmable_action` branches. Each field only narrows the default. It applies to Turns frozen after construction,
+   * until `setOffer` replaces it.
    */
   outcome?: OutcomeOffer;
+  /**
+   * Per-Bot draft enum choices (ADR-058 D2). When a Turn's outcome schema freezes, the Host reads the choices of the Turn's
+   * Bot, and each named top-level draft property takes the given values in place of its static `enum` in that frozen
+   * schema only, for example a browser draft's `basedOn`: the Bot session's latest observation id and `fresh`. Synchronous,
+   * inside the pass's write transaction. A choice that names an action the offer lacks or a property its draft does not
+   * declare as a string enum, an empty, over-long or duplicate list, or a throw fails the pass, and `drain()` rejects.
+   * Absent: every draft keeps its static enums.
+   */
+  draftChoices?: (botId: string) => DraftChoices;
   /**
    * Watches (ADR-059), for a Topology L Host bound to a watch Worker. Absent: no watch section, guidance or `watch_*` branch,
    * and `recordWatchHits` refuses. Construction checks the catalog and that the `watch_*` branches fit the outcome budget at
@@ -257,7 +275,9 @@ export class BotCollaboration {
   private closed = false;
   private passQueued = false;
   private readonly now: () => number;
-  private readonly connectorTimeoutMs: number;
+  private readonly connectorStartTimeoutMs: number;
+  /** The card runs this Host started, by card id. A running card that is not here started before a restart. */
+  private readonly runs = new Map<string, AbortController>();
   private readonly deliveryTimeoutMs: number;
   private readonly historyTimeoutMs: number;
   private readonly contextMaxBytes: number;
@@ -268,7 +288,8 @@ export class BotCollaboration {
   private readonly deviceConcurrency: number;
   private readonly timers: DelegationTimers;
   private readonly coalesce?: CoalescePolicy;
-  private readonly offer: CheckedOffer;
+  /** The current outcome offer. Turns frozen before keep their schema; card claims read the current one. */
+  private offer: CheckedOffer;
   private readonly watch?: WatchOptions;
   /** The default principal of the owner APIs: the caller that the Host authenticated as the owner. */
   private readonly owner: Principal;
@@ -328,8 +349,8 @@ export class BotCollaboration {
     this.owner = { id: options.owner ?? 'owner', kind: 'human' };
     if (!verified(this.owner)) throw new Error('Invalid owner principal');
     this.now = () => time((options.now ?? Date.now)());
-    this.connectorTimeoutMs = time(options.connectorTimeoutMs ?? 30_000);
-    if (this.connectorTimeoutMs < 1 || this.connectorTimeoutMs > 2_147_483_647) throw new Error('Invalid connector timeout');
+    this.connectorStartTimeoutMs = time(options.connectorStartTimeoutMs ?? 5_000);
+    if (this.connectorStartTimeoutMs < 1 || this.connectorStartTimeoutMs > 2_147_483_647) throw new Error('Invalid connector start timeout');
     this.deliveryTimeoutMs = time(options.channel?.sendTimeoutMs ?? 15_000);
     if (this.deliveryTimeoutMs < 1 || this.deliveryTimeoutMs > 2_147_483_647) throw new Error('Invalid delivery timeout');
     this.historyTimeoutMs = time(options.historyTimeoutMs ?? 10_000);
@@ -340,15 +361,8 @@ export class BotCollaboration {
     this.handoff = options.handoff ?? DEFAULT_HANDOFF_BUDGETS;
     buildHandoffPack([], this.handoff);
     if (options.coalesce) this.coalesce = coalescePolicy(options.coalesce, this.contextMaxBytes);
-    this.offer = outcomeOffer(options.outcome ?? {});
-    // Compose once, so a Host draft outside the protocol limits fails here and not at each Turn.
-    outcomeSchema(options.botId, stateOf({}), undefined, Object.keys(this.models()), [], this.offer);
-    if (options.watches) {
-      this.watch = watchOptions(options.watches);
-      // ADR-059 D9: the `watch_*` branches at the Bot limit, with every catalog source, must fit beside the Host's own.
-      outcomeSchema(options.botId, watchBudgetState(options.botId), undefined, Object.keys(this.models()), [], this.offer,
-        { connection: 'connected', secrets: {}, catalog: this.watch.catalog });
-    }
+    if (options.watches) this.watch = watchOptions(options.watches);
+    this.offer = this.checkedOffer(options.outcome ?? {});
     this.instructionMaxBytes = time(options.instructionMaxBytes ?? DEFAULT_INSTRUCTION_MAX_BYTES);
     // A narrowed prompt (#881) keeps a subset of the SYSTEM_PROMPT sentences, so this minimum bounds it too. A Host with
     // watches adds the watch guidance (ADR-059 D9), so its longest prompt is SYSTEM_PROMPT_MAX.
@@ -458,6 +472,32 @@ export class BotCollaboration {
       await this.process();
     });
   }
+  /**
+   * Replaces the Host's outcome offer at run time, for example when the Host gains or loses the backend of a confirmable
+   * action. It applies to Turns frozen after it; a frozen schema never changes. A confirmed card claims its run deadline
+   * from the current offer, so a card whose action the new offer lacks fails with no start. An offer that `outcomeOffer`
+   * or the outcome schema refuses throws and changes nothing.
+   */
+  setOffer(offer: OutcomeOffer): Promise<void> {
+    return this.exclusive(async () => {
+      this.offer = this.checkedOffer(offer);
+      await this.process();
+    });
+  }
+  /**
+   * Checks an offer as the outcome schema takes it: composed once, so a Host draft outside the protocol limits fails here
+   * and not at each Turn, and with watches, beside the `watch_*` branches at the Bot limit with every catalog source
+   * (ADR-059 D9).
+   */
+  private checkedOffer(offer: OutcomeOffer): CheckedOffer {
+    const checked = outcomeOffer(offer), models = Object.keys(this.models());
+    outcomeSchema(this.options.botId, stateOf({}), undefined, models, [], checked);
+    if (this.watch) {
+      outcomeSchema(this.options.botId, watchBudgetState(this.options.botId), undefined, models, [], checked,
+        { connection: 'connected', secrets: {}, catalog: this.watch.catalog });
+    }
+    return checked;
+  }
   snapshot(): CollaborationState { return stateOf(this.ledger.snapshot().application); }
   /**
    * Every K8 write of this Host, except the switch steps (#975). It refuses while the domain is exported, after the work,
@@ -507,7 +547,7 @@ export class BotCollaboration {
   }
   /**
    * ADR-057 D4a: closes a thread. Queued Turns are cancelled, a running Turn finishes and its new Turns are refused, pending
-   * cards expire, open questions close, the open batch is discarded and the delegations that the thread started are
+   * cards expire, a running card ends as cancelled and its start signal aborts (ADR-058 D4), open questions close, the open batch is discarded and the delegations that the thread started are
    * cancelled. `main` refuses with `main_thread`, a routine thread of an open routine with `routine_open`.
    */
   closeThread(threadId: string, ...by: PrincipalArg): Promise<void> {
@@ -1343,7 +1383,7 @@ export class BotCollaboration {
     const materialized = advanceRoomsAndTurns(s, state, this.now(), turn => syncTurnInLedger(this.ledger, s, rows, turn, { now: this.now(),
       models: Object.keys(this.models()), readOnlyToolsets: this.options.readOnlyToolsets ?? [], limits, historyMode: !!this.options.history,
       history: injected?.turns.get(turn.id), roomHistoryMode: !!this.options.roomHistory, roomHistory: injected?.rooms.get(turn.id), routines,
-      offer: this.offer, ...(watch ? { watch } : {}) }), (key, value) => project(s, key, value));
+      offer: this.offer, draftChoices: this.options.draftChoices, ...(watch ? { watch } : {}) }), (key, value) => project(s, key, value));
     // After the Turns of this pass, so a dream queues behind them.
     const dreamed = syncDreams(s, { tenant: this.ledger.tenant, policy: this.dreaming, models: this.models(), instructionMaxBytes: this.instructionMaxBytes,
       now: this.now(), refused: botId => botDeviceRefusal(state, botId) !== undefined, history: injected?.dreams, historyMode: !!this.options.history });
@@ -1370,25 +1410,74 @@ export class BotCollaboration {
       });
     }
   }
-  private async callConnector(card: CollaborationState['cards'][string]): Promise<unknown> {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        const error = new Error(CONNECTOR_OUTCOME_UNKNOWN);
-        controller.abort(error);
-        reject(error);
-      }, this.connectorTimeoutMs);
-    });
-    try {
-      return await Promise.race([
-        Promise.resolve().then(() => this.options.connector(card.id, card.action.action, card.action.draft, controller.signal)),
-        deadline,
-      ]);
-    } finally { clearTimeout(timer); }
+  /**
+   * The card step of a pass (ADR-058 D4). It drops the runs whose card has its outcome, aborting the ones that ended unknown
+   * (deadline or cancel), claims the due cards in one transaction, and starts each claimed card without awaiting it.
+   */
+  private flushCards(): void {
+    this.reapRuns();
+    const starts = claimCardRuns(this.ledger, this.offer, this.now(), id => this.runs.has(id));
+    for (const card of starts) this.startCard(card);
   }
-  private async flushCards(): Promise<void> {
-    await callCardsInLedger(this.ledger, card => this.callConnector(card), (s, card) => settleWatchCardInLedger(s, card, this.now()));
+  private reapRuns(): void {
+    const cards = this.snapshot().cards;
+    for (const [id, controller] of this.runs) {
+      const card = cards[id];
+      if (card && cardRunning(card)) continue;
+      this.runs.delete(id);
+      if (!card || card.runEnd) controller.abort(new Error(CONNECTOR_OUTCOME_UNKNOWN));
+    }
+  }
+  private startCard(card: CardStart): void {
+    const controller = new AbortController();
+    this.runs.set(card.id, controller);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<'late'>(resolve => { timer = setTimeout(() => resolve('late'), this.connectorStartTimeoutMs); });
+    void Promise.race([Promise.resolve().then(() => this.options.connector.start(card, controller.signal)), late]).then(
+      value => value === 'late' ? { end: 'start_timeout' as const } : undefined, (error: unknown) => ({ error })).then(failure => {
+      clearTimeout(timer);
+      if (!failure || this.closed) return;
+      return this.exclusive(async () => {
+        this.write(s => {
+          const row = stateOf(s.application).cards[card.id];
+          if (!row || !cardRunning(row)) return;
+          if ('end' in failure) endCardRun(row, failure.end); else settleCardCall(row, { error: failure.error });
+        });
+        // The start timeout commits before the abort, so a settle that the abort triggers finds the run ended and is refused.
+        if ('end' in failure) controller.abort(new Error(CONNECTOR_OUTCOME_UNKNOWN));
+        await this.process();
+      });
+    }).catch(() => {});
+  }
+  /**
+   * Connector API (ADR-058 D4): the end of a card's effect. A running card commits its result or error in one write
+   * transaction, and the pass adds its `action_result` Turn. A card that is not running refuses: an unknown or unstarted
+   * card, one that already has its outcome, or one whose run ended (deadline, cancel, restart, start timeout). A settle at
+   * or after the run deadline ends the card as `deadline` and refuses.
+   */
+  settleCard(cardId: string, outcome: CardSettle): Promise<CardSettleResult> {
+    return this.exclusive(async () => {
+      const result = this.write(s => {
+        const card = stateOf(s.application).cards[cardId], now = this.now(), settled = settleCardRun(card, outcome, now);
+        // ADR-059 D9: a watch card's success writes its watch row in the settle transaction.
+        if (settled.outcome === 'settled') settleWatchCardInLedger(s, card!, now);
+        return settled;
+      });
+      await this.process();
+      return result;
+    });
+  }
+  /**
+   * Owner API (ADR-058 D4). A running card ends with `CONNECTOR_OUTCOME_UNKNOWN` as `cancelled`, its start signal aborts, and
+   * a later `settleCard` refuses. A confirmed card that has not started fails with no start. Any other card throws.
+   */
+  async cancelCard(cardId: string, ...by: PrincipalArg): Promise<void> {
+    await this.exclusive(async () => {
+      this.ownerOnly(by, 'cancelCard', cardId);
+      this.commitKeyless({ kind: 'cancel_card', cardId });
+      this.reapRuns();
+      await this.process();
+    });
   }
   /**
    * ADR-059 D9: each `watch_create` and `watch_update` proposal runs its dry run on the Worker outside any transaction, then
@@ -1527,7 +1616,7 @@ export class BotCollaboration {
       await this.deliverCancels().catch(() => {});
       let materialized = await this.syncWithHistory();
       await this.refreshDevices();
-      await this.flushCards();
+      this.flushCards();
       await this.flushWatchChecks();
       materialized = await this.syncWithHistory() || materialized;
       await this.flushReplies();
@@ -1577,7 +1666,11 @@ export class BotCollaboration {
     this.write(s => observeDevices(s, stateOf(s.application), new Map(devices.map(d => [d.deviceId, d.connected])),
       (key, value) => project(s, key, value)));
   }
+  /** A running card stays running in the ledger; the next Host ends it as `restart`. Its start signal aborts here. */
   async close(): Promise<void> {
-    this.closed = true; clearTimeout(this.timer); await this.chain; clearTimeout(this.timer); await this.core.close();
+    this.closed = true; clearTimeout(this.timer); await this.chain; clearTimeout(this.timer);
+    for (const controller of this.runs.values()) controller.abort(new Error('Bot Host is closed'));
+    this.runs.clear();
+    await this.core.close();
   }
 }

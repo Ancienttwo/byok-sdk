@@ -153,6 +153,7 @@ export type ThreadStatusReason =
   | { kind: 'card'; cardId: string }
   | { kind: 'blocked'; turnId: string; reason: string }
   | { kind: 'running'; turnId: string }
+  | { kind: 'action'; cardId: string }
   | { kind: 'queued'; turnId: string; behind: QueueItem | null; ahead: number }
   | { kind: 'batch'; batchId: string; sealAt: number }
   | { kind: 'delegation'; delegationIds: string[] }
@@ -182,6 +183,8 @@ export interface ThreadFacts {
   batch?: { readonly id: string; readonly sealAt: number };
   /** The Turn of this thread that the Bot's writer is running now. */
   running?: string;
+  /** ADR-058 D4: confirmed cards of this thread whose external action has not ended, oldest first. */
+  actions: readonly string[];
   /** The items of the Bot's writer queue ahead of this thread's first queued Turn, nearest first. */
   ahead: readonly QueueItem[];
   /** A routine thread: its next run time. */
@@ -209,6 +212,7 @@ export function threadStatus(thread: Thread, facts: ThreadFacts): ThreadStatus {
   const blocked = facts.turns.find(turn => turn.status === 'blocked' && !turn.conclusion);
   if (blocked) return of('needs_you', { kind: 'blocked', turnId: blocked.id, reason: blocked.blockedReason ?? 'blocked' });
   if (facts.running !== undefined) return of('working', { kind: 'running', turnId: facts.running });
+  if (facts.actions.length) return of('working', { kind: 'action', cardId: facts.actions[0]! });
   const queued = facts.turns.find(turn => !turn.conclusion && turn.status !== 'blocked');
   if (queued) return of('waiting', { kind: 'queued', turnId: queued.id, behind: facts.ahead[0] ?? null, ahead: facts.ahead.length });
   if (facts.batch) return of('waiting', { kind: 'batch', batchId: facts.batch.id, sealAt: facts.batch.sealAt });

@@ -43,6 +43,22 @@ export interface RoomProfile {
   readonly announcement?: string;
 }
 
+/**
+ * One Bot resource (#2713): a linked folder or an uploaded file the Bot's file tools may reach. A folder is the owner's
+ * own directory at its canonical path; a file is the Host's copy in the Bot's files directory and is read-only.
+ */
+export interface BotResource {
+  readonly id: string;
+  readonly kind: 'folder' | 'file';
+  /** The folder's or the uploaded file's own name, for display. */
+  readonly name: string;
+  /** Canonical absolute path: the linked folder, or the Host's copy of the file. */
+  readonly path: string;
+  /** `write` lets the Bot edit a linked folder; a file is always `read`. */
+  readonly access: 'read' | 'write';
+  readonly added: number;
+}
+
 /** A room row: archived rooms included, for the UI. */
 export interface RoomRow extends RoomProfile {
   readonly archived: boolean;
@@ -172,4 +188,19 @@ export interface WidgetCaller {
   activeTurn(): (Pick<Turn, 'id' | 'botId' | 'source'> & { readonly threadId: string }) | undefined;
   /** K8's `inputRoot`: the Turn that an input committed. It can open a `k8.sqlite` transaction and wait for its lock. */
   inputRoot(actionId: string, threadId: string): string | undefined;
+}
+
+/** The card a screenshot belongs to: the Bot, the Turn that proposed the card, and the card (ADR-058 D8). */
+export interface EffectShotOwner {
+  readonly botId: string;
+  readonly turnId: string;
+  readonly cardId: string;
+}
+
+/** One canonical PNG the runner encoded (ADR-058 D8). The Host stores and serves the bytes and never decodes them. */
+export interface EffectShot {
+  readonly step: number;
+  readonly png: Uint8Array;
+  readonly width: number;
+  readonly height: number;
 }

@@ -1,6 +1,6 @@
-import { signal, Text, View } from "nsh";
+import { cleanup, effect, signal, Text, untracked, View, type InputRef } from "nsh";
 import { t } from "../../i18n.ts";
-import { hostReady, openNewThread } from "../../store.ts";
+import { consumeNewThreadRequest, hostReady, newThreadRequests, openNewThread } from "../../store.ts";
 import { Button, captionTextClass, cx, Input } from "../../ui/index.ts";
 import { createCommand } from "../conversation/command.ts";
 import { threadErrorText } from "./copy.ts";
@@ -11,10 +11,21 @@ const TITLE_MAX = 80;
 /**
  * New thread (DESIGN.md §23): the owner names a thread of the Bot, which K8 opens with no Turn (`thread.open`), and the
  * centre shows it, ready for the first message. A refusal (the Bot's open-thread limit, a title K8 refuses) shows here.
+ * New Thread… (`mod+t`, DESIGN.md §25) opens the form and puts the focus in its title.
  */
 export function NewThread(props: { botId: string; archived: boolean }) {
+  let field: InputRef | undefined;
+  cleanup(() => {
+    field = undefined;
+  });
   const editing = signal(false);
   const title = signal("");
+  effect(() => {
+    if (!consumeNewThreadRequest(newThreadRequests())) return;
+    // An open form keeps its title and takes the focus; a closed one opens, and its field focuses itself.
+    if (untracked(editing)) field?.focus();
+    else editing.set(true);
+  });
   const command = createCommand(threadErrorText);
   const trimmed = () => title().trim();
   const create = async () => {
@@ -45,6 +56,9 @@ export function NewThread(props: { botId: string; archived: boolean }) {
         <View class="gap-2">
           <Input
             testID="thread-new-title"
+            ref={(node) => {
+              field = node;
+            }}
             autoFocus
             maxLength={TITLE_MAX}
             placeholder={t("threads.newPlaceholder")}

@@ -4,7 +4,7 @@
  */
 import type { ProviderStatus } from '@byok-sdk/keys';
 import { askHostCommand, type CommandChild } from '../main/host-command.ts';
-import { CustodyError, type CustodyAnswer, type CustodyChange, type CustodyReceipt, type CustodyRequest } from './protocol.ts';
+import { CustodyError, type CustodyAnswer, type CustodyChange, type CustodyReceipt, type CustodyRequest, type CustodyStatusOf } from './protocol.ts';
 
 export const CUSTODY_DEADLINE_MS = 30_000;
 
@@ -13,15 +13,15 @@ export interface CustodyChild extends CommandChild {
   kill(signal: 'SIGKILL'): boolean;
 }
 
-/** Resolves to the committed profile's secret-free status; a refusal rejects with its code. */
-export async function submitToCustody(child: CommandChild, request: CustodyChange): Promise<ProviderStatus> {
+/** Resolves to the committed profile's or watch credential's secret-free status; a refusal rejects with its code. */
+export async function submitToCustody<C extends CustodyChange>(child: CommandChild, request: C): Promise<CustodyStatusOf<C>> {
   // The deadline ends only main's wait. The child keeps the configuration lock until its OS-store write has settled, so a
   // write still in flight cannot land after a later change commits; killing it would release the lock under that write.
   const answer = await askCustody(child, request, () => new CustodyError('custody_timeout',
     `Key storage did not answer within ${CUSTODY_DEADLINE_MS / 1000} seconds and is still working, perhaps waiting for a system unlock prompt; the change may still be saved, `
     + 'so reload stored providers before trying again. A provider shown with an unfinished key change needs its key entered again.'));
   if (!('status' in answer)) throw new CustodyError('custody_failed', 'Custody child answered a change with a list');
-  return answer.status;
+  return answer.status as CustodyStatusOf<C>;
 }
 
 /** Resolves to every stored profile's secret-free status, as the registry reports it; a refusal rejects with its code. */

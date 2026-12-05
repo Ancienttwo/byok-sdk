@@ -6,11 +6,13 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import { PassThrough } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { BotCollaboration } from '@byok-sdk/bot-collaboration';
 import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
 import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { requestDeviceAssertion, requestTaskAssertion } from '@byok-sdk/client/assertion-client';
+import * as client from '@byok-sdk/client';
 import { SkillRegistry, type DeviceCredentialBackend } from '@byok-sdk/client';
 import { fakeRuntimeAdapter, InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import { contentHash, skillPackContentHashInput } from '@byok-sdk/core';
@@ -36,7 +38,7 @@ let root: string;
 const options = (): HostCompositionOptions => ({
   productId: 'byok-desktop-test', productName: 'BYOK Desktop Test', releaseVersion: '0.0.1',
   storeDir: path.join(root, 'store'), hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(),
-  onChanged: () => {},
+  effectsRunner: { command: process.execPath, args: ['-e', '0'] }, onChanged: () => {},
 });
 const keysDb = () => path.join(root, 'home', 'host', 'keys.db');
 /**
@@ -56,6 +58,8 @@ const makeRoot = async () => {
 };
 
 const widgetServer = { command: process.execPath, args: ['-e', '0'] };
+/** A toolset server that exits at once, so the Host's ADR-058 D6 identification finds no name without waiting. */
+const exitingServer = { command: process.execPath, args: ['-e', '0'] };
 const SEEDED_AT = 1795910400000;
 /**
  * A Host store with two Bots and one retained exchange in the writer's `main`, and no K8 ledger beside it: what a
@@ -75,7 +79,7 @@ function seedStore(file: string, writerToolsets?: readonly string[]): void {
   } finally { store.close(); }
 }
 const toolsetsFile = (toolsets: Record<string, string>) => JSON.stringify({ schemaVersion: 1, toolsets: Object.fromEntries(
-  Object.entries(toolsets).map(([id, server]) => [id, { config: { mcpServers: { [server]: { command: process.execPath } } }, botAdmitted: true }])) });
+  Object.entries(toolsets).map(([id, server]) => [id, { config: { mcpServers: { [server]: exitingServer } }, botAdmitted: true }])) });
 const toolsetIds = (count: number) => Array.from({ length: count }, (_, index) => `t${String(index + 1).padStart(2, '0')}`);
 
 async function reviewSkillFolder(): Promise<string> {
@@ -380,7 +384,7 @@ describe('desktop Host composition', () => {
       expect(before.toolsets.map(({ id }) => id).sort()).toEqual(users);
       expect(live()).toEqual(users);
 
-      const server = (name: string) => ({ mcpServers: { [name]: { command: process.execPath } } });
+      const server = (name: string) => ({ mcpServers: { [name]: exitingServer } });
       const refused = { ok: false, code: 'mcp_toolset_reserved_server' };
       for (const [id, name] of [[WIDGET_TOOLSET_ID, 'free'], ['free', WIDGET_TOOLSET_ID]] as const) {
         await expect(handlers['settings.saveToolset']({ id, config: server(name), botAdmitted: true, expectedRevision: before.revision })).resolves.toMatchObject(refused);
@@ -427,6 +431,27 @@ describe('desktop Host composition', () => {
     expect(await hostFiles(path.dirname(file))).toEqual(before);
   });
 
+  it('stops before any write when the saved MCP registry holds an external-effect server (ADR-058 D6)', async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const config = options();
+    const file = mcpToolsetsFile(config.hostStorageRoot);
+    const fake = fileURLToPath(new URL('./settings/fixtures/fake-mcp-server.mjs', import.meta.url));
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, JSON.stringify({ schemaVersion: 1, toolsets: {
+      docs: { config: { mcpServers: { docs: { command: process.execPath, args: [fake, 'docs'] } } }, botAdmitted: true },
+      web: { config: { mcpServers: { web: { command: process.execPath, args: [fake, 'agent-browser'] } } }, botAdmitted: false },
+    } }));
+    const before = await hostFiles(path.dirname(file));
+    expect(await stoppedState(config)).toMatchObject({
+      state: 'stopped', storeRefused: false,
+      reason: `MCP toolset "web" server "web" is agent-browser. Bots use browser and desktop control only through confirmation cards: `
+        + `register it in Settings › External operations instead. Remove the toolset from ${file} to start the Host.`,
+    });
+    expect(await hostFiles(path.dirname(file))).toEqual(before);
+    await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('starts with 64 saved toolsets beside the reserved one, admits them all, refuses one more, and reports a file over the limit apart from a damaged one', { timeout: 60_000 }, async () => {
     await makeRoot();
     const config = { ...options(), widgetServer };
@@ -438,7 +463,7 @@ describe('desktop Host composition', () => {
       return JSON.stringify(saved);
     };
     const counts = (toolsets: readonly { botAdmitted: boolean }[]) => ({ saved: toolsets.length, admitted: toolsets.filter(({ botAdmitted }) => botAdmitted).length });
-    const server = (id: string) => ({ mcpServers: { [id]: { command: process.execPath } } });
+    const server = (id: string) => ({ mcpServers: { [id]: exitingServer } });
     const bytes = registry(64, true);
     await writeFile(file, bytes);
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([new ResultStubAdapter()]);
@@ -565,6 +590,46 @@ describe('desktop Host composition', () => {
     }
   });
 
+  it('restores each Bot\'s file scope from the store before the daemon starts (#2713)', { timeout: 60_000 }, async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const config = options();
+    const notes = path.join(root, 'notes');
+    await mkdir(notes);
+    await mkdir(path.join(config.hostStorageRoot, 'host'), { recursive: true });
+    const file = path.join(config.hostStorageRoot, 'host', 'store.sqlite');
+    seedStore(file);
+    const seeded = HostStore.open(file);
+    try {
+      seeded.addResource('writer', { id: 'r1', kind: 'folder', name: 'notes', path: notes, access: 'write' });
+    } finally { seeded.close(); }
+    const order: string[] = [];
+    const create = client.createDaemonWithAdapters;
+    const daemons = vi.spyOn(client, 'createDaemonWithAdapters').mockImplementation((...args) => {
+      const daemon = create(...args);
+      const setScope = daemon.setAgentFileScope, start = daemon.start;
+      daemon.setAgentFileScope = (agentId, scope) => {
+        order.push(`scope:${agentId}:${JSON.stringify(scope)}`);
+        setScope(agentId, scope);
+      };
+      daemon.start = (...startArgs) => {
+        order.push('start');
+        return start(...startArgs);
+      };
+      return daemon;
+    });
+    try {
+      const host = await composeHost(config);
+      await host.close();
+    } finally {
+      daemons.mockRestore();
+    }
+    expect(order).toEqual([
+      `scope:writer:${JSON.stringify({ mode: 'workspaces', roots: [{ id: 'r1', path: notes, access: 'write' }] })}`,
+      'start',
+    ]);
+  });
+
   it('opens a store whose Bot has 16 user toolsets, and sends its Turn with 17 IDs', { timeout: 60_000 }, async () => {
     await makeRoot();
     const config = { ...options(), widgetServer };
@@ -601,7 +666,7 @@ describe('desktop Host composition', () => {
       adapters.mockRestore();
       input.mockRestore();
     }
-    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(8);
+    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(10);
   });
 
   it('reopens a retained transcript and carries only the selected Bot toolsets into frozen executions', { timeout: 60_000 }, async () => {
@@ -631,9 +696,9 @@ describe('desktop Host composition', () => {
       expect(readSqliteFileUnchanged(file, db => ({
         schema: db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value,
         bots: db.prepare(`SELECT toolsets, skills FROM bots ORDER BY id`).all(),
-      }))).toEqual({ schema: 8, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
+      }))).toEqual({ schema: 10, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
 
-      const toolset = { mcpServers: { docs: { command: process.execPath } } };
+      const toolset = { mcpServers: { docs: exitingServer } };
       const empty = await first['settings.toolsets'](undefined);
       const saved = await first['settings.saveToolset']({ id: 'docs', config: toolset, botAdmitted: true, expectedRevision: empty.revision });
       if (!saved.ok) throw new Error(saved.message);
@@ -643,7 +708,7 @@ describe('desktop Host composition', () => {
         .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_revision_conflict' });
       await expect(first['bot.save']({ ...writer, toolsets: ['copy', 'docs'], toolsetsRevision: duplicate.registry.revision }))
         .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_server_name_collision' });
-      const copy = { mcpServers: { backup: { command: process.execPath } } };
+      const copy = { mcpServers: { backup: exitingServer } };
       const separated = await first['settings.saveToolset']({ id: 'copy', config: copy, expectedRevision: duplicate.registry.revision });
       if (!separated.ok) throw new Error(separated.message);
       const toolsetsRevision = separated.registry.revision;
@@ -745,7 +810,7 @@ describe('desktop Host composition', () => {
       expect(view.bots.find(bot => bot.id === writer.id)).toMatchObject(writer);
       transcript = view.thread!.items;
       expect(transcript).toMatchObject([{ kind: 'input', text: 'A question from the seeded transcript.' }, { kind: 'reply', text: 'An answer from the seeded transcript.' }]);
-      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(8);
+      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(10);
       const { revision } = await first.client.call('settings.skills', undefined);
       const added = await first.client.call('settings.addSkillFolder', { id: 'review', path: folder, expectedRevision: revision });
       if (!added.ok) throw new Error(added.message);

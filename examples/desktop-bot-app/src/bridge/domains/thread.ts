@@ -35,6 +35,11 @@ export interface ThreadMethods {
     result: { turnId: string };
   };
   'thread.cancel': { params: { turnId: string }; result: TurnCancelResult };
+  /**
+   * The owner cancels a confirmed card (ADR-058 D4): a running card's run is aborted and the card ends with an unknown
+   * outcome, and a card whose connector has not started fails with nothing run. Any other card is refused.
+   */
+  'thread.cancelCard': { params: { cardId: string }; result: null };
   /** Answers a question or submits a widget action; the item names its thread. */
   'thread.act': {
     params: { botId: string; itemKey: string; action: string; actionKey: string; values: Json };
@@ -55,7 +60,7 @@ export interface ThreadMethods {
 
 export const THREAD_DOMAIN = {
   renderer: ['thread.send', 'thread.clear', 'thread.open', 'thread.close', 'thread.reopen', 'thread.markViewed', 'thread.forward', 'thread.cancel',
-    'thread.act', 'thread.report', 'thread.retryReportBlock'],
+    'thread.cancelCard', 'thread.act', 'thread.report', 'thread.retryReportBlock'],
   main: [],
   shellToHost: [],
 } as const satisfies BridgeDomain<ThreadMethods>;

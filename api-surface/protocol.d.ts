@@ -586,6 +586,7 @@
 //   REPORT_LAYOUT_SCHEMA_VERSION -> dist/report-layout.d.ts
 //   REPORT_LIMITS -> dist/report-layout.d.ts
 //   REPORT_RETRY_RULES -> dist/report-layout.d.ts
+//   REPORT_SCHEMA_PROBLEMS -> dist/report-layout.d.ts
 //   REPORT_SPEC_RULES -> dist/report-layout.d.ts
 //   ReportBlockAttempt -> dist/report-layout.d.ts
 //   ReportBlockRecord -> dist/report-layout.d.ts
@@ -604,6 +605,8 @@
 //   ReportPayload -> dist/report-layout.d.ts
 //   ReportResult -> dist/report-layout.d.ts
 //   ReportRetryRule -> dist/report-layout.d.ts
+//   ReportSchemaIssue -> dist/report-layout.d.ts
+//   ReportSchemaProblem -> dist/report-layout.d.ts
 //   ReportSpecRule -> dist/report-layout.d.ts
 //   ReportTokenUnit -> dist/report-layout-numbers.d.ts
 //   ReportValidationHooks -> dist/report-layout.d.ts
@@ -685,6 +688,8 @@
 //   WatchDryRunRequest -> dist/watch.d.ts
 //   WatchDryRunResult -> dist/watch.d.ts
 //   WatchEvery -> dist/watch.d.ts
+//   WatchGenerationRequest -> dist/watch.d.ts
+//   WatchGenerationState -> dist/watch.d.ts
 //   WatchHealth -> dist/watch.d.ts
 //   WatchInboxAck -> dist/watch.d.ts
 //   WatchInboxAckResult -> dist/watch.d.ts
@@ -711,6 +716,7 @@
 //   nextWatchCheck -> dist/watch.d.ts
 //   parseWatchDoorbell -> dist/watch.d.ts
 //   parseWatchDryRunResult -> dist/watch.d.ts
+//   parseWatchGenerationState -> dist/watch.d.ts
 //   parseWatchInboxAckResult -> dist/watch.d.ts
 //   parseWatchInboxPage -> dist/watch.d.ts
 //   parseWatchStatus -> dist/watch.d.ts
@@ -7697,10 +7703,21 @@ export declare const reportEnvelope: z.ZodObject<{
     }, z.core.$strict>>;
 }, z.core.$loose>;
 export type ReportEnvelope = z.infer<typeof reportEnvelope>;
+export declare const REPORT_SCHEMA_PROBLEMS: readonly ["missing", "unknown", "type", "value", "format", "too_small", "too_big"];
+export type ReportSchemaProblem = (typeof REPORT_SCHEMA_PROBLEMS)[number];
+export interface ReportSchemaIssue {
+    pointer: string;
+    problem: ReportSchemaProblem;
+    expected?: string;
+}
 export type ReportLayoutError = {
     code: "REPORT_SPEC_INVALID";
+    rule: "schema";
+    issues: ReportSchemaIssue[];
+} | {
+    code: "REPORT_SPEC_INVALID";
     field: string;
-    rule: ReportSpecRule;
+    rule: Exclude<ReportSpecRule, "schema">;
 } | {
     code: "REPORT_NARRATIVE_UNSUPPORTED_NUMBER";
     field: string;
@@ -8271,6 +8288,8 @@ export declare const WATCH_ROUTES: Readonly<{
     dryRun: "/v1/dry-run";
     doorbell: "/v1/doorbell";
     watches: "/v1/watches";
+    seal: "/v1/generation/seal";
+    resume: "/v1/generation/resume";
 }>;
 export declare const WATCH_CHECK_ERRORS: readonly ["source_http_error", "source_timeout", "source_too_large", "source_not_json", "source_not_number", "secret_missing", "source_failed"];
 export type WatchCheckError = (typeof WATCH_CHECK_ERRORS)[number];
@@ -8351,6 +8370,15 @@ export interface WatchAdminPut {
     readonly state: WatchRunState;
 }
 export type WatchAdminPutResult = WatchRunStatus;
+export interface WatchGenerationRequest {
+    readonly generation: number;
+}
+export interface WatchGenerationState {
+    readonly generation: number;
+    readonly sealed: boolean;
+    readonly latestSeq: number;
+    readonly pending: number;
+}
 export interface WatchRouteError {
     readonly error: WatchRouteErrorCode;
     readonly message: string;
@@ -8365,6 +8393,7 @@ export declare function isWatchId(value: unknown): value is string;
 export declare function parseWatchInboxPage(value: unknown, after: number): WatchInboxPage;
 export declare function parseWatchInboxAckResult(value: unknown): WatchInboxAckResult;
 export declare function parseWatchDoorbell(value: unknown): WatchDoorbell;
+export declare function parseWatchGenerationState(value: unknown): WatchGenerationState;
 export declare function parseWatchStatus(value: unknown): WatchStatus;
 export declare function parseWatchDryRunResult(value: unknown): WatchDryRunResult;
 // ==== @byok-sdk/protocol dist/wire-additions.d.ts ====

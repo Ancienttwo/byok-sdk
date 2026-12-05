@@ -10,6 +10,10 @@ import type { ByokServer, DueWake } from '@byok-sdk/server';
 import { joinHandlers, type MethodHandlers, type MethodTable } from '../bridge/domain.ts';
 import { MAIN_METHODS, type HostMethods, type MainMethod } from '../bridge/protocol.ts';
 import { createActivityDomain } from './activity/domain.ts';
+import { createEffectsDomain } from './effects/domain.ts';
+import { createWatchDomain } from './watch/domain.ts';
+import type { WatchService } from './watch/service.ts';
+import type { EffectsService } from './effects/service.ts';
 import { createK8Domain } from './k8/domain.ts';
 import { ProviderProfiles } from './keys/catalog.ts';
 import { createKeysDomain } from './keys/domain.ts';
@@ -49,6 +53,10 @@ export interface HostContext {
   readonly profiles: ProviderProfiles;
   readonly mcpToolsets: McpToolsetsController;
   readonly skills: SkillsController;
+  /** The external operations (ADR-058): the k8 domain binds K8 and the store to them, the effects domain serves their views. */
+  readonly effects: EffectsService;
+  /** Watches (ADR-059), when this build ships a watch Worker template: the k8 domain binds K8 to them, the watch domain serves them. */
+  readonly watches?: WatchService;
   /** The k8 domain binds each task's Bot and Turn, the activity domain the tasks' pending approvals. */
   readonly tasks: TaskLinks;
 }
@@ -99,6 +107,8 @@ export async function composeDomains(host: Omit<HostContext, 'profiles' | 'tasks
       await open(createActivityDomain),
       await open(createSettingsDomain),
       await open(createKeysDomain),
+      await open(createEffectsDomain),
+      await open(createWatchDomain),
     );
     const misplaced = MAIN_METHODS.find(name => Object.hasOwn(handlers, name));
     if (misplaced) throw new Error(`Bridge method ${misplaced} is answered by main, not the Host`);

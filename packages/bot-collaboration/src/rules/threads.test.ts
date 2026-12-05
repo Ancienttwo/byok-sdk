@@ -182,7 +182,7 @@ it('D7: openThread only creates the thread, idempotently by requestId; the first
 });
 
 const OPEN = { id: 't', botId: 'main', title: 'T', origin: 'owner', state: 'open', createdAt: 0 } as const;
-const facts = (fields: Partial<ThreadFacts> = {}): ThreadFacts => ({ turns: [], questions: [], cards: [], delegations: [], ahead: [], ...fields });
+const facts = (fields: Partial<ThreadFacts> = {}): ThreadFacts => ({ turns: [], questions: [], cards: [], actions: [], delegations: [], ahead: [], ...fields });
 const queuedTurn = { id: 'q', status: 'queued' }, endedTurn = { id: 'e', status: 'succeeded', conclusion: 'succeeded', endSeq: 4, statusNote: 'Waiting on quotes' };
 /** D6 vectors: one row per status and reason, and the priority between them. */
 const STATUS_VECTORS: Array<[string, typeof OPEN | { state: 'closed'; closedAt: number }, ThreadFacts, Omit<ThreadStatus, 'threadId'>]> = [
@@ -192,6 +192,8 @@ const STATUS_VECTORS: Array<[string, typeof OPEN | { state: 'closed'; closedAt: 
   ['a blocked Turn needs the owner', OPEN, facts({ turns: [{ id: 'b', status: 'blocked', blockedReason: 'device_offline' }] }),
     { status: 'needs_you', reason: { kind: 'blocked', turnId: 'b', reason: 'device_offline' } }],
   ['a running Turn is working', OPEN, facts({ turns: [queuedTurn], running: 'r' }), { status: 'working', reason: { kind: 'running', turnId: 'r' } }],
+  ['a running card is working (ADR-058 D4)', OPEN, facts({ turns: [endedTurn], actions: ['c2'], delegations: ['d1'] }), { status: 'working', reason: { kind: 'action', cardId: 'c2' } }],
+  ['a pending card needs the owner before a running card', OPEN, facts({ cards: ['c1'], actions: ['c2'] }), { status: 'needs_you', reason: { kind: 'card', cardId: 'c1' } }],
   ['a queued Turn waits behind the nearest queue item', OPEN, facts({ turns: [queuedTurn], ahead: [{ kind: 'turn', id: 'x', threadId: 'other' }, { kind: 'dream', id: 'd' }] }),
     { status: 'waiting', reason: { kind: 'queued', turnId: 'q', behind: { kind: 'turn', id: 'x', threadId: 'other' }, ahead: 2 } }],
   ['a queued Turn first in the queue waits behind nothing', OPEN, facts({ turns: [queuedTurn] }),

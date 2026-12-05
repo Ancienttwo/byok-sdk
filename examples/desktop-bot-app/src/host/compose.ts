@@ -10,14 +10,25 @@ import { createBotPersonaProjection } from '@byok-sdk/bot-collaboration';
 import { createByokServer, listenLoopback, type LoopbackPortStore } from '@byok-sdk/server';
 import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
+import type { RunnerCommand } from './effects/runner-process.ts';
+import { EffectsService } from './effects/service.ts';
+import { EffectsSettingsDamagedError, effectsSettingsFile, effectsSettingsStore } from './effects/settings.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
+import { restoreBotFileScopes } from './resources/service.ts';
 import { defaultReportExtensions } from './reports/defaults.ts';
 import type { ReportExtensionsFactory } from './reports/extensions.ts';
 import { McpToolsetsController, reservedToolsetConflict } from './settings/domain.ts';
+import { externalEffectRefusal } from './settings/mcp-identify.ts';
 import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore } from './settings/mcp-store.ts';
 import { DAMAGED_SKILLS_MESSAGE, readSkillsLibrary, SkillsController } from './settings/skills-controller.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
+import { HostStore } from './store/store.ts';
+import type { WatchTemplate } from '@byok-sdk/watch-worker/custody';
+import { WATCH_CATALOG } from '../watch/sources.ts';
+import { WatchBindingDamagedError, watchBindingFile, watchBindingStore } from './watch/binding.ts';
+import { custodyProcess, type CustodyCommand } from './watch/custody-process.ts';
+import { WatchService } from './watch/service.ts';
 import { WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand } from './widgets/protocol.ts';
 import { lateWidgetRoute } from './widgets/service.ts';
 
@@ -39,6 +50,13 @@ export interface HostCompositionOptions {
    * widget route does not exist.
    */
   readonly widgetServer?: WidgetServerCommand;
+  /** How to start the external-operations runner (ADR-058 D5): this Host's executable under `byok-effects-runner`. */
+  readonly effectsRunner: RunnerCommand;
+  /**
+   * The watch Worker template this Host ships (ADR-059 D5) and how to start the `byok-cloudflare-custody` role (ADR-058
+   * D5). Omitted, the Host has no watches: K8 gets no watch section or branch, and Activity shows none.
+   */
+  readonly watches?: { readonly template: WatchTemplate; readonly custody: CustodyCommand };
   /**
    * The four report extension points (ADR-056 D12): block registry, number evidence, forbidden terms and storage
    * outlet. Omitted, the public app's defaults (`reports/defaults.ts`). A custom build replaces them here and changes no
@@ -129,6 +147,23 @@ function filePortStore(file: string): LoopbackPortStore {
 
 type ServerOptions = Parameters<typeof createByokServer>[0];
 
+/** The Host's watches over the binding record it keeps. A damaged record does not stop the Host: Activity shows it and a disconnect clears it. */
+async function watchService(watches: NonNullable<HostCompositionOptions['watches']>, hostStorageRoot: string, changed: () => void): Promise<WatchService> {
+  const store = watchBindingStore(watchBindingFile(hostStorageRoot));
+  let binding = null;
+  let damaged: WatchBindingDamagedError | undefined;
+  try {
+    binding = await store.read();
+  } catch (error) {
+    if (!(error instanceof WatchBindingDamagedError)) throw error;
+    damaged = error;
+  }
+  return WatchService.create({
+    store, binding, template: watches.template, catalog: WATCH_CATALOG, custody: custodyProcess(watches.custody), changed,
+    ...(damaged ? { damaged: damaged.message } : {}),
+  });
+}
+
 /**
  * The embedded server's wake and Agent message consumers, bound later. The server delivers wakes from its creation (a
  * wake left due by the last run, at once) and Agent messages once the daemon runs, both before the k8 domain binds its
@@ -194,6 +229,9 @@ function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'p
     // K8 projects each Bot's persona into its Agent home; without it no Bot becomes ready.
     agentHome: { hostStorageRoot: options.hostStorageRoot, projection: createBotPersonaProjection() },
     agentEgress: { policy: AGENT_EGRESS_POLICY },
+    // Bots run `all` unless they have resources (#2713): then their file scope runs them `auto`, where every MCP call
+    // asks first. The Host's own widget toolset is trusted, so it never asks.
+    toolAuthorization: { default: 'all', rules: { allowWithoutAsking: [{ id: 'desktop-widgets', match: { mcpServer: WIDGET_TOOLSET_ID } }] } },
     deviceAssertion: { audiences: [WIDGET_TOOLSET_AUDIENCE] },
     localAgentRelease: { version: options.releaseVersion },
     ...hosting?.daemon,
@@ -236,12 +274,23 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       throw new HostStoppedError(`MCP toolset ${JSON.stringify(conflict)} in ${toolsetStore.file} uses an id or a server name that this app reserves`);
     }
   }
+  // The Host starts only with a registry it would admit today (ADR-058 D6): one rule for a saved file and a new save.
+  const externalEffect = await externalEffectRefusal(toolsets.toolsets);
+  if (externalEffect) {
+    throw new HostStoppedError(`${externalEffect.message} Remove the toolset from ${toolsetStore.file} to start the Host.`, { cause: externalEffect });
+  }
   const skillStore = skillsStore(skillsFile(options.hostStorageRoot));
   const library = await readSkillsLibrary(skillStore).catch((error: unknown) => {
     if (error instanceof SkillsDamagedError) throw new HostStoppedError(DAMAGED_SKILLS_MESSAGE, { cause: error });
     throw error;
   });
+  const effectsStore = effectsSettingsStore(effectsSettingsFile(options.hostStorageRoot));
+  const effectsSettings = await effectsStore.read().catch((error: unknown) => {
+    if (error instanceof EffectsSettingsDamagedError) throw new HostStoppedError(error.message, { cause: error });
+    throw error;
+  });
   await mkdir(hostDir, { recursive: true, mode: 0o700 });
+  const watches = options.watches && await watchService(options.watches, options.hostStorageRoot, options.onChanged);
 
   const widgets = options.widgetServer && lateWidgetRoute();
   const late = lateServerConsumers();
@@ -321,6 +370,13 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, options.onChanged,
       Object.keys(daemonConfig.hostReservedToolsets ?? {}));
     const skills = new SkillsController(started, skillStore, library, options.onChanged);
+    // #2713: Bot file scopes live in daemon memory; restore them before the daemon admits or resumes any Turn.
+    const hostStore = HostStore.open(path.join(hostDir, 'store.sqlite'));
+    try {
+      restoreBotFileScopes(hostStore, started, options.hostStorageRoot);
+    } finally {
+      hostStore.close();
+    }
     await started.pairEmbedded(server);
     await started.start();
     domains = await composeDomains({
@@ -329,6 +385,11 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       ...(widgets ? { widgets } : {}),
       reportExtensions: options.reportExtensions ?? defaultReportExtensions,
       mcpToolsets, skills,
+      effects: new EffectsService({
+        hostStorageRoot: options.hostStorageRoot, runner: options.effectsRunner, store: effectsStore, settings: effectsSettings,
+        changed: options.onChanged,
+      }),
+      ...(watches ? { watches } : {}),
       changed: options.onChanged,
     });
     return { daemon: started, domains, close };

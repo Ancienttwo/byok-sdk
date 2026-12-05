@@ -41,13 +41,26 @@
  *   https://developers.cloudflare.com/workers/authorization/workers/
  * - User API tokens page: https://developers.cloudflare.com/fundamentals/api/get-started/create-token/
  */
-import { isWatchId, isWatchSecretName, WATCH_DIGEST, WATCH_RESERVED_SECRET_PREFIX, WATCH_ROUTES, type WatchAdminPut, type WatchRunState } from '@byok-sdk/protocol/watch';
+import {
+  isWatchId,
+  isWatchSecretName,
+  parseWatchGenerationState,
+  WATCH_DIGEST,
+  WATCH_RESERVED_SECRET_PREFIX,
+  WATCH_ROUTES,
+  WatchWireError,
+  type WatchAdminPut,
+  type WatchGenerationState,
+  type WatchRunState,
+} from '@byok-sdk/protocol/watch';
 import { WATCH_SECRETS, watchScriptName } from './env.js';
 import { cloudflareCall, cloudflareRequest, scriptUploadForm, type CloudflareCall } from './custody/cloudflare-api.js';
 import { scrub, WatchCustodyError } from './custody/errors.js';
 import { KEY_SHAPE, randomKey, sha256Hex, workerOrigin } from './host/keys.js';
 
 export { WatchCustodyError, type CloudflareErrorDetail, type WatchCustodyErrorCode } from './custody/errors.js';
+/** The script name a binding id deploys as: the name the owner finds in the dashboard. */
+export { watchScriptName } from './env.js';
 
 /** Lowercase hex SHA-256 of the template bytes: the `templateDigest` a Host ships and `/v1/status` reports (ADR-059 D5). */
 export function watchTemplateDigest(bytes: Uint8Array): Promise<string> {
@@ -111,11 +124,17 @@ function digestOf(value: string, what: string): string {
  * migration (`new_sqlite_classes: [WatchHub]`), the vars (binding id,
  * generation 1, template digest) and both secrets (the Host's inbox key hash
  * and the hash of an admin key generated here), so the Worker never runs
- * without its credentials. Then it enables the workers.dev route and resolves
- * the URL.
+ * without its credentials. It reads the account's workers.dev subdomain first,
+ * then uploads, then enables the workers.dev route.
  *
  * `bindingId` must be fresh: a reconnect is a new binding and a new generation
  * (ADR-059 D5), and the upload of an existing script fails on its migration tag.
+ *
+ * Any other error means nothing was created: it came before the upload, or
+ * Cloudflare refused the upload with a 4xx. A failure whose upload may have
+ * landed (no answer, a 5xx, an unreadable 2xx, or any step after it) is
+ * `connect_incomplete`, naming the script, so the caller keeps the binding id
+ * for the owner to find that Worker.
  *
  * The returned `adminKey` stays in the role, which stores it in the OS
  * credential store; it is never forwarded. After this resolves, the role
@@ -134,14 +153,33 @@ export async function connectWatchWorker(
   const adminKeyHash = await sha256Hex(adminKey);
   const templateDigest = await watchTemplateDigest(template.bytes);
   const generation = 1;
-  await cloudflareRequest(call, 'PUT', `/workers/scripts/${scriptName}`, scriptUploadForm({
+  // Read before the upload, so an account without a workers.dev subdomain is refused with nothing created.
+  const subdomain = await accountSubdomain(call);
+  const form = scriptUploadForm({
     bindingId: input.bindingId, generation, templateDigest, ...template,
     secrets: { [WATCH_SECRETS.inboxKeyHash]: inboxKeyHash, [WATCH_SECRETS.adminKeyHash]: adminKeyHash },
-  }), [adminKey]);
-  const deployedAt = new Date().toISOString();
-  await cloudflareRequest(call, 'POST', `/workers/scripts/${scriptName}/subdomain`, { enabled: true, previews_enabled: false });
-  const url = `https://${scriptName}.${await accountSubdomain(call)}.workers.dev`;
-  return { receipt: { scriptName, url, templateDigest, generation, deployedAt }, adminKey };
+  });
+  try {
+    await cloudflareRequest(call, 'PUT', `/workers/scripts/${scriptName}`, form, [adminKey]);
+  } catch (error) {
+    if (error instanceof WatchCustodyError && error.status !== undefined && error.status >= 400 && error.status < 500) throw error;
+    throw incomplete(scriptName, error);
+  }
+  try {
+    const deployedAt = new Date().toISOString();
+    await cloudflareRequest(call, 'POST', `/workers/scripts/${scriptName}/subdomain`, { enabled: true, previews_enabled: false });
+    const url = `https://${scriptName}.${subdomain}.workers.dev`;
+    return { receipt: { scriptName, url, templateDigest, generation, deployedAt }, adminKey };
+  } catch (error) {
+    throw incomplete(scriptName, error);
+  }
+}
+
+function incomplete(scriptName: string, cause: unknown): WatchCustodyError {
+  const detail = cause instanceof WatchCustodyError ? cause : undefined;
+  return new WatchCustodyError('connect_incomplete',
+    `Worker ${scriptName} may exist in the account: ${detail ? `${detail.code}: ${detail.message}` : 'the connect stopped after its upload'}`,
+    { ...(detail?.status === undefined ? {} : { status: detail.status }), cloudflareErrors: detail?.cloudflareErrors ?? [] });
 }
 
 async function accountSubdomain(call: CloudflareCall): Promise<string> {
@@ -159,33 +197,92 @@ async function accountSubdomain(call: CloudflareCall): Promise<string> {
 }
 
 /**
- * `cloudflare_upgrade_template`, with the resident Editor token. Re-uploads the
- * template with the new `generation` and digest vars, no migration, and
- * `keep_bindings: ['secret_text']`, so the inbox and admin key hashes and every
- * data-source secret stay. The workers.dev route is a script setting the upload
- * does not touch, so the URL in the binding record stays valid.
+ * `cloudflare_upgrade_template`, with the resident Editor token and the admin
+ * key. It switches the Worker from `generation - 1` to `generation` only from a
+ * sealed, drained old generation (ADR-059 D5):
  *
- * The caller keeps ADR-059 D5's order; this function is only step 2's deploy:
- * 1. the Host drains the old inbox under `watch-inbox.v1` and acks it;
- * 2. the Host writes `generation = previous + 1` into its binding record and
- *    calls this — the new `WatchHub` instance is named by the new generation,
- *    so no DO state is migrated;
- * 3. the role rewrites every non-removed watch from the K8 ledger with
+ * 1. the role seals the old generation with {@link sealWatchGeneration}: it
+ *    starts no check and writes no hit, and the seal returns only after the
+ *    checks already in flight have committed;
+ * 2. the Host drains the old inbox under `watch-inbox.v1`, committing each page
+ *    to K8 before it acks it;
+ * 3. this function seals once more (idempotent) and refuses with
+ *    `generation_not_drained` while the old generation holds any unacked hit;
+ *    then it re-uploads the template with the new `generation` and digest
+ *    vars, no migration, and `keep_bindings: ['secret_text']`, so the inbox
+ *    and admin key hashes and every data-source secret stay. The workers.dev
+ *    route is a script setting the upload does not touch;
+ * 4. on its receipt the Host writes `generation` into its binding record, the
+ *    role rewrites every non-removed watch from the K8 ledger with
  *    {@link writeWatch}, and the Host starts a new inbox reader whose cursor is 0.
+ *
+ * Retry and recovery. When the Worker already serves `generation`, an earlier
+ * attempt's upload landed although its answer was lost: the upload is sent
+ * again, which changes no Durable Object state. When the upload fails, the
+ * Worker still serves the sealed old generation with nothing lost: retry this
+ * function, or give up and {@link resumeWatchGeneration} the old generation.
  */
 export async function upgradeWatchTemplate(
   access: CloudflareAccess,
+  worker: WatchWorkerAdmin,
   input: { bindingId: string; template: WatchTemplate; generation: number },
 ): Promise<WatchDeployReceipt> {
   const call = cloudflareCall(access);
   const scriptName = scriptOf(input.bindingId);
   const template = templateOf(input.template);
   if (!Number.isSafeInteger(input.generation) || input.generation < 2) throw new WatchCustodyError('input_invalid', 'an upgrade generation is an integer of at least 2');
+  const previous = input.generation - 1;
+  const state = await generationRequest(worker, 'seal', previous);
+  if (state.generation === previous) {
+    if (!state.sealed || state.pending > 0) {
+      throw new WatchCustodyError('generation_not_drained', `generation ${previous} still holds ${state.pending} unacknowledged hits through seq ${state.latestSeq}; the Host drains and acks them first`);
+    }
+  } else if (state.generation !== input.generation) {
+    throw new WatchCustodyError('generation_mismatch', `the Worker serves generation ${state.generation}, not ${previous} or ${input.generation}`);
+  }
   const templateDigest = await watchTemplateDigest(template.bytes);
   await cloudflareRequest(call, 'PUT', `/workers/scripts/${scriptName}`, scriptUploadForm({
     bindingId: input.bindingId, generation: input.generation, templateDigest, ...template,
   }));
   return { scriptName, templateDigest, generation: input.generation, deployedAt: new Date().toISOString() };
+}
+
+/**
+ * `POST /v1/generation/seal`: the handoff's first step (ADR-059 D5). The
+ * generation starts no check and writes no hit; the answer comes after the
+ * checks in flight committed, so its `latestSeq` is final and the Host's next
+ * drain is the last. Idempotent. `generation_mismatch` when the Worker serves
+ * another generation, which is then left as it is.
+ */
+export async function sealWatchGeneration(worker: WatchWorkerAdmin, input: { generation: number }): Promise<WatchGenerationState> {
+  return expectGeneration(await generationRequest(worker, 'seal', input.generation), input.generation);
+}
+
+/**
+ * `POST /v1/generation/resume`: undoes a seal when the switch is abandoned
+ * (ADR-059 D5); the generation checks again from its watches' due times.
+ * Idempotent. `generation_mismatch` when the Worker serves another generation:
+ * an upload the caller thought failed has landed, and the upgrade is finished
+ * with {@link upgradeWatchTemplate} instead.
+ */
+export async function resumeWatchGeneration(worker: WatchWorkerAdmin, input: { generation: number }): Promise<WatchGenerationState> {
+  return expectGeneration(await generationRequest(worker, 'resume', input.generation), input.generation);
+}
+
+function expectGeneration(state: WatchGenerationState, generation: number): WatchGenerationState {
+  if (state.generation !== generation) throw new WatchCustodyError('generation_mismatch', `the Worker serves generation ${state.generation}, not ${generation}`);
+  return state;
+}
+
+async function generationRequest(worker: WatchWorkerAdmin, route: 'seal' | 'resume', generation: number): Promise<WatchGenerationState> {
+  if (!Number.isSafeInteger(generation) || generation < 1) throw new WatchCustodyError('input_invalid', 'generation must be a positive integer');
+  const body = await adminRequest(worker, 'POST', WATCH_ROUTES[route], { generation });
+  try {
+    return parseWatchGenerationState(body);
+  } catch (error) {
+    if (error instanceof WatchWireError) throw new WatchCustodyError('worker_route_error', `POST ${WATCH_ROUTES[route]} answered a malformed generation state`);
+    throw error;
+  }
 }
 
 /**
@@ -272,33 +369,38 @@ export interface WatchWorkerAdmin {
 export async function writeWatch(worker: WatchWorkerAdmin, watchId: string, put: WatchAdminPut): Promise<{ watchId: string; version: number; state: WatchRunState }> {
   if (!Number.isSafeInteger(put.version) || put.version < 1) throw new WatchCustodyError('input_invalid', 'version must be a positive integer');
   if (put.state !== 'active' && put.state !== 'paused') throw new WatchCustodyError('input_invalid', 'state must be active or paused');
-  await adminRequest(worker, 'PUT', watchId, { version: put.version, config: put.config, state: put.state });
+  await adminRequest(worker, 'PUT', watchPath(watchId), { version: put.version, config: put.config, state: put.state });
   return { watchId, version: put.version, state: put.state };
 }
 
 /** `DELETE /v1/watches/<watchId>`. */
 export async function removeWatch(worker: WatchWorkerAdmin, watchId: string): Promise<{ watchId: string; removed: true }> {
-  await adminRequest(worker, 'DELETE', watchId, undefined);
+  await adminRequest(worker, 'DELETE', watchPath(watchId), undefined);
   return { watchId, removed: true };
 }
 
-async function adminRequest(worker: WatchWorkerAdmin, method: 'PUT' | 'DELETE', watchId: string, body: unknown): Promise<void> {
+function watchPath(watchId: string): string {
+  if (!isWatchId(watchId)) throw new WatchCustodyError('input_invalid', 'watchId is malformed');
+  return `${WATCH_ROUTES.watches}/${watchId}`;
+}
+
+/** One admin-key request; the parsed JSON body of a 2xx answer, undefined when it has none. */
+async function adminRequest(worker: WatchWorkerAdmin, method: 'PUT' | 'DELETE' | 'POST', path: string, body: unknown): Promise<unknown> {
   let origin: string;
   try { origin = workerOrigin(worker.url); } catch (error) { throw new WatchCustodyError('input_invalid', (error as Error).message); }
   if (!KEY_SHAPE.test(worker.adminKey)) throw new WatchCustodyError('input_invalid', 'admin key must be 43 base64url characters');
-  if (!isWatchId(watchId)) throw new WatchCustodyError('input_invalid', 'watchId is malformed');
-  const route = `${method} ${WATCH_ROUTES.watches}/${watchId}`;
+  const route = `${method} ${path}`;
   const headers: Record<string, string> = { authorization: `Bearer ${worker.adminKey}`, accept: 'application/json' };
   if (body !== undefined) headers['content-type'] = 'application/json';
   let response: Response;
   try {
-    response = await (worker.fetch ?? globalThis.fetch)(`${origin}${WATCH_ROUTES.watches}/${watchId}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    response = await (worker.fetch ?? globalThis.fetch)(`${origin}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
     throw new WatchCustodyError('worker_unreachable', `${route} is unreachable`);
   }
-  if (response.ok) return;
   let json: unknown;
   try { json = await response.json(); } catch { json = undefined; }
+  if (response.ok) return json;
   const v = typeof json === 'object' && json !== null ? json as Record<string, unknown> : {};
   const routeError = typeof v.error === 'string' && /^[a-z_]{1,64}$/.test(v.error) ? v.error : undefined;
   const message = typeof v.message === 'string' ? scrub(v.message, [worker.adminKey]) : '';

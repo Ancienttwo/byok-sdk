@@ -90,7 +90,7 @@ it('D7: the hit request holds only confirmed config, catalog text and numbers, w
 });
 
 it('D9: K8 owns the watch branch names and the watch guidance; the longest prompt bounds the instruction minimum', () => {
-  expect(() => outcomeOffer({ confirmable: [{ action: 'watch_create', draft: { type: 'object' } }] })).toThrow("K8's own watch branch");
+  expect(() => outcomeOffer({ confirmable: [{ action: 'watch_create', draft: { type: 'object' }, runDeadlineMs: 60_000 }] })).toThrow("K8's own watch branch");
   expect(SYSTEM_PROMPT).not.toContain('watch');
   expect(systemPrompt(undefined, 'connected')).toContain('Propose watch_create');
   expect(systemPrompt(undefined, 'none')).toContain('With connection none');

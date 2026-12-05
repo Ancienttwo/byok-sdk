@@ -5,7 +5,9 @@ import {
   connectWatchWorker,
   putWatchSecret,
   removeWatch,
+  resumeWatchGeneration,
   rotateWatchInboxKey,
+  sealWatchGeneration,
   upgradeWatchTemplate,
   verifyWatchEditorToken,
   watchTemplateDigest,
@@ -67,13 +69,13 @@ describe('connectWatchWorker', () => {
     expect(digest).toBe(await hex(new TextDecoder().decode(TEMPLATE.bytes)));
 
     expect(cf.requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+      `GET https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/workers/subdomain`,
       `PUT https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/workers/scripts/${SCRIPT}`,
       `POST https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/workers/scripts/${SCRIPT}/subdomain`,
-      `GET https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/workers/subdomain`,
     ]);
     expect(cf.requests.every((r) => r.headers.get('authorization') === `Bearer ${TOKEN}`)).toBe(true);
 
-    const upload = cf.requests[0]!;
+    const upload = cf.requests[1]!;
     const metadata = metadataOf(upload);
     expect(metadata).toEqual({
       main_module: 'worker.js',
@@ -92,7 +94,7 @@ describe('connectWatchWorker', () => {
     expect(module.type).toBe('application/javascript+module');
     expect(module.name).toBe('worker.js');
     expect(new Uint8Array(await module.arrayBuffer())).toEqual(TEMPLATE.bytes);
-    expect(JSON.parse(String(cf.requests[1]!.body))).toEqual({ enabled: true, previews_enabled: false });
+    expect(JSON.parse(String(cf.requests[2]!.body))).toEqual({ enabled: true, previews_enabled: false });
 
     expect(receipt).toEqual({ scriptName: SCRIPT, url: `https://${SCRIPT}.acme.workers.dev`, templateDigest: digest, generation: 1, deployedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
     expect(adminKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -111,10 +113,28 @@ describe('connectWatchWorker', () => {
     expect(cf.requests).toHaveLength(0);
   });
 
-  it('reports a missing workers.dev subdomain', async () => {
+  it('reports a missing workers.dev subdomain before it uploads anything', async () => {
     const cf = fakeCloudflare((r) => (r.url.endsWith('/workers/subdomain') ? failure(404, [{ code: 10007, message: 'workers.dev subdomain not found' }]) : undefined));
     await expect(connectWatchWorker({ accountId: ACCOUNT, apiToken: TOKEN, fetch: cf.fetch }, { bindingId: BINDING_ID, template: TEMPLATE, inboxKeyHash: 'c'.repeat(64) }))
       .rejects.toMatchObject({ code: 'cloudflare_subdomain_missing' });
+    expect(cf.requests.map((r) => r.method)).toEqual(['GET']);
+  });
+
+  it('keeps a 4xx upload refusal, which created nothing, and reports any failure that may follow a landed upload as connect_incomplete', async () => {
+    const run = (cf: ReturnType<typeof fakeCloudflare>) => connectWatchWorker({ accountId: ACCOUNT, apiToken: TOKEN, fetch: cf.fetch }, { bindingId: BINDING_ID, template: TEMPLATE, inboxKeyHash: 'c'.repeat(64) });
+    await expect(run(fakeCloudflare((r) => (r.method === 'PUT' ? failure(403, [{ code: 10000, message: 'Authentication error' }]) : undefined))))
+      .rejects.toMatchObject({ code: 'cloudflare_unauthorized', status: 403 });
+    const cases: [string, (r: Recorded) => Response | undefined][] = [
+      ['an upload with no answer', (r) => { if (r.method === 'PUT') throw new TypeError('socket hang up'); return undefined; }],
+      ['an upload answered 5xx', (r) => (r.method === 'PUT' ? failure(502, []) : undefined)],
+      ['a route that fails after the upload', (r) => (r.method === 'POST' ? failure(500, []) : undefined)],
+    ];
+    for (const [, respond] of cases) {
+      const error = await run(fakeCloudflare(respond)).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(WatchCustodyError);
+      expect(error).toMatchObject({ code: 'connect_incomplete' });
+      expect((error as Error).message).toContain(SCRIPT);
+    }
   });
 
   it('never echoes the token or the admin key in an error', async () => {
@@ -136,11 +156,28 @@ describe('connectWatchWorker', () => {
   });
 });
 
+/** A deployed Worker's admin routes answering every generation route with `state`; records each request. */
+function fakeWorker(state: { generation: number; sealed: boolean; latestSeq: number; pending: number }) {
+  const requests: Recorded[] = [];
+  const adminKey = generateWatchInboxKey();
+  const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    requests.push({ method: init?.method ?? 'GET', url: String(input), headers: new Headers(init?.headers), body: init?.body });
+    return new Response(JSON.stringify(state), { status: 200 });
+  }) as typeof globalThis.fetch;
+  return { admin: { url: `https://${SCRIPT}.acme.workers.dev`, adminKey, fetch }, requests };
+}
+
 describe('upgradeWatchTemplate', () => {
-  it('re-uploads with the new generation and digest, keeps secrets and sends no migration', async () => {
+  const access = (cf: ReturnType<typeof fakeCloudflare>) => ({ accountId: ACCOUNT, apiToken: TOKEN, fetch: cf.fetch });
+
+  it('seals the old generation, then re-uploads with the new generation and digest, keeps secrets and sends no migration', async () => {
     const cf = fakeCloudflare();
+    const worker = fakeWorker({ generation: 1, sealed: true, latestSeq: 3, pending: 0 });
     const template = { ...TEMPLATE, bytes: new TextEncoder().encode('export default {};'), mainModule: 'index.mjs' };
-    const receipt = await upgradeWatchTemplate({ accountId: ACCOUNT, apiToken: TOKEN, fetch: cf.fetch }, { bindingId: BINDING_ID, template, generation: 2 });
+    const receipt = await upgradeWatchTemplate(access(cf), worker.admin, { bindingId: BINDING_ID, template, generation: 2 });
+    expect(worker.requests.map(r => `${r.method} ${r.url}`)).toEqual([`POST https://${SCRIPT}.acme.workers.dev/v1/generation/seal`]);
+    expect(JSON.parse(String(worker.requests[0]!.body))).toEqual({ generation: 1 });
+    expect(worker.requests[0]!.headers.get('authorization')).toBe(`Bearer ${worker.admin.adminKey}`);
     const digest = await watchTemplateDigest(template.bytes);
     expect(cf.requests).toHaveLength(1);
     expect(cf.requests[0]!.method).toBe('PUT');
@@ -158,20 +195,64 @@ describe('upgradeWatchTemplate', () => {
     });
     expect((cf.requests[0]!.body as FormData).get('index.mjs')).toBeInstanceOf(File);
     expect(receipt).toEqual({ scriptName: SCRIPT, templateDigest: digest, generation: 2, deployedAt: expect.any(String) });
-    expect(JSON.stringify(receipt)).not.toContain(TOKEN);
+    for (const secret of [TOKEN, worker.admin.adminKey]) expect(JSON.stringify(receipt)).not.toContain(secret);
+  });
+
+  it('refuses to switch while the old generation holds unacknowledged hits', async () => {
+    const cf = fakeCloudflare();
+    const worker = fakeWorker({ generation: 1, sealed: true, latestSeq: 4, pending: 1 });
+    await expect(upgradeWatchTemplate(access(cf), worker.admin, { bindingId: BINDING_ID, template: TEMPLATE, generation: 2 }))
+      .rejects.toMatchObject({ code: 'generation_not_drained' });
+    expect(cf.requests).toHaveLength(0);
+  });
+
+  it('uploads again when an earlier attempt already landed, and refuses an unrelated generation', async () => {
+    const landed = fakeCloudflare();
+    const receipt = await upgradeWatchTemplate(access(landed), fakeWorker({ generation: 2, sealed: false, latestSeq: 0, pending: 0 }).admin, { bindingId: BINDING_ID, template: TEMPLATE, generation: 2 });
+    expect(receipt.generation).toBe(2);
+    expect(landed.requests).toHaveLength(1);
+    const other = fakeCloudflare();
+    await expect(upgradeWatchTemplate(access(other), fakeWorker({ generation: 4, sealed: false, latestSeq: 0, pending: 0 }).admin, { bindingId: BINDING_ID, template: TEMPLATE, generation: 2 }))
+      .rejects.toMatchObject({ code: 'generation_mismatch' });
+    expect(other.requests).toHaveLength(0);
   });
 
   it('refuses generation 1, which only connect writes', async () => {
     const cf = fakeCloudflare();
-    await expect(upgradeWatchTemplate({ accountId: ACCOUNT, apiToken: TOKEN, fetch: cf.fetch }, { bindingId: BINDING_ID, template: TEMPLATE, generation: 1 }))
+    const worker = fakeWorker({ generation: 1, sealed: true, latestSeq: 0, pending: 0 });
+    await expect(upgradeWatchTemplate(access(cf), worker.admin, { bindingId: BINDING_ID, template: TEMPLATE, generation: 1 }))
       .rejects.toMatchObject({ code: 'input_invalid' });
     expect(cf.requests).toHaveLength(0);
+    expect(worker.requests).toHaveLength(0);
   });
 
   it('maps a refused Editor token to cloudflare_unauthorized', async () => {
     const cf = fakeCloudflare(() => failure(400, [{ code: 10000, message: 'Authentication error' }]));
-    await expect(upgradeWatchTemplate({ accountId: ACCOUNT, apiToken: TOKEN, fetch: cf.fetch }, { bindingId: BINDING_ID, template: TEMPLATE, generation: 2 }))
+    await expect(upgradeWatchTemplate(access(cf), fakeWorker({ generation: 1, sealed: true, latestSeq: 0, pending: 0 }).admin, { bindingId: BINDING_ID, template: TEMPLATE, generation: 2 }))
       .rejects.toMatchObject({ code: 'cloudflare_unauthorized' });
+  });
+});
+
+describe('generation seal and resume', () => {
+  it('posts the generation with the admin key and returns the hub state', async () => {
+    const worker = fakeWorker({ generation: 3, sealed: true, latestSeq: 9, pending: 2 });
+    expect(await sealWatchGeneration(worker.admin, { generation: 3 })).toEqual({ generation: 3, sealed: true, latestSeq: 9, pending: 2 });
+    await resumeWatchGeneration(worker.admin, { generation: 3 });
+    expect(worker.requests.map(r => `${r.method} ${r.url.replace(worker.admin.url, '')} ${String(r.body)}`))
+      .toEqual(['POST /v1/generation/seal {"generation":3}', 'POST /v1/generation/resume {"generation":3}']);
+  });
+
+  it('reports a Worker serving another generation as generation_mismatch', async () => {
+    const worker = fakeWorker({ generation: 4, sealed: false, latestSeq: 0, pending: 0 });
+    await expect(sealWatchGeneration(worker.admin, { generation: 3 })).rejects.toMatchObject({ code: 'generation_mismatch' });
+    await expect(resumeWatchGeneration(worker.admin, { generation: 3 })).rejects.toMatchObject({ code: 'generation_mismatch' });
+    await expect(sealWatchGeneration(worker.admin, { generation: 0 })).rejects.toMatchObject({ code: 'input_invalid' });
+  });
+
+  it('refuses a malformed generation state', async () => {
+    const fetch = (async () => new Response(JSON.stringify({ generation: 3, sealed: 'yes', latestSeq: 0, pending: 0 }), { status: 200 })) as typeof globalThis.fetch;
+    await expect(sealWatchGeneration({ url: `https://${SCRIPT}.acme.workers.dev`, adminKey: generateWatchInboxKey(), fetch }, { generation: 3 }))
+      .rejects.toMatchObject({ code: 'worker_route_error' });
   });
 });
 

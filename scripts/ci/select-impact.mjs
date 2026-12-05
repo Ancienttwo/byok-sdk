@@ -132,7 +132,8 @@ export const workspaceGraph = {
       "@byok-sdk/keys",
       "@byok-sdk/protocol",
       "@byok-sdk/server",
-      "@byok-sdk/ui-runtime"
+      "@byok-sdk/ui-runtime",
+      "@byok-sdk/watch-worker"
     ]
   },
   "examples/host-execution-core": {

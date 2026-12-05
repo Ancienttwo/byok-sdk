@@ -5,8 +5,9 @@ import type { RoomsState } from './rooms.js';
 import { inactive } from './team.js';
 import type { Autonomy } from './autonomy.js';
 import { openDelegations, type DelegationView } from './delegation.js';
+import { RUN_DEADLINE_MAX_MS, RUN_DEADLINE_MIN_MS } from './cards.js';
 import { forwardRefs, forwardTargets, NEW_THREADS, type Thread } from './threads.js';
-import { isWatchAction, watchBranches, type WatchConnection, type WatchContext, type WatchesState } from './watches.js';
+import { isWatchAction, WATCH_RUN_DEADLINE_MS, watchBranches, type WatchConnection, type WatchContext, type WatchesState } from './watches.js';
 
 /**
  * The frozen Bot Turn prompts and result schema as pure rules (#739 D1). The functions read only the
@@ -53,11 +54,26 @@ export const TIME_ZONES_MAX = 8;
  * of one branch: a heavier list fails at construction, or blocks each Turn whose schema it puts over budget.
  */
 export const CONFIRMABLE_MAX = 16;
-/** One `confirmable_action` branch. The Host connector receives `action` and the confirmed draft. */
-export interface ConfirmableSpec { readonly action: string; readonly draft: ResultSchema }
+/**
+ * One `confirmable_action` branch. The Host connector's `start` receives `action` and the confirmed draft (ADR-058 D4).
+ * `runDeadlineMs` (RUN_DEADLINE_MIN_MS to RUN_DEADLINE_MAX_MS) bounds one run from its claim: a card with no settle by then
+ * ends with `CONNECTOR_OUTCOME_UNKNOWN`. The Host reads it from its offer when it claims the card.
+ */
+export interface ConfirmableSpec { readonly action: string; readonly draft: ResultSchema; readonly runDeadlineMs: number }
 export const DEFAULT_CONFIRMABLE: readonly [ConfirmableSpec] = [{ action: 'send_message', draft: {
   type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string', minLength: 1, maxLength: 1000 } },
-} }];
+}, runDeadlineMs: 30_000 }];
+/** The protocol fragment of the offered branches. The run deadline is Host policy and never enters the schema. */
+const confirmableFragment = (specs: readonly ConfirmableSpec[]) =>
+  f.confirmableAction({ actions: specs.map(({ action, draft }) => ({ action, draft })) as [{ action: string; draft: ResultSchema }, ...{ action: string; draft: ResultSchema }[]] });
+/**
+ * The run deadline of `action` in a checked offer, or undefined when the offer has no such branch. K8's own `watch_*`
+ * branches (ADR-059 D9) are never in an offer and always run for `WATCH_RUN_DEADLINE_MS`.
+ */
+export function runDeadlineOf(offer: CheckedOffer | undefined, action: string): number | undefined {
+  if (isWatchAction(action)) return WATCH_RUN_DEADLINE_MS;
+  return (offer?.confirmable ?? DEFAULT_CONFIRMABLE).find(spec => spec.action === action)?.runDeadlineMs;
+}
 /**
  * The Host's outcome offer (#881). Each field only narrows the default: absent, a Turn offers every action of its kind,
  * the default time zones and `send_message`. A frozen schema never changes, so an offer applies to Turns frozen after it.
@@ -67,7 +83,10 @@ export interface OutcomeOffer {
   readonly actions?: { readonly turn?: readonly TurnAction[]; readonly main?: readonly MainAction[] };
   /** IANA zones of `create_routine` and `update_routine`, 1 to TIME_ZONES_MAX. */
   readonly timeZones?: readonly string[];
-  /** The `confirmable_action` branches, 1 to CONFIRMABLE_MAX. */
+  /**
+   * The `confirmable_action` branches, 0 to CONFIRMABLE_MAX. Empty: the Host has no branch of its own, so a Turn offers
+   * `confirmable_action` only with K8's `watch_*` branches while the Host's watch connection is `connected` (ADR-059 D9).
+   */
   readonly confirmable?: readonly ConfirmableSpec[];
 }
 declare const checked: unique symbol;
@@ -93,13 +112,18 @@ export function outcomeOffer(offer: OutcomeOffer): CheckedOffer {
     }
   }
   if (confirmable !== undefined) {
-    if (!Array.isArray(confirmable) || !confirmable.length) throw new Error('An offer has at least one confirmable action');
+    if (!Array.isArray(confirmable)) throw new Error('The confirmable actions of an offer must be an array');
     if (confirmable.length > CONFIRMABLE_MAX) throw new Error(`An offer has at most ${CONFIRMABLE_MAX} confirmable actions`);
     distinct(confirmable.map(spec => spec.action), 'confirmable action');
+    for (const { action, runDeadlineMs } of confirmable) {
+      if (!Number.isSafeInteger(runDeadlineMs) || runDeadlineMs < RUN_DEADLINE_MIN_MS || runDeadlineMs > RUN_DEADLINE_MAX_MS) {
+        throw new Error(`Confirmable action ${action} needs runDeadlineMs from ${RUN_DEADLINE_MIN_MS} to ${RUN_DEADLINE_MAX_MS}`);
+      }
+    }
     // ADR-059 D9: K8 declares the `watch_*` branches itself from the Host's watch facts.
     for (const spec of confirmable) if (isWatchAction(spec.action)) throw new Error(`The confirmable action ${spec.action} is K8's own watch branch`);
     // The protocol checks each draft: the K7 subset and a finite bound.
-    composeBotTurnOutcomeSchema({ confirmable_action: f.confirmableAction({ actions: confirmable as [ConfirmableSpec, ...ConfirmableSpec[]] }) });
+    if (confirmable.length) composeBotTurnOutcomeSchema({ confirmable_action: confirmableFragment(confirmable) });
   }
   return structuredClone({
     ...(actions === undefined ? {} : { actions: {
@@ -109,6 +133,54 @@ export function outcomeOffer(offer: OutcomeOffer): CheckedOffer {
     ...(timeZones === undefined ? {} : { timeZones: [...timeZones] }),
     ...(confirmable === undefined ? {} : { confirmable: [...confirmable] }),
   }) as CheckedOffer;
+}
+/** The most values of one draft choice list, and the longest value (ADR-058 D2: an observation id, or `fresh`). */
+export const DRAFT_CHOICE_VALUES_MAX = 8;
+export const DRAFT_CHOICE_MAX_LENGTH = 64;
+/**
+ * A Bot's draft enum choices (ADR-058 D2): by confirmable action, then by top-level draft property, the values that replace
+ * that property's static `enum` in the schema a Turn of the Bot freezes. The offer is the same for every Bot, so a value
+ * that only one Bot may give, such as the id of its session's latest observation, comes from here.
+ */
+export type DraftChoices = Readonly<Record<string, Readonly<Record<string, readonly [string, ...string[]]>>>>;
+const plain = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null
+  && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+/**
+ * The offered branches with a Bot's draft choices in place of their static enums. Each action that `choices` names is an
+ * offered branch, each property that it names is a top-level property that the branch's draft declares with an `enum` of
+ * strings, and each list has 1 to DRAFT_CHOICE_VALUES_MAX distinct strings of 1 to DRAFT_CHOICE_MAX_LENGTH characters.
+ * Anything else throws: the choices are Host input. An action or property that `choices` does not name keeps its static
+ * enum. The result is not composed here, so the draft cap and the schema budget are checked where the schema freezes.
+ */
+export function applyDraftChoices(offer: CheckedOffer | undefined, choices: DraftChoices): readonly ConfirmableSpec[] {
+  const specs = offer?.confirmable ?? DEFAULT_CONFIRMABLE;
+  if (!plain(choices)) throw new Error('Draft choices must be a plain object');
+  for (const action of Object.keys(choices)) {
+    if (!specs.some(spec => spec.action === action)) throw new Error(`Draft choices name ${action}, which the offer has no branch for`);
+  }
+  return specs.map(spec => {
+    if (!Object.hasOwn(choices, spec.action)) return spec;
+    const named: unknown = choices[spec.action];
+    if (!plain(named)) throw new Error(`Draft choices of ${spec.action} must be a plain object`);
+    const declared = spec.draft.properties ?? {}, properties = { ...declared };
+    for (const [property, values] of Object.entries(named)) {
+      const base = Object.hasOwn(declared, property) ? declared[property] : undefined;
+      if (!Array.isArray(base?.enum) || !base.enum.length || !base.enum.every(value => typeof value === 'string')) {
+        throw new Error(`The ${spec.action} draft declares no top-level string enum ${property}`);
+      }
+      if (!Array.isArray(values) || !values.length || values.length > DRAFT_CHOICE_VALUES_MAX) {
+        throw new Error(`Draft choices of ${spec.action}.${property} have 1 to ${DRAFT_CHOICE_VALUES_MAX} values`);
+      }
+      for (const value of values as readonly unknown[]) {
+        if (typeof value !== 'string' || !value.length || value.length > DRAFT_CHOICE_MAX_LENGTH) {
+          throw new Error(`Each draft choice of ${spec.action}.${property} is a string of 1 to ${DRAFT_CHOICE_MAX_LENGTH} characters`);
+        }
+      }
+      if (new Set(values).size !== values.length) throw new Error(`Each draft choice of ${spec.action}.${property} must be distinct`);
+      properties[property] = { ...base, enum: [...values] };
+    }
+    return { ...spec, draft: { ...spec.draft, properties } };
+  });
 }
 /** Keeps the fragments that an allowlist names. Absent: keeps all. */
 function allow(fragments: BotTurnOutcomeFragments, names: readonly string[] | undefined): BotTurnOutcomeFragments {
@@ -219,14 +291,15 @@ function forwardFragment(state: ContextState, turn: Turn | undefined): BotTurnOu
 }
 /**
  * `routines` are the Bot routine views of the K4 routine rows. `watch` is the Host's watch context: while connected, it adds
- * the `watch_*` branches (ADR-059 D9). A `watch` Turn gets only `ask_user` and `status_note` (D7).
+ * the `watch_*` branches (ADR-059 D9). A `watch` Turn gets only `ask_user` and `status_note` (D7). `choices` are the Bot's
+ * draft choices (ADR-058 D2), checked by `applyDraftChoices`. Absent: each draft keeps its static enums.
  */
 export function outcomeSchema(botId: string, state: ContextState, turn?: Turn, models: readonly string[] = ['default'], routines: readonly ContextRoutine[] = [],
-  offer?: CheckedOffer, watch?: WatchContext) {
+  offer?: CheckedOffer, watch?: WatchContext, choices?: DraftChoices) {
   const owned = routines.filter(r => r.owner === botId && r.lifecycle !== 'completed'), ids = owned.map(r => r.id);
   const updatable = owned.filter(r => !r.definition?.sealed).map(r => r.id);
   const timeZones = (offer?.timeZones ?? DEFAULT_TIME_ZONES) as unknown as NonEmptyIds;
-  const confirmable = [...offer?.confirmable ?? DEFAULT_CONFIRMABLE, ...watchBranches(state, botId, watch, turn)];
+  const confirmable = [...choices ? applyDraftChoices(offer, choices) : offer?.confirmable ?? DEFAULT_CONFIRMABLE, ...watchBranches(state, botId, watch, turn)];
   if (confirmable.length > CONFIRMABLE_MAX) throw new Error(`An offer with its watch branches has at most ${CONFIRMABLE_MAX} confirmable actions`);
   // ADR-059 D7: a hit Turn only replies and asks, whatever the offer allows. Its data can never drive an effect.
   const fragments: BotTurnOutcomeFragments = turn?.source === 'watch' ? allow({ ask_user: f.askUser() }, offer?.actions?.turn) : turn?.source === 'room_slot' ? (() => {
@@ -239,7 +312,8 @@ export function outcomeSchema(botId: string, state: ContextState, turn?: Turn, m
     ...(turn?.refusalReport ? {} : { delegate: f.delegate({ to: [botId, ...Object.values(state.team.bots)
       .filter(b => b.id !== botId && !inactive(b) && personaApplied(state, b)).map(b => b.id)] }) }),
     ask_user: f.askUser(),
-    confirmable_action: f.confirmableAction({ actions: confirmable as [ConfirmableSpec, ...ConfirmableSpec[]] }),
+    // An offer without Host branches has `confirmable_action` only with the watch branches (ADR-059 D9).
+    ...(confirmable.length ? { confirmable_action: confirmableFragment(confirmable) } : {}),
     create_routine: f.createRoutine({ localIds: ['new_routine_1'], timeZones }),
     ...(updatable.length ? { update_routine: f.updateRoutine({ routineIds: updatable as unknown as NonEmptyIds, timeZones }) } : {}),
     ...(ids.length ? { cancel_routine: f.cancelRoutine({ routineIds: ids as unknown as NonEmptyIds }) } : {}),
