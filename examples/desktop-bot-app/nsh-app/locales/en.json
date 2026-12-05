@@ -1085,6 +1085,7 @@
   "shell.device.title": "This device",
   "shell.hideInspector": "Hide inspector",
   "shell.inspector": "Inspector",
+  "shell.resizeColumns": "Resize columns",
   "shell.inspectorTabs": "Inspector tabs",
   "shell.moreActions": "More actions",
   "shell.needYou.one": "%{count} needs you",

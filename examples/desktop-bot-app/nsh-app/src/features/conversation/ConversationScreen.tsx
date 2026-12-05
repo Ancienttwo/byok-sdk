@@ -39,6 +39,7 @@ import { Composer } from "./Composer.tsx";
 import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
 import { ProfileEditor } from "./ProfileEditor.tsx";
 import { Transcript } from "./Transcript.tsx";
+import { ColumnHeader } from "../shell/ColumnHeader.tsx";
 
 /**
  * The centre pane (DESIGN.md §16, §23): the selected Bot's header (name, agent, activity pill, More, inspector toggle),
@@ -63,128 +64,147 @@ export function ConversationScreen() {
   // A chosen thread the Bot's settled read does not list is gone (its delegation and records were removed).
   const missing = () =>
     selectedThreadId() !== null && selectedBotThreads() !== undefined && selectedThread() === undefined && !boardView.loading();
+  // The pane a shown thread takes: its transcript fills the column and the composer stays at its bottom.
+  const shownThread = () => {
+    const bot = selectedBot();
+    const current = selectedThread();
+    return snapshot() !== undefined && bot !== null && bot !== undefined && current !== undefined && current !== null
+      ? { bot, current }
+      : null;
+  };
   return (
     <View testID="conversation-section" class="flex-1">
       <If when={selectedBot()}>
         <ConversationHeader />
       </If>
-      <Scroll testID="conversation-scroll" class="flex-1" contentClass="p-6 gap-4 max-w-3xl w-full self-center">
-        <If when={failure()}>
-          <View role="alert" testID="conv-view-error" class="flex-row items-center gap-3">
-            <Text class="text-sm text-destructive flex-1">{t("conversation.unavailable", { error: failure() ?? "" })}</Text>
-            <Button testID="conv-view-retry" variant="outline" size="sm" onPress={reloadBoardView}>
-              {t("common.retry")}
-            </Button>
-          </View>
-        </If>
-        <If
-          when={snapshot()}
-          else={
-            <If when={failure() === null}>
-              <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
-                <Spinner />
-                <Text class="text-sm text-muted-foreground">
-                  {hostReady() ? t("conversation.loading") : t("conversation.offline")}
-                </Text>
-              </View>
+      <If when={failure()}>
+        <View role="alert" testID="conv-view-error" class="flex-row items-center gap-3 px-6 pt-4 max-w-3xl w-full self-center">
+          <Text class="text-sm text-destructive flex-1">{t("conversation.unavailable", { error: failure() ?? "" })}</Text>
+          <Button testID="conv-view-retry" variant="outline" size="sm" onPress={reloadBoardView}>
+            {t("common.retry")}
+          </Button>
+        </View>
+      </If>
+      <If when={snapshot()}>
+        {(loaded) => (
+          <Each of={sheetEntries()} key={(entry) => entry.profile.id}>
+            {(entry) => (
+              <ProfileEditor
+                initial={entry().profile}
+                creating={entry().creating}
+                roles={loaded().roles}
+                models={loaded().models}
+                onDone={(saved) => closeBotSheet(entry(), saved)}
+              />
+            )}
+          </Each>
+        )}
+      </If>
+      <If
+        when={shownThread()}
+        else={
+          <Scroll testID="conversation-scroll" class="flex-1" contentClass="p-6 gap-4 max-w-3xl w-full self-center">
+            <If
+              when={snapshot()}
+              else={
+                <If when={failure() === null}>
+                  <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
+                    <Spinner />
+                    <Text class="text-sm text-muted-foreground">
+                      {hostReady() ? t("conversation.loading") : t("conversation.offline")}
+                    </Text>
+                  </View>
+                </If>
+              }
+            >
+              {(loaded) => (
+                <If
+                  when={selectedBot()}
+                  else={
+                    <Text class="text-sm text-muted-foreground">
+                      {loaded().bots.length === 0 ? t("conversation.empty") : t("conversation.select")}
+                    </Text>
+                  }
+                >
+                  {(selected) => (
+                    <View class="gap-3">
+                      <If when={selected().archived}>
+                        <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.archivedHint")}</Text>
+                      </If>
+                      <If
+                        when={missing()}
+                        else={
+                          <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
+                            <Spinner />
+                            <Text class="text-sm text-muted-foreground">{t("conversation.loadingBot")}</Text>
+                          </View>
+                        }
+                      >
+                        <View testID="conv-thread-missing" class="gap-2 items-start">
+                          <Text class="text-sm text-muted-foreground">{t("threads.missing")}</Text>
+                          <Button
+                            testID="conv-thread-missing-back"
+                            variant="outline"
+                            size="sm"
+                            onPress={() => openThread(selected().id, null)}
+                          >
+                            {t("threads.back")}
+                          </Button>
+                        </View>
+                      </If>
+                    </View>
+                  )}
+                </If>
+              )}
             </If>
-          }
-        >
-          {(loaded) => (
-            <View class="gap-4">
-              <Each of={sheetEntries()} key={(entry) => entry.profile.id}>
-                {(entry) => (
-                  <ProfileEditor
-                    initial={entry().profile}
-                    creating={entry().creating}
-                    roles={loaded().roles}
-                    models={loaded().models}
-                    onDone={(saved) => closeBotSheet(entry(), saved)}
+          </Scroll>
+        }
+      >
+        {(shown) => (
+          // Keyed by thread: each thread gets a fresh composer, so a draft or pending send never carries over.
+          <Each of={[shown().current.threadId]} key={(id) => id}>
+            {() => {
+              const current = () => shown().current;
+              const selected = () => shown().bot;
+              return (
+                <View testID="conversation-thread" class="flex-1 min-h-0 px-6 pt-4 pb-3 gap-3 max-w-3xl w-full self-center">
+                  <If when={selected().archived}>
+                    <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.archivedHint")}</Text>
+                  </If>
+                  <Transcript
+                    botId={current().botId}
+                    threadId={current().threadId}
+                    items={current().items}
+                    forwardTargets={current().forwardTargets}
                   />
-                )}
-              </Each>
-              <If
-                when={selectedBot()}
-                else={
-                  <Text class="text-sm text-muted-foreground">
-                    {loaded().bots.length === 0 ? t("conversation.empty") : t("conversation.select")}
-                  </Text>
-                }
-              >
-                {(selected) => (
-                  <View class="gap-3">
-                    <If when={selected().archived}>
-                      <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("conversation.archivedHint")}</Text>
+                  <View class="shrink-0 gap-3">
+                    <If when={current().thread.origin === "delegation"}>
+                      <Text testID="conv-thread-from" class={cx(captionTextClass(), "px-4 text-muted-foreground")}>
+                        {current().thread.from === undefined
+                          ? t("threads.composer.fromUnknown")
+                          : t("threads.composer.from", { bot: threadBotName(current().thread.from!) })}
+                      </Text>
                     </If>
                     <If
-                      when={selectedThread()}
-                      else={
-                        <If
-                          when={missing()}
-                          else={
-                            <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
-                              <Spinner />
-                              <Text class="text-sm text-muted-foreground">{t("conversation.loadingBot")}</Text>
-                            </View>
-                          }
-                        >
-                          <View testID="conv-thread-missing" class="gap-2 items-start">
-                            <Text class="text-sm text-muted-foreground">{t("threads.missing")}</Text>
-                            <Button
-                              testID="conv-thread-missing-back"
-                              variant="outline"
-                              size="sm"
-                              onPress={() => openThread(selected().id, null)}
-                            >
-                              {t("threads.back")}
-                            </Button>
-                          </View>
-                        </If>
-                      }
+                      when={current().thread.state === "open"}
+                      else={<ClosedThread thread={current()} archived={selected().archived} />}
                     >
-                      {(current) => (
-                        // Keyed by thread: each thread gets a fresh composer, so a draft or pending send never carries over.
-                        <Each of={[current().threadId]} key={(id) => id}>
-                          {() => (
-                            <View class="gap-3">
-                              <Transcript
-                                botId={current().botId}
-                                threadId={current().threadId}
-                                items={current().items}
-                                forwardTargets={current().forwardTargets}
-                              />
-                              <If when={current().thread.origin === "delegation"}>
-                                <Text testID="conv-thread-from" class={cx(captionTextClass(), "px-4 text-muted-foreground")}>
-                                  {current().thread.from === undefined
-                                    ? t("threads.composer.fromUnknown")
-                                    : t("threads.composer.from", { bot: threadBotName(current().thread.from!) })}
-                                </Text>
-                              </If>
-                              <If
-                                when={current().thread.state === "open"}
-                                else={<ClosedThread thread={current()} archived={selected().archived} />}
-                              >
-                                <Composer
-                                  botId={current().botId}
-                                  threadId={current().threadId}
-                                  mentionTargets={mentionTargets(current())}
-                                  cancellable={current().cancellable}
-                                  archived={selected().archived}
-                                  hostRunning={hostReady()}
-                                />
-                              </If>
-                            </View>
-                          )}
-                        </Each>
-                      )}
+                      <Composer
+                        botId={current().botId}
+                        threadId={current().threadId}
+                        mentionTargets={mentionTargets(current())}
+                        cancellable={current().cancellable}
+                        archived={selected().archived}
+                        hostRunning={hostReady()}
+                      />
                     </If>
                   </View>
-                )}
-              </If>
-            </View>
-          )}
-        </If>
-      </Scroll>
+                </View>
+              );
+            }}
+          </Each>
+        )}
+      </If>
     </View>
   );
 }
@@ -221,7 +241,7 @@ function ConversationHeader() {
   };
   return (
     <View class="shrink-0 border-b border-border">
-      <View class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
+      <ColumnHeader testID="conv-header" class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
         <View class="flex-1 min-w-0 flex-row items-center gap-2">
           <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
             {selectedBot()?.name ?? ""}
@@ -289,7 +309,7 @@ function ConversationHeader() {
             onPress={toggleInspector}
           />
         </View>
-      </View>
+      </ColumnHeader>
       <If when={selectedThreadId() !== null ? selectedThread() : undefined}>
         {(current) => <ThreadRow current={current()} />}
       </If>

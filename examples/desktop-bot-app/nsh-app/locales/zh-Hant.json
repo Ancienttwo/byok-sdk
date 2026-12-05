@@ -1085,6 +1085,7 @@
   "shell.device.title": "本機",
   "shell.hideInspector": "隱藏檢查器",
   "shell.inspector": "檢查器",
+  "shell.resizeColumns": "調整欄寬",
   "shell.inspectorTabs": "檢查器分頁",
   "shell.moreActions": "更多動作",
   "shell.needYou.one": "%{count} 項需要你",

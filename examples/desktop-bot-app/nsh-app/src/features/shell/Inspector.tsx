@@ -24,6 +24,7 @@ import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
 import { EffectPreview } from "../effects/EffectPreview.tsx";
 import { NewThread } from "../threads/NewThread.tsx";
 import { ThreadList } from "../threads/ThreadList.tsx";
+import { ColumnHeader } from "./ColumnHeader.tsx";
 
 /**
  * The right panel (DESIGN.md §16, §23): Threads, Profile and Preview of the selected Bot, its tab bar always shown.
@@ -37,9 +38,9 @@ export function Inspector() {
       testID="inspector"
       role="region"
       accessibilityLabel={t("shell.inspector")}
-      class="w-70 shrink-0 border-l border-border bg-background"
+      class="flex-1 border-l border-border bg-background"
     >
-      <View class="px-4 pt-3 pb-2 gap-2 border-b border-border">
+      <ColumnHeader testID="inspector-header" class="px-4 pt-3 pb-2 gap-2" frameClass="border-b border-border">
         <If when={selectedBot()}>
           {(bot) => (
             <View class="gap-0.5">
@@ -55,7 +56,7 @@ export function Inspector() {
             {(tab, index) => <InspectorTabButton tab={tab()} index={index()} />}
           </Each>
         </Tabs>
-      </View>
+      </ColumnHeader>
       <If when={inspector() === "preview"}>
         <PreviewTab />
       </If>

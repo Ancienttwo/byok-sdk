@@ -453,7 +453,7 @@ export function Transcript(props: TranscriptProps) {
     submit,
   };
   return (
-    <View class="gap-2">
+    <View class="flex-1 min-h-0 gap-2">
       <If when={folded() > 0}>
         <Button
           testID="conv-fold-toggle"
@@ -483,7 +483,7 @@ export function Transcript(props: TranscriptProps) {
         testID="conv-transcript"
         role="list"
         accessibilityLabel={t("section.conversation")}
-        class="h-96"
+        class="flex-1 min-h-0"
         contentClass="gap-3 p-1"
         each={visible()}
         keyExtractor={(item) => item.key}

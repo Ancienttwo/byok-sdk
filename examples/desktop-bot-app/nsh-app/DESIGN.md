@@ -7,16 +7,16 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
 ## 1. Target Platforms & Interaction Posture
 
 - **Supported targets**: Desktop only — **macOS** (AppKit), **Windows**, **Linux** (GTK4). Mobile and TUI targets are out of scope for this app.
-- **Window constraints**: Minimum comfortable content baseline `840 × 560` pt. The shell (§16) is a `240` pt sidebar (`w-60`), the conversation (absorbs surplus), and a `280` pt inspector (`w-70`) that collapses when the window narrows below `1100` pt.
+- **Window constraints**: Minimum comfortable content baseline `840 × 560` pt. The shell (§16) is a sidebar (`240` pt at first, dragged between `200` and `400`), the conversation (absorbs surplus, at least `360`), and an inspector (`280` pt at first, dragged between `240` and `520`) that collapses when the window narrows below `1100` pt. The columns are NSH `ResizablePanelGroup` panels (`App.tsx`); a drag of a column's inner edge resizes it, and the widths are kept on the device (`src/features/shell/paneWidths.ts`, `Storage` key `pane-widths`).
 - **Input & focus**: Pointer and keyboard first.
   - Every clickable control shows an intentional hover wash and pressed response without layout shift.
   - Every focusable control exposes a clear `focus-visible:` ring using `ring-ring` / `ring-offset-background`.
   - Default cursor on buttons (never `cursor-pointer` on application action buttons); `cursor-pointer` is reserved strictly for URL links.
   - Dialogs, alert dialogs, sheets, menus, and popovers dismiss on `Escape` and manage focus cleanly.
 - **Desktop density scale**:
-  - `sm` (compact toolbars / inline badges): `24` pt height (`h-6`), compact horizontal padding (`px-2.5`), `12` pt text (`text-xs`), `14` pt icons.
-  - `md` (default desktop controls): `32` pt height (`h-8`), `px-3`, `14` pt body text (`text-sm`), `16` pt icons.
-  - `lg` (prominent actions / primary composers): `36` pt height (`h-9`), `px-4`, `14`–`16` pt text, `16` pt icons.
+  - `sm` (compact toolbars / inline badges): `24` pt height (`h-6`), compact horizontal padding (`px-2.5`), `12` pt text (`text-xs`), `16` pt icons; an `sm` icon button is `28` pt square.
+  - `md` (default desktop controls): `32` pt height (`h-8`), `px-3`, `14` pt body text (`text-sm`), `18` pt icons.
+  - `lg` (prominent actions / primary composers): `36` pt height (`h-9`), `px-4`, `14`–`16` pt text, `20` pt icons. The icons are text glyphs (`src/ui/Icon.tsx`): symbols such as ⋯ ◨ ⚙ ☺ draw small inside their em box, so the set is 16 / 18 / 20 pt (owner 2026-12-05: the 12–14 pt set was too small to read).
   - List rows: `28`–`36` pt comfortable desktop rhythm.
 
 ---
@@ -315,11 +315,11 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   (`inspector()`: `threads` · `profile` · `preview`, or `null` when closed; §23) and the Bot search text are separate store
   signals, so settings and back keep them.
 - **Bots mode**: left `BotList` sidebar (`w-60`): New Bot (`+`, `mod+n`: the Bot sheet, §14), Search field (`mod+f`; filters by Bot
-  name, role and agent), the Bot rows (name; second line the Host's preview of the latest row — `You: …`, the reply, Context
+  name, role and agent), the Bot rows (name on one line; then at most two lines, ending in an ellipsis, of the Host's preview of the latest row — `You: …`, the reply, Context
   cleared, Turn ended — with its time, or the Agent/model label while there is none, #2698 D1; its status glyph and pending-approvals badge, §17), and a footer with the live status pill (`HostStateBadge`) and the Settings gear (`mod+,`). On Windows and
   Linux, which show no global menu bar, a `…` button at the top of the sidebar opens the same application menu items
   (`appMenuSections`). Centre: the conversation header (Bot name, Agent pill, More menu, inspector toggle) over the
-  transcript and composer, with the Bot sheet (§14) over them. Right: the inspector (`w-70`), closed by default, toggled with `mod+alt+i`;
+  transcript, which fills the column, and the composer pinned at the column's bottom, with the Bot sheet (§14) over them. Right: the inspector, closed by default, toggled with `mod+alt+i`;
   `mod+alt+1..3` open its Threads / Profile / Preview tab (§23). It closes by itself when the window becomes narrower than
   `1100` pt and can still be opened at any width. At `1100` pt and wider a widget's Expand shows its detail panel in
   the inspector's Preview tab (§12, #2702 D11, §23), and a report's Open report its full view the same way (§22);
@@ -533,18 +533,21 @@ the real OS.
   - Surfaces (`background`, `card`, `popover`, `sidebar`) keep the semantic values on Windows: Fluent's `#f3f3f3` /
     `#202020` / `#2b2b2b` are within a few units of them, and page surfaces are named by `App.tsx` and feature pages,
     which never pick by platform.
-- **Window chrome (Windows, #2704 Owner decision 4)**: the title bar is hidden (`src/desktop.ts` `mainWindowChrome`
-  returns `titleBar: { style: "hidden" }` on Windows only; `installDesktopShell` sets it with the backdrop before the
-  first window opens). The app draws its own title bar row (`src/ui/TitleBar.tsx` `WindowTitleBar`, NSH `TitleBar`,
-  rendered by `App.tsx` while `drawsOwnTitleBar()`): as tall as the system caption (`titleBar().height`, 32 pt), the
-  window title in `text-xs text-muted-foreground` (hidden from screen readers, which hear the system's window title),
-  padded clear of the three caption buttons NSH draws at its end in Windows 11's style (138 pt, snap layouts on
-  maximize). Dragging the row moves the window, a double click maximizes it, a right click opens the window menu.
-  `installDesktopShell` keeps `backdrop: windowBackdrop()` (`"window"`, Mica, `DWMSBT_MAINWINDOW`, on Windows 11
-  22H2+); the app root and its title row are opaque `bg-background`, so Mica no longer shows (a see-through title row
-  needs the root's fill moved below it: a follow-up). No new `nsh.json` capability: the main window's attributes are
-  not gated (`nsh-core` `access.rs` `deny_window_attributes` gates only `level` and `pointerEvents`). macOS and Linux
-  keep the system title bar.
+- **Window chrome: unified title bar (macOS and Windows; #2704 Owner decision 4, owner 2026-12-05)**: the title bar is
+  hidden (`src/desktop.ts` `mainWindowChrome`: `titleBar: { style: "hidden", height: 52 }` on macOS, `{ style:
+  "hidden" }` on Windows; `installDesktopShell` sets it with the backdrop before the first window opens). Over the
+  shell there is no separate title row: the top row of each column (sidebar, page header, inspector header) is NSH's
+  `TitleBar` (`src/features/shell/ColumnHeader.tsx`), so the column tops together are the window's title bar, as in a
+  unified toolbar. On macOS the traffic lights sit inline in the sidebar's 52 pt top row (centred in it); on Windows
+  NSH's caption buttons sit at the top right of the rightmost column, with no Win32 menu bar. The bar pads itself clear
+  of the window controls it overlaps; `ColumnHeader` puts the row's own padding on a view inside it, so that padding
+  never overrides the bar's. Dragging any column top moves the window, a double click does what the system's title bar
+  does, a right click opens the window menu (Windows). A whole-window screen (Host state, onboarding) keeps one title
+  row of its own (`src/ui/TitleBar.tsx` `WindowTitleBar`, the window title in `text-xs text-muted-foreground`, hidden
+  from screen readers, which hear the system's window title). `installDesktopShell` keeps `backdrop: windowBackdrop()`
+  (`"window"`, Mica, `DWMSBT_MAINWINDOW`, on Windows 11 22H2+); the app root is opaque `bg-background`, so Mica no
+  longer shows (a follow-up). No new `nsh.json` capability: the main window's attributes are not gated (`nsh-core`
+  `access.rs` `deny_window_attributes` gates only `level` and `pointerEvents`). Linux keeps the system title bar.
 - **Menus and shortcuts (Windows)**: one table in `desktop.ts` (`KEYCAPS`, read by `shortcutLabel`) and one menu
   builder (`buildApplicationMenuItems`) map the Shortcuts board: `mod` is Ctrl, `alt` is Alt, labels read
   `Ctrl+Shift+K`, `Ctrl+Alt+I`, `Ctrl+,`, `Ctrl+Q`, `Enter` (macOS `⇧⌘K`, `⌥⌘I`, `⌘,`, `Return`). Close Window is
@@ -569,7 +572,8 @@ the real OS.
 | Notice appearing (Host state turns failed) | Mounts in flow with its screen, no slide (`none`); the screen announces it | Identical |
 | Platform-look preview switch (Gallery) | Every `tokens.ts` table swaps in place with no transition (`none`) | Identical |
 | Window backdrop | Mica stays set but the opaque app root and title row cover it; nothing animates in the app | N/A |
-| Title bar row (Windows) | Static (`none`): the title text swaps at once with the route; the caption buttons' hover and press are NSH's own | Identical |
+| Title bar (column tops; title row on whole-window screens) | Static (`none`): the title text swaps at once with the route; the window controls' hover and press are NSH's own; the traffic lights' move in and out of full screen is NSH's animation | Identical |
+| Column resize | The drag moves the columns in NSH's core frame by frame; the handle's 2 pt indicator shows `bg-ring` while hovered or dragged | Identical |
 | Drag / swipe / throw | None | N/A |
 
 ---

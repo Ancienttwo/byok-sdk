@@ -368,6 +368,39 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitFor("id:conv-profile-save");
   });
 
+  test("dragging a column's edge resizes it within its limits; the widths are kept and come back at launch", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1400,
+      height: 820,
+      modules: botShell(calls),
+      storage: { "pane-widths": JSON.stringify({ sidebar: 260, inspector: 300 }) },
+    });
+    await app.waitFor("id:conv-bot-bot-a");
+    await app.press("id:conv-bot-bot-a");
+    await app.keyboard.press("mod+alt+1");
+    await app.waitFor("id:inspector");
+    // The kept widths come back at launch.
+    await app.waitUntil(() => app.layout("id:inspector")?.width === 300);
+    expect(app.layout("id:shell-sidebar-column")?.width).toBe(260);
+
+    // The first handle is the sidebar's edge, the second the inspector's.
+    expect(app.count("label:Resize columns")).toBe(2);
+    await app.drag("label:Resize columns >> nth=0", { x: 60 });
+    await app.waitUntil(() => JSON.parse(app.storage()["pane-widths"] ?? "{}").sidebar === 320);
+    expect(app.layout("id:shell-sidebar-column")?.width).toBe(320);
+    expect(JSON.parse(app.storage()["pane-widths"]!).inspector).toBe(300);
+    // Past its maximum the sidebar stops at 400.
+    await app.drag("label:Resize columns >> nth=0", { x: 300 });
+    await app.waitUntil(() => JSON.parse(app.storage()["pane-widths"] ?? "{}").sidebar === 400);
+    expect(app.layout("id:shell-sidebar-column")?.width).toBe(400);
+    // The inspector grows when its edge moves left.
+    await app.drag("label:Resize columns >> nth=1", { x: -80 });
+    await app.waitUntil(() => app.layout("id:inspector")?.width === 380);
+    expect(JSON.parse(app.storage()["pane-widths"]!).inspector).toBe(380);
+  });
+
   test("the inspector collapses below 1100 pt of window width and can still be opened there", async () => {
     const calls: { method: string; params: any }[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 820, modules: botShell(calls) });
@@ -1187,25 +1220,25 @@ describe("Windows: no Win32 menu bar, every shortcut (#2704, Owner decision 4)",
   const menuItems = (node: { role?: string | null; label?: string | null; children: readonly any[] } | null): string[] =>
     node === null ? [] : [...(node.role?.startsWith("menuitem") && node.label ? [node.label] : []), ...node.children.flatMap(menuItems)];
 
-  test("the window hides its title bar on Windows only, so NSH attaches no Win32 menu bar", () => {
+  test("the window hides its title bar on macOS (52 pt, traffic lights inline) and Windows (no Win32 menu bar)", () => {
     expect(mainWindowChrome("windows")).toEqual({ titleBar: { style: "hidden" } });
-    expect(mainWindowChrome("macos")).toEqual({});
+    expect(mainWindowChrome("macos")).toEqual({ titleBar: { style: "hidden", height: 52 } });
     expect(mainWindowChrome("linux")).toEqual({});
   });
 
-  test("on Windows the app draws its own title bar row; macOS keeps the system's", async () => {
+  test("the column tops are the title bar: no separate title row over the shell, one over a whole-window screen", async () => {
     const calls: { method: string; params: any }[] = [];
-    const windows = await open("../../../App.tsx", { platform: "windows", width: 1280, height: 820, modules: botShell(calls) });
-    await windows.waitFor("id:conv-bot-bot-a");
-    await windows.press("id:conv-bot-bot-a");
-    expect(windows.shows("id:window-title-bar")).toBe(true);
-    // Above the shell, the window's title as the system title bar showed it.
-    expect(windows.layout("id:window-title-bar")?.y).toBe(0);
-    expect(windows.shows("id:window-title-bar >> text:BYOK Bots — Writer")).toBe(true);
-
-    const macos = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 820, modules: botShell(calls) });
-    await macos.waitFor("id:conv-bot-bot-a");
-    expect(macos.shows("id:window-title-bar")).toBe(false);
+    for (const os of ["windows", "macos"] as const) {
+      const app = await open("../../../App.tsx", { platform: os, width: 1280, height: 820, modules: botShell(calls) });
+      await app.waitFor("id:conv-bot-bot-a");
+      await app.press("id:conv-bot-bot-a");
+      await app.waitFor("id:conv-header");
+      expect(app.shows("id:window-title-bar")).toBe(false);
+      // The sidebar's and the page's tops share one row at the window's top edge.
+      expect(app.layout("id:sidebar-header")?.y).toBe(0);
+      expect(app.layout("id:conv-header")?.y).toBe(0);
+      expect(app.layout("id:conv-header")?.height).toBe(app.layout("id:sidebar-header")?.height);
+    }
   });
 
   test("the … menu lists every command of the application menu, in order, with its Windows shortcut label", async () => {

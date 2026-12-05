@@ -17,6 +17,7 @@ import type { RoomMessageView, RoomView } from "../../../../src/host/rooms/view.
 import { Avatar, Badge, Bubble, Button, captionTextClass, confirmAlert, cx, IconButton, MarkdownView, Menu, MenuItem, Spinner, Textarea } from "../../ui/index.ts";
 import { createCommand } from "../conversation/command.ts";
 import { roomMentions, withMention, type RoomMember } from "./mentions.ts";
+import { ColumnHeader } from "../shell/ColumnHeader.tsx";
 
 const nameOf = (id: string) => botName(id) ?? id;
 
@@ -86,7 +87,7 @@ function RoomHeader(props: { view: RoomView }) {
   };
   return (
     <View class="shrink-0 border-b border-border">
-      <View class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
+      <ColumnHeader testID="room-header" class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
         <View class="flex-1 min-w-0 flex-row items-center gap-2">
           <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
             {props.view.room.name}
@@ -104,7 +105,7 @@ function RoomHeader(props: { view: RoomView }) {
           <MenuItem testID="room-edit" icon="edit" label={t("rooms.edit")} onSelect={() => openRoomSheet({ mode: "edit", roomId: props.view.room.id })} />
           <MenuItem testID="room-archive" icon="archive" label={t("rooms.archive")} destructive disabled={archiving.busy()} onSelect={() => void archive()} />
         </Menu>
-      </View>
+      </ColumnHeader>
       <If when={archiving.error()}>
         <View role="alert" testID="room-archive-error" class="px-5 pb-2">
           <Text class={cx(captionTextClass(), "text-destructive")}>{archiving.error()}</Text>

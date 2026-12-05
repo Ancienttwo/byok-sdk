@@ -66,16 +66,18 @@ const GLYPHS: Readonly<Record<IconName, string>> = {
   reaction: "☺",
 };
 
+// The glyphs are text, and symbols such as ⋯ ◨ ⚙ ☺ draw well inside their em box: sm 16 pt, md 18 pt and lg 20 pt
+// keep them legible next to 13-14 pt text (#2704 owner feedback: the 12 pt set was too small to read).
 const BOX_CLASSES: Readonly<Record<IconSize, string>> = {
-  sm: "w-3.5 h-3.5",
-  md: "w-4 h-4",
-  lg: "w-5 h-5",
+  sm: "w-4 h-4",
+  md: "w-5 h-5",
+  lg: "w-6 h-6",
 };
 
 const TEXT_CLASSES: Readonly<Record<IconSize, string>> = {
-  sm: "text-xs",
-  md: "text-sm",
-  lg: "text-base",
+  sm: "text-base",
+  md: "text-lg",
+  lg: "text-xl",
 };
 
 export interface IconProps {

@@ -27,6 +27,7 @@ import {
 } from "../../store.ts";
 import { RoomList } from "../rooms/RoomList.tsx";
 import { Avatar, Badge, captionTextClass, cx, HostStateBadge, Icon, IconButton, Input, ListItem, Menu, MenuItem, MenuSeparator } from "../../ui/index.ts";
+import { ColumnHeader } from "./ColumnHeader.tsx";
 
 type RowGlyph = { symbol: string; tone: string; label: string };
 
@@ -69,7 +70,7 @@ function rowLabel(bot: BotView): string {
  */
 export function ShellSidebar(props: { appMenu: () => readonly DesktopMenuItem[] }) {
   return (
-    <View class="w-60 shrink-0 bg-sidebar border-r border-sidebar-border">
+    <View class="flex-1 bg-sidebar border-r border-sidebar-border">
       <If when={route().mode === "settings"} else={<BotList appMenu={props.appMenu} />}>
         <SettingsNav />
       </If>
@@ -99,7 +100,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
   };
   const view = (
     <View role="navigation" accessibilityLabel={t("shell.bots")} class="flex-1">
-      <View class="h-13 shrink-0 flex-row items-center justify-between gap-2 px-3">
+      <ColumnHeader testID="sidebar-header" class="h-13 flex-row items-center justify-between gap-2 px-3">
         <If when={showsInWindowAppMenu()} else={<View />}>
           <AppMenuButton items={props.appMenu} />
         </If>
@@ -111,7 +112,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
           accessibilityHint={shortcutLabel("mod+n")}
           onPress={() => openBotSheet({ mode: "new" })}
         />
-      </View>
+      </ColumnHeader>
       <View class="px-3 pb-2 flex-row items-center gap-2">
         <View class="flex-1">
           <Input
@@ -278,9 +279,9 @@ function SettingsNav() {
   };
   return (
     <View role="navigation" accessibilityLabel={t("shell.settingsPages")} class="flex-1">
-      <View class="h-13 shrink-0 flex-row items-center px-2">
+      <ColumnHeader testID="settings-nav-header" class="h-13 flex-row items-center px-2">
         <ListItem testID="settings-back" title={t("shell.backToBots")} leading={<Icon name="chevronLeft" size="sm" class="text-primary" />} onPress={openBots} />
-      </View>
+      </ColumnHeader>
       <View class="flex-1 px-2 gap-0.5">
         <Each of={SETTINGS_PAGES} key={(page) => page}>
           {(page) => (

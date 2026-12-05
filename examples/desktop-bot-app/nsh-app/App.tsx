@@ -1,6 +1,6 @@
 import { loadLanguagePreference, loadPriceConventionPreference, t } from "./src/i18n.ts";
 import { cleanup, effect, mount, resource, Scroll, signal, Text, View, windowSize } from "nsh";
-import { ToastManager } from "nsh/base";
+import { ResizablePanel, ResizablePanelGroup, ToastManager } from "nsh/base";
 import { currentWindow, isAvailable } from "nsh/desktop";
 import brand from "../brand.config.ts";
 import {
@@ -18,6 +18,8 @@ import { SettingsScreen } from "./src/features/settings/SettingsScreen.tsx";
 import { Inspector } from "./src/features/shell/Inspector.tsx";
 import { HostStateScreen } from "./src/features/shell/HostStateScreen.tsx";
 import { LIVE_RECOVERY } from "./src/features/shell/RecoveryPanel.tsx";
+import { loadPaneWidths, PANE_LIMITS, paneWidths, setPaneWidths } from "./src/features/shell/paneWidths.ts";
+import { ColumnHeader } from "./src/features/shell/ColumnHeader.tsx";
 import { ShellSidebar } from "./src/features/shell/ShellSidebar.tsx";
 import { BoardScreen } from "./src/features/threads/BoardScreen.tsx";
 import { RoomScreen } from "./src/features/rooms/RoomScreen.tsx";
@@ -93,6 +95,10 @@ export function App() {
   if (process.env.NODE_ENV !== "production") loadGalleryTranslations();
   const language = resource(() => true, loadLanguagePreference);
   const prices = resource(() => true, loadPriceConventionPreference);
+  void loadPaneWidths();
+  const inspectorShown = () => route().mode === "bots" && inspector() !== null;
+  /** The shell (sidebar, page, inspector) shows: the Host runs and onboarding is done. */
+  const shellShown = () => hostGate() === null && !onboardingPending() && !showOnboarding();
   const win = isAvailable ? currentWindow() : null;
   if (win) {
     fitFirstWindow(win);
@@ -272,8 +278,11 @@ export function App() {
   };
   return (
     <View class="flex-1 bg-background">
-      {/* Windows: the app's own title bar row, so no Win32 menu bar duplicates the sidebar's `…` (DESIGN.md §20). */}
-      <If when={drawsOwnTitleBar()}>
+      {/*
+        The app draws the window's title bar (macOS, Windows; DESIGN.md §20): over the shell its column tops are that bar
+        (`ColumnHeader`); a whole-window screen (Host state, onboarding) keeps one title row of its own.
+      */}
+      <If when={drawsOwnTitleBar() && !shellShown()}>
         <WindowTitleBar title={windowTitle()} />
       </If>
 
@@ -292,10 +301,27 @@ export function App() {
         </Scroll>
       </If>
 
-      <If when={hostGate() === null && !onboardingPending() && !showOnboarding()}>
-        <View class="flex-row flex-1">
-          <ShellSidebar appMenu={() => buildApplicationMenuItems(menuOptions())} />
-          <View testID="main-pane" class="flex-1 min-w-0">
+      <If when={shellShown()}>
+        {/* The side columns take a drag of their inner edge (DESIGN.md §16); their widths are kept on the device. */}
+        <ResizablePanelGroup
+          testID="shell-columns"
+          class="flex-1"
+          handleClass="w-0.5 bg-transparent group-hover:bg-ring group-active:bg-ring"
+          handleAccessibilityLabel={t("shell.resizeColumns")}
+          onResize={({ sizes }) =>
+            setPaneWidths(inspectorShown() ? { sidebar: sizes[0], inspector: sizes[2] } : { sidebar: sizes[0] })
+          }
+        >
+          <ResizablePanel
+            testID="shell-sidebar-column"
+            size={paneWidths().sidebar}
+            minSize={PANE_LIMITS.sidebar.min}
+            maxSize={PANE_LIMITS.sidebar.max}
+            fixed
+          >
+            <ShellSidebar appMenu={() => buildApplicationMenuItems(menuOptions())} />
+          </ResizablePanel>
+          <ResizablePanel testID="main-pane" minSize={360} class="min-w-0">
             <If when={Boolean(powerError())}>
               <View role="alert" testID="power-notice" class="px-6 pt-4">
                 <Text class="text-xs text-warning">{t("host.powerNotice")}</Text>
@@ -318,11 +344,11 @@ export function App() {
                 <Each of={[page()]} key={(current) => current}>
                   {(current) => (
                     <View class="flex-1">
-                      <View class="h-13 shrink-0 flex-row items-center px-8 border-b border-border">
+                      <ColumnHeader class="h-13 flex-row items-center px-8" frameClass="border-b border-border">
                         <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
                           {t(`settings.page.${current()}`)}
                         </Text>
-                      </View>
+                      </ColumnHeader>
                       <Scroll testID="settings-scroll" class="flex-1" contentClass="p-6 gap-6 max-w-3xl w-full self-center">
                         <SettingsScreen
                           page={current()}
@@ -340,22 +366,30 @@ export function App() {
             {process.env.NODE_ENV !== "production" ? (
               <If when={route().mode === "gallery"}>
                 <View class="flex-1">
-                  <View class="h-13 shrink-0 flex-row items-center px-8 border-b border-border">
+                  <ColumnHeader class="h-13 flex-row items-center px-8" frameClass="border-b border-border">
                     <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
                       {t("gallery.title")}
                     </Text>
-                  </View>
+                  </ColumnHeader>
                   <Scroll testID="gallery-scroll" class="flex-1" contentClass="p-6 gap-6 max-w-5xl w-full self-center">
                     <GalleryScreen onNotify={pushToast} />
                   </Scroll>
                 </View>
               </If>
             ) : null}
-          </View>
-          <If when={route().mode === "bots" && inspector() !== null}>
-            <Inspector />
-          </If>
-        </View>
+          </ResizablePanel>
+          <ResizablePanel
+            size={paneWidths().inspector}
+            minSize={PANE_LIMITS.inspector.min}
+            maxSize={PANE_LIMITS.inspector.max}
+            fixed
+            visible={inspectorShown()}
+          >
+            <If when={inspectorShown()}>
+              <Inspector />
+            </If>
+          </ResizablePanel>
+        </ResizablePanelGroup>
       </If>
 
       <ToastRegion
