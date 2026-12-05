@@ -6,7 +6,7 @@ import { mainId, mainSummary } from "./testkit.ts";
 
 type Call = { method: string; params: any };
 
-const MODELS = [{ id: "zai-chat", label: "ZAI Chat", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: false }];
+const MODELS = [{ id: "zai-chat", label: "ZAI Chat", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: false, resources: true }];
 
 function bot(id: string, name: string, overrides: Partial<BotView> = {}): BotView {
   return {

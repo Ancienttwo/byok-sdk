@@ -109,7 +109,8 @@ async function openHost(options: Pick<HostCompositionOptions, 'reportExtensions'
   await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
   const { handlers } = host.domains;
   const server = createServerSpy.mock.results[0]!.value as sdkServer.ByokServer;
-  const store = openStore.mock.results[0]!.value as HostStore;
+  // The Host opens the store once before the daemon starts to restore Bot file scopes (#2713); K8 holds the last open.
+  const store = openStore.mock.results.at(-1)!.value as HostStore;
   const conversation = await (openConversation.mock.results[0]!.value as Promise<Conversation>);
   await handlers['bot.save'](WRITER);
 

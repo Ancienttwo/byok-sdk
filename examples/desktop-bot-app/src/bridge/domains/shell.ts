@@ -33,10 +33,14 @@ export interface ShellMethods {
    * device. A refusal moves everything back. Refused while another recovery action runs.
    */
   'shell.startFresh': { params: undefined; result: { moved: readonly Move[] } };
+  /** Opens a native single-file picker: an MCP server executable, a Bot's uploaded file. Null when cancelled. */
+  'shell.pickFile': { params: undefined; result: { path: string } | null };
+  /** Opens a native single-folder picker: a skill folder, a Bot's linked folder. Null when cancelled. */
+  'shell.pickFolder': { params: undefined; result: { path: string } | null };
 }
 
 export const SHELL_DOMAIN = {
   renderer: [],
-  main: ['shell.state', 'shell.restore', 'shell.startFresh'],
+  main: ['shell.state', 'shell.restore', 'shell.startFresh', 'shell.pickFile', 'shell.pickFolder'],
   shellToHost: [],
 } as const satisfies BridgeDomain<ShellMethods>;
