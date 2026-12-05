@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { SQLITE_USER_OBJECT, sqliteOpenPath } from '@byok-sdk/core/sqlite-node';
@@ -9,16 +10,18 @@ import { BASE_PROPS, FINANCE_SNAPSHOTS, isPlainObject, type ModelArgs } from '..
 import type { BaseItem, FinanceItem, HostItem, RenderWidgetResult, ReportToolOutcome, ToolFailure, WidgetOutcome } from '../../widgets/types.ts';
 import { buildWidgetItem } from '../../widgets/validate.ts';
 import type {
-  BotProfile, BotResource, BotRow, InputEntry, ReportItemCopy, ReportItemId, ReportRecord, RoomMentions, RoomMessageRecord, RoomProfile, RoomRow, Roster,
-  StagedReport, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission, WidgetCaller, WidgetRecord, WidgetSource,
+  BotProfile, BotResource, BotRow, EffectShot, EffectShotOwner, InputEntry, ReportItemCopy, ReportItemId, ReportRecord, RoomMentions,
+  RoomMessageRecord, RoomProfile, RoomRow, Roster, StagedReport, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission,
+  WidgetCaller, WidgetRecord, WidgetSource,
 } from './types.ts';
 
 /**
- * Version 9 records every transcript row, widget and report under its K8 thread (ADR-057), the rooms and their
- * messages, and each Bot's resources (#2713). There are no upgrade steps: the product has not shipped, so a store of
- * another version is refused and the owner starts fresh (ADR-057 D9).
+ * Version 10 records every transcript row, widget and report under its K8 thread (ADR-057), the rooms and their
+ * messages, the external-operation screenshots (ADR-058 D8), and each Bot's resources (#2713). There are no upgrade
+ * steps: the product has not shipped, so a store of another version is refused and the owner starts fresh with a new
+ * store and K8 ledger (ADR-057 D9).
  */
-const SCHEMA_VERSION = 9;
+const SCHEMA_VERSION = 10;
 /**
  * `entries.thread_id`: an input or a clear names its thread, a reply has its Turn's. `entries.refused`: K8's refusal code
  * of an input it will never take (its thread closed, ADR-057 D4a). `turns.thread_id` is null exactly for a room seat Turn,
@@ -69,7 +72,14 @@ CREATE TABLE bot_resources (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL REFERENCES
   access TEXT NOT NULL CHECK (access IN ('read', 'write')), added INTEGER NOT NULL,
   UNIQUE (bot_id, path), CHECK (kind = 'folder' OR access = 'read')) STRICT;
 CREATE INDEX bot_resources_bot ON bot_resources (bot_id, added);
+CREATE TABLE effect_shots (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL, card_id TEXT NOT NULL,
+  step INTEGER NOT NULL CHECK (step >= 0), png BLOB NOT NULL, width INTEGER NOT NULL CHECK (width > 0),
+  height INTEGER NOT NULL CHECK (height > 0), created INTEGER NOT NULL) STRICT;
+CREATE INDEX effect_shots_bot ON effect_shots (bot_id);
 `;
+
+/** The newest screenshots a Bot keeps; an older one is deleted when a newer one is written, so the store stays bounded. */
+export const EFFECT_SHOTS_PER_BOT = 240;
 
 /**
  * Desktop's own limit on the MCP toolsets a user selects for one Bot. It is fixed, not derived from the Host-reserved
@@ -110,7 +120,7 @@ function assertSupportedStore(db: DatabaseSync, file: string): 'empty' | typeof 
   if (meta === undefined) throw new StoreFormatError(`Host store ${file} holds tables but no schema version`);
   const version = (db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value: number } | undefined)?.value;
   if (version === SCHEMA_VERSION) return version;
-  throw new StoreFormatError(`Host store ${file} has schema ${String(version)}; this Host reads only schema ${SCHEMA_VERSION}. Start fresh: this Host needs a new store and K8 ledger (ADR-057 D9)`);
+  throw new StoreFormatError(`Host store ${file} has schema ${String(version)}; this Host reads only schema ${SCHEMA_VERSION}. Start fresh with a new store and K8 ledger (ADR-057 D9)`);
 }
 
 type BotRecord = Omit<BotProfile, 'toolsets' | 'skills' | 'dreaming'> & { archived: number; toolsets: string; skills: string; dreaming: number };
@@ -738,6 +748,39 @@ export class HostStore {
 
   markRetained(root: string): void {
     this.db.prepare(`UPDATE turns SET retained = 1 WHERE root = ?`).run(root);
+  }
+
+  /**
+   * Writes one run's screenshots under opaque random ids, in step order, and returns the ids. The Bot then keeps its
+   * EFFECT_SHOTS_PER_BOT newest, so a run that pushes older ones out deletes them in the same transaction.
+   */
+  recordShots(owner: EffectShotOwner, shots: readonly EffectShot[]): string[] {
+    if (!shots.length) return [];
+    return this.transaction(() => {
+      const insert = this.db.prepare(`INSERT INTO effect_shots (id, bot_id, turn_id, card_id, step, png, width, height, created)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      const ids = shots.map(shot => {
+        const id = `shot-${randomBytes(16).toString('hex')}`;
+        insert.run(id, owner.botId, owner.turnId, owner.cardId, shot.step, shot.png, shot.width, shot.height, this.now());
+        return id;
+      });
+      this.db.prepare(`DELETE FROM effect_shots WHERE bot_id = ? AND rowid NOT IN (
+        SELECT rowid FROM effect_shots WHERE bot_id = ? ORDER BY rowid DESC LIMIT ?)`).run(owner.botId, owner.botId, EFFECT_SHOTS_PER_BOT);
+      return ids;
+    });
+  }
+
+  /** One screenshot by id, or undefined once it was deleted. */
+  shot(id: string): (EffectShotOwner & EffectShot) | undefined {
+    const row = this.db.prepare(`SELECT * FROM effect_shots WHERE id = ?`).get(id) as {
+      bot_id: string; turn_id: string; card_id: string; step: number; png: Uint8Array; width: number; height: number;
+    } | undefined;
+    return row && { botId: row.bot_id, turnId: row.turn_id, cardId: row.card_id, step: row.step, png: row.png, width: row.width, height: row.height };
+  }
+
+  /** Deletes every screenshot of a Bot, as when it is archived. */
+  deleteShots(botId: string): void {
+    this.db.prepare(`DELETE FROM effect_shots WHERE bot_id = ?`).run(botId);
   }
 
   /** Every room, archived ones included, oldest first, each with its members in the owner's order. */

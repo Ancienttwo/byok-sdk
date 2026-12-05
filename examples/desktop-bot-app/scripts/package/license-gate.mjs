@@ -13,6 +13,7 @@ import path from 'node:path';
 
 // #1499 3.1's list, plus BlueOak-1.0.0 and Unlicense for the packages Pi and electron-updater ship (joint decision on #1916).
 // A further permissive OSI-approved id enters by joint decision on the PR that needs it; anything else goes to the owner.
+// Being an allowlist, the gate is also ADR-058 D9's license scan: an AGPL or any other GPL-family package fails the package build.
 const PERMISSIVE = new Set(['MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'ISC', 'BlueOak-1.0.0', 'Unlicense']);
 const OPERATORS = new Set(['AND', 'OR', 'WITH', ')']);
 

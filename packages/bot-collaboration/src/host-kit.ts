@@ -31,8 +31,9 @@ export { contextTurns, historyRowFromTurn, type ContextTurn } from './rules/cont
 export { classifyInbound, inboundKey } from './channel.js';
 export type { ChannelOptions, ChannelPort, Conversation, Delivery, DeliveryState, InboundClass, InboundMessage, Principal, PushRoute, ReplyRoute } from './channel.js';
 export { BOT_REPLY_MAX_BYTES, DEFAULT_INSTRUCTION_MAX_BYTES, minimumInstructionBytes } from './delegation.js';
-export { SYSTEM_PROMPT, contextPack, outcomeOffer, outcomeSchema, runDeadlineOf, DEFAULT_CONTEXT_MAX_BYTES, DEFAULT_CONTEXT_TURN_LIMIT, DEFAULT_HANDOFF_BUDGETS } from './schema.js';
-export type { CheckedOffer, ConfirmableSpec, MainAction, OutcomeOffer, TurnAction } from './schema.js';
+export { SYSTEM_PROMPT, applyDraftChoices, contextPack, outcomeOffer, outcomeSchema, runDeadlineOf, DEFAULT_CONTEXT_MAX_BYTES, DEFAULT_CONTEXT_TURN_LIMIT,
+  DEFAULT_HANDOFF_BUDGETS, DRAFT_CHOICE_MAX_LENGTH, DRAFT_CHOICE_VALUES_MAX } from './schema.js';
+export type { CheckedOffer, ConfirmableSpec, DraftChoices, MainAction, OutcomeOffer, TurnAction } from './schema.js';
 export type { Card, CollaborationState, Delegation, InputBatch, MessageRef, ReplyEntry, SealReason, Thread, ThreadOrigin, Turn, TurnSource, UserInput } from './model.js';
 export { threadFacts } from './thread-status.js';
 export { WATCH_RUN_DEADLINE_MS, WATCH_TOPOLOGY_UNSUPPORTED, WatchError, watchHitId, watchRequest, watchThreadId, type Watch, type WatchCard, type WatchCheck, type WatchConnection,

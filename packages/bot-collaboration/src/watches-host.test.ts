@@ -8,6 +8,7 @@ import { stateOf } from './model';
 import { botLedgerOptions } from './compaction';
 import { WATCH_RUN_DEADLINE_MS, watchThreadId, type WatchFacts } from './rules/watches';
 import { settlingConnector } from './card-connector.test-support';
+import { CONFIRMABLE_MAX, DEFAULT_CONFIRMABLE } from './schema';
 import type { CardStart } from './commit';
 
 /** ADR-059 on an L Host: the watch cards, the hit Turns and the ledger rows, through the real SDK and daemon. */
@@ -228,4 +229,13 @@ it('D6: a domain with a live watch does not move to Topology H', async () => {
   await bot.drain();
   await bot.core.flushProjections(async () => {});
   await expect(bot.exportForSwitch([{ deviceId: fixture.deviceId, expectedRevision: 3 }])).resolves.toMatchObject({ source: 'L' });
+});
+
+it('D9: setOffer checks the new offer beside the watch branches at the Bot limit, and a refused offer changes nothing', async () => {
+  await setup();
+  const full = Array.from({ length: CONFIRMABLE_MAX }, (_, n) => ({ action: `a${n}`, draft: DEFAULT_CONFIRMABLE[0].draft, runDeadlineMs: 60_000 }));
+  await expect(bot.setOffer({ confirmable: full })).rejects.toThrow(`An offer with its watch branches has at most ${CONFIRMABLE_MAX} confirmable actions`);
+  const turn = await bot.input('ask', 'Watch Tencent', { threadId: bot.mainThreadId() });
+  await running(turn);
+  expect(branches(turn)).toContain('send_message');
 });

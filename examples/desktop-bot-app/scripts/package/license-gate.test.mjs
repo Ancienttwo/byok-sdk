@@ -27,6 +27,13 @@ describe('license gate', () => {
       [false, false, false, false, false, false, false, false]);
   });
 
+  it('refuses every GPL-family license, AGPL included (ADR-058 D9)', () => {
+    const copyleft = ['AGPL-3.0', 'AGPL-3.0-only', 'AGPL-3.0-or-later', 'GPL-2.0-only', 'GPL-3.0-or-later', 'LGPL-3.0-only',
+      'MIT AND AGPL-3.0-only', '(Apache-2.0 AND AGPL-3.0-only)'];
+    assert.deepEqual(copyleft.map(permissive), copyleft.map(() => false));
+    assert.deepEqual(copyleft.map(rustPermissive), copyleft.map(() => false));
+  });
+
   it('inventories bundled owners, manifests and copied packages, refuses what is not permissive, and fails on an unreviewed copied file', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'byok-license-gate-'));
     roots.push(root);

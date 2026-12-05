@@ -719,7 +719,7 @@ describe('the report envelope', () => {
   });
 });
 
-describe('the store\'s reports table (schema 9)', () => {
+describe('the store\'s reports table', () => {
   it('keeps a report under its Turn\'s thread', async () => {
     const { store } = await openStore();
     const t1 = turn('t1');
@@ -736,7 +736,7 @@ describe('the store\'s reports table (schema 9)', () => {
     old.exec(`UPDATE meta SET value = 6 WHERE key = 'schema';`);
     old.close();
     expect(() => HostStore.open(file)).toThrow(StoreFormatError);
-    expect(() => HostStore.open(file)).toThrow(/schema 6; this Host reads only schema 9\. Start fresh/);
+    expect(() => HostStore.open(file)).toThrow(/schema 6; this Host reads only schema 10\. Start fresh/);
   });
 
   it('refuses a stored report that is not an L1 payload under its own id', async () => {
