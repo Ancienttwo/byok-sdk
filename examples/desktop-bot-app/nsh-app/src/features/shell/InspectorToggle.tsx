@@ -2,7 +2,7 @@ import { cleanup, effect, untracked, type ViewRef } from "nsh";
 import { shortcutLabel } from "../../desktop.ts";
 import { t } from "../../i18n.ts";
 import { inspector, toggleInspector } from "../../store.ts";
-import { IconButton } from "../../ui/index.ts";
+import { Button, Icon } from "../../ui/index.ts";
 
 /** Set when the panel's own Hide button closed it, so the page's Show button takes the focus as it comes back. */
 let focusOnReturn = false;
@@ -23,17 +23,19 @@ export function InspectorShowButton() {
   });
   return (
     <If when={inspector() === null}>
-      <IconButton
+      <Button
+        variant="ghost"
         testID="inspector-toggle"
-        icon="inspector"
-        size="sm"
+        size="icon-sm"
         accessibilityLabel={t("shell.showInspector")}
         accessibilityHint={shortcutLabel("mod+alt+i")}
         ref={(next) => {
           node = next;
         }}
         onPress={toggleInspector}
-      />
+      >
+        <Icon name="panel-right" />
+      </Button>
     </If>
   );
 }
@@ -41,10 +43,10 @@ export function InspectorShowButton() {
 /** The right panel's Hide button, at the end of its tab strip; the focus goes back to the page's Show button. */
 export function InspectorHideButton() {
   return (
-    <IconButton
+    <Button
+      variant="ghost"
       testID="inspector-close"
-      icon="inspector"
-      size="sm"
+      size="icon-sm"
       selected
       accessibilityLabel={t("shell.hideInspector")}
       accessibilityHint={shortcutLabel("mod+alt+i")}
@@ -52,6 +54,8 @@ export function InspectorHideButton() {
         focusOnReturn = true;
         toggleInspector();
       }}
-    />
+    >
+      <Icon name="panel-right" />
+    </Button>
   );
 }

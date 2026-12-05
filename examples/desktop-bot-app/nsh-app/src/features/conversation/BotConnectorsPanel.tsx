@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import type { BotConnectorsView, BotConnectorView } from "../../../../src/bridge/domains/bot.ts";
 import { t, tCount } from "../../i18n.ts";
-import { Button, captionTextClass, cx, Spinner, Surface, Switch } from "../../ui/index.ts";
+import { Button, Card, Spinner, Switch } from "../../ui/index.ts";
 import { SheetSection } from "./SheetSection.tsx";
 
 /**
@@ -35,7 +35,7 @@ export function BotConnectorsPanel(props: {
         <If when={props.error}>
           {(error) => (
             <View role="alert" testID="conv-connectors-error" class="flex-row items-center gap-3">
-              <Text class={cx(captionTextClass(), "flex-1 text-destructive")}>{t("connectors.unavailable", { error: error() })}</Text>
+              <Text class="flex-1 text-xs text-destructive">{t("connectors.unavailable", { error: error() })}</Text>
               <Button size="sm" variant="outline" testID="conv-connectors-retry" onPress={props.onRetry} disabled={props.disabled || props.loading}>
                 {t("common.retry")}
               </Button>
@@ -46,7 +46,7 @@ export function BotConnectorsPanel(props: {
           <Text testID="conv-connectors-none" class="px-1 text-sm text-muted-foreground">{t("connectors.none")}</Text>
         </If>
         <If when={(props.view?.connectors.length ?? 0) > 0}>
-          <Surface class="py-1">
+          <Card size="xs" class="py-1">
             <Each of={props.view?.connectors ?? []} key={(connector) => connector.id}>
               {(connector) => (
                 <ConnectorRow
@@ -58,7 +58,7 @@ export function BotConnectorsPanel(props: {
                 />
               )}
             </Each>
-          </Surface>
+          </Card>
         </If>
       </View>
     </SheetSection>
@@ -82,7 +82,7 @@ function ConnectorRow(props: {
           <View class="flex-row items-center gap-3">
             <View class="flex-1 min-w-0 gap-0.5">
               <Text class="text-sm text-foreground">{t(`connectors.${id()}`)}</Text>
-              <Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("connectors.notConnected")}</Text>
+              <Text class="text-xs text-muted-foreground">{t("connectors.notConnected")}</Text>
             </View>
             <Button testID={`conv-connector-${id()}-connect`} variant="outline" size="sm" disabled={props.disabled} onPress={props.onConnect}>
               {t("connectors.connect")}
@@ -97,11 +97,11 @@ function ConnectorRow(props: {
           disabled={props.disabled}
           onChange={props.onToggle}
         />
-        <Text class={cx(captionTextClass(), "text-muted-foreground")}>
+        <Text class="text-xs text-muted-foreground">
           {t(props.enabled ? `connectors.${id()}On` : `connectors.${id()}Off`)}
         </Text>
         <If when={!props.enabled && props.connector.watches > 0}>
-          <Text testID={`conv-connector-${id()}-watches`} class={cx(captionTextClass(), "text-muted-foreground")}>
+          <Text testID={`conv-connector-${id()}-watches`} class="text-xs text-muted-foreground">
             {tCount("connectors.keepsWatches", props.connector.watches)}
           </Text>
         </If>

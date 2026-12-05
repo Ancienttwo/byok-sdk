@@ -1,9 +1,9 @@
 import { Text, View } from "nsh";
 import type { ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { openThread } from "../../store.ts";
-import { captionTextClass, cx, focusRingClass, MOTION_CLASSES, Surface } from "../../ui/index.ts";
 import { statusLine, threadBotName, threadLabel, threadName } from "./copy.ts";
 import { ProgressCount, StatusGlyph } from "./StatusGlyph.tsx";
+import { Card, cn, focusRing, motion } from "../../ui/index.ts";
 
 /**
  * A thread this thread started (DESIGN.md §23, §27): one pressable card of fixed height, the status glyph (moving while
@@ -19,9 +19,9 @@ export function ThreadCard(props: { thread: ThreadSummary; testID: string }) {
       focusable
       accessibilityLabel={threadLabel(props.thread, true)}
       onPress={() => openThread(props.thread.botId, props.thread.id)}
-      class={cx("max-w-xl active:opacity-80", MOTION_CLASSES.interactiveColor, focusRingClass())}
+      class={cn("max-w-xl active:opacity-80", motion.color, focusRing)}
     >
-      <Surface class="h-14 px-3.5 py-2 justify-center gap-0.5 hover:bg-accent">
+      <Card size="sm" class="h-14 justify-center gap-0.5 hover:bg-accent">
         <View class="flex-row items-center gap-2">
           <StatusGlyph status={props.thread.status} testID={`${props.testID}-working`} />
           <Text class="min-w-0 flex-1 text-sm font-medium text-foreground truncate">
@@ -29,10 +29,10 @@ export function ThreadCard(props: { thread: ThreadSummary; testID: string }) {
           </Text>
           <ProgressCount progress={props.thread.progress} testID={`${props.testID}-progress`} />
         </View>
-        <Text class={cx(captionTextClass(), "pl-6 text-muted-foreground truncate")}>
+        <Text class="text-xs pl-6 text-muted-foreground truncate">
           {statusLine(props.thread)}
         </Text>
-      </Surface>
+      </Card>
     </View>
   );
 }

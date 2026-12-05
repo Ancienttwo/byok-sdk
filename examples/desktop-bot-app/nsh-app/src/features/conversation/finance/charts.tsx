@@ -2,12 +2,12 @@ import { Text, View } from "nsh";
 import { Bar, Grid, Line, Plot, PlotAxis, Rule } from "nsh/base/plot";
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
 import type { FinanceSnapshotMap } from "../../../../../src/widgets/spec.ts";
-import { captionTextClass, cx } from "../../../ui/index.ts";
 import { noValueLabel } from "../noValue.ts";
-import { priceClass, type PriceConvention, type PriceDirection } from "../../../ui/price.ts";
 import { currencyText, metricFigure, percentText, periodText, priceText, rebased, relativeChange } from "./data.ts";
 import { formatFigure } from "./format.ts";
 import { LABELS } from "./labels.ts";
+import { cn } from "../../../ui/index.ts";
+import { type PriceConvention, type PriceDirection, priceClass } from "../../../components/index.ts";
 
 type ChartProps<K extends keyof FinanceSnapshotMap> = {
   snapshot: FinanceSnapshotMap[K];
@@ -17,7 +17,7 @@ type ChartProps<K extends keyof FinanceSnapshotMap> = {
   convention?: PriceConvention;
 };
 
-const tick = (...extra: string[]): string => cx(captionTextClass(), "tabular-nums text-muted-foreground", ...extra);
+const tick = (...extra: string[]): string => cn("text-xs", "tabular-nums text-muted-foreground", ...extra);
 /** One color per series, in order: the five chart tokens, then the foreground. A chart has at most six series (D6). */
 const SERIES = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5", "foreground"] as const;
 const stroke = (index: number) => `stroke-${SERIES[index % SERIES.length]}`;
@@ -57,8 +57,8 @@ function GappedLine(props: { values: readonly (number | null)[]; color: number; 
           y="v"
           curve="linear"
           dot={run.length === 1}
-          dotClass={cx("size-1.5 rounded-full", swatch(props.color))}
-          class={cx(stroke(props.color), "stroke-2")}
+          dotClass={cn("size-1.5 rounded-full", swatch(props.color))}
+          class={cn(stroke(props.color), "stroke-2")}
           style={props.dashed ? DASH : undefined}
         />
       ))}
@@ -81,12 +81,12 @@ export function Legend(props: { entries: readonly LegendEntry[] }) {
       {props.entries.map((entry) => (
         <View class="flex-row items-center gap-1">
           <View class="flex-row gap-0.5">
-            <View class={cx("h-0.5 rounded-full", entry.dashed ? "w-1" : "w-3", swatch(entry.color))} />
-            {entry.dashed ? <View class={cx("h-0.5 w-1 rounded-full", swatch(entry.color))} /> : null}
+            <View class={cn("h-0.5 rounded-full", entry.dashed ? "w-1" : "w-3", swatch(entry.color))} />
+            {entry.dashed ? <View class={cn("h-0.5 w-1 rounded-full", swatch(entry.color))} /> : null}
           </View>
-          <Text class={cx(captionTextClass(), "text-muted-foreground")}>{entry.label}</Text>
+          <Text class="text-xs text-muted-foreground">{entry.label}</Text>
           {entry.delta ? (
-            <Text accessibilityLabel={noValueLabel(entry.delta.text)} class={cx(captionTextClass(), "tabular-nums", entry.delta.class)}>
+            <Text accessibilityLabel={noValueLabel(entry.delta.text)} class={cn("text-xs", "tabular-nums", entry.delta.class)}>
               {entry.delta.text}
             </Text>
           ) : null}
@@ -109,7 +109,7 @@ function DateAxis(props: { dates: readonly string[] }) {
 
 /** What the axis numbers are in: the currency, and for a statement its report. */
 function Caption(props: { text: string }) {
-  return <Text class={cx(captionTextClass(), "text-muted-foreground")}>{props.text}</Text>;
+  return <Text class="text-xs text-muted-foreground">{props.text}</Text>;
 }
 
 export function PriceChart(props: ChartProps<"price_chart">) {
@@ -282,7 +282,7 @@ export function StatementChart(props: ChartProps<"statement_chart">) {
         <View class="w-40 shrink-0">
           {rows().map((row) => (
             <View class="justify-center pr-2" style={{ height: LINE_HEIGHT }}>
-              <Text class={cx(captionTextClass(), "text-foreground truncate")}>{row.label}</Text>
+              <Text class="text-xs text-foreground truncate">{row.label}</Text>
             </View>
           ))}
         </View>
@@ -335,7 +335,7 @@ export function PeerComparisonChart(props: ChartProps<"peer_comparison">) {
         };
         return (
           <View class="gap-1">
-            <Text class={cx(captionTextClass(), "font-medium text-foreground")}>{heading()}</Text>
+            <Text class="text-xs font-medium text-foreground">{heading()}</Text>
             <Plot
               data={rows}
               xScale={{ type: "band", paddingInner: 0.3, paddingOuter: 0.15, maxBandWidth: 48 }}

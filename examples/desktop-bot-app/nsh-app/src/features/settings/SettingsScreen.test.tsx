@@ -74,7 +74,7 @@ function settingsShell(
       "ByokShell.call": (method: string, params: any) => {
         calls.push({ method, params });
         if (method === "keys.list") return [];
-        if (method === "board.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models: MODELS, groups: [], needsYou: 0, busy: false };
+        if (method === "board.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models: MODELS, groups: [], needsYou: 0, busy: false, deviceName: "Studio Mac" };
         if (method === "settings.device") return options.device ? options.device(params) : DEVICE;
         if (method === "settings.get") return { dreaming: (options.dreaming ?? (() => ({ enabled: true, models: ["m1"] })))() };
         if (method === "settings.setDreaming") return options.save?.(params) ?? { dreaming: params };
@@ -185,6 +185,9 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.press("id:settings-nav-device");
     await app.waitFor("id:settings-device");
     expect(app.shows("id:settings-device-status >> text:Running, connected")).toBe(true);
+    // The computer's name from the board view (#2704) heads This device; Profile carries no device card.
+    expect(app.shows("id:settings-device-name")).toBe(true);
+    expect(app.shows("text:Studio Mac")).toBe(true);
     // The device's facts stay under Technical details until the user opens it.
     expect(app.shows("text:Not measured: no observation yet")).toBe(false);
     expect(app.accessibility("id:settings-device-details")?.expanded).toBe(false);
@@ -1249,7 +1252,7 @@ describe("runtimeStatus shared vocabulary (#2543)", () => {
       expect(meta.symbol).toBe(GLYPHS[meta.key]![0]);
       // Only a status that waits on the user is coloured (StatusGlyphs board); the others are quiet.
       expect(runtimeStatusNeedsAttention(meta)).toBe(GLYPHS[meta.key]![1]);
-      expect(meta.variant === "quiet").toBe(!GLYPHS[meta.key]![1]);
+      expect(meta.variant === "ghost").toBe(!GLYPHS[meta.key]![1]);
       expect(runtimeStatusMeta(meta.key)).toEqual(meta);
     }
   });

@@ -1,6 +1,6 @@
 import { mount, signal, Text, View } from "nsh";
 import { openAllowedExternalUrl } from "../../links.ts";
-import { MarkdownView } from "../../ui/index.ts";
+import { MarkdownView } from "../../components/index.ts";
 
 /** Test entry: a `MarkdownView` whose link presses go through the `links.ts` gate with a test allowlist. */
 const ALLOWED = ["https://docs.byok.test"];

@@ -1,11 +1,11 @@
 import { t } from "../../i18n.ts";
 import type { RuntimeView } from "../../../../src/host/settings/types.ts";
-import type { BadgeVariant } from "../../ui/tokens.ts";
+import type { BadgeVariant } from "../../ui/index.ts";
 
 /**
  * Shared runtime status vocabulary for Agents settings, first run, Bot editor, sidebar, and failure cards: a glyph and a
  * translated label per status (StatusGlyphs board). Only a status that waits on the user takes a color (`warning` or
- * `danger`); every other status is `quiet`, the glyph and label alone.
+ * `destructive`); every other status is `ghost`, the glyph and label alone.
  * Note: "sign-in held (Grok)" (`grok_login_preserved`) is intentionally omitted (#2694 D5): it is a daemon
  * retention-failure event (#2543), not part of a `RuntimeObservation`, so `settings.device` cannot project it yet.
  */
@@ -28,20 +28,20 @@ export interface RuntimeStatusMeta {
 }
 
 const RUNTIME_STATUS_META: Readonly<Record<RuntimeStatusKey, Omit<RuntimeStatusMeta, "label">>> = {
-  "signed-in": { key: "signed-in", variant: "quiet", symbol: "✓" },
+  "signed-in": { key: "signed-in", variant: "ghost", symbol: "✓" },
   "signed-out": { key: "signed-out", variant: "warning", symbol: "▲" },
-  "not-checked": { key: "not-checked", variant: "quiet", symbol: "?" },
-  "check-timed-out": { key: "check-timed-out", variant: "quiet", symbol: "◐" },
+  "not-checked": { key: "not-checked", variant: "ghost", symbol: "?" },
+  "check-timed-out": { key: "check-timed-out", variant: "ghost", symbol: "◐" },
   "untested-version": { key: "untested-version", variant: "warning", symbol: "!" },
-  "version-blocked": { key: "version-blocked", variant: "danger", symbol: "⊘" },
-  "not-installed": { key: "not-installed", variant: "quiet", symbol: "■" },
-  "cant-run": { key: "cant-run", variant: "danger", symbol: "✕" },
-  "rejected-during-turn": { key: "rejected-during-turn", variant: "danger", symbol: "▲" },
+  "version-blocked": { key: "version-blocked", variant: "destructive", symbol: "⊘" },
+  "not-installed": { key: "not-installed", variant: "ghost", symbol: "■" },
+  "cant-run": { key: "cant-run", variant: "destructive", symbol: "✕" },
+  "rejected-during-turn": { key: "rejected-during-turn", variant: "destructive", symbol: "▲" },
 };
 
 /** True for a status that waits on the user, the only ones that take a color. */
 export function runtimeStatusNeedsAttention(meta: Pick<RuntimeStatusMeta, "variant">): boolean {
-  return meta.variant === "warning" || meta.variant === "danger";
+  return meta.variant === "warning" || meta.variant === "destructive";
 }
 
 export interface RuntimeStatusOptions {

@@ -7,13 +7,14 @@ import {
   claimArtifactFocus,
   openArtifact,
   reloadBotLibrary,
+  showInspectorTab,
   type ArtifactPlace,
   type DetailItem,
 } from "../../store.ts";
-import { Button, captionTextClass, cx, focusRingClass, Icon, MOTION_CLASSES, Spinner, Surface } from "../../ui/index.ts";
 import { reportCard } from "../conversation/reports/model.ts";
 import { componentName, frameOf, panelTabs, type PanelTab } from "../conversation/widgets/catalog.ts";
 import { threadName } from "./copy.ts";
+import { Button, Card, Icon, Spinner, cn, focusRing, motion } from "../../ui/index.ts";
 
 /** What a tile shows of an artifact, and the detail panel's tab that opens it. */
 interface Tile {
@@ -31,6 +32,9 @@ function tileOf(item: ArtifactItem | DetailItem): Tile {
   }
   return { title: frameOf(item).title, kind: componentName(item.component), tab: panelTabs(item)[0]!, disabled: false };
 }
+
+/** A document's name, as its tile and its right-panel tab say it. */
+export const artifactTitle = (item: ArtifactItem | DetailItem): string => tileOf(item).title;
 
 /**
  * One artifact (DESIGN.md §29): a pressable tile of fixed size with the kind glyph, the title on up to two lines and the
@@ -57,15 +61,15 @@ function ArtifactTile(props: { item: ArtifactItem | DetailItem; botId: string; t
         if (tile().disabled) return;
         openArtifact({ botId: props.botId, threadId: props.threadId, key: props.item.key, tab: tile().tab }, props.place);
       }}
-      class={cx("w-32 shrink-0 active:opacity-80", MOTION_CLASSES.interactiveColor, focusRingClass(), tile().disabled && "opacity-60")}
+      class={cn("w-32 shrink-0 active:opacity-80", motion.color, focusRing, tile().disabled && "opacity-60")}
     >
-      <Surface class="h-20 px-2.5 py-2 gap-1 hover:bg-accent">
-        <Icon name={props.item.kind === "report" ? "report" : "widget"} size="sm" class="text-muted-foreground" />
+      <Card size="xs" class="h-20 gap-1 hover:bg-accent">
+        <Icon name={props.item.kind === "report" ? "file-text" : "layout-dashboard"} class="text-muted-foreground" />
         <Text class="text-sm font-medium text-foreground line-clamp-2">
           {tile().title}
         </Text>
-        <Text class={cx(captionTextClass(), "text-muted-foreground truncate")}>{tile().kind}</Text>
-      </Surface>
+        <Text class="text-xs text-muted-foreground truncate">{tile().kind}</Text>
+      </Card>
     </View>
   );
   effect(() => {
@@ -76,7 +80,7 @@ function ArtifactTile(props: { item: ArtifactItem | DetailItem; botId: string; t
 
 function SectionHeader(props: { text: string }) {
   return (
-    <Text role="header" accessibilityLevel={3} class={cx(captionTextClass(), "font-semibold text-muted-foreground")}>
+    <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-muted-foreground">
       {props.text}
     </Text>
   );
@@ -84,7 +88,8 @@ function SectionHeader(props: { text: string }) {
 
 /**
  * The Threads tab's carousel (DESIGN.md §29): the shown thread's artifacts, newest first, in one row that scrolls
- * sideways. The Host lists their keys; the items are the thread's own. Not drawn while the thread has none.
+ * sideways, then View all (Profile's Library). The Host lists their keys; the items are the thread's own. Not drawn
+ * while the thread has none.
  */
 export function ArtifactCarousel(props: { thread: ThreadView }) {
   const items = () =>
@@ -98,9 +103,22 @@ export function ArtifactCarousel(props: { thread: ThreadView }) {
         <SectionHeader text={t("artifacts.title", { count: formatNumber(items().length) })} />
         <Scroll horizontal>
           <View class="flex-row gap-2">
-          <Each of={items()} key={(item) => item.key}>
-            {(item) => <ArtifactTile item={item()} botId={props.thread.botId} threadId={props.thread.threadId} place="carousel" />}
-          </Each>
+            <Each of={items()} key={(item) => item.key}>
+              {(item) => <ArtifactTile item={item()} botId={props.thread.botId} threadId={props.thread.threadId} place="carousel" />}
+            </Each>
+            <View
+              testID="artifact-carousel-all"
+              accessible
+              role="button"
+              focusable
+              accessibilityLabel={t("artifacts.viewAll")}
+              onPress={() => showInspectorTab("profile")}
+              class={cn("w-32 shrink-0 active:opacity-80", motion.color, focusRing)}
+            >
+              <Card size="xs" class="h-20 items-center justify-center hover:bg-accent">
+                <Text class="text-sm text-muted-foreground">{t("artifacts.viewAll")}</Text>
+              </Card>
+            </View>
           </View>
         </Scroll>
       </View>
@@ -133,12 +151,12 @@ export function LibrarySection(props: { botId: string }) {
     <View testID="inspector-library" class="gap-3">
       <SectionHeader text={t("shell.profile.library")} />
       <If when={read().state === "loading"}>
-        <Spinner size="sm" label={t("artifacts.loading")} />
+        <Spinner label={t("artifacts.loading")} />
       </If>
       <If when={read().state === "failed" ? (read() as Extract<LibraryRead, { state: "failed" }>) : null}>
         {(failed) => (
           <View class="gap-1.5 items-start">
-            <Text class={cx(captionTextClass(), "text-muted-foreground")}>{failed().message}</Text>
+            <Text class="text-xs text-muted-foreground">{failed().message}</Text>
             <Button testID="inspector-library-retry" variant="outline" size="sm" onPress={reloadBotLibrary}>
               {t("common.retry")}
             </Button>
@@ -149,7 +167,7 @@ export function LibrarySection(props: { botId: string }) {
         {(threads) => (
           <If
             when={threads().length > 0}
-            else={<Text class={cx(captionTextClass(), "text-muted-foreground")}>{t("artifacts.libraryEmpty")}</Text>}
+            else={<Text class="text-xs text-muted-foreground">{t("artifacts.libraryEmpty")}</Text>}
           >
             <Each of={threads()} key={(thread) => thread.threadId}>
               {(thread) => (

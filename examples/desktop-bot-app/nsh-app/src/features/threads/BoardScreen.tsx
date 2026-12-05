@@ -2,10 +2,10 @@ import { t, tCount } from "../../i18n.ts";
 import { Scroll, Text, View } from "nsh";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { boardView, hostReady, reloadBoardView } from "../../store.ts";
-import { Badge, Button, Spinner } from "../../ui/index.ts";
 import { ThreadList } from "./ThreadList.tsx";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
 import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
+import { Badge, Button, Spinner } from "../../ui/index.ts";
 
 /**
  * All (DESIGN.md §23): every listed Bot's threads that are not idle, in the Host's status groups. A row opens its
@@ -25,7 +25,7 @@ export function BoardScreen() {
             {t("shell.all")}
           </Text>
           <If when={needsYou() > 0}>
-            <Badge testID="board-need-you" variant="warning" symbol="!" label={tCount("shell.needYou", needsYou())} />
+            <Badge testID="board-need-you" variant="warning" accessibilityLabel={tCount("shell.needYou", needsYou())}>!{tCount("shell.needYou", needsYou())}</Badge>
           </If>
         </View>
         <InspectorShowButton />
