@@ -77,6 +77,31 @@ describe("BYOK NSH Foundations Gallery", () => {
     expect(app.shows("text:Failed")).toBe(true);
   });
 
+  test("previews the Host state screen for the preview state, whose buttons only notify; the composer's Send sits inside its frame", async () => {
+    const app = await open("./App.tsx", { platform: "macos", width: 1200, height: 820, modules: headlessShell() });
+    await openGallery(app);
+    expect(app.shows("id:gallery-host-screen >> text:The Host is running")).toBe(true);
+
+    await app.press("id:host-preview-stopped");
+    await app.waitFor("id:gallery-host-screen-frame >> id:recovery-restart");
+    await app.press("id:recovery-restart");
+    await app.waitFor("text:Preview only: nothing was restarted, restored or moved.");
+
+    await app.press("id:host-preview-refused");
+    await app.waitFor("id:gallery-host-screen-frame >> id:recovery-start-fresh");
+    expect(app.shows("id:gallery-host-screen-frame >> id:recovery-restore")).toBe(true);
+
+    await app.press("id:host-preview-running");
+    expect(app.shows("id:gallery-host-screen-frame")).toBe(false);
+
+    expect(app.shows("id:gallery-composer-frame >> id:gallery-composer-send")).toBe(true);
+    expect(app.enabled("id:gallery-composer-send")).toBe(false);
+    await app.type("id:gallery-composer", "Hello");
+    expect(app.enabled("id:gallery-composer-send")).toBe(true);
+    await app.press("id:gallery-composer-send");
+    expect(app.value("id:gallery-composer")).toBe("");
+  });
+
   test("interacts cleanly with Disclosure, Switch, Checkbox, Tabs, and Escape-dismissible Dialog", async () => {
     const app = await open("./App.tsx", { platform: "macos", width: 1200, height: 820, modules: headlessShell() });
     await openGallery(app);
