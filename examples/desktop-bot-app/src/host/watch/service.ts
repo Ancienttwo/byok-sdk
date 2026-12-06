@@ -7,7 +7,10 @@ import { randomBytes } from 'node:crypto';
 import type { WatchOptions } from '@byok-sdk/bot-collaboration';
 import type { CardConnector, CardStart, ConfirmableSpec, Watch, WatchFacts, WatchSecretState, WatchState } from '@byok-sdk/bot-collaboration/host-kit';
 import type { Json } from '@byok-sdk/server/execution-core';
-import { CLOUDFLARE_FREE_TIER, projectWatchUsage, WATCH_ACTIONS, type WatchCatalog, type WatchInboxHit, type WatchStatus } from '@byok-sdk/protocol/watch';
+import {
+  analyzeWatchUpgradeImpact, checkWatchConfig, CLOUDFLARE_FREE_TIER, projectWatchUsage, WATCH_ACTIONS,
+  type WatchCatalog, type WatchInboxHit, type WatchStatus,
+} from '@byok-sdk/protocol/watch';
 import { CLOUDFLARE_DISCONNECT_LINKS, watchScriptName, watchTemplateDigest, type WatchTemplate } from '@byok-sdk/watch-worker/custody';
 import { createWatchInboxReader, generateWatchInboxKey, watchInboxKeyHash, type WatchConnection as ReaderConnection, type WatchInboxReader,
   type WebSocketLike } from '@byok-sdk/watch-worker/inbox';
@@ -179,7 +182,7 @@ export class WatchService {
   view(): WatchView {
     const binding = this.#binding;
     const facts = this.facts();
-    const rows = this.#port?.watchRows().filter(row => row.state !== 'removed') ?? [];
+    const rows = this.#port?.watchRows().filter((row): row is Watch & { state: 'active' | 'paused' } => row.state !== 'removed') ?? [];
     const runs = new Map(this.#status?.status.watches.map(run => [run.watchId, run]));
     const watches: WatchRowView[] = rows.map(row => {
       const run = runs.get(row.id);
@@ -192,13 +195,31 @@ export class WatchService {
         unit: this.#options.catalog.find(source => source.id === row.config.source.id)?.unit ?? '',
       };
     });
-    const projected = projectWatchUsage(rows.filter(row => row.state === 'active').map(row => row.config), this.#options.catalog);
+    const activeConfigs = rows.flatMap(row => {
+      if (row.state !== 'active') return [];
+      const checked = checkWatchConfig(row.config, this.#options.catalog);
+      return checked.ok ? [checked.config] : [];
+    });
+    const projected = projectWatchUsage(activeConfigs, this.#options.catalog);
     const connection: WatchConnectionView = binding === null ? { state: 'none' }
       : binding.state === 'connecting' ? { state: 'interrupted', accountId: binding.accountId, scriptName: watchScriptName(binding.bindingId) }
       : {
         state: facts.connection === 'upgrade_needed' ? 'upgrade_needed' : 'connected', accountId: binding.accountId, url: binding.url,
         scriptName: binding.scriptName, generation: binding.generation, editorVerified: binding.editorVerifiedAt !== undefined,
       };
+    const upgradeImpact = connection.state === 'upgrade_needed'
+      ? analyzeWatchUpgradeImpact(
+        rows.map(row => ({
+          id: row.id,
+          title: row.config.title,
+          state: row.state,
+          config: row.config,
+          health: runs.get(row.id)?.health ?? null,
+        })),
+        this.#options.catalog,
+        { secrets: facts.secrets, now: this.#now() },
+      )
+      : null;
     return {
       connection,
       credentials: { adminToken: this.#presence?.adminToken ?? false, editorToken: this.#presence?.editorToken ?? false },
@@ -214,6 +235,7 @@ export class WatchService {
       },
       statusReadAt: this.#status?.readAt ?? null,
       lastError: this.#lastError ?? null,
+      upgradeImpact,
       links: CLOUDFLARE_DISCONNECT_LINKS,
     };
   }

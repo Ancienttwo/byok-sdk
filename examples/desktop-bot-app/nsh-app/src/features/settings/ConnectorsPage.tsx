@@ -8,6 +8,73 @@ import type { WatchCredential } from "../../../../src/watch/custody/protocol.ts"
 import { Alert, AlertTitle, Badge, Button, Card, Empty, EmptyHeader, EmptyTitle, Input, Spinner } from "../../ui/index.ts";
 import { CopyButton } from "../../components/index.ts";
 import { PageIntro, Section } from "./SettingsLayout.tsx";
+import { loadWatchImpactTranslations } from "./watchImpactCopy.ts";
+
+loadWatchImpactTranslations();
+
+type WatchUpgradeImpact = NonNullable<WatchView["upgradeImpact"]>;
+type WatchUpgradeImpactItem = WatchUpgradeImpact["items"][number];
+type WatchUpgradeImpactReason = WatchUpgradeImpactItem["reasons"][number];
+type WatchUpgradeImpactSeverity = WatchUpgradeImpactItem["severity"];
+
+const IMPACT_BADGE_VARIANT: Readonly<Record<WatchUpgradeImpactSeverity, "destructive" | "warning" | "success">> = {
+  breaking: "destructive",
+  action_required: "warning",
+  recovered: "success",
+};
+
+function impactReasonText(item: WatchUpgradeImpactItem, reason: WatchUpgradeImpactReason): string {
+  if (reason === "source_removed") return t("watch.upgradeImpact.reason.source_removed", { source: item.sourceId });
+  if (reason === "secret_missing") return t("watch.upgradeImpact.reason.secret_missing", { secrets: item.missingSecrets.join(", ") });
+  if (reason === "secret_not_in_worker") return t("watch.upgradeImpact.reason.secret_not_in_worker", { secrets: item.pendingSecrets.join(", ") });
+  return t(`watch.upgradeImpact.reason.${reason}`);
+}
+
+function impactSummary(impact: WatchUpgradeImpact): string {
+  const details: string[] = [];
+  if (impact.breakingCount > 0) details.push(t("watch.upgradeImpact.count.breaking", { count: formatNumber(impact.breakingCount) }));
+  if (impact.actionRequiredCount > 0) details.push(t("watch.upgradeImpact.count.action_required", { count: formatNumber(impact.actionRequiredCount) }));
+  if (impact.recoveredCount > 0) details.push(t("watch.upgradeImpact.count.recovered", { count: formatNumber(impact.recoveredCount) }));
+  return t("watch.upgradeImpact.summary", {
+    affected: formatNumber(impact.affectedCount),
+    total: formatNumber(impact.totalWatches),
+    details: details.join(" · "),
+  });
+}
+
+function UpgradeImpactSection(props: { impact: WatchUpgradeImpact }) {
+  const impact = () => props.impact;
+  return (
+    <>
+      <If when={impact().affectedCount > 0}>
+        <View testID="watches-upgrade-impact" class="gap-1.5 rounded-md border border-border p-2">
+          <Text class="text-xs font-medium text-foreground">{t("watch.upgradeImpact.title")}</Text>
+          <Text testID="watches-upgrade-impact-summary" class="text-xs text-muted-foreground">{impactSummary(impact())}</Text>
+          <Each of={impact().items} key={(item) => `${item.watchId}:${item.severity}`}>
+            {(item) => (
+              <View testID={`watches-upgrade-impact-${item().watchId}`} class="gap-0.5">
+                <View class="flex-row items-center gap-2">
+                  <Text class="text-xs font-medium text-foreground flex-1">{item().title}</Text>
+                  <Badge variant={IMPACT_BADGE_VARIANT[item().severity]}>{t(`watch.upgradeImpact.severity.${item().severity}`)}</Badge>
+                </View>
+                <Each of={item().reasons} key={(reason) => reason}>
+                  {(reason) => (
+                    <Text class="text-xs text-muted-foreground">{impactReasonText(item(), reason())}</Text>
+                  )}
+                </Each>
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
+      <If when={impact().totalWatches > 0 && impact().affectedCount === 0}>
+        <Text testID="watches-upgrade-impact-none" class="text-xs text-muted-foreground">
+          {tCount("watch.upgradeImpact.none", impact().totalWatches)}
+        </Text>
+      </If>
+    </>
+  );
+}
 
 /**
  * Settings › Connectors (ADR-059 D9, D10, D14). A connector is connected once for this device, here; each Bot's Profile
@@ -201,6 +268,9 @@ function ConnectedCard(props: { view: WatchView }) {
           <AlertTitle>{t("watch.upgradeNeeded")}</AlertTitle>
         </Alert>
         <Text class="text-xs text-muted-foreground">{t(connection().editorVerified ? "watch.upgradeDetail" : "watch.upgradeNeedsEditor")}</Text>
+        <If when={props.view.upgradeImpact}>
+          {(impact) => <UpgradeImpactSection impact={impact()} />}
+        </If>
         <Button
           testID="watches-upgrade"
           size="sm"

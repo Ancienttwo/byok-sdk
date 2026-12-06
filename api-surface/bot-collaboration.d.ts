@@ -269,11 +269,16 @@
 //   CARD_CANCELLED_BEFORE_START -> dist/rules/cards.d.ts
 //   COALESCE_DEFAULTS -> dist/rules/coalesce.d.ts
 //   CONNECTOR_OUTCOME_UNKNOWN -> dist/rules/cards.d.ts
+//   CROSS_BOT_RESOURCE_POLICIES -> dist/rules/context-scope.d.ts
 //   CardRunEnd -> dist/rules/turn.d.ts
 //   CardSettle -> dist/rules/cards.d.ts
 //   CardSettleResult -> dist/rules/cards.d.ts
 //   CoalescePolicy -> dist/rules/coalesce.d.ts
 //   CommandRecord -> dist/rules/commit.d.ts
+//   ContextBotResource -> dist/rules/context-scope.d.ts
+//   ContextBotWorkspace -> dist/rules/context-scope.d.ts
+//   CrossBotResourcePolicy -> dist/rules/context-scope.d.ts
+//   DEFAULT_CROSS_BOT_RESOURCE_POLICY -> dist/rules/context-scope.d.ts
 //   DEVICE_NOT_BOUND -> dist/rules/sync.d.ts
 //   DEVICE_SWITCHING -> dist/rules/sync.d.ts
 //   DelegationTimers -> dist/rules/delegation.d.ts
@@ -283,6 +288,7 @@
 //   IntentCancelResult -> dist/rules/delegation.d.ts
 //   KeylessCommand -> dist/rules/commands.d.ts
 //   OFFER_WAIT_MS -> dist/rules/sync.d.ts
+//   PeerResourceSummary -> dist/rules/context-scope.d.ts
 //   QueueItem -> dist/rules/threads.d.ts
 //   REACTION_MAX_PER_MESSAGE -> dist/rules/threads.d.ts
 //   REACT_TARGETS_MAX -> dist/rules/threads.d.ts
@@ -290,8 +296,11 @@
 //   RUN_DEADLINE_MIN_MS -> dist/rules/cards.d.ts
 //   ReplyCheck -> dist/rules/delegation.d.ts
 //   ReplyReadback -> dist/rules/delegation.d.ts
+//   RosterBotInput -> dist/rules/context-scope.d.ts
+//   RosterEntry -> dist/rules/context-scope.d.ts
 //   SealedRoutineTemplate -> dist/rules/sync.d.ts
 //   SeatFacts -> dist/rules/rooms.d.ts
+//   SelfResourceSummary -> dist/rules/context-scope.d.ts
 //   SyncFacts -> dist/rules/sync.d.ts
 //   SyncOptions -> dist/rules/sync.d.ts
 //   SyncRefusal -> dist/rules/sync.d.ts
@@ -310,6 +319,7 @@
 //   admitBotToolsets -> dist/rules/team.d.ts
 //   admitDeviceSlot -> dist/rules/priority.d.ts
 //   advanceRoomSeats -> dist/rules/rooms.d.ts
+//   assertCrossBotResourcePolicy -> dist/rules/context-scope.d.ts
 //   autonomousIntentIds -> dist/rules/priority.d.ts
 //   cancelCardRun -> dist/rules/cards.d.ts
 //   cardCallDue -> dist/rules/cards.d.ts
@@ -331,6 +341,8 @@
 //   mainThreadId -> dist/rules/threads.d.ts
 //   observeDevices -> dist/rules/delegation.d.ts
 //   ownerThreadId -> dist/rules/threads.d.ts
+//   projectPeerResources -> dist/rules/context-scope.d.ts
+//   projectRosterEntry -> dist/rules/context-scope.d.ts
 //   reactRefs -> dist/rules/threads.d.ts
 //   reactionMessageKey -> dist/rules/threads.d.ts
 //   replyCheckDue -> dist/rules/delegation.d.ts
@@ -791,6 +803,7 @@ import { type BotHistoryState, type ContextTurn, type InstructionLimits } from '
 import { type CheckedOffer, type ContextRoutine, type ContextState } from './rules/schema.js';
 import type { RoomMessage } from './rules/rooms.js';
 import type { Turn } from './rules/turn.js';
+import type { CrossBotResourcePolicy } from './rules/context-scope.js';
 export interface BotTurnInstructionOptions<R extends ContextRoutine = ContextRoutine> {
     state: ContextState & BotHistoryState;
     turn: Turn;
@@ -800,6 +813,7 @@ export interface BotTurnInstructionOptions<R extends ContextRoutine = ContextRou
     injected?: readonly ContextTurn[];
     room?: readonly RoomMessage[];
     offer?: CheckedOffer;
+    crossBotResourcePolicy?: CrossBotResourcePolicy;
 }
 export declare function botTurnInstruction<R extends ContextRoutine>(options: BotTurnInstructionOptions<R>): {
     instruction: string;
@@ -1982,6 +1996,53 @@ export interface CompactFacts {
     } | undefined;
 }
 export declare function compactVeto(state: CompactState, key: string, facts: CompactFacts): string | undefined;
+// ==== @byok-sdk/bot-collaboration dist/rules/context-scope.d.ts ====
+import type { WatchSecretState } from './watches.js';
+export declare const CROSS_BOT_RESOURCE_POLICIES: readonly ["omit", "name-only"];
+export type CrossBotResourcePolicy = (typeof CROSS_BOT_RESOURCE_POLICIES)[number];
+export declare const DEFAULT_CROSS_BOT_RESOURCE_POLICY: CrossBotResourcePolicy;
+export declare function assertCrossBotResourcePolicy(value: unknown): CrossBotResourcePolicy;
+export interface ContextBotResource {
+    readonly id: string;
+    readonly name: string;
+    readonly kind: 'folder' | 'file';
+    readonly path?: string;
+    readonly access?: 'read' | 'write';
+    readonly available?: boolean;
+}
+export interface ContextBotWorkspace {
+    readonly resources?: readonly ContextBotResource[];
+    readonly confirmableActions?: readonly string[];
+    readonly watchSecrets?: Readonly<Record<string, WatchSecretState>>;
+}
+export interface PeerResourceSummary {
+    readonly name: string;
+    readonly kind: 'folder' | 'file';
+}
+export interface SelfResourceSummary {
+    readonly id: string;
+    readonly name: string;
+    readonly kind: 'folder' | 'file';
+    readonly access?: 'read' | 'write';
+    readonly available?: boolean;
+}
+export interface RosterBotInput {
+    readonly id: string;
+    readonly name: string;
+    readonly role: string;
+    readonly mainBot: boolean;
+    readonly workspace?: ContextBotWorkspace;
+}
+export interface RosterEntry {
+    readonly id: string;
+    readonly name: string;
+    readonly role: string;
+    readonly mainBot: boolean;
+    readonly resources?: readonly (PeerResourceSummary | SelfResourceSummary)[];
+    readonly confirmableActions?: readonly string[];
+}
+export declare function projectPeerResources(resources: readonly ContextBotResource[] | undefined, policy?: CrossBotResourcePolicy): readonly PeerResourceSummary[] | undefined;
+export declare function projectRosterEntry(bot: RosterBotInput, selfBotId: string, policy?: CrossBotResourcePolicy): RosterEntry;
 // ==== @byok-sdk/bot-collaboration dist/rules/context.d.ts ====
 import { type HandoffPackBudgets } from '@byok-sdk/protocol';
 import { type Card, type Question, type Rejection, type Turn } from './turn.js';
@@ -2271,6 +2332,7 @@ export { COALESCE_DEFAULTS, coalescePolicy, type CoalescePolicy, type InputField
 export { commandBots, commitCommand, type KeylessCommand } from './commands.js';
 export type { CommandRecord } from './commit.js';
 export { compactVeto } from './compaction.js';
+export { CROSS_BOT_RESOURCE_POLICIES, DEFAULT_CROSS_BOT_RESOURCE_POLICY, assertCrossBotResourcePolicy, projectPeerResources, projectRosterEntry, type ContextBotResource, type ContextBotWorkspace, type CrossBotResourcePolicy, type PeerResourceSummary, type RosterBotInput, type RosterEntry, type SelfResourceSummary } from './context-scope.js';
 export { checkReply, delegationCancelAnswer, hostIntentCancelAnswer, observeDevices, replyCheckDue, settleDelegations, turnCancelAnswer, type DelegationTimers, type IntentCancelResult, type ReplyCheck, type ReplyReadback } from './delegation.js';
 export { collaborationDue } from './due.js';
 export { hostMessageDisposition } from './message.js';
@@ -2448,6 +2510,7 @@ import type { Autonomy } from './autonomy.js';
 import { type DelegationView } from './delegation.js';
 import { type Thread } from './threads.js';
 import { type WatchContext, type WatchesState } from './watches.js';
+import type { ContextBotWorkspace } from './context-scope.js';
 // support
 export interface ContextBot {
     readonly id: string;
@@ -2458,6 +2521,7 @@ export interface ContextBot {
     readonly participation?: 'suspended';
     readonly readyRevision: string | null;
     readonly autonomy?: Autonomy;
+    readonly workspace?: ContextBotWorkspace;
 }
 // support
 export interface ContextState extends DelegationView {

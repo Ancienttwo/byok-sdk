@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import type { HandoffPack } from '@byok-sdk/protocol';
 import { hash, canonical } from '@byok-sdk/server/execution-core/canonical';
-import { botTurnInstruction, contextPack, contextTurns, historyRowFromTurn, turnInstruction, type BotHistoryState, type ContextHistory } from './context';
+import { botTurnInstruction, contextPack, contextTurns, historyRowFromTurn, turnContext, turnInstruction, type BotHistoryState, type ContextHistory } from './context';
+import type { CrossBotResourcePolicy } from './context-scope';
 import { reactionMessageKey } from './threads';
 import type { ContextState } from './schema';
 import type { Turn } from './turn';
@@ -124,4 +125,124 @@ it('#2751: shows the Bot\'s own past reactions briefly on the history message li
   expect((context as { messageRefs?: string[] }).messageRefs).toEqual(['t3']);
   expect(context.history.recent[0]!.lines[0]).toEqual({ speaker: 'user', text: 'First message [reacted: 👍 🎉]' });
   expect(context.history.recent[1]!.lines[0]).toEqual({ speaker: 'user', text: 'Second message' });
+});
+
+it('#2707: prunes cross-Bot workspace resources/secrets across ordinary, bot_request and room_slot turns and fails closed on unknown policy', () => {
+  const mainSecretPath = '/Users/owner/private/main-scope';
+  const peerSecretPath = '/Users/owner/private/peer-scope';
+  const baseState: ContextState & BotHistoryState = {
+    team: {
+      bots: {
+        main: {
+          id: 'main', name: 'Main', role: 'Coordinator', mainBot: true, archived: false, readyRevision: '1',
+          workspace: {
+            resources: [{ id: 'r-main', name: 'Portfolio', kind: 'folder', path: mainSecretPath, access: 'write', available: true }],
+            confirmableActions: ['watch_create'],
+            watchSecrets: { MAIN_SECRET_KEY: 'in_worker' },
+          },
+        },
+        peer: {
+          id: 'peer', name: 'Peer', role: 'Analyst', mainBot: false, archived: false, readyRevision: '1',
+          workspace: {
+            resources: [{ id: 'r-peer', name: 'Filings', kind: 'folder', path: peerSecretPath, access: 'read', available: true }],
+            confirmableActions: ['send_message'],
+            watchSecrets: { PEER_SECRET_KEY: 'in_custody' },
+          },
+        },
+        plain: { id: 'plain', name: 'Plain', role: 'Helper', mainBot: false, archived: false, readyRevision: '1' },
+      },
+      rooms: {
+        room1: { id: 'room1', name: 'Desk', members: ['main', 'peer'], mode: 'mention', announcement: '', visibleFrom: { main: 0, peer: 0 }, messages: [] },
+      },
+      rounds: {
+        round1: { id: 'round1', root: 'r-root', roomId: 'room1', input: 'Discuss', seats: ['seat1'], limit: 4, counts: {}, closed: false },
+      },
+      seats: {
+        seat1: { id: 'seat1', roundId: 'round1', botId: 'peer', status: 'queued', released: false, late: false },
+      },
+      notes: [],
+      homeOperations: [],
+    },
+    delegations: {
+      del1: {
+        id: 'del1', root: 't-root', fromBotId: 'main', fromTurnId: 't-root', fromTaskId: 'task-root', index: 0,
+        toBotId: 'peer', request: 'Check filings', hop: 1, chainTurnIds: ['del1'], batch: 'task-root', status: 'running', revision: 1,
+      },
+    },
+    replies: {},
+    threads: {
+      thread: { id: 'thread', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0 },
+      'del:del1': { id: 'del:del1', botId: 'peer', title: 'Check filings', origin: 'delegation', state: 'open', createdAt: 0 },
+    },
+    turns: {},
+    cards: {},
+    questions: {},
+    rejected: [],
+  };
+
+  // Ordinary Turn: default policy ('omit') omits peer resources/actions, keeps plain bot exact shape, strips paths & watchSecrets.
+  const userTurn = turn('t-user', 'Summarize', 'queued');
+  const ordinaryDefault = botTurnInstruction(baseState, userTurn, limits);
+  expect(ordinaryDefault.context.roster).toEqual([
+    {
+      id: 'main', name: 'Main', role: 'Coordinator', mainBot: true,
+      resources: [{ id: 'r-main', name: 'Portfolio', kind: 'folder', access: 'write', available: true }],
+      confirmableActions: ['watch_create'],
+    },
+    { id: 'peer', name: 'Peer', role: 'Analyst', mainBot: false },
+    { id: 'plain', name: 'Plain', role: 'Helper', mainBot: false },
+  ]);
+  for (const leaked of [mainSecretPath, peerSecretPath, 'watchSecrets', 'MAIN_SECRET_KEY', 'PEER_SECRET_KEY']) {
+    expect(ordinaryDefault.instruction).not.toContain(leaked);
+  }
+
+  // Cross-Bot delegation Turn (`bot_request`): default 'omit' hides main's workspace from peer; 'name-only' exposes only { name, kind } and action names.
+  const delegationTurn: Turn = {
+    id: 'del1', root: 't-root', botId: 'peer', threadId: 'del:del1', source: 'bot_request', request: 'Check filings',
+    hop: 1, status: 'queued', authority: 'bot', delegationId: 'del1',
+  };
+  const delOmit = botTurnInstruction(baseState, delegationTurn, limits);
+  expect(delOmit.context.roster.find(entry => entry.id === 'main')).toEqual({ id: 'main', name: 'Main', role: 'Coordinator', mainBot: true });
+  expect(delOmit.context.roster.find(entry => entry.id === 'peer')).toEqual({
+    id: 'peer', name: 'Peer', role: 'Analyst', mainBot: false,
+    resources: [{ id: 'r-peer', name: 'Filings', kind: 'folder', access: 'read', available: true }],
+    confirmableActions: ['send_message'],
+  });
+
+  const delNameOnly = botTurnInstruction(baseState, delegationTurn, limits, [], undefined, undefined, undefined, undefined, undefined, 'name-only');
+  expect(delNameOnly.context.roster.find(entry => entry.id === 'main')).toEqual({
+    id: 'main', name: 'Main', role: 'Coordinator', mainBot: true,
+    resources: [{ name: 'Portfolio', kind: 'folder' }],
+    confirmableActions: ['watch_create'],
+  });
+  for (const leaked of [mainSecretPath, peerSecretPath, 'r-main', 'watchSecrets', 'MAIN_SECRET_KEY', 'PEER_SECRET_KEY']) {
+    expect(delNameOnly.instruction).not.toContain(leaked);
+  }
+
+  // Room seat Turn (`room_slot`): enforces the same policy on roster.
+  const seatTurn: Turn = {
+    id: 'seat1', root: 'r-root', botId: 'peer', source: 'room_slot', request: 'Discuss', hop: 0, status: 'queued', authority: 'owner',
+  };
+  const seatOmit = botTurnInstruction(baseState, seatTurn, limits);
+  expect(seatOmit.context.roster.find(entry => entry.id === 'main')).toEqual({ id: 'main', name: 'Main', role: 'Coordinator', mainBot: true });
+  const seatNameOnly = botTurnInstruction(baseState, seatTurn, limits, [], undefined, undefined, undefined, undefined, undefined, 'name-only');
+  expect(seatNameOnly.context.roster.find(entry => entry.id === 'main')).toEqual({
+    id: 'main', name: 'Main', role: 'Coordinator', mainBot: true,
+    resources: [{ name: 'Portfolio', kind: 'folder' }],
+    confirmableActions: ['watch_create'],
+  });
+  for (const leaked of [mainSecretPath, peerSecretPath, 'watchSecrets', 'MAIN_SECRET_KEY', 'PEER_SECRET_KEY']) {
+    expect(seatOmit.instruction).not.toContain(leaked);
+    expect(seatNameOnly.instruction).not.toContain(leaked);
+  }
+
+  // Fail closed on invalid policy even when team.bots is empty.
+  const emptyState: ContextState = { ...authority(), team: { ...authority().team, bots: {} } };
+  const history: ContextHistory = { turns: [userTurn], cards: [], questions: [], rejected: [] };
+  for (const bad of ['include', 'full', '', null]) {
+    expect(() => turnContext(emptyState, history, userTurn, undefined, undefined, undefined, [], undefined, undefined, bad as unknown as CrossBotResourcePolicy))
+      .toThrow('Invalid cross-Bot resource policy');
+    expect(() => turnInstruction(baseState, history, userTurn, limits, [], undefined, undefined, bad as unknown as CrossBotResourcePolicy))
+      .toThrow('Invalid cross-Bot resource policy');
+  }
 });

@@ -735,8 +735,15 @@
 //   WatchSourceDescriptor -> dist/watch.d.ts
 //   WatchStatus -> dist/watch.d.ts
 //   WatchThresholdOp -> dist/watch.d.ts
+//   WatchUpgradeEntry -> dist/watch.d.ts
+//   WatchUpgradeImpact -> dist/watch.d.ts
+//   WatchUpgradeImpactItem -> dist/watch.d.ts
+//   WatchUpgradeImpactOptions -> dist/watch.d.ts
+//   WatchUpgradeImpactReason -> dist/watch.d.ts
+//   WatchUpgradeImpactSeverity -> dist/watch.d.ts
 //   WatchUsageProjection -> dist/watch.d.ts
 //   WatchWireError -> dist/watch.d.ts
+//   analyzeWatchUpgradeImpact -> dist/watch.d.ts
 //   checkWatchCatalog -> dist/watch.d.ts
 //   checkWatchConfig -> dist/watch.d.ts
 //   isWatchId -> dist/watch.d.ts
@@ -8577,6 +8584,39 @@ export interface WatchUsageProjection {
     readonly warn: boolean;
 }
 export declare function projectWatchUsage(configs: readonly WatchConfig[], catalog: WatchCatalog): WatchUsageProjection;
+export interface WatchUpgradeEntry {
+    readonly id: string;
+    readonly title: string;
+    readonly state: WatchRunState;
+    readonly config: WatchConfig;
+    readonly health?: WatchHealth | null;
+}
+export type WatchUpgradeImpactReason = 'source_removed' | 'params_incompatible' | 'cadence_incompatible' | 'window_incompatible' | 'config_invalid' | 'secret_missing' | 'secret_not_in_worker' | 'calendar_expired' | 'calendar_recovered';
+export type WatchUpgradeImpactSeverity = 'breaking' | 'action_required' | 'recovered';
+export interface WatchUpgradeImpactItem {
+    readonly watchId: string;
+    readonly title: string;
+    readonly sourceId: string;
+    readonly state: WatchRunState;
+    readonly severity: WatchUpgradeImpactSeverity;
+    readonly reasons: readonly WatchUpgradeImpactReason[];
+    readonly configMessage?: string;
+    readonly missingSecrets: readonly string[];
+    readonly pendingSecrets: readonly string[];
+}
+export interface WatchUpgradeImpactOptions {
+    readonly now: number;
+    readonly secrets?: Readonly<Record<string, 'missing' | 'in_custody' | 'in_worker'>>;
+}
+export interface WatchUpgradeImpact {
+    readonly totalWatches: number;
+    readonly affectedCount: number;
+    readonly breakingCount: number;
+    readonly actionRequiredCount: number;
+    readonly recoveredCount: number;
+    readonly items: readonly WatchUpgradeImpactItem[];
+}
+export declare function analyzeWatchUpgradeImpact(watches: readonly WatchUpgradeEntry[], targetCatalog: WatchCatalog, options: WatchUpgradeImpactOptions): WatchUpgradeImpact;
 export declare const WATCH_ACTIONS: readonly ["watch_create", "watch_update", "watch_pause", "watch_resume", "watch_remove"];
 export type WatchAction = (typeof WATCH_ACTIONS)[number];
 export declare function watchConfigSchema(catalog: WatchCatalog): ResultSchema;

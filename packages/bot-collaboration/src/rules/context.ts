@@ -7,6 +7,7 @@ import { ownerMainTurn, ROOM_SYSTEM_PROMPT, systemPrompt, type ContextRoutine, t
 import { autonomyOf } from './autonomy.js';
 import { forwardRefs, forwardTargets, reactionMessageKey, THREAD_BACKGROUND_TURNS, type ThreadsState } from './threads.js';
 import { watchContextPack, type WatchContext } from './watches.js';
+import { assertCrossBotResourcePolicy, DEFAULT_CROSS_BOT_RESOURCE_POLICY, projectRosterEntry, type CrossBotResourcePolicy } from './context-scope.js';
 
 /**
  * The frozen ContextPack and instruction as pure rules (#739 D1). The caller gives the history; no function
@@ -113,11 +114,13 @@ export function handoffFrameBytes(turns: number): number {
  * Host's watch context: a Bot Turn outside a room gets the `watches` section (ADR-059 D9).
  */
 export function turnContext<R extends ContextRoutine>(state: ContextState, history: ContextHistory, turn: Turn, turnLimit = HISTORY_MAX_ITEMS,
-  maxBytes = HISTORY_MAX_BYTES, crossRequest?: string, routines: readonly R[] = [], handoff = DEFAULT_HANDOFF_BUDGETS, watch?: WatchContext) {
+  maxBytes = HISTORY_MAX_BYTES, crossRequest?: string, routines: readonly R[] = [], handoff = DEFAULT_HANDOFF_BUDGETS, watch?: WatchContext,
+  crossBotResourcePolicy: CrossBotResourcePolicy = DEFAULT_CROSS_BOT_RESOURCE_POLICY) {
+  const peerPolicy = assertCrossBotResourcePolicy(crossBotResourcePolicy);
   const team = state.team;
   const ownRejections = history.rejected;
   const shared = { teamNotes: crossRequest === undefined ? team.notes : [...team.notes],
-    roster: Object.values(team.bots).filter(b => !b.archived).map(b => ({ id: b.id, name: b.name, role: b.role, mainBot: b.mainBot })),
+    roster: Object.values(team.bots).filter(b => !b.archived).map(b => projectRosterEntry(b, turn.botId, peerPolicy)),
     rejectedActions: ownRejections.slice(-turnLimit), rooms: Object.values(team.rooms).map(({ messages: _messages, visibleFrom: _visibility, ...room }) => room),
     ...threadContext(state, turn),
     ...(turn.source === 'bot_request' ? { delegation: delegationBlock(state, turn) } : {}),
@@ -163,14 +166,15 @@ export interface InstructionLimits {
  * guidance to every Bot Turn but a hit Turn, whose request carries its own (ADR-059 D7, D9).
  */
 export function turnInstruction<R extends ContextRoutine>(state: ContextState, history: ContextHistory, turn: Turn, limits: InstructionLimits,
-  routines: readonly R[] = [], actions?: readonly string[], watch?: WatchContext) {
+  routines: readonly R[] = [], actions?: readonly string[], watch?: WatchContext,
+  crossBotResourcePolicy: CrossBotResourcePolicy = DEFAULT_CROSS_BOT_RESOURCE_POLICY) {
   const basePrompt = turn.source === 'room_slot' ? ROOM_SYSTEM_PROMPT : systemPrompt(actions, turn.source === 'watch' ? undefined : watch?.connection);
   const prompt = autonomyOf(state.team.bots[turn.botId]) === 'observe'
     ? `${basePrompt}\n\nYou are in observe mode. Cross-Bot delegate actions will not be sent; they are recorded as observations.` : basePrompt;
   const cross = isCrossBot(turn);
   const request = cross ? crossBotRequest(state, turn) : turn.request;
   const context = turnContext(state, history, turn, limits.turnLimit,
-    cross ? limits.instructionMaxBytes - instructionOverhead(prompt) : limits.contextMaxBytes, cross ? request : undefined, routines, limits.handoff, watch);
+    cross ? limits.instructionMaxBytes - instructionOverhead(prompt) : limits.contextMaxBytes, cross ? request : undefined, routines, limits.handoff, watch, crossBotResourcePolicy);
   return { context, instruction: `${prompt}\n\nRequest:\n${request}\n\nContextPack:\n${JSON.stringify(context)}` };
 }
 /** The stored Turn and row tables that a Bot's history selects from. */
@@ -225,8 +229,9 @@ export function botHistory(state: BotHistoryState, turn: Turn, injected?: readon
  */
 export function botTurnInstruction<R extends ContextRoutine>(state: ContextState & BotHistoryState, turn: Turn, limits: InstructionLimits,
   routines: readonly R[] = [], injected?: readonly ContextTurn[], room?: readonly RoomMessage[], actions?: readonly string[],
-  injectedBackground?: readonly ContextTurn[], watch?: WatchContext) {
-  return turnInstruction(state, botHistory(state, turn, injected, room, injectedBackground), turn, limits, routines, actions, watch);
+  injectedBackground?: readonly ContextTurn[], watch?: WatchContext,
+  crossBotResourcePolicy: CrossBotResourcePolicy = DEFAULT_CROSS_BOT_RESOURCE_POLICY) {
+  return turnInstruction(state, botHistory(state, turn, injected, room, injectedBackground), turn, limits, routines, actions, watch, crossBotResourcePolicy);
 }
 export const DEFAULT_CONTEXT_MAX_BYTES = HISTORY_MAX_BYTES;
 export const DEFAULT_CONTEXT_TURN_LIMIT = 12;

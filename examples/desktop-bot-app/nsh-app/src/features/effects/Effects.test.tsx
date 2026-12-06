@@ -248,6 +248,106 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
     expect(app.shows("id:conv-card-c5-device-denied")).toBe(false);
   });
 
+  test("Preview StepWalkthrough steps through anchor, trail, screenshots, buttons, and keyboard arrows", async () => {
+    const calls: Call[] = [];
+    const settled = card({
+      phase: "succeeded", deadlineAt: 9,
+      run: {
+        outcome: "ref_unknown", previewUnavailable: false,
+        steps: [
+          { index: 0, op: "open", ok: true, shot: "shot-0" },
+          { index: 1, op: "fill", ok: false, code: "ref_unknown" },
+        ],
+      },
+    });
+    const host: Host = { items: [reply, settled], summary: mainSummary("w"), effects: EMPTY_EFFECTS };
+    const app = await openBot(calls, host);
+    await app.waitFor("id:conv-card-c1-preview");
+    await app.press("id:conv-card-c1-preview");
+    await app.waitFor("id:effects-preview-c1");
+    await app.waitFor("id:effects-preview-c1-shot-0-image");
+
+    // Step 1 anchor (initial state): Done, canonical screenshot, Previous disabled, Next enabled.
+    expect(app.shows("id:effects-preview-c1-trail")).toBe(true);
+    expect(app.shows("id:effects-preview-c1-edge-0-1")).toBe(true);
+    expect(app.shows("id:effects-preview-c1-edge-1-2")).toBe(true);
+    const unvisitedEdgeBg = app.viewStyle("id:effects-preview-c1-edge-0-1")?.backgroundColor;
+    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 1 of 3")).toBe(true);
+    expect(app.shows("id:effects-preview-c1-semantic >> text:Browser · Open")).toBe(true);
+    expect(app.shows("id:effects-preview-c1-status >> text:✓ Done")).toBe(true);
+    expect(app.accessibility("id:effects-preview-c1-status")?.label).toBe("Done");
+    expect(app.shows("id:effects-preview-c1-summary >> text:Open https://shop.example.com/cart")).toBe(true);
+    expect(app.accessibility("id:effects-preview-c1-step-0")?.selected).toBe(true);
+    expect(app.accessibility("id:effects-preview-c1-prev")?.disabled).toBe(true);
+    expect(app.accessibility("id:effects-preview-c1-next")?.disabled).toBe(false);
+
+    // Step forward via Next to step 2 (failed, no screenshot, visited edge highlights).
+    await app.press("id:effects-preview-c1-next");
+    await app.waitFor("id:effects-preview-c1-no-shot");
+    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 2 of 3")).toBe(true);
+    expect(app.shows("id:effects-preview-c1-semantic >> text:Browser · Fill")).toBe(true);
+    expect(app.shows("id:effects-preview-c1-status >> text:✕ Stopped here")).toBe(true);
+    expect(app.shows("id:effects-preview-c1-summary >> text:Type “2” into e5")).toBe(true);
+    expect(app.shows("id:effects-preview-c1-summary >> text:An element the Bot had not seen")).toBe(true);
+    expect(app.shows("id:effects-preview-c1-failure")).toBe(true);
+    expect(app.shows("id:effects-preview-c1-shot-0-image")).toBe(false);
+    expect(app.accessibility("id:effects-preview-c1-step-1")?.selected).toBe(true);
+    expect(app.accessibility("id:effects-preview-c1-prev")?.disabled).toBe(false);
+    expect(app.accessibility("id:effects-preview-c1-next")?.disabled).toBe(false);
+    expect(app.viewStyle("id:effects-preview-c1-edge-0-1")?.backgroundColor).not.toBe(unvisitedEdgeBg);
+
+    // Step forward again via Next to step 3 (unrun, Next disabled).
+    await app.press("id:effects-preview-c1-next");
+    await app.waitFor("id:effects-preview-c1-unrun");
+    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 3 of 3")).toBe(true);
+    expect(app.shows("id:effects-preview-c1-semantic >> text:Browser · Click")).toBe(true);
+    expect(app.shows("id:effects-preview-c1-status >> text:○ Not run")).toBe(true);
+    expect(app.shows("id:effects-preview-c1-summary >> text:Click element e9")).toBe(true);
+    expect(app.accessibility("id:effects-preview-c1-step-2")?.selected).toBe(true);
+    expect(app.accessibility("id:effects-preview-c1-prev")?.disabled).toBe(false);
+    expect(app.accessibility("id:effects-preview-c1-next")?.disabled).toBe(true);
+
+    // Step back via Previous to step 2.
+    await app.press("id:effects-preview-c1-prev");
+    await app.waitFor("id:effects-preview-c1-no-shot");
+    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 2 of 3")).toBe(true);
+    expect(app.accessibility("id:effects-preview-c1-step-1")?.selected).toBe(true);
+
+    // Direct trail selection: jump straight to step 3, then back to step 1.
+    await app.press("id:effects-preview-c1-step-2");
+    await app.waitFor("id:effects-preview-c1-unrun");
+    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 3 of 3")).toBe(true);
+    expect(app.accessibility("id:effects-preview-c1-step-2")?.selected).toBe(true);
+
+    await app.press("id:effects-preview-c1-step-0");
+    await app.waitFor("id:effects-preview-c1-shot-0-image");
+    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 1 of 3")).toBe(true);
+    expect(app.accessibility("id:effects-preview-c1-step-0")?.selected).toBe(true);
+
+    // Keyboard navigation on the focused trail tab: Shift-Tab past Next reaches the trail tab list.
+    await app.keyboard.press("shift+tab");
+    await app.keyboard.press("shift+tab");
+    await app.keyboard.press("right");
+    await app.waitFor("id:effects-preview-c1-no-shot");
+    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 2 of 3")).toBe(true);
+    expect(app.accessibility("id:effects-preview-c1-step-1")?.selected).toBe(true);
+
+    await app.keyboard.press("right");
+    await app.waitFor("id:effects-preview-c1-unrun");
+    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 3 of 3")).toBe(true);
+    expect(app.accessibility("id:effects-preview-c1-step-2")?.selected).toBe(true);
+
+    await app.keyboard.press("left");
+    await app.waitFor("id:effects-preview-c1-no-shot");
+    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 2 of 3")).toBe(true);
+    expect(app.accessibility("id:effects-preview-c1-step-1")?.selected).toBe(true);
+
+    await app.keyboard.press("left");
+    await app.waitFor("id:effects-preview-c1-shot-0-image");
+    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 1 of 3")).toBe(true);
+    expect(app.accessibility("id:effects-preview-c1-step-0")?.selected).toBe(true);
+  });
+
   test("Settings › External operations registers paths through the file picker, shows a refusal by field, and lists sessions", async () => {
     const calls: Call[] = [];
     let picks = 0;

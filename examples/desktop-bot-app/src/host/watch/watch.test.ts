@@ -550,6 +550,97 @@ describe('WatchService', () => {
     expect(watches.view().connection).toEqual({ state: 'none' });
     await watches.close();
   });
+
+  it('survives an active watch whose source was removed, projects remaining valid usage, and populates upgradeImpact only on upgrade_needed', async () => {
+    const removedSourceConfig: WatchConfig = {
+      title: 'Legacy feed above 10',
+      source: { id: 'removed-source', params: {} },
+      condition: { op: 'gt', value: 10 },
+      every: '5m',
+      window: 'source',
+      sustain: 1,
+      cooldown: '1h',
+    };
+    const keyedConfig: WatchConfig = {
+      title: 'Keyed quote above 50',
+      source: { id: 'keyed', params: { symbol: 'AAPL' } },
+      condition: { op: 'gt', value: 50 },
+      every: '1h',
+      window: 'source',
+      sustain: 1,
+      cooldown: '1h',
+    };
+    const removedId = 'c'.repeat(64);
+    const keyedId = 'd'.repeat(64);
+    const deletedId = 'e'.repeat(64);
+    const rows: Watch[] = [
+      { id: WATCH_ID, botId: 'b', threadId: 'th1', version: 1, config: CONFIG, state: 'active', createdAt: 1 },
+      { id: removedId, botId: 'b', threadId: 'th2', version: 1, config: removedSourceConfig, state: 'active', createdAt: 2 },
+      { id: keyedId, botId: 'b', threadId: 'th3', version: 1, config: keyedConfig, state: 'paused', createdAt: 3 },
+      { id: deletedId, botId: 'b', threadId: 'th4', version: 1, config: removedSourceConfig, state: 'removed', createdAt: 4 },
+    ];
+    const k8 = fakeK8(rows);
+    const store = watchBindingStore(watchBindingFile(root));
+    await scoped().set(credentialEntry('cloudflare_admin_token'), ADMIN_TOKEN);
+    const watches = await WatchService.create({
+      store,
+      binding: await store.read(),
+      template: TEMPLATE,
+      catalog: CATALOG,
+      custody,
+      changed: () => {},
+      fetch: world.fetch,
+      openDoorbell: () => ({ addEventListener: () => {}, close: () => {} }),
+      now: () => Date.parse('2026-12-04T12:00:00Z'),
+    });
+    await watches.bind(k8);
+    expect(watches.view().upgradeImpact).toBeNull();
+    // Valid active watch (fx-rate, daily release = 1 check/day) still projects; removed-source watch does not throw.
+    expect(watches.view().usage.projected.checksPerDay).toBe(1);
+
+    await watches.connect(ACCOUNT);
+    await vi.waitFor(() => expect(watches.facts().connection).toBe('connected'));
+    expect(watches.view().upgradeImpact).toBeNull();
+    expect(watches.view().usage.projected.checksPerDay).toBe(1);
+
+    // Switch Worker digest to trigger upgrade_needed; upgradeImpact reflects non-removed watches.
+    world.digest = 'f'.repeat(64);
+    await watches.refresh();
+    const view = watches.view();
+    expect(view.connection).toMatchObject({ state: 'upgrade_needed' });
+    expect(view.usage.projected.checksPerDay).toBe(1);
+    expect(view.upgradeImpact).toEqual({
+      totalWatches: 3,
+      affectedCount: 2,
+      breakingCount: 1,
+      actionRequiredCount: 1,
+      recoveredCount: 0,
+      items: [
+        {
+          watchId: removedId,
+          title: removedSourceConfig.title,
+          sourceId: 'removed-source',
+          state: 'active',
+          severity: 'breaking',
+          reasons: ['source_removed'],
+          configMessage: expect.any(String),
+          missingSecrets: [],
+          pendingSecrets: [],
+        },
+        {
+          watchId: keyedId,
+          title: keyedConfig.title,
+          sourceId: 'keyed',
+          state: 'paused',
+          severity: 'action_required',
+          reasons: ['secret_missing'],
+          missingSecrets: [DATA_SECRET],
+          pendingSecrets: [],
+        },
+      ],
+    });
+    await watches.close();
+  });
 });
 
 describe('hostOffer', () => {

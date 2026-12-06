@@ -1,5 +1,5 @@
 /** The watch views the bridge carries (ADR-059 D9, D10). No field holds a credential: the inbox key stays in the Host. */
-import type { WatchCheckError, WatchHealth } from '@byok-sdk/protocol/watch';
+import type { WatchCheckError, WatchHealth, WatchUpgradeImpact } from '@byok-sdk/protocol/watch';
 import type { WatchSecretState, WatchState } from '@byok-sdk/bot-collaboration/host-kit';
 
 export type WatchConnectionView =
@@ -58,6 +58,8 @@ export interface WatchView {
   };
   readonly statusReadAt: number | null;
   readonly lastError: { readonly code: string; readonly message: string; readonly at: number } | null;
+  /** Standing-watch impact against this build's catalog while `connection.state === 'upgrade_needed'`; null otherwise. */
+  readonly upgradeImpact: WatchUpgradeImpact | null;
   /** The dashboard pages where the owner deletes the Worker and revokes the tokens (ADR-058 D7). */
   readonly links: { readonly workers: string; readonly userApiTokens: string; readonly accountApiTokens: string };
 }

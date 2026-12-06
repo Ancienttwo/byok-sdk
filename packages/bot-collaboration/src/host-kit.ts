@@ -5,18 +5,21 @@ import { botTurnInstruction as buildBotTurnInstruction, type BotHistoryState, ty
 import { outcomeSchema, promptActions, type CheckedOffer, type ContextRoutine, type ContextState } from './rules/schema.js';
 import type { RoomMessage } from './rules/rooms.js';
 import type { Turn } from './rules/turn.js';
+import type { CrossBotResourcePolicy } from './rules/context-scope.js';
 
 /** Inputs used by sync to freeze a Bot Turn's instruction. */
 export interface BotTurnInstructionOptions<R extends ContextRoutine = ContextRoutine> {
   state: ContextState & BotHistoryState; turn: Turn; limits: InstructionLimits; models: readonly string[];
   routines?: readonly R[]; injected?: readonly ContextTurn[]; room?: readonly RoomMessage[]; offer?: CheckedOffer;
+  crossBotResourcePolicy?: CrossBotResourcePolicy;
 }
 /** Compute the instruction sync freezes, with the same history, routines and offer. */
 export function botTurnInstruction<R extends ContextRoutine>(options: BotTurnInstructionOptions<R>): { instruction: string } {
   const routines = options.routines ?? [];
   const historyTurnIds = options.injected ? new Set(options.injected.map(row => row.id)) : undefined;
   const schema = outcomeSchema(options.turn.botId, options.state, options.turn, options.models, routines, options.offer, undefined, undefined, historyTurnIds);
-  const { instruction } = buildBotTurnInstruction(options.state, options.turn, options.limits, routines, options.injected, options.room, promptActions(schema, options.offer));
+  const { instruction } = buildBotTurnInstruction(options.state, options.turn, options.limits, routines, options.injected, options.room, promptActions(schema, options.offer),
+    undefined, undefined, options.crossBotResourcePolicy);
   return { instruction };
 }
 export type { InstructionLimits } from './rules/context.js';

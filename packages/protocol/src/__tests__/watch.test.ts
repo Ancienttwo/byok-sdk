@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   BOT_WATCH_MAX, CLOUDFLARE_FREE_TIER, WATCH_INBOX_PAGE_MAX, WatchCatalogError, WatchWireError,
-  checkWatchCatalog, checkWatchConfig, nextWatchCheck, parseWatchDoorbell, parseWatchDryRunResult,
+  analyzeWatchUpgradeImpact, checkWatchCatalog, checkWatchConfig, nextWatchCheck, parseWatchDoorbell, parseWatchDryRunResult,
   parseWatchGenerationState, parseWatchInboxAckResult, parseWatchInboxPage, parseWatchStatus, projectWatchUsage, watchCheckMinutes,
-  watchDraftSchemas, watchLocalDate, type WatchCatalog, type WatchConfig, type WatchSourceDescriptor,
+  watchDraftSchemas, watchLocalDate, type WatchCatalog, type WatchConfig, type WatchSourceDescriptor, type WatchUpgradeEntry,
 } from '../watch';
 import { checkResultSchema } from '../result-schema';
 
@@ -231,5 +231,145 @@ describe('nextWatchCheck cost and DST', () => {
     }
     // 200 calls; the Worker makes at most 40 per alarm.
     expect((performance.now() - start) / 200).toBeLessThan(1);
+  });
+});
+
+describe('analyzeWatchUpgradeImpact', () => {
+  const NOW = Date.parse('2026-12-03T02:00:00Z');
+  const entry = (id: string, config: WatchConfig, overrides: Partial<WatchUpgradeEntry> = {}): WatchUpgradeEntry => ({
+    id, title: config.title, state: 'active', config, health: 'ok', ...overrides,
+  });
+
+  it('omits unaffected watches and counts totals accurately', () => {
+    const impact = analyzeWatchUpgradeImpact(
+      [entry('w-ok', BASE)],
+      CATALOG,
+      { now: NOW, secrets: { HK_QUOTE_KEY: 'in_worker' } },
+    );
+    expect(impact).toEqual({
+      totalWatches: 1, affectedCount: 0, breakingCount: 0, actionRequiredCount: 0, recoveredCount: 0, items: [],
+    });
+  });
+
+  it('reports removed source, narrowed enum / param changes, cadence and window incompatibilities, and invalid config', () => {
+    const narrowedHk: WatchSourceDescriptor = {
+      ...HK,
+      params: { symbol: { type: 'string', maxLength: 8, enum: ['00005', '09988'] } },
+      cadence: '15m',
+      calendar: { ...HK.calendar, sessions: [{ from: '10:00', to: '12:00' }] },
+    };
+    const target = checkWatchCatalog([narrowedHk, CPI]);
+    const watches: WatchUpgradeEntry[] = [
+      entry('w-removed', { ...BASE, title: 'Removed', source: { id: 'legacy-source', params: {} } }),
+      entry('w-enum', { ...BASE, title: 'Enum narrowed', every: '15m' }),
+      entry('w-cadence', { ...BASE, title: 'Too fast', source: { id: 'hk-quote', params: { symbol: '00005' } }, every: '5m' }),
+      entry('w-window', { ...BASE, title: 'Window clipped', source: { id: 'hk-quote', params: { symbol: '00005' } }, every: '15m', window: { from: '09:30', to: '11:00' } }),
+      entry('w-invalid', { ...BASE, title: 'Invalid sustain', source: { id: 'hk-quote', params: { symbol: '00005' } }, every: '15m', sustain: 99 }),
+      entry('w-clean', { ...BASE, title: 'Compatible', source: { id: 'us-cpi', params: {} }, every: 'release' }),
+    ];
+
+    const impact = analyzeWatchUpgradeImpact(watches, target, { now: NOW, secrets: { HK_QUOTE_KEY: 'in_worker' } });
+    expect(impact.totalWatches).toBe(6);
+    expect(impact.affectedCount).toBe(5);
+    expect(impact.breakingCount).toBe(5);
+    expect(impact.actionRequiredCount).toBe(0);
+    expect(impact.recoveredCount).toBe(0);
+    expect(impact.items.map(i => [i.watchId, i.severity, i.reasons])).toEqual([
+      ['w-removed', 'breaking', ['source_removed']],
+      ['w-enum', 'breaking', ['params_incompatible']],
+      ['w-cadence', 'breaking', ['cadence_incompatible']],
+      ['w-window', 'breaking', ['window_incompatible']],
+      ['w-invalid', 'breaking', ['config_invalid']],
+    ]);
+    for (const item of impact.items) {
+      expect(typeof item.configMessage).toBe('string');
+      expect(item.configMessage!.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('reports newly required missing secrets (fail-closed when absent from map) and in_custody secrets without values', () => {
+    const dualSecretHk: WatchSourceDescriptor = { ...HK, secrets: ['HK_QUOTE_KEY', 'NEW_FEED_KEY'] };
+    const target = checkWatchCatalog([dualSecretHk, CPI]);
+    const impact = analyzeWatchUpgradeImpact(
+      [entry('w-sec', BASE, { state: 'paused' })],
+      target,
+      { now: NOW, secrets: { HK_QUOTE_KEY: 'in_custody' } },
+    );
+    expect(impact).toEqual({
+      totalWatches: 1,
+      affectedCount: 1,
+      breakingCount: 0,
+      actionRequiredCount: 1,
+      recoveredCount: 0,
+      items: [{
+        watchId: 'w-sec',
+        title: BASE.title,
+        sourceId: 'hk-quote',
+        state: 'paused',
+        severity: 'action_required',
+        reasons: ['secret_missing', 'secret_not_in_worker'],
+        missingSecrets: ['NEW_FEED_KEY'],
+        pendingSecrets: ['HK_QUOTE_KEY'],
+      }],
+    });
+  });
+
+  it('reports calendar expiration, calendar renewal recovery, and preserves severity precedence across combined reasons', () => {
+    const expiredTarget = checkWatchCatalog([{ ...HK, calendar: { ...HK.calendar, holidays: { through: 2025, dates: [] } } }]);
+    const expired = analyzeWatchUpgradeImpact([entry('w-exp', BASE)], expiredTarget, { now: NOW, secrets: { HK_QUOTE_KEY: 'in_worker' } });
+    expect(expired.breakingCount).toBe(1);
+    expect(expired.items[0]).toMatchObject({ watchId: 'w-exp', severity: 'breaking', reasons: ['calendar_expired'] });
+
+    const renewed = analyzeWatchUpgradeImpact(
+      [
+        entry('w-rec', BASE, { health: 'calendar_expired' }),
+        entry('w-rec-and-sec', BASE, { health: 'calendar_expired' }),
+      ],
+      checkWatchCatalog([{ ...HK, secrets: ['HK_QUOTE_KEY'] }]),
+      { now: NOW, secrets: { HK_QUOTE_KEY: 'in_worker' } },
+    );
+    expect(renewed.recoveredCount).toBe(2);
+    expect(renewed.items[0]).toMatchObject({ watchId: 'w-rec', severity: 'recovered', reasons: ['calendar_recovered'] });
+
+    // Precedence: action_required > recovered, breaking > action_required, preserving all reasons.
+    const combinedTarget = checkWatchCatalog([{ ...HK, cadence: '15m', secrets: ['HK_QUOTE_KEY', 'EXTRA_KEY'] }]);
+    const combined = analyzeWatchUpgradeImpact(
+      [
+        entry('w-break-and-sec', { ...BASE, every: '5m' }, { health: 'calendar_expired' }),
+        entry('w-act-and-rec', { ...BASE, every: '15m' }, { health: 'calendar_expired' }),
+      ],
+      combinedTarget,
+      { now: NOW, secrets: { HK_QUOTE_KEY: 'in_custody' } },
+    );
+    expect(combined.breakingCount).toBe(1);
+    expect(combined.actionRequiredCount).toBe(1);
+    expect(combined.recoveredCount).toBe(0);
+    expect(combined.items[0]).toMatchObject({
+      watchId: 'w-break-and-sec',
+      severity: 'breaking',
+      reasons: ['cadence_incompatible', 'secret_missing', 'secret_not_in_worker'],
+      missingSecrets: ['EXTRA_KEY'],
+      pendingSecrets: ['HK_QUOTE_KEY'],
+    });
+    expect(combined.items[1]).toMatchObject({
+      watchId: 'w-act-and-rec',
+      severity: 'action_required',
+      reasons: ['secret_missing', 'secret_not_in_worker', 'calendar_recovered'],
+      missingSecrets: ['EXTRA_KEY'],
+      pendingSecrets: ['HK_QUOTE_KEY'],
+    });
+  });
+
+  it('fails closed on invalid now, invalid secret state, and invalid catalog, and keeps projectWatchUsage fail-closed', () => {
+    expect(() => analyzeWatchUpgradeImpact([], CATALOG, { now: Number.NaN })).toThrow(RangeError);
+    expect(() => analyzeWatchUpgradeImpact([], CATALOG, { now: 1.5 })).toThrow(RangeError);
+    expect(() => analyzeWatchUpgradeImpact([], [] as WatchCatalog, { now: NOW })).toThrow(WatchCatalogError);
+    expect(() => analyzeWatchUpgradeImpact([], CATALOG, { now: NOW, secrets: { HK_QUOTE_KEY: 'sk-raw-secret' as never } })).toThrow(RangeError);
+    try {
+      analyzeWatchUpgradeImpact([], CATALOG, { now: NOW, secrets: { HK_QUOTE_KEY: 'sk-raw-secret' as never } });
+    } catch (error) {
+      expect(String(error)).not.toContain('sk-raw-secret');
+    }
+    expect(() => projectWatchUsage([{ ...BASE, source: { id: 'missing-source', params: {} } }], CATALOG)).toThrow(WatchCatalogError);
   });
 });
