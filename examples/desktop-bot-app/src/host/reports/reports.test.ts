@@ -7,9 +7,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildReportEnvelope, composeReportPayload, REPORT_LAYOUT_SCHEMA_VERSION, REPORT_LIMITS, REPORT_SPEC_RULES, reportBlockStatus, reportEnvelopeFits,
   retryReportBlock, utf8Bytes,
-  type ReportBlockAttempt, type ReportBlockSpec, type ReportEvidenceNumber, type ReportLayoutError, type ReportLayoutSpec,
+  type ReportBlockAttempt, type ReportBlockSpec, type ReportEvidenceNumber, type ReportLayoutError, type ReportLayoutSpec, type ReportPatchOp,
 } from '@byok-sdk/protocol/report-layout';
-import { EVIDENCE, INVALID_CASES, NO_READY_ATTEMPTS, RETRY_SCENARIO, SUBJECT_CODES, VALID_SPEC } from '@byok-sdk/protocol/report-layout/testing';
+import {
+  EVIDENCE, INVALID_CASES, INVALID_PATCH_CASES, NO_READY_ATTEMPTS, PATCH_SCENARIO, RETRY_SCENARIO, SUBJECT_CODES, VALID_SPEC,
+} from '@byok-sdk/protocol/report-layout/testing';
 import { BridgeError } from '../../bridge/protocol.ts';
 import { ADDED, GOLDEN, LIVE_UPDATES } from '../../widgets/fixtures.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
@@ -19,7 +21,7 @@ import { HostStore, StoreFormatError } from '../store/store.ts';
 import type { WidgetCaller } from '../store/types.ts';
 import { copyDigest, credentialTerms, defaultReportExtensions, financeEvidence, hostStoreOutlet, widgetBlockRegistry } from './defaults.ts';
 import { BLOCK_REF_RULES, type BlockRefRule, type ReportBlockOutcome, type ReportExtensions } from './extensions.ts';
-import { composeReport, fieldPointer, ReportService } from './service.ts';
+import { composeReport, fieldPointer, patchReport, readReport, ReportService } from './service.ts';
 
 const WRITER = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
 const CRITIC = { ...WRITER, id: 'critic', name: 'Critic' };
@@ -41,8 +43,8 @@ async function openStore(): Promise<{ store: HostStore; file: string; close: () 
   return { store, file, close };
 }
 
-const turn = (id: string, botId = WRITER.id): WidgetCaller => ({
-  activeTurn: () => ({ id, botId, source: 'answer', threadId: mainThreadId(botId) }), inputRoot: () => { throw new Error('Only a user Turn looks up its input'); },
+const turn = (id: string, botId = WRITER.id, threadId = mainThreadId(botId)): WidgetCaller => ({
+  activeTurn: () => ({ id, botId, source: 'answer', threadId }), inputRoot: () => { throw new Error('Only a user Turn looks up its input'); },
 });
 const ended: WidgetCaller = { activeTurn: () => undefined, inputRoot: () => undefined };
 
@@ -83,6 +85,7 @@ function goldenExtensions(store: HostStore, options: GoldenOptions = {}): Report
   return {
     registry: {
       kindClass: kind => GOLDEN_KINDS.has(kind) ? 'host_bound' : kind === 'progress' ? 'model_filled' : undefined,
+      sourceOf: block => block.blockId,
       resolve: block => {
         const attempt = attempts[block.blockId];
         return attempt ? { ok: true, value: { source: block.blockId, ...pinned(attempt) } } : { ok: false, rule: 'block_ref_not_found' };
@@ -130,7 +133,7 @@ describe('compose_report over the L1 golden fixtures', () => {
       error: 'REPORT_SPEC_INVALID', reason: 'schema', truncated: false, issues: [
         { pointer: '/elements/0/props/title', keyword: 'type', message: 'This field has the wrong type; expected string' },
         { pointer: '/elements/5/props/citations', keyword: 'missing', message: 'This required field is missing; expected array' },
-        { pointer: '/elements/5/citations', keyword: 'unknown', message: 'This object has no such field in the compose_report input schema' },
+        { pointer: '/elements/5/citations', keyword: 'unknown', message: 'This object has no such field in the schema' },
       ],
     });
   });
@@ -153,7 +156,7 @@ describe('compose_report over the L1 golden fixtures', () => {
 
   it('accepts the valid spec, stores the spec and the first attempts, and pins a copy per ready attempt', async () => {
     const { store } = await openStore();
-    expect(composeReport(VALID_SPEC, turn('t1'), goldenExtensions(store))).toEqual({ ok: true, value: { id: 'r1' } });
+    expect(composeReport(VALID_SPEC, turn('t1'), goldenExtensions(store))).toEqual({ ok: true, value: { id: 'r1', rev: 1 } });
     const [stored] = store.reports(WRITER.id);
     expect(stored).toMatchObject({ id: 'r1', botId: WRITER.id, turnId: 't1', rev: 1, subjects: [...SUBJECT_CODES] });
     expect(stored!.payload).toEqual({
@@ -170,7 +173,7 @@ describe('compose_report over the L1 golden fixtures', () => {
     const failure = failureOf(composeReport(VALID_SPEC, turn('t1'), goldenExtensions(store, { attempts: NO_READY_ATTEMPTS })));
     expect(failure).toMatchObject({ error: 'REPORT_NO_READY_BLOCK', issues: [{ pointer: '/blocks' }] });
     expect(store.reports(WRITER.id)).toEqual([]);
-    expect(composeReport(VALID_SPEC, turn('t1'), goldenExtensions(store))).toEqual({ ok: true, value: { id: 'r1' } });
+    expect(composeReport(VALID_SPEC, turn('t1'), goldenExtensions(store))).toEqual({ ok: true, value: { id: 'r1', rev: 1 } });
   });
 
   it('answers WIDGET_TASK_INACTIVE before anything else, and again when K8 ends the Turn before the write', async () => {
@@ -187,11 +190,11 @@ describe('compose_report over the L1 golden fixtures', () => {
     const { store } = await openStore();
     const extensions = goldenExtensions(store);
     expect(WIDGET_LIMITS.reportsPerTurn).toBe(1);
-    expect(composeReport(VALID_SPEC, turn('t1'), extensions)).toEqual({ ok: true, value: { id: 'r1' } });
+    expect(composeReport(VALID_SPEC, turn('t1'), extensions)).toEqual({ ok: true, value: { id: 'r1', rev: 1 } });
     expect(composeReport(VALID_SPEC, turn('t1'), extensions)).toEqual({ ok: false, failure: {
       error: 'REPORT_TURN_LIMIT', reason: 'reports-per-turn', issues: [{ pointer: '', keyword: 'reports-per-turn', message: expect.any(String) }], truncated: false,
     } });
-    expect(composeReport(VALID_SPEC, turn('t2'), extensions)).toEqual({ ok: true, value: { id: 'r2' } });
+    expect(composeReport(VALID_SPEC, turn('t2'), extensions)).toEqual({ ok: true, value: { id: 'r2', rev: 1 } });
     expect(store.reports(WRITER.id).map(({ id, turnId }) => [id, turnId])).toEqual([['r1', 't1'], ['r2', 't2']]);
   });
 
@@ -211,7 +214,7 @@ describe('single-block retry (RETRY_SCENARIO)', () => {
   async function composed(options: GoldenOptions = {}) {
     const { store } = await openStore();
     const extensions = goldenExtensions(store, options);
-    expect(composeReport(VALID_SPEC, turn('t1'), extensions)).toEqual({ ok: true, value: { id: 'r1' } });
+    expect(composeReport(VALID_SPEC, turn('t1'), extensions)).toEqual({ ok: true, value: { id: 'r1', rev: 1 } });
     const changed = vi.fn();
     const service = new ReportService({ store, extensions, changed });
     const retry = (blockId: string) => service.retryBlock({ botId: WRITER.id, itemKey: 'r1', blockId });
@@ -325,7 +328,7 @@ describe('single-block retry (RETRY_SCENARIO)', () => {
     spec.elements.push({ id: 'extra', type: 'data_block', props: { blockId: 'b_extra', emphasis: 'compact' } });
     const { store } = await openStore();
     const extensions = goldenExtensions(store, { attempts, rerun: async (block, attemptId) => retried(block, attemptId) });
-    expect(composeReport(spec, turn('t1'), extensions)).toEqual({ ok: true, value: { id: 'r1' } });
+    expect(composeReport(spec, turn('t1'), extensions)).toEqual({ ok: true, value: { id: 'r1', rev: 1 } });
     const service = new ReportService({ store, extensions, changed: () => {} });
     const revs = await Promise.all(['b_margin', 'b_extra'].map(blockId => service.retryBlock({ botId: WRITER.id, itemKey: 'r1', blockId })));
     expect(revs.map(({ rev }) => rev).sort()).toEqual([2, 3]);
@@ -373,7 +376,7 @@ describe('single-block retry (RETRY_SCENARIO)', () => {
     } });
     expect(store.reports(WRITER.id)).toEqual([]);
     // No id and no turn quota were spent: the same Turn composes the report whose envelope fits, as r1.
-    expect(composeReport(WIDE_SPEC, turn('t1'), goldenExtensions(store, { attempts: attempts(STALE.same), evidence: {} }))).toEqual({ ok: true, value: { id: 'r1' } });
+    expect(composeReport(WIDE_SPEC, turn('t1'), goldenExtensions(store, { attempts: attempts(STALE.same), evidence: {} }))).toEqual({ ok: true, value: { id: 'r1', rev: 1 } });
     const [stored] = store.reports(WRITER.id);
     expect(utf8Bytes(JSON.stringify(await buildReportEnvelope(stored!.payload, stored!.subjects)))).toBeLessThanOrEqual(REPORT_LIMITS.maxEnvelopeBytes);
   });
@@ -385,7 +388,7 @@ describe('single-block retry (RETRY_SCENARIO)', () => {
       attempts: Object.fromEntries(WIDE_IDS.map((id, index) => [id, index === 0 ? wideReady('a1') : wideFailed('a1')])), evidence: {},
       rerun: (_block, attemptId) => attemptId === 'a4' ? pinned(rerun(attemptId)) : { attempt: rerun(attemptId) },
     });
-    expect(composeReport(WIDE_SPEC, turn('t1'), extensions)).toEqual({ ok: true, value: { id: 'r1' } });
+    expect(composeReport(WIDE_SPEC, turn('t1'), extensions)).toEqual({ ok: true, value: { id: 'r1', rev: 1 } });
     const service = new ReportService({ store, extensions, changed: () => {} });
     let refusal: unknown;
     outer: for (const blockId of WIDE_IDS.slice(1)) {
@@ -454,7 +457,7 @@ describe('single-block retry (RETRY_SCENARIO)', () => {
 
   it('answers binding_unavailable from the default registry, which cannot rerun a binding (O3)', async () => {
     const { store } = await openStore();
-    expect(composeReport(VALID_SPEC, turn('t1'), goldenExtensions(store))).toEqual({ ok: true, value: { id: 'r1' } });
+    expect(composeReport(VALID_SPEC, turn('t1'), goldenExtensions(store))).toEqual({ ok: true, value: { id: 'r1', rev: 1 } });
     const before = store.report(WRITER.id, 'r1');
     const changed = vi.fn();
     const service = new ReportService({ store, extensions: defaultReportExtensions(store), changed });
@@ -515,7 +518,7 @@ describe('the default block registry', () => {
     const t1 = turn('t1');
     const compare = renderFixture(store, t1, 'w01'), peers = renderFixture(store, t1, 'w08');
     expect(composeReport(reportOver([cite('b_compare', 'metric_compare', compare), cite('b_peers', 'peer_comparison', peers)]), t1, defaultReportExtensions(store)))
-      .toEqual({ ok: true, value: { id: 'r1' } });
+      .toEqual({ ok: true, value: { id: 'r1', rev: 1 } });
     const [report] = store.reports(WRITER.id);
     const items = store.widgets(WRITER.id).map(({ item }) => item as FinanceItem);
     expect(report!.payload.blocks).toEqual(items.map((item, index) => ({
@@ -581,7 +584,7 @@ describe('the default block registry', () => {
     const names = ['w01', 'w02', 'w03', 'w04', 'w05', 'w07', 'w08', 'w09'];
     const blocks = names.map(name => cite(`b_${name}`, fixture(name).args.component, renderFixture(store, t1, name)));
     expect(blocks).toHaveLength(REPORT_LIMITS.maxBlocks);
-    expect(composeReport(reportOver(blocks), t1, defaultReportExtensions(store))).toEqual({ ok: true, value: { id: 'r1' } });
+    expect(composeReport(reportOver(blocks), t1, defaultReportExtensions(store))).toEqual({ ok: true, value: { id: 'r1', rev: 1 } });
   });
 
   it('keeps the report content when a later Turn replaces a cited widget', async () => {
@@ -598,6 +601,155 @@ describe('the default block registry', () => {
     expect((await buildReportEnvelope(after.payload, after.subjects)).digest).toBe(envelope.digest);
     // The new rev is of another Turn now, so it cannot be cited from there either.
     expect(failureOf(composeReport(reportOver([cite('b_price', 'price_chart', widgetId)]), turn('t2'), defaultReportExtensions(store))).reason).toBe('block_ref_other_turn');
+  });
+});
+
+describe('report patches', () => {
+  const args = (baseRev: number, ops: readonly ReportPatchOp[] = PATCH_SCENARIO.title) => ({ reportId: 'r1', baseRev, ops });
+  const removeMargin = [...PATCH_SCENARIO.reviseReading, ...PATCH_SCENARIO.removeMargin];
+
+  it.each(INVALID_PATCH_CASES)('maps $name to the tool failure and keeps the stored report intact', async ({ input, expected }) => {
+    const { store } = await openStore();
+    const extensions = goldenExtensions(store);
+    expect(composeReport(VALID_SPEC, turn('t1'), extensions).ok).toBe(true);
+    const before = store.report(WRITER.id, 'r1');
+    expect(failureOf(patchReport({ ...input as object, reportId: 'r1' }, turn('t2'), extensions))).toMatchObject({
+      error: expected.code, reason: expected.rule,
+      issues: expected.rule === 'schema'
+        ? expected.issues.map(({ pointer, problem }) => ({ pointer, keyword: problem }))
+        : [{ pointer: expected.rule === 'patch_bytes' ? '' : `/ops/${expected.opIndex}/path`, keyword: expected.rule }],
+    });
+    expect(store.report(WRITER.id, 'r1')).toEqual(before);
+  });
+
+  it('extends a report across Turns with pinned evidence and recomputes subjects when a block is removed', async () => {
+    const { store } = await openStore();
+    const t1 = turn('t1'), t2 = turn('t2');
+    const extensions = defaultReportExtensions(store);
+    const price = renderFixture(store, t1, 'w05');
+    expect(composeReport(reportOver([cite('b_price', 'price_chart', price)]), t1, extensions).ok).toBe(true);
+    const before = store.report(WRITER.id, 'r1')!;
+    const update = LIVE_UPDATES.find(candidate => candidate.name === 'w05 rev 2')!;
+    expect(store.writeWidget({ ...update.args, replaces: price } as ModelArgs, t2, update.payload).ok).toBe(true);
+    const peers = renderFixture(store, t2, 'w08');
+    const add = (block: Cite): ReportPatchOp[] => [
+      { op: 'add', path: '/blocks/-', value: block },
+      { op: 'add', path: '/elements/-', value: { id: 'peers', type: 'data_block', props: { blockId: block.blockId, emphasis: 'compact' } } },
+      { op: 'add', path: '/elements/1/children/-', value: 'peers' },
+    ];
+    expect(failureOf(patchReport(args(1, add(cite('b_old', 'price_chart', price))), t2, extensions))).toMatchObject({
+      reason: 'block_ref_other_turn',
+    });
+    expect(patchReport(args(1, add(cite('b_peers', 'peer_comparison', peers))), t2, extensions))
+      .toEqual({ ok: true, value: { id: 'r1', rev: 2 } });
+    const extended = store.report(WRITER.id, 'r1')!;
+    expect(extended).toMatchObject({ turnId: before.turnId, anchor: before.anchor });
+    expect(extended.items[0]).toEqual(before.items[0]);
+    expect(extended.payload.blocks[0]).toEqual(before.payload.blocks[0]);
+    expect(extended.subjects).toEqual(expect.arrayContaining(['HBLH', 'LNTU']));
+    expect(patchReport(args(2, [
+      { op: 'remove', path: '/elements/1/children/1' }, { op: 'remove', path: '/elements/4' }, { op: 'remove', path: '/blocks/1' },
+    ]), t2, extensions).ok).toBe(true);
+    expect(store.report(WRITER.id, 'r1')).toMatchObject({ rev: 3, subjects: before.subjects, items: before.items });
+    expect(composeReport(reportOver([cite('b_peers', 'peer_comparison', peers)]), t2, extensions))
+      .toEqual({ ok: true, value: { id: 'r2', rev: 1 } });
+  });
+
+  it('checks retained and newly added sources for duplicates in the composing Turn', async () => {
+    const { store } = await openStore();
+    const caller = turn('t1');
+    const extensions = defaultReportExtensions(store);
+    const widgetId = renderFixture(store, caller, 'w05');
+    expect(composeReport(reportOver([cite('b_price', 'price_chart', widgetId)]), caller, extensions).ok).toBe(true);
+    expect(failureOf(patchReport(args(1, [
+      { op: 'add', path: '/blocks/-', value: cite('b_duplicate', 'price_chart', widgetId) },
+      { op: 'add', path: '/elements/-', value: { id: 'duplicate', type: 'data_block', props: { blockId: 'b_duplicate', emphasis: 'compact' } } },
+      { op: 'add', path: '/elements/1/children/-', value: 'duplicate' },
+    ]), caller, extensions))).toMatchObject({ reason: 'block_ref_duplicate', issues: [{ pointer: '/blocks/1/binding' }] });
+  });
+
+  it('refuses missing, cross-Bot, cross-thread and folded reports uniformly for both model tools', async () => {
+    const { store } = await openStore();
+    const extensions = goldenExtensions(store);
+    expect(composeReport(VALID_SPEC, turn('t1'), extensions).ok).toBe(true);
+    const assertHidden = (reportId: string, caller: WidgetCaller) => {
+      const refusal = failureOf(patchReport({ ...args(1), reportId }, caller, extensions));
+      expect(refusal.error).toBe('REPORT_NOT_FOUND');
+      expect(failureOf(readReport({ reportId }, caller, store))).toEqual(refusal);
+    };
+    assertHidden('r2', turn('t2'));
+    assertHidden('r1', turn('t2', CRITIC.id));
+    assertHidden('r1', turn('t2', WRITER.id, 'another-thread'));
+    store.recordClear('clear', WRITER.id, mainThreadId(WRITER.id));
+    assertHidden('r1', turn('t2'));
+  });
+
+  it('counts only committed patches, persists the Turn quota and checks it before revision conflicts', async () => {
+    const { store, file, close } = await openStore();
+    const caller = turn('t1');
+    const extensions = goldenExtensions(store);
+    expect(composeReport(VALID_SPEC, caller, extensions).ok).toBe(true);
+    expect(failureOf(patchReport(args(1, PATCH_SCENARIO.removeMargin), caller, extensions)).error).toBe('REPORT_NARRATIVE_UNSUPPORTED_NUMBER');
+    expect(failureOf(patchReport(args(2), caller, extensions))).toMatchObject({ error: 'REPORT_REV_CONFLICT', currentRev: 1 });
+    for (let rev = 1; rev <= WIDGET_LIMITS.reportPatchesPerTurn; rev++) {
+      expect(patchReport(args(rev), caller, extensions)).toEqual({ ok: true, value: { id: 'r1', rev: rev + 1 } });
+    }
+    close();
+    const reopened = HostStore.open(file);
+    cleanups.push(() => reopened.close());
+    const next = goldenExtensions(reopened);
+    expect(failureOf(patchReport(args(1), caller, next))).toMatchObject({ error: 'REPORT_TURN_LIMIT', reason: 'report-patches-per-turn' });
+    expect(patchReport(args(WIDGET_LIMITS.reportPatchesPerTurn + 1), turn('t2'), next).ok).toBe(true);
+  });
+
+  it('rejects an oversized envelope before committing the new block', async () => {
+    const { store } = await openStore();
+    const extensions = goldenExtensions(store, { attempts: { ...RETRY_SCENARIO.firstAttempts, b_price: PATCH_SCENARIO.overEnvelopeAttempt } });
+    expect(composeReport(VALID_SPEC, turn('t1'), extensions).ok).toBe(true);
+    const before = store.report(WRITER.id, 'r1');
+    expect(failureOf(patchReport(args(1, PATCH_SCENARIO.addBlock), turn('t2'), extensions)).error).toBe('REPORT_PAYLOAD_LIMIT');
+    expect(store.report(WRITER.id, 'r1')).toEqual(before);
+  });
+
+  it('applies the report revision ceiling only to model patches', async () => {
+    const { store, file } = await openStore();
+    const extensions = goldenExtensions(store, { rerun: () => pinned(RETRY_SCENARIO.retry.attempt) });
+    expect(composeReport(VALID_SPEC, turn('t1'), extensions).ok).toBe(true);
+    const db = new DatabaseSync(file);
+    try { db.prepare('UPDATE reports SET rev = ? WHERE id = 1').run(WIDGET_LIMITS.revsPerReport); } finally { db.close(); }
+    expect(failureOf(patchReport(args(1), turn('t2'), extensions))).toMatchObject({ error: 'REPORT_TURN_LIMIT', reason: 'revs-per-report' });
+    const service = new ReportService({ store, extensions, changed: vi.fn() });
+    await expect(service.retryBlock({ botId: WRITER.id, itemKey: 'r1', blockId: 'b_margin' })).resolves.toEqual({ rev: WIDGET_LIMITS.revsPerReport + 1 });
+  });
+
+  it.each(['retain', 'remove', 'rebind'] as const)('handles an in-flight retry when patches %s its block', async change => {
+    const { store } = await openStore();
+    let finish!: (outcome: ReportBlockOutcome) => void;
+    const pending = new Promise<ReportBlockOutcome>(resolve => { finish = resolve; });
+    const extensions = goldenExtensions(store, { rerun: () => pending });
+    expect(composeReport(VALID_SPEC, turn('t1'), extensions).ok).toBe(true);
+    const service = new ReportService({ store, extensions, changed: vi.fn() });
+    const retry = service.retryBlock({ botId: WRITER.id, itemKey: 'r1', blockId: 'b_margin' });
+    const t2 = turn('t2');
+    expect(patchReport(args(1, change === 'retain' ? PATCH_SCENARIO.title : removeMargin), t2, extensions).ok).toBe(true);
+    if (change === 'rebind') {
+      expect(patchReport(args(2, [
+        { op: 'add', path: '/blocks/-', value: { ...VALID_SPEC.blocks[1], binding: { opaque: 'new binding' } } },
+        { op: 'add', path: '/elements/-', value: VALID_SPEC.elements[4] },
+        { op: 'add', path: '/elements/1/children/-', value: 'margin' },
+      ]), t2, extensions).ok).toBe(true);
+    }
+    const before = store.report(WRITER.id, 'r1')!;
+    finish(pinned(RETRY_SCENARIO.retry.attempt));
+    if (change === 'retain') {
+      await expect(retry).resolves.toEqual({ rev: 3 });
+      expect(store.report(WRITER.id, 'r1')).toMatchObject({ rev: 3, payload: { spec: before.payload.spec, blocks: [
+        before.payload.blocks[0], { attempts: [RETRY_SCENARIO.firstAttempts.b_margin, RETRY_SCENARIO.retry.attempt] },
+      ] } });
+    } else {
+      await expect(retry).rejects.toMatchObject({ code: 'invalid_params' });
+      expect(store.report(WRITER.id, 'r1')).toEqual(before);
+    }
   });
 });
 
@@ -766,18 +918,18 @@ describe('the store\'s reports table', () => {
     const t1 = turn('t1');
     store.recordInput('a1', WRITER.id, mainThreadId(WRITER.id), 'one');
     const compare = renderFixture(store, t1, 'w01');
-    expect(composeReport(reportOver([cite('b_compare', 'metric_compare', compare)]), t1, defaultReportExtensions(store))).toEqual({ ok: true, value: { id: 'r1' } });
+    expect(composeReport(reportOver([cite('b_compare', 'metric_compare', compare)]), t1, defaultReportExtensions(store))).toEqual({ ok: true, value: { id: 'r1', rev: 1 } });
     expect(store.reports(WRITER.id)).toMatchObject([{ id: 'r1', threadId: mainThreadId(WRITER.id), anchor: 1, rev: 1 }]);
   });
 
-  it('refuses a store of schema 6 and says to start fresh', async () => {
+  it('refuses a store of schema 11 and says to start fresh', async () => {
     const { file, close } = await openStore();
     close();
     const old = new DatabaseSync(file);
-    old.exec(`UPDATE meta SET value = 6 WHERE key = 'schema';`);
+    old.exec(`DROP TABLE report_turn_patches; UPDATE meta SET value = 11 WHERE key = 'schema';`);
     old.close();
     expect(() => HostStore.open(file)).toThrow(StoreFormatError);
-    expect(() => HostStore.open(file)).toThrow(/schema 6; this Host reads only schema 11\. Start fresh/);
+    expect(() => HostStore.open(file)).toThrow(/schema 11; this Host reads only schema 12\. Start fresh/);
   });
 
   it('refuses a stored report that is not an L1 payload under its own id', async () => {

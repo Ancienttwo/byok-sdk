@@ -28,6 +28,8 @@ export const REPORT_LIMITS = {
   maxSpecBytes: 16 * 1024,
   maxPayloadBytes: 64 * 1024,
   maxEnvelopeBytes: 2 * 1024,
+  maxOpsPerPatch: 16,
+  maxPatchBytes: 16 * 1024,
   maxFilters: 3,
   maxFilterOptions: 8,
 } as const;
@@ -39,6 +41,8 @@ export const REPORT_ERROR_CODES = [
   "REPORT_PAYLOAD_LIMIT",
   "REPORT_NO_READY_BLOCK",
   "REPORT_RETRY_REJECTED",
+  "REPORT_PATCH_INVALID",
+  "REPORT_REV_CONFLICT",
 ] as const;
 export type ReportErrorCode = (typeof REPORT_ERROR_CODES)[number];
 
@@ -84,6 +88,18 @@ export const REPORT_RETRY_RULES = [
   "binding_unavailable",
 ] as const;
 export type ReportRetryRule = (typeof REPORT_RETRY_RULES)[number];
+
+/** Closed list of `REPORT_PATCH_INVALID.rule`. */
+export const REPORT_PATCH_RULES = [
+  "patch_bytes",
+  "schema",
+  "path_forbidden",
+  "root_remove_forbidden",
+  "path_not_found",
+  "index_out_of_bounds",
+  "block_id_reused",
+] as const;
+export type ReportPatchRule = (typeof REPORT_PATCH_RULES)[number];
 
 export const blockFailureCode = z.string().regex(/^[A-Z][A-Z0-9_]{2,63}$/);
 export const reportElementId = z.string().regex(/^[a-z][a-z0-9_]{0,47}$/);
@@ -165,6 +181,21 @@ export const reportLayoutSpec = z
   .strict();
 export type ReportLayoutSpec = z.infer<typeof reportLayoutSpec>;
 
+const reportId = z.string().min(1).max(160);
+const patchPath = z.string();
+const patchOps = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("add"), path: patchPath, value: z.unknown() }).strict(),
+  z.object({ op: z.literal("remove"), path: patchPath }).strict(),
+  z.object({ op: z.literal("replace"), path: patchPath, value: z.unknown() }).strict(),
+]);
+export const reportPatchInput = z.object({
+  reportId,
+  baseRev: z.number().int().min(1),
+  ops: z.array(patchOps).min(1).max(REPORT_LIMITS.maxOpsPerPatch),
+}).strict();
+export type ReportPatchInput = z.infer<typeof reportPatchInput>;
+export type ReportPatchOp = ReportPatchInput["ops"][number];
+
 /**
  * One attempt at a block. `ref` names what ran (AiphaBee cloud: the
  * `render_widget` widgetId, failed or not); `snapshot` exists only when ready.
@@ -200,11 +231,11 @@ export const reportBlockRecord = z
   .strict();
 export type ReportBlockRecord = z.infer<typeof reportBlockRecord>;
 
-/** The stored report (≤ maxPayloadBytes): the spec never changes after composition; only attempts grow. */
+/** The stored report (≤ maxPayloadBytes): patches edit the spec; retries append attempts to a block. */
 export const reportPayload = z
   .object({
     schemaVersion: z.literal(REPORT_LAYOUT_SCHEMA_VERSION),
-    reportId: z.string().min(1).max(160),
+    reportId,
     spec: reportLayoutSpec,
     blocks: z.array(reportBlockRecord).min(1).max(REPORT_LIMITS.maxBlocks),
   })
@@ -229,7 +260,7 @@ const envelopeSummary = z
 export const reportEnvelope = z
   .object({
     schemaVersion: z.literal(REPORT_LAYOUT_SCHEMA_VERSION),
-    reportId: z.string().min(1).max(160),
+    reportId,
     status: z.enum(["completed", "failed"]),
     title: text(80),
     layout: z.enum(["report", "dashboard"]),
@@ -264,6 +295,104 @@ export type ReportLayoutError =
   | { code: "REPORT_NARRATIVE_UNSUPPORTED_NUMBER"; field: string; token: string };
 
 export type ReportResult<T, E> = { ok: true; value: T } | { ok: false; error: E };
+
+type ReportPatchApplicationError = {
+  code: "REPORT_PATCH_INVALID";
+  opIndex: number;
+  rule: Exclude<ReportPatchRule, "schema">;
+};
+export type ReportPatchError = ReportPatchApplicationError
+  | { code: "REPORT_PATCH_INVALID"; rule: "schema"; issues: ReportSchemaIssue[] };
+export type ReportRevConflict = { code: "REPORT_REV_CONFLICT"; expectedRev: number; currentRev: number };
+
+const arrayIndex = /^(?:0|[1-9][0-9]*)$/;
+const patchProps = new Set(reportLayoutElement.options.flatMap((element) => Object.keys(element.shape.props.shape)));
+
+/** Every allowed token is literal ASCII. Escapes cannot introduce any allowed segment. */
+function patchTarget({ op, path }: ReportPatchOp): string[] | undefined {
+  const [slash, list, index, member, field, item, ...extra] = path.split("/");
+  if (slash !== "" || (list !== "elements" && list !== "blocks") || index === undefined || extra.length > 0) return undefined;
+  if (member === undefined) {
+    if ((op === "add" && index === "-") || (op === "remove" && arrayIndex.test(index))) return [list, index];
+    return undefined;
+  }
+  if (list !== "elements" || !arrayIndex.test(index)) return undefined;
+  if (member === "children" || member === "props") {
+    if (field === undefined && op === "replace") return [list, index, member];
+    if (field === undefined) return undefined;
+    if (member === "children" && item === undefined && (arrayIndex.test(field) || (op === "add" && field === "-"))) {
+      return [list, index, member, field];
+    }
+    if (member === "props") {
+      if (item === undefined && (op === "replace" ? patchProps.has(field) : field === "subtitle" || field === "description")) {
+        return [list, index, member, field];
+      }
+      if (field === "citations" && item !== undefined && (arrayIndex.test(item) || (op === "add" && item === "-"))) {
+        return [list, index, member, field, item];
+      }
+    }
+  }
+  return undefined;
+}
+
+const patchInvalid = (opIndex: number, rule: ReportPatchApplicationError["rule"]): ReportResult<never, ReportPatchApplicationError> =>
+  ({ ok: false, error: { code: "REPORT_PATCH_INVALID", opIndex, rule } });
+
+/** Preflight before looking up the report: serialized bytes, schema, then the closed operation/path grammar. */
+export function parseReportPatch(input: unknown): ReportResult<ReportPatchInput, ReportPatchError> {
+  if (utf8Bytes(JSON.stringify(input ?? null)) > REPORT_LIMITS.maxPatchBytes) return patchInvalid(-1, "patch_bytes");
+  const parsed = reportPatchInput.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: { code: "REPORT_PATCH_INVALID", rule: "schema", issues: schemaIssues(parsed.error, input) } };
+  }
+  const forbidden = parsed.data.ops.findIndex((op) => patchTarget(op) === undefined);
+  return forbidden < 0 ? { ok: true, value: parsed.data } : patchInvalid(forbidden, "path_forbidden");
+}
+
+/**
+ * Apply parsed ops in order to a private copy. Pass the candidate to `validateReportLayout` before using it.
+ * Intermediate values can be invalid, so only inspect the container and target needed by each operation.
+ */
+export function applyReportSpecPatch(baseSpec: ReportLayoutSpec, ops: readonly ReportPatchOp[]): ReportResult<unknown, ReportPatchApplicationError> {
+  const candidate = structuredClone(baseSpec);
+  const originalIds = new Set(baseSpec.blocks.map((block) => block.blockId));
+  for (const [opIndex, op] of ops.entries()) {
+    const target = patchTarget(op);
+    if (target === undefined) return patchInvalid(opIndex, "path_forbidden");
+    const key = target.pop()!;
+    const parent = valueAt(candidate, target);
+    const value = op.op === "remove" ? undefined : structuredClone(op.value);
+    if (key === "-" || arrayIndex.test(key)) {
+      if (!Array.isArray(parent)) return patchInvalid(opIndex, "path_not_found");
+      const index = key === "-" ? parent.length : Number(key);
+      if (index > parent.length || (op.op !== "add" && index === parent.length)) return patchInvalid(opIndex, "index_out_of_bounds");
+      if (op.op === "remove" && parent === candidate.elements && valueAt(parent[index], ["type"]) === "report_root") {
+        return patchInvalid(opIndex, "root_remove_forbidden");
+      }
+      if (op.op === "add" && parent === candidate.blocks && originalIds.has(valueAt(value, ["blockId"]) as string)) {
+        return patchInvalid(opIndex, "block_id_reused");
+      }
+      if (op.op === "replace") parent[index] = value;
+      else if (op.op === "remove") parent.splice(index, 1);
+      else parent.splice(index, 0, value);
+    } else {
+      // List entries address arrays. Props fields address an object, including after an earlier whole-props replacement.
+      if (parent === null || typeof parent !== "object" || Array.isArray(parent)) {
+        return patchInvalid(opIndex, "path_not_found");
+      }
+      const fields = parent as Record<string, unknown>;
+      if (op.op !== "add" && !Object.hasOwn(fields, key)) return patchInvalid(opIndex, "path_not_found");
+      if (op.op === "remove") delete fields[key];
+      else fields[key] = value;
+    }
+  }
+  return { ok: true, value: candidate };
+}
+
+/** Check a patch's base against the current revision, inside the host's write transaction. */
+export function checkReportPatchRevision(baseRev: number, currentRev: number): ReportRevConflict | null {
+  return baseRev === currentRev ? null : { code: "REPORT_REV_CONFLICT", expectedRev: baseRev, currentRev };
+}
 
 /** Host extension points used by validation. */
 export interface ReportValidationHooks {
@@ -528,9 +657,38 @@ export function composeReportPayload(
   reportId: string,
   spec: ReportLayoutSpec,
   firstAttempts: Readonly<Record<string, ReportBlockAttempt>>,
-): ReportResult<ReportPayload, { code: "REPORT_NO_READY_BLOCK" | "REPORT_PAYLOAD_LIMIT" } | ReportLayoutError> {
+): ReportResult<ReportPayload, ReportPayloadError> {
+  return materializeReportPayload(reportId, spec, firstAttempts, []);
+}
+
+type ReportPayloadError = { code: "REPORT_NO_READY_BLOCK" | "REPORT_PAYLOAD_LIMIT" } | ReportLayoutError;
+
+/** Materialize a validated patched spec, keeping each retained block's full attempt history. */
+export function patchReportPayload(
+  basePayload: ReportPayload,
+  currentRev: number,
+  baseRev: number,
+  validatedSpec: ReportLayoutSpec,
+  newFirstAttempts: Readonly<Record<string, ReportBlockAttempt>>,
+): ReportResult<ReportPayload, ReportPayloadError | ReportRevConflict> {
+  const conflict = checkReportPatchRevision(baseRev, currentRev);
+  if (conflict !== null) return { ok: false, error: conflict };
+  return materializeReportPayload(basePayload.reportId, validatedSpec, newFirstAttempts, basePayload.blocks);
+}
+
+function materializeReportPayload(
+  reportId: string,
+  spec: ReportLayoutSpec,
+  firstAttempts: Readonly<Record<string, ReportBlockAttempt>>,
+  retainedBlocks: readonly ReportBlockRecord[],
+): ReportResult<ReportPayload, ReportPayloadError> {
   const blocks: ReportBlockRecord[] = [];
   for (const [i, block] of spec.blocks.entries()) {
+    const retained = retainedBlocks.find((record) => record.blockId === block.blockId);
+    if (retained !== undefined) {
+      blocks.push(retained);
+      continue;
+    }
     const attempt = reportBlockAttempt.safeParse(firstAttempts[block.blockId]);
     if (!attempt.success)
       return { ok: false, error: { code: "REPORT_SPEC_INVALID", rule: "schema", issues: schemaIssues(attempt.error, firstAttempts[block.blockId], ["blocks", i]) } };
@@ -634,7 +792,7 @@ const DIGEST_STAND_IN = "0".repeat(64);
 
 /**
  * Whether `buildReportEnvelope(payload, subjects)` succeeds, decided synchronously so a host can ask in the step that
- * writes: after `composeReportPayload` or `retryReportBlock` accepts and before the payload is stored. It checks the
+ * writes: after composition, patching or retry accepts and before the payload is stored. It checks the
  * envelope that `buildReportEnvelope` builds, with a stand-in digest of the same length. A host refuses a payload whose
  * envelope does not fit as `REPORT_PAYLOAD_LIMIT` (the report is too large) and stores nothing.
  */
