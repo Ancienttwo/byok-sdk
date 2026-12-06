@@ -23,7 +23,7 @@ import {
   type ReportReadKey,
 } from "../../../store.ts";
 import { FinanceBody } from "../finance/FinanceBody.tsx";
-import { bodyHeight, isFinance, type PanelTab } from "../widgets/catalog.ts";
+import { isFinance, type PanelTab } from "../widgets/catalog.ts";
 import { DataView } from "../widgets/DataTable.tsx";
 import { WidgetBody } from "../widgets/WidgetBody.tsx";
 import { reportCsv } from "./csv.ts";
@@ -51,8 +51,6 @@ import {
 } from "../../../ui/index.ts";
 import { AiNarrative, type PriceConvention } from "../../../components/index.ts";
 
-/** The body height of a `compact` data block (DESIGN.md §22); a `primary` one has its component's full body height. */
-const COMPACT_BODY_HEIGHT = "h-32";
 /** A `grid` keeps its columns while its width holds two of these (points), else it is one column (ADR-056 D8). */
 const MIN_GRID_COLUMN = 240;
 /** `gap-3` between grid columns, in points. */
@@ -457,7 +455,8 @@ function BlockBody(props: { context: ReportContext; view: BlockView; emphasis: "
       return (
         <View class="gap-1">
           <ErrorBoundary fallback={() => <MutedState text={`✕ ${t("report.block.notDrawn")}`} />}>
-            <Scroll class={props.emphasis === "primary" ? bodyHeight(item.component) : COMPACT_BODY_HEIGHT} contentClass="gap-2">
+            {/* As tall as its content: the view scrolls, so a block never clips (a chat card keeps its fixed height, ADR-053 D2). */}
+            <View class="gap-2">
               {isFinance(item) ? (
                 <FinanceBody
                   item={item}
@@ -469,7 +468,7 @@ function BlockBody(props: { context: ReportContext; view: BlockView; emphasis: "
               ) : (
                 <WidgetBody content={item} tab={tab()} onTabChange={(next) => tab.set(next)} allowedOrigins={brand.externalOrigins} />
               )}
-            </Scroll>
+            </View>
           </ErrorBoundary>
           <Text testID={`report-block-${view.spec.blockId}-source`} class="text-xs text-muted-foreground">
             {blockSource(view)}

@@ -187,7 +187,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
   - `tabs` / `tab_panel`：`ui/Tabs`，与 widget 的 `tabs` 同一外观与键盘行为。
   - `narrative`：新的 `ui` 组件（暂名 `AiNarrative`），内部是 `MarkdownView`，固定 `html: false, images: false, links: false`，与 ADR-053 D8 的 `text` 相同；正文下方列出所引用块的标题。
   - `callout`：同一个 `AiNarrative` 外观，带 tone 符号（`info` 为 ⓘ，`caution` 为 ▲ 用 `warning` 色，`neutral` 无符号）与标题；不用 `Notice`，因为 `Notice` 的底色表示应用自己的状态，不应拿来装模型文字。
-  - `data_block`：块的主体，复用 widget 卡片的 body 绘制（`WidgetBody` 与目录分派），不带卡片页脚的 Expand（已在展开视图中）。`emphasis: primary` 用该组件的完整主体高度，`compact` 用 `layout: 'compact'`。finance 块下方显示来源与块级 Data as of。
+  - `data_block`：块的主体，复用 widget 卡片的 body 绘制（`WidgetBody` 与目录分派），不带卡片页脚的 Expand（已在展开视图中）。块与内容等高，不裁切（视图本身滚动；ADR-053 D2 的固定高度只约束聊天列表里的卡片，2026-12-06 Owner 指出固定高度截断了内容后修正）；`compact` 另带 `layout: 'compact'`。finance 块下方显示来源与块级 Data as of。
 - **四条视觉不变量**（AiphaBee 答复第 7 题，与平台无关）：
   1. 「AI 解读」隔离：`narrative` 与 `callout` 一律在 `AiNarrative` 外观里，带「AI 解读」标签（文字加符号，三种语言都有），与已核验的数据块在底色和左侧竖线上分开。数据块都是宿主绑定的种类（O11），所以研报里没有模型填数的数据块。
   2. 缺失值留空（O7）：研报与单独的 widget 卡片中，缺失值都显示为空，`accessibilityLabel` 读作「无数值」。ADR-053 D7.2–D7.4 已就地改为留空；渲染与测试的修改见 D14 切片 3。

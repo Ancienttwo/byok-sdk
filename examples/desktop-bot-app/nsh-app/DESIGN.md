@@ -654,9 +654,9 @@ tokens, and reduced motion.
   and the `Sheet`'s `w-80` are always one); `tabs` / `tab_panel` are `ui/Tabs` with the widget `tabs` look and keys, the
   selected panel kept in the store with the detail (it survives the move between inspector and `Sheet`); `narrative`
   and `callout` are `AiNarrative`; `data_block` is the block's title, its body drawn by the widget body dispatch
-  (`FinanceBody`, `WidgetBody`) with no Expand footer (`emphasis: "primary"` at the component's full body height,
-  `"compact"` with `layout: "compact"` at the compact body height `h-32`) and, under it, the block's source and its
-  own `Data as of`.
+  (`FinanceBody`, `WidgetBody`) with no Expand footer, as tall as its content (the view scrolls, so a block never
+  clips; only a chat card keeps the fixed body height of ADR-053 D2), `"compact"` with `layout: "compact"`, and, under
+  it, the block's source and its own `Data as of`.
 - **`AiNarrative`** (`src/ui`): `bg-ai-narrative` with a `border-l-2 border-ai-narrative-rule` rule and no radius (a
   quote, not a card). It always starts with the label "AI interpretation" (`AI 解读` / `AI 解讀`) in
   `text-ai-narrative-foreground` after a `✦` in `text-ai-narrative-rule`; that row is for the eye, and a screen reader

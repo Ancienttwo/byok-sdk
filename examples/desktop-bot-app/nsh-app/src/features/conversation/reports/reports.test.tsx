@@ -354,6 +354,19 @@ describe("the report's full view (ADR-056 D8)", () => {
     expect(app.shows(`text:${TEXT.reading}`)).toBe(false);
   });
 
+  test("a data block is as tall as its content: its source line sits under all of it, primary or compact", async () => {
+    const app = await launch({ width: 1024 });
+    await show(app, "ready");
+    await app.press("id:report-r1-open");
+    await app.waitFor("id:widget-sheet-details");
+    // The last tile's earlier value of the primary block, and the last line of the compact statement block.
+    for (const [block, text] of [["b_compare", "FY 2024-12-31: 6.11B"], ["b_statement", "Operating cash flow"]] as const) {
+      const shown = app.layout(`id:report-block-${block} >> text:${text}`)!;
+      const source = app.layout(`id:report-block-${block}-source`)!;
+      expect(shown.y + shown.height).toBeLessThanOrEqual(source.y);
+    }
+  });
+
   test("a grid keeps its two columns where they fit and is one column where they do not", async () => {
     const app = await launch();
     await show(app, "wide");
