@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "22fc4b18022ab93ff02f8bac731489b2816c39f04610a7184fa7b7285c44d1a3"
+    "snapshotSha256": "c1496daefa5f02f860e8741a0ad7f5ee504ed4de93b0cbf3813a1b868a965589"
   },
   "configFields": {
     "status": "tracked",
@@ -870,6 +870,15 @@
         "export:@byok-sdk/bot-collaboration/rules#projectPeerResources",
         "export:@byok-sdk/bot-collaboration/rules#projectRosterEntry"
       ]
+    },
+    {
+      "id": "host-execution-core-test-long-poll",
+      "impact": "additive",
+      "summary": "The host-execution-core example's test-support openHost starts its test daemon with the loopback long-poll timing (TEST_LOOPBACK_LONG_POLL) so its tests wait on committed Turns quickly under load. Test support only; a Host that vendors K4 needs no runtime change.",
+      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2704",
+      "items": [
+        "example:host-execution-core"
+      ]
     }
   ],
   "changes": [
@@ -947,6 +956,13 @@
       "item": "entry:@byok-sdk/watch-worker/package.json",
       "change": "added",
       "entry": "watch-worker-package"
+    },
+    {
+      "item": "example:host-execution-core",
+      "change": "changed",
+      "before": "K4 0.0.1 src-sha256=5c83fb84bf632045",
+      "after": "K4 0.0.1 src-sha256=f53d1a8727187ab2",
+      "entry": "host-execution-core-test-long-poll"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration#BotCollaboration",

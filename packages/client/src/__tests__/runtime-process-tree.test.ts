@@ -5,7 +5,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PiAdapter } from '../adapters/pi/pi-adapter';
 import { ClaudeAdapter } from '../adapters/claude/claude-adapter';
 import { CodexAdapter } from '../adapters/codex/codex-adapter';
@@ -14,9 +14,12 @@ import { taskRuntimeTarget } from '../runtime-detection';
 import { OWNED_TREE_OBSERVE_MS, adoptOwnedProcessTree, disposeOwnedProcessTree, readOwnedProcessTable, withOwnedProcessTree } from '../adapters/process-tree';
 import { startPreparedOperation } from './fixtures/prepared-operation';
 import * as processTree from '../adapters/process-tree';
-import { captureProcessIdentity, expectProcessNotLive, isProcessLive, type ProcessIdentity } from './support/process-liveness';
+import { captureProcessIdentity, expectProcessNotLive, isProcessLive, processGroupSnapshotDenied, type ProcessIdentity } from './support/process-liveness';
 
 vi.mock('node:child_process', { spy: true });
+
+// These tests use the native process table, which uses /bin/ps on macOS.
+const nativeTableDenied = process.platform === 'darwin' && processGroupSnapshotDenied();
 
 const PI_FIXTURE = fileURLToPath(new URL('./fixtures/fake-pi.mjs', import.meta.url));
 const CLAUDE_FIXTURE = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url));
@@ -126,6 +129,7 @@ async function readReceipt(file: string, required: ReadonlyArray<keyof ProcessTr
 }
 
 describe('bundled runtime process-tree disposal', () => {
+  beforeEach(({ skip }) => skip(nativeTableDenied, 'requires a native process snapshot from /bin/ps'));
   it('escalates a TERM-resistant POSIX process group before resolving close', async () => {
     const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), 'byok-pi-process-tree-escalation-'));
     const receiptFile = path.join(workspaceDir, 'process-tree.json');
@@ -280,7 +284,9 @@ describe('bundled runtime process-tree disposal', () => {
 });
 
 describe.skipIf(process.platform === 'win32')('POSIX descendants that left the owned process group', () => {
-  it.each([
+  // These cases run real process trees. The synthetic table cases below run without /bin/ps.
+  const nativeTest = it.skipIf(nativeTableDenied);
+  nativeTest.each([
     { stop: 'honours SIGTERM', ignoreTerm: '0' },
     { stop: 'ignores SIGTERM', ignoreTerm: '1' },
     // #1269: once the root is gone nothing below it leads to the grandchild; the observation taken while it ran does.
@@ -319,7 +325,7 @@ describe.skipIf(process.platform === 'win32')('POSIX descendants that left the o
     }
   });
 
-  it('disposal ends members born while the group continuously forks', async () => {
+  nativeTest('disposal ends members born while the group continuously forks', async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'byok-forking-tree-'));
     forkingDirectories.push(directory);
     const marker = path.join(directory, 'forked');
@@ -354,7 +360,7 @@ describe.skipIf(process.platform === 'win32')('POSIX descendants that left the o
     expect([...readOwnedProcessTable().values()].filter(entry => entry.pgid === pgid && entry.zombie !== true)).toEqual([]);
   });
 
-  it('a resend EPERM retains the quiescence error at the original kill deadline', async () => {
+  nativeTest('a resend EPERM retains the quiescence error at the original kill deadline', async () => {
     const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], withOwnedProcessTree({ stdio: 'ignore' }));
     forkingGroups.add(child.pid!);
     await new Promise(resolve => child.once('spawn', resolve));
@@ -571,7 +577,7 @@ describe.skipIf(process.platform === 'win32')('POSIX descendants that left the o
     }
   });
 
-  it('a disposal whose last table read timed out still ends the remembered setsid grandchild on retry (#2105)', async () => {
+  nativeTest('a disposal whose last table read timed out still ends the remembered setsid grandchild on retry (#2105)', async () => {
     const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), 'byok-process-tree-retry-'));
     const receiptFile = path.join(workspaceDir, 'process-tree.json');
     const child = spawn(process.execPath, [DESCENDANT_FIXTURE, receiptFile, '0', '0', '', '1'], withOwnedProcessTree({ stdio: 'ignore', env: {} }));

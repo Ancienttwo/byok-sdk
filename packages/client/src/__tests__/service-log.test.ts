@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { processGroupSnapshotDenied } from './support/process-liveness';
 import {
   boundServiceRedirectLogs,
   DAEMON_LOG_FILENAME,
@@ -151,7 +152,8 @@ describe('lifecycle/service-log (#1097): inspectServiceLogs', () => {
     });
   });
 
-  it.skipIf(process.platform === 'win32')('readProcessGroupRows captures a bounded POSIX process snapshot containing this process', async () => {
+  it.skipIf(process.platform === 'win32')('readProcessGroupRows captures a bounded POSIX process snapshot containing this process', async ({ skip }) => {
+    skip(processGroupSnapshotDenied(), 'requires a real POSIX process snapshot from /bin/ps');
     const { readProcessGroupRows } = await import('../util/process-signal-state');
     const rows = readProcessGroupRows();
     expect(rows.some(([pid]) => Number(pid) === process.pid)).toBe(true);

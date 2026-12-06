@@ -26,6 +26,7 @@ import type { BaseModelArgs, FinanceModelArgs, ModelArgs, SnapshotRef, WidgetIte
 import type { WidgetErrorCode } from '../../widgets/types.ts';
 import { composeHost, type ComposedHost, type HostCompositionOptions } from '../compose.ts';
 import { Conversation } from '../k8/conversation.ts';
+import { waitForTurnEnd } from '../../../../../scripts/testing/host-turn.ts';
 import { copyDigest, defaultReportExtensions } from '../reports/defaults.ts';
 import type { ReportBlockOutcome, ReportExtensions } from '../reports/extensions.ts';
 import { HostStore } from '../store/store.ts';
@@ -248,7 +249,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     expect(task.stderr()).toBe('');
   });
 
-  it('refuses every other assertion, task and toolset with its own error and writes nothing', async () => {
+  it('refuses every other assertion, task and toolset with its own error and writes nothing', async ({ signal }) => {
     const { handlers, store, conversation, first, render, post, send } = await openHost();
     const writeWidget = vi.spyOn(store, 'writeWidget');
     const status = async (assertion: unknown) => (await post(JSON.stringify({ assertion, arguments: progress(1) }))).status;
@@ -269,7 +270,8 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     if (!saved.ok) throw new Error(saved.message);
     const late = await first.mint();
     await first.session.finish({}, true, 'Done');
-    await vi.waitFor(() => expect(conversation.bot.core.intent(first.turnId)?.conclusion).toBe('succeeded'));
+    await waitForTurnEnd(conversation.bot, first.turnId, signal);
+    expect(conversation.bot.core.intent(first.turnId)?.conclusion).toBe('succeeded');
     expect(await render(late, progress(1))).toMatchObject(inactive);
 
     expect(await handlers['bot.save']({ ...WRITER, toolsets: ['own'], toolsetsRevision: saved.registry.revision })).toBeNull();
@@ -595,7 +597,7 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     expect(logged).toHaveBeenCalledWith(expect.stringContaining('Report r2 of Bot writer'), expect.any(Error));
   });
 
-  it('refuses a base widget as a block with the public registry, and answers an ended task as inactive', async () => {
+  it('refuses a base widget as a block with the public registry, and answers an ended task as inactive', async ({ signal }) => {
     const { first, store, serverUrl, conversation } = await openHost();
     const task = mcpClient(first.launch);
     expect((await task.call(JSON.stringify(progress(80)))).result).toMatchObject({ structuredContent: { id: 'w1' } });
@@ -605,7 +607,8 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
 
     const late = await first.mint();
     await first.session.finish({}, true, 'Done');
-    await vi.waitFor(() => expect(conversation.bot.core.intent(first.turnId)?.conclusion).toBe('succeeded'));
+    await waitForTurnEnd(conversation.bot, first.turnId, signal);
+    expect(conversation.bot.core.intent(first.turnId)?.conclusion).toBe('succeeded');
     const answer = await fetch(new URL(REPORT_ROUTE, serverUrl), { method: 'POST', body: JSON.stringify({ assertion: late, arguments: JSON.parse(progressReport('w1', 'w1')) }) });
     expect(await answer.json()).toMatchObject({ ok: false, failure: { error: 'WIDGET_TASK_INACTIVE' } });
     expect(store.reports(WRITER.id)).toEqual([]);

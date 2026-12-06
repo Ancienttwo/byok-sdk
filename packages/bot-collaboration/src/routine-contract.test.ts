@@ -44,12 +44,15 @@ async function ledgerSubject(): Promise<RoutineSubject> {
       // K4 must see the device claim before the clock moves, or the wait limit expires the Turn.
       await vi.waitFor(async () => {
         await host.drain();
-        expect(ledger().executions[intentOf(turnId)!.taskId]?.started).toBe(true);
+        const taskId = intentOf(turnId)!.taskId;
+        const started = ledger().executions[taskId]?.started;
+        const attempt = started ? undefined : await fixture.server.tasks.attempt(taskId);
+        expect(started, [attempt?.status, attempt?.terminalCause].filter(Boolean).join(': ')).toBe(true);
       }, { timeout: 10_000 });
     },
     finish: async (turnId, document) => {
       await vi.waitFor(() => expect(fixture.adapter.sessions.has(intentOf(turnId)!.taskId)).toBe(true), { timeout: 10_000 });
-      fixture.adapter.sessions.get(intentOf(turnId)!.taskId)!.finish(document);
+      await fixture.adapter.sessions.get(intentOf(turnId)!.taskId)!.finish(document);
       await vi.waitFor(async () => { await host.drain(); expect(intentOf(turnId)!.conclusion).toBeDefined(); }, { timeout: 10_000 });
     },
     fire: async id => {

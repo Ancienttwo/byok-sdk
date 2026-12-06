@@ -8,11 +8,16 @@ export function crossBot(fixture: () => TestTeam) {
   const host = () => fixture().host;
   const taskOf = (id: string) => host().core.intent(id)!.taskId;
   async function running(id: string) {
-    await vi.waitFor(async () => { await host().drain(); expect(fixture().adapter.sessions.has(host().core.intent(id)?.taskId ?? '')).toBe(true); }, { timeout: 5000 });
-    return fixture().adapter.sessions.get(taskOf(id))!;
+    const taskId = await vi.waitFor(async () => {
+      await host().drain();
+      const intent = host().core.intent(id);
+      expect(intent).toBeDefined();
+      return intent!.taskId;
+    }, { timeout: 5000 });
+    return fixture().adapter.whenStarted(taskId);
   }
   async function finish(id: string, document: unknown = {}) {
-    (await running(id)).finish(document);
+    await (await running(id)).finish(document);
     await vi.waitFor(async () => { await host().drain(); expect(host().snapshot().turns[id]?.status).toBe('succeeded'); }, { timeout: 5000 });
   }
   async function createBots(count: number) {

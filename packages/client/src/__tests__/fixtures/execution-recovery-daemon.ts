@@ -13,8 +13,7 @@ import type { AgentEvent } from '@byok-sdk/protocol';
 import { createDaemonWithAdapters, type DaemonOverrides } from '../../daemon/create-daemon';
 import { openJournalWithFaultsForTests, type JournalFaultStep } from '../../daemon/journal/sqlite-journal';
 import { CursorStore } from '../../daemon/cursor-store';
-import { DeviceStore } from '../../daemon/store';
-import { createDeviceCredentialStore } from '../../daemon/device-credential-provider';
+import { InMemoryDeviceCredentialBackend } from '../../testing/device-credentials';
 import { waitForDaemonOpen } from './lifecycle-barrier';
 import {
   freezeRuntimeAdapterDescriptor,
@@ -29,7 +28,6 @@ import {
 await installTestLeaseWriterProbe();
 
 interface Config {
-  readonly deviceCredentials?: { readonly macosKeychainPath: string };
   /** Windows: the compiled daemon loads koffi from this asset root. */
   readonly nativeAssetRoot?: string;
   readonly scratchRoot: string;
@@ -58,6 +56,21 @@ function contextTokenOf(server: McpServerConfig): string {
 
 const config = JSON.parse(readFileSync(process.argv[2]!, 'utf8')) as Config;
 await fs.mkdir(config.controlDir, { recursive: true });
+
+// Each compiled daemon gets a fresh backend. Only the completed synthetic
+// enrollment crosses restarts, before any of the execution faults can fire.
+const deviceCredentials = new InMemoryDeviceCredentialBackend();
+const enrollmentFile = path.join(config.controlDir, 'test-enrollment.json');
+if (config.pairingCode === undefined) {
+  const saved = await fs.readFile(enrollmentFile, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (config.action === 'unpair' && error.code === 'ENOENT') return undefined;
+    throw error;
+  });
+  if (saved !== undefined) {
+    try { await deviceCredentials.replace(JSON.parse(saved)); }
+    catch { throw new Error('invalid compiled fixture enrollment'); }
+  }
+}
 
 // Tests read these files as soon as they exist, so each one appears whole:
 // write a sibling temp file, then rename it over the target.
@@ -249,6 +262,7 @@ if (config.holdCursorSave === true) {
   };
 }
 const overrides = {
+  deviceCredentials,
   ...(journal === undefined ? {} : { journal }),
   longPoll: { retryDelayMs: 20, idleDelayMs: 10 },
   ...(config.recoveryFault === undefined
@@ -267,7 +281,6 @@ const daemon = createDaemonWithAdapters(
     productId: config.productId,
     serverUrl: config.serverUrl,
     storage: { scratchRoot: config.scratchRoot }, storeDir: config.storeDir,
-    deviceCredentials: config.deviceCredentials,
     nativeAssetRoot: config.nativeAssetRoot,
     sdkHelperHost: { mode: 'self-executable' },
     ...(config.agentHome === true ? { agentHome: { hostStorageRoot: path.join(config.storeDir, 'agent-home') }, agentEgress: { policy: DEFAULT_AGENT_EGRESS_POLICY } } : {}),
@@ -282,16 +295,22 @@ daemon.subscribe((event) => {
 
 if (config.action === 'unpair') {
   await daemon.unpair();
+  await fs.rm(enrollmentFile, { force: true });
   await journal?.close();
   process.stdout.write(`${JSON.stringify({ unpaired: true })}\n`);
   process.exit(0);
 }
 
-const paired = config.pairingCode === undefined ? undefined : await daemon.pair(config.pairingCode);
+if (config.pairingCode !== undefined) {
+  await daemon.pair(config.pairingCode);
+  const enrollment = await deviceCredentials.read();
+  if (enrollment === undefined) throw new Error('missing paired test enrollment');
+  await fs.writeFile(enrollmentFile, JSON.stringify(enrollment), { mode: 0o600, flag: 'wx' });
+}
 await daemon.start();
 // #391: start() is local startup only; "ready" means the cloud accepted this run's hello.
 await waitForDaemonOpen(daemon);
-const device = paired ?? await new DeviceStore(config.productId, config.storeDir, createDeviceCredentialStore(config)).load();
+const device = await deviceCredentials.read();
 process.stdout.write(`${JSON.stringify({ ready: true, pid: process.pid, deviceId: device?.deviceId })}\n`);
 
 const lines = createInterface({ input: process.stdin });

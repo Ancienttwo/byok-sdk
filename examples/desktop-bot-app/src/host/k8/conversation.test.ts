@@ -32,6 +32,7 @@ import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
 import { autonomyOf, stateOf, watchThreadId, wouldDoRows, type Watch, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
 import { Conversation } from './conversation.ts';
+import { waitForTurnEnd } from '../../../../../scripts/testing/host-turn.ts';
 
 const productId = 'desktop-k8-test';
 const policy: AgentEgressPolicy = {
@@ -427,7 +428,7 @@ it('uses the ordinary send admission rule for an archived Bot and preserves its 
   expect(store.recordWidgetAction(accepted).turnId).toBe('turn-1');
 });
 
-it('keeps a reply out of the transcript when the daemon stops between its acceptance and the outcome (R1)', async () => {
+it('keeps a reply out of the transcript when the daemon stops between its acceptance and the outcome (R1)', async ({ signal }) => {
   const fx = await open();
   await fx.conversation.saveBot(WRITER);
   const turnId = await fx.conversation.send('a1', WRITER.id, mainThreadId(WRITER.id), 'Hello');
@@ -438,13 +439,15 @@ it('keeps a reply out of the transcript when the daemon stops between its accept
       contract: 'conversation-turn/v1', messageId: randomUUID(), cursor: 1, contentType: 'text/markdown', body,
       contentHash: `sha256:${createHash('sha256').update(body).digest('hex')}`, byteCount: Buffer.byteLength(body) } } as unknown as AgentMessageInput;
   expect(await fx.conversation.consumeMessage(message)).toEqual({ outcome: 'accepted' });
+  expect(fx.store.transcript(mainThreadId(WRITER.id)).map(entry => entry.kind)).toEqual(['input']);
   await fx.daemon.stop();
   fx.daemon = newDaemon(fx);
   await fx.daemon.start(); await ready(fx.daemon);
+  await waitForTurnEnd(fx.conversation.bot, turnId, signal);
   expect(await ended(fx, turnId)).toMatchObject({ projection: { status: 'failed' } });
   expect(fx.store.turns(WRITER.id)[0]!.reply).toBeUndefined();
   expect(fx.store.transcript(mainThreadId(WRITER.id)).map(entry => entry.kind)).toEqual(['input']);
-});
+}, 30_000);
 
 it('saves a Bot without a persona, which then runs its Turns, and refuses a persona that is not a string (#2704)', async () => {
   const fx = await open();

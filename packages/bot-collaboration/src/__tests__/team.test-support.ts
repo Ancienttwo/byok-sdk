@@ -5,7 +5,7 @@ import { serve } from '@hono/node-server';
 import { createByokServer, type ByokServer } from '@byok-sdk/server';
 import { createDaemonWithAdapters } from '@byok-sdk/client';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
-import { BotStubAdapter, waitForReady } from '../../../../examples/basic/goal-btw.test-support.js';
+import { BotStubAdapter, TEST_LOOPBACK_LONG_POLL, waitForReady } from '../../../../examples/basic/goal-btw.test-support.js';
 import { HostLedger } from '@byok-sdk/server/execution-core';
 import { stateOf } from '../model.js';
 import type { Autonomy } from '../rules/autonomy.js';
@@ -69,7 +69,7 @@ export async function openTeam(options: { now?: () => number; holdProjection?: (
     agentHome: { hostStorageRoot: join(root, 'homes'), projection: {
       ...projection, apply: async input => { await options.holdProjection?.(); return projection.apply!(input); },
     } }, agentEgress: { policy },
-  }, [adapter], { deviceCredentials: new InMemoryDeviceCredentialBackend() });
+  }, [adapter], { deviceCredentials: new InMemoryDeviceCredentialBackend(), longPoll: TEST_LOOPBACK_LONG_POLL });
   const pairing = await server.pairing.createPairingCode({ productId });
   const { deviceId } = await daemon.pair(pairing.code);
   const secondDevice = options.secondDevice ? await enrollSecondDevice(`http://127.0.0.1:${address.port}`,

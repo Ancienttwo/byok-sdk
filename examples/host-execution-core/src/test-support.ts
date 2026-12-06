@@ -5,7 +5,7 @@ import { serve } from '@hono/node-server';
 import { createByokServer, type CreateByokServerOptions, type DueWake } from '@byok-sdk/server';
 import { createDaemonWithAdapters, type AgentEgressPolicy } from '@byok-sdk/client';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
-import { BotStubAdapter, waitForReady } from '../../basic/goal-btw.test-support';
+import { BotStubAdapter, TEST_LOOPBACK_LONG_POLL, waitForReady } from '../../basic/goal-btw.test-support';
 export { sealRoutineTemplate, type SealRoutineTemplateInput } from '../../../packages/server/src/__tests__/execution-core/sealed-routine.test-support';
 import {
   HostExecutionCore,
@@ -72,7 +72,8 @@ export async function openHost(options: HostOptions & {
     serverUrl: `http://127.0.0.1:${address.port}`, storeDir: path.join(root, 'sdk'),
     agentHome: { hostStorageRoot: path.join(root, 'homes') }, agentEgress: { policy },
   };
-  let daemon = createDaemonWithAdapters(config, [adapter], { deviceCredentials: credentials });
+  const overrides = { deviceCredentials: credentials, longPoll: TEST_LOOPBACK_LONG_POLL };
+  let daemon = createDaemonWithAdapters(config, [adapter], overrides);
   const pairing = await server.pairing.createPairingCode({ productId });
   const { deviceId } = await daemon.pair(pairing.code);
   await daemon.start(); await waitForReady(daemon);
@@ -91,7 +92,7 @@ export async function openHost(options: HostOptions & {
       core = new HostExecutionCore(options.wrapServer?.(server) ?? server, ledger, options); await core.recover();
     },
     async offline() { await daemon.stop(); },
-    async online() { daemon = createDaemonWithAdapters(config, [adapter], { deviceCredentials: credentials }); await daemon.start(); await waitForReady(daemon); },
+    async online() { daemon = createDaemonWithAdapters(config, [adapter], overrides); await daemon.start(); await waitForReady(daemon); },
     async close() {
       if (closed) return;
       closed = true;

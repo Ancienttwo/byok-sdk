@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { hash } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
 import { template } from './k4-fixtures.test-support';
@@ -7,6 +7,7 @@ import { deliverRoutine, seedRoutine } from './routines.test-support';
 import { botLedgerOptions } from './compaction';
 import { settlingConnector } from './card-connector.test-support';
 import { mainThreadId } from './rules/threads';
+import { waitForTurnEnd } from '../../../scripts/testing/host-turn';
 
 let fixture: TestHost;
 let bot: BotCollaboration;
@@ -24,12 +25,22 @@ async function setup(rest: Partial<BotOptions> = {}) {
 const idOf = (key: string) => hash(['user', mainThreadId('main'), key]);
 const sequence = (id: string) => bot.core.intent(id)!.sequence;
 async function running(id: string) {
-  await vi.waitFor(async () => { await bot.drain(); expect(fixture.adapter.sessions.has(bot.core.intent(id)?.taskId ?? '')).toBe(true); }, { timeout: 5000 });
-  return fixture.adapter.sessions.get(bot.core.intent(id)!.taskId)!;
+  const taskId = await vi.waitFor(async () => {
+    await bot.drain();
+    const intent = bot.core.intent(id);
+    expect(intent).toBeDefined();
+    return intent!.taskId;
+  }, { timeout: 5000 });
+  return fixture.adapter.whenStarted(taskId);
 }
 async function finish(id: string, document: unknown = {}) {
   await (await running(id)).finish(document);
-  await vi.waitFor(async () => { await bot.drain(); expect(bot.snapshot().turns[id]?.status).toBe('succeeded'); }, { timeout: 5000 });
+  const lifetime = new AbortController();
+  onTestFinished(() => lifetime.abort());
+  await waitForTurnEnd(bot, id, lifetime.signal);
+  // The settled Turn can make a queued batch eligible in the rest of the pass.
+  await bot.drain();
+  expect(bot.snapshot().turns[id]?.status).toBe('succeeded');
 }
 function projection(id: string) {
   return Object.values(fixture.ledger.snapshot().outbox).find(row => row.kind === 'projection' && row.id === id) as { value: Record<string, unknown> } | undefined;
