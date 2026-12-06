@@ -1,6 +1,7 @@
 //! Contract-enforced renderer bridge router covering all `mainMethods` and Host-forwarded methods.
 
 use std::fmt;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -183,6 +184,49 @@ impl ShellRouter {
             Some(&self.supervisor),
         )
         .map_err(|err| ShellRouteError::new(err.code, err.message))
+    }
+
+    /// `shell.openMemory` (#2704): the Bot's `MEMORY.md` from the Host's shell-only `bot.memoryFile`, and whether to show it
+    /// in the file manager (`reveal`) rather than open it. The renderer names only the Bot and the path comes from the
+    /// Host, so the shell opens no path the renderer chose. The adapter opens or reveals it with the platform's file
+    /// services.
+    pub fn memory_file(&self, params: &Value) -> Result<(PathBuf, bool), ShellRouteError> {
+        self.ensure_main_method("shell.openMemory")?;
+        let invalid = || {
+            ShellRouteError::new(
+                BridgeErrorCode::InvalidParams.as_str(),
+                "shell.openMemory needs { botId: string, reveal: boolean }",
+            )
+        };
+        let object = params
+            .as_object()
+            .filter(|object| object.len() == 2)
+            .ok_or_else(invalid)?;
+        let bot_id = object
+            .get("botId")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .ok_or_else(invalid)?;
+        let reveal = object
+            .get("reveal")
+            .and_then(Value::as_bool)
+            .ok_or_else(invalid)?;
+        let answer = self
+            .supervisor
+            .call_shell_to_host("bot.memoryFile", serde_json::json!({ "botId": bot_id }))
+            .map_err(|err| ShellRouteError::new(err.code.as_str(), err.message))?;
+        let path = answer
+            .get("path")
+            .and_then(Value::as_str)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute() && path.file_name() == Some("MEMORY.md".as_ref()))
+            .ok_or_else(|| {
+                ShellRouteError::new(
+                    BridgeErrorCode::MethodFailed.as_str(),
+                    "bot.memoryFile did not answer an absolute MEMORY.md path",
+                )
+            })?;
+        Ok((path, reveal))
     }
 
     /// Executes `shell.state` with explicit app version (contract-checked).

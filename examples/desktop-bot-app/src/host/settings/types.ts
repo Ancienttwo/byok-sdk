@@ -130,7 +130,8 @@ export interface RemoveSkillParams {
   readonly expectedRevision: string;
 }
 
-export interface AddSkillFolderParams extends RemoveSkillParams {
+/** A skill folder for an id: a new skill (`settings.addSkillFolder`) or a saved one's new place (`settings.locateSkill`). */
+export interface SkillFolderParams extends RemoveSkillParams {
   readonly path: string;
 }
 

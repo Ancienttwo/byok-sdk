@@ -3,7 +3,7 @@ import brand from "../../../../brand.config.ts";
 import type { SkillBot, SkillsLibraryView, SkillsMutationResult } from "../../../../src/host/settings/types.ts";
 import { t } from "../../i18n.ts";
 import { PageIntro, Section, settingsLook, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
-import { Badge, type BadgeVariant, Button, Card, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Field, FieldLabel, Input, Spinner, cn } from "../../ui/index.ts";
+import { Badge, type BadgeVariant, Button, Card, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Field, FieldLabel, Icon, Input, Spinner, cn } from "../../ui/index.ts";
 
 export type Skill = SkillsLibraryView["skills"][number];
 export type SkillsFailure = string | Exclude<SkillsMutationResult, { readonly ok: true }>;
@@ -11,8 +11,8 @@ export type SkillsFailure = string | Exclude<SkillsMutationResult, { readonly ok
 export interface SkillsPanelProps {
   /** The last list that was read. Without a list, the panel is loading until `failure` is set. */
   library: SkillsLibraryView | undefined;
-  /** The one action that is running. `add` covers the folder picker and the Host's add. */
-  running: "add" | "reload" | "remove" | null;
+  /** The one action that is running. `add` and `locate` cover the folder picker and the Host's change. */
+  running: "add" | "locate" | "reload" | "remove" | null;
   /** The Host's refusal, or an error text that is already in the app language. */
   failure: SkillsFailure | null;
   agents: readonly { readonly id: string; readonly name: string; readonly takesBotSkills: boolean }[];
@@ -27,6 +27,8 @@ export interface SkillsPanelProps {
   onCancelAdd: () => void;
   onReload: () => void;
   onRemove: (skill: Skill) => void;
+  /** #2704: the owner picks the folder a saved folder skill moved to; its id and the Bots that use it stay. */
+  onLocate: (skill: Skill) => void;
   onConfirmRemove: () => void;
   onCancelRemove: () => void;
 }
@@ -98,11 +100,14 @@ function SkillRow(props: {
   testID: string;
   removeDisabled?: boolean;
   onRemove?: (restoreFocus: () => void) => void;
+  onLocate?: () => void;
 }) {
   const key = () => statusKey(props.skill);
   const badge = () => STATUS_BADGE[key()];
   const blocked = () => props.skill.status !== "verified" && props.skill.usedByBots.length > 0;
   const facts = () => (props.onRemove === undefined ? [] : skillFacts(props.skill));
+  // A folder skill that no longer verifies can be pointed at the folder it moved to.
+  const locatable = () => props.onLocate !== undefined && props.skill.status !== "verified" && isFolder(props.skill);
   let removeButton: ViewRef | undefined;
   cleanup(() => {
     removeButton = undefined;
@@ -127,6 +132,19 @@ function SkillRow(props: {
             {t(`skills.status.${key()}`)}
           </Badge>
         </View>
+        <If when={locatable()}>
+          <Button
+            testID={`${props.testID}-locate`}
+            size="sm"
+            variant="outline"
+            disabled={props.removeDisabled}
+            accessibilityLabel={t("skills.locateNamed", { id: props.skill.id })}
+            onPress={() => props.onLocate?.()}
+          >
+            <Icon name="folder-search" />
+            {t("skills.locate")}
+          </Button>
+        </If>
         <If when={props.onRemove !== undefined}>
           <Button
             testID={`${props.testID}-remove`}
@@ -303,6 +321,7 @@ export function SkillsPanel(props: SkillsPanelProps) {
                     testID={`skill-${skill().id}`}
                     removeDisabled={props.running !== null}
                     onRemove={(restoreFocus) => requestRemove(skill(), restoreFocus)}
+                    onLocate={() => props.onLocate(skill())}
                   />
                 )}
               </Each>

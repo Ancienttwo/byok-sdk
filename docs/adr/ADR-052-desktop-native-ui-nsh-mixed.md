@@ -198,3 +198,11 @@ appliesTo:
 - 接入层随上游 [#3890](https://github.com/longbridge/nsh/pull/3890) 把 `nsh_core::element::Dialog` 改名为 `AlertDialogRequest`，字段不变。
 - 上游 [#3620](https://github.com/longbridge/nsh/pull/3620) 起 Windows 把应用菜单显示为每个普通窗口的菜单栏，但标题栏归 app 时仍不显示（`chrome.rs` `shows_bar`），快捷键仍按所存菜单匹配，故 #2704 的隐藏标题栏方案不变。[#3842](https://github.com/longbridge/nsh/pull/3842) 起平台会补全应用菜单：本 app 的 macOS 首个菜单已含 About/Hide、File 含 Close 角色、Edit 已含编辑角色，故 macOS 不增补；Windows/Linux 在首个菜单末尾补一个无快捷键的 Exit 角色，只出现在不显示的菜单栏里，不改变任何快捷键。
 - 按 §3 的升级规则，`#2458` 的 Windows 实机验签与 P1 fixture、隔离验收需在 v0.8.1 上重跑；在此之前，`#2458` 已签的 `2964346` 证据不再与出货 rev 同源。
+
+## 修订（2026-12-06，[#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704) Bot 记忆文件的打开与显示）
+
+依据：#2704 遗留项「Bot sheet › Memory 的 Open MEMORY.md 与 Show in Finder」；NSH v0.8.1 `crates/nsh-core/src/file_dialog.rs` 模块说明：`open_path` / `reveal_path` 等本地路径服务只对 Rust 暴露，不对 app 的 JS 暴露，也不受任何 capability 管控。
+
+- 新增 main 方法 `shell.openMemory { botId, reveal }`，由 `byok-nsh-adapter` 处理：经 `ShellRouter::memory_file` 调 shell-only 的 Host 方法 `bot.memoryFile` 取得该 Bot `MEMORY.md` 的绝对路径（Host 只认已知 Bot、只给普通文件），再以 NSH `open_path`（系统默认应用打开）或 `reveal_path`（在 Finder / 文件资源管理器中选中）处理。`BRIDGE_VERSION` 19 → 20。
+- 保护的不变量：TSX VM 只能说出 Bot id，不能让 Shell 打开它自己选的路径；路径只来自 Host，且 Router 只接受文件名为 `MEMORY.md` 的绝对路径。`bot.memoryFile` 在 `shellToHostMethods` 中，renderer 不可调用。
+- `capabilities` 不变：`openUrl` 仍只允许 https 且只经 `links.ts`，不放行 `file:`；`fs` 仍为空。下游要打开别的本地文件时，同样新增一个 main 方法，由 Host 按 id 给出路径，不把路径参数交给 renderer。

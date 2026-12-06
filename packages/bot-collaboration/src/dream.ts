@@ -70,6 +70,18 @@ const ownerOf = (routine: Routine): string | undefined => {
   const spec = routine.definition.hostOccurrence;
   return spec?.type === BOT_DREAM ? (spec.input as unknown as { owner: string }).owner : undefined;
 };
+/**
+ * When the next dream occurrence of `botId` is due: the reserved slot of its active dream routine, `undefined` while it has
+ * none (dreaming off for the Host or the Bot, an archived Bot, a slot not reserved yet). The occurrence becomes a dream only
+ * if the Bot finished a Turn since its last one; otherwise it is skipped with `no_new_turns`.
+ */
+export function nextDreamAt(routines: Iterable<Routine>, botId: string): number | undefined {
+  for (const routine of routines) {
+    const at = routine.next?.availableAt;
+    if (routine.lifecycle === 'active' && ownerOf(routine) === botId && typeof at === 'number') return at;
+  }
+  return undefined;
+}
 /** The occurrence of a dream intent, or `undefined` for any other key. */
 export function dreamOf(state: CollaborationState, intentKey: string): OpenDream | undefined {
   const key = occurrenceOfIntentKey(intentKey);

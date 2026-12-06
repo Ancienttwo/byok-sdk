@@ -84,6 +84,22 @@ describe("SkillsPanel (#2562 S3, #2700)", () => {
     expect(called(app, "add")).toBe(true);
   });
 
+  test("Locate shows only on a folder skill that no longer verifies, names its skill, and calls back (#2704)", async () => {
+    const app = await launch("folders");
+    expect(app.shows("id:skill-notes-locate")).toBe(false);
+    expect(app.accessibility("id:skill-review-locate")?.label).toBe("Locate the folder of review");
+    await app.press("id:skill-review-locate");
+    expect(called(app, "locate review")).toBe(true);
+    await app.press("id:show-broken kinds");
+    // An invalid folder can be pointed elsewhere too; a pack has no folder to locate.
+    expect(app.shows("id:skill-review-locate")).toBe(true);
+    expect(app.shows("id:skill-tables-locate")).toBe(false);
+    await app.press("id:show-locating");
+    expect(app.enabled("id:skill-review-locate")).toBe(false);
+    expect(app.enabled("id:skills-add")).toBe(false);
+    expect(app.enabled("id:skill-review-remove")).toBe(false);
+  });
+
   test("a skill's row names the Bots that use it, and a broken skill says they cannot start work", async () => {
     const app = await launch("folders");
     const usage = "Used by Writer, Editor, which can’t start work until you fix or remove this skill";

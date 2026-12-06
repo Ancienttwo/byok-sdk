@@ -230,6 +230,32 @@ describe.runIf(process.env.CI === 'true')('Host skills controller', () => {
     expect(registry.status().revision).toBe(sdkRevision);
   });
 
+  it('locates a missing folder for a skill a Bot uses, and refuses a folder that does not verify or an id not saved (#2704)', async () => {
+    const { root, store, dataDir } = await fixture();
+    const moved = path.join(root, 'old-place');
+    await store.write({ schemaVersion: 1, skills: { local: { path: moved } } });
+    const policy: SkillsUsePolicy = { ...noUsers, bots: () => [{ id: 'writer', name: 'Writer', archived: false, skills: ['local'] }] };
+    const { controller, changed } = await start(store, dataDir, policy);
+    const before = await controller.list();
+    expect(before.skills).toMatchObject([{ id: 'local', status: 'missing', usedByBots: [{ id: 'writer' }] }]);
+
+    await expect(controller.locate({ id: 'local', path: path.join(root, 'absent'), expectedRevision: before.revision }))
+      .resolves.toMatchObject({ ok: false, code: 'path_not_found' });
+    await expect(controller.locate({ id: 'other', path: moved, expectedRevision: before.revision }))
+      .resolves.toMatchObject({ ok: false, code: 'skill_not_saved' });
+    expect(await controller.list()).toEqual(before);
+    expect((await store.read()).skills).toEqual({ local: { path: moved } });
+
+    const found = await folder(root, 'new-place');
+    const result = await controller.locate({ id: 'local', path: found, expectedRevision: before.revision });
+    expect(result).toMatchObject({ ok: true, library: { skills: [{ id: 'local', status: 'verified', source: { path: found }, usedByBots: [{ id: 'writer' }] }] } });
+    expect((await store.read()).skills).toEqual({ local: { path: found } });
+    await expect(controller.checkBotSkills(['local'])).resolves.toBeUndefined();
+    expect(changed).toHaveBeenCalledOnce();
+    await expect(controller.locate({ id: 'local', path: found, expectedRevision: before.revision }))
+      .resolves.toMatchObject({ ok: false, code: 'skill_library_revision_conflict' });
+  });
+
   it('refuses adding a UNC path before saving it', async () => {
     const { store, dataDir } = await fixture();
     const { controller } = await start(store, dataDir);

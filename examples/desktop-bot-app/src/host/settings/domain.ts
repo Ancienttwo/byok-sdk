@@ -8,7 +8,7 @@ import {
 import { collidingMcpToolsetServerName } from '@byok-sdk/protocol/constants';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { BotToolsetRefusal } from '../../bridge/domains/bot.ts';
-import { type AddSkillFolderParams, type DeviceParams, type RemoveSkillParams, type RemoveToolsetParams, type SaveToolsetParams,
+import { type SkillFolderParams, type DeviceParams, type RemoveSkillParams, type RemoveToolsetParams, type SaveToolsetParams,
   type SettingsMethods, type ToolsetMutationResult, type ToolsetRegistryView,
 } from '../../bridge/domains/settings.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
@@ -73,11 +73,11 @@ function removeSkillParams(params: unknown): RemoveSkillParams {
   return { id: params.id, expectedRevision: params.expectedRevision };
 }
 
-function addSkillFolderParams(params: unknown): AddSkillFolderParams {
+function skillFolderParams(method: string, params: unknown): SkillFolderParams {
   const envelope = removeSkillParams(params);
   const { path } = params as Record<string, unknown>;
   if (typeof path !== 'string') {
-    throw new BridgeError('invalid_params', 'settings.addSkillFolder needs { id: string, path: string, expectedRevision: string }');
+    throw new BridgeError('invalid_params', `${method} needs { id: string, path: string, expectedRevision: string }`);
   }
   return { ...envelope, path };
 }
@@ -356,7 +356,8 @@ export async function createSettingsDomain(context: HostContext): Promise<HostDo
         noParams(params, 'settings.skills');
         return context.skills.list();
       },
-      'settings.addSkillFolder': async params => context.skills.add(addSkillFolderParams(params)),
+      'settings.addSkillFolder': async params => context.skills.add(skillFolderParams('settings.addSkillFolder', params)),
+      'settings.locateSkill': async params => context.skills.locate(skillFolderParams('settings.locateSkill', params)),
       'settings.removeSkill': async params => context.skills.remove(removeSkillParams(params)),
       'settings.reloadSkills': async params => {
         noParams(params, 'settings.reloadSkills');

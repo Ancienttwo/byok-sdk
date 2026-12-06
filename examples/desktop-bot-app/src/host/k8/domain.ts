@@ -150,6 +150,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         return result;
       })),
       'bot.memory': params => service.memory(params),
+      'bot.memoryFile': params => service.memoryFile(params),
       'bot.library': params => service.library(params),
       'bot.autonomy': params => {
         const botId = typeof params === 'object' && params !== null ? (params as { botId?: unknown }).botId : undefined;

@@ -11,7 +11,7 @@ import type { BotView, ConversationItem, ThreadView } from "../../src/host/conve
 import type { ThreadStatus } from "../../src/host/threads/project.ts";
 import type { DeviceParams, DeviceView, DreamingSetting, HostSettings } from "../../src/host/settings/types.ts";
 import type {
-  AddSkillFolderParams, LoginItemView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams, SkillsLibraryView,
+  SkillFolderParams, LoginItemView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams, SkillsLibraryView,
   SkillsMutationResult, ToolsetMutationResult, ToolsetRegistryView,
 } from "../../src/bridge/domains/settings.ts";
 import type { ShellView } from "../../src/bridge/domains/shell.ts";
@@ -287,6 +287,14 @@ export const botMemory = resource(
 );
 
 /** Reads `bot.memory` again (the Retry of a failed read). */
+/**
+ * #2704: opens the Bot's `MEMORY.md` in its default app, or with `reveal` shows it in Finder / File Explorer. The shell
+ * asks the Host for the path, so the app names only the Bot.
+ */
+export function openBotMemory(botId: string, reveal: boolean): Promise<null> {
+  return bridge.call("shell.openMemory", { botId, reveal });
+}
+
 export function reloadBotMemory(): void {
   botMemoryReloadSignal.update((n) => n + 1);
 }
@@ -2023,8 +2031,13 @@ export function reloadSkills(): Promise<SkillsMutationResult> {
   return bridge.call("settings.reloadSkills", undefined);
 }
 
-export function addSkillFolder(params: AddSkillFolderParams): Promise<SkillsMutationResult> {
+export function addSkillFolder(params: SkillFolderParams): Promise<SkillsMutationResult> {
   return bridge.call("settings.addSkillFolder", params);
+}
+
+/** #2704: points a saved skill whose folder moved at the folder the owner picked; the Bots that use it keep it. */
+export function locateSkill(params: SkillFolderParams): Promise<SkillsMutationResult> {
+  return bridge.call("settings.locateSkill", params);
 }
 
 export function removeSkill(params: RemoveSkillParams): Promise<SkillsMutationResult> {
