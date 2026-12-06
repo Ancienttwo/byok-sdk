@@ -1,7 +1,7 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: 动态研报增量补丁（patch_report）：受限 RFC 6902 子集、复用 L1 单一校验器、统一 rev 乐观并发与物化存储
-status: proposed
+status: accepted
 decidedAt: 2026-12-06
 appliesTo:
   - sdk-root
@@ -11,7 +11,7 @@ appliesTo:
 
 > **来源与追踪**：[#2798](https://github.com/Ancienttwo/byok-sdk/issues/2798)（「Deferred by ADR-056 §4」第一项：`patch_report` 与通用 RFC 6902 补丁，对应 AiphaBee Phase 2），承接 [#2722](https://github.com/Ancienttwo/byok-sdk/issues/2722)、[#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704) 与总 issue [#2694](https://github.com/Ancienttwo/byok-sdk/issues/2694)。背景证据见 [D13 调研记录](../researches/2026-12-04-d13-dynamic-reports-aiphabee.md) 与 [D13 真实模型检查](../researches/2026-12-04-d13-real-model-checks.md)（§12–§13 的 `dashboard-extension` 两轮扩展场景）。
 > **承接**：[ADR-056](./ADR-056-desktop-dynamic-reports.md)（L1 归属 `@byok-sdk/protocol/report-layout`、D3 `compose_report` 校验顺序、D4 块身份与单块重试、D5 存储与信封、D6 上限、D12 四个扩展点）、[ADR-053](./ADR-053-chat-dynamic-widgets.md)（widget `replaces` 与 `rev`、D6 拒绝正文与 `WIDGET_LIMITS`、D8 安全边界）、[ADR-057](./ADR-057-bot-threads.md)（线程归属与 D9 无迁移器原则），以及 [`docs/spec.md`](../spec.md#dynamic-report-layout-2704)「Dynamic report layout (#2704)」。
-> **状态说明**：`Proposed`（2026-12-06）。本 ADR 仅为设计提案，不修改代码、`docs/spec.md` 或已有 ADR；待 Owner 与 AiphaBee 对 §6（O1–O7）拍板后再按 D8 分片实施。本 ADR 中所有关于当前实现的陈述均以 `origin/main` 为基线并标出 `file:line`。
+> **状态说明**：`Accepted`（2026-12-06）。Owner 于 2026-12-06 批准 §6 全部建议（O1–O7 均按「建议」列裁定），按 D8 分片实施。本 ADR 中所有关于当前实现的陈述均以 `origin/main` 为基线并标出 `file:line`。
 
 ## 1. 背景与现状
 
@@ -208,7 +208,7 @@ Host 在 `reports` 表中**只保存最新物化修订**（原地原子更新 `r
 
 | 组件与位置（`main` 基线） | 当前版本号 | `patch_report` 是否需要升版 | 说明 |
 |---|---|---|---|
-| Desktop `HostStore`（`examples/desktop-bot-app/src/host/store/store.ts:27`） | `SCHEMA_VERSION = 11` | **按建议方案升至 `12`**（见下） | `reports` 表本身（`store.ts:63-67`）已含 `rev`、`payload`、`subjects`、`items` 全部列，**物化研报行不需要改表结构**；仅当需要把 `reportPatchesPerTurn` 持久化进 SQLite 事务时，新增极简计数表 `report_turn_patches (turn_id TEXT PRIMARY KEY, patches INTEGER NOT NULL CHECK (patches >= 1)) STRICT`，将 `SCHEMA_VERSION` 由 `11` 升至 `12`。产品仍未上线，沿用 ADR-057 D9 原则不写迁移器，由 `inspectHostStore` / `assertSupportedStore`（`store.ts:132-202`）拒绝旧库并引导 Start fresh（若 O3 选择仅在内存按 `taskId` 计数，则可保持 `SCHEMA_VERSION = 11`） |
+| Desktop `HostStore`（`examples/desktop-bot-app/src/host/store/store.ts:27`） | `SCHEMA_VERSION = 11` | **升至 `12`**（O3） | `reports` 表本身（`store.ts:63-67`）已含 `rev`、`payload`、`subjects`、`items` 全部列，**物化研报行不需要改表结构**；为把 `reportPatchesPerTurn` 持久化进 SQLite 事务，新增极简计数表 `report_turn_patches (turn_id TEXT PRIMARY KEY, patches INTEGER NOT NULL CHECK (patches >= 1)) STRICT`，将 `SCHEMA_VERSION` 由 `11` 升至 `12`。产品仍未上线，沿用 ADR-057 D9 原则不写迁移器，由 `inspectHostStore` / `assertSupportedStore`（`store.ts:132-202`）拒绝旧库并引导 Start fresh |
 | K8 本地账本（`packages/bot-collaboration/src/compaction.ts:30`） | `K8_FORMAT = 8` | **不需要** | K8 不存储 widget 或研报（ADR-056 D5），账本与 `bot-turn-outcome.v2` 均不受影响 |
 | Hosted Postgres 参考存储（`examples/hosted-bot-collaboration/src/ddl.ts:12`） | `STORE_VERSION = 7` | **不需要** | 不含桌面研报存储 |
 | Desktop Bridge（`examples/desktop-bot-app/src/bridge/protocol.ts:28`） | `BRIDGE_VERSION = 19` | **不需要** | `patch_report` 是模型侧 MCP 工具，不新增渲染层 bridge 方法；现有 `thread.report`、`thread.retryReportBlock`（`examples/desktop-bot-app/src/bridge/domains/thread.ts:61,67`）、`ReportItem`、`ReportRead` 与 `nsh-app` 按 `(botId, itemKey, rev)` 的缓存失效机制全部零改动生效 |
@@ -235,10 +235,10 @@ Host 在 `reports` 表中**只保存最新物化修订**（原地原子更新 `r
 4. **定制版出口幂等再发布**：`ReportOutlet` 收到补丁更新后的 `(payload, subjects, items)` 与新 `rev` 后，AiphaBee 定制版按 ADR-056 §3 既有契约先提交本地 Host store，再以 `reportId` 为幂等键（附新 `rev` 与新 `digest`）重新发布到 `POST /local/bots/:botId/chat/turns/:turnId/reply`，无需修改 Host 核心代码。
 5. **单一黄金夹具防漂移**：`@byok-sdk/protocol/report-layout/testing` 新增补丁黄金夹具（文字修订、布局重排、新增块与挂载、删块与清理引用、可选 `subtitle`/`description` 增删、每条 `REPORT_PATCH_RULES` 拒绝用例、删块致未改文字数字失效、删最后一个就绪块报 `REPORT_NO_READY_BLOCK`、超 64 KiB / 信封超 2 KiB 报 `REPORT_PAYLOAD_LIMIT`、过期 `baseRev` 报 `REPORT_REV_CONFLICT`、以及补丁与 D4 单块重试并发交错场景），AiphaBee 与 `byok-sdk` 双方直接导入运行，不各存副本（ADR-056 D2）。公版代码、文案、测试与默认配置继续不出现 AiphaBee、`BotConversationDO`、`turns.template` 或其配方名（ADR-056 D1）。
 
-### D8. 建议实施切片（供批准后排期，非本 PR 范围）
+### D8. 实施切片
 
 1. **切片 1 — L1（`@byok-sdk/protocol/report-layout` 与 `./testing`）**：实现 `reportPatchInput`、`REPORT_PATCH_RULES`、`REPORT_LIMITS` 新上限、`applyReportSpecPatch`、`patchReportPayload`、黄金 JSON Schema `report-patch.schema.json` 与黄金夹具；更新 `api-surface`、`upgrade-manifest.json`（加性条目）与 `docs/spec.md`「Dynamic report layout (#2704)」。
-2. **切片 2 — 桌面 Host（`examples/desktop-bot-app`）**：接入 `patch_report`（以及若 O1 批准则同步接入 `read_report`）、更新 `compose_report` 返回 `{ id, rev }`（若 O2 批准）、扩展 `ReportOutlet`/`ReportBlockRegistry`、`HostStore`（含 `updateReport` 写 `subjects` 与按 O3 裁定的配额存储）及 `ReportService.#retry` 的绑定一致性守卫；补齐 `reports.test.ts` 与 `widgets.test.ts` 对黄金夹具、跨 Turn 补丁、冲突与 D4 并发交错的覆盖。
+2. **切片 2 — 桌面 Host（`examples/desktop-bot-app`）**：接入 `patch_report`与 `read_report`（O1）、更新 `compose_report` 返回 `{ id, rev }`（O2）、扩展 `ReportOutlet`/`ReportBlockRegistry`、`HostStore`（含 `updateReport` 写 `subjects` 与按 O3 裁定的配额存储）及 `ReportService.#retry` 的绑定一致性守卫；补齐 `reports.test.ts` 与 `widgets.test.ts` 对黄金夹具、跨 Turn 补丁、冲突与 D4 并发交错的覆盖。
 3. **切片 3 — 真实模型检查**：在 `examples/desktop-bot-app/scripts/report-checks/` 扩展 `dashboard-extension` 场景，使 Turn 2 用 `patch_report` 原位扩展 Turn 1 的 `r1` 而非重做 `r2`，实测 claude / codex / pi 的补丁调用数、`REPORT_PATCH_INVALID` / `REPORT_REV_CONFLICT` 分布与工具 schema 字节开销，写入 `docs/researches/`。
 
 ## 3. 对下游的约束
@@ -272,9 +272,11 @@ Host 在 `reports` 表中**只保存最新物化修订**（原地原子更新 `r
 - UI 侧的研报历史版本对比、撤销/重做（undo）界面或新增 bridge 方法。
 - AiphaBee 云端 `/ask` 侧自身的工具编排与 `BotConversationDO.turns.template` 服务端实现。
 
-## 6. 未决问题（待 Owner 与 AiphaBee 确认）
+## 6. 已决问题（Owner 2026-12-06 批准「建议」列）
 
-| # | 问题 | 建议 | 影响 |
+裁定：O1 新增只读 `read_report`；O2 `compose_report` 返回 `{ id, rev }`；O3 持久化补丁计数，`HostStore` `SCHEMA_VERSION` 11 → 12（无迁移器）；O4 采用默认上限，切片 3 后复核；O5 首发即支持块增删；O6 不引入墓碑列表；O7 `REPORT_REV_CONFLICT` 归 L1。
+
+| # | 问题 | 裁定 | 影响 |
 |---|---|---|---|
 | O1 | 跨 Turn 补丁（或遭遇 `REPORT_REV_CONFLICT`、会话压缩/重启后），模型如何获知目标研报的当前 `rev`、`elements[]`/`blocks[]` 下标与各块就绪状态？ | 在 `byok-desktop-widgets` 增加只读工具 `read_report({ reportId })`，返回 `{ id, rev, spec, blocks: [{ blockId, status, attempts }] }`（不含任何原始快照数据与凭据，同步加入 `approveTools`），同时 `REPORT_REV_CONFLICT` 携带 `currentRev`。相比仅靠上下文记忆或把完整 `spec` 塞进 `ContextPack`，只在模型确实要编辑时按需读回，零上下文常驻开销 | D1、D4、D8 |
 | O2 | `compose_report` 成功返回值是否从 `{ id }`（`examples/desktop-bot-app/src/host/reports/service.ts:140`）统一为 `{ id, rev }`（`rev: 1`），与 `render_widget` 及 `patch_report` 对称？ | 是。产品未上线，在切片 2 同 PR 一次性更新返回类型与测试，不保留旧形状 | D4、D8 |
