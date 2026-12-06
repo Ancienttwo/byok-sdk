@@ -53,7 +53,7 @@ checks the running model's image support before delivery.
 | Image input declared by descriptor | `images` | no | no | no | no | no | no | no | yes | no |
 | Display-only message draft | `messageDraft` | yes | yes | yes | no | yes | yes | no | yes | yes |
 | Task-scoped MCP toolsets | `mcpToolsets` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| Task-scoped Host skills | `skills` | no | no | no | no | no | no | no | yes | no |
+| Task-scoped Host skills | `skills` | no | yes | no | no | no | no | no | yes | no |
 | Interactive approval channel | `approvalInteractive` | no | no | no | no | no | no | no | no | no |
 | Tool authorization `auto` | `toolAuthorizationAuto` | no | yes | no | no | no | no | no | yes | yes |
 | Prepared lane | `preparedLane` | no | no | no | no | no | no | no | yes | no |
@@ -1905,15 +1905,18 @@ Register local `SKILL.md` files or directories and installed pack names in
 `DaemonConfig.skills`. Select them for each Agent offer with `requiredSkills`.
 The daemon resolves the requested IDs from one snapshot and copies the
 verified files into the task's scratch directory before claim. Pi receives
-the selected directories as per-operation `additionalSkillPaths`. When the
+the selected directories as per-operation `additionalSkillPaths`; Claude
+receives an isolated per-session `--plugin-dir` staged inside the task's SDK
+scratch directory. When the
 offer has a file scope, the scoped file tools allow reads through the
 read-only `skills` root.
 
 | Runtime lane | `capabilities.skills` |
 | --- | --- |
 | Pi ordinary RPC | yes |
+| Claude | yes |
 | Pi prepared, durable and memory-only | no |
-| Claude, Codex, dsh, agy, Grok, Cursor and OpenCode | no |
+| Codex, dsh, agy, Grok, Cursor and OpenCode | no |
 
 The adapter declares `skills: true` after the
 [runtime contract suite](runtime-contract.md) proves that a selected Host skill

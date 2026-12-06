@@ -346,7 +346,7 @@ describe('ClaudeAdapter against the fake-claude fixture', () => {
       resume: true,
       approvalInteractive: false,
       mcpToolsets: true,
-      skills: false,
+      skills: true,
       messageDraft: true,
       toolAuthorizationAuto: true,
       preparedLane: false,
@@ -1557,6 +1557,51 @@ describe('ClaudeAdapter agentSessionPersistence', () => {
   it('declares resume unavailable when Agent session persistence is disabled', () => {
     expect(new ClaudeAdapter({ agentSessionPersistence: 'disabled' }).descriptor.capabilities.resume).toBe(false);
     expect(new ClaudeAdapter().descriptor.capabilities.resume).toBe(true);
+  });
+
+  it('stages task-scoped Host skills into an isolated session --plugin-dir and refuses paths outside execution scratch', async () => {
+    const { adapter, spawned } = recordingAdapter();
+    const scratch = await testExecutionScratch();
+    const ctx = await makeCtx();
+    try {
+      const skillDir = path.join(scratch.sdkDir, 'skills/0-deep-research');
+      await fs.mkdir(skillDir, { recursive: true });
+      const body = '---\nname: deep-research\ndescription: Research workflow\n---\nVerify primary sources.\n';
+      await fs.writeFile(path.join(skillDir, 'SKILL.md'), body);
+      const session = await startAdapter(adapter, baseTask, {
+        ...ctx,
+        scratch,
+        skills: [{ id: 'deep-research', name: 'deep-research', description: 'Research workflow', dir: skillDir }],
+      });
+      openSessions.push(session);
+      const args = spawned[0] ?? [];
+      const pluginIdx = args.indexOf('--plugin-dir');
+      expect(pluginIdx).toBeGreaterThanOrEqual(0);
+      const pluginDir = args[pluginIdx + 1]!;
+      expect(JSON.parse(await fs.readFile(path.join(pluginDir, '.claude-plugin/plugin.json'), 'utf8'))).toMatchObject({
+        name: 'byok-skills',
+      });
+      expect(await fs.readFile(path.join(pluginDir, 'skills/0-deep-research/SKILL.md'), 'utf8')).toBe(body);
+
+      const neverSpawn = new ClaudeAdapter({
+        resolveBin: () => ({ command: FIXTURE_PATH, source: 'path' }),
+        runtimeEnvironment: { base: 'allowlist', allow: ['FAKE_CLAUDE_*'] },
+        spawnFn: (() => { throw new Error('unexpected spawn'); }) as unknown as SpawnFn,
+      });
+      await expect(startAdapter(neverSpawn, baseTask, {
+        ...ctx,
+        scratch,
+        skills: [{ id: 'deep-research', name: 'deep-research', description: 'Outside', dir: ctx.workspaceDir }],
+      })).rejects.toMatchObject({
+        name: 'RuntimeExecutionFailure',
+        phase: 'start',
+        retry: 'non-retryable',
+        message: 'Claude skill path must be inside execution scratch',
+      });
+    } finally {
+      await scratch.release();
+      await fs.rm(ctx.workspaceDir, { recursive: true, force: true });
+    }
   });
 });
 

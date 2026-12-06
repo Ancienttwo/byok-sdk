@@ -11,7 +11,7 @@ export const CLAUDE_RUNTIME_CAPABILITIES: RuntimeCapabilities = Object.freeze({
   approvalInteractive: false,
   toolAuthorizationAuto: true,
   mcpToolsets: true,
-  skills: false,
+  skills: true,
   messageDraft: true,
   preparedLane: false,
   isolation: Object.freeze({
