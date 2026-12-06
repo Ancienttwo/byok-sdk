@@ -56,6 +56,19 @@ interface FinanceLabels {
   readonly changeSince: (date: string) => string;
   readonly outOfRange: string;
   readonly more: (count: string) => string;
+  /** The K-line indicator menu (ADR-061): its button's name, its two groups and each choice. */
+  readonly indicators: {
+    readonly menu: string;
+    readonly main: string;
+    readonly pane: string;
+    readonly none: string;
+    readonly ma: string;
+    readonly ema: string;
+    readonly boll: string;
+    readonly macd: string;
+    readonly rsi: string;
+    readonly kdj: string;
+  };
 }
 
 export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
@@ -131,6 +144,18 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     changeSince: (date) => `Change since ${date}`,
     outOfRange: "Out of range",
     more: (count) => `+${count} more`,
+    indicators: {
+      menu: "Indicators",
+      main: "Main chart",
+      pane: "Lower pane",
+      none: "None",
+      ma: "MA moving average",
+      ema: "EMA exponential average",
+      boll: "BOLL Bollinger bands",
+      macd: "MACD",
+      rsi: "RSI relative strength",
+      kdj: "KDJ stochastic",
+    },
   },
   "zh-Hans": {
     scales: [[1e4, "万"], [1e8, "亿"]],
@@ -204,6 +229,18 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     changeSince: (date) => `自 ${date} 起变动`,
     outOfRange: "超出范围",
     more: (count) => `另有 ${count} 条`,
+    indicators: {
+      menu: "指标",
+      main: "主图",
+      pane: "副图",
+      none: "无",
+      ma: "MA 均线",
+      ema: "EMA 指数均线",
+      boll: "BOLL 布林带",
+      macd: "MACD 指数平滑异同",
+      rsi: "RSI 相对强弱",
+      kdj: "KDJ 随机指标",
+    },
   },
   "zh-Hant": {
     scales: [[1e4, "萬"], [1e8, "億"]],
@@ -277,5 +314,17 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     changeSince: (date) => `自 ${date} 起變動`,
     outOfRange: "超出範圍",
     more: (count) => `另有 ${count} 條`,
+    indicators: {
+      menu: "指標",
+      main: "主圖",
+      pane: "副圖",
+      none: "無",
+      ma: "MA 均線",
+      ema: "EMA 指數均線",
+      boll: "BOLL 布林通道",
+      macd: "MACD 指數平滑異同",
+      rsi: "RSI 相對強弱",
+      kdj: "KDJ 隨機指標",
+    },
   },
 };
