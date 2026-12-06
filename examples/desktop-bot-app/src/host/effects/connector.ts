@@ -3,8 +3,10 @@
  * start timeout and queues it on its session without awaiting the run; the run's end settles the card with K8's
  * `settleCard`. The connector never retries a card: K8 calls `start` at most once.
  */
-import type { CardConnector, CardStart } from '@byok-sdk/bot-collaboration/host-kit';
+import type { BotOptions } from '@byok-sdk/bot-collaboration';
+import type { CardStart } from '@byok-sdk/bot-collaboration/host-kit';
 import type { Json } from '@byok-sdk/server/execution-core';
+import { validateBrowserDraft, validateDesktopDraft } from '../../effects/draft.ts';
 import { BROWSER_RUN, DESKTOP_RUN, type BrowserRunDraft, type DesktopRunDraft } from '../../effects/protocol.ts';
 import { isRecord } from '../settings/mcp-store.ts';
 import type { EffectShot, EffectShotOwner } from '../store/types.ts';
@@ -44,8 +46,15 @@ function job(card: CardStart, signal: AbortSignal): RunJob {
     : { runId: card.id, signal, action: DESKTOP_RUN, draft: card.draft as unknown as DesktopRunDraft };
 }
 
-export function effectsConnector(deps: ConnectorDependencies, port: CardPort): CardConnector {
+export function effectsConnector(deps: ConnectorDependencies, port: CardPort): BotOptions['connector'] {
   return {
+    validateDraft(action, draft) {
+      // K8 matched the draft to this action's frozen schema before calling the connector.
+      const problem = action === BROWSER_RUN ? validateBrowserDraft(draft as unknown as BrowserRunDraft)
+        : action === DESKTOP_RUN ? validateDesktopDraft(draft as unknown as DesktopRunDraft)
+        : undefined;
+      if (problem !== undefined) return `invalid_draft: ${problem.message}`;
+    },
     async start(card, signal) {
       if (card.action !== BROWSER_RUN && card.action !== DESKTOP_RUN) throw new Error(`This Host has no connector for ${card.action}`);
       const owner = port.owner(card.id);
