@@ -45,7 +45,7 @@ The session stays open between cards, so a second card continues on the same pag
 - When `basedOn` is `fresh`, the first step must be `open` (browser) or `observe` (desktop), and no earlier ref is valid.
 - A `ref` must come from the `basedOn` observation or from an earlier step of the same card. A ref the backend no longer knows fails the step with `ref_unknown` and stops the run; the runner never guesses.
 
-The other run outcomes are `invalid_draft`, `origin_not_allowed`, `tool_failed` and `aborted` (the owner cancelled the card).
+The other run outcomes are `invalid_draft`, `origin_not_allowed`, `tool_failed`, `device_denied` (the device refused the step after the owner confirmed; retrying fails the same way until the device allows it) and `aborted` (the owner cancelled the card).
 
 ### What the model and the owner see
 

@@ -81,6 +81,10 @@ function withSid(node, sid) {
   return { ...node, ...(node.ref_id ? { ref_id: node.ref_id.replace('SID', sid) } : {}), children: (node.children ?? []).map(child => withSid(child, sid)) };
 }
 function desktopCall(name, args) {
+  // The device's own policy refuses these tools, with backend text that must never reach the report.
+  if (scenario.denied?.includes(name)) {
+    return desktopResult({ ok: false, command: name, error: { code: 'POLICY_DENIED', message: 'raw backend text: blocked by policy' }, version: '2.7' });
+  }
   switch (name) {
     case 'desktop_snapshot': {
       const sid = `s${(++snapshotCount).toString(36).padStart(4, '0')}x`;

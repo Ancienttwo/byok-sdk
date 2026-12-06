@@ -4,7 +4,7 @@ import type { CardItem } from "../../../../src/host/conversation/view.ts";
 import type { EffectsSessionView } from "../../../../src/host/effects/types.ts";
 import { closeEffectsSession, effectsView, hostReady, selectedThread } from "../../store.ts";
 import { createCommand } from "../conversation/command.ts";
-import { cardTitle, failureCodeText, phaseGlyph, phaseText, stepText } from "./copy.ts";
+import { cardTitle, deviceDenied, failureCodeText, phaseGlyph, phaseText, stepText } from "./copy.ts";
 import { EffectShot } from "./EffectShot.tsx";
 import { Button, Card } from "../../ui/index.ts";
 
@@ -39,6 +39,7 @@ export function EffectPreview(props: { emptyText: string }) {
                 {(session) => (
                   <SessionRow
                     testID="effects-preview-browser"
+                    kind="browser"
                     label={t("effects.session.browser")}
                     session={session()}
                     close={() => closeEffectsSession({ botId: thread()!.botId })}
@@ -47,7 +48,7 @@ export function EffectPreview(props: { emptyText: string }) {
               </If>
               <If when={desktop()}>
                 {(session) => (
-                  <SessionRow testID="effects-preview-desktop" label={t("effects.session.desktop")} session={session()} close={() => closeEffectsSession({ desktop: true })} />
+                  <SessionRow testID="effects-preview-desktop" kind="desktop" label={t("effects.session.desktop")} session={session()} close={() => closeEffectsSession({ desktop: true })} />
                 )}
               </If>
             </View>
@@ -61,8 +62,14 @@ export function EffectPreview(props: { emptyText: string }) {
   );
 }
 
-/** One open session: what it does now, and Close (its next card starts fresh, ADR-058 D5). */
-export function SessionRow(props: { testID: string; label: string; session: EffectsSessionView; close: () => Promise<void> }) {
+/** One open session: what it does now, and Close (its next card starts fresh, ADR-058 D5). An idle browser keeps its page, a desktop session its last look at the window. */
+export function SessionRow(props: {
+  testID: string;
+  kind: "browser" | "desktop";
+  label: string;
+  session: EffectsSessionView;
+  close: () => Promise<void>;
+}) {
   const command = createCommand();
   const state = () =>
     props.session.state === "opening"
@@ -71,7 +78,7 @@ export function SessionRow(props: { testID: string; label: string; session: Effe
         ? props.session.queued.length > 0
           ? t("effects.session.runningQueued", { count: String(props.session.queued.length) })
           : t("effects.session.running")
-        : t("effects.session.idle");
+        : t(`effects.session.idle.${props.kind}`);
   return (
     <View testID={props.testID} class="gap-1">
       <View class="flex-row items-center gap-2">
@@ -123,6 +130,9 @@ function RunPanel(props: { card: EffectCard }) {
       <Text accessibilityLiveRegion="polite" class="text-xs text-muted-foreground">
         {`${phaseGlyph(props.card)} ${phaseText(props.card)}`}
       </Text>
+      <If when={deviceDenied(props.card)}>
+        <Text testID={`${testID()}-device-denied`} class="text-xs text-warning font-medium">{t("effects.card.deviceDenied")}</Text>
+      </If>
       <View role="list" accessibilityLabel={t("effects.card.steps")} class="gap-3">
         <Each of={steps()} key={(step) => step.index}>
           {(step) => (
