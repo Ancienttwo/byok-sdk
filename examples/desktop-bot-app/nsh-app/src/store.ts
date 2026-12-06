@@ -26,7 +26,9 @@ import type { BridgeMethods, SupervisedHostState } from "../../src/bridge/protoc
 import { BridgeCallError, bridge, toBridgeCallError } from "./bridge.ts";
 
 export type AppearanceMode = "light" | "dark" | "system";
-export type InspectorTab = "threads" | "profile" | "preview";
+export type InspectorTab = "threads" | "library" | "preview";
+/** The Library tab's sub-tabs (DESIGN.md §23): the Bot's Activity, and its Library of artifacts. */
+export type LibraryView = "activity" | "library";
 /**
  * What the right panel shows (DESIGN.md §12, §23): one of its tabs, or `document`, an opened widget's or report's
  * detail panel in its own closable tab.
@@ -42,7 +44,7 @@ export type Route =
 /** The settings pages in navigation order (`agents/pi` is reached from Agents). */
 export const SETTINGS_PAGES: readonly SettingsPage[] = ["general", "device", "agents", "skills", "mcp", "connectors", "effects", "updates", "recovery"];
 /** The right panel's tabs in `mod+alt+1..3` order (DESIGN.md §23). */
-export const INSPECTOR_TABS: readonly InspectorTab[] = ["threads", "profile", "preview"];
+export const INSPECTOR_TABS: readonly InspectorTab[] = ["threads", "library", "preview"];
 /** Below this window width (points) the inspector closes by itself. */
 export const INSPECTOR_MIN_WINDOW_WIDTH = 1100;
 
@@ -61,6 +63,8 @@ const stateHintCountSignal = signal(0);
 const appearanceSignal = signal<AppearanceMode>("system");
 const routeSignal = signal<Route>({ mode: "bots" });
 const inspectorSignal = signal<InspectorTab | null>(null);
+/** The Library tab's shown sub-tab; Activity until the owner picks Library (or a carousel's View all does). */
+const libraryViewSignal = signal<LibraryView>("activity");
 /** Preview is a closable tab: shown once opened (`mod+alt+3`, Show in Preview) until its ✕ closes it. */
 const previewTabOpenSignal = signal(false);
 /** The agent shown in Settings › Agents' detail pane; null shows the first one the read reports. */
@@ -309,13 +313,13 @@ export function setHistoryUnfolded(botId: string, unfolded: boolean): void {
 }
 
 /**
- * The app's one `activity.cards` load: it runs only while the Host runs and the inspector shows its Activity tab, and
+ * The app's one `activity.cards` load: it runs only while the Host runs and the right panel shows Library › Activity, and
  * loads again on each Host state hint and on `reloadActivityCards`. Closing the tab stops it, so nothing else reads the
  * cards. The resource keeps its last value after a failure: the screen checks `activityCards.error()` first.
  */
 export const activityCards = resource(
   () =>
-    hostReady() && routeSignal().mode === "bots" && inspector() === "profile"
+    libraryShows("activity")
       ? { tick: stateHintCount() + activityReloadSignal() }
       : false,
   async (): Promise<ActivityCard[]> => await bridge.call("activity.cards", undefined),
@@ -1132,14 +1136,14 @@ function showArtifact(view: ThreadView, target: ArtifactTarget, place: ArtifactP
 const botLibraryReloadSignal = signal(0);
 
 /**
- * The selected Bot's one `bot.library` read (#2733). It runs only while the right panel shows that Bot's Profile, and
+ * The selected Bot's one `bot.library` read (#2733). It runs only while the right panel shows that Bot's Library › Library, and
  * again on each Host state hint and on `reloadBotLibrary`. The value names its Bot: the resource keeps the last value
  * while the next Bot's read runs.
  */
 export const botLibrary = resource(
   () => {
     const botId = selectedBotId();
-    return hostReady() && routeSignal().mode === "bots" && botId !== null && inspector() === "profile"
+    return botId !== null && libraryShows("library")
       ? { botId, tick: stateHintCount() + botLibraryReloadSignal() }
       : false;
   },
@@ -1286,6 +1290,22 @@ export function showInspectorTab(tab: InspectorTab): void {
     leaveWidgetDetailInInspector({ tab });
     if (tab === "preview") previewTabOpenSignal.set(true);
     inspectorSignal.set(tab);
+  });
+}
+
+/** The Library tab's shown sub-tab. */
+export const libraryView = () => libraryViewSignal();
+
+/** Whether the right panel shows the selected Bot's Library tab on `view`, while the Host runs. */
+function libraryShows(view: LibraryView): boolean {
+  return hostReady() && routeSignal().mode === "bots" && inspector() === "library" && libraryViewSignal() === view;
+}
+
+/** Shows the Library tab on one of its sub-tabs (the sub-tab list; a carousel's View all opens `library`). */
+export function showLibraryView(view: LibraryView): void {
+  batch(() => {
+    libraryViewSignal.set(view);
+    showInspectorTab("library");
   });
 }
 
@@ -1598,13 +1618,13 @@ export interface RoomSheet {
 }
 
 /**
- * The selected Bot's open routines (Profile › Activity › Scheduled), read with its Activity: while the Profile tab shows
- * a Bot, and again on each Host state hint and after an owner change. The value names its Bot.
+ * The selected Bot's open routines (the Threads tab's Routines, DESIGN.md §23): read while the Threads tab shows a Bot,
+ * and again on each Host state hint and after an owner change. The value names its Bot.
  */
 export const botRoutines = resource(
   () => {
     const botId = selectedBotId();
-    return hostReady() && routeSignal().mode === "bots" && inspector() === "profile" && botId !== null
+    return hostReady() && routeSignal().mode === "bots" && inspector() === "threads" && botId !== null
       ? { botId, tick: stateHintCount() + routinesReloadSignal() }
       : false;
   },
@@ -1632,13 +1652,14 @@ export async function setRoutineLifecycle(botId: string, routineId: string, life
 }
 
 /**
- * The selected Bot's autonomy and its suggested actions (Profile), read while the Profile tab shows a Bot, and again on
- * each Host state hint and after the switch changes. The value names its Bot.
+ * The selected Bot's autonomy and its suggested actions (Library › Activity › Suggested), read while that sub-tab shows
+ * a Bot, and again on each Host state hint and after the switch changes. The value names its Bot. The Bot sheet reads
+ * the switch itself (`readBotAutonomy`).
  */
 export const botAutonomy = resource(
   () => {
     const botId = selectedBotId();
-    return hostReady() && routeSignal().mode === "bots" && inspector() === "profile" && botId !== null
+    return botId !== null && libraryShows("activity")
       ? { botId, tick: stateHintCount() + autonomyReloadSignal() }
       : false;
   },
@@ -1656,6 +1677,11 @@ export function reloadBotAutonomy(): void {
   autonomyReloadSignal.update((n) => n + 1);
 }
 
+/** One Bot's autonomy and suggestions, read once (the Bot sheet's switch). */
+export function readBotAutonomy(botId: string): Promise<BotAutonomyView> {
+  return bridge.call("bot.autonomy", { botId });
+}
+
 /** The owner's autonomy switch for one Bot (#1229); the view and the routines are read again. */
 export async function setBotAutonomy(botId: string, autonomy: "observe" | "auto"): Promise<void> {
   try {
@@ -1668,21 +1694,23 @@ export async function setBotAutonomy(botId: string, autonomy: "observe" | "auto"
   }
 }
 
-/** #2713: the selected Bot's linked folders and uploaded files, read while its Profile shows. */
+/**
+ * #2713: the linked folders and uploaded files of the Bot the Bot sheet edits (Edit Bot › Tools), read while the sheet
+ * is open on a saved Bot, and again on each Host state hint and after each change. A new Bot has none until it exists.
+ */
 export const botResources = resource(
   () => {
-    const botId = selectedBotId();
-    return hostReady() && routeSignal().mode === "bots" && inspector() === "profile" && botId !== null
-      ? { botId, tick: stateHintCount() + resourcesReloadSignal() }
-      : false;
+    const sheet = botSheetSignal();
+    const botId = sheet === null || sheet.creating ? null : sheet.profile.id;
+    return hostReady() && botId !== null ? { botId, tick: stateHintCount() + resourcesReloadSignal() } : false;
   },
   async (source) => ({ botId: source.botId, view: await bridge.call("bot.resources", { botId: source.botId }) }),
 );
 
-/** The selected Bot's resources when the last read is its own. */
-export function selectedBotResources(): BotResourcesView | undefined {
+/** `botId`'s resources when the last read is its own. */
+export function botResourcesOf(botId: string): BotResourcesView | undefined {
   const read = botResources();
-  return read !== undefined && read.botId === selectedBotId() ? read.view : undefined;
+  return read !== undefined && read.botId === botId ? read.view : undefined;
 }
 
 /** Reads `bot.resources` again (Retry, and after each change). */

@@ -522,12 +522,12 @@ describe("a report in the app's transcript and inspector (#2702 D11, ADR-056 D8)
     expect(app.accessibility("id:report-technical")?.expanded).toBe(true);
   }
 
-  test("at 1200 pt mod+alt+2 with the focus inside the report gives the focus to the Profile tab", async () => {
+  test("at 1200 pt mod+alt+2 with the focus inside the report gives the focus to the Library tab", async () => {
     const app = await openApp(1200);
     await focusInsideReport(app);
     await app.keyboard.press("mod+alt+2");
     await app.waitFor("id:widget-inspector-panel", { state: "gone" });
-    expect(app.accessibility("id:inspector-tab-profile")?.selected).toBe(true);
+    expect(app.accessibility("id:inspector-tab-library")?.selected).toBe(true);
     // The focus is on the newly selected tab (ARIA tabs pattern, DESIGN.md §22, §23), not on Open report.
     await app.keyboard.press("left");
     expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);

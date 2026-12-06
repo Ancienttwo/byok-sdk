@@ -187,29 +187,22 @@ export function BotMemoryPanel(props: {
   );
 }
 
-/** The one-line Memory summary under the selected Bot's header. */
-export function BotMemorySummary(props: { botId: string }) {
-  const summary = () => {
+/**
+ * Library › Activity's memory line (DESIGN.md §17): shown only while the Bot's MEMORY.md is over its limit, since its
+ * tasks then fail before they start. The rest of the memory is Edit Bot › Memory's.
+ */
+export function MemoryOverLimitAlert(props: { botId: string }) {
+  const over = () => {
     const current = memoryRead(props.botId);
-    if (current.state === "loading") {
-      return { text: t("memory.summaryLoading"), alert: false };
-    }
-    if (current.state === "failed" || current.memory.resident === null) {
-      return { text: t("memory.summaryUnavailable"), alert: false };
-    }
-    const { resident, notes } = current.memory;
-    const used = residentText(resident);
-    if (resident.overLimit) {
-      return { text: t("memory.summaryOverLimit", { resident: used }), alert: true };
-    }
-    const text = notes === null
-      ? t("memory.summary", { resident: used })
-      : t("memory.summaryWithNotes", { resident: used, count: formatNumber(notes.count) });
-    return { text, alert: false };
+    return current.state === "ready" && current.memory.resident?.overLimit === true ? current.memory.resident : null;
   };
   return (
-    <View testID="conv-memory-summary" role={summary().alert ? "alert" : undefined}>
-      <Text class={summary().alert ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{summary().text}</Text>
-    </View>
+    <If when={over()}>
+      {(resident) => (
+        <View testID="activity-memory-over-limit" role="alert">
+          <Text class="text-xs text-destructive">{t("memory.summaryOverLimit", { resident: residentText(resident()) })}</Text>
+        </View>
+      )}
+    </If>
   );
 }

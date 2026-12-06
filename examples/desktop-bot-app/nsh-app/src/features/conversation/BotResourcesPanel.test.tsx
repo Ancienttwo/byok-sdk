@@ -36,17 +36,21 @@ function profileShell(calls: Call[], resources: () => BotResourcesView, answer: 
   };
 }
 
+/** Edit Bot › Tools, where the Bot's folders and files are (the right panel holds no settings). */
 async function openProfile(modules: ReturnType<typeof profileShell>) {
   const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules });
   await app.waitFor("id:conv-bot-writer");
   await app.press("id:conv-bot-writer");
-  await app.keyboard.press("mod+alt+2");
+  await app.press("id:conv-more");
+  await app.press("id:conv-edit-profile");
+  await app.waitFor("id:conv-profile");
+  await app.press("id:conv-profile-tab-tools");
   return app;
 }
 
 const count = (calls: Call[], method: string) => calls.filter((entry) => entry.method === method).length;
 
-describe("Profile › Workspace: folders and files (#2713)", () => {
+describe("Edit Bot › Tools: folders and files (#2713)", () => {
   test("links a picked folder read-only, lets the Bot edit it, and unlinks it after a confirmation", async () => {
     const calls: Call[] = [];
     let resources: BotResourceView[] = [];
@@ -58,18 +62,18 @@ describe("Profile › Workspace: folders and files (#2713)", () => {
       return null;
     });
     const app = await openProfile(shell);
-    await app.waitFor("id:inspector-resources-link");
-    expect(app.shows("id:inspector-resources >> text:None")).toBe(true);
+    await app.waitFor("id:conv-profile-resources-link");
+    expect(app.shows("id:conv-profile-resources >> text:None")).toBe(true);
     // A cancelled picker links nothing.
-    await app.press("id:inspector-resources-link");
-    await app.waitUntil(() => count(calls, "shell.pickFolder") === 1 && app.enabled("id:inspector-resources-link"));
+    await app.press("id:conv-profile-resources-link");
+    await app.waitUntil(() => count(calls, "shell.pickFolder") === 1 && app.enabled("id:conv-profile-resources-link"));
     expect(count(calls, "bot.linkFolder")).toBe(0);
 
-    await app.press("id:inspector-resources-link");
+    await app.press("id:conv-profile-resources-link");
     await app.waitUntil(() => count(calls, "bot.linkFolder") === 1);
     const linked = calls.find((entry) => entry.method === "bot.linkFolder")!.params;
     expect(linked).toMatchObject({ botId: "writer", path: "/Users/me/notes", access: "read" });
-    const row = `id:inspector-resource-${linked.resourceId}`;
+    const row = `id:conv-profile-resource-${linked.resourceId}`;
     await app.waitFor(row);
     expect(app.shows(`${row} >> text:notes`)).toBe(true);
     expect(app.shows(`${row} >> text:/^\\/Users\\/me\\/notes$/`)).toBe(true);
@@ -98,20 +102,32 @@ describe("Profile › Workspace: folders and files (#2713)", () => {
       return null;
     });
     const app = await openProfile(shell);
-    await app.waitFor("id:inspector-resource-r1-missing");
-    expect(app.shows("id:inspector-resource-r1 >> text:Missing")).toBe(true);
-    await app.press("id:inspector-resources-add");
-    await app.waitFor("id:inspector-resources-error");
-    expect(app.shows("id:inspector-resources-error >> text:/^This can't be added/")).toBe(true);
+    await app.waitFor("id:conv-profile-resource-r1-missing");
+    expect(app.shows("id:conv-profile-resource-r1 >> text:Missing")).toBe(true);
+    await app.press("id:conv-profile-resources-add");
+    await app.waitFor("id:conv-profile-resources-error");
+    expect(app.shows("id:conv-profile-resources-error >> text:/^This can't be added/")).toBe(true);
     expect(calls.find((entry) => entry.method === "bot.addFile")!.params).toMatchObject({ botId: "writer", path: "/Users/me/link.md" });
+  });
+
+  test("a new Bot reads none and says they come once it exists", async () => {
+    const calls: Call[] = [];
+    const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: profileShell(calls, () => ({ supported: true, resources: [] })) });
+    await app.waitFor("id:conv-bot-writer");
+    await app.press("id:conv-new-bot");
+    await app.waitFor("id:conv-profile");
+    await app.press("id:conv-profile-tab-tools");
+    await app.waitFor("id:conv-profile-resources-later");
+    expect(app.shows("id:conv-profile-resources-link")).toBe(false);
+    expect(count(calls, "bot.resources")).toBe(0);
   });
 
   test("a Bot on a model without a file scope shows why, and nothing can be added", async () => {
     const calls: Call[] = [];
     const app = await openProfile(profileShell(calls, () => ({ supported: false, resources: [] })));
-    await app.waitFor("id:inspector-resources-unsupported");
-    expect(app.shows("id:inspector-resources >> text:/^Only a Pi model/")).toBe(true);
-    expect(app.shows("id:inspector-resources-link")).toBe(false);
-    expect(app.shows("id:inspector-resources-add")).toBe(false);
+    await app.waitFor("id:conv-profile-resources-unsupported");
+    expect(app.shows("id:conv-profile-resources >> text:/^Only a Pi model/")).toBe(true);
+    expect(app.shows("id:conv-profile-resources-link")).toBe(false);
+    expect(app.shows("id:conv-profile-resources-add")).toBe(false);
   });
 });

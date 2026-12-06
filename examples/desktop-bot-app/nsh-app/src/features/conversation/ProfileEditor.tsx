@@ -6,19 +6,20 @@ import type { ModelChoice, RolePreset } from "../../../../src/host/conversation/
 import type { BotProfile } from "../../../../src/host/store/types.ts";
 import { bridgeErrorText, errorText } from "../../statusCopy.ts";
 import {
-  archiveBot, hostReady, openMcpSettings, readBotConnectors, readDevice, readSkills, readToolsets, saveBot, openSettings,
-  setBotConnector,
+  archiveBot, hostReady, openMcpSettings, readBotAutonomy, readBotConnectors, readDevice, readSkills, readToolsets, saveBot,
+  openSettings, setBotAutonomy, setBotConnector,
 } from "../../store.ts";
 import type { BotConnectorView } from "../../../../src/bridge/domains/bot.ts";
 import { runtimeSignInGuidance } from "../settings/runtimeStatus.ts";
 import { choiceAvailability } from "./availability.ts";
 import { BotConnectorsPanel } from "./BotConnectorsPanel.tsx";
 import { BotMemoryPanel } from "./BotMemoryPanel.tsx";
+import { BotResourcesPanel } from "./BotResourcesPanel.tsx";
 import { BotSkillsPicker } from "./BotSkillsPicker.tsx";
 import { BotToolsPanel } from "./BotToolsPanel.tsx";
 import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
 import { createCommand } from "./command.ts";
-import { Badge, Button, Dialog, DialogHeader, DialogTitle, Field, FieldLabel, Input, Select, type SelectOption, Spinner, Tabs, TabsList, TabsTrigger, Textarea } from "../../ui/index.ts";
+import { Badge, Button, Dialog, DialogHeader, DialogTitle, Field, FieldDescription, FieldLabel, Input, Select, type SelectOption, Spinner, Switch, Tabs, TabsList, TabsTrigger, Textarea } from "../../ui/index.ts";
 
 export interface ProfileEditorProps {
   initial: BotProfile;
@@ -41,8 +42,11 @@ const CUSTOM = "(custom)";
  * the Bot's home and transcript stay. A new Bot starts from Custom or a brand role preset, which fills its role and
  * persona; it has no home yet, so its Memory tab only holds the dreaming switch.
  *
- * Tools holds the Bot's connector switches (ADR-059 D14), toolsets and skills; it opens for every agent, and a section the
- * agent cannot take says so. A changed connector switch is sent after `bot.save`, so a new Bot exists before it.
+ * The sheet is the Bot's one settings place (owner 2026-12-06): the right panel shows what the Bot does and made, never
+ * how it is set up. Profile also holds Act on its own (#1229), a draft sent after `bot.save`, read when the sheet opens
+ * on a saved Bot; a new Bot starts by observing. Tools holds the Bot's connector switches (ADR-059 D14), toolsets,
+ * skills, and its folders and files (#2713, applied at once); it opens for every agent, and a section the agent cannot
+ * take says so. A changed connector switch is sent after `bot.save`, so a new Bot exists before it.
  *
  * The Agent picker reads `settings.device` when the sheet opens and on Check again (`checkAuth`). It lists the agents
  * that use the user's own sign-in, then the Pi keys profiles, each with its status; a runtime that is not installed is
@@ -105,6 +109,17 @@ export function ProfileEditor(props: ProfileEditorProps) {
   const refreshConnectors = () => {
     connectorDraft.set(new Map());
     connectorReads.update(count => count + 1);
+  };
+  // Act on its own (#1229): K8 starts every Bot observing; a saved Bot's switch is read once, a draft is sent after `bot.save`.
+  const savedAutonomy = resource(
+    () => (hostReady() && !props.creating ? props.initial.id : false),
+    async (botId) => (await readBotAutonomy(botId)).autonomy,
+  );
+  const autonomyDraft = signal<"observe" | "auto" | null>(null);
+  const autonomy = () => autonomyDraft() ?? (props.creating ? "observe" : savedAutonomy());
+  const toggleAutonomy = (checked: boolean) => {
+    const next = checked ? "auto" : "observe";
+    autonomyDraft.set(next === (props.creating ? "observe" : savedAutonomy()) ? null : next);
   };
   const savedDreaming = props.initial.dreaming !== false;
   const dreamingDraft = signal<boolean | null>(null);
@@ -243,9 +258,11 @@ export function ProfileEditor(props: ProfileEditorProps) {
       ...(dreamingSelection === null ? {} : { dreaming: dreamingSelection }),
     };
     const switches = [...connectorDraft()];
+    const autonomySelection = autonomyDraft();
     if (await command.run(async () => {
       await saveBot(params);
       for (const [connector, enabled] of switches) await setBotConnector(current.id, connector, enabled);
+      if (autonomySelection !== null) await setBotAutonomy(current.id, autonomySelection);
     })) {
       props.onDone(current.id);
     }
@@ -413,6 +430,23 @@ export function ProfileEditor(props: ProfileEditorProps) {
                 </If>
               </View>
             </Field>
+            <Field testID="conv-profile-autonomy">
+              <Switch
+                testID="conv-profile-autonomy-switch"
+                label={t("autonomy.label")}
+                checked={autonomy() === "auto"}
+                disabled={autonomy() === undefined || command.busy()}
+                onChange={toggleAutonomy}
+              />
+              <FieldDescription>{t(autonomy() === "auto" ? "autonomy.autoHint" : "autonomy.observeHint")}</FieldDescription>
+              <If when={savedAutonomy.error()}>
+                {(error) => (
+                  <View role="alert" testID="conv-profile-autonomy-error">
+                    <Text class="text-xs text-destructive">{t("autonomy.unavailable", { error: bridgeErrorText(error()) })}</Text>
+                  </View>
+                )}
+              </If>
+            </Field>
           </View>
         </If>
         <If when={tab() === "memory"}>
@@ -460,6 +494,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
               onRetry={refreshSkills}
               onLibrary={() => leave(() => openSettings("skills"))}
             />
+            <BotResourcesPanel botId={props.initial.id} creating={props.creating} disabled={command.busy()} />
           </View>
         </If>
       </Scroll>

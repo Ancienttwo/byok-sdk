@@ -11,25 +11,28 @@ import {
 } from "../../store.ts";
 import { NeedsYouCard, TaskCard } from "./ActivityCardView.tsx";
 import { botTasks, type BotTask } from "./tasks.ts";
-import { SuggestedGroup } from "./AutonomySection.tsx";
-import { ScheduledGroup } from "./ScheduledGroup.tsx";
+import { SuggestedGroup } from "./SuggestedGroup.tsx";
+import { MemoryOverLimitAlert } from "../conversation/BotMemoryPanel.tsx";
 import { Button, Spinner } from "../../ui/index.ts";
 
 /**
- * The Activity section of the right panel's Profile tab (DESIGN.md §17, §23): the selected Bot's tasks from the store's one `activity.cards` load —
- * Needs you (its pending approvals) over Tasks — then its Scheduled routines and Suggested actions (#2713). An empty group
- * says so in one muted line. Nothing here configures anything: the Cloudflare connection and its watches are in Settings ›
- * Connectors (ADR-059 D14), the computer in Settings › Device. A refused load shows its error instead of the last cards.
+ * The right panel's Library › Activity (DESIGN.md §17, §23): the selected Bot's tasks from the store's one `activity.cards`
+ * load — Needs you (its pending approvals) over Tasks, under a memory alert while MEMORY.md is over its limit — then
+ * its Suggested actions (#2713); its routines head the Threads tab. An empty group says so in one muted line. Nothing here configures anything: the Bot's settings are Edit Bot's,
+ * the Cloudflare connection is Settings › Connectors' (ADR-059 D14), the computer Settings › Device's. A refused load
+ * shows its error instead of the last cards.
  */
 export function ActivityScreen() {
   return (
     <View testID="activity-section" class="gap-4">
       <If when={selectedBot()} else={<Text class="text-xs text-muted-foreground">{t("shell.noBot")}</Text>}>
-        <View class="gap-4">
-          <SelectedBotActivity />
-          <ScheduledGroup />
-          <SuggestedGroup />
-        </View>
+        {(bot) => (
+          <View class="gap-4">
+            <MemoryOverLimitAlert botId={bot().id} />
+            <SelectedBotActivity />
+            <SuggestedGroup />
+          </View>
+        )}
       </If>
     </View>
   );

@@ -339,7 +339,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
     await app.press("id:inspector-toggle");
     await app.waitFor("id:inspector");
-    // It opens on Threads; the Bot's cards load only once Profile shows its Activity.
+    // It opens on Threads; the Bot's cards load only once Library shows its Activity.
     expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
     const inspector = app.layout("id:inspector")!;
     expect(inspector.width).toBe(360);
@@ -347,11 +347,20 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(calls.some((call) => call.method === "activity.cards")).toBe(false);
 
     await app.keyboard.press("mod+alt+2");
-    await app.waitFor("id:inspector-profile");
-    expect(app.shows("text:Writes")).toBe(true);
+    await app.waitFor("id:inspector-library-tab");
+    // Library is the Bot's page: no settings (role, persona, switches), Activity | Library sub-tabs, Activity first.
+    expect(app.shows("text:Writes")).toBe(false);
+    expect(app.shows("id:inspector-autonomy-switch")).toBe(false);
+    expect(app.accessibility("id:inspector-library-view-activity")?.selected).toBe(true);
     await app.waitFor("id:activity-section");
     await app.waitUntil(() => calls.some((call) => call.method === "activity.cards"));
-    await app.waitFor("id:conv-memory-summary");
+    expect(calls.some((call) => call.method === "bot.library")).toBe(false);
+    await app.press("id:inspector-library-view-library");
+    await app.waitFor("id:inspector-library");
+    await app.waitUntil(() => calls.some((call) => call.method === "bot.library"));
+    expect(app.shows("id:activity-section")).toBe(false);
+    await app.press("id:inspector-library-view-activity");
+    await app.waitFor("id:activity-section");
 
     await app.keyboard.press("mod+alt+3");
     await app.waitFor("id:inspector-preview-empty");
@@ -369,8 +378,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.keyboard.press("mod+alt+i");
     await app.waitFor("id:inspector");
 
-    // Profile's Edit Bot… opens the editor in the conversation pane.
-    await app.press("id:inspector-tab-profile");
+    // Library's Edit Bot… opens the Bot sheet, the Bot's one settings place.
+    await app.press("id:inspector-tab-library");
     await app.press("id:inspector-edit-bot");
     await app.waitFor("id:conv-profile-save");
   });
@@ -425,13 +434,13 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     // The page's Show button leaves while the panel's own Hide shows; the strip shares the title bar row.
     expect(app.shows("id:inspector-toggle")).toBe(false);
     expect(app.layout("id:inspector-header")?.y).toBe(0);
-    // Threads and Profile are pinned, as a browser's pinned tabs: an icon, the name in the label and a tooltip.
+    // Threads and Library are pinned, as a browser's pinned tabs: an icon, the name in the label and a tooltip.
     expect(app.shows("id:inspector-tab-threads >> text:Threads")).toBe(false);
     expect(app.accessibility("id:inspector-tab-threads")?.label).toBe("Threads (⌥⌘1)");
     expect(app.layout("id:inspector-tab-threads")!.width).toBeLessThanOrEqual(40);
     expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
-    await app.press("id:inspector-tab-profile");
-    expect(app.accessibility("id:inspector-tab-profile")?.selected).toBe(true);
+    await app.press("id:inspector-tab-library");
+    expect(app.accessibility("id:inspector-tab-library")?.selected).toBe(true);
 
     await app.press("id:inspector-close");
     await app.waitFor("id:inspector", { state: "gone" });
@@ -1466,7 +1475,7 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       menuOptions({
         bots: Array.from({ length: 11 }, (_, index) => ({ id: `b${index + 1}`, name: `Bot ${index + 1}` })),
         selectedBotId: "b2",
-        inspector: "profile",
+        inspector: "library",
         onSelectBot: (id) => selected.push(id),
         onShowInspectorTab: (tab) => tabs.push(tab),
       }),
@@ -1486,7 +1495,7 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
     expect(shortcuts(view)).toEqual([
       "Hide Inspector mod+alt+i",
       "Threads Tab mod+alt+1",
-      "Profile Tab mod+alt+2",
+      "Library Tab mod+alt+2",
       "Preview Tab mod+alt+3",
       "Show All mod+0",
       "Back to Main mod+[",
@@ -1494,7 +1503,7 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       "Next Thread mod+shift+]",
       ...Array.from({ length: 9 }, (_, index) => `Bot ${index + 1} mod+${index + 1}`),
     ]);
-    expect(view.find((entry) => entry.label === "Profile Tab")?.checked).toBe(true);
+    expect(view.find((entry) => entry.label === "Library Tab")?.checked).toBe(true);
     expect(view.find((entry) => entry.label === "Bot 2")?.checked).toBe(true);
     view.find((entry) => entry.label === "Bot 3")?.onSelect?.();
     view.find((entry) => entry.label === "Preview Tab")?.onSelect?.();

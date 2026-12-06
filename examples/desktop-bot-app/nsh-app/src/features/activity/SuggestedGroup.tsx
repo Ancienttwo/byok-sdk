@@ -1,40 +1,15 @@
 import { formatListTime, t } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import { bridgeErrorText } from "../../statusCopy.ts";
-import { botAutonomy, botName, hostReady, reloadBotAutonomy, selectedBotAutonomy, setBotAutonomy } from "../../store.ts";
+import { botAutonomy, botName, reloadBotAutonomy, selectedBotAutonomy } from "../../store.ts";
 import type { SuggestionView } from "../../../../src/host/autonomy/view.ts";
-import { createCommand } from "../conversation/command.ts";
-import { scheduleText } from "./schedule.ts";
-import { Button, Card, Switch } from "../../ui/index.ts";
+import { scheduleText } from "../threads/schedule.ts";
+import { Button, Card } from "../../ui/index.ts";
 
 /**
- * The Profile tab's Act on its own switch (#1229, #2713): a Bot starts by observing, so the routines it schedules, the
- * Bots it delegates to, the room calls and the threads it opens are only suggested. Turning the switch on lets them
- * apply from the next Turn; the suggestions already listed stay suggestions.
+ * Library › Activity › Suggested: what the Bot would have done while it observed (Act on its own off, in Edit Bot),
+ * newest first.
  */
-export function AutonomySwitch(props: { botId: string; archived: boolean }) {
-  const command = createCommand();
-  const view = () => selectedBotAutonomy();
-  return (
-    <View testID="inspector-autonomy" class="gap-1">
-      <Switch
-        testID="inspector-autonomy-switch"
-        label={t("autonomy.label")}
-        checked={view()?.autonomy === "auto"}
-        disabled={view() === undefined || props.archived || !hostReady() || command.busy()}
-        onChange={(checked) => void command.run(() => setBotAutonomy(props.botId, checked ? "auto" : "observe"))}
-      />
-      <Text class="text-xs text-muted-foreground">{t(view()?.autonomy === "auto" ? "autonomy.autoHint" : "autonomy.observeHint")}</Text>
-      <If when={command.error()}>
-        <View role="alert" testID="inspector-autonomy-error">
-          <Text class="text-xs text-destructive">{command.error()}</Text>
-        </View>
-      </If>
-    </View>
-  );
-}
-
-/** Profile › Activity › Suggested: what the Bot would have done while it observed, newest first. */
 export function SuggestedGroup() {
   const failure = () => {
     const error = botAutonomy.error();

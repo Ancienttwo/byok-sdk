@@ -111,7 +111,7 @@ function activityShell(
 
 async function openActivity(modules: ReturnType<typeof activityShell>) {
   const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules });
-  // The right panel's Profile tab (View › Profile Tab, mod+alt+2) shows the selected Bot's tasks under Activity.
+  // The right panel's Library tab (View › Library Tab, mod+alt+2) opens on Activity: the selected Bot's tasks.
   await app.waitFor(`id:conv-bot-${RETURNING_BOT.id}`);
   await app.press(`id:conv-bot-${RETURNING_BOT.id}`);
   await app.keyboard.press("mod+alt+2");
@@ -171,11 +171,11 @@ describe("ActivityScreen (#2461 Slice 5)", () => {
     expect(app.shows("id:activity-card-task-run1 >> text:4 tools · took 2 min")).toBe(true);
     expect(app.shows("id:activity-card-task-old >> text:1 tool")).toBe(true);
 
-    // Profile configures nothing app-wide: the computer (#2704) is Settings › Device's, not a card here.
+    // Library configures nothing: the computer (#2704) is Settings › Device's, not a card here.
     expect(app.shows("id:activity-device")).toBe(false);
   });
 
-  test("with no Bot selected (All) the Profile tab asks for one and reads no cards", async () => {
+  test("with no Bot selected (All) the Library tab asks for one and reads no cards", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", {
       platform: "macos",

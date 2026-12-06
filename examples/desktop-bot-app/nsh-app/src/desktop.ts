@@ -103,7 +103,7 @@ function canRestartFromMenu(options: TrayMenuBuildOptions): boolean {
 
 const INSPECTOR_TAB_LABELS: Readonly<Record<InspectorTab, string>> = {
   threads: "menu.threadsTab",
-  profile: "menu.profileTab",
+  library: "menu.libraryTab",
   preview: "menu.previewTab",
 };
 
