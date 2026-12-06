@@ -228,6 +228,9 @@ export const NUMBER_CASES: readonly NumberCase[] = [
   { text: "1 只标的", evidence: [], cited: true, unsupported: null },
   { text: "共 5 只标的", evidence: [], cited: true, unsupported: "5" },
   { text: "增长率之差 3.1%", evidence: [{ value: 12.3, unit: "percent" }, { value: 9.2, unit: "percent" }], cited: true, unsupported: "3.1%" },
+  { text: "Shares fell 4.4%", evidence: [{ value: 100, unit: "plain" }, { value: 95.6, unit: "plain" }], cited: true, unsupported: "4.4%" },
+  { text: "约为上年的 2.4 倍", evidence: [{ value: 12, unit: "plain" }, { value: 5, unit: "plain" }], cited: true, unsupported: "2.4 倍" },
+  { text: "Revenue grew at roughly 5.9% CAGR", evidence: [{ value: 100, unit: "plain" }, { value: 125.8, unit: "plain" }], cited: true, unsupported: "5.9%" },
   // English prose: a number followed by a word still needs evidence.
   { text: "There were 999 customers", evidence: [], cited: true, unsupported: "999" },
   { text: "Revenue grew for 5 months", evidence: [], cited: true, unsupported: "5" },
@@ -239,8 +242,11 @@ export const NUMBER_CASES: readonly NumberCase[] = [
   { text: "10 月 12 日触及区间低点", evidence: [], cited: true, unsupported: null },
   { text: "2025 年 10 月 12 日与 2025 年 6 月", evidence: [], cited: true, unsupported: null },
   { text: "11 月 18–19 日、11月18-19日、11 月 18 至 19 日、11月18日至19日", evidence: [], cited: true, unsupported: null },
+  { text: "10 月中旬、10月上旬、2025 年 10月下旬", evidence: [], cited: true, unsupported: null },
   { text: "13 月 12 日", evidence: [], cited: true, unsupported: "13" },
   { text: "10 月 32 日", evidence: [], cited: true, unsupported: "10" },
+  { text: "13 月中旬", evidence: [], cited: true, unsupported: "13" },
+  { text: "5.10 月中旬", evidence: [{ value: 5, unit: "plain" }], cited: true, unsupported: "5.10" },
   // 百万 and English scale words.
   { text: "FY2021 的 13,900 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: null },
   { text: "Revenue of HKD 13,900 million", evidence: [{ value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: null },
@@ -256,6 +262,7 @@ export const NUMBER_CASES: readonly NumberCase[] = [
   { text: "Results on October 30, 2025 and Mar. 5 to 6", evidence: [], cited: true, unsupported: null },
   { text: "Oct 32 is not a date", evidence: [], cited: true, unsupported: "32" },
   { text: "May 2025 guidance of 12", evidence: [], cited: true, unsupported: "12" },
+  { text: "Shares rose in early October, peaked in mid-October and fell in late October", evidence: [], cited: true, unsupported: null },
   // `mn` is a scale word like `m`.
   { text: "Revenue of HKD 13,900mn", evidence: [{ value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: null },
   { text: "Revenue of HKD 13,901 mn", evidence: [{ value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: "13,901 mn" },
@@ -272,6 +279,8 @@ export const NUMBER_CASES: readonly NumberCase[] = [
   { text: "营收由 981 增至 1,520 百万港元", evidence: [{ value: 980_000_000, unit: "plain" }, { value: 1_520_000_000, unit: "plain" }], cited: true, unsupported: "981" },
   // One trend adverb from a closed list may stand before the direction verb; any other text, such as a new subject, ends the chain.
   { text: "收入自 13,900 逐年增至 17,480 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "收入从 13,900 一路抬到 17,480 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }], cited: true, unsupported: null },
+  { text: "收入从 13,901 一路抬到 17,480 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }], cited: true, unsupported: "13,901" },
   { text: "毛利由 33.66 逐步升至 36.91 亿，利润由 120 大幅降至 95 百万", evidence: [{ value: 3_366_000_000, unit: "plain" }, { value: 3_691_000_000, unit: "plain" }, { value: 120_000_000, unit: "plain" }, { value: 95_000_000, unit: "plain" }], cited: true, unsupported: null },
   { text: "利润由 120 进一步降至 95 百万", evidence: [{ value: 120_000_000, unit: "plain" }, { value: 95_000_000, unit: "plain" }], cited: true, unsupported: null },
   { text: "收入自 13,901 逐年增至 17,480 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }, { value: 17_480_000_000, unit: "plain" }], cited: true, unsupported: "13,901" },

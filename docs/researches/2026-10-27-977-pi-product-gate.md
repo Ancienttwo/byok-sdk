@@ -97,3 +97,63 @@ runner 是 AiphaBee 的 `apps/local-agent/src/bot-chat-outcome-live.test.ts`，�
 3. Windows 没跑。
 
 要下结论，至少还要：第 2 行代理计数在新 runner 上重测；第 3 行原生计数（40 个 trial，`[blocked: paid Pi runs / owner auth]`）；第 4 行 Windows 计数（`[blocked: no Windows seat on this worker]`）；第 1、2 行的脱敏数据集入仓。通过的阈值由 owner 定，方法文档不给阈值。
+
+## 6. Pi 1.8.0
+
+[#2748](https://github.com/Ancienttwo/byok-sdk/issues/2748) 升级 Pi 1.8.0 时延后的付费 K8 Turn（`submit-result-v1`）复测已于 2026-12-06 在本机 macOS arm64 完成。本节所有新数字均直接取自 `/Volumes/D/byok-accept/k8-remeasure/m2748-pi180-20261206/` 下的 `manifest.json`、`calibration.json`、`summary.json`、`summary.md`、`trials.jsonl`、`not-started.jsonl` 与 `events/*.json`；与历史 cell 使用的 SDK/Pi/模型不同，**不合并计数**。
+
+### 6.1 冻结 Cell 与运行条件
+
+- **Run / Cell**：`runId` `m2748-pi180-20261206`，`cellId` `pi.magpie_group_deepseek-v4.1-flash.darwin-arm64`，`mode: execute`，`synthetic: false`，`completion: complete`（`startedTrials: 120`，`notStartedTrials: 0`）。
+- **授权与预算**：`authorization`: `owner, byok-sdk project thread, 2026-12-06: agy neon quota reset, dispatch #2748 re-measurement`；`deadlineMs: 600000`；`maxSpend: "USD 5"`；预声明容量原因前缀 `context_overflow`。
+- **时间窗与本机产物**：UTC `2026-12-06T05:16:10.436Z` – `2026-12-06T05:45:20.183Z`（29m10s）；写入 127 个文件到 `/Volumes/D/byok-accept/k8-remeasure/m2748-pi180-20261206/`（脱敏检查：0 个文件含本机 home 路径或用户名；原始数据集留在本地未入仓）。
+- **SDK 与 Runtime**：`main` `9e2cf4cb44f50df88e1948ec83045aeead60b437`（`dirty: false`），`@byok-sdk/{client,server,protocol,core,cloud}` 均为 `0.48.0`；`observedRuntimes[0]` 为 `pi` `1.8.0`（`authPresent: true`，`versionPolicy: { state: "allow", minimumVersion: "1.8.0" }`）；平台 `darwin` `25.5.0` `arm64`，`bun 1.4.5`（Node 兼容层 `26.3.0`）。
+- **模型选择**：runner（`packages/bot-collaboration/src/submit-result-measurement/cli.ts`）对 Pi 发送 `target: { lane: "harness", harnessId: "pi", selection: { mode: "device-default" } }`，不改写 `~/.pi/agent/settings.json`。本机 Pi 1.8.0 当前默认配置为 `defaultProvider: "magpie"`、`defaultModel: "group/deepseek-v4.1-flash"`、`defaultThinkingLevel: "high"`（经本机 OpenAI 兼容网关 `magpie`，属于代理 cell，非原生 provider；`pi --list-models` 标注上限 `1M` context / `393.2K` max-out；沿用用户已安装的 Pi packages 与 `+codemode` / `+todo` 默认工具，未隔离用户配置）。早先 §2 第 1 行使用的 `zai/glm-5.3-flash` 及 #977 后续 `v0.39.0`/`v0.41.0` 使用的 `cursor/deepseek-v41-flash-1017`、`opencode-go/deepseek-v4.1-flash` 并非当前 `device-default` 配置，本次直接按 Pi 默认模型测量并单独列行。
+- **隔离与传输**：仅使用临时 `workRoot`（`/tmp/byok-m610-*`，结束后清理）和 `InMemoryDeviceCredentialBackend`（不触碰 OS login keychain、不触碰 `~/.byok` 或 `~/Library/Application Support/BYOK Bots`）；`transport: "long-poll"`，`concurrency: 1`，`agentMemory: "none"`，`messageEgress: null`，`replyDelivery: "not_configured"`，`eventSource: "adapter-boundary"`，`activityMaxBytes: 65536`，`maxInlineEventBytes: 65536`，`maxTaskOutputBytes: 67108864`。
+- **语料与校准**：`submit-result-v1`（preflight `ok: true`），20 轮 × 6 用例（C01–C06 顺序）= 120 计数 trial + 1 个不计数校准 `calibration-1`（`C01-small`）。`calibration-1` 为 `valid`（`exactTarget: true`，`firstCallValid: true`，`elapsedMs: 4494`，`admission.totalMs: 158`，`resultHelperPreflightMs: 27`），确认谓词 `{ tool: "submit_result", mcp: { server: "byokagentresult", tool: "submit_result" } }`。
+
+### 6.2 与历史 Pi `submit-result-v1` Cell 对照（同 §2 结构）
+
+| # | Cell | 语料 | 状态 | 结果 | 来源 |
+| --- | --- | --- | --- | --- | --- |
+| 1（`v0.30.2` r2） | `pi.zai_glm-5.3-flash.darwin-arm64`，Pi 1.4.0，无 `messageEgress` | `submit-result-v1` | 已跑，数据集未入仓 | valid 76/120（63.3%，95% CI 54.4–71.4%），exact 65/120；C01–C03 各 20/20；C04-union 1/20（18 次 `terminal_failure`）；C05-unicode valid 15/20、exact 4/20；C06-large 20/20 在 600 s 超时 `[unverified: dataset not attached]` | [#977 评论](https://github.com/Ancienttwo/byok-sdk/issues/977#issuecomment-6433620715)，run `m977-pi140-glm53flash-v0302-20261027-r2` |
+| 1b（`v0.34.0`） | `pi.zai_glm-5.3-flash.darwin-arm64`，Pi 1.4.0，代理 `magpie`，`thinking=high`，无 `messageEgress` | `submit-result-v1` | 已跑，数据集未入仓 | valid 77/120（64.2%），exact 64/120，first-call-valid 77/120；secondary completed-observable 77/97（79.4%，95% CI 70.3–86.2%，排除 timeout 23）；C01–C03 各 20/20；C04-union 0/20（19 次 `terminal_failure`）；C05-unicode valid 17/20、exact 4/20；C06-large 0/20（19 次超时） `[unverified: dataset not attached]` | [#977 评论 6575289028](https://github.com/Ancienttwo/byok-sdk/issues/977#issuecomment-6575289028) / [6575308333](https://github.com/Ancienttwo/byok-sdk/issues/977#issuecomment-6575308333)，run `20261102t050046` |
+| 1c（`v0.39.0`） | `pi` 1.5.0，代理 `magpie` `cursor/deepseek-v41-flash-1017`，`darwin-arm64`，无 `messageEgress` | `submit-result-v1` | 已跑，数据集未入仓 | valid 117/120（97.5%），invalid 0，missing 3（全为 C05-unicode），exact 92/120（76.7%），first-call-valid 116/120（96.7%）；C06-large valid 20/20、exact 0/20 `[unverified: dataset not attached]` | [#977 评论 6708982324](https://github.com/Ancienttwo/byok-sdk/issues/977#issuecomment-6708982324)、[VALIDATION.md](../../packages/bot-collaboration/VALIDATION.md#open-acceptance-rows) |
+| 1d（`v0.41.0`） | `pi` 1.5.0，代理 `magpie` `opencode-go/deepseek-v4.1-flash`，`darwin-arm64`，无 `messageEgress` | `submit-result-v1` | 已跑，数据集未入仓 | valid 119/120（99.2%，95% CI 95.4–99.9%），invalid 0，missing 0，timeout 1（C06），terminal_failure 0，exact 90/120；C05-unicode exact 10/20；C06-large exact 0/20 `[unverified: dataset not attached]` | [#977 评论 6762285112](https://github.com/Ancienttwo/byok-sdk/issues/977#issuecomment-6762285112) |
+| 6（`0.48.0` / `9e2cf4cb4`） | `pi.magpie_group_deepseek-v4.1-flash.darwin-arm64`，Pi 1.8.0，代理 `magpie` `group/deepseek-v4.1-flash`，`thinking=high`，无 `messageEgress` | `submit-result-v1` | 已跑，本机脱敏导出未入仓 | valid 120/120（100.0%，95% CI 96.9–100.0%），exact 91/120（75.8%，95% CI 67.4–82.6%），first-call-valid 118/120（98.3%，95% CI 94.1–99.5%），其余分类全为 0；C01–C04 均 20/20 exact；C05-unicode valid 20/20、exact 11/20；C06-large valid 20/20、exact 0/20、first-call-valid 18/20；耗时中位数 4896 ms / p95 26716 ms | 本机 `/Volumes/D/byok-accept/k8-remeasure/m2748-pi180-20261206/`（run `m2748-pi180-20261206`，[#2748](https://github.com/Ancienttwo/byok-sdk/issues/2748)） |
+
+### 6.3 本次完整分用例统计（同 runner `summary.md` 结构）
+
+Denominator: all started trials. Latency is for trials with a terminal. Timeouts are censored and are not completions.
+
+| Group | Planned | Started | Not started | infrastructure_abort | timeout | unobservable | valid | invalid | missing | terminal_failure | valid | exact target | first call valid | Reruns | Median ms | p95 ms | Censored timeouts |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| cell | 120 | 120 | 0 | 0 | 0 | 0 | 120 | 0 | 0 | 0 | 120/120 (100.0%, 95% CI 96.9–100.0%) | 91/120 (75.8%, 95% CI 67.4–82.6%) | 118/120 (98.3%, 95% CI 94.1–99.5%) | 0 | 4896 | 26716 | 0 |
+| C01-small | 20 | 20 | 0 | 0 | 0 | 0 | 20 | 0 | 0 | 0 | 20/20 (100.0%, 95% CI 83.9–100.0%) | 20/20 (100.0%, 95% CI 83.9–100.0%) | 20/20 (100.0%, 95% CI 83.9–100.0%) | 0 | 4431 | 5842 | 0 |
+| C02-scalars | 20 | 20 | 0 | 0 | 0 | 0 | 20 | 0 | 0 | 0 | 20/20 (100.0%, 95% CI 83.9–100.0%) | 20/20 (100.0%, 95% CI 83.9–100.0%) | 20/20 (100.0%, 95% CI 83.9–100.0%) | 0 | 4399 | 5159 | 0 |
+| C03-array | 20 | 20 | 0 | 0 | 0 | 0 | 20 | 0 | 0 | 0 | 20/20 (100.0%, 95% CI 83.9–100.0%) | 20/20 (100.0%, 95% CI 83.9–100.0%) | 20/20 (100.0%, 95% CI 83.9–100.0%) | 0 | 4795 | 6096 | 0 |
+| C04-union | 20 | 20 | 0 | 0 | 0 | 0 | 20 | 0 | 0 | 0 | 20/20 (100.0%, 95% CI 83.9–100.0%) | 20/20 (100.0%, 95% CI 83.9–100.0%) | 20/20 (100.0%, 95% CI 83.9–100.0%) | 0 | 4089 | 5148 | 0 |
+| C05-unicode | 20 | 20 | 0 | 0 | 0 | 0 | 20 | 0 | 0 | 0 | 20/20 (100.0%, 95% CI 83.9–100.0%) | 11/20 (55.0%, 95% CI 34.2–74.2%) | 20/20 (100.0%, 95% CI 83.9–100.0%) | 0 | 10532 | 22194 | 0 |
+| C06-large | 20 | 20 | 0 | 0 | 0 | 0 | 20 | 0 | 0 | 0 | 20/20 (100.0%, 95% CI 83.9–100.0%) | 0/20 (0.0%, 95% CI 0.0–16.1%) | 18/20 (90.0%, 95% CI 69.9–97.2%) | 0 | 12273 | 69959 | 0 |
+
+- Secondary completed-observable valid rate (not the headline): `120/120` (`100.0%`, 95% CI `96.9–100.0%`); excluded `infrastructure_abort 0`, `timeout 0`, `unobservable 0`.
+- First-call-valid unknown (valid trials with an unseen first call): `0`.
+
+### 6.4 分用例对照（历史基线 vs Pi 1.8.0）
+
+`—` 表示对应历史评论未公布该细分项；不同模型与代理路由不可直接归因为单一变量。
+
+| Case | `v0.30.2` r2（Pi 1.4.0 / `zai/glm-5.3-flash`） | `v0.34.0`（Pi 1.4.0 / 代理 `zai/glm-5.3-flash`） | `v0.39.0`（Pi 1.5.0 / 代理 `cursor/deepseek-v41-flash-1017`） | `v0.41.0`（Pi 1.5.0 / 代理 `opencode-go/deepseek-v4.1-flash`） | `0.48.0`（Pi 1.8.0 / 代理 `magpie/group/deepseek-v4.1-flash`） |
+| --- | --- | --- | --- | --- | --- |
+| Overall | valid 76/120 (63.3%), exact 65/120 | valid 77/120 (64.2%), exact 64/120, 1st-call 77/120 | valid 117/120 (97.5%), exact 92/120 (76.7%), 1st-call 116/120 | valid 119/120 (99.2%), exact 90/120 | valid 120/120 (100.0%), exact 91/120 (75.8%), 1st-call 118/120 (98.3%) |
+| C01–C03 | 各 20/20 valid | 各 20/20 valid & exact | — | 各 20/20 valid & exact | 各 20/20 valid, exact, 1st-call |
+| C04-union | valid 1/20（18 `terminal_failure`） | valid 0/20（19 `terminal_failure`） | — | valid 20/20, exact 20/20 | valid 20/20, exact 20/20, 1st-call 20/20 |
+| C05-unicode | valid 15/20, exact 4/20 | valid 17/20, exact 4/20 | valid 17/20（3 `missing`） | valid 20/20, exact 10/20 | valid 20/20, exact 11/20, 1st-call 20/20 |
+| C06-large | valid 0/20（20 超时） | valid 0/20（19 超时） | valid 20/20, exact 0/20 | valid 19/20（1 超时）, exact 0/20 | valid 20/20, exact 0/20, 1st-call 18/20（0 超时） |
+
+### 6.5 轨迹与用量观测
+
+- **工具谓词投影**：Pi 1.8.0 + SDK 0.48.0 下，`submit_result` 的 `tool_use` 稳定携带 `tool: "submit_result"` 与 `mcp: { server: "byokagentresult", tool: "submit_result" }`。120 个计数 trial 共观测到 122 次 `submit_result` 调用；除 `r14-C06-large` 调用了 8 次 `bash` 外，其余 119 个 trial 仅调用 `submit_result`。
+- **`C05-unicode` 非精确提交（9/20）**：全部通过 schema 校验且首次即暂存。其中 7 例为目标片段重复次数差 1（31 次重复 4 例：`r06`、`r09`、`r18`、`r20`，`byteCount: 755`；33 次重复 3 例：`r02`、`r04`、`r19`，`byteCount: 803`；目标为 32 次 / `779` 字节），其余 2 例为 `r08`（`893` 字节）和 `r05`（`1003` 字节）。
+- **`C06-large` 长度截断与两次自纠（20/20 valid，0/20 exact，18/20 first-call-valid）**：全部 20 次暂存字节数均低于目标 `64011`（范围 `2019`–`61939`，最近秩中位数 `10708`）。2 次非首次有效为 `r14-C06-large` 与 `r17-C06-large`：首次调用分别传入 `98636` 和 `78791` 字节，均被 Pi 工具参数校验拒绝（`Validation failed for tool "submit_result": - text: expected at most 64000 characters`），第 2 次调用改为 `12075` 和 `36325` 字节并成功暂存。
+- **用量与准入耗时**：`C06-large` 共记录 50 条请求级 `usage` 事件，`inputTokens` 为 `23718`–`59123`（最近秩中位数 `24852`），`outputTokens` 为 `4`–`14715`（最近秩中位数 `292`），20 条 `contextTokens` 为 `24084`–`59408`（最近秩中位数 `25281`），均远低于模型 `1M` context / `393.2K` max-out 限额；`usage` 事件未上报 `model` 字段。120 个计数 trial 的 `admission.totalMs` 为 `122`–`256 ms`（最近秩中位数 `139 ms`，p95 `210 ms`），`resultHelperPreflightMs` 为 `19`–`73 ms`（最近秩中位数 `21 ms`，p95 `28 ms`）。
