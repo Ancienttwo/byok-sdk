@@ -125,6 +125,8 @@ test('shared device credential fixtures select client consumers and native smoke
     const families = ['execution-recovery-native', 'service-upgrade-smoke', 'windows-client'];
     assert.deepEqual(families.filter(id => selectImpact([path]).families.includes(id)), families);
   }
+  const hostTurn = selectImpact(['scripts/testing/host-turn.ts']).dirs;
+  for (const dir of ['packages/bot-collaboration', 'examples/desktop-bot-app']) assert.ok(hostTurn.includes(dir), dir);
   assert.throws(() => selectImpact(['scripts/testing/unreviewed-backend.mjs']), /Reviewed CI mapping required/);
 });
 

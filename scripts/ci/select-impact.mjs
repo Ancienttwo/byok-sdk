@@ -673,6 +673,10 @@ export function selectImpact(paths, context = {}) {
       families.add('execution-recovery-native'); families.add('service-upgrade-smoke'); families.add('windows-client');
       continue;
     }
+    // #2704: the committed-Turn wait shared by the bot-collaboration and desktop Host timing tests.
+    if (path === 'scripts/testing/host-turn.ts') {
+      dirs.add('packages/bot-collaboration'); dirs.add('examples/desktop-bot-app'); continue;
+    }
     if (path === 'api-surface/entries.json') {
       for (const dir of changedApiOwners(context)) {
         if (!workspaceGraph[dir]) requireMapping(path);
