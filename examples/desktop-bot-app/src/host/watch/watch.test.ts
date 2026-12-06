@@ -404,7 +404,8 @@ describe('WatchService', () => {
     expect(world.watches.get(WATCH_ID)).toMatchObject({ version: 1, state: 'active' });
     expect(world.events.filter(event => !event.startsWith('commit') && !event.startsWith('ack'))).toEqual([`PUT watch ${WATCH_ID}`]);
     expect(world.generation).toBe(2);
-    expect(restarted.watches.view().watches.every(watch => !watch.restoring)).toBe(true);
+    // The store write resolves before the service adopts the binding, so the view can trail the store by a tick.
+    await vi.waitFor(() => expect(restarted.watches.view().watches.every(watch => !watch.restoring)).toBe(true));
     await restarted.watches.close();
   });
 
