@@ -1300,6 +1300,28 @@ describe("Windows: no Win32 menu bar, every shortcut (#2704, Owner decision 4)",
     }
   });
 
+  test("Mica shows through on Windows: a translucent canvas, no sidebar fill; other platforms keep opaque surfaces", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const fills: Record<string, Record<"root" | "sidebar" | "inspector", string | null | undefined>> = {};
+    for (const os of ["windows", "macos", "linux"] as const) {
+      const app = await open("../../../App.tsx", { platform: os, width: 1280, height: 820, colorScheme: "light", modules: botShell(calls) });
+      await app.waitFor("id:conv-bot-bot-a");
+      await app.press("id:conv-bot-bot-a");
+      await app.press("id:inspector-toggle");
+      await app.waitFor("id:inspector");
+      fills[os] = {
+        root: app.viewStyle("id:app-root")?.backgroundColor,
+        sidebar: app.viewStyle("id:shell-sidebar")?.backgroundColor,
+        inspector: app.viewStyle("id:inspector")?.backgroundColor,
+      };
+    }
+    // `background` (#ffffff) at 50 % over the material; the sidebar and the inspector paint nothing of their own.
+    expect(fills.windows).toEqual({ root: "#ffffff80", sidebar: undefined, inspector: undefined });
+    for (const os of ["macos", "linux"] as const) {
+      expect(fills[os]).toEqual({ root: "#ffffffff", sidebar: "#fafafaff", inspector: undefined });
+    }
+  });
+
   test("the caption buttons' inset follows the rightmost column, through a maximize and a restore (#2811)", async () => {
     const calls: { method: string; params: any }[] = [];
     const CAPTION = 138;

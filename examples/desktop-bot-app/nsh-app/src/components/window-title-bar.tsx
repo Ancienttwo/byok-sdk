@@ -56,7 +56,7 @@ export function TitleBarRow(props: { testID?: string; edges: TitleBarEdges; clas
  */
 export function WindowTitleBar(props: { title: string }) {
   return (
-    <TitleBarRow testID="window-title-bar" edges={{ left: true, right: true }} class="bg-background">
+    <TitleBarRow testID="window-title-bar" edges={{ left: true, right: true }}>
       <View class="min-w-0 flex-1 flex-row items-center px-3">
         <Text testID="window-title-text" class="line-clamp-1 text-xs text-muted-foreground" accessibilityElementsHidden>
           {props.title}

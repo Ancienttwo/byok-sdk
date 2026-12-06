@@ -2,7 +2,7 @@ import { formatNumber, t, tCount } from "../../i18n.ts";
 import { effect, List, Text, View, type InputRef, type JSX } from "nsh";
 import type { MenuItem as DesktopMenuItem } from "nsh/desktop";
 import type { BotState, BotView } from "../../../../src/host/conversation/view.ts";
-import { appMenuSections, shortcutLabel, showsInWindowAppMenu } from "../../desktop.ts";
+import { appMenuSections, drawsWindowBackdrop, shortcutLabel, showsInWindowAppMenu } from "../../desktop.ts";
 import {
   botPreviewText,
   botPreviewTime,
@@ -70,8 +70,9 @@ function rowLabel(bot: BotView): string {
  * pages in Settings mode.
  */
 export function ShellSidebar(props: { appMenu: () => readonly DesktopMenuItem[] }) {
+  // Over Mica (Windows) the sidebar shares the window's canvas; elsewhere it is its own `sidebar` surface (DESIGN.md §20).
   return (
-    <View class="flex-1 bg-sidebar border-r border-sidebar-border">
+    <View testID="shell-sidebar" class={drawsWindowBackdrop() ? "flex-1 border-r border-sidebar-border" : "flex-1 bg-sidebar border-r border-sidebar-border"}>
       <If when={route().mode === "settings"} else={<BotList appMenu={props.appMenu} />}>
         <SettingsNav />
       </If>

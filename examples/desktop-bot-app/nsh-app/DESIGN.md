@@ -506,8 +506,14 @@ and Linux (§2, `src/ui/README.md`). What stays platform-specific is the window 
   click does what the system's title bar does, a right click opens the window menu (Windows). A whole-window screen (Host state, onboarding) keeps one title
   row of its own (`src/components/window-title-bar.tsx` `WindowTitleBar`, the window title in `text-xs text-muted-foreground`, hidden
   from screen readers, which hear the system's window title). `installDesktopShell` keeps `backdrop: windowBackdrop()`
-  (`"window"`, Mica, `DWMSBT_MAINWINDOW`, on Windows 11 22H2+); the app root is opaque `bg-background`, so Mica no
-  longer shows (a follow-up). No new `nsh.json` capability: the main window's attributes are not gated (`nsh-core`
+  (`"window"`, Mica, `DWMSBT_MAINWINDOW`, on Windows 11 22H2+). **Mica shows through (#2736, owner 2026-12-06)**: where
+  `drawsWindowBackdrop()` holds (Windows), the app root is a translucent `bg-background/50` canvas over the material and
+  the sidebar draws no `bg-sidebar` of its own, so the title row, the sidebar, the page and the inspector all sit on
+  tinted Mica, parted by their borders; cards, popovers, dialogs and controls stay opaque. The inspector and the
+  whole-window title row never paint a fill on any platform (the root's canvas is theirs). NSH keeps a window opaque
+  where Windows draws no backdrop (before 11 22H2, longbridge/nsh#4483), so the app reads no OS version.
+  `src/ui/theme.test.tsx` gates text (4.5:1) and status marks (3:1) on the canvas over Mica's flat base tint (light
+  `#f3f3f3`, dark `#202020`), which is its luminance whatever the wallpaper and all of it while the window is inactive. No new `nsh.json` capability: the main window's attributes are not gated (`nsh-core`
   `access.rs` `deny_window_attributes` gates only `level` and `pointerEvents`). Linux keeps the system title bar.
 - **Menus and shortcuts (Windows)**: one table in `desktop.ts` (`KEYCAPS`, read by `shortcutLabel`) and one menu
   builder (`buildApplicationDropdownMenuItems`) map the Shortcuts board: `mod` is Ctrl, `alt` is Alt, labels read

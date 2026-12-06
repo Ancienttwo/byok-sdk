@@ -6,6 +6,7 @@ import brand from "../brand.config.ts";
 import {
   buildApplicationMenuItems,
   drawsOwnTitleBar,
+  drawsWindowBackdrop,
   fitFirstWindow,
   installDesktopShell,
   syncDesktopChrome,
@@ -285,7 +286,7 @@ export function App() {
     return current.mode === "settings" ? current.page : null;
   };
   return (
-    <View class="flex-1 bg-background">
+    <View testID="app-root" class={drawsWindowBackdrop() ? "flex-1 bg-background/50" : "flex-1 bg-background"}>
       {/*
         The app draws the window's title bar (macOS, Windows; DESIGN.md §20): over the shell its column tops are that bar
         (`ColumnHeader`); a whole-window screen (Host state, onboarding) keeps one title row of its own.
