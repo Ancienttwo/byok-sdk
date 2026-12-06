@@ -6,10 +6,15 @@ import type { RuntimeCapabilities, RuntimeIsolationAbsentSources } from '../../t
  * (#1103). The runtime contract suite refuses to skip a case for a capability
  * declared here.
  *
- * The SDK-owned OS home keeps user instructions and MCP servers out. agy
- * always persists its conversations there, and resume needs them. It refuses
- * an MCP entry with `env` or `headers`, so `mcpToolsets` covers only
- * credential-free entries.
+ * On the default native lane (`device-default` / `subscription`), agy runs in
+ * the user's native `~/.gemini` so it uses the user's own Google sign-in; OAR
+ * has no verified separation of user configuration from native login, so user
+ * instructions, skills, hooks and MCP servers are inherited (`false`). The
+ * optional keyed BYOK lane (`home` + `resolveKey`) still isolates them in its
+ * SDK-owned OS home. agy always persists its conversations below its home, and
+ * resume needs them. Display-only message drafts stream from ACP
+ * `agent_message_chunk` (`text_delta`) updates. It refuses an MCP entry with
+ * `env` or `headers`, so `mcpToolsets` covers only credential-free entries.
  */
 export const AGY_RUNTIME_CAPABILITIES: RuntimeCapabilities = Object.freeze({
   steer: true,
@@ -17,11 +22,11 @@ export const AGY_RUNTIME_CAPABILITIES: RuntimeCapabilities = Object.freeze({
   approvalInteractive: false,
   mcpToolsets: true,
   skills: false,
-  messageDraft: false,
+  messageDraft: true,
   preparedLane: false,
   isolation: Object.freeze({
-    userInstructions: true, userOutputStyle: true, userMemory: false, userSkills: true, userHookContext: true,
-    userMcpServers: true, sessionPersistence: false,
+    userInstructions: false, userOutputStyle: true, userMemory: false, userSkills: false, userHookContext: false,
+    userMcpServers: false, sessionPersistence: false,
   }),
 });
 

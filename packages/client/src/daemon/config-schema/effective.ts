@@ -197,10 +197,14 @@ function sdkBuiltIsolation(id: string, config: DaemonConfig): Readonly<Record<st
       home: runtimes.dsh.home,
       sandbox: runtimes.dsh.sandbox ?? 'danger-full-access',
     };
-    case 'agy': return runtimes?.agy?.home === undefined ? undefined : {
-      home: runtimes.agy.home,
-      ...(runtimes.agy.model === undefined ? {} : { model: runtimes.agy.model }),
-    };
+    case 'agy': {
+      const agy = runtimes?.agy;
+      if (agy?.home === undefined && agy?.model === undefined) return undefined;
+      return {
+        ...(agy.home === undefined ? {} : { home: agy.home }),
+        ...(agy.model === undefined ? {} : { model: agy.model }),
+      };
+    }
     default: return undefined;
   }
 }

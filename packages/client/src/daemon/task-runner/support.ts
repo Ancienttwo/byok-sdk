@@ -401,16 +401,15 @@ export function terminalUsageNumber(value: number | undefined, maximum: number):
 }
 
 /**
- * M5 batch-3 (workstream 1): default auto-select priority order — claude,
- * then codex, then pi LAST. Product decision: pi is this SDK's FALLBACK
- * runtime (tried only once nothing better is available/capable), not the
- * default it silently was before this change, when the adapters' construction
- * order (`DEFAULT_RUNTIME_IDS`) doubled as the selection order.
- * Overridable per-daemon via `DaemonConfig.runtimePreference` /
- * `TaskRunnerDeps.runtimePreference`; this is only the fallback when that's
- * left unset.
+ * Default auto-select priority order — claude, then codex, then agy, then pi
+ * LAST. Product decision: pi is this SDK's FALLBACK runtime (tried only once
+ * nothing better is available/capable), not the default it silently was before
+ * this change, when the adapters' construction order (`DEFAULT_RUNTIME_IDS`)
+ * doubled as the selection order. Overridable per-daemon via
+ * `DaemonConfig.runtimePreference` / `TaskRunnerDeps.runtimePreference`; this
+ * is only the fallback when that's left unset.
  */
-export const DEFAULT_RUNTIME_PREFERENCE: readonly RuntimeId[] = ['claude', 'codex', 'pi'];
+export const DEFAULT_RUNTIME_PREFERENCE: readonly string[] = ['claude', 'codex', 'agy', 'pi'];
 
 /**
  * Reorders `candidates` by `preference` (lower index tried first), appending
