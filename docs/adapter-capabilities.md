@@ -191,6 +191,30 @@ On Windows, the SDK assigns the ACP process to a kill-on-close Job Object
 and disposes the owned tree when an active turn is interrupted or the session
 closes.
 
+### Logged-in Cursor qualification (#2579)
+
+From a built checkout, run this with an installed Cursor Agent CLI and an
+existing CLI login on the target device. Keep `node` on `PATH` for the shell
+canary. On Windows, use the native `.exe` or a supported npm shim.
+
+```sh
+bun --no-env-file packages/client/src/__tests__/runtime-contract/cursor-live.ts
+```
+
+The command uses the SDK's allowlisted environment for status, admission, and
+ACP execution. It runs up to three device-default prompts in a private
+temporary workspace. It checks for an authenticated reply, an actual
+`cursor/ask_question` request with a matching skip reply and a failed turn,
+and disposal of the CLI and a shell canary observed alive before close.
+On Windows the ACP session uses the SDK's Job Object path. The command also
+checks that admission and startup refuse raw credentialed stdio and HTTP task
+MCP configs before launch.
+
+The JSON report includes the platform, architecture, parsed CLI version, and
+check statuses. Any failed or unrun check returns exit code 1, including when
+the model answers in text without invoking `cursor/ask_question`. Record the
+report alongside the checkout revision for each tested host.
+
 ## OpenCode implementation and qualification (#1538)
 
 `OpenCodeAdapter` is an opt-in custom harness (`harnessId: 'opencode'`). Its
