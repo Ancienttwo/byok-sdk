@@ -756,6 +756,8 @@ export interface WidgetDetail {
   readonly tab: PanelTab;
   readonly technical: boolean;
   readonly reportTabs: Readonly<Record<string, string>>;
+  /** The value of each report filter, by filter id; absent: its `defaultValue` (ADR-056 D16). */
+  readonly reportFilters: Readonly<Record<string, string>>;
   readonly open: boolean;
   readonly restoreFocus: () => void;
 }
@@ -828,7 +830,7 @@ export function openWidgetDetail(botId: string, itemKey: string, tab: PanelTab, 
   const docs = untracked(docTabsSignal);
   const kept = docs.find((doc) => sameDoc(doc, { botId, itemKey }));
   const doc: DocTab = kept === undefined
-    ? { botId, itemKey, tab, technical: false, reportTabs: {}, restoreFocus }
+    ? { botId, itemKey, tab, technical: false, reportTabs: {}, reportFilters: {}, restoreFocus }
     : { ...kept, tab, restoreFocus };
   batch(() => {
     docTabsSignal.set(kept === undefined ? [...docs, doc].slice(-DOC_TABS_MAX) : docs.map((each) => (each === kept ? doc : each)));
@@ -891,6 +893,11 @@ export function setWidgetDetailTechnical(technical: boolean): void {
 /** Selects the panel `panelId` of the report's `tabs` node `tabsId`. */
 export function setReportTab(tabsId: string, panelId: string): void {
   updateShownDoc((current) => ({ ...current, reportTabs: { ...current.reportTabs, [tabsId]: panelId } }));
+}
+
+/** Sets the report filter `filterId` to `value`: the view shows what that value selects (ADR-056 D16). */
+export function setReportFilter(filterId: string, value: string): void {
+  updateShownDoc((current) => ({ ...current, reportFilters: { ...current.reportFilters, [filterId]: value } }));
 }
 
 /** One report read (ADR-056 D7): which report at which rev the payload was asked for. */
@@ -2045,6 +2052,11 @@ export function locateSkill(params: SkillFolderParams): Promise<SkillsMutationRe
 
 export function removeSkill(params: RemoveSkillParams): Promise<SkillsMutationResult> {
   return bridge.call("settings.removeSkill", params);
+}
+
+/** Asks where to save a text file and writes it there (a report's CSV, ADR-056 D17). Null when the reader cancels. */
+export function saveFile(name: string, text: string): Promise<{ path: string } | null> {
+  return bridge.call("shell.saveFile", { name, text });
 }
 
 export function pickFolder(): Promise<{ path: string } | null> {

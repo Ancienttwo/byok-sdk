@@ -219,8 +219,53 @@ export const BLANKS = report("r9", 1, payload("r9", [
   { blockId: "b_watch", attempts: [ready(WATCHLIST)] },
 ]), [copy(SINGLE_PERIOD), copy(STATEMENT), copy(WATCHLIST)]);
 
+const added = (name: string) => ADDED.find((fixture) => fixture.name === name)!.item as FinanceItem;
+export const KPIS = added("key figures");
+export const GRID = added("valuation sensitivity");
+
+/**
+ * r11: a dashboard with a filter bar (ADR-056 D16). View (3 options, toggles) shows the figures, the valuation or
+ * both; Period (4 options, a Select) shows the full-year note for FY and TTM only.
+ */
+export const FILTERED_SPEC: ReportLayoutSpec = {
+  schemaVersion: VERSION,
+  root: "root",
+  elements: [
+    { id: "root", type: "report_root", props: { title: "HBLH dashboard", layout: "dashboard" }, children: ["filters", "figures", "valuation"] },
+    {
+      id: "filters",
+      type: "filter_bar",
+      props: {
+        filters: [
+          { id: "view", label: "View", options: [{ value: "all", label: "All" }, { value: "figures", label: "Figures" }, { value: "valuation", label: "Valuation" }], defaultValue: "all" },
+          {
+            id: "period",
+            label: "Period",
+            options: [{ value: "fy", label: "Full year" }, { value: "h1", label: "Half year" }, { value: "q3", label: "Third quarter" }, { value: "ttm", label: "Trailing twelve months" }],
+            defaultValue: "fy",
+          },
+        ],
+      },
+    },
+    { id: "figures", type: "section", props: { heading: "Key figures" }, children: ["kpis", "fy_note"], visibleWhen: { filter: "view", in: ["all", "figures"] } },
+    { id: "kpis", type: "data_block", props: { blockId: "b_kpis", emphasis: "primary" } },
+    { id: "fy_note", type: "narrative", props: { markdown: "The figures are on the last close.", citations: ["b_kpis"] }, visibleWhen: { filter: "period", in: ["fy", "ttm"] } },
+    { id: "valuation", type: "section", props: { heading: "Valuation" }, children: ["grid"], visibleWhen: { filter: "view", in: ["all", "valuation"] } },
+    { id: "grid", type: "data_block", props: { blockId: "b_grid", emphasis: "primary" } },
+  ],
+  blocks: [
+    { blockId: "b_kpis", kind: "kpi_strip", binding: { widgetId: KPIS.id } },
+    { blockId: "b_grid", kind: "valuation_sensitivity", binding: { widgetId: GRID.id } },
+  ],
+};
+
+export const FILTERED = report("r11", 1, payload("r11", [
+  { blockId: "b_kpis", attempts: [ready(KPIS)] },
+  { blockId: "b_grid", attempts: [ready(GRID)] },
+], FILTERED_SPEC), [copy(KPIS), copy(GRID)]);
+
 /** Every report the full view reads, by key and rev. */
-export const REPORTS: readonly ReportFixture[] = [READY, ...FAILED, UNAVAILABLE, NOT_DRAWN, NEWER_NODE, NEWER_KIND, NEWER_SCHEMA, BLANKS];
+export const REPORTS: readonly ReportFixture[] = [READY, ...FAILED, UNAVAILABLE, NOT_DRAWN, NEWER_NODE, NEWER_KIND, NEWER_SCHEMA, BLANKS, FILTERED];
 
 /** What `thread.report` answers for `itemKey` at `rev`. */
 export const readOf = (itemKey: string, rev: number): ReportRead | undefined =>

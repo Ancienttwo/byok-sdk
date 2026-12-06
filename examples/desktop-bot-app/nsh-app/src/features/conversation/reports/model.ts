@@ -33,6 +33,7 @@ const NODE_TYPES: Readonly<Record<ReportLayoutElementType, true>> = {
   narrative: true,
   callout: true,
   data_block: true,
+  filter_bar: true,
 };
 
 /**

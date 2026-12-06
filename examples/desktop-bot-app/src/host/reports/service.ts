@@ -54,6 +54,14 @@ const LAYOUT_RULE_MESSAGES: Readonly<Record<Exclude<ReportSpecRule, 'schema'>, s
   block_not_mounted: 'Every block must be shown by a data_block element',
   raw_html: 'Markdown may not contain HTML',
   forbidden_term: 'This text contains a term the app does not allow; rephrase it',
+  filter_bar_placement: 'A filter_bar must be a direct child of the report_root',
+  multiple_filter_bar: 'A report has at most one filter_bar; put every filter in it',
+  duplicate_filter_id: 'Another filter already has this id',
+  duplicate_filter_value: 'Another option of this filter already has this value',
+  default_filter_value_missing: 'defaultValue must be the value of one of the options',
+  visible_when_unknown_filter: 'visibleWhen.filter must be the id of a filter in the filter_bar',
+  visible_when_unknown_value: 'visibleWhen.in may list only values of that filter\'s options',
+  filter_empty_container: 'For some filter value this container shows no child; give every value something to show',
 };
 
 /** What is wrong with one field of a `schema` refusal; L1's `expected` follows it. */

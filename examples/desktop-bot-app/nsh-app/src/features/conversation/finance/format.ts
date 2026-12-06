@@ -74,6 +74,13 @@ function magnitudeFormat(measure: Measure, locale: RoleLocale): (magnitude: numb
   }
 }
 
+/** A figure's number unscaled, as a CSV holds it: 1.5 hundred_million is 150,000,000. Missing is undefined. */
+export function figureValue(figure: Figure): number | undefined {
+  const { value } = figure;
+  if (value === null || value === undefined) return undefined;
+  return figure.kind === "amount" ? Number((value * UNIT_SIZES[figure.unit]).toPrecision(15)) : value;
+}
+
 export function formatFigure(figure: Figure, locale: RoleLocale): string {
   const format = magnitudeFormat(figure, locale);
   const { value } = figure;

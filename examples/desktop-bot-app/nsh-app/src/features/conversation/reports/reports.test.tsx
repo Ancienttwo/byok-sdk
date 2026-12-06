@@ -5,7 +5,10 @@ import { RESOLVED_TOKENS } from "../../../ui/resolved-tokens.fixture.ts";
 import { BLANKS, CARD_STATES, FAILED, NEWER_KIND, NOT_DRAWN, READY, REPORTS, SPEC, SUBJECTS, TEXT, UNAVAILABLE, readOf } from "./fixtures.ts";
 import { mainThread } from "../../threads/testkit.ts";
 
-type Call = { readonly method: string; readonly params: { readonly botId?: string; readonly itemKey?: string; readonly blockId?: string } };
+type Call = {
+  readonly method: string;
+  readonly params: { readonly botId?: string; readonly itemKey?: string; readonly blockId?: string; readonly name?: string; readonly text?: string };
+};
 
 /**
  * The shell the fixture's store calls: `thread.report` answers the report at the rev the Host holds, and a retry of r2
@@ -23,6 +26,7 @@ function reportShell(calls: Call[]) {
           if (read === undefined) throw Object.assign(new Error("no such report"), { code: "invalid_params" });
           return read;
         }
+        if (method === "shell.saveFile") return { path: `/Users/reader/Downloads/${params.name}` };
         if (method === "thread.retryReportBlock") {
           hostRev.set(params.itemKey!, (hostRev.get(params.itemKey!) ?? 1) + 1);
           return { rev: hostRev.get(params.itemKey!) };
@@ -187,6 +191,60 @@ describe("the report's full view (ADR-056 D8)", () => {
     await app.waitFor("id:inspector >> id:widget-inspector-details");
     await app.waitFor("id:widget-sheet-details", { state: "gone" });
     expect(app.accessibility("id:widget-inspector-details >> role:tab[Data]")?.selected).toBe(true);
+  });
+
+  test("ADR-056 D16: the filter bar shows each filter at its default, and a value shows only what it selects", async () => {
+    const app = await launch();
+    await show(app, "filtered");
+    await openReport(app, "r11");
+    for (const heading of ["Key figures", "Valuation"]) expect(app.shows(`id:inspector >> role:header[${heading}]`)).toBe(true);
+    expect(app.shows("id:report-node-fy_note")).toBe(true);
+    expect(app.accessibility("id:report-filter-view-all")?.name).toBe("View: All");
+
+    await app.press("id:report-filter-view-figures");
+    expect(app.shows("id:inspector >> role:header[Valuation]")).toBe(false);
+    expect(app.shows("id:report-block-b_kpis")).toBe(true);
+    await app.press("id:report-filter-view-valuation");
+    expect(app.shows("id:inspector >> role:header[Key figures]")).toBe(false);
+    expect(app.shows("id:report-block-b_grid")).toBe(true);
+
+    // Four options are a Select; Half year hides the note that only FY and TTM show.
+    await app.press("id:report-filter-view-all");
+    await app.press("id:report-filter-period");
+    await app.press("text:Half year");
+    expect(app.shows("id:report-node-fy_note")).toBe(false);
+    expect(app.shows("id:report-block-b_kpis")).toBe(true);
+
+    // The values stay with the open report as it moves to the Sheet, like its tabs.
+    await app.setViewport(1024, 900);
+    await app.waitFor("id:widget-sheet-details");
+    expect(app.shows("id:widget-sheet-details >> id:report-block-b_kpis")).toBe(true);
+    expect(app.shows("id:widget-sheet-details >> id:report-node-fy_note")).toBe(false);
+  });
+
+  test("ADR-056 D17: Export CSV saves the Data tab's tables, a figure as its unscaled number and text that could run quoted", async () => {
+    const calls: Call[] = [];
+    const app = await launch({ calls });
+    await show(app, "filtered");
+    await openReport(app, "r11");
+    await app.press("id:widget-inspector-details >> role:tab[Data]");
+    // The labels' colors follow the selection.
+    expect(app.spanStyle("id:widget-inspector-details >> role:tab[Data] >> text:Data").color).toBe(token("light", "foreground"));
+    expect(app.spanStyle("id:widget-inspector-details >> role:tab[Report] >> text:Report").color).toBe(token("light", "muted-foreground"));
+    await app.press("id:report-export-csv");
+    await app.waitFor("id:report-export-status");
+    const saved = calls.find((call) => call.method === "shell.saveFile")!;
+    expect(saved.params.name).toBe("HBLH dashboard.csv");
+    const lines = saved.params.text!.split("\r\n");
+    expect(lines[0]).toBe("\uFEFFHBLH dashboard");
+    expect(lines).toContain("HBLH at a glance · HKD");
+    expect(lines).toContain("Metric,Value,Change,Compared with");
+    // 1,245.6 hundred million is 124,560,000,000; the change stays as shown; a missing value is blank.
+    expect(lines).toContain("Market cap,124560000000,▼ −1.24B,2026-10-31");
+    expect(lines).toContain("ROE,,,");
+    expect(lines).toContain("8,43.2,45.5 (Base case),48.3,51.6");
+    expect(saved.params.text!.endsWith("\r\n")).toBe(true);
+    expect(shown(app, "report-export-status")).toBe("Saved to /Users/reader/Downloads/HBLH dashboard.csv");
   });
 
   test("the Report tab maps every node, and the Data tab holds each block's table", async () => {

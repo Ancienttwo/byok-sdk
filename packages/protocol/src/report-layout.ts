@@ -28,6 +28,8 @@ export const REPORT_LIMITS = {
   maxSpecBytes: 16 * 1024,
   maxPayloadBytes: 64 * 1024,
   maxEnvelopeBytes: 2 * 1024,
+  maxFilters: 3,
+  maxFilterOptions: 8,
 } as const;
 
 /** Report-level failure codes. Block-level codes are each host's own closed list. */
@@ -61,6 +63,14 @@ export const REPORT_SPEC_RULES = [
   "block_not_mounted",
   "raw_html",
   "forbidden_term",
+  "filter_bar_placement",
+  "multiple_filter_bar",
+  "duplicate_filter_id",
+  "duplicate_filter_value",
+  "default_filter_value_missing",
+  "visible_when_unknown_filter",
+  "visible_when_unknown_value",
+  "filter_empty_container",
 ] as const;
 export type ReportSpecRule = (typeof REPORT_SPEC_RULES)[number];
 
@@ -78,30 +88,63 @@ export type ReportRetryRule = (typeof REPORT_RETRY_RULES)[number];
 export const blockFailureCode = z.string().regex(/^[A-Z][A-Z0-9_]{2,63}$/);
 export const reportElementId = z.string().regex(/^[a-z][a-z0-9_]{0,47}$/);
 export const reportBlockId = z.string().regex(/^b_[a-z0-9_]{1,46}$/);
+/** A filter's id and each of its option values. */
+export const reportFilterKey = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/);
 /** Registry key of a host's block kind; opaque to L1. */
 export const reportBlockKind = z.string().regex(/^[a-z][a-z0-9_.-]{0,63}$/);
 
 const text = (max: number) => z.string().min(1).max(max);
 const citations = z.array(reportBlockId).min(1).max(8);
 
-function container<T extends string, P extends z.ZodRawShape>(type: T, props: P, min: number, max: number) {
+/**
+ * Shows an element only while the report's filter `filter` has one of the values `in`. Readers filter on their own;
+ * nothing goes back to the host, and a hidden element keeps its blocks.
+ */
+export const reportVisibleWhen = z
+  .object({ filter: reportFilterKey, in: z.array(reportFilterKey).min(1).max(REPORT_LIMITS.maxFilterOptions) })
+  .strict()
+  // One `$defs` entry in the JSON Schema instead of a copy on each of the six element types that take it.
+  .meta({ id: "visibleWhen" });
+export type ReportVisibleWhen = z.infer<typeof reportVisibleWhen>;
+
+/** The report root, a tab panel and the filter bar always show; every other element may take `visibleWhen`. */
+const filterable = { visibleWhen: reportVisibleWhen.optional() };
+
+function container<T extends string, P extends z.ZodRawShape>(type: T, props: P, min: number, max: number, filtered = true) {
   return z
-    .object({ id: reportElementId, type: z.literal(type), props: z.object(props).strict(), children: z.array(reportElementId).min(min).max(max) })
+    .object({
+      id: reportElementId,
+      type: z.literal(type),
+      props: z.object(props).strict(),
+      children: z.array(reportElementId).min(min).max(max),
+      ...(filtered ? filterable : {}),
+    })
     .strict();
 }
-function leaf<T extends string, P extends z.ZodRawShape>(type: T, props: P) {
-  return z.object({ id: reportElementId, type: z.literal(type), props: z.object(props).strict() }).strict();
+function leaf<T extends string, P extends z.ZodRawShape>(type: T, props: P, filtered = true) {
+  return z.object({ id: reportElementId, type: z.literal(type), props: z.object(props).strict(), ...(filtered ? filterable : {}) }).strict();
 }
 
+const reportFilter = z
+  .object({
+    id: reportFilterKey,
+    label: text(24),
+    options: z.array(z.object({ value: reportFilterKey, label: text(24) }).strict()).min(2).max(REPORT_LIMITS.maxFilterOptions),
+    defaultValue: reportFilterKey,
+  })
+  .strict();
+export type ReportFilter = z.infer<typeof reportFilter>;
+
 export const reportLayoutElement = z.discriminatedUnion("type", [
-  container("report_root", { title: text(80), subtitle: text(140).optional(), layout: z.enum(["report", "dashboard"]) }, 1, 12),
+  container("report_root", { title: text(80), subtitle: text(140).optional(), layout: z.enum(["report", "dashboard"]) }, 1, 12, false),
   container("section", { heading: text(60), description: text(160).optional() }, 1, 8),
   container("grid", { columns: z.union([z.literal(2), z.literal(3)]) }, 2, 6),
   container("tabs", { defaultTabId: reportElementId }, 2, 5),
-  container("tab_panel", { label: text(24) }, 1, 8),
+  container("tab_panel", { label: text(24) }, 1, 8, false),
   leaf("narrative", { markdown: text(2000), citations }),
   leaf("callout", { tone: z.enum(["info", "caution", "neutral"]), title: text(60), body: text(400), citations }),
   leaf("data_block", { blockId: reportBlockId, emphasis: z.enum(["primary", "compact"]) }),
+  leaf("filter_bar", { filters: z.array(reportFilter).min(1).max(REPORT_LIMITS.maxFilters) }, false),
 ]);
 export type ReportLayoutElement = z.infer<typeof reportLayoutElement>;
 export type ReportLayoutElementType = ReportLayoutElement["type"];
@@ -300,7 +343,45 @@ export function validateReportLayout(input: unknown, hooks: ReportValidationHook
         if (CONTAINERS.has(byId(child).type)) return invalid(`elements[${i}].children[${j}]`, "grid_nested_container");
   }
 
-  // 3. Block references.
+  // 3. Filters: one bar, directly under the root; every visibleWhen names its options; no filter choice empties a container.
+  const filters = new Map<string, Set<string>>();
+  let bar: number | undefined;
+  for (const [i, element] of spec.elements.entries()) {
+    if (element.type !== "filter_bar") continue;
+    if (parent.get(element.id) !== spec.root) return invalid(`elements[${i}]`, "filter_bar_placement");
+    if (bar !== undefined) return invalid(`elements[${i}]`, "multiple_filter_bar");
+    bar = i;
+    for (const [j, filter] of element.props.filters.entries()) {
+      const at = `elements[${i}].props.filters[${j}]`;
+      if (filters.has(filter.id)) return invalid(`${at}.id`, "duplicate_filter_id");
+      const values = new Set<string>();
+      for (const [k, option] of filter.options.entries()) {
+        if (values.has(option.value)) return invalid(`${at}.options[${k}].value`, "duplicate_filter_value");
+        values.add(option.value);
+      }
+      if (!values.has(filter.defaultValue)) return invalid(`${at}.defaultValue`, "default_filter_value_missing");
+      filters.set(filter.id, values);
+    }
+  }
+  for (const [i, element] of spec.elements.entries()) {
+    const condition = visibleWhenOf(element);
+    if (condition === undefined) continue;
+    const values = filters.get(condition.filter);
+    if (values === undefined) return invalid(`elements[${i}].visibleWhen.filter`, "visible_when_unknown_filter");
+    for (const [k, value] of condition.in.entries())
+      if (!values.has(value)) return invalid(`elements[${i}].visibleWhen.in[${k}]`, "visible_when_unknown_value");
+  }
+  if (bar !== undefined) {
+    for (const selection of filterSelections(spec.elements[bar] as Extract<ReportLayoutElement, { type: "filter_bar" }>)) {
+      const shown = visibleReportElements(spec, selection);
+      for (const [i, element] of spec.elements.entries()) {
+        if (!("children" in element) || !shown.has(element.id)) continue;
+        if (!element.children.some((child) => shown.has(child) && byId(child).type !== "filter_bar")) return invalid(`elements[${i}]`, "filter_empty_container");
+      }
+    }
+  }
+
+  // 4. Block references.
   const blocks = new Set<string>();
   for (const [i, block] of spec.blocks.entries()) {
     if (blocks.has(block.blockId)) return invalid(`blocks[${i}].blockId`, "duplicate_block_id");
@@ -318,14 +399,14 @@ export function validateReportLayout(input: unknown, hooks: ReportValidationHook
   }
   for (const [i, block] of spec.blocks.entries()) if (!mounted.has(block.blockId)) return invalid(`blocks[${i}]`, "block_not_mounted");
 
-  // 4. Text: raw HTML and forbidden terms.
+  // 5. Text: raw HTML and forbidden terms.
   const texts = reportTexts(spec);
   for (const item of texts) {
     if (item.markdown && RAW_HTML.test(item.text)) return invalid(item.field, "raw_html");
     if (hooks.forbiddenTerm?.(item.text) != null) return invalid(item.field, "forbidden_term");
   }
 
-  // 5. Numbers: cited blocks for narrative/callout; every block, and period counts, for titles and headings.
+  // 6. Numbers: cited blocks for narrative/callout; every block, and period counts, for titles and headings.
   const allBlocks = spec.blocks.map((block) => block.blockId);
   for (const item of texts) {
     const evidence = (item.citations ?? allBlocks).flatMap((blockId) => hooks.evidence(blockId) ?? []);
@@ -370,11 +451,62 @@ function reportTexts(spec: ReportLayoutSpec): ReportText[] {
         out.push({ field: at("title"), text: element.props.title, markdown: false, citations: element.props.citations });
         out.push({ field: at("body"), text: element.props.body, markdown: true, citations: element.props.citations });
         break;
+      case "filter_bar":
+        for (const [j, filter] of element.props.filters.entries()) {
+          out.push({ field: at(`filters[${j}].label`), text: filter.label, markdown: false, citations: null });
+          for (const [k, option] of filter.options.entries())
+            out.push({ field: at(`filters[${j}].options[${k}].label`), text: option.label, markdown: false, citations: null });
+        }
+        break;
       default:
         break;
     }
   }
   return out;
+}
+
+/** An element's `visibleWhen`; the root, a tab panel and the filter bar have none. */
+const visibleWhenOf = (element: ReportLayoutElement): ReportVisibleWhen | undefined =>
+  (element as { readonly visibleWhen?: ReportVisibleWhen }).visibleWhen;
+
+/** A value for each filter of the report: the filter id to one of its option values. */
+export type ReportFilterSelection = Readonly<Record<string, string>>;
+
+/** The filter bar of a report, or null when it has none. */
+export function reportFilterBar(spec: ReportLayoutSpec): Extract<ReportLayoutElement, { type: "filter_bar" }> | null {
+  return spec.elements.find((element): element is Extract<ReportLayoutElement, { type: "filter_bar" }> => element.type === "filter_bar") ?? null;
+}
+
+/** Each filter at its default value: what a reader shows first. Empty without a filter bar. */
+export function defaultReportFilterSelection(spec: ReportLayoutSpec): ReportFilterSelection {
+  return Object.fromEntries((reportFilterBar(spec)?.props.filters ?? []).map((filter) => [filter.id, filter.defaultValue]));
+}
+
+/** Every combination of filter values: at most `maxFilterOptions ^ maxFilters` (512). */
+function filterSelections(bar: Extract<ReportLayoutElement, { type: "filter_bar" }>): ReportFilterSelection[] {
+  return bar.props.filters.reduce<ReportFilterSelection[]>(
+    (selections, filter) => selections.flatMap((selection) => filter.options.map((option) => ({ ...selection, [filter.id]: option.value }))),
+    [{}],
+  );
+}
+
+/**
+ * The ids of the elements shown under `selection`: an element shows when its own `visibleWhen` holds and its parent
+ * shows. The validator and every reader use this one rule. A filter missing from `selection` matches nothing.
+ */
+export function visibleReportElements(spec: ReportLayoutSpec, selection: ReportFilterSelection): Set<string> {
+  const byId = new Map(spec.elements.map((element) => [element.id, element]));
+  const shown = new Set<string>();
+  const visit = (id: string) => {
+    const element = byId.get(id);
+    if (element === undefined || shown.has(id)) return;
+    const condition = visibleWhenOf(element);
+    if (condition !== undefined && !condition.in.includes(selection[condition.filter] ?? "")) return;
+    shown.add(id);
+    if ("children" in element) element.children.forEach(visit);
+  };
+  visit(spec.root);
+  return shown;
 }
 
 /** A block's status is the status of its latest attempt. */

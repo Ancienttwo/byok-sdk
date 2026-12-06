@@ -691,6 +691,18 @@ tokens, and reduced motion.
 | `AiNarrative` and data block bodies | Static; finance bodies keep their own chart behavior (§12, §15) | Identical |
 | Drag / swipe / throw | None in the card or the view | N/A |
 
+- **Filter bar** (ADR-056 D16, #2798): `filter_bar` sits directly under the root, as a wrapping row of filters, each a
+  `muted-foreground` label and a `ToggleGroup` of `outline` `sm` toggles (3 options or fewer; a pressed toggle stays
+  pressed, so a filter always has a value) or a `sm` `Select` (more options). The view starts at each `defaultValue`;
+  the values live in the store with the open document, like the tab panels, so they survive the move between inspector
+  and `Sheet`. A change shows or hides elements by `visibleWhen` (L1's `visibleReportElements`) at once, with no motion
+  and no Host call; the Data tab and Technical details list every block whatever the filters show. L1 refuses a spec in
+  which a filter value empties a container, so no value shows a blank section.
+- **Export CSV** (ADR-056 D17, #2798): an `outline` `sm` Button at the top of the Data tab. It asks the shell for the
+  system save dialog (`shell.saveFile`); the saved path, or why the save failed, follows as `muted-foreground` `text-xs`
+  beside the button. A cancel shows nothing. The file holds every table of the Data tab, each figure as its unscaled
+  number.
+
 ## 23. Workspace IA & Motion Inventory — All, threads, right panel tabs, thread cards (#2711, ADR-057 phase 1)
 
 Written before the phase 1 page code (`ShellSidebar.tsx`, `BoardScreen.tsx`, `ConversationScreen.tsx`,

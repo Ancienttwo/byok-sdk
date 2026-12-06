@@ -6,6 +6,7 @@ import { appLocale, priceConventionOverride, t } from "../../../i18n.ts";
 import {
   closeWidgetDetail,
   noteWidgetDetailFocus,
+  setReportFilter,
   setReportTab,
   setWidgetDetailTab,
   setWidgetDetailTechnical,
@@ -219,6 +220,8 @@ function StoredDetails(props: { testID: string; item: PanelItem }) {
             onTechnicalChange={setWidgetDetailTechnical}
             reportTabs={widgetDetail()?.reportTabs ?? {}}
             onReportTabChange={setReportTab}
+            reportFilters={widgetDetail()?.reportFilters ?? {}}
+            onReportFilterChange={setReportFilter}
             priceConvention={priceConventionOverride()}
           />
         ) : (
