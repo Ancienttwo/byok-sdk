@@ -243,9 +243,11 @@ export const NUMBER_CASES: readonly NumberCase[] = [
   { text: "2025 年 10 月 12 日与 2025 年 6 月", evidence: [], cited: true, unsupported: null },
   { text: "11 月 18–19 日、11月18-19日、11 月 18 至 19 日、11月18日至19日", evidence: [], cited: true, unsupported: null },
   { text: "10 月中旬、10月上旬、2025 年 10月下旬", evidence: [], cited: true, unsupported: null },
+  { text: "收盘价在 11 月初触及高点，11月底回落，10 月末与 2025 年 12 月末持平", evidence: [], cited: true, unsupported: null },
   { text: "13 月 12 日", evidence: [], cited: true, unsupported: "13" },
   { text: "10 月 32 日", evidence: [], cited: true, unsupported: "10" },
   { text: "13 月中旬", evidence: [], cited: true, unsupported: "13" },
+  { text: "13 月初", evidence: [], cited: true, unsupported: "13" },
   { text: "5.10 月中旬", evidence: [{ value: 5, unit: "plain" }], cited: true, unsupported: "5.10" },
   // 百万 and English scale words.
   { text: "FY2021 的 13,900 百万港元", evidence: [{ value: 13_900_000_000, unit: "plain" }], cited: true, unsupported: null },

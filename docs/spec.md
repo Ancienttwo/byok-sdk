@@ -5688,8 +5688,8 @@ owns its closed list.
   in that range, such as `2/3`, is exempt too),
   `2025年6月`, and Chinese month-day dates with or without spaces, month 1–12
   and day 1–31, including day ranges such as `11 月 18–19 日` and
-  `11月18日至19日`, and months 1–12 followed by `上旬`, `中旬` or `下旬`
-  such as `10 月中旬`; English month-name dates, the month full or abbreviated
+  `11月18日至19日`, and months 1–12 followed by `上旬`, `中旬`, `下旬`,
+  `初`, `底` or `末` such as `10 月中旬` and `11 月初`; English month-name dates, the month full or abbreviated
   before or after a day 1–31 or a day range, such as `Oct 12`, `Nov 18–19`,
   `October 30` and `3 December`, where a year written after them is exempt
   as a year), years, subject codes, ordinals, list markers and subject
