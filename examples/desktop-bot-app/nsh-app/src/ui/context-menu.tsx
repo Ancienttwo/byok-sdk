@@ -22,7 +22,10 @@ export interface ContextMenuProps {
   children?: JSX.Element;
 }
 
-/** shadcn/ui's ContextMenu on `nsh/base`'s, opening at the pointer with the kit's popup surface. */
+/**
+ * shadcn/ui's ContextMenu on `nsh/base`'s, opening at the pointer with the kit's popup surface. Like `DropdownMenu`, it
+ * leaves at once (no exit transition), so a dialog one of its items opens takes the first Escape.
+ */
 export function ContextMenu(props: ContextMenuProps) {
   const shown = signal(false);
   trackOverlay(() => shown());
@@ -33,7 +36,6 @@ export function ContextMenu(props: ContextMenuProps) {
       trigger={props.trigger}
       popupClass={cn(popupSurface, "min-w-32 p-1")}
       popupStartingClass={motion.popupHidden}
-      popupEndingClass={motion.popupHidden}
       onOpenChange={(e) => {
         shown.set(e.open);
         props.onOpenChange?.(e.open);

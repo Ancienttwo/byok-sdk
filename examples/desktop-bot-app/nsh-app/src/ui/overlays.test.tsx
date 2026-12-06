@@ -34,6 +34,15 @@ describe("the kit's overlays for screen readers (win2 150% run, #2516)", () => {
     await app.waitFor("id:demo-dialog", { state: "gone" });
   });
 
+  test("a dialog a menu item opens takes the first Escape: the menu holds no keys on its way out", async () => {
+    const app = await open("./overlays.fixture.tsx", OPEN);
+    await app.press("id:open-menu");
+    await app.press("id:demo-rename");
+    await app.waitFor("id:demo-dialog");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:demo-dialog", { state: "gone" });
+  });
+
   test("a Sheet on the same layer is named, and its ✕ takes the focus so Escape closes it", async () => {
     const app = await open("./overlays.fixture.tsx", OPEN);
     await app.press("id:open-sheet");

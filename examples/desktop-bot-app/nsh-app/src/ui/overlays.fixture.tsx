@@ -44,6 +44,7 @@ mount(() => (
       <DropdownMenuSub testID="demo-sub-file" label="File">
         <DropdownMenuItem testID="demo-new" onSelect={() => chosen.set("new")}>New</DropdownMenuItem>
       </DropdownMenuSub>
+      <DropdownMenuItem testID="demo-rename" onSelect={() => dialogOpen.set(true)}>Rename…</DropdownMenuItem>
       <DropdownMenuSub testID="demo-sub-view" label="View">
         <DropdownMenuItem testID="demo-zoom" onSelect={() => chosen.set("zoom")}>Zoom</DropdownMenuItem>
       </DropdownMenuSub>

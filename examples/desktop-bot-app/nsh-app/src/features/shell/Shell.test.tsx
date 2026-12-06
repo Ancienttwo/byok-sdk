@@ -527,8 +527,6 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.press("id:conv-more-archive");
     await app.waitFor("id:bot-archive-dialog");
     expect(app.accessibility("id:bot-archive-dialog")?.role).toBe("alertdialog");
-    // The More menu has finished closing (its exit transition), so Escape is the dialog's.
-    await app.waitFor("id:conv-more-archive", { state: "gone" });
     await app.keyboard.press("escape");
     await app.waitFor("id:bot-archive-dialog", { state: "gone" });
     expect(calls.some((call) => call.method === "bot.archive")).toBe(false);
