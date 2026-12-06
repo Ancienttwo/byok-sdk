@@ -721,7 +721,7 @@ describe('Cursor on Windows', () => {
     expect(resolveRuntimeInvocation(installer.command, host)).toEqual({ command: native, args: [], executable: native });
   });
 
-  it('assigns the ACP child to a Windows job and releases it on interrupt', async () => {
+  it('assigns the ACP child to a Windows job and releases it on close, not on interrupt', async () => {
     const cwd = 'D:\\Workspace';
     const bin = 'D:\\Cursor\\cursor-agent.exe';
     const releaseScratch = vi.fn(async () => {});
@@ -768,7 +768,7 @@ describe('Cursor on Windows', () => {
       expect(releaseJob).not.toHaveBeenCalled();
       await session.prompt(input.instruction);
       await session.interrupt();
-      expect(releaseJob).toHaveBeenCalledTimes(1);
+      expect(releaseJob).not.toHaveBeenCalled();
       await session.close();
       expect(releaseJob).toHaveBeenCalledTimes(1);
       expect(releaseScratch).toHaveBeenCalledTimes(1);
