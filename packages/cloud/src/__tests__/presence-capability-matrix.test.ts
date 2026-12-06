@@ -6,7 +6,7 @@
  * the two equal.
  */
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import type { PresenceRuntimeCapabilities } from '@byok-sdk/core';
+import type { PresenceHarnessFact, PresenceRuntimeCapabilities } from '@byok-sdk/core';
 import type { HarnessInfo } from '@byok-sdk/protocol';
 import { createHarness, TENANT_A } from './support/harness';
 
@@ -27,6 +27,23 @@ describe('presence capability matrix', () => {
       .toEqualTypeOf<Readonly<NonNullable<HarnessInfo['capabilities']['defaultModelModes']>> | undefined>();
     expectTypeOf<Required<NonNullable<PresenceRuntimeCapabilities['isolation']>>>()
       .toEqualTypeOf<Readonly<Required<NonNullable<HarnessInfo['capabilities']['isolation']>>>>();
+    expectTypeOf<PresenceHarnessFact['versionPolicy']>()
+      .toEqualTypeOf<Readonly<NonNullable<HarnessInfo['versionPolicy']>> | undefined>();
+  });
+
+  it('stores only the wire v9 policy fields on direct presence publication', async () => {
+    const harness = createHarness({ presenceMinimumIntervalMs: 0 });
+    const device = await harness.pairDevice(TENANT_A);
+    const versionPolicy = { state: 'allow', minimumVersion: '2.1.336', qualifiedVersion: '2.1.312' } as const;
+    await harness.core.presence.publish(TENANT_A, {
+      deviceId: device.deviceId,
+      level: 'online',
+      ttlMs: 60_000,
+      minimumIntervalMs: 0,
+      harnesses: [{ id: 'claude', capabilities: MATRIX, versionPolicy }],
+    });
+    const hint = await harness.core.presence.read(TENANT_A, device.deviceId);
+    expect(hint?.harnesses?.[0]?.versionPolicy).toEqual({ state: 'allow', minimumVersion: '2.1.336' });
   });
 
   it('stores and reads back every matrix field, drops unknown keys, and preserves each executor’s selection modes', async () => {

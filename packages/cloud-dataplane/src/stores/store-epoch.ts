@@ -2,7 +2,7 @@
  * The store's wire epoch: the one startup fence of the hosted composition.
  *
  * Each wire major starts on a new database. The current migration refuses a
- * database that holds rows and records epoch 8 in `byok_wire_epoch`. A
+ * database that holds rows and records the wire major in `byok_wire_epoch`. A
  * composition reads this row before serving requests and requires its own
  * protocol version.
  */

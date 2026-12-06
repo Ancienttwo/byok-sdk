@@ -10,7 +10,7 @@ export const MAILBOX_READ_AHEAD_MAX_SEQS = 4096;
  * addition, under docs/protocol.md "Freeze rule". `wire-additions.ts` owns
  * receiver gates; the compatibility suite owns published-decoder evidence.
  */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 /**
  * The device runs `homeAccess: 'memory-reader'` Agent offers: each reader

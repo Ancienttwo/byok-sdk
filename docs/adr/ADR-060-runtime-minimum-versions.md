@@ -77,10 +77,10 @@ export type RuntimeVersionVerdict =
 - 对托管 npm 运行时（`claude`、`codex`、`dsh`、`opencode`），`upgradeRuntime` 改为安装 `<package>@latest` 到临时暂存目录，探测版本与启动存活检查，**仅当探测版本 `>= release.minimumVersion`** 时才原子切换 `current.json`（若已激活的 `current` 已是同一版本且健康则返回 `current`）；低于下限或探测失败时以 `version_mismatch` / `probe_failed` 拒绝发布，保持现有可用版本不变。
 - `agy`、`grok` 继续返回厂商升级命令；`pi` 随 SDK 打包分发。
 
-### D5：Wire v8 投影与 Freeze Rule
+### D5：Wire v9 发现投影（#2780）
 
-- 当前 daemon 在 `conn.hello.harnesses[].versionPolicy` 与 `PUT /byok/presence` 中仅发送 `{ state: 'allow' | 'block', minimumVersion }`，`matched` 与 `block` 列表仍保留在本地。
-- **Wire v8 冻结边界**：依据 [docs/protocol.md](../protocol.md) 的 Freeze Rule（`compat.test.ts` 对已发布 `byok-protocol-v8-baseline` 做 schema 超集与不可变 golden 校验），Wire v8 的解码 schema（`RuntimeVersionPolicyProjectionSchema` 与 `PresenceHarnessFact`）新增可选字段 `minimumVersion`，并**仅在解码端**保留对旧 v8 节点发出 `state: 'warn'` 与 `qualifiedVersion` 的接受能力，直至 Wire v9 主版本切换时彻底删除。当前发送端与全部本地 SDK/Host 类型均已移除 `warn` 与 `qualifiedVersion`。
+- Daemon 在 `conn.hello.harnesses[].versionPolicy` 与 `PUT /byok/presence` 中发送可选投影 `{ state: 'allow' | 'block', minimumVersion }`。`matched` 与 `block` 列表保留在本地。
+- Wire v9 移除 `warn` 与 `qualifiedVersion`。投影存在时，`minimumVersion` 必填，长度为 1–256 个字符。SDK 的 `PresenceHarnessFact` 使用同一字段约定。Wire v8 与 v9 按 [Freeze Rule](../protocol.md#freeze-rule) 在信封版本边界互相拒绝。
 
 ### D6：CI 契约矩阵与下游影响
 

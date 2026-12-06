@@ -3,7 +3,7 @@
 These downstream upgrade notes cover the Board > Bot > Thread work (#2707) and subsequent `0.49.0` Host changes on `main` for AiphaBee (Topology L: `packages/byok-host` and `apps/local-agent`, `docs/researches/2026-12-04-d13-dynamic-reports-aiphabee.md`).
 
 - **Target version: `0.49.0`.** The last published release is `0.48.0` (`CHANGELOG.md`, `docs/releases/v0.48.0.md`). `CHANGELOG.md` (`## Unreleased`) and `packages/client/upgrade-manifest.json` carry breaking entries, and pre-1.0 policy requires a MINOR bump for any breaking entry (`docs/upgrade-manifest.md`).
-- **Package train and wire.** Wire major stays at v8 (`docs/releases/README.md`, `packages/protocol/src/messages.ts`). All public `@byok-sdk/*` packages move to `0.49.0` together, including the new `@byok-sdk/watch-worker` (`scripts/release/check-package-graph.mjs`, `packages/watch-worker/package.json`).
+- **Package train and wire.** Follow the [wire v9 cutover](host-upgrade-next-minor.md#wire-v9-2780) before restoring traffic. All public `@byok-sdk/*` packages move to `0.49.0` together, including the new `@byok-sdk/watch-worker` (`scripts/release/check-package-graph.mjs`, `packages/watch-worker/package.json`).
 - **Other 0.49.0 changes.** Hosts on an earlier release first apply [host-upgrade-0.48.0.md](host-upgrade-0.48.0.md). For breaking changes in `0.49.0` outside #2707, follow [host-upgrade-next-minor.md](host-upgrade-next-minor.md) and `packages/client/upgrade-manifest.json`.
 
 ## Upgrade order
@@ -182,7 +182,7 @@ Runtime version requirements are now minimums (`>= X`), replacing the pinned qua
   - Installed CLIs strictly below `minimumVersion` now fail `detect()` with `{ kind: 'refused', reason: 'version_unsupported', unsupportedVersion: { installedVersion, requiredVersion: minimumVersion } }` (`packages/client/src/runtime-detection.ts`, `packages/client/src/runtime-version-policy.ts`), attach `upgrade: { state: 'required', installedVersion?, minimumVersion, command }` (`packages/client/src/runtime/runtime-releases.ts`), and map to `runtimeUnavailable: { cause: 'version_blocked' }` (`retryable: false`, `packages/client/src/runtime-unavailable.ts`).
   - Remove handling for `upgrade.state === 'available'` and `upgrade.qualifiedVersion`; read `upgrade.minimumVersion` and `observation.unsupportedVersion`.
 - **Managed upgrades.** `upgradeRuntime` (`packages/client/src/lifecycle/runtime-installation.ts`) for managed runtimes (`claude`, `codex`, `dsh`, `opencode`) now installs npm `latest` into staging and publishes atomically only when the probed version is `>= minimumVersion`.
-- **Wire v8 projection.** Current daemons emit `HarnessInfo.versionPolicy` as `{ state: 'allow' | 'block', minimumVersion }` on `conn.hello` and presence (`packages/protocol/src/messages.ts`, `packages/core/src/presence.ts`). Read `minimumVersion` on wire v8 (`state: 'warn'` and `qualifiedVersion?` stay on the v8 decoder only for `0.45.0`–`0.48.0` peers until wire v9).
+- **Wire v9 projection (#2780).** Read the optional `HarnessInfo.versionPolicy` on `conn.hello` and presence as `{ state: 'allow' | 'block', minimumVersion }`. Remove the `warn` branch and reads of `qualifiedVersion`.
 
 ## Loopback MCP gateway and fronts (#2778, #2783)
 
@@ -232,6 +232,8 @@ These entries in `packages/client/upgrade-manifest.json` cover the changes above
 | `k8-watches` | Breaking | [Numeric watches (ADR-059)](#numeric-watches-adr-059) |
 | `bot-routine-owner-apis` | Breaking | [Threads (ADR-057)](#threads-adr-057) |
 | `k8-two-phase-connector` | Breaking | [External-effect tools and the two-phase connector (ADR-058)](#external-effect-tools-and-the-two-phase-connector-adr-058) |
+| `wire-v9` | Breaking | [Wire v9 (#2780)](host-upgrade-next-minor.md#wire-v9-2780) |
+| `cloud-postgres-wire-v9` | Breaking (`new-path-repair`) | [Wire v9 (#2780)](host-upgrade-next-minor.md#wire-v9-2780) |
 | `runtime-minimum-versions` | Breaking | [Runtime minimum versions (#2781, ADR-060)](#runtime-minimum-versions-2781-adr-060) |
 | `watch-protocol-contract` | Additive | [Numeric watches (ADR-059)](#numeric-watches-adr-059) |
 | `watch-worker-package` | Additive | [Numeric watches (ADR-059)](#numeric-watches-adr-059) |

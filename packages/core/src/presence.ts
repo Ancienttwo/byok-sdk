@@ -58,7 +58,7 @@ export interface PresenceHarnessFact {
   readonly version?: string;
   readonly authPresent?: boolean;
   readonly capabilities: PresenceRuntimeCapabilities;
-  readonly versionPolicy?: { readonly state: 'allow' | 'warn' | 'block'; readonly minimumVersion?: string; readonly qualifiedVersion?: string };
+  readonly versionPolicy?: { readonly state: 'allow' | 'block'; readonly minimumVersion: string };
 }
 
 /** Copies the defined boolean flags named by `keys`; a stored row holds no other keys. */
@@ -70,7 +70,7 @@ function definedFlags<T extends object, K extends keyof T>(source: T, keys: read
 
 /** A frozen copy of one runtime fact holding only the known fields; every presence store returns this. */
 export function freezePresenceHarnessFact(runtime: PresenceHarnessFact): PresenceHarnessFact {
-  const capabilities = runtime.capabilities;
+  const { capabilities, versionPolicy } = runtime;
   return Object.freeze({
     id: runtime.id,
     ...(runtime.version === undefined ? {} : { version: runtime.version }),
@@ -86,7 +86,9 @@ export function freezePresenceHarnessFact(runtime: PresenceHarnessFact): Presenc
         isolation: Object.freeze(definedFlags(capabilities.isolation, ['userInstructions', 'userOutputStyle', 'userMemory', 'userSkills', 'userHookContext', 'userMcpServers', 'sessionPersistence'])),
       }),
     }),
-    ...(runtime.versionPolicy === undefined ? {} : { versionPolicy: Object.freeze({ ...runtime.versionPolicy }) }),
+    ...(versionPolicy === undefined ? {} : {
+      versionPolicy: Object.freeze({ state: versionPolicy.state, minimumVersion: versionPolicy.minimumVersion }),
+    }),
   });
 }
 

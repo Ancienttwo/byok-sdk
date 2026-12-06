@@ -428,16 +428,19 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
   const before = parse(beforeText), after = parse(afterText);
   if (path.startsWith('examples/') && (before.private !== true || after.private !== true)) throw new Error('Example workspaces must stay private');
   if (path === 'packages/protocol/package.json') {
-    // Check the baseline pin before generic dependency updates can normalize it.
-    const alias = 'byok-protocol-v8-baseline';
-    const tarball = 'https://registry.npmjs.org/@byok-sdk/protocol/-/protocol-0.45.0.tgz';
-    const previous = before.devDependencies?.[alias];
-    const current = after.devDependencies?.[alias];
-    if (previous !== current) {
-      if (previous !== undefined || current !== tarball) {
-        throw new Error('Reviewed CI mapping required: #2443 admits only the exact published v8 decoder pin');
+    // Keep the released decoder pins outside generic dependency version normalization.
+    const oracle = 'byok-protocol-previous';
+    const baseline = 'byok-protocol-v8-baseline';
+    const beforeDev = before.devDependencies ?? {};
+    const afterDev = after.devDependencies ?? {};
+    if (beforeDev[oracle] !== afterDev[oracle] || beforeDev[baseline] !== afterDev[baseline]) {
+      const tarball = version => `https://registry.npmjs.org/@byok-sdk/protocol/-/protocol-${version}.tgz`;
+      if (beforeDev[oracle] !== tarball('0.44.1') || beforeDev[baseline] !== tarball('0.45.0')
+        || afterDev[oracle] !== tarball('0.48.0') || Object.hasOwn(afterDev, baseline)) {
+        throw new Error('Reviewed CI mapping required: #2780 admits only the exact published v8 rejection oracle cutover');
       }
-      delete after.devDependencies[alias];
+      afterDev[oracle] = beforeDev[oracle];
+      afterDev[baseline] = beforeDev[baseline];
       qualify.push('packages/protocol');
     }
   }

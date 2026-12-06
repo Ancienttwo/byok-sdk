@@ -4697,7 +4697,7 @@ to 16 MiB per file and 64 MiB cumulatively per task. Reads use 64 KiB chunks and
 check both initial stat and actual growth; no upload/event is emitted after
 cancellation. Strict Agent egress remains its own authority.
 
-Wire v8 uses one executor inventory and one explicit `harness` lane. A device
+Wire v8 introduced one executor inventory and one explicit `harness` lane. A device
 announces the executors its scan finds available. Each inventory entry names
 the supported selection modes and whether it accepts an explicit effort. The
 daemon sends a new hello when the scan changes. The cloud checks explicit
@@ -4707,8 +4707,10 @@ daemon picks an advertised executor that accepts device defaults.
 The first claim binds the actual executor to the original offer and the
 device's inventory. It records `claimedExecutor.id` once. After claim, a
 terminal echoes that identity. Hosts choose the device and the target. The
-[wire v8 Host checklist](releases/host-upgrade-0.45.0.md#wire-v8-and-the-provider-store-cutover)
-covers draining and rebuilding the stores.
+[wire v9 Host checklist](releases/host-upgrade-next-minor.md#wire-v9-2780)
+covers draining and rebuilding the stores. Wire v9 projects an optional
+version policy with an `allow` or `block` state and a required `minimumVersion`
+when present.
 
 ### Terminal boundary acceptance follow-up (#163 / #167)
 

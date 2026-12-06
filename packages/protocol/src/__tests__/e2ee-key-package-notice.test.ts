@@ -1,6 +1,7 @@
 /** The E2EE key package notice (#654 E2c-3): its payload, its envelope fields and its gate. */
 import { describe, expect, it } from 'vitest';
 import {
+  PROTOCOL_VERSION,
   E2EE_SCOPE_ID_MAX_LENGTH,
   E2eeKeyPackageAvailablePayloadSchema,
   EnvelopeSchema,
@@ -16,7 +17,7 @@ import {
 
 const TYPE = 'e2ee.key_package.available';
 const envelopeBase = {
-  v: 8,
+  v: PROTOCOL_VERSION,
   id: '20000000-0000-4000-8000-0000000000e2',
   ts: '2026-10-24T00:00:00.000Z',
   type: TYPE,

@@ -3086,10 +3086,8 @@ export declare const PresencePublishRequestSchema: z.ZodObject<{
             state: z.ZodEnum<{
                 allow: "allow";
                 block: "block";
-                warn: "warn";
             }>;
-            minimumVersion: z.ZodOptional<z.ZodString>;
-            qualifiedVersion: z.ZodOptional<z.ZodString>;
+            minimumVersion: z.ZodString;
         }, z.core.$strip>>;
     }, z.core.$strip>>>;
     runtimeUnavailable: z.ZodOptional<z.ZodArray<z.ZodObject<{
@@ -4304,10 +4302,8 @@ export declare const RuntimeVersionPolicyProjectionSchema: z.ZodObject<{
     state: z.ZodEnum<{
         allow: "allow";
         block: "block";
-        warn: "warn";
     }>;
-    minimumVersion: z.ZodOptional<z.ZodString>;
-    qualifiedVersion: z.ZodOptional<z.ZodString>;
+    minimumVersion: z.ZodString;
 }, z.core.$strip>;
 export type RuntimeVersionPolicyProjection = z.infer<typeof RuntimeVersionPolicyProjectionSchema>;
 export declare const HarnessIdSchema: z.ZodString;
@@ -4372,10 +4368,8 @@ export declare const HarnessInfoSchema: z.ZodObject<{
         state: z.ZodEnum<{
             allow: "allow";
             block: "block";
-            warn: "warn";
         }>;
-        minimumVersion: z.ZodOptional<z.ZodString>;
-        qualifiedVersion: z.ZodOptional<z.ZodString>;
+        minimumVersion: z.ZodString;
     }, z.core.$strip>>;
 }, z.core.$strip>;
 export type HarnessInfo = z.infer<typeof HarnessInfoSchema>;
@@ -4424,10 +4418,8 @@ export declare const HarnessInventorySchema: z.ZodArray<z.ZodObject<{
         state: z.ZodEnum<{
             allow: "allow";
             block: "block";
-            warn: "warn";
         }>;
-        minimumVersion: z.ZodOptional<z.ZodString>;
-        qualifiedVersion: z.ZodOptional<z.ZodString>;
+        minimumVersion: z.ZodString;
     }, z.core.$strip>>;
 }, z.core.$strip>>;
 // support
@@ -4521,10 +4513,8 @@ export declare const ConnHelloPayloadSchema: z.ZodObject<{
             state: z.ZodEnum<{
                 allow: "allow";
                 block: "block";
-                warn: "warn";
             }>;
-            minimumVersion: z.ZodOptional<z.ZodString>;
-            qualifiedVersion: z.ZodOptional<z.ZodString>;
+            minimumVersion: z.ZodString;
         }, z.core.$strip>>;
     }, z.core.$strip>>;
     runtimeUnavailable: z.ZodOptional<z.ZodArray<z.ZodObject<{
@@ -8151,7 +8141,7 @@ export declare const TerminalProjectionSelectionSchema: z.ZodDiscriminatedUnion<
 export type TerminalProjectionSelection = z.infer<typeof TerminalProjectionSelectionSchema>;
 // ==== @byok-sdk/protocol dist/version.d.ts ====
 export declare const MAILBOX_READ_AHEAD_MAX_SEQS = 4096;
-export declare const PROTOCOL_VERSION = 8;
+export declare const PROTOCOL_VERSION = 9;
 export declare const AGENT_HOME_READERS_CAPABILITY: 'agent-home-readers';
 export declare const CAPABILITY_FLAGS: readonly ['toolset-selection', "extended-toolset-selection", 'agent-home-contract', "agent-home-readers", "agent-egress-policy", "agent-egress-reliable-ack", "agent-message-egress", "agent-egress-fresh-session", "agent-content-workspace-read", "agent-content-transcript-read", "agent-content-artifact-read", "agent-home-projection", "agent-home-projection-host-revision", "agent-input-preparation-v9", "host-mcp-task-context", "provider-provisioning.v1", "agent-memory-intent.v1", "agent-memory-selection", "agent-memory-read-if-admitted", "agent-memory-read-write-if-admitted", "agent-memory-commit-on-success", "native-sessions", "sealed-payload-v1", "sealed-payload-v2", "input-images", "harness-service-tier", "skill-selection"];
 export type CapabilityFlag = (typeof CAPABILITY_FLAGS)[number];
