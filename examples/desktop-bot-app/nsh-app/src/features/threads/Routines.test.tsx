@@ -67,7 +67,8 @@ describe("Threads › Routines, Library › Activity › Suggested and Edit Bot'
     await app.waitFor(row);
     expect(app.shows("id:threads-routines >> text:Routines")).toBe(true);
     expect(app.shows(`${row} >> text:Summarise the news`)).toBe(true);
-    expect(app.shows(`${row} >> text:/^Mon & Wed at 9:00 AM \\(UTC\\) · Next run /`)).toBe(true);
+    expect(app.shows(`${row} >> text:Mon & Wed at 9:00 AM (UTC)`)).toBe(true);
+    expect(app.accessibility(`${row}-open`)?.label).toMatch(/^Summarise the news, Mon & Wed at 9:00 AM \(UTC\), Next run /);
     expect(app.accessibility(`${row}-active`)?.checked).toBe("true");
     expect(app.accessibility(`${row}-active`)?.label).toBe("Run “Summarise the news”");
 

@@ -935,7 +935,7 @@
   "resources.title": "資料夾和檔案",
   "resources.unavailable": "無法讀取資料夾和檔案：{error}",
   "resources.unlink": "取消連結",
-  "resources.unsupported": "只有 Pi 模型能使用資料夾和檔案。請先在「編輯 Bot」中選一個 Pi 模型。",
+  "resources.unsupported": "只有 Pi 模型能使用資料夾和檔案。請先在「資料 › Agent」中選一個 Pi 模型。",
   "rooms.announcement": "公告",
   "rooms.archive": "封存群組",
   "rooms.composerHint": "%{to} %{send} 傳送，%{newline} 換行。",
@@ -1294,5 +1294,7 @@
   "routines.runLabel": "執行「%{title}」",
   "routines.more": "「%{title}」的更多操作",
   "resources.afterCreate": "建立 Bot 後即可連結資料夾和新增檔案。",
-  "resources.loading": "正在讀取資料夾和檔案…"
+  "resources.loading": "正在讀取資料夾和檔案…",
+  "routines.schedule.weekdays": "平日 %{time}",
+  "routines.schedule.weekends": "週末 %{time}"
 }

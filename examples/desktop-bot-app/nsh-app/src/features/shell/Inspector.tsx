@@ -373,7 +373,7 @@ function LibraryTab(props: { bot: BotView }) {
           </View>
         </If>
         <Tabs value={libraryView()} onValueChange={(value) => showLibraryView(value as LibraryView)} class="items-center pt-2">
-          <TabsList testID="inspector-library-views" accessibilityLabel={t("shell.tab.library")}>
+          <TabsList testID="inspector-library-views" accessibilityLabel={t("shell.tab.library")} class="w-56">
             <TabsTrigger testID="inspector-library-view-activity" value="activity">
               {t("library.activity")}
             </TabsTrigger>

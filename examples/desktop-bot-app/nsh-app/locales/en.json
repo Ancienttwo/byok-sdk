@@ -935,7 +935,7 @@
   "resources.title": "Folders and files",
   "resources.unavailable": "Couldn't load folders and files: {error}",
   "resources.unlink": "Unlink",
-  "resources.unsupported": "Only a Pi model can use folders and files. Pick one in Edit Bot to add them.",
+  "resources.unsupported": "Only a Pi model can use folders and files. Pick one under Profile › Agent to add them.",
   "rooms.announcement": "Announcement",
   "rooms.archive": "Archive Room",
   "rooms.composerHint": "%{to} %{send} to send, %{newline} for a new line.",
@@ -1294,5 +1294,7 @@
   "routines.runLabel": "Run “%{title}”",
   "routines.more": "More for “%{title}”",
   "resources.afterCreate": "Link folders and add files once the Bot is created.",
-  "resources.loading": "Loading folders and files…"
+  "resources.loading": "Loading folders and files…",
+  "routines.schedule.weekdays": "Weekdays at %{time}",
+  "routines.schedule.weekends": "Weekends at %{time}"
 }

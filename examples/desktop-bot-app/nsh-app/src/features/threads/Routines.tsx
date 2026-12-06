@@ -30,7 +30,7 @@ import {
 
 /**
  * The Threads tab's Routines (DESIGN.md §23, #2713, ADR-057 D8), on top as the Grok app lists a Bot's routines: one
- * card, a row per open routine with its schedule and next run. A row opens the routine's thread; its switch pauses and
+ * card, a row per open routine with its schedule (its next run in the row's label). A row opens the routine's thread; its switch pauses and
  * resumes the runs; ⋯ › End stops them for good after the native alert confirms it. The Bot creates and edits its
  * routines itself, so nothing here adds one. An empty list is one muted line.
  */
@@ -126,7 +126,7 @@ function RoutineRow(props: { routine: RoutineView }) {
           </ItemMedia>
           <ItemContent class="gap-0.5">
             <ItemTitle>{props.routine.title}</ItemTitle>
-            <ItemDescription class="line-clamp-1 text-xs">{schedule() === "" ? next() : `${schedule()} · ${next()}`}</ItemDescription>
+            <ItemDescription class="line-clamp-1 text-xs">{paused() ? `${schedule()} · ${next()}` : schedule()}</ItemDescription>
           </ItemContent>
         </Item>
         <Switch

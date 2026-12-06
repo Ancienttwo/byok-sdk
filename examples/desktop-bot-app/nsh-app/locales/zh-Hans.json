@@ -935,7 +935,7 @@
   "resources.title": "文件夹和文件",
   "resources.unavailable": "无法读取文件夹和文件：{error}",
   "resources.unlink": "取消关联",
-  "resources.unsupported": "只有 Pi 模型能使用文件夹和文件。请先在“编辑 Bot”中选一个 Pi 模型。",
+  "resources.unsupported": "只有 Pi 模型能使用文件夹和文件。请先在“资料 › Agent”中选一个 Pi 模型。",
   "rooms.announcement": "公告",
   "rooms.archive": "归档群组",
   "rooms.composerHint": "%{to} %{send} 发送，%{newline} 换行。",
@@ -1294,5 +1294,7 @@
   "routines.runLabel": "运行「%{title}」",
   "routines.more": "「%{title}」的更多操作",
   "resources.afterCreate": "创建 Bot 后即可关联文件夹和添加文件。",
-  "resources.loading": "正在读取文件夹和文件…"
+  "resources.loading": "正在读取文件夹和文件…",
+  "routines.schedule.weekdays": "工作日 %{time}",
+  "routines.schedule.weekends": "周末 %{time}"
 }
