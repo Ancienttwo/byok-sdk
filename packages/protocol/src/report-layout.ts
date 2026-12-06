@@ -364,10 +364,11 @@ export function validateReportLayout(input: unknown, hooks: ReportValidationHook
     }
   }
   for (const [i, element] of spec.elements.entries()) {
-    if (!("visibleWhen" in element) || element.visibleWhen === undefined) continue;
-    const values = filters.get(element.visibleWhen.filter);
+    const condition = visibleWhenOf(element);
+    if (condition === undefined) continue;
+    const values = filters.get(condition.filter);
     if (values === undefined) return invalid(`elements[${i}].visibleWhen.filter`, "visible_when_unknown_filter");
-    for (const [k, value] of element.visibleWhen.in.entries())
+    for (const [k, value] of condition.in.entries())
       if (!values.has(value)) return invalid(`elements[${i}].visibleWhen.in[${k}]`, "visible_when_unknown_value");
   }
   if (bar !== undefined) {
@@ -464,6 +465,10 @@ function reportTexts(spec: ReportLayoutSpec): ReportText[] {
   return out;
 }
 
+/** An element's `visibleWhen`; the root, a tab panel and the filter bar have none. */
+const visibleWhenOf = (element: ReportLayoutElement): ReportVisibleWhen | undefined =>
+  (element as { readonly visibleWhen?: ReportVisibleWhen }).visibleWhen;
+
 /** A value for each filter of the report: the filter id to one of its option values. */
 export type ReportFilterSelection = Readonly<Record<string, string>>;
 
@@ -495,7 +500,7 @@ export function visibleReportElements(spec: ReportLayoutSpec, selection: ReportF
   const visit = (id: string) => {
     const element = byId.get(id);
     if (element === undefined || shown.has(id)) return;
-    const condition = "visibleWhen" in element ? element.visibleWhen : undefined;
+    const condition = visibleWhenOf(element);
     if (condition !== undefined && !condition.in.includes(selection[condition.filter] ?? "")) return;
     shown.add(id);
     if ("children" in element) element.children.forEach(visit);
