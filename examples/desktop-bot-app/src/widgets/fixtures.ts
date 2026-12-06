@@ -469,6 +469,40 @@ export const LIVE_UPDATES: readonly AcceptedFixture[] = [
 
 const gappedYears = { ...fiveYears, periods: [{ periodEnd: '2021-12-31', revenue: 36120000000, parentNetIncome: null }] };
 
+/** Headline figures of HBLH on the last close (ADR-056 D15). */
+export const kpis = {
+  asOf: END,
+  currency: 'HKD',
+  unit: 'hundred_million',
+  items: [
+    { id: 'close', label: 'Last close', kind: 'per_share', value: 41.85, change: { value: 1.23, unit: 'percent', vs: 'Previous close' } },
+    { id: 'market_cap', label: 'Market cap', kind: 'amount', value: 1245.6, change: { value: -12.4, unit: 'abs', vs: '2026-10-31' } },
+    { id: 'pe_ttm', label: 'P/E (TTM)', kind: 'ratio', value: 14.2 },
+    { id: 'dividend_yield', label: 'Dividend yield', kind: 'percent', value: 4.6, change: { value: 0.3, unit: 'pp', vs: 'FY2024' } },
+    { id: 'roe', label: 'ROE', kind: 'percent', value: null },
+  ],
+} satisfies FinanceSnapshotMap['kpi_strip'];
+const C_KPI = call('get_quote_summary', { code: 'HBLH' }, { summary: kpis });
+
+/** DCF value per share by WACC and terminal growth, against the last close (ADR-056 D15). */
+export const sensitivity = {
+  asOf: END,
+  currency: 'HKD',
+  metric: { label: 'DCF value per share', kind: 'per_share' },
+  rows: { label: 'WACC', kind: 'percent', values: [7, 7.5, 8, 8.5, 9] },
+  columns: { label: 'Terminal growth', kind: 'percent', values: [1.5, 2, 2.5, 3] },
+  values: [
+    [51.2, 54.6, 58.7, 63.8],
+    [46.9, 49.7, 53.1, 57.2],
+    [43.2, 45.5, 48.3, 51.6],
+    [40.0, 41.9, 44.2, 46.9],
+    [37.2, 38.8, null, 42.8],
+  ],
+  base: { row: 2, column: 1 },
+  reference: { label: 'Last close', value: 41.85 },
+} satisfies FinanceSnapshotMap['valuation_sensitivity'];
+const C_SENSITIVITY = call('get_valuation', { code: 'HBLH', model: 'dcf' }, { sensitivity });
+
 const compareArgs = {
   component: 'metric_compare', props: { metrics: ['revenue', 'parent_net_income'] }, snapshotRef: at(C_COMPARE),
 } satisfies FinanceModelArgs;
@@ -479,6 +513,11 @@ const peerArgs = { component: 'peer_comparison', props: {}, snapshotRef: at(C_PE
 const tableArgs = { component: 'metric_table', props: {}, snapshotRef: at(C_TABLE) } satisfies FinanceModelArgs;
 const eventArgs = { component: 'event_timeline', props: {}, snapshotRef: at(C_ACT) } satisfies FinanceModelArgs;
 const changeArgs = { component: 'change_list', props: {}, snapshotRef: at(C_WATCH) } satisfies FinanceModelArgs;
+
+const kpiArgs = { component: 'kpi_strip', props: { title: 'HBLH at a glance', code: 'HBLH' }, snapshotRef: at(C_KPI, '/summary') } satisfies FinanceModelArgs;
+const sensitivityArgs = {
+  component: 'valuation_sensitivity', props: { title: 'DCF sensitivity', code: 'HBLH' }, snapshotRef: at(C_SENSITIVITY, '/sensitivity'),
+} satisfies FinanceModelArgs;
 
 export const CHANGE_LIST_BYTE_ARGS = { ...changeArgs, snapshotRef: at(C_WATCH, '/watchlist') } satisfies FinanceModelArgs;
 
@@ -614,6 +653,18 @@ export const ADDED: readonly AcceptedFixture[] = [
   }, 'w48'),
   // ADR-061 D5: the Bot picks the chart's indicators in props; the snapshot stays OHLCV.
   fromSnapshot('price_trend with bollinger and macd', { ...trendArgs, props: { overlay: 'boll', indicator: 'macd' } }, priceTrend, 'w49'),
+  finance('key figures', kpiArgs, C_KPI, kpis, 'ready', { id: 'w60', rev: 1 }),
+  finance('valuation sensitivity', sensitivityArgs, C_SENSITIVITY, sensitivity, 'ready', { id: 'w61', rev: 1 }),
+  fromSnapshot('two key figures without a currency', { ...kpiArgs, snapshotRef: at(C_KPI) }, {
+    asOf: END, items: [{ id: 'holders', label: 'Holders', kind: 'count', value: 18_204 }, { id: 'turnover', label: 'Turnover', kind: 'days', value: 2.4 }],
+  }, 'w62'),
+  fromSnapshot('a sensitivity grid without a base or reference', { ...sensitivityArgs, snapshotRef: at(C_SENSITIVITY) }, {
+    asOf: END,
+    metric: { label: 'Implied EV/EBITDA', kind: 'ratio' },
+    rows: { label: 'Exit multiple', kind: 'ratio', values: [8, 10] },
+    columns: { label: 'Margin', kind: 'percent', values: [18, 20, 22] },
+    values: [[6.1, 6.8, 7.4], [7.6, 8.4, 9.2]],
+  }, 'w63'),
 ];
 
 function invalidSnapshot(name: string, args: FinanceModelArgs, payload: unknown, ...pointers: string[]): RefusedFixture {
@@ -749,6 +800,26 @@ export const REFUSED: readonly RefusedFixture[] = [
   invalidSnapshot('note of 241 characters', changeArgs, {
     ...withoutSparkline, items: [{ ...withoutSparkline.items[0], note: 'x'.repeat(241) }],
   }, '/items/0/note'),
+  ...((args: FinanceModelArgs) => [
+    invalidSnapshot('one key figure', args, { ...kpis, items: [kpis.items[0]] }, '/items'),
+    invalidSnapshot('duplicate key figure id', args, { ...kpis, items: [kpis.items[0], kpis.items[0]] }, '/items/1/id'),
+    invalidSnapshot('an amount key figure without a unit', args, { ...kpis, unit: undefined }, '/unit'),
+    invalidSnapshot('a per-share key figure without a currency', args, { ...kpis, currency: undefined }, '/currency'),
+    invalidSnapshot('a pp change of a price', args, {
+      ...kpis, items: [{ ...kpis.items[0], change: { value: 1, unit: 'pp' } }, kpis.items[1]],
+    }, '/items/0/change/unit'),
+  ])({ ...kpiArgs, snapshotRef: at(C_KPI) }),
+  ...((args: FinanceModelArgs) => [
+    invalidSnapshot('a grid with a row too few', args, { ...sensitivity, values: sensitivity.values.slice(1) }, '/values'),
+    invalidSnapshot('a grid row with a cell too few', args, {
+      ...sensitivity, values: [sensitivity.values[0]!.slice(1), ...sensitivity.values.slice(1)],
+    }, '/values/0'),
+    invalidSnapshot('a base outside the grid', args, { ...sensitivity, base: { row: 5, column: 0 } }, '/base/row'),
+    invalidSnapshot('a repeated axis value', args, {
+      ...sensitivity, columns: { ...sensitivity.columns, values: [1.5, 1.5, 2.5, 3] },
+    }, '/columns/values/1'),
+    invalidSnapshot('an amount axis', args, { ...sensitivity, rows: { ...sensitivity.rows, kind: 'amount' } }, '/rows/kind'),
+  ])({ ...sensitivityArgs, snapshotRef: at(C_SENSITIVITY) }),
 ];
 
 const newPriceChart: ModelArgs = { component: 'price_chart', props: { title: 'Daily close', code: 'HBLH' }, snapshotRef: at(C_BARS_SERIES, '/series') };

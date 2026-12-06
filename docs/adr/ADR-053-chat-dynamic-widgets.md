@@ -300,7 +300,7 @@ interface Metric { id: MetricId; label: string; kind: MetricKind }   // label 1.
 type ReportKind = 'income_statement' | 'balance_sheet' | 'cash_flow' | 'ratios';
 interface Period { periodEnd: ISODate; periodType: 'FY' | 'H1' }
 interface Company { code: string; name: string; currency?: CurrencyCode }   // code、name ≤120；code 在一个快照内唯一
-type FinanceComponent = keyof FinanceSnapshotMap;   // 11 个：metric_compare … change_list
+type FinanceComponent = keyof FinanceSnapshotMap;   // 13 个：metric_compare … change_list、kpi_strip、valuation_sensitivity（后两个见 ADR-056 D15）
 
 // props 中不得出现任何 number（D5、§3），也没有 asOf（Q14）
 interface FinanceCommon { title?: string; code?: string; size?: Size; layout?: Layout }
@@ -319,7 +319,10 @@ interface FinanceSnapshotMap {
   metric_table:    { asOf: ISODate; unit?: AmountUnit; metrics: Metric[]; companies: Company[]; cells: Record<MetricId, Record<string, { value: number; asOf: ISODate } | null>> };
   event_timeline:  { asOf: ISODate; events: { date: ISODate; type: 'dividend' | 'buyback' | 'split' | 'consolidation' | 'bonus' | 'rights' | 'placing' | 'announcement' | 'other'; title: string; terms?: string; link?: LinkValue }[] };
   change_list:     { asOf: ISODate; items: { code: string; name: string; changePercent: number | null; series: number[]; note: string }[] };
+  kpi_strip:       { asOf: ISODate; currency?: CurrencyCode; unit?: AmountUnit; items: { id: MetricId; label: string; kind: MetricKind; value: number | null; change?: { value: number | null; unit: 'percent' | 'pp' | 'abs'; vs?: string } }[] };
+  valuation_sensitivity: { asOf: ISODate; currency?: CurrencyCode; unit?: AmountUnit; metric: { label: string; kind: MetricKind }; rows: SensitivityAxis; columns: SensitivityAxis; values: (number | null)[][]; base?: { row: number; column: number }; reference?: { label: string; value: number } };
 }
+interface SensitivityAxis { label: string; kind: Exclude<MetricKind, 'amount'>; values: number[] }   // values 2..9，不重复
 ```
 
 快照的固定成员对象保持封闭，多余的键报 `SNAPSHOT_INVALID`。数据工具直接返回快照形状，Host 在 D5 解析规则 4 中检查下表的对齐、引用与上限，失败报 `SNAPSHOT_INVALID`，通过后原样复制（O4）。指标和公司映射的键须由同一快照的 `metrics` 或 `companies` 声明，并完全覆盖对应列表。数据工具用 `null` 表示没有值的单元格，保留该单元格的键。这样渲染器能区分显式缺值与缺失的映射。
@@ -351,6 +354,8 @@ interface FinanceSnapshotMap {
 | `metric_table` | `cells` 的键恰好覆盖指标 id，每个内层的键恰好覆盖全部公司代码 | 单元格可为 null | 按 `kind`，涉币指标按公司显示币种 | `metrics` 1..50，`companies` 1..7（表格 8 列减去指标列） |
 | `event_timeline` | `events` 按日期递减，最新在前；合股用 `consolidation`，公告用 `announcement`，来源未分类用 `other` | `link`、`terms` 可缺省 | — | `events` 0..50，空为 `empty`；卡片显示前 3 条（Q18） |
 | `change_list` | `series: []` 表示没有走势，渲染器省略该行 sparkline | `changePercent` 可为 null，显示为空 | `changePercent` 为百分数；`series` 为价格水平 | `items` 0..50，空为 `empty`；每条 `series` 为 0 或 2..250 点 |
+| `kpi_strip` | `items[].id` 不重复；`change.unit` 为 `pp` 时该项须为 `percent` | `value`、`change.value` 可为 null，显示为空；`change` 可缺省 | 按 `kind`；有 `amount` 时 `unit` 必填，有 `amount` 或 `per_share` 时 `currency` 必填；`change` 为 `percent`（百分数）、`pp`（百分点）或 `abs`（与该项同 `kind` 的差值） | `items` 2..6 |
+| `valuation_sensitivity` | `values` 行数等于 `rows.values` 个数，每行格数等于 `columns.values` 个数；`base` 须落在网格内；两轴的值各不重复 | 单元格可为 null，显示为空；`base`、`reference` 可缺省 | 单元格按 `metric.kind`（`amount` 时 `unit` 必填，涉币时 `currency` 必填）；轴按各自 `kind`，不可为 `amount`；`reference` 与单元格同 `kind` | 每轴 2..9 个值 |
 
 - **每条序列最多 250 点**（D6）：`price_chart.points`、`price_trend.bars` 及与其对齐的均线、`relative_trend.dates` 及与其对齐的每条 `values`、`financial_trend.periods`、每个 `change_list.items[].series`。
 - **每张图的序列数**（D6）：`relative_trend` 可同图展示 5 个主体与 1 个基准，共 6 条。`price_trend` 的收盘线加均线、`peer_comparison.companies` 仍至多 5 条。`change_list` 每行至多一条 sparkline，总量受 `items` 50 与条目 64 KiB 约束，条目超限报 `WIDGET_TOO_LARGE`。超过图表条数上限时，数据工具按比较范围选择同图展示的序列。
@@ -580,3 +585,7 @@ O1–O4 已由 Owner 于 2026-11-27 裁定（[决议记录](https://github.com/A
 
 - D6（O10）：失败码只有一种格式，即 L1 的块失败格式 `/^[A-Z][A-Z0-9_]{2,63}$/`。D6 表中的十个码改为大写（`widget_invalid` → `WIDGET_INVALID`，`snapshot_ref_unavailable` → `SNAPSHOT_REF_UNAVAILABLE`，其余同理），本 ADR 各节对这些码的引用一并改为大写。写入研报块尝试时不做大小写映射。代码（`src/widgets/types.ts` 的 `WidgetErrorCode` 及其全部用处与 fixture）已在 ADR-056 的 Host 切片中一次改完。
 - D7.2、D7.3、D7.4（O7）：缺失值显示为空，读屏读作「无数值」，取代原来的 `—`。widget 卡片与研报一致。渲染与测试（`nsh-app/src/features/conversation/widgets/data.ts:34`、`nsh-app/src/features/conversation/finance/format.ts:25`、`nsh-app/src/features/conversation/finance/data.ts:17` 及其测试）在 ADR-056 的 nsh-app 切片中修改。
+
+## 修订（2026-12-06，[#2798](https://github.com/Ancienttwo/byok-sdk/issues/2798) 两个 finance 组件）
+
+- D7.4：finance 目录从 11 个增加到 13 个，新增 `kpi_strip` 与 `valuation_sensitivity`。快照、校验规则与上限见上方 D7.4 的类型与表，取舍见 ADR-056 D15。两者的 props 都是 `FinanceCommon`；状态只有 `ready`（单元格为 null 不使条目 `degraded`，与 `metric_table` 相同）。
