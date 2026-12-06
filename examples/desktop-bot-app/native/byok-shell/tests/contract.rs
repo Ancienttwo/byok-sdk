@@ -12,15 +12,16 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
 
     assert_eq!(contract.schema_version, EXPECTED_SCHEMA_VERSION);
     assert_eq!(contract.bridge_version, EXPECTED_BRIDGE_VERSION);
-    assert_eq!(contract.bridge_version, 20);
+    assert_eq!(contract.bridge_version, 21);
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.loginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.setLoginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.pickFile"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.pickFolder"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.openMemory"));
+    assert!(!HANDLED_MAIN_METHODS.contains(&"shell.saveFile"));
     let mut expected_main_methods: Vec<&str> = vec!["settings.loginItem", "settings.setLoginItem"];
     expected_main_methods.extend_from_slice(HANDLED_MAIN_METHODS);
-    expected_main_methods.extend_from_slice(&["shell.pickFile", "shell.pickFolder", "shell.openMemory"]);
+    expected_main_methods.extend_from_slice(&["shell.pickFile", "shell.pickFolder", "shell.openMemory", "shell.saveFile"]);
     assert_eq!(
         expected_main_methods.as_slice(),
         contract

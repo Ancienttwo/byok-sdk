@@ -51,6 +51,8 @@ Measured from the widget MCP server's own `tools/list` response line after `init
 | `compose_report` | 5,232 | 4,740 | 435 | 5,756 |
 | Whole response line | 25,001 | | | |
 
+2026-12-06 (#2798, ADR-056 D16): the report filter (`filter_bar`, `visibleWhen`) and its steer in the description grow `compose_report` to 7,210 entry bytes (`inputSchema` 6,209 with `visibleWhen` as one `$defs` entry; `description` 944), so its budget is now 7,931. `render_widget` with the two new finance components (D15) measures 21,669, inside its budget.
+
 The budgets follow the api-surface rule (ADR-056 D2). `scripts/report-checks/report-checks.test.ts` measures the live server on every `bun run test` and fails if an entry passes its budget; `TOOL_ENTRY_BUDGET_BYTES` in `tools-list.ts` is the one place the numbers live.
 
 ## 5. Dry run with a scripted engine

@@ -101,14 +101,15 @@ export function TabsTrigger(props: TabsTriggerProps) {
       onPress={() => tabs.select(props.value)}
       class={cn(
         "flex-row items-center justify-center gap-1.5 rounded-md px-2 disabled:opacity-50",
-        variant() === "chips" ? "h-8 gap-1 px-2 hover:bg-accent" : variant() === "line" ? "h-full px-2" : "h-full flex-1",
+        variant() === "chips" ? "h-8 gap-1 px-2 hover:bg-accent" : variant() === "line" ? "h-full px-2" : "h-full flex-auto",
         motion.color,
         focusRing,
         props.class,
       )}
     >
       <Foreground.Provider value={color()}>
-        {renderContent(props.children, cn("min-w-0 shrink text-sm font-medium line-clamp-1", color()))}
+        {/* A function, so the label's color follows the selection. */}
+        {() => renderContent(props.children, cn("min-w-0 shrink text-sm font-medium line-clamp-1", color()))}
       </Foreground.Provider>
     </BaseTab>
   );

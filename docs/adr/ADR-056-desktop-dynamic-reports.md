@@ -279,6 +279,24 @@ AiphaBee D8（L1 由 byok-sdk 发布）已按 D2 落地；`REPORT_LIMITS` 已随
 - **数字证据**（D3 的默认证据）：`kpi_strip` 的每个值与变化（`pp` 变化记为普通数，所以叙述不能把 0.3 个百分点写成 0.3%）；`valuation_sensitivity` 的每个单元格、两轴的值与 `reference`。它们都是卡片显示的数。标的代码只取 `props.code`。
 - **高度**（ADR-053 D2）：`kpi_strip` 主体 `h-72`（至多两行、每行至多三项），`valuation_sensitivity` 主体 `h-72`。
 
+### D16. 筛选条与 `visibleWhen`（[#2798](https://github.com/Ancienttwo/byok-sdk/issues/2798)，2026-12-06）
+
+筛选是 **L1 节点**，不是块种类：它只决定布局里哪些元素显示，不碰块里的数据，所以属于布局语言（D2）。
+
+- **`filter_bar`** 是叶节点，`props.filters` 1..3 个筛选，每个 `{ id, label, options (2..8 个 { value, label }), defaultValue }`。一份研报至多一个筛选条，且必须是 `report_root` 的直接子节点（`filter_bar_placement`、`multiple_filter_bar`）。筛选 id 与选项值是小写标识符，同一筛选条内 id 不重复、同一筛选内值不重复，默认值必须是其中一个选项（`duplicate_filter_id`、`duplicate_filter_value`、`default_filter_value_missing`）。
+- **`visibleWhen: { filter, in }`** 可加在除 `report_root`、`tab_panel` 与 `filter_bar` 之外的每个元素上：只在该筛选取 `in` 中的值时显示。它必须指向已有的筛选与选项（`visible_when_unknown_filter`、`visible_when_unknown_value`）。根、标签页面板与筛选条本身总是显示：隐藏根或筛选条会让读者无路可回，隐藏面板会让 `tabs` 的选中项落空。
+- **一条可见性规则**：L1 导出 `visibleReportElements(spec, selection)`（元素自身条件成立且父元素显示才显示）与 `defaultReportFilterSelection(spec)`。校验器与每个渲染器都只用这一份规则。校验时穷举全部取值组合（至多 8³ = 512 种），任何组合下显示的容器都必须还有显示的子元素（`filter_empty_container`），所以读者永远不会看到空的章节、网格或标签页。
+- **只在读者一侧**：筛选值不回传 Host，也不写进 payload；隐藏的元素仍保留它的块，Data 标签页与 CSV 照旧列出全部块。桌面版把每个筛选的取值和标签页选择一样记在打开的文档上，移到 Sheet 或检查器时保留；值不再是选项时回到默认值。
+- **呈现**（DESIGN.md §22）：至多 3 个选项的筛选是一组 outline Toggle，更多选项是 Select。筛选标签与选项文字和标题一样进入 D3 的文本检查：禁词、无 HTML，数字以全部块的数值与期间数为证据。
+
+### D17. CSV 导出（[#2798](https://github.com/Ancienttwo/byok-sdk/issues/2798)，2026-12-06）
+
+- **内容就是 Data 标签页**：按研报的块顺序，每张 Data 表一段（标题行、表头、各行，段间空行）；没有表的块（失败、不可用、需要升级）一行写明原因。不另建导出模型：表由 `blockTables` 生成，与 Data 标签页同源。
+- **数字是数**：只显示一个数值的单元格在 `DataCell.value` 里带着未缩放的原值（金额按货币的「一」计，1,245.6 亿写 124560000000；百分比写百分数），CSV 写这个值，表格软件可以直接计算；变化、带限定语的单元格（如「基准情形」）与其他文字写 Data 标签页显示的文字。
+- **格式**：RFC 4180 引号、CRLF、UTF-8 带 BOM（Excel 才按 UTF-8 打开）。模型或数据工具写的文字若以 `= + - @`、制表符或回车开头，前面加单引号，打开文件不会执行公式（OWASP CSV 注入）。
+- **保存**：NSH 的 JS 侧没有保存对话框，所以 bridge 增加 `shell.saveFile({ name, text })`（bridge 21）：由壳层弹出系统保存对话框（只允许 `.csv`），写入用户选的路径并返回 `{ path }`，取消返回 `null`。文件名取自研报标题（去掉文件系统拒绝的字符，至多 80 字）；壳层再校验一次：单纯文件名、至多 120 字、`.csv` 结尾、正文至多 8 MiB。路径只来自对话框，JS 侧不能指定目录。
+- **打印导出**仍不在范围内（§4）。
+
 ## 3. 对下游的约束
 
 | 约束 | 保护的不变量 | 下游怎么在约束内做同一件事 |
@@ -293,8 +311,8 @@ AiphaBee D8（L1 由 byok-sdk 发布）已按 D2 落地；`REPORT_LIMITS` 已随
 
 ## 4. 不在本 ADR 内
 
-- `patch_report` 与通用 RFC 6902 补丁（AiphaBee Phase 2）；`filter_bar`、`visibleWhen`；CSV 与打印导出。（`kpi_strip`、`valuation_sensitivity` 已由 D15 交付。）
-- 流式输出与客户端联动筛选。
+- `patch_report` 与通用 RFC 6902 补丁（AiphaBee Phase 2）；打印导出。（`kpi_strip`、`valuation_sensitivity` 已由 D15 交付，`filter_bar`、`visibleWhen` 由 D16，CSV 由 D17。）
+- 流式输出；筛选改变块内数据的联动（D16 的筛选只决定元素显示与否）。
 - AiphaBee 定制版的扩展点实现、其 `LOCAL_BOT_MIN_AGENT_BUILD`、其 spec §9.15 #4 修订。
 - 研报的跨 Turn 引用与跨 Bot 引用。
 - ADR-053 回复 `MarkdownView` 默认选项的问题（ADR-053 §4 已列出）。
