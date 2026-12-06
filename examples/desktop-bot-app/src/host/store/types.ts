@@ -165,7 +165,7 @@ export interface ReportItemCopy {
 /** What a composition hands the store once the report has its id. */
 export interface StagedReport {
   readonly payload: ReportPayload;
-  /** The short subject codes of the report's envelope summary, chosen when it was composed. */
+  /** The short subject codes of the report's envelope summary. */
   readonly subjects: readonly string[];
   readonly items: readonly ReportItemCopy[];
 }
@@ -179,14 +179,15 @@ export interface ReportRecord extends StagedReport {
   readonly turnId: string;
   /** The anchor base of its Turn, as for a widget (ADR-053 D2). */
   readonly anchor: number;
-  /** 1 when accepted, one more for each accepted single-block retry. */
+  /** 1 when composed, one more for each accepted patch or single-block retry. */
   readonly rev: number;
 }
 
 /** What `thread.report` answers (ADR-056 D7): the L1 payload and the copies that its ready attempts pin. */
 export type ReportRead = Pick<ReportRecord, 'rev' | 'payload' | 'items'>;
+export type ReportWriteResult = Pick<ReportRecord, 'id' | 'rev'>;
 
-/** The K8 facts of one call of the widget toolset (`render_widget`, `compose_report`). Both functions are synchronous, so no other commit of this process lands between them and the write. */
+/** The K8 facts of a widget toolset call. Both functions are synchronous. */
 export interface WidgetCaller {
   /**
    * The Turn that the calling task runs, or `undefined` once K8 committed a cancel or an end, or for a room seat Turn,

@@ -2870,8 +2870,8 @@
   "@byok-sdk/protocol/report-layout": {
     "kind": "exports",
     "policy": {
-      "purpose": "Report layout layer (dynamic_report.v1): spec, limits, validator, retry, envelope",
-      "budgetBytes": 23334,
+      "purpose": "Report layout layer (dynamic_report.v1): spec, limits, validator, patches, retry, envelope",
+      "budgetBytes": 28758,
       "zod": true,
       "codegen": true,
       "nodeBuiltins": {
@@ -2926,7 +2926,7 @@
     "kind": "exports",
     "policy": {
       "purpose": "Test-only golden fixtures for dynamic_report.v1 (report-layout); never imported by runtime code",
-      "budgetBytes": 21579,
+      "budgetBytes": 28220,
       "zod": false,
       "codegen": false,
       "nodeBuiltins": {

@@ -590,6 +590,7 @@
 //   REPORT_ERROR_CODES -> dist/report-layout.d.ts
 //   REPORT_LAYOUT_SCHEMA_VERSION -> dist/report-layout.d.ts
 //   REPORT_LIMITS -> dist/report-layout.d.ts
+//   REPORT_PATCH_RULES -> dist/report-layout.d.ts
 //   REPORT_RETRY_RULES -> dist/report-layout.d.ts
 //   REPORT_SCHEMA_PROBLEMS -> dist/report-layout.d.ts
 //   REPORT_SPEC_RULES -> dist/report-layout.d.ts
@@ -607,22 +608,31 @@
 //   ReportLayoutSpec -> dist/report-layout.d.ts
 //   ReportNumberContext -> dist/report-layout-numbers.d.ts
 //   ReportNumberToken -> dist/report-layout-numbers.d.ts
+//   ReportPatchError -> dist/report-layout.d.ts
+//   ReportPatchInput -> dist/report-layout.d.ts
+//   ReportPatchOp -> dist/report-layout.d.ts
+//   ReportPatchRule -> dist/report-layout.d.ts
 //   ReportPayload -> dist/report-layout.d.ts
 //   ReportResult -> dist/report-layout.d.ts
 //   ReportRetryRule -> dist/report-layout.d.ts
+//   ReportRevConflict -> dist/report-layout.d.ts
 //   ReportSchemaIssue -> dist/report-layout.d.ts
 //   ReportSchemaProblem -> dist/report-layout.d.ts
 //   ReportSpecRule -> dist/report-layout.d.ts
 //   ReportTokenUnit -> dist/report-layout-numbers.d.ts
 //   ReportValidationHooks -> dist/report-layout.d.ts
+//   applyReportSpecPatch -> dist/report-layout.d.ts
 //   blockFailureCode -> dist/report-layout.d.ts
 //   buildReportEnvelope -> dist/report-layout.d.ts
 //   canRetryReportBlock -> dist/report-layout.d.ts
 //   canonicalReportJson -> dist/report-layout.d.ts
+//   checkReportPatchRevision -> dist/report-layout.d.ts
 //   composeReportPayload -> dist/report-layout.d.ts
 //   currentReadyAttempt -> dist/report-layout.d.ts
 //   extractReportNumbers -> dist/report-layout-numbers.d.ts
 //   findUnsupportedReportNumber -> dist/report-layout-numbers.d.ts
+//   parseReportPatch -> dist/report-layout.d.ts
+//   patchReportPayload -> dist/report-layout.d.ts
 //   reportBlockAttempt -> dist/report-layout.d.ts
 //   reportBlockId -> dist/report-layout.d.ts
 //   reportBlockKind -> dist/report-layout.d.ts
@@ -636,6 +646,7 @@
 //   reportLayoutElement -> dist/report-layout.d.ts
 //   reportLayoutSpec -> dist/report-layout.d.ts
 //   reportNumberMatches -> dist/report-layout-numbers.d.ts
+//   reportPatchInput -> dist/report-layout.d.ts
 //   reportPayload -> dist/report-layout.d.ts
 //   retryReportBlock -> dist/report-layout.d.ts
 //   utf8Bytes -> dist/report-layout.d.ts
@@ -643,13 +654,16 @@
 // entry @byok-sdk/protocol/report-layout/testing
 //   EVIDENCE -> dist/report-layout-testing.d.ts
 //   INVALID_CASES -> dist/report-layout-testing.d.ts
+//   INVALID_PATCH_CASES -> dist/report-layout-testing.d.ts
 //   InvalidCase -> dist/report-layout-testing.d.ts
 //   NO_READY_ATTEMPTS -> dist/report-layout-testing.d.ts
 //   NUMBER_CASES -> dist/report-layout-testing.d.ts
 //   NumberCase -> dist/report-layout-testing.d.ts
+//   PATCH_SCENARIO -> dist/report-layout-testing.d.ts
 //   RETRY_SCENARIO -> dist/report-layout-testing.d.ts
 //   SUBJECT_CODES -> dist/report-layout-testing.d.ts
 //   VALID_SPEC -> dist/report-layout-testing.d.ts
+//   patchPayloadLimitFixture -> dist/report-layout-testing.d.ts
 // entry @byok-sdk/protocol/watch
 //   BOT_WATCH_MAX -> dist/watch.d.ts
 //   CLOUDFLARE_FREE_TIER -> dist/watch.d.ts
@@ -7275,7 +7289,7 @@ export declare function extractReportNumbers(text: string, context: Pick<ReportN
 export declare function reportNumberMatches(token: ReportNumberToken, evidence: ReportEvidenceNumber): boolean;
 export declare function findUnsupportedReportNumber(text: string, context: ReportNumberContext): ReportNumberToken | null;
 // ==== @byok-sdk/protocol dist/report-layout-testing.d.ts ====
-import type { ReportBlockAttempt, ReportEvidenceNumber, ReportLayoutError, ReportLayoutSpec } from "./report-layout.js";
+import type { ReportBlockAttempt, ReportEvidenceNumber, ReportLayoutError, ReportLayoutSpec, ReportPatchError, ReportPatchOp, ReportPayload, ReportRevConflict } from "./report-layout.js";
 export declare const VALID_SPEC: ReportLayoutSpec;
 export declare const SUBJECT_CODES: readonly ["00700"];
 export declare const EVIDENCE: Readonly<Record<string, readonly ReportEvidenceNumber[]>>;
@@ -7360,6 +7374,26 @@ export declare const RETRY_SCENARIO: {
     })[];
 };
 export declare const NO_READY_ATTEMPTS: Record<string, ReportBlockAttempt>;
+// support
+type PatchEdits = "title" | "reorder" | "addBlock" | "removeMargin" | "removeRevenue" | "reviseReading" | "optionalFields";
+// support
+type ReadyAttempt = Extract<ReportBlockAttempt, {
+    status: "ready";
+}>;
+export declare const PATCH_SCENARIO: Readonly<Record<PatchEdits, readonly ReportPatchOp[]> & {
+    newAttempt: ReadyAttempt;
+    overEnvelopeAttempt: ReadyAttempt;
+    conflict: ReportRevConflict;
+}>;
+export declare const INVALID_PATCH_CASES: readonly {
+    name: string;
+    input: unknown;
+    expected: ReportPatchError;
+}[];
+export declare function patchPayloadLimitFixture(): {
+    payload: ReportPayload;
+    ops: readonly ReportPatchOp[];
+};
 // ==== @byok-sdk/protocol dist/report-layout.d.ts ====
 import { z } from "zod";
 import { type ReportEvidenceNumber } from "./report-layout-numbers.js";
@@ -7373,13 +7407,17 @@ export declare const REPORT_LIMITS: {
     readonly maxSpecBytes: number;
     readonly maxPayloadBytes: number;
     readonly maxEnvelopeBytes: number;
+    readonly maxOpsPerPatch: 16;
+    readonly maxPatchBytes: number;
 };
-export declare const REPORT_ERROR_CODES: readonly ["REPORT_SPEC_INVALID", "REPORT_NARRATIVE_UNSUPPORTED_NUMBER", "REPORT_PAYLOAD_LIMIT", "REPORT_NO_READY_BLOCK", "REPORT_RETRY_REJECTED"];
+export declare const REPORT_ERROR_CODES: readonly ["REPORT_SPEC_INVALID", "REPORT_NARRATIVE_UNSUPPORTED_NUMBER", "REPORT_PAYLOAD_LIMIT", "REPORT_NO_READY_BLOCK", "REPORT_RETRY_REJECTED", "REPORT_PATCH_INVALID", "REPORT_REV_CONFLICT"];
 export type ReportErrorCode = (typeof REPORT_ERROR_CODES)[number];
 export declare const REPORT_SPEC_RULES: readonly ["schema", "spec_bytes", "duplicate_id", "root_not_report_root", "multiple_report_root", "unknown_child", "multiple_parents", "cycle", "orphan", "depth", "tabs_child_not_tab_panel", "tab_panel_outside_tabs", "default_tab_missing", "grid_nested_container", "duplicate_block_id", "unknown_block", "block_not_mounted", "raw_html", "forbidden_term"];
 export type ReportSpecRule = (typeof REPORT_SPEC_RULES)[number];
 export declare const REPORT_RETRY_RULES: readonly ["unknown_block", "block_ready", "attempt_limit", "duplicate_attempt", "attempt_invalid", "binding_unavailable"];
 export type ReportRetryRule = (typeof REPORT_RETRY_RULES)[number];
+export declare const REPORT_PATCH_RULES: readonly ["patch_bytes", "schema", "path_forbidden", "root_remove_forbidden", "path_not_found", "index_out_of_bounds", "block_id_reused"];
+export type ReportPatchRule = (typeof REPORT_PATCH_RULES)[number];
 export declare const blockFailureCode: z.ZodString;
 export declare const reportElementId: z.ZodString;
 export declare const reportBlockId: z.ZodString;
@@ -7546,6 +7584,24 @@ export declare const reportLayoutSpec: z.ZodObject<{
     }, z.core.$strict>>;
 }, z.core.$strict>;
 export type ReportLayoutSpec = z.infer<typeof reportLayoutSpec>;
+export declare const reportPatchInput: z.ZodObject<{
+    reportId: z.ZodString;
+    baseRev: z.ZodNumber;
+    ops: z.ZodArray<z.ZodDiscriminatedUnion<[z.ZodObject<{
+        op: z.ZodLiteral<"add">;
+        path: z.ZodString;
+        value: z.ZodUnknown;
+    }, z.core.$strict>, z.ZodObject<{
+        op: z.ZodLiteral<"remove">;
+        path: z.ZodString;
+    }, z.core.$strict>, z.ZodObject<{
+        op: z.ZodLiteral<"replace">;
+        path: z.ZodString;
+        value: z.ZodUnknown;
+    }, z.core.$strict>], "op">>;
+}, z.core.$strict>;
+export type ReportPatchInput = z.infer<typeof reportPatchInput>;
+export type ReportPatchOp = ReportPatchInput["ops"][number];
 export declare const reportBlockAttempt: z.ZodDiscriminatedUnion<[z.ZodObject<{
     attemptId: z.ZodString;
     status: z.ZodLiteral<"ready">;
@@ -7723,8 +7779,10 @@ export declare const reportEnvelope: z.ZodObject<{
         code: z.ZodEnum<{
             REPORT_NARRATIVE_UNSUPPORTED_NUMBER: "REPORT_NARRATIVE_UNSUPPORTED_NUMBER";
             REPORT_NO_READY_BLOCK: "REPORT_NO_READY_BLOCK";
+            REPORT_PATCH_INVALID: "REPORT_PATCH_INVALID";
             REPORT_PAYLOAD_LIMIT: "REPORT_PAYLOAD_LIMIT";
             REPORT_RETRY_REJECTED: "REPORT_RETRY_REJECTED";
+            REPORT_REV_CONFLICT: "REPORT_REV_CONFLICT";
             REPORT_SPEC_INVALID: "REPORT_SPEC_INVALID";
         }>;
     }, z.core.$strict>>;
@@ -7757,6 +7815,25 @@ export type ReportResult<T, E> = {
     ok: false;
     error: E;
 };
+// support
+type ReportPatchApplicationError = {
+    code: "REPORT_PATCH_INVALID";
+    opIndex: number;
+    rule: Exclude<ReportPatchRule, "schema">;
+};
+export type ReportPatchError = ReportPatchApplicationError | {
+    code: "REPORT_PATCH_INVALID";
+    rule: "schema";
+    issues: ReportSchemaIssue[];
+};
+export type ReportRevConflict = {
+    code: "REPORT_REV_CONFLICT";
+    expectedRev: number;
+    currentRev: number;
+};
+export declare function parseReportPatch(input: unknown): ReportResult<ReportPatchInput, ReportPatchError>;
+export declare function applyReportSpecPatch(baseSpec: ReportLayoutSpec, ops: readonly ReportPatchOp[]): ReportResult<unknown, ReportPatchApplicationError>;
+export declare function checkReportPatchRevision(baseRev: number, currentRev: number): ReportRevConflict | null;
 export interface ReportValidationHooks {
     evidence(blockId: string): readonly ReportEvidenceNumber[] | null;
     readonly subjectCodes: readonly string[];
@@ -7767,9 +7844,12 @@ export declare function reportBlockStatus(record: ReportBlockRecord): ReportBloc
 export declare function currentReadyAttempt(record: ReportBlockRecord): Extract<ReportBlockAttempt, {
     status: "ready";
 }> | null;
-export declare function composeReportPayload(reportId: string, spec: ReportLayoutSpec, firstAttempts: Readonly<Record<string, ReportBlockAttempt>>): ReportResult<ReportPayload, {
+export declare function composeReportPayload(reportId: string, spec: ReportLayoutSpec, firstAttempts: Readonly<Record<string, ReportBlockAttempt>>): ReportResult<ReportPayload, ReportPayloadError>;
+// support
+type ReportPayloadError = {
     code: "REPORT_NO_READY_BLOCK" | "REPORT_PAYLOAD_LIMIT";
-} | ReportLayoutError>;
+} | ReportLayoutError;
+export declare function patchReportPayload(basePayload: ReportPayload, currentRev: number, baseRev: number, validatedSpec: ReportLayoutSpec, newFirstAttempts: Readonly<Record<string, ReportBlockAttempt>>): ReportResult<ReportPayload, ReportPayloadError | ReportRevConflict>;
 export declare function canRetryReportBlock(payload: ReportPayload, blockId: string): ReportRetryRule | null;
 export declare function retryReportBlock(payload: ReportPayload, blockId: string, attempt: ReportBlockAttempt | null): ReportResult<ReportPayload, {
     code: "REPORT_RETRY_REJECTED";

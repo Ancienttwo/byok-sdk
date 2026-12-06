@@ -5637,7 +5637,8 @@ how the desktop app uses it.
   unsupported state; they never guess.
 
 **Limits** (`REPORT_LIMITS`): 40 elements, depth 4, 8 blocks, 4 attempts per
-block, 16 KiB spec, 64 KiB payload, 2 KiB envelope. Bytes are UTF-8 bytes of
+block, 16 KiB spec, 64 KiB payload, 2 KiB envelope, 16 operations per patch,
+and 16 KiB per patch. Bytes are UTF-8 bytes of
 `JSON.stringify`.
 
 **Errors.** Report-level codes are the closed list `REPORT_ERROR_CODES`:
@@ -5649,6 +5650,8 @@ block, 16 KiB spec, 64 KiB payload, 2 KiB envelope. Bytes are UTF-8 bytes of
 | `REPORT_PAYLOAD_LIMIT` | the payload exceeds `maxPayloadBytes`; a Host also refuses a payload whose envelope does not fit (`reportEnvelopeFits`) with it |
 | `REPORT_NO_READY_BLOCK` | no block is `ready` |
 | `REPORT_RETRY_REJECTED` | `{ rule }`; `rule` is one of `REPORT_RETRY_RULES` |
+| `REPORT_PATCH_INVALID` | `{ rule, opIndex }`; `rule` is one of `REPORT_PATCH_RULES`. `schema` returns `issues` in place of `opIndex`, and `patch_bytes` uses `opIndex: -1` |
+| `REPORT_REV_CONFLICT` | `{ expectedRev, currentRev }`; the submitted `baseRev` differs from the stored revision |
 
 `validateReportLayout(input, hooks)` checks spec bytes, the schema, the tree,
 nesting, block references, raw HTML and forbidden terms, then numbers, in that
@@ -5712,7 +5715,7 @@ owns its closed list.
   `buildReportEnvelope` then throws. `reportEnvelopeFits(payload, subjects)`
   answers synchronously whether it would succeed: it checks the same envelope
   with a stand-in digest of the same length. A Host asks it after
-  `composeReportPayload` or `retryReportBlock` accepts and before it stores
+  composition, patching or retry accepts and before it stores
   the payload, and refuses a payload that does not fit as
   `REPORT_PAYLOAD_LIMIT` (the report is too large), storing nothing.
 
@@ -5730,10 +5733,40 @@ the new attempt, or with `null` when it cannot re-run the binding. Only a
 `attempt_invalid`, `duplicate_attempt`; `retryReportBlock` runs
 `canRetryReportBlock` for the first three, so the order is defined once. An accepted retry appends one attempt;
 the spec, every other block and every earlier attempt are unchanged, and the
-digest changes. There is no other patch operation.
+digest changes.
 
-The golden fixtures (one valid report, one invalid sample per spec rule, the
-number cases and the single-block retry scenario) are published as
+### Report patches (#2798)
+
+[ADR-062](adr/ADR-062-report-patches.md) defines the closed patch grammar.
+`reportPatchInput` accepts `{ reportId, baseRev, ops }`. Only `add`,
+`remove` and `replace` are available. Paths address the layout spec, including
+elements, their props and child lists, citations and whole block declarations.
+New elements and blocks are appended. The root, element ids and types, the
+contents of existing block declarations and Host-owned attempt records are
+immutable. A removed block id cannot be reused in the same patch.
+
+A Host calls `parseReportPatch` before looking up the report. In the write
+transaction it checks visibility and any quotas, then calls
+`checkReportPatchRevision(baseRev, currentRev)` before applying the ops.
+`applyReportSpecPatch` copies the spec and applies ops in order, returning
+an unvalidated candidate. Pass it through `validateReportLayout` with
+evidence for retained and new blocks. The validator checks all text, including
+unchanged text that may have lost its evidence. Call
+`patchReportPayload(basePayload, currentRev, baseRev, validatedSpec, newFirstAttempts)`
+to check the revision and materialize the result with retained attempt history
+and at least one ready block. Check `reportEnvelopeFits` before committing.
+Commit the new payload and increment the same revision used by single-block
+retry. A refusal leaves the stored state untouched.
+
+The desktop tools use the same thread and clear boundary. `compose_report`
+and `patch_report` return `{ id, rev }`. `read_report` returns
+`{ id, rev, spec, blocks: [{ blockId, status, attempts }] }`, with counts
+for `attempts`. After a revision conflict, read the current report before
+patching again. The desktop Host accepts up to four successful patches per
+Turn and accepts model patches while the report's revision is below 100.
+Single-block retry uses the existing per-block attempt limit.
+
+The golden fixtures (layouts, number cases, retries and patches) are published as
 `@byok-sdk/protocol/report-layout/testing`
 (`packages/protocol/src/report-layout-testing.ts`). It is the only copy: every
 L1 host, including downstream ones, imports it and runs it unchanged rather
@@ -5743,8 +5776,8 @@ runtime bundle, and `report-layout-testing-boundary.test.ts` fails if any
 workspace runtime source imports it. A downstream that resolves
 `@byok-sdk/protocol` only for tests should declare it in `devDependencies`;
 one that already depends on it at runtime needs nothing extra. The
-provider-facing JSON Schema is the golden
-`packages/protocol/src/__tests__/golden/report-layout.schema.json`.
+provider-facing JSON Schemas are the goldens `report-layout.schema.json` and
+`report-patch.schema.json` in `packages/protocol/src/__tests__/golden/`.
 
 ## Hosted mailbox hold (#410)
 

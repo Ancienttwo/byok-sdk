@@ -10,6 +10,8 @@ export const WIDGET_LIMITS = {
   widgetsPerTurn: 8,
   revsPerWidget: 100,
   reportsPerTurn: 1,
+  reportPatchesPerTurn: 4,
+  revsPerReport: 100,
   issues: 20,
 
   /** Containers on one path of the arguments; the arguments object itself is 1. */

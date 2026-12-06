@@ -36,6 +36,7 @@ function widgetIdOf(binding: unknown): string | undefined {
 export function widgetBlockRegistry(store: Pick<HostStore, 'widgetSource'>): ReportBlockRegistry {
   return {
     kindClass: kind => Object.hasOwn(FINANCE_SNAPSHOTS, kind) ? 'host_bound' : Object.hasOwn(BASE_PROPS, kind) ? 'model_filled' : undefined,
+    sourceOf: block => widgetIdOf(block.binding),
     resolve: (block, scope) => {
       const widgetId = widgetIdOf(block.binding);
       if (widgetId === undefined) return { ok: false, rule: 'block_ref_binding' };
@@ -184,9 +185,10 @@ export const credentialTerms: ReportForbiddenTerms = {
 };
 
 /** The default outlet: the Host store's `reports` table. */
-export function hostStoreOutlet(store: Pick<HostStore, 'writeReport' | 'updateReport'>): ReportOutlet {
+export function hostStoreOutlet(store: Pick<HostStore, 'writeReport' | 'patchReport' | 'updateReport'>): ReportOutlet {
   return {
     write: (caller, stage) => store.writeReport(caller, stage),
+    patch: (caller, key, stage) => store.patchReport(caller, key, stage),
     update: (botId, key, stage) => store.updateReport(botId, key, stage),
   };
 }

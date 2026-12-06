@@ -58,17 +58,17 @@ export type WidgetErrorCode =
   | 'SNAPSHOT_INVALID';
 
 /**
- * The codes of a refused `compose_report` call (ADR-056 D3): the L1 report-level codes that a composition can produce,
- * the Host's own `REPORT_TURN_LIMIT`, and ADR-053's `WIDGET_TASK_INACTIVE`.
+ * Report tool refusals use L1's report codes and the Host's turn, visibility and task checks.
  */
 export type ReportToolErrorCode =
-  | Extract<ReportErrorCode, 'REPORT_SPEC_INVALID' | 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER' | 'REPORT_PAYLOAD_LIMIT' | 'REPORT_NO_READY_BLOCK'>
+  | Exclude<ReportErrorCode, 'REPORT_RETRY_REJECTED'>
+  | 'REPORT_NOT_FOUND'
   | 'REPORT_TURN_LIMIT'
   | 'WIDGET_TASK_INACTIVE';
 
 /**
  * The body of a refused call of the widget toolset, returned with `isError: true`; the shape of a `submit_result`
- * rejection (ADR-053 D6). `render_widget` and `compose_report` share it.
+ * rejection (ADR-053 D6).
  */
 export interface ToolFailure<E extends string> {
   error: E;
@@ -83,4 +83,6 @@ export type ToolOutcome<T, E extends string> = { ok: true; value: T } | { ok: fa
 
 export type WidgetFailure = ToolFailure<WidgetErrorCode>;
 export type WidgetOutcome<T> = ToolOutcome<T, WidgetErrorCode>;
-export type ReportToolOutcome<T> = ToolOutcome<T, ReportToolErrorCode>;
+export type ReportToolOutcome<T> =
+  | { ok: true; value: T }
+  | { ok: false; failure: ToolFailure<Exclude<ReportToolErrorCode, 'REPORT_REV_CONFLICT'>> | (ToolFailure<'REPORT_REV_CONFLICT'> & { currentRev: number }) };

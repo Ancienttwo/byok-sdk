@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "8e163d03d2ae6635098557ea492e8424a07326d3a05f1db639b59785ceaad398"
+    "snapshotSha256": "8f3b97f5a56a7209390a5374e5e16f44721006aaab4891988a75679fb8d80ef6"
   },
   "configFields": {
     "status": "tracked",
@@ -282,6 +282,28 @@
         "export:@byok-sdk/protocol/report-layout/testing#RETRY_SCENARIO",
         "export:@byok-sdk/protocol/report-layout/testing#SUBJECT_CODES",
         "export:@byok-sdk/protocol/report-layout/testing#VALID_SPEC"
+      ]
+    },
+    {
+      "id": "report-layout-patches",
+      "impact": "additive",
+      "summary": "@byok-sdk/protocol/report-layout adds a restricted patch schema, preflight, ordered application and payload materialization with a shared revision conflict. Hosts revalidate the entire layout using their existing evidence hooks and check the envelope before storing the next revision. The testing entry provides shared patch fixtures.",
+      "migration": "docs/spec.md#report-patches-2798",
+      "items": [
+        "export:@byok-sdk/protocol/report-layout#REPORT_PATCH_RULES",
+        "export:@byok-sdk/protocol/report-layout#ReportPatchError",
+        "export:@byok-sdk/protocol/report-layout#ReportPatchInput",
+        "export:@byok-sdk/protocol/report-layout#ReportPatchOp",
+        "export:@byok-sdk/protocol/report-layout#ReportPatchRule",
+        "export:@byok-sdk/protocol/report-layout#ReportRevConflict",
+        "export:@byok-sdk/protocol/report-layout#applyReportSpecPatch",
+        "export:@byok-sdk/protocol/report-layout#checkReportPatchRevision",
+        "export:@byok-sdk/protocol/report-layout#parseReportPatch",
+        "export:@byok-sdk/protocol/report-layout#patchReportPayload",
+        "export:@byok-sdk/protocol/report-layout#reportPatchInput",
+        "export:@byok-sdk/protocol/report-layout/testing#INVALID_PATCH_CASES",
+        "export:@byok-sdk/protocol/report-layout/testing#PATCH_SCENARIO",
+        "export:@byok-sdk/protocol/report-layout/testing#patchPayloadLimitFixture"
       ]
     },
     {
@@ -2148,6 +2170,11 @@
       "entry": "report-layout-entry"
     },
     {
+      "item": "export:@byok-sdk/protocol/report-layout#REPORT_PATCH_RULES",
+      "change": "added",
+      "entry": "report-layout-patches"
+    },
+    {
       "item": "export:@byok-sdk/protocol/report-layout#REPORT_RETRY_RULES",
       "change": "added",
       "entry": "report-layout-entry"
@@ -2233,6 +2260,26 @@
       "entry": "report-layout-entry"
     },
     {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportPatchError",
+      "change": "added",
+      "entry": "report-layout-patches"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportPatchInput",
+      "change": "added",
+      "entry": "report-layout-patches"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportPatchOp",
+      "change": "added",
+      "entry": "report-layout-patches"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportPatchRule",
+      "change": "added",
+      "entry": "report-layout-patches"
+    },
+    {
       "item": "export:@byok-sdk/protocol/report-layout#ReportPayload",
       "change": "added",
       "entry": "report-layout-entry"
@@ -2246,6 +2293,11 @@
       "item": "export:@byok-sdk/protocol/report-layout#ReportRetryRule",
       "change": "added",
       "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportRevConflict",
+      "change": "added",
+      "entry": "report-layout-patches"
     },
     {
       "item": "export:@byok-sdk/protocol/report-layout#ReportSchemaIssue",
@@ -2273,6 +2325,11 @@
       "entry": "report-layout-entry"
     },
     {
+      "item": "export:@byok-sdk/protocol/report-layout#applyReportSpecPatch",
+      "change": "added",
+      "entry": "report-layout-patches"
+    },
+    {
       "item": "export:@byok-sdk/protocol/report-layout#blockFailureCode",
       "change": "added",
       "entry": "report-layout-entry"
@@ -2293,6 +2350,11 @@
       "entry": "report-layout-entry"
     },
     {
+      "item": "export:@byok-sdk/protocol/report-layout#checkReportPatchRevision",
+      "change": "added",
+      "entry": "report-layout-patches"
+    },
+    {
       "item": "export:@byok-sdk/protocol/report-layout#composeReportPayload",
       "change": "added",
       "entry": "report-layout-entry"
@@ -2311,6 +2373,16 @@
       "item": "export:@byok-sdk/protocol/report-layout#findUnsupportedReportNumber",
       "change": "added",
       "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#parseReportPatch",
+      "change": "added",
+      "entry": "report-layout-patches"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#patchReportPayload",
+      "change": "added",
+      "entry": "report-layout-patches"
     },
     {
       "item": "export:@byok-sdk/protocol/report-layout#reportBlockAttempt",
@@ -2378,6 +2450,11 @@
       "entry": "report-layout-entry"
     },
     {
+      "item": "export:@byok-sdk/protocol/report-layout#reportPatchInput",
+      "change": "added",
+      "entry": "report-layout-patches"
+    },
+    {
       "item": "export:@byok-sdk/protocol/report-layout#reportPayload",
       "change": "added",
       "entry": "report-layout-entry"
@@ -2408,6 +2485,11 @@
       "entry": "report-layout-testing-entry"
     },
     {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#INVALID_PATCH_CASES",
+      "change": "added",
+      "entry": "report-layout-patches"
+    },
+    {
       "item": "export:@byok-sdk/protocol/report-layout/testing#InvalidCase",
       "change": "added",
       "entry": "report-layout-testing-entry"
@@ -2428,6 +2510,11 @@
       "entry": "report-layout-testing-entry"
     },
     {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#PATCH_SCENARIO",
+      "change": "added",
+      "entry": "report-layout-patches"
+    },
+    {
       "item": "export:@byok-sdk/protocol/report-layout/testing#RETRY_SCENARIO",
       "change": "added",
       "entry": "report-layout-testing-entry"
@@ -2441,6 +2528,11 @@
       "item": "export:@byok-sdk/protocol/report-layout/testing#VALID_SPEC",
       "change": "added",
       "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#patchPayloadLimitFixture",
+      "change": "added",
+      "entry": "report-layout-patches"
     },
     {
       "item": "export:@byok-sdk/protocol/watch#BOT_WATCH_MAX",

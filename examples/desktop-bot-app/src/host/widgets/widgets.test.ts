@@ -30,7 +30,7 @@ import { copyDigest, defaultReportExtensions } from '../reports/defaults.ts';
 import type { ReportBlockOutcome, ReportExtensions } from '../reports/extensions.ts';
 import { HostStore } from '../store/store.ts';
 import type { WidgetCaller } from '../store/types.ts';
-import { encodeJson, REPORT_INPUT_SCHEMA, REPORT_ROUTE, WIDGET_CATALOG, WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset } from './protocol.ts';
+import { encodeJson, PATCH_REPORT_INPUT_SCHEMA, READ_REPORT_INPUT_SCHEMA, REPORT_INPUT_SCHEMA, REPORT_PATCH_ROUTE, REPORT_READ_ROUTE, REPORT_ROUTE, WIDGET_CATALOG, WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset } from './protocol.ts';
 import { lateWidgetRoute, WidgetService } from './service.ts';
 import { resolveSnapshot } from './snapshot.ts';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
@@ -163,6 +163,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
       const tools = (await client.list()).result?.tools;
       expect(tools).toMatchObject([
         { name: 'render_widget', inputSchema: WIDGET_CATALOG.inputSchema }, { name: 'compose_report', inputSchema: REPORT_INPUT_SCHEMA },
+        { name: 'patch_report', inputSchema: PATCH_REPORT_INPUT_SCHEMA }, { name: 'read_report', inputSchema: READ_REPORT_INPUT_SCHEMA },
       ]);
       expect(tools?.[0]?.description).toMatch(/no asOf/i);
       expect(tools?.[0]?.description).toMatch(/only metric_compare takes props\.metrics/i);
@@ -455,6 +456,7 @@ function progressReports(store: HostStore): ReportExtensions {
     ...defaultReportExtensions(store),
     registry: {
       kindClass: kind => kind === 'progress' ? 'host_bound' : undefined,
+      sourceOf: block => String(widgetIdOf(block.binding)),
       resolve: (block, scope) => {
         const resolved = outcome(widgetIdOf(block.binding), scope.botId, 'a1');
         return resolved ? { ok: true, value: { source: String(widgetIdOf(block.binding)), ...resolved } } : { ok: false, rule: 'block_ref_not_found' };
@@ -491,7 +493,7 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     expect(failureOf(await task.call(progressReport('w1', 'w2', 'The first backfill is at 81.'), 'compose_report')))
       .toMatchObject({ error: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', issues: [{ pointer: '/elements/4/props/markdown' }] });
     changed.mockClear();
-    expect((await task.call(progressReport('w1', 'w2'), 'compose_report')).result).toMatchObject({ structuredContent: { id: 'r1' } });
+    expect((await task.call(progressReport('w1', 'w2'), 'compose_report')).result).toMatchObject({ structuredContent: { id: 'r1', rev: 1 } });
     expect(changed).toHaveBeenCalled();
     expect(failureOf(await task.call(progressReport('w1', 'w2'), 'compose_report')).error).toBe('REPORT_TURN_LIMIT');
     expect(store.reports(WRITER.id).map(({ id }) => id)).toEqual(['r1']);
@@ -526,6 +528,22 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     expect(after.payload.spec).toEqual(read.payload.spec);
     expect(after.payload.blocks[0]).toEqual(read.payload.blocks[0]);
     expect(after.items.map(({ ref }) => ref)).toEqual(['w1@1', 'w2@2']);
+    const patch = (baseRev: number) => JSON.stringify({ reportId: 'r1', baseRev, ops: [
+      { op: 'replace', path: '/elements/4/props', value: { markdown: 'The second backfill is at 60.', citations: ['b_waiting'] } },
+    ] });
+    expect(failureOf(await task.call(patch(1), 'patch_report'))).toMatchObject({ error: 'REPORT_REV_CONFLICT', currentRev: 2 });
+    changed.mockClear();
+    expect((await task.call('{"reportId":"r1"}', 'read_report')).result?.structuredContent).toEqual({
+      id: 'r1', rev: 2, spec: after.payload.spec,
+      blocks: [{ blockId: 'b_done', status: 'ready', attempts: 1 }, { blockId: 'b_waiting', status: 'ready', attempts: 2 }],
+    });
+    expect(changed).not.toHaveBeenCalled();
+    expect((await task.call(patch(2), 'patch_report')).result?.structuredContent).toEqual({ id: 'r1', rev: 3 });
+    expect(changed).toHaveBeenCalled();
+    expect((await shown())[2]).toMatchObject({ key: 'r1', rev: 3 });
+    const patched = await settle(() => handlers['thread.report']({ botId: WRITER.id, itemKey: 'r1' }));
+    expect(patched.payload.blocks).toEqual(after.payload.blocks);
+    expect(patched.items).toEqual(after.items);
     await expect(settle(() => handlers['thread.report']({ botId: WRITER.id, itemKey: 'r2' }))).rejects.toMatchObject({ code: 'invalid_params' });
     await expect(handlers['thread.retryReportBlock']({ botId: WRITER.id, itemKey: 'r1', blockId: 'b_ghost' })).rejects.toMatchObject({ code: 'invalid_params' });
   });
@@ -535,7 +553,7 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     const task = mcpClient(first.launch);
     expect((await task.call(JSON.stringify(progress(80)))).result).toMatchObject({ structuredContent: { id: 'w1', rev: 1 } });
     expect((await task.call(JSON.stringify(progress(10)))).result).toMatchObject({ structuredContent: { id: 'w2', rev: 1 } });
-    expect((await task.call(progressReport('w1', 'w2'), 'compose_report')).result).toMatchObject({ structuredContent: { id: 'r1' } });
+    expect((await task.call(progressReport('w1', 'w2'), 'compose_report')).result).toMatchObject({ structuredContent: { id: 'r1', rev: 1 } });
     const items = async () => (await handlers['board.view']({ botId: WRITER.id, threadId: null })).thread!.items;
     const before = await items();
 
@@ -549,7 +567,7 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
       expect(reportEnvelopeFits(payload.value, [])).toBe(false);
       return { ok: true, value: { payload: payload.value, subjects: [], items: [] } };
     });
-    expect(written).toEqual({ ok: true, value: { id: 'r2' } });
+    expect(written).toEqual({ ok: true, value: { id: 'r2', rev: 1 } });
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const after = await items();
@@ -687,6 +705,8 @@ function openSnapshotService(index = observations([priceUse, priceResult])) {
     serverUrl: 'http://127.0.0.1:1', daemon: { readTaskMcpObservations: read, waitForTaskMcpObservations: wait },
     conversation: { widgetCaller: () => ({ activeTurn, inputRoot: () => undefined }) }, store, changed: vi.fn(), shutdownSignal: shutdown.signal,
     composeReport: () => { throw new Error('render_widget never composes a report'); },
+    patchReport: () => { throw new Error('render_widget never patches a report'); },
+    readReport: () => { throw new Error('render_widget never reads a report'); },
   });
   const render = async (args: unknown): Promise<unknown> => {
     const request = { json: async () => ({ assertion: 'fake', arguments: args }) } as Request;
@@ -940,33 +960,36 @@ it('treats any parse error as a bad envelope, and the late route answers at once
   const unused = () => { throw new Error('A bad envelope goes no further'); };
   const service = new WidgetService({
     server: {} as never, serverUrl: 'http://127.0.0.1:1', daemon: { readTaskMcpObservations: unused, waitForTaskMcpObservations: unused },
-    conversation: { widgetCaller: unused }, store: { writeWidget: unused }, changed: unused, composeReport: unused,
+    conversation: { widgetCaller: unused }, store: { writeWidget: unused }, changed: unused, composeReport: unused, patchReport: unused, readReport: unused,
   });
   const request = { json: async () => { throw new RangeError('canary'); } } as unknown as Request;
-  for (const handle of [service.handle, service.compose]) {
+  for (const handle of [service.handle, service.compose, service.patch, service.read]) {
     const answer = await handle(request);
     expect([answer.status, await answer.text()]).toEqual([400, '{"error":"bad_envelope"}']);
   }
   const late = lateWidgetRoute();
   const post = (route: string, method = 'POST') => new Request(new URL(route, 'http://127.0.0.1:1'), { method, body: method === 'POST' ? '{' : null });
-  for (const route of [WIDGET_ROUTE, REPORT_ROUTE]) {
+  for (const route of [WIDGET_ROUTE, REPORT_ROUTE, REPORT_PATCH_ROUTE, REPORT_READ_ROUTE]) {
     expect(late.matches(post(route))).toBe(true);
     expect((await late.handle(post(route))).status).toBe(503);
   }
   expect([late.matches(post('/desktop/widgets/other')), late.matches(post(REPORT_ROUTE, 'GET'))]).toEqual([false, false]);
   // Once bound, each route reaches its own handler.
   const routed: string[] = [];
-  late.bind({ render: async () => { routed.push('render'); return new Response(); }, compose: async () => { routed.push('compose'); return new Response(); } });
-  await late.handle(post(WIDGET_ROUTE));
-  await late.handle(post(REPORT_ROUTE));
-  expect(routed).toEqual(['render', 'compose']);
+  const handler = (tool: string) => async () => { routed.push(tool); return new Response(); };
+  late.bind({
+    [WIDGET_ROUTE]: handler('render'), [REPORT_ROUTE]: handler('compose'),
+    [REPORT_PATCH_ROUTE]: handler('patch'), [REPORT_READ_ROUTE]: handler('read'),
+  });
+  for (const route of [WIDGET_ROUTE, REPORT_ROUTE, REPORT_PATCH_ROUTE, REPORT_READ_ROUTE]) await late.handle(post(route));
+  expect(routed).toEqual(['render', 'compose', 'patch', 'read']);
 });
 
-it('declares exactly the context and the two tool grants', () => {
+it('declares exactly the context and the four tool grants', () => {
   expect(widgetToolset({ command: '/host', args: ['entry'] }, 'http://127.0.0.1:1')).toEqual({
     exposure: 'direct',
     mcpServers: {
-      'byok-desktop-widgets': { command: '/host', args: ['entry', 'http://127.0.0.1:1'], taskContext: true, approveTools: ['render_widget', 'compose_report'] },
+      'byok-desktop-widgets': { command: '/host', args: ['entry', 'http://127.0.0.1:1'], taskContext: true, approveTools: ['render_widget', 'compose_report', 'patch_report', 'read_report'] },
     },
   });
 });

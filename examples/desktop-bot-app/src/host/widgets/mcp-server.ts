@@ -3,16 +3,13 @@ import { McpServerToolError, serveMcpOverStdio, type McpServerToolCall } from '@
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import type { ToolOutcome } from '../../widgets/types.ts';
 import {
-  COMPOSE_REPORT_TOOL, encodeJson, RENDER_WIDGET_TOOL, REPORT_INPUT_SCHEMA, REPORT_ROUTE, WIDGET_CATALOG, WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE,
-  WIDGET_TOOLSET_ID,
+  COMPOSE_REPORT_TOOL, encodeJson, PATCH_REPORT_INPUT_SCHEMA, PATCH_REPORT_TOOL, READ_REPORT_INPUT_SCHEMA, READ_REPORT_TOOL,
+  RENDER_WIDGET_TOOL, REPORT_INPUT_SCHEMA, WIDGET_CATALOG, WIDGET_TOOL_ROUTES, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID,
 } from './protocol.ts';
 
 // Fixed texts: an error message reaches the engine, so it must not carry an assertion, a path or an argument.
 const unauthorized = () => new McpServerToolError(-32001, 'This task is not authorized to use the widget toolset');
 const unavailable = () => new McpServerToolError(-32002, 'The widget Host is unavailable');
-
-/** The Host route of each tool. */
-const ROUTES: Readonly<Record<string, string>> = { [RENDER_WIDGET_TOOL]: WIDGET_ROUTE, [COMPOSE_REPORT_TOOL]: REPORT_ROUTE };
 
 /** Every call takes a new single-use assertion and sends one POST. Nothing is retried. */
 async function callHost(call: McpServerToolCall, route: string, serverUrl: string, contextFile: string | undefined): Promise<ToolOutcome<unknown, string>> {
@@ -33,7 +30,7 @@ async function callHost(call: McpServerToolCall, route: string, serverUrl: strin
 }
 
 /**
- * The stdio MCP server of `render_widget` and `compose_report`. `args` is the Host's URL, then the context path that
+ * The stdio MCP server of the widget toolset. `args` is the Host's URL, then the context path that
  * the daemon appends in a task. A `tools/list` probe has no context path. Resolves with the exit code once the session
  * closes.
  */
@@ -49,11 +46,19 @@ export async function runWidgetMcpServer(args: readonly string[]): Promise<numbe
         inputSchema: WIDGET_CATALOG.inputSchema,
       }, {
         name: COMPOSE_REPORT_TOOL,
-        description: `Lays out one report of sections, grids, tabs and cited commentary over data widgets of this turn. First render each data block with render_widget; then call compose_report once. Each block is { blockId, kind, binding: { widgetId } }: widgetId is an id that render_widget returned in this turn, and kind is that widget's component, which must be a data component. root is the id of the one element whose type is report_root, never a new id. An element has only id, type, props and, for a container, children; every other field (citations, emphasis, blockId) goes in props. ${REPORT_INPUT_SCHEMA.description} Returns the report id.`,
+        description: `Lays out one report of sections, grids, tabs and cited commentary over data widgets of this turn. First render each data block with render_widget; then call compose_report once. Each block is { blockId, kind, binding: { widgetId } }: widgetId is an id that render_widget returned in this turn, and kind is that widget's component, which must be a data component. root is the id of the one element whose type is report_root, never a new id. An element has only id, type, props and, for a container, children; every other field (citations, emphasis, blockId) goes in props. ${REPORT_INPUT_SCHEMA.description} Returns the report id and rev.`,
         inputSchema: REPORT_INPUT_SCHEMA,
+      }, {
+        name: PATCH_REPORT_TOOL,
+        description: 'Edits one visible report in this thread. Use read_report to get its current rev as baseRev and find array indices. Ops run in order against spec. Add elements or blocks only at /elements/- or /blocks/- and remove by index. Replace an element’s props, existing props field, or children list. Add or remove subtitle and description. Edit individual children or props/citations entries by index; use - to append. Put replacements and additions before removals, and remove list entries from highest index to lowest. To add a block, render its data widget in this turn, then add the block and its data_block element and mount the element in children in the same patch. Clean up mounts and citations when removing blocks. Returns id and rev. On REPORT_REV_CONFLICT, read the report again before retrying.',
+        inputSchema: PATCH_REPORT_INPUT_SCHEMA,
+      }, {
+        name: READ_REPORT_TOOL,
+        description: 'Reads the current id, revision, layout spec and block statuses with attempt counts for a visible report in this thread. Use it before editing a report or after a revision conflict.',
+        inputSchema: READ_REPORT_INPUT_SCHEMA,
       }],
       callTool: async call => {
-        const route = Object.hasOwn(ROUTES, call.name) ? ROUTES[call.name] : undefined;
+        const route = Object.hasOwn(WIDGET_TOOL_ROUTES, call.name) ? WIDGET_TOOL_ROUTES[call.name as keyof typeof WIDGET_TOOL_ROUTES] : undefined;
         if (route === undefined) throw new McpServerToolError(-32602, 'Unknown tool');
         const outcome = await callHost(call, route, serverUrl, contextFile);
         return outcome.ok

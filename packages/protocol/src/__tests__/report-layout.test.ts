@@ -2,29 +2,40 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   REPORT_LIMITS,
+  REPORT_PATCH_RULES,
   REPORT_SPEC_RULES,
+  applyReportSpecPatch,
   buildReportEnvelope,
   canRetryReportBlock,
   composeReportPayload,
   findUnsupportedReportNumber,
+  parseReportPatch,
+  patchReportPayload,
   reportBlockStatus,
   reportEnvelope,
   reportEnvelopeFits,
   reportLayoutSpec,
+  reportPayload,
   retryReportBlock,
   utf8Bytes,
   validateReportLayout,
   type ReportEvidenceNumber,
+  type ReportLayoutSpec,
+  type ReportPatchOp,
+  type ReportResult,
   type ReportValidationHooks,
 } from "../report-layout";
 import {
   EVIDENCE,
   INVALID_CASES,
+  INVALID_PATCH_CASES,
   NO_READY_ATTEMPTS,
   NUMBER_CASES,
+  PATCH_SCENARIO,
   RETRY_SCENARIO,
   SUBJECT_CODES,
   VALID_SPEC,
+  patchPayloadLimitFixture,
 } from "../report-layout-testing";
 
 function hooks(evidence: Readonly<Record<string, readonly ReportEvidenceNumber[]>> = EVIDENCE, forbidden: readonly string[] = []): ReportValidationHooks {
@@ -54,6 +65,115 @@ describe("validateReportLayout", () => {
   it("exports a JSON Schema for providers", () => {
     const schema = z.toJSONSchema(reportLayoutSpec, { io: "input" });
     expect(JSON.stringify(schema).length).toBeLessThan(8 * 1024);
+  });
+});
+
+describe("report patches", () => {
+  const input = (ops: readonly unknown[]) => ({ reportId: RETRY_SCENARIO.reportId, baseRev: 1, ops });
+  const accepted = <T>(result: ReportResult<T, unknown>): T => {
+    if (!result.ok) throw new Error(JSON.stringify(result.error));
+    return result.value;
+  };
+  const apply = (spec: ReportLayoutSpec, ops: readonly ReportPatchOp[]) =>
+    accepted(applyReportSpecPatch(spec, accepted(parseReportPatch(input(ops))).ops));
+  const base = () => accepted(composeReportPayload(RETRY_SCENARIO.reportId, VALID_SPEC, RETRY_SCENARIO.firstAttempts));
+
+  it.each(INVALID_PATCH_CASES)("refuses $name without editing its input", ({ input, expected }) => {
+    const original = structuredClone(VALID_SPEC);
+    const parsed = parseReportPatch(input);
+    expect(parsed.ok ? applyReportSpecPatch(VALID_SPEC, parsed.value.ops) : parsed).toEqual({ ok: false, error: expected });
+    expect(VALID_SPEC).toEqual(original);
+  });
+
+  it("has a golden fixture for every patch rule", () => {
+    expect(new Set(INVALID_PATCH_CASES.map(({ expected }) => expected.rule))).toEqual(new Set(REPORT_PATCH_RULES));
+  });
+
+  it.each(["copy", "test"])("refuses %s as an unsupported op", op => {
+    expect(parseReportPatch(input([{ op, path: "/elements/0/props/title" }]))).toMatchObject({
+      ok: false, error: { rule: "schema", issues: [{ pointer: "/ops/0/op" }] },
+    });
+  });
+
+  it.each([
+    "", "elements/0/props/title", "/schemaVersion", "/root", "/elements", "/blocks",
+    "/elements/0", "/elements/0/id", "/elements/0/type", "/elements/0/props/constructor",
+    "/elements/0/props/__proto__", "/elements/0/props/prototype", "/elements/0/props/~2",
+    "/elements/0/props/title~1", "/elements/01/props/title", "/elements/-1/props/title",
+    "/elements/0/children/-", "/elements/5/props/citations/-", "/blocks/0", "/blocks/0/binding/widgetId",
+    "/payload/blocks/0/attempts/0/snapshot", "/rev",
+  ])("refuses a replacement at %j in preflight", path => {
+    expect(parseReportPatch(input([{ op: "replace", path, value: {} }]))).toMatchObject({
+      ok: false, error: { rule: "path_forbidden", opIndex: 0 },
+    });
+  });
+
+  it("accepts the maximum op count and refuses one more", () => {
+    const ops = Array(REPORT_LIMITS.maxOpsPerPatch).fill(PATCH_SCENARIO.title[0]);
+    expect(parseReportPatch(input(ops)).ok).toBe(true);
+    expect(parseReportPatch(input([...ops, ops[0]]))).toMatchObject({
+      ok: false, error: { rule: "schema", issues: [{ pointer: "/ops", problem: "too_big" }] },
+    });
+  });
+
+  it("edits text and layout while preserving the full attempt history after a retry", () => {
+    const retried = accepted(retryReportBlock(base(), RETRY_SCENARIO.retry.blockId, RETRY_SCENARIO.retry.attempt));
+    const candidate = apply(retried.spec, [...PATCH_SCENARIO.title, ...PATCH_SCENARIO.reorder, ...PATCH_SCENARIO.optionalFields]);
+    const spec = accepted(validateReportLayout(candidate, hooks()));
+    const next = accepted(patchReportPayload(retried, 2, 2, spec, {}));
+    expect(next.spec.elements[0]).toMatchObject({ props: { title: "Earnings overview" } });
+    expect(next.spec.elements[0]!.props).not.toHaveProperty("subtitle");
+    expect(next.spec.elements[1]!.props).not.toHaveProperty("description");
+    expect(next.spec.elements[2]).toMatchObject({ children: ["margin", "revenue"] });
+    expect(next.blocks).toEqual(retried.blocks);
+  });
+
+  it("adds and mounts a block atomically with its first attempt", () => {
+    const original = base();
+    const spec = accepted(validateReportLayout(apply(VALID_SPEC, PATCH_SCENARIO.addBlock), hooks()));
+    const next = accepted(patchReportPayload(original, 1, 1, spec, { b_price: PATCH_SCENARIO.newAttempt }));
+    expect(next.blocks).toEqual([...original.blocks, { blockId: "b_price", attempts: [PATCH_SCENARIO.newAttempt] }]);
+    expect(next.spec.elements[1]).toMatchObject({ children: ["blocks", "reading", "price"] });
+    expect(next.spec.elements[5]).toMatchObject({ props: { citations: ["b_revenue", "b_price", "b_margin"] } });
+  });
+
+  it("revalidates untouched text when a cited block is removed, and accepts a complete edit", () => {
+    expect(validateReportLayout(apply(VALID_SPEC, PATCH_SCENARIO.removeMargin), hooks())).toMatchObject({
+      ok: false, error: { code: "REPORT_NARRATIVE_UNSUPPORTED_NUMBER", token: "45.7%" },
+    });
+    const spec = accepted(validateReportLayout(apply(VALID_SPEC, [...PATCH_SCENARIO.reviseReading, ...PATCH_SCENARIO.removeMargin]), hooks()));
+    expect(accepted(patchReportPayload(base(), 1, 1, spec, {})).blocks.map(block => block.blockId)).toEqual(["b_revenue"]);
+  });
+
+  it("lets the shared layout schema diagnose invalid values after the whole edit", () => {
+    const candidate = apply(VALID_SPEC, [
+      ...PATCH_SCENARIO.title,
+      { op: "add", path: "/elements/3/props/subtitle", value: "Invalid here" },
+      { op: "replace", path: "/elements/2/children", value: false },
+    ]);
+    expect(validateReportLayout(candidate, hooks())).toMatchObject({ ok: false, error: {
+      code: "REPORT_SPEC_INVALID", rule: "schema", issues: [
+        { pointer: "/elements/2/children", problem: "type" }, { pointer: "/elements/3/props/subtitle", problem: "unknown" },
+      ],
+    } });
+  });
+
+  it("refuses a stale revision even when the edited layout qualifies", () => {
+    expect(patchReportPayload(base(), 2, 1, VALID_SPEC, {})).toEqual({ ok: false, error: PATCH_SCENARIO.conflict });
+  });
+
+  it("refuses a patch that removes the only ready block", () => {
+    const original = base();
+    const spec = accepted(validateReportLayout(apply(original.spec, PATCH_SCENARIO.removeRevenue), hooks()));
+    expect(patchReportPayload(original, 1, 1, spec, {})).toEqual({ ok: false, error: { code: "REPORT_NO_READY_BLOCK" } });
+  });
+
+  it("refuses a materialized payload over its byte limit", () => {
+    const fixture = patchPayloadLimitFixture();
+    const payload = reportPayload.parse(fixture.payload);
+    expect(utf8Bytes(JSON.stringify(payload))).toBeLessThan(REPORT_LIMITS.maxPayloadBytes);
+    const spec = accepted(validateReportLayout(apply(payload.spec, fixture.ops), hooks()));
+    expect(patchReportPayload(payload, 12, 12, spec, {})).toEqual({ ok: false, error: { code: "REPORT_PAYLOAD_LIMIT" } });
   });
 });
 
