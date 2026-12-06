@@ -1,19 +1,24 @@
-import { execFileSync } from 'node:child_process';
-import { observeOwnedProcessTable } from '../adapters/process-tree';
-import { accessSync, chmodSync, constants as fsConstants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, type ChildProcess, type spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import * as processTree from '../adapters/process-tree';
+import { accessSync, chmodSync, constants as fsConstants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, promises as fs, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { agyEnvironment } from '../adapters/antigravity/agy-profile';
 import { dshEnvironment } from '../adapters/dsh/dsh-profile';
 import { projectPiMcpEnvironment } from '../adapters/pi/mcp-environment';
 import { CursorAdapter, type CursorAdapterOptions } from '../adapters/cursor/cursor-adapter';
-import { assertCursorDataDirLength, createCursorReaderEnvironment, prepareCursorExecutionEnvironment, sanitizeCursorExecutionEnv } from '../adapters/cursor/cursor-execution-environment';
+import { createCursorReaderEnvironment, prepareCursorExecutionEnvironment, sanitizeCursorExecutionEnv } from '../adapters/cursor/cursor-execution-environment';
+import { CursorSession } from '../adapters/cursor/cursor-session';
 import { cursorVersionToken } from '../adapters/cursor/cursor-version';
 import { compareCursorCalVer, parseCursorCalVer } from '../runtime-version-order';
 import { resolveCursorBin } from '../adapters/cursor/resolve-bin';
 import { CURSOR_AUTH_ENV_NAMES, isCursorAuthEnvironmentName } from '../adapters/provider-credential-environment';
 import { createRuntimeAdapters } from '../adapters/runtime-adapters';
+import * as runtimeInvocation from '../adapters/runtime-invocation';
+import * as jobObject from '../adapters/win32-job-object';
 import { CURSOR_ASK_QUESTION_SKIP_OPTION_ID, CURSOR_SESSIONLESS_REPLIES, cursorSession } from '../runtime/cursor-acp-profile';
 import { buildAllowlistedEnv } from '../runtime/environment';
 import { observeAdmissionDetection } from '../runtime-detection';
@@ -31,6 +36,8 @@ const VERSION = '2026.09.18-9a7762b';
 const SESSION = 'cursor-fixture-session';
 const LOGIN_FAILURE = { phase: 'start', retry: 'non-retryable', failure: { class: 'auth' }, message: expect.stringContaining('cursor-agent login') };
 const fixture = path.join(import.meta.dirname, 'fixtures/fake-cursor-agent.mjs');
+const { observeOwnedProcessTable } = processTree;
+const { resolveRuntimeInvocation } = runtimeInvocation;
 const sessions: Session[] = [];
 const dirs: string[] = [];
 
@@ -135,7 +142,7 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
       executable: box.bin, model: 'fixture-model', runtimeEnvironment: { base: 'allowlist', pass: ['FAKE_CURSOR_*'] },
       versionPolicy: { minimumVersion: '2026.08.01-e9042b2', block: [{ kind: 'exact', version: VERSION }] },
     } } });
-    expect(adapter?.descriptor).toMatchObject({ id: 'cursor', platforms: ['darwin', 'linux'], defaultModelModes: ['adapter-model'], supportsEffort: true });
+    expect(adapter?.descriptor).toMatchObject({ id: 'cursor', platforms: ['darwin', 'linux', 'win32'], defaultModelModes: ['adapter-model'], supportsEffort: true });
     expect(createRuntimeAdapters({}).map(({ descriptor }) => descriptor.id)).toEqual(['pi', 'claude', 'codex', 'agy']);
     await expect(adapter?.detect()).resolves.toMatchObject({ version: VERSION, versionVerdict: { state: 'block', minimumVersion: '2026.08.01-e9042b2', matched: VERSION } });
   });
@@ -203,7 +210,7 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
     const resolveBin = vi.fn();
     const { adapter } = setup({}, { resolveBin });
     const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
-    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    Object.defineProperty(process, 'platform', { ...platform, value: 'freebsd' });
     try {
       await expect(adapter.detect()).resolves.toEqual({ kind: 'refused', reason: 'platform_unsupported' });
       expect(resolveBin).not.toHaveBeenCalled();
@@ -693,9 +700,96 @@ describe('Cursor CalVer version helpers', () => {
   });
 });
 
-describe('Cursor CURSOR_DATA_DIR platform guard', () => {
-  it('skips the 83-character CURSOR_DATA_DIR check on win32', () => {
-    expect(() => assertCursorDataDirLength(`C:\\${'x'.repeat(90)}`, 'win32')).not.toThrow();
+describe('Cursor on Windows', () => {
+  it('resolves a PATH shim without a shell and finds the native installer executable off PATH', () => {
+    vi.stubEnv('BYOK_CURSOR_BIN', undefined);
+    const shim = 'C:\\CLI Tools\\cursor-agent.cmd';
+    const native = 'D:\\User Data\\cursor-agent\\cursor-agent.exe';
+    const env = { Path: '"C:\\CLI Tools"', Pathext: '.CMD;.EXE', LOCALAPPDATA: 'D:\\User Data' };
+    const host: runtimeInvocation.RuntimeInvocationHost = {
+      platform: 'win32', env, isFile: file => [shim, native].includes(file), isExecutable: () => false,
+      readFile: () => ['@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL',
+        'CALL :find_dp0', '"%dp0%\\bin\\cursor-agent.exe"   %*', ''].join('\r\n'),
+    };
+    const resolved = resolveCursorBin(env, host);
+    expect(resolved).toEqual({ command: shim, source: 'path' });
+    expect(resolveRuntimeInvocation(resolved.command, host)).toEqual({
+      command: 'C:\\CLI Tools\\bin\\cursor-agent.exe', args: [], executable: shim,
+    });
+    const noPath = { ...env, Path: '' };
+    const installer = resolveCursorBin(noPath, { ...host, env: noPath });
+    expect(resolveRuntimeInvocation(installer.command, host)).toEqual({ command: native, args: [], executable: native });
+  });
+
+  it('assigns the ACP child to a Windows job and releases it on interrupt', async () => {
+    const cwd = 'D:\\Workspace';
+    const bin = 'D:\\Cursor\\cursor-agent.exe';
+    const releaseScratch = vi.fn(async () => {});
+    const input: RuntimeOperationInstructionStartInput = { kind: 'instruction', instruction: 'wait', env: {},
+      scratch: { token: 'test', sdkDir: cwd, runtimeDir: cwd, env: { TMPDIR: cwd, TEMP: cwd, TMP: cwd }, release: releaseScratch },
+      manifest: { taskId: 'cursor-windows', runtimeId: 'cursor', descriptor: new CursorAdapter().descriptor,
+        selection: TARGET.selection, requiredToolsetIds: [], requiredSkillIds: [], cwd, workspace: { workspaceDir: cwd }, forwardedEnvironmentNames: [] } };
+    const session = new CursorSession(input, cwd, undefined, undefined, 1_000);
+    const child = Object.assign(new EventEmitter(), {
+      pid: 0x7fffffff, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
+    }) as unknown as ChildProcess;
+    const spawnFn = vi.fn(() => { queueMicrotask(() => child.emit('spawn')); return child; }) as typeof spawn;
+    const releaseJob = vi.fn();
+    const assign = vi.spyOn(jobObject, 'assignOwnedProcessToJob').mockResolvedValue({ release: releaseJob });
+    const dispose = processTree.disposeOwnedProcessTree;
+    vi.spyOn(processTree, 'disposeOwnedProcessTree').mockImplementation(options => dispose({ ...options,
+      killFn: () => { throw Object.assign(new Error('process exited'), { code: 'ESRCH' }); },
+      spawnFn: (() => {
+        const taskkill = new EventEmitter() as ChildProcess;
+        queueMicrotask(() => { child.emit('close', 0); taskkill.emit('close', 0); });
+        return taskkill;
+      }) as typeof spawn,
+    }));
+    vi.spyOn(fs, 'mkdir').mockResolvedValue(undefined);
+    vi.spyOn(runtimeInvocation, 'runtimeInvocationHost').mockImplementation(env => ({
+      platform: 'win32', env, isFile: file => file === bin, isExecutable: () => false, readFile: () => '',
+    }));
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    try {
+      await session.open(async (start, installation, options, hooks) => {
+        const transport = start(installation.command, ['--force', 'acp'], options);
+        await transport.spawned;
+        const accepted = async () => ({ response: { body: { kind: 'accepted' } } });
+        hooks?.onReady?.(SESSION);
+        return { id: SESSION, capabilities: { images: false }, prompt: accepted, queue: accepted, records: () => [],
+          dispose: async () => {}, abort: async () => {
+            hooks?.onRecord?.({ seq: 1, sessionId: SESSION, agentPath: [], kind: 'frame',
+              body: { events: [{ kind: 'turn_ended', outcome: { kind: 'aborted' } }] } });
+            return accepted();
+          } };
+      }, bin, { spawnFn, nativeAssetRoot: 'D:\\SDK Assets' }, 1024);
+      expect(assign).toHaveBeenCalledWith(child.pid, { nativeAssetRoot: 'D:\\SDK Assets' });
+      expect(releaseJob).not.toHaveBeenCalled();
+      await session.prompt(input.instruction);
+      await session.interrupt();
+      expect(releaseJob).toHaveBeenCalledTimes(1);
+      await session.close();
+      expect(releaseJob).toHaveBeenCalledTimes(1);
+      expect(releaseScratch).toHaveBeenCalledTimes(1);
+    } finally {
+      try { await session.close(); }
+      finally { Object.defineProperty(process, 'platform', platform); }
+    }
+  });
+
+  it('allocates drive-letter scratch paths beyond the POSIX length limit', async () => {
+    const mkdir = vi.spyOn(fs, 'mkdir').mockResolvedValue(undefined);
+    const sdkDir = `D:/BYOK Scratch/${'x'.repeat(90)}`;
+    await expect(prepareCursorExecutionEnvironment({ env: {}, sdkDir, canonicalHome: 'D:\\Agent Home', sessionRef: 'session:stream' }, 'win32'))
+      .rejects.toThrow('Cursor sessionRef must be a single safe path segment');
+    expect(mkdir).not.toHaveBeenCalled();
+    const env = await prepareCursorExecutionEnvironment({ env: {}, sdkDir, canonicalHome: undefined, sessionRef: undefined }, 'win32');
+    expect(env).toEqual({
+      CURSOR_CONFIG_DIR: `D:\\BYOK Scratch\\${'x'.repeat(90)}\\cursor-config`,
+      CURSOR_DATA_DIR: `D:\\BYOK Scratch\\${'x'.repeat(90)}\\cursor-data`,
+    });
+    expect(mkdir.mock.calls.map(([dir]) => dir)).toEqual([env.CURSOR_CONFIG_DIR, env.CURSOR_DATA_DIR]);
   });
 });
 

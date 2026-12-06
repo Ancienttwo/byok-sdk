@@ -174,5 +174,7 @@ export class CursorSession extends AcpBaseSession<AgentEvent | MessageDraftDelta
       await this.close();
       throw error;
     } finally { this.interrupting = false; }
+    // ACP cancellation can leave tools running. Dispose the owned Windows job before reporting success.
+    if (process.platform === 'win32') await this.close();
   }
 }
