@@ -49,7 +49,7 @@ export async function runWidgetMcpServer(args: readonly string[]): Promise<numbe
         inputSchema: WIDGET_CATALOG.inputSchema,
       }, {
         name: COMPOSE_REPORT_TOOL,
-        description: 'Lays out one report of sections, grids, tabs and cited commentary over data widgets of this turn. First render each data block with render_widget; then call compose_report once. Each block is { blockId, kind, binding: { widgetId } }: widgetId is an id that render_widget returned in this turn, and kind is that widget\'s component, which must be a data component. root is the id of the one element whose type is report_root, never a new id. An element has only id, type, props and, for a container, children; every other field (citations, emphasis, blockId) goes in props. Write only numbers that the cited blocks display. Returns the report id; then call submit_result with the turn outcome before ending the turn.',
+        description: `Lays out one report of sections, grids, tabs and cited commentary over data widgets of this turn. First render each data block with render_widget; then call compose_report once. Each block is { blockId, kind, binding: { widgetId } }: widgetId is an id that render_widget returned in this turn, and kind is that widget's component, which must be a data component. root is the id of the one element whose type is report_root, never a new id. An element has only id, type, props and, for a container, children; every other field (citations, emphasis, blockId) goes in props. ${REPORT_INPUT_SCHEMA.description} Returns the report id; then call submit_result with the turn outcome before ending the turn.`,
         inputSchema: REPORT_INPUT_SCHEMA,
       }],
       callTool: async call => {
