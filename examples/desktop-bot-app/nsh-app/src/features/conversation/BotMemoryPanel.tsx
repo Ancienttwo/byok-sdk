@@ -188,7 +188,7 @@ export function BotMemoryPanel(props: {
 }
 
 /**
- * Library › Activity's memory line (DESIGN.md §17): shown only while the Bot's MEMORY.md is over its limit, since its
+ * The Threads tab's memory line (DESIGN.md §23): shown only while the Bot's MEMORY.md is over its limit, since its
  * tasks then fail before they start. The rest of the memory is Edit Bot › Memory's.
  */
 export function MemoryOverLimitAlert(props: { botId: string }) {
@@ -199,7 +199,7 @@ export function MemoryOverLimitAlert(props: { botId: string }) {
   return (
     <If when={over()}>
       {(resident) => (
-        <View testID="activity-memory-over-limit" role="alert">
+        <View testID="threads-memory-over-limit" role="alert">
           <Text class="text-xs text-destructive">{t("memory.summaryOverLimit", { resident: residentText(resident()) })}</Text>
         </View>
       )}

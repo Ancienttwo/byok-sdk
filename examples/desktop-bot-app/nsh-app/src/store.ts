@@ -27,8 +27,6 @@ import { BridgeCallError, bridge, toBridgeCallError } from "./bridge.ts";
 
 export type AppearanceMode = "light" | "dark" | "system";
 export type InspectorTab = "threads" | "library" | "preview";
-/** The Library tab's sub-tabs (DESIGN.md §23): the Bot's Activity, and its Library of artifacts. */
-export type LibraryView = "activity" | "library";
 /**
  * What the right panel shows (DESIGN.md §12, §23): one of its tabs, or `document`, an opened widget's or report's
  * detail panel in its own closable tab.
@@ -63,8 +61,6 @@ const stateHintCountSignal = signal(0);
 const appearanceSignal = signal<AppearanceMode>("system");
 const routeSignal = signal<Route>({ mode: "bots" });
 const inspectorSignal = signal<InspectorTab | null>(null);
-/** The Library tab's shown sub-tab; Activity until the owner picks Library (or a carousel's View all does). */
-const libraryViewSignal = signal<LibraryView>("activity");
 /** Preview is a closable tab: shown once opened (`mod+alt+3`, Show in Preview) until its ✕ closes it. */
 const previewTabOpenSignal = signal(false);
 /** The agent shown in Settings › Agents' detail pane; null shows the first one the read reports. */
@@ -100,7 +96,6 @@ const unfoldedBotsSignal = signal<ReadonlySet<string>>(new Set());
 const activityReloadSignal = signal(0);
 const watchReloadSignal = signal(0);
 const effectsReloadSignal = signal(0);
-const expandedCardsSignal = signal<ReadonlySet<string>>(new Set());
 const approvalDecisionsSignal = signal<ReadonlyMap<string, ApprovalDecision>>(new Map());
 const dreamingSavingSignal = signal(false);
 const routinesReloadSignal = signal(0);
@@ -313,19 +308,6 @@ export function setHistoryUnfolded(botId: string, unfolded: boolean): void {
 }
 
 /**
- * The app's one `activity.cards` load: it runs only while the Host runs and the right panel shows Library › Activity, and
- * loads again on each Host state hint and on `reloadActivityCards`. Closing the tab stops it, so nothing else reads the
- * cards. The resource keeps its last value after a failure: the screen checks `activityCards.error()` first.
- */
-export const activityCards = resource(
-  () =>
-    libraryShows("activity")
-      ? { tick: stateHintCount() + activityReloadSignal() }
-      : false,
-  async (): Promise<ActivityCard[]> => await bridge.call("activity.cards", undefined),
-);
-
-/**
  * Settings › Connectors › Cloudflare (ADR-059 D9, D10, D14): the one `watch.view` load while that page shows, and again on
  * each Host state hint, so a hit, a status read or a custody result shows without a reload. Null: this build ships no
  * watch Worker template.
@@ -393,25 +375,9 @@ export function reloadWatchView(): void {
   watchReloadSignal.update((n) => n + 1);
 }
 
-/** Reads `activity.cards` again (Retry, and after an approval decision). */
-export function reloadActivityCards(): void {
+/** Reads the working rows' `activity.card`s again (after an approval decision). */
+function reloadWorkingCards(): void {
   activityReloadSignal.update((n) => n + 1);
-}
-
-/** Whether the card of `taskId` shows its timeline; kept per task across reloads, recycled cells and sections. */
-export const cardExpanded = (taskId: string) => expandedCardsSignal().has(taskId);
-
-/** Shows or hides the timeline of the card of `taskId`. */
-export function setCardExpanded(taskId: string, expanded: boolean): void {
-  expandedCardsSignal.update((current) => {
-    const next = new Set(current);
-    if (expanded) {
-      next.add(taskId);
-    } else {
-      next.delete(taskId);
-    }
-    return next;
-  });
 }
 
 const decisionKey = (taskId: string, approvalId: string) => `${taskId}\n${approvalId}`;
@@ -433,10 +399,10 @@ function setApprovalDecision(key: string, decision: ApprovalDecision | null): vo
 }
 
 /**
- * Approves or rejects exactly this pending approval (`activity.approve` / `activity.reject`), from the inspector's
- * Activity card or the conversation's approval card. The Host answers a decision the other entry made first with
- * `StaleApprovalError`; either way the cards and the conversation load again, so both show the decided state, and a
- * refusal stays on the approval until the next attempt.
+ * Approves or rejects exactly this pending approval (`activity.approve` / `activity.reject`) from the conversation's
+ * approval card. The Host answers a decision made elsewhere first with `StaleApprovalError`; either way the working
+ * cards and the conversation load again, so they show the decided state, and a refusal stays on the approval until the
+ * next attempt.
  */
 export async function decideApproval(taskId: string, approvalId: string, decision: "approve" | "reject"): Promise<void> {
   const key = decisionKey(taskId, approvalId);
@@ -451,7 +417,7 @@ export async function decideApproval(taskId: string, approvalId: string, decisio
     setApprovalDecision(key, { running: null, error: toBridgeCallError(error).code });
   }
   batch(() => {
-    reloadActivityCards();
+    reloadWorkingCards();
     reloadBoardView();
   });
 }
@@ -1136,14 +1102,14 @@ function showArtifact(view: ThreadView, target: ArtifactTarget, place: ArtifactP
 const botLibraryReloadSignal = signal(0);
 
 /**
- * The selected Bot's one `bot.library` read (#2733). It runs only while the right panel shows that Bot's Library › Library, and
+ * The selected Bot's one `bot.library` read (#2733). It runs only while the right panel shows that Bot's Library tab, and
  * again on each Host state hint and on `reloadBotLibrary`. The value names its Bot: the resource keeps the last value
  * while the next Bot's read runs.
  */
 export const botLibrary = resource(
   () => {
     const botId = selectedBotId();
-    return botId !== null && libraryShows("library")
+    return hostReady() && routeSignal().mode === "bots" && botId !== null && inspector() === "library"
       ? { botId, tick: stateHintCount() + botLibraryReloadSignal() }
       : false;
   },
@@ -1293,22 +1259,6 @@ export function showInspectorTab(tab: InspectorTab): void {
   });
 }
 
-/** The Library tab's shown sub-tab. */
-export const libraryView = () => libraryViewSignal();
-
-/** Whether the right panel shows the selected Bot's Library tab on `view`, while the Host runs. */
-function libraryShows(view: LibraryView): boolean {
-  return hostReady() && routeSignal().mode === "bots" && inspector() === "library" && libraryViewSignal() === view;
-}
-
-/** Shows the Library tab on one of its sub-tabs (the sub-tab list; a carousel's View all opens `library`). */
-export function showLibraryView(view: LibraryView): void {
-  batch(() => {
-    libraryViewSignal.set(view);
-    showInspectorTab("library");
-  });
-}
-
 /** Preview's ✕: takes the tab away; while it showed, Threads shows. */
 export function closePreviewTab(): void {
   batch(() => {
@@ -1387,16 +1337,6 @@ export function selectedBotThreads(): BoardThreads | undefined {
 }
 
 type BoardThreads = NonNullable<BridgeMethods["board.view"]["result"]["bot"]>;
-
-/**
- * The selected Bot's cards from the one `activity.cards` load (#2698 D2: a card names its Bot), newest first;
- * `undefined` until that load has a value or while no Bot is selected.
- */
-export function selectedBotActivity(): readonly ActivityCard[] | undefined {
-  const botId = selectedBotId();
-  const cards = activityCards();
-  return botId === null || cards === undefined ? undefined : cards.filter((card) => card.botId === botId);
-}
 
 /** The Bots the sidebar lists, in its order: `board.view`'s, filtered by the search text (name, role or model). */
 export function filteredBots(): readonly BotView[] {
@@ -1652,14 +1592,14 @@ export async function setRoutineLifecycle(botId: string, routineId: string, life
 }
 
 /**
- * The selected Bot's autonomy and its suggested actions (Library › Activity › Suggested), read while that sub-tab shows
- * a Bot, and again on each Host state hint and after the switch changes. The value names its Bot. The Bot sheet reads
- * the switch itself (`readBotAutonomy`).
+ * The selected Bot's autonomy and its suggested actions (Threads › Suggested), read while the Threads tab shows a Bot,
+ * and again on each Host state hint and after the switch changes. The value names its Bot. The Bot sheet reads the
+ * switch itself (`readBotAutonomy`).
  */
 export const botAutonomy = resource(
   () => {
     const botId = selectedBotId();
-    return botId !== null && libraryShows("activity")
+    return hostReady() && routeSignal().mode === "bots" && inspector() === "threads" && botId !== null
       ? { botId, tick: stateHintCount() + autonomyReloadSignal() }
       : false;
   },

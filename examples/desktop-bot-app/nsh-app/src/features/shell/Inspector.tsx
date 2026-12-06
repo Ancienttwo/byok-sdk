@@ -10,8 +10,6 @@ import {
   docTabs,
   editSelectedBot,
   inspector,
-  libraryView,
-  type LibraryView,
   previewTabOpen,
   selectedBot,
   selectedBotThreads,
@@ -21,16 +19,16 @@ import {
   type DocTab,
   type InspectorTab,
   showInspectorTab,
-  showLibraryView,
   widgetDetail,
   widgetDetailItem,
 } from "../../store.ts";
 import type { BotView } from "../../../../src/host/conversation/view.ts";
-import { ActivityScreen } from "../activity/ActivityScreen.tsx";
+import { MemoryOverLimitAlert } from "../conversation/BotMemoryPanel.tsx";
 import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
 import { EffectPreview } from "../effects/EffectPreview.tsx";
 import { ArtifactCarousel, artifactTitle, LibrarySection } from "../threads/Artifacts.tsx";
 import { RoutinesGroup } from "../threads/Routines.tsx";
+import { SuggestedGroup } from "../threads/Suggested.tsx";
 import { ThreadList } from "../threads/ThreadList.tsx";
 import { ColumnHeader } from "./ColumnHeader.tsx";
 import { InspectorHideButton } from "./InspectorToggle.tsx";
@@ -54,8 +52,8 @@ import {
  * The right panel (DESIGN.md §16, §23), a browser-like tab strip (owner 2026-12-05): Threads and Library of the selected
  * Bot always, then closable tabs: each document opened (a widget's or a report's detail panel, DESIGN.md §12, §22,
  * #2702 D11) and Preview (external operations, §26) once opened. Closed by default; the store closes it below 1100 pt
- * of window width. Threads holds the Bot's routines and thread groups; Library (owner 2026-12-06, as the Grok app's Bot
- * page) the Bot's name over Activity | Library sub-tabs. The Bot's settings are Edit Bot's only.
+ * of window width. Threads holds what the Bot does: its routines, suggestions and thread groups; Library (owner
+ * 2026-12-06, as the Grok app's Bot page) what it made, under its name. The Bot's settings are Edit Bot's only.
  */
 export function Inspector() {
   // A Library artifact of another thread opens once that thread shows (DESIGN.md §29).
@@ -271,16 +269,19 @@ function ClosableTab(props: {
 }
 
 /**
- * Threads: task status only (DESIGN.md §23). The Bot's routines on top (as the Grok app lists them), the shown thread's
- * artifacts (§29), then the Bot's groups as on All, without the Bot's name; the thread shown in the centre is selected.
- * New thread lives in the conversation header.
+ * Threads: task status only (DESIGN.md §23). A memory alert while MEMORY.md is over its limit, the Bot's routines (as
+ * the Grok app lists them) and its suggestions while it observes, the shown thread's artifacts (§29), then the Bot's
+ * groups as on All, without the Bot's name; the thread shown in the centre is selected. New thread lives in the
+ * conversation header.
  */
 function ThreadsTab(props: { botId: string }) {
   const groups = () => selectedBotThreads()?.groups ?? [];
   const current = () => selectedThread()?.threadId ?? null;
   return (
     <View class="gap-4">
+      <MemoryOverLimitAlert botId={props.botId} />
       <RoutinesGroup />
+      <SuggestedGroup />
       <If when={selectedThread()}>{(thread) => <ArtifactCarousel thread={thread()} />}</If>
       <ThreadList
         testID="inspector-threads"
@@ -344,8 +345,7 @@ function InspectorTabButton(props: { tab: InspectorTab; index: number }) {
 
 /**
  * Library (owner 2026-12-06, the Grok app's Bot page): the Bot's avatar, name and agent with Edit Bot… (the Bot's one
- * settings place), then the Activity | Library sub-tabs. Activity: Needs you, Tasks and Suggested (DESIGN.md §17);
- * Library: the Bot's artifacts (§29). Only the shown sub-tab reads its data.
+ * settings place), then its artifacts (§29). What the Bot does is the Threads tab's.
  */
 function LibraryTab(props: { bot: BotView }) {
   return (
@@ -372,25 +372,10 @@ function LibraryTab(props: { bot: BotView }) {
             </Tooltip>
           </View>
         </If>
-        <Tabs value={libraryView()} onValueChange={(value) => showLibraryView(value as LibraryView)} class="items-center pt-2">
-          <TabsList testID="inspector-library-views" accessibilityLabel={t("shell.tab.library")} class="w-56">
-            <TabsTrigger testID="inspector-library-view-activity" value="activity">
-              {t("library.activity")}
-            </TabsTrigger>
-            <TabsTrigger testID="inspector-library-view-library" value="library">
-              {t("library.library")}
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
       </View>
-      <If when={libraryView() === "activity"}>
-        <ActivityScreen />
-      </If>
-      <If when={libraryView() === "library"}>
-        <Each of={[props.bot.id]} key={(id) => id}>
-          {(id) => <LibrarySection botId={id()} />}
-        </Each>
-      </If>
+      <Each of={[props.bot.id]} key={(id) => id}>
+        {(id) => <LibrarySection botId={id()} />}
+      </Each>
     </View>
   );
 }

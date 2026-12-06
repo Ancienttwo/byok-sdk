@@ -7,7 +7,7 @@ import {
   claimArtifactFocus,
   openArtifact,
   reloadBotLibrary,
-  showLibraryView,
+  showInspectorTab,
   type ArtifactPlace,
   type DetailItem,
 } from "../../store.ts";
@@ -88,7 +88,7 @@ function SectionHeader(props: { text: string }) {
 
 /**
  * The Threads tab's carousel (DESIGN.md §29): the shown thread's artifacts, newest first, in one row that scrolls
- * sideways, then View all (the Library tab's Library). The Host lists their keys; the items are the thread's own. Not drawn
+ * sideways, then View all (the Library tab). The Host lists their keys; the items are the thread's own. Not drawn
  * while the thread has none.
  */
 export function ArtifactCarousel(props: { thread: ThreadView }) {
@@ -112,7 +112,7 @@ export function ArtifactCarousel(props: { thread: ThreadView }) {
               role="button"
               focusable
               accessibilityLabel={t("artifacts.viewAll")}
-              onPress={() => showLibraryView("library")}
+              onPress={() => showInspectorTab("library")}
               class={cn("w-32 shrink-0 active:opacity-80", motion.color, focusRing)}
             >
               <Card size="xs" class="h-20 items-center justify-center hover:bg-accent">
@@ -146,7 +146,7 @@ type LibraryFilter = "all" | "report" | "widget";
 const LIBRARY_FILTERS: readonly LibraryFilter[] = ["all", "report", "widget"];
 
 /**
- * Library › Library (DESIGN.md §29), as the Grok app's Library: a search field, All / Reports / Widgets chips, then the
+ * The Library tab's artifacts (DESIGN.md §29), as the Grok app's Library: a search field, All / Reports / Widgets chips, then the
  * Bot's artifacts by thread (the thread with the newest first, each thread's newest first), one row each in a card.
  * The search matches an artifact's title or kind and its thread's name. Pressing an artifact of another thread opens
  * that thread, then the artifact.

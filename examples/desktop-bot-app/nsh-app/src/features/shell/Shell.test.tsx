@@ -148,7 +148,6 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("id:settings-section")).toBe(false);
     expect(app.shows("id:keys-screen")).toBe(false);
     expect(app.shows("id:inspector")).toBe(false);
-    expect(app.shows("id:activity-section")).toBe(false);
     expect(app.shows("id:host-status")).toBe(true);
     expect(app.shows("id:open-settings")).toBe(true);
     // The old shell's debug header, sections and sidebar controls are gone.
@@ -335,37 +334,32 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.press("id:conv-bot-bot-a");
     await app.waitFor("id:inspector-toggle");
     expect(app.shows("id:inspector")).toBe(false);
-    expect(calls.some((call) => call.method === "activity.cards")).toBe(false);
+    expect(calls.some((call) => call.method === "routine.list")).toBe(false);
 
     await app.press("id:inspector-toggle");
     await app.waitFor("id:inspector");
-    // It opens on Threads; the Bot's cards load only once Library shows its Activity.
+    // It opens on Threads, which reads the Bot's routines; the Library is read only once its tab shows.
     expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
     const inspector = app.layout("id:inspector")!;
     expect(inspector.width).toBe(360);
     expect(inspector.x + inspector.width).toBe(1280);
+    await app.waitUntil(() => calls.some((call) => call.method === "routine.list"));
+    expect(calls.some((call) => call.method === "bot.library")).toBe(false);
+    // The renderer no longer lists activity cards: what the Bot does is the Threads tab's.
     expect(calls.some((call) => call.method === "activity.cards")).toBe(false);
 
     await app.keyboard.press("mod+alt+2");
     await app.waitFor("id:inspector-library-tab");
-    // Library is the Bot's page: no settings (role, persona, switches), Activity | Library sub-tabs, Activity first.
+    // Library is the Bot's page: its name over its artifacts, no settings (role, persona, switches), no sub-tabs.
     expect(app.shows("text:Writes")).toBe(false);
     expect(app.shows("id:inspector-autonomy-switch")).toBe(false);
-    expect(app.accessibility("id:inspector-library-view-activity")?.selected).toBe(true);
-    await app.waitFor("id:activity-section");
-    await app.waitUntil(() => calls.some((call) => call.method === "activity.cards"));
-    expect(calls.some((call) => call.method === "bot.library")).toBe(false);
-    await app.press("id:inspector-library-view-library");
     await app.waitFor("id:inspector-library");
     await app.waitUntil(() => calls.some((call) => call.method === "bot.library"));
-    expect(app.shows("id:activity-section")).toBe(false);
-    await app.press("id:inspector-library-view-activity");
-    await app.waitFor("id:activity-section");
 
     await app.keyboard.press("mod+alt+3");
     await app.waitFor("id:inspector-preview-empty");
     expect(app.accessibility("id:inspector-tab-preview")?.selected).toBe(true);
-    expect(app.shows("id:activity-section")).toBe(false);
+    expect(app.shows("id:inspector-library")).toBe(false);
     // Preview is a closable tab: its ✕ takes it away and Threads shows; mod+alt+3 brings it back.
     await app.press("id:inspector-tab-preview-close");
     await app.waitFor("id:inspector-tab-preview", { state: "gone" });

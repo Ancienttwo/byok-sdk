@@ -190,31 +190,23 @@ describe("Artifacts: the thread's carousel and the Bot's Library (#2733, DESIGN.
     expect(lastView(calls)).toEqual({ botId: "a", threadId: EMPTY.id });
   });
 
-  test("Library › Library lists the Bot's artifacts by thread and reads only while that sub-tab shows", async () => {
+  test("the Library tab lists the Bot's artifacts by thread and reads only while it shows", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
     expect(calls.some((call) => call.method === "bot.library")).toBe(false);
     await app.press("id:inspector-tab-library");
-    await app.press("id:inspector-library-view-library");
     await app.waitFor(`id:library-thread-${REVIEW.id}`);
     expect(calls.filter((call) => call.method === "bot.library").map((call) => call.params)).toEqual([{ botId: "a" }]);
     expect(app.shows(`id:library-thread-${REVIEW.id} >> role:header[Results review]`)).toBe(true);
     expect(app.shows(`id:library-thread-${MAIN.id} >> role:header[Main]`)).toBe(true);
     expect(app.layout(`id:library-thread-${REVIEW.id}`)!.y < app.layout(`id:library-thread-${MAIN.id}`)!.y).toBe(true);
     expect(app.accessibility(`id:artifact-library-${STATEMENT.id}`)?.label).toBe("Open Financial statement: Statement lines, FY2025 vs FY2024");
-    // Activity, the tab's other sub-tab, does not read the Library.
-    await app.press("id:inspector-library-view-activity");
-    await app.waitFor("id:activity-section");
-    const reads = calls.filter((call) => call.method === "bot.library").length;
-    await app.press("id:inspector-library-view-library");
-    await app.waitUntil(() => calls.filter((call) => call.method === "bot.library").length > reads);
   });
 
   test("the Library's search and Reports / Widgets chips narrow the list", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
     await app.press("id:inspector-tab-library");
-    await app.press("id:inspector-library-view-library");
     await app.waitFor(`id:artifact-library-${STATEMENT.id}`);
     expect(app.accessibility("id:inspector-library-filter-all")?.selected).toBe(true);
     await app.press("id:inspector-library-filter-report");
@@ -231,7 +223,6 @@ describe("Artifacts: the thread's carousel and the Bot's Library (#2733, DESIGN.
     const calls: Call[] = [];
     const app = await openApp(calls);
     await app.press("id:inspector-tab-library");
-    await app.press("id:inspector-library-view-library");
     await app.waitFor(`id:artifact-library-${STATEMENT.id}`);
     await app.press(`id:artifact-library-${STATEMENT.id}`);
     await app.waitFor("id:inspector >> id:widget-inspector-panel >> role:header[Statement lines, FY2025 vs FY2024]");
@@ -249,7 +240,6 @@ describe("Artifacts: the thread's carousel and the Bot's Library (#2733, DESIGN.
     let answer: BotLibrary | Error = new Error("Host stopped");
     const app = await openApp([], () => answer);
     await app.press("id:inspector-tab-library");
-    await app.press("id:inspector-library-view-library");
     await app.waitFor("id:inspector-library-retry");
     answer = { botId: "a", threads: [] };
     await app.press("id:inspector-library-retry");

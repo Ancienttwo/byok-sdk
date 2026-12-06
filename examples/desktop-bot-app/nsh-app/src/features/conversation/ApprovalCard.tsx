@@ -2,7 +2,7 @@ import { t } from "../../i18n.ts";
 import { cleanup, effect, Text, untracked, View, type ViewRef } from "nsh";
 import type { InlineApproval } from "../../../../src/host/conversation/view.ts";
 import { claimApprovalFocus, detailsShown, selectedBot, setDetailsShown, workingCard } from "../../store.ts";
-import { approvalDecisionControl } from "../activity/decision.ts";
+import { approvalDecisionControl } from "./decision.ts";
 import { stepKind } from "./steps.ts";
 import { Button, Card, Collapsible, CollapsibleTrigger } from "../../ui/index.ts";
 

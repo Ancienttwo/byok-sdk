@@ -1140,12 +1140,12 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     const app = await openConversation(conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] })));
     await app.waitFor("id:conv-bot-a");
     expect(memories(calls)).toEqual([]);
-    // The right panel's Library › Activity shows no memory line while MEMORY.md is within its limit.
-    await app.keyboard.press("mod+alt+2");
+    // The right panel's Threads tab shows no memory line while MEMORY.md is within its limit.
+    await app.keyboard.press("mod+alt+1");
     await app.press("id:conv-bot-a");
-    await app.waitFor("id:activity-section");
+    await app.waitFor("id:threads-routines");
     await app.waitUntil(() => memories(calls).length > 0);
-    expect(app.shows("id:activity-memory-over-limit")).toBe(false);
+    expect(app.shows("id:threads-memory-over-limit")).toBe(false);
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-tab-memory");
@@ -1280,17 +1280,17 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(loadingSeen).toContain("Loading memory…");
   });
 
-  test("Memory: over the limit says that tasks fail before they start, with a symbol, in Library › Activity and the tab", async () => {
+  test("Memory: over the limit says that tasks fail before they start, with a symbol, in the Threads tab and the sheet", async () => {
     const calls: Call[] = [];
     const over = { ...MEMORY, resident: { byteCount: 9000, limitBytes: 8192, overLimit: true } };
     const app = await openConversation(
       conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] }), () => null, () => over),
     );
-    // Library › Activity (View › Library Tab) says so while it lasts.
-    await app.keyboard.press("mod+alt+2");
+    // The Threads tab (View › Threads Tab) says so while it lasts.
+    await app.keyboard.press("mod+alt+1");
     await app.press("id:conv-bot-a");
     await app.waitFor("text:▲ Memory over limit: 8.8 KiB of 8 KiB, tasks fail before they start");
-    expect(app.accessibility("id:activity-memory-over-limit")?.role).toBe("alert");
+    expect(app.accessibility("id:threads-memory-over-limit")?.role).toBe("alert");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-tab-memory");

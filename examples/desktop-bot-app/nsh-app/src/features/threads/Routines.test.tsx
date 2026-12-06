@@ -51,7 +51,7 @@ async function openBot(modules: ReturnType<typeof profileShell>, tab: "mod+alt+1
 
 const lifecycles = (calls: Call[]) => calls.filter((entry) => entry.method === "routine.setLifecycle").map((entry) => entry.params.lifecycle);
 
-describe("Threads › Routines, Library › Activity › Suggested and Edit Bot's Act on its own (#2713)", () => {
+describe("Threads › Routines and Suggested, and Edit Bot's Act on its own (#2713)", () => {
   test("Routines head the Threads tab; the switch pauses and resumes, ⋯ › End stops after a confirmation, a row opens its thread", async () => {
     const calls: Call[] = [];
     let lifecycle: RoutineView["lifecycle"] = "active";
@@ -101,15 +101,17 @@ describe("Threads › Routines, Library › Activity › Suggested and Edit Bot'
 
     routines = [];
     await app.keyboard.press("mod+alt+2");
-    await app.waitFor("id:activity-section");
+    await app.waitFor("id:inspector-library");
     const reads = calls.filter((entry) => entry.method === "routine.list").length;
     await app.keyboard.press("mod+alt+1");
     await app.waitFor("id:threads-routines-empty");
     expect(app.shows("id:threads-routines >> text:/^No scheduled routines/")).toBe(true);
+    // No suggestions: the group is not drawn.
+    expect(app.shows("id:threads-suggested")).toBe(false);
     expect(calls.filter((entry) => entry.method === "routine.list").length).toBeGreaterThan(reads);
   });
 
-  test("an observing Bot's suggestions list in Library › Activity; Act on its own is Edit Bot's and saves with Done", async () => {
+  test("an observing Bot's suggestions list under Routines; Act on its own is Edit Bot's and saves with Done", async () => {
     const calls: Call[] = [];
     let autonomy: BotAutonomyView["autonomy"] = "observe";
     const shell = profileShell(calls, () => [], () => ({
@@ -124,17 +126,19 @@ describe("Threads › Routines, Library › Activity › Suggested and Edit Bot'
       if (method === "bot.setAutonomy") autonomy = params.autonomy;
       return call(method, params);
     };
-    const app = await openBot(shell, "mod+alt+2");
-    await app.waitFor("id:activity-suggested-w2");
-    expect(app.shows("id:activity-suggested-w2 >> text:Hand “Check sources” to Reader")).toBe(true);
-    expect(app.shows("id:activity-suggested-w1 >> text:Schedule “Summarise the news”: Every day at 8:30 AM (UTC)")).toBe(true);
+    const app = await openBot(shell, "mod+alt+1");
+    await app.waitFor("id:threads-suggested-w2");
+    expect(app.shows("id:threads-suggested-w2 >> text:Hand “Check sources” to Reader")).toBe(true);
+    expect(app.shows("id:threads-suggested-w1 >> text:Schedule “Summarise the news”: Every day at 8:30 AM (UTC)")).toBe(true);
+    expect(app.layout("id:threads-routines")!.y).toBeLessThan(app.layout("id:threads-suggested")!.y);
     // The right panel holds no switch: the Bot's settings are Edit Bot's.
     expect(app.shows("id:inspector-autonomy-switch")).toBe(false);
 
+    await app.press("id:inspector-tab-library");
     await app.press("id:inspector-edit-bot");
     await app.waitFor("id:conv-profile-autonomy-switch");
     await app.waitUntil(() => app.accessibility("id:conv-profile-autonomy-switch")?.checked === "false");
-    expect(app.shows("text:/in Library › Activity\\.$/")).toBe(true);
+    expect(app.shows("text:/in the Threads tab\\.$/")).toBe(true);
     await app.press("id:conv-profile-autonomy-switch");
     expect(app.accessibility("id:conv-profile-autonomy-switch")?.checked).toBe("true");
     // A draft: nothing reaches the Host until Done.
