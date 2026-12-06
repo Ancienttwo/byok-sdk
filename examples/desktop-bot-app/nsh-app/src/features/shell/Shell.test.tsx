@@ -1284,6 +1284,44 @@ describe("Windows: no Win32 menu bar, every shortcut (#2704, Owner decision 4)",
     }
   });
 
+  test("the caption buttons' inset follows the rightmost column, through a maximize and a restore (#2811)", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const CAPTION = 138;
+    const app = await open("../../../App.tsx", {
+      platform: "windows",
+      width: 1280,
+      height: 820,
+      modules: { ...botShell(calls), "nsh/desktop": { titleBar: { height: 32, left: 0, right: CAPTION } } },
+    });
+    await app.waitFor("id:conv-bot-bot-a");
+    await app.press("id:conv-bot-bot-a");
+    await app.waitFor("id:conv-header");
+    const rightEnd = (target: string) => app.layout(target)!.x + app.layout(target)!.width;
+    // Two columns: the page's row stops short of the caption buttons; the sidebar's, at the left, needs no inset.
+    expect(rightEnd("id:inspector-toggle")).toBeLessThanOrEqual(1280 - CAPTION);
+    expect(app.layout("id:sidebar-header")!.height).toBeGreaterThanOrEqual(32);
+
+    // Three columns: the inspector's strip keeps clear of them, the page's row reaches the inspector.
+    await app.press("id:inspector-toggle");
+    await app.waitFor("id:inspector-close");
+    const clear = (width: number) => {
+      expect(rightEnd("id:inspector-close")).toBeLessThanOrEqual(width - CAPTION);
+      expect(rightEnd("id:inspector-close")).toBeGreaterThan(width - CAPTION - 24);
+      expect(app.layout("id:inspector-tabs")!.width).toBeGreaterThan(80);
+    };
+    clear(1280);
+    // A maximize moves the fixed-width inspector without changing its frame in its column; a restore moves it back.
+    await app.setViewport(1920, 1040);
+    clear(1920);
+    await app.setViewport(1280, 820);
+    clear(1280);
+
+    // Closed again, the page's row is the rightmost and takes the inset back.
+    await app.press("id:inspector-close");
+    await app.waitFor("id:inspector", { state: "gone" });
+    expect(rightEnd("id:inspector-toggle")).toBeLessThanOrEqual(1280 - CAPTION);
+  });
+
   test("the … menu lists every command of the application menu, in order, with its Windows shortcut label", async () => {
     const calls: { method: string; params: any }[] = [];
     const menus: TemplateEntry[][] = [];

@@ -493,13 +493,16 @@ and Linux (§2, `src/ui/README.md`). What stays platform-specific is the window 
 - **Window chrome: unified title bar (macOS and Windows; #2704 Owner decision 4, owner 2026-12-05)**: the title bar is
   hidden (`src/desktop.ts` `mainWindowChrome`: `titleBar: { style: "hidden", height: 52 }` on macOS, `{ style:
   "hidden" }` on Windows; `installDesktopShell` sets it with the backdrop before the first window opens). Over the
-  shell there is no separate title row: the top row of each column (sidebar, page header, inspector header) is NSH's
-  `TitleBar` (`src/features/shell/ColumnHeader.tsx`), so the column tops together are the window's title bar, as in a
-  unified toolbar. On macOS the traffic lights sit inline in the sidebar's 52 pt top row (centred in it); on Windows
-  NSH's caption buttons sit at the top right of the rightmost column, with no Win32 menu bar. The bar pads itself clear
-  of the window controls it overlaps; `ColumnHeader` puts the row's own padding on a view inside it, so that padding
-  never overrides the bar's. Dragging any column top moves the window, a double click does what the system's title bar
-  does, a right click opens the window menu (Windows). A whole-window screen (Host state, onboarding) keeps one title
+  shell there is no separate title row: the top row of each column (sidebar, page header, inspector header) is a
+  `TitleBarRow` (`src/components/window-title-bar.tsx`, through `src/features/shell/ColumnHeader.tsx`), so the column
+  tops together are the window's title bar, as in a unified toolbar. On macOS the traffic lights sit inline in the
+  sidebar's 52 pt top row (centred in it); on Windows NSH's caption buttons sit at the top right of the rightmost
+  column, with no Win32 menu bar. Each row keeps clear of the window controls (`titleBar()`) at the window edges its
+  column reaches, which the shell's layout decides (`columnEdges`: the sidebar the left, the inspector the right, the
+  page the right while no inspector shows); it never measures where it is, as NSH's `TitleBar` does, whose inset went
+  stale on the fixed-width inspector after a maximize or a restore (#2811). `ColumnHeader` puts the row's own padding
+  on a view inside it, so that padding never overrides the bar's. Dragging any column top moves the window, a double
+  click does what the system's title bar does, a right click opens the window menu (Windows). A whole-window screen (Host state, onboarding) keeps one title
   row of its own (`src/components/window-title-bar.tsx` `WindowTitleBar`, the window title in `text-xs text-muted-foreground`, hidden
   from screen readers, which hear the system's window title). `installDesktopShell` keeps `backdrop: windowBackdrop()`
   (`"window"`, Mica, `DWMSBT_MAINWINDOW`, on Windows 11 22H2+); the app root is opaque `bg-background`, so Mica no
