@@ -133,8 +133,10 @@ export function metricTableModel(item: Extract<FinanceItem, { component: "metric
       metric.label,
       ...snapshot.companies.map(({ code }) => {
         const cell = snapshot.cells[metric.id]?.[code];
-        const text = formatFigure(metricFigure(metric, snapshot.unit, cell?.value), locale);
-        return cell && cell.asOf !== latest.get(code) ? labels.qualified(text, labels.cellAsOf(cell.asOf)) : text;
+        const shown = figureCell(metricFigure(metric, snapshot.unit, cell?.value), locale);
+        if (!cell || cell.asOf === latest.get(code)) return shown;
+        // A cell with its own date stays text, so the date goes with the number into a CSV.
+        return labels.qualified(typeof shown === "string" ? shown : shown.text, labels.cellAsOf(cell.asOf));
       }),
     ]),
   );
