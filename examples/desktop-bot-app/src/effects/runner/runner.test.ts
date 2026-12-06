@@ -6,7 +6,12 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import type { Json } from '@byok-sdk/server/execution-core';
 import { OBSERVATION_RUN_MAX_BYTES, OBSERVATION_STEP_MAX_BYTES, type RunReport } from '../protocol.ts';
+import { cardItem } from '../../host/conversation/cards.ts';
+import { settleOf } from '../../host/effects/report.ts';
+import { startDesktopSession } from './desktop.ts';
+import { RunEngine } from './run.ts';
 import { browserConfig, desktopConfig, fakeBackend, HOST_SECRET, removeFakeBackends, Runner, type FakeBackend } from './test/harness.ts';
 
 const A = 'https://a.example';
@@ -269,6 +274,62 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner on agent-desk
     expect(backend.log()[0]!.argv).toEqual(['mcp', '--session=byok-effects']);
     expect((await started.run('desktop_run', draft('fresh', [{ op: 'focus' }]))).outcome).toBe('invalid_draft');
     expect((await started.run('desktop_run', draft('fresh', [{ op: 'observe' }]))).outcome).toBe('completed');
+  });
+
+  it('starts the Windows server in headed mode for confirmed focus and type steps', async () => {
+    const backend = fakeBackend(desktopScenario({
+      headedTools: ['desktop_focus_window', 'desktop_type'],
+      policyDeniedMessage: 'Physical input needs headed mode',
+    }));
+    const session = await startDesktopSession(desktopConfig(backend), 'win32');
+    if ('code' in session) throw new Error(session.message);
+    try {
+      const engine = new RunEngine(session);
+      const report = await engine.run('confirmed', {
+        basedOn: 'fresh', app: 'notepad.exe', steps: [{ op: 'observe' }, { op: 'focus' }, { op: 'type', text: 'hello' }],
+      }, { aborted: () => false });
+      expect(report.outcome).toBe('completed');
+      expect(backend.log()[0]!.argv).toEqual(['mcp', '--session=byok-effects', '--headed']);
+      expect(backend.calls().filter(call => ['desktop_focus_window', 'desktop_find', 'desktop_type'].includes(call.name))).toEqual([
+        { name: 'desktop_focus_window', arguments: { app: 'notepad.exe' } },
+        { name: 'desktop_find', arguments: { app: 'notepad.exe', states: ['focused=true'], first: true } },
+        { name: 'desktop_type', arguments: { ref_id: expect.stringMatching(/^@s\w+f:e2$/), text: 'hello' } },
+      ]);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('carries a backend policy denial from the runner to the settled card without backend text', async () => {
+    const backendText = 'Backend policy details for the rejected focus';
+    const { runner: started, backend } = await openDesktop(desktopScenario({
+      headedTools: ['desktop_focus_window'], policyDeniedMessage: backendText,
+    }));
+    const deniedDraft: Json = { basedOn: 'fresh', app: 'com.apple.TextEdit', steps: [
+      { op: 'observe' }, { op: 'focus' }, { op: 'type', text: 'hello' },
+    ] };
+    const report = await started.run('desktop_run', deniedDraft);
+    const failure = { index: 1, op: 'focus', code: 'device_denied' };
+    expect(report.outcome).toBe('device_denied');
+    expect(report.steps[1]).toMatchObject({ ...failure, ok: false });
+    expect(callNames(backend)).toContain('desktop_focus_window');
+    expect(callNames(backend)).not.toContain('desktop_type');
+
+    const settled = settleOf('desktop_run', { kind: 'report', report }, new Map(), ['fresh']);
+    if (!('result' in settled)) throw new Error(settled.error);
+    expect(settled.result).toMatchObject({ outcome: 'device_denied', failedStep: failure });
+    const card = cardItem({
+      id: report.runId, turnId: 'turn', state: 'confirmed', expiresAt: 100, conclusion: 'succeeded',
+      action: { action: 'desktop_run', draft: deniedDraft, summary: 'Focus and type' }, result: settled.result,
+    }, new Set());
+    expect(card.run).toMatchObject({
+      outcome: 'device_denied',
+      steps: [{ index: 0, op: 'observe', ok: true }, { ...failure, ok: false }],
+    });
+    expect(await started.close()).toBe(0);
+    const surfaced = JSON.stringify([report, settled, card, started.stderr]);
+    expect(surfaced).not.toContain(backendText);
+    expect(surfaced).not.toContain('POLICY_DENIED');
   });
 
   it('acts on refs from the accessibility tree, types at the focused element and maps chords per platform', async () => {

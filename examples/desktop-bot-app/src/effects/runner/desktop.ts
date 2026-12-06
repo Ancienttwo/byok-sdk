@@ -3,10 +3,9 @@
  * src/cli/*.rs, src/cli_args/*.rs, crates/core/src/commands/{snapshot,find,find_live}.rs at tag v1.4.0; serverInfo
  * `agent-desktop` 1.4.0, whose tools/list was read from the released linux-x64 binary).
  *
- * Global flags are fixed when the server starts and cannot be passed per call (src/mcp/mod.rs), so the session is
- * `mcp --session=byok-effects` and every tool argument is built here. agent-desktop runs each call as a CLI child and
- * keeps no daemon, so closing the MCP process ends the backend. The runner stays in the default headless mode: it never
- * passes `--headed`, launches nothing, and touches neither the clipboard nor files.
+ * Global flags are fixed when the server starts and cannot be passed per call (src/mcp/mod.rs). The runner sets them
+ * and builds every tool argument. agent-desktop runs each call as a CLI child and keeps no daemon, so closing the MCP
+ * process ends the backend.
  *
  * agent-desktop types and scrolls into an element ref (`desktop_type`, `desktop_scroll` require `ref_id`); the draft's
  * `type { text }` and `scroll { direction }` act where the owner would — on the app's focused element, which the runner
@@ -92,9 +91,12 @@ export function renderTree(node: unknown, depth = 0, lines: string[] = []): stri
 export async function startDesktopSession(config: DesktopSessionConfig, platform: NodeJS.Platform = process.platform):
   Promise<EffectSession<DesktopRunDraft, DesktopStep> | StartRefusal> {
   for (const dir of [config.stateDir, ...stateDirectories(config.stateDir, platform)]) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const args = ['mcp', `--session=${DESKTOP_SESSION}`];
+  // Windows needs headed mode for the focus and type steps authorized by a desktop card.
+  if (platform === 'win32') args.push('--headed');
   const started = await startBackend({
     command: config.executable,
-    args: ['mcp', `--session=${DESKTOP_SESSION}`],
+    args,
     cwd: config.stateDir,
     env: backendEnvironment({ stateDir: config.stateDir, platform, inherit: platform === 'linux' ? LINUX_DESKTOP_VARIABLES : [] }),
   }, { name: 'agent-desktop', tools: Object.values(DESKTOP_TOOLS) });

@@ -81,6 +81,11 @@ function withSid(node, sid) {
   return { ...node, ...(node.ref_id ? { ref_id: node.ref_id.replace('SID', sid) } : {}), children: (node.children ?? []).map(child => withSid(child, sid)) };
 }
 function desktopCall(name, args) {
+  if (scenario.headedTools?.includes(name) && !argv.includes('--headed')) {
+    return desktopResult({ ok: false, command: name, error: {
+      code: 'POLICY_DENIED', message: scenario.policyDeniedMessage,
+    }, version: '2.7' });
+  }
   switch (name) {
     case 'desktop_snapshot': {
       const sid = `s${(++snapshotCount).toString(36).padStart(4, '0')}x`;
