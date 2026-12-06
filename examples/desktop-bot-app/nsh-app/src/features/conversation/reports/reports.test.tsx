@@ -1,8 +1,12 @@
 import { buildReportEnvelope, REPORT_LAYOUT_SCHEMA_VERSION, reportPayload, validateReportLayout } from "@byok-sdk/protocol/report-layout";
 import { describe, expect, open, test, type App } from "nsh/test";
 import type { BotView, ConversationItem } from "../../../../../src/host/conversation/view.ts";
+import type { ReportRead } from "../../../../../src/host/store/types.ts";
+import { GOLDEN } from "../../../../../src/widgets/fixtures.ts";
+import type { FinanceItem } from "../../../../../src/widgets/types.ts";
 import { RESOLVED_TOKENS } from "../../../ui/resolved-tokens.fixture.ts";
-import { escapeHtml, markdownHtml, PRINT_SCRIPT, PRINT_SCRIPT_HASH } from "./print.ts";
+import { markdownHtml, PRINT_SCRIPT, PRINT_SCRIPT_HASH, reportPrintHtml } from "./print.ts";
+import { escapeHtml } from "./print-charts.ts";
 import { BLANKS, CARD_STATES, FAILED, NEWER_KIND, NOT_DRAWN, READY, REPORTS, SPEC, SUBJECTS, TEXT, UNAVAILABLE, readOf } from "./fixtures.ts";
 import { mainThread } from "../../threads/testkit.ts";
 
@@ -437,6 +441,111 @@ describe("the report's full view (ADR-056 D8)", () => {
     await show(app, "ready");
     await openReport(app, "r1");
     expect(app.count("role:button[Try again]")).toBe(0);
+  });
+});
+
+/** One report with a block of each chart kind, from the golden widgets; the relative trend's first series has a name with markup. */
+function chartsRead(): ReportRead {
+  const golden = (name: string) => GOLDEN.find((fixture) => fixture.name === name)!.item as FinanceItem;
+  const relative = golden("w06") as Extract<FinanceItem, { component: "relative_trend" }>;
+  const items: readonly FinanceItem[] = [
+    golden("w05"),
+    golden("w04"),
+    { ...relative, snapshot: { ...relative.snapshot, series: relative.snapshot.series.map((each, index) => (index === 0 ? { ...each, name: "<b>HBLH</b> & co" } : each)) } },
+    golden("w03"),
+    golden("w02"),
+    golden("w08"),
+  ];
+  const blockId = (item: FinanceItem) => `b_${item.component}`;
+  return {
+    rev: 1,
+    payload: {
+      schemaVersion: REPORT_LAYOUT_SCHEMA_VERSION,
+      reportId: "r20",
+      spec: {
+        schemaVersion: REPORT_LAYOUT_SCHEMA_VERSION,
+        root: "root",
+        elements: [
+          { id: "root", type: "report_root", props: { title: "Charts", layout: "report" }, children: items.map((item) => item.component) },
+          ...items.map((item) => ({ id: item.component, type: "data_block" as const, props: { blockId: blockId(item), emphasis: "primary" as const } })),
+        ],
+        blocks: items.map((item) => ({ blockId: blockId(item), kind: item.component, binding: { widgetId: item.id } })),
+      },
+      blocks: items.map((item) => ({
+        blockId: blockId(item),
+        attempts: [{ attemptId: "a1", status: "ready" as const, ref: item.id, snapshot: { ref: `${item.id}@${item.rev}`, digest: "d".repeat(64) }, asOf: item.source.asOf }],
+      })),
+    },
+    items: items.map((item) => ({ ref: `${item.id}@${item.rev}`, item: item as unknown as ReportRead["items"][number]["item"] })),
+  } as ReportRead;
+}
+
+describe("print charts: each chart kind prints as inline SVG above its tables (ADR-056 D18, #2819)", () => {
+  const html = () => reportPrintHtml({ title: "Charts", asOf: "" }, chartsRead(), {});
+  /** The chart of the printed block `title`: what comes between its title and its first table. */
+  const block = (title: string) => {
+    const found = html().split('<div class="block">').find((part) => part.startsWith(`<h4>${escapeHtml(title)}</h4>`))!;
+    const chart = found.slice(0, found.indexOf("<table>"));
+    expect(chart).toContain('<div class="chart">');
+    expect(chart).toContain(`<svg role="img" aria-label="${escapeHtml(title)}`);
+    return chart;
+  };
+  const count = (text: string, pattern: RegExp) => text.match(pattern)?.length ?? 0;
+  /** The legend's names, in order. */
+  const legend = (chart: string) => [...chart.matchAll(/<span><svg [^]*?<\/svg> ([^<]*)/g)].map((match) => match[1]!.trim());
+
+  test("price_chart: one close line in the first chart color, named, with its first and last date", () => {
+    const chart = block("Daily close, nine months");
+    expect(legend(chart)).toEqual(["Close"]);
+    expect(count(chart, /<path /g)).toBe(1);
+    expect(chart).toContain("stroke:var(--chart-1)");
+    expect(count(chart, />\d{4}-\d{2}-\d{2}<\/text>/g)).toBe(2);
+  });
+
+  test("price_trend: a candle and a volume bar per session in the up and down colors, without the indicator lines", () => {
+    const chart = block("Close, moving averages and volume");
+    expect(count(chart, /<rect /g)).toBe(2 * 120);
+    expect(chart).toContain("fill:var(--price-up)");
+    expect(chart).toContain("fill:var(--price-down)");
+    expect(count(chart, /<path /g)).toBe(0);
+  });
+
+  test("relative_trend: each series by name, the benchmark dashed with a gap at each missing value, model text escaped", () => {
+    const chart = block("Change since day 0, 120 sessions");
+    expect(legend(chart)).toEqual(["&lt;b&gt;HBLH&lt;/b&gt; &amp; co", "KWNE", "Sample HK Composite (Benchmark)"]);
+    expect(chart).not.toContain("<b>");
+    // The benchmark misses rows 41, 42 and 77: three dashed runs, beside one line per subject.
+    expect(count(chart, /<path [^>]*stroke-dasharray/g)).toBe(3);
+    expect(count(chart, /<path /g)).toBe(2 + 3);
+  });
+
+  test("financial_trend: revenue and net income side by side per period, named, with the first and last period", () => {
+    const chart = block("Revenue and net income, five years");
+    expect(legend(chart)).toEqual(["Revenue", "Net income to parent"]);
+    expect(count(chart, /<rect /g)).toBe(2 * 5);
+    expect(chart).toContain(">2021-12-31</text>");
+    expect(chart).toContain(">2025-12-31</text>");
+  });
+
+  test("statement_chart: a bar per period on each statement line, the periods in the legend", () => {
+    const chart = block("Statement lines, FY2025 vs FY2024");
+    expect(legend(chart)).toEqual(["FY 2025-12-31", "FY 2024-12-31"]);
+    expect(count(chart, /<rect /g)).toBe(5 * 2);
+    expect(chart).toContain(">Net income attributable to parents</text>");
+  });
+
+  test("peer_comparison: one bar chart per metric, the subject starred, a missing value without a bar", () => {
+    const chart = block("Peers: returns, valuation and yield");
+    expect(count(chart, /<svg role="img"/g)).toBe(3);
+    expect(count(chart, />★ HBLH<\/text>/g)).toBe(3);
+    expect(count(chart, /<rect /g)).toBe(3 * 5 - 1);
+  });
+
+  test("the charts load nothing and run nothing: the print policy and its one script are unchanged", () => {
+    const printed = html();
+    expect(printed).toContain(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src '${PRINT_SCRIPT_HASH}'">`);
+    expect(count(printed, /<script/g)).toBe(1);
+    expect(printed).not.toMatch(/<image|<img|href=|url\(|<foreignObject/);
   });
 });
 

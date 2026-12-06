@@ -6,6 +6,7 @@ import { AI_NARRATIVE_PRINT_CSS } from "../../../components/index.ts";
 import { paperTokensCss } from "../../../ui/index.ts";
 import type { DataCell, DataTableModel } from "../widgets/data.ts";
 import { blockSource, blockTables, blockTitle, blockView, citedTitles, elementIndex } from "./model.ts";
+import { chartHtml, escapeHtml } from "./print-charts.ts";
 
 /** What the print document shows above the report: its title, subtitle and report-level Data as of. */
 export interface PrintHeader {
@@ -28,8 +29,9 @@ export const PRINT_SCRIPT_HASH = "sha256-xP95DFigFMw2VNxhwGhNsbPCBegBd1jig1xe76y
 /**
  * A report as one self-contained HTML document to print (ADR-056 D18): the Report tab's layout on paper. The filters
  * stand at the reader's values, and the document says which; every panel of a `tabs` node is printed under its label,
- * since paper cannot switch tabs; a grid is one column, as in the inspector. A data block prints its Data tables (the
- * same `blockTables` as the Data tab and CSV) and its source with its own Data as of. Model text is escaped, Markdown
+ * since paper cannot switch tabs; a grid is one column, as in the inspector. A data block prints its chart as inline
+ * SVG (`chartHtml`), its Data tables (the same `blockTables` as the Data tab and CSV) and its source with its own Data
+ * as of. Model text is escaped, Markdown
  * keeps no HTML, images or links (ADR-053 D8), and the policy lets the page load nothing and run only `PRINT_SCRIPT`.
  */
 export function reportPrintHtml(header: PrintHeader, read: ReportRead, filters: ReportFilterSelection): string {
@@ -107,14 +109,14 @@ function filterLine(element: Extract<ReportLayoutElement, { type: "filter_bar" }
   return `<p class="filters"><strong>${escapeHtml(t("report.filters"))}</strong> ${escapeHtml(parts.join(" · "))}</p>`;
 }
 
-/** A data block: its title, its Data tables and its source line, or why it has no tables (as the Data tab says it). */
+/** A data block: its title, its chart, its Data tables and its source line, or why it has none (as the Data tab says it). */
 function dataBlock(read: ReportRead, blockId: string): string {
   const view = blockView(read, blockId);
   if (view === null) return "";
   const title = `<h4>${escapeHtml(blockTitle(view))}</h4>`;
   switch (view.state) {
     case "ready":
-      return `<div class="block">${title}${blockTables(view.item).map(table).join("")}<p class="muted small">${escapeHtml(blockSource(view))}</p></div>`;
+      return `<div class="block">${title}${chartHtml(view.item, blockTitle(view))}${blockTables(view.item).map(table).join("")}<p class="muted small">${escapeHtml(blockSource(view))}</p></div>`;
     case "upgrade":
       return `<div class="block">${title}<p class="muted">${escapeHtml(t("report.upgrade.block", { app: brand.productName }))}</p></div>`;
     case "failed":
@@ -135,11 +137,6 @@ function table(model: DataTableModel): string {
     "</table>",
   ].join("");
 }
-
-const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-
-/** Text as HTML text or attribute value: nothing a model writes becomes markup. */
-export const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => ESCAPES[char]!);
 
 /**
  * The Markdown that `MarkdownView` draws in a narrative, as HTML, with the same limits (ADR-053 D8 `text`): no HTML
@@ -221,7 +218,7 @@ const PRINT_CSS = [
   "h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:24px 0 4px;padding-top:12px;border-top:1px solid var(--border)}",
   "section:first-child>h2{border-top:0;padding-top:0}h3{font-size:14px;margin:16px 0 6px}h4{font-size:13px;margin:0 0 6px}",
   "h1,h2,h3,h4{break-after:avoid}p{margin:0 0 6px}.muted{color:var(--muted-foreground)}.small{font-size:11px}header{margin-bottom:16px}",
-  ".filters{font-size:12px;margin:0 0 12px}.block{margin:12px 0;break-inside:avoid}.stack>*+*{margin-top:12px}",
+  ".filters{font-size:12px;margin:0 0 12px}.block{margin:12px 0}.stack>*+*{margin-top:12px}",
   ".ai .sources{font-size:11px;margin:6px 0 0}.md-heading{font-weight:600}",
   ".ai ul,.ai ol{margin:0 0 6px;padding-left:20px}blockquote{margin:0 0 6px;padding-left:10px;border-left:2px solid var(--border)}",
   "code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}pre{white-space:pre-wrap;margin:0 0 6px}",
@@ -229,6 +226,10 @@ const PRINT_CSS = [
   "caption{text-align:left;color:var(--muted-foreground);font-size:11px;padding:0 0 4px}th,td{text-align:left;padding:4px 6px;border-bottom:1px solid var(--border);vertical-align:top}",
   "th{color:var(--muted-foreground);font-weight:500}.num{text-align:right;white-space:nowrap}tr{break-inside:avoid}thead{display:table-header-group}",
   "footer{margin-top:24px;padding-top:8px;border-top:1px solid var(--border);color:var(--muted-foreground);font-size:11px}",
+  ".chart{margin:0 0 8px;break-inside:avoid}.chart svg[role=img]{display:block;width:100%;height:auto;overflow:visible}",
+  ".chart text{font-size:10px;fill:var(--muted-foreground);font-variant-numeric:tabular-nums}",
+  ".chart-caption,.chart-legend{font-size:11px;color:var(--muted-foreground);margin:0 0 4px}.chart-heading{font-size:11px;font-weight:500;margin:8px 0 0}",
+  ".chart-legend>span{display:inline-flex;align-items:center;gap:4px;margin-right:12px}",
   ".toolbar{display:flex;justify-content:flex-end;margin-bottom:8px}",
   "button{font:inherit;font-weight:500;padding:6px 12px;border:1px solid var(--border);border-radius:8px;background:var(--background);color:var(--foreground);cursor:pointer}",
   "@page{margin:16mm}@media print{body{max-width:none;padding:0}.toolbar{display:none}}",
