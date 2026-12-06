@@ -5,7 +5,9 @@
  *
  * Global flags are fixed when the server starts and cannot be passed per call (src/mcp/mod.rs). The runner sets them
  * and builds every tool argument. agent-desktop runs each call as a CLI child and keeps no daemon, so closing the MCP
- * process ends the backend.
+ * process ends the backend. On Windows the server runs `--headed`, because headless agent-desktop refuses the focus and
+ * type steps a confirmed desktop card authorizes; macOS and Linux stay headless. Either way the runner launches nothing
+ * and touches neither the clipboard nor files.
  *
  * agent-desktop types and scrolls into an element ref (`desktop_type`, `desktop_scroll` require `ref_id`); the draft's
  * `type { text }` and `scroll { direction }` act where the owner would — on the app's focused element, which the runner
