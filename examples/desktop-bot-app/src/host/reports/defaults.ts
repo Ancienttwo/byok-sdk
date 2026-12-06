@@ -139,6 +139,22 @@ export function financeEvidence(item: FinanceItem): ReportEvidenceNumber[] {
     case 'change_list':
       for (const entry of item.snapshot.items) { percent(entry.changePercent); entry.series.forEach(plain); }
       break;
+    case 'kpi_strip':
+      for (const { kind, value, change } of item.snapshot.items) {
+        figure(kind, value, item.snapshot.unit);
+        // A pp change reads as a plain number: `+1.2pp` is not `+1.2%`.
+        if (change?.unit === 'percent') percent(change.value);
+        else if (change?.unit === 'pp') plain(change.value);
+        else if (change !== undefined) figure(kind, change.value, item.snapshot.unit);
+      }
+      break;
+    case 'valuation_sensitivity': {
+      const { metric, rows, columns, values, reference, unit } = item.snapshot;
+      for (const row of values) for (const value of row) figure(metric.kind, value, unit);
+      for (const axis of [rows, columns]) for (const value of axis.values) figure(axis.kind, value, undefined);
+      figure(metric.kind, reference?.value, unit);
+      break;
+    }
   }
   return out;
 }

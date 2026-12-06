@@ -183,3 +183,13 @@ for (const { step, values, direction, mark } of [
     expect(financeTables(overflow, "en")[0]!.rows[1]![1]!.text).toBe(`${mark} ${L.outOfRange}`);
   });
 }
+
+test("a sensitivity grid's missing base value stays blank in both Data tables, so it reads as No value", () => {
+  const item = financeFixture("valuation sensitivity");
+  if (item.component !== "valuation_sensitivity") throw new Error("not a sensitivity grid");
+  const values = item.snapshot.values.map((cells) => [...cells]);
+  values[2]![1] = null;
+  const tables = financeTables({ ...item, snapshot: { ...item.snapshot, values } }, "en");
+  for (const table of tables) expect(table.rows[2]![2]!.text).toBe("");
+  expect(financeTables(item, "en")[0]!.rows[2]![2]!.text).toBe(L.qualified("45.5", L.baseCase));
+});

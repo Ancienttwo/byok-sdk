@@ -6,7 +6,10 @@ import { formatNumber } from "../../../i18n.ts";
 import { DataTable } from "../widgets/DataTable.tsx";
 import { LinkRow } from "../widgets/LinkRow.tsx";
 import { noValueLabel, NO_VALUE } from "../noValue.ts";
-import { countText, metricFigure, metricTableModel, percentText, periodText } from "./data.ts";
+import {
+  axisText, cellText, countText, isBaseCell, kpiChange, kpiFigure, metricFigure, metricTableModel, percentText, periodText,
+  referenceChange,
+} from "./data.ts";
 import { formatDifference, formatFigure, formatPercentChange, type Delta } from "./format.ts";
 import { LABELS } from "./labels.ts";
 import { Badge, Button, Card, cn } from "../../../ui/index.ts";
@@ -201,6 +204,122 @@ export function ChangeListCard(props: CardProps<"change_list">) {
           <Text class="text-xs text-muted-foreground">{entry.note}</Text>
         </View>
       ))}
+    </View>
+  );
+}
+
+/** One tile per KPI in the data tool's order: its label, its value, and its change with what it compares with. */
+export function KpiStripCard(props: CardProps<"kpi_strip">) {
+  const labels = () => LABELS[props.locale];
+  return (
+    <View class="gap-2">
+      <If when={props.item.snapshot.currency !== undefined}>
+        <Text class="text-xs text-muted-foreground">{props.item.snapshot.currency}</Text>
+      </If>
+      <View role="list" class="gap-2">
+        {kpiRows(props.item.snapshot.items.length).map(([start, end]) => (
+          <View class="flex-row gap-2">
+            {props.item.snapshot.items.slice(start, end).map((kpi, offset) => {
+              const figure = formatFigure(kpiFigure(kpi, props.item.snapshot.unit), props.locale);
+              const change = kpiChange(kpi, props.item.snapshot.unit, props.locale);
+              return (
+                <Card testID={`finance-kpi-${start + offset}`} size="xs" variant="muted" class="flex-1 basis-0 items-start gap-1">
+                  <Text class="self-stretch text-xs text-muted-foreground truncate">{kpi.label}</Text>
+                  {/* Stretched, so a blank value keeps a line that a screen reader reaches. */}
+                  <Text accessibilityLabel={noValueLabel(figure)} class="self-stretch text-lg font-semibold text-foreground tabular-nums">
+                    {figure}
+                  </Text>
+                  {change === null ? null : <DeltaText delta={change} locale={props.locale} convention={props.convention} class="text-xs" />}
+                  {kpi.change?.vs === undefined ? null : (
+                    <Text class="self-stretch text-xs text-muted-foreground truncate">{labels().comparedWith(kpi.change.vs)}</Text>
+                  )}
+                </Card>
+              );
+            })}
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** The KPIs in at most two rows of at most three, the first row the fuller: 4 is 2 + 2, 5 is 3 + 2 (D2's fixed height). */
+function kpiRows(count: number): readonly (readonly [number, number])[] {
+  const perRow = count <= 3 ? count : Math.ceil(count / 2);
+  return count <= perRow ? [[0, count]] : [[0, perRow], [perRow, count]];
+}
+
+/**
+ * The grid of a valuation_sensitivity: the column assumption across, the row assumption down. A cell above the
+ * reference reads as a price above it, in the price convention's color with its sign in the spoken label; the base case
+ * has a border and bold text, and says so to a screen reader.
+ */
+export function ValuationSensitivityCard(props: CardProps<"valuation_sensitivity">) {
+  const labels = () => LABELS[props.locale];
+  const snapshot = () => props.item.snapshot;
+  const heading = () => {
+    const { metric, currency, reference } = snapshot();
+    return [
+      [metric.label, currency].filter(Boolean).join(" "),
+      reference && labels().labelled(reference.label, cellText(snapshot(), reference.value, props.locale)),
+    ].filter(Boolean).join(" · ");
+  };
+  const cellClass = (row: number, column: number) => {
+    const change = referenceChange(snapshot().values[row]?.[column] ?? null, snapshot().reference);
+    const color = change?.direction ? priceClass(change.direction, props.locale, props.convention) : "text-foreground";
+    return isBaseCell(snapshot(), row, column) ? cn(color, "font-semibold") : color;
+  };
+  const cellLabel = (row: number, column: number, text: string) => {
+    const { rows, columns } = snapshot();
+    const at = labels().at(
+      `${rows.label} ${axisText(rows, rows.values[row]!, props.locale)}`,
+      `${columns.label} ${axisText(columns, columns.values[column]!, props.locale)}`,
+    );
+    const change = referenceChange(snapshot().values[row]?.[column] ?? null, snapshot().reference);
+    const value = [noValueLabel(text) ?? text, change && change.direction !== null && labels().against(change.text, snapshot().reference!.label)]
+      .filter(Boolean).join(", ");
+    return [at, value, isBaseCell(snapshot(), row, column) && labels().baseCase].filter(Boolean).join(": ");
+  };
+  return (
+    <View class="gap-2">
+      <Text class="text-xs text-muted-foreground tabular-nums">{heading()}</Text>
+      <View class="flex-row items-center gap-1">
+        <Text class="w-20 shrink-0 text-xs text-muted-foreground truncate">{snapshot().rows.label}</Text>
+        <Text class="flex-1 text-center text-xs text-muted-foreground truncate">{snapshot().columns.label}</Text>
+      </View>
+      <View role="table" class="gap-0.5">
+        <View class="flex-row items-center gap-1 border-b border-border pb-1">
+          <View class="w-20 shrink-0" />
+          {snapshot().columns.values.map((value) => (
+            <Text class="flex-1 text-right text-xs font-medium text-muted-foreground tabular-nums">
+              {axisText(snapshot().columns, value, props.locale)}
+            </Text>
+          ))}
+        </View>
+        {snapshot().rows.values.map((rowValue, row) => (
+          <View testID={`finance-sensitivity-row-${row}`} class="flex-row items-center gap-1">
+            <Text class="w-20 shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
+              {axisText(snapshot().rows, rowValue, props.locale)}
+            </Text>
+            {snapshot().columns.values.map((_, column) => {
+              const text = cellText(snapshot(), snapshot().values[row]?.[column] ?? null, props.locale);
+              return (
+                <View
+                  testID={isBaseCell(snapshot(), row, column) ? "finance-sensitivity-base" : undefined}
+                  class={cn(
+                    "flex-1 rounded-sm px-1 py-0.5",
+                    isBaseCell(snapshot(), row, column) ? "border border-foreground bg-muted" : "border border-transparent",
+                  )}
+                >
+                  <Text accessibilityLabel={cellLabel(row, column, text)} class={cn("text-right text-xs tabular-nums", cellClass(row, column))}>
+                    {text}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        ))}
+      </View>
     </View>
   );
 }

@@ -36,6 +36,8 @@ export const WIDGET_LIMITS = {
   statementPeriods: 2,
   peerMetrics: 3,
   snapshotRows: 50,
+  kpis: { min: 2, max: 6 },
+  sensitivityAxis: { min: 2, max: 9 },
 
   labelChars: 120,
   cellChars: 200,
